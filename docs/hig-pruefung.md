@@ -23,8 +23,8 @@ voll, ladend und mit Fehler; lokal mit Mailpit und `example.test`. Bilder liegen
 | K3 | Entwürfe (Handy), Vorlagen (alle Größen) | Langer Betreff abgeschnitten | ganz sichtbar |
 | K4 | Protokoll | Kürzel „S(“ für „Server (Befehlszeile)“ | nur Buchstaben |
 
-### Sichtbare Umbauten, offen (eine Prüfanfrage)
-| Nr. | Seite | Befund | Vorschlag |
+### Sichtbare Umbauten, von Lino angenommen und am Handy (unter 640 px) umgesetzt (23./24.12.)
+| Nr. | Seite | Befund | Umbau |
 |---|---|---|---|
 | U1 | Formulare, Tags | „Anderem Newsletter zuweisen“ steht auf jeder Zeile, auf dem Handy 3–4 Knöpfe je Eintrag; bei „Formulare“ sind es vier Knopfreihen je Karte | in „Bearbeiten“ verschieben |
 | U2 | Personen & Rechte › Rollen (Handy) | alle Häkchen aller Rollen offen, sehr lange Seite | Rollen zugeklappt, je Rolle aufklappen |

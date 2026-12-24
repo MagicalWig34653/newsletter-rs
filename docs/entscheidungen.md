@@ -3719,3 +3719,13 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   PHP-Bibliothek ohne Formular „Cloudflare Turnstile“. **Grund:** Genau das passiert dann; „kein Bot-Schutz“ wäre falsch.
 - **Offen (nicht im angenommenen Konzept):** Debug-Ausgabe im Torwache-Widget (`data-debug`, Änderung am Kern) und die
   Zahl der erschwerten Aufgaben je Eingang (Kartenkommentar 5444766D).
+
+## 2026-12-24 – Zwei kürzere Seiten am Handy (Karte FF25E07D)
+
+- **Entscheidung:** Unter 640 px steht „Anderem Newsletter zuweisen“ bei Tags und Formularen nicht mehr in der Zeile,
+  sondern in „Bearbeiten“. Tablet und Rechner behalten den Knopf in der Zeile; auf jeder Größe gibt es genau einen Weg.
+  **Grund:** Review BFB660F1 (Lino 23.12.) betraf die langen Handy-Seiten.
+- **Entscheidung:** Der Knopf wird per CSS ausgeblendet, nicht entfernt. **Grund:** Sonst schließt das Drehen des
+  Handys das offene Zuweisen-Fenster.
+- **Entscheidung:** Unter 640 px sind die Rollen zugeklappt und einzeln aufklappbar; eine neu angelegte ist offen,
+  eine ungespeicherte Auswahl wird auch zugeklappt angezeigt.

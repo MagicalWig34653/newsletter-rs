@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Pencil, Plus, Trash2 } from '@lucide/svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { ChevronDown, Pencil, Plus, Trash2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -28,6 +29,11 @@
   // With `role` the message belongs to that card (next to its button), otherwise to the top of the page.
   let message = $state<{ art: 'ok' | 'fehler'; text: string; role?: number } | null>(null);
   let busy = $state(false);
+  // On the phone (below `sm`) the roles are closed; these were opened.
+  const phone = new MediaQuery('max-width: 639px');
+  let opened = $state<number[]>([]);
+  const shown = (r: Role) => !phone.current || opened.includes(r.id);
+  const toggle = (r: Role) => (opened = opened.includes(r.id) ? opened.filter((x) => x !== r.id) : [...opened, r.id]);
 
   // One dialog for a new role (`edit` empty) and for the name and description of an existing one.
   let dialog = $state(false);
@@ -79,7 +85,7 @@
     dialogError = null;
     const role = edit;
     const text = { name: name.trim(), description: description.trim() };
-    const r = await anfrage('POST', role ? `roles/${role.id}` : 'roles', role ? text : { ...text, rights: [] });
+    const r = await anfrage<{ id?: number }>('POST', role ? `roles/${role.id}` : 'roles', role ? text : { ...text, rights: [] });
     busy = false;
     if (r.status !== 200) {
       dialogError = r.fehler;
@@ -89,6 +95,8 @@
     message = role
       ? { art: 'ok', text: `Rolle „${text.name}“ gespeichert.`, role: role.id }
       : { art: 'ok', text: `Rolle „${text.name}“ angelegt. Jetzt die Rechte wählen.` };
+    // A new role opens right away: its rights are the next step.
+    if (!role && r.daten.id) opened = [...opened, r.daten.id];
     // Only the texts changed: an unsaved choice of rights on this page stays.
     if (role && roles) roles = roles.map((x) => (x.id === role.id ? { ...x, ...text } : x));
     else await load();
@@ -132,10 +140,12 @@
               <Skeleton class="h-5 w-1/3" />
               <Skeleton class="mt-2 h-4 w-2/3" />
             </div>
-            {#each { length: 8 }, j (j)}
-              <div class="flex items-start gap-2.5"><Skeleton class="mt-1 size-4 shrink-0" /><Skeleton class="h-4 w-4/5" /></div>
-            {/each}
-            <Skeleton class="h-9 w-32" />
+            {#if !phone.current}
+              {#each { length: 8 }, j (j)}
+                <div class="flex items-start gap-2.5"><Skeleton class="mt-1 size-4 shrink-0" /><Skeleton class="h-4 w-4/5" /></div>
+              {/each}
+              <Skeleton class="h-9 w-32" />
+            {/if}
           </div>
         {/each}
       </div>
@@ -147,46 +157,60 @@
       {#each roles as role (role.id)}
         <section class="flex flex-col gap-3 rounded-xl border p-4" aria-labelledby="role-{role.id}">
           <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
-              <h3 id="role-{role.id}" class="break-words">{role.name}</h3>
+            <div class="min-w-0 flex-1">
+              <h3 id="role-{role.id}" class="break-words">
+                {#if phone.current}
+                  <button type="button" class="flex min-h-11 w-full items-center gap-2 text-left" aria-expanded={shown(role)} aria-controls="role-{role.id}-body" onclick={() => toggle(role)}>
+                    <ChevronDown size={18} aria-hidden="true" class="shrink-0 transition-transform motion-reduce:transition-none {shown(role) ? '' : '-rotate-90'}" />
+                    <span class="min-w-0 [overflow-wrap:anywhere]">{role.name}</span>
+                  </button>
+                {:else}
+                  {role.name}
+                {/if}
+              </h3>
               <p class="m-0 break-words text-sm text-muted-foreground">{role.description || 'Ohne Beschreibung'} · {role.members === 0 ? 'niemand hat sie' : role.members === 1 ? '1 Person' : `${role.members} Personen`}</p>
+              {#if !shown(role) && changed(role)}<p class="m-0 mt-1 text-sm font-medium">Änderungen noch nicht gespeichert.</p>{/if}
             </div>
             {#if role.changeable}
               <Button variant="outline" size="sm" class="min-h-9 shrink-0" aria-label="Name und Beschreibung der Rolle {role.name} ändern" onclick={() => openDialog(role)}><Pencil size={16} aria-hidden="true" />Ändern</Button>
             {/if}
           </div>
-          {#if !role.changeable}
-            <p class="m-0 rounded-md bg-muted px-3 py-2 text-sm">{role.locked_reason} Ändern kann die Rolle nur, wer mindestens so viel darf.</p>
-          {:else if rights.some((r) => disabled(role, r.recht))}
-            <p class="m-0 text-xs text-muted-foreground">Ausgegraute Rechte können Sie nicht vergeben, weil Sie sie selbst nicht haben.</p>
-          {/if}
-          {#each nachBereich(rights) as [bereich, liste] (bereich)}
-            <fieldset class="m-0 border-0 p-0">
-              <legend class="mb-1 text-xs font-medium text-muted-foreground">{bereich}</legend>
-              <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-                {#each liste as r (r.recht)}
-                  <li>
-                    <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
-                      <input
-                        type="checkbox"
-                        class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
-                        checked={draft[role.id]?.includes(r.recht)}
-                        disabled={disabled(role, r.recht)}
-                        onchange={(e) => {
-                          const on = e.currentTarget.checked;
-                          const l = draft[role.id] ?? [];
-                          draft[role.id] = on ? [...l, r.recht] : l.filter((x) => x !== r.recht);
-                        }}
-                      />
-                      <span class={disabled(role, r.recht) ? 'text-muted-foreground' : ''}>{r.beschreibung}</span>
-                    </label>
-                  </li>
-                {/each}
-              </ul>
-            </fieldset>
-          {/each}
+          <div id="role-{role.id}-body" class="flex flex-col gap-3 empty:hidden">
+            {#if shown(role)}
+              {#if !role.changeable}
+                <p class="m-0 rounded-md bg-muted px-3 py-2 text-sm">{role.locked_reason} Ändern kann die Rolle nur, wer mindestens so viel darf.</p>
+              {:else if rights.some((r) => disabled(role, r.recht))}
+                <p class="m-0 text-xs text-muted-foreground">Ausgegraute Rechte können Sie nicht vergeben, weil Sie sie selbst nicht haben.</p>
+              {/if}
+              {#each nachBereich(rights) as [bereich, liste] (bereich)}
+                <fieldset class="m-0 border-0 p-0">
+                  <legend class="mb-1 text-xs font-medium text-muted-foreground">{bereich}</legend>
+                  <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+                    {#each liste as r (r.recht)}
+                      <li>
+                        <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
+                          <input
+                            type="checkbox"
+                            class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
+                            checked={draft[role.id]?.includes(r.recht)}
+                            disabled={disabled(role, r.recht)}
+                            onchange={(e) => {
+                              const on = e.currentTarget.checked;
+                              const l = draft[role.id] ?? [];
+                              draft[role.id] = on ? [...l, r.recht] : l.filter((x) => x !== r.recht);
+                            }}
+                          />
+                          <span class={disabled(role, r.recht) ? 'text-muted-foreground' : ''}>{r.beschreibung}</span>
+                        </label>
+                      </li>
+                    {/each}
+                  </ul>
+                </fieldset>
+              {/each}
+            {/if}
+          </div>
           {#if message?.role === role.id && (message.art === 'fehler' || !changed(role))}<Meldung art={message.art}>{message.text}</Meldung>{/if}
-          {#if role.changeable}
+          {#if role.changeable && shown(role)}
             <div class="flex flex-wrap items-center gap-2">
               <Button size="sm" class="min-h-9" disabled={busy || !changed(role)} onclick={() => save(role)}>Rechte speichern</Button>
               {#if role.members === 0}
