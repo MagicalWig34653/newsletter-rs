@@ -3493,12 +3493,10 @@ async fn verwaltung_verweist_auf_das_icon_die_kundenseiten_nicht() {
     ] {
         assert!(seite.contains(erwartet), "fehlt: {erwartet}");
     }
-    // Die Seiten für Leserinnen und Leser gehören dem Kunden (Karte 326E3BDA): kein Icon von uns.
+    // Reader pages belong to the newsletter (cards 326E3BDA, F687B460): their own symbol, never ours.
     for p in ["/subscribe", "/c/gibtsnicht/subscribe"] {
         let r = e.get(None, p).await;
-        assert!(!r.body.contains("rel=\"icon\""), "{p}");
-        assert!(!r.body.contains("apple-touch-icon"), "{p}");
-        assert!(!r.body.contains("manifest"), "{p}");
+        assert!(!r.body.contains("/admin/icon"), "{p}");
     }
     // Die Inhaltsrichtlinie erlaubt das Manifest, sonst blockiert der Browser es.
     assert!(

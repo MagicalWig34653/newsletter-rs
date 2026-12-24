@@ -296,6 +296,7 @@ impl Server {
             "contact_email": k.contact_email,
             "contact_website": k.contact_website,
             "logo_media_id": k.logo_media_id,
+            "symbol_media_id": k.symbol_media_id,
             "feedback_to": k.rueckmeldung_an,
             "test_addresses": k.pruefadressen,
             "confirmation_mail": confirmation_mail,
@@ -333,6 +334,10 @@ impl Server {
                 .as_u64()
                 .map(|id| id.to_string())
                 .or_else(|| field("logo_media_id")),
+            symbol_media_id: a["symbol_media_id"]
+                .as_u64()
+                .map(|id| id.to_string())
+                .or_else(|| field("symbol_media_id")),
             rueckmeldung_an: field("feedback_to"),
             pruefadressen: field("test_addresses"),
             bestaetigungsmail: a["confirmation_mail"].as_bool(),
@@ -685,6 +690,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "contact_email": string("Kontaktdaten: E-Mail"),
                 "contact_website": string("Kontaktdaten: Website mit https://"),
                 "logo_media_id": string("Logo der Systemmails und Leserseiten: Nummer eines Bildes aus den Medien; leer entfernt es"),
+                "symbol_media_id": string("Symbol der Leserseiten (Browser-Tab, Home-Bildschirm): Nummer eines möglichst quadratischen Bildes aus den Medien (hochladen mit media_upload); leer zeigt den Anfangsbuchstaben auf der Akzentfarbe"),
                 "feedback_to": string("Adressen für Rückmeldungen, durch Komma getrennt"),
                 "test_addresses": string("Prüfadressen für Test-Mails, durch Komma getrennt"),
                 "confirmation_mail": {"type": "boolean", "description": "false: Anmeldungen gelten ohne Bestätigungs-Mail"},

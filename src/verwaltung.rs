@@ -5156,6 +5156,11 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "website": k.website_schluessel.is_some(),
         },
     });
+    v["symbol_prefix"] = json!(
+        k.kennung
+            .as_ref()
+            .map_or_else(String::new, |k| format!("/c/{k}"))
+    );
     match link_address::state(&a, &k).await {
         Ok(l) => v["link_address"] = l,
         Err(e) => return failure("Adresse in E-Mails lesen", e),
@@ -5171,6 +5176,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "contact_city": k.contact_city, "contact_phone": k.contact_phone,
             "contact_email": k.contact_email, "contact_website": k.contact_website,
             "logo_media_id": k.logo_media_id,
+            "symbol_media_id": k.symbol_media_id,
         });
         match o.store.fuer(s.mandant).media().await {
             Ok(list) => {

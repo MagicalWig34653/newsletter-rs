@@ -27,6 +27,8 @@ export type MediumDetail = Medium & {
   hidden: number;
   /** It is the logo in the signup mails and reader pages. */
   logo?: boolean;
+  /** It is the symbol of the reader pages. */
+  symbol?: boolean;
   in_sent: boolean;
   own_address: boolean;
   can_edit: boolean;

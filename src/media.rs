@@ -508,11 +508,13 @@ pub struct Uses {
     pub in_sent: bool,
     /// It is the logo of the system mails and reader pages.
     pub logo: bool,
+    /// It is the symbol of the reader pages.
+    pub symbol: bool,
 }
 
 impl Uses {
     pub fn is_empty(&self) -> bool {
-        self.used_in.is_empty() && self.hidden == 0 && !self.logo
+        self.used_in.is_empty() && self.hidden == 0 && !self.logo && !self.symbol
     }
 
     /// „A“, „B“ und 2 weitere Newsletter
@@ -528,6 +530,9 @@ impl Uses {
         }
         if self.logo {
             names.push("das Logo in den E-Mails zum Anmelden".into());
+        }
+        if self.symbol {
+            names.push("das Symbol der Leserseiten".into());
         }
         names.join(", ")
     }
@@ -759,8 +764,11 @@ impl Store {
                 .bind(token)
                 .fetch_all(self.pool())
                 .await?;
-        let logo: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM mandanten n JOIN media m ON m.id = n.logo_media_id WHERE n.id = ? AND m.token = ?",
+        let (logo, symbol): (i64, i64) = sqlx::query_as(
+            "SELECT CAST(COALESCE(SUM(m.id = n.logo_media_id), 0) AS SIGNED), \
+             CAST(COALESCE(SUM(m.id = n.symbol_media_id), 0) AS SIGNED) \
+             FROM mandanten n JOIN media m ON m.id IN (n.logo_media_id, n.symbol_media_id) \
+             WHERE n.id = ? AND m.token = ?",
         )
         .bind(self.mandant())
         .bind(token)
@@ -768,6 +776,7 @@ impl Store {
         .await?;
         let mut uses = Uses {
             logo: logo > 0,
+            symbol: symbol > 0,
             ..Uses::default()
         };
         for (id, subject, status, finished, visible) in rows {

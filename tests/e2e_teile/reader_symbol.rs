@@ -49,9 +49,13 @@ fn is_colour(img: &image::RgbaImage, colour: [u8; 3]) -> bool {
 async fn upload(app: &App, chef: &Verwalter, customer: u64, colour: [u8; 3]) -> u64 {
     use base64::Engine;
     let mut png = std::io::Cursor::new(Vec::new());
-    image::RgbaImage::from_pixel(300, 300, image::Rgba([colour[0], colour[1], colour[2], 255]))
-        .write_to(&mut png, image::ImageFormat::Png)
-        .unwrap();
+    image::RgbaImage::from_pixel(
+        300,
+        300,
+        image::Rgba([colour[0], colour[1], colour[2], 255]),
+    )
+    .write_to(&mut png, image::ImageFormat::Png)
+    .unwrap();
     let data = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
     let (s, v) = app
         .k_post(
@@ -116,11 +120,21 @@ async fn rs_each_domain_serves_its_own_symbol() {
     let red = upload(&app, &chef, 1, RED).await;
     let blue = upload(&app, &chef, verein, BLUE).await;
     let (s, v) = app
-        .k_post(&chef, 1, "settings", json!({"symbol_media_id": blue.to_string()}))
+        .k_post(
+            &chef,
+            1,
+            "settings",
+            json!({"symbol_media_id": blue.to_string()}),
+        )
         .await;
     assert!(s == 409 || s == 422, "image of another newsletter: {s} {v}");
     let (s, v) = app
-        .k_post(&chef, 1, "settings", json!({"symbol_media_id": red.to_string()}))
+        .k_post(
+            &chef,
+            1,
+            "settings",
+            json!({"symbol_media_id": red.to_string()}),
+        )
         .await;
     assert_eq!(s, 200, "{v}");
     let mut mcp = app.mcp(&[]);
@@ -158,11 +172,19 @@ async fn rs_each_domain_serves_its_own_symbol() {
         assert_eq!(status, 200);
         assert_eq!(mime, "application/manifest+json");
         let manifest: Value = serde_json::from_slice(&data).unwrap();
-        assert_eq!(manifest["icons"][0]["src"], format!("{prefix}/symbol-192.png"));
-        assert_eq!(manifest["icons"][1]["src"], format!("{prefix}/symbol-512.png"));
+        assert_eq!(
+            manifest["icons"][0]["src"],
+            format!("{prefix}/symbol-192.png")
+        );
+        assert_eq!(
+            manifest["icons"][1]["src"],
+            format!("{prefix}/symbol-512.png")
+        );
     }
     assert_eq!(
-        fetch(&app, Some("fremd.example.test"), "/favicon.ico").await.0,
+        fetch(&app, Some("fremd.example.test"), "/favicon.ico")
+            .await
+            .0,
         404
     );
 
@@ -181,7 +203,11 @@ async fn rs_each_domain_serves_its_own_symbol() {
         (None, "/subscribe", ""),
         (None, "/test-mail", ""),
         (None, "/c/beispielverein/subscribe", "/c/beispielverein"),
-        (None, "/c/beispielverein/confirm?token=x", "/c/beispielverein"),
+        (
+            None,
+            "/c/beispielverein/confirm?token=x",
+            "/c/beispielverein",
+        ),
     ] {
         let html = page(&app, host, path).await;
         for link in [
