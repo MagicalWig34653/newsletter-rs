@@ -5505,7 +5505,7 @@ async fn branding_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     bestaetigt!(a, s, "Sie ändern Einstellungen der ganzen Installation.");
     let change: admin_branding::Change = koerper!(body);
     let st = a.o.store.fuer(s.mandant);
-    match admin_branding::save(&st, &change, "web", Some(s.benutzer.id), (a.o.clock)()).await {
+    match admin_branding::save(&st, &st, &change, "web", Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("save the look of the administration", e),

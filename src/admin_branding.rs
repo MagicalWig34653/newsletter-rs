@@ -31,6 +31,10 @@ pub struct Change {
     pub logo: Option<String>,
     /// Square image file as base64.
     pub symbol: Option<String>,
+    /// Image from "Medien" to take a copy of, instead of `logo`.
+    pub logo_media_id: Option<u64>,
+    /// Image from "Medien" to take a copy of, instead of `symbol`.
+    pub symbol_media_id: Option<u64>,
     /// Everything back to the program's own, before the other fields apply.
     #[serde(default)]
     pub reset: bool,
@@ -81,11 +85,8 @@ pub async fn picture(st: &Store, which: Picture) -> Result<Stored, StoreError> {
 }
 
 /// The uploaded file, turned, reduced and without metadata (the same way "Medien" stores images).
-fn decode(field: &str, data: &str) -> Result<crate::media::Processed, String> {
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(data.trim())
-        .map_err(|_| format!("{field}: Die Datei ließ sich nicht lesen."))?;
-    crate::media::process(&bytes).map_err(|e| format!("{field}: {e}"))
+fn decode(field: &str, bytes: &[u8]) -> Result<crate::media::Processed, String> {
+    crate::media::process(bytes).map_err(|e| format!("{field}: {e}"))
 }
 
 fn png(field: &str, p: &crate::media::Processed, width: u32) -> Result<Vec<u8>, String> {
@@ -101,11 +102,11 @@ fn png(field: &str, p: &crate::media::Processed, width: u32) -> Result<Vec<u8>, 
     Ok(out)
 }
 
-fn logo_file(data: &str) -> Result<Vec<u8>, String> {
+fn logo_file(data: &[u8]) -> Result<Vec<u8>, String> {
     png("Logo", &decode("Logo", data)?, LOGO_WIDTH)
 }
 
-fn symbol_file(data: &str) -> Result<Vec<u8>, String> {
+fn symbol_file(data: &[u8]) -> Result<Vec<u8>, String> {
     let p = decode("Symbol", data)?;
     if p.width != p.height || p.width < SYMBOL_EDGE.0 {
         return Err(format!(
@@ -116,9 +117,55 @@ fn symbol_file(data: &str) -> Result<Vec<u8>, String> {
     png("Symbol", &p, SYMBOL_EDGE.1)
 }
 
-/// Checks and stores a change. The error text is for the person and starts with the field.
+/// The new image of a field: `None` keeps the stored one, `Some(None)` removes it. It comes as base64 or as a copy of
+/// an image of `media`, so it stays when that image is deleted there.
+async fn image_change(
+    media: &Store,
+    field: &str,
+    data: Option<&str>,
+    medium: Option<u64>,
+    make: fn(&[u8]) -> Result<Vec<u8>, String>,
+) -> Result<Option<Option<Vec<u8>>>, StoreError> {
+    let bytes = match (data, medium) {
+        (None, None) => return Ok(None),
+        (Some(""), None) => return Ok(Some(None)),
+        (Some(data), None) => base64::engine::general_purpose::STANDARD
+            .decode(data.trim())
+            .map_err(|_| StoreError::State(format!("{field}: Die Datei ließ sich nicht lesen.")))?,
+        (None, Some(id)) => medium_bytes(media, id).await?.ok_or_else(|| {
+            StoreError::State(format!(
+                "{field}: Dieses Bild gibt es in den Medien dieses Newsletters nicht."
+            ))
+        })?,
+        (Some(_), Some(_)) => {
+            return Err(StoreError::State(format!(
+                "{field}: bitte nur eine Datei oder ein Bild aus „Medien“ angeben."
+            )));
+        }
+    };
+    make(&bytes)
+        .map(|f| Some(Some(f)))
+        .map_err(StoreError::State)
+}
+
+/// The file of an image of this newsletter's "Medien"; `None` if it has no such image.
+async fn medium_bytes(st: &Store, id: u64) -> Result<Option<Vec<u8>>, StoreError> {
+    let medium = match st.medium(id).await {
+        Ok(m) => m,
+        Err(crate::media::Refusal::Db(e)) => return Err(e.into()),
+        Err(_) => return Ok(None),
+    };
+    Ok(st
+        .public_medium(&medium.token)
+        .await?
+        .map(|(_, bytes)| bytes))
+}
+
+/// Checks and stores a change. The error text is for the person and starts with the field. `media` is the newsletter
+/// whose "Medien" an image may be taken from.
 pub async fn save(
     st: &Store,
+    media: &Store,
     change: &Change,
     way: &str,
     by: Option<u64>,
@@ -144,13 +191,22 @@ pub async fn save(
             "Farbe: bitte in der Form #0054a3.".into(),
         ));
     }
-    let file = |v: &Option<String>, make: fn(&str) -> Result<Vec<u8>, String>| match v.as_deref() {
-        None => Ok(None),
-        Some("") => Ok(Some(None)),
-        Some(data) => make(data).map(|f| Some(Some(f))).map_err(StoreError::State),
-    };
-    let logo = file(&change.logo, logo_file)?;
-    let symbol = file(&change.symbol, symbol_file)?;
+    let logo = image_change(
+        media,
+        "Logo",
+        change.logo.as_deref(),
+        change.logo_media_id,
+        logo_file,
+    )
+    .await?;
+    let symbol = image_change(
+        media,
+        "Symbol",
+        change.symbol.as_deref(),
+        change.symbol_media_id,
+        symbol_file,
+    )
+    .await?;
 
     let mut changed = Vec::new();
     let mut tx = st.pool().begin().await?;
@@ -211,12 +267,12 @@ pub async fn save(
 mod tests {
     use super::*;
 
-    fn file(w: u32, h: u32) -> String {
+    fn file(w: u32, h: u32) -> Vec<u8> {
         let mut out = Vec::new();
         image::DynamicImage::new_rgb8(w, h)
             .write_to(&mut std::io::Cursor::new(&mut out), ImageFormat::Png)
             .unwrap();
-        base64::engine::general_purpose::STANDARD.encode(out)
+        out
     }
 
     #[test]
@@ -228,7 +284,7 @@ mod tests {
                 .unwrap_err()
                 .contains("quadratisch")
         );
-        assert!(symbol_file("kein bild").is_err());
+        assert!(symbol_file(b"kein bild").is_err());
         let big = image::load_from_memory(&symbol_file(&file(900, 900)).unwrap()).unwrap();
         assert_eq!((big.width(), big.height()), (512, 512));
     }

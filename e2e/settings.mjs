@@ -287,8 +287,21 @@ await square.setContent('<body style="margin:0;background:#7a2e6b;color:#fff;fon
 const symbol = { name: 'symbol.png', mimeType: 'image/png', buffer: await square.screenshot() };
 await square.context().close();
 assert.equal(await p.getByText('Gilt für alle Newsletter dieser Installation').count(), 1);
-await p.getByLabel('Datei für das Logo auswählen').setInputFiles(symbol);
-await p.getByLabel('Datei für das Symbol auswählen').setInputFiles(symbol);
+// Logo and symbol come from „Medien“ through the same dialog as everywhere: one picked, one uploaded there.
+await button('Bild wählen', group('Logo')).click();
+await picker().getByRole('button', { name: /logo-hell\.png/ }).waitFor();
+await images('admin-picker', 'Der Dialog „Bild wählen“ zeigt die Bilder aus „Medien“ und lädt neue hoch.', p, picker());
+await picker().getByRole('button', { name: /logo-hell\.png/ }).click();
+await picker().waitFor({ state: 'detached' });
+await unsaved().waitFor();
+await button('Bild wählen', group('Symbol (Tab und App auf dem Handy)')).click();
+await picker().getByRole('button', { name: 'Hochladen' }).click();
+await p.getByLabel('Bilder auswählen').setInputFiles(symbol);
+await p.getByText(/Hochgeladen:/).waitFor();
+await button('Fertig').click();
+await picker().getByRole('button', { name: /symbol\.png/ }).click();
+await picker().waitFor({ state: 'detached' });
+assert.equal((await get('branding')).has_symbol, false, 'saved before „Speichern“');
 await button('Speichern').click();
 await saved().waitFor();
 await p.waitForFunction(() => document.title.includes('Praxis-Post'));
@@ -298,6 +311,9 @@ await p.locator('aside').getByText('Praxis-Post').first().waitFor();
 const actionColor = () => button('Speichern').evaluate((e) => getComputedStyle(e).backgroundColor);
 await p.waitForTimeout(400);
 assert.equal(await actionColor(), 'rgb(122, 46, 107)', 'the own color of the administration does not reach the buttons');
+// The administration has its own copy: deleting both images in „Medien“ leaves logo and symbol.
+for (const m of (await get('media')).media.filter((m) => ['logo-hell.png', 'symbol.png'].includes(m.filename))) await post(`media/${m.id}/delete`, { confirm: true });
+for (const picture of ['logo', 'symbol']) assert.equal((await p.request.get(`${BASE}/admin/branding/${picture}`)).status(), 200, `${picture} gone with the medium`);
 await images('admin-look', 'Name, Logo, Symbol und Farbe der Verwaltung, mit der Vorschau ihrer Anmeldung.');
 const visitor = await newPage();
 await visitor.goto(`${BASE}/admin`);

@@ -3538,7 +3538,10 @@ async fn admin_look_takes_a_copy_of_an_image_from_media() {
         .await
         .unwrap();
     let v = e.get(None, API).await.ok();
-    assert_eq!((&v["has_logo"], &v["has_symbol"]), (&json!(true), &json!(true)));
+    assert_eq!(
+        (&v["has_logo"], &v["has_symbol"]),
+        (&json!(true), &json!(true))
+    );
     for picture in ["logo", "symbol"] {
         let r = e.get(None, &format!("/admin/branding/{picture}")).await;
         assert_eq!(r.status, StatusCode::OK, "{picture}");
