@@ -38,7 +38,7 @@
       {#if src}<Button type="button" variant="ghost" class="min-h-10" onclick={onremove}>Entfernen</Button>{/if}
     </span>
   </div>
-  <p class="m-0 text-xs text-muted-foreground">{hint}</p>
+  <p class="m-0 text-xs text-muted-foreground"><span class="laden-wert">{hint}</span></p>
   {#if error}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
 </div>
 <MediaPicker bind:open={picking} {onpick} />

@@ -3886,3 +3886,14 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   eigener Satz je Liste passt nicht zu einem gemeinsamen Häkchen.
 - **Entscheidung:** Migration 0090 übernimmt nur eigene Texte; die alten Spalten bleiben. **Grund:** Rückweg auf die
   Vorversion.
+
+## 2026-12-24 – Einstellungen: Nachbesserung nach der Abnahme (Karte 792E646C)
+
+- **Entscheidung:** Das Symbol ist ein Feld im Branding (nach den Logos) und wird mit „Speichern“ gespeichert; die
+  eigene Karte mit sofortigem Speichern entfällt. **Grund:** ein Speichern je Kategorie, wie im angenommenen Entwurf.
+- **Entscheidung:** Entfernen und Zurücksetzen fragen in einem Dialog mit eigenen Knöpfen nach; „Entfernen“ beim
+  Aussehen der Verwaltung gilt erst mit „Speichern“. **Grund:** kein stiller Verlust.
+- **Entscheidung:** Die Vorschau von Anmeldeseite und Mail kommt vom Server, mit den noch nicht gespeicherten Angaben,
+  und speichert nichts. **Grund:** Sie soll zeigen, was die Leser sehen, ohne die Seite ein zweites Mal nachzubauen.
+- **Entscheidung:** Die Adresse in E-Mails klappt in der Karte „Eigene Website und Adresse“ mit „Ändern“ auf.
+  **Grund:** ein Speichern je Kategorie und nur ein hervorgehobener Knopf.

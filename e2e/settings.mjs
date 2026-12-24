@@ -280,7 +280,7 @@ await saved().waitFor();
 await p.waitForFunction(() => document.title.includes('Praxis-Post'));
 await p.locator('aside img[src^="/admin/branding/logo"]').first().waitFor();
 await p.locator('aside').getByText('Praxis-Post').first().waitFor();
-await images('admin-look', 'Name, Logo, Symbol und Farbe der Verwaltung; der Name steht sofort im Menü.');
+await images('admin-look', 'Name, Logo, Symbol und Farbe der Verwaltung, mit der Vorschau ihrer Anmeldung.');
 const visitor = await newPage();
 await visitor.goto(`${BASE}/admin`);
 await visitor.getByText('Praxis-Post').first().waitFor();
@@ -353,7 +353,7 @@ for (const [path, title] of PAGES) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const t = n.textContent.trim();
-      if (/beispielpraxis|#0054a3|^4$/i.test(t) && !t.includes('z. B.') && getComputedStyle(n.parentElement).color !== 'rgba(0, 0, 0, 0)') found.push(t);
+      if (/beispielpraxis|#0054a3|^4$|noch kein logo/i.test(t) && !t.includes('z. B.') && getComputedStyle(n.parentElement).color !== 'rgba(0, 0, 0, 0)') found.push(t);
     }
     return found;
   });
