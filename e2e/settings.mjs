@@ -149,6 +149,14 @@ async function until(what, check) {
   }
   assert.fail(what);
 }
+// A wide logo is recognised in the choice only when it shows in full, not cut to the tile.
+await group('Logo (hell)').getByRole('button', { name: /^(Bild wählen|Ändern)$/ }).click();
+const thumbnail = picker().getByRole('button', { name: /logo-hell/ }).locator('img');
+await until('the wide logo is not loaded', async () => (await thumbnail.evaluate((i) => i.naturalWidth)) > 0);
+assert.equal(await thumbnail.evaluate((i) => getComputedStyle(i).objectFit), 'contain', 'a wide logo is cut off in the image choice');
+await images('pick-logo', 'Beide Logos sind in der Bildauswahl ganz zu sehen.');
+await p.keyboard.press('Escape');
+await picker().waitFor({ state: 'detached' });
 await choose('Logo (hell)', 'logo-hell');
 // The keyboard alone does the same: open with Enter, close with Escape.
 await group('Logo für dunklen Hintergrund').getByRole('button', { name: 'Bild wählen' }).focus();
