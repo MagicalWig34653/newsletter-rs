@@ -391,6 +391,33 @@ await Promise.all(SIZES.map(async (size) => {
 tooTall.sort();
 if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrolling');
 
+// No text of the sign-in page is smaller than 11 px (Apple HIG minimum, card 84A94CEE).
+{
+  const anonymous = await browser.newContext({ locale: 'de-DE', viewport: SIZES[1] });
+  const out = await anonymous.newPage();
+  await out.goto(`${BASE}/admin/`);
+  await out.locator('h1').first().waitFor();
+  for (const size of [SIZES[1], { width: 390, height: 844 }]) {
+    await out.setViewportSize(size);
+    assert.deepEqual((await measure(out, false)).filter((f) => f.startsWith('font ')), [], `small text on the sign-in page at ${size.width}px`);
+  }
+  await anonymous.close();
+}
+
+// A detail page whose data does not load still says which page it is (HIG: clear page title, card 84A94CEE).
+{
+  const page = await ctx.newPage();
+  await page.route((url) => url.pathname.startsWith('/admin/api/') && !url.pathname.endsWith('/session'), (route) => route.fulfill({ status: 500, body: 'x' }));
+  const without = [];
+  for (const path of [`campaigns/${campaign}`, `drafts/${draft}`, `recipients/${firstRecipient}`, `people/person/${person}`, 'media/1', 'senders/1']) {
+    await page.goto(`${BASE}/admin/${path}`);
+    await page.getByRole('button', { name: 'Erneut versuchen' }).first().waitFor();
+    if (!(await page.locator('main h1').count())) without.push(path);
+  }
+  assert.deepEqual(without, [], 'detail pages without a heading after a load error');
+  await page.close();
+}
+
 // ---------------------------------------------------------------- The draft: preview and every action on screen
 // The draft is checked a second time in a wide font (see useWideFont).
 
