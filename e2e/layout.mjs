@@ -4,12 +4,12 @@
 // sets BASE, MAILPIT_API, SMTP_ADDR, ADMIN_LINK). With LAYOUT_IMAGES=<dir> it also writes one image per page, size
 // and colour scheme (only what fits on the screen). LAYOUT_REPORT_ONLY=1 measures and takes images without failing.
 // With RELEASE_IMAGES=<dir> (make release-images) it takes every page of the administration instead, laptop and phone,
-// light and dark, and stops there.
+// light and dark (plus tablet, 820 px), and stops there.
 // Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, link, useWideFont, menuOf } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, LAYOUT_IMAGES: IMAGES, LAYOUT_REPORT_ONLY, RELEASE_IMAGES } = process.env;
@@ -28,10 +28,97 @@ const p = await ctx.newPage();
 p.on('console', (m) => m.type() === 'error' && !/status of (4\d\d|500)|Blocked script execution/.test(m.text()) && errors.push(m.text()));
 p.on('pageerror', (e) => errors.push(String(e)));
 
+
+// ---------------------------------------------------------------- Release pictures: states and measured HIG checks
+const DEVICES = {
+  laptop: { viewport: SIZES[0] },
+  tablet: { viewport: { width: 820, height: 1180 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true },
+  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+};
+const findings = {};
+/** Text under 11 px, contrast under 4.5 (large 3), targets under 44 px on touch (28 px with a pointer), unnamed controls. */
+const measure = (page, touch) => page.evaluate((touch) => {
+  const g = document.createElement('canvas'); g.width = g.height = 1;
+  const c = g.getContext('2d', { willReadFrequently: true });
+  const rgba = (v) => { c.clearRect(0, 0, 1, 1); c.fillStyle = v; c.fillRect(0, 0, 1, 1); const d = c.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
+  const background = (el) => {
+    const layers = [];
+    for (let e = el; e; e = e.parentElement) { const b = rgba(getComputedStyle(e).backgroundColor); if (b[3] > 0) layers.push(b); if (b[3] === 1) break; }
+    return layers.reverse().reduce((u, t) => over(t, u), rgba(getComputedStyle(document.body).backgroundColor)[3] ? rgba(getComputedStyle(document.body).backgroundColor) : [255, 255, 255, 1]);
+  };
+  const lum = (x) => x.slice(0, 3).map((v) => v / 255).map((v) => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const shown = (e) => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 1 && r.height > 1 && st.visibility !== 'hidden' && !e.closest('[inert],[aria-hidden="true"],.sr-only'); };
+  const say = (e) => `${e.tagName.toLowerCase()}${e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : ''} "${(e.getAttribute('aria-label') || e.textContent || e.getAttribute('placeholder') || '').trim().replace(/\s+/g, ' ').slice(0, 50)}"`;
+  const out = [];
+  for (const e of document.querySelectorAll('body *')) {
+    if (e.closest('svg') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || !shown(e)) continue;
+    const st = getComputedStyle(e); const size = parseFloat(st.fontSize);
+    if (size < 11) out.push(`font ${size}px: ${say(e)}`);
+    if (e.closest(':disabled,[aria-disabled="true"],option')) continue;
+    const bg = background(e); const ratio = ((a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05))(lum(over(rgba(st.color), bg)), lum(bg));
+    const large = size >= 24 || (size >= 19 && +st.fontWeight >= 700);
+    if (ratio < (large ? 3 : 4.5)) out.push(`contrast ${ratio.toFixed(2)}: ${say(e)}`);
+  }
+  const min = touch ? 44 : 20;
+  for (const e of document.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea,summary,[role=button],[role=tab],[role=switch]')) {
+    if (!shown(e)) continue;
+    let r = (e.closest('label') ?? e).getBoundingClientRect();
+    const inline = e.tagName === 'A' && getComputedStyle(e).display === 'inline' && e.parentElement.textContent.trim() !== e.textContent.trim();
+    if (!inline && (r.height < min - 0.5 || r.width < min - 0.5)) out.push(`target ${Math.round(r.width)}x${Math.round(r.height)}: ${say(e)}`);
+    const name = e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.textContent.trim() || e.labels?.length || e.title || e.value && e.type === 'submit';
+    if (!name) out.push(`unnamed: ${say(e)} ${e.outerHTML.slice(0, 80)}`);
+  }
+  return out;
+}, touch);
+const still = (page) => page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {}).then(() => page.waitForTimeout(700));
+/** One picture per colour scheme; the light and the dark view are measured too. */
+async function record(page, device, name, modes = ['light', 'dark']) {
+  const phone = device !== 'laptop';
+  for (const mode of modes) {
+    await setScreenshotColorScheme(page, mode);
+    // Phone and tablet pictures show the whole page, the laptop one what the screen shows.
+    await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: phone, handy: phone });
+    if (phone) await page.setViewportSize(DEVICES[device].viewport);
+    findings[`${name}-${device}-${mode}`] = await measure(page, phone);
+  }
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  if (wide > 0) findings[`${name}-${device}-${modes[0]}`].push(`too wide: ${wide}px`);
+}
+const LISTS = [['overview', ''], ['recipients', 'recipients'], ['tags', 'tags'], ['forms', 'forms'], ['drafts', 'drafts'], ['campaigns', 'campaigns'], ['templates', 'templates'], ['media', 'media'], ['reader-mails', 'reader-mails'], ['senders', 'senders'], ['people', 'people'], ['groups', 'people/roles'], ['log', 'audit-log'], ['mail-servers', 'mail-servers'], ['bot-protection', 'bot-protection'], ['newsletters', 'newsletter'], ['server', 'server'], ['settings', 'settings'], ['account', 'account'], ['import', 'import'], ['draft-new', 'drafts/new']];
+
+if (RELEASE_IMAGES) {
+  mkdirSync(RELEASE_IMAGES, { recursive: true });
+  for (const [device, options] of Object.entries(DEVICES)) {
+    const context = await browser.newContext({ locale: 'de-DE', ...options });
+    const page = await context.newPage();
+    await page.goto(ADMIN_LINK);
+    await still(page);
+    await record(page, device, 'setup');
+    await context.close();
+  }
+}
+
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 const { post, get } = await verwaltungsApi(ctx, BASE);
+
+// Empty states: the fresh installation, before there is any data.
+if (RELEASE_IMAGES) {
+  const login = await ctx.storageState();
+  for (const [device, options] of Object.entries(DEVICES)) {
+    const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, storageState: login });
+    const page = await context.newPage();
+    for (const [name, path] of LISTS) {
+      await page.goto(`${BASE}/admin/${path}`);
+      await page.locator('h1').first().waitFor();
+      await still(page);
+      await record(page, device, `empty-${name}`);
+    }
+    await context.close();
+  }
+}
 
 // ---------------------------------------------------------------- Data as after some months of use
 const [host, port] = SMTP_ADDR.split(':');
@@ -217,32 +304,60 @@ if (RELEASE_IMAGES) {
     ['settings-admin', 'settings/admin-appearance'],
   ];
   const login = await ctx.storageState();
-  const DEVICES = {
-    laptop: { viewport: SIZES[0] },
-    phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
-  };
+  const clientResponse = await ctx.request.post(`${BASE}/oauth/register`, { data: { client_name: 'Assistent', redirect_uris: ['http://127.0.0.1:9/callback'] } });
+  assert.ok(clientResponse.ok(), `register: ${clientResponse.status()}`);
+  const { client_id } = await clientResponse.json();
+  const authorize = `/oauth/authorize?response_type=code&client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent('http://127.0.0.1:9/callback')}&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=x`;
   for (const [device, options] of Object.entries(DEVICES)) {
-    for (const [signedIn, list] of [[true, pages], [false, [['sign-in', '']]]]) {
-      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, ...(signedIn ? { storageState: login } : {}) });
-      const page = await context.newPage();
-      page.on('pageerror', (e) => errors.push(String(e)));
-      for (const [name, path] of list) {
-        await page.goto(`${BASE}/admin/${path}`);
-        await (signedIn ? settle(page) : page.locator('h1').first().waitFor().then(() => quiet(page)));
-        assert.notEqual(await page.locator('h1').first().innerText(), 'Seite nicht gefunden', `wrong address: ${path}`);
-        assert.equal(await page.getByText('gibt es nicht').count(), 0, `error on the page: ${path}`);
-        for (const mode of ['light', 'dark']) {
-          await setScreenshotColorScheme(page, mode);
-          // The phone picture shows the whole page, the laptop one what the screen shows.
-          await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: device === 'phone', handy: device === 'phone' });
-          if (device === 'phone') await page.setViewportSize(options.viewport);
-        }
-        const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-        if (wide > 0) console.log(`  TOO WIDE ${name} ${device}: ${wide} px`);
-      }
-      await context.close();
+    const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, storageState: login });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(String(e)));
+    for (const [name, path] of pages) {
+      await page.goto(`${BASE}/admin/${path}`);
+      await settle(page);
+      assert.notEqual(await page.locator('h1').first().innerText(), 'Seite nicht gefunden', `wrong address: ${path}`);
+      assert.equal(await page.getByText('gibt es nicht').count(), 0, `error on the page: ${path}`);
+      await record(page, device, name);
     }
+    // Menu of phone and tablet.
+    if (device !== 'laptop') {
+      await page.goto(`${BASE}/admin/`);
+      await settle(page);
+      await page.getByRole('button', { name: 'Navigation öffnen' }).click();
+      await page.waitForTimeout(600);
+      for (const mode of ['light', 'dark']) {
+        await setScreenshotColorScheme(page, mode);
+        await foto(page, `${RELEASE_IMAGES}/menu-${device}-${mode}.png`, { handy: true });
+        findings[`menu-${device}-${mode}`] = await measure(page, true);
+      }
+    }
+    // Loading and failure: every page once with an answer that never comes, once with a server error.
+    for (const [state, handler] of [['loading', () => {}], ['failed', (route) => route.fulfill({ status: 500, body: 'x' })]]) {
+      for (const [name, path] of pages) {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        await page.route((url) => url.pathname.startsWith('/admin/api/') && !url.pathname.endsWith('/session'), handler);
+        await page.goto(`${BASE}/admin/${path}`);
+        await page.waitForTimeout(state === 'loading' ? 700 : 900);
+        await record(page, device, `${state}-${name}`);
+      }
+    }
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.goto(`${BASE}${authorize}`);
+    await still(page);
+    await record(page, device, 'assistant-connect');
+    await context.close();
+    const anonymous = await browser.newContext({ locale: 'de-DE', ...options });
+    const out = await anonymous.newPage();
+    await out.goto(`${BASE}/admin/`);
+    await out.locator('h1').first().waitFor();
+    await still(out);
+    await record(out, device, 'sign-in');
+    await out.goto(`${BASE}${authorize}`);
+    await still(out);
+    await record(out, device, 'assistant-sign-in');
+    await anonymous.close();
   }
+  writeFileSync(`${RELEASE_IMAGES}/findings.json`, JSON.stringify(findings, null, 1));
   assert.deepEqual(errors, []);
   await browser.close();
   console.log(`release pictures written to ${RELEASE_IMAGES}`);
