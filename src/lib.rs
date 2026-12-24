@@ -3,6 +3,7 @@
 pub mod abos;
 pub mod access_conversion;
 pub mod access_preflight;
+pub mod admin_branding;
 pub mod admin_mail;
 pub mod ai_assist;
 pub mod anmeldung;

@@ -496,7 +496,8 @@ await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 // Anmeldeformular: Einstellungen, Vorgabe an, mit der Tastatur aus.
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
-const form = p.getByRole('region', { name: 'Anmeldeseite ändern' });
+await p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: /^Anmeldung/ }).click();
+const form = p.getByRole('region', { name: 'Anmeldung', exact: true });
 assert.equal(await schalter(form).getAttribute('aria-checked'), 'true');
 await ausschnitt(p, form, 'mail-newsletter-an');
 await schalter(form).focus();
@@ -991,6 +992,7 @@ await editor.getByRole('button', { name: 'Löschen' }).click();
 await editor.waitFor({ state: 'hidden' });
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
+await p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: /^Anmeldung/ }).click();
 const addressCard = p.getByRole('region', { name: 'Adresse in E-Mails' });
 await addressCard.getByRole('radio', { name: /^Eigene Domain \(DNS\)/ }).check();
 await addressCard.getByLabel('Eigene Domain', { exact: true }).fill('192.0.2.1');

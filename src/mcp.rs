@@ -188,6 +188,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "people"
         | "person"
         | "newsletter_settings"
+        | "admin_appearance"
         | "signup_protection"
         | "roles"
         | "interessenten"
@@ -249,6 +250,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_group_assign"
         | "newsletter_group_delete"
         | "newsletter_settings_save"
+        | "admin_appearance_save"
         | "signup_protection_save"
         | "status_line_save"
         | "role_save"
@@ -384,6 +386,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
         .collect()
 }
 
+mod admin_branding;
 mod ai_assist;
 mod assign;
 mod audit;
@@ -747,6 +750,9 @@ impl Server {
             "newsletter_group_assign" => return self.newsletter_group_assign(args, user).await,
             "newsletter_group_delete" => return self.newsletter_group_delete(args, user).await,
             // Mail servers belong to the installation: no newsletter selection, superadmins only.
+            // The look of the administration belongs to the installation: superadmins only.
+            "admin_appearance" => return self.admin_appearance(user).await,
+            "admin_appearance_save" => return self.admin_appearance_save(args, user).await,
             "mail_server_save" => return self.mail_server_save(args, user).await,
             "mail_server_delete" => return self.mail_server_delete(args, user).await,
             "sender_save" => return self.sender_save(args, user).await,
@@ -2144,6 +2150,7 @@ fn werkzeuge() -> Value {
         l.extend(ai_assist::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
+        l.extend(admin_branding::tools());
         l.extend(senders::tools());
         l.extend(signup_mails::tools());
         l.push(json!({

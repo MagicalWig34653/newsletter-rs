@@ -9,6 +9,16 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Der „Hinweis-Kasten“ ist auf den Seiten für Leser jetzt ein Kasten mit farbigem Rand, wie im Editor.
 - Fehlt beim Anmeldeformular ein Pflichttext, steht die Meldung in richtigem Deutsch direkt am markierten Feld.
 
+### Einstellungen in Kategorien und eigenes Branding
+- „Einstellungen“ ist in Kategorien gegliedert: Branding, Anmeldung, Versand, Kontakt und Rechtliches, Zuweisen. Links
+  die Liste, rechts nur die gewählte; auf dem Handy eine Liste mit Unterseiten. Ein Suchfeld findet jede Einstellung,
+  jede Kategorie speichert für sich und sagt, wenn etwas noch nicht gespeichert ist. Alte Links funktionieren weiter.
+- Je Newsletter: eigenes Logo für dunklen Hintergrund und die Schrift (Standard, Georgia, Verdana), zusätzlich zu Logo
+  und Akzentfarbe, mit Vorschau von Anmeldeseite und Mail vor dem Speichern und „Auf Standard zurücksetzen“.
+- Für die ganze Installation (nur Verwaltung aller Newsletter): Name, Logo, Symbol und Farbe der Verwaltung samt
+  Anmeldeseite und App-Symbol. Alles auch über den Assistenten-Zugang.
+- Bestehende Einstellungen bleiben beim Update, wie sie sind.
+
 ### Anmeldeseite wie die anderen Leserseiten bearbeiten
 - Die Anmeldeseite steht unter „Mails an Leser“ im selben Editor: Entwurf, Vorschau, Veröffentlichen, frühere Fassungen
   und Zurück auf Standard, auch über den Assistenten.

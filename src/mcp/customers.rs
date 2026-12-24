@@ -292,6 +292,8 @@ impl Server {
             "contact_email": k.contact_email,
             "contact_website": k.contact_website,
             "logo_media_id": k.logo_media_id,
+            "logo_dark_media_id": k.logo_dark_media_id,
+            "font": k.font.as_deref().unwrap_or("sans"),
             "symbol_media_id": k.symbol_media_id,
             "share_title": k.share_title,
             "share_description": k.share_description,
@@ -349,6 +351,11 @@ impl Server {
                 .as_u64()
                 .map(|id| id.to_string())
                 .or_else(|| field("logo_media_id")),
+            logo_dark_media_id: a["logo_dark_media_id"]
+                .as_u64()
+                .map(|id| id.to_string())
+                .or_else(|| field("logo_dark_media_id")),
+            font: field("font"),
             symbol_media_id: a["symbol_media_id"]
                 .as_u64()
                 .map(|id| id.to_string())
@@ -699,7 +706,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "code": string("Code aus der E-Mail an die Person")}, "required": ["newsletter"]},
             "annotations": writes(true)}),
         json!({"name": "newsletter_settings", "title": "Einstellungen eines Newsletters ansehen",
-            "description": "Ob die Anmeldeseite an ist, Farbe, Thema, rechtliche Links, Kontaktdaten, Logo, Link-Vorschau, Rückmeldungen, Prüfadressen und die Adresse in E-Mails. Die Anmeldeseite selbst: signup_mail_read mit kind page_signup.",
+            "description": "Ob die Anmeldeseite an ist, Farbe, Thema, rechtliche Links, Kontaktdaten, Logo (hell und dunkel), Schrift, Link-Vorschau, Rückmeldungen, Prüfadressen und die Adresse in E-Mails. Die Anmeldeseite selbst: signup_mail_read mit kind page_signup.",
             "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": reads}),
         json!({"name": "newsletter_settings_save", "title": "Einstellungen eines Newsletters ändern",
@@ -720,6 +727,8 @@ pub(super) fn tools() -> Vec<Value> {
                 "contact_email": string("Kontaktdaten: E-Mail"),
                 "contact_website": string("Kontaktdaten: Website mit https://"),
                 "logo_media_id": string("Logo der Systemmails und Leserseiten: Nummer eines Bildes aus den Medien; leer entfernt es"),
+                "logo_dark_media_id": string("Logo für dunklen Hintergrund: Nummer eines Bildes aus den Medien; leer entfernt es"),
+                "font": {"type": "string", "enum": ["sans", "serif", "verdana", ""], "description": "Schrift der Leserseiten und Mails; leer: ohne Serifen"},
                 "symbol_media_id": string("Symbol der Leserseiten (Browser-Tab, Home-Bildschirm): Nummer eines möglichst quadratischen Bildes aus den Medien (hochladen mit media_upload); leer zeigt den Anfangsbuchstaben auf der Akzentfarbe"),
                 "share_title": string("Titel der Link-Vorschau (Messenger, soziale Netze), bis 100 Zeichen; leer: Name des Newsletters"),
                 "share_description": string("Beschreibung der Link-Vorschau, bis 200 Zeichen; leer: keine"),

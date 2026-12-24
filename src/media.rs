@@ -774,9 +774,9 @@ impl Store {
                 .fetch_all(self.pool())
                 .await?;
         let (logo, symbol): (i64, i64) = sqlx::query_as(
-            "SELECT CAST(COALESCE(SUM(m.id = n.logo_media_id), 0) AS SIGNED), \
+            "SELECT CAST(COALESCE(SUM(m.id = n.logo_media_id OR m.id = n.logo_dark_media_id), 0) AS SIGNED), \
              CAST(COALESCE(SUM(m.id = n.symbol_media_id), 0) AS SIGNED) \
-             FROM mandanten n JOIN media m ON m.id IN (n.logo_media_id, n.symbol_media_id) \
+             FROM mandanten n JOIN media m ON m.id IN (n.logo_media_id, n.logo_dark_media_id, n.symbol_media_id) \
              WHERE n.id = ? AND m.token = ?",
         )
         .bind(self.mandant())

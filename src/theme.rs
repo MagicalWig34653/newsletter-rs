@@ -80,6 +80,27 @@ pub fn palette(accent: &str) -> Palette {
     }
 }
 
+/// Font choice of a newsletter. Every stack ends in a family each mail program knows.
+pub const FONTS: [&str; 3] = ["sans", "serif", "verdana"];
+
+/// Stack used in mails; `None` or unknown: the one mails always had.
+pub fn mail_font(font: Option<&str>) -> &'static str {
+    match font {
+        Some("serif") => "Georgia,'Times New Roman',serif",
+        Some("verdana") => "Verdana,Geneva,sans-serif",
+        _ => crate::mail_blocks::FONT,
+    }
+}
+
+/// Stylesheet of the reader pages: the colours, and the font only if one is chosen (otherwise the page's own).
+pub fn reader_css(accent: &str, font: Option<&str>) -> String {
+    let mut out = css(accent);
+    if matches!(font, Some("serif" | "verdana")) {
+        out.push_str(&format!(":root {{ --font-sans: {}; }}\n", mail_font(font)));
+    }
+    out
+}
+
 /// Stylesheet mit den abgeleiteten Farben als CSS-Variablen.
 pub fn css(accent: &str) -> String {
     let p = palette(accent);
@@ -150,6 +171,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn font_only_changes_pages_when_chosen() {
+        assert_eq!(reader_css("#0054a3", None), css("#0054a3"));
+        assert_eq!(reader_css("#0054a3", Some("sans")), css("#0054a3"));
+        assert!(reader_css("#0054a3", Some("serif")).contains("--font-sans: Georgia"));
+        assert_eq!(mail_font(None), crate::mail_blocks::FONT);
     }
 
     #[test]

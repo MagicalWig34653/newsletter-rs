@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { brand, loadBrand, logoSrc } from './brand.svelte';
+  void loadBrand();
   // Rahmen der Anmeldeseiten nach dem Vorbild von thermoctl-fleet (templates/ui/login.html, static/ui/auth.css):
   // links Bild und Versprechen, rechts das Formular. Auf schmalen Anzeigen bleibt nur die rechte Seite.
   import { Lock, ShieldCheck } from '@lucide/svelte';
@@ -8,8 +10,8 @@
 
 {#snippet marke()}
   <div class="marke">
-    <img class="zeichen" src="/admin/icon/kachel.svg" alt="" width="40" height="40" />
-    <span><strong>newsletter</strong><small>VERWALTUNG</small></span>
+    <img class="zeichen" src={logoSrc()} alt="" width="40" height="40" />
+    <span><strong>{brand.name ?? 'newsletter'}</strong><small>VERWALTUNG</small></span>
   </div>
 {/snippet}
 
@@ -50,7 +52,7 @@
     <div class="marke-klein">{@render marke()}</div>
     <main class="inhalt">{@render children()}</main>
     <footer>
-      <span>newsletter · Alles im Blick.</span>
+      <span>{brand.name ?? 'newsletter'} · Alles im Blick.</span>
       <span class="schutz"><Lock size={13} aria-hidden="true" />Geschützter Zugang</span>
     </footer>
   </div>

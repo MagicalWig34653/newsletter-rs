@@ -56,7 +56,7 @@ async function images(name) {
 
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
-await p.goto(`${BASE}/admin/settings`);
+await p.goto(`${BASE}/admin/settings/branding`);
 await card().getByText('Ohne eigenes Bild steht dort der Anfangsbuchstabe').waitFor();
 await images('settings-neutral');
 

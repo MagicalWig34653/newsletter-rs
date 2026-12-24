@@ -22,7 +22,7 @@ const CAPTIONS = {
   'role-rename': 'Rolle ändern · Hier prüfen: Name und Beschreibung stehen im Fenster; „Mitglieder und Rechte bleiben wie sie sind“.',
   'role-renamed': 'Rolle · Hier prüfen: Die Meldung „Rolle … gespeichert“ und die Karte mit neuem Namen und neuer Beschreibung.',
   'role-no-rights': 'Rolle ohne Berechtigung · Hier prüfen: Statt eines Knopfs steht der Grund, warum diese Rolle nicht geändert werden darf.',
-  'signup-page-unsaved': 'Einstellungen · Hier prüfen: Der Schalter „Anmeldeseite“ ist umgelegt, darunter steht „Noch nicht gespeichert“ mit „Übernehmen“.',
+  'signup-page-unsaved': 'Einstellungen · Hier prüfen: Der Schalter „Anmeldeseite“ ist umgelegt, darunter steht unten „Ungespeicherte Änderungen“ neben „Speichern“.',
   'signup-page-off': 'Einstellungen · Hier prüfen: Der Schalter „Anmeldeseite“ ist aus, der Text darunter sagt, was weiter geht.',
   'signup-public-off': 'Öffentliche Seite /subscribe bei Schalter aus · Hier prüfen: Ein ruhiger Hinweis „Diese Seite gibt es nicht“, ohne Formular und ohne Namen.',
   'rename-only': 'Seite „Newsletter“ mit dem Recht „Name ändern“ · Hier prüfen: Es gibt nur „Umbenennen“, kein Anlegen, Stilllegen oder Löschen.',
@@ -122,7 +122,7 @@ await rename('Aushilfen Herbst').waitFor();
 await message('Für das Herbstprogramm');
 
 // ---------------------------------------------------------------- Signup page on and off, name only on „Newsletter“
-await p.goto(`${BASE}/admin/settings`);
+await p.goto(`${BASE}/admin/settings/signup`);
 await h1('Einstellungen');
 const signup = p.getByRole('switch', { name: 'Anmeldeseite' });
 await signup.waitFor();
@@ -131,13 +131,13 @@ assert.equal(await p.getByRole('button', { name: 'Umbenennen' }).count(), 0, 'no
 // A visitor of its own: the 404 of the switched-off page is expected, not an error of the administration.
 const visitor = await browser.newPage();
 await signup.click();
-// Switched but not saved: the page says so right below the switch, with a button of its own.
-await p.getByText('Noch nicht gespeichert').waitFor();
+// Switched but not saved: the category says so beside its save button.
+await p.getByText('Ungespeicherte Änderungen').waitFor();
 await images('signup-page-unsaved', signup, p, 'start');
 assert.equal((await visitor.goto(`${BASE}/subscribe`)).status(), 200, 'nothing changes before saving');
-await p.locator('#switches-unsaved').getByRole('button', { name: 'Übernehmen' }).click();
+await button('Speichern').click();
 await message('Gespeichert.');
-await p.getByText('Noch nicht gespeichert').waitFor({ state: 'detached' });
+await p.getByText('Ungespeicherte Änderungen').waitFor({ state: 'detached' });
 await p.reload();
 await signup.waitFor();
 assert.equal(await signup.getAttribute('aria-checked'), 'false');
@@ -290,7 +290,7 @@ await m.locator('h1').filter({ hasText: 'Sommerpause' }).waitFor();
 assert.equal(await m.getByRole('button', { name: 'Als neuen Entwurf übernehmen' }).count(), 0);
 await m.goto(`${BASE}/admin/settings`);
 await m.locator('h1').filter({ hasText: 'Einstellungen' }).waitFor();
-await m.getByRole('heading', { name: 'Absender und Anmeldeseite' }).waitFor();
+await m.getByRole('heading', { name: 'Branding', exact: true }).waitFor();
 assert.equal(await m.getByRole('button', { name: 'Umbenennen' }).count(), 0);
 await m.goto(`${BASE}/admin/people/roles`);
 await message('Ändern kann die Rolle nur, wer mindestens so viel darf.', m);
