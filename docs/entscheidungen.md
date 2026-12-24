@@ -3918,3 +3918,11 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Die Seite „Formulare“ lädt den Stand des Bot-Schutzes zusammen mit den Formularen; erst danach gibt
   es „Neues Formular“. **Grund:** Wer sofort klickte, bekam „Kein Bot-Schutz“ statt „Torwache“ vorausgewählt (roter
   CI-Lauf 51549886386).
+
+## 2026-12-24 – Entwurf: Abweisungen aufschlüsseln, HTML-Vorlage, einfache Statistik (Karten 3D2D4F65, 656D40E8, 52DE217A)
+
+- **Annahme:** Entwurf in `docs/konzept/forms-and-statistics.md`, noch nichts gebaut und noch nicht freigegeben.
+  Vorgeschlagen: Vorlage im Newsletter-System ohne Prüfsumme; bestehende Personen bleiben bei der ausführlichen
+  Statistik, neue starten einfach. **Grund:** Nur so muss die Website den Code einmal einfügen, und für niemanden
+  ändert sich die Ansicht ungefragt. Die Kennung je Formular (Karte 3D2D4F65) ersetzt beim Bau den Satz „je einzelnem
+  Formular zählt nichts davon“ (Karte 77D0D146).
