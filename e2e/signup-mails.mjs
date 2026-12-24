@@ -724,7 +724,7 @@ const bare = await newPage();
 await bare.route((url) => url.pathname.endsWith('/api/settings'), async (route) => {
   const response = await route.fetch();
   const json = await response.json();
-  await route.fulfill({ response, json: { ...json, absender: 'Newsletter', signup: { ...json.signup, title: 'Newsletter' } } });
+  await route.fulfill({ response, json: { ...json, absender: 'Newsletter', logo: null, signup: { ...json.signup, title: 'Newsletter' } } });
 });
 await bare.goto(`${BASE}/subscribe`);
 await h1(bare, 'Newsletter');
