@@ -15,9 +15,9 @@
   const reports = $derived(d.rueckmeldung_an === 0 ? 'aus' : `an ${d.rueckmeldung_an} ${d.rueckmeldung_an === 1 ? 'Adresse' : 'Adressen'}`);
 </script>
 
-<section class="grid gap-4 rounded-xl border p-5" aria-labelledby="grenzen">
+<section class="grid grid-cols-1 gap-4 rounded-xl border p-5" aria-labelledby="grenzen">
   <h2 id="grenzen" class="m-0 text-base">Versand</h2>
-  <dl class="m-0 grid gap-1 text-sm [&>dd]:m-0 [&>dd]:mb-3">
+  <dl class="m-0 grid grid-cols-1 gap-1 text-sm [&>dd]:m-0 [&>dd]:mb-3">
     <dt id="absender" class="text-muted-foreground">Absender</dt>
     <dd><span class="block truncate" title={d.absender}>{oderStrich(d.absender)}</span>
       <span class="block text-xs text-muted-foreground">Postfach und Grenzen stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a class="underline underline-offset-2" href={href('/mail-servers')}>zu den Mailservern</a>{:else}{' '}unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}. Zugangsdaten erscheinen hier nie.</span></dd>
