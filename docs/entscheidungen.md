@@ -3707,3 +3707,15 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Entscheidung:** Der Knopf „Wechseln“ auf der Seite „Newsletter“ ist entfernt. Gewechselt wird nur über die Auswahl
   in der Seitenleiste; die Seite zeigt weiter „gerade gewählt“.
 - **Grund:** Jede Funktion genau einmal (Linos Regel vom 18.12.).
+
+## 2026-12-24 – Schutz vor Bots: Sperrliste und öffentliche Listen (Karte 91DB21BA)
+
+- **Entscheidung:** Die eigene Sperrliste prüft das Programm beim Absenden selbst, nicht der Torwache-Kern. **Grund:**
+  Der Kern kennt bewusst keine Sperrliste (KONZEPT torwache, Punkt 9); so bleibt er unverändert.
+- **Entscheidung:** Öffentliche Listen nutzt der Kern (nur `raise`), geladen nur, solange ein Newsletter sie
+  eingeschaltet hat, im Arbeitsspeicher. **Grund:** Keine Abrufe nach außen, die niemand wollte; nach einem Neustart
+  wird neu geladen.
+- **Entscheidung:** Ist der alte Turnstile-Schlüssel des Newsletters hinterlegt, heißt die Wahl „ohne Torwache“ bei der
+  PHP-Bibliothek ohne Formular „Cloudflare Turnstile“. **Grund:** Genau das passiert dann; „kein Bot-Schutz“ wäre falsch.
+- **Offen (nicht im angenommenen Konzept):** Debug-Ausgabe im Torwache-Widget (`data-debug`, Änderung am Kern) und die
+  Zahl der erschwerten Aufgaben je Eingang (Kartenkommentar 5444766D).

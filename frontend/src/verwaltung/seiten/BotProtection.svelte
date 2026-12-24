@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Page "Schutz vor Bots" (card 93BCF6BA): what protects each entry, what was turned away and why, the switches of the
-  // signup pages and the website, sensitivity and exceptions of the built-in check.
-  import { onMount } from 'svelte';
+  // Page "Schutz vor Bots" (cards 93BCF6BA, 91DB21BA): what protects each entry, what was turned away and why, the switches of the
+  // signup pages and the website, sensitivity, address lists and status line of the built-in check.
+  import { onMount, tick } from 'svelte';
   import { Switch } from 'bits-ui';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -26,7 +26,18 @@
     has_domain: boolean;
     sensitivity: Record<Gate, Level>;
     exempt_ips: string[];
+    blocked_ips: string[];
+    public_lists: string[];
+    lists_loaded: string[];
+    own_turnstile_key: boolean;
+    status_line: StatusLine;
     ways: Way[];
+  };
+  type Line = 'default' | 'visible' | 'hidden';
+  type StatusLine = {
+    value: 'visible' | 'hidden';
+    signup_page: { value: Line };
+    forms: { id: number; name: string; value: Line }[];
   };
   type Form = { id: number; name: string; bot_protection: Protection; confirmation_mail: boolean; integration: 'domain' | 'php' };
 
@@ -34,7 +45,7 @@
     ['overview', 'Überblick'],
     ['forms', 'Formulare und Seiten'],
     ['sensitivity', 'Empfindlichkeit'],
-    ['exceptions', 'Ausnahmen'],
+    ['addresses', 'IP-Adressen'],
   ] as const;
   const ENTRIES: Record<WayKey, string> = {
     system: 'Anmeldeseite, Systemadresse',
@@ -45,6 +56,7 @@
   };
   const STATE: Record<Way['state'], string> = { on: 'geschützt', off: 'aus', not_set_up: 'noch nicht eingerichtet', unprotected: 'nichts geprüft' };
   const REASONS: Record<string, string> = {
+    blocked: 'Von einer gesperrten Adresse',
     bad_signature: 'Ohne gelöste Aufgabe abgeschickt',
     bad_solution: 'Aufgabe falsch gelöst',
     rate_limited: 'Zu viele Versuche von einer Adresse',
@@ -71,6 +83,15 @@
     ['forms', 'Formulare auf Ihrer Website'],
   ];
 
+  const PUBLIC_LISTS = [
+    ['tor', 'Tor-Netzwerk', 'Anonyme Ausgänge.'],
+    ['spamhaus_drop', 'Bekannte Spam-Netze', 'Gepflegt von der Organisation Spamhaus.'],
+    ['datacenter', 'Rechenzentren', 'Kommt von einem Server statt von einem Anschluss.'],
+  ] as const;
+  // The input a refusal of the server belongs to.
+  const INPUTS: Record<string, string> = { form_hosts: 'hosts', exempt_ips: 'exempt', blocked_ips: 'blocked' };
+  const PARTS: Record<string, string> = { bits: 'bits', seconds: 'seconds', raise_at: 'raise', slow_at: 'slow' };
+
   let d = $state<Data | null>(null);
   let forms = $state<Form[] | null>(null);
   let failed = $state(false);
@@ -85,6 +106,11 @@
   let hosts = $state('');
   let levels = $state<Record<Gate, Level>>({ system: { level: 'normal' }, domain: { level: 'normal' }, forms: { level: 'normal' } });
   let exempt = $state('');
+  let blocked = $state('');
+  let lists = $state<string[]>([]);
+  let problem = $state<{ input: string; text: string } | null>(null);
+  let lineMessage = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+  const errorFor = (input: string) => (problem?.input === input ? problem.text : null);
   const editable = $derived(hasPermission('kunde.verwalten'));
 
   function take(data: Data) {
@@ -95,6 +121,8 @@
     hosts = data.form_hosts.join('\n');
     levels = structuredClone(data.sensitivity);
     exempt = data.exempt_ips.join('\n');
+    blocked = data.blocked_ips.join('\n');
+    lists = [...data.public_lists];
   }
 
   async function load() {
@@ -115,6 +143,8 @@
   function open(key: (typeof TABS)[number][0]) {
     tab = key;
     message = null;
+    problem = null;
+    lineMessage = null;
   }
 
   /** Arrow keys, Home and End move between the tabs, as screen readers expect. */
@@ -139,20 +169,46 @@
     if (!d) return;
     busy = true;
     message = null;
+    problem = null;
     const pages = tab === 'forms' ? { system, domain, forms: website === 'torwache' } : { system: d.enabled && d.system, domain: d.enabled && d.domain, forms: d.enabled && d.forms };
     const r = await request<Data>('POST', 'signup-protection', {
       ...pages,
       enabled: pages.system || pages.domain || pages.forms,
       form_hosts: tab === 'forms' ? lines(hosts) : d.form_hosts,
       ...(tab === 'sensitivity' ? { sensitivity: levels } : {}),
-      ...(tab === 'exceptions' ? { exempt_ips: lines(exempt) } : {}),
+      ...(tab === 'addresses' ? { exempt_ips: lines(exempt), blocked_ips: lines(blocked), public_lists: lists } : {}),
     });
     busy = false;
     if (r.cancelled) return;
     if (r.status === 200) {
       take(r.data);
       message = { art: 'ok', text: 'Gespeichert. Gilt ab sofort für neue Besucher.' };
-    } else message = { art: 'fehler', text: r.error ?? 'Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.' };
+      return;
+    }
+    const text = r.error ?? 'Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.';
+    const field = (r.data as { field?: string } | undefined)?.field ?? '';
+    const [, gate, part] = field.split('.').length === 3 ? field.split('.') : [];
+    const input = gate ? `${gate}-${PARTS[part]}` : INPUTS[field];
+    await tick();
+    const element = input ? document.getElementById(input) : null;
+    if (!element) {
+      message = { art: 'fehler', text };
+      return;
+    }
+    problem = { input, text };
+    element.focus();
+    element.scrollIntoView({ block: 'center' });
+  }
+
+  /** The status line is saved at once: every choice stands for itself. */
+  async function saveLine(value: string, embed?: string) {
+    lineMessage = null;
+    const r = await request<{ status_line: StatusLine }>('POST', 'signup-protection/status-line', { value, ...(embed ? { embed } : {}) });
+    if (r.cancelled) return;
+    if (r.status === 200 && d) {
+      d.status_line = r.data.status_line;
+      lineMessage = { art: 'ok', text: 'Gespeichert. Gilt ab sofort für neue Besucher.' };
+    } else lineMessage = { art: 'fehler', text: r.error ?? 'Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.' };
   }
 
   const shown = $derived.by(() => {
@@ -189,6 +245,17 @@
       </span>
     </div>
     <p id="{id}-hint" class="m-0 text-xs break-words text-muted-foreground">{hint}</p>
+  </div>
+{/snippet}
+
+{#snippet lineChoice(id: string, label: string, value: Line, embed: string)}
+  <div class="flex flex-wrap items-center justify-between gap-2 py-3">
+    <label class="min-w-0 text-sm font-medium" for={id}>{label}</label>
+    <select {id} class="{selectClass} !w-auto max-w-full" {value} disabled={!editable} onchange={(e) => saveLine(e.currentTarget.value, embed)}>
+      <option value="default">Wie beim Newsletter</option>
+      <option value="visible">Sichtbar</option>
+      <option value="hidden">Versteckt</option>
+    </select>
   </div>
 {/snippet}
 
@@ -314,23 +381,41 @@
                 <div class="text-xs text-muted-foreground">Anmeldungen, die Ihre Website selbst schickt.</div>
               </div>
               <select class="{selectClass} !w-auto" aria-label="Schutz für die PHP-Bibliothek ohne Formular" bind:value={website} disabled={!editable}>
-                <option value="none">{CHOICE.none}</option>
+                <option value="none">{d.own_turnstile_key ? CHOICE.turnstile : CHOICE.none}</option>
                 <option value="torwache">{CHOICE.torwache}</option>
               </select>
             </li>
           </ul>
-          <Field id="hosts" label="Adressen Ihrer Website" hint="Eine Adresse je Zeile, zum Beispiel www.ihre-praxis.de. Nur von dort nimmt die Torwache Formulare an.">
-            <Textarea id="hosts" rows={2} autocomplete="off" placeholder="www.ihre-praxis.de" bind:value={hosts} disabled={!editable} aria-describedby="hosts-hinweis" />
+          <Field id="hosts" label="Adressen Ihrer Website" hint="Eine Adresse je Zeile, zum Beispiel www.ihre-praxis.de. Nur von dort nimmt die Torwache Formulare an." error={errorFor('hosts')}>
+            <Textarea id="hosts" rows={2} autocomplete="off" placeholder="www.ihre-praxis.de" bind:value={hosts} disabled={!editable} aria-invalid={errorFor('hosts') ? 'true' : undefined} aria-describedby={errorFor('hosts') ? 'hosts-hinweis hosts-fehler' : 'hosts-hinweis'} />
           </Field>
         </section>
         <section class="grid content-start gap-4 rounded-xl border p-5">
           <h2 class="text-base">Anmeldeseiten</h2>
-          {@render toggle('system', 'Anmeldeseite unter der Systemadresse', 'Die Anmeldeseite dieses Programms. Schutz durch die Torwache.', system, !editable, '', (v) => (system = v))}
+          {@render toggle('system', 'Anmeldeseite unter der Systemadresse', `Die Anmeldeseite dieses Programms. Schutz durch die Torwache. ${location.origin}/subscribe`, system, !editable, '', (v) => (system = v))}
           {@render toggle('domain', 'Anmeldeseite unter Ihrer Domain', d.has_domain ? 'Dieselbe Seite unter Ihrer eigenen Adresse. Schutz durch die Torwache.' : 'Sie haben noch keine eigene Domain. Einrichten unter Einstellungen, „Adresse in E-Mails“.', d.has_domain && domain, !editable || !d.has_domain, d.has_domain ? '' : 'Noch nicht eingerichtet', (v) => (domain = v))}
         </section>
       </div>
       {@render saveRow()}
     </form>
+    <section class="mt-5 grid max-w-2xl content-start gap-3 rounded-xl border p-5" data-testid="status-line-settings">
+      <h2 class="text-base">Meldung „Sicherheitsprüfung abgeschlossen.“</h2>
+      <p class="m-0 text-sm text-muted-foreground">Versteckt ist die Vorgabe. Fehler der Prüfung sehen Besucher in jedem Fall.</p>
+      <div class="grid divide-y">
+        <div class="flex flex-wrap items-center justify-between gap-2 py-3">
+          <label class="min-w-0 text-sm font-medium" for="line-newsletter">Statuszeile für den ganzen Newsletter</label>
+          <select id="line-newsletter" class="{selectClass} !w-auto max-w-full" value={d.status_line.value} disabled={!editable} onchange={(e) => saveLine(e.currentTarget.value)}>
+            <option value="visible">Sichtbar</option>
+            <option value="hidden">Versteckt</option>
+          </select>
+        </div>
+        {@render lineChoice('line-page', 'Statuszeile auf der Anmeldeseite', d.status_line.signup_page.value, 'signup_page')}
+        {#each d.status_line.forms as form (form.id)}
+          {@render lineChoice(`line-${form.id}`, `Statuszeile im Formular „${form.name}“`, form.value, String(form.id))}
+        {/each}
+      </div>
+      {#if lineMessage}<Alert art={lineMessage.art}>{lineMessage.text}</Alert>{/if}
+    </section>
   {:else if tab === 'sensitivity'}
     <form class="grid gap-4" onsubmit={save} novalidate data-testid="sensitivity">
       <p class="m-0 text-sm text-muted-foreground">Gilt für die Torwache. Die Grenzen von Cloudflare Turnstile stellen Sie bei Cloudflare ein.</p>
@@ -343,28 +428,41 @@
             </select>
             <p class="m-0 text-xs text-muted-foreground">{LEVELS.find((l) => l[0] === levels[key].level)?.[2]}</p>
             {#if levels[key].level === 'custom'}
-              <Field id="{key}-bits" label="Rechenaufgabe" hint="Schwerer heißt: Der Browser rechnet länger.">
+              <Field id="{key}-bits" label="Rechenaufgabe" hint="Schwerer heißt: Der Browser rechnet länger." error={errorFor(`${key}-bits`)}>
                 <select id="{key}-bits" class={selectClass} bind:value={levels[key].bits} disabled={!editable}>
                   {#each [[14, 'leicht'], [16, 'mittel'], [18, 'schwer']] as [bits, name] (bits)}<option value={bits}>{name}</option>{/each}
                 </select>
               </Field>
-              <Field id="{key}-seconds" label="Mindestzeit (Sekunden)" hint="Zwischen Öffnen und Absenden, 0,5 bis 5."><Input id="{key}-seconds" type="number" min="0.5" max="5" step="0.5" class="h-10" bind:value={levels[key].seconds} disabled={!editable} /></Field>
-              <Field id="{key}-raise" label="Schwerer ab (Versuche in 5 Minuten)" hint="Je IP-Adresse."><Input id="{key}-raise" type="number" min="1" class="h-10" bind:value={levels[key].raise_at} disabled={!editable} /></Field>
-              <Field id="{key}-slow" label="Deutlich schwerer ab (Versuche in 5 Minuten)" hint="Mindestens so groß wie „Schwerer ab“."><Input id="{key}-slow" type="number" min="1" class="h-10" bind:value={levels[key].slow_at} disabled={!editable} /></Field>
+              <Field id="{key}-seconds" label="Mindestzeit (Sekunden)" hint="Zwischen Öffnen und Absenden, 0,5 bis 5." error={errorFor(`${key}-seconds`)}><Input aria-invalid={errorFor(`${key}-seconds`) ? 'true' : undefined} aria-describedby={errorFor(`${key}-seconds`) ? `${key}-seconds-fehler` : undefined} id="{key}-seconds" type="number" min="0.5" max="5" step="0.5" class="h-10" bind:value={levels[key].seconds} disabled={!editable} /></Field>
+              <Field id="{key}-raise" label="Schwerer ab (Versuche in 5 Minuten)" hint="Je IP-Adresse." error={errorFor(`${key}-raise`)}><Input aria-invalid={errorFor(`${key}-raise`) ? 'true' : undefined} aria-describedby={errorFor(`${key}-raise`) ? `${key}-raise-fehler` : undefined} id="{key}-raise" type="number" min="1" class="h-10" bind:value={levels[key].raise_at} disabled={!editable} /></Field>
+              <Field id="{key}-slow" label="Deutlich schwerer ab (Versuche in 5 Minuten)" hint="Mindestens so groß wie „Schwerer ab“." error={errorFor(`${key}-slow`)}><Input aria-invalid={errorFor(`${key}-slow`) ? 'true' : undefined} aria-describedby={errorFor(`${key}-slow`) ? `${key}-slow-fehler` : undefined} id="{key}-slow" type="number" min="1" class="h-10" bind:value={levels[key].slow_at} disabled={!editable} /></Field>
             {/if}
           </section>
         {/each}
       </div>
+      <p class="m-0 text-xs text-muted-foreground">Unabhängig davon verschickt ein Newsletter höchstens 200 Bestätigungs-Mails je Stunde, davon höchstens 30 auf Anfragen von derselben IP-Adresse.</p>
       {@render saveRow()}
     </form>
   {:else}
-    <form class="grid max-w-2xl gap-4" onsubmit={save} novalidate data-testid="exceptions">
-      <section class="grid content-start gap-3 rounded-xl border p-5">
-        <h2 class="text-base">Ausnahmen</h2>
-        <Field id="exempt" label="Adressen ohne Bremse" hint="Zum Beispiel der Anschluss Ihrer Praxis: Er wird nie gebremst. Die Aufgabe löst der Browser trotzdem. Eine IP-Adresse oder ein Netz je Zeile, zum Beispiel 198.51.100.0/24.">
-          <Textarea id="exempt" rows={4} autocomplete="off" bind:value={exempt} disabled={!editable} aria-describedby="exempt-hinweis" />
-        </Field>
-      </section>
+    <form class="grid gap-5" onsubmit={save} novalidate data-testid="addresses">
+      <div class="grid gap-5 lg:grid-cols-2">
+        <section class="grid content-start gap-4 rounded-xl border p-5">
+          <h2 class="text-base">Eigene Listen</h2>
+          <Field id="blocked" label="Gesperrte Adressen" hint="Von hier wird nichts angenommen. Eine Adresse oder ein Netz je Zeile, zum Beispiel 203.0.113.0/24." error={errorFor('blocked')}>
+            <Textarea id="blocked" rows={4} autocomplete="off" bind:value={blocked} disabled={!editable} aria-invalid={errorFor('blocked') ? 'true' : undefined} aria-describedby={errorFor('blocked') ? 'blocked-hinweis blocked-fehler' : 'blocked-hinweis'} />
+          </Field>
+          <Field id="exempt" label="Ausnahmen" hint="Zum Beispiel der Anschluss Ihrer Praxis: Er wird nie gebremst. Die Aufgabe löst der Browser trotzdem." error={errorFor('exempt')}>
+            <Textarea id="exempt" rows={4} autocomplete="off" bind:value={exempt} disabled={!editable} aria-invalid={errorFor('exempt') ? 'true' : undefined} aria-describedby={errorFor('exempt') ? 'exempt-hinweis exempt-fehler' : 'exempt-hinweis'} />
+          </Field>
+        </section>
+        <section class="grid content-start gap-4 rounded-xl border p-5">
+          <h2 class="text-base">Öffentliche Listen</h2>
+          <p class="m-0 text-sm text-muted-foreground">Besucher aus diesen Netzen werden nicht abgewiesen, sie bekommen eine schwerere Aufgabe. Die Listen lädt das Programm täglich.</p>
+          {#each PUBLIC_LISTS as [key, title, hint] (key)}
+            {@render toggle(`list-${key}`, title, d.public_lists.includes(key) && !d.lists_loaded.includes(key) ? `${hint} Die Liste wird gerade geladen und wirkt danach.` : hint, lists.includes(key), !editable, '', (v) => (lists = v ? [...lists, key] : lists.filter((l) => l !== key)))}
+          {/each}
+        </section>
+      </div>
       {@render saveRow()}
     </form>
   {/if}
