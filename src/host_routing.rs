@@ -128,7 +128,9 @@ async fn customer(a: &App, mut c: CustomerHost, mut req: Request, next: Next) ->
         return Redirect::to("/subscribe").into_response();
     }
     // Every newsletter has its own signup page below `/subscribe/`; unknown ones are rejected by its route.
-    let page = PAGES.contains(&path.as_str()) || path.starts_with("/subscribe/");
+    let page = PAGES.contains(&path.as_str())
+        || crate::reader_symbol::FILES.contains(&path.as_str())
+        || path.starts_with("/subscribe/");
     let open = page
         || API.contains(&path.as_str())
         || path.starts_with("/assets/")

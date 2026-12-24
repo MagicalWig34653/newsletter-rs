@@ -3803,6 +3803,23 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Grund:** Die Grenze zählt jeden Versuch, auch einen gescheiterten. Die alten Sätze setzten eine verschickte Mail
   voraus, die es dann nie gab. Ein neutraler Satz stimmt in beiden Fällen und braucht keinen neuen Zustand.
 
+## 2026-12-24 – Symbol je Newsletter auf allen Leserseiten (Karte F687B460)
+
+- **Entscheidung:** Das Symbol ist ein Bild aus „Medien“ (`mandanten.symbol_media_id`, wie das Logo), kein eigener
+  Ablageort. Ausgeliefert wird es verkleinert als `/favicon.ico` (32), `/apple-touch-icon.png` (180, weißer Grund),
+  `/symbol-192.png`, `/symbol-512.png` und `/site.webmanifest`, auf der eigenen Domain an der Wurzel, auf der
+  Systemadresse unter `/c/<kennung>/` (an der Wurzel für den ersten Newsletter).
+- **Entscheidung:** Ohne eigenes Bild: Anfangsbuchstabe auf der Akzentfarbe (angenommenes Konzept, Review 985D51EF).
+  Buchstabe und Name auf dem Home-Bildschirm kommen vom Absendernamen, den Leser auf den Seiten sehen, nicht vom
+  internen Namen des Newsletters (der erste heißt „Standard“); ohne Absender vom internen Namen.
+  Er wird aus wenigen Strichen gezeichnet, ohne Schriftdatei und ohne neue Abhängigkeit.
+- **Entscheidung:** Die Verweise im Seitenkopf setzt eine Stelle für alle HTML-Antworten außer Verwaltung und
+  Assistenten-Anmeldung (`reader_symbol::head_links`). **Grund:** Keine neue Leserseite kann das Symbol vergessen.
+- **Ändert** die Festlegung vom 14.12. nur darin, dass `/favicon.ico` an der Wurzel jetzt das Symbol des Newsletters
+  liefert. Das Zeichen der Verwaltung bleibt unter `/admin/icon/`.
+- **Stand der Oberfläche:** Die Karte „Symbol“ steht in den Einstellungen als eigener Baustein (`SymbolCard.svelte`);
+  der Abschnitt „Branding“ (Karte 792E646C) war beim Bau noch nicht in `main`. Er übernimmt die Karte.
+
 ## 2026-12-24 – Vorschau beim Teilen von Links (OpenGraph, Karte 6E3E358F)
 
 - **Entscheidung:** Titel, Beschreibung und Bild gehören zum Newsletter (`mandanten`), wie Logo und Kontaktdaten, und
