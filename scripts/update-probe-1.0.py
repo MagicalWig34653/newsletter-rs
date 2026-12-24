@@ -221,6 +221,20 @@ def token(column, email):
     return sql(f"SELECT a.{column} FROM abos a JOIN contacts c ON c.id=a.contact_id WHERE c.email='{email}'")
 
 
+def publish_signup_page():
+    """Since 0.29.0 the words of the signup page are a page under "Mails an Leser", not settings."""
+    path = f"signup-mails/newsletter-{sql('SELECT MIN(id) FROM newsletters')}-page_signup"
+    blocks = admin(path)["current"]["blocks"]
+    for block in blocks:
+        if block["type"] == "text":
+            block["text"] = "Einmal im Monat: Sprechzeiten, Impftermine und was sonst wichtig ist."
+        elif block["type"] == "form":
+            block["button_label"] = "Jetzt eintragen"
+    admin(path, {"subject": "Neues aus der Beispielpraxis", "text": "", "blocks": blocks})
+    admin(f"{path}/test", {})  # for a page this only notes that the preview was seen
+    admin(f"{path}/publish", {})
+
+
 def seed(state):
     log(f"Test data on {OLD}: mail server, settings, logo, forms, tags, people, three campaigns")
     admin("mail-servers", {"bezeichnung": "Praxis-Postfach", "host": SMTP_HOST, "port": 1025, "tls": "none",
@@ -238,6 +252,8 @@ def seed(state):
         "contact_name": "Beispielpraxis", "contact_street": "Beispielweg 1", "contact_city": "12345 Beispielstadt",
         "contact_email": "empfang@example.test", "logo_media_id": medium_id,
         "share_title": "Newsletter der Beispielpraxis", "share_description": "Neuigkeiten einmal im Monat."})
+    if OLD != "0.28.0":
+        publish_signup_page()
     tag = admin("tags", {"name": "Kurse"})["id"]
     admin("ways", {"name": "Website", "tag_id": tag, "integration": "php", "confirmation_mail": False})
     admin("ways", {"name": "Herbstkurs", "tag_id": None, "integration": "domain", "confirmation_mail": True})
