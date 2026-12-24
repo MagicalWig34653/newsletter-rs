@@ -304,6 +304,7 @@ if (RELEASE_IMAGES) {
     ['settings-admin', 'settings/admin-appearance'],
   ];
   const login = await ctx.storageState();
+  await post('installation', { mcp_http: true });
   const clientResponse = await ctx.request.post(`${BASE}/oauth/register`, { data: { client_name: 'Assistent', redirect_uris: ['http://127.0.0.1:9/callback'] } });
   assert.ok(clientResponse.ok(), `register: ${clientResponse.status()}`);
   const { client_id } = await clientResponse.json();
