@@ -477,7 +477,7 @@ await entry('system').getByText('geschützt').waitFor();
 assert.match(await entry('system').innerText(), /1\s*angenommen\s*·\s*1\s*abgewiesen/);
 await entry('forms').getByText('geschützt').waitFor();
 // A headless browser counts as automated and gets a harder task (card 77D0D146).
-assert.match(await entry('system').innerText(), /[1-9]\d*\s*mal eine schwerere Aufgabe/);
+assert.match(await entry('system').innerText(), /Schwerere Aufgabe:\s*[1-9]\d*-mal/);
 await admin.getByLabel('Eingang').selectOption('system');
 const reasons = admin.getByTestId('reasons');
 await reasons.getByText('Ohne gelöste Aufgabe abgeschickt').waitFor();

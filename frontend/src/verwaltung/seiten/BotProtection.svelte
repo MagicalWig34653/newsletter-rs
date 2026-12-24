@@ -14,7 +14,7 @@
   type Protection = 'none' | 'torwache' | 'turnstile';
   type WayKey = 'system' | 'domain' | 'forms' | 'turnstile' | 'unprotected';
   type Day = { day: string; passed: number; rejected: number; top_reason: string | null };
-  type Way = { way: WayKey; state: 'on' | 'off' | 'not_set_up' | 'unprotected'; passed: number; rejected: number; reasons: { reason: string; count: number }[]; days: Day[] };
+  type Way = { way: WayKey; state: 'on' | 'off' | 'not_set_up' | 'unprotected'; passed: number; rejected: number; harder: number; reasons: { reason: string; count: number }[]; days: Day[] };
   type Level = { level: 'relaxed' | 'normal' | 'strict' | 'custom'; bits?: number; seconds?: number; raise_at?: number; slow_at?: number };
   type Gate = 'system' | 'domain' | 'forms';
   type Data = {
@@ -30,6 +30,7 @@
     public_lists: string[];
     lists_loaded: string[];
     lists_failed: string[];
+    debug_console: boolean;
     own_turnstile_key: boolean;
     status_line: StatusLine;
     ways: Way[];
@@ -113,6 +114,8 @@
   let lists = $state<string[]>([]);
   let problem = $state<{ input: string; text: string } | null>(null);
   let lineMessage = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+  let debugOn = $state(false);
+  let debugMessage = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   const errorFor = (input: string) => (problem?.input === input ? problem.text : null);
   const editable = $derived(hasPermission('kunde.verwalten'));
 
@@ -126,6 +129,7 @@
     exempt = data.exempt_ips.join('\n');
     blocked = data.blocked_ips.join('\n');
     lists = [...data.public_lists];
+    debugOn = data.debug_console;
   }
 
   async function load() {
@@ -148,6 +152,7 @@
     message = null;
     problem = null;
     lineMessage = null;
+    debugMessage = null;
   }
 
   /** Arrow keys, Home and End move between the tabs, as screen readers expect. */
@@ -212,6 +217,23 @@
       d.status_line = r.data.status_line;
       lineMessage = { art: 'ok', text: 'Gespeichert. Gilt ab sofort für neue Besucher.' };
     } else lineMessage = { art: 'fehler', text: r.error ?? 'Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.' };
+  }
+
+  /** The console output is saved at once, on top of the saved switches: unsaved choices of the tab stay as they are. */
+  async function saveDebug(value: boolean) {
+    if (!d) return;
+    debugMessage = null;
+    debugOn = value;
+    const { enabled, system, domain, forms, form_hosts } = d;
+    const r = await request<Data>('POST', 'signup-protection', { enabled, system, domain, forms, form_hosts, debug_console: value });
+    if (r.cancelled) return;
+    if (r.status === 200) {
+      d.debug_console = r.data.debug_console;
+      debugMessage = { art: 'ok', text: 'Gespeichert. Gilt für jede Seite, die ab jetzt geöffnet wird.' };
+    } else {
+      debugOn = !value;
+      debugMessage = { art: 'fehler', text: r.error ?? 'Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.' };
+    }
   }
 
   const shown = $derived.by(() => {
@@ -296,10 +318,12 @@
             <span class="text-sm font-medium">{ENTRIES[w.way]}</span>
             <span class="justify-self-start rounded-full border px-2.5 py-0.5 text-xs {w.state === 'on' ? 'font-medium' : 'text-muted-foreground'}">{stateText(w)}</span>
             <span class="text-sm"><strong class="text-lg">{count(w.passed)}</strong> angenommen · <strong class="text-lg">{count(w.rejected)}</strong> abgewiesen</span>
+            {#if w.way === 'system' || w.way === 'domain' || w.way === 'forms'}<span class="text-sm text-muted-foreground">Schwerere Aufgabe: <strong class="text-foreground">{count(w.harder)}-mal</strong></span>{/if}
             {#if w.way === 'unprotected'}<button type="button" class="min-h-11 cursor-pointer justify-self-start text-sm underline underline-offset-4 active:opacity-60" onclick={() => open('forms')}>Formulare ansehen</button>{/if}
           </li>
         {/each}
       </ul>
+      <p class="m-0 -mt-2 text-xs text-muted-foreground">Schwerer wird die Aufgabe bei vielen Versuchen von einer Adresse, bei automatisierten Browsern und bei Adressen aus den öffentlichen Listen. Der Browser rechnet dann länger, abgewiesen wird deshalb niemand.</p>
       <div class="flex flex-wrap items-end justify-between gap-3">
         <h2 class="text-base">Letzte 30 Tage</h2>
         <label class="grid w-full gap-1 text-xs text-muted-foreground sm:w-72">Eingang
@@ -419,6 +443,11 @@
         {/each}
       </div>
       {#if lineMessage}<Alert art={lineMessage.art}>{lineMessage.text}</Alert>{/if}
+    </section>
+    <section class="mt-5 grid max-w-2xl content-start gap-3 rounded-xl border p-5" data-testid="console-settings">
+      <h2 class="text-base">Fehlersuche</h2>
+      {@render toggle('debug-console', 'Schritte in der Browser-Konsole zeigen', 'Jeder Schritt der Torwache steht dann in der Konsole des Browsers, auf der Anmeldeseite und in Formularen auf Ihrer Website. Wer dort die Konsole öffnet, kann mitlesen; E-Mail-Adressen stehen nie darin. Gilt sofort, ohne „Speichern“. Danach wieder ausschalten.', debugOn, !editable, '', saveDebug)}
+      {#if debugMessage}<Alert art={debugMessage.art}>{debugMessage.text}</Alert>{/if}
     </section>
   {:else if tab === 'sensitivity'}
     <form class="grid gap-4" onsubmit={save} novalidate data-testid="sensitivity">

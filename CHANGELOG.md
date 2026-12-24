@@ -5,6 +5,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Schutz vor Bots: schwerere Aufgaben und Konsolen-Ausgabe
+- Im Überblick steht je Eingang mit Torwache, wie oft in den letzten 30 Tagen jemand eine schwerere Aufgabe bekam.
+  Gezählt wird ab dem Update.
+- Neuer Schalter „Schritte in der Browser-Konsole zeigen“ (Reiter „Formulare und Seiten“, „Fehlersuche“) und
+  `debug_console` im Assistenten: solange er an ist, steht jeder Schritt der Torwache in der Konsole der Seite, sonst
+  nichts.
+
 ### Einstellungen in Kategorien und eigenes Branding
 - „Einstellungen“ ist in Kategorien gegliedert: Branding, Anmeldung, Versand, Kontakt und Rechtliches, Zuweisen. Links
   die Liste, rechts nur die gewählte; auf dem Handy eine Liste mit Unterseiten. Ein Suchfeld findet jede Einstellung,

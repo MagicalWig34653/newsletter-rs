@@ -44,13 +44,19 @@ fn summary(v: &Value) -> String {
         .into_iter()
         .flatten()
         .map(|w| {
-            format!(
+            let way = w["way"].as_str().unwrap_or_default();
+            let mut line = format!(
                 "{}: {}, in 30 Tagen {} angenommen, {} abgewiesen",
-                way_label(w["way"].as_str().unwrap_or_default()),
+                way_label(way),
                 state_label(w["state"].as_str().unwrap_or_default()),
                 w["passed"],
                 w["rejected"]
-            )
+            );
+            // Only the built-in check hands out tasks.
+            if ["system", "domain", "forms"].contains(&way) {
+                line.push_str(&format!(", schwerere Aufgabe {}-mal", w["harder"]));
+            }
+            line
         })
         .collect();
     let head = if v["enabled"] == true || used {
@@ -58,8 +64,13 @@ fn summary(v: &Value) -> String {
     } else {
         "aus"
     };
+    let console = if v["debug_console"] == true {
+        "\nKonsolen-Ausgabe der Torwache: an."
+    } else {
+        ""
+    };
     format!(
-        "Der Anmeldeschutz ist {head}.\n{}\n{status_line}",
+        "Der Anmeldeschutz ist {head}.\n{}\n{status_line}{console}",
         lines.join("\n")
     )
 }
@@ -130,6 +141,7 @@ impl Server {
             "exempt_ips",
             "blocked_ips",
             "public_lists",
+            "debug_console",
         ] {
             if let Some(v) = args.get(key) {
                 merged[key] = v.clone();
@@ -175,7 +187,8 @@ pub(super) fn tools() -> Vec<Value> {
         json!({"name": "signup_protection", "title": "Anmeldeschutz ansehen",
             "description": "Ob der Schutz vor automatischen Anmeldungen an ist, je Weg (Anmeldeseite unter der \
                             Systemadresse, unter der eigenen Domain, Formulare auf der Website) und wie viele \
-                            Anmeldungen in den letzten 30 Tagen angenommen und abgewiesen wurden. Außerdem, wo die Statuszeile \
+                            Anmeldungen in den letzten 30 Tagen angenommen und abgewiesen wurden und wie oft es eine schwerere \
+                            Aufgabe gab; ob die Konsolen-Ausgabe an ist (debug_console). Außerdem, wo die Statuszeile \
                             „Sicherheitsprüfung abgeschlossen.“ sichtbar ist (status_line).",
             "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}}),
@@ -196,6 +209,7 @@ pub(super) fn tools() -> Vec<Value> {
                     "description": "Adressen oder Netze, von denen nichts angenommen wird (nur Eingänge mit Torwache)"},
                 "public_lists": {"type": "array", "items": {"type": "string", "enum": ["tor", "spamhaus_drop", "datacenter"]},
                     "description": "Öffentliche Listen, deren Adressen eine schwerere Aufgabe bekommen (Tor-Netz, bekannte Spam-Netze, Rechenzentren); leer: keine"},
+                "debug_console": switch("Jeden Schritt der Torwache in der Browser-Konsole der Besucher zeigen (zur Fehlersuche, sonst aus)"),
                 "form_hosts": {"type": "array", "items": {"type": "string"},
                     "description": "Adressen der Website mit den Formularen, z. B. www.example.org"}
             }},
