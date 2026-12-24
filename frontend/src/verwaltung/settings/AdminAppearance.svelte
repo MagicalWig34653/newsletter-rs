@@ -16,6 +16,8 @@
   let running = $state(false);
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let inputs = $state(0);
+  /** The stored values are in the fields; filling them later would replace what was typed. */
+  let loaded = $state(false);
 
   function fill() {
     name = brand.name ?? '';
@@ -27,7 +29,10 @@
   const question = () => !dirty || confirm('Ihre Änderungen sind noch nicht gespeichert. Trotzdem verlassen?');
   onMount(() => {
     leave.ask = question;
-    void loadBrand().then(fill);
+    void loadBrand().then(() => {
+      fill();
+      loaded = true;
+    });
   });
   onDestroy(() => {
     if (leave.ask === question) leave.ask = null;
@@ -71,30 +76,32 @@
       <h2 id="admin-appearance" class="text-base">Aussehen der Verwaltung</h2>
       <p class="m-0 text-sm text-muted-foreground">Gilt für alle Newsletter: Anmeldung der Verwaltung, Menü, Browser-Tab und App auf dem Handy.</p>
     </div>
-    <Feld id="admin-name" titel="Name der Verwaltung" hinweis="Bis 40 Zeichen. Leer: Name des Programms." fehler={error('Name')}>
-      <Input id="admin-name" autocomplete="off" maxlength={40} placeholder="Newsletter" bind:value={name} />
-    </Feld>
-    {#key inputs}
-      <Feld id="admin-logo" titel="Logo" hinweis="Bild für Menü und Anmeldung." fehler={error('Logo')}>
-        <input id="admin-logo" type="file" accept="image/png,image/jpeg,image/webp" class="w-full text-sm" onchange={(e) => choose(e, (v) => (logo = v))} />
-        {#if brand.has_logo}<Button type="button" variant="outline" size="sm" class="self-start" disabled={running} onclick={() => send({ logo: '' })}>Logo entfernen</Button>{/if}
+    <fieldset class="contents" disabled={!loaded}>
+      <Feld id="admin-name" titel="Name der Verwaltung" hinweis="Bis 40 Zeichen. Leer: Name des Programms." fehler={error('Name')}>
+        <Input id="admin-name" autocomplete="off" maxlength={40} placeholder="Newsletter" bind:value={name} />
       </Feld>
-      <Feld id="admin-symbol" titel="Symbol (Tab und App auf dem Handy)" hinweis="Quadratisch, ab 180 Pixel." fehler={error('Symbol')}>
-        <input id="admin-symbol" type="file" accept="image/png,image/jpeg,image/webp" class="w-full text-sm" onchange={(e) => choose(e, (v) => (symbol = v))} />
-        {#if brand.has_symbol}<Button type="button" variant="outline" size="sm" class="self-start" disabled={running} onclick={() => send({ symbol: '' })}>Symbol entfernen</Button>{/if}
+      {#key inputs}
+        <Feld id="admin-logo" titel="Logo" hinweis="Bild für Menü und Anmeldung." fehler={error('Logo')}>
+          <input id="admin-logo" type="file" accept="image/png,image/jpeg,image/webp" class="w-full text-sm" onchange={(e) => choose(e, (v) => (logo = v))} />
+          {#if brand.has_logo}<Button type="button" variant="outline" size="sm" class="self-start" disabled={running} onclick={() => send({ logo: '' })}>Logo entfernen</Button>{/if}
+        </Feld>
+        <Feld id="admin-symbol" titel="Symbol (Tab und App auf dem Handy)" hinweis="Quadratisch, ab 180 Pixel." fehler={error('Symbol')}>
+          <input id="admin-symbol" type="file" accept="image/png,image/jpeg,image/webp" class="w-full text-sm" onchange={(e) => choose(e, (v) => (symbol = v))} />
+          {#if brand.has_symbol}<Button type="button" variant="outline" size="sm" class="self-start" disabled={running} onclick={() => send({ symbol: '' })}>Symbol entfernen</Button>{/if}
+        </Feld>
+      {/key}
+      <Feld id="admin-color" titel="Akzentfarbe" hinweis="Leer: die bisherige Farbe." fehler={error('Farbe')}>
+        <div class="flex items-center gap-2">
+          <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={shown} oninput={(e) => (color = e.currentTarget.value)} />
+          <Input id="admin-color" autocomplete="off" placeholder="#0054a3" bind:value={color} />
+        </div>
       </Feld>
-    {/key}
-    <Feld id="admin-color" titel="Akzentfarbe" hinweis="Leer: die bisherige Farbe." fehler={error('Farbe')}>
-      <div class="flex items-center gap-2">
-        <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={shown} oninput={(e) => (color = e.currentTarget.value)} />
-        <Input id="admin-color" autocomplete="off" placeholder="#0054a3" bind:value={color} />
-      </div>
-    </Feld>
+    </fieldset>
     {#if color && readable(color).hard}<Meldung art="warnung">Weiße Schrift auf dieser Farbe ist schwer lesbar. Die Verwaltung verwendet sie deshalb etwas dunkler.</Meldung>{/if}
     {#if message}<Meldung art={message.art}>{message.text}</Meldung>{/if}
     <div class="flex flex-wrap items-center gap-3">
-      <Button type="submit" disabled={running}>Speichern</Button>
-      <Button type="button" variant="outline" disabled={running} onclick={() => send({ reset: true })}>Auf Standard zurücksetzen</Button>
+      <Button type="submit" disabled={running || !loaded}>Speichern</Button>
+      <Button type="button" variant="outline" disabled={running || !loaded} onclick={() => send({ reset: true })}>Auf Standard zurücksetzen</Button>
       {#if dirty}<span class="text-sm font-medium text-warn" role="status">Ungespeicherte Änderungen</span>{/if}
     </div>
     <p class="m-0 text-xs text-muted-foreground">Zurücksetzen: wieder Name, Zeichen und Farbe des Programms.</p>
