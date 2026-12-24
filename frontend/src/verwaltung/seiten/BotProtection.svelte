@@ -230,7 +230,7 @@
   const peak = $derived(Math.max(1, ...shown.days.map((x) => x.passed + x.rejected)));
   const count = (n: number) => n.toLocaleString('de-DE');
   const dayLabel = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' });
-  const selectClass = 'field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30';
+  const selectClass = 'field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30 disabled:cursor-not-allowed disabled:opacity-50';
 </script>
 
 {#snippet toggle(id: string, title: string, hint: string, checked: boolean, disabled: boolean, stateText: string, change: (v: boolean) => void)}
