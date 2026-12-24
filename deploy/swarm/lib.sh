@@ -241,6 +241,7 @@ env_wert() { # SCHLÜSSEL [DATEI]
 }
 # MariaDB-Client für Einrichtung, Sicherung und Rückspielen: eine Fassung an einer Stelle.
 DB_CLIENT_IMAGE=mariadb:12.3
+IMAGE="ghcr.io/magicalwig34653/newsletter-rs"  # fest: das Abbild ist das Produkt
 
 # ---------------------------------------------------------------- Tags und .env (update.sh beider Wege)
 # Wandernde Tags taugen nicht als Ziel: latest, edge und Semver ohne Patch (1.2 folgt dem neuesten 1.2.x).
@@ -352,6 +353,12 @@ ziel_tag() { # -> TAG aus --tag, sonst je Kanal; fest, sonst Abbruch
   fi
   tag_schema "$TAG"
   fest "$TAG" || fail "Update braucht einen festen Tag (sha-<kurzer SHA> oder Release 1.2.3), nicht ${TAG:-leer}"
+}
+# A first installation asks before it writes anything: update.sh would only notice after .env and secrets exist, and
+# then the same setup.sh command no longer runs.
+release_before_setup() { # CHANNEL from the answers, may be empty
+  local CUR="" TAG="" NEWSLETTER_RELEASE_CHANNEL="${1:-${NEWSLETTER_RELEASE_CHANNEL:-}}"
+  [ "$(kanal)" != stable ] || ziel_tag
 }
 vorgaenger_bei_update() { # NEU (liest CUR) -> VORGAENGER, RUECKWEG
   if [ "$1" = "$CUR" ]; then # der Vorgänger bleibt das Rücksprungziel

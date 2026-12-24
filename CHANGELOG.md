@@ -36,7 +36,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ### Behoben
 - Ein neues Release erscheint erst, wenn sein Abbild fertig ist. Fehlt es trotzdem, sagt `update.sh`
-  „Version X wird noch gebaut, bitte später erneut“ und ändert nichts.
+  „Version X wird noch gebaut, bitte später erneut“ und ändert nichts. Bei der Erstinstallation prüft
+  `setup.sh` das, bevor es etwas anlegt; später denselben Befehl erneut ausführen.
 
 ## [0.27.0] – 2026-12-23
 
