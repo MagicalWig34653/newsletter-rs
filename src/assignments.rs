@@ -180,6 +180,7 @@ async fn subscribe_again(
     left: &Left,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    crate::abos::keep_proof(tx, left.id).await?;
     // nl-frei: the newsletter was chosen within the caller's scope
     sqlx::query(
         // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
@@ -467,7 +468,7 @@ impl Store {
             (
                 // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
                 "UPDATE abos SET request_source = ?, request_consent_version = ?, request_at = ?, request_ip = NULL, \
-                 confirm_token = ?, confirm_expires_at = ?, unsubscribe_token = COALESCE(unsubscribe_token, ?) \
+                 request_consent_wording = NULL, confirm_token = ?, confirm_expires_at = ?, unsubscribe_token = COALESCE(unsubscribe_token, ?) \
                  WHERE id = ?",
                 left.id,
             ),

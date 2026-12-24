@@ -2326,3 +2326,98 @@ fn chat_right_to_write_promises_no_more_than_the_other_boxes() {
         "Im Chat arbeiten, soweit die anderen Häkchen es erlauben"
     );
 }
+
+/// Who may unsubscribe in the administration may do it through the assistant too, and nothing more.
+#[tokio::test]
+async fn assistant_unsubscribes_with_the_unsubscribe_right_alone() {
+    let e = Env::neu().await;
+    e.role(
+        "Abmelden",
+        &[
+            "kontakte.lesen",
+            "kontakte.abmelden",
+            "assistent.lesen",
+            "assistent.versenden",
+        ],
+    )
+    .await;
+    let p = e.person("ab@example.test", &["Abmelden"]).await;
+    // `newsletter_tag` means the newsletter only where there is exactly one list.
+    sqlx::query("DELETE FROM newsletters WHERE standard IS NULL OR standard <> 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let list: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard = 1")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let id = e.kontakt("eins@example.test", &[list]).await;
+    let args = |extra: Value| {
+        let mut a = json!({"newsletter_tag": true, "aktiv": false, "reason": "unwanted", "email": "eins@example.test"});
+        a.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        a
+    };
+    // Removing all tags on the way, or marking it as a mistake, is more than unsubscribing.
+    for more in [json!({"all": true}), json!({"reason": "wrong"})] {
+        let (failed, text) = werkzeug(&e, &p, "tag_setzen", args(more)).await;
+        assert!(failed && text.contains("Recht"), "{text}");
+    }
+    let (failed, text) = werkzeug(&e, &p, "tag_setzen", args(json!({}))).await;
+    assert!(!failed, "{text}");
+    let status: String = sqlx::query_scalar("SELECT status FROM contacts WHERE id = ?")
+        .bind(id)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(status, "unsubscribed");
+}
+
+/// A role save that is refused for its name leaves the rights as they were.
+#[tokio::test]
+async fn refused_role_save_changes_nothing() {
+    let e = Env::neu().await;
+    e.role("Alpha", &["kontakte.lesen"]).await;
+    e.role("Beta", &["versand.lesen"]).await;
+    e.role(
+        "Chefs",
+        &[
+            "gruppen.verwalten",
+            "kontakte.lesen",
+            "kontakte.loeschen",
+            "assistent.lesen",
+            "assistent.versenden",
+        ],
+    )
+    .await;
+    let p = e.person("chef2@example.test", &["Chefs"]).await;
+    sqlx::query("UPDATE users SET superadmin = 1 WHERE id = ?")
+        .bind(p.id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let mut args =
+        json!({"role": "Alpha", "name": "Beta", "rights": ["kontakte.lesen", "kontakte.loeschen"]});
+    let (_, question) = werkzeug(&e, &p, "role_save", args.clone()).await;
+    let code = question
+        .split("confirmation_code ")
+        .nth(1)
+        .and_then(|t| t.split_whitespace().next())
+        .map(|t| {
+            t.trim_matches(|c: char| !c.is_ascii_alphanumeric())
+                .to_string()
+        });
+    args["confirmation_code"] = json!(code.unwrap_or_else(|| panic!("no code: {question}")));
+    let (failed, text) = werkzeug(&e, &p, "role_save", args).await;
+    assert!(failed, "{text}");
+    let rights: Vec<String> = sqlx::query_scalar(
+        "SELECT r.`right` FROM role_rights r JOIN roles o ON o.id = r.role_id WHERE o.name = 'Alpha' ORDER BY 1",
+    )
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(rights, ["kontakte.lesen"]);
+    // The question names the new name too, not only the rights.
+    assert!(question.contains("Neuer Name: „Beta“"), "{question}");
+}
