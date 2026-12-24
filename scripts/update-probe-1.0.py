@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Update probe 0.28.0 -> this working tree (release 1.0.0) and back again (card 43D0909A).
 
-A Compose installation of the published 0.28.0 image gets test data through the administration API and the public
-pages, is updated to the given image, rolled back with `deploy/compose/update.sh --rollback` and updated again.
-Own project `newsletter-rs-update028`, Mailpit only, `example.test` only.
+A Compose or Swarm installation of the published 0.28.0 image gets test data through the administration API and the
+public pages, is updated to the given image, rolled back with `deploy/<way>/update.sh --rollback` and updated again.
+Own project `newsletter-rs-update028` (Swarm: a throwaway Swarm in the container `newsletter-rs-update028-swarm`),
+Mailpit only, `example.test` only.
 
-    docker build -t newsletter-rs-update:neu . && python3 -I scripts/update-probe-1.0.py [NEW-IMAGE]
+    docker build -t newsletter-rs-update:neu . && python3 -I scripts/update-probe-1.0.py [--swarm] [NEW-IMAGE]
 """
 
 import base64
@@ -26,7 +27,8 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-NEW_IMAGE = sys.argv[1] if len(sys.argv) > 1 else "newsletter-rs-update:neu"
+SWARM = "--swarm" in sys.argv
+NEW_IMAGE = next((a for a in sys.argv[1:] if not a.startswith("-")), "newsletter-rs-update:neu")
 OLD_REF = "v0.28.0"
 REPO = "ghcr.io/magicalwig34653/newsletter-rs"
 NEW_TAG = "sha-0000neu"  # local name only, never pushed
@@ -35,6 +37,9 @@ DB_PASSWORD = "nur-update-probe"
 APP = "http://127.0.0.1:38961"
 MAILPIT = "http://127.0.0.1:38962"
 PUBLIC = "http://newsletter.example.test"
+SMTP_HOST = "mailpit"  # Swarm: the node address
+DB_CONTAINER = f"{PROJECT}-db-1"
+SWARM_NAME = f"{PROJECT}-swarm"
 SESSION, CSRF = "probe-sitzung", "0123456789012345678901234567890123456789012"
 
 
@@ -118,15 +123,17 @@ class Install:
 
     def checkout(self, ref):
         shutil.rmtree(self.dir / "deploy", ignore_errors=True)
+        shutil.rmtree(self.dir / "scripts", ignore_errors=True)
         self.dir.mkdir(parents=True, exist_ok=True)
         if ref is None:  # this working tree
             shutil.copytree(ROOT / "deploy", self.dir / "deploy")
             shutil.copy(ROOT / ".env.example", self.dir)
             (self.dir / "scripts").mkdir(exist_ok=True)
-            shutil.copy(ROOT / "scripts" / "swarm-deploy.sh", self.dir / "scripts")
+            for helper in (ROOT / "scripts").glob("*.sh"):
+                shutil.copy(helper, self.dir / "scripts")
         else:
-            archive = subprocess.run(["git", "-C", ROOT, "archive", ref, ".env.example", "deploy",
-                                      "scripts/swarm-deploy.sh"], check=True, capture_output=True).stdout
+            archive = subprocess.run(["git", "-C", ROOT, "archive", ref, ".env.example", "deploy", "scripts"],
+                                     check=True, capture_output=True).stdout
             subprocess.run(["tar", "-x", "-C", self.dir], input=archive, check=True)
 
     def env(self, **values):
@@ -154,14 +161,28 @@ class Install:
             return False
 
     def app(self):
-        return self.compose("ps", "-q", "app")
+        return service_container("newsletter_app") if SWARM else self.compose("ps", "-q", "app")
+
+    def script(self, name, *args):
+        return run(str(self.dir / "deploy" / ("swarm" if SWARM else "compose") / name), *args, cwd=self.dir)
+
+    def switch(self, tag, **env):
+        if SWARM:
+            self.script("update.sh", "--tag", tag, "--yes")
+        else:
+            self.env(NEWSLETTER_IMAGE_TAG=tag, **env)
+            self.compose("up", "-d")
 
     def image(self):
         return run("docker", "inspect", "-f", "{{.Config.Image}}", self.app())
 
 
+def service_container(service):
+    return run("docker", "ps", "-q", "-f", f"label=com.docker.swarm.service.name={service}", "-f", "status=running")
+
+
 def sql(query):
-    return run("docker", "exec", f"{PROJECT}-db-1", "mariadb", "--default-character-set=utf8mb4", "-N",
+    return run("docker", "exec", DB_CONTAINER, "mariadb", "--default-character-set=utf8mb4", "-N",
                "-unewsletter", f"-p{DB_PASSWORD}", "newsletter", "-e", query)
 
 
@@ -201,7 +222,7 @@ def token(column, email):
 
 def seed(state):
     log("Test data on 0.28.0: mail server, settings, logo, forms, tags, people, three campaigns")
-    admin("mail-servers", {"bezeichnung": "Praxis-Postfach", "host": "mailpit", "port": 1025, "tls": "none",
+    admin("mail-servers", {"bezeichnung": "Praxis-Postfach", "host": SMTP_HOST, "port": 1025, "tls": "none",
                            "benutzer": "", "absender_name": "Beispielpraxis",
                            "absender_adresse": "newsletter@example.test", "antwort_an": "empfang@example.test",
                            "pro_minute": 100, "pro_stunde": 1000, "pro_tag": 500, "standard": True})
@@ -325,6 +346,41 @@ def signup_texts(step):
         check(part in text, f"{step}: signup page shows '{part}'")
 
 
+def start_swarm(old_tag, arch):
+    """A throwaway Swarm in its own container, with the database and Mailpit; returns the node address."""
+    global APP, MAILPIT
+    subprocess.run(["docker", "rm", "-fv", SWARM_NAME], capture_output=True)
+    run("docker", "run", "-d", "--privileged", "--name", SWARM_NAME, "-e", "DOCKER_TLS_CERTDIR=",
+        "-p", "127.0.0.1::2375", "-p", "127.0.0.1::8025", "-p", "127.0.0.1::38090", "docker:29-dind")
+    port = lambda inner: run("docker", "port", SWARM_NAME, f"{inner}/tcp").splitlines()[0]
+    daemon = f"tcp://{port(2375)}"
+    MAILPIT, APP = f"http://{port(8025)}", f"http://{port(38090)}"
+    wait_for("Docker in the Swarm container", lambda: not subprocess.run(
+        ["docker", "-H", daemon, "info"], capture_output=True).returncode)
+    for image in (f"{REPO}:{old_tag}", f"{REPO}:{NEW_TAG}", "mariadb:11", "axllent/mailpit:latest"):
+        if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode:
+            run("docker", "pull", "-q", "--platform", f"linux/{arch}", image)
+        subprocess.run(f"docker save {image} | docker -H {daemon} load -q", shell=True, check=True,
+                       capture_output=True)
+    os.environ["DOCKER_HOST"] = daemon
+    run("docker", "swarm", "init", "--advertise-addr", "eth0")
+    node = run("docker", "info", "--format", "{{.Swarm.NodeAddr}}")
+    services = (ROOT / "scripts" / "swarm-smoke-dienste.yaml").read_text().replace("nur-smoke-test", DB_PASSWORD)
+    run("docker", "stack", "deploy", "-c", "-", "newsletter-test", input=services)
+    wait_for("database service", lambda: run("docker", "service", "ls", "--filter", "name=newsletter-test_db",
+                                             "--format", "{{.Replicas}}") == "1/1", 240)
+    return node
+
+
+def install_swarm(install, tmp, node, old_tag):
+    global DB_CONTAINER, SMTP_HOST
+    password = Path(tmp) / "db-password"
+    password.write_text(DB_PASSWORD + "\n")
+    install.script("setup.sh", "--yes", "--tag", old_tag, "--public-url", PUBLIC, "--db-host", node,
+                   "--db-password-file", str(password), "--backup-command", f"echo backup >> {tmp}/backups")
+    DB_CONTAINER, SMTP_HOST = service_container("newsletter-test_db"), node
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="update028-")
     install = Install(tmp)
@@ -335,14 +391,17 @@ def main():
         run("docker", "tag", NEW_IMAGE, f"{REPO}:{NEW_TAG}")
         log(f"1. Installation of {OLD_REF} (published image {old_tag}, {arch})")
         install.checkout(OLD_REF)
-        shutil.copy(install.dir / ".env.example", install.dir / ".env")
-        key = base64.b64encode(os.urandom(32)).decode()
-        install.env(COMPOSE_PROJECT_NAME=PROJECT, NEWSLETTER_IMAGE_TAG=old_tag, NEWSLETTER_PLATFORM=f"linux/{arch}",
-                    NEWSLETTER_PORT=38961, MAILPIT_UI_PORT=38962, MARIADB_PASSWORD=DB_PASSWORD,
-                    MARIADB_ROOT_PASSWORD=DB_PASSWORD, NEWSLETTER_PUBLIC_URL=PUBLIC, NEWSLETTER_SEND_POLL_MS=300,
-                    NEWSLETTER_ENCRYPTION_KEY=key)
-        subprocess.run(["docker", "compose", "-p", PROJECT, "down", "-v"], capture_output=True)
-        install.compose("up", "-d")
+        if SWARM:
+            install_swarm(install, tmp, start_swarm(old_tag, arch), old_tag)
+        else:
+            shutil.copy(install.dir / ".env.example", install.dir / ".env")
+            key = base64.b64encode(os.urandom(32)).decode()
+            install.env(COMPOSE_PROJECT_NAME=PROJECT, NEWSLETTER_IMAGE_TAG=old_tag,
+                        NEWSLETTER_PLATFORM=f"linux/{arch}", NEWSLETTER_PORT=38961, MAILPIT_UI_PORT=38962,
+                        MARIADB_PASSWORD=DB_PASSWORD, MARIADB_ROOT_PASSWORD=DB_PASSWORD, NEWSLETTER_PUBLIC_URL=PUBLIC,
+                        NEWSLETTER_SEND_POLL_MS=300, NEWSLETTER_ENCRYPTION_KEY=key)
+            subprocess.run(["docker", "compose", "-p", PROJECT, "down", "-v"], capture_output=True)
+            install.compose("up", "-d")
         install.ready("0.28.0")
         session()
         seed(state)
@@ -354,8 +413,7 @@ def main():
 
         log("2. Update to 1.0.0: new deployment files and new image, same .env and database")
         install.checkout(None)
-        install.env(NEWSLETTER_IMAGE_TAG=NEW_TAG)
-        install.compose("up", "-d")
+        install.switch(NEW_TAG)
         version = install.ready("1.0.0")
         check(version == "1.0.0", "the program reports version 1.0.0")
         compare(before, "after the update")
@@ -368,11 +426,11 @@ def main():
         send_now("Herbst nach dem Update", "after the update")
         updated = snapshot()
 
-        log("3. Way back: deploy/compose/update.sh --rollback --tag " + old_tag)
-        run(str(install.dir / "deploy" / "compose" / "update.sh"), "--rollback", "--tag", old_tag, "--yes",
-            cwd=install.dir)
+        back = ["--rollback", "--yes"] if SWARM else ["--rollback", "--tag", old_tag, "--yes"]
+        log(f"3. Way back: deploy/{'swarm' if SWARM else 'compose'}/update.sh {' '.join(back)}")
+        install.script("update.sh", *back)
         install.ready("rollback")
-        check(install.image() == f"{REPO}:{old_tag}", "rollback: the app runs the 0.28.0 image again")
+        check(install.image().startswith(f"{REPO}:{old_tag}"), "rollback: the app runs the 0.28.0 image again")
         compare(updated, "after the rollback")
         signup_texts("after the rollback")
         links_work(state, "after the rollback")
@@ -381,8 +439,7 @@ def main():
         rolled = snapshot()
 
         log("4. Update to 1.0.0 a second time")
-        install.env(NEWSLETTER_IMAGE_TAG=NEW_TAG, NEWSLETTER_MIGRATE_ON_START="an")
-        install.compose("up", "-d")
+        install.switch(NEW_TAG, NEWSLETTER_MIGRATE_ON_START="an")
         check(install.ready("second update") == "1.0.0", "second update: version 1.0.0")
         compare(rolled, "after the second update")
         signup_texts("after the second update")
@@ -390,11 +447,16 @@ def main():
         send_now("Frühling nach dem zweiten Update", "after the second update")
         log("PASSED: update from 0.28.0, way back and second update keep data, settings, links and sending")
     except Exception:
-        subprocess.run(f"docker logs --tail 20 {PROJECT}-app-1", shell=True)
+        subprocess.run(f"docker logs --tail 20 $(docker ps -aq -f name={'newsletter_app' if SWARM else PROJECT + '-app'} | head -1)",
+                       shell=True)
         raise
     finally:
         if not os.environ.get("KEEP"):
-            subprocess.run(["docker", "compose", "-p", PROJECT, "down", "-v"], capture_output=True)
+            os.environ.pop("DOCKER_HOST", None)
+            if SWARM:
+                subprocess.run(["docker", "rm", "-fv", SWARM_NAME], capture_output=True)
+            else:
+                subprocess.run(["docker", "compose", "-p", PROJECT, "down", "-v"], capture_output=True)
             subprocess.run(["docker", "image", "rm", f"{REPO}:{NEW_TAG}"], capture_output=True)
             shutil.rmtree(tmp, ignore_errors=True)
 
