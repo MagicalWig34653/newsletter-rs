@@ -1576,7 +1576,7 @@ impl Server {
         if r.failed_deleted > 0 {
             t.push_str(&format!(
                 "\n{}",
-                crate::versand::deleted_note(r.failed_deleted)
+                crate::versand::deleted_note(r.failed_deleted, r.failed.len())
             ));
         }
         // Was die Person mit Adressen tun kann: derselbe Hinweis wie in der Rückmeldungs-Mail.

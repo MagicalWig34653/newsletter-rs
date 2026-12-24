@@ -2223,12 +2223,13 @@ pub fn hinweis_adressen(failed: &[FailedDelivery]) -> Option<&'static str> {
         .then_some(HINWEIS_ADRESSEN)
 }
 
-/// What the report says about failed recipients who were deleted afterwards and are therefore not listed.
-pub fn deleted_note(n: u64) -> String {
+/// What the report says about failed recipients who were deleted afterwards; `listed` others stand above it.
+pub fn deleted_note(n: u64, listed: usize) -> String {
+    let further = if listed == 0 { "" } else { "weitere " };
     if n == 1 {
-        "Eine weitere nicht erreichbare Adresse wurde inzwischen gelöscht.".into()
+        format!("Eine {further}nicht erreichbare Adresse wurde inzwischen gelöscht.")
     } else {
-        format!("{n} weitere nicht erreichbare Adressen wurden inzwischen gelöscht.")
+        format!("{n} {further}nicht erreichbare Adressen wurden inzwischen gelöscht.")
     }
 }
 
@@ -2262,7 +2263,10 @@ pub fn report_mail(
         body.push_str(&format!("- {}: {}\n", f.email, grund_einfach(&f.error)));
     }
     if r.failed_deleted > 0 {
-        body.push_str(&format!("{}\n", deleted_note(r.failed_deleted)));
+        body.push_str(&format!(
+            "{}\n",
+            deleted_note(r.failed_deleted, r.failed.len())
+        ));
     }
     if let Some(h) = hinweis_adressen(&r.failed) {
         body.push_str(&format!("\n{h}\n"));

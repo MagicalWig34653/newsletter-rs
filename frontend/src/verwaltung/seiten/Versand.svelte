@@ -179,7 +179,7 @@
             {/each}
           </ul>
           {#if b.bericht.failed_deleted}
-            <p class="m-0 pt-2 text-sm text-muted-foreground">{b.bericht.failed_deleted === 1 ? 'Eine weitere nicht erreichbare Adresse wurde inzwischen gelöscht.' : `${zahl(b.bericht.failed_deleted)} weitere nicht erreichbare Adressen wurden inzwischen gelöscht.`}</p>
+            <p class="m-0 pt-2 text-sm text-muted-foreground">{b.bericht.failed_deleted === 1 ? `Eine ${b.bericht.failed.length ? 'weitere ' : ''}nicht erreichbare Adresse wurde inzwischen gelöscht.` : `${zahl(b.bericht.failed_deleted)} ${b.bericht.failed.length ? 'weitere ' : ''}nicht erreichbare Adressen wurden inzwischen gelöscht.`}</p>
           {/if}
         </section>
       {/if}

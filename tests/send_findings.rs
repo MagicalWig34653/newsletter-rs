@@ -222,6 +222,13 @@ async fn report_still_adds_up_after_deleting_a_failed_recipient() {
         &r,
     );
     assert!(mail.body.contains("Nicht erreichbar: 1\n"), "{}", mail.body);
+    // Nothing is listed, so the note must not speak of a further address.
+    assert!(
+        mail.body
+            .contains("Eine nicht erreichbare Adresse wurde inzwischen gelöscht."),
+        "{}",
+        mail.body
+    );
 }
 
 async fn server(st: &Store) -> u64 {

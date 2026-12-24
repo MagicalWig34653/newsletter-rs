@@ -135,7 +135,10 @@ pub fn report(sender: &str, accent: &str, r: &Report<'_>) -> String {
         }
     }
     if r.failed_deleted > 0 {
-        body.push_str(&paragraph(&crate::versand::deleted_note(r.failed_deleted)));
+        body.push_str(&paragraph(&crate::versand::deleted_note(
+            r.failed_deleted,
+            r.failed.len(),
+        )));
     }
     if let Some(h) = r.hint {
         body.push_str(&paragraph(&html_escape(h)));
