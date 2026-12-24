@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Update probe 0.28.0 -> this working tree (release 1.0.0) and back again (card 43D0909A).
+"""Update probe published release -> this working tree (release 1.0.0) and back again (card 43D0909A).
 
-A Compose or Swarm installation of the published 0.28.0 image gets test data through the administration API and the
+A Compose or Swarm installation of a published image (0.28.0, or the one named with `--from=vX.Y.Z`) gets test data through the administration API and the
 public pages, is updated to the given image, rolled back with `deploy/<way>/update.sh --rollback` and updated again.
 Own project `newsletter-rs-update028` (Swarm: a throwaway Swarm in the container `newsletter-rs-update028-swarm`),
 Mailpit only, `example.test` only.
 
-    docker build -t newsletter-rs-update:neu . && python3 -I scripts/update-probe-1.0.py [--swarm] [NEW-IMAGE]
+    docker build -t newsletter-rs-update:neu . && python3 -I scripts/update-probe-1.0.py [--swarm] [--from=vX.Y.Z] [NEW-IMAGE]
 """
 
 import base64
@@ -29,7 +29,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SWARM = "--swarm" in sys.argv
 NEW_IMAGE = next((a for a in sys.argv[1:] if not a.startswith("-")), "newsletter-rs-update:neu")
-OLD_REF = "v0.28.0"
+OLD_REF = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--from=")), "v0.28.0")
+OLD = OLD_REF.removeprefix("v")
 REPO = "ghcr.io/magicalwig34653/newsletter-rs"
 NEW_TAG = "sha-0000neu"  # local name only, never pushed
 PROJECT = "newsletter-rs-update028"
@@ -221,7 +222,7 @@ def token(column, email):
 
 
 def seed(state):
-    log("Test data on 0.28.0: mail server, settings, logo, forms, tags, people, three campaigns")
+    log(f"Test data on {OLD}: mail server, settings, logo, forms, tags, people, three campaigns")
     admin("mail-servers", {"bezeichnung": "Praxis-Postfach", "host": SMTP_HOST, "port": 1025, "tls": "none",
                            "benutzer": "", "absender_name": "Beispielpraxis",
                            "absender_adresse": "newsletter@example.test", "antwort_an": "empfang@example.test",
@@ -402,11 +403,11 @@ def main():
                         NEWSLETTER_SEND_POLL_MS=300, NEWSLETTER_ENCRYPTION_KEY=key)
             subprocess.run(["docker", "compose", "-p", PROJECT, "down", "-v"], capture_output=True)
             install.compose("up", "-d")
-        install.ready("0.28.0")
+        install.ready(OLD)
         session()
         seed(state)
-        signup_texts("0.28.0")
-        links_work(state, "0.28.0")
+        signup_texts(OLD)
+        links_work(state, OLD)
         before = snapshot()
         for name, value in before.items():
             log(f"  state {name}: {value}".replace("\n", " | "))
@@ -430,7 +431,7 @@ def main():
         log(f"3. Way back: deploy/{'swarm' if SWARM else 'compose'}/update.sh {' '.join(back)}")
         install.script("update.sh", *back)
         install.ready("rollback")
-        check(install.image().startswith(f"{REPO}:{old_tag}"), "rollback: the app runs the 0.28.0 image again")
+        check(install.image().startswith(f"{REPO}:{old_tag}"), f"rollback: the app runs the {OLD} image again")
         compare(updated, "after the rollback")
         signup_texts("after the rollback")
         links_work(state, "after the rollback")
@@ -445,7 +446,7 @@ def main():
         signup_texts("after the second update")
         links_work(state, "after the second update")
         send_now("Frühling nach dem zweiten Update", "after the second update")
-        log("PASSED: update from 0.28.0, way back and second update keep data, settings, links and sending")
+        log(f"PASSED: update from {OLD}, way back and second update keep data, settings, links and sending")
     except Exception:
         subprocess.run(f"docker logs --tail 20 $(docker ps -aq -f name={'newsletter_app' if SWARM else PROJECT + '-app'} | head -1)",
                        shell=True)
