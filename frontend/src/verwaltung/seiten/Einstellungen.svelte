@@ -84,7 +84,7 @@
     {#if current.id === 'admin-appearance' && !(overview && !wide.current)}
       <span class="block truncate">Gilt für alle Newsletter dieser Installation</span>
     {:else}
-      <span class="block truncate" title={d?.kunde.name}>Für den Newsletter „{d?.kunde.name ?? '…'}“</span>
+      <span class="block truncate" title={d?.kunde.name}>{d ? `Für den Newsletter „${d.kunde.name}“` : '\u00a0'}</span>
     {/if}
   {/snippet}
 </Kopf>

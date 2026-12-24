@@ -10,6 +10,7 @@
   import PageHeader from '../Kopf.svelte';
   import Field from '../Feld.svelte';
   import Alert from '../Meldung.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
 
   type Protection = 'none' | 'torwache' | 'turnstile';
   type WayKey = 'system' | 'domain' | 'forms' | 'turnstile' | 'unprotected';
@@ -300,7 +301,7 @@
 <div id="bot-panel" role="tabpanel" aria-labelledby="bot-tab-{tab}">
 
 {#if failed}
-  <Alert art="fehler">Die Seite lässt sich gerade nicht laden. <button type="button" class="-my-2 inline-block cursor-pointer py-2 underline underline-offset-4 active:opacity-60" onclick={load}>Erneut versuchen</button></Alert>
+  <Ladefehler text="Die Seite lässt sich gerade nicht laden." retry={load} />
 {:else if !d}
   <div class="grid gap-4 lg:grid-cols-3" aria-busy="true" aria-label="Wird geladen">
     <div class="h-80 animate-pulse rounded-xl bg-muted lg:col-span-2"></div>
