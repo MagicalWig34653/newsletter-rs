@@ -194,20 +194,23 @@ const openNewDraft = async () => {
   await p.getByRole('link', { name: 'Neuer Entwurf', exact: true }).click();
   await subject.waitFor();
 };
+// One way out: it has to ask once. The question blocks the page, so what follows it has run once the page answers.
+const askedBy = async (act, way) => {
+  asked.length = 0;
+  const question = p.waitForEvent('dialog', { timeout: 5000 }).catch(() => null);
+  await act();
+  assert.ok(await question, `${way} does not ask`);
+  await p.waitForFunction(() => location.pathname.endsWith('/drafts/new'));
+  assert.equal(asked.length, 1, `${way} does not ask exactly once`);
+  assert.match(asked[0], /noch nicht angelegt/, `${way} does not ask with the question of the page`);
+  assert.equal(await subject.inputValue(), 'Halb geschrieben', `staying after ${way} loses the text`);
+};
 await openNewDraft();
 await subject.fill('Halb geschrieben');
-asked.length = 0;
-await p.goBack();
-await p.waitForURL(/\/drafts\/new$/);
-assert.equal(asked.length, 1, 'the back button does not ask');
-assert.match(asked[0], /noch nicht angelegt/);
-assert.equal(await subject.inputValue(), 'Halb geschrieben', 'staying after back loses the text');
-
-asked.length = 0;
-await p.getByRole('button', { name: 'Abmelden', exact: true }).click();
-assert.equal(asked.length, 1, 'signing out does not ask');
-assert.equal(await subject.inputValue(), 'Halb geschrieben', 'staying after sign-out loses the text');
+await askedBy(() => p.goBack(), 'the back button');
+await askedBy(() => p.getByRole('button', { name: 'Abmelden', exact: true }).click(), 'signing out');
 assert.equal((await p.request.get(`${BASE}/admin/api/session`)).status(), 200, 'signed out although the person stayed');
+await subject.fill(''); // nothing to lose: the reload below must not ask
 
 // A second newsletter, only so that the switcher shows.
 const sessionUrl = '**/admin/api/session';
@@ -222,13 +225,10 @@ await subject.fill('Halb geschrieben');
 const switcher = p.getByRole('combobox', { name: 'Newsletter' });
 const chosen = () => p.evaluate(() => Object.entries(sessionStorage).join());
 const [shown, stored] = [await switcher.inputValue(), await chosen()];
-asked.length = 0;
-await switcher.selectOption('999999');
-assert.equal(asked.length, 1, 'switching the newsletter does not ask exactly once');
-assert.match(asked[0], /noch nicht angelegt/);
+await askedBy(() => switcher.selectOption('999999'), 'switching the newsletter');
 assert.equal(await chosen(), stored, 'the other newsletter is remembered although the person stayed');
 assert.equal(await switcher.inputValue(), shown, 'the switcher shows the other newsletter after staying');
-assert.equal(await subject.inputValue(), 'Halb geschrieben');
+await subject.fill('');
 await p.unroute(sessionUrl);
 
 // Accepted: back leaves, asked once.
