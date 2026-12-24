@@ -61,6 +61,8 @@ jobs:
           npm run build
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --features e2e -- -D warnings
+      # Every test keeps a pool of up to ten connections; the default of 151 ran out ("Too many connections").
+      - run: mysql -h127.0.0.1 -uroot -ptestpw -e 'SET GLOBAL max_connections = 1000'
       - run: cargo test
       # PHP-Bibliothek (sdk/php); PHP ist auf ubuntu-24.04 vorinstalliert
       - run: php --version && make php-test
