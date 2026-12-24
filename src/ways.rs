@@ -571,16 +571,18 @@ pub fn install_instructions(way: &Way, protection: bool) -> &'static str {
     }
 }
 
+/// Instructions in two parts: numbered steps anybody can follow, then (after this heading) what only a web
+/// developer needs. The administration folds the second part away.
 macro_rules! domain_steps {
     () => {
-        "Öffnen Sie die Zielseite im Website-Editor. Fügen Sie im Seiteninhalt an der gewünschten Stelle einen HTML-Codeblock ein und kopieren Sie den ganzen Ausschnitt hinein. Bei einer HTML-Datei kommt der Ausschnitt innerhalb von <body> direkt an die Stelle für das Formular. "
+        "1. Öffnen Sie im Editor Ihrer Website die Seite, auf der das Formular stehen soll.\n2. Fügen Sie an der gewünschten Stelle einen Block für eigenen HTML-Code ein.\n3. Wählen Sie „Code kopieren“ und fügen Sie alles in diesen Block ein.\n4. Speichern und veröffentlichen Sie die Seite.\n\nFür die Webentwicklung:\nBei einer HTML-Datei kommt der Code innerhalb von <body> an die Stelle für das Formular.\n"
     };
 }
 use domain_steps;
 
 macro_rules! php_steps {
     () => {
-        "Legen Sie im öffentlichen Webordner Ihrer Website die Datei signup.php an. Kopieren Sie den ganzen Ausschnitt ab der ersten Zeile hinein. Legen Sie die PHP-Bibliothek als newsletter-sdk/src neben den Webordner und hinterlegen Sie den Inhalt der Schlüsseldatei als NEWSLETTER_WEBSITE_KEY in der Serverumgebung. Die Datei erzeugen Sie unter „Einstellungen“ bei „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“; gibt es schon eine, verwenden Sie diese. Verlinken Sie signup.php von der gewünschten Seite. "
+        "Diesen Weg richtet ein, wer Ihre Website technisch betreut. Geben Sie dieser Person den Code und die Schritte unter „Für die Webentwicklung“.\n\nFür die Webentwicklung:\n1. Im öffentlichen Webordner die Datei signup.php anlegen und den ganzen Code ab der ersten Zeile hineinkopieren.\n2. Die PHP-Bibliothek als newsletter-sdk/src neben den Webordner legen.\n3. Den Inhalt der Schlüsseldatei als NEWSLETTER_WEBSITE_KEY in der Serverumgebung hinterlegen. Die Datei entsteht unter „Einstellungen“ bei „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“; gibt es schon eine, diese verwenden.\n4. signup.php von der gewünschten Seite verlinken.\n"
     };
 }
 use php_steps;

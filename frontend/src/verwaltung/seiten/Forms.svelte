@@ -358,9 +358,10 @@
 <Dialog.Root bind:open>
   <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
     {#if step === 'code' && selected}
+      {@const [steps, technical] = selected.install_instructions.split('\n\nFür die Webentwicklung:\n')}
       <Dialog.Header>
         <Dialog.Title>Code für „{selected.name}“</Dialog.Title>
-        <Dialog.Description>{selected.install_instructions}</Dialog.Description>
+        <Dialog.Description class="whitespace-pre-line">{steps}</Dialog.Description>
       </Dialog.Header>
       {#if !selected.privacy_link}
         <Alert art="warnung">Dieser Code hat keinen Datenschutz-Link. Tragen Sie beim Formular (Bearbeiten) oder in den Einstellungen eine Datenschutz-Adresse ein und setzen Sie den Code danach neu ein.</Alert>
@@ -369,8 +370,12 @@
         <Button class="justify-self-start" variant="outline" onclick={copy}>{copied ? 'Kopiert' : 'Code kopieren'}</Button>
         <Textarea id="form-code" class="h-52 font-mono text-xs [field-sizing:fixed]" readonly value={selected.snippet} aria-label="Code für die Website" />
       </div>
+      <details class="text-sm text-muted-foreground">
+        <summary class="cursor-pointer font-medium">Für die Webentwicklung</summary>
+        <p class="m-0 whitespace-pre-line break-words">{technical}</p>
+      </details>
       {#if canEdit && selected.status === 'test'}
-        <Dialog.Footer>
+        <Dialog.Footer class="sticky -bottom-4 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
           <Button onclick={() => show(selected, 'test')}>Test vorbereiten</Button>
         </Dialog.Footer>
       {/if}
@@ -524,9 +529,9 @@
                not removed, so turning the phone does not close an open assign window. -->
           <div class="sm:hidden">{@render assign(selected, () => { open = false; return load(); })}</div>
         {/if}
-        <Dialog.Footer class={step === 'edit' ? 'sm:justify-between' : ''}>
+        <Dialog.Footer class="sticky -bottom-4 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)] {step === 'edit' ? 'sm:justify-between' : ''}">
           {#if step === 'edit'}
-            <Button type="button" variant="destructive" onclick={() => show(selected, 'delete')}>Löschen</Button>
+            <Button type="button" variant="destructive" class="max-sm:mt-4" onclick={() => show(selected, 'delete')}>Löschen</Button>
           {/if}
           <div class="flex flex-col-reverse gap-2 sm:flex-row">
             <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
