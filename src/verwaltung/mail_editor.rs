@@ -71,6 +71,11 @@ pub(super) async fn apply_blocks(
 
 /// The answer of `render`; also used by the assistant's `draft_read`.
 pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
+    // Showing is not saving: whether a form belongs here is checked when the page or mail is saved.
+    let ctx = &Context {
+        allow_form: true,
+        ..ctx.clone()
+    };
     let broken = blocks
         .iter()
         .position(|b| mail_blocks::validate(std::slice::from_ref(b), ctx).is_err());

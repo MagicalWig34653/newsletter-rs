@@ -287,7 +287,10 @@ async fn signup_page_is_edited_published_and_readers_sign_up_on_it_with_proof() 
     let consent = "Ja, {{customer}} darf mir schreiben.";
     for blocks in [
         json!([{"type": "text", "text": "Ohne Formular"}]),
-        json!([form_block("Adresse", consent), form_block("Adresse", consent)]),
+        json!([
+            form_block("Adresse", consent),
+            form_block("Adresse", consent)
+        ]),
         json!([form_block("Adresse", " ")]),
     ] {
         let (status, v) = app
@@ -315,12 +318,13 @@ async fn signup_page_is_edited_published_and_readers_sign_up_on_it_with_proof() 
     let change = json!({"subject": "Post aus der Beispielpraxis", "blocks": blocks});
     let (status, v) = app.v_post(&chef, &path, change.clone()).await;
     assert_eq!(status, 200, "{v}");
-    let (status, v) = app
-        .v_post(&chef, &format!("{path}/preview"), change)
-        .await;
+    let (status, v) = app.v_post(&chef, &format!("{path}/preview"), change).await;
     assert_eq!(status, 200, "{v}");
     // Nothing reaches readers before "publish".
-    assert_eq!(reader_settings(&app, "").await["signup"]["title"], "Newsletter");
+    assert_eq!(
+        reader_settings(&app, "").await["signup"]["title"],
+        "Newsletter"
+    );
     for step in ["test", "publish"] {
         let (status, v) = app
             .v_post(&chef, &format!("{path}/{step}"), json!({}))
@@ -333,22 +337,38 @@ async fn signup_page_is_edited_published_and_readers_sign_up_on_it_with_proof() 
     let s = reader_settings(&app, "").await;
     let page = &s["signup"];
     assert_eq!(page["title"], "Post aus der Beispielpraxis", "{s}");
-    assert!(page["above"].as_str().unwrap().contains("Schön, dass Sie da sind"), "{s}");
-    assert!(page["below"].as_str().unwrap().contains("<strong>kein Spam</strong>"), "{s}");
+    assert!(
+        page["above"]
+            .as_str()
+            .unwrap()
+            .contains("Schön, dass Sie da sind"),
+        "{s}"
+    );
+    assert!(
+        page["below"]
+            .as_str()
+            .unwrap()
+            .contains("<strong>kein Spam</strong>"),
+        "{s}"
+    );
     assert_eq!(page["email_label"], "Ihre Adresse", "{s}");
     assert_eq!(page["email_placeholder"], "name@example.test", "{s}");
     assert_eq!(page["button"], "Dabei sein", "{s}");
     let shown = page["consent"].as_str().unwrap().to_string();
-    assert!(shown.starts_with("Ja, ") && shown.ends_with(" darf mir schreiben."), "{s}");
+    assert!(
+        shown.starts_with("Ja, ") && shown.ends_with(" darf mir schreiben."),
+        "{s}"
+    );
     let hint = page["consent_hint"].as_str().unwrap().to_string();
-    assert!(hint.contains("Abmeldung") && hint.contains("jederzeit"), "{s}");
+    assert!(
+        hint.contains("Abmeldung") && hint.contains("jederzeit"),
+        "{s}"
+    );
     let wording = format!("{shown} {hint}");
     let sitekey = s["protection"]["sitekey"].as_str().unwrap().to_string();
 
     let email = unique("own-page");
-    let body = |answer: &str, wording: &str| {
-        json!({"email": email, "einwilligung": true, "protection": answer, "consent_wording": wording})
-    };
+    let body = |answer: &str, wording: &str| json!({"email": email, "einwilligung": true, "protection": answer, "consent_wording": wording});
     // Without a solved task nobody gets on the list.
     let r = app.post_json("/api/subscribe", body("", &wording)).await;
     assert_eq!(r.status(), 422);
@@ -362,7 +382,9 @@ async fn signup_page_is_edited_published_and_readers_sign_up_on_it_with_proof() 
     assert_eq!(v["feld"], "einwilligung", "{v}");
     assert_eq!(app.mail_anzahl(&email).await, 0);
     let answer = solve(&app, &sitekey).await;
-    let r = app.post_json("/api/subscribe", body(&answer, &wording)).await;
+    let r = app
+        .post_json("/api/subscribe", body(&answer, &wording))
+        .await;
     assert_eq!(r.status(), 200);
     let id = app.mail_id(&email, "Bitte bestätigen Sie").await;
     let confirm = link(&app.mail_text(&id).await, "/confirm");
@@ -382,14 +404,18 @@ async fn signup_page_is_edited_published_and_readers_sign_up_on_it_with_proof() 
     assert_eq!(stored, wording);
 
     // Back to the default; the old settings texts are no second way.
-    let (status, v) = app
-        .v_post(&chef, &format!("{path}/reset"), json!({}))
-        .await;
+    let (status, v) = app.v_post(&chef, &format!("{path}/reset"), json!({})).await;
     assert_eq!(status, 200, "{v}");
-    assert_eq!(reader_settings(&app, "").await["signup"]["title"], "Newsletter");
+    assert_eq!(
+        reader_settings(&app, "").await["signup"]["title"],
+        "Newsletter"
+    );
     let (_, v) = app.v_get(&chef, "settings").await;
     for gone in ["texte", "consent_text"] {
-        assert!(v[gone]["ueberschrift"].is_null() && v[gone]["heading"].is_null(), "{v}");
+        assert!(
+            v[gone]["ueberschrift"].is_null() && v[gone]["heading"].is_null(),
+            "{v}"
+        );
     }
     assert!(v["kunde"]["einleitung"].is_null(), "{v}");
 }
@@ -400,7 +426,14 @@ async fn signup_page_is_changed_by_the_assistant_the_same_way() {
     let mut mcp = app.mcp(&[]);
     let (err, text, d) = mcp.werkzeug("signup_mail_read", json!({"kind": "page_signup"}));
     assert!(!err, "{text}");
-    assert!(d["current"]["blocks"].as_array().unwrap().iter().any(|b| b["type"] == "form"), "{d}");
+    assert!(
+        d["current"]["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["type"] == "form"),
+        "{d}"
+    );
     let (err, text, _) = mcp.werkzeug(
         "signup_mail_save",
         json!({"kind": "page_signup", "subject": "Vom Assistenten",

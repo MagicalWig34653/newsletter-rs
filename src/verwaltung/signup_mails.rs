@@ -327,6 +327,7 @@ pub(super) async fn enabled(
 /// Which view of the reader app shows a page.
 fn reader_view(kind: Kind) -> &'static str {
     match kind {
+        Kind::PageSignup => "anmelden",
         Kind::PagePending => "danke",
         Kind::PageConfirmed => "bestaetigt",
         Kind::PageUnsubscribed => "abgemeldet",
@@ -362,6 +363,7 @@ async fn page_preview(
         "legal": frame.legal.iter().map(|(l, u)| json!({"name": l, "adresse": u})).collect::<Vec<_>>(),
         "contact": frame.contact,
         "logo": frame.logo,
+        "signup": frame.signup,
     });
     let mut html = String::from_utf8_lossy(&index.data).replace(
         "<head>",

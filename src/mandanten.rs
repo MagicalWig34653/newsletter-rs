@@ -19,9 +19,6 @@ pub struct Mandant {
     /// Links in verschickten Mails weiter gelten.
     pub kennung: Option<String>,
     pub akzentfarbe: Option<String>,
-    pub ueberschrift: Option<String>,
-    pub einleitung: Option<String>,
-    pub knopf: Option<String>,
     pub thema: Option<String>,
     /// Links unter den öffentlichen Seiten; ohne Eintrag steht dort keiner.
     pub datenschutz_url: Option<String>,
@@ -57,7 +54,7 @@ pub struct Mandant {
 macro_rules! select_mandant {
     ($rest:literal) => {
         concat!(
-            "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
+            "SELECT id, name, kennung, akzentfarbe, thema, rueckmeldung_an, ",
             "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, signup_page, ",
             "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, ",
             "archived_at, archived_by FROM mandanten ",
@@ -113,20 +110,11 @@ impl Mandant {
         }
     }
 
-    /// Texte der Anmeldeseite: eigene Angaben, sonst die Standardtexte des Programms.
+    /// The customer's own topic, if any.
     pub fn texte(&self) -> Texts {
-        let mut t = Texts::default();
-        for (feld, eigen) in [
-            (&mut t.heading, &self.ueberschrift),
-            (&mut t.intro, &self.einleitung),
-            (&mut t.button, &self.knopf),
-            (&mut t.topic, &self.thema),
-        ] {
-            if let Some(e) = eigen {
-                feld.clone_from(e);
-            }
+        Texts {
+            topic: self.thema.clone().unwrap_or_default(),
         }
-        t
     }
 
     /// Akzentfarbe: eigene Angabe, sonst die Standardfarbe.
@@ -164,9 +152,6 @@ impl Mandant {
 #[derive(Debug, Default, Clone, serde::Deserialize)]
 pub struct Angaben {
     pub akzentfarbe: Option<String>,
-    pub ueberschrift: Option<String>,
-    pub einleitung: Option<String>,
-    pub knopf: Option<String>,
     pub thema: Option<String>,
     pub datenschutz_url: Option<String>,
     pub impressum_url: Option<String>,
@@ -271,25 +256,12 @@ impl Angaben {
     /// Prüft und glättet die Eingaben; Fehlertext in Alltagssprache.
     pub fn pruefen(mut self) -> Result<Angaben, String> {
         check_contact(&mut self)?;
-        for (feld, name, max) in [
-            (&mut self.ueberschrift, "Überschrift", MAX_TEXT),
-            (&mut self.knopf, "Beschriftung des Knopfs", MAX_BUTTON),
-            (&mut self.thema, "Thema", MAX_TEXT),
-        ] {
+        for (feld, name, max) in [(&mut self.thema, "Thema", MAX_TEXT)] {
             let Some(v) = feld else { continue };
             *v = v.trim().to_string();
             if v.chars().count() > max || v.chars().any(char::is_control) {
                 return Err(format!(
                     "{name}: bitte eine Zeile mit höchstens {max} Zeichen."
-                ));
-            }
-        }
-        if let Some(v) = &mut self.einleitung {
-            // Browsers send line breaks as CRLF.
-            *v = v.replace("\r\n", "\n").trim().to_string();
-            if v.chars().count() > MAX_INTRO || v.chars().any(|c| c.is_control() && c != '\n') {
-                return Err(format!(
-                    "Einleitung: bitte höchstens {MAX_INTRO} Zeichen ohne Steuerzeichen."
                 ));
             }
         }
@@ -718,11 +690,8 @@ pub async fn angaben_setzen_via(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 17] = [
+    let spalten: [(&str, &str, Option<String>); 14] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
-        ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
-        ("einleitung", "Einleitung", a.einleitung.clone()),
-        ("knopf", "Knopf", a.knopf.clone()),
         ("thema", "Thema", a.thema.clone()),
         (
             "datenschutz_url",

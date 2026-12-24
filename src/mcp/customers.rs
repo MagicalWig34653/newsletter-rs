@@ -281,11 +281,7 @@ impl Server {
         let settings = json!({
             "newsletter": k.name,
             "accent_color": k.farbe(),
-            "heading": texts.heading,
-            "intro": texts.intro,
-            "consent_text": newsletter::consent_sentence(&crate::web::sender_name(&self.store, k.id).await),
             "consent_version": newsletter::einwilligung_version(&self.store).await.map_err(message)?,
-            "button": texts.button,
             "topic": texts.topic,
             "privacy_url": k.datenschutz_url,
             "imprint_url": k.impressum_url,
@@ -314,12 +310,20 @@ impl Server {
 
     /// Only the named fields change; an empty text goes back to the default. Secrets are not set here.
     pub(super) async fn newsletter_settings_save(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        // Refused, not ignored: an assistant must not believe the signup page changed.
+        if ["heading", "intro", "button"]
+            .iter()
+            .any(|f| !a[*f].is_null())
+        {
+            return Err(
+                "Die Texte der Anmeldeseite stehen jetzt in der Seite selbst: signup_mail_read, \
+                        signup_mail_save und signup_mail_publish mit kind \"page_signup\"."
+                    .into(),
+            );
+        }
         let field = |name: &str| a[name].as_str().map(str::to_string);
         let input = Angaben {
             akzentfarbe: field("accent_color"),
-            ueberschrift: field("heading"),
-            einleitung: field("intro"),
-            knopf: field("button"),
             thema: field("topic"),
             datenschutz_url: field("privacy_url"),
             impressum_url: field("imprint_url"),
@@ -673,7 +677,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "code": string("Code aus der E-Mail an die Person")}, "required": ["newsletter"]},
             "annotations": writes(true)}),
         json!({"name": "newsletter_settings", "title": "Einstellungen eines Newsletters ansehen",
-            "description": "Ob die Anmeldeseite an ist, Farbe, Texte der Anmeldeseite, rechtliche Links, Kontaktdaten, Logo, Rückmeldungen, Prüfadressen und die Adresse in E-Mails.",
+            "description": "Ob die Anmeldeseite an ist, Farbe, Thema, rechtliche Links, Kontaktdaten, Logo, Rückmeldungen, Prüfadressen und die Adresse in E-Mails. Die Anmeldeseite selbst: signup_mail_read mit kind page_signup.",
             "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": reads}),
         json!({"name": "newsletter_settings_save", "title": "Einstellungen eines Newsletters ändern",
@@ -684,9 +688,6 @@ pub(super) fn tools() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {
                 "newsletter": newsletter,
                 "accent_color": string("Farbe, z. B. #0054a3"),
-                "heading": string("Überschrift der Anmeldeseite"),
-                "intro": string("Einleitung der Anmeldeseite, bis 1000 Zeichen, Absätze mit Zeilenumbruch"),
-                "button": string("Beschriftung des Knopfs"),
                 "topic": string("Thema, das in der Bestätigungs-Mail genannt wird"),
                 "privacy_url": string("Link zur Datenschutzerklärung"),
                 "imprint_url": string("Link zum Impressum"),
