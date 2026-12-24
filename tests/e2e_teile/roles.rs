@@ -283,3 +283,54 @@ async fn y_a_group_role_covers_every_newsletter_of_the_group() {
     assert!(!err, "{text}");
     assert_eq!(names().await, ["Standard"]);
 }
+
+/// Removed from a newsletter and then from the group too: the person stays gone after the program's next start, which
+/// runs `migrate` (card 5B6CE6C3).
+#[tokio::test]
+async fn y_a_person_without_access_stays_removed_after_a_restart() {
+    let url = testdb::fresh_url().await;
+    let app = start_with(Some(url.clone()), None, &[]).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let ok = async |path: &str, body: Value| -> Value {
+        let (status, v) = app.v_post(&chef, path, body).await;
+        assert_eq!(status, 200, "{path}: {v}");
+        v
+    };
+    let group = ok("newsletter-groups", json!({"name": "Vereine"})).await["id"]
+        .as_u64()
+        .unwrap();
+    let north = ok("customers", json!({"name": "Verein Nord"})).await["id"]
+        .as_u64()
+        .unwrap();
+    sqlx::query("UPDATE mandanten SET newsletter_group_id = ? WHERE id = ?")
+        .bind(group)
+        .bind(north)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let person = app.verwalter(&["Adresspflege"]).await;
+    let id: u64 = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+        .bind(&person.email)
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    let path = format!("people/{id}/customers");
+    let through_group =
+        |roles: &[&str]| json!({"action": "group_roles", "group": group, "roles": roles});
+    ok(&path, through_group(&["Adresspflege"])).await;
+    ok(&path, json!({"action": "remove", "customer": 1})).await;
+    ok(&path, through_group(&[])).await;
+
+    let access = async || app.v_get(&chef, &format!("people/{id}")).await.1["customers"].clone();
+    let before = access().await;
+    let out = program(&url, "http://127.0.0.1")
+        .arg("migrate")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(access().await, before);
+}

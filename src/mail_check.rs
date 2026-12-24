@@ -509,6 +509,11 @@ pub fn spf_term(host: &str) -> String {
         .map_or_else(|| format!("a:{host}"), |(_, term)| (*term).to_string())
 }
 
+/// SPF terms are case-insensitive, and `all` without a qualifier means `+all`.
+fn lets_everybody_send(term: &str) -> bool {
+    term.eq_ignore_ascii_case("+all") || term.eq_ignore_ascii_case("all")
+}
+
 /// The SPF record to enter: the present one with the term added before its end, or a new one.
 pub fn spf_value(present: Option<&str>, term: &str) -> String {
     let Some(present) = present else {
@@ -516,10 +521,7 @@ pub fn spf_value(present: Option<&str>, term: &str) -> String {
     };
     let words: Vec<&str> = present.split_whitespace().collect();
     // „+all“ lets everybody send: the offered value ends with „~all“ instead. What follows it never applied.
-    if let Some(at) = words
-        .iter()
-        .position(|w| w.eq_ignore_ascii_case("+all") || w.eq_ignore_ascii_case("all"))
-    {
+    if let Some(at) = words.iter().position(|w| lets_everybody_send(w)) {
         let mut out = words[..at].to_vec();
         if !out.iter().any(|w| w.eq_ignore_ascii_case(term)) {
             out.push(term);
@@ -844,7 +846,7 @@ async fn spf(dns: &Lookup, domain: &str, outgoing: &[IpAddr]) -> Record {
             "Kein SPF-Eintrag. Empfänger können nicht prüfen, ob der Mailserver für diese Domain senden darf.",
             Some(entry(NEW)),
         ),
-        [one] if one.split_whitespace().any(|w| w == "+all" || w == "all") => (
+        [one] if one.split_whitespace().any(lets_everybody_send) => (
             Status::Warning,
             "Der Eintrag erlaubt jedem Server, für diese Domain zu senden. Am Ende „+all“ durch „~all“ ersetzen.",
             Some(entry(EXTEND)),
