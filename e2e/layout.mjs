@@ -84,6 +84,7 @@ async function record(page, device, name, modes = ['light', 'dark']) {
   }
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   if (wide > 0) findings[`${name}-${device}-${modes[0]}`].push(`too wide: ${wide}px`);
+  writeFileSync(`${RELEASE_IMAGES}/findings.json`, JSON.stringify(findings, null, 1));
 }
 const LISTS = [['overview', ''], ['recipients', 'recipients'], ['tags', 'tags'], ['forms', 'forms'], ['drafts', 'drafts'], ['campaigns', 'campaigns'], ['templates', 'templates'], ['media', 'media'], ['reader-mails', 'reader-mails'], ['senders', 'senders'], ['people', 'people'], ['groups', 'people/roles'], ['log', 'audit-log'], ['mail-servers', 'mail-servers'], ['bot-protection', 'bot-protection'], ['newsletters', 'newsletter'], ['server', 'server'], ['settings', 'settings'], ['account', 'account'], ['import', 'import'], ['draft-new', 'drafts/new']];
 
@@ -305,10 +306,10 @@ if (RELEASE_IMAGES) {
   ];
   const login = await ctx.storageState();
   await post('installation', { mcp_http: true });
-  const clientResponse = await ctx.request.post(`${BASE}/oauth/register`, { data: { client_name: 'Assistent', redirect_uris: ['http://127.0.0.1:9/callback'] } });
+  const clientResponse = await ctx.request.post(`${BASE}/oauth/register`, { data: { client_name: 'Assistent', redirect_uris: ['http://127.0.0.1:8765/callback'] } });
   assert.ok(clientResponse.ok(), `register: ${clientResponse.status()}`);
   const { client_id } = await clientResponse.json();
-  const authorize = `/oauth/authorize?response_type=code&client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent('http://127.0.0.1:9/callback')}&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=x`;
+  const authorize = `/oauth/authorize?response_type=code&client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent('http://127.0.0.1:8765/callback')}&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=x`;
   for (const [device, options] of Object.entries(DEVICES)) {
     const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, storageState: login });
     const page = await context.newPage();
@@ -358,7 +359,6 @@ if (RELEASE_IMAGES) {
     await record(out, device, 'assistant-sign-in');
     await anonymous.close();
   }
-  writeFileSync(`${RELEASE_IMAGES}/findings.json`, JSON.stringify(findings, null, 1));
   assert.deepEqual(errors, []);
   await browser.close();
   console.log(`release pictures written to ${RELEASE_IMAGES}`);
