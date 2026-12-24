@@ -923,3 +923,99 @@ async fn removed_newsletter_membership_stays_removed_after_restart() {
     // Created by the previous version without any access: still belongs to the first newsletter.
     assert_eq!(members(91).await, vec![1]);
 }
+
+/// Whoever loses the last access stays gone after the next start: through a cleared group role, a deleted group, or
+/// (managing all newsletters) the removal from the only one.
+#[tokio::test]
+async fn a_person_without_any_access_left_stays_removed_after_restart() {
+    use newsletter::people::{self, Action};
+    let st = newsletter::store::testdb::fresh().await;
+    let now = chrono::Utc::now();
+    let invite = chrono::Duration::days(1);
+    for sql in [
+        "INSERT INTO mandanten (id, name, kennung) VALUES (2, 'Beispielverein', 'verein'), (3, 'Beispielladen', 'laden')",
+        "INSERT INTO users (id, email, name, superadmin) VALUES (90, 'chef@example.test', 'Chef', 1)",
+        "INSERT INTO mandant_mitglieder (mandant_id, user_id) VALUES (1, 90)",
+    ] {
+        sqlx::query(sql).execute(st.pool()).await.unwrap();
+    }
+    let person = async |email: &str| {
+        newsletter::benutzer::anlegen(
+            &st.fuer(2),
+            email,
+            "Mia",
+            &["Verwaltung"],
+            Some(90),
+            invite,
+            now,
+        )
+        .await
+        .unwrap()
+        .0
+    };
+    // Stays at newsletter 2 as its manager.
+    person("noah@example.test").await;
+    let group = async |name: &str| {
+        let g = newsletter::newsletter_groups::create(&st, name, "web", Some(90), now)
+            .await
+            .unwrap();
+        newsletter::newsletter_groups::assign(&st, 3, Some(g), "web", Some(90), now)
+            .await
+            .unwrap();
+        g
+    };
+    let through_group = async |id: u64, group: u64, roles: &[&str]| {
+        let roles = roles.iter().map(|r| r.to_string()).collect();
+        let action = Action::GroupRoles { group, roles };
+        people::change(&st, id, &action, Some(90), "web", now)
+            .await
+            .unwrap();
+    };
+    let leave_2 = async |id: u64| {
+        let action = Action::Remove {
+            customer: 2,
+            block: false,
+        };
+        people::change(&st, id, &action, Some(90), "web", now)
+            .await
+            .unwrap();
+    };
+
+    let cleared = person("cleared@example.test").await;
+    let first = group("Erste").await;
+    through_group(cleared, first, &["Adresspflege"]).await;
+    leave_2(cleared).await;
+    through_group(cleared, first, &[]).await;
+
+    let dropped = person("dropped@example.test").await;
+    let second = group("Zweite").await;
+    through_group(dropped, second, &["Adresspflege"]).await;
+    leave_2(dropped).await;
+    newsletter::newsletter_groups::delete(&st, second, "web", Some(90), now)
+        .await
+        .unwrap();
+
+    let manages_all = person("superadmin@example.test").await;
+    sqlx::query("UPDATE users SET superadmin = 1 WHERE id = ?")
+        .bind(manages_all)
+        .execute(st.pool())
+        .await
+        .unwrap();
+    leave_2(manages_all).await;
+
+    let listed = async |id: u64| -> Vec<u64> {
+        sqlx::query_scalar("SELECT newsletter_id FROM newsletter_members WHERE user_id = ?")
+            .bind(id)
+            .fetch_all(st.pool())
+            .await
+            .unwrap()
+    };
+    st.migrate().await.unwrap(); // every start and every update
+    for (id, how) in [
+        (cleared, "group roles cleared"),
+        (dropped, "group deleted"),
+        (manages_all, "removed, manages all newsletters"),
+    ] {
+        assert_eq!(listed(id).await, Vec::<u64>::new(), "{how}");
+    }
+}

@@ -3899,3 +3899,22 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   Sitekey (`/protection/v1/debug`), damit auch gescheiterte Abrufe in der Konsole stehen; das Skript selbst bleibt für
   alle gleich und zwischenspeicherbar. Ohne Schalter wird nichts geschrieben. Ersetzt den offenen Punkt `data-debug`
   vom selben Tag (Karte 91DB21BA).
+
+## 2026-12-24 – Entfernte Personen bleiben entfernt, „+all“ in jeder Schreibweise (Karten 5B6CE6C3, 64499A35, 74B184FD, 46338C0F)
+
+- **Befund:** Die Fehler der vier Karten waren mit den Karten 250EDFA8 und 01B89E03 behoben. Zwei Reste blieben:
+  Wer die letzte Rolle über eine Gruppe verliert (auch durch Löschen der Gruppe) oder alle Newsletter verwaltet und aus
+  dem einzigen entfernt wird, stand nach dem nächsten Start wieder beim ersten. Ein „+ALL“ in Großschreibung zeigte grün.
+- **Entscheidung:** `users.placed` (Migration 0092) merkt, wer schon einmal Zugang hatte oder von dieser Fassung
+  angelegt wurde. Nur Zeilen mit 0 (ein Abbild vor der Kundentrennung schreibt die Spalte nicht) kommen beim Start zum
+  ersten Newsletter. **Grund:** Die Annahme vom 16.12. („ohne Zeile ist nur, wer aus einem Rückweg stammt“) stimmt seit
+  den Gruppen nicht mehr. **Verworfen:** aus dem Protokoll schließen (wird nach der Aufbewahrungsfrist gelöscht) oder
+  nur bei genau einem Newsletter nachziehen (ändert den Rückweg).
+
+## 2026-12-24 – Sofort-Speichern am Symbol und Vorauswahl des Schutzes (Nacharbeit Karte F687B460)
+
+- **Entscheidung:** Die Karte „Symbol“ (jetzt unter „Branding“) speichert weiter beim Wählen und sagt das selbst.
+  **Grund:** Abnahme f-be3ef5f8, Befund 3: Nichts zeigte, dass sie ohne „Speichern“ speichert.
+- **Entscheidung:** Die Seite „Formulare“ lädt den Stand des Bot-Schutzes zusammen mit den Formularen; erst danach gibt
+  es „Neues Formular“. **Grund:** Wer sofort klickte, bekam „Kein Bot-Schutz“ statt „Torwache“ vorausgewählt (roter
+  CI-Lauf 51549886386).

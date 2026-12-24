@@ -729,17 +729,21 @@ pub(crate) async fn role_ids(
 }
 
 /// The image from before the newsletters were separated creates people without any membership (after a rollback);
-/// they belong to the first newsletter (as in migration 0020). Runs at every `migrate`. Somebody with access of their
-/// own, for example through a newsletter group only, was not created that way and must not be added anywhere.
+/// they belong to the first newsletter (as in migration 0020). Runs at every `migrate`. Such a row is recognised by
+/// `placed = 0`, the column's default: everybody created by this version, or seen with access before, has 1 and is
+/// never added anywhere, also after losing the last access.
 pub async fn mitgliedschaften_nachziehen(st: &Store) -> Result<(), StoreError> {
     sqlx::query(
         "INSERT IGNORE INTO mandant_mitglieder (mandant_id, user_id) \
-         SELECT (SELECT MIN(id) FROM mandanten), u.id FROM users u \
-         WHERE NOT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id) \
+         SELECT (SELECT MIN(id) FROM mandanten), u.id FROM users u WHERE u.placed = 0 \
+           AND NOT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id) \
            AND NOT EXISTS (SELECT 1 FROM access_grants g WHERE g.user_id = u.id)",
     )
     .execute(st.pool())
     .await?;
+    sqlx::query("UPDATE users SET placed = 1 WHERE placed = 0")
+        .execute(st.pool())
+        .await?;
     Ok(())
 }
 
@@ -894,7 +898,7 @@ pub async fn anlegen(
         }
         None => {
             let id = sqlx::query(
-                "INSERT INTO users (email, name, created_by, created_at) VALUES (?, ?, ?, ?)",
+                "INSERT INTO users (email, name, created_by, created_at, placed) VALUES (?, ?, ?, ?, 1)",
             )
             .bind(&email)
             .bind(name)

@@ -182,6 +182,11 @@ await images(admin, 'forms-and-pages', null);
 
 // ---------------------------------------------------------------- The embed code of a form carries only the protection
 // Card 58A2A8A5: no script, class or site key of Cloudflare Turnstile next to it.
+// A slow answer about the protection: a new form must not open before its preselection is known (card F687B460).
+await admin.route('**/admin/api/signup-protection', async (route) => {
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await route.continue();
+}, { times: 1 });
 await admin.goto(`${BASE}/admin/forms`);
 await admin.getByRole('button', { name: 'Neues Formular' }).click();
 const editor = admin.getByRole('dialog');
