@@ -711,13 +711,15 @@ async fn test_mail_traegt_code_empfaengerzahl_und_keinen_toten_abmeldelink() {
         mail.body
     );
     let e = st
-        .approve_tested_campaign(id, "000000", t0())
+        .approve_tested_campaign(id, "000000", t0(), None)
         .await
         .unwrap_err()
         .to_string();
     assert!(e.contains("Freigabe-Code"), "{e}");
     assert_eq!(
-        st.approve_tested_campaign(id, &code, t0()).await.unwrap(),
+        st.approve_tested_campaign(id, &code, t0(), None)
+            .await
+            .unwrap(),
         2
     );
 }
@@ -908,7 +910,7 @@ async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
     let falsch = if code == "000000" { "111111" } else { "000000" };
     for noch in (1..=4).rev() {
         let e = st
-            .approve_tested_campaign(id, falsch, t0())
+            .approve_tested_campaign(id, falsch, t0(), None)
             .await
             .unwrap_err()
             .to_string();
@@ -918,14 +920,14 @@ async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
         );
     }
     let e = st
-        .approve_tested_campaign(id, falsch, t0())
+        .approve_tested_campaign(id, falsch, t0(), None)
         .await
         .unwrap_err()
         .to_string();
     assert!(e.contains("neue Test-Mail"), "{e}");
     // Auch der richtige Code gilt jetzt nicht mehr.
     let e = st
-        .approve_tested_campaign(id, &code, t0())
+        .approve_tested_campaign(id, &code, t0(), None)
         .await
         .unwrap_err()
         .to_string();
@@ -943,7 +945,12 @@ async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
     .await
     .unwrap();
     let neu = code_aus(&m.sent.lock().unwrap()[1].body);
-    assert_eq!(st.approve_tested_campaign(id, &neu, t0()).await.unwrap(), 1);
+    assert_eq!(
+        st.approve_tested_campaign(id, &neu, t0(), None)
+            .await
+            .unwrap(),
+        1
+    );
 }
 
 #[test]
@@ -1241,4 +1248,95 @@ async fn wecken_nimmt_den_wartet_vermerk_von_allen_offenen_sendungen() {
         5
     );
     assert_eq!(st.campaign(id).await.unwrap().status, "done");
+}
+
+/// Neither a server that stays silent nor waking waiting deliveries moves a planned send (card 5DF8E4E1).
+#[tokio::test]
+async fn scheduled_send_is_not_pulled_forward_and_stays_planned_after_resume() {
+    let st = frisch().await;
+    kontakte(&st, 2).await;
+    let planned = st
+        .create_campaign("Geplant", "Text", None, t0())
+        .await
+        .unwrap();
+    let at = t0() + Duration::minutes(5);
+    let code = st
+        .mark_tested(&st.campaign(planned).await.unwrap())
+        .await
+        .unwrap();
+    st.approve_tested_campaign(planned, &code, t0(), Some(at))
+        .await
+        .unwrap();
+    let now_one = st
+        .create_campaign("Jetzt", "Text", None, t0())
+        .await
+        .unwrap();
+    st.approve_campaign(now_one, t0()).await.unwrap();
+
+    let mailer = MemMailer::default();
+    *mailer.antwort.lock().unwrap() = Some(|_| Err(SendError::NoAnswer("silent".into())));
+    versand::run_once(&st, &mailer, &settings(), t0())
+        .await
+        .unwrap();
+    st.wartende_wecken(t0()).await.unwrap();
+    st.wartende_aller_wecken(t0()).await.unwrap();
+    let due: Vec<(chrono::NaiveDateTime, Option<String>)> =
+        sqlx::query_as("SELECT next_attempt_at, last_error FROM deliveries WHERE campaign_id = ?")
+            .bind(planned)
+            .fetch_all(st.pool())
+            .await
+            .unwrap();
+    assert_eq!(due.len(), 2);
+    for (next, error) in due {
+        assert_eq!(next, at.naive_utc());
+        assert_eq!(error, None);
+    }
+
+    st.pause_campaign(planned).await.unwrap();
+    st.resume_campaign(planned, None).await.unwrap();
+    assert_eq!(st.campaign(planned).await.unwrap().status, "approved");
+}
+
+#[tokio::test]
+async fn too_late_names_only_what_is_still_possible() {
+    let st = frisch().await;
+    kontakte(&st, 2).await;
+    let id = st
+        .create_campaign("Geplant", "Text", None, t0())
+        .await
+        .unwrap();
+    let at = t0() + Duration::minutes(5);
+    let code = st
+        .mark_tested(&st.campaign(id).await.unwrap())
+        .await
+        .unwrap();
+    st.approve_tested_campaign(id, &code, t0(), Some(at))
+        .await
+        .unwrap();
+
+    // Due, still unsent: the rest can be paused.
+    let error = st.cancel_send(id, at).await.unwrap_err().to_string();
+    assert!(error.contains("Mit „Anhalten“"), "{error}");
+
+    // Paused: there is nothing to pause any more.
+    st.pause_campaign(id).await.unwrap();
+    let error = st.cancel_send(id, at).await.unwrap_err().to_string();
+    assert!(error.contains("angehalten"), "{error}");
+    assert!(!error.contains("Anhalten"), "{error}");
+    st.resume_campaign(id, None).await.unwrap();
+
+    versand::run_once(&st, &MemMailer::default(), &settings(), at)
+        .await
+        .unwrap();
+    assert_eq!(st.campaign(id).await.unwrap().status, "done");
+    for error in [
+        st.cancel_send(id, at).await.unwrap_err().to_string(),
+        st.reschedule_send(id, None, at)
+            .await
+            .unwrap_err()
+            .to_string(),
+    ] {
+        assert!(error.contains("schon abgeschlossen"), "{error}");
+        assert!(!error.contains("Anhalten"), "{error}");
+    }
 }

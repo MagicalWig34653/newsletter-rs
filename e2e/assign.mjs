@@ -457,6 +457,109 @@ await images('audit-log');
 void mail;
 void MIA;
 
+// ---------------------------------------------------------------- Phone: two shorter pages (card FF25E07D)
+// Assigning tags and forms sits behind „Bearbeiten“, roles are closed and open one by one. Desktop stays as it was.
+for (const name of ['Aktionstage', 'Kinderturnen', 'Sommerfest']) await post('tags', { name });
+await post('ways', { name: 'Herbstkurs', tag_id: null, integration: 'domain', confirmation_mail: true });
+/** The phone page in light and dark. */
+async function phoneImages(name) {
+  if (!IMAGES) return;
+  const open = (await dialog().count()) > 0;
+  for (const mode of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, mode);
+    await foto(p, `${IMAGES}/phone-pages-${name}-${mode}.png`, { voll: !open, handy: true });
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+}
+await p.setViewportSize(PHONE);
+const rowAssign = p.locator('main').getByRole('button', { name: /zuweisen/ }).filter({ visible: true });
+const roleCard = (name) => p.locator('section').filter({ has: p.getByRole('heading', { name, level: 3 }) });
+const rolesPage = async () => {
+  await p.goto(`${BASE}/admin/people/roles`);
+  await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
+};
+// Images first: they also record the state before the change.
+await p.goto(`${BASE}/admin/tags`);
+await h1('Tags');
+await button('„Sommerfest“ bearbeiten').waitFor();
+await phoneImages('tags');
+await p.goto(`${BASE}/admin/forms`);
+await h1('Formulare');
+await button('„Herbstkurs“ bearbeiten').waitFor();
+await phoneImages('forms');
+await rolesPage();
+await phoneImages('roles');
+
+for (const [path, title, noun, name] of [['tags', 'Tags', 'Tag', 'Sommerfest'], ['forms', 'Formulare', 'Formular', 'Herbstkurs']]) {
+  await p.goto(`${BASE}/admin/${path}`);
+  await h1(title);
+  await button(`„${name}“ bearbeiten`).waitFor();
+  assert.equal(await rowAssign.count(), 0, `${title}: assigning still in every row on the phone`);
+  await button(`„${name}“ bearbeiten`).click();
+  const assign = dialog().getByRole('button', { name: `${noun} „${name}“ einem anderen Newsletter zuweisen` });
+  await assign.waitFor();
+  await assign.scrollIntoViewIfNeeded();
+  await phoneImages(`${path}-edit`);
+  // Escape leaves only the assign window: the edit window stays.
+  await assign.click();
+  await p.getByTestId('assign-dialog').getByLabel('Ziel-Newsletter').waitFor();
+  // Turning the phone (wider than the breakpoint and back) keeps the window.
+  await p.setViewportSize({ width: PHONE.height, height: PHONE.width });
+  await p.getByTestId('assign-dialog').getByLabel('Ziel-Newsletter').waitFor();
+  await p.setViewportSize(PHONE);
+  await p.keyboard.press('Escape');
+  await p.getByTestId('assign-dialog').waitFor({ state: 'detached' });
+  await dialog().getByRole('button', { name: 'Speichern', exact: true }).waitFor();
+  // The whole way: preview, assign, both windows close and the object has left this newsletter.
+  await assign.click();
+  const window = p.getByTestId('assign-dialog');
+  await window.getByLabel('Ziel-Newsletter').selectOption({ label: NORTH });
+  await preview().getByText('Das geht mit').waitFor();
+  await window.getByRole('button', { name: 'Zuweisen', exact: true }).click();
+  await window.getByText('Zugewiesen', { exact: true }).waitFor();
+  await button('Schließen', window).click();
+  await p.getByRole('dialog').first().waitFor({ state: 'detached' });
+  await button(`„${name}“ bearbeiten`).waitFor({ state: 'detached' });
+  assert.equal(await p.getByRole('dialog').count(), 0, `${title}: a window stayed open`);
+}
+
+await rolesPage();
+const toggle = (name) => p.getByRole('heading', { name, level: 3 }).getByRole('button');
+const care = roleCard('Adresspflege');
+const right = care.getByLabel('Empfänger und Übersicht ansehen');
+assert.equal(await toggle('Adresspflege').getAttribute('aria-expanded', { timeout: 5000 }), 'false');
+assert.equal(await p.locator('main').getByRole('checkbox').filter({ visible: true }).count(), 0, 'rights open on the phone');
+await care.getByRole('button', { name: 'Name und Beschreibung der Rolle Adresspflege ändern' }).waitFor();
+await toggle('Adresspflege').click();
+assert.equal(await toggle('Adresspflege').getAttribute('aria-expanded'), 'true');
+await right.waitFor();
+assert.equal(await roleCard('Verwaltung').getByRole('checkbox').filter({ visible: true }).count(), 0, 'another role opened too');
+await care.getByRole('button', { name: 'Rechte speichern' }).waitFor();
+await phoneImages('roles-open');
+// Closing keeps an unsaved choice and says so.
+const before = await right.isChecked();
+await right.click();
+await toggle('Adresspflege').click();
+await care.getByText('Änderungen noch nicht gespeichert.').waitFor();
+await toggle('Adresspflege').click();
+assert.equal(await right.isChecked(), !before, 'unsaved choice lost on closing');
+await right.click();
+// A new role opens right away: its rights are the next step.
+await button('Rolle anlegen').click();
+await dialog().getByLabel('Name').fill('Aushilfen');
+await button('Anlegen', dialog()).click();
+await roleCard('Aushilfen').getByRole('button', { name: 'Rechte speichern' }).waitFor();
+// Desktop: the row buttons and the open roles as before.
+await p.setViewportSize(DESKTOP);
+await roleCard('Verwaltung').getByRole('checkbox').first().waitFor();
+assert.equal(await toggle('Verwaltung').count(), 0, 'roles can be closed on the desktop');
+await p.goto(`${BASE}/admin/tags`);
+await h1('Tags');
+await rowAssign.first().waitFor();
+await button('„Kartenverkauf“ bearbeiten').click();
+await dialog().getByRole('button', { name: 'Speichern', exact: true }).waitFor();
+assert.equal(await dialog().getByRole('button', { name: /zuweisen/ }).count(), 0, 'second way to assign on the desktop');
+
 assert.deepEqual(errors, [], `console errors: ${errors.join(' | ')}`);
 await browser.close();
 console.log('Assign: green.');

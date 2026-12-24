@@ -726,6 +726,7 @@ mod tests {
             status: "approved".into(),
             created_at: chrono::NaiveDateTime::default(),
             approved_at: None,
+            scheduled_at: None,
             finished_at: None,
             tag_id: None,
             match_all: false,

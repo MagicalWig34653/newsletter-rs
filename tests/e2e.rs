@@ -69,6 +69,8 @@ mod recipient_tools;
 mod removed_variables;
 #[path = "e2e_teile/roles.rs"]
 mod roles;
+#[path = "e2e_teile/scheduled_send.rs"]
+mod scheduled_send;
 #[path = "e2e_teile/senders.rs"]
 mod senders;
 #[path = "e2e_teile/severe_fixes.rs"]
@@ -1764,6 +1766,8 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         "entwurf_speichern",
         "test_mail_senden",
         "freigeben",
+        "send_reschedule",
+        "send_cancel",
         "anhalten",
         "fortsetzen",
         "bericht",

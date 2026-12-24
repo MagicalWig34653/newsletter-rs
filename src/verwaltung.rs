@@ -269,6 +269,11 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(campaign_spam_check),
         )
         .route("/admin/api/campaigns/{id}/release", post(versand_freigeben))
+        .route(
+            "/admin/api/campaigns/{id}/schedule",
+            post(campaign_reschedule),
+        )
+        .route("/admin/api/campaigns/{id}/cancel", post(campaign_cancel))
         .route("/admin/api/campaigns/{id}/pause", post(versand_anhalten))
         .route("/admin/api/campaigns/{id}/resume", post(versand_fortsetzen))
         .route(
@@ -1874,6 +1879,7 @@ type LetzterVersand = (
     String,
     Option<NaiveDateTime>,
     Option<NaiveDateTime>,
+    Option<NaiveDateTime>,
 );
 
 async fn uebersicht_daten(
@@ -1886,7 +1892,7 @@ async fn uebersicht_daten(
     let (unzustellbar, n) = (counts.undeliverable, counts);
     let mut warnungen: Vec<Value> = vec![];
     let letzter: Option<LetzterVersand> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT k.id, k.subject, k.status, k.approved_at, k.finished_at FROM campaigns k \
+        "SELECT k.id, k.subject, k.status, k.approved_at, k.finished_at, k.scheduled_at FROM campaigns k \
          WHERE k.mandant_id = ? AND k.approved_at IS NOT NULL AND {} \
          ORDER BY k.approved_at DESC, k.id DESC LIMIT 1",
         umfang.versaende("k")
@@ -1903,7 +1909,12 @@ async fn uebersicht_daten(
     .fetch_one(st.pool())
     .await?;
     let letzter = match letzter {
-        Some((id, betreff, status, freigabe, fertig)) => {
+        Some((id, betreff, status, freigabe, fertig, scheduled_at)) => {
+            let planned = versand::Campaign {
+                status: status.clone(),
+                scheduled_at,
+                ..Default::default()
+            };
             let r = st.report(id).await?;
             // nl-frei: der Versand `id` stammt aus dem Umfang (oben mit `Umfang::versaende` gefiltert)
             let abgemeldet: i64 = sqlx::query_scalar(
@@ -1938,7 +1949,7 @@ async fn uebersicht_daten(
                 warnungen.push(json!({"art": "fehlschlaege", "text": format!("{fehl} {sendung} von „{betreff}“ {ist} endgültig gescheitert."), "versand": id}));
             }
             json!({
-                "id": id, "betreff": betreff, "status": status, "zustand": versand::zustand(&status),
+                "id": id, "betreff": betreff, "status": status, "zustand": planned.state_phrase((a.o.clock)()),
                 "freigegeben": freigabe, "fertig": fertig, "gesendet": r.sent, "offen": r.pending,
                 "fehlgeschlagen": fehl, "zustellquote": zustell, "abmeldequote": abmelde,
             })
@@ -3038,12 +3049,13 @@ fn buckets_json(c: &versand::Campaign) -> Value {
     Value::Object(map)
 }
 
-fn versand_json(c: &versand::Campaign) -> Value {
+fn versand_json(c: &versand::Campaign, now: DateTime<Utc>) -> Value {
     json!({
         "id": c.id,
         "betreff": c.subject,
         "status": c.status,
-        "zustand": versand::zustand(&c.status),
+        "zustand": c.state_phrase(now),
+        "scheduled_at": c.planned(now).map(|t| t.naive_utc()),
         "angelegt": c.created_at,
         "freigegeben": c.approved_at,
         "fertig": c.finished_at,
@@ -3094,7 +3106,7 @@ async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
     let zeilen: Vec<Value> = l
         .iter()
         .map(|c| {
-            let mut v = versand_json(c);
+            let mut v = versand_json(c, (a.o.clock)());
             if c.status == "draft" {
                 v["editable"] = json!(editable.contains(&c.id));
             } else {
@@ -3133,7 +3145,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
             .await
             .unwrap_or(None);
     let audience = st.audience(&c).await.unwrap_or_default();
-    let mut v = versand_json(&c);
+    let mut v = versand_json(&c, (a.o.clock)());
     v["text"] = json!(c.body_text);
     v["html"] = json!(c.body_html);
     let (blocks, text_manual) = match st.campaign_blocks(id).await {
@@ -3347,6 +3359,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             status: "draft".into(),
             created_at: jetzt.naive_utc(),
             approved_at: None,
+            scheduled_at: None,
             finished_at: None,
             mailserver_id: None,
             tag_id: None,
@@ -4105,6 +4118,34 @@ struct Code {
     code: String,
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Release {
+    code: String,
+    /// Chosen time (German time without an offset); absent = now.
+    send_at: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Schedule {
+    send_at: Option<String>,
+}
+
+fn send_time(text: Option<&str>) -> Result<Option<DateTime<Utc>>, Response> {
+    match text.map(str::trim).filter(|t| !t.is_empty()) {
+        None => Ok(None),
+        Some(t) => crate::german_time::parse_send_time(t)
+            .map(Some)
+            .ok_or_else(|| {
+                fehler(
+                    StatusCode::BAD_REQUEST,
+                    "Bitte Tag und Uhrzeit vollständig angeben.",
+                )
+            }),
+    }
+}
+
 async fn versand_freigeben(
     State(a): St,
     h: HeaderMap,
@@ -4115,13 +4156,17 @@ async fn versand_freigeben(
     if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.freigeben")).await {
         return r;
     }
-    let b: Code = koerper!(body);
+    let b: Release = koerper!(body);
+    let send_at = match send_time(b.send_at.as_deref()) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
     if let Err(r) = tag_draft_gate(&a.o.store.fuer(s.mandant), &s, id, "versand.freigeben").await {
         return r;
     }
     let st = a.o.store.fuer(s.mandant);
     match st
-        .approve_tested_campaign(id, b.code.trim(), (a.o.clock)())
+        .approve_tested_campaign(id, b.code.trim(), (a.o.clock)(), send_at)
         .await
     {
         Ok(n) => {
@@ -4133,11 +4178,81 @@ async fn versand_freigeben(
                 &format!("{n} Sendungen"),
             )
             .await;
+            if let Some(at) = send_at {
+                log(
+                    &a,
+                    &s,
+                    "campaign.schedule",
+                    ("campaign", Some(id)),
+                    &moment(at),
+                )
+                .await;
+            }
             let warning = st.campaign_sender_warning(id).await.ok().flatten();
-            ok(json!({"sendungen": n, "sender_warning": warning}))
+            ok(
+                json!({"sendungen": n, "sender_warning": warning, "scheduled_at": send_at.map(|t| t.naive_utc())}),
+            )
         }
         Err(e) => store_fehler("Freigeben", e),
     }
+}
+
+async fn campaign_reschedule(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("versand.freigeben"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.freigeben")).await {
+        return r;
+    }
+    let b: Schedule = koerper!(body);
+    let send_at = match send_time(b.send_at.as_deref()) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let st = a.o.store.fuer(s.mandant);
+    if let Err(r) = tag_draft_gate(&st, &s, id, "versand.freigeben").await {
+        return r;
+    }
+    match st.reschedule_send(id, send_at, (a.o.clock)()).await {
+        Ok(()) => {
+            let details = send_at.map_or_else(|| "sofort".to_string(), moment);
+            log(
+                &a,
+                &s,
+                "campaign.reschedule",
+                ("campaign", Some(id)),
+                &details,
+            )
+            .await;
+            ok(json!({"scheduled_at": send_at.map(|t| t.naive_utc())}))
+        }
+        Err(e) => store_fehler("Change the send time", e),
+    }
+}
+
+async fn campaign_cancel(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("versand.freigeben"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.freigeben")).await {
+        return r;
+    }
+    let st = a.o.store.fuer(s.mandant);
+    if let Err(r) = tag_draft_gate(&st, &s, id, "versand.freigeben").await {
+        return r;
+    }
+    match st.cancel_send(id, (a.o.clock)()).await {
+        Ok(()) => {
+            log(&a, &s, "campaign.cancel", ("campaign", Some(id)), "").await;
+            ok(json!({}))
+        }
+        Err(e) => store_fehler("Cancel the planned send", e),
+    }
+}
+
+fn moment(at: DateTime<Utc>) -> String {
+    crate::german_time::german_moment(at)
 }
 
 async fn versand_anhalten(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
