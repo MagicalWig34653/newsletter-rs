@@ -247,6 +247,7 @@ impl Store {
             .await
             .map_err(|e| StoreError::Db(e.into()))?;
         crate::benutzer::mitgliedschaften_nachziehen(self).await?;
+        self.adopt_previous_server_choice().await?;
         crate::access_conversion::run(self).await?;
         // Photos of the table `fotos` (also those stored by the previous image after a way back) become media.
         self.adopt_photos().await?;

@@ -2374,14 +2374,38 @@ async fn empfaenger_daten(
             json!({"art": "anmeldung", "text": format!("{}{suffix}", e.text), "ip": ip}),
         ));
     }
-    if let Some(at) = t(6) {
+    // With several newsletters each subscription speaks for itself; the entry only mirrors one of them.
+    let several = st.newsletter_liste().await?.len() > 1;
+    let records = st.subscription_records(id, umfang).await?;
+    let per_newsletter = several && records.iter().any(|x| x.current == 1);
+    if !per_newsletter && let Some(at) = t(6) {
         verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
+    }
+    for x in &records {
+        if x.current == 1 && !per_newsletter {
+            continue;
+        }
+        let of = |prefix: &str| match several {
+            true => format!("{prefix} „{}“", x.newsletter),
+            false => String::new(),
+        };
+        if let Some(at) = x.confirmed_at {
+            let text = format!("Anmeldung bestätigt{}", of(" für"));
+            verlauf.push((
+                at,
+                json!({"art": "bestaetigung", "text": text, "ip": x.confirm_ip}),
+            ));
+        }
+        if let Some(at) = x.unsubscribed_at {
+            let text = format!("Abgemeldet{}", of(" von"));
+            verlauf.push((at, json!({"art": "abmeldung", "text": text})));
+        }
     }
     let neue_adresse: Option<String> = r.get(12);
     if let Some(at) = t(9) {
         verlauf.push((at, json!({"art": "anfrage", "text": format!("Neue Anmeldung angefragt (Herkunft: {}), wartet auf Bestätigung", herkunft_text(&r.get::<Option<String>, _>(10).unwrap_or_default()))})));
     }
-    if let Some(at) = t(8) {
+    if !per_newsletter && let Some(at) = t(8) {
         verlauf.push((at, json!({"art": "abmeldung", "text": "Abgemeldet"})));
     }
     let sendungen = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -2499,6 +2523,17 @@ async fn empfaenger_daten(
         })
         .collect();
     verlauf.sort_by_key(|(t, _)| *t);
+    // A proof kept from before and the current row can name the same moment.
+    verlauf.dedup();
+    let subscriptions: Vec<Value> = records
+        .iter()
+        .filter(|x| several && x.current == 1)
+        .map(|x| {
+            json!({"newsletter": x.newsletter, "status": x.status, "signed_up_at": x.signed_up_at,
+                   "confirmed_at": x.confirmed_at, "unsubscribed_at": x.unsubscribed_at,
+                   "consent_wording": x.consent_wording})
+        })
+        .collect();
     let verlauf: Vec<Value> = verlauf
         .into_iter()
         .map(|(t, mut v)| {
@@ -2514,6 +2549,7 @@ async fn empfaenger_daten(
             "herkunft": r.get::<String, _>(2),
             "herkunft_text": herkunft_text(&r.get::<String, _>(2)),
             "einwilligung_version": r.get::<Option<String>, _>(3),
+            "consent_wording": records.iter().filter(|x| x.current == 1).find_map(|x| x.consent_wording.as_deref()),
             "angemeldet_am": t(4), "anmelde_ip": r.get::<Option<String>, _>(5),
             "bestaetigt_am": t(6), "bestaetigungs_ip": r.get::<Option<String>, _>(7),
             "abgemeldet_am": t(8),
@@ -2530,6 +2566,7 @@ async fn empfaenger_daten(
         "newsletter_tag": newsletter_tag,
         "vormerkungen": vormerkungen,
         "merged": merged,
+        "subscriptions": subscriptions,
     }))
 }
 

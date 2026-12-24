@@ -847,3 +847,79 @@ async fn session_reads_do_not_wait_for_each_other() {
             .is_some()
     );
 }
+
+/// A person whose access comes through a newsletter group only is not made a member of the first newsletter at
+/// the next start (which pulls in the people the previous version created without any membership).
+#[tokio::test]
+async fn removed_newsletter_membership_stays_removed_after_restart() {
+    use newsletter::people::{self, Action};
+    let st = newsletter::store::testdb::fresh().await;
+    let now = chrono::Utc::now();
+    for sql in [
+        "INSERT INTO mandanten (id, name, kennung) VALUES (2, 'Beispielverein', 'verein'), (3, 'Beispielladen', 'laden')",
+        "INSERT INTO users (id, email, name, superadmin) VALUES (90, 'chef@example.test', 'Chef', 1), \
+         (91, 'rueckweg@example.test', 'Rueckweg', 0)",
+        "INSERT INTO mandant_mitglieder (mandant_id, user_id) VALUES (1, 90)",
+    ] {
+        sqlx::query(sql).execute(st.pool()).await.unwrap();
+    }
+    let invite = chrono::Duration::days(1);
+    let (mia, _) = newsletter::benutzer::anlegen(
+        &st.fuer(2),
+        "mia@example.test",
+        "Mia",
+        &["Adresspflege"],
+        Some(90),
+        invite,
+        now,
+    )
+    .await
+    .unwrap();
+    newsletter::benutzer::anlegen(
+        &st.fuer(2),
+        "noah@example.test",
+        "Noah",
+        &["Verwaltung"],
+        Some(90),
+        invite,
+        now,
+    )
+    .await
+    .unwrap();
+    let group = newsletter::newsletter_groups::create(&st, "Gruppe", "web", Some(90), now)
+        .await
+        .unwrap();
+    newsletter::newsletter_groups::assign(&st, 3, Some(group), "web", Some(90), now)
+        .await
+        .unwrap();
+    let roles = vec!["Adresspflege".to_string()];
+    let through_group = Action::GroupRoles { group, roles };
+    people::change(&st, mia, &through_group, Some(90), "web", now)
+        .await
+        .unwrap();
+    let remove = Action::Remove {
+        customer: 2,
+        block: false,
+    };
+    people::change(&st, mia, &remove, Some(90), "web", now)
+        .await
+        .unwrap();
+
+    st.migrate().await.unwrap(); // every start and every update
+
+    let members = |user: u64| {
+        let st = &st;
+        async move {
+            sqlx::query_scalar::<_, u64>(
+                "SELECT mandant_id FROM mandant_mitglieder WHERE user_id = ? ORDER BY mandant_id",
+            )
+            .bind(user)
+            .fetch_all(st.pool())
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(members(mia).await, Vec::<u64>::new());
+    // Created by the previous version without any access: still belongs to the first newsletter.
+    assert_eq!(members(91).await, vec![1]);
+}
