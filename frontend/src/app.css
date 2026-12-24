@@ -132,10 +132,12 @@ input[aria-invalid='true']:not(:focus-visible) {
 .reader-page .page-center {
   text-align: center;
 }
-.reader-page .page-note,
-.reader-page .page-note .page-text {
-  color: var(--text-leise);
-  font-size: 0.975rem;
+/* „Hinweis-Kasten“: highlighted, as the editor shows it and as it looks in a mail. */
+.reader-page .page-note {
+  padding: 0.875rem 1rem;
+  border-left: 4px solid var(--akzent, #0054a3);
+  border-radius: 4px;
+  background: var(--hintergrund);
 }
 .reader-page .page-note > :last-child {
   margin-bottom: 0;
