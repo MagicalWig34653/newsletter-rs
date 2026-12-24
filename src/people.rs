@@ -3,6 +3,7 @@
 //! customer's administration sees its own. Moving a person to another customer is [`crate::assign`].
 
 use crate::assign::superadmin_gate;
+use crate::benutzer::StatisticsLevel;
 use crate::benutzer::{
     self, Benutzer, LETZTER, SCHON_DA, SELBST, Sitzungen, entsperren_als, konto_pruefen,
     membership, mit_verwalter, name_ok, protokollieren, require_no_group_access, require_person,
@@ -54,6 +55,7 @@ pub struct Person {
     /// Has set up a sign-in (otherwise the invitation is still open).
     pub set_up: bool,
     pub manages_all: bool,
+    pub statistics_level: StatisticsLevel,
     pub created_at: NaiveDateTime,
     pub last_login_at: Option<NaiveDateTime>,
     /// Why the access is blocked; only in [`overview`] and [`page`].
@@ -80,6 +82,7 @@ fn person_of(p: Benutzer, customers: Vec<CustomerAccess>) -> Person {
         last_login_at: p.letzte_anmeldung,
         set_up: p.eingerichtet,
         manages_all: p.superadmin,
+        statistics_level: p.statistics_level,
         block: None,
         customers,
     }
@@ -624,6 +627,30 @@ pub async fn rename(
         .execute(&mut *tx)
         .await?;
     finish(tx, &account, id, (by, way), ("user.rename", ""), now).await
+}
+
+/// How much of the statistics the person gets; counts from their next request on. Under the same limits as the name.
+pub async fn set_statistics_level(
+    st: &Store,
+    id: u64,
+    level: StatisticsLevel,
+    by: Option<u64>,
+    way: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    if by == Some(id) {
+        return Err(StoreError::State(
+            "Die eigenen Statistiken stellt jemand anderes für Sie um.".into(),
+        ));
+    }
+    let (account, _, mut tx) = account_change(st, id, by).await?;
+    sqlx::query("UPDATE users SET statistics_level = ? WHERE id = ?")
+        .bind(level.key())
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    let change = ("user.statistics_level", level.label());
+    finish(tx, &account, id, (by, way), change, now).await
 }
 
 /// The new sign-in address, checked: for the dialog before the mail and for the change itself.

@@ -1,6 +1,7 @@
 //! Signup protection through the assistant: the same switches and numbers as the settings page.
 
 use super::{Ergebnis, Server};
+use crate::benutzer::statistics_level;
 use crate::signup_guard::{Module, SaveError, Switches};
 use serde_json::{Value, json};
 
@@ -23,8 +24,37 @@ fn state_label(state: &str) -> &'static str {
     }
 }
 
-/// One line per way: state and numbers of the last 30 days.
+/// The simple statistics: two numbers in whole sentences and what needs attention, without technical words.
+fn simple_summary(v: &Value) -> String {
+    let mut text = if v["protected"] == true {
+        "Der Schutz vor automatischen Anmeldungen läuft.".to_string()
+    } else {
+        "Der Schutz vor automatischen Anmeldungen ist aus.".to_string()
+    };
+    let passed = v["totals"]["passed"].as_u64().unwrap_or_default();
+    let rejected = v["totals"]["rejected"].as_u64().unwrap_or_default();
+    if v["protected"] == true || passed + rejected > 0 {
+        let noun = if passed == 1 {
+            "Anmeldung"
+        } else {
+            "Anmeldungen"
+        };
+        let verb = if passed == 1 { "wurde" } else { "wurden" };
+        text.push_str(&format!(
+            " In den letzten 30 Tagen {verb} {passed} {noun} angenommen und {rejected} abgewiesen."
+        ));
+    }
+    if v["unprotected_forms"] == true {
+        text.push_str("\nAchtung: Mindestens ein Formular läuft ohne Schutz.");
+    }
+    text
+}
+
+/// Simple: [`simple_summary`]. Detailed: one line per way, state and numbers of the last 30 days.
 fn summary(v: &Value) -> String {
+    if v["totals"].is_object() {
+        return simple_summary(v);
+    }
     let status_line = status_line_summary(&v["status_line"]);
     let used = v["ways"]
         .as_array()
@@ -113,11 +143,14 @@ impl Server {
             .map_err(|e| e.to_string())
     }
 
-    pub(super) async fn signup_protection(&self) -> Ergebnis {
+    pub(super) async fn signup_protection(&self, user: Option<u64>) -> Ergebnis {
+        let level = statistics_level(&self.store, user)
+            .await
+            .map_err(|e| e.to_string())?;
         let v = self
             .protection()
             .await?
-            .overview(self.store.mandant(), chrono::Utc::now())
+            .overview(self.store.mandant(), chrono::Utc::now(), level)
             .await
             .map_err(|e| e.to_string())?;
         Ok((summary(&v), v))
@@ -154,8 +187,11 @@ impl Server {
             Err(SaveError::Invalid(t) | SaveError::Field(_, t)) => return Err(t),
             Err(SaveError::Store(e)) => return Err(e.to_string()),
         }
+        let level = statistics_level(&self.store, user)
+            .await
+            .map_err(|e| e.to_string())?;
         let v = module
-            .overview(customer, now)
+            .overview(customer, now, level)
             .await
             .map_err(|e| e.to_string())?;
         Ok((format!("Gespeichert. {}", summary(&v)), v))
@@ -188,7 +224,8 @@ pub(super) fn tools() -> Vec<Value> {
             "description": "Ob der Schutz vor automatischen Anmeldungen an ist, je Weg (Anmeldeseite unter der \
                             Systemadresse, unter der eigenen Domain, Formulare auf der Website) und wie viele \
                             Anmeldungen in den letzten 30 Tagen angenommen und abgewiesen wurden und wie oft es eine schwerere \
-                            Aufgabe gab; ob die Konsolen-Ausgabe an ist (debug_console). Außerdem, wo die Statuszeile \
+                            Aufgabe gab (Personen mit den Statistiken „Einfach“ bekommen statt der Aufteilung je Weg nur, ob der \
+                            Schutz läuft, zwei Gesamtzahlen und eine Warnung zu Formularen ohne Schutz); ob die Konsolen-Ausgabe an ist (debug_console). Außerdem, wo die Statuszeile \
                             „Sicherheitsprüfung abgeschlossen.“ sichtbar ist (status_line).",
             "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}}),
@@ -231,6 +268,21 @@ pub(super) fn tools() -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_simple_statistics_say_off_and_one_in_the_singular() {
+        let v = json!({"protected": false, "totals": {"passed": 0, "rejected": 0}, "unprotected_forms": false});
+        assert_eq!(
+            summary(&v),
+            "Der Schutz vor automatischen Anmeldungen ist aus."
+        );
+        let v = json!({"protected": true, "totals": {"passed": 1, "rejected": 0}, "unprotected_forms": false});
+        assert_eq!(
+            summary(&v),
+            "Der Schutz vor automatischen Anmeldungen läuft. In den letzten 30 Tagen wurde 1 Anmeldung \
+             angenommen und 0 abgewiesen."
+        );
+    }
 
     #[test]
     fn a_visible_form_comes_with_the_hint_about_older_codes() {

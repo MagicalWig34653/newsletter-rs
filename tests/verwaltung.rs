@@ -663,6 +663,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/audit-log/last", 0, "benutzer.verwalten", leer.clone(), StatusCode::BAD_REQUEST),
         ("GET", "/admin/api/people/{id}", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/people/{id}/name", ziel, "benutzer.verwalten", json!({"name": "Ziel neu"}), OK),
+        ("POST", "/admin/api/people/{id}/statistics-level", ziel, "benutzer.verwalten", json!({"level": "simple"}), OK),
         ("POST", "/admin/api/people/{id}/email", ziel, "benutzer.verwalten", json!({"email": "ziel-neu@example.test"}), OK),
         ("POST", "/admin/api/people/{id}/sign-out", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/people/{id}/setup-link", ziel, "benutzer.verwalten", leer.clone(), ZUSTAND),

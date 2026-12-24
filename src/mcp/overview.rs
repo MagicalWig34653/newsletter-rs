@@ -1,5 +1,6 @@
 use super::{Ergebnis, Server};
 use crate::{
+    benutzer::{StatisticsLevel, statistics_level},
     rechte::{Umfang, Zugriff},
     verwaltung::{Range, overview_counts, overview_series_data},
 };
@@ -12,6 +13,7 @@ impl Server {
         args: &Value,
         scope: &Umfang,
         rights: &Zugriff,
+        user: Option<u64>,
     ) -> Ergebnis {
         let range = Range::parse(args["range"].as_str().unwrap_or("30d"))
             .ok_or("Der Zeitraum ist 30d, 12m oder all.")?;
@@ -29,6 +31,7 @@ impl Server {
         )
         .await
         .map_err(failed)?;
+        let level = statistics_level(&self.store, user).await.map_err(failed)?;
         let series = serde_json::to_value(&series).map_err(|e| e.to_string())?;
         let mut text = format!(
             "{} angemeldet, {} unbestätigt, {} abgemeldet, {} unzustellbar.",
@@ -36,6 +39,7 @@ impl Server {
         );
         let points = series["subscribers"]
             .as_array()
+            .filter(|_| level == StatisticsLevel::Detailed)
             .map_or(&[][..], Vec::as_slice);
         if let (Some(first), Some(last)) = (points.first(), points.last()) {
             text.push_str(&format!(
@@ -45,7 +49,7 @@ impl Server {
                 first["value"],
                 last["value"]
             ));
-        } else {
+        } else if level == StatisticsLevel::Detailed {
             text.push_str(" Noch keine Angemeldeten im Verlauf.");
         }
         let total = |key: &str| -> i64 {
@@ -53,15 +57,23 @@ impl Server {
                 .as_array()
                 .map_or(0, |rows| rows.iter().filter_map(|p| p[key].as_i64()).sum())
         };
+        let (signups, unsubscribes) = (total("signups"), total("unsubscribes"));
         text.push_str(&format!(
-            " Neue Anmeldungen: {}, Abmeldungen: {}.",
-            total("signups"),
-            total("unsubscribes")
+            " Neue Anmeldungen: {signups}, Abmeldungen: {unsubscribes}."
         ));
-        if let Some(sends) = series["sends"].as_array() {
-            text.push_str(&format!(" {} Versände im Zeitraum.", sends.len()));
+        let sends = series["sends"].as_array().map(Vec::len);
+        if let Some(sends) = sends {
+            text.push_str(&format!(" {sends} Versände im Zeitraum."));
         }
-        Ok((text, json!({"counts": counts, "series": series})))
+        let mut data = json!({"level": level.key(), "counts": counts});
+        match level {
+            StatisticsLevel::Detailed => data["series"] = series,
+            StatisticsLevel::Simple => {
+                data["totals"] = json!({"range": series["range"], "signups": signups,
+                                        "unsubscribes": unsubscribes, "sends": sends});
+            }
+        }
+        Ok((text, data))
     }
 }
 
@@ -69,7 +81,7 @@ pub(super) fn tool() -> Value {
     json!({
         "name": "overview",
         "title": "Übersicht mit Zahlen und Verläufen",
-        "description": "Die Zahlen der Übersicht (angemeldet, unbestätigt, abgemeldet, entfernt, unzustellbar) und die Reihen der drei Diagramme: Angemeldete über die Zeit, neue Anmeldungen und Abmeldungen je Tag (30d) bzw. Monat (12m, all), die letzten Versände mit zugestellt und gescheitert (nur mit Recht für Versände). Tage und Monate in UTC.",
+        "description": "Die Zahlen der Übersicht (angemeldet, unbestätigt, abgemeldet, entfernt, unzustellbar) und die Reihen der drei Diagramme: Angemeldete über die Zeit, neue Anmeldungen und Abmeldungen je Tag (30d) bzw. Monat (12m, all), die letzten Versände mit zugestellt und gescheitert (nur mit Recht für Versände). Die Reihen gibt es nur für Personen mit den Statistiken „Einfach und ausführlich“; bei „Einfach“ kommen statt der Reihen die Summen des Zeitraums. Tage und Monate in UTC.",
         "inputSchema": {"type": "object", "properties": {
             "newsletter": {"type": "string", "description": "Name des Newsletters (siehe newsletters)"},
             "range": {"type": "string", "enum": ["30d", "12m", "all"], "description": "Zeitraum, Standard 30d"}

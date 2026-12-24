@@ -4006,3 +4006,28 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Der Server nimmt nur ein Bild aus „Medien“ des gewählten Newsletters (im Assistenten
   `logo_media_id`/`symbol_media_id` mit `newsletter`). **Grund:** dieselbe Regel wie beim Branding; die Auswahl zeigt
   auch nur diese Bilder.
+
+## 2026-12-24 – Statistiken „Einfach“ oder „Einfach und ausführlich“ je Person: Server und MCP (Karte 52DE217A)
+
+Vorarbeit ohne Oberfläche auf `brain/stats-level-52de217a`; nach `main` erst nach 0.29.0, 1.0.0 und Linos Ja zum Entwurf.
+
+- **Entscheidung:** Die Stufe hängt an der Person (`users.statistics_level`, Migration 0094), nicht am Newsletter.
+  **Grund:** Die Karte sagt „je Person“; zwei Stufen für dieselbe Person wären schwer zu erklären.
+- **Entscheidung:** Wer beim Update schon da ist, hat „Einfach und ausführlich“. Neu in der Verwaltung oder über den
+  Assistenten angelegte Personen starten mit „Einfach“ (Vorschlag der Karte), auf dem Server mit der Befehlszeile
+  angelegte mit „Einfach und ausführlich“. **Grund:** Bestehende Personen behalten, was sie sehen; wer die
+  Installation einrichtet, wird nicht beschnitten.
+- **Entscheidung:** „Ausführlich“ sind, wie die Karte sagt, „Verläufe, Gründe, Websites, Formulare“: die Reihen der
+  Übersicht (alle drei Diagramme) und beim Schutz vor Bots die einzelnen Tage, die Gründe und die Aufteilung nach
+  Wegen und Formularen. „Einfach“ bekommt beim Schutz vor Bots nur: ob er läuft, angenommen und abgewiesen in
+  30 Tagen und die Warnung, dass ein Formular ohne Schutz läuft. Die Einstellungen der Seite (Schalter, erlaubte
+  Adressen, Statuszeile) bleiben, sie sind keine Statistik. **Grund:** Karte „Ziel“; wichtige Warnungen gelten für
+  beide (Abnahme f-53309c81, Befund 1).
+- **Offen:** Der Entwurf zur Karte verlangt bei „Einfach“ auch „Bitte prüfen“, wenn Anmeldungen von nicht erlaubten
+  Websites kamen. Das ist nicht gebaut; die Antwort sagt deshalb nicht „Sie müssen nichts tun“.
+- **Entscheidung:** Der Versandbericht (`bericht`, Versände) bleibt für beide gleich. **Grund:** Er sagt, welche
+  Adressen nicht erreicht wurden und was zu tun ist. Offen für den Entwurf.
+- **Entscheidung:** Ändern darf die Stufe, wer auch den Namen der Person ändern darf; die eigene ändert niemand selbst.
+- **Offen für den Oberflächen-Auftrag:** Die heutigen Seiten kennen die Stufe noch nicht: Bei „Einfach“ zeigen die
+  Diagramm-Kacheln den Hinweis des Servers, „Schutz vor Bots“ keine Kacheln je Weg und ein leeres 30-Tage-Diagramm mit Nullen. Der Zweig darf deshalb nicht
+  ohne die Oberfläche veröffentlicht werden.
