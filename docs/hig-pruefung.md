@@ -65,3 +65,117 @@ Seiten für Leser, echte Geräte.
 
 Nachgeprüft am 23.12. ohne neue Befunde: Detailseite von „Medien“, „Mails an Leser“ (Liste und Detail) und Vorlagen mit
 Inhalt auf allen drei Größen, hell und dunkel, voll und mit Ladefehler; Vorlagen und Medien auch leer.
+
+## Strenge Prüfung aller Laborglas-Seiten (Karte 84A94CEE, 24.12.2026)
+
+Zweite Session, nicht die bauende. Stand: 1.0.0-Zweig; lokale Testdaten (`example.test`, Mailpit) in der CI.
+Je Seite Handy (390 × 844), Tablet (820 × 1180) und Rechner (1440 × 900), hell und dunkel, voll; dazu leer (vor den
+Testdaten), ladend und Ladefehler. Die Bilder erzeugt `RELEASE_IMAGES=<Ordner>` mit `e2e/layout.mjs`; sie misst zugleich
+Schrift unter 11 px, Kontrast, Zielgrößen und unbenannte Elemente. Dateiname: `<seite>-<gerät>-<hell|dunkel>.png`.
+Nicht geprüft: Zustand „ohne Recht“, Dialoge, Leserseiten, echte Geräte.
+
+### Seiten
+
+| Seite | Handy | Rechner | hell | dunkel | Fund und Behebung |
+|---|---|---|---|---|---|
+| Übersicht | ja | ja | ja | ja | ohne Befund |
+| Empfänger | ja | ja | ja | ja | leere Liste nannte keinen nächsten Schritt: behoben |
+| Ein Empfänger | ja | ja | ja | ja | Ladefehler ohne Überschrift; Zurück-Link nur 20 px hoch: behoben |
+| Tags | ja | ja | ja | ja | ohne Befund |
+| Formulare | ja | ja | ja | ja | in jeder Zeile ein oranger Knopf: behoben |
+| Import | ja | ja | ja | ja | „Einzelne CSV-Dateien wählen“ 20 px hoch: behoben |
+| Entwürfe | ja | ja | ja | ja | ohne Befund |
+| Neuer Entwurf | ja | ja | ja | ja | zwei Hauptknöpfe: behoben; Tag-Liste vor dem Editor bleibt (siehe offen) |
+| Entwurf | ja | ja | ja | ja | Ladefehler ohne Überschrift: behoben |
+| Versände | ja | ja | ja | ja | ohne Befund |
+| Ein Versand | ja | ja | ja | ja | Ladefehler ohne Überschrift; Zurück-Link: behoben |
+| Vorlagen | ja | ja | ja | ja | ohne Befund |
+| Medien | ja | ja | ja | ja | ohne Befund |
+| Ein Bild | ja | ja | ja | ja | Ladefehler ohne Überschrift; Zurück-Link: behoben |
+| Mails an Leser (Liste) | ja | ja | ja | ja | ohne Befund |
+| Mail an Leser (Bestätigungs-Mail, Anmeldeseite) | ja | ja | ja | ja | ohne Befund |
+| Absender | ja | ja | ja | ja | „DNS-Einträge“ orange je Zeile: behoben |
+| Ein Absender | ja | ja | ja | ja | Ladefehler ohne Überschrift; Zurück-Link: behoben |
+| Personen & Rechte: Personen | ja | ja | ja | ja | Reiter am Handy 32 px hoch: behoben |
+| Personen & Rechte: Rollen | ja | ja | ja | ja | Reiter wie oben: behoben |
+| Eine Person | ja | ja | ja | ja | Ladefehler ohne Überschrift; Zurück-Link: behoben |
+| Mailserver | ja | ja | ja | ja | ohne Befund |
+| Newsletter | ja | ja | ja | ja | ohne Befund |
+| Server | ja | ja | ja | ja | ohne Befund |
+| Protokoll | ja | ja | ja | ja | ohne Befund |
+| Schutz vor Bots | ja | ja | ja | ja | Ladefehler mit abweichendem „Erneut versuchen“: behoben |
+| Einstellungen: Übersicht, Branding, Anmeldung, Versand, Kontakt, Zuweisen, Aussehen | ja | ja | ja | ja | Bei Ladefehler „Für den Newsletter „…““: behoben |
+| Mein Konto | ja | ja | ja | ja | ohne Befund |
+| Menü (Handy, Tablet) | ja | ja | ja | ja | ohne neuen Befund |
+| Einrichtung (erster Passkey) | ja | ja | ja | ja | Schrift 10 px: behoben |
+| Anmeldung | ja | ja | ja | ja | Schrift 10 px: behoben |
+| Assistent: verbinden und anmelden | ja | ja | ja | ja | ohne Befund |
+
+### Offen
+
+- „Neuer Entwurf“ (Handy, Tablet): Die Tag-Liste steht vor dem Editor. Zuklappen wäre ein Umbau am Editor.
+- Editor-Werkzeugleiste 32 px und Menüeinträge 40 px: über dem Mindestmaß, unter den empfohlenen 44 px.
+- Textlinks in Zeilen (16–25 px, z. B. „Im Protokoll ansehen“, „Passwort vergessen?“).
+
+### HIG-Prüfung H1–H58
+
+| Nr. | Ergebnis | Anmerkung |
+|---|---|---|
+| H1 | erfüllt, eine Ausnahme | Neuer Entwurf am Handy: Tag-Liste vor dem Editor (offen) |
+| H2 | erfüllt | Handy, Tablet, Rechner; Querformat am Handy nicht geprüft |
+| H3 | nicht prüfbar | kein echtes Gerät |
+| H4 | erfüllt | untere Leiste mit vier Zielen |
+| H5 | erfüllt | mehrspaltig auf dem Tablet |
+| H6 | erfüllt | Seitenleiste, Spalten; Kürzel im Editor |
+| H7 | erfüllt |  |
+| H8 | erfüllt | angeschnittene Karten zeigen den Rest |
+| H9 | erfüllt | hell und dunkel angesehen |
+| H10 | Abweichung | eigener Eintrag „Darstellung“, Folgt ohne Wahl dem System; Bestand, nicht geändert |
+| H11 | erfüllt | Farb-Tokens; Mailvorschau bleibt weiß (so kommt die Mail an) |
+| H12 | erfüllt | gemessen auf allen Bildern, kein Fund |
+| H13 | erfüllt | Orange nur Hauptaktion, aktueller Bereich, Zahlen, Diagramm |
+| H14 | erfüllt | Status mit Text oder Punkt und Text |
+| H15 | erfüllt | Milchglas nur für Kopf- und Fußleiste |
+| H16 | erfüllt | nach Anhebung der 10-px-Zeilen; gemessen |
+| H17 | erfüllt |  |
+| H18 | nicht geprüft | 200 % Zoom nicht gefahren |
+| H19 | erfüllt | ein Symbolsatz; keine unbenannten Elemente gemessen |
+| H20 | erfüllt | SVG und doppelte Auflösung |
+| H21 | teilweise | Zurück-Links behoben; einzelne Textlinks in Zeilen bleiben unter 28 px (offen) |
+| H22 | nicht geprüft | gedrückter Zustand ist auf Standbildern nicht zu sehen; Bausteine unverändert |
+| H23 | erfüllt | nach Behebung; Browsertest hält es fest |
+| H24 | erfüllt |  |
+| H25 | teilweise | Namen gemessen; VoiceOver nicht gefahren |
+| H26 | nicht geprüft | Tastaturdurchlauf nicht gefahren |
+| H27 | erfüllt | nichts Wichtiges nur beim Überfahren |
+| H28 | erfüllt | Schalter mit „An“ |
+| H29 | erfüllt | höchstens vier Teile |
+| H30 | erfüllt | kurze Titel, Zurück oben links |
+| H31 | erfüllt | untere Leiste nur Navigation |
+| H32 | erfüllt | zwei Ebenen, einklappbar, aktuelle Stelle markiert |
+| H33 | erfüllt | Menü am Handy scrollt (Karte BB05585F) |
+| H34 | erfüllt |  |
+| H35 | erfüllt | „Teil der Adresse“ |
+| H36 | erfüllt | beschriftet, Zahlen daneben |
+| H37 | nicht geprüft | Dialoge nicht geöffnet; unverändert |
+| H38 | nicht geprüft | wie H37 |
+| H39 | nicht geprüft | wie H37 |
+| H40 | nicht geprüft | wie H37 |
+| H41 | N/A | keine Popover auf den geprüften Ansichten |
+| H42 | erfüllt |  |
+| H43 | erfüllt | Felder beschriftet |
+| H44 | erfüllt | Editor mit Rückgängig und Fassungen (nicht neu geprüft) |
+| H45 | erfüllt | nach Ergänzung bei Empfängern |
+| H46 | erfüllt | Platzhalter auf allen Seiten |
+| H47 | erfüllt | Fortschritt beim Versand |
+| H48 | erfüllt | 60 Empfänger, 25 Tags, lange Betreffzeilen |
+| H49 | erfüllt | Meldung mit „Erneut versuchen“ |
+| H50 | erfüllt | Gründe an gesperrten Knöpfen |
+| H51 | nicht geprüft | Bewegung auf Standbildern nicht zu sehen |
+| H52 | erfüllt |  |
+| H53 | erfüllt | DNS-Begriffe sind erklärt |
+| H54 | erfüllt |  |
+| H55 | erfüllt | Hinweise im Zusammenhang |
+| H56 | N/A | Verwaltung eines Betreibers, Konten legt die Verwaltung an |
+| H57 | erfüllt |  |
+| H58 | N/A | keine Berechtigungen nötig |
