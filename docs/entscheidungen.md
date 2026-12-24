@@ -3824,3 +3824,9 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   Wartezeit („frühestens 15 Minuten nach dem letzten Versuch“).
 - **Grund:** Die Grenze zählt jeden Versuch, auch einen gescheiterten. Die alten Sätze setzten eine verschickte Mail
   voraus, die es dann nie gab. Ein neutraler Satz stimmt in beiden Fällen und braucht keinen neuen Zustand.
+
+## 2026-12-24 – HIG-Befunde im Laborglas-Look: der Umschlag wächst mit dem Betreff (Karte 68614D67)
+
+- **Entscheidung:** In „Entwürfe“ und „Versände“ zeigt der Umschlag den ganzen Betreff und wird bei langem Betreff höher;
+  ersetzt die Kürzung nach zwei Zeilen aus der Vorlage. Der Umschlag der Übersicht bleibt, der Betreff steht dort daneben.
+  **Grund:** Befund K3 der angenommenen HIG-Prüfung (FF25E07D) gilt weiter.

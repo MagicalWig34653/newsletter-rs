@@ -9,7 +9,7 @@
   const empty = $derived(unposted || !subject);
 </script>
 
-<div class="envelope" class:indent aria-hidden={live ? undefined : 'true'} data-testid="envelope">
+<div class="envelope" class:live class:indent aria-hidden={live ? undefined : 'true'} data-testid="envelope">
   <span class="sender" aria-hidden="true">{sender}</span>
   {#if posted}<svg class="postmark" aria-hidden="true" viewBox="0 0 98 46" width="84" height="40"><circle cx="24" cy="23" r="19" /><circle cx="24" cy="23" r="13" /><path d="M46 13q8-5 16 0t16 0 16 0M46 23q8-5 16 0t16 0 16 0M46 33q8-5 16 0t16 0 16 0" /></svg>{/if}
   <span class="stamp" class:open={empty} aria-hidden="true">
@@ -100,6 +100,22 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     overflow-wrap: anywhere;
+  }
+  /* In a list the window is the entry's title: the whole subject, the envelope grows with a long one. */
+  .live {
+    display: flex;
+    flex-direction: column;
+  }
+  .live .window {
+    position: static;
+    flex: 1;
+    margin: 62px 12px 12px;
+    padding-bottom: 9px;
+  }
+  .live b {
+    display: block;
+    -webkit-line-clamp: none;
+    line-clamp: none;
   }
   @media (max-width: 639px) {
     .envelope {
