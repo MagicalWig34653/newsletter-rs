@@ -53,8 +53,8 @@ const save = async () => {
 /** What a person checks on each picture. */
 const CAPTIONS = {
   'settings-neutral': 'ohne eigenes Bild. Hier prüfen: Unter „Symbol“ steht, was ohne eigenes Bild erscheint.',
-  'settings-error': 'falsche Datei gewählt. Hier prüfen: Die Meldung in der Bildauswahl nennt die erlaubten Formate.',
-  'settings-own': 'Bild gewählt. Hier prüfen: Das neue Symbol steht im Feld „Symbol“, unten „Gespeichert“.',
+  'settings-error': 'falsche Datei gewählt. Hier prüfen: Die Meldung im Fenster „Hochladen“ sagt, warum die Datei nicht geht.',
+  'settings-own': 'Bild gewählt. Hier prüfen: Das neue Symbol steht im Feld „Symbol“ und ist gespeichert.',
 };
 async function images(name) {
   for (const [device, viewport, label] of [['desktop', DESKTOP, 'Rechner'], ['tablet', TABLET, 'Tablet'], ['phone', PHONE, 'Handy']]) {
@@ -64,9 +64,12 @@ async function images(name) {
     for (const [mode, scheme] of [['light', 'hell'], ['dark', 'dunkel']]) {
       await setScreenshotColorScheme(p, mode);
       // The whole window, so the picture shows on which page the card is.
-      await card().evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      // Both previews loaded: until then the home screen one still shows the old symbol.
-      await card().locator('img').evaluateAll((imgs) => Promise.all(imgs.map((i) => i.decode())));
+      // With the upload window open the card behind it is out of reach and the window itself is the picture.
+      if (await card().count()) {
+        await card().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        // Both previews loaded: until then the home screen one still shows the old symbol.
+        await card().locator('img').evaluateAll((imgs) => Promise.all(imgs.map((i) => i.decode())));
+      }
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, {
         voll: false, handy: device === 'phone', caption: `Seite „Einstellungen“ → „Branding“ (${label}, ${scheme}), ${CAPTIONS[name]}`,
       });
@@ -85,11 +88,11 @@ await images('settings-neutral');
 // A file that is no image: said in words, and nothing changes.
 await upload({ name: 'kein-bild.png', mimeType: 'image/png', buffer: Buffer.from('no image') });
 await p.getByRole('dialog').getByRole('alert').waitFor();
+await images('settings-error');
 await p.getByRole('button', { name: 'Fertig' }).click();
 await p.keyboard.press('Escape');
 await picker().waitFor({ state: 'detached' });
 assert.equal(await field().getByRole('button', { name: 'Entfernen' }).count(), 0, 'a broken file became the symbol');
-await images('settings-error');
 
 // A drawn example symbol: a white leaf on green.
 const png = await p.evaluate(([r, g, b]) => {
