@@ -86,7 +86,7 @@ for (const name of ['Branding', 'Anmeldung', 'Versand', 'Kontakt und Rechtliches
 await heading('Branding').waitFor();
 assert.equal(await p.getByLabel('Thema').count(), 0, 'signup fields shown under branding');
 await category('Branding').click();
-await images('branding-empty', 'So sieht „Branding“ aus, solange nichts Eigenes eingestellt ist.', p, heading('Branding'));
+await images('branding-empty', 'So sieht „Branding“ aus, solange nichts Eigenes eingestellt ist.', p, p.locator('#branding'));
 await category('Versand').click();
 await h1('Einstellungen');
 await p.getByLabel('Bericht nach dem Versand an').waitFor();
