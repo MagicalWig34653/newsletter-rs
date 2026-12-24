@@ -35,11 +35,13 @@ const category = (name) => categories().getByRole('link', { name: new RegExp(`^$
 const unsaved = () => p.getByText('Ungespeicherte Änderungen');
 const saved = () => p.getByText('Gespeichert.', { exact: true });
 
-/** The current page in light and dark, desktop and phone; also checks that nothing scrolls sideways. */
-async function images(name, check, page = p) {
+/** The current page in light and dark, desktop and phone; also checks that nothing scrolls sideways and that what the
+    caption speaks of (`shows`) is on the screen at every width. */
+async function images(name, check, page = p, shows = null) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
     await page.setViewportSize(viewport);
     await page.waitForTimeout(400);
+    if (shows) assert.ok(await shows.isVisible(), `${name} on ${device}: the picture does not show what its caption says`);
     for (const wide of [false, true]) {
       if (wide && device === 'phone') continue;
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
@@ -83,7 +85,7 @@ await h1('Einstellungen');
 for (const name of ['Branding', 'Anmeldung', 'Versand', 'Kontakt und Rechtliches', 'Zuweisen', 'Aussehen der Verwaltung']) await category(name).waitFor();
 await heading('Branding').waitFor();
 assert.equal(await p.getByLabel('Thema').count(), 0, 'signup fields shown under branding');
-await images('branding-empty', 'So sieht „Branding“ aus, solange nichts Eigenes eingestellt ist.');
+await images('branding-empty', 'So sieht „Branding“ aus, solange nichts Eigenes eingestellt ist.', p, heading('Branding'));
 await category('Versand').click();
 await h1('Einstellungen');
 await p.getByLabel('Bericht nach dem Versand an').waitFor();
@@ -106,7 +108,7 @@ await p.waitForURL('**/admin/settings/contact*');
 await p.getByLabel('Link zum Impressum').waitFor();
 await search.fill('gibtesnicht');
 await p.getByText('Keine Einstellung gefunden.').waitFor();
-await images('search-empty', 'Die Suche sagt, wenn es keine passende Einstellung gibt.');
+await images('search-empty', 'Die Suche sagt, wenn es keine passende Einstellung gibt.', p, p.getByText('Keine Einstellung gefunden.'));
 await search.fill('');
 
 // ---------------------------------------------------------------- Save per category, unsaved changes are named
