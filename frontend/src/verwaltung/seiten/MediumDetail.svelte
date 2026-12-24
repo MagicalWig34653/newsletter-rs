@@ -151,6 +151,7 @@
 <a class="page-back mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/media')}><ArrowLeft size={16} aria-hidden="true" />Alle Medien</a>
 
 {#if error}
+  <h1 class="mb-4">Bild</h1>
   <Ladefehler text={error} erneut={load} endgueltig={missing} />
 {:else if !medium}
   <Laden form="kacheln">

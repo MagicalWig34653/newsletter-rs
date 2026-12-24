@@ -394,6 +394,7 @@
 
 {#if fehler}
   <div class="mb-4">{@render back()}</div>
+  <h1 class="mb-6">{resume ? 'Text ändern' : 'Entwurf'}</h1>
   <Ladefehler text={fehler} erneut={() => laden(true)} endgueltig={nichtDa} />
 {:else if !neu && (!d || (d.versand.tags.length && mayChoose === null && !tagsFailed && bearbeitbar))}
   <div class="mb-4">{@render back()}</div>

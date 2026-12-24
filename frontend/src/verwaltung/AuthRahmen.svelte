@@ -95,7 +95,7 @@
   }
   .marke small {
     display: block;
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: 2.3px;
     color: var(--muted-foreground);
   }
@@ -105,7 +105,7 @@
     margin: clamp(70px, 12vh, 135px) auto 0;
   }
   .vorzeile {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: 1.8px;
     text-transform: uppercase;
