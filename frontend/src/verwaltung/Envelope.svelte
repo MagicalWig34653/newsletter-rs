@@ -114,6 +114,7 @@
   }
   .live b {
     display: block;
+    overflow: visible;
     -webkit-line-clamp: none;
     line-clamp: none;
   }

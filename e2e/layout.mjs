@@ -375,7 +375,9 @@ if (!LAYOUT_REPORT_ONLY) {
       await open(path);
       const title = page.locator('main [data-testid="envelope"] b').first();
       await title.waitFor();
-      check(await title.evaluate((e) => e.scrollHeight <= e.clientHeight + 1 && e.parentElement.scrollHeight <= e.parentElement.clientHeight + 1),
+      // Descenders may stick out of the tight line box by a few pixels; a missing line is at least half a line high.
+      check(await title.evaluate((e) => e.scrollHeight - e.clientHeight < parseFloat(getComputedStyle(e).lineHeight) / 2
+        && e.getBoundingClientRect().bottom <= e.parentElement.getBoundingClientRect().bottom + 1),
         `the subject is cut off on the envelope of ${path} at ${width}`);
     }
   }
