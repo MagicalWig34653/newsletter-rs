@@ -17,6 +17,17 @@ Jede Frage lässt sich einzeln beantworten. Der Vorschlag steht zuerst.
 | A4. Eigenes Recht „Formular-HTML bearbeiten“? (Vorschlag der Karte) | **Ja.** Wer Formulare verwaltet, darf nicht automatisch HTML ändern, das auf Ihrer Website läuft. | Recht „Newsletter verwalten“ genügt: ein Recht weniger. |
 | A5. Ohne Prüfsumme im Schnipsel? (nicht in der Karte) | **Ja:** nur einmal neu einfügen. Folge: Wer unser Newsletter-System übernimmt, kann Code auf der Kunden-Website ausführen. | Mit Prüfsumme: Fremder Code läuft nicht, dafür heißt jede Änderung am Skript: alle Schnipsel neu einfügen. |
 | A6. Stil-Angaben im eigenen HTML nur aus fester Liste, kein `<style>`? (Einschränkung zu „HTML direkt bearbeitbar“) | **Ja.** Die Vorlage kann nichts auf Ihrer Seite überdecken; Gestaltung kommt aus dem CSS Ihrer Website (`nl-`Klassen). | Freie Stil-Angaben: mehr Freiheit, aber das Formular kann Teile der Seite verdecken. |
+| A7. Woher kommt das Skript? (Gegenüberstellung unten) | **B: vom Newsletter-System.** Zwei Zeilen, Korrekturen kommen ohne neues Einfügen an. | A: Skript bleibt im Schnipsel: nichts wird nachgeladen (A5 entfällt), aber jede Korrektur heißt alle Schnipsel neu einfügen. |
+
+## Wo das Skript liegt: zwei Wege
+
+| | A: Skript bleibt im Schnipsel (wie heute) | B: Skript kommt vom Server (Vorschlag) |
+|---|---|---|
+| Auf der Website steht | Formular und das ganze Skript | Platzhalter oder Formular und eine Skriptzeile |
+| Etwas lädt nicht | Das Skript ist immer da. Ist das Newsletter-System nicht erreichbar, klappt das Absenden nicht und eine Meldung erscheint. | Ohne Skript zeigt der Platzhalter den Link zur Anmeldeseite. Bei „Felder auf der Website“ ist das Formular zu sehen, das Absenden geht ohne Skript nicht. |
+| Zwischenspeicher im Browser | Spielt keine Rolle, das Skript ist Teil der Seite. | Skript höchstens 1 Stunde, dann fragt der Browser nach. Vorlage und Texte fragt das Skript bei jedem Aufruf nach, Änderungen erscheinen sofort. |
+| Freigaberegeln der Website (CSP) | Skript im Seitencode muss erlaubt sein, dazu Verbindungen zum Newsletter-System. | Skripte und Verbindungen vom Newsletter-System müssen erlaubt sein, Skript im Seitencode nicht. |
+| Neue Version | Nur durch neues Einfügen; alte Schnipsel behalten ihre Fehler. | `/embed/v1.js` wird an Ort und Stelle verbessert. Unverträgliche Änderungen bekommen `/embed/v2.js`, v1 bleibt. |
 
 ## So funktioniert es
 
@@ -37,6 +48,11 @@ veröffentlichten Vorlage, getrennt für schmale und breite Bildschirme).
 **Ohne JavaScript oder wenn der Server nicht erreichbar ist** steht im Platzhalter ein Link „Zum Newsletter
 anmelden“ auf die Anmeldeseite. Er steht fest im Schnipsel und ist auch ohne Skript da. Ist das Newsletter-System
 selbst nicht erreichbar, öffnet auch dieser Link nichts; die übrige Website läuft normal.
+
+**Einwilligungstext je Formular.** Heute steht er fest im Programm (je nach Formular mit oder ohne Tag einer von zwei
+Sätzen). Neu ist er ein Feld unter „Formular bearbeiten“, vorbelegt mit dem heutigen Satz, als reiner Text. Er ersetzt
+`{{consent_text}}` und wird mit jeder Anmeldung so gespeichert, wie er angezeigt wurde. Auf der Website gilt ein
+geänderter Text erst mit dem neuen Code.
 
 **Alte Schnipsel** laufen unverändert weiter. In der Liste steht je Formular, ob noch der alte Code eingebaut ist. Als
 neu gilt ein Formular, sobald der neue Code einmal nachgefragt hat; bis dahin wirken Vorlage und Texte dort nicht.
@@ -64,7 +80,10 @@ Vorlage“) und mit „Wieder die Vorlage verwenden“ zurück; das eigene HTML 
 bleiben auf „Felder auf der Website“.
 
 **Veröffentlichen** geht nur mit E-Mail-Feld, Einwilligung, Knopf und Meldezeile; ist ein Datenschutz-Link
-eingetragen, gehört auch er dazu. Sonst sagt der Editor, was fehlt. Vorher steht da, welche Formulare sich ändern.
+eingetragen, gehört auch er dazu. Sonst sagt der Editor, was fehlt. Vorher steht da, welche Formulare sich sofort ändern (nur die
+mit neuem Code) und welche nicht (alter Code oder eigene Vorlage). Für ein Formular mit altem Code gibt es „Auf der
+echten Seite ansehen“ nicht; die Verwaltung sagt das und zeigt den neuen Code. Während einer Rückfrage sind die übrigen
+Knöpfe ausgeblendet.
 Frühere Fassungen lassen sich als Entwurf wiederherstellen. Der angezeigte Einwilligungstext wird mit der Anmeldung
 gespeichert.
 

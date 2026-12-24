@@ -3950,5 +3950,9 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   (mit Umschalter auf den Seiten) und gelten auch auf dem Server und über MCP, nicht nur in der Anzeige. Für das HTML
   ist ein eigenes Recht vorgeschlagen; die Vorschau mit dem Aussehen der Website gehört in die erste Fassung.
   **Grund:** So steht es in den Karten.
-- **Annahme:** Weiter nur Entwurf; offene Punkte stehen als Fragen A1–A6 und B1–B5 auf Seite 1.
+- **Annahme:** Weiter nur Entwurf; offene Punkte stehen als Fragen A1–A7 und B1–B7 auf Seite 1.
+- **Nachgebessert (Abnahme):** Vorgeschlagen sind: Skript vom Server statt im Schnipsel; Einwilligungstext als Feld je
+  Formular; beim Veröffentlichen nennt der Editor nur Formulare mit neuem Code als geändert; in „Einfach“ keine
+  Kacheln und Reiter. **Grund:** Karten verlangen ganze Sätze und die Gegenüberstellung der Wege; alter Code wirkt nicht
+  auf die Vorlage.
 

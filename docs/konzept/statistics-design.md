@@ -15,13 +15,15 @@ Jede Frage lässt sich einzeln beantworten. Der Vorschlag steht zuerst.
 | B3. Die Seite „Zustellung“ (Auswertung, Karte FBE7AD78) gibt es noch nicht. Umschalter jetzt im Versandbericht? | **Ja.** Die Seite „Zustellung“ bekommt ihn, wenn sie gebaut wird; im Bild ist sie nur angedeutet. | Erst mit der Seite „Zustellung“ zusammen bauen. |
 | B4. Abweisungen nach Website, Formular und Schritt aufschlüsseln? | **Ja.** Dafür zählt das System auch je Formular; das ändert die Entscheidung zu Karte 77D0D146. | Nur je Website: weniger Umbau, „welches Formular?“ bleibt offen. |
 | B5. Höchstens 20 Website-Namen je Tag, der Rest unter „weitere“? (Zahl nicht in der Karte) | **Ja.** Erfundene Namen können die Liste nicht fluten. | Andere Zahl nennen. |
+| B6. Warnung für Personen mit nur „Einfach“: Die Websites stehen nur unter „Ausführlich“. | **Nur ein Satz:** der Person Bescheid geben, die die Formulare betreut. Wer beide Stufen hat, bekommt stattdessen „Websites ansehen“ (wechselt zu „Ausführlich“). | Auch in „Einfach“ eine kurze Liste der Websites: dann sieht die Person doch Einzelheiten. |
+| B7. Reiter unter „Schutz vor Bots“ (Formulare, Empfindlichkeit, IP-Adressen) in „Einfach“ ausblenden? | **Ja.** Es sind Einstellungen mit Fachbegriffen. Folge: Wer nur „Einfach“ hat, ändert sie nicht in der Verwaltung. | Reiter bleiben sichtbar. |
 
 ## 1. Einfach oder ausführlich (52DE217A)
 
 - Betrifft Übersicht, Versandbericht, Schutz vor Bots (später auch „Zustellung“). Der Umschalter steht am Rechner
-  oben rechts neben der Überschrift, am Handy im Seitenkopf unter der Überschrift.
-  Im ausführlichen Versandbericht rücken dafür die beiden Knöpfe in die oberste Zeile.
-- **Einfach:** wenige Zahlen in ganzen Sätzen, keine Fachwörter. **Ausführlich:** Verläufe, Gründe, Websites,
+  oben rechts neben der Überschrift, am Handy direkt unter der Überschrift. Der Versandbericht hat in beiden Stufen
+  denselben Seitenkopf mit „Alle Versände“; die beiden Knöpfe stehen dafür am Rechner in der obersten Zeile.
+- **Einfach:** wenige Zahlen in ganzen Sätzen, keine Fachwörter, keine Kacheln, Diagramme oder Reiter. **Ausführlich:** Verläufe, Gründe, Websites,
   Formulare.
 - Je Person unter „Personen & Rechte“: „Einfach“ oder „Einfach und ausführlich“. Wer nur „Einfach“ hat, sieht keinen
   Umschalter.
