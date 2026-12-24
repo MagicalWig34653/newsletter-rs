@@ -47,7 +47,7 @@
         {#each list as m (m.id)}
           <li>
             <button type="button" class="flex w-full cursor-pointer flex-col gap-1 rounded-lg border bg-background p-2 text-left hover:bg-muted" onclick={() => { onpick(m); open = false; }}>
-              <img src={m.preview} alt="" class="aspect-[4/3] w-full rounded object-cover" loading="lazy" />
+              <img src={m.preview} alt="" class="aspect-[4/3] w-full rounded bg-muted object-contain" loading="lazy" />
               <span class="truncate text-sm font-medium" title={m.filename}>{m.filename}</span>
               <span class="text-xs text-muted-foreground">{m.width} × {m.height} · {size(m.bytes)}</span>
               {#if !m.alt_text.trim()}<span class="text-xs font-medium text-destructive">Beschreibung fehlt</span>{/if}
