@@ -741,6 +741,36 @@ if (!LAYOUT_REPORT_ONLY) {
   await choose.click();
   await p.getByRole('checkbox', { name: /Sommerfest/ }).first().waitFor();
 
+  // Dark view (HIG H14): the two ways to start a mail keep an edge on the white mail, the chosen period stands out.
+  {
+    // Contrast of two stacks of colours, each painted over one another.
+    const contrast = (locator, below, above) => locator.evaluate((e, [below, above]) => {
+      const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const value = (name) => name === 'edge' ? getComputedStyle(e).borderTopColor : name === 'fill' ? getComputedStyle(e).backgroundColor
+        : name.startsWith('--') ? getComputedStyle(e).getPropertyValue(name) : name;
+      const [one, two] = [below, above].map((colors) => {
+        for (const color of colors) { canvas.fillStyle = value(color); canvas.fillRect(0, 0, 1, 1); }
+        const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      }).sort((a, b) => b - a);
+      return (one + 0.05) / (two + 0.05);
+    }, [below, above]);
+    await p.setViewportSize(SIZES[0]);
+    await setScreenshotColorScheme(p, 'dark');
+    await p.goto(`${BASE}/admin/drafts/new`);
+    await settle();
+    for (const name of ['Überschrift und Text', 'HTML einfügen']) {
+      const edge = await contrast(p.getByRole('button', { name }), ['#ffffff'], ['#ffffff', 'edge']);
+      assert.ok(edge >= 1.15, `dark: „${name}“ on the empty mail has no visible edge (${edge.toFixed(2)}:1)`);
+    }
+    await p.goto(`${BASE}/admin/`);
+    await settle();
+    const chosen = await contrast(p.getByRole('button', { name: '30 Tage', exact: true }), ['--desk', '--wash'], ['--desk', '--wash', 'fill']);
+    assert.ok(chosen >= 3, `dark: the chosen period stands out by ${chosen.toFixed(2)}:1 only`);
+    await setScreenshotColorScheme(p, 'light');
+    await p.setViewportSize({ width: 390, height: 844 });
+  }
+
   // No text below 11 px on the sign-in page, the first page a person sees on the phone (HIG H16).
   const guest = await browser.newContext({ locale: 'de-DE', viewport: { width: 390, height: 844 } });
   const signIn = await guest.newPage();
