@@ -5,6 +5,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Fehler behoben: entfernte Personen beim Update
+- Wer schon unter einer älteren Fassung den letzten Zugang verloren hat, erscheint beim Update nicht mehr beim ersten
+  Newsletter. In 0.29.0 passierte das beim ersten Start einmalig.
+- Wer dort bereits wieder aufgetaucht ist („Keine Rolle – darf nichts“), bleibt dort, bis er auf der Personenseite
+  beim ersten Newsletter entfernt wird. Danach kommt die Person nicht wieder.
+- Ein Rückweg auf 0.28.0 oder älter kann solche Personen weiterhin eintragen: Diese Fassungen tun das beim Start selbst.
+
 ## [0.29.0] – 2026-12-24
 
 ### Hinweis-Kasten und Meldungen der Anmeldeseite

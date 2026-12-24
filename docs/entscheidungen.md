@@ -3931,3 +3931,14 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** ein Speichern je Kategorie und nur ein hervorgehobener Knopf.
 - Damit ist die Zeile „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) überholt: Das Symbol speichert nicht
   mehr sofort, der Hinweis darauf entfällt.
+
+## 2026-12-24 – Beim Start wird niemand mehr einem Newsletter zugeordnet (Karte 5B6CE6C3)
+
+- **Befund:** Migration 0092 markiert nur Personen mit Zugang. Wer vor dem Update den letzten Zugang verloren hatte,
+  trug derselbe Start noch beim ersten Newsletter ein.
+- **Entscheidung:** Der Nachzug beim Start entfällt; der Start setzt nur noch `users.placed = 1` (für einen Rückweg auf
+  0.29.0). Ersetzt die Einträge vom 16.12. („Mitgliedschaften“) und vom 24.12. (Nachzug bei `placed = 0`).
+- **Grund:** Der Nachzug galt Abbildern vor der Kundentrennung (älter als v0.3.0). Unterstützt ist der Rückweg erst ab
+  v0.12.0, und diese Abbilder legen die Mitgliedschaft selbst an.
+- **Grenze:** Schon wieder Eingetragene sind von gewollten Mitgliedern ohne Rolle nicht zu unterscheiden und bleiben,
+  bis man sie entfernt. Ein Rückweg auf 0.28.0 oder älter trägt wie bisher nach.

@@ -848,8 +848,8 @@ async fn session_reads_do_not_wait_for_each_other() {
     );
 }
 
-/// A person whose access comes through a newsletter group only is not made a member of the first newsletter at
-/// the next start (which pulls in the people the previous version created without any membership).
+/// A person whose access comes through a newsletter group only, or who has no access at all, is not made a member of
+/// the first newsletter at the next start.
 #[tokio::test]
 async fn removed_newsletter_membership_stays_removed_after_restart() {
     use newsletter::people::{self, Action};
@@ -858,7 +858,7 @@ async fn removed_newsletter_membership_stays_removed_after_restart() {
     for sql in [
         "INSERT INTO mandanten (id, name, kennung) VALUES (2, 'Beispielverein', 'verein'), (3, 'Beispielladen', 'laden')",
         "INSERT INTO users (id, email, name, superadmin) VALUES (90, 'chef@example.test', 'Chef', 1), \
-         (91, 'rueckweg@example.test', 'Rueckweg', 0)",
+         (91, 'former@example.test', 'Former', 0)",
         "INSERT INTO mandant_mitglieder (mandant_id, user_id) VALUES (1, 90)",
     ] {
         sqlx::query(sql).execute(st.pool()).await.unwrap();
@@ -920,8 +920,15 @@ async fn removed_newsletter_membership_stays_removed_after_restart() {
         }
     };
     assert_eq!(members(mia).await, Vec::<u64>::new());
-    // Created by the previous version without any access: still belongs to the first newsletter.
-    assert_eq!(members(91).await, vec![1]);
+    // No access and not marked as placed: the state migration 0092 leaves for somebody who lost the last access
+    // before the update. Nobody is added to a newsletter at a start.
+    assert_eq!(members(91).await, Vec::<u64>::new());
+    // Marked at this start, so a way back to 0.29.0 does not add the person either.
+    let placed: bool = sqlx::query_scalar("SELECT placed FROM users WHERE id = 91")
+        .fetch_one(st.pool())
+        .await
+        .unwrap();
+    assert!(placed);
 }
 
 /// Whoever loses the last access stays gone after the next start: through a cleared group role, a deleted group, or
