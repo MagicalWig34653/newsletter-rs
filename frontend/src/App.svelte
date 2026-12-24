@@ -461,7 +461,8 @@
 
 <!-- The one place for every message of the form (field, server, check), under the button. Its room is always there, so the form keeps its height. -->
 {#snippet errorLine()}
-  <div id="error" role="alert" tabindex="-1" class="mt-4 min-h-40 outline-none min-[400px]:min-h-36 sm:min-h-20" data-testid="error-line">
+  <!-- Room for a message, so nothing jumps; with own blocks under the signup form that room would be a hole. -->
+  <div id="error" role="alert" tabindex="-1" class={['mt-4 outline-none', !(ansicht === 'anmelden' && signup?.below) && 'min-h-40 min-[400px]:min-h-36 sm:min-h-20']} data-testid="error-line">
     {#if shownError}
       <p class="m-0 rounded-md border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold text-pretty text-destructive">
         {@render ungetrennt(shownError)}

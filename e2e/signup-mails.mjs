@@ -671,7 +671,7 @@ await p.getByText('Gespeichert.').waitFor();
 const INTRO = 'Einmal im Monat schreiben wir Ihnen, was in der Beispielpraxis neu ist: Sprechzeiten, neue Angebote und Hinweise zur Vorsorge.\n\n'
   + 'Ihre E-Mail-Adresse nutzen wir nur für diesen Newsletter.';
 const BELOW = 'Fragen dazu beantwortet Ihnen gern unser Empfang.';
-const TITLE = `Neues aus der Praxis ${run}`;
+const TITLE = IMAGES ? 'Neues aus der Praxis' : `Neues aus der Praxis ${run}`;
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
 assert.equal(await p.getByLabel('Einleitung').count(), 0, 'the old text fields are still in the settings');
@@ -680,6 +680,7 @@ await editLink.waitFor();
 await shoot(p, 'settings-signup-page', { show: editLink, mark: editLink });
 await editLink.click();
 await h1(p, 'Seite „Anmeldeseite“');
+await p.getByText('Hier tragen sich Leser für den Newsletter ein.').waitFor();
 const blocks = p.getByTestId('mail-block');
 const formBlock = blocks.filter({ hasText: 'E-Mail-Adresse' }).filter({ hasText: 'Die Abmeldung ist jederzeit' });
 await p.getByTestId('mail-canvas').getByLabel('Titel der Seite', { exact: true }).fill(TITLE);
