@@ -960,7 +960,7 @@ impl Store {
             None => None,
         };
         let choice = chosen.as_ref().filter(|s| !s.is_default).map(|s| s.id);
-        // The server too, for a rollback to the previous version (see migration 0084).
+        // The server too, for a rollback to the previous version (see migration 0085).
         let server = chosen
             .as_ref()
             .filter(|s| !s.is_default)

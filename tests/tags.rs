@@ -5098,6 +5098,10 @@ const PROTECTION: &str = "/admin/api/signup-protection";
 
 /// One call of the widget on the customer's website, from the same reader address as `way_post`.
 async fn widget(e: &Env, path: &str, v: Value) -> Resp {
+    widget_from(e, [198, 51, 100, 8], path, v).await
+}
+
+async fn widget_from(e: &Env, ip: [u8; 4], path: &str, v: Value) -> Resp {
     let mut r = Request::builder()
         .method("POST")
         .uri(path)
@@ -5106,7 +5110,7 @@ async fn widget(e: &Env, path: &str, v: Value) -> Resp {
         .body(Body::from(v.to_string()))
         .unwrap();
     r.extensions_mut()
-        .insert(ConnectInfo(SocketAddr::from(([198, 51, 100, 8], 40000))));
+        .insert(ConnectInfo(SocketAddr::from((ip, 40000))));
     let res = e.app.clone().oneshot(r).await.unwrap();
     let status = res.status();
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
@@ -5414,6 +5418,117 @@ async fn sensitivity_and_exempt_addresses_reach_the_protection() {
     assert_eq!(d["sensitivity"]["system"]["level"], "strict", "{d}");
     assert_eq!(d["sensitivity"]["forms"], tight, "{d}");
     assert_eq!(d["exempt_ips"], json!([]), "{d}");
+}
+
+/// Card 91DB21BA: the own block list and the field a refusal belongs to.
+#[tokio::test]
+async fn a_blocked_address_is_turned_away_and_counted() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    let on = json!({"enabled": true, "forms": true, "form_hosts": ["shop.example.test"]});
+    e.post(Some(&w), PROTECTION, on.clone()).await.ok();
+    e.post(
+        Some(&w),
+        "/admin/api/ways",
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "torwache", "publish": true}),
+    )
+    .await
+    .ok();
+    let ways = e.get(Some(&w), "/admin/api/ways").await.ok();
+    let form = ways[0]["public_id"].as_str().unwrap().to_string();
+    // The test client sends the form from 198.51.100.8.
+    let mut blocked = on.clone();
+    blocked["blocked_ips"] = json!(["198.51.100.0/24"]);
+    e.post(Some(&w), PROTECTION, blocked).await.ok();
+    let token = solved_task(&e, "c1-forms").await;
+    let entry = json!({"email": "blocked@example.test", "consent": true, "turnstile": token});
+    way_post(&e, &form, entry).await;
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["blocked_ips"], json!(["198.51.100.0/24"]), "{shown}");
+    let forms = shown["ways"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["way"] == "forms")
+        .unwrap();
+    assert_eq!(forms["rejected"], 1, "{forms}");
+    assert_eq!(forms["passed"], 0, "{forms}");
+    assert_eq!(
+        forms["reasons"],
+        json!([{"reason": "blocked", "count": 1}]),
+        "{forms}"
+    );
+    // Saving something else keeps the list.
+    e.post(Some(&w), PROTECTION, on.clone()).await.ok();
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["blocked_ips"], json!(["198.51.100.0/24"]), "{shown}");
+
+    for (wrong, field) in [
+        (json!({"blocked_ips": ["nonsense"]}), "blocked_ips"),
+        (json!({"exempt_ips": ["nonsense"]}), "exempt_ips"),
+        (json!({"form_hosts": []}), "form_hosts"),
+        (
+            json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 2.0, "raise_at": 9, "slow_at": 3}}}),
+            "sensitivity.forms.slow_at",
+        ),
+        (json!({"public_lists": ["everything"]}), "public_lists"),
+    ] {
+        let mut body = on.clone();
+        for (key, value) in wrong.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        let r = e.post(Some(&w), PROTECTION, body).await;
+        assert_eq!(r.json()["field"], field, "{}", r.body);
+    }
+    let (err, d, text) = e
+        .mcp(
+            Some(w.id),
+            "signup_protection_save",
+            json!({"blocked_ips": [], "public_lists": ["tor"]}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["blocked_ips"], json!([]), "{d}");
+    assert_eq!(d["public_lists"], json!(["tor"]), "{d}");
+}
+
+/// Card 91DB21BA: an address on a public list that is switched on gets a harder task and is not refused.
+#[tokio::test]
+async fn a_public_list_makes_the_task_harder_only_while_switched_on() {
+    use verification::settings::IpList;
+    let e = env().await;
+    let w = e.verwalter().await;
+    let on = json!({"enabled": true, "forms": true, "form_hosts": ["shop.example.test"]});
+    e.post(Some(&w), PROTECTION, on.clone()).await.ok();
+    let module = newsletter::signup_guard::Module::of(&e.st, PUBLIC)
+        .await
+        .unwrap();
+    // 200 public addresses, the smallest Tor list the core takes over.
+    let list: Vec<String> = (1..=200).map(|n| format!("8.8.8.{n}")).collect();
+    let now = e.now.lock().unwrap().timestamp_millis() as u64;
+    module
+        .take_list(IpList::Tor, &[list.join("\n")], now)
+        .unwrap();
+    let bits = async || {
+        widget_from(
+            &e,
+            [8, 8, 8, 8],
+            "/protection/v1/challenge",
+            json!({"sitekey": "c1-forms", "action": "signup"}),
+        )
+        .await
+        .ok()["bits"]
+            .as_u64()
+            .unwrap()
+    };
+    let plain = bits().await;
+    let mut listed = on.clone();
+    listed["public_lists"] = json!(["tor"]);
+    e.post(Some(&w), PROTECTION, listed).await.ok();
+    assert!(bits().await > plain, "the list is switched on");
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["lists_loaded"], json!(["tor"]), "{shown}");
 }
 
 /// The migration's data rules (the columns already exist here, so only its UPDATE statements run again).

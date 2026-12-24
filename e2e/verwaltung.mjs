@@ -509,7 +509,7 @@ await nav(p, 'Empfänger');
 await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
 await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(bert);
 await p.getByRole('dialog').getByRole('button', { name: 'Hinzufügen' }).click();
-await p.getByText(`${bert} steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus`, { exact: false }).waitFor();
+await p.getByText(`${bert} steht schon in der Liste. Jetzt geht keine Bestätigungs-Mail raus: Zwischen zwei Versuchen liegen mindestens 15 Minuten`, { exact: false }).waitFor();
 assert.equal(await p.getByTestId('mail-rueckfrage').count(), 0, 'in der Sperrfrist keine Rückfrage');
 mailFrage.zeigen = false;
 
@@ -580,6 +580,15 @@ assert.deepEqual(
   },
   'Empfängerliste bei 1280 und 390 px',
 );
+// A new address whose confirmation mail fails: a never confirmed one is added again, which may need a wait.
+// The mail server itself is covered by the Rust test; here only the answer is faked to check the wording.
+await p.route('**/recipients/*/address', (route) =>
+  route.fulfill({ json: { ergebnis: 'versand_fehlgeschlagen', email: `verw-fail-${tag}@example.test` } }));
+await p.getByRole('button', { name: 'Adresse ändern' }).click();
+await p.getByRole('dialog').getByLabel('Neue E-Mail-Adresse').fill(`verw-fail-${tag}@example.test`);
+await p.getByRole('dialog').getByRole('button', { name: 'Bestätigungs-Mail senden' }).click();
+await p.getByText('unter „Empfänger hinzufügen“ noch einmal eintragen, frühestens 15 Minuten nach dem letzten Versuch', { exact: false }).waitFor();
+await p.unroute('**/recipients/*/address');
 // Die lange Adresse verschiebt die Spaltenbreiten der ganzen Tabelle; das kann der Lade-Platzhalter nicht kennen.
 // Für die Messung „nichts springt“ weiter unten wieder kürzen.
 sqlAusfuehren(`UPDATE contacts SET email = 'kurz-${tag}@example.test' WHERE email = '${lang}'`);

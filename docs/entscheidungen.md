@@ -3710,6 +3710,18 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Grund:** Am 23.12. war das Release 0.27.0 ab 20:17 öffentlich, das Abbild erst ab 20:45; das Update brach mit
   „manifest unknown“ ab, nachdem die Betriebsdateien schon gewechselt waren.
 
+## 2026-12-24 – Schutz vor Bots: Sperrliste und öffentliche Listen (Karte 91DB21BA)
+
+- **Entscheidung:** Die eigene Sperrliste prüft das Programm beim Absenden selbst, nicht der Torwache-Kern. **Grund:**
+  Der Kern kennt bewusst keine Sperrliste (KONZEPT torwache, Punkt 9); so bleibt er unverändert.
+- **Entscheidung:** Öffentliche Listen nutzt der Kern (nur `raise`), geladen nur, solange ein Newsletter sie
+  eingeschaltet hat, im Arbeitsspeicher. **Grund:** Keine Abrufe nach außen, die niemand wollte; nach einem Neustart
+  wird neu geladen.
+- **Entscheidung:** Ist der alte Turnstile-Schlüssel des Newsletters hinterlegt, heißt die Wahl „ohne Torwache“ bei der
+  PHP-Bibliothek ohne Formular „Cloudflare Turnstile“. **Grund:** Genau das passiert dann; „kein Bot-Schutz“ wäre falsch.
+- **Offen (nicht im angenommenen Konzept):** Debug-Ausgabe im Torwache-Widget (`data-debug`, Änderung am Kern) und die
+  Zahl der erschwerten Aufgaben je Eingang (Kartenkommentar 5444766D).
+
 ## 2026-12-23: Anmeldeschutz auf aktuellem Torwache-Kern, Siegel noch aus (Karte 29214EA5)
 Entscheidung: `verification` steht auf torwache `1556194`. Die Rate je Adresse erschwert nur noch, sie weist nicht
 mehr ab; `Retry-After` an den Widget-Routen entfällt damit. Das neue Siegel im Absendeknopf ist im Newsletter
@@ -3762,6 +3774,16 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   ausliefert. **Grund:** `sqlx` spielt beim Update jede noch fehlende Migration ein, auch eine mit kleinerer Nummer; die
   Migration ergänzt nur eine eigene Spalte und hängt an keiner der späteren.
 
+## 2026-12-24 – Sperrfrist spricht von Versuchen, nicht von Mails (Karte 56DAEE03, Nachbesserung)
+
+- **Entscheidung:** Verlauf, Meldung und Assistent begründen die Sperrfrist mit „zwischen zwei Versuchen liegen
+  mindestens 15 Minuten“ (höchstens 5 Versuche in 24 Stunden) und sagen „Jetzt geht keine Bestätigungs-Mail raus“
+  statt „keine weitere“. Ersetzt den Wortlaut vom 13.12. (Karte C7D02F07).
+- **Entscheidung:** Scheitert die Mail nach „Adresse ändern“ bei unbestätigter Adresse, nennt die Meldung die mögliche
+  Wartezeit („frühestens 15 Minuten nach dem letzten Versuch“).
+- **Grund:** Die Grenze zählt jeden Versuch, auch einen gescheiterten. Die alten Sätze setzten eine verschickte Mail
+  voraus, die es dann nie gab. Ein neutraler Satz stimmt in beiden Fällen und braucht keinen neuen Zustand.
+
 ## 2026-12-24 – Nachweis je Anmeldung bleibt erhalten (Karten 1F1EAA95, 069805FA, 378860DB, B707C666)
 
 - **Entscheidung:** Der Zustimmungstext steht an der Anmeldung (`abos.consent_wording`); vor dem Überschreiben einer
@@ -3781,7 +3803,7 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 
 - **Entscheidung:** `mandanten.default_global_mailserver_id` wird mit der Absenderwahl mitgeschrieben;
   `server_choice_seen` merkt, was diese Version geschrieben hat. Ein abweichender Wert stammt von der Vorversion nach
-  einem Rückweg und gilt (Sicht `customer_senders`, Migration 0084). **Grund:** kein Trigger (braucht bei manchen
+  einem Rückweg und gilt (Sicht `customer_senders`, Migration 0085). **Grund:** kein Trigger (braucht bei manchen
   Datenbanken besondere Rechte) und kein Startlauf.
 - **Entscheidung:** Beim Start wird nur noch dem ersten Newsletter zugeordnet, wer weder Mitgliedschaft noch eigene
   Rechte hat. **Grund:** Sonst kam eine entfernte Person mit Zugang über eine Newsletter-Gruppe zurück.

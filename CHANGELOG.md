@@ -32,6 +32,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ### Verlauf eines Empfängers
 - Lässt sich die Bestätigungs-Mail beim Hinzufügen oder Ändern einer Adresse nicht verschicken, sagt das die
   Verwaltung, und im Verlauf steht nicht mehr „Bestätigungs-Mail verschickt“.
+- Greift die Sperrfrist, sprechen Verlauf und Meldung von Versuchen statt von verschickten Mails. Nach „Adresse ändern“
+  bei einer unbestätigten Adresse nennt die Fehlermeldung die mögliche Wartezeit von 15 Minuten.
 
 ### Newsletter zur Wunschzeit versenden
 - **„Jetzt“ oder „Am … um … Uhr“** beim Freigeben. Der geplante Newsletter geht zur gewählten Zeit (deutsche Zeit) von
@@ -50,9 +52,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Jedes Formular hat genau einen Schutz (keinen, Torwache oder Cloudflare Turnstile). Die bisherige Wahl wird beim
   Update übernommen.
 - Empfindlichkeit je Eingang und Ausnahmen für IP-Adressen.
+- Eigene Sperrliste für IP-Adressen und öffentliche Listen (Tor, Spamhaus DROP, Rechenzentren; in der Vorgabe aus, sie
+  machen nur die Aufgabe schwerer und werden täglich geladen).
+- Die Meldung „Sicherheitsprüfung abgeschlossen.“ lässt sich jetzt auch auf der Seite ein- und ausblenden.
+- Fehlermeldungen stehen direkt am Feld.
 - Anmeldungen über Formulare ohne Schutz stehen als eigener Eingang „Formulare ohne Schutz“ in der Übersicht.
-- **Rückweg:** Eine ältere Version schützt Formulare wieder nach den alten Schaltern; Empfindlichkeit und Ausnahmen
-  gelten dort nicht.
+- **Rückweg:** Eine ältere Version schützt Formulare wieder nach den alten Schaltern; Empfindlichkeit, Ausnahmen,
+  Sperrliste und öffentliche Listen gelten dort nicht.
 
 ### Anmeldeschutz weist niemanden mehr wegen der Menge ab
 - Kommen viele Anmeldungen von derselben Adresse (Mobilfunk, Büro), wird die Prüfung im Browser nur aufwendiger;

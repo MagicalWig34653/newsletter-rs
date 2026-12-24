@@ -5292,6 +5292,10 @@ async fn signup_protection_save(State(a): St, h: HeaderMap, body: Bytes) -> Resp
         Err(crate::signup_guard::SaveError::Invalid(t)) => {
             fehler(StatusCode::UNPROCESSABLE_ENTITY, &t)
         }
+        Err(crate::signup_guard::SaveError::Field(field, t)) => api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": t, "text": t, "field": field}),
+        ),
         Err(crate::signup_guard::SaveError::Store(e)) => store_fehler("Anmeldeschutz speichern", e),
     }
 }
@@ -5303,7 +5307,10 @@ async fn status_line_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let now = (a.o.clock)();
     match crate::status_line::save(&st, &b, (Some(s.benutzer.id), "web"), now).await {
         Ok(()) => {}
-        Err(crate::signup_guard::SaveError::Invalid(t)) => {
+        Err(
+            crate::signup_guard::SaveError::Invalid(t)
+            | crate::signup_guard::SaveError::Field(_, t),
+        ) => {
             return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
         }
         Err(crate::signup_guard::SaveError::Store(e)) => {

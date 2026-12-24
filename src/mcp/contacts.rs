@@ -387,8 +387,8 @@ impl Server {
                 format!("{email} ist schon angemeldet und bestätigt. Es geht keine Mail raus.")
             }
             Some(NoMail::Cooldown) => format!(
-                "{email} steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus: zwischen zwei \
-                 Mails liegen mindestens 15 Minuten, je Adresse höchstens 5 in 24 Stunden."
+                "{email} steht schon in der Liste. Jetzt geht keine Bestätigungs-Mail raus: zwischen zwei Versuchen \
+                 liegen mindestens 15 Minuten, je Adresse höchstens 5 Versuche in 24 Stunden."
             ),
             None => format!("{email} eingetragen, es ging keine Bestätigungs-Mail raus."),
         };
