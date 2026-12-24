@@ -32,9 +32,11 @@
 <div {id} class="grid gap-1.5" role="group" aria-labelledby="{id}-title">
   <span id="{id}-title" class="text-sm font-medium">{title}</span>
   <div class="flex flex-wrap items-center gap-2">
-    {#if src}<img class="max-h-20 max-w-48 rounded border p-2 {dark ? 'bg-neutral-900' : 'bg-white'}" {src} alt={`Gewählt: ${title}`} />{/if}
-    <Button type="button" variant="outline" class="min-h-10" onclick={() => (picking = true)}>{src ? 'Ändern' : 'Bild wählen'}</Button>
-    {#if src}<Button type="button" variant="ghost" class="min-h-10" onclick={onremove}>Entfernen</Button>{/if}
+    {#if src}<img class="max-h-20 max-w-40 rounded border p-2 {dark ? 'bg-neutral-900' : 'bg-white'}" {src} alt={`Gewählt: ${title}`} />{/if}
+    <span class="flex gap-2">
+      <Button type="button" variant="outline" class="min-h-10" onclick={() => (picking = true)}>{src ? 'Ändern' : 'Bild wählen'}</Button>
+      {#if src}<Button type="button" variant="ghost" class="min-h-10" onclick={onremove}>Entfernen</Button>{/if}
+    </span>
   </div>
   <p class="m-0 text-xs text-muted-foreground">{hint}</p>
   {#if error}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { anfrage } from './api.svelte';
   import Meldung from './Meldung.svelte';
   import Laden from './Laden.svelte';
@@ -16,6 +16,7 @@
     width = 'phone',
     body,
     scheme,
+    tall,
   }: {
     pfad: string;
     title?: string;
@@ -24,12 +25,14 @@
     /** Settings, "Branding": asks with these values instead of a text, and only the frame is shown. */
     body?: Record<string, string>;
     scheme?: 'light' | 'dark';
+    /** A mail preview is sealed off, its height cannot be read: a frame that holds the confirmation mail. */
+    tall?: number;
   } = $props();
 
   let url = $state<string | null>(null);
   let fehler = $state<string | null>(null);
   /** Height of the page in the frame; until it is known, a modest one. */
-  let height = $state(480);
+  let height = $state(untrack(() => tall) ?? 480);
   let observer: ResizeObserver | undefined;
   /** Room for the frame; a desktop-wide page is shown smaller to fit, never cut off. */
   let room = $state(0);

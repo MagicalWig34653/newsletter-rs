@@ -44,7 +44,7 @@
         <button type="button" role="tab" aria-selected={tab === id} tabindex={tab === id ? 0 : -1} class="min-h-9 rounded-md px-3 text-sm aria-selected:bg-muted aria-selected:font-medium pointer-coarse:min-h-11" onclick={() => (tab = id)}>{label}</button>
       {/each}
     </div>
-    {#if tab !== 'tab'}
+    {#if tab === 'page'}
       <label class="flex min-h-9 items-center gap-2 text-sm">
         <input type="checkbox" checked={scheme === 'dark'} onchange={(e) => (scheme = e.currentTarget.checked ? 'dark' : 'light')} />
         Dunkles Gerät
@@ -76,7 +76,7 @@
     {/if}
   {:else}
     {#key tab}
-      <div data-testid="preview-{tab}"><PagePreview pfad="settings/preview" body={{ view: tab, ...look }} {scheme} /></div>
+      <div data-testid="preview-{tab}"><PagePreview pfad="settings/preview" body={{ view: tab, ...look }} {scheme} tall={tab === 'mail' ? 760 : undefined} /></div>
     {/key}
     <p class="m-0 text-xs text-muted-foreground">{tab === 'page' ? 'Die Anmeldeseite auf einem Handy, mit den Angaben oben, noch vor dem Speichern.' : 'Die Bestätigungs-Mail auf einem Handy, mit den Angaben oben, noch vor dem Speichern.'}</p>
   {/if}

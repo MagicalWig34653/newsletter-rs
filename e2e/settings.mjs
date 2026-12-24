@@ -424,7 +424,13 @@ for (const [path] of PAGES) {
   await p.goto(`${BASE}/admin/settings/${path}`);
   await p.getByRole('button', { name: 'Speichern', exact: true }).waitFor();
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${path} scrolls sideways at 200 % zoom`);
-  if (IMAGES) await p.screenshot({ path: `${IMAGES}/zoom-200-${path}.png`, fullPage: true });
+  if (!IMAGES) continue;
+  await p.waitForTimeout(1500);
+  await p.evaluate(() => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) n.textContent = n.textContent.replace(/http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/g, 'https://newsletter.example.test').replace(/^localhost$/, 'newsletter.example.test');
+  });
+  await p.screenshot({ path: `${IMAGES}/zoom-200-${path}.png`, fullPage: true, animations: 'disabled' });
 }
 
 await browser.close();
