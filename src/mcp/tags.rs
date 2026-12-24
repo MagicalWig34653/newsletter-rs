@@ -23,6 +23,14 @@ pub(super) fn umfang(z: &Zugriff, assistent: &str, recht: &str) -> Result<Umfang
     }
 }
 
+/// A `tag_setzen` call that does nothing but unsubscribe from the newsletter.
+pub(super) fn unsubscribes(a: &Value) -> bool {
+    a["newsletter_tag"].as_bool() == Some(true)
+        && a["aktiv"].as_bool() == Some(false)
+        && a["reason"].as_str() == Some("unwanted")
+        && a["all"].as_bool() != Some(true)
+}
+
 pub(super) fn fehler(e: StoreError) -> String {
     match e {
         StoreError::NotFound => "Diesen Tag gibt es nicht (siehe tags).".into(),
@@ -144,7 +152,13 @@ impl Server {
     }
 
     pub(super) async fn tag_setzen(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
-        let u = umfang(z, "assistent.versenden", "kontakte.aendern")?;
+        // Unsubscribing alone needs only the right to unsubscribe, as in the administration.
+        let right = if unsubscribes(a) {
+            "kontakte.abmelden"
+        } else {
+            "kontakte.aendern"
+        };
+        let u = umfang(z, "assistent.versenden", right)?;
         let aktiv = a["aktiv"]
             .as_bool()
             .ok_or("aktiv (true oder false) fehlt")?;

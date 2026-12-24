@@ -358,6 +358,16 @@ async fn move_subscriptions(
         .bind(list)
         .fetch_all(&mut *c)
         .await?;
+    // Earlier proofs follow their person.
+    // nl-frei: `superadmin_gate`
+    sqlx::query(
+        "UPDATE consent_history SET contact_id = ?, newsletter_id = ? WHERE contact_id = ?",
+    )
+    .bind(to)
+    .bind(list)
+    .bind(from)
+    .execute(&mut *c)
+    .await?;
     for abo in ids {
         // nl-frei: `superadmin_gate`
         let there: Option<(u64, String)> = sqlx::query_as(
@@ -391,7 +401,7 @@ async fn move_subscriptions(
             // nl-frei: `superadmin_gate`
             sqlx::query(
                 "UPDATE abos k JOIN abos s ON s.id = ? SET k.status = s.status, k.source = s.source, \
-                 k.consent_text_version = s.consent_text_version, k.signup_at = s.signup_at, \
+                 k.consent_text_version = s.consent_text_version, k.consent_wording = s.consent_wording, k.signup_at = s.signup_at, \
                  k.signup_ip = s.signup_ip, k.confirmed_at = s.confirmed_at, k.confirm_ip = s.confirm_ip, \
                  k.unsubscribed_at = s.unsubscribed_at, k.ohne_bestaetigung = s.ohne_bestaetigung, \
                  k.confirm_token = NULL, k.confirm_expires_at = NULL WHERE k.id = ?",
