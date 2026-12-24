@@ -836,6 +836,13 @@ html:has(.mail-editor:not(.editor-fullscreen)) {
     /* Above whatever follows, also content that fades in and so forms a layer of its own. */
     z-index: 1;
   }
+  /* A link in running text may break over two lines, where the pseudo element above has no usable box. Padding of an
+     inline element follows every line and moves nothing. */
+  :is(a.underline, a[class*='underline'], a:not([class])):not(:where([data-slot='button'], .mail-card *, .draft-view .tiptap *, [class*='flex'], [class*='block'])) {
+    position: relative;
+    z-index: 1;
+    padding-block: 0.5rem;
+  }
   :is(.app-main, [data-slot='dialog-content']) summary {
     padding-block: 0.75rem;
   }
