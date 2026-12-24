@@ -290,18 +290,21 @@ for (const [engineName, engine, viewport] of [['chromium', browser, DESKTOP], ['
   // Slow answer: the old page, then the placeholder (never an empty page), then the content; nothing moves.
   await s.unrouteAll({ behavior: 'ignoreErrors' });
   await delay(s, 1500);
-  await watchFrames(s);
-  await click(s, '/tags');
-  await placeholder(s).first().waitFor();
-  await placeholder(s).first().waitFor({ state: 'detached' });
-  await s.waitForTimeout(300);
-  const slow = await frames(s);
-  const switched = slow.find((f) => f.heads === 'Tags');
-  assert.ok(switched.at >= 400, `${engineName}: the old page went after ${switched.at} ms already`);
-  assert.ok(switched.waiting, `${engineName}: the new page came empty, without content or placeholder`);
-  for (const f of slow) {
-    assert.ok(f.heads === 'Entwürfe' || f.heads === 'Tags', `${engineName}: ${f.heads || 'no heading'} at ${f.at} ms`);
-    assert.deepEqual(f.moving, [], `${engineName}: something moves at ${f.at} ms`);
+  // Bot protection is a page with its own layout; it has to wait the same way.
+  for (const [path, heading, before] of [['/tags', 'Tags', 'Entwürfe'], ['/bot-protection', 'Schutz vor Bots', 'Tags']]) {
+    await watchFrames(s);
+    await click(s, path);
+    await placeholder(s).first().waitFor({ timeout: 5000 });
+    await placeholder(s).first().waitFor({ state: 'detached' });
+    await s.waitForTimeout(300);
+    const slow = await frames(s);
+    const switched = slow.find((f) => f.heads === heading);
+    assert.ok(switched.at >= 400, `${engineName}: the old page went after ${switched.at} ms already (${path})`);
+    assert.ok(switched.waiting, `${engineName}: ${path} came empty, without content or placeholder`);
+    for (const f of slow) {
+      assert.ok(f.heads === before || f.heads === heading, `${engineName}: ${f.heads || 'no heading'} at ${f.at} ms (${path})`);
+      assert.deepEqual(f.moving, [], `${engineName}: something moves at ${f.at} ms (${path})`);
+    }
   }
 
   // Quick there and back and on: one page on screen, the last one asked for.
