@@ -419,6 +419,28 @@ if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrollin
   await page.close();
 }
 
+// One orange main button per page: the buttons of the rows are quiet (HIG: one prominent action, card 84A94CEE).
+{
+  const several = [];
+  const page = await ctx.newPage();
+  for (const path of ['forms', 'senders', 'drafts/new']) {
+    await page.goto(`${BASE}/admin/${path}`);
+    await settle(page);
+    const orange = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.background = 'var(--action)';
+      const action = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return [...document.querySelectorAll('main :is(button, a)')]
+        .filter((e) => e.getBoundingClientRect().height > 1 && getComputedStyle(e).backgroundColor === action)
+        .map((e) => e.textContent.trim());
+    });
+    if (orange.length > 1) several.push(`${path}: ${orange.join(' | ')}`);
+  }
+  assert.deepEqual(several, [], 'pages with several main buttons');
+  await page.close();
+}
+
 // ---------------------------------------------------------------- The draft: preview and every action on screen
 // The draft is checked a second time in a wide font (see useWideFont).
 
