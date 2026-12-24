@@ -58,7 +58,7 @@ const recordMessages = (page) => page.addInitScript(() => {
 
 /** What a person checks on each picture (images that need more context pass their own caption). */
 const CAPTIONS = Object.fromEntries(Object.entries({
-  'overview-off': 'Noch kein Schutz eingerichtet. Hier prüfen: Jeder Eingang sagt „ohne Schutz“, der Knopf „Schutz einrichten“ führt weiter.',
+  'overview-off': 'Noch kein Schutz eingerichtet. Hier prüfen: Anmeldeseite „ohne Schutz“, ungenutzte Eingänge „nicht genutzt“, „Schutz einrichten“ führt weiter.',
   'website-missing': 'Gespeichert ohne Adresse der Website. Hier prüfen: Die Meldung steht direkt unter „Adressen Ihrer Website“.',
   'forms-and-pages': 'Noch keine Formulare. Hier prüfen: Die Seite sagt das und verlinkt zu den Formularen.',
   'form-choice': 'Neues Formular. Hier prüfen: Genau ein Schutz ist wählbar, die Torwache ist vorausgewählt.',
@@ -72,7 +72,7 @@ const CAPTIONS = Object.fromEntries(Object.entries({
   'signup-page-success': 'Anmeldeseite, abgeschickt. Hier prüfen: Die Seite bittet, ins Postfach zu schauen.',
   'signup-page-check-retry': 'Anmeldeseite, Prüfung gestört. Hier prüfen: Die Meldung sagt, was man tun kann.',
   'signup-page-check-unavailable': 'Anmeldeseite, Prüfung dauerhaft gestört. Hier prüfen: Die Meldung nennt einen anderen Weg.',
-  statistics: 'Überblick nach Versuchen. Hier prüfen: Je Eingang Schutz, angenommen und abgewiesen, rechts der Grund.',
+  statistics: 'Überblick nach Versuchen. Hier prüfen: Je Eingang Schutz, angenommen und abgewiesen, dazu der Grund.',
   'sensitivity-error': 'Schutz vor Bots, Empfindlichkeit. Hier prüfen: Die Fehlermeldung steht direkt unter dem Feld, um das es geht.',
   sensitivity: 'Empfindlichkeit gespeichert. Hier prüfen: Je Eingang eine Stufe, eigene Werte mit Erklärung.',
   'addresses-error': 'Schutz vor Bots, IP-Adressen. Hier prüfen: Die Fehlermeldung steht direkt unter dem Feld „Gesperrte Adressen“.',

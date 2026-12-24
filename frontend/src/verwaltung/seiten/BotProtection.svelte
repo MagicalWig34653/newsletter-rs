@@ -332,7 +332,7 @@
             <div class="flex justify-between text-xs text-muted-foreground" aria-hidden="true"><span>{dayLabel(shown.days[0].day)}</span><span>heute</span></div>
             <details class="text-xs">
               <summary class="cursor-pointer text-muted-foreground">Zahlen je Tag</summary>
-              <table class="mt-2 w-full text-left [&_td]:py-1 [&_td]:pr-3 [&_th]:pr-3">
+              <table class="mt-2 w-full text-left [&_td]:py-1 [&_td]:pr-2 [&_th]:pr-2 [&_td:last-child]:pr-0 [&_th:last-child]:pr-0">
                 <thead><tr><th scope="col">Tag</th><th scope="col">angenommen</th><th scope="col">abgewiesen</th><th scope="col">häufigster Grund</th></tr></thead>
                 <tbody>
                   {#each shown.days.filter((x) => x.passed + x.rejected > 0).reverse() as day (day.day)}
