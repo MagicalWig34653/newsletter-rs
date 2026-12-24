@@ -876,6 +876,20 @@ async fn anmeldeseite_und_falscher_passkey() {
     assert!(stil.header("content-type").starts_with("text/css"));
     assert!(stil.body.contains("prefers-color-scheme: dark"));
     assert!(stil.body.contains(".karte"));
+    // Lab glass look like the administration: orange main button, its heading font served by the program itself.
+    assert!(stil.body.contains("--haupt: #f4822f"), "main button colour");
+    assert!(
+        stil.body.contains("url(\"/oauth/national-park.woff2\")"),
+        "heading font"
+    );
+    let font = e.get("/oauth/national-park.woff2").await;
+    assert_eq!(font.status, StatusCode::OK);
+    assert_eq!(font.header("content-type"), "font/woff2");
+    assert!(
+        r.header("content-security-policy")
+            .contains("font-src 'self';"),
+        "font blocked by the policy"
+    );
     // Fehlermeldung wie in der Verwaltung: gleicher Kasten mit Symbol, gleicher Wortlaut beim Abbruch.
     assert!(
         r.body

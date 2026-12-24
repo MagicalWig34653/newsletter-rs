@@ -331,7 +331,7 @@
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span class="font-medium [overflow-wrap:anywhere]">{way.name}</span>
-              <span class="rounded-full border bg-muted px-2 py-0.5 text-xs font-medium">{way.status === 'test' ? 'Test' : 'Für alle frei'}</span>
+              <span class="rounded-sm border bg-muted px-2 py-0.5 text-xs font-medium">{way.status === 'test' ? 'Test' : 'Für alle frei'}</span>
             </div>
             <span class="mt-1 block text-sm text-muted-foreground">
               {integrationLabel(way.integration)} · {#if way.tag_id}Setzt den Tag <a class="underline underline-offset-2" href={href(`/recipients?tag=${way.tag_id}`)}>„{way.tag_name}“</a>{:else}Meldet zum Newsletter an, ohne Tag{/if}
@@ -507,7 +507,7 @@
                   bind:checked={publishNow}
                   aria-labelledby="form-publish-label"
                   aria-describedby="form-publish-hint"
-                  class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
+                  class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-on"
                 >
                   <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
                 </Switch.Root>

@@ -141,7 +141,7 @@ for (const [where, target] of [['the text', row(second)], ['the tick area', tick
 }
 await p.mouse.move(2, 2);
 await frames();
-assert.equal(await background(entry), 'rgba(0, 0, 0, 0)', 'grey only while hovering');
+assert.notEqual(await background(entry), grey, 'grey only while hovering');
 
 /** Notes the direction of every page transition the app starts. */
 await p.evaluate(() => {

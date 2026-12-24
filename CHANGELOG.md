@@ -58,6 +58,19 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Den Newsletter wechseln Sie nur noch über die Auswahl in der Seitenleiste. Der Knopf „Wechseln“ auf der Seite
   „Newsletter“ entfällt; „gerade gewählt“ zeigt weiter, wo Sie sind.
 
+### Neues Aussehen der Verwaltung, alle übrigen Seiten
+- „Entwürfe“ und „Versände“ zeigen Briefumschläge mit Betreff im Fenster: Ein Entwurf hat noch keine Marke, ein
+  verschickter trägt Marke und Poststempel, ein laufender oder angehaltener zeigt den Fortschritt.
+- Im Versandbericht und im Entwurf stehen die wichtigsten Zahlen groß, die Anmelde- und Einrichtungsseiten der
+  Verwaltung haben das gleiche Aussehen wie der Rest. Die Akzentfarbe aus den Einstellungen färbt weiterhin die Seiten und
+  Mails der Leser. Auch „Assistent verbinden“ sieht so aus. Alle Funktionen sind geblieben.
+
+### Neues Aussehen der Verwaltung, Teil 1
+- Die Übersicht und der Rahmen (Seitenleiste, Menü am Handy, Knöpfe, Karten) sehen neu aus: helle Karten auf Grau, Orange
+  nur noch für das Wichtigste, eigene Überschriftenschrift, dazu eine dunkle Fassung. Alle Funktionen sind geblieben.
+- „Neuer Entwurf“ steht jetzt oben auf der Übersicht. Zwei Diagramme zeigen Empfänger sowie An- und Abmeldungen; die
+  Versände vergleichen Sie über „Versände vergleichen“ beim letzten Versand. Läuft gerade ein Versand, steht er oben.
+
 ### Behoben
 - Ein neues Release erscheint erst, wenn sein Abbild fertig ist. Fehlt es trotzdem, sagt `update.sh`
   „Version X wird noch gebaut, bitte später erneut“ und ändert nichts. Bei der Erstinstallation prüft
