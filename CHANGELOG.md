@@ -5,6 +5,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Eigenes Symbol je Newsletter auf den Seiten für Leser
+- **Einstellungen → „Symbol“**: Bild hochladen oder aus den Medien wählen; es erscheint im Browser-Tab und auf dem
+  Home-Bildschirm, auf jeder eigenen Domain auch unter `/favicon.ico`. Auch der Assistent kann es setzen
+  (`symbol_media_id`).
+- Ohne eigenes Bild steht dort der Anfangsbuchstabe des Newsletters auf seiner Akzentfarbe, nie das Zeichen der
+  Verwaltung.
+
 ### Versand und Absender: kleinere Fehler behoben
 - Jede Mail wird mit der Uhrzeit festgehalten, zu der sie rausging (nicht mit dem Beginn des Durchgangs). Die Grenzen je
   Minute und Stunde halten damit auch bei langen Durchgängen.
