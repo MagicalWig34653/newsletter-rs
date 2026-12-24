@@ -3924,5 +3924,6 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Annahme:** Entwurf in `docs/konzept/forms-and-statistics.md`, noch nichts gebaut und noch nicht freigegeben.
   Vorgeschlagen: Vorlage im Newsletter-System ohne Prüfsumme; bestehende Personen bleiben bei der ausführlichen
   Statistik, neue starten einfach. **Grund:** Nur so muss die Website den Code einmal einfügen, und für niemanden
-  ändert sich die Ansicht ungefragt. Die Kennung je Formular (Karte 3D2D4F65) ersetzt beim Bau den Satz „je einzelnem
+  ändert sich die Ansicht ungefragt. Nach der Abnahme ergänzt: Die einfache Ansicht gibt keine Entwarnung, wenn
+  abgeschickte Anmeldungen von nicht erlaubten Websites kamen; Stil-Angaben der Vorlage nur aus einer festen Liste. Die Kennung je Formular (Karte 3D2D4F65) ersetzt beim Bau den Satz „je einzelnem
   Formular zählt nichts davon“ (Karte 77D0D146).
