@@ -743,13 +743,14 @@ impl Store {
 
     /// The customer's own choice; `None` = it follows the default of all.
     pub async fn sender_assignment(&self, customer: u64) -> Result<Option<u64>, StoreError> {
-        Ok(
-            sqlx::query_scalar("SELECT sender_id FROM mandanten WHERE id = ?")
-                .bind(customer)
-                .fetch_optional(self.pool())
-                .await?
-                .flatten(),
+        Ok(sqlx::query_scalar(
+            "SELECT IF(s.is_default = 1, NULL, m.sender_id) FROM mandanten m \
+                 LEFT JOIN senders s ON s.id = m.sender_id WHERE m.id = ?",
         )
+        .bind(customer)
+        .fetch_optional(self.pool())
+        .await?
+        .flatten())
     }
 
     /// The newsletters that chose this sender, by name.
@@ -865,6 +866,8 @@ impl Store {
         let recheck = domain_of(&e.address) != old.domain()
             || e.mail_server != old.mail_server_id
             || e.dkim_mode != old.dkim_mode
+            || (e.dkim_mode == DkimMode::Provider
+                && e.dkim_selector != old.dkim_selector.clone().unwrap_or_default())
             || (e.dkim_mode == DkimMode::Own && old.dkim_private_key.is_none());
         sqlx::query(
             "UPDATE senders SET name = ?, address = ?, reply_to = ?, mail_server_id = ?, dkim_mode = ?, \
@@ -923,6 +926,15 @@ impl Store {
     pub async fn sender_make_default(&self, id: u64) -> Result<Sender, StoreError> {
         let s = self.sender(id).await?;
         let mut tx = self.pool().begin().await?;
+        // Choosing the default means following it: no newsletter keeps a choice that points at the default,
+        // neither the former one (stored by older versions) nor the new one.
+        sqlx::query(
+            "UPDATE mandanten m JOIN senders s ON s.id = m.sender_id SET m.sender_id = NULL \
+             WHERE s.is_default = 1 OR s.id = ?",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("UPDATE senders SET is_default = NULL WHERE is_default = 1")
             .execute(&mut *tx)
             .await?;

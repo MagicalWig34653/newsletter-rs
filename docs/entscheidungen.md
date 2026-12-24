@@ -3761,3 +3761,15 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Entscheidung:** `0079_scheduled_send.sql` wird nicht umnummeriert, obwohl 0.27.0 schon `0080` und `0081`
   ausliefert. **Grund:** `sqlx` spielt beim Update jede noch fehlende Migration ein, auch eine mit kleinerer Nummer; die
   Migration ergänzt nur eine eigene Spalte und hängt an keiner der späteren.
+
+## 2026-12-24 – Versand und Absender: Zeitpunkt je Mail, Abschluss, Zahlen, Auswahl (Karte 250EDFA8)
+
+- **Entscheidung:** Im Durchgang zählt für jede Mail die Startzeit plus die seither vergangene Zeit (`RoundClock`):
+  Sendezeit, Sperre, Wiederholung, Pausen und Grenzen. **Grund:** Ein Durchgang dauert unter Umständen Stunden.
+- **Entscheidung:** Angehalten ohne offene Sendung gilt als fertig. **Grund:** Es gibt nichts fortzusetzen.
+- **Entscheidung:** Gelöschte gescheiterte Empfänger bleiben als Anzahl im Bericht (`failed_deleted`), ohne Adresse.
+  **Grund:** Die Zahlen gehen auf, die gelöschte Adresse kommt nicht zurück.
+- **Entscheidung:** Wird der ausgewählte Absender Standard, fällt die Auswahl weg; der Newsletter folgt danach dem
+  Standard. **Grund:** Wie beim Wählen: Standard wählen heißt ihm folgen. Ohne Migration.
+- **Nicht neu gebaut:** „Unterschrift nach Domain-Wechsel“ (Fund 3 im Versand) ist seit 0.26.3 behoben (Commit 3da60bcf).
+

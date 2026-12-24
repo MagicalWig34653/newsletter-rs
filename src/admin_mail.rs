@@ -92,6 +92,8 @@ pub struct Report<'a> {
     pub skipped: u64,
     /// (address, reason)
     pub failed: Vec<(&'a str, &'a str)>,
+    /// Failed recipients deleted since, not listed.
+    pub failed_deleted: u64,
     pub hint: Option<&'a str>,
     pub link: &'a str,
 }
@@ -117,7 +119,10 @@ pub fn report(sender: &str, accent: &str, r: &Report<'_>) -> String {
         "<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:0 0 20px\">{}{}{}</table>\n",
         row("Gesendet", &r.sent),
         row("Übersprungen (inzwischen abgemeldet)", &r.skipped.to_string()),
-        row("Nicht erreichbar", &r.failed.len().to_string()),
+        row(
+            "Nicht erreichbar",
+            &(r.failed.len() as u64 + r.failed_deleted).to_string()
+        ),
     ));
     if !r.failed.is_empty() {
         body.push_str(&paragraph("<strong>Nicht erreichbare Adressen</strong>"));
@@ -128,6 +133,9 @@ pub fn report(sender: &str, accent: &str, r: &Report<'_>) -> String {
                 html_escape(reason)
             )));
         }
+    }
+    if r.failed_deleted > 0 {
+        body.push_str(&paragraph(&crate::versand::deleted_note(r.failed_deleted)));
     }
     if let Some(h) = r.hint {
         body.push_str(&paragraph(&html_escape(h)));
@@ -159,6 +167,7 @@ mod tests {
                 subject: "<b>Neu</b>",
                 sent: "1 von 2".into(),
                 skipped: 0,
+                failed_deleted: 0,
                 failed: vec![("<x>@example.test", "Postfach ist voll.")],
                 hint: None,
                 link: "https://example.test/admin/campaigns/1?newsletter=1",

@@ -515,6 +515,18 @@ pub fn spf_value(present: Option<&str>, term: &str) -> String {
         return format!("v=spf1 {term} ~all");
     };
     let words: Vec<&str> = present.split_whitespace().collect();
+    // „+all“ lets everybody send: the offered value ends with „~all“ instead. What follows it never applied.
+    if let Some(at) = words
+        .iter()
+        .position(|w| w.eq_ignore_ascii_case("+all") || w.eq_ignore_ascii_case("all"))
+    {
+        let mut out = words[..at].to_vec();
+        if !out.iter().any(|w| w.eq_ignore_ascii_case(term)) {
+            out.push(term);
+        }
+        out.push("~all");
+        return out.join(" ");
+    }
     if words.iter().any(|w| w.eq_ignore_ascii_case(term)) {
         return present.to_string();
     }
@@ -1125,6 +1137,24 @@ impl Report {
 #[cfg(test)]
 mod spf_tests {
     use super::{spf_term, spf_value};
+
+    #[test]
+    fn the_offered_spf_value_never_lets_everybody_send() {
+        for present in ["v=spf1 +all", "v=spf1 all", "v=spf1 +ALL mx"] {
+            assert_eq!(
+                spf_value(Some(present), "a:mail.example.test"),
+                "v=spf1 a:mail.example.test ~all",
+                "{present}"
+            );
+        }
+        assert_eq!(
+            spf_value(
+                Some("v=spf1 a:mail.example.test +all"),
+                "a:mail.example.test"
+            ),
+            "v=spf1 a:mail.example.test ~all"
+        );
+    }
 
     #[test]
     fn known_providers_get_their_include_others_the_host() {

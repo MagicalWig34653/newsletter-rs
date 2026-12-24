@@ -555,6 +555,8 @@ pub struct Report {
     /// Übersprungen, weil der Kontakt inzwischen abgemeldet ist.
     pub skipped: u64,
     pub failed: Vec<FailedDelivery>,
+    /// Failed recipients deleted since: no longer listed, still part of the numbers.
+    pub failed_deleted: u64,
     /// Grund, falls der Versand auf jemanden wartet (gesperrtes Ziel, fehlendes Passwort); sonst leer.
     pub wartet: Option<String>,
     /// The outgoing server cannot be reached and the send keeps retrying: the reason.
@@ -661,6 +663,13 @@ impl DraftDeletion {
             "„{subject}“ geht an einen Tag. Löschen darf den Entwurf nur, wer das Recht zum Bearbeiten für alle \
              Newsletter hat. Es wurde nichts gelöscht."
         ))
+    }
+}
+
+impl Report {
+    /// Everybody the send did not reach, listed or deleted since.
+    pub fn failed_count(&self) -> u64 {
+        self.failed.len() as u64 + self.failed_deleted
     }
 }
 
@@ -1413,6 +1422,7 @@ impl Store {
                 "sent" => r.sent += n,
                 "pending" | "sending" => r.pending += n,
                 "skipped" => r.skipped += n,
+                "failed" => r.failed_deleted += n,
                 _ => {}
             }
         }
@@ -1469,6 +1479,7 @@ impl Store {
         r.changed_at = changed_at;
         r.release_pending = release_pending;
         r.sent_before_change = before as u64;
+        r.failed_deleted = r.failed_deleted.saturating_sub(failed.len() as u64);
         r.failed = failed
             .into_iter()
             .map(|(contact_id, email, error)| FailedDelivery {
@@ -2212,6 +2223,15 @@ pub fn hinweis_adressen(failed: &[FailedDelivery]) -> Option<&'static str> {
         .then_some(HINWEIS_ADRESSEN)
 }
 
+/// What the report says about failed recipients who were deleted afterwards and are therefore not listed.
+pub fn deleted_note(n: u64) -> String {
+    if n == 1 {
+        "Eine weitere nicht erreichbare Adresse wurde inzwischen gelöscht.".into()
+    } else {
+        format!("{n} weitere nicht erreichbare Adressen wurden inzwischen gelöscht.")
+    }
+}
+
 /// Rückmeldung nach dem Versand: Zahlen und nicht erreichbare Adressen mit Grund.
 pub fn report_mail(
     sender_name: &str,
@@ -2236,10 +2256,13 @@ pub fn report_mail(
         r.sent,
         r.total,
         r.skipped,
-        r.failed.len()
+        r.failed_count()
     );
     for f in &r.failed {
         body.push_str(&format!("- {}: {}\n", f.email, grund_einfach(&f.error)));
+    }
+    if r.failed_deleted > 0 {
+        body.push_str(&format!("{}\n", deleted_note(r.failed_deleted)));
     }
     if let Some(h) = hinweis_adressen(&r.failed) {
         body.push_str(&format!("\n{h}\n"));
@@ -2260,6 +2283,7 @@ pub fn report_mail(
                 subject: &c.subject,
                 sent: format!("{} von {}", r.sent, r.total),
                 skipped: r.skipped,
+                failed_deleted: r.failed_deleted,
                 failed: r
                     .failed
                     .iter()
@@ -2290,14 +2314,34 @@ pub async fn run_once(
         return Ok(0);
     }
     // Confirmation mails first: someone is waiting for them.
-    let res = match crate::confirmation_queue::pass(store, mailer, s, now).await {
-        Ok(_) => pass(store, mailer, s, now).await,
+    let clock = RoundClock::starting_at(now);
+    let res = match crate::confirmation_queue::pass(store, mailer, s, &clock).await {
+        Ok(_) => pass(store, mailer, s, &clock).await,
         Err(e) => Err(e),
     };
     sqlx::query("DO RELEASE_LOCK(CONCAT('versand:', DATABASE()))")
         .execute(&mut *lock)
         .await?;
     res
+}
+
+/// The time within one round of the send loop: the given start plus what has passed since.
+pub(crate) struct RoundClock {
+    start: DateTime<Utc>,
+    since: std::time::Instant,
+}
+
+impl RoundClock {
+    fn starting_at(start: DateTime<Utc>) -> Self {
+        Self {
+            start,
+            since: std::time::Instant::now(),
+        }
+    }
+
+    pub(crate) fn now(&self) -> DateTime<Utc> {
+        self.start + self.since.elapsed()
+    }
 }
 
 fn tracking_id() -> String {
@@ -2308,7 +2352,7 @@ async fn pass(
     store: &Store,
     mailer: &dyn Mailer,
     s: &Settings,
-    now: DateTime<Utc>,
+    clock: &RoundClock,
 ) -> Result<usize, StoreError> {
     let pool = store.pool();
     // Hängengebliebene Sendungen (Absturz zwischen Sperren und Ergebnis): Zustellung unklar,
@@ -2319,7 +2363,7 @@ async fn pass(
          last_error = 'Versand unterbrochen (Programm beendet); Zustellung unklar, nicht erneut gesendet' \
          WHERE status = 'sending' AND locked_at < ?",
     )
-    .bind(millis(now - stale_after()))
+    .bind(millis(clock.now() - stale_after()))
     .execute(pool)
     .await?;
 
@@ -2359,6 +2403,8 @@ async fn pass(
     };
     let mut sent = 0;
     loop {
+        // The time of this mail, not of the round: the limits, send times and pauses count from it.
+        let now = clock.now();
         let zaehler = store.send_counts_je_mailserver(now).await?;
         // (customer, server) pairs below the server's limit.
         let free: Vec<String> = server
@@ -2574,7 +2620,9 @@ async fn pass(
             }
         };
         let attempt = attempts + 1;
-        let q = match mailer.send(ms, mail).await {
+        let result = mailer.send(ms, mail).await;
+        let now = clock.now();
+        let q = match result {
             Ok(()) => {
                 sent += 1;
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
@@ -2656,21 +2704,23 @@ async fn pass(
         q.bind(did).execute(pool).await?;
     }
 
+    // Also a send paused while its last mail was on the way: nothing is left to resume.
     // Newsletter ohne offene Sendungen sind erledigt; jeder bekommt genau einmal eine Rückmeldung
     // (der Durchlauf läuft unter der benannten Sperre, der Wechsel auf 'done' nur einmal).
     // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
     let fertig: Vec<(u64, u64)> = sqlx::query_as(
-        "SELECT c.id, c.mandant_id FROM campaigns c WHERE c.status IN ('approved', 'sending') AND NOT EXISTS \
+        "SELECT c.id, c.mandant_id FROM campaigns c WHERE c.status IN ('approved', 'sending', 'paused') AND NOT EXISTS \
          (SELECT 1 FROM deliveries d WHERE d.campaign_id = c.id AND d.status IN ('pending', 'sending'))",
     )
     .fetch_all(pool)
     .await?;
+    let now = clock.now();
     for (cid, mandant) in fertig {
         let store = store.fuer(mandant);
         // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
         let r = sqlx::query(
             "UPDATE campaigns SET status = 'done', finished_at = ?, server_label = COALESCE(server_label, ?) \
-             WHERE id = ? AND status IN ('approved', 'sending')",
+             WHERE id = ? AND status IN ('approved', 'sending', 'paused')",
         )
         .bind(millis(now))
         .bind(
