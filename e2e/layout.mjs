@@ -384,6 +384,37 @@ if (!LAYOUT_REPORT_ONLY) {
   await page.unroute('**/admin/api/campaigns');
   await page.setViewportSize({ width: 390, height: 844 });
 
+  // An empty checkbox must be seen: its edge has 3:1 against the envelope and the page, light and dark (WCAG 1.4.11).
+  for (const scheme of ['light', 'dark']) {
+    await setScreenshotColorScheme(page, scheme);
+    await open('drafts');
+    const box = page.locator('main [data-slot="checkbox"]').first();
+    await box.waitFor();
+    const contrasts = await box.evaluate((e) => {
+      const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const paint = (...colors) => {
+        for (const color of colors) { canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); }
+        const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const edge = getComputedStyle(e).borderTopColor;
+      return ['--envelope', '--background'].map((token) => {
+        const surface = getComputedStyle(e).getPropertyValue(token);
+        const [light, dark] = [paint(surface), paint(surface, edge)].sort((a, b) => b - a);
+        return Math.round(((light + 0.05) / (dark + 0.05)) * 100) / 100;
+      });
+    });
+    check(contrasts.every((c) => c >= 3), `empty checkbox, ${scheme}: edge contrast on envelope and page ${contrasts}`);
+  }
+  await setScreenshotColorScheme(page, 'light');
+  // A locked choice keeps its shape: the radio button does not shrink to a dot.
+  await open('forms');
+  await page.getByRole('button', { name: /bearbeiten/i }).filter({ visible: true }).first().click();
+  const locked = page.getByRole('dialog').locator('input[type="radio"]:disabled').first();
+  await locked.waitFor();
+  const lockedSize = await locked.evaluate((e) => [e.offsetWidth, e.offsetHeight]);
+  check(lockedSize.every((side) => side >= 13), `the locked radio button is ${lockedSize} px`);
+
   // The oldest entries come from the command line; their name must not yield „S(“.
   await page.route('**/admin/api/audit-log*', async (route) => {
     const json = await (await route.fetch()).json();
