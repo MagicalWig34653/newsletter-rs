@@ -152,7 +152,7 @@ async fn image_change(
 async fn medium_bytes(st: &Store, id: u64) -> Result<Option<Vec<u8>>, StoreError> {
     let medium = match st.medium(id).await {
         Ok(m) => m,
-        Err(crate::media::Refusal::Db(e)) => return Err(e.into()),
+        Err(crate::media::Refusal::Database(e)) => return Err(e.into()),
         Err(_) => return Ok(None),
     };
     Ok(st
