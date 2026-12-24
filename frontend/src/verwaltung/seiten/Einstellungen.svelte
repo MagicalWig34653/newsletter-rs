@@ -14,9 +14,16 @@
   import Meldung from '../Meldung.svelte';
 
   type Eigene = Record<
-    'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'logo_media_id' | 'rueckmeldung_an' | 'pruefadressen',
+    'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'logo_media_id' | 'share_title' | 'share_description' | 'share_media_id' | 'rueckmeldung_an' | 'pruefadressen',
     string | null
   >;
+  type LinkPreview = {
+    title: string;
+    default_title: string;
+    description: string | null;
+    image: { src: string; large: boolean } | null;
+    domain: string;
+  };
   type Daten = {
     absender: string;
     einwilligung_version: string;
@@ -41,7 +48,8 @@
     link_address: LinkAddress;
     /** Nur mit dem Recht, sie zu ändern. */
     eigene?: Eigene;
-    logo_choices?: { id: number; name: string; src: string }[];
+    logo_choices?: { id: number; name: string; width: number; src: string }[];
+    link_preview: LinkPreview;
   };
   // Contact details in the footer of system mails and reader pages (API keys `contact_*`).
   const CONTACT = [
@@ -66,6 +74,7 @@
     versuche: 4,
     rueckmeldung_an: 0,
     kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', signup_page: true, akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, contact: {}, website: false },
+    link_preview: { title: 'Beispielpraxis', default_title: 'Beispielpraxis', description: null, image: null, domain: 'newsletter.beispielpraxis.example.test' },
     link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [], website_url: null, website_key: false },
   };
   let d = $state<Daten | null>(null);
@@ -87,11 +96,27 @@
     contact_email: '',
     contact_website: '',
     logo_media_id: '',
+    share_title: '',
+    share_description: '',
+    share_media_id: '',
     rueckmeldung_an: '',
     pruefadressen: '',
   });
   let mailAn = $state(true);
   let signupPage = $state(true);
+
+  // The preview follows what is typed, before it is saved; without an own image the logo stands in.
+  function typedPreview(x: Daten): LinkPreview {
+    const own = x.logo_choices?.find((m) => String(m.id) === f.share_media_id);
+    const logo = x.logo_choices?.find((m) => String(m.id) === f.logo_media_id);
+    const picture = own ?? logo;
+    return {
+      ...x.link_preview,
+      title: f.share_title.trim() || x.link_preview.default_title,
+      description: f.share_description.trim() || null,
+      image: picture ? { src: picture.src, large: !!own && own.width >= 600 } : null,
+    };
+  }
 
   // Das Auswahlfeld kennt nur #rrggbb; sonst zeigt es die geltende Farbe.
   const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
@@ -145,6 +170,22 @@
     void senden({ ...f, bestaetigungsmail: mailAn, signup_page: signupPage }, 'Gespeichert.');
   }
 </script>
+
+{#snippet shared(p: LinkPreview)}
+  <figure class="m-0 grid max-w-md gap-1" data-testid="link-preview">
+    <figcaption class="text-sm text-muted-foreground">So etwa sieht ein geteilter Link aus:</figcaption>
+    <div class="overflow-hidden rounded-xl border bg-muted {p.image && !p.image.large ? 'grid grid-cols-[5rem_1fr] items-center gap-3 p-3' : ''}">
+      {#if p.image}
+        <img class={p.image.large ? 'block aspect-[1.91/1] w-full bg-white object-cover' : 'block size-20 rounded-md bg-white object-contain p-1'} src={p.image.src} alt="Bild der Vorschau" />
+      {/if}
+      <div class="min-w-0 {p.image && !p.image.large ? '' : 'p-3'}">
+        <p class="m-0 truncate text-xs text-muted-foreground">{p.domain}</p>
+        <p class="m-0 line-clamp-2 font-semibold [overflow-wrap:anywhere]" data-testid="link-preview-title">{p.title}</p>
+        {#if p.description}<p class="m-0 line-clamp-2 text-sm [overflow-wrap:anywhere]" data-testid="link-preview-description">{p.description}</p>{/if}
+      </div>
+    </div>
+  </figure>
+{/snippet}
 
 {#snippet karten(d: Daten)}
     <!-- Beschriftung über dem Wert, Wert in einer Zeile (abgeschnitten, vollständig im Tooltip): Wie lang Name, Absender
@@ -202,6 +243,7 @@
           <dt class="text-muted-foreground">Bestätigungs-Mail</dt><dd class="m-0">{d.bestaetigungsmail ? 'An: Anmeldungen gelten erst nach dem Klick in der Mail.' : 'Aus: Anmeldungen gelten sofort, ohne Mail.'}{#if mailLink(d)} <a class="underline underline-offset-2" href={mailLink(d)}>Text der Mail ansehen</a>{/if}</dd>
           <dt class="text-muted-foreground">Datenschutzerklärung</dt><dd class="m-0 [overflow-wrap:anywhere]">{oderStrich(d.kunde.datenschutz_url ?? '')}</dd>
           <dt class="text-muted-foreground">Impressum</dt><dd class="m-0 [overflow-wrap:anywhere]">{oderStrich(d.kunde.impressum_url ?? '')}</dd>
+          <dt class="text-muted-foreground">Vorschau beim Teilen</dt><dd class="m-0">{@render shared(d.link_preview)}</dd>
           <dt class="text-muted-foreground">Kontaktdaten</dt><dd class="m-0 [overflow-wrap:anywhere]">{#each contactLines(d) as line}<span class="block">{line}</span>{:else}{oderStrich('')}{/each}</dd>
         </dl>
       </section>
@@ -284,6 +326,30 @@
           {/each}
         </section>
 
+        <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="share">
+          <div>
+            <h2 id="share" class="text-base">Vorschau beim Teilen von Links</h2>
+            <p class="m-0 text-sm text-muted-foreground">Das zeigen Messenger und soziale Netze, wenn jemand die Anmeldeseite verschickt. Ohne eigene Angaben: Name und Logo des Newsletters. Seiten hinter persönlichen Links (Bestätigen, Abmelden) zeigen immer nur Name und Logo. Manche Dienste merken sich eine Vorschau einige Tage.</p>
+          </div>
+          <div class="grid items-start gap-4 lg:grid-cols-2">
+            <div class="grid gap-4">
+              <Feld id="share-title" titel="Titel" fehler={feldfehler('Titel der Link-Vorschau')}>
+                <Input id="share-title" autocomplete="off" maxlength={100} placeholder={d.link_preview.default_title} bind:value={f.share_title} />
+              </Feld>
+              <Feld id="share-description" titel="Beschreibung" hinweis="Ein bis zwei Sätze, bis 200 Zeichen. Leer: keine Beschreibung." fehler={feldfehler('Beschreibung der Link-Vorschau')}>
+                <Textarea id="share-description" rows={3} maxlength={200} bind:value={f.share_description} />
+              </Feld>
+              <Feld id="share-image" titel="Bild" hinweis="Am besten quer, 1200 × 630 Pixel. Die Bilder kommen aus „Medien“." fehler={feldfehler('Bild der Link-Vorschau')}>
+                <select id="share-image" class="h-10 w-full rounded-md border bg-background px-3 text-base" bind:value={f.share_media_id}>
+                  <option value="">Wie das Logo</option>
+                  {#each d.logo_choices ?? [] as m (m.id)}<option value={String(m.id)}>{m.name}</option>{/each}
+                </select>
+              </Feld>
+            </div>
+            {@render shared(typedPreview(d))}
+          </div>
+        </section>
+
         <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="contact">
           <div>
             <h2 id="contact" class="text-base">Kontaktdaten</h2>
@@ -324,7 +390,7 @@
         </section>
 
         {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Logo, Kontaktdaten, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
+        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Logo, Link-Vorschau, Kontaktdaten, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
       </form>
     {/if}
     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
