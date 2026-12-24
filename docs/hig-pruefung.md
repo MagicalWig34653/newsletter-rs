@@ -72,7 +72,7 @@ Zweite Session, nicht die bauende. Stand: 1.0.0-Zweig; lokale Testdaten (`exampl
 Je Seite Handy (390 × 844), Tablet (820 × 1180) und Rechner (1440 × 900), hell und dunkel, voll; dazu leer (vor den
 Testdaten), ladend und Ladefehler. Die Prüfbilder entstanden in einmaligen CI-Läufen, die zugleich Schrift unter 11 px,
 Kontrast, Zielgrößen und unbenannte Elemente maßen; die Release-Bilder erzeugt `make release-images`.
-Nicht geprüft: Zustand „ohne Recht“, Dialoge, Leserseiten, echte Geräte.
+Dazu die Anlegen- und Bearbeiten-Dialoge am Handy. Nicht geprüft: Zustand „ohne Recht“, Warndialoge, Leserseiten, echte Geräte.
 
 ### Seiten
 
@@ -157,10 +157,10 @@ Nicht geprüft: Zustand „ohne Recht“, Dialoge, Leserseiten, echte Geräte.
 | H34 | erfüllt |  |
 | H35 | erfüllt | „Teil der Adresse“ |
 | H36 | erfüllt | beschriftet, Zahlen daneben |
-| H37 | nicht geprüft | Dialoge nicht geöffnet; unverändert |
-| H38 | nicht geprüft | wie H37 |
-| H39 | nicht geprüft | wie H37 |
-| H40 | nicht geprüft | wie H37 |
+| H37 | erfüllt | Anlegen- und Bearbeiten-Dialoge angesehen, Schließen oben rechts; Rückfrage beim Verwerfen nicht durchgespielt |
+| H38 | erfüllt | ein Blatt, Schließen an gewohnter Stelle |
+| H39 | nicht geprüft | Warndialoge nicht geöffnet |
+| H40 | N/A | keine Aktionsmenüs auf den geprüften Ansichten |
 | H41 | N/A | keine Popover auf den geprüften Ansichten |
 | H42 | erfüllt |  |
 | H43 | erfüllt | Felder beschriftet |
