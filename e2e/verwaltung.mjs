@@ -2016,6 +2016,8 @@ await h1(leserin, 'Sie sind abgemeldet');
 // Auch nach dem Formular (Bestätigen, Abmelden) bleiben die Links erreichbar.
 assert.equal((await linksVon(leserin)).length, 2);
 // Nur eines eingetragen: nur dieser Link. Beide leer: die Zeile verschwindet.
+await nav(p, 'Einstellungen');
+await kategorie('Kontakt und Rechtliches');
 for (const [datenschutz, erwartet] of [['', [['Impressum', IMPRESSUM, '_blank']]], [null, []]]) {
   await p.getByLabel(datenschutz === null ? 'Link zum Impressum' : 'Link zur Datenschutzerklärung').fill('');
   await p.getByRole('button', { name: 'Speichern', exact: true }).click();
