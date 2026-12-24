@@ -189,10 +189,12 @@ await linkTo('Text ändern').click();
 await h1('Herbstangebot');
 await message('Noch nichts geändert.');
 await images('edit-paused');
-await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Ab Montag ist geöffnet.');
+const section = p.getByRole('region', { name: 'Test und Fortsetzen' });
+// The text version moves into this column from 1280 px on and is built anew there. The pictures above just came back
+// from the phone width: typing before the move would go into the field that is about to disappear.
+await p.getByRole('region', { name: 'Versand', exact: true }).getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Ab Montag ist geöffnet.');
 await button('Speichern').click();
 await message('Gespeichert. Vor dem Fortsetzen bitte eine neue Test-Mail schicken.');
-const section = p.getByRole('region', { name: 'Test und Fortsetzen' });
 // Nothing of the column hides behind the code field and button that stay at its bottom edge (1280x800).
 const nothingHidden = async (what) => {
   const over = await section.evaluate((e) => e.scrollHeight - e.clientHeight);
