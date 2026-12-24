@@ -626,6 +626,8 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/campaigns/{id}/copy", c, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/admin/api/drafts/delete", 0, "versand.bearbeiten", json!({"ids": [throwaway], "confirm": true}), OK),
         ("POST", "/admin/api/campaigns/{id}/release", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
+        ("POST", "/admin/api/campaigns/{id}/schedule", c, "versand.freigeben", json!({"send_at": null}), ZUSTAND),
+        ("POST", "/admin/api/campaigns/{id}/cancel", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/admin/api/campaigns/{id}/pause", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/admin/api/campaigns/{id}/resume", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("GET", "/admin/api/templates", 0, "versand.lesen", leer.clone(), OK),
@@ -1023,6 +1025,14 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    (
+        "/admin/api/campaigns/{id}/schedule",
+        "scheduled_send_is_rescheduled_cancelled_and_sent_now",
+    ),
+    (
+        "/admin/api/campaigns/{id}/cancel",
+        "scheduled_send_is_rescheduled_cancelled_and_sent_now",
+    ),
     // Without a key there is nothing to ask; the named test asks with a key (and a fake Claude) and checks that
     // nothing is saved or logged by a proposal.
     (

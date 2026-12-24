@@ -3,7 +3,8 @@
   import { onMount } from 'svelte';
   import { ArrowLeft, Copy, Pause, Pencil, Play, Send } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { anfrage, app, geheZu, href, zahl, zeit } from '../api.svelte';
+  import { anfrage, app, geheZu, germanMoment, href, zahl, zeit } from '../api.svelte';
+  import PlannedSend from '../PlannedSend.svelte';
   import Laden from '../Laden.svelte';
   import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -14,15 +15,16 @@
   // Bericht eines freigegebenen Newsletters („Versand“): Stand, Zahlen, Nicht zustellbare, Vorschau daneben.
   let { id }: { id: string } = $props();
 
-  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tags_label: string | null };
+  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tags_label: string | null; scheduled_at: string | null };
   type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string; recipient_id?: number }[]; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean };
   type Daten = { versand: V; bericht: Bericht; hinweis: string | null };
 
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
   let nichtDa = $state(false);
-  let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string } | null>(null);
+  let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string; tooLate?: boolean } | null>(null);
   let laeuft = $state(false);
+  let editing = $state(false);
 
   async function laden() {
     const r = await anfrage<Daten>('GET', `campaigns/${encodeURIComponent(id)}`);
@@ -52,7 +54,7 @@
     void laden();
     // Laufender Versand: Fortschritt alle 5 Sekunden neu holen.
     const t = setInterval(() => {
-      if (d && (d.versand.status === 'approved' || d.versand.status === 'sending')) void laden();
+      if (!editing && d && (d.versand.status === 'approved' || d.versand.status === 'sending')) void laden();
     }, 5000);
     return () => clearInterval(t);
   });
@@ -102,7 +104,7 @@
     {@render back()}
     <h1 class="min-w-0 break-words" title={d.versand.betreff}>{d.versand.betreff}</h1>
     {#if d.versand.tags.length}<p class="m-0 text-sm">Empfänger: {d.versand.tags_label}</p>{/if}
-    <p class="m-0 text-muted-foreground">{d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
+    <p class="m-0 text-muted-foreground">{d.versand.scheduled_at && d.versand.status === 'approved' ? 'geplant' : d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
     {#if d.versand.status === 'done' && (app.darf('versand.bearbeiten') || app.darf('superadmin'))}
       <div class="mt-3 flex flex-wrap items-start gap-2">
         {#if app.darf('versand.bearbeiten')}
@@ -114,10 +116,14 @@
   </div>
 
   <!-- "…are being sent" from the release page is outdated once the campaign is done. -->
-  {#if meldung && !(meldung.art === 'ok' && d.versand.status === 'done')}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
+  {#if meldung && !(meldung.art === 'ok' && d.versand.status === 'done')}<div class="mb-4"><!-- A late change was answered while it was still going out: once done, there is nothing left to stop. -->
+    <Meldung art={meldung.art}>{meldung.tooLate && d.versand.status === 'done' ? 'Der Versand ist schon abgeschlossen. Zeit ändern und Abbrechen gehen nicht mehr.' : meldung.text}</Meldung></div>{/if}
 
   <Spalten linksTitel="Bericht">
     {#snippet links()}
+      {#if b.versand.scheduled_at && b.versand.status === 'approved'}
+        <PlannedSend bind:editing id={b.versand.id} at={b.versand.scheduled_at} recipients={b.bericht.total} server={b.versand.mailserver?.bezeichnung ?? null} onchange={(message) => { meldung = message; void laden(); }} />
+      {:else}
       <section class="rounded-xl border p-5" aria-labelledby="fortschritt">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 id="fortschritt" class="m-0 text-base">Fortschritt</h2>
@@ -136,6 +142,7 @@
             <Button variant="outline" disabled={laeuft} onclick={() => schalten('pause')}><Pause size={16} aria-hidden="true" />Anhalten</Button>
           {/if}
         </div>
+        {#if b.versand.scheduled_at}<p class="m-0 mt-3 text-sm">Geplant {germanMoment(b.versand.scheduled_at)}. Bis „Fortsetzen“ geht nichts raus.</p>{/if}
         <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
           <div class="h-full rounded-full bg-brand transition-[width]" style:width="{Math.round(fortschritt * 100)}%"></div>
         </div>
@@ -153,6 +160,7 @@
           <div><dt class="text-xs text-muted-foreground">Gescheitert</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.failed.length)}</dd></div>
         </dl>
       </section>
+      {/if}
       {#if b.bericht.failed.length}
         <section class="rounded-xl border p-5" aria-labelledby="fehlschlaege">
           <h2 id="fehlschlaege" class="text-base">Nicht zustellbar</h2>

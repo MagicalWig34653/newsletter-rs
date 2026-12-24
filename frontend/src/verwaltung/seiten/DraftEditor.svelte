@@ -6,7 +6,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { ArrowLeft, ChevronDown } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { anfrage, app, geheZu, href, leave, zahl, zeit } from '../api.svelte';
+  import { anfrage, app, geheZu, href, leave, zahl, zeit, germanMoment } from '../api.svelte';
   import { allIds, fromServer, noTags, pickedKey, type AudienceTag, type Bucket, type Excluded, type Picked, type TagChoice } from '../audience';
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
   import Assign from '../Assign.svelte';
@@ -15,6 +15,7 @@
   import DeleteDrafts, { deletionMessage, type Deletion } from '../DeleteDrafts.svelte';
   import DraftRecipients from '../DraftRecipients.svelte';
   import DraftRelease from '../DraftRelease.svelte';
+  import { proposal, sendAt } from '../send-time';
   import Feld from '../Feld.svelte';
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -320,23 +321,28 @@
       const what = resume ? 'zum Fortsetzen' : 'für die Freigabe';
       message = r.daten.doppelt
         ? { art: 'ok', text: `Die Test-Mail ist schon unterwegs. Darin steht der Code ${what}.` }
-        : { art: 'ok', text: `Test-Mail an ${r.daten.an} verschickt. Darin steht der Code ${what}.` };
+        // Before a release the code field below already says where the code is; the column has no line to spare.
+        : { art: 'ok', text: `Test-Mail an ${r.daten.an} verschickt.${resume ? ` Darin steht der Code ${what}.` : ''}` };
       code = '';
       await laden(false, true);
     } else message = { art: 'fehler', text: r.fehler ?? '' };
   }
 
+  let sendTime = $state(proposal());
+
   async function release(e: SubmitEvent) {
     e.preventDefault();
     busy = true;
     message = null;
-    const r = await anfrage<{ sendungen: number }>('POST', `campaigns/${id}/${resume ? 'resume' : 'release'}`, { code: code.trim() });
+    const later = resume ? null : sendAt(sendTime);
+    const r = await anfrage<{ sendungen: number; scheduled_at?: string | null }>('POST', `campaigns/${id}/${resume ? 'resume' : 'release'}`, { code: code.trim(), ...(later ? { send_at: later } : {}) });
     busy = false;
     if (r.status === 200) {
       code = '';
       // Released means: from now on a send. The person sees its progress there.
       const released = `Freigegeben. ${r.daten.sendungen === 1 ? '1 Mail wird' : `${zahl(r.daten.sendungen)} Mails werden`} nach und nach verschickt.`;
-      app.meldung = { art: 'ok', text: resume ? 'Der Versand läuft mit der neuen Fassung weiter.' : released };
+      const planned = r.daten.scheduled_at ? `Geplant. Der Newsletter geht ${germanMoment(r.daten.scheduled_at)} an ${r.daten.sendungen === 1 ? '1 Empfänger' : `${zahl(r.daten.sendungen)} Empfänger`}.` : null;
+      app.meldung = { art: 'ok', text: resume ? 'Der Versand läuft mit der neuen Fassung weiter.' : (planned ?? released) };
       geheZu(`/campaigns/${id}`, true);
     } else message = { art: 'fehler', text: r.fehler ?? '' };
   }
@@ -527,7 +533,7 @@
             {#if resume && !d.bericht.release_pending && !dirty()}
               <p class="draft-release m-0 border-t p-4 text-sm text-muted-foreground">Noch nichts geändert. Ohne Änderung läuft der Versand auf seiner Seite mit „Fortsetzen“ weiter.</p>
             {:else}
-              <DraftRelease {resume} {tested} voided={voidedByChange && !resume} blocked={unsaved || !!unstored} refusedText={unstored === 'failed'} {busy} {message} {senderWarning} {after} label={releaseLabel} {nobody} bind:code ontest={test} onrelease={release} />
+              <DraftRelease {resume} {tested} voided={voidedByChange && !resume} blocked={unsaved || !!unstored} refusedText={unstored === 'failed'} {busy} {message} {senderWarning} {after} label={releaseLabel} {nobody} bind:code bind:sendTime ontest={test} onrelease={release} />
             {/if}
           {/if}
         </section>
