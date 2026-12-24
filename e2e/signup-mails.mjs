@@ -715,7 +715,8 @@ await signup.fill('#email', later);
 await signup.click('#einwilligung');
 await signup.getByRole('button', { name: 'Jetzt anmelden' }).click();
 await h1(signup, `Fast da ${run}`);
-await mail(later, subject);
+// Whatever the confirmation mail is called by now: it carries the link.
+link(await mail(later, ''), '/confirm');
 
 // Without an own sender name the page says its title once, never „Newsletter von Newsletter“.
 const bare = await newPage();
