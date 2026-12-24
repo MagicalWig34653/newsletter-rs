@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import { Skeleton } from '$lib/components/ui/skeleton';
 
   // Platzhalter in Form des Inhalts. Zu sehen erst nach 200 ms, damit schnelle Seiten nicht flackern;
@@ -10,6 +10,7 @@
     rows,
     zeilen = 4,
     karten = 2,
+    immediate = false,
     children,
   }: {
     form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau' | 'envelopes';
@@ -17,12 +18,14 @@
     rows?: number;
     zeilen?: number;
     karten?: 0 | 1 | 2;
+    // For a part that appears where a placeholder has just been: without the delay, so it is never blank in between.
+    immediate?: boolean;
     // Der Aufbau des fertigen Inhalts mit Beispielwerten: Beschriftungen bleiben stehen, Werte (`laden-wert`) und Knöpfe
     // werden zu Balken. Dann brechen die Zeilen bei jeder Breite wie im Inhalt um und beim Eintreffen springt nichts.
     children?: Snippet;
   } = $props();
 
-  let zeigen = $state(false);
+  let zeigen = $state(untrack(() => immediate));
   onMount(() => {
     const t = setTimeout(() => (zeigen = true), 200);
     return () => clearTimeout(t);

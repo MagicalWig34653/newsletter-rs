@@ -22,6 +22,9 @@
     });
   });
 
+  // The page just put on screen: its buttons appear at once, without a transition from unseen.
+  let fresh = $state(false);
+
   const loading = (node: Element) => !!node.querySelector('[data-loading]');
   // The window scrolls, or on a laptop the list inside the page (`.page-scroll`).
   const parts = (node: Element) => [...node.querySelectorAll('.page-scroll')];
@@ -35,8 +38,10 @@
     const [old, next] = views;
     positions.set(old.path, scrolled(node.previousElementSibling!));
     const at = (arrival.back && positions.get(next.path)) || [];
+    fresh = true;
     views = [next];
     dropOldReads();
+    requestAnimationFrame(() => requestAnimationFrame(() => (fresh = false)));
     await tick();
     const anchor = location.hash && document.getElementById(location.hash.slice(1));
     if (anchor) return anchor.scrollIntoView({ block: 'center' });
@@ -78,7 +83,7 @@
 </script>
 
 {#each views as view (view.id)}
-  <div class={['page-view', view.id !== views[0].id && 'page-pending']} inert={views.length > 1} use:settle>
+  <div class={['page-view', view.id !== views[0].id && 'page-pending', view.id === views[0].id && fresh && 'just-shown']} inert={views.length > 1} use:settle>
     {@render page(view.path)}
   </div>
 {/each}

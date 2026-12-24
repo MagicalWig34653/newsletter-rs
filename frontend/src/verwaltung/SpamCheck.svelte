@@ -1,29 +1,37 @@
-<script lang="ts">
-  // Spam assessment of the saved draft. It only warns: test mail and approval work in every state of this box.
-  import { onMount } from 'svelte';
-  import { CircleAlert, CircleX } from '@lucide/svelte';
-  import { anfrage } from './api.svelte';
-  import Laden from './Laden.svelte';
-  import Ladefehler from './Ladefehler.svelte';
+<script lang="ts" module>
+  import { anfrage as request } from './api.svelte';
 
-  type Report = {
+  export type Report = {
     verdict: 'clean' | 'hints' | 'review';
     label: string;
     hints: { level: 'review' | 'hint'; title: string; detail: string }[];
   };
+  export const spamReport = (id: string) => request<Report>('GET', `campaigns/${encodeURIComponent(id)}/spam-check`);
+</script>
+
+<script lang="ts">
+  // Spam assessment of the saved draft. It only warns: test mail and approval work in every state of this box.
+  import { onMount, untrack } from 'svelte';
+  import { CircleAlert, CircleX } from '@lucide/svelte';
+  import Laden from './Laden.svelte';
+  import Ladefehler from './Ladefehler.svelte';
 
   // `verdict`: the short result, for the column to name while this box is scrolled out of it.
-  let { id, unsaved, verdict = $bindable('') }: { id: string; unsaved: boolean; verdict?: string } = $props();
-  let report = $state<Report | null>(null);
+  // `known`: already asked for together with the draft, used once.
+  let { id, unsaved, verdict = $bindable(''), known = $bindable() }: { id: string; unsaved: boolean; verdict?: string; known?: Report } = $props();
+  let report = $state<Report | null>(untrack(() => known) ?? null);
   let failed = $state(false);
 
   async function load() {
     failed = false;
-    const r = await anfrage<Report>('GET', `campaigns/${encodeURIComponent(id)}/spam-check`);
+    const r = await spamReport(id);
     if (r.status === 200) report = r.daten;
     else failed = true;
   }
-  onMount(load);
+  onMount(() => {
+    if (report) known = undefined;
+    else void load();
+  });
   $effect(() => {
     verdict = unsaved || failed ? '' : (report?.label ?? '');
   });

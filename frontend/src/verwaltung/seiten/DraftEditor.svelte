@@ -21,9 +21,9 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
   import SaveTemplate from '../SaveTemplate.svelte';
-  import SpamCheck from '../SpamCheck.svelte';
+  import SpamCheck, { spamReport, type Report } from '../SpamCheck.svelte';
   import Vorschau from '../Vorschau.svelte';
-  import MailEditor, { type EditorSave } from '../mail-editor/MailEditor.svelte';
+  import MailEditor, { loadAiStatus, renderAhead, type EditorSave } from '../mail-editor/MailEditor.svelte';
   import TextVersion from '../mail-editor/TextVersion.svelte';
   import TextEdit from '../mail-editor/TextEdit.svelte';
   import DraftVersions from '../mail-editor/DraftVersions.svelte';
@@ -33,6 +33,9 @@
   let settings = $state<HTMLElement>();
   let spamBox = $state<HTMLElement>();
   let spamVerdict = $state('');
+  // What would push the column or the toolbar aside if it came later is asked for together with the draft.
+  let spamAtOpen = $state<Report>();
+  let sideReady = $state(false);
   const neu = $derived(id === 'new');
 
   type MailServer = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
@@ -177,6 +180,8 @@
     const v = r.daten.versand;
     if (v.status !== (resume ? 'paused' : 'draft')) return geheZu(v.status === 'draft' ? `/drafts/${id}` : `/campaigns/${id}`, true);
     const first = !d;
+    if (first && v.blocks) await renderAhead(v.blocks);
+    if (destroyed) return;
     d = r.daten;
     if (first || fresh) {
       base = content(v);
@@ -349,6 +354,10 @@
       app.meldung = null;
     }
     if (app.darf('versand.bearbeiten')) void loadTags();
+    void Promise.all([neu ? null : spamReport(id), app.darf('versand.bearbeiten') ? loadAiStatus() : null]).then(([spam]) => {
+      if (spam?.status === 200) spamAtOpen = spam.daten;
+      sideReady = true;
+    });
     if (!neu) {
       void laden(true);
     }
@@ -397,9 +406,10 @@
 {#if fehler}
   <div class="mb-4">{@render back()}</div>
   <Ladefehler text={fehler} erneut={() => laden(true)} endgueltig={nichtDa} />
-{:else if !neu && (!d || (d.versand.tags.length && mayChoose === null && !tagsFailed && bearbeitbar))}
+{:else if !sideReady || (!neu && (!d || (d.versand.tags.length && mayChoose === null && !tagsFailed && bearbeitbar)))}
   <div class="mb-4">{@render back()}</div>
-  <h1 class="mb-6">{resume ? 'Text ändern' : 'Entwurf'}</h1>
+  <!-- Like the draft itself, whose heading is for screen readers only: nothing visible that would vanish again. -->
+  <h1 class="sr-only">{resume ? 'Text ändern' : neu ? 'Neuer Entwurf' : 'Entwurf'}</h1>
   <div class="page-scroll page-columns page-wide"><Laden form="formular" /></div>
 {:else if neu && !bearbeitbar}
   <div class="mb-4">{@render back()}</div>
@@ -513,7 +523,7 @@
                      edge of the window (card 6EB41730). A new stored state is assessed anew. -->
                 <div class="draft-spam" bind:this={spamBox}>
                   {#key JSON.stringify([d.versand.betreff, d.versand.text, d.versand.html, d.versand.mailserver?.absender_adresse])}
-                    <SpamCheck {id} {unsaved} bind:verdict={spamVerdict} />
+                    <SpamCheck {id} {unsaved} bind:verdict={spamVerdict} bind:known={spamAtOpen} />
                   {/key}
                 </div>
               {/if}

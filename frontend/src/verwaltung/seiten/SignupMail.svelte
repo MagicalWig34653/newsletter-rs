@@ -16,7 +16,7 @@
   import Alert from '../Meldung.svelte';
   import Preview from '../Vorschau.svelte';
   import PagePreview from '../PagePreview.svelte';
-  import MailEditor, { type EditorSave } from '../mail-editor/MailEditor.svelte';
+  import MailEditor, { loadAiStatus, renderAhead, type EditorSave } from '../mail-editor/MailEditor.svelte';
   import VersionHistory, { type VersionContent } from '../mail-editor/VersionHistory.svelte';
   import TextVersion from '../mail-editor/TextVersion.svelte';
   import type { Block } from '../mail-editor/blocks';
@@ -79,9 +79,13 @@
 
   async function load() {
     loadError = null;
-    const r = await request<MailDetail>('GET', `signup-mails/${mailKey}`);
-    if (r.status === 200) fill(r.data);
-    else if (r.status === 404) missing = true;
+    // The editor's toolbar is complete when the mail appears.
+    const [r] = await Promise.all([request<MailDetail>('GET', `signup-mails/${mailKey}`), app.darf('versand.bearbeiten') ? loadAiStatus() : null]);
+    if (r.status === 200) {
+      const blocksAtOpen = (r.data.draft ?? r.data.current).blocks;
+      if (!mail && blocksAtOpen) await renderAhead(blocksAtOpen as Block[]);
+      fill(r.data);
+    } else if (r.status === 404) missing = true;
     else loadError = r.error ?? 'Die Mail konnte nicht geladen werden.';
   }
   onMount(load);

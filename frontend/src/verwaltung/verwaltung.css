@@ -370,6 +370,9 @@
   overflow: hidden;
   visibility: hidden;
 }
+.page-view.just-shown * {
+  transition: none !important;
+}
 
 /* Overview pages on a laptop: a page with a long part (`.page-scroll`) is exactly as high as the window and only
    that part scrolls, so head, filters and actions stay on screen. `.page-fill` hands the height on to a part inside.

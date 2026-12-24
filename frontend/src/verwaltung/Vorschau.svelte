@@ -3,6 +3,7 @@
   import { anfrage } from './api.svelte';
   import Meldung from './Meldung.svelte';
   import Laden from './Laden.svelte';
+  import FrameSkeleton from './FrameSkeleton.svelte';
   import { Button } from '$lib/components/ui/button';
   import type { Picked } from './audience';
   import type { Block } from './mail-editor/blocks';
@@ -30,6 +31,8 @@
   const ansicht = $derived(wahl ?? (html.trim() ? 'html' : 'text'));
   let breite = $state<'handy' | 'rechner'>('handy');
   let zaehler = 0;
+  /** The frame has its document; until then a placeholder lies over it. */
+  let shown = $state(false);
   let rahmenBreite = $state(0);
   let flaecheBreite = $state(0);
 
@@ -49,6 +52,7 @@
       fehler = null;
     } else {
       v = null; // kein Stand von vorher als aktuell zeigen
+      shown = false;
       fehler = r.fehler ?? 'Die Vorschau lässt sich gerade nicht laden.';
     }
   }
@@ -58,10 +62,13 @@
   const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId, tags, blocks, textManual, pfad]));
   // Beim Tippen nach kurzer Pause neu holen; sonst bei jeder Änderung eine Anfrage.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // The first one at once.
+  let asked = false;
   $effect(() => {
     void stand;
     clearTimeout(timer);
-    timer = setTimeout(() => void laden(), 400);
+    timer = setTimeout(() => void laden(), asked ? 400 : 0);
+    asked = true;
     return () => clearTimeout(timer);
   });
   onMount(() => () => clearTimeout(timer));
@@ -94,7 +101,7 @@
     <Meldung>{fehler} Ihre Eingaben sind nicht verloren.</Meldung>
     <div><Button type="button" variant="outline" onclick={() => void laden()}>Erneut versuchen</Button></div>
   {:else if !v}
-    <Laden form="vorschau" text="Vorschau wird geladen …" />
+    <Laden form="vorschau" text="Vorschau wird geladen …" immediate />
   {:else}
     <div class="preview-body @container flex flex-col gap-4">
     <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
@@ -116,6 +123,7 @@
       <p class="m-0 text-xs text-muted-foreground" role="status">
         {breite === 'handy' ? 'So sieht die Mail auf einem Handy aus' : 'So sieht die Mail am Rechner aus'}, {Math.round(rahmenBreite)} Pixel breit{verkleinerung < 1 ? ', hier verkleinert' : rahmenBreite > flaecheBreite - 16 ? '. Seitlich wischen zeigt den Rest' : ''}.
       </p>
+      <div class="relative">
       <div class="preview-frame overflow-x-auto rounded-lg border bg-muted/40 p-2" bind:clientWidth={flaecheBreite}>
         <!-- Leere sandbox: keine Skripte, keine Formulare, kein Zugriff auf die Oberfläche. Weiß, weil Mails es meist erwarten. -->
         <iframe
@@ -128,7 +136,10 @@
           style:max-width={breite === 'handy' && !pfad ? '100%' : 'none'}
           style:zoom={verkleinerung}
           bind:clientWidth={rahmenBreite}
+          onload={() => (shown = true)}
         ></iframe>
+      </div>
+      {#if !shown}<FrameSkeleton text="Vorschau wird geladen …" />{/if}
       </div>
     {:else}
       <pre class="preview-text m-0 max-h-[34rem] overflow-auto xl:max-h-[max(20rem,calc(100vh-25rem))] rounded-lg border bg-background p-4 font-sans text-sm whitespace-pre-wrap break-words">{v.text}</pre>

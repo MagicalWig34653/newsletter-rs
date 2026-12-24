@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { anfrage } from '../api.svelte';
-  import Laden from '../Laden.svelte';
+  import FrameSkeleton from '../FrameSkeleton.svelte';
   import Meldung from '../Meldung.svelte';
   import type { Block } from './blocks';
   import { markPlaceholders } from './mail-part';
@@ -61,6 +61,8 @@
   let doc: Document | null = null;
   // The frame is as tall as the mail: no empty area below it and no second scroll bar.
   let frameHeight = $state(320);
+  /** The mail is in the frame; until then a placeholder lies over it. */
+  let shown = $state(false);
   function fit() {
     const root = doc?.documentElement;
     if (!root || !frame) return;
@@ -125,6 +127,7 @@
       textUnchanged = [];
     } else {
       opened = null;
+      shown = false;
       failure = r.fehler ?? '„Text ändern“ lässt sich gerade nicht öffnen.';
     }
   }
@@ -248,6 +251,7 @@
       if (texts[i] !== undefined && el.textContent !== texts[i]) el.textContent = texts[i];
     }
     markPlaceholders(doc.body, marks);
+    shown = true;
     doc.addEventListener('input', () => {
       blocked = null;
       changed();
@@ -371,11 +375,10 @@
   {#if failure}
     <Meldung>{failure}</Meldung>
     <div><Button type="button" variant="outline" onclick={() => void open()}>Erneut versuchen</Button></div>
-  {:else if !opened}
-    <Laden form="vorschau" text="Mail wird geöffnet …" />
   {:else}
     <div class="relative" bind:this={wrap}>
       <div class="overflow-x-auto rounded-lg border bg-muted/40 p-2">
+        {#if !opened}<div style:height="{frameHeight}px"></div>{:else}
         <!-- Same origin so the page can read the typing; still no scripts (no allow-scripts, and the server's policy). -->
         <iframe
           bind:this={frame}
@@ -389,7 +392,9 @@
           style:width={width === 'phone' ? '375px' : '640px'}
           style:max-width="100%"
         ></iframe>
+        {/if}
       </div>
+      {#if !shown}<FrameSkeleton text="Mail wird geöffnet …" />{/if}
       {#if linkPicked !== null}
         <div bind:this={panel} class="absolute inset-x-2 z-20 flex scroll-mb-24 flex-col gap-1.5 rounded-lg border bg-background p-3 shadow-lg" style:top="{panelTop}px">
           {#if filledIn(linkPicked)}
@@ -436,7 +441,7 @@
       <p class="m-0 text-sm {blocked ? 'rounded-lg border bg-background px-3 py-2 shadow-md' : ''}" role="status" data-testid="text-edit-blocked">{blocked ?? ''}</p>
     </div>
 
-    {#if summary}
+    {#if summary && opened}
       <div class="flex flex-col gap-2" data-testid="text-edit-changes">
         <h3 class="m-0 text-sm font-semibold" role="status">Geändert: {summary}</h3>
         <ul class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
