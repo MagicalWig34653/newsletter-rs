@@ -83,6 +83,7 @@
   let neuFehler = $state<string | null>(null);
   let neuLaeuft = $state(false);
   let ok = $state<string | null>(null);
+  let mailFailed = $state<string | null>(null);
 
   // Only for who manages all customers: the ticked recipients can also go to another customer.
   const assignable = $derived(app.darf('superadmin'));
@@ -135,7 +136,7 @@
     e?.preventDefault();
     neuLaeuft = true;
     neuFehler = null;
-    const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean; grund?: 'angemeldet' | 'sperrfrist' | null; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', 'recipients', { email: neuEmail.trim(), ...(unblock ? { unblock: true } : {}) });
+    const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean; grund?: 'angemeldet' | 'sperrfrist' | 'versand_fehlgeschlagen' | null; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', 'recipients', { email: neuEmail.trim(), ...(unblock ? { unblock: true } : {}) });
     neuLaeuft = false;
     if (r.abgebrochen) return;
     blockedAddress = null;
@@ -145,7 +146,11 @@
     }
     if (r.status === 200) {
       neu = false;
-      ok = r.daten.bestaetigung_gesendet
+      mailFailed = null;
+      if (r.daten.grund === 'versand_fehlgeschlagen') {
+        ok = null;
+        mailFailed = `${neuEmail.trim()} ist eingetragen, aber die Bestätigungs-Mail ließ sich nicht verschicken. Bitte den Mailserver prüfen und die Adresse in 15 Minuten noch einmal hinzufügen.`;
+      } else ok = r.daten.bestaetigung_gesendet
         ? `${neuEmail.trim()} ist eingetragen und bekommt eine Bestätigungs-Mail. Erst nach der Bestätigung gehen Newsletter an die Adresse.`
         : r.daten.grund === 'sperrfrist'
           ? `${neuEmail.trim()} steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus: Zwischen zwei Mails liegen mindestens 15 Minuten, und je Adresse gehen höchstens 5 in 24 Stunden.`
@@ -265,6 +270,7 @@
 </Kopf>
 
 {#if ok}<div class="mb-4"><Meldung art="ok">{ok}</Meldung></div>{/if}
+{#if mailFailed}<div class="mb-4"><Meldung>{mailFailed}</Meldung></div>{/if}
 {#if ladeAbbruch}<div class="mb-4"><Meldung>{ladeAbbruch}</Meldung></div>{/if}
 {#if deletion}<div class="mb-4"><Meldung art={deletion.art}>{deletion.text}</Meldung></div>{/if}
 {#if result}
