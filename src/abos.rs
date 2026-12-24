@@ -549,6 +549,7 @@ impl Store {
         // Erst jetzt (Postfach nachgewiesen) wird die offene Anmeldung zum Nachweis.
         // nl-frei: Öffentlicher Weg: Bestätigung, keine Sicht der Verwaltung
         keep_proof(&mut tx, abo).await?;
+        // nl-frei: Öffentlicher Weg: the person's own confirmation link
         sqlx::query(
             "UPDATE abos SET status = 'subscribed', ohne_bestaetigung = 0, source = COALESCE(request_source, source), \
              consent_text_version = COALESCE(request_consent_version, consent_text_version), \
@@ -816,7 +817,7 @@ impl Store {
         contact: u64,
         scope: &Umfang,
     ) -> Result<Vec<SubscriptionRecord>, StoreError> {
-        // nl-frei: the caller checked the person; the rows are cut to its scope below
+        // nl-frei: the caller passed `kontakt_gate`; the rows are cut to its scope below
         let rows: Vec<SubscriptionRecord> = sqlx::query_as(
             "SELECT r.newsletter_id, n.name AS newsletter, r.status, r.signed_up_at, r.confirmed_at, r.confirm_ip, \
                     r.unsubscribed_at, r.consent_wording, r.current \
@@ -845,7 +846,7 @@ async fn abo_id(
     contact: u64,
     newsletter: u64,
 ) -> Result<Option<u64>, sqlx::Error> {
-    // nl-frei: public signup, no view of the administration
+    // nl-frei: Öffentlicher Weg: signup, no view of the administration
     sqlx::query_scalar("SELECT id FROM abos WHERE contact_id = ? AND newsletter_id = ?")
         .bind(contact)
         .bind(newsletter)
@@ -855,7 +856,7 @@ async fn abo_id(
 
 /// Keeps a confirmed or left subscription as it is, before a new confirmation replaces its proof.
 pub(crate) async fn keep_proof(conn: &mut MySqlConnection, abo: u64) -> Result<(), sqlx::Error> {
-    // nl-frei: the caller chose the subscription
+    // nl-frei: Öffentlicher Weg, or staff who passed `kontakt_gate`
     sqlx::query(
         "INSERT INTO consent_history (contact_id, newsletter_id, source, consent_text_version, consent_wording, \
            signup_at, signup_ip, confirmed_at, confirm_ip, unsubscribed_at) \

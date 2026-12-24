@@ -31,7 +31,7 @@ pub(crate) struct Later {
 impl Later {
     /// Errors are only logged: the public answer has long been given.
     pub(crate) async fn queue(self, error: &str) {
-        // nl-frei: public signup, the request is found by its own link
+        // nl-frei: Öffentlicher Weg: the request is found by its own link
         let queued = sqlx::query(
             "REPLACE INTO confirmation_queue (mandant_id, contact_id, tag_id, newsletter_id, token, confirm_base, \
                attempts, next_attempt_at, last_error) \
