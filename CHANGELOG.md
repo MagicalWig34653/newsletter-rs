@@ -9,6 +9,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Der „Hinweis-Kasten“ ist auf den Seiten für Leser jetzt ein Kasten mit farbigem Rand, wie im Editor.
 - Fehlt beim Anmeldeformular ein Pflichttext, steht die Meldung in richtigem Deutsch direkt am markierten Feld.
 
+### Schutz vor Bots: schwerere Aufgaben und Konsolen-Ausgabe
+- Im Überblick steht je Eingang mit Torwache, wie oft in den letzten 30 Tagen jemand eine schwerere Aufgabe bekam.
+  Gezählt wird ab dem Update.
+- Neuer Schalter „Schritte in der Browser-Konsole zeigen“ (Reiter „Formulare und Seiten“, „Fehlersuche“) und
+  `debug_console` im Assistenten: solange er an ist, steht jeder Schritt der Torwache in der Konsole der Seite, sonst
+  nichts.
+
 ### Fehler behoben: entfernte Personen und SPF-Eintrag
 - Wer den letzten Zugang verliert (Gruppenrolle entzogen, Gruppe gelöscht, oder aus dem einzigen Newsletter entfernt),
   erscheint nach einem Neustart nicht mehr beim ersten Newsletter. Wer dort schon wieder aufgetaucht ist, bleibt dort.

@@ -3887,6 +3887,19 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Migration 0090 übernimmt nur eigene Texte; die alten Spalten bleiben. **Grund:** Rückweg auf die
   Vorversion.
 
+## 2026-12-24 – Schutz vor Bots: Zahl der schwereren Aufgaben und Konsolen-Ausgabe (Karte 77D0D146)
+
+- **Entscheidung:** „Schwerer“ zählt das Programm selbst: eine ausgegebene Aufgabe mit mehr Bits als die Stufe des
+  Eingangs (`harder` in den Tageszahlen). Die Zähler des Kerns je Ursache lassen sich nicht addieren, weil eine Aufgabe
+  mehrere Ursachen haben kann. Gezählt werden Aufgaben, nicht Personen.
+- **Entscheidung:** Die Zahl steht je Eingang, dort wo angenommen und abgewiesen stehen. Alle Formulare der Website mit
+  Torwache teilen sich einen Eingang (ein Sitekey); je einzelnem Formular zählt nichts davon.
+- **Entscheidung:** Die Konsolen-Ausgabe entsteht ohne Änderung am Kern: `src/debug_console.js` umschließt das
+  ausgelieferte Widget-Skript und gibt ihm ein eigenes `fetch` und `Worker`. Ob geschrieben wird, fragt das Skript je
+  Sitekey (`/protection/v1/debug`), damit auch gescheiterte Abrufe in der Konsole stehen; das Skript selbst bleibt für
+  alle gleich und zwischenspeicherbar. Ohne Schalter wird nichts geschrieben. Ersetzt den offenen Punkt `data-debug`
+  vom selben Tag (Karte 91DB21BA).
+
 ## 2026-12-24 – Entfernte Personen bleiben entfernt, „+all“ in jeder Schreibweise (Karten 5B6CE6C3, 64499A35, 74B184FD, 46338C0F)
 
 - **Befund:** Die Fehler der vier Karten waren mit den Karten 250EDFA8 und 01B89E03 behoben. Zwei Reste blieben:

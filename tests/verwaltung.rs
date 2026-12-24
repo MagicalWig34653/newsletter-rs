@@ -4032,6 +4032,91 @@ async fn signup_protection_slows_a_busy_address_but_never_refuses_it() {
     assert!(bits[149] > bits[0], "{} then {} bits", bits[0], bits[149]);
 }
 
+/// Card 77D0D146: how often someone got a harder task shows per entry, next to accepted and rejected.
+#[tokio::test]
+async fn signup_protection_counts_harder_tasks_per_entry() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    let way = |shown: &Value, name: &str| {
+        shown["ways"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["way"] == name)
+            .unwrap()
+            .clone()
+    };
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false, "sensitivity":
+            {"system": {"level": "custom", "bits": 10, "seconds": 0.5, "raise_at": 3, "slow_at": 100}}}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    let sitekey = page["protection"]["sitekey"].as_str().unwrap().to_string();
+    for _ in 0..5 {
+        e.solve_protection(&sitekey).await;
+    }
+    let shown = e.get(Some(&w), path).await.json();
+    assert_eq!(way(&shown, "system")["harder"], 3, "{shown}");
+    assert_eq!(way(&shown, "domain")["harder"], 0, "{shown}");
+    assert_eq!(way(&shown, "forms")["harder"], 0, "{shown}");
+    // A harder task is neither an accepted nor a rejected signup.
+    assert_eq!(way(&shown, "system")["passed"], 0, "{shown}");
+    assert_eq!(way(&shown, "system")["rejected"], 0, "{shown}");
+}
+
+/// Card 77D0D146: the console output of the check is a switch of the newsletter, off unless set; the pages ask for it
+/// with the sitekey of their widget.
+#[tokio::test]
+async fn signup_protection_console_output_is_a_switch_that_is_off() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    let console = async |sitekey: &str| {
+        e.get(None, &format!("/protection/v1/debug?sitekey={sitekey}"))
+            .await
+            .json()["console"]
+            .clone()
+    };
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    let sitekey = page["protection"]["sitekey"].as_str().unwrap().to_string();
+    assert_eq!(e.get(Some(&w), path).await.json()["debug_console"], false);
+    assert_eq!(console(&sitekey).await, false);
+    let saved = e
+        .post(
+            Some(&w),
+            path,
+            json!({"enabled": true, "system": true, "forms": false, "debug_console": true}),
+        )
+        .await
+        .ok();
+    assert_eq!(saved["debug_console"], true, "{saved}");
+    assert_eq!(console(&sitekey).await, true);
+    // A save that does not name it keeps it.
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false}),
+    )
+    .await
+    .ok();
+    assert_eq!(console(&sitekey).await, true);
+    // Only the newsletter it was set for, and nothing for what does not exist.
+    assert_eq!(console("c999-system").await, false);
+    assert_eq!(console("nonsense").await, false);
+}
+
 /// One recipient with fixed dates (UTC), so the series can be checked against hand-counted values.
 async fn series_contact(
     e: &Env,
