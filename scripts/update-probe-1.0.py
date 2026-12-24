@@ -232,6 +232,11 @@ def seed(state):
     status, _ = public("/api/confirm", {"token": token("confirm_token", "neu@example.test")})
     check(status == 200, "confirmation link confirms neu@example.test")
     signup("offen@example.test")
+    # Signing up again after unsubscribing keeps the earlier proof in consent_history.
+    signup("alt-abgemeldet@example.test")
+    status, _ = public("/api/confirm", {"token": token("confirm_token", "alt-abgemeldet@example.test")})
+    check(status == 200, "alt-abgemeldet@example.test signs up again")
+    check(sql("SELECT COUNT(*) FROM consent_history") != "0", "the earlier consent proof is kept in the history")
 
     sent = admin("campaigns", {"betreff": "Sommerpause", "text": "Wir sind im September wieder da."})["id"]
     release(sent, "Sommerpause")
@@ -250,7 +255,11 @@ def seed(state):
 SNAPSHOT = {
     "people": "SELECT c.email, c.status, a.status, a.confirm_token, a.unsubscribe_token FROM contacts c "
               "JOIN abos a ON a.contact_id=c.id ORDER BY c.email",
-    "consent history": "SELECT COUNT(*) FROM consent_history",
+    "consent proofs": "SELECT c.email, a.source, a.consent_text_version, a.consent_wording, a.signup_at, a.signup_ip, "
+                      "a.confirmed_at, a.confirm_ip, a.unsubscribed_at FROM abos a JOIN contacts c ON c.id=a.contact_id "
+                      "ORDER BY c.email",
+    "consent history": "SELECT contact_id, source, consent_text_version, consent_wording, signup_at, signup_ip, "
+                       "confirmed_at, confirm_ip, unsubscribed_at FROM consent_history ORDER BY id",
     "campaigns": "SELECT id, subject, status, scheduled_at FROM campaigns ORDER BY id",
     "deliveries": "SELECT campaign_id, status, COUNT(*) FROM deliveries GROUP BY 1, 2 ORDER BY 1, 2",
     "forms": "SELECT name, integration, confirmation_mail, tag_id FROM optin_ways ORDER BY name",
