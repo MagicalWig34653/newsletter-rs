@@ -358,19 +358,19 @@ pub fn router(o: Options) -> Router {
         .route("/", get(|| async { Redirect::to("/admin") }))
         .route("/subscribe", get(first_signup_spa))
         .route("/subscribe/{newsletter}", get(newsletter_spa))
-        .route("/confirm", get(spa))
+        .route("/confirm", get(first_spa))
         .route(
             crate::signup_mails::TEST_PAGE,
             get(crate::signup_mails::test_page),
         )
         .route("/test-mail.css", get(crate::signup_mails::test_page_css))
         // POST auf den Abmelde-Link: Ein-Klick-Abmeldung der Mail-Programme (RFC 8058), ohne JavaScript.
-        .route("/unsubscribe", get(spa).post(one_click))
+        .route("/unsubscribe", get(first_spa).post(one_click))
         // Ziele der Links in der Vormerk-Mail.
-        .route("/preregistration/confirm", get(spa))
+        .route("/preregistration/confirm", get(first_spa))
         .route(
             "/preregistration/unsubscribe",
-            get(spa).post(one_click_preregistration),
+            get(first_spa).post(one_click_preregistration),
         )
         .route("/assets/{*path}", get(asset))
         .route("/media/{token}/{filename}", get(media_file))
@@ -667,12 +667,48 @@ fn no_signup_page() -> Response {
     )
 }
 
-async fn first_signup_spa(State(a): St) -> Response {
+/// A page of the first newsletter, with its link preview.
+async fn first_spa(State(a): St, uri: axum::http::Uri) -> Response {
     match a.kunde("").await {
+        Ok(m) => page_with_preview(&a, &m, uri.path(), |html| html.into_owned()).await,
+        // The preview is an extra: the page itself loads as before.
+        Err(_) => spa().await,
+    }
+}
+
+async fn first_signup_spa(state: St, uri: axum::http::Uri) -> Response {
+    match state.0.kunde("").await {
         Ok(m) if !m.signup_page => no_signup_page(),
-        Ok(_) => spa().await,
+        Ok(_) => first_spa(state, uri).await,
         Err(r) => r,
     }
+}
+
+/// The reader page of newsletter `m` at `path` (without `/c/<kennung>`), its head carrying the link preview: the
+/// signup page is public, every other page is reached by a personal link and stays neutral.
+async fn page_with_preview(
+    a: &App,
+    m: &Mandant,
+    path: &str,
+    adapt: impl FnOnce(std::borrow::Cow<'_, str>) -> String,
+) -> Response {
+    let Some(f) = Assets::get("index.html") else {
+        return spa().await;
+    };
+    let html = adapt(String::from_utf8_lossy(&f.data));
+    let below = path
+        .strip_prefix("/subscribe")
+        .filter(|p| p.is_empty() || p.starts_with('/'));
+    let st = a.o.store.fuer(m.id);
+    let sender = a.absender_name(m.id).await;
+    let public = &a.o.public_url;
+    let preview = crate::link_preview::of(&st, m, public, &sender, below.is_none()).await;
+    let url = below.map(|p| format!("{}{p}", m.signup_url(public)));
+    let html = crate::link_preview::inject(&html, &preview, m, public, url.as_deref());
+    let mut r = Html(html).into_response();
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    r
 }
 
 async fn customer_signup_spa(
@@ -705,10 +741,7 @@ async fn kunden_spa(
         }
         Err(r) => return r,
     };
-    let Some(f) = Assets::get("index.html") else {
-        return spa().await;
-    };
-    let current = m.kennung.unwrap_or_default();
+    let current = m.kennung.clone().unwrap_or_default();
     // A former address leads to the current one, path below it and token unchanged.
     if host.is_none() && current != kennung {
         let rest = uri
@@ -718,24 +751,22 @@ async fn kunden_spa(
             return Redirect::temporary(&format!("/c/{current}{rest}")).into_response();
         }
     }
-    let kennung = current;
-    let html = String::from_utf8_lossy(&f.data);
+    let path = uri.path().strip_prefix(&format!("/c/{kennung}"));
     // On the customer's own address the paths have no `/c/…`; the page learns the customer from the meta tag.
-    let html = if host.is_some() {
-        html.replace(
-            "<head>",
-            &format!("<head><meta name=\"newsletter-customer\" content=\"{kennung}\">"),
-        )
-    } else {
-        html.replace(
-            "href=\"/theme.css\"",
-            &format!("href=\"/c/{kennung}/theme.css\""),
-        )
-    };
-    let mut r = Html(html).into_response();
-    r.headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    r
+    page_with_preview(&a, &m, path.unwrap_or_default(), |html| {
+        if host.is_some() {
+            html.replace(
+                "<head>",
+                &format!("<head><meta name=\"newsletter-customer\" content=\"{current}\">"),
+            )
+        } else {
+            html.replace(
+                "href=\"/theme.css\"",
+                &format!("href=\"/c/{current}/theme.css\""),
+            )
+        }
+    })
+    .await
 }
 
 /// A link from an old mail of a deleted customer (`key` is its address key). `None`: no customer was deleted with
@@ -787,7 +818,7 @@ pub(crate) fn gone_page() -> Response {
 /// Die Seite eines Newsletters; nicht öffentliche und unbekannte gibt es nicht.
 async fn newsletter_spa(State(a): St, uri: axum::http::Uri, Path(nl): Path<String>) -> Response {
     match oeffentlich(&a, crate::mailserver::MANDANT, &nl).await {
-        Ok(true) => first_signup_spa(State(a)).await,
+        Ok(true) => first_signup_spa(State(a), uri).await,
         Ok(false) => not_found(uri).await,
         Err(e) => failure("Newsletter lesen", e),
     }

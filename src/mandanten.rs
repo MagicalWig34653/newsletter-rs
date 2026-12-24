@@ -51,6 +51,10 @@ pub struct Mandant {
     pub logo_media_id: Option<u64>,
     /// The medium shown in the browser tab and on the home screen (see [`crate::reader_symbol`]).
     pub symbol_media_id: Option<u64>,
+    /// Own title, description and image of the link preview (see [`crate::link_preview`]).
+    pub share_title: Option<String>,
+    pub share_description: Option<String>,
+    pub share_media_id: Option<u64>,
     /// Deactivated since then (see [`crate::customer_lifecycle`]).
     pub archived_at: Option<chrono::NaiveDateTime>,
     pub archived_by: Option<String>,
@@ -62,6 +66,7 @@ macro_rules! select_mandant {
             "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
             "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, signup_page, ",
             "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, symbol_media_id, ",
+            "share_title, share_description, share_media_id, ",
             "archived_at, archived_by FROM mandanten ",
             $rest
         )
@@ -188,6 +193,10 @@ pub struct Angaben {
     pub logo_media_id: Option<String>,
     /// Id of a medium; empty returns to the neutral mark.
     pub symbol_media_id: Option<String>,
+    /// Link preview; empty goes back to name and logo.
+    pub share_title: Option<String>,
+    pub share_description: Option<String>,
+    pub share_media_id: Option<String>,
 }
 
 /// Contact details of a newsletter as readers see them; only what is filled in.
@@ -259,6 +268,31 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
             if !v.is_empty() && v.parse::<u64>().is_err() {
                 return Err(format!("{label}: bitte ein Bild aus „Medien“ wählen."));
             }
+        }
+    }
+    for (value, label, max) in [
+        (
+            &mut a.share_title,
+            "Titel der Link-Vorschau",
+            crate::link_preview::MAX_TITLE,
+        ),
+        (
+            &mut a.share_description,
+            "Beschreibung der Link-Vorschau",
+            crate::link_preview::MAX_DESCRIPTION,
+        ),
+    ] {
+        if let Some(v) = value {
+            *v = v.split_whitespace().collect::<Vec<_>>().join(" ");
+            if v.chars().count() > max {
+                return Err(format!("{label}: höchstens {max} Zeichen."));
+            }
+        }
+    }
+    if let Some(v) = &mut a.share_media_id {
+        *v = v.trim().to_string();
+        if !v.is_empty() && v.parse::<u64>().is_err() {
+            return Err("Bild der Link-Vorschau: bitte ein Bild aus „Medien“ wählen.".into());
         }
     }
     Ok(())
@@ -727,7 +761,7 @@ pub async fn angaben_setzen_via(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 18] = [
+    let spalten: [(&str, &str, Option<String>); 21] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
         ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
         ("einleitung", "Einleitung", a.einleitung.clone()),
@@ -765,11 +799,26 @@ pub async fn angaben_setzen_via(
             a.contact_website.clone(),
         ),
         ("logo_media_id", "Logo", a.logo_media_id.clone()),
+        ("share_title", "Link-Vorschau: Titel", a.share_title.clone()),
+        (
+            "share_description",
+            "Link-Vorschau: Beschreibung",
+            a.share_description.clone(),
+        ),
+        (
+            "share_media_id",
+            "Link-Vorschau: Bild",
+            a.share_media_id.clone(),
+        ),
         ("symbol_media_id", "Symbol", a.symbol_media_id.clone()),
     ];
-    // Only an image of this newsletter's own "Medien".
-    for (value, label) in [(&a.logo_media_id, "Logo"), (&a.symbol_media_id, "Symbol")] {
-        let Some(id) = value.as_deref().filter(|v| !v.is_empty()) else {
+    // Only images of this newsletter's own "Medien".
+    for (id, label) in [
+        (a.logo_media_id.as_deref(), "Logo"),
+        (a.share_media_id.as_deref(), "Bild der Link-Vorschau"),
+        (a.symbol_media_id.as_deref(), "Symbol"),
+    ] {
+        let Some(id) = id.filter(|v| !v.is_empty()) else {
             continue;
         };
         let own: Option<u64> =

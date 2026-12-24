@@ -29,6 +29,8 @@ export type MediumDetail = Medium & {
   logo?: boolean;
   /** It is the symbol of the reader pages. */
   symbol?: boolean;
+  /** It is the image of the link preview. */
+  link_preview?: boolean;
   in_sent: boolean;
   own_address: boolean;
   can_edit: boolean;

@@ -47,6 +47,8 @@ const HINTS = {
   'contact-filled': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Die Kontaktdaten sind ausgefüllt, alle Felder freiwillig.',
   'contact-saved': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Nach „Speichern“ steht über dem Knopf „Gespeichert.“.',
   'logo-chosen': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Das Logo aus „Medien“ ist gewählt und darunter zu sehen; die Wahl bleibt nach dem Neuladen.',
+  'share-default': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Ohne eigene Angaben zeigt ein geteilter Link Name und Logo.',
+  'share-own': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Titel, Beschreibung und Bild selbst gewählt; rechts die Vorschau.',
   'settings-link': 'Hier prüfen: Beim Schalter „Bestätigungs-Mail“ in den Einstellungen führt ein Verweis zum Text der Mail.',
   'confirm-off': 'Hier prüfen: Ist die Bestätigungs-Mail in den Einstellungen aus, sagt der Editor, dass die Mail gerade nicht rausgeht.',
   'list-confirm-off': 'Hier prüfen: In der Liste steht bei beiden Mails „geht gerade nicht raus“.',
@@ -118,6 +120,8 @@ async function shoot(p, name, { foreign = false, show = null, mark = null, prepa
         const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         for (let n = w.nextNode(); n; n = w.nextNode()) {
           n.textContent = n.textContent.replace(/https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/g, 'https://newsletter.example.test');
+          // The link preview names the host alone.
+          if (n.textContent === 'localhost') n.textContent = 'newsletter.example.test';
         }
       }).catch(() => {});
       const open = await dialog(p).isVisible();
@@ -281,6 +285,34 @@ assert.equal(await field('Website').inputValue(), 'https://praxis.example.test')
 assert.notEqual(await p.locator('#logo-image').inputValue(), '', 'logo choice not kept');
 const logoSection = p.locator('section[aria-labelledby="logo"]');
 await shoot(p, 'logo-chosen', { show: logoSection, mark: logoSection });
+// ---------------------------------------------------------------- link preview: defaults, live while typing, saved
+const shareSection = p.locator('section[aria-labelledby="share"]');
+const sharePreview = shareSection.getByTestId('link-preview');
+const previewTitle = sharePreview.getByTestId('link-preview-title');
+const newsletterName = await previewTitle.innerText();
+assert.equal(await sharePreview.getByTestId('link-preview-description').count(), 0, 'a description without an own one');
+assert.match(await sharePreview.locator('img').getAttribute('src'), /\/logo-beispiel\.(jpg|png)$/);
+await shoot(p, 'share-default', { show: shareSection, mark: shareSection });
+const bannerPage = await newPage();
+await bannerPage.setViewportSize({ width: 1200, height: 630 });
+await bannerPage.setContent('<body style="margin:0;height:630px;display:flex;flex-direction:column;justify-content:center;padding-left:90px;background:linear-gradient(120deg,#0054a3,#3b8ad8);color:#fff;font-family:Arial"><div style="font-size:84px;font-weight:bold">Beispielpraxis</div><div style="font-size:46px;margin-top:20px">Neues aus unserer Praxis</div></body>');
+await adminPost('media', { filename: 'titelbild.png', data: (await bannerPage.screenshot()).toString('base64'), alt_text: 'Titelbild Beispielpraxis' });
+await bannerPage.context().close();
+await p.reload();
+await field('Titel').fill('Neues aus der Beispielpraxis');
+await field('Beschreibung').fill('Termine, Öffnungszeiten und Tipps, etwa einmal im Monat per E-Mail.');
+await p.locator('#share-image').selectOption({ label: await p.locator('#share-image option', { hasText: 'titelbild' }).innerText() });
+assert.equal(await previewTitle.innerText(), 'Neues aus der Beispielpraxis');
+assert.match(await sharePreview.locator('img').getAttribute('src'), /titelbild/);
+await saveSettings.click();
+await p.getByText('Gespeichert.').waitFor();
+await p.reload();
+assert.equal(await field('Titel').inputValue(), 'Neues aus der Beispielpraxis');
+assert.notEqual(newsletterName, 'Neues aus der Beispielpraxis');
+const signupHtml = await (await p.request.get(`${BASE}/subscribe`)).text();
+assert.match(signupHtml, /property="og:title" content="Neues aus der Beispielpraxis"/);
+assert.match(signupHtml, /property="og:image" content="[^"]+\/titelbild\.jpg"/);
+await shoot(p, 'share-own', { show: shareSection, mark: shareSection });
 // The switch „Bestätigungs-Mail“ leads to the text of the mail.
 const mailLink = p.getByRole('link', { name: 'Text der Bestätigungs-Mail bearbeiten' });
 await shoot(p, 'settings-link', { show: mailLink });

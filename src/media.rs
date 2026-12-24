@@ -510,11 +510,17 @@ pub struct Uses {
     pub logo: bool,
     /// It is the symbol of the reader pages.
     pub symbol: bool,
+    /// It is the image of the link preview.
+    pub link_preview: bool,
 }
 
 impl Uses {
     pub fn is_empty(&self) -> bool {
-        self.used_in.is_empty() && self.hidden == 0 && !self.logo && !self.symbol
+        self.used_in.is_empty()
+            && self.hidden == 0
+            && !self.logo
+            && !self.symbol
+            && !self.link_preview
     }
 
     /// „A“, „B“ und 2 weitere Newsletter
@@ -533,6 +539,9 @@ impl Uses {
         }
         if self.symbol {
             names.push("das Symbol der Leserseiten".into());
+        }
+        if self.link_preview {
+            names.push("das Bild der Link-Vorschau".into());
         }
         names.join(", ")
     }
@@ -774,9 +783,17 @@ impl Store {
         .bind(token)
         .fetch_one(self.pool())
         .await?;
+        let preview: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM mandanten n JOIN media m ON m.id = n.share_media_id WHERE n.id = ? AND m.token = ?",
+        )
+        .bind(self.mandant())
+        .bind(token)
+        .fetch_one(self.pool())
+        .await?;
         let mut uses = Uses {
             logo: logo > 0,
             symbol: symbol > 0,
+            link_preview: preview > 0,
             ..Uses::default()
         };
         for (id, subject, status, finished, visible) in rows {
