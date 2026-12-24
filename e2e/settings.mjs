@@ -205,6 +205,7 @@ await button('Speichern').click();
 await saved().waitFor();
 await p.waitForFunction(() => document.title.includes('Praxis-Post'));
 await p.locator('aside img[src^="/admin/branding/logo"]').first().waitFor();
+await p.locator('aside').getByText('Praxis-Post').first().waitFor();
 await images('admin-look', 'Name und Farbe der Verwaltung, links im Menü sofort sichtbar.');
 const visitor = await newPage();
 await visitor.goto(`${BASE}/admin`);

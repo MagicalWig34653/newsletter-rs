@@ -62,7 +62,7 @@
   // kein Name, dann steht dort nur „Newsletter“.
   const name = $derived.by(() => {
     const s = app.sitzung;
-    if (!s || (s.mandanten.length < 2 && s.mandant.name === 'Standard')) return 'Newsletter';
+    if (!s || (s.mandanten.length < 2 && s.mandant.name === 'Standard')) return brand.name ?? 'Newsletter';
     return s.mandant.name;
   });
   // Der Umschalter sortiert nach den Gruppen, die der Betreiber angelegt hat; ohne Gruppe stehen sie oben.
@@ -183,7 +183,7 @@
         <img class="size-9 shrink-0 rounded-lg" src={logoSrc()} alt="" width="36" height="36" />
         <span class="min-w-0 leading-tight {collapsed ? 'sr-only' : ''}">
           <strong class="block truncate text-[15px] tracking-tight">{name}</strong>
-          {#if name !== 'Newsletter'}<span class="block text-xs text-muted-foreground">Newsletter</span>{/if}
+          {#if name !== (brand.name ?? 'Newsletter')}<span class="block text-xs text-muted-foreground">{brand.name ?? 'Newsletter'}</span>{/if}
         </span>
       </a>
     {/snippet}
