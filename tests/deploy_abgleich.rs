@@ -234,6 +234,25 @@ fn pruefe_durchgereicht(was: &str, env: &Namen, ausnahmen: Ausnahmen) {
     abgleich(was, &soll, &ist, ausnahmen);
 }
 
+/// The Turnstile keys belong to each form (page "Formulare") and are named as in Cloudflare (card 0093463C): no text
+/// for operators may call it "Turnstile-Geheimnis" or send people to the settings for it.
+#[test]
+fn turnstile_keys_are_named_as_in_cloudflare() {
+    for path in [
+        "README.md",
+        "docs/BETRIEB.md",
+        "docs/deploy-anleitung.md",
+        "deploy/swarm/config-help.tsv",
+        "sdk/php/README.md",
+    ] {
+        let text = lies(path);
+        assert!(
+            !text.contains("Turnstile-Geheimnis"),
+            "{path} still says Turnstile-Geheimnis"
+        );
+    }
+}
+
 #[test]
 fn compose_reicht_jede_einstellung_bis_auf_begruendete_ausnahmen_durch() {
     pruefe_durchgereicht(

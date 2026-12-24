@@ -12,6 +12,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - **Im Assistenten:** `freigeben` mit `send_at`, dazu `send_reschedule` und `send_cancel`.
 - **Rückweg:** Eine ältere Version verschickt Geplantes weiter zur gewählten Zeit, zeigt die Zeit aber nicht an.
 
+### Turnstile
+- README, Deploy-Anleitung und die Hilfe im Einrichtungsskript nennen Site Key und Secret Key wie Cloudflare und
+  verweisen auf das Formular statt auf die Einstellungen.
+
 ### Schutz vor Bots
 - Neue Seite „Schutz vor Bots“: je Eingang, wie er geschützt ist, was angenommen und warum abgewiesen wurde. Die Karte
   dazu in den Einstellungen entfällt.
