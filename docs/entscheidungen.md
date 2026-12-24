@@ -4004,3 +4004,7 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   (eine hervorgehobene Aktion je Ansicht); ein Browsertest in `e2e/layout.mjs` hält das fest.
 - **Entscheidung:** Editor-Werkzeugleiste (32 px) und Seitenmenü (40 px) bleiben unter 44 px. **Grund:** Sie haben
   eigene Karten (7A0B5C05, BDCDE5EA, BB05585F); die Prüfung nennt sie nur.
+- **Entscheidung:** „Versände vergleichen“ zeigt nur die Balken mit Datum, Betreff und Zahlen, keine Tabelle mehr.
+  **Grund:** Sie wiederholte jede Zahl und brach am Handy Wörter auseinander (24.12.2026, Abnahme).
+- **Entscheidung:** Die Einbau-Anleitung eines Formulars hat zwei Teile: Schritte für alle, darunter zugeklappt „Für die
+  Webentwicklung“ (Klassen, Schlüssel). Über MCP kommt beides als ein Text. **Grund:** Laien verstanden den Block nicht.

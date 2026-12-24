@@ -70,9 +70,10 @@ Inhalt auf allen drei Größen, hell und dunkel, voll und mit Ladefehler; Vorlag
 
 Zweite Session, nicht die bauende. Stand: 1.0.0-Zweig; lokale Testdaten (`example.test`, Mailpit) in der CI.
 Je Seite Handy (390 × 844), Tablet (820 × 1180) und Rechner (1440 × 900), hell und dunkel, voll; dazu leer (vor den
-Testdaten), ladend und Ladefehler. Die Prüfbilder entstanden in einmaligen CI-Läufen, die zugleich Schrift unter 11 px,
-Kontrast, Zielgrößen und unbenannte Elemente maßen; die Release-Bilder erzeugt `make release-images`.
-Dazu die Anlegen- und Bearbeiten-Dialoge am Handy. Nicht geprüft: Zustand „ohne Recht“, Warndialoge, Leserseiten, echte Geräte.
+Testdaten), ladend und Ladefehler. Alle Prüfbilder stammen aus einem Lauf von `make release-images` (in der CI) auf dem ausgelieferten Code: jede Seite,
+die Dialoge und Reiter im Fenster des Geräts, das geöffnete Menü, leer, ladend und Ladefehler. Der Browsertest
+`e2e/layout.mjs` misst zugleich Zielgrößen, Ladefehler und Dialogknöpfe.
+Nicht geprüft: Zustand „ohne Recht“, Warndialoge, Leserseiten, echte Geräte.
 
 ### Seiten
 
@@ -85,7 +86,7 @@ Dazu die Anlegen- und Bearbeiten-Dialoge am Handy. Nicht geprüft: Zustand „oh
 | Formulare | ja | ja | ja | ja | in jeder Zeile ein oranger Knopf: behoben |
 | Import | ja | ja | ja | ja | „Einzelne CSV-Dateien wählen“ 20 px hoch: behoben |
 | Entwürfe | ja | ja | ja | ja | ohne Befund |
-| Neuer Entwurf | ja | ja | ja | ja | zwei Hauptknöpfe: behoben; Tag-Liste vor dem Editor bleibt (siehe offen) |
+| Neuer Entwurf | ja | ja | ja | ja | zwei Hauptknöpfe: behoben |
 | Entwurf | ja | ja | ja | ja | Ladefehler ohne Überschrift: behoben |
 | Versände | ja | ja | ja | ja | ohne Befund |
 | Ein Versand | ja | ja | ja | ja | Ladefehler ohne Überschrift; Zurück-Link: behoben |
@@ -110,25 +111,36 @@ Dazu die Anlegen- und Bearbeiten-Dialoge am Handy. Nicht geprüft: Zustand „oh
 | Einrichtung (erster Passkey) | ja | ja | ja | ja | Schrift 10 px: behoben |
 | Anmeldung | ja | ja | ja | ja | Schrift 10 px: behoben |
 | Assistent: verbinden und anmelden | ja | ja | ja | ja | ohne Befund |
+| Dialog „Neues Formular“, „Formular bearbeiten“ | ja | ja | ja | ja | Abbrechen und Anlegen erst nach Scrollen erreichbar: behoben, Fußzeile steht fest; „Löschen“ am Handy abgesetzt |
+| Dialog „Code für ein Formular“ | ja | ja | ja | ja | ein Techniktext am Stück: behoben (vier Schritte, Technik zugeklappt) |
+| Dialog „Absender anlegen“, „Absender bearbeiten“ | ja | ja | ja | ja | ohne Befund |
+| Dialog „Mailserver anlegen“, „Mailserver bearbeiten“ | ja | ja | ja | ja | ohne Befund |
+| Dialog „Person anlegen“ | ja | ja | ja | ja | ohne Befund |
+| Schutz vor Bots: Reiter Formulare, Empfindlichkeit, Adressen | ja | ja | ja | ja | ohne Befund |
+| Versände vergleichen | ja | ja | ja | ja | am Handy unlesbare Tabelle mit denselben Zahlen: entfernt; Betreffzeilen brechen um |
+| Aussehen der Verwaltung: Ladefehler | ja | ja | ja | ja | Fehler verschluckt, leere Felder speicherbar: behoben |
+| Passwort vergessen, Passwort einrichten | ja | ja | ja | ja | Textlink mit kleinem Ziel: behoben |
 
-### Offen
+### Offen (Schönheitsfehler, nicht geändert)
 
-- „Neuer Entwurf“ (Handy, Tablet): Die Tag-Liste steht vor dem Editor. Zuklappen wäre ein Umbau am Editor.
 - Editor-Werkzeugleiste 32 px und Menüeinträge 40 px: über dem Mindestmaß, unter den empfohlenen 44 px.
-- Textlinks in Zeilen (16–25 px, z. B. „Im Protokoll ansehen“, „Passwort vergessen?“).
+- Gewählte Karte mit orangem Rand (Formulare, Absender).
+- Einstellungen am Handy: Überschrift der Seite und der Karte lauten gleich.
+- Zwei Schreibweisen des Zurück-Links; „Als CSV“ im Protokoll ist eckig.
+- Tag-Knöpfe stehen untereinander; beim Laden fehlt der Hauptknopf.
 
 ### HIG-Prüfung H1–H58
 
 | Nr. | Ergebnis | Anmerkung |
 |---|---|---|
-| H1 | erfüllt, eine Ausnahme | Neuer Entwurf am Handy: Tag-Liste vor dem Editor (offen) |
-| H2 | erfüllt | Handy, Tablet, Rechner; Querformat am Handy nicht geprüft |
+| H1 | erfüllt |  |
+| H2 | erfüllt | Handy, Tablet, Rechner; Dialogknöpfe fest unten; Querformat am Handy nicht geprüft |
 | H3 | nicht prüfbar | kein echtes Gerät |
 | H4 | erfüllt | untere Leiste mit vier Zielen |
 | H5 | erfüllt | mehrspaltig auf dem Tablet |
 | H6 | erfüllt | Seitenleiste, Spalten; Kürzel im Editor |
 | H7 | erfüllt |  |
-| H8 | erfüllt | angeschnittene Karten zeigen den Rest |
+| H8 | erfüllt | angeschnittene Karten zeigen den Rest; Versandvergleich ohne Scrollfläche in der Scrollfläche am Handy |
 | H9 | erfüllt | hell und dunkel angesehen |
 | H10 | Abweichung | eigener Eintrag „Darstellung“, Folgt ohne Wahl dem System; Bestand, nicht geändert |
 | H11 | erfüllt | Farb-Tokens; Mailvorschau bleibt weiß (so kommt die Mail an) |
@@ -141,7 +153,7 @@ Dazu die Anlegen- und Bearbeiten-Dialoge am Handy. Nicht geprüft: Zustand „oh
 | H18 | nicht geprüft | 200 % Zoom nicht gefahren |
 | H19 | erfüllt | ein Symbolsatz; keine unbenannten Elemente gemessen |
 | H20 | erfüllt | SVG und doppelte Auflösung |
-| H21 | teilweise | Zurück-Links behoben; einzelne Textlinks in Zeilen bleiben unter 28 px (offen) |
+| H21 | erfüllt | Textlinks, Zurück-Links und Aufklapper mit größerer Trefferfläche; Browsertest misst 25 Seiten am Handy |
 | H22 | nicht geprüft | gedrückter Zustand ist auf Standbildern nicht zu sehen; Bausteine unverändert |
 | H23 | erfüllt | nach Behebung; Browsertest hält es fest |
 | H24 | erfüllt |  |
@@ -154,7 +166,7 @@ Dazu die Anlegen- und Bearbeiten-Dialoge am Handy. Nicht geprüft: Zustand „oh
 | H31 | erfüllt | untere Leiste nur Navigation |
 | H32 | erfüllt | zwei Ebenen, einklappbar, aktuelle Stelle markiert |
 | H33 | erfüllt | Menü am Handy scrollt (Karte BB05585F) |
-| H34 | erfüllt |  |
+| H34 | erfüllt | Versandvergleich: jede Zahl einmal |
 | H35 | erfüllt | „Teil der Adresse“ |
 | H36 | erfüllt | beschriftet, Zahlen daneben |
 | H37 | erfüllt | Anlegen- und Bearbeiten-Dialoge angesehen, Schließen oben rechts; Rückfrage beim Verwerfen nicht durchgespielt |
@@ -169,11 +181,11 @@ Dazu die Anlegen- und Bearbeiten-Dialoge am Handy. Nicht geprüft: Zustand „oh
 | H46 | erfüllt | Platzhalter auf allen Seiten |
 | H47 | erfüllt | Fortschritt beim Versand |
 | H48 | erfüllt | 60 Empfänger, 25 Tags, lange Betreffzeilen |
-| H49 | erfüllt | Meldung mit „Erneut versuchen“ |
+| H49 | erfüllt | Meldung mit „Erneut versuchen“, auch bei „Aussehen der Verwaltung“ |
 | H50 | erfüllt | Gründe an gesperrten Knöpfen |
 | H51 | nicht geprüft | Bewegung auf Standbildern nicht zu sehen |
 | H52 | erfüllt |  |
-| H53 | erfüllt | DNS-Begriffe sind erklärt |
+| H53 | erfüllt | DNS-Begriffe sind erklärt; Einbau des Formulars in Schritten, Fachwörter zugeklappt |
 | H54 | erfüllt |  |
 | H55 | erfüllt | Hinweise im Zusammenhang |
 | H56 | N/A | Verwaltung eines Betreibers, Konten legt die Verwaltung an |
