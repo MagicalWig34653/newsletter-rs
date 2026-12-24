@@ -33,7 +33,7 @@ export const BEREICHE: Bereich[] = [
   { id: 'server', pfad: '/server', titel: 'Server', beschreibung: 'Assistenten-Zugang, Foto-Quellen, Proxys', group: 'Verwaltung', recht: 'superadmin', icon: ServerCog },
   { id: 'protokoll', pfad: '/audit-log', titel: 'Protokoll', beschreibung: 'Wer wann was getan hat', group: 'Verwaltung', recht: 'benutzer.verwalten', icon: History },
   { id: 'bot-protection', pfad: '/bot-protection', titel: 'Schutz vor Bots', beschreibung: 'Formulare, Grenzen und abgewiesene Anmeldungen', group: 'Verwaltung', recht: 'einstellungen.lesen', icon: ShieldCheck },
-  { id: 'einstellungen', pfad: '/settings', titel: 'Einstellungen', beschreibung: 'Anmeldeseite und Versand', group: 'Verwaltung', recht: 'einstellungen.lesen', icon: Settings },
+  { id: 'einstellungen', pfad: '/settings', titel: 'Einstellungen', beschreibung: 'Branding, Anmeldung, Versand, Kontakt', group: 'Verwaltung', recht: 'einstellungen.lesen', icon: Settings },
 ];
 
 export function bereichZu(teil: string): Bereich | undefined {

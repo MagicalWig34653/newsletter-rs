@@ -252,10 +252,15 @@ await logoPage.setContent('<body style="margin:0;background:#0054a3;color:#fff;f
 await adminPost('media', { filename: 'logo-beispiel.png', data: (await logoPage.screenshot()).toString('base64'), alt_text: 'Logo Beispielpraxis' });
 await logoPage.context().close();
 await p.reload();
+const category = (name) => p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
 const contactCard = p.getByRole('heading', { name: 'Kontaktdaten', exact: true });
 const saveSettings = p.getByRole('button', { name: 'Speichern', exact: true }).first();
 const field = (name) => p.getByLabel(name, { exact: true });
+await category('Branding');
 await p.locator('#logo-image').selectOption({ label: await p.locator('#logo-image option', { hasText: 'logo-beispiel' }).innerText() });
+await saveSettings.click();
+await p.getByText('Gespeichert.').waitFor();
+await category('Kontakt und Rechtliches');
 await field('Name oder Einrichtung').fill('Beispielpraxis am Markt');
 await field('Straße und Hausnummer').fill('Musterstraße 12');
 await field('PLZ und Ort').fill('12345 Musterstadt');
@@ -284,8 +289,9 @@ await shoot(p, 'contact-saved', { show: p.getByText('Gespeichert.'), mark: p.get
 await p.reload();
 assert.equal(await field('Telefon').inputValue(), '+49 30 1234567');
 assert.equal(await field('Website').inputValue(), 'https://praxis.example.test');
+await category('Branding');
 assert.notEqual(await p.locator('#logo-image').inputValue(), '', 'logo choice not kept');
-const logoSection = p.locator('section[aria-labelledby="logo"]');
+const logoSection = p.locator('section[aria-labelledby="branding"]');
 await shoot(p, 'logo-chosen', { show: logoSection, mark: logoSection });
 // ---------------------------------------------------------------- link preview: defaults, live while typing, saved
 const shareSection = p.locator('section[aria-labelledby="share"]');
@@ -316,6 +322,7 @@ assert.match(signupHtml, /property="og:title" content="Neues aus der Beispielpra
 assert.match(signupHtml, /property="og:image" content="[^"]+\/titelbild\.jpg"/);
 await shoot(p, 'share-own', { show: shareSection, mark: shareSection });
 // The switch „Bestätigungs-Mail“ leads to the text of the mail.
+await category('Anmeldung');
 const mailLink = p.getByRole('link', { name: 'Text der Bestätigungs-Mail bearbeiten' });
 await shoot(p, 'settings-link', { show: mailLink });
 await mailLink.click();
@@ -681,6 +688,7 @@ await p.getByText(/Nach der Bestätigung geht keine Willkommens-Mail raus/).wait
 // ---------------------------------------------------------------- confirmation mail switched off in the settings
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
+await category('Anmeldung');
 const confirmSwitch = p.getByRole('switch', { name: 'Bestätigungs-Mail' });
 await confirmSwitch.click();
 await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
@@ -706,6 +714,7 @@ const BELOW = 'Fragen dazu beantwortet Ihnen gern unser Empfang.';
 const TITLE = IMAGES ? 'Neues aus der Praxis' : `Neues aus der Praxis ${run}`;
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
+await category('Anmeldung');
 assert.equal(await p.getByLabel('Einleitung').count(), 0, 'the old text fields are still in the settings');
 const editLink = p.getByRole('link', { name: 'Anmeldeseite bearbeiten' });
 await editLink.waitFor();

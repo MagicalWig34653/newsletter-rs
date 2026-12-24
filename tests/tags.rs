@@ -4720,7 +4720,7 @@ async fn pending_resubscribe_shows_as_waiting_mark() {
     )
     .await;
     let marks =
-        e.st.tag_marks(&[left], chrono::Utc::now() + Duration::minutes(17))
+        e.st.tag_marks(&[left], e.t() + Duration::minutes(17))
             .await
             .unwrap();
     assert_eq!(marks[&left][0]["state"], "waiting", "{marks:?}");

@@ -957,11 +957,11 @@ async fn kunden_thema_css(State(a): St, Path(kennung): Path<String>) -> Response
 }
 
 async fn farbe_css(a: &App, kennung: &str) -> Response {
-    let farbe = match a.kunde(kennung).await {
-        Ok(m) => m.farbe().to_string(),
+    let css = match a.kunde(kennung).await {
+        Ok(m) => crate::theme::reader_css(m.farbe(), m.font.as_deref()),
         Err(r) => return r,
     };
-    let mut r = crate::theme::css(&farbe).into_response();
+    let mut r = css.into_response();
     let h = r.headers_mut();
     h.insert(
         header::CONTENT_TYPE,
