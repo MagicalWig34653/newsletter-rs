@@ -63,6 +63,8 @@ mod newsletter_groups;
 mod people;
 #[path = "e2e_teile/reader_pages.rs"]
 mod reader_pages;
+#[path = "e2e_teile/reader_symbol.rs"]
+mod reader_symbol;
 #[path = "e2e_teile/recipient_tools.rs"]
 mod recipient_tools;
 #[path = "e2e_teile/removed_variables.rs"]
