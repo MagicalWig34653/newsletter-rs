@@ -331,7 +331,7 @@
         <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Logo, Kontaktdaten, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
       </form>
     {/if}
-    <SymbolCard value={String(d.eigene?.symbol_media_id ?? '')} choices={d.logo_choices ?? []} editable={!!d.eigene} prefix={d.symbol_prefix} name={d.kunde.name} saved={() => laden(true)} />
+    <SymbolCard value={String(d.eigene?.symbol_media_id ?? '')} choices={d.logo_choices ?? []} editable={!!d.eigene} prefix={d.symbol_prefix} saved={() => laden(true)} />
     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
     {#if app.darf('superadmin')}
       <section class="grid content-start gap-3 rounded-xl border p-5 lg:col-span-2" aria-labelledby="zuweisen">

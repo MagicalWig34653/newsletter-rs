@@ -3794,6 +3794,8 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   `/symbol-192.png`, `/symbol-512.png` und `/site.webmanifest`, auf der eigenen Domain an der Wurzel, auf der
   Systemadresse unter `/c/<kennung>/` (an der Wurzel für den ersten Newsletter).
 - **Entscheidung:** Ohne eigenes Bild: Anfangsbuchstabe auf der Akzentfarbe (angenommenes Konzept, Review 985D51EF).
+  Buchstabe und Name auf dem Home-Bildschirm kommen vom Absendernamen, den Leser auf den Seiten sehen, nicht vom
+  internen Namen des Newsletters (der erste heißt „Standard“); ohne Absender vom internen Namen.
   Er wird aus wenigen Strichen gezeichnet, ohne Schriftdatei und ohne neue Abhängigkeit.
 - **Entscheidung:** Die Verweise im Seitenkopf setzt eine Stelle für alle HTML-Antworten außer Verwaltung und
   Assistenten-Anmeldung (`reader_symbol::head_links`). **Grund:** Keine neue Leserseite kann das Symbol vergessen.

@@ -9,7 +9,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - **Einstellungen → „Symbol“**: Bild hochladen oder aus den Medien wählen; es erscheint im Browser-Tab und auf dem
   Home-Bildschirm, auf jeder eigenen Domain auch unter `/favicon.ico`. Auch der Assistent kann es setzen
   (`symbol_media_id`).
-- Ohne eigenes Bild steht dort der Anfangsbuchstabe des Newsletters auf seiner Akzentfarbe, nie das Zeichen der
+- Ohne eigenes Bild steht dort der Anfangsbuchstabe des Absendernamens auf der Akzentfarbe, nie das Zeichen der
   Verwaltung.
 
 ### Anmeldung, Abmeldung und Nachweis

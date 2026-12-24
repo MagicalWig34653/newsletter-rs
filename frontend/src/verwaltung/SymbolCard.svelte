@@ -12,7 +12,6 @@
     choices,
     editable,
     prefix,
-    name,
     saved,
   }: {
     /** Id of the chosen image, empty without one. */
@@ -21,7 +20,6 @@
     editable: boolean;
     /** Path the reader pages of this newsletter live below. */
     prefix: string;
-    name: string;
     saved: () => Promise<void>;
   } = $props();
 
@@ -71,7 +69,7 @@
     <figure class="m-0 grid gap-1.5">
       <div class="flex w-56 items-center gap-2 rounded-t-lg border border-b-0 bg-muted px-3 py-2">
         <img src={`${prefix}/favicon.ico?v=${version}`} alt="Symbol im Browser-Tab" class="size-4 shrink-0" />
-        <span class="truncate text-sm">{name}</span>
+        <span class="truncate text-sm">Anmeldung</span>
       </div>
       <figcaption class="text-xs text-muted-foreground">Im Browser-Tab</figcaption>
     </figure>

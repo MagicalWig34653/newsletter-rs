@@ -180,13 +180,12 @@ async fn rs_each_domain_serves_its_own_symbol() {
             manifest["icons"][1]["src"],
             format!("{prefix}/symbol-512.png")
         );
-        // The name readers see, not the internal one of the newsletter ("Standard" for the first).
-        let shown = if host == Some(VEREIN_HOST) || prefix.ends_with("beispielverein") {
-            "Beispielverein"
-        } else {
-            "Beispielpraxis"
-        };
-        assert_eq!(manifest["name"], shown, "{host:?} {prefix}");
+        // The name readers see on the signup page, not the internal one ("Standard" for the first).
+        let key = prefix.trim_start_matches("/c/");
+        let settings = page(&app, host, &format!("/api/settings?kunde={key}")).await;
+        let settings: Value = serde_json::from_str(&settings).unwrap();
+        assert_ne!(manifest["name"], "Standard", "{host:?} {prefix}");
+        assert_eq!(manifest["name"], settings["absender"], "{host:?} {prefix}");
     }
     assert_eq!(
         fetch(&app, Some("fremd.example.test"), "/favicon.ico")

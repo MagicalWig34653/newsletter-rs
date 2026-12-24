@@ -1,6 +1,6 @@
 //! Symbol of a newsletter on its reader pages (card F687B460): browser tab, `/favicon.ico` and home screen.
 //! Every newsletter has these files below its own path (`/c/<key>/…`, the first one at the root); on an address of
-//! its own they are at the root. Without a chosen image they show the first letter of its name on its accent colour.
+//! its own they are at the root. Without a chosen image they show the first letter of the sender name readers see, on its accent colour.
 //! The administration's icon (`/admin/icon/`) never appears here.
 
 use crate::link_address::CustomerHost;
@@ -57,8 +57,17 @@ async fn serve(a: &App, key: &str, file: &str, prefix: &str) -> Response {
         Err(r) if r.status() == axum::http::StatusCode::NOT_FOUND => None,
         Err(r) => return r,
     };
+    // The name readers see on the pages; the internal one only if there is no sender.
+    let name = match &newsletter {
+        Some(m) => Some(
+            Some(a.absender_name(m.id).await)
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| m.name.clone()),
+        ),
+        None => None,
+    };
     if file == "/site.webmanifest" {
-        return manifest(newsletter.as_ref(), prefix);
+        return manifest(name.as_deref().unwrap_or("Newsletter"), prefix);
     }
     let size = match file {
         "/favicon.ico" => 32,
@@ -72,7 +81,7 @@ async fn serve(a: &App, key: &str, file: &str, prefix: &str) -> Response {
         Some(m) => chosen_image(a, m).await,
         None => None,
     };
-    let letter = newsletter.as_ref().and_then(|m| initial(&m.name));
+    let letter = name.as_deref().and_then(initial);
     let accent = newsletter
         .as_ref()
         .map_or("#5f6670", Mandant::farbe)
@@ -122,8 +131,7 @@ fn file_response(mime: &'static str, data: Vec<u8>) -> Response {
     r
 }
 
-fn manifest(newsletter: Option<&Mandant>, prefix: &str) -> Response {
-    let name = newsletter.map_or("Newsletter", |m| m.name.as_str());
+fn manifest(name: &str, prefix: &str) -> Response {
     let icons: Vec<_> = [192, 512]
         .iter()
         .map(|s| {

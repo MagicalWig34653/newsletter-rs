@@ -39,12 +39,13 @@ const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 8);
 const card = () => p.getByRole('region', { name: 'Symbol' });
 async function images(name) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
-    await p.setViewportSize(viewport);
+    await p.setViewportSize({ ...viewport, height: 1100 });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await setScreenshotColorScheme(p, mode);
-      await card().scrollIntoViewIfNeeded();
+      // In the middle, so that the sticky header does not cover the heading.
+      await card().evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await card().screenshot({ path: `${IMAGES}/${name}-${device}-${mode}.png` });
     }
   }
