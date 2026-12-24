@@ -4,7 +4,7 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { setScreenshotColorScheme, mailJa, passkeyEinrichten } from '../scripts/browser-hilfen.mjs';
+import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, ADMIN_LINK, SYMBOL_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && ADMIN_LINK, 'environment incomplete');
@@ -38,16 +38,26 @@ const colourOf = (page, url) =>
 const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 8);
 
 const card = () => p.getByRole('region', { name: 'Symbol' });
+/** What a person checks on each picture. */
+const CAPTIONS = {
+  'settings-neutral': 'ohne eigenes Bild. Hier prüfen: Die Karte „Symbol“ sagt, dass sie sofort speichert, ohne „Speichern“.',
+  'settings-error': 'falsche Datei gewählt. Hier prüfen: Die Meldung unten in der Karte „Symbol“ nennt die erlaubten Formate.',
+  'settings-own': 'Bild gewählt. Hier prüfen: Die Vorschau zeigt das neue Symbol, darunter steht „Gespeichert“.',
+};
 async function images(name) {
-  for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
+  for (const [device, viewport, label] of [['desktop', DESKTOP, 'Rechner'], ['tablet', TABLET, 'Tablet'], ['phone', PHONE, 'Handy']]) {
     await p.setViewportSize({ ...viewport, height: 1100 });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     if (!IMAGES) continue;
-    for (const mode of ['light', 'dark']) {
+    for (const [mode, scheme] of [['light', 'hell'], ['dark', 'dunkel']]) {
       await setScreenshotColorScheme(p, mode);
-      // In the middle, so that the sticky header does not cover the heading.
+      // The whole window, so the picture shows on which page the card is.
       await card().evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      await card().screenshot({ path: `${IMAGES}/${name}-${device}-${mode}.png` });
+      // Both previews loaded: until then the home screen one still shows the old symbol.
+      await card().locator('img').evaluateAll((imgs) => Promise.all(imgs.map((i) => i.decode())));
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, {
+        voll: false, handy: device === 'phone', caption: `Seite „Einstellungen“ → „Branding“ (${label}, ${scheme}), ${CAPTIONS[name]}`,
+      });
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });
@@ -58,6 +68,8 @@ await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.goto(`${BASE}/admin/settings/branding`);
 await card().getByText('Ohne eigenes Bild steht dort der Anfangsbuchstabe').waitFor();
+// Card F687B460: a person sees before choosing that this saves at once, unlike the fields above "Speichern".
+await card().getByText('Wird beim Wählen sofort gespeichert').waitFor({ timeout: 5000 });
 await images('settings-neutral');
 
 // A file that is no image: said in words, and nothing changes.
@@ -86,6 +98,8 @@ await card().getByText('Gespeichert. Leser sehen das neue Symbol').waitFor();
 await card().getByRole('button', { name: 'Symbol entfernen' }).waitFor();
 const tab = card().getByRole('img', { name: 'Symbol im Browser-Tab' });
 assert.ok(near(await colourOf(p, await tab.getAttribute('src')), GREEN), 'preview does not show the upload');
+const home = card().getByRole('img', { name: 'Symbol auf dem Home-Bildschirm' });
+assert.ok(near(await colourOf(p, await home.getAttribute('src')), GREEN), 'home screen preview does not show the upload');
 await images('settings-own');
 
 // What a reader gets: the page names the files and they carry the uploaded image.
