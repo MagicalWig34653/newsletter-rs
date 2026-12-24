@@ -56,8 +56,9 @@ direkt im Mail-Programm.
   nur protokolliert. So verraten weder Antwortzeit noch Status, ob eine Adresse angemeldet ist.
 - **Oberfläche**: Svelte 5, Tailwind 4 und shadcn-svelte-Komponenten (bits-ui), als statische Seite ins
   Programm eingebettet. Deutsch in Sie-Form, hell und dunkel, ab 320 px bedienbar, Kontrast mindestens 4,5:1.
-  Name, Akzentfarbe und die Texte der Anmeldeseite kommen aus der Konfiguration; die Farbe wird für beide
-  Modi automatisch so angepasst, dass der Kontrast reicht.
+  Name und Akzentfarbe kommen aus der Konfiguration; die Farbe wird für beide Modi automatisch so angepasst,
+  dass der Kontrast reicht. Die Anmeldeseite wird wie die anderen Leserseiten unter „Mails an Leser“ gestaltet
+  (Texte und Bilder über und unter dem Formular; das Formular ist ein fester Baustein).
 - **Sicherheit**: strenge Content-Security-Policy ohne fremde Quellen, `nosniff`, `Referrer-Policy:
   no-referrer`, `Cache-Control: no-store` auf allen API-Antworten.
 - `GET /health` meldet, dass der Prozess lebt; `GET /ready` prüft Datenbank und Schema (`/healthz` ist ein Alias).
@@ -65,7 +66,7 @@ direkt im Mail-Programm.
 ## Mehrere Newsletter
 
 Eine Instanz verwaltet beliebig viele Newsletter. Jeder hat eigene Empfänger, Newsletter, Mailserver, Personen und
-Gruppen, eigene Texte und Akzentfarbe, eine eigene Anmeldeseite unter `/c/<kennung>/subscribe` und eine eigene
+Gruppen, eigene Akzentfarbe, eine eigene, selbst gestaltete Anmeldeseite unter `/c/<kennung>/subscribe` und eine eigene
 Website-Anbindung. Wer alle Newsletter verwaltet (die erste Person aus der Einrichtung), legt Newsletter unter „Newsletter“ an,
 wechselt in der Leiste zwischen ihnen und lädt je Newsletter die Verwalter ein. Der erste Newsletter ist der bisherige: seine
 Seiten bleiben unter `/subscribe`.
@@ -105,7 +106,7 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | POST | `/unsubscribe?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
 | GET | `/theme.css` | Farben aus der Konfiguration |
 | GET | `/c/{kennung}/subscribe`, `…/confirm`, `…/unsubscribe`, `…/theme.css` | dasselbe für weitere Newsletter |
-| GET | `/api/settings` | Absendername, Akzentfarbe, Texte der Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
+| GET | `/api/settings` | Absendername, Akzentfarbe, veröffentlichte Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
 | POST | `/api/subscribe` | Anmeldung (JSON); mit eingeschaltetem Anmeldeschutz zusätzlich `protection` (Antwort des Widgets) |
 | GET | `/protection/api.js` | Widget des Anmeldeschutzes (Torwache-Kern), auch unter der Domain eines Kunden |
 | POST | `/protection/v1/challenge`, `/protection/v1/solve` | Aufgabe holen und Lösung abgeben (vom Widget, CORS für eingetragene Websites) |
