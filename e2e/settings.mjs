@@ -134,7 +134,7 @@ await color.fill('#1f6f54');
 await warning.waitFor({ state: 'detached' });
 await p.getByLabel('Schrift', { exact: true }).selectOption({ label: 'Mit Serifen (Georgia)' });
 const group = (name) => p.getByRole('group', { name, exact: true });
-const picker = () => p.getByTestId('media-picker');
+const picker = () => p.locator('[data-testid="media-picker"][data-state="open"]');
 /** Picks an image of "Medien" for one field of the branding. */
 async function choose(name, file) {
   await group(name).getByRole('button', { name: /^(Bild wählen|Ändern)$/ }).click();

@@ -26,7 +26,7 @@ p.on('pageerror', (e) => errors.push(String(e)));
 const colourOf = (page, url) =>
   page.evaluate(async (u) => {
     const img = new Image();
-    img.src = `${u}${u.includes('?') ? '&' : '?'}t=${Math.random()}`;
+    img.src = u.startsWith('data:') ? u : `${u}${u.includes('?') ? '&' : '?'}t=${Math.random()}`;
     await img.decode();
     const c = document.createElement('canvas');
     c.width = img.naturalWidth;
@@ -39,7 +39,7 @@ const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 8);
 
 const card = () => p.getByRole('region', { name: 'Branding', exact: true });
 const field = () => p.getByRole('group', { name: 'Symbol (Browser-Tab und Home-Bildschirm)' });
-const picker = () => p.getByTestId('media-picker');
+const picker = () => p.locator('[data-testid="media-picker"][data-state="open"]');
 /** Opens the upload of "Medien" from the symbol field and hands it one file. */
 async function upload(file) {
   await field().getByRole('button', { name: /^(Bild wählen|Ändern)$/ }).click();
