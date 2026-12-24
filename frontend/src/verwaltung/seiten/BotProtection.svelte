@@ -278,7 +278,7 @@
 <div id="bot-panel" role="tabpanel" aria-labelledby="bot-tab-{tab}">
 
 {#if failed}
-  <Alert art="fehler">Die Seite lässt sich gerade nicht laden. <button type="button" class="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-4 active:opacity-60" onclick={load}>Erneut versuchen</button></Alert>
+  <Alert art="fehler">Die Seite lässt sich gerade nicht laden. <button type="button" class="-my-2 inline-block cursor-pointer py-2 underline underline-offset-4 active:opacity-60" onclick={load}>Erneut versuchen</button></Alert>
 {:else if !d}
   <div class="grid gap-4 lg:grid-cols-3" aria-busy="true" aria-label="Wird geladen">
     <div class="h-80 animate-pulse rounded-xl bg-muted lg:col-span-2"></div>
