@@ -17,7 +17,7 @@ Jede Frage lässt sich einzeln beantworten. Der Vorschlag steht zuerst.
 | A4. Eigenes Recht „Formular-HTML bearbeiten“? (Vorschlag der Karte) | **Ja.** Wer Formulare verwaltet, darf nicht automatisch HTML ändern, das auf Ihrer Website läuft. | Recht „Newsletter verwalten“ genügt: ein Recht weniger. |
 | A5. Ohne Prüfsumme im Schnipsel? (nicht in der Karte) | **Ja:** nur einmal neu einfügen. Folge: Wer unser Newsletter-System übernimmt, kann Code auf der Kunden-Website ausführen. | Mit Prüfsumme: Fremder Code läuft nicht, dafür heißt jede Änderung am Skript: alle Schnipsel neu einfügen. |
 | A6. Stil-Angaben im eigenen HTML nur aus fester Liste, kein `<style>`? (Einschränkung zu „HTML direkt bearbeitbar“) | **Ja.** Die Vorlage kann nichts auf Ihrer Seite überdecken; Gestaltung kommt aus dem CSS Ihrer Website (`nl-`Klassen). | Freie Stil-Angaben: mehr Freiheit, aber das Formular kann Teile der Seite verdecken. |
-| A7. Woher kommt das Skript? (Gegenüberstellung unten) | **B: vom Newsletter-System.** Zwei Zeilen, Korrekturen kommen ohne neues Einfügen an. | A: Skript bleibt im Schnipsel: nichts wird nachgeladen (A5 entfällt), aber jede Korrektur heißt alle Schnipsel neu einfügen. |
+| A7. Woher kommt das Skript? (Vergleich unten, beide Schnipsel auf Seite 2) | **B: vom Newsletter-System.** Zwei Zeilen, Korrekturen kommen ohne neues Einfügen an. | A: Skript bleibt im Schnipsel: nichts wird nachgeladen (A5 entfällt), aber jede Korrektur heißt alle Schnipsel neu einfügen. |
 
 ## Wo das Skript liegt: zwei Wege
 
@@ -28,6 +28,66 @@ Jede Frage lässt sich einzeln beantworten. Der Vorschlag steht zuerst.
 | Zwischenspeicher im Browser | Spielt keine Rolle, das Skript ist Teil der Seite. | Skript höchstens 1 Stunde, dann fragt der Browser nach. Vorlage und Texte fragt das Skript bei jedem Aufruf nach, Änderungen erscheinen sofort. |
 | Freigaberegeln der Website (CSP) | Skript im Seitencode muss erlaubt sein, dazu Verbindungen zum Newsletter-System. | Skripte und Verbindungen vom Newsletter-System müssen erlaubt sein, Skript im Seitencode nicht. |
 | Neue Version | Nur durch neues Einfügen; alte Schnipsel behalten ihre Fehler. | `/embed/v1.js` wird an Ort und Stelle verbessert. Unverträgliche Änderungen bekommen `/embed/v2.js`, v1 bleibt. |
+
+### Die beiden Schnipsel im Vergleich
+
+Beide zeigen dasselbe Formular. Entwurf zum Ansehen, noch nicht gebaut und nicht ausgeführt. Die Bot-Prüfung ist
+der Übersicht halber weggelassen.
+
+**Weg A: Das Skript bleibt im Schnipsel.** Die Kennung steht nur in `action`, das Skript sucht seine Formulare
+selbst und richtet jedes genau einmal ein.
+
+```html
+<form class="nl-form" method="post" action="https://news.example.test/api/ways/7Qk2m9Xc">
+  <input class="nl-email" type="email" name="email" required>
+  <label class="nl-consent"><input type="checkbox" name="consent" required>
+    Ja, ich möchte den Newsletter erhalten. Ich kann mich jederzeit abmelden.</label>
+  <button class="nl-submit" type="submit">Eintragen</button>
+  <div class="nl-status" role="status"></div>
+</form>
+<script>
+(() => {
+  const setUp = () => document.querySelectorAll('form.nl-form[action*="/api/ways/"]').forEach((form) => {
+    if (form.dataset.nlReady) return;
+    form.dataset.nlReady = "1";
+    const status = form.querySelector(".nl-status");
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const consent = form.elements.consent;
+      const response = await fetch(form.action, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({ email: form.elements.email.value, consent: consent.checked,
+          consent_text: consent.parentNode.textContent.trim() }),
+      }).catch(() => null);
+      status.textContent = response && response.ok
+        ? "Danke! Bitte schauen Sie in Ihr Postfach."
+        : "Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.";
+      if (response && response.ok) form.reset();
+    });
+  });
+  setUp();
+  document.addEventListener("DOMContentLoaded", setUp);
+})();
+</script>
+```
+
+**Weg B: Das Skript kommt vom Server (Vorschlag).** Bei „Felder auf der Website“ bleibt das Formular wie oben, statt
+des ganzen Skripts steht dort nur:
+
+```html
+<script src="https://news.example.test/embed/v1.js" async></script>
+```
+
+Bei „Felder aus dem Newslettersystem“ ist der ganze Schnipsel:
+
+```html
+<div data-newsletter-form="7Qk2m9Xc" style="min-height:22rem">
+  <a href="https://news.example.test/subscribe">Zum Newsletter anmelden</a></div>
+<script src="https://news.example.test/embed/v1.js" async></script>
+```
+
+„Felder aus dem Newslettersystem“ gibt es nur mit Weg B.
 
 ## So funktioniert es
 
