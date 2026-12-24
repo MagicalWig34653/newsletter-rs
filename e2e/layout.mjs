@@ -731,6 +731,7 @@ if (!LAYOUT_REPORT_ONLY) {
     });
     check(reach, `the back link on ${path} is lower than 28 px for a finger`);
   }
+  assert.deepEqual(findings, [], 'HIG findings');
   await touch.close();
 }
 
