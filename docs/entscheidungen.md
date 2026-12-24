@@ -3996,3 +3996,11 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   versehentlich veröffentlicht werden.
 - **Entscheidung:** Die Oberfläche bekommt dafür keine Anzeige der Versionsnummer. **Grund:** Sie zeigt bisher keine,
   und das Release soll nur die vorhandenen Stellen auf 1.0.0 bringen.
+
+## 2026-12-24 – HIG-Prüfung der Laborglas-Seiten (Karte 84A94CEE)
+
+- **Entscheidung:** Je Seite höchstens ein orangefarbener Hauptknopf; Knöpfe in Listenzeilen („Einbau und Test“,
+  „DNS-Einträge“) und „Überschrift und Text“ im leeren Editor sind ruhig. **Grund:** Farbregel von Laborglas und HIG
+  (eine hervorgehobene Aktion je Ansicht); ein Browsertest in `e2e/layout.mjs` hält das fest.
+- **Entscheidung:** Editor-Werkzeugleiste (32 px) und Seitenmenü (40 px) bleiben unter 44 px. **Grund:** Sie haben
+  eigene Karten (7A0B5C05, BDCDE5EA, BB05585F); die Prüfung nennt sie nur.

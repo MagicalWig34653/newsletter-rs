@@ -76,7 +76,9 @@ const still = (page) => page.waitForLoadState('networkidle', { timeout: 2000 }).
 async function record(page, device, name, modes = ['light', 'dark']) {
   const phone = device !== 'laptop';
   for (const mode of modes) {
-    await setScreenshotColorScheme(page, mode);
+    // The assistant sign-in is rendered by the server: it follows the media query alone and never gets the class.
+    if (page.url().includes('/oauth/')) await page.emulateMedia({ colorScheme: mode });
+    else await setScreenshotColorScheme(page, mode);
     // Phone and tablet pictures show the whole page, the laptop one what the screen shows.
     await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: phone, handy: phone });
     if (phone) await page.setViewportSize(DEVICES[device].viewport);
