@@ -31,6 +31,7 @@ function assistant(name, args) {
 }
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
+const TABLET = { width: 820, height: 1180 };
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const browser = await chromium.launch();
@@ -91,7 +92,7 @@ const CAPTIONS = Object.fromEntries(Object.entries({
  *  The public signup page follows the media query directly, only the admin area switches a class. */
 async function images(page, name, at, publicPage = false, { caption = CAPTIONS[name], prepare } = {}) {
   assert.ok(caption, `${name}: every picture says what to check`);
-  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
     await page.setViewportSize(viewport);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     if (!IMAGES) continue;
@@ -104,6 +105,14 @@ async function images(page, name, at, publicPage = false, { caption = CAPTIONS[n
     }
   }
   await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize(DESKTOP);
+}
+
+/** A control on a phone is at least 28 px high (Apple's smallest hit target). */
+async function assertTouchable(page, control) {
+  await page.setViewportSize(PHONE);
+  const { height } = await control.boundingBox();
+  assert.ok(height >= 28, `${await control.innerText()}: hit area only ${height} px high`);
   await page.setViewportSize(DESKTOP);
 }
 
@@ -449,6 +458,7 @@ await reasons.getByText('Ohne gelöste Aufgabe abgeschickt').waitFor();
 await admin.getByText('Zahlen je Tag').click();
 await admin.getByRole('table').waitFor();
 await images(admin, 'statistics', null);
+await assertTouchable(admin, admin.locator('summary').filter({ hasText: 'Zahlen je Tag' }));
 
 // ---------------------------------------------------------------- Sensitivity and exceptions are saved
 await tab('Empfindlichkeit').click();
@@ -568,6 +578,7 @@ await images(admin, 'loading', null);
 finish();
 await admin.getByText('Die Seite lässt sich gerade nicht laden.').waitFor();
 await images(admin, 'load-error', null);
+await assertTouchable(admin, admin.getByRole('button', { name: 'Erneut versuchen' }));
 await admin.unroute(settings);
 await admin.getByRole('button', { name: 'Erneut versuchen' }).click();
 await entry('system').waitFor();
