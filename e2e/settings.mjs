@@ -168,6 +168,7 @@ await until('no logo in the preview', async () => (await framed.evaluate((i) => 
 const light = await framed.evaluate((i) => i.currentSrc);
 await preview.getByRole('checkbox', { name: 'Dunkles Gerät' }).check();
 await until('the dark logo appears in no preview', async () => (await framed.evaluate((i) => i.currentSrc)) !== light);
+await until('the preview page stays light', async () => (await style(frame.locator('body'), 'backgroundColor')) !== 'rgb(255, 255, 255)');
 await images('branding-preview-dark', '„Dunkles Gerät“ in der Vorschau zeigt das Logo für dunklen Hintergrund.');
 await preview.getByRole('checkbox', { name: 'Dunkles Gerät' }).uncheck();
 // Tabs with arrow keys.

@@ -44,7 +44,7 @@
         <button type="button" role="tab" aria-selected={tab === id} tabindex={tab === id ? 0 : -1} class="min-h-9 rounded-md px-3 text-sm aria-selected:bg-muted aria-selected:font-medium pointer-coarse:min-h-11" onclick={() => (tab = id)}>{label}</button>
       {/each}
     </div>
-    {#if tab === 'page'}
+    {#if tab !== 'tab'}
       <label class="flex min-h-9 items-center gap-2 text-sm">
         <input type="checkbox" checked={scheme === 'dark'} onchange={(e) => (scheme = e.currentTarget.checked ? 'dark' : 'light')} />
         Dunkles Gerät

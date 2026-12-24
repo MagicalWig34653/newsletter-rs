@@ -36,6 +36,37 @@
   const frameWidth = $derived(width === 'phone' ? 390 : 1024);
   const scale = $derived(room > 0 ? Math.min(1, room / frameWidth) : 1);
 
+  // A frame cannot be given a color scheme of its own, so with `scheme` the page's rules for dark devices are switched
+  // on or off in the preview.
+  let shownDoc: Document | undefined;
+  const original = new WeakMap<object, string>();
+  function paint(doc: Document) {
+    if (!scheme) return;
+    const media = (key: object, text: string, set: (value: string) => void) => {
+      const first = original.get(key) ?? text;
+      if (!first.includes('prefers-color-scheme: dark')) return;
+      original.set(key, first);
+      const wanted = scheme === 'dark' ? first.replaceAll('prefers-color-scheme: dark', 'min-width: 0px') : 'not all';
+      if (text !== wanted) set(wanted);
+    };
+    const walk = (rules: CSSRuleList) => {
+      for (const rule of Array.from(rules)) {
+        // The rule classes are those of the frame's window, so look at the shape, not at `instanceof`.
+        const r = rule as CSSRule & { media?: MediaList; cssRules?: CSSRuleList; styleSheet?: CSSStyleSheet };
+        if (r.media && !r.styleSheet) media(r, r.media.mediaText, (v) => (r.media!.mediaText = v));
+        if (r.styleSheet) walk(r.styleSheet.cssRules);
+        else if (r.cssRules) walk(r.cssRules);
+      }
+    };
+    for (const sheet of Array.from(doc.styleSheets)) walk(sheet.cssRules);
+    for (const source of Array.from(doc.querySelectorAll('source[media]'))) media(source, source.getAttribute('media')!, (v) => source.setAttribute('media', v));
+    doc.documentElement.style.colorScheme = scheme;
+  }
+  $effect(() => {
+    void scheme;
+    if (shownDoc) paint(shownDoc);
+  });
+
   /** The preview runs on the program's own address, so its height can be read and followed when it changes. */
   function onLoad(e: Event) {
     observer?.disconnect();
@@ -46,7 +77,9 @@
     // The reader page fills at least the window; what counts is its card plus the space below it.
     const main = doc.querySelector('main');
     const card = main?.firstElementChild;
+    shownDoc = doc;
     const measure = () => {
+      paint(doc);
       const end = card && main ? card.getBoundingClientRect().bottom + win.scrollY + parseFloat(win.getComputedStyle(main).paddingBottom) : doc.documentElement.scrollHeight;
       height = Math.max(320, Math.ceil(end));
     };
@@ -90,7 +123,6 @@
         <div class="mx-auto max-w-full overflow-hidden" style:width="{frameWidth * scale}px" style:height="{height * scale}px">
           <iframe
             title="Vorschau der Seite"
-            style:color-scheme={scheme}
             src={url}
             referrerpolicy="no-referrer"
             class="block origin-top-left border-0 bg-background"
