@@ -251,11 +251,12 @@ const watchFrames = (s) =>
         waiting: [...main.querySelectorAll('[data-testid="platzhalter"]')].some(visible),
         width: Math.round(main.getBoundingClientRect().width),
         // Everything that moves or fades, except the quiet pulse of the placeholder bars and hover colours.
+        // `visibility` switches at once (the next page is mounted hidden), so nothing is seen moving.
         moving: document
           .getAnimations()
           .filter((a) => a.effect?.pseudoElement?.startsWith('::view-transition') || main.contains(a.effect?.target))
           .map((a) => a.animationName ?? a.transitionProperty ?? 'animation')
-          .filter((name) => !['platz-puls', 'background-color', 'color', 'border-color', 'outline-color'].includes(name)),
+          .filter((name) => !['platz-puls', 'background-color', 'color', 'border-color', 'outline-color', 'visibility'].includes(name)),
       });
       requestAnimationFrame(record);
     };

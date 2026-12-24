@@ -256,7 +256,11 @@ await logoPage.setContent('<body style="margin:0;background:#0054a3;color:#fff;f
 await adminPost('media', { filename: 'logo-beispiel.png', data: (await logoPage.screenshot()).toString('base64'), alt_text: 'Logo Beispielpraxis' });
 await logoPage.context().close();
 await p.reload();
-const category = (name) => p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
+// Until the page change is over, the old page is still there as well.
+const category = async (name) => {
+  await p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
+  await p.locator('.page-pending').waitFor({ state: 'detached' });
+};
 const contactCard = p.getByRole('heading', { name: 'Kontaktdaten', exact: true });
 const saveSettings = p.getByRole('button', { name: 'Speichern', exact: true }).first();
 const field = (name) => p.getByLabel(name, { exact: true });
