@@ -2702,7 +2702,7 @@ Lino 20.12. 20:10, vier Wünsche. Nur Hinzufügen (Migrationen 0060–0062), nic
 Lino 20.12.: „Warum ist das nicht pro Formular? Der Sitekey ist doch auch pro Formular. Und die Benamung soll an die von
 Cloudflare angepasst werden.“
 
-- **Secret Key je Formular** (`optin_ways.turnstile_secret`, Migration 0063, verschlüsselt, nie angezeigt; leer
+- **Secret Key je Formular** (`optin_ways.turnstile_secret`, Migration 0066, verschlüsselt, nie angezeigt; leer
   lassen = unverändert). Er steht im Formular-Dialog direkt unter dem Site Key. Das Feld „Turnstile-Geheimnis“ in den
   Einstellungen entfällt. **Grund:** Ein Widget in Cloudflare hat genau ein Paar aus Site Key und Secret Key; jede Funktion
   gibt es nur einmal.
@@ -3738,6 +3738,17 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   PHP-Bibliothek ohne Formular „Cloudflare Turnstile“. **Grund:** Genau das passiert dann; „kein Bot-Schutz“ wäre falsch.
 - **Offen (nicht im angenommenen Konzept):** Debug-Ausgabe im Torwache-Widget (`data-debug`, Änderung am Kern) und die
   Zahl der erschwerten Aufgaben je Eingang (Kartenkommentar 5444766D).
+
+## 2026-12-24 – Verlauf nennt eine Bestätigungs-Mail erst, wenn sie verschickt ist (Karte 56DAEE03)
+
+- **Stand:** Den Fall der Karte (schon bestätigt, Sperrfrist) behebt seit 21.12. PR #219. Offen war der Fall, dass der
+  Versand selbst scheitert: Der Verlauf nannte trotzdem „Bestätigungs-Mail verschickt“.
+- **Entscheidung:** „Empfänger hinzufügen“ und „Adresse ändern“ schicken die Bestätigungs-Mail in der Verwaltung sofort
+  (höchstens 30 Sekunden) statt über die Warteschlange; der Verlaufseintrag entsteht erst danach und nennt das Ergebnis.
+  Die Oberfläche sagt es, wenn die Mail nicht rausging. Der Assistent (MCP) nutzt dieselbe Stelle (`web::MailRecord`).
+- **Grund:** Nur so steht das Ergebnis fest, wenn der Eintrag geschrieben wird (wie beim Code zur Adresse in E-Mails).
+  Die öffentliche Anmeldung bleibt bei der Warteschlange, sonst verriete die Antwortzeit, wer angemeldet ist.
+- **Grenze:** „verschickt“ heißt: vom Mailserver angenommen. Eine spätere Rückläufer-Mail ändert den Eintrag nicht.
 
 ## 2026-12-24 – Zwei kürzere Seiten am Handy (Karte FF25E07D)
 

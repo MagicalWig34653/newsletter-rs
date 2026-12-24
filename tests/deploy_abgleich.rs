@@ -254,6 +254,16 @@ fn turnstile_keys_are_named_as_in_cloudflare() {
             "{path} still says Turnstile-Geheimnis"
         );
     }
+    // The assistant saves the Secret Key with `optin_way_save`: no other tool may say it is possible only in the
+    // administration.
+    assert!(
+        !lies("src/mcp/customers.rs").contains("Geheimnisse (Turnstile"),
+        "newsletter_settings_save still says Turnstile keys are set only in the administration"
+    );
+    assert!(
+        !lies("sdk/php/README.md").contains("das Geheimnis"),
+        "the SDK README calls the Secret Key a second name"
+    );
 }
 
 #[test]

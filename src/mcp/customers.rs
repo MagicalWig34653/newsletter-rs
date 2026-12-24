@@ -667,7 +667,8 @@ pub(super) fn tools() -> Vec<Value> {
         json!({"name": "newsletter_settings_save", "title": "Einstellungen eines Newsletters ändern",
             "description": "Nur genannte Felder ändern sich; ein leerer Text stellt die Vorgabe her. Anmeldeseite an/aus, \
                             Rückmeldungen, Prüfadressen und die Adresse in E-Mails ändern sich erst nach dem Ja der Person \
-                            (confirmation_code). Geheimnisse (Turnstile, Website-Schlüssel) nur in der Verwaltung.",
+                            (confirmation_code). Den Website-Schlüssel gibt es nur in der Verwaltung; Site Key und Secret Key von \
+                            Cloudflare Turnstile gehören zum Formular (optin_way_save).",
             "inputSchema": {"type": "object", "properties": {
                 "newsletter": newsletter,
                 "accent_color": string("Farbe, z. B. #0054a3"),

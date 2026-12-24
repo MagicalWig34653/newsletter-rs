@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Verlauf eines Empfängers
+- Lässt sich die Bestätigungs-Mail beim Hinzufügen oder Ändern einer Adresse nicht verschicken, sagt das die
+  Verwaltung, und im Verlauf steht nicht mehr „Bestätigungs-Mail verschickt“.
+
 ### Newsletter zur Wunschzeit versenden
 - **„Jetzt“ oder „Am … um … Uhr“** beim Freigeben. Der geplante Newsletter geht zur gewählten Zeit (deutsche Zeit) von
   selbst raus; bis dahin lassen sich auf seiner Seite die Zeit ändern oder die Planung abbrechen (dann liegt er wieder in
