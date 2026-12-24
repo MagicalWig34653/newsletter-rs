@@ -3947,3 +3947,11 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   ersten Newsletter. **Grund:** Die Annahme vom 16.12. („ohne Zeile ist nur, wer aus einem Rückweg stammt“) stimmt seit
   den Gruppen nicht mehr. **Verworfen:** aus dem Protokoll schließen (wird nach der Aufbewahrungsfrist gelöscht) oder
   nur bei genau einem Newsletter nachziehen (ändert den Rückweg).
+
+## 2026-12-24 – Sofort-Speichern am Symbol und Vorauswahl des Schutzes (Nacharbeit Karte F687B460)
+
+- **Entscheidung:** Die Karte „Symbol“ (jetzt unter „Branding“) speichert weiter beim Wählen und sagt das selbst.
+  **Grund:** Abnahme f-be3ef5f8, Befund 3: Nichts zeigte, dass sie ohne „Speichern“ speichert.
+- **Entscheidung:** Die Seite „Formulare“ lädt den Stand des Bot-Schutzes zusammen mit den Formularen; erst danach gibt
+  es „Neues Formular“. **Grund:** Wer sofort klickte, bekam „Kein Bot-Schutz“ statt „Torwache“ vorausgewählt (roter
+  CI-Lauf 51549886386).

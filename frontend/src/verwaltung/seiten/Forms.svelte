@@ -76,11 +76,14 @@
 
   async function load() {
     loadError = false;
-    const [formsResult, tagsResult, addressResult] = await Promise.all([
+    // The protection belongs to the same load: "Neues Formular" must not show before its preselection is known.
+    const [formsResult, tagsResult, addressResult, protectionResult] = await Promise.all([
       request<Way[]>('GET', 'ways'),
       request<Tag[]>('GET', 'tags'),
       request<CustomerAddress>('GET', 'link-address'),
+      hasPermission('einstellungen.lesen') ? request<{ enabled: boolean; forms: boolean }>('GET', 'signup-protection') : null,
     ]);
+    if (protectionResult?.status === 200 && protectionResult.data.enabled && protectionResult.data.forms) protectionDefault = 'torwache';
     if (formsResult.status === 200 && tagsResult.status === 200 && addressResult.status === 200) {
       ways = formsResult.data;
       tags = tagsResult.data;
@@ -92,10 +95,6 @@
   }
   onMount(async () => {
     await load();
-    if (hasPermission('einstellungen.lesen')) {
-      const r = await request<{ enabled: boolean; forms: boolean }>('GET', 'signup-protection');
-      if (r.status === 200 && r.data.enabled && r.data.forms) protectionDefault = 'torwache';
-    }
     // "Ändern" on the page "Schutz vor Bots" leads straight to the form.
     const wanted = ways?.find((w) => w.id === Number(new URLSearchParams(location.search).get('protection')));
     if (wanted && hasPermission('newsletter.verwalten')) show(wanted, 'edit');
