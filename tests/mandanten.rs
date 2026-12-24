@@ -2939,6 +2939,7 @@ async fn spf_is_only_ok_when_the_record_names_the_mail_server() {
         ("v=spf1 include:example.test -all", "unknown"),
         ("v=spf1 ?all", "unknown"),
         ("v=spf1 +all", "warning"),
+        ("v=spf1 +ALL", "warning"),
     ] {
         let value: &[&str] = &[record];
         let mut table = vec![("TXT example.test", value)];
