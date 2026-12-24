@@ -387,6 +387,10 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/admin/"),
     ("GET", "/admin/theme.js"),
     ("GET", "/admin/icon/{datei}"),
+    // Look of the administration: the sign-in page needs it before anybody is signed in.
+    ("GET", "/admin/theme.css"),
+    ("GET", "/admin/branding/{picture}"),
+    ("GET", "/admin/api/branding"),
     ("GET", "/admin/{*rest}"),
     ("GET", "/admin/preview/{token}"),
     ("GET", "/admin/text-edit/{token}"),
@@ -446,6 +450,7 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("GET", "/admin/api/customers/{id}/consent-proofs.csv"),
     ("GET", "/admin/api/installation"),
     ("POST", "/admin/api/installation"),
+    ("POST", "/admin/api/branding"),
     ("POST", "/admin/api/people/{id}/customers"),
     ("POST", "/admin/api/people/{id}/manages-all"),
     ("GET", "/admin/api/assign/targets"),
@@ -2330,6 +2335,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/admin/api/senders/assignment".into()),
         ("POST", "/admin/api/settings".into()),
         ("POST", "/admin/api/installation".into()),
+        ("POST", "/admin/api/branding".into()),
         ("POST", "/admin/api/customers".into()),
         ("POST", "/admin/api/customers/1".into()),
         ("POST", "/admin/api/account/passkeys/options".into()),
@@ -4376,4 +4382,81 @@ async fn report_links_failed_address_only_with_recipient_right() {
     let failed = e.get(Some(&reader), &uri).await.json()["bericht"]["failed"][0].clone();
     assert_eq!(failed["email"], "gone@example.test");
     assert!(failed.get("recipient_id").is_none(), "{failed}");
+}
+
+/// Card 792E646C: the look of the administration belongs to the installation. Only the superadmin changes it; name,
+/// color and symbol reach the manifest, the stylesheet and the icons without a sign-in; reset returns to the program's.
+#[tokio::test]
+async fn admin_look_is_saved_shown_and_reset() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let change = json!({"name": "Praxis-Post", "color": "#7a2e6b"});
+    // Every right of the newsletter is not enough.
+    let (_, editor) = e.mit_rechten("Redaktion", &["kunde.verwalten"]).await;
+    let r = e
+        .post(Some(&editor), "/admin/api/branding", change.clone())
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    e.post(Some(&w), "/admin/api/branding", change).await.ok();
+    let v = e.get(None, "/admin/api/branding").await.ok();
+    assert_eq!(v["name"], "Praxis-Post");
+    assert_eq!(v["color"], "#7a2e6b");
+    let manifest = e.get(None, "/admin/icon/manifest.webmanifest").await;
+    assert!(manifest.body.contains("Praxis-Post"), "{}", manifest.body);
+    let css = e.get(None, "/admin/theme.css").await.body;
+    assert!(css.contains("#7a2e6b"), "{css}");
+    // Refused values name their field and change nothing.
+    for bad in [
+        json!({"name": "a".repeat(41)}),
+        json!({"color": "rot"}),
+        json!({"symbol": "eA=="}),
+    ] {
+        let r = e.post(Some(&w), "/admin/api/branding", bad.clone()).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {}",
+            r.body
+        );
+    }
+    assert_eq!(
+        e.get(None, "/admin/api/branding").await.ok()["name"],
+        "Praxis-Post"
+    );
+    e.post(Some(&w), "/admin/api/branding", json!({"reset": true}))
+        .await
+        .ok();
+    let v = e.get(None, "/admin/api/branding").await.ok();
+    assert!(v["name"].is_null() && v["color"].is_null(), "{v}");
+}
+
+/// Card 792E646C: font and dark logo belong to the newsletter; the font reaches its reader pages, wrong values are
+/// refused, and leaving a field out keeps it.
+#[tokio::test]
+async fn newsletter_font_reaches_the_reader_pages() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let css = e.get(None, "/theme.css").await.body;
+    assert!(!css.contains("Georgia"), "{css}");
+    e.post(Some(&w), "/admin/api/settings", json!({"font": "serif"}))
+        .await
+        .ok();
+    assert!(e.get(None, "/theme.css").await.body.contains("Georgia"));
+    e.post(Some(&w), "/admin/api/settings", json!({"knopf": "Los"}))
+        .await
+        .ok();
+    let v = e.get(Some(&w), "/admin/api/settings").await.ok();
+    assert_eq!(v["kunde"]["font"], "serif", "{v}");
+    for bad in [
+        json!({"font": "comic"}),
+        json!({"logo_dark_media_id": "4711"}),
+    ] {
+        let r = e.post(Some(&w), "/admin/api/settings", bad.clone()).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {}",
+            r.body
+        );
+    }
 }

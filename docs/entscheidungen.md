@@ -3778,3 +3778,19 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   Wartezeit („frühestens 15 Minuten nach dem letzten Versuch“).
 - **Grund:** Die Grenze zählt jeden Versuch, auch einen gescheiterten. Die alten Sätze setzten eine verschickte Mail
   voraus, die es dann nie gab. Ein neutraler Satz stimmt in beiden Fällen und braucht keinen neuen Zustand.
+
+## 2026-12-24 – Einstellungen in Kategorien, eigenes Branding (Karte 792E646C)
+
+Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
+- **Fünf Kategorien** statt der sechs der Karte: „Schutz“ ist schon die eigene Seite „Schutz vor Bots“; eine zweite
+  Stelle dafür gäbe es sonst doppelt. „Zuweisen“ und „Aussehen der Verwaltung“ sieht nur, wer alle Newsletter verwaltet.
+- **Website-Anbindung „Zuweisen“** steht nur unter „Zuweisen“, nicht mehr zusätzlich bei der Anbindung.
+- **Überschrift, Einleitung, Knopf und Thema** bleiben unter „Anmeldung“, bis der Seiteneditor (Karte E2A85267) sie
+  übernimmt.
+- **Symbol je Newsletter** (Browser-Tab) und **Link-Vorschau** kommen aus eigenen Aufträgen (Karten F687B460,
+  6E3E358F); hier nicht gebaut, damit nichts zweimal entsteht.
+- **Schrift** ist eine Auswahl aus drei Schriften, die ohne Nachladen überall vorhanden sind (Systemschrift bzw. Arial,
+  Georgia, Verdana): Mail-Programme laden keine fremden Schriften.
+- **Schwer lesbare Farbe** wird nicht abgelehnt, sondern wie bisher abgedunkelt verwendet; die Seite sagt das.
+- **Kategorien haben eigene Adressen** (`/admin/settings/branding` …); die früheren Sprungmarken (`#logo`, `#contact`
+  …) führen dorthin. Rechte unverändert.
