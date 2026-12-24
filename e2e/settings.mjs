@@ -288,6 +288,7 @@ const symbol = { name: 'symbol.png', mimeType: 'image/png', buffer: await square
 await square.context().close();
 assert.equal(await p.getByText('Gilt für alle Newsletter dieser Installation').count(), 1);
 // Logo and symbol come from „Medien“ through the same dialog as everywhere: one picked, one uploaded there.
+await images('admin-empty', 'Noch ohne eigenes Logo und Symbol: je Feld der Knopf „Bild wählen“.');
 await button('Bild wählen', group('Logo')).click();
 await picker().getByRole('button', { name: /logo-hell/ }).waitFor();
 await images('admin-picker', 'Der Dialog „Bild wählen“ zeigt die Bilder aus „Medien“ und lädt neue hoch.', p, picker());
