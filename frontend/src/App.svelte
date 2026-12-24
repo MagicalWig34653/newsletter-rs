@@ -100,7 +100,7 @@
   // Switched off for this newsletter: no page offers the way there.
   let signupOff = $state(false);
   let rechtliches = $state<{ name: string; adresse: string }[]>([]);
-  type Logo = { src: string; alt: string; width: number; height: number };
+  type Logo = { src: string; dark_src?: string; alt: string; width: number; height: number };
   type Contact = Partial<Record<'name' | 'street' | 'city' | 'phone' | 'email' | 'website', string>>;
   let logo = $state<Logo | null>(null);
   let contact = $state<Contact>({});
@@ -505,7 +505,11 @@
     {#if logo}
       <!-- Flush at the top edge, half its width from the left edge of the card. -->
       <p class="mb-7" data-testid="marke" style:margin-left={`calc(${logo.width / 2}px - clamp(24px, 6vw, 48px))`}>
-        <img class="block dark:bg-white" src={logo.src} alt={logo.alt} width={logo.width} height={logo.height} />
+        <!-- An own logo for dark backgrounds replaces the white field behind the light one. -->
+        <picture>
+          {#if logo.dark_src}<source media="(prefers-color-scheme: dark)" srcset={logo.dark_src} />{/if}
+          <img class="block {logo.dark_src ? '' : 'dark:bg-white'}" src={logo.src} alt={logo.alt} width={logo.width} height={logo.height} />
+        </picture>
       </p>
     {:else}
       <p class="mb-7 text-lg font-bold text-primary" data-testid="marke">{absender || ' '}</p>

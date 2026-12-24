@@ -61,7 +61,7 @@ const HINTS = {
   'system-mail': 'Hier prüfen: Die echte Mail mit dem neuen Abmelde-Link, mit dem übernommenen Text.',
   'reader-unsubscribed': 'Hier prüfen: Die geänderte Seite „Abgemeldet“.',
   'reader-expired': 'Hier prüfen: Die geänderte Seite „Link abgelaufen“ mit dem Knopf zur Anmeldung.',
-  'settings-signup-page': 'Hier prüfen: Einstellungen. Unter „Einwilligungstext“ steht der Satz neben dem Häkchen (nur zum Lesen); die Einleitung fasst bis zu 1.000 Zeichen.',
+  'settings-signup-page': 'Hier prüfen: Einstellungen. Unter „Einwilligungstext“ steht der Satz neben dem Häkchen (nur zum Lesen); der Satz ist Teil des Programms.',
   'signup-page': 'Hier prüfen: Öffentliche Anmeldeseite mit der langen Einleitung in zwei Absätzen; darunter der Satz neben dem Häkchen.',
   'no-right': 'Hier prüfen: Ohne das Recht fehlt der Punkt in der Leiste, die Adresse erklärt das.',
 };
@@ -246,10 +246,15 @@ await logoPage.setContent('<body style="margin:0;background:#0054a3;color:#fff;f
 await adminPost('media', { filename: 'logo-beispiel.png', data: (await logoPage.screenshot()).toString('base64'), alt_text: 'Logo Beispielpraxis' });
 await logoPage.context().close();
 await p.reload();
+const category = (name) => p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
 const contactCard = p.getByRole('heading', { name: 'Kontaktdaten', exact: true });
 const saveSettings = p.getByRole('button', { name: 'Speichern', exact: true }).first();
 const field = (name) => p.getByLabel(name, { exact: true });
+await category('Branding');
 await p.locator('#logo-image').selectOption({ label: await p.locator('#logo-image option', { hasText: 'logo-beispiel' }).innerText() });
+await saveSettings.click();
+await p.getByText('Gespeichert.').waitFor();
+await category('Kontakt und Rechtliches');
 await field('Name oder Einrichtung').fill('Beispielpraxis am Markt');
 await field('Straße und Hausnummer').fill('Musterstraße 12');
 await field('PLZ und Ort').fill('12345 Musterstadt');
@@ -278,10 +283,12 @@ await shoot(p, 'contact-saved', { show: p.getByText('Gespeichert.'), mark: p.get
 await p.reload();
 assert.equal(await field('Telefon').inputValue(), '+49 30 1234567');
 assert.equal(await field('Website').inputValue(), 'https://praxis.example.test');
+await category('Branding');
 assert.notEqual(await p.locator('#logo-image').inputValue(), '', 'logo choice not kept');
-const logoSection = p.locator('section[aria-labelledby="logo"]');
+const logoSection = p.locator('section[aria-labelledby="branding"]');
 await shoot(p, 'logo-chosen', { show: logoSection, mark: logoSection });
 // The switch „Bestätigungs-Mail“ leads to the text of the mail.
+await category('Anmeldung');
 const mailLink = p.getByRole('link', { name: 'Text der Bestätigungs-Mail bearbeiten' });
 await shoot(p, 'settings-link', { show: mailLink });
 await mailLink.click();
@@ -647,6 +654,7 @@ await p.getByText(/Nach der Bestätigung geht keine Willkommens-Mail raus/).wait
 // ---------------------------------------------------------------- confirmation mail switched off in the settings
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
+await category('Anmeldung');
 const confirmSwitch = p.getByRole('switch', { name: 'Bestätigungs-Mail' });
 await confirmSwitch.click();
 await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
@@ -670,9 +678,11 @@ const INTRO = 'Einmal im Monat schreiben wir Ihnen, was in der Beispielpraxis ne
   + 'Ihre E-Mail-Adresse nutzen wir nur für diesen Newsletter. Sie können sich jederzeit mit einem Klick abmelden.';
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
+await category('Anmeldung');
 await p.getByLabel('Einleitung').fill(INTRO);
 await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
 await p.getByText('Gespeichert.').waitFor();
+await category('Kontakt und Rechtliches');
 const consent = p.getByTestId('consent-text');
 await consent.filter({ hasText: 'Ich möchte' }).waitFor();
 await shoot(p, 'settings-signup-page', { show: consent });

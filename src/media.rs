@@ -760,7 +760,7 @@ impl Store {
                 .fetch_all(self.pool())
                 .await?;
         let logo: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM mandanten n JOIN media m ON m.id = n.logo_media_id WHERE n.id = ? AND m.token = ?",
+            "SELECT COUNT(*) FROM mandanten n JOIN media m ON m.id = n.logo_media_id OR m.id = n.logo_dark_media_id WHERE n.id = ? AND m.token = ?",
         )
         .bind(self.mandant())
         .bind(token)

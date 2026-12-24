@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { brand, loadBrand, logoSrc } from './brand.svelte';
+  void loadBrand();
   import { tick, type Snippet } from 'svelte';
   import { Tooltip } from 'bits-ui';
   import { ChevronRight, ChevronsUpDown, LogOut, Palette, PanelLeft, UserRound, X } from '@lucide/svelte';
@@ -113,7 +115,7 @@
   });
 
   $effect(() => {
-    document.title = `${titel} · Newsletter-Verwaltung`;
+    document.title = `${titel} · ${brand.name ?? 'Newsletter-Verwaltung'}`;
   });
 
   function taste(e: KeyboardEvent) {
@@ -178,7 +180,7 @@
     {/if}
     {#snippet home(props: Record<string, unknown>)}
       <a {...props} class="mb-3 flex items-center gap-2.5 rounded-lg border border-transparent py-2 hover:border-border hover:bg-muted {collapsed ? 'justify-center' : 'px-2'}" href={href('/')}>
-        <img class="size-9 shrink-0 rounded-lg" src="/admin/icon/kachel.svg" alt="" width="36" height="36" />
+        <img class="size-9 shrink-0 rounded-lg" src={logoSrc()} alt="" width="36" height="36" />
         <span class="min-w-0 leading-tight {collapsed ? 'sr-only' : ''}">
           <strong class="block truncate text-[15px] tracking-tight">{name}</strong>
           {#if name !== 'Newsletter'}<span class="block text-xs text-muted-foreground">Newsletter</span>{/if}
@@ -291,8 +293,8 @@
       <!-- Phone and collapsed sidebar: the choice is out of sight, the active customer must still show. -->
       {#if kunde}<strong class="block truncate text-sm {collapsed ? '' : 'lg:hidden'}"><span class="sr-only">Newsletter: </span>{kunde}</strong>{/if}
       <nav class="flex min-w-0 items-center gap-1 text-sm text-muted-foreground" aria-label="Pfad">
-        <img class="mr-1 size-6 shrink-0 rounded-md" src="/admin/icon/kachel.svg" alt="" width="24" height="24" />
-        <span class="hidden sm:inline">Newsletter</span>
+        <img class="mr-1 size-6 shrink-0 rounded-md" src={logoSrc()} alt="" width="24" height="24" />
+        <span class="hidden sm:inline">{brand.name ?? 'Newsletter'}</span>
         <ChevronRight size={14} class="hidden shrink-0 sm:inline" aria-hidden="true" />
         {#if app.detail && aktiv}
           <a class="hidden shrink-0 hover:text-foreground sm:inline" href={href(aktiv.pfad)}>{aktiv.titel}</a>

@@ -4,6 +4,7 @@
 //! Anmeldung über Cookie-Sitzung (`benutzer::sitzung`). Ändernde Anfragen müssen JSON sein, vom eigenen
 //! Ursprung kommen und das CSRF-Token der Sitzung im Kopf `X-CSRF-Token` tragen.
 
+use crate::admin_branding;
 use crate::benutzer::{self, Sitzung};
 use crate::german_time::german_time;
 use crate::mailfrage::MailFrage;
@@ -42,6 +43,14 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin", get(spa))
         .route("/admin/", get(spa))
         .route("/admin/theme.js", get(thema_js))
+        .route("/admin/theme.css", get(admin_theme_css))
+        .route("/admin/branding/{picture}", get(branding_picture))
+        .route(
+            "/admin/api/branding",
+            get(branding_read)
+                .post(branding_save)
+                .layer(DefaultBodyLimit::max(media::MAX_BODY)),
+        )
         .route("/admin/icon/{datei}", get(icon_datei))
         .route("/admin/{*rest}", get(spa))
         .route("/admin/api/session", get(sitzung))
@@ -463,7 +472,8 @@ async fn thema_js() -> Response {
 
 /// Das Newsletter-Icon (Bilder und Manifest, gebaut aus frontend/public/icon/). Es gehört nur zur Verwaltung und zu den
 /// Anmeldeseiten des Assistenten; die Seiten der Kunden zeigen es nicht. Unbekannte Namen: 404, nie die Oberfläche.
-async fn icon_datei(Path(datei): Path<String>) -> Response {
+/// A symbol, name or colour chosen for the administration takes the place of the program's own.
+async fn icon_datei(State(a): St, Path(datei): Path<String>) -> Response {
     let Some(f) = Assets::get(&format!("icon/{datei}")).filter(|_| !datei.contains('/')) else {
         return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
     };
@@ -473,15 +483,86 @@ async fn icon_datei(Path(datei): Path<String>) -> Response {
         Some("svg") => "image/svg+xml",
         _ => "image/png",
     };
-    let mut r = f.data.into_owned().into_response();
+    let look = match admin_branding::load(&a.o.store).await {
+        Ok(l) => l,
+        // The program's own icon is better than none.
+        Err(e) => {
+            tracing::error!("read the look of the administration: {e}");
+            Default::default()
+        }
+    };
+    if typ == "application/manifest+json" {
+        let mut manifest: Value = match serde_json::from_slice(&f.data) {
+            Ok(v) => v,
+            Err(e) => return failure("read the manifest", e),
+        };
+        if let Some(name) = &look.name {
+            manifest["name"] = json!(name);
+            manifest["short_name"] = json!(name);
+        }
+        if let Some(color) = &look.color {
+            manifest["theme_color"] = json!(color);
+        }
+        return cached(typ, manifest.to_string().into_bytes());
+    }
+    if look.has_symbol {
+        match admin_branding::picture(&a.o.store, admin_branding::Picture::Symbol).await {
+            Ok(Some((_, data))) => return cached("image/png", data),
+            Ok(None) => {}
+            Err(e) => tracing::error!("read the symbol of the administration: {e}"),
+        }
+    }
+    cached(typ, f.data.into_owned())
+}
+
+/// Always asked again: the symbol changes without a new address.
+fn cached(typ: &'static str, data: Vec<u8>) -> Response {
+    let mut r = data.into_response();
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(typ));
-    // Die Namen tragen keinen Hash; ein Tag Zwischenspeicher, damit ein neues Icon bald ankommt.
-    h.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=86400"),
-    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     r
+}
+
+/// Colours of the administration: its own if chosen, otherwise those of the first newsletter as before.
+async fn admin_theme_css(State(a): St) -> Response {
+    let chosen = match admin_branding::load(&a.o.store).await {
+        Ok(l) => l.color,
+        Err(e) => return failure("read the look of the administration", e),
+    };
+    let color = match chosen {
+        Some(c) => c,
+        None => match a.o.store.fuer(crate::mailserver::MANDANT).kunde().await {
+            Ok(k) => k.farbe().to_string(),
+            Err(e) => return failure("read newsletter", e),
+        },
+    };
+    cached(
+        "text/css; charset=utf-8",
+        crate::theme::css(&color).into_bytes(),
+    )
+}
+
+/// Logo and symbol of the administration, also before signing in.
+async fn branding_picture(State(a): St, Path(picture): Path<String>) -> Response {
+    let which = match picture.as_str() {
+        "logo" => admin_branding::Picture::Logo,
+        "symbol" => admin_branding::Picture::Symbol,
+        _ => return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
+    };
+    match admin_branding::picture(&a.o.store, which).await {
+        Ok(Some((_, data))) => cached("image/png", data),
+        Ok(None) => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
+        Err(e) => failure("read the look of the administration", e),
+    }
+}
+
+/// Name, colour and which images are chosen: the sign-in page needs them before there is a session.
+async fn branding_read(State(a): St) -> Response {
+    match admin_branding::load(&a.o.store).await {
+        Ok(l) => ok(json!(l)),
+        Err(e) => failure("read the look of the administration", e),
+    }
 }
 
 /// The page policy of the administration: the general one, with images also from https addresses.
@@ -5160,6 +5241,19 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         Ok(l) => v["link_address"] = l,
         Err(e) => return failure("Adresse in E-Mails lesen", e),
     }
+    let media = match o.store.fuer(s.mandant).media().await {
+        Ok(list) => list,
+        Err(e) => return failure("Medien lesen", e),
+    };
+    let src = |id: Option<u64>| {
+        media
+            .iter()
+            .find(|m| Some(m.id) == id)
+            .map(|m| crate::media::path(&m.token, &m.filename))
+    };
+    v["kunde"]["font"] = json!(k.font.as_deref().unwrap_or("sans"));
+    v["kunde"]["logo_src"] = json!(src(k.logo_media_id));
+    v["kunde"]["logo_dark_src"] = json!(src(k.logo_dark_media_id));
     if darf {
         // Zum Bearbeiten: die eigenen Eingaben (leer = Vorgabe). Geheimnisse nie.
         v["eigene"] = json!({
@@ -5171,21 +5265,18 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "contact_city": k.contact_city, "contact_phone": k.contact_phone,
             "contact_email": k.contact_email, "contact_website": k.contact_website,
             "logo_media_id": k.logo_media_id,
+            "logo_dark_media_id": k.logo_dark_media_id, "font": k.font,
         });
-        match o.store.fuer(s.mandant).media().await {
-            Ok(list) => {
-                v["logo_choices"] = json!(
-                    list.iter()
-                        .map(|m| json!({
-                            "id": m.id,
-                            "name": m.filename,
-                            "src": crate::media::path(&m.token, &m.filename),
-                        }))
-                        .collect::<Vec<_>>()
-                )
-            }
-            Err(e) => return failure("Medien lesen", e),
-        }
+        v["logo_choices"] = json!(
+            media
+                .iter()
+                .map(|m| json!({
+                    "id": m.id,
+                    "name": m.filename,
+                    "src": crate::media::path(&m.token, &m.filename),
+                }))
+                .collect::<Vec<_>>()
+        );
     }
     ok(v)
 }
@@ -5287,6 +5378,22 @@ async fn status_line_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
 }
 
 // ---------------------------------------------------------------- Kunden (nur Superadmin)
+
+/// For the whole installation, so only with the right for server settings.
+async fn branding_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    bestaetigt!(a, s, "Sie ändern Einstellungen der ganzen Installation.");
+    let change: admin_branding::Change = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    match admin_branding::save(&st, &change, "web", Some(s.benutzer.id), (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => store_fehler("save the look of the administration", e),
+    }
+}
 
 /// Sitzung eines Superadmins oder `403`.
 async fn superadmin(a: &App, h: &HeaderMap, aendert: bool) -> Result<Sitzung, Response> {

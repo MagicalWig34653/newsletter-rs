@@ -296,7 +296,7 @@ await p.goto(`${BASE}/admin/mail-servers`);
 await h1('Mailserver');
 await p.getByRole('button', { name: 'Verbindung testen (Post)' }).waitFor();
 assert.equal(await p.getByRole('button', { name: /zuweisen/ }).count(), 0, 'mail server still offers assigning');
-await p.goto(`${BASE}/admin/settings`);
+await p.goto(`${BASE}/admin/settings/assign`);
 await h1('Einstellungen');
 await openFor(button('Newsletter zuweisen'), NORTH);
 await preview().waitFor();
@@ -316,18 +316,20 @@ async function assignNow(trigger, name) {
   await dialog().waitFor({ state: 'detached' });
 }
 
-await p.goto(`${BASE}/admin/settings`);
+await p.goto(`${BASE}/admin/settings/signup`);
 await h1('Einstellungen');
 await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
 await Promise.all([p.waitForEvent('download'), button('Schlüsseldatei erzeugen').click()]);
 await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
+await p.goto(`${BASE}/admin/settings/assign`);
 await assignNow(button('Website-Anbindung einem anderen Newsletter zuweisen'), 'website-connection');
+await p.goto(`${BASE}/admin/settings/signup`);
 await p.getByText('Noch kein Schlüssel eingerichtet.').waitFor();
 
 const HOST = 'post.beispielpraxis.example.test';
 sql(`UPDATE mandanten SET link_mode = 'subdomain', link_url = 'https://${HOST}', link_checked_at = NOW(3) WHERE id = 1;
      INSERT INTO customer_hosts (host, mandant_id) VALUES ('${HOST}', 1)`);
-await p.reload();
+await p.goto(`${BASE}/admin/settings/assign`);
 await h1('Einstellungen');
 await assignNow(button('Adresse in E-Mails zuweisen'), 'address');
 await button('Adresse in E-Mails zuweisen').waitFor({ state: 'detached' });

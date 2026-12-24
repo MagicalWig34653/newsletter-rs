@@ -49,6 +49,10 @@ pub struct Mandant {
     pub contact_website: Option<String>,
     /// The medium shown as logo in system mails and reader pages.
     pub logo_media_id: Option<u64>,
+    /// Logo for dark backgrounds; without one the logo sits on a white field there.
+    pub logo_dark_media_id: Option<u64>,
+    /// Font of reader pages and mails (`sans`, `serif`, `verdana`); `None`: sans-serif.
+    pub font: Option<String>,
     /// Deactivated since then (see [`crate::customer_lifecycle`]).
     pub archived_at: Option<chrono::NaiveDateTime>,
     pub archived_by: Option<String>,
@@ -59,7 +63,7 @@ macro_rules! select_mandant {
         concat!(
             "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
             "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, signup_page, ",
-            "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, ",
+            "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, logo_dark_media_id, font, ",
             "archived_at, archived_by FROM mandanten ",
             $rest
         )
@@ -184,6 +188,10 @@ pub struct Angaben {
     pub contact_website: Option<String>,
     /// Id of a medium; empty removes the logo.
     pub logo_media_id: Option<String>,
+    /// Id of a medium for dark backgrounds; empty removes it.
+    pub logo_dark_media_id: Option<String>,
+    /// `sans`, `serif` or `verdana`; empty returns to sans.
+    pub font: Option<String>,
 }
 
 /// Contact details of a newsletter as readers see them; only what is filled in.
@@ -246,10 +254,19 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
     {
         return Err("Website: bitte die ganze Adresse mit https:// am Anfang.".into());
     }
-    if let Some(v) = &mut a.logo_media_id {
+    for v in [&mut a.logo_media_id, &mut a.logo_dark_media_id]
+        .into_iter()
+        .flatten()
+    {
         *v = v.trim().to_string();
         if !v.is_empty() && v.parse::<u64>().is_err() {
             return Err("Logo: bitte ein Bild aus „Medien“ wählen.".into());
+        }
+    }
+    if let Some(v) = &mut a.font {
+        *v = v.trim().to_ascii_lowercase();
+        if !v.is_empty() && !crate::theme::FONTS.contains(&v.as_str()) {
+            return Err("Schrift: bitte eine der angebotenen Schriften wählen.".into());
         }
     }
     Ok(())
@@ -718,7 +735,7 @@ pub async fn angaben_setzen_via(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 17] = [
+    let spalten: [(&str, &str, Option<String>); 19] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
         ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
         ("einleitung", "Einleitung", a.einleitung.clone()),
@@ -756,9 +773,19 @@ pub async fn angaben_setzen_via(
             a.contact_website.clone(),
         ),
         ("logo_media_id", "Logo", a.logo_media_id.clone()),
+        (
+            "logo_dark_media_id",
+            "Logo für dunklen Hintergrund",
+            a.logo_dark_media_id.clone(),
+        ),
+        ("font", "Schrift", a.font.clone()),
     ];
     // Only an image of this newsletter's own "Medien".
-    if let Some(id) = a.logo_media_id.as_deref().filter(|v| !v.is_empty()) {
+    for id in [&a.logo_media_id, &a.logo_dark_media_id]
+        .into_iter()
+        .filter_map(|v| v.as_deref())
+        .filter(|v| !v.is_empty())
+    {
         let own: Option<u64> =
             sqlx::query_scalar("SELECT id FROM media WHERE id = ? AND customer_id = ?")
                 .bind(id)

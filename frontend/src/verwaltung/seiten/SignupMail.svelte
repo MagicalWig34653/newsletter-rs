@@ -293,13 +293,13 @@
     {#if !mail.sent}
       <Alert art="warnung">
         Die Bestätigungs-Mail ist in den Einstellungen ausgeschaltet. Neue Anmeldungen gelten sofort, {mail.kind === 'welcome' ? 'und auch diese Willkommens-Mail' : 'diese Mail'} geht gerade nicht raus.
-        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings')}>Zu den Einstellungen</a>{/if}
+        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings/signup')}>Zu den Einstellungen</a>{/if}
       </Alert>
     {/if}
     {#if mail.missing_legal.length > 0}
       <Alert art="warnung">
         Im Fuß der {isPage ? 'Seite' : 'Mail'} fehlt der Link zu{mail.missing_legal.length > 1 ? ' Impressum und Datenschutzerklärung' : mail.missing_legal[0] === 'Impressum' ? 'm Impressum' : 'r Datenschutzerklärung'}, weil in den Einstellungen keiner eingetragen ist.
-        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings')}>Zu den Einstellungen</a>{/if}
+        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings/contact')}>Zu den Einstellungen</a>{/if}
       </Alert>
     {/if}
     {#if notice}<Alert art={notice.kind}>{notice.text}</Alert>{/if}
