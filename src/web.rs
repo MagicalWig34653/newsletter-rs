@@ -78,7 +78,12 @@ pub(crate) struct Assets;
 #[derive(Clone)]
 pub(crate) struct Outbox(tokio::sync::mpsc::Sender<OutboxEintrag>);
 
-type OutboxEintrag = (&'static str, Mailserver, mailer::Mail);
+type OutboxEintrag = (
+    &'static str,
+    Mailserver,
+    mailer::Mail,
+    Option<crate::confirmation_queue::Later>,
+);
 
 const OUTBOX_LEN: usize = 1000;
 const OUTBOX_PARALLEL: usize = 4;
@@ -88,7 +93,7 @@ impl Outbox {
         let (tx, mut rx) = tokio::sync::mpsc::channel::<OutboxEintrag>(OUTBOX_LEN);
         let sem = Arc::new(tokio::sync::Semaphore::new(OUTBOX_PARALLEL));
         tokio::spawn(async move {
-            while let Some((what, ms, mail)) = rx.recv().await {
+            while let Some((what, ms, mail, later)) = rx.recv().await {
                 let Ok(permit) = sem.clone().acquire_owned().await else {
                     return;
                 };
@@ -96,10 +101,16 @@ impl Outbox {
                 tokio::spawn(async move {
                     let r =
                         tokio::time::timeout(std::time::Duration::from_secs(30), m.send(&ms, mail));
-                    match r.await {
-                        Ok(Ok(())) => {}
-                        Ok(Err(e)) => tracing::error!("{what} senden: {e}"),
-                        Err(e) => tracing::error!("{what} senden: {e}"),
+                    let failed = match r.await {
+                        Ok(Ok(())) => None,
+                        Ok(Err(e)) => Some(e.to_string()),
+                        Err(e) => Some(e.to_string()),
+                    };
+                    if let Some(e) = failed {
+                        tracing::error!("{what} senden: {e}");
+                        if let Some(later) = later {
+                            later.queue(&e).await;
+                        }
                     }
                     drop(permit);
                 });
@@ -109,8 +120,26 @@ impl Outbox {
     }
 
     pub(crate) fn send(&self, what: &'static str, ms: Mailserver, mail: mailer::Mail) {
-        if self.0.try_send((what, ms, mail)).is_err() {
+        if self.0.try_send((what, ms, mail, None)).is_err() {
             tracing::error!("{what}: Warteschlange voll, Mail verworfen");
+        }
+    }
+
+    /// A confirmation mail: if it cannot go out now, the send loop tries again.
+    fn send_confirmation(
+        &self,
+        ms: Mailserver,
+        mail: mailer::Mail,
+        later: crate::confirmation_queue::Later,
+    ) {
+        use tokio::sync::mpsc::error::TrySendError;
+        if let Err(
+            TrySendError::Full((.., Some(later))) | TrySendError::Closed((.., Some(later))),
+        ) = self
+            .0
+            .try_send(("Bestätigungs-Mail", ms, mail, Some(later)))
+        {
+            tokio::spawn(async move { later.queue("queue full").await });
         }
     }
 }
@@ -1551,7 +1580,7 @@ async fn store_signup(
     let address = input.email.clone();
     let label = input.source.clone();
     let now = input.now;
-    match signup_and_mail(a, kunde, wahl, input, sofort, None).await {
+    match signup_and_mail(a, kunde, wahl, input, sofort, None, None).await {
         Ok(()) => {
             let entry = crate::entries::Entry {
                 way: crate::entries::EntryWay::Signup,
@@ -1577,13 +1606,14 @@ async fn signup_and_mail(
     input: SignupInput,
     immediate: bool,
     form_base: Option<&str>,
+    wording: Option<&str>,
 ) -> Result<(), StoreError> {
     if wahl.is_empty() {
         return Ok(());
     }
     let abos: Vec<(u64, String)> = wahl.iter().map(|(n, v)| (n.id, v.clone())).collect();
     let st = a.o.store.fuer(kunde.id);
-    let (stored, tokens) = st.signup_abos(&input, &abos, immediate).await?;
+    let (stored, tokens) = st.signup_abos(&input, &abos, immediate, wording).await?;
     // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mails gehen im Hintergrund raus,
     // immer an die gespeicherte Adresse des Kontakts.
     if !tokens.is_empty()
@@ -1603,7 +1633,13 @@ async fn signup_and_mail(
                 &links::confirm_link(&kunde.confirm_basis(&a.o.public_url, form_base), &token),
             )
             .await;
-            a.outbox.send("Bestätigungs-Mail", ms, mail);
+            let later = crate::confirmation_queue::Later {
+                store: st.clone(),
+                token,
+                confirm_base: form_base.map(str::to_string),
+                now: input.now,
+            };
+            a.outbox.send_confirmation(ms, mail, later);
         }
     }
     Ok(())
@@ -2046,7 +2082,7 @@ async fn store_interest(
                 ip: v.ip.clone(),
                 now: v.now,
             };
-            signup_and_mail(a, kunde, choice, input, false, form_base).await?;
+            signup_and_mail(a, kunde, choice, input, false, form_base, v.text.as_deref()).await?;
         }
         // A confirmed subscriber: the answer of the form stays the same, only this mail tells.
         crate::tags::Entry::Known {
@@ -2246,6 +2282,12 @@ fn form_thanks(immediate: bool) -> Response {
     api(StatusCode::OK, result)
 }
 
+/// The sentence next to the tick box as a form sent it, cut to the length that is kept.
+fn consent_sentence(sent: &str) -> Option<String> {
+    let wording: String = sent.trim().chars().take(1000).collect();
+    (!wording.is_empty()).then_some(wording)
+}
+
 async fn submit_way(
     a: &App,
     customer: &Mandant,
@@ -2353,7 +2395,18 @@ async fn submit_way(
         let immediate = !way.confirmation_mail;
         let base = way.confirm_base();
         let address = input.email.clone();
-        return match signup_and_mail(a, customer, wahl, input, immediate, base.as_deref()).await {
+        let wording = consent_sentence(&entry.consent_text);
+        return match signup_and_mail(
+            a,
+            customer,
+            wahl,
+            input,
+            immediate,
+            base.as_deref(),
+            wording.as_deref(),
+        )
+        .await
+        {
             Ok(()) => {
                 store
                     .record_entry(&form_entry(&way, &address, None, now))
@@ -2369,11 +2422,10 @@ async fn submit_way(
     };
     tag.confirmation_mail = way.confirmation_mail;
     let address = email.clone();
-    let wording: String = entry.consent_text.trim().chars().take(1000).collect();
     let record = crate::tags::Vormerkung {
         email,
         version: format!("weg-{}", way.public_id),
-        text: (!wording.is_empty()).then_some(wording),
+        text: consent_sentence(&entry.consent_text),
         quelle: clean_source(&way.name),
         ip,
         now,
@@ -2837,6 +2889,12 @@ async fn website_link(
     };
     if !ours {
         return invalid(StatusCode::NOT_FOUND);
+    }
+    // A deactivated customer takes nothing in; leaving stays possible, as on the pages of this program.
+    if matches!(b.action.as_str(), "confirm" | "preregister-confirm")
+        && let Some(r) = paused_token(&a, &b.token).await
+    {
+        return r;
     }
     let ip = b
         .reader_ip

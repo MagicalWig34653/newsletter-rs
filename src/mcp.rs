@@ -334,6 +334,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "group_delete"
         | "contact_change_address" => Some("kontakte.aendern"),
         "contact_add" => Some("kontakte.anlegen"),
+        // Not a tool of its own: `tag_setzen` when it only unsubscribes, see `right_name`.
+        "contact_unsubscribe" => Some("kontakte.abmelden"),
         "contact_delete" => Some("kontakte.loeschen"),
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
@@ -364,6 +366,15 @@ fn may_use(z: &Zugriff, tool: &str) -> bool {
     z.hat(scope(tool).unwrap_or("assistent.lesen"))
         && admin_right(tool).is_none_or(|r| z.hat(r))
         && tool_scope(z, tool) != Umfang::Auswahl(Default::default())
+}
+
+/// The name whose right a call needs; differs from the tool only for unsubscribing through `tag_setzen`.
+fn right_name<'a>(tool: &'a str, args: &Value) -> &'a str {
+    if tool == "tag_setzen" && tags::unsubscribes(args) {
+        "contact_unsubscribe"
+    } else {
+        tool
+    }
 }
 
 /// Liest eine Liste von Adressen (durch Komma getrennt), klein geschrieben.
@@ -749,9 +760,11 @@ impl Server {
             "sender_delete" => return self.sender_delete(args, user).await,
             _ => {}
         }
-        if scope(name).is_none() {
+        if scope(name).is_none() || name == "contact_unsubscribe" {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
+        // Whose right the call needs: unsubscribing needs what the button in the administration needs.
+        let right = right_name(name, args);
         // Which newsletter the tool works for: `newsletter` names it (the earlier `kunde` and `customer` still do).
         let mut args = args.clone();
         let mut named = args["kunde"]
@@ -761,7 +774,7 @@ impl Server {
         if let (None, Some(wanted)) = (&named, args["newsletter"].as_str()) {
             let wanted = wanted.trim().to_lowercase();
             named = self
-                .erlaubte(user, name)
+                .erlaubte(user, right)
                 .await?
                 .into_iter()
                 .find(|m| {
@@ -770,7 +783,7 @@ impl Server {
                 .map(|m| m.name);
         }
         let customer = named.as_deref();
-        let (s, z) = self.fuer_kunden(user, name, customer).await?;
+        let (s, z) = self.fuer_kunden(user, right, customer).await?;
         // A named newsletter must be the one the tool now works for, or a list inside it. It is never silently
         // replaced by the only newsletter the person may work on.
         let wanted = match &args["newsletter"] {
@@ -796,7 +809,7 @@ impl Server {
                 .any(|l| id == Some(l.id) || is(&l.name, Some(&l.kennung)))
             {
                 // The whole newsletter named: the tool itself must not take it for a list.
-                let allowed = self.erlaubte(user, name).await?;
+                let allowed = self.erlaubte(user, right).await?;
                 if !allowed
                     .iter()
                     .any(|m| m.id == s.store.mandant() && is(&m.name, m.kennung.as_deref()))
@@ -811,11 +824,11 @@ impl Server {
             }
         }
         let args = &args;
-        if !may_use(&z, name) {
+        if !may_use(&z, right) {
             return Err("Dafür fehlt dir das Recht.".into());
         }
         // Für welche Newsletter das Werkzeug für diese Person gilt.
-        let u = tool_scope(&z, name);
+        let u = tool_scope(&z, right);
         match name {
             "audit_log" => s.audit_log(args, &z).await,
             "newsletter_settings" => s.newsletter_settings().await,

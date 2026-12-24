@@ -177,9 +177,12 @@ function kundeMerken(id: number | null) {
 }
 
 /** Anderen Kunden wählen: die Seite neu laden, damit nichts vom vorigen stehen bleibt. */
-export function kundeWechseln(id: number) {
+export function kundeWechseln(id: number): boolean {
+  // Ask before the choice is remembered: a person who stays keeps working in this newsletter.
+  if (leave.ask && !leave.ask()) return false;
   kundeMerken(id);
   location.assign(BASIS);
+  return true;
 }
 
 /** Fehlertext aus einer Antwort; technische Kürzel werden übersetzt. */
@@ -336,6 +339,9 @@ export async function adminRequest<T>(method: 'GET' | 'POST', path: string, payl
 }
 
 export async function abmelden() {
+  // Ask while still signed in; afterwards the page is gone anyway.
+  if (leave.ask && !leave.ask()) return;
+  leave.ask = null;
   await anfrage('POST', 'sign-out');
   kundeMerken(null);
   app.sitzung = null;
@@ -397,6 +403,8 @@ export function verweiseAbfangen(event: MouseEvent) {
 }
 
 window.addEventListener('popstate', (event) => {
+  // Back and forward have already changed the address: a person who stays gets the page's own address again.
+  if (location.pathname !== app.pfad && leave.ask && !leave.ask()) return history.pushState(null, '', app.pfad + app.suche);
   const swap = async () => {
     showAddress();
     await tick();

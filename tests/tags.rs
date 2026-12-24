@@ -5529,6 +5529,13 @@ async fn a_public_list_makes_the_task_harder_only_while_switched_on() {
     assert!(bits().await > plain, "the list is switched on");
     let shown = e.get(Some(&w), PROTECTION).await.ok();
     assert_eq!(shown["lists_loaded"], json!(["tor"]), "{shown}");
+    assert_eq!(shown["lists_failed"], json!([]), "{shown}");
+    // A list that cannot be taken over is named; an older copy that still works is not.
+    for list in [IpList::Datacenter, IpList::Tor] {
+        assert!(module.take_list(list, &["nonsense".into()], now).is_err());
+    }
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["lists_failed"], json!(["datacenter"]), "{shown}");
 }
 
 /// The migration's data rules (the columns already exist here, so only its UPDATE statements run again).
@@ -5632,4 +5639,286 @@ async fn forms_without_protection_show_and_count_as_their_own_entry() {
     );
     let (err, _, text) = e.mcp(Some(w.id), "signup_protection", json!({})).await;
     assert!(!err && text.contains("Formulare ohne Schutz"), "{text}");
+}
+
+/// A deactivated customer takes nothing in, also not through the link page of the customer's website.
+#[tokio::test]
+async fn website_link_confirms_nothing_for_a_deactivated_customer() {
+    let e = env().await;
+    let t = e.anmeldung("late@example.test").await;
+    let noted = "n".repeat(43);
+    sqlx::query(
+        "INSERT INTO tag_anmeldungen (mandant_id, contact_id, email, tag_name, token, offen, \
+         einwilligung_version, quelle, signup_at, expires_at) \
+         SELECT mandant_id, id, email, 'Kurs', ?, 1, 'v', 'x', ?, ? FROM contacts",
+    )
+    .bind(&noted)
+    .bind(e.t().naive_utc())
+    .bind((e.t() + Duration::days(7)).naive_utc())
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE mandanten SET archived_at = ?")
+        .bind(e.t().naive_utc())
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    for (action, token) in [("confirm", &t), ("preregister-confirm", &noted)] {
+        for run in [false, true] {
+            let r = e
+                .signiert(
+                    "/api/website/link",
+                    json!({"action": action, "token": token, "reader_ip": "198.51.100.7", "run": run}),
+                )
+                .await;
+            assert_eq!(
+                r.status,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{action} run={run}: {}",
+                r.body
+            );
+        }
+    }
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM contacts WHERE status = 'pending' AND confirmed_at IS NULL")
+            .await,
+        1
+    );
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE confirmed_at IS NULL")
+            .await,
+        1
+    );
+}
+
+/// The sentence next to the tick box of a form without a tag is part of the consent proof.
+#[tokio::test]
+async fn form_without_tag_keeps_the_agreed_wording() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let (id, public_id) = new_way(&e, &w, json!({"name": "Footer"})).await;
+    e.post(
+        Some(&w),
+        &format!("/admin/api/ways/{id}/test"),
+        json!({"email": "reader@example.test"}),
+    )
+    .await
+    .ok();
+    way_post(
+        &e,
+        &public_id,
+        json!({"email": "reader@example.test", "consent": true, "consent_text": "AGREED_SENTENCE"}),
+    )
+    .await
+    .0
+    .ok();
+    let proofs = || async {
+        newsletter::customer_lifecycle::consent_proofs_csv(&e.st, 1)
+            .await
+            .unwrap()
+    };
+    let t = confirm_token(&e.sent().await.last().unwrap().body);
+    e.post(None, "/api/confirm", json!({"token": t})).await.ok();
+    let csv = proofs().await;
+    assert!(csv.contains("AGREED_SENTENCE"), "{csv}");
+    // Signing up again on the own page, which has a fixed sentence of the program: the form's wording no longer applies.
+    e.weiter(Duration::days(1));
+    leave(&e, "reader@example.test").await;
+    join(&e, "reader@example.test").await;
+    let kept: Option<String> = sqlx::query_scalar("SELECT consent_wording FROM abos")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(kept, None);
+}
+
+async fn join(e: &Env, email: &str) {
+    e.post(
+        None,
+        "/api/subscribe",
+        json!({"email": email, "einwilligung": true, "website": "", "quelle": ""}),
+    )
+    .await
+    .ok();
+    let t = confirm_token(&e.sent().await.last().unwrap().body);
+    e.post(None, "/api/confirm", json!({"token": t})).await.ok();
+}
+
+async fn leave(e: &Env, email: &str) {
+    let c = e.st.contact_by_email(email).await.unwrap();
+    e.post(
+        None,
+        "/api/unsubscribe",
+        json!({"token": c.unsubscribe_token.unwrap()}),
+    )
+    .await
+    .ok();
+}
+
+/// Leaving and coming back keeps the first confirmation and the unsubscribe in history and proofs.
+#[tokio::test]
+async fn resubscribing_keeps_the_earlier_proof_and_the_unsubscribe() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    join(&e, "back@example.test").await;
+    e.weiter(Duration::days(30));
+    leave(&e, "back@example.test").await;
+    e.weiter(Duration::days(30));
+    join(&e, "back@example.test").await;
+    let c = e.st.contact_by_email("back@example.test").await.unwrap();
+    let page = e
+        .get(
+            Some(&e.sitzung(w.id).await),
+            &format!("/admin/api/recipients/{}", c.id),
+        )
+        .await
+        .ok();
+    let history = page["verlauf"].as_array().unwrap();
+    let of = |art: &str| history.iter().filter(|h| h["art"] == art).count();
+    assert_eq!(of("bestaetigung"), 2, "{history:?}");
+    assert_eq!(of("abmeldung"), 1, "{history:?}");
+    let csv = newsletter::customer_lifecycle::consent_proofs_csv(&e.st, 1)
+        .await
+        .unwrap();
+    assert!(csv.contains("17.12.2026"), "{csv}");
+    assert!(csv.contains("16.01.2027"), "{csv}");
+}
+
+/// With several newsletters the recipient page and the assistant show every subscription of its own.
+#[tokio::test]
+async fn second_newsletter_shows_on_the_recipient_page_and_in_the_assistant() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    sqlx::query("INSERT INTO newsletters (mandant_id, kennung, name, oeffentlich) VALUES (1, 'second', 'Zweiter', 1)")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    e.post(
+        None,
+        "/api/subscribe",
+        json!({"email": "two@example.test", "einwilligung": true, "website": "", "quelle": "",
+               "newsletters": ["newsletter-1", "second"]}),
+    )
+    .await
+    .ok();
+    for m in &e.sent().await {
+        e.post(
+            None,
+            "/api/confirm",
+            json!({"token": confirm_token(&m.body)}),
+        )
+        .await
+        .ok();
+    }
+    let second: String = sqlx::query_scalar(
+        "SELECT a.unsubscribe_token FROM abos a JOIN newsletters n ON n.id = a.newsletter_id WHERE n.kennung = 'second'",
+    )
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    e.weiter(Duration::days(1));
+    e.post(None, "/api/unsubscribe", json!({"token": second}))
+        .await
+        .ok();
+    let c = e.st.contact_by_email("two@example.test").await.unwrap();
+    let page = e
+        .get(
+            Some(&e.sitzung(w.id).await),
+            &format!("/admin/api/recipients/{}", c.id),
+        )
+        .await
+        .ok();
+    let subs = &page["subscriptions"];
+    assert_eq!(subs[1]["newsletter"], "Zweiter", "{page}");
+    assert_eq!(subs[1]["status"], "unsubscribed", "{page}");
+    assert_eq!(subs[0]["status"], "subscribed", "{page}");
+    assert!(
+        page["verlauf"]
+            .to_string()
+            .contains("Abgemeldet von „Zweiter“"),
+        "{page}"
+    );
+    let (err, d, text) = e
+        .mcp(None, "contact", json!({"email": "two@example.test"}))
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["subscriptions"][1]["status"], "unsubscribed", "{d}");
+    assert!(text.contains("Zweiter: abgemeldet"), "{text}");
+}
+
+/// A confirmation mail that could not be sent is tried again, and one that never left uses up no limit.
+#[tokio::test]
+async fn failed_confirmation_mail_is_sent_again_later() {
+    let e = env().await;
+    let signup = |email: &'static str| {
+        e.post(
+            None,
+            "/api/subscribe",
+            json!({"email": email, "einwilligung": true, "website": "", "quelle": ""}),
+        )
+    };
+    let run = || async {
+        newsletter::versand::run_once(&e.st, &*e.mail, &aufbau::settings(PUBLIC), e.t())
+            .await
+            .unwrap();
+    };
+    *e.mail.fail.lock().unwrap() = true;
+    signup("x@example.test").await.ok();
+    assert_eq!(e.sent().await.len(), 0);
+    *e.mail.fail.lock().unwrap() = false;
+    e.weiter(Duration::hours(1));
+    run().await;
+    let mails = e.sent().await;
+    assert_eq!(mails.len(), 1, "no second attempt");
+    let t = confirm_token(&mails[0].body);
+    e.post(None, "/api/confirm", json!({"token": t})).await.ok();
+
+    // Refused for good: it is listed for the staff and counts for no limit.
+    e.mail.refuse("y@example.test");
+    signup("y@example.test").await.ok();
+    e.sent().await;
+    e.weiter(Duration::hours(1));
+    run().await;
+    let failed = e.st.fuer(1).failed_confirmations("1 = 1").await.unwrap();
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert_eq!(failed[0].email, "y@example.test");
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM notify_log n JOIN contacts c ON c.id = n.contact_id WHERE c.email = 'y@example.test'")
+            .await,
+        0
+    );
+}
+
+/// A deleted and blocked address is not stored again when it signs up.
+#[tokio::test]
+async fn blocked_address_is_not_stored_again() {
+    let e = env().await;
+    join(&e, "gone@example.test").await;
+    let c = e.st.contact_by_email("gone@example.test").await.unwrap();
+    newsletter::removal::delete_contacts(
+        &e.st,
+        newsletter::removal::DeleteContacts {
+            ids: &[c.id],
+            scope: &newsletter::rechte::Umfang::Alle,
+            block: true,
+            confirm: true,
+            actor: (None, "web"),
+            now: e.t(),
+        },
+    )
+    .await
+    .unwrap();
+    e.weiter(Duration::days(2));
+    e.post(
+        None,
+        "/api/subscribe",
+        json!({"email": "gone@example.test", "einwilligung": true, "website": "", "quelle": ""}),
+    )
+    .await
+    .ok();
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM contact_entries WHERE email_norm = 'gone@example.test'")
+            .await,
+        0
+    );
 }

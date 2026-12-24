@@ -15,6 +15,30 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Anmeldeseite und App-Symbol. Alles auch über den Assistenten-Zugang.
 - Bestehende Einstellungen bleiben beim Update, wie sie sind.
 
+### Anmeldung, Abmeldung und Nachweis
+- Die Empfängerseite und der Assistent zeigen bei mehreren Newslettern jede Anmeldung einzeln, mit Status, Verlauf und
+  dem Text, dem die Person zugestimmt hat.
+- Wer sich nach einer Abmeldung neu anmeldet, behält den früheren Nachweis: Er steht weiter im Verlauf und in der
+  Nachweis-Datei.
+- Der gespeicherte Einwilligungstext ist der, der beim Anmelden gezeigt wurde, auch wenn er danach geändert wird.
+- Eine Bestätigungs-Mail, die nicht rausging, wird später noch einmal versucht.
+- Für stillgelegte Kunden bestätigt auch der Link über die Website nichts mehr.
+- Gesperrte Adressen werden bei einer erneuten Anmeldung nicht wieder gespeichert.
+
+### Rechte
+- Wer in der Verwaltung abmelden darf, darf das jetzt auch über den Assistenten.
+- Wird das Speichern einer Rolle abgelehnt, bleiben auch ihre Rechte unverändert.
+
+### Update und Rückweg
+- Ein alter Mailserver lässt sich nach dem Update löschen, sobald kein Absender mehr darüber sendet.
+- Nach einem Rückweg auf eine ältere Version wirkt die dort getroffene Wahl des Mailservers.
+- Wer aus einem Newsletter entfernt wurde und nur über eine Newsletter-Gruppe Zugang hat, taucht nach einem Neustart
+  nicht mehr beim ersten Newsletter auf.
+
+### Rückfrage, bevor Text verloren geht
+- Die Rückfrage kommt jetzt auch bei der Zurück- und Vorwärts-Taste des Browsers, bei „Abmelden“ und beim Wechsel des
+  Newsletters im Menü.
+
 ### Versand und Absender: kleinere Fehler behoben
 - Jede Mail wird mit der Uhrzeit festgehalten, zu der sie rausging (nicht mit dem Beginn des Durchgangs). Die Grenzen je
   Minute und Stunde halten damit auch bei langen Durchgängen.
@@ -47,6 +71,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   verweisen auf das Formular statt auf die Einstellungen.
 
 ### Schutz vor Bots
+
+- Eine öffentliche Liste, die sich nicht laden lässt, sagt das auf der Seite; „kein Schutz“ heißt überall „ohne Schutz“;
+  ohne Änderungsrecht sehen die Auswahlfelder gesperrt aus.
 - Neue Seite „Schutz vor Bots“: je Eingang, wie er geschützt ist, was angenommen und warum abgewiesen wurde. Die Karte
   dazu in den Einstellungen entfällt.
 - Jedes Formular hat genau einen Schutz (keinen, Torwache oder Cloudflare Turnstile). Die bisherige Wahl wird beim
