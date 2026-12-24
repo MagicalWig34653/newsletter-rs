@@ -362,6 +362,26 @@ if (!LAYOUT_REPORT_ONLY) {
   const clipped = await page.getByText(subject).first().evaluate((e) => e.scrollWidth > e.clientWidth);
   check(!clipped, 'the subject is cut off in the phone list of drafts');
 
+  // Lab glass: the envelope window is the title of a draft and of a campaign; a long subject must not end after two lines.
+  const longSubject = `${subject}, Führungen durch alle Räume und einem Rückblick auf das ganze Jahr`;
+  await page.route('**/admin/api/campaigns', async (route) => {
+    const json = await (await route.fetch()).json();
+    for (const c of json.versaende) c.betreff = longSubject;
+    await route.fulfill({ json });
+  });
+  for (const [width, h] of [[390, 844], [820, 1180], [1440, 900]]) {
+    await page.setViewportSize({ width, height: h });
+    for (const path of ['drafts', 'campaigns']) {
+      await open(path);
+      const title = page.locator('main [data-testid="envelope"] b').first();
+      await title.waitFor();
+      check(await title.evaluate((e) => e.scrollHeight <= e.clientHeight + 1 && e.parentElement.scrollHeight <= e.parentElement.clientHeight + 1),
+        `the subject is cut off on the envelope of ${path} at ${width}`);
+    }
+  }
+  await page.unroute('**/admin/api/campaigns');
+  await page.setViewportSize({ width: 390, height: 844 });
+
   // The oldest entries come from the command line; their name must not yield „S(“.
   await page.route('**/admin/api/audit-log*', async (route) => {
     const json = await (await route.fetch()).json();
