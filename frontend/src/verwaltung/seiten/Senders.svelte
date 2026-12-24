@@ -282,7 +282,7 @@
         </label>
       {/if}
       {#if formError && !errorField}<div use:reveal><Meldung>{formError}</Meldung></div>{/if}
-      <Dialog.Footer class="sticky -bottom-4 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
+      <Dialog.Footer class="sticky -bottom-4 z-10 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
         <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
         <Button type="submit" disabled={busy}>{editing ? 'Speichern' : 'Anlegen'}</Button>
       </Dialog.Footer>

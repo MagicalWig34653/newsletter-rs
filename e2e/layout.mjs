@@ -486,8 +486,8 @@ if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrollin
   const options = { locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
   const touch = await browser.newContext({ ...options, storageState: await ctx.storageState() });
   const page = await touch.newPage();
-  const scan = async (where) => {
-    const found = await page.evaluate(() => [...document.querySelectorAll('a[href], button.underline, button.cursor-pointer, .quiet-link, summary')]
+  const scan = async (where, root = 'body') => {
+    const found = await page.evaluate((root) => [...document.querySelector(root).querySelectorAll('a[href], button.underline, button.cursor-pointer, .quiet-link, summary')]
       .filter((e) => e.checkVisibility() && !e.closest('.sr-only, .mail-card') && e.textContent.trim())
       .map((e) => {
         e.scrollIntoView({ block: 'center' });
@@ -495,8 +495,10 @@ if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrollin
         if (!r || r.height >= 28 || r.width < 2) return null;
         const x = r.left + r.width / 2;
         const middle = r.top + r.height / 2;
-        return [-13, 13].every((dy) => e.contains(document.elementFromPoint(x, middle + dy))) ? null : `${Math.round(r.height)}px ${e.textContent.trim().slice(0, 50)}`;
-      }).filter(Boolean));
+        const covered = [-13, 13].map((dy) => [dy, document.elementFromPoint(x, middle + dy)]).filter(([, hit]) => !e.contains(hit));
+        // What lies there instead, so a failing run names the cause.
+        return covered.length ? `${Math.round(r.height)}px ${e.textContent.trim().slice(0, 50)} [${covered.map(([dy, hit]) => `${dy}: ${hit?.tagName}.${String(hit?.className).slice(0, 40)}`).join(', ')}]` : null;
+      }).filter(Boolean), root);
     for (const text of found) small.add(`${where}: ${text}`);
   };
   for (const path of ['', 'recipients', 'recipients/1', 'people', 'people/person/1', 'media', 'media/1', 'senders', 'senders/1', 'mail-servers', 'settings/signup', 'settings/sending', 'settings/contact', 'settings/branding', 'bot-protection', 'forms', 'drafts', 'drafts/new', 'campaigns', 'import', 'account', 'newsletter', 'server', 'audit-log', 'reader-mails']) {
@@ -508,7 +510,7 @@ if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrollin
   await settle(page);
   await page.getByRole('button', { name: /bearbeiten/i }).filter({ visible: true }).first().click();
   await page.getByRole('dialog').getByRole('link').first().waitFor();
-  await scan('form dialog');
+  await scan('form dialog', '[role="dialog"]');
   await touch.close();
   const anonymous = await browser.newContext(options);
   const out = await anonymous.newPage();

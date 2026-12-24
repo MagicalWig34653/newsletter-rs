@@ -833,6 +833,8 @@ html:has(.mail-editor:not(.editor-fullscreen)) {
     content: '';
     position: absolute;
     inset: -0.75rem -0.5rem;
+    /* Above whatever follows, also content that fades in and so forms a layer of its own. */
+    z-index: 1;
   }
   :is(.app-main, [data-slot='dialog-content']) summary {
     padding-block: 0.75rem;
