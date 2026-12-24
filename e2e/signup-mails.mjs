@@ -717,6 +717,19 @@ await signup.getByRole('button', { name: 'Jetzt anmelden' }).click();
 await h1(signup, `Fast da ${run}`);
 await mail(later, subject);
 
+// Without an own sender name the page says its title once, never „Newsletter von Newsletter“.
+const bare = await newPage();
+await bare.route((url) => url.pathname.endsWith('/api/settings'), async (route) => {
+  const response = await route.fetch();
+  const json = await response.json();
+  await route.fulfill({ response, json: { ...json, absender: 'Newsletter', signup: { ...json.signup, title: 'Newsletter' } } });
+});
+await bare.goto(`${BASE}/subscribe`);
+await h1(bare, 'Newsletter');
+assert.equal(await bare.getByTestId('marke').count(), 0, 'the preset sender doubles the heading');
+assert.equal(await bare.title(), 'Newsletter');
+assert.doesNotMatch(await bare.locator('body').innerText(), /Newsletter von Newsletter/);
+
 // ---------------------------------------------------------------- without the right
 const limited = await newPage();
 await limited.context().addCookies(await p.context().cookies());
