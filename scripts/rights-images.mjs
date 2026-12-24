@@ -130,6 +130,8 @@ for (const modus of ['hell', 'dunkel']) {
     await p.goto(`${BASE}/admin/people/roles`);
     await p.getByRole('heading', { name: 'Verwaltung', level: 3 }).waitFor();
     const admins = p.getByRole('region', { name: 'Verwaltung' });
+    // Roles are closed on the phone (card FF25E07D).
+    if (handy) await admins.getByRole('button', { name: 'Verwaltung', expanded: false }).click();
     await admins.getByText('Ändern kann die Rolle nur, wer mindestens so viel darf.', { exact: false }).waitFor();
     assert.equal(await admins.getByRole('button', { name: 'Rechte speichern' }).count(), 0, 'nothing to save here');
     await shot('roles', 'Hier prüfen: Gesperrte Kästchen sind gestrichelt; bei „Verwaltung“ steht der Grund.');
