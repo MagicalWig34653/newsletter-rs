@@ -198,7 +198,9 @@ fn mark(letter: Option<char>, accent: &str, size: u32) -> RgbaImage {
         .split(' ')
         .map(|line| {
             line.as_bytes()
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 // Glyph grid 0..=4 × 0..=6, placed in the middle of a square of 10 units.
                 .map(|p| (3.0 + f32::from(p[0] - b'0'), 2.0 + f32::from(p[1] - b'0')))
                 .collect()

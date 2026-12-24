@@ -15,7 +15,7 @@
   import SymbolCard from '../SymbolCard.svelte';
 
   type Eigene = Record<
-    'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'logo_media_id' | 'symbol_media_id' | 'rueckmeldung_an' | 'pruefadressen',
+    'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'logo_media_id' | 'rueckmeldung_an' | 'pruefadressen',
     string | null
   >;
   type Daten = {
@@ -41,7 +41,7 @@
     };
     link_address: LinkAddress;
     /** Nur mit dem Recht, sie zu ändern. */
-    eigene?: Eigene;
+    eigene?: Eigene & { symbol_media_id: number | null };
     /** Path the reader pages live below (`/c/<key>`, empty for the first newsletter). */
     symbol_prefix: string;
     logo_choices?: { id: number; name: string; src: string }[];
