@@ -110,7 +110,7 @@ for (const betreff of subjects) await post('campaigns', { betreff, text: 'Guten 
 // Newest first, as the list shows them.
 const [first, second, third, fourth, fifth] = [...subjects].reverse();
 
-// ---------------------------------------------------------------- Hover greys the whole entry, pages slide in
+// ---------------------------------------------------------------- Hover greys the whole entry
 // (card FCE7E435). The picture comes first, so that a run against the old state leaves the "before" image.
 await p.goto(`${BASE}/admin/drafts`);
 await h1(p, 'Entwürfe');
@@ -143,56 +143,6 @@ await p.mouse.move(2, 2);
 await frames();
 assert.notEqual(await background(entry), grey, 'grey only while hovering');
 
-/** Notes the direction of every page transition the app starts. */
-await p.evaluate(() => {
-  window.slides = [];
-  const start = document.startViewTransition.bind(document);
-  document.startViewTransition = (update) => {
-    window.slides.push(document.documentElement.dataset.slide);
-    return start(update);
-  };
-});
-const slides = () => p.evaluate(() => window.slides.splice(0));
-const settledSlide = () => p.waitForFunction(() => !document.documentElement.dataset.slide);
-await row(second).click();
-await p.getByRole('link', { name: 'Zurück zu den Entwürfen' }).or(p.getByLabel('Betreff')).first().waitFor();
-await settledSlide();
-assert.deepEqual(await slides(), ['forward'], 'opening an entry slides forward');
-await p.goBack();
-await h1(p, 'Entwürfe');
-await settledSlide();
-assert.deepEqual(await slides(), ['back'], 'going back slides the other way');
-// Menu entries: further down slides forward, further up back.
-for (const [area, title, way] of [['Versände', 'Versände', 'forward'], ['Entwürfe', 'Entwürfe', 'back']]) {
-  await p.locator('aside').getByRole('link', { name: area, exact: true }).click();
-  await h1(p, title);
-  await settledSlide();
-  assert.deepEqual(await slides(), [way], `menu entry ${area}`);
-}
-// Reduced motion: the page changes without any transition.
-await p.emulateMedia({ reducedMotion: 'reduce' });
-await row(second).click();
-await p.getByLabel('Betreff').first().waitFor();
-await p.goBack();
-await h1(p, 'Entwürfe');
-assert.deepEqual(await slides(), [], 'no transition with reduced motion');
-await p.emulateMedia({ reducedMotion: null });
-
-// The browser may give up a transition ("aborted because of timeout in DOM update"): the page must still change and
-// nothing may surface as an unhandled error (CI failure on main, card f-4df4eaef).
-await p.evaluate(() => {
-  window.realStart = document.startViewTransition.bind(document);
-  document.startViewTransition = () => {
-    const fail = () => Promise.reject(new DOMException('Transition was aborted because of timeout in DOM update', 'TimeoutError'));
-    return { ready: fail(), updateCallbackDone: fail(), finished: fail(), skipTransition() {} };
-  };
-});
-await p.locator('aside').getByRole('link', { name: 'Versände', exact: true }).click();
-await h1(p, 'Versände');
-await p.locator('aside').getByRole('link', { name: 'Entwürfe', exact: true }).click();
-await h1(p, 'Entwürfe');
-await p.evaluate(() => { document.startViewTransition = window.realStart; });
-
 // Every list looks the same: the entry is grey under the pointer (not only the draft list).
 for (const [path, heading] of [['newsletter', 'Newsletter'], ['mail-servers', 'Mailserver'], ['people', 'Personen & Rechte'], ['audit-log', 'Protokoll']]) {
   await p.goto(`${BASE}/admin/${path}`);
@@ -204,43 +154,9 @@ for (const [path, heading] of [['newsletter', 'Newsletter'], ['mail-servers', 'M
   assert.equal(await background(entryRow), grey, `${path}: the entry is grey under the pointer`);
 }
 
-// ---------------------------------------------------------------- Never two pages on top of each other (card 2B88EEE3)
+// ---------------------------------------------------------------- A wide page does not jump (card 2B88EEE3)
 const WIDE = { width: 1920, height: 1080 };
-/** Every page transition from now on stops as soon as its animations exist. */
-const freezeTransitions = (s) =>
-  s.evaluate(() => {
-    window.realStart ??= document.startViewTransition.bind(document);
-    document.startViewTransition = (update) => {
-      const t = window.realStart(update);
-      void t.ready.then(() => {
-        document.getAnimations().forEach((a) => a.pause());
-        window.frozen = true;
-      });
-      return t;
-    };
-  });
-const seek = (s, at) => s.evaluate((time) => document.getAnimations().forEach((a) => { a.currentTime = time; }), at);
-const release = async (s) => {
-  await s.evaluate(() => {
-    window.frozen = false;
-    document.getAnimations().forEach((a) => { if (a.effect?.pseudoElement) a.finish(); });
-  });
-  await s.waitForFunction(() => !document.documentElement.dataset.slide);
-};
 const entryOf = (s) => s.getByRole('link', { name: new RegExp(`^${second}`) }).filter({ visible: true });
-/** A link of the app, followed like a menu entry (on a phone the side menu is closed). */
-const follow = (s, path) =>
-  s.evaluate((href) => {
-    const link = document.body.appendChild(Object.assign(document.createElement('a'), { href }));
-    link.click();
-    link.remove();
-  }, path);
-const WAYS = [
-  ['open', (s) => entryOf(s).click(), (s) => s.getByLabel('Betreff').first().waitFor()],
-  ['back', (s) => s.goBack(), (s) => h1(s, 'Entwürfe')],
-  ['menu', (s) => follow(s, '/admin/campaigns'), (s) => h1(s, 'Versände')],
-];
-
 /** Every API answer arrives late: the placeholder is on the screen for a while. */
 const slow = async (route) => {
   await new Promise((done) => setTimeout(done, 1500));
@@ -253,70 +169,7 @@ const WIDE_PAGES = [
   ['reader-mail', 'reader-mails', (s) => s.locator('main li.list-row a').first()],
 ];
 
-// The slide itself, frozen at a few moments (for the card), in Chromium and WebKit.
-if (IMAGES) {
-  const other = await webkit.launch();
-  for (const [engine, device, viewport] of ['chromium', 'webkit'].flatMap((e) => [[e, 'desktop', WIDE], [e, 'phone', PHONE]])) {
-    const ctx = await (engine === 'webkit' ? other : browser).newContext({ locale: 'de-DE', viewport, storageState: await p.context().storageState() });
-    const s = await ctx.newPage();
-    await s.goto(`${BASE}/admin/drafts`);
-    await entryOf(s).waitFor();
-    for (const [way, go, arrived] of WAYS) {
-      await s.waitForTimeout(600);
-      await s.screenshot({ path: `${IMAGES}/slide-${engine}-${device}-${way}-before.png` });
-      await freezeTransitions(s);
-      await go(s);
-      await s.waitForFunction(() => window.frozen);
-      await arrived(s);
-      for (const time of [40, 80]) {
-        await seek(s, time);
-        await s.screenshot({ path: `${IMAGES}/slide-${engine}-${device}-${way}-${time}ms.png` });
-      }
-      await release(s);
-    }
-    // A slow network, unfrozen: during the page change, the placeholder, the arrived content.
-    await s.reload();
-    for (const [name, list, entry] of WIDE_PAGES) {
-      await s.goto(`${BASE}/admin/${list}`);
-      await entry(s).waitFor();
-      await s.route('**/api/**', slow);
-      await entry(s).click();
-      await s.waitForTimeout(80);
-      await s.screenshot({ path: `${IMAGES}/slow-${engine}-${device}-${name}-1-change.png` });
-      await s.getByTestId('platzhalter').first().waitFor();
-      await s.waitForTimeout(400);
-      await s.screenshot({ path: `${IMAGES}/slow-${engine}-${device}-${name}-2-loading.png` });
-      await s.locator('.mail-editor').waitFor({ timeout: 20000 });
-      await s.waitForTimeout(600);
-      await s.screenshot({ path: `${IMAGES}/slow-${engine}-${device}-${name}-3-loaded.png` });
-      await s.unroute('**/api/**', slow);
-    }
-    await ctx.close();
-  }
-  await other.close();
-}
-
 await p.setViewportSize(WIDE);
-await p.goto(`${BASE}/admin/drafts`);
-await row(second).waitFor();
-for (const [way, go, arrived] of WAYS) {
-  await freezeTransitions(p);
-  await go(p);
-  await p.waitForFunction(() => window.frozen);
-  await arrived(p);
-  for (const time of [0, 40, 80, 130]) {
-    await seek(p, time);
-    const old = await p.evaluate(() =>
-      ['page', 'root'].filter((name) => {
-        const style = getComputedStyle(document.documentElement, `::view-transition-old(${name})`);
-        return style.display !== 'none' && Number(style.opacity) > 0;
-      }),
-    );
-    assert.deepEqual(old, [], `${way} at ${time} ms: the old page still shows through the new one`);
-  }
-  await release(p);
-}
-
 // A page with the mail editor or with columns is wide already while it loads: nothing jumps when the content arrives.
 const width = () => p.evaluate(() => document.getElementById('inhalt').getBoundingClientRect().width);
 for (const viewport of [{ width: 1920, height: 600 }, WIDE]) {

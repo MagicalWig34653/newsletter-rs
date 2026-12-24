@@ -29,7 +29,7 @@
   });
 </script>
 
-<p class="sr-only" role="status">{text}</p>
+<p class="sr-only" role="status" data-loading>{text}</p>
 
 <!-- Eine Zeile so hoch wie die Textzeile im echten Inhalt, der Balken darin mittig: So liegen Platzhalter und Inhalt
      Zeile für Zeile übereinander und beim Eintreffen springt nichts. -->
@@ -49,7 +49,7 @@
 {/snippet}
 
 {#if zeigen}
-  <div aria-hidden="true" inert data-testid="platzhalter" data-form={form} class="platz-ein w-full text-left">
+  <div aria-hidden="true" inert data-testid="platzhalter" data-form={form} class="w-full text-left">
     {#if children}
       <div class="laden-text">{@render children()}</div>
     {:else if form === 'tabelle'}

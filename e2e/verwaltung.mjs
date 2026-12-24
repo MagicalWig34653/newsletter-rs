@@ -972,29 +972,24 @@ await ohneKontaktLinks(p);
     // Balken (Skeleton) oder, wo der Platzhalter aus dem echten Aufbau besteht, die Werte darin.
     const balken = platz.first().locator('[data-slot="skeleton"], .laden-wert').first();
     const bewegung = () => balken.evaluate((e) => getComputedStyle(e).animationName);
-    // Dezent: der Platzhalter fliegt kurz ein (nur wenig Weg), die Balken pulsieren leise, aber erkennbar: Die Füllung
+    // Dezent: der Platzhalter steht still (Karte C2E11FB9), nur die Balken pulsieren leise, aber erkennbar: Die Füllung
     // wechselt zwischen zwei Graustufen, die 6 bis 14 Prozentpunkte der Textfarbe auseinanderliegen.
-    const ein = () => platz.first().evaluate((e) => ({ name: getComputedStyle(e).animationName, dauer: getComputedStyle(e).animationDuration }));
-    const eingeflogen = await ein();
-    assert.equal(eingeflogen.name, 'platz-ein', 'Platzhalter fliegt nicht ein');
-    assert.ok(parseFloat(eingeflogen.dauer) > 0 && parseFloat(eingeflogen.dauer) <= 0.5, `Einfliegen nicht dezent: ${eingeflogen.dauer}`);
+    const ein = () => platz.first().evaluate((e) => getComputedStyle(e).animationName);
+    assert.equal(await ein(), 'none', 'Platzhalter bewegt sich');
     assert.equal(await bewegung(), 'platz-puls', 'Platzhalter pulsiert nicht');
     const kurven = await p.evaluate(() => {
       const aus = {};
       for (const blatt of document.styleSheets)
         for (const regel of blatt.cssRules)
-          if (regel.type === CSSRule.KEYFRAMES_RULE && ['platz-ein', 'platz-puls'].includes(regel.name))
+          if (regel.type === CSSRule.KEYFRAMES_RULE && regel.name === 'platz-puls')
             aus[regel.name] = [...regel.cssRules].map((k) => k.style.cssText);
       return aus;
     });
     const fuellung = kurven['platz-puls']?.map((t) => Number(/background-color:[^;]*?([\d.]+)%/.exec(t)?.[1])).filter((n) => !Number.isNaN(n));
     const spanne = fuellung?.length >= 2 ? Math.max(...fuellung) - Math.min(...fuellung) : NaN;
     assert.ok(spanne >= 6 && spanne <= 14, `Pulsieren nicht leise, aber erkennbar (Spanne ${spanne}): ${JSON.stringify(kurven)}`);
-    const weg = Math.max(...(kurven['platz-ein'] ?? []).map((t) => Number(/translateY\((-?[\d.]+)px\)/.exec(t)?.[1] ?? 0)));
-    assert.ok(weg > 0 && weg <= 12, `Einfliegen nicht dezent (Weg ${weg}px): ${JSON.stringify(kurven)}`);
     await p.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await bewegung(), 'none', 'Pulsieren trotz „Bewegung reduzieren“');
-    assert.equal((await ein()).name, 'none', 'Einfliegen trotz „Bewegung reduzieren“');
     // Still, but visible: without the pulse every bar keeps a grey fill (also the values inside the real layout).
     const fills = await platz.first().locator('[data-slot="skeleton"], .laden-wert').evaluateAll((all) => all.map((e) => getComputedStyle(e).backgroundColor));
     assert.ok(fills.length > 0 && !fills.includes('rgba(0, 0, 0, 0)'), `Invisible placeholders with reduced motion: ${JSON.stringify(fills)}`);
@@ -1052,8 +1047,6 @@ await ohneKontaktLinks(p);
       await p.goto(`${BASE}/admin${pfad}`);
       const karten = p.locator('[data-testid="platzhalter"] .grid > :is(div, li)');
       await karten.nth(1).waitFor();
-      // Die Platzhalter fliegen ein (`platz-ein`, 8 px): erst messen, wenn sie stehen.
-      await p.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.animationName === 'platz-ein').map((x) => x.finished)));
       const [a, b] = [await karten.nth(0).boundingBox(), await karten.nth(1).boundingBox()];
       assert.ok(Math.abs(a.y - b.y) < 1 && b.x > a.x + a.width - 1, `${name}: Platzhalter nicht in zwei Spalten (${JSON.stringify([a, b])})`);
     } finally {

@@ -316,7 +316,7 @@
   {:else if !ways}
     <Loading rows={2} />
   {:else if ways.length === 0}
-    <div class="content-enter rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Formulare.</p>
       {#if canEdit}
         <p class="mt-1 mb-0">Legen Sie eines an, zum Beispiel „Shop-Eröffnung“. Danach bekommen Sie den Code für Ihre Website.</p>
@@ -324,7 +324,7 @@
       {/if}
     </div>
   {:else}
-    <ul class="content-enter m-0 flex list-none flex-col gap-2 p-0">
+    <ul class="m-0 flex list-none flex-col gap-2 p-0">
       {#each ways as way (way.id)}
         <li class="list-row flex flex-col gap-3 rounded-xl border p-4 xl:flex-row xl:items-center xl:justify-between">
           <div class="min-w-0">

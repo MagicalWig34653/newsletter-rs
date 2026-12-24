@@ -125,7 +125,7 @@
       <!-- With the right to change, the placeholder has the form too, so nothing jumps. -->
       <Laden form="formular">{@render content(app.darf('kunde.verwalten') ? { ...EXAMPLE, eigene: {}, logo_choices: [] } : EXAMPLE)}</Laden>
     {:else}
-      <div class="inhalt-ein">
+      <div>
         {#if !d.eigene && current.id !== 'assign'}<div class="mb-4"><Meldung art="info">Sie können die Einstellungen ansehen. Ändern darf, wer den Newsletter verwaltet.</Meldung></div>{/if}
         {@render content(d)}
       </div>

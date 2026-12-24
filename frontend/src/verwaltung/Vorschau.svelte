@@ -96,7 +96,7 @@
   {:else if !v}
     <Laden form="vorschau" text="Vorschau wird geladen …" />
   {:else}
-    <div class="preview-body @container inhalt-ein flex flex-col gap-4">
+    <div class="preview-body @container flex flex-col gap-4">
     <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
       <dt class="text-muted-foreground">Von</dt>
       <!-- In a narrow column the address stands on its own line, and two lines are kept: whether "Name <address>"

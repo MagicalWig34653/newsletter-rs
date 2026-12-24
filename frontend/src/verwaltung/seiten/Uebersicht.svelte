@@ -323,7 +323,7 @@
   {@const list = notices(d, d.warnungen.filter((warning) => warning.art !== 'mailserver' || !needsMailServer))}
   <!-- One line on top as in the placeholder: the open steps take the place of "Keine Hinweise". -->
   {@const setupFirst = pendingTasks.length > 0 && (needsMailServer || !list.length)}
-  <div class="page-scroll inhalt-ein">
+  <div class="page-scroll">
     {#if list.length || !setupFirst}{@render noticeLine(list, d)}{/if}
     {#if setupFirst}{@render setupChecklist(pendingTasks, true)}{/if}
     {@render inhalt(d, mailServerMissing)}

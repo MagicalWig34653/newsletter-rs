@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { API, anfrage, app, BASIS, datum, geheZu, germanDay, href, timeZone, uhrzeit, zahl, zeit } from '../api.svelte';
+  import { API, anfrage, app, BASIS, datum, geheZu, germanDay, href, teilpfad, timeZone, uhrzeit, zahl, zeit } from '../api.svelte';
   import FilterBar, { type FilterKind } from '../FilterBar.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -66,6 +66,8 @@
   $effect(() => {
     void app.suche;
     untrack(() => {
+      // Already leaving: the address belongs to the next page.
+      if (teilpfad() !== '/audit-log') return;
       opened = null;
       void load();
     });

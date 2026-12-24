@@ -70,7 +70,7 @@
       </div>
     </Laden>
   {:else if list.media.length === 0}
-    <div class="inhalt-ein rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Medien.</p>
       {#if list.can_edit}
         <p class="mt-1 mb-0">Laden Sie ein Bild hoch und fügen Sie seinen Link in eine Mail ein. Fotos, die Sie dem Assistenten im Chat schicken, erscheinen auch hier.</p>
@@ -78,7 +78,7 @@
       {/if}
     </div>
   {:else}
-    <div class="inhalt-ein">
+    <div>
       <p class="mt-0 mb-3 text-sm text-muted-foreground">{zahl(list.media.length)} {list.media.length === 1 ? 'Bild' : 'Bilder'} · {size(list.used_bytes)} belegt</p>
       <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 xl:grid-cols-4">
         {#each list.media as medium (medium.id)}

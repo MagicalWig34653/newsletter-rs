@@ -39,12 +39,12 @@
 {:else if mails === null}
   <Loading text="Mails und Seiten werden geladen …" zeilen={3} />
 {:else if groups.length === 0}
-  <div class="inhalt-ein rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+  <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
     <p class="m-0 font-medium text-foreground">Noch kein Newsletter.</p>
     <p class="mt-1 mb-0">Mails und Seiten gehören zu einem Newsletter. Sobald es einen gibt, stehen sie hier.</p>
   </div>
 {:else}
-  <div class="inhalt-ein flex max-w-[880px] flex-col gap-8">
+  <div class="flex max-w-[880px] flex-col gap-8">
     {#each groups as g (g.id)}
       <section class="flex flex-col gap-5" aria-label={groups.length > 1 ? g.name : 'Mails an Leser'}>
         {#if groups.length > 1}<h2 class="m-0 text-lg">{g.name}</h2>{/if}

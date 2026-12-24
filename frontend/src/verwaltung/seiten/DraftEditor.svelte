@@ -360,15 +360,17 @@
       if (!leaving && editable && (neu ? dirty() || !!unstored : d && pending)) e.preventDefault();
     };
     window.addEventListener('beforeunload', beforeUnload);
-    leave.ask = () => {
+    const ask = () => {
       if (!(editable && (neu ? dirty() || !!unstored : unsaved))) return true;
       return (leaving = confirm(neu ? 'Der neue Entwurf ist noch nicht angelegt, die Eingaben gehen verloren. Trotzdem verlassen?' : 'Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?'));
     };
+    leave.ask = ask;
     return () => {
       // Leaving within the pause after typing still saves.
       if (automatic && d && autosave.state === 'pending') void autosave.flush();
       destroyed = true;
-      leave.ask = null;
+      // The next page may already have set its own question.
+      if (leave.ask === ask) leave.ask = null;
       clearInterval(clock);
       window.removeEventListener('beforeunload', beforeUnload);
     };

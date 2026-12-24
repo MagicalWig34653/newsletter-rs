@@ -97,7 +97,7 @@
   {:else if !tags}
     <Laden form="liste" zeilen={3} />
   {:else if tags.length === 0}
-    <div class="inhalt-ein rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Tags.</p>
       {#if darf}
         <p class="mt-1 mb-0">Legen Sie einen an, zum Beispiel „Kartenverkauf“.</p>
@@ -105,7 +105,7 @@
       {/if}
     </div>
   {:else}
-    <div class="inhalt-ein max-w-[55rem]">
+    <div class="max-w-[55rem]">
       <div class="hidden overflow-hidden rounded-xl border lg:block">
         <table class="w-full text-sm">
           <thead class="bg-muted/50 text-left text-muted-foreground">

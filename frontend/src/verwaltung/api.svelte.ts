@@ -1,6 +1,4 @@
 // Schnittstelle zur Verwaltungs-API: Sitzung, CSRF-Token, einfache Navigation.
-import { tick } from 'svelte';
-import { withSlide } from './navigation-transition';
 
 export type Benutzer = {
   id: number;
@@ -239,6 +237,12 @@ async function ask(url: string, init: RequestInit, limit?: number, left?: AbortS
 
 /** Requests of the page that is open. Leaving it gives them up: a slow one must not hold up the pages after it. */
 let pageReads = new AbortController();
+/** Requests of pages left behind; given up once they are off the screen. */
+let oldReads: AbortController[] = [];
+export function dropOldReads() {
+  for (const reads of oldReads) reads.abort();
+  oldReads = [];
+}
 
 export async function anfrage<T = Record<string, unknown>>(
   methode: 'GET' | 'POST',
@@ -348,8 +352,8 @@ export async function abmelden() {
 }
 
 /** Pfad innerhalb der Verwaltung, ohne `/admin` und ohne Schrägstrich am Ende. */
-export function teilpfad(): string {
-  const p = app.pfad.startsWith(BASIS) ? app.pfad.slice(BASIS.length) : app.pfad;
+export function teilpfad(path = app.pfad): string {
+  const p = path.startsWith(BASIS) ? path.slice(BASIS.length) : path;
   return p.replace(/\/+$/, '') || '/';
 }
 
@@ -360,13 +364,13 @@ export function href(p: string): string {
 /** A page with unsaved content sets `ask`; `false` keeps the person on it. Redirects (`ersetzen`) do not ask. */
 export const leave: { ask: (() => boolean) | null } = { ask: null };
 
-/**
- * Shows the page of the current address. It reads the address only when it runs: with page transitions a change can run
- * late, and an older one must not bring its page back over a newer one.
- */
+/** How the current page was reached; Back and Forward return to where the page was left (Pages.svelte). */
+export const arrival = { back: false };
+
+/** Takes over the current address. The page on screen changes when the next one is ready (Pages.svelte). */
 function showAddress() {
   if (location.pathname !== app.pfad) {
-    pageReads.abort();
+    oldReads.push(pageReads);
     pageReads = new AbortController();
   }
   app.pfad = location.pathname;
@@ -378,13 +382,10 @@ export function geheZu(p: string, ersetzen = false) {
   const ziel = p.startsWith(BASIS) ? p : href(p);
   if (ersetzen) history.replaceState(null, '', ziel);
   else history.pushState(null, '', ziel);
-  const swap = async () => {
-    showAddress();
-    window.scrollTo({ top: 0 });
-    await tick();
-  };
-  if (ersetzen) void swap();
-  else withSlide(app.pfad, location.pathname, swap);
+  arrival.back = false;
+  // Same page, other query: nothing is replaced, the page just starts at the top again.
+  if (location.pathname === app.pfad) window.scrollTo({ top: 0 });
+  showAddress();
 }
 
 /** Klicks auf eigene Verweise ohne Neuladen behandeln. */
@@ -399,16 +400,13 @@ export function verweiseAbfangen(event: MouseEvent) {
   geheZu(u.pathname + u.search + u.hash);
 }
 
-window.addEventListener('popstate', (event) => {
+// The content arrives after the address: the browser cannot restore the position itself (Pages.svelte does).
+history.scrollRestoration = 'manual';
+window.addEventListener('popstate', () => {
   // Back and forward have already changed the address: a person who stays gets the page's own address again.
   if (location.pathname !== app.pfad && leave.ask && !leave.ask()) return history.pushState(null, '', app.pfad + app.suche);
-  const swap = async () => {
-    showAddress();
-    await tick();
-  };
-  // A swipe back in the browser already animates itself.
-  if ((event as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition) void swap();
-  else withSlide(app.pfad, location.pathname, swap);
+  arrival.back = true;
+  showAddress();
 });
 
 // Darstellung: System, Hell oder Dunkel, nur in diesem Browser gespeichert.

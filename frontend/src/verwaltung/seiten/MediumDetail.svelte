@@ -164,7 +164,7 @@
     </div>
   </Laden>
 {:else}
-  <div class="inhalt-ein">
+  <div>
     <h1 class="mb-4 break-all">{medium.filename}</h1>
     <div class="grid items-start gap-4 lg:grid-cols-2">
       <div class="flex justify-center rounded-xl border bg-muted p-2">
