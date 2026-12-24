@@ -84,7 +84,7 @@ for (let i = 0; ; i++) {
 // A plain website around the embed code: enough style to look like a page, none that hides a mistake of the form.
 const STYLE = `<style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui,sans-serif;margin:0;padding:24px;max-width:34rem}
 .nl-form{display:flex;flex-direction:column;gap:12px}.nl-email,.nl-submit{font:inherit;padding:10px 14px}
-.nl-email[aria-invalid=true]{outline:2px solid #c0262d}.nl-status[role=alert]{color:#c0262d;font-weight:600}</style>`;
+.nl-email[aria-invalid=true]{outline:2px solid #c0262d}@media (prefers-color-scheme:dark){.nl-email::placeholder{color:#b4b4b4}}.nl-status[role=alert]{color:#c0262d;font-weight:600}</style>`;
 const pages = {}; // path -> HTML, filled per case
 const headers = {}; // path -> extra response headers of the website
 const server = createHttpsServer({ key: readFileSync(join(site, 'key.pem')), cert: readFileSync(join(site, 'cert.pem')) }, (req, res) => {
@@ -131,7 +131,7 @@ async function newPage({ turnstileScript = 'works' } = {}) {
   await ctx.route('https://challenges.cloudflare.com/**', (route) => turnstileScript === 'works'
     ? route.fulfill({ contentType: 'text/javascript',
       // Like Cloudflare's widget it puts its answer into a field of the form.
-      body: `window.turnstile={render(box,o){box.insertAdjacentHTML('beforeend','<input type="hidden" name="cf-turnstile-response" value="passed">');setTimeout(()=>o.callback('passed'),50);return 1},reset(){}};` })
+      body: `window.turnstile??={render(box,o){box.insertAdjacentHTML('beforeend','<input type="hidden" name="cf-turnstile-response" value="passed">');setTimeout(()=>o.callback('passed'),50);return 1},reset(){}};` })
     : route.abort());
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -540,9 +540,9 @@ for (const kind of ['plain', 'turnstile', 'check']) {
   assert.equal(one.loads.length, kind === 'plain' ? 0 : 1, `one ${kind}: check loaded once`);
   await one.page.context().close();
 
-  // Three forms, the script line three times (between them and at the end), then a fourth form inserted later.
+  // Three forms and exactly one script line, then a fourth form inserted later.
   const forms = [1, 2, 3].map((n) => markup(`script ${kind} ${n}`));
-  const many = await scriptPage(`/three-${kind}`, `${forms[0]}\n${SCRIPT_LINE}\n${forms[1]}\n${SCRIPT_LINE}\n${forms[2]}\n${SCRIPT_LINE}`);
+  const many = await scriptPage(`/three-${kind}`, `${forms.join('\n')}\n${SCRIPT_LINE}`);
   await setUpOnce(many.page, 3, `three ${kind}`);
   for (const n of [0, 1, 2]) {
     const url = await signUp(many.page, n, many.posts);
@@ -550,11 +550,10 @@ for (const kind of ['plain', 'turnstile', 'check']) {
   }
   await many.page.evaluate(([html, src]) => {
     document.body.insertAdjacentHTML('beforeend', `<div>${html}</div>`);
-    const again = Object.assign(document.createElement('script'), { src });
-    document.body.append(again);
-  }, [markup(`script ${kind} 4`), `${BASE}/forms/v1.js`]);
+  }, [markup(`script ${kind} 4`)]);
   await setUpOnce(many.page, 4, `inserted ${kind}`);
   await signUp(many.page, 3, many.posts);
+  assert.equal(await many.page.locator('script[src$="/forms/v1.js"]').count(), 1, 'one script line on the page');
   assert.equal(many.loads.length, kind === 'plain' ? 0 : 1, `four ${kind}: check loaded once, saw ${many.loads}`);
   // The whole page with every form, so one sees where one is and that each of them signed up.
   if (kind === 'plain' && IMAGES) {
@@ -568,6 +567,63 @@ for (const kind of ['plain', 'turnstile', 'check']) {
     }
   }
   await many.page.context().close();
+
+  // The script line several times (between the forms, at the end, added later): every form is still set up once.
+  const thrice = await scriptPage(`/thrice-${kind}`, forms.map((f) => `${f}\n${SCRIPT_LINE}`).join('\n'));
+  await setUpOnce(thrice.page, 3, `script line three times ${kind}`);
+  await thrice.page.evaluate((src) => document.body.append(Object.assign(document.createElement('script'), { src })), `${BASE}/forms/v1.js`);
+  await warte(500);
+  await setUpOnce(thrice.page, 3, `script line added later ${kind}`);
+  await signUp(thrice.page, 1, thrice.posts);
+  await thrice.page.context().close();
+}
+
+// Turnstile and the newsletter's own check on one page: each form sends the answer of its own check, whichever is used
+// first, with the short code and next to older embed codes.
+const answerOf = async (page, n) => {
+  const sent = page.waitForRequest((r) => r.url().includes('/api/ways/') && r.method() === 'POST');
+  const f = page.locator('form.nl-form').nth(n);
+  await f.getByLabel('E-Mail-Adresse').fill(`besuch${++visitor}@example.test`);
+  await f.getByRole('checkbox').check();
+  await f.getByRole('button').click();
+  const body = (await sent).postDataJSON();
+  await f.locator('.nl-status').filter({ hasText: 'Danke!' }).waitFor({ timeout: 40000 });
+  return body;
+};
+for (const [label, own, turnstile] of [
+  ['short codes', markup('script check 1'), markup('script turnstile 1')],
+  ['old turnstile code', markup('script check 2'), snippet('script turnstile 2')],
+  ['old check code', snippet('script check 3'), markup('script turnstile 3')],
+]) {
+  for (const order of [['check', 'turnstile'], ['turnstile', 'check']]) {
+    const where = `${label}, ${order[0]} first`;
+    const { page } = await scriptPage(`/both-${label.replaceAll(' ', '-')}-${order[0]}`, `${own}\n${turnstile}\n${SCRIPT_LINE}`);
+    for (const kind of order) {
+      const body = await answerOf(page, kind === 'check' ? 0 : 1);
+      if (kind === 'turnstile') assert.equal(body.turnstile, 'passed', `${where}: Cloudflare's answer`);
+      else assert.ok(body.check && body.check !== 'passed', `${where}: the own answer, saw ${body.check}`);
+    }
+    await page.context().close();
+  }
+}
+// A Turnstile form that appears after the own check has loaded gets Cloudflare's check all the same.
+{
+  const { page } = await scriptPage('/both-later', `${markup('script check 4')}\n${SCRIPT_LINE}`);
+  assert.ok((await answerOf(page, 0)).check);
+  await page.evaluate((html) => document.body.insertAdjacentHTML('beforeend', html), markup('script turnstile 4'));
+  await page.waitForFunction(() => [...document.querySelectorAll('form.nl-form')].every((f) => f.noValidate));
+  assert.equal((await answerOf(page, 1)).turnstile, 'passed', 'turnstile form inserted later');
+  await page.context().close();
+}
+
+// "Statuszeile zeigen" reaches the short code too: it names its form only in `action`.
+{
+  assistant('status_line_save', { value: 'visible' });
+  const { page } = await scriptPage('/status-line', `${markup('script check 1')}\n${SCRIPT_LINE}`);
+  await email(page).click();
+  await page.locator('.nl-status').filter({ hasText: 'Sicherheitsprüfung abgeschlossen.' }).waitFor({ timeout: 40000 });
+  await page.context().close();
+  assistant('status_line_save', { value: 'default' });
 }
 
 // Old code and the script line on one page: the old forms stay with their own script, nothing is sent twice.

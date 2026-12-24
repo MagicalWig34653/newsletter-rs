@@ -6818,9 +6818,6 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Card B21060E7: second opt-in way per customer. Create the way (MCP), take the embed code, sign up from a foreign
-/// origin like the browser does (`text/plain`, no preflight), confirm from the Mailpit mail, tag is set. Turnstile
-/// per way is optional.
 /// Card 656D40E8: the form script comes from the newsletter; corrections reach every website without new embed codes,
 /// so the browser asks again after a few minutes and gets `304` while nothing changed.
 #[tokio::test]
@@ -6862,6 +6859,9 @@ async fn x_form_script_is_served_for_other_websites_and_revalidated() {
     }
 }
 
+/// Card B21060E7: second opt-in way per customer. Create the way (MCP), take the embed code, sign up from a foreign
+/// origin like the browser does (`text/plain`, no preflight), confirm from the Mailpit mail, tag is set. Turnstile
+/// per way is optional.
 #[tokio::test]
 async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
     let (turnstile, _) = turnstile_attrappe().await;
