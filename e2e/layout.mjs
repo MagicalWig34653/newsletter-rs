@@ -747,6 +747,19 @@ if (!LAYOUT_REPORT_ONLY) {
   check(await page.getByText('Das konnte nicht geladen werden.').count() > 0, 'a load error does not say that loading failed');
   check(await page.getByRole('heading', { name: /Zweite Stufe|Gemerkte Geräte/ }).count() === 0, 'cards without content after a load error');
   assert.deepEqual(findings, [], 'HIG findings');
+  // Back links are a finger target of at least 28 px, whatever their line height (card 84A94CEE).
+  for (const path of ['recipients/1', 'people/person/1', 'media/1', 'senders/1']) {
+    await open(path);
+    const back = page.locator('main a:has(> svg.lucide-arrow-left)').first();
+    await back.waitFor();
+    const reach = await back.evaluate((e) => {
+      e.scrollIntoView({ block: 'center' });
+      const r = e.getBoundingClientRect();
+      const middle = r.top + r.height / 2;
+      return [-14, 13].every((dy) => e.contains(document.elementFromPoint(r.left + r.width / 2, middle + dy)));
+    });
+    check(reach, `the back link on ${path} is lower than 28 px for a finger`);
+  }
   await touch.close();
 }
 
