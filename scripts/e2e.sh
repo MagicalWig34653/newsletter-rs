@@ -149,7 +149,7 @@ schedule_browser() {
   BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$SCHEDULE_LINK DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_SCHEDULE:-browser_schedule} node "$ROOT/e2e/scheduled-send.mjs" ||
     { tail -40 "$TMP/schedule.log"; exit 1; }
 }
-if [[ -n "${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}" ]]; then schedule_browser; echo "E2E (scheduled send only) green."; exit 0; fi
+if [[ -n "${E2E_ONLY_SCHEDULE:-}" ]]; then schedule_browser; echo "E2E (scheduled send only) green."; exit 0; fi
 audit_browser() {
   echo "Browser E2E: audit log …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
