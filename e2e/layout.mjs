@@ -738,6 +738,17 @@ if (!LAYOUT_REPORT_ONLY) {
   assert.equal(await choose.getAttribute('aria-expanded'), 'false');
   await choose.click();
   await p.getByRole('checkbox', { name: /Sommerfest/ }).first().waitFor();
+
+  // No text below 11 px on the sign-in page, the first page a person sees on the phone (HIG H16).
+  const guest = await browser.newContext({ locale: 'de-DE', viewport: { width: 390, height: 844 } });
+  const signIn = await guest.newPage();
+  await signIn.goto(`${BASE}/admin`);
+  await signIn.locator('h1').first().waitFor();
+  const tiny = await signIn.evaluate(() => [...document.querySelectorAll('body *')]
+    .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && e.getBoundingClientRect().width > 1 && parseFloat(getComputedStyle(e).fontSize) < 11)
+    .map((e) => `${getComputedStyle(e).fontSize} ${e.textContent.trim()}`));
+  assert.deepEqual(tiny, [], 'text below 11 px on the sign-in page');
+  await guest.close();
 }
 
 assert.deepEqual(errors, [], 'console errors');
