@@ -3787,6 +3787,17 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Grund:** Die Grenze zählt jeden Versuch, auch einen gescheiterten. Die alten Sätze setzten eine verschickte Mail
   voraus, die es dann nie gab. Ein neutraler Satz stimmt in beiden Fällen und braucht keinen neuen Zustand.
 
+## 2026-12-24 – Vorschau beim Teilen von Links (OpenGraph, Karte 6E3E358F)
+
+- **Entscheidung:** Titel, Beschreibung und Bild gehören zum Newsletter (`mandanten`), wie Logo und Kontaktdaten, und
+  stehen in „Einstellungen“ sowie in `newsletter_settings(_save)`. **Grund:** ein Ort je Angabe, keine zweite Seite.
+- **Entscheidung:** Die Angaben schreibt der Server in den Kopf der Seite; die Anmeldeseite trägt die eigenen, jede
+  andere Leserseite nur Name und Logo, ohne `og:url`. **Grund:** Vorschau-Dienste führen kein JavaScript aus, und ein
+  persönlicher Link darf weder Adresse noch Token weitergeben.
+- **Entscheidung:** Ohne eigene Angaben Name und Logo, keine Beschreibung (Karte). Heißt der erste Newsletter noch
+  „Standard“ (interner Vorgabename), steht der Absendername dort. Bilder und `og:url` nutzen die Adresse des
+  Newsletters; bei Anbindung über die Website (SDK) die des Systems, weil nur dort die Seiten und Dateien liegen.
+
 ## 2026-12-24 – Einstellungen in Kategorien, eigenes Branding (Karte 792E646C)
 
 Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
@@ -3795,8 +3806,9 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Website-Anbindung „Zuweisen“** steht nur unter „Zuweisen“, nicht mehr zusätzlich bei der Anbindung.
 - **Überschrift, Einleitung, Knopf und Thema** bleiben unter „Anmeldung“, bis der Seiteneditor (Karte E2A85267) sie
   übernimmt.
-- **Symbol je Newsletter** (Browser-Tab) und **Link-Vorschau** kommen aus eigenen Aufträgen (Karten F687B460,
-  6E3E358F); hier nicht gebaut, damit nichts zweimal entsteht.
+- **Symbol je Newsletter** (Browser-Tab) kommt aus einem eigenen Auftrag (Karte F687B460); hier nicht gebaut.
+- **Vorschau beim Teilen von Links** (Karte 6E3E358F, inzwischen auf main) steht unter „Branding“ und wird mit der
+  Kategorie gespeichert: Sie ist Teil des Auftritts je Newsletter. „Zurücksetzen“ lässt ihre Texte stehen.
 - **Schrift** ist eine Auswahl aus drei Schriften, die ohne Nachladen überall vorhanden sind (Systemschrift bzw. Arial,
   Georgia, Verdana): Mail-Programme laden keine fremden Schriften.
 - **Schwer lesbare Farbe** wird nicht abgelehnt, sondern wie bisher abgedunkelt verwendet; die Seite sagt das.

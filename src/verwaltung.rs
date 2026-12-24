@@ -5277,6 +5277,16 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "website": k.website_schluessel.is_some(),
         },
     });
+    v["link_preview"] = json!(
+        crate::link_preview::of(
+            &o.store.fuer(s.mandant),
+            &k,
+            &o.public_url,
+            &a.absender_name(k.id).await,
+            false,
+        )
+        .await
+    );
     match link_address::state(&a, &k).await {
         Ok(l) => v["link_address"] = l,
         Err(e) => return failure("Adresse in E-Mails lesen", e),
@@ -5306,6 +5316,8 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "contact_email": k.contact_email, "contact_website": k.contact_website,
             "logo_media_id": k.logo_media_id,
             "logo_dark_media_id": k.logo_dark_media_id, "font": k.font,
+            "share_title": k.share_title, "share_description": k.share_description,
+            "share_media_id": k.share_media_id,
         });
         v["logo_choices"] = json!(
             media
@@ -5313,6 +5325,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
                 .map(|m| json!({
                     "id": m.id,
                     "name": m.filename,
+                    "width": m.width,
                     "src": crate::media::path(&m.token, &m.filename),
                 }))
                 .collect::<Vec<_>>()

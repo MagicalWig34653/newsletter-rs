@@ -1458,7 +1458,7 @@ await p.getByText('Personen einladen, sperren, entfernen und Rollen zuweisen').w
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
 for (const name of ['Anmeldung', 'Kontakt und Rechtliches', 'Versand']) {
-  await kategorie(name);
+  await p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
   await p.getByRole('navigation', { name: 'Kategorien' }).locator('[aria-current="page"]').filter({ hasText: name }).waitFor();
   await p.locator('main [data-form="formular"]').waitFor({ state: 'detached' });
   assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerText()), `keine Zugangsdaten unter ${name}`);

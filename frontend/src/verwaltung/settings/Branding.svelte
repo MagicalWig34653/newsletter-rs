@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
+  import { Textarea } from '$lib/components/ui/textarea';
   import { app, href } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Meldung from '../Meldung.svelte';
@@ -8,11 +9,12 @@
   import { FONTS, readable, type Data } from './model';
   import Preview from './Preview.svelte';
   import SaveBar from './SaveBar.svelte';
+  import SharePreview from './SharePreview.svelte';
 
   let { d, reload }: { d: Data; reload: () => Promise<void> } = $props();
   const text = (key: string) => String(d.eigene?.[key] ?? '');
   const form = categoryForm(
-    () => ({ akzentfarbe: text('akzentfarbe'), font: text('font') || 'sans', logo_media_id: text('logo_media_id'), logo_dark_media_id: text('logo_dark_media_id') }),
+    () => ({ akzentfarbe: text('akzentfarbe'), font: text('font') || 'sans', logo_media_id: text('logo_media_id'), logo_dark_media_id: text('logo_dark_media_id'), share_title: text('share_title'), share_description: text('share_description'), share_media_id: text('share_media_id') }),
     () => reload(),
   );
   const f = form.values;
@@ -22,6 +24,19 @@
   const logo = $derived(editable ? src(f.logo_media_id) : (d.kunde.logo_src ?? null));
   const darkLogo = $derived(editable ? src(f.logo_dark_media_id) : (d.kunde.logo_dark_src ?? null));
   const colorError = $derived(form.error('Akzentfarbe'));
+
+  // The preview follows what is typed, before it is saved; without an own image the logo stands in.
+  const shared = $derived.by(() => {
+    if (!editable) return d.link_preview;
+    const own = d.logo_choices?.find((m) => String(m.id) === f.share_media_id);
+    const picture = own ?? d.logo_choices?.find((m) => String(m.id) === f.logo_media_id);
+    return {
+      ...d.link_preview,
+      title: f.share_title.trim() || d.link_preview.default_title,
+      description: f.share_description.trim() || null,
+      image: picture ? { src: picture.src, large: !!own && own.width >= 600 } : null,
+    };
+  });
 
   function reset() {
     if (!confirm('Farbe, Schrift und beide Logos auf den Standard zurücksetzen?')) return;
@@ -39,6 +54,7 @@
   </Feld>
 {/snippet}
 
+{#snippet cards()}
 <div class="grid items-start gap-4 xl:grid-cols-2">
   <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="branding">
     <div id="logo">
@@ -51,7 +67,7 @@
       {#if app.darf('newsletter.bearbeiten')}<span class="block text-xs text-muted-foreground">Geändert wird er unter <a class="underline underline-offset-2" href={href('/newsletter')}>Newsletter</a>.</span>{/if}
     </div>
     {#if editable}
-      <form class="grid gap-4" onsubmit={form.save} novalidate>
+      <div class="grid gap-4">
         {@render chooser('logo-image', 'Logo (hell)', 'logo_media_id', 'Die Bilder kommen aus „Medien“.', false)}
         {@render chooser('logo-dark', 'Logo für dunklen Hintergrund', 'logo_dark_media_id', 'Ohne eigenes: das helle Logo auf weißem Feld.', true)}
         {#if app.darf('versand.lesen')}<a class="-mt-2 self-start text-sm underline underline-offset-2" href={href('/media')}>Neues Bild unter „Medien“ hochladen</a>{/if}
@@ -67,8 +83,7 @@
             {#each FONTS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
           </select>
         </Feld>
-        <SaveBar {form}><Button type="button" variant="outline" disabled={form.running} onclick={reset}>Auf Standard zurücksetzen</Button></SaveBar>
-      </form>
+      </div>
     {:else}
       <dl class="m-0 grid gap-3 text-sm [&>dd]:m-0">
         <dt class="text-muted-foreground">Akzentfarbe</dt>
@@ -81,3 +96,39 @@
   </section>
   <Preview name={d.kunde.name} {color} font={editable ? f.font : (d.kunde.font ?? 'sans')} {logo} heading={d.texte.ueberschrift} intro={d.texte.einleitung} button={d.texte.knopf} />
 </div>
+
+<section class="grid gap-4 rounded-xl border p-5" aria-labelledby="share">
+  <div>
+    <h2 id="share" class="text-base">Vorschau beim Teilen von Links</h2>
+    <p class="m-0 text-sm text-muted-foreground">Das zeigen Messenger und soziale Netze, wenn jemand die Anmeldeseite verschickt. Ohne eigene Angaben: Name und Logo des Newsletters. Seiten hinter persönlichen Links (Bestätigen, Abmelden) zeigen immer nur Name und Logo. Manche Dienste merken sich eine Vorschau einige Tage.</p>
+  </div>
+  <div class="grid items-start gap-4 xl:grid-cols-2">
+    {#if editable}
+      <div class="grid gap-4">
+        <Feld id="share-title" titel="Titel" fehler={form.error('Titel der Link-Vorschau')}>
+          <Input id="share-title" autocomplete="off" maxlength={100} placeholder={d.link_preview.default_title} bind:value={f.share_title} />
+        </Feld>
+        <Feld id="share-description" titel="Beschreibung" hinweis="Ein bis zwei Sätze, bis 200 Zeichen. Leer: keine Beschreibung." fehler={form.error('Beschreibung der Link-Vorschau')}>
+          <Textarea id="share-description" rows={3} maxlength={200} bind:value={f.share_description} />
+        </Feld>
+        <Feld id="share-image" titel="Bild" hinweis="Am besten quer, 1200 × 630 Pixel. Die Bilder kommen aus „Medien“." fehler={form.error('Bild der Link-Vorschau')}>
+          <select id="share-image" class="h-10 w-full rounded-md border bg-background px-3 text-base" bind:value={f.share_media_id}>
+            <option value="">Wie das Logo</option>
+            {#each d.logo_choices ?? [] as m (m.id)}<option value={String(m.id)}>{m.name}</option>{/each}
+          </select>
+        </Feld>
+      </div>
+    {/if}
+    <SharePreview preview={shared} />
+  </div>
+</section>
+{/snippet}
+
+{#if editable}
+  <form class="grid gap-4" onsubmit={form.save} novalidate>
+    {@render cards()}
+    <SaveBar {form}><Button type="button" variant="outline" disabled={form.running} onclick={reset}>Auf Standard zurücksetzen</Button></SaveBar>
+  </form>
+{:else}
+  <div class="grid gap-4">{@render cards()}</div>
+{/if}

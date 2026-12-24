@@ -1,7 +1,14 @@
 // What the settings page shows: its data, the categories, the search index and where the former anchors now live.
 import type { LinkAddress } from '../LinkAddressCard.svelte';
 
-export type Choice = { id: number; name: string; src: string };
+export type Choice = { id: number; name: string; width: number; src: string };
+export type LinkPreview = {
+  title: string;
+  default_title: string;
+  description: string | null;
+  image: { src: string; large: boolean } | null;
+  domain: string;
+};
 export type Data = {
   absender: string;
   einwilligung_version: string;
@@ -30,6 +37,7 @@ export type Data = {
   /** Only with the right to change them. */
   eigene?: Record<string, string | number | null>;
   logo_choices?: Choice[];
+  link_preview: LinkPreview;
 };
 
 /** Placeholder values while loading: only their length counts, they are never shown as text. */
@@ -43,6 +51,7 @@ export const EXAMPLE: Data = {
   versuche: 4,
   rueckmeldung_an: 0,
   kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', signup_page: true, akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, contact: {}, website: false },
+  link_preview: { title: 'Beispielpraxis', default_title: 'Beispielpraxis', description: null, image: null, domain: 'newsletter.beispielpraxis.example.test' },
   link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [], website_url: null, website_key: false },
 };
 
@@ -69,6 +78,7 @@ export const SETTINGS: [CategoryId, string, string, string][] = [
   ['branding', 'logo-dark', 'Logo für dunklen Hintergrund', 'dunkelmodus bild'],
   ['branding', 'farbe', 'Akzentfarbe', 'farbe knöpfe verweise'],
   ['branding', 'font', 'Schrift', 'schriftart font'],
+  ['branding', 'share', 'Vorschau beim Teilen von Links', 'opengraph titel beschreibung bild messenger soziale netze'],
   ['signup', 'signup-page', 'Anmeldeseite an oder aus', 'adresse seite'],
   ['signup', 'bestaetigungsmail', 'Bestätigungs-Mail', 'double opt-in bestätigen'],
   ['signup', 'ueberschrift', 'Überschrift der Anmeldeseite', 'text titel'],
