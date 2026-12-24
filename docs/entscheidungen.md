@@ -3739,3 +3739,9 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Entscheidung:** `0079_scheduled_send.sql` wird nicht umnummeriert, obwohl 0.27.0 schon `0080` und `0081`
   ausliefert. **Grund:** `sqlx` spielt beim Update jede noch fehlende Migration ein, auch eine mit kleinerer Nummer; die
   Migration ergänzt nur eine eigene Spalte und hängt an keiner der späteren.
+
+## 2026-12-24 – Bilder zum Siegel ohne Einschalten (Karte A2ADB721)
+
+- **Entscheidung:** Die Vorschaubilder entstehen, indem nur der Bildlauf im Browser die Vorgabe `seal: "off"` aus dem
+  ausgelieferten Skript nimmt. Am Programm ändert sich nichts, das Siegel bleibt aus. **Grund:** Erst das Bild, dann
+  Linos Ja, dann das Einschalten.
