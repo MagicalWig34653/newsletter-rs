@@ -556,7 +556,17 @@ for (const kind of ['plain', 'turnstile', 'check']) {
   await setUpOnce(many.page, 4, `inserted ${kind}`);
   await signUp(many.page, 3, many.posts);
   assert.equal(many.loads.length, kind === 'plain' ? 0 : 1, `four ${kind}: check loaded once, saw ${many.loads}`);
-  if (kind === 'plain') await images(many.page, 'website-script-line-forms', null, 'Website mit einer Skriptzeile vom Newsletter-Server. Hier prüfen: Jedes Formular meldet an.', true);
+  // The whole page with every form, so one sees where one is and that each of them signed up.
+  if (kind === 'plain' && IMAGES) {
+    for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+      await many.page.setViewportSize(viewport);
+      for (const mode of ['light', 'dark']) {
+        await many.page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
+        await foto(many.page, `${IMAGES}/website-script-line-forms-${device}-${mode}.png`, { voll: true, handy: device === 'phone',
+          caption: 'Website, eine Skriptzeile, drei Formulare und ein nachträglich eingefügtes. Hier prüfen: Unter jedem Button steht „Danke!“.' });
+      }
+    }
+  }
   await many.page.context().close();
 }
 
