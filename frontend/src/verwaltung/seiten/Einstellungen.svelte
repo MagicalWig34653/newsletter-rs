@@ -72,7 +72,10 @@
   {:else}<AdminAppearance />{/if}
 {/snippet}
 
-<Kopf titel="Einstellungen" text={`Für den Newsletter „${d?.kunde.name ?? '…'}“`} />
+<!-- One line whatever the name's length: the placeholder does not know it, so the content would jump. -->
+<Kopf titel="Einstellungen">
+  {#snippet details()}<span class="block truncate" title={d?.kunde.name}>Für den Newsletter „{d?.kunde.name ?? '…'}“</span>{/snippet}
+</Kopf>
 
 <div class="grid items-start gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
   <div class="grid gap-3 {overview ? '' : 'hidden lg:grid'}">

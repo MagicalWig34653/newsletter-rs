@@ -19,7 +19,7 @@
   <h2 id="grenzen" class="m-0 text-base">Versand</h2>
   <dl class="m-0 grid gap-1 text-sm [&>dd]:m-0 [&>dd]:mb-3">
     <dt id="absender" class="text-muted-foreground">Absender</dt>
-    <dd class="break-words">{oderStrich(d.absender)}
+    <dd><span class="block truncate" title={d.absender}>{oderStrich(d.absender)}</span>
       <span class="block text-xs text-muted-foreground">Postfach und Grenzen stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a class="underline underline-offset-2" href={href('/mail-servers')}>zu den Mailservern</a>{:else}{' '}unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}. Zugangsdaten erscheinen hier nie.</span></dd>
     <dt class="text-muted-foreground">Zustellversuche je Mail</dt><dd>{d.versuche}</dd>
   </dl>
