@@ -312,8 +312,12 @@ async fn signup_page_is_edited_published_and_readers_sign_up_on_it_with_proof() 
         assert_eq!(status, 200, "{v}");
     }
 
-    app.ok_post(&chef, "signup-protection", json!({"enabled": true}))
-        .await;
+    app.ok_post(
+        &chef,
+        "signup-protection",
+        json!({"enabled": true, "form_hosts": ["www.example.test"]}),
+    )
+    .await;
     let s = reader_settings(&app, "").await;
     let page = &s["signup"];
     assert_eq!(page["title"], "Post aus der Beispielpraxis", "{s}");

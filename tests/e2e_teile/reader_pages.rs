@@ -353,7 +353,7 @@ async fn reader_pages_the_assistant_takes_the_new_kinds() {
     let mut mcp = app.mcp(&[]);
     let (err, text, list) = mcp.werkzeug("signup_mails", json!({}));
     assert!(!err, "{text}");
-    assert_eq!(list["mails"].as_array().unwrap().len(), 8, "{list}");
+    assert_eq!(list["mails"].as_array().unwrap().len(), 9, "{list}");
     assert!(text.contains("Anmeldung bestätigt"), "{text}");
 
     let (err, text, _) = mcp.werkzeug(
