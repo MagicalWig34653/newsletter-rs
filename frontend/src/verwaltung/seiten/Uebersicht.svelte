@@ -40,6 +40,7 @@
     bereinigt: number;
     unzustellbar: number;
     letzter_versand: Letzter | null;
+    next_send: Pick<Letzter, 'id' | 'betreff' | 'zustand'> | null;
     hat_entwurf: boolean;
     heute_gesendet: number;
     warnungen: Notice[];
@@ -145,6 +146,7 @@
       zustellquote: 0.99,
       abmeldequote: 0.01,
     },
+    next_send: null,
     hat_entwurf: false,
     heute_gesendet: 1234,
     warnungen: [],
@@ -261,7 +263,9 @@
         <Envelope {sender} />
         <div class="min-w-0">
           <h2 id="last-send-title" class="m-0 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">Letzter Versand</h2>
-          {#if !d.hat_entwurf}
+          {#if d.next_send}
+            <p class={subject}>Noch kein Newsletter verschickt.</p>
+          {:else if !d.hat_entwurf}
             <p class={subject}>Noch kein Newsletter verschickt.</p>
             {#if !mailServerMissing}<p class="m-0">Vor dem Versand kommt eine Test-Mail an Sie.</p>{/if}
           {:else}
@@ -272,6 +276,11 @@
       </div>
     {/if}
   </section>
+  {#if d.next_send}
+    <p class="m-0 mt-2.5 px-5 text-sm break-words" data-testid="next-send">
+      Nächster Versand: <span class="laden-wert">{d.next_send.zustand}</span> · {#if app.darf('versand.lesen')}<a class="quiet-link" href={href(`/campaigns/${d.next_send.id}`)}>{d.next_send.betreff}</a>{:else}{d.next_send.betreff}{/if}
+    </p>
+  {/if}
   <p class="m-0 mt-2.5 px-5 text-sm text-muted-foreground" data-testid="today-line">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'}<span class="hidden sm:inline">{' · '}</span><span class="block sm:inline">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
 {/snippet}
 

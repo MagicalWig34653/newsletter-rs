@@ -1986,17 +1986,22 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
 async fn overview_names_the_planned_send_apart_from_the_last_one() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
-    let approve = |id: u64, approved: DateTime<Utc>, scheduled: Option<DateTime<Utc>>, status: &str| {
+    let approve = |id: u64,
+                   approved: DateTime<Utc>,
+                   scheduled: Option<DateTime<Utc>>,
+                   status: &str| {
         let (pool, status) = (e.st.pool().clone(), status.to_string());
         async move {
-            sqlx::query("UPDATE campaigns SET status = ?, approved_at = ?, scheduled_at = ? WHERE id = ?")
-                .bind(status)
-                .bind(approved.naive_utc())
-                .bind(scheduled.map(|t| t.naive_utc()))
-                .bind(id)
-                .execute(&pool)
-                .await
-                .unwrap();
+            sqlx::query(
+                "UPDATE campaigns SET status = ?, approved_at = ?, scheduled_at = ? WHERE id = ?",
+            )
+            .bind(status)
+            .bind(approved.naive_utc())
+            .bind(scheduled.map(|t| t.naive_utc()))
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
         }
     };
     let planned =
