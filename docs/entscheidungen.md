@@ -3727,6 +3727,14 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   in der Seitenleiste; die Seite zeigt weiter „gerade gewählt“.
 - **Grund:** Jede Funktion genau einmal (Linos Regel vom 18.12.).
 
+## 2026-12-24 – Umlaut-Domain geht in ASCII-Form raus, gespeichert bleibt die Eingabe (Karte 0808F5D1)
+
+- **Entscheidung:** `From`, Antwortadresse, Umschlag und `d=` der Unterschrift tragen die Domain als `xn--…`
+  (`senders::ascii_domain`). In der Datenbank und auf den Seiten bleibt die Schreibweise mit Umlaut.
+- **Grund:** Mit Umlaut wurde `d=` als `=?utf-8?b?…` verpackt und die Unterschrift war nie prüfbar; Server ohne
+  SMTPUTF8 nehmen die Adresse nicht. Die Umwandlung beim Versand wirkt auch für schon gespeicherte Absender und
+  Versände, ohne Migration.
+
 ## 2026-12-24 – Verlauf nennt eine Bestätigungs-Mail erst, wenn sie verschickt ist (Karte 56DAEE03)
 
 - **Stand:** Den Fall der Karte (schon bestätigt, Sperrfrist) behebt seit 21.12. PR #219. Offen war der Fall, dass der
