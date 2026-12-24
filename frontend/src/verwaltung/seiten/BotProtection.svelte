@@ -323,7 +323,7 @@
           </li>
         {/each}
       </ul>
-      <p class="m-0 -mt-2 text-xs text-muted-foreground">Schwerer wird die Aufgabe bei vielen Versuchen von einer Adresse, bei automatisierten Browsern und bei Adressen aus den öffentlichen Listen. Der Browser rechnet dann länger, abgewiesen wird deshalb niemand.</p>
+      <p class="m-0 -mt-2 text-xs text-muted-foreground">Schwerer wird die Aufgabe bei vielen Versuchen von einer Adresse und bei Adressen aus den eingeschalteten öffentlichen Listen. Der Browser rechnet dann länger, abgewiesen wird deshalb niemand.</p>
       <div class="flex flex-wrap items-end justify-between gap-3">
         <h2 class="text-base">Letzte 30 Tage</h2>
         <label class="grid w-full gap-1 text-xs text-muted-foreground sm:w-72">Eingang

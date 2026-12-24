@@ -384,6 +384,8 @@ await editor.waitFor({ state: 'hidden' });
   server.close();
 }
 // ---------------------------------------------------------------- A person signs up: the browser solves the task
+// With "harder from the first attempt" on, this person's task counts as a harder one (card 77D0D146).
+assistant('signup_protection_save', { sensitivity: { system: { level: 'custom', bits: 14, seconds: 1.5, raise_at: 1, slow_at: 1000 } } });
 const [, reader] = await newPage();
 await recordMessages(reader);
 await reader.goto(`${BASE}/subscribe`);
@@ -459,6 +461,8 @@ assistant('status_line_save', { embed: 'signup_page', value: 'visible' });
 }
 assistant('status_line_save', { embed: 'signup_page', value: 'default' });
 
+assistant('signup_protection_save', { sensitivity: { system: { level: 'normal' } } });
+
 // ---------------------------------------------------------------- A program without a task is turned away
 const bot = await reader.evaluate(async (base) => {
   const r = await fetch(`${base}/api/subscribe`, {
@@ -476,7 +480,7 @@ await admin.goto(`${BASE}/admin/bot-protection`);
 await entry('system').getByText('geschützt').waitFor();
 assert.match(await entry('system').innerText(), /1\s*angenommen\s*·\s*1\s*abgewiesen/);
 await entry('forms').getByText('geschützt').waitFor();
-// A headless browser counts as automated and gets a harder task (card 77D0D146).
+// The person above got a harder task (card 77D0D146).
 assert.match(await entry('system').innerText(), /Schwerere Aufgabe:\s*[1-9]\d*-mal/);
 await admin.getByLabel('Eingang').selectOption('system');
 const reasons = admin.getByTestId('reasons');
