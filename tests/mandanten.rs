@@ -1044,8 +1044,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     e.post(
         Some(&zwei),
         "/admin/api/settings",
-        json!({"akzentfarbe": "#aa3300", "ueberschrift": "Vereinspost", "einleitung": "Einmal im Monat.",
-               "knopf": "Mitlesen", "thema": "Neues aus dem Verein"}),
+        json!({"akzentfarbe": "#aa3300", "thema": "Neues aus dem Verein"}),
     )
     .await
     .ok();
@@ -1066,7 +1065,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     for (feld, wert) in [
         ("akzentfarbe", "rot"),
         ("website_schluessel", &"t".repeat(40)),
-        ("ueberschrift", "Zeile\nzwei"),
+        ("thema", "Zeile\nzwei"),
     ] {
         let r = e
             .post(Some(&zwei), "/admin/api/settings", json!({feld: wert}))
@@ -1082,10 +1081,9 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     // Öffentliche Seite je Kunde
     let s = e.get(None, "/api/settings?kunde=beispielverein").await.ok();
     assert_eq!(s["absender"], "Beispielverein");
-    assert_eq!(s["ueberschrift"], "Vereinspost");
-    assert_eq!(s["knopf"], "Mitlesen");
+    assert_eq!(s["thema"], "Neues aus dem Verein");
     let eins = e.get(None, "/api/settings").await.ok();
-    assert_eq!(eins["ueberschrift"], "Newsletter");
+    assert_eq!(eins["thema"], "");
     datenschutz_und_impressum(&e, &zwei).await;
     assert_eq!(eins["absender"], "Beispielpraxis");
     let seite = e.get(None, "/c/beispielverein/subscribe").await;
@@ -1264,7 +1262,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     .unwrap();
     let u = e.sitzung(uid).await;
     assert_eq!(
-        e.post(Some(&u), "/admin/api/settings", json!({"knopf": "x"}))
+        e.post(Some(&u), "/admin/api/settings", json!({"thema": "x"}))
             .await
             .status,
         StatusCode::FORBIDDEN

@@ -99,9 +99,6 @@ async fn env_opts(
     newsletter::mandanten::angaben_setzen(
         &st,
         &newsletter::mandanten::Angaben {
-            ueberschrift: Some(texts.heading.clone()),
-            einleitung: Some(texts.intro.clone()),
-            knopf: Some(texts.button.clone()),
             thema: Some(texts.topic.clone()),
             ..Default::default()
         },
@@ -310,9 +307,16 @@ async fn einstellungen_und_farben() {
         json!({
             "absender": "Beispielpraxis",
             "akzentfarbe": "#0054a3",
-            "ueberschrift": "Newsletter",
-            "einleitung": "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.",
-            "knopf": "Anmelden",
+            "signup": {
+                "title": "Newsletter",
+                "above": "<p class=\"page-text\">Möchten Sie Neuigkeiten von uns per <span class=\"nowrap\">E-Mail</span> erhalten? Dann tragen Sie sich hier ein.</p>\n",
+                "below": "",
+                "email_label": "Ihre E-Mail-Adresse",
+                "email_placeholder": "",
+                "button": "Anmelden",
+                "consent": "Ich möchte den Newsletter von der Beispielpraxis per E-Mail erhalten.",
+                "consent_hint": "Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.",
+            },
             "thema": "",
             "datenschutz_url": null,
             "impressum_url": null,
@@ -583,9 +587,6 @@ async fn bestaetigen_get_aendert_nichts() {
 
 fn vereinstexte() -> Texts {
     Texts {
-        heading: "Neues aus dem Verein".into(),
-        intro: "Bleiben Sie auf dem Laufenden <b>jetzt</b>.".into(),
-        button: "Eintragen".into(),
         topic: "Neuigkeiten aus dem Verein".into(),
     }
 }
@@ -596,12 +597,6 @@ async fn einstellungen_liefern_konfigurierte_texte() {
     let r = e.get("/api/settings").await;
     assert_eq!(r.status, 200);
     let j = r.json();
-    assert_eq!(j["ueberschrift"], "Neues aus dem Verein");
-    assert_eq!(
-        j["einleitung"],
-        "Bleiben Sie auf dem Laufenden <b>jetzt</b>."
-    );
-    assert_eq!(j["knopf"], "Eintragen");
     assert_eq!(j["thema"], "Neuigkeiten aus dem Verein");
 }
 

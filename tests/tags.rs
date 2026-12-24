@@ -1296,7 +1296,7 @@ async fn bestaetigungsmail_ist_vorgabe_an_und_bleibt_gespeichert() {
     mail_aus_newsletter(&e, &w).await;
     assert_eq!(lesen().await, json!(false));
     // Ein Speichern ohne das Feld lässt den Schalter stehen.
-    e.post(Some(&w), "/admin/api/settings", json!({"knopf": "Los"}))
+    e.post(Some(&w), "/admin/api/settings", json!({"thema": "Termine"}))
         .await
         .ok();
     assert_eq!(lesen().await, json!(false));

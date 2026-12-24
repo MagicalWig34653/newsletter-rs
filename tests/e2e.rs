@@ -5313,7 +5313,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
             &chef,
             verein,
             "settings",
-            json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer}),
+            json!({"thema": "Neues vom Verein", "pruefadressen": pruefer}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
@@ -5328,7 +5328,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         .json()
         .await
         .unwrap();
-    assert_eq!(t["ueberschrift"], "Neues vom Verein", "{t}");
+    assert_eq!(t["thema"], "Neues vom Verein", "{t}");
     assert_eq!(t["absender"], "Beispielverein", "{t}");
 
     // Der Schlüssel entscheidet, bei welchem Kunden die Website-Anmeldung landet.
@@ -5630,8 +5630,8 @@ async fn n_text_changes_in_the_administration_apply_without_restart() {
     // A fresh installation shows the default texts.
     let fresh = start().await;
     let s = einstellungen_seite(&fresh).await;
-    assert_eq!(s["ueberschrift"], "Newsletter", "{s}");
-    assert_eq!(s["knopf"], "Anmelden");
+    assert_eq!(s["signup"]["title"], "Newsletter", "{s}");
+    assert_eq!(s["signup"]["button"], "Anmelden");
     assert_eq!(s["akzentfarbe"], "#0054a3");
     drop(fresh);
 
@@ -5643,12 +5643,15 @@ async fn n_text_changes_in_the_administration_apply_without_restart() {
     ];
     let app = start_with(None, None, &seeded).await;
     let s = einstellungen_seite(&app).await;
-    assert_eq!(s["ueberschrift"], "Neues aus der Beispielpraxis", "{s}");
-    assert_eq!(s["knopf"], "Dabei sein");
+    assert_eq!(s["signup"]["title"], "Neues aus der Beispielpraxis", "{s}");
+    assert_eq!(s["signup"]["button"], "Dabei sein");
     assert_eq!(s["akzentfarbe"], "#aa2200");
     // The rest stays at the default text of the program.
     assert!(
-        s["einleitung"].as_str().unwrap().contains("Neuigkeiten"),
+        s["signup"]["above"]
+            .as_str()
+            .unwrap()
+            .contains("Neuigkeiten"),
         "{s}"
     );
 
@@ -5656,7 +5659,7 @@ async fn n_text_changes_in_the_administration_apply_without_restart() {
     newsletter::mandanten::angaben_setzen(
         &app.store,
         &newsletter::mandanten::Angaben {
-            ueberschrift: Some("Aus der Verwaltung".into()),
+            thema: Some("Aus der Verwaltung".into()),
             ..Default::default()
         },
         &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
@@ -5666,8 +5669,8 @@ async fn n_text_changes_in_the_administration_apply_without_restart() {
     .await
     .unwrap();
     let s = einstellungen_seite(&app).await;
-    assert_eq!(s["ueberschrift"], "Aus der Verwaltung", "{s}");
-    assert_eq!(s["knopf"], "Dabei sein");
+    assert_eq!(s["thema"], "Aus der Verwaltung", "{s}");
+    assert_eq!(s["signup"]["button"], "Dabei sein");
 }
 
 /// Zwei Repliken an einer Datenbank: Was der Superadmin unter „Server“ in der einen ändert, gilt kurz danach auch

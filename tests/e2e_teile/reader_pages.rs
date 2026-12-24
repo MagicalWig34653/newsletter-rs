@@ -58,6 +58,7 @@ async fn reader_pages_are_lists_with_sections_and_default_pages_reach_readers() 
             ("welcome", "signup"),
             ("unsubscribe_link", "system"),
             ("already_subscribed", "system"),
+            ("page_signup", "pages"),
             ("page_pending", "pages"),
             ("page_confirmed", "pages"),
             ("page_unsubscribed", "pages"),

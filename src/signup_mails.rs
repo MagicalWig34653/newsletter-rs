@@ -2171,6 +2171,7 @@ mod tests {
         assert_eq!(
             pages,
             vec![
+                Kind::PageSignup,
                 Kind::PagePending,
                 Kind::PageConfirmed,
                 Kind::PageUnsubscribed,

@@ -43,17 +43,30 @@ async fn signup_page_texts_and_switch_apply_per_newsletter() {
     let mut mcp = app.mcp(&[]);
     let (err, text, d) = mcp.werkzeug(
         "newsletter_settings_save",
-        json!({"newsletter": "Beispielverein", "heading": "Neues aus dem Verein", "accent_color": "#a0005a"}),
+        json!({"newsletter": "Beispielverein", "accent_color": "#a0005a"}),
     );
     assert!(!err && d["changed"] == true, "{text}");
+    let (err, text, _) = mcp.werkzeug(
+        "signup_mail_save",
+        json!({"newsletter": "Beispielverein", "kind": "page_signup", "subject": "Neues aus dem Verein",
+               "blocks": [form_block("Ihre Adresse", "Ich möchte den Newsletter erhalten.")]}),
+    );
+    assert!(!err, "{text}");
+    for tool in ["signup_mail_test", "signup_mail_publish"] {
+        let (err, text, _) = mcp.werkzeug(
+            tool,
+            json!({"newsletter": "Beispielverein", "kind": "page_signup"}),
+        );
+        assert!(!err, "{text}");
+    }
 
     // Each newsletter has its own page, texts and colour.
     assert_eq!(
-        reader_settings(&app, &key).await["ueberschrift"],
+        reader_settings(&app, &key).await["signup"]["title"],
         "Neues aus dem Verein"
     );
     assert_ne!(
-        reader_settings(&app, "").await["ueberschrift"],
+        reader_settings(&app, "").await["signup"]["title"],
         "Neues aus dem Verein"
     );
     let (_, css) = page(&app, &format!("/c/{key}/theme.css")).await;
@@ -169,39 +182,6 @@ async fn signup_page_texts_and_switch_apply_per_newsletter() {
         .unwrap();
     let html = r.text().await.unwrap();
     assert!(!html.contains("/subscribe"), "{html}");
-}
-
-#[tokio::test]
-async fn signup_page_intro_takes_paragraphs_and_the_consent_sentence_is_readable() {
-    let app = start().await;
-    let chef = app.chef().await;
-
-    // Up to 1000 characters with paragraphs; browsers send CRLF.
-    let intro = format!("{}\r\n\r\n{}", "a".repeat(600), "b".repeat(398));
-    app.ok_post(&chef, "settings", json!({"einleitung": intro}))
-        .await;
-    assert_eq!(
-        reader_settings(&app, "").await["einleitung"],
-        intro.replace("\r\n", "\n")
-    );
-    let (status, v) = app
-        .v_post(&chef, "settings", json!({"einleitung": "a".repeat(1001)}))
-        .await;
-    assert_eq!(status, 422, "{v}");
-    assert!(v.to_string().contains("höchstens 1000 Zeichen"), "{v}");
-
-    // The sentence next to the checkbox, read-only, in the administration and for the assistant.
-    let (_, v) = app.v_get(&chef, "settings").await;
-    let sentence = v["consent_text"].as_str().unwrap_or_default().to_string();
-    assert!(
-        sentence.starts_with("Ich möchte den Newsletter von ")
-            && sentence.ends_with("über den Link in jeder E-Mail möglich."),
-        "{v}"
-    );
-    let mut mcp = app.mcp(&[]);
-    let (err, text, d) = mcp.werkzeug("newsletter_settings", json!({}));
-    assert!(!err, "{text}");
-    assert_eq!(d["consent_text"], sentence, "{text}");
 }
 
 async fn page_key(app: &App, w: &Verwalter) -> String {
