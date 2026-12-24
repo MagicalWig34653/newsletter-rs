@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Rückfrage, bevor Text verloren geht
+- Die Rückfrage kommt jetzt auch bei der Zurück- und Vorwärts-Taste des Browsers, bei „Abmelden“ und beim Wechsel des
+  Newsletters im Menü.
+
 ### Versand und Absender: kleinere Fehler behoben
 - Jede Mail wird mit der Uhrzeit festgehalten, zu der sie rausging (nicht mit dem Beginn des Durchgangs). Die Grenzen je
   Minute und Stunde halten damit auch bei langen Durchgängen.
@@ -37,6 +41,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   verweisen auf das Formular statt auf die Einstellungen.
 
 ### Schutz vor Bots
+
+- Eine öffentliche Liste, die sich nicht laden lässt, sagt das auf der Seite; „kein Schutz“ heißt überall „ohne Schutz“;
+  ohne Änderungsrecht sehen die Auswahlfelder gesperrt aus.
 - Neue Seite „Schutz vor Bots“: je Eingang, wie er geschützt ist, was angenommen und warum abgewiesen wurde. Die Karte
   dazu in den Einstellungen entfällt.
 - Jedes Formular hat genau einen Schutz (keinen, Torwache oder Cloudflare Turnstile). Die bisherige Wahl wird beim
