@@ -428,6 +428,83 @@ if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrollin
   await page.close();
 }
 
+// The dialog for a new form keeps its buttons in sight (HIG: actions of a sheet, card 84A94CEE).
+{
+  const hidden = [];
+  for (const viewport of [SIZES[0], { width: 390, height: 844 }]) {
+    const page = await ctx.newPage();
+    await page.setViewportSize(viewport);
+    await page.goto(`${BASE}/admin/forms`);
+    await settle(page);
+    await page.getByRole('button', { name: 'Neues Formular' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    await page.waitForTimeout(500);
+    for (const name of ['Abbrechen', 'Anlegen']) {
+      const box = await dialog.getByRole('button', { name, exact: true }).boundingBox();
+      if (box.y + box.height > viewport.height) hidden.push(`${name} at ${viewport.width}px`);
+    }
+    await page.close();
+  }
+  assert.deepEqual(hidden, [], 'dialog buttons out of sight');
+}
+
+// A look that does not load says so and offers no saving of empty fields (card 84A94CEE).
+{
+  const page = await ctx.newPage();
+  await page.route('**/admin/api/branding', (route) => route.fulfill({ status: 500, body: 'x' }));
+  await page.goto(`${BASE}/admin/settings/admin-appearance`);
+  await page.getByRole('button', { name: 'Erneut versuchen' }).waitFor({ timeout: 10000 });
+  assert.equal(await page.getByRole('button', { name: 'Speichern' }).count(), 0, 'saving is offered without the stored look');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.getByRole('button', { name: 'Erneut versuchen' }).click();
+  await page.getByRole('button', { name: 'Speichern' }).waitFor();
+  await page.close();
+}
+
+// Every text link has a finger target of at least 28 px, whatever its line height (card 84A94CEE).
+{
+  const small = new Set();
+  const options = { locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+  const touch = await browser.newContext({ ...options, storageState: await ctx.storageState() });
+  const page = await touch.newPage();
+  const scan = async (where) => {
+    const found = await page.evaluate(() => [...document.querySelectorAll('a[href], button.underline, button.cursor-pointer, .quiet-link, summary')]
+      .filter((e) => e.checkVisibility() && !e.closest('.sr-only, .mail-card') && e.textContent.trim())
+      .map((e) => {
+        e.scrollIntoView({ block: 'center' });
+        const r = e.getClientRects()[0];
+        if (!r || r.height >= 28 || r.width < 2) return null;
+        const x = r.left + r.width / 2;
+        const middle = r.top + r.height / 2;
+        return [-13, 13].every((dy) => e.contains(document.elementFromPoint(x, middle + dy))) ? null : `${Math.round(r.height)}px ${e.textContent.trim().slice(0, 50)}`;
+      }).filter(Boolean));
+    for (const text of found) small.add(`${where}: ${text}`);
+  };
+  for (const path of ['', 'recipients', 'recipients/1', 'people', 'people/person/1', 'media', 'media/1', 'senders', 'senders/1', 'mail-servers', 'settings/signup', 'settings/sending', 'settings/contact', 'settings/branding', 'bot-protection', 'forms', 'drafts', 'drafts/new', 'campaigns', 'import', 'account', 'newsletter', 'server', 'audit-log', 'reader-mails']) {
+    await page.goto(`${BASE}/admin/${path}`);
+    await settle(page);
+    await scan(path || 'overview');
+  }
+  await page.goto(`${BASE}/admin/forms`);
+  await settle(page);
+  await page.getByRole('button', { name: /bearbeiten/i }).filter({ visible: true }).first().click();
+  await page.getByRole('dialog').getByRole('link').first().waitFor();
+  await scan('form dialog');
+  await touch.close();
+  const anonymous = await browser.newContext(options);
+  const out = await anonymous.newPage();
+  await out.goto(`${BASE}/admin/`);
+  await out.locator('h1').first().waitFor();
+  await out.waitForTimeout(500);
+  for (const text of await out.evaluate(() => [...document.querySelectorAll('a[href], button')].filter((e) => e.checkVisibility() && e.textContent.trim() && e.getBoundingClientRect().height < 28).filter((e) => {
+    const r = e.getBoundingClientRect();
+    return ![-13, 13].every((dy) => e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + dy)));
+  }).map((e) => e.textContent.trim()))) small.add(`sign-in: ${text}`);
+  await anonymous.close();
+  assert.deepEqual([...small], [], 'text links below 28 px for a finger');
+}
+
 // ---------------------------------------------------------------- The draft: preview and every action on screen
 // The draft is checked a second time in a wide font (see useWideFont).
 

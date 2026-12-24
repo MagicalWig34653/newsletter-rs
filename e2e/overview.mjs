@@ -411,6 +411,17 @@ assert.ok(ys[0][1] < ys[1][1], 'the charts stand below each other on a phone');
 for (const which of ['subscribers', 'changes', 'sends']) {
   await p.getByTestId(`chart-open-${which}`).click();
   const phoneDialog = p.getByTestId('chart-dialog');
+  // The sends stand once on a phone, as bars with their whole names (card 84A94CEE); the table would repeat them
+  // in four narrow columns that break words apart.
+  if (which === 'sends') {
+    await phoneDialog.getByTestId('send-bar').first().waitFor();
+    assert.equal(await phoneDialog.getByTestId('chart-table').isVisible(), false, 'the phone repeats the sends as a table');
+    const short = await phoneDialog.getByTestId('send-bar').evaluateAll((rows) => rows.flatMap((r) => [...r.querySelectorAll('[title]')]).filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+    assert.deepEqual(short, [], 'send names are cut off on a phone');
+    await p.keyboard.press('Escape');
+    await phoneDialog.waitFor({ state: 'detached' });
+    continue;
+  }
   await phoneDialog.getByTestId('chart-table').waitFor();
   const cut = await phoneDialog.evaluate((d) => {
     const box = d.getBoundingClientRect();
@@ -421,7 +432,7 @@ for (const which of ['subscribers', 'changes', 'sends']) {
   });
   assert.ok(cut.wider <= 1 && !cut.outside.length, `${which}: the large view is cut off on a phone: ${JSON.stringify(cut)}`);
   // Every date in the table stays on one line (it used to break into three on a phone): the first column, with the sends the second.
-  const dateColumn = which === 'sends' ? 1 : 0;
+  const dateColumn = 0;
   const dateHeights = await phoneDialog.getByTestId('chart-table').locator('tbody tr').evaluateAll((rows, i) => rows.map((r) => { const t = document.createRange(); t.selectNodeContents(r.children[i]); return Math.round(t.getBoundingClientRect().height); }), dateColumn);
   assert.ok(dateHeights.length > 0 && Math.max(...dateHeights) <= 24, `${which}: a date breaks into several lines on a phone: ${dateHeights}`);
   await p.keyboard.press('Escape');
