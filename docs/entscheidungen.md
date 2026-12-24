@@ -3886,3 +3886,14 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   eigener Satz je Liste passt nicht zu einem gemeinsamen Häkchen.
 - **Entscheidung:** Migration 0090 übernimmt nur eigene Texte; die alten Spalten bleiben. **Grund:** Rückweg auf die
   Vorversion.
+
+## 2026-12-24 – Entfernte Personen bleiben entfernt, „+all“ in jeder Schreibweise (Karten 5B6CE6C3, 64499A35, 74B184FD, 46338C0F)
+
+- **Befund:** Die Fehler der vier Karten waren mit den Karten 250EDFA8 und 01B89E03 behoben. Zwei Reste blieben:
+  Wer die letzte Rolle über eine Gruppe verliert (auch durch Löschen der Gruppe) oder alle Newsletter verwaltet und aus
+  dem einzigen entfernt wird, stand nach dem nächsten Start wieder beim ersten. Ein „+ALL“ in Großschreibung zeigte grün.
+- **Entscheidung:** `users.placed` (Migration 0092) merkt, wer schon einmal Zugang hatte oder von dieser Fassung
+  angelegt wurde. Nur Zeilen mit 0 (ein Abbild vor der Kundentrennung schreibt die Spalte nicht) kommen beim Start zum
+  ersten Newsletter. **Grund:** Die Annahme vom 16.12. („ohne Zeile ist nur, wer aus einem Rückweg stammt“) stimmt seit
+  den Gruppen nicht mehr. **Verworfen:** aus dem Protokoll schließen (wird nach der Aufbewahrungsfrist gelöscht) oder
+  nur bei genau einem Newsletter nachziehen (ändert den Rückweg).
