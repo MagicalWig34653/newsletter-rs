@@ -11,6 +11,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   (`symbol_media_id`).
 - Ohne eigenes Bild steht dort der Anfangsbuchstabe des Newsletters auf seiner Akzentfarbe, nie das Zeichen der
   Verwaltung.
+
 ### Rückfrage, bevor Text verloren geht
 - Die Rückfrage kommt jetzt auch bei der Zurück- und Vorwärts-Taste des Browsers, bei „Abmelden“ und beim Wechsel des
   Newsletters im Menü.
