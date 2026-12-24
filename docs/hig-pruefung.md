@@ -55,6 +55,10 @@ M1–M6, K1, K2, K4, U1 und U2 gelten unverändert (Browsertest „HIG findings�
 Umschlägen unter „Entwürfe“ und „Versände“ zurückgekehrt (Betreff nach zwei Zeilen abgeschnitten): behoben, der Umschlag
 wächst mit. Die nur notierten Punkte oben (Editor, Menü, Textlinks, Sprünge beim Laden) sind nicht Teil dieser Karte.
 
+Aus der Abnahme nachgezogen: Leere Kästchen waren kaum zu sehen (1,43 : 1 hell, 2,42 : 1 dunkel), der Rand folgt jetzt
+der Vorlage (80 % Grau, 1,5 px, mindestens 3 : 1). Der gesperrte Auswahlknopf in „Formular bearbeiten“ war auf 2 px
+geschrumpft und behält jetzt seine 13 px.
+
 ## Nicht geprüft
 Dialoge und Assistenten (Formular einrichten, Person anlegen, Einladung); die 44-px-Regel gilt für sie auch nicht.
 Seiten für Leser, echte Geräte.

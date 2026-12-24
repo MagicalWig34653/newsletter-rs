@@ -97,6 +97,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Verwaltung haben das gleiche Aussehen wie der Rest. Die Akzentfarbe aus den Einstellungen färbt weiterhin die Seiten und
   Mails der Leser. Auch „Assistent verbinden“ sieht so aus. Alle Funktionen sind geblieben.
 - Ein langer Betreff steht im Umschlag ganz da; der Umschlag wächst mit.
+- Leere Kästchen zum Ankreuzen sind deutlicher umrandet, gesperrte Auswahlknöpfe schrumpfen nicht mehr auf einen Punkt.
 
 ### Neues Aussehen der Verwaltung, Teil 1
 - Die Übersicht und der Rahmen (Seitenleiste, Menü am Handy, Knöpfe, Karten) sehen neu aus: helle Karten auf Grau, Orange

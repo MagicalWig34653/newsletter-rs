@@ -750,6 +750,9 @@ html[data-slide='back']::view-transition-new(page) {
 input[type='checkbox']:disabled,
 input[type='radio']:disabled {
   appearance: none;
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
   border: 1.5px dashed var(--muted-foreground);
   border-radius: 4px;
   background: var(--muted);
