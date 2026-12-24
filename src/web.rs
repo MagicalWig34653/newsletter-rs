@@ -637,7 +637,8 @@ fn no_signup_page() -> Response {
 async fn first_spa(State(a): St, uri: axum::http::Uri) -> Response {
     match a.kunde("").await {
         Ok(m) => page_with_preview(&a, &m, uri.path(), |html| html.into_owned()).await,
-        Err(r) => r,
+        // The preview is an extra: the page itself loads as before.
+        Err(_) => spa().await,
     }
 }
 
