@@ -502,6 +502,43 @@ assert.equal(await admin.getByRole('button', { name: 'Speichern' }).count(), 0);
 await images(admin, 'read-only', null);
 await admin.unroute('**/admin/api/session');
 
+// ---------------------------------------------------------------- Turnstile: both keys are entered at the form
+// Card 0093463C: site key and secret key are a pair per form, the secret key is never shown again.
+await admin.goto(`${BASE}/admin/forms`);
+await admin.getByRole('button', { name: 'Neues Formular' }).click();
+await editor.getByLabel('Name', { exact: true }).fill('Kontaktseite');
+await editor.getByRole('group', { name: 'Schutz vor Bots' }).getByRole('radio', { name: /^Cloudflare Turnstile/ }).check();
+const siteKey = editor.getByRole('textbox', { name: 'Site Key' });
+const secretKey = editor.getByLabel('Secret Key', { exact: true });
+await siteKey.fill('0x4AAAA-beispiel');
+await secretKey.fill('turnstile-geheim');
+await images(admin, 'form-turnstile-keys', siteKey, false, {
+  caption: 'Hier prüfen: Site Key und Secret Key stehen direkt am Formular, benannt wie in Cloudflare.',
+});
+await secretKey.fill('');
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText('Für die Sicherheitsprüfung fehlt der Secret Key von Cloudflare Turnstile.').waitFor();
+await images(admin, 'form-turnstile-secret-missing', secretKey, false, {
+  caption: 'Hier prüfen: Ohne Secret Key lässt sich ein Formular mit Turnstile nicht speichern.',
+});
+await secretKey.fill('turnstile-geheim');
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText('Code für „Kontaktseite“').waitFor();
+await admin.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+await admin.getByRole('button', { name: '„Kontaktseite“ bearbeiten' }).click();
+assert.equal(await secretKey.inputValue(), '', 'the secret key is never shown');
+assert.equal(await secretKey.getAttribute('placeholder'), 'hinterlegt – leer = unverändert');
+await images(admin, 'form-turnstile-saved', siteKey, false, {
+  caption: 'Hier prüfen: Nach dem Speichern bleibt der Secret Key verborgen; leer heißt unverändert.',
+});
+// Saving with the empty field keeps the saved key.
+await editor.getByRole('button', { name: 'Speichern' }).click();
+await editor.waitFor({ state: 'hidden' });
+await admin.getByRole('button', { name: '„Kontaktseite“ bearbeiten' }).click();
+assert.equal(await secretKey.getAttribute('placeholder'), 'hinterlegt – leer = unverändert');
+await admin.keyboard.press('Escape');
+
 assert.deepEqual(errors, [], 'no errors in the browser');
 await browser.close();
 console.log('Signup protection: green.');
