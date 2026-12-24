@@ -222,8 +222,11 @@ const square = await newPage({ width: 192, height: 192 });
 await square.setContent('<body style="margin:0;background:#7a2e6b;color:#fff;font:bold 110px Arial;display:flex;height:192px;align-items:center;justify-content:center">P</body>');
 const symbol = { name: 'symbol.png', mimeType: 'image/png', buffer: await square.screenshot() };
 await square.context().close();
+// Both uploads are recognisable as buttons and speak German; the bare browser control is plain text in this look.
+for (const id of ['admin-logo', 'admin-symbol']) await p.locator(`label[for="${id}"]`, { hasText: 'Datei wählen' }).waitFor({ timeout: 5000 });
 await p.getByLabel('Logo', { exact: true }).setInputFiles(symbol);
 await p.getByLabel('Symbol (Tab und App auf dem Handy)').setInputFiles(symbol);
+assert.equal(await p.getByText('symbol.png', { exact: true }).count(), 2, 'the chosen files are not named');
 await button('Speichern').click();
 await saved().waitFor();
 await p.waitForFunction(() => document.title.includes('Praxis-Post'));

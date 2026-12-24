@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, buttonVariants } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { anfrage, leave } from '../api.svelte';
   import { brand, loadBrand, logoSrc, refreshBrandAssets } from '../brand.svelte';
@@ -13,6 +13,7 @@
   /** Chosen files as base64; '' removes the stored one, undefined leaves it. */
   let logo = $state<string | undefined>(undefined);
   let symbol = $state<string | undefined>(undefined);
+  let fileNames = $state<Record<string, string>>({});
   let running = $state(false);
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let inputs = $state(0);
@@ -23,6 +24,7 @@
     name = brand.name ?? '';
     color = brand.color ?? '';
     logo = symbol = undefined;
+    fileNames = {};
     inputs += 1;
   }
   const dirty = $derived(name !== (brand.name ?? '') || color !== (brand.color ?? '') || logo !== undefined || symbol !== undefined);
@@ -39,7 +41,9 @@
   });
 
   async function choose(e: Event, set: (data: string | undefined) => void) {
-    const file = (e.currentTarget as HTMLInputElement).files?.[0];
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    fileNames[input.id] = file?.name ?? '';
     if (!file) return set(undefined);
     const bytes = new Uint8Array(await file.arrayBuffer());
     let binary = '';
@@ -70,6 +74,15 @@
   const picture = $derived(logo ? `data:image/*;base64,${logo}` : logoSrc());
 </script>
 
+<!-- Own button instead of the browser's file control, which is bare text in this look and speaks the browser's language. -->
+{#snippet upload(id: string, set: (data: string | undefined) => void)}
+  <div class="flex min-w-0 items-center gap-3 rounded-full border border-input p-1 pr-3">
+    <input {id} type="file" accept="image/png,image/jpeg,image/webp" class="peer sr-only" onchange={(e) => choose(e, set)} />
+    <label for={id} class="{buttonVariants({ variant: 'outline' })} shrink-0 cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:pointer-events-none peer-disabled:opacity-50">Datei wählen</label>
+    <span class="min-w-0 truncate text-sm {fileNames[id] ? '' : 'text-muted-foreground'}">{fileNames[id] || 'Keine Datei gewählt'}</span>
+  </div>
+{/snippet}
+
 <div class="grid items-start gap-4 xl:grid-cols-2">
   <form class="grid gap-4 rounded-xl border p-5" aria-labelledby="admin-appearance" onsubmit={save} novalidate>
     <div>
@@ -82,11 +95,11 @@
       </Feld>
       {#key inputs}
         <Feld id="admin-logo" titel="Logo" hinweis="Bild für Menü und Anmeldung." fehler={error('Logo')}>
-          <input id="admin-logo" type="file" accept="image/png,image/jpeg,image/webp" class="w-full text-sm" onchange={(e) => choose(e, (v) => (logo = v))} />
+          {@render upload('admin-logo', (v) => (logo = v))}
           {#if brand.has_logo}<Button type="button" variant="outline" size="sm" class="self-start" disabled={running} onclick={() => send({ logo: '' })}>Logo entfernen</Button>{/if}
         </Feld>
         <Feld id="admin-symbol" titel="Symbol (Tab und App auf dem Handy)" hinweis="Quadratisch, ab 180 Pixel." fehler={error('Symbol')}>
-          <input id="admin-symbol" type="file" accept="image/png,image/jpeg,image/webp" class="w-full text-sm" onchange={(e) => choose(e, (v) => (symbol = v))} />
+          {@render upload('admin-symbol', (v) => (symbol = v))}
           {#if brand.has_symbol}<Button type="button" variant="outline" size="sm" class="self-start" disabled={running} onclick={() => send({ symbol: '' })}>Symbol entfernen</Button>{/if}
         </Feld>
       {/key}
