@@ -98,6 +98,9 @@ if (IMAGES) {
     for (const mode of ['light', 'dark']) {
       await reader.setViewportSize(viewport);
       await reader.emulateMedia({ colorScheme: mode });
+      // Loaded anew: a switched scheme fades over, and the shot would show half of each.
+      await reader.reload();
+      await reader.getByRole('button', { name: /anmelden/i }).first().waitFor();
       const shot = `data:image/png;base64,${(await reader.screenshot()).toString('base64')}`;
       const dark = mode === 'dark';
       const [bar, chip, ink, muted] = dark ? ['#202124', '#35363a', '#e8eaed', '#9aa0a6'] : ['#dee1e6', '#ffffff', '#202124', '#5f6368'];
