@@ -11,6 +11,7 @@ async fn invented_signup_numbers(app: &App) {
         ("turnstile", "passed", 5),
         ("turnstile", "turnstile", 3),
         ("unprotected", "passed", 2),
+        ("turnstile", "bad_origin", 4),
     ] {
         sqlx::query(
             "INSERT INTO signup_guard_counts (resolution, time_ms, integration, name, count) \
@@ -31,7 +32,7 @@ fn assert_simple_protection(data: &Value, text: Option<&str>) {
     assert_eq!(data["ways"], json!([]), "{data}");
     assert_eq!(
         data["totals"],
-        json!({"passed": 7, "rejected": 3}),
+        json!({"passed": 7, "rejected": 7, "foreign_website": 4}),
         "{data}"
     );
     assert_eq!(data["protected"], true, "{data}");
@@ -40,7 +41,7 @@ fn assert_simple_protection(data: &Value, text: Option<&str>) {
     assert_eq!(
         text,
         "Der Schutz vor automatischen Anmeldungen läuft. In den letzten 30 Tagen wurden 7 Anmeldungen \
-         angenommen und 3 abgewiesen.\nAchtung: Mindestens ein Formular läuft ohne Schutz."
+         angenommen und 7 abgewiesen.\nBitte prüfen: Von Websites, die nicht erlaubt sind, kamen 4 Anmeldeversuche. Sie sind nicht angekommen.\nAchtung: Mindestens ein Formular läuft ohne Schutz."
     );
 }
 
@@ -141,6 +142,8 @@ async fn detailed_statistics_only_for_people_with_that_level() {
     assert_simple_protection(&data, None);
     let (status, answer) = app.v_get(&paula, "overview").await;
     assert_eq!(status, 200, "warnings and numbers stay: {answer}");
+    // The few numbers the simple overview says in sentences.
+    assert_eq!(answer["new_subscribers_30d"], 3, "{answer}");
 
     // Nobody gives it to themselves.
     let (error, text, _) = app
@@ -196,7 +199,7 @@ async fn detailed_statistics_only_for_people_with_that_level() {
     };
     assert_eq!(
         way("turnstile")["reasons"],
-        json!([{"reason": "turnstile", "count": 3}])
+        json!([{"reason": "bad_origin", "count": 4}, {"reason": "turnstile", "count": 3}])
     );
     assert_eq!(way("unprotected")["passed"], 2, "{data}");
     let (status, series) = app.v_get(&paula, "overview/series").await;
@@ -224,4 +227,86 @@ async fn detailed_statistics_only_for_people_with_that_level() {
     assert_eq!(status, 403);
     let (_, log) = app.v_get(&chef, "audit-log").await;
     assert!(log.to_string().contains("Statistiken geändert"), "{log}");
+}
+
+/// The send report: "simple" gets how many it reached, never which addresses failed or why (card 52DE217A).
+#[tokio::test]
+async fn the_send_report_names_addresses_and_reasons_only_with_the_detailed_level() {
+    let smtp = ablehnender_smtp().await;
+    let app = start_with(
+        None,
+        Some(smtp),
+        &[
+            ("NEWSLETTER_MCP_HTTP", "an"),
+            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+        ],
+    )
+    .await;
+    let chef = app.chef().await;
+    let chef_assistant = app.assistant_token(&chef.email).await;
+    let reader = unique("abgelehnt");
+    app.kontakt(&reader, "subscribed").await;
+    let id = app.newsletter("Abgelehnt");
+    app.store
+        .approve_campaign(id.parse().unwrap(), chrono::Utc::now())
+        .await
+        .unwrap();
+    app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
+    let paula = app.verwalter(&["Verwaltung"]).await;
+    let (status, answer) = app
+        .v_post(
+            &chef,
+            &format!("people/{}/statistics-level", paula_id(&app, &paula).await),
+            json!({"level": "simple"}),
+        )
+        .await;
+    assert_eq!(status, 200, "{answer}");
+    let assistant = app.assistant_token(&paula.email).await;
+    let number: u64 = id.parse().unwrap();
+
+    let (status, report) = app.v_get(&paula, &format!("campaigns/{id}")).await;
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(report["bericht"]["failed"], json!([]), "{report}");
+    assert_eq!(report["bericht"]["failed_count"], 1, "{report}");
+    assert_eq!(report["bericht"]["unsubscribed"], 0, "{report}");
+    assert_eq!(report["hinweis"], Value::Null, "{report}");
+    assert!(!report.to_string().contains(&reader), "{report}");
+
+    let (error, text, data) = app.tool(&assistant, "bericht", json!({"id": number})).await;
+    assert!(!error, "{text}");
+    assert_eq!(data["level"], "simple", "{data}");
+    assert_eq!(data["failed_count"], 1, "{data}");
+    assert!(data.get("failed").is_none(), "{data}");
+    for part in [text.as_str(), &data.to_string()] {
+        assert!(!part.contains(&reader) && !part.contains("550"), "{part}");
+    }
+    assert!(text.contains("Bei 1 Adresse kam er nicht an."), "{text}");
+
+    // With the detailed statistics: addresses and reasons, as before.
+    let (status, report) = app.v_get(&chef, &format!("campaigns/{id}")).await;
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(
+        report["bericht"]["failed"][0]["email"],
+        reader.as_str(),
+        "{report}"
+    );
+    assert_eq!(report["bericht"]["failed_count"], 1, "{report}");
+    let (error, text, data) = app
+        .tool(&chef_assistant, "bericht", json!({"id": number}))
+        .await;
+    assert!(!error, "{text}");
+    assert_eq!(data["failed"][0]["email"], reader.as_str(), "{data}");
+
+    // The overview counts what happened after the last send.
+    let (status, answer) = app.v_get(&paula, "overview").await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["letzter_versand"]["unsubscribed"], 0, "{answer}");
+}
+
+async fn paula_id(app: &App, w: &Verwalter) -> u64 {
+    sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+        .bind(&w.email)
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap()
 }

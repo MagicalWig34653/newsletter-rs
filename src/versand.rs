@@ -1114,6 +1114,20 @@ impl Store {
         Ok(())
     }
 
+    /// How many of those the campaign reached have unsubscribed since. The caller has checked access to `id`.
+    pub async fn unsubscribed_after(&self, id: u64) -> Result<u64, StoreError> {
+        // nl-frei: the caller checked the campaign
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
+             WHERE d.campaign_id = ? AND d.status = 'sent' AND c.status = 'unsubscribed' \
+             AND c.unsubscribed_at >= d.sent_at",
+        )
+        .bind(id)
+        .fetch_one(self.pool())
+        .await?;
+        Ok(n as u64)
+    }
+
     /// Zahl der Empfänger, die der Versand `id` bei einer Freigabe jetzt bekäme (nur die seines Newsletters).
     pub async fn count_empfaenger(&self, id: u64) -> Result<u64, StoreError> {
         let c = self.campaign(id).await?;

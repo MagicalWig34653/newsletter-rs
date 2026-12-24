@@ -44,6 +44,17 @@ fn simple_summary(v: &Value) -> String {
             " In den letzten 30 Tagen {verb} {passed} {noun} angenommen und {rejected} abgewiesen."
         ));
     }
+    let foreign = v["totals"]["foreign_website"].as_u64().unwrap_or_default();
+    if foreign > 0 {
+        let attempts = if foreign == 1 {
+            "kam 1 Anmeldeversuch. Er ist".to_string()
+        } else {
+            format!("kamen {foreign} Anmeldeversuche. Sie sind")
+        };
+        text.push_str(&format!(
+            "\nBitte prüfen: Von Websites, die nicht erlaubt sind, {attempts} nicht angekommen."
+        ));
+    }
     if v["unprotected_forms"] == true {
         text.push_str("\nAchtung: Mindestens ein Formular läuft ohne Schutz.");
     }
@@ -52,7 +63,7 @@ fn simple_summary(v: &Value) -> String {
 
 /// Simple: [`simple_summary`]. Detailed: one line per way, state and numbers of the last 30 days.
 fn summary(v: &Value) -> String {
-    if v["totals"].is_object() {
+    if v["level"] == "simple" {
         return simple_summary(v);
     }
     let status_line = status_line_summary(&v["status_line"]);
@@ -271,12 +282,12 @@ mod tests {
 
     #[test]
     fn the_simple_statistics_say_off_and_one_in_the_singular() {
-        let v = json!({"protected": false, "totals": {"passed": 0, "rejected": 0}, "unprotected_forms": false});
+        let v = json!({"level": "simple", "protected": false, "totals": {"passed": 0, "rejected": 0}, "unprotected_forms": false});
         assert_eq!(
             summary(&v),
             "Der Schutz vor automatischen Anmeldungen ist aus."
         );
-        let v = json!({"protected": true, "totals": {"passed": 1, "rejected": 0}, "unprotected_forms": false});
+        let v = json!({"level": "simple", "protected": true, "totals": {"passed": 1, "rejected": 0}, "unprotected_forms": false});
         assert_eq!(
             summary(&v),
             "Der Schutz vor automatischen Anmeldungen läuft. In den letzten 30 Tagen wurde 1 Anmeldung \

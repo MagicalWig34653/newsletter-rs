@@ -1032,8 +1032,8 @@ impl Module {
     }
 
     /// Switches, the state of each way and its numbers of the last [`DAYS`] days, for the settings page and MCP.
-    /// With [`StatisticsLevel::Simple`] there is no split by way or form (`ways` is empty): `totals`, whether
-    /// anything protects (`protected`) and whether a form runs without protection (`unprotected_forms`).
+    /// Both levels get `totals`, whether anything protects (`protected`) and whether a form runs without protection
+    /// (`unprotected_forms`); with [`StatisticsLevel::Simple`] there is no split by way or form (`ways` is empty).
     pub async fn overview(
         self: &Arc<Self>,
         customer: u64,
@@ -1156,12 +1156,22 @@ impl Module {
             "ways": ways,
             "status_line": crate::status_line::overview(&self.st.fuer(customer)).await?,
         });
+        // The few facts the simple view says in sentences, for both levels.
+        let total = |key: &str| -> u64 { ways.iter().filter_map(|way| way[key].as_u64()).sum() };
+        // Attempts from websites that are not on the list: they did not arrive.
+        let foreign: u64 = ways
+            .iter()
+            .filter_map(|way| way["reasons"].as_array())
+            .flatten()
+            .filter(|r| r["reason"] == "bad_origin")
+            .filter_map(|r| r["count"].as_u64())
+            .sum();
+        answer["level"] = json!(level.key());
+        answer["totals"] = json!({"passed": total("passed"), "rejected": total("rejected"),
+                                  "foreign_website": foreign});
+        answer["protected"] = json!(ways.iter().any(|way| way["state"] == "on"));
+        answer["unprotected_forms"] = json!(uses("none"));
         if level == StatisticsLevel::Simple {
-            let total =
-                |key: &str| -> u64 { ways.iter().filter_map(|way| way[key].as_u64()).sum() };
-            answer["totals"] = json!({"passed": total("passed"), "rejected": total("rejected")});
-            answer["protected"] = json!(ways.iter().any(|way| way["state"] == "on"));
-            answer["unprotected_forms"] = json!(uses("none"));
             answer["ways"] = json!([]);
         }
         Ok(answer)

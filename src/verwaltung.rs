@@ -2007,6 +2007,7 @@ async fn uebersicht_daten(
     session: &Sitzung,
 ) -> Result<Value, StoreError> {
     let counts = overview::counts(st, umfang).await?;
+    let month = overview::series(st, umfang, None, Range::Days30, (a.o.clock)()).await?;
     let (unzustellbar, n) = (counts.undeliverable, counts);
     let mut warnungen: Vec<Value> = vec![];
     // A send that is only planned has not happened: it is not the last one, the card names it apart.
@@ -2057,15 +2058,7 @@ async fn uebersicht_daten(
                 ..Default::default()
             };
             let r = st.report(id).await?;
-            // nl-frei: der Versand `id` stammt aus dem Umfang (oben mit `Umfang::versaende` gefiltert)
-            let abgemeldet: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
-                 WHERE d.campaign_id = ? AND d.status = 'sent' AND c.status = 'unsubscribed' \
-                 AND c.unsubscribed_at >= d.sent_at",
-            )
-            .bind(id)
-            .fetch_one(st.pool())
-            .await?;
+            let abgemeldet = st.unsubscribed_after(id).await?;
             let fehl = r.failed_count();
             let zustell = if r.sent + fehl > 0 {
                 Some(r.sent as f64 / (r.sent + fehl) as f64)
@@ -2093,6 +2086,7 @@ async fn uebersicht_daten(
                 "id": id, "betreff": betreff, "status": status, "zustand": planned.state_phrase((a.o.clock)()),
                 "freigegeben": freigabe, "fertig": fertig, "gesendet": r.sent, "offen": r.pending,
                 "fehlgeschlagen": fehl, "zustellquote": zustell, "abmeldequote": abmelde,
+                "unsubscribed": abgemeldet,
             })
         }
         None => Value::Null,
@@ -2186,6 +2180,7 @@ async fn uebersicht_daten(
         "bereinigt": n.cleaned,
         "unzustellbar": unzustellbar,
         "letzter_versand": letzter,
+        "new_subscribers_30d": month.signups(),
         "next_send": next_send,
         "hat_entwurf": hat_entwurf,
         "heute_gesendet": heute,
@@ -3378,8 +3373,14 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     } else {
         Default::default()
     };
-    let fehl: Vec<Value> = bericht
-        .failed
+    let unsubscribed = match st.unsubscribed_after(id).await {
+        Ok(n) => n,
+        Err(e) => return store_fehler("Bericht", e),
+    };
+    // Simple statistics: how many it reached, not which addresses failed or why.
+    let detailed = s.benutzer.statistics_level == StatisticsLevel::Detailed;
+    let listed = if detailed { &bericht.failed[..] } else { &[] };
+    let fehl: Vec<Value> = listed
         .iter()
         .map(|f| {
             let mut row = json!({"email": f.email, "grund": versand::grund_einfach(&f.error)});
@@ -3391,8 +3392,8 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         .collect();
     ok(json!({
         "versand": v,
-        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed_deleted": bericht.failed_deleted, "failed": fehl, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
-        "hinweis": versand::hinweis_adressen(&bericht.failed),
+        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed_deleted": bericht.failed_deleted, "failed": fehl, "failed_count": bericht.failed_count(), "unsubscribed": unsubscribed, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
+        "hinweis": versand::hinweis_adressen(listed),
         "empfaenger_bei_freigabe": audience.recipients,
         "without_proof": audience.without_proof,
         "excluded": audience.excluded,
