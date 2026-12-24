@@ -3855,6 +3855,19 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Entscheidung:** Beim Start wird nur noch dem ersten Newsletter zugeordnet, wer weder Mitgliedschaft noch eigene
   Rechte hat. **Grund:** Sonst kam eine entfernte Person mit Zugang über eine Newsletter-Gruppe zurück.
 
+## 2026-12-24 – Anmeldeseite als Seite von „Mails an Leser“ (Karte E2A85267)
+
+- **Entscheidung:** Die Anmeldeseite ist eine Seitenart (`page_signup`) wie die anderen Leserseiten, mit dem Formular
+  als eigenem Baustein, den es genau einmal gibt. Die Textfelder in den Einstellungen und am Assistenten
+  (`customer_save`) entfallen. **Grund:** jede Funktion genau einmal (Lino 22.12.).
+- **Entscheidung:** Der Hinweis „Die Abmeldung ist jederzeit …“ ist fest. Der Nachweis speichert den veröffentlichten
+  Satz samt Hinweis; weicht der gezeigte Satz ab, wird die Seite neu geladen. **Grund:** gespeichert werden darf nur,
+  was die Person gelesen hat.
+- **Entscheidung:** Bei mehreren öffentlichen Listen auf einer Seite bleibt der feste Einwilligungssatz. **Grund:** ein
+  eigener Satz je Liste passt nicht zu einem gemeinsamen Häkchen.
+- **Entscheidung:** Migration 0090 übernimmt nur eigene Texte; die alten Spalten bleiben. **Grund:** Rückweg auf die
+  Vorversion.
+
 ## 2026-12-24 – Sofort-Speichern am Symbol und Vorauswahl des Schutzes (Nacharbeit Karte F687B460)
 
 - **Entscheidung:** Die Karte „Symbol“ speichert weiter beim Wählen und sagt das selbst; der Satz neben „Speichern“ nennt

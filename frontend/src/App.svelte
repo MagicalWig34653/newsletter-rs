@@ -29,13 +29,19 @@
     | 'stoerung'
     | 'unbekannt';
 
-  // Texte der Anmeldeseite kommen aus der Konfiguration (/api/settings); dies sind die Standardwerte.
-  let texte = $state({
-    ueberschrift: 'Newsletter',
-    einleitung: 'Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.',
-    knopf: 'Anmelden',
-    thema: '',
-  });
+  // The signup page is edited under "Mails an Leser" (card E2A85267); /api/settings brings its words.
+  type Signup = {
+    title: string;
+    above: string;
+    below: string;
+    email_label: string;
+    email_placeholder: string;
+    button: string;
+    consent: string;
+    consent_hint: string;
+  };
+  let signup = $state<Signup | null>(null);
+  let topic = $state('');
 
   const titel: Record<Exclude<Ansicht, 'anmelden'>, string> = {
     laden: 'Newsletter',
@@ -146,10 +152,12 @@
   const pageViews: Ansicht[] = ['danke', 'bestaetigt', 'abgemeldet'];
   const showsPage = $derived(!!page && (pageViews.includes(ansicht) || (ansicht === 'link-ungueltig' && art === 'bestaetigen')));
 
-  const kopf = $derived(ansicht === 'anmelden' ? texte.ueberschrift : showsPage ? page!.title : titel[ansicht]);
+  const kopf = $derived(ansicht === 'anmelden' ? (signup?.title ?? titel.laden) : showsPage ? page!.title : titel[ansicht]);
+  // A sender that only says "Newsletter" (the preset) or repeats the heading is not written a second time.
+  const sameAsHeading = $derived(['', 'newsletter', kopf.trim().toLowerCase()].includes(absender.trim().toLowerCase()));
 
   $effect(() => {
-    document.title = absender ? `${kopf} – ${absender}` : kopf;
+    document.title = sameAsHeading ? kopf : `${kopf} – ${absender}`;
   });
 
   async function zeige(a: Ansicht) {
@@ -180,12 +188,13 @@
     // Preview from "Mails an Leser": the page with its frame, without asking the server.
     const preview = document.querySelector('meta[name="newsletter-page-preview"]')?.getAttribute('content');
     if (preview) {
-      const p = JSON.parse(preview) as { view: Ansicht; title: string; html: string; sender: string; legal: { name: string; adresse: string }[]; contact?: Contact; logo?: Logo | null };
+      const p = JSON.parse(preview) as { view: Ansicht; title: string; html: string; sender: string; legal: { name: string; adresse: string }[]; contact?: Contact; logo?: Logo | null; signup?: Signup | null };
       contact = p.contact ?? {};
       logo = p.logo ?? null;
       absender = p.sender;
       rechtliches = p.legal;
       page = { title: p.title, html: p.html };
+      signup = p.signup ?? null;
       zeige(p.view);
       return;
     }
@@ -195,10 +204,8 @@
     const einst = api('GET', `/api/settings${q.size ? `?${q}` : ''}`).then((r) => {
       signupOff = r.daten.signup_page === false;
       if (typeof r.daten.absender === 'string') absender = r.daten.absender;
-      for (const k of ['ueberschrift', 'einleitung', 'knopf', 'thema'] as const) {
-        const v = r.daten[k];
-        if (typeof v === 'string' && (v || k === 'thema')) texte[k] = v;
-      }
+      signup = (r.daten.signup as Signup | undefined) ?? null;
+      if (typeof r.daten.thema === 'string') topic = r.daten.thema;
       if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
       contact = (r.daten.contact as Contact | undefined) ?? {};
       logo = (r.daten.logo as Logo | undefined) ?? null;
@@ -219,7 +226,7 @@
       const r = await einst;
       if (seite && r.status === 404) zeige('unbekannt');
       else if (r.daten.paused === true || (Array.isArray(r.daten.liste) && !liste.length)) zeige('geschlossen');
-      else zeige('anmelden');
+      else zeige(signup ? 'anmelden' : 'stoerung');
     } else if (pfad === '/unsubscribe' && !token) {
       await einst;
       zeige('abmeldelink');
@@ -354,6 +361,8 @@
       quelle: params.get('quelle') ?? '',
       kunde,
       newsletters: mehrere ? gewaehlt : seite ? [seite] : undefined,
+      // The sentence next to the box, as the person saw it: it is the record of the consent.
+      consent_wording: mehrere || !signup ? undefined : `${signup.consent} ${signup.consent_hint}`,
     });
     sendet = false;
     if (r.status === 200) takePage(r.daten);
@@ -436,7 +445,7 @@
   function ohneTrennung(text: string): { text: string; fest: boolean }[] {
     return text.split(/(E-Mail(?:-[\p{L}]+)?)/u).map((t, i) => ({ text: t, fest: i % 2 === 1 }));
   }
-  const newsletterVon = $derived(absender ? `den Newsletter von ${absender}` : 'unseren Newsletter');
+  const newsletterVon = $derived(absender && absender.toLowerCase() !== 'newsletter' ? `den Newsletter von ${absender}` : 'unseren Newsletter');
 </script>
 
 <!-- Gibt Text aus, in dem „E-Mail“ (auch „E-Mail-Adresse“) nie am Bindestrich umbricht. -->
@@ -452,7 +461,8 @@
 
 <!-- The one place for every message of the form (field, server, check), under the button. Its room is always there, so the form keeps its height. -->
 {#snippet errorLine()}
-  <div id="error" role="alert" tabindex="-1" class="mt-4 min-h-40 outline-none min-[400px]:min-h-36 sm:min-h-20" data-testid="error-line">
+  <!-- Room for a message, so nothing jumps; with own blocks under the signup form that room would be a hole. -->
+  <div id="error" role="alert" tabindex="-1" class={['mt-4 outline-none', !(ansicht === 'anmelden' && signup?.below) && 'min-h-40 min-[400px]:min-h-36 sm:min-h-20']} data-testid="error-line">
     {#if shownError}
       <p class="m-0 rounded-md border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold text-pretty text-destructive">
         {@render ungetrennt(shownError)}
@@ -465,11 +475,12 @@
 
 {#snippet emailFeld()}
   <div>
-    <Label for="email" class="mb-2 block text-[1.0625rem] leading-normal font-semibold">Ihre <span class="whitespace-nowrap">E-Mail-Adresse</span></Label>
+    <Label for="email" class="mb-2 block text-[1.0625rem] leading-normal font-semibold">{@render ungetrennt(ansicht === 'anmelden' && signup ? signup.email_label : 'Ihre E-Mail-Adresse')}</Label>
     <Input
       type="email"
       id="email"
       name="email"
+      placeholder={ansicht === 'anmelden' ? signup?.email_placeholder || undefined : undefined}
       bind:value={email}
       oninput={(e) => corrected('email', e.currentTarget.checkValidity())}
       required
@@ -508,7 +519,10 @@
         <img class="block dark:bg-white" src={logo.src} alt={logo.alt} width={logo.width} height={logo.height} />
       </p>
     {:else}
-      <p class="mb-7 text-lg font-bold text-primary" data-testid="marke">{absender || ' '}</p>
+      <!-- On the signup page a preset or repeated sender would double the heading. -->
+      {#if !(ansicht === 'anmelden' && sameAsHeading)}
+        <p class="mb-7 text-lg font-bold text-primary" data-testid="marke">{absender || ' '}</p>
+      {/if}
     {/if}
 
     {#if ansicht === 'laden'}
@@ -523,8 +537,8 @@
       </h1>
     {/if}
 
-    {#if ansicht === 'anmelden'}
-      <p class={`${absatz} whitespace-pre-line`} data-testid="einleitung">{@render ungetrennt(texte.einleitung)}</p>
+    {#if ansicht === 'anmelden' && signup}
+      {#if signup.above}<div class="reader-page" data-testid="signup-above">{@html signup.above}</div>{/if}
       <form method="post" novalidate action={`${basis}/subscribe`} class="mt-7" onsubmit={anmelden}>
         {#if mehrere}
           <fieldset class="mb-6" aria-describedby={errorField === 'newsletter' ? 'error' : undefined}>
@@ -569,10 +583,8 @@
               aria-describedby={errorField === 'einwilligung' ? 'error' : undefined}
               class={haken}
             />
-            <!-- Wer diesen Satz ändert, setzt `STANDARD_EINWILLIGUNG` (src/newsletter.rs) hoch: Er ist der Nachweis. -->
-            <Label for="einwilligung" class="block cursor-pointer text-[1.0625rem] leading-normal font-normal">
-              Ich möchte {newsletterVon} per <span class="whitespace-nowrap">E-Mail</span> erhalten. Die Abmeldung ist jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>
-              möglich.
+            <Label for="einwilligung" class="block cursor-pointer text-[1.0625rem] leading-normal font-normal" data-testid="consent">
+              {@render ungetrennt(`${signup.consent} ${signup.consent_hint}`)}
             </Label>
           </div>
         {/if}
@@ -589,7 +601,7 @@
           </div>
         {/if}
         <!-- So breit wie das E-Mail-Feld, auch am Rechner. -->
-        <Button type="submit" class={`${knopf} sm:w-full`} disabled={sendet}>{@render ungetrennt(texte.knopf)}</Button>
+        <Button type="submit" class={`${knopf} sm:w-full`} disabled={sendet}>{@render ungetrennt(signup.button)}</Button>
         {@render errorLine()}
       </form>
       {#if mehrere}
@@ -598,11 +610,12 @@
           angemeldet. Von jedem Newsletter können Sie sich jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span> abmelden.
         </p>
       {/if}
+      {#if signup.below}<div class="reader-page mt-7" data-testid="signup-below">{@html signup.below}</div>{/if}
     {:else if ansicht === 'danke' || ansicht === 'bestaetigt'}
       {@render pageContent()}
     {:else if ansicht === 'angemeldet'}
       <p class={absatz}>
-        Ihre Anmeldung ist eingegangen. Ab jetzt erhalten Sie unseren Newsletter{texte.thema ? ' mit ' : ''}{@render ungetrennt(texte.thema)}.
+        Ihre Anmeldung ist eingegangen. Ab jetzt erhalten Sie unseren Newsletter{topic ? ' mit ' : ''}{@render ungetrennt(topic)}.
       </p>
       <p class={leise}>
         Haben Sie sich früher abgemeldet? Dann haben wir Ihnen eine <span class="whitespace-nowrap">E-Mail</span> geschickt; erst der Klick darin meldet Sie wieder an.
