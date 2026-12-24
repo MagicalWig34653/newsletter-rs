@@ -17,7 +17,7 @@
       >
         <span class="flex min-w-0 items-baseline gap-1.5">
           <span class="shrink-0 text-xs text-muted-foreground">{sendDate(s)}</span>
-          <span class="break-words sm:truncate" title={s.subject}>{s.subject}</span>
+          <span class="min-w-0 break-words" title={s.subject}>{s.subject}</span>
         </span>
         <span class="flex h-3 min-w-0 gap-0.5" aria-hidden="true">
           {#if s.delivered > 0}<span class="rounded-l-sm rounded-r-sm bg-chart-1" style="width:{share(s.delivered)}"></span>{/if}
