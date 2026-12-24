@@ -8,6 +8,8 @@ fn way_label(way: &str) -> &'static str {
     match way {
         "system" => "Anmeldeseite unter der Systemadresse",
         "domain" => "Anmeldeseite unter Ihrer Domain",
+        "turnstile" => "Formulare mit Cloudflare Turnstile",
+        "unprotected" => "Formulare ohne Schutz",
         _ => "Formulare auf Ihrer Website",
     }
 }
@@ -16,6 +18,7 @@ fn state_label(state: &str) -> &'static str {
     match state {
         "on" => "geschützt",
         "not_set_up" => "noch nicht eingerichtet",
+        "unprotected" => "ohne Schutz",
         _ => "aus",
     }
 }
@@ -23,7 +26,17 @@ fn state_label(state: &str) -> &'static str {
 /// One line per way: state and numbers of the last 30 days.
 fn summary(v: &Value) -> String {
     let status_line = status_line_summary(&v["status_line"]);
-    if v["enabled"] != true {
+    let used = v["ways"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|w| w["state"] == "on");
+    let open = v["ways"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|w| w["way"] == "unprotected");
+    if v["enabled"] != true && !used && !open {
         return format!("Der Anmeldeschutz ist aus.\n{status_line}");
     }
     let lines: Vec<String> = v["ways"]
@@ -40,8 +53,13 @@ fn summary(v: &Value) -> String {
             )
         })
         .collect();
+    let head = if v["enabled"] == true || used {
+        "an"
+    } else {
+        "aus"
+    };
     format!(
-        "Der Anmeldeschutz ist an.\n{}\n{status_line}",
+        "Der Anmeldeschutz ist {head}.\n{}\n{status_line}",
         lines.join("\n")
     )
 }
@@ -102,7 +120,15 @@ impl Server {
             .map_err(|e| e.to_string())?;
         // Only the named fields change.
         let mut merged = serde_json::to_value(&current).map_err(|e| e.to_string())?;
-        for key in ["enabled", "system", "domain", "forms", "form_hosts"] {
+        for key in [
+            "enabled",
+            "system",
+            "domain",
+            "forms",
+            "form_hosts",
+            "sensitivity",
+            "exempt_ips",
+        ] {
             if let Some(v) = args.get(key) {
                 merged[key] = v.clone();
             }
@@ -160,7 +186,10 @@ pub(super) fn tools() -> Vec<Value> {
                 "enabled": switch("Anmeldeschutz an oder aus"),
                 "system": switch("Anmeldeseite unter der Systemadresse"),
                 "domain": switch("Anmeldeseite unter der eigenen Domain"),
-                "forms": switch("Formulare auf der Website"),
+                "forms": switch("Anmeldungen der Website ohne Formular (PHP-Bibliothek)"),
+                "sensitivity": {"type": "object", "description": "Empfindlichkeit je Weg (system, domain, forms), nur genannte Wege ändern sich: {\"level\": \"relaxed\" | \"normal\" | \"strict\"} oder {\"level\": \"custom\", \"bits\": 10–22, \"seconds\": 0.5–5, \"raise_at\": n, \"slow_at\": m}"},
+                "exempt_ips": {"type": "array", "items": {"type": "string"},
+                    "description": "Adressen oder Netze, die nie gebremst werden, z. B. 198.51.100.0/24"},
                 "form_hosts": {"type": "array", "items": {"type": "string"},
                     "description": "Adressen der Website mit den Formularen, z. B. www.example.org"}
             }},

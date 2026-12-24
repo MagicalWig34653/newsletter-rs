@@ -8,6 +8,7 @@ use crate::mailserver::Mailserver;
 use crate::mandanten::{self, Mandant};
 use crate::signup_guard::{Module, Verdict, Way};
 use crate::store::{SignupInput, Store, StoreError};
+use crate::ways::BotProtection;
 use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
@@ -1242,17 +1243,10 @@ fn protection_answer(
     let h = r.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert(header::VARY, HeaderValue::from_static("origin"));
-    if let Some(seconds) = a.retry_after_s {
-        h.insert(header::RETRY_AFTER, HeaderValue::from(seconds));
-    }
     if let Some(origin) = headers.get(header::ORIGIN)
         && origin.to_str().is_ok_and(|o| module.allowed_origin(o))
     {
         h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
-        h.insert(
-            header::ACCESS_CONTROL_EXPOSE_HEADERS,
-            HeaderValue::from_static("retry-after"),
-        );
     }
     r
 }
@@ -1655,36 +1649,8 @@ const ANMELDUNG_GESTOERT: &str =
 const VORMERKEN_GESTOERT: &str =
     "Das Vormerken ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
 
-/// The Turnstile access for a request that names a form: that form's own secret key.
-async fn website_form_access(
-    a: &App,
-    customer: &Mandant,
-    form: &str,
-    mut access: crate::website::Zugang,
-) -> Result<crate::website::Zugang, Response> {
-    let form = form.trim();
-    if form.is_empty() {
-        return Ok(access);
-    }
-    let way = match a.o.store.fuer(customer.id).way_find(form).await {
-        Ok(way) if way.public_id == form => way,
-        Ok(_) | Err(StoreError::NotFound) => {
-            return Err(api(StatusCode::NOT_FOUND, json!({"fehler": "formular"})));
-        }
-        Err(error) => return Err(failure("Read form", error)),
-    };
-    access.turnstile_secret = way
-        .turnstile_secret_enc
-        .as_deref()
-        .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
-        .unwrap_or_default();
-    Ok(access)
-}
-
-/// Signups from the customer's website (embedded forms and the PHP library) follow the switch "Formulare auf Ihrer
-/// Website": on, the answer of the own widget replaces the Turnstile answer; off, the signup is counted and the
-/// website's Turnstile check stays as it was. `Ok(true)`: checked here, `Ok(false)`: the caller checks Turnstile.
-async fn website_protection(
+/// The answer of the built-in check for a form or the website. `Ok(true)`: passed, `Ok(false)`: not switched on.
+async fn torwache_check(
     a: &App,
     customer: u64,
     answer: &str,
@@ -1700,13 +1666,105 @@ async fn website_protection(
     }
 }
 
+/// A signup the website's server sends (PHP library). One that names a form follows that form's protection; one
+/// without follows the newsletter's switch, and Turnstile with the newsletter's own key otherwise.
+#[allow(clippy::too_many_arguments)]
+async fn website_check(
+    a: &App,
+    customer: &Mandant,
+    form: &str,
+    z: crate::website::Zugang,
+    answer: &str,
+    ip: &str,
+    disturbed: &str,
+    now: DateTime<Utc>,
+) -> Result<(), Response> {
+    let form = form.trim();
+    if form.is_empty() {
+        let switches = crate::signup_guard::switches(&a.o.store.fuer(customer.id), customer.id)
+            .await
+            .map_err(|e| failure("Read signup protection", e))?;
+        if switches.enabled
+            && switches.forms
+            && torwache_check(a, customer.id, answer, disturbed, now).await?
+        {
+            return Ok(());
+        }
+        if z.turnstile_secret.is_empty() {
+            count_unprotected(a, customer.id, now).await;
+        }
+        return turnstile_tor(a, customer.id, &z, answer, ip, disturbed, now).await;
+    }
+    let way = match a.o.store.fuer(customer.id).way_find(form).await {
+        Ok(way) if way.public_id == form => way,
+        Ok(_) | Err(StoreError::NotFound) => {
+            return Err(api(StatusCode::NOT_FOUND, json!({"fehler": "formular"})));
+        }
+        Err(error) => return Err(failure("Read form", error)),
+    };
+    match way.bot_protection {
+        BotProtection::None => {
+            count_unprotected(a, customer.id, now).await;
+            Ok(())
+        }
+        BotProtection::Torwache => {
+            if torwache_check(a, customer.id, answer, disturbed, now).await? {
+                Ok(())
+            } else {
+                Err(form_error(StatusCode::SERVICE_UNAVAILABLE, disturbed))
+            }
+        }
+        BotProtection::Turnstile => {
+            let mut z = z;
+            z.turnstile_secret = way
+                .turnstile_secret_enc
+                .as_deref()
+                .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
+                .unwrap_or_default();
+            turnstile_tor(a, customer.id, &z, answer, ip, disturbed, now).await
+        }
+    }
+}
+
+async fn count_unprotected(a: &App, customer: u64, now: DateTime<Utc>) {
+    // Numbers only: a signup never fails because counting does.
+    if let Ok(module) = a.protection().await {
+        module.count_unprotected(customer, now).await;
+    }
+}
+
+async fn count_turnstile(
+    a: &App,
+    customer: u64,
+    answer: &crate::website::Turnstile,
+    now: DateTime<Utc>,
+) {
+    let passed = match answer {
+        crate::website::Turnstile::Bestanden => true,
+        crate::website::Turnstile::NichtBestanden => false,
+        crate::website::Turnstile::NichtErreichbar => return,
+    };
+    // Numbers only: a signup never fails because counting does.
+    if let Ok(module) = a.protection().await {
+        module.count_turnstile(customer, passed, now).await;
+    }
+}
+
 async fn turnstile_tor(
+    a: &App,
+    customer: u64,
     z: &crate::website::Zugang,
     antwort: &str,
     ip: &str,
     gestoert: &str,
+    now: DateTime<Utc>,
 ) -> Result<(), Response> {
-    match crate::website::turnstile(z, antwort.trim(), ip).await {
+    let answer = crate::website::turnstile(z, antwort.trim(), ip).await;
+    // Without a key there is nothing Turnstile was asked.
+    if !z.turnstile_secret.is_empty() {
+        count_turnstile(a, customer, &answer, now).await;
+    }
+    match answer {
         crate::website::Turnstile::Bestanden => Ok(()),
         crate::website::Turnstile::NichtBestanden => Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -1762,18 +1820,19 @@ async fn website_signup(
     }) else {
         return api(StatusCode::NOT_FOUND, json!({"fehler": "newsletter"}));
     };
-    let z = match website_form_access(&a, &kunde, &b.form, z).await {
-        Ok(z) => z,
-        Err(r) => return r,
-    };
-    match website_protection(&a, kunde.id, &b.turnstile, ANMELDUNG_GESTOERT, now).await {
-        Ok(true) => {}
-        Ok(false) => {
-            if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, ANMELDUNG_GESTOERT).await {
-                return r;
-            }
-        }
-        Err(r) => return r,
+    if let Err(r) = website_check(
+        &a,
+        &kunde,
+        &b.form,
+        z,
+        &b.turnstile,
+        &ip,
+        ANMELDUNG_GESTOERT,
+        now,
+    )
+    .await
+    {
+        return r;
     }
     let immediate = match signup_immediate(&a, kunde.id).await {
         Ok(mode) => mode,
@@ -1836,18 +1895,19 @@ async fn website_preregister(
     if wortlaut.chars().count() > 1000 {
         return abgelehnt("einwilligung_text", VORMERKEN_GESTOERT);
     }
-    let z = match website_form_access(&a, &kunde, &b.form, z).await {
-        Ok(z) => z,
-        Err(r) => return r,
-    };
-    match website_protection(&a, kunde.id, &b.turnstile, VORMERKEN_GESTOERT, now).await {
-        Ok(true) => {}
-        Ok(false) => {
-            if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, VORMERKEN_GESTOERT).await {
-                return r;
-            }
-        }
-        Err(r) => return r,
+    if let Err(r) = website_check(
+        &a,
+        &kunde,
+        &b.form,
+        z,
+        &b.turnstile,
+        &ip,
+        VORMERKEN_GESTOERT,
+        now,
+    )
+    .await
+    {
+        return r;
     }
     let st = a.o.store.fuer(kunde.id);
     let wunsch = b.tag.as_deref().unwrap_or_default();
@@ -2142,39 +2202,51 @@ async fn submit_way(
             "Bitte bestätigen Sie die Einwilligung mit dem Häkchen.",
         );
     }
-    // The signup protection replaces Cloudflare Turnstile for forms once the customer switched it on for them.
-    let protected =
-        match website_protection(a, customer.id, &entry.turnstile, VORMERKEN_GESTOERT, now).await {
-            Ok(checked) => checked,
-            Err(r) => return r,
-        };
-    if !protected
-        && !way.confirmation_mail
-        && (way.integration == crate::ways::Integration::Domain || !way.turnstile)
+    // Exactly the protection the form has; the answer of the other one does not count.
+    let protection = way.bot_protection;
+    if !way.confirmation_mail
+        && (protection == BotProtection::None
+            || (protection == BotProtection::Turnstile
+                && way.integration == crate::ways::Integration::Domain))
     {
         return form_error(StatusCode::SERVICE_UNAVAILABLE, VORMERKEN_GESTOERT);
     }
-    if !protected && way.turnstile {
-        let access = crate::website::Zugang {
-            schluessel: String::new(),
-            // The secret key belongs to the form, next to its site key.
-            turnstile_secret: way
-                .turnstile_secret_enc
-                .as_deref()
-                .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
-                .unwrap_or_default(),
-            turnstile_url: a.o.turnstile_url.clone(),
-        };
-        match crate::website::turnstile(&access, entry.turnstile.trim(), &ip).await {
-            crate::website::Turnstile::Bestanden => {}
-            crate::website::Turnstile::NichtBestanden => {
-                return form_field_error(
-                    "turnstile",
-                    "Die Sicherheitsprüfung hat nicht geklappt. Bitte versuchen Sie es noch einmal.",
-                );
+    match protection {
+        BotProtection::None => count_unprotected(a, customer.id, now).await,
+        BotProtection::Torwache => {
+            match torwache_check(a, customer.id, &entry.turnstile, VORMERKEN_GESTOERT, now).await {
+                Ok(true) => {}
+                // Chosen but not running: never let it through unchecked.
+                Ok(false) => {
+                    return form_error(StatusCode::SERVICE_UNAVAILABLE, VORMERKEN_GESTOERT);
+                }
+                Err(r) => return r,
             }
-            crate::website::Turnstile::NichtErreichbar => {
-                return form_error(StatusCode::SERVICE_UNAVAILABLE, VORMERKEN_GESTOERT);
+        }
+        BotProtection::Turnstile => {
+            let access = crate::website::Zugang {
+                schluessel: String::new(),
+                // The secret key belongs to the form, next to its site key.
+                turnstile_secret: way
+                    .turnstile_secret_enc
+                    .as_deref()
+                    .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
+                    .unwrap_or_default(),
+                turnstile_url: a.o.turnstile_url.clone(),
+            };
+            let answer = crate::website::turnstile(&access, entry.turnstile.trim(), &ip).await;
+            count_turnstile(a, customer.id, &answer, now).await;
+            match answer {
+                crate::website::Turnstile::Bestanden => {}
+                crate::website::Turnstile::NichtBestanden => {
+                    return form_field_error(
+                        "turnstile",
+                        "Die Sicherheitsprüfung hat nicht geklappt. Bitte versuchen Sie es noch einmal.",
+                    );
+                }
+                crate::website::Turnstile::NichtErreichbar => {
+                    return form_error(StatusCode::SERVICE_UNAVAILABLE, VORMERKEN_GESTOERT);
+                }
             }
         }
     }

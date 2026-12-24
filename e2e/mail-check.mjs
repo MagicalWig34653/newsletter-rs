@@ -106,6 +106,19 @@ await dialog.locator('#ms-passwort').fill('geheim-4711');
 await button(dialog, 'Anlegen').click();
 await dialog.waitFor({ state: 'detached' });
 
+// Without a sender the connection is still fine; the last step points to „Absender“ (acceptance f-ad93cfa7 B1).
+await button(p, `Verbindung testen (${NAME})`).click();
+await step('sender').waitFor({ timeout: 20000 });
+assert.equal(await step('sender').getAttribute('data-status'), 'skipped');
+await step('sender').getByText('Unter „Absender“ einen anlegen', { exact: false }).waitFor();
+await dialog.getByText('Verbindung in Ordnung', { exact: false }).waitFor();
+assert.equal(await dialog.getByText('lehnt', { exact: false }).count(), 0, 'a sender rejection that never happened');
+assert.ok(!commands.some((c) => /^MAIL FROM/i.test(c)), 'nothing to announce without a sender');
+await settled();
+await images('00-check-without-sender');
+await button(dialog, 'Schließen').click();
+await dialog.waitFor({ state: 'detached' });
+
 // The sender that uses this server (the connection check announces its address); the program signs itself.
 await p.goto(`${BASE}/admin/senders`);
 await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
@@ -173,6 +186,7 @@ await p.getByTestId('signature-probe').waitFor();
 // The summary says the same as the rows: SPF is "offen" (may still be right), not missing.
 await p.getByTestId('sender-state').filter({ hasText: 'fehlt noch' }).waitFor();
 assert.equal((await p.getByTestId('sender-state').textContent()).replace(/\s+/g, ' ').trim(), 'Bei example.test fehlt noch: DKIM, DMARC. Nicht bestätigt: SPF (kann trotzdem stimmen)');
+await p.getByTestId('dns-howto').waitFor();
 await images('03-sender-dns-missing');
 
 await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(BASE).origin });
@@ -198,6 +212,8 @@ await p.locator('[data-testid="dns-record-dkim"][data-status="ok"]').waitFor({ t
 assert.equal(await dnsRecord('spf').getAttribute('data-status'), 'ok');
 assert.equal(await dnsRecord('dmarc').getAttribute('data-status'), 'ok');
 await p.getByTestId('sender-state').filter({ hasText: 'example.test ist eingerichtet' }).waitFor();
+// Nothing left to enter: the box does not explain how to enter records (acceptance f-ad93cfa7 N1).
+assert.equal(await p.getByTestId('dns-howto').count(), 0, 'how-to text while everything is set up');
 // The key is shown once, not again as "Jetzt bei der Domain".
 assert.equal(await dnsRecord('dkim').getByText(dkimValue, { exact: true }).count(), 1);
 await images('05-sender-all-good');

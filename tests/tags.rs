@@ -2090,7 +2090,7 @@ async fn embed_code_has_no_turnstile_once_it_is_switched_off() {
     let l = e.get(Some(&w), "/admin/api/ways").await.ok();
     assert_eq!(l.as_array().unwrap().len(), 2);
     for way in l.as_array().unwrap() {
-        assert_eq!(way["turnstile"], json!(false), "{way}");
+        assert_eq!(way["bot_protection"], json!("none"), "{way}");
         no_turnstile("UI code", way["snippet"].as_str().unwrap());
         no_turnstile(
             "UI instructions",
@@ -4844,4 +4844,677 @@ async fn resubscribing_works_in_every_newsletter_of_the_installation() {
     .await
     .unwrap();
     assert_eq!(logged, 1);
+}
+
+/// Card 83A29B69: the whole privacy markup of a snippet, or `None`.
+fn privacy_markup(snippet: &str) -> Option<&str> {
+    let start = snippet.find(r#"<div class="nl-privacy">"#)?;
+    let rest = &snippet[start..];
+    Some(&rest[..rest.find("</div>")? + "</div>".len()])
+}
+
+/// The forms of the newsletter as the admin UI and MCP read them; both must agree.
+async fn forms_in_ui_and_mcp(e: &Env, w: &Wer) -> (Vec<Value>, String) {
+    let ui = e.get(Some(w), "/admin/api/ways").await.ok();
+    let (err, d, text) = e.mcp(Some(w.id), "optin_ways", json!({})).await;
+    assert!(!err, "{text}");
+    let ui = ui.as_array().unwrap().clone();
+    for (a, b) in ui.iter().zip(d["ways"].as_array().unwrap()) {
+        for key in ["snippet", "privacy_url", "privacy_link"] {
+            assert_eq!(a[key], b[key], "{key}");
+        }
+    }
+    (ui, text)
+}
+
+/// Card 83A29B69: under the consent every embed code links the privacy page, the form's own address first, else the
+/// newsletter's. The consent sentence that is sent as proof stays as it was.
+#[tokio::test]
+async fn embed_code_links_the_privacy_page_under_the_consent() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    for (name, integration, turnstile) in [
+        ("A domain", "domain", false),
+        ("B domain check", "domain", true),
+        ("C php", "php", false),
+        ("D php check", "php", true),
+    ] {
+        e.post(
+            Some(&w),
+            "/admin/api/ways",
+            json!({"name": name, "tag_id": tag, "integration": integration, "turnstile": turnstile,
+                   "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
+        )
+        .await
+        .ok();
+    }
+
+    // No address anywhere: no link, and both the UI data and MCP say so.
+    let (forms, text) = forms_in_ui_and_mcp(&e, &w).await;
+    assert_eq!(forms.len(), 4);
+    for way in &forms {
+        assert_eq!(
+            privacy_markup(way["snippet"].as_str().unwrap()),
+            None,
+            "{way}"
+        );
+        assert_eq!(way["privacy_link"], Value::Null, "{way}");
+    }
+    assert!(text.contains("ohne Datenschutz-Link"), "{text}");
+
+    // The newsletter's address: every variant links it, in a new tab, right under the consent.
+    sqlx::query("UPDATE mandanten SET datenschutz_url = 'https://www.example.test/privacy?a=1&b=2' WHERE id = 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let newsletter_link = "<div class=\"nl-privacy\"><a href=\"https://www.example.test/privacy?a=1&amp;b=2\" \
+                           target=\"_blank\" rel=\"noopener\">Datenschutzerklärung</a></div>";
+    let check = |forms: &[Value]| {
+        for way in forms {
+            let code = way["snippet"].as_str().unwrap();
+            assert_eq!(privacy_markup(code), Some(newsletter_link), "{way}");
+            let consent = code.split_once("<label class=\"nl-consent\">").unwrap().1;
+            let (label, after) = consent.split_once("</label>").unwrap();
+            assert!(
+                after.trim_start().starts_with("<div class=\"nl-privacy\">"),
+                "{code}"
+            );
+            // The script sends the label's text: nothing of the link is in it.
+            assert!(
+                !label.contains("<a ") && !label.contains("Datenschutz"),
+                "{label}"
+            );
+            assert_eq!(
+                way["privacy_link"],
+                "https://www.example.test/privacy?a=1&b=2"
+            );
+        }
+    };
+    let (forms, text) = forms_in_ui_and_mcp(&e, &w).await;
+    check(&forms);
+    assert!(!text.contains("ohne Datenschutz-Link"), "{text}");
+
+    // The signup protection replaces Turnstile; the link stays.
+    let (err, _, text) = e
+        .mcp(
+            Some(w.id),
+            "signup_protection_save",
+            json!({"enabled": true, "forms": true, "form_hosts": ["www.example.test"]}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    e.post(
+        Some(&w),
+        &format!("/admin/api/ways/{}", forms[0]["id"]),
+        json!({"name": "A domain", "tag_id": tag, "bot_protection": "torwache"}),
+    )
+    .await
+    .ok();
+    let (forms, _) = forms_in_ui_and_mcp(&e, &w).await;
+    assert!(forms[0]["snippet"].as_str().unwrap().contains("nl-check"));
+    check(&forms);
+}
+
+/// Card 83A29B69: a form may name its own privacy address: a whole `https://` address (new tab) or an anchor on the
+/// page of the form (same tab, exactly `href="#name"`). Empty goes back to the newsletter's.
+#[tokio::test]
+async fn a_form_has_its_own_privacy_address() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    sqlx::query(
+        "UPDATE mandanten SET datenschutz_url = 'https://www.example.test/privacy' WHERE id = 1",
+    )
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    let newsletter_link = "<div class=\"nl-privacy\"><a href=\"https://www.example.test/privacy\" target=\"_blank\" \
+                           rel=\"noopener\">Datenschutzerklärung</a></div>";
+    let anchor =
+        "<div class=\"nl-privacy\"><a href=\"#datenschutz_text\">Datenschutzerklärung</a></div>";
+
+    for integration in ["domain", "php"] {
+        let (id, _) = new_way(
+            &e,
+            &w,
+            json!({"name": integration, "integration": integration, "privacy_url": " #datenschutz_text "}),
+        )
+        .await;
+        let way = async |e: &Env, w: &Wer| {
+            let (forms, _) = forms_in_ui_and_mcp(e, w).await;
+            forms.into_iter().find(|f| f["id"] == json!(id)).unwrap()
+        };
+        let saved = way(&e, &w).await;
+        assert_eq!(saved["privacy_url"], "#datenschutz_text");
+        assert_eq!(
+            privacy_markup(saved["snippet"].as_str().unwrap()),
+            Some(anchor)
+        );
+
+        // Saving without the field keeps it, in the UI's request as in MCP.
+        e.post(
+            Some(&w),
+            &format!("/admin/api/ways/{id}"),
+            json!({"name": integration}),
+        )
+        .await
+        .ok();
+        let (err, _, text) = e
+            .mcp(
+                Some(w.id),
+                "optin_way_save",
+                json!({"way": integration, "name": integration}),
+            )
+            .await;
+        assert!(!err, "{text}");
+        assert_eq!(way(&e, &w).await["privacy_url"], "#datenschutz_text");
+
+        // A whole address, through MCP.
+        let (err, d, text) = e
+            .mcp(
+                Some(w.id),
+                "optin_way_save",
+                json!({"way": integration, "name": integration, "privacy_url": "https://shop.example.test/datenschutz"}),
+            )
+            .await;
+        assert!(!err, "{text}");
+        assert_eq!(
+            privacy_markup(d["snippet"].as_str().unwrap()),
+            Some(
+                "<div class=\"nl-privacy\"><a href=\"https://shop.example.test/datenschutz\" target=\"_blank\" rel=\"noopener\">Datenschutzerklärung</a></div>"
+            )
+        );
+
+        // Invalid values are refused by both, and nothing changes.
+        for bad in [
+            "javascript:alert(1)",
+            "http://shop.example.test/datenschutz",
+            "datenschutz.html",
+            "/datenschutz",
+            "#",
+            "##",
+            "https://",
+            "https://shop.example.test/daten schutz",
+            "#daten schutz",
+            "#a\"><script>",
+            "data:text/html,x",
+        ] {
+            let r = e
+                .post(
+                    Some(&w),
+                    &format!("/admin/api/ways/{id}"),
+                    json!({"name": integration, "privacy_url": bad}),
+                )
+                .await;
+            assert_eq!(
+                r.status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{bad}: {}",
+                r.body
+            );
+            assert_eq!(r.json()["field"], "privacy_url", "{bad}");
+            let (err, _, text) = e
+                .mcp(
+                    Some(w.id),
+                    "optin_way_save",
+                    json!({"way": integration, "name": integration, "privacy_url": bad}),
+                )
+                .await;
+            assert!(
+                err && text.contains("https://") && text.contains('#'),
+                "{bad}: {text}"
+            );
+        }
+        assert_eq!(
+            way(&e, &w).await["privacy_url"],
+            "https://shop.example.test/datenschutz"
+        );
+
+        // Empty: the newsletter's address again.
+        e.post(
+            Some(&w),
+            &format!("/admin/api/ways/{id}"),
+            json!({"name": integration, "privacy_url": "  "}),
+        )
+        .await
+        .ok();
+        let empty = way(&e, &w).await;
+        assert_eq!(empty["privacy_url"], Value::Null);
+        assert_eq!(
+            privacy_markup(empty["snippet"].as_str().unwrap()),
+            Some(newsletter_link)
+        );
+    }
+
+    // The forms page shows the newsletter's address as the placeholder, also before there is a form.
+    let address = e.get(Some(&w), "/admin/api/link-address").await.ok();
+    assert_eq!(address["privacy_url"], "https://www.example.test/privacy");
+}
+
+// ---------------------------------------------------------------- Bot protection per form (card 93BCF6BA)
+
+const SITE: &str = "https://shop.example.test";
+const PROTECTION: &str = "/admin/api/signup-protection";
+
+/// One call of the widget on the customer's website, from the same reader address as `way_post`.
+async fn widget(e: &Env, path: &str, v: Value) -> Resp {
+    let mut r = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header("content-type", "application/json")
+        .header("origin", SITE)
+        .body(Body::from(v.to_string()))
+        .unwrap();
+    r.extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([198, 51, 100, 8], 40000))));
+    let res = e.app.clone().oneshot(r).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    Resp {
+        status,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+    }
+}
+
+async fn solved_task(e: &Env, sitekey: &str) -> String {
+    let task = widget(
+        e,
+        "/protection/v1/challenge",
+        json!({"sitekey": sitekey, "action": "signup"}),
+    )
+    .await
+    .ok();
+    let challenge = task["challenge"].as_str().unwrap().to_string();
+    let bits = task["bits"].as_u64().unwrap() as u32;
+    let nonce = (0..)
+        .find(|&n| verification::leading_zero_bits(&challenge, n) >= bits)
+        .unwrap();
+    e.weiter(Duration::seconds(4));
+    let solved = widget(
+        e,
+        "/protection/v1/solve",
+        json!({"challenge": challenge, "nonce": nonce}),
+    )
+    .await
+    .ok();
+    solved["token"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn each_form_has_exactly_one_bot_protection() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    let torwache =
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "torwache", "publish": true});
+
+    // Torwache needs to know the website the form is on.
+    let r = e.post(Some(&w), "/admin/api/ways", torwache.clone()).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(r.json()["field"], "bot_protection");
+    assert!(r.json()["fehler"].as_str().unwrap().contains("Website"));
+    e.post(
+        Some(&w),
+        PROTECTION,
+        json!({"form_hosts": ["shop.example.test"]}),
+    )
+    .await
+    .ok();
+    let id = e.post(Some(&w), "/admin/api/ways", torwache).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("/admin/api/ways/{id}");
+    let way = e.get(Some(&w), "/admin/api/ways").await.ok()[0].clone();
+    assert_eq!(way["bot_protection"], "torwache", "{way}");
+    let public = way["public_id"].as_str().unwrap().to_string();
+    let code = way["snippet"].as_str().unwrap();
+    assert!(
+        code.contains("window.nlProtection") && !code.contains("cloudflare"),
+        "{code}"
+    );
+    let entry =
+        |email: &str, answer: &str| json!({"email": email, "consent": true, "turnstile": answer});
+    let (r, _) = way_post(&e, &public, entry("a@example.test", "gut")).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let token = solved_task(&e, "c1-forms").await;
+    way_post(&e, &public, entry("b@example.test", &token))
+        .await
+        .0
+        .ok();
+
+    // Turnstile instead: only its answer counts, a solved Torwache task does not.
+    e.post(
+        Some(&w),
+        &path,
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "turnstile",
+               "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
+    )
+    .await
+    .ok();
+    let way = e.get(Some(&w), "/admin/api/ways").await.ok()[0].clone();
+    assert_eq!(way["bot_protection"], "turnstile", "{way}");
+    let code = way["snippet"].as_str().unwrap();
+    assert!(
+        code.contains("challenges.cloudflare.com") && !code.contains("nlProtection"),
+        "{code}"
+    );
+    e.weiter(Duration::minutes(16));
+    let (r, _) = way_post(&e, &public, entry("c@example.test", "")).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    way_post(&e, &public, entry("c@example.test", "gut"))
+        .await
+        .0
+        .ok();
+
+    // None: nothing is asked for and the code carries no check.
+    e.post(
+        Some(&w),
+        &path,
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "none"}),
+    )
+    .await
+    .ok();
+    let way = e.get(Some(&w), "/admin/api/ways").await.ok()[0].clone();
+    assert_eq!(way["bot_protection"], "none", "{way}");
+    let code = way["snippet"].as_str().unwrap();
+    assert!(
+        !code.contains("cloudflare") && !code.contains("nlProtection"),
+        "{code}"
+    );
+    e.weiter(Duration::minutes(16));
+    way_post(&e, &public, entry("d@example.test", ""))
+        .await
+        .0
+        .ok();
+
+    // Without a confirmation mail a check is required; on an HTML form Turnstile is not enough.
+    for choice in ["none", "turnstile"] {
+        let r = e
+            .post(
+                Some(&w),
+                &path,
+                json!({"name": "Shop", "tag_id": tag, "confirmation_mail": false, "bot_protection": choice,
+                       "turnstile_site_key": "0x4AAAA-beispiel"}),
+            )
+            .await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{choice}: {}",
+            r.body
+        );
+        assert_eq!(r.json()["field"], "bot_protection");
+    }
+    let r = e
+        .post(
+            Some(&w),
+            &path,
+            json!({"name": "Shop", "tag_id": tag, "bot_protection": "both"}),
+        )
+        .await;
+    assert!(r.status.is_client_error(), "{}", r.body);
+
+    // The website cannot be removed while a form needs it.
+    e.post(
+        Some(&w),
+        &path,
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "torwache"}),
+    )
+    .await
+    .ok();
+    let r = e
+        .post(Some(&w), PROTECTION, json!({"form_hosts": []}))
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    // The assistant sets the same field.
+    let (err, d, text) = e
+        .mcp(
+            Some(w.id),
+            "optin_way_save",
+            json!({"way": "Shop", "name": "Shop", "tag": "Shop", "integration": "domain", "bot_protection": "none"}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["bot_protection"], "none", "{d}");
+}
+
+#[tokio::test]
+async fn protection_numbers_per_entry_and_reason_include_turnstile() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    e.post(
+        Some(&w),
+        PROTECTION,
+        json!({"form_hosts": ["shop.example.test"]}),
+    )
+    .await
+    .ok();
+    for body in [
+        json!({"name": "Mit Torwache", "tag_id": tag, "bot_protection": "torwache", "publish": true}),
+        json!({"name": "Mit Turnstile", "tag_id": tag, "bot_protection": "turnstile", "publish": true,
+               "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
+    ] {
+        e.post(Some(&w), "/admin/api/ways", body).await.ok();
+    }
+    let ways = e.get(Some(&w), "/admin/api/ways").await.ok();
+    let public = |name: &str| {
+        ways.as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["name"] == name)
+            .unwrap()["public_id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    for (form, answer) in [
+        ("Mit Torwache", ""),
+        ("Mit Turnstile", ""),
+        ("Mit Turnstile", "gut"),
+    ] {
+        way_post(
+            &e,
+            &public(form),
+            json!({"email": "a@example.test", "consent": true, "turnstile": answer}),
+        )
+        .await;
+    }
+    // The numbers of the core reach the database every few seconds; reading them includes what is pending.
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    let ways = shown["ways"].as_array().unwrap();
+    let keys: Vec<&str> = ways.iter().map(|w| w["way"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["system", "domain", "forms", "turnstile"]);
+    let (torwache, turnstile) = (&ways[2], &ways[3]);
+    assert_eq!(torwache["state"], "on", "{torwache}");
+    assert_eq!(torwache["rejected"], 1, "{torwache}");
+    assert_eq!(
+        torwache["reasons"],
+        json!([{"reason": "bad_signature", "count": 1}]),
+        "{torwache}"
+    );
+    assert_eq!(turnstile["state"], "on", "{turnstile}");
+    assert_eq!(
+        (&turnstile["passed"], &turnstile["rejected"]),
+        (&json!(1), &json!(1)),
+        "{turnstile}"
+    );
+    assert_eq!(
+        turnstile["reasons"],
+        json!([{"reason": "turnstile", "count": 1}])
+    );
+    let today = turnstile["days"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(today["top_reason"], "turnstile", "{today}");
+}
+
+#[tokio::test]
+async fn sensitivity_and_exempt_addresses_reach_the_protection() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let task = || json!({"sitekey": "c1-forms", "action": "signup"});
+    let tight = json!({"level": "custom", "bits": 10, "seconds": 1.0, "raise_at": 1, "slow_at": 2});
+    e.post(
+        Some(&w),
+        PROTECTION,
+        json!({"enabled": true, "forms": true, "form_hosts": ["shop.example.test"], "sensitivity": {"forms": tight}}),
+    )
+    .await
+    .ok();
+    let bits = async || {
+        widget(&e, "/protection/v1/challenge", task()).await.ok()["bits"]
+            .as_u64()
+            .unwrap()
+    };
+    // Nobody is refused for the number of attempts; the task only gets harder.
+    let first = bits().await;
+    for _ in 0..3 {
+        bits().await;
+    }
+    assert!(bits().await > first, "the own limit makes the task harder");
+    // Saving the switches alone keeps the sensitivity.
+    e.post(
+        Some(&w),
+        PROTECTION,
+        json!({"enabled": true, "forms": true, "form_hosts": ["shop.example.test"], "exempt_ips": ["198.51.100.0/24"]}),
+    )
+    .await
+    .ok();
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["sensitivity"]["forms"], tight, "{shown}");
+    assert_eq!(shown["sensitivity"]["system"]["level"], "normal", "{shown}");
+    assert_eq!(shown["exempt_ips"], json!(["198.51.100.0/24"]));
+    let exempted = widget(&e, "/protection/v1/challenge", task()).await.ok();
+    assert_eq!(
+        exempted["bits"], 10,
+        "an exempt address is never slowed down"
+    );
+    for wrong in [
+        json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 2.0, "raise_at": 9, "slow_at": 3}}}),
+        json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 9.0, "raise_at": 1, "slow_at": 3}}}),
+        json!({"sensitivity": {"forms": {"level": "gentle"}}}),
+        json!({"exempt_ips": ["not an address"]}),
+    ] {
+        let r = e.post(Some(&w), PROTECTION, wrong.clone()).await;
+        assert!(r.status.is_client_error(), "{wrong}: {}", r.body);
+    }
+    let (err, d, text) = e
+        .mcp(
+            Some(w.id),
+            "signup_protection_save",
+            json!({"sensitivity": {"system": {"level": "strict"}}, "exempt_ips": []}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["sensitivity"]["system"]["level"], "strict", "{d}");
+    assert_eq!(d["sensitivity"]["forms"], tight, "{d}");
+    assert_eq!(d["exempt_ips"], json!([]), "{d}");
+}
+
+/// The migration's data rules (the columns already exist here, so only its UPDATE statements run again).
+#[tokio::test]
+async fn migration_keeps_what_protected_each_form() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    for name in ["Cloudflare", "Ohne"] {
+        e.post(
+            Some(&w),
+            "/admin/api/ways",
+            json!({"name": name, "tag_id": tag}),
+        )
+        .await
+        .ok();
+    }
+    let run = async || {
+        let file = std::fs::read_to_string("migrations/0082_bot_protection.sql").unwrap();
+        for statement in file.split(';') {
+            let statement: String = statement
+                .lines()
+                .filter(|l| !l.starts_with("--"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if statement.trim_start().starts_with("UPDATE") {
+                sqlx::query(sqlx::AssertSqlSafe(statement))
+                    .execute(e.st.pool())
+                    .await
+                    .unwrap();
+            }
+        }
+    };
+    let chosen = async || -> Vec<(String, String)> {
+        sqlx::query_as("SELECT name, bot_protection FROM optin_ways ORDER BY name")
+            .fetch_all(e.st.pool())
+            .await
+            .unwrap()
+    };
+    let both = |a: &str, b: &str| {
+        vec![
+            ("Cloudflare".to_string(), a.to_string()),
+            ("Ohne".to_string(), b.to_string()),
+        ]
+    };
+    sqlx::query("UPDATE optin_ways SET turnstile = (name = 'Cloudflare'), bot_protection = 'none'")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    run().await;
+    assert_eq!(chosen().await, both("turnstile", "none"));
+    sqlx::query("INSERT INTO signup_guard_settings (mandant_id, enabled, forms_on, form_hosts) VALUES (1, 1, 1, 'shop.example.test')")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    run().await;
+    assert_eq!(chosen().await, both("torwache", "torwache"));
+}
+
+/// Entries without any check show as their own entry, so the sum of all entries is complete (card 93BCF6BA).
+#[tokio::test]
+async fn forms_without_protection_show_and_count_as_their_own_entry() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    // Nothing set up yet: the own domain says so from the start, and there is no entry for unprotected forms.
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["ways"][1]["state"], "not_set_up", "{shown}");
+    assert_eq!(shown["ways"].as_array().unwrap().len(), 4, "{shown}");
+
+    e.post(
+        Some(&w),
+        "/admin/api/ways",
+        json!({"name": "Offen", "tag_id": tag, "bot_protection": "none", "publish": true}),
+    )
+    .await
+    .ok();
+    let public = e.get(Some(&w), "/admin/api/ways").await.ok()[0]["public_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    way_post(
+        &e,
+        &public,
+        json!({"email": "a@example.test", "consent": true}),
+    )
+    .await
+    .0
+    .ok();
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    let open = &shown["ways"][4];
+    assert_eq!(
+        (&open["way"], &open["state"]),
+        (&json!("unprotected"), &json!("unprotected")),
+        "{shown}"
+    );
+    assert_eq!(
+        (&open["passed"], &open["rejected"]),
+        (&json!(1), &json!(0)),
+        "{open}"
+    );
+    let (err, _, text) = e.mcp(Some(w.id), "signup_protection", json!({})).await;
+    assert!(!err && text.contains("Formulare ohne Schutz"), "{text}");
 }

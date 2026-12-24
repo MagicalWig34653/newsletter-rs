@@ -12,6 +12,53 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - **Im Assistenten:** `freigeben` mit `send_at`, dazu `send_reschedule` und `send_cancel`.
 - **Rückweg:** Eine ältere Version verschickt Geplantes weiter zur gewählten Zeit, zeigt die Zeit aber nicht an.
 
+### Schutz vor Bots
+- Neue Seite „Schutz vor Bots“: je Eingang, wie er geschützt ist, was angenommen und warum abgewiesen wurde. Die Karte
+  dazu in den Einstellungen entfällt.
+- Jedes Formular hat genau einen Schutz (keinen, Torwache oder Cloudflare Turnstile). Die bisherige Wahl wird beim
+  Update übernommen.
+- Empfindlichkeit je Eingang und Ausnahmen für IP-Adressen.
+- Anmeldungen über Formulare ohne Schutz stehen als eigener Eingang „Formulare ohne Schutz“ in der Übersicht.
+- **Rückweg:** Eine ältere Version schützt Formulare wieder nach den alten Schaltern; Empfindlichkeit und Ausnahmen
+  gelten dort nicht.
+
+### Anmeldeschutz weist niemanden mehr wegen der Menge ab
+- Kommen viele Anmeldungen von derselben Adresse (Mobilfunk, Büro), wird die Prüfung im Browser nur aufwendiger;
+  bisher wurde ab 128 Aufgaben in 5 Minuten abgewiesen.
+
+### Geändert
+- Den Newsletter wechseln Sie nur noch über die Auswahl in der Seitenleiste. Der Knopf „Wechseln“ auf der Seite
+  „Newsletter“ entfällt; „gerade gewählt“ zeigt weiter, wo Sie sind.
+
+### Behoben
+- Ein neues Release erscheint erst, wenn sein Abbild fertig ist. Fehlt es trotzdem, sagt `update.sh`
+  „Version X wird noch gebaut, bitte später erneut“ und ändert nichts.
+
+## [0.27.0] – 2026-12-23
+
+### Formular-Code: Datenschutz-Link und Fehlermeldungen an einer Stelle
+- **Wichtig: Den Code einmal neu einsetzen.** Schon eingebaute Formulare bleiben, wie sie sind, bis Sie unter
+  „Formulare“ den Code neu kopieren und auf Ihrer Website ersetzen.
+- Unter der Einwilligung steht jetzt ein Link „Datenschutzerklärung“. Jedes Formular kann eine eigene Adresse haben
+  (ganze Adresse mit `https://` oder ein Anker auf derselben Seite wie `#datenschutz`); ohne eigene gilt die aus den
+  Einstellungen. Ist nirgends eine eingetragen, hat der Code keinen Link; Verwaltung und Assistent weisen darauf hin.
+- Bei Fehlern steht genau eine deutsche Meldung unter dem Knopf, nicht mehr zusätzlich eine Sprechblase des Browsers.
+  Das gilt auch für die eigene Anmelde- und Abmeldeseite.
+- Lädt die Sicherheitsprüfung nicht, steht statt „Einen Moment …“ eine verständliche Meldung da.
+- **Vor dem Update wissen:** Neue Spalte in der Datenbank (Migration 0081).
+
+### Verbindungstest ohne Absender
+- „Verbindung testen“ an einem Mailserver, den noch kein Absender nutzt, meldet keine abgelehnte Absenderadresse mehr:
+  Die Verbindung gilt als in Ordnung, der letzte Schritt verweist auf „Absender“ (Oberfläche und Assistent).
+- Beim Absender steht die Anleitung zum Eintragen der DNS-Einträge nur noch, solange etwas fehlt.
+
+### Rückläufer in der Verwaltung
+- Unter „Mailserver“ lässt sich das Postfach eintragen, in dem Unzustellbar-Meldungen ankommen („Rückläufer abholen“,
+  IMAP). Es wird nur gelesen. Betroffene Empfänger stehen im Bericht des Versands unter „Nicht zustellbar“, mit Grund.
+- **Fremde Absender-Domain:** Steht der DKIM-Schlüssel des Programms bei der Domain, geht die Rückadresse an das
+  Postfach des Mailservers, und ein SPF-Eintrag ist nicht nötig. Die Absenderadresse, die Leser sehen, bleibt.
+- **Rückweg:** Eine ältere Version liest keine Rückläufer und zeigt die so gemeldeten Empfänger wieder als zugestellt.
+
 ### Entwurf: Spam-Einschätzung bleibt auffindbar
 - Wer weiter unten in der Spalte „Versand“ die Textfassung ändert, sieht oben eine Zeile „Spam-Einschätzung oben“ samt
   Ergebnis; ein Klick blättert hin.

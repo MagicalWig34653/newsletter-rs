@@ -2840,6 +2840,26 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 - **Grund:** Ohne Bestätigungs-Mail wird die Adresse sofort eingetragen. Die vorhandene Prüfung verhindert
   automatische Einträge und braucht keine zweite Konfiguration für dieselbe Seite.
 
+## 2026-12-21 – Mails und Seiten an Leser im Design eines Kunden: nur Daten, kein Code (Karte 4921AD02)
+
+- **Entscheidung:** Ein Kundendesign für Systemmails und Bestätigungsseiten entsteht nur über die vorhandenen Wege
+  (`signup_mail_save` als offene Änderung, Test-Mail bzw. Vorschau, `signup_mail_publish` erst nach Ja). Mails
+  bekommen eine eigene HTML-Fassung, Seiten nur Bausteine; Farbe und Rahmen der Seiten kommen aus der Akzentfarbe.
+  Kein zweiter Mechanismus für Kundendesigns.
+- **Logo:** Ist die Bildübernahme (`NEWSLETTER_FOTO_QUELLEN`) nicht eingerichtet, zeigt die HTML-Fassung das Logo über
+  einen `https://`-Link auf die Website des Kunden (wie Fotos im ersten Versand, Eintrag 4.12.). Auf Seiten erscheint
+  ein Logo nur aus „Medien“, weil ihre Richtlinie fremde Bilder sperrt.
+- **Absendername:** `{{customer}}` ist der Absendername des Mailservers. Teilen sich mehrere Newsletter einen
+  Mailserver, steht der Name des Newsletters deshalb ausgeschrieben im Text; den Fuß setzt das Programm weiter mit dem
+  Absendernamen.
+- **Farbe (Lino 21.12., Review 6F8341A2):** Akzentfarbe ist die Hauptfarbe der Kunden-Website, nicht die Logofarbe.
+  Trägt sie weiße Schrift nicht mit 4,5 : 1, dunkelt das Programm sie für die Seiten selbst ab (`src/theme.rs`); die
+  HTML-Fassung der Mails nimmt dieselben Werte (hell der abgedunkelte Ton mit weißer Schrift, dunkel der Originalton
+  mit dunkler Schrift). Was in der Mail wichtig ist, steht inline: Webmailer schreiben `body`-Selektoren um, sodass
+  Regeln für den angehängten Fuß dort nicht greifen.
+- **Grund:** Alles Kundenspezifische ist Konfiguration (Leitplanke des Repos); die Wege für Änderung, Prüfung und
+  Übernahme gibt es schon (Karten DD603CB1, 336C5489).
+
 ## 2026-12-21 – Tags haben nie eine eigene Bestätigung (Nachforderung der Abnahme f-52a053f2, Karte 2C527233)
 
 Nachforderung der Abnahme: Linos Wunsch 3 („Eine Adresse soll pro Newsletter nur eine Bestätigung bekommen. Also keine
@@ -3089,7 +3109,8 @@ Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert
 ## 2026-12-22 – Umbenennen auch in der Verwaltung (Karte AB3A585F, Befund B3)
 
 - **Entscheidung:** Die Seite „Newsletter“ ist auch für Personen mit `newsletter.bearbeiten` sichtbar. Sie sehen dort nur
-  die Newsletter, für die sie das Recht haben, und nur „Umbenennen“ (dazu „Wechseln“ und die Adresse der Anmeldeseite).
+  die Newsletter, für die sie das Recht haben, und nur „Umbenennen“ (dazu die Adresse der Anmeldeseite; der Knopf
+  „Wechseln“ ist seit dem 23.12. entfernt, siehe unten).
   Anlegen, Gruppen, Stilllegen und Löschen bleiben Superadmin.
 - **Ändert die Entscheidung vom 21.12.** („benennt jetzt nur noch im Chat um“). **Grund:** jede Funktion gibt es für
   Menschen und für Agenten (Linos Regel vom 18.12., Abnahme f-ded3cd50). Der Name wird weiter nur an dieser einen Stelle
@@ -3612,3 +3633,93 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   steht über der Spalte eine eigene Zeile „Spam-Einschätzung oben: <Ergebnis>“; ein Klick blättert hin. Die Spalte
   springt nicht von selbst, weil das beim Tippen das Textfeld wegschieben würde.
 - **Grund:** Sonst ließ sich freigeben, ohne die Einschätzung zur neuen Fassung im Blick gehabt zu haben.
+
+## 2026-12-23 – CI kürzer: Teile nebeneinander, Caches nur von main (Karte BD6852E8)
+
+- **Entscheidung:** E2E läuft in vier Jobs (`E2E_PART` in `scripts/e2e.sh`), die Betriebsskripte in einem eigenen Job
+  `scripts`; `scripts/test-e2e-parts.sh` belegt, dass die Teile zusammen genau den vollen Lauf ergeben. **Grund:**
+  Der Job `e2e` brauchte 25 min am Stück.
+- **Entscheidung:** Der Swarm-Smoke läuft je Plattform in zwei Hälften (`SMOKE_PART`) nebeneinander auf demselben
+  Runner, nicht in eigenen Jobs. **Grund:** So bleiben Bau, Smoke und Push je Plattform ein Job; das geprüfte Abbild
+  muss nicht zwischen Jobs übergeben werden.
+- **Entscheidung:** Rust-Caches speichert nur `main`. **Grund:** 10,7 GB belegt bei 10 GB Grenze, jeder PR und
+  Probezweig legte 400 bis 800 MB an und verdrängte die Caches von `main`.
+- **Stand:** arm64 lief schon nativ (`ubuntu-24.04-arm`, ohne QEMU); daran war nichts zu kürzen.
+
+
+## 2026-12-23 – Rückläufer: Rückadresse, Abholen, Anzeige (Karte A4F0A6C5)
+
+- **Entscheidung:** Der Umschlag-Absender wechselt nur dann zum Konto des Mailservers, wenn das Programm selbst
+  unterschreibt, die Konto-Domain von der Absender-Domain abweicht und der veröffentlichte DKIM-Eintrag beim Senden
+  zum Schlüssel passt (5 Minuten gemerkt). **Grund:** Sonst fällt DMARC (Lino 23.12., 12:10).
+- **Entscheidung:** Konto = Benutzer des Rückläufer-Postfachs, sonst SMTP-Benutzer, nur wenn er eine Adresse ist.
+  **Grund:** Versand-Dienste haben oft keinen Adress-Benutzer; dann bleibt alles wie bisher.
+- **Entscheidung:** Kein neuer Bericht: Rückläufer stehen in „Nicht zustellbar“ des Versands, mit den vorhandenen
+  Klartext-Gründen. „Nicht zustellbar“ heißt überall „sofort abgelehnt oder als Rückläufer gemeldet“.
+  **Grund:** Jede Funktion nur einmal; Gründe nur an einer Stelle (Lino 23.12., 12:14).
+- **Entscheidung:** Das Postfach richtet man nur in der Verwaltung ein (Passwort); `mail_servers` (Assistent) zeigt
+  den Stand. **Grund:** Passwörter werden nie über den Assistenten eingegeben.
+- **Offen:** POP3 als Rückfall, die Probe-Rückläufer und die Zahl „nicht zuordenbar“ aus `zustellung.md` sind nicht
+  gebaut. Beim Weg „Schlüssel vom Mail-Anbieter“ bleibt die Rückadresse die Absenderadresse.
+- **Grenze:** Lehnt der Postausgang das Konto als Umschlag-Absender ab (etwa ein Rückläufer-Postfach, das nicht zum
+  SMTP-Benutzer gehört), zeigt das die Test-Mail; dann das Postfach des SMTP-Benutzers eintragen.
+
+## 2026-12-22 – Bilder der Einstellungen zeigen die gemeinte Stelle (Karte 055890AC, f-9a985d4f)
+
+- **Entscheidung:** Zustandsbilder der Einstellungen werden auf das Fenster um die gemeinte Stelle geschnitten und diese rosa
+  umrandet; „ausgefüllt“ wird vor den Fehlerfällen aufgenommen. **Grund:** Abnahme f-1596aec6 (N1, N3): ganze Seiten ohne
+  Markierung, und eine alte Fehlermeldung unter einer richtigen Adresse.
+
+## 2026-12-23 – Formular-Code: Datenschutz-Link und eine Fehlermeldung (Karte 83A29B69)
+
+- **Entscheidung:** Die Datenschutz-Adresse je Formular ist freiwillig; leer gilt die des Newsletters. Erlaubt sind
+  `https://…` und ein Anker `#name`; ein Anker öffnet im selben Tab, eine ganze Adresse in einem neuen. **Grund:**
+  Lino 23.12.; Seiten mit zugeklapptem Datenschutztext klappen ihn beim Klick auf genau `href="#name"` auf.
+- **Entscheidung:** Eine eingetragene Adresse bleibt am Formular, auch wenn es zu einem anderen Newsletter wechselt.
+  **Grund:** Sie gehört zur Website, auf der das Formular eingebaut ist.
+- **Entscheidung:** Der gesendete `consent_text` bleibt unverändert, der Link steht in einer eigenen Zeile darunter.
+  **Grund:** Der Einwilligungsnachweis vergleicht den Text.
+- **Entscheidung:** Der Code und die eigene Anmelde- und Abmeldeseite prüfen die Felder selbst (`noValidate`);
+  `required` bleibt im HTML. **Grund:** Eine Meldung an einer Stelle statt Sprechblase plus Meldung; ohne Skript prüft
+  weiter der Browser.
+
+## 2026-12-23 – Schutz vor Bots: konzeptunabhängige Teile (Karte 93BCF6BA)
+
+- **Entscheidung:** Das Feld `turnstile` wird in Verwaltungs-API und MCP weiter angenommen, die alte Spalte läuft mit.
+  **Grund:** Bestehende Aufrufe und ein Zurück auf die alte Version funktionieren.
+- **Entscheidung:** Der Hauptschalter entfällt nur in der Oberfläche; `enabled` ist an, sobald ein Eingang geschützt
+  ist. **Grund:** Je Eingang genügt eine Wahl.
+- **Entscheidung:** Die PHP-Bibliothek ohne Formular behält den Schalter für Website-Formulare. Ein neues Formular
+  bekommt die Torwache, wenn dieser an ist. **Grund:** Bisheriges Verhalten bleibt.
+- **Entscheidung:** Abgelehnt wird nur eine ausdrücklich gewählte, unmögliche Kombination ohne Bestätigungs-Mail.
+  **Grund:** Bestehende Formulare bleiben speicherbar.
+- **Nicht gebaut (offen bis zum Konzept):** eigene IP-Sperrliste, öffentliche Listen, Verlauf je Eintrag (nur
+  Tageszahlen). Die Wahl je Formular liegt vorläufig im Formular-Dialog.
+
+## 2026-12-23 – Release erst sichtbar, wenn das Abbild da ist (Karte 14B52CFB)
+
+- **Entscheidung:** Ein Release wird als Entwurf angelegt. `image.yml` legt nach dem Multi-Arch-Manifest den Tag
+  `deploy-<Version>` an (ruft `deploy-branch.yml` auf, das nicht mehr selbst auf Release-Tags startet) und
+  veröffentlicht erst danach den Entwurf. Ablauf: `docs/ci.md`, „Release“.
+- **Entscheidung:** Im Kanal `stable` fragt `update.sh` vor jeder Änderung die Registry (`docker manifest inspect`).
+  Nur „manifest unknown“ bzw. „no such manifest“ heißt „wird noch gebaut“; andere Fehler meldet wie bisher der Pull.
+  Mit `--tag` bleibt die bisherige Meldung, denn ein vertippter Tag wird nie gebaut.
+- **Grund:** Am 23.12. war das Release 0.27.0 ab 20:17 öffentlich, das Abbild erst ab 20:45; das Update brach mit
+  „manifest unknown“ ab, nachdem die Betriebsdateien schon gewechselt waren.
+
+## 2026-12-23: Anmeldeschutz auf aktuellem Torwache-Kern, Siegel noch aus (Karte 29214EA5)
+Entscheidung: `verification` steht auf torwache `1556194`. Die Rate je Adresse erschwert nur noch, sie weist nicht
+mehr ab; `Retry-After` an den Widget-Routen entfällt damit. Das neue Siegel im Absendeknopf ist im Newsletter
+abgeschaltet (`seal: "off"` im ausgelieferten Skript).
+Grund: Der Pilot wies vielgenutzte Adressen ab. Das Siegel ist sichtbar neu und kommt erst nach Linos Ja.
+
+## 2026-12-24 – Schutz vor Bots: „Deutlich schwerer ab“ statt „Abweisen ab“ (Karte 91DB21BA)
+
+Entscheidung: Die eigenen Werte heißen `raise_at` und `slow_at`; die Stufen sprechen nur noch von schwereren Aufgaben.
+Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Menge ab; „abweisen“ wäre falsch.
+
+## 2026-12-23 – Newsletter wechseln nur in der Seitenleiste (Karte 02CD2017)
+
+- **Entscheidung:** Der Knopf „Wechseln“ auf der Seite „Newsletter“ ist entfernt. Gewechselt wird nur über die Auswahl
+  in der Seitenleiste; die Seite zeigt weiter „gerade gewählt“.
+- **Grund:** Jede Funktion genau einmal (Linos Regel vom 18.12.).

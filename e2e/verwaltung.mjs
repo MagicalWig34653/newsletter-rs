@@ -1585,6 +1585,18 @@ await senderAnlegen('Verein am Beispielweg', 'verein@example.test', 'Verein');
   await probe.getByText(/Original anzeigen.*Nachrichtenquelle/).waitFor({ timeout: 5000 });
   // Die Einträge der Domain stehen mit Typ, Name und Wert zum Kopieren da.
   for (const id of ['spf', 'dkim', 'dmarc', 'mx']) await p.getByTestId(`dns-record-${id}`).waitFor({ timeout: 20000 });
+  // An entry that is not needed offers nothing to copy (the program's answer for SPF is faked here).
+  await p.route('**/admin/api/senders/*/check', async (route) => {
+    const r = await route.fetch();
+    const body = await r.json();
+    Object.assign(body.records.find((x) => x.id === 'spf'), { status: 'skipped', optional: true, entry: { type: 'TXT', name: '@', value: 'v=spf1 -all' } });
+    await route.fulfill({ response: r, json: body });
+  });
+  await p.getByRole('button', { name: 'Erneut prüfen' }).click();
+  const spf = p.getByTestId('dns-record-spf');
+  await spf.getByText('nicht nötig').waitFor();
+  assert.equal(await spf.getByRole('button', { name: /kopieren/i }).count(), 0, 'copy buttons on an entry that is not needed');
+  await p.unroute('**/admin/api/senders/*/check');
 }
 await nav(p, 'Mailserver');
 await h1(p, 'Mailserver');
@@ -1634,10 +1646,32 @@ if (ZIELE_GESPERRT) {
   const n = await karten.count();
   assert.ok(n >= 2, `Karten: ${n}`);
   for (let i = 0; i < n; i++) {
-    const kn = await karten.nth(i).getByRole('button').all();
+    // The action row only: the link-like button of the row „Rückläufer“ stands in the list above.
+    const kn = await karten.nth(i).locator('button:not(dl button)').all();
     const ys = (await Promise.all(kn.map((b) => b.boundingBox()))).map((b) => Math.round(b.y));
     assert.ok(kn.length >= 3 && Math.max(...ys) - Math.min(...ys) <= 2, `Knöpfe der Karte ${i} nicht in einer Zeile: ${ys}`);
   }
+}
+
+// Phone: a rejected mailbox login is readable as a whole, not hidden behind the sticky button row.
+{
+  const before = p.viewportSize();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.getByRole('button', { name: 'Rückläufer abholen einrichten (Verein)' }).click();
+  await msDlg.locator('#bounce-host').fill(msHost);
+  await msDlg.locator('#bounce-port').fill('1');
+  await msDlg.locator('#bounce-tls').selectOption('none');
+  await msDlg.locator('#bounce-username').fill('versand@example.test');
+  await msDlg.locator('#bounce-password').fill('wrong');
+  await msDlg.getByRole('button', { name: 'Prüfen und speichern' }).click();
+  const rejected = msDlg.getByRole('alert');
+  await rejected.waitFor();
+  const bottom = await rejected.evaluate((a) => a.getBoundingClientRect().bottom);
+  const footer = await msDlg.locator('[data-slot="dialog-footer"]').evaluate((f) => f.getBoundingClientRect().top);
+  assert.ok(bottom <= footer, `error message is covered by the buttons: ends at ${bottom}, buttons start at ${footer}`);
+  await p.keyboard.press('Escape');
+  await msDlg.waitFor({ state: 'hidden' });
+  await p.setViewportSize(before);
 }
 
 // Standard wechseln direkt an der Karte des Absenders; die Löschsperre nennt diesen Weg. Danach per Tastatur zurück.
@@ -1925,7 +1959,7 @@ assert.equal(knopfFarbe, 'rgb(46, 125, 50)', 'Akzentfarbe des Kunden');
 const rechtliches = (s) => s.getByRole('navigation', { name: 'Rechtliches' });
 const linksVon = (s) => rechtliches(s).getByRole('link').evaluateAll((a) => a.map((x) => [x.textContent.trim(), x.getAttribute('href'), x.target]));
 await rechtliches(leserin).waitFor();
-assert.deepEqual(await linksVon(leserin), [['Datenschutz', DATENSCHUTZ, '_blank'], ['Impressum', IMPRESSUM, '_blank']]);
+assert.deepEqual(await linksVon(leserin), [['Impressum', IMPRESSUM, '_blank'], ['Datenschutz', DATENSCHUTZ, '_blank']]);
 const unterDemFormular = (await rechtliches(leserin).boundingBox()).y > (await leserin.locator('form').boundingBox()).y;
 assert.ok(unterDemFormular, 'Links stehen nicht unter dem Formular');
 // Der erste Kunde hat nichts eingetragen: dort keine Links, auch keine leeren.

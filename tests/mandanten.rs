@@ -3410,6 +3410,63 @@ async fn the_assistant_manages_newsletter_groups_and_asks_before_deleting() {
 /// A server without a sender has no address to send from: its test mail says what to do instead of failing
 /// somewhere inside (card CE415332).
 #[tokio::test]
+async fn the_check_of_a_server_without_sender_passes_and_points_to_senders() {
+    // Card 535C313E, acceptance f-ad93cfa7 B1: a new server has no sender yet; its connection is fine, so the
+    // check must not report a rejected sender address that was never asked.
+    let e = env().await;
+    let chef = e.chef().await;
+    let (port, commands) = fake_net::smtp(false).await;
+    let id = e
+        .post(
+            Some(&chef),
+            SERVERS,
+            json!({"bezeichnung": "Leer", "host": "127.0.0.1", "port": port, "tls": "none", "benutzer": "",
+                "pro_minute": 0, "pro_stunde": 0, "pro_tag": 0}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let r = e
+        .post(Some(&chef), &format!("{SERVERS}/{id}/check"), json!({}))
+        .await
+        .ok();
+    assert_eq!(r["ok"], true, "{r}");
+    let sender = part(&r, "steps", "sender");
+    assert_eq!(sender["status"], "skipped", "{r}");
+    assert!(sender["problem"].is_null(), "{r}");
+    assert!(sender["details"].to_string().contains("„Absender“"), "{r}");
+    assert!(!r.to_string().contains("lehnt"), "{r}");
+    let sent = commands.lock().unwrap().join("\n").to_uppercase();
+    assert!(!sent.contains("MAIL FROM"), "nothing to announce: {sent}");
+
+    // The assistant gets the same result.
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: e.installation.clone(),
+        key: test_schluessel(),
+    };
+    let (failed, text) = werkzeug(
+        &s,
+        Some(chef.id),
+        "mail_server_check",
+        json!({"name": "Leer"}),
+    )
+    .await;
+    assert!(!failed, "{text}");
+    assert!(
+        !text.contains("lehnt") && !text.contains("fehlgeschlagen"),
+        "{text}"
+    );
+    assert!(text.contains("„Absender“"), "{text}");
+}
+
+#[tokio::test]
 async fn a_server_without_sender_names_the_missing_sender_for_its_test_mail() {
     let e = env().await;
     let chef = e.chef().await;

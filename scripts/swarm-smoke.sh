@@ -2,6 +2,8 @@
 # Smoke des Swarm-Stacks auf einem eigenen Wegwerf-Swarm (Docker in Docker, Container newsletter-rs-swarm-smoke):
 #   scripts/swarm-smoke.sh [ABBILD]        (Standard: newsletter-rs:abnahme, Plattform des Hosts)
 #   CONTAINER_PRAEFIX=newsletter-rs-…      eigene Container-Namen, wenn schon ein anderer Lauf läuft
+#   SMOKE_PART=install|upgrade             only steps 1–6b or only 7–8, each on its own swarm (the CI runs both side
+#                                          by side); empty: everything on one swarm
 #
 # Zwei Läufe: der Standardlauf (1–6) richtet nur mit den Pflichtangaben ein (--public-url, --db-host,
 # --db-password-file; --tag setzt allein das Abbild unter Test ein), der zweite Lauf (6b) mit den Sonderwerten.
@@ -56,6 +58,11 @@ ARCH=$(docker version --format '{{.Server.Arch}}')
 mkdir -p "$HOME/.cache"
 TMP=$(mktemp -d "$HOME/.cache/newsletter-rs-smoke.XXXXXX")
 
+PART=${SMOKE_PART:-}
+case "$PART" in
+  '' | install | upgrade) ;;
+  *) echo "unknown SMOKE_PART: $PART" >&2; exit 1 ;;
+esac
 if [[ -n "${SMOKE_LOG:-}" ]]; then exec > >(tee "$SMOKE_LOG") 2>&1; fi
 START=$(date +%s)
 log() { printf '[%s +%3ss] %s\n' "$(date -u +%H:%M:%S)" "$(($(date +%s) - START))" "$*"; }
@@ -136,6 +143,16 @@ printf 'nur-smoke-test\n' >"$TMP/db-pw"
 SETUP=("$P/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
   --public-url "$PUB" --db-host "$KNOTEN" --db-password-file "$TMP/db-pw")
 
+DB_ID=$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)
+h() { curl -fsS "$@"; }
+sql() { docker exec -i "$DB_ID" mariadb -uroot -pnur-smoke-root -N "$@"; }
+stack_weg() { # Stack und seine Secrets weg, für die nächste Erstinstallation
+  docker stack rm "$STACK" >/dev/null
+  for _ in $(seq 1 60); do [[ -z "$(docker network ls -q -f name="${STACK}_intern")" ]] && break; sleep 2; done
+  docker secret ls --format '{{.Name}}' | { grep "^${STACK}_" || true; } | xargs -r docker secret rm >/dev/null # none on a fresh swarm
+}
+
+if [[ "$PART" != upgrade ]]; then
 log "1. Trockenlauf der Erstinstallation (setup.sh --dry-run)"
 "${SETUP[@]}" --dry-run || fehler "Trockenlauf scheitert"
 [[ ! -e "$P/.env" ]] || fehler "Trockenlauf hat .env angelegt"
@@ -184,12 +201,10 @@ grep -q "$PUB/admin/setup" "$TMP/chef.out" || { cat "$TMP/chef.out"; fehler "kei
 log "Stack läuft: $(docker service ls --filter name=${STACK}_ --format '{{.Name}} {{.Replicas}} {{.Image}}' | tr '\n' ';')"
 
 log "3. Über den veröffentlichten Port $APP: /ready, Anmeldung bis zur Bestätigungs-Mail, Leser-IP"
-h() { curl -fsS "$@"; }
 h "$APP/health" >/dev/null || fehler "/health antwortet nicht"
 h "$APP/ready" >/dev/null || fehler "/ready antwortet nicht mit 200"
 # Den Mailserver trägt sonst die Verwaltung in der Oberfläche ein (braucht einen Passkey); hier direkt in der
 # Datenbank: Mailpit ohne Anmeldung, also ohne Passwort.
-DB_ID=$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)
 docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO mailserver \
   (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) \
   VALUES ('Mailpit', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1)" 2>/dev/null ||
@@ -285,7 +300,6 @@ h "$APP/ready" >/dev/null || fehler "/ready nach dem Rückweg nicht 200"
 log "Update und Rückweg grün"
 
 log "5b. Sichern, eine Zeile ändern, zurückspielen"
-sql() { docker exec -i "$DB_ID" mariadb -uroot -pnur-smoke-root -N "$@"; }
 stand() { sql newsletter -e "SELECT signup_ip FROM contacts WHERE email='$ADRESSE'"; }
 "$P/scripts/backup-db.sh" "$TMP/sicherung" || fehler "backup-db.sh scheitert"
 (cd "$TMP/sicherung" && shasum -a 256 -c SHA256SUMS >/dev/null) || fehler "Prüfsummen der Sicherung stimmen nicht"
@@ -361,12 +375,6 @@ auf_manager sh -c 'kill "$(cat /var/run/crond.pid)"; rm /etc/cron.d/newsletter-d
 auf_manager sh -c "cd '$NEU' && sha256sum -c SHA256SUMS" >/dev/null || fehler "checksums of the daily backup do not match"
 auf_manager rm -rf "$NEU" "$P/backups/daily-backup.log" # written by root
 auf_manager chown "$(id -u)" "$P/.env"
-stack_weg() { # Stack und seine Secrets weg, für die nächste Erstinstallation
-  docker stack rm "$STACK" >/dev/null
-  for _ in $(seq 1 60); do [[ -z "$(docker network ls -q -f name="${STACK}_intern")" ]] && break; sleep 2; done
-  docker secret ls --format '{{.Name}}' | grep "^${STACK}_" | xargs -r docker secret rm >/dev/null
-}
-
 log "6b. Zweiter Lauf: Erstinstallation mit Sonderwerten"
 stack_weg
 sql -e "DROP DATABASE newsletter; CREATE DATABASE newsletter;" || fehler "Test-Datenbank nicht geleert"
@@ -391,6 +399,9 @@ h "$APP_SONDER/ready" >/dev/null || fehler "/ready auf dem abweichenden Port ant
 [[ "$(sicherungen)" == 2 ]] || fehler "Update ohne Backup"
 log "Sonderwerte: Port 38092, 2 Replikas, Sicherung vor Installation und Update, Einrichtungslink"
 
+fi # steps 1–6b
+
+if [[ "$PART" != install ]]; then
 log "7. Bestand $ALT_REF: Einrichtung mit den alten Skripten, Update von heute, Rückweg"
 stack_weg
 # Passwort mit Sonderzeichen: Kodierung und Zerlegen müssen stimmen.
@@ -574,4 +585,5 @@ eine_replik() { [[ "$(laeuft_auf app | grep -c .)" == 1 ]]; }
 warte_auf "wieder nur der allgemeine Dienst mit einer Replik" eine_replik
 bereit || fehler "nach dem Rückweg nicht bereit"
 warte_auf "Port 38091 antwortet nach dem Rückweg nicht mehr" antwortet_nicht "$APP_BEVORZUGT" # das Routing Mesh räumt kurz nach dem Dienst auf
-log "SMOKE GRÜN ($ARCH)"
+fi # steps 7–8
+log "SMOKE GRÜN ($ARCH${PART:+, $PART})"

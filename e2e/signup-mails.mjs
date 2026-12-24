@@ -41,12 +41,12 @@ const HINTS = {
   restored: 'Hier prüfen: Die frühere Fassung steht wieder im Editor, als Änderung zum Testen und Übernehmen.',
   conflict: 'Hier prüfen: Hat jemand anderes inzwischen gespeichert, fragt die Seite: neu laden oder die eigene Fassung behalten.',
   'imprint-missing': 'Hier prüfen: Ohne Impressum und Datenschutzerklärung in den Einstellungen sagt der Editor, was im Fuß fehlt.',
-  'contact-phone-error': 'Hier prüfen: Falsche Telefonnummer; die Meldung am Feld sagt, wie sie aussehen muss.',
-  'contact-email-error': 'Hier prüfen: Unvollständige E-Mail-Adresse; die Meldung steht am Feld, nichts wird gespeichert.',
-  'contact-website-error': 'Hier prüfen: Adresse ohne https://; die Meldung am Feld sagt, was fehlt.',
-  'contact-filled': 'Hier prüfen: Die Kontaktdaten sind ausgefüllt, alle Felder freiwillig.',
-  'contact-saved': 'Hier prüfen: Nach „Speichern“ steht über dem Knopf „Gespeichert.“.',
-  'logo-chosen': 'Hier prüfen: Das Logo aus „Medien“ ist gewählt und darunter zu sehen; die Wahl bleibt nach dem Neuladen.',
+  'contact-phone-error': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Falsche Telefonnummer; die Meldung am Feld sagt, wie sie aussehen muss.',
+  'contact-email-error': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Unvollständige E-Mail-Adresse; die Meldung steht am Feld, nichts wird gespeichert.',
+  'contact-website-error': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Adresse ohne https://; die Meldung am Feld sagt, was fehlt.',
+  'contact-filled': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Die Kontaktdaten sind ausgefüllt, alle Felder freiwillig.',
+  'contact-saved': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Nach „Speichern“ steht über dem Knopf „Gespeichert.“.',
+  'logo-chosen': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Das Logo aus „Medien“ ist gewählt und darunter zu sehen; die Wahl bleibt nach dem Neuladen.',
   'settings-link': 'Hier prüfen: Beim Schalter „Bestätigungs-Mail“ in den Einstellungen führt ein Verweis zum Text der Mail.',
   'confirm-off': 'Hier prüfen: Ist die Bestätigungs-Mail in den Einstellungen aus, sagt der Editor, dass die Mail gerade nicht rausgeht.',
   'list-confirm-off': 'Hier prüfen: In der Liste steht bei beiden Mails „geht gerade nicht raus“.',
@@ -90,7 +90,8 @@ async function nav(p, name) {
 }
 
 /** Current state in four versions (desktop/phone, light/dark); checks that nothing overflows on the phone. */
-async function shoot(p, name, { foreign = false, show = null, prepare = null, height = 0 } = {}) {
+// `mark`: frame that element and cut the image to the window around it, so the place to check is found at once.
+async function shoot(p, name, { foreign = false, show = null, mark = null, prepare = null, height = 0 } = {}) {
   for (const [device, base] of [['rechner', DESKTOP], ['handy', PHONE]]) {
     const vp = { width: base.width, height: height || base.height };
     await p.setViewportSize(vp);
@@ -120,7 +121,9 @@ async function shoot(p, name, { foreign = false, show = null, prepare = null, he
         }
       }).catch(() => {});
       const open = await dialog(p).isVisible();
-      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open, handy: device === 'handy', caption: HINTS[name] });
+      if (mark) await mark.evaluate((el) => Object.assign(el.style, { outline: '4px solid #e6007a', outlineOffset: '4px' }));
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open && !mark, handy: device === 'handy', caption: HINTS[name] });
+      if (mark) await mark.evaluate((el) => Object.assign(el.style, { outline: '', outlineOffset: '' }));
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });
@@ -250,27 +253,34 @@ await p.locator('#logo-image').selectOption({ label: await p.locator('#logo-imag
 await field('Name oder Einrichtung').fill('Beispielpraxis am Markt');
 await field('Straße und Hausnummer').fill('Musterstraße 12');
 await field('PLZ und Ort').fill('12345 Musterstadt');
+await field('Telefon').fill('+49 30 1234567');
+await field('E-Mail').fill('kontakt@praxis.example.test');
+await field('Website').fill('https://praxis.example.test');
+const contactSection = p.locator('section[aria-labelledby="contact"]');
+// The image "filled" must show accepted values: no field may still carry a refusal.
+assert.equal(await p.locator('[aria-invalid="true"]').count(), 0, 'a field still shows a refusal in the filled state');
+await shoot(p, 'contact-filled', { show: contactSection, mark: contactSection });
 /** A value the browser accepts and the server refuses: the message stands at its field, nothing is saved. */
 async function refused(name, wrong, right, message, shot) {
   await field(name).fill(wrong);
   await saveSettings.click();
   const error = p.getByText(message).first();
   await error.waitFor();
-  if (shot) await shoot(p, shot, { show: field(name) });
+  if (shot) await shoot(p, shot, { show: field(name), mark: field(name).locator('..') });
   await field(name).fill(right);
 }
 await refused('Telefon', 'bitte anrufen', '+49 30 1234567', /Telefon: bitte eine Telefonnummer/, 'contact-phone-error');
-await refused('E-Mail', 'kontakt@praxis', 'kontakt@praxis.example.test', /Kontakt-E-Mail: bitte eine gültige/, 'contact-email-error');
-await refused('Website', 'ftp://praxis.example.test', 'https://praxis.example.test', /Kontakt-Website: bitte die ganze Adresse/, 'contact-website-error');
-await shoot(p, 'contact-filled', { show: contactCard });
+await refused('E-Mail', 'kontakt@praxis', 'kontakt@praxis.example.test', /^E-Mail: bitte eine gültige/, 'contact-email-error');
+await refused('Website', 'ftp://praxis.example.test', 'https://praxis.example.test', /^Website: bitte die ganze Adresse/, 'contact-website-error');
 await saveSettings.click();
 await p.getByText('Gespeichert.').waitFor();
-await shoot(p, 'contact-saved', { show: p.getByText('Gespeichert.') });
+await shoot(p, 'contact-saved', { show: p.getByText('Gespeichert.'), mark: p.getByText('Gespeichert.') });
 await p.reload();
 assert.equal(await field('Telefon').inputValue(), '+49 30 1234567');
 assert.equal(await field('Website').inputValue(), 'https://praxis.example.test');
 assert.notEqual(await p.locator('#logo-image').inputValue(), '', 'logo choice not kept');
-await shoot(p, 'logo-chosen', { show: p.locator('#logo-image') });
+const logoSection = p.locator('section[aria-labelledby="logo"]');
+await shoot(p, 'logo-chosen', { show: logoSection, mark: logoSection });
 // The switch „Bestätigungs-Mail“ leads to the text of the mail.
 const mailLink = p.getByRole('link', { name: 'Text der Bestätigungs-Mail bearbeiten' });
 await shoot(p, 'settings-link', { show: mailLink });
@@ -522,6 +532,8 @@ await h1(reader, `Link verbraucht ${run}`);
 await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).waitFor();
 assert.equal(new URL(await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).getAttribute('href'), BASE).pathname.endsWith('/subscribe'), true);
 await shoot(reader, 'reader-expired');
+// Reader pages list the legal links in the same order as the mails.
+assert.deepEqual(await reader.getByRole('link', { name: /^(Impressum|Datenschutz)$/ }).allInnerTexts(), ['Impressum', 'Datenschutz']);
 
 await nav(p, 'Mails an Leser');
 await row('Bestätigungs-Mail').getByText('Eigener Text').waitFor();

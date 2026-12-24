@@ -1,4 +1,4 @@
-import { AtSign, BookUser, Building2, FileCode, History, House, Image, LayoutTemplate, MailCheck, PencilLine, Send, Server, ServerCog, Settings, Tag, Upload, UsersRound } from '@lucide/svelte';
+import { AtSign, BookUser, Building2, FileCode, History, House, Image, LayoutTemplate, MailCheck, PencilLine, Send, Server, ServerCog, Settings, ShieldCheck, Tag, Upload, UsersRound } from '@lucide/svelte';
 
 export const MENU_GROUPS = ['', 'Adressen', 'E-Mails', 'Verwaltung'] as const;
 export type MenuGroup = (typeof MENU_GROUPS)[number];
@@ -32,6 +32,7 @@ export const BEREICHE: Bereich[] = [
   { id: 'newsletter', pfad: '/newsletter', titel: 'Newsletter', beschreibung: 'Namen, Anlegen und Stilllegen', group: 'Verwaltung', recht: 'newsletter.bearbeiten', icon: Building2 },
   { id: 'server', pfad: '/server', titel: 'Server', beschreibung: 'Assistenten-Zugang, Foto-Quellen, Proxys', group: 'Verwaltung', recht: 'superadmin', icon: ServerCog },
   { id: 'protokoll', pfad: '/audit-log', titel: 'Protokoll', beschreibung: 'Wer wann was getan hat', group: 'Verwaltung', recht: 'benutzer.verwalten', icon: History },
+  { id: 'bot-protection', pfad: '/bot-protection', titel: 'Schutz vor Bots', beschreibung: 'Formulare, Grenzen und abgewiesene Anmeldungen', group: 'Verwaltung', recht: 'einstellungen.lesen', icon: ShieldCheck },
   { id: 'einstellungen', pfad: '/settings', titel: 'Einstellungen', beschreibung: 'Anmeldeseite und Versand', group: 'Verwaltung', recht: 'einstellungen.lesen', icon: Settings },
 ];
 

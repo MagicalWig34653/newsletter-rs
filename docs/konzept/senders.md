@@ -42,7 +42,8 @@ Wert für DKIM.
    Absenderadresse; der Hinweis daneben sagt das, die Adresse lässt sich im kopierten Wert ändern.
 
    **Return-Path:** keine eigene Zeile. Das Programm schickt mit der Absenderadresse als Umschlag-Absender; ihr
-   SPF-Eintrag deckt ihn ab. Manche Anbieter (z. B. Microsoft 365, Google) setzen den Umschlag-Absender auf ihre
+   SPF-Eintrag deckt ihn ab. Ausnahme (Karte A4F0A6C5): Bei fremder Domain mit passender eigener Unterschrift ist
+   der Umschlag-Absender das Postfach des Mailservers, und SPF ist dann nicht nötig (`send-as-domain.md`, Punkt 3). Manche Anbieter (z. B. Microsoft 365, Google) setzen den Umschlag-Absender auf ihre
    eigene Domain; dann zählt für DMARC allein DKIM, und genau das prüft die DKIM-Zeile. Eigene
    Rückläufer-Unteradressen wären ein späterer Ausbau (Konzept D0973A91, Frage 1).
 5. **Status je Absender:** „verein.example.test ist eingerichtet“ (SPF, DKIM und DMARC in Ordnung), „Bei … fehlt noch:

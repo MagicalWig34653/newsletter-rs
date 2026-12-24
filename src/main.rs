@@ -50,6 +50,15 @@ fn exit_with_parent() {
 
 type Fehler = Box<dyn std::error::Error>;
 
+/// How often the bounce mailboxes are read; the tests (E2E build only) do not wait five minutes.
+fn bounce_interval() -> std::time::Duration {
+    #[cfg(feature = "e2e")]
+    if let Ok(Ok(ms)) = std::env::var("NEWSLETTER_BOUNCE_POLL_MS").map(|v| v.parse()) {
+        return std::time::Duration::from_millis(ms);
+    }
+    newsletter::bounces::INTERVAL
+}
+
 fn versand_settings(cfg: &Config) -> versand::Settings {
     versand::Settings {
         max_attempts: cfg.sending.max_attempts,
@@ -183,6 +192,12 @@ async fn run() -> Result<(), Fehler> {
         mailer.clone(),
         versand_settings(&cfg),
         std::time::Duration::from_millis(cfg.sending.poll_ms),
+    );
+    newsletter::bounces::spawn(
+        store.clone(),
+        installation.clone(),
+        cfg.schluessel.clone(),
+        bounce_interval(),
     );
     let mcp = Arc::new(mcp_server(
         &cfg,

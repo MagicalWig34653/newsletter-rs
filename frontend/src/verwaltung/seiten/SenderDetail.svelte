@@ -31,6 +31,9 @@
   };
   const WORD: Record<RecordStatus, string> = { ok: 'in Ordnung', warning: 'bitte prüfen', failed: 'falsch', missing: 'fehlt', unknown: 'offen', skipped: 'nicht geprüft' };
 
+  /** An entry the program says it can do without (not one that just was not checked). */
+  const notNeeded = (r: { status: RecordStatus; optional: boolean }) => r.optional && r.status === 'skipped';
+
   async function load() {
     loadError = null;
     const r = await anfrage<Sender>('GET', `senders/${id}`);
@@ -102,10 +105,13 @@
   <div class="page-scroll grid content-start gap-4">
     <section class="grid gap-2 rounded-xl border bg-card p-4">
       <SenderStatus status={sender.status} domain={sender.domain} />
-      <p class="m-0 text-sm text-muted-foreground">
-        Diese Einträge setzen Sie beim Anbieter der Domain {sender.domain} (dort, wo die Domain gebucht ist, meist unter „DNS“).
-        Bis eine Änderung sichtbar ist, können einige Stunden vergehen. „Erneut prüfen“ fragt die Domain sofort ab.
-      </p>
+      <!-- How to enter the records only while something is still to do (acceptance f-ad93cfa7 N1). -->
+      {#if sender.status.state !== 'ready'}
+        <p class="m-0 text-sm text-muted-foreground" data-testid="dns-howto">
+          Diese Einträge setzen Sie beim Anbieter der Domain {sender.domain} (dort, wo die Domain gebucht ist, meist unter „DNS“).
+          Bis eine Änderung sichtbar ist, können einige Stunden vergehen. „Erneut prüfen“ fragt die Domain sofort ab.
+        </p>
+      {/if}
     </section>
 
     {#if checkError}<Meldung art="fehler">{checkError}</Meldung>{/if}
@@ -116,14 +122,14 @@
       <ul class="m-0 grid list-none gap-3 p-0" aria-busy={checking} aria-live="polite">
         {#each report.records as record (record.id)}
           <li class="flex gap-3 rounded-xl border p-4" data-testid="dns-record-{record.id}" data-status={record.status}>
-            {@render icon(record.status)}
+            {@render icon(notNeeded(record) ? 'ok' : record.status)}
             <div class="min-w-0 flex-1">
               <p class="m-0 flex flex-wrap items-baseline gap-x-2 font-medium">
                 {record.title}
-                <span class="text-xs font-normal whitespace-nowrap text-muted-foreground">{WORD[record.status]}{record.optional ? ' · freiwillig' : ''}</span>
+                <span class="text-xs font-normal whitespace-nowrap text-muted-foreground">{notNeeded(record) ? 'nicht nötig' : WORD[record.status] + (record.optional ? ' · freiwillig' : '')}</span>
               </p>
               <p class="m-0 mt-0.5 text-sm break-words">{record.message}</p>
-              {#if record.entry}
+              {#if record.entry && !notNeeded(record)}
                 <dl class="m-0 mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 text-[13px]">
                   <dt class="text-muted-foreground">Typ</dt><dd class="m-0 font-medium">{record.entry.type}</dd>
                   {@render field('Name', record.entry.name, record.id.toUpperCase())}

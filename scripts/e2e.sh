@@ -38,15 +38,24 @@ fi
 # E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts. E2E_ONLY_TEMPLATES=1: only templates.
 # E2E_NUR_EDITOR=1: only the draft view. E2E_ONLY_TEXT_EDIT=1: only "Text ändern". E2E_ONLY_MAIL_EDITOR=1: only the mail editor. E2E_ONLY_CONVERT=1: only converting a pasted mail. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_ADDRESS=1: only the address of the signup page. E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
 # E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
+# E2E_ONLY_FORMS=1: only the embed code of forms (with FORM_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_ACCESS=1: only access by role. E2E_ONLY_RESUBSCRIBE=1: only resubscribing unsubscribed addresses. E2E_ONLY_CONTACT_DELETE=1: only deleting recipients. E2E_ONLY_OVERVIEW=1: only the overview charts.
-NUR="${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_SCHEDULE:-}"
-if [[ -z "$NUR" ]]; then
+NUR="${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}"
+# E2E_PART runs one part of the full run, so the CI can run them side by side: rust, browser-core, browser-admin or
+# browser-content. Empty = everything (scripts/test-e2e-parts.sh: the parts together are exactly the full run).
+PART=${E2E_PART:-}
+case "$PART" in
+  '' | rust | browser-core | browser-admin | browser-content) ;;
+  *) echo "unknown E2E_PART: $PART" >&2; exit 1 ;;
+esac
+part() { [[ -z "$PART" || "$PART" == "$1" ]]; }
+
+cargo build --features e2e
+if [[ -z "$NUR" ]] && part rust; then
 echo "Rust-E2E-Tests …"
-cargo build --features e2e
 cargo test --features e2e --test e2e -- --test-threads=2
-else
-cargo build --features e2e
 fi
+if [[ "$PART" == rust ]]; then echo "E2E (rust) green."; exit 0; fi
 
 echo "Browser-E2E-Tests …"
 playwright_bereit
@@ -93,7 +102,22 @@ protection_browser() {
     { tail -40 "$TMP/protection.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_PROTECTION:-}" ]]; then protection_browser; echo "E2E (signup protection only) green."; exit 0; fi
-if [[ -z "$NUR" ]]; then protection_browser; fi
+if [[ -z "$NUR" ]] && part browser-core; then protection_browser; fi
+form_snippet_browser() {
+  echo "Browser E2E: embed code of forms …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_FORMS:-browser_forms}"
+  local key=website-schluessel-nur-fuer-tests-0123456789 port
+  port=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+  app_start "$ROOT/target/debug/newsletter" "$TMP/forms.log" NEWSLETTER_TURNSTILE_VERIFY_URL="http://127.0.0.1:$port/" -- \
+    --website-key "$key"
+  FORMS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  BASE=$BASE ADMIN_LINK=$FORMS_ADMIN NEWSLETTER_BIN="$ROOT/target/debug/newsletter" WEBSITE_KEY=$key TURNSTILE_PORT=$port \
+    MCP_DATABASE_URL="$APP_DB_URL" MCP_KEY="$TEST_SCHLUESSEL" node "$ROOT/e2e/form-snippet.mjs" ||
+    { tail -40 "$TMP/forms.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_FORMS:-}" ]]; then form_snippet_browser; echo "E2E (embed code of forms only) green."; exit 0; fi
+if [[ -z "$NUR" ]] && part browser-core; then form_snippet_browser; fi
 draft_editor_browser() {
   echo "Browser E2E: draft view …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -299,7 +323,7 @@ overview_browser() {
     { tail -40 "$TMP/overview.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_OVERVIEW:-}" ]]; then overview_browser; echo "E2E (overview only) green."; exit 0; fi
-if [[ -z "$NUR" ]]; then
+if [[ -z "$NUR" ]] && part browser-core; then
 filters_browser
 app_stopp
 echo "Browser-E2E: erste Einrichtung ohne Mailserver …"
@@ -355,6 +379,8 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API EINLADUNG=$EINLADUNG EINLADUNG3=$EINLADU
   DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_ANMELDUNG:-browser_anmeldung} node "$ROOT/e2e/anmeldung.mjs" ||
   { cat "$TMP/anmeldung.log"; exit 1; }
 fi
+
+if part browser-admin; then
 
 if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_ONLY_LAYOUT:-}" ]]; then
 echo "Browser E2E: connection and DNS check of a mail server …"
@@ -435,7 +461,7 @@ if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_REMOVE:-browser_remove}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/remove.log"
 REMOVE_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
-BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$REMOVE_LINK DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_REMOVE:-browser_remove} \
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$REMOVE_LINK DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_REMOVE:-browser_remove} \
   node "$ROOT/e2e/newsletter-remove.mjs" ||
   { cat "$TMP/remove.log"; exit 1; }
 fi
@@ -462,7 +488,10 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$IMPORT_LINK node "$ROOT/e2e/
   { cat "$TMP/import.log"; exit 1; }
 fi
 if [[ -n "${E2E_NUR_IMPORT:-}" ]]; then echo "E2E (import only) green."; exit 0; fi
+page_loading_browser
+fi
 
+if part browser-content; then
 draft_editor_browser
 text_edit_browser
 schedule_browser
@@ -489,7 +518,7 @@ overview_browser
 contact_delete_browser
 resubscribe_browser
 access_browser
-page_loading_browser
 mail_editor_browser
 convert_blocks_browser
+fi
 echo "E2E grün."

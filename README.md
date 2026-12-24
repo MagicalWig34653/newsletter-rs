@@ -12,6 +12,9 @@ direkt im Mail-Programm.
   „Für alle freischalten“ (auch ohne Test). Ein Tag hat nie eine eigene Bestätigung: Wer schon angemeldet ist, bekommt den
   Tag sofort (mit kurzer Info-Mail); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
   setzt den Tag. Die Mail ist unter „Mails an Leser“ änderbar.
+  Unter der Einwilligung verlinkt der Code die Datenschutzerklärung: je Formular eine eigene Adresse (`https://…` oder
+  ein Anker wie `#datenschutz`), sonst die aus den Einstellungen. Fehler stehen als eine Meldung unter dem Knopf
+  (gestaltbar über `.nl-status[role=alert]`).
 - **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“ und
   eingebundene Formulare unter „Formulare“. Ein Tag hat keinen eigenen Schalter.
   Ist die Mail aus, gilt der Eintrag sofort und der Einwilligungsnachweis wird gespeichert.
@@ -115,11 +118,13 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 Für Container-Healthchecks prüft `newsletter healthcheck` `/ready` selbst (das Abbild enthält weder Shell
 noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 
-**Schutz vor automatischen Anmeldungen** (Karte C613767C): unter „Einstellungen“ je Kunde einschaltbar und je Weg
-(Anmeldeseite unter der Systemadresse, unter der eigenen Domain, Formulare auf der Website). Die Seite lädt dann das
-Widget; der Browser löst eine kurze Rechenaufgabe, ohne Lösung antwortet `/api/subscribe` mit `422`
-(`feld: "protection"`). Ein ausgeschalteter Weg verlangt nichts und zählt die Anmeldung als angenommen. Die Karte zeigt
-angenommene und abgewiesene Anmeldungen der letzten 30 Tage; per MCP `signup_protection` und `signup_protection_save`.
+**Schutz vor Bots** (Karten C613767C, 93BCF6BA): eigene Seite in der Verwaltung. Sie zeigt je Eingang (Anmeldeseite
+unter der Systemadresse, unter der eigenen Domain, Formulare mit Torwache, Formulare mit Turnstile), was in den letzten
+30 Tagen angenommen und warum abgewiesen wurde. Jedes Formular hat genau einen Schutz: keinen, die eingebaute Torwache
+oder Cloudflare Turnstile (`bot_protection`: `none`, `torwache`, `turnstile`; das alte Feld `turnstile` wird weiter
+angenommen). Mit Torwache löst der Browser eine kurze Rechenaufgabe, ohne Lösung antwortet `/api/subscribe` mit `422`
+(`feld: "protection"`). Je Eingang lässt sich die Empfindlichkeit wählen, dazu gelten Ausnahmen für einzelne
+IP-Adressen oder Netze. Per MCP: `signup_protection`, `signup_protection_save` und `optin_way_save`.
 
 Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
 Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`
@@ -174,6 +179,12 @@ mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbind
 Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`, `mail_server_save`, `mail_server_delete`,
 `senders`, `sender_dns`, `sender_test`, `sender_signature_check`, `sender_assign`, `sender_save`, `sender_default`, `sender_delete` (Passwörter nur in der
 Verwaltung). Konzept: [docs/konzept/senders.md](docs/konzept/senders.md).
+
+**Rückläufer.** Unter „Mailserver“ → „Rückläufer“ → „Einrichten“ steht das Postfach (IMAP), in dem
+Unzustellbar-Meldungen ankommen. Es wird alle 5 Minuten gelesen, ohne etwas zu löschen oder als gelesen zu markieren;
+erkannte Meldungen stehen im Bericht des Versands unter „Nicht zustellbar“. POP3 wird nicht unterstützt. Bei einer
+Absenderadresse auf fremder Domain landen die Meldungen erst dann in diesem Postfach, wenn der DKIM-Schlüssel des
+Programms bei der Domain steht (`docs/konzept/send-as-domain.md`).
 
 ## Leser-IP hinter Proxys
 

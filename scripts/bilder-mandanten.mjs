@@ -153,7 +153,8 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
       await s.screenshot({ path: `${OUT}/${name}-${modus}${endung}.png`, fullPage: name === 'kunde-angelegt' });
     };
     const wechseln = async (name) => {
-      await s.getByRole('button', { name: `Zu ${name} wechseln` }).click();
+      if (await s.getByRole('button', { name: 'Navigation öffnen' }).isVisible()) await s.getByRole('button', { name: 'Navigation öffnen' }).click();
+      await s.getByRole('combobox', { name: 'Newsletter', exact: true }).selectOption({ label: name });
       await s.locator('main').getByText('Auf einen Blick').waitFor();
     };
     await s.goto(`${BASE}/admin/newsletter`);

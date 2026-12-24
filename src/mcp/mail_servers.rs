@@ -172,6 +172,16 @@ impl Server {
                 ] {
                     v[key] = value;
                 }
+                // Set up in the administration only, because it needs the mailbox password.
+                let bounces = crate::bounces::settings(&self.store, m.id)
+                    .await
+                    .map_err(message)?;
+                text.push_str(match &bounces {
+                    None => "; Rückläufer werden nicht abgeholt (Einrichtung in der Verwaltung)",
+                    Some(b) if b.error.is_some() => "; Abholen der Rückläufer gestört",
+                    Some(_) => "; Rückläufer werden abgeholt",
+                });
+                v["bounces"] = json!(bounces);
             }
             lines.push(text);
             data.push(v);

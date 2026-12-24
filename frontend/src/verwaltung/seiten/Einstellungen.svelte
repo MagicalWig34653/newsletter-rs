@@ -12,7 +12,6 @@
   import Laden from '../Laden.svelte';
   import MailSchalter from '../MailSchalter.svelte';
   import Meldung from '../Meldung.svelte';
-  import SignupProtectionCard from '../SignupProtectionCard.svelte';
 
   type Eigene = Record<
     'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'logo_media_id' | 'rueckmeldung_an' | 'pruefadressen',
@@ -173,7 +172,7 @@
 {/snippet}
 
 <!-- Der Text hängt nicht von den geladenen Daten ab: Sonst würde er nach dem Laden länger und der Inhalt spränge nach unten. -->
-<Kopf titel="Einstellungen" text="Anmeldeseite, Versand und Schutz vor automatischen Anmeldungen. Zugangsdaten erscheinen hier nie." />
+<Kopf titel="Einstellungen" text="Anmeldeseite und Versand. Zugangsdaten erscheinen hier nie." />
 
 <div class="mb-4">
   <Meldung art="info">
@@ -237,7 +236,7 @@
             <Meldung art="warnung">
               Ohne Bestätigungs-Mail braucht die Anmeldeseite eine bestandene Sicherheitsprüfung.
               Schalten Sie diese für jede verwendete Adresse unter
-              <a class="underline underline-offset-2" href="#schutz">Schutz vor automatischen Anmeldungen</a>
+              <a class="underline underline-offset-2" href={href('/bot-protection')}>Schutz vor Bots</a> (Reiter „Formulare und Seiten“)
               ein. Bis dahin werden dort Anmeldungen abgewiesen.
             </Meldung>
           {/if}
@@ -261,7 +260,7 @@
               <Input id="thema" autocomplete="off" placeholder={d.texte.thema} bind:value={f.thema} />
             </Feld>
           </div>
-          <Feld id="datenschutz" titel="Link zur Datenschutzerklärung" hinweis="Link unten auf der Anmeldeseite und den Seiten zum Bestätigen und Abmelden. Leer: kein Link." fehler={datenschutzfehler}>
+          <Feld id="datenschutz" titel="Link zur Datenschutzerklärung" hinweis="Link unten auf der Anmeldeseite und den Seiten zum Bestätigen und Abmelden, außerdem im Code der Formulare ohne eigene Adresse (nach einer Änderung neu einsetzen). Leer: kein Link." fehler={datenschutzfehler}>
             <Input id="datenschutz" type="url" autocomplete="off" placeholder="https://" bind:value={f.datenschutz_url} aria-invalid={datenschutzfehler ? 'true' : undefined} />
           </Feld>
           <Feld id="impressum" titel="Link zum Impressum" hinweis="Steht an derselben Stelle. Leer: kein Link." fehler={impressumfehler}>
@@ -292,7 +291,7 @@
           </div>
           <div class="grid gap-4 sm:grid-cols-2">
             {#each CONTACT as [key, title, type, complete]}
-              {@const problem = feldfehler(key === 'contact_email' ? 'Kontakt-E-Mail' : key === 'contact_website' ? 'Kontakt-Website' : title)}
+              {@const problem = feldfehler(title)}
               <Feld id={key} titel={title} fehler={problem}>
                 <Input id={key} {type} autocomplete={complete} placeholder={type === 'url' ? 'https://' : ''} bind:value={f[key]} aria-invalid={problem ? 'true' : undefined} />
               </Feld>
@@ -329,7 +328,6 @@
       </form>
     {/if}
     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
-    <SignupProtectionCard systemUrl={d.kunde.signup_page ? d.kunde.anmeldeseite : '(zurzeit ausgeschaltet)'} />
     {#if app.darf('superadmin')}
       <section class="grid content-start gap-3 rounded-xl border p-5 lg:col-span-2" aria-labelledby="zuweisen">
         <div>

@@ -455,6 +455,7 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("POST", "/admin/api/mail-servers"),
     ("POST", "/admin/api/mail-servers/{id}"),
     ("POST", "/admin/api/mail-servers/{id}/delete"),
+    ("POST", "/admin/api/mail-servers/{id}/bounces"),
     // Senders and their keys belong to the installation as well (card CE415332).
     ("POST", "/admin/api/senders"),
     ("POST", "/admin/api/senders/{id}"),
@@ -2321,6 +2322,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/admin/api/mail-servers".into()),
         ("POST", "/admin/api/mail-servers/1".into()),
         ("POST", "/admin/api/mail-servers/1/delete".into()),
+        ("POST", "/admin/api/mail-servers/1/bounces".into()),
         ("POST", "/admin/api/senders".into()),
         ("POST", "/admin/api/senders/1".into()),
         ("POST", "/admin/api/senders/1/delete".into()),
@@ -3993,6 +3995,37 @@ async fn signup_protection_per_way_with_statistics() {
         .unwrap()
         .clone();
     assert_eq!(forms["state"], "on", "{shown}");
+}
+
+/// Card 29214EA5: many visitors can share one address (mobile network, office). A busy address pays with a
+/// harder task, it is never turned away.
+#[tokio::test]
+async fn signup_protection_slows_a_busy_address_but_never_refuses_it() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    e.post(
+        Some(&w),
+        "/admin/api/signup-protection",
+        json!({"enabled": true, "system": true, "forms": false}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    let sitekey = page["protection"]["sitekey"].as_str().unwrap().to_string();
+
+    let mut bits = Vec::new();
+    for number in 1..=150 {
+        let task = e
+            .post_roh(
+                None,
+                "/protection/v1/challenge",
+                json!({"sitekey": sitekey, "action": "signup"}),
+            )
+            .await;
+        assert_eq!(task.status, StatusCode::OK, "task {number}: {}", task.body);
+        bits.push(task.json()["bits"].as_u64().unwrap());
+    }
+    assert!(bits[149] > bits[0], "{} then {} bits", bits[0], bits[149]);
 }
 
 /// One recipient with fixed dates (UTC), so the series can be checked against hand-counted values.

@@ -404,7 +404,7 @@ type Ergebnis = Result<(String, Value), String>;
 
 /// Shown before the assistant switches the confirmation mail off.
 const MAIL_OFF_WARNING: &str = "Bestätigungs-Mail abschalten: Anmeldungen gelten sofort. \
-     Schalten Sie für die Anmeldeseite unter „Schutz vor automatischen Anmeldungen“ die Sicherheitsprüfung ein. \
+     Schalten Sie für die Anmeldeseite unter „Schutz vor Bots“ die Sicherheitsprüfung ein. \
      Ohne bestandene Prüfung werden Anmeldungen abgewiesen.";
 
 impl Server {
