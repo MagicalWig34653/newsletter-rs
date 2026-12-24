@@ -4,7 +4,8 @@
 //    „Erneut versuchen“, which then loads the page,
 //  - one bad answer: the silent repeat loads the page without a message,
 //  - changing requests are never repeated,
-//  - changing pages while loading: the page belongs to the address, and requests of the page left behind are given up.
+//  - changing pages while loading: the page belongs to the address, and requests of the page left behind are given up,
+//  - changing pages shows no empty moment and nothing moving, and Back returns to the same spot.
 // With PAGE_LOADING_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark).
 import { chromium, webkit } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
@@ -227,6 +228,132 @@ for (const engine of [browser, await webkit.launch()]) {
   await s.context().close();
 }
 console.log('  pages and addresses belong together after quick changes');
+
+// ---------------------------------------------------------------- Changing pages: nothing empty, nothing moving (card C2E11FB9)
+/** Delays every read of the administration from now on. */
+const delay = (s, ms) =>
+  s.route(api('[^?]+'), async (route) => {
+    if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, ms));
+    await route.fallback().catch(() => {});
+  });
+/** Records, frame by frame, what the content column shows. */
+const watchFrames = (s) =>
+  s.evaluate(() => {
+    window.seen = [];
+    const start = performance.now();
+    const main = document.getElementById('inhalt');
+    const visible = (e) => getComputedStyle(e).visibility === 'visible' && e.getClientRects().length > 0;
+    const record = () => {
+      window.seen.push({
+        at: Math.round(performance.now() - start),
+        heads: [...main.querySelectorAll('h1')].filter(visible).map((e) => e.textContent.trim()).join('+'),
+        text: main.innerText,
+        waiting: [...main.querySelectorAll('[data-testid="platzhalter"]')].some(visible),
+        width: Math.round(main.getBoundingClientRect().width),
+        // Everything that moves or fades, except the quiet pulse of the placeholder bars and hover colours.
+        moving: document
+          .getAnimations()
+          .filter((a) => a.effect?.pseudoElement?.startsWith('::view-transition') || main.contains(a.effect?.target))
+          .map((a) => a.animationName ?? a.transitionProperty ?? 'animation')
+          .filter((name) => !['platz-puls', 'background-color', 'color', 'border-color', 'outline-color'].includes(name)),
+      });
+      requestAnimationFrame(record);
+    };
+    record();
+  });
+const frames = (s) => s.evaluate(() => window.seen);
+
+for (const [engineName, engine, viewport] of [['chromium', browser, DESKTOP], ['webkit', await webkit.launch(), PHONE]]) {
+  const s = await signedIn(engine);
+  await s.setViewportSize(viewport);
+  await s.goto(`${BASE}/admin/`);
+  await s.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+  await s.locator('[data-loading]').first().waitFor({ state: 'detached' });
+
+  // Quick answer: the old page stays until the new one is complete.
+  await delay(s, 200);
+  await watchFrames(s);
+  await click(s, '/drafts');
+  await s.evaluate(() => new Promise(requestAnimationFrame));
+  assert.equal(await s.locator('nav[aria-label="Hauptnavigation"] a[href="/admin/drafts"]').getAttribute('aria-current'), 'page', `${engineName}: the menu reacts at once`);
+  await s.getByText(subject).waitFor();
+  await s.waitForTimeout(400);
+  for (const f of await frames(s)) {
+    const old = f.heads === 'Übersicht';
+    const complete = f.heads === 'Entwürfe' && f.text.includes(subject);
+    assert.ok(old || complete, `${engineName}: frame at ${f.at} ms is neither the old page nor the complete new one: ${f.heads} / ${f.text.slice(0, 200)}`);
+    assert.equal(f.waiting, false, `${engineName}: placeholder for a quick page at ${f.at} ms`);
+    assert.deepEqual(f.moving, [], `${engineName}: something moves at ${f.at} ms`);
+  }
+
+  // Slow answer: the old page, then the placeholder (never an empty page), then the content; nothing moves.
+  await s.unrouteAll({ behavior: 'ignoreErrors' });
+  await delay(s, 1500);
+  await watchFrames(s);
+  await click(s, '/tags');
+  await placeholder(s).first().waitFor();
+  await placeholder(s).first().waitFor({ state: 'detached' });
+  await s.waitForTimeout(300);
+  const slow = await frames(s);
+  const switched = slow.find((f) => f.heads === 'Tags');
+  assert.ok(switched.at >= 400, `${engineName}: the old page went after ${switched.at} ms already`);
+  assert.ok(switched.waiting, `${engineName}: the new page came empty, without content or placeholder`);
+  for (const f of slow) {
+    assert.ok(f.heads === 'Entwürfe' || f.heads === 'Tags', `${engineName}: ${f.heads || 'no heading'} at ${f.at} ms`);
+    assert.deepEqual(f.moving, [], `${engineName}: something moves at ${f.at} ms`);
+  }
+
+  // Quick there and back and on: one page on screen, the last one asked for.
+  await s.unrouteAll({ behavior: 'ignoreErrors' });
+  await delay(s, 300);
+  for (const path of ['/drafts', '/settings', '/campaigns', '/tags', '/drafts']) {
+    await click(s, path);
+    await s.waitForTimeout(60);
+  }
+  await s.getByText(subject).waitFor();
+  await s.waitForTimeout(800);
+  assert.equal(await s.locator('main h1').allInnerTexts().then((all) => all.join('+')), 'Entwürfe', `${engineName}: after quick clicks`);
+  assert.deepEqual(s.failures, [], engineName);
+  await s.context().close();
+}
+console.log('  changing pages shows no empty moment and nothing moving (Chromium desktop, WebKit phone)');
+
+// Back returns to where the list was; what is typed in a list left behind does not pull the address back.
+{
+  for (let i = 1; i <= 30; i++) await post('campaigns', { betreff: `Sprechzeiten Woche ${i}`, text: 'Guten Tag.' });
+  for (const viewport of [DESKTOP, PHONE]) {
+    const s = await signedIn();
+    await s.setViewportSize(viewport);
+    await s.goto(`${BASE}/admin/drafts`);
+    const last = s.getByRole('link', { name: /Sprechzeiten Woche 1\b/ }).first();
+    await last.scrollIntoViewIfNeeded();
+    const position = () => s.evaluate(() => Math.round(window.scrollY + (document.querySelector('#inhalt .page-scroll')?.scrollTop ?? 0)));
+    const before = await position();
+    assert.ok(before > 100, `list does not scroll (${before})`);
+    await delay(s, 200);
+    await last.click();
+    await s.getByLabel('Betreff').first().waitFor();
+    assert.ok((await position()) < 10, 'an opened entry starts at the top');
+    await s.goBack();
+    await last.waitFor();
+    await s.waitForTimeout(500);
+    assert.ok(Math.abs((await position()) - before) <= 2, `back to the list: ${await position()} instead of ${before}`);
+    await s.context().close();
+  }
+
+  const s = await signedIn();
+  await s.goto(`${BASE}/admin/recipients`);
+  await s.locator('[data-loading]').first().waitFor({ state: 'detached' });
+  await delay(s, 300);
+  await s.getByRole('searchbox').first().fill('niemand');
+  await click(s, '/tags');
+  await s.locator('h1').filter({ hasText: 'Tags' }).waitFor();
+  await s.waitForTimeout(800);
+  assert.equal(new URL(s.url()).pathname, '/admin/tags', 'the list left behind rewrote the address');
+  assert.deepEqual(s.failures, []);
+  await s.context().close();
+}
+console.log('  Back returns to the same spot; a list left behind stays quiet');
 
 // ---------------------------------------------------------------- Images
 if (IMAGES) {
