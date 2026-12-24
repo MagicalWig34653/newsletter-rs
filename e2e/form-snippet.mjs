@@ -616,6 +616,50 @@ for (const [label, own, turnstile] of [
   await page.context().close();
 }
 
+// The embed code of the own check from before 21.12. (up to v0.21, the generator's real output in the fixture) reads
+// `window.turnstile`, the name Turnstile forms need. It keeps signing up next to them.
+const oldCheck = (name) => {
+  const code = snippet(name);
+  return readFileSync('e2e/fixtures/old-check-embed.html', 'utf8')
+    .replaceAll('https://newsletter.example.test', BASE)
+    .replaceAll('__WAY__', code.match(/\/api\/ways\/([^"]+)/)[1])
+    .replaceAll('__SITEKEY__', code.match(/data-sitekey="([^"]+)"/)[1]);
+};
+const ownAnswer = async (page, n, where) => {
+  const { turnstile, check } = await answerOf(page, n);
+  const answer = check ?? turnstile; // the old code sends it as `turnstile`
+  assert.ok(answer && answer !== 'passed', `${where}: the own answer, saw ${answer}`);
+};
+{ // Next to an embed code with Turnstile and its own script.
+  const { page } = await scriptPage('/old-check-old-turnstile', `${oldCheck('script check 1')}\n${snippet('script turnstile 1')}`);
+  await ownAnswer(page, 0, 'old check code next to an old turnstile code');
+  await page.context().close();
+}
+{ // Next to a Turnstile form of the short code.
+  const { page } = await scriptPage('/old-check-short', `${oldCheck('script check 2')}\n${markup('script turnstile 2')}\n${SCRIPT_LINE}`);
+  await ownAnswer(page, 0, 'old check code next to the short code');
+  await warte(500);
+  assert.equal((await answerOf(page, 1)).turnstile, 'passed', 'turnstile after the old check code');
+  await page.context().close();
+}
+// After, and while, a form of the short code loads the own check.
+for (const when of ['after', 'while']) {
+  const { page } = await scriptPage(`/old-check-${when}`,
+    `${markup('script check 3')}\n${oldCheck('script check 4')}\n${markup('script turnstile 3')}\n${SCRIPT_LINE}`);
+  if (when === 'after') {
+    await ownAnswer(page, 0, 'short code first');
+    await warte(500);
+  } else {
+    await page.route('**/protection/api.js*', async (route) => { await warte(1500); await route.continue(); });
+    await page.locator('form.nl-form').nth(0).getByLabel('E-Mail-Adresse').click();
+    await warte(200);
+  }
+  await ownAnswer(page, 1, `old check code ${when} the short code loads the check`);
+  await warte(500);
+  assert.equal((await answerOf(page, 2)).turnstile, 'passed', `turnstile, old check code ${when}`);
+  await page.context().close();
+}
+
 // "Statuszeile zeigen" reaches the short code too: it names its form only in `action`.
 {
   assistant('status_line_save', { value: 'visible' });

@@ -1,0 +1,87 @@
+<form class="nl-form" id="nl-__WAY__" action="https://newsletter.example.test/api/ways/__WAY__" method="post">
+  <input class="nl-email" type="email" name="email" placeholder="E-Mail-Adresse" aria-label="E-Mail-Adresse" required autocomplete="email">
+  <label class="nl-consent"><input type="checkbox" name="consent" required> Ja, ich möchte informiert werden. Ich kann mich jederzeit austragen.</label>
+  <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" hidden style="display:none">
+  <div class="nl-check" data-sitekey="__SITEKEY__" data-action="signup"></div>
+  <button class="nl-submit" type="submit">Eintragen</button>
+  <p class="nl-status" role="status" aria-live="polite"></p>
+</form>
+<script>
+(() => {
+  const form = document.getElementById("nl-__WAY__");
+  const status = form.querySelector("[role=status]");
+  const submit = form.querySelector("button");
+  const loadCheck = () => (window.nlCheck ??= new Promise((resolve, reject) => {
+    let tries = 0;
+    const done = () => {
+      if (window.turnstile) return resolve(window.turnstile);
+      if (++tries > 200) { window.nlCheck = null; return reject(new Error("check")); }
+      setTimeout(done, 50);
+    };
+    if (window.turnstile || [...document.scripts].some((s) => s.src.startsWith("https://newsletter.example.test/protection/api.js"))) return done();
+    const script = document.createElement("script");
+    script.src = "https://newsletter.example.test/protection/api.js?render=explicit";
+    if ("https://newsletter.example.test/protection/v1/") script.dataset.apiBase = "https://newsletter.example.test/protection/v1/";
+    script.async = true;
+    script.onload = done;
+    script.onerror = () => { window.nlCheck = null; reject(new Error("check")); };
+    document.head.appendChild(script);
+  }));
+  const box = form.querySelector(".nl-check");
+  let widget = null;
+  let token = "";
+  let waiting = null;
+  const start = () => (widget ??= loadCheck().then((ts) => ({
+    ts,
+    id: ts.render(box, {
+      sitekey: box.dataset.sitekey,
+      action: box.dataset.action,
+      appearance: "interaction-only",
+      callback: (value) => { token = value; waiting?.(); },
+      "expired-callback": () => { token = ""; },
+      "error-callback": () => waiting?.(),
+    }),
+  })).catch((error) => { widget = null; throw error; }));
+  form.addEventListener("focusin", () => start().catch(() => {}), { once: true });
+  const getToken = async () => {
+    await start();
+    if (!token) await new Promise((resolve) => { waiting = resolve; setTimeout(resolve, 20000); });
+    return token;
+  };
+  const resetToken = async () => {
+    token = "";
+    if (widget) { const { ts, id } = await widget; ts.reset(id); }
+  };
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const consent = form.querySelector("[name=consent]");
+    status.textContent = "Einen Moment …";
+    submit.disabled = true;
+    try {
+      const entry = {
+        email: data.get("email"),
+        consent: consent.checked,
+        consent_text: consent.parentNode.textContent.trim(),
+        website: data.get("website") || "",
+        turnstile: await getToken(),
+      };
+      const response = await fetch(form.action, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify(entry),
+      });
+      const result = await response.json();
+      status.textContent = response.ok
+        ? (result.immediate ? "Danke, Sie sind eingetragen." : "Danke! Bitte schauen Sie in Ihr Postfach.")
+        : (result.message || "Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.");
+      if (response.ok) form.reset();
+    } catch {
+      status.textContent = "Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.";
+    } finally {
+      await resetToken().catch(() => {});
+      submit.disabled = false;
+    }
+  });
+})();
+</script>
