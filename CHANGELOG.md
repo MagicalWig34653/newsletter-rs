@@ -31,6 +31,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Anmeldeseite und App-Symbol. Alles auch über den Assistenten-Zugang.
 - Bilder werden direkt am Feld gewählt oder hochgeladen, auch das Symbol; es wird mit „Speichern“ übernommen.
   Entfernen und Zurücksetzen fragen vorher nach, und vor dem Neuladen wird an Ungespeichertes erinnert.
+- In der Bildauswahl („Bild wählen“) sind auch breite Bilder wie Logos ganz zu sehen statt abgeschnitten.
 - Bestehende Einstellungen bleiben beim Update, wie sie sind.
 
 ### Anmeldeseite wie die anderen Leserseiten bearbeiten
