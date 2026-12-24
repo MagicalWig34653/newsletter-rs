@@ -187,7 +187,66 @@ assert.match(p.url(), /\/drafts\/new$/);
 assert.equal(await subject.inputValue(), 'Halb geschrieben');
 await subject.fill('');
 assert.equal(await closingAsks(), false, 'closing an emptied new draft asks');
+
+// The other ways out: the browser's back button, signing out, the newsletter switcher.
+const openNewDraft = async () => {
+  await p.getByRole('link', { name: 'Entwürfe', exact: true }).first().click();
+  await p.getByRole('link', { name: 'Neuer Entwurf', exact: true }).click();
+  await subject.waitFor();
+};
+await openNewDraft();
+await subject.fill('Halb geschrieben');
+asked.length = 0;
+await p.goBack();
+await p.waitForURL(/\/drafts\/new$/);
+assert.equal(asked.length, 1, 'the back button does not ask');
+assert.match(asked[0], /noch nicht angelegt/);
+assert.equal(await subject.inputValue(), 'Halb geschrieben', 'staying after back loses the text');
+
+asked.length = 0;
+await p.getByRole('button', { name: 'Abmelden', exact: true }).click();
+assert.equal(asked.length, 1, 'signing out does not ask');
+assert.equal(await subject.inputValue(), 'Halb geschrieben', 'staying after sign-out loses the text');
+assert.equal((await p.request.get(`${BASE}/admin/api/session`)).status(), 200, 'signed out although the person stayed');
+
+// A second newsletter, only so that the switcher shows.
+const sessionUrl = '**/admin/api/session';
+await p.route(sessionUrl, async (route) => {
+  const response = await route.fetch();
+  const s = await response.json();
+  s.mandanten.push({ id: 999999, name: 'Zweiter Newsletter', gruppe: null });
+  await route.fulfill({ response, json: s });
+});
+await p.reload();
+await subject.fill('Halb geschrieben');
+const switcher = p.getByRole('combobox', { name: 'Newsletter' });
+const chosen = () => p.evaluate(() => Object.entries(sessionStorage).join());
+const [shown, stored] = [await switcher.inputValue(), await chosen()];
+asked.length = 0;
+await switcher.selectOption('999999');
+assert.equal(asked.length, 1, 'switching the newsletter does not ask exactly once');
+assert.match(asked[0], /noch nicht angelegt/);
+assert.equal(await chosen(), stored, 'the other newsletter is remembered although the person stayed');
+assert.equal(await switcher.inputValue(), shown, 'the switcher shows the other newsletter after staying');
+assert.equal(await subject.inputValue(), 'Halb geschrieben');
+await p.unroute(sessionUrl);
+
+// Accepted: back leaves, asked once.
+await p.goto(`${BASE}/admin/drafts`);
+await openNewDraft();
+await subject.fill('Halb geschrieben');
 p.off('dialog', stay);
+let accepted = 0;
+const go = async (d) => {
+  accepted++;
+  await d.accept();
+};
+p.on('dialog', go);
+await p.goBack();
+await p.getByRole('link', { name: 'Neuer Entwurf', exact: true }).waitFor();
+assert.equal(accepted, 1, 'leaving with the back button does not ask exactly once');
+p.off('dialog', go);
+await openNewDraft();
 await subject.fill('Unsere Sprechzeiten zwischen den Jahren');
 await body.fill('Guten Tag,\n\nvom 27. bis 30. Dezember sind wir vormittags für Sie da.\n\nIhr Praxisteam');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();

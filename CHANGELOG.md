@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Rückfrage, bevor Text verloren geht
+- Die Rückfrage kommt jetzt auch bei der Zurück- und Vorwärts-Taste des Browsers, bei „Abmelden“ und beim Wechsel des
+  Newsletters im Menü.
+
 ### Newsletter zur Wunschzeit versenden
 - **„Jetzt“ oder „Am … um … Uhr“** beim Freigeben. Der geplante Newsletter geht zur gewählten Zeit (deutsche Zeit) von
   selbst raus; bis dahin lassen sich auf seiner Seite die Zeit ändern oder die Planung abbrechen (dann liegt er wieder in
