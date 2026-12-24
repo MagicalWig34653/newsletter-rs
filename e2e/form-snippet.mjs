@@ -86,6 +86,7 @@ const STYLE = `<style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui
 .nl-form{display:flex;flex-direction:column;gap:12px}.nl-email,.nl-submit{font:inherit;padding:10px 14px}
 .nl-email[aria-invalid=true]{outline:2px solid #c0262d}.nl-status[role=alert]{color:#c0262d;font-weight:600}</style>`;
 const pages = {}; // path -> HTML, filled per case
+const headers = {}; // path -> extra response headers of the website
 const server = createHttpsServer({ key: readFileSync(join(site, 'key.pem')), cert: readFileSync(join(site, 'cert.pem')) }, (req, res) => {
   const path = new URL(req.url, 'https://www.example.test').pathname;
   if (path.endsWith('.php')) {
@@ -96,7 +97,8 @@ const server = createHttpsServer({ key: readFileSync(join(site, 'key.pem')), cer
     req.pipe(forward);
     return;
   }
-  res.writeHead(pages[path] ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' }).end(pages[path] ?? '');
+  const type = path.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8';
+  res.writeHead(path in pages ? 200 : 404, { 'content-type': type, ...headers[path] }).end(pages[path] ?? '');
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const SITE = `https://www.example.test:${server.address().port}`;
@@ -467,6 +469,158 @@ for (const viewport of [DESKTOP, PHONE]) {
   await page.unroute('**/protection/api.js*');
   await page.click('button[type=submit]');
   await page.locator('h1').filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor({ timeout: 40000 });
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------- The script served by the newsletter (card 656D40E8)
+// The short code is today's embed code without its inline script and without ids: the form's identifier stays only in
+// `action`. One script line per page is enough. The administration still shows the long code.
+const SCRIPT_LINE = `<script src="${BASE}/forms/v1.js" defer></script>`;
+const markup = (name) => snippet(name).replace(/\n<script>[\s\S]*<\/script>$/, '').replace(/ id="nl-[^"]*"/g, '');
+for (const n of [1, 2, 3, 4]) {
+  assistant('optin_way_save', { name: `script plain ${n}`, tag: 'Veranstaltungen', integration: 'domain', bot_protection: 'none', publish: true });
+  form(`script turnstile ${n}`, 'domain', true);
+  assistant('optin_way_save', { name: `script check ${n}`, tag: 'Veranstaltungen', integration: 'domain', bot_protection: 'torwache', publish: true });
+}
+await warte(11000);
+
+function website(path, body, head = '') {
+  pages[path] = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veranstaltungen</title>${headers[path] ? '<link rel="stylesheet" href="/style.css">' : STYLE}${head}</head><body><h1>Veranstaltungen der Beispielpraxis</h1>
+${body}</body></html>`;
+  return `${SITE}${path}`;
+}
+
+/** Fills and sends the n-th form; returns what was sent to the newsletter. */
+async function signUp(page, n, posts) {
+  const f = page.locator('form.nl-form').nth(n);
+  const before = posts.length;
+  await f.getByRole('button').click();
+  await f.locator('.nl-status[role=alert]').filter({ hasText: EMPTY }).waitFor({ timeout: 5000 });
+  await f.getByLabel('E-Mail-Adresse').fill(`besuch${++visitor}@example.test`);
+  await f.getByRole('checkbox').check();
+  await f.getByRole('button').click();
+  await f.locator('.nl-status').filter({ hasText: 'Danke!' }).waitFor({ timeout: 40000 });
+  await warte(300);
+  assert.equal(posts.length, before + 1, 'exactly one request per sending');
+  return posts.at(-1);
+}
+
+/** Every form is set up once: one status id each, one message line each, one screen reader region per check. */
+async function setUpOnce(page, count, where) {
+  await page.waitForFunction((count) => [...document.querySelectorAll('form.nl-form')].filter((f) => f.noValidate).length === count, count);
+  const seen = await page.evaluate(() => [...document.querySelectorAll('form.nl-form')].map((f) => ({
+    id: f.querySelector('.nl-status').id,
+    regions: f.querySelectorAll('.nl-check > [role=status]:not(.torwache-status), .nl-turnstile > [role=status]').length,
+    check: !!f.querySelector('.nl-check, .nl-turnstile'),
+  })));
+  assert.equal(new Set(seen.map((s) => s.id).filter(Boolean)).size, count, `${where}: own id for every message line`);
+  for (const s of seen) assert.equal(s.regions, s.check ? 1 : 0, `${where}: set up once ${JSON.stringify(seen)}`);
+}
+
+async function scriptPage(path, body, { head, options } = {}) {
+  const page = await newPage(options);
+  const posts = [];
+  const loads = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().includes('/api/ways/')) posts.push(r.url());
+    if (/\/protection\/api\.js|turnstile\/v0\/api\.js/.test(r.url())) loads.push(r.url());
+  });
+  await page.goto(website(path, body, head));
+  return { page, posts, loads };
+}
+
+for (const kind of ['plain', 'turnstile', 'check']) {
+  // One form; the script line stands before the form, in the head, without `defer`.
+  const one = await scriptPage(`/one-${kind}`, markup(`script ${kind} 1`), { head: `<script src="${BASE}/forms/v1.js"></script>` });
+  assert.ok(!markup(`script ${kind} 1`).includes(' id='), 'the identifier is only in action');
+  await setUpOnce(one.page, 1, `one ${kind}`);
+  assert.equal(one.loads.length, 0, 'the check is not loaded before the form is used');
+  await signUp(one.page, 0, one.posts);
+  assert.equal(one.loads.length, kind === 'plain' ? 0 : 1, `one ${kind}: check loaded once`);
+  await one.page.context().close();
+
+  // Three forms, the script line three times (between them and at the end), then a fourth form inserted later.
+  const forms = [1, 2, 3].map((n) => markup(`script ${kind} ${n}`));
+  const many = await scriptPage(`/three-${kind}`, `${forms[0]}\n${SCRIPT_LINE}\n${forms[1]}\n${SCRIPT_LINE}\n${forms[2]}\n${SCRIPT_LINE}`);
+  await setUpOnce(many.page, 3, `three ${kind}`);
+  for (const n of [0, 1, 2]) {
+    const url = await signUp(many.page, n, many.posts);
+    assert.ok(markup(`script ${kind} ${n + 1}`).includes(`action="${url}"`), 'each form signs up with its own identifier');
+  }
+  await many.page.evaluate(([html, src]) => {
+    document.body.insertAdjacentHTML('beforeend', `<div>${html}</div>`);
+    const again = Object.assign(document.createElement('script'), { src });
+    document.body.append(again);
+  }, [markup(`script ${kind} 4`), `${BASE}/forms/v1.js`]);
+  await setUpOnce(many.page, 4, `inserted ${kind}`);
+  await signUp(many.page, 3, many.posts);
+  assert.equal(many.loads.length, kind === 'plain' ? 0 : 1, `four ${kind}: check loaded once, saw ${many.loads}`);
+  if (kind === 'plain') await images(many.page, 'website-script-line-forms', null, 'Website mit einer Skriptzeile vom Newsletter-Server. Hier prüfen: Jedes Formular meldet an.', true);
+  await many.page.context().close();
+}
+
+// Old code and the script line on one page: the old forms stay with their own script, nothing is sent twice.
+for (const kind of ['plain', 'turnstile', 'check']) {
+  const mixed = await scriptPage(`/mixed-${kind}`, `${SCRIPT_LINE}\n${snippet(`script ${kind} 1`)}\n${markup(`script ${kind} 2`)}\n${SCRIPT_LINE}`,
+    { head: `<script src="${BASE}/forms/v1.js"></script>` });
+  await setUpOnce(mixed.page, 2, `mixed ${kind}`);
+  await signUp(mixed.page, 0, mixed.posts);
+  await signUp(mixed.page, 1, mixed.posts);
+  assert.equal(mixed.loads.length, kind === 'plain' ? 0 : 1, `mixed ${kind}: check loaded once, saw ${mixed.loads}`);
+  // The old code inserted later by a page builder that runs its script afterwards is left alone too.
+  await mixed.page.evaluate((html) => {
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    document.body.append(box);
+    const inert = box.querySelector('script');
+    setTimeout(() => inert.replaceWith(Object.assign(document.createElement('script'), { text: inert.text })), 100);
+  }, snippet(`script ${kind} 3`));
+  await warte(300);
+  await setUpOnce(mixed.page, 3, `old code inserted ${kind}`);
+  await signUp(mixed.page, 2, mixed.posts);
+  await mixed.page.context().close();
+}
+
+// Forms that do not post to this newsletter are none of the script's business.
+{
+  const foreign = markup('script plain 1').replace(`action="${BASE}/`, 'action="https://other.example.test/');
+  const { page } = await scriptPage('/foreign', `${foreign}\n<form class="nl-form" id="own"><input name="email"></form>\n${SCRIPT_LINE}`);
+  await page.waitForLoadState('load');
+  assert.deepEqual(await page.evaluate(() => [...document.forms].map((f) => f.noValidate)), [false, false]);
+  await page.context().close();
+}
+
+// Markup slipped into the page cannot pose as the script and choose where things are loaded from (DOM clobbering).
+{
+  const { page } = await scriptPage('/clobbered',
+    `<img name="currentScript" src="https://other.example.test/forms/v1.js" alt="">\n${markup('script check 1')}\n${SCRIPT_LINE}`);
+  await page.waitForLoadState('load');
+  assert.deepEqual(await page.evaluate(() => [document.querySelector('form.nl-form').noValidate, Object.keys(window.nlForms ?? {})]), [false, []]);
+  await page.context().close();
+}
+
+// A strict Content-Security-Policy without 'unsafe-inline': the two sources of the newsletter are enough.
+{
+  pages['/style.css'] = '';
+  headers['/strict'] = { 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${BASE}; connect-src ${BASE}` };
+  const strict = await scriptPage('/strict', `${markup('script plain 1')}\n${SCRIPT_LINE}`);
+  await setUpOnce(strict.page, 1, 'strict policy');
+  await signUp(strict.page, 0, strict.posts);
+  await strict.page.context().close();
+}
+
+// The script cannot be loaded: the form stays what it is and posts to the newsletter; nothing lands in the address bar.
+{
+  const page = await newPage();
+  await page.route('**/forms/v1.js', (route) => route.abort());
+  await page.goto(website('/no-script', `${markup('script plain 1')}\n${SCRIPT_LINE}`));
+  await email(page).fill('besuch@example.test');
+  await box(page).check();
+  const sent = page.waitForRequest((r) => r.url().includes('/api/ways/'));
+  await send(page);
+  assert.equal((await sent).method(), 'POST');
+  assert.ok(!page.url().includes('besuch'), page.url());
   await page.context().close();
 }
 

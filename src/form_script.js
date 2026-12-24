@@ -1,0 +1,75 @@
+// Sign-up forms of this newsletter: one `<script src=".../forms/v1.js" defer>` per page sets up every form whose
+// `action` points here, wherever it stands and whenever it appears. The form's identifier is only in `action`.
+// The path carries the contract with the markup: an incompatible change gets a new path, v1 stays.
+(() => {
+  const self = document.currentScript;
+  // A real script element only: `<img name="currentScript">` in a page's content would otherwise choose the address
+  // everything else is loaded from (DOM clobbering).
+  if (self?.tagName !== "SCRIPT" || !self.src) return;
+  const base = self.src.split(/[?#]/)[0].replace(/\/forms\/v1\.js$/, "");
+  const ways = `${base}/api/ways/`;
+  // The line may stand on a page several times: the first copy does the work.
+  const registry = (window.nlForms ??= {});
+  if (registry[base]) return;
+  const ready = (registry[base] = new WeakSet());
+  let ids = 0;
+
+  const setup = (form) => {
+{FIELD_CHECK}  const submit = form.querySelector(".nl-submit");
+  let check = null;
+  const turnstile = form.querySelector(".nl-turnstile");
+  const own = form.querySelector(".nl-check");
+  // A copy of a set-up form (sliders, popups) brings the old widget along: start empty.
+  (turnstile ?? own)?.replaceChildren();
+  if (turnstile) {
+{TURNSTILE_LOADER}  check = { key: "turnstile", getToken, resetToken };
+  } else if (own) {
+{PROTECTION_LOADER}  check = { key: "check", getToken, resetToken };
+  }
+  // The person may be in the form already when the script arrives.
+  if (check && form.contains(document.activeElement)) start().catch(() => {});
+{SUBMIT}  };
+
+  /** Whether the form posts to this newsletter. */
+  const ours = (form) => {
+    const action = form.getAttribute("action");
+    if (!action) return false;
+    try {
+      return new URL(action, document.baseURI).href.startsWith(ways);
+    } catch {
+      return false;
+    }
+  };
+  // Older embed codes name their form `nl-<identifier>` and bring their own script: that one keeps the form.
+  const hasOwnScript = (form) =>
+    form.id === `nl-${form.getAttribute("action").split("/").pop()}` &&
+    (form.noValidate ||
+      [...document.scripts].some((s) => !s.src && s.text.includes(`getElementById("${form.id}")`)));
+  // Complete only: a form that is still being built is taken at the next change.
+  const whole = (form) =>
+    form.querySelector(".nl-status") && form.querySelector(".nl-submit") &&
+    form.elements.email && form.elements.consent;
+
+  const scan = () => {
+    for (const form of document.querySelectorAll("form.nl-form")) {
+      if (ready.has(form) || !ours(form) || !whole(form) || hasOwnScript(form)) continue;
+      ready.add(form);
+      // The message line needs an id of its own: the field with a mistake points to it.
+      const line = form.querySelector(".nl-status");
+      if (!line.id || document.getElementById(line.id) !== line) {
+        do line.id = `nl-status-${++ids}`;
+        while (document.getElementById(line.id) !== line);
+      }
+      setup(form);
+    }
+  };
+  const run = () => {
+    scan();
+    new MutationObserver(scan).observe(document.documentElement, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ["action", "class"],
+    });
+  };
+  // After the document is read, so the scripts of older embed codes have run first.
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run, { once: true });
+  else run();
+})();

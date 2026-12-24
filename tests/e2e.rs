@@ -6821,6 +6821,47 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
 /// Card B21060E7: second opt-in way per customer. Create the way (MCP), take the embed code, sign up from a foreign
 /// origin like the browser does (`text/plain`, no preflight), confirm from the Mailpit mail, tag is set. Turnstile
 /// per way is optional.
+/// Card 656D40E8: the form script comes from the newsletter; corrections reach every website without new embed codes,
+/// so the browser asks again after a few minutes and gets `304` while nothing changed.
+#[tokio::test]
+async fn x_form_script_is_served_for_other_websites_and_revalidated() {
+    let app = start_with(None, None, &[]).await;
+    let url = format!("{}/forms/v1.js", app.base);
+    let first = app.http.get(&url).send().await.unwrap();
+    assert_eq!(first.status(), 200);
+    let header = |name: &str| first.headers()[name].to_str().unwrap().to_string();
+    assert_eq!(header("content-type"), "text/javascript; charset=utf-8");
+    assert_eq!(header("cache-control"), "public, max-age=300");
+    assert_eq!(header("access-control-allow-origin"), "*");
+    assert_eq!(header("x-content-type-options"), "nosniff");
+    let etag = header("etag");
+    let script = first.text().await.unwrap();
+    assert!(script.contains("/api/ways/"), "{script}");
+    // Nothing of a placeholder is left, and nothing turns text into code or markup.
+    for forbidden in [
+        "{FIELD",
+        "{SUBMIT",
+        "_LOADER",
+        "__",
+        "innerHTML",
+        "eval(",
+        "new Function",
+    ] {
+        assert!(!script.contains(forbidden), "{forbidden}");
+    }
+    for known in [etag.clone(), format!("\"other\", W/{etag}")] {
+        let again = app
+            .http
+            .get(&url)
+            .header("if-none-match", known)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(again.status(), 304);
+        assert_eq!(again.text().await.unwrap(), "");
+    }
+}
+
 #[tokio::test]
 async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
     let (turnstile, _) = turnstile_attrappe().await;

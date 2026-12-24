@@ -804,16 +804,13 @@ fn js_string(value: &str) -> String {
 impl CheckScript {
     /// The loader code of a form; every form of a page shares one script through `window.nlCheck`.
     fn loader(&self) -> String {
-        let base = self.src.split('?').next().unwrap_or_default();
-        LOADER_TEMPLATE
-            .replace("__SRC_BASE__", &js_string(base))
-            .replace("__SRC__", &js_string(&self.src))
-            .replace(
-                "__API_BASE__",
-                &self.api_base.as_deref().map_or("null".into(), js_string),
-            )
-            .replace("__BOX__", &js_string(&format!(".{}", self.class)))
-            .replace("__GLOBAL__", self.global)
+        loader_code(
+            &js_string(self.src.split('?').next().unwrap_or_default()),
+            &js_string(&self.src),
+            &self.api_base.as_deref().map_or("null".into(), js_string),
+            self.class,
+            self.global,
+        )
     }
 }
 
@@ -837,8 +834,7 @@ pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String 
                 key,
                 None,
                 CheckScript {
-                    src: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
-                        .into(),
+                    src: TURNSTILE_SCRIPT.into(),
                     api_base: None,
                     class: "nl-turnstile",
                     global: "window.turnstile",
@@ -871,6 +867,104 @@ pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String 
         Integration::Domain => domain_snippet(public_url, way, widget.as_deref(), check.as_ref()),
         Integration::Php => php_snippet(public_url, way, widget.as_deref(), check.as_ref()),
     }
+}
+
+/// Sending a form of the HTML code, shared by the embed code and the served script.
+const SUBMIT_TEMPLATE: &str = r#"  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!complete()) return;
+    const data = new FormData(form);
+    const consent = form.querySelector("[name=consent]");
+    say("Einen Moment …", false);
+    submit.disabled = true;
+    try {
+      const entry = {
+        email: data.get("email"),
+        consent: consent.checked,
+        consent_text: consent.parentNode.textContent.trim(),
+        website: data.get("website") || "",__TOKEN__
+      };
+      const response = await fetch(form.action, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify(entry),
+      });
+      const result = await response.json();
+      say(response.ok
+        ? (result.immediate ? "__IMMEDIATE__" : "__PENDING__")
+        : (result.message || "__RETRY__"), !response.ok);
+      if (response.ok) form.reset();
+    } catch {
+      say("__RETRY__", true);
+    } finally {__RESET__
+      submit.disabled = false;
+    }
+  });
+"#;
+
+/// `token`: entry with the answer of the check; `reset`: a fresh check for the next attempt.
+fn submit_handler(token: &str, reset: &str) -> String {
+    SUBMIT_TEMPLATE
+        .replace("__IMMEDIATE__", IMMEDIATE_TEXT)
+        .replace("__PENDING__", PENDING_TEXT)
+        .replace("__RETRY__", RETRY_TEXT)
+        .replace("__TOKEN__", token)
+        .replace("__RESET__", reset)
+}
+
+/// Path of the served form script. It carries the contract with the markup of the forms: a change that old markup
+/// cannot live with gets a new path, this one stays.
+pub const FORM_SCRIPT_PATH: &str = "/forms/v1.js";
+
+const TURNSTILE_SCRIPT: &str =
+    "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+
+/// The script for every form of a page (card 656D40E8), from the same parts as the embed code. It holds nothing of
+/// a form or a newsletter: the identifier is the form's `action`, the check is the box in its markup, and the
+/// addresses of the protection follow the script's own.
+pub fn form_script() -> String {
+    let turnstile = loader_code(
+        &js_string(TURNSTILE_SCRIPT.split('?').next().unwrap_or_default()),
+        &js_string(TURNSTILE_SCRIPT),
+        "null",
+        "nl-turnstile",
+        "window.turnstile",
+    );
+    let address = |path: &str| format!("`${{base}}{path}`");
+    let protection = loader_code(
+        &address(crate::signup_guard::SCRIPT_PATH),
+        &address(&format!(
+            "{}?render=explicit",
+            crate::signup_guard::SCRIPT_PATH
+        )),
+        &address(&format!(
+            "{}/",
+            crate::signup_guard::API_PATH.trim_end_matches('/')
+        )),
+        "nl-check",
+        crate::signup_guard::SCRIPT_GLOBAL,
+    )
+    // A promise of its own: a page with both kinds of check never gets the other one's object.
+    .replace("window.nlCheck", "window.nlCheckProtection");
+    let submit = submit_handler(
+        "\n        ...(check && { [check.key]: await check.getToken() }),",
+        "\n      await check?.resetToken().catch(() => {});",
+    );
+    include_str!("form_script.js")
+        .replace("{FIELD_CHECK}", FIELD_CHECK)
+        .replace("{TURNSTILE_LOADER}", &turnstile)
+        .replace("{PROTECTION_LOADER}", &protection)
+        .replace("{SUBMIT}", &submit)
+}
+
+/// The loader of a check; every argument is a JavaScript expression but the class of the box.
+fn loader_code(src_base: &str, src: &str, api_base: &str, class: &str, global: &str) -> String {
+    LOADER_TEMPLATE
+        .replace("__SRC_BASE__", src_base)
+        .replace("__SRC__", src)
+        .replace("__API_BASE__", api_base)
+        .replace("__BOX__", &js_string(&format!(".{class}")))
+        .replace("__GLOBAL__", global)
 }
 
 fn domain_snippet(
@@ -908,6 +1002,7 @@ fn domain_snippet(
         ),
         None => (String::new(), String::new(), ""),
     };
+    let handler = submit_handler(&token, reset);
     format!(
         r#"<form class="nl-form" id="{id}" action="{action}" method="post">
 {fields}
@@ -917,37 +1012,7 @@ fn domain_snippet(
 (() => {{
   const form = document.getElementById("{id}");
 {FIELD_CHECK}  const submit = form.querySelector("button");
-{loader}  form.addEventListener("submit", async (event) => {{
-    event.preventDefault();
-    if (!complete()) return;
-    const data = new FormData(form);
-    const consent = form.querySelector("[name=consent]");
-    say("Einen Moment …", false);
-    submit.disabled = true;
-    try {{
-      const entry = {{
-        email: data.get("email"),
-        consent: consent.checked,
-        consent_text: consent.parentNode.textContent.trim(),
-        website: data.get("website") || "",{token}
-      }};
-      const response = await fetch(form.action, {{
-        method: "POST",
-        headers: {{ "Content-Type": "text/plain" }},
-        body: JSON.stringify(entry),
-      }});
-      const result = await response.json();
-      say(response.ok
-        ? (result.immediate ? "{IMMEDIATE_TEXT}" : "{PENDING_TEXT}")
-        : (result.message || "{RETRY_TEXT}"), !response.ok);
-      if (response.ok) form.reset();
-    }} catch {{
-      say("{RETRY_TEXT}", true);
-    }} finally {{{reset}
-      submit.disabled = false;
-    }}
-  }});
-}})();
+{loader}{handler}}})();
 </script>"#
     )
 }

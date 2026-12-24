@@ -3931,3 +3931,26 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** ein Speichern je Kategorie und nur ein hervorgehobener Knopf.
 - Damit ist die Zeile „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) überholt: Das Symbol speichert nicht
   mehr sofort, der Hinweis darauf entfällt.
+
+## 2026-12-24 – Formular-Skript vom Newsletter-Server, noch nicht sichtbar (Karte 656D40E8)
+
+- **Entscheidung:** `GET /forms/v1.js` richtet jedes `form.nl-form` ein, dessen `action` auf `…/api/ways/…`
+  desselben Servers zeigt, auch nachträglich eingefügte. Die Verwaltung zeigt weiter den bisherigen Schnipsel; er
+  ist Byte für Byte unverändert. **Grund:** Linos Ja zum Entwurf fehlt noch; Schnellspur baut nur den unsichtbaren Teil.
+- **Entscheidung:** Skript und Schnipsel entstehen aus denselben Bausteinen (`src/ways.rs`). **Grund:** eine Quelle für
+  Prüfungen, Meldungen und Bot-Prüfung.
+- **Entscheidung:** Ein Formular mit `id="nl-<Kennung>"` und eigenem Skript (alter Schnipsel) fasst das Server-Skript
+  nicht an. **Grund:** sonst ginge jede Anmeldung zweimal raus.
+- **Versionswechsel:** Der Pfad trägt den Vertrag mit dem Formular-Markup. Korrekturen ändern `v1.js`; was altes
+  Markup nicht vertragen kann, bekommt einen neuen Pfad, `v1.js` bleibt.
+- **Zwischenspeicher:** `Cache-Control: public, max-age=300` mit `ETag`. **Grund:** Korrekturen wirken nach Minuten,
+  ein unverändertes Skript kostet danach nur eine leere `304`-Antwort. Kein `integrity`-Attribut im Schnipsel, sonst
+  bräche jede Korrektur das Skript.
+- **Content-Security-Policy der Website:** `script-src` und `connect-src` mit der Newsletter-Adresse; für die
+  Stil-Attribute des Formulars wie bisher `style-src 'unsafe-inline'`. `'unsafe-inline'` für Skripte braucht der neue
+  Weg nicht (Browser-Test). Mit Turnstile zusätzlich die Adressen von Cloudflare.
+- **Ladefehler (offen für den Entwurf):** Lädt das Skript nicht, schickt der Browser das Formular selbst an den
+  Server, und der antwortet heute mit einer technischen Fehlermeldung (JSON); gespeichert wird nichts. Was Leser dann
+  sehen sollen, ist sichtbar und wird mit dem Entwurf entschieden.
+- **PHP-Variante:** bleibt unverändert; ihre Kennung steht im PHP-Code und hat kein `action`. Ob sie das Server-Skript
+  bekommt, gehört in den Entwurf.
