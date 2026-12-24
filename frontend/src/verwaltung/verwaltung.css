@@ -826,10 +826,10 @@ html:has(.mail-editor:not(.editor-fullscreen)) {
   }
   /* Text links (also those written as buttons, and back links) keep their line height — the warning line must not
      grow while loading; only the touch area is larger. Also in dialogs and on the sign-in pages. */
-  :is(a.underline, a[class*='underline'], a:not([class]), button[class*='underline'], .quiet-link, a:has(> svg.lucide-arrow-left)):not(:where([data-slot='button'], .mail-card *, .draft-view .tiptap *)) {
+  :is(a.underline, a[class*='underline']:not(.no-underline), a:not([class]), button[class*='underline'], .quiet-link, a:has(> svg.lucide-arrow-left)):not(:where([data-slot='button'], .mail-card *, .draft-view .tiptap *)) {
     position: relative;
   }
-  :is(a.underline, a[class*='underline'], a:not([class]), button[class*='underline'], .quiet-link, a:has(> svg.lucide-arrow-left)):not(:where([data-slot='button'], .mail-card *, .draft-view .tiptap *))::after {
+  :is(a.underline, a[class*='underline']:not(.no-underline), a:not([class]), button[class*='underline'], .quiet-link, a:has(> svg.lucide-arrow-left)):not(:where([data-slot='button'], .mail-card *, .draft-view .tiptap *))::after {
     content: '';
     position: absolute;
     inset: -0.75rem -0.5rem;
@@ -838,7 +838,7 @@ html:has(.mail-editor:not(.editor-fullscreen)) {
   }
   /* A link in running text may break over two lines, where the pseudo element above has no usable box. Padding of an
      inline element follows every line and moves nothing. */
-  :is(a.underline, a[class*='underline'], a:not([class])):not(:where([data-slot='button'], .mail-card *, .draft-view .tiptap *, [class*='flex'], [class*='block'])) {
+  :is(a.underline, a[class*='underline']:not(.no-underline), a:not([class])):not(:where([data-slot='button'], .mail-card *, .draft-view .tiptap *, [class*='flex'], [class*='block'])) {
     position: relative;
     z-index: 1;
     padding-block: 0.5rem;
