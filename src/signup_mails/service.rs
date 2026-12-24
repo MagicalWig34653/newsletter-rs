@@ -452,7 +452,7 @@ pub async fn save(
             if kind.is_page() { "Seite" } else { "Mail" }
         )));
     }
-    let t = build(kind, input, target.customer.farbe())?;
+    let t = build(ctx.store, kind, input, target.customer.farbe()).await?;
     validate(kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
     ctx.store
         .signup_mail_save(newsletter, kind, &t, by, now)

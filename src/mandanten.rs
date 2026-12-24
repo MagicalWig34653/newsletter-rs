@@ -2,7 +2,7 @@
 //! Rückmeldung, Website-Anbindung) und der Wechsel des Schlüssels, mit dem Geheimnisse in der Datenbank liegen.
 
 use crate::benutzer::protokollieren;
-use crate::config::{MAX_BUTTON, MAX_INTRO, MAX_TEXT, Texts};
+use crate::config::{MAX_TEXT, Texts};
 use crate::schluessel::Schluessel;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
