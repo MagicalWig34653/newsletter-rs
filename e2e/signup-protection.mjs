@@ -223,7 +223,8 @@ assert.ok(protectedCode.includes(`${BASE}/protection/api.js`), 'the script of th
 assert.doesNotMatch(protectedCode, /turnstile|cloudflare/i, 'nothing of Cloudflare Turnstile');
 assert.match(protectedCode, /window\.nlProtection/);
 assert.match(protectedCode, /check: await getToken\(\)/);
-const instructions = await editor.innerText();
+// All of the dialog, also the part folded away for web developers.
+const instructions = await editor.textContent();
 assert.match(instructions, /nl-check \(Sicherheitsprüfung\)/);
 assert.doesNotMatch(instructions, /turnstile|cloudflare/i);
 // The picture shows the lines of the widget, where Turnstile used to be.
