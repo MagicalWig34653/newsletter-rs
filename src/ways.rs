@@ -923,12 +923,19 @@ const TURNSTILE_SCRIPT: &str =
 /// a form or a newsletter: the identifier is the form's `action`, the check is the box in its markup, and the
 /// addresses of the protection follow the script's own.
 pub fn form_script() -> String {
+    // Cloudflare's widget only: the own protection answers to the same name, and Cloudflare's script never takes a
+    // name that is already there. A promise of its own too: older embed codes with the protection share `nlCheck`.
     let turnstile = loader_code(
         &js_string(TURNSTILE_SCRIPT.split('?').next().unwrap_or_default()),
         &js_string(TURNSTILE_SCRIPT),
         "null",
         "nl-turnstile",
-        "window.turnstile",
+        "(window.turnstile === window.nlProtection ? undefined : window.turnstile)",
+    )
+    .replace("window.nlCheck", "window.nlCheckTurnstile")
+    .replace(
+        "    const script = document.createElement(\"script\");",
+        "    if (window.turnstile && window.turnstile === window.nlProtection) delete window.turnstile;\n    const script = document.createElement(\"script\");",
     );
     let address = |path: &str| format!("`${{base}}{path}`");
     let protection = loader_code(
@@ -944,7 +951,6 @@ pub fn form_script() -> String {
         "nl-check",
         crate::signup_guard::SCRIPT_GLOBAL,
     )
-    // A promise of its own: a page with both kinds of check never gets the other one's object.
     .replace("window.nlCheck", "window.nlCheckProtection");
     let submit = submit_handler(
         "\n        ...(check && { [check.key]: await check.getToken() }),",

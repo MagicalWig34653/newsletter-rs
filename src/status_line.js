@@ -41,14 +41,18 @@
     // The core can draw a seal into the submit button. That is a new look and not switched on yet (card 29214EA5).
     const options = { seal: "off", ...given };
     const element = typeof target === "string" ? document.querySelector(target) : target;
-    const form = element?.closest("form.nl-form[id^='nl-']");
+    const form = element?.closest("form.nl-form");
+    // The form's identifier: in its id (embed codes with their own script) or only in `action` (the served script).
+    const way = form?.id.startsWith("nl-")
+      ? form.id.slice(3)
+      : form?.getAttribute("action")?.match(/\/api\/ways\/([^/?#]+)/)?.[1];
     // Only embed codes of forms; the signup page brings its setting along itself.
-    if (!form || seen.has(element)) return render(target, options);
+    if (!way || seen.has(element)) return render(target, options);
     seen.add(element);
     const own = options.status ?? element.getAttribute("data-status");
     const id = render(element, own === null ? { ...options, status: "screen-reader" } : options);
     if (own === null) {
-      setting.searchParams.set("form", form.id.slice(3));
+      setting.searchParams.set("form", way);
       fetch(setting, { credentials: "omit" })
         .then((response) => response.json())
         .then((answer) => answer.visible === true && show(element, form))

@@ -3954,3 +3954,12 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   sehen sollen, ist sichtbar und wird mit dem Entwurf entschieden.
 - **PHP-Variante:** bleibt unverändert; ihre Kennung steht im PHP-Code und hat kein `action`. Ob sie das Server-Skript
   bekommt, gehört in den Entwurf.
+
+## 2026-12-24 – Turnstile und eigene Prüfung auf einer Seite (Karte 656D40E8, Abnahme)
+
+- **Entscheidung:** Das Schutz-Skript behält den Namen `window.turnstile` nur, wenn die Seite weder ein
+  Turnstile-Formular noch Cloudflares Skript hat; das Server-Skript nimmt nie den eigenen Schutz als Turnstile.
+  **Grund:** sonst schickte das Turnstile-Formular die Antwort der falschen Prüfung. Ältere Schnipsel (v0.18–v0.21)
+  lesen den Namen noch, deshalb bleibt er ohne Turnstile auf der Seite erhalten.
+- **Entscheidung:** „Statuszeile zeigen“ findet das Formular auch über `action`. **Grund:** der kurze Schnipsel hat
+  keine `id`.

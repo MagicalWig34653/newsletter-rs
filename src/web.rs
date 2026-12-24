@@ -1446,16 +1446,24 @@ async fn form_script(headers: HeaderMap) -> Response {
     r
 }
 
+/// End of the served protection script: whose `window.turnstile` is from here on.
+const RELEASE_TURNSTILE_NAME: &str = r#"if (before) window.turnstile = before;
+else if (document.querySelector('.nl-turnstile, script[src^="https://challenges.cloudflare.com/turnstile/"]')) delete window.turnstile;
+"#;
+
 async fn protection_script() -> Response {
     // The core's widget offers `window.turnstile`; the embed code of forms reads the same object under our own name.
     static SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         // The core's widget runs inside the console output's wrapper, which hands it its own `fetch` and `Worker`.
+        // The name `window.turnstile` is only borrowed: the two wrappers and older embed codes read it. A page with
+        // Turnstile forms gets it back, so those forms load and use Cloudflare's widget (card 656D40E8).
         format!(
-            "{}(function (fetch, Worker) {{\n{}\n}});\n{} = window.turnstile;\n{}",
+            "((before) => {{\n{}(function (fetch, Worker) {{\n{}\n}});\n{} = window.turnstile;\n{}\n{}}})(window.turnstile);\n",
             include_str!("debug_console.js"),
             verification::WIDGET,
             crate::signup_guard::SCRIPT_GLOBAL,
-            include_str!("status_line.js")
+            include_str!("status_line.js"),
+            RELEASE_TURNSTILE_NAME
         )
     });
     let mut r = (
