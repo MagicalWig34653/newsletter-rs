@@ -73,7 +73,8 @@ Der Assistent nimmt bei jedem Werkzeug den Newsletter (`newsletter`) und nennt m
 Die früheren Namen (`kunde`, `customer`, `kunden`, `customer_*`, `person_customers`, `newsletter_liste`) gelten noch eine
 Version lang; `newsletter_liste` heißt jetzt `campaign_list`.
 
-Schlüssel und Turnstile-Geheimnis der Website-Anbindung gehören zum Newsletter und werden unter „Einstellungen“ gepflegt.
+Der Schlüssel der Website-Anbindung gehört zum Newsletter und wird unter „Einstellungen“ gepflegt. Site Key und Secret Key
+von Cloudflare Turnstile gehören zum Formular und werden unter „Formulare“ am jeweiligen Formular eingetragen.
 
 ## Einwilligungsnachweis
 
@@ -146,7 +147,7 @@ Bilder und Browser-Test: `make protection-images`.
 
 Alles Weitere steht in der Datenbank und wird in der Verwaltung gepflegt: Farbe, Texte und Einwilligungsstand der
 Anmeldeseite, Absender und Postausgang, Adressen für Rückmeldung und Test-Mails, Proxys, Assistenten-Zugang,
-Foto-Quellen sowie Schlüssel und Turnstile-Geheimnis der Website-Anbindung. Die Texte erscheinen als reiner Text (kein HTML).
+Foto-Quellen, der Schlüssel der Website-Anbindung und je Formular Site Key und Secret Key von Turnstile. Die Texte erscheinen als reiner Text (kein HTML).
 Eine nicht gesetzte oder leere Variable ergibt den Standardwert.
 
 Fest sind Protokollstufe (`info`, Ausgabe nach stderr), Versuche je Empfänger (4), Abstand der Versanddurchläufe
@@ -218,7 +219,7 @@ und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /ap
   den Proxys.
 - **Turnstile:** Das Formular der Website zeigt das Turnstile-Widget; dessen Antwort geht als `turnstile` mit.
   Das Programm prüft sie mit dem Secret Key des Formulars (Feld `form` im Aufruf, Seite „Formulare“) und der Leser-IP bei
-  Cloudflare; ohne `form` mit dem früheren Turnstile-Geheimnis des Kunden. Nicht bestanden:
+  Cloudflare; ohne `form` mit dem früheren Secret Key des Kunden. Nicht bestanden:
   `422` mit `field: "turnstile"`; Turnstile nicht erreichbar: `503`, nichts gespeichert.
 - Danach wie `/api/subscribe`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail (abschaltbar, dann `"immediate": true` in der Antwort). Die früheren Namen (`/api/website/anmelden`, `interesse`, Kopfzeilen
   `X-Newsletter-Zeit`/`-Signatur`) gelten für schon eingebaute Bibliotheken weiter, mit den früheren Antworten.

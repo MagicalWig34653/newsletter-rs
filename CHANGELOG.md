@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Turnstile
+- README, Deploy-Anleitung und die Hilfe im Einrichtungsskript nennen Site Key und Secret Key wie Cloudflare und
+  verweisen auf das Formular statt auf die Einstellungen.
+
 ### Schutz vor Bots
 - Neue Seite „Schutz vor Bots“: je Eingang, wie er geschützt ist, was angenommen und warum abgewiesen wurde. Die Karte
   dazu in den Einstellungen entfällt.
