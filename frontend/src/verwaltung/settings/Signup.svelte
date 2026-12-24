@@ -95,5 +95,6 @@
     {/if}
   </section>
 
-  <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={reload} />
+  <!-- A box of its own: the card spans two columns where there are two. -->
+  <div><LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={reload} /></div>
 </div>

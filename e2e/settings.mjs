@@ -169,7 +169,14 @@ assert.match(message.HTML, /#1f6f54/i);
 assert.match(message.HTML, /Georgia/);
 assert.match(message.HTML, /nl-logo-dark/);
 const mailPage = await newPage();
-await mailPage.setContent(message.HTML.replace(/cid:[^"']+/g, ''));
+// The pictures travel inside the mail: put them back in for the picture of it.
+let html = message.HTML;
+for (const part of message.Inline) {
+  const bytes = Buffer.from(await (await fetch(`${MAILPIT_API}/api/v1/message/${message.ID}/part/${part.PartID}`)).arrayBuffer());
+  html = html.replaceAll(`cid:${part.ContentID}`, `data:${part.ContentType};base64,${bytes.toString('base64')}`);
+}
+assert.ok(message.Inline.length >= 2 && !html.includes('cid:'), 'both logos travel inside the mail');
+await mailPage.setContent(html);
 await images('mail', 'Die Bestätigungs-Mail trägt Farbe und Schrift des Newsletters.', mailPage);
 await mailPage.context().close();
 
@@ -188,9 +195,16 @@ await category('Aussehen der Verwaltung').click();
 await h1('Einstellungen');
 await p.getByLabel('Name der Verwaltung').fill('Praxis-Post');
 await p.getByRole('textbox', { name: 'Akzentfarbe' }).fill('#7a2e6b');
+const square = await newPage({ width: 192, height: 192 });
+await square.setContent('<body style="margin:0;background:#7a2e6b;color:#fff;font:bold 110px Arial;display:flex;height:192px;align-items:center;justify-content:center">P</body>');
+const symbol = { name: 'symbol.png', mimeType: 'image/png', buffer: await square.screenshot() };
+await square.context().close();
+await p.getByLabel('Logo', { exact: true }).setInputFiles(symbol);
+await p.getByLabel('Symbol (Tab und App auf dem Handy)').setInputFiles(symbol);
 await button('Speichern').click();
 await saved().waitFor();
 await p.waitForFunction(() => document.title.includes('Praxis-Post'));
+await p.locator('aside img[src^="/admin/branding/logo"]').first().waitFor();
 await images('admin-look', 'Name und Farbe der Verwaltung, links im Menü sofort sichtbar.');
 const visitor = await newPage();
 await visitor.goto(`${BASE}/admin`);
