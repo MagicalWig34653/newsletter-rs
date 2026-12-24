@@ -182,6 +182,9 @@ command -v docker >/dev/null || fail "docker fehlt"
 [ -r "$TEMPLATE" ] || fail "Vorlage $TEMPLATE fehlt (Projektordner ist der Checkout des Branches deploy)"
 [ "$RECONFIGURE" = 1 ] || [ ! -e "$ZIEL" ] ||
   fail "$ZIEL gibt es schon; nichts überschrieben. Neu einrichten: --reconfigure; einzelne Werte: deploy/swarm/settings.sh"
+if [ "$DRY$NO_DEPLOY" = 00 ] && [ -z "$TAG${ALT[NEWSLETTER_IMAGE_TAG]-}" ]; then
+  release_before_setup "${WERT[NEWSLETTER_RELEASE_CHANNEL]-${ALT[NEWSLETTER_RELEASE_CHANNEL]-}}"
+fi
 if [ "$(docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null || true)" = inactive ]; then
   if [ "$DRY" = 1 ]; then trocken "docker swarm init (kein Swarm aktiv)"
   elif [ "$SWARM_INIT" = 1 ] || { [ "$YES" = 0 ] && ui_yesno Swarm "Kein Swarm aktiv. 'docker swarm init' ausführen (dieser Rechner wird Manager)?" --defaultno; }; then
