@@ -192,7 +192,7 @@ await images('edit-paused');
 const section = p.getByRole('region', { name: 'Test und Fortsetzen' });
 // The text version moves into this column from 1280 px on and is built anew there. The pictures above just came back
 // from the phone width: typing before the move would go into the field that is about to disappear.
-await section.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Ab Montag ist geöffnet.');
+await p.getByRole('region', { name: 'Versand', exact: true }).getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Ab Montag ist geöffnet.');
 await button('Speichern').click();
 await message('Gespeichert. Vor dem Fortsetzen bitte eine neue Test-Mail schicken.');
 // Nothing of the column hides behind the code field and button that stay at its bottom edge (1280x800).
