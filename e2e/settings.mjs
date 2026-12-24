@@ -85,13 +85,14 @@ await h1('Einstellungen');
 for (const name of ['Branding', 'Anmeldung', 'Versand', 'Kontakt und Rechtliches', 'Zuweisen', 'Aussehen der Verwaltung']) await category(name).waitFor();
 await heading('Branding').waitFor();
 assert.equal(await p.getByLabel('Thema').count(), 0, 'signup fields shown under branding');
+await category('Branding').click();
 await images('branding-empty', 'So sieht „Branding“ aus, solange nichts Eigenes eingestellt ist.', p, heading('Branding'));
 await category('Versand').click();
 await h1('Einstellungen');
 await p.getByLabel('Bericht nach dem Versand an').waitFor();
 assert.equal(await p.getByLabel('Akzentfarbe').count(), 0, 'branding fields shown under sending');
 assert.equal(new URL(p.url()).pathname, '/admin/settings/sending');
-await images('sending', 'Links die Kategorie „Versand“, rechts nur ihre Einstellungen.');
+await images('sending', 'Die Kategorie „Versand“ zeigt nur ihre eigenen Einstellungen.');
 
 // Old anchors open the category that now holds the setting.
 for (const [anchor, path] of [['logo', 'branding'], ['contact', 'contact'], ['aendern', 'signup'], ['adressen', 'sending'], ['link-address', 'signup']]) {
@@ -106,10 +107,13 @@ await search.fill('impressum');
 await p.getByRole('link', { name: /Link zum Impressum/ }).click();
 await p.waitForURL('**/admin/settings/contact*');
 await p.getByLabel('Link zum Impressum').waitFor();
+await p.goto(`${BASE}/admin/settings`);
 await search.fill('gibtesnicht');
 await p.getByText('Keine Einstellung gefunden.').waitFor();
 await images('search-empty', 'Die Suche sagt, wenn es keine passende Einstellung gibt.', p, p.getByText('Keine Einstellung gefunden.'));
 await search.fill('');
+await category('Kontakt und Rechtliches').click();
+await p.getByLabel('Link zum Impressum').waitFor();
 
 // ---------------------------------------------------------------- Save per category, unsaved changes are named
 await p.getByLabel('Name oder Einrichtung', { exact: true }).fill('Beispielpraxis am Markt');
