@@ -638,6 +638,11 @@ pub async fn set_statistics_level(
     way: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    if by == Some(id) {
+        return Err(StoreError::State(
+            "Die eigenen Statistiken stellt jemand anderes für Sie um.".into(),
+        ));
+    }
     let (account, _, mut tx) = account_change(st, id, by).await?;
     sqlx::query("UPDATE users SET statistics_level = ? WHERE id = ?")
         .bind(level.key())

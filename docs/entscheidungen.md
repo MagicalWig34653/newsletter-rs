@@ -3942,12 +3942,17 @@ Vorarbeit ohne Oberfläche auf `brain/stats-level-52de217a`; nach `main` erst na
   Assistenten angelegte Personen starten mit „Einfach“ (Vorschlag der Karte), auf dem Server mit der Befehlszeile
   angelegte mit „Einfach und ausführlich“. **Grund:** Bestehende Personen behalten, was sie sehen; wer die
   Installation einrichtet, wird nicht beschnitten.
-- **Entscheidung:** Ausführlich sind die Reihen der Übersicht (alle drei Diagramme) sowie beim Schutz vor Bots die
-  einzelnen Tage und die Gründe. „Einfach“ behält Zahlen, Summen, Warnungen und den Stand je Weg. **Grund:** Die Karte
-  nennt „Verläufe, Gründe“ als ausführlich und wichtige Warnungen für beide.
+- **Entscheidung:** „Ausführlich“ sind, wie die Karte sagt, „Verläufe, Gründe, Websites, Formulare“: die Reihen der
+  Übersicht (alle drei Diagramme) und beim Schutz vor Bots die einzelnen Tage, die Gründe und die Aufteilung nach
+  Wegen und Formularen. „Einfach“ bekommt beim Schutz vor Bots nur: ob er läuft, angenommen und abgewiesen in
+  30 Tagen und die Warnung, dass ein Formular ohne Schutz läuft. Die Einstellungen der Seite (Schalter, erlaubte
+  Adressen, Statuszeile) bleiben, sie sind keine Statistik. **Grund:** Karte „Ziel“; wichtige Warnungen gelten für
+  beide (Abnahme f-53309c81, Befund 1).
+- **Offen:** Der Entwurf zur Karte verlangt bei „Einfach“ auch „Bitte prüfen“, wenn Anmeldungen von nicht erlaubten
+  Websites kamen. Das ist nicht gebaut; die Antwort sagt deshalb nicht „Sie müssen nichts tun“.
 - **Entscheidung:** Der Versandbericht (`bericht`, Versände) bleibt für beide gleich. **Grund:** Er sagt, welche
   Adressen nicht erreicht wurden und was zu tun ist. Offen für den Entwurf.
 - **Entscheidung:** Ändern darf die Stufe, wer auch den Namen der Person ändern darf; die eigene ändert niemand selbst.
 - **Offen für den Oberflächen-Auftrag:** Die heutigen Seiten kennen die Stufe noch nicht: Bei „Einfach“ zeigen die
-  Diagramm-Kacheln den Hinweis des Servers, „Schutz vor Bots“ ein leeres 30-Tage-Diagramm. Der Zweig darf deshalb nicht
+  Diagramm-Kacheln den Hinweis des Servers, „Schutz vor Bots“ keine Kacheln je Weg und ein leeres 30-Tage-Diagramm mit Nullen. Der Zweig darf deshalb nicht
   ohne die Oberfläche veröffentlicht werden.

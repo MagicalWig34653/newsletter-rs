@@ -3,6 +3,47 @@
 
 use super::*;
 
+/// Invented entries of today, written as the program counts them: 5 passed and 3 rejected with Turnstile, 2 from a
+/// form without protection.
+async fn invented_signup_numbers(app: &App) {
+    let now = chrono::Utc::now().timestamp_millis();
+    for (way, name, count) in [
+        ("turnstile", "passed", 5),
+        ("turnstile", "turnstile", 3),
+        ("unprotected", "passed", 2),
+    ] {
+        sqlx::query(
+            "INSERT INTO signup_guard_counts (resolution, time_ms, integration, name, count) \
+             VALUES ('day', ?, ?, ?, ?)",
+        )
+        .bind(now - now % 86_400_000)
+        .bind(format!("c1-{way}"))
+        .bind(name)
+        .bind(count)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    }
+}
+
+/// Simple: two totals and two yes/no facts; no split by way or form, no days, no reasons, no technical words.
+fn assert_simple_protection(data: &Value, text: Option<&str>) {
+    assert_eq!(data["ways"], json!([]), "{data}");
+    assert_eq!(
+        data["totals"],
+        json!({"passed": 7, "rejected": 3}),
+        "{data}"
+    );
+    assert_eq!(data["protected"], true, "{data}");
+    assert_eq!(data["unprotected_forms"], true, "{data}");
+    let Some(text) = text else { return };
+    assert_eq!(
+        text,
+        "Der Schutz vor automatischen Anmeldungen läuft. In den letzten 30 Tagen wurden 7 Anmeldungen \
+         angenommen und 3 abgewiesen.\nAchtung: Mindestens ein Formular läuft ohne Schutz."
+    );
+}
+
 fn days_of_ways(v: &Value) -> Vec<usize> {
     v["ways"]
         .as_array()
@@ -75,18 +116,21 @@ async fn detailed_statistics_only_for_people_with_that_level() {
         assert!(data.get("series").is_none(), "{data}");
     }
 
-    // Signup protection: state and totals, no days and no reasons.
+    // Signup protection: state and totals only, with rejections there to be hidden.
+    for (tool, args) in [
+        ("optin_way_save", json!({"name": "Footer"})),
+        (
+            "signup_protection_save",
+            json!({"enabled": true, "system": true, "form_hosts": ["www.example.test"]}),
+        ),
+    ] {
+        let (error, text, _) = app.tool(&chef_assistant, tool, args).await;
+        assert!(!error, "{text}");
+    }
+    invented_signup_numbers(&app).await;
     let (error, text, data) = app.tool(&assistant, "signup_protection", json!({})).await;
     assert!(!error, "{text}");
-    assert!(days_of_ways(&data).iter().all(|n| *n == 0), "{data}");
-    assert!(
-        data["ways"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|w| w["reasons"] == json!([])),
-        "{data}"
-    );
+    assert_simple_protection(&data, Some(&text));
 
     // The same on the server, without the assistant.
     let (status, answer) = app.v_get(&paula, "overview/series?range=12m").await;
@@ -94,7 +138,7 @@ async fn detailed_statistics_only_for_people_with_that_level() {
     assert!(!answer.to_string().contains("subscribers"), "{answer}");
     let (status, data) = app.v_get(&paula, "signup-protection").await;
     assert_eq!(status, 200, "{data}");
-    assert!(days_of_ways(&data).iter().all(|n| *n == 0), "{data}");
+    assert_simple_protection(&data, None);
     let (status, answer) = app.v_get(&paula, "overview").await;
     assert_eq!(status, 200, "warnings and numbers stay: {answer}");
 
@@ -140,9 +184,38 @@ async fn detailed_statistics_only_for_people_with_that_level() {
     assert!(data["series"]["subscribers"].is_array(), "{data}");
     let (_, _, data) = app.tool(&assistant, "signup_protection", json!({})).await;
     assert!(days_of_ways(&data).iter().all(|n| *n == 30), "{data}");
+    // The same numbers, split: the way with its reason and the form without protection.
+    let way = |key: &str| {
+        data["ways"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["way"] == key)
+            .unwrap_or_else(|| panic!("no way {key}: {data}"))
+            .clone()
+    };
+    assert_eq!(
+        way("turnstile")["reasons"],
+        json!([{"reason": "turnstile", "count": 3}])
+    );
+    assert_eq!(way("unprotected")["passed"], 2, "{data}");
     let (status, series) = app.v_get(&paula, "overview/series").await;
     assert_eq!(status, 200, "{series}");
     assert!(series["subscribers"].is_array(), "{series}");
+
+    // Not the own one either, also not for who manages all newsletters.
+    let (error, text, _) = app
+        .tool(
+            &chef_assistant,
+            "person_edit",
+            json!({"email": chef.email, "statistics_level": "simple"}),
+        )
+        .await;
+    assert!(error, "{text}");
+    assert_eq!(
+        text,
+        "Die eigenen Statistiken stellt jemand anderes für Sie um."
+    );
 
     // And back, on the server.
     let (status, answer) = app.v_post(&chef, &path, json!({"level": "simple"})).await;

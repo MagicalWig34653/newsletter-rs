@@ -1032,7 +1032,8 @@ impl Module {
     }
 
     /// Switches, the state of each way and its numbers of the last [`DAYS`] days, for the settings page and MCP.
-    /// With [`StatisticsLevel::Simple`] the days and reasons stay empty: state and totals only.
+    /// With [`StatisticsLevel::Simple`] there is no split by way or form (`ways` is empty): `totals`, whether
+    /// anything protects (`protected`) and whether a form runs without protection (`unprotected_forms`).
     pub async fn overview(
         self: &Arc<Self>,
         customer: u64,
@@ -1120,12 +1121,6 @@ impl Module {
                 &days,
             ));
         }
-        if level == StatisticsLevel::Simple {
-            for way in &mut ways {
-                way["days"] = json!([]);
-                way["reasons"] = json!([]);
-            }
-        }
         let levels: BTreeMap<&str, Sensitivity> = Way::ALL
             .iter()
             .map(|w| {
@@ -1133,7 +1128,7 @@ impl Module {
                 (w.key(), level.unwrap_or_default())
             })
             .collect();
-        Ok(json!({
+        let mut answer = json!({
             "enabled": switches.enabled,
             "system": switches.system,
             "domain": switches.domain,
@@ -1160,7 +1155,16 @@ impl Module {
             "own_turnstile_key": own_key.is_some_and(|k| !k.is_empty()),
             "ways": ways,
             "status_line": crate::status_line::overview(&self.st.fuer(customer)).await?,
-        }))
+        });
+        if level == StatisticsLevel::Simple {
+            let total =
+                |key: &str| -> u64 { ways.iter().filter_map(|way| way[key].as_u64()).sum() };
+            answer["totals"] = json!({"passed": total("passed"), "rejected": total("rejected")});
+            answer["protected"] = json!(ways.iter().any(|way| way["state"] == "on"));
+            answer["unprotected_forms"] = json!(uses("none"));
+            answer["ways"] = json!([]);
+        }
+        Ok(answer)
     }
 }
 
