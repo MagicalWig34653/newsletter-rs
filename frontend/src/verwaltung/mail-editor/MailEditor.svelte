@@ -513,8 +513,8 @@
               {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
               <p class="m-0 text-base text-[#374151]">{allowHtml ? 'Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.' : 'Ziehen Sie einen Baustein hierher.'}</p>
               <div class="flex flex-wrap justify-center gap-2">
-                <Button type="button" variant="outline" class="bg-white text-[#1f2937]" onclick={startWith}>Überschrift und Text</Button>
-                {#if allowHtml}<Button type="button" variant="outline" class="bg-white text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>{/if}
+                <Button type="button" variant="outline" class="border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]" onclick={startWith}>Überschrift und Text</Button>
+                {#if allowHtml}<Button type="button" variant="outline" class="border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>{/if}
               </div>
             </div>
           {:else}

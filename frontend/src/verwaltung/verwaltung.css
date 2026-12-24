@@ -129,6 +129,11 @@
     background: var(--paper);
     color: var(--ink);
   }
+  /* In the dark view paper is darker than the track: the chosen one is filled like a switch that is on. */
+  .dark .segmented > button[aria-pressed='true'] {
+    background: var(--on);
+    color: var(--desk);
+  }
   /* A link in the text: grey like the text, underlined. */
   .quiet-link {
     font-weight: 600;
