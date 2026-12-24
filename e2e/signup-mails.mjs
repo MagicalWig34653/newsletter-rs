@@ -257,7 +257,8 @@ const contactCard = p.getByRole('heading', { name: 'Kontaktdaten', exact: true }
 const saveSettings = p.getByRole('button', { name: 'Speichern', exact: true }).first();
 const field = (name) => p.getByLabel(name, { exact: true });
 await category('Branding');
-await p.locator('#logo-image').selectOption({ label: await p.locator('#logo-image option', { hasText: 'logo-beispiel' }).innerText() });
+await p.locator('#logo-image').getByRole('button', { name: 'Bild wählen' }).click();
+await p.getByTestId('media-picker').getByRole('button', { name: /logo-beispiel/ }).click();
 await saveSettings.click();
 await p.getByText('Gespeichert.').waitFor();
 await category('Kontakt und Rechtliches');
