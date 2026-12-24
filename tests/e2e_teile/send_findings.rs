@@ -164,7 +164,7 @@ async fn sf_refused_server_creation_and_spf_value_with_plus_all() {
     let dns = fake_net::dns_from(table.clone()).await.to_string();
     table.lock().unwrap().insert(
         "TXT spf.example.test".into(),
-        vec!["v=spf1 +all".to_string()],
+        vec!["v=spf1 +ALL".to_string()],
     );
     let app = start_with(None, None, &[("NEWSLETTER_DNS_SERVER", &dns)]).await;
     let chef = app.verwalter(&["Verwaltung"]).await;
@@ -216,7 +216,7 @@ async fn sf_refused_server_creation_and_spf_value_with_plus_all() {
         .unwrap();
     let value = spf["entry"]["value"].as_str().unwrap();
     assert!(
-        value.ends_with(" ~all") && !value.contains("+all"),
+        value.ends_with(" ~all") && !value.to_ascii_lowercase().contains("+all"),
         "{value}"
     );
 }

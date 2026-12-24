@@ -4,7 +4,7 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { setScreenshotColorScheme, mailJa, passkeyEinrichten } from '../scripts/browser-hilfen.mjs';
+import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, ADMIN_LINK, SYMBOL_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && ADMIN_LINK, 'environment incomplete');
@@ -50,16 +50,26 @@ const save = async () => {
   await p.getByRole('button', { name: 'Speichern', exact: true }).click();
   await p.getByText('Gespeichert.', { exact: true }).waitFor();
 };
+/** What a person checks on each picture. */
+const CAPTIONS = {
+  'settings-neutral': 'ohne eigenes Bild. Hier prüfen: Unter „Symbol“ steht, was ohne eigenes Bild erscheint.',
+  'settings-error': 'falsche Datei gewählt. Hier prüfen: Die Meldung in der Bildauswahl nennt die erlaubten Formate.',
+  'settings-own': 'Bild gewählt. Hier prüfen: Das neue Symbol steht im Feld „Symbol“, unten „Gespeichert“.',
+};
 async function images(name) {
-  for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
+  for (const [device, viewport, label] of [['desktop', DESKTOP, 'Rechner'], ['tablet', TABLET, 'Tablet'], ['phone', PHONE, 'Handy']]) {
     await p.setViewportSize({ ...viewport, height: 1100 });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     if (!IMAGES) continue;
-    for (const mode of ['light', 'dark']) {
+    for (const [mode, scheme] of [['light', 'hell'], ['dark', 'dunkel']]) {
       await setScreenshotColorScheme(p, mode);
-      // In the middle, so that the sticky header does not cover the heading.
+      // The whole window, so the picture shows on which page the card is.
       await card().evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      await card().screenshot({ path: `${IMAGES}/${name}-${device}-${mode}.png` });
+      // Both previews loaded: until then the home screen one still shows the old symbol.
+      await card().locator('img').evaluateAll((imgs) => Promise.all(imgs.map((i) => i.decode())));
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, {
+        voll: false, handy: device === 'phone', caption: `Seite „Einstellungen“ → „Branding“ (${label}, ${scheme}), ${CAPTIONS[name]}`,
+      });
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });

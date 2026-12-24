@@ -3887,6 +3887,25 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Migration 0090 übernimmt nur eigene Texte; die alten Spalten bleiben. **Grund:** Rückweg auf die
   Vorversion.
 
+## 2026-12-24 – Entfernte Personen bleiben entfernt, „+all“ in jeder Schreibweise (Karten 5B6CE6C3, 64499A35, 74B184FD, 46338C0F)
+
+- **Befund:** Die Fehler der vier Karten waren mit den Karten 250EDFA8 und 01B89E03 behoben. Zwei Reste blieben:
+  Wer die letzte Rolle über eine Gruppe verliert (auch durch Löschen der Gruppe) oder alle Newsletter verwaltet und aus
+  dem einzigen entfernt wird, stand nach dem nächsten Start wieder beim ersten. Ein „+ALL“ in Großschreibung zeigte grün.
+- **Entscheidung:** `users.placed` (Migration 0092) merkt, wer schon einmal Zugang hatte oder von dieser Fassung
+  angelegt wurde. Nur Zeilen mit 0 (ein Abbild vor der Kundentrennung schreibt die Spalte nicht) kommen beim Start zum
+  ersten Newsletter. **Grund:** Die Annahme vom 16.12. („ohne Zeile ist nur, wer aus einem Rückweg stammt“) stimmt seit
+  den Gruppen nicht mehr. **Verworfen:** aus dem Protokoll schließen (wird nach der Aufbewahrungsfrist gelöscht) oder
+  nur bei genau einem Newsletter nachziehen (ändert den Rückweg).
+
+## 2026-12-24 – Sofort-Speichern am Symbol und Vorauswahl des Schutzes (Nacharbeit Karte F687B460)
+
+- **Entscheidung:** Die Karte „Symbol“ (jetzt unter „Branding“) speichert weiter beim Wählen und sagt das selbst.
+  **Grund:** Abnahme f-be3ef5f8, Befund 3: Nichts zeigte, dass sie ohne „Speichern“ speichert.
+- **Entscheidung:** Die Seite „Formulare“ lädt den Stand des Bot-Schutzes zusammen mit den Formularen; erst danach gibt
+  es „Neues Formular“. **Grund:** Wer sofort klickte, bekam „Kein Bot-Schutz“ statt „Torwache“ vorausgewählt (roter
+  CI-Lauf 51549886386).
+
 ## 2026-12-24 – Einstellungen: Nachbesserung nach der Abnahme (Karte 792E646C)
 
 - **Entscheidung:** Das Symbol ist ein Feld im Branding (nach den Logos) und wird mit „Speichern“ gespeichert; die
@@ -3897,3 +3916,5 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   und speichert nichts. **Grund:** Sie soll zeigen, was die Leser sehen, ohne die Seite ein zweites Mal nachzubauen.
 - **Entscheidung:** Die Adresse in E-Mails klappt in der Karte „Eigene Website und Adresse“ mit „Ändern“ auf.
   **Grund:** ein Speichern je Kategorie und nur ein hervorgehobener Knopf.
+- Damit ist die Zeile „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) überholt: Das Symbol speichert nicht
+  mehr sofort, der Hinweis darauf entfällt.
