@@ -336,6 +336,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(signup_protection).post(signup_protection_save),
         )
         .route(
+            "/admin/api/signup-protection/rejections",
+            get(signup_protection_rejections),
+        )
+        .route(
             "/admin/api/signup-protection/status-line",
             post(status_line_save),
         )
@@ -5440,6 +5444,41 @@ async fn signup_protection(State(a): St, h: HeaderMap) -> Response {
     };
     match module.overview(s.mandant, (a.o.clock)()).await {
         Ok(v) => ok(v),
+        Err(e) => store_fehler("Anmeldeschutz lesen", e),
+    }
+}
+
+#[derive(Deserialize)]
+struct RejectionsQuery {
+    reason: String,
+    /// One way only (`system`, `domain`, `forms`, `turnstile`).
+    way: Option<String>,
+}
+
+/// Where the rejections of one reason happened: website, form and step (card 3D2D4F65).
+async fn signup_protection_rejections(
+    State(a): St,
+    h: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<RejectionsQuery>,
+) -> Response {
+    let s = tor!(a, h, false, Some("einstellungen.lesen"));
+    if !crate::signup_guard::is_reason(&q.reason) {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Diesen Grund gibt es nicht.",
+        );
+    }
+    let module = match crate::signup_guard::Module::of(&a.o.store, &a.o.public_url).await {
+        Ok(m) => m,
+        Err(e) => return store_fehler("Anmeldeschutz lesen", e),
+    };
+    match module
+        .rejections(s.mandant, q.way.as_deref(), (a.o.clock)())
+        .await
+    {
+        Ok(mut reasons) => ok(reasons
+            .remove(&q.reason)
+            .unwrap_or_else(|| json!({"total": 0, "sites": []}))),
         Err(e) => store_fehler("Anmeldeschutz lesen", e),
     }
 }

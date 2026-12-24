@@ -215,7 +215,7 @@ await mail.click();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Code für „Fußzeile“').waitFor();
 const protectedCode = await editor.getByLabel('Code für die Website').inputValue();
-assert.match(protectedCode, /<div class="nl-check" data-sitekey="[^"]+" data-action="signup" style="[^"]+"><\/div>/, 'the widget of the protection');
+assert.match(protectedCode, /<div class="nl-check" data-sitekey="[^"]+" data-form="[^"]+" data-action="signup" style="[^"]+"><\/div>/, 'the widget of the protection');
 // No data-status of our own: the newsletter's setting decides, an own attribute of the website wins (card 4E74AE45).
 assert.doesNotMatch(protectedCode, /data-status/);
 assert.ok(protectedCode.includes(`${BASE}/protection/api.js`), 'the script of the protection');

@@ -56,6 +56,7 @@ pub mod signature_check;
 pub mod signup_guard;
 pub mod signup_lists;
 pub mod signup_mails;
+pub mod signup_rejections;
 pub mod spam_check;
 pub mod sperre;
 pub mod status_line;

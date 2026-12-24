@@ -713,7 +713,9 @@ async fn jede_route_genau_ein_recht() {
     let mut eingeordnet = BTreeSet::new();
     let mit_recht = routen.iter().map(|r| (r.0, r.1));
     for (m, p) in mit_recht.chain([OEFFENTLICH, ANGEMELDET, SUPERADMIN].concat()) {
-        assert!(eingeordnet.insert((m, p.to_string())), "{m} {p} doppelt");
+        // The matrix may call a route with a query string; the route is the path.
+        let path = p.split('?').next().unwrap_or(p);
+        assert!(eingeordnet.insert((m, path.to_string())), "{m} {p} doppelt");
     }
     let im_programm = routen_im_quelltext();
     let fehlt: Vec<_> = im_programm.difference(&eingeordnet).collect();
@@ -4738,7 +4740,12 @@ async fn signup_protection_breaks_rejections_down_by_website_form_and_step() {
     let sent = e
         .post_from(foreign, &format!("/api/ways/{public}"), &entry)
         .await;
-    assert_eq!(sent.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", sent.body);
+    assert_eq!(
+        sent.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        sent.body
+    );
 
     let rejections = |reason: &str| format!("{path}/rejections?reason={reason}");
     let shown = e.get(Some(&w), &rejections("bad_origin")).await.json();
@@ -4789,7 +4796,10 @@ async fn signup_protection_breaks_rejections_down_by_website_form_and_step() {
 
     // Only for one entry.
     let other = e
-        .get(Some(&w), &format!("{}&way=system", rejections("bad_origin")))
+        .get(
+            Some(&w),
+            &format!("{}&way=system", rejections("bad_origin")),
+        )
         .await
         .json();
     assert_eq!(other["total"], 0, "{other}");
@@ -4839,9 +4849,7 @@ async fn signup_protection_keeps_at_most_twenty_websites_a_day() {
     )
     .await
     .ok();
-    let ask = |way: &str| {
-        json!({"sitekey": format!("c{}-{way}", e.st.mandant()), "action": "signup", "form": "made-up"})
-    };
+    let ask = |way: &str| json!({"sitekey": format!("c{}-{way}", e.st.mandant()), "action": "signup", "form": "made-up"});
     for n in 0..25 {
         let way = if n < 15 { "forms" } else { "system" };
         let origin = format!("https://site{n:02}.example.test");

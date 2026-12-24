@@ -591,6 +591,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "signup_mail_read".to_string(),
             "signup_mails".to_string(),
             "signup_protection".to_string(),
+            "signup_protection_rejections".to_string(),
             "tags".to_string(),
             "template_list".to_string()
         ]

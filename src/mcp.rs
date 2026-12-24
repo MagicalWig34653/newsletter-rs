@@ -190,6 +190,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_settings"
         | "admin_appearance"
         | "signup_protection"
+        | "signup_protection_rejections"
         | "roles"
         | "interessenten"
         | "optin_ways"
@@ -296,9 +297,10 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "draft_versions" | "template_list" => Some("versand.lesen"),
         "contacts" | "contact" | "overview" | "tags" | "groups" | "interessenten"
         | "optin_ways" => Some("kontakte.lesen"),
-        "newsletter_link_check" | "newsletter_settings" | "signup_protection" => {
-            Some("einstellungen.lesen")
-        }
+        "newsletter_link_check"
+        | "newsletter_settings"
+        | "signup_protection"
+        | "signup_protection_rejections" => Some("einstellungen.lesen"),
         "entwurf_speichern"
         | "draft_text_replace"
         | "test_mail_senden"
@@ -834,6 +836,7 @@ impl Server {
             "newsletter_settings" => s.newsletter_settings().await,
             "newsletter_settings_save" => s.newsletter_settings_save(args, user).await,
             "signup_protection" => s.signup_protection().await,
+            "signup_protection_rejections" => s.signup_protection_rejections(args).await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
             "status_line_save" => s.status_line_save(args, user).await,
             "roles" => s.roles().await,
