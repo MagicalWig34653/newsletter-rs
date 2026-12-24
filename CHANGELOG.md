@@ -9,6 +9,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Der „Hinweis-Kasten“ ist auf den Seiten für Leser jetzt ein Kasten mit farbigem Rand, wie im Editor.
 - Fehlt beim Anmeldeformular ein Pflichttext, steht die Meldung in richtigem Deutsch direkt am markierten Feld.
 
+### Fehler behoben: entfernte Personen und SPF-Eintrag
+- Wer den letzten Zugang verliert (Gruppenrolle entzogen, Gruppe gelöscht, oder aus dem einzigen Newsletter entfernt),
+  erscheint nach einem Neustart nicht mehr beim ersten Newsletter. Wer dort schon wieder aufgetaucht ist, bleibt dort.
+- Ein SPF-Eintrag mit „+ALL“ in Großschreibung gilt nicht mehr als in Ordnung; der Wert zum Kopieren ersetzt ihn.
+
 ### Einstellungen in Kategorien und eigenes Branding
 - „Einstellungen“ ist in Kategorien gegliedert: Branding, Anmeldung, Versand, Kontakt und Rechtliches, Zuweisen. Links
   die Liste, rechts nur die gewählte; auf dem Handy eine Liste mit Unterseiten. Ein Suchfeld findet jede Einstellung,
