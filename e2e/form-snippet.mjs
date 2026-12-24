@@ -623,7 +623,7 @@ for (const [label, own, turnstile] of [
   await email(page).click();
   await page.locator('.nl-status').filter({ hasText: 'Sicherheitsprüfung abgeschlossen.' }).waitFor({ timeout: 40000 });
   await page.context().close();
-  assistant('status_line_save', { value: 'default' });
+  assistant('status_line_save', { value: 'hidden' });
 }
 
 // Old code and the script line on one page: the old forms stay with their own script, nothing is sent twice.

@@ -1446,11 +1446,6 @@ async fn form_script(headers: HeaderMap) -> Response {
     r
 }
 
-/// End of the served protection script: whose `window.turnstile` is from here on.
-const RELEASE_TURNSTILE_NAME: &str = r#"if (before) window.turnstile = before;
-else if (document.querySelector('.nl-turnstile, script[src^="https://challenges.cloudflare.com/turnstile/"]')) delete window.turnstile;
-"#;
-
 async fn protection_script() -> Response {
     // The core's widget offers `window.turnstile`; the embed code of forms reads the same object under our own name.
     static SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -1463,7 +1458,7 @@ async fn protection_script() -> Response {
             verification::WIDGET,
             crate::signup_guard::SCRIPT_GLOBAL,
             include_str!("status_line.js"),
-            RELEASE_TURNSTILE_NAME
+            include_str!("turnstile_name.js")
         )
     });
     let mut r = (
