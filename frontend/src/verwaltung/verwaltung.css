@@ -829,4 +829,16 @@ html:has(.mail-editor:not(.editor-fullscreen)) {
     position: absolute;
     inset: -0.75rem -0.5rem;
   }
+  /* Back links keep their line height too, the finger gets 44 px. */
+  .app-main a:has(> svg.lucide-arrow-left) {
+    position: relative;
+  }
+  .app-main a:has(> svg.lucide-arrow-left)::after {
+    content: '';
+    position: absolute;
+    inset: -0.75rem -0.5rem;
+  }
+  .app-main summary {
+    padding-block: 0.75rem;
+  }
 }
