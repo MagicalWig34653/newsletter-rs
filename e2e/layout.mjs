@@ -310,16 +310,34 @@ if (RELEASE_IMAGES) {
       await page.getByRole('dialog').waitFor();
       await quiet(page);
     }],
+    [true, 'forms-code-developer', async (page) => {
+      await dialog('forms', { name: /^Einbau und Test für/ })(page);
+      await page.getByRole('dialog').getByText('Für die Webentwicklung', { exact: true }).click();
+      await page.getByRole('dialog').getByText('Für die Webentwicklung', { exact: true }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await quiet(page);
+    }],
+    // The menu of phone and tablet; a laptop has the side bar in every picture.
+    [true, 'menu', async (page) => {
+      await open('')(page);
+      await page.getByRole('button', { name: 'Menü: Navigation öffnen' }).click();
+      await quiet(page);
+    }],
+    // A load that fails: every list and the look of the administration say so and offer a retry.
+    ...['', 'recipients', 'tags', 'forms', 'drafts', 'campaigns', 'media', 'templates', 'senders', 'mail-servers', 'people', 'audit-log', 'settings/admin-appearance'].map((path) => [true, `failed-${path.split('/').at(-1) || 'overview'}`, async (page) => {
+      await page.route(/\/admin\/api\/(?!session)/, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"Das hat nicht geklappt. Bitte später noch einmal versuchen."}' }));
+      await page.goto(`${BASE}/admin/${path}`);
+      await page.getByRole('button', { name: 'Erneut versuchen' }).first().waitFor();
+      await quiet(page);
+    }]),
     [false, 'forgot-password', atHeading(`${BASE}/admin`, (page) => page.getByRole('button', { name: /Link per E-Mail anfordern/ }).click())],
     [false, 'setup', atHeading(invite, (page) => page.getByRole('heading', { name: /Willkommen/ }).waitFor())],
     [false, 'setup-password', atHeading(invite, (page) => page.getByRole('button', { name: /^Passwort/ }).click())],
     [false, 'connect-assistant', atHeading(connect)],
   ];
   for (const [device, options] of Object.entries(DEVICES)) {
-    for (const [signedIn, name, reach] of STATES) {
-      // A dialog scrolls inside itself, so the phone window is tall enough to show it whole.
-      const viewport = device === 'phone' ? { width: 390, height: 1300 } : options.viewport;
-      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, viewport, ...(signedIn ? { storageState: login } : {}) });
+    for (const [signedIn, name, reach] of STATES.filter(([, state]) => state !== 'menu' || device !== 'laptop')) {
+      // The window of the device, not a taller one: the picture shows whether the buttons of a dialog are in reach.
+      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, ...(signedIn ? { storageState: login } : {}) });
       const page = await context.newPage();
       page.on('pageerror', (e) => errors.push(String(e)));
       await reach(page);
