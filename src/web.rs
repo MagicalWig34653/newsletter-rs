@@ -1451,7 +1451,7 @@ async fn protection_script() -> Response {
     static SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         // The core's widget runs inside the console output's wrapper, which hands it its own `fetch` and `Worker`.
         // The name `window.turnstile` is only borrowed: the two wrappers and older embed codes read it. A page with
-        // Turnstile forms gets it back, so those forms load and use Cloudflare's widget (card 656D40E8).
+        // Turnstile forms gets it back after a moment, so those forms load and use Cloudflare's widget (card 656D40E8).
         format!(
             "((before) => {{\n{}(function (fetch, Worker) {{\n{}\n}});\n{} = window.turnstile;\n{}\n{}}})(window.turnstile);\n",
             include_str!("debug_console.js"),

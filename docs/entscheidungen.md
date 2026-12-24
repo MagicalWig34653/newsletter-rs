@@ -3957,9 +3957,16 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 
 ## 2026-12-24 – Turnstile und eigene Prüfung auf einer Seite (Karte 656D40E8, Abnahme)
 
-- **Entscheidung:** Das Schutz-Skript behält den Namen `window.turnstile` nur, wenn die Seite weder ein
-  Turnstile-Formular noch Cloudflares Skript hat; das Server-Skript nimmt nie den eigenen Schutz als Turnstile.
-  **Grund:** sonst schickte das Turnstile-Formular die Antwort der falschen Prüfung. Ältere Schnipsel (v0.18–v0.21)
-  lesen den Namen noch, deshalb bleibt er ohne Turnstile auf der Seite erhalten.
+- **Entscheidung:** Ohne Turnstile-Formular und ohne Cloudflares Skript behält das Schutz-Skript den Namen
+  `window.turnstile`. Mit Turnstile auf der Seite verleiht es ihn für 200 ms und entfernt dann sein `<script>`-Element;
+  das Server-Skript nimmt nie den eigenen Schutz als Turnstile. **Grund:** Turnstile-Formulare brauchen den Namen
+  frei, sonst schicken sie die Antwort der falschen Prüfung. Schnipsel mit eigenem Schutz von vor dem 21.12. (bis
+  v0.21) lesen ihn direkt nach dem Laden des Skripts (oder alle 50 ms, während es lädt); ein später benutzter lädt
+  das Skript selbst noch einmal und bekommt den Namen wieder. Test mit der Ausgabe des damaligen Generators
+  (`e2e/fixtures/old-check-embed.html`).
+- **Grenze:** Benutzt ein Leser auf derselben Seite zuerst das Turnstile-Formular und danach einen Schnipsel von vor
+  dem 21.12., bekommt dieser Cloudflares Prüfung und meldet nicht an; erst neu laden und ihn zuerst benutzen hilft.
+  Zwischen zwei alten Schnipseln war das schon vor dieser Änderung so (beide teilen `window.nlCheck`); der Server
+  kann es nicht beheben, weil der alte Schnipsel dann gar kein Skript mehr abruft. Abhilfe: Schnipsel neu kopieren.
 - **Entscheidung:** „Statuszeile zeigen“ findet das Formular auch über `action`. **Grund:** der kurze Schnipsel hat
   keine `id`.
