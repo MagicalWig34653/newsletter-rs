@@ -640,6 +640,7 @@ await bilder(p, 'forms-turnstile-error');
 await protectionChoice(/^(Ohne|Kein)/).check();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText(`Code für „${domainName}“`).waitFor();
+await editor.getByText('Für die Webentwicklung', { exact: true }).click();
 await editor.getByText(/innerhalb von <body>/).waitFor();
 const code = await editor.getByLabel('Code für die Website').inputValue();
 assert.ok(code.includes(`${BASE}/api/ways/`));
