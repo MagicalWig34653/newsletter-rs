@@ -49,6 +49,10 @@ pub struct Mandant {
     pub contact_website: Option<String>,
     /// The medium shown as logo in system mails and reader pages.
     pub logo_media_id: Option<u64>,
+    /// Own title, description and image of the link preview (see [`crate::link_preview`]).
+    pub share_title: Option<String>,
+    pub share_description: Option<String>,
+    pub share_media_id: Option<u64>,
     /// Deactivated since then (see [`crate::customer_lifecycle`]).
     pub archived_at: Option<chrono::NaiveDateTime>,
     pub archived_by: Option<String>,
@@ -60,6 +64,7 @@ macro_rules! select_mandant {
             "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
             "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, signup_page, ",
             "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, ",
+            "share_title, share_description, share_media_id, ",
             "archived_at, archived_by FROM mandanten ",
             $rest
         )
@@ -184,6 +189,10 @@ pub struct Angaben {
     pub contact_website: Option<String>,
     /// Id of a medium; empty removes the logo.
     pub logo_media_id: Option<String>,
+    /// Link preview; empty goes back to name and logo.
+    pub share_title: Option<String>,
+    pub share_description: Option<String>,
+    pub share_media_id: Option<String>,
 }
 
 /// Contact details of a newsletter as readers see them; only what is filled in.
@@ -250,6 +259,31 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
         *v = v.trim().to_string();
         if !v.is_empty() && v.parse::<u64>().is_err() {
             return Err("Logo: bitte ein Bild aus „Medien“ wählen.".into());
+        }
+    }
+    for (value, label, max) in [
+        (
+            &mut a.share_title,
+            "Titel der Link-Vorschau",
+            crate::link_preview::MAX_TITLE,
+        ),
+        (
+            &mut a.share_description,
+            "Beschreibung der Link-Vorschau",
+            crate::link_preview::MAX_DESCRIPTION,
+        ),
+    ] {
+        if let Some(v) = value {
+            *v = v.split_whitespace().collect::<Vec<_>>().join(" ");
+            if v.chars().count() > max {
+                return Err(format!("{label}: höchstens {max} Zeichen."));
+            }
+        }
+    }
+    if let Some(v) = &mut a.share_media_id {
+        *v = v.trim().to_string();
+        if !v.is_empty() && v.parse::<u64>().is_err() {
+            return Err("Bild der Link-Vorschau: bitte ein Bild aus „Medien“ wählen.".into());
         }
     }
     Ok(())
@@ -718,7 +752,7 @@ pub async fn angaben_setzen_via(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 17] = [
+    let spalten: [(&str, &str, Option<String>); 20] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
         ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
         ("einleitung", "Einleitung", a.einleitung.clone()),
@@ -756,9 +790,26 @@ pub async fn angaben_setzen_via(
             a.contact_website.clone(),
         ),
         ("logo_media_id", "Logo", a.logo_media_id.clone()),
+        ("share_title", "Link-Vorschau: Titel", a.share_title.clone()),
+        (
+            "share_description",
+            "Link-Vorschau: Beschreibung",
+            a.share_description.clone(),
+        ),
+        (
+            "share_media_id",
+            "Link-Vorschau: Bild",
+            a.share_media_id.clone(),
+        ),
     ];
-    // Only an image of this newsletter's own "Medien".
-    if let Some(id) = a.logo_media_id.as_deref().filter(|v| !v.is_empty()) {
+    // Only images of this newsletter's own "Medien".
+    for (id, label) in [
+        (a.logo_media_id.as_deref(), "Logo"),
+        (a.share_media_id.as_deref(), "Bild der Link-Vorschau"),
+    ] {
+        let Some(id) = id.filter(|v| !v.is_empty()) else {
+            continue;
+        };
         let own: Option<u64> =
             sqlx::query_scalar("SELECT id FROM media WHERE id = ? AND customer_id = ?")
                 .bind(id)
@@ -766,9 +817,9 @@ pub async fn angaben_setzen_via(
                 .fetch_optional(st.pool())
                 .await?;
         if own.is_none() {
-            return Err(StoreError::State(
-                "Logo: Dieses Bild gibt es unter „Medien“ nicht.".into(),
-            ));
+            return Err(StoreError::State(format!(
+                "{label}: Dieses Bild gibt es unter „Medien“ nicht."
+            )));
         }
     }
     let mut tx = st.pool().begin().await?;

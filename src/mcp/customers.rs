@@ -296,6 +296,17 @@ impl Server {
             "contact_email": k.contact_email,
             "contact_website": k.contact_website,
             "logo_media_id": k.logo_media_id,
+            "share_title": k.share_title,
+            "share_description": k.share_description,
+            "share_media_id": k.share_media_id,
+            "link_preview": crate::link_preview::of(
+                &self.store,
+                &k,
+                &self.settings.public_url,
+                &crate::web::sender_name(&self.store, k.id).await,
+                false,
+            )
+            .await,
             "feedback_to": k.rueckmeldung_an,
             "test_addresses": k.pruefadressen,
             "confirmation_mail": confirmation_mail,
@@ -333,6 +344,12 @@ impl Server {
                 .as_u64()
                 .map(|id| id.to_string())
                 .or_else(|| field("logo_media_id")),
+            share_title: field("share_title"),
+            share_description: field("share_description"),
+            share_media_id: a["share_media_id"]
+                .as_u64()
+                .map(|id| id.to_string())
+                .or_else(|| field("share_media_id")),
             rueckmeldung_an: field("feedback_to"),
             pruefadressen: field("test_addresses"),
             bestaetigungsmail: a["confirmation_mail"].as_bool(),
@@ -661,7 +678,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "code": string("Code aus der E-Mail an die Person")}, "required": ["newsletter"]},
             "annotations": writes(true)}),
         json!({"name": "newsletter_settings", "title": "Einstellungen eines Newsletters ansehen",
-            "description": "Ob die Anmeldeseite an ist, Farbe, Texte der Anmeldeseite, rechtliche Links, Kontaktdaten, Logo, Rückmeldungen, Prüfadressen und die Adresse in E-Mails.",
+            "description": "Ob die Anmeldeseite an ist, Farbe, Texte der Anmeldeseite, rechtliche Links, Kontaktdaten, Logo, Link-Vorschau, Rückmeldungen, Prüfadressen und die Adresse in E-Mails.",
             "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": reads}),
         json!({"name": "newsletter_settings_save", "title": "Einstellungen eines Newsletters ändern",
@@ -685,6 +702,9 @@ pub(super) fn tools() -> Vec<Value> {
                 "contact_email": string("Kontaktdaten: E-Mail"),
                 "contact_website": string("Kontaktdaten: Website mit https://"),
                 "logo_media_id": string("Logo der Systemmails und Leserseiten: Nummer eines Bildes aus den Medien; leer entfernt es"),
+                "share_title": string("Titel der Link-Vorschau (Messenger, soziale Netze), bis 100 Zeichen; leer: Name des Newsletters"),
+                "share_description": string("Beschreibung der Link-Vorschau, bis 200 Zeichen; leer: keine"),
+                "share_media_id": string("Bild der Link-Vorschau: Nummer eines Bildes aus den Medien, am besten 1200×630; leer: das Logo"),
                 "feedback_to": string("Adressen für Rückmeldungen, durch Komma getrennt"),
                 "test_addresses": string("Prüfadressen für Test-Mails, durch Komma getrennt"),
                 "confirmation_mail": {"type": "boolean", "description": "false: Anmeldungen gelten ohne Bestätigungs-Mail"},

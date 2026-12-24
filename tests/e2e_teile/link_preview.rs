@@ -41,8 +41,7 @@ async fn page(app: &App, host: Option<&str>, path: &str) -> String {
 /// The `content` of the meta tag with this `property` or `name`, as written into the page.
 fn meta<'a>(html: &'a str, key: &str) -> Option<&'a str> {
     let tag = html.split("<meta ").find(|t| {
-        t.starts_with(&format!("property=\"{key}\""))
-            || t.starts_with(&format!("name=\"{key}\""))
+        t.starts_with(&format!("property=\"{key}\"")) || t.starts_with(&format!("name=\"{key}\""))
     })?;
     tag.split_once("content=\"")?.1.split('"').next()
 }
@@ -93,7 +92,7 @@ async fn link_preview_on_public_and_personal_pages() {
     let html = page(&app, Some(HOST), "/subscribe").await;
     let image = meta(&html, "og:image").unwrap_or_else(|| panic!("{html}"));
     assert!(
-        image.starts_with(&format!("https://{HOST}/media/")) && image.ends_with("/logo.png"),
+        image.starts_with(&format!("https://{HOST}/media/")) && image.ends_with("/logo.jpg"),
         "{image}"
     );
     assert_eq!(meta(&html, "twitter:card"), Some("summary"), "{html}");
@@ -130,7 +129,7 @@ async fn link_preview_on_public_and_personal_pages() {
         "{html}"
     );
     assert!(
-        meta(&html, "og:image").unwrap().ends_with("/vorschau.png"),
+        meta(&html, "og:image").unwrap().ends_with("/vorschau.jpg"),
         "{html}"
     );
     assert_eq!(
@@ -171,7 +170,7 @@ async fn link_preview_on_public_and_personal_pages() {
             assert_eq!(meta(&html, "og:description"), None, "{html}");
             assert_eq!(meta(&html, "og:url"), None, "{html}");
             assert!(
-                meta(&html, "og:image").unwrap().ends_with("/logo.png"),
+                meta(&html, "og:image").unwrap().ends_with("/logo.jpg"),
                 "{html}"
             );
             assert!(!html.contains(token) && !html.contains(mail), "{html}");
