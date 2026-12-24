@@ -12,6 +12,7 @@
   import Laden from '../Laden.svelte';
   import MailSchalter from '../MailSchalter.svelte';
   import Meldung from '../Meldung.svelte';
+  import SymbolCard from '../SymbolCard.svelte';
 
   type Eigene = Record<
     'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'logo_media_id' | 'share_title' | 'share_description' | 'share_media_id' | 'rueckmeldung_an' | 'pruefadressen',
@@ -47,7 +48,9 @@
     };
     link_address: LinkAddress;
     /** Nur mit dem Recht, sie zu ändern. */
-    eigene?: Eigene;
+    eigene?: Eigene & { symbol_media_id: number | null };
+    /** Path the reader pages live below (`/c/<key>`, empty for the first newsletter). */
+    symbol_prefix: string;
     logo_choices?: { id: number; name: string; width: number; src: string }[];
     link_preview: LinkPreview;
   };
@@ -65,6 +68,7 @@
   // Werte einer frischen Einrichtung (nur Name als Absender, Bericht aus, Website nicht angebunden), damit die Zeilen
   // so umbrechen wie später im Inhalt.
   const BEISPIEL: Daten = {
+    symbol_prefix: '',
     absender: 'Beispielpraxis',
     einwilligung_version: '2026-12',
     consent_text: 'Ich möchte den Newsletter von Beispielpraxis per E-Mail erhalten. Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.',
@@ -393,6 +397,7 @@
         <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Logo, Link-Vorschau, Kontaktdaten, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
       </form>
     {/if}
+    <SymbolCard value={String(d.eigene?.symbol_media_id ?? '')} choices={d.logo_choices ?? []} editable={!!d.eigene} prefix={d.symbol_prefix} saved={() => laden(true)} />
     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
     {#if app.darf('superadmin')}
       <section class="grid content-start gap-3 rounded-xl border p-5 lg:col-span-2" aria-labelledby="zuweisen">

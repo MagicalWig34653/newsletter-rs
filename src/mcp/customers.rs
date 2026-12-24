@@ -296,6 +296,7 @@ impl Server {
             "contact_email": k.contact_email,
             "contact_website": k.contact_website,
             "logo_media_id": k.logo_media_id,
+            "symbol_media_id": k.symbol_media_id,
             "share_title": k.share_title,
             "share_description": k.share_description,
             "share_media_id": k.share_media_id,
@@ -344,6 +345,10 @@ impl Server {
                 .as_u64()
                 .map(|id| id.to_string())
                 .or_else(|| field("logo_media_id")),
+            symbol_media_id: a["symbol_media_id"]
+                .as_u64()
+                .map(|id| id.to_string())
+                .or_else(|| field("symbol_media_id")),
             share_title: field("share_title"),
             share_description: field("share_description"),
             share_media_id: a["share_media_id"]
@@ -714,6 +719,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "contact_email": string("Kontaktdaten: E-Mail"),
                 "contact_website": string("Kontaktdaten: Website mit https://"),
                 "logo_media_id": string("Logo der Systemmails und Leserseiten: Nummer eines Bildes aus den Medien; leer entfernt es"),
+                "symbol_media_id": string("Symbol der Leserseiten (Browser-Tab, Home-Bildschirm): Nummer eines möglichst quadratischen Bildes aus den Medien (hochladen mit media_upload); leer zeigt den Anfangsbuchstaben auf der Akzentfarbe"),
                 "share_title": string("Titel der Link-Vorschau (Messenger, soziale Netze), bis 100 Zeichen; leer: Name des Newsletters"),
                 "share_description": string("Beschreibung der Link-Vorschau, bis 200 Zeichen; leer: keine"),
                 "share_media_id": string("Bild der Link-Vorschau: Nummer eines Bildes aus den Medien, am besten 1200×630; leer: das Logo"),

@@ -259,7 +259,7 @@ impl App {
     }
 
     /// Der Kunde zu einer Kennung aus Adresse oder Formular; leer: der erste. Unbekannt: 404.
-    async fn kunde(&self, kennung: &str) -> Result<Mandant, Response> {
+    pub(crate) async fn kunde(&self, kennung: &str) -> Result<Mandant, Response> {
         let gefunden = if kennung.is_empty() {
             self.o.store.fuer(crate::mailserver::MANDANT).kunde().await
         } else {
@@ -412,7 +412,12 @@ pub fn router(o: Options) -> Router {
         .merge(api_routes)
         .merge(mcp_routes)
         .merge(crate::verwaltung::routes())
+        .merge(crate::reader_symbol::routes())
         .fallback(not_found)
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            crate::reader_symbol::head_links,
+        ))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
         .with_state(app.clone());
@@ -3061,7 +3066,8 @@ fn plain_page(status: StatusCode, title: &str, text: &str, more: &str) -> Respon
     h.insert(
         "content-security-policy",
         HeaderValue::from_static(
-            "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; base-uri 'none'; \
+             form-action 'none'; frame-ancestors 'none'",
         ),
     );
     r
