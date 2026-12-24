@@ -3931,3 +3931,23 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** ein Speichern je Kategorie und nur ein hervorgehobener Knopf.
 - Damit ist die Zeile „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) überholt: Das Symbol speichert nicht
   mehr sofort, der Hinweis darauf entfällt.
+
+## 2026-12-24 – Statistiken „Einfach“ oder „Einfach und ausführlich“ je Person: Server und MCP (Karte 52DE217A)
+
+Vorarbeit ohne Oberfläche auf `brain/stats-level-52de217a`; nach `main` erst nach 0.29.0, 1.0.0 und Linos Ja zum Entwurf.
+
+- **Entscheidung:** Die Stufe hängt an der Person (`users.statistics_level`, Migration 0094), nicht am Newsletter.
+  **Grund:** Die Karte sagt „je Person“; zwei Stufen für dieselbe Person wären schwer zu erklären.
+- **Entscheidung:** Wer beim Update schon da ist, hat „Einfach und ausführlich“. Neu in der Verwaltung oder über den
+  Assistenten angelegte Personen starten mit „Einfach“ (Vorschlag der Karte), auf dem Server mit der Befehlszeile
+  angelegte mit „Einfach und ausführlich“. **Grund:** Bestehende Personen behalten, was sie sehen; wer die
+  Installation einrichtet, wird nicht beschnitten.
+- **Entscheidung:** Ausführlich sind die Reihen der Übersicht (alle drei Diagramme) sowie beim Schutz vor Bots die
+  einzelnen Tage und die Gründe. „Einfach“ behält Zahlen, Summen, Warnungen und den Stand je Weg. **Grund:** Die Karte
+  nennt „Verläufe, Gründe“ als ausführlich und wichtige Warnungen für beide.
+- **Entscheidung:** Der Versandbericht (`bericht`, Versände) bleibt für beide gleich. **Grund:** Er sagt, welche
+  Adressen nicht erreicht wurden und was zu tun ist. Offen für den Entwurf.
+- **Entscheidung:** Ändern darf die Stufe, wer auch den Namen der Person ändern darf; die eigene ändert niemand selbst.
+- **Offen für den Oberflächen-Auftrag:** Die heutigen Seiten kennen die Stufe noch nicht: Bei „Einfach“ zeigen die
+  Diagramm-Kacheln den Hinweis des Servers, „Schutz vor Bots“ ein leeres 30-Tage-Diagramm. Der Zweig darf deshalb nicht
+  ohne die Oberfläche veröffentlicht werden.

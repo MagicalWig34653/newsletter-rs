@@ -5,6 +5,7 @@
 //! one integration of the core (`c<id>-<way>`); the core decides, counts and sums, this module only keeps its rows
 //! in the database and builds the settings from the customer's switches. Numbers only, never an address.
 
+use crate::benutzer::StatisticsLevel;
 use crate::signup_lists;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
@@ -1031,10 +1032,12 @@ impl Module {
     }
 
     /// Switches, the state of each way and its numbers of the last [`DAYS`] days, for the settings page and MCP.
+    /// With [`StatisticsLevel::Simple`] the days and reasons stay empty: state and totals only.
     pub async fn overview(
         self: &Arc<Self>,
         customer: u64,
         now: DateTime<Utc>,
+        level: StatisticsLevel,
     ) -> Result<Value, StoreError> {
         let switches = switches(&self.st, customer).await?;
         let now_ms = ms(now);
@@ -1116,6 +1119,12 @@ impl Module {
                 (0..DAYS).map(day_of),
                 &days,
             ));
+        }
+        if level == StatisticsLevel::Simple {
+            for way in &mut ways {
+                way["days"] = json!([]);
+                way["reasons"] = json!([]);
+            }
         }
         let levels: BTreeMap<&str, Sensitivity> = Way::ALL
             .iter()

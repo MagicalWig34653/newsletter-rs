@@ -111,6 +111,50 @@ pub fn ist_recht(r: &str) -> bool {
     RECHTE.iter().any(|(n, _)| *n == r)
 }
 
+/// How much of the statistics a person gets (card 52DE217A). `Simple`: a few totals. `Detailed`: also the course
+/// over time, single days and reasons.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StatisticsLevel {
+    #[default]
+    Simple,
+    Detailed,
+}
+
+impl StatisticsLevel {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Simple => "simple",
+            Self::Detailed => "detailed",
+        }
+    }
+
+    /// For people (German).
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Simple => "Einfach",
+            Self::Detailed => "Einfach und ausführlich",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Simple, Self::Detailed]
+            .into_iter()
+            .find(|level| level.key() == text)
+    }
+}
+
+/// The level of who is asking. `None`: a local test or the operator on the server, who sees everything.
+pub async fn statistics_level(
+    st: &Store,
+    user: Option<u64>,
+) -> Result<StatisticsLevel, StoreError> {
+    match user {
+        Some(id) => Ok(benutzer(st, id).await?.statistics_level),
+        None => Ok(StatisticsLevel::Detailed),
+    }
+}
+
 /// Ein Benutzer ohne Passwort-Hash.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Benutzer {
@@ -132,6 +176,7 @@ pub struct Benutzer {
     pub superadmin: bool,
     /// Bei wie vielen Kunden die Person Mitglied ist.
     pub kunden: u64,
+    pub statistics_level: StatisticsLevel,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -174,7 +219,7 @@ const SELECT_BENUTZER: &str = "SELECT u.id, u.email, u.name, u.disabled_at IS NO
        FROM newsletter_access a JOIN roles r ON r.id = a.role_id \
        JOIN newsletter_groups g ON g.id = a.newsletter_group_id \
        WHERE a.user_id = u.id AND a.newsletter_id = ?), '') AS group_roles, \
-     u.superadmin <> 0 AS ist_super, \
+     u.superadmin <> 0 AS ist_super, u.statistics_level, \
      (SELECT COUNT(*) FROM newsletter_members k WHERE k.user_id = u.id) AS kunden FROM users u";
 
 fn benutzer_aus(r: &sqlx::mysql::MySqlRow) -> Benutzer {
@@ -198,6 +243,9 @@ fn benutzer_aus(r: &sqlx::mysql::MySqlRow) -> Benutzer {
         group_roles: lines("group_roles"),
         superadmin: r.get::<i64, _>("ist_super") != 0,
         kunden: r.get::<i64, _>("kunden") as u64,
+        // Anything unknown counts as the smaller one.
+        statistics_level: StatisticsLevel::parse(&r.get::<String, _>("statistics_level"))
+            .unwrap_or_default(),
     }
 }
 
@@ -897,13 +945,20 @@ pub async fn anlegen(
             (id, None)
         }
         None => {
+            // Set up on the server: everything. Added by a person: the simple statistics to begin with.
+            let level = match von {
+                None => StatisticsLevel::Detailed,
+                Some(_) => StatisticsLevel::Simple,
+            };
             let id = sqlx::query(
-                "INSERT INTO users (email, name, created_by, created_at, placed) VALUES (?, ?, ?, ?, 1)",
+                "INSERT INTO users (email, name, created_by, created_at, placed, statistics_level) \
+                 VALUES (?, ?, ?, ?, 1, ?)",
             )
             .bind(&email)
             .bind(name)
             .bind(von)
             .bind(millis(now))
+            .bind(level.key())
             .execute(&mut *tx)
             .await?
             .last_insert_id();

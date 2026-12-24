@@ -5,6 +5,7 @@
 //! Ursprung kommen und das CSRF-Token der Sitzung im Kopf `X-CSRF-Token` tragen.
 
 use crate::admin_branding;
+use crate::benutzer::StatisticsLevel;
 use crate::benutzer::{self, Sitzung};
 use crate::german_time::german_time;
 use crate::mailfrage::MailFrage;
@@ -309,6 +310,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(people::person_change),
         )
         .route("/admin/api/people/{id}/name", post(people::name))
+        .route(
+            "/admin/api/people/{id}/statistics-level",
+            post(people::statistics_level),
+        )
         .route("/admin/api/people/{id}/email", post(people::email))
         .route("/admin/api/people/{id}/sign-out", post(people::sign_out))
         .route(
@@ -1900,6 +1905,12 @@ struct SeriesQuery {
 /// The series behind the three charts of the overview. The send chart needs `versand.lesen` on top.
 async fn overview_series(State(a): St, h: HeaderMap, Query(q): Query<SeriesQuery>) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
+    if s.benutzer.statistics_level == StatisticsLevel::Simple {
+        return fehler(
+            StatusCode::FORBIDDEN,
+            "Für Ihren Zugang ist die einfache Statistik eingestellt. Verläufe sieht, wer auch die ausführliche hat.",
+        );
+    }
     let Some(range) = Range::parse(q.range.as_deref().unwrap_or("30d")) else {
         return fehler(StatusCode::BAD_REQUEST, "Der Zeitraum ist nicht bekannt.");
     };
@@ -5410,7 +5421,8 @@ async fn signup_protection(State(a): St, h: HeaderMap) -> Response {
         Ok(m) => m,
         Err(e) => return store_fehler("Anmeldeschutz lesen", e),
     };
-    match module.overview(s.mandant, (a.o.clock)()).await {
+    let level = s.benutzer.statistics_level;
+    match module.overview(s.mandant, (a.o.clock)(), level).await {
         Ok(v) => ok(v),
         Err(e) => store_fehler("Anmeldeschutz lesen", e),
     }
@@ -5428,7 +5440,10 @@ async fn signup_protection_save(State(a): St, h: HeaderMap, body: Bytes) -> Resp
         .save(s.mandant, b, (Some(s.benutzer.id), "web"), now)
         .await
     {
-        Ok(_) => match module.overview(s.mandant, now).await {
+        Ok(_) => match module
+            .overview(s.mandant, now, s.benutzer.statistics_level)
+            .await
+        {
             Ok(v) => ok(v),
             Err(e) => store_fehler("Anmeldeschutz lesen", e),
         },

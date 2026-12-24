@@ -2,6 +2,7 @@
 //! [`crate::people`].
 
 use super::*;
+use crate::benutzer::StatisticsLevel;
 use crate::people::{self, Action};
 
 /// Hint mail to a person who now belongs to `customer`; without a mail server there, none goes out.
@@ -113,6 +114,32 @@ pub(super) async fn email(
             ok(json!({"result": "saved", "mail": sent}))
         }
         Err(e) => store_fehler("Anmelde-Adresse ändern", e),
+    }
+}
+
+#[derive(Deserialize)]
+struct Level {
+    level: StatisticsLevel,
+}
+
+pub(super) async fn statistics_level(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    let Ok(w) = serde_json::from_slice::<Level>(&body) else {
+        return fehler(
+            StatusCode::BAD_REQUEST,
+            "Bitte „Einfach“ oder „Einfach und ausführlich“ wählen.",
+        );
+    };
+    let st = a.o.store.fuer(s.mandant);
+    let by = Some(s.benutzer.id);
+    match people::set_statistics_level(&st, id, w.level, by, "web", (a.o.clock)()).await {
+        Ok(()) => ok(json!({"result": "saved"})),
+        Err(e) => store_fehler("save the statistics level", e),
     }
 }
 

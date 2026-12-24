@@ -1,6 +1,7 @@
 //! Signup protection through the assistant: the same switches and numbers as the settings page.
 
 use super::{Ergebnis, Server};
+use crate::benutzer::statistics_level;
 use crate::signup_guard::{Module, SaveError, Switches};
 use serde_json::{Value, json};
 
@@ -113,11 +114,14 @@ impl Server {
             .map_err(|e| e.to_string())
     }
 
-    pub(super) async fn signup_protection(&self) -> Ergebnis {
+    pub(super) async fn signup_protection(&self, user: Option<u64>) -> Ergebnis {
+        let level = statistics_level(&self.store, user)
+            .await
+            .map_err(|e| e.to_string())?;
         let v = self
             .protection()
             .await?
-            .overview(self.store.mandant(), chrono::Utc::now())
+            .overview(self.store.mandant(), chrono::Utc::now(), level)
             .await
             .map_err(|e| e.to_string())?;
         Ok((summary(&v), v))
@@ -154,8 +158,11 @@ impl Server {
             Err(SaveError::Invalid(t) | SaveError::Field(_, t)) => return Err(t),
             Err(SaveError::Store(e)) => return Err(e.to_string()),
         }
+        let level = statistics_level(&self.store, user)
+            .await
+            .map_err(|e| e.to_string())?;
         let v = module
-            .overview(customer, now)
+            .overview(customer, now, level)
             .await
             .map_err(|e| e.to_string())?;
         Ok((format!("Gespeichert. {}", summary(&v)), v))

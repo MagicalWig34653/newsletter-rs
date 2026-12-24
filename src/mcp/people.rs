@@ -3,7 +3,7 @@
 
 use super::assign::{find, message, strings};
 use super::{Ergebnis, Server, text};
-use crate::benutzer::{self, einladung_ttl, konto_mandant};
+use crate::benutzer::{self, StatisticsLevel, einladung_ttl, konto_mandant};
 use crate::people::{self, Page};
 use crate::verwaltung::{LinkArt, accent_of, address_changed_mail, link_mail, zugang_mail};
 use serde_json::{Value, json};
@@ -24,8 +24,8 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "person_edit",
             "title": "Edit a person",
-            "description": "Changes a person's name, sign-in address or the right to manage all newsletters, in every \
-                            state. A new address or that right needs confirmation_code: without it nothing changes, \
+            "description": "Changes a person's name, sign-in address, statistics level or the right to manage all \
+                            newsletters, in every state. A new address or that right needs confirmation_code: without it nothing changes, \
                             you get the code; show the user what will change and call again only after they agreed. \
                             Who already signs in hears about a new address at the old one. Newsletters and groups: \
                             person_newsletters. Only on explicit request.",
@@ -34,6 +34,8 @@ pub(super) fn tools() -> Vec<Value> {
                 "name": {"type": "string"},
                 "new_email": {"type": "string"},
                 "manages_all": {"type": "boolean", "description": "May manage all newsletters"},
+                "statistics_level": {"type": "string", "enum": ["simple", "detailed"],
+                    "description": "Statistics the person gets: simple (a few totals) or detailed (also the course over time, days and reasons)"},
                 "confirmation_code": {"type": "string"}
             }, "required": ["email"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
@@ -78,6 +80,7 @@ fn summary(p: &Page) -> String {
         (_, _, false) => "noch nicht eingerichtet",
         _ => "aktiv",
     };
+    let statistics = person.statistics_level.label();
     let customers: Vec<String> = p
         .customers
         .iter()
@@ -85,7 +88,7 @@ fn summary(p: &Page) -> String {
         .map(|k| format!("{} [{}]", k.name, k.selected.join(", ")))
         .collect();
     let mut out = format!(
-        "{} ({}), {state}{}\nNewsletter: {}",
+        "{} ({}), {state}{}\nStatistiken: {statistics}\nNewsletter: {}",
         person.name,
         person.email,
         if person.manages_all {
@@ -128,6 +131,13 @@ impl Server {
         let manages_all = a["manages_all"]
             .as_bool()
             .filter(|on| *on != before.superadmin);
+        let level = match a["statistics_level"].as_str() {
+            Some(text) => Some(
+                StatisticsLevel::parse(text).ok_or("statistics_level ist simple oder detailed.")?,
+            ),
+            None => None,
+        }
+        .filter(|level| *level != before.statistics_level);
         let mut changes = Vec::new();
         if let Some(n) = name {
             changes.push(format!("Name: „{}“ → „{}“", before.name, n.trim()));
@@ -142,6 +152,13 @@ impl Server {
             changes.push(format!(
                 "Alle Newsletter verwalten: {}",
                 if on { "ja" } else { "nein" }
+            ));
+        }
+        if let Some(l) = level {
+            changes.push(format!(
+                "Statistiken: {} → {}",
+                before.statistics_level.label(),
+                l.label()
             ));
         }
         if changes.is_empty() {
@@ -172,6 +189,11 @@ impl Server {
         }
         if let Some(n) = name {
             people::rename(&self.store, id, n, user, "mcp", now)
+                .await
+                .map_err(message)?;
+        }
+        if let Some(l) = level {
+            people::set_statistics_level(&self.store, id, l, user, "mcp", now)
                 .await
                 .map_err(message)?;
         }
