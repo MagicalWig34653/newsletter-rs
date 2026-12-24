@@ -1226,7 +1226,7 @@ async fn signup(
         Ok(mode) => mode,
         Err(response) => return response,
     };
-    if let Err(r) = protection_check(&a, kunde.id, way, &b.protection, now, immediate).await {
+    if let Err(r) = protection_check(&a, kunde.id, way, &b.protection, &ip, now, immediate).await {
         return r;
     }
     let input = SignupInput {
@@ -1255,10 +1255,16 @@ async fn protection_check(
     customer: u64,
     way: Way,
     token: &str,
+    ip: &str,
     now: DateTime<Utc>,
     required: bool,
 ) -> Result<(), Response> {
-    match a.protection().await?.check(customer, way, token, now).await {
+    match a
+        .protection()
+        .await?
+        .check(customer, way, token, ip, now)
+        .await
+    {
         Verdict::Passed => Ok(()),
         Verdict::NotProtected if !required => Ok(()),
         Verdict::NotProtected => Err(api(
@@ -1717,11 +1723,12 @@ async fn torwache_check(
     a: &App,
     customer: u64,
     answer: &str,
+    ip: &str,
     disturbed: &str,
     now: DateTime<Utc>,
 ) -> Result<bool, Response> {
     let module = a.protection().await?;
-    match module.check(customer, Way::Forms, answer, now).await {
+    match module.check(customer, Way::Forms, answer, ip, now).await {
         Verdict::Passed => Ok(true),
         Verdict::NotProtected => Ok(false),
         Verdict::Rejected => Err(form_field_error("turnstile", PROTECTION_FAILED)),
@@ -1749,7 +1756,7 @@ async fn website_check(
             .map_err(|e| failure("Read signup protection", e))?;
         if switches.enabled
             && switches.forms
-            && torwache_check(a, customer.id, answer, disturbed, now).await?
+            && torwache_check(a, customer.id, answer, ip, disturbed, now).await?
         {
             return Ok(());
         }
@@ -1771,7 +1778,7 @@ async fn website_check(
             Ok(())
         }
         BotProtection::Torwache => {
-            if torwache_check(a, customer.id, answer, disturbed, now).await? {
+            if torwache_check(a, customer.id, answer, ip, disturbed, now).await? {
                 Ok(())
             } else {
                 Err(form_error(StatusCode::SERVICE_UNAVAILABLE, disturbed))
@@ -2277,7 +2284,16 @@ async fn submit_way(
     match protection {
         BotProtection::None => count_unprotected(a, customer.id, now).await,
         BotProtection::Torwache => {
-            match torwache_check(a, customer.id, &entry.turnstile, VORMERKEN_GESTOERT, now).await {
+            match torwache_check(
+                a,
+                customer.id,
+                &entry.turnstile,
+                &ip,
+                VORMERKEN_GESTOERT,
+                now,
+            )
+            .await
+            {
                 Ok(true) => {}
                 // Chosen but not running: never let it through unchecked.
                 Ok(false) => {

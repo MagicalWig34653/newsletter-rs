@@ -51,6 +51,7 @@ pub mod schluessel;
 pub mod senders;
 pub mod signature_check;
 pub mod signup_guard;
+pub mod signup_lists;
 pub mod signup_mails;
 pub mod spam_check;
 pub mod sperre;
