@@ -309,7 +309,7 @@ if (RELEASE_IMAGES) {
   const clientResponse = await ctx.request.post(`${BASE}/oauth/register`, { data: { client_name: 'Assistent', redirect_uris: ['http://127.0.0.1:8765/callback'] } });
   assert.ok(clientResponse.ok(), `register: ${clientResponse.status()}`);
   const { client_id } = await clientResponse.json();
-  const authorize = `/oauth/authorize?response_type=code&client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent('http://127.0.0.1:8765/callback')}&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=x`;
+  const authorize = `/oauth/authorize?response_type=code&client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent('http://127.0.0.1:8765/callback')}&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=x&resource=${encodeURIComponent(`${BASE}/mcp`)}`;
   for (const [device, options] of Object.entries(DEVICES)) {
     const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, storageState: login });
     const page = await context.newPage();
