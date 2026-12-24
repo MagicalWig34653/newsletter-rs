@@ -3,19 +3,23 @@
 // account) are not overview pages: their heights are printed, not checked. Started by scripts/e2e.sh (own instance;
 // sets BASE, MAILPIT_API, SMTP_ADDR, ADMIN_LINK). With LAYOUT_IMAGES=<dir> it also writes one image per page, size
 // and colour scheme (only what fits on the screen). LAYOUT_REPORT_ONLY=1 measures and takes images without failing.
+// With RELEASE_IMAGES=<dir> (make release-images) it takes every page of the administration instead, laptop and phone,
+// light and dark, and stops there.
 // Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, link, useWideFont, menuOf } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, LAYOUT_IMAGES: IMAGES, LAYOUT_REPORT_ONLY } = process.env;
+const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, LAYOUT_IMAGES: IMAGES, LAYOUT_REPORT_ONLY, RELEASE_IMAGES } = process.env;
 assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK, 'environment incomplete');
 const SIZES = [{ width: 1440, height: 900 }, { width: 1280, height: 800 }];
 const ADMIN = 'chef@example.test';
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
-const browser = await chromium.launch();
+// Native controls (file inputs) follow the browser language, not the page locale; the pictures show them in German.
+const browser = await chromium.launch(RELEASE_IMAGES ? { args: ['--lang=de-DE'], env: { ...process.env, LANG: 'de_DE.UTF-8', LANGUAGE: 'de' } } : {});
 mailJa(browser);
 const { mail } = postfach(API);
 const errors = [];
@@ -162,6 +166,88 @@ const settle = async (page = p) => {
   await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]') &&
     !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
 };
+
+// ---------------------------------------------------------------- Every page, for the release pictures
+if (RELEASE_IMAGES) {
+  mkdirSync(RELEASE_IMAGES, { recursive: true });
+  const picture = await ctx.newPage();
+  await picture.setViewportSize({ width: 1200, height: 800 });
+  for (const [file, title, colors] of [['sommerfest.png', 'Sommerfest im Garten', '#f4a259,#bc4b51'], ['wartezimmer.png', 'Unser neues Wartezimmer', '#5b8e7d,#8cb369'], ['logo.png', 'Beispielpraxis', '#0054a3,#2a7fd0']]) {
+    await picture.setContent(`<body style="margin:0;height:100vh;display:grid;place-items:center;background:linear-gradient(135deg,${colors});font:700 80px -apple-system,sans-serif;color:#fff">${title}</body>`);
+    await post('media', { filename: file, data: (await picture.screenshot()).toString('base64') });
+  }
+  await picture.close();
+  await post('templates', { campaign: draft, name: 'Monatsbrief mit Terminen' });
+  const planned = (await post('campaigns', { betreff: 'Neujahrsgruß', text: body })).id;
+  await post(`campaigns/${planned}/release`, { code: await test(planned, 'Neujahrsgruß'), send_at: '2027-01-05T10:00' });
+  await post('settings', { akzentfarbe: '#0054a3', contact_name: 'Beispielpraxis', contact_street: 'Beispielweg 1', contact_city: '12345 Beispielstadt', contact_email: 'empfang@example.test', datenschutz_url: 'https://praxis.example.test/datenschutz', impressum_url: 'https://praxis.example.test/impressum' });
+  const sender = (await get('senders')).senders?.[0]?.id;
+  const medium = (await get('media')).media?.[0]?.id;
+  assert.ok(sender && medium, 'sender or medium missing for the detail pages');
+  // Spread the sign-ups over the past weeks, so the overview charts show a course instead of one dot.
+  const history = (set, where) => execFileSync('docker', ['exec', process.env.DB_CONTAINER, 'mariadb', '-uroot', `-p${process.env.DB_ROOT_PW ?? 'testpw'}`, process.env.DB_NAME,
+    '-e', `UPDATE contacts SET ${set} WHERE email <> 'person01.beispiel@example.test' AND ${where}`]);
+  const joined = (days) => `status = 'subscribed', signup_at = NOW(3) - INTERVAL ${days} DAY, confirmed_at = NOW(3) - INTERVAL ${days} DAY`;
+  history(joined('(40 + id)'), 'id % 3 = 0');
+  history(joined('(id * 7 % 29)'), 'id % 3 = 1 OR id % 6 = 2');
+  history("status = 'unsubscribed', unsubscribed_at = NOW(3) - INTERVAL (id % 11) DAY", 'id % 13 = 3 AND confirmed_at IS NOT NULL');
+  // The editor addresses carry the newsletter, so they are taken from the list itself.
+  const list = await ctx.newPage();
+  await list.goto(`${BASE}/admin/reader-mails`);
+  await settle(list);
+  const readerLinks = await list.locator('main a[href*="reader-mails/"]').evaluateAll((all) => all.map((a) => a.getAttribute('href').split('/admin/')[1]));
+  await list.close();
+  const confirmMail = readerLinks.find((l) => /confirm$/.test(l));
+  const signupPage = readerLinks.find((l) => /page_signup$/.test(l));
+  assert.ok(confirmMail && signupPage, `editor links missing: ${readerLinks.join(', ')}`);
+  const pages = [
+    ...ROUTES,
+    ['templates', 'templates'],
+    ['medium', `media/${medium}`],
+    ['reader-mails', 'reader-mails'],
+    ['reader-mail-confirm', confirmMail],
+    ['reader-page-signup', signupPage],
+    ['senders', 'senders'],
+    ['sender', `senders/${sender}`],
+    ['settings-branding', 'settings/branding'],
+    ['settings-signup', 'settings/signup'],
+    ['settings-sending', 'settings/sending'],
+    ['settings-contact', 'settings/contact'],
+    ['settings-assign', 'settings/assign'],
+    ['settings-admin', 'settings/admin-appearance'],
+  ];
+  const login = await ctx.storageState();
+  const DEVICES = {
+    laptop: { viewport: SIZES[0] },
+    phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+  };
+  for (const [device, options] of Object.entries(DEVICES)) {
+    for (const [signedIn, list] of [[true, pages], [false, [['sign-in', '']]]]) {
+      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, ...(signedIn ? { storageState: login } : {}) });
+      const page = await context.newPage();
+      page.on('pageerror', (e) => errors.push(String(e)));
+      for (const [name, path] of list) {
+        await page.goto(`${BASE}/admin/${path}`);
+        await (signedIn ? settle(page) : page.locator('h1').first().waitFor().then(() => quiet(page)));
+        assert.notEqual(await page.locator('h1').first().innerText(), 'Seite nicht gefunden', `wrong address: ${path}`);
+        assert.equal(await page.getByText('gibt es nicht').count(), 0, `error on the page: ${path}`);
+        for (const mode of ['light', 'dark']) {
+          await setScreenshotColorScheme(page, mode);
+          // The phone picture shows the whole page, the laptop one what the screen shows.
+          await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: device === 'phone', handy: device === 'phone' });
+          if (device === 'phone') await page.setViewportSize(options.viewport);
+        }
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        if (wide > 0) console.log(`  TOO WIDE ${name} ${device}: ${wide} px`);
+      }
+      await context.close();
+    }
+  }
+  assert.deepEqual(errors, []);
+  await browser.close();
+  console.log(`release pictures written to ${RELEASE_IMAGES}`);
+  process.exit(0);
+}
 
 const LONG_FORMS = ['settings', 'account'];
 const tooTall = [];
