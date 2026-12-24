@@ -3761,3 +3761,13 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Entscheidung:** `0079_scheduled_send.sql` wird nicht umnummeriert, obwohl 0.27.0 schon `0080` und `0081`
   ausliefert. **Grund:** `sqlx` spielt beim Update jede noch fehlende Migration ein, auch eine mit kleinerer Nummer; die
   Migration ergänzt nur eine eigene Spalte und hängt an keiner der späteren.
+
+## 2026-12-24 – Sperrfrist spricht von Versuchen, nicht von Mails (Karte 56DAEE03, Nachbesserung)
+
+- **Entscheidung:** Verlauf, Meldung und Assistent begründen die Sperrfrist mit „zwischen zwei Versuchen liegen
+  mindestens 15 Minuten“ (höchstens 5 Versuche in 24 Stunden) und sagen „Jetzt geht keine Bestätigungs-Mail raus“
+  statt „keine weitere“. Ersetzt den Wortlaut vom 13.12. (Karte C7D02F07).
+- **Entscheidung:** Scheitert die Mail nach „Adresse ändern“ bei unbestätigter Adresse, nennt die Meldung die mögliche
+  Wartezeit („frühestens 15 Minuten nach dem letzten Versuch“).
+- **Grund:** Die Grenze zählt jeden Versuch, auch einen gescheiterten. Die alten Sätze setzten eine verschickte Mail
+  voraus, die es dann nie gab. Ein neutraler Satz stimmt in beiden Fällen und braucht keinen neuen Zustand.
