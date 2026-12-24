@@ -441,6 +441,20 @@ if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrollin
   await page.close();
 }
 
+// The truly empty recipient list names the next step (card 84A94CEE).
+{
+  const page = await ctx.newPage();
+  await page.route('**/admin/api/recipients?*', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), empfaenger: [] } });
+  });
+  await page.goto(`${BASE}/admin/recipients`);
+  await page.getByText('Noch keine Empfänger.').waitFor();
+  const empty = await page.getByTestId('no-hits').innerText();
+  assert.match(empty, /Empfänger hinzufügen/, 'the empty recipient list names no next step');
+  await page.close();
+}
+
 // ---------------------------------------------------------------- The draft: preview and every action on screen
 // The draft is checked a second time in a wide font (see useWideFont).
 
