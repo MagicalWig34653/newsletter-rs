@@ -10,6 +10,7 @@ const { BASE, ADMIN_LINK, SYMBOL_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && ADMIN_LINK, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
+const TABLET = { width: 820, height: 1180 };
 const GREEN = [21, 122, 92];
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
@@ -38,7 +39,7 @@ const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 8);
 
 const card = () => p.getByRole('region', { name: 'Symbol' });
 async function images(name) {
-  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
     await p.setViewportSize({ ...viewport, height: 1100 });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     if (!IMAGES) continue;
@@ -58,6 +59,12 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.goto(`${BASE}/admin/settings`);
 await card().getByText('Ohne eigenes Bild steht dort der Anfangsbuchstabe').waitFor();
 await images('settings-neutral');
+
+// A file that is no image: said in words, and nothing changes.
+await card().getByLabel('Bild für das Symbol auswählen').setInputFiles({ name: 'kein-bild.png', mimeType: 'image/png', buffer: Buffer.from('no image') });
+await card().getByRole('alert').waitFor();
+assert.equal(await card().getByRole('button', { name: 'Symbol entfernen' }).count(), 0, 'a broken file became the symbol');
+await images('settings-error');
 
 // A drawn example symbol: a white leaf on green.
 const png = await p.evaluate(([r, g, b]) => {
