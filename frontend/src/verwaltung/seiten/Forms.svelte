@@ -307,6 +307,10 @@
 
 {#if ways && !canEdit}<p class="text-sm text-muted-foreground">Sie dürfen Formulare ansehen, aber nicht ändern.</p>{/if}
 {#if notice}<p class="text-sm font-medium" role="status">{notice}</p>{/if}
+{#snippet assign(way: Way, ondone: () => unknown)}
+  <Assign type="form" ids={[way.id]} what={`Formular „${way.name}“`} ariaLabel={`Formular „${way.name}“ einem anderen Newsletter zuweisen`} {ondone} />
+{/snippet}
+
 <div class="page-scroll">
   {#if loadError}
     <LoadError message="Die Formulare konnten nicht geladen werden." retry={load} />
@@ -344,7 +348,7 @@
             {#if canEdit}
               <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`„${way.name}“ bearbeiten`} onclick={() => show(way, 'edit')}>Bearbeiten</Button>
             {/if}
-            <Assign type="form" ids={[way.id]} what={`Formular „${way.name}“`} ariaLabel={`Formular „${way.name}“ einem anderen Newsletter zuweisen`} ondone={load} />
+            <div class="contents max-sm:hidden">{@render assign(way, load)}</div>
           </div>
         </li>
       {/each}
@@ -516,6 +520,11 @@
           </div>
         {/if}
         {#if dialogError}<Alert>{dialogError}</Alert>{/if}
+        {#if step === 'edit' && selected}
+          <!-- On the phone the rows have no room for it: the form has left this newsletter afterwards. Hidden by CSS,
+               not removed, so turning the phone does not close an open assign window. -->
+          <div class="sm:hidden">{@render assign(selected, () => { open = false; return load(); })}</div>
+        {/if}
         <Dialog.Footer class={step === 'edit' ? 'sm:justify-between' : ''}>
           {#if step === 'edit'}
             <Button type="button" variant="destructive" onclick={() => show(selected, 'delete')}>Löschen</Button>

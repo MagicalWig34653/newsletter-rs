@@ -3724,6 +3724,16 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   in der Seitenleiste; die Seite zeigt weiter „gerade gewählt“.
 - **Grund:** Jede Funktion genau einmal (Linos Regel vom 18.12.).
 
+## 2026-12-24 – Zwei kürzere Seiten am Handy (Karte FF25E07D)
+
+- **Entscheidung:** Unter 640 px steht „Anderem Newsletter zuweisen“ bei Tags und Formularen nicht mehr in der Zeile,
+  sondern in „Bearbeiten“. Tablet und Rechner behalten den Knopf in der Zeile; auf jeder Größe gibt es genau einen Weg.
+  **Grund:** Review BFB660F1 (Lino 23.12.) betraf die langen Handy-Seiten.
+- **Entscheidung:** Der Knopf wird per CSS ausgeblendet, nicht entfernt. **Grund:** Sonst schließt das Drehen des
+  Handys das offene Zuweisen-Fenster.
+- **Entscheidung:** Unter 640 px sind die Rollen zugeklappt und einzeln aufklappbar; eine neu angelegte ist offen,
+  eine ungespeicherte Auswahl wird auch zugeklappt angezeigt.
+
 ## 2026-12-24 – Versand zur Wunschzeit: Migration behält die Nummer 0079 (Karte 5DF8E4E1)
 
 - **Entscheidung:** `0079_scheduled_send.sql` wird nicht umnummeriert, obwohl 0.27.0 schon `0080` und `0081`
