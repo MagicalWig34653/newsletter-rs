@@ -349,7 +349,7 @@ Der Schlüssel gehört zur Sicherung und wird nie geändert.
 
 ## Schlüssel wechseln
 
-Mit `NEWSLETTER_ENCRYPTION_KEY` liegen die Mailserver-Passwörter, Website-Schlüssel und Turnstile-Geheimnisse
+Mit `NEWSLETTER_ENCRYPTION_KEY` liegen die Mailserver-Passwörter, Website-Schlüssel und Turnstile Secret Keys
 verschlüsselt in der Datenbank. Gewechselt wird, indem das Programm einmal beide Schlüssel bekommt: Beim Start
 verschlüsselt es alles mit dem neuen neu und meldet die Zahl im Log. Vorher die Datenbank sichern.
 
@@ -452,8 +452,8 @@ Anmeldefehler ab. `--skip-checks` überspringt die Prüfung. Ein vorhandenes Dat
 unverändert. Daraus entstehen die
 `.env` im Projektordner (auch `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`) und die Secrets `newsletter_db_password`
 (nur das Passwort; die Verbindung ist ohne TLS), `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, neu erzeugt oder aus
-`--encryption-key-file`; nie löschen). Schlüssel und Turnstile-Geheimnis der Website-Anbindung stehen nicht in Secrets,
-sondern in der Verwaltung (Einstellungen). Passwörter stehen nie in der `.env`. Danach zeigt es den
+`--encryption-key-file`; nie löschen). Schlüssel der Website-Anbindung und Turnstile Secret Keys stehen nicht in Secrets,
+sondern in der Verwaltung (Einstellungen bzw. am jeweiligen Formular). Passwörter stehen nie in der `.env`. Danach zeigt es den
 Trockenlauf von `update.sh` und rollt nach Rückfrage aus. Eine vorhandene `.env` oder vorhandene Secrets
 überschreibt es nie; bricht ein Lauf nach dem Anlegen der Secrets ab, geht es mit `--keep-secrets` weiter.
 

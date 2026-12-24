@@ -3704,6 +3704,9 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Entscheidung:** Im Kanal `stable` fragt `update.sh` vor jeder Änderung die Registry (`docker manifest inspect`).
   Nur „manifest unknown“ bzw. „no such manifest“ heißt „wird noch gebaut“; andere Fehler meldet wie bisher der Pull.
   Mit `--tag` bleibt die bisherige Meldung, denn ein vertippter Tag wird nie gebaut.
+- **Nachtrag 2026-12-24:** Bei der Erstinstallation fragt `setup.sh` in den lesenden Vorprüfungen, vor `swarm init`,
+  Datenbank, Secrets und `.env`. Erst `update.sh` hätte es zu spät gemerkt: „nichts geändert“ wäre falsch gewesen, und
+  derselbe `setup.sh`-Befehl wäre an der schon vorhandenen `.env` gescheitert.
 - **Grund:** Am 23.12. war das Release 0.27.0 ab 20:17 öffentlich, das Abbild erst ab 20:45; das Update brach mit
   „manifest unknown“ ab, nachdem die Betriebsdateien schon gewechselt waren.
 

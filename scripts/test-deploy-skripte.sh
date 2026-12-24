@@ -2469,13 +2469,15 @@ BM="$WORK/bin-manifest"; mkdir -p "$BM"
 cat > "$BM/docker" <<EOF
 #!/usr/bin/env bash
 case "\$1 \${2:-}" in
+  "inspect --format") echo healthy; exit 0 ;;
+  "compose "*) case "\$*" in *" ps -q app") echo cid; exit 0 ;; esac ;;
   "image inspect") case "\${@: -1}" in *:1.0.0) exit 1 ;; esac ;; # not on this server yet
   "manifest inspect")
     printf 'docker %s\n' "\$*" >> "\$STUB_LOG"
     [ -z "\${STUB_MANIFEST_ERROR:-}" ] || { echo "\$STUB_MANIFEST_ERROR" >&2; exit 1; }
     exit 0 ;;
 esac
-exec "$BIN2/docker" "\$@"
+exec "\${STUB_BASE:-$BIN2}/docker" "\$@"
 EOF
 chmod +x "$BM/docker"
 state() { { g -C "$1" rev-parse HEAD; g -C "$1" symbolic-ref -q HEAD; g -C "$1" status --porcelain; cat "$1/.env"; } 2>&1; }
@@ -2502,6 +2504,30 @@ for way in swarm compose; do
   pruefe "$way: Registry nicht erreichbar heißt nicht 'wird noch gebaut'" nicht grep -q "wird noch gebaut" "$RP/missing.out"
   missing_image_run "$S" "$way" "" --dry-run
   pruefe "$way: Abbild da: weiter wie bisher" bash -c 'grep -q "^docker manifest inspect .*newsletter-rs:1.0.0" "$1" && ! grep -q "wird noch gebaut" "$2"' _ "$STUB_LOG" "$RP/missing.out"
+done
+
+echo "== setup.sh: Erstinstallation, Release ohne Abbild"
+printf 'db geheim\n' > "$RP/db-pw"
+first_setup() { # DIR WAY ERROR
+  local d="$1" way="$2" args=(--yes --domain newsletter.example.test) base="$BIN2"
+  [ "$way" = compose ] || { base="$BIN3"
+    args+=(--swarm-init --db-host db.example.test --db-admin-user root --db-admin-password-file "$RP/db-pw"); }
+  : > "$STUB_LOG"
+  PATH="$BM:$PATH" STUB_BASE="$base" STUB_SWARM=inactive STUB_RELEASE=1.0.0 STUB_TAG=1.0.0 STUB_MANIFEST_ERROR="$3" NEWSLETTER_WARTEN=0 \
+    timeout 60 "$B" "$d/deploy/$way/setup.sh" "${args[@]}" > "$RP/setup.out" 2>&1 </dev/null
+}
+files() { (cd "$1" && find . -path ./.git -prune -o -type f -print | sort); }
+for way in swarm compose; do
+  S="$RP/$way-first"; release_server "$S" stable; rm -f "$S/.env" "$STUB_DIR"/secret.* "$STUB_DIR/swarm-an"
+  files "$S" > "$RP/before"
+  first_setup "$S" "$way" "manifest unknown"; rc=$?
+  pruefe "$way: Abbruch" nicht gleich "$rc" 0
+  pruefe "  sagt: wird noch gebaut" enthaelt "$RP/setup.out" "Version 1.0.0 wird noch gebaut, bitte später erneut. Am System wurde nichts geändert."
+  pruefe "  keine Datei angelegt (.env, Schlüsseldatei)" gleich "$(files "$S")" "$(cat "$RP/before")"
+  pruefe "  kein swarm init, keine Datenbank, kein Secret, nichts gestartet" nicht grep -qE '^docker (swarm init|run |secret create|pull|stack|service|compose .*(pull|up|run))' "$STUB_LOG"
+  first_setup "$S" "$way" ""; rc=$?
+  [ "$rc" = 0 ] || tail -n 15 "$RP/setup.out"
+  pruefe "$way: derselbe Befehl läuft durch, sobald das Abbild da ist" bash -c '[ "$1" = 0 ] && grep -qx NEWSLETTER_IMAGE_TAG=1.0.0 "$2"' _ "$rc" "$S/.env"
 done
 
 echo
