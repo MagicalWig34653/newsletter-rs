@@ -334,18 +334,37 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 if !ctx.allow_form {
                     return fail("Das Anmeldeformular gibt es nur auf der Anmeldeseite.");
                 }
-                for (value, name, max, required) in [
-                    (email_label, "die Beschriftung des E-Mail-Felds", 100, true),
-                    (email_placeholder, "der Platzhalter", 100, false),
-                    (button_label, "die Knopfbeschriftung", 40, true),
-                    (consent_text, "der Einwilligungstext", 500, true),
+                // `name` starts a sentence, `object` follows „Bitte … eintragen“.
+                for (value, name, object, max, required) in [
+                    (
+                        email_label,
+                        "Die Beschriftung des E-Mail-Felds",
+                        "die Beschriftung des E-Mail-Felds",
+                        100,
+                        true,
+                    ),
+                    (email_placeholder, "Der Platzhalter", "", 100, false),
+                    (
+                        button_label,
+                        "Die Knopfbeschriftung",
+                        "die Knopfbeschriftung",
+                        40,
+                        true,
+                    ),
+                    (
+                        consent_text,
+                        "Der Einwilligungstext",
+                        "den Einwilligungstext",
+                        500,
+                        true,
+                    ),
                 ] {
                     if required && value.trim().is_empty() {
-                        return fail(&format!("Bitte {name} eintragen."));
+                        return fail(&format!("Bitte {object} eintragen."));
                     }
                     if value.chars().count() > max || value.contains(['\r', '\n']) {
                         return fail(&format!(
-                            "Höchstens {max} Zeichen in einer Zeile für {name}."
+                            "{name} darf höchstens {max} Zeichen in einer Zeile haben."
                         ));
                     }
                 }
@@ -1129,11 +1148,16 @@ mod tests {
             )
             .unwrap_err()
         };
-        assert!(error("", "b", "c").ends_with("Bitte die Beschriftung des E-Mail-Felds eintragen."));
+        assert!(
+            error("", "b", "c").ends_with("Bitte die Beschriftung des E-Mail-Felds eintragen.")
+        );
         assert!(error("a", "", "c").ends_with("Bitte die Knopfbeschriftung eintragen."));
         assert!(error("a", "b", "").ends_with("Bitte den Einwilligungstext eintragen."));
-        assert!(error("a", "b", &"x".repeat(501))
-            .ends_with("Der Einwilligungstext darf höchstens 500 Zeichen in einer Zeile haben."));
+        assert!(
+            error("a", "b", &"x".repeat(501)).ends_with(
+                "Der Einwilligungstext darf höchstens 500 Zeichen in einer Zeile haben."
+            )
+        );
     }
 
     #[test]

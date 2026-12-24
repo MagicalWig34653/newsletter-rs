@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Hinweis-Kasten und Meldungen der Anmeldeseite
+- Der „Hinweis-Kasten“ ist auf den Seiten für Leser jetzt ein Kasten mit farbigem Rand, wie im Editor.
+- Fehlt beim Anmeldeformular ein Pflichttext, steht die Meldung in richtigem Deutsch direkt am markierten Feld.
+
 ### Anmeldeseite wie die anderen Leserseiten bearbeiten
 - Die Anmeldeseite steht unter „Mails an Leser“ im selben Editor: Entwurf, Vorschau, Veröffentlichen, frühere Fassungen
   und Zurück auf Standard, auch über den Assistenten.
