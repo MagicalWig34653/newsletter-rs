@@ -2702,7 +2702,7 @@ Lino 20.12. 20:10, vier Wünsche. Nur Hinzufügen (Migrationen 0060–0062), nic
 Lino 20.12.: „Warum ist das nicht pro Formular? Der Sitekey ist doch auch pro Formular. Und die Benamung soll an die von
 Cloudflare angepasst werden.“
 
-- **Secret Key je Formular** (`optin_ways.turnstile_secret`, Migration 0063, verschlüsselt, nie angezeigt; leer
+- **Secret Key je Formular** (`optin_ways.turnstile_secret`, Migration 0066, verschlüsselt, nie angezeigt; leer
   lassen = unverändert). Er steht im Formular-Dialog direkt unter dem Site Key. Das Feld „Turnstile-Geheimnis“ in den
   Einstellungen entfällt. **Grund:** Ein Widget in Cloudflare hat genau ein Paar aus Site Key und Secret Key; jede Funktion
   gibt es nur einmal.

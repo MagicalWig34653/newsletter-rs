@@ -19,7 +19,7 @@ PHP ab 8.2 mit `curl`, `json` und `mbstring`; keine weiteren Abhängigkeiten.
    „Formulare“ am jeweiligen Formular ein (in Cloudflare unter Turnstile beim Widget). `submitForm` prüft mit dem
    Secret Key des Formulars; `subscribe` tut das, wenn Sie als letzten Parameter `form` die
    Kennung des Formulars übergeben, sonst mit dem früheren, für den ganzen Kunden gespeicherten Schlüssel.
-   Eine unbekannte oder fremde Kennung wird abgelehnt (kein stiller Rückfall). Wer das Geheimnis für diesen
+   Eine unbekannte oder fremde Kennung wird abgelehnt (kein stiller Rückfall). Wer den Secret Key für diesen
    Aufruf ändern will, muss die Kennung des Formulars mitgeben und dessen Secret Key ändern.
 2. Denselben Schlüssel auf dem Server der Website in eine Datei **außerhalb** des Web-Verzeichnisses legen,
    nur für den Besitzer lesbar:
