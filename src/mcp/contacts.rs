@@ -55,6 +55,48 @@ impl Server {
         } else {
             format!("Notiz: {note}")
         });
+        let several = self
+            .store
+            .newsletter_liste()
+            .await
+            .map_err(tag_error)?
+            .len()
+            > 1;
+        let records = self
+            .store
+            .subscription_records(id, scope)
+            .await
+            .map_err(tag_error)?;
+        let subscriptions: Vec<_> = records
+            .iter()
+            .filter(|x| several && x.current == 1)
+            .collect();
+        let wording = records
+            .iter()
+            .filter(|x| x.current == 1)
+            .find_map(|x| x.consent_wording.clone());
+        if let Some(w) = &wording {
+            lines.push(format!("Zugestimmt zu: {w}"));
+        }
+        for x in &subscriptions {
+            let state = match x.status.as_str() {
+                "subscribed" => "angemeldet",
+                "unsubscribed" => "abgemeldet",
+                "pending" => "noch nicht bestätigt",
+                _ => "nur vorgemerkt",
+            };
+            let since = x.unsubscribed_at.or(x.confirmed_at).or(x.signed_up_at);
+            let since = since.map_or_else(String::new, |t| format!(" ({})", zeit_de(t)));
+            lines.push(format!("{}: {state}{since}", x.newsletter));
+        }
+        let subscriptions: Vec<Value> = subscriptions
+            .iter()
+            .map(|x| {
+                json!({"newsletter": x.newsletter, "status": x.status, "signed_up_at": x.signed_up_at,
+                       "confirmed_at": x.confirmed_at, "unsubscribed_at": x.unsubscribed_at,
+                       "consent_wording": x.consent_wording})
+            })
+            .collect();
         lines.extend(
             entries
                 .iter()
@@ -66,7 +108,7 @@ impl Server {
             .collect();
         Ok((
             lines.join("\n"),
-            json!({"id": id, "email": person.email, "status": person.status, "tags": tag_names, "note": note, "entries": history}),
+            json!({"id": id, "email": person.email, "status": person.status, "tags": tag_names, "note": note, "entries": history, "subscriptions": subscriptions, "consent_wording": wording}),
         ))
     }
 

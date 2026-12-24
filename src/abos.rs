@@ -197,11 +197,13 @@ impl Store {
     ///
     /// `immediate` (confirmation mail switched off): subscribed at once, recorded as `ohne_bestaetigung` and
     /// without a token. Whoever unsubscribed or bounced still only comes back by clicking the mailed link.
+    /// `wording` is the sentence next to the tick box, where the form sends its own.
     pub async fn signup_abos(
         &self,
         input: &SignupInput,
         wahl: &[(u64, String)],
         immediate: bool,
+        wording: Option<&str>,
     ) -> Result<(String, Vec<(u64, String)>), StoreError> {
         let now = millis(input.now);
         let exp = millis(input.now + confirm_ttl());
@@ -291,15 +293,19 @@ impl Store {
                 abmelden = eigener.unwrap_or(abmelden);
             }
             if at_once {
+                if let Some(abo) = abo_id(&mut tx, id, *newsletter).await? {
+                    keep_proof(&mut tx, abo).await?;
+                }
                 // nl-frei: Öffentlicher Weg: Anmeldung ohne Bestätigungs-Mail, keine Sicht der Verwaltung
                 sqlx::query(
                     "INSERT INTO abos (contact_id, newsletter_id, status, ohne_bestaetigung, source, \
-                       consent_text_version, signup_at, signup_ip, unsubscribe_token) \
-                     VALUES (?, ?, 'subscribed', 1, ?, ?, ?, ?, ?) \
+                       consent_text_version, signup_at, signup_ip, unsubscribe_token, consent_wording) \
+                     VALUES (?, ?, 'subscribed', 1, ?, ?, ?, ?, ?, ?) \
                      ON DUPLICATE KEY UPDATE status = 'subscribed', ohne_bestaetigung = 1, source = VALUES(source), \
                        consent_text_version = VALUES(consent_text_version), signup_at = VALUES(signup_at), \
                        signup_ip = VALUES(signup_ip), confirmed_at = NULL, confirm_ip = NULL, confirm_token = NULL, \
                        confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
+                       consent_wording = VALUES(consent_wording), request_consent_wording = NULL, \
                        request_at = NULL, request_ip = NULL, \
                        unsubscribe_token = COALESCE(unsubscribe_token, VALUES(unsubscribe_token))",
                 )
@@ -310,6 +316,7 @@ impl Store {
                 .bind(now)
                 .bind(&input.ip)
                 .bind(&abmelden)
+                .bind(wording)
                 .execute(&mut *tx)
                 .await?;
                 continue;
@@ -319,11 +326,12 @@ impl Store {
             sqlx::query(
                 "INSERT INTO abos (contact_id, newsletter_id, status, source, consent_text_version, signup_at, \
                    signup_ip, request_source, request_consent_version, request_at, request_ip, confirm_token, \
-                   confirm_expires_at, unsubscribe_token) \
-                 VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+                   confirm_expires_at, unsubscribe_token, consent_wording, request_consent_wording) \
+                 VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
                  ON DUPLICATE KEY UPDATE request_source = VALUES(request_source), \
                    request_consent_version = VALUES(request_consent_version), request_at = VALUES(request_at), \
-                   request_ip = VALUES(request_ip), confirm_token = VALUES(confirm_token), \
+                   request_ip = VALUES(request_ip), request_consent_wording = VALUES(request_consent_wording), \
+                   confirm_token = VALUES(confirm_token), \
                    confirm_expires_at = VALUES(confirm_expires_at), \
                    unsubscribe_token = COALESCE(unsubscribe_token, VALUES(unsubscribe_token))",
             )
@@ -340,6 +348,8 @@ impl Store {
             .bind(&token)
             .bind(exp)
             .bind(&abmelden)
+            .bind(wording)
+            .bind(wording)
             .execute(&mut *tx)
             .await?;
             tokens.push((*newsletter, token));
@@ -420,6 +430,7 @@ impl Store {
                 &input,
                 &[(newsletter.id, input.consent_version.clone())],
                 false,
+                None,
             )
             .await?;
         let id = self.contact_by_email(email).await?.id;
@@ -537,9 +548,12 @@ impl Store {
         };
         // Erst jetzt (Postfach nachgewiesen) wird die offene Anmeldung zum Nachweis.
         // nl-frei: Öffentlicher Weg: Bestätigung, keine Sicht der Verwaltung
+        keep_proof(&mut tx, abo).await?;
         sqlx::query(
             "UPDATE abos SET status = 'subscribed', ohne_bestaetigung = 0, source = COALESCE(request_source, source), \
              consent_text_version = COALESCE(request_consent_version, consent_text_version), \
+             consent_wording = IF(request_at IS NULL, consent_wording, request_consent_wording), \
+             request_consent_wording = NULL, \
              signup_at = COALESCE(request_at, signup_at), signup_ip = COALESCE(request_ip, signup_ip), \
              confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
              confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
@@ -704,7 +718,12 @@ impl Store {
                 .fetch_one(self.pool())
                 .await?;
         let (email, mut tokens) = self
-            .signup_abos(input, &[(standard, input.consent_version.clone())], false)
+            .signup_abos(
+                input,
+                &[(standard, input.consent_version.clone())],
+                false,
+                None,
+            )
             .await?;
         Ok(tokens.pop().map(|(_, token)| (token, email)))
     }
@@ -774,6 +793,82 @@ async fn unsubscribe_contact(
 }
 
 /// Art im `notify_log`: je Newsletter eine eigene Grenze; der Standard behält den bisherigen Namen.
+/// One subscription of a person, as it is now (`current`) or as it was before a later confirmation.
+#[derive(Debug, sqlx::FromRow)]
+pub struct SubscriptionRecord {
+    pub newsletter_id: u64,
+    pub newsletter: String,
+    pub status: String,
+    pub signed_up_at: Option<NaiveDateTime>,
+    pub confirmed_at: Option<NaiveDateTime>,
+    pub confirm_ip: Option<String>,
+    pub unsubscribed_at: Option<NaiveDateTime>,
+    /// The sentence next to the tick box, where the form sent one.
+    pub consent_wording: Option<String>,
+    pub current: i64,
+}
+
+impl Store {
+    /// Current and earlier subscriptions of a person in the newsletters of `scope`, standard newsletter first.
+    /// The caller has checked the person against the scope.
+    pub async fn subscription_records(
+        &self,
+        contact: u64,
+        scope: &Umfang,
+    ) -> Result<Vec<SubscriptionRecord>, StoreError> {
+        // nl-frei: the caller checked the person; the rows are cut to its scope below
+        let rows: Vec<SubscriptionRecord> = sqlx::query_as(
+            "SELECT r.newsletter_id, n.name AS newsletter, r.status, r.signed_up_at, r.confirmed_at, r.confirm_ip, \
+                    r.unsubscribed_at, r.consent_wording, r.current \
+             FROM (SELECT contact_id, newsletter_id, status, signup_at AS signed_up_at, confirmed_at, confirm_ip, \
+                          unsubscribed_at, consent_wording, 1 AS current FROM abos WHERE contact_id = ? \
+                   UNION ALL \
+                   SELECT contact_id, newsletter_id, 'earlier', signup_at, confirmed_at, confirm_ip, unsubscribed_at, \
+                          consent_wording, 0 FROM consent_history WHERE contact_id = ?) r \
+             JOIN newsletters n ON n.id = r.newsletter_id AND n.mandant_id = ? \
+             ORDER BY n.standard IS NULL, n.id, r.current DESC",
+        )
+        .bind(contact)
+        .bind(contact)
+        .bind(self.mandant())
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter(|r| scope.enthaelt(r.newsletter_id))
+            .collect())
+    }
+}
+
+async fn abo_id(
+    conn: &mut MySqlConnection,
+    contact: u64,
+    newsletter: u64,
+) -> Result<Option<u64>, sqlx::Error> {
+    // nl-frei: public signup, no view of the administration
+    sqlx::query_scalar("SELECT id FROM abos WHERE contact_id = ? AND newsletter_id = ?")
+        .bind(contact)
+        .bind(newsletter)
+        .fetch_optional(conn)
+        .await
+}
+
+/// Keeps a confirmed or left subscription as it is, before a new confirmation replaces its proof.
+pub(crate) async fn keep_proof(conn: &mut MySqlConnection, abo: u64) -> Result<(), sqlx::Error> {
+    // nl-frei: the caller chose the subscription
+    sqlx::query(
+        "INSERT INTO consent_history (contact_id, newsletter_id, source, consent_text_version, consent_wording, \
+           signup_at, signup_ip, confirmed_at, confirm_ip, unsubscribed_at) \
+         SELECT contact_id, newsletter_id, source, consent_text_version, consent_wording, signup_at, signup_ip, \
+           confirmed_at, confirm_ip, unsubscribed_at FROM abos \
+         WHERE id = ? AND (confirmed_at IS NOT NULL OR unsubscribed_at IS NOT NULL)",
+    )
+    .bind(abo)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub(crate) fn mail_art(newsletter: u64, standard: bool) -> String {
     if standard {
         "bestaetigen".into()

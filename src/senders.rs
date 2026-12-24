@@ -900,6 +900,16 @@ impl Store {
             }
             _ => {}
         }
+        // Newsletters on this sender move with it, also in the column the previous version reads.
+        sqlx::query(
+            "UPDATE mandanten SET default_global_mailserver_id = ?, server_choice_seen = ? \
+             WHERE sender_id = ? AND default_global_mailserver_id <=> server_choice_seen",
+        )
+        .bind(e.mail_server)
+        .bind(e.mail_server)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         if e.mail_server != old.mail_server_id {
             self.drafts_follow(Some(id)).await?;
@@ -950,8 +960,18 @@ impl Store {
             None => None,
         };
         let choice = chosen.as_ref().filter(|s| !s.is_default).map(|s| s.id);
-        let n = sqlx::query("UPDATE mandanten SET sender_id = ? WHERE id = ?")
+        // The server too, for a rollback to the previous version (see migration 0084).
+        let server = chosen
+            .as_ref()
+            .filter(|s| !s.is_default)
+            .map(|s| s.mail_server_id);
+        let n = sqlx::query(
+            "UPDATE mandanten SET sender_id = ?, default_global_mailserver_id = ?, server_choice_seen = ? \
+             WHERE id = ?",
+        )
             .bind(choice)
+            .bind(server)
+            .bind(server)
             .bind(customer)
             .execute(self.pool())
             .await?

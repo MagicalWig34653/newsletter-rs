@@ -728,13 +728,15 @@ pub(crate) async fn role_ids(
     Ok(ids)
 }
 
-/// Wer keinem Kunden angehört, stammt aus einem Rückweg: Das Abbild vor der Kundentrennung legt Personen ohne
-/// Mitgliedschaft an. Sie gehören zum ersten Kunden (wie bei Migration 0020). Läuft bei jedem `migrate`.
+/// The image from before the newsletters were separated creates people without any membership (after a rollback);
+/// they belong to the first newsletter (as in migration 0020). Runs at every `migrate`. Somebody with access of their
+/// own, for example through a newsletter group only, was not created that way and must not be added anywhere.
 pub async fn mitgliedschaften_nachziehen(st: &Store) -> Result<(), StoreError> {
     sqlx::query(
         "INSERT IGNORE INTO mandant_mitglieder (mandant_id, user_id) \
          SELECT (SELECT MIN(id) FROM mandanten), u.id FROM users u \
-         WHERE NOT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id)",
+         WHERE NOT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id) \
+           AND NOT EXISTS (SELECT 1 FROM access_grants g WHERE g.user_id = u.id)",
     )
     .execute(st.pool())
     .await?;
@@ -1253,7 +1255,7 @@ pub async fn create_role(
     Ok(id)
 }
 
-/// Sets the rights of a role, for everybody who holds it anywhere.
+/// Sets the rights a role grants; applies wherever the role is held.
 pub async fn set_role_rights(
     st: &Store,
     id: u64,
@@ -1262,25 +1264,7 @@ pub async fn set_role_rights(
     by: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    check_rights(rights)?;
-    let mut tx = st.pool().begin().await?;
-    riegel(&mut tx).await?;
-    require_role(&mut tx, id).await?;
-    require_role_change(&mut tx, st.mandant(), by, id, rights).await?;
-    let before = managers_where_held(&mut tx, id).await?;
-    write_rights(&mut tx, id, rights).await?;
-    protokollieren(
-        &mut *tx,
-        st.mandant(),
-        by,
-        way,
-        "role.rights",
-        ("role", Some(id)),
-        &rechte_text(rights),
-        now,
-    )
-    .await?;
-    mit_verwalter(tx, &before).await
+    change_role(st, id, Some(rights), None, way, by, now).await
 }
 
 /// Changes the name and description of a role; needs the same as changing its rights.
@@ -1293,31 +1277,66 @@ pub async fn edit_role(
     by: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    let name = role_name(name)?;
+    change_role(st, id, None, Some((name, description)), way, by, now).await
+}
+
+/// Rights and name of a role in one step: a refused part leaves the role as it was.
+pub async fn change_role(
+    st: &Store,
+    id: u64,
+    rights: Option<&[&str]>,
+    naming: Option<(&str, &str)>,
+    way: &str,
+    by: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    if let Some(rights) = rights {
+        check_rights(rights)?;
+    }
+    let naming = match naming {
+        Some((name, description)) => Some((role_name(name)?, description)),
+        None => None,
+    };
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
     require_role(&mut tx, id).await?;
-    require_role_change(&mut tx, st.mandant(), by, id, &[]).await?;
-    sqlx::query("UPDATE roles SET name = ?, description = ? WHERE id = ?")
-        .bind(name)
-        .bind(description.trim())
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(taken_role_name)?;
-    protokollieren(
-        &mut *tx,
-        st.mandant(),
-        by,
-        way,
-        "role.edit",
-        ("role", Some(id)),
-        name,
-        now,
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(())
+    require_role_change(&mut tx, st.mandant(), by, id, rights.unwrap_or_default()).await?;
+    let before = managers_where_held(&mut tx, id).await?;
+    if let Some((name, description)) = naming {
+        sqlx::query("UPDATE roles SET name = ?, description = ? WHERE id = ?")
+            .bind(name)
+            .bind(description.trim())
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(taken_role_name)?;
+        protokollieren(
+            &mut *tx,
+            st.mandant(),
+            by,
+            way,
+            "role.edit",
+            ("role", Some(id)),
+            name,
+            now,
+        )
+        .await?;
+    }
+    if let Some(rights) = rights {
+        write_rights(&mut tx, id, rights).await?;
+        protokollieren(
+            &mut *tx,
+            st.mandant(),
+            by,
+            way,
+            "role.rights",
+            ("role", Some(id)),
+            &rechte_text(rights),
+            now,
+        )
+        .await?;
+    }
+    mit_verwalter(tx, &before).await
 }
 
 /// Deletes a role nobody holds.

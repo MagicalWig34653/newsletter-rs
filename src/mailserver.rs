@@ -731,11 +731,10 @@ impl Store {
             .await?;
         // nl-frei: Kundenebene (`mailserver.verwalten`, operator): only customer names
         let used: Vec<String> = sqlx::query_scalar(
-            "SELECT k.name FROM mandanten k WHERE k.default_global_mailserver_id = ? \
-             OR EXISTS (SELECT 1 FROM campaigns c WHERE c.mandant_id = k.id AND c.mailserver_id = ? \
-                        AND c.status <> 'done') ORDER BY k.name, k.id",
+            "SELECT k.name FROM mandanten k \
+             WHERE EXISTS (SELECT 1 FROM campaigns c WHERE c.mandant_id = k.id AND c.mailserver_id = ? \
+                           AND c.status <> 'done') ORDER BY k.name, k.id",
         )
-        .bind(id)
         .bind(id)
         .fetch_all(&mut *tx)
         .await?;

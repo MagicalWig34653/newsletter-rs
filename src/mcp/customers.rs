@@ -476,25 +476,37 @@ impl Server {
         let role = self.role_named(wanted).await?;
         let name = a["name"].as_str().unwrap_or(&role.name);
         let description = a["description"].as_str().unwrap_or(&role.description);
+        let renamed = name != role.name || description != role.description;
         if let Some(rights) = &rights {
-            let changes = format!(
+            let mut changes = format!(
                 "Rolle „{}“ – Rechte: {} → {}. Gilt sofort überall, wo die Rolle vergeben ist.",
                 role.name,
                 role.rights.join(", "),
                 rights.join(", ")
             );
+            if name != role.name {
+                changes.push_str(&format!(" Neuer Name: „{}“.", name.trim()));
+            }
+            if description != role.description {
+                changes.push_str(&format!(" Neue Beschreibung: „{}“.", description.trim()));
+            }
             let wish = format!("{}\n{changes}", role.id);
             if let Some(answer) = ask(changes, &wish, a) {
                 return answer;
             }
-            benutzer::set_role_rights(&self.store, role.id, rights, "mcp", user, now)
-                .await
-                .map_err(message)?;
         }
-        if name != role.name || description != role.description {
-            benutzer::edit_role(&self.store, role.id, name, description, "mcp", user, now)
-                .await
-                .map_err(message)?;
+        if rights.is_some() || renamed {
+            benutzer::change_role(
+                &self.store,
+                role.id,
+                rights.as_deref(),
+                renamed.then_some((name, description)),
+                "mcp",
+                user,
+                now,
+            )
+            .await
+            .map_err(message)?;
         }
         Ok((
             format!("Rolle „{}“ gespeichert.", name.trim()),
