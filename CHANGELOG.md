@@ -25,6 +25,16 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Wer aus einem Newsletter entfernt wurde und nur über eine Newsletter-Gruppe Zugang hat, taucht nach einem Neustart
   nicht mehr beim ersten Newsletter auf.
 
+### Versand und Absender: kleinere Fehler behoben
+- Jede Mail wird mit der Uhrzeit festgehalten, zu der sie rausging (nicht mit dem Beginn des Durchgangs). Die Grenzen je
+  Minute und Stunde halten damit auch bei langen Durchgängen.
+- Wer während der letzten Mail anhält, findet den Versand trotzdem abgeschlossen, mit Rückmeldung.
+- Gescheiterte Adressen, die danach gelöscht wurden, zählen im Bericht weiter mit; die Seite nennt ihre Zahl.
+- Ein geänderter DKIM-Selector oder Server-Name setzt die DNS-Anzeige auf „noch nicht geprüft“.
+- Der vorgeschlagene SPF-Eintrag endet auf „~all“, auch wenn der vorhandene jedem das Senden erlaubt.
+- Wird das Anlegen eines Mailservers wegen des Absenders abgelehnt, bleibt kein halber Server zurück.
+- Wird der ausgewählte Absender zum Standard, zeigt die Auswahl „Standard“ statt nichts, und der Newsletter folgt ihm.
+
 ### Absender mit Umlaut-Domain werden gültig unterschrieben
 - Bei Absendern wie `post@prüfung.example.test` war die eigene Unterschrift bisher bei keinem Empfänger gültig. Jetzt
   geht die Domain in ihrer technischen Schreibweise (`xn--…`) raus; in der Verwaltung bleibt sie wie eingegeben.

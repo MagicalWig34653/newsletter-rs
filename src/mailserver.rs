@@ -665,7 +665,14 @@ impl Store {
                 standard: e.standard,
                 ..Default::default()
             };
-            self.sender_create(&sender, s, now).await?;
+            if let Err(refused) = self.sender_create(&sender, s, now).await {
+                // Nothing of a refused creation stays behind.
+                sqlx::query("DELETE FROM mailserver WHERE id = ?")
+                    .bind(id)
+                    .execute(self.pool())
+                    .await?;
+                return Err(refused);
+            }
         }
         Ok(id)
     }
@@ -704,6 +711,15 @@ impl Store {
         .bind(id)
         .execute(self.pool())
         .await?;
+        if !old.host.eq_ignore_ascii_case(&checked.host) {
+            // SPF was checked for the former host.
+            sqlx::query(
+                "UPDATE senders SET dns_state = 'unchecked', dns_missing = '' WHERE mail_server_id = ?",
+            )
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        }
         self.hold_sends(&old).await
     }
 

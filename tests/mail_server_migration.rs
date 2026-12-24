@@ -275,8 +275,27 @@ async fn previous_version_choice_of_mail_server_takes_effect_after_rollback() {
     assert_eq!(server_of(&st, 2).await, 11);
     previous_version_chooses(&st, 2, Some(12)).await;
     assert_eq!(server_of(&st, 2).await, 12);
+    // Making the chosen sender the default ends the choice, also for a later rollback.
+    st.sender_make_default(sender_on(&st, 12).await)
+        .await
+        .unwrap();
+    st.sender_make_default(sender_on(&st, 11).await)
+        .await
+        .unwrap();
+    assert_eq!(server_of(&st, 2).await, 11);
+    previous_version_chooses(&st, 2, Some(12)).await;
+    assert_eq!(server_of(&st, 2).await, 12);
     previous_version_chooses(&st, 2, None).await;
     assert_eq!(server_of(&st, 2).await, 11);
+
+    // The next update takes the choice over, so the administration shows what really sends.
+    previous_version_chooses(&st, 2, Some(12)).await;
+    st.migrate().await.unwrap();
+    assert_eq!(server_of(&st, 2).await, 12);
+    assert_eq!(
+        st.sender_assignment(2).await.unwrap(),
+        Some(sender_on(&st, 12).await)
+    );
 
     // After the next update the choice made here counts again, and a rollback sees it.
     st.assign_sender(2, Some(sender_on(&st, 12).await))

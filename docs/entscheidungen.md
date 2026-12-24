@@ -433,7 +433,6 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 - **Entscheidung:** `cleaned` bleibt an der Person, im Abo steht „abgemeldet“; `abos` trägt auch IPs und die offene
   Anfrage (`request_*`), damit kein Einwilligungsnachweis verloren geht.
 
-
 ## 2026-12-11 – `.env` nur für das, was vor dem Start feststehen muss
 
 Entscheidung: Texte, Farbe, Adressen und Schalter stehen in der Datenbank. Newsletter 1 und Kunde 1 übernehmen die
@@ -465,7 +464,6 @@ werden im Speicher gehalten, daher gelten Änderungen ohne Neustart (ein Replika
 - **Bericht vor der Migration:** `Store::migrate` schreibt „Kontakte je Status“ ins Protokoll, bevor Migrationen laufen.
 - **Update-Probe:** Altdaten enthalten jetzt auch abgemeldet und bereinigt; ein alter Bestätigungslink wird nach Update und
   Rückweg aufgerufen (`/api/bestaetigen`).
-
 
 ## 2026-12-11 – Seite „Server“ mit mehreren Repliken, `settings.sh` nur mit wirksamen Werten (Karte 11D4B3AD)
 
@@ -984,7 +982,6 @@ Ersetzt „Anmeldung nur per Passkey“ (4.12.) und „kein Passwort, kein Authe
   vorbei). Wer beim Sperren der letzten Betreiberperson deren Rechte erbt und nur ein Passwort ohne zweite Stufe
   hat, wird abgemeldet. Ein neues Passwort oder ein neuer Passkey per Link verwirft vorgemerkte Adresswechsel und
   ältere Links; beide trennen verbundene Assistenten. Ein Passwort bleibt beim neuen Passkey bestehen.
-
 
 ## 2026-12-15 – Codeeingabe im Design der Fleet-Anmeldung (Karte CE6D8F74, Rückgabe von Lino)
 
@@ -1710,7 +1707,6 @@ Nachtrag nach der Abnahme (20.12.2026):
   aus, die nur den alten Namen kennen, schreibt das Update ihn dazu. **Grund:** sonst fiele die Installation dort auf
   `rolling`.
 
-
 ## 2026-12-19 – Website-Schlüssel nur noch aus der Schlüsseldatei (Karte FB752439)
 
 - **Entscheidung:** In der Verwaltung entsteht der Website-Schlüssel nur über „Schlüsseldatei erzeugen“ (Karte „Adresse
@@ -1985,7 +1981,6 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   zu X“ daneben. **Verworfen:** die Mitgliedschaft löschen, denn „Entsperren“ soll den Zugang wie vorher zurückgeben.
 - **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
 
-
 ## 2026-12-20 – Entwurfs-Ansicht: ein Entwurf speichert von selbst (Karte 75584588)
 
 - **Ein Entwurf speichert von selbst,** eine Sekunde nach der letzten Eingabe, eine Anfrage nach der anderen. Der Kopf
@@ -2066,7 +2061,6 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   ersetzen noch zurückholen noch löschen (Verwaltung und Assistent; sonst änderte sie fremde Mails mit). Ansehen,
   Link kopieren und Beschreibung ändern bleiben möglich.
 
-
 ## 2026-12-20 – Seitenleiste einklappbar, Entwurf ohne Breitendeckel (Karte 9C68877E)
 
 - **Entscheidung:** Ab 1024 px klappt die Seitenleiste auf einen Streifen mit Symbolen ein (64 px): Knopf oben
@@ -2095,7 +2089,6 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Keine Migration:** nur die Auswahl ändert sich, Bestandsdaten zählen sofort; ein älteres Abbild liest dasselbe.
 - **Offen (Nachtrag 20.12. 19:12, eigener Schritt nach dem Release):** „ohne Tag“, Vormerk-Liste als eigener,
   benannter Empfängerkreis.
-
 
 ## 2026-12-20 – Aus Kunden werden Newsletter (Konzept, wartet auf Linos Ja)
 
@@ -2202,7 +2195,6 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Ehrliche Meldung:** Das Anlegen mit Mail und der Link schicken warten auf den Mailserver und melden, wenn die Mail
   nicht rausging (502 bzw. `mail_sent: false`); die Person ist dann trotzdem angelegt.
 - **Die Bestätigung der Mail-Rückfrage bleibt:** Nur das Anlegen ohne Mail braucht keine, es geht ja keine Mail raus.
-
 
 ## 2026-12-20 – Mehrfachauswahl bei den Entwürfen: Löschen und Zuweisen, ein Baustein (Karte 706E4407)
 
@@ -2447,7 +2439,6 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Prüfung der Aufbewahrung** als Datenbanktest (731 Tage alt wird gelöscht, 729 bleibt): die Schleife lässt sich im
   E2E-Prozess nicht auslösen.
 
-
 ## 2026-12-20 – Empfängerfilter nach der Abnahme (57365F12)
 
 - **Entscheidung:** „Unzustellbar“ wählt man nur unter „Status“. Die Art „Zustellbarkeit“ steht nicht mehr in der Auswahl;
@@ -2673,7 +2664,6 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   Inhaltsrichtlinie der Verwaltung (`style-src 'self'`) sie sonst ignoriert. Die Richtlinie bleibt streng.
 - **Migrationen** 0049 (Bausteine am Entwurf) und 0050 (Vorlagen).
 
-
 ## 2026-12-20 – Formular ohne Tag, Herkunft je Eintragung, eine Bestätigung je Newsletter, Notizen (Karte 2C527233)
 
 Lino 20.12. 20:10, vier Wünsche. Nur Hinzufügen (Migrationen 0060–0062), nichts vom Konzept „Kunden zu Newslettern“ vorweggenommen.
@@ -2756,7 +2746,6 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
   `SELECT COUNT(DISTINCT c.id) FROM contacts c JOIN tag_anmeldungen a ON a.contact_id = c.id JOIN contact_tags ct ON
   ct.contact_id = c.id AND ct.tag_id = a.tag_id WHERE c.status = 'ohne' AND a.einwilligung_version <> 'staff' AND
   a.widerrufen_at IS NULL AND (a.confirmed_at IS NOT NULL OR a.ohne_bestaetigung = 1)` (vor dem Update zählbar).
-
 
 ## 2026-12-21 – Obergrenzen für den Import, Abhängigkeiten in der CI geprüft (Karten 2C111D10, 01999C36)
 
@@ -2946,7 +2935,6 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   Region der Seite (Anmeldeseite und Einbau-Code) sagt nur „Sicherheitsprüfung abgeschlossen.“ an. Der Test liest alle
   nicht abgeschalteten Live-Regionen mit.
 
-
 - **Bleibt:** Mit dem Schutz stehen im Code noch `window.turnstile` und im PHP-Beispiel `cf-turnstile-response`: das Skript
   des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
   (gestaltete Seiten bleiben gültig).
@@ -3115,7 +3103,6 @@ Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert
 - **Ändert die Entscheidung vom 21.12.** („benennt jetzt nur noch im Chat um“). **Grund:** jede Funktion gibt es für
   Menschen und für Agenten (Linos Regel vom 18.12., Abnahme f-ded3cd50). Der Name wird weiter nur an dieser einen Stelle
   gepflegt, es gibt keine zweite Seite.
-
 
 ## 2026-12-22 – Nach dem Rückweg öffnet „Text ändern“
 
@@ -3583,7 +3570,6 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Offen (23.12., Abnahme B2):** Das Konzept sah zwei Updates vor (Frage 5). Ob das eine reicht, ist als Rückfrage
   gemeldet; bis zur Antwort gilt ein Update. **Grund:** Bei zwei müsste ein Release ohne die Änderungsfunktion vorangehen.
 
-
 ## 2026-12-23 – Entwurf: Spam-Einschätzung steht in „Versand“ oben (Karte 6EB41730)
 
 - **Entscheidung:** In der Spalte „Versand“ steht die Spam-Einschätzung als Erstes, darunter Empfänger, Absender und
@@ -3609,7 +3595,6 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Entscheidung:** Abgelehnte Anmeldung (530, 534, 535, 538) ist „wartet“, wie ein fehlendes Passwort.
 - **Offen:** Ein beim Anhalten auf einen anderen Server umgezogener Absender: „Fortsetzen“ friert weiter den ersten
   Absender des alten Servers ein (Absenderadresse kann wechseln, Unterschrift passt dazu). Nicht Teil der acht Funde.
-
 
 ## 2026-12-23 – Versand zur Wunschzeit (Karte 5DF8E4E1)
 
@@ -3645,7 +3630,6 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Entscheidung:** Rust-Caches speichert nur `main`. **Grund:** 10,7 GB belegt bei 10 GB Grenze, jeder PR und
   Probezweig legte 400 bis 800 MB an und verdrängte die Caches von `main`.
 - **Stand:** arm64 lief schon nativ (`ubuntu-24.04-arm`, ohne QEMU); daran war nichts zu kürzen.
-
 
 ## 2026-12-23 – Rückläufer: Rückadresse, Abholen, Anzeige (Karte A4F0A6C5)
 
@@ -3773,6 +3757,17 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Entscheidung:** `0079_scheduled_send.sql` wird nicht umnummeriert, obwohl 0.27.0 schon `0080` und `0081`
   ausliefert. **Grund:** `sqlx` spielt beim Update jede noch fehlende Migration ein, auch eine mit kleinerer Nummer; die
   Migration ergänzt nur eine eigene Spalte und hängt an keiner der späteren.
+
+## 2026-12-24 – Versand und Absender: Zeitpunkt je Mail, Abschluss, Zahlen, Auswahl (Karte 250EDFA8)
+
+- **Entscheidung:** Im Durchgang zählt für jede Mail die Startzeit plus die seither vergangene Zeit (`RoundClock`):
+  Sendezeit, Sperre, Wiederholung, Pausen und Grenzen. **Grund:** Ein Durchgang dauert unter Umständen Stunden.
+- **Entscheidung:** Angehalten ohne offene Sendung gilt als fertig. **Grund:** Es gibt nichts fortzusetzen.
+- **Entscheidung:** Gelöschte gescheiterte Empfänger bleiben als Anzahl im Bericht (`failed_deleted`), ohne Adresse.
+  **Grund:** Die Zahlen gehen auf, die gelöschte Adresse kommt nicht zurück.
+- **Entscheidung:** Wird der ausgewählte Absender Standard, fällt die Auswahl weg; der Newsletter folgt danach dem
+  Standard. **Grund:** Wie beim Wählen: Standard wählen heißt ihm folgen. Ohne Migration.
+- **Nicht neu gebaut:** „Unterschrift nach Domain-Wechsel“ (Fund 3 im Versand) ist seit 0.26.3 behoben (Commit 3da60bcf).
 
 ## 2026-12-24 – Sperrfrist spricht von Versuchen, nicht von Mails (Karte 56DAEE03, Nachbesserung)
 
