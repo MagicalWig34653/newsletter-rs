@@ -324,7 +324,9 @@ if (RELEASE_IMAGES) {
       page.on('pageerror', (e) => errors.push(String(e)));
       await reach(page);
       for (const mode of ['light', 'dark']) {
-        await setScreenshotColorScheme(page, mode);
+        // The assistant sign-in is rendered by the server and has no theme class to wait for.
+        if (name === 'connect-assistant') await page.emulateMedia({ colorScheme: mode });
+        else await setScreenshotColorScheme(page, mode);
         await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
       }
       await context.close();
