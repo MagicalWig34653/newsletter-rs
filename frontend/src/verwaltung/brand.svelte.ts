@@ -20,4 +20,4 @@ export function refreshBrandAssets() {
   if (theme) theme.href = `/admin/theme.css?v=${Date.now()}`;
 }
 
-export const logoSrc = () => (brand.has_logo ? `/admin/branding/logo?v=${brand.version}` : `/admin/icon/kachel.svg?v=${brand.version}`);
+export const logoSrc = () => (brand.has_logo ? '/admin/branding/logo' : '/admin/icon/kachel.svg') + (brand.version ? `?v=${brand.version}` : '');
