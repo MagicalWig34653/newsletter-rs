@@ -27,6 +27,10 @@
     () => reload(),
   );
   const f = form.values;
+  const consent = $derived.by(() => {
+    const m = /^(\d{4})-(\d{2})/.exec(d.einwilligung_version);
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }) : d.einwilligung_version;
+  });
   const lines = $derived(Object.values(d.kunde.contact ?? {}).filter(Boolean));
 </script>
 
@@ -51,13 +55,14 @@
       <Feld id="impressum" titel="Link zum Impressum" hinweis="Steht an derselben Stelle. Leer: kein Link." fehler={form.error('Impressum')}>
         <Input id="impressum" type="url" autocomplete="off" placeholder="https://" bind:value={f.impressum_url} aria-invalid={form.error('Impressum') ? 'true' : undefined} />
       </Feld>
-      <SaveBar {form} />
+      <SaveBar {form} fields={[...CONTACT.map((c) => c[1]), 'Datenschutz', 'Impressum']} />
     </form>
   {:else}
     <dl class="m-0 grid gap-3 text-sm sm:grid-cols-[12rem_1fr] [&>dd]:m-0 [&>dd]:[overflow-wrap:anywhere]">
-      <dt class="text-muted-foreground">Kontaktdaten</dt><dd>{#each lines as line}<span class="block">{line}</span>{:else}{oderStrich('')}{/each}</dd>
-      <dt class="text-muted-foreground">Datenschutzerklärung</dt><dd>{oderStrich(d.kunde.datenschutz_url ?? '')}</dd>
-      <dt class="text-muted-foreground">Impressum</dt><dd>{oderStrich(d.kunde.impressum_url ?? '')}</dd>
+      <dt class="text-muted-foreground">Kontaktdaten</dt><dd>{#each lines as line}<span class="block">{line}</span>{:else}<span class="laden-wert">{oderStrich('')}</span>{/each}</dd>
+      <dt class="text-muted-foreground">Datenschutzerklärung</dt><dd><span class="laden-wert">{oderStrich(d.kunde.datenschutz_url ?? '')}</span></dd>
+      <dt class="text-muted-foreground">Impressum</dt><dd><span class="laden-wert">{oderStrich(d.kunde.impressum_url ?? '')}</span></dd>
     </dl>
   {/if}
+  <p class="m-0 text-xs text-muted-foreground">Einwilligungstext: Stand <span class="laden-wert">{consent}</span></p>
 </section>

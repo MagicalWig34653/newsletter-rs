@@ -106,6 +106,20 @@ async fn serve(a: &App, key: &str, file: &str, prefix: &str) -> Response {
     }
 }
 
+/// The symbol as home screens show it, for a branding that is not saved yet.
+pub(crate) async fn preview_png(a: &App, newsletter: &Mandant) -> Option<Vec<u8>> {
+    let name = Some(a.absender_name(newsletter.id).await)
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| newsletter.name.clone());
+    let image = chosen_image(a, newsletter)
+        .await
+        .and_then(|data| image::load_from_memory(&data).ok());
+    let img = image
+        .map(|i| fit(&i, 180, true))
+        .unwrap_or_else(|| mark(initial(&name), newsletter.farbe(), 180));
+    encode(&img).ok()
+}
+
 async fn chosen_image(a: &App, m: &Mandant) -> Option<Vec<u8>> {
     let store = a.o.store.fuer(m.id);
     let medium = store.medium(m.symbol_media_id?).await.ok()?;

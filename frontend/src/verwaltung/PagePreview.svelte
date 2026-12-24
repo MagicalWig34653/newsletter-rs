@@ -9,7 +9,22 @@
   // Preview of a confirmation page (card 336C5489): the reader app itself shows the page with its frame (sender,
   // colours, imprint and privacy policy), so this is exactly what readers see. Nothing is saved. The width comes from
   // the editor's switch (one switch for canvas and preview); the frame is as tall as the page.
-  let { pfad, title, blocks, width = 'phone' }: { pfad: string; title: string; blocks: Block[] | null; width?: 'phone' | 'desktop' } = $props();
+  let {
+    pfad,
+    title = '',
+    blocks = null,
+    width = 'phone',
+    body,
+    scheme,
+  }: {
+    pfad: string;
+    title?: string;
+    blocks?: Block[] | null;
+    width?: 'phone' | 'desktop';
+    /** Settings, "Branding": asks with these values instead of a text, and only the frame is shown. */
+    body?: Record<string, string>;
+    scheme?: 'light' | 'dark';
+  } = $props();
 
   let url = $state<string | null>(null);
   let fehler = $state<string | null>(null);
@@ -43,7 +58,7 @@
 
   async function laden() {
     const mein = ++zaehler;
-    const r = await anfrage<{ url: string }>('POST', pfad, { subject: title, blocks });
+    const r = await anfrage<{ url: string }>('POST', pfad, body ?? { subject: title, blocks });
     if (mein !== zaehler) return;
     if (r.status === 200) {
       url = r.daten.url;
@@ -54,7 +69,7 @@
     }
   }
 
-  const stand = $derived(JSON.stringify([pfad, title, blocks]));
+  const stand = $derived(JSON.stringify([pfad, title, blocks, body]));
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     void stand;
@@ -68,6 +83,37 @@
   });
 </script>
 
+{#snippet frame()}
+    <div class="preview-frame rounded-lg border bg-muted/40 p-2">
+      <!-- Its width comes from the page, never from the frame inside, or the frame would hold its own room open. -->
+      <div class="[contain:inline-size]" bind:clientWidth={room}>
+        <div class="mx-auto max-w-full overflow-hidden" style:width="{frameWidth * scale}px" style:height="{height * scale}px">
+          <iframe
+            title="Vorschau der Seite"
+            style:color-scheme={scheme}
+            src={url}
+            referrerpolicy="no-referrer"
+            class="block origin-top-left border-0 bg-background"
+            onload={onLoad}
+            style:width="{frameWidth}px"
+            style:height="{height}px"
+            style:transform={scale < 1 ? `scale(${scale})` : undefined}
+          ></iframe>
+        </div>
+      </div>
+    </div>
+{/snippet}
+
+{#if body}
+  {#if fehler}
+    <Meldung>{fehler} Ihre Eingaben sind nicht verloren.</Meldung>
+    <div><Button type="button" variant="outline" onclick={() => void laden()}>Erneut versuchen</Button></div>
+  {:else if !url}
+    <Laden form="vorschau" text="Vorschau wird geladen …" />
+  {:else}
+    {@render frame()}
+  {/if}
+{:else}
 <section class="preview flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="vorschau-titel">
   <h2 id="vorschau-titel" class="m-0 text-base">Vorschau</h2>
 
@@ -81,23 +127,8 @@
       {width === 'phone' ? 'So sieht die Seite auf einem Handy aus' : `So sieht die Seite am Rechner aus${scale < 1 ? ', verkleinert' : ''}`}, im Browser der Leser mit Ihrem
       Absender und Ihren Farben.
     </p>
-    <div class="preview-frame rounded-lg border bg-muted/40 p-2">
-      <!-- Its width comes from the page, never from the frame inside, or the frame would hold its own room open. -->
-      <div class="[contain:inline-size]" bind:clientWidth={room}>
-        <div class="mx-auto max-w-full overflow-hidden" style:width="{frameWidth * scale}px" style:height="{height * scale}px">
-          <iframe
-            title="Vorschau der Seite"
-            src={url}
-            referrerpolicy="no-referrer"
-            class="block origin-top-left border-0 bg-background"
-            onload={onLoad}
-            style:width="{frameWidth}px"
-            style:height="{height}px"
-            style:transform={scale < 1 ? `scale(${scale})` : undefined}
-          ></iframe>
-        </div>
-      </div>
-    </div>
+    {@render frame()}
   {/if}
   <p class="m-0 text-xs text-muted-foreground">Rahmen, Absender und die Links zu Impressum und Datenschutz setzt das Programm selbst. Die Werte der Platzhalter sind Beispiele.</p>
 </section>
+{/if}

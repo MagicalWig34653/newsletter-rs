@@ -37,7 +37,19 @@ const colourOf = (page, url) =>
   }, url);
 const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 8);
 
-const card = () => p.getByRole('region', { name: 'Symbol' });
+const card = () => p.getByRole('region', { name: 'Branding', exact: true });
+const field = () => p.getByRole('group', { name: 'Symbol (Browser-Tab und Home-Bildschirm)' });
+const picker = () => p.getByTestId('media-picker');
+/** Opens the upload of "Medien" from the symbol field and hands it one file. */
+async function upload(file) {
+  await field().getByRole('button', { name: /^(Bild wählen|Ändern)$/ }).click();
+  await picker().getByRole('button', { name: 'Hochladen' }).click();
+  await p.getByLabel('Bilder auswählen').setInputFiles(file);
+}
+const save = async () => {
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await p.getByText('Gespeichert.', { exact: true }).waitFor();
+};
 async function images(name) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
     await p.setViewportSize({ ...viewport, height: 1100 });
@@ -57,13 +69,16 @@ async function images(name) {
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.goto(`${BASE}/admin/settings/branding`);
-await card().getByText('Ohne eigenes Bild steht dort der Anfangsbuchstabe').waitFor();
+await field().getByText('Ohne eigenes: der Anfangsbuchstabe').waitFor();
 await images('settings-neutral');
 
 // A file that is no image: said in words, and nothing changes.
-await card().getByLabel('Bild für das Symbol auswählen').setInputFiles({ name: 'kein-bild.png', mimeType: 'image/png', buffer: Buffer.from('no image') });
-await card().getByRole('alert').waitFor();
-assert.equal(await card().getByRole('button', { name: 'Symbol entfernen' }).count(), 0, 'a broken file became the symbol');
+await upload({ name: 'kein-bild.png', mimeType: 'image/png', buffer: Buffer.from('no image') });
+await p.getByRole('dialog').getByRole('alert').waitFor();
+await p.getByRole('button', { name: 'Fertig' }).click();
+await p.keyboard.press('Escape');
+await picker().waitFor({ state: 'detached' });
+assert.equal(await field().getByRole('button', { name: 'Entfernen' }).count(), 0, 'a broken file became the symbol');
 await images('settings-error');
 
 // A drawn example symbol: a white leaf on green.
@@ -81,11 +96,16 @@ const png = await p.evaluate(([r, g, b]) => {
   x.fill();
   return c.toDataURL('image/png').split(',')[1];
 }, GREEN);
-await card().getByLabel('Bild für das Symbol auswählen').setInputFiles({ name: 'praxis-symbol.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-await card().getByText('Gespeichert. Leser sehen das neue Symbol').waitFor();
-await card().getByRole('button', { name: 'Symbol entfernen' }).waitFor();
-const tab = card().getByRole('img', { name: 'Symbol im Browser-Tab' });
-assert.ok(near(await colourOf(p, await tab.getAttribute('src')), GREEN), 'preview does not show the upload');
+await upload({ name: 'praxis-symbol.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+await p.getByRole('button', { name: 'Fertig' }).click();
+await picker().getByRole('button', { name: /praxis-symbol/ }).click();
+await field().getByRole('button', { name: 'Entfernen' }).waitFor();
+const preview = p.getByRole('region', { name: 'Vorschau', exact: true });
+await preview.getByRole('tab', { name: 'Browser-Tab' }).click();
+const tab = preview.getByRole('img', { name: 'Symbol im Browser-Tab' });
+for (let i = 0; i < 100 && !near(await colourOf(p, await tab.getAttribute('src')), GREEN); i++) await p.waitForTimeout(100);
+assert.ok(near(await colourOf(p, await tab.getAttribute('src')), GREEN), 'preview does not show the chosen image before saving');
+await save();
 await images('settings-own');
 
 // What a reader gets: the page names the files and they carry the uploaded image.
@@ -126,8 +146,8 @@ if (IMAGES) {
   }
 }
 
-await card().getByRole('button', { name: 'Symbol entfernen' }).click();
-await card().getByText('Entfernt. Leser sehen wieder den Anfangsbuchstaben.').waitFor();
+await field().getByRole('button', { name: 'Entfernen' }).click();
+await save();
 assert.ok(!near(await colourOf(reader, '/favicon.ico'), GREEN), 'the removed symbol is still served');
 
 assert.deepEqual(errors, [], 'console errors');

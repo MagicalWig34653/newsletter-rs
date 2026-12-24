@@ -133,29 +133,59 @@ await warning.waitFor();
 await color.fill('#1f6f54');
 await warning.waitFor({ state: 'detached' });
 await p.getByLabel('Schrift', { exact: true }).selectOption({ label: 'Mit Serifen (Georgia)' });
-const choose = async (label, file) => {
-  const select = p.getByLabel(label, { exact: true });
-  await select.selectOption({ label: (await select.locator('option', { hasText: file }).innerText()).trim() });
-};
+const group = (name) => p.getByRole('group', { name, exact: true });
+const picker = () => p.getByTestId('media-picker');
+/** Picks an image of "Medien" for one field of the branding. */
+async function choose(name, file) {
+  await group(name).getByRole('button', { name: /^(Bild wählen|Ändern)$/ }).click();
+  await picker().getByRole('button', { name: new RegExp(file) }).click();
+  await group(name).getByRole('img', { name: `Gewählt: ${name}` }).waitFor();
+}
+/** Asks until the preview (fetched again after a change) shows what is expected. */
+async function until(what, check) {
+  for (let i = 0; i < 100; i++) {
+    if (await check().catch(() => false)) return;
+    await p.waitForTimeout(100);
+  }
+  assert.fail(what);
+}
 await choose('Logo (hell)', 'logo-hell');
+// The keyboard alone does the same: open with Enter, close with Escape.
+await group('Logo für dunklen Hintergrund').getByRole('button', { name: 'Bild wählen' }).focus();
+await p.keyboard.press('Enter');
+await picker().waitFor();
+await p.keyboard.press('Escape');
+await picker().waitFor({ state: 'detached' });
 await choose('Logo für dunklen Hintergrund', 'logo-dunkel');
-const preview = p.getByRole('region', { name: 'Vorschau' });
-const sample = preview.getByTestId('preview-button');
 const style = (locator, property) => locator.evaluate((e, x) => getComputedStyle(e)[x], property);
-assert.equal(await style(sample, 'backgroundColor'), 'rgb(31, 111, 84)', 'preview does not follow the color');
+const preview = p.getByRole('region', { name: 'Vorschau', exact: true });
+const frame = preview.frameLocator('iframe[title="Vorschau der Seite"]');
+const sample = frame.getByRole('button', { name: /anmelden|Abonnieren/i }).first();
+await until('preview does not follow the color', async () => (await style(sample, 'backgroundColor')) === 'rgb(31, 111, 84)');
 assert.match(await style(sample, 'fontFamily'), /Georgia/);
-assert.match(await preview.getByRole('img', { name: /Logo/ }).first().getAttribute('src'), /logo-hell/);
-await preview.getByRole('tab', { name: 'Mail' }).click();
-await preview.getByTestId('preview-mail').waitFor();
+const framed = frame.getByRole('img').first();
+await until('no logo in the preview', async () => (await framed.evaluate((i) => i.naturalWidth)) > 0);
+const light = await framed.evaluate((i) => i.currentSrc);
+await preview.getByRole('checkbox', { name: 'Dunkles Gerät' }).check();
+await until('the dark logo appears in no preview', async () => (await framed.evaluate((i) => i.currentSrc)) !== light);
+await images('branding-preview-dark', '„Dunkles Gerät“ in der Vorschau zeigt das Logo für dunklen Hintergrund.');
+await preview.getByRole('checkbox', { name: 'Dunkles Gerät' }).uncheck();
+// Tabs with arrow keys.
+await preview.getByRole('tab', { name: 'Anmeldeseite' }).focus();
+await p.keyboard.press('ArrowRight');
+assert.equal(await preview.getByRole('tab', { name: 'Mail' }).getAttribute('aria-selected'), 'true');
+await frame.getByText('Fast geschafft!').waitFor();
+await images('branding-preview-mail', 'Die Vorschau „Mail“ zeigt die echte Bestätigungs-Mail, noch vor dem Speichern.');
+await p.keyboard.press('ArrowRight');
+await preview.getByRole('img', { name: 'Symbol im Browser-Tab' }).waitFor();
+await images('branding-preview-tab', 'Die Vorschau „Browser-Tab“ zeigt Symbol und Name.');
+await p.keyboard.press('ArrowRight');
+await sample.waitFor();
 await unsaved().waitFor();
 await images('branding-changed', 'Farbe, Schrift und Logo wirken sofort in der Vorschau, noch vor dem Speichern.');
-const tabSymbol = p.getByRole('img', { name: 'Symbol im Browser-Tab' });
-const symbolBefore = await tabSymbol.getAttribute('src');
 await button('Speichern').click();
 await saved().waitFor();
-// The neutral symbol carries the accent color, so its preview is fetched again.
-await p.waitForFunction((before) => document.querySelector('img[alt="Symbol im Browser-Tab"]')?.getAttribute('src') !== before, symbolBefore, { timeout: 5000 });
-await images('branding', 'Branding des Newsletters: Logo hell und dunkel, Farbe, Schrift, Vorschau.');
+await images('branding', 'Branding des Newsletters: Logo hell und dunkel, Symbol, Farbe, Schrift, Vorschau.');
 
 // It reaches the signup page as readers see it, with the dark logo on a dark device.
 const { kunde } = await get('settings');
@@ -195,12 +225,29 @@ await mailPage.setContent(html);
 await images('mail', 'Die Bestätigungs-Mail trägt Farbe und Schrift des Newsletters.', mailPage);
 await mailPage.context().close();
 
-// "Auf Standard zurücksetzen" takes color, font and logos back, after asking.
-p.once('dialog', (d) => d.accept());
+// "Auf Standard zurücksetzen" takes color, font and logos back, after asking; typed link preview texts stay.
+const confirmation = () => p.getByTestId('confirm');
+await p.getByLabel('Titel', { exact: true }).fill('Neues aus der Praxis');
 await button('Auf Standard zurücksetzen').click();
+await confirmation().waitFor();
+await images('confirm-branding-reset', 'Vor dem Zurücksetzen fragt die Seite nach.');
+await button('Abbrechen', confirmation()).click();
+assert.equal(await p.getByLabel('Schrift', { exact: true }).inputValue(), 'serif');
+await button('Auf Standard zurücksetzen').click();
+await button('Zurücksetzen', confirmation()).click();
 await saved().waitFor();
 assert.equal(await p.getByLabel('Schrift', { exact: true }).inputValue(), 'sans');
-assert.equal(await p.getByLabel('Logo (hell)', { exact: true }).inputValue(), '');
+assert.equal(await group('Logo (hell)').getByRole('img').count(), 0);
+assert.equal(await p.getByLabel('Titel', { exact: true }).inputValue(), 'Neues aus der Praxis', 'typed text lost by the reset');
+await unsaved().waitFor();
+const unloadAsks = () => p.evaluate(() => {
+  const e = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(e);
+  return e.defaultPrevented;
+});
+assert.ok(await unloadAsks(), 'reload would lose the typed text without asking');
+await p.getByLabel('Titel', { exact: true }).fill('');
+assert.ok(!(await unloadAsks()), 'asks although nothing is unsaved');
 await color.fill('#1f6f54');
 await button('Speichern').click();
 await saved().waitFor();
@@ -222,21 +269,41 @@ const square = await newPage({ width: 192, height: 192 });
 await square.setContent('<body style="margin:0;background:#7a2e6b;color:#fff;font:bold 110px Arial;display:flex;height:192px;align-items:center;justify-content:center">P</body>');
 const symbol = { name: 'symbol.png', mimeType: 'image/png', buffer: await square.screenshot() };
 await square.context().close();
-await p.getByLabel('Logo', { exact: true }).setInputFiles(symbol);
-await p.getByLabel('Symbol (Tab und App auf dem Handy)').setInputFiles(symbol);
+assert.equal(await p.getByText('Gilt für alle Newsletter dieser Installation').count(), 1);
+await p.getByLabel('Datei für das Logo auswählen').setInputFiles(symbol);
+await p.getByLabel('Datei für das Symbol auswählen').setInputFiles(symbol);
 await button('Speichern').click();
 await saved().waitFor();
 await p.waitForFunction(() => document.title.includes('Praxis-Post'));
 await p.locator('aside img[src^="/admin/branding/logo"]').first().waitFor();
 await p.locator('aside').getByText('Praxis-Post').first().waitFor();
-await images('admin-look', 'Name und Farbe der Verwaltung, links im Menü sofort sichtbar.');
+await images('admin-look', 'Name, Logo, Symbol und Farbe der Verwaltung; der Name steht sofort im Menü.');
 const visitor = await newPage();
 await visitor.goto(`${BASE}/admin`);
 await visitor.getByText('Praxis-Post').first().waitFor();
 await images('admin-login', 'Die Anmeldung der Verwaltung trägt den eigenen Namen und die eigene Farbe.', visitor);
 await visitor.context().close();
-await p.reload();
+// Removing asks first and takes effect with "Speichern"; the typed name stays.
+await p.getByLabel('Name der Verwaltung').fill('Praxis-Post 2');
+await button('Entfernen', group('Logo')).click();
+await confirmation().waitFor();
+await images('confirm-logo', 'Vor dem Entfernen des Logos fragt die Seite nach.');
+await p.keyboard.press('Escape');
+await confirmation().waitFor({ state: 'detached' });
+await group('Logo').getByRole('img').waitFor();
+await button('Entfernen', group('Symbol (Tab und App auf dem Handy)')).click();
+await button('Symbol entfernen', confirmation()).click();
+assert.equal(await p.getByLabel('Name der Verwaltung').inputValue(), 'Praxis-Post 2');
+assert.equal((await get('branding')).has_symbol, true, 'removed before saving');
+await button('Speichern').click();
+await saved().waitFor();
+assert.equal((await get('branding')).has_symbol, false);
+assert.equal((await get('branding')).name, 'Praxis-Post 2');
 await button('Auf Standard zurücksetzen').click();
+await confirmation().waitFor();
+await images('confirm-admin-reset', 'Vor dem Zurücksetzen der Verwaltung fragt die Seite nach.');
+assert.equal((await get('branding')).name, 'Praxis-Post 2', 'reset without the confirmation');
+await button('Zurücksetzen', confirmation()).click();
 await saved().waitFor();
 await p.waitForFunction(() => !document.title.includes('Praxis-Post'));
 
@@ -248,6 +315,7 @@ assert.equal(await p.getByRole('textbox', { name: 'Akzentfarbe' }).count(), 0, '
 await images('phone-list', 'Auf dem Handy zuerst die Liste der Kategorien.');
 await p.setViewportSize(PHONE);
 await category('Anmeldung').click();
+await h1('Anmeldung');
 await p.getByLabel('Thema').waitFor();
 assert.equal(await categories().count(), 0, 'list and subpage at once');
 await p.getByRole('link', { name: 'Einstellungen', exact: true }).filter({ visible: true }).last().click();
@@ -267,16 +335,31 @@ await p.locator('#farbe-fehler').waitFor();
 await images('color-error', 'Ein ungültiger Farbcode: Die Meldung steht am Feld, nichts wird gespeichert.');
 
 const settingsApi = (url) => url.pathname === '/admin/api/settings';
-let release;
-const gate = new Promise((ok) => { release = ok; });
-await p.route(settingsApi, async (route) => { await gate; await route.continue(); });
+const PAGES = [['branding', 'Branding'], ['signup', 'Anmeldung'], ['sending', 'Versand'], ['contact', 'Kontakt und Rechtliches']];
+// While loading no category shows example values as if they were stored.
 p.once('dialog', (d) => d.accept());
-await p.goto(`${BASE}/admin/settings/sending`);
-await p.locator('main [data-form="formular"]').waitFor();
-await images('loading', 'Während des Ladens steht ein Platzhalter in Form der Seite.');
-release();
-await p.getByLabel('Bericht nach dem Versand an').waitFor();
-await p.unroute(settingsApi);
+for (const [path, title] of PAGES) {
+  let release;
+  const gate = new Promise((ok) => { release = ok; });
+  await p.route(settingsApi, async (route) => { await gate; await route.continue(); });
+  await p.goto(`${BASE}/admin/settings/${path}`);
+  const placeholder = p.locator('main [data-form="formular"]').first();
+  await placeholder.waitFor();
+  const readableExamples = await placeholder.evaluate((root) => {
+    const found = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const t = n.textContent.trim();
+      if (/beispielpraxis|#0054a3|^4$/i.test(t) && !t.includes('z. B.') && getComputedStyle(n.parentElement).color !== 'rgba(0, 0, 0, 0)') found.push(t);
+    }
+    return found;
+  });
+  assert.deepEqual(readableExamples, [], `${path}: example values readable while loading`);
+  await images(`loading-${path}`, `„${title}“ während des Ladens: nur Balken, wo Werte kommen.`);
+  release();
+  await placeholder.waitFor({ state: 'detached' });
+  await p.unroute(settingsApi);
+}
 
 await p.route(settingsApi, (route) => route.fulfill({ status: 409, json: { fehler: 'Die Einstellungen ließen sich nicht laden.' } }));
 await p.reload();
@@ -298,18 +381,48 @@ await p.route(settingsApi, async (route) => {
   delete data.logo_choices;
   await route.fulfill({ response, json: data });
 });
-await p.goto(`${BASE}/admin/settings/branding`);
-await heading('Branding').waitFor();
-await p.getByText('Farbcode').waitFor();
-assert.equal(await button('Speichern').count(), 0, 'save button without the right');
-assert.equal(await category('Aussehen der Verwaltung').count(), 0, 'installation-wide category without the right');
-await images('no-right', 'Ohne das Recht zum Ändern: nur ansehen, keine Felder, kein Speichern.');
+for (const [path, title] of PAGES) {
+  await p.goto(`${BASE}/admin/settings/${path}`);
+  await p.getByText('Sie können die Einstellungen ansehen. Ändern darf, wer den Newsletter verwaltet.').waitFor();
+  assert.equal(await button('Speichern').count(), 0, `${path}: save button without the right`);
+  assert.equal(await category('Aussehen der Verwaltung').count(), 0, 'installation-wide category without the right');
+  await images(`no-right-${path}`, `„${title}“ ohne das Recht zum Ändern: nur ansehen.`);
+}
 await p.unrouteAll({ behavior: 'ignoreErrors' });
 
 await p.goto(`${BASE}/admin/settings/branding`);
 await heading('Branding').waitFor();
 await useWideFont(p);
 assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'branding scrolls sideways with a wide font');
+
+// A long newsletter name and many images; then everything at 200 % zoom (half the CSS pixels of a 1280x800 window).
+const LONG = 'Beispielpraxis für Allgemeinmedizin und Naturheilverfahren am Marktplatz';
+for (let i = 1; i <= 24; i++) {
+  const image = await newPage({ width: 320, height: 96 });
+  await image.setContent(`<body style="margin:0;background:hsl(${i * 15} 40% 35%);color:#fff;font:bold 30px Arial;display:flex;height:96px;align-items:center;justify-content:center">Bild ${i}</body>`);
+  await post('media', { filename: `praxis-bild-${String(i).padStart(2, '0')}.png`, data: (await image.screenshot()).toString('base64'), alt_text: `Beispielbild ${i}` });
+  await image.context().close();
+}
+await p.route(settingsApi, async (route) => {
+  const response = await route.fetch();
+  const data = await response.json();
+  data.kunde.name = data.link_preview.title = data.link_preview.default_title = LONG;
+  await route.fulfill({ response, json: data });
+});
+await p.goto(`${BASE}/admin/settings/branding`);
+await p.locator('strong', { hasText: LONG }).waitFor();
+await images('long-name', 'Ein sehr langer Newsletter-Name bricht um, nichts läuft aus der Seite.');
+await group('Logo (hell)').getByRole('button', { name: /^(Bild wählen|Ändern)$/ }).click();
+await picker().getByText('praxis-bild-24.png').waitFor();
+await images('many-media', 'Bildauswahl mit vielen Bildern aus „Medien“.');
+await p.keyboard.press('Escape');
+for (const [path] of PAGES) {
+  await p.setViewportSize({ width: 640, height: 400 });
+  await p.goto(`${BASE}/admin/settings/${path}`);
+  await p.getByRole('button', { name: 'Speichern', exact: true }).waitFor();
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${path} scrolls sideways at 200 % zoom`);
+  if (IMAGES) await p.screenshot({ path: `${IMAGES}/zoom-200-${path}.png`, fullPage: true });
+}
 
 await browser.close();
 assert.deepEqual(errors, [], errors.join('\n'));

@@ -44,6 +44,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/", get(spa))
         .route("/admin/theme.js", get(thema_js))
         .route("/admin/theme.css", get(admin_theme_css))
+        .route("/admin/theme-preview.css", get(preview_theme_css))
         .route("/admin/branding/{picture}", get(branding_picture))
         .route(
             "/admin/api/branding",
@@ -327,6 +328,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(einstellungen).post(einstellungen_speichern),
         )
         .route(
+            "/admin/api/settings/preview",
+            post(signup_mails::branding_preview),
+        )
+        .route(
             "/admin/api/signup-protection",
             get(signup_protection).post(signup_protection_save),
         )
@@ -525,6 +530,20 @@ fn cached(typ: &'static str, data: Vec<u8>) -> Response {
         HeaderValue::from_static("max-age=0, must-revalidate"),
     );
     r
+}
+
+#[derive(Deserialize)]
+struct PreviewTheme {
+    color: String,
+    font: String,
+}
+
+/// Stylesheet of the branding preview; made of the two values in the address alone.
+async fn preview_theme_css(Query(q): Query<PreviewTheme>) -> Response {
+    cached(
+        "text/css; charset=utf-8",
+        crate::theme::reader_css(&q.color, Some(&q.font)).into_bytes(),
+    )
 }
 
 /// Colours of the administration: its own if chosen, otherwise those of the first newsletter as before.

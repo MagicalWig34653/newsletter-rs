@@ -19,9 +19,9 @@
   <h2 id="grenzen" class="m-0 text-base">Versand</h2>
   <dl class="m-0 grid grid-cols-1 gap-1 text-sm [&>dd]:m-0 [&>dd]:mb-3">
     <dt id="absender" class="text-muted-foreground">Absender</dt>
-    <dd><span class="block truncate" title={d.absender}>{oderStrich(d.absender)}</span>
+    <dd><span class="block truncate" title={d.absender}><span class="laden-wert">{oderStrich(d.absender)}</span></span>
       <span class="block text-xs text-muted-foreground">Postfach und Grenzen stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a class="underline underline-offset-2" href={href('/mail-servers')}>zu den Mailservern</a>{:else}{' '}unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}. Zugangsdaten erscheinen hier nie.</span></dd>
-    <dt class="text-muted-foreground">Zustellversuche je Mail</dt><dd>{d.versuche}</dd>
+    <dt class="text-muted-foreground">Zustellversuche je Mail</dt><dd><span class="laden-wert">{d.versuche}</span></dd>
   </dl>
   {#if d.eigene}
     <form class="grid gap-4" onsubmit={form.save} novalidate>
@@ -31,11 +31,11 @@
       <Feld id="pruefadressen" titel="Test-Mails des Assistenten an" hinweis="Nur an diese Adressen darf der Assistent Test-Mails schicken." fehler={form.error('Test')}>
         <Input id="pruefadressen" autocomplete="off" bind:value={f.pruefadressen} />
       </Feld>
-      <SaveBar {form} />
+      <SaveBar {form} fields={['Bericht', 'Test']} />
     </form>
   {:else}
     <dl class="m-0 text-sm [&>dd]:m-0">
-      <dt class="text-muted-foreground">Bericht per E-Mail nach dem Versand</dt><dd>{reports}<span class="block text-xs text-muted-foreground">Die Berichte stehen immer auch unter „Versände“.</span></dd>
+      <dt class="text-muted-foreground">Bericht per E-Mail nach dem Versand</dt><dd><span class="laden-wert">{reports}</span><span class="block text-xs text-muted-foreground">Die Berichte stehen immer auch unter „Versände“.</span></dd>
     </dl>
   {/if}
 </section>

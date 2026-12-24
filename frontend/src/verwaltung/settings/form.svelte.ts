@@ -9,14 +9,20 @@ export function categoryForm<T extends Record<string, string | boolean>>(read: (
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   const dirty = $derived(JSON.stringify(values) !== base);
   const question = () => !dirty || confirm('Ihre Änderungen sind noch nicht gespeichert. Trotzdem verlassen?');
+  // Reload or closing the tab: the browser asks too.
+  const unload = (e: BeforeUnloadEvent) => {
+    if (dirty) e.preventDefault();
+  };
   onMount(() => {
     leave.ask = question;
+    window.addEventListener('beforeunload', unload);
   });
   onDestroy(() => {
     if (leave.ask === question) leave.ask = null;
+    window.removeEventListener('beforeunload', unload);
   });
 
-  async function send(body: Record<string, string | boolean>, done = 'Gespeichert.', keep = false) {
+  async function send(body: Record<string, string | boolean>, done = 'Gespeichert.') {
     running = true;
     message = null;
     const r = await anfrage('POST', 'settings', body);
@@ -26,11 +32,13 @@ export function categoryForm<T extends Record<string, string | boolean>>(read: (
       return;
     }
     await Promise.all([reload(), sitzungLaden()]);
-    // `keep`: something beside the fields was saved; what is typed and not yet saved stays.
-    if (!keep) {
-      Object.assign(values, read());
-      base = JSON.stringify(values);
+    // What was sent or left as it was follows the server; what is typed beside it and not yet saved stays.
+    const before = JSON.parse(base) as T;
+    const fresh = read();
+    for (const key of Object.keys(fresh) as (keyof T)[]) {
+      if (key in body || (values as T)[key] === before[key]) (values as T)[key] = fresh[key];
     }
+    base = JSON.stringify(fresh);
     message = { art: 'ok', text: done };
   }
 
