@@ -53,6 +53,8 @@ async function images(name) {
       await setScreenshotColorScheme(p, mode);
       // The whole window, so the picture shows on which page the card is.
       await card().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      // Both previews loaded: until then the home screen one still shows the old symbol.
+      await card().locator('img').evaluateAll((imgs) => Promise.all(imgs.map((i) => i.decode())));
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, {
         voll: false, handy: device === 'phone', caption: `Seite „Einstellungen“ → „Branding“ (${label}, ${scheme}), ${CAPTIONS[name]}`,
       });
@@ -96,6 +98,8 @@ await card().getByText('Gespeichert. Leser sehen das neue Symbol').waitFor();
 await card().getByRole('button', { name: 'Symbol entfernen' }).waitFor();
 const tab = card().getByRole('img', { name: 'Symbol im Browser-Tab' });
 assert.ok(near(await colourOf(p, await tab.getAttribute('src')), GREEN), 'preview does not show the upload');
+const home = card().getByRole('img', { name: 'Symbol auf dem Home-Bildschirm' });
+assert.ok(near(await colourOf(p, await home.getAttribute('src')), GREEN), 'home screen preview does not show the upload');
 await images('settings-own');
 
 // What a reader gets: the page names the files and they carry the uploaded image.
