@@ -389,6 +389,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/admin/icon/{datei}"),
     // Look of the administration: the sign-in page needs it before anybody is signed in.
     ("GET", "/admin/theme.css"),
+    ("GET", "/admin/theme-preview.css"),
     ("GET", "/admin/branding/{picture}"),
     ("GET", "/admin/api/branding"),
     ("GET", "/admin/{*rest}"),
@@ -686,6 +687,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/signup-mails/{key}/restore", nl, "newsletter.verwalten", json!({"version": 0}), ZUSTAND),
         ("POST", "/admin/api/signup-mails/{key}/enabled", nl, "newsletter.verwalten", json!({"enabled": false}), OK),
         ("GET", "/admin/api/settings", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/settings/preview", nl, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/admin/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/admin/api/signup-protection", 0, "kunde.verwalten", json!({"enabled": false}), OK),
         ("POST", "/admin/api/signup-protection/status-line", 0, "kunde.verwalten", json!({"value": "hidden"}), OK),
@@ -1025,6 +1027,7 @@ const NICHTS_GEAENDERT: &[&str] = &[
     "/admin/api/mail-blocks/convert",
     "/admin/api/signup-mails/{key}/preview",
     "/admin/api/mail-blocks/render",
+    "/admin/api/settings/preview",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
@@ -2615,7 +2618,8 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     for muss in [
         "default-src 'none'",
         "sandbox",
-        "img-src https:;",
+        // This installation is plain http: its own images load too, no other http origin.
+        &format!("img-src https: {PUBLIC};"),
         "style-src 'unsafe-inline'",
         "form-action 'none'",
         "frame-ancestors 'self'",
@@ -4542,4 +4546,50 @@ async fn newsletter_font_reaches_the_reader_pages() {
             r.body
         );
     }
+}
+
+/// Card 792E646C: the preview in "Branding" is the real signup page, confirmation mail and symbol with the values as
+/// typed; nothing is saved.
+#[tokio::test]
+async fn branding_preview_shows_unsaved_values_and_stores_nothing() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let typed = |view: &str| json!({"view": view, "akzentfarbe": "#7a2e6b", "font": "serif"});
+    let preview = |view: &str| e.post(Some(&w), "/admin/api/settings/preview", typed(view));
+    let url = preview("page").await.ok()["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let page = e.get(Some(&w), &url).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(
+        page.body.contains("theme-preview.css?color=%237a2e6b"),
+        "{}",
+        page.body
+    );
+    let css = e
+        .get(None, "/admin/theme-preview.css?color=%237a2e6b&font=serif")
+        .await
+        .body;
+    assert!(css.contains("#7a2e6b") && css.contains("Georgia"), "{css}");
+    let url = preview("mail").await.ok()["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mail = e.get(Some(&w), &url).await.body;
+    assert!(
+        mail.contains("#7a2e6b") && mail.contains("Georgia"),
+        "{mail}"
+    );
+    let tab = preview("tab").await.ok();
+    assert!(
+        tab["symbol"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,"),
+        "{tab}"
+    );
+    let stored = e.get(Some(&w), "/admin/api/settings").await.ok();
+    assert_eq!(stored["kunde"]["akzentfarbe"], "#0054a3", "{stored}");
+    assert_eq!(stored["kunde"]["font"], "sans", "{stored}");
 }

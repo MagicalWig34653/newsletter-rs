@@ -257,7 +257,8 @@ const contactCard = p.getByRole('heading', { name: 'Kontaktdaten', exact: true }
 const saveSettings = p.getByRole('button', { name: 'Speichern', exact: true }).first();
 const field = (name) => p.getByLabel(name, { exact: true });
 await category('Branding');
-await p.locator('#logo-image').selectOption({ label: await p.locator('#logo-image option', { hasText: 'logo-beispiel' }).innerText() });
+await p.locator('#logo-image').getByRole('button', { name: 'Bild wählen' }).click();
+await p.getByTestId('media-picker').getByRole('button', { name: /logo-beispiel/ }).click();
 await saveSettings.click();
 await p.getByText('Gespeichert.').waitFor();
 await category('Kontakt und Rechtliches');
@@ -290,7 +291,7 @@ await p.reload();
 assert.equal(await field('Telefon').inputValue(), '+49 30 1234567');
 assert.equal(await field('Website').inputValue(), 'https://praxis.example.test');
 await category('Branding');
-assert.notEqual(await p.locator('#logo-image').inputValue(), '', 'logo choice not kept');
+await p.locator('#logo-image').getByRole('img', { name: 'Gewählt: Logo (hell)' }).waitFor();
 const logoSection = p.locator('section[aria-labelledby="branding"]');
 await shoot(p, 'logo-chosen', { show: logoSection, mark: logoSection });
 // ---------------------------------------------------------------- link preview: defaults, live while typing, saved
@@ -309,7 +310,8 @@ await bannerPage.context().close();
 await p.reload();
 await field('Titel').fill('Neues aus der Beispielpraxis');
 await field('Beschreibung').fill('Termine, Öffnungszeiten und Tipps, etwa einmal im Monat per E-Mail.');
-await p.locator('#share-image').selectOption({ label: await p.locator('#share-image option', { hasText: 'titelbild' }).innerText() });
+await p.locator('#share-image').getByRole('button', { name: 'Bild wählen' }).click();
+await p.getByTestId('media-picker').getByRole('button', { name: /titelbild/ }).click();
 assert.equal(await previewTitle.innerText(), 'Neues aus der Beispielpraxis');
 assert.match(await sharePreview.locator('img').getAttribute('src'), /titelbild/);
 await saveSettings.click();
@@ -739,7 +741,27 @@ await p.locator('#block-text').fill(BELOW);
 await pageFrame().getByText(BELOW).waitFor();
 await pageFrame().getByRole('button', { name: 'Jetzt anmelden' }).waitFor();
 assert.equal(await editor.getByRole('button', { name: 'HTML', exact: true }).count(), 0, 'a page offers HTML');
+// A highlighted box: what the editor shows is what readers get.
+const NOTE = 'Bitte sehen Sie nach der Anmeldung auch in Ihren Spam-Ordner.';
+await p.getByTestId('block-palette').getByRole('button', { name: /^Hinweis-Kasten/ }).click();
+await p.locator('#block-text').fill(NOTE);
+await pageFrame().getByText(NOTE).waitFor();
+// An empty required field of the form: a correct sentence, at the field that is missing.
 await formBlock.click();
+for (const [id, message, shot] of [
+  ['#block-form-consent', 'Bitte den Einwilligungstext eintragen.', 'signup-error-consent'],
+  ['#block-form-button', 'Bitte die Knopfbeschriftung eintragen.', 'signup-error-button'],
+]) {
+  const field = p.locator(id);
+  const before = await field.inputValue();
+  await field.fill('');
+  await p.locator(`${id}-fehler`).filter({ hasText: message }).waitFor();
+  assert.equal(await field.getAttribute('aria-invalid'), 'true', `${id} is not marked`);
+  assert.equal(await p.locator('[id^="block-form-"][aria-invalid="true"]').count(), 1, 'more than the missing field is marked');
+  await shoot(p, shot, { show: p.locator(`${id}-fehler`) });
+  await field.fill(before);
+  await p.locator(`${id}-fehler`).waitFor({ state: 'detached' });
+}
 await shoot(p, 'signup-editor', { show: formBlock });
 await publish.click();
 await p.getByText(/Leser sehen Ihren eigenen Text/).waitFor();
@@ -749,7 +771,13 @@ const signup = await newPage();
 await signup.goto(`${BASE}/subscribe`);
 await h1(signup, TITLE);
 assert.equal(await signup.getByTestId('signup-above').innerText(), INTRO, 'text above the form');
-assert.equal(await signup.getByTestId('signup-below').innerText(), BELOW, 'text below the form');
+assert.ok((await signup.getByTestId('signup-below').innerText()).startsWith(BELOW), 'text below the form');
+const box = await signup.locator('.page-note').filter({ hasText: NOTE }).evaluate((e) => {
+  const s = getComputedStyle(e);
+  return { border: s.borderLeftWidth, background: s.backgroundColor };
+});
+assert.equal(box.border, '4px', 'the highlighted box has no coloured edge for readers');
+assert.notEqual(box.background, 'rgba(0, 0, 0, 0)', 'the highlighted box has no surface for readers');
 assert.match(await signup.getByTestId('consent').innerText(), /Die Abmeldung ist jederzeit/);
 await shoot(signup, 'signup-page');
 const later = `signup-page-${run}@example.test`;

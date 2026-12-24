@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Hinweis-Kasten und Meldungen der Anmeldeseite
+- Der „Hinweis-Kasten“ ist auf den Seiten für Leser jetzt ein Kasten mit farbigem Rand, wie im Editor.
+- Fehlt beim Anmeldeformular ein Pflichttext, steht die Meldung in richtigem Deutsch direkt am markierten Feld.
+
 ### Schutz vor Bots: schwerere Aufgaben und Konsolen-Ausgabe
 - Im Überblick steht je Eingang mit Torwache, wie oft in den letzten 30 Tagen jemand eine schwerere Aufgabe bekam.
   Gezählt wird ab dem Update.
@@ -25,6 +29,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   und Akzentfarbe, mit Vorschau von Anmeldeseite und Mail vor dem Speichern und „Auf Standard zurücksetzen“.
 - Für die ganze Installation (nur Verwaltung aller Newsletter): Name, Logo, Symbol und Farbe der Verwaltung samt
   Anmeldeseite und App-Symbol. Alles auch über den Assistenten-Zugang.
+- Bilder werden direkt am Feld gewählt oder hochgeladen, auch das Symbol; es wird mit „Speichern“ übernommen.
+  Entfernen und Zurücksetzen fragen vorher nach, und vor dem Neuladen wird an Ungespeichertes erinnert.
 - Bestehende Einstellungen bleiben beim Update, wie sie sind.
 
 ### Anmeldeseite wie die anderen Leserseiten bearbeiten
@@ -44,6 +50,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   (`symbol_media_id`).
 - Ohne eigenes Bild steht dort der Anfangsbuchstabe des Absendernamens auf der Akzentfarbe, nie das Zeichen der
   Verwaltung.
+
+## [0.28.0] – 2026-12-24
 
 ### Vorschau beim Teilen von Links
 - Unter „Einstellungen“ lassen sich Titel, Beschreibung und Bild festlegen, die Messenger und soziale Netze zeigen, wenn

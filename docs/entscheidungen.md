@@ -3928,3 +3928,16 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   abgeschickte Anmeldungen von nicht erlaubten Websites kamen; Stil-Angaben der Vorlage nur aus einer festen Liste. Wer beim Formular zur Vorlage des Newsletters zurückkehrt,
   verliert das eigene HTML nicht (bleibt gespeichert). Die Kennung je Formular (Karte 3D2D4F65) ersetzt beim Bau den Satz „je einzelnem
   Formular zählt nichts davon“ (Karte 77D0D146).
+
+## 2026-12-24 – Einstellungen: Nachbesserung nach der Abnahme (Karte 792E646C)
+
+- **Entscheidung:** Das Symbol ist ein Feld im Branding (nach den Logos) und wird mit „Speichern“ gespeichert; die
+  eigene Karte mit sofortigem Speichern entfällt. **Grund:** ein Speichern je Kategorie, wie im angenommenen Entwurf.
+- **Entscheidung:** Entfernen und Zurücksetzen fragen in einem Dialog mit eigenen Knöpfen nach; „Entfernen“ beim
+  Aussehen der Verwaltung gilt erst mit „Speichern“. **Grund:** kein stiller Verlust.
+- **Entscheidung:** Die Vorschau von Anmeldeseite und Mail kommt vom Server, mit den noch nicht gespeicherten Angaben,
+  und speichert nichts. **Grund:** Sie soll zeigen, was die Leser sehen, ohne die Seite ein zweites Mal nachzubauen.
+- **Entscheidung:** Die Adresse in E-Mails klappt in der Karte „Eigene Website und Adresse“ mit „Ändern“ auf.
+  **Grund:** ein Speichern je Kategorie und nur ein hervorgehobener Knopf.
+- Damit ist die Zeile „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) überholt: Das Symbol speichert nicht
+  mehr sofort, der Hinweis darauf entfällt.

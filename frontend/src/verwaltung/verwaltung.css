@@ -512,8 +512,14 @@
   background-color: color-mix(in oklab, var(--foreground) 10%, transparent) !important;
   animation: platz-puls 2.4s ease-in-out infinite;
 }
-.laden-text svg {
+.laden-text svg,
+.laden-text input:is([type='checkbox'], [type='radio'], [type='color']),
+.laden-text [role='switch'] {
   visibility: hidden;
+}
+.laden-text :is(input, textarea, select),
+.laden-text :is(input, textarea)::placeholder {
+  color: transparent !important;
 }
 .platz-puls:nth-child(3n + 2) {
   animation-delay: -0.8s;
