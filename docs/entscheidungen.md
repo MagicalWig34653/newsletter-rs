@@ -3854,3 +3854,11 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   Datenbanken besondere Rechte) und kein Startlauf.
 - **Entscheidung:** Beim Start wird nur noch dem ersten Newsletter zugeordnet, wer weder Mitgliedschaft noch eigene
   Rechte hat. **Grund:** Sonst kam eine entfernte Person mit Zugang über eine Newsletter-Gruppe zurück.
+
+## 2026-12-24 – Sofort-Speichern am Symbol und Vorauswahl des Schutzes (Nacharbeit Karte F687B460)
+
+- **Entscheidung:** Die Karte „Symbol“ speichert weiter beim Wählen und sagt das selbst; der Satz neben „Speichern“ nennt
+  sie mit. **Grund:** Abnahme f-be3ef5f8, Befund 3: Der Satz nannte nur „Adresse in E-Mails“ als Ausnahme.
+- **Entscheidung:** Die Seite „Formulare“ lädt den Stand des Bot-Schutzes zusammen mit den Formularen; erst danach gibt
+  es „Neues Formular“. **Grund:** Wer sofort klickte, bekam „Kein Bot-Schutz“ statt „Torwache“ vorausgewählt (roter
+  CI-Lauf 51549886386).

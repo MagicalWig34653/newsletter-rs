@@ -63,6 +63,7 @@
   <div>
     <h2 id="symbol" class="text-base">Symbol</h2>
     <p class="m-0 text-sm text-muted-foreground">Erscheint auf allen Seiten für Leser im Browser-Tab und auf dem Home-Bildschirm. Am besten ein quadratisches Bild, mindestens 512 × 512 Pixel.</p>
+    {#if editable}<p class="m-0 mt-1 text-sm font-medium">Wird beim Wählen sofort gespeichert, ohne den Knopf „Speichern“.</p>{/if}
   </div>
 
   <div class="flex flex-wrap items-end gap-6">
