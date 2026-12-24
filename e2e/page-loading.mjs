@@ -322,6 +322,122 @@ for (const [engineName, engine, viewport] of [['chromium', browser, DESKTOP], ['
 }
 console.log('  changing pages shows no empty moment and nothing moving (Chromium desktop, WebKit phone)');
 
+// ---------------------------------------------------------------- What is up stays where it is (card C2E11FB9)
+// Inside a page, too: nothing under the heading moves, vanishes or goes blank again once the new page is shown.
+const html = '<h1>Brückentag</h1><p>Am Freitag ist die Praxis geschlossen. <a href="https://example.test/zeiten">Sprechzeiten</a></p>';
+await post('campaigns', { betreff: 'Neue Sprechzeiten ab Januar', text: 'Am Freitag ist die Praxis geschlossen.', html });
+
+/** Records per frame where headings, controls and previews of the content column are. */
+const watchParts = (s) =>
+  s.evaluate(() => {
+    window.parts = [];
+    const round = (window.round = (window.round ?? 0) + 1);
+    // A frame has its document once it has said so.
+    if (!window.partsListening) document.addEventListener('load', (e) => { if (e.target.tagName === 'IFRAME') e.target.dataset.loaded = '1'; }, true);
+    window.partsListening = true;
+    const main = document.getElementById('inhalt');
+    const start = performance.now();
+    const laidOut = (e) => e.getClientRects().length > 0 && !e.closest('.page-pending, .sr-only');
+    const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const record = () => {
+      if (round !== window.round) return;
+      const count = {};
+      const items = [];
+      for (const e of main.querySelectorAll('h1, h2, h3, label, button, input, select, textarea, nav a')) {
+        if (!laidOut(e)) continue;
+        // Parts not there yet keep their place, invisible and out of reach.
+        const standIn = !!e.closest('[data-testid="platzhalter"], [inert]');
+        const name = (e.getAttribute('aria-label') || e.labels?.[0]?.textContent || e.textContent || e.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        const kind = `${e.tagName.toLowerCase()} „${name}“`;
+        count[kind] = (count[kind] ?? 0) + 1;
+        const r = e.getBoundingClientRect();
+        items.push({ key: `${kind} ${count[kind]}`, top: Math.round(r.top), left: Math.round(r.left), inView: r.top < innerHeight && r.bottom > 0, hidden: getComputedStyle(e).visibility === 'hidden', standIn });
+      }
+      const covers = [...main.querySelectorAll('[data-testid="platzhalter"]')].filter(laidOut);
+      const blank = [...main.querySelectorAll('.preview-frame')]
+        .filter((f) => laidOut(f) && !f.closest('[data-testid="platzhalter"]') && !f.querySelector('iframe[data-loaded]'))
+        .filter((f) => !covers.some((c) => overlaps(c.getBoundingClientRect(), f.getBoundingClientRect()))).length;
+      window.parts.push({
+        at: Math.round(performance.now() - start),
+        head: [...main.querySelectorAll('h1')].filter((e) => laidOut(e) && getComputedStyle(e).visibility === 'visible').map((e) => e.textContent.trim()).join('+'),
+        waiting: covers.length,
+        blank,
+        items,
+      });
+      requestAnimationFrame(record);
+    };
+    record();
+  });
+
+const moved = [];
+/** Acts with slow reads and checks every frame from the moment the page asked for is on screen. */
+async function staysPut(s, what, act) {
+  await s.waitForTimeout(800); // the page before has settled
+  await watchParts(s);
+  await act();
+  await s.waitForTimeout(6000); // the slow reads and everything that follows them
+  const all = await s.evaluate(() => window.parts);
+  // The page asked for is up from its first frame: a new heading, or (between settings pages) other content.
+  const keys = (f) => f.items.map((i) => i.key).join('|');
+  let from = all.findIndex((f) => f.head !== all[0].head);
+  if (from < 0) from = all.findIndex((f) => keys(f) !== keys(all[0]));
+  assert.ok(from > 0, `${what}: nothing changed`);
+  const shown = all.slice(from);
+  const problems = new Map(); // what -> first time
+  const note = (problem, at) => problems.has(problem) || problems.set(problem, at);
+  const seen = new Map();
+  let calm = false;
+  for (const f of shown) {
+    if (f.blank) note('a preview frame stands empty', f.at);
+    if (calm && f.waiting) note('the placeholder comes back', f.at);
+    if (!f.waiting) calm = true;
+    for (const i of f.items) {
+      if (i.hidden) continue;
+      const first = seen.get(i.key);
+      if (!first) seen.set(i.key, i);
+      else if ((first.inView || i.inView) && (Math.abs(first.top - i.top) > 2 || Math.abs(first.left - i.left) > 2)) note(`${i.key} moves ${i.left - first.left}/${i.top - first.top} px`, f.at);
+    }
+  }
+  const last = new Set(shown.at(-1).items.filter((i) => !i.hidden).map((i) => i.key));
+  for (const key of seen.keys()) if (!last.has(key)) note(`${key} vanishes`);
+  const late = shown[0].items.filter((i) => i.hidden && !i.standIn && shown.at(-1).items.some((l) => l.key === i.key && !l.hidden)).map((i) => i.key);
+  for (const key of late) note(`${key} is missing in the first frame`);
+  moved.push(...[...problems].map(([problem, at]) => `${what}: ${problem}${at === undefined ? '' : ` (${at} ms)`}`));
+}
+
+for (const viewport of [DESKTOP, PHONE]) {
+  const device = viewport === DESKTOP ? 'desktop' : 'phone';
+  const s = await signedIn();
+  await s.setViewportSize(viewport);
+  const through = (path) => s.evaluate((to) => {
+    const a = document.querySelector(`#inhalt a[href="${to}"]`) ?? document.querySelector(`a[href="${to}"]`);
+    a.click();
+  }, `/admin${path}`);
+  await s.goto(`${BASE}/admin/drafts`);
+  await s.getByText(subject).waitFor();
+  await delay(s, 900);
+  await staysPut(s, `${device}: a draft opened from the list`, () => s.getByRole('link', { name: /Neue Sprechzeiten ab Januar/ }).first().click());
+  if (device === 'desktop') {
+    // „Einstellungen“ shows the first settings page with its preview at once; then from one settings page to another.
+    await staysPut(s, `${device}: Einstellungen opened`, () => click(s, '/settings'));
+    await staysPut(s, `${device}: another settings page`, () => through('/settings/signup'));
+    await staysPut(s, `${device}: back to the page with the preview`, () => through('/settings/branding'));
+  } else {
+    await s.evaluate(() => history.pushState(null, '', '/admin/settings'));
+    await s.evaluate(() => dispatchEvent(new PopStateEvent('popstate')));
+    await s.locator('#inhalt nav[aria-label="Kategorien"]').waitFor();
+    await staysPut(s, `${device}: a settings page opened`, () => through('/settings/branding'));
+  }
+  await click(s, '/reader-mails');
+  await s.locator('#inhalt a[href^="/admin/reader-mails/"]').first().waitFor();
+  const mail = await s.locator('#inhalt a[href^="/admin/reader-mails/"]').first().getAttribute('href');
+  await staysPut(s, `${device}: a mail to readers opened`, () => through(mail.replace('/admin', '')));
+  assert.deepEqual(s.failures, [], device);
+  await s.context().close();
+}
+assert.ok(!moved.length, `content moves after a page change:\n${moved.join('\n')}`);
+console.log('  what is up neither moves nor vanishes (draft, settings, mail to readers)');
+
 // Back returns to where the list was; what is typed in a list left behind does not pull the address back.
 {
   for (let i = 1; i <= 30; i++) await post('campaigns', { betreff: `Sprechzeiten Woche ${i}`, text: 'Guten Tag.' });
