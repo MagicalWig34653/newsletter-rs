@@ -38,11 +38,14 @@ export type Data = {
   eigene?: Record<string, string | number | null>;
   logo_choices?: Choice[];
   link_preview: LinkPreview;
+  /** Path the reader pages live below (`/c/<key>`, empty for the first newsletter). */
+  symbol_prefix: string;
 };
 
 /** Placeholder values while loading: only their length counts, they are never shown as text. */
 export const EXAMPLE: Data = {
   absender: 'Beispielpraxis',
+  symbol_prefix: '',
   einwilligung_version: '2026-12',
   consent_text: 'Ich möchte den Newsletter von Beispielpraxis per E-Mail erhalten. Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.',
   bestaetigungsmail: true,
@@ -78,6 +81,7 @@ export const SETTINGS: [CategoryId, string, string, string][] = [
   ['branding', 'logo-dark', 'Logo für dunklen Hintergrund', 'dunkelmodus bild'],
   ['branding', 'farbe', 'Akzentfarbe', 'farbe knöpfe verweise'],
   ['branding', 'font', 'Schrift', 'schriftart font'],
+  ['branding', 'symbol', 'Symbol (Browser-Tab und Home-Bildschirm)', 'favicon icon zeichen'],
   ['branding', 'share', 'Vorschau beim Teilen von Links', 'opengraph titel beschreibung bild messenger soziale netze'],
   ['signup', 'signup-page', 'Anmeldeseite an oder aus', 'adresse seite'],
   ['signup', 'bestaetigungsmail', 'Bestätigungs-Mail', 'double opt-in bestätigen'],

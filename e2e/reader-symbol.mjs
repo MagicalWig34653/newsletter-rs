@@ -1,0 +1,135 @@
+// Browser E2E: symbol of a newsletter on its reader pages (card F687B460): upload in the settings, readers get it,
+// removing it brings the neutral mark back. Started by scripts/e2e.sh (own instance; sets BASE, ADMIN_LINK). With
+// SYMBOL_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark). Only example.test.
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { setScreenshotColorScheme, mailJa, passkeyEinrichten } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, ADMIN_LINK, SYMBOL_IMAGES: IMAGES } = process.env;
+assert.ok(BASE && ADMIN_LINK, 'environment incomplete');
+const DESKTOP = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+const TABLET = { width: 820, height: 1180 };
+const GREEN = [21, 122, 92];
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+
+const browser = await chromium.launch();
+mailJa(browser);
+const errors = [];
+const context = () => browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
+const p = await (await context()).newPage();
+p.on('console', (m) => m.type() === 'error' && !/status of 4\d\d/.test(m.text()) && errors.push(m.text()));
+p.on('pageerror', (e) => errors.push(String(e)));
+
+/** Colour in the upper middle of the icon the page shows or links to (the middle itself holds the letter). */
+const colourOf = (page, url) =>
+  page.evaluate(async (u) => {
+    const img = new Image();
+    img.src = `${u}${u.includes('?') ? '&' : '?'}t=${Math.random()}`;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    return [...g.getImageData(Math.floor(c.width / 2), Math.floor(c.height * 0.15), 1, 1).data.slice(0, 3)];
+  }, url);
+const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 8);
+
+const card = () => p.getByRole('region', { name: 'Symbol' });
+async function images(name) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
+    await p.setViewportSize({ ...viewport, height: 1100 });
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      // In the middle, so that the sticky header does not cover the heading.
+      await card().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await card().screenshot({ path: `${IMAGES}/${name}-${device}-${mode}.png` });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+}
+
+await passkeyEinrichten(p, ADMIN_LINK);
+await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await p.goto(`${BASE}/admin/settings/branding`);
+await card().getByText('Ohne eigenes Bild steht dort der Anfangsbuchstabe').waitFor();
+await images('settings-neutral');
+
+// A file that is no image: said in words, and nothing changes.
+await card().getByLabel('Bild für das Symbol auswählen').setInputFiles({ name: 'kein-bild.png', mimeType: 'image/png', buffer: Buffer.from('no image') });
+await card().getByRole('alert').waitFor();
+assert.equal(await card().getByRole('button', { name: 'Symbol entfernen' }).count(), 0, 'a broken file became the symbol');
+await images('settings-error');
+
+// A drawn example symbol: a white leaf on green.
+const png = await p.evaluate(([r, g, b]) => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const x = c.getContext('2d');
+  x.fillStyle = `rgb(${r},${g},${b})`;
+  x.fillRect(0, 0, 512, 512);
+  x.fillStyle = '#ffffff';
+  x.beginPath();
+  x.moveTo(120, 390);
+  x.bezierCurveTo(100, 170, 260, 100, 410, 110);
+  x.bezierCurveTo(420, 280, 320, 410, 120, 390);
+  x.fill();
+  return c.toDataURL('image/png').split(',')[1];
+}, GREEN);
+await card().getByLabel('Bild für das Symbol auswählen').setInputFiles({ name: 'praxis-symbol.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+await card().getByText('Gespeichert. Leser sehen das neue Symbol').waitFor();
+await card().getByRole('button', { name: 'Symbol entfernen' }).waitFor();
+const tab = card().getByRole('img', { name: 'Symbol im Browser-Tab' });
+assert.ok(near(await colourOf(p, await tab.getAttribute('src')), GREEN), 'preview does not show the upload');
+await images('settings-own');
+
+// What a reader gets: the page names the files and they carry the uploaded image.
+const reader = await (await context()).newPage();
+reader.on('pageerror', (e) => errors.push(String(e)));
+await reader.goto(`${BASE}/subscribe`);
+await reader.getByRole('button', { name: /anmelden/i }).first().waitFor();
+for (const selector of ['link[rel="icon"][href$="favicon.ico"]', 'link[rel="apple-touch-icon"]']) {
+  const href = await reader.locator(selector).getAttribute('href');
+  assert.ok(near(await colourOf(reader, href), GREEN), `${selector} does not show the upload`);
+}
+
+// Board for the card: a browser screenshot shows no tab bar, so it is drawn around the real page and the real files.
+if (IMAGES) {
+  const served = async (path) => `data:${path.endsWith('.ico') ? 'image/x-icon' : 'image/png'};base64,${Buffer.from(await (await fetch(`${BASE}${path}`)).arrayBuffer()).toString('base64')}`;
+  for (const [device, viewport] of [['desktop', { width: 1000, height: 620 }], ['phone', PHONE]]) {
+    for (const mode of ['light', 'dark']) {
+      await reader.setViewportSize(viewport);
+      await reader.emulateMedia({ colorScheme: mode });
+      // Loaded anew: a switched scheme fades over, and the shot would show half of each.
+      await reader.reload();
+      await reader.getByRole('button', { name: /anmelden/i }).first().waitFor();
+      const shot = `data:image/png;base64,${(await reader.screenshot()).toString('base64')}`;
+      const dark = mode === 'dark';
+      const [bar, chip, ink, muted] = dark ? ['#202124', '#35363a', '#e8eaed', '#9aa0a6'] : ['#dee1e6', '#ffffff', '#202124', '#5f6368'];
+      const board = await (await context()).newPage();
+      await board.setViewportSize({ width: viewport.width + 48, height: 200 });
+      await board.setContent(`<body style="margin:0;padding:24px;background:${dark ? '#111' : '#f1f3f4'};color:${ink};font:15px system-ui">
+        <p style="margin:0 0 12px"><b>Hier prüfen:</b> das Symbol im Tab${device === 'phone' ? ' und auf dem Home-Bildschirm' : ''} (${device === 'phone' ? 'Handy' : 'Rechner'}, ${dark ? 'dunkel' : 'hell'}; Tab-Leiste nachgestellt, Symbol und Seite echt)</p>
+        <div style="background:${bar};padding:8px 8px 0;border-radius:10px 10px 0 0">
+          <div style="display:flex;align-items:center;gap:8px;width:220px;background:${chip};padding:9px 12px;border-radius:8px 8px 0 0">
+            <img src="${await served('/favicon.ico')}" width="16" height="16"><span>Anmeldung</span></div></div>
+        <img src="${shot}" style="display:block;width:${viewport.width}px">
+        ${device === 'phone' ? `<div style="margin-top:20px;display:grid;justify-items:center;gap:6px;width:110px"><img src="${await served('/apple-touch-icon.png')}" width="60" height="60" style="border-radius:14px"><span>Beispielpraxis</span><span style="color:${muted};font-size:12px">Home-Bildschirm</span></div>` : ''}`);
+      await board.screenshot({ path: `${IMAGES}/reader-${device}-${mode}.png`, fullPage: true });
+      await board.context().close();
+    }
+  }
+}
+
+await card().getByRole('button', { name: 'Symbol entfernen' }).click();
+await card().getByText('Entfernt. Leser sehen wieder den Anfangsbuchstaben.').waitFor();
+assert.ok(!near(await colourOf(reader, '/favicon.ico'), GREEN), 'the removed symbol is still served');
+
+assert.deepEqual(errors, [], 'console errors');
+await browser.close();
+console.log('reader symbol: ok');

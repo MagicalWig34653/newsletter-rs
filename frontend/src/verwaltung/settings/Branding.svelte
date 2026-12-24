@@ -8,6 +8,7 @@
   import { categoryForm } from './form.svelte';
   import { FONTS, readable, type Data } from './model';
   import Preview from './Preview.svelte';
+  import SymbolCard from '../SymbolCard.svelte';
   import SaveBar from './SaveBar.svelte';
   import SharePreview from './SharePreview.svelte';
 
@@ -39,8 +40,8 @@
   });
 
   function reset() {
-    if (!confirm('Farbe, Schrift und beide Logos auf den Standard zurücksetzen?')) return;
-    void form.send({ akzentfarbe: '', font: '', logo_media_id: '', logo_dark_media_id: '' });
+    if (!confirm('Farbe, Schrift, Logos und Symbol auf den Standard zurücksetzen?')) return;
+    void form.send({ akzentfarbe: '', font: '', logo_media_id: '', logo_dark_media_id: '', symbol_media_id: '' });
   }
 </script>
 
@@ -132,3 +133,6 @@
 {:else}
   <div class="grid gap-4">{@render cards()}</div>
 {/if}
+
+<!-- Saves at once, on its own (card F687B460). -->
+<div class="mt-4"><SymbolCard value={String(d.eigene?.symbol_media_id ?? '')} choices={d.logo_choices ?? []} editable={!!d.eigene} prefix={d.symbol_prefix} saved={reload} /></div>

@@ -266,8 +266,9 @@
           <h2 id="uses-title" class="mt-0 mb-2 text-base">Verwendet in</h2>
           {#if medium.link_preview}<p class="mt-0 mb-2 text-sm">Bild der Vorschau beim Teilen von Links. <a class="underline" href={href('/settings/branding')}>Ändern</a></p>{/if}
           {#if medium.logo}<p class="mt-0 mb-2 text-sm">Logo in den E-Mails zum Anmelden und auf den Seiten dazu. <a class="underline" href={href('/settings/branding')}>Ändern</a></p>{/if}
+          {#if medium.symbol}<p class="mt-0 mb-2 text-sm">Symbol der Seiten für Leser. <a class="underline" href={href('/settings/branding')}>Ändern</a></p>{/if}
           {#if !medium.used_in.length && !medium.hidden}
-            <p class="m-0 text-sm text-muted-foreground">{medium.logo || medium.link_preview ? 'In keinem Newsletter.' : 'Noch in keinem Newsletter.'}</p>
+            <p class="m-0 text-sm text-muted-foreground">{medium.logo || medium.symbol || medium.link_preview ? 'In keinem Newsletter.' : 'Noch in keinem Newsletter.'}</p>
           {:else}
             <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm">
               {#each medium.used_in as use (use.id)}

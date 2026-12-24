@@ -53,6 +53,8 @@ pub struct Mandant {
     pub logo_dark_media_id: Option<u64>,
     /// Font of reader pages and mails (`sans`, `serif`, `verdana`); `None`: sans-serif.
     pub font: Option<String>,
+    /// The medium shown in the browser tab and on the home screen (see [`crate::reader_symbol`]).
+    pub symbol_media_id: Option<u64>,
     /// Own title, description and image of the link preview (see [`crate::link_preview`]).
     pub share_title: Option<String>,
     pub share_description: Option<String>,
@@ -67,7 +69,7 @@ macro_rules! select_mandant {
         concat!(
             "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
             "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, signup_page, ",
-            "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, logo_dark_media_id, font, ",
+            "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, logo_dark_media_id, font, symbol_media_id, ",
             "share_title, share_description, share_media_id, ",
             "archived_at, archived_by FROM mandanten ",
             $rest
@@ -197,6 +199,8 @@ pub struct Angaben {
     pub logo_dark_media_id: Option<String>,
     /// `sans`, `serif` or `verdana`; empty returns to sans.
     pub font: Option<String>,
+    /// Id of a medium; empty returns to the neutral mark.
+    pub symbol_media_id: Option<String>,
     /// Link preview; empty goes back to name and logo.
     pub share_title: Option<String>,
     pub share_description: Option<String>,
@@ -263,13 +267,16 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
     {
         return Err("Website: bitte die ganze Adresse mit https:// am Anfang.".into());
     }
-    for v in [&mut a.logo_media_id, &mut a.logo_dark_media_id]
-        .into_iter()
-        .flatten()
-    {
-        *v = v.trim().to_string();
-        if !v.is_empty() && v.parse::<u64>().is_err() {
-            return Err("Logo: bitte ein Bild aus „Medien“ wählen.".into());
+    for (value, label) in [
+        (&mut a.logo_media_id, "Logo"),
+        (&mut a.logo_dark_media_id, "Logo"),
+        (&mut a.symbol_media_id, "Symbol"),
+    ] {
+        if let Some(v) = value {
+            *v = v.trim().to_string();
+            if !v.is_empty() && v.parse::<u64>().is_err() {
+                return Err(format!("{label}: bitte ein Bild aus „Medien“ wählen."));
+            }
         }
     }
     if let Some(v) = &mut a.font {
@@ -769,7 +776,7 @@ pub async fn angaben_setzen_via(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 22] = [
+    let spalten: [(&str, &str, Option<String>); 23] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
         ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
         ("einleitung", "Einleitung", a.einleitung.clone()),
@@ -824,6 +831,7 @@ pub async fn angaben_setzen_via(
             "Link-Vorschau: Bild",
             a.share_media_id.clone(),
         ),
+        ("symbol_media_id", "Symbol", a.symbol_media_id.clone()),
     ];
     // Only images of this newsletter's own "Medien".
     for (id, label) in [
@@ -833,6 +841,7 @@ pub async fn angaben_setzen_via(
             "Logo für dunklen Hintergrund",
         ),
         (a.share_media_id.as_deref(), "Bild der Link-Vorschau"),
+        (a.symbol_media_id.as_deref(), "Symbol"),
     ] {
         let Some(id) = id.filter(|v| !v.is_empty()) else {
             continue;

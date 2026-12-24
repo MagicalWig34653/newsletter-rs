@@ -5277,6 +5277,11 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "website": k.website_schluessel.is_some(),
         },
     });
+    v["symbol_prefix"] = json!(
+        k.kennung
+            .as_ref()
+            .map_or_else(String::new, |k| format!("/c/{k}"))
+    );
     v["link_preview"] = json!(
         crate::link_preview::of(
             &o.store.fuer(s.mandant),
@@ -5316,6 +5321,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "contact_email": k.contact_email, "contact_website": k.contact_website,
             "logo_media_id": k.logo_media_id,
             "logo_dark_media_id": k.logo_dark_media_id, "font": k.font,
+            "symbol_media_id": k.symbol_media_id,
             "share_title": k.share_title, "share_description": k.share_description,
             "share_media_id": k.share_media_id,
         });

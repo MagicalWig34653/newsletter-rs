@@ -298,6 +298,7 @@ impl Server {
             "logo_media_id": k.logo_media_id,
             "logo_dark_media_id": k.logo_dark_media_id,
             "font": k.font.as_deref().unwrap_or("sans"),
+            "symbol_media_id": k.symbol_media_id,
             "share_title": k.share_title,
             "share_description": k.share_description,
             "share_media_id": k.share_media_id,
@@ -351,6 +352,10 @@ impl Server {
                 .map(|id| id.to_string())
                 .or_else(|| field("logo_dark_media_id")),
             font: field("font"),
+            symbol_media_id: a["symbol_media_id"]
+                .as_u64()
+                .map(|id| id.to_string())
+                .or_else(|| field("symbol_media_id")),
             share_title: field("share_title"),
             share_description: field("share_description"),
             share_media_id: a["share_media_id"]
@@ -723,6 +728,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "logo_media_id": string("Logo der Systemmails und Leserseiten: Nummer eines Bildes aus den Medien; leer entfernt es"),
                 "logo_dark_media_id": string("Logo für dunklen Hintergrund: Nummer eines Bildes aus den Medien; leer entfernt es"),
                 "font": {"type": "string", "enum": ["sans", "serif", "verdana", ""], "description": "Schrift der Leserseiten und Mails; leer: ohne Serifen"},
+                "symbol_media_id": string("Symbol der Leserseiten (Browser-Tab, Home-Bildschirm): Nummer eines möglichst quadratischen Bildes aus den Medien (hochladen mit media_upload); leer zeigt den Anfangsbuchstaben auf der Akzentfarbe"),
                 "share_title": string("Titel der Link-Vorschau (Messenger, soziale Netze), bis 100 Zeichen; leer: Name des Newsletters"),
                 "share_description": string("Beschreibung der Link-Vorschau, bis 200 Zeichen; leer: keine"),
                 "share_media_id": string("Bild der Link-Vorschau: Nummer eines Bildes aus den Medien, am besten 1200×630; leer: das Logo"),

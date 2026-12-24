@@ -47,6 +47,7 @@ pub mod oauth;
 pub mod passkey;
 pub mod people;
 pub mod proxy;
+pub mod reader_symbol;
 pub mod rechte;
 pub mod removal;
 pub mod schluessel;
