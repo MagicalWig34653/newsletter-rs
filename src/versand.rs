@@ -1,7 +1,7 @@
 //! Newsletter-Versand: Entwürfe, Freigabe, gedrosselter Versand im Hintergrund und Bericht.
 
 use crate::mailer::{Mailer, SendError};
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::{Contact, Store, StoreError, contact_by_id, millis};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 
@@ -680,7 +680,7 @@ impl Store {
     pub async fn delete_drafts(
         &self,
         ids: &[u64],
-        umfang: &Umfang,
+        umfang: &Scope,
         confirm: bool,
         actor: (Option<u64>, &str),
         now: DateTime<Utc>,
@@ -689,7 +689,7 @@ impl Store {
         let mut found = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for &id in ids.iter().filter(|&&id| seen.insert(id)) {
-            if !crate::rechte::versand_im_umfang(self, id, umfang).await? {
+            if !crate::permissions::campaign_in_scope(self, id, umfang).await? {
                 out.missing += 1;
                 continue;
             }
@@ -700,7 +700,7 @@ impl Store {
             };
             if c.status != "draft" {
                 out.skipped.push(draft);
-            } else if c.tag_id.is_some() && *umfang != Umfang::Alle {
+            } else if c.tag_id.is_some() && *umfang != Scope::All {
                 out.forbidden.push(draft);
             } else {
                 found.push(draft);
@@ -712,7 +712,7 @@ impl Store {
         }
         let mut tx = self.pool().begin().await?;
         for draft in found {
-            // nl-frei: checked above against `Umfang::versaende` (versand_im_umfang)
+            // nl-frei: checked above against `Scope::campaigns_sql` (campaign_in_scope)
             let gone = sqlx::query(
                 "DELETE FROM campaigns WHERE id = ? AND mandant_id = ? AND status = 'draft'",
             )
@@ -770,7 +770,7 @@ impl Store {
     ) -> Result<u64, StoreError> {
         check_subject(subject)?;
         // Vorgabe: der Standard-Mailserver (Konzept Mandanten, Abschnitt 7).
-        // nl-frei: Anlegen: der Aufrufer hat den Newsletter über `ziel_newsletter` im Umfang gewählt
+        // nl-frei: Anlegen: der Aufrufer hat den Newsletter über `target_newsletter` im Umfang gewählt
         let r = sqlx::query(
             "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, mailserver_id, newsletter_id) \
              SELECT ?, ?, ?, ?, 'draft', ?, (SELECT id FROM customer_mailservers WHERE customer_id = ? AND is_default), n.id \
@@ -1157,7 +1157,7 @@ impl Store {
         scope: &str,
         limit: u32,
     ) -> Result<Vec<String>, StoreError> {
-        // nl-frei: Aufrufer hat den Versand geprüft; `scope` ist `Umfang::kontakte`
+        // nl-frei: Aufrufer hat den Versand geprüft; `scope` ist `Scope::contacts_sql`
         Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT c.email FROM contacts c WHERE c.mandant_id = ? AND {scope} AND {} ORDER BY c.id LIMIT ?",
             audience_filter(c, false)
@@ -1257,13 +1257,13 @@ impl Store {
     pub async fn list_campaigns(
         &self,
         limit: u32,
-        umfang: &Umfang,
+        umfang: &Scope,
     ) -> Result<Vec<Campaign>, StoreError> {
         let mut list = sqlx::query_as::<_, Campaign>(sqlx::AssertSqlSafe(SELECT_CAMPAIGN.replace(
             "AND id = ?",
             &format!(
                 "AND {} ORDER BY id DESC LIMIT ?",
-                umfang.versaende("campaigns")
+                umfang.campaigns_sql("campaigns")
             ),
         )))
         .bind(self.mandant())
@@ -1846,7 +1846,7 @@ pub fn fingerprint(c: &Campaign) -> String {
         h.update((teil.len() as u64).to_be_bytes());
         h.update(teil.as_bytes());
     }
-    crate::hilfe::hex(&h.finalize())
+    crate::util::hex(&h.finalize())
 }
 
 /// Kurzer Code aus einem Fingerabdruck.
@@ -1943,8 +1943,8 @@ pub async fn send_test(
             .await
             .map_err(|e| e.to_string())?
     };
-    let kunde = store.kunde().await.map_err(|e| e.to_string())?;
-    let basis = kunde.basis(&s.public_url);
+    let kunde = store.customer().await.map_err(|e| e.to_string())?;
+    let basis = kunde.base_url(&s.public_url);
     let probe = Contact {
         id: 0,
         mandant_id: c.mandant_id,
@@ -2041,9 +2041,9 @@ pub async fn send_test(
         let h = h.replace(
             &format!(
                 "<a href=\"{link}\">{}</a>",
-                crate::hilfe::html_escape(&label)
+                crate::util::html_escape(&label)
             ),
-            &format!("{} {ersatz}", crate::hilfe::html_escape(&label)),
+            &format!("{} {ersatz}", crate::util::html_escape(&label)),
         );
         let kasten = hinweis_kasten(&hinweis);
         match h.to_ascii_lowercase().find("<body") {
@@ -2125,7 +2125,7 @@ fn hinweis_kasten(hinweis: &str) -> String {
          margin:0 0 24px;font-family:sans-serif;font-size:15px;line-height:1.5\">{}</div>",
         hinweis
             .lines()
-            .map(crate::hilfe::html_escape)
+            .map(crate::util::html_escape)
             .collect::<Vec<_>>()
             .join("<br>")
     )
@@ -2363,7 +2363,7 @@ impl RoundClock {
 }
 
 fn tracking_id() -> String {
-    crate::hilfe::hex(&rand::random::<[u8; 16]>())
+    crate::util::hex(&rand::random::<[u8; 16]>())
 }
 
 async fn pass(
@@ -2396,14 +2396,14 @@ async fn pass(
         (u64, Option<NaiveDateTime>),
         Vec<crate::mailer::InlineImage>,
     > = Default::default();
-    for customer in crate::mandanten::liste(store).await? {
+    for customer in crate::customer::list_all(store).await? {
         for m in store.mailserver_liste(customer.id).await? {
             server.insert((customer.id, m.id), m);
         }
     }
     // Je Kunde: Adressen seiner Seiten (Abmelde-Links) und Empfänger der Rückmeldung.
-    let kunden: std::collections::HashMap<u64, crate::mandanten::Mandant> =
-        crate::mandanten::liste(store)
+    let kunden: std::collections::HashMap<u64, crate::customer::Customer> =
+        crate::customer::list_all(store)
             .await?
             .into_iter()
             .map(|m| (m.id, m))
@@ -2607,7 +2607,7 @@ async fn pass(
         }
         let ms = &newsletter.absender(&chosen);
         let kunde = kunden.get(&campaign.mandant_id);
-        let basis = kunde.map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
+        let basis = kunde.map_or_else(|| s.public_url.clone(), |k| k.base_url(&s.public_url));
         let mut mail = crate::mailer::campaign_mail(
             &ms.absender_name,
             newsletter.liste(),
@@ -2651,7 +2651,7 @@ async fn pass(
                 .bind(millis(now))
             }
             Err(SendError::Temporary(e)) if attempt < s.max_attempts => {
-                tracing::warn!("Versand an Kontakt {kid}, Versuch {attempt}: {e}");
+                tracing::warn!("Send to contact {kid}, attempt {attempt}: {e}");
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
                 sqlx::query(
                     "UPDATE deliveries SET status = 'pending', locked_at = NULL, next_attempt_at = ?, \
@@ -2663,7 +2663,7 @@ async fn pass(
             Err(SendError::Wartet(e)) => {
                 // Wartet auf eine Freigabe oder ein Passwort: kein Fehlversuch, kein Ende im Fehler. Die übrigen
                 // offenen Sendungen des Newsletters warten mit, damit nicht jede einzeln an die Sperre läuft.
-                tracing::warn!("Versand an Kontakt {kid} wartet: {e}");
+                tracing::warn!("Send to contact {kid} waits: {e}");
                 let bis = millis(now + wartepause());
                 let grund = short(&format!("{WARTET_VORSATZ}{e}"));
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
@@ -2711,7 +2711,7 @@ async fn pass(
                 .bind(short(&e))
             }
             Err(e) => {
-                tracing::warn!("Versand an Kontakt {kid} endgültig fehlgeschlagen: {e}");
+                tracing::warn!("Send to contact {kid} failed for good: {e}");
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
                 sqlx::query(
                     "UPDATE deliveries SET status = 'failed', locked_at = NULL, last_error = ? WHERE id = ?",
@@ -2761,14 +2761,14 @@ async fn pass(
         };
         let an = kunden
             .get(&mandant)
-            .map_or_else(Vec::new, |k| k.rueckmeldung());
+            .map_or_else(Vec::new, |k| k.feedback_addresses());
         for to in &an {
             let accent = kunden
                 .get(&mandant)
-                .map_or(crate::mandanten::STANDARD_FARBE, |k| k.farbe());
+                .map_or(crate::customer::DEFAULT_COLOR, |k| k.color());
             let mail = report_mail(&ms.absender_name, accent, &s.public_url, to, &c, &bericht);
             if let Err(e) = mailer.send(&ms, mail).await {
-                tracing::warn!("Rückmeldung zu Newsletter {cid} an {to}: {e}");
+                tracing::warn!("Report of campaign {cid} to {to}: {e}");
             }
         }
     }
@@ -2790,7 +2790,7 @@ pub fn spawn(
         loop {
             let jetzt = Utc::now();
             if let Err(e) = run_once(&store, mailer.as_ref(), &s, jetzt).await {
-                tracing::error!("Versand: {e}");
+                tracing::error!("Send loop: {e}");
             }
             if jetzt - aufgeraeumt >= chrono::Duration::hours(1) {
                 aufgeraeumt = jetzt;
@@ -2805,10 +2805,10 @@ pub fn spawn(
                 protokoll_bereinigt = jetzt;
                 match crate::audit::purge(store.pool(), jetzt).await {
                     Ok(n) if n > 0 => {
-                        tracing::info!("Protokoll: {n} Einträge älter als zwei Jahre gelöscht")
+                        tracing::info!("Audit log: deleted {n} entries older than two years")
                     }
                     Ok(_) => {}
-                    Err(e) => tracing::error!("Protokoll aufräumen: {e}"),
+                    Err(e) => tracing::error!("Clean up audit log: {e}"),
                 }
             }
             tokio::time::sleep(poll).await;

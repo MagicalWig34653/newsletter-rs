@@ -16,7 +16,7 @@ async fn main() {
         .with_env_filter(protokollstufe())
         .init();
     if let Err(e) = run().await {
-        tracing::error!("Abbruch: {e}");
+        tracing::error!("Aborted: {e}");
         std::process::exit(1);
     }
 }
@@ -74,9 +74,9 @@ async fn finish_start(
     installation: &newsletter::installation::Installation,
 ) -> Result<(), Fehler> {
     if let Some(old) = &cfg.schluessel_alt {
-        let n = newsletter::mandanten::schluessel_wechseln(store, old, &cfg.schluessel).await?;
+        let n = newsletter::customer::rotate_key(store, old, &cfg.schluessel).await?;
         tracing::info!(
-            "Schlüsselwechsel: {n} Geheimnisse neu verschlüsselt; NEWSLETTER_ENCRYPTION_KEY_OLD kann jetzt weg"
+            "Key rotation: {n} secrets re-encrypted; NEWSLETTER_ENCRYPTION_KEY_OLD can be removed now"
         );
     }
     installation.neu_lesen(store).await?;
@@ -111,7 +111,7 @@ async fn run() -> Result<(), Fehler> {
         // Einmal-Job im Swarm: braucht nur die Datenbank; die benannte Sperre verhindert Doppelläufe.
         let store = Store::connect_ohne_migration(&database_url()?).await?;
         store.migrate().await?;
-        tracing::info!("Migrationen eingespielt, Schema auf Stand");
+        tracing::info!("Migrations applied, schema up to date");
         return Ok(());
     }
     if args.first().map(String::as_str) == Some("import") {
@@ -147,7 +147,7 @@ async fn run() -> Result<(), Fehler> {
         let s = Store::connect_ohne_migration(&cfg.database_url).await?;
         if !s.schema_aktuell().await? {
             tracing::warn!(
-                "Schema nicht auf Stand: /ready meldet 503 bis `newsletter migrate` lief"
+                "Schema not up to date: /ready answers 503 until `newsletter migrate` has run"
             );
         }
         s
@@ -174,11 +174,11 @@ async fn run() -> Result<(), Fehler> {
                 match store.schema_aktuell().await {
                     Ok(true) => break,
                     Ok(false) => {}
-                    Err(e) => tracing::warn!("Schema prüfen: {e}"),
+                    Err(e) => tracing::warn!("Check schema: {e}"),
                 }
             }
             if let Err(e) = finish_start(&cfg, &store, &installation).await {
-                tracing::error!("Start nach der Migration: {e}");
+                tracing::error!("Start after the migration: {e}");
             }
         });
     }
@@ -206,13 +206,12 @@ async fn run() -> Result<(), Fehler> {
         installation.clone(),
     )?);
     if installation.mcp_http() {
-        tracing::info!("MCP-Endpunkt: {}/mcp (OAuth)", cfg.public_url);
+        tracing::info!("MCP endpoint: {}/mcp (OAuth)", cfg.public_url);
     }
     match &cfg.passkey {
-        Some(rp) => tracing::info!("Passkeys für {} (Ursprung {})", rp.id, rp.origin),
+        Some(rp) => tracing::info!("Passkeys for {} (origin {})", rp.id, rp.origin),
         None => tracing::warn!(
-            "Passkeys aus: NEWSLETTER_PUBLIC_URL braucht https und einen Namen (lokal http://localhost:PORT); \
-             ohne Passkeys kann sich niemand an der Verwaltung anmelden"
+            "Passkeys off: NEWSLETTER_PUBLIC_URL needs https and a host name (locally http://localhost:PORT); without passkeys nobody can sign in to the administration"
         ),
     }
     let app = router(Options {
@@ -230,7 +229,7 @@ async fn run() -> Result<(), Fehler> {
         turnstile_url: cfg.turnstile_url.clone(),
     });
     let listener = tokio::net::TcpListener::bind(&cfg.listen).await?;
-    tracing::info!("lausche auf {}", listener.local_addr()?);
+    tracing::info!("listening on {}", listener.local_addr()?);
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -388,10 +387,7 @@ async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         );
     }
     match token {
-        Some(token) => println!(
-            "{}",
-            newsletter::links::einrichten_link(&cfg.public_url, &token)
-        ),
+        Some(token) => println!("{}", newsletter::links::setup_link(&cfg.public_url, &token)),
         None => println!(
             "Dieses Konto gab es schon; es hat jetzt auch hier Zugang. Anmelden wie bisher."
         ),
@@ -414,10 +410,7 @@ async fn notweg(cfg: &Config, befehl: &str, args: &[String]) -> Result<(), Fehle
             newsletter::benutzer::link_anfordern(&store, email, "server", chrono::Utc::now())
                 .await?
                 .ok_or(unbekannt)?;
-        println!(
-            "{}",
-            newsletter::links::einrichten_link(&cfg.public_url, &token)
-        );
+        println!("{}", newsletter::links::setup_link(&cfg.public_url, &token));
     } else {
         let z = newsletter::anmeldung::zugang_nach_email(&store, email)
             .await?
@@ -499,7 +492,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         ohne_bestaetigung_ueberspringen: false,
         ausfuehren: false,
         // Die Kommandozeile gehört dem Betreiber des Servers: alle Newsletter.
-        umfang: newsletter::rechte::Umfang::Alle,
+        umfang: newsletter::permissions::Scope::All,
         ziel: None,
         tags: import::TagRights::ALL,
     };
@@ -609,5 +602,5 @@ async fn shutdown() {
     #[cfg(not(unix))]
     let term = std::future::pending::<()>();
     tokio::select! { _ = ctrl_c => {}, _ = term => {} }
-    tracing::info!("fahre herunter");
+    tracing::info!("shutting down");
 }

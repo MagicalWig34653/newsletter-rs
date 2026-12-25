@@ -22,7 +22,7 @@ pub(super) async fn targets(State(a): St, h: HeaderMap) -> Response {
     }
     match assign::targets(&a.o.store).await {
         Ok(t) => ok(json!({"customers": t})),
-        Err(e) => store_fehler("Ziele lesen", e),
+        Err(e) => store_fehler("Read targets", e),
     }
 }
 
@@ -37,7 +37,7 @@ pub(super) async fn preview(State(a): St, h: HeaderMap, body: Bytes) -> Response
     };
     match assign::preview(&a.o.store, &q, actor(&s), (a.o.clock)()).await {
         Ok(p) => ok(json!(p)),
-        Err(e) => store_fehler("Vorschau zum Zuweisen", e),
+        Err(e) => store_fehler("Preview for assignment", e),
     }
 }
 
@@ -75,6 +75,6 @@ pub(super) async fn apply(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": text, "preview": p}),
         ),
-        Err(e) => store_fehler("Zuweisen", e),
+        Err(e) => store_fehler("Assign", e),
     }
 }

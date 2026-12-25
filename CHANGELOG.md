@@ -14,6 +14,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Die Stufe gilt in allen Newslettern, auch für den KI-Assistenten der Person.
 - Sind Anmeldungen nicht angekommen, weil sie von einer nicht erlaubten Website kamen, steht das unter „Bitte prüfen“.
 
+### Domains & Website
+- Neuer Menüpunkt „Domains & Website“: Hier stehen „Adresse in E-Mails“ und „Anmeldung über die eigene Website“.
+  Beides ist aus „Einstellungen“ → „Anmeldung“ umgezogen; dort bleibt ein Satz mit Link. Sichtbar für Personen, die
+  den Newsletter verwalten.
+- Assistent: Die Adresse in E-Mails ändert jetzt das Werkzeug `link_address_set`; `newsletter_settings_save` nimmt
+  `link_mode`, `link_host` und `link_url` nicht mehr an und sagt das.
+
 ## [1.0.0] – noch nicht veröffentlicht
 
 ### Neues Aussehen der ganzen Verwaltung

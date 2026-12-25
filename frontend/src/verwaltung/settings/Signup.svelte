@@ -1,11 +1,8 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
-  import { tick } from 'svelte';
   import { app, href, oderStrich } from '../api.svelte';
   import Feld from '../Feld.svelte';
-  import ConfirmDialog from '../ConfirmDialog.svelte';
-  import LinkAddressCard from '../LinkAddressCard.svelte';
   import MailSchalter from '../MailSchalter.svelte';
   import Meldung from '../Meldung.svelte';
   import { categoryForm } from './form.svelte';
@@ -19,14 +16,6 @@
     () => reload(),
   );
   const f = form.values;
-  /** "Adresse in E-Mails" is a row until it is to be changed; the search and old links open it. */
-  let asking = $state(false);
-  let addressOpen = $state(location.hash === '#link-address');
-  async function openAddress(open: boolean) {
-    addressOpen = open;
-    await tick();
-    document.getElementById(open ? 'link-address-close' : 'link-address-change')?.focus();
-  }
   /** Address of the signup page's editor, for people who may change it. */
   const signupLink = $derived(d.signup_mail && app.darf('newsletter.verwalten') ? href(`/reader-mails/${d.signup_mail}`) : null);
   /** Address of the confirmation mail's text, for people who may change it. */
@@ -80,35 +69,12 @@
     {/if}
   </section>
 
-  <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="website">
-    <h2 id="website" class="text-base">Eigene Website und Adresse</h2>
-    {#if d.eigene}
-      <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <div class="min-w-0">
-          <span id={addressOpen ? undefined : 'link-address'} class="block font-medium">Adresse in E-Mails</span>
-          <span class="laden-wert block text-muted-foreground [overflow-wrap:anywhere]">{d.link_address.url || d.kunde.anmeldeseite}</span>
-        </div>
-        {#if addressOpen}
-          <Button id="link-address-close" type="button" variant="ghost" class="min-h-10" onclick={() => openAddress(false)}>Schließen</Button>
-        {:else}
-          <Button id="link-address-change" type="button" variant="outline" class="min-h-10" aria-label="Adresse in E-Mails ändern" onclick={() => openAddress(true)}>Ändern</Button>
-        {/if}
-      </div>
-    {/if}
-    {#if addressOpen || !d.eigene}<LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={reload} />{/if}
-    <div class="flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-sm">
-      <div class="min-w-0">
-        <span class="block font-medium">Schlüssel für die Website</span>
-        <span class="laden-wert block text-muted-foreground">{d.kunde.website ? 'Ein Schlüssel ist eingerichtet.' : 'Noch kein Schlüssel eingerichtet.'}</span>
-        <span class="block text-xs text-muted-foreground">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Die Schlüsseldatei gibt es bei „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“.</span>
-      </div>
-      {#if d.kunde.website && d.eigene}
-        <Button type="button" variant="outline" class="min-h-10" disabled={form.running} onclick={() => (asking = true)}>Anbindung entfernen</Button>
-      {/if}
-    </div>
-  </section>
+  <!-- Both moved to "Domains & Website" (card 5F17216F); former anchors and the search end here. -->
+  <p id="website" class="m-0 rounded-xl border p-5 text-sm">
+    <span id="link-address">„Adresse in E-Mails“ und „Anmeldung über die eigene Website“ stehen jetzt unter</span>
+    {#if app.darf('kunde.verwalten')}<a class="underline underline-offset-2" href={href('/domains-and-website')}>Domains & Website</a>.
+    {:else}„Domains & Website“. Ändern kann sie, wer den Newsletter verwaltet.{/if}
+  </p>
 
   {#if d.eigene}<SaveBar {form} formId="signup-form" />{/if}
 </div>
-<ConfirmDialog bind:open={asking} title="Anbindung der Website entfernen?" action="Anbindung entfernen" text="Der Schlüssel der Website gilt dann nicht mehr. Anmeldungen über die Website werden abgewiesen, bis eine neue Schlüsseldatei eingerichtet ist."
-  onconfirm={() => void form.send({ website_schluessel: '' }, 'Die Anbindung der Website ist entfernt.')} />

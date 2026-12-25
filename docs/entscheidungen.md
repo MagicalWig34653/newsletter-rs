@@ -4053,3 +4053,64 @@ Lino hat Entwurf B am 24.12. angenommen (B1 bis B7). Die offenen Punkte der Vora
   darunter und darf in einem niedrigen Fenster gescrollt werden. Profil, Statistiken, Anmeldung und Newsletter passen
   weiter ins Fenster. **Grund:** Mit fünf Bereichen geht beides nicht; Entwurf B zeigt den Verlauf in der zweiten Reihe.
 
+## 2026-12-25 – „Domains & Website“: Adresse in E-Mails und Website-Anbindung ziehen um (Karte 5F17216F)
+
+- **Entscheidung (angenommen von Lino 20.12., Konzept E056A6B6):** Eigener Menüpunkt `/domains-and-website` nach
+  „Mailserver“. In „Einstellungen“ → „Anmeldung“ bleibt nur ein Satz mit Link. Ersetzt „Die Adresse in E-Mails klappt
+  in der Karte ‚Eigene Website und Adresse‘ auf“ (792E646C vom 24.12.).
+- **Entscheidung:** Der Menüpunkt erscheint mit `kunde.verwalten`. Das Konzept nennt auch `mailserver.verwalten`, „jede
+  Karte nur mit ihrem Recht“ und „im Menü nur mit mindestens einer Karte“: Beide jetzigen Karten brauchen
+  `kunde.verwalten`. **Grund:** mit nur `mailserver.verwalten` wäre die Seite leer; das Recht kommt mit den
+  Domain-Karten dazu. Wer nur ansehen darf, sieht die beiden Karten nicht mehr (vorher nur lesend in „Einstellungen“).
+- **Entscheidung:** Die Seite liest über `GET /admin/api/link-address/manage` mit `kunde.verwalten`;
+  `GET /admin/api/link-address` (Seite „Formulare“) bleibt bei `kontakte.lesen`. **Grund:** Das Recht zum Ändern
+  reicht für die Seite, und jede Route hat genau ein Recht (`jede_route_genau_ein_recht`).
+- **Entscheidung:** Der Assistent setzt die Adresse nur noch mit `link_address_set`; `newsletter_settings_save` lehnt
+  `link_mode`, `link_host`, `link_url` mit diesem Hinweis ab. **Grund:** jede Funktion genau einmal (Lino 22.12.), wie
+  in der Oberfläche.
+
+## 2026-12-25 – Code auf Englisch: Modul für Modul, Schnittstellen zuletzt (Karte 94EAB215)
+
+- **Entscheidung:** Jeder Schritt übersetzt ein Modul (Dateiname, Typen, Funktionen, Kommentare, Tests) ohne
+  Verhaltensänderung, je Schritt ein PR. Unverändert bleiben vorerst: Feldnamen, die Datenbankspalten oder JSON-Felder
+  sind, Datenbanktabellen, Rechtenamen (`kontakte.lesen` …), Aktionsnamen im Protokoll, die Marke `// nl-frei:` und alle
+  deutschen Nutzertexte. Sie folgen in eigenen Schritten, Datenbank nur per Migration mit Test gegen Altdaten,
+  Schnittstellen mit den alten Namen als Alias.
+- **Grund:** Alte Links, eingebaute Formulare und alte MCP-Namen dürfen nie brechen (Karte 94EAB215).
+
+## 2026-12-25 – Abweichungen von der Server-Vorlage (Karte 1A36B495)
+
+Die Server-Vorlage bringt Dateien und Secrets für Dienste mit, die dieses Programm nicht hat oder anders löst. Es werden
+keine leeren Dateien nur für die Prüfung angelegt. Was Betreiber davon brauchen, steht in
+[BETRIEB.md](BETRIEB.md#unterschiede-zur-server-vorlage).
+
+Ablage und Board:
+
+- Abweichung ADR: Entscheidungen stehen gesammelt in dieser Datei (Entscheidung vom 4.12.), kein zweiter Ordner `docs/adr/`.
+- Abweichung TODOLINO: öffentliches Repo; `.todolino.json` würde die Kennung eines internen Planungsprojekts nennen.
+
+Stack-Zusätze und Anleitungen:
+
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.anthropic.yaml]: der Claude-Schlüssel wird in der Verwaltung („Server“) eingetragen und verschlüsselt in der Datenbank gespeichert.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.github.yaml]: das Programm hat keine GitHub-Anbindung.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.mail.yaml]: Mailserver samt Passwort werden in der Verwaltung („Mailserver“) angelegt, nicht im Stack.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.openai.yaml]: das Programm nutzt OpenAI nicht.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.pinned.yaml]: denselben Zweck (bevorzugter Node) erfüllt `deploy/swarm/stack.node.yaml`.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.push.yaml]: es gibt keine App und keine Push-Mitteilungen.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.s3.yaml]: Bilder und Medien liegen in der Datenbank; eine S3-Ablage gibt es nicht.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.settings-previous.yaml]: den alten Schlüssel beim Wechsel bindet `deploy/swarm/stack.schluessel-alt.yaml` ein.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.settings.yaml]: der Schlüssel ist Pflicht und steht deshalb schon in `deploy/swarm/stack.yaml`.
+- Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: ohne GitHub-Anbindung gibt es nichts einzurichten.
+
+Secrets:
+
+- Abweichung VORLAGE-SECRET[anthropic_key]: der Claude-Schlüssel liegt verschlüsselt in der Datenbank (Verwaltung „Server“).
+- Abweichung VORLAGE-SECRET[github_app_key]: keine GitHub-Anbindung.
+- Abweichung VORLAGE-SECRET[github_app_client_secret]: keine GitHub-Anbindung.
+- Abweichung VORLAGE-SECRET[smtp_password]: das Passwort liegt je Mailserver verschlüsselt in der Datenbank (Verwaltung „Mailserver“).
+- Abweichung VORLAGE-SECRET[openai_key]: OpenAI wird nicht genutzt.
+- Abweichung VORLAGE-SECRET[apns_key]: keine Push-Mitteilungen.
+- Abweichung VORLAGE-SECRET[s3_access_key]: keine S3-Ablage.
+- Abweichung VORLAGE-SECRET[s3_secret_key]: keine S3-Ablage.
+- Abweichung VORLAGE-SECRET[settings_key_previous]: heißt hier `<STACK>_encryption_key_old` und ist nur während eines Schlüsselwechsels da.
+- Abweichung VORLAGE-SECRET[settings_key]: heißt hier `<STACK>_encryption_key`.

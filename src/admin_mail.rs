@@ -2,9 +2,9 @@
 //! frame of the system mails (table layout, light and dark, nothing loaded from outside). The text version
 //! is written by the caller and says the same.
 
-use crate::hilfe::html_escape;
 use crate::mail_blocks::{Align, Block, Context, render_part};
 use crate::signup_mails::{Footer, system_frame};
+use crate::util::html_escape;
 
 const INK: &str = "#1f2328";
 

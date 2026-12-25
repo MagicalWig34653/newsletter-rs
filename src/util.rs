@@ -1,17 +1,17 @@
-//! Kleine Helfer, die mehrere Module brauchen.
+//! Small helpers that several modules need.
 
-/// Kleinbuchstaben-Hex.
+/// Lowercase hex.
 pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// SHA-256 als Kleinbuchstaben-Hex.
-pub fn sha256_hex(daten: &[u8]) -> String {
+/// SHA-256 as lowercase hex.
+pub fn sha256_hex(data: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    hex(&Sha256::digest(daten))
+    hex(&Sha256::digest(data))
 }
 
-/// Maskiert Text für HTML (Inhalt und Attribute in `"` oder `'`).
+/// Escapes text for HTML (content and attributes in `"` or `'`).
 pub fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -25,7 +25,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sha256_hex_bekannte_werte() {
+    fn sha256_hex_known_values() {
         assert_eq!(
             sha256_hex(b""),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -37,7 +37,7 @@ mod tests {
     }
 
     #[test]
-    fn html_escape_maskiert_alle_sonderzeichen() {
+    fn html_escape_escapes_all_special_characters() {
         assert_eq!(
             html_escape(r#"<a href="x">Tom & Jerry's</a>"#),
             "&lt;a href=&quot;x&quot;&gt;Tom &amp; Jerry&#39;s&lt;/a&gt;"

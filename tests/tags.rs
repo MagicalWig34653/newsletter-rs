@@ -72,9 +72,9 @@ async fn env() -> Env {
     ));
     let n = now.clone();
     let (turnstile_url, _) = turnstile_attrappe().await;
-    newsletter::mandanten::angaben_setzen(
+    newsletter::customer::save_settings(
         &st,
-        &newsletter::mandanten::Angaben {
+        &newsletter::customer::CustomerSettings {
             website_schluessel: Some(KEY.into()),
             ..Default::default()
         },
@@ -1072,7 +1072,7 @@ async fn rechte_und_kundentrennung_mit_gegenprobe() {
     e.post(Some(&pflege), &setzen, an.clone()).await.ok();
 
     // Anderer Kunde: sieht den Tag nicht und kann ihn weder ändern noch setzen.
-    let zwei = newsletter::mandanten::anlegen(&e.st, "Zweitpraxis", None, e.t())
+    let zwei = newsletter::customer::create(&e.st, "Zweitpraxis", None, e.t())
         .await
         .unwrap();
     let st2 = e.st.fuer(zwei);
@@ -3435,7 +3435,7 @@ async fn mixed(e: &Env) -> Vec<u64> {
     let _ = fresh;
     let never = e.id("never@example.test").await;
     let left = e.subscriber("left@example.test").await;
-    e.st.abmelden_im_umfang(left, &newsletter::rechte::Umfang::Alle, e.t())
+    e.st.abmelden_im_umfang(left, &newsletter::permissions::Scope::All, e.t())
         .await
         .unwrap();
     let dead = e.subscriber("dead@example.test").await;
@@ -3595,7 +3595,7 @@ async fn newsletter_tag_is_the_subscription_itself() {
     // A person who is only noted with a tag, without the newsletter.
     let interested = e.noted_only("interested@example.test", "shop").await;
     let left = e.subscriber("left@example.test").await;
-    e.st.abmelden_im_umfang(left, &newsletter::rechte::Umfang::Alle, e.t())
+    e.st.abmelden_im_umfang(left, &newsletter::permissions::Scope::All, e.t())
         .await
         .unwrap();
     let _ = shop;
@@ -3920,7 +3920,7 @@ async fn import_tagged(e: &Env, addresses: &[&str], tag: &str) {
         einwilligung_version: "mailchimp-import".into(),
         ohne_bestaetigung_ueberspringen: false,
         ausfuehren: true,
-        umfang: newsletter::rechte::Umfang::Alle,
+        umfang: newsletter::permissions::Scope::All,
         ziel: None,
         tags: import::TagRights::ALL,
     };
@@ -4558,7 +4558,7 @@ async fn resubscribing_asks_by_mail_and_only_the_click_subscribes() {
     let w = e.verwalter().await;
     let ids = mixed(&e).await; // ok, never, left, dead
     let left2 = e.subscriber("left2@example.test").await;
-    e.st.abmelden_im_umfang(left2, &newsletter::rechte::Umfang::Alle, e.t())
+    e.st.abmelden_im_umfang(left2, &newsletter::permissions::Scope::All, e.t())
         .await
         .unwrap();
     let left = e.id("left@example.test").await;
@@ -4809,7 +4809,7 @@ async fn resubscribing_without_confirmation_with_several_newsletters() {
 async fn resubscribing_works_in_every_newsletter_of_the_installation() {
     let e = env().await;
     let w = e.verwalter().await;
-    let zwei = newsletter::mandanten::anlegen(&e.st, "Zweitpraxis", None, e.t())
+    let zwei = newsletter::customer::create(&e.st, "Zweitpraxis", None, e.t())
         .await
         .unwrap();
     sqlx::query(
@@ -5905,7 +5905,7 @@ async fn blocked_address_is_not_stored_again() {
         &e.st,
         newsletter::removal::DeleteContacts {
             ids: &[c.id],
-            scope: &newsletter::rechte::Umfang::Alle,
+            scope: &newsletter::permissions::Scope::All,
             block: true,
             confirm: true,
             actor: (None, "web"),

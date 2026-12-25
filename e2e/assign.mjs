@@ -318,15 +318,14 @@ async function assignNow(trigger, name) {
   await dialog().waitFor({ state: 'detached' });
 }
 
-await p.goto(`${BASE}/admin/settings/signup`);
-await h1('Einstellungen');
-await button('Adresse in E-Mails ändern').click();
+await p.goto(`${BASE}/admin/domains-and-website`);
+await h1('Domains & Website');
 await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
 await Promise.all([p.waitForEvent('download'), button('Schlüsseldatei erzeugen').click()]);
 await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
 await p.goto(`${BASE}/admin/settings/assign`);
 await assignNow(button('Website-Anbindung einem anderen Newsletter zuweisen'), 'website-connection');
-await p.goto(`${BASE}/admin/settings/signup`);
+await p.goto(`${BASE}/admin/domains-and-website`);
 await p.getByText('Noch kein Schlüssel eingerichtet.').waitFor();
 
 const HOST = 'post.beispielpraxis.example.test';

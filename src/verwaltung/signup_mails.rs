@@ -19,10 +19,10 @@ use serde_json::{Value, json};
 const RIGHT: &str = "newsletter.verwalten";
 
 async fn newsletters(a: &App, s: &Sitzung) -> Result<Vec<u64>, Response> {
-    crate::rechte::newsletter_im_umfang(&a.o.store.fuer(s.mandant), &s.zugriff.umfang(RIGHT))
+    crate::permissions::newsletters_in_scope(&a.o.store.fuer(s.mandant), &s.zugriff.scope(RIGHT))
         .await
         .map(|l| l.into_iter().map(|(id, _, _)| id).collect())
-        .map_err(|e| store_fehler("Newsletter lesen", e))
+        .map_err(|e| store_fehler("Read newsletter", e))
 }
 
 fn answer(what: &str, r: Result<Value, Error>) -> Response {
@@ -346,12 +346,12 @@ async fn mail_url(a: &App, s: &Sitzung, html: &str) -> Result<String, Response> 
     let html =
         crate::mail_blocks::embedded_as_links(a.o.store.pool(), s.mandant, &a.o.public_url, html)
             .await
-            .map_err(|e| failure("Medien lesen", e))?;
+            .map_err(|e| failure("Read media", e))?;
     let html = crate::versand::vorschau_html(&html);
     super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)())
         .await
         .map(|token| format!("/admin/preview/{token}"))
-        .map_err(|e| failure("Vorschau speichern", e))
+        .map_err(|e| failure("Save preview", e))
 }
 
 /// `theme`: stylesheet instead of the stored one of the newsletter (branding that is not saved yet).
@@ -383,7 +383,7 @@ async fn page_url(
         "<head>",
         &format!(
             "<head><meta name=\"newsletter-page-preview\" content=\"{}\">",
-            crate::hilfe::html_escape(&data.to_string())
+            crate::util::html_escape(&data.to_string())
         ),
     );
     let stored = frame
@@ -393,13 +393,13 @@ async fn page_url(
     if let Some(href) = theme.or(stored) {
         html = html.replace(
             "href=\"/theme.css\"",
-            &format!("href=\"{}\"", crate::hilfe::html_escape(&href)),
+            &format!("href=\"{}\"", crate::util::html_escape(&href)),
         );
     }
     super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)())
         .await
         .map(|token| format!("/admin/page-preview/{token}"))
-        .map_err(|e| failure("Vorschau speichern", e))
+        .map_err(|e| failure("Save preview", e))
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -420,7 +420,7 @@ pub(super) async fn branding_preview(State(a): St, h: HeaderMap, body: Bytes) ->
     let store = a.o.store.fuer(s.mandant);
     let standard = match store.newsletter_liste().await {
         Ok(l) => l.into_iter().find(|n| n.standard == 1).map(|n| n.id),
-        Err(e) => return failure("Newsletter lesen", e),
+        Err(e) => return failure("Read newsletter", e),
     };
     let Some(newsletter) = standard else {
         return fehler(StatusCode::NOT_FOUND, "Diesen Newsletter gibt es nicht.");
@@ -432,7 +432,7 @@ pub(super) async fn branding_preview(State(a): St, h: HeaderMap, body: Bytes) ->
         .contains(&b.font.as_str())
         .then(|| b.font.clone());
     if b.view == "tab" {
-        let mut customer = match store.kunde().await {
+        let mut customer = match store.customer().await {
             Ok(k) => k,
             Err(e) => return failure("read newsletter", e),
         };
@@ -470,11 +470,11 @@ pub(super) async fn branding_preview(State(a): St, h: HeaderMap, body: Bytes) ->
     } else {
         match service::branding_page(&ctx, newsletter, look).await {
             Ok((page, frame)) => {
-                let stored = match store.kunde().await {
+                let stored = match store.customer().await {
                     Ok(k) => k,
                     Err(e) => return failure("read newsletter", e),
                 };
-                let color = accent.unwrap_or_else(|| stored.farbe().to_string());
+                let color = accent.unwrap_or_else(|| stored.color().to_string());
                 let font = font.or(stored.font).unwrap_or_else(|| "sans".into());
                 let theme = format!(
                     "/admin/theme-preview.css?color={}&font={font}",

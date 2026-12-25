@@ -209,7 +209,7 @@ await images('paused-changed');
 await linkTo('Testen und fortsetzen').click();
 await section.waitFor();
 const known = await bekannte('chef@example.test', 'Herbstangebot');
-// The same test mail within three seconds counts as a double click and is not sent again (src/mailfrage.rs).
+// The same test mail within three seconds counts as a double click and is not sent again (src/mail_prompt.rs).
 await p.waitForTimeout(Math.max(0, lastTestMail + 3100 - Date.now()));
 await button('Test-Mail an mich', section).click();
 const code = (await mail('chef@example.test', 'Herbstangebot', known)).match(/\b\d{6}\b/)[0];

@@ -560,7 +560,7 @@ async fn key_rotation_covers_sender_keys_the_ai_key_and_approved_sends() {
     .await
     .unwrap();
 
-    newsletter::mandanten::schluessel_wechseln(&st, &old, &new)
+    newsletter::customer::rotate_key(&st, &old, &new)
         .await
         .unwrap();
 

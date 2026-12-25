@@ -3,7 +3,7 @@
 
 use super::{Ergebnis, Server, text};
 use crate::assign::{self, Actor, ObjectType, Outcome, Preview, Request};
-use crate::mandanten::Mandant;
+use crate::customer::Customer;
 use crate::people::{self, Action};
 use crate::store::{StoreError, norm_key};
 use serde_json::{Value, json};
@@ -70,7 +70,7 @@ pub(super) fn tools() -> Vec<Value> {
     ]
 }
 
-pub(super) fn find<'a>(customers: &'a [Mandant], name: &str) -> Result<&'a Mandant, String> {
+pub(super) fn find<'a>(customers: &'a [Customer], name: &str) -> Result<&'a Customer, String> {
     let wanted = name.trim().to_lowercase();
     customers
         .iter()
@@ -192,7 +192,7 @@ impl Server {
         self.only_superadmin(user).await?;
         let email = text(a, "email")?.trim();
         let id = self.user_by_email(email).await?;
-        let customers = crate::mandanten::active(&self.store)
+        let customers = crate::customer::active(&self.store)
             .await
             .map_err(message)?;
         let customer = || find(&customers, text(a, "newsletter")?).map(|m| m.id);
@@ -294,7 +294,7 @@ impl Server {
         self.only_superadmin(user).await?;
         let object_type: ObjectType = serde_json::from_value(a["object_type"].clone())
             .map_err(|_| "Diesen object_type gibt es nicht.".to_string())?;
-        let customers = crate::mandanten::active(&self.store)
+        let customers = crate::customer::active(&self.store)
             .await
             .map_err(message)?;
         let target = find(&customers, text(a, "target_newsletter")?)?.id;

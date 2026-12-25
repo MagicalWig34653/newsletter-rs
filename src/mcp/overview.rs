@@ -1,7 +1,7 @@
 use super::{Ergebnis, Server};
 use crate::{
     benutzer::{StatisticsLevel, statistics_level},
-    rechte::{Umfang, Zugriff},
+    permissions::{Access, Scope},
     verwaltung::{Range, overview_counts, overview_series_data},
 };
 use serde_json::{Value, json};
@@ -11,8 +11,8 @@ impl Server {
     pub(super) async fn overview(
         &self,
         args: &Value,
-        scope: &Umfang,
-        rights: &Zugriff,
+        scope: &Scope,
+        rights: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         let range = Range::parse(args["range"].as_str().unwrap_or("30d"))
@@ -20,8 +20,8 @@ impl Server {
         let failed = |_| "Die Übersicht konnte nicht geladen werden.".to_string();
         let counts = overview_counts(&self.store, scope).await.map_err(failed)?;
         let sends = rights
-            .hat("versand.lesen")
-            .then(|| rights.umfang("versand.lesen"));
+            .has("versand.lesen")
+            .then(|| rights.scope("versand.lesen"));
         let series = overview_series_data(
             &self.store,
             scope,
