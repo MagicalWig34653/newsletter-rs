@@ -14,6 +14,10 @@ use std::collections::BTreeSet;
 use std::process::Command;
 
 async fn old_database() -> (String, MySqlPool) {
+    database_at(70).await
+}
+
+async fn database_at(version: i64) -> (String, MySqlPool) {
     let url = testdb::fresh_url().await;
     let pool = MySqlPoolOptions::new()
         .max_connections(2)
@@ -21,9 +25,9 @@ async fn old_database() -> (String, MySqlPool) {
         .await
         .unwrap();
     sqlx::migrate!("./migrations")
-        .run_to(70, &pool)
+        .run_to(version, &pool)
         .await
-        .expect("migrations up to 0070");
+        .expect("old migrations");
     run(&pool, OLD).await;
     (url, pool)
 }
@@ -172,6 +176,34 @@ async fn group_names_the_database_holds_equal_do_not_stop_the_update() {
 
     assert!(ok, "{log}");
     assert_eq!(rights_after(&url, &pool).await, before);
+}
+
+/// Up to v0.20.0 a signup through a form with a tag left the person „only preregistered“. Migration 0062 makes the
+/// confirmed ones subscribers, so the preflight must not count them: the operator was told to delete them.
+#[tokio::test]
+async fn confirmed_tag_signups_of_v0_20_do_not_stop_the_update() {
+    let (url, pool) = database_at(56).await;
+    run(
+        &pool,
+        "INSERT INTO tags (id, mandant_id, kennung, name) VALUES (1, 2, 'fest', 'Sommerfest');
+         INSERT INTO contacts (id, mandant_id, email, status, source, signup_at) VALUES
+           (1, 2, 'bestaetigt@example.test', 'ohne', 'website', '2026-12-01');
+         INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) VALUES (1, 1, '2026-12-01', 'formular');
+         INSERT INTO tag_anmeldungen (mandant_id, tag_id, tag_name, contact_id, email, token, einwilligung_version,
+           quelle, signup_at, expires_at, confirmed_at)
+         VALUES (2, 1, 'Sommerfest', 1, 'bestaetigt@example.test', 'token-bestaetigt', 'v1', 'website', '2026-12-01',
+           '2026-12-08', '2026-12-02');",
+    )
+    .await;
+
+    let (ok, log) = migrate(&url);
+
+    assert!(ok, "{log}");
+    let abo: String = sqlx::query_scalar("SELECT status FROM abos WHERE contact_id = 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(abo, "subscribed");
 }
 
 #[tokio::test]
