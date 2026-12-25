@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### „Text ändern“ auch für eingefügtes HTML unter „Mails an Leser“
+- Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und
+  tippen. Die Textfassung zieht mit, Gestaltung und Knöpfe bleiben.
+
 ## [0.29.0] – 2026-12-24
 
 ### Hinweis-Kasten und Meldungen der Anmeldeseite

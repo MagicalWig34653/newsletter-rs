@@ -475,7 +475,9 @@ const SUPERADMIN: &[(&str, &str)] = &[
 #[tokio::test]
 async fn text_edit_of_a_reader_mail_needs_the_right_of_reader_mails() {
     let e = env().await;
-    let (_, reader) = e.mit_rechten("Readermails", &["newsletter.verwalten"]).await;
+    let (_, reader) = e
+        .mit_rechten("Readermails", &["newsletter.verwalten"])
+        .await;
     let (_, drafts) = e.mit_rechten("Drafts", &["versand.bearbeiten"]).await;
     let open = json!({"html": "<p>Hallo</p>", "reader_mail": true});
     let apply = json!({"html": "<p>Hallo</p>", "reader_mail": true, "texts": [{"index": 0, "value": "Hi"}]});
