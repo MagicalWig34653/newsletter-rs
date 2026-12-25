@@ -56,7 +56,7 @@ jobs:
           path: shots
       - name: Red proof, grey button
         run: |
-          git checkout HEAD~1 -- frontend/src/verwaltung/seiten/Senders.svelte
+          git checkout HEAD~2 -- frontend/src/verwaltung/seiten/Senders.svelte
           git checkout HEAD -- e2e/loading-jumps.mjs
           git show HEAD~1:e2e/loading-jumps.mjs > e2e/loading-jumps.mjs
           (cd frontend && npm run build)
