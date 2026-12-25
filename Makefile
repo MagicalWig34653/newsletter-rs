@@ -57,7 +57,7 @@ assign-images: frontend
 # The overview with its charts: all states (390 px and desktop, light and dark) to docs/bilder/overview/, also a
 # browser test.
 overview-images: frontend
-	E2E_ONLY_OVERVIEW=1 OVERVIEW_IMAGES=$(CURDIR)/docs/bilder/overview scripts/e2e.sh
+	E2E_ONLY_OVERVIEW=1 OVERVIEW_IMAGES=$(CURDIR)/docs/bilder/overview LAYOUT_IMAGES=$(CURDIR)/docs/bilder/overview-layout scripts/e2e.sh
 
 # Symbol of the reader pages: settings card and reader page, light/dark, desktop/phone, also a browser test.
 symbol-images: frontend

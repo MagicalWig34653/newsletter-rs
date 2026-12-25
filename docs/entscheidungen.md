@@ -4014,3 +4014,20 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** Relative Bildpfade zeigt eine Release-Seite nicht.
 - **Entscheidung:** Spätere Arbeit an der Oberfläche (HIG-Korrekturen, PR 366; Statistik, PR 368) gehört nicht in
   1.0.0. **Grund:** Abgenommen ist der Stand ohne sie.
+
+## 2026-12-25 – Übersicht je Person anpassen (Karte 09E7441E)
+
+- **Entscheidung (Konzept 10, von Lino am 20.12. angenommen):** Jede Person ordnet ihre Übersicht je Newsletter selbst
+  (Tabelle `overview_layouts`, Schnittstelle `overview/layout`, MCP `overview_layout`). Bis zur ersten Änderung gilt der
+  Standard, der wie bisher aussieht. Warnungen und „Noch offen“ sind keine Kacheln und bleiben oben.
+- **Entscheidung:** Jede Änderung wird sofort gespeichert; „Fertig“ verlässt nur das Anpassen. **Grund:** So steht es im
+  Konzept („Anordnung nicht gespeichert“, „Erneut versuchen“, die Ansicht bleibt wie gezogen).
+- **Entscheidung:** Die Versand-Kacheln, auch „Letzter Versand“, gibt es nur mit dem Recht, Versände zu sehen.
+  **Grund:** Konzept: ohne das Recht keine Versand-Kacheln. Vorher stand die Karte „Letzter Versand“ auch ohne da.
+- **Entscheidung:** Größen sind je Kachel begrenzt (Zahlen S/M, Diagramme, letzter Versand und Protokoll M/L). **Grund:**
+  In den anderen Größen wäre der Inhalt nicht lesbar oder leer.
+- **Entscheidung:** Am Handy und auf Berührungsgeräten gibt es ↑ ↓, mit Maus ab 1024 px einen Griff zum Ziehen, der auch
+  die Pfeiltasten annimmt.
+- **Entscheidung:** `overview_layout` braucht vom Assistenten das Recht zum Versenden (er ändert etwas); das Werkzeug
+  gilt nur für die angemeldete Person, nie über stdio.
+- **Entscheidung:** Die eigene Anordnung steht nicht im Protokoll. **Grund:** Sie ändert nur die eigene Ansicht.

@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Neu
+- Übersicht „Anpassen“: Jede Person verschiebt, vergrößert, entfernt und ergänzt ihre Kacheln selbst, je Newsletter;
+  auch über den Assistenten.
+
 ## [1.0.0] – 2026-12-25
 
 ### Neues Aussehen der ganzen Verwaltung

@@ -579,6 +579,9 @@ async fn jede_route_genau_ein_recht() {
     let routen: Vec<(&str, &str, u64, &str, Value, StatusCode)> = vec![
         ("GET", "/admin/api/overview", 0, "kontakte.lesen", leer.clone(), OK),
         ("GET", "/admin/api/overview/series", 0, "kontakte.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/overview/layout", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/overview/layout", 0, "kontakte.lesen", json!({"tiles": []}), OK),
+        ("POST", "/admin/api/overview/layout/reset", 0, "kontakte.lesen", leer.clone(), OK),
         ("GET", "/admin/api/recipients", 0, "kontakte.lesen", leer.clone(), OK),
         ("GET", "/admin/api/recipients/{id}", k, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/admin/api/recipients", 0, "kontakte.anlegen", json!({"email": "neu@example.test"}), OK),
@@ -1017,6 +1020,9 @@ async fn audit_zeilen(e: &Env) -> i64 {
 
 /// POST routes that only look: preview, dry run. They write no audit row.
 const NICHTS_GEAENDERT: &[&str] = &[
+    // The own arrangement of the overview is a personal view, nothing of the newsletter changes.
+    "/admin/api/overview/layout",
+    "/admin/api/overview/layout/reset",
     "/admin/api/campaigns/preview",
     // "Text ändern" only computes; the draft page saves the result like any change (logged there).
     "/admin/api/campaigns/text-edit",
