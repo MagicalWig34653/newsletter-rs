@@ -141,9 +141,10 @@
       Noch keine Entwürfe. {#if app.darf('versand.bearbeiten')}Mit „Neuer Entwurf“ beginnt der nächste Newsletter.{' '}{/if}Schon verschickte Newsletter stehen unter <a class="font-medium underline underline-offset-4" href={href('/campaigns')}>Versände</a>.
     </div>
   {:else}
-    <div class="mb-3 flex flex-wrap items-center gap-2">
+    <!-- Filter chips come after the view switch, so that it keeps its place in the first row. -->
+    <div class="mb-3 flex flex-wrap items-center gap-2 [&>div:not([role])]:order-2">
       <Input class="h-10 min-w-40 flex-1 sm:max-w-xs" type="search" aria-label="Betreff suchen" placeholder="Betreff suchen" bind:value={() => search, (term) => narrow(values, term)} />
-      <div class="ml-auto flex gap-1 rounded-lg bg-muted p-1 sm:order-last" role="group" aria-label="Ansicht">
+      <div class="ml-auto flex gap-1 rounded-lg bg-muted p-1 sm:order-1" role="group" aria-label="Ansicht">
         {#each [['tiles', 'Kacheln', LayoutGrid], ['list', 'Liste', List]] as const as [key, name, Icon] (key)}
           <button type="button" class="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm" aria-pressed={view === key} onclick={() => show(key)}><Icon size={16} aria-hidden="true" />{name}</button>
         {/each}

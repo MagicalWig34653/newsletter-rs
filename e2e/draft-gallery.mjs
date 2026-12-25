@@ -77,6 +77,7 @@ const drafts = [
   ['Praxis geschlossen am Brückentag', 'Brückentag', 'Am Freitag nach Himmelfahrt bleibt die Praxis geschlossen.', '#0054a3'],
   [LONG, 'Grippeschutz', 'Die Impfung ist jetzt da. Kommen Sie ohne Termin vorbei.', '#166534'],
 ];
+await post('import', { ausfuehren: true, dateien: [{ art: 'angemeldet', name: 'x.csv', inhalt: 'Email Address\nanna.beispiel@example.test\nben.beispiel@example.test\ncarla.beispiel@example.test\n' }] });
 for (const [betreff, title, line, color] of drafts) await post('campaigns', { betreff, text: line, html: letter(title, line, color) });
 // Everything a mail could fetch: none of it may be requested by the preview.
 const tracked = await post('campaigns', {
