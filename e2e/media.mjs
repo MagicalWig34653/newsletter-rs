@@ -205,6 +205,16 @@ await p.getByRole('button', { name: 'Kopiert' }).waitFor();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), address);
 await p.getByText('Noch in keinem Newsletter.').waitFor();
 const detail = p.url();
+// A description typed and not saved is not dropped silently: leaving asks first.
+const typed = p.getByRole('main').locator('textarea');
+const described = await typed.inputValue();
+await typed.fill('Noch nicht gespeichert');
+let question = '';
+p.once('dialog', (d) => { question = d.message(); void d.dismiss(); });
+await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Übersicht', exact: true }).click();
+assert.match(question, /noch nicht gespeichert/);
+assert.equal(await typed.inputValue(), 'Noch nicht gespeichert');
+await typed.fill(described);
 
 // ---------------------------------------------------------------- used in a sent newsletter and a draft
 const html = `<p><img src="${address}" alt="Wartezimmer" width="600"></p>`;
