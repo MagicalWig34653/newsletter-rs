@@ -22,6 +22,7 @@ async function person(link, options = {}) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   await passkeyEinrichten(page, link);
+  await page.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
   await page.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
   return { ctx, page };
 }
