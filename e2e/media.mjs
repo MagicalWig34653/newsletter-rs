@@ -104,7 +104,9 @@ async function shoot(name, { page = p, target } = {}) {
     await page.waitForFunction(() => [...document.images].every((i) => i.complete) &&
       !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
     for (const mode of ['light', 'dark']) {
-      await setScreenshotColorScheme(page, mode);
+      // A mail view is not the administration: it has no theme to wait for.
+      if (page === p) await setScreenshotColorScheme(page, mode);
+      else await page.emulateMedia({ colorScheme: mode });
       await page.evaluate(() => window.scrollTo(0, 0));
       if (target) await target.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
@@ -365,6 +367,7 @@ const blockSettings = p.getByTestId('block-settings');
 const picker = p.locator('[data-testid="media-picker"][data-state="open"]');
 await mailBlocks.nth(2).click();
 await blockSettings.getByRole('button', { name: 'PDF aus „Medien“ wählen' }).click();
+await picker.getByRole('button', { name: /flyer-sommerfest\.pdf/ }).waitFor();
 assert.equal(await picker.getByRole('listitem').count(), 1, 'only PDFs to choose from');
 await shoot('pdf-picker');
 await picker.getByRole('button', { name: /flyer-sommerfest\.pdf/ }).click();
