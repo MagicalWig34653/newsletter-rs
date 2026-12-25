@@ -76,7 +76,7 @@ const CAPTIONS = Object.fromEntries(Object.entries({
   'signup-page-check-unavailable': 'Anmeldeseite, Prüfung dauerhaft gestört. Hier prüfen: Die Meldung nennt einen anderen Weg.',
   statistics: 'Überblick nach Versuchen. Hier prüfen: Je Eingang angenommen, abgewiesen, wie oft die Aufgabe schwerer war; die Gründe haben jetzt einen Pfeil.',
   reasons: 'Schutz vor Bots, „Warum abgewiesen“. Hier prüfen: Jeder Grund ist jetzt antippbar (Pfeil rechts, Satz darunter).',
-  'breakdown-steps': '„Von einer gesperrten Adresse“ angetippt. Hier prüfen: Je Formular steht „Prüfung gestartet“ getrennt von „Anmeldung abgeschickt“.',
+  'breakdown-steps': '„Ohne gelöste Aufgabe abgeschickt“ angetippt. Hier prüfen: Unter dem Formular steht „Anmeldung abgeschickt“ (bei fremder Website: „Prüfung gestartet“).',
   'breakdown-refused': 'Erlauben abgelehnt, ganz unten in der Liste. Hier prüfen: Die Meldung steht an der angetippten Website und ist zu sehen.',
   'breakdown-zoom': 'Aufschlüsselung am Rechner bei 200 % Zoom. Hier prüfen: Nichts abgeschnitten, Titel und Schließen bleiben, die Liste scrollt.',
   'breakdown-focus': 'Bedienung mit der Tastatur. Hier prüfen: Der Ring um „Diese Website erlauben“ zeigt, wo man steht.',
@@ -799,23 +799,12 @@ assert.equal(await admin.getByLabel('Adressen Ihrer Website').inputValue(), 'www
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scrolling at 200 %');
   await zoomed.close();
 }
-// A blocked address is turned away at both steps: the window keeps them apart.
-// The running program reads changed lists every ten seconds: ask from an own website until the answer changes.
-const ownAnswers = async (status) => {
-  let got;
-  for (let i = 0; i < 30 && (got = (await task('https://www.example.test')).status()) !== status; i++) await admin.waitForTimeout(1000);
-  assert.equal(got, status, 'the program takes over the list');
-};
-assistant('signup_protection_save', { blocked_ips: ['127.0.0.1', '::1'] });
-await ownAnswers(403);
-assert.equal((await task('https://kopie.example.test')).status(), 403);
-await admin.request.post(`${BASE}/api/ways/${formId}`, { data: { email: 'programm3@example.test', consent: true }, headers: { Origin: 'https://kopie.example.test' } });
-assistant('signup_protection_save', { blocked_ips: ['203.0.113.0/24'] });
-await ownAnswers(200);
+// What was sent without a solved task stands under its own reason, as a sent signup and not as a started check.
 await admin.reload();
-await reasons.getByRole('button', { name: /Von einer gesperrten Adresse/ }).click();
-assert.match(await site('kopie.example.test').innerText(), /Fußzeile\s*Anmeldung abgeschickt[\s\S]*Prüfung gestartet|Fußzeile\s*Prüfung gestartet[\s\S]*Anmeldung abgeschickt/);
-await images(admin, 'breakdown-steps', breakdown.getByRole('heading', { name: 'Von einer gesperrten Adresse' }));
+await reasons.getByRole('button', { name: /Ohne gelöste Aufgabe abgeschickt/ }).click();
+assert.match(await site('kopie.example.test').innerText(), /Fußzeile\s*Anmeldung abgeschickt/);
+assert.equal(await breakdown.getByText('Prüfung gestartet', { exact: true }).count(), 0);
+await images(admin, 'breakdown-steps', breakdown.getByRole('heading', { name: 'Ohne gelöste Aufgabe abgeschickt' }));
 await admin.keyboard.press('Escape');
 await breakdown.waitFor({ state: 'hidden' });
 // Many websites (real rejections, over the limit of 20 names a day), and a refusal to allow one far down the list.
