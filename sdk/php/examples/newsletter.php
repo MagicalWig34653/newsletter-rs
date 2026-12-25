@@ -19,6 +19,10 @@ if ($page['action'] === 'photo' || $page['action'] === 'media') {
     http_response_code($page['status']);
     if ($page['raw'] !== null) {
         header('Content-Type: ' . $page['type']);
+        if ($page['type'] === 'application/pdf') {
+            // Without it a browser would save the document under the name of this script.
+            header('Content-Disposition: inline; filename="document.pdf"');
+        }
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: public, max-age=86400');
         echo $page['raw'];

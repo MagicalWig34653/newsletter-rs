@@ -47,7 +47,7 @@ fn refusal(r: Refusal) -> Response {
         Refusal::Confirm(uses) => api(
             StatusCode::CONFLICT,
             json!({
-                "fehler": "Das Bild wird verwendet.",
+                "fehler": "Die Datei wird verwendet.",
                 "confirm_needed": true,
                 "used_in": uses.used_in,
                 "hidden": uses.hidden,

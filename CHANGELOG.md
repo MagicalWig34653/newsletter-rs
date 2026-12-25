@@ -5,6 +5,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### PDFs in „Medien“
+- Unter „Medien“ laden Sie auch PDFs hoch (Flyer, Aushänge, höchstens 15 MB). Sie bleiben, wie sie sind, und haben
+  einen festen Link über Ihre Adresse für E-Mails.
+- Im Entwurf verlinken Sie ein PDF im Text- oder Knopf-Baustein. Es hängt nie an der Mail. Dasselbe geht über den
+  KI-Assistenten.
+- Wer die PHP-Bibliothek auf der eigenen Website nutzt, lädt `newsletter.php` neu, damit PDFs beim Speichern einen
+  passenden Dateinamen haben.
+
 ## [1.0.0] – 2026-12-25
 
 ### Neues Aussehen der ganzen Verwaltung

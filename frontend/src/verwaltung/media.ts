@@ -1,4 +1,4 @@
-// Shared types and helpers of the page „Medien“ (list and one medium).
+// Shared types and helpers of the page „Medien“ (list and one medium). A medium is an image or a PDF.
 
 export type MediaUse = { id: number; subject: string; sent: boolean; status: string; finished_at: string | null };
 
@@ -16,6 +16,8 @@ export type Medium = {
   alt_text: string;
   created_at: string;
   link: string;
+  /** What goes into a draft; sending replaces it with the customer's address. */
+  url: string;
   preview: string;
   previous: { bytes: number; width: number; height: number; replaced_at: string; expires_at: string } | null;
 };
@@ -42,6 +44,10 @@ export type MediumDetail = Medium & {
 /** Fetches of a link: all in all and the last 30 days, oldest first. Nothing says who fetched. */
 export type Fetches = { total: number; last_at: string | null; per_day: { day: string; count: number }[] };
 
+export const isPdf = (m: { mime: string }) => m.mime === 'application/pdf';
+/** What a person calls the medium. */
+export const noun = (m: { mime: string }) => (isPdf(m) ? 'PDF' : 'Bild');
+
 export const MAX_UPLOAD = 15 * 1024 * 1024;
 export const MAX_DESCRIPTION = 300;
 
@@ -55,6 +61,7 @@ const FORMATS: Record<string, string> = { 'image/jpeg': 'JPEG', 'image/png': 'PN
 
 /** Before and after of an upload (concept view M.3): the main line and the notes below it. */
 export function reduction(m: Medium): { line: string; notes: string[] } {
+  if (isPdf(m)) return { line: `${size(m.bytes)} · PDF`, notes: ['Unverändert übernommen.'] };
   const format = FORMATS[m.mime] ?? m.mime;
   const o = m.original;
   const after = `${size(m.bytes)} · ${format}, ${m.width} px breit`;

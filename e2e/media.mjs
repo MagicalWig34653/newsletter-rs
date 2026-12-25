@@ -306,7 +306,7 @@ await p.getByText('„logo-beispielpraxis.png“ ist gelöscht.').waitFor();
 assert.equal(await tiles.count(), 1);
 await shoot('media-deleted');
 await p.goto(logo);
-await p.getByText('Dieses Bild gibt es nicht (mehr).').waitFor();
+await p.getByText('Diese Datei gibt es nicht (mehr).').waitFor();
 await shoot('media-missing');
 
 // ---------------------------------------------------------------- a large animation keeps only its first picture

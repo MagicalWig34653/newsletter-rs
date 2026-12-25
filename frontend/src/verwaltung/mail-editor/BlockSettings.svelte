@@ -1,8 +1,11 @@
 <script lang="ts">
-  import { AlignCenter, AlignLeft, Bold, Italic, Link, List } from '@lucide/svelte';
+  import { AlignCenter, AlignLeft, Bold, FileText, Italic, Link, List } from '@lucide/svelte';
+  import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import Feld from '../Feld.svelte';
   import ImageSettings from './ImageSettings.svelte';
+  import MediaPicker from './MediaPicker.svelte';
+  import type { ListedMedium } from '../media';
   import { applyMarkup, blockLabel, type Align, type Block } from './blocks';
 
   // Settings of the chosen block in the left column. Every change goes up as a whole new block.
@@ -21,6 +24,18 @@
       el.setSelectionRange(r.start, r.end);
     });
   }
+
+  // A PDF of „Medien“ as link target: of the button, or around the chosen words of a text.
+  let picking = $state(false);
+  function linkPdf(m: ListedMedium) {
+    if (block.type === 'button') return set({ url: m.url });
+    if (!('text' in block)) return;
+    const [start, end] = area ? [area.selectionStart, area.selectionEnd] : [block.text.length, block.text.length];
+    const label = block.text.slice(start, end) || m.filename;
+    set({ text: `${block.text.slice(0, start)}[${label}](${m.url})${block.text.slice(end)}` });
+  }
+  /** The file name of a link to a PDF of „Medien“, to say in words what the address means. */
+  const linkedPdf = $derived(block.type === 'button' ? (/\/media\/[\w-]+\/([\w.-]+\.pdf)$/.exec(block.url)?.[1] ?? null) : null);
 
   // The form's first empty required field, in the order the server checks them: the refusal stands right there.
   const missing = $derived(
@@ -60,6 +75,9 @@
         <button type="button" class={tool} aria-label="Kursiv" title="Kursiv" onclick={() => mark('italic')}><Italic size={16} aria-hidden="true" /></button>
         <button type="button" class={tool} aria-label="Link" title="Link" onclick={() => mark('link')}><Link size={16} aria-hidden="true" /></button>
         <button type="button" class={tool} aria-label="Liste" title="Liste" onclick={() => mark('list')}><List size={16} aria-hidden="true" /></button>
+        {#if target === 'mail'}
+          <button type="button" class="{tool} w-auto gap-1 px-2 text-xs font-medium" title="Ein PDF aus „Medien“ verlinken" aria-label="PDF verlinken" onclick={() => (picking = true)}><FileText size={16} aria-hidden="true" />PDF</button>
+        {/if}
       </div>
       <textarea id="block-text" bind:this={area} rows="8" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm" value={block.text} oninput={(e) => set({ text: e.currentTarget.value })} aria-invalid={error ? 'true' : undefined} aria-describedby="block-text-hinweis{error ? ' block-text-fehler' : ''}"></textarea>
       <p id="block-text-hinweis" class="m-0 text-xs text-muted-foreground">Leerzeile = neuer Absatz. **fett**, *kursiv*, [Linktext](https://…), Zeilen mit „- “ werden eine Liste.</p>
@@ -73,6 +91,10 @@
     <Feld id="block-url" titel="Link" hinweis="Beginnt mit https://, http:// oder mailto:" fehler={error}>
       <Input id="block-url" type="url" inputmode="url" value={block.url} oninput={(e) => set({ url: e.currentTarget.value })} aria-invalid={error ? 'true' : undefined} aria-describedby="block-url-hinweis{error ? ' block-url-fehler' : ''}" />
     </Feld>
+    {#if target === 'mail'}
+      {#if linkedPdf}<p class="m-0 text-xs text-muted-foreground">Verlinkt ist „{linkedPdf}“ aus „Medien“. Beim Versand steht dort Ihre Adresse für E-Mails.</p>{/if}
+      <Button type="button" variant="outline" size="sm" class="self-start" onclick={() => (picking = true)}><FileText size={16} aria-hidden="true" />PDF aus „Medien“ wählen</Button>
+    {/if}
     {@render alignment(block.align)}
   {:else if block.type === 'spacer'}
     <div class="flex flex-col gap-1.5">
@@ -114,3 +136,5 @@
   {/if}
 </section>
 {/if}
+
+<MediaPicker bind:open={picking} kind="pdf" onpick={linkPdf} />
