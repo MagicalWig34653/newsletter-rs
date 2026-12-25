@@ -14,6 +14,9 @@ const SEITE: u32 = 100;
 
 const KEIN_RECHT: &str = "Dafür fehlt dir das Recht.";
 
+const REASON_MISSING: &str = "Der Grund fehlt: Will die Person den Newsletter nicht mehr (reason: unwanted), \
+                              oder wurde er falsch zugeordnet (reason: wrong)?";
+
 /// Der Umfang, in dem die Person beides darf: das Recht des Assistenten und das der Verwaltung.
 pub(super) fn umfang(z: &Access, assistent: &str, recht: &str) -> Result<Scope, String> {
     if z.has(assistent) && z.has(recht) {
@@ -31,11 +34,44 @@ pub(super) fn unsubscribes(a: &Value) -> bool {
         && a["all"].as_bool() != Some(true)
 }
 
+/// A `tag_setzen` call that removes the newsletter without saying why: which right it needs is still open.
+pub(super) fn lacks_reason(a: &Value) -> bool {
+    a["newsletter_tag"].as_bool() == Some(true)
+        && a["aktiv"].as_bool() == Some(false)
+        && !matches!(a["reason"].as_str(), Some("wrong" | "unwanted"))
+}
+
 pub(super) fn fehler(e: StoreError) -> String {
     match e {
         StoreError::NotFound => "Diesen Tag gibt es nicht (siehe tags).".into(),
         e => e.to_string(),
     }
+}
+
+/// What the assistant says after unsubscribing: who left which newsletter, and what follows from it.
+fn unsubscribed_answer(emails: &[String], name: &str, all: bool, unknown: &[String]) -> String {
+    let (was, gets) = if emails.len() == 1 {
+        ("wurde", "bekommt")
+    } else {
+        ("wurden", "bekommen")
+    };
+    // „Newsletter“ stands for the only list that has no name of its own.
+    let newsletter = if name == "Newsletter" {
+        "Newsletter".to_string()
+    } else {
+        format!("Newsletter „{name}“")
+    };
+    let mut answer = format!(
+        "{} {was} vom {newsletter} abgemeldet und {gets} ihn nicht mehr.",
+        emails.join(", ")
+    );
+    if all {
+        answer.push_str(" Auch alle anderen Tags sind entfernt.");
+    }
+    if !unknown.is_empty() {
+        answer = format!("{answer}\nNicht in der Liste: {}", unknown.join(", "));
+    }
+    answer
 }
 
 fn personen(n: i64) -> String {
@@ -152,6 +188,12 @@ impl Server {
     }
 
     pub(super) async fn tag_setzen(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
+        // Whoever may unsubscribe or change hears that the reason is missing, not that a right is.
+        if lacks_reason(a) {
+            umfang(z, "assistent.versenden", "kontakte.abmelden")
+                .or_else(|_| umfang(z, "assistent.versenden", "kontakte.aendern"))?;
+            return Err(REASON_MISSING.into());
+        }
         // Unsubscribing alone needs only the right to unsubscribe, as in the administration.
         let right = if unsubscribes(a) {
             "kontakte.abmelden"
@@ -175,19 +217,15 @@ impl Server {
             channel: "assistent",
         };
         let now = chrono::Utc::now();
-        let mut data = json!({"tag": key, "aktiv": aktiv, "unknown": unknown});
+        let mut data = json!({"tag": key, "aktiv": aktiv, "unknown": &unknown});
 
         if !aktiv {
-            let reason =
-                match a["reason"].as_str() {
-                    Some("wrong") => Reason::Wrong,
-                    Some("unwanted") => Reason::Unwanted,
-                    None if target != Target::Newsletter => Reason::Wrong,
-                    _ => return Err(
-                        "reason fehlt: wrong (falsch gesetzt) oder unwanted (will es nicht mehr)"
-                            .into(),
-                    ),
-                };
+            let reason = match a["reason"].as_str() {
+                Some("wrong") => Reason::Wrong,
+                Some("unwanted") => Reason::Unwanted,
+                None if target != Target::Newsletter => Reason::Wrong,
+                _ => return Err(REASON_MISSING.into()),
+            };
             if target == Target::Newsletter && reason == Reason::Unwanted {
                 let may = umfang(z, "assistent.versenden", "kontakte.abmelden")?;
                 self.target_allowed(target, &may).await?;
@@ -204,6 +242,23 @@ impl Server {
             }
             data["removed"] = json!(ids.len());
             data["executed"] = json!(true);
+            if target == Target::Newsletter && reason == Reason::Unwanted {
+                let mut emails = Vec::new();
+                for id in &ids {
+                    // nl-frei: `address_ids` kept only ids in scope of `kontakte.abmelden`
+                    let email: String = sqlx::query_scalar(
+                        "SELECT email FROM contacts WHERE id = ? AND mandant_id = ?",
+                    )
+                    .bind(id)
+                    .bind(self.store.mandant())
+                    .fetch_one(self.store.pool())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                    emails.push(email);
+                }
+                let answer = unsubscribed_answer(&emails, &lines[0], all, &unknown);
+                return Ok((answer, data));
+            }
             return Ok((lines.join("\n"), data));
         }
 

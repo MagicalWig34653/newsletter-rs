@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### „Text ändern“ auch für eingefügtes HTML unter „Mails an Leser“
+- Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und
+  tippen. Die Textfassung zieht mit, Gestaltung und Knöpfe bleiben.
+
 ### Domains & Website
 - Neuer Menüpunkt „Domains & Website“: Hier stehen „Adresse in E-Mails“ und „Anmeldung über die eigene Website“.
   Beides ist aus „Einstellungen“ → „Anmeldung“ umgezogen; dort bleibt ein Satz mit Link. Sichtbar für Personen, die
@@ -17,6 +21,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   aktuellen Zahl der Empfänger. Eine Ansicht gilt nur für die eigene Person oder für alle dieses Newsletters.
 - Umbenennen, neu speichern und löschen: wer die Ansicht angelegt hat; geteilte Ansichten auch, wer den Newsletter
   verwaltet. Der Assistent kann dasselbe mit denselben Rechten.
+
+### Assistent: klare Antwort beim Abmelden
+- Nach dem Abmelden sagt der Assistent, wer von welchem Newsletter abgemeldet wurde und dass die Person ihn nicht mehr
+  bekommt. Vorher stand dort nur der Name des Newsletters.
+- Fehlt der Grund fürs Entfernen, sagt er das auch dann, wenn jemand nur abmelden darf (vorher: „Dafür fehlt dir das
+  Recht.“). Die Rechte selbst sind unverändert.
 
 ## [1.0.0] – 2026-12-25
 

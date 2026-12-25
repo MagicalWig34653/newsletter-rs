@@ -775,7 +775,14 @@ impl Server {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
         // Whose right the call needs: unsubscribing needs what the button in the administration needs.
-        let right = right_name(name, args);
+        let mut right = right_name(name, args);
+        // A removal without a reason from someone who may only unsubscribe: let it through to hear what is missing.
+        if name == "tag_setzen"
+            && tags::lacks_reason(args)
+            && self.erlaubte(user, name).await?.is_empty()
+        {
+            right = "contact_unsubscribe";
+        }
         // Which newsletter the tool works for: `newsletter` names it (the earlier `kunde` and `customer` still do).
         let mut args = args.clone();
         let mut named = args["kunde"]

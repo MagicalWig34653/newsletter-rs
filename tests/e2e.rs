@@ -7262,6 +7262,35 @@ async fn z_assigned_tags_reach_exactly_the_permitted_addresses() {
         app.mails_an(&left).await.is_empty(),
         "nobody writes to someone who left"
     );
+
+    // Unsubscribing through the assistant: the answer says who left which newsletter and what follows.
+    let off = json!({"email": direct, "newsletter_tag": true, "aktiv": false});
+    let (err, text, _) = mcp.werkzeug("tag_setzen", off.clone());
+    assert!(err && text.starts_with("Der Grund fehlt"), "{text}");
+    let mut off = off;
+    off["reason"] = json!("unwanted");
+    let (err, text, _) = mcp.werkzeug("tag_setzen", off);
+    assert!(!err, "{text}");
+    assert_eq!(
+        text,
+        format!("{direct} wurde vom Newsletter abgemeldet und bekommt ihn nicht mehr.")
+    );
+
+    // Several addresses, all tags, one unknown: nothing of that goes unsaid.
+    let nobody = unique("nobody");
+    let (err, text, _) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"addresses": [asked, direct, nobody], "newsletter_tag": true, "aktiv": false,
+               "reason": "unwanted", "all": true}),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(
+        text,
+        format!(
+            "{asked}, {direct} wurden vom Newsletter abgemeldet und bekommen ihn nicht mehr. \
+             Auch alle anderen Tags sind entfernt.\nNicht in der Liste: {nobody}"
+        )
+    );
 }
 
 /// Nobody grants or removes more than they may: invite, change and remove through the running administration.
