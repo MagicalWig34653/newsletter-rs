@@ -34,6 +34,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Stelle der Liste.
 - Ein breites eigenes Logo der Verwaltung wird auf der Anmeldeseite und im Menü nicht mehr gestaucht.
 
+### Update von älteren Ständen
+- Das Update von 0.22.0 oder älter bricht nicht mehr ab, wenn sich die Namen zweier Rechtegruppen verschiedener
+  Newsletter nur in Akzenten, „ß“/„ss“ oder einem Leerzeichen am Ende unterscheiden („Büro“ und „Buro“). Die Rechte
+  bleiben je Person gleich.
+- Das Update von 0.20.0 oder älter wird nicht mehr wegen Personen abgelehnt, die sich über ein Formular mit Tag
+  angemeldet und bestätigt haben. Die Vorprüfung nannte sie „nur vorgemerkt“ und riet, sie zu löschen; das Update
+  macht sie zu Abonnenten.
+
 ### „Text ändern“ auch für eingefügtes HTML unter „Mails an Leser“
 - Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und
   tippen. Die Textfassung zieht mit, Gestaltung und Knöpfe bleiben.
