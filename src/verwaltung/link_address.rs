@@ -67,7 +67,7 @@ pub(super) async fn save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     match result {
         Ok(()) => {}
         Err(StoreError::State(t)) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-        Err(e) => return store_fehler("Adresse in E-Mails speichern", e),
+        Err(e) => return store_fehler("Save address used in mails", e),
     }
     log(
         &a,
@@ -97,7 +97,7 @@ fn rejected(e: AddressError) -> Response {
             json!({"fehler": message, "feld": field}),
         ),
         AddressError::Store(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-        AddressError::Store(e) => store_fehler("Adresse in E-Mails speichern", e),
+        AddressError::Store(e) => store_fehler("Save address used in mails", e),
     }
 }
 
@@ -151,7 +151,7 @@ async fn current(a: &App, customer_id: u64) -> Response {
     };
     match state(a, &k).await {
         Ok(v) => ok(v),
-        Err(e) => store_fehler("Adresse in E-Mails lesen", e),
+        Err(e) => store_fehler("Read address used in mails", e),
     }
 }
 
@@ -223,7 +223,7 @@ pub(super) async fn new_key(State(a): St, h: HeaderMap, body: Bytes) -> Response
     )
     .await
     {
-        return store_fehler("Schlüssel speichern", e);
+        return store_fehler("Save key", e);
     }
     ok(json!({"key": key, "file_name": "newsletter-key.txt"}))
 }
@@ -240,7 +240,7 @@ pub(super) async fn remove(State(a): St, h: HeaderMap, body: Bytes) -> Response 
     bestaetigt!(a, s, "Sie entfernen eine frühere Adresse.");
     let b: RemoveBody = koerper!(body);
     if let Err(e) = link_address::remove_host(&a.o.store, s.mandant, b.host.trim()).await {
-        return store_fehler("Adresse entfernen", e);
+        return store_fehler("Remove address", e);
     }
     log(
         &a,
@@ -260,6 +260,6 @@ async fn respond(a: &App, mandant: u64) -> Response {
     };
     match state(a, &k).await {
         Ok(v) => ok(json!({"ergebnis": "gespeichert", "link_address": v})),
-        Err(e) => store_fehler("Adresse lesen", e),
+        Err(e) => store_fehler("Read address", e),
     }
 }

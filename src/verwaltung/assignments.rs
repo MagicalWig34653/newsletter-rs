@@ -46,7 +46,7 @@ pub(super) async fn target_gate(
         Target::Newsletter => match a.o.store.fuer(s.mandant).newsletter_target().await {
             Ok(Some((id, _))) => scope.includes(id),
             Ok(None) => false,
-            Err(e) => return Err(store_fehler("Newsletter lesen", e)),
+            Err(e) => return Err(store_fehler("Read newsletter", e)),
         },
     };
     if allowed {
@@ -72,7 +72,7 @@ pub(super) async fn selected(
         return st
             .contacts_in_scope(contacts, &scope.contacts_sql("c"))
             .await
-            .map_err(|e| store_fehler("Empfänger lesen", e));
+            .map_err(|e| store_fehler("Read recipient", e));
     };
     let filter = filter
         .with_campaign(st, &s.zugriff.scope("versand.lesen"))
@@ -86,7 +86,7 @@ pub(super) async fn selected(
     query
         .fetch_all(st.pool())
         .await
-        .map_err(|e| failure("Empfänger lesen", e))
+        .map_err(|e| failure("Read recipient", e))
 }
 
 async fn run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Response {
@@ -143,7 +143,7 @@ async fn run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Response {
             v["skipped_text"] = o.skipped.text().into();
             ok(v)
         }
-        Err(e) => store_fehler("Tag setzen", e),
+        Err(e) => store_fehler("Set tag", e),
     }
 }
 
@@ -183,7 +183,7 @@ async fn resubscribe_run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Res
                 "Dafür fehlt Ihnen das Recht, Adressen dieses Newsletters zu ändern.",
             );
         }
-        Err(e) => return store_fehler("Newsletter lesen", e),
+        Err(e) => return store_fehler("Read newsletter", e),
     }
     if !dry_run && confirmation == Confirmation::Email && !confirmed_header(&h) {
         return fehler(
@@ -208,7 +208,7 @@ async fn resubscribe_run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Res
             v["skipped_text"] = o.skipped.text().into();
             ok(v)
         }
-        Err(e) => store_fehler("Wieder anmelden", e),
+        Err(e) => store_fehler("Subscribe again", e),
     }
 }
 
@@ -249,7 +249,7 @@ pub(super) async fn targets(State(a): St, h: HeaderMap) -> Response {
     };
     match read.await {
         Ok(out) => ok(json!(out)),
-        Err(e) => store_fehler("Tags lesen", e),
+        Err(e) => store_fehler("Read tags", e),
     }
 }
 
@@ -270,7 +270,7 @@ pub(super) async fn failed(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some(RIGHT));
     match failed_list(&a.o.store.fuer(s.mandant), &s).await {
         Ok(l) => ok(json!(l)),
-        Err(e) => store_fehler("Gescheiterte Mails lesen", e),
+        Err(e) => store_fehler("Read failed mails", e),
     }
 }
 
@@ -327,6 +327,6 @@ pub(super) async fn retry(State(a): St, h: HeaderMap) -> Response {
     };
     match again.await {
         Ok(queued) => ok(json!({"queued": queued})),
-        Err(e) => store_fehler("Erneut senden", e),
+        Err(e) => store_fehler("Send again", e),
     }
 }

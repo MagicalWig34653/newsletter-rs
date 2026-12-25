@@ -394,6 +394,9 @@ const hold = new Promise((ok) => { open = ok; });
 await p.route(linkApi, async (route) => { await hold; await route.continue(); });
 await p.goto(`${BASE}/admin/domains-and-website`);
 await p.locator('main [data-form="formular"]').first().waitFor();
+// Placeholder values are never readable: the example address only sits under the bar.
+assert.equal(await p.locator('main').getByText('beispielpraxis').evaluateAll((all) => all.filter((e) => !e.closest('.laden-wert')).length), 0,
+  'the example address is readable while loading');
 await images('domains-loading', '„Domains & Website“ während des Ladens: nur Balken, wo Werte kommen.');
 open();
 await way(/^Adresse des Newsletter-Systems/).waitFor();

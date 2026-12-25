@@ -118,7 +118,7 @@ pub async fn run(st: &Store) -> Result<(), StoreError> {
         .await?;
     tx.commit().await?;
     tracing::info!(
-        "Umstellung auf Rollen: {} Rechte-Gruppen wurden {} Rollen",
+        "Switch to roles: {} right groups became {} roles",
         groups.len(),
         roles.len()
     );

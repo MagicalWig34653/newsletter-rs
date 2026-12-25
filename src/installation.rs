@@ -113,7 +113,7 @@ impl Installation {
                 match self.neu_lesen(&st).await {
                     Ok(()) => gemeldet = false,
                     Err(e) if !gemeldet => {
-                        tracing::warn!("Einstellungen der Installation nachlesen: {e}");
+                        tracing::warn!("Reload installation settings: {e}");
                         gemeldet = true;
                     }
                     Err(_) => {}
