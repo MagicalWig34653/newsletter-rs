@@ -1,4 +1,4 @@
-//! Card "Adresse in E-Mails" under Einstellungen (card 9BE7E000): which address the links in reader mails use.
+//! Card "Adresse in E-Mails" under "Domains & Website" (cards 9BE7E000, 5F17216F): which address the links in reader mails use.
 //! Right `kunde.verwalten` with a fresh passkey confirmation; saved only after a passed check.
 
 use super::{bestaetigt, fehler, koerper, log, ok, store_fehler, tor};
@@ -132,9 +132,20 @@ pub(super) async fn save_form(
     ok(json!({"ergebnis": "gespeichert", "link_host": host, "link_page": page}))
 }
 
-/// Current address of the customer for the forms page ("Standard des Newsletters"); read-only.
+/// Current address of the customer for the forms page ("Standard des Newsletters") and "Domains & Website".
 pub(super) async fn read(State(a): St, h: HeaderMap) -> Response {
-    let s = tor!(a, h, false, Some("kontakte.lesen"));
+    let s = tor!(a, h, false, None);
+    // The forms page reads it with the contacts, "Domains & Website" with the right to change it.
+    if !s
+        .rechte
+        .iter()
+        .any(|r| r == "kontakte.lesen" || r == "kunde.verwalten")
+    {
+        return api(
+            StatusCode::FORBIDDEN,
+            json!({"fehler": "recht", "recht": "kontakte.lesen"}),
+        );
+    }
     let k = match a.o.store.fuer(s.mandant).kunde().await {
         Ok(k) => k,
         Err(e) => return store_fehler("read newsletter", e),

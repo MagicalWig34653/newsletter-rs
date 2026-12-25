@@ -92,7 +92,7 @@
   </div>
   <dl class="m-0 grid gap-1 text-sm sm:grid-cols-[12rem_1fr]">
     <dt class="text-muted-foreground">Gilt gerade</dt>
-    <dd class="m-0 [overflow-wrap:anywhere]">{value.url}</dd>
+    <dd class="laden-wert m-0 [overflow-wrap:anywhere]">{value.url}</dd>
   </dl>
   {#if editable}
     <form class="grid gap-4" onsubmit={save} novalidate>
@@ -149,8 +149,7 @@
         </Feld>
       {/if}
       {#if message}<Meldung art={message.art === 'error' ? 'fehler' : 'ok'}>{message.text}</Meldung>{/if}
-      <div><Button type="submit" variant="outline" disabled={running}>{running ? 'Wird geprüft …' : mode === 'system' ? 'Übernehmen' : 'Prüfen und speichern'}</Button></div>
-      <p class="m-0 text-xs text-muted-foreground">Dieser Knopf speichert nur diese Karte. „Speichern“ am Ende der Seite gehört zu den anderen Angaben.</p>
+      <div><Button type="submit" disabled={running}>{running ? 'Wird geprüft …' : mode === 'system' ? 'Übernehmen' : 'Prüfen und speichern'}</Button></div>
     </form>
     {#if value.earlier_hosts.length}
       <div class="grid gap-2 text-sm">

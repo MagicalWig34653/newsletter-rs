@@ -5385,7 +5385,7 @@ async fn einstellungen_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Res
     {
         return fehler(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "Der Website-Schlüssel lässt sich nicht eintippen. Bitte unter „Adresse in E-Mails“ die Schlüsseldatei erzeugen.",
+            "Der Website-Schlüssel lässt sich nicht eintippen. Bitte unter „Domains & Website“ die Schlüsseldatei erzeugen.",
         );
     }
     let b = match b.pruefen() {

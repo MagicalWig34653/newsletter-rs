@@ -85,6 +85,7 @@ const PAGES = [
   ['/newsletter', 'customers'],
   ['/server', 'installation'],
   ['/settings', 'settings'],
+  ['/domains-and-website', 'link-address'],
   ['/account', 'account/sessions'],
 ];
 /** What a page says of its own accord instead of the general sentence. */
