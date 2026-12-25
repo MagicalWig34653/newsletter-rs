@@ -86,6 +86,19 @@
 {#if notice}<div class="mb-4 outline-none" tabindex="-1" bind:this={noticeBox}><Meldung art={notice.art}>{notice.text}</Meldung></div>{/if}
 
 <div class="page-fill">
+  <!-- Its room is kept while the list loads (and when there is nothing to tick), so the list does not move down. -->
+  {#if app.darf('versand.bearbeiten') && !fehler}
+    <div class="mb-2 min-h-10">
+      {#if editable.length}
+        <label class="flex min-h-10 w-fit cursor-pointer items-center gap-2 pr-2 text-sm">
+          <span class="flex w-11 shrink-0 justify-center">
+            <Checkbox checked={selection.all(editable)} indeterminate={!selection.all(editable) && selection.some(editable)} onCheckedChange={(on) => toggleAll(on)} />
+          </span>
+          Alle auswählen
+        </label>
+      {/if}
+    </div>
+  {/if}
   {#if fehler}
     <Ladefehler text={fehler} erneut={laden} />
   {:else if !liste}
@@ -95,14 +108,6 @@
       Noch keine Entwürfe. {#if app.darf('versand.bearbeiten')}Mit „Neuer Entwurf“ beginnt der nächste Newsletter.{' '}{/if}Schon verschickte Newsletter stehen unter <a class="font-medium underline underline-offset-4" href={href('/campaigns')}>Versände</a>.
     </div>
   {:else}
-    {#if editable.length}
-      <label class="mb-2 flex min-h-10 w-fit cursor-pointer items-center gap-2 pr-2 text-sm">
-        <span class="flex w-11 shrink-0 justify-center">
-          <Checkbox checked={selection.all(editable)} indeterminate={!selection.all(editable) && selection.some(editable)} onCheckedChange={(on) => toggleAll(on)} />
-        </span>
-        Alle auswählen
-      </label>
-    {/if}
     <div class="page-scroll">
       <ul class="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
         {#each liste as v (v.id)}

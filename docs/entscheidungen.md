@@ -4012,3 +4012,20 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung (25.12., Abnahme):** Die Vorschau unter „Einstellungen“ ist ein Rahmen mit fester Höhe wie ein
   Handy-Bildschirm; eine längere Seite rollt darin. **Grund:** Vorher wuchs er beim ersten Füllen nach unten. Die
   Vorschau beim Bearbeiten einer Leser-Mail richtet sich weiter nach der Höhe der Seite.
+
+## 2026-12-25 – Beim Laden springt auf keiner Seite etwas (Karte C2E11FB9)
+
+- **Entscheidung:** Alles, was erst mit den Daten kommt und über dem Inhalt stünde (Zeile „Alle auswählen“, Zahl der
+  Bilder und Einträge, Knöpfe im Seitenkopf), hat seinen Platz schon beim Laden; fehlt es danach (leere Liste), bleibt
+  der Platz frei. Platzhalter von Entwurf, Medien, Protokoll, Newsletter und „Mails an Leser“ sind wie der Inhalt
+  aufgebaut. **Grund:** Lino will ohne Springen arbeiten; die Abnahme maß auf „Entwürfe“ rund 48 px Sprung.
+- **Entscheidung:** Der Hinweis „Die Links laufen über die Adresse dieses Systems“ auf „Medien“ steht unter den Bildern.
+  **Grund:** Ob er nötig ist, weiß die Seite erst mit der Liste; darüber würde er alles nach unten schieben. Beim
+  einzelnen Bild steht er weiterhin neben dem Link.
+- **Entscheidung:** Seiten, deren Kopf von den Daten abhängt (Versand, Absender, Empfänger, Medium, einzelne Mail an
+  Leser), zeigen beim Laden nur die Überschrift und Textbalken, keine Kästen. **Grund:** Wie hoch Betreff, Name und
+  Hinweise werden, ist vorher nicht bekannt; ein gezeichneter Kasten stünde an anderer Stelle als der echte.
+- **Entscheidung:** „Beschreibung fehlt“ steht auf dem Medienbild statt darunter. **Grund:** Alle Kacheln sind gleich
+  hoch wie ihr Platzhalter.
+- `e2e/loading-jumps.mjs` misst jede Seite der Verwaltung mit Platzhalter und mit Inhalt (höchstens 6 px Abweichung),
+  in Chromium und WebKit, am Rechner und am Handy.

@@ -274,7 +274,7 @@
   <LoadError text={loadError} erneut={load} />
 {:else if !mail}
   <PageHeader title="Mails an Leser" description="" />
-  <div class="page-wide"><Loading form="formular" text="Wird geladen …" /></div>
+  <div class="page-wide"><Loading form="lines" text="Wird geladen …" /></div>
 {:else}
   <PageHeader title={isPage ? `Seite „${mail.label}“` : mail.label} description={mail.name !== 'Newsletter' ? `„${mail.name}“: ${intro}` : intro} />
 

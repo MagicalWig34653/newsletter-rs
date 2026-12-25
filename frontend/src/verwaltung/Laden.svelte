@@ -13,7 +13,7 @@
     immediate = false,
     children,
   }: {
-    form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau' | 'envelopes';
+    form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau' | 'envelopes' | 'lines';
     text?: string;
     rows?: number;
     zeilen?: number;
@@ -81,6 +81,12 @@
           </div>
         {/each}
       </div>
+    {:else if form === 'lines'}
+      <!-- Plain text bars, no boxes: for pages whose head depends on the data (title length, notes), where a drawn box
+           could not stand where the real one will. -->
+      {#each { length: rows ?? zeilen }, i (i)}
+        {@render zeile('h-7', i % 2 ? 'h-4 w-1/2 max-w-72' : 'h-4 w-4/5 max-w-xl')}
+      {/each}
     {:else if form === 'envelopes'}
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {#each { length: rows ?? zeilen }, i (i)}
@@ -99,6 +105,21 @@
               <Skeleton class="h-3 w-1/3 max-w-40" />
             </div>
             <Skeleton class="h-6 w-20 shrink-0 rounded-full" />
+          </div>
+        {/each}
+      </div>
+    {:else if form === 'kacheln'}
+      <!-- Cards with a picture, like the templates. -->
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {#each { length: rows ?? 3 }, i (i)}
+          <div class="flex flex-col gap-3 rounded-xl border p-4">
+            <Skeleton class="h-44 w-full" />
+            <div>
+              {@render zeile('h-6', 'h-4 w-2/3')}
+              {@render zeile('h-5', 'h-3 w-1/2')}
+              {@render zeile('h-4', 'h-2.5 w-1/3')}
+            </div>
+            <Skeleton class="h-8 w-40" />
           </div>
         {/each}
       </div>

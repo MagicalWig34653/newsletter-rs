@@ -298,13 +298,14 @@
 
 <PageHeader title="Formulare" description="Richten Sie Formulare für Ihre Website ein. Sie können den Eintrag vor dem Freischalten testen, nötig ist das nicht.">
   {#snippet actions()}
-    {#if canEdit && ways?.length}
-      <Button onclick={() => show(null, 'create')}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
+    <!-- The button keeps its place while loading; the empty list brings its own. -->
+    {#if canEdit && !loadError}
+      <Button class={ways && !ways.length ? 'invisible' : ''} onclick={() => show(null, 'create')}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
     {/if}
   {/snippet}
 </PageHeader>
 
-{#if ways && !canEdit}<p class="text-sm text-muted-foreground">Sie dürfen Formulare ansehen, aber nicht ändern.</p>{/if}
+{#if !canEdit}<p class="text-sm text-muted-foreground">Sie dürfen Formulare ansehen, aber nicht ändern.</p>{/if}
 {#if notice}<p class="text-sm font-medium" role="status">{notice}</p>{/if}
 {#snippet assign(way: Way, ondone: () => unknown)}
   <Assign type="form" ids={[way.id]} what={`Formular „${way.name}“`} ariaLabel={`Formular „${way.name}“ einem anderen Newsletter zuweisen`} {ondone} />

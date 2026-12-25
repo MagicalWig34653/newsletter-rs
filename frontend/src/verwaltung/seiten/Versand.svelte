@@ -92,9 +92,13 @@
   {@render back()}
   <Ladefehler text={fehler} {erneut} endgueltig={nichtDa} />
 {:else if !d}
-  {@render back()}
-  <h1 class="mb-6">Versand</h1>
-  <div class="page-scroll page-columns"><Laden form="formular" /></div>
+  <!-- The same head as below, with the line for the state kept free. -->
+  <div class="page-head mb-6">
+    {@render back()}
+    <h1 class="min-w-0">Versand</h1>
+    <p class="m-0 text-muted-foreground" aria-hidden="true">&nbsp;</p>
+  </div>
+  <div class="page-scroll page-columns"><Laden form="lines" /></div>
 {:else}
   {@const b = d}
   <!-- Ein Ausfall beim Nachladen: der letzte Stand bleibt stehen; klappt das Nachladen wieder, verschwindet der Hinweis. -->

@@ -3,7 +3,7 @@
   // Abmelde-Link" and the confirmation pages, each with its state.
   import { onMount } from 'svelte';
   import { ChevronRight } from '@lucide/svelte';
-  import { adminRequest as request, href } from '../api.svelte';
+  import { adminRequest as request, app, href } from '../api.svelte';
   import PageHeader from '../Kopf.svelte';
   import LoadError from '../Ladefehler.svelte';
   import Loading from '../Laden.svelte';
@@ -19,6 +19,9 @@
     else loadError = true;
   }
   onMount(load);
+
+  /** Placeholder: the built-in number of entries per section, so headings and cards stand where they will. */
+  const EXPECTED = { signup: 2, system: 2, pages: 5 } as const;
 
   /** Mails grouped by newsletter, in the order of the list. */
   const groups = $derived.by(() => {
@@ -37,7 +40,34 @@
 {#if loadError}
   <LoadError text="Die Mails und Seiten konnten nicht geladen werden." erneut={load} />
 {:else if mails === null}
-  <Loading text="Mails und Seiten werden geladen …" zeilen={3} />
+  <Loading text="Mails und Seiten werden geladen …">
+    <div class="flex max-w-[880px] flex-col gap-8">
+      <div class="flex flex-col gap-5">
+        {#if (app.sitzung?.mandanten.length ?? 0) > 1}<h2 class="m-0 text-lg"><span class="laden-wert">{app.sitzung?.mandant.name}</span></h2>{/if}
+        {#each sections as s (s.id)}
+          <div class="flex flex-col gap-2">
+            <div>
+              <h3 class="m-0 text-base">{s.title}</h3>
+              <p class="m-0 text-sm text-muted-foreground">{s.hint}</p>
+            </div>
+            <ul class="m-0 flex list-none flex-col gap-2 p-0">
+              {#each { length: EXPECTED[s.id] }, i (i)}
+                <li class="rounded-xl border">
+                  <div class="flex items-center gap-4 px-4 py-3">
+                    <div class="flex min-w-0 flex-1 flex-col gap-1">
+                      <span class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="laden-wert font-medium">Bestätigungs-Mail</span><span class="laden-wert rounded-sm border px-2 py-0.5 text-xs">Standardtext</span></span>
+                      <span class="text-sm"><span class="laden-wert">Betreff: Bitte bestätigen Sie Ihre Anmeldung</span></span>
+                    </div>
+                    <span class="shrink-0 text-sm"><span class="laden-wert">Bearbeiten</span></span>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/each}
+      </div>
+    </div>
+  </Loading>
 {:else if groups.length === 0}
   <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
     <p class="m-0 font-medium text-foreground">Noch kein Newsletter.</p>

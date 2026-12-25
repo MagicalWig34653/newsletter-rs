@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, href, zahl, zeit } from '../api.svelte';
+  import { anfrage, app, href, zahl, zeit } from '../api.svelte';
   import BounceMailbox, { type Bounces } from '../BounceMailbox.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
@@ -241,7 +241,8 @@
 <Kopf titel="Mailserver">
   {#snippet details()}Über welchen Postausgang Mails hinausgehen. Name, Adresse und DNS-Einträge stehen unter <a class="text-brand underline underline-offset-2" href={href('/senders')}>„Absender“</a>.{/snippet}
   {#snippet aktionen()}
-    {#if operator && liste && liste.length}<Button onclick={neu}><Plus size={16} aria-hidden="true" />Mailserver anlegen</Button>{/if}
+    <!-- Keeps its room while the list loads and when the button stands below, so nothing moves. -->
+    {#if app.darf('superadmin')}<Button class={liste && !liste.length ? 'invisible' : ''} onclick={neu}><Plus size={16} aria-hidden="true" />Mailserver anlegen</Button>{/if}
   {/snippet}
 </Kopf>
 

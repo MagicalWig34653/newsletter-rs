@@ -92,7 +92,8 @@
 {#if loadError}
   <Ladefehler text={loadError} erneut={load} />
 {:else if !sender}
-  <Laden />
+  <h1 class="mb-5">Absender</h1>
+  <div class="page-scroll"><Laden form="lines" /></div>
 {:else}
   <Kopf titel={sender.name} text="{sender.address} · über „{sender.mail_server.bezeichnung}“">
     {#snippet aktionen()}

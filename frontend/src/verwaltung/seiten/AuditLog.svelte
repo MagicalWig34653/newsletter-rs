@@ -212,19 +212,32 @@
   </FilterBar>
 </div>
 
-{#if log && !loading && !error && (log.total > 0 || filtered)}
-  <p class="mb-3 mt-0 text-sm text-muted-foreground" role="status">
+<!-- The line keeps its room while the log loads, so the entries do not move down. -->
+<p class="mb-3 mt-0 min-h-5 text-sm text-muted-foreground" role="status">
+  {#if log && !loading && !error && (log.total > 0 || filtered)}
     {zahl(log.total)} {log.total === 1 ? 'Eintrag' : 'Einträge'}
     {#if filtered}· <button class="text-brand underline-offset-2 hover:underline" onclick={() => apply({})}>Filter zurücksetzen</button>{/if}
-  </p>
-{/if}
+  {/if}
+</p>
 
 <div class="page-scroll">
   {#if error}
     <Ladefehler text={error} erneut={() => load()} />
   {:else if !log || loading}
-    <Laden text="Protokoll wird geladen …" rows={6} />
+    <Laden text="Protokoll wird geladen …">
+      <h2 class="m-0 mb-1.5 text-sm font-semibold"><span class="laden-wert">Heute</span></h2>
+      <ul class="m-0 flex list-none flex-col divide-y rounded-xl border p-0">
+        {#each { length: 6 }, i (i)}
+          <li class="flex items-start gap-3 px-3 py-2.5 text-sm sm:px-4">
+            <span class="size-8 shrink-0 rounded-full bg-muted"></span>
+            <p class="m-0 min-w-0 flex-1 pt-1.5"><span class="laden-wert">Clara Chef: Entwurf angelegt</span></p>
+            <span class="size-9 shrink-0"></span>
+          </li>
+        {/each}
+      </ul>
+    </Laden>
   {:else if log.entries.length === 0}
+    <div class="mb-1.5 h-5" aria-hidden="true"></div>
     <div class="rounded-xl border border-dashed p-6 text-center">
       {#if filtered}
         <p class="m-0 font-medium">{nothing}</p>

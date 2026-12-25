@@ -30,28 +30,17 @@
 
 <Kopf titel="Medien" text="Bilder für Ihre Mails, jedes mit einem festen Link zum Einfügen.">
   {#snippet aktionen()}
-    <!-- Without media the button stands below, at the explanation. -->
-    {#if list?.can_edit && list.media.length}
-      <Button onclick={() => (uploading = true)}><Upload size={16} aria-hidden="true" />Hochladen</Button>
+    <!-- Without media the button stands below, at the explanation; here it keeps its room, so nothing moves. -->
+    {#if app.darf('versand.bearbeiten')}
+      <Button class={list && !list.media.length ? 'invisible' : ''} onclick={() => (uploading = true)}><Upload size={16} aria-hidden="true" />Hochladen</Button>
     {/if}
   {/snippet}
 </Kopf>
 
-{#if deleted && list}<div class="mb-3"><Meldung art="ok">„{deleted}“ ist gelöscht.</Meldung></div>{/if}
-{#if list && !list.can_edit}
+<!-- Only what is known before the list arrives stands above it. -->
+{#if deleted}<div class="mb-3"><Meldung art="ok">„{deleted}“ ist gelöscht.</Meldung></div>{/if}
+{#if !app.darf('versand.bearbeiten')}
   <p class="text-sm text-muted-foreground">Sie dürfen Bilder ansehen und ihren Link kopieren, aber nichts hochladen oder ändern.</p>
-{/if}
-{#if list && !list.own_address}
-  <div class="mb-3">
-    <Meldung art="info">
-      Die Links laufen über die Adresse dieses Systems.
-      {#if app.darf('einstellungen.lesen')}
-        Für Links über Ihre eigene Adresse richten Sie in den <a class="underline" href={href('/settings/signup#link-address')}>Einstellungen</a> die „Adresse in E-Mails“ ein.
-      {:else}
-        Eine eigene Adresse richtet eine Person mit Zugang zu den Einstellungen ein.
-      {/if}
-    </Meldung>
-  </div>
 {/if}
 
 <div class="page-scroll">
@@ -59,17 +48,21 @@
     <Ladefehler text="Die Medien konnten nicht geladen werden." erneut={load} />
   {:else if !list}
     <Laden form="kacheln">
-      <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+      <p class="mt-0 mb-3 text-sm"><span class="laden-wert">8 Bilder · 1,2 MB belegt</span></p>
+      <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 xl:grid-cols-4">
         {#each { length: 8 }, i (i)}
-          <div class="flex flex-col gap-2 rounded-xl border p-2">
+          <li class="flex min-w-0 flex-col gap-1.5 rounded-xl border p-2">
             <Skeleton class="aspect-[4/3] w-full" />
-            <Skeleton class="h-4 w-3/4" />
-            <Skeleton class="h-3 w-1/2" />
-          </div>
+            <span class="truncate text-sm font-medium"><span class="laden-wert">bild.jpg</span></span>
+            <span class="text-xs"><span class="laden-wert">800 × 600 · 120 KB</span></span>
+            <span class="text-xs"><span class="laden-wert">Noch nicht verwendet</span></span>
+            <span class="text-xs"><span class="laden-wert">Keine Abrufe</span></span>
+          </li>
         {/each}
-      </div>
+      </ul>
     </Laden>
   {:else if list.media.length === 0}
+    <p class="invisible mt-0 mb-3 text-sm" aria-hidden="true">0 Bilder</p>
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Medien.</p>
       {#if list.can_edit}
@@ -84,18 +77,32 @@
         {#each list.media as medium (medium.id)}
           <li class="min-w-0">
             <a href={href(`/media/${medium.id}`)} class="list-row flex h-full flex-col gap-1.5 rounded-xl border p-2 text-foreground no-underline">
-              <span class="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-muted">
+              <span class="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-muted">
                 <img src={medium.preview} alt={medium.alt_text} loading="lazy" class="size-full object-contain" />
+                <!-- On the picture, so every tile has the same height as its placeholder. -->
+                {#if !medium.alt_text}<span class="absolute bottom-1.5 left-1.5 rounded-sm border border-warn/40 bg-warn-soft px-2 py-0.5 text-xs text-warn">Beschreibung fehlt</span>{/if}
               </span>
               <span class="truncate text-sm font-medium" title={medium.filename}>{medium.filename}</span>
               <span class="text-xs text-muted-foreground">{medium.width} × {medium.height} · {size(medium.bytes)}</span>
               <span class="text-xs text-muted-foreground">{medium.uses ? `In ${newsletters(medium.uses)}` : 'Noch nicht verwendet'}</span>
               <span class="text-xs text-muted-foreground">{medium.fetches_total ? `${medium.fetches_total.toLocaleString('de-DE')} ${medium.fetches_total === 1 ? 'Abruf' : 'Abrufe'}` : 'Keine Abrufe'}</span>
-              {#if !medium.alt_text}<span class="self-start rounded-sm border border-warn/40 bg-warn-soft px-2 py-0.5 text-xs text-warn">Beschreibung fehlt</span>{/if}
             </a>
           </li>
         {/each}
       </ul>
+    </div>
+  {/if}
+  <!-- Below the list: whether it shows is only known with the list, and above it would push the tiles down. -->
+  {#if list && !list.own_address}
+    <div class="mt-3">
+      <Meldung art="info">
+        Die Links laufen über die Adresse dieses Systems.
+        {#if app.darf('einstellungen.lesen')}
+          Für Links über Ihre eigene Adresse richten Sie in den <a class="underline" href={href('/settings/signup#link-address')}>Einstellungen</a> die „Adresse in E-Mails“ ein.
+        {:else}
+          Eine eigene Adresse richtet eine Person mit Zugang zu den Einstellungen ein.
+        {/if}
+      </Meldung>
     </div>
   {/if}
 </div>

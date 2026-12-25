@@ -297,7 +297,26 @@
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
 {:else if !newsletters}
-  <Laden />
+  <Laden>
+    <!-- With groups the first card stands below its group heading. -->
+    {#if admin && app.sitzung?.mandanten.some((m) => m.group)}
+      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="m-0 text-base font-semibold"><span class="laden-wert">Gruppe</span></h2>
+        <Button variant="outline" size="sm">Gruppe verwalten</Button>
+      </div>
+    {/if}
+    <ul class="m-0 flex list-none flex-col gap-3 p-0">
+      {#each app.sitzung?.mandanten ?? [] as m (m.id)}
+        <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+          <div class="min-w-0">
+            <strong class="laden-wert">{m.name}</strong>
+            <div class="text-sm break-all"><span class="laden-wert">Anmeldeseite: https://newsletter.example.test/subscribe</span></div>
+          </div>
+          <div class="flex flex-wrap gap-2"><Button variant="outline" size="sm">Bearbeiten</Button></div>
+        </li>
+      {/each}
+    </ul>
+  </Laden>
 {:else}
   {#each groups as g (g.id)}
     <section class="mb-6" aria-label="Gruppe {g.name}">

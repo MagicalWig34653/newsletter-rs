@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, geheZu, href } from '../api.svelte';
+  import { anfrage, app, geheZu, href } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -158,7 +158,8 @@
 <Kopf titel="Absender">
   {#snippet details()}Mit welchem Namen und welcher Adresse Newsletter ankommen, über welchen <a class="text-brand underline underline-offset-2" href={href('/mail-servers')}>Mailserver</a> sie hinausgehen und was dafür bei der Domain eingetragen sein muss.{/snippet}
   {#snippet aktionen()}
-    {#if operator && list && list.length}<Button onclick={create} disabled={!servers.length}><Plus size={16} aria-hidden="true" />Absender anlegen</Button>{/if}
+    <!-- Keeps its room while the list loads and when the button stands below, so nothing moves. -->
+    {#if app.darf('superadmin')}<Button class={list && !list.length ? 'invisible' : ''} onclick={create} disabled={!servers.length}><Plus size={16} aria-hidden="true" />Absender anlegen</Button>{/if}
   {/snippet}
 </Kopf>
 

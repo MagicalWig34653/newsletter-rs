@@ -4,7 +4,8 @@
   // and resume instead of test and release.
   import { onMount, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { ArrowLeft, ChevronDown } from '@lucide/svelte';
+  import { ArrowLeft, ChevronDown, LayoutTemplate } from '@lucide/svelte';
+  import { Skeleton } from '$lib/components/ui/skeleton';
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, href, leave, zahl, zeit, germanMoment } from '../api.svelte';
   import { allIds, fromServer, noTags, pickedKey, type AudienceTag, type Bucket, type Excluded, type Picked, type TagChoice } from '../audience';
@@ -407,10 +408,45 @@
   <div class="mb-4">{@render back()}</div>
   <Ladefehler text={fehler} erneut={() => laden(true)} endgueltig={nichtDa} />
 {:else if !sideReady || (!neu && (!d || (d.versand.tags.length && mayChoose === null && !tagsFailed && bearbeitbar)))}
-  <div class="mb-4">{@render back()}</div>
-  <!-- Like the draft itself, whose heading is for screen readers only: nothing visible that would vanish again. -->
-  <h1 class="sr-only">{resume ? 'Text ändern' : neu ? 'Neuer Entwurf' : 'Entwurf'}</h1>
-  <div class="page-scroll page-columns page-wide"><Laden form="formular" /></div>
+  <!-- Shaped like the editor: the head, then „Versand“ where it will stand (above the mail below 1280 px, right of it
+       above), so nothing moves when the draft arrives. Like there, the heading is for screen readers only. -->
+  <div class="draft-view">
+    <div class="draft-head mb-1">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        {@render back()}
+        {#if neu}<span class="text-muted-foreground">Neuer Entwurf, noch nicht angelegt</span>{/if}
+        {#if !neu && !resume && app.darf('versand.bearbeiten')}
+          <span class="invisible ml-auto"><Button variant="outline" size="sm"><LayoutTemplate size={16} aria-hidden="true" />Als Vorlage speichern</Button></span>
+        {/if}
+      </div>
+      <h1 class="sr-only">{resume ? 'Text ändern' : neu ? 'Neuer Entwurf' : 'Entwurf'}</h1>
+    </div>
+    <Laden>
+        <div class="mb-3 flex flex-wrap items-end gap-3">
+          <div class="min-w-0 flex-1 basis-64">
+            <span class="block text-xs font-medium text-muted-foreground">Betreff</span>
+            <textarea rows="1" class="draft-subject w-full" tabindex="-1" readonly></textarea>
+          </div>
+          {#if !neu && !resume}
+            {#if app.darf('superadmin')}<Button variant="outline" size="sm">Anderem Newsletter zuweisen</Button>{/if}
+            {#if app.darf('versand.bearbeiten')}<Button variant="destructive" size="sm">Löschen</Button>{/if}
+          {/if}
+        </div>
+      <div class="page-scroll page-columns page-wide grid content-start gap-4 xl:items-start xl:grid-cols-[minmax(0,1fr)_19rem]">
+        <div class="order-2 flex min-w-0 flex-col gap-3 xl:order-1">
+          <Skeleton class="h-8 w-full" />
+          <Skeleton class="h-[32rem] w-full" />
+        </div>
+        <div class="draft-send order-1 flex min-w-0 flex-col rounded-xl border xl:order-3">
+          <div class="draft-send-settings flex flex-col gap-4 p-4">
+            <h2 class="m-0 text-base">Versand</h2>
+            <span class="text-sm xl:hidden"><span class="laden-wert">Empfänger, Absender und Spam-Einschätzung</span></span>
+            <Skeleton class="h-40 w-full max-xl:hidden" />
+          </div>
+        </div>
+      </div>
+    </Laden>
+  </div>
 {:else if neu && !bearbeitbar}
   <div class="mb-4">{@render back()}</div>
   <h1 class="mb-6">Neuer Entwurf</h1>
