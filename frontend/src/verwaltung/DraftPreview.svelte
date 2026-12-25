@@ -12,9 +12,10 @@
   const scale = $derived(width / WIDTH);
 </script>
 
-<span class="relative block size-full overflow-hidden rounded-lg border bg-white" bind:clientWidth={width} bind:clientHeight={height}>
+<!-- Decoration beside the subject in words: hidden from screen readers, so the entry is read as its subject. -->
+<span aria-hidden="true" class="relative block size-full overflow-hidden rounded-lg border bg-white" bind:clientWidth={width} bind:clientHeight={height}>
   {#if failed}
-    <span class="flex size-full items-center justify-center overflow-hidden bg-muted p-2 text-center text-sm font-semibold text-foreground [overflow-wrap:anywhere]" data-testid="preview-failed" aria-hidden="true">
+    <span class="flex size-full items-center justify-center overflow-hidden bg-muted p-2 text-center text-sm font-semibold text-foreground [overflow-wrap:anywhere]" data-testid="preview-failed">
       <span class="line-clamp-3">{subject}</span>
     </span>
   {:else if scale > 0}
