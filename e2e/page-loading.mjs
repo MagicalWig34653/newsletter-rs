@@ -503,6 +503,24 @@ console.log('  what is up neither moves nor vanishes (draft, settings, mail to r
 }
 console.log('  nothing changes colour once it is up (preview in the dark view, „Neuer Entwurf“)');
 
+// „Absender anlegen“ is not grey while the list loads; a click that early opens with the mail server preselected.
+{
+  const s = await signedIn();
+  await s.route(api('senders'), async (route) => {
+    const response = await route.fetch();
+    await new Promise((r) => setTimeout(r, 800));
+    await route.fulfill({ response });
+  });
+  await s.goto(`${BASE}/admin/senders`);
+  const button = s.locator('#inhalt').getByRole('button', { name: 'Absender anlegen', exact: true });
+  await button.waitFor();
+  assert.equal(await button.isEnabled(), true, '„Absender anlegen“ is grey while the list loads');
+  await button.click();
+  await s.getByRole('dialog').waitFor();
+  assert.ok(await s.locator('#sender-server').inputValue(), 'the new sender has no mail server preselected');
+  await s.context().close();
+}
+
 // Back returns to where the list was; what is typed in a list left behind does not pull the address back.
 {
   for (let i = 1; i <= 30; i++) await post('campaigns', { betreff: `Sprechzeiten Woche ${i}`, text: 'Guten Tag.' });

@@ -56,9 +56,13 @@
     servers = r.daten.mail_servers;
     list = r.daten.senders;
   }
-  onMount(load);
+  /** The load in progress: a new sender opens only once its preselected mail server is known. */
+  let loading: Promise<void>;
+  onMount(() => void (loading = load()));
 
-  function create() {
+  async function create() {
+    await loading;
+    if (!list || !servers.length) return;
     editing = null;
     f = empty();
     f.mail_server = String(servers.find((s) => s.standard)?.id ?? servers[0]?.id ?? '');
@@ -159,7 +163,7 @@
   {#snippet details()}Mit welchem Namen und welcher Adresse Newsletter ankommen, über welchen <a class="text-brand underline underline-offset-2" href={href('/mail-servers')}>Mailserver</a> sie hinausgehen und was dafür bei der Domain eingetragen sein muss.{/snippet}
   {#snippet aktionen()}
     <!-- Keeps its room while the list loads and when the button stands below, so nothing moves. -->
-    {#if app.darf('superadmin')}<Button class={list && !list.length ? 'invisible transition-none' : ''} onclick={create} disabled={!servers.length}><Plus size={16} aria-hidden="true" />Absender anlegen</Button>{/if}
+    {#if app.darf('superadmin')}<Button class={list && !list.length ? 'invisible transition-none' : ''} onclick={create} disabled={!!list && !servers.length}><Plus size={16} aria-hidden="true" />Absender anlegen</Button>{/if}
   {/snippet}
 </Kopf>
 
