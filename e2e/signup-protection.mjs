@@ -7,7 +7,7 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -74,7 +74,12 @@ const CAPTIONS = Object.fromEntries(Object.entries({
   'signup-page-success': 'Anmeldeseite, abgeschickt. Hier prüfen: Die Seite bittet, ins Postfach zu schauen.',
   'signup-page-check-retry': 'Anmeldeseite, Prüfung gestört. Hier prüfen: Die Meldung sagt, was man tun kann.',
   'signup-page-check-unavailable': 'Anmeldeseite, Prüfung dauerhaft gestört. Hier prüfen: Die Meldung nennt einen anderen Weg.',
-  statistics: 'Überblick nach Versuchen. Hier prüfen: Je Eingang angenommen, abgewiesen und wie oft die Aufgabe schwerer war.',
+  statistics: 'Überblick nach Versuchen. Hier prüfen: Je Eingang angenommen, abgewiesen, wie oft die Aufgabe schwerer war; die Gründe haben jetzt einen Pfeil.',
+  reasons: 'Schutz vor Bots, „Warum abgewiesen“. Hier prüfen: Jeder Grund ist jetzt antippbar (Pfeil rechts, Satz darunter).',
+  'breakdown-steps': '„Von einer gesperrten Adresse“ angetippt. Hier prüfen: Je Formular steht „Prüfung gestartet“ getrennt von „Anmeldung abgeschickt“.',
+  'breakdown-refused': 'Erlauben abgelehnt, ganz unten in der Liste. Hier prüfen: Die Meldung steht an der angetippten Website und ist zu sehen.',
+  'breakdown-zoom': 'Aufschlüsselung am Rechner bei 200 % Zoom. Hier prüfen: Nichts abgeschnitten, Titel und Schließen bleiben, die Liste scrollt.',
+  'breakdown-focus': 'Bedienung mit der Tastatur. Hier prüfen: Der Ring um „Diese Website erlauben“ zeigt, wo man steht.',
   'sensitivity-error': 'Schutz vor Bots, Empfindlichkeit. Hier prüfen: Die Fehlermeldung steht direkt unter dem Feld, um das es geht.',
   sensitivity: 'Empfindlichkeit gespeichert. Hier prüfen: Je Eingang eine Stufe, eigene Werte mit Erklärung.',
   'addresses-error': 'Schutz vor Bots, IP-Adressen. Hier prüfen: Die Fehlermeldung steht direkt unter dem Feld „Gesperrte Adressen“.',
@@ -87,7 +92,7 @@ const CAPTIONS = Object.fromEntries(Object.entries({
   'forms-list': 'Zwei Formulare. Hier prüfen: Je Formular steht sein Schutz mit „Ändern“ dabei.',
   breakdown: 'Schutz vor Bots, „Von einer fremden Website“ angetippt. Hier prüfen: Je Website Formular, Schritt und Zahl; „Diese Website erlauben“.',
   'breakdown-end': 'Dieselbe Aufschlüsselung, unten. Hier prüfen: Aufrufe „ohne Adresse“ sind erklärt und nicht erlaubbar; der Hinweis, dass die Adresse fälschbar ist.',
-  'breakdown-full': 'Sehr viele Websites (erfundene Antwort), ganz nach unten gescrollt. Hier prüfen: „weitere“ fasst den Rest zusammen; Titel und Schließen bleiben oben.',
+  'breakdown-full': 'Sehr viele Websites, ganz nach unten gescrollt. Hier prüfen: „weitere“ fasst den Rest zusammen; Titel und Schließen bleiben oben.',
   'breakdown-confirm': 'Rückfrage vor dem Erlauben. Hier prüfen: Sie nennt die Website und sagt, wo man sie wieder entfernt.',
   'breakdown-allowed': 'Website erlaubt. Hier prüfen: Die Meldung bestätigt es, an der Website steht „inzwischen erlaubt“.',
   'breakdown-read-only': 'Ohne Änderungsrecht. Hier prüfen: Zahlen sichtbar, kein „Erlauben“, und es steht dabei, wer das darf.',
@@ -668,6 +673,7 @@ await admin.request.post(`${BASE}/api/ways/${formId}`, { data: { email: 'program
 await admin.goto(`${BASE}/admin/bot-protection`);
 const foreignReason = reasons.getByRole('button', { name: /Von einer fremden Website/ });
 await reasons.getByText('Antippen zeigt, von welcher Website', { exact: false }).waitFor();
+await images(admin, 'reasons', reasons);
 await assertTouchable(admin, foreignReason);
 const breakdown = admin.getByTestId('breakdown');
 const site = (name) => breakdown.getByTestId('site').filter({ has: admin.getByText(name, { exact: true }) });
@@ -729,24 +735,120 @@ assert.equal(await admin.getByLabel('Adressen Ihrer Website').inputValue(), 'www
   await images(admin, 'breakdown-empty', breakdown.getByRole('heading', { name: 'Von einer fremden Website' }));
   await admin.keyboard.press('Escape');
   await breakdown.waitFor({ state: 'hidden' });
-  // Twenty websites and the collected rest: only the list scrolls, title and close button stay.
-  const many = Array.from({ length: 20 }, (_, i) => ({ hostname: `seite-${i + 1}.example.test`, count: 40 - i }));
-  const sites = [...many, { hostname: '*', count: 7 }].map((s) => ({ ...s, last_day: '2026-01-02', allowed: false, allowable: s.hostname !== '*',
-    rows: [{ form: s.hostname === '*' ? 'verschiedene' : 'Fußzeile', step: 'check', count: s.count }] }));
-  await admin.route(rejections, (route) => route.fulfill({ json: { total: sites.reduce((n, s) => n + s.count, 0), sites } }), { times: 1 });
-  await foreignReason.click();
-  await site('weitere').getByText('Adressen, die an einem Tag über der Grenze von 20 lagen.').waitFor();
-  await images(admin, 'breakdown-full', breakdown.getByText('lässt sich fälschen', { exact: false }));
-  await admin.setViewportSize(PHONE);
-  await breakdown.getByText('lässt sich fälschen', { exact: false }).scrollIntoViewIfNeeded();
-  for (const fixed of [breakdown.getByRole('heading'), breakdown.getByRole('button', { name: 'Schließen' })]) {
-    const box = await fixed.boundingBox();
-    assert.ok(box.y >= 0 && box.y + box.height <= PHONE.height, 'title and close button stay on screen');
+}
+
+// The keyboard alone: the reason opens with Enter, focus stays in the window, is visible and returns to the reason.
+{
+  const focused = () => admin.evaluate(() => {
+    const e = document.activeElement;
+    const style = getComputedStyle(e);
+    return { name: e.getAttribute('aria-label') || e.textContent.trim().replace(/\s+/g, ' '),
+      inside: !!e.closest('[data-testid=breakdown]'), ring: style.boxShadow !== 'none' || style.outlineStyle !== 'none' };
+  });
+  await admin.reload();
+  await foreignReason.waitFor();
+  await admin.getByLabel('Eingang').focus();
+  for (let i = 0; i < 20 && !(await foreignReason.evaluate((e) => e === document.activeElement)); i++) await admin.keyboard.press('Tab');
+  assert.ok((await focused()).ring, 'the focused reason shows a ring');
+  await admin.keyboard.press('Enter');
+  await site(LONG_HOST).waitFor();
+  const order = [];
+  for (let i = 0; i < 4; i++) {
+    await admin.keyboard.press('Tab');
+    const now = await focused();
+    assert.ok(now.inside, `focus stays in the window: ${now.name}`);
+    assert.ok(now.ring, `focus is visible: ${now.name}`);
+    order.push(now.name);
   }
-  await breakdown.getByRole('button', { name: 'Schließen' }).click();
-  await admin.setViewportSize(DESKTOP);
+  assert.ok(order.includes('Diese Website erlauben') && order.some((n) => n.includes('Schließen')), order.join(' → '));
+  for (let i = 0; i < 4 && (await focused()).name !== 'Diese Website erlauben'; i++) await admin.keyboard.press('Tab');
+  if (IMAGES) {
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(admin, mode);
+      await foto(admin, `${IMAGES}/breakdown-focus-desktop-${mode}.png`, { caption: CAPTIONS['breakdown-focus'], behalten: true });
+    }
+    writeFileSync(`${IMAGES}/breakdown-accessibility.txt`, `Tab order: ${order.join(' → ')}\n\n${await breakdown.ariaSnapshot()}\n`);
+  }
+  await admin.keyboard.press('Escape');
+  await breakdown.waitFor({ state: 'hidden' });
+  assert.ok(await foreignReason.evaluate((e) => e === document.activeElement), 'focus returns to the reason');
+}
+// 200 % zoom on a laptop: half the width and height in CSS pixels, twice the pixels.
+{
+  const zoomed = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: { width: 640, height: 400 }, deviceScaleFactor: 2, storageState: await admin.context().storageState() });
+  const page = await zoomed.newPage();
+  await page.goto(`${BASE}/admin/bot-protection`);
+  await page.getByTestId('reasons').getByRole('button', { name: /Von einer fremden Website/ }).click();
+  const dialog = page.getByTestId('breakdown');
+  await dialog.getByRole('button', { name: 'Diese Website erlauben' }).waitFor();
+  const onScreen = async (element, what) => {
+    const box = await element.boundingBox();
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= 640 && box.y + box.height <= 400, `${what} is on screen at 200 %`);
+  };
+  for (const mode of ['light', 'dark']) {
+    await setScreenshotColorScheme(page, mode);
+    await onScreen(dialog.getByRole('heading'), 'title');
+    await onScreen(dialog.getByRole('button', { name: 'Schließen' }), 'close');
+    if (IMAGES) await foto(page, `${IMAGES}/breakdown-zoom-desktop-${mode}.png`, { caption: CAPTIONS['breakdown-zoom'] });
+  }
+  const last = dialog.getByRole('button', { name: 'Diese Website erlauben' }).last();
+  await last.scrollIntoViewIfNeeded();
+  await onScreen(last, 'the last button');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scrolling at 200 %');
+  await zoomed.close();
+}
+// A blocked address is turned away at both steps: the window keeps them apart.
+assistant('signup_protection_save', { blocked_ips: ['127.0.0.1', '::1'] });
+assert.equal((await task('https://kopie.example.test')).status(), 403);
+await admin.request.post(`${BASE}/api/ways/${formId}`, { data: { email: 'programm3@example.test', consent: true }, headers: { Origin: 'https://kopie.example.test' } });
+assistant('signup_protection_save', { blocked_ips: ['203.0.113.0/24'] });
+await admin.reload();
+await reasons.getByRole('button', { name: /Von einer gesperrten Adresse/ }).click();
+assert.match(await site('kopie.example.test').innerText(), /Fußzeile\s*Anmeldung abgeschickt[\s\S]*Prüfung gestartet|Fußzeile\s*Prüfung gestartet[\s\S]*Anmeldung abgeschickt/);
+await images(admin, 'breakdown-steps', breakdown.getByRole('heading', { name: 'Von einer gesperrten Adresse' }));
+await admin.keyboard.press('Escape');
+await breakdown.waitFor({ state: 'hidden' });
+// Many websites (real rejections, over the limit of 20 names a day), and a refusal to allow one far down the list.
+for (let i = 1; i <= 22; i++) assert.equal((await task(`https://seite-${i}.example.test`)).status(), 403);
+const ownHosts = ['www.example.test', 'kopie.example.test'];
+assistant('signup_protection_save', { form_hosts: [...ownHosts, ...Array.from({ length: 18 }, (_, i) => `filiale-${i + 1}.example.test`)] });
+await admin.reload();
+for (const [device, viewport] of [['phone', PHONE], ['tablet', TABLET], ['desktop', DESKTOP]]) {
+  await admin.setViewportSize(viewport);
+  await foreignReason.click();
+  const entryOf = breakdown.getByTestId('site').filter({ has: admin.getByRole('button', { name: 'Diese Website erlauben' }) }).last();
+  await entryOf.getByRole('button', { name: 'Diese Website erlauben' }).click();
+  await question.getByRole('button', { name: 'Website erlauben' }).click();
+  const refusal = entryOf.getByRole('alert');
+  await refusal.getByText('höchstens 20 Websites', { exact: false }).waitFor();
+  const box = await refusal.boundingBox();
+  const list = await breakdown.getByTestId('breakdown-body').boundingBox();
+  assert.ok(box.y >= list.y - 1 && box.y + box.height <= list.y + list.height + 1, `${device}: the refusal is in sight`);
+  assert.ok(await refusal.evaluate((e) => e.parentElement === document.activeElement), `${device}: the refusal has the focus`);
+  if (IMAGES) {
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(admin, mode);
+      await foto(admin, `${IMAGES}/breakdown-refused-${device}-${mode}.png`, { handy: device === 'phone', caption: CAPTIONS['breakdown-refused'] });
+    }
+  }
+  await admin.keyboard.press('Escape');
   await breakdown.waitFor({ state: 'hidden' });
 }
+await admin.setViewportSize(DESKTOP);
+assistant('signup_protection_save', { form_hosts: ownHosts });
+await admin.reload();
+await foreignReason.click();
+await site('weitere').getByText('Adressen, die an einem Tag über der Grenze von 20 lagen.').waitFor();
+await images(admin, 'breakdown-full', breakdown.getByText('lässt sich fälschen', { exact: false }));
+await admin.setViewportSize(PHONE);
+await breakdown.getByText('lässt sich fälschen', { exact: false }).scrollIntoViewIfNeeded();
+for (const fixed of [breakdown.getByRole('heading'), breakdown.getByRole('button', { name: 'Schließen' })]) {
+  const box = await fixed.boundingBox();
+  assert.ok(box.y >= 0 && box.y + box.height <= PHONE.height, 'title and close button stay on screen');
+}
+await breakdown.getByRole('button', { name: 'Schließen' }).click();
+await admin.setViewportSize(DESKTOP);
+await breakdown.waitFor({ state: 'hidden' });
 
 // ---------------------------------------------------------------- Loading, load error, and looking without the right to change
 const settings = '**/admin/api/signup-protection';
