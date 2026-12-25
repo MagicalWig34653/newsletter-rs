@@ -143,7 +143,7 @@ await p.getByText('Die Links laufen über die Adresse dieses Systems.').waitFor(
 await p.getByRole('button', { name: 'Hochladen', exact: true }).click();
 const dialog = p.getByRole('dialog');
 const dropArea = dialog.getByTestId('drop-area');
-await dropArea.getByText('Bilder hierher ziehen oder auswählen').waitFor();
+await dropArea.getByText('Bilder und PDFs hierher ziehen oder auswählen').waitFor();
 await shoot('media-upload-start');
 await dropArea.dispatchEvent('dragover', { dataTransfer: await p.evaluateHandle(() => new DataTransfer()) });
 await dropArea.getByText('Zum Hochladen loslassen').waitFor();
@@ -164,7 +164,7 @@ await dropArea.dispatchEvent('drop', { dataTransfer: dropped });
 await dialog.locator('input[type=file]').setInputFiles([files.logo, files.heic]);
 await dialog.getByText('Wird hochgeladen …').waitFor();
 await dialog.getByText('Wartet', { exact: false }).first().waitFor();
-assert.equal(await dropArea.getByText('Bilder hierher ziehen oder auswählen').count(), 1, 'the drop area is back after the drop');
+assert.equal(await dropArea.getByText('Bilder und PDFs hierher ziehen oder auswählen').count(), 1, 'the drop area is back after the drop');
 await shoot('media-upload-running');
 releaseUpload();
 await dialog.getByText('Maximale Kompatibilität', { exact: false }).waitFor();
@@ -189,7 +189,7 @@ const done = await dialog.getByRole('button', { name: 'Fertig' }).boundingBox();
 assert.ok(done && done.y + done.height <= PHONE.height, '„Fertig“ is below the window');
 await shoot('media-upload');
 await dialog.getByRole('button', { name: 'Fertig' }).click();
-await p.getByText('2 Bilder', { exact: false }).waitFor();
+await p.getByText('2 Dateien', { exact: false }).waitFor();
 const tiles = p.getByRole('main').getByRole('listitem');
 assert.equal(await tiles.count(), 2);
 assert.equal(await tiles.filter({ hasText: 'wartezimmer-neu.jpg' }).getByText('Beschreibung fehlt').count(), 0, 'description saved');
@@ -289,7 +289,7 @@ await passkeyEinrichten(viewer, link(await postfach(MAILPIT_API).mail('paula@exa
 await viewer.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await viewer.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 await viewer.goto(`${BASE}/admin/media`);
-await viewer.getByText('Sie dürfen Bilder ansehen und ihren Link kopieren', { exact: false }).waitFor();
+await viewer.getByText('Sie dürfen Bilder und PDFs ansehen und ihren Link kopieren', { exact: false }).waitFor();
 assert.equal(await viewer.getByRole('button', { name: 'Hochladen' }).count(), 0);
 await shoot('media-view-only', { page: viewer });
 await viewer.goto(detail);
@@ -319,6 +319,85 @@ assert.match(await dialog.innerText(), /Hochgeladen: [\d,.]+ MB → [\d,.]+ KB �
 assert.ok(!/Umgewandelt|Unverändert/.test(await dialog.innerText()), 'the animation note is the one that counts');
 await shoot('media-upload-gif');
 await dialog.getByRole('button', { name: 'Fertig' }).click();
+
+// ---------------------------------------------------------------- PDF: upload, its own tile, link, never attached
+// A real PDF, printed by the browser from an invented flyer.
+const flyer = await (async () => {
+  const page = await (await browser.newContext()).newPage();
+  await page.setContent('<h1>Sommerfest in der Beispielpraxis</h1><p>Samstag ab 14 Uhr im Garten.</p>');
+  const buffer = await page.pdf({ format: 'A5' });
+  await page.context().close();
+  return { name: 'Flyer Sommerfest.pdf', mimeType: 'application/pdf', buffer };
+})();
+await p.goto(`${BASE}/admin/media`);
+await p.getByRole('button', { name: 'Hochladen', exact: true }).click();
+await dialog.locator('input[type=file]').setInputFiles([
+  flyer, { name: 'notiz.pdf', mimeType: 'application/pdf', buffer: Buffer.from('keine PDF-Datei') },
+]);
+await dialog.getByText('Möglich sind Bilder', { exact: false }).waitFor();
+await dialog.getByText('Unverändert übernommen.', { exact: false }).waitFor();
+assert.equal(await dialog.getByLabel(/Beschreibung für Flyer/).count(), 0, 'a PDF needs no description');
+await shoot('pdf-upload');
+await dialog.getByRole('button', { name: 'Fertig' }).click();
+const pdfTile = tiles.filter({ hasText: 'flyer-sommerfest.pdf' });
+await pdfTile.getByText('PDF ·', { exact: false }).waitFor();
+assert.equal(await pdfTile.getByText('Beschreibung fehlt').count(), 0);
+await shoot('pdf-tiles');
+await pdfTile.getByRole('link').click();
+await p.locator('h1').filter({ hasText: 'flyer-sommerfest.pdf' }).waitFor();
+const pdfLink = await p.getByLabel('Link zum PDF').inputValue();
+const got = await p.request.get(pdfLink);
+assert.equal(got.headers()['content-type'], 'application/pdf');
+assert.ok((await got.body()).equals(flyer.buffer), 'byte for byte');
+assert.equal(await p.getByRole('heading', { name: 'Beschreibung' }).count(), 0);
+await shoot('pdf-detail');
+
+// In a draft it is a link target of the text and the button block.
+const blocks = [
+  { type: 'heading', text: 'Sommerfest am Samstag' },
+  { type: 'text', text: 'Alle Infos stehen im Flyer.' },
+  { type: 'button', label: 'Flyer ansehen', url: 'https://' },
+];
+const draftId = (await admin.post('campaigns', { betreff: 'Einladung zum Sommerfest', text: '', blocks })).id;
+await p.goto(`${BASE}/admin/drafts/${draftId}`);
+const mailBlocks = p.getByTestId('mail-canvas').getByTestId('mail-block');
+const blockSettings = p.getByTestId('block-settings');
+const picker = p.locator('[data-testid="media-picker"][data-state="open"]');
+await mailBlocks.nth(2).click();
+await blockSettings.getByRole('button', { name: 'PDF aus „Medien“ wählen' }).click();
+assert.equal(await picker.getByRole('listitem').count(), 1, 'only PDFs to choose from');
+await shoot('pdf-picker');
+await picker.getByRole('button', { name: /flyer-sommerfest\.pdf/ }).click();
+const address = await blockSettings.getByLabel('Link', { exact: true }).inputValue();
+assert.match(address, /\/media\/[\w-]+\/flyer-sommerfest\.pdf$/);
+await blockSettings.getByText('Verlinkt ist „flyer-sommerfest.pdf“', { exact: false }).waitFor();
+await shoot('pdf-button-block', { target: blockSettings });
+await mailBlocks.nth(1).click();
+const field = blockSettings.getByLabel('Text', { exact: true });
+await field.evaluate((e) => e.setSelectionRange(e.value.indexOf('im Flyer'), e.value.indexOf('im Flyer') + 8));
+await blockSettings.getByRole('button', { name: 'PDF verlinken' }).click();
+await picker.getByRole('button', { name: /flyer-sommerfest\.pdf/ }).click();
+assert.equal(await field.inputValue(), `Alle Infos stehen [im Flyer](${address}).`);
+await shoot('pdf-text-block', { target: blockSettings });
+// The image block offers no PDF.
+await p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+await p.getByText(/Test-Mail an .* verschickt/).waitFor();
+const mail = await (async () => {
+  for (let i = 0; i < 100; i++) {
+    const r = await (await fetch(`${MAILPIT_API}/api/v1/search?query=${encodeURIComponent('subject:"Einladung zum Sommerfest"')}`)).json();
+    if (r.messages?.length) return (await fetch(`${MAILPIT_API}/api/v1/message/${r.messages[0].ID}`)).json();
+    await new Promise((d) => setTimeout(d, 100));
+  }
+  throw new Error('test mail not found');
+})();
+assert.equal(mail.Attachments.length + mail.Inline.length, 0, 'never attached');
+assert.equal(mail.HTML.split(`href="${address}"`).length - 1, 2, mail.HTML);
+const inbox = await context.newPage();
+await inbox.goto(`${MAILPIT_API}/view/${mail.ID}.html`);
+await inbox.getByRole('link', { name: 'Flyer ansehen' }).waitFor();
+await shoot('pdf-mail', { page: inbox });
+await inbox.close();
 
 // ---------------------------------------------------------------- a browser too busy to animate the page change
 // The browser then skips the slide after four seconds; the page still changes and nothing is reported as an error.
