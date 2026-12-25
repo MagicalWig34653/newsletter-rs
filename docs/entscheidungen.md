@@ -4049,4 +4049,7 @@ Lino hat Entwurf B am 24.12. angenommen (B1 bis B7). Die offenen Punkte der Vora
   sind keine Statistiken, und einen laufenden Versand muss man stoppen können.
 - **Entscheidung:** Die gewählte Ansicht merkt sich der Browser, nicht der Server; wer beide Stufen hat, beginnt mit
   „Ausführlich“. **Grund:** Es ist eine Ansicht wie hell/dunkel, das Recht selbst setzt der Server durch.
+- **Entscheidung:** Auf der Seite einer Person steht „Statistiken“ als eigene Karte wie im Entwurf; „Verlauf“ beginnt
+  darunter und darf in einem niedrigen Fenster gescrollt werden. Profil, Statistiken, Anmeldung und Newsletter passen
+  weiter ins Fenster. **Grund:** Mit fünf Bereichen geht beides nicht; Entwurf B zeigt den Verlauf in der zweiten Reihe.
 

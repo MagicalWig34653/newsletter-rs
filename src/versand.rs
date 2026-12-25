@@ -1116,7 +1116,7 @@ impl Store {
 
     /// How many of those the campaign reached have unsubscribed since. The caller has checked access to `id`.
     pub async fn unsubscribed_after(&self, id: u64) -> Result<u64, StoreError> {
-        // nl-frei: the caller checked the campaign
+        // nl-frei: `versand.lesen`, checked by the caller
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
              WHERE d.campaign_id = ? AND d.status = 'sent' AND c.status = 'unsubscribed' \
