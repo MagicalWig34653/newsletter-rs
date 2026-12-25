@@ -6,14 +6,14 @@ use crate::customer_lifecycle as lifecycle;
 use crate::link_address::{self, AddressError, MODE_SUBDOMAIN, MODE_SYSTEM, MODE_WEBSITE};
 use crate::mailserver::MANDANT;
 use crate::mandanten::{self, Angaben};
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::StoreError;
 use crate::{benutzer, newsletter};
 use serde_json::{Value, json};
 
 /// Answer of a change that waits for the person's yes (same pattern as `person_edit`).
 pub(super) fn ask(changes: String, wish: &str, a: &Value) -> Option<Ergebnis> {
-    let code = crate::versand::code(&crate::hilfe::sha256_hex(wish.as_bytes()));
+    let code = crate::versand::code(&crate::util::sha256_hex(wish.as_bytes()));
     (a["confirmation_code"].as_str() != Some(code.as_str())).then(|| {
         Ok((
             format!(
@@ -567,7 +567,7 @@ impl Server {
     pub(super) async fn draft_delete(
         &self,
         a: &Value,
-        umfang: &Umfang,
+        umfang: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let ids: Vec<u64> = a["ids"]
@@ -636,7 +636,7 @@ impl Server {
         ))
     }
 
-    pub(super) async fn draft_copy(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    pub(super) async fn draft_copy(&self, a: &Value, umfang: &Scope) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         self.tag_draft_gate(id, umfang).await?;

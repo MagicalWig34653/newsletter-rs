@@ -3200,7 +3200,7 @@ async fn one_click(
             let text = match benannt(&a, r.newsletter).await {
                 Ok(Some(n)) => format!(
                     "Von „{}“ bekommen Sie keine E-Mails mehr.",
-                    crate::hilfe::html_escape(&n.name)
+                    crate::util::html_escape(&n.name)
                 ),
                 Ok(None) => "Sie erhalten ab jetzt keinen Newsletter mehr von uns.".into(),
                 Err(e) => {

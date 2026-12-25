@@ -3,7 +3,7 @@
 
 use super::{Ergebnis, Server, nummer, text, tool_scope};
 use crate::media::{MAX_ALT_TEXT, Medium, Refusal};
-use crate::rechte::Zugriff;
+use crate::permissions::Access;
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -259,10 +259,10 @@ impl Server {
         Ok((lines.join("\n"), json!({"media": data, "used_bytes": used})))
     }
 
-    async fn with_uses(&self, m: &Medium, z: &Zugriff) -> Result<(String, Value), String> {
+    async fn with_uses(&self, m: &Medium, z: &Access) -> Result<(String, Value), String> {
         let uses = self
             .store
-            .media_uses(&m.token, &z.umfang("versand.lesen"))
+            .media_uses(&m.token, &z.scope("versand.lesen"))
             .await
             .map_err(|e| e.to_string())?;
         let mut data = self.medium_data(m).await?;
@@ -293,7 +293,7 @@ impl Server {
         nummer(a, "id")
     }
 
-    pub(super) async fn media_get(&self, a: &Value, z: &Zugriff) -> Ergebnis {
+    pub(super) async fn media_get(&self, a: &Value, z: &Access) -> Ergebnis {
         let m = self
             .store
             .medium(Self::id_of(a)?)
@@ -302,7 +302,7 @@ impl Server {
         self.with_uses(&m, z).await
     }
 
-    pub(super) async fn media_update(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn media_update(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         let description = a["alt_text"].as_str().ok_or("alt_text fehlt")?;
         let m = self
             .store
@@ -314,12 +314,7 @@ impl Server {
         self.with_uses(&m, z).await
     }
 
-    pub(super) async fn media_replace(
-        &self,
-        a: &Value,
-        z: &Zugriff,
-        user: Option<u64>,
-    ) -> Ergebnis {
+    pub(super) async fn media_replace(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         let id = Self::id_of(a)?;
         // Refuse before loading anything from elsewhere.
         self.store
@@ -351,12 +346,7 @@ impl Server {
         ))
     }
 
-    pub(super) async fn media_restore(
-        &self,
-        a: &Value,
-        z: &Zugriff,
-        user: Option<u64>,
-    ) -> Ergebnis {
+    pub(super) async fn media_restore(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         let m = self
             .store
             .restore_medium(
@@ -372,7 +362,7 @@ impl Server {
         Ok((format!("Frühere Fassung ist wieder da. {line}"), data))
     }
 
-    pub(super) async fn media_delete(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn media_delete(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         let confirm = a["confirm"].as_bool().unwrap_or(false);
         let m = self
             .store

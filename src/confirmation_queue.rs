@@ -64,7 +64,7 @@ pub struct Failed {
 impl Store {
     /// Failed confirmation mails of this customer; `scope` is the SQL filter of the caller for `contacts c`.
     pub async fn failed_confirmations(&self, scope: &str) -> Result<Vec<Failed>, StoreError> {
-        // nl-frei: `scope` is `Umfang::kontakte` of the caller
+        // nl-frei: `scope` is `Scope::contacts_sql` of the caller
         let q = format!(
             "SELECT q.contact_id, c.email, q.tag_id, t.name, q.last_error AS error FROM confirmation_queue q \
              JOIN contacts c ON c.id = q.contact_id LEFT JOIN tags t ON t.id = q.tag_id \

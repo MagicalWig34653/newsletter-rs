@@ -8,11 +8,11 @@
 //! "back to default" removes the own version. Earlier published versions stay in `signup_mail_versions`.
 
 use crate::abos::Newsletter;
-use crate::hilfe::html_escape;
 use crate::mail_blocks::{Block, INK};
 use crate::mailer::Mail;
 use crate::mandanten::{Contact, Mandant};
 use crate::store::{Store, StoreError, confirm_ttl};
+use crate::util::html_escape;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
 

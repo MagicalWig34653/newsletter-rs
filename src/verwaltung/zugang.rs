@@ -4,8 +4,8 @@
 use super::*;
 use crate::anmeldung;
 use crate::german_time::german_time;
-use crate::hilfe::sha256_hex;
 use crate::sperre::Versuch;
+use crate::util::sha256_hex;
 
 const GERAET_COOKIE: &str = "nl_geraet";
 /// Höchstens so viele Geräte-Kennungen im Cookie (gemeinsam genutzter Rechner).

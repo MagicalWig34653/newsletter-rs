@@ -1,7 +1,7 @@
 //! Website opt-in forms. Both integrations share the existing interest list and confirmation template.
 
-use crate::hilfe::html_escape;
 use crate::store::{Store, StoreError};
+use crate::util::html_escape;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 

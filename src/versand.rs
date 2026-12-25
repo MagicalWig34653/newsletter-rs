@@ -1,7 +1,7 @@
 //! Newsletter-Versand: Entwürfe, Freigabe, gedrosselter Versand im Hintergrund und Bericht.
 
 use crate::mailer::{Mailer, SendError};
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::{Contact, Store, StoreError, contact_by_id, millis};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 
@@ -680,7 +680,7 @@ impl Store {
     pub async fn delete_drafts(
         &self,
         ids: &[u64],
-        umfang: &Umfang,
+        umfang: &Scope,
         confirm: bool,
         actor: (Option<u64>, &str),
         now: DateTime<Utc>,
@@ -689,7 +689,7 @@ impl Store {
         let mut found = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for &id in ids.iter().filter(|&&id| seen.insert(id)) {
-            if !crate::rechte::versand_im_umfang(self, id, umfang).await? {
+            if !crate::permissions::campaign_in_scope(self, id, umfang).await? {
                 out.missing += 1;
                 continue;
             }
@@ -700,7 +700,7 @@ impl Store {
             };
             if c.status != "draft" {
                 out.skipped.push(draft);
-            } else if c.tag_id.is_some() && *umfang != Umfang::Alle {
+            } else if c.tag_id.is_some() && *umfang != Scope::All {
                 out.forbidden.push(draft);
             } else {
                 found.push(draft);
@@ -712,7 +712,7 @@ impl Store {
         }
         let mut tx = self.pool().begin().await?;
         for draft in found {
-            // nl-frei: checked above against `Umfang::versaende` (versand_im_umfang)
+            // nl-frei: checked above against `Scope::campaigns_sql` (campaign_in_scope)
             let gone = sqlx::query(
                 "DELETE FROM campaigns WHERE id = ? AND mandant_id = ? AND status = 'draft'",
             )
@@ -770,7 +770,7 @@ impl Store {
     ) -> Result<u64, StoreError> {
         check_subject(subject)?;
         // Vorgabe: der Standard-Mailserver (Konzept Mandanten, Abschnitt 7).
-        // nl-frei: Anlegen: der Aufrufer hat den Newsletter über `ziel_newsletter` im Umfang gewählt
+        // nl-frei: Anlegen: der Aufrufer hat den Newsletter über `target_newsletter` im Umfang gewählt
         let r = sqlx::query(
             "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, mailserver_id, newsletter_id) \
              SELECT ?, ?, ?, ?, 'draft', ?, (SELECT id FROM customer_mailservers WHERE customer_id = ? AND is_default), n.id \
@@ -1143,7 +1143,7 @@ impl Store {
         scope: &str,
         limit: u32,
     ) -> Result<Vec<String>, StoreError> {
-        // nl-frei: Aufrufer hat den Versand geprüft; `scope` ist `Umfang::kontakte`
+        // nl-frei: Aufrufer hat den Versand geprüft; `scope` ist `Scope::contacts_sql`
         Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT c.email FROM contacts c WHERE c.mandant_id = ? AND {scope} AND {} ORDER BY c.id LIMIT ?",
             audience_filter(c, false)
@@ -1243,13 +1243,13 @@ impl Store {
     pub async fn list_campaigns(
         &self,
         limit: u32,
-        umfang: &Umfang,
+        umfang: &Scope,
     ) -> Result<Vec<Campaign>, StoreError> {
         let mut list = sqlx::query_as::<_, Campaign>(sqlx::AssertSqlSafe(SELECT_CAMPAIGN.replace(
             "AND id = ?",
             &format!(
                 "AND {} ORDER BY id DESC LIMIT ?",
-                umfang.versaende("campaigns")
+                umfang.campaigns_sql("campaigns")
             ),
         )))
         .bind(self.mandant())
@@ -1832,7 +1832,7 @@ pub fn fingerprint(c: &Campaign) -> String {
         h.update((teil.len() as u64).to_be_bytes());
         h.update(teil.as_bytes());
     }
-    crate::hilfe::hex(&h.finalize())
+    crate::util::hex(&h.finalize())
 }
 
 /// Kurzer Code aus einem Fingerabdruck.
@@ -2027,9 +2027,9 @@ pub async fn send_test(
         let h = h.replace(
             &format!(
                 "<a href=\"{link}\">{}</a>",
-                crate::hilfe::html_escape(&label)
+                crate::util::html_escape(&label)
             ),
-            &format!("{} {ersatz}", crate::hilfe::html_escape(&label)),
+            &format!("{} {ersatz}", crate::util::html_escape(&label)),
         );
         let kasten = hinweis_kasten(&hinweis);
         match h.to_ascii_lowercase().find("<body") {
@@ -2111,7 +2111,7 @@ fn hinweis_kasten(hinweis: &str) -> String {
          margin:0 0 24px;font-family:sans-serif;font-size:15px;line-height:1.5\">{}</div>",
         hinweis
             .lines()
-            .map(crate::hilfe::html_escape)
+            .map(crate::util::html_escape)
             .collect::<Vec<_>>()
             .join("<br>")
     )
@@ -2349,7 +2349,7 @@ impl RoundClock {
 }
 
 fn tracking_id() -> String {
-    crate::hilfe::hex(&rand::random::<[u8; 16]>())
+    crate::util::hex(&rand::random::<[u8; 16]>())
 }
 
 async fn pass(

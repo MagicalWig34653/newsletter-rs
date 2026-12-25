@@ -8,7 +8,7 @@ pub mod storage;
 
 use crate::german_time::german_time;
 use crate::legacy_paths::PHOTOS;
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::Store;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde_json::{Value, json};
@@ -411,7 +411,7 @@ fn src_attribute(tag: &str) -> Option<&str> {
 pub fn html(url: &str, description: &str, width: u32, height: u32) -> String {
     let w = width.min(WIDTH / 2);
     let h = (u64::from(height) * u64::from(w) / u64::from(width.max(1))) as u32;
-    let alt = crate::hilfe::html_escape(description);
+    let alt = crate::util::html_escape(description);
     format!(
         "<img src=\"{url}\" alt=\"{alt}\" width=\"{w}\" height=\"{h}\" \
          style=\"display:block;width:100%;max-width:{w}px;height:auto;border:0\">"
@@ -759,12 +759,12 @@ impl Store {
     }
 
     /// Newsletters of the customer that show the medium, by name as far as `scope` reaches.
-    pub async fn media_uses(&self, token: &str, scope: &Umfang) -> Result<Uses, sqlx::Error> {
+    pub async fn media_uses(&self, token: &str, scope: &Scope) -> Result<Uses, sqlx::Error> {
         let sql = format!(
             "SELECT k.id, k.subject, k.status, k.finished_at, CAST(({}) AS SIGNED) FROM campaigns k \
              WHERE k.mandant_id = ? AND (LOCATE(?, k.body_text) > 0 OR LOCATE(?, COALESCE(k.body_html, '')) > 0) \
              ORDER BY k.id DESC",
-            scope.versaende("k")
+            scope.campaigns_sql("k")
         );
         let rows: Vec<(u64, String, String, Option<NaiveDateTime>, i64)> =
             sqlx::query_as(sqlx::AssertSqlSafe(sql))
@@ -815,7 +815,7 @@ impl Store {
     }
 
     /// Where the medium is used, if the person may change all of it (`edit`: their scope of `versand.bearbeiten`).
-    async fn changeable(&self, token: &str, edit: &Umfang) -> Result<Uses, Refusal> {
+    async fn changeable(&self, token: &str, edit: &Scope) -> Result<Uses, Refusal> {
         let uses = self.media_uses(token, edit).await?;
         if uses.hidden > 0 {
             return Err(Refusal::Locked);
@@ -915,7 +915,7 @@ impl Store {
         id: u64,
         original: Vec<u8>,
         confirm: bool,
-        edit: &Umfang,
+        edit: &Scope,
         now: DateTime<Utc>,
     ) -> Result<Medium, Refusal> {
         let m = self.medium(id).await?;
@@ -964,7 +964,7 @@ impl Store {
     pub async fn restore_medium(
         &self,
         id: u64,
-        edit: &Umfang,
+        edit: &Scope,
         now: DateTime<Utc>,
     ) -> Result<Medium, Refusal> {
         type Version = (String, u32, u32, u32, bool, i64);
@@ -1043,7 +1043,7 @@ impl Store {
         &self,
         id: u64,
         confirm: bool,
-        edit: &Umfang,
+        edit: &Scope,
     ) -> Result<Medium, Refusal> {
         let m = self.medium(id).await?;
         let uses = self.changeable(&m.token, edit).await?;

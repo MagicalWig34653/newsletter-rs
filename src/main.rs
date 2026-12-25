@@ -388,10 +388,7 @@ async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         );
     }
     match token {
-        Some(token) => println!(
-            "{}",
-            newsletter::links::einrichten_link(&cfg.public_url, &token)
-        ),
+        Some(token) => println!("{}", newsletter::links::setup_link(&cfg.public_url, &token)),
         None => println!(
             "Dieses Konto gab es schon; es hat jetzt auch hier Zugang. Anmelden wie bisher."
         ),
@@ -414,10 +411,7 @@ async fn notweg(cfg: &Config, befehl: &str, args: &[String]) -> Result<(), Fehle
             newsletter::benutzer::link_anfordern(&store, email, "server", chrono::Utc::now())
                 .await?
                 .ok_or(unbekannt)?;
-        println!(
-            "{}",
-            newsletter::links::einrichten_link(&cfg.public_url, &token)
-        );
+        println!("{}", newsletter::links::setup_link(&cfg.public_url, &token));
     } else {
         let z = newsletter::anmeldung::zugang_nach_email(&store, email)
             .await?
@@ -499,7 +493,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         ohne_bestaetigung_ueberspringen: false,
         ausfuehren: false,
         // Die Kommandozeile gehört dem Betreiber des Servers: alle Newsletter.
-        umfang: newsletter::rechte::Umfang::Alle,
+        umfang: newsletter::permissions::Scope::All,
         ziel: None,
         tags: import::TagRights::ALL,
     };

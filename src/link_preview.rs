@@ -1,9 +1,9 @@
 //! What messengers and social networks show for a shared link (OpenGraph, card 6E3E358F). Public pages carry the
 //! newsletter's title, description and image; pages reached by a personal link carry name and logo only.
 
-use crate::hilfe::html_escape;
 use crate::mandanten::Mandant;
 use crate::store::Store;
+use crate::util::html_escape;
 
 pub const MAX_TITLE: usize = 100;
 pub const MAX_DESCRIPTION: usize = 200;

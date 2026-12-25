@@ -153,7 +153,7 @@ impl Server {
                 "{id}\n{}\n{}\n{changes}",
                 before.email, before.superadmin as u8
             );
-            let code = crate::versand::code(&crate::hilfe::sha256_hex(wish.as_bytes()));
+            let code = crate::versand::code(&crate::util::sha256_hex(wish.as_bytes()));
             if a["confirmation_code"].as_str() != Some(code.as_str()) {
                 return Ok((
                     format!(
@@ -255,7 +255,7 @@ impl Server {
                         &ms.absender_name,
                         &accent_of(&st).await,
                         email,
-                        &crate::links::einrichten_link(public_url, t),
+                        &crate::links::setup_link(public_url, t),
                         LinkArt::Einladung,
                     ),
                     None => zugang_mail(&ms.absender_name, email, public_url),
@@ -341,7 +341,7 @@ impl Server {
                 let (person, token) = benutzer::link_neu(&st, id, user, "mcp", now)
                     .await
                     .map_err(message)?;
-                let link = crate::links::einrichten_link(&self.settings.public_url, &token);
+                let link = crate::links::setup_link(&self.settings.public_url, &token);
                 let kind = if reset {
                     LinkArt::Reset
                 } else {

@@ -17,8 +17,8 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::installation::Installation;
 use newsletter::mailer::Mail;
+use newsletter::permissions::Scope;
 use newsletter::proxy::TrustedProxies;
-use newsletter::rechte::Umfang;
 use newsletter::store::Store;
 use newsletter::versand;
 use newsletter::web::{Options, router};
@@ -862,7 +862,7 @@ async fn unsubscribing_without_subscription_clears_every_request_field() {
             .await
             .unwrap()
             .id;
-    e.st.abmelden_im_umfang(admin, &Umfang::Alle, e.now())
+    e.st.abmelden_im_umfang(admin, &Scope::All, e.now())
         .await
         .unwrap();
 

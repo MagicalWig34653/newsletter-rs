@@ -5,7 +5,7 @@ use crate::{
     entries::NOTE_MAX_CHARS,
     mailserver::Mailserver,
     mandanten::Mandant,
-    rechte::{Umfang, Zugriff},
+    permissions::{Access, Scope},
     removal::{self, ContactRef, DeleteContacts},
     verwaltung::{ContactFilter, contact_page},
     web::{ADD_MAIL_FAILED, CHANGE_MAIL_FAILED, MailRecord},
@@ -13,9 +13,9 @@ use crate::{
 use serde_json::{Value, json};
 
 /// Lifting the block of a deleted address needs the chat right and the right to delete recipients.
-fn may_delete(z: &Zugriff) -> Umfang {
-    z.umfang("assistent.versenden")
-        .schnitt(&z.umfang("kontakte.loeschen"))
+fn may_delete(z: &Access) -> Scope {
+    z.scope("assistent.versenden")
+        .intersect(&z.scope("kontakte.loeschen"))
 }
 
 fn valid_address(args: &Value, field: &str) -> Result<String, String> {
@@ -29,7 +29,7 @@ fn valid_address(args: &Value, field: &str) -> Result<String, String> {
 
 impl Server {
     /// One address with its note, its tags and every way it came in.
-    pub(super) async fn contact(&self, args: &Value, scope: &Umfang) -> Ergebnis {
+    pub(super) async fn contact(&self, args: &Value, scope: &Scope) -> Ergebnis {
         let (ids, _) = self.address_ids(args, scope).await?;
         let id = ids[0];
         let person = crate::store::contact_by_id(self.store.pool(), id)
@@ -116,7 +116,7 @@ impl Server {
     pub(super) async fn contact_note_save(
         &self,
         args: &Value,
-        z: &Zugriff,
+        z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         let scope = umfang(z, "assistent.versenden", "kontakte.aendern")?;
@@ -148,7 +148,7 @@ impl Server {
     pub(super) async fn contact_delete(
         &self,
         args: &Value,
-        scope: &Umfang,
+        scope: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let mut ids: Vec<u64> = args["ids"]
@@ -260,7 +260,7 @@ impl Server {
     pub(super) async fn contact_resubscribe(
         &self,
         args: &Value,
-        z: &crate::rechte::Zugriff,
+        z: &crate::permissions::Access,
         user: Option<u64>,
     ) -> Ergebnis {
         use crate::assignments::{Actor, Confirmation};
@@ -275,17 +275,17 @@ impl Server {
         };
         let mut scope = super::tags::umfang(z, "assistent.versenden", "kontakte.aendern")?;
         if confirmation == Confirmation::None {
-            if !z.hat(crate::benutzer::RESUBSCRIBE_UNCONFIRMED) {
+            if !z.has(crate::benutzer::RESUBSCRIBE_UNCONFIRMED) {
                 return Err("Ohne Bestätigung anmelden darf diese Person nicht. Nimm die Bestätigungs-Mail.".into());
             }
-            scope = scope.schnitt(&z.umfang("assistent.versenden"));
+            scope = scope.intersect(&z.scope("assistent.versenden"));
         }
         let lists = self
             .store
             .newsletter_liste()
             .await
             .map_err(|e| e.to_string())?;
-        if !lists.iter().any(|l| scope.enthaelt(l.id)) {
+        if !lists.iter().any(|l| scope.includes(l.id)) {
             return Err("Dafür fehlt dir das Recht für diesen Newsletter.".into());
         }
         let (ids, unknown) = self.address_ids(args, &scope).await?;
@@ -326,8 +326,8 @@ impl Server {
     pub(super) async fn contact_add(
         &self,
         args: &Value,
-        scope: &Umfang,
-        z: &Zugriff,
+        scope: &Scope,
+        z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         let email = valid_address(args, "email")?;
@@ -335,7 +335,7 @@ impl Server {
         let newsletter = self.store.newsletter(list).await.map_err(tag_error)?;
         let ms = newsletter.absender(&self.standard_mail_server().await?);
         let lift = self
-            .block_check(&email, args, may_delete(z).enthaelt(list))
+            .block_check(&email, args, may_delete(z).includes(list))
             .await?;
         let now = chrono::Utc::now();
         let (status, no_mail) = match self
@@ -399,8 +399,8 @@ impl Server {
     pub(super) async fn contact_change_address(
         &self,
         args: &Value,
-        scope: &Umfang,
-        z: &Zugriff,
+        scope: &Scope,
+        z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         let new = valid_address(args, "new_email")?;
@@ -420,7 +420,7 @@ impl Server {
             .map_err(tag_error)?
             .email;
         let ms = self.standard_mail_server().await?;
-        let may_lift = crate::rechte::kontakt_im_umfang(&self.store, id, &may_delete(z))
+        let may_lift = crate::permissions::contact_in_scope(&self.store, id, &may_delete(z))
             .await
             .map_err(tag_error)?;
         let lift = self.block_check(&new, args, may_lift).await?;
@@ -560,8 +560,8 @@ impl Server {
     pub(super) async fn contacts(
         &self,
         args: &Value,
-        scope: &Umfang,
-        draft_scope: &Umfang,
+        scope: &Scope,
+        draft_scope: &Scope,
     ) -> Ergebnis {
         let filter: ContactFilter = serde_json::from_value(args.clone())
             .map_err(|_| "Bitte die Filterwerte prüfen.".to_string())?;

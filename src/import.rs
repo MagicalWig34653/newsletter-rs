@@ -475,7 +475,7 @@ pub struct Optionen {
     /// Ohne: Trockenlauf, nichts wird gespeichert.
     pub ausfuehren: bool,
     /// Für welche Newsletter die Person importieren darf: Personen außerhalb bleiben unberührt.
-    pub umfang: crate::rechte::Umfang,
+    pub umfang: crate::permissions::Scope,
     /// Der gewählte Newsletter: nur Personen mit Abo darin werden angefasst, neue Adressen bekommen ihr Abo dort.
     /// `None` (Kommandozeile): der ganze Kunde.
     pub ziel: Option<u64>,
@@ -498,8 +498,8 @@ impl TagRights {
     };
 
     /// As for tags set by hand: `kontakte.aendern` to set, `newsletter.verwalten` on top to create.
-    pub fn of(z: &crate::rechte::Zugriff) -> TagRights {
-        let all = |r: &str| z.hat(r) && z.umfang(r) == crate::rechte::Umfang::Alle;
+    pub fn of(z: &crate::permissions::Access) -> TagRights {
+        let all = |r: &str| z.has(r) && z.scope(r) == crate::permissions::Scope::All;
         let set = all("kontakte.aendern");
         TagRights {
             set,
@@ -739,7 +739,7 @@ pub async fn importieren(
     let umfang = match opt.ziel {
         Some(n) if crate::newsletter::hat_mehrere(&mut tx, store.mandant()).await? => opt
             .umfang
-            .schnitt(&crate::rechte::Umfang::Auswahl([n].into())),
+            .intersect(&crate::permissions::Scope::Only([n].into())),
         _ => opt.umfang.clone(),
     };
     let mut tags = Tags::default();
@@ -779,11 +779,11 @@ pub async fn importieren(
         }
         let ziel = z.art.status();
         if let Some(c) = &bestand
-            && umfang != crate::rechte::Umfang::Alle
+            && umfang != crate::permissions::Scope::All
         {
             let q = format!(
                 "SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {}",
-                umfang.kontakte("c")
+                umfang.contacts_sql("c")
             );
             let da: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(q))
                 .bind(c.id)

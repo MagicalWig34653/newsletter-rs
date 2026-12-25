@@ -67,7 +67,7 @@ impl Schluessel {
             "NEWSLETTER_ENCRYPTION_KEY muss genau 32 Byte lang sein (erzeugen mit: openssl rand -base64 32)"
                 .to_string()
         })?;
-        let kennung = crate::hilfe::hex(&sha2::Sha256::digest(key)[..4]);
+        let kennung = crate::util::hex(&sha2::Sha256::digest(key)[..4]);
         Ok(Schluessel { key, kennung })
     }
 
@@ -89,7 +89,7 @@ impl Schluessel {
         m.update(label.as_bytes());
         m.update(b"\n");
         m.update(data.as_bytes());
-        crate::hilfe::hex(&m.finalize().into_bytes())
+        crate::util::hex(&m.finalize().into_bytes())
     }
 
     /// Verschlüsselt mit einer neuen Zufalls-Nonce.

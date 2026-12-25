@@ -11,7 +11,7 @@ use crate::mailfrage::MailFrage;
 use crate::mailserver::MANDANT;
 use crate::mandanten;
 use crate::newsletter_groups;
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::{Store, StoreError, millis};
 use crate::web::{
     ADD_MAIL_FAILED, App, Assets, CHANGE_MAIL_FAILED, MailRecord, St, api, client_ip, failure,
@@ -737,16 +737,16 @@ async fn tor(
             let neu = async {
                 Ok::<_, StoreError>((
                     benutzer::benutzer(&st, s.benutzer.id).await?,
-                    crate::rechte::zugriff(&st, s.benutzer.id).await?,
+                    crate::permissions::access(&st, s.benutzer.id).await?,
                 ))
             };
             (s.benutzer, s.zugriff) = neu.await.map_err(|e| failure("switch newsletter", e))?;
-            s.rechte = s.zugriff.rechte();
+            s.rechte = s.zugriff.rights();
             s.mandant = m;
         }
     }
     if let Some(r) = recht
-        && !s.zugriff.hat(r)
+        && !s.zugriff.has(r)
     {
         return Err(api(
             StatusCode::FORBIDDEN,
@@ -890,7 +890,7 @@ async fn sitzung_json(a: &App, s: &Sitzung) -> Value {
     json!({
         "benutzer": s.benutzer,
         "rechte": s.rechte,
-        "all_contacts": s.zugriff.umfang("kontakte.lesen") == Umfang::Alle,
+        "all_contacts": s.zugriff.scope("kontakte.lesen") == Scope::All,
         "rechte_namen": benutzer::rechte_namen(Some(&s.rechte)),
         "csrf": s.csrf,
         "superadmin": s.benutzer.superadmin,
@@ -1378,7 +1378,7 @@ async fn link_anfordern(
     let b: NurEmail = koerper!(body);
     match benutzer::link_anfordern(&a.o.store, &b.email, &ip, now).await {
         Ok(Some((u, token))) => {
-            let link = links::einrichten_link(&a.o.public_url, &token);
+            let link = links::setup_link(&a.o.public_url, &token);
             if let Some(ms) = konto_mailserver(&a, u.id).await {
                 let mail = link_mail(
                     &ms.absender_name,
@@ -1678,7 +1678,7 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     }
     match benutzer::adresswechsel_anfordern(&a.o.store, s.benutzer.id, &email, now).await {
         Ok(Some(token)) => {
-            let link = links::anmeldeadresse_link(&a.o.public_url, &token);
+            let link = links::sign_in_address_link(&a.o.public_url, &token);
             let (name, sender) = (&s.benutzer.name, ms.absender_name.clone());
             let mail = crate::mailer::Mail {
                 to: email,
@@ -1874,7 +1874,7 @@ async fn bestaetigen(
 /// Bedingung „unzustellbar“: Die letzte abgeschlossene Sendung an den Kontakt ist endgültig gescheitert.
 /// Die letzte Sendung schlug endgültig fehl. Sendungen vor der letzten Bestätigung (der Anmeldung oder einer
 /// neuen Adresse) zählen nicht: Das Postfach ist seither nachgewiesen.
-// nl-frei: Zustand der Person selbst (Adresse unzustellbar); die Abfragen damit filtern mit `Umfang::kontakte`
+// nl-frei: Zustand der Person selbst (Adresse unzustellbar); die Abfragen damit filtern mit `Scope::contacts_sql`
 const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM deliveries d WHERE d.contact_id = c.id \
      AND (d.status = 'failed' OR d.bounced_at IS NOT NULL) AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) \
      AND NOT EXISTS (SELECT 1 FROM email_changes e WHERE e.contact_id = c.id AND e.at > d.next_attempt_at) AND d.id = (SELECT MAX(d2.id) FROM deliveries d2 WHERE d2.contact_id = c.id \
@@ -1882,7 +1882,7 @@ const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM de
 
 async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
-    let umfang = s.zugriff.umfang("kontakte.lesen");
+    let umfang = s.zugriff.scope("kontakte.lesen");
     match uebersicht_daten(&a, &a.o.store.fuer(s.mandant), &umfang, &s).await {
         Ok(v) => ok(v),
         Err(e) => failure("Übersicht", e),
@@ -1905,11 +1905,11 @@ async fn overview_series(State(a): St, h: HeaderMap, Query(q): Query<SeriesQuery
     };
     let sends = s
         .zugriff
-        .hat("versand.lesen")
-        .then(|| s.zugriff.umfang("versand.lesen"));
+        .has("versand.lesen")
+        .then(|| s.zugriff.scope("versand.lesen"));
     match overview_series_data(
         &a.o.store.fuer(s.mandant),
-        &s.zugriff.umfang("kontakte.lesen"),
+        &s.zugriff.scope("kontakte.lesen"),
         sends.as_ref(),
         range,
         (a.o.clock)(),
@@ -1938,7 +1938,7 @@ async fn setup_tasks(
     default_mail_server: Option<u64>,
 ) -> Result<Vec<SetupTask>, StoreError> {
     let mut tasks = Vec::new();
-    if session.zugriff.hat("mailserver.verwalten") {
+    if session.zugriff.has("mailserver.verwalten") {
         if let Some(id) = default_mail_server {
             // A successful submission is recorded with empty details. Delivery to the inbox is unknown.
             let tested: bool = sqlx::query_scalar(
@@ -1956,7 +1956,7 @@ async fn setup_tasks(
             tasks.push(SetupTask::MailServer);
         }
     }
-    if session.zugriff.hat("kunde.verwalten") && session.zugriff.hat("einstellungen.lesen") {
+    if session.zugriff.has("kunde.verwalten") && session.zugriff.has("einstellungen.lesen") {
         let customer = store.kunde().await?;
         if customer.pruefadressen().is_empty() {
             tasks.push(SetupTask::AssistantTestAddress);
@@ -1988,7 +1988,7 @@ type LetzterVersand = (
 async fn uebersicht_daten(
     a: &App,
     st: &Store,
-    umfang: &Umfang,
+    umfang: &Scope,
     session: &Sitzung,
 ) -> Result<Value, StoreError> {
     let counts = overview::counts(st, umfang).await?;
@@ -1998,7 +1998,7 @@ async fn uebersicht_daten(
         "SELECT k.id, k.subject, k.status, k.approved_at, k.finished_at, k.scheduled_at FROM campaigns k \
          WHERE k.mandant_id = ? AND k.approved_at IS NOT NULL AND {} \
          ORDER BY k.approved_at DESC, k.id DESC LIMIT 1",
-        umfang.versaende("k")
+        umfang.campaigns_sql("k")
     )))
     .bind(st.mandant())
     .fetch_optional(st.pool())
@@ -2006,7 +2006,7 @@ async fn uebersicht_daten(
     // Die leere Startseite bietet den ersten Entwurf nur an, solange es keinen gibt.
     let hat_entwurf: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM campaigns k WHERE k.mandant_id = ? AND k.status = 'draft' AND {})",
-        umfang.versaende("k")
+        umfang.campaigns_sql("k")
     )))
     .bind(st.mandant())
     .fetch_one(st.pool())
@@ -2019,7 +2019,7 @@ async fn uebersicht_daten(
                 ..Default::default()
             };
             let r = st.report(id).await?;
-            // nl-frei: der Versand `id` stammt aus dem Umfang (oben mit `Umfang::versaende` gefiltert)
+            // nl-frei: der Versand `id` stammt aus dem Umfang (oben mit `Scope::campaigns_sql` gefiltert)
             let abgemeldet: i64 = sqlx::query_scalar(
                 "SELECT COUNT(*) FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
                  WHERE d.campaign_id = ? AND d.status = 'sent' AND c.status = 'unsubscribed' \
@@ -2064,7 +2064,7 @@ async fn uebersicht_daten(
         "SELECT k.id, k.subject, MIN(d.last_error) FROM deliveries d JOIN campaigns k ON k.id = d.campaign_id \
          WHERE k.mandant_id = ? AND k.status IN ('approved', 'sending') AND d.status = 'pending' \
          AND d.last_error LIKE 'Wartet: %' AND {} GROUP BY k.id, k.subject ORDER BY k.id",
-        umfang.versaende("k")
+        umfang.campaigns_sql("k")
     )))
     .bind(st.mandant())
     .fetch_all(st.pool())
@@ -2079,7 +2079,7 @@ async fn uebersicht_daten(
          JOIN campaigns k ON k.id = d.campaign_id WHERE k.mandant_id = ? AND k.status IN ('approved', 'sending') \
          AND d.status = 'pending' AND d.attempts > 0 AND d.last_error NOT LIKE 'Wartet: %' AND {} \
          GROUP BY k.id, k.subject ORDER BY k.id",
-        umfang.versaende("k")
+        umfang.campaigns_sql("k")
     )))
     .bind(st.mandant())
     .fetch_all(st.pool())
@@ -2118,7 +2118,7 @@ async fn uebersicht_daten(
         }
     }
     // Die Mengengrenzen gehören zum Mailserver (alle Newsletter); die Zahl „heute“ nur, wenn alle erlaubt sind.
-    let heute: u64 = if *umfang == Umfang::Alle {
+    let heute: u64 = if *umfang == Scope::All {
         server
             .iter()
             .filter_map(|m| zaehler.get(&m.id))
@@ -2128,7 +2128,7 @@ async fn uebersicht_daten(
         let q = format!(
             "SELECT COUNT(*) FROM deliveries d JOIN campaigns k ON k.id = d.campaign_id \
              WHERE k.mandant_id = ? AND d.status = 'sent' AND d.sent_at > ? AND {}",
-            umfang.versaende("k")
+            umfang.campaigns_sql("k")
         );
         let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(q))
             .bind(st.mandant())
@@ -2181,8 +2181,8 @@ async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<ContactFil
     let s = tor!(a, h, false, Some("kontakte.lesen"));
     match contact_page(
         &a.o.store.fuer(s.mandant),
-        &s.zugriff.umfang("kontakte.lesen"),
-        &s.zugriff.umfang("versand.lesen"),
+        &s.zugriff.scope("kontakte.lesen"),
+        &s.zugriff.scope("versand.lesen"),
         &f,
         (a.o.clock)(),
     )
@@ -2205,20 +2205,20 @@ pub(crate) struct ContactPage {
 
 pub(crate) async fn contact_page(
     store: &Store,
-    scope: &Umfang,
-    draft_scope: &Umfang,
+    scope: &Scope,
+    draft_scope: &Scope,
     f: &ContactFilter,
     now: DateTime<Utc>,
 ) -> Result<ContactPage, Response> {
     let f = &f.with_campaign(store, draft_scope).await?;
     let (condition, pattern) = filter_sql(f, store.mandant(), scope)?;
     let page = f.page.max(1);
-    // nl-frei: filter_sql applies `Umfang::kontakte` to the selection and count.
+    // nl-frei: filter_sql applies `Scope::contacts_sql` to the selection and count.
     let q = format!(
         "SELECT {EMPF_SPALTEN}, ({UNZUSTELLBAR}) AS u FROM contacts c WHERE {condition} ORDER BY c.id DESC LIMIT ? OFFSET ?"
     );
     let mut selection = sqlx::query(sqlx::AssertSqlSafe(q));
-    // nl-frei: same `Umfang::kontakte` as the page above.
+    // nl-frei: same `Scope::contacts_sql` as the page above.
     let count_query = format!("SELECT COUNT(*) FROM contacts c WHERE {condition}");
     let mut count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(count_query));
     if let Some(m) = &pattern {
@@ -2359,14 +2359,14 @@ async fn empfaenger_csv(
     let f = match f
         .with_campaign(
             &a.o.store.fuer(s.mandant),
-            &s.zugriff.umfang("versand.lesen"),
+            &s.zugriff.scope("versand.lesen"),
         )
         .await
     {
         Ok(f) => f,
         Err(r) => return r,
     };
-    let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.export")) {
+    let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.scope("kontakte.export")) {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -2399,7 +2399,7 @@ async fn empfaenger_csv(
 
 async fn empfaenger_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
-    let umfang = s.zugriff.umfang("kontakte.lesen");
+    let umfang = s.zugriff.scope("kontakte.lesen");
     if let Err(r) = kontakt_gate(&a, &s, id, &umfang).await {
         return r;
     }
@@ -2410,8 +2410,8 @@ async fn empfaenger_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> 
 }
 
 /// Die Person gehört dem Kunden und liegt im Umfang des Rechts; sonst „nicht gefunden“ (verrät nichts über andere Newsletter).
-async fn kontakt_gate(a: &App, s: &Sitzung, id: u64, umfang: &Umfang) -> Result<(), Response> {
-    match crate::rechte::kontakt_im_umfang(&a.o.store.fuer(s.mandant), id, umfang).await {
+async fn kontakt_gate(a: &App, s: &Sitzung, id: u64, umfang: &Scope) -> Result<(), Response> {
+    match crate::permissions::contact_in_scope(&a.o.store.fuer(s.mandant), id, umfang).await {
         Ok(true) => Ok(()),
         Ok(false) => Err(fehler(StatusCode::NOT_FOUND, "Nicht gefunden.")),
         Err(e) => Err(failure("Empfänger prüfen", e)),
@@ -2419,8 +2419,8 @@ async fn kontakt_gate(a: &App, s: &Sitzung, id: u64, umfang: &Umfang) -> Result<
 }
 
 /// Wie [`kontakt_gate`] für einen Versand.
-async fn versand_gate(a: &App, s: &Sitzung, id: u64, umfang: &Umfang) -> Result<(), Response> {
-    match crate::rechte::versand_im_umfang(&a.o.store.fuer(s.mandant), id, umfang).await {
+async fn versand_gate(a: &App, s: &Sitzung, id: u64, umfang: &Scope) -> Result<(), Response> {
+    match crate::permissions::campaign_in_scope(&a.o.store.fuer(s.mandant), id, umfang).await {
         Ok(true) => Ok(()),
         Ok(false) => Err(fehler(StatusCode::NOT_FOUND, "Nicht gefunden.")),
         Err(e) => Err(failure("Versand prüfen", e)),
@@ -2431,7 +2431,7 @@ async fn empfaenger_daten(
     a: &App,
     st: &Store,
     id: u64,
-    umfang: &Umfang,
+    umfang: &Scope,
 ) -> Result<Value, StoreError> {
     let p = st.pool();
     // nl-frei: Aufrufer hat `kontakt_gate` bestanden
@@ -2515,7 +2515,7 @@ async fn empfaenger_daten(
         "SELECT IF(d.bounced_at IS NULL, d.status, 'failed'), d.sent_at, d.next_attempt_at, \
          IF(d.bounced_at IS NULL, d.last_error, d.bounce_detail), c.subject, c.id FROM deliveries d \
          JOIN campaigns c ON c.id = d.campaign_id WHERE d.contact_id = ? AND {} ORDER BY d.id",
-        umfang.versaende("c")
+        umfang.campaigns_sql("c")
     )))
     .bind(id)
     .fetch_all(p)
@@ -2696,7 +2696,7 @@ async fn empfaenger_anlegen(
     // Nie direkt aktiv (Entscheidung 9): normaler Ablauf mit Bestätigungs-Mail, Herkunft „mitarbeiter“.
     let ms = newsletter.absender(&standard_ms!(a, s.mandant));
     let st = a.o.store.fuer(s.mandant);
-    let may_lift = s.zugriff.umfang(contact_delete::RIGHT).enthaelt(ziel);
+    let may_lift = s.zugriff.scope(contact_delete::RIGHT).includes(ziel);
     let lift = match block_gate(&st, &email, b.unblock, may_lift).await {
         Ok(lift) => lift,
         Err(r) => return r,
@@ -2884,7 +2884,7 @@ async fn ziel_pruefen(
     wunsch: Option<u64>,
 ) -> Result<u64, Response> {
     let st = a.o.store.fuer(s.mandant);
-    match crate::rechte::ziel_newsletter(&st, &s.zugriff.umfang(recht), wunsch).await {
+    match crate::permissions::target_newsletter(&st, &s.zugriff.scope(recht), wunsch).await {
         Ok(Some(n)) => Ok(n),
         Ok(None) if wunsch.is_some() => Err(api(
             StatusCode::FORBIDDEN,
@@ -2945,7 +2945,7 @@ async fn empfaenger_adresse(
     body: Bytes,
 ) -> Response {
     let s = tor!(a, h, true, Some("kontakte.aendern"));
-    if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.umfang("kontakte.aendern")).await {
+    if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.scope("kontakte.aendern")).await {
         return r;
     }
     let b: NurEmail = koerper!(body);
@@ -2956,7 +2956,7 @@ async fn empfaenger_adresse(
     // Read before the change: if that fails, no change is left without a mail. A changed address belongs to no
     // newsletter; the standard newsletter's confirmation mail applies.
     let st = a.o.store.fuer(s.mandant);
-    let may_lift = kontakt_gate(&a, &s, id, &s.zugriff.umfang(contact_delete::RIGHT))
+    let may_lift = kontakt_gate(&a, &s, id, &s.zugriff.scope(contact_delete::RIGHT))
         .await
         .is_ok();
     let lift = match block_gate(&st, &email, b.unblock, may_lift).await {
@@ -3082,7 +3082,7 @@ struct NoteBody {
 /// Saves the note of an address; an empty note removes it.
 async fn recipient_note(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("kontakte.aendern"));
-    if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.umfang("kontakte.aendern")).await {
+    if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.scope("kontakte.aendern")).await {
         return r;
     }
     let b: NoteBody = koerper!(body);
@@ -3101,12 +3101,12 @@ async fn recipient_note(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: B
 
 async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("kontakte.abmelden"));
-    if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.umfang("kontakte.abmelden")).await {
+    if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.scope("kontakte.abmelden")).await {
         return r;
     }
     let st = a.o.store.fuer(s.mandant);
     match st
-        .abmelden_im_umfang(id, &s.zugriff.umfang("kontakte.abmelden"), (a.o.clock)())
+        .abmelden_im_umfang(id, &s.zugriff.scope("kontakte.abmelden"), (a.o.clock)())
         .await
     {
         Ok(()) => {}
@@ -3212,7 +3212,7 @@ fn versand_json(c: &versand::Campaign, now: DateTime<Utc>) -> Value {
 
 async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("versand.lesen"));
-    let umfang = s.zugriff.umfang("versand.lesen");
+    let umfang = s.zugriff.scope("versand.lesen");
     let st = a.o.store.fuer(s.mandant);
     let l = match st.list_campaigns(200, &umfang).await {
         Ok(l) => l,
@@ -3229,8 +3229,8 @@ async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
         Err(e) => return failure("Versände zählen", e),
     };
     // Which drafts this person may also change and delete.
-    let edit = s.zugriff.umfang("versand.bearbeiten");
-    let editable: HashSet<u64> = if edit == Umfang::Alle {
+    let edit = s.zugriff.scope("versand.bearbeiten");
+    let editable: HashSet<u64> = if edit == Scope::All {
         l.iter().map(|c| c.id).collect()
     } else {
         match st.list_campaigns(200, &edit).await {
@@ -3264,7 +3264,7 @@ async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
 
 async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, false, Some("versand.lesen"));
-    let umfang = s.zugriff.umfang("versand.lesen");
+    let umfang = s.zugriff.scope("versand.lesen");
     if let Err(r) = versand_gate(&a, &s, id, &umfang).await {
         return r;
     }
@@ -3330,9 +3330,9 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         _ => label.map_or(Value::Null, |name| json!({"id": null, "bezeichnung": name})),
     };
     // Only someone who may open a recipient's page gets the id that links to it.
-    let openable = if s.zugriff.hat("kontakte.lesen") {
-        let scope = s.zugriff.umfang("kontakte.lesen");
-        match crate::rechte::failed_recipients_in_scope(st, id, &scope).await {
+    let openable = if s.zugriff.has("kontakte.lesen") {
+        let scope = s.zugriff.scope("kontakte.lesen");
+        match crate::permissions::failed_recipients_in_scope(st, id, &scope).await {
             Ok(ids) => ids,
             Err(e) => return store_fehler("Read report recipients", e),
         }
@@ -3363,7 +3363,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
 /// Spam assessment of the saved state, for the box „Test und Freigabe“.
 async fn campaign_spam_check(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, false, Some("versand.lesen"));
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.lesen")).await {
         return r;
     }
     let st = &a.o.store.fuer(s.mandant);
@@ -3482,7 +3482,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let jetzt = (a.o.clock)();
     let mut c = match b.id {
         Some(id) => {
-            if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+            if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.lesen")).await {
                 return r;
             }
             match st.campaign(id).await {
@@ -3575,8 +3575,12 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let newsletter = match b.id {
         Some(id) => st.newsletter_von_versand(id).await,
         // Ein neuer Entwurf: der Newsletter, in dem er angelegt würde, sonst der Standard.
-        None => match crate::rechte::ziel_newsletter(&st, &s.zugriff.umfang("versand.lesen"), None)
-            .await
+        None => match crate::permissions::target_newsletter(
+            &st,
+            &s.zugriff.scope("versand.lesen"),
+            None,
+        )
+        .await
         {
             Ok(Some(n)) => a.o.store.newsletter(n).await,
             Ok(None) => st
@@ -3757,7 +3761,7 @@ async fn audience_choice(
 
 /// Tags belong to the whole customer: sending to one needs the right for all newsletters.
 fn tag_send_allowed(s: &Sitzung, right: &'static str) -> Result<(), Response> {
-    if s.zugriff.umfang(right) == Umfang::Alle {
+    if s.zugriff.scope(right) == Scope::All {
         return Ok(());
     }
     Err(fehler(
@@ -3798,11 +3802,11 @@ struct TagSelection {
 /// The tags a draft can go to, each with the number of recipients, plus the number for a selection.
 async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>) -> Response {
     let s = tor!(a, h, false, Some("versand.bearbeiten"));
-    if s.zugriff.umfang("versand.bearbeiten") != Umfang::Alle {
+    if s.zugriff.scope("versand.bearbeiten") != Scope::All {
         return ok(json!({"allowed": false, "tags": []}));
     }
     let st = a.o.store.fuer(s.mandant);
-    let tags = match st.tags(&Umfang::Alle).await {
+    let tags = match st.tags(&Scope::All).await {
         Ok(t) => t,
         Err(e) => return failure("Tags lesen", e),
     };
@@ -3943,7 +3947,7 @@ async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
 
 async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.bearbeiten")).await {
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.bearbeiten")).await {
         return r;
     }
     let mut b: Entwurf = koerper!(body);
@@ -4046,7 +4050,7 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
 /// Earlier versions of a draft (`draft_versions`), newest first.
 async fn draft_versions_list(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, false, Some("versand.lesen"));
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.lesen")).await {
         return r;
     }
     match a.o.store.fuer(s.mandant).draft_versions(id).await {
@@ -4062,7 +4066,7 @@ async fn draft_version_read(
     Path((id, version)): Path<(u64, u64)>,
 ) -> Response {
     let s = tor!(a, h, false, Some("versand.lesen"));
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.lesen")).await {
         return r;
     }
     match a.o.store.fuer(s.mandant).draft_version(id, version).await {
@@ -4090,7 +4094,7 @@ async fn draft_version_restore(
 ) -> Response {
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
     let VersionChoice { version } = koerper!(body);
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.bearbeiten")).await {
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.bearbeiten")).await {
         return r;
     }
     let st = a.o.store.fuer(s.mandant);
@@ -4159,7 +4163,7 @@ async fn drafts_delete(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             .fuer(s.mandant)
             .delete_drafts(
                 &b.ids,
-                &s.zugriff.umfang("versand.bearbeiten"),
+                &s.zugriff.scope("versand.bearbeiten"),
                 true,
                 (Some(s.benutzer.id), "web"),
                 (a.o.clock)(),
@@ -4177,7 +4181,7 @@ async fn drafts_delete(State(a): St, h: HeaderMap, body: Bytes) -> Response {
 /// A released send stays as it was; its content becomes a new draft.
 async fn campaign_copy(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.bearbeiten")).await {
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.bearbeiten")).await {
         return r;
     }
     let st = a.o.store.fuer(s.mandant);
@@ -4195,7 +4199,7 @@ async fn campaign_copy(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
 
 async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.bearbeiten")).await {
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.bearbeiten")).await {
         return r;
     }
     // Test-Mails gehen nur an die eigene Adresse; eine Angabe im Körper wird nicht beachtet.
@@ -4302,7 +4306,7 @@ async fn versand_freigeben(
     body: Bytes,
 ) -> Response {
     let s = tor!(a, h, true, Some("versand.freigeben"));
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.freigeben")).await {
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.freigeben")).await {
         return r;
     }
     let b: Release = koerper!(body);
@@ -4353,7 +4357,7 @@ async fn campaign_reschedule(
     body: Bytes,
 ) -> Response {
     let s = tor!(a, h, true, Some("versand.freigeben"));
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.freigeben")).await {
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.freigeben")).await {
         return r;
     }
     let b: Schedule = koerper!(body);
@@ -4384,7 +4388,7 @@ async fn campaign_reschedule(
 
 async fn campaign_cancel(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("versand.freigeben"));
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.freigeben")).await {
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.freigeben")).await {
         return r;
     }
     let st = a.o.store.fuer(s.mandant);
@@ -4406,7 +4410,7 @@ fn moment(at: DateTime<Utc>) -> String {
 
 async fn versand_anhalten(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("versand.freigeben"));
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.freigeben")).await {
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.freigeben")).await {
         return r;
     }
     match a.o.store.fuer(s.mandant).pause_campaign(id).await {
@@ -4425,7 +4429,7 @@ async fn versand_fortsetzen(
     body: Bytes,
 ) -> Response {
     let s = tor!(a, h, true, Some("versand.freigeben"));
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.freigeben")).await {
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.freigeben")).await {
         return r;
     }
     // Only needed if the text was changed while the send was paused.
@@ -4530,7 +4534,7 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         einwilligung_version: import::SOURCE.into(),
         ohne_bestaetigung_ueberspringen: b.ohne_bestaetigung_ueberspringen,
         ausfuehren: b.ausfuehren,
-        umfang: s.zugriff.umfang("import.ausfuehren"),
+        umfang: s.zugriff.scope("import.ausfuehren"),
         ziel: Some(ziel),
         tags: import::TagRights::of(&s.zugriff),
     };
@@ -4669,7 +4673,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             Ok((id, token)) => {
                 let mut answer = json!({"id": id, "vorhanden": token.is_none()});
                 if let Some(t) = token {
-                    answer["link"] = json!(links::einrichten_link(&a.o.public_url, &t));
+                    answer["link"] = json!(links::setup_link(&a.o.public_url, &t));
                 }
                 ok(answer)
             }
@@ -4742,7 +4746,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 .unwrap_or_default();
             let mail = match token {
                 Some(t) => {
-                    let link = links::einrichten_link(&a.o.public_url, &t);
+                    let link = links::setup_link(&a.o.public_url, &t);
                     let accent = accent_of(&st).await;
                     link_mail(&ms.absender_name, &accent, &to, &link, LinkArt::Einladung)
                 }
@@ -4864,7 +4868,7 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
     }
     match benutzer::link_neu(&st, id, Some(s.benutzer.id), "web", now).await {
         Ok((u, token)) => {
-            let link = links::einrichten_link(&a.o.public_url, &token);
+            let link = links::setup_link(&a.o.public_url, &token);
             let accent = accent_of(&st).await;
             let mail = link_mail(&ms.absender_name, &accent, &u.email, &link, kind);
             // A click that could not send stays repeatable.
@@ -4918,7 +4922,7 @@ async fn setup_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response
     let st = a.o.store.fuer(s.mandant);
     match benutzer::hand_over_link(&st, id, s.benutzer.id, "web", (a.o.clock)()).await {
         Ok(token) => ok(json!({
-            "link": links::einrichten_link(&a.o.public_url, &token),
+            "link": links::setup_link(&a.o.public_url, &token),
             "valid_hours": benutzer::einladung_ttl().num_hours(),
         })),
         Err(e) => store_fehler("Link anzeigen", e),
@@ -4990,7 +4994,7 @@ async fn audit_log(State(a): St, h: HeaderMap, Query(q): Query<crate::audit::Que
     };
     filter.person = person;
     let object = filter.object.clone();
-    let page = crate::audit::list(&st, &filter, |right| s.zugriff.hat(right)).await;
+    let page = crate::audit::list(&st, &filter, |right| s.zugriff.has(right)).await;
     let object_label = match &object {
         Some((kind, id)) => crate::audit::object_label(&st, kind, *id).await.map(Some),
         None => Ok(None),
@@ -5043,7 +5047,7 @@ async fn audit_log_export(
         Err(r) => return r,
     };
     let st = a.o.store.fuer(s.mandant);
-    let entries = match crate::audit::all(&st, &filter, |right| s.zugriff.hat(right)).await {
+    let entries = match crate::audit::all(&st, &filter, |right| s.zugriff.has(right)).await {
         Ok(e) => e,
         Err(e) => return store_fehler("Protokoll exportieren", e),
     };
@@ -5101,7 +5105,7 @@ async fn audit_log_last(
     }
     filter.limit = Some(1);
     let st = a.o.store.fuer(s.mandant);
-    match crate::audit::list(&st, &filter, |right| s.zugriff.hat(right)).await {
+    match crate::audit::list(&st, &filter, |right| s.zugriff.has(right)).await {
         Ok(p) => ok(p.entries.first().map_or(
             json!({}),
             |e| json!({"who": e.who, "at": e.at, "text": e.text}),
@@ -5129,7 +5133,7 @@ async fn role_list(State(a): St, h: HeaderMap) -> Response {
     let own: Vec<&String> = reach
         .own
         .entries()
-        .filter(|(_, scope)| matches!(scope, Umfang::Alle))
+        .filter(|(_, scope)| matches!(scope, Scope::All))
         .map(|(right, _)| right)
         .collect();
     let roles: Vec<Value> = roles
@@ -5499,9 +5503,9 @@ const RENAME_RIGHT: &str = "newsletter.bearbeiten";
 /// May this person rename that newsletter? Superadmins hold every right everywhere.
 async fn may_rename(a: &App, s: &Sitzung, newsletter: u64) -> Result<bool, StoreError> {
     let st = a.o.store.fuer(newsletter);
-    Ok(crate::rechte::zugriff(&st, s.benutzer.id)
+    Ok(crate::permissions::access(&st, s.benutzer.id)
         .await?
-        .hat(RENAME_RIGHT))
+        .has(RENAME_RIGHT))
 }
 
 async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {

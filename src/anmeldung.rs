@@ -1,9 +1,9 @@
 //! Anmeldung mit E-Mail und Passwort (Karte CE6D8F74): Passwortregeln, Argon2id, Codes aus der
 //! Authenticator-App (RFC 6238), Mail-Code und gemerkte Geräte. Sperre und Mails liegen in `verwaltung`.
 
-use crate::hilfe::sha256_hex;
 use crate::schluessel::Schluessel;
 use crate::store::{Store, StoreError, millis};
+use crate::util::sha256_hex;
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};

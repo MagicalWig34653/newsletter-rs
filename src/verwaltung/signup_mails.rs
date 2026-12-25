@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 const RIGHT: &str = "newsletter.verwalten";
 
 async fn newsletters(a: &App, s: &Sitzung) -> Result<Vec<u64>, Response> {
-    crate::rechte::newsletter_im_umfang(&a.o.store.fuer(s.mandant), &s.zugriff.umfang(RIGHT))
+    crate::permissions::newsletters_in_scope(&a.o.store.fuer(s.mandant), &s.zugriff.scope(RIGHT))
         .await
         .map(|l| l.into_iter().map(|(id, _, _)| id).collect())
         .map_err(|e| store_fehler("Newsletter lesen", e))
@@ -383,7 +383,7 @@ async fn page_url(
         "<head>",
         &format!(
             "<head><meta name=\"newsletter-page-preview\" content=\"{}\">",
-            crate::hilfe::html_escape(&data.to_string())
+            crate::util::html_escape(&data.to_string())
         ),
     );
     let stored = frame
@@ -393,7 +393,7 @@ async fn page_url(
     if let Some(href) = theme.or(stored) {
         html = html.replace(
             "href=\"/theme.css\"",
-            &format!("href=\"{}\"", crate::hilfe::html_escape(&href)),
+            &format!("href=\"{}\"", crate::util::html_escape(&href)),
         );
     }
     super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)())

@@ -3435,7 +3435,7 @@ async fn mixed(e: &Env) -> Vec<u64> {
     let _ = fresh;
     let never = e.id("never@example.test").await;
     let left = e.subscriber("left@example.test").await;
-    e.st.abmelden_im_umfang(left, &newsletter::rechte::Umfang::Alle, e.t())
+    e.st.abmelden_im_umfang(left, &newsletter::permissions::Scope::All, e.t())
         .await
         .unwrap();
     let dead = e.subscriber("dead@example.test").await;
@@ -3595,7 +3595,7 @@ async fn newsletter_tag_is_the_subscription_itself() {
     // A person who is only noted with a tag, without the newsletter.
     let interested = e.noted_only("interested@example.test", "shop").await;
     let left = e.subscriber("left@example.test").await;
-    e.st.abmelden_im_umfang(left, &newsletter::rechte::Umfang::Alle, e.t())
+    e.st.abmelden_im_umfang(left, &newsletter::permissions::Scope::All, e.t())
         .await
         .unwrap();
     let _ = shop;
@@ -3920,7 +3920,7 @@ async fn import_tagged(e: &Env, addresses: &[&str], tag: &str) {
         einwilligung_version: "mailchimp-import".into(),
         ohne_bestaetigung_ueberspringen: false,
         ausfuehren: true,
-        umfang: newsletter::rechte::Umfang::Alle,
+        umfang: newsletter::permissions::Scope::All,
         ziel: None,
         tags: import::TagRights::ALL,
     };
@@ -4558,7 +4558,7 @@ async fn resubscribing_asks_by_mail_and_only_the_click_subscribes() {
     let w = e.verwalter().await;
     let ids = mixed(&e).await; // ok, never, left, dead
     let left2 = e.subscriber("left2@example.test").await;
-    e.st.abmelden_im_umfang(left2, &newsletter::rechte::Umfang::Alle, e.t())
+    e.st.abmelden_im_umfang(left2, &newsletter::permissions::Scope::All, e.t())
         .await
         .unwrap();
     let left = e.id("left@example.test").await;
@@ -5905,7 +5905,7 @@ async fn blocked_address_is_not_stored_again() {
         &e.st,
         newsletter::removal::DeleteContacts {
             ids: &[c.id],
-            scope: &newsletter::rechte::Umfang::Alle,
+            scope: &newsletter::permissions::Scope::All,
             block: true,
             confirm: true,
             actor: (None, "web"),

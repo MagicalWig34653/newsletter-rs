@@ -5,7 +5,7 @@ use crate::config::Texts;
 use crate::mailserver::Mailserver;
 use crate::mandanten::Mandant;
 use crate::newsletter::{STANDARD_EINWILLIGUNG, abo_abgleichen};
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::{
     Contact, SignupInput, Store, StoreError, adresse_notieren, confirm_ttl, contact_by_id, millis,
     norm_key, notify, notify_gesperrt,
@@ -374,8 +374,8 @@ impl Store {
         };
         let mut c = self.pool().acquire().await?;
         if crate::newsletter::hat_mehrere(&mut c, self.mandant()).await? {
-            let filter = Umfang::Auswahl([newsletter.id].into()).kontakte("c");
-            // nl-frei: das ist der Filter selbst (`Umfang::kontakte`)
+            let filter = Scope::Only([newsletter.id].into()).contacts_sql("c");
+            // nl-frei: das ist der Filter selbst (`Scope::contacts_sql`)
             let q = format!("SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {filter}");
             let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(q))
                 .bind(id)
@@ -469,7 +469,7 @@ impl Store {
         contact: u64,
         newsletter: u64,
     ) -> Result<Option<String>, StoreError> {
-        // nl-frei: Aufrufer hat den Newsletter über `ziel_newsletter` im Umfang gewählt
+        // nl-frei: Aufrufer hat den Newsletter über `target_newsletter` im Umfang gewählt
         Ok(
             sqlx::query_scalar(
                 "SELECT status FROM abos WHERE contact_id = ? AND newsletter_id = ?",
@@ -630,7 +630,7 @@ impl Store {
     pub async fn abmelden_im_umfang(
         &self,
         contact: u64,
-        umfang: &Umfang,
+        umfang: &Scope,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         let mut tx = self.pool().begin().await?;
@@ -665,7 +665,7 @@ impl Store {
                 .await?;
         let mut alle = true;
         for (abo, newsletter) in &abos {
-            if !umfang.enthaelt(*newsletter) {
+            if !umfang.includes(*newsletter) {
                 alle = false;
                 continue;
             }
@@ -805,7 +805,7 @@ impl Store {
     pub async fn subscription_records(
         &self,
         contact: u64,
-        scope: &Umfang,
+        scope: &Scope,
     ) -> Result<Vec<SubscriptionRecord>, StoreError> {
         // nl-frei: the caller passed `kontakt_gate`; the rows are cut to its scope below
         let rows: Vec<SubscriptionRecord> = sqlx::query_as(
@@ -826,7 +826,7 @@ impl Store {
         .await?;
         Ok(rows
             .into_iter()
-            .filter(|r| scope.enthaelt(r.newsletter_id))
+            .filter(|r| scope.includes(r.newsletter_id))
             .collect())
     }
 }
