@@ -216,6 +216,12 @@ const chooseShown = () => choose.evaluate((button) => {
   return own.top >= Math.max(tools.top, 0) && own.bottom <= Math.min(tools.bottom, innerHeight);
 });
 assert.ok(await chooseShown(), 'two columns: „Bild wählen“ is on screen');
+// The toolbar stays on top of the scrolled column: the settings must not start underneath it.
+assert.ok(await choose.evaluate((button) => {
+  const settingsBox = button.closest('aside').firstElementChild;
+  const box = settingsBox.getBoundingClientRect();
+  return settingsBox.contains(document.elementFromPoint(box.left + box.width / 2, box.top + 6));
+}), 'two columns: the top of the settings is not covered');
 await editor.getByRole('button', { name: 'Rückgängig' }).click();
 await p.setViewportSize(DESKTOP);
 await kind('Bild').click();
@@ -781,9 +787,9 @@ const subject = p.getByRole('textbox', { name: 'Betreff' });
 await subject.waitFor();
 await state.filter({ hasText: 'Zuletzt gespeichert' }).waitFor();
 await subject.fill('Kurz vor dem Gehen getippt');
-const stored = p.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/admin/api/campaigns/'));
+const lateSave = p.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/admin/api/campaigns/'));
 await p.getByRole('link', { name: 'Alle Entwürfe' }).click();
-const answer = await stored;
+const answer = await lateSave;
 assert.ok(answer.url().endsWith(`/admin/api/campaigns/${htmlId}`), `saved to ${answer.url()}`);
 assert.equal(answer.status(), 200);
 await p.getByText('Kurz vor dem Gehen getippt').waitFor();
