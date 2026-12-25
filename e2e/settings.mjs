@@ -492,7 +492,8 @@ await wholeMenu('on the desktop');
 const shot = (await p.screenshot()).toString('base64');
 for (const mode of ['top', 'bottom']) {
   const [cover, bare] = await p.evaluate(async ([data, edge]) => {
-    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    // Decoded by hand: the content security policy forbids fetching a data: URL.
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' }));
     const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
     context.drawImage(image, 0, 0);
     const nav = document.querySelector('#leiste nav').getBoundingClientRect();
