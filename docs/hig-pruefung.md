@@ -71,7 +71,8 @@ Inhalt auf allen drei Größen, hell und dunkel, voll und mit Ladefehler; Vorlag
 
 Zweite Session, nicht die bauende. Stand: 1.0.0-Zweig; lokale Testdaten (`example.test`, Mailpit) in der CI.
 Je Seite Handy (390 × 844), Tablet (820 × 1180) und Rechner (1440 × 900), hell und dunkel, voll; dazu leer (vor den
-Testdaten), ladend und Ladefehler. Alle Prüfbilder stammen aus einem Lauf von `make release-images` (in der CI) auf dem ausgelieferten Code: jede Seite,
+Testdaten), ladend und Ladefehler. Die Prüfbilder erzeugt `make release-images` (in der CI, auf dem
+Stand des Pull Requests): jede Seite,
 die Dialoge und Reiter im Fenster des Geräts, das geöffnete Menü, leer, ladend und Ladefehler, dazu Menü und Anmeldung
 mit einem breiten eigenen Logo (`menu-wide-logo-*`, `sign-in-wide-logo-*`). Der Browsertest
 `e2e/layout.mjs` misst zugleich Zielgrößen, Ladefehler und Dialogknöpfe.

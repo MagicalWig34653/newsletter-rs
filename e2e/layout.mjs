@@ -289,7 +289,8 @@ if (RELEASE_IMAGES) {
   const retryShown = async (page) => {
     const retry = page.getByRole('button', { name: 'Erneut versuchen' }).first();
     await retry.waitFor({ timeout: 10000 });
-    await retry.scrollIntoViewIfNeeded();
+    // To the middle: a fixed bar at the bottom would cover a button at the edge.
+    await retry.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await quiet(page);
     // The server's general sentence does not say what failed (HIG, finding M1).
     assert.equal(await page.getByText('Das hat nicht geklappt.').filter({ visible: true }).count(), 0, `general error text: ${page.url()}`);
@@ -372,9 +373,13 @@ if (RELEASE_IMAGES) {
       await page.getByTestId('big-range-all').click();
     }, { after: true })],
     [true, 'failed-preview', failedPart(`drafts/${draft}`, /\/api\/campaigns\/preview/, async (page) => {
-      // The laptop shows the preview of a mail beside the editor in full screen only.
+      // The laptop has no preview switch for a draft: the preview stands beside the HTML field in full screen.
       const tab = page.getByRole('button', { name: 'Vorschau', exact: true }).filter({ visible: true });
-      await ((await tab.count()) ? tab : page.getByRole('button', { name: 'Vollbild' }).filter({ visible: true })).first().click();
+      if (await tab.count()) await tab.first().click();
+      else {
+        await page.getByRole('button', { name: 'HTML', exact: true }).filter({ visible: true }).first().click();
+        await page.getByRole('button', { name: 'Vollbild' }).filter({ visible: true }).first().click();
+      }
     })],
     // Below 1280 px the preview of a reader mail is behind the editor's own switch.
     [true, 'failed-reader-preview', failedPart(confirmMail, /\/signup-mails\/[^/]+\/preview/, async (page) => {
