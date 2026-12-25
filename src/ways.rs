@@ -580,7 +580,7 @@ use domain_steps;
 
 macro_rules! php_steps {
     () => {
-        "Legen Sie im öffentlichen Webordner Ihrer Website die Datei signup.php an. Kopieren Sie den ganzen Ausschnitt ab der ersten Zeile hinein. Legen Sie die PHP-Bibliothek als newsletter-sdk/src neben den Webordner und hinterlegen Sie den Inhalt der Schlüsseldatei als NEWSLETTER_WEBSITE_KEY in der Serverumgebung. Die Datei erzeugen Sie unter „Einstellungen“ bei „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“; gibt es schon eine, verwenden Sie diese. Verlinken Sie signup.php von der gewünschten Seite. "
+        "Legen Sie im öffentlichen Webordner Ihrer Website die Datei signup.php an. Kopieren Sie den ganzen Ausschnitt ab der ersten Zeile hinein. Legen Sie die PHP-Bibliothek als newsletter-sdk/src neben den Webordner und hinterlegen Sie den Inhalt der Schlüsseldatei als NEWSLETTER_WEBSITE_KEY in der Serverumgebung. Die Datei erzeugen Sie unter „Domains & Website“ bei „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“; gibt es schon eine, verwenden Sie diese. Verlinken Sie signup.php von der gewünschten Seite. "
     };
 }
 use php_steps;

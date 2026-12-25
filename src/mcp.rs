@@ -250,6 +250,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_group_assign"
         | "newsletter_group_delete"
         | "newsletter_settings_save"
+        | "link_address_set"
         | "admin_appearance_save"
         | "signup_protection_save"
         | "status_line_save"
@@ -319,9 +320,10 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "ai_assist" => Some("versand.bearbeiten"),
         "roles" | "role_save" | "role_delete" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
-        "newsletter_settings_save" | "signup_protection_save" | "status_line_save" => {
-            Some("kunde.verwalten")
-        }
+        "newsletter_settings_save"
+        | "link_address_set"
+        | "signup_protection_save"
+        | "status_line_save" => Some("kunde.verwalten"),
         "freigeben" | "send_reschedule" | "send_cancel" | "anhalten" | "fortsetzen" => {
             Some("versand.freigeben")
         }
@@ -687,8 +689,7 @@ impl Server {
         ))
     }
 
-    /// Checks whether the address in mails of the customer works (changing it is only possible in the admin UI,
-    /// it needs a passkey confirmation).
+    /// Checks whether the address in mails of the customer works; `link_address_set` changes it.
     async fn newsletter_link_check(&self) -> Ergebnis {
         let m = self.store.customer().await.map_err(|e| e.to_string())?;
         let url = m.base_url(&self.settings.public_url);
@@ -697,7 +698,7 @@ impl Server {
             return Ok((
                 format!(
                     "{} verschickt Links über die Adresse des Newsletter-Systems ({url}). Eine eigene Adresse \
-                     richtet man in der Verwaltung unter Einstellungen → Adresse in E-Mails ein.",
+                     richtet link_address_set ein (in der Verwaltung: „Domains & Website“).",
                     m.name
                 ),
                 json!({"mode": mode, "url": url, "ok": true}),
@@ -837,6 +838,7 @@ impl Server {
             "audit_log" => s.audit_log(args, &z).await,
             "newsletter_settings" => s.newsletter_settings().await,
             "newsletter_settings_save" => s.newsletter_settings_save(args, user).await,
+            "link_address_set" => s.link_address_set(args).await,
             "signup_protection" => s.signup_protection().await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
             "status_line_save" => s.status_line_save(args, user).await,
@@ -2160,7 +2162,7 @@ fn werkzeuge() -> Value {
         l.push(json!({
             "name": "newsletter_link_check",
             "title": "Adresse in E-Mails prüfen",
-            "description": "Prüft, ob die Adresse, über die die Links in den Mails eines Newsletters laufen, gerade funktioniert. Die Adresse eines Formulars ändert optin_way_link_address, die des Newsletters newsletter_settings_save.",
+            "description": "Prüft, ob die Adresse, über die die Links in den Mails eines Newsletters laufen, gerade funktioniert. Die Adresse eines Formulars ändert optin_way_link_address, die des Newsletters link_address_set.",
             "inputSchema": {"type": "object", "properties": {
                 "newsletter": newsletter
             }},

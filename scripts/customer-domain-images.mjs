@@ -85,8 +85,7 @@ for (const mode of ['hell', 'dunkel']) {
     await p.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Newsletter-Seite');
     await p.getByRole('dialog').getByLabel('Adresse für Bestätigungen').waitFor();
     await shot(p, '12-formular-ohne-standard', mode, device, '#form-address', 'center');
-    await p.goto(`${BASE}/admin/settings/signup`);
-    await p.getByRole('button', { name: 'Adresse in E-Mails ändern' }).click();
+    await p.goto(`${BASE}/admin/domains-and-website`);
     await shot(p, '01-einstellungen-system', mode, device, card);
     await p.getByLabel('Eigene Domain (DNS)').check();
     await p.locator('#link-host').fill('news.beispielpraxis');
