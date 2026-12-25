@@ -232,7 +232,7 @@ p.on('dialog', agree);
 await Promise.all([p.waitForEvent('load'), p.getByRole('combobox', { name: 'Newsletter' }).selectOption('999999')]);
 assert.deepEqual(questions, ['confirm'], 'switching the newsletter does not ask exactly once');
 p.off('dialog', agree);
-await p.unroute('**/admin/api/session');
+await p.unrouteAll({ behavior: 'wait' }); // the session request after the switch may still be in flight
 await p.evaluate(() => sessionStorage.clear());
 await p.goto(detail);
 

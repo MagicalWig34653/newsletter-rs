@@ -799,7 +799,7 @@ const answer = await lateSave;
 assert.ok(answer.url().endsWith(`/admin/api/campaigns/${htmlId}`), `saved to ${answer.url()}`);
 assert.equal(answer.status(), 200);
 await p.getByText('Kurz vor dem Gehen getippt').waitFor();
-await p.unroute(slowSave);
+await p.unrouteAll({ behavior: 'wait' });
 
 // ---------------------------------------------------------------- An image deleted in „Medien“ can be replaced
 await p.goto(`${BASE}/admin/drafts/new`);
