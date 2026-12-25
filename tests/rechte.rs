@@ -2327,6 +2327,50 @@ async fn matrix_every_tool_needs_the_right_of_the_administration() {
     }
 }
 
+/// Whoever works for more than one newsletter has to say which one: every tool that works on a single newsletter
+/// takes `newsletter`, as the refusal „Für welchen Newsletter?“ asks for it.
+#[tokio::test]
+async fn every_tool_of_a_newsletter_takes_newsletter() {
+    /// Tools of the installation, of people and of roles: none of them works on one chosen newsletter.
+    const WITHOUT_NEWSLETTER: &[&str] = &[
+        "admin_appearance",
+        "admin_appearance_save",
+        "mail_server_delete",
+        "mail_server_save",
+        "newsletter_create",
+        "newsletter_group_delete",
+        "newsletter_group_save",
+        "newsletter_groups",
+        "newsletters",
+        "people",
+        "person",
+        "person_access",
+        "person_edit",
+        "role_delete",
+        "role_save",
+        "roles",
+        "sender_default",
+        "sender_delete",
+        "sender_save",
+        "assign_to_newsletter",
+    ];
+    let e = Env::neu().await;
+    let r = e
+        .mcp
+        .handle_fuer(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, None)
+        .await
+        .unwrap();
+    let missing: Vec<&str> = r["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["inputSchema"]["properties"]["newsletter"].is_null())
+        .map(|t| t["name"].as_str().unwrap())
+        .filter(|name| !WITHOUT_NEWSLETTER.contains(name))
+        .collect();
+    assert_eq!(missing, Vec::<&str>::new());
+}
+
 #[test]
 fn chat_right_to_write_promises_no_more_than_the_other_boxes() {
     assert_eq!(
