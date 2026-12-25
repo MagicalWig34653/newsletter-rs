@@ -239,6 +239,13 @@ page_loading_browser() {
   PAGE_LOADING_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
   BASE=$BASE ADMIN_LINK=$PAGE_LOADING_ADMIN node "$ROOT/e2e/page-loading.mjs" ||
     { tail -40 "$TMP/page-loading.log"; exit 1; }
+  echo "Browser E2E: nothing jumps while a page loads …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_JUMPS:-browser_jumps}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/loading-jumps.log"
+  JUMPS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  BASE=$BASE ADMIN_LINK=$JUMPS_ADMIN SMTP_ADDR=$E2E_SMTP_ADDR MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/loading-jumps.mjs" ||
+    { tail -40 "$TMP/loading-jumps.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_PAGE_LOADING:-}" ]]; then page_loading_browser; echo "E2E (page loading only) green."; exit 0; fi
 access_browser() {
