@@ -968,7 +968,7 @@ assert.deepEqual(
   ['form-name', 'form-address', 'form-integration'],
 );
 const address = editor.getByLabel('Adresse für Bestätigungen');
-assert.deepEqual((await address.locator('option').allInnerTexts()).slice(1), ['Eigene Domain (DNS)', 'Über Ihre Website (SDK)']);
+assert.deepEqual((await address.locator('option').allInnerTexts()).slice(1), ['Eigene Domain (DNS)', 'Über Ihre Website']);
 await address.selectOption('website');
 const page = editor.getByLabel('Seite auf Ihrer Website', { exact: true });
 await page.fill('https://www.example.test/seite');

@@ -57,7 +57,7 @@
     <section class="grid gap-3 rounded-xl border p-4" aria-labelledby="website">
       <div>
         <h2 id="website" class="text-base">Anmeldung über die eigene Website</h2>
-        <p class="m-0 text-sm text-muted-foreground">Nur nötig, wenn Ihre Website die PHP-Bibliothek benutzt. Die Schlüsseldatei erzeugen Sie oben unter „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“.</p>
+        <p class="m-0 text-sm text-muted-foreground">Nur nötig, wenn Ihre Website die PHP-Bibliothek benutzt. Die Schlüsseldatei erzeugen Sie oben unter „Adresse in E-Mails“, Weg „Über Ihre Website“.</p>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span class="laden-wert">{address.website_key ? 'Ein Schlüssel ist eingerichtet.' : 'Noch kein Schlüssel eingerichtet.'}</span>

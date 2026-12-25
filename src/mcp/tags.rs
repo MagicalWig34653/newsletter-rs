@@ -398,7 +398,7 @@ impl Server {
                 };
                 let address = match (&w.link_host, &w.link_page) {
                     (Some(host), _) => format!("Eigene Domain (DNS): {host}"),
-                    (None, Some(page)) => format!("Über Ihre Website (SDK): {page}"),
+                    (None, Some(page)) => format!("Über Ihre Website: {page}"),
                     (None, None) => "Standard des Newsletters".into(),
                 };
                 let effect = match &w.tag_name {
@@ -692,7 +692,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name oder Nummer des Formulars"},
                 "mode": {"type": "string", "enum": ["default", "subdomain", "website"],
-                    "description": "default: Adresse des Newsletters; subdomain: Eigene Domain (DNS), braucht host; website: Über Ihre Website (SDK), braucht url"},
+                    "description": "default: Adresse des Newsletters; subdomain: Eigene Domain (DNS), braucht host; website: Über Ihre Website, braucht url"},
                 "host": {"type": "string", "description": "Eigene Domain, z. B. news.ihre-praxis.de"},
                 "url": {"type": "string", "description": "Seite auf der Website, z. B. https://www.ihre-praxis.de/newsletter.php"}
             }, "required": ["way", "mode"]},
