@@ -105,7 +105,7 @@ for (const email of readers) {
   const token = (await mail(email, 'Bitte bestätigen')).match(/\/confirm\?token=([A-Za-z0-9_-]+)/)?.[1];
   assert.ok((await ctx.request.post(`${BASE}/api/confirm`, { data: { token } })).ok(), `confirm ${email}`);
 }
-const recipient = (await get('recipients')).recipients.find((r) => r.email === readers[0]).id;
+const recipient = (await get('recipients')).empfaenger.find((r) => r.email === readers[0]).id;
 const text = 'Guten Tag,\n\nzwischen den Jahren sind wir vormittags für Sie da.\n\nIhre Beispielpraxis';
 const drafts = [];
 for (const betreff of ['Öffnungszeiten zwischen den Jahren', 'Impftermine im Januar', 'Neues aus der Praxis', 'Urlaub im Februar'])
