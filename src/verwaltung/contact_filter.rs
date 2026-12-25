@@ -118,7 +118,70 @@ fn numbers(ids: &[u64]) -> String {
     ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",")
 }
 
+/// What a saved view may remember. Not the draft of the send column: that belongs to one draft, not to the list.
+const VIEW_KEYS: [&str; 10] = [
+    "search",
+    "statuses",
+    "tags_all",
+    "tags_any",
+    "tags_none",
+    "groups",
+    "sources",
+    "signed_up_from",
+    "signed_up_to",
+    "deliverable",
+];
+
 impl ContactFilter {
+    /// The filter of a saved view, from the fields of the administration or of the assistant. `None`: unknown field
+    /// or unreadable value.
+    pub(crate) fn from_view(input: &serde_json::Value) -> Option<Self> {
+        let fields = input.as_object()?;
+        if fields.keys().any(|k| !VIEW_KEYS.contains(&k.as_str())) {
+            return None;
+        }
+        serde_json::from_value(input.clone()).ok()
+    }
+
+    /// The same filter in the one form that is stored: values sorted and once each, empty fields left out.
+    pub(crate) fn to_view(&self) -> serde_json::Value {
+        use serde_json::{Value, json};
+        fn set<T: Ord + Clone + serde::Serialize>(values: &[T]) -> Value {
+            let mut values = values.to_vec();
+            values.sort();
+            values.dedup();
+            json!(values)
+        }
+        let fields = [
+            ("search", json!(self.search.trim())),
+            ("statuses", set(&self.statuses)),
+            ("tags_all", set(&self.tags_all)),
+            ("tags_any", set(&self.tags_any)),
+            ("tags_none", set(&self.tags_none)),
+            ("groups", set(&self.groups)),
+            ("sources", set(&self.sources)),
+            ("signed_up_from", json!(self.signed_up_from)),
+            ("signed_up_to", json!(self.signed_up_to)),
+            ("deliverable", json!(self.deliverable)),
+        ];
+        Value::Object(
+            fields
+                .into_iter()
+                .filter(|(_, v)| {
+                    !(v.is_null() || v == "" || v.as_array().is_some_and(Vec::is_empty))
+                })
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+        )
+    }
+
+    /// Leaves out tags that are deleted by now, as the page does when it opens such a view.
+    pub(crate) fn keep_tags(&mut self, known: &[u64]) {
+        for bucket in [&mut self.tags_all, &mut self.tags_any, &mut self.tags_none] {
+            bucket.retain(|id| known.contains(id));
+        }
+    }
+
     pub(crate) fn with_tag(id: u64) -> Self {
         Self {
             tag: Some(id),

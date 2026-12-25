@@ -4014,3 +4014,18 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** Relative Bildpfade zeigt eine Release-Seite nicht.
 - **Entscheidung:** Spätere Arbeit an der Oberfläche (HIG-Korrekturen, PR 366; Statistik, PR 368) gehört nicht in
   1.0.0. **Grund:** Abgenommen ist der Stand ohne sie.
+
+## 2026-12-25 – Gespeicherte Ansichten der Empfängerliste (Karte 7E4452B8, Konzept 8)
+
+- **Rechte:** Wer Empfänger sehen darf (`kontakte.lesen`), speichert Ansichten, auch für alle. Ändern und löschen darf,
+  wer sie angelegt hat, bei geteilten auch, wer den Newsletter verwaltet (`kunde.verwalten`). „Nur für mich“ stellt nur
+  die anlegende Person ein, sonst verschwände eine Ansicht bei jemandem, der sie nicht mehr sieht. **Grund:** Konzept 8
+  und Karte („Geteilte Ansichten ändern nur Personen mit dem passenden Recht“).
+- **Eine Regel für Oberfläche und Assistent** (`src/saved_views.rs`). Eine private Ansicht sieht niemand sonst, auch
+  nicht, wer verwaltet. Ins Protokoll kommen nur Änderungen an geteilten Ansichten.
+- **Was eine Ansicht merkt:** Suche und Filter. Die Auswahl aus einem Entwurf nicht: Sie gehört zu diesem Entwurf. Eine
+  Ansicht mit Adressgruppe oder Herkunft sieht nur, wer Empfänger aller Newsletter lesen darf. Gelöschte Tags fallen
+  wie bei einem Link weg, mit Hinweis.
+- **Menü:** „Ansicht: …“ neben „+ Filter“, als Fenster (am Handy von unten). Speichern gibt es nur dort.
+  Die Trefferzahl wird beim Öffnen gezählt, deshalb höchstens 50 Ansichten je Person.
+- **Liste als Spalte** (`saved_views.list`): Weitere Listen kommen ohne neue Tabelle dazu; bisher nur `recipients`.

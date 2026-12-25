@@ -142,6 +142,15 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(empfaenger_liste).post(empfaenger_anlegen),
         )
         .route("/admin/api/recipients.csv", get(empfaenger_csv))
+        .route(
+            "/admin/api/saved-views",
+            get(saved_views::list).post(saved_views::create),
+        )
+        .route("/admin/api/saved-views/{id}", post(saved_views::update))
+        .route(
+            "/admin/api/saved-views/{id}/delete",
+            post(saved_views::delete),
+        )
         .route("/admin/api/tags", get(tags::liste).post(tags::anlegen))
         .route("/admin/api/tags/{id}", post(tags::aendern))
         .route("/admin/api/tags/{id}/delete", post(tags::loeschen))
@@ -841,6 +850,7 @@ mod link_address;
 mod mail_editor;
 mod media;
 mod people;
+mod saved_views;
 mod senders;
 mod signup_mails;
 mod tags;

@@ -50,6 +50,7 @@ pub mod proxy;
 pub mod reader_symbol;
 pub mod rechte;
 pub mod removal;
+pub mod saved_views;
 pub mod schluessel;
 pub mod senders;
 pub mod signature_check;

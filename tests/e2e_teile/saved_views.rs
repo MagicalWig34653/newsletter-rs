@@ -76,7 +76,10 @@ async fn a_saved_view_is_stored_applied_renamed_and_deleted() {
     assert_eq!(view["can_change"], true);
     assert_eq!(view["count"], 1, "{v}");
     // The stored filter gives the same list as the one it was saved from.
-    assert_eq!(view["filter"], json!({"search": "one", "statuses": ["pending"]}));
+    assert_eq!(
+        view["filter"],
+        json!({"search": "one", "statuses": ["pending"]})
+    );
     let (s, list) = app
         .v_get(&w, "recipients?search=one&statuses=pending")
         .await;
@@ -96,7 +99,10 @@ async fn a_saved_view_is_stored_applied_renamed_and_deleted() {
     assert_eq!(s, 200, "{r}");
     let (_, v) = app.v_get(&w, "saved-views?list=recipients").await;
     assert_eq!(names(&v), ["Offene"]);
-    assert_eq!(named(&v, "Offene")["filter"], json!({"statuses": ["subscribed"]}));
+    assert_eq!(
+        named(&v, "Offene")["filter"],
+        json!({"statuses": ["subscribed"]})
+    );
     assert_eq!(named(&v, "Offene")["count"], 1);
 
     let (s, r) = app
@@ -139,10 +145,14 @@ async fn private_views_stay_private_and_shared_views_change_only_with_the_right(
     let manager = app.verwalter(&["Verwaltung"]).await;
 
     let save = |name: &str, shared: bool| json!({"list": "recipients", "name": name, "shared": shared, "filter": {"search": "a"}});
-    let (s, v) = app.v_post(&owner, "saved-views", save("Nur meine", false)).await;
+    let (s, v) = app
+        .v_post(&owner, "saved-views", save("Nur meine", false))
+        .await;
     assert_eq!(s, 200, "{v}");
     let private = v["id"].as_u64().unwrap();
-    let (s, v) = app.v_post(&owner, "saved-views", save("Für alle", true)).await;
+    let (s, v) = app
+        .v_post(&owner, "saved-views", save("Für alle", true))
+        .await;
     assert_eq!(s, 200, "{v}");
     let shared = v["id"].as_u64().unwrap();
 
@@ -170,11 +180,19 @@ async fn private_views_stay_private_and_shared_views_change_only_with_the_right(
 
     // Who manages the newsletter may change a shared view, but not take it for someone's private one.
     let (s, v) = app
-        .v_post(&manager, &format!("saved-views/{shared}"), json!({"name": "Für alle neu"}))
+        .v_post(
+            &manager,
+            &format!("saved-views/{shared}"),
+            json!({"name": "Für alle neu"}),
+        )
         .await;
     assert_eq!(s, 200, "{v}");
     let (s, v) = app
-        .v_post(&manager, &format!("saved-views/{shared}"), json!({"shared": false}))
+        .v_post(
+            &manager,
+            &format!("saved-views/{shared}"),
+            json!({"shared": false}),
+        )
         .await;
     assert_eq!(s, 403, "{v}");
     let (s, v) = app
@@ -222,7 +240,10 @@ async fn a_shared_view_is_seen_by_its_newsletter_only() {
     }
     let r = app
         .http
-        .get(format!("{}/admin/api/saved-views?list=recipients", app.base))
+        .get(format!(
+            "{}/admin/api/saved-views?list=recipients",
+            app.base
+        ))
         .header("cookie", format!("nl_verwaltung={}", w.token))
         .header("x-mandant", other.to_string())
         .send()
@@ -278,7 +299,11 @@ async fn assistant_and_administration_share_views_and_rights() {
     }
 
     let (failed, text, _) = app
-        .tool(&mine, "saved_view_update", json!({"id": private, "shared": true, "name": "Offen"}))
+        .tool(
+            &mine,
+            "saved_view_update",
+            json!({"id": private, "shared": true, "name": "Offen"}),
+        )
         .await;
     assert!(!failed, "{text}");
     for (tool, args) in [
@@ -296,4 +321,31 @@ async fn assistant_and_administration_share_views_and_rights() {
     assert!(!failed, "{text}");
     let (_, v) = app.v_get(&owner, "saved-views?list=recipients").await;
     assert_eq!(v["views"], json!([]));
+}
+
+#[tokio::test]
+async fn a_view_with_a_deleted_tag_counts_the_list_without_it() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    app.kontakt("open-three@example.test", "pending").await;
+    let (s, tag) = app
+        .v_post(&w, "tags", json!({"name": "Chor", "kennung": "chor"}))
+        .await;
+    assert_eq!(s, 200, "{tag}");
+    let (s, v) = app
+        .v_post(
+            &w,
+            "saved-views",
+            json!({"list": "recipients", "name": "Chor", "filter": {"tags_all": [tag["id"]]}}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let (_, v) = app.v_get(&w, "saved-views?list=recipients").await;
+    assert_eq!(named(&v, "Chor")["count"], 0, "{v}");
+    let (s, v) = app
+        .v_post(&w, &format!("tags/{}/delete", tag["id"]), json!({}))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let (_, v) = app.v_get(&w, "saved-views?list=recipients").await;
+    assert_eq!(named(&v, "Chor")["count"], 1, "{v}");
 }
