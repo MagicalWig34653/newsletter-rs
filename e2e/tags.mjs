@@ -614,6 +614,8 @@ await p.getByLabel('Adressen Ihrer Website').fill('127.0.0.1');
 await p.getByRole('button', { name: 'Speichern' }).click();
 await p.getByText('Gespeichert. Gilt ab sofort').waitFor();
 await p.goto(`${BASE}/admin/forms`);
+// Still empty: the button in the header gives way to the one in the empty list once the list is there.
+await p.getByText('Noch keine Formulare.').waitFor();
 await fillForm(phpName, 'php');
 await mailSwitch.click();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
