@@ -2,7 +2,7 @@
 //! Per person and newsletter the rights stay exactly the same (tests/access_conversion.rs). The old tables are only
 //! read. Runs inside the migration lock, in one transaction.
 
-use crate::rechte::NEWSLETTER_RECHTE;
+use crate::permissions::NEWSLETTER_RIGHTS;
 use crate::store::{Store, StoreError};
 use sqlx::MySqlPool;
 use std::collections::BTreeSet;
@@ -65,7 +65,7 @@ pub async fn run(st: &Store) -> Result<(), StoreError> {
             .iter()
             .filter(|(id, _)| *id == g.id)
             .map(|(_, r)| r.as_str())
-            .filter(|r| g.covers_list != 0 || !NEWSLETTER_RECHTE.contains(r))
+            .filter(|r| g.covers_list != 0 || !NEWSLETTER_RIGHTS.contains(r))
             .collect();
         let mut attempt = 1;
         let role = loop {

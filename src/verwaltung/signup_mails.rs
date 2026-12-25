@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 const RIGHT: &str = "newsletter.verwalten";
 
 async fn newsletters(a: &App, s: &Sitzung) -> Result<Vec<u64>, Response> {
-    crate::rechte::newsletter_im_umfang(&a.o.store.fuer(s.mandant), &s.zugriff.umfang(RIGHT))
+    crate::permissions::newsletters_in_scope(&a.o.store.fuer(s.mandant), &s.zugriff.scope(RIGHT))
         .await
         .map(|l| l.into_iter().map(|(id, _, _)| id).collect())
         .map_err(|e| store_fehler("Newsletter lesen", e))
@@ -383,7 +383,7 @@ async fn page_url(
         "<head>",
         &format!(
             "<head><meta name=\"newsletter-page-preview\" content=\"{}\">",
-            crate::hilfe::html_escape(&data.to_string())
+            crate::util::html_escape(&data.to_string())
         ),
     );
     let stored = frame
@@ -393,7 +393,7 @@ async fn page_url(
     if let Some(href) = theme.or(stored) {
         html = html.replace(
             "href=\"/theme.css\"",
-            &format!("href=\"{}\"", crate::hilfe::html_escape(&href)),
+            &format!("href=\"{}\"", crate::util::html_escape(&href)),
         );
     }
     super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)())
@@ -432,7 +432,7 @@ pub(super) async fn branding_preview(State(a): St, h: HeaderMap, body: Bytes) ->
         .contains(&b.font.as_str())
         .then(|| b.font.clone());
     if b.view == "tab" {
-        let mut customer = match store.kunde().await {
+        let mut customer = match store.customer().await {
             Ok(k) => k,
             Err(e) => return failure("read newsletter", e),
         };
@@ -470,11 +470,11 @@ pub(super) async fn branding_preview(State(a): St, h: HeaderMap, body: Bytes) ->
     } else {
         match service::branding_page(&ctx, newsletter, look).await {
             Ok((page, frame)) => {
-                let stored = match store.kunde().await {
+                let stored = match store.customer().await {
                     Ok(k) => k,
                     Err(e) => return failure("read newsletter", e),
                 };
-                let color = accent.unwrap_or_else(|| stored.farbe().to_string());
+                let color = accent.unwrap_or_else(|| stored.color().to_string());
                 let font = font.or(stored.font).unwrap_or_else(|| "sans".into());
                 let theme = format!(
                     "/admin/theme-preview.css?color={}&font={font}",

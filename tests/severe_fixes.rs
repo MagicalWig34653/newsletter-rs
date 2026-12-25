@@ -1,11 +1,11 @@
 //! Regressions for the severe findings fixed in 0.26.3, against a real MariaDB.
 
 use chrono::{DateTime, TimeZone, Utc};
+use newsletter::encryption::{EncryptionKey, test_key};
 use newsletter::installation::Installation;
 use newsletter::mailer::{Mail, Mailer, SendError, SmtpMailer};
 use newsletter::mailserver::{Mailserver, test_eingabe};
 use newsletter::proxy::TrustedProxies;
-use newsletter::schluessel::{Schluessel, test_schluessel};
 use newsletter::senders::{DkimMode, Input};
 use newsletter::store::{Store, testdb};
 use newsletter::tags::{Entry, Vormerkung};
@@ -48,9 +48,7 @@ fn settings() -> Settings {
 async fn server(st: &Store, port: u16) -> u64 {
     let mut e = test_eingabe("Praxis", "127.0.0.1", port, "");
     e.absender_name = String::new();
-    st.mailserver_anlegen(&e, &test_schluessel(), t0())
-        .await
-        .unwrap()
+    st.mailserver_anlegen(&e, &test_key(), t0()).await.unwrap()
 }
 
 fn input(name: &str, address: &str, server: u64, mode: DkimMode) -> Input {
@@ -64,7 +62,7 @@ fn input(name: &str, address: &str, server: u64, mode: DkimMode) -> Input {
 }
 
 async fn sender(st: &Store, i: &Input) -> u64 {
-    st.sender_create(i, &test_schluessel(), t0()).await.unwrap()
+    st.sender_create(i, &test_key(), t0()).await.unwrap()
 }
 
 fn assistant(st: &Store) -> newsletter::mcp::Server {
@@ -76,7 +74,7 @@ fn assistant(st: &Store) -> newsletter::mcp::Server {
         rueckmeldung: vec![],
         import_dir: None,
         installation: Installation::neu(false, vec![], TrustedProxies::default()),
-        key: test_schluessel(),
+        key: test_key(),
     }
 }
 
@@ -190,7 +188,7 @@ async fn approved_send_keeps_its_signature_after_the_sender_moves_to_another_ser
     let elsewhere = server(&st, 2525).await;
     let mut moved = input("Eigen", "post@own.example.test", elsewhere, DkimMode::Own);
     moved.standard = false;
-    st.sender_update(own, &moved, &test_schluessel(), t0())
+    st.sender_update(own, &moved, &test_key(), t0())
         .await
         .unwrap();
     assert_eq!(send_all(&st).await, signed_as_own());
@@ -365,7 +363,7 @@ async fn fake_smtp(mode: u8) -> (u16, Arc<AtomicU8>, Arc<Mutex<Vec<String>>>) {
 fn smtp_mailer() -> SmtpMailer {
     let i = Installation::neu(false, vec![], TrustedProxies::default());
     i.interne_ziele_erlauben(true);
-    SmtpMailer::new(test_schluessel(), i).with_send_timeout(std::time::Duration::from_secs(2))
+    SmtpMailer::new(test_key(), i).with_send_timeout(std::time::Duration::from_secs(2))
 }
 
 async fn run_at(st: &Store, mailer: &SmtpMailer, minutes: i64) {
@@ -449,7 +447,7 @@ async fn a_rejected_login_keeps_the_recipients_waiting() {
     .await;
     // The administration refuses a login without TLS; the fake server has none.
     sqlx::query("UPDATE mailserver SET benutzer = 'user', passwort = ?")
-        .bind(test_schluessel().verschluesseln("old-password"))
+        .bind(test_key().encrypt("old-password"))
         .execute(st.pool())
         .await
         .unwrap();
@@ -550,40 +548,37 @@ async fn the_assistant_refuses_a_named_newsletter_it_may_not_work_on() {
 #[tokio::test]
 async fn key_rotation_covers_sender_keys_the_ai_key_and_approved_sends() {
     let st = testdb::fresh().await;
-    let old = test_schluessel();
-    let new = Schluessel::aus_text("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=").unwrap();
+    let old = test_key();
+    let new = EncryptionKey::from_text("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=").unwrap();
     let m = server(&st, 1025).await;
     let own = approved_send_of_own_sender(&st, m).await;
     sqlx::query(
         "INSERT INTO einstellungen (name, wert, geaendert_am) VALUES ('claude_api_key', ?, NOW())",
     )
-    .bind(old.verschluesseln("example-api-key"))
+    .bind(old.encrypt("example-api-key"))
     .execute(st.pool())
     .await
     .unwrap();
 
-    newsletter::mandanten::schluessel_wechseln(&st, &old, &new)
+    newsletter::customer::rotate_key(&st, &old, &new)
         .await
         .unwrap();
 
     let sender_key = st.sender(own).await.unwrap().dkim_private_key.unwrap();
-    assert!(new.entschluesseln(&sender_key).is_ok(), "sender key");
+    assert!(new.decrypt(&sender_key).is_ok(), "sender key");
     let ai_key: String =
         sqlx::query_scalar("SELECT wert FROM einstellungen WHERE name = 'claude_api_key'")
             .fetch_one(st.pool())
             .await
             .unwrap();
-    assert_eq!(new.entschluesseln(&ai_key).unwrap(), "example-api-key");
+    assert_eq!(new.decrypt(&ai_key).unwrap(), "example-api-key");
     let approved: String = sqlx::query_scalar(
         "SELECT JSON_UNQUOTE(JSON_EXTRACT(approved_config, '$.signature.encrypted_key')) FROM campaigns",
     )
     .fetch_one(st.pool())
     .await
     .unwrap();
-    assert!(
-        new.entschluesseln(&approved).is_ok(),
-        "key of the approved send"
-    );
+    assert!(new.decrypt(&approved).is_ok(), "key of the approved send");
 }
 
 /// A tag form without its own confirmation mail must still ask whoever left, or never confirmed, by mail: they
