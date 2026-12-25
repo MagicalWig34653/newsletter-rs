@@ -430,7 +430,8 @@ await earlierList.getByRole('button', { name: 'Entfernen' }).waitFor();
 await images('domains-own-domain', 'Eigene Domain ist in Gebrauch („Gilt gerade“), darunter die frühere Adresse mit „Entfernen“.', p, earlierList);
 await earlierList.getByRole('button', { name: 'Entfernen' }).click();
 await addressCard().getByText(`${earlier} ist entfernt.`).waitFor();
-assert.equal(await earlierList.count(), 0, 'removed address still listed');
+// The message is there before the list is read again, so wait for the entry to leave.
+await earlierList.waitFor({ state: 'detached' });
 sql(`UPDATE mandanten SET link_mode = 'system', link_url = NULL, link_checked_at = NULL WHERE id = ${newsletter}`);
 sql(`DELETE FROM customer_hosts WHERE mandant_id = ${newsletter}`);
 // The search of the settings still finds both, on the page with the link.
