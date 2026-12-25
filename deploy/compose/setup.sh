@@ -32,7 +32,7 @@ ROOT="$SETTINGS_ROOT"
 TEMPLATE="$ROOT/.env.example"
 declare -A WERT=()
 ZIEL="$ROOT/.env" TAG="" DRY=0 YES=0 NO_DEPLOY=0 ADMIN_EMAIL="" ADMIN_NAME="" EINR_VON=2 DAILY_BACKUP=0
-AUFRUF=("$@") # für den Trockenlauf aus der Übersicht
+AUFRUF=("$@") # for the dry run from the overview
 while [ $# -gt 0 ]; do
   wert="${2-}"
   case "$1" in
@@ -68,21 +68,21 @@ load_tables
 [ "$DRY$NO_DEPLOY" != 00 ] || [ -n "$TAG" ] || release_before_setup "${WERT[NEWSLETTER_RELEASE_CHANNEL]-}"
 TMPD="$(mktemp -d)"
 trap 'cleanup; rm -rf "$TMPD"' EXIT
-# ---------------------------------------------------------------- Angaben (zwei Fragen, siehe lib.sh)
+# ---------------------------------------------------------------- values (two questions, see lib.sh)
 if [ "$YES" = 0 ]; then
   ui_msg "Newsletter einrichten" "Zwei kurze Fragen: Adresse, erste Person mit Zugang."$'\n\n'"Die Datenbank richtet Compose selbst ein (Passwörter werden erzeugt). Postausgang und Absender richten Sie nach der Anmeldung in der Verwaltung unter \"Mailserver\" ein."
 fi
 einr_adresse
 einr_flags_pruefen
 einr_verwalter
-trockenlauf_optionen() { # Aufruf von eben, die Angaben der Übersicht gelten (spätere Option gewinnt)
+trockenlauf_optionen() { # the invocation from before; the values of the overview apply (the later option wins)
   TL=("$BASE/setup.sh" ${AUFRUF[@]+"${AUFRUF[@]}"} --public-url "${WERT[NEWSLETTER_PUBLIC_URL]}")
   [ -z "$ADMIN_EMAIL" ] || TL+=(--admin-email "$ADMIN_EMAIL" --admin-name "$ADMIN_NAME")
 }
 [ "$YES" = 1 ] || einr_uebersicht Adresse Zugang
 zufall() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
 
-# ---------------------------------------------------------------- .env aus der Vorlage bauen und prüfen
+# ---------------------------------------------------------------- build .env from the template and check it
 ENV_FILE="$TMPD/env"
 cp "$TEMPLATE" "$ENV_FILE"; chmod 600 "$ENV_FILE"
 env_load
@@ -95,7 +95,7 @@ build_new_lines
 printf '%s\n' "${NEW_LINES[@]}" > "$ENV_FILE"
 PEND_SET=(); env_load; check_all
 if [ "${#CHK_ERR[@]}" -gt 0 ]; then print_check >&2 || true; fail "die Angaben ergäben eine ungültige .env; nichts angelegt"; fi
-# Compose kennt keine Docker-Secrets: die Geheimnisse stehen in der .env (Modus 0600), nie im Repo.
+# Compose has no Docker secrets: the secrets are in .env (mode 0600), never in the repo.
 for i in "${!NEW_LINES[@]}"; do
   case "${NEW_LINES[$i]}" in
     MARIADB_PASSWORD=*|MARIADB_ROOT_PASSWORD=*|"# MARIADB_PASSWORD="|"# MARIADB_ROOT_PASSWORD=") k="${NEW_LINES[$i]#\# }" k="${k%%=*}"; [ "$DRY" = 1 ] && NEW_LINES[i]="$k=***" || NEW_LINES[i]="$k=$(zufall)" ;;
@@ -125,7 +125,7 @@ fi
 write_atomic "$ZIEL"
 ok "$ZIEL angelegt (Modus 0600)"
 schluessel_ablegen "$(dirname "$ZIEL")" NEWSLETTER_ENCRYPTION_KEY "$(env_wert NEWSLETTER_ENCRYPTION_KEY "$ZIEL")"
-proxy_ziel() { # der Port steht in der erzeugten .env (auch wenn er aus der Umgebung kam), sonst gilt der Standard
+proxy_ziel() { # the port is in the generated .env (even if it came from the environment), else the default applies
   local port; port="$(env_wert NEWSLETTER_PORT "$ZIEL")"
   local public_url="${WERT[NEWSLETTER_PUBLIC_URL]}" config_path; config_path="$(dirname "$ZIEL")/proxy-nginx.conf"
   port="${port:-${WERT[NEWSLETTER_PORT]:-8080}}"

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Ziel des Links aus der Mail an die neue Anmelde-Adresse: erst der Klick hier ändert sie.
+  // Target of the link in the mail to the new sign-in address: only the click here changes it.
   import { onMount } from 'svelte';
   import { Mail } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';

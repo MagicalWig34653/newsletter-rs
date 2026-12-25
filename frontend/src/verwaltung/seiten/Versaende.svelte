@@ -14,7 +14,7 @@
     fehler = null;
     const r = await anfrage<{ versaende: V[] }>('GET', 'campaigns');
     if (r.status !== 200) return void (fehler = r.fehler);
-    // Nur Freigegebenes (läuft, angehalten, fertig), das zuletzt Freigegebene zuerst.
+    // Only what is released (running, paused, finished), the most recently released first.
     liste = r.daten.versaende
       .filter((v) => v.status !== 'draft')
       .sort((a, b) => (b.freigegeben ?? '').localeCompare(a.freigegeben ?? '') || b.id - a.id);
@@ -44,7 +44,7 @@
     <ul class="m-0 flex list-none flex-col gap-2 p-0">
       {#each liste as v (v.id)}
         <li>
-          <!-- Zustand rechts neben dem Betreff; am Handy laufen Datum und Zahlen darunter über die ganze Breite. -->
+          <!-- State right of the subject; on the phone date and numbers below run across the full width. -->
           <a class="grid grid-cols-[minmax(0,1fr)_auto] list-row items-start gap-x-3 rounded-xl border p-4 sm:items-center" href={href(`/campaigns/${v.id}`)}>
             <span class="min-w-0 font-medium break-words sm:truncate">{v.betreff}</span>
             <span data-testid="zustand" class="inline-flex h-6 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap sm:row-span-3 {stil[v.status] ?? ''}">{v.scheduled_at && v.status === 'approved' ? `geplant für ${shortMoment(v.scheduled_at)}` : v.zustand}</span>

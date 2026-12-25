@@ -68,7 +68,7 @@
   let liste = $state<Mailserver[] | null>(null);
   let operator = $state(false);
   let fehler = $state<string | null>(null);
-  /** Rückmeldung; mit `bei` steht sie an der Karte dieses Mailservers, sonst über der Liste. */
+  /** Feedback; with `bei` it stands at the card of that mail server, otherwise above the list. */
   let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string; bei?: number } | null>(null);
   let laeuft = $state(false);
   let testLaeuft = $state<number | null>(null);
@@ -120,7 +120,7 @@
 
   const ganz = (t: string) => (/^\d+$/.test(t.trim()) ? Number(t.trim()) : -1);
 
-  // Die Ablehnung steht ganz unten im Dialog, hinter dem festen Fußbereich: in die Mitte holen.
+  // The refusal is at the very bottom of the dialog, behind the fixed footer: bring it to the middle.
   function zeigen(el: HTMLElement) {
     el.scrollIntoView({ block: 'center' });
   }
@@ -164,7 +164,7 @@
       const altId = bearbeitet?.id;
       const testSentTo = (r.daten as { test_sent_to?: string | null } | null)?.test_sent_to;
       await laden();
-      // Kein Erfolgssignal, wenn danach doch etwas fehlt (Passwort weg, weil das Ziel gewechselt hat).
+      // No success signal if something is still missing afterwards (password gone because the target changed).
       const jetzt = (liste ?? []).find((m) => m.id === (altId ?? neuId));
       meldung = jetzt?.passwort_fehlt
         ? { art: 'warnung', text: `„${name}“ ist gespeichert, aber das Passwort fehlt: Bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.` }
@@ -196,7 +196,7 @@
 
   const newsletterNames = (names: string[]) => names.map((n) => `„${n}“`).join(', ');
 
-  /** Warum ein Mailserver nicht gelöscht werden kann, oder null. */
+  /** Why a mail server cannot be deleted, or null. */
   function loeschSperre(m: Mailserver): string | null {
     if (m.senders.length) return `Absender versenden darüber: ${m.senders.join(', ')}. Wählen Sie dort unter „Absender“ zuerst einen anderen Mailserver.`;
     if (m.in_benutzung > 0) return `Er ist für ${m.in_benutzung === 1 ? 'einen Versand' : `${zahl(m.in_benutzung)} Versände`} eingeplant, der noch nicht fertig ist.`;
@@ -204,9 +204,9 @@
   }
 
   /**
-   * Das gespeicherte Passwort gilt nur für das Ziel, für das es eingegeben wurde (wie im Programm: Server ohne
-   * Groß-/Kleinschreibung, Port, Benutzer, und keine Verschlüsselung statt einer vorhandenen). Ändert sich eines
-   * davon, geht es beim Speichern verloren und muss neu eingegeben werden.
+   * The stored password applies only to the target it was entered for (as in the program: server ignoring
+   * case, port, user, and no encryption instead of an existing one). If one of these changes,
+   * it is lost on saving and has to be entered again.
    */
   const zielGeaendert = $derived(
     !!bearbeitet &&
@@ -219,7 +219,7 @@
   );
   const passwortNeuNoetig = $derived(zielGeaendert && f.passwort === '');
 
-  /** Hinweis unter dem Passwortfeld; passt zum Stand an der Karte (gespeichert, fehlt, nicht lesbar). */
+  /** Note below the password field; matches the state on the card (stored, missing, unreadable). */
   const passwortHinweis = $derived(
     zielGeaendert
       ? 'Sie haben Server, Port, Benutzer oder Verschlüsselung geändert. Das gespeicherte Passwort gilt nur für das bisherige Ziel; bitte geben Sie es neu ein.'
@@ -316,7 +316,7 @@
             {/if}
           </div>
           {#if !m.senders.length}<p id="ohne-absender-{m.id}" class="m-0 text-xs text-muted-foreground">Eine Test-Mail geht, sobald unter „Absender“ ein Absender diesen Mailserver nutzt. „Verbindung testen“ geht schon jetzt.</p>{/if}
-          <!-- Ergebnis der Test-Mail direkt unter den Knöpfen (Konzept §7). -->
+          <!-- Result of the test mail right below the buttons (concept §7). -->
           {#if meldung && meldung.bei === m.id}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
           {#if sperre && operator}<p id="loesch-grund-{m.id}" class="m-0 text-xs text-muted-foreground">Löschen nicht möglich: {sperre}</p>{/if}
         </li>
@@ -375,7 +375,7 @@
         <Meldung art="warnung">Dieser Mailserver ist in Benutzung. Ändern Sie Postausgang oder Passwort, geht beim Speichern zuerst eine Test-Mail mit den neuen Angaben an Sie. Nur wenn sie rausgeht, wird umgestellt. Ändern sich Server, Port, Verschlüsselung oder Benutzer, werden freigegebene Versände angehalten, bis sie jemand fortsetzt.</Meldung>
       {/if}
       {#if formFehler}<div use:zeigen><Meldung>{formFehler}</Meldung></div>{/if}
-      <!-- Bleibt beim Scrollen unten sichtbar, damit „Speichern“ auch auf kleinen Bildschirmen erreichbar ist. -->
+      <!-- Stays visible at the bottom while scrolling, so that „Speichern“ is reachable on small screens too. -->
       <Dialog.Footer class="sticky -bottom-4 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
         <Button type="button" variant="outline" onclick={() => (offen = false)}>Abbrechen</Button>
         <Button type="submit" disabled={laeuft}>{bearbeitet ? 'Speichern' : 'Anlegen'}</Button>

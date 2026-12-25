@@ -1,5 +1,5 @@
-/* Verwalter-Oberfläche: Design-Tokens und Hülle nach dem Vorbild der thermoctl-Weboberfläche (shadcn-svelte,
-   Zinc-Töne in oklch, Dunkelmodus über die Klasse `dark`). Die Akzentfarbe kommt aus /theme.css (Konfiguration). */
+/* Administration interface: design tokens and shell modelled on the thermoctl web interface (shadcn-svelte,
+   zinc shades in oklch, dark mode through the class `dark`). The accent colour comes from /theme.css (configuration). */
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
@@ -94,7 +94,7 @@
   --chart-2: #e76624;
 }
 
-/* In der dunklen Darstellung die Akzentfarbe für Text und Flächen aufhellen, damit der Kontrast reicht. */
+/* In the dark appearance lighten the accent colour for text and surfaces, so the contrast is enough. */
 .dark {
   --color-brand: color-mix(in oklab, var(--akzent, #0054a3) 55%, white);
   --color-brand-foreground: oklch(0.141 0.005 285.823);
@@ -168,7 +168,7 @@
   }
 }
 
-/* Hülle: Seitenleiste, Kopfleiste, Schublade auf schmalen Anzeigen. */
+/* Shell: sidebar, top bar, drawer on narrow screens. */
 .app-sidebar {
   background: color-mix(in srgb, var(--sidebar) 88%, transparent);
   -webkit-backdrop-filter: blur(22px) saturate(1.15);
@@ -448,8 +448,8 @@
   }
 }
 
-/* Platzhalter beim Laden (Laden.svelte): fliegen dezent ein, die Balken pulsieren leise und etwas versetzt.
-   Bei „Bewegung reduzieren“ steht alles still (Regel unten). */
+/* Placeholders while loading (Laden.svelte): fade in discreetly, the bars pulse softly and slightly offset.
+   With "reduce motion" everything stands still (rule below). */
 @keyframes platz-ein {
   from {
     opacity: 0;
@@ -460,8 +460,8 @@
     transform: none;
   }
 }
-/* Die Füllung wechselt zwischen zwei Graustufen (7 % und 17 % der Textfarbe). Über die Deckkraft wäre der Unterschied
-   auf dem hellen Grund nur etwa 10 von 255 Stufen und kaum zu sehen. */
+/* The fill alternates between two shades of grey (7 % and 17 % of the text colour). Through opacity the difference
+   on the light background would be only about 10 of 255 steps and hardly visible. */
 @keyframes platz-puls {
   0%,
   100% {
@@ -474,8 +474,8 @@
 .platz-ein {
   animation: platz-ein 0.3s ease-out both;
 }
-/* Der fertige Inhalt blendet kurz ein (nur Deckkraft, keine Bewegung, keine Größenänderung), damit der Wechsel vom
-   Platzhalter nicht hart ist. */
+/* The finished content fades in briefly (opacity only, no movement, no size change), so the change from the
+   placeholder is not abrupt. */
 @keyframes inhalt-ein {
   from {
     opacity: 0.3;
@@ -491,8 +491,8 @@
 .platz-puls {
   animation: platz-puls 2.4s ease-in-out infinite;
 }
-/* Platzhalter, die aus dem echten Aufbau bestehen (Laden.svelte mit Inhalt): Beschriftungen bleiben stehen, Werte
-   (`laden-wert`) und Knöpfe werden zu Balken in Textgröße. So brechen Zeilen bei jeder Breite wie im fertigen Inhalt um. */
+/* Placeholders made of the real structure (Laden.svelte with content): labels stay, values
+   (`laden-wert`) and buttons become bars in text size. So lines wrap at every width as in the finished content. */
 .laden-text .laden-wert {
   border-radius: 0.25rem;
   /* Resting fill: stays visible when the pulse is off (reduced motion, screenshots without animations). */
@@ -591,7 +591,7 @@ html[data-slide='back']::view-transition-new(page) {
   }
 }
 
-/* Native Auswahlfelder im Stil der Eingabefelder. */
+/* Native select fields in the style of the input fields. */
 .feld-auswahl,
 .field-select {
   appearance: none;

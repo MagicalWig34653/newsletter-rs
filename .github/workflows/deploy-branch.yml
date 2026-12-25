@@ -1,5 +1,5 @@
-# Hält den quellfreien Branch `deploy` (nur Betriebsdateien) mit main synchron: ein Commit je Änderung, kein Force-Push.
-# Der Server checkt `deploy` aus; .env liegt dort im Projektordner (Wurzel) und ist ignoriert. Deployt nichts.
+# Keeps the source-free branch `deploy` (operating files only) in sync with main: one commit per change, no force push.
+# The server checks out `deploy`; .env lives there in the project folder (root) and is ignored. Deploys nothing.
 name: Deploy branch
 on:
   # Per release a script state (tag deploy-<Version>) for the stable channel: image.yml calls this once the image of the
@@ -25,7 +25,7 @@ on:
       - ".github/workflows/deploy-branch.yml"
 permissions:
   contents: write
-# Ein neuer Lauf überträgt den ganzen Stand von main, ein älterer laufender ist damit überflüssig.
+# A new run transfers the whole state of main, so an older run still in progress is obsolete.
 concurrency:
   group: deploy-branch-${{ github.ref_type }}
   cancel-in-progress: true
@@ -43,16 +43,16 @@ jobs:
           else
             git init --quiet -b deploy ../deploy && git -C ../deploy remote add origin "$url"
           fi
-          # Dateiliste: deploy/branch/export.sh (dieselbe nutzt scripts/test-deploy-skripte.sh).
+          # File list: deploy/branch/export.sh (scripts/test-deploy-skripte.sh uses the same one).
           find ../deploy -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           deploy/branch/export.sh ../deploy
           cd ../deploy
-          # Name im deploy-Checkout setzen (der Commit entsteht hier, nicht im Quell-Checkout).
+          # Set the name in the deploy checkout (the commit is created here, not in the source checkout).
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            # Release: Commit neben dem Branch, nur unter dem Tag erreichbar; der Branch deploy folgt weiter main.
+            # Release: commit beside the branch, reachable only via the tag; the branch deploy keeps following main.
             version="deploy-${GITHUB_REF_NAME#v}"
             git diff --cached --quiet || git commit --quiet -m "deploy: Release ${GITHUB_REF_NAME}"
             git tag "$version"

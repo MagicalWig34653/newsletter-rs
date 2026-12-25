@@ -109,9 +109,10 @@
   });
 
   const kachel = 'rounded-xl border bg-card p-4 sm:p-5';
-  // Mit und ohne Versand gleich hoch (mindestens so hoch wie die gefüllte Karte, auch mit den breiteren Schriften der CI), damit die Zeile darunter nicht springt.
+  // Equally tall with and without a send (at least as tall as the filled card, also with the wider fonts of the CI),
+  // so the row below does not jump.
   const versandHoehe = 'min-h-[16rem] sm:min-h-[12.25rem]';
-  // Beispielwerte für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text.
+  // Sample values for the placeholder (Laden.svelte): only the length counts, they never appear as text.
   const BEISPIEL: Daten = {
     angemeldet: 1234,
     unbestaetigt: 1234,
@@ -183,7 +184,7 @@
 {/snippet}
 
 {#snippet inhalt(d: Daten, mailServerMissing = false, loadingCharts = false)}
-  <!-- Noch gar keine Empfänger: die Nullen treten zurück, der nächste Schritt steht darunter. -->
+  <!-- No recipients at all yet: the zeros step back, the next step is stated below. -->
   {@const zahlfarbe = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0 ? 'text-muted-foreground' : ''}
   <h2 class="sr-only">Auf einen Blick</h2>
   <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">

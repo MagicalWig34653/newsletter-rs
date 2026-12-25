@@ -1,13 +1,13 @@
 <script lang="ts">
-  // Gemeinsame Rückfrage vor jeder Mail, die eine Aktion der Verwaltung auslöst (Server: 428 „mail_bestaetigung“,
-  // siehe api.svelte.ts). Sie nennt immer, an wen und was verschickt wird; „Zurück“ lässt alle Eingaben stehen.
+  // Shared question before every mail that an action of the administration triggers (server: 428 „mail_bestaetigung“,
+  // see api.svelte.ts). It always says to whom and what is sent; „Zurück“ leaves all input as it is.
   import { Mail } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { mailfrage } from './api.svelte';
 
   const m = $derived(mailfrage.angaben);
-  // Ein Doppelklick auf den Knopf zählt einmal (der Server fängt das zusätzlich ab).
+  // A double click on the button counts once (the server also catches this).
   let abgeschickt = false;
 
   function senden() {

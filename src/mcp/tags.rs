@@ -1,5 +1,5 @@
-//! Werkzeuge zu Tags und Interessentenliste (Konzept Interessentenliste §8). Zusätzlich zum Recht des
-//! Assistenten braucht jedes dasselbe Recht wie in der Verwaltung.
+//! Tools for tags and prospect list (concept Interessentenliste §8). In addition to the assistant's right, each needs
+//! the same right as in the administration.
 
 use super::{Ergebnis, Server, text};
 use crate::assignments::{Actor, Confirmation, Reason, Target};
@@ -17,7 +17,7 @@ const KEIN_RECHT: &str = "Dafür fehlt dir das Recht.";
 const REASON_MISSING: &str = "Der Grund fehlt: Will die Person den Newsletter nicht mehr (reason: unwanted), \
                               oder wurde er falsch zugeordnet (reason: wrong)?";
 
-/// Der Umfang, in dem die Person beides darf: das Recht des Assistenten und das der Verwaltung.
+/// The scope in which the person may do both: the assistant's right and that of the administration.
 pub(super) fn umfang(z: &Access, assistent: &str, recht: &str) -> Result<Scope, String> {
     if z.has(assistent) && z.has(recht) {
         Ok(z.scope(assistent).intersect(&z.scope(recht)))
@@ -102,7 +102,7 @@ impl Server {
         }
     }
 
-    /// Der Tag zum Argument `tag` (Kennung oder Name) mit der Zahl der Personen im Umfang.
+    /// The tag for the argument `tag` (identifier or name) with the number of people in scope.
     pub(super) async fn tag_wahl(&self, a: &Value, u: &Scope) -> Result<Tag, String> {
         let gesucht = self
             .store

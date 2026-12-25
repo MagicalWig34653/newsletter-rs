@@ -10,7 +10,7 @@
 </script>
 
 <script lang="ts">
-  // „Mein Konto“: Passwort, zweite Stufe und gemerkte Geräte.
+  // „Mein Konto“: password, second factor and remembered devices.
   import { Monitor, Smartphone } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -22,7 +22,7 @@
   import NeuesPasswort from '../NeuesPasswort.svelte';
 
   type Meldetext = { art: 'ok' | 'fehler'; text: string };
-  // `passkeys`: die Zahl aus der Passkey-Liste daneben; ändert sie sich, wird neu geladen.
+  // `passkeys`: the number from the passkey list next to it; if it changes, reload.
   let { passkeys, stand = $bindable(null), geaendert }: { passkeys: number; stand?: Anmeldestand | null; geaendert: () => void } = $props();
 
   let ladeFehler = $state<string | null>(null);
@@ -56,7 +56,7 @@
     laden();
   });
 
-  /** Eine Änderung am eigenen Zugang; meldet das Ergebnis und lädt neu. */
+  /** A change to one's own access; reports the result and reloads. */
   async function aendern(pfad: string, inhalt?: unknown) {
     if (laeuft) return null;
     laeuft = true;

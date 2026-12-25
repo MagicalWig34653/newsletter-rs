@@ -1,18 +1,16 @@
-//! Passkeys (WebAuthn) für die Verwalter-Oberfläche und die OAuth-Anmeldung des Remote-MCP.
+//! Passkeys (WebAuthn) for the administration UI and the OAuth sign-in of the remote MCP.
 //!
-//! Bauart wie thermoctl (`thermoctl/domain/passkey.py`): wiederauffindbare Passkeys (`residentKey:
-//! required`), Benutzerprüfung am Gerät ist Pflicht (`userVerification: required`), jede Challenge liegt
-//! in der Datenbank, gilt 5 Minuten und lässt sich genau einmal einlösen. Ein zurückfallender Zähler
-//! (geklonter Schlüssel) wird abgelehnt. Nach außen sieht jede gescheiterte Anmeldung gleich aus; der
-//! Grund steht nur im Log.
+//! Built like thermoctl (`thermoctl/domain/passkey.py`): discoverable passkeys (`residentKey: required`), user
+//! verification on the device is mandatory (`userVerification: required`), every challenge is stored in the database,
+//! is valid for 5 minutes and can be redeemed exactly once. A counter going backwards (cloned key) is rejected. To the
+//! outside every failed sign-in looks the same; the reason is only in the log.
 //!
-//! Geprüft wird selbst statt mit `webauthn-rs`, weil dieses OpenSSL braucht und der Image-Build für
-//! amd64 und arm64 ohne Emulation quer übersetzt. Unterstützt wird ES256 (P-256), das alle gängigen
-//! Plattform-Authenticatoren und Sicherheitsschlüssel können. Attestierung wird nicht verlangt
-//! (`attestation: none`), wie bei Passkeys üblich.
+//! Verification is done here instead of with `webauthn-rs`, because that needs OpenSSL and the image build
+//! cross-compiles for amd64 and arm64 without emulation. Supported is ES256 (P-256), which all common platform
+//! authenticators and security keys can do. Attestation is not required (`attestation: none`), as usual with passkeys.
 //!
-//! RP-ID und Origin müssen zur öffentlichen Adresse passen: Standard ist der Host und Ursprung von
-//! `NEWSLETTER_PUBLIC_URL`, abweichend `NEWSLETTER_PASSKEY_RP_ID` und `NEWSLETTER_PASSKEY_ORIGIN`.
+//! RP ID and origin must match the public address: the default is host and origin of `NEWSLETTER_PUBLIC_URL`, to
+//! deviate `NEWSLETTER_PASSKEY_RP_ID` and `NEWSLETTER_PASSKEY_ORIGIN`.
 
 use crate::store::{Store, StoreError, millis};
 use base64::Engine;
@@ -21,27 +19,27 @@ use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-/// Gültigkeit einer Challenge.
+/// Validity of a challenge.
 pub fn challenge_ttl() -> Duration {
     Duration::minutes(5)
 }
 
-/// Höchstlänge des Namens eines Passkeys.
+/// Maximum length of a passkey's name.
 pub const NAME_MAX: usize = 64;
 
-/// Relying Party: wofür die Passkeys gelten.
+/// Relying party: what the passkeys are valid for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rp {
-    /// Domain, an die die Passkeys gebunden sind (ohne Schema und Port).
+    /// Domain the passkeys are bound to (without scheme and port).
     pub id: String,
-    /// Ursprung, den der Browser in `clientDataJSON` meldet, z. B. `https://news.example.test`.
+    /// Origin the browser reports in `clientDataJSON`, e.g. `https://news.example.test`.
     pub origin: String,
-    /// Anzeigename im Dialog des Geräts.
+    /// Display name in the device's dialog.
     pub name: String,
 }
 
 impl Rp {
-    /// Aus der öffentlichen Adresse; `rp_id` und `origin` überschreiben (leer = Standard).
+    /// From the public address; `rp_id` and `origin` override (empty = default).
     pub fn neu(
         public_url: &str,
         rp_id: Option<&str>,
@@ -87,9 +85,9 @@ impl Rp {
     }
 }
 
-/// Zeile aus `passkey_challenges`: id, Zweck, Benutzer, Link, Ablauf.
+/// Row from `passkey_challenges`: id, purpose, user, link, expiry.
 type ChallengeZeile = (u64, String, Option<u64>, Option<u64>, NaiveDateTime);
-/// Passkey mit Benutzer: id, Benutzer, Schlüssel, Zähler, gesperrt seit, WebAuthn-Handle.
+/// Passkey with user: id, user, key, counter, blocked since, WebAuthn handle.
 type PasskeyZeile = (
     u64,
     u64,
@@ -99,7 +97,7 @@ type PasskeyZeile = (
     Option<String>,
 );
 
-/// Fehler einer Zeremonie. `Abgelehnt` trägt den Grund nur fürs Log.
+/// Error of a ceremony. `Abgelehnt` carries the reason only for the log.
 #[derive(Debug)]
 pub enum Fehler {
     Abgelehnt(String),
@@ -142,12 +140,12 @@ fn b64(v: &Value, feld: &str) -> Result<Vec<u8>, Fehler> {
 
 // ------------------------------------------------------------------------------------- Challenges
 
-/// Zweck einer Challenge; eine Challenge gilt nur für ihren Zweck.
+/// Purpose of a challenge; a challenge is only valid for its purpose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Zweck {
     Anmelden,
     Registrieren,
-    /// Erneute Bestätigung vor einer sensiblen Änderung (an die Person gebunden).
+    /// Renewed confirmation before a sensitive change (bound to the person).
     Bestaetigen,
 }
 
@@ -169,7 +167,7 @@ async fn challenge_merken(
     now: DateTime<Utc>,
 ) -> Result<String, StoreError> {
     let bytes: [u8; 32] = rand::random();
-    // Abgelaufene nebenbei entfernen: sie sind wertlos, sammeln sich aber an.
+    // Remove expired ones on the side: they are worthless but pile up.
     sqlx::query("DELETE FROM passkey_challenges WHERE expires_at < ? LIMIT 200")
         .bind(millis(now))
         .execute(st.pool())
@@ -187,7 +185,7 @@ async fn challenge_merken(
     Ok(B64.encode(bytes))
 }
 
-/// Löst die Challenge genau einmal ein; liefert `(user_id, link_id)`, mit denen sie ausgestellt wurde.
+/// Redeems the challenge exactly once; returns `(user_id, link_id)` it was issued with.
 async fn challenge_einloesen(
     st: &Store,
     zweck: Zweck,
@@ -219,16 +217,16 @@ async fn challenge_einloesen(
     Ok((uid, lid))
 }
 
-// ------------------------------------------------------------------------------------- Prüfungen
+// ------------------------------------------------------------------------------------- Checks
 
-/// Challenge aus `clientDataJSON`, noch ungeprüft.
+/// Challenge from `clientDataJSON`, not yet checked.
 fn challenge_aus(roh: &[u8]) -> Result<Vec<u8>, Fehler> {
     let cd: Value = serde_json::from_slice(roh)
         .map_err(|_| Fehler::Abgelehnt("clientDataJSON unlesbar".into()))?;
     b64(&cd, "challenge")
 }
 
-/// Prüft `clientDataJSON`: Typ, Ursprung, kein fremder Rahmen; liefert die Challenge.
+/// Checks `clientDataJSON`: type, origin, no foreign frame; returns the challenge.
 fn client_data(rp: &Rp, roh: &[u8], typ: &str) -> Result<Vec<u8>, Fehler> {
     let cd: Value = serde_json::from_slice(roh)
         .map_err(|_| Fehler::Abgelehnt("clientDataJSON unlesbar".into()))?;
@@ -249,10 +247,10 @@ const UP: u8 = 0x01;
 const UV: u8 = 0x04;
 const AT: u8 = 0x40;
 
-/// Geprüfte Authenticator-Daten.
+/// Checked authenticator data.
 struct AuthData {
     zaehler: u32,
-    /// Bei der Registrierung: Credential-ID und öffentlicher Schlüssel (SEC1, unkomprimiert).
+    /// On registration: credential ID and public key (SEC1, uncompressed).
     neu: Option<(Vec<u8>, Vec<u8>)>,
 }
 
@@ -290,7 +288,7 @@ fn auth_data(rp: &Rp, d: &[u8]) -> Result<AuthData, Fehler> {
     Ok(AuthData { zaehler, neu })
 }
 
-/// COSE-Schlüssel (EC2, P-256, ES256) als SEC1-Punkt `04 || x || y`.
+/// COSE key (EC2, P-256, ES256) as SEC1 point `04 || x || y`.
 fn cose_es256(k: &ciborium::Value) -> Result<Vec<u8>, Fehler> {
     let map = k
         .as_map()
@@ -336,9 +334,9 @@ fn signatur_passt(public_key: &[u8], daten: &[u8], client_data: &[u8], sig: &[u8
     vk.verify(&msg, &sig).is_ok()
 }
 
-// ------------------------------------------------------------------------------------- Anmeldung
+// ------------------------------------------------------------------------------------- Sign-in
 
-/// Argumente für `navigator.credentials.get()` (JSON-Form, Binärfelder base64url).
+/// Arguments for `navigator.credentials.get()` (JSON form, binary fields base64url).
 pub async fn anmeldung_beginnen(
     st: &Store,
     rp: &Rp,
@@ -354,8 +352,8 @@ pub async fn anmeldung_beginnen(
     }))
 }
 
-/// Prüft die Antwort des Geräts (JSON-Form wie `PublicKeyCredential.toJSON()`); liefert die Benutzer-ID.
-/// Gesperrte Benutzer werden abgelehnt.
+/// Checks the device's answer (JSON form like `PublicKeyCredential.toJSON()`); returns the user ID.
+/// Blocked users are rejected.
 pub async fn anmeldung_pruefen(
     st: &Store,
     rp: &Rp,
@@ -365,7 +363,7 @@ pub async fn anmeldung_pruefen(
     pruefen(st, rp, Zweck::Anmelden, None, cred, now).await
 }
 
-/// Wie [`anmeldung_beginnen`], aber nur mit den Passkeys der angemeldeten Person.
+/// Like [`anmeldung_beginnen`], but only with the passkeys of the signed-in person.
 pub async fn bestaetigung_beginnen(
     st: &Store,
     rp: &Rp,
@@ -389,7 +387,7 @@ pub async fn bestaetigung_beginnen(
     }))
 }
 
-/// Prüft die erneute Bestätigung: Challenge und Passkey müssen zu `user_id` gehören.
+/// Checks the renewed confirmation: challenge and passkey must belong to `user_id`.
 pub async fn bestaetigung_pruefen(
     st: &Store,
     rp: &Rp,
@@ -402,7 +400,7 @@ pub async fn bestaetigung_pruefen(
         .map(|_| ())
 }
 
-/// Wem der Passkey gehört, den das Gerät vorgezeigt hat (für die Sperre je Konto). Ungeprüft.
+/// Who owns the passkey the device presented (for the lockout per account). Unverified.
 pub async fn besitzer(st: &Store, cred: &Value) -> Result<Option<u64>, StoreError> {
     let Ok(raw) = b64(cred, "rawId").or_else(|_| b64(cred, "id")) else {
         return Ok(None);
@@ -415,7 +413,7 @@ pub async fn besitzer(st: &Store, cred: &Value) -> Result<Option<u64>, StoreErro
     )
 }
 
-/// `nur`: Challenge und Passkey müssen zu dieser Person gehören (`None`: Anmeldung, jede aktive Person).
+/// `nur`: challenge and passkey must belong to this person (`None`: sign-in, any active person).
 async fn pruefen(
     st: &Store,
     rp: &Rp,
@@ -428,7 +426,7 @@ async fn pruefen(
         .get("response")
         .ok_or_else(|| Fehler::Abgelehnt("response fehlt".into()))?;
     let cd_roh = b64(r, "clientDataJSON")?;
-    // Die Challenge wird in jedem Fall verbraucht, auch wenn die weitere Prüfung scheitert.
+    // The challenge is consumed in any case, even if the further check fails.
     let eingeloest = challenge_einloesen(st, zweck, &challenge_aus(&cd_roh)?, now).await;
     client_data(rp, &cd_roh, "webauthn.get")?;
     if eingeloest?.0 != nur {
@@ -479,9 +477,9 @@ async fn pruefen(
     Ok(uid)
 }
 
-// ------------------------------------------------------------------------------------- Registrierung
+// ------------------------------------------------------------------------------------- Registration
 
-/// Benutzerkennung für WebAuthn (zufällig, verrät keine ID); wird beim ersten Bedarf angelegt.
+/// User identifier for WebAuthn (random, reveals no ID); created when first needed.
 async fn handle(st: &Store, user_id: u64) -> Result<String, StoreError> {
     let h: Option<Option<String>> =
         sqlx::query_scalar("SELECT webauthn_handle FROM users WHERE id = ?")
@@ -510,8 +508,8 @@ async fn handle(st: &Store, user_id: u64) -> Result<String, StoreError> {
     }
 }
 
-/// Argumente für `navigator.credentials.create()`. `link_id` bindet die Challenge an einen
-/// Einrichtungslink (sonst an eine Sitzung des Benutzers).
+/// Arguments for `navigator.credentials.create()`. `link_id` binds the challenge to a setup link (otherwise to a
+/// session of the user).
 pub async fn registrierung_beginnen(
     st: &Store,
     rp: &Rp,
@@ -550,7 +548,7 @@ pub async fn registrierung_beginnen(
     }))
 }
 
-/// Geprüfter, noch nicht gespeicherter Passkey.
+/// Checked passkey that is not stored yet.
 #[derive(Debug, Clone)]
 pub struct Neu {
     pub user_id: u64,
@@ -559,7 +557,7 @@ pub struct Neu {
     pub zaehler: u32,
 }
 
-/// Prüft die Antwort auf `create()` gegen eine Challenge für genau diesen Benutzer und Link.
+/// Checks the answer to `create()` against a challenge for exactly this user and link.
 pub async fn registrierung_pruefen(
     st: &Store,
     rp: &Rp,
@@ -617,7 +615,7 @@ fn name_pruefen(name: &str) -> Result<String, StoreError> {
     Ok(n.to_string())
 }
 
-/// Speichert einen geprüften Passkey in einer laufenden Transaktion; liefert seine ID.
+/// Stores a checked passkey within a running transaction; returns its ID.
 pub async fn speichern(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     neu: &Neu,
@@ -657,7 +655,7 @@ pub async fn speichern(
     Ok(r.last_insert_id())
 }
 
-/// Weiterer Passkey für einen angemeldeten Benutzer.
+/// Additional passkey for a signed-in user.
 pub async fn hinzufuegen(
     st: &Store,
     neu: &Neu,
@@ -670,7 +668,7 @@ pub async fn hinzufuegen(
     Ok(id)
 }
 
-/// Ein Passkey in der Kontoansicht.
+/// A passkey in the account view.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Eintrag {
     pub id: u64,
@@ -679,7 +677,7 @@ pub struct Eintrag {
     pub zuletzt: Option<NaiveDateTime>,
 }
 
-/// Passkeys eines Benutzers, älteste zuerst.
+/// Passkeys of a user, oldest first.
 pub async fn liste(st: &Store, user_id: u64) -> Result<Vec<Eintrag>, StoreError> {
     let rows: Vec<(u64, String, NaiveDateTime, Option<NaiveDateTime>)> = sqlx::query_as(
         "SELECT id, name, created_at, last_used_at FROM passkeys WHERE user_id = ? ORDER BY id",
@@ -698,7 +696,7 @@ pub async fn liste(st: &Store, user_id: u64) -> Result<Vec<Eintrag>, StoreError>
         .collect())
 }
 
-/// Benennt einen eigenen Passkey um.
+/// Renames one of one's own passkeys.
 pub async fn umbenennen(
     st: &Store,
     user_id: u64,
@@ -736,10 +734,10 @@ pub async fn umbenennen(
     .await
 }
 
-/// Text, wenn jemand seinen letzten Passkey entfernen will.
+/// Text when someone wants to remove their last passkey.
 pub const LETZTER: &str = "Das ist Ihr letzter Passkey. Legen Sie erst einen weiteren an oder setzen Sie ein Passwort, sonst können Sie sich nicht mehr anmelden.";
 
-/// Entfernt einen eigenen Passkey; der letzte bleibt.
+/// Removes one of one's own passkeys; the last one stays.
 pub async fn entfernen(
     st: &Store,
     user_id: u64,
@@ -755,7 +753,7 @@ pub async fn entfernen(
     if !ids.contains(&id) {
         return Err(StoreError::NotFound);
     }
-    // Ohne weiteren Passkey bleibt nur das Passwort (mit Rechten über alle Kunden: samt zweiter Stufe).
+    // Without another passkey only the password remains (with rights over all customers: with the second factor).
     let passwort: bool = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM users WHERE id = ? AND passwort_hash IS NOT NULL \
          AND (superadmin = 0 OR totp_seit IS NOT NULL)",
@@ -787,9 +785,9 @@ pub async fn entfernen(
     Ok(())
 }
 
-/// Virtueller Authenticator in Software für Tests (wie `testdb` nur mit dem Feature `testhilfen`, das die
-/// Tests einschalten). Er antwortet wie ein echtes Gerät auf `create()` und `get()`: ES256,
-/// Benutzer anwesend und geprüft, Zähler zählt hoch. Nur für Tests; kein Produktionspfad ruft ihn auf.
+/// Virtual authenticator in software for tests (like `testdb` only with the feature `testhilfen`, which the tests
+/// enable). It answers `create()` and `get()` like a real device: ES256, user present and verified, counter increments.
+/// For tests only; no production path calls it.
 #[cfg(any(test, feature = "testhilfen"))]
 pub mod testgeraet {
     use super::{B64, Value, json};
@@ -797,7 +795,7 @@ pub mod testgeraet {
     use p256::ecdsa::SigningKey;
     use sha2::{Digest, Sha256};
 
-    /// Ein gespeicherter Schlüssel des Geräts.
+    /// A stored key of the device.
     pub struct Schluessel {
         pub credential_id: Vec<u8>,
         pub user_handle: Vec<u8>,
@@ -805,7 +803,7 @@ pub mod testgeraet {
         key: SigningKey,
     }
 
-    /// Ein Gerät mit beliebig vielen Passkeys für einen Ursprung.
+    /// A device with any number of passkeys for one origin.
     pub struct Geraet {
         pub origin: String,
         pub schluessel: Vec<Schluessel>,
@@ -842,7 +840,7 @@ pub mod testgeraet {
             .unwrap_or_default()
         }
 
-        /// Antwort auf `navigator.credentials.create()` mit den Optionen des Servers.
+        /// Answer to `navigator.credentials.create()` with the server's options.
         pub fn erzeugen(&mut self, o: &Value) -> Value {
             let key = neuer_key();
             let id: [u8; 16] = rand::random();
@@ -884,7 +882,7 @@ pub mod testgeraet {
             })
         }
 
-        /// Antwort auf `navigator.credentials.get()` mit dem Schlüssel Nummer `nr` (älteste zuerst).
+        /// Answer to `navigator.credentials.get()` with key number `nr` (oldest first).
         pub fn holen_mit(&mut self, nr: usize, o: &Value) -> Value {
             use p256::ecdsa::signature::Signer;
             let cd = self.client_data("webauthn.get", feld(o, "challenge"));
@@ -909,15 +907,15 @@ pub mod testgeraet {
             })
         }
 
-        /// Antwort auf `get()` mit dem zuletzt angelegten Schlüssel.
+        /// Answer to `get()` with the most recently created key.
         pub fn holen(&mut self, o: &Value) -> Value {
             let nr = self.schluessel.len().saturating_sub(1);
             self.holen_mit(nr, o)
         }
     }
 
-    /// Legt einen Benutzer an und richtet über seinen Einrichtungslink einen Passkey auf einem neuen
-    /// Gerät ein, genau wie die Oberfläche (`benutzer::anlegen`, `registrierung_*`, `benutzer::einrichten`).
+    /// Creates a user and sets up a passkey on a new device via their setup link, exactly like the UI
+    /// (`benutzer::anlegen`, `registrierung_*`, `benutzer::einrichten`).
     pub async fn person(
         st: &crate::store::Store,
         rp: &super::Rp,
@@ -943,7 +941,7 @@ pub mod testgeraet {
         (id, g)
     }
 
-    /// Registriert über einen Einrichtungslink einen weiteren Passkey auf `g`.
+    /// Registers another passkey on `g` via a setup link.
     pub async fn einrichten(
         st: &crate::store::Store,
         rp: &super::Rp,
@@ -966,7 +964,7 @@ pub mod testgeraet {
             .expect("eingerichtet")
     }
 
-    /// Meldet sich mit dem zuletzt angelegten Passkey von `g` an.
+    /// Signs in with the most recently created passkey of `g`.
     pub async fn anmelden(
         st: &crate::store::Store,
         rp: &super::Rp,
@@ -1016,7 +1014,7 @@ mod tests {
         ] {
             assert!(Rp::neu(url, id, o, "X").is_err(), "{url} {id:?} {o:?}");
         }
-        // Eigener Ursprung (z. B. hinter einem Proxy), RP-ID passend dazu.
+        // Own origin (e.g. behind a proxy), RP ID matching it.
         let rp = Rp::neu(
             "http://intern:8080",
             Some("example.test"),

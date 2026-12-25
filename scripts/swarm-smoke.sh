@@ -1,60 +1,62 @@
 #!/usr/bin/env bash
-# Smoke des Swarm-Stacks auf einem eigenen Wegwerf-Swarm (Docker in Docker, Container newsletter-rs-swarm-smoke):
-#   scripts/swarm-smoke.sh [ABBILD]        (Standard: newsletter-rs:abnahme, Plattform des Hosts)
-#   CONTAINER_PRAEFIX=newsletter-rs-…      eigene Container-Namen, wenn schon ein anderer Lauf läuft
+# Smoke of the swarm stack on its own throwaway swarm (Docker in Docker, container newsletter-rs-swarm-smoke):
+#   scripts/swarm-smoke.sh [IMAGE]         (default: newsletter-rs:abnahme, platform of the host)
+#   CONTAINER_PRAEFIX=newsletter-rs-…      own container names when another run is already going
 #   SMOKE_PART=install|upgrade             only steps 1–6b or only 7–8, each on its own swarm (the CI runs both side
 #                                          by side); empty: everything on one swarm
 #
-# Zwei Läufe: der Standardlauf (1–6) richtet nur mit den Pflichtangaben ein (--public-url, --db-host,
-# --db-password-file; --tag setzt allein das Abbild unter Test ein), der zweite Lauf (6b) mit den Sonderwerten.
-# Die Schritte 7 und 8 prüfen Bestand und zweiten Node.
+# Two runs: the standard run (1–6) sets up with the required values only (--public-url, --db-host,
+# --db-password-file; --tag only puts in the image under test), the second run (6b) with the special values.
+# Steps 7 and 8 check an existing installation and a second node.
 #
-# Der Projektordner wird wie ein Checkout des Branches deploy aufgebaut (deploy/branch/export.sh), dann laufen
-# setup.sh, settings.sh und update.sh genau wie auf dem Server, nur mit DOCKER_HOST auf den Wegwerf-Swarm:
-#   1. setup.sh --dry-run: zeigt alles, ändert nichts (keine .env, keine Secrets, kein Stack)
-#   2. Erstinstallation nur mit Pflichtangaben auf einem Swarm ohne weitere Netze: .env (0600, außer den Pflichtangaben
-#      wie die Vorlage), Secrets (DB-Passwort und Schlüssel der Mailserver-Passwörter, nur als Secret), Migrationsjob, Stack, erster
-#      Verwalter wie von setup.sh genannt mit admin.sh (Einrichtungslink); kein Netz außer dem eigenen
-#   3. Mailserver Mailpit eintragen (sonst in der Verwaltung), dann wie der TLS-Proxy des Servers über den
-#      veröffentlichten Port 38090: Anmeldung bis zur Bestätigungs-Mail in
-#      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Netz ingress gilt ohne Eintrag)
-#   4. settings.sh --set (ein Wert des Programms), update.sh --redeploy: neue Werte kommen an; fremde Deploy-Sperre
-#      und unerreichbarer Docker: beide Skripte brechen ab, .env unverändert
-#   5. Update --tag sha-bbbbbbb (rollierend, start-first, vorher die eingebaute Sicherung), danach --rollback zurück auf
-#      sha-aaaaaaa; 5b. backup-db.sh, eine Zeile ändern, restore-db.sh (auch in restore_probe): der alte Stand ist da
-#   6. healthcheck.sh, admin.sh und Browser-E2E (erste Person über den Link aus Schritt 2, Einladung per Mail in Mailpit
-#      bis zur ersten Anmeldung der eingeladenen Person, Sperre, Test-Mail an chef@example.test)
-#   6b. Zweiter Lauf, neue Erstinstallation mit Sonderwerten: --port, --replicas,
-#      --backup-command (läuft vor Installation und Update), --admin-email/--admin-name
-#   6c. Schlüsselwechsel (gleich nach dem Browser-E2E, denn der legt verschlüsselte Geheimnisse an): settings.sh --rotate,
-#      --redeploy (App verschlüsselt neu), Update und Rückweg danach
+# The project folder is built like a checkout of the branch deploy (deploy/branch/export.sh), then setup.sh,
+# settings.sh and update.sh run exactly as on the server, only with DOCKER_HOST pointing at the throwaway swarm:
+#   1. setup.sh --dry-run: shows everything, changes nothing (no .env, no secrets, no stack)
+#   2. First installation with required values only on a swarm without further networks: .env (0600, apart from the
+#      required values like the template), secrets (DB password and key of the mail server passwords, only as secret),
+#      migration job, stack, first administrator with admin.sh as named by setup.sh (setup link); no network but its own
+#   3. Enter the mail server Mailpit (otherwise done in the administration), then like the server's TLS proxy through
+#   the
+#      published port 38090: signup through to the confirmation mail in Mailpit (never real addresses), the stored
+#      reader IP comes from X-Forwarded-For (network ingress counts without an entry)
+#   4. settings.sh --set (a value of the program), update.sh --redeploy: new values arrive; foreign deploy lock
+#      and unreachable Docker: both scripts abort, .env unchanged
+#   5. Update --tag sha-bbbbbbb (rolling, start-first, built-in backup before), then --rollback back to
+#      sha-aaaaaaa; 5b. backup-db.sh, change a row, restore-db.sh (also into restore_probe): the old state is there
+#   6. healthcheck.sh, admin.sh and browser E2E (first person via the link from step 2, invitation by mail in Mailpit
+#      through to the invited person's first sign-in, lockout, test mail to chef@example.test)
+#   6b. Second run, new first installation with special values: --port, --replicas,
+#      --backup-command (runs before installation and update), --admin-email/--admin-name
+#   6c. Key change (right after the browser E2E, which creates encrypted secrets): settings.sh --rotate,
+#      --redeploy (app re-encrypts), update and way back afterwards
 #   6a. daily-backup.sh on the manager, a real cron daemon creates a backup, healthcheck.sh --setup sees it
-#   7. Bestand v0.12.0 (ältester unterstützter Stand): Einrichtung mit den Skripten und dem veröffentlichten Abbild von
-#      ALT_REF, dann update.sh von heute; alte Zeilen der .env (Versandbericht, Prüfadressen, Proxy-Netz) werden nicht mehr
-#      gelesen, settings.sh --check nennt sie, --cleanup räumt sie weg; Rückweg auf das alte Abbild, wieder vor, Datenbank
-#      per settings.sh ändern (falsches und richtiges Passwort)
-#   8. Zweiter Node: bevorzugter Node = eigener Dienst app-bevorzugt mit eigenem Port 38091 nur dort, allgemeiner Dienst
-#      app (Port 38090) auf dem anderen Node; healthcheck.sh prüft beide; admin.sh auf einem Manager ohne lokale App
-#      (Einmal-Dienst); Ausfall des Nodes: bevorzugter Port tot, allgemeiner antwortet (Ersatz); Rückkehr; Anzahl je
-#      Dienst einstellbar; Rückweg ohne Node: app-bevorzugt verschwindet
-# Keine Schalter, die Fehler umgehen.
-# Entfernt am Ende nur den eigenen Container samt Volumes. Mit SMOKE_LOG=DATEI zusätzlich als Beleg in eine Datei.
+#   7. Existing v0.12.0 (oldest supported state): setup with the scripts and the published image of
+#      ALT_REF, then today's update.sh; old lines in .env (sending report, test addresses, proxy network) are no longer
+#      read, settings.sh --check names them, --cleanup removes them; way back to the old image, forward again, change
+#      the
+#      database via settings.sh (wrong and right password)
+#   8. Second node: preferred node = own service app-bevorzugt with own port 38091 only there, general service
+#      app (port 38090) on the other node; healthcheck.sh checks both; admin.sh on a manager without a local app
+#      (one-off service); node failure: preferred port dead, general one answers (fallback); return; replica count per
+#      service adjustable; way back without a node: app-bevorzugt disappears
+# No switches that bypass errors.
+# At the end removes only its own container with volumes. With SMOKE_LOG=FILE also into a file as evidence.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ABBILD=${1:-newsletter-rs:abnahme}
 DIND_IMAGE=${DIND_IMAGE:-docker:29-dind}
-C=${CONTAINER_PRAEFIX:-newsletter-rs}-swarm-smoke # eigener Präfix: zwei Läufe stören sich nicht
+C=${CONTAINER_PRAEFIX:-newsletter-rs}-swarm-smoke # own prefix: two runs do not disturb each other
 REPO=ghcr.io/magicalwig34653/newsletter-rs
 TAG_A=sha-aaaaaaa
 TAG_B=sha-bbbbbbb
-ALT_REF=v0.12.0 # ältester unterstützter Stand; ältere Installationen gehen zuerst auf v0.16.0
-ALT_SHA=$(git rev-parse --short=7 "$ALT_REF^{commit}") # Tag des veröffentlichten Abbilds: sha-<kurz>
+ALT_REF=v0.12.0 # oldest supported state; older installations go to v0.16.0 first
+ALT_SHA=$(git rev-parse --short=7 "$ALT_REF^{commit}") # tag of the published image: sha-<short>
 HELFER=docker:29-cli
 STACK=newsletter
 ARCH=$(docker version --format '{{.Server.Arch}}')
-# Unter $HOME, nicht in $TMPDIR: der Wegwerf-Swarm bindet den Ordner ein, und Docker in einer VM (colima auf dem Mac)
-# sieht vom Host nur das Heimatverzeichnis.
+# Under $HOME, not in $TMPDIR: the throwaway swarm mounts the folder, and Docker in a VM (colima on the Mac)
+# only sees the home directory of the host.
 mkdir -p "$HOME/.cache"
 TMP=$(mktemp -d "$HOME/.cache/newsletter-rs-smoke.XXXXXX")
 
@@ -85,19 +87,19 @@ trap aufraeumen EXIT
 log "Swarm-Smoke, Abbild $ABBILD ($ARCH), Host $(uname -sm)"
 docker image inspect "$ABBILD" >/dev/null 2>&1 || fehler "Abbild $ABBILD fehlt (erst scripts/image-lokal.sh bauen)"
 
-# Wegwerf-Swarm: Docker-Daemon ohne TLS nur auf 127.0.0.1 des Hosts, Mailpit-Oberfläche ebenso.
+# Throwaway swarm: Docker daemon without TLS on the host's 127.0.0.1 only, the Mailpit UI too.
 aufraeumen
-# $TMP liegt im Wegwerf-Swarm unter demselben Pfad: die Sicherung bindet ihren Ordner in einen Einmal-Dienst ein.
-# Er muss vorher da sein (aufraeumen hat ihn eben entfernt), sonst legt Docker ihn auf Linux als root an.
+# $TMP is in the throwaway swarm under the same path: the backup mounts its folder into a one-off service.
+# It has to exist before (aufraeumen just removed it), otherwise Docker on Linux creates it as root.
 mkdir -m 700 "$TMP"
 docker run -d --privileged --name "$C" -e DOCKER_TLS_CERTDIR= -v "$TMP:$TMP" \
   -p 127.0.0.1::2375 -p 127.0.0.1::8025 -p 127.0.0.1::38090 -p 127.0.0.1::38091 -p 127.0.0.1::38092 "$DIND_IMAGE" >/dev/null
 DOCKER_PORT=$(docker port "$C" 2375/tcp | head -1)
 MAILPIT=http://$(docker port "$C" 8025/tcp | head -1)
-# Der Port des Newsletters im Wegwerf-Swarm (Standard NEWSLETTER_SWARM_PORT), so wie ihn der TLS-Proxy erreicht.
+# The newsletter's port in the throwaway swarm (default NEWSLETTER_SWARM_PORT), as the TLS proxy reaches it.
 APP=http://$(docker port "$C" 38090/tcp | head -1)
-APP_BEVORZUGT=http://$(docker port "$C" 38091/tcp | head -1) # Port des bevorzugten Dienstes (Schritt 8)
-APP_SONDER=http://$(docker port "$C" 38092/tcp | head -1)     # abweichender Port des zweiten Laufs (6b)
+APP_BEVORZUGT=http://$(docker port "$C" 38091/tcp | head -1) # port of the preferred service (step 8)
+APP_SONDER=http://$(docker port "$C" 38092/tcp | head -1)     # differing port of the second run (6b)
 for _ in $(seq 1 120); do DOCKER_HOST=tcp://$DOCKER_PORT docker info >/dev/null 2>&1 && break; sleep 0.5; done
 for bild in "$ABBILD" mariadb:11 mariadb:12.3 axllent/mailpit:latest "$HELFER" "$REPO:sha-$ALT_SHA"; do
   docker image inspect "$bild" >/dev/null 2>&1 || docker pull -q --platform "linux/$ARCH" "$bild" >/dev/null
@@ -111,7 +113,7 @@ KNOTEN=$(docker info --format '{{.Swarm.NodeAddr}}')
 INGRESS=$(docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}')
 NETZE_VORHER=$(docker network ls --format '{{.Name}}' | sort)
 log "Swarm bereit (Knoten $KNOTEN, Docker $(docker version --format '{{.Server.Version}}'))"
-# Gleiches Abbild unter zwei festen Tags: genug für Update und Rückweg.
+# Same image under two fixed tags: enough for update and way back.
 docker tag "$ABBILD" "$REPO:$TAG_A"
 docker tag "$ABBILD" "$REPO:$TAG_B"
 
@@ -125,8 +127,8 @@ for _ in $(seq 1 60); do curl -fs "$MAILPIT/api/v1/info" >/dev/null && break; sl
 curl -fs "$MAILPIT/api/v1/info" >/dev/null || fehler "Mailpit nicht erreichbar"
 log "Test-MariaDB und Mailpit laufen (eigener Stack newsletter-test)"
 
-# Projektordner wie auf dem Server: Checkout nur des Branches deploy, ohne Geschichte (update.sh prüft lokale Änderungen
-# nur in einem Checkout).
+# Project folder as on the server: checkout of the branch deploy only, without history (update.sh checks local changes
+# only in a checkout).
 ORIGIN=$TMP/deploy-origin
 P=$TMP/srv/newsletter
 deploy/branch/export.sh "$ORIGIN"
@@ -134,19 +136,20 @@ go() { git -C "$ORIGIN" -c user.name=smoke -c user.email=smoke@example.test "$@"
 git init -q -b deploy "$ORIGIN"
 go add -A && go commit -qm "deploy 1"
 git clone -q --depth 1 --single-branch -b deploy "file://$ORIGIN" "$P"
-PUB=http://localhost:${APP##*:} # so erreicht auch der Browser des E2E den Stack (WebAuthn bindet an den Namen localhost)
+PUB=http://localhost:${APP##*:} # this way the E2E browser reaches the stack too (WebAuthn binds to the name localhost)
 U=$P/deploy/swarm/update.sh
 S=$P/deploy/swarm/settings.sh
-# Passwort der Wegwerf-MariaDB aus scripts/swarm-smoke-dienste.yaml.
+# Password of the throwaway MariaDB from scripts/swarm-smoke-dienste.yaml.
 printf 'nur-smoke-test\n' >"$TMP/db-pw"
-# Standardlauf: nur die Pflichtangaben. --tag gehört zum Testaufbau (das Abbild unter Test statt des Builds hinter latest).
+# Standard run: the required values only. --tag belongs to the test setup (image under test, not the build behind
+# latest).
 SETUP=("$P/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
   --public-url "$PUB" --db-host "$KNOTEN" --db-password-file "$TMP/db-pw")
 
 DB_ID=$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)
 h() { curl -fsS "$@"; }
 sql() { docker exec -i "$DB_ID" mariadb -uroot -pnur-smoke-root -N "$@"; }
-stack_weg() { # Stack und seine Secrets weg, für die nächste Erstinstallation
+stack_weg() { # remove the stack and its secrets, for the next first installation
   docker stack rm "$STACK" >/dev/null
   for _ in $(seq 1 60); do [[ -z "$(docker network ls -q -f name="${STACK}_intern")" ]] && break; sleep 2; done
   docker secret ls --format '{{.Name}}' | { grep "^${STACK}_" || true; } | xargs -r docker secret rm >/dev/null # none on a fresh swarm
@@ -172,8 +175,8 @@ log "falsches Passwort: Abbruch, keine .env, keine Secrets"
 
 log "2. Erstinstallation $TAG_A (setup.sh --yes)"
 "${SETUP[@]}" | tee "$TMP/setup.out" || fehler "Erstinstallation scheitert"
-# Außer dem eigenen Netz des Stacks (dem des Test-Stacks und docker_gwbridge, das Docker beim ersten Dienst selbst
-# anlegt) entsteht keins; ein vorhandenes braucht es nicht.
+# Apart from the stack's own network (that of the test stack, and docker_gwbridge which Docker creates itself for the
+# first service) none is created; no existing one is needed.
 neu=$(comm -13 <(echo "$NETZE_VORHER") <(docker network ls --format '{{.Name}}' | sort) |
   grep -v -x -e "${STACK}_intern" -e newsletter-test_default -e docker_gwbridge || true)
 [[ -z "$neu" ]] || fehler "unerwartete Netze: $neu"
@@ -181,7 +184,7 @@ grep -q 'Anmeldung erfolgreich' "$TMP/setup.out" || fehler "setup.sh hat die Dat
 grep -qF "127.0.0.1:38090" "$TMP/setup.out" || fehler "setup.sh nennt das Ziel des TLS-Proxys nicht"
 [[ "$(stat -c %a "$P/.env" 2>/dev/null || stat -f %Lp "$P/.env")" == 600 ]] || fehler ".env nicht mit Modus 600 angelegt"
 grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env ohne NEWSLETTER_IMAGE_TAG=$TAG_A"
-# Standardweg: außer den Pflichtangaben (und dem Stand) steht in .env, was die Vorlage vorgibt.
+# Standard path: apart from the required values (and the state) .env holds what the template provides.
 abweichend=$(comm -13 <(grep -E '^[A-Z_]+=' "$P/.env.example" | sort) <(grep -E '^[A-Z_]+=' "$P/.env" | sort) | cut -d= -f1 | tr '\n' ' ')
 [[ "$abweichend" == "DB_HOST DB_PASSWORD_SECRET NEWSLETTER_IMAGE_TAG NEWSLETTER_IMAGE_TAG_PREVIOUS NEWSLETTER_PUBLIC_URL NEWSLETTER_RELEASE_CHANNEL " ]] ||
   fehler "Standardlauf ändert mehr als die Pflichtangaben: $abweichend"
@@ -192,7 +195,7 @@ for s in "${STACK}_db_password" "${STACK}_encryption_key"; do
 done
 [[ "$(docker secret ls --format '{{.Name}}' | grep -c "^${STACK}_")" == 2 ]] || fehler "mehr Secrets angelegt als DB-Passwort und Schlüssel"
 [[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Replikas bereit"
-# Ohne --admin-email nennt setup.sh admin.sh als nächsten Schritt: genau so entsteht die erste Person.
+# Without --admin-email setup.sh names admin.sh as the next step: that is how the first person is created.
 grep -q 'deploy/swarm/admin.sh anlegen' "$TMP/setup.out" || fehler "setup.sh nennt den nächsten Schritt nicht"
 "$P/deploy/swarm/admin.sh" anlegen --email chef@example.test --name Chef >"$TMP/chef.out" 2>&1 ||
   { cat "$TMP/chef.out"; fehler "admin.sh für die erste Person scheitert"; }
@@ -203,8 +206,8 @@ log "Stack läuft: $(docker service ls --filter name=${STACK}_ --format '{{.Name
 log "3. Über den veröffentlichten Port $APP: /ready, Anmeldung bis zur Bestätigungs-Mail, Leser-IP"
 h "$APP/health" >/dev/null || fehler "/health antwortet nicht"
 h "$APP/ready" >/dev/null || fehler "/ready antwortet nicht mit 200"
-# Den Mailserver trägt sonst die Verwaltung in der Oberfläche ein (braucht einen Passkey); hier direkt in der
-# Datenbank: Mailpit ohne Anmeldung, also ohne Passwort.
+# The mail server is normally entered in the administration UI (needs a passkey); here directly in the
+# database: Mailpit without sign-in, so without a password.
 docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO mailserver \
   (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) \
   VALUES ('Mailpit', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1)" 2>/dev/null ||
@@ -213,9 +216,9 @@ docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT
 docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO senders \
   (name, address, mail_server_id, is_default) SELECT absender_name, absender_adresse, id, 1 FROM mailserver" 2>/dev/null ||
   fehler "Absender nicht eingetragen"
-# Mailpit liegt im eigenen Netz: wie im Betrieb gibt der Betreiber den Mailserver im eigenen Netz frei (Seite „Server“;
-# hier direkt in der Datenbank; das Programm liest die Einstellung nach höchstens 2 Sekunden). Der Browser-Test
-# schaltet den Schalter später selbst um und prüft die Sperre.
+# Mailpit is in the own network: as in production the operator allows the mail server in the own network (page "Server";
+# here directly in the database; the program reads the setting after at most 2 seconds). The browser test
+# toggles the switch itself later and checks the block.
 docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'" 2>/dev/null ||
   fehler "Freigabe für Mailserver im eigenen Netz nicht eingetragen"
 sleep 3
@@ -231,12 +234,12 @@ for _ in $(seq 1 60); do
 done
 [[ $gefunden == 1 ]] || fehler "keine Bestätigungs-Mail an $ADRESSE in Mailpit"
 log "Bestätigungs-Mail an $ADRESSE liegt in Mailpit"
-# Der Proxy kommt über das Routing Mesh aus dem Netz ingress: dessen X-Forwarded-For zählt als Leser-IP.
+# The proxy arrives through the routing mesh from the network ingress: its X-Forwarded-For counts as the reader IP.
 ip=$(docker exec "$DB_ID" mariadb -N -unewsletter -pnur-smoke-test newsletter \
   -e "SELECT signup_ip FROM contacts WHERE email='$ADRESSE'" 2>/dev/null)
 [[ "$ip" == 203.0.113.7 ]] || fehler "gespeicherte Anmelde-IP ist '$ip' statt der Leser-IP 203.0.113.7 (Netz ingress: $INGRESS)"
 log "Leser-IP 203.0.113.7 gespeichert (Proxy-Netz ingress $INGRESS)"
-# Ohne Schlüssel in der Datenbank ist die Website-Anbindung aus (404); an wäre 401 ohne Signatur.
+# Without a key in the database the website connection is off (404); if on, 401 without a signature.
 website_code() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "$1/api/website/subscribe"; }
 code=$(website_code "$APP")
 [[ "$code" == 404 ]] || fehler "Website-Anmeldung ohne Schlüssel: $code statt 404"
@@ -256,7 +259,7 @@ cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf von --redeploy hat .en
 docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
   grep -qx 'NEWSLETTER_MCP_IMPORT_DIR=/tmp' || fehler "neuer Wert nicht an die App ausgerollt"
 log "Neue Werte laufen (1 Replik, fest)"
-# Deploy-Sperre im echten Swarm: fremde Sperre bzw. unerreichbarer Docker, nichts ändert sich
+# Deploy lock in the real swarm: foreign lock or unreachable Docker, nothing changes
 cp "$P/.env" "$TMP/env-vorher"
 printf 'deployment in progress\n' | docker config create --label "holder=smoke-fremd" "${STACK}_deployment-lock" - >/dev/null
 for lauf in "$S --set NEWSLETTER_REPLICAS=2" "$U --redeploy --yes"; do
@@ -305,7 +308,7 @@ stand() { sql newsletter -e "SELECT signup_ip FROM contacts WHERE email='$ADRESS
 (cd "$TMP/sicherung" && shasum -a 256 -c SHA256SUMS >/dev/null) || fehler "Prüfsummen der Sicherung stimmen nicht"
 sql newsletter -e "UPDATE contacts SET signup_ip='192.0.2.99' WHERE email='$ADRESSE'" || fehler "Zeile nicht geändert"
 [[ "$(stand)" == 192.0.2.99 ]] || fehler "Änderung nicht angekommen"
-# Probe in eine neue Datenbank: die App läuft weiter, die laufende bleibt.
+# Trial into a new database: the app keeps running, the running one stays.
 sql -e "GRANT ALL ON \`restore\\_%\`.* TO 'newsletter'@'%';" || fehler "Recht für restore_… nicht vergeben"
 "$P/scripts/restore-db.sh" "$TMP/sicherung" restore_probe --yes || fehler "restore-db.sh in restore_probe scheitert"
 [[ "$(sql restore_probe -e "SELECT signup_ip FROM contacts WHERE email='$ADRESSE'")" == 203.0.113.7 && "$(stand)" == 192.0.2.99 ]] ||
@@ -330,7 +333,7 @@ E2E_OHNE_MCP=1 E2E_ZIELE_GESPERRT=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER
   DB_CONTAINER="$DB_ID" DB_NAME=newsletter DB_ROOT_PW=nur-smoke-root node e2e/verwaltung.mjs >"$TMP/e2e.log" 2>&1 ||
   { cat "$TMP/e2e.log"; fehler "Browser-E2E gegen den Swarm scheitert"; }
 tail -1 "$TMP/e2e.log"
-# Erst nach der Browser-Prüfung: deren Einladungszähler soll die zweite Person nicht sehen.
+# Only after the browser check: its invitation counter must not see the second person.
 "$P/deploy/swarm/admin.sh" anlegen --email zweite@example.test --name Zweite >"$TMP/admin.out" 2>&1 ||
   { cat "$TMP/admin.out"; fehler "admin.sh scheitert"; }
 grep -q "admin/setup" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
@@ -350,7 +353,7 @@ h "$APP/ready" >/dev/null || fehler "nach dem Schlüsselwechsel nicht bereit"
 "$U" --tag "$TAG_B" --yes >/dev/null 2>&1 || fehler "Update nach dem Schlüsselwechsel scheitert"
 "$U" --rollback --yes >/dev/null 2>&1 || fehler "Rückweg nach dem Schlüsselwechsel scheitert"
 h "$APP/ready" >/dev/null || fehler "nach dem Rückweg nicht bereit"
-rm -f "$P/schluessel-sichern.txt" # sonst bliebe die Datei für die folgenden Schritte liegen
+rm -f "$P/schluessel-sichern.txt" # otherwise the file would stay around for the following steps
 log "Schlüsselwechsel: neu verschlüsselt, alter Schlüssel ausgehängt, Update und Rückweg bereit"
 
 log "6a. Daily backup: installed on the manager, run by a real cron daemon"
@@ -404,7 +407,7 @@ fi # steps 1–6b
 if [[ "$PART" != install ]]; then
 log "7. Bestand $ALT_REF: Einrichtung mit den alten Skripten, Update von heute, Rückweg"
 stack_weg
-# Passwort mit Sonderzeichen: Kodierung und Zerlegen müssen stimmen.
+# Password with special characters: encoding and parsing have to be right.
 PW_ALT='Zx9 p@ss/w%rt?#:1'
 sql -e "DROP DATABASE newsletter; CREATE DATABASE newsletter; ALTER USER 'newsletter'@'%' IDENTIFIED BY '$PW_ALT';" ||
   fehler "Test-Datenbank nicht vorbereitet"
@@ -415,10 +418,10 @@ git archive "$ALT_REF" .env.example CHANGELOG.md deploy/swarm scripts/swarm-depl
 ALT=("$B2/deploy/swarm/setup.sh" --yes --tag "sha-$ALT_SHA" --public-url "$PUB"
   --db-host "$KNOTEN" --db-password-file "$TMP/db-pw-alt" --backup-command true)
 "${ALT[@]}" >"$TMP/alt.out" 2>&1 || { tail -20 "$TMP/alt.out"; fehler "alter Stand $ALT_REF lässt sich nicht einrichten"; }
-# Alte Zeilen, die die Installation von früher in der .env hat: der neue Stand liest sie nicht mehr.
+# Old lines the installation has in .env from earlier: the new state no longer reads them.
 printf '%s\n' NEWSLETTER_REPORT_TO=pruefer@example.test NEWSLETTER_MCP_TEST_ADDRESSES=pruefer@example.test \
   "NEWSLETTER_TRUSTED_PROXIES=$INGRESS" SMTP_HOST=mailpit >>"$B2/.env"
-# „git pull“ des Branches deploy: neue Skripte und Vorlage, .env bleibt.
+# "git pull" of the branch deploy: new scripts and template, .env stays.
 deploy/branch/export.sh "$B2"
 U2=$B2/deploy/swarm/update.sh S2=$B2/deploy/swarm/settings.sh
 app_bild() { docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "${STACK}_app"; }
@@ -475,7 +478,7 @@ log "Rückweg: altes Abbild sha-$ALT_SHA läuft und ist bereit"
 "$U2" --tag "$TAG_B" --yes || fehler "erneutes Update scheitert"
 bereit || fehler "nach erneutem Update nicht bereit"
 
-# Datenbank ändern: anderer Benutzer samt Passwort; erst mit falschem Passwort, die App bleibt dabei bedienbar.
+# Change the database: another user with password; first with a wrong password, the app stays usable meanwhile.
 sql -e "CREATE USER 'nl2'@'%' IDENTIFIED BY 'zweites nur-smoke'; GRANT ALL ON newsletter.* TO 'nl2'@'%';" ||
   fehler "zweiter Benutzer nicht angelegt"
 printf 'falsch\n' >"$TMP/pw-falsch"
@@ -484,14 +487,14 @@ printf 'zweites nur-smoke\n' >"$TMP/pw-neu"
 "$U2" --redeploy --yes >"$TMP/falsch.out" 2>&1 && fehler "--redeploy mit falschem Passwort lief durch"
 bereit || fehler "App nach falschem Passwort nicht mehr bereit"
 log "falsches Passwort: Datenbankprüfung bricht ab, App läuft weiter"
-sleep 1 # eigener Secret-Name je Sekunde
+sleep 1 # own secret name per second
 "$S2" --secret-file "DB_PASSWORD=$TMP/pw-neu" || fehler "settings.sh speichert nicht"
 "$U2" --redeploy --yes || fehler "--redeploy mit neuem Benutzer scheitert"
 bereit || fehler "mit neuem Benutzer nicht bereit"
 docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
   grep -qx DB_USER=nl2 || fehler "App nutzt nicht den neuen Benutzer"
 log "Datenbank per settings.sh geändert, App bereit"
-for i in 1 2 3 4 5; do # DB-Änderung und Ausrollen direkt hintereinander (Abnahme: „update out of sequence“)
+for i in 1 2 3 4 5; do # DB change and rollout right after each other (acceptance: "update out of sequence")
   sleep 1
   "$S2" --secret-file "DB_PASSWORD=$TMP/pw-neu" >/dev/null || fehler "settings.sh speichert nicht"
   "$U2" --redeploy --yes >"$TMP/mehrfach.out" 2>&1 || { cat "$TMP/mehrfach.out"; fehler "--redeploy Nr. $i scheitert"; }
@@ -514,17 +517,17 @@ DOCKER_HOST=$ZWEI docker swarm join --token "$(DOCKER_HOST=$MANAGER docker swarm
   fehler "zweiter Node tritt nicht bei"
 export DOCKER_HOST=$MANAGER
 EINS=$(docker info --format '{{.Name}}')
-laeuft_auf() { # DIENST: Namen der Nodes, auf denen eine Replik läuft, je Replik eine Zeile
+laeuft_auf() { # SERVICE: names of the nodes a replica runs on, one line per replica
   docker service ps --filter desired-state=running --format '{{.Node}} {{.CurrentState}}' "${STACK}_$1" |
     awk '$2 == "Running" { print $1 }'
 }
-warte_auf() { # Beschreibung Bedingung; bis zu 5 Minuten
+warte_auf() { # description condition; up to 5 minutes
   local was="$1"; shift
   for _ in $(seq 1 150); do "$@" && { log "$was: app [$(laeuft_auf app | sort | uniq -c | tr '\n' ' ')] app-bevorzugt [$(laeuft_auf app-bevorzugt 2>/dev/null | sort | uniq -c | tr '\n' ' ')]"; return 0; }; sleep 2; done
   docker node ls; docker service ls
   fehler "$was nicht erreicht: app [$(laeuft_auf app | tr '\n' ' ')] app-bevorzugt [$(laeuft_auf app-bevorzugt 2>/dev/null | tr '\n' ' ')]"
 }
-# nur_auf DIENST NODE ANZAHL: genau ANZAHL Replikas des Dienstes, alle auf NODE
+# nur_auf SERVICE NODE COUNT: exactly COUNT replicas of the service, all on NODE
 nur_auf() { local l; l=$(laeuft_auf "$1"); [[ "$(grep -c . <<<"$l")" == "$3" && "$(sort -u <<<"$l")" == "$2" ]]; }
 keiner() { [[ -z "$(laeuft_auf "$1" 2>/dev/null)" ]]; }
 bereit_bevorzugt() { for _ in $(seq 1 60); do curl -fs --max-time 5 "$APP_BEVORZUGT/ready" >/dev/null && return 0; sleep 2; done; return 1; }
@@ -541,8 +544,8 @@ log "zwei Dienste: app-bevorzugt (Port 38091) auf smoke-zwei, app (Port 38090) a
 grep -q "smoke-zwei" "$TMP/health2.out" || { cat "$TMP/health2.out"; fehler "healthcheck.sh nennt den bevorzugten Node nicht"; }
 log "healthcheck.sh prüft beide Dienste"
 
-# admin.sh auf einem Manager ohne lokale App: der allgemeine Dienst ist kurz auf 0, die App läuft nur auf dem zweiten Node
-# (der Manager darf nicht „drain“ sein: dort liegen die Test-MariaDB und Mailpit)
+# admin.sh on a manager without a local app: the general service is briefly at 0, the app runs only on the second node
+# (the manager must not be "drain": the test MariaDB and Mailpit are there)
 docker service scale "${STACK}_app=0" >/dev/null
 warte_auf "Manager ohne App (nur der bevorzugte Dienst auf dem zweiten Node)" keiner app
 "$B2/deploy/swarm/admin.sh" anlegen --email dritte@example.test --name Dritte >"$TMP/admin2.out" 2>&1 ||
@@ -554,7 +557,7 @@ docker service scale "${STACK}_app=1" >/dev/null
 warte_auf "allgemeiner Dienst wieder auf dem anderen Node" nur_auf app "$EINS" 1
 bereit || fehler "allgemeiner Port nach dem Zurückschalten nicht bereit"
 
-# Ausfall des bevorzugten Nodes: der bevorzugte Port antwortet nicht mehr, der allgemeine Dienst ersetzt ihn
+# Failure of the preferred node: the preferred port no longer answers, the general service takes its place
 unset DOCKER_HOST; docker stop "$C-2" >/dev/null; export DOCKER_HOST=$MANAGER
 warte_auf "Node ausgefallen, bevorzugter Dienst ohne Replik" keiner app-bevorzugt
 bereit || fehler "allgemeiner Dienst (Ersatz) nach dem Ausfall nicht bereit"
@@ -567,7 +570,7 @@ warte_auf "Node zurück, bevorzugter Dienst wieder dort" nur_auf app-bevorzugt s
 bereit_bevorzugt || fehler "bevorzugter Port nach der Rückkehr nicht bereit"
 bereit || fehler "allgemeiner Port nach der Rückkehr nicht bereit"
 
-# Anzahl einstellbar
+# Count is adjustable
 "$S2" --set NEWSLETTER_BEVORZUGT_REPLICAS=2 --set NEWSLETTER_REPLICAS=2 || fehler "settings.sh speichert die Replikas nicht"
 "$U2" --redeploy --yes || fehler "--redeploy mit je zwei Replikas scheitert"
 warte_auf "bevorzugter Dienst zweimal auf dem Node" nur_auf app-bevorzugt smoke-zwei 2
@@ -575,7 +578,7 @@ warte_auf "allgemeiner Dienst zweimal auf dem anderen Node" nur_auf app "$EINS" 
 bereit || fehler "mit je zwei Replikas nicht bereit"
 bereit_bevorzugt || fehler "bevorzugter Port mit zwei Replikas nicht bereit"
 
-# Rückweg: ohne Node verschwindet der bevorzugte Dienst, nichts bleibt zurück (keine Kennzeichen)
+# Way back: without a node the preferred service disappears, nothing stays behind (no labels)
 "$S2" --unset NEWSLETTER_BEVORZUGTER_NODE --unset NEWSLETTER_BEVORZUGT_REPLICAS --unset NEWSLETTER_REPLICAS ||
   fehler "settings.sh entfernt die Werte nicht"
 "$U2" --redeploy --yes >"$TMP/rueck.out" 2>&1 || { cat "$TMP/rueck.out"; fehler "--redeploy ohne Node scheitert"; }
@@ -584,6 +587,6 @@ grep -q "38091" "$TMP/rueck.out" || { cat "$TMP/rueck.out"; fehler "update.sh we
 eine_replik() { [[ "$(laeuft_auf app | grep -c .)" == 1 ]]; }
 warte_auf "wieder nur der allgemeine Dienst mit einer Replik" eine_replik
 bereit || fehler "nach dem Rückweg nicht bereit"
-warte_auf "Port 38091 antwortet nach dem Rückweg nicht mehr" antwortet_nicht "$APP_BEVORZUGT" # das Routing Mesh räumt kurz nach dem Dienst auf
+warte_auf "Port 38091 antwortet nach dem Rückweg nicht mehr" antwortet_nicht "$APP_BEVORZUGT" # the routing mesh cleans up shortly after the service
 fi # steps 7–8
 log "SMOKE GRÜN ($ARCH${PART:+, $PART})"

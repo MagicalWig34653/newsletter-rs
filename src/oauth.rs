@@ -1,17 +1,16 @@
-//! Öffentlicher MCP-Endpunkt (`/mcp`, Streamable HTTP ohne SSE) mit eingebautem OAuth-Server.
+//! Public MCP endpoint (`/mcp`, Streamable HTTP without SSE) with a built-in OAuth server.
 //!
-//! Bauart wie thermoctl: Protected-Resource-Metadaten (RFC 9728) und Authorization-Server-Metadaten
-//! (RFC 8414), Selbstanmeldung der Clients (RFC 7591, nur öffentliche Clients), Code-Verfahren mit PKCE
-//! `S256`, `resource` ist Pflicht und bindet das Token an genau diesen Endpunkt. Zugriffs-Token gelten
-//! 1 Stunde, Refresh-Token 30 Tage und werden bei jeder Erneuerung ersetzt; ein wiederverwendetes
-//! Refresh-Token oder ein zweimal getauschter Code sperrt die ganze Anmeldung (Familie).
+//! Built like thermoctl: protected resource metadata (RFC 9728) and authorization server metadata (RFC 8414),
+//! self-registration of clients (RFC 7591, public clients only), code flow with PKCE `S256`, `resource` is required and
+//! binds the token to exactly this endpoint. Access tokens are valid for 1 hour, refresh tokens for 30 days and are
+//! replaced on every renewal; a reused refresh token or a code exchanged twice blocks the whole sign-in (family).
 //!
-//! Die Registrierung gibt keinem Client ein Recht. Rechte entstehen erst, wenn sich ein Benutzer
-//! (Konzept 2.3, `crate::benutzer`) mit seinem Passkey (`crate::passkey`) anmeldet und zustimmt. Scopes sind die Rechte
-//! `assistent.lesen` (Bericht, Liste) und `assistent.versenden` (alles andere); ein Token trägt nur
-//! Rechte, die der Benutzer selbst hat, und jede Anfrage prüft Sperre und Rechte neu.
+//! Registration gives a client no right. Rights only arise when a user (concept 2.3, `crate::benutzer`) signs in with
+//! their passkey (`crate::passkey`) and consents. Scopes are the rights `assistent.lesen` (report, list) and
+//! `assistent.versenden` (everything else); a token only carries rights the user has themselves, and every request
+//! checks block and rights anew.
 //!
-//! Die Freigabe eines Versands braucht weiterhin den Code aus der Test-Mail (siehe `crate::mcp`).
+//! Approving a send still needs the code from the test mail (see `crate::mcp`).
 
 use axum::body::Bytes;
 use axum::extract::{Query, State};
@@ -29,7 +28,7 @@ use std::sync::Arc;
 use crate::store::Store;
 use crate::web::App;
 
-/// Alle Scopes in fester Reihenfolge; zugleich Rechte der Benutzergruppen.
+/// All scopes in a fixed order; also rights of the user groups.
 pub const SCOPES: [&str; 2] = ["assistent.lesen", "assistent.versenden"];
 
 const CODE_TTL_MIN: i64 = 5;
@@ -38,7 +37,7 @@ const REFRESH_TTL_D: i64 = 30;
 const MAX_CLIENTS: i64 = 1000;
 const MAX_REDIRECTS: usize = 10;
 const MAX_FELD: usize = 512;
-/// Größe einer Anfrage an /mcp (Entwürfe mit HTML).
+/// Size of a request to /mcp (drafts with HTML).
 pub const MAX_MCP_BODY: usize = 1024 * 1024;
 
 type St = State<Arc<App>>;
@@ -47,7 +46,7 @@ fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// Öffentliche Adressen, abgeleitet aus `NEWSLETTER_PUBLIC_URL`.
+/// Public addresses, derived from `NEWSLETTER_PUBLIC_URL`.
 pub(crate) struct Adressen {
     pub issuer: String,
     pub resource: String,
@@ -82,7 +81,7 @@ fn nicht_da() -> Response {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Metadaten
+// Metadata
 // ---------------------------------------------------------------------------------------------
 
 pub(crate) async fn resource_metadata(State(a): St) -> Response {
@@ -127,7 +126,7 @@ pub(crate) async fn server_metadata(State(a): St) -> Response {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Registrierung (RFC 7591)
+// Registration (RFC 7591)
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Deserialize, Default)]
@@ -140,7 +139,7 @@ struct Registrierung {
     response_types: Option<Vec<String>>,
 }
 
-/// Rücksprungadresse: https, oder http nur für die eigene Maschine (Claude Code, Desktop-Apps).
+/// Redirect address: https, or http only for the own machine (Claude Code, desktop apps).
 fn redirect_ok(u: &str) -> bool {
     if u.len() > MAX_FELD {
         return false;
@@ -234,7 +233,7 @@ pub(crate) async fn register(
         name.trim().to_string()
     };
     let pool = a.o.store.pool();
-    // Nie benutzte Clients nach einem Tag weg; danach eine feste Obergrenze.
+    // Never-used clients are removed after a day; beyond that a fixed upper limit.
     let alt = (now - Duration::days(1)).naive_utc();
     let res = async {
         sqlx::query("DELETE FROM oauth_clients WHERE last_used_at IS NULL AND created_at < ?")
@@ -291,7 +290,7 @@ pub(crate) async fn register(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Anmeldung und Zustimmung
+// Sign-in and consent
 // ---------------------------------------------------------------------------------------------
 
 struct Client {
@@ -316,20 +315,20 @@ async fn client(store: &Store, id: &str) -> Result<Option<Client>, sqlx::Error> 
     }))
 }
 
-/// Geprüfte Anfrage an /oauth/authorize.
+/// Checked request to /oauth/authorize.
 struct Anfrage {
     client: Client,
     redirect_uri: String,
     code_challenge: String,
     state: Option<String>,
-    /// Gewünschte Scopes; leer = alle, die der Benutzer hat.
+    /// Requested scopes; empty = all the user has.
     scopes: Vec<String>,
 }
 
 enum AnfrageFehler {
-    /// Ohne gültigen Client oder Rücksprung: nur eine Seite, keine Weiterleitung.
+    /// Without a valid client or redirect: only a page, no redirect.
     Seite(&'static str),
-    /// Fehler zurück an den Client.
+    /// Error back to the client.
     Zurueck {
         redirect_uri: String,
         state: Option<String>,
@@ -453,15 +452,15 @@ fn html_antwort(status: StatusCode, html: String) -> Response {
     let h = r.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert("x-frame-options", HeaderValue::from_static("DENY"));
-    // Bei „no-referrer“ schicken Browser für das Formular `Origin: null` und die Prüfung in `authorize_post`
-    // lehnt ab. „same-origin“ nennt den Ursprung nur der eigenen Seite.
+    // With „no-referrer“ browsers send `Origin: null` for the form and the check in `authorize_post` rejects it.
+    // „same-origin“ names the origin only to the own site.
     h.insert("referrer-policy", HeaderValue::from_static("same-origin"));
     r
 }
 
-/// Anmeldeseite mit Formular. Nach dem Abschicken leitet der Server zur Rücksprungadresse des Clients
-/// weiter, und Browser prüfen auch dieses Ziel gegen `form-action`; erlaubt wird deshalb zusätzlich genau
-/// deren Ursprung (geprüft in `redirect_ok`: https oder http://localhost).
+/// Sign-in page with form. After submitting, the server redirects to the client's redirect address, and browsers check
+/// this target against `form-action`, too; therefore exactly its origin is additionally allowed (checked in
+/// `redirect_ok`: https or http://localhost).
 fn formular_antwort(status: StatusCode, html: String, an: &Anfrage) -> Response {
     let mut r = html_antwort(status, html);
     let ziel = url::Url::parse(&an.redirect_uri)
@@ -513,7 +512,7 @@ fn scope_text(s: &str) -> &'static str {
     }
 }
 
-/// `zweiter_schritt`: (Kennung der Anmeldung, Code aus der App statt aus der Mail).
+/// `zweiter_schritt`: (identifier of the sign-in, code from the app instead of from the mail).
 async fn formular(
     a: &App,
     an: &Anfrage,
@@ -592,7 +591,7 @@ async fn formular(
     )
 }
 
-/// E-Mail und Passwort, darunter der Passkey: Reihenfolge und Gewicht wie auf der Anmeldeseite der Verwaltung.
+/// E-mail and password, the passkey below: order and weight as on the sign-in page of the administration.
 fn anmelde_formular(verborgen: &str) -> String {
     format!(
         "<div class=\"fehler\" role=\"alert\" id=\"passkey-meldung\" hidden>{WARNUNG}<span></span></div>\
@@ -683,16 +682,16 @@ fn db(e: crate::store::StoreError) -> sqlx::Error {
 }
 
 enum Angemeldet {
-    /// Person und gegebenenfalls das Cookie für das gemerkte Gerät.
+    /// Person and, if applicable, the cookie for the remembered device.
     Ja(u64, Option<HeaderValue>),
-    /// Formular noch einmal: Status, Fehlertext, zweiter Schritt (Kennung, Code aus der App).
+    /// Form once more: status, error text, second step (identifier, code from the app).
     Noch(StatusCode, Option<String>, Option<(String, bool)>),
 }
 
 const NICHT_GEKLAPPT: &str = "Die Anmeldung hat nicht geklappt. Bitte noch einmal versuchen.";
 
-/// Dieselbe Prüfung samt Sperre wie die Anmeldung der Verwaltung: Passkey, oder E-Mail und Passwort mit
-/// dem Code aus Mail oder App. Der Grund einer Ablehnung geht nur ins Log.
+/// The same check including lockout as the sign-in of the administration: passkey, or e-mail and password with the code
+/// from mail or app. The reason for a rejection only goes to the log.
 async fn anmeldung_im_formular(
     a: &App,
     ip: &str,
@@ -705,7 +704,7 @@ async fn anmeldung_im_formular(
                      falsch: &str,
                      schritt: Option<(String, bool)>|
      -> Result<Angemeldet, sqlx::Error> {
-        // Zum zweiten Schritt geht es nur nach einer falschen Eingabe zurück, nicht nach Sperre oder Ausfall.
+        // Back to the second step only after a wrong input, not after a lockout or outage.
         let schritt = schritt.filter(|_| matches!(e, Anmeldefehler::Abgelehnt));
         let (status, text) = e.antwort(falsch).map_err(db)?;
         Ok(Angemeldet::Noch(status, Some(text), schritt))
@@ -760,22 +759,22 @@ async fn anmeldung_im_formular(
     }
 }
 
-/// Skript der Anmeldeseite (eigene Datei, weil die Inhaltsrichtlinie keine eingebetteten Skripte erlaubt).
-/// Schlüssel-Symbol wie auf der Anmeldeseite der Verwaltung (Lucide „key-round“).
+/// Script of the sign-in page (own file because the content policy allows no embedded scripts). Key symbol as on the
+/// sign-in page of the administration (Lucide „key-round“).
 const SCHLUESSEL: &str = "<svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" \
      fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
      <path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 \
      1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/>\
      <circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/></svg>";
 
-/// Warnsymbol der Fehlermeldungen wie in der Verwaltung (Lucide „circle-alert“).
+/// Warning symbol of the error messages as in the administration (Lucide „circle-alert“).
 const WARNUNG: &str = "<svg class=\"fehler-symbol\" aria-hidden=\"true\" width=\"16\" height=\"16\" \
      viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" \
      stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\"/>\
      <line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\"/></svg>";
 
-/// Gestaltung der OAuth-Seiten wie die Anmeldung der Verwaltung (Karte, Knöpfe, hell und dunkel).
-/// Eigene Datei, weil die CSP eingebettete Stile verbietet.
+/// Styling of the OAuth pages like the sign-in of the administration (card, buttons, light and dark). Own file because
+/// the CSP forbids embedded styles.
 const STIL_CSS: &str = include_str!("oauth.css");
 
 pub(crate) async fn stil_css() -> Response {
@@ -815,8 +814,8 @@ k.disabled=false;
 })();
 "#;
 
-/// Die sechs Kästchen der Codeeingabe (Vorbild: auth.js der Fleet-Anmeldung): Das echte Feld bleibt, die Kästchen
-/// spiegeln nur seinen Inhalt; nach der sechsten Ziffer geht das Formular von selbst ab.
+/// The six boxes of the code entry (model: auth.js of the Fleet sign-in): the real field stays, the boxes only mirror
+/// its content; after the sixth digit the form submits by itself.
 const CODE_JS: &str = r#"(function(){
 var a=document.getElementById('code-area'),c=document.getElementById('code'),f=c&&c.form;
 if(!a||!f)return;
@@ -864,7 +863,7 @@ pub(crate) async fn passkey_js() -> Response {
     r
 }
 
-/// Argumente für `navigator.credentials.get()` auf der Anmeldeseite.
+/// Arguments for `navigator.credentials.get()` on the sign-in page.
 pub(crate) async fn passkey_optionen(
     State(a): St,
     axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
@@ -912,8 +911,8 @@ pub(crate) async fn passkey_optionen(
     }
 }
 
-/// Aktuelle Assistenten-Rechte eines aktiven Benutzers (leer, wenn gesperrt oder unbekannt): die Summe über
-/// seine Kunden. Ob ein Werkzeug bei einem bestimmten Kunden erlaubt ist, prüft `mcp::Server`.
+/// Current assistant rights of an active user (empty if blocked or unknown): the sum over their customers. Whether a
+/// tool is allowed for a particular customer is checked by `mcp::Server`.
 async fn rechte(store: &Store, user_id: u64) -> Result<Vec<String>, sqlx::Error> {
     let mut r = Vec::new();
     for (kunde, _) in crate::benutzer::mandanten_von(store, user_id)
@@ -933,7 +932,7 @@ async fn rechte(store: &Store, user_id: u64) -> Result<Vec<String>, sqlx::Error>
         .collect())
 }
 
-/// Schnittmenge aus Wunsch (leer = alles) und Rechten, in fester Reihenfolge.
+/// Intersection of request (empty = everything) and rights, in a fixed order.
 fn gewaehrt(wunsch: &[String], rechte: &[String]) -> Vec<String> {
     SCOPES
         .iter()
@@ -1065,7 +1064,7 @@ pub(crate) async fn authorize_post(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Token-Endpunkt
+// Token endpoint
 // ---------------------------------------------------------------------------------------------
 
 fn token_fehler(error: &str, text: &str) -> Response {
@@ -1090,7 +1089,7 @@ async fn familie_sperren(
     Ok(())
 }
 
-/// Stellt ein neues Paar aus Zugriffs- und Refresh-Token in derselben Familie aus.
+/// Issues a new pair of access and refresh token in the same family.
 async fn ausstellen(
     a: &App,
     family: &str,
@@ -1197,7 +1196,7 @@ async fn code_tausch(a: &App, p: &HashMap<String, String>, now: DateTime<Utc>) -
         return Ok(Err(("invalid_grant", "Code unbekannt")));
     };
     let family: String = row.get("family_id");
-    // Genau einmal verbrauchen; ein zweiter Tausch sperrt, was aus dem ersten entstanden ist.
+    // Consume exactly once; a second exchange blocks what arose from the first.
     let n =
         sqlx::query("UPDATE oauth_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL")
             .bind(now.naive_utc())
@@ -1297,7 +1296,7 @@ async fn erneuern(
         return Ok(Err(("invalid_grant", "Refresh-Token schon benutzt")));
     }
     let user: u64 = row.get("user_id");
-    // Eine Erneuerung kann nur verkleinern, nie erweitern.
+    // A renewal can only narrow, never widen.
     let bisher: Vec<String> = row
         .get::<String, _>("scope")
         .split_whitespace()
@@ -1317,7 +1316,7 @@ async fn erneuern(
     Ok(Ok(v))
 }
 
-/// RFC 7009: widerruft die ganze Anmeldung, zu der das Token gehört; antwortet immer gleich.
+/// RFC 7009: revokes the whole sign-in the token belongs to; always answers the same.
 pub(crate) async fn revoke(State(a): St, body: Bytes) -> Response {
     if !mcp_an(&a) {
         return nicht_da();
@@ -1346,7 +1345,7 @@ pub(crate) async fn revoke(State(a): St, body: Bytes) -> Response {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Der MCP-Endpunkt
+// The MCP endpoint
 // ---------------------------------------------------------------------------------------------
 
 fn nicht_angemeldet(a: &App, ungueltig: bool) -> Response {
@@ -1368,8 +1367,8 @@ fn nicht_angemeldet(a: &App, ungueltig: bool) -> Response {
     r
 }
 
-/// Prüft das Token: bekannt, nicht widerrufen, nicht abgelaufen, für diesen Endpunkt; Benutzer aktiv.
-/// Liefert Benutzer und wirksame Scopes (Token-Scopes geschnitten mit den aktuellen Rechten).
+/// Checks the token: known, not revoked, not expired, for this endpoint; user active. Returns user and effective scopes
+/// (token scopes intersected with the current rights).
 async fn pruefe_token(
     a: &App,
     headers: &HeaderMap,
@@ -1424,7 +1423,7 @@ pub(crate) async fn mcp_post(State(a): St, headers: HeaderMap, body: Bytes) -> R
         return nicht_da();
     }
     let server = a.o.mcp.clone();
-    // Schutz vor DNS-Rebinding: Browser schicken Origin mit, er muss der eigene sein.
+    // Protection against DNS rebinding: browsers send Origin, it must be the own one.
     if let Some(o) = headers.get(header::ORIGIN)
         && o.as_bytes() != a.origin.as_bytes()
     {
@@ -1495,7 +1494,7 @@ pub(crate) async fn mcp_post(State(a): St, headers: HeaderMap, body: Bytes) -> R
         tracing::info!(event = "mcp.tool", user, tool = name);
     }
     let Some(mut antwort) = server.handle_fuer(&text, Some(user)).await else {
-        // Benachrichtigung oder Antwort des Clients: angenommen, ohne Inhalt.
+        // Notification or response of the client: accepted, without content.
         return StatusCode::ACCEPTED.into_response();
     };
     if methode == "tools/list"

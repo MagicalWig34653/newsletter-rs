@@ -1,5 +1,5 @@
-//! Benutzer, Gruppen, Rechte, Sitzungen, Einrichtungslinks und Passkeys gegen eine echte MariaDB.
-//! Das Gerät ist der virtuelle Authenticator `newsletter::passkey::testgeraet`.
+//! Users, groups, rights, sessions, setup links and passkeys against a real MariaDB.
+//! The device is the virtual authenticator `newsletter::passkey::testgeraet`.
 
 #[path = "gemeinsam/aufbau.rs"]
 mod aufbau;
@@ -14,7 +14,7 @@ fn t0() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 4, 9, 0, 0).unwrap()
 }
 
-/// Benutzer ohne Passkey (Einladung offen).
+/// User without a passkey (invitation open).
 async fn person(st: &Store, email: &str, name: &str, gruppen: &[&str]) -> u64 {
     benutzer::anlegen(st, email, name, gruppen, None, benutzer::link_ttl(), t0())
         .await
@@ -36,7 +36,7 @@ async fn standardgruppen_und_feste_rechte() {
     let namen: Vec<_> = g.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(namen, ["Adresspflege", "Verwaltung"]);
     let verwaltung = g.iter().find(|g| g.name == "Verwaltung").unwrap();
-    // Verwaltung hat alle Rechte der festen Liste.
+    // Administration has all rights of the fixed list.
     let alle: Vec<_> = RECHTE.iter().map(|(r, _)| r.to_string()).collect();
     let mut v = verwaltung.rights.clone();
     v.sort();
@@ -47,7 +47,7 @@ async fn standardgruppen_und_feste_rechte() {
     assert!(pflege.rights.contains(&"kontakte.lesen".to_string()));
     assert!(!pflege.rights.contains(&"benutzer.verwalten".to_string()));
     assert!(!pflege.rights.contains(&"versand.freigeben".to_string()));
-    // Rechte für den Assistenten (OAuth-Scopes) stehen in der festen Liste.
+    // Rights for the assistant (OAuth scopes) are in the fixed list.
     assert!(alle.contains(&"assistent.lesen".to_string()));
     assert!(alle.contains(&"assistent.versenden".to_string()));
 }
@@ -91,7 +91,7 @@ async fn passkey_anmelden_rechte_und_sperre() {
         "gesperrt: keine Rechte"
     );
     abgelehnt(testgeraet::anmelden(&st, &rp, &mut pg, t0()).await);
-    // Ein unbekanntes Gerät kommt nicht hinein.
+    // An unknown device does not get in.
     let mut fremd = testgeraet::Geraet::neu(&rp.origin);
     let o = passkey::registrierung_beginnen(&st, &rp, id, None, t0())
         .await
@@ -100,8 +100,8 @@ async fn passkey_anmelden_rechte_und_sperre() {
     abgelehnt(testgeraet::anmelden(&st, &rp, &mut fremd, t0()).await);
 }
 
-/// Die fünf Regeln aus thermoctl: Challenge nur vom Server, immer verbraucht, an ihren Zweck gebunden,
-/// RP-ID und Ursprung aus der Konfiguration, zurückfallender Zähler endet die Anmeldung.
+/// The five rules from thermoctl: challenge only from the server, always consumed, bound to its purpose,
+/// RP ID and origin from the configuration, a counter falling back ends the login.
 #[tokio::test]
 async fn anmeldung_prueft_challenge_ursprung_signatur_und_zaehler() {
     let st = testdb::fresh().await;
@@ -109,13 +109,13 @@ async fn anmeldung_prueft_challenge_ursprung_signatur_und_zaehler() {
     let (id, mut g) =
         testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
 
-    // Selbst ausgedachte Challenge.
+    // A challenge made up by oneself.
     let mut o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
     o["challenge"] = Value::from("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
     let c = g.holen(&o);
     abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
 
-    // Einmal verwendbar.
+    // Usable once.
     let o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
     let c = g.holen(&o);
     assert_eq!(
@@ -126,12 +126,12 @@ async fn anmeldung_prueft_challenge_ursprung_signatur_und_zaehler() {
     );
     abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
 
-    // Abgelaufen nach 5 Minuten.
+    // Expired after 5 minutes.
     let o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
     let c = g.holen(&o);
     abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0() + Duration::minutes(6)).await);
 
-    // Fremder Ursprung: abgelehnt, und die Challenge ist danach verbraucht.
+    // Foreign origin: rejected, and the challenge is consumed afterwards.
     let o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
     g.origin = "https://boese.example.test".into();
     let c = g.holen(&o);
@@ -140,20 +140,20 @@ async fn anmeldung_prueft_challenge_ursprung_signatur_und_zaehler() {
     let c = g.holen(&o);
     abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
 
-    // Andere RP-ID (Phishing-Seite mit eigenem Namen).
+    // Other RP ID (phishing page with its own name).
     let mut o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
     o["rpId"] = Value::from("boese.example.test");
     let c = g.holen(&o);
     abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
 
-    // Challenge einer Registrierung taugt nicht zur Anmeldung.
+    // A registration challenge is no good for logging in.
     let o = passkey::registrierung_beginnen(&st, &rp, id, None, t0())
         .await
         .unwrap();
     let c = g.holen(&serde_json::json!({"challenge": o["challenge"], "rpId": rp.id}));
     abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
 
-    // Falsche Signatur.
+    // Wrong signature.
     let o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
     let mut c = g.holen(&o);
     let mut sig = c["response"]["signature"].as_str().unwrap().to_string();
@@ -161,7 +161,7 @@ async fn anmeldung_prueft_challenge_ursprung_signatur_und_zaehler() {
     c["response"]["signature"] = Value::from(sig);
     abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
 
-    // Geklonter Schlüssel: Zähler fällt zurück.
+    // Cloned key: the counter falls back.
     assert!(testgeraet::anmelden(&st, &rp, &mut g, t0()).await.is_ok());
     g.schluessel[0].zaehler = 1;
     let grund = abgelehnt(testgeraet::anmelden(&st, &rp, &mut g, t0()).await);
@@ -188,12 +188,12 @@ async fn einrichtungslink_einmal_gueltig_und_beendet_sitzungen() {
         .unwrap()
         .unwrap();
     assert_eq!(b.id, id);
-    // Abgelaufen nach 60 Minuten.
+    // Expired after 60 minutes.
     assert!(matches!(
         benutzer::link_pruefen(&st, &token, t0() + Duration::minutes(61)).await,
         Err(StoreError::Expired)
     ));
-    // Neues Gerät über den Link: weiterer Passkey, alte Sitzungen enden, alter Passkey bleibt.
+    // New device through the link: another passkey, old sessions end, the old passkey stays.
     let mut neu = testgeraet::Geraet::neu(&rp.origin);
     testgeraet::einrichten(&st, &rp, &mut neu, &token, t0() + Duration::minutes(59)).await;
     assert!(
@@ -213,12 +213,12 @@ async fn einrichtungslink_einmal_gueltig_und_beendet_sitzungen() {
         testgeraet::anmelden(&st, &rp, &mut g, t0()).await.unwrap(),
         id
     );
-    // Einmal verwendbar.
+    // Usable once.
     assert!(matches!(
         benutzer::link_pruefen(&st, &token, t0()).await,
         Err(StoreError::NotFound)
     ));
-    // Challenge eines Links passt nicht zu einem anderen Link oder ohne Link.
+    // The challenge of one link does not fit another link or no link.
     let (_, t2) = benutzer::link_anfordern(&st, "r@example.test", "192.0.2.1", t0())
         .await
         .unwrap()
@@ -229,7 +229,7 @@ async fn einrichtungslink_einmal_gueltig_und_beendet_sitzungen() {
         .unwrap();
     let c = neu.erzeugen(&o);
     abgelehnt(passkey::registrierung_pruefen(&st, &rp, id, None, &c, t0()).await);
-    // Gesperrt: Link gilt nicht mehr.
+    // Locked: the link is no longer valid.
     person(&st, "chef@example.test", "Chef", &["Verwaltung"]).await;
     benutzer::sperren(&st, id, None, t0()).await.unwrap();
     assert!(benutzer::link_pruefen(&st, &t2, t0()).await.is_err());
@@ -254,7 +254,7 @@ async fn neuer_benutzer_richtet_passkey_ueber_einladung_ein() {
     let token = token.expect("neues Konto bekommt einen Link");
     let b = benutzer::benutzer(&st, id).await.unwrap();
     assert!(!b.eingerichtet, "Einladung offen");
-    // Einladung gilt 48 Stunden.
+    // The invitation is valid for 48 hours.
     assert!(
         benutzer::link_pruefen(&st, &token, t0() + Duration::hours(47))
             .await
@@ -267,7 +267,7 @@ async fn neuer_benutzer_richtet_passkey_ueber_einladung_ein() {
         testgeraet::anmelden(&st, &rp, &mut g, t0()).await.unwrap(),
         id
     );
-    // Doppelte Adresse.
+    // Duplicate address.
     let e = benutzer::anlegen(
         &st,
         "NEU@example.test",
@@ -280,7 +280,7 @@ async fn neuer_benutzer_richtet_passkey_ueber_einladung_ein() {
     .await
     .unwrap_err();
     assert!(matches!(e, StoreError::State(_)));
-    // Protokoll ohne Adressen.
+    // Log without addresses.
     let log = newsletter::audit::list(&st, &Default::default(), |_| true)
         .await
         .unwrap()
@@ -304,7 +304,7 @@ async fn mehrere_passkeys_letzter_bleibt() {
         testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
     let (andere, _) =
         testgeraet::person(&st, &rp, "b@example.test", "B", &["Verwaltung"], t0()).await;
-    // Zweiter Passkey aus der Sitzung (ohne Link).
+    // Second passkey from the session (without a link).
     let o = passkey::registrierung_beginnen(&st, &rp, id, None, t0())
         .await
         .unwrap();
@@ -317,7 +317,7 @@ async fn mehrere_passkeys_letzter_bleibt() {
     let zweiter = passkey::hinzufuegen(&st, &neu, "  Handy  ", t0())
         .await
         .unwrap();
-    // Derselbe Passkey nicht zweimal.
+    // The same passkey not twice.
     assert!(matches!(
         passkey::hinzufuegen(&st, &neu, "nochmal", t0()).await,
         Err(StoreError::State(_))
@@ -331,7 +331,7 @@ async fn mehrere_passkeys_letzter_bleibt() {
         testgeraet::anmelden(&st, &rp, &mut g, t0()).await.unwrap(),
         id
     );
-    // Umbenennen: Länge geprüft, fremde Passkeys unerreichbar.
+    // Rename: length checked, foreign passkeys out of reach.
     passkey::umbenennen(&st, id, zweiter, "Handy privat", t0())
         .await
         .unwrap();
@@ -347,7 +347,7 @@ async fn mehrere_passkeys_letzter_bleibt() {
         passkey::entfernen(&st, andere, zweiter, t0()).await,
         Err(StoreError::NotFound)
     ));
-    // Entfernen geht, bis einer übrig ist.
+    // Removing works until one is left.
     let erster = l[0].id;
     passkey::entfernen(&st, id, erster, t0()).await.unwrap();
     match passkey::entfernen(&st, id, zweiter, t0()).await {
@@ -355,7 +355,7 @@ async fn mehrere_passkeys_letzter_bleibt() {
         other => panic!("letzter Passkey: {other:?}"),
     }
     assert_eq!(passkey::liste(&st, id).await.unwrap().len(), 1);
-    // Der entfernte Passkey meldet nicht mehr an, der verbliebene schon.
+    // The removed passkey no longer logs in, the remaining one does.
     let o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
     let c = g.holen_mit(0, &o);
     abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
@@ -379,12 +379,12 @@ async fn letzter_verwalter_nicht_sperrbar() {
     let e = benutzer::sperren(&st, a, Some(a), t0()).await.unwrap_err();
     assert!(matches!(e, StoreError::State(_)), "{e}");
     assert!(benutzer::aktiv(&st, a).await.unwrap());
-    // Auch nicht, indem man ihm die letzte Gruppe mit benutzer.verwalten wegnimmt.
+    // Not by taking their last group with benutzer.verwalten away either.
     let e = benutzer::set_person_roles(&st, a, &[], Some(a), t0())
         .await
         .unwrap_err();
     assert!(matches!(e, StoreError::State(_)), "{e}");
-    // Auch nicht, indem man der Gruppe das Recht nimmt.
+    // Not by taking the right from the group either.
     let gid = benutzer::roles(&st)
         .await
         .unwrap()
@@ -405,7 +405,7 @@ async fn letzter_verwalter_nicht_sperrbar() {
     assert!(!benutzer::aktiv(&st, a).await.unwrap());
     let e = benutzer::sperren(&st, b, Some(b), t0()).await.unwrap_err();
     assert!(matches!(e, StoreError::State(_)));
-    // Ohne handelnde Person (z. B. Kommandozeile) greift die Regel „letzter Verwalter“.
+    // Without an acting person (e.g. command line) the rule „last administrator“ applies.
     let e = benutzer::sperren(&st, b, None, t0()).await.unwrap_err();
     assert!(
         matches!(&e, StoreError::State(t) if t.contains("niemanden mehr")),
@@ -482,7 +482,7 @@ async fn sitzung_laeuft_ab_und_endet() {
     assert_eq!(s.benutzer.id, id);
     assert_eq!(s.csrf, csrf);
     assert!(s.rechte.contains(&"benutzer.verwalten".to_string()));
-    // Leerlauf: 8 Stunden nach der letzten Nutzung (hier um 0:05) ist Schluss; 7 Std 59 Min danach noch nicht.
+    // Idle: 8 hours after the last use (here at 0:05) it is over; 7 h 59 min after it not yet.
     let zuletzt = t0() + Duration::minutes(5);
     assert!(
         benutzer::sitzung(
@@ -495,7 +495,7 @@ async fn sitzung_laeuft_ab_und_endet() {
         .is_some(),
         "nach 7 Std 59 Min ohne Nutzung noch angemeldet"
     );
-    // Die Nutzung eben hat den Leerlauf verlängert; ab jetzt 8 Stunden und 1 Minute Pause.
+    // The use just now extended the idle time; from now 8 hours and 1 minute of pause.
     let zuletzt = zuletzt + Duration::hours(7) + Duration::minutes(59);
     assert!(
         benutzer::sitzung(
@@ -512,7 +512,7 @@ async fn sitzung_laeuft_ab_und_endet() {
     let (token, _) = benutzer::sitzung_anlegen(&st, id, "192.0.2.1", t0())
         .await
         .unwrap();
-    // Höchstdauer 24 Stunden, auch bei ständiger Nutzung (alle 4 Stunden).
+    // Maximum duration 24 hours, even with constant use (every 4 hours).
     let mut t = t0();
     while t < t0() + Duration::hours(24) - Duration::hours(4) {
         t += Duration::hours(4);
@@ -561,7 +561,7 @@ async fn sitzungsliste_und_aufraeumen_folgen_den_neuen_zeiten() {
         .unwrap()
         .unwrap()
         .id;
-    // Nach 7 Std 59 Min ohne Nutzung stehen beide in der Liste, nach 8 Std 1 Min nur die zuletzt benutzte.
+    // After 7 h 59 min without use both are in the list, after 8 h 1 min only the one used last.
     let liste = |t| benutzer::angemeldete_geraete(&st, id, aktuell, t);
     assert_eq!(
         liste(t0() + Duration::hours(7) + Duration::minutes(59))
@@ -578,7 +578,7 @@ async fn sitzungsliste_und_aufraeumen_folgen_den_neuen_zeiten() {
         1,
         "die seit 8 Stunden ungenutzte Sitzung ist nicht mehr angemeldet"
     );
-    // Eine neue Anmeldung räumt Sitzungen auf, die nur im Leerlauf abgelaufen sind (nicht erst nach 24 Stunden).
+    // A new login cleans up sessions that only expired by idling (not only after 24 hours).
     let n = |st: &Store| {
         let pool = st.pool().clone();
         async move {
@@ -636,7 +636,7 @@ async fn gesperrte_person_ist_trotz_langer_sitzung_sofort_draussen() {
     );
 }
 
-/// Ein neuer Passkey über den Link ist eine Wiederherstellung: verbundene Assistenten und ältere Links fallen weg.
+/// A new passkey through the link is a recovery: connected assistants and older links are dropped.
 #[tokio::test]
 async fn neuer_passkey_per_link_trennt_assistenten_und_alte_links() {
     let st = testdb::fresh().await;
@@ -676,7 +676,7 @@ async fn neuer_passkey_per_link_trennt_assistenten_und_alte_links() {
     assert!(benutzer::link_pruefen(&st, &alt, t0()).await.is_err());
 }
 
-/// Sitzungen enden nur über `benutzer::sitzungen_loeschen`: kein zweites `DELETE` unter `src/`.
+/// Sessions end only through `benutzer::sitzungen_loeschen`: no second `DELETE` under `src/`.
 #[test]
 fn sitzungen_loescht_nur_eine_stelle() {
     fn lesen(ordner: &std::path::Path, treffer: &mut Vec<(String, String)>) {
@@ -687,7 +687,7 @@ fn sitzungen_loescht_nur_eine_stelle() {
                 continue;
             }
             let text = std::fs::read_to_string(&pfad).unwrap_or_default();
-            // Die zuletzt begonnene Funktion vor jedem Treffer.
+            // The function begun last before each hit.
             let mut funktion = String::new();
             for zeile in text.lines() {
                 if let Some((_, nach)) = zeile.split_once("fn ") {
@@ -715,7 +715,7 @@ fn sitzungen_loescht_nur_eine_stelle() {
     }
 }
 
-/// Jeder Anlass löscht die Zeile wirklich; dass die Sitzung nur nicht mehr gilt, genügt nicht.
+/// Every occasion really deletes the row; that the session merely no longer counts is not enough.
 #[tokio::test]
 async fn beendete_sitzungen_stehen_nicht_mehr_in_der_tabelle() {
     let st = testdb::fresh().await;
@@ -742,7 +742,7 @@ async fn beendete_sitzungen_stehen_nicht_mehr_in_der_tabelle() {
             .unwrap();
     };
 
-    // Beim Lesen abgelaufen.
+    // Expired on reading.
     let token = anmelden(b).await;
     let spaeter = t0() + Duration::hours(9);
     assert!(
@@ -753,7 +753,7 @@ async fn beendete_sitzungen_stehen_nicht_mehr_in_der_tabelle() {
     );
     assert_eq!(zeilen(b).await, 0, "abgelaufen");
 
-    // Neues Passwort: nur die genannte Sitzung bleibt.
+    // New password: only the named session stays.
     anmelden(b).await;
     anmelden(b).await;
     let behalten: u64 = sqlx::query_scalar("SELECT MAX(id) FROM sessions")
@@ -767,7 +767,7 @@ async fn beendete_sitzungen_stehen_nicht_mehr_in_der_tabelle() {
     tx.commit().await.unwrap();
     assert_eq!(zeilen(b).await, 1, "neues Passwort");
 
-    // Zweite Stufe vom Server aus abgeschaltet.
+    // Second factor switched off from the server.
     benutzer::zweite_stufe_vom_server_aus(&st, b, t0())
         .await
         .unwrap();
@@ -783,7 +783,7 @@ async fn beendete_sitzungen_stehen_nicht_mehr_in_der_tabelle() {
     assert_eq!(zeilen(b).await, 0, "gesperrt");
 }
 
-/// Sperren trennt auch die verbundenen Assistenten; nach dem Entsperren gelten sie nicht wieder.
+/// Locking also disconnects the connected assistants; after unlocking they do not count again.
 #[tokio::test]
 async fn sperren_widerruft_assistenten_zugang() {
     let st = testdb::fresh().await;

@@ -1,19 +1,19 @@
 # shellcheck shell=bash
-# Ausrollen auf dem Swarm-Manager (wie Todolino scripts/swarm-deploy.sh): Stack-Dateien wählen, Migrationsjob,
-# stack deploy, Bereitschaft. Gesourct von deploy/swarm/update.sh und scripts/restore-db.sh; braucht lib.sh, lock.sh
-# und die geladene .env (STACK, ENV_FILE, NEWSLETTER_IMAGE_TAG, DRY).
-# shellcheck disable=SC2154  # Werte aus der .env
+# Rollout on the swarm manager (like Todolino scripts/swarm-deploy.sh): choose stack files, migration job,
+# stack deploy, readiness. Sourced by deploy/swarm/update.sh and scripts/restore-db.sh; needs lib.sh, lock.sh
+# and the loaded .env (STACK, ENV_FILE, NEWSLETTER_IMAGE_TAG, DRY).
+# shellcheck disable=SC2154  # values from .env
 SWARM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../deploy/swarm" && pwd)"
-IMAGE="ghcr.io/magicalwig34653/newsletter-rs"  # fest: das Abbild ist das Produkt
+IMAGE="ghcr.io/magicalwig34653/newsletter-rs"  # fixed: the image is the product
 # shellcheck source=deploy/swarm/placement.sh
 source "$SWARM_DIR/placement.sh"
 
 run() { if [[ $DRY == 1 ]]; then trocken "$*"; else "$@"; fi; }
 dienst_da() { docker service inspect "$1" >/dev/null 2>&1; }
 
-# Swarm schreibt während eines laufenden Updates selbst am Dienst; trifft eine Änderung dazwischen, lehnt Docker sie mit
-# „update out of sequence“ ab. Der Befehl liest den Dienst neu, ein neuer Versuch genügt.
-wiederholt() { # docker-Befehl...
+# Swarm itself writes to the service during a running update; if a change lands in between, Docker rejects it with
+# "update out of sequence". The command rereads the service, one more attempt is enough.
+wiederholt() { # docker command...
   local versuch aus
   [[ $DRY == 1 ]] && { trocken "$*"; return 0; }
   for versuch in 1 2 3 4 5; do
@@ -25,18 +25,18 @@ wiederholt() { # docker-Befehl...
   printf '%s\n' "$aus" >&2
   return 1
 }
-ausrollen_fehlt() { # nach gescheitertem stack deploy: was gilt und was zu tun ist
+ausrollen_fehlt() { # after a failed stack deploy: what applies and what to do
   fail "Ausrollen nicht abgeschlossen (Meldung von Docker oben). Nicht geänderte Dienste laufen mit den bisherigen Werten weiter." \
     "In einer Minute erneut ausführen: ${WIEDERHOLEN:-$0 --redeploy}; bleibt es dabei: docker service ps ${STACK}_app"
 }
 
-# Dienste des Stacks, auf die gewartet wird: app, mit bevorzugtem Node auch app-bevorzugt (setzt node_einbinden).
+# Services of the stack that are waited for: app, with a preferred node also app-bevorzugt (set by node_einbinden).
 DIENSTE=(app)
-wait_ready() { # bis alle Replikas aller Dienste mit dem Ziel-Abbild laufen und gesund sind (Healthcheck prüft /ready)
+wait_ready() { # until all replicas of all services run the target image and are healthy (healthcheck checks /ready)
   local d
   for d in "${DIENSTE[@]}"; do wait_dienst "$d"; done
 }
-wait_dienst() { # Dienstname ohne Stack-Präfix
+wait_dienst() { # service name without stack prefix
   local dienst="${STACK}_$1"
   [[ $DRY == 1 ]] && { trocken "warten, bis $dienst alle Replikas mit dem neuen Abbild bereit meldet"; return; }
   local soll state tasks n bereit
@@ -46,7 +46,7 @@ wait_dienst() { # Dienstname ohne Stack-Präfix
       rollback_*|paused) fail "$dienst: Update $state (Swarm hat zurückgerollt oder angehalten)${WIEDERHOLEN:+; erneut ausführen: $WIEDERHOLEN}" ;;
     esac
     soll="$(docker service inspect --format '{{.Spec.Mode.Replicated.Replicas}}' "$dienst")"
-    # Ein Task gilt in Swarm erst als Running, wenn sein Healthcheck gesund meldet.
+    # In swarm a task only counts as Running once its healthcheck reports healthy.
     tasks="$(docker service ps --filter desired-state=running --format '{{.Image}}|{{.CurrentState}}' "$dienst")"
     n="$(grep -c . <<<"$tasks" || true)"
     bereit="$(grep -c "^$IMAGE:$NEWSLETTER_IMAGE_TAG\(@[^|]*\)\{0,1\}|Running" <<<"$tasks" || true)"
@@ -59,18 +59,18 @@ wait_dienst() { # Dienstname ohne Stack-Präfix
   fail "$dienst: nach 10 Minuten nicht bereit (docker service ps $dienst)${WIEDERHOLEN:+; erneut ausführen: $WIEDERHOLEN}"
 }
 
-# Compose-Dateien des Stacks.
+# Compose files of the stack.
 stack_dateien() {
   STACK_DATEIEN=(-c "$SWARM_DIR/stack.yaml")
-  # Schlüsselwechsel: solange der alte Schlüssel als Secret daliegt, bekommt ihn das Programm mit.
+  # Key change: while the old key exists as a secret, the program gets it too.
   if [[ -n "${ENCRYPTION_KEY_OLD_SECRET:-}" ]] || docker secret inspect "${STACK}_encryption_key_old" >/dev/null 2>&1; then
-    export ENCRYPTION_KEY_OLD_SECRET="${ENCRYPTION_KEY_OLD_SECRET:-${STACK}_encryption_key_old}" # von Hand angelegt
+    export ENCRYPTION_KEY_OLD_SECRET="${ENCRYPTION_KEY_OLD_SECRET:-${STACK}_encryption_key_old}" # created by hand
     STACK_DATEIEN+=(-c "$SWARM_DIR/stack.schluessel-alt.yaml")
   fi
   node_einbinden
 }
 
-# Verbindung des Migrationsjobs wie in .env (der Job behält sonst die des letzten Ausrollens).
+# Connection of the migration job as in .env (otherwise the job keeps the one of the last rollout).
 verbindung_args() {
   VERBINDUNG=(--env-add "DB_HOST=$DB_HOST" --env-add "DB_PORT=${DB_PORT:-3306}" --env-add "DB_NAME=${DB_NAME:-newsletter}"
     --env-add "DB_USER=${DB_USER:-newsletter}" --env-add DB_PASSWORD_FILE=/run/secrets/db_password)
@@ -119,7 +119,7 @@ active_database_secret() {
     '{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{if eq .File.Name "db_password"}}{{.SecretName}}{{end}}{{end}}' "${STACK}_app"
 }
 
-deploy_stack() { # [BEFEHL...]: läuft, sobald alle Dienste bereit sind
+deploy_stack() { # runs once all services are ready
   wiederholt docker stack deploy --detach=true --with-registry-auth ${PRUNE:+"$PRUNE"} "${STACK_DATEIEN[@]}" "$STACK" || ausrollen_fehlt
   step "Bereitschaft prüfen (/ready über den Healthcheck)"
   wait_ready
@@ -128,7 +128,7 @@ deploy_stack() { # [BEFEHL...]: läuft, sobald alle Dienste bereit sind
   proxy_hinweis
 }
 
-migrieren() { # TAG [bericht]: Einmal-Job; mit „bericht“ steht die Ausgabe dieses Laufs in BERICHT, auch wenn er scheitert
+migrieren() { # one-off job; with "bericht" the output of this run is in BERICHT, even if it fails
   step "Migrationsjob ${STACK}_migrate mit $1 (DB-Sperre)"
   if [[ $DRY == 1 ]]; then echo "    [trocken] ${STACK}_migrate einmal laufen lassen und auf Abschluss warten"; return; fi
   wiederholt docker service scale --detach "${STACK}_migrate=0" >/dev/null || fail "Migrationsjob ${STACK}_migrate nicht angehalten, nichts migriert: erneut ausführen"
@@ -139,9 +139,9 @@ migrieren() { # TAG [bericht]: Einmal-Job; mit „bericht“ steht die Ausgabe d
   wiederholt docker service update --detach --force --image "$IMAGE:$1" --replicas 1 "${VERBINDUNG[@]}" "${STACK}_migrate" >/dev/null ||
     fail "Migrationsjob ${STACK}_migrate nicht gestartet (Meldung von Docker oben), nichts migriert: erneut ausführen"
   for _ in $(seq 1 120); do
-    # nur Tasks dieses Laufs: ein altes „Complete“ darf eine neue Verbindung nicht bestätigen
+    # only tasks of this run: an old "Complete" must not confirm a new connection
     s="$(docker service ps --format '{{.ID}} {{.CurrentState}}' "${STACK}_migrate" |
-      while read -r id rest; do grep -qx "$id" <<<"$vorher" || echo "$id $rest"; done | sed -n 1p)" # kein head: SIGPIPE
+      while read -r id rest; do grep -qx "$id" <<<"$vorher" || echo "$id $rest"; done | sed -n 1p)" # no head: SIGPIPE
     task="${s%% *}" s="${s#* }"
     case "$s" in
       Complete*) break ;;
@@ -151,7 +151,7 @@ migrieren() { # TAG [bericht]: Einmal-Job; mit „bericht“ steht die Ausgabe d
   done
   if [[ -n "${2:-}" ]]; then
     BERICHT=""
-    for _ in $(seq 1 15); do # das Protokoll kommt mit etwas Verzug an
+    for _ in $(seq 1 15); do # the log arrives with some delay
       BERICHT="$(docker service logs --raw "$task" 2>&1 || true)"
       [[ -z "$task" || "$BERICHT" == *"Vor der Migration"* ]] && break
       sleep 1
@@ -164,7 +164,7 @@ migrieren() { # TAG [bericht]: Einmal-Job; mit „bericht“ steht die Ausgabe d
   echo "    Migration abgeschlossen"
 }
 
-neu_ausrollen() { # TAG: laufenden Stand mit den Werten aus .env ausrollen (update.sh --redeploy)
+neu_ausrollen() { # roll out the running state with the values from .env (update.sh --redeploy)
   local CUR="$1" vorlage vorlage_c geaendert i d state laufend alt_vorlage alt_container alt_tasks
   dienst_da "${STACK}_app" || fail "${STACK}_app läuft nicht: erst installieren (setup.sh bzw. update.sh --tag)"
   local active_env previous_secret
@@ -179,12 +179,12 @@ neu_ausrollen() { # TAG: laufenden Stand mit den Werten aus .env ausrollen (upda
     ! grep -qxF -- "DB_USER=${DB_USER:-newsletter}" <<<"$active_env"; then
     check_database_credentials
   fi
-  # Dienste, deren Vorlage (Container, Grenzen, Netze, Platz) sich ändert, bekommen neue Instanzen; darauf wird gewartet.
+  # Services whose template (container, limits, networks, place) changes get new instances; those are waited for.
   vorlage='{{json .Spec.TaskTemplate.ContainerSpec}} {{json .Spec.TaskTemplate.Resources}} {{json .Spec.TaskTemplate.Networks}} {{json .Spec.TaskTemplate.Placement}}'
-  # Der Platz allein ersetzt keine Instanz, solange sie auf ihrem Node weiter erlaubt ist (Swarm lässt sie dann laufen):
-  # nur wenn sich Container, Grenzen oder Netze ändern, ist auf neue Instanzen zu warten.
+  # The place alone replaces no instance as long as it is still allowed on its node (swarm then keeps it running):
+  # only if container, limits or networks change is there a new instance to wait for.
   vorlage_c='{{json .Spec.TaskTemplate.ContainerSpec}} {{json .Spec.TaskTemplate.Resources}} {{json .Spec.TaskTemplate.Networks}}'
-  alt_vorlage=() alt_container=() alt_tasks=()  # nach der Stelle in DIENSTE; leer = Dienst gab es noch nicht
+  alt_vorlage=() alt_container=() alt_tasks=()  # by position in DIENSTE; empty = the service did not exist yet
   for i in "${!DIENSTE[@]}"; do
     alt_vorlage[i]="" alt_container[i]="" alt_tasks[i]=""
     dienst_da "${STACK}_${DIENSTE[i]}" || continue

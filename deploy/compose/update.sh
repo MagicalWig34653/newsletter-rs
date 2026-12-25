@@ -50,7 +50,7 @@ compose_init "$BASE"
 CUR="${NEWSLETTER_IMAGE_TAG:-}"
 echo "Projektordner: $ROOT"
 echo "Env-Datei:     $ENV_FILE"
-# Zuerst die neuen Betriebsdateien holen (einmal je Aufruf); geändert = mit dem neuen Skript neu starten.
+# Fetch the new operating files first (once per invocation); if changed, restart with the new script.
 AUS_KANAL="${TAG:-kanal}"
 if [ "$ROLLBACK" = 0 ] && [ "$REDEPLOY" = 0 ] && [ "$NO_FETCH" = 0 ] && [ -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ]; then
   rc=0
@@ -74,8 +74,8 @@ if [ -n "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ] && [ "$(kanal)" = stable ]; then
 fi
 run() { if [ "$DRY" = 1 ]; then trocken "$*"; else "$@"; fi; }
 confirm() { [ "$DRY" = 1 ] || ui_yesno Bestätigen "$1" || fail "abgebrochen"; }
-# Schlüssel der Mailserver-Passwörter: fehlt die Zeile in der .env, wird er einmal erzeugt.
-# Nie ersetzen: ein neuer Schlüssel macht die gespeicherten Passwörter unlesbar.
+# Key of the mail server passwords: if the line is missing in .env, it is generated once.
+# Never replace it: a new key makes the stored passwords unreadable.
 schluessel_sicherstellen() {
   ! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$ENV_FILE" || return 0
   step "NEWSLETTER_ENCRYPTION_KEY fehlt in $ENV_FILE: wird einmal erzeugt"
@@ -84,12 +84,12 @@ schluessel_sicherstellen() {
   set_env NEWSLETTER_ENCRYPTION_KEY "$wert"
   schluessel_ablegen "$(dirname "$ENV_FILE")" NEWSLETTER_ENCRYPTION_KEY "$wert"
 }
-wechsel_fertig() { # die App ist bereit, hat also beim Start mit dem neuen Schlüssel neu verschlüsselt
+wechsel_fertig() { # the app is ready, so it has re-encrypted with the new key at startup
   [ "$DRY" != 1 ] && grep -q '^NEWSLETTER_ENCRYPTION_KEY_OLD=.' "$ENV_FILE" || return 0
   set_env NEWSLETTER_ENCRYPTION_KEY_OLD ""
   echo "    Schlüsselwechsel fertig."
 }
-nicht_ausgerollt() { # nach gescheitertem pull oder up: an .env hat sich nichts am Stand geändert
+nicht_ausgerollt() { # after a failed pull or up: the state recorded in .env has not changed
   fail "Abgebrochen (Meldung von Docker oben). In $ENV_FILE steht weiter ${CUR:-kein Stand}: Ursache beheben, dann erneut ausführen."
 }
 
@@ -126,10 +126,10 @@ if [ "$ROLLBACK" = 1 ]; then
   schluessel_sicherstellen
   if [ "$DRY" = 1 ]; then trocken "prüfen: trennt $PREV die Kunden? Sonst nur bei genau einem Kunden"
   elif trennung_entfaellt "$IMAGE:$PREV" "$IMAGE:$CUR"; then
-    bericht="$(C run --rm -T -e RUST_LOG=info app migrate 2>&1)" || true  # die Zahl steht vor jeder Migration da
+    bericht="$(C run --rm -T -e RUST_LOG=info app migrate 2>&1)" || true  # the number is printed before any migration
     kunden_sperre "$(kunden_aus_bericht <<<"$bericht")" "$PREV"
   fi
-  # Das ältere Abbild kennt neuere Migrationen nicht und würde sonst nicht starten (docs/deploy-anleitung.md).
+  # The older image does not know newer migrations and would otherwise not start (docs/deploy-anleitung.md).
   export NEWSLETTER_MIGRATE_ON_START=aus NEWSLETTER_IMAGE_TAG="$PREV"
   run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d app || nicht_ausgerollt
   set_env NEWSLETTER_MIGRATE_ON_START aus
@@ -155,14 +155,14 @@ else
 fi
 preflight compose_preflight
 
-if [ "$SKIP_BACKUP" = 1 ] && [ -z "$CUR" ]; then SICHERUNG=""  # Erstinstallation: nichts zu sichern
+if [ "$SKIP_BACKUP" = 1 ] && [ -z "$CUR" ]; then SICHERUNG=""  # first installation: nothing to back up
 elif [ "$SKIP_BACKUP" = 1 ]; then SICHERUNG="Sicherung: übersprungen (--skip-backup)."
 elif [ -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]; then SICHERUNG="Sicherung vorher: NEWSLETTER_BACKUP_COMMAND."
 else SICHERUNG="Sicherung vorher: deploy/compose/backup.sh (nach backups/)."
 fi
 [ -z "$SICHERUNG" ] || step "$SICHERUNG"
 confirm "$FRAGE $SICHERUNG"
-# Vor der Sicherung: ohne den Schlüssel verweigert compose jeden Befehl.
+# Before the backup: without the key compose refuses every command.
 schluessel_sicherstellen
 if [ "$SKIP_BACKUP" = 0 ]; then
   step "Sicherung der Datenbank"
@@ -171,7 +171,7 @@ if [ "$SKIP_BACKUP" = 0 ]; then
 fi
 vorgaenger_bei_update "$TAG"
 export NEWSLETTER_IMAGE_TAG="$TAG"
-MIGRATIONEN_AN=0 # nach einem Rückweg stehen sie auf „aus“; ein Update braucht sie wieder
+MIGRATIONEN_AN=0 # after a way back they are "aus"; an update needs them again
 if grep -qx 'NEWSLETTER_MIGRATE_ON_START=aus' "$ENV_FILE"; then MIGRATIONEN_AN=1; export NEWSLETTER_MIGRATE_ON_START=an; fi
 if [ -z "$CUR" ]; then step "Abbild ziehen und App starten"; else step "Abbild ziehen und App ersetzen (kurze Unterbrechung)"; fi
 [ "$NO_PULL" = 1 ] || run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull app || nicht_ausgerollt
@@ -179,7 +179,7 @@ if [ -z "$CUR" ]; then step "Abbild ziehen und App starten"; else step "Abbild z
 # leaves the installation on its old state.
 [ -z "$CUR" ] || run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" run --rm -T app migrate || nicht_ausgerollt
 run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d || nicht_ausgerollt
-# Ab hier läuft der neue Container, auch wenn er nicht gesund meldet: --rollback führt auf den Vorgänger.
+# From here on the new container runs, even if it does not report healthy: --rollback leads to the predecessor.
 [ "$MIGRATIONEN_AN" = 0 ] || set_env NEWSLETTER_MIGRATE_ON_START an
 stand_merken "$TAG" "$VORGAENGER"
 compose_bereit

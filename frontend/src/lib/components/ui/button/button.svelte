@@ -10,9 +10,9 @@
     base: "focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 aria-invalid:ring-3 active:not-aria-[haspopup]:translate-y-px [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
     variants: {
       variant: {
-        // Deaktiviert: keine halbe Deckkraft (Beschriftung fiele unter 3:1), sondern eigene,
-        // gedämpfte Farben mit sichtbarem Umriss; so bleibt der Knopf lesbar und ist doch
-        // eindeutig vom aktiven (vollfarbigen) Zustand zu unterscheiden.
+        // Disabled: no half opacity (the label would fall below 3:1), but its own
+        // muted colours with a visible outline; so the button stays readable and is still
+        // clearly distinct from the active (fully coloured) state.
         default:
           'bg-primary text-primary-foreground hover:bg-primary/80 disabled:border-muted-foreground/50 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100',
         outline:

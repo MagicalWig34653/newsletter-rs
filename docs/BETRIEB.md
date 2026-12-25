@@ -1,169 +1,172 @@
-# Betrieb
+# Operations
 
-Schritt für Schritt (Erstinstallation, Smoke,
-Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier stehen nur die Werte des Projekts.
+Step by step (first installation, smoke,
+rollback): [deploy guide, section Swarm](deploy-anleitung.md#swarm). Only the values of the project are listed here.
 
-## Voraussetzungen
+## Requirements
 
-- Docker Swarm, kein vorhandenes Netz nötig (wie Todolino). Die App ist auf dem Host-Port `NEWSLETTER_SWARM_PORT`
-  (Standard 38090, Routing Mesh) veröffentlicht; der TLS-Proxy des Servers (TLS 1.3, X25519MLKEM768) leitet auf
-  `http://127.0.0.1:38090` und setzt `X-Forwarded-For`. Das Netz `ingress` gilt als privates Netz automatisch als
-  Proxy (ein öffentliches Netz: Verwaltung „Server“ › „Zusätzliche Proxys“). Den Port von außen sperren
-  (`sudo deploy/swarm/firewall.sh block`; Docker umgeht `ufw`), sonst ließe sich die Leser-IP per direktem Aufruf vortäuschen.
-- MariaDB (extern). Die Verbindung ist ohne TLS, also nur über ein vertrauenswürdiges Netz. Datenbank und Benutzer
-  legt `setup.sh` auf Wunsch an.
-- Postausgang mit SPF und DKIM für die Absenderdomain. Eingetragen wird er nach der Erstinstallation in der
-  Verwaltung unter „Mailserver“ (Server, Port, Verschlüsselung, Zugang, Absender, Grenzen), nicht in `.env`.
+- Docker Swarm, no existing network needed (like Todolino). The app is published on the host port
+  `NEWSLETTER_SWARM_PORT` (default 38090, routing mesh); the server's TLS proxy (TLS 1.3, X25519MLKEM768) forwards to
+  `http://127.0.0.1:38090` and sets `X-Forwarded-For`. The network `ingress`, as a private network, automatically counts
+  as a proxy (a public network: administration “Server” › “Zusätzliche Proxys”). Block the port from outside
+  (`sudo deploy/swarm/firewall.sh block`; Docker bypasses `ufw`), otherwise the reader IP could be faked by a direct call.
+- MariaDB (external). The connection is without TLS, so only over a trusted network. `setup.sh` creates database and
+  user on request.
+- Outgoing mail server with SPF and DKIM for the sender domain. It is entered after the first installation in the
+  administration under “Mailserver” (server, port, encryption, access, sender, limits), not in `.env`.
 
-## Erstinstallation und Einstellungen
+## First installation and settings
 
-- Erstinstallation: `deploy/swarm/setup.sh` (fragt Adresse, Datenbank und erste Person mit Zugang;
-  legt `.env` mit Modus 0600 und die Secrets an, erzeugt den Schlüssel der Mailserver-Passwörter, rollt mit
-  `update.sh` aus). Erst `--dry-run`; vorhandene `.env` oder Secrets bleiben unangetastet. Danach in der Verwaltung
-  den ersten Mailserver anlegen und „Test-Mail an mich“ schicken. Unter „Einstellungen“ die Empfänger des
-  Versandberichts und die Prüfadressen für Test-Mails eintragen (die stehen nicht in `.env`).
-- Bestehende Installation: **Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0** (dort läuft die Übernahme
-  alter `.env`-Werte, `SMTP_*`, Absender, Grenzen, Adressen und `<STACK>_database_url`). Ab v0.12.0 keine Handarbeit
-  beim Update. Zeilen, die die Übernahme früher gebraucht hat (`SMTP_*`, `NEWSLETTER_SENDER_NAME`,
-  `NEWSLETTER_SEND_PER_*`, Adressen, Texte, Farbe, Website-Schlüssel und Ähnliches), liest das Programm nicht mehr.
-  Sie schaden nicht: `settings.sh --check` nennt sie als Hinweis, der Menüpunkt „Alte Zeilen aufräumen“ (oder
-  `settings.sh --cleanup`) nimmt sie mit Sicherung aus der `.env`; `update.sh` bietet das einmal an. Das Secret `<STACK>_smtp_pass` ist nicht mehr eingebunden und kann mit `docker secret rm` weg.
-- Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, prüfen mit `--check`. Vor
-  jedem Speichern entsteht `.env.bak.JJJJMMTT-HHMMSS`. Wirksam erst nach `deploy/swarm/update.sh --redeploy`
-  (gleicher Stand; Migration nur bei neuen Datenbank-Angaben). Typen, Grenzen und Defaults: `deploy/swarm/config-registry.tsv`.
-- `settings.sh` bietet nur an, was das Programm aus der `.env` liest. Texte, Farbe, Mailserver, Adressen, Website-Schlüssel
-  und die Schalter der Seite „Server“ ändert man in der Verwaltung; alte Einträge in `.env` entfernt `--unset KEY`.
+- First installation: `deploy/swarm/setup.sh` (asks for address, database and the first person with access;
+  creates `.env` with mode 0600 and the secrets, generates the key of the mail server passwords, rolls out with
+  `update.sh`). `--dry-run` first; an existing `.env` or existing secrets stay untouched. Afterwards create the first
+  mail server in the administration and send “Test-Mail an mich”. Under “Einstellungen” enter the recipients of the
+  send report and the test addresses for test mails (those are not in `.env`).
+- Existing installation: **update only from v0.12.0; older installations first to v0.16.0** (the takeover of old `.env`
+  values, `SMTP_*`, sender, limits, addresses and `<STACK>_database_url` runs there). From v0.12.0 no manual work
+  on update. Lines that the takeover needed earlier (`SMTP_*`, `NEWSLETTER_SENDER_NAME`,
+  `NEWSLETTER_SEND_PER_*`, addresses, texts, colour, website key and similar) are no longer read by the program.
+  They do no harm: `settings.sh --check` names them as a hint, the menu item “Alte Zeilen aufräumen” (or
+  `settings.sh --cleanup`) removes them from the `.env` with a backup; `update.sh` offers this once. The secret
+  `<STACK>_smtp_pass` is no longer mounted and can be removed with `docker secret rm`.
+- Changing values: `deploy/swarm/settings.sh` (menu) or `settings.sh --set KEY=WERT`, check with `--check`. Before
+  every save `.env.bak.YYYYMMDD-HHMMSS` is created. Takes effect only after `deploy/swarm/update.sh --redeploy`
+  (same state; migration only with new database details). Types, limits and defaults:
+  `deploy/swarm/config-registry.tsv`.
+- `settings.sh` only offers what the program reads from the `.env`. Texts, colour, mail servers, addresses, website key
+  and the switches of the page “Server” are changed in the administration; old entries in `.env` are removed with
+  `--unset KEY`.
 
-## Secrets (nie in `.env`)
+## Secrets (never in `.env`)
 
-| Secret | Inhalt |
+| Secret | Content |
 |---|---|
-| `<STACK>_db_password` | Passwort des Datenbank-Benutzers. Host, Port, Name und Benutzer stehen in `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`); die Verbindung ist ohne TLS |
-| `<STACK>_encryption_key` | Schlüssel der Mailserver-Passwörter in der Datenbank (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen, ersetzen nur mit `settings.sh --rotate`: ohne ihn müssen alle Mailserver-Passwörter neu eingegeben werden. Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
+| `<STACK>_db_password` | Password of the database user. Host, port, name and user are in `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`); the connection is without TLS |
+| `<STACK>_encryption_key` | Key of the mail server passwords in the database (`openssl rand -base64 32`, created by `setup.sh` or `update.sh`). Never delete, replace only with `settings.sh --rotate`: without it all mail server passwords have to be entered again. Part of the backup (keep separate from the database dump) |
 
-### Wer erzeugt was
+### Who generates what
 
-| Geheimnis | Woher | Ändern |
+| Secret | Origin | Change |
 |---|---|---|
-| DB-Passwort (Swarm) | verdeckte Eingabe in `setup.sh`. Legt das Skript den Benutzer selbst an, erzeugt es das Passwort | auf dem Datenbankserver ändern, dann `settings.sh --secret DB_PASSWORD` |
-| DB-Passwörter (Compose) | `setup.sh` erzeugt sie | `deploy/compose/settings.sh --rotate MARIADB_PASSWORD` |
-| Schlüssel der Mailserver-Passwörter | `setup.sh` erzeugt ihn | `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` |
-| Website-Schlüssel | die Verwaltung erzeugt die Schlüsseldatei („Domains & Website“, „Adresse in E-Mails“) | in der Verwaltung |
-| Turnstile „Secret Key“ | kommt von Cloudflare (Turnstile → Widget) | in der Verwaltung am Formular (Seite „Formulare“) |
-| SMTP-Passwort | kommt vom Mailanbieter | in der Verwaltung unter „Mailserver“ |
+| DB password (Swarm) | hidden input in `setup.sh`. If the script creates the user itself, it generates the password | change on the database server, then `settings.sh --secret DB_PASSWORD` |
+| DB passwords (Compose) | generated by `setup.sh` | `deploy/compose/settings.sh --rotate MARIADB_PASSWORD` |
+| Key of the mail server passwords | generated by `setup.sh` | `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` |
+| Website key | the administration generates the key file (“Domains & Website”, “Adresse in E-Mails”) | in the administration |
+| Turnstile “Secret Key” | comes from Cloudflare (Turnstile → Widget) | in the administration on the form (page “Formulare”) |
+| SMTP password | comes from the mail provider | in the administration under “Mailserver” |
 
-Selbst erzeugte Schlüssel stehen einmal in `schluessel-sichern.txt` neben der `.env` (0600): in die Sicherung bzw. den
-Passwortspeicher übernehmen, dann die Datei löschen. Nach jedem Ändern: `update.sh --redeploy`.
+Keys generated by the scripts are written once to `schluessel-sichern.txt` next to the `.env` (0600): copy them into
+the backup or the password store, then delete the file. After every change: `update.sh --redeploy`.
 
-Ändern (Datenbank, Passwörter, Schlüssel): `deploy/swarm/settings.sh` (Menü: „Datenbank“, „Passwörter“) oder
+Changing (database, passwords, keys): `deploy/swarm/settings.sh` (menu: “Datenbank”, “Passwörter”) or
 
 ```sh
-deploy/swarm/settings.sh --set DB_HOST=<server> --secret DB_PASSWORD   # fragt das Passwort verdeckt ab
+deploy/swarm/settings.sh --set DB_HOST=<server> --secret DB_PASSWORD   # asks for the password hidden
 deploy/swarm/update.sh --redeploy
 ```
 
-Secrets sind unveränderlich: `settings.sh` legt ein neues an (`<STACK>_db_password_<Zeit>`), trägt seinen Namen in
-`.env` ein (`*_SECRET`) und zeigt den Wert nie; das alte bleibt liegen (`docker secret rm`, wenn nichts mehr darauf
-zurück soll). Bei neuen Datenbank-Angaben läuft zuerst der Migrationsjob; scheitert die Verbindung, bleibt die App wie
-sie ist.
+Secrets are immutable: `settings.sh` creates a new one (`<STACK>_db_password_<time>`), enters its name in
+`.env` (`*_SECRET`) and never shows the value; the old one stays (`docker secret rm` once nothing needs to go back to
+it). With new database details the migration job runs first; if the connection fails, the app stays as
+it is.
 
-## Unterschiede zur Server-Vorlage
+## Differences from the server template
 
-Wer andere Server nach derselben Vorlage betreibt, sucht hier vergeblich nach einigen Dateien und Secrets:
+Whoever runs other servers from the same template will look in vain here for some files and secrets:
 
-| Aus der Vorlage bekannt | Hier |
+| Known from the template | Here |
 |---|---|
-| Passwort für den Mailversand als Secret | in der Verwaltung unter „Mailserver“ |
-| Schlüssel für Claude als Secret | in der Verwaltung unter „Server“ (nur für die KI-Hilfe, freiwillig) |
-| Schlüssel für gespeicherte Einstellungen (`settings_key`) | `<STACK>_encryption_key`, Pflicht und schon in `stack.yaml`; beim Wechsel zusätzlich `<STACK>_encryption_key_old` (`stack.schluessel-alt.yaml`) |
-| Zusatz für einen festen Node (`stack.pinned.yaml`) | `stack.node.yaml` |
-| S3-Ablage | gibt es nicht: Bilder und Medien liegen in der Datenbank und damit in ihrer Sicherung |
-| GitHub-App, OpenAI, Push-Mitteilungen | gibt es nicht |
+| Password for mail sending as a secret | in the administration under “Mailserver” |
+| Key for Claude as a secret | in the administration under “Server” (only for the AI help, optional) |
+| Key for stored settings (`settings_key`) | `<STACK>_encryption_key`, required and already in `stack.yaml`; when changing additionally `<STACK>_encryption_key_old` (`stack.schluessel-alt.yaml`) |
+| Add-on file for a fixed node (`stack.pinned.yaml`) | `stack.node.yaml` |
+| S3 storage | does not exist: images and media are in the database and therefore in its backup |
+| GitHub App, OpenAI, push notifications | do not exist |
 
-Die Gründe je Punkt stehen im Quellrepo in
+The reasons per item are in the source repo in
 [docs/entscheidungen.md](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/entscheidungen.md)
-(Eintrag „Abweichungen von der Server-Vorlage“).
+(entry “Abweichungen von der Server-Vorlage”).
 
-## Abbild und Updates
+## Image and updates
 
-**Release-Kanal** (`NEWSLETTER_RELEASE_CHANNEL` in `.env`, ändern mit `settings.sh --set`): `stable` nimmt das neueste
-GitHub-Release (Abbild `1.2.3`) und holt die dazu passenden Skripte (Tag `deploy-1.2.3`), `rolling` den letzten Stand
-von main (`sha-<kurz>`). Ein Release erscheint erst, wenn sein Abbild in der Registry liegt; fehlt es trotzdem,
-sagt `update.sh` „Version X wird noch gebaut, bitte später erneut“ und ändert nichts. `setup.sh` fragt bei
-der Erstinstallation vor dem Anlegen; später denselben Befehl erneut ausführen. Ohne die Zeile gilt bei der Erstinstallation `stable` (das erste Update
-trägt das in die `.env` ein), bei bestehenden Installationen `rolling`. Der frühere Name
-`NEWSLETTER_RELEASE_KANAL` wird weiter gelesen. Ein Wechsel auf `stable` geht nie auf einen älteren Stand
-zurück: ist das neueste Release älter als das laufende Abbild, bleibt alles, bis das nächste erscheint.
-`update.sh --tag` geht in beiden Kanälen. `update.sh` holt die neuen Betriebsdateien selbst, hält den Git-Ordner
-klein und behält lokale Änderungen, die dem neuen Stand nicht widersprechen
-(Deploy-Anleitung, [Betriebsdateien und Git-Ordner](deploy-anleitung.md#betriebsdateien-und-git-ordner)).
+**Release channel** (`NEWSLETTER_RELEASE_CHANNEL` in `.env`, change with `settings.sh --set`): `stable` takes the newest
+GitHub release (image `1.2.3`) and fetches the matching scripts (tag `deploy-1.2.3`), `rolling` the latest state
+of main (`sha-<short>`). A release only appears once its image is in the registry; if it is missing anyway,
+`update.sh` says “Version X wird noch gebaut, bitte später erneut” and changes nothing. `setup.sh` asks before
+creating anything on the first installation; run the same command again later. Without the line, `stable` applies on
+the first installation (the first update enters it into the `.env`), `rolling` on existing installations. The earlier
+name `NEWSLETTER_RELEASE_KANAL` is still read. A switch to `stable` never goes back to an older
+state: if the newest release is older than the running image, everything stays until the next one appears.
+`update.sh --tag` works in both channels. `update.sh` fetches the new operating files itself, keeps the git folder
+small and keeps local changes that do not contradict the new state
+(deploy guide, [Operating files and git folder](deploy-anleitung.md#operating-files-and-git-folder)).
 
-- Abbild `ghcr.io/magicalwig34653/newsletter-rs`, Tags `sha-<kurz>` und `latest` (jeder Push auf `main`), Releases
-  `1.2.3` und `1.2`. In `.env` steht immer ein fester Tag (`sha-<kurz>` oder `1.2.3`), gesetzt von `update.sh`.
-- Jedes Update: `deploy/swarm/update.sh --dry-run`, dann ohne. Rückweg: `deploy/swarm/update.sh --rollback`.
-- Replikas: `NEWSLETTER_REPLICAS` (Standard 1, höchstens 10), bevorzugter Node: `NEWSLETTER_BEVORZUGTER_NODE` mit eigenem
-  Dienst und eigenem Port (`NEWSLETTER_BEVORZUGT_PORT`, Standard 38091; Replikas `NEWSLETTER_BEVORZUGT_REPLICAS`), alle in
-  `deploy/swarm/settings.sh`, dann `update.sh --redeploy`. Der Proxy ruft den bevorzugten Port zuerst, den allgemeinen nur
-  als Ersatz (`backup`); beide Ports von außen sperren. Jede Replik zählt Anmeldedrosselung, Sperre nach falschen
-  Anmeldungen, Mails je Stunde der Anmeldeseite und den Doppelklick-Schutz für sich: **Beim Wechsel auf den Ersatz (und
-  zurück) beginnen diese Zähler neu**; die Grenze für die ganze Installation setzt das Ratelimit am Proxy
-  (`deploy/proxy/nginx.conf.example`). Versand und Migration sind per Datenbank-Sperre geschützt.
+- Image `ghcr.io/magicalwig34653/newsletter-rs`, tags `sha-<short>` and `latest` (every push to `main`), releases
+  `1.2.3` and `1.2`. `.env` always contains a fixed tag (`sha-<short>` or `1.2.3`), set by `update.sh`.
+- Every update: `deploy/swarm/update.sh --dry-run`, then without it. Rollback: `deploy/swarm/update.sh --rollback`.
+- Replicas: `NEWSLETTER_REPLICAS` (default 1, at most 10), preferred node: `NEWSLETTER_BEVORZUGTER_NODE` with its own
+  service and own port (`NEWSLETTER_BEVORZUGT_PORT`, default 38091; replicas `NEWSLETTER_BEVORZUGT_REPLICAS`), all in
+  `deploy/swarm/settings.sh`, then `update.sh --redeploy`. The proxy calls the preferred port first, the general one
+  only as a fallback (`backup`); block both ports from outside. Each replica counts the signup rate limit, the lockout
+  after wrong sign-ins, the mails per hour of the signup page and the double-click protection for itself: **on the
+  switch to the standby (and back) these counters start over**; the limit for the whole installation is set by the rate
+  limit on the proxy (`deploy/proxy/nginx.conf.example`). Sending and migration are protected by a database lock.
 
-Ob der Bestand zur Umstellung auf Rollen passt, prüft `update.sh` selbst mit dem neuen Abbild, bevor es umschaltet
-(auch mit `--dry-run`). Passt er nicht, ändert sich nichts, und die Meldung nennt je Newsletter, was vorher zu klären ist.
+`update.sh` itself checks with the new image, before switching over (also with `--dry-run`), whether the existing data
+fits the switch to roles. If it does not, nothing changes, and the message names per newsletter what has to be
+clarified first.
 
-## Deploy-Sperre (Swarm)
+## Deployment lock (Swarm)
 
-`update.sh` (auch `--rollback`) und das Speichern in `settings.sh` nehmen die Swarm-Config `<STACK>_deployment-lock`.
-Ein zweiter Lauf bricht ab, nennt Skript, Benutzer, Rechner, PID und Zeit des ersten und ändert nichts. Ist Docker
-nicht erreichbar (Dienst aus, kein Zugriff auf den Socket), wird ebenfalls nichts geändert. `--dry-run`, Compose und
-Rechner ohne Swarm-Manager brauchen keine Sperre.
+`update.sh` (also `--rollback`) and saving in `settings.sh` take the Swarm config `<STACK>_deployment-lock`.
+A second run aborts, names script, user, machine, PID and time of the first one and changes nothing. If Docker
+is unreachable (service down, no access to the socket), nothing is changed either. `--dry-run`, Compose and
+machines without a Swarm manager need no lock.
 
-Nach einem harten Abbruch (`kill -9`, Rechner aus) bleibt die Sperre liegen. Erst prüfen, dass wirklich kein Lauf mehr
-arbeitet (`docker config inspect <STACK>_deployment-lock` zeigt den Halter), dann entfernen:
+After a hard abort (`kill -9`, machine off) the lock remains. First check that really no run is still
+working (`docker config inspect <STACK>_deployment-lock` shows the holder), then remove it:
 
 ```sh
 docker config rm <STACK>_deployment-lock
 ```
 
-## Backup und Wiederherstellung
+## Backup and restore
 
-- Vor jedem Update sichert `update.sh` selbst: `scripts/backup-db.sh` (Swarm, externe MariaDB) bzw.
-  `deploy/compose/backup.sh`, nach `backups/`. `NEWSLETTER_BACKUP_COMMAND` in `.env` ersetzt das im Swarm und in Compose
-  durch einen eigenen Befehl. Dazu jede Nacht: Frage in `setup.sh` bzw. `sudo scripts/daily-backup.sh` (Compose:
-  `--compose`). Die Sicherung enthält Personendaten, also auch verschlüsselt außerhalb des Servers
-  aufbewahren.
-- Platz: Es bleiben die letzten 14 eingebauten Sicherungen (`NEWSLETTER_BACKUP_KEEP`, per `settings.sh --set`);
-  Größe: `du -sh backups`. Sie liegen in `backups/` im Projektordner (nicht in Git, Modus 0700), weil `update.sh`,
-  `healthcheck.sh` und `restore-db.sh` dort arbeiten und ein Update sie nie anfasst.
-- Zurückspielen: `scripts/restore-db.sh <Ordner>` (Compose: `deploy/compose/restore.sh <Ordner>`), Einzelheiten in der
-  Deploy-Anleitung, Abschnitt „Sicherung“.
-- Wiederherstellung einmal je Quartal in eine leere Datenbank proben und das Datum hier eintragen: noch keine Probe.
+- Before every update `update.sh` backs up by itself: `scripts/backup-db.sh` (Swarm, external MariaDB) or
+  `deploy/compose/backup.sh`, to `backups/`. `NEWSLETTER_BACKUP_COMMAND` in `.env` replaces this in Swarm and in
+  Compose with your own command. In addition every night: question in `setup.sh` or `sudo scripts/daily-backup.sh`
+  (Compose: `--compose`). The backup contains personal data, so also keep it encrypted outside the server.
+- Space: the last 14 built-in backups are kept (`NEWSLETTER_BACKUP_KEEP`, via `settings.sh --set`);
+  size: `du -sh backups`. They are in `backups/` in the project folder (not in git, mode 0700), because `update.sh`,
+  `healthcheck.sh` and `restore-db.sh` work there and an update never touches it.
+- Restore: `scripts/restore-db.sh <folder>` (Compose: `deploy/compose/restore.sh <folder>`), details in the
+  deploy guide, section “Backup”.
+- Rehearse the restore into an empty database once per quarter and enter the date here: no rehearsal yet.
 
-## Endpunkte
+## Endpoints
 
-- `/health`: Prozess lebt. `/ready`: Datenbank erreichbar, alle Migrationen des Abbilds eingespielt. `/healthz`:
-  Alias von `/ready`. Der Healthcheck im Stack ruft `newsletter healthcheck` (prüft `/ready`).
-- `/.well-known/newsletter-link-check`: Antwort für „Prüfen und speichern“ der Adresse in E-Mails; auf jeder Adresse.
+- `/health`: process is alive. `/ready`: database reachable, all migrations of the image applied. `/healthz`:
+  alias of `/ready`. The health check in the stack calls `newsletter healthcheck` (checks `/ready`).
+- `/.well-known/newsletter-link-check`: response for “Prüfen und speichern” of the address in e-mails; on every address.
 
-## Adresse in E-Mails (Kunden-Unteradresse)
+## Address in e-mails (customer subdomain)
 
-Je Kunde stellt die Verwaltung unter **Domains & Website → Adresse in E-Mails** ein, über welche Adresse die Links in Mails
-an Leser laufen: wie bisher die Adresse des Systems oder eine eigene Unteradresse (`news.…`). Ein Formular kann
-für seinen Bestätigungslink eine eigene Unteradresse haben; Abmeldelinks laufen immer über die Adresse des Kunden.
+For each customer, the administration sets under **Domains & Website → Adresse in E-Mails** which address the links in
+mails to readers use: as before the system's address or an own subdomain (`news.…`). A form can
+have its own subdomain for its confirmation link; unsubscribe links always use the customer's address.
 
-1. Der Kunde legt die Unteradresse per CNAME (oder A/AAAA) auf den Server.
-2. Der Betreiber trägt sie im Reverse-Proxy ein, mit Zertifikat und `Host` unverändert weitergereicht
-   (Beispiel am Ende von `deploy/proxy/nginx.conf.example`). Hinter einem zweiten Proxy zählt `X-Forwarded-Host`
-   nur von Adressen, die unter „Server“ als Proxys gelten (private Netze und „Zusätzliche Proxys“).
-3. In der Verwaltung „Prüfen und speichern“: Der Server ruft `https://<unteradresse>/.well-known/newsletter-link-check`
-   auf und erkennt seine eigene Antwort. Erst danach verwenden neue Mails die Adresse.
+1. The customer points the subdomain to the server via CNAME (or A/AAAA).
+2. The operator enters it in the reverse proxy, with a certificate and `Host` passed through unchanged
+   (example at the end of `deploy/proxy/nginx.conf.example`). Behind a second proxy, `X-Forwarded-Host` only counts
+   from addresses that are considered proxies under “Server” (private networks and “Zusätzliche Proxys”).
+3. In the administration “Prüfen und speichern”: the server calls `https://<subdomain>/.well-known/newsletter-link-check`
+   and recognises its own response. Only then do new mails use the address.
 
-Sobald ein Kunde eine Unteradresse hat, antwortet das Programm auf unbekannten Adressen nur noch mit 404
-(`/health` und `/ready` bleiben offen). Auf einer Kunden-Adresse gibt es nur dessen öffentliche Seiten. Frühere
-Unteradressen gelten für alte Mails weiter, bis sie in der Verwaltung entfernt werden.
+As soon as one customer has a subdomain, the program only answers with 404 on unknown addresses
+(`/health` and `/ready` stay open). On a customer address there are only that customer's public pages. Earlier
+subdomains stay valid for old mails until they are removed in the administration.
 
-**Seite auf der Website (Weg A):** `newsletter.php` aus `sdk/php/examples/` und den Ordner `sdk/php` (als
-`newsletter-sdk`) auf die Website laden, die Schlüsseldatei aus der Verwaltung außerhalb des Web-Ordners ablegen
-(`chmod 600`) und ihren Pfad in `newsletter.php` eintragen; dann in der Verwaltung die Adresse der Seite eintragen und
-„Prüfen und speichern“.
+**Page on the website (way A):** upload `newsletter.php` from `sdk/php/examples/` and the folder `sdk/php` (as
+`newsletter-sdk`) to the website, put the key file from the administration outside the web folder
+(`chmod 600`) and enter its path in `newsletter.php`; then enter the address of the page in the administration and
+“Prüfen und speichern”.

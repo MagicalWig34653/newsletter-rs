@@ -1,226 +1,226 @@
-# Konzept: Rechte je Kunde
+# Concept: rights per customer
 
-Karte 7425E3BB (Personen, Kunden und Rechte zusammen verwalten). Stand 19.12.2026. **Nur Konzept, gebaut wird nach
-deinem Ja.** Alle Bilder zeigen erfundene Beispieldaten.
+Card 7425E3BB (managing people, customers and rights together). As of 19.12.2026. **Concept only, building happens
+after your yes.** All pictures show invented example data.
 
-Baut auf dem Konzept „Kunden und Personen“ (`lifecycle.md`, Karten 8466046A, 2599BBF6, A47DE3A2) auf. Person
-zuordnen, verschieben, entfernen, sperren, anlegen, Zugang zurücksetzen und Kunden löschen stehen **nur dort** und
-werden hier nicht noch einmal vorgeschlagen.
+Builds on the concept “Kunden und Personen” (`lifecycle.md`, cards 8466046A, 2599BBF6, A47DE3A2). Assigning, moving,
+removing, locking and creating a person, resetting access and deleting customers are **only in that one** and are
+not proposed again here.
 
-## Kurz
+## In short
 
-- **Rollen statt Einzelhäkchen:** Je Kunde gibt man einer Person eine Rolle: Verwaltung, Redaktion, Adresspflege,
-  Nur ansehen. Eigene Rollen bleiben möglich.
-- **Alles auf der Seite der Person:** je Kunde die Rolle und in Worten, was sie darf.
-- **Sicherer:** Niemand vergibt mehr, als man selbst darf, und im Chat geht nie mehr als in der
-  Oberfläche.
+- **Roles instead of single checkboxes:** per customer you give a person a role: Verwaltung, Redaktion, Adresspflege,
+  Nur ansehen. Own roles remain possible.
+- **Everything on the person's page:** per customer the role and, in words, what it allows.
+- **Safer:** nobody grants more than they are allowed themselves, and in the chat never more is possible than in the
+  UI.
 
-## Fragen (Bilder dazu weiter unten)
+## Questions (pictures for them further down)
 
-1. **„Gruppen“ in „Rollen“ umbenennen**, mit den vier fertigen Rollen? Empfehlung: ja. (Bild „Reiter Rollen“.)
-2. Soll **Redaktion** Newsletter selbst **freigeben** (verschicken) dürfen? Empfehlung: nein, das macht Verwaltung. Dafür
-   muss sich der **Chat** mit ändern: Heute erlaubt das eine Chat-Häkchen „schreiben“ dort auch das Verschicken.
-   (Abschnitt 6.)
-3. **Niemand vergibt oder ändert mehr, als man selbst darf?** Empfehlung: ja. (Bild „Niemand vergibt mehr“.)
-4. Soll man **„Alle Kunden verwalten“ in der Oberfläche** einer zweiten Person geben und nehmen können? Empfehlung: ja,
-   mit Bestätigung; die letzte solche Person bleibt.
-5. Rollen auch **im Assistenten** ändern? Empfehlung: ja, mit demselben Code per E-Mail wie beim Löschen
-   (Frage 5 im anderen Konzept). „Alle Kunden verwalten“ nie im Assistenten.
-6. Darf die **Verwaltung eines Kunden** Personen **bei ihrem Kunden selbst entfernen**? Empfehlung: ja. (Im anderen
-   Konzept kann das bisher nur, wer alle Kunden verwaltet.)
+1. **Rename “Gruppen” to “Rollen”**, with the four ready-made roles? Recommendation: yes. (Picture “Reiter Rollen”.)
+2. Should **Redaktion** be allowed to **approve** (send) newsletters itself? Recommendation: no, Verwaltung does that. For
+   this the **chat** has to change too: today the one chat checkbox “schreiben” there also allows sending.
+   (Section 6.)
+3. **Nobody grants or changes more than they are allowed themselves?** Recommendation: yes. (Picture “Niemand vergibt mehr”.)
+4. Should it be possible to give **“Alle Kunden verwalten” to a second person in the UI** and take it away? Recommendation: yes,
+   with confirmation; the last such person stays.
+5. Change roles **in the assistant** too? Recommendation: yes, with the same code by e-mail as for deleting
+   (question 5 in the other concept). “Alle Kunden verwalten” never in the assistant.
+6. May the **Verwaltung of a customer** **remove** people **at their customer themselves**? Recommendation: yes. (In the
+   other concept only someone who manages all customers can do this so far.)
 
-## Was es heute gibt
+## What exists today
 
-| Thema | Heute | Fehlt |
+| Topic | Today | Missing |
 |---|---|---|
-| Rechte je Kunde | ja, Gruppen gehören zu einem Kunden | man sieht nicht je Person, was sie wo darf |
-| Rechte je Newsletter | ja, an der Gruppe | – (bleibt so) |
-| Fertige Rollen | „Verwaltung“, „Adresspflege“ | „Redaktion“, „Nur ansehen“ |
-| Gruppe umbenennen, löschen | – | beides |
-| Grenze beim Vergeben | – | Wer Personen verwaltet, kann jede Gruppe vergeben, auch an sich selbst |
-| Alle Kunden verwalten | nur die am Server eingerichtete Person | in der Oberfläche nicht sichtbar und nicht zu vergeben |
-| Bestätigen mit Passkey oder Passwort | Gruppen, Personen, Mailserver | Seite „Server“, Kunde anlegen und umbenennen (043A3814) |
+| Rights per customer | yes, groups belong to a customer | you cannot see per person what they may do where |
+| Rights per newsletter | yes, on the group | – (stays that way) |
+| Ready-made roles | “Verwaltung”, “Adresspflege” | “Redaktion”, “Nur ansehen” |
+| Rename, delete group | – | both |
+| Limit when granting | – | whoever manages people can grant any group, also to themselves |
+| Manage all customers | only the person set up on the server | not visible in the UI and cannot be granted |
+| Confirm with passkey or password | groups, people, mail server | page “Server”, create and rename customer (043A3814) |
 
-## Wer darf was
+## Who may do what
 
-| | Mitarbeiter | Verwaltung eines Kunden | Alle Kunden verwalten |
+| | Employee | Verwaltung of a customer | Manage all customers |
 |---|---|---|---|
-| Sieht | nur seine Kunden, je nach Rolle | alles bei seinem Kunden | alle Kunden |
-| Legt Personen an (mit mindestens einer Rolle) | nein | ja, bei seinem Kunden | ja, überall |
-| Gibt und nimmt Rollen | nein | bis zu den eigenen Rechten | alle |
-| Ändert, sperrt, setzt zurück oder entfernt Personen, die mehr dürfen | nein | nein | ja |
-| Entfernt eine Person bei diesem Kunden (Frage 6) | nein | ja, wenn die Person nicht mehr darf | ja |
-| Fügt vorhandene Person einem weiteren Kunden hinzu oder verschiebt sie | nein | nein | ja |
-| Legt Kunden an, löscht sie, ändert Server-Einstellungen | nein | nein | ja |
+| Sees | only their customers, depending on role | everything at their customer | all customers |
+| Creates people (with at least one role) | no | yes, at their customer | yes, everywhere |
+| Gives and takes roles | no | up to their own rights | all |
+| Changes, locks, resets or removes people who may do more | no | no | yes |
+| Removes a person at this customer (question 6) | no | yes, if the person may not do more | yes |
+| Adds an existing person to another customer or moves them | no | no | yes |
+| Creates customers, deletes them, changes server settings | no | no | yes |
 
-Die letzten beiden Zeilen gelten heute schon oder kommen aus dem anderen Konzept. „Verwaltung eines Kunden“ heißt:
-jede Person mit dem Recht „Personen anlegen“; hat sie weniger Rechte als die Rolle „Verwaltung“, gelten ihre.
+The last two rows already apply today or come from the other concept. “Verwaltung of a customer” means: any person
+with the right “Personen anlegen”; if they have fewer rights than the role “Verwaltung”, theirs apply.
 
-## Die vier fertigen Rollen
+## The four ready-made roles
 
-| Recht | Verwaltung | Redaktion | Adresspflege | Nur ansehen |
+| Right | Verwaltung | Redaktion | Adresspflege | Nur ansehen |
 |---|---|---|---|---|
-| Empfänger und Übersicht ansehen | ja | ja | ja | ja |
-| Empfänger hinzufügen | ja | – | ja | – |
-| Adresse eines Empfängers ändern | ja | – | ja | – |
-| Empfänger abmelden | ja | – | ja | – |
-| Empfängerliste herunterladen | ja | – | – | – |
-| Adressen aus Mailchimp übernehmen | ja | – | – | – |
-| Newsletter und Berichte ansehen | ja | ja | – | ja |
-| Newsletter schreiben und Test-Mails schicken | ja | ja | – | – |
-| Freigeben (verschicken), anhalten, fortsetzen | ja | – (Frage 2) | – | – |
-| Name eines Newsletters ändern | ja | ja | ja | – |
-| Kennung eines Newsletters ändern | ja | – | – | – |
-| Im Chat nachfragen | ja | ja | – | ja |
-| Im Chat arbeiten, soweit die anderen Rechte es erlauben | ja | ja | – | – |
-| Personen anlegen, sperren, Rollen geben | ja | – | – | – |
-| Rollen anlegen und ändern | ja | – | – | – |
-| Mailserver und Absender einrichten | ja | – | – | – |
-| Einstellungen ansehen | ja | – | – | – |
-| Farbe, Texte der Anmeldeseite, Website-Anbindung ändern | ja | – | – | – |
+| View recipients and overview | yes | yes | yes | yes |
+| Add recipients | yes | – | yes | – |
+| Change a recipient's address | yes | – | yes | – |
+| Unsubscribe recipients | yes | – | yes | – |
+| Download recipient list | yes | – | – | – |
+| Import addresses from Mailchimp | yes | – | – | – |
+| View newsletters and reports | yes | yes | – | yes |
+| Write newsletters and send test mails | yes | yes | – | – |
+| Approve (send), pause, resume | yes | – (question 2) | – | – |
+| Change a newsletter's name | yes | yes | yes | – |
+| Change a newsletter's identifier | yes | – | – | – |
+| Ask questions in the chat | yes | yes | – | yes |
+| Work in the chat, as far as the other rights allow | yes | yes | – | – |
+| Create and lock people, give roles | yes | – | – | – |
+| Create and change roles | yes | – | – | – |
+| Set up mail server and sender | yes | – | – | – |
+| View settings | yes | – | – | – |
+| Change colour, texts of the signup page, website connection | yes | – | – | – |
 
-„Verwaltung“ und „Adresspflege“ gibt es schon, ihre Rechte bleiben genau so. „Redaktion“ und „Nur ansehen“ sind neu.
-Alle vier gelten für alle Newsletter. „Adresspflege“ darf Newsletter-Namen ändern, auf der Seite „Newsletter“ (seit
-22.12.) und im Chat.
+“Verwaltung” and “Adresspflege” already exist, their rights stay exactly as they are. “Redaktion” and “Nur ansehen” are
+new. All four apply to all newsletters. “Adresspflege” may change newsletter names, on the page “Newsletter” (since
+22.12.) and in the chat.
 
-## 1. Rolle je Kunde, sichtbar
+## 1. Role per customer, visible
 
-![Liste, Rechner](../bilder/rights-concept/01-users-rechner.png)
-![Liste, Handy](../bilder/rights-concept/01-users-handy.png)
-![Seite je Person, Rechner](../bilder/rights-concept/02-person-rechner.png)
-![Seite je Person, Handy](../bilder/rights-concept/02-person-handy.png)
+![List, desktop](../bilder/rights-concept/01-users-rechner.png)
+![List, phone](../bilder/rights-concept/01-users-handy.png)
+![Page per person, desktop](../bilder/rights-concept/02-person-rechner.png)
+![Page per person, phone](../bilder/rights-concept/02-person-handy.png)
 
-Die Seite je Person aus dem anderen Konzept bekommt statt der zwei Abschnitte „Gruppen“ und „Kunden“ **eine Karte je
-Kunde**. Wer nur einen Kunden verwaltet, sieht nur dessen Karte, mit „Rollen ändern“ und „Entfernen“ (Abschnitt 3). Aus „Benutzer“ wird überall **„Personen“**, wie in der Überschrift der Seite (auch der Knopf „Person anlegen“,
-im anderen Konzept noch „Benutzer anlegen“).
+Instead of the two sections “Gruppen” and “Kunden”, the page per person from the other concept gets **one card per
+customer**. Whoever manages only one customer sees only that customer's card, with “Rollen ändern” and “Entfernen” (section 3). “Benutzer” becomes **“Personen”** everywhere, as in the heading of the page (also the button “Person anlegen”,
+in the other concept still “Benutzer anlegen”).
 
-**Für welche Newsletter** eine Rolle gilt, gehört zur Rolle, nicht zur Person; die Karte sagt das so. Wer jemandem nur
-einen Newsletter geben will, legt dafür eine eigene Rolle an (im Beispiel „Ansehen Vereinsnachrichten“).
+**Which newsletters** a role applies to belongs to the role, not to the person; the card says so. Whoever wants to give
+someone only one newsletter creates an own role for that (in the example “Ansehen Vereinsnachrichten”).
 
-![Rollen wählen, Rechner](../bilder/rights-concept/03-role-picker-rechner.png)
-![Rollen wählen, Handy](../bilder/rights-concept/03-role-picker-handy.png)
-![Gespeichert, Rechner](../bilder/rights-concept/04-saved-rechner.png)
-![Gespeichert, Handy](../bilder/rights-concept/04-saved-handy.png)
-![Speichern fehlgeschlagen, Rechner](../bilder/rights-concept/04b-save-failed-rechner.png)
-![Speichern fehlgeschlagen, Handy](../bilder/rights-concept/04b-save-failed-handy.png)
+![Choose roles, desktop](../bilder/rights-concept/03-role-picker-rechner.png)
+![Choose roles, phone](../bilder/rights-concept/03-role-picker-handy.png)
+![Saved, desktop](../bilder/rights-concept/04-saved-rechner.png)
+![Saved, phone](../bilder/rights-concept/04-saved-handy.png)
+![Saving failed, desktop](../bilder/rights-concept/04b-save-failed-rechner.png)
+![Saving failed, phone](../bilder/rights-concept/04b-save-failed-handy.png)
 
-## 2. Rollen verwalten
+## 2. Managing roles
 
-![Reiter Rollen, Rechner](../bilder/rights-concept/05-roles-rechner.png)
-![Reiter Rollen, Handy](../bilder/rights-concept/05-roles-handy.png)
-![Rolle bearbeiten, Rechner](../bilder/rights-concept/06-role-editor-rechner.png)
-![Rolle bearbeiten, Handy](../bilder/rights-concept/06-role-editor-handy.png)
-![Löschen nicht möglich, Rechner](../bilder/rights-concept/07-role-delete-blocked-rechner.png)
-![Löschen nicht möglich, Handy](../bilder/rights-concept/07-role-delete-blocked-handy.png)
+![Tab Rollen, desktop](../bilder/rights-concept/05-roles-rechner.png)
+![Tab Rollen, phone](../bilder/rights-concept/05-roles-handy.png)
+![Edit role, desktop](../bilder/rights-concept/06-role-editor-rechner.png)
+![Edit role, phone](../bilder/rights-concept/06-role-editor-handy.png)
+![Deleting not possible, desktop](../bilder/rights-concept/07-role-delete-blocked-rechner.png)
+![Deleting not possible, phone](../bilder/rights-concept/07-role-delete-blocked-handy.png)
 
-- „Redaktion“ und „Nur ansehen“ kommen bei allen Kunden dazu. Bestehende Personen behalten genau ihre Rechte.
-- „Verwaltung“ lässt sich nicht löschen.
-- Die Auswahl „für welche Newsletter“ bleibt in der Rolle, wie heute in der Gruppe.
-- Beim Anlegen einer Person (anderes Konzept) heißt das Feld dann „Rollen“ statt „Gruppen“.
+- “Redaktion” and “Nur ansehen” are added for all customers. Existing people keep exactly their rights.
+- “Verwaltung” cannot be deleted.
+- The selection “for which newsletters” stays in the role, as in the group today.
+- When creating a person (other concept) the field is then called “Rollen” instead of “Gruppen”.
 
-## 3. Grenzen beim Vergeben, Ändern und Entfernen
+## 3. Limits when granting, changing and removing
 
-![Niemand vergibt mehr, Rechner](../bilder/rights-concept/08-limited-rechner.png)
-![Niemand vergibt mehr, Handy](../bilder/rights-concept/08-limited-handy.png)
+![Nobody grants more, desktop](../bilder/rights-concept/08-limited-rechner.png)
+![Nobody grants more, phone](../bilder/rights-concept/08-limited-handy.png)
 
-Gilt beim Anlegen, beim Geben und Wegnehmen von Rollen, beim Bearbeiten und Löschen einer Rolle, auch für die
-Newsletter-Auswahl und im Assistenten.
+Applies when creating, when giving and taking away roles, when editing and deleting a role, also for the
+newsletter selection and in the assistant.
 
-![Person darf mehr, Rechner](../bilder/rights-concept/17-more-rights-rechner.png)
-![Person darf mehr, Handy](../bilder/rights-concept/17-more-rights-handy.png)
+![Person may do more, desktop](../bilder/rights-concept/17-more-rights-rechner.png)
+![Person may do more, phone](../bilder/rights-concept/17-more-rights-handy.png)
 
-Wer **weniger** darf als eine Person, kann an ihr nichts ändern: keine Rolle nehmen, nicht entfernen, nicht sperren,
-nicht zurücksetzen.
+Whoever may do **less** than a person cannot change anything about them: not take a role, not remove, not lock,
+not reset.
 
-![Sicht der Verwaltung eines Kunden, Rechner](../bilder/rights-concept/15-own-customer-rechner.png)
-![Sicht der Verwaltung eines Kunden, Handy](../bilder/rights-concept/15-own-customer-handy.png)
-![Entfernen, Rechner](../bilder/rights-concept/16-remove-confirm-rechner.png)
-![Entfernen, Handy](../bilder/rights-concept/16-remove-confirm-handy.png)
+![View of a customer's Verwaltung, desktop](../bilder/rights-concept/15-own-customer-rechner.png)
+![View of a customer's Verwaltung, phone](../bilder/rights-concept/15-own-customer-handy.png)
+![Remove, desktop](../bilder/rights-concept/16-remove-confirm-rechner.png)
+![Remove, phone](../bilder/rights-concept/16-remove-confirm-handy.png)
 
-- **Entfernen** ist ein eigener Knopf (Frage 6). Heute geschieht es versteckt: alle Häkchen weg, und bei Personen mit
-  weiteren Kunden endet die Zuordnung. Ist es der einzige Kunde, wird der Zugang gesperrt, wie im anderen Konzept. Die
-  Verwaltung erfährt dabei nichts über andere Kunden der Person.
-- **Ohne Rolle** kann man nicht mehr speichern. Wer heute schon keine hat, bleibt sichtbar mit „keine Rolle“, sieht
-  nichts und wird gebeten, sich an die Verwaltung zu wenden (Bild „Ohne Rolle“).
-- Sperren und Zurücksetzen bei Personen mit mehreren Kunden bleiben wie heute dem vorbehalten, der alle verwaltet.
+- **Removing** is a button of its own (question 6). Today it happens hidden: all checkboxes off, and for people with
+  further customers the assignment ends. If it is the only customer, access is locked, as in the other concept. The
+  Verwaltung learns nothing about the person's other customers in the process.
+- **Without a role** you can no longer save. Whoever already has none today stays visible with “keine Rolle”, sees
+  nothing and is asked to contact the Verwaltung (picture “Ohne Rolle”).
+- Locking and resetting people with several customers remain reserved, as today, for whoever manages all.
 
-## 4. Alle Kunden verwalten
+## 4. Managing all customers
 
-![Geben, Rechner](../bilder/rights-concept/09-all-customers-rechner.png)
-![Geben, Handy](../bilder/rights-concept/09-all-customers-handy.png)
-![Recht vorhanden, Rechner](../bilder/rights-concept/09b-has-all-rechner.png)
-![Recht vorhanden, Handy](../bilder/rights-concept/09b-has-all-handy.png)
-![Wegnehmen, Rechner](../bilder/rights-concept/09c-take-confirm-rechner.png)
-![Wegnehmen, Handy](../bilder/rights-concept/09c-take-confirm-handy.png)
-![Letzte Person, Rechner](../bilder/rights-concept/10-last-one-rechner.png)
-![Letzte Person, Handy](../bilder/rights-concept/10-last-one-handy.png)
+![Give, desktop](../bilder/rights-concept/09-all-customers-rechner.png)
+![Give, phone](../bilder/rights-concept/09-all-customers-handy.png)
+![Right present, desktop](../bilder/rights-concept/09b-has-all-rechner.png)
+![Right present, phone](../bilder/rights-concept/09b-has-all-handy.png)
+![Take away, desktop](../bilder/rights-concept/09c-take-confirm-rechner.png)
+![Take away, phone](../bilder/rights-concept/09c-take-confirm-handy.png)
+![Last person, desktop](../bilder/rights-concept/10-last-one-rechner.png)
+![Last person, phone](../bilder/rights-concept/10-last-one-handy.png)
 
-Die neue Person bekommt eine Hinweis-Mail. Wer nur ein Passwort ohne zweite Stufe hat, muss diese zuerst einrichten
-(diese Regel gibt es schon).
+The new person gets a notification mail. Whoever has only a password without a second factor has to set that up first
+(this rule already exists).
 
-## 5. Eine Art zu bestätigen (043A3814)
+## 5. One way to confirm (043A3814)
 
-![Server, Rechner](../bilder/rights-concept/11-confirm-server-rechner.png)
-![Server, Handy](../bilder/rights-concept/11-confirm-server-handy.png)
+![Server, desktop](../bilder/rights-concept/11-confirm-server-rechner.png)
+![Server, phone](../bilder/rights-concept/11-confirm-server-handy.png)
 
-Die Seite „Server“ sowie „Kunde anlegen“ und „umbenennen“ nutzen dasselbe Fenster wie alle anderen sensiblen
-Änderungen; das eigene Bestätigungsfeld der Server-Seite entfällt. Dasselbe gilt für das Stilllegen, Löschen,
-Verschieben und Entfernen aus dem anderen Konzept. Der zweite Teil der Karte 043A3814 (Newsletter-Auswahl einer
-Gruppe mit Bestätigung, alles in einem Schritt) ist schon gebaut.
+The page “Server” as well as “Kunde anlegen” and “umbenennen” use the same window as all other sensitive
+changes; the server page's own confirmation field is dropped. The same applies to decommissioning, deleting,
+moving and removing from the other concept. The second part of card 043A3814 (newsletter selection of a
+group with confirmation, everything in one step) is already built.
 
-## 6. Im Chat nie mehr als in der Oberfläche
+## 6. In the chat never more than in the UI
 
-Heute prüft der Assistent beim Verschicken nur das Chat-Häkchen „Newsletter schreiben, testen, freigeben und anhalten“,
-nicht das Recht zum Freigeben. Eine „Redaktion“ könnte also entweder im Chat gar nicht schreiben oder dort auch
-verschicken. Vorschlag: Jede Aktion im Chat braucht **beides**, das Chat-Häkchen **und** das Recht, das dieselbe Aktion
-in der Oberfläche braucht (Verschicken und Anhalten: „freigeben“; Mailchimp: „übernehmen“; Schreiben: „schreiben“).
+Today, when sending, the assistant checks only the chat checkbox “Newsletter schreiben, testen, freigeben und anhalten”,
+not the right to approve. A “Redaktion” could therefore either not write in the chat at all or also send
+there. Proposal: every action in the chat needs **both**, the chat checkbox **and** the right that the same action
+needs in the UI (sending and pausing: “freigeben”; Mailchimp: “übernehmen”; writing: “schreiben”).
 
-- „Verwaltung“ merkt davon nichts.
-- **Folge:** Wer eine eigene Gruppe mit dem Chat-Häkchen, aber ohne „freigeben“ hat, kann danach im Chat nicht mehr
-  verschicken. Das Chat-Häkchen heißt dann nur noch „Im Chat arbeiten, soweit die anderen Häkchen es erlauben“.
+- “Verwaltung” notices nothing of this.
+- **Consequence:** whoever has an own group with the chat checkbox but without “freigeben” can no longer
+  send in the chat afterwards. The chat checkbox is then only called “Im Chat arbeiten, soweit die anderen Häkchen es erlauben”.
 
-## Fehler, Laden, ohne Rolle
+## Errors, loading, without a role
 
-![Laden, Rechner](../bilder/rights-concept/12-loading-rechner.png)
-![Laden, Handy](../bilder/rights-concept/12-loading-handy.png)
-![Ladefehler, Rechner](../bilder/rights-concept/13-load-error-rechner.png)
-![Ladefehler, Handy](../bilder/rights-concept/13-load-error-handy.png)
-![Ohne Rolle, Rechner](../bilder/rights-concept/14-no-role-rechner.png)
-![Ohne Rolle, Handy](../bilder/rights-concept/14-no-role-handy.png)
+![Loading, desktop](../bilder/rights-concept/12-loading-rechner.png)
+![Loading, phone](../bilder/rights-concept/12-loading-handy.png)
+![Load error, desktop](../bilder/rights-concept/13-load-error-rechner.png)
+![Load error, phone](../bilder/rights-concept/13-load-error-handy.png)
+![Without a role, desktop](../bilder/rights-concept/14-no-role-rechner.png)
+![Without a role, phone](../bilder/rights-concept/14-no-role-handy.png)
 
-Ohne das nötige Recht: „Nicht freigegeben“ wie heute. Jede Änderung steht im Protokoll.
+Without the necessary right: “Nicht freigegeben” as today. Every change is recorded in the log.
 
-## Nicht empfohlen
+## Not recommended
 
-- **Eine große Ankreuz-Tabelle** (Personen mal Rechte): auf dem Handy nicht lesbar, und jede Person wird zum Einzelfall.
-- **Feste Rollen ohne eigene:** einfacher, aber die Auswahl je Newsletter und Sonderfälle gingen verloren.
-- **Rechte direkt an der Person** zusätzlich zu Rollen: ein zweiter Weg für dasselbe.
+- **One large checkbox table** (people times rights): not readable on the phone, and every person becomes a special case.
+- **Fixed roles without own ones:** simpler, but the selection per newsletter and special cases would be lost.
+- **Rights directly on the person** in addition to roles: a second way for the same thing.
 
-![Ankreuz-Tabelle, Rechner](../bilder/rights-concept/v1-matrix-rechner.png)
-![Ankreuz-Tabelle, Handy](../bilder/rights-concept/v1-matrix-handy.png)
+![Checkbox table, desktop](../bilder/rights-concept/v1-matrix-rechner.png)
+![Checkbox table, phone](../bilder/rights-concept/v1-matrix-handy.png)
 
-## Größe und Reihenfolge
+## Size and order
 
-Schätzung für den Bau durch Agenten, je mit Tests (erst rot), E2E, Bildern und Gegenlesen:
+Estimate for the build by agents, each with tests (red first), E2E, pictures and cross-reading:
 
-| Teil | Größe | Zeit | Was drin ist |
+| Part | Size | Time | What is in it |
 |---|---|---|---|
-| Rolle je Kunde sichtbar | S | 2–3 h | „Darf / darf nicht“ auf der Seite der Person und in der Liste |
-| Rollen verwalten | M | 3–4 h | Umbenennen der Beschriftung, zwei neue Vorlagen, Rolle umbenennen und löschen |
-| Grenzen beim Vergeben und Entfernen | M | 3–4 h | eine zentrale Prüfung, Entfernen-Knopf, Matrix-Test erweitern |
-| Chat richtet sich nach den Rechten | S | 2–3 h | jedes Werkzeug prüft zusätzlich das Recht der Oberfläche, Häkchen umbenennen, Test je Werkzeug |
-| Alle Kunden verwalten | S | 2–3 h | geben, nehmen, letzte Person, Hinweis-Mail |
-| Eine Art zu bestätigen | S | 1–2 h | Server-Seite und Kunden (043A3814) |
-| Assistent | S | 2–3 h | Rollen ansehen und ändern |
-| **Zusammen** | **L** | **15–22 h** | |
+| Role per customer visible | S | 2–3 h | “Darf / darf nicht” on the person's page and in the list |
+| Managing roles | M | 3–4 h | renaming the labels, two new templates, rename and delete a role |
+| Limits when granting and removing | M | 3–4 h | one central check, remove button, extend the matrix test |
+| Chat follows the rights | S | 2–3 h | every tool additionally checks the right of the UI, rename checkbox, test per tool |
+| Manage all customers | S | 2–3 h | give, take, last person, notification mail |
+| One way to confirm | S | 1–2 h | server page and customers (043A3814) |
+| Assistant | S | 2–3 h | view and change roles |
+| **Total** | **L** | **15–22 h** | |
 
-**Empfehlung:** bauen, **nach** 8466046A (die Seite je Person ist die Grundlage). Die Grenze beim Vergeben, der Chat und
-die Bestätigung auf der Server-Seite sind unabhängig davon und können zuerst kommen.
+**Recommendation:** build it, **after** 8466046A (the page per person is the basis). The limit when granting, the chat and
+the confirmation on the server page are independent of it and can come first.
 
-## Für den Bau
+## For the build
 
-- Kein neues Rechtesystem: Rollen sind die heutigen Gruppen, die Prüfung bleibt `src/rechte.rs`. Neue Namen im Code
-  Englisch.
-- „Darf / darf nicht“ entsteht aus den Rechten selbst, nicht aus der Beschreibung der Rolle.
-- Gibt es bei einem Kunden schon eine eigene Gruppe „Redaktion“ oder „Nur ansehen“, bleibt sie unverändert.
-- Kein Weg am Server vorbei: Die Grenze prüft der Server, das ausgegraute Feld ist nur die Anzeige.
+- No new rights system: roles are today's groups, the check stays `src/rechte.rs`. New names in the code
+  in English.
+- “Darf / darf nicht” is derived from the rights themselves, not from the description of the role.
+- If a customer already has an own group “Redaktion” or “Nur ansehen”, it stays unchanged.
+- No way around the server: the server checks the limit, the greyed-out field is only the display.

@@ -780,7 +780,7 @@ impl Store {
 
     /// Unfinished sends that go out with this sender: those of the newsletters it is the sender of.
     pub async fn sender_in_use(&self, id: u64) -> Result<u64, StoreError> {
-        // nl-frei: Kundenebene (`mailserver.verwalten`, operator): counts sends per sender
+        // nl-frei: customer level (`mailserver.verwalten`, operator): counts sends per sender
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM campaigns c JOIN customer_senders s ON s.customer_id = c.mandant_id \
              WHERE s.id = ? AND c.status NOT IN ('done', 'draft') AND c.mailserver_id = s.mail_server_id",
@@ -1107,7 +1107,7 @@ impl Store {
     }
 
     async fn customer_drafts_follow(&self, customer: u64) -> Result<(), StoreError> {
-        // nl-frei: Kundenebene (`mailserver.verwalten`): the customer's drafts follow its sender
+        // nl-frei: customer level (`mailserver.verwalten`): the customer's drafts follow its sender
         sqlx::query(
             "UPDATE campaigns c JOIN customer_senders s ON s.customer_id = c.mandant_id \
              SET c.mailserver_id = s.mail_server_id, c.tested_hash = NULL \

@@ -1,12 +1,12 @@
 # Branch deploy
 
-Nur Betriebsdateien, erzeugt aus `main` (`.github/workflows/deploy-branch.yml`). Nicht hier entwickeln.
-Alle Skripte haben eine Terminal-Oberfläche (`whiptail`, sonst Zeilenmodus) und laufen ohne Terminal mit Optionen
+Operating files only, generated from `main` (`.github/workflows/deploy-branch.yml`). Do not develop here.
+All scripts have a terminal interface (`whiptail`, otherwise line mode) and run without a terminal with options
 (`--help`, `--yes`, `--no-tui`).
 
-**Update:** `deploy/swarm/update.sh` bzw. `deploy/compose/update.sh`. git pull ist nicht nötig, update.sh holt alles selbst. Ausführlich: `docs/deploy-anleitung.md`; Werte, Secrets, Sicherung: `docs/BETRIEB.md`.
+**Update:** `deploy/swarm/update.sh` or `deploy/compose/update.sh`. git pull is not needed, update.sh fetches everything itself. In detail: `docs/deploy-anleitung.md`; values, secrets, backup: `docs/BETRIEB.md`.
 
-## Mit Docker Compose (alles in einem: App, Datenbank, Test-Mailserver)
+## With Docker Compose (all in one: app, database, test mail server)
 
 ```
 git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
@@ -14,11 +14,11 @@ deploy/compose/setup.sh
 deploy/compose/healthcheck.sh
 ```
 
-`setup.sh` fragt nur: öffentliche Adresse und die E-Mail-Adresse der ersten Person mit Zugang. Passwörter und den
-Schlüssel der Mailserver-Passwörter erzeugt es selbst (`.env`, Modus 0600, mitsichern), startet alles und legt den
-ersten Zugang an. Den TLS-Proxy davor zeigt `deploy/proxy/nginx.conf.example`.
+`setup.sh` only asks for the public address and the e-mail address of the first person with access. It generates the
+passwords and the key of the mail server passwords itself (`.env`, mode 0600, include it in the backup), starts
+everything and creates the first access. `deploy/proxy/nginx.conf.example` shows the TLS proxy in front.
 
-## Mit Docker Swarm (externe MariaDB, Docker-Secrets)
+## With Docker Swarm (external MariaDB, Docker secrets)
 
 ```
 git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
@@ -26,27 +26,27 @@ deploy/swarm/setup.sh
 deploy/swarm/healthcheck.sh
 ```
 
-Drei Fragen: Adresse, Datenbank (Host und Passwort), erste Person mit Zugang. `setup.sh` legt die Secrets an,
-darunter `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, nie löschen). Die App läuft auf dem
-Host-Port `NEWSLETTER_SWARM_PORT` (Standard 38090); der TLS-Proxy leitet auf `http://127.0.0.1:38090`.
-Ohne Rückfrage: `setup.sh --yes --domain …` und weitere Optionen (`setup.sh --help`).
+Three questions: address, database (host and password), first person with access. `setup.sh` creates the secrets,
+among them `newsletter_encryption_key` (key of the mail server passwords, never delete). The app runs on the
+host port `NEWSLETTER_SWARM_PORT` (default 38090); the TLS proxy forwards to `http://127.0.0.1:38090`.
+Without prompts: `setup.sh --yes --domain …` and further options (`setup.sh --help`).
 
-## Postausgang und Absender
+## Outgoing mail server and sender
 
-Nicht in `.env`: Nach der ersten Anmeldung in der Verwaltung unter „Mailserver“ anlegen und „Test-Mail an mich“
-schicken. Bis dahin gehen keine Mails hinaus.
+Not in `.env`: after the first sign-in, create it in the administration under “Mailserver” and send
+“Test-Mail an mich”. Until then no mails go out.
 
-## Danach
+## Afterwards
 
-- Einstellungen: `deploy/<swarm|compose>/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, dann `update.sh --redeploy`.
-- Update: `update.sh` holt zuerst selbst die neuen Skripte und Vorlagen (`--no-fetch` überspringt das), zeigt „Was ist neu“, fragt einmal nach, sichert und rollt aus (`--dry-run` zeigt nur). Rückweg: `update.sh --rollback`.
-- Zustand und Version: `healthcheck.sh`. Weitere Zugänge: `admin.sh anlegen --email … --name …`.
-- Sicherung: `scripts/backup-db.sh` (Compose: `deploy/compose/backup.sh`), nach `backups/`, `--keep N`; zurück mit
-  `scripts/restore-db.sh <Ordner>` (Compose: `deploy/compose/restore.sh <Ordner>`), nach Bestätigung.
+- Settings: `deploy/<swarm|compose>/settings.sh` (menu) or `settings.sh --set KEY=WERT`, then `update.sh --redeploy`.
+- Update: `update.sh` first fetches the new scripts and templates itself (`--no-fetch` skips this), shows “Was ist neu”, asks once, backs up and rolls out (`--dry-run` only shows). Rollback: `update.sh --rollback`.
+- State and version: `healthcheck.sh`. Further access: `admin.sh anlegen --email … --name …`.
+- Backup: `scripts/backup-db.sh` (Compose: `deploy/compose/backup.sh`), to `backups/`, `--keep N`; restore with
+  `scripts/restore-db.sh <folder>` (Compose: `deploy/compose/restore.sh <folder>`), after confirmation.
 
-Bash 4.4 oder neuer; für die Oberfläche `whiptail` (`apt install whiptail`). Die Tabellen
-`deploy/swarm/config-registry.tsv` und `config-help.tsv` gehören zu `settings.sh`.
+Bash 4.4 or newer; for the interface `whiptail` (`apt install whiptail`). The tables
+`deploy/swarm/config-registry.tsv` and `config-help.tsv` belong to `settings.sh`.
 
-Änderungen auf dem Server (z. B. Stack-Anpassung): auf einen Branch `server/<host>-<datum>` committen, pushen und
-als Pull Request gegen `main` öffnen. `update.sh` behält lokale Änderungen, solange sie dem neuen Stand nicht
-widersprechen, und nennt sie bei jedem Lauf; bei einem Widerspruch hält es vor jeder Änderung an.
+Changes on the server (e.g. stack adjustment): commit to a branch `server/<host>-<date>`, push and
+open as a pull request against `main`. `update.sh` keeps local changes as long as they do not contradict the new
+state and names them on every run; on a conflict it stops before any change.

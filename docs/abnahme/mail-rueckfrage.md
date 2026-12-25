@@ -1,48 +1,48 @@
-# Abnahme: Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07, PR #51)
+# Acceptance: confirmation prompt before every mail from the administration (card C7D02F07, PR #51)
 
-Alle Bilder aus der echten App mit Testdaten (`make bilder-verwaltung`), je in vier Fassungen: `<name>-hell`, `-dunkel`,
-`-hell-handy` (390 px), `-dunkel-handy` in `docs/bilder/verwaltung/`. Adressen nur unter `example.test`.
+All images from the real app with test data (`make bilder-verwaltung`), each in four versions: `<name>-hell`, `-dunkel`,
+`-hell-handy` (390 px), `-dunkel-handy` in `docs/bilder/verwaltung/`. Addresses only under `example.test`.
 
-## Bilder
+## Images
 
-| Bild | Hier prüfen |
+| Image | Check here |
 |---|---|
-| `mail-rueckfrage-einladung` | Die Überschrift nennt die Adresse, der Rahmen zeigt An, Betreff, Absender und wie lange der Link gilt. Zwei Knöpfe: „Einladen und E-Mail senden“ und „Zurück“. Noch ist nichts angelegt. |
-| `einladung-erfolg` | Nach „Einladen und E-Mail senden“: die rot umrandete grüne Meldung sagt, dass die Person angelegt ist und einen Link für Passwort oder Passkey bekommt; darunter steht sie mit „Einladung offen“ in der Liste. |
-| `mail-rueckfrage-einladung-konto` | Die Adresse hat schon ein Konto bei einem **anderen** Kunden (sichtbar nur für die, die alle Kunden verwalten): der markierte Hinweis sagt „nur ein Hinweis, kein neuer Link“; keine Gültigkeitszeile. |
-| `mail-rueckfrage-einladung-schon-da` | Die Person gehört schon zu diesem Kunden: **keine Rückfrage**, gleich die rote Meldung „Diese Adresse hat schon einen Zugang.“ im Einladen-Dialog, es geht keine Mail raus. |
-| `mail-rueckfrage-link` | Gleiche Anordnung vor „Link schicken“ (neuer Einrichtungslink an eine bestehende Person). |
-| `mail-rueckfrage-anmeldeadresse` | Eigene Anmelde-Adresse im Konto: Hinweis nennt, dass bis zum Klick die bisherige Adresse gilt und dorthin später ein Hinweis geht; Link gilt 60 Minuten. |
-| `mail-rueckfrage-empfaenger-neu` | Empfänger hinzufügen, neue Adresse: Hinweis „Newsletter gehen erst nach der Bestätigung an die Adresse“, kein Widerspruch. (Ist die Adresse schon bestätigt, geht keine Mail raus und es erscheint keine Rückfrage.) |
-| `mail-rueckfrage-empfaenger-offen` | Empfänger hinzufügen, Adresse steht schon in der Liste, ist aber nie bestätigt und die letzte Mail ist mehr als 15 Minuten her: Hinweis „noch nicht bestätigt“, es geht eine neue Bestätigungs-Mail raus. |
-| `mail-rueckfrage-empfaenger-abgemeldet` | Empfänger hinzufügen, die Adresse hat sich **abgemeldet**: Hinweis „Diese Adresse hat sich abgemeldet. Die Bestätigungs-Mail lädt sie ein, sich wieder anzumelden …“ (nicht „noch nicht bestätigt“). |
-| `mail-rueckfrage-empfaenger-bereinigt` | Empfänger hinzufügen, die Adresse wurde **bereinigt** (Mails kamen früher nicht an): Hinweis „… sie wurde bereinigt. Die Bestätigungs-Mail versucht es noch einmal …“. |
-| `mail-rueckfrage-empfaenger-sperrfrist` | Empfänger hinzufügen, die Adresse hat vor wenigen Sekunden eine Bestätigungs-Mail bekommen: **keine Rückfrage**, gleich die grüne Meldung „… steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus: Zwischen zwei Mails liegen mindestens 15 Minuten, und je Adresse gehen höchstens 5 in 24 Stunden.“ (so stimmt der Text auch bei der Tagesgrenze). |
-| `mail-rueckfrage-adresse-wechsel` | Adresse eines angemeldeten Empfängers ändern: Hinweis „Bis zur Bestätigung geht der Newsletter weiter an <alte Adresse>“. |
-| `mail-rueckfrage-adresse-ersetzen` | Adresse eines nie bestätigten Empfängers ändern: Hinweis „<alte Adresse> wurde nie bestätigt und wird sofort ersetzt“ (so verhält sich das Formular tatsächlich). |
-| `mail-rueckfrage-mailserver` | Test-Mail eines Mailservers: Betreff „Test-Mail über …“, an die eigene Adresse. |
-| `mail-rueckfrage-testmail` | Gleiche Anordnung vor der Test-Mail eines Entwurfs: Betreff mit „[Test]“, Hinweis, dass an Empfänger nichts geht. |
-| `versand-getestet`, `versand-entwurf`, `versand-code-falsch` | Der Knopf zur Freigabe nennt die Zahl: „An 16 Empfänger freigeben und versenden“ (dort steht keine zweite Rückfrage davor; die Code-Frage bleibt die Bestätigung). |
+| `mail-rueckfrage-einladung` | The heading names the address, the frame shows recipient, subject, sender and how long the link is valid. Two buttons: „Einladen und E-Mail senden“ and „Zurück“. Nothing is created yet. |
+| `einladung-erfolg` | After „Einladen und E-Mail senden“: the red-framed green message says that the person has been created and gets a link for password or passkey; below, they appear in the list with „Einladung offen“. |
+| `mail-rueckfrage-einladung-konto` | The address already has an account at **another** customer (visible only to those who administer all customers): the marked note says „nur ein Hinweis, kein neuer Link“; no validity line. |
+| `mail-rueckfrage-einladung-schon-da` | The person already belongs to this customer: **no confirmation prompt**, immediately the red message „Diese Adresse hat schon einen Zugang.“ in the invite dialog, no mail goes out. |
+| `mail-rueckfrage-link` | Same arrangement before „Link schicken“ (new setup link to an existing person). |
+| `mail-rueckfrage-anmeldeadresse` | Own login address in the account: the note says that until the click the previous address applies and a notice is later sent there; the link is valid for 60 minutes. |
+| `mail-rueckfrage-empfaenger-neu` | Add recipient, new address: note „Newsletter gehen erst nach der Bestätigung an die Adresse“, no contradiction. (If the address is already confirmed, no mail goes out and no prompt appears.) |
+| `mail-rueckfrage-empfaenger-offen` | Add recipient, the address is already in the list but was never confirmed and the last mail is more than 15 minutes ago: note „noch nicht bestätigt“, a new confirmation mail goes out. |
+| `mail-rueckfrage-empfaenger-abgemeldet` | Add recipient, the address has **unsubscribed**: note „Diese Adresse hat sich abgemeldet. Die Bestätigungs-Mail lädt sie ein, sich wieder anzumelden …“ (not „noch nicht bestätigt“). |
+| `mail-rueckfrage-empfaenger-bereinigt` | Add recipient, the address was **cleaned** (mails did not arrive before): note „… sie wurde bereinigt. Die Bestätigungs-Mail versucht es noch einmal …“. |
+| `mail-rueckfrage-empfaenger-sperrfrist` | Add recipient, the address got a confirmation mail a few seconds ago: **no prompt**, immediately the green message „… steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus: Zwischen zwei Mails liegen mindestens 15 Minuten, und je Adresse gehen höchstens 5 in 24 Stunden.“ (this way the text is also right at the daily limit). |
+| `mail-rueckfrage-adresse-wechsel` | Change the address of a subscribed recipient: note „Bis zur Bestätigung geht der Newsletter weiter an <alte Adresse>“. |
+| `mail-rueckfrage-adresse-ersetzen` | Change the address of a never-confirmed recipient: note „<alte Adresse> wurde nie bestätigt und wird sofort ersetzt“ (this is how the form actually behaves). |
+| `mail-rueckfrage-mailserver` | Test mail of a mail server: subject „Test-Mail über …“, to one's own address. |
+| `mail-rueckfrage-testmail` | Same arrangement before the test mail of a draft: subject with „[Test]“, note that nothing goes to recipients. |
+| `versand-getestet`, `versand-entwurf`, `versand-code-falsch` | The approval button names the number: „An 16 Empfänger freigeben und versenden“ (there is no second prompt before it; the code question remains the confirmation). |
 
-## Alle Aktionen, die eine Mail auslösen
+## All actions that trigger a mail
 
-| # | Aktion in der Oberfläche | Frage | Test (Rust) |
+| # | Action in the UI | Prompt | Test (Rust) |
 |---|---|---|---|
-| 1 | Benutzer einladen | ja; keine Frage, wo die Einladung scheitert (schon bei diesem Kunden, gesperrt, fremdes Konto ohne Recht) | `verwaltung::einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail`, `…::einladen_ohne_mail_fragt_nicht_und_nennt_den_grund`, `mandanten::einladen_bestehendes_konto_nennt_nur_den_hinweis` |
-| 2 | Link schicken / Einladung erneut | ja | `verwaltung::link_schicken_fragt_erst_zurueck` |
-| 3 | Anmelde-Adresse ändern (Konto) | ja, nennt den Hinweis an die alte Adresse | `verwaltung::anmelde_adresse_aendern_fragt_erst_zurueck`, `…::anmelde_adresse_die_eigene_fragt_nicht_und_sagt_es_gleich` (die eigene Adresse: keine Frage) |
-| 4 | Empfänger hinzufügen / Bestätigung erneut | ja, nur wenn wirklich eine Mail rausgeht; Text je Status (neu, noch nicht bestätigt, abgemeldet, bereinigt). Keine Frage, wenn die Adresse schon bestätigt ist oder die letzte Bestätigungs-Mail keine 15 Minuten her ist (höchstens 5 je 24 Stunden): dann antwortet der Server gleich mit dem Grund | `verwaltung::empfaenger_hinzufuegen_fragt_erst_zurueck`, `…_frage_passt_zum_fall`, `…_abgemeldet_nennt_die_abmeldung`, `…_bereinigt_nennt_die_bereinigung`, `…_in_der_sperrfrist_fragt_nicht_und_sagt_warum` |
-| 5 | Empfänger-Adresse ändern | ja; Text je Fall (angemeldet: alte gilt weiter, nie bestätigt: sofort ersetzt). „Neue Adresse verwerfen“ schickt keine Mail und fragt nicht | `verwaltung::empfaenger_adresse_aendern_fragt_erst_zurueck`, `…::adresse_aendern_frage_nennt_den_wahren_fall`, `…::neue_adresse_verwerfen_geht_ohne_rueckfrage_und_ohne_mail` |
-| 6 | Test-Mail zum Newsletter | ja | `verwaltung::test_mail_zum_newsletter_fragt_erst_zurueck` |
-| 7 | Test-Mail eines Mailservers | ja | `verwaltung::test_mail_des_mailservers_fragt_erst_zurueck` |
-| – | Versand freigeben | eigene Code-Frage, Knopf nennt die Empfängerzahl | bestehende Versandtests, `e2e/verwaltung.mjs` |
-| – | Versand fortsetzen | keine (schon freigegeben) | – |
-| – | Import | schickt keine Mails | – |
+| 1 | Invite user | yes; no prompt where the invitation fails (already at this customer, locked, another's account without the right) | `verwaltung::einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail`, `…::einladen_ohne_mail_fragt_nicht_und_nennt_den_grund`, `mandanten::einladen_bestehendes_konto_nennt_nur_den_hinweis` |
+| 2 | Send link / invitation again | yes | `verwaltung::link_schicken_fragt_erst_zurueck` |
+| 3 | Change login address (account) | yes, names the notice to the old address | `verwaltung::anmelde_adresse_aendern_fragt_erst_zurueck`, `…::anmelde_adresse_die_eigene_fragt_nicht_und_sagt_es_gleich` (one's own address: no prompt) |
+| 4 | Add recipient / confirmation again | yes, only if a mail really goes out; text per status (new, not yet confirmed, unsubscribed, cleaned). No prompt if the address is already confirmed or the last confirmation mail is less than 15 minutes old (at most 5 per 24 hours): then the server answers immediately with the reason | `verwaltung::empfaenger_hinzufuegen_fragt_erst_zurueck`, `…_frage_passt_zum_fall`, `…_abgemeldet_nennt_die_abmeldung`, `…_bereinigt_nennt_die_bereinigung`, `…_in_der_sperrfrist_fragt_nicht_und_sagt_warum` |
+| 5 | Change recipient address | yes; text per case (subscribed: old one stays valid, never confirmed: replaced immediately). „Neue Adresse verwerfen“ sends no mail and does not ask | `verwaltung::empfaenger_adresse_aendern_fragt_erst_zurueck`, `…::adresse_aendern_frage_nennt_den_wahren_fall`, `…::neue_adresse_verwerfen_geht_ohne_rueckfrage_und_ohne_mail` |
+| 6 | Test mail for the newsletter | yes | `verwaltung::test_mail_zum_newsletter_fragt_erst_zurueck` |
+| 7 | Test mail of a mail server | yes | `verwaltung::test_mail_des_mailservers_fragt_erst_zurueck` |
+| – | Approve send | own code question, the button names the number of recipients | existing send tests, `e2e/verwaltung.mjs` |
+| – | Resume send | none (already approved) | – |
+| – | Import | sends no mails | – |
 
-Nicht betroffen (keine Aktion in der Verwaltung): Anmeldung auf der Website, Abmelde-Link, Kontosperre, Versandbericht,
-der selbst angeforderte Link auf der Anmeldeseite („Passwort vergessen“), dazu seit der Anmeldung mit Passwort
-(Karte CE6D8F74) der Anmelde-Code auf einem neuen Gerät und der Hinweis „neues Gerät“.
+Not affected (no action in the administration): signup on the website, unsubscribe link, account lock, send report,
+the self-requested link on the login page („Passwort vergessen“), and since the login with password
+(card CE6D8F74) the login code on a new device and the notice „neues Gerät“.
 
-Echtes E2E mit Mailpit: `e2e::mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang` (alle sieben Aktionen: erst 428 und
-kein Postausgang, dann genau eine Mail, auch bei doppelt gesendeter Anfrage). Browser: Block „Rückfrage vor der Mail“ in
-`e2e/verwaltung.mjs` (Dialog, „Zurück“ behält die Eingaben, Doppelklick gibt eine Mail und eine Person).
+Real E2E with Mailpit: `e2e::mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang` (all seven actions: first 428 and
+no outbox, then exactly one mail, also with a request sent twice). Browser: block „Rückfrage vor der Mail“ in
+`e2e/verwaltung.mjs` (dialog, „Zurück“ keeps the input, double click gives one mail and one person).

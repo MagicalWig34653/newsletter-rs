@@ -1,98 +1,98 @@
-# Konzept: Diagramme in der Übersicht
+# Concept: charts in the overview
 
-Karte 94A74FE8 (HITL 20.12., Punkt 9). Stand 20.12.2026. **Nur Konzept, gebaut wird nach deinem Ja.** Zusammen gedacht
-mit Konzept 10 (Kacheln/Widgets, Karte 6333E12A): Jedes Diagramm ist dort eine Kachel. Bilder sind Skizzen mit
-erfundenen Beispieldaten.
+Card 94A74FE8 (HITL 20.12., item 9). As of 20.12.2026. **Concept only, it is built after your yes.** Thought together
+with concept 10 (tiles/widgets, card 6333E12A): every chart is a tile there. The images are sketches with
+invented example data.
 
-## Kurz
+## In short
 
-- **Drei Diagramme zum Start**, alle aus Daten, die das System schon hat:
-  1. **Angemeldete Empfänger** über die Zeit (Linie).
-  2. **Neue Anmeldungen und Abmeldungen je Monat** (Säulen, zwei Farben).
-  3. **Letzte Versände: zugestellt und gescheitert** (Balken je Versand).
-- **Zeitraum** oben: 30 Tage | 12 Monate (in der Großansicht auch „Alles“).
-- Klick auf ein Diagramm öffnet die **Großansicht** mit genauen Zahlen beim Zeigen und einer Tabelle zum Abschreiben.
-- Keine Öffnungs- oder Klickraten: Das System zählt bewusst nicht, wer eine Mail öffnet.
+- **Three charts to start with**, all from data the system already has:
+  1. **Subscribed recipients** over time (line).
+  2. **New signups and unsubscriptions per month** (columns, two colours).
+  3. **Latest sends: delivered and failed** (bar per send).
+- **Time range** at the top: 30 Tage | 12 Monate (in the large view also „Alles“).
+- A click on a chart opens the **large view** with exact figures on hover and a table to copy from.
+- No open or click rates: the system deliberately does not count who opens a mail.
 
-## Fragen an dich
+## Questions for you
 
-1. **Diese drei Diagramme** zum Start? Empfehlung: ja. Weitere (z. B. Herkunft der Anmeldungen nach Formular) als Kachel
-   später.
-2. **Öffnungen und Klicks** bleiben ungezählt? Empfehlung: ja (Datenschutz, keine Zählpixel). Wenn du sie willst, wird das
-   ein eigenes Konzept mit Einwilligungsfrage.
+1. **These three charts** to start with? Recommendation: yes. Further ones (e.g. origin of signups by form) as a tile
+   later.
+2. **Opens and clicks** stay uncounted? Recommendation: yes (data protection, no tracking pixels). If you want them, that becomes
+   its own concept with a consent question.
 
-## Was es heute gibt
+## What exists today
 
-Übersicht mit vier Zahlen (angemeldet, unbestätigt, abgemeldet, unzustellbar), letztem Versand mit Zustellquote und
-Abmeldequote, „heute versendet“, Warnungen und „Noch offen“. Kein Verlauf über die Zeit.
+Overview with four figures (subscribed, unconfirmed, unsubscribed, undeliverable), last send with delivery rate and
+unsubscribe rate, „heute versendet“, warnings and „Noch offen“. No development over time.
 
-Daten dafür sind da: Eintragungs-, Bestätigungs- und Abmeldezeit je Adresse, Sendungen je Versand mit Zustand,
-Rückläufer.
+The data for it is there: signup, confirmation and unsubscribe time per address, deliveries per send with state,
+bounces.
 
-## So sieht es aus
+## What it looks like
 
-![Bild 9.1](../../target/concept-images/9-1-uebersicht-desktop-hell.png)
+![Figure 9.1](../../target/concept-images/9-1-uebersicht-desktop-hell.png)
 
-*Bild 9.1 · Übersicht mit den drei Diagrammen als Kacheln (Rechner 1280 × 800). Hinweise wie „DNS-Eintrag fehlt“ stehen
-in einer Zeile ganz oben. Hier prüfen: Sind die Diagramme ohne Erklärung lesbar?*
+*Figure 9.1 · Overview with the three charts as tiles (desktop 1280 × 800). Notices such as „DNS-Eintrag fehlt“ are
+in one line at the very top. Check here: are the charts readable without explanation?*
 
-| 9.1 Rechner dunkel | 9.1 Handy hell | 9.1 Handy dunkel |
+| 9.1 desktop dark | 9.1 phone light | 9.1 phone dark |
 |---|---|---|
 | ![](../../target/concept-images/9-1-uebersicht-desktop-dunkel.png) | ![](../../target/concept-images/9-1-uebersicht-phone-hell.png) | ![](../../target/concept-images/9-1-uebersicht-phone-dunkel.png) |
 
-![Bild 9.2](../../target/concept-images/9-2-detail-desktop-hell.png)
+![Figure 9.2](../../target/concept-images/9-2-detail-desktop-hell.png)
 
-*Bild 9.2 · Großansicht „Angemeldete Empfänger“: Zeigen auf September markiert den Monat mit Linie und Punkt, die
-Zahlen stehen daneben, ohne die Linie zu verdecken. Hier prüfen: Sind die genauen Zahlen so gut zu lesen?*
+*Figure 9.2 · Large view „Angemeldete Empfänger“: hovering over September marks the month with a line and a dot, the
+figures are next to it without covering the line. Check here: are the exact figures easy to read this way?*
 
-| 9.2 Rechner dunkel | 9.2 Handy hell | 9.2 Handy dunkel |
+| 9.2 desktop dark | 9.2 phone light | 9.2 phone dark |
 |---|---|---|
 | ![](../../target/concept-images/9-2-detail-desktop-dunkel.png) | ![](../../target/concept-images/9-2-detail-phone-hell.png) | ![](../../target/concept-images/9-2-detail-phone-dunkel.png) |
 
-Dunkel und auf dem Handy stehen unter den Bildern 9.1 und 9.2: die Farben sind für dunkel eigens gewählt und auf
-Farbsehschwäche geprüft, jede Reihe hat zusätzlich eine Beschriftung. Die Linie hat keine Fläche darunter, weil die
-Achse nicht bei 0 beginnt; eine Fläche würde Wachstum größer zeigen, als es ist.
+Dark and phone versions are below figures 9.1 and 9.2: the colours are chosen specifically for dark and checked for
+colour vision deficiency, every series additionally has a label. The line has no area below it, because the
+axis does not start at 0; an area would show growth larger than it is.
 
-## Verworfene Variante
+## Rejected variant
 
-Verworfen: ein großes Diagramm mit allen Reihen und zwei Achsen (Abonnenten links, Anmeldungen je Monat rechts). Zwei
-Achsen verleiten zu falschen Vergleichen und sind auf dem Handy unlesbar. Ebenfalls verworfen: eine fertige
-Diagramm-Bibliothek. Für drei schlichte Diagramme reicht SVG; eine Bibliothek brächte viel Code und eigene Farben mit.
+Rejected: one large chart with all series and two axes (subscribers left, signups per month right). Two
+axes invite wrong comparisons and are unreadable on the phone. Also rejected: a ready-made
+chart library. For three simple charts SVG is enough; a library would bring a lot of code and its own colours.
 
-## Zustände
+## States
 
-| Zustand | Verhalten |
+| State | Behaviour |
 |---|---|
-| Neuer Kunde ohne Daten | Kachel bleibt, statt leerer Achsen ein Satz mit nächstem Schritt (Bild 9.3) |
-| Wenige Daten (z. B. 2 Monate) | Diagramm zeigt nur die vorhandenen Monate, keine erfundenen Nullen davor |
-| Laden | Platzhalter in Form der Kacheln und Diagramme (Bild 9.4) |
-| Fehler | in der betroffenen Kachel: „Die Zahlen konnten nicht geladen werden“ mit „Erneut versuchen“; andere Kacheln bleiben |
-| Ohne Recht | Versand-Diagramm nur mit `versand.lesen`, sonst gar nicht (kein leerer Platz) |
+| New customer without data | tile stays, instead of empty axes a sentence with the next step (figure 9.3) |
+| Little data (e.g. 2 months) | chart shows only the existing months, no invented zeros before them |
+| Loading | placeholders in the shape of the tiles and charts (figure 9.4) |
+| Error | in the affected tile: „Die Zahlen konnten nicht geladen werden“ with „Erneut versuchen“; other tiles stay |
+| Without the right | send chart only with `versand.lesen`, otherwise not at all (no empty space) |
 
-![Bild 9.3](../../target/concept-images/9-3-neu-desktop-hell.png)
+![Figure 9.3](../../target/concept-images/9-3-neu-desktop-hell.png)
 
-*Bild 9.3 · Neuer Kunde ohne Daten. Hier prüfen: Sind die Sätze statt leerer Achsen hilfreich?*
+*Figure 9.3 · New customer without data. Check here: are the sentences instead of empty axes helpful?*
 
-| 9.3 Rechner dunkel | 9.3 Handy hell | 9.3 Handy dunkel |
+| 9.3 desktop dark | 9.3 phone light | 9.3 phone dark |
 |---|---|---|
 | ![](../../target/concept-images/9-3-neu-desktop-dunkel.png) | ![](../../target/concept-images/9-3-neu-phone-hell.png) | ![](../../target/concept-images/9-3-neu-phone-dunkel.png) |
 
-![Bild 9.4](../../target/concept-images/9-4-laden-desktop-dunkel.png)
+![Figure 9.4](../../target/concept-images/9-4-laden-desktop-dunkel.png)
 
-*Bild 9.4 · Laden mit Platzhaltern, dunkel. Hier prüfen: Springt nichts, wenn die Zahlen kommen?*
+*Figure 9.4 · Loading with placeholders, dark. Check here: does nothing jump when the figures arrive?*
 
-| 9.4 Rechner hell | 9.4 Handy hell | 9.4 Handy dunkel |
+| 9.4 desktop light | 9.4 phone light | 9.4 phone dark |
 |---|---|---|
 | ![](../../target/concept-images/9-4-laden-desktop-hell.png) | ![](../../target/concept-images/9-4-laden-phone-hell.png) | ![](../../target/concept-images/9-4-laden-phone-dunkel.png) |
 
-## Technik
+## Technology
 
-- **Ein Endpunkt** `GET /verwaltung/api/overview/series?range=30d|12m|all` liefert die Reihen; gerechnet in SQL je Tag bzw.
-  Monat aus `contacts` und Sendungen, kein neuer Zähler, keine neue Tabelle. Angemeldet am Stichtag = eingetragen und
-  bestätigt bis dahin, nicht abgemeldet bis dahin.
-- Diagramme als schlichtes SVG in eigenen Svelte-Bausteinen, ohne neue Bibliothek (heute ist keine Diagramm-Bibliothek
-  eingebunden). Jede Grafik hat einen Text für Bildschirmleser und die Tabelle.
-- MCP: `overview` liefert Zahlen und Reihen (heute kann der Assistent die Übersicht nicht lesen).
-- Rechte: wie die Übersicht (`kontakte.lesen`); die Versand-Kachel braucht `versand.lesen`.
-- Tests: Rust-Test der Reihen mit festen Daten (Stichtage, Abmeldung, Umzug zu anderem Kunden); E2E im Browser: Diagramm,
-  Großansicht und Tabelle zeigen dieselben Zahlen wie die API.
+- **One endpoint** `GET /verwaltung/api/overview/series?range=30d|12m|all` delivers the series; computed in SQL per day or
+  month from `contacts` and deliveries, no new counter, no new table. Subscribed on the cut-off date = signed up and
+  confirmed by then, not unsubscribed by then.
+- Charts as plain SVG in own Svelte components, without a new library (today no chart library is
+  included). Every graphic has a text for screen readers and the table.
+- MCP: `overview` delivers figures and series (today the assistant cannot read the overview).
+- Rights: like the overview (`kontakte.lesen`); the send tile needs `versand.lesen`.
+- Tests: Rust test of the series with fixed data (cut-off dates, unsubscription, move to another customer); E2E in the browser: chart,
+  large view and table show the same figures as the API.

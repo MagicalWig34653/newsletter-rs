@@ -1,7 +1,7 @@
-//! Farben der Seiten: aus der konfigurierten Akzentfarbe werden Varianten für hell und dunkel
-//! abgeleitet, die jeweils mindestens 4,5:1 Kontrast zum Hintergrund haben.
+//! Colours of the pages: variants for light and dark are derived from the configured accent colour, each with at least
+//! 4.5:1 contrast to the background.
 
-/// Liest `#rrggbb`.
+/// Reads `#rrggbb`.
 pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
     let h = s.strip_prefix('#')?;
     if h.len() != 6 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -11,18 +11,18 @@ pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
     Some([b(0)?, b(2)?, b(4)?])
 }
 
-/// Farben für eine Akzentfarbe: jeweils Akzent, Akzent beim Überfahren und Schrift auf dem Akzent.
+/// Colours for one accent colour: accent, accent on hover and text on the accent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Palette {
     pub light: [String; 3],
     pub dark: [String; 3],
 }
 
-/// Kartenhintergrund hell und dunkel (wie im Stylesheet).
+/// Card background light and dark (as in the stylesheet).
 pub const LIGHT_BG: [u8; 3] = [0xff, 0xff, 0xff];
 pub const DARK_BG: [u8; 3] = [0x1d, 0x24, 0x2b];
 
-/// Relative Leuchtdichte nach WCAG 2.
+/// Relative luminance per WCAG 2.
 pub fn luminance(c: [u8; 3]) -> f64 {
     let lin = |v: u8| {
         let s = f64::from(v) / 255.0;
@@ -35,7 +35,7 @@ pub fn luminance(c: [u8; 3]) -> f64 {
     0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
 }
 
-/// Kontrastverhältnis nach WCAG 2.
+/// Contrast ratio per WCAG 2.
 pub fn contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
     let (x, y) = (luminance(a), luminance(b));
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
@@ -50,7 +50,7 @@ fn to_hex(c: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
 }
 
-/// Mischt `c` schrittweise in Richtung `to`, bis alle Bedingungen erfüllt sind.
+/// Mixes `c` step by step towards `to` until all conditions are met.
 fn shift_until(c: [u8; 3], to: [u8; 3], ok: impl Fn([u8; 3]) -> bool) -> [u8; 3] {
     (0..=50)
         .map(|i| mix(c, to, f64::from(i) / 50.0))
@@ -60,17 +60,17 @@ fn shift_until(c: [u8; 3], to: [u8; 3], ok: impl Fn([u8; 3]) -> bool) -> [u8; 3]
 
 const BLACK: [u8; 3] = [0, 0, 0];
 const WHITE: [u8; 3] = [0xff, 0xff, 0xff];
-/// Schrift auf dem Akzent im dunklen Modus.
+/// Text on the accent in dark mode.
 const DARK_INK: [u8; 3] = [0x0a, 0x1a, 0x2c];
 
-/// Leitet die Farben für hell und dunkel ab.
+/// Derives the colours for light and dark.
 pub fn palette(accent: &str) -> Palette {
     let a = parse_hex(accent).unwrap_or([0x00, 0x54, 0xa3]);
-    // Hell: weiße Schrift auf dem Akzent, Akzent als Text auf weißem Grund; bei Bedarf abdunkeln.
+    // Light: white text on the accent, accent as text on white; darken if needed.
     let ok_light = |x| contrast(x, LIGHT_BG) >= 4.5 && contrast(x, WHITE) >= 4.5;
     let light = shift_until(a, BLACK, ok_light);
     let light_hover = shift_until(mix(light, BLACK, 0.2), BLACK, ok_light);
-    // Dunkel: dunkle Schrift auf dem Akzent, Akzent als Text auf dunklem Grund; bei Bedarf aufhellen.
+    // Dark: dark text on the accent, accent as text on a dark background; lighten if needed.
     let ok_dark = |x| contrast(x, DARK_BG) >= 4.5 && contrast(x, DARK_INK) >= 4.5;
     let dark = shift_until(a, WHITE, ok_dark);
     let dark_hover = shift_until(mix(dark, WHITE, 0.25), WHITE, ok_dark);
@@ -101,7 +101,7 @@ pub fn reader_css(accent: &str, font: Option<&str>) -> String {
     out
 }
 
-/// Stylesheet mit den abgeleiteten Farben als CSS-Variablen.
+/// Stylesheet with the derived colours as CSS variables.
 pub fn css(accent: &str) -> String {
     let p = palette(accent);
     let vars = |s: &[String; 3]| {

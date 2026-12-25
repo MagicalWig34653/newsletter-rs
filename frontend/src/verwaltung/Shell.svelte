@@ -58,14 +58,14 @@
   const teil = $derived(teilpfad());
   const aktiv = $derived(teil === '/account' ? null : bereichZu(teil));
   const eintraege = $derived(BEREICHE.filter((b) => sichtbar(b, (r) => app.darf(r))));
-  // Kopf der Seitenleiste: der aktive Newsletter. Der erste heißt ab Werk „Standard“; allein und nicht umbenannt ist das
-  // kein Name, dann steht dort nur „Newsletter“.
+  // Head of the sidebar: the active newsletter. The first one is called „Standard“ out of the box; alone and not
+  // renamed that is not a name, then it only says „Newsletter“.
   const name = $derived.by(() => {
     const s = app.sitzung;
     if (!s || (s.mandanten.length < 2 && s.mandant.name === 'Standard')) return brand.name ?? 'Newsletter';
     return s.mandant.name;
   });
-  // Der Umschalter sortiert nach den Gruppen, die der Betreiber angelegt hat; ohne Gruppe stehen sie oben.
+  // The switcher sorts by the groups the operator created; those without a group are at the top.
   const ohneGruppe = $derived((app.sitzung?.mandanten ?? []).filter((m) => !m.group));
   const gruppen = $derived.by(() => {
     const nach = new Map<string, NewsletterShort[]>();
@@ -86,7 +86,7 @@
     return () => m.removeEventListener('change', neu);
   });
 
-  // Nach jedem Seitenwechsel: Schublade zu, Fokus auf den Inhalt.
+  // After every page change: drawer closed, focus on the content.
   let erster = true;
   $effect(() => {
     void app.pfad;
@@ -98,7 +98,7 @@
     void tick().then(() => inhalt?.focus({ preventScroll: true }));
   });
 
-  // Fokus beim Öffnen in die Schublade, beim Schließen zurück auf den Auslöser.
+  // Focus into the drawer on opening, back to the trigger on closing.
   let war = false;
   $effect(() => {
     const offen = schublade;
@@ -173,7 +173,7 @@
     aria-label="Seitenleiste"
   >
     {#if handy}
-      <!-- Sichtbares Schließen in der Schublade (Handy); die Kopfleiste liegt währenddessen unter der grauen Fläche. -->
+      <!-- Visible close in the drawer (phone); the top bar lies under the grey surface meanwhile. -->
       <div class="mb-1 flex justify-end">
         <Button variant="ghost" size="sm" onclick={() => (schublade = false)}><X size={18} aria-hidden="true" />Schließen</Button>
       </div>

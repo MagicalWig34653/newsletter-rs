@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden: je Hauptansicht Rechner hell und Handy dunkel.
-# Startet das Programm mit eigener MariaDB und eigenem Mailpit (nur Testdaten unter example.test) und räumt danach
-# nur diese Container ab. Braucht Docker, Rust, Node und img2webp (libwebp). Ausgabe: OUT (Standard target/bewegtbilder-laden,
-# nicht im Repository).
+# Short animations (animated WebP) of the loading placeholders: per main view desktop light and phone dark.
+# Starts the program with its own MariaDB and its own Mailpit (test data under example.test only) and afterwards removes
+# only these containers. Needs Docker, Rust, Node and img2webp (libwebp). Output: OUT (default
+# target/bewegtbilder-laden,
+# not in the repository).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)

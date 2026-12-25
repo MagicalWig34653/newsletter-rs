@@ -1,6 +1,6 @@
-//! Die Quelldateien des Programms für die Tests, die den Quelltext lesen (Rechte-Regel, Deploy-Abgleich).
+//! The program's source files for the tests that read the source (rights rule, deploy comparison).
 
-/// Alle `.rs` unter `src/`, auch in Unterordnern.
+/// All `.rs` under `src/`, in subfolders too.
 pub fn alle_quellen() -> Vec<String> {
     let wurzel = format!("{}/src", env!("CARGO_MANIFEST_DIR"));
     let mut offen = vec![std::path::PathBuf::from(&wurzel)];
@@ -25,7 +25,7 @@ pub fn quelle(datei: &str) -> String {
     std::fs::read_to_string(format!("{}/src/{datei}", env!("CARGO_MANIFEST_DIR"))).unwrap()
 }
 
-/// Testmodule durch Leerzeilen ersetzt (die Zeilennummern bleiben). Alles dahinter wird weiter geprüft.
+/// Test modules replaced by empty lines (the line numbers stay). Everything after them is still checked.
 pub fn ohne_testmodule(text: &str) -> String {
     let (mut drin, mut attribut) = (false, false);
     let zeilen: Vec<&str> = text

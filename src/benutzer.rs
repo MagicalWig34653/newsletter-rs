@@ -1,20 +1,19 @@
-//! Benutzer der Verwalter-Oberfläche und des Remote-MCP: Rollen, Rechte, Sitzungen, Einrichtungslinks und
-//! Protokoll (Konzept 2.3). Zugriff, Mitglieder und Protokoll gehören zum Kunden des [`Store`]
-//! (`Store::fuer`); ein Superadmin darf bei jedem Kunden alles (Konzept Mandanten, Abschnitt 4). Gemeinsame Basis für Browser-Anmeldung und OAuth: ein Benutzer, seine Passkeys
-//! (`crate::passkey`). Ein Passwort gibt es nicht (Entscheidung 4.12.).
+//! Users of the administration UI and the remote MCP: roles, rights, sessions, setup links and log (concept 2.3).
+//! Access, members and log belong to the customer of the [`Store`] (`Store::fuer`); a superadmin may do everything for
+//! every customer (concept Mandanten, section 4). Common basis for browser sign-in and OAuth: a user, their passkeys
+//! (`crate::passkey`). There is no password (decision 4.12.).
 //!
-//! Rechte sind eine feste Liste im Programm ([`RECHTE`]); welche Gruppe welches Recht hat, steht in der
-//! Datenbank, in Rollen, die für alle Newsletter gleich sind. Ohne Rolle darf ein Benutzer nichts, ein gesperrter
-//! Benutzer ebenfalls nichts. Der letzte
-//! aktive Benutzer eines Kunden mit `benutzer.verwalten` lässt sich weder sperren noch entrechten.
+//! Rights are a fixed list in the program ([`RECHTE`]); which group has which right is stored in the database, in roles
+//! that are the same for all newsletters. Without a role a user may do nothing, a blocked user nothing either. The last
+//! active user of a customer with `benutzer.verwalten` can neither be blocked nor lose that right.
 
 use crate::permissions::{self, Access};
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use sqlx::Row;
 
-/// Feste Liste der Rechte mit dem Namen, den die Oberfläche zeigt (Alltagssprache, die einzige
-/// Quelle für diese Namen; Konto und „Gruppen und Rechte“ lesen sie vom Server).
+/// Fixed list of rights with the name the UI shows (everyday language, the only source for these names; account page
+/// and „Gruppen und Rechte“ read them from the server).
 /// Right to subscribe unsubscribed addresses again without a confirmation mail.
 pub const RESUBSCRIBE_UNCONFIRMED: &str = "contacts.resubscribe_unconfirmed";
 
@@ -86,23 +85,22 @@ pub const RECHTE: &[(&str, &str)] = &[
     ),
 ];
 
-/// Gültigkeit eines Einrichtungslinks vom Server (`newsletter benutzer anlegen`) und eines selbst
-/// angeforderten Wiederherstellungslinks.
+/// Validity of a setup link from the server (`newsletter benutzer anlegen`) and of a self-requested recovery link.
 pub fn link_ttl() -> Duration {
     Duration::minutes(60)
 }
 
-/// Gültigkeit einer Einladung aus der Oberfläche (die Person liest die Mail vielleicht erst später).
+/// Validity of an invitation from the UI (the person may only read the mail later).
 pub fn einladung_ttl() -> Duration {
     Duration::hours(48)
 }
 
-/// Sitzung endet nach so langer Untätigkeit (ein Arbeitstag, die PWA bleibt über Pausen angemeldet).
+/// A session ends after this much inactivity (a working day, the PWA stays signed in over breaks).
 pub fn sitzung_leerlauf() -> Duration {
     Duration::hours(8)
 }
 
-/// Sitzung endet spätestens nach dieser Zeit, auch bei ständiger Nutzung; so lange gilt auch das Cookie.
+/// A session ends after this time at the latest, even with constant use; the cookie is valid that long, too.
 pub fn sitzung_hoechstens() -> Duration {
     Duration::hours(24)
 }
@@ -111,7 +109,7 @@ pub fn ist_recht(r: &str) -> bool {
     RECHTE.iter().any(|(n, _)| *n == r)
 }
 
-/// Ein Benutzer ohne Passwort-Hash.
+/// A user without password hash.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Benutzer {
     pub id: u64,
@@ -122,15 +120,15 @@ pub struct Benutzer {
     pub removed: bool,
     pub letzte_anmeldung: Option<NaiveDateTime>,
     pub angelegt: NaiveDateTime,
-    /// Hat mindestens einen Passkey (sonst wartet die Einladung).
+    /// Has at least one passkey (otherwise the invitation is pending).
     pub eingerichtet: bool,
     /// Roles held for this newsletter itself.
     pub roles: Vec<String>,
     /// Roles held through the newsletter's group, as „Rolle (Gruppe Name)“; changed at the group.
     pub group_roles: Vec<String>,
-    /// Darf bei jedem Kunden alles.
+    /// May do everything for every customer.
     pub superadmin: bool,
-    /// Bei wie vielen Kunden die Person Mitglied ist.
+    /// Number of customers the person is a member of.
     pub kunden: u64,
 }
 
@@ -144,20 +142,20 @@ pub struct Role {
     pub members: u64,
 }
 
-/// Gültige Sitzung mit Benutzer, Rechten und CSRF-Token.
+/// Valid session with user, rights and CSRF token.
 #[derive(Debug, Clone)]
 pub struct Sitzung {
     pub id: u64,
-    /// Wann der Passkey in dieser Sitzung zuletzt geprüft wurde (Anmeldung, Einrichtung, Bestätigung).
+    /// When the passkey was last checked in this session (sign-in, setup, confirmation).
     pub bestaetigt: Option<NaiveDateTime>,
     pub benutzer: Benutzer,
     pub rechte: Vec<String>,
-    /// Die Rechte beim gewählten Kunden.
+    /// The rights for the selected customer.
     pub zugriff: crate::permissions::Access,
     pub csrf: String,
-    /// Der gewählte Kunde; `rechte` und `benutzer.roles` gelten für ihn.
+    /// The selected customer; `rechte` and `benutzer.roles` apply to it.
     pub mandant: u64,
-    /// Alle Kunden, zu denen die Person wechseln darf: (ID, Name).
+    /// All customers the person may switch to: (ID, name).
     pub mandanten: Vec<(u64, String)>,
     /// Deactivated customers the person belongs to (they see nothing of them).
     pub paused: Vec<String>,
@@ -201,7 +199,7 @@ fn benutzer_aus(r: &sqlx::mysql::MySqlRow) -> Benutzer {
     }
 }
 
-/// Die Benutzer des Kunden, nach Name.
+/// The users of the customer, by name.
 pub async fn liste(st: &Store) -> Result<Vec<Benutzer>, StoreError> {
     let q = format!(
         "{SELECT_BENUTZER} WHERE EXISTS (SELECT 1 FROM newsletter_members k WHERE k.user_id = u.id AND k.newsletter_id = ?) \
@@ -228,18 +226,18 @@ pub async fn benutzer(st: &Store, id: u64) -> Result<Benutzer, StoreError> {
     Ok(benutzer_aus(&r))
 }
 
-/// Rechte eines Benutzers beim Kunden (leer, wenn gesperrt oder ohne Rolle), sortiert. Superadmin: alle.
+/// A user's rights for the customer (empty if blocked or without a role), sorted. Superadmin: all.
 pub async fn rechte(st: &Store, user_id: u64) -> Result<Vec<String>, StoreError> {
     Ok(crate::permissions::access(st, user_id).await?.rights())
 }
 
-/// Aktiver Superadmin?
+/// Active superadmin?
 pub async fn ist_superadmin(st: &Store, user_id: u64) -> Result<bool, StoreError> {
     let mut conn = st.pool().acquire().await?;
     permissions::is_superadmin(&mut conn, user_id, false).await
 }
 
-/// Die Kunden, zu denen die Person Zugang hat (Superadmin: alle), als (ID, Name). Nobody works in a deactivated one.
+/// The customers the person has access to (superadmin: all), as (ID, name). Nobody works in a deactivated one.
 pub async fn mandanten_von(st: &Store, user_id: u64) -> Result<Vec<(u64, String)>, StoreError> {
     Ok(sqlx::query_as(
         "SELECT m.id, m.name FROM mandanten m JOIN users u ON u.id = ? AND u.disabled_at IS NULL \
@@ -251,9 +249,9 @@ pub async fn mandanten_von(st: &Store, user_id: u64) -> Result<Vec<(u64, String)
     .await?)
 }
 
-/// Über welchen Kunden gehen Mails zum Konto (Einrichtungs- und Anmeldelinks)? Wer nur bei einem Kunden ist,
-/// bekommt sie von dort. Superadmins und Personen mehrerer Kunden bekommen sie vom ersten Kunden: wer einen
-/// Mailserver einrichtet, darf nicht den Zugang zu anderen Kunden abfangen können.
+/// Through which customer do mails about the account (setup and sign-in links) go? Whoever belongs to only one customer
+/// gets them from there. Superadmins and people of several customers get them from the first customer: whoever sets up
+/// a mail server must not be able to intercept the access to other customers.
 pub async fn konto_mandant<'e, E: sqlx::MySqlExecutor<'e>>(
     ex: E,
     user_id: u64,
@@ -272,7 +270,7 @@ pub async fn konto_mandant<'e, E: sqlx::MySqlExecutor<'e>>(
     })
 }
 
-/// Gibt es den Benutzer und ist er nicht gesperrt?
+/// Does the user exist and are they not blocked?
 pub async fn aktiv(st: &Store, user_id: u64) -> Result<bool, StoreError> {
     let n: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ? AND disabled_at IS NULL")
@@ -309,11 +307,11 @@ const ROLE_EXCEEDS: &str =
 const ROLE_ELSEWHERE: &str = "Diese Rolle gilt auch bei Newslettern, die Sie nicht so verwalten. Ändern kann sie nur, wer dort mindestens so viel darf.";
 const NEEDS_ROLE: &str =
     "Bitte mindestens eine Rolle wählen. Wer keinen Zugang mehr haben soll, wird entfernt.";
-/// Antwort für alle, die nicht alle Kunden verwalten.
+/// Answer for everyone who does not manage all customers.
 pub const NUR_SUPERADMIN: &str = "Das darf nur, wer alle Newsletter verwaltet.";
 pub(crate) const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
 
-/// Aktive Benutzer des Kunden mit `benutzer.verwalten`, aufsteigend.
+/// Active users of the customer with `benutzer.verwalten`, ascending.
 pub async fn verwalter_ids(st: &Store) -> Result<Vec<u64>, StoreError> {
     Ok(sqlx::query_scalar(
         "SELECT DISTINCT u.id FROM users u \
@@ -326,7 +324,7 @@ pub async fn verwalter_ids(st: &Store) -> Result<Vec<u64>, StoreError> {
     .await?)
 }
 
-/// Sperrt Änderungen an Benutzern und Rollen gegeneinander (eine Zeile reicht als Riegel).
+/// Locks changes to users and roles against each other (one row is enough as a latch).
 pub(crate) async fn riegel(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Result<(), StoreError> {
     sqlx::query("SELECT id FROM access_conversion FOR UPDATE")
         .execute(&mut **tx)
@@ -334,7 +332,7 @@ pub(crate) async fn riegel(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Resul
     Ok(())
 }
 
-/// Schließt eine Änderung ab, wenn kein Kunde aus `vorher` dadurch seinen letzten Verwalter verliert.
+/// Completes a change if no customer in `vorher` loses its last manager because of it.
 pub(crate) async fn mit_verwalter(
     mut tx: sqlx::Transaction<'_, sqlx::MySql>,
     vorher: &[(u64, i64)],
@@ -349,9 +347,9 @@ pub(crate) async fn mit_verwalter(
     Ok(())
 }
 
-/// Darf `von` diese Person ansprechen (Mitglied beim Kunden) und am Konto selbst etwas ändern?
+/// May `von` address this person (member of the customer) and change something on the account itself?
 pub(crate) async fn konto_pruefen(st: &Store, id: u64, von: Option<u64>) -> Result<(), StoreError> {
-    // Ohne `von` handelt der Betreiber am Server (CLI).
+    // Without `von` the operator acts on the server (CLI).
     let Some(von) = von else { return Ok(()) };
     let (mitglied, superadmin, kunden, alle): (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM newsletter_members k WHERE k.user_id = u.id AND k.newsletter_id = ?), \
@@ -367,7 +365,7 @@ pub(crate) async fn konto_pruefen(st: &Store, id: u64, von: Option<u64>) -> Resu
     if mitglied == 0 && (kunden > 0 || !ist_superadmin(st, von).await?) {
         return Err(StoreError::NotFound);
     }
-    // Mit nur einem Kunden gibt es nichts Fremdes zu schützen: Verwalter bleiben untereinander gleich.
+    // With only one customer there is nothing foreign to protect: managers stay equal among themselves.
     if von != id && alle > 1 && (superadmin != 0 || kunden > 1) && !ist_superadmin(st, von).await? {
         return Err(StoreError::State(ANDERSWO.into()));
     }
@@ -632,7 +630,7 @@ pub async fn remove_from_customer(
     Ok(())
 }
 
-/// Schreibt eine Zeile ins Protokoll. `details` darf keine Adressen enthalten.
+/// Writes a line to the log. `details` must not contain addresses.
 #[allow(clippy::too_many_arguments)]
 pub async fn protokollieren<'e, E: sqlx::MySqlExecutor<'e>>(
     ex: E,
@@ -802,19 +800,19 @@ async fn link_eintragen(
     Ok(token)
 }
 
-/// Was eine Einladung dieser Adresse bewirkt (für die Rückfrage vor der Mail).
+/// What an invitation of this address does (for the prompt before the mail).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Einladung {
-    /// Neues Konto, die Mail enthält einen Einrichtungslink.
+    /// New account, the mail contains a setup link.
     Neu,
-    /// Konto bei einem anderen Kunden: es bekommt zusätzlich Zugang, die Mail ist nur ein Hinweis.
+    /// Account at another customer: it additionally gets access, the mail is only a notice.
     Verbinden,
-    /// Die Einladung scheitert (gehört schon zu diesem Kunden, gesperrt, oder fremdes Konto ohne das Recht,
-    /// es zu verbinden): es geht keine Mail raus, also auch keine Rückfrage.
+    /// The invitation fails (already belongs to this customer, blocked, or a foreign account without the right to
+    /// connect it): no mail goes out, so no prompt either.
     Abgelehnt,
 }
 
-/// Sagt voraus, was [`anlegen`] mit dieser Adresse täte, ohne etwas zu ändern.
+/// Predicts what [`anlegen`] would do with this address without changing anything.
 pub async fn einladung_fall(
     st: &Store,
     email: &str,
@@ -836,10 +834,10 @@ pub async fn einladung_fall(
     })
 }
 
-/// Legt einen Benutzer beim Kunden an und liefert ID und das Token seines Einrichtungslinks (`ttl`:
-/// [`link_ttl`] vom Server, [`einladung_ttl`] aus der Oberfläche). Über den Link registriert die Person ihren
-/// Passkey. Gibt es die Adresse schon bei einem anderen Kunden, bekommt dasselbe Konto zusätzlich Zugang
-/// (ohne neuen Link, `None`); das dürfen nur ein Superadmin und der Betreiber am Server.
+/// Creates a user for the customer and returns the ID and the token of the setup link (`ttl`: [`link_ttl`] from the
+/// server, [`einladung_ttl`] from the UI). Via the link the person registers their passkey. If the address already
+/// exists at another customer, the same account additionally gets access (no new link, `None`); only a superadmin and
+/// the operator on the server may do that.
 pub async fn anlegen(
     st: &Store,
     email: &str,
@@ -908,7 +906,7 @@ pub async fn anlegen(
             .await?
             .last_insert_id();
             membership(&mut tx, st.mandant(), id, roles).await?;
-            // Wer die Instanz vom Server aus einrichtet, wird Superadmin, solange es keinen aktiven gibt.
+            // Whoever sets up the instance from the server becomes superadmin as long as there is no active one.
             if von.is_none() {
                 sqlx::query(
                     "UPDATE users SET superadmin = 1 WHERE id = ? \
@@ -941,7 +939,7 @@ pub async fn anlegen(
     Ok((id, token))
 }
 
-/// Sperrt einen Benutzer und beendet seine Sitzungen.
+/// Blocks a user and ends their sessions.
 pub async fn sperren(
     st: &Store,
     id: u64,
@@ -951,7 +949,7 @@ pub async fn sperren(
     sperren_als(st, id, von, ("web", ""), now).await
 }
 
-/// [`sperren`] mit Weg (`web`, `mcp`) und Grund fürs Protokoll.
+/// [`sperren`] with way (`web`, `mcp`) and reason for the log.
 pub(crate) async fn sperren_als(
     st: &Store,
     id: u64,
@@ -1003,7 +1001,7 @@ pub(crate) async fn sperren_als(
     mit_verwalter(tx, &vorher).await
 }
 
-/// Notweg `newsletter benutzer zweistufig-aus`: zweite Stufe weg, alle Anmeldungen und Geräte beendet.
+/// Emergency way `newsletter benutzer zweistufig-aus`: second factor removed, all sign-ins and devices ended.
 pub async fn zweite_stufe_vom_server_aus(
     st: &Store,
     user_id: u64,
@@ -1029,7 +1027,7 @@ pub async fn zweite_stufe_vom_server_aus(
     Ok(())
 }
 
-/// Hebt die Sperre auf.
+/// Lifts the block.
 pub async fn entsperren(
     st: &Store,
     id: u64,
@@ -1406,15 +1404,15 @@ fn taken_role_name(e: sqlx::Error) -> StoreError {
     }
 }
 
-/// Welche Sitzungen enden.
+/// Which sessions end.
 pub(crate) enum Sitzungen<'a> {
-    /// Alle der Person, außer `behalten`.
+    /// All of the person's, except `behalten`.
     Person { user_id: u64, behalten: Option<u64> },
-    /// Eine bestimmte, nur wenn sie der Person gehört.
+    /// A specific one, only if it belongs to the person.
     Eine { user_id: u64, sid: u64 },
-    /// Die zu diesem Cookie-Token.
+    /// The one for this cookie token.
     Token(&'a str),
-    /// Zum Zeitpunkt abgelaufene (auch nur im Leerlauf), höchstens 100 je Aufruf.
+    /// Expired at the given time (also idle only), at most 100 per call.
     Abgelaufen(DateTime<Utc>),
 }
 
@@ -1427,13 +1425,13 @@ impl Sitzungen<'_> {
     }
 }
 
-/// Die einzige Stelle, die Sitzungen löscht. Liefert die Anzahl.
+/// The only place that deletes sessions. Returns the count.
 pub(crate) async fn sitzungen_loeschen(
     db: impl sqlx::Executor<'_, Database = sqlx::MySql>,
     welche: Sitzungen<'_>,
 ) -> sqlx::Result<u64> {
     let abfrage = match welche {
-        // Ids beginnen bei 1: `id <> 0` behält keine.
+        // Ids start at 1: `id <> 0` keeps none.
         Sitzungen::Person { user_id, behalten } => {
             sqlx::query("DELETE FROM sessions WHERE user_id = ? AND id <> ?")
                 .bind(user_id)
@@ -1455,7 +1453,7 @@ pub(crate) async fn sitzungen_loeschen(
     Ok(abfrage.execute(db).await?.rows_affected())
 }
 
-/// Neue Sitzung; liefert Cookie-Token und CSRF-Token.
+/// New session; returns cookie token and CSRF token.
 pub async fn sitzung_anlegen(
     st: &Store,
     user_id: u64,
@@ -1465,7 +1463,7 @@ pub async fn sitzung_anlegen(
     let token = crate::links::new_token();
     let csrf = crate::links::new_token();
     let mut tx = st.pool().begin().await?;
-    // Abgelaufene Sitzungen nebenbei entfernen, auch die, die nur im Leerlauf abgelaufen sind.
+    // Remove expired sessions on the side, including those that only expired by being idle.
     sitzungen_loeschen(&mut *tx, Sitzungen::Abgelaufen(now)).await?;
     sqlx::query(
         "INSERT INTO sessions (user_id, token_hash, csrf, created_at, last_seen, expires_at, ip, confirmed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1477,7 +1475,7 @@ pub async fn sitzung_anlegen(
     .bind(millis(now))
     .bind(millis(now + sitzung_hoechstens()))
     .bind(ip)
-    // Die Anmeldung hat gerade den Passkey geprüft.
+    // The sign-in has just checked the passkey.
     .bind(millis(now))
     .execute(&mut *tx)
     .await?;
@@ -1490,7 +1488,7 @@ pub async fn sitzung_anlegen(
     Ok((token, csrf))
 }
 
-/// id, Benutzer, CSRF, zuletzt benutzt, Ende, zuletzt bestätigt.
+/// id, user, CSRF, last used, end, last confirmed.
 type SitzungsZeile = (
     u64,
     u64,
@@ -1500,7 +1498,7 @@ type SitzungsZeile = (
     Option<NaiveDateTime>,
 );
 
-/// Liest eine Sitzung und verlängert den Leerlauf. `None`, wenn unbekannt, abgelaufen oder gesperrt.
+/// Reads a session and extends the idle time. `None` if unknown, expired or blocked.
 pub async fn sitzung(
     st: &Store,
     token: &str,
@@ -1573,7 +1571,7 @@ pub async fn sitzung_beenden(st: &Store, token: &str) -> Result<(), StoreError> 
     Ok(())
 }
 
-/// So lange gilt eine Prüfung des Passkeys für sensible Änderungen.
+/// How long a passkey check counts for sensitive changes.
 pub fn bestaetigung_gilt() -> Duration {
     Duration::minutes(5)
 }
@@ -1596,9 +1594,9 @@ pub async fn sitzung_bestaetigen(
     Ok(())
 }
 
-/// Kurzer Name des Geräts aus der Browser-Kennung (`User-Agent`).
+/// Short device name from the browser identification (`User-Agent`).
 pub fn geraet_aus(kennung: &str) -> &'static str {
-    // Reihenfolge zählt: iPhones nennen auch „Mac OS X“, Android auch „Linux“.
+    // Order matters: iPhones also say „Mac OS X“, Android also „Linux“.
     [
         ("iPhone", "iPhone"),
         ("iPad", "iPad"),
@@ -1614,7 +1612,7 @@ pub fn geraet_aus(kennung: &str) -> &'static str {
 
 const UNBEKANNTES_GERAET: &str = "Unbekanntes Gerät";
 
-/// Merkt zur neuen Sitzung, von welchem Gerät sie kommt.
+/// Records for the new session which device it comes from.
 pub async fn sitzung_geraet(st: &Store, token: &str, geraet: &str) -> Result<(), StoreError> {
     sqlx::query("UPDATE sessions SET device = ? WHERE token_hash = ?")
         .bind(geraet)
@@ -1624,7 +1622,7 @@ pub async fn sitzung_geraet(st: &Store, token: &str, geraet: &str) -> Result<(),
     Ok(())
 }
 
-/// Ein angemeldetes Gerät.
+/// A signed-in device.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Angemeldet {
     pub id: u64,
@@ -1633,7 +1631,7 @@ pub struct Angemeldet {
     pub zuletzt: NaiveDateTime,
 }
 
-/// Die noch gültigen Sitzungen der Person, die eigene (`aktuell`) zuerst.
+/// The person's still valid sessions, their own (`aktuell`) first.
 pub async fn angemeldete_geraete(
     st: &Store,
     user_id: u64,
@@ -1661,13 +1659,13 @@ pub async fn angemeldete_geraete(
         .collect())
 }
 
-/// Meldet eine eigene Sitzung ab.
+/// Signs out one of one's own sessions.
 pub async fn geraet_abmelden(st: &Store, user_id: u64, sid: u64) -> Result<(), StoreError> {
     let n = sitzungen_loeschen(st.pool(), Sitzungen::Eine { user_id, sid }).await?;
     (n == 1).then_some(()).ok_or(StoreError::NotFound)
 }
 
-/// Meldet alle Sitzungen der Person außer `behalten` ab.
+/// Signs out all sessions of the person except `behalten`.
 pub async fn andere_abmelden(st: &Store, user_id: u64, behalten: u64) -> Result<(), StoreError> {
     let alle_anderen = Sitzungen::Person {
         user_id,
@@ -1687,7 +1685,7 @@ pub(crate) fn name_ok(name: &str) -> Result<&str, StoreError> {
     Ok(name)
 }
 
-/// Eigenen Namen ändern.
+/// Change one's own name.
 pub async fn name_setzen(
     st: &Store,
     user_id: u64,
@@ -1717,8 +1715,8 @@ pub async fn name_setzen(
     Ok(())
 }
 
-/// Merkt eine neue Anmelde-Adresse vor und liefert das Token für den Link an sie. `None`, wenn die Adresse
-/// schon zu einem anderen Zugang gehört (die Oberfläche antwortet trotzdem gleich).
+/// Records a new sign-in address and returns the token for the link to it. `None` if the address already belongs to
+/// another account (the UI answers the same anyway).
 pub async fn adresswechsel_anfordern(
     st: &Store,
     user_id: u64,
@@ -1738,7 +1736,7 @@ pub async fn adresswechsel_anfordern(
     }
     let token = crate::links::new_token();
     let mut tx = st.pool().begin().await?;
-    // Nur der neueste Link gilt.
+    // Only the newest link counts.
     sqlx::query("DELETE FROM login_email_changes WHERE user_id = ?")
         .bind(user_id)
         .execute(&mut *tx)
@@ -1759,7 +1757,7 @@ pub async fn adresswechsel_anfordern(
 const ADRESSLINK: &str = "SELECT c.id, c.user_id, c.email, c.expires_at FROM login_email_changes c \
      JOIN users u ON u.id = c.user_id WHERE c.token_hash = ? AND c.used_at IS NULL AND u.disabled_at IS NULL";
 
-/// Die neue Adresse hinter einem Bestätigungslink, ohne ihn zu verbrauchen.
+/// The new address behind a confirmation link, without consuming it.
 pub async fn adresswechsel_pruefen(
     st: &Store,
     token: &str,
@@ -1776,8 +1774,8 @@ pub async fn adresswechsel_pruefen(
     }
 }
 
-/// Löst den Bestätigungslink ein; offene Einrichtungslinks an die alte Adresse gelten danach nicht mehr.
-/// Liefert Benutzer-ID, alte und neue Adresse.
+/// Redeems the confirmation link; open setup links to the old address are no longer valid afterwards.
+/// Returns user ID, old and new address.
 pub async fn adresswechsel_bestaetigen(
     st: &Store,
     token: &str,
@@ -1931,8 +1929,8 @@ pub async fn link_neu(
     Ok((b, token))
 }
 
-/// Fordert selbst einen Wiederherstellungslink an. `None`, wenn es keinen aktiven Benutzer mit der Adresse
-/// gibt (die Oberfläche antwortet trotzdem gleich).
+/// Requests a recovery link for oneself. `None` if there is no active user with the address (the UI answers the same
+/// anyway).
 pub async fn link_anfordern(
     st: &Store,
     email: &str,
@@ -1951,7 +1949,7 @@ pub async fn link_anfordern(
     Ok(Some((benutzer(st, id).await?, token)))
 }
 
-/// Prüft einen Einrichtungslink, ohne ihn zu verbrauchen; liefert Link-ID und Benutzer.
+/// Checks a setup link without consuming it; returns link ID and user.
 pub async fn link_pruefen(
     st: &Store,
     token: &str,
@@ -1971,8 +1969,8 @@ pub async fn link_pruefen(
     }
 }
 
-/// Löst einen Einrichtungslink ein: speichert den geprüften Passkey, verbraucht den Link und beendet
-/// alle Sitzungen des Benutzers (wie früher beim Passwort-Reset). Liefert die Benutzer-ID.
+/// Redeems a setup link: stores the checked passkey, consumes the link and ends all sessions of the user (as with the
+/// former password reset). Returns the user ID.
 pub async fn einrichten(
     st: &Store,
     token: &str,
@@ -2002,7 +2000,7 @@ pub async fn einrichten(
         .await?;
     let pid = crate::passkey::speichern(&mut tx, neu, name, now).await?;
     crate::anmeldung::replace_access(&mut tx, lid, uid, Some(pid)).await?;
-    // Einrichten meldet gleich an: Das ist die erste Benutzung dieses Passkeys.
+    // Setup signs in right away: this is the first use of this passkey.
     sqlx::query("UPDATE passkeys SET last_used_at = ? WHERE id = ?")
         .bind(millis(now))
         .bind(pid)
@@ -2010,7 +2008,7 @@ pub async fn einrichten(
         .await?;
     sitzungen_loeschen(&mut *tx, Sitzungen::alle(uid)).await?;
     crate::anmeldung::alles_vergessen(&mut tx, uid).await?;
-    // Ein neuer Passkey über den Link ist auch eine Wiederherstellung.
+    // A new passkey via the link is also a recovery.
     crate::anmeldung::offene_wege_schliessen(&mut tx, uid).await?;
     crate::anmeldung::assistenten_trennen(&mut tx, uid, now).await?;
     let mandant = konto_mandant(&mut *tx, uid).await?;
@@ -2029,10 +2027,10 @@ pub async fn einrichten(
     Ok(uid)
 }
 
-/// Bereiche, nach denen die Oberfläche die Rechte gliedert (Reihenfolge der Anzeige).
+/// Areas by which the UI groups the rights (order of display).
 pub const BEREICHE: &[&str] = &["Empfänger", "Newsletter", "Assistent im Chat", "Verwaltung"];
 
-/// Bereich eines Rechts für die Gliederung in der Oberfläche.
+/// Area of a right for the grouping in the UI.
 pub fn bereich(recht: &str) -> &'static str {
     match recht.split('.').next().unwrap_or_default() {
         "kontakte" | "contacts" | "import" => "Empfänger",
@@ -2042,7 +2040,7 @@ pub fn bereich(recht: &str) -> &'static str {
     }
 }
 
-/// Name eines Rechts für die Oberfläche (unbekannte bleiben, wie sie sind).
+/// Name of a right for the UI (unknown ones stay as they are).
 pub fn recht_name(recht: &str) -> &str {
     RECHTE
         .iter()
@@ -2050,7 +2048,7 @@ pub fn recht_name(recht: &str) -> &str {
         .map_or(recht, |(_, b)| b)
 }
 
-/// Rechte als Text fürs Protokoll, mit den Namen der Oberfläche.
+/// Rights as text for the log, with the names of the UI.
 fn rechte_text(rechte: &[&str]) -> String {
     if rechte.is_empty() {
         return "keine Rechte".into();
@@ -2059,7 +2057,7 @@ fn rechte_text(rechte: &[&str]) -> String {
     format!("Rechte: {}", namen.join("; "))
 }
 
-/// Rechte mit Namen und Bereich, wie die Oberfläche sie zeigt (in der Reihenfolge von [`RECHTE`]).
+/// Rights with name and area as the UI shows them (in the order of [`RECHTE`]).
 pub fn rechte_namen(nur: Option<&[String]>) -> Vec<serde_json::Value> {
     RECHTE
         .iter()
@@ -2100,7 +2098,7 @@ mod tests {
 
     #[test]
     fn rechte_namen_ohne_technische_begriffe() {
-        // Die Kundin sieht nur diese Texte; keine Kennungen, keine Fachwörter.
+        // The customer only sees these texts; no identifiers, no jargon.
         for (r, t) in RECHTE {
             assert!(!t.contains('.'), "{r}: {t}");
             for wort in [

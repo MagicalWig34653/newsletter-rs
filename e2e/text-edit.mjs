@@ -92,7 +92,7 @@ await mode('HTML').click();
 await p.getByLabel('HTML der Mail').fill(FOREIGN);
 await saved();
 
-// ---------------------------------------------------------------- Switch to "Text ändern": only texts and links are marked
+// ------------------------------------------------------------ Switch to "Text ändern": only texts and links are marked
 await mode('Text ändern').click();
 await editRegion.waitFor();
 // Lino 21.12.: no bold or italics here; the page says where they are before anyone looks for them.

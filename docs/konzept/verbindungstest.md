@@ -1,31 +1,31 @@
-# Verbindung testen: Mailserver und Absender-Domain (Karte 535C313E)
+# Test connection: mail server and sender domain (card 535C313E)
 
-Internes Kurzkonzept, Stand 20.12.2026.
+Internal short concept, as of 20.12.2026.
 
-**Wo:** ein Knopf „Verbindung testen“ je Mailserver auf der Seite „Mailserver“, kein zweiter Ort. Derselbe Bericht
-über den Assistenten (`mail_server_check`).
+**Where:** one button „Verbindung testen“ per mail server on the page „Mailserver“, no second place. The same report
+via the assistant (`mail_server_check`).
 
-**Verbindung:** Servername auflösen, Verbindung aufbauen, Verschlüsselung, Anmeldung, Absender prüfen. Beim Absender
-wird nur `MAIL FROM` angemeldet und sofort zurückgenommen; kein Empfänger, kein Inhalt, keine Mail. Geprüft wird der
-gespeicherte Stand, nie ungespeicherte Angaben aus dem Dialog: So kann niemand das gespeicherte Passwort an ein anderes
-Ziel schicken. Ziele im eigenen oder privaten Netz bleiben gesperrt wie beim Versand.
+**Connection:** resolve the server name, establish the connection, encryption, login, check the sender. For the sender
+only `MAIL FROM` is announced and immediately withdrawn; no recipient, no content, no mail. What is checked is the
+stored state, never unsaved entries from the dialog: this way nobody can send the stored password to a different
+target. Targets in the own or a private network stay blocked as when sending.
 
-**Animation** nach Timetrack (`CheckStepper.svelte`): Solange die eine Anfrage läuft, warten alle Schritte; danach
-erscheinen sie nacheinander mit gemessener Dauer. Wer reduzierte Bewegung eingestellt hat, sieht sie sofort.
+**Animation** following Timetrack (`CheckStepper.svelte`): while the one request is running, all steps wait; afterwards
+they appear one after another with the measured duration. Whoever has set reduced motion sees them immediately.
 
-**DNS der Absender-Domain** (Domain der Absenderadresse, die der gewählte Kunde nutzt):
+**DNS of the sender domain** (domain of the sender address that the chosen customer uses):
 
-| Eintrag | In Ordnung | Sonst |
+| Entry | Fine | Otherwise |
 |---|---|---|
-| SPF | genau ein `v=spf1`, der die Adresse des Postausgangs erlaubt | fehlt / prüfen; Wert nennt der Mail-Anbieter |
-| DKIM | Schlüssel unter dem Selector (ohne Angabe: übliche Namen) | ohne Selector „offen“, mit Selector „fehlt“ |
-| DMARC | `v=DMARC1` an der Domain oder darüber | fehlt: `_dmarc` TXT `v=DMARC1; p=none` |
-| MX | Domain nimmt Mails an | fehlt: Antworten kämen nicht an |
+| SPF | exactly one `v=spf1` that allows the address of the outgoing server | missing / check; the mail provider names the value |
+| DKIM | key under the selector (without one given: usual names) | without selector „offen“, with selector „fehlt“ |
+| DMARC | `v=DMARC1` on the domain or above | missing: `_dmarc` TXT `v=DMARC1; p=none` |
+| MX | domain accepts mail | missing: replies would not arrive |
 
-„Offen“ heißt: nicht abfragbar oder nicht bestimmbar, nie „fehlt“. Werte, die nur der Mail-Anbieter kennt, werden
-nicht erfunden.
+„Offen“ means: cannot be queried or determined, never „missing“. Values that only the mail provider knows are not
+invented.
 
-**Rechte:** `mailserver.verwalten`, wie die Test-Mail. Kunden sehen bei gemeinsamen Servern keine Adresse, keinen Port
-und keinen Benutzer.
+**Rights:** `mailserver.verwalten`, as for the test mail. For shared servers customers see no address, no port
+and no user.
 
-**Nicht dabei:** PTR und Sperrlisten (Karte B4361309), eigene DKIM-Schlüssel je fremder Domain (Karte D0973A91).
+**Not included:** PTR and blocklists (card B4361309), own DKIM keys per foreign domain (card D0973A91).

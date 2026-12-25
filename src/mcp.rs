@@ -1,19 +1,17 @@
-//! Bedienung durch den Assistenten: ein MCP-Server (Model Context Protocol).
+//! Operation by the assistant: an MCP server (Model Context Protocol).
 //!
-//! Im Betrieb erreicht der Assistent ihn öffentlich unter `/mcp` (Streamable HTTP, geschützt mit OAuth,
-//! siehe `crate::oauth`). `newsletter mcp` spricht dieselben Werkzeuge über stdio (JSON-RPC 2.0, eine
-//! Nachricht je Zeile) und ist nur noch für lokale Tests gedacht: Zugang hat dort, wer das Programm mit
-//! den Zugangsdaten der Datenbank starten darf. Schutz vor ungewolltem Versand:
-//! - Test-Mails nur an eingetragene Prüfadressen (`NEWSLETTER_MCP_TEST_ADDRESSES`).
-//! - Freigabe nur mit dem zufälligen Code, der allein in der letzten Test-Mail steht (der Assistent
-//!   bekommt ihn nicht), und nur, wenn sich der Inhalt seitdem nicht geändert hat; eine zweite
-//!   Freigabe ist ein Fehler, ein leerer Verteiler auch. Nach fünf falschen Codes gilt der Code nicht
-//!   mehr; erst eine neue Test-Mail bringt einen neuen.
-//! - Fotos nur als https-Link im HTML (keine eingebetteten Bilder). Fotos aus dem Chat übernimmt
-//!   `media_upload` (Alias `foto_uebernehmen`) nur von eingetragenen Quellen (Einstellung „Erlaubte Quellen“, siehe
-//!   `crate::media`).
-//! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
-//!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
+//! In production the assistant reaches it publicly under `/mcp` (Streamable HTTP, protected with OAuth, see
+//! `crate::oauth`). `newsletter mcp` speaks the same tools over stdio (JSON-RPC 2.0, one message per line) and is only
+//! meant for local tests now: whoever may start the program with the database credentials has access there. Protection
+//! against unwanted sending:
+//! - Test mails only to registered check addresses (`NEWSLETTER_MCP_TEST_ADDRESSES`).
+//! - Approval only with the random code that is only in the last test mail (the assistant does not get it), and only if
+//!   the content has not changed since; a second approval is an error, so is an empty list. After five wrong codes the
+//!   code no longer counts; only a new test mail brings a new one.
+//! - Photos only as an https link in the HTML (no embedded images). Photos from the chat are taken by `media_upload`
+//!   (alias `foto_uebernehmen`) only from registered sources (setting „Erlaubte Quellen“, see `crate::media`).
+//! - Import only from a registered folder (`NEWSLETTER_MCP_IMPORT_DIR`) and only after a dry run: it is only stored
+//!   with the code of exactly this dry run.
 
 use crate::customer::Customer;
 use crate::german_time::german_time;
@@ -28,7 +26,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Protokollversionen, die dieser Server versteht; die erste ist die bevorzugte.
+/// Protocol versions this server understands; the first is the preferred one.
 const VERSIONEN: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const ANLEITUNG: &str = "Newsletter verschicken: \
@@ -79,7 +77,7 @@ Mails mehr bekommen soll, wird besser abgemeldet (Verwaltung oder Abmelde-Link):
 Import aus Mailchimp: erst import_mailchimp ohne ausfuehren_code (Probelauf), Ergebnis der Person \
 zeigen, nach ihrer Zustimmung mit dem ausfuehren_code des Probelaufs wiederholen.";
 
-/// Der MCP-Server mit allem, was die Werkzeuge brauchen.
+/// The MCP server with everything the tools need.
 pub struct Server {
     pub store: Store,
     pub mailer: Arc<dyn Mailer>,
@@ -88,16 +86,16 @@ pub struct Server {
     pub pruefadressen: Vec<String>,
     /// Recipients of the feedback after a send (the newsletter's); `fuer` sets them.
     pub rueckmeldung: Vec<String>,
-    /// Ordner, aus dem importiert werden darf.
+    /// Folder that may be imported from.
     pub import_dir: Option<PathBuf>,
-    /// Foto-Quellen der Installation (Verwaltung, ohne Neustart; leer = aus).
+    /// Photo sources of the installation (administration, without restart; empty = off).
     pub installation: Arc<crate::installation::Installation>,
     /// Encryption key of the installation; proves the answer when checking a customer address.
     pub key: crate::encryption::EncryptionKey,
 }
 
 impl Server {
-    /// Ein Server ohne eigene Adressen und Ordner, für Tests der HTTP-Wege.
+    /// A server without own addresses and folder, for tests of the HTTP ways.
     #[cfg(any(test, feature = "testhilfen"))]
     pub fn fuer_test(
         store: Store,
@@ -171,7 +169,7 @@ fn current_args(tool: &str, args: &Value) -> Value {
     args
 }
 
-/// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
+/// OAuth scope a tool needs at the HTTP endpoint (`None` = unknown tool).
 pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match current_tool(werkzeug) {
         "bericht"
@@ -379,7 +377,7 @@ fn right_name<'a>(tool: &'a str, args: &Value) -> &'a str {
     }
 }
 
-/// Liest eine Liste von Adressen (durch Komma getrennt), klein geschrieben.
+/// Reads a list of addresses (comma separated), lower-cased.
 pub fn adressliste(liste: &str) -> Vec<String> {
     liste
         .split(',')
@@ -424,7 +422,7 @@ const MAIL_OFF_WARNING: &str = "Bestätigungs-Mail abschalten: Anmeldungen gelte
      Ohne bestandene Prüfung werden Anmeldungen abgewiesen.";
 
 impl Server {
-    /// Liest JSON-RPC-Zeilen von `ein` und schreibt die Antworten nach `aus`, bis `ein` endet.
+    /// Reads JSON-RPC lines from `ein` and writes the answers to `aus` until `ein` ends.
     pub async fn run<R, W>(&self, ein: R, mut aus: W) -> std::io::Result<()>
     where
         R: tokio::io::AsyncBufRead + Unpin,
@@ -445,7 +443,7 @@ impl Server {
         Ok(())
     }
 
-    /// Bearbeitet eine Nachricht über stdio (ohne angemeldete Person).
+    /// Handles a message over stdio (without a signed-in person).
     pub async fn handle(&self, zeile: &str) -> Option<Value> {
         self.handle_fuer(zeile, None).await
     }
@@ -538,8 +536,8 @@ impl Server {
         Ok((server, zugriff))
     }
 
-    /// Der Newsletter, für den ein Werkzeug arbeitet: der genannte (Kennung, Name oder Nummer), sonst der Standard
-    /// oder der einzige erlaubte. Ein Newsletter außerhalb des Umfangs gibt es für die Person nicht.
+    /// The newsletter a tool works for: the named one (identifier, name or number), otherwise the standard one or the
+    /// only allowed one. A newsletter outside the scope does not exist for the person.
     async fn newsletter_waehlen(&self, umfang: &Scope, a: &Value) -> Result<u64, String> {
         let db = |e: crate::store::StoreError| e.to_string();
         let erlaubt = crate::permissions::newsletters_in_scope(&self.store, umfang)
@@ -590,8 +588,8 @@ impl Server {
             })
     }
 
-    /// Der Versand `id` gehört in den Umfang, sonst gibt es ihn für die Person nicht. Nennt der Aufruf zusätzlich
-    /// `newsletter`, muss der Versand zu genau diesem Newsletter gehören; ein fremder Newsletter wird abgelehnt.
+    /// The send `id` belongs in the scope, otherwise it does not exist for the person. If the call additionally names
+    /// `newsletter`, the send must belong to exactly this newsletter; a foreign newsletter is rejected.
     async fn versand_pruefen(&self, id: u64, a: &Value, umfang: &Scope) -> Result<(), String> {
         match crate::permissions::campaign_in_scope(&self.store, id, umfang).await {
             Ok(true) => {}
@@ -605,7 +603,7 @@ impl Server {
         };
         if genannt {
             let wunsch = self.newsletter_waehlen(umfang, a).await?;
-            // nl-frei: oben gegen `Scope::campaigns_sql` geprüft, gelesen wird nur der Newsletter des Versands
+            // nl-frei: checked above against `Scope::campaigns_sql`, only the newsletter of the send is read
             let tatsaechlich: Option<u64> = sqlx::query_scalar(
                 "SELECT newsletter_id FROM campaigns WHERE id = ? AND mandant_id = ?",
             )
@@ -839,7 +837,7 @@ impl Server {
         if !may_use(&z, right) {
             return Err("Dafür fehlt dir das Recht.".into());
         }
-        // Für welche Newsletter das Werkzeug für diese Person gilt.
+        // For which newsletters the tool applies for this person.
         let u = tool_scope(&z, right);
         match name {
             "audit_log" => s.audit_log(args, &z).await,
@@ -929,7 +927,7 @@ impl Server {
         }
     }
 
-    /// Bearbeitet eine Nachricht der Person `user`; Benachrichtigungen (ohne `id`) bekommen keine Antwort.
+    /// Handles a message of the person `user`; notifications (without `id`) get no answer.
     pub async fn handle_fuer(&self, zeile: &str, user: Option<u64>) -> Option<Value> {
         let msg: Value = match serde_json::from_str(zeile) {
             Ok(v) => v,
@@ -960,8 +958,8 @@ impl Server {
                 let r = self.werkzeug(user, name, &args).await;
                 antwort(match r {
                     Ok((text, mut daten)) => {
-                        // Manche Clients geben dem Modell nur die strukturierte Antwort weiter; die
-                        // Meldung mit dem nächsten Schritt gehört deshalb auch dort hinein.
+                        // Some clients pass only the structured answer on to the model; the message with the next step
+                        // therefore belongs there, too.
                         german_stamps(&mut daten);
                         if let Some(o) = daten.as_object_mut() {
                             o.insert("meldung".into(), json!(text));
@@ -978,8 +976,8 @@ impl Server {
         })
     }
 
-    /// Name (`newsletter.bearbeiten`) und Kennung (`newsletter.verwalten`) eines Newsletters. Der Assistent
-    /// braucht dazu wie beim Versand sein Recht `assistent.versenden` für diesen Newsletter.
+    /// Name (`newsletter.bearbeiten`) and identifier (`newsletter.verwalten`) of a newsletter. As for sending, the
+    /// assistant also needs its right `assistent.versenden` for this newsletter.
     async fn aendern(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         let feld = |f: &str| match &a[f] {
             Value::Null => Ok(None),
@@ -1293,8 +1291,8 @@ impl Server {
                 "Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).".into(),
             );
         }
-        // Ohne Angabe die erste eingetragene Prüfadresse: Der Assistent kennt sie nicht und soll die
-        // Person nicht danach fragen müssen.
+        // Without a value the first registered check address: the assistant does not know it and should not have to ask
+        // the person for it.
         let adresse = match a.get("adresse").and_then(Value::as_str).map(str::trim) {
             Some(x) if !x.is_empty() => x,
             _ => self.pruefadressen[0].as_str(),
@@ -1611,11 +1609,11 @@ impl Server {
                 crate::versand::deleted_note(r.failed_deleted, r.failed.len())
             ));
         }
-        // Was die Person mit Adressen tun kann: derselbe Hinweis wie in der Rückmeldungs-Mail.
+        // What the person can do with addresses: the same hint as in the report mail.
         if let Some(h) = crate::versand::hinweis_adressen(&r.failed) {
             t.push_str(&format!("\n{h}"));
         }
-        // Dem Assistenten nur den einfachen Grund geben, nie den Rohtext des Mailservers.
+        // Give the assistant only the simple reason, never the raw text of the mail server.
         let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;
         v["scheduled_at"] = json!(c.planned(now));
         v["tags"] = tag_names(&c);
@@ -1629,7 +1627,7 @@ impl Server {
     }
 
     async fn liste(&self, a: &Value, umfang: &Scope) -> Ergebnis {
-        // Mit Angabe `newsletter` nur dessen Ausgaben, sonst alle, die die Person sehen darf.
+        // With `newsletter` only its issues, otherwise all the person may see.
         let eng = if a["newsletter"].is_null() {
             umfang.clone()
         } else {
@@ -1667,7 +1665,7 @@ impl Server {
     }
 
     async fn import(&self, a: &Value, umfang: &Scope, z: &Access) -> Ergebnis {
-        // Wohin importiert wird, muss die Person dürfen; Adressen anderer Newsletter bleiben unberührt.
+        // The person must be allowed to import into the target; addresses of other newsletters stay untouched.
         let ziel = self.newsletter_waehlen(umfang, a).await?;
         // The folder is on the server and belongs to the first newsletter.
         if self.store.mandant() != MANDANT {
@@ -1755,7 +1753,7 @@ impl Server {
     }
 }
 
-/// Pfad einer Datei, die sicher im Ordner liegt (keine absoluten Pfade, kein `..` hinaus).
+/// Path of a file that is safely inside the folder (no absolute paths, no `..` out of it).
 fn im_ordner(ordner: &Path, name: &str) -> Result<PathBuf, String> {
     let basis = ordner
         .canonicalize()
@@ -1770,7 +1768,7 @@ fn im_ordner(ordner: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(pfad)
 }
 
-/// Zeitpunkt aus der Datenbank (UTC) in deutscher Zeit, wie ihn die Person erwartet.
+/// Time from the database (UTC) in German time, as the person expects it.
 fn zeit_de(utc: chrono::NaiveDateTime) -> String {
     german_time(utc.and_utc())
         .format("%d.%m.%Y, %H:%M Uhr")
@@ -1830,7 +1828,7 @@ fn utc_stamp(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
         .map(|at| at.and_utc())
 }
 
-/// Zahlen eines Berichts in einem Satz.
+/// Numbers of a report in one sentence.
 fn zahlen(r: &versand::Report) -> String {
     let pause = r
         .pause_note
@@ -1853,7 +1851,7 @@ fn nicht_da(id: u64) -> String {
     format!("Newsletter {id} gibt es nicht. Die vorhandenen zeigt das Werkzeug campaign_list.")
 }
 
-/// Fehlertext der Datenbankschicht mit verständlichem „nicht gefunden“.
+/// Error text of the database layer with an understandable „nicht gefunden“.
 fn meldung(e: crate::store::StoreError, id: u64) -> String {
     match e {
         crate::store::StoreError::NotFound => nicht_da(id),

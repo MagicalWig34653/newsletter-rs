@@ -1,68 +1,68 @@
-# Kurz-Konzept: Schutz vor automatischen Anmeldungen (Torwache als Modul, Karte C613767C)
+# Short concept: protection against automated signups (Torwache as a module, card C613767C)
 
-Stand 20.12.2026. Grundlage sind Linos Vorgaben vom 20.12. (15:51, 16:02, 21:39, 21:45) und das Torwache-Konzept,
-Abschnitt 15 („Ein Kern, zwei Betriebsarten“). Dieses Papier beschreibt nur den Einbau ins Newsletter-System.
+As of 20.12.2026. Based on Lino's requirements of 20.12. (15:51, 16:02, 21:39, 21:45) and the Torwache concept,
+section 15 (“Ein Kern, zwei Betriebsarten”). This paper only describes how it is built into the newsletter system.
 
-## Ziel
+## Goal
 
-Kunden schalten in den Einstellungen einen Schutz ein, der Programme abweist, die massenhaft Adressen eintragen. Menschen
-merken davon kaum etwas: Der Browser löst vor dem Absenden eine kurze Rechenaufgabe, es gibt kein Bilderrätsel. Der Schutz
-ersetzt Cloudflare Turnstile, damit Seiten schneller laden und keine Daten an Cloudflare gehen.
+In the settings, customers switch on a protection that turns away programs entering addresses in bulk. People hardly
+notice it: before submitting, the browser solves a short computing task; there is no picture puzzle. The protection
+replaces Cloudflare Turnstile, so that pages load faster and no data goes to Cloudflare.
 
-## 1. Kern mit Statistik (Torwache, Paket 6)
+## 1. Core with statistics (Torwache, package 6)
 
-- Der ganze Ablauf liegt im Crate `verification`: Aufgabe, Lösung, Token, Rate, IP-Listen, Zählen, Statistik und die
-  Antworten an den Browser. Das Newsletter-System ruft ihn direkt auf, ohne zweiten Dienst und ohne zweite Logik.
-- Speichern übernimmt das Gastsystem über die Schnittstelle `Store`: Tokens genau einmal verbrauchen, Zahlen je Stunde und
-  Tag ablegen und lesen. Im Newsletter sind das drei Tabellen (`signup_guard_settings`, `signup_guard_used`,
+- The whole flow lives in the crate `verification`: task, solution, token, rate, IP lists, counting, statistics and the
+  answers to the browser. The newsletter system calls it directly, without a second service and without second logic.
+- Storage is handled by the host system through the `Store` interface: consume tokens exactly once, write and read
+  numbers per hour and day. In the newsletter these are three tables (`signup_guard_settings`, `signup_guard_used`,
   `signup_guard_counts`).
-- Statistik mit Verlauf: je Einbindung angenommen (ausgeschaltete Wege eingeschlossen) und abgewiesen (auch ohne Token),
-  14 Tage je Stunde, gut ein Jahr je Tag. Was gezählt und wie lange behalten wird, entscheidet der Kern.
-- Gleiche Kennzahlen wie der Angriffs-Einblick im Formular-Backend (Karte 74ECA104): „angenommen“ und „abgewiesen“ mit
-  Grund. Wenn das Formular-Backend Torwache nutzt, liest der Angriffs-Einblick die abgewiesenen Prüfungen aus der
-  Torwache-Statistik und zählt sie nicht noch einmal.
+- Statistics with history: per integration, accepted (switched-off routes included) and rejected (also without a token),
+  14 days per hour, a good year per day. The core decides what is counted and how long it is kept.
+- Same metrics as the attack insight in the form backend (card 74ECA104): “angenommen” and “abgewiesen” with a
+  reason. When the form backend uses Torwache, the attack insight reads the rejected checks from the Torwache
+  statistics and does not count them again.
 
-## 2. Modul im Newsletter
+## 2. Module in the newsletter
 
-| Teil | Was | Wo |
+| Part | What | Where |
 |---|---|---|
-| Einstellungen | Karte „Schutz vor automatischen Anmeldungen“: Hauptschalter, drei Wege, Adressen der Website, Speichern | Einstellungen |
-| Statistik | je Weg Zahlen der letzten 30 Tage, Balken je Tag, Tabelle „Zahlen je Tag“, leere und Fehlerzustände | dieselbe Karte |
-| Anmeldeseite | lädt das Widget nur, wenn der Weg geschützt ist; ohne Lösung lehnt der Server mit einem klaren Hinweis ab | `/anmelden` |
-| Formulare | Einbettcode nutzt das eigene Widget statt Turnstile, sobald der Weg an ist | Formulare |
-| MCP | `signup_protection` (lesen, Zusammenfassung je Weg) und `signup_protection_save` (ändern) | MCP |
+| Settings | card “Schutz vor automatischen Anmeldungen”: main switch, three routes, addresses of the website, save | Einstellungen |
+| Statistics | per route the numbers of the last 30 days, bars per day, table “Zahlen je Tag”, empty and error states | the same card |
+| Signup page | loads the widget only if the route is protected; without a solution the server rejects with a clear notice | `/anmelden` |
+| Forms | the embed code uses our own widget instead of Turnstile as soon as the route is on | Formulare |
+| MCP | `signup_protection` (read, summary per route) and `signup_protection_save` (change) | MCP |
 
-Jede Funktion gibt es genau einmal in der Oberfläche und einmal per MCP. Im Standard ist der Schutz aus.
+Every function exists exactly once in the UI and once via MCP. By default the protection is off.
 
-## 3. Schalter je Eingangsweg
+## 3. Switch per entry route
 
-| Weg | Woran erkannt | Ein | Aus |
+| Route | How it is recognised | On | Off |
 |---|---|---|---|
-| Anmeldeseite unter der Systemadresse | Aufruf über die Adresse des Programms | Aufgabe nötig | Anmeldung geht durch, wird als angenommen gezählt |
-| Anmeldeseite unter Ihrer Domain | Aufruf über die eigene Domain des Kunden | wie oben; ohne eingerichtete Domain „noch nicht eingerichtet“ | wie oben |
-| Formulare auf Ihrer Website | eingebettete Formulare und Anmeldungen, die Ihre Website mit der PHP-Bibliothek (SDK) weiterreicht; Aufgabe nur von den eingetragenen Adressen | Aufgabe nötig, Einbettcode neu kopieren | bisheriger Weg (Turnstile, wenn eingerichtet) |
+| Signup page under the system address | request via the program's address | task required | signup goes through, is counted as accepted |
+| Signup page under your domain | request via the customer's own domain | as above; without a configured domain “noch nicht eingerichtet” | as above |
+| Forms on your website | embedded forms and signups that your website passes on with the PHP library (SDK); task only from the registered addresses | task required, copy the embed code again | previous way (Turnstile, if set up) |
 
-Formulare brauchen mindestens eine Website-Adresse; ohne sie speichert die Karte nicht und sagt, was fehlt. Ohne eigene
-Domain ist der Domain-Schalter gesperrt und zeigt „Noch nicht eingerichtet“.
+Forms need at least one website address; without it the card does not save and says what is missing. Without an own
+domain the domain switch is locked and shows “Noch nicht eingerichtet”.
 
-**SDK (Linos Vorgabe „wenn möglich SDK“):** Anmeldungen über die PHP-Bibliothek (`subscribe`, `preregister`,
-`submitForm`) kommen von der Website des Kunden und gehören deshalb zum Schalter „Formulare auf Ihrer Website“. Die
-Aufgabe löst der Browser des Besuchers auf der Website, der Server der Website reicht die Antwort im bisherigen Feld
-weiter; an der Bibliothek ändert sich nichts. Der Weg „Über Ihre Website (SDK)“ unter „Adresse in E-Mails“ zeigt nur die
-Links aus den Mails (Bestätigen, Abmelden, Fotos) und nimmt keine Anmeldungen an; dort gibt es nichts zu schützen.
+**SDK (Lino's requirement “SDK if possible”):** signups via the PHP library (`subscribe`, `preregister`,
+`submitForm`) come from the customer's website and therefore belong to the switch “Formulare auf Ihrer Website”. The
+visitor's browser solves the task on the website, the website's server passes the answer on in the existing field;
+nothing changes in the library. The route “Über Ihre Website (SDK)” under “Adresse in E-Mails” only serves the
+links from the mails (confirm, unsubscribe, photos) and accepts no signups; there is nothing to protect there.
 
-## Ansicht (Bilder aus dem Browser-Test)
+## View (pictures from the browser test)
 
-- Aus: `bilder/signup-protection/settings-off-desktop-light.png`
-- Adresse der Website fehlt: `bilder/signup-protection/settings-website-missing-desktop-light.png`
-- Eingeschaltet: `bilder/signup-protection/settings-on-desktop-dark.png`
-- Anmeldeseite mit gelöster Prüfung: `bilder/signup-protection/signup-page-solved-phone-dark.png`
-- Statistik: `bilder/signup-protection/statistics-desktop-light.png`, `statistics-phone-dark.png`
+- Off: `bilder/signup-protection/settings-off-desktop-light.png`
+- Website address missing: `bilder/signup-protection/settings-website-missing-desktop-light.png`
+- Switched on: `bilder/signup-protection/settings-on-desktop-dark.png`
+- Signup page with solved check: `bilder/signup-protection/signup-page-solved-phone-dark.png`
+- Statistics: `bilder/signup-protection/statistics-desktop-light.png`, `statistics-phone-dark.png`
 
-Alle Zustände liegen je Rechner und Handy, hell und dunkel vor (`make protection-images`).
+All states exist for desktop and phone, light and dark (`make protection-images`).
 
-## Offen für Lino
+## Open for Lino
 
-- Turnstile ganz entfernen, sobald die Websites umgestellt sind? Bis dahin bleibt es für den PHP-Weg und für Formulare,
-  bei denen der Schutz aus ist.
-- Websites der Praxen (Formular-Backend): Umstieg mit neuer Adresse und Schlüssel, Änderungen als Diff zur Freigabe.
+- Remove Turnstile entirely once the websites have been switched over? Until then it stays for the PHP route and for
+  forms where the protection is off.
+- Websites of the practices (form backend): migration with a new address and key, changes as a diff for approval.
