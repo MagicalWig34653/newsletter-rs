@@ -1160,7 +1160,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
         .header("x-newsletter-zeit", zeit.to_string())
         .header(
             "x-newsletter-signatur",
-            newsletter::website::signatur(&schluessel, zeit, body.as_bytes()),
+            newsletter::website::signature(&schluessel, zeit, body.as_bytes()),
         );
     let r = e.send(b, body).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -1181,7 +1181,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
             .header("x-newsletter-zeit", jetzt.to_string())
             .header(
                 "x-newsletter-signatur",
-                newsletter::website::signatur(key, zeit, signiert_body.as_bytes()),
+                newsletter::website::signature(key, zeit, signiert_body.as_bytes()),
             )
     };
     let geaendert = neu.replace("falsch@", "anders@");

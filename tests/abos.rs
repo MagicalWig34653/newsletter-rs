@@ -572,7 +572,7 @@ async fn website_weg_mit_und_ohne_newsletter() {
         }
         let body = v.to_string();
         let zeit = e.now().timestamp();
-        let sig = newsletter::website::signatur(WEBSITE_KEY, zeit, body.as_bytes());
+        let sig = newsletter::website::signature(WEBSITE_KEY, zeit, body.as_bytes());
         e.req(
             "POST",
             "/api/website/anmelden",
@@ -890,7 +890,7 @@ async fn website_signups_follow_the_forms_protection() {
         let body = json!({"email": email, "einwilligung": true, "leser_ip": "198.51.100.7", "turnstile": answer})
             .to_string();
         let zeit = e.now().timestamp();
-        let sig = newsletter::website::signatur(WEBSITE_KEY, zeit, body.as_bytes());
+        let sig = newsletter::website::signature(WEBSITE_KEY, zeit, body.as_bytes());
         e.req(
             "POST",
             "/api/website/anmelden",
