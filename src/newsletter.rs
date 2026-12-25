@@ -300,7 +300,7 @@ pub async fn aendern(
         .await?;
     // The one list is the newsletter: its name is the newsletter's name.
     if name.is_some() && alle.len() == 1 {
-        let unit = crate::mandanten::name_pruefen(&mut tx, neuer_name, st.mandant()).await?;
+        let unit = crate::customer::check_name(&mut tx, neuer_name, st.mandant()).await?;
         sqlx::query("UPDATE mandanten SET name = ? WHERE id = ?")
             .bind(unit)
             .bind(st.mandant())

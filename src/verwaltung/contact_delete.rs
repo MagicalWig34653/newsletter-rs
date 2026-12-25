@@ -62,7 +62,7 @@ pub(super) async fn delete(State(a): St, h: HeaderMap, body: Bytes) -> Response 
         v.dedup();
         v.len()
     };
-    let scope = s.zugriff.umfang(RIGHT);
+    let scope = s.zugriff.scope(RIGHT);
     let deletion = removal::delete_contacts(
         &st,
         DeleteContacts {

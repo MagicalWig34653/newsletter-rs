@@ -3932,6 +3932,15 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - Damit ist die Zeile „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) überholt: Das Symbol speichert nicht
   mehr sofort, der Hinweis darauf entfällt.
 
+## 2026-12-25 – Code auf Englisch: Modul für Modul, Schnittstellen zuletzt (Karte 94EAB215)
+
+- **Entscheidung:** Jeder Schritt übersetzt ein Modul (Dateiname, Typen, Funktionen, Kommentare, Tests) ohne
+  Verhaltensänderung, je Schritt ein PR. Unverändert bleiben vorerst: Feldnamen, die Datenbankspalten oder JSON-Felder
+  sind, Datenbanktabellen, Rechtenamen (`kontakte.lesen` …), Aktionsnamen im Protokoll, die Marke `// nl-frei:` und alle
+  deutschen Nutzertexte. Sie folgen in eigenen Schritten, Datenbank nur per Migration mit Test gegen Altdaten,
+  Schnittstellen mit den alten Namen als Alias.
+- **Grund:** Alte Links, eingebaute Formulare und alte MCP-Namen dürfen nie brechen (Karte 94EAB215).
+
 ## 2026-12-25 – Abweichungen von der Server-Vorlage (Karte 1A36B495)
 
 Die Server-Vorlage bringt Dateien und Secrets für Dienste mit, die dieses Programm nicht hat oder anders löst. Es werden

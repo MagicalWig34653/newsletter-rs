@@ -79,7 +79,7 @@ pub struct Legal {
 }
 
 impl Legal {
-    pub fn of(customer: &crate::mandanten::Mandant) -> Legal {
+    pub fn of(customer: &crate::customer::Customer) -> Legal {
         let url = |u: &Option<String>| {
             u.as_deref()
                 .map(str::trim)
@@ -187,17 +187,17 @@ pub fn campaign_mail(
             .map(|(l, u)| {
                 format!(
                     " · <a href=\"{}\">{}</a>",
-                    crate::hilfe::html_escape(u),
-                    crate::hilfe::html_escape(l)
+                    crate::util::html_escape(u),
+                    crate::util::html_escape(l)
                 )
             })
             .collect();
         let fuss = format!(
             "<hr style=\"max-width:600px;border:none;border-top:1px solid #cccccc;margin:32px auto 16px\">\
              <p style=\"max-width:600px;margin:0 auto;padding:0 12px 24px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#666666\">{} <a href=\"{}\">{}</a>{legal_html}</p>",
-            crate::hilfe::html_escape(&reason),
-            crate::hilfe::html_escape(&link),
-            crate::hilfe::html_escape(&label)
+            crate::util::html_escape(&reason),
+            crate::util::html_escape(&link),
+            crate::util::html_escape(&label)
         );
         match h.to_ascii_lowercase().rfind("</body>") {
             Some(i) => format!("{}{fuss}{}", &h[..i], &h[i..]),

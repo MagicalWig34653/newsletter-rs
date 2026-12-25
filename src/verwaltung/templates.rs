@@ -25,14 +25,14 @@ struct Body {
 
 pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("versand.lesen"));
-    let umfang = s.zugriff.umfang("versand.lesen");
-    let edit = s.zugriff.umfang("versand.bearbeiten");
+    let umfang = s.zugriff.scope("versand.lesen");
+    let edit = s.zugriff.scope("versand.bearbeiten");
     let st = a.o.store.fuer(s.mandant);
     let templates = match st.templates(&umfang).await {
         Ok(t) => t,
         Err(e) => return store_fehler("Vorlagen lesen", e),
     };
-    let newsletters = match crate::rechte::newsletter_im_umfang(&st, &umfang).await {
+    let newsletters = match crate::permissions::newsletters_in_scope(&st, &umfang).await {
         Ok(n) => n,
         Err(e) => return store_fehler("Newsletter lesen", e),
     };
@@ -49,7 +49,7 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
                 "newsletter": newsletter.filter(|_| several).map(|(_, _, name)| name),
                 "updated": t.updated_at.and_utc(),
                 "blocks": t.blocks.is_some(),
-                "editable": edit.enthaelt(t.newsletter_id),
+                "editable": edit.includes(t.newsletter_id),
             })
         })
         .collect();
@@ -65,7 +65,7 @@ pub(super) async fn save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             "Bitte den Entwurf nennen.",
         );
     };
-    if let Err(r) = versand_gate(&a, &s, campaign, &s.zugriff.umfang("versand.bearbeiten")).await {
+    if let Err(r) = versand_gate(&a, &s, campaign, &s.zugriff.scope("versand.bearbeiten")).await {
         return r;
     }
     let st = a.o.store.fuer(s.mandant);
@@ -104,7 +104,7 @@ pub(super) async fn rename(
         .template_rename(
             id,
             &b.name,
-            &s.zugriff.umfang("versand.bearbeiten"),
+            &s.zugriff.scope("versand.bearbeiten"),
             (a.o.clock)(),
         )
         .await
@@ -128,7 +128,7 @@ pub(super) async fn delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> R
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
     let st = a.o.store.fuer(s.mandant);
     match st
-        .template_delete(id, &s.zugriff.umfang("versand.bearbeiten"))
+        .template_delete(id, &s.zugriff.scope("versand.bearbeiten"))
         .await
     {
         Ok(t) => {
@@ -152,7 +152,7 @@ pub(super) async fn create_draft(
         .draft_from_template(
             id,
             b.subject.as_deref(),
-            &s.zugriff.umfang("versand.bearbeiten"),
+            &s.zugriff.scope("versand.bearbeiten"),
             (a.o.clock)(),
         )
         .await
@@ -171,7 +171,7 @@ pub(super) async fn create_draft(
 pub(super) async fn preview(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, false, Some("versand.lesen"));
     let st = a.o.store.fuer(s.mandant);
-    let t = match st.template(id, &s.zugriff.umfang("versand.lesen")).await {
+    let t = match st.template(id, &s.zugriff.scope("versand.lesen")).await {
         Ok(t) => t,
         Err(e) => return store_fehler("Vorlage lesen", e),
     };
@@ -180,7 +180,7 @@ pub(super) async fn preview(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> 
         None => format!(
             "<!doctype html><meta charset=\"utf-8\"><body style=\"font-family:sans-serif;white-space:pre-wrap;\
              padding:16px\">{}</body>",
-            crate::hilfe::html_escape(&t.body_text)
+            crate::util::html_escape(&t.body_text)
         ),
     };
     let mut r = Html(html).into_response();

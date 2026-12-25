@@ -196,7 +196,7 @@ impl Installation {
 
     /// Proxys, deren `X-Forwarded-For` zählt: private Netze und die Zusätze.
     pub fn proxys(&self) -> TrustedProxies {
-        TrustedProxies::automatisch(self.zusatz.read().expect("Sperre").clone())
+        TrustedProxies::automatic(self.zusatz.read().expect("Sperre").clone())
     }
 
     /// Die Zusätze als Text, wie sie in der Verwaltung stehen.
