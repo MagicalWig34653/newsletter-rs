@@ -93,7 +93,8 @@ Ladefehler je Ansicht (Dateiname `failed-<Name>-<Gerät>-<Farbe>.png`):
 | Einstellungen: Übersicht, Branding, Anmeldung, Versand, Kontakt, Zuweisen, Aussehen | `settings`, `settings-branding`, `settings-signup`, `settings-sending`, `settings-contact`, `settings-assign`, `admin-appearance` |
 | Vor der Anmeldung: Verwaltung nicht erreichbar, Einrichtungs-Link, Adress-Link | `session`, `setup`, `address` |
 
-„Import“ lädt beim Öffnen nichts und hat deshalb keinen Ladefehler.
+„Import“ lädt beim Öffnen nichts und hat deshalb keinen Ladefehler. Die Übersicht der Einstellungen lädt am Handy
+nichts (nur die Liste der Bereiche), `failed-settings` gibt es daher nur für Tablet und Rechner.
 Nicht geprüft: Zustand „ohne Recht“, Warndialoge, Leserseiten, echte Geräte.
 
 ### Seiten

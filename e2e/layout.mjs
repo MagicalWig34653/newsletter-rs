@@ -361,7 +361,7 @@ if (RELEASE_IMAGES) {
       ['settings-assign', 'settings/assign'], ['newsletters', 'newsletter'], ['server', 'server'], ['account', 'account'],
     ].map(([name, path]) => [true, `failed-${name}`, failedPage(path)]),
     // Only a part of the page or a dialog fails; the page itself has loaded.
-    [true, 'failed-draft-new', failedPart('drafts/new', /\/api\/tags(\?|$)/, async (page) => {
+    [true, 'failed-draft-new', failedPart('drafts/new', /\/api\/campaigns\/tags/, async (page) => {
       const fold = page.getByRole('button', { name: 'Empfänger wählen' });
       if (await fold.isVisible()) await fold.click();
     })],
@@ -372,9 +372,15 @@ if (RELEASE_IMAGES) {
       await page.getByTestId('big-range-all').click();
     }, { after: true })],
     [true, 'failed-preview', failedPart(`drafts/${draft}`, /\/api\/campaigns\/preview/, async (page) => {
-      await page.getByRole('button', { name: 'Vorschau', exact: true }).filter({ visible: true }).first().click().catch(() => {});
+      // The laptop shows the preview of a mail beside the editor in full screen only.
+      const tab = page.getByRole('button', { name: 'Vorschau', exact: true }).filter({ visible: true });
+      await ((await tab.count()) ? tab : page.getByRole('button', { name: 'Vollbild' }).filter({ visible: true })).first().click();
     })],
-    [true, 'failed-reader-preview', failedPart(confirmMail, /\/signup-mails\/[^/]+\/preview/)],
+    // Below 1280 px the preview of a reader mail is behind the editor's own switch.
+    [true, 'failed-reader-preview', failedPart(confirmMail, /\/signup-mails\/[^/]+\/preview/, async (page) => {
+      const tab = page.getByRole('button', { name: 'Vorschau', exact: true }).filter({ visible: true });
+      if (await tab.count()) await tab.first().click();
+    })],
     [true, 'failed-spam-check', failedPart(`drafts/${draft}`, /\/spam-check/, async (page) => {
       const fold = page.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' });
       if (await fold.isVisible()) await fold.click();
@@ -393,7 +399,7 @@ if (RELEASE_IMAGES) {
     }, { after: true })],
     [true, 'failed-pick-template', failedPart('drafts', /\/api\/templates(\?|$)/, async (page) => {
       await page.getByRole('button', { name: 'Aus Vorlage' }).click();
-    }, { after: true })],
+    })],
     [true, 'failed-assign', failedPart('tags', /\/api\/assign\/targets/, async (page) => {
       const assign = page.getByRole('button', { name: /einem anderen Newsletter zuweisen/ }).filter({ visible: true }).first();
       // The phone has it in the edit window of the tag.
@@ -420,7 +426,7 @@ if (RELEASE_IMAGES) {
   ];
   const problems = [];
   for (const [device, options] of Object.entries(DEVICES)) {
-    for (const [signedIn, name, reach] of STATES.filter(([, state]) => state !== 'menu' || device !== 'laptop')) {
+    for (const [signedIn, name, reach] of STATES.filter(([, state]) => (state !== 'menu' || device !== 'laptop') && (state !== 'failed-settings' || device !== 'phone'))) {
       // The window of the device, not a taller one: the picture shows whether the buttons of a dialog are in reach.
       const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, ...(signedIn ? { storageState: login } : {}) });
       const page = await context.newPage();
