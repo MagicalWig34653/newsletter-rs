@@ -20,8 +20,11 @@ const p = await ctx.newPage();
 // The preview blocks what the mail would fetch, and says so on the console; 4xx are produced on purpose.
 p.on('console', (m) => m.type() === 'error' && !/status of [45]\d\d|violates|sandboxed|ERR_FAILED/i.test(m.text()) && errors.push(m.text()));
 p.on('pageerror', (e) => errors.push(String(e)));
-const requests = [];
-ctx.on('request', (r) => requests.push(r.url()));
+// What reaches the network: the browser reports a request its content policy blocks, but never sends it, so it
+// passes no route and never finishes.
+const foreign = [];
+await ctx.route((url) => !url.href.startsWith(BASE), (route) => { foreign.push(route.request().url()); return route.abort(); });
+ctx.on('requestfinished', (r) => !r.url().startsWith(BASE) && !r.url().startsWith('data:') && foreign.push(r.url()));
 
 const h1 = () => p.locator('h1').filter({ hasText: 'Entwürfe' }).first().waitFor();
 const button = (name, scope = p) => scope.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
@@ -85,7 +88,6 @@ body{background:url(https://tracker.example.test/bg.png)}</style>${letter('Rezep
 });
 await post(`campaigns/${tracked.id}/test`);
 
-requests.length = 0;
 await p.goto(`${BASE}/admin/drafts`);
 await h1();
 await list('tiles').waitFor();
@@ -94,7 +96,6 @@ assert.equal(await entries().count(), 4);
 await preview('Rezepte bestellen ohne Wartezeit').getByText('Bestellen Sie Ihr Rezept vorab.').waitFor();
 await preview('Praxis geschlossen am Brückentag').getByText('Am Freitag nach Himmelfahrt').waitFor();
 await p.waitForTimeout(1000);
-const foreign = requests.filter((u) => !u.startsWith(BASE) && !u.startsWith('data:'));
 assert.deepEqual(foreign, [], 'the preview loads nothing from elsewhere');
 const rezepte = entry('Rezepte bestellen ohne Wartezeit');
 for (const text of ['Alle Abonnenten', 'Test-Mail verschickt', 'Geändert von Clara Chef']) await rezepte.getByText(text).first().waitFor();
