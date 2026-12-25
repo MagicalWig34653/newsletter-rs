@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### HTML-Stück: Text ändern ohne Code
+- Ein Klick auf ein HTML-Stück unter „Gestalten“ sagt jetzt, dass sich Wörter und Links darin unter „Text ändern“
+  direkt in der Mail ändern lassen. Die Gestaltung des Stücks bleibt, wie sie war.
+
 ### „Text ändern“ auch für eingefügtes HTML unter „Mails an Leser“
 - Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und
   tippen. Die Textfassung zieht mit, Gestaltung und Knöpfe bleiben.

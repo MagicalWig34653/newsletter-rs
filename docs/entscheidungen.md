@@ -4034,3 +4034,13 @@ Secrets:
 - **Entscheidung:** Fehlt beim Entfernen des Newsletters der Grund, hört das, wer abmelden **oder** ändern darf; wer
   keins von beidem darf, bekommt weiter die Rechte-Meldung. **Grund:** Ohne Grund steht noch nicht fest, welches Recht
   nötig ist. Die Rechte zum Entfernen selbst ändern sich nicht (Entscheidung vom 24.12.).
+
+## 2026-12-25 – HTML-Stück: Verweis auf „Text ändern“ statt zweitem Eingabeweg (Karte A9B8D71C)
+
+- **Stand:** Beide Punkte der Karte waren schon gebaut: Seit BDCDE5EA ändert „Text ändern“ auch die Wörter und Links in
+  HTML-Stücken, und der Hinweis „In Bausteine umwandeln …“ steht seit Bau 5 dort und nicht unter „HTML“.
+- **Entscheidung:** Kein Tippen auf der Fläche von „Gestalten“ und kein zweiter Knopf. Die Einstellungen eines
+  angeklickten HTML-Stücks nennen „Text ändern“ in einem Satz. **Grund:** „Derselbe Reiter, kein zweiter Weg“ (22.12.);
+  wer das Stück anklickte, sah bisher nur den Code und fand den Weg nicht.
+- Der Browser-Test `e2e/text-edit.mjs` ändert jetzt auch Text in einem HTML-Stück.
+
