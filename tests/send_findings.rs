@@ -199,7 +199,7 @@ async fn report_still_adds_up_after_deleting_a_failed_recipient() {
         &st,
         newsletter::removal::DeleteContacts {
             ids: &[gone],
-            scope: &newsletter::rechte::Umfang::Alle,
+            scope: &newsletter::permissions::Scope::All,
             block: false,
             confirm: true,
             actor: (None, "web"),

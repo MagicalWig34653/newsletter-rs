@@ -67,7 +67,7 @@ impl EncryptionKey {
             "NEWSLETTER_ENCRYPTION_KEY muss genau 32 Byte lang sein (erzeugen mit: openssl rand -base64 32)"
                 .to_string()
         })?;
-        let id = crate::hilfe::hex(&sha2::Sha256::digest(key)[..4]);
+        let id = crate::util::hex(&sha2::Sha256::digest(key)[..4]);
         Ok(EncryptionKey { key, id })
     }
 
@@ -89,7 +89,7 @@ impl EncryptionKey {
         m.update(label.as_bytes());
         m.update(b"\n");
         m.update(data.as_bytes());
-        crate::hilfe::hex(&m.finalize().into_bytes())
+        crate::util::hex(&m.finalize().into_bytes())
     }
 
     /// Encrypts with a fresh random nonce.

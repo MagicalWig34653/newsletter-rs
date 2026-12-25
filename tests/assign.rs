@@ -59,10 +59,10 @@ struct Who {
 async fn env() -> Env {
     let st = datenbank("newsletter@example.test").await;
     let mail = Arc::new(MemMailer::default());
-    let north = newsletter::mandanten::anlegen(&st, "Beispielverein Nord", None, Utc::now())
+    let north = newsletter::customer::create(&st, "Beispielverein Nord", None, Utc::now())
         .await
         .unwrap();
-    let south = newsletter::mandanten::anlegen(&st, "Beispielladen Süd", None, Utc::now())
+    let south = newsletter::customer::create(&st, "Beispielladen Süd", None, Utc::now())
         .await
         .unwrap();
     newsletter::newsletter::abgleichen(&st).await.unwrap();
@@ -593,7 +593,7 @@ async fn old_links_survive_repeated_assignments() {
         );
         // A customer outside the group stays foreign on this address.
         if !via_domain {
-            let c4 = newsletter::mandanten::anlegen(&e.st, "Vierter", None, Utc::now())
+            let c4 = newsletter::customer::create(&e.st, "Vierter", None, Utc::now())
                 .await
                 .unwrap();
             newsletter::newsletter::abgleichen(&e.st).await.unwrap();
@@ -969,7 +969,7 @@ async fn audit_log_says_in_words_what_was_assigned() {
                "consent_confirmed": true}),
     )
     .await;
-    let old = e.st.fuer(FIRST).kunde().await.unwrap().name;
+    let old = e.st.fuer(FIRST).customer().await.unwrap().name;
     let entry = async |customer: u64, kind: &str| {
         e.text(&format!(
             "SELECT details FROM audit_log WHERE mandant_id = {customer} AND object_type = '{kind}' \
@@ -996,7 +996,7 @@ async fn blocked_person_page_names_the_reason() {
     let e = env().await;
     let chef = e.chef().await;
     let mia = e.user(FIRST, "Mia", &["Verwaltung"]).await;
-    let old = e.st.fuer(FIRST).kunde().await.unwrap().name;
+    let old = e.st.fuer(FIRST).customer().await.unwrap().name;
     let uri = format!("/admin/api/people/{mia}");
     assert_eq!(
         e.get(&chef, &uri).await.ok()["person"]["block"],

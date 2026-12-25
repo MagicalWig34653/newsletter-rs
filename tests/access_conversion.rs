@@ -6,7 +6,7 @@
 #[path = "gemeinsam/old_access.rs"]
 mod old_access;
 
-use newsletter::rechte::zugriff;
+use newsletter::permissions::access;
 use newsletter::store::{Store, testdb};
 use old_access::{OLD, Rights, rights_before};
 use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
@@ -62,8 +62,8 @@ async fn rights_after(url: &str, pool: &MySqlPool) -> Rights {
     let mut all = Rights::new();
     for u in &users {
         for n in &newsletters {
-            let access = zugriff(&store.fuer(*n), *u).await.unwrap();
-            let set: BTreeSet<String> = access.rechte().into_iter().collect();
+            let access = access(&store.fuer(*n), *u).await.unwrap();
+            let set: BTreeSet<String> = access.rights().into_iter().collect();
             // Every newsletter right reaches the newsletter's list.
             let list: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE mandant_id = ?")
                 .bind(n)
@@ -72,7 +72,7 @@ async fn rights_after(url: &str, pool: &MySqlPool) -> Rights {
                 .unwrap();
             for right in &set {
                 assert!(
-                    access.darf(right, list),
+                    access.allows(right, list),
                     "{u} at {n}: {right} without its list"
                 );
             }

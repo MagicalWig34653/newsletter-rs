@@ -15,13 +15,13 @@
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
 
+use crate::customer::Customer;
 use crate::german_time::german_time;
 use crate::import::{self, Art, Optionen};
 use crate::link_address::{AddressError, Checker};
 use crate::mailer::Mailer;
 use crate::mailserver::MANDANT;
-use crate::mandanten::Mandant;
-use crate::rechte::{Umfang, Zugriff};
+use crate::permissions::{Access, Scope};
 use crate::store::Store;
 use crate::versand;
 use serde_json::{Value, json};
@@ -354,18 +354,18 @@ fn admin_right(tool: &str) -> Option<&'static str> {
 }
 
 /// The newsletters for which the person may use the tool: chat right and administration right together.
-fn tool_scope(z: &Zugriff, tool: &str) -> Umfang {
-    let chat = z.umfang(scope(tool).unwrap_or("assistent.lesen"));
+fn tool_scope(z: &Access, tool: &str) -> Scope {
+    let chat = z.scope(scope(tool).unwrap_or("assistent.lesen"));
     match admin_right(tool) {
-        Some(right) => chat.schnitt(&z.umfang(right)),
+        Some(right) => chat.intersect(&z.scope(right)),
         None => chat,
     }
 }
 
-fn may_use(z: &Zugriff, tool: &str) -> bool {
-    z.hat(scope(tool).unwrap_or("assistent.lesen"))
-        && admin_right(tool).is_none_or(|r| z.hat(r))
-        && tool_scope(z, tool) != Umfang::Auswahl(Default::default())
+fn may_use(z: &Access, tool: &str) -> bool {
+    z.has(scope(tool).unwrap_or("assistent.lesen"))
+        && admin_right(tool).is_none_or(|r| z.has(r))
+        && tool_scope(z, tool) != Scope::Only(Default::default())
 }
 
 /// The name whose right a call needs; differs from the tool only for unsubscribing through `tag_setzen`.
@@ -406,7 +406,7 @@ mod tags;
 mod templates;
 
 /// Way of the address in mails as the assistant names it.
-fn link_mode(m: &Mandant) -> &str {
+fn link_mode(m: &Customer) -> &str {
     if m.link_mode.is_empty() {
         crate::link_address::MODE_SYSTEM
     } else {
@@ -449,9 +449,9 @@ impl Server {
     }
 
     /// The newsletters `user` may use this tool for; without a person (stdio) all.
-    async fn erlaubte(&self, user: Option<u64>, werkzeug: &str) -> Result<Vec<Mandant>, String> {
+    async fn erlaubte(&self, user: Option<u64>, werkzeug: &str) -> Result<Vec<Customer>, String> {
         let db = |e: crate::store::StoreError| e.to_string();
-        let alle = crate::mandanten::active(&self.store).await.map_err(db)?;
+        let alle = crate::customer::active(&self.store).await.map_err(db)?;
         let Some(user) = user else {
             return Ok(alle);
         };
@@ -460,7 +460,7 @@ impl Server {
             .await
             .map_err(db)?
         {
-            let z = crate::rechte::zugriff(&self.store.fuer(id), user)
+            let z = crate::permissions::access(&self.store.fuer(id), user)
                 .await
                 .map_err(db)?;
             if may_use(&z, werkzeug) {
@@ -476,7 +476,7 @@ impl Server {
         user: Option<u64>,
         werkzeug: &str,
         wunsch: Option<&str>,
-    ) -> Result<(Server, Zugriff), String> {
+    ) -> Result<(Server, Access), String> {
         let erlaubt = self.erlaubte(user, werkzeug).await?;
         let namen = || {
             let n: Vec<&str> = erlaubt.iter().map(|m| m.name.as_str()).collect();
@@ -514,8 +514,8 @@ impl Server {
         let store = self.store.fuer(m.id);
         // Without a person (stdio, local tests) everything counts; otherwise the person's rights at this newsletter.
         let zugriff = match user {
-            None => Zugriff::alles(),
-            Some(u) => crate::rechte::zugriff(&store, u)
+            None => Access::all(),
+            Some(u) => crate::permissions::access(&store, u)
                 .await
                 .map_err(|e| e.to_string())?,
         };
@@ -523,8 +523,12 @@ impl Server {
             store,
             mailer: self.mailer.clone(),
             settings: self.settings.clone(),
-            pruefadressen: m.pruefadressen().iter().map(|a| a.to_lowercase()).collect(),
-            rueckmeldung: m.rueckmeldung(),
+            pruefadressen: m
+                .test_addresses()
+                .iter()
+                .map(|a| a.to_lowercase())
+                .collect(),
+            rueckmeldung: m.feedback_addresses(),
             import_dir: self.import_dir.clone(),
             installation: self.installation.clone(),
             key: self.key.clone(),
@@ -534,9 +538,9 @@ impl Server {
 
     /// Der Newsletter, für den ein Werkzeug arbeitet: der genannte (Kennung, Name oder Nummer), sonst der Standard
     /// oder der einzige erlaubte. Ein Newsletter außerhalb des Umfangs gibt es für die Person nicht.
-    async fn newsletter_waehlen(&self, umfang: &Umfang, a: &Value) -> Result<u64, String> {
+    async fn newsletter_waehlen(&self, umfang: &Scope, a: &Value) -> Result<u64, String> {
         let db = |e: crate::store::StoreError| e.to_string();
-        let erlaubt = crate::rechte::newsletter_im_umfang(&self.store, umfang)
+        let erlaubt = crate::permissions::newsletters_in_scope(&self.store, umfang)
             .await
             .map_err(db)?;
         let zur_wahl = || {
@@ -552,7 +556,7 @@ impl Server {
             v => Some(v.clone()),
         };
         let Some(w) = wunsch else {
-            return crate::rechte::ziel_newsletter(&self.store, umfang, None)
+            return crate::permissions::target_newsletter(&self.store, umfang, None)
                 .await
                 .map_err(db)?
                 .ok_or_else(|| {
@@ -586,8 +590,8 @@ impl Server {
 
     /// Der Versand `id` gehört in den Umfang, sonst gibt es ihn für die Person nicht. Nennt der Aufruf zusätzlich
     /// `newsletter`, muss der Versand zu genau diesem Newsletter gehören; ein fremder Newsletter wird abgelehnt.
-    async fn versand_pruefen(&self, id: u64, a: &Value, umfang: &Umfang) -> Result<(), String> {
-        match crate::rechte::versand_im_umfang(&self.store, id, umfang).await {
+    async fn versand_pruefen(&self, id: u64, a: &Value, umfang: &Scope) -> Result<(), String> {
+        match crate::permissions::campaign_in_scope(&self.store, id, umfang).await {
             Ok(true) => {}
             Ok(false) => return Err(nicht_da(id)),
             Err(e) => return Err(e.to_string()),
@@ -599,7 +603,7 @@ impl Server {
         };
         if genannt {
             let wunsch = self.newsletter_waehlen(umfang, a).await?;
-            // nl-frei: oben gegen `Umfang::versaende` geprüft, gelesen wird nur der Newsletter des Versands
+            // nl-frei: oben gegen `Scope::campaigns_sql` geprüft, gelesen wird nur der Newsletter des Versands
             let tatsaechlich: Option<u64> = sqlx::query_scalar(
                 "SELECT newsletter_id FROM campaigns WHERE id = ? AND mandant_id = ?",
             )
@@ -630,13 +634,13 @@ impl Server {
         for m in &erlaubt {
             let st = self.store.fuer(m.id);
             let umfang = match user {
-                None => Umfang::Alle,
-                Some(u) => crate::rechte::zugriff(&st, u)
+                None => Scope::All,
+                Some(u) => crate::permissions::access(&st, u)
                     .await
                     .map_err(|e| e.to_string())?
-                    .umfang("assistent.lesen"),
+                    .scope("assistent.lesen"),
             };
-            let n = crate::rechte::newsletter_im_umfang(&st, &umfang)
+            let n = crate::permissions::newsletters_in_scope(&st, &umfang)
                 .await
                 .map_err(|e| e.to_string())?;
             if n.len() > 1 {
@@ -659,7 +663,7 @@ impl Server {
         // Who manages all customers also learns which ones are deactivated (restore, delete).
         let mut archived = Vec::new();
         if self.only_superadmin(user).await.is_ok() {
-            let all = crate::mandanten::liste(&self.store)
+            let all = crate::customer::list_all(&self.store)
                 .await
                 .map_err(|e| e.to_string())?;
             archived.extend(
@@ -673,7 +677,7 @@ impl Server {
         }
         let mut adressen = serde_json::Map::new();
         for m in &erlaubt {
-            let url = m.basis(&self.settings.public_url);
+            let url = m.base_url(&self.settings.public_url);
             text.push_str(&format!(" Adresse in E-Mails von {}: {url}.", m.name));
             adressen.insert(m.name.clone(), json!({"mode": link_mode(m), "url": url}));
         }
@@ -686,8 +690,8 @@ impl Server {
     /// Checks whether the address in mails of the customer works (changing it is only possible in the admin UI,
     /// it needs a passkey confirmation).
     async fn newsletter_link_check(&self) -> Ergebnis {
-        let m = self.store.kunde().await.map_err(|e| e.to_string())?;
-        let url = m.basis(&self.settings.public_url);
+        let m = self.store.customer().await.map_err(|e| e.to_string())?;
+        let url = m.base_url(&self.settings.public_url);
         let mode = link_mode(&m);
         if mode == crate::link_address::MODE_SYSTEM {
             return Ok((
@@ -967,7 +971,7 @@ impl Server {
 
     /// Name (`newsletter.bearbeiten`) und Kennung (`newsletter.verwalten`) eines Newsletters. Der Assistent
     /// braucht dazu wie beim Versand sein Recht `assistent.versenden` für diesen Newsletter.
-    async fn aendern(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
+    async fn aendern(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         let feld = |f: &str| match &a[f] {
             Value::Null => Ok(None),
             Value::String(t) => Ok(Some(t.as_str())),
@@ -978,16 +982,16 @@ impl Server {
         if name.is_none() && kennung.is_none() && mail.is_none() {
             return Err("Gib name, kennung oder bestaetigungsmail an.".into());
         }
-        let mut umfang = z.umfang("assistent.versenden");
+        let mut umfang = z.scope("assistent.versenden");
         for (gefragt, recht) in [
             (name.is_some(), "newsletter.bearbeiten"),
             (kennung.is_some() || mail.is_some(), "newsletter.verwalten"),
         ] {
             if gefragt {
-                if !z.hat(recht) {
+                if !z.has(recht) {
                     return Err("Dafür fehlt dir das Recht.".into());
                 }
-                umfang = umfang.schnitt(&z.umfang(recht));
+                umfang = umfang.intersect(&z.scope(recht));
             }
         }
         let id = self.newsletter_waehlen(&umfang, a).await?;
@@ -1025,7 +1029,7 @@ impl Server {
         Ok((meldung, daten))
     }
 
-    async fn entwurf(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
+    async fn entwurf(&self, a: &Value, umfang: &Scope, user: Option<u64>) -> Ergebnis {
         let betreff = text(a, "betreff")?;
         let blocks = a.get("blocks").filter(|v| !v.is_null());
         let text_manual = a["text_manual"].as_bool().unwrap_or(false);
@@ -1185,7 +1189,7 @@ impl Server {
     }
 
     /// "Text ändern" for the assistant: one passage, named by its words, in any HTML; the rest stays as it is.
-    async fn draft_text_replace(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
+    async fn draft_text_replace(&self, a: &Value, umfang: &Scope, user: Option<u64>) -> Ergebnis {
         let id = nummer(a, "id")?;
         let place = a["place"].as_str().map(str::trim).filter(|p| !p.is_empty());
         let old = match place {
@@ -1253,7 +1257,7 @@ impl Server {
         ))
     }
 
-    async fn tag_draft_gate(&self, id: u64, umfang: &Umfang) -> Result<(), String> {
+    async fn tag_draft_gate(&self, id: u64, umfang: &Scope) -> Result<(), String> {
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
         match c.tag_id {
             Some(_) => tag_send_allowed(umfang),
@@ -1271,7 +1275,7 @@ impl Server {
         Ok(t)
     }
 
-    async fn test_mail(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn test_mail(&self, a: &Value, umfang: &Scope) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         self.tag_draft_gate(id, umfang).await?;
@@ -1342,7 +1346,7 @@ impl Server {
         ))
     }
 
-    async fn draft_versions(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn draft_versions(&self, a: &Value, umfang: &Scope) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         if a.get("version").is_some_and(|v| !v.is_null()) {
@@ -1393,7 +1397,7 @@ impl Server {
     async fn draft_version_restore(
         &self,
         a: &Value,
-        umfang: &Umfang,
+        umfang: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let id = nummer(a, "id")?;
@@ -1421,7 +1425,7 @@ impl Server {
         ))
     }
 
-    async fn check_draft(&self, a: &Value, umfang: &Umfang, z: &Zugriff) -> Ergebnis {
+    async fn check_draft(&self, a: &Value, umfang: &Scope, z: &Access) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
@@ -1435,7 +1439,7 @@ impl Server {
         }
         // A few addresses as a sample, only for who may read people.
         let sample = if may_use(z, "contacts") {
-            let scope = tool_scope(z, "contacts").kontakte("c");
+            let scope = tool_scope(z, "contacts").contacts_sql("c");
             self.store
                 .audience_sample(&c, &scope, 5)
                 .await
@@ -1456,7 +1460,7 @@ impl Server {
         ))
     }
 
-    async fn freigeben(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn freigeben(&self, a: &Value, umfang: &Scope) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let code = text(a, "freigabe_code")?;
@@ -1498,7 +1502,7 @@ impl Server {
         ))
     }
 
-    async fn reschedule(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn reschedule(&self, a: &Value, umfang: &Scope) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         self.tag_draft_gate(id, umfang).await?;
@@ -1521,7 +1525,7 @@ impl Server {
         Ok((text, json!({"id": id, "scheduled_at": send_at})))
     }
 
-    async fn cancel_planned(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn cancel_planned(&self, a: &Value, umfang: &Scope) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         self.tag_draft_gate(id, umfang).await?;
@@ -1538,7 +1542,7 @@ impl Server {
         ))
     }
 
-    async fn steuern(&self, a: &Value, anhalten: bool, umfang: &Umfang) -> Ergebnis {
+    async fn steuern(&self, a: &Value, anhalten: bool, umfang: &Scope) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let r = if anhalten {
@@ -1560,7 +1564,7 @@ impl Server {
         Ok((text, json!({"id": id, "angehalten": anhalten})))
     }
 
-    async fn bericht(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn bericht(&self, a: &Value, umfang: &Scope) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let r = self.store.report(id).await.map_err(|e| meldung(e, id))?;
@@ -1615,12 +1619,12 @@ impl Server {
         Ok((t, v))
     }
 
-    async fn liste(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn liste(&self, a: &Value, umfang: &Scope) -> Ergebnis {
         // Mit Angabe `newsletter` nur dessen Ausgaben, sonst alle, die die Person sehen darf.
         let eng = if a["newsletter"].is_null() {
             umfang.clone()
         } else {
-            Umfang::Auswahl([self.newsletter_waehlen(umfang, a).await?].into())
+            Scope::Only([self.newsletter_waehlen(umfang, a).await?].into())
         };
         let mut t = String::from("Die letzten Newsletter, neueste zuerst:");
         let mut v = vec![];
@@ -1653,7 +1657,7 @@ impl Server {
         Ok((t, json!({"newsletter": v})))
     }
 
-    async fn import(&self, a: &Value, umfang: &Umfang, z: &Zugriff) -> Ergebnis {
+    async fn import(&self, a: &Value, umfang: &Scope, z: &Access) -> Ergebnis {
         // Wohin importiert wird, muss die Person dürfen; Adressen anderer Newsletter bleiben unberührt.
         let ziel = self.newsletter_waehlen(umfang, a).await?;
         // The folder is on the server and belongs to the first newsletter.
@@ -1697,7 +1701,7 @@ impl Server {
             let daten = std::fs::read(&pfad).map_err(|e| format!("{name}: {e}"))?;
             fingerabdruck.push_str(&format!(
                 "{feld}:{name}:{}\n",
-                crate::hilfe::sha256_hex(&daten)
+                crate::util::sha256_hex(&daten)
             ));
             gelesen.push(import::lesen(art, name, &daten, tz)?);
             import::check_row_total(name, &gelesen)?;
@@ -1707,7 +1711,7 @@ impl Server {
                 "mindestens eine Datei nötig (angemeldet, abgemeldet oder bereinigt)".into(),
             );
         }
-        let code = versand::code(&crate::hilfe::sha256_hex(fingerabdruck.as_bytes()));
+        let code = versand::code(&crate::util::sha256_hex(fingerabdruck.as_bytes()));
         let ausfuehren = match a["ausfuehren_code"].as_str() {
             None => false,
             Some(c) if c.trim() == code => true,
@@ -1907,8 +1911,8 @@ fn bucket_names(c: &versand::Campaign, bucket: &str) -> Vec<String> {
 }
 
 /// Tags belong to the whole newsletter: sending to one needs the right for all newsletters.
-fn tag_send_allowed(umfang: &Umfang) -> Result<(), String> {
-    if *umfang == Umfang::Alle {
+fn tag_send_allowed(umfang: &Scope) -> Result<(), String> {
+    if *umfang == Scope::All {
         Ok(())
     } else {
         Err("An einen Tag senden darf nur, wer dieses Recht für alle Newsletter hat.".into())
