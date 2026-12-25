@@ -3,7 +3,7 @@
   // Abmelde-Link" and the confirmation pages, each with its state.
   import { onMount } from 'svelte';
   import { ChevronRight } from '@lucide/svelte';
-  import { adminRequest as request, app, href } from '../api.svelte';
+  import { adminRequest as request, href } from '../api.svelte';
   import PageHeader from '../Kopf.svelte';
   import LoadError from '../Ladefehler.svelte';
   import Loading from '../Laden.svelte';
@@ -49,7 +49,6 @@
   <Loading text="Mails und Seiten werden geladen …">
     <div class="flex max-w-[880px] flex-col gap-8">
       <div class="flex flex-col gap-5">
-        {#if (app.sitzung?.mandanten.length ?? 0) > 1}<h2 class="m-0 text-lg"><span class="laden-wert">{app.sitzung?.mandant.name}</span></h2>{/if}
         {#each sections as s (s.id)}
           <div class="flex flex-col gap-2">
             <div>
