@@ -214,7 +214,7 @@ async fn owner_for_address(
     if !link_address::same_link_group(&a.o.store, owner, c.mandant).await? {
         return Ok(false);
     }
-    c.kennung = a.o.store.fuer(owner).kunde().await?.kennung;
+    c.kennung = a.o.store.fuer(owner).customer().await?.kennung;
     c.mandant = owner;
     Ok(true)
 }

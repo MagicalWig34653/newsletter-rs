@@ -89,7 +89,7 @@ fn person_of(p: Benutzer, customers: Vec<CustomerAccess>) -> Person {
 async fn customer_access(
     st: &Store,
     id: u64,
-    customer: crate::mandanten::Mandant,
+    customer: crate::customer::Customer,
     member: bool,
 ) -> Result<CustomerAccess, StoreError> {
     let s = st.fuer(customer.id);
@@ -211,7 +211,7 @@ pub async fn overview(st: &Store, id: u64) -> Result<Person, StoreError> {
     let person = benutzer::benutzer(st, id).await?;
     let member_of = memberships(st, id).await?;
     let mut customers = Vec::new();
-    for m in crate::mandanten::active(st).await? {
+    for m in crate::customer::active(st).await? {
         let member = member_of.contains(&m.id);
         customers.push(customer_access(st, id, m, member).await?);
     }
@@ -346,7 +346,7 @@ pub async fn page(
     let account_store = account_store(st, actor, id).await?;
 
     let mut customers = Vec::new();
-    for m in crate::mandanten::active(st).await? {
+    for m in crate::customer::active(st).await? {
         if only.is_some_and(|c| c != m.id) {
             continue;
         }
@@ -798,7 +798,7 @@ pub(crate) async fn memberships(st: &Store, user_id: u64) -> Result<Vec<u64>, St
 }
 
 async fn customer_name(st: &Store, id: u64) -> Result<String, StoreError> {
-    Ok(st.fuer(id).kunde().await?.name)
+    Ok(st.fuer(id).customer().await?.name)
 }
 
 async fn is_member(

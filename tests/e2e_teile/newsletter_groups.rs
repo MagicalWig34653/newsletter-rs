@@ -8,7 +8,7 @@ use super::*;
 async fn groups_through_the_administration_and_the_assistant() {
     let app = start().await;
     let chef = app.verwalter(&["Verwaltung"]).await;
-    newsletter::mandanten::anlegen(&app.store, "Beispielverein Nord", None, chrono::Utc::now())
+    newsletter::customer::create(&app.store, "Beispielverein Nord", None, chrono::Utc::now())
         .await
         .unwrap();
     newsletter::newsletter::abgleichen(&app.store)

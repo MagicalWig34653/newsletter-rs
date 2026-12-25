@@ -464,8 +464,8 @@ fn block_html(b: &Block, ctx: &Context) -> String {
              <a href=\"{}\" style=\"display:inline-block;padding:12px 24px;font-family:{font};font-size:16px;\
              font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px\">{}</a>\
              </td></tr></table></td></tr></table>\n",
-            crate::hilfe::html_escape(url.trim()),
-            crate::hilfe::html_escape(label.trim()),
+            crate::util::html_escape(url.trim()),
+            crate::util::html_escape(label.trim()),
             a = align_css(*align),
         ),
         Block::Note { text } => format!(
@@ -497,7 +497,7 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             let src = if *embed {
                 format!("cid:{}", r.cid())
             } else {
-                crate::hilfe::html_escape(&r.link)
+                crate::util::html_escape(&r.link)
             };
             // At most the inner width of the mail; on a phone as wide as the screen.
             let w = r.width.clamp(1, 536);
@@ -505,11 +505,11 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             let img = format!(
                 "<img src=\"{src}\" alt=\"{}\" width=\"{w}\" height=\"{h}\" \
                  style=\"display:inline-block;width:100%;max-width:{w}px;height:auto;border:0\">",
-                crate::hilfe::html_escape(&r.alt)
+                crate::util::html_escape(&r.alt)
             );
             let inner = match link.trim() {
                 "" => img,
-                l => format!("<a href=\"{}\">{img}</a>", crate::hilfe::html_escape(l)),
+                l => format!("<a href=\"{}\">{img}</a>", crate::util::html_escape(l)),
             };
             format!(
                 "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
@@ -529,7 +529,7 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             let src = if *embed {
                 format!("cid:{}", r.cid())
             } else {
-                crate::hilfe::html_escape(&r.link)
+                crate::util::html_escape(&r.link)
             };
             // Half the inner width of the mail, less the gap between the columns.
             let w = r.width.clamp(1, 256);
@@ -538,7 +538,7 @@ fn block_html(b: &Block, ctx: &Context) -> String {
                 "<td width=\"50%\" valign=\"top\" style=\"padding:0 12px 0 0\">\
                  <img src=\"{src}\" alt=\"{}\" width=\"{w}\" height=\"{h}\" \
                  style=\"display:block;width:100%;max-width:{w}px;height:auto;border:0\"></td>",
-                crate::hilfe::html_escape(&r.alt)
+                crate::util::html_escape(&r.alt)
             );
             let words = format!(
                 "<td width=\"50%\" valign=\"top\" style=\"padding:0 0 0 12px\">\n{}</td>",
@@ -562,7 +562,7 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             button_label,
             consent_text,
         } => {
-            use crate::hilfe::html_escape as esc;
+            use crate::util::html_escape as esc;
             let text = format!("margin:0 0 8px;font-family:{FONT};font-size:15px;color:{INK}");
             format!(
                 "<div style=\"margin:0 0 16px\"><p style=\"{text};font-weight:bold\">{}</p>\
@@ -701,7 +701,7 @@ fn links(text: &str) -> Vec<(String, String)> {
 }
 
 fn inline_html(line: &str, accent: &str) -> String {
-    use crate::hilfe::html_escape as esc;
+    use crate::util::html_escape as esc;
     pieces(line)
         .into_iter()
         .map(|p| match p {
@@ -732,7 +732,7 @@ fn inline_text(line: &str) -> String {
 /// sender, colours and the links to imprint and privacy policy. Pages run under a policy without inline styles, so
 /// the HTML carries classes only (styled in `frontend/src/app.css`); images always load over their link.
 pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
-    use crate::hilfe::html_escape as esc;
+    use crate::util::html_escape as esc;
     let center = |a: Align| match a {
         Align::Left => "",
         Align::Center => " page-center",
@@ -850,7 +850,7 @@ fn page_paragraphs(text: &str, extra: &str) -> String {
 }
 
 fn page_inline(line: &str) -> String {
-    use crate::hilfe::html_escape as esc;
+    use crate::util::html_escape as esc;
     // "E-Mail" never breaks at its hyphen on a narrow screen.
     let nobreak = |t: String| t.replace("E-Mail", "<span class=\"page-nobreak\">E-Mail</span>");
     pieces(line)
@@ -1043,8 +1043,8 @@ impl crate::store::Store {
         blocks: &[Block],
         public_url: &str,
     ) -> Result<Context, crate::store::StoreError> {
-        let customer = self.kunde().await?;
-        let mut ctx = Context::new(customer.farbe());
+        let customer = self.customer().await?;
+        let mut ctx = Context::new(customer.color());
         ctx.font = customer.font;
         for id in media_ids(blocks) {
             // An image deleted from "Medien" is missing here; `validate` names the block.

@@ -4015,6 +4015,15 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Spätere Arbeit an der Oberfläche (HIG-Korrekturen, PR 366; Statistik, PR 368) gehört nicht in
   1.0.0. **Grund:** Abgenommen ist der Stand ohne sie.
 
+## 2026-12-25 – Code auf Englisch: Modul für Modul, Schnittstellen zuletzt (Karte 94EAB215)
+
+- **Entscheidung:** Jeder Schritt übersetzt ein Modul (Dateiname, Typen, Funktionen, Kommentare, Tests) ohne
+  Verhaltensänderung, je Schritt ein PR. Unverändert bleiben vorerst: Feldnamen, die Datenbankspalten oder JSON-Felder
+  sind, Datenbanktabellen, Rechtenamen (`kontakte.lesen` …), Aktionsnamen im Protokoll, die Marke `// nl-frei:` und alle
+  deutschen Nutzertexte. Sie folgen in eigenen Schritten, Datenbank nur per Migration mit Test gegen Altdaten,
+  Schnittstellen mit den alten Namen als Alias.
+- **Grund:** Alte Links, eingebaute Formulare und alte MCP-Namen dürfen nie brechen (Karte 94EAB215).
+
 ## 2026-12-25 – Entwürfe als Kacheln oder Liste (Karte CB582188)
 
 - **Entschieden (Lino, 20.12., Konzept `konzept/draft-gallery.md`, Branch `brain/124ce641-concepts`):** Umschalter
