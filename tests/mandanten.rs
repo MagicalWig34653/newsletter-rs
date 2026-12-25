@@ -3556,7 +3556,7 @@ async fn admin_look_takes_a_copy_of_an_image_from_media() {
         rueckmeldung: vec![],
         import_dir: None,
         installation: Installation::neu(false, vec![], TrustedProxies::default()),
-        key: newsletter::schluessel::test_schluessel(),
+        key: newsletter::encryption::test_key(),
     };
     let user = Some(chef.id);
     let save = "admin_appearance_save";
