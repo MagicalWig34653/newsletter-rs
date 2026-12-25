@@ -55,6 +55,7 @@ const switcher = (page) => page.getByRole('group', { name: 'Ansicht der Statisti
 /** On tablet and desktop the switch stands in the title row at the right edge, in both views (draft B). */
 async function switchTopRight(page, name) {
   if (!(await switcher(page).count())) return;
+  await settle(page); // the side menu still moves right after a change of the window size
   const [s, h, m] = await Promise.all([switcher(page), page.locator('main h1'), page.locator('main')].map((l) => l.first().boundingBox()));
   const overlaps = s.y < h.y + h.height && h.y < s.y + s.height;
   const padding = await page.locator('main').evaluate((el) => parseFloat(getComputedStyle(el).paddingRight));
@@ -192,7 +193,7 @@ t = await text(paula.page);
 assert.match(t, /Bitte prüfen Von Websites, die Sie nicht erlaubt haben, kamen 13 Anmeldeversuche\. Sie sind nicht angekommen\./);
 assert.match(t, /Bitte geben Sie der Person Bescheid, die Ihre Formulare betreut\./);
 assert.doesNotMatch(t, /Sie müssen nichts tun/);
-assert.equal(await paula.page.getByRole('button', { name: 'Erlaubte Websites prüfen' }).count(), 0);
+assert.equal(await paula.page.getByRole('button', { name: 'Websites ansehen' }).count(), 0);
 await images(paula.page, 'bots-simple-check', 'Hier prüfen: Anmeldungen sind nicht angekommen; „Bitte prüfen“ sagt, was zu tun ist.');
 
 // ---------------------------------------------------------------- Detailed: one switch, same place, choice stays
@@ -220,11 +221,12 @@ await images(chef.page, 'report-detailed', 'Hier prüfen: ausführlicher Bericht
 await open(chef.page, '/bot-protection');
 await view('Einfach').click();
 await chef.page.getByTestId('please-check').waitFor();
-await images(chef.page, 'bots-check-both', 'Hier prüfen: dieselbe Warnung mit beiden Stufen; der Knopf führt zur Liste der erlaubten Websites.');
-await chef.page.getByRole('button', { name: 'Erlaubte Websites prüfen' }).click();
-await chef.page.getByTestId('forms-and-pages').waitFor();
+await images(chef.page, 'bots-check-both', 'Hier prüfen: dieselbe Warnung mit beiden Stufen; „Websites ansehen“ wechselt zu „Ausführlich“.');
+assert.match(await text(chef.page), /Sie sind nicht angekommen\. Gehört eine der Websites Ihnen\?/);
+// Draft B, B6: the button switches to "Ausführlich", where the reasons show the foreign website.
+await chef.page.getByRole('button', { name: 'Websites ansehen' }).click();
+await chef.page.getByTestId('reasons').getByText('Von einer fremden Website').waitFor();
 assert.equal(await view('Ausführlich').getAttribute('aria-pressed'), 'true');
-await chef.page.getByRole('tab', { name: 'Überblick' }).click();
 await images(chef.page, 'bots-detailed', 'Hier prüfen: Schutz vor Bots ausführlich mit Reitern, Verlauf und Gründen.');
 
 // ---------------------------------------------------------------- Still sending: nothing to say yet

@@ -327,8 +327,8 @@
           <h2 class="m-0 text-sm font-semibold">Bitte prüfen</h2>
           <p class="m-0 text-sm">Von Websites, die Sie nicht erlaubt haben, {t.foreign_website === 1 ? 'kam' : 'kamen'} {count(t.foreign_website)} {t.foreign_website === 1 ? 'Anmeldeversuch. Er ist' : 'Anmeldeversuche. Sie sind'} <strong>nicht angekommen</strong>.</p>
           {#if statistics.mayDetail}
-            <p class="m-0 text-sm">Gehört eine Website Ihnen, tragen Sie ihre Adresse ein.</p>
-            <div><Button onclick={() => { statistics.set('detailed'); open('forms'); }}>Erlaubte Websites prüfen</Button></div>
+            <p class="m-0 text-sm">Gehört eine der Websites Ihnen?</p>
+            <div><Button onclick={() => { statistics.set('detailed'); open('overview'); }}>Websites ansehen</Button></div>
           {:else}
             <p class="m-0 text-sm">Bitte geben Sie der Person Bescheid, die Ihre Formulare betreut.</p>
           {/if}

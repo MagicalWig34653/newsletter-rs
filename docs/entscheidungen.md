@@ -4039,10 +4039,10 @@ Lino hat Entwurf B am 24.12. angenommen (B1 bis B7). Die offenen Punkte der Vora
 - **Entscheidung:** „Einfach“ zeigt „Bitte prüfen“, wenn Versuche von nicht erlaubten Websites kamen; „Sie müssen
   nichts tun“ steht dann nicht da. Gesagt wird „Anmeldeversuche“, nicht „Anmeldungen abgeschickt“. **Grund:** Die
   Torwache zählt eine fremde Website schon beim Holen der Aufgabe, nicht erst beim Absenden.
-- **Entscheidung:** Statt „Websites ansehen“ (B6) steht „Erlaubte Websites prüfen“ und führt zu „Formulare und
-  Seiten“. Wer nur „Einfach“ hat, liest ohne Knopf „Bitte geben Sie der Person Bescheid, die Ihre Formulare betreut.“
-  **Grund:** Die Liste der Websites gehört zu Karte 3D2D4F65 und ist noch nicht gebaut; ein Knopf darauf liefe ins
-  Leere. Mit ihr kommt der Wortlaut des Entwurfs zurück.
+- **Entscheidung:** B6 gilt wörtlich: Wer beide Stufen hat, bekommt „Websites ansehen“ und wechselt damit zu
+  „Ausführlich“ (Überblick). Wer nur „Einfach“ hat, liest ohne Knopf „Bitte geben Sie der Person Bescheid, die Ihre
+  Formulare betreut.“ **Grund:** angenommener Entwurf. **Offen:** „Ausführlich“ nennt bisher nur die Zahl der
+  Versuche von fremden Websites; die Namen kommen mit Karte 3D2D4F65.
 - **Entscheidung:** Der Versandbericht in „Einfach“ nennt keine Adressen und Gründe, auch nicht über Server und
   Assistent; das ersetzt „für beide gleich“ vom 24.12. **Grund:** Entwurf B, „Gilt auch auf dem Server und über MCP“.
 - **Entscheidung:** Anhalten, Fortsetzen, Planen und alle Warnungen zum Versand bleiben in „Einfach“. **Grund:** Das
