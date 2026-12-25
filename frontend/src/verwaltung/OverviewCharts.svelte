@@ -151,7 +151,7 @@
     <div class="flex flex-wrap items-baseline justify-between gap-x-3">
       <!-- The coloured words are the legend of the columns. -->
       <h2 id="chart-title-{which}" class="m-0">
-        {#if which === 'changes'}<span class="text-key">Neu</span> und <span class="text-chart-2">abgemeldet</span>{:else}{titles[which]}{/if}
+        {#if which === 'changes'}<span class="text-key">Neu</span> und <span class="text-chart-2">abgemeldet</span>{:else}{which === 'sends' ? 'Letzte Versände' : titles[which]}{/if}
       </h2>
       <div class="min-h-[22px] text-[15px] font-semibold text-muted-foreground" data-testid="chart-readout">
         {#if loading}

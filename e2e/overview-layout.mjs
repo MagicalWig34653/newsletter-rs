@@ -135,6 +135,7 @@ await p.getByTestId('tile-running_send').getByText('Gerade wird nichts verschick
 await p.getByTestId('tile-log').getByRole('listitem').first().waitFor();
 await p.getByTestId('tile-domains').getByRole('link', { name: 'Zu den Absendern' }).waitFor();
 await p.getByTestId('chart-sends').getByTestId('send-bar').first().waitFor();
+await p.getByTestId('chart-sends').getByRole('heading', { name: 'Letzte Versände', exact: true }).waitFor(); // as in the catalogue
 for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
   await p.setViewportSize(viewport);
   await useWideFont(p);
