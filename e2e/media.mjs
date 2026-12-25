@@ -356,7 +356,7 @@ await shoot('pdf-detail');
 const blocks = [
   { type: 'heading', text: 'Sommerfest am Samstag' },
   { type: 'text', text: 'Alle Infos stehen im Flyer.' },
-  { type: 'button', label: 'Flyer ansehen', url: 'https://' },
+  { type: 'button', label: 'Flyer ansehen', url: 'https://example.test/sommerfest' },
 ];
 const draftId = (await admin.post('campaigns', { betreff: 'Einladung zum Sommerfest', text: '', blocks })).id;
 await p.goto(`${BASE}/admin/drafts/${draftId}`);
