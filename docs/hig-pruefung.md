@@ -9,6 +9,7 @@ voll, ladend und mit Fehler; lokal mit Mailpit und `example.test`. Bilder liegen
 | Nr. | Seite | Befund | Behebung |
 |---|---|---|---|
 | M1 | alle mit Ladefehler | Meldung „Das hat nicht geklappt.“ sagt nicht, was schiefging | „Das konnte nicht geladen werden.“ |
+| M7 | Vorschau (Entwurf, Seiten an Leser), Bild wählen, Text ändern, Frühere Fassungen | Bei Ladefehler weiter „Das hat nicht geklappt“, „Erneut versuchen“ teils nur als kleiner Textlink | dieselbe Ladefehler-Meldung mit Knopf wie überall |
 | M2 | Mein Konto | Bei Ladefehler zwei Kästen nur mit Überschrift | Kästen erscheinen dann nicht |
 | M3 | alle außer Editor, Menü, Dialoge (Handy, Tablet) | Knöpfe, Felder, Reiter 28–40 px hoch, auch „Anderem Newsletter zuweisen“ (36 px) | mindestens 44 px bei Touch |
 | M4 | Formulare (Handy) | „Einbau und Test“ ragt über den Knopf hinaus (durch die erste Fassung von M3 entstanden) | Knopf wird wieder so breit wie seine Beschriftung |
