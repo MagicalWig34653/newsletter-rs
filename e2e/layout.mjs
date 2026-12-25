@@ -270,6 +270,7 @@ if (RELEASE_IMAGES) {
     }
   }
   // Dialogs, tabs and the pages before sign-in: states that have no address of their own.
+  const unsubscribed = (await get('recipients?statuses=unsubscribed')).empfaenger[0].id;
   await post('users', { name: 'Ada Muster', email: 'ada.muster@example.test', roles: ['Theke'] });
   const invite = link(await mail('ada.muster@example.test', 'Ihr Zugang'), '/setup');
   const registered = await (await ctx.request.post(`${BASE}/oauth/register`, { data: { client_name: 'Beispiel-Assistent', redirect_uris: ['https://assistent.example.test/zurueck'] } })).json();
@@ -284,10 +285,37 @@ if (RELEASE_IMAGES) {
     await page.getByRole('dialog').waitFor();
     await quiet(page);
   };
-  const atHeading = (url, then) => async (page) => {
+  const failing = (page, pattern) => page.route(pattern, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"Das hat nicht geklappt. Bitte später noch einmal versuchen."}' }));
+  const retryShown = async (page) => {
+    const retry = page.getByRole('button', { name: 'Erneut versuchen' }).first();
+    await retry.waitFor({ timeout: 10000 });
+    await retry.scrollIntoViewIfNeeded();
+    await quiet(page);
+    // The server's general sentence does not say what failed (HIG, finding M1).
+    assert.equal(await page.getByText('Das hat nicht geklappt.').filter({ visible: true }).count(), 0, `general error text: ${page.url()}`);
+  };
+  const failedPage = (path) => async (page) => {
+    await failing(page, /\/admin\/api\/(?!session)/);
+    await page.goto(`${BASE}/admin/${path}`);
+    await retryShown(page);
+    assert.ok(await page.locator('main h1').count(), `no page heading after a load error: ${path}`);
+  };
+  // `after`: the part loads only when it is opened, so the failure starts once the page is complete.
+  const failedPart = (path, pattern, act, { after = false } = {}) => async (page) => {
+    if (!after) await failing(page, pattern);
+    await page.goto(`${BASE}/admin/${path}`);
+    await page.locator('main h1').first().waitFor();
+    await quiet(page);
+    if (after) await failing(page, pattern);
+    await act?.(page);
+    await retryShown(page);
+  };
+  const atHeading = (url, then, fail) => async (page) => {
+    if (fail) await failing(page, fail);
     await page.goto(url);
     await page.locator('h1').first().waitFor();
     await then?.(page);
+    if (fail) await retryShown(page);
     await quiet(page);
   };
   const STATES = [
@@ -323,25 +351,74 @@ if (RELEASE_IMAGES) {
       await page.getByRole('button', { name: 'Menü: Navigation öffnen' }).click();
       await quiet(page);
     }],
-    // A load that fails: every list and the look of the administration say so and offer a retry.
-    ...['', 'recipients', 'tags', 'forms', 'drafts', 'campaigns', 'media', 'templates', 'senders', 'mail-servers', 'people', 'audit-log', 'settings/admin-appearance'].map((path) => [true, `failed-${path.split('/').at(-1) || 'overview'}`, async (page) => {
-      await page.route(/\/admin\/api\/(?!session)/, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"Das hat nicht geklappt. Bitte später noch einmal versuchen."}' }));
-      await page.goto(`${BASE}/admin/${path}`);
-      await page.getByRole('button', { name: 'Erneut versuchen' }).first().waitFor();
-      await quiet(page);
-    }]),
+    // A load that fails, in every view that loads something: it says so and offers a retry (card 84A94CEE).
+    ...[...lists, 'settings/admin-appearance'].map((path) => [true, `failed-${path.split('/').at(-1) || 'overview'}`, failedPage(path)]),
+    ...[
+      ['recipient', `recipients/${firstRecipient}`], ['draft', `drafts/${draft}`], ['campaign', `campaigns/${campaign}`], ['medium', `media/${medium}`],
+      ['sender', `senders/${sender}`], ['person', `people/person/${person}`], ['roles', 'people/roles'], ['reader-mails', 'reader-mails'],
+      ['reader-mail', confirmMail], ['bot-protection', 'bot-protection'], ['settings', 'settings'], ['settings-branding', 'settings/branding'],
+      ['settings-signup', 'settings/signup'], ['settings-sending', 'settings/sending'], ['settings-contact', 'settings/contact'],
+      ['settings-assign', 'settings/assign'], ['newsletters', 'newsletter'], ['server', 'server'], ['account', 'account'],
+    ].map(([name, path]) => [true, `failed-${name}`, failedPage(path)]),
+    // Only a part of the page or a dialog fails; the page itself has loaded.
+    [true, 'failed-draft-new', failedPart('drafts/new', /\/api\/tags(\?|$)/)],
+    [true, 'failed-overview-charts', failedPart('', /\/api\/overview\/series/)],
+    [true, 'failed-compare-sends', failedPart('', /\/api\/overview\/series/, async (page) => {
+      await page.getByTestId('chart-open-sends').click();
+    }, { after: true })],
+    [true, 'failed-preview', failedPart(`drafts/${draft}`, /\/api\/campaigns\/preview/, async (page) => {
+      await page.getByRole('button', { name: 'Vorschau', exact: true }).filter({ visible: true }).first().click().catch(() => {});
+    })],
+    [true, 'failed-reader-preview', failedPart(confirmMail, /\/signup-mails\/[^/]+\/preview/)],
+    [true, 'failed-spam-check', failedPart(`drafts/${draft}`, /\/spam-check/, async (page) => {
+      const fold = page.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' });
+      if (await fold.isVisible()) await fold.click();
+    })],
+    [true, 'failed-versions', failedPart(`drafts/${draft}`, /\/api\/campaigns\/\d+\/versions/, async (page) => {
+      await page.getByRole('button', { name: 'Frühere Fassungen' }).first().click();
+    }, { after: true })],
+    [true, 'failed-text-edit', failedPart(`drafts/${draft}`, /\/api\/campaigns\/text-edit/, async (page) => {
+      await page.getByRole('button', { name: 'Text ändern', exact: true }).click();
+    })],
+    [true, 'failed-convert', failedPart(`drafts/${draft}`, /\/api\/mail-blocks\/convert/, async (page) => {
+      await page.getByRole('button', { name: 'In Bausteine umwandeln …' }).first().click();
+    }, { after: true })],
+    [true, 'failed-pick-image', failedPart('settings/admin-appearance', /\/api\/media(\?|$)/, async (page) => {
+      await page.getByRole('button', { name: 'Bild wählen' }).first().click();
+    }, { after: true })],
+    [true, 'failed-pick-template', failedPart('drafts', /\/api\/templates/, async (page) => {
+      await page.getByRole('button', { name: 'Aus Vorlage' }).click();
+    }, { after: true })],
+    [true, 'failed-assign', failedPart('tags', /\/api\/assign\/targets/, async (page) => {
+      await page.getByRole('button', { name: /einem anderen Newsletter zuweisen/ }).filter({ visible: true }).first().click();
+    }, { after: true })],
+    [true, 'failed-tag-assign', failedPart(`recipients/${firstRecipient}`, /\/api\/tag-assignments\/targets/, async (page) => {
+      await page.getByRole('button', { name: 'Tag setzen' }).first().click();
+    }, { after: true })],
+    [true, 'failed-resubscribe', failedPart(`recipients/${unsubscribed}`, /\/api\/resubscribe\/preview/, async (page) => {
+      await page.getByRole('button', { name: 'Wieder anmelden' }).first().click();
+    }, { after: true })],
+    [true, 'failed-newsletter-remove', failedPart('newsletter', /\/api\/customers\/\d+\/deletion/, async (page) => {
+      await page.getByRole('button', { name: /endgültig löschen$/ }).first().click();
+    }, { after: true })],
+    [true, 'failed-filters', failedPart('recipients', /\/api\/contact-groups/)],
+    [false, 'failed-session', atHeading(`${BASE}/admin`, null, /\/admin\/api\/session/)],
+    [false, 'failed-setup', atHeading(invite, null, /\/admin\/api\//)],
+    [false, 'failed-address', atHeading(`${BASE}/admin/address?token=beispiel`, null, /\/admin\/api\//)],
     [false, 'forgot-password', atHeading(`${BASE}/admin`, (page) => page.getByRole('button', { name: /Link per E-Mail anfordern/ }).click())],
     [false, 'setup', atHeading(invite, (page) => page.getByRole('heading', { name: /Willkommen/ }).waitFor())],
     [false, 'setup-password', atHeading(invite, (page) => page.getByRole('button', { name: /^Passwort/ }).click())],
     [false, 'connect-assistant', atHeading(connect)],
   ];
+  const problems = [];
   for (const [device, options] of Object.entries(DEVICES)) {
     for (const [signedIn, name, reach] of STATES.filter(([, state]) => state !== 'menu' || device !== 'laptop')) {
       // The window of the device, not a taller one: the picture shows whether the buttons of a dialog are in reach.
       const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, ...(signedIn ? { storageState: login } : {}) });
       const page = await context.newPage();
       page.on('pageerror', (e) => errors.push(String(e)));
-      await reach(page);
+      // One view that does not come up must not cost the pictures of all the others; the run fails at the end.
+      await reach(page).catch((e) => problems.push(`${name} ${device}: ${e.message.split('\n')[0]}`));
       for (const mode of ['light', 'dark']) {
         // The assistant sign-in is rendered by the server and has no theme class to wait for.
         if (name === 'connect-assistant') await page.emulateMedia({ colorScheme: mode });
@@ -351,6 +428,31 @@ if (RELEASE_IMAGES) {
       await context.close();
     }
   }
+  // Menu and sign-in with an own wide logo (card 7CEE93AC), last: the look applies to every page.
+  const studio = await ctx.newPage();
+  await studio.setViewportSize({ width: 900, height: 200 });
+  await studio.setContent('<body style="margin:0;height:100vh;display:grid;place-items:center;background:#0054a3;font:700 88px -apple-system,sans-serif;color:#fff">Beispielpraxis</body>');
+  const wideLogo = (await post('media', { filename: 'logo-breit.png', data: (await studio.screenshot()).toString('base64') })).id;
+  await studio.close();
+  await post('branding', { name: '', color: '', logo_media_id: wideLogo });
+  for (const [device, options] of Object.entries(DEVICES)) {
+    for (const [signedIn, name] of [[true, 'menu-wide-logo'], [false, 'sign-in-wide-logo']]) {
+      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, ...(signedIn ? { storageState: login } : {}) });
+      const page = await context.newPage();
+      page.on('pageerror', (e) => errors.push(String(e)));
+      await page.goto(`${BASE}/admin/`);
+      await page.locator('h1').first().waitFor();
+      if (signedIn && device !== 'laptop') await page.getByRole('button', { name: 'Menü: Navigation öffnen' }).click();
+      await quiet(page);
+      await page.waitForFunction(() => [...document.images].every((i) => i.complete && i.naturalWidth > 0));
+      for (const mode of ['light', 'dark']) {
+        await setScreenshotColorScheme(page, mode);
+        await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+      }
+      await context.close();
+    }
+  }
+  assert.deepEqual(problems, [], 'views that did not come up as described');
   assert.deepEqual(errors, []);
   await browser.close();
   console.log(`release pictures written to ${RELEASE_IMAGES}`);
@@ -478,6 +580,21 @@ if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrollin
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.getByRole('button', { name: 'Erneut versuchen' }).click();
   await page.getByRole('button', { name: 'Speichern' }).waitFor();
+  await page.close();
+}
+
+// Picking the logo or symbol of the administration does not ask for image descriptions: they play no part there.
+{
+  const page = await ctx.newPage();
+  await page.setViewportSize(SIZES[1]);
+  await page.goto(`${BASE}/admin/settings/admin-appearance`);
+  await page.setContent('<body style="margin:0;background:#0054a3">');
+  await post('media', { filename: 'ohne-beschreibung.png', data: (await page.screenshot({ clip: { x: 0, y: 0, width: 400, height: 200 } })).toString('base64') });
+  await page.goto(`${BASE}/admin/settings/admin-appearance`);
+  await page.getByRole('button', { name: 'Bild wählen' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('ohne-beschreibung.png').waitFor();
+  assert.equal(await dialog.getByText('Beschreibung fehlt').count(), 0, 'a missing description is flagged while picking the administration logo');
   await page.close();
 }
 
