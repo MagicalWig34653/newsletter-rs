@@ -7,7 +7,11 @@ export const brand = $state<Look & { version: number }>({ name: null, color: nul
 export async function loadBrand() {
   try {
     const r = await fetch(`${API}/branding`);
-    if (r.ok) Object.assign(brand, (await r.json()) as Look);
+    if (r.ok) {
+      Object.assign(brand, (await r.json()) as Look);
+      // Only a chosen color replaces the action color of the look; theme.css always carries one.
+      document.documentElement.toggleAttribute('data-own-color', !!brand.color);
+    }
   } catch {
     // Without an answer the program's own marks stay.
   }

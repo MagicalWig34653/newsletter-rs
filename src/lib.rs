@@ -45,6 +45,7 @@ pub mod media;
 pub mod newsletter;
 pub mod newsletter_groups;
 pub mod oauth;
+pub mod overview_layout;
 pub mod passkey;
 pub mod people;
 pub mod permissions;

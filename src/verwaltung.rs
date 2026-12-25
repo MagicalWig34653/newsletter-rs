@@ -138,6 +138,14 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/api/overview", get(uebersicht))
         .route("/admin/api/overview/series", get(overview_series))
         .route(
+            "/admin/api/overview/layout",
+            get(overview_layout::read).post(overview_layout::save),
+        )
+        .route(
+            "/admin/api/overview/layout/reset",
+            post(overview_layout::reset),
+        )
+        .route(
             "/admin/api/recipients",
             get(empfaenger_liste).post(empfaenger_anlegen),
         )
@@ -591,9 +599,13 @@ async fn branding_read(State(a): St) -> Response {
     }
 }
 
-/// The page policy of the administration: the general one, with images also from https addresses.
+/// The page policy of the administration: the general one, with images also from https addresses and own fonts.
 fn admin_csp() -> String {
-    crate::web::CSP.replace("img-src 'self' data:;", "img-src 'self' data: https:;")
+    // The administration serves its own fonts.
+    crate::web::CSP.replace(
+        "img-src 'self' data:;",
+        "img-src 'self' data: https:; font-src 'self';",
+    )
 }
 
 async fn spa(uri: Uri) -> Response {
@@ -1896,6 +1908,7 @@ async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
 }
 
 mod overview;
+mod overview_layout;
 pub(crate) use overview::{Range, counts as overview_counts, series as overview_series_data};
 
 #[derive(Deserialize)]
@@ -2000,18 +2013,48 @@ async fn uebersicht_daten(
     let counts = overview::counts(st, umfang).await?;
     let (unzustellbar, n) = (counts.undeliverable, counts);
     let mut warnungen: Vec<Value> = vec![];
+    // A send that is only planned has not happened: it is not the last one, the card names it apart.
+    let now = millis((a.o.clock)());
     let letzter: Option<LetzterVersand> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT k.id, k.subject, k.status, k.approved_at, k.finished_at, k.scheduled_at FROM campaigns k \
-         WHERE k.mandant_id = ? AND k.approved_at IS NOT NULL AND {} \
+         WHERE k.mandant_id = ? AND k.approved_at IS NOT NULL \
+         AND NOT (k.status = 'approved' AND k.scheduled_at IS NOT NULL AND k.scheduled_at > ?) AND {} \
          ORDER BY k.approved_at DESC, k.id DESC LIMIT 1",
         umfang.campaigns_sql("k")
     )))
     .bind(st.mandant())
+    .bind(now)
     .fetch_optional(st.pool())
     .await?;
+    let planned_next: Option<(u64, String, NaiveDateTime)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT k.id, k.subject, k.scheduled_at FROM campaigns k \
+         WHERE k.mandant_id = ? AND k.status = 'approved' AND k.scheduled_at > ? AND {} \
+         ORDER BY k.scheduled_at, k.id LIMIT 1",
+            umfang.campaigns_sql("k")
+        )))
+        .bind(st.mandant())
+        .bind(now)
+        .fetch_optional(st.pool())
+        .await?;
+    let next_send = planned_next.map(|(id, betreff, scheduled_at)| {
+        let planned = versand::Campaign {
+            status: "approved".into(),
+            scheduled_at: Some(scheduled_at),
+            ..Default::default()
+        };
+        json!({"id": id, "betreff": betreff, "zustand": planned.state_phrase((a.o.clock)())})
+    });
     // Die leere Startseite bietet den ersten Entwurf nur an, solange es keinen gibt.
     let hat_entwurf: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM campaigns k WHERE k.mandant_id = ? AND k.status = 'draft' AND {})",
+        umfang.campaigns_sql("k")
+    )))
+    .bind(st.mandant())
+    .fetch_one(st.pool())
+    .await?;
+    let (drafts, drafts_ready): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*), COUNT(k.tested_hash) FROM campaigns k WHERE k.mandant_id = ? AND k.status = 'draft' AND {}",
         umfang.campaigns_sql("k")
     )))
     .bind(st.mandant())
@@ -2154,7 +2197,9 @@ async fn uebersicht_daten(
         "bereinigt": n.cleaned,
         "unzustellbar": unzustellbar,
         "letzter_versand": letzter,
+        "next_send": next_send,
         "hat_entwurf": hat_entwurf,
+        "drafts": {"total": drafts, "ready": drafts_ready},
         "heute_gesendet": heute,
         "warnungen": warnungen,
         "setup_tasks": setup_tasks,
@@ -5487,7 +5532,7 @@ async fn branding_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     bestaetigt!(a, s, "Sie ändern Einstellungen der ganzen Installation.");
     let change: admin_branding::Change = koerper!(body);
     let st = a.o.store.fuer(s.mandant);
-    match admin_branding::save(&st, &change, "web", Some(s.benutzer.id), (a.o.clock)()).await {
+    match admin_branding::save(&st, &st, &change, "web", Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("save the look of the administration", e),
@@ -6080,7 +6125,12 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::{csv_feld, herkunft_text};
+    use super::{admin_csp, csv_feld, herkunft_text};
+
+    #[test]
+    fn admin_csp_allows_the_self_hosted_fonts() {
+        assert!(admin_csp().contains("font-src 'self';"), "{}", admin_csp());
+    }
 
     #[test]
     fn csv_feld_quotiert_wagenruecklauf_und_schuetzt_formeln() {

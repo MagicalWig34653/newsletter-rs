@@ -2021,6 +2021,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ),
     ("contacts", "assistent.lesen", Some("kontakte.lesen")),
     ("overview", "assistent.lesen", Some("kontakte.lesen")),
+    (
+        "overview_layout",
+        "assistent.versenden",
+        Some("kontakte.lesen"),
+    ),
     ("contact", "assistent.lesen", Some("kontakte.lesen")),
     (
         "contact_note_save",

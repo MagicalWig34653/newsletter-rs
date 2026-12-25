@@ -1,7 +1,8 @@
-/* Verwalter-Oberfläche: Design-Tokens und Hülle nach dem Vorbild der thermoctl-Weboberfläche (shadcn-svelte,
-   Zinc-Töne in oklch, Dunkelmodus über die Klasse `dark`). Die Akzentfarbe kommt aus /theme.css (Konfiguration). */
+/* Administration: design tokens (tokens.css), self-hosted fonts and the frame (sidebar, bars). */
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import './fonts/fonts.css';
+@import './tokens.css';
 
 @source '../lib/components/ui';
 
@@ -13,92 +14,155 @@
 @custom-variant data-disabled (&[data-disabled]);
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
-  --color-brand: var(--akzent, #0054a3);
-  --color-brand-foreground: var(--auf-akzent, #ffffff);
-  --color-brand-soft: color-mix(in oklab, var(--akzent, #0054a3) 12%, var(--background));
-  --color-warn: var(--warn);
-  --color-warn-soft: var(--warn-soft);
-  --color-ok: var(--ok);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-popover: var(--background);
-  --color-popover-foreground: var(--foreground);
-  --color-card: var(--background);
-  --color-card-foreground: var(--foreground);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--paper);
+  --color-foreground: var(--ink);
+  --color-primary: var(--action);
+  --color-primary-foreground: var(--action-ink);
+  --color-secondary: var(--tint);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--tint);
+  --color-muted-foreground: var(--mute);
+  --color-accent: var(--wash);
+  --color-accent-foreground: var(--ink);
+  --color-destructive: var(--danger);
+  --color-border: var(--line);
+  --color-input: var(--field-line);
+  --color-ring: var(--on);
+  --color-sidebar: var(--bar);
+  /* Links and chosen entries: grey like the text, not coloured. */
+  --color-brand: var(--ink);
+  --color-brand-foreground: var(--paper);
+  --color-brand-soft: var(--tint);
+  --color-on: var(--on);
+  --color-key: var(--key);
+  --color-key-small: var(--key-small);
+  --color-warn: var(--ink);
+  --color-warn-soft: var(--tint);
+  --color-ok: var(--ink);
+  --color-chart-1: var(--series-1);
+  --color-chart-2: var(--series-2);
+  --color-popover: var(--paper);
+  --color-popover-foreground: var(--ink);
+  --color-card: var(--paper);
+  --color-card-foreground: var(--ink);
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 18px;
+  --font-sans: -apple-system, system-ui, 'Segoe UI', sans-serif;
+  --font-heading: 'National Park Variable', system-ui, sans-serif;
 }
 
 :root {
   color-scheme: light;
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.141 0.005 285.823);
-  --primary: oklch(0.21 0.006 285.885);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.5 0.016 285.938);
-  --accent: oklch(0.967 0.001 286.375);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.87 0.004 286.32);
-  --ring: oklch(0.55 0.015 286.067);
-  --destructive: oklch(0.53 0.22 27.325);
-  --warn: oklch(0.45 0.11 70);
-  --warn-soft: oklch(0.97 0.05 90);
-  --ok: oklch(0.45 0.12 150);
-  --sidebar: #fafafa;
-  /* Chart colours: blue and orange stay apart for colour-blind people; every series also has a name. */
-  --chart-1: #257de0;
-  --chart-2: #e0601c;
+  --radius: 12px;
+  /* Names used by the components that read a variable directly. */
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --primary: var(--action);
+  --muted: var(--tint);
+  --muted-foreground: var(--mute);
+  --border: var(--line);
+  --input: var(--field-line);
+  --ring: var(--on);
+  --destructive: var(--danger);
+  --warn: var(--ink);
+  --warn-soft: var(--tint);
+  --ok: var(--ink);
+  --sidebar: var(--bar);
+  --chart-1: var(--series-1);
+  --chart-2: var(--series-2);
 }
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.141 0.005 285.823);
-  --foreground: oklch(0.985 0 0);
-  --primary: oklch(0.92 0.004 286.32);
-  --primary-foreground: oklch(0.21 0.006 285.885);
-  --secondary: oklch(0.274 0.006 286.033);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.274 0.006 286.033);
-  --muted-foreground: oklch(0.75 0.015 286.067);
-  --accent: oklch(0.274 0.006 286.033);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 18%);
-  --ring: oklch(0.7 0.016 285.938);
-  --destructive: oklch(0.72 0.18 22.216);
-  --warn: oklch(0.85 0.12 85);
-  --warn-soft: oklch(0.3 0.06 80);
-  --ok: oklch(0.78 0.14 150);
-  --sidebar: #18181b;
-  --chart-1: #338ced;
-  --chart-2: #e76624;
+  /* Repeated here so the variables resolve against the dark tokens. */
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --primary: var(--action);
+  --muted: var(--tint);
+  --muted-foreground: var(--mute);
+  --border: var(--line);
+  --input: var(--field-line);
+  --ring: var(--on);
+  --destructive: var(--danger);
+  --warn: var(--ink);
+  --warn-soft: var(--tint);
+  --ok: var(--ink);
+  --sidebar: var(--bar);
+  --chart-1: var(--series-1);
+  --chart-2: var(--series-2);
 }
 
-/* In der dunklen Darstellung die Akzentfarbe für Text und Flächen aufhellen, damit der Kontrast reicht. */
-.dark {
-  --color-brand: color-mix(in oklab, var(--akzent, #0054a3) 55%, white);
-  --color-brand-foreground: oklch(0.141 0.005 285.823);
-  --color-brand-soft: color-mix(in oklab, var(--akzent, #0054a3) 30%, var(--background));
+/* Shared building blocks. In the components layer, so a utility class on an element still wins. */
+@layer components {
+  :where(.rounded-xl.border:not(.border-dashed)) {
+    background: var(--paper);
+    box-shadow: var(--card-shadow);
+  }
+  :where(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select) {
+    background-color: var(--paper);
+  }
+  /* Choice between two or three views. */
+  .segmented {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 23px;
+    background: var(--wash);
+  }
+  .segmented > button {
+    min-height: 34px;
+    padding-inline: 14px;
+    border-radius: 18px;
+    color: var(--mute);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  @media (max-width: 1023px) {
+    .segmented > button {
+      min-height: 40px;
+    }
+  }
+  .segmented > button[aria-pressed='true'] {
+    background: var(--paper);
+    color: var(--ink);
+  }
+  /* In the dark view paper is darker than the track: the chosen one is filled like a switch that is on. */
+  .dark .segmented > button[aria-pressed='true'] {
+    background: var(--on);
+    color: var(--desk);
+  }
+  /* A link in the text: grey like the text, underlined. */
+  .quiet-link {
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--field-line);
+    text-underline-offset: 4px;
+    /* 24 px high for the mouse without making the row taller. */
+    padding-block: 1px;
+    margin-block: -1px;
+  }
+  .quiet-link:hover {
+    text-decoration-color: currentColor;
+  }
+  /* Figures: the same type as the headings. */
+  .figure {
+    font-family: var(--font-heading);
+    font-weight: 700;
+    line-height: 1;
+  }
+  .progress {
+    display: block;
+    height: 8px;
+    border-radius: 4px;
+    background: linear-gradient(
+      90deg,
+      var(--series-1) var(--share, 0%),
+      color-mix(in srgb, var(--envelope-line) 30%, transparent) var(--share, 0%)
+    );
+  }
 }
 
 @layer base {
@@ -106,15 +170,17 @@
     border-color: var(--border);
   }
   html {
-    background: var(--background);
+    background: var(--desk);
   }
   body {
-    background: var(--background);
-    color: var(--foreground);
-    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--desk);
+    color: var(--ink);
+    font-family: var(--font-sans);
     font-size: 15px;
-    line-height: 1.6;
+    line-height: 1.45;
+    accent-color: var(--on);
     margin: 0;
+    -webkit-font-smoothing: antialiased;
   }
   button,
   a {
@@ -140,22 +206,25 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading);
+    font-weight: 700;
+  }
   h1 {
-    font-size: 32px;
-    line-height: 1.2;
-    letter-spacing: -0.8px;
-    font-weight: 650;
-    margin: 0 0 8px;
+    font-size: 36px;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    margin: 0 0 7px;
   }
   h2 {
-    font-size: 21px;
-    line-height: 1.35;
-    font-weight: 600;
+    font-size: 20px;
+    line-height: 1.2;
     margin: 0 0 12px;
   }
   h3 {
-    font-size: 17px;
-    font-weight: 600;
+    font-size: 16px;
     margin: 0;
   }
   p {
@@ -163,39 +232,114 @@
   }
   @media (max-width: 760px) {
     h1 {
-      font-size: 28px;
+      font-size: 30px;
     }
   }
 }
 
-/* Hülle: Seitenleiste, Kopfleiste, Schublade auf schmalen Anzeigen. */
+/* Frame: floating sidebar (laptop), top bar (tablet and phone), bottom bar (phone). */
+.app-sidebar,
+.topbar-card,
+.bottom-bar {
+  background: var(--bar);
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    var(--float-shadow);
+}
 .app-sidebar {
-  background: color-mix(in srgb, var(--sidebar) 88%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(1.15);
-  backdrop-filter: blur(22px) saturate(1.15);
+  top: 12px;
+  bottom: 12px;
+  left: 12px;
+  border-radius: 20px;
 }
 /* A shadow at the top or bottom edge says that the menu goes on there; at its ends the covering layers hide it. */
 .app-sidebar .scroll-hint {
   --hint: color-mix(in oklab, var(--foreground) 16%, transparent);
   background:
-    linear-gradient(var(--sidebar) 40%, transparent) top / 100% 28px no-repeat local,
-    linear-gradient(transparent, var(--sidebar) 60%) bottom / 100% 28px no-repeat local,
+    linear-gradient(var(--bar) 40%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--bar) 60%) bottom / 100% 28px no-repeat local,
     linear-gradient(var(--hint), transparent) top / 100% 12px no-repeat scroll,
     linear-gradient(transparent, var(--hint)) bottom / 100% 12px no-repeat scroll;
 }
-.app-topbar {
-  background: color-mix(in srgb, var(--background) 85%, transparent);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
-}
 [data-slot='dialog-content'] {
-  background: color-mix(in srgb, var(--background) 96%, transparent);
+  background: var(--paper);
+}
+.menu-entry,
+.area {
+  border-radius: 11px;
+  font-weight: 500;
+}
+.menu-entry {
+  min-height: 35px;
+  color: var(--mute);
+}
+.menu-entry:hover {
+  color: var(--ink);
+}
+/* A low laptop window: closer together, so the whole menu stays in view. */
+@media (min-width: 1024px) and (max-height: 880px) {
+  .menu-entry {
+    min-height: 31px;
+  }
+  .app-sidebar .menu-heading {
+    padding-top: 9px;
+    padding-bottom: 3px;
+  }
+}
+.menu-entry[aria-current='page'],
+.area[aria-current='page'] {
+  background: var(--wash);
+  color: var(--ink);
+}
+.menu-entry[aria-current='page'] {
+  font-weight: 600;
+}
+:is(.menu-entry, .area)[aria-current='page'] svg {
+  color: var(--area);
+}
+.app-topbar {
+  background: var(--desk);
+}
+.topbar-card {
+  border-radius: 18px;
+}
+.bottom-bar {
+  display: none;
+}
+@media (max-width: 639px) {
+  .bottom-bar {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    position: sticky;
+    bottom: 10px;
+    z-index: 20;
+    height: 64px;
+    margin: 0 10px 10px;
+    padding: 4px;
+    border-radius: 20px;
+  }
+  .bottom-bar .area {
+    border-radius: 16px;
+  }
+  /* The editor keeps its floating save button at the bottom. */
+  body:has(.mail-editor) .bottom-bar {
+    display: none;
+  }
+  /* On the root, not on body: its scroll padding below reads the value. */
+  html:has(.bottom-bar):not(:has(.mail-editor)) {
+    --bottom-space: 84px;
+  }
+  html {
+    scroll-padding-bottom: var(--bottom-space, 0px);
+  }
 }
 @media (max-width: 1023px) {
   .app-sidebar {
-    background: var(--sidebar);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    border-radius: 0 20px 20px 0;
     transform: translateX(-100%);
     visibility: hidden;
     transition:
@@ -207,6 +351,16 @@
     visibility: visible;
     transition: transform 0.2s ease;
   }
+  .menu-entry {
+    min-height: 44px;
+  }
+}
+/* A long label on a button in a dialog breaks instead of widening the dialog. */
+[data-slot='dialog-content'] [data-slot='button'].h-10 {
+  height: auto;
+  min-height: 2.5rem;
+  max-width: 100%;
+  white-space: normal;
 }
 /* Overview pages on a laptop: a page with a long part (`.page-scroll`) is exactly as high as the window and only
    that part scrolls, so head, filters and actions stay on screen. `.page-fill` hands the height on to a part inside.
@@ -215,8 +369,10 @@
   .app-main:has(.page-scroll) {
     display: flex;
     flex-direction: column;
-    height: calc(100dvh - 60px);
-    padding-block: 1rem;
+    /* Not stretched by the frame: the height below counts. */
+    flex: none;
+    height: 100dvh;
+    padding-block: 26px 12px;
   }
   .app-main:has(.page-scroll) > * {
     flex-shrink: 0;
@@ -510,6 +666,10 @@
   -webkit-box-decoration-break: clone;
   animation: platz-puls 2.4s ease-in-out infinite;
 }
+/* A large number has a tall line box: its bar is only as high as the digits and leaves the label above it free. */
+.laden-text .figure .laden-wert {
+  clip-path: inset(19% 0 round 0.25rem);
+}
 .laden-text .laden-wert,
 .laden-text .laden-wert *,
 .laden-text [data-slot='button'] {
@@ -586,20 +746,6 @@ html[data-slide='back']::view-transition-new(page) {
     scroll-behavior: auto !important;
   }
 }
-@media (prefers-reduced-transparency: reduce) {
-  .app-topbar,
-  [data-slot='dialog-content'] {
-    background: var(--background) !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-  }
-  .app-sidebar {
-    background: var(--sidebar) !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-  }
-}
-
 /* Native Auswahlfelder im Stil der Eingabefelder. */
 .feld-auswahl,
 .field-select {
@@ -614,10 +760,19 @@ html[data-slide='back']::view-transition-new(page) {
   padding-right: 2rem;
 }
 
+/* An own color of the administration (settings) takes the place of the orange of the main actions. */
+:root[data-own-color] {
+  --action: var(--akzent);
+  --action-ink: var(--auf-akzent);
+}
+
 /* A locked box must not look like a free one, also in the dark view: dashed and filled. */
 input[type='checkbox']:disabled,
 input[type='radio']:disabled {
   appearance: none;
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
   border: 1.5px dashed var(--muted-foreground);
   border-radius: 4px;
   background: var(--muted);
@@ -646,11 +801,6 @@ input[type='radio']:disabled:checked {
   box-shadow: inset 0 0 0 3px var(--background);
 }
 
-/* Legend swatch of the hatched series (a class, not a style attribute: the CSP forbids inline styles). */
-.chart-hatch {
-  background: repeating-linear-gradient(45deg, var(--chart-2) 0 1.5px, transparent 1.5px 3px);
-}
-
 /* The editor's toolbar sticks under the bar at the top: what is scrolled into view must not end up behind them. */
 html:has(.mail-editor:not(.editor-fullscreen)) {
   scroll-padding-top: 9rem;
@@ -674,15 +824,15 @@ html:has(.mail-editor:not(.editor-fullscreen)) {
    replace the automatic minimum and cut off the label; icon buttons get their width from the Button component. The draft editor and the side menu
    are reworked in their own cards and stay as they are. */
 @media (pointer: coarse) {
-  :where(.app-main, .app-topbar) :where(button:not([role='switch'], [role='checkbox'], .underline), a[data-slot='button'], select, input:not([type='checkbox'], [type='radio'], [type='color']), [role='tab']):not(:where(.draft-view *)) {
+  :where(.app-main, .app-topbar) :where(button:not([role='switch'], [role='checkbox'], .underline, .quiet-link), a[data-slot='button'], select, input:not([type='checkbox'], [type='radio'], [type='color']), [role='tab']):not(:where(.draft-view *)) {
     min-height: 2.75rem;
   }
   /* Text links written as buttons keep their line height (the warning line must not grow while loading); only the
      touch area is larger. */
-  .app-main button.underline {
+  .app-main :is(button.underline, .quiet-link) {
     position: relative;
   }
-  .app-main button.underline::after {
+  .app-main :is(button.underline, .quiet-link)::after {
     content: '';
     position: absolute;
     inset: -0.75rem -0.5rem;

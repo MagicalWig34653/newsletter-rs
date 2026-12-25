@@ -3468,6 +3468,44 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
 
+## 2026-12-23 – Laborglas-Look: alle übrigen Seiten (Karte 5FD682EB)
+
+- **Entwürfe und Versände als Umschläge** (Vorlage): Betreff im Fenster als Titel des Eintrags, darunter Zustand, Datum und
+  Zahlen. Der Zustand steht damit am Handy unter dem Umschlag statt neben dem Betreff. Mehrfachauswahl sitzt als Haken in
+  der Ecke des Umschlags. **Grund:** Vorlage; nichts doppelt (Betreff nur einmal).
+- **Anmelde- und Einrichtungsseiten der Verwaltung** ohne Akzentfarbe der Einstellungen (Orange als Hauptknopf). Das ersetzt
+  das „vorerst“ aus Teil 1. **Grund:** Sie gehören zur Verwaltung; die Seiten und Mails der Leser behalten ihre Farbe.
+- **Gebaut auf** `brain/laborglas-pages-5fd682eb` mit Teil 1 darin; damit sind alle Seiten umgestellt, der Zusammenführung
+  nach `main` steht die Bedingung aus Teil 1 nicht mehr entgegen.
+
+## 2026-12-23 – Laborglas-Look, Teil 1: Grundgerüst und Übersicht (Karte E8A95BD2)
+
+- **Entscheidung (Lino 23.12., zur dritten Fassung des Entwurfs: „Ja bitte bauen“):** Ersetzt die ruhige dunkelblaue
+  Fassung (`brain/calm-design`), deren Rahmen übernommen ist. Gebaut wird auf dem Sammelzweig
+  `brain/laborglas-ui-e8a95bd2`; nach `main` erst, wenn alle Seiten umgestellt sind. Grund: kein Mischzustand im Release.
+- **Farbregel:** Orange nur für Hauptknopf, Symbol des aktuellen Bereichs, Diagramme und Fortschritt, wichtigste Zahl je
+  Ansicht. Petrol nur für die zweite Datenreihe (Abmeldungen). Rot nur für Gescheitertes, ein kleiner gelber Punkt für
+  Unbestätigt, alles andere grau. Alle Farben stehen in `frontend/src/verwaltung/tokens.css`.
+- **Die Akzentfarbe aus den Einstellungen färbt die Verwaltung nicht mehr,** nur noch Anmeldeseite, Leserseiten und Mails des
+  Kunden (unverändert) sowie vorerst den Rahmen der Verwalter-Anmeldung. Grund: Farbregel.
+- **Schrift:** National Park für Überschriften und Zahlen, selbst gehostet (`frontend/src/verwaltung/fonts/`, OFL, die Lizenz wird
+  mit ausgeliefert und ist im Kopf der Seite verlinkt); Text in der Schrift des Geräts. Die CSP der Verwaltung erlaubt
+  dafür `font-src 'self'`.
+- **Gerüst:** Am Rechner schwebt die Seitenleiste, eine obere Leiste gibt es nicht. Handy und Tablet: Leiste mit „Menü“, am
+  Handy die vier Hauptbereiche unten, am Tablet oben. Im Mail-Editor entfällt die untere Leiste, dort sitzt der
+  Speichern-Knopf. Keine Luftpostborte und kein farbiges Newsletter-Icon in der Leiste mehr (steht nicht in der Vorlage);
+  das Icon bleibt in Browser-Reiter, Startbildschirm und Anmeldung.
+- **Was der Vorlage fehlt, sitzt ruhig:** Newsletter wechseln im Kopf der Seitenleiste (der Name ist die Auswahl),
+  Einklappen und Abmelden als graue Symbole neben „Darstellung“ und dem eigenen Namen.
+- **Übersicht, ändert „drei Diagramme“ vom 21.12.:** Zwei Diagramme wie in der Vorlage; die Großansicht der Versände öffnet sich über
+  „Versände vergleichen“ in der Karte „Letzter Versand“. Abmeldungen stehen unter der Nulllinie (gleicher Maßstab) statt
+  schraffiert auf den Anmeldungen, so bleiben sie auch ohne Farbsehen unterscheidbar. Der Satz „Die Achse beginnt nicht bei
+  0“ steht in der Großansicht. „Noch offen“ nimmt den Platz der Zeile „Keine Hinweise“ ein.
+- **„Neuer Entwurf“** steht oben auf der Übersicht (Vorlage) und ersetzt „Ersten Entwurf schreiben“. Fehlt der Mailserver, ist
+  er grau, weil dann „Mailserver einrichten“ der Hauptknopf ist.
+- **Bei 1280 × 800** sind Diagramme und Menüzeilen etwas niedriger als in der Vorlage, damit alles ohne Scrollen passt
+  (Entscheidung vom 21.12. gilt weiter).
+
 ## 2026-12-23 – Empfänger hinzufügen und Adresse ändern im Assistenten (Karte C3108FCC)
 
 - **Entscheidung:** Zwei Werkzeuge `contact_add` und `contact_change_address` mit dem Chat-Recht und demselben Recht wie
@@ -3803,6 +3841,12 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Grund:** Die Grenze zählt jeden Versuch, auch einen gescheiterten. Die alten Sätze setzten eine verschickte Mail
   voraus, die es dann nie gab. Ein neutraler Satz stimmt in beiden Fällen und braucht keinen neuen Zustand.
 
+## 2026-12-24 – HIG-Befunde im Laborglas-Look: der Umschlag wächst mit dem Betreff (Karte 68614D67)
+
+- **Entscheidung:** In „Entwürfe“ und „Versände“ zeigt der Umschlag den ganzen Betreff und wird bei langem Betreff höher;
+  ersetzt die Kürzung nach zwei Zeilen aus der Vorlage. Der Umschlag der Übersicht bleibt, der Betreff steht dort daneben.
+  **Grund:** Befund K3 der angenommenen HIG-Prüfung (FF25E07D) gilt weiter.
+
 ## 2026-12-24 – Symbol je Newsletter auf allen Leserseiten (Karte F687B460)
 
 - **Entscheidung:** Das Symbol ist ein Bild aus „Medien“ (`mandanten.symbol_media_id`, wie das Logo), kein eigener
@@ -3900,6 +3944,12 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   alle gleich und zwischenspeicherbar. Ohne Schalter wird nichts geschrieben. Ersetzt den offenen Punkt `data-debug`
   vom selben Tag (Karte 91DB21BA).
 
+## 2026-12-24 – Eigene Farbe der Verwaltung im Laborglas-Look (Karte 68614D67)
+
+- **Entscheidung:** Ohne eigene Farbe bleibt das Orange der Vorlage. Ist unter „Aussehen der Verwaltung“ eine Farbe
+  gewählt, färbt sie die Hauptknöpfe; ein eigenes Logo ersetzt das Zeichen oben im Menü.
+  **Grund:** Die Einstellung aus Karte 792E646C soll mit dem neuen Aussehen nicht wirkungslos werden.
+
 ## 2026-12-24 – Entfernte Personen bleiben entfernt, „+all“ in jeder Schreibweise (Karten 5B6CE6C3, 64499A35, 74B184FD, 46338C0F)
 
 - **Befund:** Die Fehler der vier Karten waren mit den Karten 250EDFA8 und 01B89E03 behoben. Zwei Reste blieben:
@@ -3956,6 +4006,39 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Der Assistent setzt die Adresse nur noch mit `link_address_set`; `newsletter_settings_save` lehnt
   `link_mode`, `link_host`, `link_url` mit diesem Hinweis ab. **Grund:** jede Funktion genau einmal (Lino 22.12.), wie
   in der Oberfläche.
+
+## 2026-12-24 – Release 1.0.0 vorbereitet: eine Nummer, Entwurf bis zu Linos Ja (Karte 43D0909A)
+
+- **Entscheidung (Lino):** Das neue Aussehen erscheint als 1.0.0, vorher kommt es in kein 0.x. Der Stand bleibt ein
+  Entwurfs-PR, bis 0.29.0 veröffentlicht ist und Lino die Bilder abgenommen hat.
+- **Entscheidung:** `Cargo.toml`, Oberflächen-Paket und der neueste Abschnitt der Änderungsliste tragen dieselbe Nummer;
+  `tests/version.rs` prüft das. Ab 1.0.0 gehört zu jedem Release auch die neue Nummer in `Cargo.toml`.
+  **Grund:** `Cargo.toml` stand bis dahin auf 0.1.0, das Programm nannte also nie seine Release-Nummer.
+- **Entscheidung:** In der Änderungsliste stehen die bisher unveröffentlichten Punkte unter `[0.29.0]`, darüber
+  `[1.0.0]`; beide Daten („noch nicht veröffentlicht“) werden beim jeweiligen Release eingetragen.
+- **Entscheidung:** Der Release-Text liegt als `docs/releases/1.0.0.md` mit kleinen Bildern (`docs/bilder/release-1.0.0/`)
+  im Repo, nicht als Release-Entwurf bei GitHub. **Grund:** So lässt er sich im PR ansehen, und es kann nichts
+  versehentlich veröffentlicht werden.
+- **Entscheidung:** Die Oberfläche bekommt dafür keine Anzeige der Versionsnummer. **Grund:** Sie zeigt bisher keine,
+  und das Release soll nur die vorhandenen Stellen auf 1.0.0 bringen.
+
+## 2026-12-24 – Logo und Symbol der Verwaltung aus „Medien“ (Karte 7CEE93AC)
+
+- **Entscheidung:** „Aussehen der Verwaltung“ nutzt für Logo und Symbol denselben Baustein wie „Branding“ (auswählen
+  oder im Dialog hochladen). Gespeichert wird beim „Speichern“ eine eigene, verkleinerte Kopie in `admin_branding`,
+  kein Verweis auf „Medien“. **Grund:** Medien gehören zu einem Newsletter, dieses Aussehen gilt für alle; das Bild
+  bleibt, wenn es dort gelöscht wird, und ist auch vor der Anmeldung abrufbar.
+- **Entscheidung:** Der Server nimmt nur ein Bild aus „Medien“ des gewählten Newsletters (im Assistenten
+  `logo_media_id`/`symbol_media_id` mit `newsletter`). **Grund:** dieselbe Regel wie beim Branding; die Auswahl zeigt
+  auch nur diese Bilder.
+
+## 2026-12-25 – 1.0.0 wird veröffentlicht (Karte 43D0909A)
+
+- **Entscheidung (Lino, Review 43DB31B4):** 1.0.0 geht hinaus, ohne Entwurfs-Hinweis, mit Datum vom 25.12. Der
+  Release-Text bei GitHub ist `docs/releases/1.0.0.md`; die Bilder verlinkt er über den Tag `v1.0.0`.
+  **Grund:** Relative Bildpfade zeigt eine Release-Seite nicht.
+- **Entscheidung:** Spätere Arbeit an der Oberfläche (HIG-Korrekturen, PR 366; Statistik, PR 368) gehört nicht in
+  1.0.0. **Grund:** Abgenommen ist der Stand ohne sie.
 
 ## 2026-12-25 – Code auf Englisch: Modul für Modul, Schnittstellen zuletzt (Karte 94EAB215)
 
@@ -4034,3 +4117,20 @@ Secrets:
 - **Entscheidung:** Fehlt beim Entfernen des Newsletters der Grund, hört das, wer abmelden **oder** ändern darf; wer
   keins von beidem darf, bekommt weiter die Rechte-Meldung. **Grund:** Ohne Grund steht noch nicht fest, welches Recht
   nötig ist. Die Rechte zum Entfernen selbst ändern sich nicht (Entscheidung vom 24.12.).
+
+## 2026-12-25 – Übersicht je Person anpassen (Karte 09E7441E)
+
+- **Entscheidung (Konzept 10, von Lino am 20.12. angenommen):** Jede Person ordnet ihre Übersicht je Newsletter selbst
+  (Tabelle `overview_layouts`, Schnittstelle `overview/layout`, MCP `overview_layout`). Bis zur ersten Änderung gilt der
+  Standard, der wie bisher aussieht. Warnungen und „Noch offen“ sind keine Kacheln und bleiben oben.
+- **Entscheidung:** Jede Änderung wird sofort gespeichert; „Fertig“ verlässt nur das Anpassen. **Grund:** So steht es im
+  Konzept („Anordnung nicht gespeichert“, „Erneut versuchen“, die Ansicht bleibt wie gezogen).
+- **Entscheidung:** Die Versand-Kacheln, auch „Letzter Versand“, gibt es nur mit dem Recht, Versände zu sehen.
+  **Grund:** Konzept: ohne das Recht keine Versand-Kacheln. Vorher stand die Karte „Letzter Versand“ auch ohne da.
+- **Entscheidung:** Größen sind je Kachel begrenzt (Zahlen S/M, Diagramme, letzter Versand und Protokoll M/L). **Grund:**
+  In den anderen Größen wäre der Inhalt nicht lesbar oder leer.
+- **Entscheidung:** Am Handy und auf Berührungsgeräten gibt es ↑ ↓, mit Maus ab 1024 px einen Griff zum Ziehen, der auch
+  die Pfeiltasten annimmt.
+- **Entscheidung:** `overview_layout` braucht vom Assistenten das Recht zum Versenden (er ändert etwas); das Werkzeug
+  gilt nur für die angemeldete Person, nie über stdio.
+- **Entscheidung:** Die eigene Anordnung steht nicht im Protokoll. **Grund:** Sie ändert nur die eigene Ansicht.
