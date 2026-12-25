@@ -325,9 +325,9 @@
 {#snippet ownDomainHint(k: Entry)}
   <p class="m-0 text-sm text-muted-foreground">
     {#if k.id === app.sitzung?.mandant.id}
-      Eine eigene Domain wie news.ihre-praxis.de richten Sie in den Einstellungen unter „Adresse in E-Mails“ ein.
+      Eine eigene Domain wie news.ihre-praxis.de richten Sie unter „Domains & Website“ ein.
     {:else}
-      Für eine eigene Domain wie news.ihre-praxis.de wechseln Sie in der Seitenleiste zuerst zu „{k.name}“ und öffnen dann in den Einstellungen „Adresse in E-Mails“.
+      Für eine eigene Domain wie news.ihre-praxis.de wechseln Sie in der Seitenleiste zuerst zu „{k.name}“ und öffnen dann „Domains & Website“.
     {/if}
   </p>
 {/snippet}

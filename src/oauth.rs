@@ -492,17 +492,14 @@ fn rahmen(title: &str, inhalt: &str) -> String {
          <link rel=\"stylesheet\" href=\"/oauth/stil.css\"></head>\
          <body><main class=\"oauth\"><p class=\"marke\">Newsletter-Verwaltung</p>\
          <section class=\"karte\"><h1>{t}</h1>{inhalt}</section></main></body></html>",
-        t = crate::hilfe::html_escape(title)
+        t = crate::util::html_escape(title)
     )
 }
 
 fn seite(status: StatusCode, title: &str, text: &str) -> Response {
     html_antwort(
         status,
-        rahmen(
-            title,
-            &format!("<p>{}</p>", crate::hilfe::html_escape(text)),
-        ),
+        rahmen(title, &format!("<p>{}</p>", crate::util::html_escape(text))),
     )
 }
 
@@ -536,7 +533,7 @@ async fn formular(
     };
     let rechte: String = gewuenscht
         .iter()
-        .map(|s| format!("<li>{}</li>", crate::hilfe::html_escape(scope_text(s))))
+        .map(|s| format!("<li>{}</li>", crate::util::html_escape(scope_text(s))))
         .collect();
     let verborgen: String = [
         "response_type",
@@ -553,7 +550,7 @@ async fn formular(
         p.get(*k).map(|v| {
             format!(
                 "<input type=\"hidden\" name=\"{k}\" value=\"{}\">",
-                crate::hilfe::html_escape(v)
+                crate::util::html_escape(v)
             )
         })
     })
@@ -562,7 +559,7 @@ async fn formular(
         .map(|f| {
             format!(
                 "<div class=\"fehler\" role=\"alert\">{WARNUNG}<span>{}</span></div>",
-                crate::hilfe::html_escape(f)
+                crate::util::html_escape(f)
             )
         })
         .unwrap_or_default();
@@ -589,8 +586,8 @@ async fn formular(
              Ablehnen</button>\
              </form>\
              {skript}",
-            name = crate::hilfe::html_escape(&an.client.name),
-            absender = crate::hilfe::html_escape(&absender),
+            name = crate::util::html_escape(&an.client.name),
+            absender = crate::util::html_escape(&absender),
         ),
     )
 }
@@ -661,7 +658,7 @@ fn code_formular(verborgen: &str, vorgang: &str, app: bool) -> String {
          <form method=\"get\" action=\"/oauth/authorize\">{verborgen}\
          <button type=\"submit\" class=\"textlink\">Zurück zur Anmeldung</button>\
          </form>",
-        vorgang = crate::hilfe::html_escape(vorgang),
+        vorgang = crate::util::html_escape(vorgang),
     )
 }
 
@@ -1030,7 +1027,7 @@ pub(crate) async fn authorize_post(
             "INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, \
              resource, scope, family_id, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(crate::hilfe::sha256_hex(code.as_bytes()))
+        .bind(crate::util::sha256_hex(code.as_bytes()))
         .bind(&an.client.id)
         .bind(uid)
         .bind(&an.redirect_uri)
@@ -1117,7 +1114,7 @@ async fn ausstellen(
             "INSERT INTO oauth_tokens (token_hash, kind, family_id, client_id, user_id, resource, scope, \
              created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(crate::hilfe::sha256_hex(t.as_bytes()))
+        .bind(crate::util::sha256_hex(t.as_bytes()))
         .bind(kind)
         .bind(family)
         .bind(client)
@@ -1188,7 +1185,7 @@ async fn code_tausch(a: &App, p: &HashMap<String, String>, now: DateTime<Utc>) -
     let get = |k: &str| p.get(k).map(String::as_str).unwrap_or_default();
     let store = &a.o.store;
     let pool = store.pool();
-    let h = crate::hilfe::sha256_hex(get("code").as_bytes());
+    let h = crate::util::sha256_hex(get("code").as_bytes());
     let Some(row) = sqlx::query(
         "SELECT client_id, user_id, redirect_uri, code_challenge, resource, scope, family_id, \
          expires_at, used_at FROM oauth_codes WHERE code_hash = ?",
@@ -1256,7 +1253,7 @@ async fn erneuern(
 ) -> TokenErgebnis {
     let store = &a.o.store;
     let pool = store.pool();
-    let h = crate::hilfe::sha256_hex(token.as_bytes());
+    let h = crate::util::sha256_hex(token.as_bytes());
     let Some(row) = sqlx::query(
         "SELECT family_id, client_id, user_id, scope, expires_at, used_at, revoked_at \
          FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh'",
@@ -1330,7 +1327,7 @@ pub(crate) async fn revoke(State(a): St, body: Bytes) -> Response {
     let client = p.get("client_id").map(String::as_str).unwrap_or_default();
     let now = (a.o.clock)();
     let row = sqlx::query("SELECT family_id, client_id FROM oauth_tokens WHERE token_hash = ?")
-        .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+        .bind(crate::util::sha256_hex(token.as_bytes()))
         .fetch_optional(a.o.store.pool())
         .await;
     match row {
@@ -1394,7 +1391,7 @@ async fn pruefe_token(
         "SELECT user_id, scope, resource, expires_at FROM oauth_tokens \
          WHERE token_hash = ? AND kind = 'access' AND revoked_at IS NULL",
     )
-    .bind(crate::hilfe::sha256_hex(t.as_bytes()))
+    .bind(crate::util::sha256_hex(t.as_bytes()))
     .fetch_optional(a.o.store.pool())
     .await?;
     let Some(row) = row else {

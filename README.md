@@ -213,7 +213,7 @@ darf die Leser-IP bestimmen. Ein ungültiger Eintrag wird beim Speichern abgeleh
 Damit die Adresse des Newsletter-Systems verborgen bleibt, nimmt der Server der Website das Formular entgegen
 und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /api/website/subscribe` weiter:
 
-- **Schlüssel:** Jede Anfrage ist mit dem Schlüssel des Kunden signiert (Schlüsseldatei unter „Einstellungen“, „Adresse in E-Mails“) (HMAC-SHA256 über Zeit und Inhalt,
+- **Schlüssel:** Jede Anfrage ist mit dem Schlüssel des Kunden signiert (Schlüsseldatei unter „Domains & Website“, „Adresse in E-Mails“) (HMAC-SHA256 über Zeit und Inhalt,
   Kopfzeilen `X-Newsletter-Time` und `X-Newsletter-Signature`, höchstens 5 Minuten Abweichung). Ohne gültige
   Signatur: `401`, es passiert nichts. Ohne Schlüssel ist der Weg aus (`404`).
 - **Leser-IP:** Die Bibliothek schickt die IP des Lesers als `reader_ip` mit (aus `REMOTE_ADDR`, hinter eigenen

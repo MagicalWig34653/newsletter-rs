@@ -9,6 +9,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und
   tippen. Die Textfassung zieht mit, Gestaltung und Knöpfe bleiben.
 
+### Domains & Website
+- Neuer Menüpunkt „Domains & Website“: Hier stehen „Adresse in E-Mails“ und „Anmeldung über die eigene Website“.
+  Beides ist aus „Einstellungen“ → „Anmeldung“ umgezogen; dort bleibt ein Satz mit Link. Sichtbar für Personen, die
+  den Newsletter verwalten.
+- Assistent: Die Adresse in E-Mails ändert jetzt das Werkzeug `link_address_set`; `newsletter_settings_save` nimmt
+  `link_mode`, `link_host` und `link_url` nicht mehr an und sagt das.
+
 ## [0.29.0] – 2026-12-24
 
 ### Hinweis-Kasten und Meldungen der Anmeldeseite

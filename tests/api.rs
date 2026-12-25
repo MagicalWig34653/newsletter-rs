@@ -76,33 +76,33 @@ async fn env_opts(
         .as_ref()
         .map_or_else(String::new, |z| z.turnstile_url.clone());
     if let Some(z) = &website {
-        newsletter::mandanten::angaben_setzen(
+        newsletter::customer::save_settings(
             &st,
-            &newsletter::mandanten::Angaben {
+            &newsletter::customer::CustomerSettings {
                 website_schluessel: Some(z.key.clone()),
                 ..Default::default()
             },
-            &newsletter::schluessel::test_schluessel(),
+            &newsletter::encryption::test_key(),
             None,
             Utc::now(),
         )
         .await
         .unwrap();
         sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = 1")
-            .bind(newsletter::schluessel::test_schluessel().verschluesseln(&z.turnstile_secret))
+            .bind(newsletter::encryption::test_key().encrypt(&z.turnstile_secret))
             .execute(st.pool())
             .await
             .unwrap();
     }
     // Die Texte stehen seit der .env-Bereinigung in den Angaben des Kunden (Verwaltung), nicht in der Umgebung.
     let installation = Installation::neu(false, vec![], TrustedProxies::parse(proxies).unwrap());
-    newsletter::mandanten::angaben_setzen(
+    newsletter::customer::save_settings(
         &st,
-        &newsletter::mandanten::Angaben {
+        &newsletter::customer::CustomerSettings {
             thema: Some(texts.topic.clone()),
             ..Default::default()
         },
-        &newsletter::schluessel::test_schluessel(),
+        &newsletter::encryption::test_key(),
         None,
         Utc::now(),
     )
@@ -1572,7 +1572,7 @@ async fn signup_from(e: &Env, ip: &str, email: &str, customer: &str) -> Resp {
 }
 
 async fn second_customer(e: &Env) {
-    newsletter::mandanten::anlegen(&e.st, "Zweitkunde", None, e.now())
+    newsletter::customer::create(&e.st, "Zweitkunde", None, e.now())
         .await
         .unwrap();
 }

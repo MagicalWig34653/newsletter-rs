@@ -1,11 +1,11 @@
 //! HTTP: JSON-API für die Oberfläche, Auslieferung der Oberfläche, Ein-Klick-Abmeldung und Healthcheck.
 
 use crate::abos::Newsletter;
+use crate::customer::{self, Customer};
 use crate::link_address::CustomerHost;
 use crate::links;
 use crate::mailer::{self, Mailer};
 use crate::mailserver::Mailserver;
-use crate::mandanten::{self, Mandant};
 use crate::signup_guard::{Module, Verdict, Way};
 use crate::store::{SignupInput, Store, StoreError};
 use crate::ways::BotProtection;
@@ -33,7 +33,7 @@ pub struct Options {
     pub mailer: Arc<dyn Mailer>,
     pub public_url: String,
     /// Schlüssel der Mailserver-Passwörter (Verwaltung: Lesbarkeit prüfen, Passwort speichern).
-    pub schluessel: crate::schluessel::Schluessel,
+    pub schluessel: crate::encryption::EncryptionKey,
     /// Einstellungen der Installation aus der Datenbank: Assistenten-Zugang, Foto-Quellen, Proxys (ohne Neustart).
     pub installation: Arc<crate::installation::Installation>,
     /// Anmeldungen je IP und Minute.
@@ -216,9 +216,9 @@ pub(crate) struct App {
     pub(crate) adressen: crate::oauth::Adressen,
     limiter: Mutex<HashMap<String, (DateTime<Utc>, u32)>>,
     /// Sperren nach gescheiterten Anmeldungen.
-    pub(crate) sperren: crate::sperre::Sperren,
-    /// Erledigte Mail-Aktionen der Verwaltung gegen doppelte Klicks (siehe `mailfrage`).
-    pub(crate) mail_klicks: crate::mailfrage::Klicks,
+    pub(crate) lockouts: crate::lockout::Lockouts,
+    /// Finished mail actions of the administration, against double clicks (see `mail_prompt`).
+    pub(crate) mail_clicks: crate::mail_prompt::Clicks,
 }
 
 pub(crate) type St = State<Arc<App>>;
@@ -251,7 +251,7 @@ impl App {
         &self,
         host: &Option<Extension<CustomerHost>>,
         customer_key: &str,
-    ) -> Result<Mandant, Response> {
+    ) -> Result<Customer, Response> {
         match host {
             Some(Extension(c)) => self.kunde(c.kennung.as_deref().unwrap_or_default()).await,
             None => self.kunde(customer_key).await,
@@ -259,11 +259,15 @@ impl App {
     }
 
     /// Der Kunde zu einer Kennung aus Adresse oder Formular; leer: der erste. Unbekannt: 404.
-    pub(crate) async fn kunde(&self, kennung: &str) -> Result<Mandant, Response> {
+    pub(crate) async fn kunde(&self, kennung: &str) -> Result<Customer, Response> {
         let gefunden = if kennung.is_empty() {
-            self.o.store.fuer(crate::mailserver::MANDANT).kunde().await
+            self.o
+                .store
+                .fuer(crate::mailserver::MANDANT)
+                .customer()
+                .await
         } else {
-            mandanten::je_kennung(&self.o.store, kennung).await
+            customer::by_key(&self.o.store, kennung).await
         };
         gefunden.map_err(|e| match e {
             StoreError::NotFound => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
@@ -284,8 +288,8 @@ pub fn router(o: Options) -> Router {
         origin,
         outbox,
         limiter: Mutex::new(HashMap::new()),
-        sperren: Default::default(),
-        mail_klicks: Default::default(),
+        lockouts: Default::default(),
+        mail_clicks: Default::default(),
     });
     // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /unsubscribe (RFC 8058).
     let api_routes = Router::new()
@@ -689,7 +693,7 @@ async fn first_signup_spa(state: St, uri: axum::http::Uri) -> Response {
 /// signup page is public, every other page is reached by a personal link and stays neutral.
 async fn page_with_preview(
     a: &App,
-    m: &Mandant,
+    m: &Customer,
     path: &str,
     adapt: impl FnOnce(std::borrow::Cow<'_, str>) -> String,
 ) -> Response {
@@ -794,13 +798,13 @@ pub(crate) async fn deleted_link(a: &App, key: &str, uri: &axum::http::Uri) -> O
         .unwrap_or_default();
     let owner = async {
         match crate::link_address::token_customer(&a.o.store, &token).await? {
-            Some(id) => a.o.store.fuer(id).kunde().await.map(Some),
+            Some(id) => a.o.store.fuer(id).customer().await.map(Some),
             None => Ok(None),
         }
     };
     Some(match owner.await {
         Ok(Some(m)) => {
-            Redirect::to(&format!("{}{page}?{query}", m.basis(&a.o.public_url))).into_response()
+            Redirect::to(&format!("{}{page}?{query}", m.base_url(&a.o.public_url))).into_response()
         }
         Ok(None) => gone_page(),
         Err(e) => failure("Read customer of link", e),
@@ -959,7 +963,7 @@ async fn kunden_thema_css(State(a): St, Path(kennung): Path<String>) -> Response
 
 async fn farbe_css(a: &App, kennung: &str) -> Response {
     let css = match a.kunde(kennung).await {
-        Ok(m) => crate::theme::reader_css(m.farbe(), m.font.as_deref()),
+        Ok(m) => crate::theme::reader_css(m.color(), m.font.as_deref()),
         Err(r) => return r,
     };
     let mut r = css.into_response();
@@ -999,10 +1003,10 @@ async fn settings(
         return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
     }
     let shown = page_newsletter(&offen, seite);
-    let thema = shown.map_or_else(|| m.texte(), |n| n.texte(&m)).topic;
+    let thema = shown.map_or_else(|| m.texts(), |n| n.texte(&m)).topic;
     let mut v = json!({
         "absender": a.absender_name(m.id).await,
-        "akzentfarbe": m.farbe(),
+        "akzentfarbe": m.color(),
         "signup": signup_form(&a, &m, shown.copied()).await,
         "thema": thema,
         "datenschutz_url": m.datenschutz_url,
@@ -1071,7 +1075,7 @@ fn page_newsletter<'a>(
 /// The signup page of a newsletter as readers get it (card E2A85267).
 async fn signup_form(
     a: &App,
-    customer: &Mandant,
+    customer: &Customer,
     newsletter: Option<&Newsletter>,
 ) -> crate::signup_mails::SignupForm {
     let sender = a.absender_name(customer.id).await;
@@ -1090,7 +1094,7 @@ async fn signup_form(
 /// changed is refused: the record must say what the person saw.
 async fn page_wording(
     a: &App,
-    customer: &Mandant,
+    customer: &Customer,
     seen: Option<&str>,
 ) -> Result<Option<String>, Response> {
     let list =
@@ -1541,7 +1545,7 @@ async fn protection_solve(
 /// A confirmation page as the reader app shows it (card 336C5489); `newsletter` `None`: the customer's first.
 async fn reader_page(
     a: &App,
-    kunde: &Mandant,
+    kunde: &Customer,
     newsletter: Option<&Newsletter>,
     kind: crate::signup_mails::Kind,
 ) -> Value {
@@ -1557,7 +1561,7 @@ async fn reader_page(
 }
 
 /// The page "Bitte bestätigen" after a signup; for several newsletters at once the fixed text.
-async fn pending_page(a: &App, kunde: &Mandant, wahl: &[Newsletter]) -> Value {
+async fn pending_page(a: &App, kunde: &Customer, wahl: &[Newsletter]) -> Value {
     match wahl {
         [n] => reader_page(a, kunde, Some(n), crate::signup_mails::Kind::PagePending).await,
         _ => {
@@ -1578,7 +1582,7 @@ async fn pending_page(a: &App, kunde: &Mandant, wahl: &[Newsletter]) -> Value {
 /// Die Newsletter, für die angemeldet wird.
 async fn wahl(
     a: &App,
-    kunde: &Mandant,
+    kunde: &Customer,
     gewuenscht: Option<&[String]>,
 ) -> Result<Vec<Newsletter>, Response> {
     let liste =
@@ -1680,7 +1684,7 @@ async fn signup_immediate(a: &App, customer: u64) -> Result<bool, Response> {
 /// Stores a signup and sends the confirmation messages in the background.
 async fn store_signup(
     a: &App,
-    kunde: &Mandant,
+    kunde: &Customer,
     wahl: Vec<Newsletter>,
     input: SignupInput,
     sofort: bool,
@@ -1722,7 +1726,7 @@ async fn store_signup(
 /// shared by the signup page, the PHP library and forms without tag.
 async fn signup_and_mail(
     a: &App,
-    kunde: &Mandant,
+    kunde: &Customer,
     wahl: Vec<(Newsletter, String)>,
     input: SignupInput,
     immediate: bool,
@@ -1751,7 +1755,7 @@ async fn signup_and_mail(
                 n,
                 &ms.absender_name,
                 &stored,
-                &links::confirm_link(&kunde.confirm_basis(&a.o.public_url, form_base), &token),
+                &links::confirm_link(&kunde.confirm_base_url(&a.o.public_url, form_base), &token),
             )
             .await;
             let later = crate::confirmation_queue::Later {
@@ -1811,20 +1815,20 @@ async fn website_tor(
     uri: axum::http::Uri,
     headers: &HeaderMap,
     body: &Bytes,
-) -> Result<(Mandant, crate::website::Access, DateTime<Utc>), Response> {
+) -> Result<(Customer, crate::website::Access, DateTime<Utc>), Response> {
     // Jeder Kunde hat seinen eigenen Schlüssel: wessen Schlüssel zur Signatur passt, dem gehört die Anmeldung.
-    let kunden = match mandanten::liste(&a.o.store).await {
+    let kunden = match customer::list_all(&a.o.store).await {
         Ok(l) => l,
         Err(e) => return Err(failure("Website-Schlüssel lesen", e)),
     };
     let lesen = |wert: &Option<String>| {
         let wert = wert.as_deref()?;
         a.o.schluessel
-            .entschluesseln(wert)
+            .decrypt(wert)
             .map_err(|e| tracing::error!("Website-Zugang nicht lesbar: {e}"))
             .ok()
     };
-    let zugaenge: Vec<(Mandant, String)> = kunden
+    let zugaenge: Vec<(Customer, String)> = kunden
         .into_iter()
         .filter_map(|m| lesen(&m.website_schluessel).map(|k| (m, k)))
         .collect();
@@ -1898,7 +1902,7 @@ async fn torwache_check(
 #[allow(clippy::too_many_arguments)]
 async fn website_check(
     a: &App,
-    customer: &Mandant,
+    customer: &Customer,
     form: &str,
     z: crate::website::Access,
     answer: &str,
@@ -1946,7 +1950,7 @@ async fn website_check(
             z.turnstile_secret = way
                 .turnstile_secret_enc
                 .as_deref()
-                .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
+                .and_then(|value| a.o.schluessel.decrypt(value).ok())
                 .unwrap_or_default();
             turnstile_tor(a, customer.id, &z, answer, ip, disturbed, now).await
         }
@@ -2179,7 +2183,7 @@ async fn website_preregister(
 /// Stores an entry for a tag and sends the confirmation mail; shared by the PHP library and the opt-in ways.
 async fn store_interest(
     a: &App,
-    kunde: &Mandant,
+    kunde: &Customer,
     tag: &crate::tags::Tag,
     v: crate::tags::Vormerkung,
     form_base: Option<&str>,
@@ -2229,7 +2233,7 @@ async fn store_interest(
                     &ms.absender_name,
                     new_tag.then_some(tag.name.as_str()),
                     &contact,
-                    &kunde.basis(&a.o.public_url),
+                    &kunde.base_url(&a.o.public_url),
                 )
                 .await;
                 a.outbox.send("Info mail to a subscriber", ms, mail);
@@ -2302,7 +2306,7 @@ async fn way_signup_inner(
     let Ok(entry) = serde_json::from_slice::<WayBody>(body) else {
         return form_error(StatusCode::BAD_REQUEST, VORMERKEN_GESTOERT);
     };
-    let customers = match mandanten::liste(&a.o.store).await {
+    let customers = match customer::list_all(&a.o.store).await {
         Ok(customers) => customers,
         Err(error) => return failure("Read form customer", error),
     };
@@ -2357,7 +2361,7 @@ async fn website_form_signup(
             .was_form_customer(&request.form_id, customer.id, now)
             .await
         {
-            Ok(true) => match a.o.store.fuer(owner).kunde().await {
+            Ok(true) => match a.o.store.fuer(owner).customer().await {
                 Ok(current) => current,
                 Err(error) => return failure("Read opt-in form", error),
             },
@@ -2411,7 +2415,7 @@ fn consent_sentence(sent: &str) -> Option<String> {
 
 async fn submit_way(
     a: &App,
-    customer: &Mandant,
+    customer: &Customer,
     way: crate::ways::Way,
     entry: WayBody,
     ip: String,
@@ -2472,7 +2476,7 @@ async fn submit_way(
                 turnstile_secret: way
                     .turnstile_secret_enc
                     .as_deref()
-                    .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
+                    .and_then(|value| a.o.schluessel.decrypt(value).ok())
                     .unwrap_or_default(),
                 turnstile_url: a.o.turnstile_url.clone(),
             };
@@ -2707,7 +2711,7 @@ async fn unsubscribe_link(
                     n,
                     &ms.absender_name,
                     &c,
-                    &kunde.basis(&a.o.public_url),
+                    &kunde.base_url(&a.o.public_url),
                     &abos,
                 )
                 .await;
@@ -2847,7 +2851,7 @@ async fn confirmed_page(
     let kunde =
         a.o.store
             .fuer(c.mandant_id)
-            .kunde()
+            .customer()
             .await
             .map_err(|e| failure("read newsletter", e))?;
     let n = match id {
@@ -2875,7 +2879,7 @@ async fn welcome(
     c: &crate::store::Contact,
     id: Option<u64>,
 ) -> Result<(Option<String>, String), Response> {
-    let kunde = match a.o.store.fuer(c.mandant_id).kunde().await {
+    let kunde = match a.o.store.fuer(c.mandant_id).customer().await {
         Ok(m) => m,
         Err(e) => return Err(failure("read newsletter", e)),
     };
@@ -2889,7 +2893,7 @@ async fn welcome(
     };
     let thema = nl
         .as_ref()
-        .map_or_else(|| kunde.texte(), |n| n.texte(&kunde))
+        .map_or_else(|| kunde.texts(), |n| n.texte(&kunde))
         .topic;
     let liste = nl.as_ref().and_then(Newsletter::liste);
     // Without a newsletter (a changed address) the standard newsletter's welcome mail applies.
@@ -2913,7 +2917,7 @@ async fn welcome(
             &ms.absender_name,
             &thema,
             c,
-            &kunde.basis(&a.o.public_url),
+            &kunde.base_url(&a.o.public_url),
         )
         .await
         else {
@@ -3073,7 +3077,7 @@ async fn unsubscribe(State(a): St, body: Bytes) -> Response {
         Ok(r) => r,
         Err(e) => return invalid_link("abmelden", e),
     };
-    let kunde = match a.o.store.fuer(r.contact.mandant_id).kunde().await {
+    let kunde = match a.o.store.fuer(r.contact.mandant_id).customer().await {
         Ok(k) => k,
         Err(e) => return failure("read newsletter", e),
     };
@@ -3200,7 +3204,7 @@ async fn one_click(
             let text = match benannt(&a, r.newsletter).await {
                 Ok(Some(n)) => format!(
                     "Von „{}“ bekommen Sie keine E-Mails mehr.",
-                    crate::hilfe::html_escape(&n.name)
+                    crate::util::html_escape(&n.name)
                 ),
                 Ok(None) => "Sie erhalten ab jetzt keinen Newsletter mehr von uns.".into(),
                 Err(e) => {
@@ -3246,7 +3250,7 @@ async fn one_click(
 pub(crate) async fn sender_name(store: &Store, mandant: u64) -> String {
     match store.mailserver_standard(mandant).await {
         Ok(Some(m)) => m.absender_name,
-        Ok(None) => match store.fuer(mandant).kunde().await {
+        Ok(None) => match store.fuer(mandant).customer().await {
             Ok(m) if m.kennung.is_some() => m.name,
             _ => String::new(),
         },
