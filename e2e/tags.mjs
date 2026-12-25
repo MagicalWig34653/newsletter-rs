@@ -968,7 +968,7 @@ assert.deepEqual(
   ['form-name', 'form-address', 'form-integration'],
 );
 const address = editor.getByLabel('Adresse für Bestätigungen');
-assert.deepEqual((await address.locator('option').allInnerTexts()).slice(1), ['Eigene Domain (DNS)', 'Über Ihre Website (SDK)']);
+assert.deepEqual((await address.locator('option').allInnerTexts()).slice(1), ['Eigene Domain (DNS)', 'Über Ihre Website']);
 await address.selectOption('website');
 const page = editor.getByLabel('Seite auf Ihrer Website', { exact: true });
 await page.fill('https://www.example.test/seite');
@@ -998,7 +998,7 @@ await addressCard.getByLabel('Eigene Domain', { exact: true }).fill('192.0.2.1')
 await addressCard.getByRole('button', { name: 'Prüfen und speichern' }).click();
 await afterConfirmation(addressCard.locator('#link-host-fehler'));
 assert.equal(await addressCard.locator('#link-host').getAttribute('aria-invalid'), 'true');
-await addressCard.getByRole('radio', { name: /^Über Ihre Website \(SDK\)/ }).check();
+await addressCard.getByRole('radio', { name: /^Über Ihre Website/ }).check();
 await addressCard.getByLabel('Seite auf Ihrer Website', { exact: true }).fill('https://www.example.test/seite');
 await addressCard.getByRole('button', { name: 'Prüfen und speichern' }).click();
 await afterConfirmation(addressCard.locator('#link-page-fehler'));

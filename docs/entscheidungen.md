@@ -4090,6 +4090,29 @@ Secrets:
 - Abweichung VORLAGE-SECRET[settings_key_previous]: heißt hier `<STACK>_encryption_key_old` und ist nur während eines Schlüsselwechsels da.
 - Abweichung VORLAGE-SECRET[settings_key]: heißt hier `<STACK>_encryption_key`.
 
+## 2026-12-22 – Schreiben und Versenden vereinfachen: erst Vorschlag, dann Bau (Karte BB05585F)
+
+- **Entscheidung:** Für Übersicht, Entwurf und Versand gibt es zunächst nur Zählung, Tabelle und Entwurfsbilder
+  (`docs/konzept/write-send-simplify.md`). Gebaut wird erst nach Linos Ja; keine Funktion entfällt. **Grund:** Auftrag
+  zur Karte und „Erst das Bild, dann der Bau“ (Lino 22.12.). Der Vorschlag ist noch nicht angenommen.
+
+## 2026-12-25 – Vorschlag Schreiben und Versenden nach der Zweitprüfung (Karte BB05585F)
+
+- **Entscheidung (nur Vorschlag, nicht gebaut):** Bei angefangenem Entwurf ist „Weiterschreiben“ der Hauptknopf der
+  Übersicht. Am Handy steht nach der Test-Mail der Versand-Block mit dem Code über der Mail, ohne feste Leiste.
+  **Grund:** Die wahrscheinlichste Aktion ist hervorgehoben; eine feste Leiste mit Code und Zeitwahl verdeckte bis zu
+  237 px der Seite.
+- **Entscheidung (nach der Abnahme):** Ohne Recht bleibt sichtbar, was man ansehen darf; nur die Knöpfe fehlen.
+  „Anhalten“ bleibt ein Nebenknopf. Das Verb heißt überall „senden“, „zugestellt“ meint weiter das Ankommen. Am
+  Rechner steht die Spalte mittig (höchstens 880 px). **Grund:** Sichtbarkeit nicht ungefragt beschneiden; die
+  unübliche Aktion nicht hervorheben.
+
+## 2026-12-25 – Vorschlag Schreiben und Versenden angenommen (Karte BB05585F)
+
+- **Entscheidung:** Lino hat Schritt 1 angenommen (Review B16BEA0E, Stand f34feede). Der Vorschlag in
+  `docs/konzept/write-send-simplify.md` ist die Vorlage für den Umbau; in der App ist noch nichts geändert.
+  **Grund:** Abnahme durch Lino; ersetzt den Hinweis „noch nicht angenommen“ vom 22.12.
+
 ## 2026-12-25 – Assistent: Antwort beim Abmelden und fehlender Grund (Karte 31BF1392)
 
 - **Entscheidung:** `tag_setzen` antwortet nach dem Abmelden mit einem Satz aus Adresse, Newsletter und Folge; bei
@@ -4098,3 +4121,11 @@ Secrets:
 - **Entscheidung:** Fehlt beim Entfernen des Newsletters der Grund, hört das, wer abmelden **oder** ändern darf; wer
   keins von beidem darf, bekommt weiter die Rechte-Meldung. **Grund:** Ohne Grund steht noch nicht fest, welches Recht
   nötig ist. Die Rechte zum Entfernen selbst ändern sich nicht (Entscheidung vom 24.12.).
+
+## 2026-12-25 – PR 369 wartet auf die Veröffentlichung von 1.0.0 (Karte 3D2D4F65)
+
+- **Entscheidung:** PR 369 wird noch nicht gemergt; `main` ist eingearbeitet, damit er bereitliegt. **Grund:** Der Zweig
+  baut auf dem unveröffentlichten 1.0.0 (Entwurfs-PR 362) auf; ein Merge brächte es nach `main` und als `latest`-Abbild
+  heraus. So steht es auch im angenommenen Review C7E66ABB.
+- **Entscheidung:** Beim Menü gilt der Schatten aus `main` für „es geht weiter“, in den Farben der neuen Leiste; die
+  dünne Linie aus 1.0.0 entfällt. **Grund:** Eine Anzeige statt zweier; `main` ist der jüngere Stand.

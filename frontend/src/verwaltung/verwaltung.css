@@ -252,11 +252,14 @@
   left: 12px;
   border-radius: 20px;
 }
-/* More entries below: a thin line at the end of the menu. The first layer moves with the entries and covers it at the end. */
-.app-sidebar nav {
+/* A shadow at the top or bottom edge says that the menu goes on there; at its ends the covering layers hide it. */
+.app-sidebar .scroll-hint {
+  --hint: color-mix(in oklab, var(--ink) 16%, transparent);
   background:
-    linear-gradient(transparent, var(--bar) 60%) bottom / 100% 44px no-repeat local,
-    linear-gradient(var(--field-line) 0 0) bottom / 100% 1px no-repeat scroll;
+    linear-gradient(var(--bar) 40%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--bar) 60%) bottom / 100% 28px no-repeat local,
+    linear-gradient(var(--hint), transparent) top / 100% 12px no-repeat scroll,
+    linear-gradient(transparent, var(--hint)) bottom / 100% 12px no-repeat scroll;
 }
 [data-slot='dialog-content'] {
   background: var(--paper);

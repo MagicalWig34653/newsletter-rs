@@ -23,6 +23,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   den Newsletter verwalten.
 - Assistent: Die Adresse in E-Mails ändert jetzt das Werkzeug `link_address_set`; `newsletter_settings_save` nimmt
   `link_mode`, `link_host` und `link_url` nicht mehr an und sagt das.
+- Das Menü zeigt die markierte Seite auch in kleinen Fenstern, und ein Schatten zeigt, dass es weitergeht.
 
 ## [1.0.0] – noch nicht veröffentlicht
 
