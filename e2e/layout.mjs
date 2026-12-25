@@ -434,7 +434,18 @@ if (RELEASE_IMAGES) {
   await studio.setContent('<body style="margin:0;height:100vh;display:grid;place-items:center;background:#0054a3;font:700 88px -apple-system,sans-serif;color:#fff">Beispielpraxis</body>');
   const wideLogo = (await post('media', { filename: 'logo-breit.png', data: (await studio.screenshot()).toString('base64') })).id;
   await studio.close();
-  await post('branding', { name: '', color: '', logo_media_id: wideLogo });
+  // Saved through the page: a change for the whole installation asks for the passkey (the signed-in page holds it).
+  await p.setViewportSize(SIZES[0]);
+  await p.goto(`${BASE}/admin/settings/admin-appearance`);
+  await settle();
+  await p.getByRole('button', { name: 'Bild wählen' }).first().click();
+  await p.getByRole('dialog').getByRole('button', { name: /logo-breit/ }).click();
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+  const saved = p.getByText('Gespeichert.', { exact: true });
+  const confirm = p.getByRole('dialog').getByRole('button', { name: /Passkey/ });
+  await saved.or(confirm).first().waitFor();
+  if (await confirm.isVisible()) await confirm.click();
+  await saved.waitFor();
   for (const [device, options] of Object.entries(DEVICES)) {
     for (const [signedIn, name] of [[true, 'menu-wide-logo'], [false, 'sign-in-wide-logo']]) {
       const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, ...(signedIn ? { storageState: login } : {}) });
