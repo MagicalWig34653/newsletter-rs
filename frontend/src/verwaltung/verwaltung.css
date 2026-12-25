@@ -170,6 +170,8 @@
 
 /* Hülle: Seitenleiste, Kopfleiste, Schublade auf schmalen Anzeigen. */
 .app-sidebar {
+  /* What the translucent sidebar looks like, for the layers that hide the scroll shadow. */
+  --surface: color-mix(in srgb, var(--sidebar) 88%, var(--background));
   background: color-mix(in srgb, var(--sidebar) 88%, transparent);
   -webkit-backdrop-filter: blur(22px) saturate(1.15);
   backdrop-filter: blur(22px) saturate(1.15);
@@ -178,8 +180,8 @@
 .app-sidebar .scroll-hint {
   --hint: color-mix(in oklab, var(--foreground) 16%, transparent);
   background:
-    linear-gradient(var(--sidebar) 40%, transparent) top / 100% 28px no-repeat local,
-    linear-gradient(transparent, var(--sidebar) 60%) bottom / 100% 28px no-repeat local,
+    linear-gradient(var(--surface) 40%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--surface) 60%) bottom / 100% 28px no-repeat local,
     linear-gradient(var(--hint), transparent) top / 100% 12px no-repeat scroll,
     linear-gradient(transparent, var(--hint)) bottom / 100% 12px no-repeat scroll;
 }
@@ -193,6 +195,7 @@
 }
 @media (max-width: 1023px) {
   .app-sidebar {
+    --surface: var(--sidebar);
     background: var(--sidebar);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -594,6 +597,7 @@ html[data-slide='back']::view-transition-new(page) {
     backdrop-filter: none !important;
   }
   .app-sidebar {
+    --surface: var(--sidebar);
     background: var(--sidebar) !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;

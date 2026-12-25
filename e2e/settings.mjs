@@ -42,9 +42,9 @@ const unsaved = () => p.getByText('Ungespeicherte Änderungen');
 const saved = () => p.getByText('Gespeichert.', { exact: true });
 
 /** The current page in light and dark, desktop and phone; also checks that nothing scrolls sideways and that what the
-    caption speaks of (`shows`) is on the screen at every width. */
-async function images(name, check, page = p, shows = null) {
-  for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
+    caption speaks of (`shows`) is on the screen at every width. `desktop` is the size of the desktop picture. */
+async function images(name, check, page = p, shows = null, desktop = DESKTOP) {
+  for (const [device, viewport] of [['desktop', desktop], ['tablet', TABLET], ['phone', PHONE]]) {
     await page.setViewportSize(viewport);
     await page.waitForTimeout(400);
     if (shows) assert.ok(await shows.isVisible(), `${name} on ${device}: the picture does not show what its caption says`);
@@ -387,22 +387,25 @@ await p.reload();
 await way(/^Adresse des Newsletter-Systems/).waitFor();
 await entryInView('at 1280x800');
 await images('domains', (device) => `${device === 'desktop' ? 'Links ist „Domains & Website“ markiert. ' : ''}Oben die Adresse in E-Mails, darunter die Anbindung der Website.`);
-// Tablet and phone: the entry in the opened menu.
-for (const [device, viewport] of [['tablet', TABLET], ['phone', PHONE]]) {
-  await p.setViewportSize(viewport);
-  await button('Navigation öffnen').click();
-  await entryInView(`in the opened menu on the ${device}`);
-  await p.waitForTimeout(400);
-  if (IMAGES) {
-    for (const mode of ['light', 'dark']) {
-      await setScreenshotColorScheme(p, mode);
-      await foto(p, `${IMAGES}/domains-menu-${device}-${mode}.png`, { handy: device === 'phone', caption: 'Hier prüfen: Im geöffneten Menü steht „Domains & Website“ und ist markiert.' });
+// Tablet and phone: the opened menu, with what `shows` checks on it.
+async function menuImages(name, check, shows, sizes = [['tablet', TABLET], ['phone', PHONE]]) {
+  for (const [device, viewport] of sizes) {
+    await p.setViewportSize(viewport);
+    await button('Navigation öffnen').click();
+    await shows(`in the opened menu on the ${device}`);
+    await p.waitForTimeout(400);
+    if (IMAGES) {
+      for (const mode of ['light', 'dark']) {
+        await setScreenshotColorScheme(p, mode);
+        await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { handy: device === 'phone', caption: `Hier prüfen: ${check}` });
+      }
+      await p.emulateMedia({ colorScheme: 'light' });
     }
-    await p.emulateMedia({ colorScheme: 'light' });
+    await p.keyboard.press('Escape');
   }
-  await p.keyboard.press('Escape');
+  await p.setViewportSize(DESKTOP);
 }
-await p.setViewportSize(DESKTOP);
+await menuImages('domains-menu', 'Im geöffneten Menü steht „Domains & Website“ und ist markiert.', entryInView);
 await way(/^Eigene Domain \(DNS\)/).check();
 await addressCard().getByLabel('Eigene Domain', { exact: true }).fill('192.0.2.1');
 await addressCard().getByRole('button', { name: 'Prüfen und speichern' }).click();
@@ -479,7 +482,31 @@ await p.goto(`${BASE}/admin/domains-and-website`);
 await p.getByText('Für diese Seite fehlt Ihnen die Berechtigung.', { exact: false }).waitFor();
 assert.equal(await menuEntry().count(), 0, 'menu entry without the right (mail servers alone have no card yet)');
 assert.equal(await addressCard().count(), 0);
-await images('domains-no-right', 'Ohne das Recht: kein Menüpunkt und keine Karten, nur der Hinweis.');
+// A picture can only show that the entry is missing if the whole menu is on it.
+const wholeMenu = async (when) =>
+  assert.ok(await p.locator('#leiste nav').evaluate((n) => n.scrollHeight <= n.clientHeight + 1), `menu cut off ${when}`);
+const tall = (viewport) => ({ width: viewport.width, height: 1200 });
+await p.setViewportSize(tall(DESKTOP));
+await wholeMenu('on the desktop');
+// Without anything to scroll, the covers of the scroll shadow must not be seen: same colour as the bare sidebar.
+const shot = (await p.screenshot()).toString('base64');
+for (const mode of ['top', 'bottom']) {
+  const [cover, bare] = await p.evaluate(async ([data, edge]) => {
+    // Decoded by hand: the content security policy forbids fetching a data: URL.
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    context.drawImage(image, 0, 0);
+    const nav = document.querySelector('#leiste nav').getBoundingClientRect();
+    const y = edge === 'top' ? nav.top + 3 : nav.bottom - 4;
+    return [nav.right - 3, 3].map((x) => [...context.getImageData(x * devicePixelRatio, y * devicePixelRatio, 1, 1).data].join());
+  }, [shot, mode]);
+  assert.equal(cover, bare, `cover of the scroll shadow visible at the ${mode} of the menu`);
+}
+await images('domains-no-right', (device) => (device === 'desktop'
+  ? 'Ohne das Recht: Das Menü links ist ganz zu sehen und hat keinen Punkt „Domains & Website“; statt der Karten steht der Hinweis.'
+  : 'Ohne das Recht: keine Karten, nur der Hinweis.'), p, null, tall(DESKTOP));
+await menuImages('domains-no-right-menu', 'Das geöffnete Menü ist ganz zu sehen und hat keinen Punkt „Domains & Website“.', wholeMenu,
+  [['tablet', tall(TABLET)], ['phone', tall(PHONE)]]);
 await p.goto(`${BASE}/admin/settings/signup`);
 await p.locator('#website').getByText('wer den Newsletter verwaltet', { exact: false }).waitFor();
 assert.equal(await p.locator('#website').getByRole('link').count(), 0, 'link to a page the person may not open');
