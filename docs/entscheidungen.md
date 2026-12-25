@@ -4022,8 +4022,8 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Der Hinweis „Die Links laufen über die Adresse dieses Systems“ auf „Medien“ steht unter den Bildern.
   **Grund:** Ob er nötig ist, weiß die Seite erst mit der Liste; darüber würde er alles nach unten schieben. Beim
   einzelnen Bild steht er weiterhin neben dem Link.
-- **Entscheidung:** Seiten, deren Kopf von den Daten abhängt (Versand, Absender, Empfänger, Medium, einzelne Mail an
-  Leser), zeigen beim Laden nur die Überschrift und Textbalken, keine Kästen. **Grund:** Wie hoch Betreff, Name und
+- **Entscheidung:** Seiten, deren Aufbau von den Daten abhängt (Entwurf, Versand, Absender, Empfänger, Medium, einzelne
+  Mail an Leser), zeigen beim Laden nur die Überschrift und Textbalken, keine Kästen. **Grund:** Wie hoch Betreff, Name und
   Hinweise werden, ist vorher nicht bekannt; ein gezeichneter Kasten stünde an anderer Stelle als der echte.
 - **Entscheidung:** „Beschreibung fehlt“ steht auf dem Medienbild statt darunter. **Grund:** Alle Kacheln sind gleich
   hoch wie ihr Platzhalter.
