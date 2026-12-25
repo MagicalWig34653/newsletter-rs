@@ -4026,3 +4026,11 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   Befund A: Die Doku nannte mehr, als die Bilder zeigten.
 - **Entscheidung:** Beim Aussuchen von Logo und Symbol der Verwaltung entfällt „Beschreibung fehlt“. **Grund:** Die
   Bildbeschreibung spielt dort keine Rolle (Abnahme f-46645ce2, Befund B).
+
+## 2026-12-25 – 1.0.0 wird veröffentlicht (Karte 43D0909A)
+
+- **Entscheidung (Lino, Review 43DB31B4):** 1.0.0 geht hinaus, ohne Entwurfs-Hinweis, mit Datum vom 25.12. Der
+  Release-Text bei GitHub ist `docs/releases/1.0.0.md`; die Bilder verlinkt er über den Tag `v1.0.0`.
+  **Grund:** Relative Bildpfade zeigt eine Release-Seite nicht.
+- **Entscheidung:** Spätere Arbeit an der Oberfläche (HIG-Korrekturen, PR 366; Statistik, PR 368) gehört nicht in
+  1.0.0. **Grund:** Abgenommen ist der Stand ohne sie.

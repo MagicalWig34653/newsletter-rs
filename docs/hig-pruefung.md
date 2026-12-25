@@ -71,8 +71,28 @@ Inhalt auf allen drei Größen, hell und dunkel, voll und mit Ladefehler; Vorlag
 Zweite Session, nicht die bauende. Stand: 1.0.0-Zweig; lokale Testdaten (`example.test`, Mailpit) in der CI.
 Je Seite Handy (390 × 844), Tablet (820 × 1180) und Rechner (1440 × 900), hell und dunkel, voll; dazu leer (vor den
 Testdaten), ladend und Ladefehler. Alle Prüfbilder stammen aus einem Lauf von `make release-images` (in der CI) auf dem ausgelieferten Code: jede Seite,
-die Dialoge und Reiter im Fenster des Geräts, das geöffnete Menü, leer, ladend und Ladefehler. Der Browsertest
+die Dialoge und Reiter im Fenster des Geräts, das geöffnete Menü, leer, ladend und Ladefehler, dazu Menü und Anmeldung
+mit einem breiten eigenen Logo (`menu-wide-logo-*`, `sign-in-wide-logo-*`). Der Browsertest
 `e2e/layout.mjs` misst zugleich Zielgrößen, Ladefehler und Dialogknöpfe.
+
+Ladefehler je Ansicht (Dateiname `failed-<Name>-<Gerät>-<Farbe>.png`):
+
+| Ansicht | Name |
+|---|---|
+| Übersicht; Diagramme; Versände vergleichen | `overview`, `overview-charts`, `compare-sends` |
+| Empfänger; Filter; Ein Empfänger; Tag setzen; Wieder anmelden | `recipients`, `filters`, `recipient`, `tag-assign`, `resubscribe` |
+| Tags; Formulare; Anderem Newsletter zuweisen | `tags`, `forms`, `assign` |
+| Entwürfe; Aus Vorlage; Neuer Entwurf; Entwurf | `drafts`, `pick-template`, `draft-new`, `draft` |
+| Im Entwurf: Vorschau, Spam-Einschätzung, Frühere Fassungen, Text ändern, In Bausteine umwandeln | `preview`, `spam-check`, `versions`, `text-edit`, `convert` |
+| Versände; Ein Versand; Vorlagen; Medien; Ein Bild; Bild wählen | `campaigns`, `campaign`, `templates`, `media`, `medium`, `pick-image` |
+| Mails an Leser: Liste, eine Mail, Vorschau | `reader-mails`, `reader-mail`, `reader-preview` |
+| Absender; Ein Absender; Mailserver | `senders`, `sender`, `mail-servers` |
+| Personen; Rollen; Eine Person; Protokoll | `people`, `roles`, `person`, `audit-log` |
+| Newsletter; Endgültig löschen; Server; Schutz vor Bots; Mein Konto | `newsletters`, `newsletter-remove`, `server`, `bot-protection`, `account` |
+| Einstellungen: Übersicht, Branding, Anmeldung, Versand, Kontakt, Zuweisen, Aussehen | `settings`, `settings-branding`, `settings-signup`, `settings-sending`, `settings-contact`, `settings-assign`, `admin-appearance` |
+| Vor der Anmeldung: Verwaltung nicht erreichbar, Einrichtungs-Link, Adress-Link | `session`, `setup`, `address` |
+
+„Import“ lädt beim Öffnen nichts und hat deshalb keinen Ladefehler.
 Nicht geprüft: Zustand „ohne Recht“, Warndialoge, Leserseiten, echte Geräte.
 
 ### Seiten
@@ -116,7 +136,8 @@ Nicht geprüft: Zustand „ohne Recht“, Warndialoge, Leserseiten, echte Gerät
 | Dialog „Absender anlegen“, „Absender bearbeiten“ | ja | ja | ja | ja | ohne Befund |
 | Dialog „Mailserver anlegen“, „Mailserver bearbeiten“ | ja | ja | ja | ja | ohne Befund |
 | Dialog „Person anlegen“ | ja | ja | ja | ja | ohne Befund |
-| Dialog „Bild wählen“ (Aussehen der Verwaltung) | ja | ja | ja | ja | ohne Befund |
+| Dialog „Bild wählen“ (Aussehen der Verwaltung) | ja | ja | ja | ja | rot „Beschreibung fehlt“ unter jedem Bild, obwohl es für die Wahl keine Rolle spielt: behoben |
+| Menü und Anmeldung mit breitem eigenem Logo | ja | ja | ja | ja | ohne Befund |
 | Schutz vor Bots: Reiter Formulare, Empfindlichkeit, Adressen | ja | ja | ja | ja | ohne Befund |
 | Versände vergleichen | ja | ja | ja | ja | am Handy unlesbare Tabelle mit denselben Zahlen: entfernt; Betreffzeilen brechen um |
 | Aussehen der Verwaltung: Ladefehler | ja | ja | ja | ja | Fehler verschluckt, leere Felder speicherbar: behoben |
