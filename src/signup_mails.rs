@@ -1468,7 +1468,7 @@ impl Store {
             Ok(None) => Some(default()),
             // The reader is waiting for the mail: rather the default than none.
             Err(e) => {
-                tracing::error!("Anmelde-Mail lesen: {e}");
+                tracing::error!("Read signup mail: {e}");
                 Some(default())
             }
         }
