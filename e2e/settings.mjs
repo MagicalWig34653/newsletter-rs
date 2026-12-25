@@ -457,7 +457,7 @@ await p.unroute(linkApi);
 await p.route(linkApi, (route) => route.fulfill({ status: 409, json: { fehler: 'stoerung' } }));
 await p.reload();
 await button('Erneut versuchen').waitFor();
-await p.getByText('Das hat nicht geklappt. Bitte später noch einmal versuchen.').waitFor();
+await p.getByText('Das konnte nicht geladen werden.').waitFor();
 await images('domains-failure', 'Lässt sich die Seite nicht laden, steht das da, mit „Erneut versuchen“.');
 await p.unroute(linkApi);
 
