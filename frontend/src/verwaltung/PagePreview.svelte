@@ -99,7 +99,8 @@
       if (!tall) heights.set(kind, height);
     };
     measure();
-    observer = new win.ResizeObserver(measure);
+    // A frame later: resizing the frame from within the notification would make the observer complain (WebKit).
+    observer = new win.ResizeObserver(() => requestAnimationFrame(measure));
     observer.observe(card ?? doc.documentElement);
     shown = true;
   }

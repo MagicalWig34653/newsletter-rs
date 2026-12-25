@@ -123,8 +123,7 @@
       <p class="m-0 text-xs text-muted-foreground" role="status">
         {breite === 'handy' ? 'So sieht die Mail auf einem Handy aus' : 'So sieht die Mail am Rechner aus'}, {Math.round(rahmenBreite)} Pixel breit{verkleinerung < 1 ? ', hier verkleinert' : rahmenBreite > flaecheBreite - 16 ? '. Seitlich wischen zeigt den Rest' : ''}.
       </p>
-      <div class="relative">
-      <div class="preview-frame overflow-x-auto rounded-lg border bg-muted/40 p-2" bind:clientWidth={flaecheBreite}>
+      <div class="preview-frame relative overflow-x-auto rounded-lg border bg-muted/40 p-2" bind:clientWidth={flaecheBreite}>
         <!-- Leere sandbox: keine Skripte, keine Formulare, kein Zugriff auf die Oberfläche. Weiß, weil Mails es meist erwarten. -->
         <iframe
           title="Vorschau der Mail (HTML)"
@@ -138,8 +137,7 @@
           bind:clientWidth={rahmenBreite}
           onload={() => (shown = true)}
         ></iframe>
-      </div>
-      {#if !shown}<FrameSkeleton text="Vorschau wird geladen …" />{/if}
+        {#if !shown}<FrameSkeleton text="Vorschau wird geladen …" />{/if}
       </div>
     {:else}
       <pre class="preview-text m-0 max-h-[34rem] overflow-auto xl:max-h-[max(20rem,calc(100vh-25rem))] rounded-lg border bg-background p-4 font-sans text-sm whitespace-pre-wrap break-words">{v.text}</pre>
