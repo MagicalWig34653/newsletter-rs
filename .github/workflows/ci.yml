@@ -8,7 +8,7 @@ permissions:
 jobs:
   shots:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     services:
       mariadb:
         image: mariadb:11
@@ -46,26 +46,20 @@ jobs:
       - run: cd frontend && npm ci --no-audit --no-fund && npm run build
       - run: npx -y playwright@1.65.1 install --with-deps chromium webkit
       - run: cargo build --features e2e
-      - name: Screenshots
-        continue-on-error: true
-        run: mkdir -p shots/errors && E2E_ONLY_PAGE_LOADING=1 JUMP_SHOTS="$PWD/shots" PAGE_LOADING_IMAGES="$PWD/shots/errors" scripts/e2e.sh
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: shots
-          path: shots
       - name: Red proof, grey button
+        if: always()
         run: |
           git checkout 2ee02550 -- frontend/src/verwaltung/seiten/Senders.svelte
-          git checkout 1958844a -- e2e/loading-jumps.mjs
           (cd frontend && npm run build)
-          ! E2E_ONLY_PAGE_LOADING=1 scripts/e2e.sh > red-button.log 2>&1
-          grep -B2 -A8 "grey while the list loads" red-button.log
+          docker run --rm --network host mariadb:11 mariadb -h127.0.0.1 -uroot -ptestpw -e "DROP DATABASE IF EXISTS browser_page_loading; CREATE DATABASE browser_page_loading; DROP DATABASE IF EXISTS browser_jumps; CREATE DATABASE browser_jumps"
+          if E2E_ONLY_PAGE_LOADING=1 scripts/e2e.sh > red.log 2>&1; then echo "NOT RED"; exit 1; fi
+          grep -B2 -A12 "grey while the list loads" red.log || { tail -60 red.log; exit 1; }
       - name: Red proof, mistyped addresses
         if: always()
         run: |
           git checkout HEAD -- frontend/src/verwaltung/seiten/Senders.svelte
           git show 3b15184d:e2e/loading-jumps.mjs > e2e/loading-jumps.mjs
           (cd frontend && npm run build)
-          ! E2E_ONLY_PAGE_LOADING=1 scripts/e2e.sh > red-address.log 2>&1
-          grep -B2 -A20 "shows an error instead of the page" red-address.log
+          docker run --rm --network host mariadb:11 mariadb -h127.0.0.1 -uroot -ptestpw -e "DROP DATABASE IF EXISTS browser_page_loading; CREATE DATABASE browser_page_loading; DROP DATABASE IF EXISTS browser_jumps; CREATE DATABASE browser_jumps"
+          if E2E_ONLY_PAGE_LOADING=1 scripts/e2e.sh > red.log 2>&1; then echo "NOT RED"; exit 1; fi
+          grep -B2 -A12 "shows an error instead of the page" red.log || { tail -60 red.log; exit 1; }
