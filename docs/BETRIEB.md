@@ -1,6 +1,6 @@
 # Betrieb
 
-Regelwerk: `docs/regelwerk-server-projekte.md` im Orchestrator. Schritt für Schritt (Erstinstallation, Smoke,
+Schritt für Schritt (Erstinstallation, Smoke,
 Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier stehen nur die Werte des Projekts.
 
 ## Voraussetzungen
@@ -48,7 +48,7 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 | DB-Passwort (Swarm) | verdeckte Eingabe in `setup.sh`. Legt das Skript den Benutzer selbst an, erzeugt es das Passwort | auf dem Datenbankserver ändern, dann `settings.sh --secret DB_PASSWORD` |
 | DB-Passwörter (Compose) | `setup.sh` erzeugt sie | `deploy/compose/settings.sh --rotate MARIADB_PASSWORD` |
 | Schlüssel der Mailserver-Passwörter | `setup.sh` erzeugt ihn | `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` |
-| Website-Schlüssel | die Verwaltung erzeugt die Schlüsseldatei („Einstellungen“, „Adresse in E-Mails“) | in der Verwaltung |
+| Website-Schlüssel | die Verwaltung erzeugt die Schlüsseldatei („Domains & Website“, „Adresse in E-Mails“) | in der Verwaltung |
 | Turnstile „Secret Key“ | kommt von Cloudflare (Turnstile → Widget) | in der Verwaltung am Formular (Seite „Formulare“) |
 | SMTP-Passwort | kommt vom Mailanbieter | in der Verwaltung unter „Mailserver“ |
 
@@ -66,6 +66,23 @@ Secrets sind unveränderlich: `settings.sh` legt ein neues an (`<STACK>_db_passw
 `.env` ein (`*_SECRET`) und zeigt den Wert nie; das alte bleibt liegen (`docker secret rm`, wenn nichts mehr darauf
 zurück soll). Bei neuen Datenbank-Angaben läuft zuerst der Migrationsjob; scheitert die Verbindung, bleibt die App wie
 sie ist.
+
+## Unterschiede zur Server-Vorlage
+
+Wer andere Server nach derselben Vorlage betreibt, sucht hier vergeblich nach einigen Dateien und Secrets:
+
+| Aus der Vorlage bekannt | Hier |
+|---|---|
+| Passwort für den Mailversand als Secret | in der Verwaltung unter „Mailserver“ |
+| Schlüssel für Claude als Secret | in der Verwaltung unter „Server“ (nur für die KI-Hilfe, freiwillig) |
+| Schlüssel für gespeicherte Einstellungen (`settings_key`) | `<STACK>_encryption_key`, Pflicht und schon in `stack.yaml`; beim Wechsel zusätzlich `<STACK>_encryption_key_old` (`stack.schluessel-alt.yaml`) |
+| Zusatz für einen festen Node (`stack.pinned.yaml`) | `stack.node.yaml` |
+| S3-Ablage | gibt es nicht: Bilder und Medien liegen in der Datenbank und damit in ihrer Sicherung |
+| GitHub-App, OpenAI, Push-Mitteilungen | gibt es nicht |
+
+Die Gründe je Punkt stehen im Quellrepo in
+[docs/entscheidungen.md](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/entscheidungen.md)
+(Eintrag „Abweichungen von der Server-Vorlage“).
 
 ## Abbild und Updates
 
@@ -131,7 +148,7 @@ docker config rm <STACK>_deployment-lock
 
 ## Adresse in E-Mails (Kunden-Unteradresse)
 
-Je Kunde stellt die Verwaltung unter **Einstellungen → Adresse in E-Mails** ein, über welche Adresse die Links in Mails
+Je Kunde stellt die Verwaltung unter **Domains & Website → Adresse in E-Mails** ein, über welche Adresse die Links in Mails
 an Leser laufen: wie bisher die Adresse des Systems oder eine eigene Unteradresse (`news.…`). Ein Formular kann
 für seinen Bestätigungslink eine eigene Unteradresse haben; Abmeldelinks laufen immer über die Adresse des Kunden.
 

@@ -430,7 +430,7 @@ impl App {
             .header("x-newsletter-zeit", time.to_string())
             .header(
                 "x-newsletter-signatur",
-                newsletter::website::signatur(key, time, body.as_bytes()),
+                newsletter::website::signature(key, time, body.as_bytes()),
             )
             .body(body)
             .send()
@@ -1198,6 +1198,59 @@ async fn cd_mcp_reads_and_sets_form_address() {
     assert!(d["link_page"].is_null() && d["link_host"].is_null(), "{d}");
 }
 
+/// The address in mails of a newsletter has one tool, `link_address_set` (card 5F17216F): the choice moved out of
+/// the settings in the administration and for the assistant alike, and works on the links in mails as before.
+#[tokio::test]
+async fn cd_mcp_link_address_set_changes_links_in_mails() {
+    let app = start_with(None, None, &[("NEWSLETTER_LINK_CHECK_LOCAL", "on")]).await;
+    let listen = app.base.trim_start_matches("http://").to_string();
+    let mut mcp = app.mcp(&[
+        ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ("NEWSLETTER_LISTEN", listen.as_str()),
+    ]);
+    let set = "link_address_set";
+
+    // The settings tool no longer changes the address and says where it went.
+    let (f, t, _) = mcp.werkzeug("newsletter_settings_save", json!({"link_mode": "system"}));
+    assert!(f && t.contains(set), "{t}");
+
+    // Only after the person's yes.
+    let mut args = json!({"mode": "subdomain", "host": PRAXIS_HOST});
+    let (f, t, d) = mcp.werkzeug(set, args.clone());
+    assert!(!f && d["changed"] == false, "{t}");
+    args["confirmation_code"] = d["confirmation_code"].clone();
+    let (f, t, d) = mcp.werkzeug(set, args);
+    assert!(!f && d["changed"] == true, "{t}");
+    assert_eq!(d["url"], format!("https://{PRAXIS_HOST}"), "{d}");
+
+    let member = unique("adresse");
+    let r = app
+        .post_json(
+            "/api/subscribe",
+            json!({"email": member, "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let id = app.mail_id(&member, "Bitte bestätigen Sie").await;
+    let l = link(&app.mail_text(&id).await, "/confirm");
+    assert!(l.starts_with(&format!("https://{PRAXIS_HOST}/")), "{l}");
+
+    // A failed check says why and changes nothing.
+    let mut bad = json!({"mode": "website", "url": "https://www.example.test/seite"});
+    let (_, _, d) = mcp.werkzeug(set, bad.clone());
+    bad["confirmation_code"] = d["confirmation_code"].clone();
+    let (f, t, _) = mcp.werkzeug(set, bad);
+    assert!(f && t.contains(".php"), "{t}");
+    let (f, t, d) = mcp.werkzeug("newsletter_settings", json!({}));
+    assert!(!f && d["link_mode"] == "subdomain", "{t} {d}");
+
+    let mut back = json!({"mode": "system"});
+    let (_, _, d) = mcp.werkzeug(set, back.clone());
+    back["confirmation_code"] = d["confirmation_code"].clone();
+    let (f, t, d) = mcp.werkzeug(set, back);
+    assert!(!f && d["changed"] == true, "{t}");
+}
+
 impl App {
     /// Signed call as a freshly downloaded page sends it: English header names.
     pub(crate) async fn website_call(&self, path: &str, key: &str, body: Value) -> (u16, Value) {
@@ -1210,7 +1263,7 @@ impl App {
             .header("x-newsletter-time", time.to_string())
             .header(
                 "x-newsletter-signature",
-                newsletter::website::signatur(key, time, body.as_bytes()),
+                newsletter::website::signature(key, time, body.as_bytes()),
             )
             .body(body)
             .send()

@@ -46,7 +46,7 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
     };
     match read.await {
         Ok(v) => ok(v),
-        Err(e) => failure("Absender lesen", e),
+        Err(e) => failure("Read sender", e),
     }
 }
 
@@ -65,7 +65,7 @@ pub(super) async fn detail(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> R
             a.o.store.sender_in_use(id).await.unwrap_or(0),
             None,
         )),
-        Err(e) => store_fehler("Absender lesen", e),
+        Err(e) => store_fehler("Read sender", e),
     }
 }
 
@@ -155,7 +155,7 @@ pub(super) async fn delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> R
         }
         // Still in use: a conflict, like a mail server that senders still use.
         Err(StoreError::State(t)) => fehler(StatusCode::CONFLICT, &t),
-        Err(e) => store_fehler("Absender löschen", e),
+        Err(e) => store_fehler("Delete sender", e),
     }
 }
 
@@ -207,7 +207,7 @@ pub(super) async fn check(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     let sender = match a.o.store.sender(id).await {
         Ok(x) => x,
-        Err(e) => return store_fehler("Absender lesen", e),
+        Err(e) => return store_fehler("Read sender", e),
     };
     match crate::senders::check_dns(
         &a.o.store,
@@ -224,7 +224,7 @@ pub(super) async fn check(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
                 json!({"domain": domain.domain, "records": domain.records, "status": now.status_json()}),
             )
         }
-        Err(e) => store_fehler("DNS prüfen", e),
+        Err(e) => store_fehler("Check DNS", e),
     }
 }
 
@@ -233,37 +233,37 @@ pub(super) async fn test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     let sender = match a.o.store.sender(id).await {
         Ok(x) => x,
-        Err(e) => return store_fehler("Absender lesen", e),
+        Err(e) => return store_fehler("Read sender", e),
     };
     let server = match a.o.store.installation_server(sender.mail_server_id).await {
         Ok(m) => crate::senders::outgoing(m, &sender),
-        Err(e) => return store_fehler("Mailserver lesen", e),
+        Err(e) => return store_fehler("Read mail server", e),
     };
     let recipient = s.benutzer.email.clone();
     let mail = crate::senders::probe_mail(&sender, &recipient);
-    let click = mail_frage!(
+    let click = mail_prompt!(
         a,
         s,
         h,
         "sender-test",
         format!("{id}:{}:{}", server.host, sender.address),
-        MailFrage {
-            was: "Test-Mail",
-            inhalt: "Eine Probe, ob die Unterschrift dieses Absenders gültig ankommt. Sie geht nur an Sie.".into(),
-            an: recipient.clone(),
-            betreff: mail.subject.clone(),
-            absender: MailFrage::absender_von(&server),
-            gueltig: None,
-            hinweis: None,
-            knopf: "Test-Mail senden",
+        MailPrompt {
+            kind: "Test-Mail",
+            content: "Eine Probe, ob die Unterschrift dieses Absenders gültig ankommt. Sie geht nur an Sie.".into(),
+            to: recipient.clone(),
+            subject: mail.subject.clone(),
+            sender: MailPrompt::sender_of(&server),
+            valid_for: None,
+            note: None,
+            button: "Test-Mail senden",
         }
     );
     if let Err(e) = a.o.ziel_pruefen(&server.host, server.port.into()).await {
-        return mailserver_fehler("Test-Mail", e);
+        return mailserver_fehler("Test mail", e);
     }
     match a.o.mailer.send(&server, mail).await {
         Ok(()) => {
-            click.fertig();
+            click.done();
             log(&a, &s, "sender.test", ("sender", Some(id)), "").await;
             ok(json!({"result": "sent", "to": recipient}))
         }
@@ -303,7 +303,7 @@ pub(super) async fn signature(
     let b: SignatureInput = koerper!(body);
     let sender = match a.o.store.sender(id).await {
         Ok(x) => x,
-        Err(e) => return store_fehler("Absender lesen", e),
+        Err(e) => return store_fehler("Read sender", e),
     };
     let verdict =
         crate::signature_check::check(a.o.installation.check_dns_server(), &sender, &b.mail).await;

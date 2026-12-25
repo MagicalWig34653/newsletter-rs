@@ -2,18 +2,18 @@
 
 use super::assign::message;
 use super::{Ergebnis, Server, nummer, text};
+use crate::customer::{self, CustomerSettings};
 use crate::customer_lifecycle as lifecycle;
 use crate::link_address::{self, AddressError, MODE_SUBDOMAIN, MODE_SYSTEM, MODE_WEBSITE};
 use crate::mailserver::MANDANT;
-use crate::mandanten::{self, Angaben};
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::StoreError;
 use crate::{benutzer, newsletter};
 use serde_json::{Value, json};
 
 /// Answer of a change that waits for the person's yes (same pattern as `person_edit`).
 pub(super) fn ask(changes: String, wish: &str, a: &Value) -> Option<Ergebnis> {
-    let code = crate::versand::code(&crate::hilfe::sha256_hex(wish.as_bytes()));
+    let code = crate::versand::code(&crate::util::sha256_hex(wish.as_bytes()));
     (a["confirmation_code"].as_str() != Some(code.as_str())).then(|| {
         Ok((
             format!(
@@ -34,9 +34,9 @@ fn address_problem(e: AddressError) -> String {
 
 impl Server {
     /// The newsletter by name or address key, also a deactivated one.
-    async fn newsletter_named(&self, wish: &str) -> Result<mandanten::Mandant, String> {
+    async fn newsletter_named(&self, wish: &str) -> Result<customer::Customer, String> {
         let wish = wish.trim().to_lowercase();
-        mandanten::liste(&self.store)
+        customer::list_all(&self.store)
             .await
             .map_err(message)?
             .into_iter()
@@ -49,7 +49,7 @@ impl Server {
         let name = text(a, "name")?;
         let address = a.get("address").and_then(Value::as_str);
         let id =
-            mandanten::anlegen_with_address(&self.store, name, address, user, chrono::Utc::now())
+            customer::create_with_address(&self.store, name, address, user, chrono::Utc::now())
                 .await
                 .map_err(|(_, e)| message(e))?;
         newsletter::abgleichen(&self.store).await.map_err(message)?;
@@ -186,10 +186,10 @@ impl Server {
                 .await
                 .map_err(|e| e.to_string())?,
             None => first
-                .kunde()
+                .customer()
                 .await
                 .map_err(message)?
-                .pruefadressen()
+                .test_addresses()
                 .into_iter()
                 .next()
                 .ok_or("Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).")?,
@@ -225,7 +225,7 @@ impl Server {
         self.only_superadmin(user).await?;
         let name = text(a, "name")?;
         let customer = self.newsletter_named(text(a, "newsletter")?).await?;
-        mandanten::umbenennen(
+        customer::rename(
             &self.store,
             customer.id,
             name,
@@ -242,7 +242,7 @@ impl Server {
     }
 
     async fn signup_url(&self, id: u64) -> Result<String, String> {
-        let m = self.store.fuer(id).kunde().await.map_err(message)?;
+        let m = self.store.fuer(id).customer().await.map_err(message)?;
         Ok(m.signup_url(&self.settings.public_url))
     }
 
@@ -251,7 +251,7 @@ impl Server {
         self.only_superadmin(user).await?;
         let address = text(a, "address")?;
         let customer = self.newsletter_named(text(a, "newsletter")?).await?;
-        mandanten::update(
+        customer::update(
             &self.store,
             customer.id,
             &customer.name,
@@ -273,14 +273,14 @@ impl Server {
     }
 
     pub(super) async fn newsletter_settings(&self) -> Ergebnis {
-        let k = self.store.kunde().await.map_err(message)?;
-        let texts = k.texte();
+        let k = self.store.customer().await.map_err(message)?;
+        let texts = k.texts();
         let confirmation_mail = newsletter::bestaetigungsmail(&self.store)
             .await
             .map_err(message)?;
         let settings = json!({
             "newsletter": k.name,
-            "accent_color": k.farbe(),
+            "accent_color": k.color(),
             "consent_version": newsletter::einwilligung_version(&self.store).await.map_err(message)?,
             "topic": texts.topic,
             "privacy_url": k.datenschutz_url,
@@ -335,8 +335,14 @@ impl Server {
                     .into(),
             );
         }
+        if ["link_mode", "link_host", "link_url"]
+            .iter()
+            .any(|f| !a[*f].is_null())
+        {
+            return Err("Die Adresse in E-Mails ändert link_address_set.".into());
+        }
         let field = |name: &str| a[name].as_str().map(str::to_string);
-        let input = Angaben {
+        let input = CustomerSettings {
             akzentfarbe: field("accent_color"),
             thema: field("topic"),
             datenschutz_url: field("privacy_url"),
@@ -370,17 +376,13 @@ impl Server {
             pruefadressen: field("test_addresses"),
             bestaetigungsmail: a["confirmation_mail"].as_bool(),
             signup_page: a["signup_page"].as_bool(),
-            ..Angaben::default()
+            ..CustomerSettings::default()
         }
-        .pruefen()?;
-        let mode = a["link_mode"].as_str();
+        .validate()?;
         // Where mails go and where their links point changes only after the person's yes.
         let sensitive: Vec<String> = [
             ("feedback_to", "Rückmeldungen an"),
             ("test_addresses", "Test-Mails an"),
-            ("link_mode", "Adresse in E-Mails, Weg"),
-            ("link_host", "Eigene Subdomain"),
-            ("link_url", "Seite auf der Website"),
         ]
         .into_iter()
         .filter_map(|(name, label)| a[name].as_str().map(|v| format!("{label}: {v}")))
@@ -394,7 +396,7 @@ impl Server {
         if input.bestaetigungsmail == Some(false) {
             sensitive.push(super::MAIL_OFF_WARNING.into());
         }
-        let customer = self.store.kunde().await.map_err(message)?;
+        let customer = self.store.customer().await.map_err(message)?;
         if !sensitive.is_empty() {
             let changes = format!("{} – {}", customer.name, sensitive.join("; "));
             let wish = format!("{}\n{changes}", customer.id);
@@ -402,33 +404,7 @@ impl Server {
                 return answer;
             }
         }
-        // The address first: it is checked against the network and the one most likely to be refused.
-        if let Some(mode) = mode {
-            let now = chrono::Utc::now();
-            let id = customer.id;
-            match mode {
-                MODE_SYSTEM => link_address::set_system(&self.store, id).await,
-                MODE_SUBDOMAIN => {
-                    let host = self
-                        .link_checker()
-                        .subdomain(id, text(a, "link_host")?)
-                        .await
-                        .map_err(address_problem)?;
-                    link_address::set_subdomain(&self.store, id, &host, now).await
-                }
-                MODE_WEBSITE => {
-                    let url = self
-                        .link_checker()
-                        .page(id, text(a, "link_url")?)
-                        .await
-                        .map_err(address_problem)?;
-                    link_address::set_website(&self.store, id, &url, now).await
-                }
-                _ => return Err("link_mode ist system, subdomain oder website.".into()),
-            }
-            .map_err(message)?;
-        }
-        mandanten::angaben_setzen_via(
+        customer::save_settings_via(
             &self.store,
             &input,
             &self.key,
@@ -441,6 +417,57 @@ impl Server {
         Ok((
             format!("Einstellungen von {} gespeichert.", customer.name),
             json!({"changed": true}),
+        ))
+    }
+
+    /// The address the links in mails of a newsletter use: the one way to set it, after the person's yes.
+    pub(super) async fn link_address_set(&self, a: &Value) -> Ergebnis {
+        let mode = text(a, "mode")?;
+        let (entry, shown) = match mode {
+            MODE_SYSTEM => ("", "Adresse des Newsletter-Systems".to_string()),
+            MODE_SUBDOMAIN => {
+                let host = text(a, "host")?;
+                (host, format!("eigene Domain {host}"))
+            }
+            MODE_WEBSITE => {
+                let url = text(a, "url")?;
+                (url, format!("Seite auf der Website {url}"))
+            }
+            _ => return Err("mode ist system, subdomain oder website.".into()),
+        };
+        let customer = self.store.customer().await.map_err(message)?;
+        let changes = format!("{} – Adresse in E-Mails: {shown}", customer.name);
+        let wish = format!("{}\n{changes}", customer.id);
+        if let Some(answer) = ask(changes, &wish, a) {
+            return answer;
+        }
+        let now = chrono::Utc::now();
+        let id = customer.id;
+        match mode {
+            MODE_SUBDOMAIN => {
+                let host = self
+                    .link_checker()
+                    .subdomain(id, entry)
+                    .await
+                    .map_err(address_problem)?;
+                link_address::set_subdomain(&self.store, id, &host, now).await
+            }
+            MODE_WEBSITE => {
+                let url = self
+                    .link_checker()
+                    .page(id, entry)
+                    .await
+                    .map_err(address_problem)?;
+                link_address::set_website(&self.store, id, &url, now).await
+            }
+            _ => link_address::set_system(&self.store, id).await,
+        }
+        .map_err(message)?;
+        let customer = self.store.customer().await.map_err(message)?;
+        let url = customer.base_url(&self.settings.public_url);
+        Ok((
+            format!("Adresse in E-Mails von {}: {url}.", customer.name),
+            json!({"changed": true, "url": url}),
         ))
     }
 
@@ -567,7 +594,7 @@ impl Server {
     pub(super) async fn draft_delete(
         &self,
         a: &Value,
-        umfang: &Umfang,
+        umfang: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let ids: Vec<u64> = a["ids"]
@@ -636,7 +663,7 @@ impl Server {
         ))
     }
 
-    pub(super) async fn draft_copy(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    pub(super) async fn draft_copy(&self, a: &Value, umfang: &Scope) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         self.tag_draft_gate(id, umfang).await?;
@@ -711,8 +738,8 @@ pub(super) fn tools() -> Vec<Value> {
             "annotations": reads}),
         json!({"name": "newsletter_settings_save", "title": "Einstellungen eines Newsletters ändern",
             "description": "Nur genannte Felder ändern sich; ein leerer Text stellt die Vorgabe her. Anmeldeseite an/aus, \
-                            Rückmeldungen, Prüfadressen und die Adresse in E-Mails ändern sich erst nach dem Ja der Person \
-                            (confirmation_code). Den Website-Schlüssel gibt es nur in der Verwaltung; Site Key und Secret Key von \
+                            Rückmeldungen und Prüfadressen ändern sich erst nach dem Ja der Person \
+                            (confirmation_code). Die Adresse in E-Mails ändert link_address_set. Den Website-Schlüssel gibt es nur in der Verwaltung; Site Key und Secret Key von \
                             Cloudflare Turnstile gehören zum Formular (optin_way_save).",
             "inputSchema": {"type": "object", "properties": {
                 "newsletter": newsletter,
@@ -737,11 +764,21 @@ pub(super) fn tools() -> Vec<Value> {
                 "test_addresses": string("Prüfadressen für Test-Mails, durch Komma getrennt"),
                 "confirmation_mail": {"type": "boolean", "description": "false: Anmeldungen gelten ohne Bestätigungs-Mail"},
                 "signup_page": {"type": "boolean", "description": "false: keine Anmeldeseite (neutrale Seite); Opt-in-Formulare, Bestätigungs- und Abmelde-Links bleiben. Erst nach dem Ja der Person"},
-                "link_mode": {"type": "string", "enum": ["system", "subdomain", "website"], "description": "Weg der Links in den Mails"},
-                "link_host": string("Eigene Subdomain (link_mode subdomain)"),
-                "link_url": string("Seite auf der Website (link_mode website)"),
                 "confirmation_code": code
             }},
+            "annotations": writes(false)}),
+        json!({"name": "link_address_set", "title": "Adresse in E-Mails setzen",
+            "description": "Über welche Adresse die Links zum Bestätigen und Abmelden in den Mails eines Newsletters laufen: \
+                            system (Adresse des Newsletter-Systems), subdomain (eigene Domain mit CNAME) oder website (Seite \
+                            auf der eigenen Website, PHP). Wird vor dem Speichern geprüft; erst nach dem Ja der Person \
+                            (confirmation_code). In der Verwaltung: „Domains & Website“.",
+            "inputSchema": {"type": "object", "properties": {
+                "newsletter": newsletter,
+                "mode": {"type": "string", "enum": ["system", "subdomain", "website"]},
+                "host": string("Eigene Domain (mode subdomain)"),
+                "url": string("Seite auf der Website (mode website)"),
+                "confirmation_code": code
+            }, "required": ["mode"]},
             "annotations": writes(false)}),
         json!({"name": "roles", "title": "Rollen ansehen",
             "description": "Die Rollen mit ihren Rechten. Eine Person bekommt eine Rolle je Newsletter (nicht die \

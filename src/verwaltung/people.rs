@@ -12,10 +12,10 @@ pub(super) async fn hint(a: &App, customer: u64, id: u64) {
     match a.o.store.mailserver_standard(customer).await {
         Ok(Some(ms)) if !person.gesperrt => {
             let mail = zugang_mail(&ms.absender_name, &person.email, &a.o.public_url);
-            a.outbox.send("Einladung", ms, mail);
+            a.outbox.send("Invitation", ms, mail);
         }
         Ok(_) => {}
-        Err(e) => tracing::error!("Mailserver lesen: {e}"),
+        Err(e) => tracing::error!("Read mail server: {e}"),
     }
 }
 
@@ -24,7 +24,7 @@ pub(super) async fn person(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> R
     let st = a.o.store.fuer(s.mandant);
     match people::page(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(p) => ok(json!(p)),
-        Err(e) => store_fehler("Person lesen", e),
+        Err(e) => store_fehler("Read person", e),
     }
 }
 
@@ -42,7 +42,7 @@ pub(super) async fn name(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
     let by = Some(s.benutzer.id);
     match people::rename(&st, id, &w.name, by, "web", (a.o.clock)()).await {
         Ok(()) => ok(json!({"result": "saved"})),
-        Err(e) => store_fehler("Name der Person ändern", e),
+        Err(e) => store_fehler("Change name of person", e),
     }
 }
 
@@ -69,13 +69,13 @@ pub(super) async fn email(
         Ok(x) => x,
         Err(e) => {
             // Second click after the first one already saved the address.
-            if let Some(r) = a
-                .mail_klicks
-                .doppelt(&h, s.benutzer.id, s.mandant, "adresse", &target)
+            if let Some(r) =
+                a.mail_clicks
+                    .repeated(&h, s.benutzer.id, s.mandant, "adresse", &target)
             {
                 return r;
             }
-            return store_fehler("Anmelde-Adresse ändern", e);
+            return store_fehler("Change sign-in address", e);
         }
     };
     let mut mail = None;
@@ -83,21 +83,21 @@ pub(super) async fn email(
         && !person.blocked
         && let Some(ms) = konto_mailserver(&a, id).await
     {
-        let click = mail_frage!(
+        let click = mail_prompt!(
             a,
             s,
             h,
             "adresse",
             target,
-            MailFrage {
-                was: "Hinweis",
-                inhalt: format!("Ein Hinweis an die bisherige Adresse, dass ab jetzt {new} gilt."),
-                an: person.email.clone(),
-                betreff: address_changed_subject(&ms.absender_name),
-                absender: MailFrage::absender_von(&ms),
-                gueltig: None,
-                hinweis: None,
-                knopf: "Speichern und E-Mail senden",
+            MailPrompt {
+                kind: "Hinweis",
+                content: format!("Ein Hinweis an die bisherige Adresse, dass ab jetzt {new} gilt."),
+                to: person.email.clone(),
+                subject: address_changed_subject(&ms.absender_name),
+                sender: MailPrompt::sender_of(&ms),
+                valid_for: None,
+                note: None,
+                button: "Speichern und E-Mail senden",
             }
         );
         mail = Some((click, ms));
@@ -106,13 +106,13 @@ pub(super) async fn email(
         Ok(before) => {
             let sent = mail.is_some();
             if let Some((click, ms)) = mail {
-                click.fertig();
+                click.done();
                 let m = address_changed_mail(&ms.absender_name, &before.email, &new);
-                a.outbox.send("Hinweis an die alte Anmelde-Adresse", ms, m);
+                a.outbox.send("Notice to the old sign-in address", ms, m);
             }
             ok(json!({"result": "saved", "mail": sent}))
         }
-        Err(e) => store_fehler("Anmelde-Adresse ändern", e),
+        Err(e) => store_fehler("Change sign-in address", e),
     }
 }
 
@@ -122,7 +122,7 @@ pub(super) async fn sign_out(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
     let st = a.o.store.fuer(s.mandant);
     match people::sign_out(&st, id, Some(s.benutzer.id), "web", (a.o.clock)()).await {
         Ok(()) => ok(json!({"result": "signed_out"})),
-        Err(e) => store_fehler("Person abmelden", e),
+        Err(e) => store_fehler("Unsubscribe person", e),
     }
 }
 
@@ -198,7 +198,7 @@ pub(super) async fn person_change(
     if let Action::Add { customer, .. } = &action {
         let p = match people::overview(&a.o.store, id).await {
             Ok(p) => p,
-            Err(e) => return store_fehler("Person lesen", e),
+            Err(e) => return store_fehler("Read person", e),
         };
         let target = format!("{id}:{customer}");
         let new = p
@@ -209,27 +209,27 @@ pub(super) async fn person_change(
             Some(k) => {
                 let ms = match a.o.store.mailserver_standard(k.id).await {
                     Ok(ms) => ms,
-                    Err(e) => return failure("Mailserver lesen", e),
+                    Err(e) => return failure("Read mail server", e),
                 };
                 if let Some(ms) = ms {
-                    let click = mail_frage!(
+                    let click = mail_prompt!(
                         a,
                         s,
                         h,
                         "kunde",
                         target,
-                        MailFrage {
-                            was: "Hinweis",
-                            inhalt: format!(
+                        MailPrompt {
+                            kind: "Hinweis",
+                            content: format!(
                                 "Ein Hinweis, dass die Person jetzt auch bei {} Zugang hat.",
                                 k.name
                             ),
-                            an: p.email.clone(),
-                            betreff: zugang_betreff(&ms.absender_name),
-                            absender: MailFrage::absender_von(&ms),
-                            gueltig: None,
-                            hinweis: Some("Kein neuer Link; angemeldet wird wie bisher.".into()),
-                            knopf: "Speichern und E-Mail senden",
+                            to: p.email.clone(),
+                            subject: zugang_betreff(&ms.absender_name),
+                            sender: MailPrompt::sender_of(&ms),
+                            valid_for: None,
+                            note: Some("Kein neuer Link; angemeldet wird wie bisher.".into()),
+                            button: "Speichern und E-Mail senden",
                         }
                     );
                     let m = zugang_mail(&ms.absender_name, &p.email, &a.o.public_url);
@@ -238,8 +238,8 @@ pub(super) async fn person_change(
             }
             None => {
                 if let Some(r) =
-                    a.mail_klicks
-                        .doppelt(&h, s.benutzer.id, s.mandant, "kunde", &target)
+                    a.mail_clicks
+                        .repeated(&h, s.benutzer.id, s.mandant, "kunde", &target)
                 {
                     return r;
                 }
@@ -259,8 +259,8 @@ pub(super) async fn person_change(
         Ok(people::Outcome::Saved) => {
             let sent = mail.is_some();
             if let Some((click, ms, m)) = mail {
-                click.fertig();
-                a.outbox.send("Einladung", ms, m);
+                click.done();
+                a.outbox.send("Invitation", ms, m);
             }
             ok(json!({"result": "saved", "mail": sent}))
         }

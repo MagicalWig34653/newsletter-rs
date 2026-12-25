@@ -2,9 +2,9 @@
 //! (TEST_DATABASE_URL), mails in memory.
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
+use newsletter::encryption::test_key;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::mailserver::{Eingabe, Mailserver, test_eingabe};
-use newsletter::schluessel::test_schluessel;
 use newsletter::senders::{DkimMode, DnsState, Input};
 use newsletter::store::{Store, testdb};
 use newsletter::versand::{self, Settings};
@@ -46,9 +46,7 @@ async fn fresh() -> Store {
     let st = testdb::fresh().await;
     let mut e = test_eingabe("Praxis", "127.0.0.1", 1025, "newsletter@example.test");
     e.standard = true;
-    st.mailserver_anlegen(&e, &test_schluessel(), t0())
-        .await
-        .unwrap();
+    st.mailserver_anlegen(&e, &test_key(), t0()).await.unwrap();
     st
 }
 
@@ -201,7 +199,7 @@ async fn report_still_adds_up_after_deleting_a_failed_recipient() {
         &st,
         newsletter::removal::DeleteContacts {
             ids: &[gone],
-            scope: &newsletter::rechte::Umfang::Alle,
+            scope: &newsletter::permissions::Scope::All,
             block: false,
             confirm: true,
             actor: (None, "web"),
@@ -234,9 +232,7 @@ async fn report_still_adds_up_after_deleting_a_failed_recipient() {
 async fn server(st: &Store) -> u64 {
     let mut e = test_eingabe("Praxis", "127.0.0.1", 1025, "");
     e.absender_name = String::new();
-    st.mailserver_anlegen(&e, &test_schluessel(), t0())
-        .await
-        .unwrap()
+    st.mailserver_anlegen(&e, &test_key(), t0()).await.unwrap()
 }
 
 fn input(address: &str, server: u64) -> Input {
@@ -250,7 +246,7 @@ fn input(address: &str, server: u64) -> Input {
 }
 
 async fn ready_sender(st: &Store, i: &Input) -> u64 {
-    let id = st.sender_create(i, &test_schluessel(), t0()).await.unwrap();
+    let id = st.sender_create(i, &test_key(), t0()).await.unwrap();
     st.save_dns_state(id, DnsState::Ready, &[], &[], t0())
         .await
         .unwrap();
@@ -268,14 +264,10 @@ async fn a_changed_selector_resets_the_dns_state() {
     let mut i = input("post@a.example.test", m);
     i.dkim_selector = "selector1".into();
     let a = ready_sender(&st, &i).await;
-    st.sender_update(a, &i, &test_schluessel(), t0())
-        .await
-        .unwrap();
+    st.sender_update(a, &i, &test_key(), t0()).await.unwrap();
     assert_eq!(dns_state(&st, a).await, DnsState::Ready, "nothing changed");
     i.dkim_selector = "typo".into();
-    st.sender_update(a, &i, &test_schluessel(), t0())
-        .await
-        .unwrap();
+    st.sender_update(a, &i, &test_key(), t0()).await.unwrap();
     assert_eq!(dns_state(&st, a).await, DnsState::Unchecked);
 }
 
@@ -288,12 +280,12 @@ async fn a_changed_mail_server_host_resets_the_dns_state() {
     e.absender_adresse = String::new();
     e.absender_name = String::new();
     e.bezeichnung = "Renamed".into();
-    st.mailserver_aendern(m, &e, &test_schluessel(), t0())
+    st.mailserver_aendern(m, &e, &test_key(), t0())
         .await
         .unwrap();
     assert_eq!(dns_state(&st, a).await, DnsState::Ready, "same host");
     e.host = "smtp.other.example.test".into();
-    st.mailserver_aendern(m, &e, &test_schluessel(), t0())
+    st.mailserver_aendern(m, &e, &test_key(), t0())
         .await
         .unwrap();
     assert_eq!(dns_state(&st, a).await, DnsState::Unchecked);
@@ -303,7 +295,7 @@ async fn a_changed_mail_server_host_resets_the_dns_state() {
 async fn a_refused_mail_server_creation_leaves_no_server() {
     let st = testdb::fresh().await;
     let e = test_eingabe("Praxis", "127.0.0.1", 1025, "post@localhost");
-    st.mailserver_anlegen(&e, &test_schluessel(), t0())
+    st.mailserver_anlegen(&e, &test_key(), t0())
         .await
         .expect_err("the sender check refuses the address");
     let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mailserver")
@@ -319,11 +311,11 @@ async fn the_stored_choice_never_points_at_the_default_sender() {
     let st = testdb::fresh().await;
     let m = server(&st).await;
     let a = st
-        .sender_create(&input("post@a.example.test", m), &test_schluessel(), t0())
+        .sender_create(&input("post@a.example.test", m), &test_key(), t0())
         .await
         .unwrap();
     let b = st
-        .sender_create(&input("post@b.example.test", m), &test_schluessel(), t0())
+        .sender_create(&input("post@b.example.test", m), &test_key(), t0())
         .await
         .unwrap();
     st.assign_sender(1, Some(b)).await.unwrap();

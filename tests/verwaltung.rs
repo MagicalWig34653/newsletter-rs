@@ -516,7 +516,7 @@ async fn jede_route_genau_ein_recht() {
                     "zweiter@example.test",
                 )
             },
-            &newsletter::schluessel::test_schluessel(),
+            &newsletter::encryption::test_key(),
             e.t(),
         )
         .await
@@ -695,6 +695,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/admin/api/link-address", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/admin/api/settings", 0, "kunde.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/link-address/manage", 0, "kunde.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/link-address", 0, "kunde.verwalten", json!({"mode": "system"}), OK),
         ("POST", "/admin/api/link-address/key", 0, "kunde.verwalten", json!({"replace": true}), OK),
         ("POST", "/admin/api/link-address/remove", 0, "kunde.verwalten", json!({"host": "alt.example.test"}), OK),

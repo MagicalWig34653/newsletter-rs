@@ -33,7 +33,7 @@ fn opt(ausfuehren: bool) -> Optionen {
         einwilligung_version: "mailchimp-import".into(),
         ohne_bestaetigung_ueberspringen: false,
         ausfuehren,
-        umfang: newsletter::rechte::Umfang::Alle,
+        umfang: newsletter::permissions::Scope::All,
         ziel: None,
         tags: TagRights::ALL,
     }

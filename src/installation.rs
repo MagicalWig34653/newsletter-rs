@@ -113,7 +113,7 @@ impl Installation {
                 match self.neu_lesen(&st).await {
                     Ok(()) => gemeldet = false,
                     Err(e) if !gemeldet => {
-                        tracing::warn!("Einstellungen der Installation nachlesen: {e}");
+                        tracing::warn!("Reload installation settings: {e}");
                         gemeldet = true;
                     }
                     Err(_) => {}
@@ -196,7 +196,7 @@ impl Installation {
 
     /// Proxys, deren `X-Forwarded-For` zählt: private Netze und die Zusätze.
     pub fn proxys(&self) -> TrustedProxies {
-        TrustedProxies::automatisch(self.zusatz.read().expect("Sperre").clone())
+        TrustedProxies::automatic(self.zusatz.read().expect("Sperre").clone())
     }
 
     /// Die Zusätze als Text, wie sie in der Verwaltung stehen.

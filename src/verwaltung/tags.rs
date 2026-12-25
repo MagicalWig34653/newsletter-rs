@@ -72,11 +72,11 @@ pub(super) async fn liste(State(a): St, h: HeaderMap) -> Response {
         .o
         .store
         .fuer(s.mandant)
-        .tags(&s.zugriff.umfang("kontakte.lesen"))
+        .tags(&s.zugriff.scope("kontakte.lesen"))
         .await
     {
         Ok(l) => ok(json!(l)),
-        Err(e) => store_fehler("Tags lesen", e),
+        Err(e) => store_fehler("Read tags", e),
     }
 }
 
@@ -171,7 +171,7 @@ pub(super) async fn setzen(
     if let Err(r) = super::assignments::target_gate(&a, &s, target, right).await {
         return r;
     }
-    if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.umfang(right)).await {
+    if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.scope(right)).await {
         return r;
     }
     let actor = Actor {
@@ -186,6 +186,6 @@ pub(super) async fn setzen(
         .await
     {
         Ok(_) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Tag entfernen", e),
+        Err(e) => store_fehler("Remove tag", e),
     }
 }

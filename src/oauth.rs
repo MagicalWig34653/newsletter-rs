@@ -262,7 +262,7 @@ pub(crate) async fn register(
     .await;
     match res {
         Ok(Some(id)) => {
-            tracing::info!(event = "oauth.register", client = %id, "Client angemeldet");
+            tracing::info!(event = "oauth.register", client = %id, "client registered");
             json_no_store(
                 StatusCode::CREATED,
                 json!({
@@ -503,17 +503,14 @@ fn rahmen(title: &str, inhalt: &str) -> String {
          <link rel=\"stylesheet\" href=\"/oauth/stil.css\"></head>\
          <body><main class=\"oauth\"><p class=\"marke\">Newsletter-Verwaltung</p>\
          <section class=\"karte\"><h1>{t}</h1>{inhalt}</section></main></body></html>",
-        t = crate::hilfe::html_escape(title)
+        t = crate::util::html_escape(title)
     )
 }
 
 fn seite(status: StatusCode, title: &str, text: &str) -> Response {
     html_antwort(
         status,
-        rahmen(
-            title,
-            &format!("<p>{}</p>", crate::hilfe::html_escape(text)),
-        ),
+        rahmen(title, &format!("<p>{}</p>", crate::util::html_escape(text))),
     )
 }
 
@@ -547,7 +544,7 @@ async fn formular(
     };
     let rechte: String = gewuenscht
         .iter()
-        .map(|s| format!("<li>{}</li>", crate::hilfe::html_escape(scope_text(s))))
+        .map(|s| format!("<li>{}</li>", crate::util::html_escape(scope_text(s))))
         .collect();
     let verborgen: String = [
         "response_type",
@@ -564,7 +561,7 @@ async fn formular(
         p.get(*k).map(|v| {
             format!(
                 "<input type=\"hidden\" name=\"{k}\" value=\"{}\">",
-                crate::hilfe::html_escape(v)
+                crate::util::html_escape(v)
             )
         })
     })
@@ -573,7 +570,7 @@ async fn formular(
         .map(|f| {
             format!(
                 "<div class=\"fehler\" role=\"alert\">{WARNUNG}<span>{}</span></div>",
-                crate::hilfe::html_escape(f)
+                crate::util::html_escape(f)
             )
         })
         .unwrap_or_default();
@@ -600,8 +597,8 @@ async fn formular(
              Ablehnen</button>\
              </form>\
              {skript}",
-            name = crate::hilfe::html_escape(&an.client.name),
-            absender = crate::hilfe::html_escape(&absender),
+            name = crate::util::html_escape(&an.client.name),
+            absender = crate::util::html_escape(&absender),
         ),
     )
 }
@@ -672,7 +669,7 @@ fn code_formular(verborgen: &str, vorgang: &str, app: bool) -> String {
          <form method=\"get\" action=\"/oauth/authorize\">{verborgen}\
          <button type=\"submit\" class=\"textlink\">Zurück zur Anmeldung</button>\
          </form>",
-        vorgang = crate::hilfe::html_escape(vorgang),
+        vorgang = crate::util::html_escape(vorgang),
     )
 }
 
@@ -983,7 +980,7 @@ pub(crate) async fn authorize_post(
     if let Some(o) = headers.get(header::ORIGIN)
         && o.as_bytes() != a.origin.as_bytes()
     {
-        tracing::warn!("oauth.authorize von fremdem Ursprung abgelehnt: {o:?}");
+        tracing::warn!("oauth.authorize from a foreign origin rejected: {o:?}");
         return seite(
             StatusCode::FORBIDDEN,
             "Anmeldung nicht möglich",
@@ -1055,7 +1052,7 @@ pub(crate) async fn authorize_post(
             "INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, \
              resource, scope, family_id, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(crate::hilfe::sha256_hex(code.as_bytes()))
+        .bind(crate::util::sha256_hex(code.as_bytes()))
         .bind(&an.client.id)
         .bind(uid)
         .bind(&an.redirect_uri)
@@ -1142,7 +1139,7 @@ async fn ausstellen(
             "INSERT INTO oauth_tokens (token_hash, kind, family_id, client_id, user_id, resource, scope, \
              created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(crate::hilfe::sha256_hex(t.as_bytes()))
+        .bind(crate::util::sha256_hex(t.as_bytes()))
         .bind(kind)
         .bind(family)
         .bind(client)
@@ -1213,7 +1210,7 @@ async fn code_tausch(a: &App, p: &HashMap<String, String>, now: DateTime<Utc>) -
     let get = |k: &str| p.get(k).map(String::as_str).unwrap_or_default();
     let store = &a.o.store;
     let pool = store.pool();
-    let h = crate::hilfe::sha256_hex(get("code").as_bytes());
+    let h = crate::util::sha256_hex(get("code").as_bytes());
     let Some(row) = sqlx::query(
         "SELECT client_id, user_id, redirect_uri, code_challenge, resource, scope, family_id, \
          expires_at, used_at FROM oauth_codes WHERE code_hash = ?",
@@ -1237,7 +1234,7 @@ async fn code_tausch(a: &App, p: &HashMap<String, String>, now: DateTime<Utc>) -
         familie_sperren(store, &family, now).await?;
         tracing::warn!(
             event = "oauth.code.replay",
-            "Code zweimal vorgelegt, Anmeldung gesperrt"
+            "code presented twice, sign-in blocked"
         );
         return Ok(Err(("invalid_grant", "Code schon benutzt")));
     }
@@ -1268,7 +1265,7 @@ async fn code_tausch(a: &App, p: &HashMap<String, String>, now: DateTime<Utc>) -
         return Ok(Err(("invalid_grant", "keine Berechtigung mehr")));
     }
     let v = ausstellen(a, &family, get("client_id"), user, &scopes.join(" "), now).await?;
-    tracing::info!(event = "oauth.token", user, "Token ausgestellt");
+    tracing::info!(event = "oauth.token", user, "token issued");
     Ok(Ok(v))
 }
 
@@ -1281,7 +1278,7 @@ async fn erneuern(
 ) -> TokenErgebnis {
     let store = &a.o.store;
     let pool = store.pool();
-    let h = crate::hilfe::sha256_hex(token.as_bytes());
+    let h = crate::util::sha256_hex(token.as_bytes());
     let Some(row) = sqlx::query(
         "SELECT family_id, client_id, user_id, scope, expires_at, used_at, revoked_at \
          FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh'",
@@ -1305,7 +1302,7 @@ async fn erneuern(
         familie_sperren(store, &family, now).await?;
         tracing::warn!(
             event = "oauth.refresh.replay",
-            "Refresh-Token wiederverwendet, Anmeldung gesperrt"
+            "refresh token reused, sign-in blocked"
         );
         return Ok(Err(("invalid_grant", "Refresh-Token schon benutzt")));
     }
@@ -1341,7 +1338,7 @@ async fn erneuern(
         return Ok(Err(("invalid_grant", "keine Berechtigung mehr")));
     }
     let v = ausstellen(a, &family, client, user, &scopes.join(" "), now).await?;
-    tracing::info!(event = "oauth.token.refresh", user, "Token erneuert");
+    tracing::info!(event = "oauth.token.refresh", user, "token refreshed");
     Ok(Ok(v))
 }
 
@@ -1355,7 +1352,7 @@ pub(crate) async fn revoke(State(a): St, body: Bytes) -> Response {
     let client = p.get("client_id").map(String::as_str).unwrap_or_default();
     let now = (a.o.clock)();
     let row = sqlx::query("SELECT family_id, client_id FROM oauth_tokens WHERE token_hash = ?")
-        .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+        .bind(crate::util::sha256_hex(token.as_bytes()))
         .fetch_optional(a.o.store.pool())
         .await;
     match row {
@@ -1364,7 +1361,7 @@ pub(crate) async fn revoke(State(a): St, body: Bytes) -> Response {
             if let Err(e) = familie_sperren(&a.o.store, &fam, now).await {
                 tracing::error!("oauth.revoke: {e}");
             } else {
-                tracing::info!(event = "oauth.revoke", "Anmeldung widerrufen");
+                tracing::info!(event = "oauth.revoke", "sign-in revoked");
             }
         }
         Ok(_) => {}
@@ -1419,7 +1416,7 @@ async fn pruefe_token(
         "SELECT user_id, scope, resource, expires_at FROM oauth_tokens \
          WHERE token_hash = ? AND kind = 'access' AND revoked_at IS NULL",
     )
-    .bind(crate::hilfe::sha256_hex(t.as_bytes()))
+    .bind(crate::util::sha256_hex(t.as_bytes()))
     .fetch_optional(a.o.store.pool())
     .await?;
     let Some(row) = row else {
@@ -1467,7 +1464,11 @@ pub(crate) async fn mcp_post(State(a): St, headers: HeaderMap, body: Bytes) -> R
     let (user, scopes) = match pruefe_token(&a, &headers, now).await {
         Ok(Ok(x)) => x,
         Ok(Err(ungueltig)) => {
-            tracing::info!(event = "mcp.http.auth", outcome = "denied", ungueltig);
+            tracing::info!(
+                event = "mcp.http.auth",
+                outcome = "denied",
+                invalid = ungueltig
+            );
             return nicht_angemeldet(&a, ungueltig);
         }
         Err(e) => {
