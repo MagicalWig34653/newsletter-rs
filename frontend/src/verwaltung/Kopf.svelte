@@ -20,7 +20,7 @@
 {#if switched}
   <!-- Title row: heading, actions, switch at the right edge; narrow actions wrap in their own column, so the
        switch keeps its place. Phone: heading, switch, description, actions below each other. -->
-  <div class="mb-5 flex flex-wrap items-center gap-x-3.5 gap-y-3 max-sm:flex-col max-sm:items-stretch">
+  <div class="mb-5 flex flex-wrap items-center gap-x-3.5 max-sm:flex-col max-sm:items-stretch max-sm:gap-y-3">
     {@render heading('order-1')}
     {#if headerActions}<div class="order-2 flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3.5 gap-y-2 max-sm:order-4 max-sm:flex-none max-sm:justify-start">{@render headerActions()}</div>{/if}
     <div class="order-3 ml-auto max-sm:order-2 max-sm:ml-0 max-sm:self-start"><StatisticsSwitch /></div>
