@@ -2,8 +2,8 @@
 //! how they are signed (DKIM). A newsletter chooses a sender; one is the default of all. The DNS entries of a
 //! sender's domain come with a live check per entry ([`crate::mail_check::sender_records`]).
 
+use crate::encryption::EncryptionKey;
 use crate::mailserver::{Mailserver, adresse_ok, name_mit_adresse};
-use crate::schluessel::Schluessel;
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -312,13 +312,13 @@ const INCOMPLETE: &str = "Die Unterschrift dieses Absenders ist unvollständig. 
 
 /// Signs a message when the sender signs itself; a key that cannot be read is an error (the mail would go out
 /// unsigned without anybody noticing).
-pub fn sign(msg: &mut lettre::Message, ms: &Mailserver, key: &Schluessel) -> Result<(), String> {
+pub fn sign(msg: &mut lettre::Message, ms: &Mailserver, key: &EncryptionKey) -> Result<(), String> {
     let Some(s) = &ms.dkim else { return Ok(()) };
     if s.selector.is_empty() || s.encrypted_key.is_empty() {
         return Err(INCOMPLETE.into());
     }
     let pem = key
-        .entschluesseln(&s.encrypted_key)
+        .decrypt(&s.encrypted_key)
         .map_err(|e| format!("DKIM-Schlüssel: {e}"))?;
     let value = dkim::signature(
         &msg.formatted(),
@@ -498,13 +498,13 @@ pub fn return_address(ms: &Mailserver) -> Option<lettre::Address> {
 pub async fn key_published(
     dns_server: Option<std::net::SocketAddr>,
     signing: &Signing,
-    key: &Schluessel,
+    key: &EncryptionKey,
 ) -> bool {
     use base64::Engine;
     use rsa::pkcs1::DecodeRsaPrivateKey;
     use rsa::pkcs8::EncodePublicKey;
     let Some(public) = key
-        .entschluesseln(&signing.encrypted_key)
+        .decrypt(&signing.encrypted_key)
         .ok()
         .and_then(|pem| rsa::PrivateKey::from_pkcs1_pem(&pem).ok())
         .and_then(|k| k.to_public_key().to_public_key_der().ok())
@@ -820,7 +820,7 @@ impl Store {
     pub async fn sender_create(
         &self,
         input: &Input,
-        key: &Schluessel,
+        key: &EncryptionKey,
         now: DateTime<Utc>,
     ) -> Result<u64, StoreError> {
         let e = input.check()?;
@@ -871,7 +871,7 @@ impl Store {
         &self,
         id: u64,
         input: &Input,
-        key: &Schluessel,
+        key: &EncryptionKey,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         let e = input.check()?;
@@ -1123,11 +1123,11 @@ impl Store {
 async fn store_new_key(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     id: u64,
-    key: &Schluessel,
+    key: &EncryptionKey,
 ) -> Result<(), StoreError> {
     let (pem, public) = generate_key()?;
     sqlx::query("UPDATE senders SET dkim_private_key = ?, dkim_public_key = ?, dkim_selector = ? WHERE id = ?")
-        .bind(key.verschluesseln(&pem))
+        .bind(key.encrypt(&pem))
         .bind(public)
         .bind(own_selector(id))
         .bind(id)
@@ -1231,13 +1231,13 @@ mod tests {
         inline: Vec<crate::mailer::InlineImage>,
     ) -> (String, String) {
         let (pem, public) = generate_key().expect("key");
-        let k = crate::schluessel::test_schluessel();
+        let k = crate::encryption::test_key();
         let mut ms = crate::mailserver::test_mailserver();
         ms.absender_adresse = address.into();
         ms.dkim = Some(Signing {
             selector: "nl7".into(),
             domain: domain_of(address),
-            encrypted_key: k.verschluesseln(&pem),
+            encrypted_key: k.encrypt(&pem),
         });
         let (from, _) = crate::mailer::absender(&ms).expect("from");
         let mail = crate::mailer::Mail {

@@ -82,14 +82,14 @@ async fn env_opts(
                 website_schluessel: Some(z.schluessel.clone()),
                 ..Default::default()
             },
-            &newsletter::schluessel::test_schluessel(),
+            &newsletter::encryption::test_key(),
             None,
             Utc::now(),
         )
         .await
         .unwrap();
         sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = 1")
-            .bind(newsletter::schluessel::test_schluessel().verschluesseln(&z.turnstile_secret))
+            .bind(newsletter::encryption::test_key().encrypt(&z.turnstile_secret))
             .execute(st.pool())
             .await
             .unwrap();
@@ -102,7 +102,7 @@ async fn env_opts(
             thema: Some(texts.topic.clone()),
             ..Default::default()
         },
-        &newsletter::schluessel::test_schluessel(),
+        &newsletter::encryption::test_key(),
         None,
         Utc::now(),
     )

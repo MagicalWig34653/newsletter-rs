@@ -1420,7 +1420,7 @@ pruefe "  nennt Linos Bestätigung (Kommentar 14.12., 11:20) und die Abstimmung 
 pruefe "  nennt die verworfene Lösung (Vorliebe mit Wächter) unter Verworfen" bash -c 'sed -n "/^## 2026-12-14 – Swarm: bevorzugter Node/,\$p" "$1" | grep -i "verworfen" | grep -qi "wächter"' _ "$ADR"
 pruefe "  der Eintrag aus PR 55 (Vorliebe, Wächter) ist als überholt gekennzeichnet" bash -c 'grep -q "^## 2026-12-14 – Swarm: bevorzugter Node mit Rückfall, Repliken einstellbar.*überholt" "$1" && grep -q "^> \*\*Überholt:\*\*" "$1"' _ "$ADR"
 pruefe "BETRIEB.md: Zähler der Anmeldesperre beginnen beim Wechsel auf den Ersatz neu" bash -c 'grep -qi "Wechsel auf den Ersatz" "$1" && grep -qi "neu" "$1"' _ "$QUELLE/docs/BETRIEB.md"
-pruefe "sperre.rs: Doku nennt den Wechsel auf den Ersatz" grep -qi 'Ersatz' "$QUELLE/src/sperre.rs"
+pruefe "lockout.rs: docs name the switch to the standby" grep -qi "standby" "$QUELLE/src/lockout.rs"
 pruefe "Konzept 8.2: die vier Variablen" bash -c 'for k in NEWSLETTER_REPLICAS NEWSLETTER_BEVORZUGTER_NODE NEWSLETTER_BEVORZUGT_REPLICAS NEWSLETTER_BEVORZUGT_PORT; do grep -q "^| \`$k\`" "$1" || exit 1; done' _ "$QUELLE/docs/konzept/mehrfach-newsletter.md"
 
 
