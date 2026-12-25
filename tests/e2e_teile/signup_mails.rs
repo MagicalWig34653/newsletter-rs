@@ -876,22 +876,30 @@ async fn signup_mails_system_mails_share_logo_frame_and_contact_footer() {
 /// form without tag again gets "Sie sind bereits angemeldet" once a day, and none while the switch is off.
 #[tokio::test]
 async fn signup_mails_known_subscriber_without_a_tag_gets_the_info_mail_unless_switched_off() {
-    let app = start().await;
+    // Every request comes from a reader of its own, so the limit of requests per address stays out of the way.
+    let app = start_with(None, None, &[("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1")]).await;
+    let readers = std::sync::atomic::AtomicU8::new(1);
+    let post = |path: String, body: Value| {
+        let n = readers.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let request = app
+            .http
+            .post(format!("{}{path}", app.base))
+            .header("x-forwarded-for", format!("198.51.100.{n}"))
+            .json(&body);
+        async move {
+            let r = request.send().await.unwrap();
+            assert_eq!(r.status(), 200);
+            r.json::<Value>().await.unwrap()
+        }
+    };
     let chef = app.verwalter(&["Verwaltung"]).await;
     let email = unique("known");
     app.subscribe(&email).await;
     let answer = |email: String| {
-        let app = &app;
-        async move {
-            let r = app
-                .post_json(
-                    "/api/subscribe",
-                    json!({"email": email, "einwilligung": true}),
-                )
-                .await;
-            assert_eq!(r.status(), 200);
-            r.json::<Value>().await.unwrap()
-        }
+        post(
+            "/api/subscribe".into(),
+            json!({"email": email, "einwilligung": true}),
+        )
     };
     let new_day = || async {
         sqlx::query("DELETE FROM notify_log")
@@ -919,15 +927,10 @@ async fn signup_mails_known_subscriber_without_a_tag_gets_the_info_mail_unless_s
         .await
         .unwrap();
     let through_form = |email: String| {
-        let app = &app;
-        let path = format!("/api/ways/{public_id}");
-        async move {
-            let r = app
-                .post_json(&path, json!({"email": email, "consent": true}))
-                .await;
-            assert_eq!(r.status(), 200);
-            r.json::<Value>().await.unwrap()
-        }
+        post(
+            format!("/api/ways/{public_id}"),
+            json!({"email": email, "consent": true}),
+        )
     };
     new_day().await;
     assert_eq!(
