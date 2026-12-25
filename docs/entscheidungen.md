@@ -3932,6 +3932,15 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - Damit ist die Zeile „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) überholt: Das Symbol speichert nicht
   mehr sofort, der Hinweis darauf entfällt.
 
+## 2026-12-25 – „Text ändern“ für eingefügtes HTML unter „Mails an Leser“ (Karte 106CCA0B)
+
+- **Entscheidung:** Eingefügte Mails unter „Mails an Leser“ bekommen denselben Reiter „Text ändern“ wie Entwürfe und
+  öffnen darin. Leserseiten bleiben bei „Gestalten“: Sie haben kein eingefügtes HTML, und die Entscheidung vom 22.12.
+  (BDCDE5EA) nimmt Bausteine auf Seiten aus. Ob Seiten den Reiter trotzdem bekommen sollen, liegt als Frage beim Brain.
+- **Entscheidung:** `campaigns/text-edit` verlangt mit `reader_mail` das Recht `newsletter.verwalten` statt
+  `versand.bearbeiten`. **Grund:** Wer die Mails an Leser pflegen darf, bekam sonst eine Ablehnung; der Aufruf rechnet
+  nur über das mitgeschickte HTML.
+
 ## 2026-12-25 – „Domains & Website“: Adresse in E-Mails und Website-Anbindung ziehen um (Karte 5F17216F)
 
 - **Entscheidung (angenommen von Lino 20.12., Konzept E056A6B6):** Eigener Menüpunkt `/domains-and-website` nach
