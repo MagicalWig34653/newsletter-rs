@@ -5,7 +5,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
-## [1.0.0] – noch nicht veröffentlicht
+## [1.0.0] – 2026-12-25
 
 ### Neues Aussehen der ganzen Verwaltung
 - Jede Seite sieht neu aus, hell und dunkel, vom Handy bis zum großen Bildschirm: helle Karten auf Grau, eine eigene
@@ -18,6 +18,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Auch die Anmelde- und Einrichtungsseiten der Verwaltung und „Assistent verbinden“ sehen so aus.
 - Haben Sie unter „Aussehen der Verwaltung“ eine eigene Farbe oder ein eigenes Logo gewählt, gelten sie weiter. Die
   Akzentfarbe eines Newsletters färbt die Seiten und Mails seiner Leser, nicht die Verwaltung.
+- Logo und Symbol unter „Aussehen der Verwaltung“ wählen Sie wie überall aus „Medien“ oder laden sie dort im Dialog
+  hoch. Gespeichert wird eine eigene Kopie: Sie bleibt, wenn das Bild unter „Medien“ gelöscht wird. Auch der
+  KI-Assistent kann ein Bild aus „Medien“ angeben.
 - Leere Kästchen zum Ankreuzen sind deutlicher umrandet, gesperrte Auswahlknöpfe schrumpfen nicht mehr auf einen Punkt.
 - Am Handy und am Tablet beginnt „Neuer Entwurf“ mit dem Schreiben; die Empfänger öffnen Sie über „Empfänger wählen“.
 
@@ -29,6 +32,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Der Wechsel zwischen den Seiten ist ruhig: Die bisherige Seite bleibt stehen, bis die nächste fertig ist, nichts
   gleitet oder blendet ein. Nur wenn es spürbar dauert, erscheinen Platzhalter. „Zurück“ landet wieder an derselben
   Stelle der Liste.
+- Ein breites eigenes Logo der Verwaltung wird auf der Anmeldeseite und im Menü nicht mehr gestaucht.
 
 ### Die Nummer 1.0.0
 - Mit diesem Release trägt das Newslettersystem die Nummer 1.0.0. Formulare, Links, Mails und Einstellungen laufen nach dem Update

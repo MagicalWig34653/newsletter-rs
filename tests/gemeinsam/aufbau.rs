@@ -5,11 +5,11 @@
 #![allow(dead_code)]
 
 use chrono::Utc;
+use newsletter::encryption::test_key;
 use newsletter::installation::Installation;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::mailserver::{Mailserver, test_eingabe};
 use newsletter::passkey::Rp;
-use newsletter::schluessel::test_schluessel;
 use newsletter::store::{self, Store};
 use newsletter::versand::Settings;
 use newsletter::web::Options;
@@ -54,7 +54,7 @@ pub async fn datenbank(absender: &str) -> Store {
     let st = store::testdb::fresh().await;
     st.mailserver_anlegen(
         &test_eingabe("Praxis", "127.0.0.1", 1025, absender),
-        &test_schluessel(),
+        &test_key(),
         Utc::now(),
     )
     .await
@@ -89,7 +89,7 @@ pub fn options(
         store: st.clone(),
         mailer: mail.clone(),
         public_url: public_url.into(),
-        schluessel: test_schluessel(),
+        schluessel: test_key(),
         installation: installation.clone(),
         signup_limit: 1000,
         mail_limit_per_hour: 1000,

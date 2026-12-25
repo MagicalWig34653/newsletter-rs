@@ -3,8 +3,8 @@
 //! its own they are at the root. Without a chosen image they show the first letter of the sender name readers see, on its accent colour.
 //! The administration's icon (`/admin/icon/`) never appears here.
 
+use crate::customer::Customer;
 use crate::link_address::CustomerHost;
-use crate::mandanten::Mandant;
 use crate::theme;
 use crate::web::{App, St};
 use axum::body::Body;
@@ -84,7 +84,7 @@ async fn serve(a: &App, key: &str, file: &str, prefix: &str) -> Response {
     let letter = name.as_deref().and_then(initial);
     let accent = newsletter
         .as_ref()
-        .map_or("#5f6670", Mandant::farbe)
+        .map_or("#5f6670", Customer::color)
         .to_string();
     let ico = file == "/favicon.ico";
     // Decoding and scaling take a moment; not on the request threads.
@@ -107,7 +107,7 @@ async fn serve(a: &App, key: &str, file: &str, prefix: &str) -> Response {
 }
 
 /// The symbol as home screens show it, for a branding that is not saved yet.
-pub(crate) async fn preview_png(a: &App, newsletter: &Mandant) -> Option<Vec<u8>> {
+pub(crate) async fn preview_png(a: &App, newsletter: &Customer) -> Option<Vec<u8>> {
     let name = Some(a.absender_name(newsletter.id).await)
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| newsletter.name.clone());
@@ -116,11 +116,11 @@ pub(crate) async fn preview_png(a: &App, newsletter: &Mandant) -> Option<Vec<u8>
         .and_then(|data| image::load_from_memory(&data).ok());
     let img = image
         .map(|i| fit(&i, 180, true))
-        .unwrap_or_else(|| mark(initial(&name), newsletter.farbe(), 180));
+        .unwrap_or_else(|| mark(initial(&name), newsletter.color(), 180));
     encode(&img).ok()
 }
 
-async fn chosen_image(a: &App, m: &Mandant) -> Option<Vec<u8>> {
+async fn chosen_image(a: &App, m: &Customer) -> Option<Vec<u8>> {
     let store = a.o.store.fuer(m.id);
     let medium = store.medium(m.symbol_media_id?).await.ok()?;
     match store.public_medium(&medium.token).await {

@@ -177,7 +177,7 @@ async fn challenge_merken(
     sqlx::query(
         "INSERT INTO passkey_challenges (challenge_hash, purpose, user_id, link_id, expires_at) VALUES (?, ?, ?, ?, ?)",
     )
-    .bind(crate::hilfe::sha256_hex(&bytes))
+    .bind(crate::util::sha256_hex(&bytes))
     .bind(zweck.name())
     .bind(user_id)
     .bind(link_id)
@@ -194,7 +194,7 @@ async fn challenge_einloesen(
     challenge: &[u8],
     now: DateTime<Utc>,
 ) -> Result<(Option<u64>, Option<u64>), Fehler> {
-    let h = crate::hilfe::sha256_hex(challenge);
+    let h = crate::util::sha256_hex(challenge);
     let mut tx = st.pool().begin().await?;
     let row: Option<ChallengeZeile> = sqlx::query_as(
         "SELECT id, purpose, user_id, link_id, expires_at FROM passkey_challenges WHERE challenge_hash = ? FOR UPDATE",
@@ -492,7 +492,7 @@ async fn handle(st: &Store, user_id: u64) -> Result<String, StoreError> {
         None => Err(StoreError::NotFound),
         Some(Some(h)) => Ok(h),
         Some(None) => {
-            let neu = crate::hilfe::hex(&rand::random::<[u8; 16]>());
+            let neu = crate::util::hex(&rand::random::<[u8; 16]>());
             sqlx::query(
                 "UPDATE users SET webauthn_handle = ? WHERE id = ? AND webauthn_handle IS NULL",
             )

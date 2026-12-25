@@ -69,9 +69,9 @@ pub(super) async fn email(
         Ok(x) => x,
         Err(e) => {
             // Second click after the first one already saved the address.
-            if let Some(r) = a
-                .mail_klicks
-                .doppelt(&h, s.benutzer.id, s.mandant, "adresse", &target)
+            if let Some(r) =
+                a.mail_clicks
+                    .repeated(&h, s.benutzer.id, s.mandant, "adresse", &target)
             {
                 return r;
             }
@@ -83,21 +83,21 @@ pub(super) async fn email(
         && !person.blocked
         && let Some(ms) = konto_mailserver(&a, id).await
     {
-        let click = mail_frage!(
+        let click = mail_prompt!(
             a,
             s,
             h,
             "adresse",
             target,
-            MailFrage {
-                was: "Hinweis",
-                inhalt: format!("Ein Hinweis an die bisherige Adresse, dass ab jetzt {new} gilt."),
-                an: person.email.clone(),
-                betreff: address_changed_subject(&ms.absender_name),
-                absender: MailFrage::absender_von(&ms),
-                gueltig: None,
-                hinweis: None,
-                knopf: "Speichern und E-Mail senden",
+            MailPrompt {
+                kind: "Hinweis",
+                content: format!("Ein Hinweis an die bisherige Adresse, dass ab jetzt {new} gilt."),
+                to: person.email.clone(),
+                subject: address_changed_subject(&ms.absender_name),
+                sender: MailPrompt::sender_of(&ms),
+                valid_for: None,
+                note: None,
+                button: "Speichern und E-Mail senden",
             }
         );
         mail = Some((click, ms));
@@ -106,7 +106,7 @@ pub(super) async fn email(
         Ok(before) => {
             let sent = mail.is_some();
             if let Some((click, ms)) = mail {
-                click.fertig();
+                click.done();
                 let m = address_changed_mail(&ms.absender_name, &before.email, &new);
                 a.outbox.send("Hinweis an die alte Anmelde-Adresse", ms, m);
             }
@@ -212,24 +212,24 @@ pub(super) async fn person_change(
                     Err(e) => return failure("Mailserver lesen", e),
                 };
                 if let Some(ms) = ms {
-                    let click = mail_frage!(
+                    let click = mail_prompt!(
                         a,
                         s,
                         h,
                         "kunde",
                         target,
-                        MailFrage {
-                            was: "Hinweis",
-                            inhalt: format!(
+                        MailPrompt {
+                            kind: "Hinweis",
+                            content: format!(
                                 "Ein Hinweis, dass die Person jetzt auch bei {} Zugang hat.",
                                 k.name
                             ),
-                            an: p.email.clone(),
-                            betreff: zugang_betreff(&ms.absender_name),
-                            absender: MailFrage::absender_von(&ms),
-                            gueltig: None,
-                            hinweis: Some("Kein neuer Link; angemeldet wird wie bisher.".into()),
-                            knopf: "Speichern und E-Mail senden",
+                            to: p.email.clone(),
+                            subject: zugang_betreff(&ms.absender_name),
+                            sender: MailPrompt::sender_of(&ms),
+                            valid_for: None,
+                            note: Some("Kein neuer Link; angemeldet wird wie bisher.".into()),
+                            button: "Speichern und E-Mail senden",
                         }
                     );
                     let m = zugang_mail(&ms.absender_name, &p.email, &a.o.public_url);
@@ -238,8 +238,8 @@ pub(super) async fn person_change(
             }
             None => {
                 if let Some(r) =
-                    a.mail_klicks
-                        .doppelt(&h, s.benutzer.id, s.mandant, "kunde", &target)
+                    a.mail_clicks
+                        .repeated(&h, s.benutzer.id, s.mandant, "kunde", &target)
                 {
                     return r;
                 }
@@ -259,7 +259,7 @@ pub(super) async fn person_change(
         Ok(people::Outcome::Saved) => {
             let sent = mail.is_some();
             if let Some((click, ms, m)) = mail {
-                click.fertig();
+                click.done();
                 a.outbox.send("Einladung", ms, m);
             }
             ok(json!({"result": "saved", "mail": sent}))

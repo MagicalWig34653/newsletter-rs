@@ -1,8 +1,8 @@
 //! Mails: building and sending per SMTP. The signup mails themselves live in `signup_mails`.
 
 use crate::config::SmtpTls;
+use crate::encryption::EncryptionKey;
 use crate::mailserver::Mailserver;
-use crate::schluessel::Schluessel;
 use crate::store::Contact;
 use lettre::message::Mailbox;
 
@@ -79,7 +79,7 @@ pub struct Legal {
 }
 
 impl Legal {
-    pub fn of(customer: &crate::mandanten::Mandant) -> Legal {
+    pub fn of(customer: &crate::customer::Customer) -> Legal {
         let url = |u: &Option<String>| {
             u.as_deref()
                 .map(str::trim)
@@ -187,17 +187,17 @@ pub fn campaign_mail(
             .map(|(l, u)| {
                 format!(
                     " · <a href=\"{}\">{}</a>",
-                    crate::hilfe::html_escape(u),
-                    crate::hilfe::html_escape(l)
+                    crate::util::html_escape(u),
+                    crate::util::html_escape(l)
                 )
             })
             .collect();
         let fuss = format!(
             "<hr style=\"max-width:600px;border:none;border-top:1px solid #cccccc;margin:32px auto 16px\">\
              <p style=\"max-width:600px;margin:0 auto;padding:0 12px 24px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#666666\">{} <a href=\"{}\">{}</a>{legal_html}</p>",
-            crate::hilfe::html_escape(&reason),
-            crate::hilfe::html_escape(&link),
-            crate::hilfe::html_escape(&label)
+            crate::util::html_escape(&reason),
+            crate::util::html_escape(&link),
+            crate::util::html_escape(&label)
         );
         match h.to_ascii_lowercase().rfind("</body>") {
             Some(i) => format!("{}{fuss}{}", &h[..i], &h[i..]),
@@ -338,7 +338,7 @@ const SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 /// Zertifikat wird weiter für den Namen geprüft. Die Verbindung je Mailserver wird wiederverwendet, solange Datensatz
 /// und Adresse gleich bleiben.
 pub struct SmtpMailer {
-    schluessel: Schluessel,
+    schluessel: EncryptionKey,
     installation: std::sync::Arc<crate::installation::Installation>,
     aufloeser: Option<Aufloeser>,
     send_timeout: std::time::Duration,
@@ -348,7 +348,7 @@ pub struct SmtpMailer {
 
 impl SmtpMailer {
     pub fn new(
-        schluessel: Schluessel,
+        schluessel: EncryptionKey,
         installation: std::sync::Arc<crate::installation::Installation>,
     ) -> Self {
         SmtpMailer {
@@ -441,10 +441,7 @@ impl SmtpMailer {
                         ms.bezeichnung
                     ));
                 }
-                Some(p) => self
-                    .schluessel
-                    .entschluesseln(p)
-                    .map_err(|e| e.to_string())?,
+                Some(p) => self.schluessel.decrypt(p).map_err(|e| e.to_string())?,
             };
             b = b.credentials(lettre::transport::smtp::authentication::Credentials::new(
                 ms.benutzer.clone(),

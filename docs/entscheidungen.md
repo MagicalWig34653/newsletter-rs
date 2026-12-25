@@ -4029,3 +4029,30 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   hoch wie ihr Platzhalter.
 - `e2e/loading-jumps.mjs` misst jede Seite der Verwaltung mit Platzhalter und mit Inhalt (höchstens 6 px Abweichung),
   in Chromium und WebKit, am Rechner und am Handy.
+
+## 2026-12-24 – Logo und Symbol der Verwaltung aus „Medien“ (Karte 7CEE93AC)
+
+- **Entscheidung:** „Aussehen der Verwaltung“ nutzt für Logo und Symbol denselben Baustein wie „Branding“ (auswählen
+  oder im Dialog hochladen). Gespeichert wird beim „Speichern“ eine eigene, verkleinerte Kopie in `admin_branding`,
+  kein Verweis auf „Medien“. **Grund:** Medien gehören zu einem Newsletter, dieses Aussehen gilt für alle; das Bild
+  bleibt, wenn es dort gelöscht wird, und ist auch vor der Anmeldung abrufbar.
+- **Entscheidung:** Der Server nimmt nur ein Bild aus „Medien“ des gewählten Newsletters (im Assistenten
+  `logo_media_id`/`symbol_media_id` mit `newsletter`). **Grund:** dieselbe Regel wie beim Branding; die Auswahl zeigt
+  auch nur diese Bilder.
+
+## 2026-12-25 – 1.0.0 wird veröffentlicht (Karte 43D0909A)
+
+- **Entscheidung (Lino, Review 43DB31B4):** 1.0.0 geht hinaus, ohne Entwurfs-Hinweis, mit Datum vom 25.12. Der
+  Release-Text bei GitHub ist `docs/releases/1.0.0.md`; die Bilder verlinkt er über den Tag `v1.0.0`.
+  **Grund:** Relative Bildpfade zeigt eine Release-Seite nicht.
+- **Entscheidung:** Spätere Arbeit an der Oberfläche (HIG-Korrekturen, PR 366; Statistik, PR 368) gehört nicht in
+  1.0.0. **Grund:** Abgenommen ist der Stand ohne sie.
+
+## 2026-12-25 – Code auf Englisch: Modul für Modul, Schnittstellen zuletzt (Karte 94EAB215)
+
+- **Entscheidung:** Jeder Schritt übersetzt ein Modul (Dateiname, Typen, Funktionen, Kommentare, Tests) ohne
+  Verhaltensänderung, je Schritt ein PR. Unverändert bleiben vorerst: Feldnamen, die Datenbankspalten oder JSON-Felder
+  sind, Datenbanktabellen, Rechtenamen (`kontakte.lesen` …), Aktionsnamen im Protokoll, die Marke `// nl-frei:` und alle
+  deutschen Nutzertexte. Sie folgen in eigenen Schritten, Datenbank nur per Migration mit Test gegen Altdaten,
+  Schnittstellen mit den alten Namen als Alias.
+- **Grund:** Alte Links, eingebaute Formulare und alte MCP-Namen dürfen nie brechen (Karte 94EAB215).

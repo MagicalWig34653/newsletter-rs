@@ -14,12 +14,12 @@ use axum::http::{Request, StatusCode};
 use chrono::Utc;
 use http_body_util::BodyExt;
 use newsletter::benutzer;
+use newsletter::encryption::{EncryptionKey, test_key};
 use newsletter::installation::Installation;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::mailserver::{Mailserver, test_eingabe};
 use newsletter::passkey::testgeraet;
 use newsletter::proxy::TrustedProxies;
-use newsletter::schluessel::{Schluessel, test_schluessel};
 use newsletter::store::{self, Store};
 use newsletter::versand;
 use newsletter::web::{Options, router};
@@ -687,13 +687,13 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
         (1u64, "rueckmeldung@example.test"),
         (m2, "verein-bericht@example.test"),
     ] {
-        newsletter::mandanten::angaben_setzen(
+        newsletter::customer::save_settings(
             &e.st.fuer(kunde),
-            &newsletter::mandanten::Angaben {
+            &newsletter::customer::CustomerSettings {
                 rueckmeldung_an: Some(adresse.into()),
                 ..Default::default()
             },
-            &test_schluessel(),
+            &test_key(),
             None,
             Utc::now(),
         )
@@ -1029,13 +1029,13 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     e.mailserver(&zwei, "verein@example.test", "Beispielverein")
         .await;
     let schluessel = "v".repeat(40);
-    newsletter::mandanten::angaben_setzen(
+    newsletter::customer::save_settings(
         &e.st.fuer(m2),
-        &newsletter::mandanten::Angaben {
+        &newsletter::customer::CustomerSettings {
             website_schluessel: Some(schluessel.clone()),
             ..Default::default()
         },
-        &test_schluessel(),
+        &test_key(),
         None,
         Utc::now(),
     )
@@ -1142,7 +1142,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
 
     // The customer-wide Turnstile secret of the earlier setup (not editable any more; forms have their own).
     sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = ?")
-        .bind(test_schluessel().verschluesseln("geheim-verein"))
+        .bind(test_key().encrypt("geheim-verein"))
         .bind(m2)
         .execute(e.st.pool())
         .await
@@ -1160,7 +1160,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
         .header("x-newsletter-zeit", zeit.to_string())
         .header(
             "x-newsletter-signatur",
-            newsletter::website::signatur(&schluessel, zeit, body.as_bytes()),
+            newsletter::website::signature(&schluessel, zeit, body.as_bytes()),
         );
     let r = e.send(b, body).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -1181,7 +1181,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
             .header("x-newsletter-zeit", jetzt.to_string())
             .header(
                 "x-newsletter-signatur",
-                newsletter::website::signatur(key, zeit, signiert_body.as_bytes()),
+                newsletter::website::signature(key, zeit, signiert_body.as_bytes()),
             )
     };
     let geaendert = neu.replace("falsch@", "anders@");
@@ -1352,7 +1352,7 @@ async fn assistant_says_newsletter_and_takes_the_old_names_for_one_version() {
         rueckmeldung: vec![],
         import_dir: None,
         installation: Installation::neu(false, vec![], TrustedProxies::default()),
-        key: newsletter::schluessel::test_schluessel(),
+        key: newsletter::encryption::test_key(),
     };
     let user = Some(chef.id);
 
@@ -1447,7 +1447,7 @@ async fn assistent_arbeitet_je_kunde() {
         rueckmeldung: vec![],
         import_dir: Some(std::env::temp_dir()),
         installation: Installation::neu(false, vec![], TrustedProxies::default()),
-        key: newsletter::schluessel::test_schluessel(),
+        key: newsletter::encryption::test_key(),
     };
     sqlx::query("UPDATE mandanten SET pruefadressen = 'pruefung@example.test' WHERE id = 1")
         .execute(e.st.pool())
@@ -1590,8 +1590,8 @@ async fn assistent_arbeitet_je_kunde() {
 #[tokio::test]
 async fn schluesselwechsel_verschluesselt_alles_neu() {
     let st = store::testdb::fresh().await;
-    let alt = test_schluessel();
-    let neu = Schluessel::aus_text("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=").unwrap();
+    let alt = test_key();
+    let neu = EncryptionKey::from_text("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=").unwrap();
     let mut eingabe = test_eingabe("Post", "smtp.example.test", 587, "a@example.test");
     eingabe.tls = "required".into();
     eingabe.benutzer = "a@example.test".into();
@@ -1601,8 +1601,8 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
         .await
         .unwrap();
     sqlx::query("UPDATE mandanten SET website_schluessel = ?, turnstile_secret = ? WHERE id = 1")
-        .bind(alt.verschluesseln("web-key"))
-        .bind(alt.verschluesseln("turn-key"))
+        .bind(alt.encrypt("web-key"))
+        .bind(alt.encrypt("turn-key"))
         .execute(st.pool())
         .await
         .unwrap();
@@ -1610,14 +1610,14 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
     sqlx::query(
         "UPDATE newsletters SET website_schluessel = ?, turnstile_secret = ? WHERE mandant_id = 1",
     )
-    .bind(alt.verschluesseln("nl-web-key"))
-    .bind(alt.verschluesseln("nl-turn-key"))
+    .bind(alt.encrypt("nl-web-key"))
+    .bind(alt.encrypt("nl-turn-key"))
     .execute(st.pool())
     .await
     .unwrap();
     // Das Geheimnis einer Authenticator-App (zweite Stufe).
     sqlx::query("INSERT INTO users (email, name, created_at, totp_geheimnis) VALUES ('t@example.test', 'T', NOW(), ?)")
-        .bind(alt.verschluesseln("totp-geheim"))
+        .bind(alt.encrypt("totp-geheim"))
         .execute(st.pool())
         .await
         .unwrap();
@@ -1626,11 +1626,11 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
         "INSERT INTO optin_ways (mandant_id, public_id, name, turnstile, turnstile_site_key, turnstile_secret)
          VALUES (1, 'AAAAAAAAAAAAAAAAAAAAAA', 'Shop', 1, '0x4AAAA-beispiel', ?)",
     )
-    .bind(alt.verschluesseln("form-turn-key"))
+    .bind(alt.encrypt("form-turn-key"))
     .execute(st.pool())
     .await
     .unwrap();
-    let n = newsletter::mandanten::schluessel_wechseln(&st, &alt, &neu)
+    let n = newsletter::customer::rotate_key(&st, &alt, &neu)
         .await
         .unwrap();
     assert_eq!(n, 7);
@@ -1639,24 +1639,24 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
             .fetch_one(st.pool())
             .await
             .unwrap();
-    assert_eq!(neu.entschluesseln(&form_secret).unwrap(), "form-turn-key");
+    assert_eq!(neu.decrypt(&form_secret).unwrap(), "form-turn-key");
     let (nw, nt): (String, String) = sqlx::query_as(
         "SELECT website_schluessel, turnstile_secret FROM newsletters WHERE mandant_id = 1",
     )
     .fetch_one(st.pool())
     .await
     .unwrap();
-    assert_eq!(neu.entschluesseln(&nw).unwrap(), "nl-web-key");
-    assert_eq!(neu.entschluesseln(&nt).unwrap(), "nl-turn-key");
+    assert_eq!(neu.decrypt(&nw).unwrap(), "nl-web-key");
+    assert_eq!(neu.decrypt(&nt).unwrap(), "nl-turn-key");
     let totp: String =
         sqlx::query_scalar("SELECT totp_geheimnis FROM users WHERE email = 't@example.test'")
             .fetch_one(st.pool())
             .await
             .unwrap();
-    assert_eq!(neu.entschluesseln(&totp).unwrap(), "totp-geheim");
+    assert_eq!(neu.decrypt(&totp).unwrap(), "totp-geheim");
     let m = st.mailserver(id).await.unwrap();
     assert_eq!(
-        neu.entschluesseln(m.passwort.as_deref().unwrap()).unwrap(),
+        neu.decrypt(m.passwort.as_deref().unwrap()).unwrap(),
         "kennwort-123"
     );
     let (w, t): (String, String) =
@@ -1664,11 +1664,11 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
             .fetch_one(st.pool())
             .await
             .unwrap();
-    assert_eq!(neu.entschluesseln(&w).unwrap(), "web-key");
-    assert_eq!(neu.entschluesseln(&t).unwrap(), "turn-key");
+    assert_eq!(neu.decrypt(&w).unwrap(), "web-key");
+    assert_eq!(neu.decrypt(&t).unwrap(), "turn-key");
     // Zweiter Lauf ändert nichts.
     assert_eq!(
-        newsletter::mandanten::schluessel_wechseln(&st, &alt, &neu)
+        newsletter::customer::rotate_key(&st, &alt, &neu)
             .await
             .unwrap(),
         0
@@ -1785,7 +1785,7 @@ async fn schalter_der_installation_nur_fuer_superadmin_mit_protokoll() {
 #[tokio::test]
 async fn mailserver_passwort_gilt_nur_fuer_das_eingegebene_ziel() {
     let st = store::testdb::fresh().await;
-    let s = test_schluessel();
+    let s = test_key();
     let basis = || {
         let mut e = test_eingabe("Post", "smtp.example.test", 587, "a@example.test");
         e.tls = "required".into();
@@ -1850,7 +1850,7 @@ async fn mailserver_passwort_gilt_nur_fuer_das_eingegebene_ziel() {
     st.mailserver_aendern(id, &e, &s, Utc::now()).await.unwrap();
     let m = st.mailserver(id).await.unwrap();
     assert_eq!(
-        s.entschluesseln(m.passwort.as_deref().unwrap()).unwrap(),
+        s.decrypt(m.passwort.as_deref().unwrap()).unwrap(),
         "neues-kennwort"
     );
 
@@ -2315,7 +2315,7 @@ async fn the_assistant_has_the_same_ways_and_rights() {
             i.interne_ziele_erlauben(true);
             i
         },
-        key: test_schluessel(),
+        key: test_key(),
     };
     let boss = Some(chef.id);
     let fields = json!({"label": "Sammelpost", "host": "127.0.0.1", "port": 2525, "tls": "required",
@@ -2550,7 +2550,7 @@ async fn a_changed_outgoing_server_pauses_approved_sends_until_they_are_resumed(
         rueckmeldung: vec![],
         import_dir: None,
         installation: Installation::neu(false, vec![], TrustedProxies::default()),
-        key: newsletter::schluessel::test_schluessel(),
+        key: newsletter::encryption::test_key(),
     };
     for (tool, args) in [
         ("bericht", json!({"id": v, "kunde": "Beispielverein"})),
@@ -3112,7 +3112,7 @@ async fn newsletter_admins_check_servers_without_seeing_access_data() {
         rueckmeldung: vec![],
         import_dir: None,
         installation: e.installation.clone(),
-        key: test_schluessel(),
+        key: test_key(),
     };
     let (failed, text) = werkzeug(
         &s,
@@ -3322,7 +3322,7 @@ async fn the_assistant_manages_newsletter_groups_and_asks_before_deleting() {
         rueckmeldung: vec![],
         import_dir: None,
         installation: Installation::neu(false, vec![], TrustedProxies::default()),
-        key: newsletter::schluessel::test_schluessel(),
+        key: newsletter::encryption::test_key(),
     };
     let user = Some(chef.id);
 
@@ -3448,7 +3448,7 @@ async fn the_check_of_a_server_without_sender_passes_and_points_to_senders() {
         rueckmeldung: vec![],
         import_dir: None,
         installation: e.installation.clone(),
-        key: test_schluessel(),
+        key: test_key(),
     };
     let (failed, text) = werkzeug(
         &s,
@@ -3485,4 +3485,88 @@ async fn a_server_without_sender_names_the_missing_sender_for_its_test_mail() {
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert!(r.body.contains("noch keinen Absender"), "{}", r.body);
+}
+
+/// Card 7CEE93AC: logo and symbol of the administration can come from "Medien". The administration keeps its own copy,
+/// and only an image of the chosen newsletter is taken.
+#[tokio::test]
+async fn admin_look_takes_a_copy_of_an_image_from_media() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let second = e.kunde(&chef, "Beispielverein").await;
+    let png = |w, h| {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(w, h)
+            .write_to(&mut out, image::ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    };
+    let add = async |mandant, name: &str, bytes| {
+        let st = e.st.fuer(mandant);
+        st.add_medium(name, bytes, "", Utc::now()).await.unwrap().id
+    };
+    let first = e.st.mandant();
+    let logo = add(first, "logo.png", png(300, 100)).await;
+    let symbol = add(first, "symbol.png", png(200, 200)).await;
+    let wide = add(first, "wide.png", png(400, 200)).await;
+    let foreign = add(second, "foreign.png", png(200, 200)).await;
+    const API: &str = "/admin/api/branding";
+
+    let change = json!({"logo_media_id": logo, "symbol_media_id": symbol});
+    e.post(Some(&chef), API, change).await.ok();
+    for bad in [
+        json!({"logo_media_id": foreign}),
+        json!({"symbol_media_id": foreign}),
+        json!({"logo_media_id": 999_999}),
+        json!({"symbol_media_id": wide}),
+        json!({"logo_media_id": logo, "logo": ""}),
+    ] {
+        let r = e.post(Some(&chef), API, bad.clone()).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {}",
+            r.body
+        );
+    }
+
+    // Deleting the image in "Medien" leaves the copy.
+    let st = e.st.fuer(first);
+    sqlx::query("DELETE FROM media WHERE customer_id = ?")
+        .bind(st.mandant())
+        .execute(st.pool())
+        .await
+        .unwrap();
+    let v = e.get(None, API).await.ok();
+    assert_eq!(
+        (&v["has_logo"], &v["has_symbol"]),
+        (&json!(true), &json!(true))
+    );
+    for picture in ["logo", "symbol"] {
+        let r = e.get(None, &format!("/admin/branding/{picture}")).await;
+        assert_eq!(r.status, StatusCode::OK, "{picture}");
+    }
+
+    // The assistant offers the same, with the newsletter the image belongs to.
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: Installation::neu(false, vec![], TrustedProxies::default()),
+        key: newsletter::encryption::test_key(),
+    };
+    let user = Some(chef.id);
+    let save = "admin_appearance_save";
+    let args = json!({"logo_media_id": foreign, "newsletter": "Standard"});
+    let (failed, text) = werkzeug(&s, user, save, args).await;
+    assert!(failed && text.starts_with("Logo:"), "{text}");
+    let args = json!({"logo_media_id": foreign});
+    let (failed, text) = werkzeug(&s, user, save, args).await;
+    assert!(failed && text.contains("Für welchen Newsletter"), "{text}");
+    let args = json!({"symbol_media_id": foreign, "newsletter": "Beispielverein"});
+    let (failed, text) = werkzeug(&s, user, save, args).await;
+    assert!(!failed, "{text}");
 }
