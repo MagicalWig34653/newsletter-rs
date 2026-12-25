@@ -185,7 +185,8 @@ settings_browser() {
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETTINGS:-browser_settings}"
   app_start "$ROOT/target/debug/newsletter" "$TMP/settings.log"
   SETTINGS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
-  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$SETTINGS_ADMIN node "$ROOT/e2e/settings.mjs" ||
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$SETTINGS_ADMIN \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_SETTINGS:-browser_settings} node "$ROOT/e2e/settings.mjs" ||
     { tail -40 "$TMP/settings.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_SETTINGS:-}" ]]; then settings_browser; echo "E2E (settings only) green."; exit 0; fi

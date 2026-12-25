@@ -401,7 +401,7 @@ Tools:
 | `media_delete` | Delete an image; for images in use only with `confirm` |
 | `optin_ways` / `optin_way_save` / `optin_way_delete` | List, create or change (with code and place of installation) and delete forms for websites |
 | `optin_way_test` / `optin_way_publish` | Set the test address and, after a successful entry, unlock for everyone |
-| `optin_way_link_address` | Set the address for confirmations per form (default, own domain (DNS), via your website (SDK)); read: `optin_ways` |
+| `optin_way_link_address` | Set the address for confirmations per form (default, own domain (DNS), via your website); read: `optin_ways` |
 | `newsletter_aendern` | Change the name (right “Name eines Newsletters ändern”, in the administration on the page “Newsletter”) or identifier (right “Kennung eines Newsletters ändern”) of a newsletter |
 
 Every response comes as text and structured; the structured version additionally contains the text in the field
