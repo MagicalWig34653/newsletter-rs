@@ -703,6 +703,31 @@ impl Store {
         Ok(rows.into_iter().collect())
     }
 
+    /// The media the newsletter's appearance uses, each with (logo, symbol, image of the link preview).
+    pub async fn media_appearance_uses(
+        &self,
+    ) -> Result<std::collections::HashMap<u64, (bool, bool, bool)>, sqlx::Error> {
+        let row: Option<(Option<u64>, Option<u64>, Option<u64>, Option<u64>)> = sqlx::query_as(
+            "SELECT logo_media_id, logo_dark_media_id, symbol_media_id, share_media_id FROM mandanten WHERE id = ?",
+        )
+        .bind(self.mandant())
+        .fetch_optional(self.pool())
+        .await?;
+        let mut uses = std::collections::HashMap::<u64, (bool, bool, bool)>::new();
+        if let Some((logo, dark, symbol, preview)) = row {
+            for id in [logo, dark].into_iter().flatten() {
+                uses.entry(id).or_default().0 = true;
+            }
+            if let Some(id) = symbol {
+                uses.entry(id).or_default().1 = true;
+            }
+            if let Some(id) = preview {
+                uses.entry(id).or_default().2 = true;
+            }
+        }
+        Ok(uses)
+    }
+
     /// Bytes the customer's media take, previous versions included.
     pub async fn media_bytes(&self) -> Result<i64, sqlx::Error> {
         sqlx::query_scalar(

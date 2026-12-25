@@ -3931,3 +3931,9 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** ein Speichern je Kategorie und nur ein hervorgehobener Knopf.
 - Damit ist die Zeile „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) überholt: Das Symbol speichert nicht
   mehr sofort, der Hinweis darauf entfällt.
+
+## 2026-12-25 – Medien: Verwendung als Logo, Symbol und Vorschaubild zählt wie jede andere (Karte 6E3E358F)
+
+- **Entscheidung:** Liste, Seite und Löschfrage unter „Medien“ nennen neben Entwürfen und Versänden auch Logo, Symbol
+  und Vorschaubild der Link-Vorschau; Löschen bleibt mit Rückfrage möglich. **Grund:** Der Server verlangte die
+  Bestätigung, die Seite schickte sie nur für Entwürfe und Versände, so ließ sich das Bild nicht löschen.

@@ -8,7 +8,7 @@
   import { Skeleton } from '$lib/components/ui/skeleton';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, datum, geheZu as navigate, href, zeit } from '../api.svelte';
-  import { encodeFile, MAX_DESCRIPTION, reduction, size, type MediaUse, type MediumDetail } from '../media';
+  import { encodeFile, MAX_DESCRIPTION, reduction, size, type AppearanceUses, type MediaUse, type MediumDetail } from '../media';
   import Feld from '../Feld.svelte';
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -30,9 +30,11 @@
   let pending: { filename: string; data: string } | null = null;
   let usedIn = $state<MediaUse[]>([]);
   let hidden = $state(0);
+  let appearance = $state<AppearanceUses>({});
+  let used = $derived(usedIn.length > 0 || hidden > 0 || !!(appearance.logo || appearance.symbol || appearance.link_preview));
   let questionError = $state<string | null>(null);
 
-  type Refusal = { confirm_needed?: boolean; used_in?: MediaUse[]; hidden?: number };
+  type Refusal = AppearanceUses & { confirm_needed?: boolean; used_in?: MediaUse[]; hidden?: number };
 
   function show(m: MediumDetail) {
     medium = m;
@@ -96,6 +98,7 @@
     } else if (r.daten.confirm_needed) {
       usedIn = r.daten.used_in ?? [];
       hidden = r.daten.hidden ?? 0;
+      appearance = {};
       question = 'replace';
     } else if (question) questionError = r.fehler;
     else notice = { art: 'fehler', text: r.fehler ?? '', where: 'file' };
@@ -129,6 +132,7 @@
   function askDelete() {
     usedIn = medium!.used_in;
     hidden = medium!.hidden;
+    appearance = medium!;
     questionError = null;
     question = 'delete';
   }
@@ -137,13 +141,14 @@
     busy = 'delete';
     questionError = null;
     const filename = medium!.filename;
-    const r = await anfrage<Refusal>('POST', `media/${medium!.id}/delete`, { confirm: usedIn.length > 0 || hidden > 0 });
+    const r = await anfrage<Refusal>('POST', `media/${medium!.id}/delete`, { confirm: used });
     busy = null;
     if (r.status === 200) navigate(`/media?deleted=${encodeURIComponent(filename)}`);
     else if (r.daten.confirm_needed) {
       // Used since the page was loaded: ask again, now naming them.
       usedIn = r.daten.used_in ?? [];
       hidden = r.daten.hidden ?? 0;
+      appearance = r.daten;
     } else questionError = r.fehler;
   }
 </script>
@@ -268,7 +273,7 @@
           {#if medium.logo}<p class="mt-0 mb-2 text-sm">Logo in den E-Mails zum Anmelden und auf den Seiten dazu. <a class="underline" href={href('/settings/branding')}>Ändern</a></p>{/if}
           {#if medium.symbol}<p class="mt-0 mb-2 text-sm">Symbol der Seiten für Leser. <a class="underline" href={href('/settings/branding')}>Ändern</a></p>{/if}
           {#if !medium.used_in.length && !medium.hidden}
-            <p class="m-0 text-sm text-muted-foreground">{medium.logo || medium.symbol || medium.link_preview ? 'In keinem Newsletter.' : 'Noch in keinem Newsletter.'}</p>
+            {#if !medium.logo && !medium.symbol && !medium.link_preview}<p class="m-0 text-sm text-muted-foreground">Noch in keinem Newsletter.</p>{/if}
           {:else}
             <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm">
               {#each medium.used_in as use (use.id)}
@@ -304,20 +309,25 @@
       <Dialog.Description>
         {#if question === 'replace'}
           Das Bild steckt in verschickten Mails. Auch dort erscheint dann das neue Bild, in manchen Mail-Programmen erst am nächsten Tag.
-        {:else if usedIn.length || hidden}
+        {:else if usedIn.length || hidden || appearance.logo}
           Das Bild wird verwendet. Nach dem Löschen fehlt es dort, auch in schon verschickten Mails. Das lässt sich nicht rückgängig machen.
+        {:else if used}
+          Das Bild wird verwendet. Das Löschen lässt sich nicht rückgängig machen.
         {:else}
           Der Link funktioniert dann nicht mehr. Das lässt sich nicht rückgängig machen.
         {/if}
       </Dialog.Description>
     </Dialog.Header>
 
-    {#if usedIn.length || hidden}
+    {#if used}
       <ul class="m-0 flex list-disc flex-col gap-1 pl-5">
         {#each usedIn.filter((u) => question === 'delete' || u.sent) as use (use.id)}
           <li>„{use.subject || 'Ohne Betreff'}“ <span class="text-muted-foreground">({useState(use)})</span></li>
         {/each}
         {#if hidden}<li class="text-muted-foreground">{hiddenText(hidden)}</li>{/if}
+        {#if appearance.logo}<li>Logo in den E-Mails und auf den Seiten für Leser</li>{/if}
+        {#if appearance.symbol}<li>Symbol der Seiten für Leser <span class="text-muted-foreground">(danach wieder der Anfangsbuchstabe)</span></li>{/if}
+        {#if appearance.link_preview}<li>Vorschaubild beim Teilen von Links <span class="text-muted-foreground">(danach wieder das Logo, falls gewählt)</span></li>{/if}
       </ul>
     {/if}
     {#if question === 'replace'}
@@ -339,7 +349,7 @@
       {#if question === 'replace'}
         <Button class="h-10" disabled={busy !== null} onclick={() => replace(true)}>Trotzdem ersetzen</Button>
       {:else}
-        <Button variant="destructive" class="h-10" disabled={busy !== null} onclick={remove}>{usedIn.length || hidden ? 'Trotzdem löschen' : 'Löschen'}</Button>
+        <Button variant="destructive" class="h-10" disabled={busy !== null} onclick={remove}>{used ? 'Trotzdem löschen' : 'Löschen'}</Button>
       {/if}
     </Dialog.Footer>
   </Dialog.Content>

@@ -5,7 +5,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Skeleton } from '$lib/components/ui/skeleton';
   import { anfrage, app, href, zahl } from '../api.svelte';
-  import { newsletters, size, type ListedMedium } from '../media';
+  import { size, usedFor, type ListedMedium } from '../media';
   import Kopf from '../Kopf.svelte';
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -89,7 +89,7 @@
               </span>
               <span class="truncate text-sm font-medium" title={medium.filename}>{medium.filename}</span>
               <span class="text-xs text-muted-foreground">{medium.width} × {medium.height} · {size(medium.bytes)}</span>
-              <span class="text-xs text-muted-foreground">{medium.uses ? `In ${newsletters(medium.uses)}` : 'Noch nicht verwendet'}</span>
+              <span class="text-xs text-muted-foreground">{usedFor(medium)}</span>
               <span class="text-xs text-muted-foreground">{medium.fetches_total ? `${medium.fetches_total.toLocaleString('de-DE')} ${medium.fetches_total === 1 ? 'Abruf' : 'Abrufe'}` : 'Keine Abrufe'}</span>
               {#if !medium.alt_text}<span class="self-start rounded-full border border-warn/40 bg-warn-soft px-2 py-0.5 text-xs text-warn">Beschreibung fehlt</span>{/if}
             </a>
