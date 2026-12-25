@@ -398,6 +398,8 @@ assert.equal(await tags.getByRole('button').count(), 0);
 assert.equal(await tags.getByRole('combobox').count(), 0);
 await bilder(p, 'einzeln-ohne-recht');
 await nav(p, 'Tags');
+// The page left behind carries the same sentence until the next one is shown.
+await h1(p, 'Tags');
 await p.getByText('Sie dürfen Tags ansehen, aber nicht ändern.').waitFor();
 await zeile('Kartenverkauf').waitFor();
 assert.equal(await p.getByRole('button', { name: /Neuer Tag|bearbeiten/i }).count(), 0);
