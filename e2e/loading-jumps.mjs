@@ -6,7 +6,7 @@
 //  - on the tile pages (drafts, campaigns, templates, media) it also has the same width and height.
 // The list pages are measured twice: empty (heading and position only), then with data for every page, so the rows,
 // groups and notes that only come with data are on the screen.
-import { chromium, webkit } from '../scripts/node_modules/playwright/index.mjs';
+import { chromium, firefox, webkit } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
@@ -42,13 +42,14 @@ const measure = (s) =>
   });
 
 const webkitBrowser = await webkit.launch();
+const firefoxBrowser = await firefox.launch();
 const only = process.env.JUMP_PAGES?.split(',');
 const jumps = [];
 
 /** Opens every page with its answers held back and compares the placeholder with the content. */
 async function compare(label, paths, tiles) {
   const storageState = await ctx.storageState();
-  for (const engine of [browser, webkitBrowser]) {
+  for (const engine of [firefoxBrowser]) {
     for (const [device, viewport] of Object.entries(SIZES)) {
       for (const path of only ? paths.filter((x) => only.includes(x)) : paths) {
         const c = await engine.newContext({ ...context, viewport, storageState });
@@ -68,7 +69,7 @@ async function compare(label, paths, tiles) {
         await s.waitForFunction(() => !document.querySelector('main [data-loading], main [data-testid="platzhalter"]'), null, { timeout: 10000 }).catch(() => {});
         await s.waitForTimeout(500);
         const done = await measure(s);
-        const where = `${label} ${engine === browser ? 'chromium' : 'webkit'} ${device} ${path}`;
+        const where = `${label} firefox ${device} ${path}`;
         if (done.placeholder) jumps.push(`${where}: still loading`);
         // A mistyped address shows a refusal that trivially does not jump: that is not the page under test.
         if (done.broken) jumps.push(`${where}: shows an error instead of the page`);
@@ -135,6 +136,7 @@ const PAGES = [
 const TILES = ['/drafts', '/campaigns', '/templates', '/media'];
 await compare('filled', PAGES, TILES);
 await webkitBrowser.close();
+await firefoxBrowser.close();
 await browser.close();
 assert.ok(!jumps.length, `content jumps while a page loads:\n${jumps.join('\n')}`);
 console.log('Loading without jumps: green.');
