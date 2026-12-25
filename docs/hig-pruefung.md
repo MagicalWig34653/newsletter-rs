@@ -116,6 +116,7 @@ Nicht geprüft: Zustand „ohne Recht“, Warndialoge, Leserseiten, echte Gerät
 | Dialog „Absender anlegen“, „Absender bearbeiten“ | ja | ja | ja | ja | ohne Befund |
 | Dialog „Mailserver anlegen“, „Mailserver bearbeiten“ | ja | ja | ja | ja | ohne Befund |
 | Dialog „Person anlegen“ | ja | ja | ja | ja | ohne Befund |
+| Dialog „Bild wählen“ (Aussehen der Verwaltung) | ja | ja | ja | ja | ohne Befund |
 | Schutz vor Bots: Reiter Formulare, Empfindlichkeit, Adressen | ja | ja | ja | ja | ohne Befund |
 | Versände vergleichen | ja | ja | ja | ja | am Handy unlesbare Tabelle mit denselben Zahlen: entfernt; Betreffzeilen brechen um |
 | Aussehen der Verwaltung: Ladefehler | ja | ja | ja | ja | Fehler verschluckt, leere Felder speicherbar: behoben |
@@ -124,7 +125,7 @@ Nicht geprüft: Zustand „ohne Recht“, Warndialoge, Leserseiten, echte Gerät
 ### Offen (Schönheitsfehler, nicht geändert)
 
 - Editor-Werkzeugleiste 32 px und Menüeinträge 40 px: über dem Mindestmaß, unter den empfohlenen 44 px.
-- Gewählte Karte mit orangem Rand (Formulare, Absender).
+- Gewählte Auswahlkarte: im Formular-Dialog orange, im Absender-Dialog schwarz bzw. weiß.
 - Einstellungen am Handy: Überschrift der Seite und der Karte lauten gleich.
 - Zwei Schreibweisen des Zurück-Links; „Als CSV“ im Protokoll ist eckig.
 - Tag-Knöpfe stehen untereinander; beim Laden fehlt der Hauptknopf.
@@ -145,7 +146,7 @@ Nicht geprüft: Zustand „ohne Recht“, Warndialoge, Leserseiten, echte Gerät
 | H10 | Abweichung | eigener Eintrag „Darstellung“, Folgt ohne Wahl dem System; Bestand, nicht geändert |
 | H11 | erfüllt | Farb-Tokens; Mailvorschau bleibt weiß (so kommt die Mail an) |
 | H12 | erfüllt | gemessen auf allen Bildern, kein Fund |
-| H13 | erfüllt | Orange nur Hauptaktion, aktueller Bereich, Zahlen, Diagramm |
+| H13 | teilweise | Orange nur Hauptaktion, aktueller Bereich, Zahlen, Diagramm; Ausnahme: gewählte Auswahlkarte (siehe offen) |
 | H14 | erfüllt | Status mit Text oder Punkt und Text |
 | H15 | erfüllt | Milchglas nur für Kopf- und Fußleiste |
 | H16 | erfüllt | nach Anhebung der 10-px-Zeilen; gemessen |
@@ -172,7 +173,7 @@ Nicht geprüft: Zustand „ohne Recht“, Warndialoge, Leserseiten, echte Gerät
 | H37 | erfüllt | Anlegen- und Bearbeiten-Dialoge angesehen, Schließen oben rechts; Rückfrage beim Verwerfen nicht durchgespielt |
 | H38 | erfüllt | ein Blatt, Schließen an gewohnter Stelle |
 | H39 | nicht geprüft | Warndialoge nicht geöffnet |
-| H40 | N/A | keine Aktionsmenüs auf den geprüften Ansichten |
+| H40 | erfüllt | „Löschen“ im Formular-Dialog am Handy abgesetzt und zuletzt; sonst keine Aktionsmenüs |
 | H41 | N/A | keine Popover auf den geprüften Ansichten |
 | H42 | erfüllt |  |
 | H43 | erfüllt | Felder beschriftet |
