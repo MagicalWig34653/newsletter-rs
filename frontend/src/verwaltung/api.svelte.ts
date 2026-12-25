@@ -240,6 +240,19 @@ async function ask(url: string, init: RequestInit, limit?: number, left?: AbortS
   return status >= 200 && status < 300 ? { status: 0, data: {}, trouble: 'unreadable' } : { status, data: {}, trouble: status >= 500 ? 'unreadable' : null };
 }
 
+/** A save that was still under way when its page was left: what is read next must already see it. */
+let leftSaving: Promise<unknown> | null = null;
+
+export function readAfter(save: Promise<unknown>) {
+  const done: Promise<void> = save.then(
+    () => {},
+    () => {},
+  ).then(() => {
+    if (leftSaving === done) leftSaving = null;
+  });
+  leftSaving = done;
+}
+
 /** Requests of the page that is open. Leaving it gives them up: a slow one must not hold up the pages after it. */
 let pageReads = new AbortController();
 
@@ -266,6 +279,7 @@ export async function anfrage<T = Record<string, unknown>>(
   if (methode === 'GET') {
     // The session belongs to every page.
     const left = pfad === 'session' ? undefined : pageReads.signal;
+    if (left) await leftSaving;
     reply = await ask(url, init, READ_TIMEOUT_MS, left);
     // Once more without a word. Only reads: a change could otherwise happen twice.
     if (reply.trouble && !left?.aborted) reply = await ask(url, init, READ_TIMEOUT_MS, left);

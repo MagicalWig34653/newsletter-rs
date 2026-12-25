@@ -6,7 +6,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { ArrowLeft, ChevronDown } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { anfrage, app, geheZu, href, leave, zahl, zeit, germanMoment } from '../api.svelte';
+  import { anfrage, app, geheZu, href, leave, zahl, zeit, germanMoment, readAfter } from '../api.svelte';
   import { allIds, fromServer, noTags, pickedKey, type AudienceTag, type Bucket, type Excluded, type Picked, type TagChoice } from '../audience';
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
   import Assign from '../Assign.svelte';
@@ -374,8 +374,8 @@
       return (leaving = confirm(neu ? 'Der neue Entwurf ist noch nicht angelegt, die Eingaben gehen verloren. Trotzdem verlassen?' : 'Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?'));
     };
     return () => {
-      // Leaving within the pause after typing still saves.
-      if (automatic && d && autosave.state === 'pending') void autosave.flush();
+      // Leaving within the pause after typing still saves, and the next page reads what was saved.
+      if (automatic && d && (autosave.state === 'pending' || autosave.state === 'saving')) readAfter(autosave.flush());
       destroyed = true;
       leave.ask = null;
       clearInterval(clock);
