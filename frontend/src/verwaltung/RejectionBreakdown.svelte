@@ -1,6 +1,7 @@
 <script lang="ts">
   // One reason of "Warum abgewiesen" broken down by website, form and step (card 3D2D4F65). A website that was turned
   // away as foreign can be allowed here; it goes through the same save as the list under "Formulare und Seiten".
+  import { tick } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Skeleton } from '$lib/components/ui/skeleton';
@@ -40,7 +41,9 @@
   let failed = $state(false);
   let asked = $state<string | null>(null);
   let confirm = $state(false);
-  let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+  // The answer to "allow" belongs to the website it was asked for, so it shows where the person tapped.
+  let message = $state<{ art: 'ok' | 'fehler'; hostname: string; text: string } | null>(null);
+  let messageBox = $state<HTMLElement | null>(null);
   let busy = $state(false);
 
   const STEPS = { check: 'Prüfung gestartet', submit: 'Anmeldung abgeschickt' };
@@ -75,10 +78,13 @@
     message = null;
     const refusal = await allow(hostname);
     if (refusal === null) {
-      message = { art: 'ok', text: `${hostname} ist jetzt erlaubt. Formulare von dort werden ab sofort angenommen.` };
       await load();
-    } else message = { art: 'fehler', text: refusal };
+      message = { art: 'ok', hostname, text: `${hostname} ist jetzt erlaubt. Formulare von dort werden ab sofort angenommen.` };
+    } else message = { art: 'fehler', hostname, text: refusal };
     busy = false;
+    await tick();
+    messageBox?.focus({ preventScroll: true });
+    messageBox?.scrollIntoView({ block: 'nearest' });
   }
 </script>
 
@@ -86,10 +92,11 @@
   <Dialog.Content class="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg" data-testid="breakdown">
     <Dialog.Header class="pr-8">
       <Dialog.Title>{title}</Dialog.Title>
-      <Dialog.Description>{count(total)} in den letzten 30 Tagen, nach Website, Formular und Schritt.</Dialog.Description>
+      <Dialog.Description>{data && data.sites.length === 0 ? 'Letzte 30 Tage' : `${count(total)} in den letzten 30 Tagen, nach Website, Formular und Schritt.`}</Dialog.Description>
     </Dialog.Header>
-    <div class="-mx-4 grid min-h-0 gap-4 overflow-y-auto px-4" data-testid="breakdown-body">
-    {#if message}<Alert art={message.art}>{message.text}</Alert>{/if}
+    <!-- Without buttons inside, the list itself takes the focus, so the keyboard can scroll it. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="-mx-4 grid min-h-0 gap-4 overflow-y-auto px-4 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" data-testid="breakdown-body" tabindex={editable && reason === 'bad_origin' ? undefined : 0}>
     {#if failed}
       <LoadError message="Die Aufschlüsselung konnte nicht geladen werden. Ihre Zahlen sind nicht verloren." endgueltig={false} retry={load} />
     {:else if !data}
@@ -103,7 +110,7 @@
         {#each data.sites as site (site.hostname)}
           <li class="grid gap-2 rounded-lg border p-3" data-testid="site">
             <div class="flex items-baseline justify-between gap-3">
-              <strong class="min-w-0 break-all">{name(site.hostname)}</strong>
+              <strong class="min-w-0 wrap-anywhere">{name(site.hostname)}</strong>
               <strong>{count(site.count)}</strong>
             </div>
             <p class="m-0 -mt-1.5 text-xs text-muted-foreground">{last(site.last_day)}{site.allowed && reason === 'bad_origin' ? ' · inzwischen erlaubt' : ''}</p>
@@ -116,6 +123,9 @@
                 </li>
               {/each}
             </ul>
+            {#if message?.hostname === site.hostname}
+              <div bind:this={messageBox} tabindex="-1" class="rounded-lg focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"><Alert art={message.art}>{message.text}</Alert></div>
+            {/if}
             {#if site.allowable && editable}
               <div><Button variant="outline" class="min-h-11" disabled={busy} onclick={() => { asked = site.hostname; confirm = true; }}>Diese Website erlauben</Button></div>
             {/if}
@@ -138,6 +148,7 @@
   bind:open={confirm}
   title="Diese Website erlauben?"
   text={`Formulare auf ${asked} werden ab sofort angenommen. Erlauben Sie nur Adressen, die Ihnen gehören. Entfernen können Sie sie jederzeit unter „Formulare und Seiten“.`}
+  highlight={asked ?? ''}
   action="Website erlauben"
   variant="default"
   onconfirm={confirmed}

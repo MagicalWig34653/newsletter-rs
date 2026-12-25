@@ -694,6 +694,7 @@ assert.match(told, /Fußzeile/);
 const question = admin.getByTestId('confirm');
 await allowButton('kopie.example.test').click();
 await question.getByText('Formulare auf kopie.example.test werden ab sofort angenommen.', { exact: false }).waitFor();
+await question.locator('strong').getByText('kopie.example.test', { exact: true }).waitFor();
 await images(admin, 'breakdown-confirm', question.getByRole('heading'));
 await question.getByRole('button', { name: 'Abbrechen' }).click();
 await question.waitFor({ state: 'hidden' });
@@ -732,6 +733,7 @@ assert.equal(await admin.getByLabel('Adressen Ihrer Website').inputValue(), 'www
   await admin.route(rejections, (route) => route.fulfill({ json: { total: 0, sites: [] } }), { times: 1 });
   await foreignReason.click();
   await breakdown.getByText('Noch nichts aufgeschlüsselt.', { exact: false }).waitFor();
+  await breakdown.getByText('Letzte 30 Tage', { exact: true }).waitFor();
   await images(admin, 'breakdown-empty', breakdown.getByRole('heading', { name: 'Von einer fremden Website' }));
   await admin.keyboard.press('Escape');
   await breakdown.waitFor({ state: 'hidden' });
