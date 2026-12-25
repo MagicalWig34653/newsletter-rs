@@ -4,7 +4,7 @@
 use super::{Ergebnis, Server, text};
 use crate::assignments::{Actor, Confirmation, Reason, Target};
 use crate::link_address::AddressError;
-use crate::rechte::{Umfang, Zugriff};
+use crate::permissions::{Access, Scope};
 use crate::store::StoreError;
 use crate::tags::Tag;
 use crate::verwaltung::{ContactFilter, csv_text, filter_sql};
@@ -15,9 +15,9 @@ const SEITE: u32 = 100;
 const KEIN_RECHT: &str = "Dafür fehlt dir das Recht.";
 
 /// Der Umfang, in dem die Person beides darf: das Recht des Assistenten und das der Verwaltung.
-pub(super) fn umfang(z: &Zugriff, assistent: &str, recht: &str) -> Result<Umfang, String> {
-    if z.hat(assistent) && z.hat(recht) {
-        Ok(z.umfang(assistent).schnitt(&z.umfang(recht)))
+pub(super) fn umfang(z: &Access, assistent: &str, recht: &str) -> Result<Scope, String> {
+    if z.has(assistent) && z.has(recht) {
+        Ok(z.scope(assistent).intersect(&z.scope(recht)))
     } else {
         Err(KEIN_RECHT.into())
     }
@@ -67,7 +67,7 @@ impl Server {
     }
 
     /// Der Tag zum Argument `tag` (Kennung oder Name) mit der Zahl der Personen im Umfang.
-    pub(super) async fn tag_wahl(&self, a: &Value, u: &Umfang) -> Result<Tag, String> {
+    pub(super) async fn tag_wahl(&self, a: &Value, u: &Scope) -> Result<Tag, String> {
         let gesucht = self
             .store
             .tag_finden(text(a, "tag")?)
@@ -79,7 +79,7 @@ impl Server {
             .ok_or_else(|| fehler(StoreError::NotFound))
     }
 
-    pub(super) async fn tags_liste(&self, z: &Zugriff) -> Ergebnis {
+    pub(super) async fn tags_liste(&self, z: &Access) -> Ergebnis {
         let u = umfang(z, "assistent.lesen", "kontakte.lesen")?;
         let l = self.store.tags(&u).await.map_err(fehler)?;
         let zeilen: Vec<String> = l
@@ -102,7 +102,7 @@ impl Server {
     pub(super) async fn address_ids(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
     ) -> Result<(Vec<u64>, Vec<String>), String> {
         let mut wanted: Vec<&str> = match a["addresses"].as_array() {
             Some(l) => l.iter().filter_map(Value::as_str).collect(),
@@ -112,7 +112,7 @@ impl Server {
         let (mut ids, mut unknown) = (Vec::new(), Vec::new());
         for address in wanted {
             let id = match self.store.contact_by_email(address.trim()).await {
-                Ok(c) => crate::rechte::kontakt_im_umfang(&self.store, c.id, u)
+                Ok(c) => crate::permissions::contact_in_scope(&self.store, c.id, u)
                     .await
                     .map_err(fehler)?
                     .then_some(c.id),
@@ -134,15 +134,15 @@ impl Server {
     }
 
     /// Plain tags need the right for all newsletters, the newsletter tag the right for that newsletter.
-    pub(super) async fn target_allowed(&self, target: Target, u: &Umfang) -> Result<(), String> {
+    pub(super) async fn target_allowed(&self, target: Target, u: &Scope) -> Result<(), String> {
         let allowed = match target {
-            Target::Tag(_) => *u == Umfang::Alle,
+            Target::Tag(_) => *u == Scope::All,
             Target::Newsletter => self
                 .store
                 .newsletter_target()
                 .await
                 .map_err(fehler)?
-                .is_some_and(|(id, _)| u.enthaelt(id)),
+                .is_some_and(|(id, _)| u.includes(id)),
         };
         if allowed {
             Ok(())
@@ -151,7 +151,7 @@ impl Server {
         }
     }
 
-    pub(super) async fn tag_setzen(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn tag_setzen(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         // Unsubscribing alone needs only the right to unsubscribe, as in the administration.
         let right = if unsubscribes(a) {
             "kontakte.abmelden"
@@ -165,7 +165,7 @@ impl Server {
         let (target, key) = if a["newsletter_tag"].as_bool() == Some(true) {
             (Target::Newsletter, "newsletter".to_string())
         } else {
-            let tag = self.tag_wahl(a, &Umfang::Alle).await?;
+            let tag = self.tag_wahl(a, &Scope::All).await?;
             (Target::Tag(tag.id), tag.kennung)
         };
         self.target_allowed(target, &u).await?;
@@ -256,15 +256,10 @@ impl Server {
         Ok((message, data))
     }
 
-    pub(super) async fn tag_speichern(
-        &self,
-        a: &Value,
-        z: &Zugriff,
-        user: Option<u64>,
-    ) -> Ergebnis {
+    pub(super) async fn tag_speichern(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         umfang(z, "assistent.versenden", "newsletter.verwalten")?;
         let alt = match a["tag"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
-            Some(_) => Some(self.tag_wahl(a, &Umfang::Alle).await?),
+            Some(_) => Some(self.tag_wahl(a, &Scope::All).await?),
             None => None,
         };
         if !a["mail_betreff"].is_null() || !a["mail_text"].is_null() {
@@ -293,9 +288,9 @@ impl Server {
         ))
     }
 
-    pub(super) async fn tag_loeschen(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn tag_loeschen(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         umfang(z, "assistent.versenden", "newsletter.verwalten")?;
-        let tag = self.tag_wahl(a, &Umfang::Alle).await?;
+        let tag = self.tag_wahl(a, &Scope::All).await?;
         let daten = json!({"tag": tag.kennung, "anzahl": tag.anzahl});
         if a["bestaetigt"].as_bool() != Some(true) {
             return Ok((
@@ -314,19 +309,14 @@ impl Server {
         Ok((format!("Tag „{}“ gelöscht.", tag.name), daten))
     }
 
-    pub(super) async fn interessenten(
-        &self,
-        a: &Value,
-        z: &Zugriff,
-        user: Option<u64>,
-    ) -> Ergebnis {
+    pub(super) async fn interessenten(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         let mut u = umfang(z, "assistent.lesen", "kontakte.lesen")?;
         let format = a["format"].as_str().unwrap_or("anzahl");
         if !["anzahl", "liste", "csv"].contains(&format) {
             return Err("format ist anzahl, liste oder csv.".into());
         }
         if format == "csv" {
-            u = u.schnitt(&umfang(z, "assistent.lesen", "kontakte.export")?);
+            u = u.intersect(&umfang(z, "assistent.lesen", "kontakte.export")?);
         }
         let tag = self.tag_wahl(a, &u).await?;
         let daten = json!({"tag": tag.kennung, "anzahl": tag.anzahl});
@@ -387,7 +377,7 @@ impl Server {
 
 /// Opt-in ways (card B21060E7): same rights as tags.
 impl Server {
-    pub(super) async fn optin_ways(&self, z: &Zugriff) -> Ergebnis {
+    pub(super) async fn optin_ways(&self, z: &Access) -> Ergebnis {
         umfang(z, "assistent.lesen", "kontakte.lesen")?;
         let l = self.store.ways().await.map_err(|e| e.to_string())?;
         let url = &self.settings.public_url;
@@ -440,7 +430,7 @@ impl Server {
     pub(super) async fn optin_way_save(
         &self,
         a: &Value,
-        z: &Zugriff,
+        z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         umfang(z, "assistent.versenden", "newsletter.verwalten")?;
@@ -456,7 +446,7 @@ impl Server {
         let tag_id = match a.get("tag") {
             None => old.as_ref().and_then(|w| w.tag_id),
             Some(t) if t.as_str().is_none_or(|t| t.trim().is_empty()) => None,
-            Some(_) => Some(self.tag_wahl(a, &Umfang::Alle).await?.id),
+            Some(_) => Some(self.tag_wahl(a, &Scope::All).await?.id),
         };
         let e = crate::ways::WayInput {
             name: text(a, "name")?.to_string(),
@@ -544,7 +534,7 @@ impl Server {
     pub(super) async fn optin_way_test(
         &self,
         args: &Value,
-        access: &Zugriff,
+        access: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         umfang(access, "assistent.versenden", "newsletter.verwalten")?;
@@ -568,7 +558,7 @@ impl Server {
     pub(super) async fn optin_way_publish(
         &self,
         args: &Value,
-        access: &Zugriff,
+        access: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         umfang(access, "assistent.versenden", "newsletter.verwalten")?;
@@ -593,7 +583,7 @@ impl Server {
     pub(super) async fn optin_way_link_address(
         &self,
         args: &Value,
-        access: &Zugriff,
+        access: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         umfang(access, "assistent.versenden", "kunde.verwalten")?;
@@ -637,7 +627,7 @@ impl Server {
     pub(super) async fn optin_way_delete(
         &self,
         a: &Value,
-        z: &Zugriff,
+        z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         umfang(z, "assistent.versenden", "newsletter.verwalten")?;

@@ -106,7 +106,7 @@ async fn schalter_pruefen_eingaben() {
 
 #[test]
 fn proxy_netz_wird_automatisch_erkannt() {
-    let p = TrustedProxies::automatisch(TrustedProxies::default());
+    let p = TrustedProxies::automatic(TrustedProxies::default());
     for privat in [
         "127.0.0.1",
         "10.0.3.4",
