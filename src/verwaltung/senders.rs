@@ -241,21 +241,21 @@ pub(super) async fn test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     };
     let recipient = s.benutzer.email.clone();
     let mail = crate::senders::probe_mail(&sender, &recipient);
-    let click = mail_frage!(
+    let click = mail_prompt!(
         a,
         s,
         h,
         "sender-test",
         format!("{id}:{}:{}", server.host, sender.address),
-        MailFrage {
-            was: "Test-Mail",
-            inhalt: "Eine Probe, ob die Unterschrift dieses Absenders gültig ankommt. Sie geht nur an Sie.".into(),
-            an: recipient.clone(),
-            betreff: mail.subject.clone(),
-            absender: MailFrage::absender_von(&server),
-            gueltig: None,
-            hinweis: None,
-            knopf: "Test-Mail senden",
+        MailPrompt {
+            kind: "Test-Mail",
+            content: "Eine Probe, ob die Unterschrift dieses Absenders gültig ankommt. Sie geht nur an Sie.".into(),
+            to: recipient.clone(),
+            subject: mail.subject.clone(),
+            sender: MailPrompt::sender_of(&server),
+            valid_for: None,
+            note: None,
+            button: "Test-Mail senden",
         }
     );
     if let Err(e) = a.o.ziel_pruefen(&server.host, server.port.into()).await {
@@ -263,7 +263,7 @@ pub(super) async fn test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     }
     match a.o.mailer.send(&server, mail).await {
         Ok(()) => {
-            click.fertig();
+            click.done();
             log(&a, &s, "sender.test", ("sender", Some(id)), "").await;
             ok(json!({"result": "sent", "to": recipient}))
         }

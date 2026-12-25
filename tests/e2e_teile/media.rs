@@ -556,7 +556,7 @@ async fn md_without_the_edit_right_media_can_only_be_viewed() {
 
     // Another customer does not see the medium.
     let other =
-        newsletter::mandanten::anlegen(&app.store, "Beispielverein", None, chrono::Utc::now())
+        newsletter::customer::create(&app.store, "Beispielverein", None, chrono::Utc::now())
             .await
             .unwrap();
     let (s, e) = app.customer_get(&chef, other, &format!("media/{id}")).await;

@@ -1,9 +1,9 @@
-//! Card "Adresse in E-Mails" under Einstellungen (card 9BE7E000): which address the links in reader mails use.
+//! Card "Adresse in E-Mails" under "Domains & Website" (cards 9BE7E000, 5F17216F): which address the links in reader mails use.
 //! Right `kunde.verwalten` with a fresh passkey confirmation; saved only after a passed check.
 
 use super::{bestaetigt, fehler, koerper, log, ok, store_fehler, tor};
+use crate::customer::Customer;
 use crate::link_address::{self, AddressError, Checker, MODE_SUBDOMAIN, MODE_SYSTEM, MODE_WEBSITE};
-use crate::mandanten::Mandant;
 use crate::store::StoreError;
 use crate::web::{App, St, api};
 use axum::body::Bytes;
@@ -23,7 +23,7 @@ struct Body {
 }
 
 /// State of the address for the settings page, the customer list and the assistant.
-pub(crate) async fn state(a: &App, k: &Mandant) -> Result<Value, StoreError> {
+pub(crate) async fn state(a: &App, k: &Customer) -> Result<Value, StoreError> {
     let hosts = link_address::hosts(&a.o.store, k.id).await?;
     let host = k
         .link_url
@@ -36,8 +36,8 @@ pub(crate) async fn state(a: &App, k: &Mandant) -> Result<Value, StoreError> {
     Ok(json!({
         "mode": if k.link_mode.is_empty() { MODE_SYSTEM } else { k.link_mode.as_str() },
         "host": host,
-        "url": k.basis(&a.o.public_url),
-        "system_url": k.system_basis(&a.o.public_url),
+        "url": k.base_url(&a.o.public_url),
+        "system_url": k.system_base_url(&a.o.public_url),
         "system_host": system_host,
         "earlier_hosts": earlier,
         "website_url": k.link_url.as_deref().filter(|_| k.link_mode == MODE_WEBSITE),
@@ -135,11 +135,21 @@ pub(super) async fn save_form(
 /// Current address of the customer for the forms page ("Standard des Newsletters"); read-only.
 pub(super) async fn read(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
-    let k = match a.o.store.fuer(s.mandant).kunde().await {
+    current(&a, s.mandant).await
+}
+
+/// The same for "Domains & Website": the right to change the address is enough to see it there.
+pub(super) async fn manage(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, Some("kunde.verwalten"));
+    current(&a, s.mandant).await
+}
+
+async fn current(a: &App, customer_id: u64) -> Response {
+    let k = match a.o.store.fuer(customer_id).customer().await {
         Ok(k) => k,
         Err(e) => return store_fehler("read newsletter", e),
     };
-    match state(&a, &k).await {
+    match state(a, &k).await {
         Ok(v) => ok(v),
         Err(e) => store_fehler("Adresse in E-Mails lesen", e),
     }
@@ -183,7 +193,7 @@ pub(super) async fn new_key(State(a): St, h: HeaderMap, body: Bytes) -> Response
     let s = tor!(a, h, true, Some("kunde.verwalten"));
     bestaetigt!(a, s, "Sie erzeugen einen neuen Schlüssel für die Website.");
     let b: KeyBody = koerper!(body);
-    let k = match a.o.store.fuer(s.mandant).kunde().await {
+    let k = match a.o.store.fuer(s.mandant).customer().await {
         Ok(k) => k,
         Err(e) => return store_fehler("read newsletter", e),
     };
@@ -200,11 +210,11 @@ pub(super) async fn new_key(State(a): St, h: HeaderMap, body: Bytes) -> Response
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
     };
     // The one writer of customer settings: it also marks the connection as managed here and logs the change.
-    let change = crate::mandanten::Angaben {
+    let change = crate::customer::CustomerSettings {
         website_schluessel: Some(key.clone()),
         ..Default::default()
     };
-    if let Err(e) = crate::mandanten::angaben_setzen(
+    if let Err(e) = crate::customer::save_settings(
         &a.o.store.fuer(s.mandant),
         &change,
         &a.o.schluessel,
@@ -244,7 +254,7 @@ pub(super) async fn remove(State(a): St, h: HeaderMap, body: Bytes) -> Response 
 }
 
 async fn respond(a: &App, mandant: u64) -> Response {
-    let k = match a.o.store.fuer(mandant).kunde().await {
+    let k = match a.o.store.fuer(mandant).customer().await {
         Ok(k) => k,
         Err(e) => return store_fehler("read newsletter", e),
     };

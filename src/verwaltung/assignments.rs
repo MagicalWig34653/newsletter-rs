@@ -3,7 +3,7 @@
 use super::{ContactFilter, fehler, filter_sql, koerper, ok, store_fehler, tor};
 use crate::assignments::{Actor, Confirmation, Target};
 use crate::benutzer::Sitzung;
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::{Store, StoreError};
 use crate::web::{App, St, failure};
 use axum::body::Bytes;
@@ -40,11 +40,11 @@ pub(super) async fn target_gate(
     target: Target,
     right: &str,
 ) -> Result<(), Response> {
-    let scope = s.zugriff.umfang(right);
+    let scope = s.zugriff.scope(right);
     let allowed = match target {
-        Target::Tag(_) => scope == Umfang::Alle,
+        Target::Tag(_) => scope == Scope::All,
         Target::Newsletter => match a.o.store.fuer(s.mandant).newsletter_target().await {
-            Ok(Some((id, _))) => scope.enthaelt(id),
+            Ok(Some((id, _))) => scope.includes(id),
             Ok(None) => false,
             Err(e) => return Err(store_fehler("Newsletter lesen", e)),
         },
@@ -67,15 +67,15 @@ pub(super) async fn selected(
     contacts: &[u64],
     filter: Option<&ContactFilter>,
 ) -> Result<Vec<u64>, Response> {
-    let scope = s.zugriff.umfang(right);
+    let scope = s.zugriff.scope(right);
     let Some(filter) = filter else {
         return st
-            .contacts_in_scope(contacts, &scope.kontakte("c"))
+            .contacts_in_scope(contacts, &scope.contacts_sql("c"))
             .await
             .map_err(|e| store_fehler("Empfänger lesen", e));
     };
     let filter = filter
-        .with_campaign(st, &s.zugriff.umfang("versand.lesen"))
+        .with_campaign(st, &s.zugriff.scope("versand.lesen"))
         .await?;
     let (wo, pattern) = filter_sql(&filter, s.mandant, &scope)?;
     let q = format!("SELECT c.id FROM contacts c WHERE {wo}");
@@ -167,16 +167,16 @@ async fn resubscribe_run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Res
             );
         }
     };
-    if confirmation == Confirmation::None && !s.zugriff.hat(RESUBSCRIBE_UNCONFIRMED) {
+    if confirmation == Confirmation::None && !s.zugriff.has(RESUBSCRIBE_UNCONFIRMED) {
         return fehler(
             StatusCode::FORBIDDEN,
             "Ohne Bestätigung dürfen nur Personen mit dem Recht „Abgemeldete Adressen ohne Bestätigung wieder anmelden“. Bitte mit Bestätigungs-Mail anmelden.",
         );
     }
     let st = a.o.store.fuer(s.mandant);
-    let scope = s.zugriff.umfang(RIGHT);
+    let scope = s.zugriff.scope(RIGHT);
     match st.newsletter_liste().await {
-        Ok(lists) if lists.iter().any(|l| scope.enthaelt(l.id)) => {}
+        Ok(lists) if lists.iter().any(|l| scope.includes(l.id)) => {}
         Ok(_) => {
             return fehler(
                 StatusCode::FORBIDDEN,
@@ -232,15 +232,15 @@ pub(super) async fn assign(a: St, h: HeaderMap, body: Bytes) -> Response {
 pub(super) async fn targets(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some(RIGHT));
     let st = a.o.store.fuer(s.mandant);
-    let scope = s.zugriff.umfang(RIGHT);
+    let scope = s.zugriff.scope(RIGHT);
     let read = async {
         let mut out: Vec<Value> = vec![];
         if let Some((id, name)) = st.newsletter_target().await?
-            && scope.enthaelt(id)
+            && scope.includes(id)
         {
             out.push(json!({"newsletter": true, "name": name}));
         }
-        if scope == Umfang::Alle {
+        if scope == Scope::All {
             for t in st.tags(&scope).await? {
                 out.push(json!({"newsletter": false, "tag_id": t.id, "name": t.name}));
             }
@@ -256,7 +256,7 @@ pub(super) async fn targets(State(a): St, h: HeaderMap) -> Response {
 async fn failed_list(st: &Store, s: &Sitzung) -> Result<Vec<Value>, StoreError> {
     let newsletter = st.newsletter_target().await?.map(|(_, n)| n);
     Ok(st
-        .failed_confirmations(&s.zugriff.umfang(RIGHT).kontakte("c"))
+        .failed_confirmations(&s.zugriff.scope(RIGHT).contacts_sql("c"))
         .await?
         .into_iter()
         .map(|f| {
@@ -291,7 +291,7 @@ pub(super) async fn retry(State(a): St, h: HeaderMap) -> Response {
     let now = (a.o.clock)();
     let again = async {
         let list = st
-            .failed_confirmations(&s.zugriff.umfang(RIGHT).kontakte("c"))
+            .failed_confirmations(&s.zugriff.scope(RIGHT).contacts_sql("c"))
             .await?;
         let mut queued = 0;
         for f in list {
