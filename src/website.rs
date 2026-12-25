@@ -1,54 +1,52 @@
-//! Anmeldung über den Server der Website (PHP-Bibliothek in `sdk/php`).
+//! Signup through the website's own server (PHP library in `sdk/php`).
 //!
-//! Der Server der Website nimmt das Formular entgegen und reicht es an `POST /api/website/subscribe`
-//! weiter. So bleibt die Adresse des Newsletter-Systems verborgen. Er weist sich mit einem gemeinsamen
-//! Schlüssel aus (HMAC-SHA256 über Zeit und Inhalt, ±5 Minuten) und schickt die IP des Lesers und
-//! dessen Turnstile-Antwort mit. Das Programm prüft Turnstile selbst, mit der IP des Lesers, und
-//! speichert diese IP als Nachweis der Anmeldung.
+//! The website server receives the form and passes it on to `POST /api/website/subscribe`, so the address of the
+//! newsletter system stays hidden. It authenticates with a shared key (HMAC-SHA256 over time and body, ±5 minutes)
+//! and sends the reader's IP and Turnstile answer along. The program verifies Turnstile itself, with the reader's IP,
+//! and stores that IP as proof of the signup.
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use std::time::Duration;
 
-/// Standard-Adresse der Turnstile-Prüfung von Cloudflare.
+/// Default address of Cloudflare's Turnstile verification.
 pub const TURNSTILE_URL: &str = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-/// Mindestlänge des gemeinsamen Schlüssels.
-pub const MIN_SCHLUESSEL: usize = 32;
-/// Erlaubte Abweichung der Uhr des Website-Servers in Sekunden.
-pub const ZEITFENSTER: i64 = 300;
+/// Minimum length of the shared key.
+pub const MIN_KEY: usize = 32;
+/// Allowed clock difference of the website server in seconds.
+pub const TIME_WINDOW: i64 = 300;
 
-/// Zugang für den Server der Website.
+/// Access for the website server.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Zugang {
-    /// Gemeinsamer Schlüssel (`NEWSLETTER_WEBSITE_KEY`).
-    pub schluessel: String,
-    /// Geheimer Turnstile-Schlüssel (`NEWSLETTER_TURNSTILE_SECRET`).
+pub struct Access {
+    /// Shared key (`NEWSLETTER_WEBSITE_KEY`).
+    pub key: String,
+    /// Turnstile secret key (`NEWSLETTER_TURNSTILE_SECRET`).
     pub turnstile_secret: String,
-    /// Prüfadresse (`NEWSLETTER_TURNSTILE_VERIFY_URL`), in Tests eine Attrappe.
+    /// Verification address (`NEWSLETTER_TURNSTILE_VERIFY_URL`), a mock in tests.
     pub turnstile_url: String,
 }
 
-impl std::fmt::Debug for Zugang {
+impl std::fmt::Debug for Access {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Zugang")
-            .field("schluessel", &"***")
+        f.debug_struct("Access")
+            .field("key", &"***")
             .field("turnstile_secret", &"***")
             .field("turnstile_url", &self.turnstile_url)
             .finish()
     }
 }
 
-fn mac(schluessel: &str, zeit: i64, body: &[u8]) -> Hmac<Sha256> {
-    let mut m =
-        Hmac::<Sha256>::new_from_slice(schluessel.as_bytes()).expect("HMAC nimmt jede Länge");
-    m.update(format!("v1\n{zeit}\n").as_bytes());
+fn mac(key: &str, time: i64, body: &[u8]) -> Hmac<Sha256> {
+    let mut m = Hmac::<Sha256>::new_from_slice(key.as_bytes()).expect("HMAC accepts any length");
+    m.update(format!("v1\n{time}\n").as_bytes());
     m.update(body);
     m
 }
 
-/// Signatur `v1=<hex>` über `"v1\n{zeit}\n{body}"`, wie sie die PHP-Bibliothek schickt.
-pub fn signatur(schluessel: &str, zeit: i64, body: &[u8]) -> String {
-    let b = mac(schluessel, zeit, body).finalize().into_bytes();
+/// Signature `v1=<hex>` over `"v1\n{time}\n{body}"`, as the PHP library sends it.
+pub fn signature(key: &str, time: i64, body: &[u8]) -> String {
+    let b = mac(key, time, body).finalize().into_bytes();
     format!("v1={}", crate::hilfe::hex(&b))
 }
 
@@ -62,33 +60,27 @@ fn hex(s: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// Prüft Zeit und Signatur (Vergleich in konstanter Zeit).
-pub fn pruefen(
-    schluessel: &str,
-    zeit: Option<&str>,
-    sig: Option<&str>,
-    body: &[u8],
-    jetzt: i64,
-) -> bool {
-    let Some(zeit) = zeit.and_then(|z| z.trim().parse::<i64>().ok()) else {
+/// Checks time and signature (constant-time comparison).
+pub fn verify(key: &str, time: Option<&str>, sig: Option<&str>, body: &[u8], now: i64) -> bool {
+    let Some(time) = time.and_then(|z| z.trim().parse::<i64>().ok()) else {
         return false;
     };
-    if (jetzt - zeit).abs() > ZEITFENSTER {
+    if (now - time).abs() > TIME_WINDOW {
         return false;
     }
-    let Some(roh) = sig.and_then(|s| s.trim().strip_prefix("v1=")).and_then(hex) else {
+    let Some(raw) = sig.and_then(|s| s.trim().strip_prefix("v1=")).and_then(hex) else {
         return false;
     };
-    mac(schluessel, zeit, body).verify_slice(&roh).is_ok()
+    mac(key, time, body).verify_slice(&raw).is_ok()
 }
 
-/// Ergebnis der Turnstile-Prüfung.
+/// Result of the Turnstile verification.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Turnstile {
-    Bestanden,
-    NichtBestanden,
-    /// Dienst nicht erreichbar oder unklare Antwort: Anmeldung ablehnen (fail-closed).
-    NichtErreichbar,
+    Passed,
+    Failed,
+    /// Service unreachable or unclear answer: refuse the signup (fail closed).
+    Unavailable,
 }
 
 fn client() -> &'static reqwest::Client {
@@ -97,50 +89,50 @@ fn client() -> &'static reqwest::Client {
         reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .build()
-            .expect("HTTP-Client")
+            .expect("HTTP client")
     })
 }
 
-/// Fragt Turnstile, ob `antwort` für den Leser mit `leser_ip` gilt.
-pub async fn turnstile(z: &Zugang, antwort: &str, leser_ip: &str) -> Turnstile {
+/// Asks Turnstile whether `answer` is valid for the reader with `reader_ip`.
+pub async fn turnstile(z: &Access, answer: &str, reader_ip: &str) -> Turnstile {
     // Without a secret nothing can be verified: refuse without asking Cloudflare.
-    if antwort.is_empty() || z.turnstile_secret.is_empty() {
-        return Turnstile::NichtBestanden;
+    if answer.is_empty() || z.turnstile_secret.is_empty() {
+        return Turnstile::Failed;
     }
     let r = client()
         .post(&z.turnstile_url)
         .form(&[
             ("secret", z.turnstile_secret.as_str()),
-            ("response", antwort),
-            ("remoteip", leser_ip),
+            ("response", answer),
+            ("remoteip", reader_ip),
         ])
         .send()
         .await;
     let r = match r {
         Ok(r) if r.status().is_success() => r,
         Ok(r) => {
-            tracing::error!("Turnstile antwortet mit {}", r.status());
-            return Turnstile::NichtErreichbar;
+            tracing::error!("Turnstile answered with {}", r.status());
+            return Turnstile::Unavailable;
         }
         Err(e) => {
-            tracing::error!("Turnstile nicht erreichbar: {e}");
-            return Turnstile::NichtErreichbar;
+            tracing::error!("Turnstile unreachable: {e}");
+            return Turnstile::Unavailable;
         }
     };
     let v: serde_json::Value = match r.bytes().await.map(|b| serde_json::from_slice(&b)) {
         Ok(Ok(v)) => v,
         _ => {
-            tracing::error!("Turnstile: unlesbare Antwort");
-            return Turnstile::NichtErreichbar;
+            tracing::error!("Turnstile: unreadable answer");
+            return Turnstile::Unavailable;
         }
     };
     match v["success"].as_bool() {
-        Some(true) => Turnstile::Bestanden,
+        Some(true) => Turnstile::Passed,
         Some(false) => {
-            tracing::info!("Turnstile nicht bestanden: {}", v["error-codes"]);
-            Turnstile::NichtBestanden
+            tracing::info!("Turnstile failed: {}", v["error-codes"]);
+            Turnstile::Failed
         }
-        None => Turnstile::NichtErreichbar,
+        None => Turnstile::Unavailable,
     }
 }
 
@@ -148,52 +140,34 @@ pub async fn turnstile(z: &Zugang, antwort: &str, leser_ip: &str) -> Turnstile {
 mod tests {
     use super::*;
 
-    /// Gleicher Testvektor wie in `sdk/php/tests/client_test.php` (unabhängig mit Python berechnet).
+    /// Same test vector as in `sdk/php/tests/client_test.php` (computed independently with Python).
     #[test]
-    fn signatur_testvektor() {
+    fn signature_test_vector() {
         let k = "beispiel-schluessel-0123456789abcdef";
         let b = br#"{"email":"leser@example.test"}"#;
-        let s = signatur(k, 1796454000, b);
+        let s = signature(k, 1796454000, b);
         assert_eq!(
             s,
             "v1=b11b089c0701d675f805de29315a81e07015da82e08e81105a7c26eece03a1ca"
         );
-        assert!(pruefen(
-            k,
-            Some("1796454000"),
-            Some(&s),
-            b,
-            1796454000 + 300
-        ));
-        assert!(!pruefen(
+        assert!(verify(k, Some("1796454000"), Some(&s), b, 1796454000 + 300));
+        assert!(!verify(
             k,
             Some("1796454000"),
             Some(&s),
             b,
             1796454000 + 301
         ));
-        assert!(!pruefen(k, Some("1796454000"), Some(&s), b"{}", 1796454000));
-        assert!(!pruefen(k, Some("1796454001"), Some(&s), b, 1796454000));
-        assert!(!pruefen(k, None, Some(&s), b, 1796454000));
-        assert!(!pruefen(
-            k,
-            Some("1796454000"),
-            Some("v1=zz"),
-            b,
-            1796454000
-        ));
-        assert!(!pruefen(
-            k,
-            Some("1796454000"),
-            Some(&s[3..]),
-            b,
-            1796454000
-        ));
+        assert!(!verify(k, Some("1796454000"), Some(&s), b"{}", 1796454000));
+        assert!(!verify(k, Some("1796454001"), Some(&s), b, 1796454000));
+        assert!(!verify(k, None, Some(&s), b, 1796454000));
+        assert!(!verify(k, Some("1796454000"), Some("v1=zz"), b, 1796454000));
+        assert!(!verify(k, Some("1796454000"), Some(&s[3..]), b, 1796454000));
         assert!(
             !format!(
                 "{:?}",
-                Zugang {
-                    schluessel: k.into(),
+                Access {
+                    key: k.into(),
                     turnstile_secret: "t".into(),
                     turnstile_url: TURNSTILE_URL.into()
                 }

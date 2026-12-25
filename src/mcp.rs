@@ -94,7 +94,7 @@ pub struct Server {
     /// Foto-Quellen der Installation (Verwaltung, ohne Neustart; leer = aus).
     pub installation: Arc<crate::installation::Installation>,
     /// Encryption key of the installation; proves the answer when checking a customer address.
-    pub key: crate::schluessel::Schluessel,
+    pub key: crate::encryption::EncryptionKey,
 }
 
 impl Server {
@@ -114,7 +114,7 @@ impl Server {
             rueckmeldung: Vec::new(),
             import_dir: None,
             installation,
-            key: crate::schluessel::test_schluessel(),
+            key: crate::encryption::test_key(),
         })
     }
 }

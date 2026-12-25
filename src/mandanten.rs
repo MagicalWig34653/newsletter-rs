@@ -3,7 +3,7 @@
 
 use crate::benutzer::protokollieren;
 use crate::config::{MAX_TEXT, Texts};
-use crate::schluessel::Schluessel;
+use crate::encryption::EncryptionKey;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -723,7 +723,7 @@ pub async fn update(
 pub async fn angaben_setzen(
     st: &Store,
     a: &Angaben,
-    s: &Schluessel,
+    s: &EncryptionKey,
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
@@ -734,7 +734,7 @@ pub async fn angaben_setzen(
 pub async fn angaben_setzen_via(
     st: &Store,
     a: &Angaben,
-    s: &Schluessel,
+    s: &EncryptionKey,
     way: &str,
     von: Option<u64>,
     now: DateTime<Utc>,
@@ -744,7 +744,7 @@ pub async fn angaben_setzen_via(
             if x.is_empty() {
                 String::new()
             } else {
-                s.verschluesseln(x)
+                s.encrypt(x)
             }
         })
     };
@@ -900,8 +900,8 @@ pub async fn angaben_setzen_via(
 /// Passt ein Wert zu keinem der beiden, bricht der Wechsel ab und nichts ändert sich.
 pub async fn schluessel_wechseln(
     st: &Store,
-    alt: &Schluessel,
-    neu: &Schluessel,
+    alt: &EncryptionKey,
+    neu: &EncryptionKey,
 ) -> Result<u64, StoreError> {
     let mut tx = st.pool().begin().await?;
     let mut n = 0;
@@ -926,17 +926,17 @@ pub async fn schluessel_wechseln(
             .fetch_all(&mut *tx)
             .await?;
         for (id, wert) in zeilen {
-            if neu.entschluesseln(&wert).is_ok() {
+            if neu.decrypt(&wert).is_ok() {
                 continue;
             }
-            let klar = alt.entschluesseln(&wert).map_err(|_| {
+            let klar = alt.decrypt(&wert).map_err(|_| {
                 StoreError::State(format!(
                     "{tabelle}.{spalte} (ID {id}) ist weder mit dem alten noch mit dem neuen Schlüssel lesbar"
                 ))
             })?;
             let q = format!("UPDATE {tabelle} SET {spalte} = ? WHERE id = ?");
             sqlx::query(sqlx::AssertSqlSafe(q))
-                .bind(neu.verschluesseln(&klar))
+                .bind(neu.encrypt(&klar))
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
@@ -949,14 +949,14 @@ pub async fn schluessel_wechseln(
     )
     .fetch_optional(&mut *tx)
     .await?;
-    if let Some(value) = ai_key.filter(|v| neu.entschluesseln(v).is_err()) {
-        let plain = alt.entschluesseln(&value).map_err(|_| {
+    if let Some(value) = ai_key.filter(|v| neu.decrypt(v).is_err()) {
+        let plain = alt.decrypt(&value).map_err(|_| {
             StoreError::State(
                 "einstellungen.claude_api_key ist weder mit dem alten noch mit dem neuen Schlüssel lesbar".into(),
             )
         })?;
         sqlx::query("UPDATE einstellungen SET wert = ? WHERE name = 'claude_api_key'")
-            .bind(neu.verschluesseln(&plain))
+            .bind(neu.encrypt(&plain))
             .execute(&mut *tx)
             .await?;
         n += 1;
@@ -980,15 +980,15 @@ pub async fn schluessel_wechseln(
         else {
             continue;
         };
-        if neu.entschluesseln(&signature.encrypted_key).is_ok() {
+        if neu.decrypt(&signature.encrypted_key).is_ok() {
             continue;
         }
-        let plain = alt.entschluesseln(&signature.encrypted_key).map_err(|_| {
+        let plain = alt.decrypt(&signature.encrypted_key).map_err(|_| {
             StoreError::State(format!(
                 "campaigns.approved_config (ID {id}) ist weder mit dem alten noch mit dem neuen Schlüssel lesbar"
             ))
         })?;
-        signature.encrypted_key = neu.verschluesseln(&plain);
+        signature.encrypted_key = neu.encrypt(&plain);
         // nl-frei: Systemlauf: key rotation at program start, no view of a person
         sqlx::query("UPDATE campaigns SET approved_config = ? WHERE id = ?")
             .bind(serde_json::to_string(&config).unwrap_or_default())

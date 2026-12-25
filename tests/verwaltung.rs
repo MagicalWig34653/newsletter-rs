@@ -516,7 +516,7 @@ async fn jede_route_genau_ein_recht() {
                     "zweiter@example.test",
                 )
             },
-            &newsletter::schluessel::test_schluessel(),
+            &newsletter::encryption::test_key(),
             e.t(),
         )
         .await

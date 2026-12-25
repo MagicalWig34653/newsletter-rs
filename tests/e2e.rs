@@ -239,7 +239,7 @@ async fn seed_database(db: &str, base: &str, mut seed: Seed) {
     if have > 0 {
         seed.smtp = None;
     }
-    let key = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
+    let key = newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap();
     newsletter::e2e_seed::apply(&store, &key, base, &seed)
         .await
         .unwrap();
@@ -1339,7 +1339,7 @@ impl App {
         newsletter::mandanten::angaben_setzen(
             &self.store,
             &a,
-            &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+            &newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap(),
             None,
             chrono::Utc::now(),
         )
@@ -5167,7 +5167,7 @@ impl App {
                 website_schluessel: Some(key.into()),
                 ..Default::default()
             },
-            &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+            &newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap(),
             None,
             chrono::Utc::now(),
         )
@@ -5177,9 +5177,9 @@ impl App {
 
     /// The customer-wide Turnstile secret of the earlier setup (no longer editable; forms have their own).
     async fn store_turnstile_secret(&self, customer: u64, secret: &str) {
-        let key = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
+        let key = newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap();
         sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = ?")
-            .bind(key.verschluesseln(secret))
+            .bind(key.encrypt(secret))
             .bind(customer)
             .execute(self.store.pool())
             .await
@@ -5215,7 +5215,7 @@ impl App {
             .header("x-newsletter-zeit", zeit.to_string())
             .header(
                 "x-newsletter-signatur",
-                newsletter::website::signatur(schluessel, zeit, body.as_bytes()),
+                newsletter::website::signature(schluessel, zeit, body.as_bytes()),
             )
             .body(body)
             .send()
@@ -5671,7 +5671,7 @@ async fn n_text_changes_in_the_administration_apply_without_restart() {
             thema: Some("Aus der Verwaltung".into()),
             ..Default::default()
         },
-        &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+        &newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap(),
         None,
         chrono::Utc::now(),
     )
@@ -5950,8 +5950,8 @@ async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
     let (s, a) = app.v_post(&w, &format!("mail-servers/{id}"), e).await;
     assert_eq!(s, 200, "{a}");
     let neu = pw(id).await.expect("neues Passwort gespeichert");
-    let schluessel = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
-    assert_eq!(schluessel.entschluesseln(&neu).unwrap(), "neues-passwort");
+    let schluessel = newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap();
+    assert_eq!(schluessel.decrypt(&neu).unwrap(), "neues-passwort");
 }
 
 /// Die Test-Mail des Mailservers (nicht der Kampagnenversand; der ist in

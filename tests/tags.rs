@@ -78,7 +78,7 @@ async fn env() -> Env {
             website_schluessel: Some(KEY.into()),
             ..Default::default()
         },
-        &newsletter::schluessel::test_schluessel(),
+        &newsletter::encryption::test_key(),
         None,
         Utc::now(),
     )
@@ -86,7 +86,7 @@ async fn env() -> Env {
     .unwrap();
     // The customer-wide Turnstile secret of the earlier setup is not editable any more; set it straight in the table.
     sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = 1")
-        .bind(newsletter::schluessel::test_schluessel().verschluesseln("turnstile-geheim"))
+        .bind(newsletter::encryption::test_key().encrypt("turnstile-geheim"))
         .execute(st.pool())
         .await
         .unwrap();
@@ -156,7 +156,7 @@ impl Env {
     async fn signiert(&self, pfad: &str, v: Value) -> Resp {
         let body = v.to_string();
         let zeit = self.t().timestamp();
-        let sig = newsletter::website::signatur(KEY, zeit, body.as_bytes());
+        let sig = newsletter::website::signature(KEY, zeit, body.as_bytes());
         let r = Request::builder()
             .method("POST")
             .uri(pfad)

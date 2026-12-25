@@ -11,8 +11,8 @@
 //! The Messages API is called with plain HTTP over the `reqwest` the program already uses: the official Rust SDK is a
 //! beta with its own HTTP and TLS stack, which the multi-arch build should not take on for one request.
 
+use crate::encryption::EncryptionKey;
 use crate::mail_blocks::{self, Block, Context};
-use crate::schluessel::Schluessel;
 use crate::store::{Store, millis};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -168,11 +168,11 @@ async fn read_settings(st: &Store) -> Result<(Option<String>, String, u32), sqlx
     Ok((get(KEY), model, limit))
 }
 
-async fn read_stored(st: &Store, key: &Schluessel) -> Result<Stored, AiError> {
+async fn read_stored(st: &Store, key: &EncryptionKey) -> Result<Stored, AiError> {
     let (encrypted, model, daily_limit) = read_settings(st).await?;
     let key = match encrypted {
         None => None,
-        Some(e) => Some(key.entschluesseln(&e).map_err(|_| AiError::KeyUnreadable)?),
+        Some(e) => Some(key.decrypt(&e).map_err(|_| AiError::KeyUnreadable)?),
     };
     Ok(Stored {
         key,
@@ -252,7 +252,7 @@ impl SettingsChange {
 /// Checks and saves; the log row names what changed, never the key. Plain-words error, nothing changes on error.
 pub async fn save_settings(
     st: &Store,
-    secret: &Schluessel,
+    secret: &EncryptionKey,
     c: &SettingsChange,
     by: Option<u64>,
     now: DateTime<Utc>,
@@ -268,7 +268,7 @@ pub async fn save_settings(
         {
             return Err("Der Schlüssel von Claude sieht nicht richtig aus. Bitte genau so einfügen, wie er in der Claude-Konsole steht.".into());
         }
-        writes.push((KEY, secret.verschluesseln(k)));
+        writes.push((KEY, secret.encrypt(k)));
         changed.push("Claude-Schlüssel");
     }
     if c.claude_key_remove == Some(true) {
@@ -775,7 +775,7 @@ async fn refund(st: &Store, user: u64, now: DateTime<Utc>) {
 /// known, e.g. the local test assistant). A failed or unusable answer does not count.
 pub async fn suggest(
     st: &Store,
-    secret: &Schluessel,
+    secret: &EncryptionKey,
     ep: &Endpoint,
     user: u64,
     now: DateTime<Utc>,

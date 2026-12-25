@@ -5,7 +5,7 @@ use super::*;
 use crate::anmeldung;
 use crate::german_time::german_time;
 use crate::hilfe::sha256_hex;
-use crate::sperre::Versuch;
+use crate::lockout::Attempt;
 
 const GERAET_COOKIE: &str = "nl_geraet";
 /// Höchstens so viele Geräte-Kennungen im Cookie (gemeinsam genutzter Rechner).
@@ -65,20 +65,20 @@ fn gesperrt_pruefen<'a>(
     a: &'a App,
     adresse: &str,
     konto: &str,
-) -> Result<Versuch<'a>, Anmeldefehler> {
+) -> Result<Attempt<'a>, Anmeldefehler> {
     let now = (a.o.clock)();
-    if let Some(bis) = a.sperren.gesperrt_bis(adresse, now) {
+    if let Some(bis) = a.lockouts.locked_until(adresse, now) {
         return Err(Anmeldefehler::Gesperrt { bis, konto: false });
     }
-    if let Some(bis) = a.sperren.gesperrt_bis(konto, now) {
+    if let Some(bis) = a.lockouts.locked_until(konto, now) {
         return Err(Anmeldefehler::Gesperrt { bis, konto: true });
     }
-    let mut schluessel = vec![(adresse, crate::sperre::ADRESSE)];
+    let mut schluessel = vec![(adresse, crate::lockout::ADDRESS)];
     if !konto.is_empty() {
-        schluessel.push((konto, crate::sperre::KONTO));
+        schluessel.push((konto, crate::lockout::ACCOUNT));
     }
-    a.sperren
-        .versuch(&schluessel, now)
+    a.lockouts
+        .attempt(&schluessel, now)
         .map_err(|i| Anmeldefehler::Gesperrt {
             bis: now + chrono::Duration::minutes(1),
             konto: i == 1,
