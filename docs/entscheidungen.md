@@ -4048,3 +4048,14 @@ Secrets:
 - **Entscheidung:** Solange Migration 0062 noch aussteht, zählt die Vorprüfung bestätigte Tag-Anmeldungen nicht als
   „nur vorgemerkt“ (dieselbe Bedingung wie 0062). **Grund:** Die Vorprüfung läuft vor den Migrationen und lehnte
   Updates von 0.20.0 oder älter ab, obwohl 0062 diese Personen zu Abonnenten macht (Entscheidung vom 21.12.).
+
+## 2026-12-25 – Vorlagen-Werkzeuge nehmen `newsletter`; geprüfte Rechte-Fälle (Karte DD214C80)
+
+- **Entscheidung:** `template_save`, `template_list`, `template_rename`, `template_delete` und
+  `draft_create_from_template` führen `newsletter` in ihrem Schema wie die übrigen Werkzeuge eines Newsletters.
+  `tests/rechte.rs` verlangt das für jedes neue Werkzeug; Ausnahmen sind namentlich die Werkzeuge der Installation.
+  **Grund:** Die Ablehnung bat um `newsletter`, das Schema bot es nicht an.
+- **So gewollt, nach der Fehlersuche unverändert:** Mailserver und Absender gehören der Installation (wer
+  `mailserver.verwalten` hat, sieht, prüft und weist zu; Zugangsdaten bleiben verborgen, 20./21.12.), Rollen gelten
+  für die Installation und ihre Namen sind sichtbar (22.12.), das Aussehen der Verwaltung liest jede Anmeldung.
+  **Grund:** frühere Entscheidungen; keine Daten eines anderen Newsletters.

@@ -2159,7 +2159,10 @@ fn werkzeuge() -> Value {
         l.extend(customers::tools());
         l.extend(convert::tools());
         l.extend(newsletter_groups::tools());
-        l.extend(templates::tools());
+        for mut w in templates::tools() {
+            w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
+            l.push(w);
+        }
         l.extend(ai_assist::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
