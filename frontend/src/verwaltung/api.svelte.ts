@@ -180,6 +180,7 @@ function kundeMerken(id: number | null) {
 export function kundeWechseln(id: number): boolean {
   // Ask before the choice is remembered: a person who stays keeps working in this newsletter.
   if (leave.ask && !leave.ask()) return false;
+  leave.agreed = true; // the reload below must not ask a second time
   kundeMerken(id);
   location.assign(BASIS);
   return true;
@@ -360,7 +361,7 @@ export function href(p: string): string {
 }
 
 /** A page with unsaved content sets `ask`; `false` keeps the person on it. Redirects (`ersetzen`) do not ask. */
-export const leave: { ask: (() => boolean) | null } = { ask: null };
+export const leave: { ask: (() => boolean) | null; agreed: boolean } = { ask: null, agreed: false };
 
 /**
  * Shows the page of the current address. It reads the address only when it runs: with page transitions a change can run

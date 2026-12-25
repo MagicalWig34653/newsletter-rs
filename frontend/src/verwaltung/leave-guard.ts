@@ -5,7 +5,7 @@ import { leave } from './api.svelte';
 export function askBeforeLeaving(dirty: () => boolean) {
   const question = () => !dirty() || confirm('Ihre Änderungen sind noch nicht gespeichert. Trotzdem verlassen?');
   const unload = (e: BeforeUnloadEvent) => {
-    if (dirty()) e.preventDefault();
+    if (!leave.agreed && dirty()) e.preventDefault();
   };
   onMount(() => {
     leave.ask = question;
