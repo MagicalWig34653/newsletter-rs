@@ -2,7 +2,7 @@
 //! be assigned another one. Passwort verschlüsselt ([`crate::schluessel`]), Versandgrenzen je Mailserver.
 
 use crate::config::SmtpTls;
-use crate::schluessel::Schluessel;
+use crate::encryption::EncryptionKey;
 use crate::store::{Store, StoreError, millis};
 use crate::versand::Limits;
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -66,7 +66,7 @@ impl Mailserver {
 
     /// For the UI: everything but the password for whoever manages all servers; for everybody else only name,
     /// sender and limits, never where it connects to or with which account.
-    pub fn json(&self, s: &Schluessel, in_use: u64, operator: bool) -> serde_json::Value {
+    pub fn json(&self, s: &EncryptionKey, in_use: u64, operator: bool) -> serde_json::Value {
         if operator {
             self.full_json(s, in_use)
         } else {
@@ -92,11 +92,11 @@ impl Mailserver {
     }
 
     /// Everything but the password; only for whoever manages all servers.
-    pub fn full_json(&self, s: &Schluessel, in_benutzung: u64) -> serde_json::Value {
+    pub fn full_json(&self, s: &EncryptionKey, in_benutzung: u64) -> serde_json::Value {
         let lesbar = self
             .passwort
             .as_deref()
-            .map(|p| s.entschluesseln(p).err().map(|e| e.to_string()));
+            .map(|p| s.decrypt(p).err().map(|e| e.to_string()));
         serde_json::json!({
             "id": self.id,
             "bezeichnung": self.bezeichnung,
@@ -625,7 +625,7 @@ impl Store {
     pub async fn mailserver_anlegen(
         &self,
         e: &Eingabe,
-        s: &Schluessel,
+        s: &EncryptionKey,
         now: DateTime<Utc>,
     ) -> Result<u64, StoreError> {
         let (e, _) = e.pruefen()?;
@@ -633,7 +633,7 @@ impl Store {
             .passwort
             .as_deref()
             .filter(|p| !p.is_empty() && !e.benutzer.is_empty())
-            .map(|p| s.verschluesseln(p));
+            .map(|p| s.encrypt(p));
         let id = sqlx::query(
             "INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, benutzer, passwort, absender_name, \
              absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, created_at, updated_at) \
@@ -683,7 +683,7 @@ impl Store {
         &self,
         id: u64,
         e: &Eingabe,
-        s: &Schluessel,
+        s: &EncryptionKey,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         let (checked, tls) = e.pruefen()?;
@@ -832,7 +832,7 @@ impl Store {
 
 /// Ein gespeichertes Passwort gilt nur für das Ziel, für das es eingegeben wurde: Wechselt Server, Port oder
 /// Benutzer (oder fällt die Verschlüsselung weg), muss es neu eingegeben werden.
-fn kept_password(alt: &Mailserver, e: &Eingabe, tls: SmtpTls, s: &Schluessel) -> Option<String> {
+fn kept_password(alt: &Mailserver, e: &Eingabe, tls: SmtpTls, s: &EncryptionKey) -> Option<String> {
     let ziel_gleich = alt.host.eq_ignore_ascii_case(&e.host)
         && u32::from(alt.port) == e.port
         && alt.benutzer == e.benutzer
@@ -841,7 +841,7 @@ fn kept_password(alt: &Mailserver, e: &Eingabe, tls: SmtpTls, s: &Schluessel) ->
         return None;
     }
     match e.passwort.as_deref().filter(|p| !p.is_empty()) {
-        Some(p) => Some(s.verschluesseln(p)),
+        Some(p) => Some(s.encrypt(p)),
         None if ziel_gleich => alt.passwort.clone(),
         None => None,
     }
@@ -913,7 +913,7 @@ impl Store {
         &self,
         id: u64,
         e: &Eingabe,
-        s: &Schluessel,
+        s: &EncryptionKey,
     ) -> Result<Vec<Mailserver>, StoreError> {
         let old = self.installation_server(id).await?;
         // nl-frei: Kundenebene (`mailserver.verwalten`, operator): only whether anybody uses it

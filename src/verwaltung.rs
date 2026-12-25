@@ -979,7 +979,7 @@ pub(crate) async fn passkey_anmelden(
 ) -> Result<u64, Anmeldefehler> {
     let now = (a.o.clock)();
     let adresse = adress_schluessel(ip);
-    if let Some(bis) = a.sperren.gesperrt_bis(&adresse, now) {
+    if let Some(bis) = a.lockouts.locked_until(&adresse, now) {
         return Err(Anmeldefehler::Gesperrt { bis, konto: false });
     }
     let besitzer = crate::passkey::besitzer(&a.o.store, cred)
@@ -987,7 +987,7 @@ pub(crate) async fn passkey_anmelden(
         .map_err(Anmeldefehler::Store)?;
     let konto = besitzer.map(|id| (id, format!("konto:{id}")));
     if let Some((_, k)) = &konto
-        && let Some(bis) = a.sperren.gesperrt_bis(k, now)
+        && let Some(bis) = a.lockouts.locked_until(k, now)
     {
         return Err(Anmeldefehler::Gesperrt { bis, konto: true });
     }
@@ -1018,9 +1018,11 @@ async fn fehlschlag(
     {
         tracing::error!("Fehlversuch protokollieren: {e}");
     }
-    let adresse_zu = a.sperren.fehlversuch(adresse, crate::sperre::ADRESSE, now);
+    let adresse_zu = a
+        .lockouts
+        .record_failure(adresse, crate::lockout::ADDRESS, now);
     if let Some(k) = konto
-        && let Some(bis) = a.sperren.fehlversuch(k, crate::sperre::KONTO, now)
+        && let Some(bis) = a.lockouts.record_failure(k, crate::lockout::ACCOUNT, now)
     {
         if let Some(id) = user_id {
             konto_sperre_melden(a, id).await;
@@ -1205,8 +1207,8 @@ async fn passkey_optionen(
     };
     let ip = anmeldetor!(a, peer, h, bucket);
     if let Some(bis) = a
-        .sperren
-        .gesperrt_bis(&adress_schluessel(&ip), (a.o.clock)())
+        .lockouts
+        .locked_until(&adress_schluessel(&ip), (a.o.clock)())
     {
         return anmeldefehler(Anmeldefehler::Gesperrt { bis, konto: false }, ABGELEHNT);
     }
