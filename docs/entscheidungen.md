@@ -4020,6 +4020,12 @@ Secrets:
   Rechner steht die Spalte mittig (höchstens 880 px). **Grund:** Sichtbarkeit nicht ungefragt beschneiden; die
   unübliche Aktion nicht hervorheben.
 
+## 2026-12-25 – Vorschlag Schreiben und Versenden angenommen (Karte BB05585F)
+
+- **Entscheidung:** Lino hat Schritt 1 angenommen (Review B16BEA0E, Stand f34feede). Der Vorschlag in
+  `docs/konzept/write-send-simplify.md` ist die Vorlage für den Umbau; in der App ist noch nichts geändert.
+  **Grund:** Abnahme durch Lino; ersetzt den Hinweis „noch nicht angenommen“ vom 22.12.
+
 ## 2026-12-25 – Assistent: Antwort beim Abmelden und fehlender Grund (Karte 31BF1392)
 
 - **Entscheidung:** `tag_setzen` antwortet nach dem Abmelden mit einem Satz aus Adresse, Newsletter und Folge; bei
