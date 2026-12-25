@@ -5480,7 +5480,7 @@ async fn signup_protection_rejections(
     }
     let module = match crate::signup_guard::Module::of(&a.o.store, &a.o.public_url).await {
         Ok(m) => m,
-        Err(e) => return store_fehler("Anmeldeschutz lesen", e),
+        Err(e) => return store_fehler("read signup protection", e),
     };
     match module
         .rejections(s.mandant, q.way.as_deref(), (a.o.clock)())
@@ -5489,7 +5489,7 @@ async fn signup_protection_rejections(
         Ok(mut reasons) => ok(reasons
             .remove(&q.reason)
             .unwrap_or_else(|| json!({"total": 0, "sites": []}))),
-        Err(e) => store_fehler("Anmeldeschutz lesen", e),
+        Err(e) => store_fehler("read signup protection", e),
     }
 }
 
