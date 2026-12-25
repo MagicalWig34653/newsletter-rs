@@ -344,8 +344,8 @@ overview_browser() {
     DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_OVERVIEW:-browser_overview} node "$ROOT/e2e/overview.mjs" ||
     { tail -40 "$TMP/overview.log"; exit 1; }
   # Arranging the overview runs on the data of the charts test, with two people of its own.
-  LAYOUT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email anna@example.test --name "Anna Beispiel")
-  OTHER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email ben@example.test --name "Ben Beispiel")
+  LAYOUT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email anna@example.test --name "Anna Beispiel" --gruppe Verwaltung)
+  OTHER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email ben@example.test --name "Ben Beispiel" --gruppe Verwaltung)
   BASE=$BASE LAYOUT_LINK=$LAYOUT_LINK OTHER_LINK=$OTHER_LINK node "$ROOT/e2e/overview-layout.mjs" ||
     { tail -40 "$TMP/overview.log"; exit 1; }
 }
