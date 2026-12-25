@@ -12,7 +12,7 @@
     karten = 2,
     children,
   }: {
-    form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau' | 'envelopes';
+    form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau' | 'envelopes' | 'tiles';
     text?: string;
     rows?: number;
     zeilen?: number;
@@ -84,6 +84,16 @@
           <div class="flex flex-col gap-2 rounded-xl border p-2">
             <Skeleton class="aspect-[2.1] w-full sm:aspect-[1.55]" />
             <div class="px-2 pb-1">{@render zeile('h-6', 'h-3 w-1/2')}</div>
+          </div>
+        {/each}
+      </div>
+    {:else if form === 'tiles'}
+      <!-- Like a draft tile: the mail preview, the subject and three short lines. -->
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {#each { length: rows ?? zeilen }, i (i)}
+          <div class="flex flex-col gap-2 rounded-xl border p-2">
+            <Skeleton class="aspect-[4/3] w-full" />
+            <div class="grid gap-1 px-2 pb-1">{@render zeile('h-6', 'h-4 w-3/4')}{@render zeile('h-5', 'h-3 w-1/2')}{@render zeile('h-5', 'h-3 w-1/3')}{@render zeile('h-5', 'h-3 w-2/3')}</div>
           </div>
         {/each}
       </div>

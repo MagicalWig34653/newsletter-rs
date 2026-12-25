@@ -265,6 +265,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/api/drafts/delete", post(drafts_delete))
         .route("/admin/api/campaigns/tags", get(campaign_tags))
         .route("/admin/preview/{token}", get(vorschau_seite))
+        .route("/admin/thumbnail/{id}", get(draft_thumbnail))
         .route("/admin/api/campaigns/text-edit", post(text_edit::open))
         .route(
             "/admin/api/campaigns/text-edit/apply",
@@ -3271,22 +3272,28 @@ async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
             Err(e) => return failure("Versände lesen", e),
         }
     };
-    let zeilen: Vec<Value> = l
-        .iter()
-        .map(|c| {
-            let mut v = versand_json(c, (a.o.clock)());
-            if c.status == "draft" {
-                v["editable"] = json!(editable.contains(&c.id));
-            } else {
-                let (n, ok_, fehl, offen) = zahlen.get(&c.id).copied().unwrap_or_default();
-                v["empfaenger"] = json!(n);
-                v["zugestellt"] = json!(ok_);
-                v["gescheitert"] = json!(fehl);
-                v["offen"] = json!(offen);
-            }
-            v
-        })
-        .collect();
+    let mut zeilen = Vec::with_capacity(l.len());
+    for c in &l {
+        let mut v = versand_json(c, (a.o.clock)());
+        if c.status == "draft" {
+            v["editable"] = json!(editable.contains(&c.id));
+            let state = match st.draft_state(c).await {
+                Ok(s) => s,
+                Err(e) => return store_fehler("Read draft", e),
+            };
+            v["recipients"] = json!(state.recipients);
+            v["tested"] = json!(state.tested);
+            v["changed_at"] = json!(state.changed_at);
+            v["changed_by"] = json!(state.changed_by);
+        } else {
+            let (n, ok_, fehl, offen) = zahlen.get(&c.id).copied().unwrap_or_default();
+            v["empfaenger"] = json!(n);
+            v["zugestellt"] = json!(ok_);
+            v["gescheitert"] = json!(fehl);
+            v["offen"] = json!(offen);
+        }
+        zeilen.push(v);
+    }
     ok(json!({"versaende": zeilen}))
 }
 
@@ -3503,6 +3510,113 @@ struct VorschauEingabe {
     tags_none: Option<Vec<u64>>,
 }
 
+/// The mail of `c` as it would go out, and the sender; `saved` is the number of the saved campaign, if any.
+async fn preview_mail(
+    a: &App,
+    s: &Sitzung,
+    mut c: versand::Campaign,
+    saved: Option<u64>,
+) -> Result<(crate::mailer::Mail, Option<crate::mailserver::Mailserver>), Response> {
+    let st = a.o.store.fuer(s.mandant);
+    if c.subject.trim().is_empty() {
+        c.subject = "(ohne Betreff)".into();
+    }
+    if let Some(h) = &c.body_html {
+        match crate::mail_blocks::embedded_as_links(
+            st.pool(),
+            c.mandant_id,
+            &a.o.versand.public_url,
+            h,
+        )
+        .await
+        {
+            Ok(h) => c.body_html = Some(h),
+            Err(e) => return Err(store_fehler("Medien lesen", e.into())),
+        }
+    }
+    let (basis, legal) = match st.kunde().await {
+        Ok(k) => (
+            k.basis(&a.o.versand.public_url),
+            crate::mailer::Legal::of(&k),
+        ),
+        Err(e) => return Err(store_fehler("read newsletter", e)),
+    };
+    let ms = match st.mailserver_fuer(c.mailserver_id).await {
+        Ok(m) => m,
+        Err(e) => return Err(store_fehler("Mailserver lesen", e)),
+    };
+    let newsletter = match saved {
+        Some(id) => st.newsletter_von_versand(id).await,
+        // Ein neuer Entwurf: der Newsletter, in dem er angelegt würde, sonst der Standard.
+        None => match crate::rechte::ziel_newsletter(&st, &s.zugriff.umfang("versand.lesen"), None)
+            .await
+        {
+            Ok(Some(n)) => a.o.store.newsletter(n).await,
+            Ok(None) => st
+                .newsletter_liste()
+                .await
+                .and_then(|l| l.into_iter().next().ok_or(StoreError::NotFound)),
+            Err(e) => Err(e),
+        },
+    };
+    let newsletter = match newsletter {
+        Ok(n) => n,
+        Err(e) => return Err(store_fehler("Newsletter lesen", e)),
+    };
+    let ms = ms.map(|m| newsletter.absender(&m));
+    let name = match &ms {
+        Some(m) => m.absender_name.clone(),
+        None => match st.kunde().await {
+            Ok(k) => k.name,
+            Err(e) => return Err(store_fehler("read newsletter", e)),
+        },
+    };
+    let view = match st.footer_view(&c).await {
+        Ok(v) => v,
+        Err(e) => return Err(store_fehler("Empfänger lesen", e)),
+    };
+    let mail = versand::vorschau_mail(&name, newsletter.liste(), &view, &basis, &legal);
+    Ok((mail, ms))
+}
+
+/// Small preview in the draft list: the saved mail as its own document. It may load nothing at all, so no other
+/// server learns that somebody looked at the list; images show their description on a grey area.
+const THUMBNAIL_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; \
+                             base-uri 'none'; frame-ancestors 'self'; sandbox allow-same-origin";
+
+/// Marks the document as a preview (the list checks for it) and keeps blocked images as quiet areas.
+const THUMBNAIL_HEAD: &str = "<meta charset=\"utf-8\"><meta name=\"mail-thumbnail\"><style>\
+    html{overflow:hidden;background:#fff}img{background:#e4e4e7!important;min-height:80px;max-width:100%}</style>";
+
+async fn draft_thumbnail(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+        return r;
+    }
+    let c = match a.o.store.fuer(s.mandant).campaign(id).await {
+        Ok(c) => c,
+        Err(e) => return store_fehler("Read draft", e),
+    };
+    let (mail, _) = match preview_mail(&a, &s, c, Some(id)).await {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let body = mail.html.unwrap_or_else(|| {
+        format!(
+            "<pre style=\"font:18px/1.6 sans-serif;white-space:pre-wrap;margin:24px\">{}</pre>",
+            crate::hilfe::html_escape(&mail.body)
+        )
+    });
+    let mut r = Html(versand::with_head(&body, THUMBNAIL_HEAD)).into_response();
+    let k = r.headers_mut();
+    k.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(THUMBNAIL_CSP),
+    );
+    k.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
 async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("versand.lesen"));
     let b: VorschauEingabe = koerper!(body);
@@ -3573,64 +3687,10 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             c.set_tags(tags);
         }
     }
-    if c.subject.trim().is_empty() {
-        c.subject = "(ohne Betreff)".into();
-    }
-    if let Some(h) = &c.body_html {
-        match crate::mail_blocks::embedded_as_links(
-            st.pool(),
-            c.mandant_id,
-            &a.o.versand.public_url,
-            h,
-        )
-        .await
-        {
-            Ok(h) => c.body_html = Some(h),
-            Err(e) => return store_fehler("Medien lesen", e.into()),
-        }
-    }
-    let (basis, legal) = match st.kunde().await {
-        Ok(k) => (
-            k.basis(&a.o.versand.public_url),
-            crate::mailer::Legal::of(&k),
-        ),
-        Err(e) => return store_fehler("read newsletter", e),
-    };
-    let ms = match st.mailserver_fuer(c.mailserver_id).await {
+    let (mail, ms) = match preview_mail(&a, &s, c, b.id).await {
         Ok(m) => m,
-        Err(e) => return store_fehler("Mailserver lesen", e),
+        Err(r) => return r,
     };
-    let newsletter = match b.id {
-        Some(id) => st.newsletter_von_versand(id).await,
-        // Ein neuer Entwurf: der Newsletter, in dem er angelegt würde, sonst der Standard.
-        None => match crate::rechte::ziel_newsletter(&st, &s.zugriff.umfang("versand.lesen"), None)
-            .await
-        {
-            Ok(Some(n)) => a.o.store.newsletter(n).await,
-            Ok(None) => st
-                .newsletter_liste()
-                .await
-                .and_then(|l| l.into_iter().next().ok_or(StoreError::NotFound)),
-            Err(e) => Err(e),
-        },
-    };
-    let newsletter = match newsletter {
-        Ok(n) => n,
-        Err(e) => return store_fehler("Newsletter lesen", e),
-    };
-    let ms = ms.map(|m| newsletter.absender(&m));
-    let name = match &ms {
-        Some(m) => m.absender_name.clone(),
-        None => match st.kunde().await {
-            Ok(k) => k.name,
-            Err(e) => return store_fehler("read newsletter", e),
-        },
-    };
-    let view = match st.footer_view(&c).await {
-        Ok(v) => v,
-        Err(e) => return store_fehler("Empfänger lesen", e),
-    };
-    let mail = versand::vorschau_mail(&name, newsletter.liste(), &view, &basis, &legal);
     let url = match mail.html.as_deref() {
         Some(html) => {
             let html = versand::vorschau_html(html);

@@ -11,7 +11,7 @@ async fn rows(app: &App, w: &Verwalter) -> Vec<Value> {
 
 fn row<'a>(rows: &'a [Value], id: &str) -> &'a Value {
     rows.iter()
-        .find(|r| r["id"].to_string() == id)
+        .find(|r| r["id"] == id.parse::<u64>().unwrap())
         .unwrap_or_else(|| panic!("no row {id}: {rows:?}"))
 }
 
@@ -52,7 +52,11 @@ async fn draft_list_has_the_same_fields_over_http_and_mcp() {
     assert_eq!(a["recipients"], 2, "{a}");
     assert_eq!(a["tested"], true, "{a}");
     assert_eq!(a["tags"], json!([]), "{a}");
-    assert_eq!(a["changed_by"], Value::Null, "never changed by a person: {a}");
+    assert_eq!(
+        a["changed_by"],
+        Value::Null,
+        "never changed by a person: {a}"
+    );
     assert_eq!(instant(&a["changed_at"]), instant(&a["angelegt"]), "{a}");
     assert_eq!(b["tested"], false, "{b}");
     assert_eq!(b["changed_by"], "Mia Muster", "{b}");

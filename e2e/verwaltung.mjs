@@ -901,7 +901,7 @@ await ohneKontaktLinks(p);
     ['/recipients', 'recipients', 'Empfänger', 'tabelle'],
     [`/recipients/${kontaktNr}`, `recipients/${kontaktNr}`, 'Empfänger', 'formular'],
     ['/campaigns', 'campaigns', 'Versände', 'envelopes'],
-    ['/drafts', 'campaigns', 'Entwürfe', 'envelopes'],
+    ['/drafts', 'campaigns', 'Entwürfe', 'tiles'],
     [`/campaigns/${versandNr}`, `campaigns/${versandNr}`, 'Versand', 'formular'],
     ['/people', 'users', 'Personen & Rechte', 'liste'],
     ['/people/roles', 'roles', 'Personen & Rechte', 'liste'],

@@ -236,8 +236,8 @@ await p.setViewportSize(HANDY);
 // Auch bei „Neuer Entwurf“ auf dem Handy.
 await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
-// Drafts are letters that have not been posted yet: envelopes with an empty window for the stamp.
-await p.locator('main li.list-row').first().getByTestId('envelope').waitFor();
+// Every draft shows its own mail in small.
+await p.locator('main li.list-row').first().locator('iframe[title^="Vorschau: "]').waitFor();
 await p.getByRole('link', { name: 'Neuer Entwurf' }).first().click();
 await h1(p, 'Neuer Entwurf');
 await art('Vorschau').click();

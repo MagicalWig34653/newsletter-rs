@@ -1642,10 +1642,37 @@ impl Server {
             if c.tag_id.is_some() {
                 t.push_str(&format!(" Nur an {}.", c.tags_label()));
             }
-            v.push(json!({"tags": tag_names(&c), "tag_match": tag_match(&c),
-                          "id": c.id, "betreff": c.subject, "status": c.status,
-                          "angelegt": c.created_at.to_string(), "gesendet": r.sent, "gesamt": r.total,
-                          "pause_note": r.pause_note}));
+            let mut entry = json!({"tags": tag_names(&c), "tag_match": tag_match(&c),
+                                   "id": c.id, "betreff": c.subject, "status": c.status,
+                                   "angelegt": c.created_at.to_string(), "gesendet": r.sent, "gesamt": r.total,
+                                   "pause_note": r.pause_note});
+            if c.status == "draft" {
+                let state = self
+                    .store
+                    .draft_state(&c)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                t.push_str(&format!(
+                    " {} Empfänger, {}, geändert {}{}.",
+                    state.recipients,
+                    if state.tested {
+                        "Test-Mail verschickt"
+                    } else {
+                        "noch nicht getestet"
+                    },
+                    zeit_de(state.changed_at),
+                    state
+                        .changed_by
+                        .as_ref()
+                        .map(|by| format!(" von {by}"))
+                        .unwrap_or_default()
+                ));
+                entry["recipients"] = json!(state.recipients);
+                entry["tested"] = json!(state.tested);
+                entry["changed_at"] = json!(state.changed_at);
+                entry["changed_by"] = json!(state.changed_by);
+            }
+            v.push(entry);
         }
         if v.is_empty() {
             t = "Es gibt noch keinen Newsletter.".into();
@@ -2056,7 +2083,8 @@ fn werkzeuge() -> Value {
             "name": "campaign_list",
             "title": "Newsletter auflisten",
             "description": "Die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Versandzahlen, neueste zuerst. \
-                            Hilft, wenn die Nummer nicht bekannt ist.",
+                            Bei Entwürfen auch Tags, Zahl der Empfänger, ob die Test-Mail zu diesem Stand verschickt ist, \
+                            wann und von wem zuletzt geändert. Hilft, wenn die Nummer nicht bekannt ist.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },

@@ -20,7 +20,8 @@
 <li class="list-row relative flex items-stretch rounded-xl border {tile ? 'flex-col p-2' : ''}" class:bg-muted={checked}>
   {#if column && selectable}
     <label class="flex cursor-pointer items-center justify-center {tile ? 'absolute top-2 left-2 z-10 size-11' : 'w-11 shrink-0'}">
-      <Checkbox aria-label={label} {checked} onCheckedChange={onchange} />
+      <!-- On a tile the tick lies over the mail preview: its own ground keeps it visible in light and dark. -->
+      <span class={tile ? 'flex rounded-md bg-card p-1 shadow-sm' : 'contents'}><Checkbox aria-label={label} {checked} onCheckedChange={onchange} /></span>
     </label>
   {:else if column && !tile}
     <span class="w-11 shrink-0"></span>

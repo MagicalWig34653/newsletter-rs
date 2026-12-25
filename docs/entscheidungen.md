@@ -4014,3 +4014,15 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** Relative Bildpfade zeigt eine Release-Seite nicht.
 - **Entscheidung:** Spätere Arbeit an der Oberfläche (HIG-Korrekturen, PR 366; Statistik, PR 368) gehört nicht in
   1.0.0. **Grund:** Abgenommen ist der Stand ohne sie.
+
+## 2026-12-25 – Entwürfe als Kacheln oder Liste (Karte CB582188)
+
+- **Entschieden (Lino, 20.12., Konzept `konzept/draft-gallery.md`, Branch `brain/124ce641-concepts`):** Umschalter
+  Kacheln/Liste, die Wahl merkt sich der Browser; Kacheln nur für Entwürfe.
+- **Die kleine Vorschau lädt gar nichts nach,** auch keine eigenen Bilder der Installation: Bilder stehen als graue Fläche
+  mit ihrer Beschreibung da. Grund: Wortlaut der Karte („ohne nachgeladene Inhalte“); wer die Liste ansieht, soll keinem
+  fremden Server etwas verraten.
+- **„Geändert von“** kommt aus dem, was am Entwurf schon steht (`edited_at`, `edited_by`). Ohne Person (älterer Entwurf,
+  Befehlszeile) steht nur „Geändert“ mit dem Zeitpunkt.
+- **Filter** nach Betreff, Stand und „Geändert von“; eine neue Suche beendet die Auswahl, damit nichts Unsichtbares
+  gelöscht wird. Höchstens 24 Vorschauen auf einmal, dann „Mehr laden“.
