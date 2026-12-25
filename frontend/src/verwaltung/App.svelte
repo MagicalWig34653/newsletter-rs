@@ -34,6 +34,7 @@
   import BotProtection from './seiten/BotProtection.svelte';
   import Einstellungen from './seiten/Einstellungen.svelte';
   import Mailserver from './seiten/Mailserver.svelte';
+  import DomainsAndWebsite from './seiten/DomainsAndWebsite.svelte';
   import Senders from './seiten/Senders.svelte';
   import SenderDetail from './seiten/SenderDetail.svelte';
   import Konto from './seiten/Konto.svelte';
@@ -92,6 +93,8 @@
     <Mailserver />
   {:else if bereich.id === 'senders'}
     {#if teile[1]}<SenderDetail id={teile[1]} />{:else}<Senders />{/if}
+  {:else if bereich.id === 'domains'}
+    <DomainsAndWebsite />
   {:else if bereich.id === 'newsletter'}
     <Newsletters />
   {:else if bereich.id === 'server'}

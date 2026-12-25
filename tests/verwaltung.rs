@@ -471,6 +471,27 @@ const SUPERADMIN: &[(&str, &str)] = &[
 
 /// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
 /// erwartete Status. Jede Route aus `verwaltung::routes()` steht in genau einer der vier Listen.
+/// "Text ändern" on pasted HTML under "Mails an Leser" belongs to whoever may edit those mails, not to the drafts.
+#[tokio::test]
+async fn text_edit_of_a_reader_mail_needs_the_right_of_reader_mails() {
+    let e = env().await;
+    let (_, reader) = e
+        .mit_rechten("Readermails", &["newsletter.verwalten"])
+        .await;
+    let (_, drafts) = e.mit_rechten("Drafts", &["versand.bearbeiten"]).await;
+    let open = json!({"html": "<p>Hallo</p>", "reader_mail": true});
+    let apply = json!({"html": "<p>Hallo</p>", "reader_mail": true, "texts": [{"index": 0, "value": "Hi"}]});
+    for (path, body) in [
+        ("/admin/api/campaigns/text-edit", open),
+        ("/admin/api/campaigns/text-edit/apply", apply),
+    ] {
+        let r = e.post(Some(&reader), path, body.clone()).await;
+        assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.body);
+        let r = e.post(Some(&drafts), path, body).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}: {}", r.body);
+    }
+}
+
 #[tokio::test]
 async fn jede_route_genau_ein_recht() {
     let e = env().await;
@@ -694,6 +715,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/admin/api/link-address", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/admin/api/settings", 0, "kunde.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/link-address/manage", 0, "kunde.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/link-address", 0, "kunde.verwalten", json!({"mode": "system"}), OK),
         ("POST", "/admin/api/link-address/key", 0, "kunde.verwalten", json!({"replace": true}), OK),
         ("POST", "/admin/api/link-address/remove", 0, "kunde.verwalten", json!({"host": "alt.example.test"}), OK),

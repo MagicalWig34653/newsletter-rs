@@ -213,7 +213,7 @@ darf die Leser-IP bestimmen. Ein ungültiger Eintrag wird beim Speichern abgeleh
 Damit die Adresse des Newsletter-Systems verborgen bleibt, nimmt der Server der Website das Formular entgegen
 und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /api/website/subscribe` weiter:
 
-- **Schlüssel:** Jede Anfrage ist mit dem Schlüssel des Kunden signiert (Schlüsseldatei unter „Einstellungen“, „Adresse in E-Mails“) (HMAC-SHA256 über Zeit und Inhalt,
+- **Schlüssel:** Jede Anfrage ist mit dem Schlüssel des Kunden signiert (Schlüsseldatei unter „Domains & Website“, „Adresse in E-Mails“) (HMAC-SHA256 über Zeit und Inhalt,
   Kopfzeilen `X-Newsletter-Time` und `X-Newsletter-Signature`, höchstens 5 Minuten Abweichung). Ohne gültige
   Signatur: `401`, es passiert nichts. Ohne Schlüssel ist der Weg aus (`404`).
 - **Leser-IP:** Die Bibliothek schickt die IP des Lesers als `reader_ip` mit (aus `REMOTE_ADDR`, hinter eigenen
@@ -398,7 +398,7 @@ Werkzeuge:
 | `media_delete` | Bild löschen; bei verwendeten Bildern nur mit `confirm` |
 | `optin_ways` / `optin_way_save` / `optin_way_delete` | Formulare für Websites auflisten, anlegen oder ändern (mit Code und Einbauort) und löschen |
 | `optin_way_test` / `optin_way_publish` | Testadresse festlegen und nach erfolgreichem Eintrag für alle freischalten |
-| `optin_way_link_address` | Adresse für Bestätigungen je Formular setzen (Standard, Eigene Domain (DNS), Über Ihre Website (SDK)); lesen: `optin_ways` |
+| `optin_way_link_address` | Adresse für Bestätigungen je Formular setzen (Standard, Eigene Domain (DNS), Über Ihre Website); lesen: `optin_ways` |
 | `newsletter_aendern` | Name (Recht „Name eines Newsletters ändern“, in der Verwaltung auf der Seite „Newsletter“) oder Kennung (Recht „Kennung eines Newsletters ändern“) eines Newsletters ändern |
 
 Jede Antwort kommt als Text und strukturiert; die strukturierte Fassung enthält den Text zusätzlich im Feld

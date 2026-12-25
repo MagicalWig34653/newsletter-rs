@@ -4048,6 +4048,31 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Spätere Arbeit an der Oberfläche (HIG-Korrekturen, PR 366; Statistik, PR 368) gehört nicht in
   1.0.0. **Grund:** Abgenommen ist der Stand ohne sie.
 
+## 2026-12-25 – „Text ändern“ für eingefügtes HTML unter „Mails an Leser“ (Karte 106CCA0B)
+
+- **Entscheidung:** Eingefügte Mails unter „Mails an Leser“ bekommen denselben Reiter „Text ändern“ wie Entwürfe und
+  öffnen darin. Leserseiten bleiben bei „Gestalten“: Sie haben kein eingefügtes HTML, und die Entscheidung vom 22.12.
+  (BDCDE5EA) nimmt Bausteine auf Seiten aus. Ob Seiten den Reiter trotzdem bekommen sollen, liegt als Frage beim Brain.
+- **Entscheidung:** `campaigns/text-edit` verlangt mit `reader_mail` das Recht `newsletter.verwalten` statt
+  `versand.bearbeiten`. **Grund:** Wer die Mails an Leser pflegen darf, bekam sonst eine Ablehnung; der Aufruf rechnet
+  nur über das mitgeschickte HTML.
+
+## 2026-12-25 – „Domains & Website“: Adresse in E-Mails und Website-Anbindung ziehen um (Karte 5F17216F)
+
+- **Entscheidung (angenommen von Lino 20.12., Konzept E056A6B6):** Eigener Menüpunkt `/domains-and-website` nach
+  „Mailserver“. In „Einstellungen“ → „Anmeldung“ bleibt nur ein Satz mit Link. Ersetzt „Die Adresse in E-Mails klappt
+  in der Karte ‚Eigene Website und Adresse‘ auf“ (792E646C vom 24.12.).
+- **Entscheidung:** Der Menüpunkt erscheint mit `kunde.verwalten`. Das Konzept nennt auch `mailserver.verwalten`, „jede
+  Karte nur mit ihrem Recht“ und „im Menü nur mit mindestens einer Karte“: Beide jetzigen Karten brauchen
+  `kunde.verwalten`. **Grund:** mit nur `mailserver.verwalten` wäre die Seite leer; das Recht kommt mit den
+  Domain-Karten dazu. Wer nur ansehen darf, sieht die beiden Karten nicht mehr (vorher nur lesend in „Einstellungen“).
+- **Entscheidung:** Die Seite liest über `GET /admin/api/link-address/manage` mit `kunde.verwalten`;
+  `GET /admin/api/link-address` (Seite „Formulare“) bleibt bei `kontakte.lesen`. **Grund:** Das Recht zum Ändern
+  reicht für die Seite, und jede Route hat genau ein Recht (`jede_route_genau_ein_recht`).
+- **Entscheidung:** Der Assistent setzt die Adresse nur noch mit `link_address_set`; `newsletter_settings_save` lehnt
+  `link_mode`, `link_host`, `link_url` mit diesem Hinweis ab. **Grund:** jede Funktion genau einmal (Lino 22.12.), wie
+  in der Oberfläche.
+
 ## 2026-12-25 – Code auf Englisch: Modul für Modul, Schnittstellen zuletzt (Karte 94EAB215)
 
 - **Entscheidung:** Jeder Schritt übersetzt ein Modul (Dateiname, Typen, Funktionen, Kommentare, Tests) ohne
@@ -4056,3 +4081,74 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   deutschen Nutzertexte. Sie folgen in eigenen Schritten, Datenbank nur per Migration mit Test gegen Altdaten,
   Schnittstellen mit den alten Namen als Alias.
 - **Grund:** Alte Links, eingebaute Formulare und alte MCP-Namen dürfen nie brechen (Karte 94EAB215).
+
+## 2026-12-25 – Abweichungen von der Server-Vorlage (Karte 1A36B495)
+
+Die Server-Vorlage bringt Dateien und Secrets für Dienste mit, die dieses Programm nicht hat oder anders löst. Es werden
+keine leeren Dateien nur für die Prüfung angelegt. Was Betreiber davon brauchen, steht in
+[BETRIEB.md](BETRIEB.md#unterschiede-zur-server-vorlage).
+
+Ablage und Board:
+
+- Abweichung ADR: Entscheidungen stehen gesammelt in dieser Datei (Entscheidung vom 4.12.), kein zweiter Ordner `docs/adr/`.
+- Abweichung TODOLINO: öffentliches Repo; `.todolino.json` würde die Kennung eines internen Planungsprojekts nennen.
+
+Stack-Zusätze und Anleitungen:
+
+- Abweichung VORLAGE-STACK[configs]: kein Prüfskript als Config nötig, die Bereitschaftsprüfung steckt im Programm.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.anthropic.yaml]: der Claude-Schlüssel wird in der Verwaltung („Server“) eingetragen und verschlüsselt in der Datenbank gespeichert.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.github.yaml]: das Programm hat keine GitHub-Anbindung.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.mail.yaml]: Mailserver samt Passwort werden in der Verwaltung („Mailserver“) angelegt, nicht im Stack.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.openai.yaml]: das Programm nutzt OpenAI nicht.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.pinned.yaml]: denselben Zweck (bevorzugter Node) erfüllt `deploy/swarm/stack.node.yaml`.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.push.yaml]: es gibt keine App und keine Push-Mitteilungen.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.s3.yaml]: Bilder und Medien liegen in der Datenbank; eine S3-Ablage gibt es nicht.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.settings-previous.yaml]: den alten Schlüssel beim Wechsel bindet `deploy/swarm/stack.schluessel-alt.yaml` ein.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.settings.yaml]: der Schlüssel ist Pflicht und steht deshalb schon in `deploy/swarm/stack.yaml`.
+- Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: ohne GitHub-Anbindung gibt es nichts einzurichten.
+
+Secrets:
+
+- Abweichung VORLAGE-SECRET[bootstrap_token]: die erste Person entsteht per `admin.sh` (Link zum Einrichten eines Passkeys), ohne Start-Geheimnis.
+- Abweichung VORLAGE-SECRET[anthropic_key]: der Claude-Schlüssel liegt verschlüsselt in der Datenbank (Verwaltung „Server“).
+- Abweichung VORLAGE-SECRET[github_app_key]: keine GitHub-Anbindung.
+- Abweichung VORLAGE-SECRET[github_app_client_secret]: keine GitHub-Anbindung.
+- Abweichung VORLAGE-SECRET[smtp_password]: das Passwort liegt je Mailserver verschlüsselt in der Datenbank (Verwaltung „Mailserver“).
+- Abweichung VORLAGE-SECRET[openai_key]: OpenAI wird nicht genutzt.
+- Abweichung VORLAGE-SECRET[apns_key]: keine Push-Mitteilungen.
+- Abweichung VORLAGE-SECRET[s3_access_key]: keine S3-Ablage.
+- Abweichung VORLAGE-SECRET[s3_secret_key]: keine S3-Ablage.
+- Abweichung VORLAGE-SECRET[settings_key_previous]: heißt hier `<STACK>_encryption_key_old` und ist nur während eines Schlüsselwechsels da.
+- Abweichung VORLAGE-SECRET[settings_key]: heißt hier `<STACK>_encryption_key`.
+
+## 2026-12-22 – Schreiben und Versenden vereinfachen: erst Vorschlag, dann Bau (Karte BB05585F)
+
+- **Entscheidung:** Für Übersicht, Entwurf und Versand gibt es zunächst nur Zählung, Tabelle und Entwurfsbilder
+  (`docs/konzept/write-send-simplify.md`). Gebaut wird erst nach Linos Ja; keine Funktion entfällt. **Grund:** Auftrag
+  zur Karte und „Erst das Bild, dann der Bau“ (Lino 22.12.). Der Vorschlag ist noch nicht angenommen.
+
+## 2026-12-25 – Vorschlag Schreiben und Versenden nach der Zweitprüfung (Karte BB05585F)
+
+- **Entscheidung (nur Vorschlag, nicht gebaut):** Bei angefangenem Entwurf ist „Weiterschreiben“ der Hauptknopf der
+  Übersicht. Am Handy steht nach der Test-Mail der Versand-Block mit dem Code über der Mail, ohne feste Leiste.
+  **Grund:** Die wahrscheinlichste Aktion ist hervorgehoben; eine feste Leiste mit Code und Zeitwahl verdeckte bis zu
+  237 px der Seite.
+- **Entscheidung (nach der Abnahme):** Ohne Recht bleibt sichtbar, was man ansehen darf; nur die Knöpfe fehlen.
+  „Anhalten“ bleibt ein Nebenknopf. Das Verb heißt überall „senden“, „zugestellt“ meint weiter das Ankommen. Am
+  Rechner steht die Spalte mittig (höchstens 880 px). **Grund:** Sichtbarkeit nicht ungefragt beschneiden; die
+  unübliche Aktion nicht hervorheben.
+
+## 2026-12-25 – Vorschlag Schreiben und Versenden angenommen (Karte BB05585F)
+
+- **Entscheidung:** Lino hat Schritt 1 angenommen (Review B16BEA0E, Stand f34feede). Der Vorschlag in
+  `docs/konzept/write-send-simplify.md` ist die Vorlage für den Umbau; in der App ist noch nichts geändert.
+  **Grund:** Abnahme durch Lino; ersetzt den Hinweis „noch nicht angenommen“ vom 22.12.
+
+## 2026-12-25 – Assistent: Antwort beim Abmelden und fehlender Grund (Karte 31BF1392)
+
+- **Entscheidung:** `tag_setzen` antwortet nach dem Abmelden mit einem Satz aus Adresse, Newsletter und Folge; bei
+  `all` und bei unbekannten Adressen steht auch das da. Der einzige Newsletter ohne eigenen Namen heißt darin nur
+  „Newsletter“. **Grund:** Die Antwort war nur der Name des Newsletters.
+- **Entscheidung:** Fehlt beim Entfernen des Newsletters der Grund, hört das, wer abmelden **oder** ändern darf; wer
+  keins von beidem darf, bekommt weiter die Rechte-Meldung. **Grund:** Ohne Grund steht noch nicht fest, welches Recht
+  nötig ist. Die Rechte zum Entfernen selbst ändern sich nicht (Entscheidung vom 24.12.).

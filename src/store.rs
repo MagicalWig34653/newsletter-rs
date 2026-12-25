@@ -267,7 +267,7 @@ impl Store {
             }
         }
         for z in &p.zeilen {
-            tracing::info!("Prüfzahlen: {z}");
+            tracing::info!("Check figures: {z}");
         }
         if !p.abweichungen.is_empty() {
             return Err(StoreError::State(format!(

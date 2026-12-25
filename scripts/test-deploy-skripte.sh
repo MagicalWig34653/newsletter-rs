@@ -844,7 +844,7 @@ if [ "$1" = compose ]; then
       case "${STUB_PREFLIGHT:-ok}" in
         fail) echo " Container probe-app-run-1 Creating " >&2; echo "  Beispielpraxis: 2 innere Listen, 0 nur vorgemerkt"
           echo "Die Umstellung läuft nicht, es wurde nichts geändert."; echo "  - Beispielpraxis: die inneren Listen zu einer zusammenlegen."
-          printf '\033[2m2026-01-01T00:00:00Z\033[0m ERROR newsletter: Abbruch: Die Vorprüfung ist nicht bestanden.\n' >&2; exit 1 ;;
+          printf '\033[2m2026-01-01T00:00:00Z\033[0m ERROR newsletter: Aborted: Die Vorprüfung ist nicht bestanden.\n' >&2; exit 1 ;;
         vorgemerkt) echo "  - Beispielpraxis: die 3 Vorgemerkten bestätigen lassen oder löschen."
           echo "  - Beispielverein: die eine vorgemerkte Person bestätigen lassen oder löschen."
           echo 'Abbruch: Die Vorprüfung ist nicht bestanden.' >&2; exit 1 ;;

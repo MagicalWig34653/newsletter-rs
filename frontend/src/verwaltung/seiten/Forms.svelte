@@ -70,7 +70,7 @@
   const defaultAddress = $derived.by(() => {
     const a = customerAddress;
     if (a?.mode === 'subdomain' && a.host) return `${a.host}, Eigene Domain (DNS)`;
-    if (a?.mode === 'website' && a.website_url) return `${bare(a.website_url)}, Über Ihre Website (SDK)`;
+    if (a?.mode === 'website' && a.website_url) return `${bare(a.website_url)}, Über Ihre Website`;
     return a ? `${bare(a.system_url)}, Adresse des Newsletter-Systems` : '';
   });
 
@@ -340,7 +340,7 @@
             </div>
             <span class="mt-1 block text-sm text-muted-foreground">
               {integrationLabel(way.integration)} · {#if way.tag_id}Setzt den Tag <a class="underline underline-offset-2" href={href(`/recipients?tag=${way.tag_id}`)}>„{way.tag_name}“</a>{:else}Meldet zum Newsletter an, ohne Tag{/if}
-              · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.bot_protection === 'torwache' ? ' · Torwache' : way.bot_protection === 'turnstile' ? ' · Cloudflare Turnstile' : ' · ohne Bot-Schutz'}{way.link_page ? ` · Bestätigung: Über Ihre Website (SDK), ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}{way.privacy_link ? '' : ' · ohne Datenschutz-Link'}
+              · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.bot_protection === 'torwache' ? ' · Torwache' : way.bot_protection === 'turnstile' ? ' · Cloudflare Turnstile' : ' · ohne Bot-Schutz'}{way.link_page ? ` · Bestätigung: Über Ihre Website, ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}{way.privacy_link ? '' : ' · ohne Datenschutz-Link'}
             </span>
           </div>
           <div class="flex shrink-0 flex-wrap gap-2">
@@ -448,7 +448,7 @@
             <select id="form-address" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={addressMode} aria-describedby={fieldErrors.link_address ? 'form-address-hinweis form-address-fehler' : 'form-address-hinweis'}>
               <option value="default">Standard des Newsletters{defaultAddress ? ` (${defaultAddress})` : ''}</option>
               <option value="subdomain">Eigene Domain (DNS)</option>
-              <option value="website">Über Ihre Website (SDK)</option>
+              <option value="website">Über Ihre Website</option>
             </select>
           </Field>
           {#if addressMode === 'subdomain'}

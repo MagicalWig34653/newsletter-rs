@@ -2049,6 +2049,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("kunde.verwalten"),
     ),
     (
+        "link_address_set",
+        "assistent.versenden",
+        Some("kunde.verwalten"),
+    ),
+    (
         "mail_servers",
         "assistent.lesen",
         Some("mailserver.verwalten"),
@@ -2367,14 +2372,63 @@ async fn assistant_unsubscribes_with_the_unsubscribe_right_alone() {
         let (failed, text) = werkzeug(&e, &p, "tag_setzen", args(more)).await;
         assert!(failed && text.contains("Recht"), "{text}");
     }
+    sqlx::query("UPDATE newsletters SET name = 'Praxisbrief' WHERE id = ?")
+        .bind(list)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
     let (failed, text) = werkzeug(&e, &p, "tag_setzen", args(json!({}))).await;
     assert!(!failed, "{text}");
+    assert_eq!(
+        text,
+        "eins@example.test wurde vom Newsletter „Praxisbrief“ abgemeldet und bekommt ihn nicht mehr."
+    );
     let status: String = sqlx::query_scalar("SELECT status FROM contacts WHERE id = ?")
         .bind(id)
         .fetch_one(e.st.pool())
         .await
         .unwrap();
     assert_eq!(status, "unsubscribed");
+}
+
+/// Without a reason the assistant says what is missing, not that a right is missing; the rights stay as they are.
+#[tokio::test]
+async fn assistant_reports_a_missing_reason_and_keeps_the_rights() {
+    const DENIED: &str = "Dafür fehlt dir das Recht.";
+    let e = Env::neu().await;
+    let chat = ["kontakte.lesen", "assistent.lesen", "assistent.versenden"];
+    e.role("Abmelden", &[&chat[..], &["kontakte.abmelden"]].concat())
+        .await;
+    e.role("Nur Lesen", &chat).await;
+    let may = e.person("ab@example.test", &["Abmelden"]).await;
+    let may_not = e.person("lesen@example.test", &["Nur Lesen"]).await;
+    sqlx::query("DELETE FROM newsletters WHERE standard IS NULL OR standard <> 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let list: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard = 1")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let id = e.kontakt("eins@example.test", &[list]).await;
+    let args = json!({"newsletter_tag": true, "aktiv": false, "email": "eins@example.test"});
+
+    let (failed, text) = werkzeug(&e, &may, "tag_setzen", args.clone()).await;
+    assert!(failed && text.starts_with("Der Grund fehlt"), "{text}");
+    // Whoever may neither unsubscribe nor change still learns nothing but that.
+    let (failed, text) = werkzeug(&e, &may_not, "tag_setzen", args.clone()).await;
+    assert!(failed && text == DENIED, "{text}");
+    // Giving the reason „wrong“ still needs the right to change.
+    let mut wrong = args;
+    wrong["reason"] = json!("wrong");
+    let (failed, text) = werkzeug(&e, &may, "tag_setzen", wrong).await;
+    assert!(failed && text == DENIED, "{text}");
+    let status: String = sqlx::query_scalar("SELECT status FROM contacts WHERE id = ?")
+        .bind(id)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(status, "subscribed");
 }
 
 /// A role save that is refused for its name leaves the rights as they were.

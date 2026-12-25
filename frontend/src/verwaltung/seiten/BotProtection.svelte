@@ -419,7 +419,7 @@
         <section class="grid content-start gap-4 rounded-xl border p-5">
           <h2 class="text-base">Anmeldeseiten</h2>
           {@render toggle('system', 'Anmeldeseite unter der Systemadresse', `Die Anmeldeseite dieses Programms. Schutz durch die Torwache. ${location.origin}/subscribe`, system, !editable, '', (v) => (system = v))}
-          {@render toggle('domain', 'Anmeldeseite unter Ihrer Domain', d.has_domain ? 'Dieselbe Seite unter Ihrer eigenen Adresse. Schutz durch die Torwache.' : 'Sie haben noch keine eigene Domain. Einrichten unter Einstellungen, „Adresse in E-Mails“.', d.has_domain && domain, !editable || !d.has_domain, d.has_domain ? '' : 'Noch nicht eingerichtet', (v) => (domain = v))}
+          {@render toggle('domain', 'Anmeldeseite unter Ihrer Domain', d.has_domain ? 'Dieselbe Seite unter Ihrer eigenen Adresse. Schutz durch die Torwache.' : 'Sie haben noch keine eigene Domain. Einrichten unter „Domains & Website“.', d.has_domain && domain, !editable || !d.has_domain, d.has_domain ? '' : 'Noch nicht eingerichtet', (v) => (domain = v))}
         </section>
       </div>
       {@render saveRow()}

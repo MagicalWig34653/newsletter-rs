@@ -137,7 +137,7 @@ const PAGES = [
   '/campaigns', `/campaigns/${sent}`, '/templates', '/media', `/media/${medium}`, '/reader-mails',
   `/reader-mails/newsletter-${newsletter}-confirm`, `/reader-mails/newsletter-${newsletter}-page_signup`,
   '/senders', `/senders/${sender}`, '/people', `/people/person/${person}`, '/people/roles', '/mail-servers', '/newsletter', '/server',
-  '/audit-log', '/bot-protection', '/settings', '/settings/signup', '/settings/sending', '/account',
+  '/audit-log', '/bot-protection', '/settings', '/settings/signup', '/settings/sending', '/domains-and-website', '/account',
 ];
 const TILES = ['/drafts', '/campaigns', '/templates', '/media'];
 await compare('filled', PAGES, TILES);

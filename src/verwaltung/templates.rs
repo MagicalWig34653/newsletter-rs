@@ -30,11 +30,11 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
     let st = a.o.store.fuer(s.mandant);
     let templates = match st.templates(&umfang).await {
         Ok(t) => t,
-        Err(e) => return store_fehler("Vorlagen lesen", e),
+        Err(e) => return store_fehler("Read templates", e),
     };
     let newsletters = match crate::permissions::newsletters_in_scope(&st, &umfang).await {
         Ok(n) => n,
-        Err(e) => return store_fehler("Newsletter lesen", e),
+        Err(e) => return store_fehler("Read newsletter", e),
     };
     let several = newsletters.len() > 1;
     let list: Vec<Value> = templates
@@ -87,7 +87,7 @@ pub(super) async fn save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             .await;
             ok(json!({"id": id}))
         }
-        Err(e) => store_fehler("Vorlage speichern", e),
+        Err(e) => store_fehler("Save template", e),
     }
 }
 
@@ -120,7 +120,7 @@ pub(super) async fn rename(
             .await;
             ok(json!({"id": id}))
         }
-        Err(e) => store_fehler("Vorlage umbenennen", e),
+        Err(e) => store_fehler("Rename template", e),
     }
 }
 
@@ -135,7 +135,7 @@ pub(super) async fn delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> R
             log(&a, &s, "template.delete", ("template", Some(id)), &t.name).await;
             ok(json!({"id": id}))
         }
-        Err(e) => store_fehler("Vorlage löschen", e),
+        Err(e) => store_fehler("Delete template", e),
     }
 }
 
@@ -162,7 +162,7 @@ pub(super) async fn create_draft(
             log(&a, &s, "template.use", ("template", Some(id)), "").await;
             ok(json!({"id": draft}))
         }
-        Err(e) => store_fehler("Entwurf aus Vorlage", e),
+        Err(e) => store_fehler("Draft from template", e),
     }
 }
 
@@ -173,7 +173,7 @@ pub(super) async fn preview(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> 
     let st = a.o.store.fuer(s.mandant);
     let t = match st.template(id, &s.zugriff.scope("versand.lesen")).await {
         Ok(t) => t,
-        Err(e) => return store_fehler("Vorlage lesen", e),
+        Err(e) => return store_fehler("Read template", e),
     };
     let html = match t.body_html.as_deref() {
         Some(html) => crate::versand::vorschau_html(html),

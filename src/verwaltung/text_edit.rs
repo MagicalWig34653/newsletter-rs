@@ -30,11 +30,13 @@ struct Open {
 }
 
 /// The one right of a request: blocks need what the canvas of "Gestalten" needs (also shown on "Mails an Leser"),
-/// pasted HTML the right to edit a mail.
+/// pasted HTML the right to edit the mail: a draft, or with `reader_mail` one under "Mails an Leser".
 fn right(body: &[u8]) -> &'static str {
-    let blocks = serde_json::from_slice::<Value>(body).is_ok_and(|v| !v["blocks"].is_null());
-    if blocks {
+    let v = serde_json::from_slice::<Value>(body).unwrap_or_default();
+    if !v["blocks"].is_null() {
         "versand.lesen"
+    } else if v["reader_mail"] == true {
+        "newsletter.verwalten"
     } else {
         "versand.bearbeiten"
     }
@@ -74,7 +76,7 @@ pub(super) async fn open(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let marked = text_edit::annotate(&html);
     let token = match vorschau_merken(&a.o.store, s.benutzer.id, &marked, (a.o.clock)()).await {
         Ok(t) => t,
-        Err(e) => return super::failure("Text ändern vorbereiten", e),
+        Err(e) => return super::failure("Prepare text change", e),
     };
     let places = text_edit::read(&html);
     ok(json!({
