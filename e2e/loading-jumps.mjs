@@ -4,7 +4,8 @@
 //  - the heading stays where it was,
 //  - the first box of the content lands where the first box of the placeholder stood (top and left edge),
 //  - on the tile pages (drafts, campaigns, templates, media) it also has the same width and height.
-// Data exists for every page, so the rows, groups and notes that only come with data are on the screen.
+// The list pages are measured twice: empty (heading and position only), then with data for every page, so the rows,
+// groups and notes that only come with data are on the screen.
 import { chromium, webkit } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
@@ -23,6 +24,71 @@ const p = await ctx.newPage();
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+
+// ---------------------------------------------------------------- Measuring
+/** Heading and first box (reading order) of the page on screen; boxes are the rounded cards, tables and tiles. */
+const measure = (s) =>
+  s.evaluate(() => {
+    const main = document.querySelector('main');
+    const shown = (e) => e.getClientRects().length > 0 && !e.closest('.sr-only, .page-pending') && getComputedStyle(e).visibility === 'visible';
+    const rect = (e) => {
+      if (!e) return null;
+      const r = e.getBoundingClientRect();
+      return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height), what: (e.innerText || '').replace(/\s+/g, ' ').slice(0, 60) };
+    };
+    const boxes = [...main.querySelectorAll('.rounded-xl')].filter(shown);
+    boxes.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+    return { head: rect([...main.querySelectorAll('h1')].find(shown)), box: rect(boxes[0]), placeholder: [...main.querySelectorAll('[data-testid="platzhalter"]')].some(shown) };
+  });
+
+const webkitBrowser = await webkit.launch();
+const only = process.env.JUMP_PAGES?.split(',');
+const jumps = [];
+
+/** Opens every page with its answers held back and compares the placeholder with the content. */
+async function compare(label, paths, tiles) {
+  const storageState = await ctx.storageState();
+  for (const engine of [browser, webkitBrowser]) {
+    for (const [device, viewport] of Object.entries(SIZES)) {
+      for (const path of only ? paths.filter((x) => only.includes(x)) : paths) {
+        const c = await engine.newContext({ ...context, viewport, storageState });
+        const s = await c.newPage();
+        let release;
+        const gate = new Promise((ok) => (release = ok));
+        await s.route('**/admin/api/**', async (route) => {
+          if (!/\/admin\/api\/session(\?|$)/.test(route.request().url())) await gate;
+          await route.continue().catch(() => {});
+        });
+        await s.goto(`${BASE}/admin${path}`);
+        // The placeholder shows after 200 ms; a page without requests has none and is complete at once.
+        await s.locator('main [data-testid="platzhalter"]').first().waitFor({ timeout: 3000 }).catch(() => {});
+        await s.waitForTimeout(300);
+        const loading = await measure(s);
+        release();
+        await s.waitForFunction(() => !document.querySelector('main [data-loading], main [data-testid="platzhalter"]'), null, { timeout: 10000 }).catch(() => {});
+        await s.waitForTimeout(500);
+        const done = await measure(s);
+        const where = `${label} ${engine === browser ? 'chromium' : 'webkit'} ${device} ${path}`;
+        if (done.placeholder) jumps.push(`${where}: still loading`);
+        for (const [name, a, b, keys] of [
+          ['heading', loading.head, done.head, ['top', 'left']],
+          ['first box', loading.box, done.box, tiles.includes(path) ? ['top', 'left', 'width', 'height'] : ['top', 'left']],
+        ]) {
+          if (!loading.placeholder || !a) continue;
+          if (!b) jumps.push(`${where}: ${name} is gone`);
+          else {
+            const off = keys.filter((k) => Math.abs(a[k] - b[k]) > MAX);
+            if (off.length) jumps.push(`${where}: ${name} ${off.map((k) => `${k} ${a[k]} → ${b[k]}`).join(', ')} („${b.what}“)`);
+          }
+        }
+        if (process.env.JUMP_DEBUG) console.log(where, JSON.stringify({ loading, done }));
+        await c.close();
+      }
+    }
+  }
+}
+
+await compare('empty', ['/drafts', '/campaigns', '/templates', '/media', '/tags', '/forms', '/recipients', '/senders', '/mail-servers'], []);
 
 // ---------------------------------------------------------------- Data, so that every page has something to show
 const { post, get } = await verwaltungsApi(ctx, BASE);
@@ -56,23 +122,6 @@ const group = (await post('newsletter-groups', { name: 'Region Nord' })).id;
 const newsletter = (await get('session')).mandant.id;
 await post(`customers/${newsletter}/group`, { group });
 const person = (await post('users', { name: 'Kim Beispiel', email: 'kim@example.test', roles: ['Adresspflege'], send_mail: false })).id;
-const storageState = await ctx.storageState();
-
-// ---------------------------------------------------------------- Measuring
-/** Heading and first box (reading order) of the page on screen; boxes are the rounded cards, tables and tiles. */
-const measure = (s) =>
-  s.evaluate(() => {
-    const main = document.querySelector('main');
-    const shown = (e) => e.getClientRects().length > 0 && !e.closest('.sr-only, .page-pending') && getComputedStyle(e).visibility === 'visible';
-    const rect = (e) => {
-      if (!e) return null;
-      const r = e.getBoundingClientRect();
-      return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height), what: (e.innerText || '').replace(/\s+/g, ' ').slice(0, 60) };
-    };
-    const boxes = [...main.querySelectorAll('.rounded-xl')].filter(shown);
-    boxes.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-    return { head: rect([...main.querySelectorAll('h1')].find(shown)), box: rect(boxes[0]), placeholder: [...main.querySelectorAll('[data-testid="platzhalter"]')].some(shown) };
-  });
 
 const PAGES = [
   '/', '/recipients', `/recipients/${recipient}`, '/tags', '/forms', '/import', '/drafts', '/drafts/new', `/drafts/${drafts[0]}`,
@@ -81,48 +130,8 @@ const PAGES = [
   '/audit-log', '/bot-protection', '/settings', '/settings/signup', '/settings/sending', '/account',
 ];
 const TILES = ['/drafts', '/campaigns', '/templates', '/media'];
-const only = process.env.JUMP_PAGES?.split(',');
-
-const jumps = [];
-for (const engine of [browser, await webkit.launch()]) {
-  for (const [device, viewport] of Object.entries(SIZES)) {
-    for (const path of only ?? PAGES) {
-      const c = await engine.newContext({ ...context, viewport, storageState });
-      const s = await c.newPage();
-      let release;
-      const gate = new Promise((ok) => (release = ok));
-      await s.route('**/admin/api/**', async (route) => {
-        if (!/\/admin\/api\/session(\?|$)/.test(route.request().url())) await gate;
-        await route.continue().catch(() => {});
-      });
-      await s.goto(`${BASE}/admin${path}`);
-      // The placeholder shows after 200 ms; a page without requests has none and is complete at once.
-      await s.locator('main [data-testid="platzhalter"]').first().waitFor({ timeout: 3000 }).catch(() => {});
-      await s.waitForTimeout(300);
-      const loading = await measure(s);
-      release();
-      await s.waitForFunction(() => !document.querySelector('main [data-loading], main [data-testid="platzhalter"]'), null, { timeout: 10000 }).catch(() => {});
-      await s.waitForTimeout(500);
-      const done = await measure(s);
-      const where = `${engine === browser ? 'chromium' : 'webkit'} ${device} ${path}`;
-      if (done.placeholder) jumps.push(`${where}: still loading`);
-      for (const [name, a, b, keys] of [
-        ['heading', loading.head, done.head, ['top', 'left']],
-        ['first box', loading.box, done.box, TILES.includes(path) ? ['top', 'left', 'width', 'height'] : ['top', 'left']],
-      ]) {
-        if (!loading.placeholder || !a) continue;
-        if (!b) jumps.push(`${where}: ${name} is gone`);
-        else {
-          const off = keys.filter((k) => Math.abs(a[k] - b[k]) > MAX);
-          if (off.length) jumps.push(`${where}: ${name} ${off.map((k) => `${k} ${a[k]} → ${b[k]}`).join(', ')} („${b.what}“)`);
-        }
-      }
-      if (process.env.JUMP_DEBUG) console.log(where, JSON.stringify({ loading, done }));
-      await c.close();
-    }
-  }
-  if (engine !== browser) await engine.close();
-}
+await compare('filled', PAGES, TILES);
+await webkitBrowser.close();
 await browser.close();
 assert.ok(!jumps.length, `content jumps while a page loads:\n${jumps.join('\n')}`);
 console.log('Loading without jumps: green.');
