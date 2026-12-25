@@ -4006,3 +4006,15 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Der Server nimmt nur ein Bild aus „Medien“ des gewählten Newsletters (im Assistenten
   `logo_media_id`/`symbol_media_id` mit `newsletter`). **Grund:** dieselbe Regel wie beim Branding; die Auswahl zeigt
   auch nur diese Bilder.
+
+## 2026-12-25 – Abweisungen nach Website, Formular und Schritt (Karte 3D2D4F65, Entwurf B)
+
+- **Entscheidung:** Gezählt wird im Kern torwache (`Store::add_rejections`, torwache PR 78), der Newsletter speichert in
+  `signup_guard_rejections`. Ändert die Entscheidung aus 77D0D146, je einzelnem Formular nichts zu zählen (Vorschlag B4).
+  **Grund:** Entwurf B ist angenommen; die Zählung soll für alle Nutzer des Kerns gleich sein.
+- **Entscheidung:** Höchstens 20 Website-Namen je Newsletter und Tag, der Rest als „weitere“ (B5). Die Grenze sitzt im
+  Newsletter, der Kern behält 50 je Eingang. **Grund:** Der Name ist frei wählbar und darf die Tabelle nicht füllen.
+- **Entscheidung:** Der Code für die Website trägt `data-form`. Eine Kennung, die kein Formular des Newsletters hat,
+  wird nie angezeigt („Unbekanntes Formular“). **Grund:** Sie kommt vom Aufrufer.
+- **Entscheidung:** „Diese Website erlauben“ nutzt das vorhandene Speichern von „Formulare und Seiten“, kein eigener
+  Schreibweg. **Grund:** eine Stelle für Rechte, Prüfung und Protokoll.

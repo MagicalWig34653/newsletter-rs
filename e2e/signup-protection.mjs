@@ -28,6 +28,7 @@ function assistant(name, args) {
   });
   const answer = out.trim().split('\n').map((l) => JSON.parse(l)).find((a) => a.id === 2).result;
   assert.ok(!answer.isError, answer.content[0].text);
+  return answer.content.map((c) => c.text).join('\n');
 }
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
@@ -84,6 +85,15 @@ const CAPTIONS = Object.fromEntries(Object.entries({
   'statistics-way-off': 'Anmeldeseite ohne Schutz. Hier prüfen: Der Eingang sagt „ohne Schutz“ und zählt trotzdem weiter.',
   'overview-unprotected': 'Ein Formular ohne Schutz. Hier prüfen: Es steht als eigener Eingang „ohne Schutz“ da.',
   'forms-list': 'Zwei Formulare. Hier prüfen: Je Formular steht sein Schutz mit „Ändern“ dabei.',
+  breakdown: 'Schutz vor Bots, „Von einer fremden Website“ angetippt. Hier prüfen: Je Website Formular, Schritt und Zahl; „Diese Website erlauben“.',
+  'breakdown-end': 'Dieselbe Aufschlüsselung, unten. Hier prüfen: Aufrufe „ohne Adresse“ sind erklärt und nicht erlaubbar; der Hinweis, dass die Adresse fälschbar ist.',
+  'breakdown-full': 'Sehr viele Websites (erfundene Antwort), ganz nach unten gescrollt. Hier prüfen: „weitere“ fasst den Rest zusammen; Titel und Schließen bleiben oben.',
+  'breakdown-confirm': 'Rückfrage vor dem Erlauben. Hier prüfen: Sie nennt die Website und sagt, wo man sie wieder entfernt.',
+  'breakdown-allowed': 'Website erlaubt. Hier prüfen: Die Meldung bestätigt es, an der Website steht „inzwischen erlaubt“.',
+  'breakdown-read-only': 'Ohne Änderungsrecht. Hier prüfen: Zahlen sichtbar, kein „Erlauben“, und es steht dabei, wer das darf.',
+  'breakdown-empty': 'Abweisungen von vor dem Update. Hier prüfen: Es steht da, warum nichts aufgeschlüsselt ist.',
+  'breakdown-loading': 'Aufschlüsselung lädt. Hier prüfen: Platzhalter statt leerem Fenster.',
+  'breakdown-error': 'Aufschlüsselung nicht ladbar. Hier prüfen: Meldung mit „Erneut versuchen“.',
   loading: 'Seite lädt. Hier prüfen: Platzhalter statt leerer Seite.',
   'load-error': 'Laden gescheitert. Hier prüfen: Meldung mit „Erneut versuchen“.',
   'read-only': 'Ohne Änderungsrecht. Hier prüfen: Alle Felder und Auswahlen sind ausgegraut, es gibt kein „Speichern“.',
@@ -646,6 +656,98 @@ await entry('unprotected').getByRole('button', { name: 'Formulare ansehen' }).cl
 await admin.getByRole('link', { name: 'Schutz von „Seitenleiste“ ändern' }).waitFor();
 await images(admin, 'forms-list', null);
 
+// ---------------------------------------------------------------- A reason opens into website, form and step (card 3D2D4F65)
+const sitekey = protectedCode.match(/data-sitekey="([^"]+)"/)[1];
+const formId = protectedCode.match(/data-form="([^"]+)"/)[1];
+const task = (origin) => admin.request.post(`${BASE}/protection/v1/challenge`, { data: { sitekey, action: 'signup', form: formId }, headers: { Origin: origin } });
+const LONG_HOST = 'eine-abgeschriebene-seite-mit-einem-sehr-langen-namen.kopie.example.test';
+for (const origin of ['https://kopie.example.test', 'https://kopie.example.test', 'https://kopie.example.test', `https://${LONG_HOST}`, 'null']) {
+  assert.equal((await task(origin)).status(), 403, origin);
+}
+await admin.request.post(`${BASE}/api/ways/${formId}`, { data: { email: 'programm2@example.test', consent: true }, headers: { Origin: 'https://kopie.example.test' } });
+await admin.goto(`${BASE}/admin/bot-protection`);
+const foreignReason = reasons.getByRole('button', { name: /Von einer fremden Website/ });
+await reasons.getByText('Antippen zeigt, von welcher Website', { exact: false }).waitFor();
+await assertTouchable(admin, foreignReason);
+const breakdown = admin.getByTestId('breakdown');
+const site = (name) => breakdown.getByTestId('site').filter({ has: admin.getByText(name, { exact: true }) });
+const allowButton = (name) => site(name).getByRole('button', { name: 'Diese Website erlauben' });
+await foreignReason.click();
+await breakdown.getByText('5 in den letzten 30 Tagen, nach Website, Formular und Schritt.').waitFor();
+assert.match(await site('kopie.example.test').innerText(), /3\s*zuletzt heute\s*Fußzeile\s*Prüfung gestartet\s*3/);
+assert.match(await site('ohne Adresse').innerText(), /Formular nicht bekannt|Fußzeile/);
+assert.equal(await allowButton('ohne Adresse').count(), 0, 'a call without a web page cannot be allowed');
+await assertTouchable(admin, allowButton('kopie.example.test'));
+await images(admin, 'breakdown', breakdown.getByRole('heading', { name: 'Von einer fremden Website' }));
+await images(admin, 'breakdown-end', breakdown.getByText('lässt sich fälschen', { exact: false }));
+// The assistant reads the same numbers.
+const told = assistant('signup_protection_rejections', { reason: 'bad_origin' });
+assert.match(told, /kopie\.example\.test/);
+assert.match(told, /Fußzeile/);
+// Allowing asks first; "Abbrechen" changes nothing.
+const question = admin.getByTestId('confirm');
+await allowButton('kopie.example.test').click();
+await question.getByText('Formulare auf kopie.example.test werden ab sofort angenommen.', { exact: false }).waitFor();
+await images(admin, 'breakdown-confirm', question.getByRole('heading'));
+await question.getByRole('button', { name: 'Abbrechen' }).click();
+await question.waitFor({ state: 'hidden' });
+assert.equal((await task('https://kopie.example.test')).status(), 403, 'still foreign');
+await allowButton('kopie.example.test').click();
+await question.getByRole('button', { name: 'Website erlauben' }).click();
+await breakdown.getByText('kopie.example.test ist jetzt erlaubt.', { exact: false }).waitFor();
+await site('kopie.example.test').getByText('inzwischen erlaubt', { exact: false }).waitFor();
+assert.equal(await allowButton('kopie.example.test').count(), 0);
+assert.equal((await task('https://kopie.example.test')).status(), 200, 'the website is accepted now');
+await images(admin, 'breakdown-allowed', breakdown.getByRole('heading', { name: 'Von einer fremden Website' }));
+await admin.keyboard.press('Escape');
+await breakdown.waitFor({ state: 'hidden' });
+await tab('Formulare und Seiten').click();
+assert.equal(await admin.getByLabel('Adressen Ihrer Website').inputValue(), 'www.example.test\nkopie.example.test');
+// Loading, load error with "try again", and nothing broken down yet (answers made up for the pictures).
+{
+  const rejections = '**/admin/api/signup-protection/rejections?*';
+  let answer;
+  const waiting = new Promise((resolve) => (answer = resolve));
+  await admin.route(rejections, async (route) => {
+    await waiting;
+    await route.fulfill({ status: 500, json: {} });
+  }, { times: 1 });
+  await tab('Überblick').click();
+  await foreignReason.click();
+  await breakdown.getByLabel('Wird geladen').waitFor();
+  await images(admin, 'breakdown-loading', breakdown.getByRole('heading', { name: 'Von einer fremden Website' }));
+  answer();
+  await breakdown.getByText('Ihre Zahlen sind nicht verloren.', { exact: false }).waitFor();
+  await images(admin, 'breakdown-error', breakdown.getByRole('heading', { name: 'Von einer fremden Website' }));
+  await breakdown.getByRole('button', { name: 'Erneut versuchen' }).click();
+  await site('kopie.example.test').waitFor();
+  await admin.keyboard.press('Escape');
+  await breakdown.waitFor({ state: 'hidden' });
+  await admin.route(rejections, (route) => route.fulfill({ json: { total: 0, sites: [] } }), { times: 1 });
+  await foreignReason.click();
+  await breakdown.getByText('Noch nichts aufgeschlüsselt.', { exact: false }).waitFor();
+  await images(admin, 'breakdown-empty', breakdown.getByRole('heading', { name: 'Von einer fremden Website' }));
+  await admin.keyboard.press('Escape');
+  await breakdown.waitFor({ state: 'hidden' });
+  // Twenty websites and the collected rest: only the list scrolls, title and close button stay.
+  const many = Array.from({ length: 20 }, (_, i) => ({ hostname: `seite-${i + 1}.example.test`, count: 40 - i }));
+  const sites = [...many, { hostname: '*', count: 7 }].map((s) => ({ ...s, last_day: '2026-01-02', allowed: false, allowable: s.hostname !== '*',
+    rows: [{ form: s.hostname === '*' ? 'verschiedene' : 'Fußzeile', step: 'check', count: s.count }] }));
+  await admin.route(rejections, (route) => route.fulfill({ json: { total: sites.reduce((n, s) => n + s.count, 0), sites } }), { times: 1 });
+  await foreignReason.click();
+  await site('weitere').getByText('Adressen, die an einem Tag über der Grenze von 20 lagen.').waitFor();
+  await images(admin, 'breakdown-full', breakdown.getByText('lässt sich fälschen', { exact: false }));
+  await admin.setViewportSize(PHONE);
+  await breakdown.getByText('lässt sich fälschen', { exact: false }).scrollIntoViewIfNeeded();
+  for (const fixed of [breakdown.getByRole('heading'), breakdown.getByRole('button', { name: 'Schließen' })]) {
+    const box = await fixed.boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= PHONE.height, 'title and close button stay on screen');
+  }
+  await breakdown.getByRole('button', { name: 'Schließen' }).click();
+  await admin.setViewportSize(DESKTOP);
+  await breakdown.waitFor({ state: 'hidden' });
+}
+
 // ---------------------------------------------------------------- Loading, load error, and looking without the right to change
 const settings = '**/admin/api/signup-protection';
 let finish;
@@ -675,6 +777,13 @@ await tab('Formulare und Seiten').click();
 await admin.getByText('Sie können alles ansehen.').waitFor();
 assert.equal(await admin.getByRole('button', { name: 'Speichern' }).count(), 0);
 await images(admin, 'read-only', null);
+await tab('Überblick').click();
+await foreignReason.click();
+await site(LONG_HOST).waitFor();
+assert.equal(await breakdown.getByRole('button', { name: 'Diese Website erlauben' }).count(), 0, 'nothing to allow without the right');
+await breakdown.getByText('Websites erlauben darf, wer', { exact: false }).waitFor();
+await images(admin, 'breakdown-read-only', breakdown.getByRole('heading', { name: 'Von einer fremden Website' }));
+await admin.keyboard.press('Escape');
 await admin.unroute('**/admin/api/session');
 
 // ---------------------------------------------------------------- Turnstile: both keys are entered at the form

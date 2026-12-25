@@ -3,6 +3,7 @@
   // signup pages and the website, sensitivity, address lists and status line of the built-in check.
   import { onMount, tick } from 'svelte';
   import { Switch } from 'bits-ui';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
@@ -10,6 +11,7 @@
   import PageHeader from '../Kopf.svelte';
   import Field from '../Feld.svelte';
   import Alert from '../Meldung.svelte';
+  import RejectionBreakdown from '../RejectionBreakdown.svelte';
 
   type Protection = 'none' | 'torwache' | 'turnstile';
   type WayKey = 'system' | 'domain' | 'forms' | 'turnstile' | 'unprotected';
@@ -103,6 +105,8 @@
   let filter = $state<'all' | WayKey>('all');
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let busy = $state(false);
+  // The reason whose breakdown is open.
+  let opened = $state<string | null>(null);
   // Edited values; taken from the server after loading and saving.
   let system = $state(false);
   let domain = $state(false);
@@ -234,6 +238,17 @@
       debugOn = !value;
       debugMessage = { art: 'fehler', text: r.error ?? 'Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.' };
     }
+  }
+
+  /** Allows one more website from the breakdown, on top of the saved switches. */
+  async function allowHost(hostname: string): Promise<string | null> {
+    const failure = 'Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.';
+    if (!d) return failure;
+    const { enabled, system, domain, forms, form_hosts } = d;
+    const r = await request<Data>('POST', 'signup-protection', { enabled, system, domain, forms, form_hosts: [...form_hosts, hostname] });
+    if (r.status !== 200) return r.error ?? failure;
+    take(r.data);
+    return null;
   }
 
   const shown = $derived.by(() => {
@@ -370,14 +385,14 @@
           <section class="grid content-start gap-3 rounded-xl border p-5" data-testid="reasons">
             <h3 class="m-0 text-sm font-semibold">Warum abgewiesen</h3>
             {#each shown.reasons as [key, n] (key)}
-              <div class="grid gap-1">
-                <div class="flex justify-between gap-3 text-sm"><span>{REASONS[key] ?? 'Anderer Grund'}</span><strong>{count(n)}</strong></div>
-                <div class="h-1.5 rounded-full bg-muted" aria-hidden="true"><div class="rejected-bg h-1.5 rounded-full" style="width: {(n / shown.reasons[0][1]) * 100}%"></div></div>
-              </div>
+              <button type="button" class="-mx-2 grid min-h-11 cursor-pointer content-center gap-1 rounded-lg px-2 py-1 text-left hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none active:opacity-60" aria-haspopup="dialog" onclick={() => (opened = key)}>
+                <span class="flex justify-between gap-3 text-sm"><span>{REASONS[key] ?? 'Anderer Grund'}</span><span class="flex shrink-0 items-center gap-1"><strong>{count(n)}</strong><ChevronRight size={16} class="text-muted-foreground" aria-hidden="true" /></span></span>
+                <span class="block h-1.5 rounded-full bg-muted" aria-hidden="true"><span class="rejected-bg block h-1.5 rounded-full" style="width: {(n / shown.reasons[0][1]) * 100}%"></span></span>
+              </button>
             {:else}
               <p class="m-0 text-sm text-muted-foreground">Bisher wurde nichts abgewiesen.</p>
             {/each}
-            <p class="m-0 text-xs text-muted-foreground">Gezählt werden nur Zahlen, keine Mail- oder IP-Adressen.</p>
+            <p class="m-0 text-xs text-muted-foreground">{shown.reasons.length > 0 ? 'Antippen zeigt, von welcher Website und bei welchem Formular. ' : ''}Gezählt werden nur Zahlen, keine Mail- oder IP-Adressen.</p>
           </section>
         </div>
       {/if}
@@ -501,6 +516,10 @@
   {/if}
 {/if}
 </div>
+
+{#if opened && d}
+  <RejectionBreakdown reason={opened} title={REASONS[opened] ?? 'Anderer Grund'} total={shown.reasons.find((r) => r[0] === opened)?.[1] ?? 0} way={filter} today={d.ways[0].days.at(-1)?.day ?? ''} {editable} allow={allowHost} onclose={() => (opened = null)} />
+{/if}
 
 <style>
   :global(:root) {

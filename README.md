@@ -130,6 +130,12 @@ Sperrliste (von dort wird nichts angenommen), Ausnahmen und drei öffentliche Li
 Rechenzentren), die in der Vorgabe aus sind und nur die Aufgabe schwerer machen. Eine eingeschaltete Liste lädt das
 Programm täglich (Spamhaus DROP: © The Spamhaus Project SLU; Rechenzentren: X4BNet/lists_vpn). Per MCP: `signup_protection`, `signup_protection_save` und `optin_way_save`.
 
+Ein Antippen eines Grundes unter „Warum abgewiesen“ zeigt Website, Formular und Schritt („Prüfung gestartet“ oder
+„Anmeldung abgeschickt“); eine als fremd abgewiesene Website lässt sich dort nach Rückfrage erlauben. Per MCP:
+`signup_protection_rejections`. Gespeichert werden nur Rechnername der Website, Formular, Schritt, Grund und Zahl je Tag,
+keine IP-Adresse und keine Seitenadresse, höchstens 20 Rechnernamen je Newsletter und Tag (der Rest zählt als „weitere“).
+Den Rechnernamen meldet der Browser, er lässt sich fälschen.
+
 Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
 Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`
 (`value`: `visible`, `hidden`, `default`), auf der Seite „Schutz vor Bots“ oder `POST /admin/api/signup-protection/status-line`; eingebaute Formulare

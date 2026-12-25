@@ -5,6 +5,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Schutz vor Bots: sehen, woher die Abweisungen kommen
+- Tippen Sie unter „Warum abgewiesen“ auf einen Grund: Sie sehen Website, Formular und Schritt. Eine als fremd
+  abgewiesene Website können Sie dort nach einer Rückfrage erlauben. Auch der KI-Assistent kann die Zahlen lesen.
+- Gezählt wird erst ab diesem Update; ältere Abweisungen gibt es nur als Summe. Gespeichert werden nur der Name der
+  Website, das Formular, der Grund und die Zahl je Tag, keine IP-Adressen.
+- Damit neue Anmeldungen ihrem Formular zugeordnet werden, kopieren Sie den Code eines Formulars neu auf Ihre Website.
+  Alter Code funktioniert weiter und steht als „Formular nicht bekannt“ da.
+
 ## [1.0.0] – noch nicht veröffentlicht
 
 ### Neues Aussehen der ganzen Verwaltung
