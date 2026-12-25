@@ -4033,6 +4033,9 @@ Secrets:
 - **Entscheidung:** `tag_setzen` antwortet nach dem Abmelden mit einem Satz aus Adresse, Newsletter und Folge; bei
   `all` und bei unbekannten Adressen steht auch das da. Der einzige Newsletter ohne eigenen Namen heißt darin nur
   „Newsletter“. **Grund:** Die Antwort war nur der Name des Newsletters.
+- **Entscheidung:** Auch nach dem Entfernen als „falsch zugeordnet“ antwortet `tag_setzen` mit einem solchen Satz. Beim
+  Entfernen eines Tags bleibt die Antwort der Name des Tags. **Grund:** Die Rückfrage nach dem Grund bietet „falsch
+  zugeordnet“ selbst an (Abnahme der Karte, 25.12.).
 - **Entscheidung:** Fehlt beim Entfernen des Newsletters der Grund, hört das, wer abmelden **oder** ändern darf; wer
   keins von beidem darf, bekommt weiter die Rechte-Meldung. **Grund:** Ohne Grund steht noch nicht fest, welches Recht
   nötig ist. Die Rechte zum Entfernen selbst ändern sich nicht (Entscheidung vom 24.12.).
