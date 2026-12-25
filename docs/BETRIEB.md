@@ -1,7 +1,7 @@
 # Betrieb
 
-Schritt für Schritt (Erstinstallation, Smoke,
-Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier stehen nur die Werte des Projekts.
+Schritt für Schritt (Erstinstallation, Smoke, Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm).
+Hier stehen nur die Werte des Projekts.
 
 ## Voraussetzungen
 
@@ -18,7 +18,7 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 ## Erstinstallation und Einstellungen
 
 - Erstinstallation: `deploy/swarm/setup.sh` (fragt Adresse, Datenbank und erste Person mit Zugang;
-  legt `.env` mit Modus 0600 und die Secrets an, erzeugt den Schlüssel der Mailserver-Passwörter, rollt mit
+  legt `.env` mit Modus 0600 und die Secrets an, erzeugt den Schlüssel für die Geheimnisse in der Datenbank, rollt mit
   `update.sh` aus). Erst `--dry-run`; vorhandene `.env` oder Secrets bleiben unangetastet. Danach in der Verwaltung
   den ersten Mailserver anlegen und „Test-Mail an mich“ schicken. Unter „Einstellungen“ die Empfänger des
   Versandberichts und die Prüfadressen für Test-Mails eintragen (die stehen nicht in `.env`).
@@ -39,7 +39,7 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 | Secret | Inhalt |
 |---|---|
 | `<STACK>_db_password` | Passwort des Datenbank-Benutzers. Host, Port, Name und Benutzer stehen in `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`); die Verbindung ist ohne TLS |
-| `<STACK>_encryption_key` | Schlüssel der Mailserver-Passwörter in der Datenbank (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen, ersetzen nur mit `settings.sh --rotate`: ohne ihn müssen alle Mailserver-Passwörter neu eingegeben werden. Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
+| `<STACK>_encryption_key` | Schlüssel für die Geheimnisse in der Datenbank: Mailserver-Passwörter, Claude-Schlüssel, Website-Schlüssel, Turnstile Secret Keys und DKIM-Schlüssel der Absender (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen, ersetzen nur mit `settings.sh --rotate`: ohne ihn ist nichts davon mehr lesbar und alles muss neu eingegeben oder erzeugt werden (bei DKIM auch mit neuem DNS-Eintrag). Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
 
 ### Wer erzeugt was
 
@@ -47,7 +47,7 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 |---|---|---|
 | DB-Passwort (Swarm) | verdeckte Eingabe in `setup.sh`. Legt das Skript den Benutzer selbst an, erzeugt es das Passwort | auf dem Datenbankserver ändern, dann `settings.sh --secret DB_PASSWORD` |
 | DB-Passwörter (Compose) | `setup.sh` erzeugt sie | `deploy/compose/settings.sh --rotate MARIADB_PASSWORD` |
-| Schlüssel der Mailserver-Passwörter | `setup.sh` erzeugt ihn | `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` |
+| Schlüssel für die Geheimnisse in der Datenbank | `setup.sh` erzeugt ihn | `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` |
 | Website-Schlüssel | die Verwaltung erzeugt die Schlüsseldatei („Domains & Website“, „Adresse in E-Mails“) | in der Verwaltung |
 | Turnstile „Secret Key“ | kommt von Cloudflare (Turnstile → Widget) | in der Verwaltung am Formular (Seite „Formulare“) |
 | SMTP-Passwort | kommt vom Mailanbieter | in der Verwaltung unter „Mailserver“ |
@@ -71,17 +71,17 @@ sie ist.
 
 Wer andere Server nach derselben Vorlage betreibt, sucht hier vergeblich nach einigen Dateien und Secrets:
 
-| Aus der Vorlage bekannt | Hier |
-|---|---|
-| Passwort für den Mailversand als Secret | in der Verwaltung unter „Mailserver“ |
-| Schlüssel für Claude als Secret | in der Verwaltung unter „Server“ (nur für die KI-Hilfe, freiwillig) |
-| Schlüssel für gespeicherte Einstellungen (`settings_key`) | `<STACK>_encryption_key`, Pflicht und schon in `stack.yaml`; beim Wechsel zusätzlich `<STACK>_encryption_key_old` (`stack.schluessel-alt.yaml`) |
-| Zusatz für einen festen Node (`stack.pinned.yaml`) | `stack.node.yaml` |
-| S3-Ablage | gibt es nicht: Bilder und Medien liegen in der Datenbank und damit in ihrer Sicherung |
-| GitHub-App, OpenAI, Push-Mitteilungen | gibt es nicht |
+- **Passwort für den Mailversand als Secret:** in der Verwaltung unter „Mailserver“
+- **Schlüssel für Claude als Secret:** in der Verwaltung unter „Server“ (nur für die KI-Hilfe, freiwillig)
+- **Schlüssel für die Geheimnisse in der Datenbank (in der Vorlage `settings_key`):** `<STACK>_encryption_key`, Pflicht und schon in `stack.yaml`; beim Wechsel zusätzlich `<STACK>_encryption_key_old` (`stack.schluessel-alt.yaml`)
+- **Start-Geheimnis für die erste Person (`bootstrap_token`):** gibt es nicht: `setup.sh` bzw. `admin.sh` gibt einen Link aus, mit dem die erste Person ihren Passkey einrichtet
+- **Prüfskript als Swarm-Config:** nicht nötig: die Prüfung steckt im Programm (`newsletter healthcheck`)
+- **Zusatz für einen festen Node (`stack.pinned.yaml`):** `stack.node.yaml`
+- **S3-Ablage:** gibt es nicht: Bilder und Medien liegen in der Datenbank und damit in ihrer Sicherung
+- **GitHub-App, OpenAI, Push-Mitteilungen:** gibt es nicht
 
 Die Gründe je Punkt stehen im Quellrepo in
-[docs/entscheidungen.md](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/entscheidungen.md)
+[docs/entscheidungen.md](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/entscheidungen.md#2026-12-25--abweichungen-von-der-server-vorlage-karte-1a36b495)
 (Eintrag „Abweichungen von der Server-Vorlage“).
 
 ## Abbild und Updates
