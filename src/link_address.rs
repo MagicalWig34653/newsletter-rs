@@ -297,7 +297,7 @@ impl From<StoreError> for AddressError {
 /// What a check of an entered address needs.
 pub struct Checker<'a> {
     pub store: &'a Store,
-    pub key: &'a crate::schluessel::Schluessel,
+    pub key: &'a crate::encryption::EncryptionKey,
     pub target: CheckTarget,
     pub public_url: &'a str,
 }
@@ -337,7 +337,7 @@ impl Checker<'_> {
         let Some(key) = k
             .website_schluessel
             .as_deref()
-            .and_then(|v| self.key.entschluesseln(v).ok())
+            .and_then(|v| self.key.decrypt(v).ok())
         else {
             return Err(wrong(
                 "Es gibt noch keinen Schlüssel für die Website. Bitte zuerst die Schlüsseldatei erzeugen.".into(),
@@ -505,7 +505,7 @@ pub async fn same_link_group(st: &Store, a: u64, b: u64) -> Result<bool, StoreEr
 }
 
 /// Answer of this installation to a check challenge (HMAC with the encryption key).
-pub fn check_answer(key: &crate::schluessel::Schluessel, challenge: &str) -> String {
+pub fn check_answer(key: &crate::encryption::EncryptionKey, challenge: &str) -> String {
     key.mac("link-check", challenge)
 }
 
@@ -531,7 +531,7 @@ fn client(resolve: Option<(&str, std::net::SocketAddr)>) -> reqwest::Client {
 /// Calls the entered subdomain and checks that this installation answers there. Error texts in plain words.
 pub async fn check_subdomain(
     host: &str,
-    key: &crate::schluessel::Schluessel,
+    key: &crate::encryption::EncryptionKey,
     target: &CheckTarget,
 ) -> Result<(), String> {
     let challenge = crate::links::new_token();
