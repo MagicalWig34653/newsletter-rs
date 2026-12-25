@@ -2019,7 +2019,7 @@ async fn uebersicht_daten(
             "SELECT k.id, k.subject, k.scheduled_at FROM campaigns k \
          WHERE k.mandant_id = ? AND k.status = 'approved' AND k.scheduled_at > ? AND {} \
          ORDER BY k.scheduled_at, k.id LIMIT 1",
-            umfang.versaende("k")
+            umfang.campaigns_sql("k")
         )))
         .bind(st.mandant())
         .bind(now)
