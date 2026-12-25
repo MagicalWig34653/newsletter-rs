@@ -347,11 +347,15 @@ const watchParts = (s) =>
         if (!laidOut(e)) continue;
         // Parts not there yet keep their place, invisible and out of reach.
         const standIn = !!e.closest('[data-testid="platzhalter"], [inert]');
-        const name = (e.getAttribute('aria-label') || e.labels?.[0]?.textContent || e.textContent || e.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        // Preview frames are told apart by their order: their text is the skeleton's and goes with it. Frames of a
+        // placeholder are not counted, the real ones are.
+        const frame = e.matches('.preview-frame');
+        if (frame && standIn) continue;
+        const name = frame ? 'preview' : (e.getAttribute('aria-label') || e.labels?.[0]?.textContent || e.textContent || e.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim().slice(0, 40);
         const kind = `${e.tagName.toLowerCase()} „${name}“`;
         count[kind] = (count[kind] ?? 0) + 1;
         const r = e.getBoundingClientRect();
-        items.push({ key: `${kind} ${count[kind]}`, top: Math.round(r.top), left: Math.round(r.left), inView: r.top < innerHeight && r.bottom > 0, height: e.matches('.preview-frame') ? Math.round(r.height) : undefined, hidden: getComputedStyle(e).visibility === 'hidden', standIn });
+        items.push({ key: `${kind} ${count[kind]}`, top: Math.round(r.top), left: Math.round(r.left), inView: r.top < innerHeight && r.bottom > 0, height: frame ? Math.round(r.height) : undefined, hidden: getComputedStyle(e).visibility === 'hidden', standIn });
       }
       const covers = [...main.querySelectorAll('[data-testid="platzhalter"]')].filter(laidOut);
       const blank = [...main.querySelectorAll('.preview-frame')]
@@ -438,6 +442,20 @@ for (const viewport of [DESKTOP, PHONE]) {
 }
 assert.ok(!moved.length, `content moves after a page change:\n${moved.join('\n')}`);
 console.log('  what is up neither moves nor vanishes (draft, settings, mail to readers)');
+
+// WebKit complains when a size is changed from within its own observation, as with a preview in a narrow column.
+{
+  const s = await signedIn(await webkit.launch());
+  await s.goto(`${BASE}/admin/drafts`);
+  await s.getByText(subject).waitFor();
+  for (const path of ['/settings', '/settings/signup', '/settings/branding']) {
+    await s.evaluate((to) => (document.querySelector(`#inhalt a[href="${to}"]`) ?? document.querySelector(`a[href="${to}"]`)).click(), `/admin${path}`);
+    await s.waitForTimeout(1500);
+  }
+  await s.locator('.preview-frame iframe').waitFor();
+  assert.deepEqual(s.failures, [], 'WebKit complains on the settings pages');
+  await s.context().browser().close();
+}
 
 // Nothing changes colour once it is up: the reader page in the preview of a dark administration is the light one from
 // its first frame, and „Neuer Entwurf“ is not first the main action and then not.
