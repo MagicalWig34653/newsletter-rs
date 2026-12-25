@@ -148,6 +148,32 @@ async fn nobody_gains_or_loses_a_right() {
     assert_eq!(again, n);
 }
 
+/// The database holds two role names as equal that differ only in accents, „ß“/„ss“ or a trailing space. Groups of
+/// different newsletters can be called like that; the update must not stop at the unique key of the role names.
+#[tokio::test]
+async fn group_names_the_database_holds_equal_do_not_stop_the_update() {
+    let (url, pool) = old_database().await;
+    run(
+        &pool,
+        "INSERT INTO user_groups (id, mandant_id, name, description) VALUES
+           (21, 1, 'Außendienst', ''), (22, 2, 'Aussendienst', ''),
+           (23, 1, 'Büro', ''), (24, 2, 'Buro', ''),
+           (25, 1, 'Versand', ''), (26, 2, 'Versand ', '');
+         INSERT INTO user_group_rights (group_id, `right`) VALUES
+           (21, 'kontakte.lesen'), (22, 'versand.lesen'),
+           (23, 'kontakte.lesen'), (24, 'kontakte.lesen'),
+           (25, 'versand.lesen'), (26, 'versand.bearbeiten');
+         INSERT INTO user_group_members (user_id, group_id) VALUES (2, 21), (2, 22), (2, 23), (2, 24), (2, 25), (2, 26);",
+    )
+    .await;
+    let before = rights_before(&pool).await;
+
+    let (ok, log) = migrate(&url);
+
+    assert!(ok, "{log}");
+    assert_eq!(rights_after(&url, &pool).await, before);
+}
+
 #[tokio::test]
 async fn a_failed_preflight_leaves_the_database_alone() {
     let (url, pool) = old_database().await;
