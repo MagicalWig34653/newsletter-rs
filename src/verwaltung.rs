@@ -5,6 +5,7 @@
 //! Ursprung kommen und das CSRF-Token der Sitzung im Kopf `X-CSRF-Token` tragen.
 
 use crate::admin_branding;
+use crate::benutzer::StatisticsLevel;
 use crate::benutzer::{self, Sitzung};
 use crate::customer;
 use crate::german_time::german_time;
@@ -309,6 +310,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(people::person_change),
         )
         .route("/admin/api/people/{id}/name", post(people::name))
+        .route(
+            "/admin/api/people/{id}/statistics-level",
+            post(people::statistics_level),
+        )
         .route("/admin/api/people/{id}/email", post(people::email))
         .route("/admin/api/people/{id}/sign-out", post(people::sign_out))
         .route(
@@ -591,9 +596,13 @@ async fn branding_read(State(a): St) -> Response {
     }
 }
 
-/// The page policy of the administration: the general one, with images also from https addresses.
+/// The page policy of the administration: the general one, with images also from https addresses and own fonts.
 fn admin_csp() -> String {
-    crate::web::CSP.replace("img-src 'self' data:;", "img-src 'self' data: https:;")
+    // The administration serves its own fonts.
+    crate::web::CSP.replace(
+        "img-src 'self' data:;",
+        "img-src 'self' data: https:; font-src 'self';",
+    )
 }
 
 async fn spa(uri: Uri) -> Response {
@@ -1906,6 +1915,12 @@ struct SeriesQuery {
 /// The series behind the three charts of the overview. The send chart needs `versand.lesen` on top.
 async fn overview_series(State(a): St, h: HeaderMap, Query(q): Query<SeriesQuery>) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
+    if s.benutzer.statistics_level == StatisticsLevel::Simple {
+        return fehler(
+            StatusCode::FORBIDDEN,
+            "Für Ihren Zugang ist die einfache Statistik eingestellt. Verläufe sieht, wer auch die ausführliche hat.",
+        );
+    }
     let Some(range) = Range::parse(q.range.as_deref().unwrap_or("30d")) else {
         return fehler(StatusCode::BAD_REQUEST, "Der Zeitraum ist nicht bekannt.");
     };
@@ -1998,17 +2013,41 @@ async fn uebersicht_daten(
     session: &Sitzung,
 ) -> Result<Value, StoreError> {
     let counts = overview::counts(st, umfang).await?;
+    let month = overview::series(st, umfang, None, Range::Days30, (a.o.clock)()).await?;
     let (unzustellbar, n) = (counts.undeliverable, counts);
     let mut warnungen: Vec<Value> = vec![];
+    // A send that is only planned has not happened: it is not the last one, the card names it apart.
+    let now = millis((a.o.clock)());
     let letzter: Option<LetzterVersand> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT k.id, k.subject, k.status, k.approved_at, k.finished_at, k.scheduled_at FROM campaigns k \
-         WHERE k.mandant_id = ? AND k.approved_at IS NOT NULL AND {} \
+         WHERE k.mandant_id = ? AND k.approved_at IS NOT NULL \
+         AND NOT (k.status = 'approved' AND k.scheduled_at IS NOT NULL AND k.scheduled_at > ?) AND {} \
          ORDER BY k.approved_at DESC, k.id DESC LIMIT 1",
         umfang.campaigns_sql("k")
     )))
     .bind(st.mandant())
+    .bind(now)
     .fetch_optional(st.pool())
     .await?;
+    let planned_next: Option<(u64, String, NaiveDateTime)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT k.id, k.subject, k.scheduled_at FROM campaigns k \
+         WHERE k.mandant_id = ? AND k.status = 'approved' AND k.scheduled_at > ? AND {} \
+         ORDER BY k.scheduled_at, k.id LIMIT 1",
+            umfang.campaigns_sql("k")
+        )))
+        .bind(st.mandant())
+        .bind(now)
+        .fetch_optional(st.pool())
+        .await?;
+    let next_send = planned_next.map(|(id, betreff, scheduled_at)| {
+        let planned = versand::Campaign {
+            status: "approved".into(),
+            scheduled_at: Some(scheduled_at),
+            ..Default::default()
+        };
+        json!({"id": id, "betreff": betreff, "zustand": planned.state_phrase((a.o.clock)())})
+    });
     // Die leere Startseite bietet den ersten Entwurf nur an, solange es keinen gibt.
     let hat_entwurf: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM campaigns k WHERE k.mandant_id = ? AND k.status = 'draft' AND {})",
@@ -2025,15 +2064,7 @@ async fn uebersicht_daten(
                 ..Default::default()
             };
             let r = st.report(id).await?;
-            // nl-frei: der Versand `id` stammt aus dem Umfang (oben mit `Scope::campaigns_sql` gefiltert)
-            let abgemeldet: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
-                 WHERE d.campaign_id = ? AND d.status = 'sent' AND c.status = 'unsubscribed' \
-                 AND c.unsubscribed_at >= d.sent_at",
-            )
-            .bind(id)
-            .fetch_one(st.pool())
-            .await?;
+            let abgemeldet = st.unsubscribed_after(id).await?;
             let fehl = r.failed_count();
             let zustell = if r.sent + fehl > 0 {
                 Some(r.sent as f64 / (r.sent + fehl) as f64)
@@ -2061,6 +2092,7 @@ async fn uebersicht_daten(
                 "id": id, "betreff": betreff, "status": status, "zustand": planned.state_phrase((a.o.clock)()),
                 "freigegeben": freigabe, "fertig": fertig, "gesendet": r.sent, "offen": r.pending,
                 "fehlgeschlagen": fehl, "zustellquote": zustell, "abmeldequote": abmelde,
+                "unsubscribed": abgemeldet,
             })
         }
         None => Value::Null,
@@ -2154,6 +2186,8 @@ async fn uebersicht_daten(
         "bereinigt": n.cleaned,
         "unzustellbar": unzustellbar,
         "letzter_versand": letzter,
+        "new_subscribers_30d": month.signups(),
+        "next_send": next_send,
         "hat_entwurf": hat_entwurf,
         "heute_gesendet": heute,
         "warnungen": warnungen,
@@ -3345,8 +3379,14 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     } else {
         Default::default()
     };
-    let fehl: Vec<Value> = bericht
-        .failed
+    let unsubscribed = match st.unsubscribed_after(id).await {
+        Ok(n) => n,
+        Err(e) => return store_fehler("Bericht", e),
+    };
+    // Simple statistics: how many it reached, not which addresses failed or why.
+    let detailed = s.benutzer.statistics_level == StatisticsLevel::Detailed;
+    let listed = if detailed { &bericht.failed[..] } else { &[] };
+    let fehl: Vec<Value> = listed
         .iter()
         .map(|f| {
             let mut row = json!({"email": f.email, "grund": versand::grund_einfach(&f.error)});
@@ -3358,8 +3398,8 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         .collect();
     ok(json!({
         "versand": v,
-        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed_deleted": bericht.failed_deleted, "failed": fehl, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
-        "hinweis": versand::hinweis_adressen(&bericht.failed),
+        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed_deleted": bericht.failed_deleted, "failed": fehl, "failed_count": bericht.failed_count(), "unsubscribed": unsubscribed, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
+        "hinweis": versand::hinweis_adressen(listed),
         "empfaenger_bei_freigabe": audience.recipients,
         "without_proof": audience.without_proof,
         "excluded": audience.excluded,
@@ -5420,7 +5460,8 @@ async fn signup_protection(State(a): St, h: HeaderMap) -> Response {
         Ok(m) => m,
         Err(e) => return store_fehler("Read signup protection", e),
     };
-    match module.overview(s.mandant, (a.o.clock)()).await {
+    let level = s.benutzer.statistics_level;
+    match module.overview(s.mandant, (a.o.clock)(), level).await {
         Ok(v) => ok(v),
         Err(e) => store_fehler("Read signup protection", e),
     }
@@ -5438,7 +5479,10 @@ async fn signup_protection_save(State(a): St, h: HeaderMap, body: Bytes) -> Resp
         .save(s.mandant, b, (Some(s.benutzer.id), "web"), now)
         .await
     {
-        Ok(_) => match module.overview(s.mandant, now).await {
+        Ok(_) => match module
+            .overview(s.mandant, now, s.benutzer.statistics_level)
+            .await
+        {
             Ok(v) => ok(v),
             Err(e) => store_fehler("Read signup protection", e),
         },
@@ -5487,7 +5531,7 @@ async fn branding_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     bestaetigt!(a, s, "Sie ändern Einstellungen der ganzen Installation.");
     let change: admin_branding::Change = koerper!(body);
     let st = a.o.store.fuer(s.mandant);
-    match admin_branding::save(&st, &change, "web", Some(s.benutzer.id), (a.o.clock)()).await {
+    match admin_branding::save(&st, &st, &change, "web", Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("save the look of the administration", e),
@@ -6080,7 +6124,12 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::{csv_feld, herkunft_text};
+    use super::{admin_csp, csv_feld, herkunft_text};
+
+    #[test]
+    fn admin_csp_allows_the_self_hosted_fonts() {
+        assert!(admin_csp().contains("font-src 'self';"), "{}", admin_csp());
+    }
 
     #[test]
     fn csv_feld_quotiert_wagenruecklauf_und_schuetzt_formeln() {

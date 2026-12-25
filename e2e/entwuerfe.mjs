@@ -69,6 +69,8 @@ async function geraet(p) {
 const p = await neueSeite();
 await geraet(p);
 await p.goto(VERWALTER_LINK);
+// Lab glass look: the sign-in pages of the administration use its orange, not the accent colour of the readers' pages.
+assert.equal(await stil(p.getByRole('button', { name: 'Passkey einrichten' }), 'backgroundColor'), 'rgb(244, 130, 47)', 'main button of the sign-in pages');
 await p.getByRole('button', { name: 'Passkey einrichten' }).click();
 await p.getByRole('heading', { name: 'Passkey eingerichtet' }).click();
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
@@ -76,18 +78,18 @@ await h1(p, 'Übersicht');
 // ---------------------------------------------------------------- Startseite ohne Empfänger und ohne Entwurf
 await p.getByText('Noch kein Newsletter verschickt.', { exact: true }).waitFor();
 await p.getByText('Vor dem Versand kommt eine Test-Mail an Sie.', { exact: true }).waitFor();
-assert.equal(await p.getByRole('link', { name: 'Ersten Entwurf schreiben' }).getAttribute('href'), '/admin/drafts/new');
+assert.equal(await p.locator('main').getByRole('link', { name: 'Neuer Entwurf' }).getAttribute('href'), '/admin/drafts/new');
 const kachelZahl = p.getByTestId('zahl-angemeldet');
 const kachelName = p.getByRole('link', { name: /^Angemeldet/ }).getByText('Angemeldet', { exact: true });
 assert.equal(await stil(kachelZahl, 'color'), await stil(kachelName, 'color'), 'Null ohne Empfänger ist nicht grau');
 const fusszeile = p.getByText(/^Heute versendet:/);
 assert.match(await fusszeile.innerText(), /Dauerhaft ausgeschlossen: 0/);
 assert.ok((await schriftgroesse(fusszeile)) >= 14, 'Fußzeile der Übersicht ist zu klein');
-// Am Handy ist der Erklärtext in den Kacheln größer als am Rechner.
+// The explaining line in the tiles is easy to read on every device.
 const erklaerung = p.getByText('bekommen den Newsletter', { exact: true });
-assert.equal(await schriftgroesse(erklaerung), 12);
+assert.equal(await schriftgroesse(erklaerung), 14);
 await p.setViewportSize(HANDY);
-assert.equal(await schriftgroesse(erklaerung), 14, 'Erklärtext der Kachel am Handy nicht größer');
+assert.equal(await schriftgroesse(erklaerung), 14, 'Erklärtext der Kachel am Handy zu klein');
 // Am Handy bricht die Fußzeile vor „Dauerhaft ausgeschlossen“ um, nicht zwischen Wort und Zahl.
 const rest = await fusszeile.evaluate((el) => {
   const r = document.createRange();
@@ -234,6 +236,8 @@ await p.setViewportSize(HANDY);
 // Auch bei „Neuer Entwurf“ auf dem Handy.
 await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
+// Drafts are letters that have not been posted yet: envelopes with an empty window for the stamp.
+await p.locator('main li.list-row').first().getByTestId('envelope').waitFor();
 await p.getByRole('link', { name: 'Neuer Entwurf' }).first().click();
 await h1(p, 'Neuer Entwurf');
 await art('Vorschau').click();
@@ -268,10 +272,10 @@ await h1(p, betreff);
 await p.goto(`${BASE}/admin/campaigns/${zweiterNr}`);
 await p.waitForURL(new RegExp(`/admin/drafts/${zweiterNr}$`));
 
-// Mit Entwurf, aber ohne Versand: kein „Ersten Entwurf schreiben“ mehr.
+// Mit Entwurf, aber ohne Versand.
 await nav(p, 'Übersicht');
-await p.getByText(/Noch kein Newsletter freigegeben\. Geschrieben und freigegeben wird unter Entwürfe\./).waitFor();
-assert.equal(await p.getByRole('link', { name: 'Ersten Entwurf schreiben' }).count(), 0);
+await p.getByText('Noch kein Newsletter freigegeben.', { exact: true }).waitFor();
+await p.getByText(/Geschrieben und freigegeben wird unter Entwürfe\./).waitFor();
 
 // ---------------------------------------------------------------- Test-Mail und Freigabe, danach unter Versände
 // Wie die Person: über die Liste in den Entwurf, damit der Verlauf stimmt (Liste → Entwurf).
@@ -328,8 +332,8 @@ await p.goForward();
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 // Der Zustand steht nur einmal unter dem Titel (nicht „freigegeben, … · freigegeben …“).
-assert.doesNotMatch(await p.getByRole('heading', { level: 1 }).locator('xpath=following-sibling::p[1]').innerText(), /freigegeben.*freigegeben/);
-assert.doesNotMatch(await p.getByRole('heading', { level: 1 }).locator('xpath=following-sibling::p[1]').innerText(), /fertig.*fertig/, '„fertig“ steht doppelt unter dem Titel');
+assert.doesNotMatch(await p.locator('main .report-head .state p').last().innerText(), /freigegeben.*freigegeben/);
+assert.doesNotMatch(await p.locator('main .report-head .state p').last().innerText(), /fertig.*fertig/, '„fertig“ steht doppelt unter dem Titel');
 await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();
 // Rechner: Vorschau neben dem Bericht.
 {
@@ -356,16 +360,18 @@ const zeile = p.getByRole('link', { name: new RegExp(betreff) });
 await zeile.waitFor();
 const zeilenText = await zeile.innerText();
 assert.match(zeilenText, /1 Empfänger/, zeilenText);
+// A sent newsletter is a letter: the envelope shows the subject in its window.
+assert.equal((await zeile.getByTestId('envelope').getByText(betreff, { exact: true }).count()), 1, 'subject in the envelope window');
 assert.match(zeilenText, /zugestellt/, zeilenText);
 assert.doesNotMatch(zeilenText, /gescheitert|offen/, zeilenText);
 assert.equal(await p.getByRole('link', { name: `Zweiter Entwurf ${tag}` }).count(), 0, 'Entwurf steht unter Versände');
 assert.equal(await p.getByRole('link', { name: 'Neuer Entwurf' }).count(), 0, 'Knopf „Neuer Entwurf“ steht unter Versände');
-// Am Handy steht der Zustand rechts neben dem Betreff.
+// On the phone the state stands under the envelope, inside the same card.
 await p.setViewportSize(HANDY);
 {
-  const b = await zeile.getByText(betreff, { exact: true }).boundingBox();
+  const b = await zeile.getByTestId('envelope').boundingBox();
   const z = await zeile.getByTestId('zustand').boundingBox();
-  assert.ok(z.x >= b.x + b.width - 1 && z.y < b.y + b.height && z.y + z.height > b.y, `Zustand nicht neben dem Betreff: ${JSON.stringify({ b, z })}`);
+  assert.ok(z.y >= b.y + b.height && z.x >= b.x - 1 && z.x + z.width <= b.x + b.width + 1, `state not under the envelope: ${JSON.stringify({ b, z })}`);
 }
 await p.setViewportSize(RECHNER);
 // Die Übersicht verweist auf den neuen Pfad, nicht auf den alten.
@@ -375,6 +381,8 @@ await nav(p, 'Versände');
 await zeile.click();
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
+// The figure that matters in a report is orange.
+assert.equal(await stil(p.getByTestId('delivered-figure'), 'color'), 'rgb(217, 95, 10)', 'delivered figure');
 
 // Alte Links: /versaende/<id> geht für den freigegebenen Versand zum Bericht, /versaende zur Liste.
 await p.goto(`${BASE}/admin/campaigns/${entwurfNr}`);

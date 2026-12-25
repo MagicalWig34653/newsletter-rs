@@ -202,7 +202,9 @@ await history.getByText('Newsletter: Beispielwerkstatt Süd; Rollen: Adresspfleg
 assert.equal(await history.getByRole('listitem').count(), 4, 'history not shortened');
 await fits('blocked person after changes');
 assert.equal(await p.getByText('Ruht: ').count(), 1, 'note per card');
-const noInnerScroll = async (what) => assert.ok(await p.locator('.page-scroll').evaluate((e) => e.scrollHeight <= e.clientHeight), `${what}: the areas scroll`);
+// Since the card "Statistiken" (draft B, card 52DE217A) "Verlauf" starts a second row; the four areas above it still
+// have to fit the window.
+const noInnerScroll = async (what) => assert.ok(await p.locator('.page-scroll').evaluate((e) => [...e.children].filter((c) => c.getAttribute('aria-label') !== 'Verlauf').every((c) => c.getBoundingClientRect().bottom <= e.getBoundingClientRect().bottom + 1)), `${what}: an area above the history is cut off`);
 await noInnerScroll('blocked person with two customers');
 // The CI (Linux) sets text wider than a Mac; a long history must still fit.
 await useWideFont(p);
@@ -402,7 +404,7 @@ release = await hold(personApi);
 await p.goto(BASE + address);
 await p.getByTestId('platzhalter').waitFor();
 // The placeholder has the shape of the page: its four parts.
-assert.deepEqual(await p.getByTestId('platzhalter').locator('h2').allTextContents(), ['Profil', 'Anmeldung und Geräte', 'Newsletter und Rollen', 'Verlauf']);
+assert.deepEqual(await p.getByTestId('platzhalter').locator('h2').allTextContents(), ['Profil', 'Anmeldung und Geräte', 'Statistiken', 'Newsletter und Rollen', 'Verlauf']);
 await images('person-loading');
 await release();
 await p.getByRole('heading', { name: 'Profil' }).waitFor();

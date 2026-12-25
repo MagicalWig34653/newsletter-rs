@@ -684,6 +684,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/audit-log/last", 0, "benutzer.verwalten", leer.clone(), StatusCode::BAD_REQUEST),
         ("GET", "/admin/api/people/{id}", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/people/{id}/name", ziel, "benutzer.verwalten", json!({"name": "Ziel neu"}), OK),
+        ("POST", "/admin/api/people/{id}/statistics-level", ziel, "benutzer.verwalten", json!({"level": "simple"}), OK),
         ("POST", "/admin/api/people/{id}/email", ziel, "benutzer.verwalten", json!({"email": "ziel-neu@example.test"}), OK),
         ("POST", "/admin/api/people/{id}/sign-out", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/people/{id}/setup-link", ziel, "benutzer.verwalten", leer.clone(), ZUSTAND),
@@ -1981,7 +1982,7 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
     assert_eq!(u["unbestaetigt"], 1);
     assert_eq!(u["angemeldet"], 0);
     assert!(u["warnungen"].is_array());
-    // Die leere Startseite bietet „Ersten Entwurf schreiben“ nur an, solange es keinen gibt.
+    // Die leere Startseite sagt „Noch kein Newsletter verschickt.“, solange es keinen Entwurf gibt.
     assert_eq!(u["hat_entwurf"], false, "{u}");
     e.st.create_campaign("Betreff", "Text", None, e.t())
         .await
@@ -2001,6 +2002,79 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
             s.body
         );
     }
+}
+
+/// A planned send is not the last one: the card keeps naming what really went out and carries the planned one apart.
+#[tokio::test]
+async fn overview_names_the_planned_send_apart_from_the_last_one() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let approve =
+        |id: u64, approved: DateTime<Utc>, scheduled: Option<DateTime<Utc>>, status: &str| {
+            let (pool, status) = (e.st.pool().clone(), status.to_string());
+            async move {
+                sqlx::query(
+                "UPDATE campaigns SET status = ?, approved_at = ?, scheduled_at = ? WHERE id = ?",
+            )
+            .bind(status)
+            .bind(approved.naive_utc())
+            .bind(scheduled.map(|t| t.naive_utc()))
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+            }
+        };
+    let planned =
+        e.st.create_campaign("Geplant", "Text", None, e.t())
+            .await
+            .unwrap();
+    approve(planned, e.t(), Some(e.t() + Duration::days(12)), "approved").await;
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
+    assert_eq!(u["letzter_versand"], Value::Null, "{u}");
+    assert_eq!(u["next_send"]["id"], planned, "{u}");
+    assert_eq!(u["next_send"]["betreff"], "Geplant", "{u}");
+    assert!(
+        u["next_send"]["zustand"]
+            .as_str()
+            .unwrap()
+            .starts_with("geplant für "),
+        "{u}"
+    );
+    let sent =
+        e.st.create_campaign("Verschickt", "Text", None, e.t())
+            .await
+            .unwrap();
+    approve(sent, e.t() - Duration::days(3), None, "done").await;
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
+    assert_eq!(u["letzter_versand"]["id"], sent, "{u}");
+    assert_eq!(u["next_send"]["id"], planned, "{u}");
+}
+
+/// An image that still exists is named in the log, not reported as deleted.
+#[tokio::test]
+async fn audit_log_names_an_existing_image() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let r = e
+        .post(
+            Some(&w),
+            "/admin/api/media",
+            json!({"filename": "sommerfest.png", "data": png}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let id: u64 = sqlx::query_scalar("SELECT id FROM media")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let label = newsletter::audit::object_label(&e.st, "media", id)
+        .await
+        .unwrap();
+    assert!(label.starts_with("Bild „sommerfest"), "{label}");
+    let log = e.get(Some(&w), "/admin/api/audit-log").await.body;
+    assert!(!log.contains("Bild (gelöscht)"), "{log}");
 }
 
 #[tokio::test]
@@ -4448,7 +4522,7 @@ async fn overview_series_sends_need_the_send_right() {
 }
 
 /// Bilder einer eingefügten Mail liegen auf fremden https-Adressen. Die Verwaltung zeigt sie im Editor (wie die
-/// Vorschau); sonst bleibt ihre Richtlinie gleich. Öffentliche Seiten behalten ihre engere Richtlinie (tests/api.rs).
+/// Vorschau) und ihre eigenen Schriften; sonst bleibt ihre Richtlinie gleich. Öffentliche Seiten behalten ihre engere Richtlinie (tests/api.rs).
 #[tokio::test]
 async fn administration_shows_images_of_a_pasted_mail() {
     let e = env().await;
@@ -4456,7 +4530,10 @@ async fn administration_shows_images_of_a_pasted_mail() {
     let csp = r.headers["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("img-src 'self' data: https:;"), "{csp}");
     assert_eq!(
-        csp.replace("img-src 'self' data: https:;", "img-src 'self' data:;"),
+        csp.replace(
+            "img-src 'self' data: https:; font-src 'self';",
+            "img-src 'self' data:;"
+        ),
         newsletter::web::CSP,
     );
 }

@@ -272,7 +272,7 @@
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <strong class="truncate">{m.bezeichnung}</strong>
-              {#if m.used_here && liste.length > 1}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">Versendet diesen Newsletter</span>{/if}
+              {#if m.used_here && liste.length > 1}<span class="rounded-sm border px-2 text-xs font-medium text-muted-foreground">Versendet diesen Newsletter</span>{/if}
             </div>
             <div class="truncate text-sm text-muted-foreground">{m.senders.length ? `Absender: ${m.senders.join(', ')}` : 'Noch kein Absender'}</div>
           </div>

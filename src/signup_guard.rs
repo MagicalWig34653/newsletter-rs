@@ -5,6 +5,7 @@
 //! one integration of the core (`c<id>-<way>`); the core decides, counts and sums, this module only keeps its rows
 //! in the database and builds the settings from the customer's switches. Numbers only, never an address.
 
+use crate::benutzer::StatisticsLevel;
 use crate::signup_lists;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
@@ -1031,10 +1032,13 @@ impl Module {
     }
 
     /// Switches, the state of each way and its numbers of the last [`DAYS`] days, for the settings page and MCP.
+    /// Both levels get `totals`, whether anything protects (`protected`) and whether a form runs without protection
+    /// (`unprotected_forms`); with [`StatisticsLevel::Simple`] there is no split by way or form (`ways` is empty).
     pub async fn overview(
         self: &Arc<Self>,
         customer: u64,
         now: DateTime<Utc>,
+        level: StatisticsLevel,
     ) -> Result<Value, StoreError> {
         let switches = switches(&self.st, customer).await?;
         let now_ms = ms(now);
@@ -1124,7 +1128,7 @@ impl Module {
                 (w.key(), level.unwrap_or_default())
             })
             .collect();
-        Ok(json!({
+        let mut answer = json!({
             "enabled": switches.enabled,
             "system": switches.system,
             "domain": switches.domain,
@@ -1151,7 +1155,26 @@ impl Module {
             "own_turnstile_key": own_key.is_some_and(|k| !k.is_empty()),
             "ways": ways,
             "status_line": crate::status_line::overview(&self.st.fuer(customer)).await?,
-        }))
+        });
+        // The few facts the simple view says in sentences, for both levels.
+        let total = |key: &str| -> u64 { ways.iter().filter_map(|way| way[key].as_u64()).sum() };
+        // Attempts from websites that are not on the list: they did not arrive.
+        let foreign: u64 = ways
+            .iter()
+            .filter_map(|way| way["reasons"].as_array())
+            .flatten()
+            .filter(|r| r["reason"] == "bad_origin")
+            .filter_map(|r| r["count"].as_u64())
+            .sum();
+        answer["level"] = json!(level.key());
+        answer["totals"] = json!({"passed": total("passed"), "rejected": total("rejected"),
+                                  "foreign_website": foreign});
+        answer["protected"] = json!(ways.iter().any(|way| way["state"] == "on"));
+        answer["unprotected_forms"] = json!(uses("none"));
+        if level == StatisticsLevel::Simple {
+            answer["ways"] = json!([]);
+        }
+        Ok(answer)
     }
 }
 

@@ -70,6 +70,13 @@ pub(crate) struct Series {
     sends: Option<Vec<SendBar>>,
 }
 
+impl Series {
+    /// New signups in the whole window.
+    pub(crate) fn signups(&self) -> i64 {
+        self.changes.iter().map(|c| c.signups).sum()
+    }
+}
+
 /// The numbers of the overview tiles; the last point of the subscriber line is `subscribed`.
 #[derive(Serialize)]
 pub(crate) struct Counts {

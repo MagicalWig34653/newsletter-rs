@@ -5,6 +5,15 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Statistiken „Einfach“ oder „Ausführlich“
+- Auf der Seite einer Person unter „Personen & Rechte“ wählen Sie „Einfach“ oder „Einfach und ausführlich“. Wer beim
+  Update schon da ist, sieht weiter alles; neu angelegte Personen beginnen mit „Einfach“.
+- „Einfach“ zeigt auf Übersicht, Versandbericht und „Schutz vor Bots“ wenige Zahlen in ganzen Sätzen, ohne Diagramme,
+  Adressen und Einstellungs-Reiter. Wichtige Warnungen bleiben.
+- Mit beiden Stufen wechseln Sie oben auf jeder dieser Seiten zwischen „Einfach“ und „Ausführlich“.
+- Die Stufe gilt in allen Newslettern, auch für den KI-Assistenten der Person.
+- Sind Anmeldungen nicht angekommen, weil sie von einer nicht erlaubten Website kamen, steht das unter „Bitte prüfen“.
+
 ### „Text ändern“ auch für eingefügtes HTML unter „Mails an Leser“
 - Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und
   tippen. Die Textfassung zieht mit, Gestaltung und Knöpfe bleiben.
@@ -21,6 +30,36 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   bekommt. Vorher stand dort nur der Name des Newsletters.
 - Fehlt der Grund fürs Entfernen, sagt er das auch dann, wenn jemand nur abmelden darf (vorher: „Dafür fehlt dir das
   Recht.“). Die Rechte selbst sind unverändert.
+
+## [1.0.0] – noch nicht veröffentlicht
+
+### Neues Aussehen der ganzen Verwaltung
+- Jede Seite sieht neu aus, hell und dunkel, vom Handy bis zum großen Bildschirm: helle Karten auf Grau, eine eigene
+  Schrift für Überschriften, Orange nur noch für das Wichtigste. Alle Funktionen sind geblieben.
+- Die Übersicht beginnt mit „Neuer Entwurf“. Zwei Diagramme zeigen Empfänger sowie An- und Abmeldungen, die Versände
+  vergleichen Sie beim letzten Versand. Läuft gerade ein Versand, steht er oben.
+- „Entwürfe“ und „Versände“ zeigen Briefumschläge mit dem ganzen Betreff im Fenster: Ein Entwurf hat noch keine Marke,
+  ein verschickter trägt Marke und Poststempel, ein laufender oder angehaltener zeigt den Fortschritt.
+- Im Versandbericht und im Entwurf stehen die wichtigsten Zahlen groß.
+- Auch die Anmelde- und Einrichtungsseiten der Verwaltung und „Assistent verbinden“ sehen so aus.
+- Haben Sie unter „Aussehen der Verwaltung“ eine eigene Farbe oder ein eigenes Logo gewählt, gelten sie weiter. Die
+  Akzentfarbe eines Newsletters färbt die Seiten und Mails seiner Leser, nicht die Verwaltung.
+- Logo und Symbol unter „Aussehen der Verwaltung“ wählen Sie wie überall aus „Medien“ oder laden sie dort im Dialog
+  hoch. Gespeichert wird eine eigene Kopie: Sie bleibt, wenn das Bild unter „Medien“ gelöscht wird. Auch der
+  KI-Assistent kann ein Bild aus „Medien“ angeben.
+- Leere Kästchen zum Ankreuzen sind deutlicher umrandet, gesperrte Auswahlknöpfe schrumpfen nicht mehr auf einen Punkt.
+- Am Handy und am Tablet beginnt „Neuer Entwurf“ mit dem Schreiben; die Empfänger öffnen Sie über „Empfänger wählen“.
+
+### Behoben
+- Auf der Übersicht steht ein geplanter Versand als „Nächster Versand“. „Letzter Versand“ nennt, was wirklich
+  hinausgegangen ist oder gerade hinausgeht.
+- Im Protokoll steht bei einem vorhandenen Bild sein Dateiname statt „Bild (gelöscht)“.
+- Die Vorschau unter „Aussehen der Verwaltung“ zeigt die Anmeldung so, wie sie aussieht.
+- Ein breites eigenes Logo der Verwaltung wird auf der Anmeldeseite und im Menü nicht mehr gestaucht.
+
+### Die Nummer 1.0.0
+- Mit diesem Release trägt das Newslettersystem die Nummer 1.0.0. Formulare, Links, Mails und Einstellungen laufen nach dem Update
+  unverändert weiter; `newsletter --version` und die Statusabfrage nennen die neue Nummer.
 
 ## [0.29.0] – 2026-12-24
 

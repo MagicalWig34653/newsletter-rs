@@ -3468,6 +3468,44 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
 
+## 2026-12-23 – Laborglas-Look: alle übrigen Seiten (Karte 5FD682EB)
+
+- **Entwürfe und Versände als Umschläge** (Vorlage): Betreff im Fenster als Titel des Eintrags, darunter Zustand, Datum und
+  Zahlen. Der Zustand steht damit am Handy unter dem Umschlag statt neben dem Betreff. Mehrfachauswahl sitzt als Haken in
+  der Ecke des Umschlags. **Grund:** Vorlage; nichts doppelt (Betreff nur einmal).
+- **Anmelde- und Einrichtungsseiten der Verwaltung** ohne Akzentfarbe der Einstellungen (Orange als Hauptknopf). Das ersetzt
+  das „vorerst“ aus Teil 1. **Grund:** Sie gehören zur Verwaltung; die Seiten und Mails der Leser behalten ihre Farbe.
+- **Gebaut auf** `brain/laborglas-pages-5fd682eb` mit Teil 1 darin; damit sind alle Seiten umgestellt, der Zusammenführung
+  nach `main` steht die Bedingung aus Teil 1 nicht mehr entgegen.
+
+## 2026-12-23 – Laborglas-Look, Teil 1: Grundgerüst und Übersicht (Karte E8A95BD2)
+
+- **Entscheidung (Lino 23.12., zur dritten Fassung des Entwurfs: „Ja bitte bauen“):** Ersetzt die ruhige dunkelblaue
+  Fassung (`brain/calm-design`), deren Rahmen übernommen ist. Gebaut wird auf dem Sammelzweig
+  `brain/laborglas-ui-e8a95bd2`; nach `main` erst, wenn alle Seiten umgestellt sind. Grund: kein Mischzustand im Release.
+- **Farbregel:** Orange nur für Hauptknopf, Symbol des aktuellen Bereichs, Diagramme und Fortschritt, wichtigste Zahl je
+  Ansicht. Petrol nur für die zweite Datenreihe (Abmeldungen). Rot nur für Gescheitertes, ein kleiner gelber Punkt für
+  Unbestätigt, alles andere grau. Alle Farben stehen in `frontend/src/verwaltung/tokens.css`.
+- **Die Akzentfarbe aus den Einstellungen färbt die Verwaltung nicht mehr,** nur noch Anmeldeseite, Leserseiten und Mails des
+  Kunden (unverändert) sowie vorerst den Rahmen der Verwalter-Anmeldung. Grund: Farbregel.
+- **Schrift:** National Park für Überschriften und Zahlen, selbst gehostet (`frontend/src/verwaltung/fonts/`, OFL, die Lizenz wird
+  mit ausgeliefert und ist im Kopf der Seite verlinkt); Text in der Schrift des Geräts. Die CSP der Verwaltung erlaubt
+  dafür `font-src 'self'`.
+- **Gerüst:** Am Rechner schwebt die Seitenleiste, eine obere Leiste gibt es nicht. Handy und Tablet: Leiste mit „Menü“, am
+  Handy die vier Hauptbereiche unten, am Tablet oben. Im Mail-Editor entfällt die untere Leiste, dort sitzt der
+  Speichern-Knopf. Keine Luftpostborte und kein farbiges Newsletter-Icon in der Leiste mehr (steht nicht in der Vorlage);
+  das Icon bleibt in Browser-Reiter, Startbildschirm und Anmeldung.
+- **Was der Vorlage fehlt, sitzt ruhig:** Newsletter wechseln im Kopf der Seitenleiste (der Name ist die Auswahl),
+  Einklappen und Abmelden als graue Symbole neben „Darstellung“ und dem eigenen Namen.
+- **Übersicht, ändert „drei Diagramme“ vom 21.12.:** Zwei Diagramme wie in der Vorlage; die Großansicht der Versände öffnet sich über
+  „Versände vergleichen“ in der Karte „Letzter Versand“. Abmeldungen stehen unter der Nulllinie (gleicher Maßstab) statt
+  schraffiert auf den Anmeldungen, so bleiben sie auch ohne Farbsehen unterscheidbar. Der Satz „Die Achse beginnt nicht bei
+  0“ steht in der Großansicht. „Noch offen“ nimmt den Platz der Zeile „Keine Hinweise“ ein.
+- **„Neuer Entwurf“** steht oben auf der Übersicht (Vorlage) und ersetzt „Ersten Entwurf schreiben“. Fehlt der Mailserver, ist
+  er grau, weil dann „Mailserver einrichten“ der Hauptknopf ist.
+- **Bei 1280 × 800** sind Diagramme und Menüzeilen etwas niedriger als in der Vorlage, damit alles ohne Scrollen passt
+  (Entscheidung vom 21.12. gilt weiter).
+
 ## 2026-12-23 – Empfänger hinzufügen und Adresse ändern im Assistenten (Karte C3108FCC)
 
 - **Entscheidung:** Zwei Werkzeuge `contact_add` und `contact_change_address` mit dem Chat-Recht und demselben Recht wie
@@ -3803,6 +3841,12 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Grund:** Die Grenze zählt jeden Versuch, auch einen gescheiterten. Die alten Sätze setzten eine verschickte Mail
   voraus, die es dann nie gab. Ein neutraler Satz stimmt in beiden Fällen und braucht keinen neuen Zustand.
 
+## 2026-12-24 – HIG-Befunde im Laborglas-Look: der Umschlag wächst mit dem Betreff (Karte 68614D67)
+
+- **Entscheidung:** In „Entwürfe“ und „Versände“ zeigt der Umschlag den ganzen Betreff und wird bei langem Betreff höher;
+  ersetzt die Kürzung nach zwei Zeilen aus der Vorlage. Der Umschlag der Übersicht bleibt, der Betreff steht dort daneben.
+  **Grund:** Befund K3 der angenommenen HIG-Prüfung (FF25E07D) gilt weiter.
+
 ## 2026-12-24 – Symbol je Newsletter auf allen Leserseiten (Karte F687B460)
 
 - **Entscheidung:** Das Symbol ist ein Bild aus „Medien“ (`mandanten.symbol_media_id`, wie das Logo), kein eigener
@@ -3900,6 +3944,12 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   alle gleich und zwischenspeicherbar. Ohne Schalter wird nichts geschrieben. Ersetzt den offenen Punkt `data-debug`
   vom selben Tag (Karte 91DB21BA).
 
+## 2026-12-24 – Eigene Farbe der Verwaltung im Laborglas-Look (Karte 68614D67)
+
+- **Entscheidung:** Ohne eigene Farbe bleibt das Orange der Vorlage. Ist unter „Aussehen der Verwaltung“ eine Farbe
+  gewählt, färbt sie die Hauptknöpfe; ein eigenes Logo ersetzt das Zeichen oben im Menü.
+  **Grund:** Die Einstellung aus Karte 792E646C soll mit dem neuen Aussehen nicht wirkungslos werden.
+
 ## 2026-12-24 – Entfernte Personen bleiben entfernt, „+all“ in jeder Schreibweise (Karten 5B6CE6C3, 64499A35, 74B184FD, 46338C0F)
 
 - **Befund:** Die Fehler der vier Karten waren mit den Karten 250EDFA8 und 01B89E03 behoben. Zwei Reste blieben:
@@ -3931,6 +3981,77 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** ein Speichern je Kategorie und nur ein hervorgehobener Knopf.
 - Damit ist die Zeile „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) überholt: Das Symbol speichert nicht
   mehr sofort, der Hinweis darauf entfällt.
+
+## 2026-12-24 – Release 1.0.0 vorbereitet: eine Nummer, Entwurf bis zu Linos Ja (Karte 43D0909A)
+
+- **Entscheidung (Lino):** Das neue Aussehen erscheint als 1.0.0, vorher kommt es in kein 0.x. Der Stand bleibt ein
+  Entwurfs-PR, bis 0.29.0 veröffentlicht ist und Lino die Bilder abgenommen hat.
+- **Entscheidung:** `Cargo.toml`, Oberflächen-Paket und der neueste Abschnitt der Änderungsliste tragen dieselbe Nummer;
+  `tests/version.rs` prüft das. Ab 1.0.0 gehört zu jedem Release auch die neue Nummer in `Cargo.toml`.
+  **Grund:** `Cargo.toml` stand bis dahin auf 0.1.0, das Programm nannte also nie seine Release-Nummer.
+- **Entscheidung:** In der Änderungsliste stehen die bisher unveröffentlichten Punkte unter `[0.29.0]`, darüber
+  `[1.0.0]`; beide Daten („noch nicht veröffentlicht“) werden beim jeweiligen Release eingetragen.
+- **Entscheidung:** Der Release-Text liegt als `docs/releases/1.0.0.md` mit kleinen Bildern (`docs/bilder/release-1.0.0/`)
+  im Repo, nicht als Release-Entwurf bei GitHub. **Grund:** So lässt er sich im PR ansehen, und es kann nichts
+  versehentlich veröffentlicht werden.
+- **Entscheidung:** Die Oberfläche bekommt dafür keine Anzeige der Versionsnummer. **Grund:** Sie zeigt bisher keine,
+  und das Release soll nur die vorhandenen Stellen auf 1.0.0 bringen.
+
+## 2026-12-24 – Logo und Symbol der Verwaltung aus „Medien“ (Karte 7CEE93AC)
+
+- **Entscheidung:** „Aussehen der Verwaltung“ nutzt für Logo und Symbol denselben Baustein wie „Branding“ (auswählen
+  oder im Dialog hochladen). Gespeichert wird beim „Speichern“ eine eigene, verkleinerte Kopie in `admin_branding`,
+  kein Verweis auf „Medien“. **Grund:** Medien gehören zu einem Newsletter, dieses Aussehen gilt für alle; das Bild
+  bleibt, wenn es dort gelöscht wird, und ist auch vor der Anmeldung abrufbar.
+- **Entscheidung:** Der Server nimmt nur ein Bild aus „Medien“ des gewählten Newsletters (im Assistenten
+  `logo_media_id`/`symbol_media_id` mit `newsletter`). **Grund:** dieselbe Regel wie beim Branding; die Auswahl zeigt
+  auch nur diese Bilder.
+
+## 2026-12-24 – Statistiken „Einfach“ oder „Einfach und ausführlich“ je Person: Server und MCP (Karte 52DE217A)
+
+Vorarbeit ohne Oberfläche auf `brain/stats-level-52de217a`; nach `main` erst nach 0.29.0, 1.0.0 und Linos Ja zum Entwurf.
+
+- **Entscheidung:** Die Stufe hängt an der Person (`users.statistics_level`, Migration 0094), nicht am Newsletter.
+  **Grund:** Die Karte sagt „je Person“; zwei Stufen für dieselbe Person wären schwer zu erklären.
+- **Entscheidung:** Wer beim Update schon da ist, hat „Einfach und ausführlich“. Neu in der Verwaltung oder über den
+  Assistenten angelegte Personen starten mit „Einfach“ (Vorschlag der Karte), auf dem Server mit der Befehlszeile
+  angelegte mit „Einfach und ausführlich“. **Grund:** Bestehende Personen behalten, was sie sehen; wer die
+  Installation einrichtet, wird nicht beschnitten.
+- **Entscheidung:** „Ausführlich“ sind, wie die Karte sagt, „Verläufe, Gründe, Websites, Formulare“: die Reihen der
+  Übersicht (alle drei Diagramme) und beim Schutz vor Bots die einzelnen Tage, die Gründe und die Aufteilung nach
+  Wegen und Formularen. „Einfach“ bekommt beim Schutz vor Bots nur: ob er läuft, angenommen und abgewiesen in
+  30 Tagen und die Warnung, dass ein Formular ohne Schutz läuft. Die Einstellungen der Seite (Schalter, erlaubte
+  Adressen, Statuszeile) bleiben, sie sind keine Statistik. **Grund:** Karte „Ziel“; wichtige Warnungen gelten für
+  beide (Abnahme f-53309c81, Befund 1).
+- **Offen:** Der Entwurf zur Karte verlangt bei „Einfach“ auch „Bitte prüfen“, wenn Anmeldungen von nicht erlaubten
+  Websites kamen. Das ist nicht gebaut; die Antwort sagt deshalb nicht „Sie müssen nichts tun“.
+- **Entscheidung:** Der Versandbericht (`bericht`, Versände) bleibt für beide gleich. **Grund:** Er sagt, welche
+  Adressen nicht erreicht wurden und was zu tun ist. Offen für den Entwurf.
+- **Entscheidung:** Ändern darf die Stufe, wer auch den Namen der Person ändern darf; die eigene ändert niemand selbst.
+- **Offen für den Oberflächen-Auftrag:** Die heutigen Seiten kennen die Stufe noch nicht: Bei „Einfach“ zeigen die
+  Diagramm-Kacheln den Hinweis des Servers, „Schutz vor Bots“ keine Kacheln je Weg und ein leeres 30-Tage-Diagramm mit Nullen. Der Zweig darf deshalb nicht
+  ohne die Oberfläche veröffentlicht werden.
+
+## 2026-12-25 – Statistiken „Einfach“ und „Einfach und ausführlich“: Oberfläche nach Entwurf B (Karte 52DE217A)
+
+Lino hat Entwurf B am 24.12. angenommen (B1 bis B7). Die offenen Punkte der Vorarbeit vom 24.12. sind damit erledigt.
+
+- **Entscheidung:** „Einfach“ zeigt „Bitte prüfen“, wenn Versuche von nicht erlaubten Websites kamen; „Sie müssen
+  nichts tun“ steht dann nicht da. Gesagt wird „Anmeldeversuche“, nicht „Anmeldungen abgeschickt“. **Grund:** Die
+  Torwache zählt eine fremde Website schon beim Holen der Aufgabe, nicht erst beim Absenden.
+- **Entscheidung:** B6 gilt wörtlich: Wer beide Stufen hat, bekommt „Websites ansehen“ und wechselt damit zu
+  „Ausführlich“ (Überblick). Wer nur „Einfach“ hat, liest ohne Knopf „Bitte geben Sie der Person Bescheid, die Ihre
+  Formulare betreut.“ **Grund:** angenommener Entwurf. **Offen:** „Ausführlich“ nennt bisher nur die Zahl der
+  Versuche von fremden Websites; die Namen kommen mit Karte 3D2D4F65.
+- **Entscheidung:** Der Versandbericht in „Einfach“ nennt keine Adressen und Gründe, auch nicht über Server und
+  Assistent; das ersetzt „für beide gleich“ vom 24.12. **Grund:** Entwurf B, „Gilt auch auf dem Server und über MCP“.
+- **Entscheidung:** Anhalten, Fortsetzen, Planen und alle Warnungen zum Versand bleiben in „Einfach“. **Grund:** Das
+  sind keine Statistiken, und einen laufenden Versand muss man stoppen können.
+- **Entscheidung:** Die gewählte Ansicht merkt sich der Browser, nicht der Server; wer beide Stufen hat, beginnt mit
+  „Ausführlich“. **Grund:** Es ist eine Ansicht wie hell/dunkel, das Recht selbst setzt der Server durch.
+- **Entscheidung:** Auf der Seite einer Person steht „Statistiken“ als eigene Karte wie im Entwurf; „Verlauf“ beginnt
+  darunter und darf in einem niedrigen Fenster gescrollt werden. Profil, Statistiken, Anmeldung und Newsletter passen
+  weiter ins Fenster. **Grund:** Mit fünf Bereichen geht beides nicht; Entwurf B zeigt den Verlauf in der zweiten Reihe.
 
 ## 2026-12-25 – „Text ändern“ für eingefügtes HTML unter „Mails an Leser“ (Karte 106CCA0B)
 
