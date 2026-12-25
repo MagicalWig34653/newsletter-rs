@@ -102,7 +102,7 @@ pub(crate) async fn passwort_anmelden(
         .map_err(Anmeldefehler::Store)?;
     let hash = z.as_ref().and_then(|z| z.passwort_hash.clone());
     if !anmeldung::stimmt(passwort, hash).await {
-        tracing::info!(event = "anmelden.abgelehnt", grund = "Passwort");
+        tracing::info!(event = "signin.rejected", reason = "password");
         return Err(fehlschlag(a, &adresse, Some(&konto), z.map(|z| z.id), "Passwort").await);
     }
     let Some(z) = z else {
@@ -148,11 +148,11 @@ pub(crate) async fn passwort_anmelden(
     match sendung.await {
         Ok(Ok(())) => Ok(Schritt::Code(vorgang)),
         Ok(Err(e)) => {
-            tracing::error!("Anmelde-Code senden: {e}");
+            tracing::error!("Send sign-in code: {e}");
             Err(Anmeldefehler::KeinCode)
         }
         Err(e) => {
-            tracing::error!("Anmelde-Code senden: {e}");
+            tracing::error!("Send sign-in code: {e}");
             Err(Anmeldefehler::KeinCode)
         }
     }
@@ -200,7 +200,7 @@ pub(crate) async fn code_anmelden(
             .map_err(Anmeldefehler::Store)?,
     };
     if !passt {
-        tracing::info!(event = "anmelden.abgelehnt", grund = "Code", user_id = uid);
+        tracing::info!(event = "signin.rejected", reason = "code", user_id = uid);
         return Err(fehlschlag(a, &adresse, Some(&konto), Some(uid), "Code").await);
     }
     if !anmeldung::vorgang_einloesen(st, id, now)
@@ -264,7 +264,7 @@ async fn hinweis_neues_geraet(a: &App, uid: u64, art: &str) {
         html: None,
         inline: vec![],
     };
-    a.outbox.send("Hinweis neues Gerät", ms, mail);
+    a.outbox.send("New device notice", ms, mail);
 }
 
 fn code_mail(sender: &str, to: &str, code: &str) -> crate::mailer::Mail {
@@ -327,7 +327,7 @@ pub(super) async fn anmelden_code(
     };
     let cookie = match geraet_nach_anmeldung(&a, &h, uid, app, b.merken).await {
         Ok(c) => c,
-        Err(e) => return failure("Gerät merken", e),
+        Err(e) => return failure("Remember device", e),
     };
     let mut r = mit_sitzung(&a, uid, &ip, &h).await;
     if let Some(c) = cookie {
@@ -368,13 +368,13 @@ async fn neues_passwort(
 ) -> Result<String, Response> {
     let k = kontext(a, u)
         .await
-        .map_err(|e| failure("Passwort prüfen", e))?;
+        .map_err(|e| failure("Check password", e))?;
     let k: Vec<&str> = k.iter().map(String::as_str).collect();
     anmeldung::passwort_pruefen(passwort, &k)
         .map_err(|t| fehler(StatusCode::UNPROCESSABLE_ENTITY, t))?;
     anmeldung::hashen(passwort)
         .await
-        .map_err(|e| failure("Passwort speichern", e))
+        .map_err(|e| failure("Save password", e))
 }
 
 /// Ein Link per Mail ersetzt die zweite Stufe nicht: Ist sie aktiv, braucht auch er ihren Code.
@@ -386,7 +386,7 @@ pub(super) async fn zweite_stufe_fuer_link(
 ) -> Result<(), Response> {
     let z = anmeldung::zugang(&a.o.store, uid)
         .await
-        .map_err(|e| failure("Zugang lesen", e))?;
+        .map_err(|e| failure("Read access", e))?;
     if !z.is_some_and(|z| z.zweistufig) {
         return Ok(());
     }
@@ -413,7 +413,7 @@ pub(super) async fn zweite_stufe_fuer_link(
             e @ Anmeldefehler::Gesperrt { .. } => Err(anmeldefehler(e, FALSCH)),
             _ => Err(am_codefeld("Der Code stimmt nicht.")),
         },
-        Err(e) => Err(failure("Code prüfen", e)),
+        Err(e) => Err(failure("Check code", e)),
     }
 }
 
@@ -447,7 +447,7 @@ pub(super) async fn einrichten_passwort(
             );
         }
         Ok(_) => {}
-        Err(e) => return failure("Zugang lesen", e),
+        Err(e) => return failure("Read access", e),
     }
     let hash = match neues_passwort(&a, &u, &b.passwort).await {
         Ok(h) => h,
@@ -483,7 +483,7 @@ pub(super) async fn konto_anmeldung(State(a): St, h: HeaderMap) -> Response {
             "geraete": geraete,
         })),
         Ok(_) => fehler(StatusCode::UNAUTHORIZED, "sitzung"),
-        Err(e) => failure("Anmeldung lesen", e),
+        Err(e) => failure("Read signup", e),
     }
 }
 
@@ -498,7 +498,7 @@ async fn zugang_oder_antwort(a: &App, uid: u64) -> Result<anmeldung::Zugang, Res
     match anmeldung::zugang(&a.o.store, uid).await {
         Ok(Some(z)) => Ok(z),
         Ok(None) => Err(fehler(StatusCode::UNAUTHORIZED, "sitzung")),
-        Err(e) => Err(failure("Zugang lesen", e)),
+        Err(e) => Err(failure("Read access", e)),
     }
 }
 
@@ -528,7 +528,7 @@ pub(super) async fn konto_passwort(State(a): St, h: HeaderMap, body: Bytes) -> R
         Ok::<_, StoreError>(())
     };
     if let Err(e) = speichern.await {
-        return failure("Passwort speichern", e);
+        return failure("Save password", e);
     }
     log(
         &a,
@@ -552,7 +552,7 @@ pub(super) async fn konto_passwort_entfernen(State(a): St, h: HeaderMap) -> Resp
             );
         }
         Ok(_) => {}
-        Err(e) => return failure("Passkeys lesen", e),
+        Err(e) => return failure("Read passkeys", e),
     }
     let entfernen = async {
         let mut tx = a.o.store.pool().begin().await?;
@@ -561,7 +561,7 @@ pub(super) async fn konto_passwort_entfernen(State(a): St, h: HeaderMap) -> Resp
         Ok::<_, StoreError>(())
     };
     if let Err(e) = entfernen.await {
-        return failure("Passwort entfernen", e);
+        return failure("Remove password", e);
     }
     log(
         &a,
@@ -586,7 +586,7 @@ pub(super) async fn zweistufig_beginnen(State(a): St, h: HeaderMap) -> Response 
                     "Die zweite Stufe ist schon eingeschaltet.",
                 );
             }
-            Err(e) => return failure("Zweite Stufe beginnen", e),
+            Err(e) => return failure("Begin second step", e),
         };
     let absender = a.absender_name(s.mandant).await;
     let wer = if absender.is_empty() {
@@ -597,7 +597,7 @@ pub(super) async fn zweistufig_beginnen(State(a): St, h: HeaderMap) -> Response 
     let uri = anmeldung::otpauth_uri(&wer, &s.benutzer.email, &geheimnis);
     let qr = match anmeldung::qr_svg(&uri) {
         Ok(q) => q,
-        Err(e) => return failure("QR-Code", e),
+        Err(e) => return failure("QR code", e),
     };
     ok(json!({"geheimnis": geheimnis, "uri": uri, "qr": qr}))
 }
@@ -623,7 +623,7 @@ pub(super) async fn zweistufig_aktivieren(State(a): St, h: HeaderMap, body: Byte
         Ok(Some(codes)) => {
             // Gemerkte Geräte sind jetzt nur noch bekannt: Ab sofort zählt der Code der App.
             if let Err(e) = anmeldung::geraete_vergessen_merken(&a.o.store, uid).await {
-                return failure("Geräte vergessen", e);
+                return failure("Forget devices", e);
             }
             log(&a, &s, "benutzer.zweistufig", ("user", Some(uid)), "ein").await;
             ok(json!({"codes": codes}))
@@ -632,7 +632,7 @@ pub(super) async fn zweistufig_aktivieren(State(a): St, h: HeaderMap, body: Byte
             StatusCode::UNPROCESSABLE_ENTITY,
             "Der Code stimmt nicht. Bitte den aktuellen Code aus der App eingeben.",
         ),
-        Err(e) => failure("Zweite Stufe aktivieren", e),
+        Err(e) => failure("Enable second step", e),
     }
 }
 
@@ -650,7 +650,7 @@ pub(super) async fn zweistufig_aus(State(a): St, h: HeaderMap) -> Response {
         );
     }
     if let Err(e) = anmeldung::zweite_stufe_aus(&a.o.store, s.benutzer.id).await {
-        return failure("Zweite Stufe ausschalten", e);
+        return failure("Disable second step", e);
     }
     log(
         &a,
@@ -667,7 +667,7 @@ pub(super) async fn geraet_entfernen(State(a): St, h: HeaderMap, Path(id): Path<
     let s = tor!(a, h, true, None);
     match anmeldung::geraet_entfernen(&a.o.store, s.benutzer.id, id).await {
         Ok(()) => ok(json!({"ergebnis": "entfernt"})),
-        Err(e) => store_fehler("Gerät entfernen", e),
+        Err(e) => store_fehler("Remove device", e),
     }
 }
 
@@ -702,7 +702,7 @@ pub(super) async fn bestaetigen_mit_passwort(
     if z.zweistufig
         && !anmeldung::zweite_stufe_pruefen(&a.o.store, &a.o.schluessel, uid, code, (a.o.clock)())
             .await
-            .map_err(|e| failure("Code prüfen", e))?
+            .map_err(|e| failure("Check code", e))?
     {
         return Err(falsch(
             fehlschlag(a, &adresse, Some(&konto), Some(uid), "Bestätigung").await,

@@ -62,7 +62,7 @@ impl Server {
         )
         .await
         {
-            tracing::error!("Protokoll schreiben: {e}");
+            tracing::error!("Write audit log: {e}");
         }
     }
 
