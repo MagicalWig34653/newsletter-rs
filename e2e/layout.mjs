@@ -48,11 +48,11 @@ const DEVICES = {
   tablet: { viewport: { width: 820, height: 1180 }, hasTouch: true },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
+const lists = ['', 'recipients', 'tags', 'forms', 'drafts', 'campaigns', 'media', 'templates', 'senders', 'mail-servers', 'people', 'audit-log'];
 // Release pictures of every list with nothing entered yet, and while its data never arrives.
 if (RELEASE_IMAGES) {
   mkdirSync(RELEASE_IMAGES, { recursive: true });
   const storageState = await ctx.storageState();
-  const lists = ['', 'recipients', 'tags', 'forms', 'drafts', 'campaigns', 'media', 'templates', 'senders', 'mail-servers', 'people', 'audit-log'];
   for (const [device, options] of Object.entries(DEVICES)) {
     for (const state of ['empty', 'loading']) {
       const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, storageState });
@@ -593,7 +593,7 @@ if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrollin
   await page.goto(`${BASE}/admin/settings/admin-appearance`);
   await page.getByRole('button', { name: 'Bild wählen' }).first().click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByText('ohne-beschreibung.png').waitFor();
+  await dialog.getByRole('button', { name: /ohne-beschreibung/ }).waitFor();
   assert.equal(await dialog.getByText('Beschreibung fehlt').count(), 0, 'a missing description is flagged while picking the administration logo');
   await page.close();
 }
