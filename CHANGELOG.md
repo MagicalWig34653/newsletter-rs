@@ -5,6 +5,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Assistent: klare Antwort beim Abmelden
+- Nach dem Abmelden sagt der Assistent, wer von welchem Newsletter abgemeldet wurde und dass die Person ihn nicht mehr
+  bekommt. Vorher stand dort nur der Name des Newsletters.
+- Fehlt der Grund fürs Entfernen, sagt er das auch dann, wenn jemand nur abmelden darf (vorher: „Dafür fehlt dir das
+  Recht.“). Die Rechte selbst sind unverändert.
+
 ## [0.29.0] – 2026-12-24
 
 ### Hinweis-Kasten und Meldungen der Anmeldeseite
