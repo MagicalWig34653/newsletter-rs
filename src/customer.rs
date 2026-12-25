@@ -3,7 +3,7 @@
 
 use crate::benutzer::protokollieren;
 use crate::config::{MAX_TEXT, Texts};
-use crate::schluessel::Schluessel;
+use crate::encryption::EncryptionKey;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -727,7 +727,7 @@ pub async fn update(
 pub async fn save_settings(
     st: &Store,
     a: &CustomerSettings,
-    s: &Schluessel,
+    s: &EncryptionKey,
     actor: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
@@ -738,7 +738,7 @@ pub async fn save_settings(
 pub async fn save_settings_via(
     st: &Store,
     a: &CustomerSettings,
-    s: &Schluessel,
+    s: &EncryptionKey,
     way: &str,
     actor: Option<u64>,
     now: DateTime<Utc>,
@@ -748,7 +748,7 @@ pub async fn save_settings_via(
             if x.is_empty() {
                 String::new()
             } else {
-                s.verschluesseln(x)
+                s.encrypt(x)
             }
         })
     };
@@ -904,8 +904,8 @@ pub async fn save_settings_via(
 /// If a value matches neither key, the rotation is aborted and nothing changes.
 pub async fn rotate_key(
     st: &Store,
-    old_key: &Schluessel,
-    new_key: &Schluessel,
+    old_key: &EncryptionKey,
+    new_key: &EncryptionKey,
 ) -> Result<u64, StoreError> {
     let mut tx = st.pool().begin().await?;
     let mut n = 0;
@@ -930,17 +930,17 @@ pub async fn rotate_key(
             .fetch_all(&mut *tx)
             .await?;
         for (id, value) in rows {
-            if new_key.entschluesseln(&value).is_ok() {
+            if new_key.decrypt(&value).is_ok() {
                 continue;
             }
-            let clear = old_key.entschluesseln(&value).map_err(|_| {
+            let clear = old_key.decrypt(&value).map_err(|_| {
                 StoreError::State(format!(
                     "{table}.{column} (ID {id}) ist weder mit dem alten noch mit dem neuen Schlüssel lesbar"
                 ))
             })?;
             let q = format!("UPDATE {table} SET {column} = ? WHERE id = ?");
             sqlx::query(sqlx::AssertSqlSafe(q))
-                .bind(new_key.verschluesseln(&clear))
+                .bind(new_key.encrypt(&clear))
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
@@ -953,14 +953,14 @@ pub async fn rotate_key(
     )
     .fetch_optional(&mut *tx)
     .await?;
-    if let Some(value) = ai_key.filter(|v| new_key.entschluesseln(v).is_err()) {
-        let plain = old_key.entschluesseln(&value).map_err(|_| {
+    if let Some(value) = ai_key.filter(|v| new_key.decrypt(v).is_err()) {
+        let plain = old_key.decrypt(&value).map_err(|_| {
             StoreError::State(
                 "einstellungen.claude_api_key ist weder mit dem alten noch mit dem neuen Schlüssel lesbar".into(),
             )
         })?;
         sqlx::query("UPDATE einstellungen SET wert = ? WHERE name = 'claude_api_key'")
-            .bind(new_key.verschluesseln(&plain))
+            .bind(new_key.encrypt(&plain))
             .execute(&mut *tx)
             .await?;
         n += 1;
@@ -984,15 +984,15 @@ pub async fn rotate_key(
         else {
             continue;
         };
-        if new_key.entschluesseln(&signature.encrypted_key).is_ok() {
+        if new_key.decrypt(&signature.encrypted_key).is_ok() {
             continue;
         }
-        let plain = old_key.entschluesseln(&signature.encrypted_key).map_err(|_| {
+        let plain = old_key.decrypt(&signature.encrypted_key).map_err(|_| {
             StoreError::State(format!(
                 "campaigns.approved_config (ID {id}) ist weder mit dem alten noch mit dem neuen Schlüssel lesbar"
             ))
         })?;
-        signature.encrypted_key = new_key.verschluesseln(&plain);
+        signature.encrypted_key = new_key.encrypt(&plain);
         // nl-frei: Systemlauf: key rotation at program start, no view of a person
         sqlx::query("UPDATE campaigns SET approved_config = ? WHERE id = ?")
             .bind(serde_json::to_string(&config).unwrap_or_default())

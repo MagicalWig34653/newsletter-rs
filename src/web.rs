@@ -33,7 +33,7 @@ pub struct Options {
     pub mailer: Arc<dyn Mailer>,
     pub public_url: String,
     /// Schlüssel der Mailserver-Passwörter (Verwaltung: Lesbarkeit prüfen, Passwort speichern).
-    pub schluessel: crate::schluessel::Schluessel,
+    pub schluessel: crate::encryption::EncryptionKey,
     /// Einstellungen der Installation aus der Datenbank: Assistenten-Zugang, Foto-Quellen, Proxys (ohne Neustart).
     pub installation: Arc<crate::installation::Installation>,
     /// Anmeldungen je IP und Minute.
@@ -216,9 +216,9 @@ pub(crate) struct App {
     pub(crate) adressen: crate::oauth::Adressen,
     limiter: Mutex<HashMap<String, (DateTime<Utc>, u32)>>,
     /// Sperren nach gescheiterten Anmeldungen.
-    pub(crate) sperren: crate::sperre::Sperren,
-    /// Erledigte Mail-Aktionen der Verwaltung gegen doppelte Klicks (siehe `mailfrage`).
-    pub(crate) mail_klicks: crate::mailfrage::Klicks,
+    pub(crate) lockouts: crate::lockout::Lockouts,
+    /// Finished mail actions of the administration, against double clicks (see `mail_prompt`).
+    pub(crate) mail_clicks: crate::mail_prompt::Clicks,
 }
 
 pub(crate) type St = State<Arc<App>>;
@@ -288,8 +288,8 @@ pub fn router(o: Options) -> Router {
         origin,
         outbox,
         limiter: Mutex::new(HashMap::new()),
-        sperren: Default::default(),
-        mail_klicks: Default::default(),
+        lockouts: Default::default(),
+        mail_clicks: Default::default(),
     });
     // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /unsubscribe (RFC 8058).
     let api_routes = Router::new()
@@ -1824,7 +1824,7 @@ async fn website_tor(
     let lesen = |wert: &Option<String>| {
         let wert = wert.as_deref()?;
         a.o.schluessel
-            .entschluesseln(wert)
+            .decrypt(wert)
             .map_err(|e| tracing::error!("Website-Zugang nicht lesbar: {e}"))
             .ok()
     };
@@ -1950,7 +1950,7 @@ async fn website_check(
             z.turnstile_secret = way
                 .turnstile_secret_enc
                 .as_deref()
-                .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
+                .and_then(|value| a.o.schluessel.decrypt(value).ok())
                 .unwrap_or_default();
             turnstile_tor(a, customer.id, &z, answer, ip, disturbed, now).await
         }
@@ -2476,7 +2476,7 @@ async fn submit_way(
                 turnstile_secret: way
                     .turnstile_secret_enc
                     .as_deref()
-                    .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
+                    .and_then(|value| a.o.schluessel.decrypt(value).ok())
                     .unwrap_or_default(),
                 turnstile_url: a.o.turnstile_url.clone(),
             };

@@ -121,7 +121,7 @@ async fn run() -> Result<(), Fehler> {
     if args.first().map(String::as_str) == Some("healthcheck") {
         // Für Container-Healthchecks: braucht nur NEWSLETTER_LISTEN.
         let listen = std::env::var("NEWSLETTER_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".into());
-        return newsletter::healthcheck::pruefen(&listen)
+        return newsletter::healthcheck::check(&listen)
             .await
             .map_err(Into::into);
     }
