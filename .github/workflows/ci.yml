@@ -1,151 +1,33 @@
-# CI-Lärm (Karte 5974F6C5): push nur auf main, Branches laufen über ihren Pull Request (kein Doppellauf).
-# Entwurfs-PRs bekommen nur test und gitleaks; e2e startet, sobald der PR bereit ist (ready_for_review).
-# Ein neuer Lauf für denselben PR bzw. Branch bricht den älteren ab. Von Hand: workflow_dispatch.
 name: CI
-
+# Throwaway: run the published 1.0.0 image with test data and take pictures (card 43D0909A). Never merged.
 on:
   push:
-    branches: [main]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-  workflow_dispatch:
-
+    branches: ['brain/release-1.0.0-proof']
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
-env:
-  CARGO_TERM_COLOR: always
-
+  packages: read
 jobs:
-  test:
+  proof:
     runs-on: ubuntu-24.04
-    services:
-      mariadb:
-        image: mariadb:11
-        env:
-          MARIADB_ROOT_PASSWORD: testpw
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "healthcheck.sh --connect --innodb_initialized"
-          --health-interval 2s --health-timeout 5s --health-retries 30
-    env:
-      TEST_DATABASE_URL: mysql://root:testpw@127.0.0.1:3306
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          # Only main stores caches: every branch and PR restores them, and 10 GB per repository stay enough.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@cargo-audit
-      # Known advisories in Cargo.lock fail the build. RUSTSEC-2026-0459 (libsqlite3-sys) is only listed in the
-      # lock file: the SQLite driver is not compiled (`cargo tree -i libsqlite3-sys` is empty).
-      - run: cargo audit --ignore RUSTSEC-2026-0459
-      - name: Oberfläche prüfen und bauen
-        working-directory: frontend
+      - name: Run the published image and take pictures
+        working-directory: probe
         run: |
-          npm ci --no-audit --no-fund
-          npm run check
-          npm run build
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets --features e2e -- -D warnings
-      # Every test keeps a pool of up to ten connections; the default of 151 ran out ("Too many connections").
-      - run: mysql -h127.0.0.1 -uroot -ptestpw -e 'SET GLOBAL max_connections = 1000'
-      - run: cargo test
-      # PHP-Bibliothek (sdk/php); PHP ist auf ubuntu-24.04 vorinstalliert
-      - run: php --version && make php-test
-
-  # Shell only (no build): beside `test` instead of in front of it.
-  scripts:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - name: Betriebsskripte (setup.sh, settings.sh, update.sh --redeploy)
-        run: make deploy-skripte
-      - name: Test scripts leave no server and no folder behind
-        run: bash scripts/test-leftovers.sh
-      - name: The E2E parts together run the full run
-        run: bash scripts/test-e2e-parts.sh
-
-  # One job per part of scripts/e2e.sh (E2E_PART), side by side.
-  e2e:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [rust, browser-core, browser-admin, browser-content]
-    services:
-      mariadb:
-        image: mariadb:11
-        env:
-          MARIADB_ROOT_PASSWORD: testpw
-          MARIADB_DATABASE: browser
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "healthcheck.sh --connect --innodb_initialized"
-          --health-interval 2s --health-timeout 5s --health-retries 30
-      mailpit:
-        image: axllent/mailpit
-        ports:
-          - 1025:1025
-          - 8025:8025
-    env:
-      E2E_EXTERN: "1"
-      TEST_DATABASE_URL: mysql://root:testpw@127.0.0.1:3306
-      E2E_SMTP_ADDR: 127.0.0.1:1025
-      E2E_MAILPIT_API: http://127.0.0.1:8025
-      PLAYWRIGHT_VERSION: 1.65.1
-      E2E_PART: ${{ matrix.part }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: Weitere Datenbanken für die Browser-Tests (Einrichtung, eigene Texte, Entwürfe, Anmeldung mit Passwort, Tags, Abos)
-        run: docker run --rm --network host mariadb:11 mariadb -h127.0.0.1 -uroot -ptestpw -e "CREATE DATABASE IF NOT EXISTS browser_filters; CREATE DATABASE IF NOT EXISTS browser_address; CREATE DATABASE IF NOT EXISTS browser_resubscribe; CREATE DATABASE IF NOT EXISTS browser_access; CREATE DATABASE IF NOT EXISTS browser_page_loading; CREATE DATABASE IF NOT EXISTS browser_convert; CREATE DATABASE IF NOT EXISTS browser_text_edit; CREATE DATABASE IF NOT EXISTS browser_groups; CREATE DATABASE IF NOT EXISTS browser_protection; CREATE DATABASE IF NOT EXISTS browser_setup; CREATE DATABASE IF NOT EXISTS browser_texte; CREATE DATABASE IF NOT EXISTS browser_entwuerfe; CREATE DATABASE IF NOT EXISTS browser_anmeldung; CREATE DATABASE IF NOT EXISTS browser_tags; CREATE DATABASE IF NOT EXISTS browser_abos; CREATE DATABASE IF NOT EXISTS browser_assign; CREATE DATABASE IF NOT EXISTS browser_rights; CREATE DATABASE IF NOT EXISTS browser_mailservers; CREATE DATABASE IF NOT EXISTS browser_mail_check; CREATE DATABASE IF NOT EXISTS browser_layout; CREATE DATABASE IF NOT EXISTS browser_import; CREATE DATABASE IF NOT EXISTS browser_edit; CREATE DATABASE IF NOT EXISTS browser_selection; CREATE DATABASE IF NOT EXISTS browser_remove; CREATE DATABASE IF NOT EXISTS browser_media; CREATE DATABASE IF NOT EXISTS browser_audit; CREATE DATABASE IF NOT EXISTS browser_draft_editor; CREATE DATABASE IF NOT EXISTS browser_signup_mails; CREATE DATABASE IF NOT EXISTS browser_contact_delete; CREATE DATABASE IF NOT EXISTS browser_templates; CREATE DATABASE IF NOT EXISTS browser_mail_editor; CREATE DATABASE IF NOT EXISTS browser_overview; CREATE DATABASE IF NOT EXISTS browser_ai_assist; CREATE DATABASE IF NOT EXISTS browser_forms; CREATE DATABASE IF NOT EXISTS browser_schedule; CREATE DATABASE IF NOT EXISTS browser_settings; CREATE DATABASE IF NOT EXISTS browser_symbol"
-      - uses: actions/setup-node@v7
+          npm install --no-save playwright@1.65.1
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y -q fonts-liberation
+          trap './stack.sh down' EXIT
+          LINK=$(./stack.sh up ghcr.io/magicalwig34653/newsletter-rs:1.0.0 | grep -o 'http://localhost:18093/[^ ]*' | tail -1)
+          [ -n "$LINK" ]
+          docker inspect newsletter-rs-pageswitch-app --format 'image {{.Config.Image}} revision {{index .Config.Labels "org.opencontainers.image.revision"}}'
+          ADMIN_LINK=$LINK node rec.mjs setup
+          node proof.mjs
+      - uses: actions/upload-artifact@v7
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          # One cache for all parts, written by the part that builds the most.
-          shared-key: e2e
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'rust' }}
-      - name: Oberfläche bauen
-        working-directory: frontend
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-      - name: Browsers for Playwright (WebKit is the engine of Safari)
-        if: matrix.part != 'rust'
-        run: npx -y playwright@"${PLAYWRIGHT_VERSION}" install --with-deps chromium webkit
-      - name: Auf Mailpit warten
-        run: |
-          for _ in $(seq 1 50); do curl -fs "$E2E_MAILPIT_API/api/v1/info" >/dev/null && exit 0; sleep 0.2; done
-          echo "Mailpit nicht erreichbar"; exit 1
-      - run: scripts/e2e.sh
-
-  gitleaks:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Secret-Scan über die ganze Historie
-        run: |
-          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
-            detect --source /repo --redact --verbose --exit-code 1
+          name: proof
+          path: probe/upload
