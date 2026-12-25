@@ -230,8 +230,9 @@ assert.equal(await view('Ausführlich').getAttribute('aria-pressed'), 'true');
 await images(chef.page, 'bots-detailed', 'Hier prüfen: Schutz vor Bots ausführlich mit Reitern, Verlauf und Gründen.');
 
 // ---------------------------------------------------------------- Still sending: nothing to say yet
-sql(`UPDATE campaigns SET status = 'sending', finished_at = NULL WHERE id = ${id}`);
+// Deliveries first: a "sending" campaign with nothing pending is closed by the send worker at once.
 sql(`UPDATE deliveries SET status = 'pending', sent_at = NULL, next_attempt_at = NOW(3) + INTERVAL 1 DAY WHERE campaign_id = ${id}`);
+sql(`UPDATE campaigns SET status = 'sending', finished_at = NULL WHERE id = ${id}`);
 await open(paula.page, `/campaigns/${id}`);
 assert.match(await text(paula.page), /Noch keine Zahlen\. Der Versand hat gerade erst begonnen\./);
 await paula.page.getByRole('button', { name: 'Aktualisieren' }).waitFor();
