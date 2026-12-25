@@ -368,8 +368,8 @@ await blockSettings.getByRole('button', { name: 'PDF aus „Medien“ wählen' }
 assert.equal(await picker.getByRole('listitem').count(), 1, 'only PDFs to choose from');
 await shoot('pdf-picker');
 await picker.getByRole('button', { name: /flyer-sommerfest\.pdf/ }).click();
-const address = await blockSettings.getByLabel('Link', { exact: true }).inputValue();
-assert.match(address, /\/media\/[\w-]+\/flyer-sommerfest\.pdf$/);
+const pdfAddress = await blockSettings.getByLabel('Link', { exact: true }).inputValue();
+assert.match(pdfAddress, /\/media\/[\w-]+\/flyer-sommerfest\.pdf$/);
 await blockSettings.getByText('Verlinkt ist „flyer-sommerfest.pdf“', { exact: false }).waitFor();
 await shoot('pdf-button-block', { target: blockSettings });
 await mailBlocks.nth(1).click();
@@ -377,7 +377,7 @@ const field = blockSettings.getByLabel('Text', { exact: true });
 await field.evaluate((e) => e.setSelectionRange(e.value.indexOf('im Flyer'), e.value.indexOf('im Flyer') + 8));
 await blockSettings.getByRole('button', { name: 'PDF verlinken' }).click();
 await picker.getByRole('button', { name: /flyer-sommerfest\.pdf/ }).click();
-assert.equal(await field.inputValue(), `Alle Infos stehen [im Flyer](${address}).`);
+assert.equal(await field.inputValue(), `Alle Infos stehen [im Flyer](${pdfAddress}).`);
 await shoot('pdf-text-block', { target: blockSettings });
 // The image block offers no PDF.
 await p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
@@ -392,7 +392,7 @@ const mail = await (async () => {
   throw new Error('test mail not found');
 })();
 assert.equal(mail.Attachments.length + mail.Inline.length, 0, 'never attached');
-assert.equal(mail.HTML.split(`href="${address}"`).length - 1, 2, mail.HTML);
+assert.equal(mail.HTML.split(`href="${pdfAddress}"`).length - 1, 2, mail.HTML);
 const inbox = await context.newPage();
 await inbox.goto(`${MAILPIT_API}/view/${mail.ID}.html`);
 await inbox.getByRole('link', { name: 'Flyer ansehen' }).waitFor();
