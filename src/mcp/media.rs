@@ -107,7 +107,7 @@ fn refusal(r: Refusal, tool: &str) -> String {
         }
         Refusal::Invalid(t) => t,
         Refusal::Confirm(uses) if tool == "media_delete" => format!(
-            "Diese Datei wird verwendet in: {}. Nach dem Löschen fehlt es dort. Frag die Person und ruf \
+            "Diese Datei wird verwendet in: {}. Nach dem Löschen fehlt sie dort. Frag die Person und ruf \
              media_delete dann mit confirm: true auf.",
             uses.names(false)
         ),

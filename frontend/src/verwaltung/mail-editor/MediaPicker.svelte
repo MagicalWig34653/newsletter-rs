@@ -53,7 +53,7 @@
               {:else}
                 <img src={m.preview} alt="" class="aspect-[4/3] w-full rounded bg-muted object-contain" loading="lazy" />
               {/if}
-              <span class="truncate text-sm font-medium" title={m.filename}>{m.filename}</span>
+              <span class="text-sm font-medium [overflow-wrap:anywhere]">{m.filename}</span>
               <span class="text-xs text-muted-foreground">{pdf ? 'PDF' : `${m.width} × ${m.height}`} · {size(m.bytes)}</span>
               {#if !pdf && !m.alt_text.trim()}<span class="text-xs font-medium text-destructive">Beschreibung fehlt</span>{/if}
             </button>

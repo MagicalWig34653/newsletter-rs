@@ -440,7 +440,7 @@ let releasePicker;
 const heldPicker = new Promise((done) => (releasePicker = done));
 await p.route('**/admin/api/media', async (r) => { await heldPicker; await r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }); });
 await blockSettings.getByRole('button', { name: 'PDF aus „Medien“ wählen' }).click();
-await picker.getByText('PDFs werden geladen …').waitFor({ state: 'attached' });
+await picker.getByTestId('platzhalter').waitFor();
 await shoot('pdf-picker-loading');
 releasePicker();
 await picker.getByRole('button', { name: 'Erneut versuchen' }).waitFor();

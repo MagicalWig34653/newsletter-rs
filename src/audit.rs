@@ -368,14 +368,14 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Settings,
         "Willkommens-Mail geschaltet",
     ),
-    ("media.upload", Area::Drafts, "Bild hochgeladen"),
-    ("media.replace", Area::Drafts, "Bild ersetzt"),
+    ("media.upload", Area::Drafts, "Datei hochgeladen"),
+    ("media.replace", Area::Drafts, "Datei ersetzt"),
     (
         "media.restore",
         Area::Drafts,
         "Frühere Fassung zurückgeholt",
     ),
-    ("media.delete", Area::Drafts, "Bild gelöscht"),
+    ("media.delete", Area::Drafts, "Datei gelöscht"),
     ("media.alt_text", Area::Drafts, "Bildbeschreibung geändert"),
     ("customer.archive", Area::Settings, "Newsletter stillgelegt"),
     (

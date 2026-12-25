@@ -32,8 +32,9 @@ pub const PREVIOUS_DAYS: i64 = 30;
 
 const HEIC: &str = "Dieses Foto ist im Format HEIC (iPhone). Bitte als JPEG speichern, oder am iPhone unter \
     Einstellungen → Kamera → Formate „Maximale Kompatibilität“ wählen.";
-const NOT_AN_IMAGE: &str =
-    "Diese Datei geht nicht. Möglich sind Bilder (JPEG, PNG, GIF oder WebP) und PDF.";
+const NOT_AN_IMAGE: &str = "Diese Datei geht nicht: Ihr Inhalt ist weder ein PDF noch ein Bild (JPEG, PNG, GIF oder WebP). \
+     Vielleicht ist sie beschädigt oder nur umbenannt. Speichern Sie sie neu als PDF oder Bild und laden Sie sie noch \
+     einmal hoch.";
 const KIND_CHANGE: &str = "Ein PDF lässt sich nur durch ein PDF ersetzen, ein Bild nur durch ein Bild. Laden Sie die \
     Datei als neues Medium hoch.";
 

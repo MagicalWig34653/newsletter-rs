@@ -90,7 +90,7 @@
       show(r.daten);
       notice = {
         art: 'ok',
-        text: `Ersetzt. Der Link ist gleich geblieben.${usedDrafts(r.daten) ? ' Schicken Sie für Entwürfe mit diesem ${noun(r.daten)} die Test-Mail neu.' : ''}`,
+        text: `Ersetzt. Der Link ist gleich geblieben.${usedDrafts(r.daten) ? ` Schicken Sie für Entwürfe mit diesem ${noun(r.daten)} die Test-Mail neu.` : ''}`,
         where: 'file',
       };
     } else if (r.daten.confirm_needed) {
@@ -321,7 +321,7 @@
         {#if question === 'replace'}
           {medium && isPdf(medium) ? 'Das PDF ist in verschickten Mails verlinkt. Auch dort führt der Link dann zur neuen Datei, manchmal erst am nächsten Tag.' : 'Das Bild steckt in verschickten Mails. Auch dort erscheint dann das neue Bild, in manchen Mail-Programmen erst am nächsten Tag.'}
         {:else if usedIn.length || hidden}
-          Die Datei wird verwendet. Nach dem Löschen fehlt es dort, auch in schon verschickten Mails. Das lässt sich nicht rückgängig machen.
+          Die Datei wird verwendet. Nach dem Löschen fehlt sie dort, auch in schon verschickten Mails. Das lässt sich nicht rückgängig machen.
         {:else}
           Der Link funktioniert dann nicht mehr. Das lässt sich nicht rückgängig machen.
         {/if}
