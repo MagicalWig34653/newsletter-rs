@@ -162,8 +162,11 @@
       {/each}
     </div>
     {#if app.darf('versand.bearbeiten')}
-      <!-- Without a mail server, setting one up is the main action of the page; which it is, is known with the data. -->
-      <Button variant={d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1 {d || fehler ? '' : 'invisible'}" href={href('/drafts/new')}>Neuer Entwurf</Button>
+      <!-- Without a mail server, setting one up is the main action of the page; which it is, is known with the data.
+           A new button then: the one kept unseen until then would fade from one look to the other. -->
+      {#key !!(d || fehler)}
+        <Button variant={d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1 {d || fehler ? '' : 'invisible'}" href={href('/drafts/new')}>Neuer Entwurf</Button>
+      {/key}
     {/if}
   {/snippet}
 </Kopf>
