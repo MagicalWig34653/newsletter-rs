@@ -459,7 +459,7 @@ await images('domains', (device) => `${device === 'desktop' ? 'Links ist „Doma
 // Tablet and phone: the entry in the opened menu.
 for (const [device, viewport] of [['tablet', TABLET], ['phone', PHONE]]) {
   await p.setViewportSize(viewport);
-  await button('Navigation öffnen').click();
+  await button('Menü: Navigation öffnen').click();
   await entryInView(`in the opened menu on the ${device}`);
   await p.waitForTimeout(400);
   if (IMAGES) {
