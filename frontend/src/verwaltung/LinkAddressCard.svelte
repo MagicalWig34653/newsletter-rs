@@ -100,7 +100,7 @@
         <legend class="mb-1 text-sm font-medium">Weg</legend>
         <label class="flex items-start gap-2 text-sm">
           <input type="radio" name="link-mode" value="system" bind:group={mode} onchange={reset} class="mt-1" />
-          <span>Adresse des Newsletter-Systems<span class="block text-xs text-muted-foreground">Wie bisher, ohne Einrichtung: {value.system_url}</span></span>
+          <span>Adresse des Newsletter-Systems<span class="block text-xs text-muted-foreground">Wie bisher, ohne Einrichtung: <span class="laden-wert">{value.system_url}</span></span></span>
         </label>
         <label class="flex items-start gap-2 text-sm">
           <input type="radio" name="link-mode" value="subdomain" bind:group={mode} onchange={reset} class="mt-1" />
