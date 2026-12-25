@@ -38,7 +38,7 @@ const measure = (s) =>
     };
     const boxes = [...main.querySelectorAll('.rounded-xl')].filter(shown);
     boxes.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-    return { head: rect([...main.querySelectorAll('h1')].find(shown)), box: rect(boxes[0]), placeholder: [...main.querySelectorAll('[data-testid="platzhalter"]')].some(shown) };
+    return { head: rect([...main.querySelectorAll('h1')].find(shown)), box: rect(boxes[0]), placeholder: [...main.querySelectorAll('[data-testid="platzhalter"]')].some(shown), broken: /Nicht freigegeben|gibt es nicht|konnte nicht geladen/.test(main.innerText) };
   });
 
 const webkitBrowser = await webkit.launch();
@@ -70,6 +70,8 @@ async function compare(label, paths, tiles) {
         const done = await measure(s);
         const where = `${label} ${engine === browser ? 'chromium' : 'webkit'} ${device} ${path}`;
         if (done.placeholder) jumps.push(`${where}: still loading`);
+        // A mistyped address shows a refusal that trivially does not jump: that is not the page under test.
+        if (done.broken) jumps.push(`${where}: shows an error instead of the page`);
         for (const [name, a, b, keys] of [
           ['heading', loading.head, done.head, ['top', 'left']],
           ['first box', loading.box, done.box, tiles.includes(path) ? ['top', 'left', 'width', 'height'] : ['top', 'left']],
