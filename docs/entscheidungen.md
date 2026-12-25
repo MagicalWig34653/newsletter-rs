@@ -3932,6 +3932,22 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - Damit ist die Zeile „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) überholt: Das Symbol speichert nicht
   mehr sofort, der Hinweis darauf entfällt.
 
+## 2026-12-25 – „Domains & Website“: Adresse in E-Mails und Website-Anbindung ziehen um (Karte 5F17216F)
+
+- **Entscheidung (angenommen von Lino 20.12., Konzept E056A6B6):** Eigener Menüpunkt `/domains-and-website` nach
+  „Mailserver“. In „Einstellungen“ → „Anmeldung“ bleibt nur ein Satz mit Link. Ersetzt „Die Adresse in E-Mails klappt
+  in der Karte ‚Eigene Website und Adresse‘ auf“ (792E646C vom 24.12.).
+- **Entscheidung:** Der Menüpunkt erscheint mit `kunde.verwalten`. Das Konzept nennt auch `mailserver.verwalten`, „jede
+  Karte nur mit ihrem Recht“ und „im Menü nur mit mindestens einer Karte“: Beide jetzigen Karten brauchen
+  `kunde.verwalten`. **Grund:** mit nur `mailserver.verwalten` wäre die Seite leer; das Recht kommt mit den
+  Domain-Karten dazu. Wer nur ansehen darf, sieht die beiden Karten nicht mehr (vorher nur lesend in „Einstellungen“).
+- **Entscheidung:** Die Seite liest über `GET /admin/api/link-address/manage` mit `kunde.verwalten`;
+  `GET /admin/api/link-address` (Seite „Formulare“) bleibt bei `kontakte.lesen`. **Grund:** Das Recht zum Ändern
+  reicht für die Seite, und jede Route hat genau ein Recht (`jede_route_genau_ein_recht`).
+- **Entscheidung:** Der Assistent setzt die Adresse nur noch mit `link_address_set`; `newsletter_settings_save` lehnt
+  `link_mode`, `link_host`, `link_url` mit diesem Hinweis ab. **Grund:** jede Funktion genau einmal (Lino 22.12.), wie
+  in der Oberfläche.
+
 ## 2026-12-25 – Code auf Englisch: Modul für Modul, Schnittstellen zuletzt (Karte 94EAB215)
 
 - **Entscheidung:** Jeder Schritt übersetzt ein Modul (Dateiname, Typen, Funktionen, Kommentare, Tests) ohne

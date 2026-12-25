@@ -352,6 +352,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             english(get(link_address::read).post(link_address::save)),
         )
         .route(
+            "/admin/api/link-address/manage",
+            english(get(link_address::manage)),
+        )
+        .route(
             "/admin/api/link-address/remove",
             english(post(link_address::remove)),
         )
@@ -5392,7 +5396,7 @@ async fn einstellungen_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Res
     {
         return fehler(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "Der Website-Schlüssel lässt sich nicht eintippen. Bitte unter „Adresse in E-Mails“ die Schlüsseldatei erzeugen.",
+            "Der Website-Schlüssel lässt sich nicht eintippen. Bitte unter „Domains & Website“ die Schlüsseldatei erzeugen.",
         );
     }
     let b = match b.validate() {

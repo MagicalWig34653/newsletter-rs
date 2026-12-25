@@ -68,7 +68,7 @@ export type CategoryId = 'branding' | 'signup' | 'sending' | 'contact' | 'assign
 export type Category = { id: CategoryId; title: string; summary: string; /** Only for who manages the installation. */ admin?: boolean };
 export const CATEGORIES: Category[] = [
   { id: 'branding', title: 'Branding', summary: 'Logo, Farbe, Schrift' },
-  { id: 'signup', title: 'Anmeldung', summary: 'Seite, Bestätigung, Website' },
+  { id: 'signup', title: 'Anmeldung', summary: 'Seite, Bestätigung, Thema' },
   { id: 'sending', title: 'Versand', summary: 'Grenzen, Berichte, Tests' },
   { id: 'contact', title: 'Kontakt und Rechtliches', summary: 'Fuß der Mails und Seiten' },
   { id: 'assign', title: 'Zuweisen', summary: 'An anderen Newsletter', admin: true },

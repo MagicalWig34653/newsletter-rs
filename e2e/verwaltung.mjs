@@ -1954,25 +1954,31 @@ await kategorie('Anmeldung');
 await p.getByLabel('Thema').fill('Sommerfesten');
 // The key has one source, the generated key file; no field to type it into.
 assert.equal(await p.getByLabel('Website-Schlüssel').count(), 0, 'Tippfeld für den Website-Schlüssel');
-await p.getByRole('button', { name: 'Adresse in E-Mails ändern' }).click();
+await p.getByLabel('Thema').fill('');
+await nav(p, 'Domains & Website');
+await h1(p, 'Domains & Website');
 await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
 const [keyFile] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Schlüsseldatei erzeugen' }).click()]);
 assert.equal(keyFile.suggestedFilename(), 'newsletter-key.txt');
 const websiteKey = (await readFile(await keyFile.path(), 'utf8')).trim();
 await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
-// What is typed above and not yet saved survives the new key file.
-assert.equal(await p.getByLabel('Thema').inputValue(), 'Sommerfesten', 'Eingabe nach der Schlüsseldatei verloren');
-await p.getByLabel('Thema').fill('');
-// Back to the system address: the card below then has no second button named like the one above.
+// Back to the system address.
 await p.getByRole('radio', { name: /Adresse des Newsletter-Systems/ }).check();
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+await kategorie('Anmeldung');
 // Without Turnstile the page still saves (card FB752439).
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();
 // The Turnstile secret key belongs to each form (page "Formulare"), not to the settings.
 assert.equal(await p.getByLabel('Turnstile-Geheimnis').count(), 0, 'Turnstile-Geheimnis in den Einstellungen');
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
+await nav(p, 'Domains & Website');
 await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
 assert.ok(!(await p.content()).includes(websiteKey), 'Schlüssel sichtbar');
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+await kategorie('Anmeldung');
 const anmeldeseite = await p.getByRole('link', { name: /\/c\/beispielverein\/subscribe$/ }).getAttribute('href');
 
 // The words of the signup page are edited on the page itself, like the other reader pages.

@@ -48,7 +48,7 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 | DB-Passwort (Swarm) | verdeckte Eingabe in `setup.sh`. Legt das Skript den Benutzer selbst an, erzeugt es das Passwort | auf dem Datenbankserver ändern, dann `settings.sh --secret DB_PASSWORD` |
 | DB-Passwörter (Compose) | `setup.sh` erzeugt sie | `deploy/compose/settings.sh --rotate MARIADB_PASSWORD` |
 | Schlüssel der Mailserver-Passwörter | `setup.sh` erzeugt ihn | `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` |
-| Website-Schlüssel | die Verwaltung erzeugt die Schlüsseldatei („Einstellungen“, „Adresse in E-Mails“) | in der Verwaltung |
+| Website-Schlüssel | die Verwaltung erzeugt die Schlüsseldatei („Domains & Website“, „Adresse in E-Mails“) | in der Verwaltung |
 | Turnstile „Secret Key“ | kommt von Cloudflare (Turnstile → Widget) | in der Verwaltung am Formular (Seite „Formulare“) |
 | SMTP-Passwort | kommt vom Mailanbieter | in der Verwaltung unter „Mailserver“ |
 
@@ -131,7 +131,7 @@ docker config rm <STACK>_deployment-lock
 
 ## Adresse in E-Mails (Kunden-Unteradresse)
 
-Je Kunde stellt die Verwaltung unter **Einstellungen → Adresse in E-Mails** ein, über welche Adresse die Links in Mails
+Je Kunde stellt die Verwaltung unter **Domains & Website → Adresse in E-Mails** ein, über welche Adresse die Links in Mails
 an Leser laufen: wie bisher die Adresse des Systems oder eine eigene Unteradresse (`news.…`). Ein Formular kann
 für seinen Bestätigungslink eine eigene Unteradresse haben; Abmeldelinks laufen immer über die Adresse des Kunden.
 
