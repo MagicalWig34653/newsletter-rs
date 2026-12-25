@@ -129,7 +129,7 @@
         {@const src = picture(kind)}
         <ImageField id="admin-{kind}" {title} {src} error={error(kind === 'logo' ? 'Logo' : 'Symbol')}
           hint={`${hint}${chosen[kind] === '' ? ' Wird beim Speichern entfernt.' : src ? '' : ' Ohne eigenes: das des Programms.'}`}
-          onpick={(m) => ((chosen[kind] = m), (message = null))} onremove={() => (asking = kind)} />
+          onpick={(m) => ((chosen[kind] = m), (message = null))} onremove={() => (asking = kind)} flagMissingDescription={false} />
       {/each}
       <p class="m-0 text-xs text-muted-foreground">Beim Speichern entsteht eine eigene Kopie: Sie bleibt, auch wenn das Bild unter „Medien“ gelöscht wird.</p>
       <Feld id="admin-color" titel="Akzentfarbe" hinweis="Leer: Orange, die Farbe des Programms." fehler={error('Farbe')}>

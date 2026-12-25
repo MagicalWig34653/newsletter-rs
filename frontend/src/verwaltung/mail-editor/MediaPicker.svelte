@@ -10,7 +10,12 @@
   import MediaUpload from '../MediaUpload.svelte';
   import { size, type ListedMedium } from '../media';
 
-  let { open = $bindable(false), onpick }: { open: boolean; onpick: (m: ListedMedium) => void } = $props();
+  let { open = $bindable(false), onpick, flagMissingDescription = true }: {
+    open: boolean;
+    onpick: (m: ListedMedium) => void;
+    /** Off where the description plays no part, e.g. the logo of the administration. */
+    flagMissingDescription?: boolean;
+  } = $props();
 
   let list = $state<ListedMedium[] | null>(null);
   let failed = $state<string | null>(null);
@@ -50,7 +55,7 @@
               <img src={m.preview} alt="" class="aspect-[4/3] w-full rounded bg-muted object-contain" loading="lazy" />
               <span class="truncate text-sm font-medium" title={m.filename}>{m.filename}</span>
               <span class="text-xs text-muted-foreground">{m.width} × {m.height} · {size(m.bytes)}</span>
-              {#if !m.alt_text.trim()}<span class="text-xs font-medium text-destructive">Beschreibung fehlt</span>{/if}
+              {#if flagMissingDescription && !m.alt_text.trim()}<span class="text-xs font-medium text-destructive">Beschreibung fehlt</span>{/if}
             </button>
           </li>
         {/each}
