@@ -4,11 +4,17 @@
 // SETTINGS_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark). Only example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, useWideFont, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, ADMIN_LINK, MAILPIT_API, SETTINGS_IMAGES: IMAGES } = process.env;
-assert.ok(BASE && ADMIN_LINK && MAILPIT_API, 'environment incomplete');
+const { BASE, ADMIN_LINK, MAILPIT_API, SETTINGS_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(BASE && ADMIN_LINK && MAILPIT_API && DB_CONTAINER && DB_NAME, 'environment incomplete');
+/** A state no browser can reach here (a checked own domain needs real DNS), written straight into the test database. */
+const sql = (statement) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, '-N', '-B', DB_NAME, '-e', statement])
+    .toString()
+    .trim();
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 const TABLET = { width: 820, height: 1180 };
@@ -59,7 +65,7 @@ async function images(name, check, page = p, shows = null) {
       // Public pages have no theme class to wait for.
       if ((await page.evaluate(() => location.pathname)).startsWith('/admin')) await setScreenshotColorScheme(page, mode);
       else await page.emulateMedia({ colorScheme: mode });
-      await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: true, handy: device === 'phone', caption: `Hier prüfen: ${check}` });
+      await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: true, handy: device === 'phone', caption: `Hier prüfen: ${typeof check === 'function' ? check(device) : check}` });
     }
   }
   await page.emulateMedia({ colorScheme: 'light' });
@@ -368,11 +374,40 @@ await h1('Domains & Website');
 await way(/^Adresse des Newsletter-Systems/).waitFor();
 assert.equal(await menuEntry().getAttribute('aria-current'), 'page', 'menu entry not marked');
 await websiteCard().getByText('Noch kein Schlüssel eingerichtet.').waitFor();
-await images('domains', 'Ein Menüpunkt „Domains & Website“: oben die Adresse in E-Mails, darunter die Anbindung der Website.');
+// The marked entry is on the screen after loading, also where the menu is longer than the window.
+const entryInView = (when) =>
+  p.waitForFunction(() => {
+    const entry = document.querySelector('#leiste nav [aria-current="page"]');
+    if (!entry) return false;
+    const e = entry.getBoundingClientRect();
+    const n = entry.closest('nav').getBoundingClientRect();
+    return e.height > 0 && e.top >= n.top - 1 && e.bottom <= n.bottom + 1;
+  }, null, { timeout: 5000 }).catch(() => assert.fail(`marked menu entry not on the screen ${when}`));
+await p.reload();
+await way(/^Adresse des Newsletter-Systems/).waitFor();
+await entryInView('at 1280x800');
+await images('domains', (device) => `${device === 'desktop' ? 'Links ist „Domains & Website“ markiert. ' : ''}Oben die Adresse in E-Mails, darunter die Anbindung der Website.`);
+// Tablet and phone: the entry in the opened menu.
+for (const [device, viewport] of [['tablet', TABLET], ['phone', PHONE]]) {
+  await p.setViewportSize(viewport);
+  await button('Navigation öffnen').click();
+  await entryInView(`in the opened menu on the ${device}`);
+  await p.waitForTimeout(400);
+  if (IMAGES) {
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      await foto(p, `${IMAGES}/domains-menu-${device}-${mode}.png`, { handy: device === 'phone', caption: 'Hier prüfen: Im geöffneten Menü steht „Domains & Website“ und ist markiert.' });
+    }
+    await p.emulateMedia({ colorScheme: 'light' });
+  }
+  await p.keyboard.press('Escape');
+}
+await p.setViewportSize(DESKTOP);
 await way(/^Eigene Domain \(DNS\)/).check();
 await addressCard().getByLabel('Eigene Domain', { exact: true }).fill('192.0.2.1');
 await addressCard().getByRole('button', { name: 'Prüfen und speichern' }).click();
 await addressCard().locator('#link-host-fehler').waitFor();
+assert.equal(await addressCard().getByRole('listitem').getByText('192.0.2.1').count(), 0, 'the steps use the refused entry as a domain name');
 await images('domains-error', 'Eine nicht passende Domain: Die Meldung steht am Feld, nichts wird gespeichert.', p, addressCard().locator('#link-host-fehler'));
 await way(/^Über Ihre Website/).check();
 await Promise.all([p.waitForEvent('download'), button('Schlüsseldatei erzeugen').click()]);
@@ -381,6 +416,23 @@ await images('domains-website-way', 'Weg „Über Ihre Website“ mit erzeugtem 
 await websiteCard().getByRole('button', { name: 'Anbindung entfernen' }).click();
 await p.getByTestId('confirm').getByRole('button', { name: 'Anbindung entfernen' }).click();
 await websiteCard().getByText('Noch kein Schlüssel eingerichtet.').waitFor();
+// An own domain in use and an earlier one, which can be removed.
+const newsletter = sql('SELECT id FROM mandanten ORDER BY id LIMIT 1');
+const current = 'news.beispielpraxis.example.test';
+const earlier = 'post.beispielpraxis.example.test';
+sql(`INSERT INTO customer_hosts (host, mandant_id, created_at) VALUES ('${current}', ${newsletter}, NOW()), ('${earlier}', ${newsletter}, NOW())`);
+sql(`UPDATE mandanten SET link_mode = 'subdomain', link_url = 'https://${current}', link_checked_at = NOW() WHERE id = ${newsletter}`);
+await p.reload();
+await addressCard().getByText(`https://${current}`, { exact: true }).waitFor();
+assert.ok(await way(/^Eigene Domain \(DNS\)/).isChecked(), 'own domain not selected');
+const earlierList = addressCard().getByRole('listitem').filter({ hasText: earlier });
+await earlierList.getByRole('button', { name: 'Entfernen' }).waitFor();
+await images('domains-own-domain', 'Eigene Domain ist in Gebrauch („Gilt gerade“), darunter die frühere Adresse mit „Entfernen“.', p, earlierList);
+await earlierList.getByRole('button', { name: 'Entfernen' }).click();
+await addressCard().getByText(`${earlier} ist entfernt.`).waitFor();
+assert.equal(await earlierList.count(), 0, 'removed address still listed');
+sql(`UPDATE mandanten SET link_mode = 'system', link_url = NULL, link_checked_at = NULL WHERE id = ${newsletter}`);
+sql(`DELETE FROM customer_hosts WHERE mandant_id = ${newsletter}`);
 // The search of the settings still finds both, on the page with the link.
 await p.goto(`${BASE}/admin/settings`);
 await p.getByLabel('Einstellung suchen').fill('Adresse in E-Mails');
@@ -401,9 +453,11 @@ await images('domains-loading', '„Domains & Website“ während des Ladens: nu
 open();
 await way(/^Adresse des Newsletter-Systems/).waitFor();
 await p.unroute(linkApi);
-await p.route(linkApi, (route) => route.fulfill({ status: 409, json: { fehler: 'Domains und Website ließen sich nicht laden.' } }));
+// The server's trouble code: the sentence in the picture is the app's own.
+await p.route(linkApi, (route) => route.fulfill({ status: 409, json: { fehler: 'stoerung' } }));
 await p.reload();
 await button('Erneut versuchen').waitFor();
+await p.getByText('Das hat nicht geklappt. Bitte später noch einmal versuchen.').waitFor();
 await images('domains-failure', 'Lässt sich die Seite nicht laden, steht das da, mit „Erneut versuchen“.');
 await p.unroute(linkApi);
 
