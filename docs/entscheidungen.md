@@ -4006,3 +4006,7 @@ Secrets:
   Übersicht. Am Handy steht nach der Test-Mail der Versand-Block mit dem Code über der Mail, ohne feste Leiste.
   **Grund:** Die wahrscheinlichste Aktion ist hervorgehoben; eine feste Leiste mit Code und Zeitwahl verdeckte bis zu
   237 px der Seite.
+- **Entscheidung (nach der Abnahme):** Ohne Recht bleibt sichtbar, was man ansehen darf; nur die Knöpfe fehlen.
+  „Anhalten“ bleibt ein Nebenknopf. Das Verb heißt überall „senden“, „zugestellt“ meint weiter das Ankommen. Am
+  Rechner steht die Spalte mittig (höchstens 880 px). **Grund:** Sichtbarkeit nicht ungefragt beschneiden; die
+  unübliche Aktion nicht hervorheben.

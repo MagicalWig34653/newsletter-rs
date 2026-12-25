@@ -8,10 +8,11 @@ const sizes = { phone: { width: 390, height: 844 }, tablet: { width: 820, height
 const views = {
   overview: ['full', 'empty', 'loading', 'error', 'norights'],
   draft: ['full', 'empty', 'loading', 'error', 'norights', 'readonly'],
-  code: ['full', 'error'],
+  code: ['full', 'later', 'error'],
   drafts: ['full', 'empty', 'loading', 'error', 'norights'],
   new: ['full', 'empty', 'loading', 'error', 'norights'],
   sending: ['full', 'empty', 'loading', 'error', 'norights'],
+  planned: ['full', 'change', 'cancel', 'empty', 'loading', 'error', 'norights'],
   sends: ['full', 'empty', 'loading', 'error', 'norights'],
   report: ['full', 'empty', 'loading', 'error', 'norights'],
 };
