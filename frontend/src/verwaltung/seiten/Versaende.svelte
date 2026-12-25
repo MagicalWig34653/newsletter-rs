@@ -6,6 +6,7 @@
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import { Skeleton } from '$lib/components/ui/skeleton';
 
   type V = { id: number; betreff: string; status: string; zustand: string; freigegeben: string | null; fertig: string | null; empfaenger?: number; zugestellt?: number; gescheitert?: number; offen?: number; tags: AudienceTag[]; tags_label: string | null; scheduled_at: string | null };
   let liste = $state<V[] | null>(null);
@@ -34,7 +35,24 @@
   {#if fehler}
     <Ladefehler text={fehler} erneut={laden} />
   {:else if !liste}
-    <Laden form="envelopes" />
+    <!-- Laid out like a sent campaign, so its tile has the height of the one that arrives. -->
+    <Laden>
+      <ul class="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
+        {#each { length: 4 }, i (i)}
+          <li class="flex flex-col gap-2 rounded-xl border p-2">
+            <Skeleton class="aspect-[2.1] w-full sm:aspect-[1.55]" />
+            <span class="flex flex-col gap-1 px-2 pb-1">
+              <span class="flex flex-wrap items-center justify-between gap-2">
+                <span class="inline-flex h-6 items-center rounded-sm border px-2 text-xs font-medium whitespace-nowrap"><span class="laden-wert">fertig verschickt</span></span>
+                <span class="text-xs"><span class="laden-wert">Freigegeben {zeit('2026-01-01T10:00:00Z')}</span></span>
+              </span>
+              <span class="text-xs"><span class="laden-wert">Fertig {zeit('2026-01-01T10:00:00Z')}</span></span>
+              <span class="text-sm"><span class="laden-wert">120 Empfänger · 120 zugestellt</span></span>
+            </span>
+          </li>
+        {/each}
+      </ul>
+    </Laden>
   {:else if liste.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       Noch nichts verschickt. Ein Newsletter erscheint hier, sobald er freigegeben ist. Geschrieben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.
