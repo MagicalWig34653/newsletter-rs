@@ -4021,6 +4021,28 @@ Secrets:
 - Abweichung VORLAGE-SECRET[settings_key_previous]: is called `<STACK>_encryption_key_old` here and only exists during a key rotation.
 - Abweichung VORLAGE-SECRET[settings_key]: is called `<STACK>_encryption_key` here.
 
+## 2026-12-22 – Simplifying writing and sending: proposal first, then build (card BB05585F)
+
+- **Decision:** For overview, draft and send there is at first only the count, the table and the draft pictures
+  (`docs/konzept/write-send-simplify.md`). Building starts only after Lino's yes; no function is dropped. **Reason:**
+  the card's order and “picture first, then build” (Lino 22.12.). The proposal is not yet accepted.
+
+## 2026-12-25 – Proposal for writing and sending after the second review (card BB05585F)
+
+- **Decision (proposal only, not built):** With a started draft, „Weiterschreiben“ is the main button of the overview.
+  On the phone, after the test mail, the send block with the code is above the mail, without a fixed bar. **Reason:**
+  the most likely action is highlighted; a fixed bar with code and time choice covered up to 237 px of the page.
+- **Decision (after the acceptance):** Without a right, whatever one may view stays visible; only the buttons are
+  missing. „Anhalten“ stays a secondary button. The verb is „senden“ everywhere, „zugestellt“ still means arrival. On
+  the desktop the column is centred (880 px at most). **Reason:** do not restrict visibility unasked; do not highlight
+  the unusual action.
+
+## 2026-12-25 – Proposal for writing and sending accepted (card BB05585F)
+
+- **Decision:** Lino accepted step 1 (review B16BEA0E, state f34feede). The proposal in
+  `docs/konzept/write-send-simplify.md` is the template for the rebuild; nothing is changed in the app yet.
+  **Reason:** acceptance by Lino; replaces the note “not yet accepted” of 22.12.
+
 ## 2026-12-25 – Assistant: reply when unsubscribing and missing reason (card 31BF1392)
 
 - **Decision:** after unsubscribing, `tag_setzen` replies with a sentence of address, newsletter and consequence; with
