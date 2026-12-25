@@ -1024,6 +1024,10 @@ pub async fn inline_images(
                 .fetch_optional(&mut *conn)
                 .await?;
         let Some((id, mime)) = row else { continue };
+        // Only pictures travel inside a mail; a PDF is never attached.
+        if !mime.starts_with("image/") {
+            continue;
+        }
         // The bytes come from the storage of "Medien", wherever it keeps them.
         if let Some(data) = DatabaseStorage.read(&mut conn, id, Slot::Current).await? {
             out.push(crate::mailer::InlineImage {
@@ -1051,6 +1055,10 @@ impl crate::store::Store {
             let Ok(m) = self.medium(id).await else {
                 continue;
             };
+            // A PDF is linked, never shown or embedded.
+            if m.mime == crate::media::PDF {
+                continue;
+            }
             ctx.images.insert(
                 id,
                 ImageRef {

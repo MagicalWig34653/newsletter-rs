@@ -9,8 +9,9 @@ use serde_json::{Value, json};
 
 pub(super) fn tools() -> Vec<Value> {
     let newsletter = json!({"type": "string", "description": "Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"});
-    let id = json!({"type": "integer", "description": "Nummer des Bildes (aus media_list)"});
-    let link = json!({"type": "string", "description": "Download-Link des Bildes, z. B. des Anhangs im Chat"});
+    let id =
+        json!({"type": "integer", "description": "Nummer des Bildes oder PDFs (aus media_list)"});
+    let link = json!({"type": "string", "description": "Download-Link des Bildes oder PDFs, z. B. des Anhangs im Chat"});
     let alt = json!({"type": "string", "maxLength": MAX_ALT_TEXT, "description": "Ein Satz, was auf dem Bild zu sehen ist; das lesen Menschen, deren Mail-Programm keine Bilder zeigt"});
     let confirm = json!({"type": "boolean", "description": "Erst nach Rückfrage bei der Person, wenn das Werkzeug es verlangt"});
     let tool = |name: &str,
@@ -31,7 +32,7 @@ pub(super) fn tools() -> Vec<Value> {
         tool(
             "media_list",
             "Medien auflisten",
-            "Alle Bilder des Newsletters aus „Medien“ mit Link und Beschreibung, dazu der belegte Speicher.",
+            "Alle Bilder und PDFs des Newsletters aus „Medien“ mit Link und Beschreibung, dazu der belegte Speicher.",
             json!({}),
             json!([]),
             true,
@@ -39,8 +40,8 @@ pub(super) fn tools() -> Vec<Value> {
         ),
         tool(
             "media_get",
-            "Ein Bild ansehen",
-            "Ein Bild mit Link, Beschreibung, früherer Fassung und den Newslettern, die es zeigen.",
+            "Ein Medium ansehen",
+            "Ein Bild oder PDF mit Link, Beschreibung, früherer Fassung und den Newslettern, die es zeigen oder verlinken.",
             json!({"id": id}),
             json!(["id"]),
             true,
@@ -48,10 +49,11 @@ pub(super) fn tools() -> Vec<Value> {
         ),
         tool(
             "media_upload",
-            "Bild in „Medien“ ablegen",
-            "Lädt ein Bild über seinen Download-Link (z. B. ein Foto aus dem Chat), dreht und verkleinert es, \
-             entfernt Aufnahmeort und Gerätedaten und liefert den festen Link und ein fertiges <img> (html) für \
-             entwurf_speichern. Verschickt nichts.",
+            "Bild oder PDF in „Medien“ ablegen",
+            "Lädt ein Bild oder PDF über seinen Download-Link (z. B. aus dem Chat) und liefert den festen Link und \
+             fertiges html für entwurf_speichern. Bilder werden gedreht und verkleinert, Aufnahmeort und Gerätedaten \
+             entfernt. PDFs (höchstens 15 MB) bleiben unverändert und werden in Mails nur verlinkt, nie angehängt. \
+             Verschickt nichts.",
             json!({"link": link, "alt_text": alt}),
             json!(["link"]),
             false,
@@ -68,8 +70,9 @@ pub(super) fn tools() -> Vec<Value> {
         ),
         tool(
             "media_replace",
-            "Bild ersetzen",
-            "Legt eine neue Datei unter denselben Link. Steckt das Bild in einer verschickten Mail, ist confirm \
+            "Datei ersetzen",
+            "Legt eine neue Datei unter denselben Link (Bild für Bild, PDF für PDF). Steckt sie in einer verschickten \
+             Mail, ist confirm \
              nötig, denn dort erscheint dann die neue Datei. Die bisherige Fassung bleibt 30 Tage.",
             json!({"id": id, "link": link, "confirm": confirm}),
             json!(["id", "link"]),
@@ -87,8 +90,8 @@ pub(super) fn tools() -> Vec<Value> {
         ),
         tool(
             "media_delete",
-            "Bild löschen",
-            "Löscht ein Bild samt Link. Zeigt ein Newsletter es, ist confirm nötig, denn dort fehlt es dann.",
+            "Medium löschen",
+            "Löscht ein Bild oder PDF samt Link. Zeigt oder verlinkt ein Newsletter es, ist confirm nötig, denn dort fehlt es dann.",
             json!({"id": id, "confirm": confirm}),
             json!(["id"]),
             false,
@@ -100,16 +103,16 @@ pub(super) fn tools() -> Vec<Value> {
 fn refusal(r: Refusal, tool: &str) -> String {
     match r {
         Refusal::NotFound => {
-            "Dieses Bild gibt es nicht (mehr). media_list zeigt die vorhandenen.".into()
+            "Diese Datei gibt es nicht (mehr). media_list zeigt die vorhandenen.".into()
         }
         Refusal::Invalid(t) => t,
         Refusal::Confirm(uses) if tool == "media_delete" => format!(
-            "Dieses Bild wird verwendet in: {}. Nach dem Löschen fehlt es dort. Frag die Person und ruf \
+            "Diese Datei wird verwendet in: {}. Nach dem Löschen fehlt es dort. Frag die Person und ruf \
              media_delete dann mit confirm: true auf.",
             uses.names(false)
         ),
         Refusal::Confirm(uses) => format!(
-            "Dieses Bild steckt in verschickten Mails: {}. Die neue Datei erscheint auch dort. Frag die Person \
+            "Diese Datei steckt in verschickten Mails: {}. Die neue Datei erscheint auch dort. Frag die Person \
              und ruf {tool} dann mit confirm: true auf.",
             uses.names(true)
         ),
@@ -119,18 +122,19 @@ fn refusal(r: Refusal, tool: &str) -> String {
 }
 
 fn line(m: &Value) -> String {
+    let name = m["filename"].as_str().unwrap_or_default();
+    let kb = (m["bytes"].as_u64().unwrap_or_default()).div_ceil(1000);
+    let link = m["link"].as_str().unwrap_or_default();
+    if m["mime"] == crate::media::PDF {
+        return format!("{}: {name} (PDF, {kb} KB), {link}", m["id"]);
+    }
     let description = match m["alt_text"].as_str().unwrap_or_default() {
         "" => "Beschreibung fehlt".to_string(),
         t => format!("„{t}“"),
     };
     format!(
-        "{}: {} ({} × {}, {} KB), {description}, {}",
-        m["id"],
-        m["filename"].as_str().unwrap_or_default(),
-        m["width"],
-        m["height"],
-        (m["bytes"].as_u64().unwrap_or_default()).div_ceil(1000),
-        m["link"].as_str().unwrap_or_default()
+        "{}: {name} ({} × {}, {kb} KB), {description}, {link}",
+        m["id"], m["width"], m["height"],
     )
 }
 
@@ -146,8 +150,11 @@ impl Server {
             .basis(&self.settings.public_url);
         let mut v = m.describe(&self.settings.public_url, &basis);
         let url = crate::media::link(&self.settings.public_url, &m.token, &m.filename);
-        v["html"] = json!(crate::media::html(&url, &m.alt_text, m.width, m.height));
-        v["url"] = json!(url);
+        v["html"] = json!(if m.mime == crate::media::PDF {
+            format!("<a href=\"{url}\">{}</a>", m.filename)
+        } else {
+            crate::media::html(&url, &m.alt_text, m.width, m.height)
+        });
         v.as_object_mut().map(|o| o.remove("preview"));
         Ok(v)
     }
@@ -176,9 +183,19 @@ impl Server {
         user: Option<u64>,
     ) -> Result<Medium, String> {
         let (name, data) = self.downloaded(a).await?;
+        self.store_file(&name, data, description, user).await
+    }
+
+    async fn store_file(
+        &self,
+        name: &str,
+        data: Vec<u8>,
+        description: &str,
+        user: Option<u64>,
+    ) -> Result<Medium, String> {
         let m = self
             .store
-            .add_medium(&name, data, description, Utc::now())
+            .add_medium(name, data, description, Utc::now())
             .await
             .map_err(|r| refusal(r, "media_upload"))?;
         self.protokoll(user, "media.upload", ("media", m.id), &m.filename)
@@ -190,6 +207,18 @@ impl Server {
         let description = a["alt_text"].as_str().unwrap_or_default();
         let m = self.upload(a, description, user).await?;
         let data = self.medium_data(&m).await?;
+        if m.mime == crate::media::PDF {
+            return Ok((
+                format!(
+                    "PDF abgelegt: {}. Im Newsletter nur verlinken, nie anhängen: die url als Ziel eines Knopfs oder \
+                     eines Links im Textbaustein ([Text](url)) verwenden, mit entwurf_speichern speichern und eine \
+                     neue Test-Mail schicken. url: {}",
+                    line(&data),
+                    data["url"].as_str().unwrap_or_default()
+                ),
+                data,
+            ));
+        }
         let ask = if m.alt_text.is_empty() {
             " Bitte die Person um eine Beschreibung in einem Satz und trag sie mit media_update ein, bevor du das \
              Bild in einen Newsletter setzt."
@@ -222,7 +251,11 @@ impl Server {
                  dem Foto zu sehen ist; das lesen Menschen, deren Mail-Programm keine Bilder zeigt."
             ));
         }
-        let m = self.upload(a, description, user).await?;
+        let (name, file) = self.downloaded(a).await?;
+        if file.starts_with(b"%PDF-") {
+            return Err("Das ist ein PDF, kein Foto. Nimm dafür media_upload.".into());
+        }
+        let m = self.store_file(&name, file, description, user).await?;
         let data = self.medium_data(&m).await?;
         let html = data["html"].as_str().unwrap_or_default();
         Ok((
@@ -253,7 +286,7 @@ impl Server {
         }
         let mut lines: Vec<String> = data.iter().map(line).collect();
         if lines.is_empty() {
-            lines.push("Noch keine Bilder.".into());
+            lines.push("Noch keine Medien.".into());
         }
         lines.push(format!("Belegt: {} KB.", used.div_euclid(1000)));
         Ok((lines.join("\n"), json!({"media": data, "used_bytes": used})))

@@ -815,12 +815,13 @@ pub async fn angaben_setzen_via(
         let Some(id) = id.filter(|v| !v.is_empty()) else {
             continue;
         };
-        let own: Option<u64> =
-            sqlx::query_scalar("SELECT id FROM media WHERE id = ? AND customer_id = ?")
-                .bind(id)
-                .bind(st.mandant())
-                .fetch_optional(st.pool())
-                .await?;
+        let own: Option<u64> = sqlx::query_scalar(
+            "SELECT id FROM media WHERE id = ? AND customer_id = ? AND mime LIKE 'image/%'",
+        )
+        .bind(id)
+        .bind(st.mandant())
+        .fetch_optional(st.pool())
+        .await?;
         if own.is_none() {
             return Err(StoreError::State(format!(
                 "{label}: Dieses Bild gibt es unter „Medien“ nicht."
