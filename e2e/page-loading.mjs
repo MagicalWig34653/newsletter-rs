@@ -350,7 +350,7 @@ const watchParts = (s) =>
         // Preview frames are told apart by their order: their text is the skeleton's and goes with it. Frames of a
         // placeholder are not counted, the real ones are.
         const frame = e.matches('.preview-frame');
-        if (frame && standIn) continue;
+        if (frame && e.closest('[data-testid="platzhalter"]')) continue; // inert is not enough: the page left is inert too
         const name = frame ? 'preview' : (e.getAttribute('aria-label') || e.labels?.[0]?.textContent || e.textContent || e.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim().slice(0, 40);
         const kind = `${e.tagName.toLowerCase()} „${name}“`;
         count[kind] = (count[kind] ?? 0) + 1;
