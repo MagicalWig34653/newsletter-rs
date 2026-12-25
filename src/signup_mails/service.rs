@@ -62,7 +62,7 @@ pub struct Input {
 }
 
 /// The one way from `Input` to what is saved, through `mail_blocks::content`. A page has blocks only.
-fn build(kind: Kind, input: Input, accent: &str) -> Result<Template, Error> {
+async fn build(store: &Store, kind: Kind, input: Input, accent: &str) -> Result<Template, Error> {
     let html = input.html.filter(|h| !h.trim().is_empty());
     let blocks = input.blocks.filter(|b| !b.is_null());
     if kind.is_page() {
@@ -81,7 +81,15 @@ fn build(kind: Kind, input: Input, accent: &str) -> Result<Template, Error> {
             ));
         }
     }
-    let ctx = crate::mail_blocks::Context::new(accent);
+    // Pages show images from "Medien"; mails to readers carry none.
+    let mut ctx = match &blocks {
+        Some(b) if kind.is_page() => {
+            let list = serde_json::from_value::<Vec<Block>>(b.clone()).unwrap_or_default();
+            store.mail_context(&list, "").await?
+        }
+        _ => crate::mail_blocks::Context::new(accent),
+    };
+    ctx.allow_form = kind == Kind::PageSignup;
     let c = crate::mail_blocks::content(
         blocks.as_ref(),
         &input.text,
@@ -171,20 +179,32 @@ impl Target {
     }
 
     /// The draft (or the current page) as readers would see it, with sample values.
-    fn sample_page(&self, t: &Template, public_url: &str) -> Page {
-        let (values, _) = sample(
+    async fn sample_page(&self, store: &Store, t: &Template, public_url: &str) -> Page {
+        let ctx = page_context(store, t, self.customer.farbe()).await;
+        render_page(t, &self.page_values(public_url), &ctx)
+    }
+
+    /// The signup page as readers would see it.
+    async fn sample_signup(&self, store: &Store, t: &Template, public_url: &str) -> SignupForm {
+        let ctx = page_context(store, t, self.customer.farbe()).await;
+        render_signup(t, &self.page_values(public_url), &ctx)
+    }
+
+    fn page_values(&self, public_url: &str) -> Values {
+        // Like `signup_page`: the contact name stands in for a generic sender there.
+        let sender = match self.kind {
+            Kind::PageSignup => sender_name(&self.sender, &self.customer.contact()),
+            _ => self.sender.clone(),
+        };
+        sample(
             &self.customer,
             self.kind,
-            &self.sender,
+            &sender,
             &self.newsletter,
             &self.topic,
             public_url,
-        );
-        render_page(
-            t,
-            &values,
-            &crate::mail_blocks::Context::new(self.customer.farbe()),
         )
+        .0
     }
 
     /// The draft (or the current mail) filled with sample values, as the test mail shows it.
@@ -232,7 +252,7 @@ impl Target {
         })
     }
 
-    fn detail(&self, public_url: &str) -> Value {
+    async fn detail(&self, store: &Store, public_url: &str) -> Value {
         let mut v = self.summary(public_url);
         let preview = self.sample_mail(public_url, "");
         let row = self.row.as_ref();
@@ -265,8 +285,8 @@ impl Target {
         }
         v["missing_legal"] = json!(missing);
         if self.kind.is_page() {
-            let page =
-                self.sample_page(&self.draft().unwrap_or_else(|| self.current()), public_url);
+            let shown = self.draft().unwrap_or_else(|| self.current());
+            let page = self.sample_page(store, &shown, public_url).await;
             v["preview"] = json!({"subject": page.title, "text": preview.body, "html": null});
         }
         v
@@ -323,7 +343,10 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<Vec<Value>, Error> {
 
 /// One mail with current version, draft, default, placeholders, fixed parts and preview.
 pub async fn read(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Value, Error> {
-    Ok(target(ctx, newsletter, kind).await?.detail(ctx.public_url))
+    Ok(target(ctx, newsletter, kind)
+        .await?
+        .detail(ctx.store, ctx.public_url)
+        .await)
 }
 
 /// Unsaved text with sample values and the fixed footer, for the preview while typing; saves nothing. Also returns
@@ -335,7 +358,7 @@ pub async fn preview(
     input: Input,
 ) -> Result<(Mail, Option<String>), Error> {
     let target = target(ctx, newsletter, kind).await?;
-    let t = build(kind, input, target.customer.farbe())?;
+    let t = build(ctx.store, kind, input, target.customer.farbe()).await?;
     let sender = ctx
         .store
         .mailserver_standard(ctx.store.mandant())
@@ -345,6 +368,52 @@ pub async fn preview(
             format!("{} <{}>", ms.absender_name, ms.absender_adresse)
         });
     Ok((target.sample_of(&t, ctx.public_url, ""), sender))
+}
+
+/// Branding tried out before it is saved; `None` keeps what is stored.
+#[derive(Debug, Default)]
+pub struct Look {
+    pub accent: Option<String>,
+    pub font: Option<String>,
+    /// Chosen images; `Some(None)` is "no image".
+    pub logo: Option<Option<u64>>,
+    pub logo_dark: Option<Option<u64>>,
+}
+
+/// What readers get today (published text or default), dressed in `look`: the signup page.
+pub async fn branding_page(
+    ctx: &Ctx<'_>,
+    newsletter: u64,
+    look: Look,
+) -> Result<(Page, PageFrame), Error> {
+    let target = dressed(ctx, newsletter, Kind::PageSignup, look).await?;
+    let t = target.current();
+    Ok(page_of(ctx, &target, &t).await)
+}
+
+/// The confirmation mail dressed in `look`, with sample values.
+pub async fn branding_mail(ctx: &Ctx<'_>, newsletter: u64, look: Look) -> Result<Mail, Error> {
+    let target = dressed(ctx, newsletter, Kind::Confirm, look).await?;
+    Ok(target.sample_of(&target.current(), ctx.public_url, ""))
+}
+
+async fn dressed(ctx: &Ctx<'_>, newsletter: u64, kind: Kind, look: Look) -> Result<Target, Error> {
+    let mut target = target(ctx, newsletter, kind).await?;
+    let c = &mut target.customer;
+    if look.accent.is_some() {
+        c.akzentfarbe = look.accent;
+    }
+    if look.font.is_some() {
+        c.font = look.font;
+    }
+    if let Some(id) = look.logo {
+        c.logo_media_id = id;
+    }
+    if let Some(id) = look.logo_dark {
+        c.logo_dark_media_id = id;
+    }
+    target.logo = ctx.store.newsletter_logo(&target.customer).await;
+    Ok(target)
 }
 
 /// Unsaved page with sample values, for the preview in the reader frame; saves nothing.
@@ -358,23 +427,35 @@ pub async fn page_preview(
     if !kind.is_page() {
         return Err(Error::NotFound);
     }
-    let t = build(kind, input, target.customer.farbe())?;
+    let t = build(ctx.store, kind, input, target.customer.farbe()).await?;
     validate(kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
+    Ok(page_of(ctx, &target, &t).await)
+}
+
+async fn page_of(ctx: &Ctx<'_>, target: &Target, t: &Template) -> (Page, PageFrame) {
+    let signup = match target.kind {
+        Kind::PageSignup => Some(target.sample_signup(ctx.store, t, ctx.public_url).await),
+        _ => None,
+    };
     let frame = PageFrame {
         sender: target.sender.clone(),
         legal: reader_legal_links(&crate::mailer::Legal::of(&target.customer)),
         customer: target.customer.kennung.clone(),
         contact: target.customer.contact(),
         logo: ctx.store.newsletter_page_logo(&target.customer).await,
+        signup,
     };
-    Ok((target.sample_page(&t, ctx.public_url), frame))
+    (
+        target.sample_page(ctx.store, t, ctx.public_url).await,
+        frame,
+    )
 }
 
-/// Privacy policy and imprint in the order the reader page shows them (mails list the imprint first).
+/// Imprint and privacy policy, in the same order on reader pages and in mails.
 fn reader_legal_links(legal: &crate::mailer::Legal) -> Vec<(String, String)> {
     [
-        ("Datenschutz", &legal.privacy),
         ("Impressum", &legal.imprint),
+        ("Datenschutz", &legal.privacy),
     ]
     .into_iter()
     .filter_map(|(l, u)| u.as_ref().map(|u| (l.to_string(), u.clone())))
@@ -390,6 +471,8 @@ pub struct PageFrame {
     pub customer: Option<String>,
     pub contact: Contact,
     pub logo: Option<PageLogo>,
+    /// Words and blocks of the signup page; only for that page.
+    pub signup: Option<SignupForm>,
 }
 
 /// Saves a change as draft after checking the fixed parts. With `revision` (what the editor loaded) a newer
@@ -419,7 +502,7 @@ pub async fn save(
             if kind.is_page() { "Seite" } else { "Mail" }
         )));
     }
-    let t = build(kind, input, target.customer.farbe())?;
+    let t = build(ctx.store, kind, input, target.customer.farbe()).await?;
     validate(kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
     ctx.store
         .signup_mail_save(newsletter, kind, &t, by, now)
@@ -443,9 +526,8 @@ pub async fn test(
         if t.draft().is_some() {
             ctx.store.signup_mail_tested(newsletter, kind, now).await?;
         }
-        let title = t
-            .sample_page(&t.draft().unwrap_or_else(|| t.current()), ctx.public_url)
-            .title;
+        let shown = t.draft().unwrap_or_else(|| t.current());
+        let title = t.sample_page(ctx.store, &shown, ctx.public_url).await.title;
         return Ok((read(ctx, newsletter, kind).await?, title));
     }
     let Some(ms) = ctx.store.mailserver_standard(ctx.store.mandant()).await? else {
@@ -535,7 +617,7 @@ mod tests {
             .into_iter()
             .map(|(l, _)| l)
             .collect();
-        assert_eq!(names, ["Datenschutz", "Impressum"]);
+        assert_eq!(names, ["Impressum", "Datenschutz"]);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Mail servers for the assistant: the same steps as on the page „Mailserver“, with the same rights. Passwords are
-//! only ever entered in the administration and never appear in an answer. Every server belongs to the installation,
-//! one is the default of all, a newsletter may be assigned another one (card 9BF35111).
+//! only ever entered in the administration and never appear in an answer. Every server belongs to the installation;
+//! which one a newsletter sends over follows from its sender (card CE415332, `senders`).
 
 use super::{Ergebnis, Server};
 use crate::mailserver::{Eingabe, MANDANT, Mailserver, tls_text};
@@ -25,23 +25,11 @@ pub(super) fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "mail_server_check",
-            "title": "Check a mail server and its DNS entries",
+            "title": "Check the connection to a mail server",
             "description": "Connects to the server step by step (address, port, encryption, login, sender) without \
-                            sending a message, and looks up SPF, DKIM, DMARC and MX of the sender domain. Says what \
-                            is missing and what to enter.",
-            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter, "id": id, "name": name,
-                "dkim_selector": {"type": "string", "description": "DKIM selector named by the mail provider"}}},
+                            sending a message. The DNS entries of a sender's domain: sender_dns.",
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter, "id": id, "name": name}},
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
-        }),
-        json!({
-            "name": "mail_server_assign",
-            "title": "Choose the mail server of a newsletter",
-            "description": "The newsletter's campaigns and automatic mails go over this server. With default: true it \
-                            follows the default of all again. Open drafts move along and need a new test mail. Only \
-                            on explicit request.",
-            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter, "id": id, "name": name,
-                "default": {"type": "boolean", "description": "Follow the default of all"}}},
-            "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
         }),
         json!({
             "name": "mail_server_test",
@@ -49,14 +37,6 @@ pub(super) fn tools() -> Vec<Value> {
             "description": "Sends one test mail over this server to your own address.",
             "inputSchema": {"type": "object", "properties": {"newsletter": newsletter, "id": id, "name": name}},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": true}
-        }),
-        json!({
-            "name": "mail_server_default",
-            "title": "Choose the default mail server of all",
-            "description": "Only for people who manage all newsletters. Every newsletter without its own assignment \
-                            sends over this server from now on. Only on explicit request.",
-            "inputSchema": {"type": "object", "properties": {"id": id, "name": name}},
-            "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
         }),
         json!({
             "name": "mail_server_save",
@@ -70,8 +50,9 @@ pub(super) fn tools() -> Vec<Value> {
                 "host": {"type": "string"}, "port": {"type": "integer"},
                 "tls": {"type": "string", "enum": ["required", "wrapper", "none"]},
                 "user": {"type": "string", "description": "Account name at the mail provider"},
-                "sender_name": {"type": "string"}, "sender_address": {"type": "string"},
-                "reply_to": {"type": "string"},
+                "sender_name": {"type": "string", "description": "Only when creating: name of the first sender"},
+                "sender_address": {"type": "string", "description": "Only when creating: address of the first sender"},
+                "reply_to": {"type": "string", "description": "Only when creating: reply-to of the first sender"},
                 "per_minute": {"type": "integer"}, "per_hour": {"type": "integer"}, "per_day": {"type": "integer"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
@@ -191,6 +172,16 @@ impl Server {
                 ] {
                     v[key] = value;
                 }
+                // Set up in the administration only, because it needs the mailbox password.
+                let bounces = crate::bounces::settings(&self.store, m.id)
+                    .await
+                    .map_err(message)?;
+                text.push_str(match &bounces {
+                    None => "; Rückläufer werden nicht abgeholt (Einrichtung in der Verwaltung)",
+                    Some(b) if b.error.is_some() => "; Abholen der Rückläufer gestört",
+                    Some(_) => "; Rückläufer werden abgeholt",
+                });
+                v["bounces"] = json!(bounces);
             }
             lines.push(text);
             data.push(v);
@@ -222,7 +213,7 @@ impl Server {
             .map_err(message)
     }
 
-    async fn test_address(&self, user: Option<u64>) -> Result<String, String> {
+    pub(super) async fn test_address(&self, user: Option<u64>) -> Result<String, String> {
         Ok(match user {
             Some(u) => {
                 crate::benutzer::benutzer(&self.store, u)
@@ -247,48 +238,10 @@ impl Server {
         pick(list, a)
     }
 
-    pub(super) async fn mail_server_assign(&self, a: &Value, user: Option<u64>) -> Ergebnis {
-        let chosen = if a["default"].as_bool() == Some(true) {
-            None
-        } else {
-            Some(self.visible_server(a).await?)
-        };
-        let customer = self.store.mandant();
-        let now = self
-            .store
-            .assign_mail_server(customer, chosen.as_ref().map(|m| m.id))
-            .await
-            .map_err(message)?
-            .ok_or("Es ist noch kein Mailserver eingerichtet.")?;
-        self.record(user, customer, "mailserver.assign", now.id)
-            .await;
-        Ok((
-            format!(
-                "Dieser Newsletter verschickt jetzt über „{}“{}. Offene Entwürfe brauchen eine neue Test-Mail.",
-                now.bezeichnung,
-                if chosen.is_none() {
-                    " (Standard für alle)"
-                } else {
-                    ""
-                }
-            ),
-            json!({"id": now.id, "follows_default": chosen.is_none() || now.default_for_all}),
-        ))
-    }
-
     pub(super) async fn mail_server_check(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         let operator = self.only_superadmin(user).await.is_ok();
         let m = self.visible_server(a).await?;
-        let selector =
-            crate::mail_check::selector(a["dkim_selector"].as_str().unwrap_or_default())?;
-        let report = crate::mail_check::check(
-            &m,
-            &self.key,
-            &self.installation,
-            operator,
-            selector.as_deref(),
-        )
-        .await;
+        let report = crate::mail_check::check(&m, &self.key, &self.installation, operator).await;
         self.record(user, self.store.mandant(), "mailserver.check", m.id)
             .await;
         Ok((report.text(&m.bezeichnung), json!(report)))
@@ -296,6 +249,9 @@ impl Server {
 
     pub(super) async fn mail_server_test(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         let m = self.visible_server(a).await?;
+        if m.absender_adresse.is_empty() {
+            return Err(crate::mailserver::no_sender(&m.bezeichnung));
+        }
         let to = self.test_address(user).await?;
         crate::mailserver::ziel_pruefen(&m.host, m.port.into(), self.installation.interne_ziele())
             .await
@@ -334,9 +290,23 @@ impl Server {
             tls: word("tls", o.map(|m| tls_text(m.tls)), "required"),
             benutzer: word("user", o.map(|m| m.benutzer.as_str()), ""),
             passwort: None,
-            absender_name: word("sender_name", o.map(|m| m.absender_name.as_str()), ""),
-            absender_adresse: word("sender_address", o.map(|m| m.absender_adresse.as_str()), ""),
-            antwort_an: word("reply_to", o.map(|m| m.antwort_an.as_str()), ""),
+            // Only when creating: the server's first sender in one step; afterwards senders are changed with
+            // sender_save (card CE415332).
+            absender_name: if o.is_none() {
+                word("sender_name", None, "")
+            } else {
+                String::new()
+            },
+            absender_adresse: if o.is_none() {
+                word("sender_address", None, "")
+            } else {
+                String::new()
+            },
+            antwort_an: if o.is_none() {
+                word("reply_to", None, "")
+            } else {
+                String::new()
+            },
             pro_minute: number("per_minute", o.map(|m| m.grenzen.per_minute), 10),
             pro_stunde: number("per_hour", o.map(|m| m.grenzen.per_hour), 60),
             pro_tag: number("per_day", o.map(|m| m.grenzen.per_day), 500),
@@ -409,24 +379,6 @@ impl Server {
         Ok((
             format!("Mailserver „{}“ gespeichert.{hint}", saved.bezeichnung),
             json!({"id": id, "password_missing": saved.passwort_fehlt()}),
-        ))
-    }
-
-    pub(super) async fn mail_server_default(&self, a: &Value, user: Option<u64>) -> Ergebnis {
-        self.only_superadmin(user).await?;
-        let m = self.visible_server(a).await?;
-        self.store
-            .mailserver_zum_standard(m.id)
-            .await
-            .map_err(message)?;
-        self.record(user, MANDANT, "mailserver.standard", m.id)
-            .await;
-        Ok((
-            format!(
-                "„{}“ ist jetzt der Standard für alle Newsletter ohne eigene Zuweisung.",
-                m.bezeichnung
-            ),
-            json!({"id": m.id}),
         ))
     }
 

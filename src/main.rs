@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 #[tokio::main]
 async fn main() {
+    #[cfg(feature = "e2e")]
+    exit_with_parent();
     // Protokoll nach stderr: stdout gehört den Ausgaben der Unterkommandos (z. B. JSON).
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
@@ -28,7 +30,34 @@ fn protokollstufe() -> tracing_subscriber::EnvFilter {
     }
 }
 
+/// Test hook (E2E build only): tests and scripts name their own process here; the program ends when that process is
+/// gone, however it ended, so no test server stays behind.
+#[cfg(feature = "e2e")]
+fn exit_with_parent() {
+    let Some(parent) = std::env::var("NEWSLETTER_EXIT_WITH_PARENT")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+    else {
+        return;
+    };
+    std::thread::spawn(move || {
+        while std::os::unix::process::parent_id() == parent {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        std::process::exit(0);
+    });
+}
+
 type Fehler = Box<dyn std::error::Error>;
+
+/// How often the bounce mailboxes are read; the tests (E2E build only) do not wait five minutes.
+fn bounce_interval() -> std::time::Duration {
+    #[cfg(feature = "e2e")]
+    if let Ok(Ok(ms)) = std::env::var("NEWSLETTER_BOUNCE_POLL_MS").map(|v| v.parse()) {
+        return std::time::Duration::from_millis(ms);
+    }
+    newsletter::bounces::INTERVAL
+}
 
 fn versand_settings(cfg: &Config) -> versand::Settings {
     versand::Settings {
@@ -132,6 +161,7 @@ async fn run() -> Result<(), Fehler> {
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
     installation.dns_server(cfg.dns_server);
     installation.smtp_test_root(cfg.smtp_test_root.clone());
+    installation.claude_api(cfg.claude_api_url.clone(), cfg.claude_timeout_ms);
     if store.schema_aktuell().await? {
         finish_start(&cfg, &store, &installation).await?;
     } else {
@@ -162,6 +192,12 @@ async fn run() -> Result<(), Fehler> {
         mailer.clone(),
         versand_settings(&cfg),
         std::time::Duration::from_millis(cfg.sending.poll_ms),
+    );
+    newsletter::bounces::spawn(
+        store.clone(),
+        installation.clone(),
+        cfg.schluessel.clone(),
+        bounce_interval(),
     );
     let mcp = Arc::new(mcp_server(
         &cfg,
@@ -282,7 +318,9 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
             ))?;
             println!(
                 "{}",
-                store.approve_tested_campaign(id(1)?, code, now).await?
+                store
+                    .approve_tested_campaign(id(1)?, code, now, None)
+                    .await?
             );
         }
         Some("pause") => store.pause_campaign(id(1)?).await?,
@@ -421,6 +459,7 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
     installation.dns_server(cfg.dns_server);
     installation.smtp_test_root(cfg.smtp_test_root.clone());
+    installation.claude_api(cfg.claude_api_url.clone(), cfg.claude_timeout_ms);
     finish_start(cfg, &store, &installation).await?;
     let server = mcp_server(
         cfg,

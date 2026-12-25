@@ -23,6 +23,14 @@ pub(super) fn umfang(z: &Zugriff, assistent: &str, recht: &str) -> Result<Umfang
     }
 }
 
+/// A `tag_setzen` call that does nothing but unsubscribe from the newsletter.
+pub(super) fn unsubscribes(a: &Value) -> bool {
+    a["newsletter_tag"].as_bool() == Some(true)
+        && a["aktiv"].as_bool() == Some(false)
+        && a["reason"].as_str() == Some("unwanted")
+        && a["all"].as_bool() != Some(true)
+}
+
 pub(super) fn fehler(e: StoreError) -> String {
     match e {
         StoreError::NotFound => "Diesen Tag gibt es nicht (siehe tags).".into(),
@@ -76,21 +84,11 @@ impl Server {
         let l = self.store.tags(&u).await.map_err(fehler)?;
         let zeilen: Vec<String> = l
             .iter()
-            .map(|t| {
-                let ohne = if t.bestaetigungsmail {
-                    ""
-                } else {
-                    ", ohne Bestätigungs-Mail"
-                };
-                format!("{} ({}): {}{ohne}", t.name, t.kennung, personen(t.anzahl))
-            })
+            .map(|t| format!("{} ({}): {}", t.name, t.kennung, personen(t.anzahl)))
             .collect();
         let daten: Vec<Value> = l
             .iter()
-            .map(|t| {
-                json!({"id":t.id,"name": t.name, "kennung": t.kennung, "anzahl": t.anzahl,
-                       "bestaetigungsmail": t.bestaetigungsmail})
-            })
+            .map(|t| json!({"id":t.id,"name": t.name, "kennung": t.kennung, "anzahl": t.anzahl}))
             .collect();
         let meldung = if zeilen.is_empty() {
             "Noch keine Tags.".into()
@@ -154,7 +152,13 @@ impl Server {
     }
 
     pub(super) async fn tag_setzen(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
-        let u = umfang(z, "assistent.versenden", "kontakte.aendern")?;
+        // Unsubscribing alone needs only the right to unsubscribe, as in the administration.
+        let right = if unsubscribes(a) {
+            "kontakte.abmelden"
+        } else {
+            "kontakte.aendern"
+        };
+        let u = umfang(z, "assistent.versenden", right)?;
         let aktiv = a["aktiv"]
             .as_bool()
             .ok_or("aktiv (true oder false) fehlt")?;
@@ -270,8 +274,7 @@ impl Server {
                     .into(),
             );
         }
-        let mut e = crate::tags::eingabe(text(a, "name")?).map_err(|(_, t)| t.to_string())?;
-        e.bestaetigungsmail = super::wahrheit(a, "bestaetigungsmail")?;
+        let e = crate::tags::eingabe(text(a, "name")?).map_err(|(_, t)| t.to_string())?;
         let (id, aktion) = match &alt {
             Some(t) => {
                 self.store.tag_aendern(t.id, &e).await.map_err(fehler)?;
@@ -282,23 +285,11 @@ impl Server {
                 "tag.anlegen",
             ),
         };
-        let details = match e.bestaetigungsmail {
-            Some(an) => format!("{}; {}", e.name, crate::newsletter::mail_wort(an)),
-            None => e.name.clone(),
-        };
-        self.protokoll(user, aktion, ("tag", id), &details).await;
+        self.protokoll(user, aktion, ("tag", id), &e.name).await;
         let t = self.store.tag(id).await.map_err(fehler)?;
-        let ohne = if t.bestaetigungsmail {
-            ""
-        } else {
-            " Einträge gelten sofort, ohne Bestätigungs-Mail."
-        };
         Ok((
-            format!(
-                "Tag „{}“ gespeichert. Kennung: {}. Mit ihr trägt die Website Personen ein.{ohne}",
-                t.name, t.kennung
-            ),
-            json!({"name": t.name, "kennung": t.kennung, "bestaetigungsmail": t.bestaetigungsmail}),
+            format!("Tag „{}“ gespeichert. Kennung: {}.", t.name, t.kennung),
+            json!({"name": t.name, "kennung": t.kennung}),
         ))
     }
 
@@ -405,7 +396,11 @@ impl Server {
         let lines: Vec<String> = l
             .iter()
             .map(|w| {
-                let ts = if w.turnstile { ", mit Turnstile" } else { "" };
+                let ts = match w.bot_protection {
+                    crate::ways::BotProtection::None => ", ohne Bot-Schutz",
+                    crate::ways::BotProtection::Torwache => ", mit Torwache",
+                    crate::ways::BotProtection::Turnstile => ", mit Turnstile",
+                };
                 let status = if w.published {
                     "für alle frei"
                 } else {
@@ -420,8 +415,12 @@ impl Server {
                     Some(tag) => format!("setzt Tag „{tag}“"),
                     None => "Newsletter-Anmeldung ohne Tag".into(),
                 };
+                let privacy = match w.privacy_link() {
+                    Some(link) => format!("Datenschutz-Link: {link}"),
+                    None => "ohne Datenschutz-Link (Adresse am Formular oder in den Einstellungen eintragen und den Code neu einsetzen)".into(),
+                };
                 format!(
-                    "{}: {status}, {effect}{ts}, Adresse für Bestätigungen: {address}",
+                    "{}: {status}, {effect}{ts}, Adresse für Bestätigungen: {address}, {privacy}",
                     w.name
                 )
             })
@@ -465,8 +464,14 @@ impl Server {
             integration: serde_json::from_value(a["integration"].clone())
                 .map_err(|_| "Bitte wählen Sie `php` oder `domain`.".to_string())?,
             confirmation_mail: super::wahrheit(a, "confirmation_mail")?,
-            turnstile: super::wahrheit(a, "turnstile")?
-                .unwrap_or(old.as_ref().is_some_and(|w| w.turnstile)),
+            bot_protection: match a.get("bot_protection") {
+                Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| {
+                    "Bitte wählen Sie für `bot_protection` `none`, `torwache` oder `turnstile`."
+                        .to_string()
+                })?),
+                None => None,
+            },
+            turnstile: super::wahrheit(a, "turnstile")?,
             turnstile_site_key: a["turnstile_site_key"]
                 .as_str()
                 .map(String::from)
@@ -475,6 +480,7 @@ impl Server {
                 &self.key,
                 a["turnstile_secret_key"].as_str(),
             ),
+            privacy_url: a["privacy_url"].as_str().map(String::from),
         };
         crate::ways::check(&e).map_err(|(_, t)| t.to_string())?;
         let (id, action) = match &old {
@@ -487,6 +493,7 @@ impl Server {
                 "form.create",
             ),
         };
+        crate::signup_guard::forms_changed(&self.store, &self.settings.public_url).await;
         self.protokoll(user, action, ("form", id), &e.name).await;
         if super::wahrheit(a, "publish")? == Some(true) {
             self.store
@@ -514,9 +521,14 @@ impl Server {
             &w,
             protection.as_deref(),
         );
+        let privacy = if w.privacy_link().is_some() {
+            ""
+        } else {
+            " Der Code ist ohne Datenschutz-Link: Tragen Sie privacy_url am Formular oder in den Einstellungen des Newsletters ein und setzen Sie den Code neu ein."
+        };
         Ok((
             format!(
-                "Formular „{}“ gespeichert. {} {}\n\n{}",
+                "Formular „{}“ gespeichert. {}{privacy} {}\n\n{}",
                 w.name,
                 match &w.tag_name {
                     Some(tag) => format!("Es setzt den Tag „{tag}“."),
@@ -653,7 +665,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
     let aendernd = |weg: bool| json!({"readOnlyHint": false, "destructiveHint": weg, "idempotentHint": true, "openWorldHint": false});
     vec![
         json!({"name": "optin_ways", "title": "Formulare auflisten",
-            "description": "Die Anmeldeformulare für Websites (Opt-in-Wege) mit Tag, Turnstile und dem Code zum Einbauen.",
+            "description": "Die Anmeldeformulare für Websites (Opt-in-Wege) mit Tag, Turnstile, Datenschutz-Link und dem Code zum Einbauen.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": lesend}),
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
@@ -667,9 +679,10 @@ pub(super) fn werkzeuge() -> Vec<Value> {
                 "integration": {"type": "string", "enum": ["domain", "php"], "description": "HTML-Code zum Einfügen (domain) oder PHP-Bibliothek (php). Beim Anlegen wählbar."},
                 "confirmation_mail": {"type": "boolean", "description": "Bestätigungs-Mail für dieses Formular verwenden (Vorgabe an)"},
                 "publish": {"type": "boolean", "description": "true: das Formular gleich für alle freischalten, ohne Test (Vorgabe: bleibt im Test, bis optin_way_publish)"},
-                "turnstile": {"type": "boolean", "description": "Sicherheitsprüfung Cloudflare Turnstile verlangen (Vorgabe aus)"},
-                "turnstile_site_key": {"type": "string", "description": "Site Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Site Key); nötig, wenn turnstile an ist"},
-                "turnstile_secret_key": {"type": "string", "description": "Secret Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Secret Key); gehört zu diesem Formular, wird verschlüsselt gespeichert und nie angezeigt. Leer oder weggelassen = unverändert; nötig, wenn turnstile an ist und noch keiner gespeichert ist"}
+                "bot_protection": {"type": "string", "enum": ["none", "torwache", "turnstile"], "description": "Genau ein Schutz vor Bots für dieses Formular: keiner, die eingebaute Torwache oder Cloudflare Turnstile. Weggelassen = unverändert. Für torwache braucht es die Adresse der Website (signup_protection_save, form_hosts)"},
+                "turnstile_site_key": {"type": "string", "description": "Site Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Site Key); nötig bei bot_protection turnstile"},
+                "turnstile_secret_key": {"type": "string", "description": "Secret Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Secret Key); gehört zu diesem Formular, wird verschlüsselt gespeichert und nie angezeigt. Leer oder weggelassen = unverändert; nötig bei bot_protection turnstile, wenn noch keiner gespeichert ist"},
+                "privacy_url": {"type": "string", "description": "Datenschutz-Adresse dieses Formulars: https://… oder ein Anker auf der Seite des Formulars wie #datenschutz. Leer = Adresse aus den Einstellungen des Newsletters; weggelassen = unverändert. Nach einer Änderung den Code neu auf der Website einsetzen."}
             }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "optin_way_test", "title": "Testadresse fürs Formular zulassen",
@@ -724,12 +737,10 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             }, "required": ["aktiv"]},
             "annotations": aendernd(false)}),
         json!({"name": "tag_speichern", "title": "Tag anlegen oder ändern",
-            "description": "Legt einen Tag an (ohne tag) oder ändert Name und ob eine Bestätigungs-Mail nötig ist; \
-                            der Text ist fest (eigene Texte gibt es nur je Newsletter). \
-                            Die Antwort nennt die Kennung, mit der die Website Personen einträgt; sie bleibt beim Umbenennen gleich.",
+            "description": "Legt einen Tag an (ohne tag) oder ändert den Namen. Ob eine Bestätigungs-Mail nötig ist, legen Newsletter und Formular fest, nie der Tag. \
+                            Personen tragen sich über ein Formular mit diesem Tag ein (optin_way_save).",
             "inputSchema": {"type": "object", "properties": {
-                "tag": tag, "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
-                "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Die Person bestätigt per Klick in einer Mail. false: Einträge über die Website gelten sofort, ohne Mail und ohne Austragen-Link. Nur auf ausdrücklichen Wunsch abschalten"}
+                "tag": tag, "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"}
             }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "tag_loeschen", "title": "Tag löschen",

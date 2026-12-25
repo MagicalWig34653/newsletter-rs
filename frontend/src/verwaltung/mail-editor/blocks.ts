@@ -15,11 +15,13 @@ export type Block =
   /** An image from "Medien" beside a text; the image on the left unless `image_right`. */
   | { type: 'columns'; media: number; embed?: boolean; text: string; image_right?: boolean }
   /** A part of a pasted mail kept as it was; only converting a mail makes one. */
-  | { type: 'html'; html: string };
+  | { type: 'html'; html: string }
+  /** The signup form: only on the signup page, exactly once; it can be moved, not removed. */
+  | { type: 'form'; email_label: string; email_placeholder: string; button_label: string; consent_text: string };
 
 export type BlockType = Block['type'];
 
-export const blockKinds: { type: Exclude<BlockType, 'html'>; label: string; hint: string }[] = [
+export const blockKinds: { type: Exclude<BlockType, 'html' | 'form'>; label: string; hint: string }[] = [
   { type: 'heading', label: 'Überschrift', hint: 'Große Zeile oben oder zwischen Abschnitten' },
   { type: 'text', label: 'Text', hint: 'Absätze mit fett, kursiv, Link und Liste' },
   { type: 'image', label: 'Bild', hint: 'Bild aus „Medien“, über Link oder eingebettet' },
@@ -30,7 +32,8 @@ export const blockKinds: { type: Exclude<BlockType, 'html'>; label: string; hint
   { type: 'spacer', label: 'Abstand', hint: 'Leerer Raum, klein, mittel oder groß' },
 ];
 
-export const blockLabel = (t: BlockType) => (t === 'html' ? 'HTML-Stück' : (blockKinds.find((k) => k.type === t)?.label ?? t));
+export const blockLabel = (t: BlockType) =>
+  t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : (blockKinds.find((k) => k.type === t)?.label ?? t);
 
 export function newBlock(type: BlockType): Block {
   switch (type) {
@@ -42,6 +45,9 @@ export function newBlock(type: BlockType): Block {
       return { type, label: 'Mehr erfahren', url: 'https://', align: 'center' };
     case 'note':
       return { type, text: 'Wichtiger Hinweis' };
+    case 'form':
+      // Not in the palette: the signup page brings it, and it cannot be removed.
+      return { type, email_label: 'Ihre E-Mail-Adresse', email_placeholder: '', button_label: 'Anmelden', consent_text: '' };
     case 'divider':
       return { type };
     case 'spacer':

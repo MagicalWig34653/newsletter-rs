@@ -1,57 +1,27 @@
-// Browser E2E: "Verbindung testen" on the page „Mailserver“ (card 535C313E). The program talks to a fake SMTP server
+// Browser E2E: "Verbindung testen" on the page „Mailserver“ (card 535C313E) and the DNS entries on the page of a
+// sender (card CE415332). The program talks to a fake SMTP server
 // with STARTTLS and login and to a fake DNS server, both in this script. Started by scripts/e2e.sh (own instance with
 // NEWSLETTER_DNS_SERVER and NEWSLETTER_SMTP_TEST_ROOT; sets BASE, ADMIN_LINK, DNS_PORT, SMTP_PORT, SMTP_KEY,
 // SMTP_CERT). With CHECK_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark).
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
-import dgram from 'node:dgram';
 import net from 'node:net';
 import tls from 'node:tls';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten } from '../scripts/browser-hilfen.mjs';
+import { fakeDns, foto, setScreenshotColorScheme, mailJa, passkeyEinrichten } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, ADMIN_LINK, DNS_PORT, SMTP_PORT, SMTP_KEY, SMTP_CERT, CHECK_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && ADMIN_LINK && DNS_PORT && SMTP_PORT && SMTP_KEY && SMTP_CERT, 'environment incomplete');
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 // ---------------------------------------------------------------- Fake DNS
-const TXT = 16;
-const MX = 15;
 // The password the fake mail server accepts; the test changes it like a provider would.
 let accepted = 'geheim-4711';
 const records = {
   'TXT example.test': ['v=spf1 mx include:spf.example.test ~all'],
   'MX example.test': ['10 mx.example.test'],
-  'TXT post._domainkey.example.test': ['v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA'],
 };
-const wireName = (name) => Buffer.concat([...name.split('.').filter(Boolean).map((l) => Buffer.concat([Buffer.from([l.length]), Buffer.from(l)])), Buffer.from([0])]);
-const u16 = (n) => Buffer.from([n >> 8, n & 0xff]);
-const dns = dgram.createSocket('udp4');
-dns.on('message', (q, peer) => {
-  let i = 12;
-  const labels = [];
-  while (q[i] !== 0) {
-    labels.push(q.subarray(i + 1, i + 1 + q[i]).toString().toLowerCase());
-    i += 1 + q[i];
-  }
-  const kind = q.readUInt16BE(i + 1);
-  const name = labels.join('.');
-  const answers = records[`${kind === TXT ? 'TXT' : kind === MX ? 'MX' : ''} ${name}`] ?? [];
-  const exists = Object.keys(records).some((k) => k.endsWith(` ${name}`));
-  const body = answers.map((value) => {
-    let data;
-    if (kind === MX) {
-      const [preference, host] = value.split(' ');
-      data = Buffer.concat([u16(Number(preference)), wireName(host)]);
-    } else {
-      data = Buffer.concat([Buffer.from([value.length]), Buffer.from(value)]);
-    }
-    return Buffer.concat([Buffer.from([0xc0, 0x0c]), u16(kind), Buffer.from([0, 1, 0, 0, 0, 0]), u16(data.length), data]);
-  });
-  const head = Buffer.concat([q.subarray(0, 2), Buffer.from([0x81, exists ? 0x80 : 0x83, 0, 1]), u16(answers.length), Buffer.from([0, 0, 0, 0])]);
-  dns.send(Buffer.concat([head, q.subarray(12, i + 5), ...body]), peer.port, peer.address);
-});
-await new Promise((done) => dns.bind(Number(DNS_PORT), '127.0.0.1', done));
+const dns = await fakeDns(DNS_PORT, records);
 
 // ---------------------------------------------------------------- Fake SMTP with STARTTLS and login
 const commands = [];
@@ -98,7 +68,6 @@ p.on('pageerror', (e) => errors.push(String(e)));
 
 const dialog = p.getByRole('dialog');
 const step = (id) => dialog.getByTestId(`check-step-${id}`);
-const record = (id) => dialog.getByTestId(`check-record-${id}`);
 const button = (scope, name) => scope.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
 const settled = () => dialog.locator('.appear').evaluateAll((all) => Promise.all(all.flatMap((e) => e.getAnimations().map((a) => a.finished))));
 
@@ -106,12 +75,14 @@ const settled = () => dialog.locator('.appear').evaluateAll((all) => Promise.all
 async function images(name, { tall = true } = {}) {
   for (const [device, width, height] of [['desktop', 1280, tall ? 1750 : 800], ['phone', 390, tall ? 2300 : 844]]) {
     await p.setViewportSize({ width, height });
+    // Without a dialog the whole page is the picture (sender page).
+    const opened = (await dialog.count()) > 0;
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
-    assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
+    if (opened) assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await setScreenshotColorScheme(p, mode);
-      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !opened, handy: device === 'phone' });
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });
@@ -127,8 +98,6 @@ await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 const NAME = 'Praxis-Postfach';
 await button(p, 'Ersten Mailserver anlegen').click();
 await dialog.getByLabel('Bezeichnung').fill(NAME);
-await dialog.locator('#ms-absender-name').fill('Beispielpraxis');
-await dialog.locator('#ms-absender-adresse').fill('praxis@example.test');
 await dialog.locator('#ms-host').fill('localhost');
 await dialog.locator('#ms-port').fill(SMTP_PORT);
 await dialog.locator('#ms-tls').selectOption('required');
@@ -136,6 +105,32 @@ await dialog.locator('#ms-benutzer').fill('praxis@example.test');
 await dialog.locator('#ms-passwort').fill('geheim-4711');
 await button(dialog, 'Anlegen').click();
 await dialog.waitFor({ state: 'detached' });
+
+// Without a sender the connection is still fine; the last step points to „Absender“ (acceptance f-ad93cfa7 B1).
+await button(p, `Verbindung testen (${NAME})`).click();
+await step('sender').waitFor({ timeout: 20000 });
+assert.equal(await step('sender').getAttribute('data-status'), 'skipped');
+await step('sender').getByText('Unter „Absender“ einen anlegen', { exact: false }).waitFor();
+await dialog.getByText('Verbindung in Ordnung', { exact: false }).waitFor();
+assert.equal(await dialog.getByText('lehnt', { exact: false }).count(), 0, 'a sender rejection that never happened');
+assert.ok(!commands.some((c) => /^MAIL FROM/i.test(c)), 'nothing to announce without a sender');
+await settled();
+await images('00-check-without-sender');
+await button(dialog, 'Schließen').click();
+await dialog.waitFor({ state: 'detached' });
+
+// The sender that uses this server (the connection check announces its address); the program signs itself.
+await p.goto(`${BASE}/admin/senders`);
+await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
+await button(p, 'Ersten Absender anlegen').click();
+await dialog.locator('#sender-name').fill('Beispielpraxis');
+await dialog.locator('#sender-address').fill('praxis@example.test');
+await dialog.locator('#sender-server').selectOption({ label: NAME });
+await button(dialog, 'Anlegen').click();
+await dialog.waitFor({ state: 'detached' });
+await p.locator('h1').filter({ hasText: 'Beispielpraxis' }).waitFor();
+await p.goto(`${BASE}/admin/mail-servers`);
+await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 
 // Hold the request while observing the loading state, then run the real SMTP and DNS checks.
 let releaseCheck;
@@ -157,65 +152,85 @@ for (const id of ['resolve', 'connect', 'encryption', 'login', 'sender']) {
 const delays = await dialog.locator('[data-testid^="check-step-"]').evaluateAll((all) => all.map((e) => getComputedStyle(e).animationDelay));
 assert.deepEqual(delays, ['0s', '0.09s', '0.18s', '0.27s', '0.36s'], 'steps do not appear one after the other');
 await dialog.getByText('Verbindung in Ordnung', { exact: false }).waitFor();
-// The record does not name the server's address: present, but not shown as fine.
-assert.equal(await record('spf').getAttribute('data-status'), 'unknown');
-// Maybe nothing is to be done: the box only says how to extend the record if needed (N1, acceptance f-57bb28c3).
-await record('spf').getByText('Falls nötig, bei der Domain ergänzen', { exact: true }).waitFor();
-assert.equal(await record('spf').getByText('Bei der Domain eintragen').count(), 0);
-await record('dmarc').getByText('Bei der Domain eintragen', { exact: true }).waitFor();
-assert.equal(await dialog.getByText('<selector>', { exact: false }).count(), 0, 'no placeholder to copy');
-assert.equal(await record('dkim').getByText('Bei der Domain', { exact: false }).count(), 0);
-assert.equal(await record('mx').getAttribute('data-status'), 'ok');
-assert.equal(await record('dkim').getAttribute('data-status'), 'unknown');
-assert.equal(await record('dmarc').getAttribute('data-status'), 'missing');
-await record('dmarc').getByText('_dmarc.example.test', { exact: true }).waitFor();
-await record('dmarc').getByText('v=DMARC1; p=none', { exact: true }).waitFor();
+// The connection check has no DNS part any more: that lives on the page of the sender.
+assert.equal(await dialog.getByTestId('check-record-spf').count(), 0, 'DNS entries in the connection check');
+assert.equal(await dialog.getByText('DKIM-Selector', { exact: false }).count(), 0, 'selector field in the connection check');
 assert.ok(commands.includes('MAIL FROM:<praxis@example.test>'), commands.join('\n'));
 assert.ok(!commands.some((c) => /^(RCPT|DATA)/i.test(c)), 'the check must not send');
 await settled();
-await images('02-check-dns-missing');
+await images('02-check-connection-ok');
+await button(dialog, 'Schließen').click();
+await dialog.waitFor({ state: 'detached' });
+
+// ---------------------------------------------------------------- DNS entries on the page of the sender
+await p.goto(`${BASE}/admin/senders`);
+await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
+await p.getByRole('link', { name: /DNS-Einträge von example\.test/ }).click();
+await p.locator('h1').filter({ hasText: 'Beispielpraxis' }).waitFor();
+const dnsRecord = (id) => p.getByTestId(`dns-record-${id}`);
+await dnsRecord('spf').waitFor({ timeout: 20000 });
+// The program's own key: the name carries the sender's number, the value is the public key.
+const dkimName = await dnsRecord('dkim').locator('code').first().textContent();
+const dkimValue = await dnsRecord('dkim').locator('code').nth(1).textContent();
+assert.match(dkimName, /^nl\d+\._domainkey\.example\.test$/);
+assert.match(dkimValue, /^v=DKIM1; k=rsa; p=/);
+assert.equal(await dnsRecord('dkim').getAttribute('data-status'), 'missing');
+// The record does not name the server's address: present, but not shown as fine.
+assert.equal(await dnsRecord('spf').getAttribute('data-status'), 'unknown');
+assert.equal(await dnsRecord('mx').getAttribute('data-status'), 'ok');
+assert.equal(await dnsRecord('dmarc').getAttribute('data-status'), 'missing');
+await dnsRecord('dmarc').getByText('_dmarc.example.test', { exact: true }).waitFor();
+const dmarcValue = 'v=DMARC1; p=none; rua=mailto:praxis@example.test';
+await dnsRecord('dmarc').getByText(dmarcValue, { exact: true }).waitFor();
+await p.getByTestId('signature-probe').waitFor();
+// The summary says the same as the rows: SPF is "offen" (may still be right), not missing.
+await p.getByTestId('sender-state').filter({ hasText: 'fehlt noch' }).waitFor();
+assert.equal((await p.getByTestId('sender-state').textContent()).replace(/\s+/g, ' ').trim(), 'Bei example.test fehlt noch: DKIM, DMARC. Nicht bestätigt: SPF (kann trotzdem stimmen)');
+await p.getByTestId('dns-howto').waitFor();
+await images('03-sender-dns-missing');
 
 await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(BASE).origin });
-await button(record('dmarc'), 'Wert kopieren: v=DMARC1; p=none').click();
-assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'v=DMARC1; p=none');
+// A short name for screen readers, not the whole value (a DKIM key is ~400 characters).
+await button(dnsRecord('dmarc'), 'Wert kopieren (DMARC)').click();
+assert.equal(await p.evaluate(() => navigator.clipboard.readText()), dmarcValue);
 
 // A record that forbids every server is wrong, not fine.
 records['TXT example.test'] = ['v=spf1 -all'];
-await button(dialog, 'Erneut prüfen').click();
-await dialog.locator('[data-testid="check-record-spf"][data-status="failed"]').waitFor({ timeout: 20000 });
-await record('spf').getByText('erlaubt keinem Server', { exact: false }).waitFor();
+await button(p, 'Erneut prüfen').click();
+await p.locator('[data-testid="dns-record-spf"][data-status="failed"]').waitFor({ timeout: 20000 });
+await dnsRecord('spf').getByText('erlaubt keinem Server', { exact: false }).waitFor();
 // The present record has to be changed, not a second one entered.
-await record('spf').getByText('Bei der Domain ändern', { exact: true }).waitFor();
-await settled();
-await images('02b-check-spf-forbids');
+await dnsRecord('spf').getByText('Den vorhandenen Eintrag durch diesen Wert ersetzen', { exact: false }).waitFor();
+await images('04-sender-spf-forbids');
 records['TXT example.test'] = ['v=spf1 ip4:127.0.0.1 ~all'];
 
-// The selector of the mail provider finds the DKIM key; the missing DMARC entry appears after it was entered.
-records['TXT _dmarc.example.test'] = ['v=DMARC1; p=none'];
-await record('dkim').getByLabel('DKIM-Selector laut Mail-Anbieter').fill('post');
-await button(record('dkim'), 'Mit Selector prüfen').click();
-await dialog.locator('[data-testid="check-record-dkim"][data-status="ok"]').waitFor({ timeout: 20000 });
-assert.equal(await record('spf').getAttribute('data-status'), 'ok');
-assert.equal(await record('dmarc').getAttribute('data-status'), 'ok');
-await dialog.getByText('Alle vier sind in Ordnung.').waitFor();
-await settled();
-await images('03-check-all-good');
-await button(dialog, 'Schließen').click();
-await dialog.waitFor({ state: 'detached' });
+// The entries are made at the domain: the key of the program, then the DMARC entry.
+records[`TXT ${dkimName}`] = [dkimValue];
+records['TXT _dmarc.example.test'] = [dmarcValue];
+await button(p, 'Erneut prüfen').click();
+await p.locator('[data-testid="dns-record-dkim"][data-status="ok"]').waitFor({ timeout: 20000 });
+assert.equal(await dnsRecord('spf').getAttribute('data-status'), 'ok');
+assert.equal(await dnsRecord('dmarc').getAttribute('data-status'), 'ok');
+await p.getByTestId('sender-state').filter({ hasText: 'example.test ist eingerichtet' }).waitFor();
+// Nothing left to enter: the box does not explain how to enter records (acceptance f-ad93cfa7 N1).
+assert.equal(await p.getByTestId('dns-howto').count(), 0, 'how-to text while everything is set up');
+// The key is shown once, not again as "Jetzt bei der Domain".
+assert.equal(await dnsRecord('dkim').getByText(dkimValue, { exact: true }).count(), 1);
+await images('05-sender-all-good');
 
 // The provider no longer accepts the stored password (e.g. the account is locked): the login step fails with advice,
 // the sender is not tried. A wrong password cannot be saved in the form: this server is in use, so saving sends a test
 // mail over the new details first and refuses (covered with Mailpit in e2e/mailservers.mjs).
 accepted = 'gesperrt';
+await p.goto(`${BASE}/admin/mail-servers`);
+await p.locator('h1').filter({ hasText: 'Mailserver' }).first().waitFor();
 await button(p, `Verbindung testen (${NAME})`).click();
 await dialog.locator('[data-testid="check-step-login"][data-status="failed"]').waitFor({ timeout: 20000 });
 assert.equal(await step('sender').getAttribute('data-status'), 'skipped');
 await step('login').getByText('Was kann ich tun?').waitFor();
 await dialog.getByText('Verbindung fehlgeschlagen', { exact: false }).waitFor();
-// The selector entered before is kept.
-assert.equal(await record('dkim').getByLabel('DKIM-Selector laut Mail-Anbieter').inputValue(), 'post');
 await settled();
-await images('04-check-login-refused');
+await images('06-check-login-refused');
 await button(dialog, 'Schließen').click();
 await dialog.waitFor({ state: 'detached' });
 
@@ -226,7 +241,7 @@ await step('sender').waitFor({ timeout: 20000 });
 assert.equal(await step('sender').getAttribute('data-status'), 'ok');
 await dialog.getByText('Verbindung in Ordnung', { exact: false }).waitFor();
 await settled();
-await images('05-check-after-fix');
+await images('07-check-after-fix');
 await button(dialog, 'Schließen').click();
 
 await browser.close();

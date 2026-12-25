@@ -206,11 +206,18 @@ const TESTHAKEN: (&str, &[&str]) = (
     &[
         "NEWSLETTER_SEND_MAX_ATTEMPTS",
         "NEWSLETTER_SEND_POLL_MS",
+        "NEWSLETTER_BOUNCE_POLL_MS",
         "NEWSLETTER_TURNSTILE_VERIFY_URL",
         "NEWSLETTER_MAILSERVER_INTERN",
         "NEWSLETTER_LINK_CHECK_LOCAL",
         "NEWSLETTER_DNS_SERVER",
         "NEWSLETTER_SMTP_TEST_ROOT",
+        "NEWSLETTER_CLAUDE_API_URL",
+        "NEWSLETTER_CLAUDE_TIMEOUT_MS",
+        "NEWSLETTER_IP_LIST_TOR",
+        "NEWSLETTER_IP_LIST_SPAMHAUS_DROP",
+        "NEWSLETTER_IP_LIST_DATACENTER",
+        "NEWSLETTER_EXIT_WITH_PARENT",
     ],
 );
 const BAUWERT: (&str, &[&str]) = (
@@ -228,6 +235,35 @@ fn pruefe_durchgereicht(was: &str, env: &Namen, ausnahmen: Ausnahmen) {
         }
     }
     abgleich(was, &soll, &ist, ausnahmen);
+}
+
+/// The Turnstile keys belong to each form (page "Formulare") and are named as in Cloudflare (card 0093463C): no text
+/// for operators may call it "Turnstile-Geheimnis" or send people to the settings for it.
+#[test]
+fn turnstile_keys_are_named_as_in_cloudflare() {
+    for path in [
+        "README.md",
+        "docs/BETRIEB.md",
+        "docs/deploy-anleitung.md",
+        "deploy/swarm/config-help.tsv",
+        "sdk/php/README.md",
+    ] {
+        let text = lies(path);
+        assert!(
+            !text.contains("Turnstile-Geheimnis"),
+            "{path} still says Turnstile-Geheimnis"
+        );
+    }
+    // The assistant saves the Secret Key with `optin_way_save`: no other tool may say it is possible only in the
+    // administration.
+    assert!(
+        !lies("src/mcp/customers.rs").contains("Geheimnisse (Turnstile"),
+        "newsletter_settings_save still says Turnstile keys are set only in the administration"
+    );
+    assert!(
+        !lies("sdk/php/README.md").contains("das Geheimnis"),
+        "the SDK README calls the Secret Key a second name"
+    );
 }
 
 #[test]
@@ -382,8 +418,8 @@ fn readme_nennt_keine_unbekannte_einstellung() {
         &namen(&lies("README.md"), PRAEFIXE),
         &bekannt,
         &[(
-            "read by update.sh only, not needed before the first start",
-            &["NEWSLETTER_RELEASE_CHANNEL"],
+            "read by the update and backup scripts only, not needed before the first start",
+            &["NEWSLETTER_RELEASE_CHANNEL", "NEWSLETTER_BACKUP_KEEP"],
         )],
     );
 }
@@ -427,6 +463,9 @@ fn stacks_haben_interne_stellschrauben_fest() {
         "NEWSLETTER_LINK_CHECK_LOCAL",
         "NEWSLETTER_DNS_SERVER",
         "NEWSLETTER_SMTP_TEST_ROOT",
+        "NEWSLETTER_CLAUDE_API_URL",
+        "NEWSLETTER_CLAUDE_TIMEOUT_MS",
+        "NEWSLETTER_EXIT_WITH_PARENT",
         "NEWSLETTER_IMAGE",
     ];
     for datei in swarm_dateien().into_iter().chain([COMPOSE.to_string()]) {

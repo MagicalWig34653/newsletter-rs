@@ -27,10 +27,10 @@ const { id: vereinServer } = await post('mail-servers', {
   absender_name: 'Beispielverein', absender_adresse: 'verein@example.test', antwort_an: '',
   pro_minute: 0, pro_stunde: 0, pro_tag: 0, standard: false,
 }, verein);
-await post('mail-servers/assignment', { mailserver: vereinServer }, verein);
+const vereinSender = (await api.get('senders')).senders.find((x) => x.mail_server.id === vereinServer).id;
+await post('senders/assignment', { sender: vereinSender }, verein);
 await post('settings', {
-  akzentfarbe: '#2e7d32', ueberschrift: 'Neues vom Verein', einleitung: 'Termine und Berichte per E-Mail.',
-  knopf: 'Dabei sein', thema: 'Neuigkeiten aus dem Verein', rueckmeldung_an: 'vorstand@example.test',
+  akzentfarbe: '#2e7d32', thema: 'Neuigkeiten aus dem Verein', rueckmeldung_an: 'vorstand@example.test',
   pruefadressen: 'vorstand@example.test', website_schluessel: 'nur-ein-testschluessel-0123456789abcdef', turnstile_secret: 'nur-ein-test',
 }, verein);
 await post('users', { name: 'Vera Vorstand', email: 'vera.vorstand@example.test', roles: ['Verwaltung'] }, verein);
@@ -74,30 +74,30 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await seite('/admin/newsletter', 'Musterwerkstatt');
     await bild('newsletter');
     await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
-    await s.getByRole('dialog').getByLabel('Name').fill('Beispielbäckerei');
+    await s.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Beispielbäckerei');
     await bild('dialog-neuer-kunde');
     await s.keyboard.press('Escape');
-    await s.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
-    await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
+    await s.getByRole('button', { name: 'Beispielverein bearbeiten' }).click();
+    await s.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Beispielverein Nord');
     await bild('dialog-umbenennen');
     await s.keyboard.press('Escape');
     await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
-    await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
+    await s.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Beispielverein');
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
     await s.getByRole('dialog').getByRole('alert').waitFor();
     await bild('fehler-name-vergeben');
     await s.keyboard.press('Escape');
     await seite('/admin/recipients', 'anna.mitglied@example.test');
     await bild('empfaenger-zweiter-kunde');
-    await seite('/admin/settings', 'Anmeldeseite ändern');
+    await seite('/admin/settings', 'Branding');
     await bild('einstellungen');
     await s.getByLabel('Akzentfarbe').fill('gruen');
     await s.getByRole('button', { name: 'Speichern' }).click();
     await s.locator('#farbe-fehler').waitFor();
-    await s.getByRole('heading', { name: 'Anmeldeseite ändern' }).evaluate((e) => e.scrollIntoView());
+    await s.getByRole('heading', { name: 'Branding', exact: true }).evaluate((e) => e.scrollIntoView());
     await s.evaluate(() => window.scrollBy(0, -80));
     await bild('fehler-farbe');
-    await seite('/admin/settings', 'Anmeldeseite ändern');
+    await seite('/admin/settings', 'Branding');
     const anbindung = s.locator('section[aria-labelledby="website"]');
     await anbindung.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await markiere(s, anbindung, 'Website-Schlüssel und Turnstile gelten nur für Beispielverein.');
@@ -152,7 +152,8 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
       await s.screenshot({ path: `${OUT}/${name}-${modus}${endung}.png`, fullPage: name === 'kunde-angelegt' });
     };
     const wechseln = async (name) => {
-      await s.getByRole('button', { name: `Zu ${name} wechseln` }).click();
+      if (await s.getByRole('button', { name: 'Navigation öffnen' }).isVisible()) await s.getByRole('button', { name: 'Navigation öffnen' }).click();
+      await s.getByRole('combobox', { name: 'Newsletter', exact: true }).selectOption({ label: name });
       await s.locator('main').getByText('Auf einen Blick').waitFor();
     };
     await s.goto(`${BASE}/admin/newsletter`);
@@ -161,9 +162,9 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.goto(`${BASE}/admin/newsletter`);
     const neu = NEUE.shift();
     await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
-    await s.getByRole('dialog').getByLabel('Name').fill(neu);
+    await s.getByRole('dialog').getByLabel('Name', { exact: true }).fill(neu);
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
-    await s.getByText(`${neu} ist angelegt und versendet über den Standard-Mailserver.`).waitFor();
+    await s.getByText(`${neu} ist angelegt und versendet mit dem Standard-Absender.`).waitFor();
     await bild('kunde-angelegt');
     await wechseln(neu);
     await bild('kunde-neu-leer');

@@ -4,7 +4,7 @@
 
 use crate::mailer::{Mailer, SendError};
 use crate::store::{Store, StoreError, confirm_ttl, millis, norm_key};
-use crate::versand::{Settings, retry_delay};
+use crate::versand::{RoundClock, Settings, retry_delay};
 use chrono::{DateTime, Duration, Utc};
 
 #[derive(sqlx::FromRow)]
@@ -15,6 +15,40 @@ struct Row {
     tag_id: u64,
     token: String,
     attempts: u32,
+    confirm_base: Option<String>,
+}
+
+/// A public confirmation mail that is queued if it cannot be sent at once.
+pub(crate) struct Later {
+    pub(crate) store: Store,
+    /// The link of the open request.
+    pub(crate) token: String,
+    /// Confirm address of the form the request came from.
+    pub(crate) confirm_base: Option<String>,
+    pub(crate) now: DateTime<Utc>,
+}
+
+impl Later {
+    /// Errors are only logged: the public answer has long been given.
+    pub(crate) async fn queue(self, error: &str) {
+        // nl-frei: Öffentlicher Weg: the request is found by its own link
+        let queued = sqlx::query(
+            "REPLACE INTO confirmation_queue (mandant_id, contact_id, tag_id, newsletter_id, token, confirm_base, \
+               attempts, next_attempt_at, last_error) \
+             SELECT c.mandant_id, a.contact_id, 0, a.newsletter_id, ?, ?, 1, ?, ? FROM abos a \
+             JOIN contacts c ON c.id = a.contact_id WHERE a.confirm_token = ?",
+        )
+        .bind(&self.token)
+        .bind(&self.confirm_base)
+        .bind(millis(self.now + retry_delay(1)))
+        .bind(short(error))
+        .bind(&self.token)
+        .execute(self.store.pool())
+        .await;
+        if let Err(e) = queued {
+            tracing::error!("Queue confirmation mail: {e}");
+        }
+    }
 }
 
 /// One confirmation mail that could not be delivered.
@@ -61,9 +95,10 @@ pub(crate) async fn pass(
     store: &Store,
     mailer: &dyn Mailer,
     s: &Settings,
-    now: DateTime<Utc>,
+    clock: &RoundClock,
 ) -> Result<usize, StoreError> {
     let pool = store.pool();
+    let now = clock.now();
     // Stuck after a crash: delivery unknown, so it counts as failed and can be asked again by hand.
     sqlx::query(
         "UPDATE confirmation_queue SET failed_at = ?, locked_at = NULL, last_error = 'unterbrochen' \
@@ -78,7 +113,7 @@ pub(crate) async fn pass(
         .execute(pool)
         .await?;
     let due: Vec<Row> = sqlx::query_as(
-        "SELECT id, mandant_id, contact_id, tag_id, token, attempts FROM confirmation_queue \
+        "SELECT id, mandant_id, contact_id, tag_id, token, attempts, confirm_base FROM confirmation_queue \
          WHERE sent_at IS NULL AND failed_at IS NULL AND locked_at IS NULL AND next_attempt_at <= ? \
          AND mandant_id NOT IN (SELECT id FROM mandanten WHERE archived_at IS NOT NULL) \
          ORDER BY next_attempt_at, id LIMIT 200",
@@ -88,13 +123,14 @@ pub(crate) async fn pass(
     .await?;
     let mut sent = 0;
     for row in due {
+        let now = clock.now();
         let customer = store.fuer(row.mandant_id);
         let Some(mut server) = customer.mailserver_fuer(None).await? else {
             continue;
         };
         // A signup confirmation goes out with the sender of the one newsletter, as on the public form.
         if row.tag_id == 0
-            && let Some((id, _)) = customer.newsletter_target().await?
+            && let Some(id) = requested_newsletter(&customer, &row).await?
         {
             server = customer.newsletter(id).await?.absender(&server);
         }
@@ -121,7 +157,9 @@ pub(crate) async fn pass(
         .execute(pool)
         .await?;
         let attempt = row.attempts + 1;
-        match mailer.send(&server, mail).await {
+        let result = mailer.send(&server, mail).await;
+        let now = clock.now();
+        match result {
             Ok(()) => {
                 sent += 1;
                 sqlx::query(
@@ -195,6 +233,20 @@ async fn give_up(
     .execute(&mut *tx)
     .await?;
     if row.tag_id == 0 {
+        let kind = match requested_newsletter(store, row).await? {
+            Some(id) => crate::abos::mail_art(id, store.newsletter(id).await?.standard == 1),
+            None => "bestaetigen".into(),
+        };
+        // nl-frei: Systemlauf (send loop, no person asks)
+        sqlx::query(
+            "UPDATE abos SET confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
+             request_source = NULL, request_consent_version = NULL, request_consent_wording = NULL \
+             WHERE contact_id = ? AND confirm_token = ?",
+        )
+        .bind(row.contact_id)
+        .bind(&row.token)
+        .execute(&mut *tx)
+        .await?;
         // nl-frei: Systemlauf (send loop, no person asks)
         sqlx::query(
             "UPDATE contacts SET confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
@@ -204,8 +256,9 @@ async fn give_up(
         .bind(&row.token)
         .execute(&mut *tx)
         .await?;
-        sqlx::query("DELETE FROM notify_log WHERE contact_id = ? AND kind = 'bestaetigen'")
+        sqlx::query("DELETE FROM notify_log WHERE contact_id = ? AND kind = ?")
             .bind(row.contact_id)
+            .bind(kind)
             .execute(&mut *tx)
             .await?;
         crate::newsletter::abo_abgleichen(&mut tx, row.contact_id).await?;
@@ -219,6 +272,18 @@ async fn give_up(
     Ok(())
 }
 
+/// The newsletter whose open request carries the token of this queued mail.
+async fn requested_newsletter(store: &Store, row: &Row) -> Result<Option<u64>, StoreError> {
+    // nl-frei: Systemlauf (send loop, no person asks)
+    Ok(sqlx::query_scalar(
+        "SELECT newsletter_id FROM abos WHERE contact_id = ? AND confirm_token = ? LIMIT 1",
+    )
+    .bind(row.contact_id)
+    .bind(&row.token)
+    .fetch_optional(store.pool())
+    .await?)
+}
+
 /// The mail of a queued request, or `None` if the request no longer stands. Its link is valid from now on.
 async fn build(
     store: &Store,
@@ -228,14 +293,13 @@ async fn build(
     now: DateTime<Utc>,
 ) -> Result<Option<crate::mailer::Mail>, StoreError> {
     // nl-frei: Systemlauf (send loop, no person asks)
-    let found: Option<(String, Option<String>, String)> = sqlx::query_as(
-        "SELECT email, confirm_token, status FROM contacts WHERE id = ? AND mandant_id = ?",
-    )
-    .bind(row.contact_id)
-    .bind(store.mandant())
-    .fetch_optional(store.pool())
-    .await?;
-    let Some((email, confirm_token, status)) = found else {
+    let found: Option<(String, String)> =
+        sqlx::query_as("SELECT email, status FROM contacts WHERE id = ? AND mandant_id = ?")
+            .bind(row.contact_id)
+            .bind(store.mandant())
+            .fetch_optional(store.pool())
+            .await?;
+    let Some((email, status)) = found else {
         return Ok(None);
     };
     // Unsubscribed or undeliverable since it was queued: no mail, and the open request goes with it. For the
@@ -259,20 +323,32 @@ async fn build(
     let base = customer.basis(&s.public_url);
     let valid_until = millis(now + confirm_ttl());
     if row.tag_id == 0 {
-        if confirm_token.as_deref() != Some(row.token.as_str()) {
-            return Ok(None);
-        }
-        // nl-frei: Systemlauf (send loop, no person asks)
-        sqlx::query("UPDATE contacts SET confirm_expires_at = ? WHERE id = ?")
-            .bind(valid_until)
-            .bind(row.contact_id)
-            .execute(store.pool())
-            .await?;
-        // The newsletter tag stands for the customer's only newsletter.
-        let link = crate::links::confirm_link(&base, &row.token);
-        let Some(n) = store.newsletter_liste().await?.into_iter().next() else {
+        let Some(id) = requested_newsletter(store, row).await? else {
             return Ok(None);
         };
+        // nl-frei: Systemlauf (send loop, no person asks)
+        for (query, id) in [
+            (
+                "UPDATE contacts SET confirm_expires_at = ? WHERE id = ? AND confirm_token = ?",
+                row.contact_id,
+            ),
+            (
+                "UPDATE abos SET confirm_expires_at = ? WHERE contact_id = ? AND confirm_token = ?",
+                row.contact_id,
+            ),
+        ] {
+            sqlx::query(query)
+                .bind(valid_until)
+                .bind(id)
+                .bind(&row.token)
+                .execute(store.pool())
+                .await?;
+        }
+        let link = crate::links::confirm_link(
+            &customer.confirm_basis(&s.public_url, row.confirm_base.as_deref()),
+            &row.token,
+        );
+        let n = store.newsletter(id).await?;
         return Ok(Some(
             crate::signup_mails::newsletter_confirm(store, &customer, &n, sender, &email, &link)
                 .await,

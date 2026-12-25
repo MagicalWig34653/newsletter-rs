@@ -18,11 +18,22 @@ const run = Date.now().toString(36);
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const HINTS = {
+  'settings-signup-page': 'Hier prüfen (rosa umrandet): In den Einstellungen stehen keine Textfelder mehr, nur der Verweis zur Anmeldeseite.',
+  'signup-editor': 'Hier prüfen: Die Anmeldeseite im selben Editor; das Formular ist ein Baustein, verschiebbar, ohne „Löschen“.',
+  'signup-published': 'Hier prüfen: Anmeldeseite übernommen; Leser sehen ab jetzt diesen Stand.',
+  'signup-page': 'Hier prüfen: Die Anmeldeseite, wie Leser sie sehen, mit eigenem Text über und unter dem Formular.',
+  'signup-error-consent': 'Hier prüfen: Fehlt der Einwilligungstext, ist das Feld rot markiert und die Meldung darunter sagt, was einzutragen ist.',
+  'signup-error-button': 'Hier prüfen: Fehlt die Beschriftung des Knopfs, ist das Feld rot markiert und die Meldung darunter sagt, was einzutragen ist.',
   loading: 'Hier prüfen: Beim Laden stehen Platzhalter in der Form der Liste.',
   'load-error': 'Hier prüfen: Lädt die Liste nicht, steht das da, mit „Erneut versuchen“.',
   empty: 'Hier prüfen: Ohne Newsletter erklärt die Seite, warum sie leer ist.',
   list: 'Hier prüfen: Drei Abschnitte (Anmeldung, Systemmails, Seiten), je Eintrag Stand und Betreff oder Titel.',
-  editor: 'Hier prüfen: Der Mail-Editor mit Bausteinen, Textfassung und Platzhaltern, darunter die Vorschau mit festem Fuß; Prüfen und Übernehmen daneben.',
+  editor: 'Hier prüfen: Der Mail-Editor mit Bausteinen; Platzhalter stehen als blaue Marken in der Mail.',
+  'preview-confirm': 'Hier prüfen: Vorschau der Bestätigungs-Mail; gleich wie die Test-Mail: Logo, Ersatz-Link unter dem Knopf, Fuß in der Karte.',
+  'preview-welcome': 'Hier prüfen: Vorschau der Willkommens-Mail; gleich wie die Test-Mail: Logo und Fuß in der Karte.',
+  'preview-text': 'Hier prüfen: Reiter „Text“ der Vorschau mit selbst geschriebener Textfassung; gleich wie der Textteil der Test-Mail.',
+  'test-mail-text': 'Hier prüfen: Textteil der Test-Mail im Postfach; gleich wie der Reiter „Text“ der Vorschau.',
+  'test-mail-welcome': 'Hier prüfen: Test-Mail der Willkommens-Mail im Postfach; gleich wie die Vorschau.',
   'field-error': 'Hier prüfen: Fehlt der Bestätigungslink, sperrt die Seite Test-Mail und Übernehmen und sagt am Feld, was hinein muss.',
   draft: 'Hier prüfen: Gespeichert, aber noch nicht übernommen; „Übernehmen“ geht erst nach der Test-Mail.',
   tested: 'Hier prüfen: Nach der Test-Mail lässt sich übernehmen; die Meldung nennt die Adresse.',
@@ -36,12 +47,14 @@ const HINTS = {
   restored: 'Hier prüfen: Die frühere Fassung steht wieder im Editor, als Änderung zum Testen und Übernehmen.',
   conflict: 'Hier prüfen: Hat jemand anderes inzwischen gespeichert, fragt die Seite: neu laden oder die eigene Fassung behalten.',
   'imprint-missing': 'Hier prüfen: Ohne Impressum und Datenschutzerklärung in den Einstellungen sagt der Editor, was im Fuß fehlt.',
-  'contact-phone-error': 'Hier prüfen: Falsche Telefonnummer; die Meldung am Feld sagt, wie sie aussehen muss.',
-  'contact-email-error': 'Hier prüfen: Unvollständige E-Mail-Adresse; die Meldung steht am Feld, nichts wird gespeichert.',
-  'contact-website-error': 'Hier prüfen: Adresse ohne https://; die Meldung am Feld sagt, was fehlt.',
-  'contact-filled': 'Hier prüfen: Die Kontaktdaten sind ausgefüllt, alle Felder freiwillig.',
-  'contact-saved': 'Hier prüfen: Nach „Speichern“ steht über dem Knopf „Gespeichert.“.',
-  'logo-chosen': 'Hier prüfen: Das Logo aus „Medien“ ist gewählt und darunter zu sehen; die Wahl bleibt nach dem Neuladen.',
+  'contact-phone-error': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Falsche Telefonnummer; die Meldung am Feld sagt, wie sie aussehen muss.',
+  'contact-email-error': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Unvollständige E-Mail-Adresse; die Meldung steht am Feld, nichts wird gespeichert.',
+  'contact-website-error': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Adresse ohne https://; die Meldung am Feld sagt, was fehlt.',
+  'contact-filled': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Die Kontaktdaten sind ausgefüllt, alle Felder freiwillig.',
+  'contact-saved': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Nach „Speichern“ steht über dem Knopf „Gespeichert.“.',
+  'logo-chosen': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Das Logo aus „Medien“ ist gewählt und darunter zu sehen; die Wahl bleibt nach dem Neuladen.',
+  'share-default': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Ohne eigene Angaben zeigt ein geteilter Link Name und Logo.',
+  'share-own': 'Einstellungen des Newsletters. Hier prüfen (rosa umrandet): Titel, Beschreibung und Bild selbst gewählt; rechts die Vorschau.',
   'settings-link': 'Hier prüfen: Beim Schalter „Bestätigungs-Mail“ in den Einstellungen führt ein Verweis zum Text der Mail.',
   'confirm-off': 'Hier prüfen: Ist die Bestätigungs-Mail in den Einstellungen aus, sagt der Editor, dass die Mail gerade nicht rausgeht.',
   'list-confirm-off': 'Hier prüfen: In der Liste steht bei beiden Mails „geht gerade nicht raus“.',
@@ -64,10 +77,13 @@ mailJa(browser);
 const { mail, bekannte: knownMessages } = postfach(API);
 const errors = [];
 async function newPage() {
-  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
+  // The mail preview allows pictures over https only; this run serves plain http, so images are shot without that rule.
+  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP, bypassCSP: Boolean(IMAGES) });
   const p = await ctx.newPage();
   // 4xx/500 are produced on purpose in the error cases.
-  p.on('console', (m) => m.type() === 'error' && !/status of (4\d\d|500)/.test(m.text()) && errors.push(m.text()));
+  // The logo of a mail preview is blocked on the plain http of this run (see above); installations run on https.
+  const expected = /status of (4\d\d|500)|Loading the image 'http:\/\/localhost:\d+\/media\//;
+  p.on('console', (m) => m.type() === 'error' && !expected.test(m.text()) && errors.push(m.text()));
   p.on('pageerror', (e) => errors.push(String(e)));
   return p;
 }
@@ -80,10 +96,15 @@ async function nav(p, name) {
 }
 
 /** Current state in four versions (desktop/phone, light/dark); checks that nothing overflows on the phone. */
-async function shoot(p, name, { foreign = false, show = null } = {}) {
-  for (const [device, vp] of [['rechner', DESKTOP], ['handy', PHONE]]) {
+// `mark`: frame that element and cut the image to the window around it, so the place to check is found at once.
+async function shoot(p, name, { foreign = false, show = null, mark = null, prepare = null, height = 0 } = {}) {
+  // Every picture says what to check, also in runs without pictures.
+  assert.ok(HINTS[name], `${name} has no caption in HINTS`);
+  for (const [device, base] of [['rechner', DESKTOP], ['handy', PHONE]]) {
+    const vp = { width: base.width, height: height || base.height };
     await p.setViewportSize(vp);
     // The editor column scrolls by itself: bring what the image is about into view.
+    if (prepare && IMAGES) await prepare();
     if (show) await show.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     // Mailpit's own page is not ours to check for overflow.
     if (!foreign && !(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))) {
@@ -105,10 +126,14 @@ async function shoot(p, name, { foreign = false, show = null } = {}) {
         const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         for (let n = w.nextNode(); n; n = w.nextNode()) {
           n.textContent = n.textContent.replace(/https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/g, 'https://newsletter.example.test');
+          // The link preview names the host alone.
+          if (n.textContent === 'localhost') n.textContent = 'newsletter.example.test';
         }
       }).catch(() => {});
       const open = await dialog(p).isVisible();
-      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open, handy: device === 'handy', caption: HINTS[name] });
+      if (mark) await mark.evaluate((el) => Object.assign(el.style, { outline: '4px solid #e6007a', outlineOffset: '4px' }));
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open && !mark, handy: device === 'handy', caption: HINTS[name] });
+      if (mark) await mark.evaluate((el) => Object.assign(el.style, { outline: '', outlineOffset: '' }));
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });
@@ -116,15 +141,92 @@ async function shoot(p, name, { foreign = false, show = null } = {}) {
 }
 
 /** The delivered mail as Mailpit shows it (only when images are made). */
-async function shootMail(to, subject, name) {
+async function shootMail(to, subject, name, { textPart = false } = {}) {
   if (!IMAGES) return;
   const [id] = await knownMessages(to, subject);
   const mailbox = await browser.newContext();
   const view = await mailbox.newPage();
   await view.goto(`${API}/view/${id}`);
   await view.getByText(subject, { exact: true }).filter({ visible: true }).first().waitFor();
-  await shoot(view, name, { foreign: true });
+  if (textPart) await view.getByRole('button', { name: 'Text', exact: true }).or(view.getByRole('tab', { name: 'Text', exact: true })).first().click();
+  // Mailpit scrolls the mail inside its own window: tall enough, so the footer is in the image.
+  await shoot(view, name, { foreign: true, height: 1500 });
   await mailbox.close();
+}
+
+/** What a reader sees of a mail: its words and how many pictures. */
+const seen = async (body) => ({
+  text: (await body.innerText()).replace(/\s+/g, ' ').trim(),
+  pictures: await body.locator('img').count(),
+});
+
+/** The preview next to the editor is the mail that was sent as test mail. */
+async function previewIsTheMail(subject, image) {
+  const frame = p.getByRole('region', { name: 'Vorschau' }).last().frameLocator('iframe[title="Vorschau der Mail (HTML)"]');
+  const [id] = await knownMessages('chef@example.test', `[Test] ${subject}`);
+  const sent = await (await fetch(`${API}/api/v1/message/${id}`)).json();
+  const mailbox = await newPage();
+  // Embedded pictures (cid:) only resolve in a mail program.
+  await mailbox.setContent(sent.HTML.replaceAll('src="cid:', 'data-src="cid:'));
+  const expected = await seen(mailbox.locator('body'));
+  await mailbox.context().close();
+  assert.equal(expected.pictures, 1, 'the test mail carries the logo');
+  // The preview follows the fields after a short pause.
+  let shown;
+  for (let i = 0; i < 40; i++) {
+    shown = await seen(frame.locator('body')).catch(() => null);
+    if (JSON.stringify(shown) === JSON.stringify(expected)) break;
+    await p.waitForTimeout(250);
+  }
+  assert.deepEqual(shown, expected, 'preview differs from the sent mail');
+  const tab = (name) => p.getByRole('region', { name: 'Vorschau' }).last().getByRole('button', { name, exact: true });
+  const words = (t) => t.replace(/\s+/g, ' ').trim();
+  await tab('Text').click();
+  const textShown = p.getByRole('region', { name: 'Vorschau' }).last().locator('.preview-text');
+  assert.equal(words(await textShown.innerText()), words(sent.Text), 'text version in the preview differs from the sent mail');
+  await tab('HTML').click();
+  // On a phone the whole width of the mail is in the preview, nothing cut off at the right.
+  await p.setViewportSize(PHONE);
+  const own = p.getByTestId('mail-editor').getByRole('button', { name: 'Vorschau', exact: true });
+  await own.click();
+  await frame.getByText(/Sie erhalten diese E-Mail/).waitFor();
+  const cut = await frame.locator('html').evaluate((h) => h.scrollWidth - h.clientWidth);
+  assert.equal(cut, 0, `preview on a phone cuts off ${cut} px of the mail`);
+  await p.getByTestId('mail-editor').getByRole('button', { name: 'Gestalten', exact: true }).click();
+  await p.setViewportSize(DESKTOP);
+  if (!IMAGES) return;
+  const toggle = (name) => p.getByTestId('mail-editor').getByRole('button', { name, exact: true });
+  // Below 1280 px the preview is behind the editor's own switch; the frame is made tall so the footer is in the image.
+  const prepare = async () => {
+    await p.waitForTimeout(400);
+    if (await toggle('Vorschau').isVisible()) await toggle('Vorschau').click();
+    const iframe = p.locator('iframe[title="Vorschau der Mail (HTML)"]').filter({ visible: true }).last();
+    await iframe.waitFor();
+    await iframe.evaluate((f) => {
+      f.style.height = '1000px';
+      f.scrollIntoView({ block: 'center' });
+    });
+  };
+  // Back to the canvas after each set: the switch of the phone run would otherwise stay on at desktop width.
+  const canvasAgain = async () => {
+    await p.setViewportSize(DESKTOP);
+    await p.waitForTimeout(400);
+    if (await toggle('Gestalten').isVisible()) await toggle('Gestalten').click();
+  };
+  await shoot(p, image, { prepare });
+  await canvasAgain();
+  if (image === 'preview-confirm') {
+    await shoot(p, 'preview-text', {
+      prepare: async () => {
+        if (await tab('HTML').isVisible()) await tab('HTML').click();
+        await prepare();
+        await tab('Text').click();
+        await textShown.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      },
+    });
+    await tab('HTML').click();
+    await canvasAgain();
+  }
 }
 
 const p = await newPage();
@@ -154,35 +256,79 @@ await logoPage.setContent('<body style="margin:0;background:#0054a3;color:#fff;f
 await adminPost('media', { filename: 'logo-beispiel.png', data: (await logoPage.screenshot()).toString('base64'), alt_text: 'Logo Beispielpraxis' });
 await logoPage.context().close();
 await p.reload();
+const category = (name) => p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
 const contactCard = p.getByRole('heading', { name: 'Kontaktdaten', exact: true });
 const saveSettings = p.getByRole('button', { name: 'Speichern', exact: true }).first();
 const field = (name) => p.getByLabel(name, { exact: true });
-await p.locator('#logo-image').selectOption({ label: await p.locator('#logo-image option', { hasText: 'logo-beispiel' }).innerText() });
+await category('Branding');
+await p.locator('#logo-image').getByRole('button', { name: 'Bild wählen' }).click();
+await p.getByTestId('media-picker').getByRole('button', { name: /logo-beispiel/ }).click();
+await saveSettings.click();
+await p.getByText('Gespeichert.').waitFor();
+await category('Kontakt und Rechtliches');
 await field('Name oder Einrichtung').fill('Beispielpraxis am Markt');
 await field('Straße und Hausnummer').fill('Musterstraße 12');
 await field('PLZ und Ort').fill('12345 Musterstadt');
+await field('Telefon').fill('+49 30 1234567');
+await field('E-Mail').fill('kontakt@praxis.example.test');
+await field('Website').fill('https://praxis.example.test');
+const contactSection = p.locator('section[aria-labelledby="contact"]');
+// The image "filled" must show accepted values: no field may still carry a refusal.
+assert.equal(await p.locator('[aria-invalid="true"]').count(), 0, 'a field still shows a refusal in the filled state');
+await shoot(p, 'contact-filled', { show: contactSection, mark: contactSection });
 /** A value the browser accepts and the server refuses: the message stands at its field, nothing is saved. */
 async function refused(name, wrong, right, message, shot) {
   await field(name).fill(wrong);
   await saveSettings.click();
   const error = p.getByText(message).first();
   await error.waitFor();
-  if (shot) await shoot(p, shot, { show: field(name) });
+  if (shot) await shoot(p, shot, { show: field(name), mark: field(name).locator('..') });
   await field(name).fill(right);
 }
 await refused('Telefon', 'bitte anrufen', '+49 30 1234567', /Telefon: bitte eine Telefonnummer/, 'contact-phone-error');
-await refused('E-Mail', 'kontakt@praxis', 'kontakt@praxis.example.test', /Kontakt-E-Mail: bitte eine gültige/, 'contact-email-error');
-await refused('Website', 'ftp://praxis.example.test', 'https://praxis.example.test', /Kontakt-Website: bitte die ganze Adresse/, 'contact-website-error');
-await shoot(p, 'contact-filled', { show: contactCard });
+await refused('E-Mail', 'kontakt@praxis', 'kontakt@praxis.example.test', /^E-Mail: bitte eine gültige/, 'contact-email-error');
+await refused('Website', 'ftp://praxis.example.test', 'https://praxis.example.test', /^Website: bitte die ganze Adresse/, 'contact-website-error');
 await saveSettings.click();
 await p.getByText('Gespeichert.').waitFor();
-await shoot(p, 'contact-saved', { show: p.getByText('Gespeichert.') });
+await shoot(p, 'contact-saved', { show: p.getByText('Gespeichert.'), mark: p.getByText('Gespeichert.') });
 await p.reload();
 assert.equal(await field('Telefon').inputValue(), '+49 30 1234567');
 assert.equal(await field('Website').inputValue(), 'https://praxis.example.test');
-assert.notEqual(await p.locator('#logo-image').inputValue(), '', 'logo choice not kept');
-await shoot(p, 'logo-chosen', { show: p.locator('#logo-image') });
+await category('Branding');
+await p.locator('#logo-image').getByRole('img', { name: 'Gewählt: Logo (hell)' }).waitFor();
+const logoSection = p.locator('section[aria-labelledby="branding"]');
+await shoot(p, 'logo-chosen', { show: logoSection, mark: logoSection });
+// ---------------------------------------------------------------- link preview: defaults, live while typing, saved
+const shareSection = p.locator('section[aria-labelledby="share"]');
+const sharePreview = shareSection.getByTestId('link-preview');
+const previewTitle = sharePreview.getByTestId('link-preview-title');
+const newsletterName = await previewTitle.innerText();
+assert.equal(await sharePreview.getByTestId('link-preview-description').count(), 0, 'a description without an own one');
+assert.match(await sharePreview.locator('img').getAttribute('src'), /\/logo-beispiel\.(jpg|png)$/);
+await shoot(p, 'share-default', { show: shareSection, mark: shareSection });
+const bannerPage = await newPage();
+await bannerPage.setViewportSize({ width: 1200, height: 630 });
+await bannerPage.setContent('<body style="margin:0;height:630px;display:flex;flex-direction:column;justify-content:center;padding-left:90px;background:linear-gradient(120deg,#0054a3,#3b8ad8);color:#fff;font-family:Arial"><div style="font-size:84px;font-weight:bold">Beispielpraxis</div><div style="font-size:46px;margin-top:20px">Neues aus unserer Praxis</div></body>');
+await adminPost('media', { filename: 'titelbild.png', data: (await bannerPage.screenshot()).toString('base64'), alt_text: 'Titelbild Beispielpraxis' });
+await bannerPage.context().close();
+await p.reload();
+await field('Titel').fill('Neues aus der Beispielpraxis');
+await field('Beschreibung').fill('Termine, Öffnungszeiten und Tipps, etwa einmal im Monat per E-Mail.');
+await p.locator('#share-image').getByRole('button', { name: 'Bild wählen' }).click();
+await p.getByTestId('media-picker').getByRole('button', { name: /titelbild/ }).click();
+assert.equal(await previewTitle.innerText(), 'Neues aus der Beispielpraxis');
+assert.match(await sharePreview.locator('img').getAttribute('src'), /titelbild/);
+await saveSettings.click();
+await p.getByText('Gespeichert.').waitFor();
+await p.reload();
+assert.equal(await field('Titel').inputValue(), 'Neues aus der Beispielpraxis');
+assert.notEqual(newsletterName, 'Neues aus der Beispielpraxis');
+const signupHtml = await (await p.request.get(`${BASE}/subscribe`)).text();
+assert.match(signupHtml, /property="og:title" content="Neues aus der Beispielpraxis"/);
+assert.match(signupHtml, /property="og:image" content="[^"]+\/titelbild\.jpg"/);
+await shoot(p, 'share-own', { show: shareSection, mark: shareSection });
 // The switch „Bestätigungs-Mail“ leads to the text of the mail.
+await category('Anmeldung');
 const mailLink = p.getByRole('link', { name: 'Text der Bestätigungs-Mail bearbeiten' });
 await shoot(p, 'settings-link', { show: mailLink });
 await mailLink.click();
@@ -197,7 +343,8 @@ await h1(p, 'Übersicht');
 // ---------------------------------------------------------------- navigation, loading, error, empty
 const bar = p.getByRole('navigation', { name: 'Hauptnavigation' });
 const items = (await bar.getByRole('link').allInnerTexts()).map((t) => t.trim());
-assert.equal(items.indexOf('Mails an Leser'), items.indexOf('Formulare') + 1, `„Mails an Leser“ is not below „Formulare“: ${items}`);
+// The last entry of the group „E-Mails“ (card 9F055689).
+assert.equal(items.indexOf('Mails an Leser'), items.indexOf('Medien') + 1, `„Mails an Leser“ is not below „Medien“: ${items}`);
 
 const listUrl = (url) => url.pathname.endsWith('/api/signup-mails');
 let release;
@@ -226,7 +373,7 @@ const row = (name) => p.getByRole('listitem').filter({ has: p.getByText(name, { 
 for (const [section, names] of [
   ['Anmeldung', ['Bestätigungs-Mail', 'Willkommens-Mail']],
   ['Systemmails', ['Neuer Abmelde-Link']],
-  ['Seiten', ['Bitte bestätigen', 'Anmeldung bestätigt', 'Abgemeldet', 'Link abgelaufen']],
+  ['Seiten', ['Anmeldeseite', 'Bitte bestätigen', 'Anmeldung bestätigt', 'Abgemeldet', 'Link abgelaufen']],
 ]) {
   const region = p.getByRole('region', { name: section, exact: true });
   for (const name of names) await region.getByRole('listitem').filter({ has: p.getByText(name, { exact: true }) }).getByText('Standardtext').waitFor();
@@ -257,6 +404,10 @@ assert.doesNotMatch(await p.locator('#text-version-hinweis').innerText(), /autom
 await p.locator('#text-version-hinweis').getByText(/Entsteht automatisch aus der Mail/).waitFor();
 /** The default mail is built from blocks and its text version follows them; one's own text needs the switch. */
 const writeOwnText = () => p.getByTestId('text-version').getByLabel('Selbst schreiben').check();
+// Placeholders stand in the mail as named marks, not as codes.
+const canvas = p.getByTestId('mail-canvas');
+await canvas.locator('.placeholder-mark').filter({ hasText: 'Absender' }).first().waitFor({ timeout: 10000 });
+assert.doesNotMatch(await canvas.innerText(), /\{\{/, 'codes on the canvas');
 await shoot(p, 'editor');
 
 const sendTest = p.getByRole('button', { name: 'Test-Mail an mich' });
@@ -276,7 +427,8 @@ assert.equal(await textField.getAttribute('aria-invalid'), 'true');
 await shoot(p, 'field-error', { show: fieldError });
 
 // ---------------------------------------------------------------- draft, test mail, publish
-const subject = `Fast geschafft ${run}`;
+// Images show a plain subject; other runs keep it unique.
+const subject = IMAGES ? 'Fast geschafft' : `Fast geschafft ${run}`;
 const text = 'Guten Tag,\n\nein Klick fehlt noch für den Newsletter von {{customer}}:\n{{confirm_link}}\n\nDer Link gilt {{valid_days}}.';
 await subjectField.fill(subject);
 await textField.fill(text);
@@ -293,6 +445,8 @@ const testMail = await mail('chef@example.test', `[Test] ${subject}`);
 assert.match(testMail, /Der Link gilt 7 Tage\./);
 assert.match(testMail, /Impressum: https:\/\/praxis\.example\.test\/impressum/);
 await shootMail('chef@example.test', `[Test] ${subject}`, 'test-mail');
+await shootMail('chef@example.test', `[Test] ${subject}`, 'test-mail-text', { textPart: true });
+await previewIsTheMail(subject, 'preview-confirm');
 const testLink = link(testMail, '/test-mail');
 const reader = await newPage();
 await reader.goto(testLink);
@@ -425,6 +579,8 @@ await h1(reader, `Link verbraucht ${run}`);
 await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).waitFor();
 assert.equal(new URL(await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).getAttribute('href'), BASE).pathname.endsWith('/subscribe'), true);
 await shoot(reader, 'reader-expired');
+// Reader pages list the legal links in the same order as the mails.
+assert.deepEqual(await reader.getByRole('link', { name: /^(Impressum|Datenschutz)$/ }).allInnerTexts(), ['Impressum', 'Datenschutz']);
 
 await nav(p, 'Mails an Leser');
 await row('Bestätigungs-Mail').getByText('Eigener Text').waitFor();
@@ -455,7 +611,12 @@ const version = versions.getByRole('button', { name: /^Fassung / }).filter({ has
 await version.getByText(/ein Klick fehlt noch für den Newsletter von/).waitFor();
 assert.match(await version.innerText(), /Übernommen .* von .*, ersetzt /);
 await version.click();
-await versions.getByRole('region', { name: 'Diese Fassung' }).getByText('Betreff', { exact: true }).waitFor();
+const thisVersion = versions.getByRole('region', { name: 'Diese Fassung' });
+await thisVersion.getByText('Betreff', { exact: true }).waitFor();
+// The text version of an earlier version is its own text, not one rebuilt from the blocks.
+await thisVersion.getByRole('button', { name: 'Text', exact: true }).click();
+await thisVersion.locator('.preview-text').filter({ hasText: 'ein Klick fehlt noch für den Newsletter von' }).waitFor({ timeout: 10000 });
+await thisVersion.getByRole('button', { name: 'HTML', exact: true }).click();
 await shoot(p, 'versions');
 await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
 await versions.getByTestId('version-diff').locator('ins').first().waitFor();
@@ -512,6 +673,12 @@ await dialog(p).waitFor({ state: 'hidden' });
 // ---------------------------------------------------------------- welcome switch
 await open('Willkommens-Mail');
 await h1(p, 'Willkommens-Mail');
+const welcomeSubject = IMAGES ? 'Schön, dass Sie dabei sind' : `Schön, dass Sie dabei sind ${run}`;
+await subjectField.fill(welcomeSubject);
+await sendTest.click();
+await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
+await shootMail('chef@example.test', `[Test] ${welcomeSubject}`, 'test-mail-welcome');
+await previewIsTheMail(welcomeSubject, 'preview-welcome');
 const welcomeSwitch = p.getByRole('switch', { name: 'Willkommens-Mail senden' });
 assert.equal(await welcomeSwitch.getAttribute('aria-checked'), 'true');
 await welcomeSwitch.focus();
@@ -527,6 +694,7 @@ await p.getByText(/Nach der Bestätigung geht keine Willkommens-Mail raus/).wait
 // ---------------------------------------------------------------- confirmation mail switched off in the settings
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
+await category('Anmeldung');
 const confirmSwitch = p.getByRole('switch', { name: 'Bestätigungs-Mail' });
 await confirmSwitch.click();
 await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
@@ -544,6 +712,98 @@ await h1(p, 'Einstellungen');
 await p.getByRole('switch', { name: 'Bestätigungs-Mail' }).click();
 await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
 await p.getByText('Gespeichert.').waitFor();
+
+// ---------------------------------------------------------------- signup page: same editor, the form as a fixed block
+const INTRO = 'Einmal im Monat schreiben wir Ihnen, was in der Beispielpraxis neu ist: Sprechzeiten, neue Angebote und Hinweise zur Vorsorge.\n\n'
+  + 'Ihre E-Mail-Adresse nutzen wir nur für diesen Newsletter.';
+const BELOW = 'Fragen dazu beantwortet Ihnen gern unser Empfang.';
+const TITLE = IMAGES ? 'Neues aus der Praxis' : `Neues aus der Praxis ${run}`;
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+await category('Anmeldung');
+assert.equal(await p.getByLabel('Einleitung').count(), 0, 'the old text fields are still in the settings');
+const editLink = p.getByRole('link', { name: 'Anmeldeseite bearbeiten' });
+await editLink.waitFor();
+await shoot(p, 'settings-signup-page', { show: editLink, mark: editLink });
+await editLink.click();
+await h1(p, 'Seite „Anmeldeseite“');
+await p.getByText('Hier tragen sich Leser für den Newsletter ein.').waitFor();
+const blocks = p.getByTestId('mail-block');
+const formBlock = blocks.filter({ hasText: 'E-Mail-Adresse' }).filter({ hasText: 'Die Abmeldung ist jederzeit' });
+await p.getByTestId('mail-canvas').getByLabel('Titel der Seite', { exact: true }).fill(TITLE);
+await blocks.first().click();
+await p.locator('#block-text').fill(INTRO);
+await formBlock.click();
+// The form can be moved, but not copied or deleted.
+assert.equal(await formBlock.getByRole('button', { name: 'Löschen' }).count(), 0, 'the form block can be deleted');
+assert.equal(await formBlock.getByRole('button', { name: 'Kopieren' }).count(), 0, 'the form block can be copied');
+assert.equal(await formBlock.getByRole('button', { name: 'Nach oben' }).isEnabled(), true, 'the form block cannot be moved');
+await p.locator('#block-form-button').fill('Jetzt anmelden');
+// A block below the form.
+await p.getByTestId('block-palette').getByRole('button', { name: /^Text/ }).click();
+await p.locator('#block-text').fill(BELOW);
+await pageFrame().getByText(BELOW).waitFor();
+await pageFrame().getByRole('button', { name: 'Jetzt anmelden' }).waitFor();
+assert.equal(await editor.getByRole('button', { name: 'HTML', exact: true }).count(), 0, 'a page offers HTML');
+// A highlighted box: what the editor shows is what readers get.
+const NOTE = 'Bitte sehen Sie nach der Anmeldung auch in Ihren Spam-Ordner.';
+await p.getByTestId('block-palette').getByRole('button', { name: /^Hinweis-Kasten/ }).click();
+await p.locator('#block-text').fill(NOTE);
+await pageFrame().getByText(NOTE).waitFor();
+// An empty required field of the form: a correct sentence, at the field that is missing.
+await formBlock.click();
+for (const [id, message, shot] of [
+  ['#block-form-consent', 'Bitte den Einwilligungstext eintragen.', 'signup-error-consent'],
+  ['#block-form-button', 'Bitte die Knopfbeschriftung eintragen.', 'signup-error-button'],
+]) {
+  const field = p.locator(id);
+  const before = await field.inputValue();
+  await field.fill('');
+  await p.locator(`${id}-fehler`).filter({ hasText: message }).waitFor();
+  assert.equal(await field.getAttribute('aria-invalid'), 'true', `${id} is not marked`);
+  assert.equal(await p.locator('[id^="block-form-"][aria-invalid="true"]').count(), 1, 'more than the missing field is marked');
+  await shoot(p, shot, { show: p.locator(`${id}-fehler`) });
+  await field.fill(before);
+  await p.locator(`${id}-fehler`).waitFor({ state: 'detached' });
+}
+await shoot(p, 'signup-editor', { show: formBlock });
+await publish.click();
+await p.getByText(/Leser sehen Ihren eigenen Text/).waitFor();
+await shoot(p, 'signup-published');
+
+const signup = await newPage();
+await signup.goto(`${BASE}/subscribe`);
+await h1(signup, TITLE);
+assert.equal(await signup.getByTestId('signup-above').innerText(), INTRO, 'text above the form');
+assert.ok((await signup.getByTestId('signup-below').innerText()).startsWith(BELOW), 'text below the form');
+const box = await signup.locator('.page-note').filter({ hasText: NOTE }).evaluate((e) => {
+  const s = getComputedStyle(e);
+  return { border: s.borderLeftWidth, background: s.backgroundColor };
+});
+assert.equal(box.border, '4px', 'the highlighted box has no coloured edge for readers');
+assert.notEqual(box.background, 'rgba(0, 0, 0, 0)', 'the highlighted box has no surface for readers');
+assert.match(await signup.getByTestId('consent').innerText(), /Die Abmeldung ist jederzeit/);
+await shoot(signup, 'signup-page');
+const later = `signup-page-${run}@example.test`;
+await signup.fill('#email', later);
+await signup.click('#einwilligung');
+await signup.getByRole('button', { name: 'Jetzt anmelden' }).click();
+await h1(signup, `Fast da ${run}`);
+// Whatever the confirmation mail is called by now: it carries the link.
+link(await mail(later, ''), '/confirm');
+
+// Without an own sender name the page says its title once, never „Newsletter von Newsletter“.
+const bare = await newPage();
+await bare.route((url) => url.pathname.endsWith('/api/settings'), async (route) => {
+  const response = await route.fetch();
+  const json = await response.json();
+  await route.fulfill({ response, json: { ...json, absender: 'Newsletter', logo: null, signup: { ...json.signup, title: 'Newsletter' } } });
+});
+await bare.goto(`${BASE}/subscribe`);
+await h1(bare, 'Newsletter');
+assert.equal(await bare.getByTestId('marke').count(), 0, 'the preset sender doubles the heading');
+assert.equal(await bare.title(), 'Newsletter');
+assert.doesNotMatch(await bare.locator('body').innerText(), /Newsletter von Newsletter/);
 
 // ---------------------------------------------------------------- without the right
 const limited = await newPage();

@@ -12,8 +12,11 @@ direkt im Mail-Programm.
   „Für alle freischalten“ (auch ohne Test). Ein Tag hat nie eine eigene Bestätigung: Wer schon angemeldet ist, bekommt den
   Tag sofort (mit kurzer Info-Mail); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
   setzt den Tag. Die Mail ist unter „Mails an Leser“ änderbar.
-- **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“,
-  direkt über das PHP-SDK angestoßene Vormerkungen unter „Tags“ und eingebundene Formulare unter „Formulare“.
+  Unter der Einwilligung verlinkt der Code die Datenschutzerklärung: je Formular eine eigene Adresse (`https://…` oder
+  ein Anker wie `#datenschutz`), sonst die aus den Einstellungen. Fehler stehen als eine Meldung unter dem Knopf
+  (gestaltbar über `.nl-status[role=alert]`).
+- **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“ und
+  eingebundene Formulare unter „Formulare“. Ein Tag hat keinen eigenen Schalter.
   Ist die Mail aus, gilt der Eintrag sofort und der Einwilligungsnachweis wird gespeichert.
 - **Mehrere Newsletter je Kunde:** Sind mehrere öffentlich, zeigt `/subscribe` eine Auswahl mit Haken je Newsletter;
   `/subscribe/<kennung>` ist die Seite eines Newsletters (nicht öffentliche: `404`). Jeder gewählte Newsletter wird mit
@@ -53,8 +56,9 @@ direkt im Mail-Programm.
   nur protokolliert. So verraten weder Antwortzeit noch Status, ob eine Adresse angemeldet ist.
 - **Oberfläche**: Svelte 5, Tailwind 4 und shadcn-svelte-Komponenten (bits-ui), als statische Seite ins
   Programm eingebettet. Deutsch in Sie-Form, hell und dunkel, ab 320 px bedienbar, Kontrast mindestens 4,5:1.
-  Name, Akzentfarbe und die Texte der Anmeldeseite kommen aus der Konfiguration; die Farbe wird für beide
-  Modi automatisch so angepasst, dass der Kontrast reicht.
+  Name und Akzentfarbe kommen aus der Konfiguration; die Farbe wird für beide Modi automatisch so angepasst,
+  dass der Kontrast reicht. Die Anmeldeseite wird wie die anderen Leserseiten unter „Mails an Leser“ gestaltet
+  (Texte und Bilder über und unter dem Formular; das Formular ist ein fester Baustein).
 - **Sicherheit**: strenge Content-Security-Policy ohne fremde Quellen, `nosniff`, `Referrer-Policy:
   no-referrer`, `Cache-Control: no-store` auf allen API-Antworten.
 - `GET /health` meldet, dass der Prozess lebt; `GET /ready` prüft Datenbank und Schema (`/healthz` ist ein Alias).
@@ -62,7 +66,7 @@ direkt im Mail-Programm.
 ## Mehrere Newsletter
 
 Eine Instanz verwaltet beliebig viele Newsletter. Jeder hat eigene Empfänger, Newsletter, Mailserver, Personen und
-Gruppen, eigene Texte und Akzentfarbe, eine eigene Anmeldeseite unter `/c/<kennung>/subscribe` und eine eigene
+Gruppen, eigene Akzentfarbe, eine eigene, selbst gestaltete Anmeldeseite unter `/c/<kennung>/subscribe` und eine eigene
 Website-Anbindung. Wer alle Newsletter verwaltet (die erste Person aus der Einrichtung), legt Newsletter unter „Newsletter“ an,
 wechselt in der Leiste zwischen ihnen und lädt je Newsletter die Verwalter ein. Der erste Newsletter ist der bisherige: seine
 Seiten bleiben unter `/subscribe`.
@@ -70,7 +74,8 @@ Der Assistent nimmt bei jedem Werkzeug den Newsletter (`newsletter`) und nennt m
 Die früheren Namen (`kunde`, `customer`, `kunden`, `customer_*`, `person_customers`, `newsletter_liste`) gelten noch eine
 Version lang; `newsletter_liste` heißt jetzt `campaign_list`.
 
-Schlüssel und Turnstile-Geheimnis der Website-Anbindung gehören zum Newsletter und werden unter „Einstellungen“ gepflegt.
+Der Schlüssel der Website-Anbindung gehört zum Newsletter und wird unter „Einstellungen“ gepflegt. Site Key und Secret Key
+von Cloudflare Turnstile gehören zum Formular und werden unter „Formulare“ am jeweiligen Formular eingetragen.
 
 ## Einwilligungsnachweis
 
@@ -101,7 +106,7 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | POST | `/unsubscribe?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
 | GET | `/theme.css` | Farben aus der Konfiguration |
 | GET | `/c/{kennung}/subscribe`, `…/confirm`, `…/unsubscribe`, `…/theme.css` | dasselbe für weitere Newsletter |
-| GET | `/api/settings` | Absendername, Akzentfarbe, Texte der Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
+| GET | `/api/settings` | Absendername, Akzentfarbe, veröffentlichte Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
 | POST | `/api/subscribe` | Anmeldung (JSON); mit eingeschaltetem Anmeldeschutz zusätzlich `protection` (Antwort des Widgets) |
 | GET | `/protection/api.js` | Widget des Anmeldeschutzes (Torwache-Kern), auch unter der Domain eines Kunden |
 | POST | `/protection/v1/challenge`, `/protection/v1/solve` | Aufgabe holen und Lösung abgeben (vom Widget, CORS für eingetragene Websites) |
@@ -115,11 +120,22 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 Für Container-Healthchecks prüft `newsletter healthcheck` `/ready` selbst (das Abbild enthält weder Shell
 noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 
-**Schutz vor automatischen Anmeldungen** (Karte C613767C): unter „Einstellungen“ je Kunde einschaltbar und je Weg
-(Anmeldeseite unter der Systemadresse, unter der eigenen Domain, Formulare auf der Website). Die Seite lädt dann das
-Widget; der Browser löst eine kurze Rechenaufgabe, ohne Lösung antwortet `/api/subscribe` mit `422`
-(`feld: "protection"`). Ein ausgeschalteter Weg verlangt nichts und zählt die Anmeldung als angenommen. Die Karte zeigt
-angenommene und abgewiesene Anmeldungen der letzten 30 Tage; per MCP `signup_protection` und `signup_protection_save`.
+**Schutz vor Bots** (Karten C613767C, 93BCF6BA, 91DB21BA): eigene Seite in der Verwaltung. Sie zeigt je Eingang (Anmeldeseite
+unter der Systemadresse, unter der eigenen Domain, Formulare mit Torwache, Formulare mit Turnstile), was in den letzten
+30 Tagen angenommen und warum abgewiesen wurde. Jedes Formular hat genau einen Schutz: keinen, die eingebaute Torwache
+oder Cloudflare Turnstile (`bot_protection`: `none`, `torwache`, `turnstile`; das alte Feld `turnstile` wird weiter
+angenommen). Mit Torwache löst der Browser eine kurze Rechenaufgabe, ohne Lösung antwortet `/api/subscribe` mit `422`
+(`feld: "protection"`). Je Eingang lässt sich die Empfindlichkeit wählen. Für die Torwache gibt es eine eigene
+Sperrliste (von dort wird nichts angenommen), Ausnahmen und drei öffentliche Listen (Tor, Spamhaus DROP,
+Rechenzentren), die in der Vorgabe aus sind und nur die Aufgabe schwerer machen. Eine eingeschaltete Liste lädt das
+Programm täglich (Spamhaus DROP: © The Spamhaus Project SLU; Rechenzentren: X4BNet/lists_vpn). Per MCP: `signup_protection`, `signup_protection_save` und `optin_way_save`.
+
+Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
+Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`
+(`value`: `visible`, `hidden`, `default`), auf der Seite „Schutz vor Bots“ oder `POST /admin/api/signup-protection/status-line`; eingebaute Formulare
+folgen ohne neuen Code (Ausnahme: Code aus Version 0.22 bis 0.24 bleibt versteckt, bis er neu eingefügt wird). Ein
+eigenes `data-status` am Feld `nl-check` hat Vorrang: `screen-reader` zeigt nur Fehler, `hide-complete` blendet die
+Abschlussmeldung aus, `always` oder `visible` zeigt sie.
 Bilder und Browser-Test: `make protection-images`.
 
 ## Konfiguration
@@ -134,7 +150,7 @@ Bilder und Browser-Test: `make protection-images`.
 
 Alles Weitere steht in der Datenbank und wird in der Verwaltung gepflegt: Farbe, Texte und Einwilligungsstand der
 Anmeldeseite, Absender und Postausgang, Adressen für Rückmeldung und Test-Mails, Proxys, Assistenten-Zugang,
-Foto-Quellen sowie Schlüssel und Turnstile-Geheimnis der Website-Anbindung. Die Texte erscheinen als reiner Text (kein HTML).
+Foto-Quellen, der Schlüssel der Website-Anbindung und je Formular Site Key und Secret Key von Turnstile. Die Texte erscheinen als reiner Text (kein HTML).
 Eine nicht gesetzte oder leere Variable ergibt den Standardwert.
 
 Fest sind Protokollstufe (`info`, Ausgabe nach stderr), Versuche je Empfänger (4), Abstand der Versanddurchläufe
@@ -150,18 +166,29 @@ Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
 
 ### Mailserver und Absender
 
-Postausgang, Absender und Versandgrenzen stehen nicht mehr in der Umgebung, sondern je Mailserver in der Datenbank
-und werden in der Verwaltung unter „Mailserver“ gepflegt. Die Mailserver gehören der ganzen Installation: Anlegen,
-Ändern, Löschen und den Standard wählen darf nur, wer alle Newsletter verwaltet. Genau einer ist der Standard für alle
-Newsletter; einem Newsletter lässt sich ein anderer zuweisen (Recht `mailserver.verwalten`), ohne Zuweisung gilt der
-Standard. Newsletter, Bestätigungs-, Willkommens- und Abmelde-Mails eines Newsletters gehen über seinen Mailserver;
-ein freigegebener Versand behält den geprüften. Wer nicht alle Newsletter verwaltet, sieht Name, Absender und
-Grenzen, aber keine Zugangsdaten. Das Passwort steht nur verschlüsselt in der Datenbank
-(`NEWSLETTER_ENCRYPTION_KEY`) und kommt nie zurück an die Oberfläche. „Test-Mail an mich“ prüft einen Mailserver
-mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbindung, Anmeldung und die Einträge der
-Absender-Domain, ohne etwas zu senden. Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`,
-`mail_server_assign`, `mail_server_default`, `mail_server_save`, `mail_server_delete` (Passwörter nur in der
-Verwaltung). Konzept: [docs/konzept/mandanten.md](docs/konzept/mandanten.md).
+Postausgang, Versandgrenzen und Absender stehen nicht in der Umgebung, sondern in der Datenbank. Unter „Mailserver“
+steht nur der Zugang (Server, Anmeldung, Grenzen), unter „Absender“ Name, Adresse, Antwort-Adresse, der Mailserver
+und der DKIM-Weg („Newslettersystem signiert selbst“ oder „Schlüssel vom Mail-Anbieter“). Beim eigenen Schlüssel prüft die
+Seite auch eine angekommene Test-Mail auf gültige Unterschrift. Je Absender zeigt die
+Verwaltung die DNS-Einträge (SPF, DKIM, DMARC, MX) zum Kopieren mit Live-Prüfung je Eintrag; solange sie nicht
+passt, warnen Test-Mail und Freigabe.
+
+Mailserver und Absender gehören der ganzen Installation: Anlegen, Ändern, Löschen und den Standard wählen darf nur,
+wer alle Newsletter verwaltet. Genau ein Absender ist der Standard; einem Newsletter lässt sich ein anderer zuweisen
+(Recht `mailserver.verwalten`). Newsletter, Bestätigungs-, Willkommens- und Abmelde-Mails gehen über Mailserver und
+Absender des Newsletters; ein freigegebener Versand behält den geprüften. Wer nicht alle Newsletter verwaltet, sieht
+keine Zugangsdaten. Passwörter und DKIM-Schlüssel stehen nur verschlüsselt in der Datenbank
+(`NEWSLETTER_ENCRYPTION_KEY`) und kommen nie an die Oberfläche zurück. „Test-Mail an mich“ prüft einen Mailserver
+mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbindung und Anmeldung, ohne etwas zu senden.
+Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`, `mail_server_save`, `mail_server_delete`,
+`senders`, `sender_dns`, `sender_test`, `sender_signature_check`, `sender_assign`, `sender_save`, `sender_default`, `sender_delete` (Passwörter nur in der
+Verwaltung). Konzept: [docs/konzept/senders.md](docs/konzept/senders.md).
+
+**Rückläufer.** Unter „Mailserver“ → „Rückläufer“ → „Einrichten“ steht das Postfach (IMAP), in dem
+Unzustellbar-Meldungen ankommen. Es wird alle 5 Minuten gelesen, ohne etwas zu löschen oder als gelesen zu markieren;
+erkannte Meldungen stehen im Bericht des Versands unter „Nicht zustellbar“. POP3 wird nicht unterstützt. Bei einer
+Absenderadresse auf fremder Domain landen die Meldungen erst dann in diesem Postfach, wenn der DKIM-Schlüssel des
+Programms bei der Domain steht (`docs/konzept/send-as-domain.md`).
 
 ## Leser-IP hinter Proxys
 
@@ -195,7 +222,7 @@ und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /ap
   den Proxys.
 - **Turnstile:** Das Formular der Website zeigt das Turnstile-Widget; dessen Antwort geht als `turnstile` mit.
   Das Programm prüft sie mit dem Secret Key des Formulars (Feld `form` im Aufruf, Seite „Formulare“) und der Leser-IP bei
-  Cloudflare; ohne `form` mit dem früheren Turnstile-Geheimnis des Kunden. Nicht bestanden:
+  Cloudflare; ohne `form` mit dem früheren Secret Key des Kunden. Nicht bestanden:
   `422` mit `field: "turnstile"`; Turnstile nicht erreichbar: `503`, nichts gespeichert.
 - Danach wie `/api/subscribe`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail (abschaltbar, dann `"immediate": true` in der Antwort). Die früheren Namen (`/api/website/anmelden`, `interesse`, Kopfzeilen
   `X-Newsletter-Zeit`/`-Signatur`) gelten für schon eingebaute Bibliotheken weiter, mit den früheren Antworten.
@@ -236,8 +263,8 @@ samt Grund in einfacher Sprache (z. B. „Postfach gibt es nicht“, „Postfach
 Mailservers. War der eigene Postausgang nicht erreichbar oder ließ sich die Mail nicht bauen, sagt die
 Rückmeldung das, statt es der Adresse zuzuschreiben. Der Rohtext bleibt nur im Bericht von `campaign report`;
 auch der Assistent bekommt ihn nicht. Ist eine Adresse falsch, veraltet oder unbekannt, enden Rückmeldung
-und `bericht` mit demselben Hinweis: Adressen lassen sich nicht von Hand eintragen, Leser kommen über die
-Anmeldung auf der Website dazu. Bei vollem Postfach, Ablehnung oder Systemfehlern fehlt der Hinweis, weil er
+und `bericht` mit demselben Hinweis: eine richtige Adresse in der Verwaltung mit „Empfänger hinzufügen“
+eintragen, oder die Person meldet sich selbst über die Website an. Bei vollem Postfach, Ablehnung oder Systemfehlern fehlt der Hinweis, weil er
 dort nicht passt. Die Anleitung des Servers sagt dem Assistenten dasselbe, damit er keinen anderen Weg vorschlägt.
 
 Jeder Empfänger bekommt eine eigene Mail: Text (`text/plain`), mit HTML-Fassung als `multipart/alternative`.
@@ -465,7 +492,8 @@ rollierend, Rückweg), Abbild `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd
 Schritte: [Deploy-Anleitung, Abschnitt Swarm](docs/deploy-anleitung.md#swarm); Werte: [docs/BETRIEB.md](docs/BETRIEB.md);
 Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0 (dort läuft die Übernahme alter `.env`-Werte). Zeilen, die das
-Programm nicht mehr liest, nennt `settings.sh --check`; `settings.sh --unset NAME` entfernt sie.
+Programm nicht mehr liest, nennt `settings.sh --check` als Hinweis; „Alte Zeilen aufräumen“ im Menü (oder `--cleanup`)
+entfernt sie mit Sicherung.
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
@@ -547,7 +575,8 @@ C exec -T db sh -c 'exec mariadb-dump --single-transaction -u"$MARIADB_USER" -p"
 Die Sicherung enthält personenbezogene Daten (Adressen, IP-Adressen, Einwilligungen): verschlüsselt und
 außerhalb des Servers aufbewahren, alte Stände nach festem Plan löschen. Die eingebaute Sicherung
 (`scripts/backup-db.sh`, auch die tägliche) behält in `backups/` die letzten `NEWSLETTER_BACKUP_KEEP` Stände
-(Standard 14). Wiederherstellen (überschreibt
+(Standard 14; steht nicht in der
+`.env.example`, ändern mit `deploy/swarm/settings.sh --set NEWSLETTER_BACKUP_KEEP=7`). Wiederherstellen (überschreibt
 die Tabellen der Datenbank):
 
 ```sh

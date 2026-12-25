@@ -30,8 +30,11 @@
   import Import from './seiten/Import.svelte';
   import Personen from './seiten/Personen.svelte';
   import Person from './seiten/Person.svelte';
+  import BotProtection from './seiten/BotProtection.svelte';
   import Einstellungen from './seiten/Einstellungen.svelte';
   import Mailserver from './seiten/Mailserver.svelte';
+  import Senders from './seiten/Senders.svelte';
+  import SenderDetail from './seiten/SenderDetail.svelte';
   import Konto from './seiten/Konto.svelte';
   import Newsletters from './seiten/Newsletters.svelte';
   import ServerSeite from './seiten/Server.svelte';
@@ -109,10 +112,14 @@
         <AuditLog />
       {:else if bereich.id === 'mailserver'}
         <Mailserver />
+      {:else if bereich.id === 'senders'}
+        {#if teile[1]}<SenderDetail id={teile[1]} />{:else}<Senders />{/if}
       {:else if bereich.id === 'newsletter'}
         <Newsletters />
       {:else if bereich.id === 'server'}
         <ServerSeite />
+      {:else if bereich.id === 'bot-protection'}
+        <BotProtection />
       {:else if bereich.id === 'einstellungen'}
         <Einstellungen />
       {/if}

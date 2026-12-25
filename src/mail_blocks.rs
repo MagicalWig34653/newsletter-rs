@@ -7,6 +7,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod places;
+pub use places::{change_places, place_counts};
+
 /// Most blocks one mail may have.
 pub const MAX_BLOCKS: usize = 200;
 /// Longest text of one block, in characters.
@@ -86,7 +89,19 @@ pub enum Block {
     Html {
         html: String,
     },
+    /// The signup form (card E2A85267): only on the signup page, exactly once. It can be moved, not removed; its
+    /// words are the person's, the unsubscribe hint behind the consent is fixed (`CONSENT_HINT`).
+    Form {
+        email_label: String,
+        #[serde(default)]
+        email_placeholder: String,
+        button_label: String,
+        consent_text: String,
+    },
 }
+
+/// Always shown behind the consent sentence and part of the recorded wording: without it no consent.
+pub const CONSENT_HINT: &str = "Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.";
 
 /// What the program knows of an image from "Medien" when it builds a mail.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,15 +127,25 @@ impl ImageRef {
 #[derive(Debug, Clone, Default)]
 pub struct Context {
     pub accent: String,
+    /// Font choice of the newsletter; `None`: the font mails always had.
+    pub font: Option<String>,
     pub images: std::collections::HashMap<u64, ImageRef>,
+    /// Set for the signup page only: everywhere else a `Block::Form` is refused.
+    pub allow_form: bool,
 }
 
 impl Context {
     pub fn new(accent: &str) -> Context {
         Context {
             accent: accent.to_string(),
+            font: None,
             images: Default::default(),
+            allow_form: false,
         }
+    }
+
+    fn font(&self) -> &'static str {
+        crate::theme::mail_font(self.font.as_deref())
     }
 
     fn color(&self) -> String {
@@ -218,6 +243,7 @@ impl Block {
             Block::Image { .. } => "Bild",
             Block::Columns { .. } => "Zwei Spalten",
             Block::Html { .. } => "HTML-Stück",
+            Block::Form { .. } => "Anmeldeformular",
         }
     }
 }
@@ -306,6 +332,50 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 }
             }
             Block::Divider | Block::Spacer { .. } => {}
+            Block::Form {
+                email_label,
+                email_placeholder,
+                button_label,
+                consent_text,
+            } => {
+                if !ctx.allow_form {
+                    return fail("Das Anmeldeformular gibt es nur auf der Anmeldeseite.");
+                }
+                // `name` starts a sentence, `object` follows „Bitte … eintragen“.
+                for (value, name, object, max, required) in [
+                    (
+                        email_label,
+                        "Die Beschriftung des E-Mail-Felds",
+                        "die Beschriftung des E-Mail-Felds",
+                        100,
+                        true,
+                    ),
+                    (email_placeholder, "Der Platzhalter", "", 100, false),
+                    (
+                        button_label,
+                        "Die Knopfbeschriftung",
+                        "die Knopfbeschriftung",
+                        40,
+                        true,
+                    ),
+                    (
+                        consent_text,
+                        "Der Einwilligungstext",
+                        "den Einwilligungstext",
+                        500,
+                        true,
+                    ),
+                ] {
+                    if required && value.trim().is_empty() {
+                        return fail(&format!("Bitte {object} eintragen."));
+                    }
+                    if value.chars().count() > max || value.contains(['\r', '\n']) {
+                        return fail(&format!(
+                            "{name} darf höchstens {max} Zeichen in einer Zeile haben."
+                        ));
+                    }
+                }
+            }
         }
     }
     Ok(())
@@ -344,9 +414,21 @@ pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
          style=\"background:#f4f4f5\"><tr><td align=\"center\" style=\"padding:24px 12px\">\n\
          <table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          style=\"width:100%;max-width:600px;background:#ffffff;border-radius:8px\">\
-         <tr><td style=\"padding:32px 32px 16px;font-family:{FONT};font-size:16px;line-height:1.6;color:{INK}\">\n\
-         {body}</td></tr></table>\n</td></tr></table>\n</body>\n</html>\n"
+         <tr><td style=\"padding:32px 32px 16px;font-family:{font};font-size:16px;line-height:1.6;color:{INK}\">\n\
+         {body}</td></tr></table>\n</td></tr></table>\n</body>\n</html>\n",
+        font = ctx.font()
     )
+}
+
+/// The blocks with every image loading over its link: what a page of the administration can show.
+pub fn linked(blocks: &[Block]) -> Vec<Block> {
+    let mut out = blocks.to_vec();
+    for b in &mut out {
+        if let Block::Image { embed, .. } | Block::Columns { embed, .. } = b {
+            *embed = false;
+        }
+    }
+    out
 }
 
 /// The HTML of one block, as it stands in the mail.
@@ -363,9 +445,10 @@ fn align_css(a: Align) -> &'static str {
 
 fn block_html(b: &Block, ctx: &Context) -> String {
     let accent = &ctx.color();
+    let font = ctx.font();
     match b {
         Block::Heading { text, align } => format!(
-            "<h1 style=\"margin:0 0 16px;font-family:{FONT};font-size:26px;line-height:1.3;color:{INK};\
+            "<h1 style=\"margin:0 0 16px;font-family:{font};font-size:26px;line-height:1.3;color:{INK};\
              text-align:{}\">{}</h1>\n",
             align_css(*align),
             inline_html(text, accent)
@@ -378,7 +461,7 @@ fn block_html(b: &Block, ctx: &Context) -> String {
              style=\"margin:0 0 16px\"><tr><td align=\"{a}\">\
              <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>\
              <td bgcolor=\"{accent}\" style=\"border-radius:6px;background:{accent}\">\
-             <a href=\"{}\" style=\"display:inline-block;padding:12px 24px;font-family:{FONT};font-size:16px;\
+             <a href=\"{}\" style=\"display:inline-block;padding:12px 24px;font-family:{font};font-size:16px;\
              font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px\">{}</a>\
              </td></tr></table></td></tr></table>\n",
             crate::hilfe::html_escape(url.trim()),
@@ -472,6 +555,29 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             )
         }
         Block::Html { html } => format!("{}\n", html.trim()),
+        // Never in a mail (`validate` refuses it): this is the form as the editor shows it.
+        Block::Form {
+            email_label,
+            email_placeholder,
+            button_label,
+            consent_text,
+        } => {
+            use crate::hilfe::html_escape as esc;
+            let text = format!("margin:0 0 8px;font-family:{FONT};font-size:15px;color:{INK}");
+            format!(
+                "<div style=\"margin:0 0 16px\"><p style=\"{text};font-weight:bold\">{}</p>\
+                 <p style=\"margin:0 0 12px;padding:10px 12px;border:1px solid #9ca3af;border-radius:6px;\
+                 font-family:{FONT};font-size:15px;color:#6b7280\">{}&#8203;</p>\
+                 <p style=\"{text}\">&#9744; {} {CONSENT_HINT}</p>\
+                 <p style=\"margin:12px 0 0\"><span style=\"display:inline-block;padding:12px 24px;\
+                 border-radius:6px;background:{accent};font-family:{FONT};font-size:16px;font-weight:bold;\
+                 color:#ffffff\">{}</span></p></div>\n",
+                esc(email_label),
+                esc(email_placeholder),
+                esc(consent_text),
+                esc(button_label),
+            )
+        }
     }
 }
 
@@ -528,8 +634,14 @@ fn tight(s: &str) -> bool {
 
 /// Splits a line into plain text, `**bold**`, `*italic*` and `[label](url)`. Markers without an end stay text.
 fn pieces(line: &str) -> Vec<Piece> {
+    pieces_at(line).into_iter().map(|(p, _)| p).collect()
+}
+
+/// Like `pieces`, each with the byte of the line its source starts at.
+fn pieces_at(line: &str) -> Vec<(Piece, usize)> {
     let mut out = Vec::new();
     let mut plain = String::new();
+    let mut plain_at = 0;
     let mut rest = line;
     while let Some(c) = rest.chars().next() {
         let found = if let Some(after) = rest.strip_prefix("**") {
@@ -557,19 +669,22 @@ fn pieces(line: &str) -> Vec<Piece> {
         match found {
             Some((piece, used)) => {
                 if !plain.is_empty() {
-                    out.push(Piece::Plain(std::mem::take(&mut plain)));
+                    out.push((Piece::Plain(std::mem::take(&mut plain)), plain_at));
                 }
-                out.push(piece);
+                out.push((piece, line.len() - rest.len()));
                 rest = &rest[used..];
             }
             None => {
+                if plain.is_empty() {
+                    plain_at = line.len() - rest.len();
+                }
                 plain.push(c);
                 rest = &rest[c.len_utf8()..];
             }
         }
     }
     if !plain.is_empty() {
-        out.push(Piece::Plain(plain));
+        out.push((Piece::Plain(plain), plain_at));
     }
     out
 }
@@ -641,6 +756,8 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
                 "<div class=\"page-note\">{}</div>\n",
                 page_paragraphs(text, "").trim_end()
             ),
+            // The reader app builds the real form at this place.
+            Block::Form { .. } => continue,
             Block::Divider => "<hr class=\"page-divider\">\n".to_string(),
             Block::Spacer { size } => {
                 let size = match size {
@@ -775,6 +892,17 @@ pub fn render_text(blocks: &[Block]) -> String {
                 Some(crate::html_read::plain_text(&crate::html_read::parse(html)))
                     .filter(|t| !t.is_empty())
             }
+            Block::Form {
+                email_label,
+                button_label,
+                consent_text,
+                ..
+            } => Some(format!(
+                "[Anmeldeformular]\n{}\n[ ] {} {CONSENT_HINT}\n[{}]",
+                email_label.trim(),
+                consent_text.trim(),
+                button_label.trim()
+            )),
         })
         .collect();
     let mut text = parts.join("\n\n");
@@ -915,7 +1043,9 @@ impl crate::store::Store {
         blocks: &[Block],
         public_url: &str,
     ) -> Result<Context, crate::store::StoreError> {
-        let mut ctx = Context::new(self.kunde().await?.farbe());
+        let customer = self.kunde().await?;
+        let mut ctx = Context::new(customer.farbe());
+        ctx.font = customer.font;
         for id in media_ids(blocks) {
             // An image deleted from "Medien" is missing here; `validate` names the block.
             let Ok(m) = self.medium(id).await else {
@@ -1009,6 +1139,36 @@ mod tests {
         ]"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn signup_form_errors_are_correct_german() {
+        let ctx = Context {
+            allow_form: true,
+            ..Context::new("#0054a3")
+        };
+        let error = |email: &str, button: &str, consent: &str| {
+            validate(
+                &[Block::Form {
+                    email_label: email.into(),
+                    email_placeholder: String::new(),
+                    button_label: button.into(),
+                    consent_text: consent.into(),
+                }],
+                &ctx,
+            )
+            .unwrap_err()
+        };
+        assert!(
+            error("", "b", "c").ends_with("Bitte die Beschriftung des E-Mail-Felds eintragen.")
+        );
+        assert!(error("a", "", "c").ends_with("Bitte die Knopfbeschriftung eintragen."));
+        assert!(error("a", "b", "").ends_with("Bitte den Einwilligungstext eintragen."));
+        assert!(
+            error("a", "b", &"x".repeat(501)).ends_with(
+                "Der Einwilligungstext darf höchstens 500 Zeichen in einer Zeile haben."
+            )
+        );
     }
 
     #[test]

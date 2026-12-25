@@ -6,10 +6,10 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { foto, link, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, SMTP_ADDR, ADMIN_LINK, REMOVE_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
-assert.ok(BASE && SMTP_ADDR && ADMIN_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
+const { BASE, SMTP_ADDR, ADMIN_LINK, MAILPIT_API, REMOVE_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(BASE && SMTP_ADDR && ADMIN_LINK && MAILPIT_API && DB_CONTAINER && DB_NAME, 'environment incomplete');
 // For the state "mails are still on their way".
 const sql = (statement) => execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', statement]);
 const DESKTOP = { width: 1280, height: 800 };
@@ -62,7 +62,8 @@ const north = customers.find((c) => c.name === NORTH);
 const south = customers.find((c) => c.name === SOUTH);
 // North sends over its own server: one default for all, another one assigned per newsletter (card 9BF35111).
 const { id: northServer } = await post('mail-servers', { bezeichnung: 'Post Nord', host, port: Number(port), tls: 'none', absender_name: 'Beispielverein', absender_adresse: 'nord@example.test', standard: false });
-await post('mail-servers/assignment', { mailserver: northServer }, { 'X-Mandant': String(north.id) });
+const northSender = (await get('senders')).senders.find((x) => x.mail_server.id === northServer).id;
+await post('senders/assignment', { sender: northSender }, { 'X-Mandant': String(north.id) });
 // Something to lose: recipients and a draft at the newsletter that gets deleted.
 for (const email of ['anna.beispiel@example.test', 'ben.beispiel@example.test']) await post('recipients', { email }, { 'X-Mandant': String(north.id) });
 await post('campaigns', { betreff: 'Frühjahrsgruß', text: 'Hallo zusammen' }, { 'X-Mandant': String(north.id) });
@@ -79,11 +80,61 @@ assert.equal(await p.getByRole('button', { name: /Standard (stilllegen|endgülti
 await button(`${NORTH} stilllegen`).waitFor();
 await images('list');
 
+// ---------------------------------------------------------------- One switcher: the sidebar (card 02CD2017)
+// The page has no button to switch; it only says which newsletter is chosen, and that follows the sidebar.
+async function switchesInSidebar(page, device) {
+  const main = page.locator('main');
+  const chosen = main.locator('li').filter({ has: page.getByText('gerade gewählt', { exact: true }) }).locator('strong');
+  const choose = async (name) => {
+    if (device === 'phone') await page.getByRole('button', { name: 'Navigation öffnen' }).click();
+    await page.getByRole('combobox', { name: 'Newsletter', exact: true }).selectOption({ label: name });
+    await page.locator('h1').filter({ hasText: 'Übersicht' }).first().waitFor();
+    await page.goto(`${BASE}/admin/newsletter`);
+    await main.locator('li').first().waitFor();
+    assert.deepEqual(await chosen.allInnerTexts(), [name], `${device}: "gerade gewählt" after choosing ${name}`);
+  };
+  await page.goto(`${BASE}/admin/newsletter`);
+  await main.locator('li').first().waitFor();
+  assert.equal(await chosen.count(), 1, `${device}: exactly one newsletter is marked as chosen`);
+  assert.equal(await main.getByRole('button', { name: /wechseln/i }).count(), 0, `${device}: a second way to switch on the page`);
+  await choose(SOUTH);
+  assert.equal(await main.getByRole('button', { name: /wechseln/i }).count(), 0, `${device}: a second way to switch on the page`);
+  await choose(NORTH);
+}
+await switchesInSidebar(p, 'desktop');
+await p.setViewportSize(PHONE);
+await switchesInSidebar(p, 'phone');
+await p.setViewportSize(DESKTOP);
+// Without superadmin: a person who manages two newsletters.
+const member = 'mia.muster@example.test';
+const grant = (id) => post('users', { name: 'Mia Muster', email: member, roles: ['Verwaltung'] }, { 'X-Mandant': String(id) });
+// The first mail carries the setup link, the second one (more access) none: read it in between.
+await grant(north.id);
+const setup = link(await postfach(MAILPIT_API).mail(member, 'Zugang'), '/admin/setup');
+await grant(south.id);
+const memberCtx = await browser.newContext({ locale: 'de-DE', viewport: DESKTOP });
+const m = await memberCtx.newPage();
+m.on('pageerror', (e) => errors.push(String(e)));
+await passkeyEinrichten(m, setup);
+await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await m.locator('h1').filter({ hasText: 'Übersicht' }).first().waitFor();
+await switchesInSidebar(m, 'desktop');
+assert.equal(await m.getByRole('button', { name: 'Neuer Newsletter' }).count(), 0, 'the second person is not a superadmin');
+await m.setViewportSize(PHONE);
+await switchesInSidebar(m, 'phone');
+await memberCtx.close();
+await p.goto(`${BASE}/admin/newsletter`);
+// Choose the first newsletter again for the steps below.
+await p.getByRole('combobox', { name: 'Newsletter', exact: true }).selectOption({ label: 'Standard' });
+await h1('Übersicht');
+await p.goto(`${BASE}/admin/newsletter`);
+await h1('Newsletter');
+
 // Stilllegen: reversible, says what it does and shows in the list.
 await button(`${NORTH} stilllegen`).click();
 await message(`„${NORTH}“ ist stillgelegt: keine Anmeldung und kein Versand mehr, die Daten bleiben.`);
 await p.getByText('Stillgelegt', { exact: true }).waitFor();
-assert.equal(await p.getByRole('button', { name: `Zu ${NORTH} wechseln` }).count(), 0, 'cannot switch into a deactivated newsletter');
+assert.equal(await p.getByRole('combobox', { name: 'Newsletter', exact: true }).locator('option', { hasText: NORTH }).count(), 0, 'cannot switch into a deactivated newsletter');
 assert.equal((await get('customers')).mandanten.find((c) => c.id === north.id).archived_at !== null, true);
 // The public sign-up page takes nobody and says so.
 const reader = await ctx.newPage();
@@ -165,7 +216,8 @@ await dialog().getByRole('checkbox').check();
 await button('Endgültig löschen', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
 await message(`„${NORTH}“ ist gelöscht.`);
-assert.equal(await p.getByText(NORTH, { exact: true }).count(), 0, 'still listed after deleting');
+// The message comes first, the list reloads right after it: wait until the entry is gone instead of counting at once.
+await p.getByText(NORTH, { exact: true }).first().waitFor({ state: 'detached' });
 assert.ok(!(await get('customers')).mandanten.some((c) => c.id === north.id), 'still there after deleting');
 assert.equal((await (await ctx.request.get(`${BASE}/c/${north.kennung}/subscribe`)).status()), 404, 'sign-up page after deleting');
 await images('deleted');

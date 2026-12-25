@@ -2,7 +2,7 @@
 # Smoke-Test eines fertig gebauten Abbilds für EINE Plattform:
 #   scripts/smoke.sh linux/amd64 [ABBILD]      (Standard-Abbild: newsletter-rs:abnahme)
 # Startet eigene Container (Präfix newsletter-rs-smoke-) mit MariaDB und Mailpit in einem eigenen Netz,
-# prüft Start, Migrationen, /healthz, das Unterkommando healthcheck, die Anmeldung bis zur
+# richtet den Bestand mit dem Vorgänger-Release ein, aktualisiert auf das Abbild und prüft Start, Migrationen, /healthz, das Unterkommando healthcheck, die Anmeldung bis zur
 # Bestätigungs-Mail in Mailpit und die Bestätigung bis zur Willkommens-Mail. Entfernt danach nur
 # die eigenen Container und das eigene Netz. Mit SMOKE_LOG=DATEI wird die Ausgabe zusätzlich dorthin
 # geschrieben (als Beleg). Mails gehen ausschließlich an Mailpit, Adressen nur unter example.test.
@@ -14,6 +14,8 @@ ABBILD=${2:-newsletter-rs:abnahme}
 case "$PLATTFORM" in linux/amd64 | linux/arm64) ;; *) echo "Plattform $PLATTFORM nicht unterstützt" >&2; exit 2 ;; esac
 ARCH=${PLATTFORM#linux/}
 MARIADB_IMAGE=${MARIADB_IMAGE:-mariadb:11}
+# The smoke is an update run: this published release sets up the data, then the built image takes over the database.
+PREVIOUS_IMAGE=${PREVIOUS_IMAGE:-ghcr.io/magicalwig34653/newsletter-rs:0.24.0}
 MAILPIT_IMAGE=${MAILPIT_IMAGE:-axllent/mailpit}
 NETZ=newsletter-rs-smoke-netz-$ARCH
 DB=newsletter-rs-smoke-mariadb-$ARCH
@@ -64,55 +66,39 @@ log "MariaDB und Mailpit (Test-Mailserver) bereit"
 
 PORT=$(frei)
 BASE=http://127.0.0.1:$PORT
-# Mailserver und Absender stehen nicht in der Umgebung, sondern in der Datenbank (Verwaltung); sie werden unten angelegt.
-docker run -d --name "$APP" --platform "$PLATTFORM" --network "$NETZ" -p "127.0.0.1:$PORT:8080" \
-  -e DATABASE_URL="mysql://newsletter:$DB_PW@db:3306/newsletter" \
-  -e NEWSLETTER_PUBLIC_URL="$BASE" \
-  -e NEWSLETTER_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
-  "$ABBILD" >/dev/null
-# Unter Emulation (fremde Architektur) startet das Programm langsamer.
-for _ in $(seq 1 240); do
-  [[ "$(docker inspect -f '{{.State.Running}}' "$APP")" == true ]] || fehler "Programm beendet sich"
-  curl -fs "$BASE/healthz" >/dev/null && break
-  sleep 0.5
-done
-curl -fs "$BASE/healthz" >/dev/null || fehler "/healthz antwortet nicht"
-log "Programm gestartet, /healthz 200"
-
-docker exec "$APP" /usr/local/bin/newsletter healthcheck || fehler "Unterkommando healthcheck meldet krank"
-log "Unterkommando healthcheck im Container: gesund"
-
-ERWARTET=$(find migrations -name '*.sql' | wc -l | tr -d ' ')
-MIGRIERT=$(docker exec "$DB" mariadb -unewsletter -p"$DB_PW" newsletter -N -e \
-  'SELECT COUNT(*) FROM _sqlx_migrations WHERE success = 1')
-[[ "$MIGRIERT" == "$ERWARTET" ]] || fehler "Migrationen: $MIGRIERT von $ERWARTET"
-log "Migrationen: $MIGRIERT von $ERWARTET eingespielt"
-
-# Das Abbild kennt keinen Test-Zugang: Mailserver und Absender legt der Betreiber in der Verwaltung an (Seite „Server“).
-# Hier direkt in der Datenbank, mit denselben Spalten wie die Verwaltung (Standard-Mailserver des Kunden 1, ohne TLS,
-# kein Passwort). Mailpit liegt im eigenen Netz; wie im Betrieb gibt der Betreiber den Mailserver im eigenen Netz frei.
-# Das Programm liest die Einstellung nach höchstens 2 Sekunden.
-docker exec "$DB" mariadb -unewsletter -p"$DB_PW" newsletter -e "
-INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, benutzer, absender_name, absender_adresse, standard)
-  VALUES (1, 'Smoke-Mailserver', 'mailpit', 1025, 'none', '', 'Beispielpraxis', 'newsletter@example.test', 1);
-INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
-sleep 3
-CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/subscribe")
-[[ "$CODE" == 200 ]] || fehler "GET /subscribe: $CODE"
-log "Anmeldeseite /subscribe: 200"
-
-ADRESSE="smoke-$ARCH-$(date +%s)@example.test"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
-  -d "{\"email\":\"$ADRESSE\",\"einwilligung\":true,\"website\":\"\"}" "$BASE/api/subscribe")
-[[ "$CODE" == 200 ]] || fehler "POST /api/subscribe: $CODE"
-log "Anmeldung $ADRESSE: 200"
-
-# mail_an ANZAHL -> wartet, bis Mailpit so viele Mails an ADRESSE hat, und gibt die ID der neuesten aus.
+ENCRYPTION_KEY=$(openssl rand -base64 32)
+# start_app IMAGE [docker run options]: runs the program against the smoke database and waits for /healthz.
+start_app() {
+  local image=$1
+  shift
+  docker run -d --name "$APP" "$@" --network "$NETZ" -p "127.0.0.1:$PORT:8080" \
+    -e DATABASE_URL="mysql://newsletter:$DB_PW@db:3306/newsletter" \
+    -e NEWSLETTER_PUBLIC_URL="$BASE" \
+    -e NEWSLETTER_ENCRYPTION_KEY="$ENCRYPTION_KEY" \
+    "$image" >/dev/null
+  # Under emulation (foreign architecture) the program starts more slowly.
+  for _ in $(seq 1 240); do
+    [[ "$(docker inspect -f '{{.State.Running}}' "$APP")" == true ]] || fehler "Programm beendet sich"
+    curl -fs "$BASE/healthz" >/dev/null && return 0
+    sleep 0.5
+  done
+  fehler "/healthz antwortet nicht"
+}
+sql() { docker exec "$DB" mariadb -unewsletter -p"$DB_PW" newsletter -N -e "$1"; }
+# signup PATH ADDRESS
+signup() {
+  local code
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+    -d "{\"email\":\"$2\",\"einwilligung\":true,\"website\":\"\"}" "$BASE$1")
+  [[ "$code" == 200 ]] || fehler "POST $1: $code"
+  log "Anmeldung $2: 200"
+}
+# mail_an ADDRESS COUNT -> waits until Mailpit holds that many mails to ADDRESS and prints the ID of the newest.
 mail_an() {
   local antwort
   for _ in $(seq 1 60); do
-    antwort=$(curl -fsG --data-urlencode "query=to:\"$ADRESSE\"" "$MAILPIT/api/v1/search") || true
-    if [[ -n "$antwort" && $(json 'd["messages_count"]' <<<"$antwort") -ge $1 ]]; then
+    antwort=$(curl -fsG --data-urlencode "query=to:\"$1\"" "$MAILPIT/api/v1/search") || true
+    if [[ -n "$antwort" && $(json 'd["messages_count"]' <<<"$antwort") -ge $2 ]]; then
       json 'd["messages"][0]["ID"]' <<<"$antwort"
       return 0
     fi
@@ -120,7 +106,46 @@ mail_an() {
   done
   return 1
 }
-ID=$(mail_an 1) || fehler "keine Bestätigungs-Mail in Mailpit"
+
+# The existing installation: previous release, its mail server entered as its administration stores it (default of
+# customer 1, no TLS, no password). Mailpit is in the own network, so the operator allows internal mail servers.
+start_app "$PREVIOUS_IMAGE"
+sql "
+INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, benutzer, absender_name, absender_adresse, standard)
+  VALUES (1, 'Smoke-Mailserver', 'mailpit', 1025, 'none', '', 'Beispielpraxis', 'newsletter@example.test', 1);
+INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
+sleep 3
+OLD_ADDRESS="smoke-old-$ARCH-$(date +%s)@example.test"
+signup /api/anmelden "$OLD_ADDRESS"
+mail_an "$OLD_ADDRESS" 1 >/dev/null || fehler "keine Bestätigungs-Mail vom Vorgänger $PREVIOUS_IMAGE"
+log "Vorgänger $PREVIOUS_IMAGE verschickt die Bestätigungs-Mail"
+docker rm -f "$APP" >/dev/null
+
+# Update: the built image takes over the same database; nothing is entered again.
+start_app "$ABBILD" --platform "$PLATTFORM"
+log "Update auf das neue Abbild, /healthz 200"
+
+docker exec "$APP" /usr/local/bin/newsletter healthcheck || fehler "Unterkommando healthcheck meldet krank"
+log "Unterkommando healthcheck im Container: gesund"
+
+ERWARTET=$(find migrations -name '*.sql' | wc -l | tr -d ' ')
+MIGRIERT=$(sql 'SELECT COUNT(*) FROM _sqlx_migrations WHERE success = 1')
+[[ "$MIGRIERT" == "$ERWARTET" ]] || fehler "Migrationen: $MIGRIERT von $ERWARTET"
+log "Migrationen: $MIGRIERT von $ERWARTET eingespielt"
+
+SENDER=$(sql "SELECT CONCAT(s.address, ' über ', m.bezeichnung) FROM senders s
+  JOIN mailserver m ON m.id = s.mail_server_id WHERE s.is_default = 1")
+[[ "$SENDER" == "newsletter@example.test über Smoke-Mailserver" ]] ||
+  fehler "Update verliert den Mailserver: Standard-Absender ist '$SENDER'"
+log "Nach dem Update: Standard-Absender $SENDER"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/subscribe")
+[[ "$CODE" == 200 ]] || fehler "GET /subscribe: $CODE"
+log "Anmeldeseite /subscribe: 200"
+
+ADRESSE="smoke-$ARCH-$(date +%s)@example.test"
+signup /api/subscribe "$ADRESSE"
+
+ID=$(mail_an "$ADRESSE" 1) || fehler "keine Bestätigungs-Mail in Mailpit"
 MAIL=$(curl -fs "$MAILPIT/api/v1/message/$ID")
 log "Bestätigungs-Mail in Mailpit: Betreff \"$(json 'd["Subject"]' <<<"$MAIL")\""
 TOKEN=$(json 'd["Text"]' <<<"$MAIL" | grep -o '/confirm?token=[A-Za-z0-9_-]*' | head -1 | cut -d= -f2)
@@ -131,7 +156,7 @@ log "Bestätigungs-Link zeigt auf $BASE/confirm"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
   -d "{\"token\":\"$TOKEN\"}" "$BASE/api/confirm")
 [[ "$CODE" == 200 ]] || fehler "POST /api/confirm: $CODE"
-ID=$(mail_an 2) || fehler "keine Willkommens-Mail in Mailpit"
+ID=$(mail_an "$ADRESSE" 2) || fehler "keine Willkommens-Mail in Mailpit"
 log "Bestätigt; Willkommens-Mail in Mailpit: Betreff \"$(curl -fs "$MAILPIT/api/v1/message/$ID" | json 'd["Subject"]')\""
 
 log "SMOKE GRÜN: $PLATTFORM"

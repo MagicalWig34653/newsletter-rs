@@ -138,3 +138,173 @@ async fn every_customer_sends_as_before_over_one_default_and_assignments() {
             .unwrap();
     assert_eq!(visible, 5);
 }
+
+/// State of releases v0.23.0 and v0.24.0 (both schema 0071) with data: the sender migration keeps every sender, the default and the
+/// choice per newsletter.
+const BEFORE_SENDERS: &str = "
+INSERT INTO mandanten (id, name, kennung) VALUES (2, 'Beispielverein', 'verein'), (3, 'Beispielladen', 'laden');
+INSERT INTO mailserver (id, mandant_id, bezeichnung, host, port, tls, benutzer, passwort, absender_name,
+    absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, standard, all_customers) VALUES
+  (11, NULL, 'Praxis', 'smtp.example.test', 587, 'required', 'praxis', 'encrypted-1', 'Beispielpraxis',
+      'praxis@example.test', 'antwort@example.test', 10, 60, 500, 1, 0),
+  (14, NULL, 'Relay', 'relay.example.test', 587, 'required', 'relay', 'encrypted-4', 'Beispiel Versand',
+      'versand@example.test', '', 0, 0, 0, NULL, 0);
+UPDATE mandanten SET default_global_mailserver_id = 14 WHERE id = 3;
+";
+
+#[tokio::test]
+async fn update_from_v0_23_and_v0_24_keeps_senders_default_and_choice_per_newsletter() {
+    let url = testdb::fresh_url().await;
+    let pool = MySqlPoolOptions::new()
+        .max_connections(4)
+        .connect(&url)
+        .await
+        .unwrap();
+    sqlx::migrate!("./migrations")
+        .run_to(71, &pool)
+        .await
+        .expect("migrations of v0.24.0");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(BEFORE_SENDERS.to_string()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let chosen = "SELECT customer_id, id, sender_name, sender_address, reply_to FROM customer_mailservers \
+                  WHERE is_default ORDER BY customer_id";
+    type Row = (u64, u64, String, String, String);
+    let before: Vec<Row> = sqlx::query_as(chosen).fetch_all(&pool).await.unwrap();
+
+    Store::connect(&url).await.expect("update to the new state");
+
+    let after: Vec<Row> = sqlx::query_as(chosen).fetch_all(&pool).await.unwrap();
+    assert_eq!(after, before);
+    assert_eq!(after.iter().map(|r| r.1).collect::<Vec<_>>(), [11, 11, 14]);
+    let senders: Vec<(String, String, u64, Option<i8>)> = sqlx::query_as(
+        "SELECT name, address, mail_server_id, is_default FROM senders ORDER BY mail_server_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        senders,
+        [
+            (
+                "Beispielpraxis".into(),
+                "praxis@example.test".into(),
+                11,
+                Some(1)
+            ),
+            (
+                "Beispiel Versand".into(),
+                "versand@example.test".into(),
+                14,
+                None
+            ),
+        ]
+    );
+}
+
+/// State before the senders (migration 0073): newsletter 2 has chosen the second mail server.
+async fn updated_with_an_old_choice() -> Store {
+    let url = testdb::fresh_url().await;
+    let pool = MySqlPoolOptions::new()
+        .max_connections(2)
+        .connect(&url)
+        .await
+        .unwrap();
+    sqlx::migrate!("./migrations")
+        .run_to(72, &pool)
+        .await
+        .expect("migrations before the senders");
+    sqlx::raw_sql(
+        "INSERT INTO mandanten (id, name, kennung) VALUES (2, 'Beispielverein', 'verein');
+         INSERT INTO mailserver (id, mandant_id, bezeichnung, host, port, tls, benutzer, passwort, absender_name,
+             absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, standard) VALUES
+           (11, NULL, 'Hauptpost', 'a.example.test', 587, 'required', 'a', 'x', 'Beispielpraxis',
+               'praxis@example.test', '', 0, 0, 0, 1),
+           (12, NULL, 'Alte Post', 'b.example.test', 587, 'required', 'b', 'x', 'Beispielverein',
+               'verein@example.test', '', 0, 0, 0, NULL);
+         UPDATE mandanten SET default_global_mailserver_id = 12 WHERE id = 2;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    Store::connect(&url).await.expect("update to the new state")
+}
+
+/// The server a newsletter sends over, as this and the previous version read it.
+async fn server_of(st: &Store, newsletter: u64) -> u64 {
+    sqlx::query_scalar("SELECT id FROM customer_mailservers WHERE customer_id = ? AND is_default")
+        .bind(newsletter)
+        .fetch_one(st.pool())
+        .await
+        .unwrap()
+}
+
+/// The statement with which v0.24.0 stores the choice of a mail server.
+async fn previous_version_chooses(st: &Store, newsletter: u64, server: Option<u64>) {
+    sqlx::query("UPDATE mandanten SET default_global_mailserver_id = ? WHERE id = ?")
+        .bind(server)
+        .bind(newsletter)
+        .execute(st.pool())
+        .await
+        .unwrap();
+}
+
+async fn sender_on(st: &Store, server: u64) -> u64 {
+    sqlx::query_scalar("SELECT id FROM senders WHERE mail_server_id = ?")
+        .bind(server)
+        .fetch_one(st.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn old_mail_server_can_be_deleted_after_update() {
+    let st = updated_with_an_old_choice().await;
+    // Everything the administration offers: back to the default sender, then delete the old sender.
+    st.assign_sender(2, None).await.unwrap();
+    st.sender_delete(sender_on(&st, 12).await).await.unwrap();
+    st.mailserver_loeschen(12).await.unwrap();
+    assert_eq!(server_of(&st, 2).await, 11);
+}
+
+#[tokio::test]
+async fn previous_version_choice_of_mail_server_takes_effect_after_rollback() {
+    let st = updated_with_an_old_choice().await;
+    previous_version_chooses(&st, 2, Some(11)).await;
+    assert_eq!(server_of(&st, 2).await, 11);
+    previous_version_chooses(&st, 2, Some(12)).await;
+    assert_eq!(server_of(&st, 2).await, 12);
+    // Making the chosen sender the default ends the choice, also for a later rollback.
+    st.sender_make_default(sender_on(&st, 12).await)
+        .await
+        .unwrap();
+    st.sender_make_default(sender_on(&st, 11).await)
+        .await
+        .unwrap();
+    assert_eq!(server_of(&st, 2).await, 11);
+    previous_version_chooses(&st, 2, Some(12)).await;
+    assert_eq!(server_of(&st, 2).await, 12);
+    previous_version_chooses(&st, 2, None).await;
+    assert_eq!(server_of(&st, 2).await, 11);
+
+    // The next update takes the choice over, so the administration shows what really sends.
+    previous_version_chooses(&st, 2, Some(12)).await;
+    st.migrate().await.unwrap();
+    assert_eq!(server_of(&st, 2).await, 12);
+    assert_eq!(
+        st.sender_assignment(2).await.unwrap(),
+        Some(sender_on(&st, 12).await)
+    );
+
+    // After the next update the choice made here counts again, and a rollback sees it.
+    st.assign_sender(2, Some(sender_on(&st, 12).await))
+        .await
+        .unwrap();
+    assert_eq!(server_of(&st, 2).await, 12);
+    previous_version_chooses(&st, 2, Some(11)).await;
+    assert_eq!(server_of(&st, 2).await, 11);
+    st.assign_sender(2, None).await.unwrap();
+    previous_version_chooses(&st, 2, Some(12)).await;
+    assert_eq!(server_of(&st, 2).await, 12);
+}

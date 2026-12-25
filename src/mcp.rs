@@ -15,6 +15,7 @@
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
 
+use crate::german_time::german_time;
 use crate::import::{self, Art, Optionen};
 use crate::link_address::{AddressError, Checker};
 use crate::mailer::Mailer;
@@ -51,18 +52,22 @@ nichts. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht.
 3. freigeben erst, wenn die Person die Test-Mail gesehen hat, ausdrücklich den Versand an alle genannten Empfänger verlangt \
 und dir den Freigabe-Code aus der Test-Mail nennt. Jede Änderung braucht eine neue Test-Mail und damit \
 einen neuen Code. \
+Nennt die Person eine Wunschzeit, gib sie bei freigeben als send_at an (deutsche Zeit); send_reschedule ändert sie, \
+send_cancel bricht die Planung ab. \
 4. Der Versand läuft in Portionen im Hintergrund, je nach Zahl der Empfänger Minuten bis Stunden; nenn \
 keine Dauer, den Stand zeigt bericht; anhalten und fortsetzen steuern ihn. Bereits verschickte \
 Mails lassen sich nicht zurückholen. \
 Gibt es mehrere Newsletter, gib bei jedem Werkzeug newsletter an (die Namen zeigt newsletters); frag die Person, \
-für welchen Newsletter es gehen soll, und rate nie. Die Person sieht und ändert nur die Newsletter, für die ihre \
-Gruppe Rechte hat. \
+für welchen Newsletter es gehen soll, und rate nie. Die Person sieht und ändert nur die Newsletter, für die sie \
+eine Rolle hat. \
 5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
 Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft campaign_list. \
-Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Die Person kann keine Adressen eintragen oder ändern: Leser \
-kommen über die Anmeldung auf der Website dazu (außer der einmaligen Übernahme aus Mailchimp über \
-import_mailchimp), wer eine neue Adresse hat, meldet sich dort damit an. Schlag \
-keinen anderen Weg vor und nenn keine Quellen oder Listen, die du nicht aus den Werkzeugen kennst. \
+Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Will die Person eine Adresse eintragen, nimm contact_add; hat sich die Adresse eines Empfängers geändert, \
+contact_change_address. Beides nur auf ausdrücklichen Wunsch und nur mit Adressen, die die Person selbst nennt. Immer \
+geht eine Bestätigungs-Mail raus: angemeldet bzw. umgestellt ist erst nach dem Klick auf den Link; sag der Person das. \
+Ohne Bestätigung trägst du niemanden ein. Sonst kommen Leser über die Anmeldung auf der Website dazu (außer der \
+einmaligen Übernahme aus Mailchimp über import_mailchimp). Schlag keinen anderen Weg vor und nenn keine Quellen \
+oder Listen, die du nicht aus den Werkzeugen kennst. \
 Tags sind Merkmale an Adressen (z. B. wer sich für etwas vorgemerkt hat): tags zeigt sie, \
 interessenten die Personen dazu, tag_setzen, tag_speichern und tag_loeschen ändern sie nur auf ausdrücklichen \
 Wunsch; ein Tag meldet niemanden für den Newsletter an. \
@@ -147,6 +152,7 @@ fn current_args(tool: &str, args: &Value) -> Value {
     match tool {
         "person_newsletters"
         | "newsletter_rename"
+        | "newsletter_address_set"
         | "person_create"
         | "newsletter_archive"
         | "newsletter_restore"
@@ -182,6 +188,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "people"
         | "person"
         | "newsletter_settings"
+        | "admin_appearance"
         | "signup_protection"
         | "roles"
         | "interessenten"
@@ -189,6 +196,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_link_check"
         | "mail_servers"
         | "mail_server_check"
+        | "senders"
         | "media_list"
         | "media_get"
         | "audit_log"
@@ -196,10 +204,14 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "signup_mail_read"
         | "draft_read"
         | "template_list" => Some("assistent.lesen"),
-        "entwurf_speichern"
+        // Calls a paid outside API and uses up the daily limit: only with the right to send.
+        "ai_assist"
+        | "entwurf_speichern"
         | "draft_text_replace"
         | "test_mail_senden"
         | "freigeben"
+        | "send_reschedule"
+        | "send_cancel"
         | "anhalten"
         | "fortsetzen"
         | "import_mailchimp"
@@ -228,6 +240,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_create"
         | "assign_to_newsletter"
         | "newsletter_rename"
+        | "newsletter_address_set"
         | "newsletter_create"
         | "newsletter_archive"
         | "newsletter_restore"
@@ -237,7 +250,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_group_assign"
         | "newsletter_group_delete"
         | "newsletter_settings_save"
+        | "admin_appearance_save"
         | "signup_protection_save"
+        | "status_line_save"
         | "role_save"
         | "role_delete"
         | "draft_copy"
@@ -250,11 +265,18 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "draft_create_from_template"
         | "contact_delete"
         | "contact_resubscribe"
-        | "mail_server_default"
+        | "contact_add"
+        | "contact_change_address"
         | "mail_server_test"
-        | "mail_server_assign"
         | "mail_server_save"
         | "mail_server_delete"
+        | "sender_dns"
+        | "sender_test"
+        | "sender_signature_check"
+        | "sender_assign"
+        | "sender_save"
+        | "sender_default"
+        | "sender_delete"
         | "signup_mail_save"
         | "signup_mail_test"
         | "signup_mail_publish"
@@ -293,26 +315,40 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "template_save"
         | "template_rename"
         | "template_delete"
-        | "draft_create_from_template" => Some("versand.bearbeiten"),
+        | "draft_create_from_template"
+        | "ai_assist" => Some("versand.bearbeiten"),
         "roles" | "role_save" | "role_delete" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
-        "newsletter_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
-        "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
+        "newsletter_settings_save" | "signup_protection_save" | "status_line_save" => {
+            Some("kunde.verwalten")
+        }
+        "freigeben" | "send_reschedule" | "send_cancel" | "anhalten" | "fortsetzen" => {
+            Some("versand.freigeben")
+        }
         "import_mailchimp" => Some("import.ausfuehren"),
         "tag_setzen"
         | "contact_resubscribe"
         | "contact_note_save"
         | "group_save"
         | "group_members"
-        | "group_delete" => Some("kontakte.aendern"),
+        | "group_delete"
+        | "contact_change_address" => Some("kontakte.aendern"),
+        "contact_add" => Some("kontakte.anlegen"),
+        // Not a tool of its own: `tag_setzen` when it only unsubscribes, see `right_name`.
+        "contact_unsubscribe" => Some("kontakte.abmelden"),
         "contact_delete" => Some("kontakte.loeschen"),
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
-        "mail_servers" | "mail_server_check" | "mail_server_assign" | "mail_server_test" => {
-            Some("mailserver.verwalten")
-        }
+        "mail_servers"
+        | "mail_server_check"
+        | "mail_server_test"
+        | "senders"
+        | "sender_dns"
+        | "sender_test"
+        | "sender_signature_check"
+        | "sender_assign" => Some("mailserver.verwalten"),
         _ => None,
     }
 }
@@ -332,6 +368,15 @@ fn may_use(z: &Zugriff, tool: &str) -> bool {
         && tool_scope(z, tool) != Umfang::Auswahl(Default::default())
 }
 
+/// The name whose right a call needs; differs from the tool only for unsubscribing through `tag_setzen`.
+fn right_name<'a>(tool: &'a str, args: &Value) -> &'a str {
+    if tool == "tag_setzen" && tags::unsubscribes(args) {
+        "contact_unsubscribe"
+    } else {
+        tool
+    }
+}
+
 /// Liest eine Liste von Adressen (durch Komma getrennt), klein geschrieben.
 pub fn adressliste(liste: &str) -> Vec<String> {
     liste
@@ -341,6 +386,8 @@ pub fn adressliste(liste: &str) -> Vec<String> {
         .collect()
 }
 
+mod admin_branding;
+mod ai_assist;
 mod assign;
 mod audit;
 mod contacts;
@@ -352,6 +399,7 @@ mod media;
 mod newsletter_groups;
 mod overview;
 mod people;
+mod senders;
 mod signup_mails;
 mod signup_protection;
 mod tags;
@@ -370,7 +418,7 @@ type Ergebnis = Result<(String, Value), String>;
 
 /// Shown before the assistant switches the confirmation mail off.
 const MAIL_OFF_WARNING: &str = "Bestätigungs-Mail abschalten: Anmeldungen gelten sofort. \
-     Schalten Sie für die Anmeldeseite unter „Schutz vor automatischen Anmeldungen“ die Sicherheitsprüfung ein. \
+     Schalten Sie für die Anmeldeseite unter „Schutz vor Bots“ die Sicherheitsprüfung ein. \
      Ohne bestandene Prüfung werden Anmeldungen abgewiesen.";
 
 impl Server {
@@ -691,6 +739,7 @@ impl Server {
             "person_create" => return self.person_create(args, user).await,
             "assign_to_newsletter" => return self.assign_to_newsletter(args, user).await,
             "newsletter_rename" => return self.newsletter_rename(args, user).await,
+            "newsletter_address_set" => return self.newsletter_address_set(args, user).await,
             "newsletter_create" => return self.newsletter_create(args, user).await,
             "newsletter_archive" => return self.newsletter_archive(args, user).await,
             "newsletter_restore" => return self.newsletter_restore(args, user).await,
@@ -701,14 +750,21 @@ impl Server {
             "newsletter_group_assign" => return self.newsletter_group_assign(args, user).await,
             "newsletter_group_delete" => return self.newsletter_group_delete(args, user).await,
             // Mail servers belong to the installation: no newsletter selection, superadmins only.
+            // The look of the administration belongs to the installation: superadmins only.
+            "admin_appearance" => return self.admin_appearance(user).await,
+            "admin_appearance_save" => return self.admin_appearance_save(args, user).await,
             "mail_server_save" => return self.mail_server_save(args, user).await,
-            "mail_server_default" => return self.mail_server_default(args, user).await,
             "mail_server_delete" => return self.mail_server_delete(args, user).await,
+            "sender_save" => return self.sender_save(args, user).await,
+            "sender_default" => return self.sender_default(args, user).await,
+            "sender_delete" => return self.sender_delete(args, user).await,
             _ => {}
         }
-        if scope(name).is_none() {
+        if scope(name).is_none() || name == "contact_unsubscribe" {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
+        // Whose right the call needs: unsubscribing needs what the button in the administration needs.
+        let right = right_name(name, args);
         // Which newsletter the tool works for: `newsletter` names it (the earlier `kunde` and `customer` still do).
         let mut args = args.clone();
         let mut named = args["kunde"]
@@ -718,7 +774,7 @@ impl Server {
         if let (None, Some(wanted)) = (&named, args["newsletter"].as_str()) {
             let wanted = wanted.trim().to_lowercase();
             named = self
-                .erlaubte(user, name)
+                .erlaubte(user, right)
                 .await?
                 .into_iter()
                 .find(|m| {
@@ -727,38 +783,59 @@ impl Server {
                 .map(|m| m.name);
         }
         let customer = named.as_deref();
-        let (s, z) = self.fuer_kunden(user, name, customer).await?;
-        // `newsletter` that only named the whole newsletter is not a list inside it.
-        if customer.is_some() && args["newsletter"].is_string() {
+        let (s, z) = self.fuer_kunden(user, right, customer).await?;
+        // A named newsletter must be the one the tool now works for, or a list inside it. It is never silently
+        // replaced by the only newsletter the person may work on.
+        let wanted = match &args["newsletter"] {
+            Value::Null => None,
+            Value::String(t) if t.trim().is_empty() => None,
+            v => Some(v.clone()),
+        };
+        if let Some(wanted) = wanted {
+            let id = wanted.as_u64();
+            let text = wanted.as_str().map(|t| t.trim().to_lowercase());
+            let is = |name: &str, key: Option<&str>| {
+                text.as_deref().is_some_and(|t| {
+                    t == name.to_lowercase() || key.is_some_and(|k| t == k.to_lowercase())
+                })
+            };
             let lists = s
                 .store
                 .newsletter_liste()
                 .await
                 .map_err(|e| e.to_string())?;
-            let wanted = args["newsletter"]
-                .as_str()
-                .unwrap_or_default()
-                .trim()
-                .to_lowercase();
             if !lists
                 .iter()
-                .any(|l| l.name.to_lowercase() == wanted || l.kennung.to_lowercase() == wanted)
+                .any(|l| id == Some(l.id) || is(&l.name, Some(&l.kennung)))
             {
+                // The whole newsletter named: the tool itself must not take it for a list.
+                let allowed = self.erlaubte(user, right).await?;
+                if !allowed
+                    .iter()
+                    .any(|m| m.id == s.store.mandant() && is(&m.name, m.kennung.as_deref()))
+                {
+                    let names: Vec<&str> = allowed.iter().map(|m| m.name.as_str()).collect();
+                    return Err(format!(
+                        "Diesen Newsletter gibt es für dich nicht. Zur Wahl: {}.",
+                        names.join(", ")
+                    ));
+                }
                 args.as_object_mut().map(|o| o.remove("newsletter"));
             }
         }
         let args = &args;
-        if !may_use(&z, name) {
+        if !may_use(&z, right) {
             return Err("Dafür fehlt dir das Recht.".into());
         }
         // Für welche Newsletter das Werkzeug für diese Person gilt.
-        let u = tool_scope(&z, name);
+        let u = tool_scope(&z, right);
         match name {
             "audit_log" => s.audit_log(args, &z).await,
             "newsletter_settings" => s.newsletter_settings().await,
             "newsletter_settings_save" => s.newsletter_settings_save(args, user).await,
             "signup_protection" => s.signup_protection().await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
+            "status_line_save" => s.status_line_save(args, user).await,
             "roles" => s.roles().await,
             "role_save" => s.role_save(args, user).await,
             "role_delete" => s.role_delete(args, user).await,
@@ -766,6 +843,7 @@ impl Server {
             "draft_convert_blocks" => s.draft_convert_blocks(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
             "draft_read" => s.draft_read(args, &u).await,
+            "ai_assist" => s.ai_assist(args, user).await,
             "template_save" => s.template_save(args, &u, user).await,
             "template_list" => s.template_list(&u).await,
             "template_rename" => s.template_rename(args, &u, user).await,
@@ -775,6 +853,8 @@ impl Server {
             "draft_text_replace" => s.draft_text_replace(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
+            "send_reschedule" => s.reschedule(args, &u).await,
+            "send_cancel" => s.cancel_planned(args, &u).await,
             "anhalten" => s.steuern(args, true, &u).await,
             "fortsetzen" => s.steuern(args, false, &u).await,
             "bericht" => s.bericht(args, &u).await,
@@ -800,6 +880,8 @@ impl Server {
             "contact_note_save" => s.contact_note_save(args, &z, user).await,
             "contact_delete" => s.contact_delete(args, &u, user).await,
             "contact_resubscribe" => s.contact_resubscribe(args, &z, user).await,
+            "contact_add" => s.contact_add(args, &u, &z, user).await,
+            "contact_change_address" => s.contact_change_address(args, &u, &z, user).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
             "group_members" => s.group_members(args, &z, user).await,
@@ -811,7 +893,11 @@ impl Server {
             "newsletter_link_check" => s.newsletter_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
             "mail_server_check" => s.mail_server_check(args, user).await,
-            "mail_server_assign" => s.mail_server_assign(args, user).await,
+            "senders" => s.senders().await,
+            "sender_dns" => s.sender_dns(args, user).await,
+            "sender_test" => s.sender_test(args, user).await,
+            "sender_signature_check" => s.sender_signature_check(args, user).await,
+            "sender_assign" => s.sender_assign(args, user).await,
             "mail_server_test" => s.mail_server_test(args, user).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,
             "optin_way_delete" => s.optin_way_delete(args, &z, user).await,
@@ -863,6 +949,7 @@ impl Server {
                     Ok((text, mut daten)) => {
                         // Manche Clients geben dem Modell nur die strukturierte Antwort weiter; die
                         // Meldung mit dem nächsten Schritt gehört deshalb auch dort hinein.
+                        german_stamps(&mut daten);
                         if let Some(o) = daten.as_object_mut() {
                             o.insert("meldung".into(), json!(text));
                         }
@@ -1239,14 +1326,19 @@ impl Server {
             .as_ref()
             .map(|r| format!("\n\n{}", r.summary()))
             .unwrap_or_default();
+        let warning = self.store.campaign_sender_warning(id).await.ok().flatten();
+        let sender = warning
+            .as_ref()
+            .map(|w| format!("\n\nAbsender: {w} Versenden geht trotzdem; sag es der Person."))
+            .unwrap_or_default();
         Ok((
             format!(
                 "Test-Mail „[Test] {}“ an {adresse} verschickt. {folge} Oben in der Test-Mail steht der \
                  Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an \
-                 alle ausdrücklich verlangt und dir den Code nennt.{hints}",
+                 alle ausdrücklich verlangt und dir den Code nennt.{hints}{sender}",
                 c.subject
             ),
-            json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment}),
+            json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment, "sender_warning": warning}),
         ))
     }
 
@@ -1278,7 +1370,7 @@ impl Server {
             .map(|v| {
                 let when = v
                     .edited_at
-                    .map(|t| t.format("%d.%m. %H:%M").to_string())
+                    .map(zeit_de)
                     .unwrap_or_else(|| "ohne Zeit".into());
                 let by = v.edited_by.as_deref().unwrap_or("Assistent oder Programm");
                 format!(
@@ -1291,7 +1383,7 @@ impl Server {
             format!("Entwurf {id} hat noch keine früheren Fassungen.")
         } else {
             format!(
-                "Frühere Fassungen von Entwurf {id} (neueste zuerst, Zeiten UTC):\n{}",
+                "Frühere Fassungen von Entwurf {id} (neueste zuerst, deutsche Zeit):\n{}",
                 lines.join("\n")
             )
         };
@@ -1369,9 +1461,10 @@ impl Server {
         self.versand_pruefen(id, a, umfang).await?;
         let code = text(a, "freigabe_code")?;
         self.tag_draft_gate(id, umfang).await?;
+        let send_at = send_time(a)?;
         let n = self
             .store
-            .approve_tested_campaign(id, code, chrono::Utc::now())
+            .approve_tested_campaign(id, code, chrono::Utc::now(), send_at)
             .await
             .map_err(|e| meldung(e, id))?;
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
@@ -1385,13 +1478,63 @@ impl Server {
                 self.rueckmeldung.join(", ")
             )
         };
+        let warning = self.store.campaign_sender_warning(id).await.ok().flatten();
+        let sender = warning
+            .as_ref()
+            .map(|w| format!("\n\nAbsender: {w}"))
+            .unwrap_or_default();
+        let how = match send_at {
+            Some(at) => format!(
+                "Der Versand ist geplant für {}. Bis dahin ändert send_reschedule die Zeit, send_cancel bricht ab.",
+                crate::german_time::german_moment(at)
+            ),
+            None => "Der Versand läuft in Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, \
+                     anhalten stoppt den Rest."
+                .into(),
+        };
+        Ok((
+            format!("Newsletter {id} freigegeben für {audience}. {how} {danach}{sender}"),
+            json!({"id": id, "empfaenger": n, "sender_warning": warning, "scheduled_at": send_at}),
+        ))
+    }
+
+    async fn reschedule(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        self.tag_draft_gate(id, umfang).await?;
+        // Required, so that a forgotten field never sends at once: `null` says "now" on purpose.
+        if a.get("send_at").is_none() {
+            return Err("send_at fehlt: die neue Zeit, oder null für sofort.".into());
+        }
+        let send_at = send_time(a)?;
+        self.store
+            .reschedule_send(id, send_at, chrono::Utc::now())
+            .await
+            .map_err(|e| meldung(e, id))?;
+        let text = match send_at {
+            Some(at) => format!(
+                "Newsletter {id} ist jetzt geplant für {}.",
+                crate::german_time::german_moment(at)
+            ),
+            None => format!("Der Versand von Newsletter {id} beginnt jetzt."),
+        };
+        Ok((text, json!({"id": id, "scheduled_at": send_at})))
+    }
+
+    async fn cancel_planned(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        self.tag_draft_gate(id, umfang).await?;
+        self.store
+            .cancel_send(id, chrono::Utc::now())
+            .await
+            .map_err(|e| meldung(e, id))?;
         Ok((
             format!(
-                "Newsletter {id} freigegeben für {audience}. Der Versand läuft in \
-                 Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, anhalten stoppt den \
-                 Rest. {danach}"
+                "Planung abgebrochen, nichts verschickt. Newsletter {id} ist wieder ein Entwurf; \
+                 zum Freigeben braucht es eine neue Test-Mail."
             ),
-            json!({"id": id, "empfaenger": n}),
+            json!({"id": id}),
         ))
     }
 
@@ -1421,12 +1564,9 @@ impl Server {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let r = self.store.report(id).await.map_err(|e| meldung(e, id))?;
-        let mut t = format!(
-            "Newsletter {id}: {}. {}",
-            versand::zustand(&r.status),
-            zahlen(&r)
-        );
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
+        let now = chrono::Utc::now();
+        let mut t = format!("Newsletter {id}: {}. {}", c.state_phrase(now), zahlen(&r));
         if r.status == "draft" {
             t.push_str(&format!(
                 " Bei Freigabe jetzt an {}.",
@@ -1452,12 +1592,19 @@ impl Server {
                 crate::versand::grund_einfach(&f.error)
             ));
         }
+        if r.failed_deleted > 0 {
+            t.push_str(&format!(
+                "\n{}",
+                crate::versand::deleted_note(r.failed_deleted, r.failed.len())
+            ));
+        }
         // Was die Person mit Adressen tun kann: derselbe Hinweis wie in der Rückmeldungs-Mail.
         if let Some(h) = crate::versand::hinweis_adressen(&r.failed) {
             t.push_str(&format!("\n{h}"));
         }
         // Dem Assistenten nur den einfachen Grund geben, nie den Rohtext des Mailservers.
         let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;
+        v["scheduled_at"] = json!(c.planned(now));
         v["tags"] = tag_names(&c);
         v["tag_match"] = tag_match(&c);
         v["failed"] = r
@@ -1488,7 +1635,7 @@ impl Server {
                 "\n- Nr. {}: „{}“ – {}, angelegt {}. {}",
                 c.id,
                 c.subject,
-                versand::zustand(&c.status),
+                c.state_phrase(chrono::Utc::now()),
                 zeit_de(c.created_at),
                 zahlen(&r)
             ));
@@ -1612,10 +1759,62 @@ fn im_ordner(ordner: &Path, name: &str) -> Result<PathBuf, String> {
 
 /// Zeitpunkt aus der Datenbank (UTC) in deutscher Zeit, wie ihn die Person erwartet.
 fn zeit_de(utc: chrono::NaiveDateTime) -> String {
-    utc.and_utc()
-        .with_timezone(&chrono_tz::Europe::Berlin)
-        .format("%d.%m.%Y %H:%M Uhr")
+    german_time(utc.and_utc())
+        .format("%d.%m.%Y, %H:%M Uhr")
         .to_string()
+}
+
+/// `send_at` of a call: absent or null = now.
+fn send_time(a: &Value) -> Result<Option<chrono::DateTime<chrono::Utc>>, String> {
+    match &a["send_at"] {
+        Value::Null => Ok(None),
+        v => v
+            .as_str()
+            .and_then(crate::german_time::parse_send_time)
+            .map(Some)
+            .ok_or_else(|| "send_at ist keine Zeit; Beispiel: 2026-12-28T08:00.".into()),
+    }
+}
+
+/// The assistant may read the data instead of the text, where a time without an offset passes for German time:
+/// every timestamp field of an answer goes out on the German clock, with its offset. Only fields named like a
+/// time are touched, so that a subject or a note that looks like one stays as written.
+fn german_stamps(value: &mut Value) {
+    match value {
+        Value::Array(rows) => rows.iter_mut().for_each(german_stamps),
+        Value::Object(fields) => {
+            for (key, v) in fields {
+                let time = key.ends_with("_at")
+                    || key.ends_with("_until")
+                    || [
+                        "at",
+                        "angelegt",
+                        "zuletzt",
+                        "bis",
+                        "letzte_anmeldung",
+                        "bestaetigt",
+                        "last_seen",
+                    ]
+                    .contains(&key.as_str());
+                match v.as_str().filter(|_| time).and_then(utc_stamp) {
+                    Some(at) => *v = json!(german_time(at).to_rfc3339()),
+                    None => german_stamps(v),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A timestamp as answers carry it: with offset, or without one as stored (UTC).
+fn utc_stamp(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    if let Ok(at) = chrono::DateTime::parse_from_rfc3339(s) {
+        return Some(at.to_utc());
+    }
+    s.replacen(' ', "T", 1)
+        .parse::<chrono::NaiveDateTime>()
+        .ok()
+        .map(|at| at.and_utc())
 }
 
 /// Zahlen eines Berichts in einem Satz.
@@ -1633,7 +1832,7 @@ fn zahlen(r: &versand::Report) -> String {
         r.total,
         r.pending,
         r.skipped,
-        r.failed.len()
+        r.failed_count()
     )
 }
 
@@ -1812,9 +2011,27 @@ fn werkzeuge() -> Value {
                             verlangt und den Freigabe-Code aus der Test-Mail genannt hat.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
-                "freigabe_code": {"type": "string", "description": "Code, den die Person aus der letzten Test-Mail nennt"}
+                "freigabe_code": {"type": "string", "description": "Code, den die Person aus der letzten Test-Mail nennt"},
+                "send_at": {"type": "string", "description": "Wunschzeit, z. B. 2026-12-28T08:00 (ohne Versatz: deutsche Zeit). Weglassen = sofort."}
             }, "required": ["id", "freigabe_code"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true}
+        },
+        {
+            "name": "send_reschedule",
+            "title": "Versandzeit ändern",
+            "description": "Ändert die Zeit eines geplanten, noch nicht begonnenen Versands; send_at null verschickt sofort an alle. \
+                            Nur auf ausdrücklichen Wunsch der Person.",
+            "inputSchema": {"type": "object", "properties": {"id": id,
+                "send_at": {"type": ["string", "null"], "description": "Neue Zeit, z. B. 2026-12-28T10:00 (ohne Versatz: deutsche Zeit), oder null = jetzt"}
+            }, "required": ["id", "send_at"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true}
+        },
+        {
+            "name": "send_cancel",
+            "title": "Geplanten Versand abbrechen",
+            "description": "Bricht einen geplanten, noch nicht begonnenen Versand ab: nichts wird verschickt, der Newsletter ist wieder ein Entwurf.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
         {
             "name": "anhalten",
@@ -1921,6 +2138,7 @@ fn werkzeuge() -> Value {
         l.extend(contacts::note_tools());
         l.push(contacts::delete_tool());
         l.push(contacts::resubscribe_tool());
+        l.extend(contacts::address_tools());
         l.push(audit::tool());
         l.extend(media::tools());
         l.extend(assign::tools());
@@ -1929,8 +2147,11 @@ fn werkzeuge() -> Value {
         l.extend(convert::tools());
         l.extend(newsletter_groups::tools());
         l.extend(templates::tools());
+        l.extend(ai_assist::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
+        l.extend(admin_branding::tools());
+        l.extend(senders::tools());
         l.extend(signup_mails::tools());
         l.push(json!({
             "name": "newsletter_link_check",
@@ -1959,11 +2180,11 @@ mod tests {
         let t = |s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
         assert_eq!(
             super::zeit_de(t("2026-12-03 22:02")),
-            "03.12.2026 23:02 Uhr"
+            "03.12.2026, 23:02 Uhr"
         );
         assert_eq!(
             super::zeit_de(t("2026-07-01 10:00")),
-            "01.07.2026 12:00 Uhr"
+            "01.07.2026, 12:00 Uhr"
         );
     }
 }

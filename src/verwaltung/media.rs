@@ -52,6 +52,7 @@ fn refusal(r: Refusal) -> Response {
                 "used_in": uses.used_in,
                 "hidden": uses.hidden,
                 "logo": uses.logo,
+                "symbol": uses.symbol,
             }),
         ),
         Refusal::Locked => fehler(StatusCode::FORBIDDEN, crate::media::LOCKED_MESSAGE),
@@ -115,6 +116,7 @@ async fn with_uses(a: &App, s: &Sitzung, id: u64) -> Result<Value, Response> {
     v["used_in"] = json!(uses.used_in);
     v["hidden"] = json!(uses.hidden);
     v["logo"] = json!(uses.logo);
+    v["symbol"] = json!(uses.symbol);
     v["in_sent"] = json!(uses.in_sent);
     v["own_address"] = json!(own_address);
     v["can_edit"] = json!(s.zugriff.hat("versand.bearbeiten"));

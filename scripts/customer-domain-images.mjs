@@ -23,7 +23,7 @@ const first = await data.newPage();
 await passkeyEinrichten(first, process.env.VERWALTER_LINK);
 const { post } = await verwaltungsApi(data, BASE, fresh);
 await post('customers/1', { name: 'Beispielpraxis' });
-await post('settings', { akzentfarbe: '#0054a3', ueberschrift: 'Neues aus der Beispielpraxis' });
+await post('settings', { akzentfarbe: '#0054a3' });
 const tag = await post('tags', { name: 'Kurse' });
 await post('ways', { name: 'Kursseite', tag_id: tag.id ?? tag.tag?.id });
 const state = await data.storageState();
@@ -85,7 +85,8 @@ for (const mode of ['hell', 'dunkel']) {
     await p.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Newsletter-Seite');
     await p.getByRole('dialog').getByLabel('Adresse für Bestätigungen').waitFor();
     await shot(p, '12-formular-ohne-standard', mode, device, '#form-address', 'center');
-    await p.goto(`${BASE}/admin/settings`);
+    await p.goto(`${BASE}/admin/settings/signup`);
+    await p.getByRole('button', { name: 'Adresse in E-Mails ändern' }).click();
     await shot(p, '01-einstellungen-system', mode, device, card);
     await p.getByLabel('Eigene Domain (DNS)').check();
     await p.locator('#link-host').fill('news.beispielpraxis');

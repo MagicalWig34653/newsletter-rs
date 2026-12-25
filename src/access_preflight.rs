@@ -15,11 +15,20 @@ pub struct NewsletterCheck {
 
 #[derive(Debug, Clone, Default)]
 pub struct Preflight {
+    /// The roles conversion has run: nothing left to check.
+    pub converted: bool,
     pub newsletters: Vec<NewsletterCheck>,
 }
 
 /// Counts per newsletter. A database without the old tables has nothing to convert and passes.
 pub async fn run(pool: &MySqlPool) -> Result<Preflight, sqlx::Error> {
+    // After the conversion „only preregistered“ is normal; update.sh runs this before every update.
+    if crate::access_conversion::done(pool).await? {
+        return Ok(Preflight {
+            converted: true,
+            ..Preflight::default()
+        });
+    }
     let tables: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() \
          AND table_name IN ('mandanten', 'newsletters', 'contacts')",
@@ -37,7 +46,10 @@ pub async fn run(pool: &MySqlPool) -> Result<Preflight, sqlx::Error> {
     )
     .fetch_all(pool)
     .await?;
-    Ok(Preflight { newsletters })
+    Ok(Preflight {
+        converted: false,
+        newsletters,
+    })
 }
 
 impl Preflight {
@@ -70,6 +82,10 @@ impl Preflight {
 
     /// The report for the operator, in German.
     pub fn report(&self) -> String {
+        if self.converted {
+            return "Vorprüfung: Die Umstellung auf Rollen ist schon gelaufen, es ist nichts zu klären."
+                .into();
+        }
         let mut out = String::from("Vorprüfung der Umstellung auf Rollen (ändert nichts):\n");
         for n in &self.newsletters {
             let lists = if n.inner_lists == 1 {
@@ -105,6 +121,7 @@ mod tests {
     #[test]
     fn one_preregistered_person_reads_as_one() {
         let p = Preflight {
+            converted: false,
             newsletters: vec![NewsletterCheck {
                 name: "Beispielverein".into(),
                 inner_lists: 1,

@@ -2,10 +2,11 @@
 //! Rückmeldung, Website-Anbindung) und der Wechsel des Schlüssels, mit dem Geheimnisse in der Datenbank liegen.
 
 use crate::benutzer::protokollieren;
-use crate::config::{MAX_BUTTON, MAX_TEXT, Texts};
+use crate::config::{MAX_TEXT, Texts};
 use crate::schluessel::Schluessel;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
+use std::collections::HashMap;
 
 /// Akzentfarbe, wenn beim Kunden nichts eingetragen ist.
 pub const STANDARD_FARBE: &str = "#0054a3";
@@ -18,9 +19,6 @@ pub struct Mandant {
     /// Links in verschickten Mails weiter gelten.
     pub kennung: Option<String>,
     pub akzentfarbe: Option<String>,
-    pub ueberschrift: Option<String>,
-    pub einleitung: Option<String>,
-    pub knopf: Option<String>,
     pub thema: Option<String>,
     /// Links unter den öffentlichen Seiten; ohne Eintrag steht dort keiner.
     pub datenschutz_url: Option<String>,
@@ -48,6 +46,16 @@ pub struct Mandant {
     pub contact_website: Option<String>,
     /// The medium shown as logo in system mails and reader pages.
     pub logo_media_id: Option<u64>,
+    /// Logo for dark backgrounds; without one the logo sits on a white field there.
+    pub logo_dark_media_id: Option<u64>,
+    /// Font of reader pages and mails (`sans`, `serif`, `verdana`); `None`: sans-serif.
+    pub font: Option<String>,
+    /// The medium shown in the browser tab and on the home screen (see [`crate::reader_symbol`]).
+    pub symbol_media_id: Option<u64>,
+    /// Own title, description and image of the link preview (see [`crate::link_preview`]).
+    pub share_title: Option<String>,
+    pub share_description: Option<String>,
+    pub share_media_id: Option<u64>,
     /// Deactivated since then (see [`crate::customer_lifecycle`]).
     pub archived_at: Option<chrono::NaiveDateTime>,
     pub archived_by: Option<String>,
@@ -56,9 +64,10 @@ pub struct Mandant {
 macro_rules! select_mandant {
     ($rest:literal) => {
         concat!(
-            "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
+            "SELECT id, name, kennung, akzentfarbe, thema, rueckmeldung_an, ",
             "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, signup_page, ",
-            "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, ",
+            "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, logo_dark_media_id, font, symbol_media_id, ",
+            "share_title, share_description, share_media_id, ",
             "archived_at, archived_by FROM mandanten ",
             $rest
         )
@@ -93,6 +102,17 @@ impl Mandant {
         }
     }
 
+    /// Where the signup page lives. A website connected by the PHP library only serves the confirm and unsubscribe
+    /// links of mails, so its signup page stays on the system address.
+    pub fn signup_url(&self, public_url: &str) -> String {
+        let base = if self.link_mode == "website" {
+            self.system_basis(public_url)
+        } else {
+            self.basis(public_url)
+        };
+        format!("{}/subscribe", base.trim_end_matches('/'))
+    }
+
     /// The public pages on the system address; they stay valid for links in older mails.
     pub fn system_basis(&self, public_url: &str) -> String {
         match &self.kennung {
@@ -101,20 +121,11 @@ impl Mandant {
         }
     }
 
-    /// Texte der Anmeldeseite: eigene Angaben, sonst die Standardtexte des Programms.
+    /// The customer's own topic, if any.
     pub fn texte(&self) -> Texts {
-        let mut t = Texts::default();
-        for (feld, eigen) in [
-            (&mut t.heading, &self.ueberschrift),
-            (&mut t.intro, &self.einleitung),
-            (&mut t.button, &self.knopf),
-            (&mut t.topic, &self.thema),
-        ] {
-            if let Some(e) = eigen {
-                feld.clone_from(e);
-            }
+        Texts {
+            topic: self.thema.clone().unwrap_or_default(),
         }
-        t
     }
 
     /// Akzentfarbe: eigene Angabe, sonst die Standardfarbe.
@@ -152,9 +163,6 @@ impl Mandant {
 #[derive(Debug, Default, Clone, serde::Deserialize)]
 pub struct Angaben {
     pub akzentfarbe: Option<String>,
-    pub ueberschrift: Option<String>,
-    pub einleitung: Option<String>,
-    pub knopf: Option<String>,
     pub thema: Option<String>,
     pub datenschutz_url: Option<String>,
     pub impressum_url: Option<String>,
@@ -172,6 +180,16 @@ pub struct Angaben {
     pub contact_website: Option<String>,
     /// Id of a medium; empty removes the logo.
     pub logo_media_id: Option<String>,
+    /// Id of a medium for dark backgrounds; empty removes it.
+    pub logo_dark_media_id: Option<String>,
+    /// `sans`, `serif` or `verdana`; empty returns to sans.
+    pub font: Option<String>,
+    /// Id of a medium; empty returns to the neutral mark.
+    pub symbol_media_id: Option<String>,
+    /// Link preview; empty goes back to name and logo.
+    pub share_title: Option<String>,
+    pub share_description: Option<String>,
+    pub share_media_id: Option<String>,
 }
 
 /// Contact details of a newsletter as readers see them; only what is filled in.
@@ -204,8 +222,8 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
         (&mut a.contact_street, "Straße und Hausnummer", 200),
         (&mut a.contact_city, "PLZ und Ort", 200),
         (&mut a.contact_phone, "Telefon", 40),
-        (&mut a.contact_email, "Kontakt-E-Mail", 254),
-        (&mut a.contact_website, "Kontakt-Website", MAX_ADRESSE),
+        (&mut a.contact_email, "E-Mail", 254),
+        (&mut a.contact_website, "Website", MAX_ADRESSE),
     ] {
         let Some(v) = field else { continue };
         *v = v.trim().to_string();
@@ -226,19 +244,55 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
     if let Some(v) = &mut a.contact_email
         && !v.is_empty()
     {
-        *v = crate::web::normalize_email(v)
-            .ok_or("Kontakt-E-Mail: bitte eine gültige E-Mail-Adresse.")?;
+        *v = crate::web::normalize_email(v).ok_or("E-Mail: bitte eine gültige E-Mail-Adresse.")?;
     }
     if let Some(v) = &a.contact_website
         && !v.is_empty()
         && !webadresse(v)
     {
-        return Err("Kontakt-Website: bitte die ganze Adresse mit https:// am Anfang.".into());
+        return Err("Website: bitte die ganze Adresse mit https:// am Anfang.".into());
     }
-    if let Some(v) = &mut a.logo_media_id {
+    for (value, label) in [
+        (&mut a.logo_media_id, "Logo"),
+        (&mut a.logo_dark_media_id, "Logo"),
+        (&mut a.symbol_media_id, "Symbol"),
+    ] {
+        if let Some(v) = value {
+            *v = v.trim().to_string();
+            if !v.is_empty() && v.parse::<u64>().is_err() {
+                return Err(format!("{label}: bitte ein Bild aus „Medien“ wählen."));
+            }
+        }
+    }
+    if let Some(v) = &mut a.font {
+        *v = v.trim().to_ascii_lowercase();
+        if !v.is_empty() && !crate::theme::FONTS.contains(&v.as_str()) {
+            return Err("Schrift: bitte eine der angebotenen Schriften wählen.".into());
+        }
+    }
+    for (value, label, max) in [
+        (
+            &mut a.share_title,
+            "Titel der Link-Vorschau",
+            crate::link_preview::MAX_TITLE,
+        ),
+        (
+            &mut a.share_description,
+            "Beschreibung der Link-Vorschau",
+            crate::link_preview::MAX_DESCRIPTION,
+        ),
+    ] {
+        if let Some(v) = value {
+            *v = v.split_whitespace().collect::<Vec<_>>().join(" ");
+            if v.chars().count() > max {
+                return Err(format!("{label}: höchstens {max} Zeichen."));
+            }
+        }
+    }
+    if let Some(v) = &mut a.share_media_id {
         *v = v.trim().to_string();
         if !v.is_empty() && v.parse::<u64>().is_err() {
-            return Err("Logo: bitte ein Bild aus „Medien“ wählen.".into());
+            return Err("Bild der Link-Vorschau: bitte ein Bild aus „Medien“ wählen.".into());
         }
     }
     Ok(())
@@ -248,7 +302,7 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
 const MAX_ADRESSE: usize = 500;
 
 /// Nur ganze Web-Adressen: was hier steht, wird öffentlich verlinkt (kein `javascript:`, kein relativer Pfad).
-fn webadresse(s: &str) -> bool {
+pub(crate) fn webadresse(s: &str) -> bool {
     let klein = s.to_ascii_lowercase();
     (klein.starts_with("https://") || klein.starts_with("http://"))
         && s.chars().count() <= MAX_ADRESSE
@@ -260,12 +314,7 @@ impl Angaben {
     /// Prüft und glättet die Eingaben; Fehlertext in Alltagssprache.
     pub fn pruefen(mut self) -> Result<Angaben, String> {
         check_contact(&mut self)?;
-        for (feld, name, max) in [
-            (&mut self.ueberschrift, "Überschrift", MAX_TEXT),
-            (&mut self.einleitung, "Einleitung", MAX_TEXT),
-            (&mut self.knopf, "Beschriftung des Knopfs", MAX_BUTTON),
-            (&mut self.thema, "Thema", MAX_TEXT),
-        ] {
+        for (feld, name, max) in [(&mut self.thema, "Thema", MAX_TEXT)] {
             let Some(v) = feld else { continue };
             *v = v.trim().to_string();
             if v.chars().count() > max || v.chars().any(char::is_control) {
@@ -340,11 +389,97 @@ pub async fn active(st: &Store) -> Result<Vec<Mandant>, StoreError> {
 }
 
 pub async fn je_kennung(st: &Store, kennung: &str) -> Result<Mandant, StoreError> {
-    sqlx::query_as(select_mandant!("WHERE kennung = ?"))
+    let current: Option<Mandant> = sqlx::query_as(select_mandant!("WHERE kennung = ?"))
         .bind(kennung)
         .fetch_optional(st.pool())
-        .await?
-        .ok_or(StoreError::NotFound)
+        .await?;
+    if let Some(m) = current {
+        return Ok(m);
+    }
+    sqlx::query_as(select_mandant!(
+        "WHERE id = (SELECT mandant_id FROM former_customer_slugs WHERE slug = ?)"
+    ))
+    .bind(kennung)
+    .fetch_optional(st.pool())
+    .await?
+    .ok_or(StoreError::NotFound)
+}
+
+/// Former addresses per newsletter, in alphabetical order.
+pub async fn former_addresses(st: &Store) -> Result<HashMap<u64, Vec<String>>, StoreError> {
+    let rows: Vec<(u64, String)> =
+        sqlx::query_as("SELECT mandant_id, slug FROM former_customer_slugs ORDER BY slug")
+            .fetch_all(st.pool())
+            .await?;
+    let mut all: HashMap<u64, Vec<String>> = HashMap::new();
+    for (id, slug) in rows {
+        all.entry(id).or_default().push(slug);
+    }
+    Ok(all)
+}
+
+/// An address for the public pages that nobody else has or ever had. Locks all newsletters until the transaction
+/// ends, so two changes cannot take the same one.
+async fn check_address(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    address: &str,
+    except: u64,
+) -> Result<(), StoreError> {
+    let refuse = |text: &str| Err(StoreError::State(text.into()));
+    if address.is_empty() {
+        return refuse("Bitte einen Kurznamen eingeben.");
+    }
+    if !address
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return refuse("Nur kleine Buchstaben, Ziffern und Bindestriche.");
+    }
+    if address.len() > 40 {
+        return refuse("Höchstens 40 Zeichen.");
+    }
+    sqlx::query("SELECT id FROM mandanten FOR UPDATE")
+        .fetch_all(&mut **tx)
+        .await?;
+    let taken: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM mandanten WHERE kennung = ? AND id <> ?) \
+         + (SELECT COUNT(*) FROM former_customer_slugs WHERE slug = ? AND mandant_id <> ?) \
+         + (SELECT COUNT(*) FROM deleted_customers WHERE customer_key = ?)",
+    )
+    .bind(address)
+    .bind(except)
+    .bind(address)
+    .bind(except)
+    .bind(address)
+    .fetch_one(&mut **tx)
+    .await?;
+    if taken > 0 {
+        return refuse("Diese Adresse ist schon vergeben. Bitte eine andere wählen.");
+    }
+    // The assistant finds a newsletter by name or address, so another one's name would point to the wrong one.
+    let a_name: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM mandanten WHERE LOWER(name) = ? AND id <> ?")
+            .bind(address)
+            .bind(except)
+            .fetch_one(&mut **tx)
+            .await?;
+    if a_name > 0 {
+        return refuse(
+            "Dieser Kurzname ist der Name eines anderen Newsletters. Bitte einen anderen wählen.",
+        );
+    }
+    Ok(())
+}
+
+/// Which input a refused [`anlegen_with_address`] or [`update`] is about, and why.
+pub type InputError = (&'static str, StoreError);
+
+fn name_error(e: impl Into<StoreError>) -> InputError {
+    ("name", e.into())
+}
+
+fn address_error(e: impl Into<StoreError>) -> InputError {
+    ("address", e.into())
 }
 
 /// Kennung aus dem Namen: Kleinbuchstaben, Ziffern und Bindestriche; `leer`, wenn nichts übrig bleibt.
@@ -398,21 +533,41 @@ pub async fn anlegen(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
-    let mut tx = st.pool().begin().await?;
-    let name = name_pruefen(&mut tx, name, 0).await?;
+    anlegen_with_address(st, name, None, von, now)
+        .await
+        .map_err(|(_, e)| e)
+}
+
+/// [`anlegen`] with a chosen address; without one (or an empty one) it follows from the name.
+pub async fn anlegen_with_address(
+    st: &Store,
+    name: &str,
+    address: Option<&str>,
+    von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<u64, InputError> {
+    let mut tx = st.pool().begin().await.map_err(name_error)?;
+    let name = name_pruefen(&mut tx, name, 0).await.map_err(name_error)?;
+    let chosen = address.map(str::trim).filter(|a| !a.is_empty());
+    if let Some(a) = chosen {
+        check_address(&mut tx, a, 0).await.map_err(address_error)?;
+    }
     let basis = kennung_aus(&name, "kunde");
-    let mut kennung = basis.clone();
+    let mut kennung = chosen.map_or_else(|| basis.clone(), String::from);
     let mut n = 1;
-    loop {
-        // Never the address of a deleted customer: links in its old mails must not lead to the new one.
+    while chosen.is_none() {
+        // Never a former address or that of a deleted customer: links in old mails must not lead to the new one.
         let da: i64 = sqlx::query_scalar(
             "SELECT (SELECT COUNT(*) FROM mandanten WHERE kennung = ?) \
+             + (SELECT COUNT(*) FROM former_customer_slugs WHERE slug = ?) \
              + (SELECT COUNT(*) FROM deleted_customers WHERE customer_key = ?)",
         )
         .bind(&kennung)
         .bind(&kennung)
+        .bind(&kennung)
         .fetch_one(&mut *tx)
-        .await?;
+        .await
+        .map_err(name_error)?;
         if da == 0 {
             break;
         }
@@ -429,9 +584,12 @@ pub async fn anlegen(
     .bind(millis(now))
     .bind(millis(now))
     .execute(&mut *tx)
-    .await?
+    .await
+    .map_err(name_error)?
     .last_insert_id();
-    crate::newsletter::newsletter_1_anlegen(&mut tx, id).await?;
+    crate::newsletter::newsletter_1_anlegen(&mut tx, id)
+        .await
+        .map_err(name_error)?;
     protokollieren(
         &mut *tx,
         id,
@@ -442,8 +600,9 @@ pub async fn anlegen(
         &name,
         now,
     )
-    .await?;
-    tx.commit().await?;
+    .await
+    .map_err(name_error)?;
+    tx.commit().await.map_err(name_error)?;
     Ok(id)
 }
 
@@ -455,42 +614,108 @@ pub async fn umbenennen(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    let mut tx = st.pool().begin().await?;
-    let name = name_pruefen(&mut tx, name, id).await?;
-    let da: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mandanten WHERE id = ?")
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if da == 0 {
-        return Err(StoreError::NotFound);
+    update(st, id, name, None, way, von, now)
+        .await
+        .map_err(|(_, e)| e)
+}
+
+/// Saves the name and, if given, the address of the public pages, both or neither. The address before stays valid.
+/// The first newsletter has no address of its own (its pages are at the root) and gets none.
+pub async fn update(
+    st: &Store,
+    id: u64,
+    name: &str,
+    address: Option<&str>,
+    way: &str,
+    von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), InputError> {
+    let mut tx = st.pool().begin().await.map_err(name_error)?;
+    let name = name_pruefen(&mut tx, name, id).await.map_err(name_error)?;
+    let row: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT name, kennung FROM mandanten WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(name_error)?;
+    let Some((old_name, current)) = row else {
+        return Err(name_error(StoreError::NotFound));
+    };
+    let changed = address
+        .map(str::trim)
+        .filter(|a| Some(*a) != current.as_deref());
+    if let Some(new) = changed {
+        let Some(old) = &current else {
+            return Err(address_error(StoreError::State(
+                "Der erste Newsletter hat keinen Kurznamen in seiner Adresse.".into(),
+            )));
+        };
+        check_address(&mut tx, new, id)
+            .await
+            .map_err(address_error)?;
+        // Going back to a former address takes it off that list.
+        sqlx::query("DELETE FROM former_customer_slugs WHERE slug = ?")
+            .bind(new)
+            .execute(&mut *tx)
+            .await
+            .map_err(address_error)?;
+        sqlx::query("INSERT INTO former_customer_slugs (slug, mandant_id) VALUES (?, ?)")
+            .bind(old)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(address_error)?;
+        sqlx::query("UPDATE mandanten SET kennung = ? WHERE id = ?")
+            .bind(new)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(address_error)?;
+        protokollieren(
+            &mut *tx,
+            id,
+            von,
+            way,
+            "newsletter.address",
+            ("mandant", Some(id)),
+            &format!("{old} → {new}"),
+            now,
+        )
+        .await
+        .map_err(address_error)?;
     }
-    sqlx::query("UPDATE mandanten SET name = ? WHERE id = ?")
+    if address.is_none() || name != old_name {
+        sqlx::query("UPDATE mandanten SET name = ? WHERE id = ?")
+            .bind(&name)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(name_error)?;
+        // The one list inside carries the same name; with several, each keeps its own.
+        sqlx::query(
+            "UPDATE newsletters SET name = ? WHERE mandant_id = ? \
+             AND (SELECT COUNT(*) FROM (SELECT id FROM newsletters WHERE mandant_id = ?) AS one) = 1",
+        )
         .bind(&name)
         .bind(id)
+        .bind(id)
         .execute(&mut *tx)
-        .await?;
-    // The one list inside carries the same name; with several, each keeps its own.
-    sqlx::query(
-        "UPDATE newsletters SET name = ? WHERE mandant_id = ? \
-         AND (SELECT COUNT(*) FROM (SELECT id FROM newsletters WHERE mandant_id = ?) AS one) = 1",
-    )
-    .bind(&name)
-    .bind(id)
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
-    protokollieren(
-        &mut *tx,
-        id,
-        von,
-        way,
-        "kunde.umbenennen",
-        ("mandant", Some(id)),
-        &name,
-        now,
-    )
-    .await?;
-    tx.commit().await?;
+        .await
+        .map_err(name_error)?;
+        protokollieren(
+            &mut *tx,
+            id,
+            von,
+            way,
+            "kunde.umbenennen",
+            ("mandant", Some(id)),
+            &name,
+            now,
+        )
+        .await
+        .map_err(name_error)?;
+    }
+    tx.commit().await.map_err(name_error)?;
     Ok(())
 }
 
@@ -523,11 +748,8 @@ pub async fn angaben_setzen_via(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 17] = [
+    let spalten: [(&str, &str, Option<String>); 20] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
-        ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
-        ("einleitung", "Einleitung", a.einleitung.clone()),
-        ("knopf", "Knopf", a.knopf.clone()),
         ("thema", "Thema", a.thema.clone()),
         (
             "datenschutz_url",
@@ -561,9 +783,38 @@ pub async fn angaben_setzen_via(
             a.contact_website.clone(),
         ),
         ("logo_media_id", "Logo", a.logo_media_id.clone()),
+        (
+            "logo_dark_media_id",
+            "Logo für dunklen Hintergrund",
+            a.logo_dark_media_id.clone(),
+        ),
+        ("font", "Schrift", a.font.clone()),
+        ("share_title", "Link-Vorschau: Titel", a.share_title.clone()),
+        (
+            "share_description",
+            "Link-Vorschau: Beschreibung",
+            a.share_description.clone(),
+        ),
+        (
+            "share_media_id",
+            "Link-Vorschau: Bild",
+            a.share_media_id.clone(),
+        ),
+        ("symbol_media_id", "Symbol", a.symbol_media_id.clone()),
     ];
-    // Only an image of this newsletter's own "Medien".
-    if let Some(id) = a.logo_media_id.as_deref().filter(|v| !v.is_empty()) {
+    // Only images of this newsletter's own "Medien".
+    for (id, label) in [
+        (a.logo_media_id.as_deref(), "Logo"),
+        (
+            a.logo_dark_media_id.as_deref(),
+            "Logo für dunklen Hintergrund",
+        ),
+        (a.share_media_id.as_deref(), "Bild der Link-Vorschau"),
+        (a.symbol_media_id.as_deref(), "Symbol"),
+    ] {
+        let Some(id) = id.filter(|v| !v.is_empty()) else {
+            continue;
+        };
         let own: Option<u64> =
             sqlx::query_scalar("SELECT id FROM media WHERE id = ? AND customer_id = ?")
                 .bind(id)
@@ -571,9 +822,9 @@ pub async fn angaben_setzen_via(
                 .fetch_optional(st.pool())
                 .await?;
         if own.is_none() {
-            return Err(StoreError::State(
-                "Logo: Dieses Bild gibt es unter „Medien“ nicht.".into(),
-            ));
+            return Err(StoreError::State(format!(
+                "{label}: Dieses Bild gibt es unter „Medien“ nicht."
+            )));
         }
     }
     let mut tx = st.pool().begin().await?;
@@ -656,6 +907,7 @@ pub async fn schluessel_wechseln(
     let mut n = 0;
     for (tabelle, spalte) in [
         ("mailserver", "passwort"),
+        ("mailserver", "bounce_password"),
         ("mandanten", "website_schluessel"),
         ("mandanten", "turnstile_secret"),
         ("users", "totp_geheimnis"),
@@ -664,6 +916,8 @@ pub async fn schluessel_wechseln(
         ("newsletters", "turnstile_secret"),
         // The secret key of each form.
         ("optin_ways", "turnstile_secret"),
+        // The own DKIM key of each sender.
+        ("senders", "dkim_private_key"),
     ] {
         let q = format!(
             "SELECT id, {spalte} FROM {tabelle} WHERE {spalte} IS NOT NULL AND {spalte} <> '' FOR UPDATE"
@@ -688,6 +942,60 @@ pub async fn schluessel_wechseln(
                 .await?;
             n += 1;
         }
+    }
+    // The settings have no id; the Claude API key is the one encrypted value among them.
+    let ai_key: Option<String> = sqlx::query_scalar(
+        "SELECT wert FROM einstellungen WHERE name = 'claude_api_key' AND wert <> '' FOR UPDATE",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(value) = ai_key.filter(|v| neu.entschluesseln(v).is_err()) {
+        let plain = alt.entschluesseln(&value).map_err(|_| {
+            StoreError::State(
+                "einstellungen.claude_api_key ist weder mit dem alten noch mit dem neuen Schlüssel lesbar".into(),
+            )
+        })?;
+        sqlx::query("UPDATE einstellungen SET wert = ? WHERE name = 'claude_api_key'")
+            .bind(neu.verschluesseln(&plain))
+            .execute(&mut *tx)
+            .await?;
+        n += 1;
+    }
+    // The sender key kept with a release that has not finished yet.
+    // nl-frei: Systemlauf: key rotation at program start, no view of a person
+    let released: Vec<(u64, String)> = sqlx::query_as(
+        "SELECT id, approved_config FROM campaigns WHERE status <> 'done' AND approved_config IS NOT NULL \
+         FOR UPDATE",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for (id, text) in released {
+        let Ok(mut config) = serde_json::from_str::<crate::mailserver::SendConfig>(&text) else {
+            continue;
+        };
+        let Some(signature) = config
+            .signature
+            .as_mut()
+            .filter(|s| !s.encrypted_key.is_empty())
+        else {
+            continue;
+        };
+        if neu.entschluesseln(&signature.encrypted_key).is_ok() {
+            continue;
+        }
+        let plain = alt.entschluesseln(&signature.encrypted_key).map_err(|_| {
+            StoreError::State(format!(
+                "campaigns.approved_config (ID {id}) ist weder mit dem alten noch mit dem neuen Schlüssel lesbar"
+            ))
+        })?;
+        signature.encrypted_key = neu.verschluesseln(&plain);
+        // nl-frei: Systemlauf: key rotation at program start, no view of a person
+        sqlx::query("UPDATE campaigns SET approved_config = ? WHERE id = ?")
+            .bind(serde_json::to_string(&config).unwrap_or_default())
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        n += 1;
     }
     tx.commit().await?;
     Ok(n)

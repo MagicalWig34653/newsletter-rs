@@ -3,6 +3,8 @@
 //! into `abos`). A tag without confirmation gets an entry marked `ohne_bestaetigung`, so sends, unsubscribe link
 //! and proof work exactly as for an entry the person made. Nothing here lifts an unsubscribe.
 
+use crate::german_time::german_time;
+use crate::rechte::Umfang;
 use crate::store::{Store, StoreError, confirm_ttl, millis, norm_key};
 use crate::tags::Tag;
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -152,6 +154,52 @@ impl Person {
     }
 }
 
+/// The list entry of a newsletter a person left.
+#[derive(sqlx::FromRow)]
+struct Left {
+    id: u64,
+    newsletter_id: u64,
+    confirm_token: Option<String>,
+    confirm_expires_at: Option<NaiveDateTime>,
+    unsubscribed_at: Option<NaiveDateTime>,
+}
+
+impl Left {
+    /// A request to subscribe again is already open (not an address change).
+    fn waiting(&self, p: &Person, now: DateTime<Utc>) -> bool {
+        p.request_email.is_none()
+            && self.confirm_token.is_some()
+            && self.confirm_expires_at.is_some_and(|e| e >= millis(now))
+    }
+}
+
+/// Subscribes the list entry at once; the person mirrors it.
+async fn subscribe_again(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    p: &Person,
+    left: &Left,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    crate::abos::keep_proof(tx, left.id).await?;
+    // nl-frei: the newsletter was chosen within the caller's scope
+    sqlx::query(
+        // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
+        "UPDATE abos SET status = 'subscribed', ohne_bestaetigung = IF(confirmed_at IS NULL, 1, ohne_bestaetigung), \
+         source = IF(confirmed_at IS NULL, ?, source), signup_at = COALESCE(signup_at, ?), unsubscribed_at = NULL, \
+         confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, request_ip = NULL, \
+         request_source = NULL, request_consent_version = NULL, \
+         unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
+    )
+    .bind(SOURCE_UNCONFIRMED)
+    .bind(millis(now))
+    .bind(crate::links::new_token())
+    .bind(left.id)
+    .execute(&mut **tx)
+    .await?;
+    crate::abos::person_spiegeln(tx, p.id).await?;
+    Ok(())
+}
+
 // nl-frei: every caller passes ids already filtered by its scope (`Umfang::kontakte`)
 const PERSON: &str = "SELECT id, email, status, confirmed_at, ohne_bestaetigung, confirm_token, \
      confirm_expires_at, request_email FROM contacts WHERE id = ? AND mandant_id = ? FOR UPDATE";
@@ -274,24 +322,25 @@ impl Store {
         Ok(outcome)
     }
 
-    /// Subscribes people who unsubscribed again. With a confirmation mail only the click subscribes (a mail is
-    /// queued, nothing else changes); without one the person is subscribed at once and the entry says so. Undeliverable
-    /// addresses and anybody who did not unsubscribe are left out; deleted addresses are not in the list at all.
+    /// Subscribes people who unsubscribed again, at the newsletter they left (the latest one within `scope`). With a
+    /// confirmation mail only the click subscribes (a mail is queued, nothing else changes); without one the person
+    /// is subscribed at once and the entry says so. Undeliverable addresses and anybody who did not unsubscribe are
+    /// left out; deleted addresses are not in the list at all.
     pub async fn resubscribe(
         &self,
         confirmation: Confirmation,
         contacts: &[u64],
+        scope: &Umfang,
         actor: Actor,
         dry_run: bool,
         now: DateTime<Utc>,
     ) -> Result<Outcome, StoreError> {
-        let (_, name) = self.newsletter_target().await?.ok_or_else(|| {
-            StoreError::State(
-                "Wieder anmelden geht nur, solange es einen einzigen Newsletter gibt.".into(),
-            )
-        })?;
+        let own: String = sqlx::query_scalar("SELECT name FROM mandanten WHERE id = ?")
+            .bind(self.mandant())
+            .fetch_one(self.pool())
+            .await?;
         let mut outcome = Outcome {
-            name: name.clone(),
+            name: own.clone(),
             ..Outcome::default()
         };
         let mut ids = contacts.to_vec();
@@ -307,15 +356,32 @@ impl Store {
                 .await?;
             let Some(person) = person else { continue };
             outcome.matched += 1;
-            let skip = if person.status == "cleaned" {
-                Some(Skip::Undeliverable)
-            } else if person.status != "unsubscribed" {
-                Some(Skip::NotUnsubscribed)
-            } else if confirmation == Confirmation::None {
+            if person.status == "cleaned" {
+                outcome.skipped.count(Skip::Undeliverable);
+                continue;
+            }
+            crate::newsletter::abo_abgleichen(&mut tx, person.id).await?;
+            // nl-frei: the newsletters outside the caller's scope are dropped right below
+            let left: Vec<Left> = sqlx::query_as(
+                // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
+                "SELECT id, newsletter_id, confirm_token, confirm_expires_at, unsubscribed_at FROM abos \
+                 WHERE contact_id = ? AND status = 'unsubscribed' ORDER BY unsubscribed_at DESC, id FOR UPDATE",
+            )
+            .bind(person.id)
+            .fetch_all(&mut *tx)
+            .await?;
+            let Some(left) = left.into_iter().find(|l| scope.enthaelt(l.newsletter_id)) else {
+                outcome.skipped.count(Skip::NotUnsubscribed);
+                continue;
+            };
+            let skip = if confirmation == Confirmation::None {
                 (!confirmed(&mut tx, &person).await?).then_some(Skip::Unconfirmed)
-            } else if person.waiting(now) {
+            } else if left.waiting(&person, now) {
                 Some(Skip::Waiting)
-            } else if self.confirm_blocked(person.id, now).await? {
+            } else if self
+                .bestaetigung_gesperrt(person.id, left.newsletter_id, now)
+                .await?
+            {
                 Some(Skip::RecentlyMailed)
             } else {
                 None
@@ -328,17 +394,16 @@ impl Store {
             if dry_run {
                 continue;
             }
-            // The unsubscribe date is cleared on subscribing again; the log keeps it.
-            let left: Option<NaiveDateTime> = sqlx::query_scalar(
-                // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
-                "SELECT unsubscribed_at FROM contacts WHERE id = ?",
-            )
-            .bind(person.id)
-            .fetch_one(&mut *tx)
-            .await?;
+            let list = self.newsletter(left.newsletter_id).await?;
+            // „Newsletter 1“ is the internal default name; people know the name of the newsletter.
+            let name = if list.name == "Newsletter 1" {
+                own.clone()
+            } else {
+                list.name.clone()
+            };
             let (action, how) = match confirmation {
                 Confirmation::None => {
-                    self.assign_now(&mut tx, &person, None, actor, now).await?;
+                    subscribe_again(&mut tx, &person, &left, now).await?;
                     outcome.assigned += 1;
                     (
                         "kontakt.wieder_anmelden_ohne_bestaetigung",
@@ -346,7 +411,7 @@ impl Store {
                     )
                 }
                 Confirmation::Email => {
-                    self.request_newsletter(&mut tx, &person, actor, now)
+                    self.request_again(&mut tx, &person, &left, list.standard == 1, actor, now)
                         .await?;
                     outcome.queued += 1;
                     (
@@ -364,7 +429,11 @@ impl Store {
                 ("contact", Some(person.id)),
                 &format!(
                     "{how}: Newsletter „{name}“{}, {}",
-                    left.map(|d| format!(" (abgemeldet seit {})", d.format("%d.%m.%Y")))
+                    left.unsubscribed_at
+                        .map(|d| format!(
+                            " (abgemeldet seit {})",
+                            german_time(d.and_utc()).format("%d.%m.%Y")
+                        ))
                         .unwrap_or_default(),
                     person.email
                 ),
@@ -374,6 +443,61 @@ impl Store {
             tx.commit().await?;
         }
         Ok(outcome)
+    }
+
+    /// Opens the request to subscribe again at the newsletter the person left and queues its confirmation mail.
+    async fn request_again(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+        p: &Person,
+        left: &Left,
+        standard: bool,
+        actor: Actor,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        let token = crate::links::new_token();
+        let version: Option<String> =
+            sqlx::query_scalar("SELECT einwilligung_version FROM newsletters WHERE id = ?")
+                .bind(left.newsletter_id)
+                .fetch_one(&mut **tx)
+                .await?;
+        let version = version.unwrap_or_else(|| crate::newsletter::STANDARD_EINWILLIGUNG.into());
+        let expires = millis(now + confirm_ttl());
+        // nl-frei: the newsletter was chosen within the caller's scope
+        for (query, id) in [
+            (
+                // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
+                "UPDATE abos SET request_source = ?, request_consent_version = ?, request_at = ?, request_ip = NULL, \
+                 request_consent_wording = NULL, confirm_token = ?, confirm_expires_at = ?, unsubscribe_token = COALESCE(unsubscribe_token, ?) \
+                 WHERE id = ?",
+                left.id,
+            ),
+            (
+                // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
+                "UPDATE contacts SET request_source = ?, request_consent_version = ?, request_at = ?, \
+                 request_ip = NULL, request_email = NULL, confirm_token = ?, confirm_expires_at = ?, \
+                 unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
+                p.id,
+            ),
+        ] {
+            sqlx::query(query)
+                .bind(actor.channel)
+                .bind(&version)
+                .bind(millis(now))
+                .bind(&token)
+                .bind(expires)
+                .bind(crate::links::new_token())
+                .bind(id)
+                .execute(&mut **tx)
+                .await?;
+        }
+        sqlx::query("INSERT INTO notify_log (contact_id, kind, sent_at) VALUES (?, ?, ?)")
+            .bind(p.id)
+            .bind(crate::abos::mail_art(left.newsletter_id, standard))
+            .bind(millis(now))
+            .execute(&mut **tx)
+            .await?;
+        enqueue(tx, self.mandant(), p.id, 0, &token, now).await
     }
 
     async fn skip(
@@ -522,6 +646,7 @@ impl Store {
         let version = crate::newsletter::einwilligung_version(self).await?;
         // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
         sqlx::query(
+            // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
             "UPDATE contacts SET request_source = ?, request_consent_version = ?, request_at = ?, \
              request_ip = NULL, request_email = NULL, confirm_token = ?, confirm_expires_at = ?, \
              unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",

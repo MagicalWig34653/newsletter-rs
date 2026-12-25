@@ -1,5 +1,6 @@
-//! Checks one mail server without sending a message: the SMTP conversation step by step and the DNS records of the
-//! sender domain (card 535C313E). The administration and the assistant show the same report.
+//! Checks one mail server without sending a message: the SMTP conversation step by step (card 535C313E). The DNS
+//! records of a sender's domain are checked per sender (card CE415332, [`sender_records`]). The administration and
+//! the assistant show the same reports.
 
 use crate::config::SmtpTls;
 use crate::installation::Installation;
@@ -89,6 +90,8 @@ pub struct Record {
     pub message: String,
     pub found: Vec<String>,
     pub entry: Option<Entry>,
+    /// Not needed for sending (MX: only for replies).
+    pub optional: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -103,7 +106,6 @@ pub struct Report {
     pub ok: bool,
     pub duration_ms: u64,
     pub steps: Vec<Step>,
-    pub dns: Domain,
 }
 
 /// Checks a selector entered by a person; empty means none.
@@ -122,42 +124,16 @@ pub fn selector(input: &str) -> Result<Option<String>, &'static str> {
     Ok(Some(s))
 }
 
-/// Runs both checks. `show_access`: host, port, address and user name may appear in the report; without it (customers
-/// on a shared server) they stay hidden.
+/// Checks the connection. `show_access`: host, port, address and user name may appear in the report; without it they
+/// stay hidden.
 pub async fn check(
     server: &Mailserver,
     key: &Schluessel,
     installation: &Installation,
     show_access: bool,
-    selector: Option<&str>,
 ) -> Report {
     let started = Instant::now();
-    let domain = server
-        .absender_adresse
-        .rsplit('@')
-        .next()
-        .unwrap_or_default()
-        .trim_end_matches('.')
-        .to_ascii_lowercase();
-    let (mut steps, records) =
-        tokio::join!(connection(server, key, installation, show_access), async {
-            // The addresses SPF is read against; same resolution and guard as for sending.
-            let outgoing = ziel_aufloesen(
-                &server.host,
-                server.port,
-                installation.interne_ziele(),
-                None,
-            )
-            .await
-            .unwrap_or_default();
-            records(
-                installation.check_dns_server(),
-                &domain,
-                &outgoing,
-                selector,
-            )
-            .await
-        },);
+    let mut steps = connection(server, key, installation, show_access).await;
     if !show_access {
         leave_to_operator(&mut steps);
     }
@@ -165,7 +141,6 @@ pub async fn check(
         ok: steps.iter().all(|s| s.status != Status::Failed),
         duration_ms: millis(started),
         steps,
-        dns: Domain { domain, records },
     }
 }
 
@@ -364,6 +339,15 @@ async fn connection(
         });
     }
 
+    // A new server has no sender yet: nothing to announce, and the connection itself is fine.
+    if server.absender_adresse.trim().is_empty() {
+        run.skip(
+            "Noch kein Absender nutzt diesen Mailserver. Unter „Absender“ einen anlegen, dann prüft der Test auch \
+             dessen Adresse.",
+        );
+        let _ = within(smtp.quit()).await;
+        return run.steps;
+    }
     // Only the sender is announced and taken back: no recipient, no content, nothing is sent.
     let sender = server.absender_adresse.parse().ok();
     let accepted = sender.is_some()
@@ -450,6 +434,11 @@ impl Lookup {
     }
 }
 
+/// The TXT entries under a name, asked like the DNS check asks; `None` means "could not ask".
+pub async fn txt_records(server: Option<SocketAddr>, name: &str) -> Option<Vec<String>> {
+    Lookup::new(server).ask(name, RecordType::TXT).await.ok()
+}
+
 fn record(
     id: &'static str,
     title: &'static str,
@@ -465,26 +454,239 @@ fn record(
         message: message.into(),
         found,
         entry,
+        optional: false,
     }
 }
 
 const NOT_ASKED: &str =
     "Die Domain ließ sich gerade nicht abfragen. Bitte in ein paar Minuten noch einmal prüfen.";
 
-async fn records(
-    server: Option<SocketAddr>,
+/// How a sender's DKIM is checked.
+pub enum DkimCheck<'a> {
+    /// The program signs: is exactly this public key (base64) published under the selector?
+    Own {
+        selector: &'a str,
+        public_key: &'a str,
+    },
+    /// The provider signs: is there any key under the selector (or the usual names)?
+    Provider { selector: Option<&'a str> },
+}
+
+/// What SPF has to allow for a known provider, by the name of its outgoing server.
+const KNOWN_SPF: [(&str, &str); 14] = [
+    ("office365.com", "include:spf.protection.outlook.com"),
+    ("outlook.com", "include:spf.protection.outlook.com"),
+    ("gmail.com", "include:_spf.google.com"),
+    ("googlemail.com", "include:_spf.google.com"),
+    ("ionos.de", "include:_spf-eu.ionos.com"),
+    ("ionos.com", "include:_spf-eu.ionos.com"),
+    ("strato.de", "include:smtp.strato.de"),
+    ("kasserver.com", "include:spf.kasserver.com"),
+    ("your-server.de", "include:spf.your-server.de"),
+    ("mailbox.org", "include:mailbox.org"),
+    ("sendgrid.net", "include:sendgrid.net"),
+    ("mailjet.com", "include:spf.mailjet.com"),
+    ("brevo.com", "include:spf.brevo.com"),
+    ("amazonaws.com", "include:amazonses.com"),
+];
+
+/// The SPF term for the outgoing server `host`: `ip4:`/`ip6:` for an address, the provider's `include:` if known,
+/// else `a:<host>`.
+pub fn spf_term(host: &str) -> String {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    match host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+    {
+        Ok(IpAddr::V4(ip)) => return format!("ip4:{ip}"),
+        Ok(IpAddr::V6(ip)) => return format!("ip6:{ip}"),
+        Err(_) => {}
+    }
+    KNOWN_SPF
+        .iter()
+        .find(|(suffix, _)| host == *suffix || host.ends_with(&format!(".{suffix}")))
+        .map_or_else(|| format!("a:{host}"), |(_, term)| (*term).to_string())
+}
+
+/// SPF terms are case-insensitive, and `all` without a qualifier means `+all`.
+fn lets_everybody_send(term: &str) -> bool {
+    term.eq_ignore_ascii_case("+all") || term.eq_ignore_ascii_case("all")
+}
+
+/// The SPF record to enter: the present one with the term added before its end, or a new one.
+pub fn spf_value(present: Option<&str>, term: &str) -> String {
+    let Some(present) = present else {
+        return format!("v=spf1 {term} ~all");
+    };
+    let words: Vec<&str> = present.split_whitespace().collect();
+    // „+all“ lets everybody send: the offered value ends with „~all“ instead. What follows it never applied.
+    if let Some(at) = words.iter().position(|w| lets_everybody_send(w)) {
+        let mut out = words[..at].to_vec();
+        if !out.iter().any(|w| w.eq_ignore_ascii_case(term)) {
+            out.push(term);
+        }
+        out.push("~all");
+        return out.join(" ");
+    }
+    if words.iter().any(|w| w.eq_ignore_ascii_case(term)) {
+        return present.to_string();
+    }
+    let end = words
+        .iter()
+        .position(|w| {
+            matches!(
+                w.trim_start_matches(['+', '-', '~', '?'])
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "all"
+            ) || w.to_ascii_lowercase().starts_with("redirect=")
+        })
+        .unwrap_or(words.len());
+    let mut out: Vec<String> = words.iter().map(|w| (*w).to_string()).collect();
+    out.insert(end.max(1), term.to_string());
+    out.join(" ")
+}
+
+/// The DNS entries of a sender's domain, each with the value to copy and a live check (card CE415332).
+pub async fn sender_records(
+    installation: &Installation,
+    server: &Mailserver,
     domain: &str,
-    outgoing: &[IpAddr],
-    selector: Option<&str>,
+    dkim_check: DkimCheck<'_>,
+    report_to: &str,
+    show_access: bool,
 ) -> Vec<Record> {
-    let dns = Lookup::new(server);
-    let (spf, dkim, dmarc, mx) = tokio::join!(
-        spf(&dns, domain, outgoing),
-        dkim(&dns, domain, selector),
+    let outgoing = ziel_aufloesen(
+        &server.host,
+        server.port,
+        installation.interne_ziele(),
+        None,
+    )
+    .await
+    .unwrap_or_default();
+    let dns = Lookup::new(installation.check_dns_server());
+    let (mut spf, dkim, mut dmarc, mut mx) = tokio::join!(
+        spf(&dns, domain, &outgoing),
+        async {
+            match dkim_check {
+                DkimCheck::Own {
+                    selector,
+                    public_key,
+                } => own_dkim(&dns, domain, selector, public_key).await,
+                DkimCheck::Provider { selector } => dkim(&dns, domain, selector).await,
+            }
+        },
         dmarc(&dns, domain),
         mx(&dns, domain)
     );
+    let term = spf_term(&server.host);
+    let present = (spf.found.len() == 1).then(|| spf.found[0].clone());
+    spf.entry = Some(Entry {
+        kind: "TXT",
+        name: domain.to_string(),
+        // A record that already allows the server stays as it is. The server's own address is access data:
+        // only the operator sees a value made from it.
+        value: match (spf.status, present.as_deref()) {
+            (Status::Ok, Some(p)) => Some(p.to_string()),
+            _ if !show_access && !term.starts_with("include:") => None,
+            (_, p) => Some(spf_value(p, &term)),
+        },
+        hint: match (spf.status, present.is_some()) {
+            (Status::Ok, _) => None,
+            _ if !show_access && !term.starts_with("include:") => {
+                Some("Den Wert für diesen Eintrag nennt der Betreiber der Installation.")
+            }
+            (_, true) => {
+                Some("Den vorhandenen Eintrag durch diesen Wert ersetzen, keinen zweiten anlegen.")
+            }
+            (_, false) => Some("Je Domain nur ein SPF-Eintrag."),
+        },
+    });
+    if spf.status == Status::Ok {
+        spf.message = format!(
+            "Der Eintrag erlaubt den Mailserver „{}“.",
+            server.bezeichnung
+        );
+    }
+    let dmarc_value = format!("v=DMARC1; p=none; rua=mailto:{report_to}");
+    dmarc.entry = Some(Entry {
+        kind: "TXT",
+        name: format!("_dmarc.{domain}"),
+        value: Some(dmarc.found.first().cloned().filter(|_| dmarc.status == Status::Ok).unwrap_or(dmarc_value)),
+        hint: (dmarc.status != Status::Ok).then_some(
+            "Mit p=none ändert sich an der Zustellung nichts. An die Adresse nach rua= schicken Postfach-Anbieter \
+             Sammelberichte (technische Mails); sie lässt sich im Wert ändern.",
+        ),
+    });
+    mx.optional = true;
     vec![spf, dkim, dmarc, mx]
+}
+
+/// Is exactly our key published under `selector`?
+async fn own_dkim(dns: &Lookup, domain: &str, selector: &str, public_key: &str) -> Record {
+    const TITLE: &str = "DKIM: digitale Unterschrift";
+    let name = format!("{selector}._domainkey.{domain}");
+    let entry = Entry {
+        kind: "TXT",
+        name: name.clone(),
+        value: Some(crate::senders::dkim_value(public_key)),
+        hint: Some(
+            "Manche Anbieter teilen lange Werte selbst in mehrere Stücke; den Wert trotzdem ganz einfügen.",
+        ),
+    };
+    let published = match dkim_key(dns, &name).await {
+        Ok(p) => p,
+        Err(()) => {
+            return record(
+                "dkim",
+                TITLE,
+                Status::Unknown,
+                NOT_ASKED,
+                vec![],
+                Some(entry),
+            );
+        }
+    };
+    let key_of = |r: &str| {
+        r.split(';')
+            .find_map(|t| {
+                t.trim()
+                    .strip_prefix("p=")
+                    .map(|k| k.split_whitespace().collect::<String>())
+            })
+            .unwrap_or_default()
+    };
+    match published {
+        None => record(
+            "dkim",
+            TITLE,
+            Status::Missing,
+            format!(
+                "Unter {name} steht noch kein Schlüssel. Ohne ihn kommen Mails unsigniert an und landen öfter im Spam."
+            ),
+            vec![],
+            Some(entry),
+        ),
+        Some(found) if key_of(&found) == public_key => record(
+            "dkim",
+            TITLE,
+            Status::Ok,
+            "Der Schlüssel des Newslettersystems steht bei der Domain. Mails werden damit unterschrieben.",
+            vec![found],
+            Some(entry),
+        ),
+        Some(found) => record(
+            "dkim",
+            TITLE,
+            Status::Failed,
+            format!(
+                "Unter {name} steht ein anderer Schlüssel. Bitte den Wert durch den unten ersetzen."
+            ),
+            vec![found],
+            Some(entry),
+        ),
+    }
 }
 
 /// Terms that need a lookup; receivers give up after ten (RFC 7208, 4.6.4).
@@ -644,7 +846,7 @@ async fn spf(dns: &Lookup, domain: &str, outgoing: &[IpAddr]) -> Record {
             "Kein SPF-Eintrag. Empfänger können nicht prüfen, ob der Mailserver für diese Domain senden darf.",
             Some(entry(NEW)),
         ),
-        [one] if one.split_whitespace().any(|w| w == "+all" || w == "all") => (
+        [one] if one.split_whitespace().any(lets_everybody_send) => (
             Status::Warning,
             "Der Eintrag erlaubt jedem Server, für diese Domain zu senden. Am Ende „+all“ durch „~all“ ersetzen.",
             Some(entry(EXTEND)),
@@ -735,7 +937,15 @@ async fn dkim(dns: &Lookup, domain: &str, selector: Option<&str>) -> Record {
         }
     }
     if !asked {
-        return record("dkim", TITLE, Status::Unknown, NOT_ASKED, vec![], None);
+        // With the provider's selector the name to enter is known even when DNS did not answer.
+        return record(
+            "dkim",
+            TITLE,
+            Status::Unknown,
+            NOT_ASKED,
+            vec![],
+            selector.map(entry),
+        );
     }
     match selector {
         Some(s) => record(
@@ -844,6 +1054,55 @@ async fn mx(dns: &Lookup, domain: &str) -> Record {
     )
 }
 
+fn word(s: Status) -> &'static str {
+    match s {
+        Status::Ok => "in Ordnung",
+        Status::Warning => "prüfen",
+        Status::Failed => "falsch",
+        Status::Missing => "fehlt",
+        Status::Unknown => "offen",
+        Status::Skipped => "übersprungen",
+    }
+}
+
+impl Domain {
+    /// The DNS entries as plain text for the assistant.
+    pub fn text(&self) -> String {
+        let mut out = format!("DNS-Einträge von {}:\n", self.domain);
+        for r in &self.records {
+            out.push_str(&format!(
+                "- {}: {}{}. {}",
+                r.title,
+                if r.optional && r.status == Status::Skipped {
+                    "nicht nötig"
+                } else {
+                    word(r.status)
+                },
+                if r.optional && r.status != Status::Skipped {
+                    " (freiwillig)"
+                } else {
+                    ""
+                },
+                r.message
+            ));
+            for f in &r.found {
+                out.push_str(&format!(" Jetzt bei der Domain: {f}"));
+            }
+            if let Some(e) = &r.entry {
+                out.push_str(&format!(" Eintrag: {} {}", e.kind, e.name));
+                if let Some(v) = &e.value {
+                    out.push_str(&format!(" = {v}"));
+                }
+                if let Some(h) = e.hint {
+                    out.push_str(&format!(" ({h})"));
+                }
+            }
+            out.push('\n');
+        }
+        out
+    }
+}
+
 impl Report {
     /// The same report as plain text for the assistant.
     pub fn text(&self, name: &str) -> String {
@@ -873,23 +1132,71 @@ impl Report {
             }
             out.push('\n');
         }
-        out.push_str(&format!("DNS-Einträge von {}:\n", self.dns.domain));
-        for r in &self.dns.records {
-            out.push_str(&format!("- {}: {}. {}", r.title, word(r.status), r.message));
-            for f in &r.found {
-                out.push_str(&format!(" Vorhanden: {f}"));
-            }
-            if let Some(e) = &r.entry {
-                out.push_str(&format!(" Einzutragen: {} {}", e.kind, e.name));
-                if let Some(v) = &e.value {
-                    out.push_str(&format!(" = {v}"));
-                }
-                if let Some(h) = e.hint {
-                    out.push_str(&format!(" ({h})"));
-                }
-            }
-            out.push('\n');
-        }
         out
+    }
+}
+
+#[cfg(test)]
+mod spf_tests {
+    use super::{spf_term, spf_value};
+
+    #[test]
+    fn the_offered_spf_value_never_lets_everybody_send() {
+        for present in ["v=spf1 +all", "v=spf1 all", "v=spf1 +ALL mx"] {
+            assert_eq!(
+                spf_value(Some(present), "a:mail.example.test"),
+                "v=spf1 a:mail.example.test ~all",
+                "{present}"
+            );
+        }
+        assert_eq!(
+            spf_value(
+                Some("v=spf1 a:mail.example.test +all"),
+                "a:mail.example.test"
+            ),
+            "v=spf1 a:mail.example.test ~all"
+        );
+    }
+
+    #[test]
+    fn known_providers_get_their_include_others_the_host() {
+        assert_eq!(
+            spf_term("smtp.office365.com"),
+            "include:spf.protection.outlook.com"
+        );
+        assert_eq!(spf_term("mail.example.test"), "a:mail.example.test");
+    }
+
+    #[test]
+    fn a_server_entered_as_ip_address_gets_ip4_or_ip6() {
+        assert_eq!(spf_term("192.0.2.10"), "ip4:192.0.2.10");
+        assert_eq!(spf_term("2001:db8::25"), "ip6:2001:db8::25");
+        assert_eq!(spf_term("[2001:db8::25]"), "ip6:2001:db8::25");
+    }
+
+    #[test]
+    fn a_present_record_is_extended_before_its_end_never_doubled() {
+        assert_eq!(
+            spf_value(None, "a:mail.example.test"),
+            "v=spf1 a:mail.example.test ~all"
+        );
+        assert_eq!(
+            spf_value(Some("v=spf1 mx -all"), "a:mail.example.test"),
+            "v=spf1 mx a:mail.example.test -all"
+        );
+        assert_eq!(
+            spf_value(
+                Some("v=spf1 a:mail.example.test ~all"),
+                "a:mail.example.test"
+            ),
+            "v=spf1 a:mail.example.test ~all"
+        );
+        assert_eq!(
+            spf_value(
+                Some("v=spf1 redirect=_spf.example.test"),
+                "a:x.example.test"
+            ),
+            "v=spf1 a:x.example.test redirect=_spf.example.test"
+        );
     }
 }

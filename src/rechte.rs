@@ -249,6 +249,26 @@ pub async fn kontakt_im_umfang(st: &Store, id: u64, umfang: &Umfang) -> Result<b
     Ok(n > 0)
 }
 
+/// The recipients with a failed delivery in this campaign whose page lies within the scope (same condition as
+/// [`kontakt_im_umfang`], in one query for the whole report).
+pub async fn failed_recipients_in_scope(
+    st: &Store,
+    campaign: u64,
+    scope: &Umfang,
+) -> Result<std::collections::HashSet<u64>, StoreError> {
+    let q = format!(
+        "SELECT c.id FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
+         WHERE d.campaign_id = ? AND (d.status = 'failed' OR d.bounced_at IS NOT NULL) AND c.mandant_id = ? AND {}",
+        scope.kontakte("c")
+    );
+    let ids: Vec<u64> = sqlx::query_scalar(sqlx::AssertSqlSafe(q))
+        .bind(campaign)
+        .bind(st.mandant())
+        .fetch_all(st.pool())
+        .await?;
+    Ok(ids.into_iter().collect())
+}
+
 /// Gehört der Versand dieses Kunden in den Umfang?
 pub async fn versand_im_umfang(st: &Store, id: u64, umfang: &Umfang) -> Result<bool, StoreError> {
     let q = format!(

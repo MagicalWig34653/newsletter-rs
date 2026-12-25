@@ -153,6 +153,10 @@ for (const [betreff, daysAgo] of [['Frühlingsfest', 40], ['Neue Kurse', 28], ['
        SELECT ${id}, c.id, 'sent', NOW(3), NOW(3) - INTERVAL ${daysAgo} DAY FROM contacts c WHERE c.confirmed_at < NOW(3) - INTERVAL ${daysAgo} DAY`);
   sends.push(id);
 }
+// The latest one was approved shortly before midnight UTC: in Germany that is the next day.
+sql(`UPDATE campaigns SET approved_at = TIMESTAMP(UTC_DATE() - INTERVAL 2 DAY, '23:30:00') WHERE id = ${sends[4]}`);
+const nightly = new Date();
+nightly.setUTCDate(nightly.getUTCDate() - 1);
 sql(`UPDATE deliveries SET status = 'failed', last_error = 'Postfach voll' WHERE campaign_id = ${sends[3]} ORDER BY id LIMIT 2`);
 
 // ---------------------------------------------------------------- The numbers of the endpoint are the truth
@@ -189,6 +193,9 @@ const signups = s30.changes.reduce((n, c) => n + c.signups, 0);
 const leaves = s30.changes.reduce((n, c) => n + c.unsubscribes, 0);
 assert.match(await tile('changes').innerText(), new RegExp(`${de(signups)} neu · ${de(leaves)} abgemeldet`));
 assert.equal(await tile('sends').getByTestId('send-bar').count(), 4);
+const nightlyDay = nightly.toLocaleDateString('de-DE', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+assert.ok((await tile('sends').getByTestId('send-bar').filter({ hasText: 'Herbstprogramm' }).innerText()).includes(nightlyDay),
+  `the night send shows the German day ${nightlyDay}`);
 // The names of the sends are readable in the tile without pointing at them.
 const cutNames = await tile('sends').locator('[data-testid="send-bar"] .truncate').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
 assert.deepEqual(cutNames, [], 'names of the sends are cut off in the tile');

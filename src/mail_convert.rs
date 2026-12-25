@@ -556,7 +556,7 @@ fn count(blocks: &[Block]) -> Found {
             Block::Button { .. } => f.buttons += 1,
             Block::Divider => f.dividers += 1,
             Block::Html { .. } => f.pieces += 1,
-            Block::Spacer { .. } => {}
+            Block::Spacer { .. } | Block::Form { .. } => {}
         }
     }
     f

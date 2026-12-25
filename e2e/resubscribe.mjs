@@ -41,8 +41,8 @@ const bar = (s = p) => s.getByTestId('selection-bar');
 const status = (email) => sql(`SELECT status FROM contacts WHERE email_norm = '${email}'`);
 
 /** The current state in four versions; also checks that nothing scrolls sideways. */
-async function images(name, s = p) {
-  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+async function images(name, s = p, desktop = DESKTOP) {
+  for (const [device, viewport] of [['desktop', desktop], ['phone', PHONE]]) {
     await s.setViewportSize(viewport);
     assert.ok(await s.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     const open = (await dialog(s).count()) > 0;
@@ -80,6 +80,19 @@ await p.goto(`${BASE}/admin/recipients?statuses=unsubscribed`);
 await h1(p, 'Empfänger');
 await tick(p, anna).waitFor();
 await images('list-before');
+
+// The unsubscribe dialog names the way back that this page offers.
+await p.goto(`${BASE}/admin/recipients`);
+await p.getByRole('link', { name: new RegExp(`^${david.replace(/[.]/g, '\\.')}`) }).filter({ visible: true }).click();
+await h1(p, david);
+await button('Empfänger abmelden').click();
+await dialog().getByText('Über „Wieder anmelden“ geht das später', { exact: false }).waitFor({ timeout: 10_000 });
+assert.equal(await dialog().getByText('nur selbst', { exact: false }).count(), 0, 'no contradiction with the button');
+await images('dialog-unsubscribe');
+await button('Abbrechen', dialog()).click();
+await p.goto(`${BASE}/admin/recipients?statuses=unsubscribed`);
+await h1(p, 'Empfänger');
+await tick(p, anna).waitFor();
 for (const email of [anna, bernd, carla]) await tick(p, email).click();
 await bar().getByText('3 ausgewählt', { exact: true }).waitFor();
 await images('list-three-ticked');
@@ -129,7 +142,7 @@ await p.getByText('Anmeldeseite', { exact: false }).first().waitFor();
 assert.equal(await p.getByText('Ohne Bestätigung zugeordnet', { exact: false }).count(), 0, 'the history keeps the real origin');
 assert.equal(sql(`SELECT confirmed_at IS NOT NULL AND unsubscribed_at IS NULL FROM contacts WHERE email_norm = '${bernd}'`), '1', 'the earlier confirmation stays');
 assert.equal(Number(sql("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung%'")), 1);
-await images('person-after');
+await images('person-after', p, { width: 1280, height: 1500 });
 
 // ---------------------------------------------------------------- Nobody to resubscribe: subscribed and undeliverable are left out
 await p.goto(`${BASE}/admin/recipients`);
@@ -160,6 +173,35 @@ await dialog(m).getByRole('heading', { name: `Wieder anmelden: ${frank}` }).wait
 assert.equal(await dialog(m).getByRole('radio', { name: /Ohne Bestätigung/ }).count(), 0, 'no option without the right');
 await dialog(m).getByText('Beim Absenden', { exact: false }).waitFor();
 await images('dialog-no-right', m);
+
+// ---------------------------------------------------------------- A second newsletter: the same way works there
+const south = (await post('customers', { name: 'Praxis Süd' })).id;
+assert.ok(south, 'second newsletter created');
+const gina = 'gina.sommer@example.test';
+sql(`INSERT INTO contacts (mandant_id, email, status, source, signup_at, confirmed_at, unsubscribed_at, unsubscribe_token, consent_text_version)
+  VALUES (${south}, '${gina}', 'unsubscribed', 'website', NOW() - INTERVAL 40 DAY, NOW() - INTERVAL 40 DAY, NOW() - INTERVAL 5 DAY, UUID(), 'v1')`);
+sql(`INSERT INTO abos (contact_id, newsletter_id, status, signup_at, confirmed_at, unsubscribed_at, unsubscribe_token)
+  SELECT c.id, n.id, c.status, c.signup_at, c.confirmed_at, c.unsubscribed_at, UUID() FROM contacts c
+  JOIN newsletters n ON n.mandant_id = c.mandant_id WHERE c.email_norm = '${gina}'`);
+await p.evaluate((id) => sessionStorage.setItem('nl-kunde', String(id)), south);
+await p.goto(`${BASE}/admin/recipients?statuses=unsubscribed`);
+await h1(p, 'Empfänger');
+await tick(p, gina).click();
+assert.equal(await tick(p, anna).count(), 0, 'only the addresses of the chosen newsletter');
+await button('Wieder anmelden', bar()).click();
+await dialog().getByText('Beim Absenden', { exact: false }).waitFor();
+await images('second-newsletter-dialog');
+const knownGina = await postfach(API).bekannte(gina, 'Bitte bestätigen Sie');
+await button('1 Mail senden', dialog()).click();
+await dialog().waitFor({ state: 'detached' });
+await p.getByText('Bestätigungs-Mail', { exact: false }).first().waitFor();
+await images('second-newsletter-done');
+const ginaConfirm = await page();
+await ginaConfirm.goto(link(await mail(gina, 'Bitte bestätigen Sie', knownGina), '/confirm'));
+await ginaConfirm.locator('button[type=submit]').click();
+await ginaConfirm.locator('h1').filter({ hasText: 'Sie sind angemeldet' }).waitFor();
+for (let i = 0; i < 50 && status(gina) !== 'subscribed'; i++) await p.waitForTimeout(100);
+assert.equal(status(gina), 'subscribed', 'the click subscribes in the second newsletter');
 
 assert.deepEqual(errors, [], 'console errors');
 await browser.close();

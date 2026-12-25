@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Switch } from 'bits-ui';
 
-  // Schalter „Bestätigungs-Mail“ (Anmeldeseite und je Tag). Der Hilfetext sagt, was der gewählte Stand bedeutet.
+  // Schalter „Bestätigungs-Mail“ (Anmeldeseite und je Formular). Der Hilfetext sagt, was der gewählte Stand bedeutet.
   let { id, title = 'Bestätigungs-Mail', enabled = $bindable(), enabledHint, disabledHint, an = $bindable(true), wenn_an, wenn_aus }: {
     id: string; title?: string; enabled?: boolean; enabledHint?: string; disabledHint?: string;
     an?: boolean; wenn_an?: string; wenn_aus?: string;
@@ -26,8 +26,8 @@
       >
         <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
       </Switch.Root>
-      <span class="w-8 text-sm" aria-hidden="true">{checked ? 'An' : 'Aus'}</span>
+      <span class="w-8 text-sm" aria-hidden="true"><span class="laden-wert">{checked ? 'An' : 'Aus'}</span></span>
     </span>
   </div>
-  <p id="{id}-hinweis" class="m-0 text-xs text-muted-foreground">{checked ? (enabledHint ?? wenn_an) : (disabledHint ?? wenn_aus)}</p>
+  <p id="{id}-hinweis" class="m-0 text-xs text-muted-foreground"><span class="laden-wert">{checked ? (enabledHint ?? wenn_an) : (disabledHint ?? wenn_aus)}</span></p>
 </div>

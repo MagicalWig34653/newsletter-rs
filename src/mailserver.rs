@@ -31,6 +31,10 @@ pub struct Mailserver {
     /// The default of the whole installation (card 9BF35111).
     pub default_for_all: bool,
     pub updated_at: NaiveDateTime,
+    /// The sender signs itself (card CE415332): its key, selector and domain.
+    pub dkim: Option<crate::senders::Signing>,
+    /// The account of the mailbox bounces are read from (card A4F0A6C5).
+    pub bounce_username: Option<String>,
 }
 
 impl std::fmt::Debug for Mailserver {
@@ -300,7 +304,7 @@ fn ungueltig(t: &str) -> StoreError {
 
 /// Steht im Absendernamen eine E-Mail-Adresse oder eine spitze Klammer? Postfächer zeigen dann „Name <a@b>“ vor der
 /// eigentlichen Adresse, was wie eine Fälschung wirkt. Ein „@“ ohne Adresse dahinter („Praxis @ Muster“) ist ein Name.
-fn name_mit_adresse(name: &str) -> bool {
+pub(crate) fn name_mit_adresse(name: &str) -> bool {
     name.contains(['<', '>'])
         || name
             .split(|c: char| c.is_whitespace() || "()[],;:\"'„“".contains(c))
@@ -311,7 +315,7 @@ fn name_mit_adresse(name: &str) -> bool {
             })
 }
 
-fn adresse_ok(a: &str) -> bool {
+pub(crate) fn adresse_ok(a: &str) -> bool {
     !a.contains(['\r', '\n']) && a.parse::<lettre::Address>().is_ok()
 }
 
@@ -355,29 +359,32 @@ impl Eingabe {
                 "Bitte eine Bezeichnung mit höchstens 100 Zeichen eingeben.",
             ));
         }
-        if e.absender_name.is_empty()
-            || e.absender_name.chars().count() > 200
-            || steuer(&e.absender_name)
-        {
-            return Err(ungueltig(
-                "Bitte einen Absendernamen mit höchstens 200 Zeichen eingeben.",
-            ));
-        }
-        if name_mit_adresse(&e.absender_name) {
-            return Err(ungueltig(
-                "In den Absendernamen gehört nur der Name, zum Beispiel „Praxis Muster“: keine E-Mail-Adresse \
-                 und keine Zeichen < >. Die Adresse steht im Feld „E-Mail-Adresse“.",
-            ));
-        }
-        if !adresse_ok(&e.absender_adresse) {
-            return Err(ungueltig(
-                "Die Absenderadresse ist keine gültige E-Mail-Adresse.",
-            ));
-        }
-        if !e.antwort_an.is_empty() && !adresse_ok(&e.antwort_an) {
-            return Err(ungueltig(
-                "„Antworten gehen an“ ist keine gültige E-Mail-Adresse (oder leer lassen).",
-            ));
+        // The sender is optional here (card CE415332): it is created as the first sender of the server.
+        if !e.absender_adresse.is_empty() || !e.absender_name.is_empty() {
+            if e.absender_name.is_empty()
+                || e.absender_name.chars().count() > 200
+                || steuer(&e.absender_name)
+            {
+                return Err(ungueltig(
+                    "Bitte einen Absendernamen mit höchstens 200 Zeichen eingeben.",
+                ));
+            }
+            if name_mit_adresse(&e.absender_name) {
+                return Err(ungueltig(
+                    "In den Absendernamen gehört nur der Name, zum Beispiel „Praxis Muster“: keine E-Mail-Adresse \
+                     und keine Zeichen < >. Die Adresse steht im Feld „E-Mail-Adresse“.",
+                ));
+            }
+            if !adresse_ok(&e.absender_adresse) {
+                return Err(ungueltig(
+                    "Die Absenderadresse ist keine gültige E-Mail-Adresse.",
+                ));
+            }
+            if !e.antwort_an.is_empty() && !adresse_ok(&e.antwort_an) {
+                return Err(ungueltig(
+                    "„Antworten gehen an“ ist keine gültige E-Mail-Adresse (oder leer lassen).",
+                ));
+            }
         }
         let host_ok = !e.host.is_empty()
             && e.host.len() <= 253
@@ -425,16 +432,25 @@ impl Eingabe {
 const SELECT: &str = "SELECT customer_id AS mandant_id, id, label, host, port, tls, username, password, \
                       sender_name, sender_address, reply_to, per_minute, per_hour, per_day, updated_at, \
                       CAST(is_default AS SIGNED) AS is_default, \
-                      CAST(is_installation_default AS SIGNED) AS is_installation_default \
+                      CAST(is_installation_default AS SIGNED) AS is_installation_default, \
+                      dkim_mode, dkim_selector, dkim_private_key, bounce_username \
                       FROM customer_mailservers";
 
 /// One server regardless of any customer (`mandant_id` 0, used by nobody in particular).
-const SELECT_SERVER: &str = "SELECT CAST(0 AS UNSIGNED) AS mandant_id, id, bezeichnung AS label, host, port, tls, \
-                             benutzer AS username, passwort AS password, absender_name AS sender_name, \
-                             absender_adresse AS sender_address, antwort_an AS reply_to, pro_minute AS per_minute, \
-                             pro_stunde AS per_hour, pro_tag AS per_day, updated_at, CAST(0 AS SIGNED) AS is_default, \
-                             CAST(standard IS NOT NULL AS SIGNED) AS is_installation_default \
-                             FROM mailserver WHERE id = ?";
+/// The sender fields are those of the server's first sender (card CE415332), else its old columns.
+const SELECT_SERVER: &str = "SELECT CAST(0 AS UNSIGNED) AS mandant_id, m.id, m.bezeichnung AS label, m.host, m.port, \
+                             m.tls, m.benutzer AS username, m.passwort AS password, \
+                             COALESCE(p.name, m.absender_name) AS sender_name, \
+                             COALESCE(p.address, m.absender_adresse) AS sender_address, \
+                             COALESCE(p.reply_to, m.antwort_an) AS reply_to, m.pro_minute AS per_minute, \
+                             m.pro_stunde AS per_hour, m.pro_tag AS per_day, m.updated_at, \
+                             CAST(0 AS SIGNED) AS is_default, \
+                             CAST(EXISTS (SELECT 1 FROM senders d WHERE d.is_default = 1 AND d.mail_server_id = m.id) \
+                                  AS SIGNED) AS is_installation_default, \
+                             p.dkim_mode, p.dkim_selector, p.dkim_private_key, m.bounce_username \
+                             FROM mailserver m \
+                             LEFT JOIN senders p ON p.id = (SELECT MIN(x.id) FROM senders x WHERE x.mail_server_id = m.id) \
+                             WHERE m.id = ?";
 
 fn aus_zeile(r: &sqlx::mysql::MySqlRow) -> Result<Mailserver, StoreError> {
     let tls: String = r.try_get("tls")?;
@@ -458,7 +474,53 @@ fn aus_zeile(r: &sqlx::mysql::MySqlRow) -> Result<Mailserver, StoreError> {
         used_here: r.try_get::<i64, _>("is_default")? != 0,
         default_for_all: r.try_get::<i64, _>("is_installation_default")? != 0,
         updated_at: r.try_get("updated_at")?,
+        dkim: signing(r)?,
+        bounce_username: r.try_get("bounce_username")?,
     })
+}
+
+/// The own key of the sender in this row, if it signs itself. A missing part stays empty here, and signing then
+/// fails: never "no key", which would send unsigned.
+fn signing(r: &sqlx::mysql::MySqlRow) -> Result<Option<crate::senders::Signing>, StoreError> {
+    let mode: Option<String> = r.try_get("dkim_mode")?;
+    let selector: Option<String> = r.try_get("dkim_selector")?;
+    let key: Option<String> = r.try_get("dkim_private_key")?;
+    let address: String = r.try_get("sender_address")?;
+    Ok(
+        (mode.as_deref() == Some("own")).then(|| crate::senders::Signing {
+            selector: selector.unwrap_or_default(),
+            domain: crate::senders::domain_of(&address),
+            encrypted_key: key.unwrap_or_default(),
+        }),
+    )
+}
+
+/// A server for unit tests, never stored.
+#[cfg(any(test, feature = "testhilfen"))]
+pub fn test_mailserver() -> Mailserver {
+    Mailserver {
+        id: 1,
+        mandant_id: MANDANT,
+        bezeichnung: "Test".into(),
+        host: "localhost".into(),
+        port: 25,
+        tls: SmtpTls::None,
+        benutzer: String::new(),
+        passwort: None,
+        absender_name: "Beispielpraxis".into(),
+        absender_adresse: "post@praxis.example.test".into(),
+        antwort_an: String::new(),
+        grenzen: Limits {
+            per_minute: 0,
+            per_hour: 0,
+            per_day: 0,
+        },
+        used_here: true,
+        default_for_all: true,
+        updated_at: NaiveDateTime::default(),
+        dkim: None,
+        bounce_username: None,
+    }
 }
 
 impl Store {
@@ -547,28 +609,19 @@ impl Store {
         Ok(n as u64)
     }
 
-    /// The customers assigned to this server, by name (for whoever manages all servers).
+    /// The newsletters whose sender goes out over this server, by name (for whoever manages all servers).
     pub async fn assigned_to(&self, id: u64) -> Result<Vec<String>, StoreError> {
         Ok(sqlx::query_scalar(
-            "SELECT name FROM mandanten WHERE default_global_mailserver_id = ? ORDER BY name, id",
+            "SELECT k.name FROM customer_senders s JOIN mandanten k ON k.id = s.customer_id \
+             WHERE s.mail_server_id = ? ORDER BY k.name, k.id",
         )
         .bind(id)
         .fetch_all(self.pool())
         .await?)
     }
 
-    /// The customer's own assignment; `None` = it follows the default of all.
-    pub async fn assignment(&self, customer: u64) -> Result<Option<u64>, StoreError> {
-        Ok(
-            sqlx::query_scalar("SELECT default_global_mailserver_id FROM mandanten WHERE id = ?")
-                .bind(customer)
-                .fetch_optional(self.pool())
-                .await?
-                .flatten(),
-        )
-    }
-
-    /// Creates a server of the installation; the first one, or one created with `standard`, is the default of all.
+    /// Creates a server of the installation. With a sender address the server's first sender is created along
+    /// (setup and scripts in one step); the first sender is the default of all.
     pub async fn mailserver_anlegen(
         &self,
         e: &Eingabe,
@@ -581,12 +634,6 @@ impl Store {
             .as_deref()
             .filter(|p| !p.is_empty() && !e.benutzer.is_empty())
             .map(|p| s.verschluesseln(p));
-        let mut tx = self.pool().begin().await?;
-        let default: Option<u64> =
-            sqlx::query_scalar("SELECT id FROM mailserver WHERE standard = 1 FOR UPDATE")
-                .fetch_optional(&mut *tx)
-                .await?;
-        let make_default = e.standard || default.is_none();
         let id = sqlx::query(
             "INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, benutzer, passwort, absender_name, \
              absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, created_at, updated_at) \
@@ -606,13 +653,27 @@ impl Store {
         .bind(e.pro_tag)
         .bind(millis(now))
         .bind(millis(now))
-        .execute(&mut *tx)
+        .execute(self.pool())
         .await?
         .last_insert_id();
-        if make_default {
-            set_default(&mut tx, default, id).await?;
+        if !e.absender_adresse.is_empty() {
+            let sender = crate::senders::Input {
+                name: e.absender_name.clone(),
+                address: e.absender_adresse.clone(),
+                reply_to: e.antwort_an.clone(),
+                mail_server: id,
+                standard: e.standard,
+                ..Default::default()
+            };
+            if let Err(refused) = self.sender_create(&sender, s, now).await {
+                // Nothing of a refused creation stays behind.
+                sqlx::query("DELETE FROM mailserver WHERE id = ?")
+                    .bind(id)
+                    .execute(self.pool())
+                    .await?;
+                return Err(refused);
+            }
         }
-        tx.commit().await?;
         Ok(id)
     }
 
@@ -630,8 +691,9 @@ impl Store {
         let password = kept_password(&old, &checked, tls, s);
         sqlx::query(
             "UPDATE mailserver SET bezeichnung = ?, host = ?, port = ?, tls = ?, benutzer = ?, passwort = ?, \
-             absender_name = ?, absender_adresse = ?, antwort_an = ?, pro_minute = ?, pro_stunde = ?, pro_tag = ?, \
-             updated_at = ? WHERE id = ?",
+             absender_name = COALESCE(NULLIF(?, ''), absender_name), \
+             absender_adresse = COALESCE(NULLIF(?, ''), absender_adresse), antwort_an = ?, pro_minute = ?, \
+             pro_stunde = ?, pro_tag = ?, updated_at = ? WHERE id = ?",
         )
         .bind(&checked.bezeichnung)
         .bind(&checked.host)
@@ -641,7 +703,7 @@ impl Store {
         .bind(password)
         .bind(&checked.absender_name)
         .bind(&checked.absender_adresse)
-        .bind(&checked.antwort_an)
+        .bind(if checked.absender_adresse.is_empty() { &old.antwort_an } else { &checked.antwort_an })
         .bind(checked.pro_minute)
         .bind(checked.pro_stunde)
         .bind(checked.pro_tag)
@@ -649,81 +711,34 @@ impl Store {
         .bind(id)
         .execute(self.pool())
         .await?;
-        self.hold_sends(&old).await
-    }
-
-    /// Makes a server the default of all. Drafts of customers without an assignment move along (they then need
-    /// a new test mail); approved sends keep their server.
-    pub async fn mailserver_zum_standard(&self, id: u64) -> Result<Mailserver, StoreError> {
-        let m = self.installation_server(id).await?;
-        let mut tx = self.pool().begin().await?;
-        let before: Option<u64> =
-            sqlx::query_scalar("SELECT id FROM mailserver WHERE standard = 1 FOR UPDATE")
-                .fetch_optional(&mut *tx)
-                .await?;
-        if before != Some(id) {
-            set_default(&mut tx, before, id).await?;
-            if let Some(before) = before {
-                // nl-frei: Systemlauf: the default of all changes, drafts that followed it move along
-                sqlx::query(
-                    "UPDATE campaigns c JOIN mandanten k ON k.id = c.mandant_id SET c.mailserver_id = ? \
-                     WHERE c.status = 'draft' AND c.mailserver_id = ? AND k.default_global_mailserver_id IS NULL",
-                )
-                .bind(id)
-                .bind(before)
-                .execute(&mut *tx)
-                .await?;
-            }
-        }
-        tx.commit().await?;
-        Ok(m)
-    }
-
-    /// Chooses the server a customer sends over; `None` or the default of all = follow the default. Its drafts
-    /// move along (they then need a new test mail); approved sends keep their server.
-    pub async fn assign_mail_server(
-        &self,
-        customer: u64,
-        server: Option<u64>,
-    ) -> Result<Option<Mailserver>, StoreError> {
-        let chosen = match server {
-            Some(id) => Some(self.installation_server(id).await?),
-            None => None,
-        };
-        let mut tx = self.pool().begin().await?;
-        sqlx::query("SELECT id FROM mandanten WHERE id = ? FOR UPDATE")
-            .bind(customer)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        let assignment = chosen.as_ref().filter(|m| !m.default_for_all).map(|m| m.id);
-        sqlx::query("UPDATE mandanten SET default_global_mailserver_id = ? WHERE id = ?")
-            .bind(assignment)
-            .bind(customer)
-            .execute(&mut *tx)
+        if !old.host.eq_ignore_ascii_case(&checked.host) {
+            // SPF was checked for the former host.
+            sqlx::query(
+                "UPDATE senders SET dns_state = 'unchecked', dns_missing = '' WHERE mail_server_id = ?",
+            )
+            .bind(id)
+            .execute(self.pool())
             .await?;
-        // nl-frei: Kundenebene (`mailserver.verwalten`): the customer's drafts follow its server
-        sqlx::query(
-            "UPDATE campaigns SET mailserver_id = \
-             (SELECT id FROM customer_mailservers WHERE customer_id = ? AND is_default) \
-             WHERE mandant_id = ? AND status = 'draft'",
-        )
-        .bind(customer)
-        .bind(customer)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        self.mailserver_standard(customer).await
+        }
+        self.hold_sends(&old).await
     }
 
     /// Deletes a server nobody needs: not the default of all, not one assigned to a customer, not one an
     /// unfinished send goes over. Finished sends keep their report.
     pub async fn mailserver_loeschen(&self, id: u64) -> Result<Mailserver, StoreError> {
         let m = self.installation_server(id).await?;
-        if m.default_for_all {
-            return Err(ungueltig(
-                "Das ist der Standard. Bitte zuerst einen anderen Mailserver zum Standard machen.",
-            ));
+        let senders: Vec<String> = sqlx::query_scalar(
+            "SELECT CONCAT(name, ' <', address, '>') FROM senders WHERE mail_server_id = ? ORDER BY name, id",
+        )
+        .bind(id)
+        .fetch_all(self.pool())
+        .await?;
+        if !senders.is_empty() {
+            return Err(StoreError::State(format!(
+                "Diese Absender versenden darüber: {}. Bitte dort zuerst einen anderen Mailserver wählen oder sie \
+                 löschen.",
+                senders.join(", ")
+            )));
         }
         let mut tx = self.pool().begin().await?;
         sqlx::query("SELECT id FROM mailserver WHERE id = ? FOR UPDATE")
@@ -732,11 +747,10 @@ impl Store {
             .await?;
         // nl-frei: Kundenebene (`mailserver.verwalten`, operator): only customer names
         let used: Vec<String> = sqlx::query_scalar(
-            "SELECT k.name FROM mandanten k WHERE k.default_global_mailserver_id = ? \
-             OR EXISTS (SELECT 1 FROM campaigns c WHERE c.mandant_id = k.id AND c.mailserver_id = ? \
-                        AND c.status <> 'done') ORDER BY k.name, k.id",
+            "SELECT k.name FROM mandanten k \
+             WHERE EXISTS (SELECT 1 FROM campaigns c WHERE c.mandant_id = k.id AND c.mailserver_id = ? \
+                           AND c.status <> 'done') ORDER BY k.name, k.id",
         )
-        .bind(id)
         .bind(id)
         .fetch_all(&mut *tx)
         .await?;
@@ -833,30 +847,6 @@ fn kept_password(alt: &Mailserver, e: &Eingabe, tls: SmtpTls, s: &Schluessel) ->
     }
 }
 
-/// Moves the default of all from `before` to `id` (the unique key allows only one).
-async fn set_default(
-    c: &mut sqlx::MySqlConnection,
-    before: Option<u64>,
-    id: u64,
-) -> Result<(), StoreError> {
-    if let Some(before) = before {
-        sqlx::query("UPDATE mailserver SET standard = NULL WHERE id = ?")
-            .bind(before)
-            .execute(&mut *c)
-            .await?;
-    }
-    sqlx::query("UPDATE mailserver SET standard = 1 WHERE id = ?")
-        .bind(id)
-        .execute(&mut *c)
-        .await?;
-    // An assignment to the new default is the same as following it.
-    sqlx::query("UPDATE mandanten SET default_global_mailserver_id = NULL WHERE default_global_mailserver_id = ?")
-        .bind(id)
-        .execute(&mut *c)
-        .await?;
-    Ok(())
-}
-
 /// What a send keeps from the configuration it was tested with.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SendConfig {
@@ -867,6 +857,19 @@ pub struct SendConfig {
     pub sender_name: String,
     pub sender_address: String,
     pub reply_to: String,
+    /// How that sender signed when the send was approved; absent in sends approved before 0.26.3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<FrozenSignature>,
+}
+
+/// The signature way kept with an approved send, so that later changes of senders cannot mix it up.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FrozenSignature {
+    /// Whether the program signs with the sender's own key.
+    pub own: bool,
+    pub selector: String,
+    /// Encrypted like in `senders`; the key rotation re-encrypts it.
+    pub encrypted_key: String,
 }
 
 impl SendConfig {
@@ -879,6 +882,7 @@ impl SendConfig {
             sender_name: m.absender_name.clone(),
             sender_address: m.absender_adresse.clone(),
             reply_to: m.antwort_an.clone(),
+            signature: None,
         }
     }
 
@@ -892,6 +896,13 @@ impl SendConfig {
         m.absender_name.clone_from(&self.sender_name);
         m.absender_adresse.clone_from(&self.sender_address);
         m.antwort_an.clone_from(&self.reply_to);
+        if let Some(s) = &self.signature {
+            m.dkim = s.own.then(|| crate::senders::Signing {
+                selector: s.selector.clone(),
+                domain: crate::senders::domain_of(&self.sender_address),
+                encrypted_key: s.encrypted_key.clone(),
+            });
+        }
     }
 }
 
@@ -907,7 +918,7 @@ impl Store {
         let old = self.installation_server(id).await?;
         // nl-frei: Kundenebene (`mailserver.verwalten`, operator): only whether anybody uses it
         let used: bool = sqlx::query_scalar(
-            "SELECT ? OR EXISTS (SELECT 1 FROM mandanten WHERE default_global_mailserver_id = ?) \
+            "SELECT ? OR EXISTS (SELECT 1 FROM customer_senders WHERE mail_server_id = ?) \
              OR EXISTS (SELECT 1 FROM campaigns WHERE mailserver_id = ? AND status <> 'done')",
         )
         .bind(old.default_for_all)
@@ -926,9 +937,11 @@ impl Store {
         new.port = u16::try_from(checked.port).unwrap_or_default();
         new.tls = tls;
         new.benutzer = checked.benutzer;
-        new.absender_name = checked.absender_name;
-        new.absender_adresse = checked.absender_adresse;
-        new.antwort_an = checked.antwort_an;
+        if !checked.absender_adresse.is_empty() {
+            new.absender_name = checked.absender_name;
+            new.absender_adresse = checked.absender_adresse;
+            new.antwort_an = checked.antwort_an;
+        }
         let changed = SendConfig::of(&old) != SendConfig::of(&new)
             || e.passwort.as_deref().is_some_and(|p| !p.is_empty());
         Ok(if changed { vec![new] } else { Vec::new() })
@@ -974,6 +987,14 @@ pub async fn test_configs(
         })?;
     }
     Ok(())
+}
+
+/// A server without a sender has no address to send from (card CE415332).
+pub fn no_sender(label: &str) -> String {
+    format!(
+        "„{label}“ hat noch keinen Absender. Legen Sie unter „Absender“ einen an; dann geht die Test-Mail mit \
+         dessen Adresse hinaus."
+    )
 }
 
 /// Test-Mail eines Mailservers an die angemeldete Person.
@@ -1035,6 +1056,7 @@ pub fn fehler_einfach(roh: &str) -> String {
          (üblich: STARTTLS mit Port 587 oder TLS mit Port 465)."
             .into()
     } else if hat(&[
+        "keine antwort",
         "connection",
         "network",
         "timed out",

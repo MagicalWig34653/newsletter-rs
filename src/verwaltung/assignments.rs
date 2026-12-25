@@ -173,19 +173,17 @@ async fn resubscribe_run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Res
             "Ohne Bestätigung dürfen nur Personen mit dem Recht „Abgemeldete Adressen ohne Bestätigung wieder anmelden“. Bitte mit Bestätigungs-Mail anmelden.",
         );
     }
-    // Several newsletters per customer are not supported yet; say so instead of claiming a missing right.
-    match a.o.store.fuer(s.mandant).newsletter_target().await {
-        Ok(Some(_)) => {}
-        Ok(None) => {
+    let st = a.o.store.fuer(s.mandant);
+    let scope = s.zugriff.umfang(RIGHT);
+    match st.newsletter_liste().await {
+        Ok(lists) if lists.iter().any(|l| scope.enthaelt(l.id)) => {}
+        Ok(_) => {
             return fehler(
-                StatusCode::CONFLICT,
-                "Wieder anmelden geht noch nicht, weil es mehrere Newsletter gibt. Die Person kann sich über das Formular selbst wieder anmelden.",
+                StatusCode::FORBIDDEN,
+                "Dafür fehlt Ihnen das Recht, Adressen dieses Newsletters zu ändern.",
             );
         }
         Err(e) => return store_fehler("Newsletter lesen", e),
-    }
-    if let Err(r) = target_gate(&a, &s, Target::Newsletter, RIGHT).await {
-        return r;
     }
     if !dry_run && confirmation == Confirmation::Email && !confirmed_header(&h) {
         return fehler(
@@ -193,7 +191,6 @@ async fn resubscribe_run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Res
             "Bitte bestätigen, dass Mails verschickt werden sollen.",
         );
     }
-    let st = a.o.store.fuer(s.mandant);
     let ids = match selected(&st, &s, RIGHT, &b.contacts, b.filter.as_ref()).await {
         Ok(ids) => ids,
         Err(r) => return r,
@@ -203,7 +200,7 @@ async fn resubscribe_run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Res
         channel: "verwaltung",
     };
     match st
-        .resubscribe(confirmation, &ids, actor, dry_run, (a.o.clock)())
+        .resubscribe(confirmation, &ids, &scope, actor, dry_run, (a.o.clock)())
         .await
     {
         Ok(o) => {
@@ -211,7 +208,6 @@ async fn resubscribe_run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Res
             v["skipped_text"] = o.skipped.text().into();
             ok(v)
         }
-        Err(StoreError::State(t)) => fehler(StatusCode::CONFLICT, &t),
         Err(e) => store_fehler("Wieder anmelden", e),
     }
 }

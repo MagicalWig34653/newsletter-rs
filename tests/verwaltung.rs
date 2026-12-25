@@ -387,6 +387,11 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/admin/"),
     ("GET", "/admin/theme.js"),
     ("GET", "/admin/icon/{datei}"),
+    // Look of the administration: the sign-in page needs it before anybody is signed in.
+    ("GET", "/admin/theme.css"),
+    ("GET", "/admin/theme-preview.css"),
+    ("GET", "/admin/branding/{picture}"),
+    ("GET", "/admin/api/branding"),
     ("GET", "/admin/{*rest}"),
     ("GET", "/admin/preview/{token}"),
     ("GET", "/admin/text-edit/{token}"),
@@ -446,6 +451,7 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("GET", "/admin/api/customers/{id}/consent-proofs.csv"),
     ("GET", "/admin/api/installation"),
     ("POST", "/admin/api/installation"),
+    ("POST", "/admin/api/branding"),
     ("POST", "/admin/api/people/{id}/customers"),
     ("POST", "/admin/api/people/{id}/manages-all"),
     ("GET", "/admin/api/assign/targets"),
@@ -454,8 +460,13 @@ const SUPERADMIN: &[(&str, &str)] = &[
     // Mail servers belong to the installation (card 9BF35111).
     ("POST", "/admin/api/mail-servers"),
     ("POST", "/admin/api/mail-servers/{id}"),
-    ("POST", "/admin/api/mail-servers/{id}/default"),
     ("POST", "/admin/api/mail-servers/{id}/delete"),
+    ("POST", "/admin/api/mail-servers/{id}/bounces"),
+    // Senders and their keys belong to the installation as well (card CE415332).
+    ("POST", "/admin/api/senders"),
+    ("POST", "/admin/api/senders/{id}"),
+    ("POST", "/admin/api/senders/{id}/delete"),
+    ("POST", "/admin/api/senders/{id}/default"),
 ];
 
 /// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
@@ -508,6 +519,12 @@ async fn jede_route_genau_ein_recht() {
             &newsletter::schluessel::test_schluessel(),
             e.t(),
         )
+        .await
+        .unwrap();
+    // The server's first sender, made together with it from the sender fields.
+    let sender2: u64 = sqlx::query_scalar("SELECT id FROM senders WHERE mail_server_id = ?")
+        .bind(ms2)
+        .fetch_one(e.st.pool())
         .await
         .unwrap();
     let nl: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE mandant_id = 1")
@@ -602,6 +619,8 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/campaigns/text-edit/apply", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>", "texts": [{"index": 0, "value": "Hi"}]}), OK),
         ("GET", "/admin/api/campaigns/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/ai-assist/status", 0, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/admin/api/ai-assist", 0, "versand.bearbeiten", json!({"action": "repair", "html": "<p>x"}), ZUSTAND),
         ("POST", "/admin/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
         ("GET", "/admin/api/campaigns/{id}", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/versions", c, "versand.lesen", leer.clone(), OK),
@@ -613,6 +632,8 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/campaigns/{id}/copy", c, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/admin/api/drafts/delete", 0, "versand.bearbeiten", json!({"ids": [throwaway], "confirm": true}), OK),
         ("POST", "/admin/api/campaigns/{id}/release", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
+        ("POST", "/admin/api/campaigns/{id}/schedule", c, "versand.freigeben", json!({"send_at": null}), ZUSTAND),
+        ("POST", "/admin/api/campaigns/{id}/cancel", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/admin/api/campaigns/{id}/pause", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/admin/api/campaigns/{id}/resume", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("GET", "/admin/api/templates", 0, "versand.lesen", leer.clone(), OK),
@@ -666,8 +687,10 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/signup-mails/{key}/restore", nl, "newsletter.verwalten", json!({"version": 0}), ZUSTAND),
         ("POST", "/admin/api/signup-mails/{key}/enabled", nl, "newsletter.verwalten", json!({"enabled": false}), OK),
         ("GET", "/admin/api/settings", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/settings/preview", nl, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/admin/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/admin/api/signup-protection", 0, "kunde.verwalten", json!({"enabled": false}), OK),
+        ("POST", "/admin/api/signup-protection/status-line", 0, "kunde.verwalten", json!({"value": "hidden"}), OK),
         ("GET", "/admin/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/admin/api/link-address", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/admin/api/settings", 0, "kunde.verwalten", leer.clone(), OK),
@@ -677,7 +700,12 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/mail-servers", 0, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/mail-servers/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/mail-servers/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/admin/api/mail-servers/assignment", 0, "mailserver.verwalten", json!({"mailserver": ms2}), OK),
+        ("GET", "/admin/api/senders", 0, "mailserver.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/senders/{id}", sender2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/senders/{id}/check", sender2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/senders/{id}/test", sender2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/senders/{id}/signature", sender2, "mailserver.verwalten", json!({"mail": ""}), OK),
+        ("POST", "/admin/api/senders/assignment", 0, "mailserver.verwalten", json!({"sender": sender2}), OK),
     ];
 
     // Vollständigkeit: jede Route des Programms genau einmal eingeordnet, keine erfundene dabei.
@@ -999,11 +1027,26 @@ const NICHTS_GEAENDERT: &[&str] = &[
     "/admin/api/mail-blocks/convert",
     "/admin/api/signup-mails/{key}/preview",
     "/admin/api/mail-blocks/render",
+    "/admin/api/settings/preview",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    (
+        "/admin/api/campaigns/{id}/schedule",
+        "scheduled_send_is_rescheduled_cancelled_and_sent_now",
+    ),
+    (
+        "/admin/api/campaigns/{id}/cancel",
+        "scheduled_send_is_rescheduled_cancelled_and_sent_now",
+    ),
+    // Without a key there is nothing to ask; the named test asks with a key (and a fake Claude) and checks that
+    // nothing is saved or logged by a proposal.
+    (
+        "/admin/api/ai-assist",
+        "generate_gives_a_proposal_and_changes_nothing_by_itself",
+    ),
     (
         "/admin/api/roles/{id}/delete",
         "role_api_creates_shows_changes_and_deletes",
@@ -1928,7 +1971,7 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
     assert_eq!(j["absender"], "Beispielpraxis");
     // Versandgrenzen stehen je Mailserver (Seite „Mailserver“), nicht mehr unter den Einstellungen.
     assert!(j.get("grenzen").is_none(), "{j}");
-    assert_eq!(j["texte"]["knopf"], "Anmelden");
+    assert_eq!(j["texte"]["thema"], "");
     for verboten in ["passw", "smtp", "mysql", "database"] {
         assert!(
             !s.body.to_lowercase().contains(verboten),
@@ -2287,10 +2330,15 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/admin/api/mail-servers".into()),
         ("POST", "/admin/api/mail-servers/1".into()),
         ("POST", "/admin/api/mail-servers/1/delete".into()),
-        ("POST", "/admin/api/mail-servers/1/default".into()),
-        ("POST", "/admin/api/mail-servers/assignment".into()),
+        ("POST", "/admin/api/mail-servers/1/bounces".into()),
+        ("POST", "/admin/api/senders".into()),
+        ("POST", "/admin/api/senders/1".into()),
+        ("POST", "/admin/api/senders/1/delete".into()),
+        ("POST", "/admin/api/senders/1/default".into()),
+        ("POST", "/admin/api/senders/assignment".into()),
         ("POST", "/admin/api/settings".into()),
         ("POST", "/admin/api/installation".into()),
+        ("POST", "/admin/api/branding".into()),
         ("POST", "/admin/api/customers".into()),
         ("POST", "/admin/api/customers/1".into()),
         ("POST", "/admin/api/account/passkeys/options".into()),
@@ -2570,7 +2618,8 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     for muss in [
         "default-src 'none'",
         "sandbox",
-        "img-src https:;",
+        // This installation is plain http: its own images load too, no other http origin.
+        &format!("img-src https: {PUBLIC};"),
         "style-src 'unsafe-inline'",
         "form-action 'none'",
         "frame-ancestors 'self'",
@@ -3454,12 +3503,10 @@ async fn verwaltung_verweist_auf_das_icon_die_kundenseiten_nicht() {
     ] {
         assert!(seite.contains(erwartet), "fehlt: {erwartet}");
     }
-    // Die Seiten für Leserinnen und Leser gehören dem Kunden (Karte 326E3BDA): kein Icon von uns.
+    // Reader pages belong to the newsletter (cards 326E3BDA, F687B460): their own symbol, never ours.
     for p in ["/subscribe", "/c/gibtsnicht/subscribe"] {
         let r = e.get(None, p).await;
-        assert!(!r.body.contains("rel=\"icon\""), "{p}");
-        assert!(!r.body.contains("apple-touch-icon"), "{p}");
-        assert!(!r.body.contains("manifest"), "{p}");
+        assert!(!r.body.contains("/admin/icon"), "{p}");
     }
     // Die Inhaltsrichtlinie erlaubt das Manifest, sonst blockiert der Browser es.
     assert!(
@@ -3715,6 +3762,127 @@ impl Env {
     }
 }
 
+/// Card 4E74AE45: whether the status line of the check shows ("Sicherheitsprüfung abgeschlossen.") is kept for the
+/// newsletter and per place it is embedded; the widget asks for it, so no embed code changes.
+#[tokio::test]
+async fn status_line_for_the_newsletter_and_per_embed() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    let save = "/admin/api/signup-protection/status-line";
+    let tag = newsletter::tags::eingabe("Kurs").unwrap();
+    let tag = e.st.tag_anlegen(&tag, None).await.unwrap();
+    for name in ["Fußzeile", "Messe"] {
+        let way = newsletter::ways::WayInput {
+            name: name.into(),
+            tag_id: Some(tag),
+            ..Default::default()
+        };
+        e.st.way_create(&way).await.unwrap();
+    }
+    let footer = e.st.way_find("Fußzeile").await.unwrap();
+    let fair = e.st.way_find("Messe").await.unwrap();
+    // What the widget on a customer's website is told, from any origin and never from a cache.
+    let asked = async |public_id: &str| {
+        let r = e
+            .get(
+                None,
+                &format!("/protection/v1/status-line?form={public_id}"),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert_eq!(r.headers["access-control-allow-origin"], "*");
+        assert_eq!(r.headers["cache-control"], "no-store");
+        r.json()["visible"].as_bool().unwrap()
+    };
+
+    // Hidden unless somebody says otherwise.
+    let line = e.get(Some(&w), path).await.json()["status_line"].clone();
+    assert_eq!(line["value"], "hidden", "{line}");
+    assert_eq!(
+        line["signup_page"],
+        json!({"value": "default", "effective": "hidden"})
+    );
+    assert_eq!(
+        line["forms"][0],
+        json!({"id": footer.id, "name": "Fußzeile", "value": "default", "effective": "hidden"})
+    );
+    assert!(!asked(&footer.public_id).await);
+    assert!(!asked("unknownunknownunknown0").await);
+
+    // For the whole newsletter; one form keeps its own value.
+    let r = e
+        .post(Some(&w), save, json!({"value": "visible"}))
+        .await
+        .ok();
+    assert_eq!(r["status_line"]["value"], "visible");
+    assert!(asked(&footer.public_id).await && asked(&fair.public_id).await);
+    e.post(
+        Some(&w),
+        save,
+        json!({"embed": fair.id.to_string(), "value": "hidden"}),
+    )
+    .await
+    .ok();
+    assert!(asked(&footer.public_id).await);
+    assert!(!asked(&fair.public_id).await);
+    // ... and the other way round, back to the newsletter's value with "default".
+    e.post(Some(&w), save, json!({"value": "hidden"}))
+        .await
+        .ok();
+    e.post(
+        Some(&w),
+        save,
+        json!({"embed": "Fußzeile", "value": "visible"}),
+    )
+    .await
+    .ok();
+    assert!(asked(&footer.public_id).await);
+    let r = e
+        .post(
+            Some(&w),
+            save,
+            json!({"embed": "Fußzeile", "value": "default"}),
+        )
+        .await
+        .ok();
+    assert_eq!(r["status_line"]["forms"][0]["value"], "default");
+    assert!(!asked(&footer.public_id).await);
+
+    // The signup page is told with its own settings.
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    assert_eq!(page["protection"]["status_line"], false, "{page}");
+    e.post(
+        Some(&w),
+        save,
+        json!({"embed": "signup_page", "value": "visible"}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    assert_eq!(page["protection"]["status_line"], true, "{page}");
+    // Saving the switches of the protection leaves the status line as it is.
+    e.post(Some(&w), path, json!({"enabled": false})).await.ok();
+    let line = e.get(Some(&w), path).await.json()["status_line"].clone();
+    assert_eq!(line["signup_page"]["value"], "visible", "{line}");
+
+    for wrong in [
+        json!({"value": "sometimes"}),
+        json!({"value": "default"}),
+        json!({"embed": "Gibt es nicht", "value": "visible"}),
+    ] {
+        let r = e.post(Some(&w), save, wrong).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    }
+}
+
 #[tokio::test]
 async fn signup_protection_per_way_with_statistics() {
     let e = env().await;
@@ -3835,6 +4003,122 @@ async fn signup_protection_per_way_with_statistics() {
         .unwrap()
         .clone();
     assert_eq!(forms["state"], "on", "{shown}");
+}
+
+/// Card 29214EA5: many visitors can share one address (mobile network, office). A busy address pays with a
+/// harder task, it is never turned away.
+#[tokio::test]
+async fn signup_protection_slows_a_busy_address_but_never_refuses_it() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    e.post(
+        Some(&w),
+        "/admin/api/signup-protection",
+        json!({"enabled": true, "system": true, "forms": false}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    let sitekey = page["protection"]["sitekey"].as_str().unwrap().to_string();
+
+    let mut bits = Vec::new();
+    for number in 1..=150 {
+        let task = e
+            .post_roh(
+                None,
+                "/protection/v1/challenge",
+                json!({"sitekey": sitekey, "action": "signup"}),
+            )
+            .await;
+        assert_eq!(task.status, StatusCode::OK, "task {number}: {}", task.body);
+        bits.push(task.json()["bits"].as_u64().unwrap());
+    }
+    assert!(bits[149] > bits[0], "{} then {} bits", bits[0], bits[149]);
+}
+
+/// Card 77D0D146: how often someone got a harder task shows per entry, next to accepted and rejected.
+#[tokio::test]
+async fn signup_protection_counts_harder_tasks_per_entry() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    let way = |shown: &Value, name: &str| {
+        shown["ways"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["way"] == name)
+            .unwrap()
+            .clone()
+    };
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false, "sensitivity":
+            {"system": {"level": "custom", "bits": 10, "seconds": 0.5, "raise_at": 3, "slow_at": 100}}}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    let sitekey = page["protection"]["sitekey"].as_str().unwrap().to_string();
+    for _ in 0..5 {
+        e.solve_protection(&sitekey).await;
+    }
+    let shown = e.get(Some(&w), path).await.json();
+    assert_eq!(way(&shown, "system")["harder"], 3, "{shown}");
+    assert_eq!(way(&shown, "domain")["harder"], 0, "{shown}");
+    assert_eq!(way(&shown, "forms")["harder"], 0, "{shown}");
+    // A harder task is neither an accepted nor a rejected signup.
+    assert_eq!(way(&shown, "system")["passed"], 0, "{shown}");
+    assert_eq!(way(&shown, "system")["rejected"], 0, "{shown}");
+}
+
+/// Card 77D0D146: the console output of the check is a switch of the newsletter, off unless set; the pages ask for it
+/// with the sitekey of their widget.
+#[tokio::test]
+async fn signup_protection_console_output_is_a_switch_that_is_off() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    let console = async |sitekey: &str| {
+        e.get(None, &format!("/protection/v1/debug?sitekey={sitekey}"))
+            .await
+            .json()["console"]
+            .clone()
+    };
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    let sitekey = page["protection"]["sitekey"].as_str().unwrap().to_string();
+    assert_eq!(e.get(Some(&w), path).await.json()["debug_console"], false);
+    assert_eq!(console(&sitekey).await, false);
+    let saved = e
+        .post(
+            Some(&w),
+            path,
+            json!({"enabled": true, "system": true, "forms": false, "debug_console": true}),
+        )
+        .await
+        .ok();
+    assert_eq!(saved["debug_console"], true, "{saved}");
+    assert_eq!(console(&sitekey).await, true);
+    // A save that does not name it keeps it.
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false}),
+    )
+    .await
+    .ok();
+    assert_eq!(console(&sitekey).await, true);
+    // Only the newsletter it was set for, and nothing for what does not exist.
+    assert_eq!(console("c999-system").await, false);
+    assert_eq!(console("nonsense").await, false);
 }
 
 /// One recipient with fixed dates (UTC), so the series can be checked against hand-counted values.
@@ -4153,4 +4437,159 @@ async fn administration_shows_images_of_a_pasted_mail() {
         csp.replace("img-src 'self' data: https:;", "img-src 'self' data:;"),
         newsletter::web::CSP,
     );
+}
+
+/// The send report names the recipient behind an undeliverable address only to someone who may open that page.
+#[tokio::test]
+async fn report_links_failed_address_only_with_recipient_right() {
+    let e = env().await;
+    let (_, admin) = e.verwalter().await;
+    let id = e.kontakt("gone@example.test").await;
+    let campaign =
+        e.st.create_campaign("Betreff", "Text", None, e.t())
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) VALUES (?, ?, 'failed', ?)")
+        .bind(campaign)
+        .bind(id)
+        .bind(e.t().naive_utc())
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE campaigns SET status = 'done' WHERE id = ?")
+        .bind(campaign)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let uri = format!("/admin/api/campaigns/{campaign}");
+    let failed = e.get(Some(&admin), &uri).await.json()["bericht"]["failed"][0].clone();
+    assert_eq!(failed["email"], "gone@example.test");
+    assert_eq!(failed["recipient_id"], id);
+    let (_, reader) = e.mit_rechten("Reader", &["versand.lesen"]).await;
+    let failed = e.get(Some(&reader), &uri).await.json()["bericht"]["failed"][0].clone();
+    assert_eq!(failed["email"], "gone@example.test");
+    assert!(failed.get("recipient_id").is_none(), "{failed}");
+}
+
+/// Card 792E646C: the look of the administration belongs to the installation. Only the superadmin changes it; name,
+/// color and symbol reach the manifest, the stylesheet and the icons without a sign-in; reset returns to the program's.
+#[tokio::test]
+async fn admin_look_is_saved_shown_and_reset() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let change = json!({"name": "Praxis-Post", "color": "#7a2e6b"});
+    // Every right of the newsletter is not enough.
+    let (_, editor) = e.mit_rechten("Redaktion", &["kunde.verwalten"]).await;
+    let r = e
+        .post(Some(&editor), "/admin/api/branding", change.clone())
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    e.post(Some(&w), "/admin/api/branding", change).await.ok();
+    let v = e.get(None, "/admin/api/branding").await.ok();
+    assert_eq!(v["name"], "Praxis-Post");
+    assert_eq!(v["color"], "#7a2e6b");
+    let manifest = e.get(None, "/admin/icon/manifest.webmanifest").await;
+    assert!(manifest.body.contains("Praxis-Post"), "{}", manifest.body);
+    let css = e.get(None, "/admin/theme.css").await.body;
+    assert!(css.contains("#7a2e6b"), "{css}");
+    // Refused values name their field and change nothing.
+    for bad in [
+        json!({"name": "a".repeat(41)}),
+        json!({"color": "rot"}),
+        json!({"symbol": "eA=="}),
+    ] {
+        let r = e.post(Some(&w), "/admin/api/branding", bad.clone()).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {}",
+            r.body
+        );
+    }
+    assert_eq!(
+        e.get(None, "/admin/api/branding").await.ok()["name"],
+        "Praxis-Post"
+    );
+    e.post(Some(&w), "/admin/api/branding", json!({"reset": true}))
+        .await
+        .ok();
+    let v = e.get(None, "/admin/api/branding").await.ok();
+    assert!(v["name"].is_null() && v["color"].is_null(), "{v}");
+}
+
+/// Card 792E646C: font and dark logo belong to the newsletter; the font reaches its reader pages, wrong values are
+/// refused, and leaving a field out keeps it.
+#[tokio::test]
+async fn newsletter_font_reaches_the_reader_pages() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let css = e.get(None, "/theme.css").await.body;
+    assert!(!css.contains("Georgia"), "{css}");
+    e.post(Some(&w), "/admin/api/settings", json!({"font": "serif"}))
+        .await
+        .ok();
+    assert!(e.get(None, "/theme.css").await.body.contains("Georgia"));
+    e.post(Some(&w), "/admin/api/settings", json!({"knopf": "Los"}))
+        .await
+        .ok();
+    let v = e.get(Some(&w), "/admin/api/settings").await.ok();
+    assert_eq!(v["kunde"]["font"], "serif", "{v}");
+    for bad in [
+        json!({"font": "comic"}),
+        json!({"logo_dark_media_id": "4711"}),
+    ] {
+        let r = e.post(Some(&w), "/admin/api/settings", bad.clone()).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {}",
+            r.body
+        );
+    }
+}
+
+/// Card 792E646C: the preview in "Branding" is the real signup page, confirmation mail and symbol with the values as
+/// typed; nothing is saved.
+#[tokio::test]
+async fn branding_preview_shows_unsaved_values_and_stores_nothing() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let typed = |view: &str| json!({"view": view, "akzentfarbe": "#7a2e6b", "font": "serif"});
+    let preview = |view: &str| e.post(Some(&w), "/admin/api/settings/preview", typed(view));
+    let url = preview("page").await.ok()["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let page = e.get(Some(&w), &url).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(
+        page.body.contains("theme-preview.css?color=%237a2e6b"),
+        "{}",
+        page.body
+    );
+    let css = e
+        .get(None, "/admin/theme-preview.css?color=%237a2e6b&font=serif")
+        .await
+        .body;
+    assert!(css.contains("#7a2e6b") && css.contains("Georgia"), "{css}");
+    let url = preview("mail").await.ok()["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mail = e.get(Some(&w), &url).await.body;
+    assert!(
+        mail.contains("#7a2e6b") && mail.contains("Georgia"),
+        "{mail}"
+    );
+    let tab = preview("tab").await.ok();
+    assert!(
+        tab["symbol"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,"),
+        "{tab}"
+    );
+    let stored = e.get(Some(&w), "/admin/api/settings").await.ok();
+    assert_eq!(stored["kunde"]["akzentfarbe"], "#0054a3", "{stored}");
+    assert_eq!(stored["kunde"]["font"], "sans", "{stored}");
 }

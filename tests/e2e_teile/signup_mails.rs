@@ -363,9 +363,22 @@ async fn signup_mails_assistant_changes_tests_publishes_and_resets() {
     assert_eq!(mail["state"], "default", "{mail}");
 
     // The own text stays among the earlier versions and comes back as a change to test and publish.
+    // Kept shortly before midnight UTC: in Germany it is the next day already.
+    sqlx::query("UPDATE signup_mail_versions SET published_at = '2026-01-15 23:30:00', replaced_at = '2026-01-15 23:30:00'")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
     let (err, text, mail) = mcp.werkzeug("signup_mail_read", json!({"kind": "confirm"}));
     assert!(!err, "{text}");
     assert!(text.contains("Frühere Fassungen"), "{text}");
+    assert!(
+        text.contains("(übernommen 16.01.2026, 00:30 Uhr, ersetzt 16.01.2026, 00:30 Uhr)"),
+        "{text}"
+    );
+    assert_eq!(
+        mail["versions"][0]["published_at"], "2026-01-16T00:30:00+01:00",
+        "{mail}"
+    );
     let version = mail["versions"][0]["id"]
         .as_u64()
         .unwrap_or_else(|| panic!("{mail}"));
@@ -609,8 +622,8 @@ async fn signup_mails_contact_details_are_saved_in_settings_and_by_the_assistant
     assert_eq!(contact["email"], "Praxis@example.test", "{contact}");
 
     for (field, value, named) in [
-        ("contact_email", "praxis", "Kontakt-E-Mail"),
-        ("contact_website", "javascript:alert(1)", "Kontakt-Website"),
+        ("contact_email", "praxis", "E-Mail:"),
+        ("contact_website", "javascript:alert(1)", "Website:"),
         ("contact_phone", "+49\n30", "Telefon"),
         ("contact_phone", "no number", "Telefon"),
         ("contact_street", "a\nb", "Straße"),
@@ -726,6 +739,16 @@ fn assert_frame(mail: &serde_json::Value, what: &str) {
         "{what}: {mail}"
     );
     assert!(html.contains("<h1"), "{what}: {html}");
+    // Text, button and footer are inset like on the reader pages: 48 px, on a phone 24 px.
+    for part in [
+        "padding:32px 48px 8px",
+        "padding:8px 48px 20px",
+        "@media (max-width:480px){.nl-text,.nl-footer{padding-left:24px!important;padding-right:24px!important}}",
+    ] {
+        assert!(html.contains(part), "{what} {part}: {html}");
+    }
+    assert!(!text.contains("von Beispielpraxis"), "{what}: {text}");
+    assert!(!text.contains("bei Beispielpraxis"), "{what}: {text}");
     for part in [
         "Beispielpraxis am Markt",
         "Musterweg 1",
@@ -770,6 +793,7 @@ async fn signup_mails_system_mails_share_logo_frame_and_contact_footer() {
     let html = confirm_mail["HTML"].as_str().unwrap();
     assert!(html.contains("Fast geschafft!"), "{html}");
     assert!(html.contains("Falls der Knopf nicht geht"), "{html}");
+    assert!(html.contains("von der Beispielpraxis"), "{html}");
     let text = confirm_mail["Text"].as_str().unwrap();
     assert!(
         text.contains("Nicht angemeldet? Dann tun Sie einfach nichts."),

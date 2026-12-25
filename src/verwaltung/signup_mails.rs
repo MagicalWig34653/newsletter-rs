@@ -12,6 +12,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -154,25 +155,10 @@ pub(super) async fn preview(
         Err(e) => return answer("Vorschau", Err(e)),
     };
     let url = match mail.html.as_deref() {
-        Some(html) => {
-            // The preview is a page: the logo inside the mail loads by its link there.
-            let html = match crate::mail_blocks::embedded_as_links(
-                a.o.store.pool(),
-                s.mandant,
-                &a.o.public_url,
-                html,
-            )
-            .await
-            {
-                Ok(h) => h,
-                Err(e) => return failure("Medien lesen", e),
-            };
-            let html = crate::versand::vorschau_html(&html);
-            match super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)()).await {
-                Ok(token) => Some(format!("/admin/preview/{token}")),
-                Err(e) => return failure("Vorschau speichern", e),
-            }
-        }
+        Some(html) => match mail_url(&a, &s, html).await {
+            Ok(u) => Some(u),
+            Err(r) => return r,
+        },
         None => None,
     };
     ok(json!({
@@ -327,6 +313,7 @@ pub(super) async fn enabled(
 /// Which view of the reader app shows a page.
 fn reader_view(kind: Kind) -> &'static str {
     match kind {
+        Kind::PageSignup => "anmelden",
         Kind::PagePending => "danke",
         Kind::PageConfirmed => "bestaetigt",
         Kind::PageUnsubscribed => "abgemeldet",
@@ -348,11 +335,39 @@ async fn page_preview(
         Ok(r) => r,
         Err(e) => return answer("Vorschau", Err(e)),
     };
+    match page_url(a, s, kind, &page, frame, None).await {
+        Ok(url) => ok(json!({"betreff": page.title, "hat_html": true, "url": url})),
+        Err(r) => r,
+    }
+}
+
+async fn mail_url(a: &App, s: &Sitzung, html: &str) -> Result<String, Response> {
+    // The preview is a page: the logo inside the mail loads by its link there.
+    let html =
+        crate::mail_blocks::embedded_as_links(a.o.store.pool(), s.mandant, &a.o.public_url, html)
+            .await
+            .map_err(|e| failure("Medien lesen", e))?;
+    let html = crate::versand::vorschau_html(&html);
+    super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)())
+        .await
+        .map(|token| format!("/admin/preview/{token}"))
+        .map_err(|e| failure("Vorschau speichern", e))
+}
+
+/// `theme`: stylesheet instead of the stored one of the newsletter (branding that is not saved yet).
+async fn page_url(
+    a: &App,
+    s: &Sitzung,
+    kind: Kind,
+    page: &crate::signup_mails::Page,
+    frame: service::PageFrame,
+    theme: Option<String>,
+) -> Result<String, Response> {
     let Some(index) = crate::web::Assets::get("index.html") else {
-        return fehler(
+        return Err(fehler(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Oberfläche fehlt (frontend/dist nicht gebaut)",
-        );
+        ));
     };
     let data = json!({
         "view": reader_view(kind),
@@ -362,6 +377,7 @@ async fn page_preview(
         "legal": frame.legal.iter().map(|(l, u)| json!({"name": l, "adresse": u})).collect::<Vec<_>>(),
         "contact": frame.contact,
         "logo": frame.logo,
+        "signup": frame.signup,
     });
     let mut html = String::from_utf8_lossy(&index.data).replace(
         "<head>",
@@ -370,15 +386,107 @@ async fn page_preview(
             crate::hilfe::html_escape(&data.to_string())
         ),
     );
-    if let Some(k) = frame.customer.filter(|k| !k.is_empty()) {
-        html = html.replace("href=\"/theme.css\"", &format!("href=\"/c/{k}/theme.css\""));
+    let stored = frame
+        .customer
+        .filter(|k| !k.is_empty())
+        .map(|k| format!("/c/{k}/theme.css"));
+    if let Some(href) = theme.or(stored) {
+        html = html.replace(
+            "href=\"/theme.css\"",
+            &format!("href=\"{}\"", crate::hilfe::html_escape(&href)),
+        );
     }
-    match super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)()).await {
-        Ok(token) => ok(json!({
-            "betreff": page.title,
-            "hat_html": true,
-            "url": format!("/admin/page-preview/{token}"),
-        })),
-        Err(e) => failure("Vorschau speichern", e),
+    super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)())
+        .await
+        .map(|token| format!("/admin/page-preview/{token}"))
+        .map_err(|e| failure("Vorschau speichern", e))
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+pub(super) struct BrandingInput {
+    view: String,
+    akzentfarbe: String,
+    font: String,
+    logo_media_id: Option<String>,
+    logo_dark_media_id: Option<String>,
+    symbol_media_id: Option<String>,
+}
+
+/// Settings, "Branding": signup page, confirmation mail or symbol as readers would get them with what is typed.
+pub(super) async fn branding_preview(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, false, Some("einstellungen.lesen"));
+    let b: BrandingInput = koerper!(body);
+    let store = a.o.store.fuer(s.mandant);
+    let standard = match store.newsletter_liste().await {
+        Ok(l) => l.into_iter().find(|n| n.standard == 1).map(|n| n.id),
+        Err(e) => return failure("Newsletter lesen", e),
+    };
+    let Some(newsletter) = standard else {
+        return fehler(StatusCode::NOT_FOUND, "Diesen Newsletter gibt es nicht.");
+    };
+    // An unfinished entry keeps the stored value; "" is "no image".
+    let id = |v: &Option<String>| v.as_ref().map(|v| v.parse::<u64>().ok());
+    let accent = crate::theme::parse_hex(&b.akzentfarbe).map(|_| b.akzentfarbe.clone());
+    let font = crate::theme::FONTS
+        .contains(&b.font.as_str())
+        .then(|| b.font.clone());
+    if b.view == "tab" {
+        let mut customer = match store.kunde().await {
+            Ok(k) => k,
+            Err(e) => return failure("read newsletter", e),
+        };
+        if accent.is_some() {
+            customer.akzentfarbe = accent;
+        }
+        if let Some(symbol) = id(&b.symbol_media_id) {
+            customer.symbol_media_id = symbol;
+        }
+        let Some(png) = crate::reader_symbol::preview_png(&a, &customer).await else {
+            return fehler(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Das Symbol lässt sich nicht zeichnen.",
+            );
+        };
+        let symbol = base64::engine::general_purpose::STANDARD.encode(png);
+        return ok(json!({"symbol": format!("data:image/png;base64,{symbol}")}));
+    }
+    let look = service::Look {
+        accent: accent.clone(),
+        font: font.clone(),
+        logo: id(&b.logo_media_id),
+        logo_dark: id(&b.logo_dark_media_id),
+    };
+    let ctx = Ctx {
+        store: &store,
+        public_url: &a.o.public_url,
+        newsletters: &[newsletter],
+    };
+    let url = if b.view == "mail" {
+        match service::branding_mail(&ctx, newsletter, look).await {
+            Ok(mail) => mail_url(&a, &s, mail.html.as_deref().unwrap_or_default()).await,
+            Err(e) => return answer("Vorschau", Err(e)),
+        }
+    } else {
+        match service::branding_page(&ctx, newsletter, look).await {
+            Ok((page, frame)) => {
+                let stored = match store.kunde().await {
+                    Ok(k) => k,
+                    Err(e) => return failure("read newsletter", e),
+                };
+                let color = accent.unwrap_or_else(|| stored.farbe().to_string());
+                let font = font.or(stored.font).unwrap_or_else(|| "sans".into());
+                let theme = format!(
+                    "/admin/theme-preview.css?color={}&font={font}",
+                    color.replace('#', "%23")
+                );
+                page_url(&a, &s, Kind::PageSignup, &page, frame, Some(theme)).await
+            }
+            Err(e) => return answer("Vorschau", Err(e)),
+        }
+    };
+    match url {
+        Ok(url) => ok(json!({"url": url})),
+        Err(r) => r,
     }
 }
