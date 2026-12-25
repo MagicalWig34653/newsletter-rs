@@ -14,6 +14,7 @@
     error = null,
     onpick,
     onremove,
+    flagMissingDescription = true,
   }: {
     id: string;
     title: string;
@@ -24,6 +25,7 @@
     error?: string | null;
     onpick: (m: ListedMedium) => void;
     onremove: () => void;
+    flagMissingDescription?: boolean;
   } = $props();
 
   let picking = $state(false);
@@ -41,4 +43,4 @@
   <p class="m-0 text-xs text-muted-foreground"><span class="laden-wert">{hint}</span></p>
   {#if error}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
 </div>
-<MediaPicker bind:open={picking} {onpick} />
+<MediaPicker bind:open={picking} {onpick} {flagMissingDescription} />

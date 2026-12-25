@@ -315,6 +315,7 @@
     <!-- Removed from the only customer one may see: the page is gone, the success stays. -->
     <Meldung art="ok">{message.text}</Meldung>
   {:else if loadError}
+    <h1 class="mb-4">Person</h1>
     <Ladefehler text={missing ? 'Diese Person gibt es nicht.' : loadError} erneut={load} endgueltig={missing} />
   {:else if !page || !person}
     <h1 class="mb-4">Person</h1>

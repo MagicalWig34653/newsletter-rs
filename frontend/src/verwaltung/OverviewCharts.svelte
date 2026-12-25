@@ -247,15 +247,14 @@
             />
           {/if}
         </div>
-        <div class="max-h-56 overflow-auto rounded-lg border">
+        <!-- The sends need no table: every bar carries its date, name and numbers. -->
+        {#if which !== 'sends'}
+        <div class="rounded-lg border sm:max-h-56 sm:overflow-auto">
           <table class="w-full text-[13px] sm:text-sm" data-testid="chart-table">
             <caption class="sr-only">{titles[which]} als Tabelle</caption>
             <thead class="sticky top-0 bg-background text-left text-xs text-muted-foreground">
               <tr>
-                {#if which === 'sends'}
-                  <th class="px-2 sm:px-3 py-2 font-medium" scope="col">Versand</th><th class="px-2 sm:px-3 py-2 font-medium" scope="col">Freigegeben</th>
-                  <th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Zugestellt</th><th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Gescheitert</th>
-                {:else if which === 'subscribers'}
+                {#if which === 'subscribers'}
                   <th class="px-2 sm:px-3 py-2 font-medium" scope="col">{big.unit === 'day' ? 'Tag' : 'Monat'}</th>
                   <th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Angemeldet</th>
                   <th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Neu</th><th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Abgemeldet</th>
@@ -266,11 +265,7 @@
               </tr>
             </thead>
             <tbody>
-              {#if which === 'sends'}
-                {#each big.sends ?? [] as s (s.id)}
-                  <tr class="border-t"><th class="px-2 sm:px-3 py-1.5 text-left font-normal [overflow-wrap:anywhere]" scope="row">{s.subject}</th><td class="px-2 sm:px-3 py-1.5 whitespace-nowrap">{sendDate(s)}</td><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(s.delivered)}</td><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(s.failed)}</td></tr>
-                {/each}
-              {:else if which === 'subscribers'}
+              {#if which === 'subscribers'}
                 {#each subscriberPoints(big) as p, i (p.key)}
                   <tr class="border-t"><th class="px-2 sm:px-3 py-1.5 text-left font-normal whitespace-nowrap" scope="row">{p.row}</th><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(p.values[0])}</td><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(big.changes[i]?.signups ?? 0)}</td><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(big.changes[i]?.unsubscribes ?? 0)}</td></tr>
                 {/each}
@@ -282,6 +277,7 @@
             </tbody>
           </table>
         </div>
+        {/if}
       {/if}
     {/if}
   </Dialog.Content>

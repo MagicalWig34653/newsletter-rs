@@ -48,11 +48,11 @@ const DEVICES = {
   tablet: { viewport: { width: 820, height: 1180 }, hasTouch: true },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
+const lists = ['', 'recipients', 'tags', 'forms', 'drafts', 'campaigns', 'media', 'templates', 'senders', 'mail-servers', 'people', 'audit-log'];
 // Release pictures of every list with nothing entered yet, and while its data never arrives.
 if (RELEASE_IMAGES) {
   mkdirSync(RELEASE_IMAGES, { recursive: true });
   const storageState = await ctx.storageState();
-  const lists = ['', 'recipients', 'tags', 'forms', 'drafts', 'campaigns', 'media', 'templates', 'senders', 'mail-servers', 'people', 'audit-log'];
   for (const [device, options] of Object.entries(DEVICES)) {
     for (const state of ['empty', 'loading']) {
       const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, storageState });
@@ -270,6 +270,7 @@ if (RELEASE_IMAGES) {
     }
   }
   // Dialogs, tabs and the pages before sign-in: states that have no address of their own.
+  const unsubscribed = (await get('recipients?statuses=unsubscribed')).empfaenger[0].id;
   await post('users', { name: 'Ada Muster', email: 'ada.muster@example.test', roles: ['Theke'] });
   const invite = link(await mail('ada.muster@example.test', 'Ihr Zugang'), '/setup');
   const registered = await (await ctx.request.post(`${BASE}/oauth/register`, { data: { client_name: 'Beispiel-Assistent', redirect_uris: ['https://assistent.example.test/zurueck'] } })).json();
@@ -284,10 +285,38 @@ if (RELEASE_IMAGES) {
     await page.getByRole('dialog').waitFor();
     await quiet(page);
   };
-  const atHeading = (url, then) => async (page) => {
+  const failing = (page, pattern) => page.route(pattern, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"Das hat nicht geklappt. Bitte später noch einmal versuchen."}' }));
+  const retryShown = async (page) => {
+    const retry = page.getByRole('button', { name: 'Erneut versuchen' }).first();
+    await retry.waitFor({ timeout: 10000 });
+    // To the middle: a fixed bar at the bottom would cover a button at the edge.
+    await retry.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await quiet(page);
+    // The server's general sentence does not say what failed (HIG, finding M1).
+    assert.equal(await page.getByText('Das hat nicht geklappt.').filter({ visible: true }).count(), 0, `general error text: ${page.url()}`);
+  };
+  const failedPage = (path) => async (page) => {
+    await failing(page, /\/admin\/api\/(?!session)/);
+    await page.goto(`${BASE}/admin/${path}`);
+    await retryShown(page);
+    assert.ok(await page.locator('main h1').count(), `no page heading after a load error: ${path}`);
+  };
+  // `after`: the part loads only when it is opened, so the failure starts once the page is complete.
+  const failedPart = (path, pattern, act, { after = false } = {}) => async (page) => {
+    if (!after) await failing(page, pattern);
+    await page.goto(`${BASE}/admin/${path}`);
+    await page.locator('main h1').first().waitFor();
+    await quiet(page);
+    if (after) await failing(page, pattern);
+    await act?.(page);
+    await retryShown(page);
+  };
+  const atHeading = (url, then, fail) => async (page) => {
+    if (fail) await failing(page, fail);
     await page.goto(url);
     await page.locator('h1').first().waitFor();
     await then?.(page);
+    if (fail) await retryShown(page);
     await quiet(page);
   };
   const STATES = [
@@ -299,6 +328,7 @@ if (RELEASE_IMAGES) {
     [true, 'mail-server-new', dialog('mail-servers', { name: 'Mailserver anlegen' })],
     [true, 'mail-server-edit', dialog('mail-servers', { name: /bearbeiten$/ })],
     [true, 'person-new', dialog('people', { name: 'Person anlegen' })],
+    [true, 'appearance-pick-image', dialog('settings/admin-appearance', { name: 'Bild wählen' })],
     ...['forms', 'sensitivity', 'addresses'].map((tab) => [true, `bot-protection-${tab}`, async (page) => {
       await open('bot-protection')(page);
       await page.locator(`#bot-tab-${tab}`).click();
@@ -310,19 +340,104 @@ if (RELEASE_IMAGES) {
       await page.getByRole('dialog').waitFor();
       await quiet(page);
     }],
+    [true, 'forms-code-developer', async (page) => {
+      await dialog('forms', { name: /^Einbau und Test für/ })(page);
+      await page.getByRole('dialog').getByText('Für die Webentwicklung', { exact: true }).click();
+      await page.getByRole('dialog').getByText('Für die Webentwicklung', { exact: true }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await quiet(page);
+    }],
+    // The menu of phone and tablet; a laptop has the side bar in every picture.
+    [true, 'menu', async (page) => {
+      await open('')(page);
+      await page.getByRole('button', { name: 'Menü: Navigation öffnen' }).click();
+      await quiet(page);
+    }],
+    // A load that fails, in every view that loads something: it says so and offers a retry (card 84A94CEE).
+    ...[...lists, 'settings/admin-appearance'].map((path) => [true, `failed-${path.split('/').at(-1) || 'overview'}`, failedPage(path)]),
+    ...[
+      ['recipient', `recipients/${firstRecipient}`], ['draft', `drafts/${draft}`], ['campaign', `campaigns/${campaign}`], ['medium', `media/${medium}`],
+      ['sender', `senders/${sender}`], ['person', `people/person/${person}`], ['roles', 'people/roles'], ['reader-mails', 'reader-mails'],
+      ['reader-mail', confirmMail], ['bot-protection', 'bot-protection'], ['settings', 'settings'], ['settings-branding', 'settings/branding'],
+      ['settings-signup', 'settings/signup'], ['settings-sending', 'settings/sending'], ['settings-contact', 'settings/contact'],
+      ['settings-assign', 'settings/assign'], ['newsletters', 'newsletter'], ['server', 'server'], ['account', 'account'],
+    ].map(([name, path]) => [true, `failed-${name}`, failedPage(path)]),
+    // Only a part of the page or a dialog fails; the page itself has loaded.
+    [true, 'failed-draft-new', failedPart('drafts/new', /\/api\/campaigns\/tags/, async (page) => {
+      const fold = page.getByRole('button', { name: 'Empfänger wählen' });
+      if (await fold.isVisible()) await fold.click();
+    })],
+    [true, 'failed-overview-charts', failedPart('', /\/api\/overview\/series/)],
+    [true, 'failed-compare-sends', failedPart('', /\/api\/overview\/series/, async (page) => {
+      await page.getByTestId('chart-open-sends').click();
+      // The range the page shows is cached; another one is read when it is chosen.
+      await page.getByTestId('big-range-all').click();
+    }, { after: true })],
+    [true, 'failed-preview', failedPart(`drafts/${draft}`, /\/api\/campaigns\/preview/, async (page) => {
+      // The laptop has no preview switch for a draft: the preview stands beside the HTML field in full screen.
+      const tab = page.getByRole('button', { name: 'Vorschau', exact: true }).filter({ visible: true });
+      if (await tab.count()) await tab.first().click();
+      else {
+        await page.getByRole('button', { name: 'HTML', exact: true }).filter({ visible: true }).first().click();
+        await page.getByRole('button', { name: 'Vollbild' }).filter({ visible: true }).first().click();
+      }
+    })],
+    // Below 1280 px the preview of a reader mail is behind the editor's own switch.
+    [true, 'failed-reader-preview', failedPart(confirmMail, /\/signup-mails\/[^/]+\/preview/, async (page) => {
+      const tab = page.getByRole('button', { name: 'Vorschau', exact: true }).filter({ visible: true });
+      if (await tab.count()) await tab.first().click();
+    })],
+    [true, 'failed-spam-check', failedPart(`drafts/${draft}`, /\/spam-check/, async (page) => {
+      const fold = page.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' });
+      if (await fold.isVisible()) await fold.click();
+    })],
+    [true, 'failed-versions', failedPart(`drafts/${draft}`, /\/api\/campaigns\/\d+\/versions/, async (page) => {
+      await page.getByRole('button', { name: 'Frühere Fassungen' }).first().click();
+    }, { after: true })],
+    [true, 'failed-text-edit', failedPart(`drafts/${draft}`, /\/api\/campaigns\/text-edit/, async (page) => {
+      await page.getByRole('button', { name: 'Text ändern', exact: true }).click();
+    })],
+    [true, 'failed-convert', failedPart(`drafts/${draft}`, /\/api\/mail-blocks\/convert/, async (page) => {
+      await page.getByRole('button', { name: 'In Bausteine umwandeln …' }).first().click();
+    }, { after: true })],
+    [true, 'failed-pick-image', failedPart('settings/admin-appearance', /\/api\/media(\?|$)/, async (page) => {
+      await page.getByRole('button', { name: 'Bild wählen' }).first().click();
+    }, { after: true })],
+    [true, 'failed-pick-template', failedPart('drafts', /\/api\/templates(\?|$)/, async (page) => {
+      await page.getByRole('button', { name: 'Aus Vorlage' }).click();
+    })],
+    [true, 'failed-assign', failedPart('tags', /\/api\/assign\/targets/, async (page) => {
+      const assign = page.getByRole('button', { name: /einem anderen Newsletter zuweisen/ }).filter({ visible: true }).first();
+      // The phone has it in the edit window of the tag.
+      if (!(await assign.count())) await page.getByRole('button', { name: /bearbeiten$/ }).first().click();
+      await assign.click();
+    }, { after: true })],
+    [true, 'failed-tag-assign', failedPart(`recipients/${firstRecipient}`, /\/api\/tag-assignments\/targets/, async (page) => {
+      await page.getByRole('button', { name: 'Tag setzen' }).first().click();
+    }, { after: true })],
+    [true, 'failed-resubscribe', failedPart(`recipients/${unsubscribed}`, /\/api\/resubscribe\/preview/, async (page) => {
+      await page.getByRole('button', { name: 'Wieder anmelden' }).first().click();
+    }, { after: true })],
+    [true, 'failed-newsletter-remove', failedPart('newsletter', /\/api\/customers\/\d+\/deletion/, async (page) => {
+      await page.getByRole('button', { name: /endgültig löschen$/ }).first().click();
+    }, { after: true })],
+    [true, 'failed-filters', failedPart('recipients', /\/api\/contact-groups/)],
+    [false, 'failed-session', atHeading(`${BASE}/admin`, null, /\/admin\/api\/session/)],
+    [false, 'failed-setup', atHeading(invite, null, /\/admin\/api\//)],
+    [false, 'failed-address', atHeading(`${BASE}/admin/address?token=beispiel`, null, /\/admin\/api\//)],
     [false, 'forgot-password', atHeading(`${BASE}/admin`, (page) => page.getByRole('button', { name: /Link per E-Mail anfordern/ }).click())],
     [false, 'setup', atHeading(invite, (page) => page.getByRole('heading', { name: /Willkommen/ }).waitFor())],
     [false, 'setup-password', atHeading(invite, (page) => page.getByRole('button', { name: /^Passwort/ }).click())],
     [false, 'connect-assistant', atHeading(connect)],
   ];
+  const problems = [];
   for (const [device, options] of Object.entries(DEVICES)) {
-    for (const [signedIn, name, reach] of STATES) {
-      // A dialog scrolls inside itself, so the phone window is tall enough to show it whole.
-      const viewport = device === 'phone' ? { width: 390, height: 1300 } : options.viewport;
-      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, viewport, ...(signedIn ? { storageState: login } : {}) });
+    for (const [signedIn, name, reach] of STATES.filter(([, state]) => (state !== 'menu' || device !== 'laptop') && (state !== 'failed-settings' || device !== 'phone'))) {
+      // The window of the device, not a taller one: the picture shows whether the buttons of a dialog are in reach.
+      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, ...(signedIn ? { storageState: login } : {}) });
       const page = await context.newPage();
       page.on('pageerror', (e) => errors.push(String(e)));
-      await reach(page);
+      // One view that does not come up must not cost the pictures of all the others; the run fails at the end.
+      await reach(page).catch((e) => problems.push(`${name} ${device}: ${e.message.split('\n')[0]}`));
       for (const mode of ['light', 'dark']) {
         // The assistant sign-in is rendered by the server and has no theme class to wait for.
         if (name === 'connect-assistant') await page.emulateMedia({ colorScheme: mode });
@@ -332,6 +447,42 @@ if (RELEASE_IMAGES) {
       await context.close();
     }
   }
+  // Menu and sign-in with an own wide logo (card 7CEE93AC), last: the look applies to every page.
+  const studio = await ctx.newPage();
+  await studio.setViewportSize({ width: 900, height: 200 });
+  await studio.setContent('<body style="margin:0;height:100vh;display:grid;place-items:center;background:#0054a3;font:700 88px -apple-system,sans-serif;color:#fff">Beispielpraxis</body>');
+  const wideLogo = (await post('media', { filename: 'logo-breit.png', data: (await studio.screenshot()).toString('base64') })).id;
+  await studio.close();
+  // Saved through the page: a change for the whole installation asks for the passkey (the signed-in page holds it).
+  await p.setViewportSize(SIZES[0]);
+  await p.goto(`${BASE}/admin/settings/admin-appearance`);
+  await settle();
+  await p.getByRole('button', { name: 'Bild wählen' }).first().click();
+  await p.getByRole('dialog').getByRole('button', { name: /logo-breit/ }).click();
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+  const saved = p.getByText('Gespeichert.', { exact: true });
+  const confirm = p.getByRole('dialog').getByRole('button', { name: /Passkey/ });
+  await saved.or(confirm).first().waitFor();
+  if (await confirm.isVisible()) await confirm.click();
+  await saved.waitFor();
+  for (const [device, options] of Object.entries(DEVICES)) {
+    for (const [signedIn, name] of [[true, 'menu-wide-logo'], [false, 'sign-in-wide-logo']]) {
+      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, ...(signedIn ? { storageState: login } : {}) });
+      const page = await context.newPage();
+      page.on('pageerror', (e) => errors.push(String(e)));
+      await page.goto(`${BASE}/admin/`);
+      await page.locator('h1').first().waitFor();
+      if (signedIn && device !== 'laptop') await page.getByRole('button', { name: 'Menü: Navigation öffnen' }).click();
+      await quiet(page);
+      await page.waitForFunction(() => [...document.images].every((i) => i.complete && i.naturalWidth > 0));
+      for (const mode of ['light', 'dark']) {
+        await setScreenshotColorScheme(page, mode);
+        await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+      }
+      await context.close();
+    }
+  }
+  assert.deepEqual(problems, [], 'views that did not come up as described');
   assert.deepEqual(errors, []);
   await browser.close();
   console.log(`release pictures written to ${RELEASE_IMAGES}`);
@@ -364,6 +515,163 @@ await Promise.all(SIZES.map(async (size) => {
 }));
 tooTall.sort();
 if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrolling');
+
+// No text of the sign-in page is smaller than 11 px (Apple HIG minimum, card 84A94CEE).
+{
+  const anonymous = await browser.newContext({ locale: 'de-DE', viewport: SIZES[1] });
+  const out = await anonymous.newPage();
+  await out.goto(`${BASE}/admin/`);
+  await out.locator('h1').first().waitFor();
+  for (const size of [SIZES[1], { width: 390, height: 844 }]) {
+    await out.setViewportSize(size);
+    assert.deepEqual(await out.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.checkVisibility() && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 11).map((e) => e.textContent.trim())), [], `small text on the sign-in page at ${size.width}px`);
+  }
+  await anonymous.close();
+}
+
+// A detail page whose data does not load still says which page it is (HIG: clear page title, card 84A94CEE).
+{
+  const page = await ctx.newPage();
+  await page.route((url) => url.pathname.startsWith('/admin/api/') && !url.pathname.endsWith('/session'), (route) => route.fulfill({ status: 500, body: 'x' }));
+  const without = [];
+  for (const path of [`campaigns/${campaign}`, `drafts/${draft}`, `recipients/${firstRecipient}`, `people/person/${person}`, 'media/1', 'senders/1']) {
+    await page.goto(`${BASE}/admin/${path}`);
+    await page.getByRole('button', { name: 'Erneut versuchen' }).first().waitFor();
+    if (!(await page.locator('main h1').count())) without.push(path);
+  }
+  assert.deepEqual(without, [], 'detail pages without a heading after a load error');
+  await page.close();
+}
+
+// One orange main button per page: the buttons of the rows are quiet (HIG: one prominent action, card 84A94CEE).
+{
+  const several = [];
+  const page = await ctx.newPage();
+  for (const path of ['forms', 'senders', 'drafts/new']) {
+    await page.goto(`${BASE}/admin/${path}`);
+    await settle(page);
+    const orange = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.background = 'var(--action)';
+      const action = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return [...document.querySelectorAll('main :is(button, a)')]
+        .filter((e) => e.getBoundingClientRect().height > 1 && getComputedStyle(e).backgroundColor === action)
+        .map((e) => e.textContent.trim());
+    });
+    if (orange.length > 1) several.push(`${path}: ${orange.join(' | ')}`);
+  }
+  assert.deepEqual(several, [], 'pages with several main buttons');
+  await page.close();
+}
+
+// The truly empty recipient list names the next step (card 84A94CEE).
+{
+  const page = await ctx.newPage();
+  await page.route('**/admin/api/recipients?*', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), empfaenger: [] } });
+  });
+  await page.goto(`${BASE}/admin/recipients`);
+  await page.getByText('Noch keine Empfänger.').waitFor();
+  const empty = await page.getByTestId('no-hits').innerText();
+  assert.match(empty, /Empfänger hinzufügen/, 'the empty recipient list names no next step');
+  await page.close();
+}
+
+// The dialog for a new form keeps its buttons in sight (HIG: actions of a sheet, card 84A94CEE).
+{
+  const hidden = [];
+  for (const viewport of [SIZES[0], { width: 390, height: 844 }]) {
+    const page = await ctx.newPage();
+    await page.setViewportSize(viewport);
+    await page.goto(`${BASE}/admin/forms`);
+    await settle(page);
+    await page.getByRole('button', { name: 'Neues Formular' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    await page.waitForTimeout(500);
+    for (const name of ['Abbrechen', 'Anlegen']) {
+      const box = await dialog.getByRole('button', { name, exact: true }).boundingBox();
+      if (box.y + box.height > viewport.height) hidden.push(`${name} at ${viewport.width}px`);
+    }
+    await page.close();
+  }
+  assert.deepEqual(hidden, [], 'dialog buttons out of sight');
+}
+
+// A look that does not load says so and offers no saving of empty fields (card 84A94CEE).
+{
+  const page = await ctx.newPage();
+  await page.route('**/admin/api/branding', (route) => route.fulfill({ status: 500, body: 'x' }));
+  await page.goto(`${BASE}/admin/settings/admin-appearance`);
+  await page.getByRole('button', { name: 'Erneut versuchen' }).waitFor({ timeout: 10000 });
+  assert.equal(await page.getByRole('button', { name: 'Speichern' }).count(), 0, 'saving is offered without the stored look');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.getByRole('button', { name: 'Erneut versuchen' }).click();
+  await page.getByRole('button', { name: 'Speichern' }).waitFor();
+  await page.close();
+}
+
+// Picking the logo or symbol of the administration does not ask for image descriptions: they play no part there.
+{
+  const page = await ctx.newPage();
+  await page.setViewportSize(SIZES[1]);
+  await page.goto(`${BASE}/admin/settings/admin-appearance`);
+  await page.setContent('<body style="margin:0;background:#0054a3">');
+  await post('media', { filename: 'ohne-beschreibung.png', data: (await page.screenshot({ clip: { x: 0, y: 0, width: 400, height: 200 } })).toString('base64') });
+  await page.goto(`${BASE}/admin/settings/admin-appearance`);
+  await page.getByRole('button', { name: 'Bild wählen' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /ohne-beschreibung/ }).waitFor();
+  assert.equal(await dialog.getByText('Beschreibung fehlt').count(), 0, 'a missing description is flagged while picking the administration logo');
+  await page.close();
+}
+
+// Every text link has a finger target of at least 28 px, whatever its line height (card 84A94CEE).
+{
+  const small = new Set();
+  const options = { locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+  const touch = await browser.newContext({ ...options, storageState: await ctx.storageState() });
+  const page = await touch.newPage();
+  const scan = async (where, root = 'body') => {
+    const found = await page.evaluate((root) => [...document.querySelector(root).querySelectorAll('a[href], button.underline, button.cursor-pointer, .quiet-link, summary')]
+      .filter((e) => e.checkVisibility() && !e.closest('.sr-only, .mail-card') && e.textContent.trim())
+      .map((e) => {
+        e.scrollIntoView({ block: 'center' });
+        const r = e.getClientRects()[0];
+        if (!r || r.height >= 28 || r.width < 2) return null;
+        const x = r.left + r.width / 2;
+        const middle = r.top + r.height / 2;
+        const covered = [-13, 13].map((dy) => [dy, document.elementFromPoint(x, middle + dy)]).filter(([, hit]) => !e.contains(hit));
+        // What lies there instead, so a failing run names the cause.
+        return covered.length ? `${Math.round(r.height)}px ${e.textContent.trim().slice(0, 50)} [${covered.map(([dy, hit]) => `${dy}: ${hit?.tagName}.${String(hit?.className).slice(0, 40)}`).join(', ')}]` : null;
+      }).filter(Boolean), root);
+    for (const text of found) small.add(`${where}: ${text}`);
+  };
+  for (const path of ['', 'recipients', 'recipients/1', 'people', 'people/person/1', 'media', 'media/1', 'senders', 'senders/1', 'mail-servers', 'settings/signup', 'settings/sending', 'settings/contact', 'settings/branding', 'bot-protection', 'forms', 'drafts', 'drafts/new', 'campaigns', 'import', 'account', 'newsletter', 'server', 'audit-log', 'reader-mails']) {
+    await page.goto(`${BASE}/admin/${path}`);
+    await settle(page);
+    await scan(path || 'overview');
+  }
+  await page.goto(`${BASE}/admin/forms`);
+  await settle(page);
+  await page.getByRole('button', { name: /bearbeiten/i }).filter({ visible: true }).first().click();
+  await page.getByRole('dialog').getByRole('link').first().waitFor();
+  await scan('form dialog', '[role="dialog"]');
+  await touch.close();
+  const anonymous = await browser.newContext(options);
+  const out = await anonymous.newPage();
+  await out.goto(`${BASE}/admin/`);
+  await out.locator('h1').first().waitFor();
+  await out.waitForTimeout(500);
+  for (const text of await out.evaluate(() => [...document.querySelectorAll('a[href], button')].filter((e) => e.checkVisibility() && e.textContent.trim() && e.getBoundingClientRect().height < 28).filter((e) => {
+    const r = e.getBoundingClientRect();
+    return ![-13, 13].every((dy) => e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + dy)));
+  }).map((e) => e.textContent.trim()))) small.add(`sign-in: ${text}`);
+  await anonymous.close();
+  assert.deepEqual([...small], [], 'text links below 28 px for a finger');
+}
 
 // ---------------------------------------------------------------- The draft: preview and every action on screen
 // The draft is checked a second time in a wide font (see useWideFont).
@@ -654,6 +962,20 @@ if (!LAYOUT_REPORT_ONLY) {
   await open('account');
   check(await page.getByText('Das konnte nicht geladen werden.').count() > 0, 'a load error does not say that loading failed');
   check(await page.getByRole('heading', { name: /Zweite Stufe|Gemerkte Geräte/ }).count() === 0, 'cards without content after a load error');
+  assert.deepEqual(findings, [], 'HIG findings');
+  // Back links are a finger target of at least 28 px, whatever their line height (card 84A94CEE).
+  for (const path of ['recipients/1', 'people/person/1', 'media/1', 'senders/1']) {
+    await open(path);
+    const back = page.locator('main a:has(> svg.lucide-arrow-left)').first();
+    await back.waitFor();
+    const reach = await back.evaluate((e) => {
+      e.scrollIntoView({ block: 'center' });
+      const r = e.getBoundingClientRect();
+      const middle = r.top + r.height / 2;
+      return [-14, 13].every((dy) => e.contains(document.elementFromPoint(r.left + r.width / 2, middle + dy)));
+    });
+    check(reach, `the back link on ${path} is lower than 28 px for a finger`);
+  }
   assert.deepEqual(findings, [], 'HIG findings');
   await touch.close();
 }

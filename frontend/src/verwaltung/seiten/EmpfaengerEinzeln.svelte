@@ -214,6 +214,7 @@
 
 {#if fehler}
   {@render back()}
+  <h1 class="mb-6">Empfänger</h1>
   <Ladefehler text={fehler} erneut={laden} endgueltig={nichtDa} />
 {:else if !k}
   {@render back()}

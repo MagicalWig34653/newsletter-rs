@@ -3997,6 +3997,18 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Die Oberfläche bekommt dafür keine Anzeige der Versionsnummer. **Grund:** Sie zeigt bisher keine,
   und das Release soll nur die vorhandenen Stellen auf 1.0.0 bringen.
 
+## 2026-12-24 – HIG-Prüfung der Laborglas-Seiten (Karte 84A94CEE)
+
+- **Entscheidung:** Je Seite höchstens ein orangefarbener Hauptknopf; Knöpfe in Listenzeilen („Einbau und Test“,
+  „DNS-Einträge“) und „Überschrift und Text“ im leeren Editor sind ruhig. **Grund:** Farbregel von Laborglas und HIG
+  (eine hervorgehobene Aktion je Ansicht); ein Browsertest in `e2e/layout.mjs` hält das fest.
+- **Entscheidung:** Editor-Werkzeugleiste (32 px) und Seitenmenü (40 px) bleiben unter 44 px. **Grund:** Sie haben
+  eigene Karten (7A0B5C05, BDCDE5EA, BB05585F); die Prüfung nennt sie nur.
+- **Entscheidung:** „Versände vergleichen“ zeigt nur die Balken mit Datum, Betreff und Zahlen, keine Tabelle mehr.
+  **Grund:** Sie wiederholte jede Zahl und brach am Handy Wörter auseinander (24.12.2026, Abnahme).
+- **Entscheidung:** Die Einbau-Anleitung eines Formulars hat zwei Teile: Schritte für alle, darunter zugeklappt „Für die
+  Webentwicklung“ (Klassen, Schlüssel). Über MCP kommt beides als ein Text. **Grund:** Laien verstanden den Block nicht.
+
 ## 2026-12-24 – Logo und Symbol der Verwaltung aus „Medien“ (Karte 7CEE93AC)
 
 - **Entscheidung:** „Aussehen der Verwaltung“ nutzt für Logo und Symbol denselben Baustein wie „Branding“ (auswählen
@@ -4006,6 +4018,14 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Der Server nimmt nur ein Bild aus „Medien“ des gewählten Newsletters (im Assistenten
   `logo_media_id`/`symbol_media_id` mit `newsletter`). **Grund:** dieselbe Regel wie beim Branding; die Auswahl zeigt
   auch nur diese Bilder.
+
+## 2026-12-25 – Ladefehler in jeder Ansicht im Bild (Karte 84A94CEE, Nacharbeit)
+
+- **Entscheidung:** `make release-images` nimmt den Ladefehler jeder Ansicht und jedes Dialogs auf, der selbst etwas lädt.
+  Eine Ansicht, die dabei nicht wie beschrieben erscheint, bricht den Lauf am Ende ab. **Grund:** Abnahme f-46645ce2,
+  Befund A: Die Doku nannte mehr, als die Bilder zeigten.
+- **Entscheidung:** Beim Aussuchen von Logo und Symbol der Verwaltung entfällt „Beschreibung fehlt“. **Grund:** Die
+  Bildbeschreibung spielt dort keine Rolle (Abnahme f-46645ce2, Befund B).
 
 ## 2026-12-25 – 1.0.0 wird veröffentlicht (Karte 43D0909A)
 

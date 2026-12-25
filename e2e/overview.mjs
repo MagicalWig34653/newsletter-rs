@@ -341,12 +341,15 @@ await dialog.waitFor({ state: 'detached' });
 
 // The sends: one row each, delivered and failed as in the endpoint.
 await p.getByTestId('chart-open-sends').click();
-await dialog.getByTestId('chart-table').waitFor();
+await dialog.getByTestId('send-bar').first().waitFor();
 assert.equal(await dialog.getByTestId('send-bar').count(), 4);
 assert.ok((await dialog.getByTestId('send-bar').filter({ hasText: 'Herbstprogramm' }).innerText()).includes(nightlyDay),
   `the night send shows the German day ${nightlyDay}`);
-rows = await table('sends');
-assert.deepEqual(rows.map((r) => [r[0], r[2], r[3]]), s30.sends.map((x) => [x.subject, de(x.delivered), de(x.failed)]));
+const bars = await dialog.getByTestId('send-bar').allInnerTexts();
+s30.sends.forEach((x, i) => {
+  for (const part of [x.subject, `${de(x.delivered)} zugestellt`, `${de(x.failed)} gescheitert`]) assert.ok(bars[i].includes(part), `bar ${i} misses ${part}: ${bars[i]}`);
+});
+assert.equal(await dialog.getByTestId('chart-table').count(), 0, 'the sends stand once');
 await p.keyboard.press('Escape');
 await dialog.waitFor({ state: 'detached' });
 
@@ -411,6 +414,16 @@ assert.ok(ys[0][1] < ys[1][1], 'the charts stand below each other on a phone');
 for (const which of ['subscribers', 'changes', 'sends']) {
   await p.getByTestId(`chart-open-${which}`).click();
   const phoneDialog = p.getByTestId('chart-dialog');
+  // The sends stand once, as bars with their whole names (card 84A94CEE).
+  if (which === 'sends') {
+    await phoneDialog.getByTestId('send-bar').first().waitFor();
+    assert.equal(await phoneDialog.getByTestId('chart-table').count(), 0, 'the phone repeats the sends as a table');
+    const short = await phoneDialog.getByTestId('send-bar').evaluateAll((rows) => rows.flatMap((r) => [...r.querySelectorAll('[title]')]).filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+    assert.deepEqual(short, [], 'send names are cut off on a phone');
+    await p.keyboard.press('Escape');
+    await phoneDialog.waitFor({ state: 'detached' });
+    continue;
+  }
   await phoneDialog.getByTestId('chart-table').waitFor();
   const cut = await phoneDialog.evaluate((d) => {
     const box = d.getBoundingClientRect();
@@ -420,9 +433,8 @@ for (const which of ['subscribers', 'changes', 'sends']) {
     return { wider: d.scrollWidth - d.clientWidth, outside, dialog: Math.round(box.width), table: t && Math.round(t.getBoundingClientRect().width), cols: t && [...t.querySelectorAll('th[scope="col"]')].map((e) => Math.round(e.getBoundingClientRect().width)) };
   });
   assert.ok(cut.wider <= 1 && !cut.outside.length, `${which}: the large view is cut off on a phone: ${JSON.stringify(cut)}`);
-  // Every date in the table stays on one line (it used to break into three on a phone): the first column, with the sends the second.
-  const dateColumn = which === 'sends' ? 1 : 0;
-  const dateHeights = await phoneDialog.getByTestId('chart-table').locator('tbody tr').evaluateAll((rows, i) => rows.map((r) => { const t = document.createRange(); t.selectNodeContents(r.children[i]); return Math.round(t.getBoundingClientRect().height); }), dateColumn);
+  // Every date in the table stays on one line (it used to break into three on a phone).
+  const dateHeights = await phoneDialog.getByTestId('chart-table').locator('tbody tr').evaluateAll((rows) => rows.map((r) => { const t = document.createRange(); t.selectNodeContents(r.children[0]); return Math.round(t.getBoundingClientRect().height); }));
   assert.ok(dateHeights.length > 0 && Math.max(...dateHeights) <= 24, `${which}: a date breaks into several lines on a phone: ${dateHeights}`);
   await p.keyboard.press('Escape');
   await phoneDialog.waitFor({ state: 'detached' });

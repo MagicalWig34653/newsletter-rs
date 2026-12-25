@@ -615,6 +615,7 @@ await fillForm(phpName, 'php');
 await mailSwitch.click();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText(`Code für „${phpName}“`).waitFor();
+await editor.getByText('Für die Webentwicklung', { exact: true }).click();
 await editor.getByText(/öffentlichen Webordner.*signup\.php/).waitFor();
 const phpCode = await editor.getByLabel('Code für die Website').inputValue();
 assert.match(phpCode, /^<\?php/);
@@ -622,7 +623,7 @@ assert.match(phpCode, /submitForm/);
 // Card 58A2A8A5: without Turnstile the code and its instructions say nothing about it.
 const noTurnstile = async (label, codeText) => {
   assert.doesNotMatch(codeText, /turnstile|cloudflare/i, `${label}: code`);
-  assert.doesNotMatch(await editor.innerText(), /turnstile|cloudflare/i, `${label}: dialog`);
+  assert.doesNotMatch(await editor.textContent(), /turnstile|cloudflare/i, `${label}: dialog`);
 };
 await noTurnstile('PHP form without Turnstile', phpCode);
 await bilder(p, 'forms-php-code');
@@ -639,6 +640,7 @@ await bilder(p, 'forms-turnstile-error');
 await protectionChoice(/^(Ohne|Kein)/).check();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText(`Code für „${domainName}“`).waitFor();
+await editor.getByText('Für die Webentwicklung', { exact: true }).click();
 await editor.getByText(/innerhalb von <body>/).waitFor();
 const code = await editor.getByLabel('Code für die Website').inputValue();
 assert.ok(code.includes(`${BASE}/api/ways/`));
@@ -877,7 +879,7 @@ assert.doesNotMatch(securedCode, /<script[^>]*\ssrc=/, 'the snippet has no scrip
 assert.doesNotMatch(securedCode, /class="cf-turnstile"/, 'no implicit widget');
 assert.match(securedCode, /<div class="nl-turnstile" data-sitekey="0x4AAAA-e2e"><\/div>/, 'Turnstile on: its widget');
 assert.match(securedCode, /challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/, 'Turnstile on: its script');
-assert.match(await editor.innerText(), /nl-turnstile \(Sicherheitsprüfung\)/, 'Turnstile on: the instructions name its class');
+assert.match(await editor.textContent(), /nl-turnstile \(Sicherheitsprüfung\)/, 'Turnstile on: the instructions name its class');
 await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
 {

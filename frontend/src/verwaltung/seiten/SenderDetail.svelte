@@ -90,6 +90,7 @@
 <p class="m-0 mb-2 text-sm"><a href={href('/senders')} class="inline-flex items-center gap-1"><ArrowLeft size={14} aria-hidden="true" />Alle Absender</a></p>
 
 {#if loadError}
+  <h1 class="mb-6">Absender</h1>
   <Ladefehler text={loadError} erneut={load} />
 {:else if !sender}
   <Laden />

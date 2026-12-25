@@ -824,14 +824,26 @@ html:has(.mail-editor:not(.editor-fullscreen)) {
   :where(.app-main, .app-topbar) :where(button:not([role='switch'], [role='checkbox'], .underline, .quiet-link), a[data-slot='button'], select, input:not([type='checkbox'], [type='radio'], [type='color']), [role='tab']):not(:where(.draft-view *)) {
     min-height: 2.75rem;
   }
-  /* Text links written as buttons keep their line height (the warning line must not grow while loading); only the
-     touch area is larger. */
-  .app-main :is(button.underline, .quiet-link) {
+  /* Text links (also those written as buttons, and back links) keep their line height — the warning line must not
+     grow while loading; only the touch area is larger. Also in dialogs and on the sign-in pages. */
+  :is(a.underline, a[class*='underline']:not(.no-underline), a:not([class]), button[class*='underline'], .quiet-link, a:has(> svg.lucide-arrow-left)):not(:where([data-slot='button'], .mail-card *, .draft-view .tiptap *)) {
     position: relative;
   }
-  .app-main :is(button.underline, .quiet-link)::after {
+  :is(a.underline, a[class*='underline']:not(.no-underline), a:not([class]), button[class*='underline'], .quiet-link, a:has(> svg.lucide-arrow-left)):not(:where([data-slot='button'], .mail-card *, .draft-view .tiptap *))::after {
     content: '';
     position: absolute;
     inset: -0.75rem -0.5rem;
+    /* Above whatever follows, also content that fades in and so forms a layer of its own. */
+    z-index: 1;
+  }
+  /* A link in running text may break over two lines, where the pseudo element above has no usable box. Padding of an
+     inline element follows every line and moves nothing. */
+  :is(a.underline, a[class*='underline']:not(.no-underline), a:not([class])):not(:where([data-slot='button'], .mail-card *, .draft-view .tiptap *, [class*='flex'], [class*='block'])) {
+    position: relative;
+    z-index: 1;
+    padding-block: 0.5rem;
+  }
+  :is(.app-main, [data-slot='dialog-content']) summary {
+    padding-block: 0.75rem;
   }
 }

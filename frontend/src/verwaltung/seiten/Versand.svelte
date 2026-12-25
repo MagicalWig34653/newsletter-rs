@@ -90,6 +90,7 @@
 
 {#if fehler && !d}
   {@render back()}
+  <h1 class="mb-6">Versand</h1>
   <Ladefehler text={fehler} {erneut} endgueltig={nichtDa} />
 {:else if !d}
   {@render back()}

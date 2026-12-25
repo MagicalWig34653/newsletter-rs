@@ -258,7 +258,7 @@
         {#if k.id === app.sitzung?.mandant.id}<span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">gerade gewählt</span>{/if}
         {#if k.archived_at}<span class="rounded-md bg-warn-soft px-2 py-0.5 text-xs font-medium text-warn">Stillgelegt</span>{/if}
       </div>
-      <div class="text-sm break-all text-muted-foreground">Anmeldeseite: {#if k.signup_page}<a href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a>{:else}ausgeschaltet{/if}</div>
+      <div class="text-sm break-all text-muted-foreground">Anmeldeseite: {#if k.signup_page}<a class="inline-block py-1.5" href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a>{:else}ausgeschaltet{/if}</div>
     </div>
     <div class="flex flex-wrap gap-2">
       <Button variant="outline" size="sm" onclick={() => oeffnen(k)} aria-label="{k.name} {admin ? 'bearbeiten' : 'umbenennen'}">{admin ? 'Bearbeiten' : 'Umbenennen'}</Button>
