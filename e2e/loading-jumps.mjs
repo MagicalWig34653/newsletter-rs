@@ -4,7 +4,8 @@
 //  - the heading stays where it was,
 //  - the first box of the content lands where the first box of the placeholder stood (top and left edge),
 //  - on the tile pages (drafts, campaigns, templates, media) it also has the same width and height,
-//  - every section title the placeholder shows on the screen stays where it was.
+//  - every section title and every name the placeholder shows on the screen stays where it was,
+//  - every button that is there while loading (outside the placeholder) is still there, in the same place.
 // The list pages are measured twice: empty (heading and position only), then with data for every page, so the rows,
 // groups and notes that only come with data are on the screen.
 import { chromium, webkit } from '../scripts/node_modules/playwright/index.mjs';
@@ -39,8 +40,11 @@ const measure = (s) =>
     };
     const boxes = [...main.querySelectorAll('.rounded-xl')].filter(shown);
     boxes.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-    const titles = [...main.querySelectorAll('h2')].filter(shown).map((e) => ({ title: e.textContent.trim(), ...rect(e) }));
-    return { titles, head: rect([...main.querySelectorAll('h1')].find(shown)), box: rect(boxes[0]), placeholder: [...main.querySelectorAll('[data-testid="platzhalter"]')].some(shown), broken: /Nicht freigegeben|gibt es nicht|konnte nicht geladen/.test(main.innerText) };
+    const titles = [...main.querySelectorAll('h2, h3, strong')].filter(shown).map((e) => ({ title: e.textContent.trim(), ...rect(e) }));
+    const buttons = [...main.querySelectorAll('[data-slot="button"]')]
+      .filter((e) => shown(e) && !e.closest('[data-testid="platzhalter"]'))
+      .map((e) => ({ label: e.textContent.trim(), ...rect(e) }));
+    return { titles, buttons, head: rect([...main.querySelectorAll('h1')].find(shown)), box: rect(boxes[0]), placeholder: [...main.querySelectorAll('[data-testid="platzhalter"]')].some(shown), broken: /Nicht freigegeben|gibt es nicht|konnte nicht geladen/.test(main.innerText) };
   });
 
 const webkitBrowser = await webkit.launch();
@@ -90,6 +94,10 @@ async function compare(label, paths, tiles) {
           if (b && (Math.abs(a.top - b.top) > MAX || Math.abs(a.left - b.left) > MAX))
             jumps.push(`${where}: title „${a.title}“ top ${a.top} → ${b.top}, left ${a.left} → ${b.left}`);
         }
+        for (const a of loading.placeholder ? loading.buttons.filter((b) => b.top < viewport.height) : []) {
+          if (!done.buttons.some((b) => b.label === a.label && Math.abs(a.top - b.top) <= MAX && Math.abs(a.left - b.left) <= MAX))
+            jumps.push(`${where}: button „${a.label}“ at top ${a.top}, left ${a.left} is gone or elsewhere`);
+        }
         if (process.env.JUMP_DEBUG) console.log(where, JSON.stringify({ loading, done }));
         await c.close();
       }
@@ -127,9 +135,14 @@ await post(`campaigns/${sent}/release`, { code });
 await post('templates', { campaign: drafts[0], name: 'Monatsbrief' });
 const picture = await p.screenshot({ clip: { x: 0, y: 0, width: 320, height: 240 } });
 const medium = (await post('media', { filename: 'empfang.png', data: picture.toString('base64') })).id;
-const group = (await post('newsletter-groups', { name: 'Region Nord' })).id;
+// Every way a newsletter list can look: a group without a newsletter (first by name), one with a newsletter, and a
+// newsletter without a group. The long name makes rows and subject lines wrap on the phone.
 const newsletter = (await get('session')).mandant.id;
-await post(`customers/${newsletter}/group`, { group });
+await post(`customers/${newsletter}`, { name: 'Neues aus der Beispielpraxis am Marktplatz für Patientinnen und Patienten' });
+await post('newsletter-groups', { name: 'Region Nord' });
+const group = (await post('newsletter-groups', { name: 'Region Süd' })).id;
+const second = (await post('customers', { name: 'Kursprogramm' })).id;
+await post(`customers/${second}/group`, { group });
 const person = (await post('users', { name: 'Kim Beispiel', email: 'kim@example.test', roles: ['Adresspflege'], send_mail: false })).id;
 
 const PAGES = [
