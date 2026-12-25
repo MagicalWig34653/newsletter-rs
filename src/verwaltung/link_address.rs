@@ -1,4 +1,4 @@
-//! Card "Adresse in E-Mails" under Einstellungen (card 9BE7E000): which address the links in reader mails use.
+//! Card "Adresse in E-Mails" under "Domains & Website" (cards 9BE7E000, 5F17216F): which address the links in reader mails use.
 //! Right `kunde.verwalten` with a fresh passkey confirmation; saved only after a passed check.
 
 use super::{bestaetigt, fehler, koerper, log, ok, store_fehler, tor};
@@ -67,7 +67,7 @@ pub(super) async fn save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     match result {
         Ok(()) => {}
         Err(StoreError::State(t)) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-        Err(e) => return store_fehler("Adresse in E-Mails speichern", e),
+        Err(e) => return store_fehler("Save address used in mails", e),
     }
     log(
         &a,
@@ -97,7 +97,7 @@ fn rejected(e: AddressError) -> Response {
             json!({"fehler": message, "feld": field}),
         ),
         AddressError::Store(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-        AddressError::Store(e) => store_fehler("Adresse in E-Mails speichern", e),
+        AddressError::Store(e) => store_fehler("Save address used in mails", e),
     }
 }
 
@@ -135,13 +135,23 @@ pub(super) async fn save_form(
 /// Current address of the customer for the forms page ("Standard des Newsletters"); read-only.
 pub(super) async fn read(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
-    let k = match a.o.store.fuer(s.mandant).customer().await {
+    current(&a, s.mandant).await
+}
+
+/// The same for "Domains & Website": the right to change the address is enough to see it there.
+pub(super) async fn manage(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, Some("kunde.verwalten"));
+    current(&a, s.mandant).await
+}
+
+async fn current(a: &App, customer_id: u64) -> Response {
+    let k = match a.o.store.fuer(customer_id).customer().await {
         Ok(k) => k,
         Err(e) => return store_fehler("read newsletter", e),
     };
-    match state(&a, &k).await {
+    match state(a, &k).await {
         Ok(v) => ok(v),
-        Err(e) => store_fehler("Adresse in E-Mails lesen", e),
+        Err(e) => store_fehler("Read address used in mails", e),
     }
 }
 
@@ -213,7 +223,7 @@ pub(super) async fn new_key(State(a): St, h: HeaderMap, body: Bytes) -> Response
     )
     .await
     {
-        return store_fehler("Schlüssel speichern", e);
+        return store_fehler("Save key", e);
     }
     ok(json!({"key": key, "file_name": "newsletter-key.txt"}))
 }
@@ -230,7 +240,7 @@ pub(super) async fn remove(State(a): St, h: HeaderMap, body: Bytes) -> Response 
     bestaetigt!(a, s, "Sie entfernen eine frühere Adresse.");
     let b: RemoveBody = koerper!(body);
     if let Err(e) = link_address::remove_host(&a.o.store, s.mandant, b.host.trim()).await {
-        return store_fehler("Adresse entfernen", e);
+        return store_fehler("Remove address", e);
     }
     log(
         &a,
@@ -250,6 +260,6 @@ async fn respond(a: &App, mandant: u64) -> Response {
     };
     match state(a, &k).await {
         Ok(v) => ok(json!({"ergebnis": "gespeichert", "link_address": v})),
-        Err(e) => store_fehler("Adresse lesen", e),
+        Err(e) => store_fehler("Read address", e),
     }
 }

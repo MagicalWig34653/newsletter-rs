@@ -342,7 +342,7 @@ grep -qx "ENCRYPTION_KEY_OLD_SECRET=${STACK}_encryption_key" "$P/.env" || fehler
 grep -q '^NEWSLETTER_ENCRYPTION_KEY=' "$P/schluessel-sichern.txt" || fehler "neuer Schlüssel nicht zum Wegsichern abgelegt"
 "$U" --redeploy --yes >"$TMP/rotation2.out" 2>&1 || { cat "$TMP/rotation2.out"; fehler "Ausrollen nach dem Wechsel scheitert"; }
 docker service logs "${STACK}_app" >"$TMP/rotation.log" 2>&1 || true
-grep -Eq 'Schlüsselwechsel: [1-9][0-9]* Geheimnisse neu verschlüsselt' "$TMP/rotation.log" ||
+grep -Eq 'Key rotation: [1-9][0-9]* secrets re-encrypted' "$TMP/rotation.log" ||
   { tail -20 "$TMP/rotation.log"; fehler "App hat nichts neu verschlüsselt"; }
 grep -qx 'ENCRYPTION_KEY_OLD_SECRET=' "$P/.env" || fehler "alter Schlüssel nach dem Ausrollen noch eingetragen"
 "$U" --redeploy --yes >/dev/null 2>&1 || fehler "Ausrollen ohne alten Schlüssel scheitert"

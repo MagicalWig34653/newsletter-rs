@@ -262,7 +262,7 @@ pub(crate) async fn register(
     .await;
     match res {
         Ok(Some(id)) => {
-            tracing::info!(event = "oauth.register", client = %id, "Client angemeldet");
+            tracing::info!(event = "oauth.register", client = %id, "client registered");
             json_no_store(
                 StatusCode::CREATED,
                 json!({
@@ -980,7 +980,7 @@ pub(crate) async fn authorize_post(
     if let Some(o) = headers.get(header::ORIGIN)
         && o.as_bytes() != a.origin.as_bytes()
     {
-        tracing::warn!("oauth.authorize von fremdem Ursprung abgelehnt: {o:?}");
+        tracing::warn!("oauth.authorize from a foreign origin rejected: {o:?}");
         return seite(
             StatusCode::FORBIDDEN,
             "Anmeldung nicht möglich",
@@ -1234,7 +1234,7 @@ async fn code_tausch(a: &App, p: &HashMap<String, String>, now: DateTime<Utc>) -
         familie_sperren(store, &family, now).await?;
         tracing::warn!(
             event = "oauth.code.replay",
-            "Code zweimal vorgelegt, Anmeldung gesperrt"
+            "code presented twice, sign-in blocked"
         );
         return Ok(Err(("invalid_grant", "Code schon benutzt")));
     }
@@ -1265,7 +1265,7 @@ async fn code_tausch(a: &App, p: &HashMap<String, String>, now: DateTime<Utc>) -
         return Ok(Err(("invalid_grant", "keine Berechtigung mehr")));
     }
     let v = ausstellen(a, &family, get("client_id"), user, &scopes.join(" "), now).await?;
-    tracing::info!(event = "oauth.token", user, "Token ausgestellt");
+    tracing::info!(event = "oauth.token", user, "token issued");
     Ok(Ok(v))
 }
 
@@ -1302,7 +1302,7 @@ async fn erneuern(
         familie_sperren(store, &family, now).await?;
         tracing::warn!(
             event = "oauth.refresh.replay",
-            "Refresh-Token wiederverwendet, Anmeldung gesperrt"
+            "refresh token reused, sign-in blocked"
         );
         return Ok(Err(("invalid_grant", "Refresh-Token schon benutzt")));
     }
@@ -1338,7 +1338,7 @@ async fn erneuern(
         return Ok(Err(("invalid_grant", "keine Berechtigung mehr")));
     }
     let v = ausstellen(a, &family, client, user, &scopes.join(" "), now).await?;
-    tracing::info!(event = "oauth.token.refresh", user, "Token erneuert");
+    tracing::info!(event = "oauth.token.refresh", user, "token refreshed");
     Ok(Ok(v))
 }
 
@@ -1361,7 +1361,7 @@ pub(crate) async fn revoke(State(a): St, body: Bytes) -> Response {
             if let Err(e) = familie_sperren(&a.o.store, &fam, now).await {
                 tracing::error!("oauth.revoke: {e}");
             } else {
-                tracing::info!(event = "oauth.revoke", "Anmeldung widerrufen");
+                tracing::info!(event = "oauth.revoke", "sign-in revoked");
             }
         }
         Ok(_) => {}
@@ -1464,7 +1464,11 @@ pub(crate) async fn mcp_post(State(a): St, headers: HeaderMap, body: Bytes) -> R
     let (user, scopes) = match pruefe_token(&a, &headers, now).await {
         Ok(Ok(x)) => x,
         Ok(Err(ungueltig)) => {
-            tracing::info!(event = "mcp.http.auth", outcome = "denied", ungueltig);
+            tracing::info!(
+                event = "mcp.http.auth",
+                outcome = "denied",
+                invalid = ungueltig
+            );
             return nicht_angemeldet(&a, ungueltig);
         }
         Err(e) => {
