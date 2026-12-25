@@ -724,7 +724,15 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   const changes = page.getByTestId('text-edit-changes');
   await changes.filter({ hasText: 'jeden Monat' }).waitFor();
   await shoot(page, 'text-edit-html', { sizes, show: changes });
-  await typing.getByText('Alle Zeiten ansehen').click();
+  // A real tap where the link stands on screen: on a phone the mail is scaled down, which `locator.click` cannot aim at.
+  await frame.evaluate((f) => f.scrollIntoView({ block: 'center' }));
+  const at = await frame.evaluate((f) => {
+    const link = [...f.contentDocument.querySelectorAll('a[data-edit-link]')].find((a) => a.textContent.includes('Alle Zeiten'));
+    const zoom = Number(f.style.zoom) || 1;
+    const [box, spot] = [f.getBoundingClientRect(), link.getBoundingClientRect()];
+    return { x: box.left + (spot.left + spot.width / 2) * zoom, y: box.top + (spot.top + spot.height / 2) * zoom };
+  });
+  await page.mouse.click(at.x, at.y);
   const address = box.getByLabel(/^Link-Adresse von/);
   await address.fill('sprechzeiten');
   const refusal = box.getByRole('alert').filter({ hasText: 'keine Link-Adresse' });
