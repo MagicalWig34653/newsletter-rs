@@ -720,9 +720,13 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
     }));
     assert.ok(cut.box <= 0 && cut.mail <= 0, `${device}: the mail is cut off on the right: ${JSON.stringify(cut)}`);
   }
+  // Typing is applied after a short pause; the page settles once that answer is in.
+  const applied = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/campaigns/text-edit/apply'));
   await typing.locator('[data-edit-text]').filter({ hasText: 'lesen möchten' }).fill(after);
   const changes = page.getByTestId('text-edit-changes');
   await changes.filter({ hasText: 'jeden Monat' }).waitFor();
+  assert.equal((await applied).status(), 200);
+  await page.waitForTimeout(500);
   await shoot(page, 'text-edit-html', { sizes, show: changes });
   // A real tap where the link stands on screen: on a phone the mail is scaled down, which `locator.click` cannot aim at.
   await frame.evaluate((f) => f.scrollIntoView({ block: 'center' }));
