@@ -138,7 +138,7 @@ async function nav(p, name) {
 async function geraet(p, schluessel = []) {
   // The virtual authenticator picks an offered passkey at once, no real browser does. These steps use the button;
   // the autofill offer has its own test in anmeldung.mjs.
-  await p.addInitScript(() => (window.PublicKeyCredential.isConditionalMediationAvailable = async () => false));
+  await p.addInitScript(() => (window.PublicKeyCredential && (window.PublicKeyCredential.isConditionalMediationAvailable = async () => false)));
   const cdp = await p.context().newCDPSession(p);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
