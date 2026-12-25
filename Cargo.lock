@@ -3679,7 +3679,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "verification"
 version = "0.2.0"
-source = "git+https://github.com/MagicalWig34653/torwache?rev=24a8cd4120f33df81562be64440e7ce6146234ef#24a8cd4120f33df81562be64440e7ce6146234ef"
+source = "git+https://github.com/MagicalWig34653/torwache?rev=da297bbaa3bf84948449cd2622a06d2290bb4b59#da297bbaa3bf84948449cd2622a06d2290bb4b59"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",

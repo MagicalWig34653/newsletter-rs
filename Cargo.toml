@@ -53,7 +53,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
 # Bot protection for signups: the core of torwache (public repository), pinned to a fixed state.
-verification = { git = "https://github.com/MagicalWig34653/torwache", rev = "24a8cd4120f33df81562be64440e7ce6146234ef" }
+verification = { git = "https://github.com/MagicalWig34653/torwache", rev = "da297bbaa3bf84948449cd2622a06d2290bb4b59" }
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
