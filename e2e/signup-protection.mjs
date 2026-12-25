@@ -800,10 +800,18 @@ assert.equal(await admin.getByLabel('Adressen Ihrer Website').inputValue(), 'www
   await zoomed.close();
 }
 // A blocked address is turned away at both steps: the window keeps them apart.
+// The running program reads changed lists every ten seconds: ask from an own website until the answer changes.
+const ownAnswers = async (status) => {
+  let got;
+  for (let i = 0; i < 30 && (got = (await task('https://www.example.test')).status()) !== status; i++) await admin.waitForTimeout(1000);
+  assert.equal(got, status, 'the program takes over the list');
+};
 assistant('signup_protection_save', { blocked_ips: ['127.0.0.1', '::1'] });
+await ownAnswers(403);
 assert.equal((await task('https://kopie.example.test')).status(), 403);
 await admin.request.post(`${BASE}/api/ways/${formId}`, { data: { email: 'programm3@example.test', consent: true }, headers: { Origin: 'https://kopie.example.test' } });
 assistant('signup_protection_save', { blocked_ips: ['203.0.113.0/24'] });
+await ownAnswers(200);
 await admin.reload();
 await reasons.getByRole('button', { name: /Von einer gesperrten Adresse/ }).click();
 assert.match(await site('kopie.example.test').innerText(), /Fußzeile\s*Anmeldung abgeschickt[\s\S]*Prüfung gestartet|Fußzeile\s*Prüfung gestartet[\s\S]*Anmeldung abgeschickt/);
