@@ -127,8 +127,9 @@ const person = (await post('users', { name: 'Kim Beispiel', email: 'kim@example.
 
 const PAGES = [
   '/', '/recipients', `/recipients/${recipient}`, '/tags', '/forms', '/import', '/drafts', '/drafts/new', `/drafts/${drafts[0]}`,
-  '/campaigns', `/campaigns/${sent}`, '/templates', '/media', `/media/${medium}`, '/reader-mails', '/reader-mails/confirm',
-  '/senders', `/senders/${sender}`, '/people', `/people/${person}`, '/people/roles', '/mail-servers', '/newsletter', '/server',
+  '/campaigns', `/campaigns/${sent}`, '/templates', '/media', `/media/${medium}`, '/reader-mails',
+  `/reader-mails/newsletter-${newsletter}-confirm`, `/reader-mails/newsletter-${newsletter}-page_signup`,
+  '/senders', `/senders/${sender}`, '/people', `/people/person/${person}`, '/people/roles', '/mail-servers', '/newsletter', '/server',
   '/audit-log', '/bot-protection', '/settings', '/settings/signup', '/settings/sending', '/account',
 ];
 const TILES = ['/drafts', '/campaigns', '/templates', '/media'];
