@@ -18,6 +18,7 @@ const browser = await chromium.launch();
 mailJa(browser);
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
+const TABLET = { width: 820, height: 1180 };
 
 /** A drawn example picture as PNG; `transparent` keeps the background empty. */
 async function picture(body, width, height, transparent = false) {
@@ -97,7 +98,10 @@ p.on('pageerror', (e) => errors.push(e.message));
 
 /** No sideways scrolling on desktop and phone; with MEDIA_IMAGES the four images of this state. */
 async function shoot(name, { page = p, target } = {}) {
-  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  const devices = [['desktop', DESKTOP], ['phone', PHONE]];
+  // The PDF states are also checked on a tablet.
+  if (name.startsWith('pdf-')) devices.splice(1, 0, ['tablet', TABLET]);
+  for (const [device, viewport] of devices) {
     await page.setViewportSize(viewport);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     if (!IMAGES) continue;
@@ -336,7 +340,9 @@ await p.getByRole('button', { name: 'Hochladen', exact: true }).click();
 await dialog.locator('input[type=file]').setInputFiles([
   flyer, { name: 'notiz.pdf', mimeType: 'application/pdf', buffer: Buffer.from('keine PDF-Datei') },
 ]);
-await dialog.getByText('Möglich sind Bilder', { exact: false }).waitFor();
+// Why it was refused and what to do next.
+await dialog.getByText('Ihr Inhalt ist weder ein PDF noch ein Bild', { exact: false }).waitFor();
+await dialog.getByText('laden Sie sie noch einmal hoch', { exact: false }).waitFor();
 await dialog.getByText('Unverändert übernommen.', { exact: false }).waitFor();
 assert.equal(await dialog.getByLabel(/Beschreibung für Flyer/).count(), 0, 'a PDF needs no description');
 await shoot('pdf-upload');
@@ -347,6 +353,7 @@ assert.equal(await pdfTile.getByText('Beschreibung fehlt').count(), 0);
 await shoot('pdf-tiles');
 await pdfTile.getByRole('link').click();
 await p.locator('h1').filter({ hasText: 'flyer-sommerfest.pdf' }).waitFor();
+const pdfDetail = p.url();
 const pdfLink = await p.getByLabel('Link zum PDF').inputValue();
 const got = await p.request.get(pdfLink);
 assert.equal(got.headers()['content-type'], 'application/pdf');
@@ -401,6 +408,48 @@ await inbox.goto(`${MAILPIT_API}/view/${mail.ID}.html`);
 await inbox.getByRole('link', { name: 'Flyer ansehen' }).waitFor();
 await shoot('pdf-mail', { page: inbox });
 await inbox.close();
+
+// ---------------------------------------------------------------- PDF: replace and delete say what happens
+await p.goto(pdfDetail);
+await p.locator('h1').filter({ hasText: 'flyer-sommerfest.pdf' }).waitFor();
+const pdfFile = p.getByRole('main').locator('input[type=file]');
+const restore = p.getByRole('button', { name: 'Frühere Fassung zurückholen' });
+const secondFlyer = { ...flyer, buffer: Buffer.concat([flyer.buffer, Buffer.from('\n% second version\n')]) };
+await pdfFile.setInputFiles(secondFlyer);
+await p.getByText('Ersetzt. Der Link ist gleich geblieben. Schicken Sie für Entwürfe mit diesem PDF die Test-Mail neu.', { exact: true }).waitFor();
+await shoot('pdf-replaced', { target: restore });
+sql(`UPDATE campaigns SET status = 'done', finished_at = UTC_TIMESTAMP(3) WHERE id = ${Number(draftId)}`);
+await p.reload();
+await pdfFile.setInputFiles(flyer);
+await dialog.getByText('PDF in verschickten Mails ersetzen?').waitFor();
+await shoot('pdf-replace-confirm');
+await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+await p.getByRole('button', { name: 'Löschen', exact: true }).click();
+await dialog.getByText('Die Datei wird verwendet. Nach dem Löschen fehlt sie dort', { exact: false }).waitFor();
+await shoot('pdf-delete-confirm');
+await dialog.getByRole('button', { name: 'Trotzdem löschen' }).click();
+await p.getByText('„flyer-sommerfest.pdf“ ist gelöscht.').waitFor();
+
+// ---------------------------------------------------------------- PDF to choose from: loading, failed, none yet
+const next = (await admin.post('campaigns', {
+  betreff: 'Noch ohne PDF', text: '', blocks: [{ type: 'button', label: 'Flyer ansehen', url: 'https://example.test/flyer' }],
+})).id;
+await p.goto(`${BASE}/admin/drafts/${next}`);
+await mailBlocks.nth(0).click();
+let releasePicker;
+const heldPicker = new Promise((done) => (releasePicker = done));
+await p.route('**/admin/api/media', async (r) => { await heldPicker; await r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }); });
+await blockSettings.getByRole('button', { name: 'PDF aus „Medien“ wählen' }).click();
+await picker.getByText('PDFs werden geladen …').waitFor({ state: 'attached' });
+await shoot('pdf-picker-loading');
+releasePicker();
+await picker.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
+await shoot('pdf-picker-error');
+await p.unroute('**/admin/api/media');
+await picker.getByRole('button', { name: 'Erneut versuchen' }).click();
+await picker.getByText('Unter „Medien“ gibt es noch kein PDF.', { exact: false }).waitFor();
+await shoot('pdf-picker-empty');
+await p.keyboard.press('Escape');
 
 // ---------------------------------------------------------------- a browser too busy to animate the page change
 // The browser then skips the slide after four seconds; the page still changes and nothing is reported as an error.

@@ -842,6 +842,13 @@ async fn md_pdf_is_kept_unchanged_and_linked_in_the_mail_never_attached() {
         "{detail}"
     );
 
+    // The audit log speaks of a file, not of a picture.
+    let (s, log) = app.customer_get(&chef, 1, "audit-log?").await;
+    assert_eq!(s, 200, "{log}");
+    let log = log["entries"].to_string();
+    assert!(log.contains("Datei hochgeladen"), "{log}");
+    assert!(!log.contains("Bild hochgeladen"), "{log}");
+
     // A PDF is no picture: not in an image block, not as logo, and hand-written cid: does not attach it.
     let (s, e) = app
         .v_post(
