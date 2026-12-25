@@ -15,12 +15,12 @@
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
 
+use crate::customer::Customer;
 use crate::german_time::german_time;
 use crate::import::{self, Art, Optionen};
 use crate::link_address::{AddressError, Checker};
 use crate::mailer::Mailer;
 use crate::mailserver::MANDANT;
-use crate::mandanten::Mandant;
 use crate::permissions::{Access, Scope};
 use crate::store::Store;
 use crate::versand;
@@ -406,7 +406,7 @@ mod tags;
 mod templates;
 
 /// Way of the address in mails as the assistant names it.
-fn link_mode(m: &Mandant) -> &str {
+fn link_mode(m: &Customer) -> &str {
     if m.link_mode.is_empty() {
         crate::link_address::MODE_SYSTEM
     } else {
@@ -449,9 +449,9 @@ impl Server {
     }
 
     /// The newsletters `user` may use this tool for; without a person (stdio) all.
-    async fn erlaubte(&self, user: Option<u64>, werkzeug: &str) -> Result<Vec<Mandant>, String> {
+    async fn erlaubte(&self, user: Option<u64>, werkzeug: &str) -> Result<Vec<Customer>, String> {
         let db = |e: crate::store::StoreError| e.to_string();
-        let alle = crate::mandanten::active(&self.store).await.map_err(db)?;
+        let alle = crate::customer::active(&self.store).await.map_err(db)?;
         let Some(user) = user else {
             return Ok(alle);
         };
@@ -523,8 +523,12 @@ impl Server {
             store,
             mailer: self.mailer.clone(),
             settings: self.settings.clone(),
-            pruefadressen: m.pruefadressen().iter().map(|a| a.to_lowercase()).collect(),
-            rueckmeldung: m.rueckmeldung(),
+            pruefadressen: m
+                .test_addresses()
+                .iter()
+                .map(|a| a.to_lowercase())
+                .collect(),
+            rueckmeldung: m.feedback_addresses(),
             import_dir: self.import_dir.clone(),
             installation: self.installation.clone(),
             key: self.key.clone(),
@@ -659,7 +663,7 @@ impl Server {
         // Who manages all customers also learns which ones are deactivated (restore, delete).
         let mut archived = Vec::new();
         if self.only_superadmin(user).await.is_ok() {
-            let all = crate::mandanten::liste(&self.store)
+            let all = crate::customer::list_all(&self.store)
                 .await
                 .map_err(|e| e.to_string())?;
             archived.extend(
@@ -673,7 +677,7 @@ impl Server {
         }
         let mut adressen = serde_json::Map::new();
         for m in &erlaubt {
-            let url = m.basis(&self.settings.public_url);
+            let url = m.base_url(&self.settings.public_url);
             text.push_str(&format!(" Adresse in E-Mails von {}: {url}.", m.name));
             adressen.insert(m.name.clone(), json!({"mode": link_mode(m), "url": url}));
         }
@@ -686,8 +690,8 @@ impl Server {
     /// Checks whether the address in mails of the customer works (changing it is only possible in the admin UI,
     /// it needs a passkey confirmation).
     async fn newsletter_link_check(&self) -> Ergebnis {
-        let m = self.store.kunde().await.map_err(|e| e.to_string())?;
-        let url = m.basis(&self.settings.public_url);
+        let m = self.store.customer().await.map_err(|e| e.to_string())?;
+        let url = m.base_url(&self.settings.public_url);
         let mode = link_mode(&m);
         if mode == crate::link_address::MODE_SYSTEM {
             return Ok((

@@ -1333,8 +1333,8 @@ async fn start_scheitert(extra: &[(&str, &str)]) -> String {
 
 impl App {
     /// Trägt Angaben des ersten Kunden ein, wie es die Verwaltung unter „Einstellungen“ tut.
-    async fn kunde_setzen(&self, a: newsletter::mandanten::Angaben) {
-        newsletter::mandanten::angaben_setzen(
+    async fn kunde_setzen(&self, a: newsletter::customer::CustomerSettings) {
+        newsletter::customer::save_settings(
             &self.store,
             &a,
             &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
@@ -1346,7 +1346,7 @@ impl App {
     }
 
     async fn pruefadressen(&self, liste: &str) {
-        self.kunde_setzen(newsletter::mandanten::Angaben {
+        self.kunde_setzen(newsletter::customer::CustomerSettings {
             pruefadressen: Some(liste.into()),
             ..Default::default()
         })
@@ -1354,7 +1354,7 @@ impl App {
     }
 
     async fn rueckmeldung(&self, liste: &str) {
-        self.kunde_setzen(newsletter::mandanten::Angaben {
+        self.kunde_setzen(newsletter::customer::CustomerSettings {
             rueckmeldung_an: Some(liste.into()),
             ..Default::default()
         })
@@ -5159,9 +5159,9 @@ impl App {
     /// POST an die Verwaltung beim Kunden `kunde` (Kopfzeile wie die Oberfläche).
     /// A key that existed before the key file was the only way (typed keys stay valid).
     async fn store_website_key(&self, customer: u64, key: &str) {
-        newsletter::mandanten::angaben_setzen(
+        newsletter::customer::save_settings(
             &self.store.fuer(customer),
-            &newsletter::mandanten::Angaben {
+            &newsletter::customer::CustomerSettings {
                 website_schluessel: Some(key.into()),
                 ..Default::default()
             },
@@ -5663,9 +5663,9 @@ async fn n_text_changes_in_the_administration_apply_without_restart() {
     );
 
     // A change in the administration (same saving as the page) applies on the next request, without a restart.
-    newsletter::mandanten::angaben_setzen(
+    newsletter::customer::save_settings(
         &app.store,
-        &newsletter::mandanten::Angaben {
+        &newsletter::customer::CustomerSettings {
             thema: Some("Aus der Verwaltung".into()),
             ..Default::default()
         },

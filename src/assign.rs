@@ -504,7 +504,7 @@ pub struct Choice {
 
 pub async fn targets(st: &Store) -> Result<Vec<Target>, StoreError> {
     let mut out = Vec::new();
-    for m in crate::mandanten::active(st).await? {
+    for m in crate::customer::active(st).await? {
         let roles = sqlx::query_as("SELECT id, name FROM roles ORDER BY name")
             .fetch_all(st.pool())
             .await?;

@@ -63,9 +63,9 @@ fn refusal(r: Refusal) -> Response {
 /// The customer's store and address, for the links of its media.
 async fn customer(a: &App, s: &Sitzung) -> Result<(Store, String, bool), Response> {
     let st = a.o.store.fuer(s.mandant);
-    let c = st.kunde().await.map_err(|e| failure("customer", e))?;
+    let c = st.customer().await.map_err(|e| failure("customer", e))?;
     let own = c.link_url.is_some();
-    Ok((st, c.basis(&a.o.public_url), own))
+    Ok((st, c.base_url(&a.o.public_url), own))
 }
 
 fn one(a: &App, basis: &str, m: &Medium) -> Value {

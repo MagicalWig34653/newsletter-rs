@@ -2,10 +2,10 @@
 
 use super::assign::message;
 use super::{Ergebnis, Server, nummer, text};
+use crate::customer::{self, CustomerSettings};
 use crate::customer_lifecycle as lifecycle;
 use crate::link_address::{self, AddressError, MODE_SUBDOMAIN, MODE_SYSTEM, MODE_WEBSITE};
 use crate::mailserver::MANDANT;
-use crate::mandanten::{self, Angaben};
 use crate::permissions::Scope;
 use crate::store::StoreError;
 use crate::{benutzer, newsletter};
@@ -34,9 +34,9 @@ fn address_problem(e: AddressError) -> String {
 
 impl Server {
     /// The newsletter by name or address key, also a deactivated one.
-    async fn newsletter_named(&self, wish: &str) -> Result<mandanten::Mandant, String> {
+    async fn newsletter_named(&self, wish: &str) -> Result<customer::Customer, String> {
         let wish = wish.trim().to_lowercase();
-        mandanten::liste(&self.store)
+        customer::list_all(&self.store)
             .await
             .map_err(message)?
             .into_iter()
@@ -49,7 +49,7 @@ impl Server {
         let name = text(a, "name")?;
         let address = a.get("address").and_then(Value::as_str);
         let id =
-            mandanten::anlegen_with_address(&self.store, name, address, user, chrono::Utc::now())
+            customer::create_with_address(&self.store, name, address, user, chrono::Utc::now())
                 .await
                 .map_err(|(_, e)| message(e))?;
         newsletter::abgleichen(&self.store).await.map_err(message)?;
@@ -186,10 +186,10 @@ impl Server {
                 .await
                 .map_err(|e| e.to_string())?,
             None => first
-                .kunde()
+                .customer()
                 .await
                 .map_err(message)?
-                .pruefadressen()
+                .test_addresses()
                 .into_iter()
                 .next()
                 .ok_or("Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).")?,
@@ -225,7 +225,7 @@ impl Server {
         self.only_superadmin(user).await?;
         let name = text(a, "name")?;
         let customer = self.newsletter_named(text(a, "newsletter")?).await?;
-        mandanten::umbenennen(
+        customer::rename(
             &self.store,
             customer.id,
             name,
@@ -242,7 +242,7 @@ impl Server {
     }
 
     async fn signup_url(&self, id: u64) -> Result<String, String> {
-        let m = self.store.fuer(id).kunde().await.map_err(message)?;
+        let m = self.store.fuer(id).customer().await.map_err(message)?;
         Ok(m.signup_url(&self.settings.public_url))
     }
 
@@ -251,7 +251,7 @@ impl Server {
         self.only_superadmin(user).await?;
         let address = text(a, "address")?;
         let customer = self.newsletter_named(text(a, "newsletter")?).await?;
-        mandanten::update(
+        customer::update(
             &self.store,
             customer.id,
             &customer.name,
@@ -273,14 +273,14 @@ impl Server {
     }
 
     pub(super) async fn newsletter_settings(&self) -> Ergebnis {
-        let k = self.store.kunde().await.map_err(message)?;
-        let texts = k.texte();
+        let k = self.store.customer().await.map_err(message)?;
+        let texts = k.texts();
         let confirmation_mail = newsletter::bestaetigungsmail(&self.store)
             .await
             .map_err(message)?;
         let settings = json!({
             "newsletter": k.name,
-            "accent_color": k.farbe(),
+            "accent_color": k.color(),
             "consent_version": newsletter::einwilligung_version(&self.store).await.map_err(message)?,
             "topic": texts.topic,
             "privacy_url": k.datenschutz_url,
@@ -336,7 +336,7 @@ impl Server {
             );
         }
         let field = |name: &str| a[name].as_str().map(str::to_string);
-        let input = Angaben {
+        let input = CustomerSettings {
             akzentfarbe: field("accent_color"),
             thema: field("topic"),
             datenschutz_url: field("privacy_url"),
@@ -370,9 +370,9 @@ impl Server {
             pruefadressen: field("test_addresses"),
             bestaetigungsmail: a["confirmation_mail"].as_bool(),
             signup_page: a["signup_page"].as_bool(),
-            ..Angaben::default()
+            ..CustomerSettings::default()
         }
-        .pruefen()?;
+        .validate()?;
         let mode = a["link_mode"].as_str();
         // Where mails go and where their links point changes only after the person's yes.
         let sensitive: Vec<String> = [
@@ -394,7 +394,7 @@ impl Server {
         if input.bestaetigungsmail == Some(false) {
             sensitive.push(super::MAIL_OFF_WARNING.into());
         }
-        let customer = self.store.kunde().await.map_err(message)?;
+        let customer = self.store.customer().await.map_err(message)?;
         if !sensitive.is_empty() {
             let changes = format!("{} – {}", customer.name, sensitive.join("; "));
             let wish = format!("{}\n{changes}", customer.id);
@@ -428,7 +428,7 @@ impl Server {
             }
             .map_err(message)?;
         }
-        mandanten::angaben_setzen_via(
+        customer::save_settings_via(
             &self.store,
             &input,
             &self.key,

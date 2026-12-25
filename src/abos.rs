@@ -2,8 +2,8 @@
 //! arbeiten auf `abos`; `contacts` spiegelt in derselben Transaktion den Stand der Person (`person_spiegeln`).
 //! Bei Kunden mit nur einem Newsletter ist der Spiegel eins zu eins (`newsletter::pruefen`).
 use crate::config::Texts;
+use crate::customer::Customer;
 use crate::mailserver::Mailserver;
-use crate::mandanten::Mandant;
 use crate::newsletter::{STANDARD_EINWILLIGUNG, abo_abgleichen};
 use crate::permissions::Scope;
 use crate::store::{
@@ -116,8 +116,8 @@ impl Newsletter {
 
     /// Its topic: the own one, otherwise the customer's. With a single newsletter the customer's applies (the
     /// copy of stage B goes stale as soon as someone changes the customer's details).
-    pub fn texte(&self, kunde: &Mandant) -> Texts {
-        let mut t = kunde.texte();
+    pub fn texte(&self, kunde: &Customer) -> Texts {
+        let mut t = kunde.texts();
         if self.anzahl > 1
             && let Some(e) = &self.thema
         {

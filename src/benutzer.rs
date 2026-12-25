@@ -612,7 +612,7 @@ pub async fn remove_from_customer(
     if member == 0 {
         return Err(StoreError::NotFound);
     }
-    let name = st.kunde().await?.name;
+    let name = st.customer().await?.name;
     require_no_group_access(st, id, st.mandant()).await?;
     if others > 0 {
         return crate::people::remove(st, st.mandant(), &name, id, actor, "web", now).await;

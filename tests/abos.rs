@@ -87,9 +87,9 @@ async fn env() -> Env {
     .await;
     publish_signup_page(&st, "rezepte", "Rezepte aus der Küche").await;
     let (url, _) = turnstile_attrappe().await;
-    newsletter::mandanten::angaben_setzen(
+    newsletter::customer::save_settings(
         &st,
-        &newsletter::mandanten::Angaben {
+        &newsletter::customer::CustomerSettings {
             website_schluessel: Some(WEBSITE_KEY.into()),
             ..Default::default()
         },
@@ -277,7 +277,7 @@ async fn auswahlseite_und_einzelseite_zeigen_nur_oeffentliche_newsletter() {
     assert!(b.contains("<div id=\"app\">"), "{b}");
 
     // Weitere Kunden unter /c/<kennung>/.
-    let k = newsletter::mandanten::anlegen(&e.st, "Zweiter Kunde", None, e.now())
+    let k = newsletter::customer::create(&e.st, "Zweiter Kunde", None, e.now())
         .await
         .unwrap();
     let kennung: String = sqlx::query_scalar("SELECT kennung FROM mandanten WHERE id = ?")

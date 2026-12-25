@@ -4,7 +4,7 @@
 use super::assign::{find, message};
 use super::customers::ask;
 use super::{Ergebnis, Server, text};
-use crate::mandanten;
+use crate::customer;
 use crate::newsletter_groups::{self, Group};
 use serde_json::{Value, json};
 
@@ -83,7 +83,7 @@ impl Server {
         let of = newsletter_groups::of_newsletters(&self.store)
             .await
             .map_err(message)?;
-        let all = mandanten::liste(&self.store).await.map_err(message)?;
+        let all = customer::list_all(&self.store).await.map_err(message)?;
         let mut lines = Vec::new();
         let mut data = Vec::new();
         for g in &groups {
@@ -148,7 +148,7 @@ impl Server {
 
     pub(super) async fn newsletter_group_assign(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
-        let all = mandanten::liste(&self.store).await.map_err(message)?;
+        let all = customer::list_all(&self.store).await.map_err(message)?;
         let newsletter = find(&all, text(a, "newsletter")?)?;
         let group = match a["group"].as_str().filter(|g| !g.trim().is_empty()) {
             Some(name) => {

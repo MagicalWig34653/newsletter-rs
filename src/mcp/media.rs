@@ -140,10 +140,10 @@ impl Server {
     async fn medium_data(&self, m: &Medium) -> Result<Value, String> {
         let basis = self
             .store
-            .kunde()
+            .customer()
             .await
             .map_err(|e| e.to_string())?
-            .basis(&self.settings.public_url);
+            .base_url(&self.settings.public_url);
         let mut v = m.describe(&self.settings.public_url, &basis);
         let url = crate::media::link(&self.settings.public_url, &m.token, &m.filename);
         v["html"] = json!(crate::media::html(&url, &m.alt_text, m.width, m.height));

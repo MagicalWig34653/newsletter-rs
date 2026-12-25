@@ -74,7 +74,7 @@ async fn finish_start(
     installation: &newsletter::installation::Installation,
 ) -> Result<(), Fehler> {
     if let Some(old) = &cfg.schluessel_alt {
-        let n = newsletter::mandanten::schluessel_wechseln(store, old, &cfg.schluessel).await?;
+        let n = newsletter::customer::rotate_key(store, old, &cfg.schluessel).await?;
         tracing::info!(
             "Schlüsselwechsel: {n} Geheimnisse neu verschlüsselt; NEWSLETTER_ENCRYPTION_KEY_OLD kann jetzt weg"
         );

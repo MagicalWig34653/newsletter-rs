@@ -278,7 +278,7 @@ pub fn link(public_url: &str, token: &str, filename: &str) -> String {
 }
 
 /// Images in a newsletter point to the customer's own address when it has one (the system address must not appear in
-/// mails to readers). `basis` is [`crate::mandanten::Mandant::basis`]; on the system address nothing changes.
+/// mails to readers). `basis` is [`crate::customer::Mandant::basis`]; on the system address nothing changes.
 pub fn to_customer_address(
     c: &crate::versand::Campaign,
     public_url: &str,
@@ -441,7 +441,7 @@ pub struct Medium {
 }
 
 impl Medium {
-    /// The medium as administration and MCP return it. `basis`: [`crate::mandanten::Mandant::basis`].
+    /// The medium as administration and MCP return it. `basis`: [`crate::customer::Mandant::basis`].
     pub fn describe(&self, public_url: &str, basis: &str) -> Value {
         let system = link(public_url, &self.token, &self.filename);
         let previous = self.replaced_at.map(|at| {

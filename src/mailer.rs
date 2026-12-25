@@ -79,7 +79,7 @@ pub struct Legal {
 }
 
 impl Legal {
-    pub fn of(customer: &crate::mandanten::Mandant) -> Legal {
+    pub fn of(customer: &crate::customer::Customer) -> Legal {
         let url = |u: &Option<String>| {
             u.as_deref()
                 .map(str::trim)

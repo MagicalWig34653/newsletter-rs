@@ -313,14 +313,14 @@ async fn build(
             .await?;
         return Ok(None);
     }
-    let Some(customer) = crate::mandanten::liste(store)
+    let Some(customer) = crate::customer::list_all(store)
         .await?
         .into_iter()
         .find(|m| m.id == row.mandant_id)
     else {
         return Ok(None);
     };
-    let base = customer.basis(&s.public_url);
+    let base = customer.base_url(&s.public_url);
     let valid_until = millis(now + confirm_ttl());
     if row.tag_id == 0 {
         let Some(id) = requested_newsletter(store, row).await? else {
@@ -345,7 +345,7 @@ async fn build(
                 .await?;
         }
         let link = crate::links::confirm_link(
-            &customer.confirm_basis(&s.public_url, row.confirm_base.as_deref()),
+            &customer.confirm_base_url(&s.public_url, row.confirm_base.as_deref()),
             &row.token,
         );
         let n = store.newsletter(id).await?;
@@ -367,7 +367,7 @@ async fn build(
     }
     let tag = store.tag(row.tag_id).await?;
     let links = crate::links::preregistration_links(
-        &customer.confirm_basis(&s.public_url, None),
+        &customer.confirm_base_url(&s.public_url, None),
         &base,
         &row.token,
     );

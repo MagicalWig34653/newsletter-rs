@@ -1080,7 +1080,7 @@ async fn create_tag(
     customer: u64,
     name: &str,
 ) -> Result<u64, StoreError> {
-    let base = crate::mandanten::kennung_aus(name, "tag");
+    let base = crate::customer::key_from(name, "tag");
     let mut slug = base.clone();
     let mut n = 1;
     while sqlx::query_scalar::<_, i64>(

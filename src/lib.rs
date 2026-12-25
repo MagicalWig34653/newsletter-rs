@@ -15,6 +15,7 @@ pub mod bounces;
 pub mod config;
 pub mod confirmation_queue;
 pub mod contact_groups;
+pub mod customer;
 pub mod customer_lifecycle;
 pub mod draft_versions;
 #[cfg(feature = "e2e")]
@@ -37,7 +38,6 @@ pub mod mail_templates;
 pub mod mailer;
 pub mod mailfrage;
 pub mod mailserver;
-pub mod mandanten;
 pub mod mcp;
 pub mod media;
 pub mod newsletter;

@@ -687,9 +687,9 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
         (1u64, "rueckmeldung@example.test"),
         (m2, "verein-bericht@example.test"),
     ] {
-        newsletter::mandanten::angaben_setzen(
+        newsletter::customer::save_settings(
             &e.st.fuer(kunde),
-            &newsletter::mandanten::Angaben {
+            &newsletter::customer::CustomerSettings {
                 rueckmeldung_an: Some(adresse.into()),
                 ..Default::default()
             },
@@ -1029,9 +1029,9 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     e.mailserver(&zwei, "verein@example.test", "Beispielverein")
         .await;
     let schluessel = "v".repeat(40);
-    newsletter::mandanten::angaben_setzen(
+    newsletter::customer::save_settings(
         &e.st.fuer(m2),
-        &newsletter::mandanten::Angaben {
+        &newsletter::customer::CustomerSettings {
             website_schluessel: Some(schluessel.clone()),
             ..Default::default()
         },
@@ -1630,7 +1630,7 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
     .execute(st.pool())
     .await
     .unwrap();
-    let n = newsletter::mandanten::schluessel_wechseln(&st, &alt, &neu)
+    let n = newsletter::customer::rotate_key(&st, &alt, &neu)
         .await
         .unwrap();
     assert_eq!(n, 7);
@@ -1668,7 +1668,7 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
     assert_eq!(neu.entschluesseln(&t).unwrap(), "turn-key");
     // Zweiter Lauf ändert nichts.
     assert_eq!(
-        newsletter::mandanten::schluessel_wechseln(&st, &alt, &neu)
+        newsletter::customer::rotate_key(&st, &alt, &neu)
             .await
             .unwrap(),
         0

@@ -6,10 +6,10 @@
 
 use crate::admin_branding;
 use crate::benutzer::{self, Sitzung};
+use crate::customer;
 use crate::german_time::german_time;
 use crate::mailfrage::MailFrage;
 use crate::mailserver::MANDANT;
-use crate::mandanten;
 use crate::newsletter_groups;
 use crate::permissions::Scope;
 use crate::store::{Store, StoreError, millis};
@@ -554,8 +554,8 @@ async fn admin_theme_css(State(a): St) -> Response {
     };
     let color = match chosen {
         Some(c) => c,
-        None => match a.o.store.fuer(crate::mailserver::MANDANT).kunde().await {
-            Ok(k) => k.farbe().to_string(),
+        None => match a.o.store.fuer(crate::mailserver::MANDANT).customer().await {
+            Ok(k) => k.color().to_string(),
             Err(e) => return failure("read newsletter", e),
         },
     };
@@ -1382,7 +1382,7 @@ async fn link_anfordern(
             if let Some(ms) = konto_mailserver(&a, u.id).await {
                 let mail = link_mail(
                     &ms.absender_name,
-                    crate::mandanten::STANDARD_FARBE,
+                    crate::customer::DEFAULT_COLOR,
                     &u.email,
                     &link,
                     LinkArt::Wiederherstellung,
@@ -1957,11 +1957,11 @@ async fn setup_tasks(
         }
     }
     if session.zugriff.has("kunde.verwalten") && session.zugriff.has("einstellungen.lesen") {
-        let customer = store.kunde().await?;
-        if customer.pruefadressen().is_empty() {
+        let customer = store.customer().await?;
+        if customer.test_addresses().is_empty() {
             tasks.push(SetupTask::AssistantTestAddress);
         }
-        if customer.rueckmeldung().is_empty() {
+        if customer.feedback_addresses().is_empty() {
             tasks.push(SetupTask::ReportAddress);
         }
     }
@@ -2701,7 +2701,7 @@ async fn empfaenger_anlegen(
         Ok(lift) => lift,
         Err(r) => return r,
     };
-    let kunde = match st.kunde().await {
+    let kunde = match st.customer().await {
         Ok(k) => k,
         Err(e) => return failure("read newsletter", e),
     };
@@ -2772,7 +2772,7 @@ async fn empfaenger_anlegen(
             &newsletter,
             &ms.absender_name,
             &added.email,
-            &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
+            &links::confirm_link(&kunde.base_url(&a.o.public_url), &tok),
         )
         .await;
         let record = MailRecord {
@@ -2963,7 +2963,7 @@ async fn empfaenger_adresse(
         Ok(lift) => lift,
         Err(r) => return r,
     };
-    let kunde = match st.kunde().await {
+    let kunde = match st.customer().await {
         Ok(k) => k,
         Err(e) => return failure("read newsletter", e),
     };
@@ -3052,7 +3052,7 @@ async fn empfaenger_adresse(
         &standard,
         &ms.absender_name,
         &email,
-        &links::confirm_link(&kunde.basis(&a.o.public_url), &token),
+        &links::confirm_link(&kunde.base_url(&a.o.public_url), &token),
     )
     .await;
     let record = MailRecord {
@@ -3561,9 +3561,9 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             Err(e) => return store_fehler("Medien lesen", e.into()),
         }
     }
-    let (basis, legal) = match st.kunde().await {
+    let (basis, legal) = match st.customer().await {
         Ok(k) => (
-            k.basis(&a.o.versand.public_url),
+            k.base_url(&a.o.versand.public_url),
             crate::mailer::Legal::of(&k),
         ),
         Err(e) => return store_fehler("read newsletter", e),
@@ -3597,7 +3597,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let ms = ms.map(|m| newsletter.absender(&m));
     let name = match &ms {
         Some(m) => m.absender_name.clone(),
-        None => match st.kunde().await {
+        None => match st.customer().await {
             Ok(k) => k.name,
             Err(e) => return store_fehler("read newsletter", e),
         },
@@ -4593,7 +4593,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(e) => return failure("Benutzer lesen", e),
     };
-    let mehrere = match mandanten::active(&st).await {
+    let mehrere = match customer::active(&st).await {
         Ok(l) => l.len() > 1,
         Err(e) => return failure("read newsletters", e),
     };
@@ -4765,9 +4765,9 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
 
 /// Accent colour of the customer for mails to people with access.
 pub(crate) async fn accent_of(st: &crate::store::Store) -> String {
-    match st.kunde().await {
-        Ok(c) => c.farbe().to_string(),
-        Err(_) => crate::mandanten::STANDARD_FARBE.to_string(),
+    match st.customer().await {
+        Ok(c) => c.color().to_string(),
+        Err(_) => crate::customer::DEFAULT_COLOR.to_string(),
     }
 }
 
@@ -5257,12 +5257,12 @@ async fn newsletter_kennung(
 async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("einstellungen.lesen"));
     let o = &a.o;
-    let k = match o.store.fuer(s.mandant).kunde().await {
+    let k = match o.store.fuer(s.mandant).customer().await {
         Ok(k) => k,
         Err(e) => return failure("read newsletter", e),
     };
-    let texte = k.texte();
-    let farbe = k.farbe();
+    let texte = k.texts();
+    let farbe = k.color();
     let einwilligung = match crate::newsletter::einwilligung_version(&o.store.fuer(s.mandant)).await
     {
         Ok(v) => v,
@@ -5300,7 +5300,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         "einwilligung_version": einwilligung,
         "texte": {"thema": texte.topic},
         "versuche": o.versand.max_attempts,
-        "rueckmeldung_an": k.rueckmeldung().len(),
+        "rueckmeldung_an": k.feedback_addresses().len(),
         "kunde": {
             "name": k.name,
             "anmeldeseite": k.signup_url(&o.public_url),
@@ -5381,7 +5381,7 @@ async fn einstellungen_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Res
         s,
         "Sie ändern Einstellungen und die Anbindung der Website."
     );
-    let b: mandanten::Angaben = koerper!(body);
+    let b: customer::CustomerSettings = koerper!(body);
     // The website key is only ever generated (key file); an empty value removes the connection.
     if b.website_schluessel
         .as_deref()
@@ -5392,12 +5392,12 @@ async fn einstellungen_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Res
             "Der Website-Schlüssel lässt sich nicht eintippen. Bitte unter „Adresse in E-Mails“ die Schlüsseldatei erzeugen.",
         );
     }
-    let b = match b.pruefen() {
+    let b = match b.validate() {
         Ok(b) => b,
         Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
     };
     let st = a.o.store.fuer(s.mandant);
-    match mandanten::angaben_setzen(&st, &b, &a.o.schluessel, Some(s.benutzer.id), (a.o.clock)())
+    match customer::save_settings(&st, &b, &a.o.schluessel, Some(s.benutzer.id), (a.o.clock)())
         .await
     {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
@@ -5510,7 +5510,7 @@ async fn may_rename(a: &App, s: &Sitzung, newsletter: u64) -> Result<bool, Store
 
 async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, None);
-    match mandanten::liste(&a.o.store).await {
+    match customer::list_all(&a.o.store).await {
         Ok(mut l) => {
             if !s.benutzer.superadmin {
                 let mut own = vec![];
@@ -5533,7 +5533,7 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 Ok(g) => g,
                 Err(e) => return failure("read newsletter groups", e),
             };
-            let former = match mandanten::former_addresses(&a.o.store).await {
+            let former = match customer::former_addresses(&a.o.store).await {
                 Ok(f) => f,
                 Err(e) => return failure("read former addresses", e),
             };
@@ -5662,7 +5662,7 @@ struct NameAndAddress {
 }
 
 /// A refusal names the input it belongs to, so the dialog can show it there.
-fn input_error(what: &str, (field, e): mandanten::InputError) -> Response {
+fn input_error(what: &str, (field, e): customer::InputError) -> Response {
     match e {
         StoreError::State(text) => api(
             StatusCode::CONFLICT,
@@ -5679,7 +5679,7 @@ async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     };
     bestaetigt!(a, s, "Sie legen einen Newsletter an.");
     let b: NameAndAddress = koerper!(body);
-    let created = mandanten::anlegen_with_address(
+    let created = customer::create_with_address(
         &a.o.store,
         &b.name,
         b.address.as_deref(),
@@ -5720,7 +5720,7 @@ async fn mandant_umbenennen(
     } else {
         bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
     }
-    let saved = mandanten::update(
+    let saved = customer::update(
         &a.o.store,
         id,
         &b.name,

@@ -2,9 +2,9 @@ use super::tags::{fehler as tag_error, umfang};
 use super::{Ergebnis, Server, zeit_de};
 use crate::{
     abos::{AddPlan, Newsletter, NoMail},
+    customer::Customer,
     entries::NOTE_MAX_CHARS,
     mailserver::Mailserver,
-    mandanten::Mandant,
     permissions::{Access, Scope},
     removal::{self, ContactRef, DeleteContacts},
     verwaltung::{ContactFilter, contact_page},
@@ -358,7 +358,7 @@ impl Server {
             self.lift_block(&email, user).await?;
         }
         // Read before the change: nothing is left without a mail if this fails.
-        let customer = self.store.kunde().await.map_err(tag_error)?;
+        let customer = self.store.customer().await.map_err(tag_error)?;
         // No visitor address: the assistant is not the reader.
         let added = self
             .store
@@ -424,7 +424,7 @@ impl Server {
             .await
             .map_err(tag_error)?;
         let lift = self.block_check(&new, args, may_lift).await?;
-        let customer = self.store.kunde().await.map_err(tag_error)?;
+        let customer = self.store.customer().await.map_err(tag_error)?;
         // A changed address belongs to no newsletter; the standard newsletter's confirmation mail applies.
         let standard = self
             .store
@@ -530,13 +530,13 @@ impl Server {
     async fn send_confirmation(
         &self,
         record: MailRecord,
-        customer: &Mandant,
+        customer: &Customer,
         newsletter: &Newsletter,
         ms: Mailserver,
         email: &str,
         token: &str,
     ) -> Result<(), String> {
-        let link = crate::links::confirm_link(&customer.basis(&self.settings.public_url), token);
+        let link = crate::links::confirm_link(&customer.base_url(&self.settings.public_url), token);
         let mail = crate::signup_mails::newsletter_confirm(
             &self.store,
             customer,

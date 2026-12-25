@@ -72,9 +72,9 @@ async fn env() -> Env {
     ));
     let n = now.clone();
     let (turnstile_url, _) = turnstile_attrappe().await;
-    newsletter::mandanten::angaben_setzen(
+    newsletter::customer::save_settings(
         &st,
-        &newsletter::mandanten::Angaben {
+        &newsletter::customer::CustomerSettings {
             website_schluessel: Some(KEY.into()),
             ..Default::default()
         },
@@ -1072,7 +1072,7 @@ async fn rechte_und_kundentrennung_mit_gegenprobe() {
     e.post(Some(&pflege), &setzen, an.clone()).await.ok();
 
     // Anderer Kunde: sieht den Tag nicht und kann ihn weder ändern noch setzen.
-    let zwei = newsletter::mandanten::anlegen(&e.st, "Zweitpraxis", None, e.t())
+    let zwei = newsletter::customer::create(&e.st, "Zweitpraxis", None, e.t())
         .await
         .unwrap();
     let st2 = e.st.fuer(zwei);
@@ -4809,7 +4809,7 @@ async fn resubscribing_without_confirmation_with_several_newsletters() {
 async fn resubscribing_works_in_every_newsletter_of_the_installation() {
     let e = env().await;
     let w = e.verwalter().await;
-    let zwei = newsletter::mandanten::anlegen(&e.st, "Zweitpraxis", None, e.t())
+    let zwei = newsletter::customer::create(&e.st, "Zweitpraxis", None, e.t())
         .await
         .unwrap();
     sqlx::query(

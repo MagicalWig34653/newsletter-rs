@@ -214,7 +214,7 @@ impl Server {
         let email = text(a, "email")?.trim();
         let name = text(a, "name")?.trim();
         let wanted = text(a, "newsletter")?;
-        let customers = crate::mandanten::liste(&self.store)
+        let customers = crate::customer::list_all(&self.store)
             .await
             .map_err(message)?;
         let customer = find(&customers, wanted)?;

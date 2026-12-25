@@ -155,7 +155,7 @@ impl Store {
         let k = match kennung {
             Some(k) => k.to_string(),
             None => {
-                let basis = crate::mandanten::kennung_aus(&e.name, "tag");
+                let basis = crate::customer::key_from(&e.name, "tag");
                 let mut k = basis.clone();
                 let mut n = 1;
                 loop {

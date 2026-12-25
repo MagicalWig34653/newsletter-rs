@@ -1043,8 +1043,8 @@ impl crate::store::Store {
         blocks: &[Block],
         public_url: &str,
     ) -> Result<Context, crate::store::StoreError> {
-        let customer = self.kunde().await?;
-        let mut ctx = Context::new(customer.farbe());
+        let customer = self.customer().await?;
+        let mut ctx = Context::new(customer.color());
         ctx.font = customer.font;
         for id in media_ids(blocks) {
             // An image deleted from "Medien" is missing here; `validate` names the block.

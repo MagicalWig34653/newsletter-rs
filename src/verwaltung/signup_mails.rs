@@ -432,7 +432,7 @@ pub(super) async fn branding_preview(State(a): St, h: HeaderMap, body: Bytes) ->
         .contains(&b.font.as_str())
         .then(|| b.font.clone());
     if b.view == "tab" {
-        let mut customer = match store.kunde().await {
+        let mut customer = match store.customer().await {
             Ok(k) => k,
             Err(e) => return failure("read newsletter", e),
         };
@@ -470,11 +470,11 @@ pub(super) async fn branding_preview(State(a): St, h: HeaderMap, body: Bytes) ->
     } else {
         match service::branding_page(&ctx, newsletter, look).await {
             Ok((page, frame)) => {
-                let stored = match store.kunde().await {
+                let stored = match store.customer().await {
                     Ok(k) => k,
                     Err(e) => return failure("read newsletter", e),
                 };
-                let color = accent.unwrap_or_else(|| stored.farbe().to_string());
+                let color = accent.unwrap_or_else(|| stored.color().to_string());
                 let font = font.or(stored.font).unwrap_or_else(|| "sans".into());
                 let theme = format!(
                     "/admin/theme-preview.css?color={}&font={font}",

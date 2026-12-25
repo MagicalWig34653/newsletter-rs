@@ -1929,8 +1929,8 @@ pub async fn send_test(
             .await
             .map_err(|e| e.to_string())?
     };
-    let kunde = store.kunde().await.map_err(|e| e.to_string())?;
-    let basis = kunde.basis(&s.public_url);
+    let kunde = store.customer().await.map_err(|e| e.to_string())?;
+    let basis = kunde.base_url(&s.public_url);
     let probe = Contact {
         id: 0,
         mandant_id: c.mandant_id,
@@ -2382,14 +2382,14 @@ async fn pass(
         (u64, Option<NaiveDateTime>),
         Vec<crate::mailer::InlineImage>,
     > = Default::default();
-    for customer in crate::mandanten::liste(store).await? {
+    for customer in crate::customer::list_all(store).await? {
         for m in store.mailserver_liste(customer.id).await? {
             server.insert((customer.id, m.id), m);
         }
     }
     // Je Kunde: Adressen seiner Seiten (Abmelde-Links) und Empfänger der Rückmeldung.
-    let kunden: std::collections::HashMap<u64, crate::mandanten::Mandant> =
-        crate::mandanten::liste(store)
+    let kunden: std::collections::HashMap<u64, crate::customer::Customer> =
+        crate::customer::list_all(store)
             .await?
             .into_iter()
             .map(|m| (m.id, m))
@@ -2593,7 +2593,7 @@ async fn pass(
         }
         let ms = &newsletter.absender(&chosen);
         let kunde = kunden.get(&campaign.mandant_id);
-        let basis = kunde.map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
+        let basis = kunde.map_or_else(|| s.public_url.clone(), |k| k.base_url(&s.public_url));
         let mut mail = crate::mailer::campaign_mail(
             &ms.absender_name,
             newsletter.liste(),
@@ -2747,11 +2747,11 @@ async fn pass(
         };
         let an = kunden
             .get(&mandant)
-            .map_or_else(Vec::new, |k| k.rueckmeldung());
+            .map_or_else(Vec::new, |k| k.feedback_addresses());
         for to in &an {
             let accent = kunden
                 .get(&mandant)
-                .map_or(crate::mandanten::STANDARD_FARBE, |k| k.farbe());
+                .map_or(crate::customer::DEFAULT_COLOR, |k| k.color());
             let mail = report_mail(&ms.absender_name, accent, &s.public_url, to, &c, &bericht);
             if let Err(e) = mailer.send(&ms, mail).await {
                 tracing::warn!("Rückmeldung zu Newsletter {cid} an {to}: {e}");

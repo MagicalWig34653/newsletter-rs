@@ -152,7 +152,7 @@ fn privacy_address(a: &str) -> bool {
                     .chars()
                     .any(|c| c.is_whitespace() || c.is_control() || "#\"'<>".contains(c))
         }
-        None => a.to_ascii_lowercase().starts_with("https://") && crate::mandanten::webadresse(a),
+        None => a.to_ascii_lowercase().starts_with("https://") && crate::customer::is_web_url(a),
     }
 }
 
