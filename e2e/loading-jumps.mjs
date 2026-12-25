@@ -12,7 +12,8 @@ import { mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/
 
 const { BASE, ADMIN_LINK, SMTP_ADDR, MAILPIT_API } = process.env;
 assert.ok(BASE && ADMIN_LINK && SMTP_ADDR && MAILPIT_API, 'environment incomplete');
-const SIZES = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };
+const SIZES = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 }, tablet: { width: 820, height: 1180 } };
+const SHOTS = process.env.JUMP_SHOTS;
 const MAX = 6;
 const EDITOR = 'chef@example.test';
 
@@ -48,10 +49,11 @@ const jumps = [];
 /** Opens every page with its answers held back and compares the placeholder with the content. */
 async function compare(label, paths, tiles) {
   const storageState = await ctx.storageState();
-  for (const engine of [browser, webkitBrowser]) {
+  for (const scheme of ['light', 'dark']) {
+    const engine = browser;
     for (const [device, viewport] of Object.entries(SIZES)) {
       for (const path of only ? paths.filter((x) => only.includes(x)) : paths) {
-        const c = await engine.newContext({ ...context, viewport, storageState });
+        const c = await engine.newContext({ ...context, viewport, storageState, colorScheme: scheme });
         const s = await c.newPage();
         let release;
         const gate = new Promise((ok) => (release = ok));
@@ -64,11 +66,14 @@ async function compare(label, paths, tiles) {
         await s.locator('main [data-testid="platzhalter"]').first().waitFor({ timeout: 3000 }).catch(() => {});
         await s.waitForTimeout(300);
         const loading = await measure(s);
+        const shot = `${SHOTS}/${label}-${scheme}-${device}-${path.replace(/^\//, '').replace(/\//g, '_') || 'overview'}`;
+        await s.screenshot({ path: `${shot}-loading.png` });
         release();
         await s.waitForFunction(() => !document.querySelector('main [data-loading], main [data-testid="platzhalter"]'), null, { timeout: 10000 }).catch(() => {});
         await s.waitForTimeout(500);
         const done = await measure(s);
-        const where = `${label} ${engine === browser ? 'chromium' : 'webkit'} ${device} ${path}`;
+        await s.screenshot({ path: `${shot}-done.png` });
+        const where = `${label} ${scheme} ${device} ${path}`;
         if (done.placeholder) jumps.push(`${where}: still loading`);
         // A mistyped address shows a refusal that trivially does not jump: that is not the page under test.
         if (done.broken) jumps.push(`${where}: shows an error instead of the page`);
