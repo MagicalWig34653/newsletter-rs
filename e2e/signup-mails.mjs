@@ -687,7 +687,9 @@ const typing = p.frameLocator('iframe[title="Mail zum Ändern"]');
 await typing.locator('[data-edit-text]').filter({ hasText: 'lesen möchten' }).fill(after);
 const changes = p.getByTestId('text-edit-changes');
 await changes.filter({ hasText: 'jeden Monat' }).waitFor();
-await shoot(p, 'text-edit-html', { show: p.getByRole('region', { name: 'Text ändern' }) });
+// The preview beside the editor follows what is typed, before anything is saved.
+await preview.frameLocator('iframe[title="Vorschau der Mail (HTML)"]').getByText(after).waitFor({ timeout: 10000 });
+await shoot(p, 'text-edit-html', { mark: p.getByRole('region', { name: 'Text ändern' }) });
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor();
 await typing.locator('[data-edit-text]').filter({ hasText: 'jeden Monat' }).waitFor();
