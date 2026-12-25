@@ -159,7 +159,7 @@
   {#snippet details()}Mit welchem Namen und welcher Adresse Newsletter ankommen, über welchen <a class="text-brand underline underline-offset-2" href={href('/mail-servers')}>Mailserver</a> sie hinausgehen und was dafür bei der Domain eingetragen sein muss.{/snippet}
   {#snippet aktionen()}
     <!-- Keeps its room while the list loads and when the button stands below, so nothing moves. -->
-    {#if app.darf('superadmin')}<Button class={list && !list.length ? 'invisible' : ''} onclick={create} disabled={!servers.length}><Plus size={16} aria-hidden="true" />Absender anlegen</Button>{/if}
+    {#if app.darf('superadmin')}<Button class={list && !list.length ? 'invisible transition-none' : ''} onclick={create} disabled={!servers.length}><Plus size={16} aria-hidden="true" />Absender anlegen</Button>{/if}
   {/snippet}
 </Kopf>
 

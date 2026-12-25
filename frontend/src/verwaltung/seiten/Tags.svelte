@@ -72,7 +72,7 @@
   {#snippet aktionen()}
     <!-- Without tags the button stands below, at the explanation; here it keeps its room, so nothing moves. -->
     {#if darf}
-      <Button class={tags && !tags.length ? 'invisible' : ''} onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Tag</Button>
+      <Button class={tags && !tags.length ? 'invisible transition-none' : ''} onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Tag</Button>
     {/if}
   {/snippet}
 </Kopf>

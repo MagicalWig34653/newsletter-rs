@@ -32,7 +32,7 @@
   {#snippet aktionen()}
     <!-- Without media the button stands below, at the explanation; here it keeps its room, so nothing moves. -->
     {#if app.darf('versand.bearbeiten')}
-      <Button class={list && !list.media.length ? 'invisible' : ''} onclick={() => (uploading = true)}><Upload size={16} aria-hidden="true" />Hochladen</Button>
+      <Button class={list && !list.media.length ? 'invisible transition-none' : ''} onclick={() => (uploading = true)}><Upload size={16} aria-hidden="true" />Hochladen</Button>
     {/if}
   {/snippet}
 </Kopf>

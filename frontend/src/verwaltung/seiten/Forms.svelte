@@ -93,8 +93,13 @@
     loadError = true;
     return false;
   }
+  /** The load in progress: a new form opens only once its preselected protection is known. */
+  let loading: Promise<boolean>;
+  async function create() {
+    if (await loading) show(null, 'create');
+  }
   onMount(async () => {
-    await load();
+    await (loading = load());
     // "Ändern" on the page "Schutz vor Bots" leads straight to the form.
     const wanted = ways?.find((w) => w.id === Number(new URLSearchParams(location.search).get('protection')));
     if (wanted && hasPermission('newsletter.verwalten')) show(wanted, 'edit');
@@ -300,7 +305,7 @@
   {#snippet actions()}
     <!-- The button keeps its place while loading; the empty list brings its own. -->
     {#if canEdit && !loadError}
-      <Button class={ways && !ways.length ? 'invisible' : ''} onclick={() => show(null, 'create')}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
+      <Button class={ways && !ways.length ? 'invisible transition-none' : ''} onclick={create}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
     {/if}
   {/snippet}
 </PageHeader>
@@ -313,7 +318,7 @@
 
 <div class="page-scroll">
   {#if loadError}
-    <LoadError message="Die Formulare konnten nicht geladen werden." retry={load} />
+    <LoadError message="Die Formulare konnten nicht geladen werden." retry={() => (loading = load())} />
   {:else if !ways}
     <Loading rows={2} />
   {:else if ways.length === 0}
