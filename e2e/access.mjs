@@ -108,6 +108,29 @@ if (IMAGES) {
 await menu.getByRole('button', { name: 'Schließen', exact: true }).click();
 await member.setViewportSize(DESKTOP);
 
+// ---------------------------------------------------------------- Recipients: only those of the own newsletter
+const theirs = (await get('customers')).mandanten.find((m) => m.name === 'Beispielverein').id;
+const addAt = async (newsletter, email) => {
+  const session = await (await operator.request.get(`${BASE}/admin/api/session`)).json();
+  const r = await operator.request.post(`${BASE}/admin/api/recipients`, {
+    headers: { 'x-csrf-token': session.csrf, 'x-mandant': String(newsletter), 'x-mail-bestaetigt': 'ja', origin: BASE },
+    data: { email },
+  });
+  assert.equal(r.status(), 200, await r.text());
+};
+await addAt(1, 'anna.praxis@example.test');
+await addAt(1, 'bernd.praxis@example.test');
+await addAt(theirs, 'vera.verein@example.test');
+await member.goto(`${BASE}/admin/recipients`);
+await h1(member, 'Empfänger');
+await member.getByText('anna.praxis@example.test').filter({ visible: true }).first().waitFor();
+assert.equal(await member.getByText('vera.verein@example.test').count(), 0);
+assert.equal(await member.getByText('Beispielverein').count(), 0);
+await images('own-recipients-only', member);
+const foreign = await member.request.get(`${BASE}/admin/api/recipients`, { headers: { 'x-mandant': String(theirs) } });
+assert.equal(foreign.status(), 403, 'the other newsletter is refused');
+await member.goto(`${BASE}/admin`);
+
 // ---------------------------------------------------------------- A second newsletter, and taken away again
 await button(operator, 'Newsletter hinzufügen').click();
 const add = operator.getByRole('dialog');
