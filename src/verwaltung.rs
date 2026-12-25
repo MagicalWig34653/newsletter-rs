@@ -352,6 +352,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             english(get(link_address::read).post(link_address::save)),
         )
         .route(
+            "/admin/api/link-address/manage",
+            english(get(link_address::manage)),
+        )
+        .route(
             "/admin/api/link-address/remove",
             english(post(link_address::remove)),
         )

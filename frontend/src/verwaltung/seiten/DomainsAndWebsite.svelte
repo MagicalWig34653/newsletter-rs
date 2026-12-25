@@ -31,7 +31,7 @@
 
   async function load() {
     failure = null;
-    const r = await anfrage<LinkAddress>('GET', 'link-address');
+    const r = await anfrage<LinkAddress>('GET', 'link-address/manage');
     if (r.status !== 200) failure = r.fehler;
     else value = r.daten;
   }

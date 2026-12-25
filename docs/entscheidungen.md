@@ -3941,8 +3941,9 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   Karte nur mit ihrem Recht“ und „im Menü nur mit mindestens einer Karte“: Beide jetzigen Karten brauchen
   `kunde.verwalten`. **Grund:** mit nur `mailserver.verwalten` wäre die Seite leer; das Recht kommt mit den
   Domain-Karten dazu. Wer nur ansehen darf, sieht die beiden Karten nicht mehr (vorher nur lesend in „Einstellungen“).
-- **Entscheidung:** `GET /admin/api/link-address` erlaubt `kontakte.lesen` (Seite „Formulare“) oder `kunde.verwalten`.
-  **Grund:** Das Recht zum Ändern reicht für die Seite, wie im Konzept.
+- **Entscheidung:** Die Seite liest über `GET /admin/api/link-address/manage` mit `kunde.verwalten`;
+  `GET /admin/api/link-address` (Seite „Formulare“) bleibt bei `kontakte.lesen`. **Grund:** Das Recht zum Ändern
+  reicht für die Seite, und jede Route hat genau ein Recht (`jede_route_genau_ein_recht`).
 - **Entscheidung:** Der Assistent setzt die Adresse nur noch mit `link_address_set`; `newsletter_settings_save` lehnt
   `link_mode`, `link_host`, `link_url` mit diesem Hinweis ab. **Grund:** jede Funktion genau einmal (Lino 22.12.), wie
   in der Oberfläche.

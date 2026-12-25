@@ -388,7 +388,7 @@ await p.getByRole('list', { name: 'Gefundene Einstellungen' }).getByRole('link',
 await p.locator('#website').getByRole('link', { name: 'Domains & Website' }).waitFor();
 
 // While loading and after a failure.
-const linkApi = (url) => url.pathname === '/admin/api/link-address';
+const linkApi = (url) => url.pathname === '/admin/api/link-address/manage';
 let open;
 const hold = new Promise((ok) => { open = ok; });
 await p.route(linkApi, async (route) => { await hold; await route.continue(); });

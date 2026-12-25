@@ -132,25 +132,24 @@ pub(super) async fn save_form(
     ok(json!({"ergebnis": "gespeichert", "link_host": host, "link_page": page}))
 }
 
-/// Current address of the customer for the forms page ("Standard des Newsletters") and "Domains & Website".
+/// Current address of the customer for the forms page ("Standard des Newsletters"); read-only.
 pub(super) async fn read(State(a): St, h: HeaderMap) -> Response {
-    let s = tor!(a, h, false, None);
-    // The forms page reads it with the contacts, "Domains & Website" with the right to change it.
-    if !s
-        .rechte
-        .iter()
-        .any(|r| r == "kontakte.lesen" || r == "kunde.verwalten")
-    {
-        return api(
-            StatusCode::FORBIDDEN,
-            json!({"fehler": "recht", "recht": "kontakte.lesen"}),
-        );
-    }
-    let k = match a.o.store.fuer(s.mandant).kunde().await {
+    let s = tor!(a, h, false, Some("kontakte.lesen"));
+    current(&a, s.mandant).await
+}
+
+/// The same for "Domains & Website": the right to change the address is enough to see it there.
+pub(super) async fn manage(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, Some("kunde.verwalten"));
+    current(&a, s.mandant).await
+}
+
+async fn current(a: &App, mandant: u64) -> Response {
+    let k = match a.o.store.fuer(mandant).kunde().await {
         Ok(k) => k,
         Err(e) => return store_fehler("read newsletter", e),
     };
-    match state(&a, &k).await {
+    match state(a, &k).await {
         Ok(v) => ok(v),
         Err(e) => store_fehler("Adresse in E-Mails lesen", e),
     }
