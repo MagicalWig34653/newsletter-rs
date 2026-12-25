@@ -3,7 +3,8 @@
 // opened with its answers held back, measured with the placeholder, released and measured again:
 //  - the heading stays where it was,
 //  - the first box of the content lands where the first box of the placeholder stood (top and left edge),
-//  - on the tile pages (drafts, campaigns, templates, media) it also has the same width and height.
+//  - on the tile pages (drafts, campaigns, templates, media) it also has the same width and height,
+//  - every section title the placeholder shows on the screen stays where it was.
 // The list pages are measured twice: empty (heading and position only), then with data for every page, so the rows,
 // groups and notes that only come with data are on the screen.
 import { chromium, webkit } from '../scripts/node_modules/playwright/index.mjs';
@@ -38,7 +39,8 @@ const measure = (s) =>
     };
     const boxes = [...main.querySelectorAll('.rounded-xl')].filter(shown);
     boxes.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-    return { head: rect([...main.querySelectorAll('h1')].find(shown)), box: rect(boxes[0]), placeholder: [...main.querySelectorAll('[data-testid="platzhalter"]')].some(shown), broken: /Nicht freigegeben|gibt es nicht|konnte nicht geladen/.test(main.innerText) };
+    const titles = [...main.querySelectorAll('h2')].filter(shown).map((e) => ({ title: e.textContent.trim(), ...rect(e) }));
+    return { titles, head: rect([...main.querySelectorAll('h1')].find(shown)), box: rect(boxes[0]), placeholder: [...main.querySelectorAll('[data-testid="platzhalter"]')].some(shown), broken: /Nicht freigegeben|gibt es nicht|konnte nicht geladen/.test(main.innerText) };
   });
 
 const webkitBrowser = await webkit.launch();
@@ -82,6 +84,11 @@ async function compare(label, paths, tiles) {
             const off = keys.filter((k) => Math.abs(a[k] - b[k]) > MAX);
             if (off.length) jumps.push(`${where}: ${name} ${off.map((k) => `${k} ${a[k]} → ${b[k]}`).join(', ')} („${b.what}“)`);
           }
+        }
+        for (const a of loading.placeholder ? loading.titles.filter((t) => t.top < viewport.height) : []) {
+          const b = done.titles.find((t) => t.title === a.title);
+          if (b && (Math.abs(a.top - b.top) > MAX || Math.abs(a.left - b.left) > MAX))
+            jumps.push(`${where}: title „${a.title}“ top ${a.top} → ${b.top}, left ${a.left} → ${b.left}`);
         }
         if (process.env.JUMP_DEBUG) console.log(where, JSON.stringify({ loading, done }));
         await c.close();
