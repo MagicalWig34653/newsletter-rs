@@ -1,14 +1,14 @@
 <script lang="ts">
   // One medium (concept view M.2) with link, description, file (replace/restore, M.7) and delete (M.6).
   import { onMount } from 'svelte';
-  import { ArrowLeft, Copy, RotateCcw, Trash2, Upload } from '@lucide/svelte';
+  import { ArrowLeft, Copy, ExternalLink, FileText, RotateCcw, Trash2, Upload } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
   import { Skeleton } from '$lib/components/ui/skeleton';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, datum, geheZu as navigate, href, zeit } from '../api.svelte';
-  import { encodeFile, MAX_DESCRIPTION, reduction, size, type MediaUse, type MediumDetail } from '../media';
+  import { encodeFile, isPdf, MAX_DESCRIPTION, noun, reduction, size, type MediaUse, type MediumDetail } from '../media';
   import Feld from '../Feld.svelte';
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -46,7 +46,7 @@
     if (r.status === 200) show(r.daten);
     else {
       missing = r.status === 404;
-      error = missing ? 'Dieses Bild gibt es nicht (mehr).' : r.fehler;
+      error = missing ? 'Diese Datei gibt es nicht (mehr).' : r.fehler;
     }
   }
   onMount(load);
@@ -90,7 +90,7 @@
       show(r.daten);
       notice = {
         art: 'ok',
-        text: `Ersetzt. Der Link ist gleich geblieben.${usedDrafts(r.daten) ? ' Schicken Sie für Entwürfe mit diesem Bild die Test-Mail neu.' : ''}`,
+        text: `Ersetzt. Der Link ist gleich geblieben.${usedDrafts(r.daten) ? ` Schicken Sie für Entwürfe mit diesem ${noun(r.daten)} die Test-Mail neu.` : ''}`,
         where: 'file',
       };
     } else if (r.daten.confirm_needed) {
@@ -164,18 +164,28 @@
     </div>
   </Laden>
 {:else}
+  {@const pdf = isPdf(medium)}
+  {@const word = noun(medium)}
   <div class="inhalt-ein">
     <h1 class="mb-4 break-all">{medium.filename}</h1>
     <div class="grid items-start gap-4 lg:grid-cols-2">
       <div class="flex justify-center rounded-xl border bg-muted p-2">
-        <img src={medium.preview} alt={medium.alt_text} width={medium.width} height={medium.height} class="h-auto max-h-[70vh] w-auto max-w-full object-contain" />
+        {#if pdf}
+          <div class="flex min-h-64 w-full flex-col items-center justify-center gap-3 text-muted-foreground">
+            <FileText size={72} aria-hidden="true" />
+            <span class="text-sm">PDF · {size(medium.bytes)}</span>
+            <Button variant="outline" class="h-10" href={medium.preview} target="_blank" rel="noopener"><ExternalLink size={16} aria-hidden="true" />PDF ansehen</Button>
+          </div>
+        {:else}
+          <img src={medium.preview} alt={medium.alt_text} width={medium.width} height={medium.height} class="h-auto max-h-[70vh] w-auto max-w-full object-contain" />
+        {/if}
       </div>
 
       <div class="flex min-w-0 flex-col gap-4">
         <section class="flex flex-col gap-2 rounded-xl border p-4" aria-labelledby="link-title">
           <h2 id="link-title" class="m-0 text-base">Link für die Mail</h2>
           <div class="flex flex-wrap gap-2">
-            <Input id="medium-link" readonly value={medium.link} aria-label="Link zum Bild" class="h-10 min-w-0 flex-1 basis-56" onfocus={(e) => e.currentTarget.select()} />
+            <Input id="medium-link" readonly value={medium.link} aria-label="Link zum {word}" class="h-10 min-w-0 flex-1 basis-56" onfocus={(e) => e.currentTarget.select()} />
             <Button class="h-10" onclick={copy}><Copy size={16} aria-hidden="true" />{copied ? 'Kopiert' : 'Link kopieren'}</Button>
           </div>
           {#if !medium.own_address}
@@ -185,6 +195,7 @@
           {/if}
         </section>
 
+        {#if !pdf}
         <section class="rounded-xl border p-4" aria-labelledby="description-title">
           <h2 id="description-title" class="mt-0 mb-2 text-base">Beschreibung</h2>
           {#if !medium.alt_text}<p class="mt-0 mb-2 text-sm text-warn">Beschreibung fehlt.</p>{/if}
@@ -202,26 +213,27 @@
           {/if}
           {#if notice?.where === 'description'}<div class="mt-2"><Meldung art={notice.art}>{notice.text}</Meldung></div>{/if}
         </section>
+        {/if}
 
         <section class="flex flex-col gap-2 rounded-xl border p-4" aria-labelledby="file-title">
           <h2 id="file-title" class="m-0 text-base">Datei</h2>
           <p class="m-0 text-sm text-muted-foreground">
-            {medium.width} × {medium.height} Pixel · {size(medium.bytes)} · seit {datum(medium.created_at)}
+            {pdf ? 'PDF' : `${medium.width} × ${medium.height} Pixel`} · {size(medium.bytes)} · seit {datum(medium.created_at)}
           </p>
           {#if medium.original}<p class="m-0 text-sm text-muted-foreground">Hochgeladen als {medium.original.format}, {medium.original.width} × {medium.original.height} Pixel, {size(medium.original.bytes)}. {reduction(medium).notes.join(' ')}</p>{/if}
           {#if medium.first_frame_only}<p class="m-0 text-sm text-warn">Die Animation war größer als 1 MB, übernommen ist nur das erste Bild. Eine kleinere Datei bleibt animiert.</p>{/if}
           {#if medium.can_edit && medium.locked}
-            <Meldung art="info">Ersetzen und Löschen sind gesperrt: Dieses Bild steckt auch in Newslettern, die Sie nicht bearbeiten dürfen. Ändern kann es, wer alle diese Newsletter bearbeiten darf.</Meldung>
+            <Meldung art="info">Ersetzen und Löschen sind gesperrt: Diese Datei steckt auch in Newslettern, die Sie nicht bearbeiten dürfen. Ändern kann es, wer alle diese Newsletter bearbeiten darf.</Meldung>
           {:else if medium.can_edit}
-            <input bind:this={input} type="file" accept="image/*" class="sr-only" tabindex="-1" aria-label="Neue Datei" onchange={chosen} />
+            <input bind:this={input} type="file" accept={pdf ? 'application/pdf' : 'image/*'} class="sr-only" tabindex="-1" aria-label="Neue Datei" onchange={chosen} />
             <Button variant="outline" class="h-10 self-start" disabled={busy !== null} onclick={() => input?.click()}>
               <Upload size={16} aria-hidden="true" />{busy === 'replace' ? 'Wird ersetzt …' : 'Ersetzen'}
             </Button>
-            <p class="m-0 text-xs text-muted-foreground">Ersetzen tauscht das Bild aus, der Link bleibt derselbe.</p>
+            <p class="m-0 text-xs text-muted-foreground">Ersetzen tauscht die Datei aus, der Link bleibt derselbe.</p>
             {#if medium.previous}
               <div class="mt-1 flex flex-col items-start gap-2 border-t pt-3">
                 <p class="m-0 text-sm text-muted-foreground">
-                  Frühere Fassung ({medium.previous.width} × {medium.previous.height}, {size(medium.previous.bytes)}), verfügbar bis {datum(medium.previous.expires_at)}.
+                  Frühere Fassung ({pdf ? '' : `${medium.previous.width} × ${medium.previous.height}, `}{size(medium.previous.bytes)}), verfügbar bis {datum(medium.previous.expires_at)}.
                 </p>
                 <Button variant="outline" class="h-auto min-h-10 whitespace-normal" disabled={busy !== null} onclick={restore}>
                   <RotateCcw size={16} aria-hidden="true" />Frühere Fassung zurückholen
@@ -235,7 +247,7 @@
         <section class="rounded-xl border p-4" aria-labelledby="fetches-title">
           <h2 id="fetches-title" class="mt-0 mb-2 text-base">Abrufe</h2>
           {#if !medium.fetches.total}
-            <p class="m-0 text-sm text-muted-foreground">Keine Abrufe. Sobald jemand ein Bild in einer Mail anzeigen lässt, steht hier die Zahl.</p>
+            <p class="m-0 text-sm text-muted-foreground">Keine Abrufe. Sobald jemand {pdf ? 'den Link zum PDF öffnet' : 'ein Bild in einer Mail anzeigen lässt'}, steht hier die Zahl.</p>
           {:else}
             {@const days = medium.fetches.per_day}
             {@const top = Math.max(...days.map((d) => d.count))}
@@ -258,7 +270,11 @@
             <div class="mt-1 flex justify-between text-xs text-muted-foreground"><span>vor 30 Tagen</span><span>heute</span></div>
           {/if}
           <p class="mt-3 mb-0 text-xs text-muted-foreground">
-            Ein Abruf ist kein Öffnen: Mail-Programme laden Bilder auch vorab oder gar nicht, und dieselbe Person kann mehrfach zählen. Wer ein Bild abgerufen hat, sehen Sie nicht.
+            {#if pdf}
+              Ein Abruf heißt nicht, dass jemand gelesen hat: Mail-Programme prüfen Links auch vorab, und dieselbe Person kann mehrfach zählen. Wer das PDF abgerufen hat, sehen Sie nicht.
+            {:else}
+              Ein Abruf ist kein Öffnen: Mail-Programme laden Bilder auch vorab oder gar nicht, und dieselbe Person kann mehrfach zählen. Wer ein Bild abgerufen hat, sehen Sie nicht.
+            {/if}
           </p>
         </section>
 
@@ -300,12 +316,12 @@
 >
   <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
     <Dialog.Header>
-      <Dialog.Title>{question === 'replace' ? 'Bild in verschickten Mails ersetzen?' : 'Bild löschen?'}</Dialog.Title>
+      <Dialog.Title>{question === 'replace' ? `${medium ? noun(medium) : 'Bild'} in verschickten Mails ersetzen?` : `${medium ? noun(medium) : 'Bild'} löschen?`}</Dialog.Title>
       <Dialog.Description>
         {#if question === 'replace'}
-          Das Bild steckt in verschickten Mails. Auch dort erscheint dann das neue Bild, in manchen Mail-Programmen erst am nächsten Tag.
+          {medium && isPdf(medium) ? 'Das PDF ist in verschickten Mails verlinkt. Auch dort führt der Link dann zur neuen Datei, manchmal erst am nächsten Tag.' : 'Das Bild steckt in verschickten Mails. Auch dort erscheint dann das neue Bild, in manchen Mail-Programmen erst am nächsten Tag.'}
         {:else if usedIn.length || hidden}
-          Das Bild wird verwendet. Nach dem Löschen fehlt es dort, auch in schon verschickten Mails. Das lässt sich nicht rückgängig machen.
+          Die Datei wird verwendet. Nach dem Löschen fehlt sie dort, auch in schon verschickten Mails. Das lässt sich nicht rückgängig machen.
         {:else}
           Der Link funktioniert dann nicht mehr. Das lässt sich nicht rückgängig machen.
         {/if}
@@ -322,7 +338,7 @@
     {/if}
     {#if question === 'replace'}
       <p class="m-0 text-muted-foreground">
-        Die bisherige Fassung bleibt 30 Tage zum Zurückholen erhalten. Sollen die verschickten Mails unverändert bleiben, laden Sie die neue Datei stattdessen unter „Medien“ als eigenes Bild hoch.
+        Die bisherige Fassung bleibt 30 Tage zum Zurückholen erhalten. Sollen die verschickten Mails unverändert bleiben, laden Sie die neue Datei stattdessen unter „Medien“ eigens hoch.
       </p>
     {/if}
     {#if questionError}<Meldung>{questionError}</Meldung>{/if}

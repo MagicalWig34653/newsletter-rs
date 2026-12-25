@@ -391,8 +391,8 @@ Werkzeuge:
 | `overview` | die Zahlen der Übersicht (angemeldet, unbestätigt, abgemeldet, unzustellbar) und die Reihen der drei Diagramme für `30d`, `12m` oder `all`; die Reihen der Versände nur mit Recht zum Lesen der Versände |
 | `campaign_list` | die letzten 20 Versände mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
 | `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
-| `media_upload` | Bild aus dem Chat über den Download-Link des Anhangs in „Medien“ ablegen; liefert Link und ein fertiges `<img>` für `entwurf_speichern`. `foto_uebernehmen` ist der alte Name dafür |
-| `media_list` / `media_get` | Bilder mit Link, Größe, Beschreibung, Abrufen und belegtem Speicher; je Bild die Newsletter, die es zeigen |
+| `media_upload` | Bild oder PDF aus dem Chat über den Download-Link des Anhangs in „Medien“ ablegen; liefert Link und fertiges HTML für `entwurf_speichern`. `foto_uebernehmen` ist der alte Name dafür |
+| `media_list` / `media_get` | Bilder und PDFs mit Link, Größe, Beschreibung, Abrufen und belegtem Speicher; je Datei die Newsletter, die sie zeigen oder verlinken |
 | `media_update` | Beschreibung eines Bildes ändern |
 | `media_replace` / `media_restore_previous` | Datei austauschen (der Link bleibt; bei verschickten Mails nur mit `confirm`) und die frühere Fassung 30 Tage lang zurückholen |
 | `media_delete` | Bild löschen; bei verwendeten Bildern nur mit `confirm` |
@@ -419,8 +419,10 @@ sind Fehler; der Newsletter bleibt dann Entwurf. `freigeben` und `fortsetzen` si
 (`destructiveHint`) markiert. Der Import speichert nur mit dem Code eines Probelaufs mit genau denselben
 Dateien (Inhalt) und Einstellungen.
 
-**Medien (Bilder für Mails):** Unter „Medien“ lädt man Bilder hoch und kopiert ihren festen Link; dasselbe geht
-über den Assistenten. Angenommen werden JPEG, PNG, GIF und WebP bis 15 MB. Fotos werden nach der Exif-Angabe
+**Medien (Bilder und PDFs für Mails):** Unter „Medien“ lädt man Bilder und PDFs hoch und kopiert ihren festen Link;
+dasselbe geht über den Assistenten. PDFs (höchstens 15 MB) bleiben unverändert und werden in Mails nur verlinkt, nie
+angehängt: Im Entwurf wählt man sie im Text-Baustein („PDF verlinken“) oder im Knopf-Baustein („PDF aus „Medien“
+wählen“) aus. Für Bilder gilt: Angenommen werden JPEG, PNG, GIF und WebP bis 15 MB. Fotos werden nach der Exif-Angabe
 gedreht, auf 1200 Pixel Breite verkleinert und als JPEG neu gespeichert – ohne Exif-Daten wie Aufnahmeort und
 Gerät. PNG mit Transparenz bleibt PNG, GIF bis 1 MB bleibt unverändert (größere: nur das erste Bild), HEIC wird mit
 einer Anleitung abgelehnt. Beim Hochladen zeigt der Dialog Vorher und Nachher (Größe, Format, Pixel) und woran sich der
@@ -433,7 +435,7 @@ Schickt die Person im Chat ein Foto, gibt der Assistent `media_upload` den Downl
 lädt nur von den erlaubten Quellen („Server“, „Erlaubte Quellen“) (ohne Umleitungen, höchstens 15 MB, 20 s). Fotos aus der Zeit
 vor den Medien (Tabelle `fotos`, Links `/photos/<zufall>.jpg`) übernimmt das Update in „Medien“; die alten Links
 funktionieren weiter. Wer die PHP-Bibliothek auf der eigenen Website nutzt: Die Bibliothek und `newsletter.php` neu
-herunterladen, damit auch PNG- und GIF-Bilder mit dem richtigen Dateityp ankommen.
+herunterladen, damit auch PNG- und GIF-Bilder mit dem richtigen Dateityp und PDFs mit einem eigenen Dateinamen ankommen.
 
 Andere Bilder gehen weiter als Link auf ein öffentlich erreichbares Bild (`<img src="https://…">`, z. B. aus
 der Mediathek der Website). Eingebettete (`data:`), lokale oder `http://`-Bilder lehnt `entwurf_speichern` mit
