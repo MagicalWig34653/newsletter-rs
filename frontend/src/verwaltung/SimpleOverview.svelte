@@ -26,7 +26,7 @@
       {#if z.angemeldet === 0}
         <p class="m-0 text-lg">Noch bekommt niemand den Newsletter.</p>
         <p class="m-0 text-sm">Sobald sich jemand anmeldet, steht hier, wie viele es sind.</p>
-        <div><Button class="mt-2" href={href('/forms')}>Code für Ihre Website ansehen</Button></div>
+        <div><Button class="mt-2" variant="outline" href={href('/forms')}>Code für Ihre Website ansehen</Button></div>
       {:else}
         <p class="m-0 text-lg"><strong>{count(z.angemeldet)}</strong> {z.angemeldet === 1 ? 'Person bekommt' : 'Personen bekommen'} den Newsletter.</p>
         <p class="m-0 text-sm">In den letzten 30 Tagen {fresh === 0 ? 'ist niemand dazugekommen' : fresh === 1 ? 'ist 1 dazugekommen' : `sind ${count(fresh)} dazugekommen`}.</p>

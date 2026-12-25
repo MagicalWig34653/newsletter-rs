@@ -155,7 +155,7 @@
 
 {#if fehler && !d}
   {@render back()}
-  {#if statistics.mayDetail}<div class="mb-4"><StatisticsSwitch /></div>{/if}
+  <div class="report-head mb-6"><h1>Versand</h1><div class="switch"><StatisticsSwitch /></div></div>
   <Ladefehler text={statistics.simple && !nichtDa ? 'Der Bericht konnte nicht geladen werden. Der Versand ist davon nicht betroffen.' : fehler} {erneut} endgueltig={nichtDa} />
 {:else if !d}
   {@render back()}

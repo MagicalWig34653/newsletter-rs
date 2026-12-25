@@ -14,15 +14,26 @@
   const switched = $derived(statistics && views.mayDetail);
 </script>
 
-<div class="mb-5 flex flex-wrap items-end justify-between gap-x-3.5 gap-y-3 {switched ? 'max-sm:flex-col max-sm:items-stretch' : ''}">
-  <div class="min-w-0 {switched ? 'max-sm:contents' : ''}">
-    <h1 class={switched ? 'max-sm:order-1' : ''}>{title ?? titel}</h1>
-    <p class="m-0 text-muted-foreground {switched ? 'max-sm:order-3' : ''}">{#if details}{@render details()}{:else}{description ?? text}{/if}</p>
+{#snippet heading(cls: string)}<h1 class={cls}>{title ?? titel}</h1>{/snippet}
+{#snippet intro(cls: string)}<p class="m-0 text-muted-foreground {cls}">{#if details}{@render details()}{:else}{description ?? text}{/if}</p>{/snippet}
+
+{#if switched}
+  <!-- Title row: heading, actions, switch at the right edge; narrow actions wrap in their own column, so the
+       switch keeps its place. Phone: heading, switch, description, actions below each other. -->
+  <div class="mb-5 flex flex-wrap items-center gap-x-3.5 gap-y-3 max-sm:flex-col max-sm:items-stretch">
+    {@render heading('order-1')}
+    {#if headerActions}<div class="order-2 flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3.5 gap-y-2 max-sm:order-4 max-sm:flex-none max-sm:justify-start">{@render headerActions()}</div>{/if}
+    <div class="order-3 ml-auto max-sm:order-2 max-sm:ml-0 max-sm:self-start"><StatisticsSwitch /></div>
+    {@render intro('order-4 w-full max-sm:order-3')}
   </div>
-  {#if headerActions || switched}
-    <div class="flex flex-wrap items-center gap-x-3.5 gap-y-2 max-sm:w-full {switched ? 'max-sm:contents' : ''}">
-      {#if headerActions}<div class="contents {switched ? 'max-sm:flex max-sm:order-4 max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3.5 max-sm:gap-y-2' : ''}">{@render headerActions()}</div>{/if}
-      {#if switched}<div class="max-sm:order-2 max-sm:self-start"><StatisticsSwitch /></div>{/if}
+{:else}
+  <div class="mb-5 flex flex-wrap items-end justify-between gap-x-3.5 gap-y-3">
+    <div class="min-w-0">
+      {@render heading('')}
+      {@render intro('')}
     </div>
-  {/if}
-</div>
+    {#if headerActions}
+      <div class="flex flex-wrap items-center gap-x-3.5 gap-y-2 max-sm:w-full">{@render headerActions()}</div>
+    {/if}
+  </div>
+{/if}

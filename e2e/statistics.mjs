@@ -52,17 +52,31 @@ const open = async (page, path) => {
 const text = (page) => page.locator('main').innerText().then((t) => t.replace(/\s+/g, ' '));
 const switcher = (page) => page.getByRole('group', { name: 'Ansicht der Statistik' });
 
+/** On tablet and desktop the switch stands in the title row at the right edge, in both views (draft B). */
+async function switchTopRight(page, name) {
+  if (!(await switcher(page).count())) return;
+  const [s, h, m] = await Promise.all([switcher(page), page.locator('main h1'), page.locator('main')].map((l) => l.first().boundingBox()));
+  const overlaps = s.y < h.y + h.height && h.y < s.y + s.height;
+  const padding = await page.locator('main').evaluate((el) => parseFloat(getComputedStyle(el).paddingRight));
+  assert.ok(overlaps && s.x > h.x && m.x + m.width - padding - (s.x + s.width) <= 2, `${name}: switch not top right ${JSON.stringify({ s, h, m, padding })}`);
+}
+
 /** Desktop and phone, light and dark, with a line below the picture; also checks that nothing scrolls sideways. */
-async function images(page, name, caption, { voll = true } = {}) {
+async function images(page, name, caption) {
+  // 200 % zoom of a 1280 px window.
+  await page.setViewportSize({ width: 640, height: 400 });
+  await page.waitForFunction(() => document.documentElement.scrollWidth <= window.innerWidth, null, { timeout: 2000 }).catch(() => {});
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways at 200 % zoom`);
   for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
     await page.setViewportSize(viewport);
     await page.waitForFunction(() => document.documentElement.scrollWidth <= window.innerWidth, null, { timeout: 2000 }).catch(() => {});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (device !== 'phone') await switchTopRight(page, `${name} on ${device}`);
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await setScreenshotColorScheme(page, mode);
       await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, {
-        voll: voll && device === 'phone', handy: device === 'phone',
+        voll: device === 'phone', handy: device === 'phone',
         caption: `${{ desktop: 'Rechner', tablet: 'Tablet', phone: 'Handy' }[device]}, ${mode === 'dark' ? 'dunkel' : 'hell'}. ${caption}`,
       });
     }
@@ -100,11 +114,11 @@ const [host, port] = SMTP_ADDR.split(':');
 await chef.post('mail-servers', { bezeichnung: 'Praxis-Postfach', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
 const person = (from, to, status, confirmedDaysAgo, leftDaysAgo = null) =>
   sql(`INSERT INTO contacts (email, status, signup_at, confirmed_at, unsubscribed_at)
-       SELECT CONCAT('leser', seq, '@example.test'), '${status}', NOW(3) - INTERVAL ${confirmedDaysAgo} DAY,
-              ${status === 'pending' ? 'NULL' : `NOW(3) - INTERVAL ${confirmedDaysAgo} DAY`},
+       SELECT CONCAT('leser', seq, '@example.test'), '${status}', NOW(3) - INTERVAL (${confirmedDaysAgo}) DAY,
+              ${status === 'pending' ? 'NULL' : `NOW(3) - INTERVAL (${confirmedDaysAgo}) DAY`},
               ${leftDaysAgo === null ? 'NULL' : `NOW(3) - INTERVAL ${leftDaysAgo} DAY`} FROM seq_${from}_to_${to}`);
 person(1, 1173, 'subscribed', 90);
-person(1174, 1242, 'subscribed', 12);
+person(1174, 1242, 'subscribed', '4 + MOD(seq * 7, 26)');
 person(1243, 1259, 'pending', 3);
 person(1260, 1319, 'unsubscribed', 200, 100);
 const { id } = await chef.post('campaigns', { betreff: 'Advent in der Praxis', text: 'Liebe Leserin, lieber Leser,\n\nunsere Öffnungszeiten zum Jahresende.' });
@@ -148,9 +162,22 @@ await images(paula.page, 'report-simple', 'Hier prüfen: Versandbericht in drei 
 // Bot protection: the numbers are invented; the ones of the built-in check come from its own store, so they are put in
 // through the counters this program keeps itself.
 await chef.post('signup-protection', { enabled: true, system: true, domain: false, forms: true, form_hosts: ['www.example.test'] });
-const count = (way, name, n) =>
-  sql(`INSERT INTO signup_guard_counts (resolution, time_ms, integration, name, count)
-       VALUES ('day', UNIX_TIMESTAMP(UTC_DATE()) * 1000, 'c1-${way}', '${name}', ${n})`);
+// Spread over the last 24 days with quiet and busy ones; the sum is exactly `total`.
+const count = (way, name, total) => {
+  const weights = Array.from({ length: 24 }, (_, day) => 3 + ((day * 7 + name.length) % 11));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  // Cumulative rounding: no day takes the whole remainder.
+  const upTo = (days) => Math.round((total * weights.slice(0, days).reduce((a, b) => a + b, 0)) / sum);
+  const rows = weights.map((_, day) => {
+    const n = upTo(day + 1) - upTo(day);
+    return n && `('day', UNIX_TIMESTAMP(UTC_DATE() - INTERVAL ${day} DAY) * 1000, 'c1-${way}', '${name}', ${n})`;
+  }).filter(Boolean);
+  sql(`INSERT INTO signup_guard_counts (resolution, time_ms, integration, name, count) VALUES ${rows.join(', ')}
+       ON DUPLICATE KEY UPDATE count = count + VALUES(count)`);
+};
+// A form uses Turnstile, so the entry with the numbers counts as used.
+await chef.post('ways', { name: 'Website', tag_id: null, integration: 'php', confirmation_mail: true });
+sql(`UPDATE optin_ways SET bot_protection = 'turnstile'`);
 count('turnstile', 'passed', 412);
 count('turnstile', 'turnstile', 132);
 await open(paula.page, '/bot-protection');
@@ -178,7 +205,7 @@ for (const path of ['/', `/campaigns/${id}`, '/bot-protection']) {
 await chef.page.getByRole('tab', { name: 'Überblick' }).waitFor();
 await open(chef.page, '/');
 await chef.page.getByTestId('chart-open-subscribers').waitFor();
-await images(chef.page, 'overview-detailed', 'Hier prüfen: Umschalter oben rechts (Handy: unter der Überschrift), Verläufe wie bisher.', { voll: false });
+await images(chef.page, 'overview-detailed', 'Hier prüfen: Umschalter oben rechts (Handy: unter der Überschrift), Verläufe wie bisher.');
 await view('Einfach').click();
 assert.match(await text(chef.page), /1\.239 Personen bekommen den Newsletter\./);
 await images(chef.page, 'overview-switch-simple', 'Hier prüfen: dieselbe Person nach dem Umschalten auf „Einfach“.');
@@ -189,14 +216,16 @@ await view('Ausführlich').click();
 await chef.page.getByRole('heading', { name: 'Nicht zustellbar' }).waitFor();
 assert.match(await text(chef.page), /leser\d+@example\.test/);
 await chef.page.getByText(/unsere Öffnungszeiten/).first().waitFor();
-await images(chef.page, 'report-detailed', 'Hier prüfen: ausführlicher Bericht mit Fortschritt und nicht zustellbaren Adressen.', { voll: false });
+await images(chef.page, 'report-detailed', 'Hier prüfen: ausführlicher Bericht mit Fortschritt und nicht zustellbaren Adressen.');
 await open(chef.page, '/bot-protection');
 await view('Einfach').click();
+await chef.page.getByTestId('please-check').waitFor();
+await images(chef.page, 'bots-check-both', 'Hier prüfen: dieselbe Warnung mit beiden Stufen; der Knopf führt zur Liste der erlaubten Websites.');
 await chef.page.getByRole('button', { name: 'Erlaubte Websites prüfen' }).click();
 await chef.page.getByTestId('forms-and-pages').waitFor();
 assert.equal(await view('Ausführlich').getAttribute('aria-pressed'), 'true');
 await chef.page.getByRole('tab', { name: 'Überblick' }).click();
-await images(chef.page, 'bots-detailed', 'Hier prüfen: Schutz vor Bots ausführlich mit Reitern, Verlauf und Gründen.', { voll: false });
+await images(chef.page, 'bots-detailed', 'Hier prüfen: Schutz vor Bots ausführlich mit Reitern, Verlauf und Gründen.');
 
 // ---------------------------------------------------------------- Still sending: nothing to say yet
 sql(`UPDATE campaigns SET status = 'sending', finished_at = NULL WHERE id = ${id}`);
@@ -224,6 +253,7 @@ for (const [path, endpoint, name, message] of [
   release();
   await paula.page.getByText(message).waitFor();
   await paula.page.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
+  assert.equal(await paula.page.locator('main h1').count(), 1, `${name}: the error state keeps a heading`);
   await images(paula.page, `${name}-error`, 'Hier prüfen: ein Satz, was los ist, und „Erneut versuchen“.');
   await paula.page.unroute(endpoint);
 }
