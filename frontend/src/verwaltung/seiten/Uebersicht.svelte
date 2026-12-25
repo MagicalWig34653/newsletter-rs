@@ -162,8 +162,8 @@
       {/each}
     </div>
     {#if app.darf('versand.bearbeiten')}
-      <!-- Without a mail server, setting one up is the main action of the page. -->
-      <Button variant={d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1" href={href('/drafts/new')}>Neuer Entwurf</Button>
+      <!-- Without a mail server, setting one up is the main action of the page; which it is, is known with the data. -->
+      <Button variant={d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1 {d || fehler ? '' : 'invisible'}" href={href('/drafts/new')}>Neuer Entwurf</Button>
     {/if}
   {/snippet}
 </Kopf>

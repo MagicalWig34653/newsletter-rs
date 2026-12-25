@@ -31,7 +31,7 @@
     /** Settings, "Branding": asks with these values instead of a text, and only the frame is shown. */
     body?: Record<string, string>;
     scheme?: 'light' | 'dark';
-    /** A mail preview is sealed off, its height cannot be read: a frame that holds the confirmation mail. */
+    /** A fixed height, like a phone's screen: the frame is this tall from the first moment and stays so. */
     tall?: number;
     /** The values are not there yet: show the frame's place, ask later. */
     hold?: boolean;
@@ -92,11 +92,18 @@
     const main = doc.querySelector('main');
     const card = main?.firstElementChild;
     shownDoc = doc;
+    // Switching the page's rules for dark devices must not be seen: its controls would fade from dark to light.
+    if (scheme) {
+      const still = new win.CSSStyleSheet();
+      still.replaceSync('*, *::before, *::after { transition: none !important; }');
+      doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, still];
+    }
     const measure = () => {
       paint(doc);
+      if (tall) return;
       const end = card && main ? card.getBoundingClientRect().bottom + win.scrollY + parseFloat(win.getComputedStyle(main).paddingBottom) : doc.documentElement.scrollHeight;
       height = Math.max(320, Math.ceil(end));
-      if (!tall) heights.set(kind, height);
+      heights.set(kind, height);
     };
     measure();
     // A frame later: resizing the frame from within the notification would make the observer complain (WebKit).

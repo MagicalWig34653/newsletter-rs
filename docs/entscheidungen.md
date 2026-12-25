@@ -4009,3 +4009,6 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** Unter einer halben Sekunde sieht die Person nur alt und neu; länger soll sie sehen, dass geladen wird.
 - **Entscheidung:** „Zurück“ und „Vorwärts“ stellen die Stelle in der Liste selbst wieder her, jeder andere Wechsel
   beginnt oben. **Grund:** Der Inhalt kommt nach der Adresse, der Browser trifft die Stelle nicht.
+- **Entscheidung (25.12., Abnahme):** Die Vorschau unter „Einstellungen“ ist ein Rahmen mit fester Höhe wie ein
+  Handy-Bildschirm; eine längere Seite rollt darin. **Grund:** Vorher wuchs er beim ersten Füllen nach unten. Die
+  Vorschau beim Bearbeiten einer Leser-Mail richtet sich weiter nach der Höhe der Seite.

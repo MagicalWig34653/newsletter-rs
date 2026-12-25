@@ -343,7 +343,7 @@ const watchParts = (s) =>
       if (round !== window.round) return;
       const count = {};
       const items = [];
-      for (const e of main.querySelectorAll('h1, h2, h3, label, button, input, select, textarea, nav a')) {
+      for (const e of main.querySelectorAll('h1, h2, h3, label, button, input, select, textarea, nav a, .preview-frame')) {
         if (!laidOut(e)) continue;
         // Parts not there yet keep their place, invisible and out of reach.
         const standIn = !!e.closest('[data-testid="platzhalter"], [inert]');
@@ -351,7 +351,7 @@ const watchParts = (s) =>
         const kind = `${e.tagName.toLowerCase()} „${name}“`;
         count[kind] = (count[kind] ?? 0) + 1;
         const r = e.getBoundingClientRect();
-        items.push({ key: `${kind} ${count[kind]}`, top: Math.round(r.top), left: Math.round(r.left), inView: r.top < innerHeight && r.bottom > 0, hidden: getComputedStyle(e).visibility === 'hidden', standIn });
+        items.push({ key: `${kind} ${count[kind]}`, top: Math.round(r.top), left: Math.round(r.left), inView: r.top < innerHeight && r.bottom > 0, height: e.matches('.preview-frame') ? Math.round(r.height) : undefined, hidden: getComputedStyle(e).visibility === 'hidden', standIn });
       }
       const covers = [...main.querySelectorAll('[data-testid="platzhalter"]')].filter(laidOut);
       const blank = [...main.querySelectorAll('.preview-frame')]
@@ -396,6 +396,7 @@ async function staysPut(s, what, act) {
       const first = seen.get(i.key);
       if (!first) seen.set(i.key, i);
       else if ((first.inView || i.inView) && (Math.abs(first.top - i.top) > 2 || Math.abs(first.left - i.left) > 2)) note(`${i.key} moves ${i.left - first.left}/${i.top - first.top} px`, f.at);
+      else if (first.height !== undefined && Math.abs(first.height - i.height) > 2) note(`${i.key} grows ${i.height - first.height} px`, f.at);
     }
   }
   const last = new Set(shown.at(-1).items.filter((i) => !i.hidden).map((i) => i.key));
@@ -437,6 +438,52 @@ for (const viewport of [DESKTOP, PHONE]) {
 }
 assert.ok(!moved.length, `content moves after a page change:\n${moved.join('\n')}`);
 console.log('  what is up neither moves nor vanishes (draft, settings, mail to readers)');
+
+// Nothing changes colour once it is up: the reader page in the preview of a dark administration is the light one from
+// its first frame, and „Neuer Entwurf“ is not first the main action and then not.
+{
+  const s = await signedIn();
+  await s.emulateMedia({ colorScheme: 'dark' });
+  await s.goto(`${BASE}/admin/drafts`);
+  await s.getByText(subject).waitFor();
+  await s.evaluate(() => {
+    window.fading = null;
+    document.addEventListener('load', (e) => {
+      if (e.target.tagName !== 'IFRAME') return;
+      const frame = e.target.contentDocument;
+      requestAnimationFrame(() => (window.fading = frame.getAnimations().map((a) => a.transitionProperty ?? a.animationName ?? 'animation')));
+    }, true);
+  });
+  await click(s, '/settings');
+  await s.waitForFunction(() => window.fading !== null);
+  assert.deepEqual(await s.evaluate(() => window.fading), [], 'the reader page in the preview fades after loading');
+  await s.context().close();
+}
+{
+  const s = await signedIn();
+  await s.route(api('overview'), async (route) => {
+    const response = await route.fetch();
+    const json = { ...(await response.json()), setup_tasks: ['mail_server'] };
+    await new Promise((r) => setTimeout(r, 800));
+    await route.fulfill({ response, json });
+  });
+  await s.addInitScript(() => {
+    window.buttonColors = new Set();
+    const record = () => {
+      const button = document.querySelector('#inhalt a[href="/admin/drafts/new"]');
+      if (button && getComputedStyle(button).visibility === 'visible') window.buttonColors.add(getComputedStyle(button).backgroundColor);
+      requestAnimationFrame(record);
+    };
+    record();
+  });
+  await s.goto(`${BASE}/admin/`);
+  await s.locator('#inhalt a[href="/admin/drafts/new"]').first().waitFor();
+  await s.waitForTimeout(2000);
+  const colors = await s.evaluate(() => [...window.buttonColors]);
+  assert.equal(colors.length, 1, `„Neuer Entwurf“ changes its colour: ${colors.join(' → ')}`);
+  await s.context().close();
+}
+console.log('  nothing changes colour once it is up (preview in the dark view, „Neuer Entwurf“)');
 
 // Back returns to where the list was; what is typed in a list left behind does not pull the address back.
 {

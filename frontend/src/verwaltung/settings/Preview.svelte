@@ -74,7 +74,7 @@
     {/if}
   {:else}
     {#key tab}
-      <div data-testid="preview-{tab}"><PagePreview pfad="settings/preview" body={{ view: tab, ...look }} {scheme} tall={tab === 'mail' ? 760 : undefined} hold={waiting} /></div>
+      <div data-testid="preview-{tab}"><PagePreview pfad="settings/preview" body={{ view: tab, ...look }} {scheme} tall={760} hold={waiting} /></div>
     {/key}
     <p class="m-0 text-xs text-muted-foreground">{tab === 'page' ? 'Die Anmeldeseite auf einem Handy, mit den Angaben oben, noch vor dem Speichern.' : 'Die Bestätigungs-Mail auf einem Handy, mit den Angaben oben, noch vor dem Speichern.'}</p>
   {/if}
