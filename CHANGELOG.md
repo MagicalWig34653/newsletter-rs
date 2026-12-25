@@ -5,6 +5,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Erneut eingetragen: Mail „Sie sind bereits angemeldet“
+- Wer schon angemeldet ist und sich über die Anmeldeseite, die eigene Website oder ein Formular ohne Tag erneut
+  einträgt, bekommt jetzt die Mail „Sie sind bereits angemeldet“ (höchstens eine je Adresse und 24 Stunden). Die
+  Meldung im Formular bleibt für alle gleich.
+- Je Newsletter abschaltbar: „Einstellungen“ → „Anmeldung“, im Assistenten `already_subscribed_mail`. Vorgabe an,
+  auch für bestehende Newsletter. Formulare mit Tag schicken die Mail wie bisher immer.
+
 ### Domains & Website
 - Neuer Menüpunkt „Domains & Website“: Hier stehen „Adresse in E-Mails“ und „Anmeldung über die eigene Website“.
   Beides ist aus „Einstellungen“ → „Anmeldung“ umgezogen; dort bleibt ein Satz mit Link. Sichtbar für Personen, die

@@ -5311,6 +5311,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "name": k.name,
             "anmeldeseite": k.signup_url(&o.public_url),
             "signup_page": k.signup_page,
+            "already_subscribed_mail": k.already_subscribed_mail,
             "akzentfarbe": farbe,
             "datenschutz_url": k.datenschutz_url,
             "impressum_url": k.impressum_url,

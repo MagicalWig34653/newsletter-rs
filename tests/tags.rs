@@ -4543,8 +4543,12 @@ async fn a_subscriber_signing_up_again_without_a_tag_gets_the_info_mail() {
     let before = subscriber_with_mails(&e, "a@example.test").await;
 
     // Signup page.
-    let known = e.post(None, "/api/subscribe", anmeldeform("a@example.test")).await;
-    let unknown = e.post(None, "/api/subscribe", anmeldeform("new@example.test")).await;
+    let known = e
+        .post(None, "/api/subscribe", anmeldeform("a@example.test"))
+        .await;
+    let unknown = e
+        .post(None, "/api/subscribe", anmeldeform("new@example.test"))
+        .await;
     assert_eq!(known.status, unknown.status);
     assert_eq!(known.json(), unknown.json(), "the answer must not tell");
     let mails = mails_to(&e, "a@example.test").await;
@@ -4566,7 +4570,11 @@ async fn a_subscriber_signing_up_again_without_a_tag_gets_the_info_mail() {
     let mails = mails_to(&e, "a@example.test").await;
     assert_eq!(mails.len(), before + 2, "{mails:#?}");
     assert!(
-        mails.last().unwrap().body.contains("Sie sind bereits angemeldet"),
+        mails
+            .last()
+            .unwrap()
+            .body
+            .contains("Sie sind bereits angemeldet"),
         "{}",
         mails.last().unwrap().body
     );
@@ -4603,10 +4611,18 @@ async fn the_info_mail_for_signups_without_a_tag_can_be_switched_off() {
     .ok();
     let settings = e.get(Some(&w), "/admin/api/settings").await.ok();
     assert_eq!(settings["kunde"]["already_subscribed_mail"], json!(false));
-    let known = e.post(None, "/api/subscribe", anmeldeform("a@example.test")).await;
-    let unknown = e.post(None, "/api/subscribe", anmeldeform("new@example.test")).await;
+    let known = e
+        .post(None, "/api/subscribe", anmeldeform("a@example.test"))
+        .await;
+    let unknown = e
+        .post(None, "/api/subscribe", anmeldeform("new@example.test"))
+        .await;
     assert_eq!(known.json(), unknown.json(), "the answer must not tell");
-    assert_eq!(mails_to(&e, "a@example.test").await.len(), before, "switched off");
+    assert_eq!(
+        mails_to(&e, "a@example.test").await.len(),
+        before,
+        "switched off"
+    );
 
     // A form with a tag is not affected, and the switched off signup above has not used up the daily mail.
     e.vormerken("a@example.test", "kurs").await.ok();

@@ -1738,9 +1738,27 @@ async fn signup_and_mail(
     }
     let abos: Vec<(u64, String)> = wahl.iter().map(|(n, v)| (n.id, v.clone())).collect();
     let st = a.o.store.fuer(kunde.id);
-    let (stored, tokens) = st.signup_abos(&input, &abos, immediate, wording).await?;
-    // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mails gehen im Hintergrund raus,
-    // immer an die gespeicherte Adresse des Kontakts.
+    let crate::abos::SignupOutcome {
+        email: stored,
+        tokens,
+        already,
+    } = st.signup_abos(&input, &abos, immediate, wording).await?;
+    // Subscribed to everything chosen: the answer looks like any other, only the info mail tells (card E81257AE).
+    if kunde.already_subscribed_mail
+        && already.len() == wahl.len()
+        && let [(id, leave), ..] = already.as_slice()
+        && let Some((n, _)) = wahl.iter().find(|(n, _)| n.id == *id)
+    {
+        let mut contact = st.contact_by_email(&stored).await?;
+        let mut tx = st.pool().begin().await?;
+        let due = crate::store::notify_daily(&mut tx, contact.id, "already", input.now).await?;
+        tx.commit().await?;
+        if due {
+            contact.unsubscribe_token = leave.clone().or(contact.unsubscribe_token);
+            send_info_mail(a, kunde, n, None, &contact).await;
+        }
+    }
+    // Die Mails gehen im Hintergrund raus, immer an die gespeicherte Adresse des Kontakts.
     if !tokens.is_empty()
         && let Some(ms) = a.standard_mailserver("Confirmation mail", kunde.id).await
     {
@@ -2180,6 +2198,35 @@ async fn website_preregister(
     }
 }
 
+/// "Sie sind bereits angemeldet" to a confirmed subscriber; `tag`: the display name of a newly added tag. The
+/// caller has checked the daily limit.
+async fn send_info_mail(
+    a: &App,
+    kunde: &Customer,
+    n: &Newsletter,
+    tag: Option<&str>,
+    contact: &crate::store::Contact,
+) {
+    let Some(ms) = a
+        .standard_mailserver("Info mail to a subscriber", kunde.id)
+        .await
+    else {
+        return;
+    };
+    let ms = n.absender(&ms);
+    let mail = crate::signup_mails::already_subscribed(
+        &a.o.store.fuer(kunde.id),
+        kunde,
+        n,
+        &ms.absender_name,
+        tag,
+        contact,
+        &kunde.base_url(&a.o.public_url),
+    )
+    .await;
+    a.outbox.send("Info mail to a subscriber", ms, mail);
+}
+
 /// Stores an entry for a tag and sends the confirmation mail; shared by the PHP library and the opt-in ways.
 async fn store_interest(
     a: &App,
@@ -2220,23 +2267,8 @@ async fn store_interest(
                 .await
                 .ok()
                 .and_then(|l| l.into_iter().next());
-            if let Some(n) = first
-                && let Some(ms) = a
-                    .standard_mailserver("Info mail to a subscriber", kunde.id)
-                    .await
-            {
-                let ms = n.absender(&ms);
-                let mail = crate::signup_mails::already_subscribed(
-                    &st,
-                    kunde,
-                    &n,
-                    &ms.absender_name,
-                    new_tag.then_some(tag.name.as_str()),
-                    &contact,
-                    &kunde.base_url(&a.o.public_url),
-                )
-                .await;
-                a.outbox.send("Info mail to a subscriber", ms, mail);
+            if let Some(n) = first {
+                send_info_mail(a, kunde, &n, new_tag.then_some(tag.name.as_str()), &contact).await;
             }
         }
         crate::tags::Entry::Known { .. } | crate::tags::Entry::Nothing => {}
