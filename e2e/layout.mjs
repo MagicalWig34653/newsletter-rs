@@ -361,10 +361,15 @@ if (RELEASE_IMAGES) {
       ['settings-assign', 'settings/assign'], ['newsletters', 'newsletter'], ['server', 'server'], ['account', 'account'],
     ].map(([name, path]) => [true, `failed-${name}`, failedPage(path)]),
     // Only a part of the page or a dialog fails; the page itself has loaded.
-    [true, 'failed-draft-new', failedPart('drafts/new', /\/api\/tags(\?|$)/)],
+    [true, 'failed-draft-new', failedPart('drafts/new', /\/api\/tags(\?|$)/, async (page) => {
+      const fold = page.getByRole('button', { name: 'Empfänger wählen' });
+      if (await fold.isVisible()) await fold.click();
+    })],
     [true, 'failed-overview-charts', failedPart('', /\/api\/overview\/series/)],
     [true, 'failed-compare-sends', failedPart('', /\/api\/overview\/series/, async (page) => {
       await page.getByTestId('chart-open-sends').click();
+      // The range the page shows is cached; another one is read when it is chosen.
+      await page.getByTestId('big-range-all').click();
     }, { after: true })],
     [true, 'failed-preview', failedPart(`drafts/${draft}`, /\/api\/campaigns\/preview/, async (page) => {
       await page.getByRole('button', { name: 'Vorschau', exact: true }).filter({ visible: true }).first().click().catch(() => {});
@@ -386,11 +391,14 @@ if (RELEASE_IMAGES) {
     [true, 'failed-pick-image', failedPart('settings/admin-appearance', /\/api\/media(\?|$)/, async (page) => {
       await page.getByRole('button', { name: 'Bild wählen' }).first().click();
     }, { after: true })],
-    [true, 'failed-pick-template', failedPart('drafts', /\/api\/templates/, async (page) => {
+    [true, 'failed-pick-template', failedPart('drafts', /\/api\/templates(\?|$)/, async (page) => {
       await page.getByRole('button', { name: 'Aus Vorlage' }).click();
     }, { after: true })],
     [true, 'failed-assign', failedPart('tags', /\/api\/assign\/targets/, async (page) => {
-      await page.getByRole('button', { name: /einem anderen Newsletter zuweisen/ }).filter({ visible: true }).first().click();
+      const assign = page.getByRole('button', { name: /einem anderen Newsletter zuweisen/ }).filter({ visible: true }).first();
+      // The phone has it in the edit window of the tag.
+      if (!(await assign.count())) await page.getByRole('button', { name: /bearbeiten$/ }).first().click();
+      await assign.click();
     }, { after: true })],
     [true, 'failed-tag-assign', failedPart(`recipients/${firstRecipient}`, /\/api\/tag-assignments\/targets/, async (page) => {
       await page.getByRole('button', { name: 'Tag setzen' }).first().click();

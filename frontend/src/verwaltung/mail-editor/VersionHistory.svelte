@@ -11,6 +11,7 @@
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import Laden from '../Laden.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
   import { anfrage } from '../api.svelte';
   import type { ListedMedium } from '../media';
@@ -236,7 +237,7 @@
       <Dialog.Description>{intro}</Dialog.Description>
     </Dialog.Header>
     {#if failed}
-      <Meldung>{failed} {#if reload}<button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline" onclick={reload}>Erneut versuchen</button>{/if}</Meldung>
+      {#if reload}<Ladefehler message={failed} retry={reload} />{:else}<Meldung>{failed}</Meldung>{/if}
     {:else if !versions}
       <Laden text="Frühere Fassungen werden geladen …" />
     {:else if !versions.length}
@@ -277,7 +278,7 @@
             {/if}
             {#if error}<Meldung>{error}</Meldung>{/if}
             {#if problem}
-              <Meldung>{problem} <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline" onclick={() => picked !== null && void pick(picked)}>Erneut versuchen</button></Meldung>
+              <Ladefehler message={problem} retry={() => picked !== null && void pick(picked)} />
             {:else if !shown}
               <Laden text="Fassung wird geladen …" />
             {:else if view === 'preview'}

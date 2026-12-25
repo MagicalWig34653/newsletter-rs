@@ -6,7 +6,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage } from '../api.svelte';
   import Laden from '../Laden.svelte';
-  import Meldung from '../Meldung.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import MediaUpload from '../MediaUpload.svelte';
   import { size, type ListedMedium } from '../media';
 
@@ -42,7 +42,7 @@
       <Button type="button" variant="outline" onclick={() => (uploading = true)}><ImagePlus size={16} aria-hidden="true" /> Hochladen</Button>
     </div>
     {#if failed}
-      <Meldung>{failed} <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline" onclick={() => void load()}>Erneut versuchen</button></Meldung>
+      <Ladefehler message={failed} retry={load} />
     {:else if !list}
       <Laden text="Bilder werden geladen …" />
     {:else if !list.length}
