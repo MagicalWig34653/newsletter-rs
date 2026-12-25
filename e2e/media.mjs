@@ -219,7 +219,8 @@ assert.equal(await typed.inputValue(), 'Noch nicht gespeichert');
 await p.route('**/admin/api/session', async (route) => {
   const response = await route.fetch();
   const session = await response.json();
-  session.mandanten.push({ id: 999999, name: 'Zweiter Newsletter', gruppe: null });
+  // After the switch the remembered newsletter does not exist; that answer has no list.
+  session.mandanten?.push({ id: 999999, name: 'Zweiter Newsletter', gruppe: null });
   await route.fulfill({ response, json: session });
 });
 await typed.fill(described); // nothing to lose: this reload must not ask
