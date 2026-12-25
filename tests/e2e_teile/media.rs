@@ -727,3 +727,209 @@ async fn md_replace_and_restore_survive_an_abort_and_parallel_calls() {
         );
     }
 }
+
+/// The mail in Mailpit: its HTML and how many files (attached or inside) it carries.
+async fn mail_with_files(app: &App, id: &str) -> (String, usize) {
+    let m: Value = app
+        .http
+        .get(format!("{}/api/v1/message/{id}", app.mailpit))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let files = ["Attachments", "Inline"]
+        .iter()
+        .map(|k| m[*k].as_array().map_or(0, Vec::len))
+        .sum();
+    (m["HTML"].as_str().unwrap().to_string(), files)
+}
+
+/// Card 72C5B292: a PDF is kept unchanged, gets a fixed link over the customer's address and is linked, never
+/// attached.
+#[tokio::test(flavor = "multi_thread")]
+async fn md_pdf_is_kept_unchanged_and_linked_in_the_mail_never_attached() {
+    let app = start().await;
+    app.own_address().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    app.kontakt(&unique("pdf-reader"), "subscribed").await;
+
+    let pdf = example_pdf("Sommerfest");
+    let (s, m) = app.upload(&chef, "Flyer Sommer.PDF", &pdf, "").await;
+    assert_eq!(s, 200, "{m}");
+    assert_eq!(m["mime"], "application/pdf", "{m}");
+    assert_eq!(m["filename"], "flyer-sommer.pdf", "{m}");
+    assert_eq!(m["bytes"].as_u64(), Some(pdf.len() as u64), "{m}");
+    let link = m["link"].as_str().unwrap().to_string();
+    assert!(
+        link.starts_with(&format!("https://{HOST}/media/")),
+        "{link}"
+    );
+    // What goes into a draft: the system address, replaced by the customer's when sending.
+    let url = m["url"].as_str().unwrap().to_string();
+    assert!(url.starts_with(&format!("{}/media/", app.base)), "{url}");
+
+    let r = app
+        .http
+        .get(format!("{}{}", app.base, path_of(&link)))
+        .header("host", HOST)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], "application/pdf");
+    assert_eq!(r.bytes().await.unwrap().to_vec(), pdf, "byte for byte");
+
+    // Exactly 15 MB is accepted, one byte more and anything that is no PDF are refused.
+    let mut full = pdf.clone();
+    full.resize(15 * 1024 * 1024, b' ');
+    let (s, big) = app.upload(&chef, "gross.pdf", &full, "").await;
+    assert_eq!(s, 200, "{big}");
+    assert_eq!(
+        app.fetch(&format!("{}{}", app.base, big["preview"].as_str().unwrap()))
+            .await
+            .2
+            .len(),
+        full.len()
+    );
+    full.push(b' ');
+    for (name, data, expected) in [
+        ("zu-gross.pdf", full, "15 MB"),
+        ("notiz.pdf", b"kein PDF".to_vec(), "PDF"),
+        (
+            "seite.pdf",
+            b"<html><body>%PDF-</body></html>".to_vec(),
+            "PDF",
+        ),
+    ] {
+        let (s, e) = app.upload(&chef, name, &data, "").await;
+        assert_eq!(s, 400, "{name}: {e}");
+        assert!(e["fehler"].as_str().unwrap().contains(expected), "{e}");
+    }
+
+    // Linked from a text block and a button.
+    let subject = unique("Sommerfest");
+    let blocks = json!([
+        {"type": "text", "text": format!("Alles dazu steht [im Flyer]({url}).")},
+        {"type": "button", "label": "Flyer ansehen", "url": url},
+    ]);
+    let id = app
+        .ok_post(
+            &chef,
+            "campaigns",
+            json!({"betreff": subject, "text": "", "blocks": blocks}),
+        )
+        .await["id"]
+        .as_u64()
+        .unwrap();
+    app.ok_post(&chef, &format!("campaigns/{id}/test"), json!({}))
+        .await;
+    let mail = app.mail_id(&chef.email, &format!("[Test] {subject}")).await;
+    let (html, files) = mail_with_files(&app, &mail).await;
+    assert_eq!(files, 0, "a PDF is never attached");
+    assert_eq!(
+        html.matches(&format!("href=\"{link}\"")).count(),
+        2,
+        "{html}"
+    );
+    let (_, detail) = app
+        .customer_get(&chef, 1, &format!("media/{}", m["id"]))
+        .await;
+    assert_eq!(
+        detail["used_in"][0]["subject"],
+        subject.as_str(),
+        "{detail}"
+    );
+
+    // A PDF is no picture: not in an image block, not as logo, and hand-written cid: does not attach it.
+    let (s, e) = app
+        .v_post(
+            &chef,
+            "campaigns",
+            json!({"betreff": "Bild", "text": "", "blocks": [{"type": "image", "media": m["id"], "embed": true}]}),
+        )
+        .await;
+    assert_eq!(s, 422, "{e}");
+    let token = url.rsplit('/').nth(1).unwrap();
+    let cid = unique("cid");
+    let draft = app
+        .ok_post(
+            &chef,
+            "campaigns",
+            json!({"betreff": cid, "text": "x", "html": format!("<p><a href=\"cid:media-{token}@newsletter\">x</a></p>")}),
+        )
+        .await["id"]
+        .as_u64()
+        .unwrap();
+    app.ok_post(&chef, &format!("campaigns/{draft}/test"), json!({}))
+        .await;
+    let mail = app.mail_id(&chef.email, &format!("[Test] {cid}")).await;
+    assert_eq!(mail_with_files(&app, &mail).await.1, 0);
+
+    // Replacing keeps the link; only a PDF can take the place of a PDF, only a picture that of a picture.
+    let replace = |data: &[u8]| json!({"filename": "neu", "data": b64(data), "confirm": true});
+    let path = format!("media/{}/replace", m["id"]);
+    let (s, e) = app.k_post(&chef, 1, &path, replace(&handyfoto())).await;
+    assert_eq!(s, 400, "{e}");
+    let (_, photo) = app.upload(&chef, "a.jpg", &handyfoto(), "Empfang").await;
+    let (s, e) = app
+        .k_post(
+            &chef,
+            1,
+            &format!("media/{}/replace", photo["id"]),
+            replace(&pdf),
+        )
+        .await;
+    assert_eq!(s, 400, "{e}");
+    let newer = example_pdf("Herbstfest");
+    let (s, n) = app.k_post(&chef, 1, &path, replace(&newer)).await;
+    assert_eq!(s, 200, "{n}");
+    assert_eq!(n["link"], m["link"]);
+    assert_eq!(app.fetch(&url).await.2, newer);
+}
+
+/// Card 72C5B292: the same through the assistant.
+#[tokio::test(flavor = "multi_thread")]
+async fn md_pdf_through_the_assistant_is_linked_never_attached() {
+    let app = start().await;
+    let storage = chat_ablage().await;
+    app.foto_quellen(&storage).await;
+    let tester = unique("pdf-tester");
+    app.pruefadressen(&tester).await;
+    let mut mcp = app.mcp(&[]);
+
+    let (err, text, pdf) = mcp.werkzeug(
+        "media_upload",
+        json!({"link": format!("{storage}/anhang/flyer.pdf")}),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(pdf["mime"], "application/pdf", "{pdf}");
+    assert_eq!(pdf["filename"], "flyer.pdf", "{pdf}");
+    assert!(!text.contains("Beschreibung"), "a PDF needs none: {text}");
+    let url = pdf["url"].as_str().unwrap().to_string();
+    assert_eq!(app.fetch(&url).await.2, example_pdf("Flyer"));
+    let html = pdf["html"].as_str().unwrap();
+    assert!(html.starts_with(&format!("<a href=\"{url}\">")), "{html}");
+    let (err, text, _) = mcp.werkzeug(
+        "media_upload",
+        json!({"link": format!("{storage}/anhang/notiz.txt")}),
+    );
+    assert!(err && text.contains("PDF"), "{text}");
+
+    let subject = unique("Aushang");
+    let (err, text, draft) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": subject, "blocks": [{"type": "button", "label": "Aushang ansehen", "url": url}]}),
+    );
+    assert!(!err, "{text}");
+    let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": draft["id"]}));
+    assert!(!err, "{text}");
+    let mail = app.mail_id(&tester, &format!("[Test] {subject}")).await;
+    let (html, files) = mail_with_files(&app, &mail).await;
+    assert_eq!(files, 0);
+    assert!(html.contains(&format!("href=\"{url}\"")), "{html}");
+    let (err, text, list) = mcp.werkzeug("media_list", json!({}));
+    assert!(!err && text.contains("(PDF, "), "{text}");
+    assert_eq!(list["media"].as_array().unwrap().len(), 1, "{list}");
+}
