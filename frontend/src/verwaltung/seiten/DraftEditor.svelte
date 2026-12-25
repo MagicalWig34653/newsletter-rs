@@ -29,7 +29,12 @@
   import DraftVersions from '../mail-editor/DraftVersions.svelte';
   import type { Block } from '../mail-editor/blocks';
 
-  let { id, resume = false }: { id: string; resume?: boolean } = $props();
+  let { id: routeId, resume = false }: { id: string; resume?: boolean } = $props();
+  // The address changes before this page is torn down. What is saved while leaving still belongs to the draft shown here.
+  let id = $state(untrack(() => routeId));
+  $effect.pre(() => {
+    if (routeId) id = routeId;
+  });
   let settings = $state<HTMLElement>();
   let spamBox = $state<HTMLElement>();
   let spamVerdict = $state('');
@@ -265,7 +270,7 @@
     }
     failure = r.fehler ?? 'Keine Verbindung zum Server.';
     // Released or removed in the meantime: show where it went.
-    if (r.status === 409 || r.status === 404) void laden();
+    if (!destroyed && (r.status === 409 || r.status === 404)) void laden();
     return 'failed';
   }
 
