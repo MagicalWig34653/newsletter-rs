@@ -6,7 +6,7 @@ pub(super) async fn read(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
     match layout::read(&a.o.store.fuer(s.mandant), s.benutzer.id, &s.zugriff).await {
         Ok(v) => ok(v),
-        Err(e) => failure("Übersicht", e),
+        Err(e) => failure("Overview layout", e),
     }
 }
 
@@ -26,7 +26,7 @@ pub(super) async fn save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     };
     match layout::save(&a.o.store.fuer(s.mandant), s.benutzer.id, &s.zugriff, tiles).await {
         Ok(v) => ok(v),
-        Err(e) => failure("Anordnung speichern", e),
+        Err(e) => failure("Save overview layout", e),
     }
 }
 
@@ -34,6 +34,6 @@ pub(super) async fn reset(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, true, Some("kontakte.lesen"));
     match layout::reset(&a.o.store.fuer(s.mandant), s.benutzer.id, &s.zugriff).await {
         Ok(v) => ok(v),
-        Err(e) => failure("Anordnung speichern", e),
+        Err(e) => failure("Save overview layout", e),
     }
 }
