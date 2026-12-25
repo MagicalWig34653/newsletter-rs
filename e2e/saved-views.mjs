@@ -160,7 +160,7 @@ await button('Löschen').focus();
 await page.keyboard.press('Enter');
 await dialog.getByText('Die Empfänger bleiben, wie sie sind.').waitFor();
 await page.waitForTimeout(300);
-assert.equal(await focused(), 'Abbrechen');
+assert.equal(await focused(), 'view-cancel');
 await enterChangesNothing();
 await view('Wartet auf Bestätigung').waitFor();
 await closeDialog();
@@ -181,6 +181,26 @@ await button('Löschen').click();
 await view('Noch nicht bestätigt').waitFor({ state: 'detached' });
 await view('Patienteninfo, angemeldet').waitFor();
 await enterChangesNothing();
+
+// A name that is taken is refused in words.
+await closeDialog();
+await page.goto(BASE + '/admin/recipients?statuses=pending');
+await count().filter({ hasText: '1 Empfänger' }).waitFor();
+await openViews();
+await dialog.getByLabel('Aktuelle Filter als Ansicht speichern').fill('Patienteninfo, angemeldet');
+await button('Ansicht speichern').click();
+await dialog.getByText('Eine Ansicht mit diesem Namen gibt es schon.').waitFor();
+await capture(page, '8-name-taken');
+await closeDialog();
+
+// No answer from the server: said so, with a second try.
+await page.route('**/admin/api/saved-views?*', (route) => route.fulfill({ status: 500, json: { fehler: 'x' } }));
+await openViews();
+await dialog.getByText('Die Ansichten konnten nicht geladen werden.').waitFor();
+await capture(page, '9-error');
+await page.unroute('**/admin/api/saved-views?*');
+await button('Erneut versuchen').click();
+await view('Patienteninfo, angemeldet').waitFor();
 
 // A taken name while renaming, on a phone with many views: the message is at the field and on the screen.
 await closeDialog();
@@ -221,26 +241,6 @@ await renameToTaken();
 await capture(page, '12-rename-taken');
 await page.unroute('**/admin/api/saved-views?*');
 await closeDialog();
-
-// A name that is taken is refused in words.
-await closeDialog();
-await page.goto(BASE + '/admin/recipients?statuses=pending');
-await count().filter({ hasText: '1 Empfänger' }).waitFor();
-await openViews();
-await dialog.getByLabel('Aktuelle Filter als Ansicht speichern').fill('Patienteninfo, angemeldet');
-await button('Ansicht speichern').click();
-await dialog.getByText('Eine Ansicht mit diesem Namen gibt es schon.').waitFor();
-await capture(page, '8-name-taken');
-await closeDialog();
-
-// No answer from the server: said so, with a second try.
-await page.route('**/admin/api/saved-views?*', (route) => route.fulfill({ status: 500, json: { fehler: 'x' } }));
-await openViews();
-await dialog.getByText('Die Ansichten konnten nicht geladen werden.').waitFor();
-await capture(page, '9-error');
-await page.unroute('**/admin/api/saved-views?*');
-await button('Erneut versuchen').click();
-await view('Patienteninfo, angemeldet').waitFor();
 
 assert.deepEqual(errors, []);
 await browser.close();

@@ -4097,8 +4097,12 @@ Secrets:
 - **Was eine Ansicht merkt:** Suche und Filter. Die Auswahl aus einem Entwurf nicht: Sie gehört zu diesem Entwurf. Eine
   Ansicht mit Adressgruppe oder Herkunft sieht nur, wer Empfänger aller Newsletter lesen darf. Gelöschte Tags fallen
   wie bei einem Link weg, mit Hinweis.
-- **Menü:** „Ansicht: …“ neben „+ Filter“, als Fenster (am Handy von unten). Speichern gibt es nur dort.
+- **Menü:** „Ansicht: …“ neben „+ Filter“, als Fenster (am Handy von unten). Gespeichert wird nur dort.
   Die Trefferzahl wird beim Öffnen gezählt, deshalb höchstens 50 Ansichten je Person.
+- **Speichern von der Seite aus:** Ist gefiltert und noch nicht gespeichert, steht neben der Auswahl „Als Ansicht
+  speichern“ (Konzept Bild 8.1, Abnahme 25.12.). Der Link öffnet dasselbe Fenster mit dem Namensfeld.
+- **Überschreiben** fragt nach, sagt bei geteilten Ansichten „für alle“ und lässt sich im Fenster zurücknehmen. Grund:
+  Sonst ersetzt ein Klick den Filter aller ohne Rückweg.
 - **Liste als Spalte** (`saved_views.list`): Weitere Listen kommen ohne neue Tabelle dazu; bisher nur `recipients`.
 
 ## 2026-12-22 – Schreiben und Versenden vereinfachen: erst Vorschlag, dann Bau (Karte BB05585F)

@@ -23,12 +23,16 @@
   let open = $state(false);
   // The view whose „⋯“ is open, and what is being done with it.
   let menu = $state<number | null>(null);
-  let step = $state<'actions' | 'rename' | 'delete'>('actions');
+  let step = $state<'actions' | 'rename' | 'overwrite' | 'delete'>('actions');
   let renamed = $state('');
   let name = $state('');
   let shared = $state(false);
   let busy = $state(false);
   let error = $state('');
+  // The view just overwritten, with the filter it had: „Rückgängig“ puts it back.
+  let undo = $state<{ id: number; filter: ViewFilter } | null>(null);
+  // The window was opened to save: the focus starts in the name field.
+  let toName = false;
 
   async function load() {
     loadError = '';
@@ -50,7 +54,16 @@
   const match = $derived(views.find((v) => viewKey(v.filter) === now));
   const label = $derived(unfiltered ? 'Alle Empfänger' : (match?.name ?? (loaded ? 'nicht gespeichert' : '…')));
 
-  function show() {
+  // A button that leaves the page hands the focus on; left alone it lands on „Alle Empfänger“, where Enter drops the filter.
+  async function focus(id: string) {
+    await tick();
+    const target = document.getElementById(id);
+    target?.focus();
+    target?.closest('[data-view-box]')?.scrollIntoView({ block: 'nearest' });
+  }
+  function show(save = false) {
+    toName = save;
+    undo = null;
     open = true;
     menu = null;
     error = '';
@@ -66,8 +79,19 @@
     menu = menu === view.id ? null : view.id;
     step = 'actions';
     error = '';
+    undo = null;
   }
-  async function change(path: string, body: unknown) {
+  function ask(next: 'overwrite' | 'delete') {
+    step = next;
+    error = '';
+    void focus('view-cancel');
+  }
+  function back(view: View) {
+    step = 'actions';
+    error = '';
+    void focus(`view-menu-${view.id}`);
+  }
+  async function change(path: string, body: unknown, then: string, failed = then) {
     busy = true;
     error = '';
     const r = await anfrage('POST', path, body);
@@ -75,30 +99,40 @@
     if (r.abgebrochen) return false;
     if (r.status !== 200) {
       error = r.fehler ?? 'Das hat nicht geklappt.';
+      void focus(failed);
       return false;
     }
     menu = null;
+    undo = null;
     await load();
+    void focus(then);
     return true;
+  }
+  async function overwrite(view: View) {
+    const before = view.filter;
+    if (await change(`saved-views/${view.id}`, { filter: current }, `view-menu-${view.id}`, 'view-cancel')) undo = { id: view.id, filter: before };
   }
   async function save(e: SubmitEvent) {
     e.preventDefault();
-    if (await change('saved-views', { list: 'recipients', name, shared, filter: current })) {
+    if (await change('saved-views', { list: 'recipients', name, shared, filter: current }, 'view-list', 'view-name')) {
       name = '';
       shared = false;
     }
   }
-  async function startRename(view: View) {
+  function startRename(view: View) {
     renamed = view.name;
     step = 'rename';
-    await tick();
-    document.getElementById('view-rename')?.focus();
+    error = '';
+    void focus('view-rename');
   }
 </script>
 
-<Button variant="outline" class="h-10 max-w-full min-w-0 justify-between sm:max-w-80" onclick={show}>
+<Button variant="outline" class="h-10 max-w-full min-w-0 justify-between sm:max-w-80" onclick={() => show()}>
   <span class="min-w-0 truncate">Ansicht: {label}</span><ChevronDown aria-hidden="true" size={16} />
 </Button>
+{#if loaded && !unfiltered && !fromDraft && !match}
+  <Button variant="link" class="h-10 px-1 underline" onclick={() => show(true)}>Als Ansicht speichern</Button>
+{/if}
 
 {#snippet row(title: string, note: string, count: number, active: boolean, pick: () => void)}
   <button type="button" class="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-accent" aria-current={active ? 'true' : undefined} onclick={pick}>
@@ -114,6 +148,12 @@
 <Dialog.Root bind:open>
   <Dialog.Content
     class="max-h-[94dvh] overflow-y-auto sm:top-[8dvh] sm:max-h-[88dvh] sm:max-w-lg sm:translate-y-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none"
+    onOpenAutoFocus={(e) => {
+      const field = toName ? document.getElementById('view-name') : null;
+      if (!field) return;
+      e.preventDefault();
+      field.focus();
+    }}
   >
     <Dialog.Header>
       <Dialog.Title>Ansichten</Dialog.Title>
@@ -122,7 +162,7 @@
     {#if loadError}<Ladefehler message={loadError} retry={load} />
     {:else if !loaded}<Laden form="liste" zeilen={3} karten={0} />
     {:else}
-      <ul class="m-0 grid list-none gap-1 p-0">
+      <ul id="view-list" tabindex="-1" class="m-0 grid list-none gap-1 p-0">
         <li class="flex items-center gap-1">
           {@render row('Alle Empfänger', '', total, unfiltered, () => choose({}))}
           <span class="w-10 shrink-0"></span>
@@ -132,37 +172,54 @@
             <div class="flex items-center gap-1">
               {@render row(view.name, view.shared ? 'für alle dieses Newsletters' : 'nur für mich', view.count, match?.id === view.id, () => choose(view.filter))}
               {#if view.can_change}
-                <Button variant="ghost" class="size-10 shrink-0 p-0" aria-label={`Ansicht „${view.name}“ bearbeiten`} aria-expanded={menu === view.id} onclick={() => toggleMenu(view)}><Ellipsis aria-hidden="true" size={18} /></Button>
+                <Button id={`view-menu-${view.id}`} variant="ghost" class="size-10 shrink-0 p-0" aria-label={`Ansicht „${view.name}“ bearbeiten`} aria-expanded={menu === view.id} onclick={() => toggleMenu(view)}><Ellipsis aria-hidden="true" size={18} /></Button>
               {:else}<span class="w-10 shrink-0"></span>{/if}
             </div>
             {#if menu === view.id}
-              <div class="mt-1 mb-2 ml-7 grid gap-2 rounded-lg border p-2">
+              <div data-view-box class="mt-1 mb-2 ml-7 grid gap-2 rounded-lg border p-2">
                 {#if step === 'rename'}
-                  <form class="grid gap-2" onsubmit={(e) => { e.preventDefault(); void change(`saved-views/${view.id}`, { name: renamed }); }}>
+                  <form class="grid gap-2" onsubmit={(e) => { e.preventDefault(); void change(`saved-views/${view.id}`, { name: renamed }, `view-menu-${view.id}`, 'view-rename'); }}>
                     <label class="text-sm font-medium" for="view-rename">Neuer Name</label>
-                    <Input id="view-rename" class="h-10" maxlength={80} autocomplete="off" bind:value={renamed} />
+                    <Input id="view-rename" class="h-10" maxlength={80} autocomplete="off" aria-invalid={error ? 'true' : undefined} aria-describedby={error ? 'view-error' : undefined} bind:value={renamed} />
+                    {#if error}<div id="view-error"><Meldung>{error}</Meldung></div>{/if}
                     <div class="flex flex-wrap justify-end gap-2">
-                      <Button type="button" variant="outline" onclick={() => (step = 'actions')}>Abbrechen</Button>
+                      <Button type="button" variant="outline" onclick={() => back(view)}>Abbrechen</Button>
                       <Button type="submit" disabled={busy || !renamed.trim()}>Umbenennen</Button>
                     </div>
                   </form>
                 {:else if step === 'delete'}
                   <p class="m-0 text-sm [overflow-wrap:anywhere]">Ansicht „{view.name}“ löschen?{view.shared ? ' Sie verschwindet für alle.' : ''} Die Empfänger bleiben, wie sie sind.</p>
+                  {#if error}<Meldung>{error}</Meldung>{/if}
                   <div class="flex flex-wrap justify-end gap-2">
-                    <Button type="button" variant="outline" onclick={() => (step = 'actions')}>Abbrechen</Button>
-                    <Button type="button" variant="destructive" disabled={busy} onclick={() => change(`saved-views/${view.id}/delete`, {})}>Löschen</Button>
+                    <Button id="view-cancel" type="button" variant="outline" onclick={() => back(view)}>Abbrechen</Button>
+                    <Button type="button" variant="destructive" disabled={busy} onclick={() => change(`saved-views/${view.id}/delete`, {}, 'view-list', 'view-cancel')}>Löschen</Button>
+                  </div>
+                {:else if step === 'overwrite'}
+                  <p class="m-0 text-sm [overflow-wrap:anywhere]">Ansicht „{view.name}“ mit den aktuellen Filtern überschreiben?{view.shared ? ' Sie ändert sich für alle.' : ''} Die bisherigen Filter dieser Ansicht werden ersetzt.</p>
+                  {#if error}<Meldung>{error}</Meldung>{/if}
+                  <div class="flex flex-wrap justify-end gap-2">
+                    <Button id="view-cancel" type="button" variant="outline" onclick={() => back(view)}>Abbrechen</Button>
+                    <Button type="button" variant="destructive" disabled={busy} onclick={() => overwrite(view)}>Überschreiben</Button>
                   </div>
                 {:else}
                   <Button variant="ghost" class="h-10 justify-start" onclick={() => startRename(view)}>Umbenennen</Button>
                   {#if view.mine}
-                    <Button variant="ghost" class="h-10 justify-start" disabled={busy} onclick={() => change(`saved-views/${view.id}`, { shared: !view.shared })}>{view.shared ? 'Nur noch für mich zeigen' : 'Für alle dieses Newsletters zeigen'}</Button>
+                    <Button variant="ghost" class="h-10 justify-start" disabled={busy} onclick={() => change(`saved-views/${view.id}`, { shared: !view.shared }, `view-menu-${view.id}`)}>{view.shared ? 'Nur noch für mich zeigen' : 'Für alle dieses Newsletters zeigen'}</Button>
                   {/if}
                   {#if !unfiltered && !fromDraft && viewKey(view.filter) !== now}
-                    <Button variant="ghost" class="h-auto min-h-10 justify-start whitespace-normal text-left" disabled={busy} onclick={() => change(`saved-views/${view.id}`, { filter: current })}>Mit den aktuellen Filtern überschreiben</Button>
+                    <Button variant="ghost" class="h-auto min-h-10 justify-start whitespace-normal text-left" disabled={busy} onclick={() => ask('overwrite')}>Mit den aktuellen Filtern überschreiben</Button>
                   {/if}
-                  <Button variant="ghost" class="h-10 justify-start text-destructive" onclick={() => (step = 'delete')}>Löschen</Button>
+                  <Button variant="ghost" class="h-10 justify-start text-destructive" onclick={() => ask('delete')}>Löschen</Button>
+                  {#if error}<Meldung>{error}</Meldung>{/if}
                 {/if}
               </div>
+            {/if}
+            {#if undo?.id === view.id}
+              <div class="mb-2 ml-7 flex flex-wrap items-center gap-2 text-sm">
+                <span role="status">Ansicht überschrieben.</span>
+                <Button type="button" variant="outline" disabled={busy} onclick={() => change(`saved-views/${view.id}`, { filter: undo?.filter }, `view-menu-${view.id}`)}>Rückgängig</Button>
+              </div>
+              {#if error && menu === null}<div class="mb-2 ml-7"><Meldung>{error}</Meldung></div>{/if}
             {/if}
           </li>
         {/each}
@@ -170,7 +227,7 @@
       {#if !views.length}
         <p class="m-0 rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">Noch keine Ansichten gespeichert.</p>
       {/if}
-      {#if error}<Meldung>{error}</Meldung>{/if}
+      {#if error && menu === null && !undo}<Meldung>{error}</Meldung>{/if}
       <div class="border-t pt-3">
         {#if fromDraft}
           <p class="m-0 text-sm text-muted-foreground">Die Auswahl aus einem Entwurf lässt sich nicht als Ansicht speichern.</p>
