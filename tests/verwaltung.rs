@@ -707,6 +707,11 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/senders/{id}/test", sender2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/senders/{id}/signature", sender2, "mailserver.verwalten", json!({"mail": ""}), OK),
         ("POST", "/admin/api/senders/assignment", 0, "mailserver.verwalten", json!({"sender": sender2}), OK),
+        // Saved views: a private one is made for real; another person's view does not exist for the caller.
+        ("GET", "/admin/api/saved-views", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/saved-views", 0, "kontakte.lesen", json!({"list": "recipients", "name": "Matrix", "filter": {"search": "a"}}), OK),
+        ("POST", "/admin/api/saved-views/{id}", 999_999, "kontakte.lesen", json!({"name": "Neu"}), StatusCode::NOT_FOUND),
+        ("POST", "/admin/api/saved-views/{id}/delete", 999_999, "kontakte.lesen", leer.clone(), StatusCode::NOT_FOUND),
     ];
 
     // Vollständigkeit: jede Route des Programms genau einmal eingeordnet, keine erfundene dabei.
@@ -782,6 +787,12 @@ async fn jede_route_genau_ein_recht() {
             .replace("{id}", &id.to_string())
             .replace("{version}", "999999")
             .replace("{key}", &format!("newsletter-{id}-{kind}"));
+        // The list of saved views says which list it is about.
+        let pfad = if (m, p) == ("GET", "/admin/api/saved-views") {
+            format!("{pfad}?list=recipients")
+        } else {
+            pfad
+        };
         let andere: Vec<&str> = RECHTE
             .iter()
             .map(|(r, _)| *r)
@@ -856,6 +867,35 @@ async fn jede_route_genau_ein_recht() {
             tests.contains(&format!("async fn {test}(")),
             "{route}: Test {test} fehlt"
         );
+    }
+}
+
+#[tokio::test]
+async fn saved_views_are_logged_only_when_shared() {
+    let e = env().await;
+    e.verwalter().await;
+    let (_, who) = e
+        .mit_rechten("Views", &["kontakte.lesen", "kunde.verwalten"])
+        .await;
+    for (shared, rows) in [(false, 0), (true, 1)] {
+        let body = json!({"list": "recipients", "name": format!("View {shared}"), "shared": shared, "filter": {"search": "a"}});
+        let since = letzte_zeile(&e).await;
+        let r = e.post(Some(&who), "/admin/api/saved-views", body).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let id = r.json()["id"].clone();
+        assert_eq!(zeilen_seit(&e, since).await.len(), rows, "create {shared}");
+        for (path, body) in [
+            (
+                format!("/admin/api/saved-views/{id}"),
+                json!({"filter": {"search": "b"}}),
+            ),
+            (format!("/admin/api/saved-views/{id}/delete"), json!({})),
+        ] {
+            let since = letzte_zeile(&e).await;
+            let r = e.post(Some(&who), &path, body).await;
+            assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+            assert_eq!(zeilen_seit(&e, since).await.len(), rows, "{path} {shared}");
+        }
     }
 }
 
@@ -1034,6 +1074,19 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    // Only shared views are logged; the matrix user has no right to share.
+    (
+        "/admin/api/saved-views",
+        "saved_views_are_logged_only_when_shared",
+    ),
+    (
+        "/admin/api/saved-views/{id}",
+        "saved_views_are_logged_only_when_shared",
+    ),
+    (
+        "/admin/api/saved-views/{id}/delete",
+        "saved_views_are_logged_only_when_shared",
+    ),
     (
         "/admin/api/campaigns/{id}/schedule",
         "scheduled_send_is_rescheduled_cancelled_and_sent_now",
