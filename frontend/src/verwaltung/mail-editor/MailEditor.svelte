@@ -119,11 +119,16 @@
   let selected = $state<number | null>(null);
   let settingsBox = $state<HTMLElement | null>(null);
   let stage = $state<HTMLElement | null>(null);
+  /** The settings stand first in the tools; on a computer that column scrolls on its own and goes back to its top. */
+  function showSettings() {
+    settingsBox?.parentElement?.scrollTo({ top: 0 });
+    settingsBox?.scrollIntoView({ block: 'nearest' });
+  }
   /** Chooses a block and brings its settings into view: beside the mail on a computer, above it on a phone. */
   async function pick(i: number) {
     selected = i;
     await tick();
-    settingsBox?.scrollIntoView({ block: 'nearest' });
+    showSettings();
   }
   let keys = $state<number[]>([]);
   let nextKey = 0;
@@ -237,7 +242,7 @@
     // The new block comes into view in the mail; its settings stand at the top of the tools.
     void tick().then(() => {
       stage?.querySelectorAll('[data-testid="mail-block"]')[at]?.scrollIntoView({ block: 'center' });
-      settingsBox?.scrollIntoView({ block: 'nearest' });
+      showSettings();
     });
   }
   function add(type: BlockType) {
