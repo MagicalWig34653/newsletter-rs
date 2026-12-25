@@ -2637,7 +2637,7 @@ async fn pass(
                 .bind(millis(now))
             }
             Err(SendError::Temporary(e)) if attempt < s.max_attempts => {
-                tracing::warn!("Versand an Kontakt {kid}, Versuch {attempt}: {e}");
+                tracing::warn!("Send to contact {kid}, attempt {attempt}: {e}");
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
                 sqlx::query(
                     "UPDATE deliveries SET status = 'pending', locked_at = NULL, next_attempt_at = ?, \
@@ -2649,7 +2649,7 @@ async fn pass(
             Err(SendError::Wartet(e)) => {
                 // Wartet auf eine Freigabe oder ein Passwort: kein Fehlversuch, kein Ende im Fehler. Die übrigen
                 // offenen Sendungen des Newsletters warten mit, damit nicht jede einzeln an die Sperre läuft.
-                tracing::warn!("Versand an Kontakt {kid} wartet: {e}");
+                tracing::warn!("Send to contact {kid} waits: {e}");
                 let bis = millis(now + wartepause());
                 let grund = short(&format!("{WARTET_VORSATZ}{e}"));
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
@@ -2697,7 +2697,7 @@ async fn pass(
                 .bind(short(&e))
             }
             Err(e) => {
-                tracing::warn!("Versand an Kontakt {kid} endgültig fehlgeschlagen: {e}");
+                tracing::warn!("Send to contact {kid} failed for good: {e}");
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
                 sqlx::query(
                     "UPDATE deliveries SET status = 'failed', locked_at = NULL, last_error = ? WHERE id = ?",
@@ -2754,7 +2754,7 @@ async fn pass(
                 .map_or(crate::customer::DEFAULT_COLOR, |k| k.color());
             let mail = report_mail(&ms.absender_name, accent, &s.public_url, to, &c, &bericht);
             if let Err(e) = mailer.send(&ms, mail).await {
-                tracing::warn!("Rückmeldung zu Newsletter {cid} an {to}: {e}");
+                tracing::warn!("Report of campaign {cid} to {to}: {e}");
             }
         }
     }
@@ -2776,7 +2776,7 @@ pub fn spawn(
         loop {
             let jetzt = Utc::now();
             if let Err(e) = run_once(&store, mailer.as_ref(), &s, jetzt).await {
-                tracing::error!("Versand: {e}");
+                tracing::error!("Send loop: {e}");
             }
             if jetzt - aufgeraeumt >= chrono::Duration::hours(1) {
                 aufgeraeumt = jetzt;
@@ -2791,10 +2791,10 @@ pub fn spawn(
                 protokoll_bereinigt = jetzt;
                 match crate::audit::purge(store.pool(), jetzt).await {
                     Ok(n) if n > 0 => {
-                        tracing::info!("Protokoll: {n} Einträge älter als zwei Jahre gelöscht")
+                        tracing::info!("Audit log: deleted {n} entries older than two years")
                     }
                     Ok(_) => {}
-                    Err(e) => tracing::error!("Protokoll aufräumen: {e}"),
+                    Err(e) => tracing::error!("Clean up audit log: {e}"),
                 }
             }
             tokio::time::sleep(poll).await;

@@ -408,6 +408,98 @@ for (const name of ['signup', 'assign']) {
   await p.locator('section').first().waitFor();
   await images(name, name === 'signup' ? 'Anmeldeseite, Bestätigung und Website in einer Kategorie.' : 'Zuweisen an einen anderen Newsletter.');
 }
+// ---------------------------------------------------------------- Domains & Website (card 5F17216F)
+const menuEntry = () => p.getByRole('link', { name: 'Domains & Website', exact: true });
+const addressCard = () => p.getByRole('region', { name: 'Adresse in E-Mails' });
+const websiteCard = () => p.getByRole('region', { name: 'Anmeldung über die eigene Website' });
+const way = (name) => addressCard().getByRole('radio', { name });
+const noOldControls = async () => {
+  for (const name of ['Adresse in E-Mails ändern', 'Anbindung entfernen', 'Schlüsseldatei erzeugen', 'Prüfen und speichern', 'Übernehmen']) {
+    assert.equal(await button(name).count(), 0, `old place still has „${name}“`);
+  }
+  assert.equal(await p.getByRole('radio').count(), 0, 'old place still has the choice of the address');
+};
+
+await p.setViewportSize(DESKTOP);
+await p.goto(`${BASE}/admin/settings/signup`);
+await h1('Einstellungen');
+const moved = p.locator('#website');
+await moved.getByRole('link', { name: 'Domains & Website' }).waitFor();
+await noOldControls();
+await images('old-place', 'In „Einstellungen“ → „Anmeldung“ steht nur noch der Satz mit dem Link, keine zweite Bedienung.', p, moved);
+await moved.getByRole('link', { name: 'Domains & Website' }).click();
+await h1('Domains & Website');
+await way(/^Adresse des Newsletter-Systems/).waitFor();
+assert.equal(await menuEntry().getAttribute('aria-current'), 'page', 'menu entry not marked');
+await websiteCard().getByText('Noch kein Schlüssel eingerichtet.').waitFor();
+await images('domains', 'Ein Menüpunkt „Domains & Website“: oben die Adresse in E-Mails, darunter die Anbindung der Website.');
+await way(/^Eigene Domain \(DNS\)/).check();
+await addressCard().getByLabel('Eigene Domain', { exact: true }).fill('192.0.2.1');
+await addressCard().getByRole('button', { name: 'Prüfen und speichern' }).click();
+await addressCard().locator('#link-host-fehler').waitFor();
+await images('domains-error', 'Eine nicht passende Domain: Die Meldung steht am Feld, nichts wird gespeichert.', p, addressCard().locator('#link-host-fehler'));
+await way(/^Über Ihre Website/).check();
+await Promise.all([p.waitForEvent('download'), button('Schlüsseldatei erzeugen').click()]);
+await websiteCard().getByText('Ein Schlüssel ist eingerichtet.').waitFor();
+await images('domains-website-way', 'Weg „Über Ihre Website“ mit erzeugtem Schlüssel; die Karte darunter nennt ihn.');
+await websiteCard().getByRole('button', { name: 'Anbindung entfernen' }).click();
+await p.getByTestId('confirm').getByRole('button', { name: 'Anbindung entfernen' }).click();
+await websiteCard().getByText('Noch kein Schlüssel eingerichtet.').waitFor();
+// The search of the settings still finds both, on the page with the link.
+await p.goto(`${BASE}/admin/settings`);
+await p.getByLabel('Einstellung suchen').fill('Adresse in E-Mails');
+await p.getByRole('list', { name: 'Gefundene Einstellungen' }).getByRole('link', { name: /Adresse in E-Mails/ }).click();
+await p.locator('#website').getByRole('link', { name: 'Domains & Website' }).waitFor();
+
+// While loading and after a failure.
+const linkApi = (url) => url.pathname === '/admin/api/link-address/manage';
+let open;
+const hold = new Promise((ok) => { open = ok; });
+await p.route(linkApi, async (route) => { await hold; await route.continue(); });
+await p.goto(`${BASE}/admin/domains-and-website`);
+await p.locator('main [data-form="formular"]').first().waitFor();
+// Placeholder values are never readable: the example address only sits under the bar.
+assert.equal(await p.locator('main').getByText('beispielpraxis').evaluateAll((all) => all.filter((e) => !e.closest('.laden-wert')).length), 0,
+  'the example address is readable while loading');
+await images('domains-loading', '„Domains & Website“ während des Ladens: nur Balken, wo Werte kommen.');
+open();
+await way(/^Adresse des Newsletter-Systems/).waitFor();
+await p.unroute(linkApi);
+await p.route(linkApi, (route) => route.fulfill({ status: 409, json: { fehler: 'Domains und Website ließen sich nicht laden.' } }));
+await p.reload();
+await button('Erneut versuchen').waitFor();
+await images('domains-failure', 'Lässt sich die Seite nicht laden, steht das da, mit „Erneut versuchen“.');
+await p.unroute(linkApi);
+
+// Menu entry and cards only with the right: without `kunde.verwalten` there is neither, only a sentence.
+const sessionApi = (url) => url.pathname === '/admin/api/session';
+const withRights = async (change) => {
+  await p.unrouteAll({ behavior: 'ignoreErrors' });
+  await p.route(sessionApi, async (route) => {
+    const response = await route.fetch();
+    const session = await response.json();
+    session.rechte = change(session.rechte);
+    session.superadmin = false;
+    await route.fulfill({ response, json: session });
+  });
+};
+await withRights((rights) => rights.filter((r) => !['kunde.verwalten', 'superadmin'].includes(r)));
+await p.goto(`${BASE}/admin/domains-and-website`);
+await p.getByText('Für diese Seite fehlt Ihnen die Berechtigung.', { exact: false }).waitFor();
+assert.equal(await menuEntry().count(), 0, 'menu entry without the right (mail servers alone have no card yet)');
+assert.equal(await addressCard().count(), 0);
+await images('domains-no-right', 'Ohne das Recht: kein Menüpunkt und keine Karten, nur der Hinweis.');
+await p.goto(`${BASE}/admin/settings/signup`);
+await p.locator('#website').getByText('wer den Newsletter verwaltet', { exact: false }).waitFor();
+assert.equal(await p.locator('#website').getByRole('link').count(), 0, 'link to a page the person may not open');
+await images('old-place-no-right', 'Ohne das Recht: der Satz ohne Link.', p, p.locator('#website'));
+// The right to manage the newsletter is enough, also without the right to see the settings.
+await withRights(() => ['kunde.verwalten']);
+await p.goto(`${BASE}/admin/domains-and-website`);
+await way(/^Adresse des Newsletter-Systems/).waitFor();
+await menuEntry().waitFor();
+await p.unrouteAll({ behavior: 'ignoreErrors' });
+
 // ---------------------------------------------------------------- A refused value, loading, failure, without the right
 await p.goto(`${BASE}/admin/settings/branding`);
 await color.fill('blau');

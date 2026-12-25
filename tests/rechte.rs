@@ -2049,6 +2049,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("kunde.verwalten"),
     ),
     (
+        "link_address_set",
+        "assistent.versenden",
+        Some("kunde.verwalten"),
+    ),
+    (
         "mail_servers",
         "assistent.lesen",
         Some("mailserver.verwalten"),

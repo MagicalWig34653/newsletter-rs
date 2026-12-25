@@ -74,7 +74,7 @@ pub(super) async fn open(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let marked = text_edit::annotate(&html);
     let token = match vorschau_merken(&a.o.store, s.benutzer.id, &marked, (a.o.clock)()).await {
         Ok(t) => t,
-        Err(e) => return super::failure("Text ändern vorbereiten", e),
+        Err(e) => return super::failure("Prepare text change", e),
     };
     let places = text_edit::read(&html);
     ok(json!({

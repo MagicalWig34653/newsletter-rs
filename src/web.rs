@@ -107,7 +107,7 @@ impl Outbox {
                         Err(e) => Some(e.to_string()),
                     };
                     if let Some(e) = failed {
-                        tracing::error!("{what} senden: {e}");
+                        tracing::error!("send {what}: {e}");
                         if let Some(later) = later {
                             later.queue(&e).await;
                         }
@@ -121,7 +121,7 @@ impl Outbox {
 
     pub(crate) fn send(&self, what: &'static str, ms: Mailserver, mail: mailer::Mail) {
         if self.0.try_send((what, ms, mail, None)).is_err() {
-            tracing::error!("{what}: Warteschlange voll, Mail verworfen");
+            tracing::error!("{what}: queue full, mail dropped");
         }
     }
 
@@ -234,7 +234,7 @@ impl App {
                 None
             }
             Err(e) => {
-                tracing::error!("{was}: Mailserver lesen: {e}");
+                tracing::error!("{was}: Read mail server: {e}");
                 None
             }
         }
@@ -829,7 +829,7 @@ async fn newsletter_spa(State(a): St, uri: axum::http::Uri, Path(nl): Path<Strin
     match oeffentlich(&a, crate::mailserver::MANDANT, &nl).await {
         Ok(true) => first_signup_spa(State(a), uri).await,
         Ok(false) => not_found(uri).await,
-        Err(e) => failure("Newsletter lesen", e),
+        Err(e) => failure("Read newsletter", e),
     }
 }
 
@@ -848,7 +848,7 @@ async fn kunden_newsletter_spa(
     match oeffentlich(a, m.id, &nl).await {
         Ok(true) => customer_signup_spa(state, uri, host, Path(kennung)).await,
         Ok(false) => not_found(uri).await,
-        Err(e) => failure("Newsletter lesen", e),
+        Err(e) => failure("Read newsletter", e),
     }
 }
 
@@ -999,7 +999,7 @@ async fn settings(
     };
     let liste = match a.o.store.fuer(m.id).newsletter_liste().await {
         Ok(l) => l,
-        Err(e) => return failure("Newsletter lesen", e),
+        Err(e) => return failure("Read newsletter", e),
     };
     let offen: Vec<&Newsletter> = liste.iter().filter(|n| n.oeffentlich == 1).collect();
     let seite = offen.iter().find(|n| n.kennung == q.newsletter);
@@ -1594,7 +1594,7 @@ async fn wahl(
             .fuer(kunde.id)
             .newsletter_liste()
             .await
-            .map_err(|e| failure("Newsletter lesen", e))?;
+            .map_err(|e| failure("Read newsletter", e))?;
     let offen: Vec<&Newsletter> = liste.iter().filter(|n| n.oeffentlich == 1).collect();
     let ablehnen = |text: &str| {
         Err(api(
@@ -1722,7 +1722,7 @@ async fn store_signup(
             st.record_entry(&entry).await;
             danke(sofort, page)
         }
-        Err(e) => failure("Anmeldung speichern", e),
+        Err(e) => failure("Save signup", e),
     }
 }
 
@@ -1746,7 +1746,7 @@ async fn signup_and_mail(
     // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mails gehen im Hintergrund raus,
     // immer an die gespeicherte Adresse des Kontakts.
     if !tokens.is_empty()
-        && let Some(ms) = a.standard_mailserver("Bestätigungs-Mail", kunde.id).await
+        && let Some(ms) = a.standard_mailserver("Confirmation mail", kunde.id).await
     {
         for (id, token) in tokens {
             let Some((n, _)) = wahl.iter().find(|(n, _)| n.id == id) else {
@@ -1823,13 +1823,13 @@ async fn website_tor(
     // Jeder Kunde hat seinen eigenen Schlüssel: wessen Schlüssel zur Signatur passt, dem gehört die Anmeldung.
     let kunden = match customer::list_all(&a.o.store).await {
         Ok(l) => l,
-        Err(e) => return Err(failure("Website-Schlüssel lesen", e)),
+        Err(e) => return Err(failure("Read website key", e)),
     };
     let lesen = |wert: &Option<String>| {
         let wert = wert.as_deref()?;
         a.o.schluessel
             .decrypt(wert)
-            .map_err(|e| tracing::error!("Website-Zugang nicht lesbar: {e}"))
+            .map_err(|e| tracing::error!("Website access not readable: {e}"))
             .ok()
     };
     let zugaenge: Vec<(Customer, String)> = kunden
@@ -1847,7 +1847,7 @@ async fn website_tor(
         .into_iter()
         .find(|(_, k)| crate::website::verify(k, time, signature, body, now.timestamp()))
     else {
-        tracing::warn!("Website-Anmeldung mit ungültiger Signatur abgewiesen");
+        tracing::warn!("Website signup with an invalid signature rejected");
         return Err(api(StatusCode::UNAUTHORIZED, json!({"fehler": "signatur"})));
     };
     let z = crate::website::Access {
@@ -2044,7 +2044,7 @@ async fn website_signup(
     };
     let liste = match a.o.store.fuer(kunde.id).newsletter_liste().await {
         Ok(l) => l,
-        Err(e) => return failure("Newsletter lesen", e),
+        Err(e) => return failure("Read newsletter", e),
     };
     let Some(newsletter) = liste.into_iter().find(|n| {
         if b.newsletter.is_empty() {
@@ -2152,7 +2152,7 @@ async fn website_preregister(
         Ok(_) | Err(StoreError::NotFound) => {
             return api(StatusCode::NOT_FOUND, json!({"fehler": "tag"}));
         }
-        Err(e) => return failure("Tag lesen", e),
+        Err(e) => return failure("Read tag", e),
     };
     let v = crate::tags::Vormerkung {
         email,
@@ -2180,7 +2180,7 @@ async fn website_preregister(
             st.record_entry(&entry).await;
             danke(immediate, None)
         }
-        Err(error) => failure("Vormerkung speichern", error),
+        Err(error) => failure("Save tag pre-selection", error),
     }
 }
 
@@ -2690,16 +2690,16 @@ async fn unsubscribe_link(
         .await
     {
         Ok(c) => {
-            if let Some(ms) = a.standard_mailserver("Abmelde-Link", kunde.id).await {
+            if let Some(ms) = a.standard_mailserver("Unsubscribe link", kunde.id).await {
                 let st = a.o.store.fuer(kunde.id);
                 let liste = match st.newsletter_liste().await {
                     Ok(l) => l,
-                    Err(e) => return failure("Abmelde-Link", e),
+                    Err(e) => return failure("Unsubscribe link", e),
                 };
                 let abos = if liste.len() > 1 {
                     match st.abmelde_links(c.id).await {
                         Ok(a) => a,
-                        Err(e) => return failure("Abmelde-Link", e),
+                        Err(e) => return failure("Unsubscribe link", e),
                     }
                 } else {
                     vec![]
@@ -2720,10 +2720,10 @@ async fn unsubscribe_link(
                 )
                 .await;
                 // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.
-                a.outbox.send("Abmelde-Link", ms, mail);
+                a.outbox.send("Unsubscribe link", ms, mail);
             }
         }
-        Err(StoreError::Db(e)) => return failure("Abmelde-Link", e),
+        Err(StoreError::Db(e)) => return failure("Unsubscribe link", e),
         Err(_) => {}
     }
     sent()
@@ -2811,7 +2811,7 @@ async fn check_confirm(
             StatusCode::OK,
             json!({"ok": true, "newsletter": n.map(|n| n.name)}),
         ),
-        Err(e) => failure("Newsletter lesen", e),
+        Err(e) => failure("Read newsletter", e),
     }
 }
 
@@ -2863,7 +2863,7 @@ async fn confirmed_page(
             a.o.store
                 .newsletter(id)
                 .await
-                .map_err(|e| failure("Newsletter lesen", e))?,
+                .map_err(|e| failure("Read newsletter", e))?,
         ),
         None => None,
     };
@@ -2891,7 +2891,7 @@ async fn welcome(
     let nl = match id {
         Some(id) => match a.o.store.newsletter(id).await {
             Ok(n) => Some(n),
-            Err(e) => return Err(failure("Newsletter lesen", e)),
+            Err(e) => return Err(failure("Read newsletter", e)),
         },
         None => None,
     };
@@ -2911,7 +2911,7 @@ async fn welcome(
             .and_then(|l| l.into_iter().next()),
     };
     if let Some(n) = wahl
-        && let Some(ms) = a.standard_mailserver("Willkommens-Mail", kunde.id).await
+        && let Some(ms) = a.standard_mailserver("Welcome mail", kunde.id).await
     {
         let ms = n.absender(&ms);
         let Some(mail) = crate::signup_mails::newsletter_welcome(
@@ -2935,8 +2935,8 @@ async fn welcome(
         {
             Ok(Ok(())) => {}
             // Die Anmeldung gilt trotzdem; die Willkommens-Mail ist nur ein Gruß.
-            Ok(Err(e)) => tracing::error!("Willkommens-Mail senden: {e}"),
-            Err(e) => tracing::error!("Willkommens-Mail senden: {e}"),
+            Ok(Err(e)) => tracing::error!("Send welcome mail: {e}"),
+            Err(e) => tracing::error!("Send welcome mail: {e}"),
         }
     }
     Ok((liste.map(str::to_string), thema))
@@ -2996,7 +2996,7 @@ async fn website_link(
         Ok(e) => api(StatusCode::OK, json!({"result": e})),
         Err(StoreError::NotFound) => invalid(StatusCode::NOT_FOUND),
         Err(StoreError::Expired) => api(StatusCode::GONE, json!({"result": "expired"})),
-        Err(e) => failure("Link der Website", e),
+        Err(e) => failure("Website link", e),
     };
     if !matches!(
         b.action.as_str(),
@@ -3011,10 +3011,10 @@ async fn website_link(
     let ours = match crate::link_address::token_customer(&a.o.store, &b.token).await {
         Ok(Some(m)) => match crate::link_address::same_link_group(&a.o.store, m, kunde.id).await {
             Ok(v) => v,
-            Err(e) => return failure("Link zuordnen", e),
+            Err(e) => return failure("Assign link", e),
         },
         Ok(None) => false,
-        Err(e) => return failure("Link zuordnen", e),
+        Err(e) => return failure("Assign link", e),
     };
     if !ours {
         return invalid(StatusCode::NOT_FOUND);
@@ -3071,7 +3071,7 @@ async fn check_unsubscribe(State(a): St, Query(q): Query<TokenParam>) -> Respons
             StatusCode::OK,
             json!({"ok": true, "newsletter": n.map(|n| n.name)}),
         ),
-        Err(e) => failure("Newsletter lesen", e),
+        Err(e) => failure("Read newsletter", e),
     }
 }
 
@@ -3088,7 +3088,7 @@ async fn unsubscribe(State(a): St, body: Bytes) -> Response {
     let n = match r.newsletter {
         Some(id) => match a.o.store.newsletter(id).await {
             Ok(n) => Some(n),
-            Err(e) => return failure("Newsletter lesen", e),
+            Err(e) => return failure("Read newsletter", e),
         },
         None => None,
     };
@@ -3212,7 +3212,7 @@ async fn one_click(
                 ),
                 Ok(None) => "Sie erhalten ab jetzt keinen Newsletter mehr von uns.".into(),
                 Err(e) => {
-                    tracing::error!("Ein-Klick-Abmeldung: Newsletter lesen: {e}");
+                    tracing::error!("One-click unsubscribe: read newsletter: {e}");
                     "Sie sind abgemeldet.".into()
                 }
             };
@@ -3240,7 +3240,7 @@ async fn one_click(
             )
         }
         Err(e @ (StoreError::Db(_) | StoreError::State(_) | StoreError::Forbidden(_))) => {
-            tracing::error!("Ein-Klick-Abmeldung: {e}");
+            tracing::error!("One-click unsubscribe: {e}");
             page(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Das hat leider nicht geklappt",
@@ -3259,7 +3259,7 @@ pub(crate) async fn sender_name(store: &Store, mandant: u64) -> String {
             _ => String::new(),
         },
         Err(e) => {
-            tracing::error!("Absender lesen: {e}");
+            tracing::error!("Read sender: {e}");
             String::new()
         }
     }
