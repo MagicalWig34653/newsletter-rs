@@ -1,5 +1,5 @@
-//! Kunden (Mandanten, Konzept Mandanten Stufe 2): anlegen, umbenennen, eigene Angaben (Farbe, Texte,
-//! Rückmeldung, Website-Anbindung) und der Wechsel des Schlüssels, mit dem Geheimnisse in der Datenbank liegen.
+//! Customers (concept customers, stage 2): create, rename, their own settings (color, texts, feedback,
+//! website connection) and the rotation of the key that protects the secrets in the database.
 
 use crate::benutzer::protokollieren;
 use crate::config::{MAX_TEXT, Texts};
@@ -8,28 +8,28 @@ use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 
-/// Akzentfarbe, wenn beim Kunden nichts eingetragen ist.
-pub const STANDARD_FARBE: &str = "#0054a3";
+/// Accent color when the customer has none set.
+pub const DEFAULT_COLOR: &str = "#0054a3";
 
 #[derive(Debug, Clone, Default, sqlx::FromRow)]
-pub struct Mandant {
+pub struct Customer {
     pub id: u64,
     pub name: String,
-    /// Teil der Adressen (`/c/<kennung>/…`); beim ersten Kunden leer. Bleibt beim Umbenennen gleich, damit
-    /// Links in verschickten Mails weiter gelten.
+    /// Part of the addresses (`/c/<kennung>/…`); empty for the first customer. Stays the same on renaming so that
+    /// links in sent mails keep working.
     pub kennung: Option<String>,
     pub akzentfarbe: Option<String>,
     pub thema: Option<String>,
-    /// Links unter den öffentlichen Seiten; ohne Eintrag steht dort keiner.
+    /// Links below the public pages; without an entry there is none.
     pub datenschutz_url: Option<String>,
     pub impressum_url: Option<String>,
-    /// Adressen für die Rückmeldung nach einem Versand, durch Komma getrennt.
+    /// Addresses for the feedback after a send, comma-separated.
     pub rueckmeldung_an: Option<String>,
-    /// Adressen, an die der Assistent Test-Mails schickt, durch Komma getrennt.
+    /// Addresses the assistant sends test mails to, comma-separated.
     pub pruefadressen: Option<String>,
-    /// Verschlüsselt (`v1:…`).
+    /// Encrypted (`v1:…`).
     pub website_schluessel: Option<String>,
-    /// Verschlüsselt (`v1:…`).
+    /// Encrypted (`v1:…`).
     pub turnstile_secret: Option<String>,
     /// Way of the address in mails: `system`, `subdomain` (see [`crate::link_address`]).
     pub link_mode: String,
@@ -61,7 +61,7 @@ pub struct Mandant {
     pub archived_by: Option<String>,
 }
 
-macro_rules! select_mandant {
+macro_rules! select_customer {
     ($rest:literal) => {
         concat!(
             "SELECT id, name, kennung, akzentfarbe, thema, rueckmeldung_an, ",
@@ -74,8 +74,8 @@ macro_rules! select_mandant {
     };
 }
 
-/// Kommagetrennte Adressen als Liste.
-pub fn adressen(s: &str) -> Vec<String> {
+/// Comma-separated addresses as a list.
+pub fn split_addresses(s: &str) -> Vec<String> {
     s.split(',')
         .map(str::trim)
         .filter(|a| !a.is_empty())
@@ -83,22 +83,22 @@ pub fn adressen(s: &str) -> Vec<String> {
         .collect()
 }
 
-impl Mandant {
+impl Customer {
     /// Where the public pages of this customer live: the one place every reader link is built from. The checked
     /// customer address if there is one, otherwise the system address (`/c/<kennung>` for further customers).
-    pub fn basis(&self, public_url: &str) -> String {
+    pub fn base_url(&self, public_url: &str) -> String {
         if let Some(url) = &self.link_url {
             return url.clone();
         }
-        self.system_basis(public_url)
+        self.system_base_url(public_url)
     }
 
     /// Base of a confirmation link: the form's own address (`https://host` or a website page) if it has one,
-    /// otherwise [`Mandant::basis`].
-    pub fn confirm_basis(&self, public_url: &str, form_base: Option<&str>) -> String {
+    /// otherwise [`Customer::base_url`].
+    pub fn confirm_base_url(&self, public_url: &str, form_base: Option<&str>) -> String {
         match form_base {
             Some(b) => b.to_string(),
-            None => self.basis(public_url),
+            None => self.base_url(public_url),
         }
     }
 
@@ -106,15 +106,15 @@ impl Mandant {
     /// links of mails, so its signup page stays on the system address.
     pub fn signup_url(&self, public_url: &str) -> String {
         let base = if self.link_mode == "website" {
-            self.system_basis(public_url)
+            self.system_base_url(public_url)
         } else {
-            self.basis(public_url)
+            self.base_url(public_url)
         };
         format!("{}/subscribe", base.trim_end_matches('/'))
     }
 
     /// The public pages on the system address; they stay valid for links in older mails.
-    pub fn system_basis(&self, public_url: &str) -> String {
+    pub fn system_base_url(&self, public_url: &str) -> String {
         match &self.kennung {
             Some(k) => format!("{public_url}/c/{k}"),
             None => public_url.to_string(),
@@ -122,13 +122,13 @@ impl Mandant {
     }
 
     /// The customer's own topic, if any.
-    pub fn texte(&self) -> Texts {
+    pub fn texts(&self) -> Texts {
         Texts {
             topic: self.thema.clone().unwrap_or_default(),
         }
     }
 
-    /// Akzentfarbe: eigene Angabe, sonst die Standardfarbe.
+    /// The customer's own color, otherwise the default color.
     pub fn contact(&self) -> Contact {
         Contact {
             name: self.contact_name.clone(),
@@ -140,28 +140,28 @@ impl Mandant {
         }
     }
 
-    pub fn farbe(&self) -> &str {
-        self.akzentfarbe.as_deref().unwrap_or(STANDARD_FARBE)
+    pub fn color(&self) -> &str {
+        self.akzentfarbe.as_deref().unwrap_or(DEFAULT_COLOR)
     }
 
-    pub fn rueckmeldung(&self) -> Vec<String> {
+    pub fn feedback_addresses(&self) -> Vec<String> {
         self.rueckmeldung_an
             .as_deref()
-            .map(adressen)
+            .map(split_addresses)
             .unwrap_or_default()
     }
 
-    pub fn pruefadressen(&self) -> Vec<String> {
+    pub fn test_addresses(&self) -> Vec<String> {
         self.pruefadressen
             .as_deref()
-            .map(adressen)
+            .map(split_addresses)
             .unwrap_or_default()
     }
 }
 
-/// Änderung der Angaben eines Kunden. `None`: bleibt; leer: zurück zur Vorgabe bzw. entfernen.
+/// Change of a customer's settings. `None`: unchanged; empty: back to the default or removed.
 #[derive(Debug, Default, Clone, serde::Deserialize)]
-pub struct Angaben {
+pub struct CustomerSettings {
     pub akzentfarbe: Option<String>,
     pub thema: Option<String>,
     pub datenschutz_url: Option<String>,
@@ -169,7 +169,7 @@ pub struct Angaben {
     pub rueckmeldung_an: Option<String>,
     pub pruefadressen: Option<String>,
     pub website_schluessel: Option<String>,
-    /// Gehört zum Anmeldeformular (Standard-Newsletter), nicht zum Kunden.
+    /// Belongs to the signup form (default newsletter), not to the customer.
     pub bestaetigungsmail: Option<bool>,
     pub signup_page: Option<bool>,
     pub contact_name: Option<String>,
@@ -216,14 +216,14 @@ impl Contact {
 }
 
 /// Checks and trims the contact fields; the message starts with the field's label.
-fn check_contact(a: &mut Angaben) -> Result<(), String> {
+fn check_contact(a: &mut CustomerSettings) -> Result<(), String> {
     for (field, label, max) in [
         (&mut a.contact_name, "Name oder Einrichtung", 200),
         (&mut a.contact_street, "Straße und Hausnummer", 200),
         (&mut a.contact_city, "PLZ und Ort", 200),
         (&mut a.contact_phone, "Telefon", 40),
         (&mut a.contact_email, "E-Mail", 254),
-        (&mut a.contact_website, "Website", MAX_ADRESSE),
+        (&mut a.contact_website, "Website", MAX_URL_LEN),
     ] {
         let Some(v) = field else { continue };
         *v = v.trim().to_string();
@@ -248,7 +248,7 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
     }
     if let Some(v) = &a.contact_website
         && !v.is_empty()
-        && !webadresse(v)
+        && !is_web_url(v)
     {
         return Err("Website: bitte die ganze Adresse mit https:// am Anfang.".into());
     }
@@ -298,24 +298,24 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
     Ok(())
 }
 
-/// Länge der Spalten `datenschutz_url` und `impressum_url`.
-const MAX_ADRESSE: usize = 500;
+/// Length of the columns `datenschutz_url` and `impressum_url`.
+const MAX_URL_LEN: usize = 500;
 
-/// Nur ganze Web-Adressen: was hier steht, wird öffentlich verlinkt (kein `javascript:`, kein relativer Pfad).
-pub(crate) fn webadresse(s: &str) -> bool {
-    let klein = s.to_ascii_lowercase();
-    (klein.starts_with("https://") || klein.starts_with("http://"))
-        && s.chars().count() <= MAX_ADRESSE
+/// Full web addresses only: what is stored here is linked publicly (no `javascript:`, no relative path).
+pub(crate) fn is_web_url(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://"))
+        && s.chars().count() <= MAX_URL_LEN
         && !s.chars().any(|c| c.is_whitespace() || c.is_control())
         && url::Url::parse(s).is_ok_and(|u| u.host_str().is_some())
 }
 
-impl Angaben {
-    /// Prüft und glättet die Eingaben; Fehlertext in Alltagssprache.
-    pub fn pruefen(mut self) -> Result<Angaben, String> {
+impl CustomerSettings {
+    /// Checks and tidies the input; error text in everyday language.
+    pub fn validate(mut self) -> Result<CustomerSettings, String> {
         check_contact(&mut self)?;
-        for (feld, name, max) in [(&mut self.thema, "Thema", MAX_TEXT)] {
-            let Some(v) = feld else { continue };
+        for (field, name, max) in [(&mut self.thema, "Thema", MAX_TEXT)] {
+            let Some(v) = field else { continue };
             *v = v.trim().to_string();
             if v.chars().count() > max || v.chars().any(char::is_control) {
                 return Err(format!(
@@ -325,48 +325,48 @@ impl Angaben {
         }
         if let Some(f) = &mut self.akzentfarbe {
             *f = f.trim().to_ascii_lowercase();
-            let gut = f.is_empty()
+            let valid = f.is_empty()
                 || (f.len() == 7
                     && f.starts_with('#')
                     && f[1..].chars().all(|c| c.is_ascii_hexdigit()));
-            if !gut {
+            if !valid {
                 return Err("Akzentfarbe: bitte in der Form #0054a3.".into());
             }
         }
-        for (feld, name) in [
+        for (field, name) in [
             (&mut self.datenschutz_url, "Datenschutz"),
             (&mut self.impressum_url, "Impressum"),
         ] {
-            let Some(v) = feld else { continue };
+            let Some(v) = field else { continue };
             *v = v.trim().to_string();
-            if !v.is_empty() && !webadresse(v) {
+            if !v.is_empty() && !is_web_url(v) {
                 return Err(format!(
-                    "{name}: bitte die ganze Adresse mit https:// am Anfang, ohne Leerzeichen (höchstens {MAX_ADRESSE} Zeichen)."
+                    "{name}: bitte die ganze Adresse mit https:// am Anfang, ohne Leerzeichen (höchstens {MAX_URL_LEN} Zeichen)."
                 ));
             }
         }
-        for feld in [&mut self.rueckmeldung_an, &mut self.pruefadressen] {
-            let Some(v) = feld else { continue };
-            let mut gut = Vec::new();
-            for a in adressen(v) {
-                gut.push(
+        for field in [&mut self.rueckmeldung_an, &mut self.pruefadressen] {
+            let Some(v) = field else { continue };
+            let mut valid = Vec::new();
+            for a in split_addresses(v) {
+                valid.push(
                     crate::web::normalize_email(&a)
                         .ok_or_else(|| format!("Keine gültige E-Mail-Adresse: {a}"))?,
                 );
             }
-            if gut.len() > 10 {
+            if valid.len() > 10 {
                 return Err("Höchstens zehn Adressen.".into());
             }
-            *v = gut.join(", ");
+            *v = valid.join(", ");
         }
         Ok(self)
     }
 }
 
 impl Store {
-    /// Der Kunde dieses Zugriffs.
-    pub async fn kunde(&self) -> Result<Mandant, StoreError> {
-        sqlx::query_as(select_mandant!("WHERE id = ?"))
+    /// The customer of this store handle.
+    pub async fn customer(&self) -> Result<Customer, StoreError> {
+        sqlx::query_as(select_customer!("WHERE id = ?"))
             .bind(self.mandant())
             .fetch_optional(self.pool())
             .await?
@@ -374,29 +374,29 @@ impl Store {
     }
 }
 
-/// Alle Kunden, der erste zuerst.
-pub async fn liste(st: &Store) -> Result<Vec<Mandant>, StoreError> {
-    Ok(sqlx::query_as(select_mandant!("ORDER BY id"))
+/// All customers, the first one first.
+pub async fn list_all(st: &Store) -> Result<Vec<Customer>, StoreError> {
+    Ok(sqlx::query_as(select_customer!("ORDER BY id"))
         .fetch_all(st.pool())
         .await?)
 }
 
 /// The customers that are not deactivated: everything a person can choose.
-pub async fn active(st: &Store) -> Result<Vec<Mandant>, StoreError> {
-    let mut customers = liste(st).await?;
+pub async fn active(st: &Store) -> Result<Vec<Customer>, StoreError> {
+    let mut customers = list_all(st).await?;
     customers.retain(|m| m.archived_at.is_none());
     Ok(customers)
 }
 
-pub async fn je_kennung(st: &Store, kennung: &str) -> Result<Mandant, StoreError> {
-    let current: Option<Mandant> = sqlx::query_as(select_mandant!("WHERE kennung = ?"))
+pub async fn by_key(st: &Store, kennung: &str) -> Result<Customer, StoreError> {
+    let current: Option<Customer> = sqlx::query_as(select_customer!("WHERE kennung = ?"))
         .bind(kennung)
         .fetch_optional(st.pool())
         .await?;
     if let Some(m) = current {
         return Ok(m);
     }
-    sqlx::query_as(select_mandant!(
+    sqlx::query_as(select_customer!(
         "WHERE id = (SELECT mandant_id FROM former_customer_slugs WHERE slug = ?)"
     ))
     .bind(kennung)
@@ -471,7 +471,7 @@ async fn check_address(
     Ok(())
 }
 
-/// Which input a refused [`anlegen_with_address`] or [`update`] is about, and why.
+/// Which input a refused [`create_with_address`] or [`update`] is about, and why.
 pub type InputError = (&'static str, StoreError);
 
 fn name_error(e: impl Into<StoreError>) -> InputError {
@@ -482,8 +482,8 @@ fn address_error(e: impl Into<StoreError>) -> InputError {
     ("address", e.into())
 }
 
-/// Kennung aus dem Namen: Kleinbuchstaben, Ziffern und Bindestriche; `leer`, wenn nichts übrig bleibt.
-pub(crate) fn kennung_aus(name: &str, leer: &str) -> String {
+/// Key derived from the name: lowercase letters, digits and hyphens; `fallback` if nothing remains.
+pub(crate) fn key_from(name: &str, fallback: &str) -> String {
     let mut k = String::new();
     for c in name.to_lowercase().chars() {
         match c {
@@ -498,13 +498,17 @@ pub(crate) fn kennung_aus(name: &str, leer: &str) -> String {
     }
     k.truncate(36);
     let k = k.trim_end_matches('-');
-    if k.is_empty() { leer.into() } else { k.into() }
+    if k.is_empty() {
+        fallback.into()
+    } else {
+        k.into()
+    }
 }
 
-pub(crate) async fn name_pruefen(
+pub(crate) async fn check_name(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     name: &str,
-    ausser: u64,
+    except: u64,
 ) -> Result<String, StoreError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
@@ -512,12 +516,12 @@ pub(crate) async fn name_pruefen(
             "Bitte einen Namen (bis 100 Zeichen) eingeben.".into(),
         ));
     }
-    let namen: Vec<(u64, String)> = sqlx::query_as("SELECT id, name FROM mandanten FOR UPDATE")
+    let names: Vec<(u64, String)> = sqlx::query_as("SELECT id, name FROM mandanten FOR UPDATE")
         .fetch_all(&mut **tx)
         .await?;
-    if namen
+    if names
         .iter()
-        .any(|(id, n)| *id != ausser && n.to_lowercase() == name.to_lowercase())
+        .any(|(id, n)| *id != except && n.to_lowercase() == name.to_lowercase())
     {
         return Err(StoreError::State(
             "Einen Newsletter mit diesem Namen gibt es schon.".into(),
@@ -527,37 +531,37 @@ pub(crate) async fn name_pruefen(
 }
 
 /// Creates a newsletter. Roles are the same for every newsletter, so there is nothing to set up for rights.
-pub async fn anlegen(
+pub async fn create(
     st: &Store,
     name: &str,
-    von: Option<u64>,
+    actor: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
-    anlegen_with_address(st, name, None, von, now)
+    create_with_address(st, name, None, actor, now)
         .await
         .map_err(|(_, e)| e)
 }
 
-/// [`anlegen`] with a chosen address; without one (or an empty one) it follows from the name.
-pub async fn anlegen_with_address(
+/// [`create`] with a chosen address; without one (or an empty one) it follows from the name.
+pub async fn create_with_address(
     st: &Store,
     name: &str,
     address: Option<&str>,
-    von: Option<u64>,
+    actor: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<u64, InputError> {
     let mut tx = st.pool().begin().await.map_err(name_error)?;
-    let name = name_pruefen(&mut tx, name, 0).await.map_err(name_error)?;
+    let name = check_name(&mut tx, name, 0).await.map_err(name_error)?;
     let chosen = address.map(str::trim).filter(|a| !a.is_empty());
     if let Some(a) = chosen {
         check_address(&mut tx, a, 0).await.map_err(address_error)?;
     }
-    let basis = kennung_aus(&name, "kunde");
-    let mut kennung = chosen.map_or_else(|| basis.clone(), String::from);
+    let base_url = key_from(&name, "kunde");
+    let mut kennung = chosen.map_or_else(|| base_url.clone(), String::from);
     let mut n = 1;
     while chosen.is_none() {
         // Never a former address or that of a deleted customer: links in old mails must not lead to the new one.
-        let da: i64 = sqlx::query_scalar(
+        let hits: i64 = sqlx::query_scalar(
             "SELECT (SELECT COUNT(*) FROM mandanten WHERE kennung = ?) \
              + (SELECT COUNT(*) FROM former_customer_slugs WHERE slug = ?) \
              + (SELECT COUNT(*) FROM deleted_customers WHERE customer_key = ?)",
@@ -568,11 +572,11 @@ pub async fn anlegen_with_address(
         .fetch_one(&mut *tx)
         .await
         .map_err(name_error)?;
-        if da == 0 {
+        if hits == 0 {
             break;
         }
         n += 1;
-        kennung = format!("{basis}-{n}");
+        kennung = format!("{base_url}-{n}");
     }
     let id = sqlx::query(
         "INSERT INTO mandanten (name, kennung, created_at, env_uebernommen, website_uebernommen) \
@@ -593,7 +597,7 @@ pub async fn anlegen_with_address(
     protokollieren(
         &mut *tx,
         id,
-        von,
+        actor,
         "web",
         "kunde.anlegen",
         ("mandant", Some(id)),
@@ -606,15 +610,15 @@ pub async fn anlegen_with_address(
     Ok(id)
 }
 
-pub async fn umbenennen(
+pub async fn rename(
     st: &Store,
     id: u64,
     name: &str,
     way: &str,
-    von: Option<u64>,
+    actor: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    update(st, id, name, None, way, von, now)
+    update(st, id, name, None, way, actor, now)
         .await
         .map_err(|(_, e)| e)
 }
@@ -627,11 +631,11 @@ pub async fn update(
     name: &str,
     address: Option<&str>,
     way: &str,
-    von: Option<u64>,
+    actor: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), InputError> {
     let mut tx = st.pool().begin().await.map_err(name_error)?;
-    let name = name_pruefen(&mut tx, name, id).await.map_err(name_error)?;
+    let name = check_name(&mut tx, name, id).await.map_err(name_error)?;
     let row: Option<(String, Option<String>)> =
         sqlx::query_as("SELECT name, kennung FROM mandanten WHERE id = ?")
             .bind(id)
@@ -674,7 +678,7 @@ pub async fn update(
         protokollieren(
             &mut *tx,
             id,
-            von,
+            actor,
             way,
             "newsletter.address",
             ("mandant", Some(id)),
@@ -705,7 +709,7 @@ pub async fn update(
         protokollieren(
             &mut *tx,
             id,
-            von,
+            actor,
             way,
             "kunde.umbenennen",
             ("mandant", Some(id)),
@@ -719,27 +723,27 @@ pub async fn update(
     Ok(())
 }
 
-/// Speichert geprüfte Angaben ([`Angaben::pruefen`]) beim Kunden des Zugriffs; Geheimnisse verschlüsselt.
-pub async fn angaben_setzen(
+/// Saves checked settings ([`CustomerSettings::validate`]) for the customer of the handle; secrets encrypted.
+pub async fn save_settings(
     st: &Store,
-    a: &Angaben,
+    a: &CustomerSettings,
     s: &EncryptionKey,
-    von: Option<u64>,
+    actor: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    angaben_setzen_via(st, a, s, "web", von, now).await
+    save_settings_via(st, a, s, "web", actor, now).await
 }
 
-/// [`angaben_setzen`] with the way of the change for the log (`web`, `mcp`).
-pub async fn angaben_setzen_via(
+/// [`save_settings`] with the way of the change for the log (`web`, `mcp`).
+pub async fn save_settings_via(
     st: &Store,
-    a: &Angaben,
+    a: &CustomerSettings,
     s: &EncryptionKey,
     way: &str,
-    von: Option<u64>,
+    actor: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    let geheim = |v: &Option<String>| {
+    let seal = |v: &Option<String>| {
         v.as_ref().map(|x| {
             if x.is_empty() {
                 String::new()
@@ -748,7 +752,7 @@ pub async fn angaben_setzen_via(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 20] = [
+    let columns: [(&str, &str, Option<String>); 20] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
         ("thema", "Thema", a.thema.clone()),
         (
@@ -762,7 +766,7 @@ pub async fn angaben_setzen_via(
         (
             "website_schluessel",
             "Website-Schlüssel",
-            geheim(&a.website_schluessel),
+            seal(&a.website_schluessel),
         ),
         ("contact_name", "Kontakt: Name", a.contact_name.clone()),
         (
@@ -828,11 +832,11 @@ pub async fn angaben_setzen_via(
         }
     }
     let mut tx = st.pool().begin().await?;
-    let mut geaendert = Vec::new();
-    for (spalte, name, wert) in spalten {
-        let Some(wert) = wert else { continue };
-        // Wer die Website-Anbindung hier pflegt, den überschreibt die Umgebung nie mehr.
-        if spalte == "website_schluessel" {
+    let mut changed_names = Vec::new();
+    for (column, name, value) in columns {
+        let Some(value) = value else { continue };
+        // Whoever maintains the website connection here is never overwritten by the environment again.
+        if column == "website_schluessel" {
             sqlx::query(
                 "UPDATE mandanten SET website_uebernommen = COALESCE(website_uebernommen, ?) WHERE id = ?",
             )
@@ -841,22 +845,22 @@ pub async fn angaben_setzen_via(
             .execute(&mut *tx)
             .await?;
         }
-        let clears = wert.is_empty();
-        let q = format!("UPDATE mandanten SET {spalte} = NULLIF(?, '') WHERE id = ?");
+        let clears = value.is_empty();
+        let q = format!("UPDATE mandanten SET {column} = NULLIF(?, '') WHERE id = ?");
         sqlx::query(sqlx::AssertSqlSafe(q))
-            .bind(wert)
+            .bind(value)
             .bind(st.mandant())
             .execute(&mut *tx)
             .await?;
         // Removing the connection also removes the customer-wide Turnstile secret of the earlier setup; the
         // secret keys of the forms belong to the forms.
-        if spalte == "website_schluessel" && clears {
+        if column == "website_schluessel" && clears {
             sqlx::query("UPDATE mandanten SET turnstile_secret = NULL WHERE id = ?")
                 .bind(st.mandant())
                 .execute(&mut *tx)
                 .await?;
         }
-        geaendert.push(name);
+        changed_names.push(name);
     }
     if let Some(on) = a.signup_page {
         sqlx::query("UPDATE mandanten SET signup_page = ? WHERE id = ?")
@@ -864,30 +868,30 @@ pub async fn angaben_setzen_via(
             .bind(st.mandant())
             .execute(&mut *tx)
             .await?;
-        geaendert.push(if on {
+        changed_names.push(if on {
             "Anmeldeseite eingeschaltet"
         } else {
             "Anmeldeseite ausgeschaltet"
         });
     }
-    if let Some(an) = a.bestaetigungsmail {
+    if let Some(on) = a.bestaetigungsmail {
         sqlx::query(
             "UPDATE newsletters SET bestaetigungsmail = ? WHERE mandant_id = ? AND standard = 1",
         )
-        .bind(an)
+        .bind(on)
         .bind(st.mandant())
         .execute(&mut *tx)
         .await?;
-        geaendert.push(crate::newsletter::mail_wort(an));
+        changed_names.push(crate::newsletter::mail_wort(on));
     }
     protokollieren(
         &mut *tx,
         st.mandant(),
-        von,
+        actor,
         way,
         "kunde.angaben",
         ("mandant", Some(st.mandant())),
-        &format!("Geändert: {}", geaendert.join(", ")),
+        &format!("Geändert: {}", changed_names.join(", ")),
         now,
     )
     .await?;
@@ -895,23 +899,23 @@ pub async fn angaben_setzen_via(
     Ok(())
 }
 
-/// Verschlüsselt alle Geheimnisse der Datenbank vom alten auf den neuen Schlüssel um, in einer Transaktion.
-/// Was schon mit dem neuen Schlüssel lesbar ist, bleibt; liefert die Zahl der neu verschlüsselten Werte.
-/// Passt ein Wert zu keinem der beiden, bricht der Wechsel ab und nichts ändert sich.
-pub async fn schluessel_wechseln(
+/// Re-encrypts all secrets of the database from the old to the new key, in one transaction.
+/// What is already readable with the new key stays; returns the number of newly encrypted values.
+/// If a value matches neither key, the rotation is aborted and nothing changes.
+pub async fn rotate_key(
     st: &Store,
-    alt: &EncryptionKey,
-    neu: &EncryptionKey,
+    old_key: &EncryptionKey,
+    new_key: &EncryptionKey,
 ) -> Result<u64, StoreError> {
     let mut tx = st.pool().begin().await?;
     let mut n = 0;
-    for (tabelle, spalte) in [
+    for (table, column) in [
         ("mailserver", "passwort"),
         ("mailserver", "bounce_password"),
         ("mandanten", "website_schluessel"),
         ("mandanten", "turnstile_secret"),
         ("users", "totp_geheimnis"),
-        // Je Newsletter eine eigene Website-Anbindung (Kopie von „Newsletter 1“, später eigene Werte).
+        // One website connection per newsletter (copy of “Newsletter 1”, own values later).
         ("newsletters", "website_schluessel"),
         ("newsletters", "turnstile_secret"),
         // The secret key of each form.
@@ -920,23 +924,23 @@ pub async fn schluessel_wechseln(
         ("senders", "dkim_private_key"),
     ] {
         let q = format!(
-            "SELECT id, {spalte} FROM {tabelle} WHERE {spalte} IS NOT NULL AND {spalte} <> '' FOR UPDATE"
+            "SELECT id, {column} FROM {table} WHERE {column} IS NOT NULL AND {column} <> '' FOR UPDATE"
         );
-        let zeilen: Vec<(u64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(q))
+        let rows: Vec<(u64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(q))
             .fetch_all(&mut *tx)
             .await?;
-        for (id, wert) in zeilen {
-            if neu.decrypt(&wert).is_ok() {
+        for (id, value) in rows {
+            if new_key.decrypt(&value).is_ok() {
                 continue;
             }
-            let klar = alt.decrypt(&wert).map_err(|_| {
+            let clear = old_key.decrypt(&value).map_err(|_| {
                 StoreError::State(format!(
-                    "{tabelle}.{spalte} (ID {id}) ist weder mit dem alten noch mit dem neuen Schlüssel lesbar"
+                    "{table}.{column} (ID {id}) ist weder mit dem alten noch mit dem neuen Schlüssel lesbar"
                 ))
             })?;
-            let q = format!("UPDATE {tabelle} SET {spalte} = ? WHERE id = ?");
+            let q = format!("UPDATE {table} SET {column} = ? WHERE id = ?");
             sqlx::query(sqlx::AssertSqlSafe(q))
-                .bind(neu.encrypt(&klar))
+                .bind(new_key.encrypt(&clear))
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
@@ -949,14 +953,14 @@ pub async fn schluessel_wechseln(
     )
     .fetch_optional(&mut *tx)
     .await?;
-    if let Some(value) = ai_key.filter(|v| neu.decrypt(v).is_err()) {
-        let plain = alt.decrypt(&value).map_err(|_| {
+    if let Some(value) = ai_key.filter(|v| new_key.decrypt(v).is_err()) {
+        let plain = old_key.decrypt(&value).map_err(|_| {
             StoreError::State(
                 "einstellungen.claude_api_key ist weder mit dem alten noch mit dem neuen Schlüssel lesbar".into(),
             )
         })?;
         sqlx::query("UPDATE einstellungen SET wert = ? WHERE name = 'claude_api_key'")
-            .bind(neu.encrypt(&plain))
+            .bind(new_key.encrypt(&plain))
             .execute(&mut *tx)
             .await?;
         n += 1;
@@ -980,15 +984,15 @@ pub async fn schluessel_wechseln(
         else {
             continue;
         };
-        if neu.decrypt(&signature.encrypted_key).is_ok() {
+        if new_key.decrypt(&signature.encrypted_key).is_ok() {
             continue;
         }
-        let plain = alt.decrypt(&signature.encrypted_key).map_err(|_| {
+        let plain = old_key.decrypt(&signature.encrypted_key).map_err(|_| {
             StoreError::State(format!(
                 "campaigns.approved_config (ID {id}) ist weder mit dem alten noch mit dem neuen Schlüssel lesbar"
             ))
         })?;
-        signature.encrypted_key = neu.encrypt(&plain);
+        signature.encrypted_key = new_key.encrypt(&plain);
         // nl-frei: Systemlauf: key rotation at program start, no view of a person
         sqlx::query("UPDATE campaigns SET approved_config = ? WHERE id = ?")
             .bind(serde_json::to_string(&config).unwrap_or_default())
@@ -1006,12 +1010,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn kennung_ist_adresstauglich() {
+    fn key_is_fit_for_addresses() {
         assert_eq!(
-            kennung_aus("Beispielverein Süd", "kunde"),
+            key_from("Beispielverein Süd", "kunde"),
             "beispielverein-sued"
         );
-        assert_eq!(kennung_aus("  A & B GmbH!  ", "kunde"), "a-b-gmbh");
-        assert_eq!(kennung_aus("…", "kunde"), "kunde");
+        assert_eq!(key_from("  A & B GmbH!  ", "kunde"), "a-b-gmbh");
+        assert_eq!(key_from("…", "kunde"), "kunde");
     }
 }

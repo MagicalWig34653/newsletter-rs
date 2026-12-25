@@ -3947,3 +3947,12 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Der Assistent setzt die Adresse nur noch mit `link_address_set`; `newsletter_settings_save` lehnt
   `link_mode`, `link_host`, `link_url` mit diesem Hinweis ab. **Grund:** jede Funktion genau einmal (Lino 22.12.), wie
   in der Oberfläche.
+
+## 2026-12-25 – Code auf Englisch: Modul für Modul, Schnittstellen zuletzt (Karte 94EAB215)
+
+- **Entscheidung:** Jeder Schritt übersetzt ein Modul (Dateiname, Typen, Funktionen, Kommentare, Tests) ohne
+  Verhaltensänderung, je Schritt ein PR. Unverändert bleiben vorerst: Feldnamen, die Datenbankspalten oder JSON-Felder
+  sind, Datenbanktabellen, Rechtenamen (`kontakte.lesen` …), Aktionsnamen im Protokoll, die Marke `// nl-frei:` und alle
+  deutschen Nutzertexte. Sie folgen in eigenen Schritten, Datenbank nur per Migration mit Test gegen Altdaten,
+  Schnittstellen mit den alten Namen als Alias.
+- **Grund:** Alte Links, eingebaute Formulare und alte MCP-Namen dürfen nie brechen (Karte 94EAB215).

@@ -381,7 +381,7 @@ pub async fn consent_proofs_csv(st: &Store, id: u64) -> Result<String, StoreErro
 }
 
 fn hash(id: u64, code: &str) -> String {
-    crate::hilfe::sha256_hex(format!("customer-delete:{id}:{code}").as_bytes())
+    crate::util::sha256_hex(format!("customer-delete:{id}:{code}").as_bytes())
 }
 
 /// A new code for deleting the customer through the assistant; it replaces an earlier one and is only sent by email.
