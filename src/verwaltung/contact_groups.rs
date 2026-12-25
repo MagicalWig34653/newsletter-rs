@@ -2,7 +2,7 @@
 
 use super::{fehler, koerper, log, ok, store_fehler, tor};
 use crate::benutzer::Sitzung;
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::web::St;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -27,7 +27,7 @@ struct Members {
 }
 
 fn all_newsletters(s: &Sitzung) -> Result<(), Response> {
-    if s.zugriff.umfang(RIGHT) == Umfang::Alle {
+    if s.zugriff.scope(RIGHT) == Scope::All {
         Ok(())
     } else {
         Err(fehler(
@@ -39,7 +39,7 @@ fn all_newsletters(s: &Sitzung) -> Result<(), Response> {
 
 pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
-    let scope = s.zugriff.umfang("kontakte.lesen").kontakte("c");
+    let scope = s.zugriff.scope("kontakte.lesen").contacts_sql("c");
     match a.o.store.fuer(s.mandant).contact_groups(&scope).await {
         Ok(l) => ok(json!(l)),
         Err(e) => store_fehler("Adressgruppen lesen", e),
@@ -148,7 +148,7 @@ pub(super) async fn members(
     let st = a.o.store.fuer(s.mandant);
     let change = async {
         let ids = st
-            .contacts_in_scope(&b.contacts, &s.zugriff.umfang(RIGHT).kontakte("c"))
+            .contacts_in_scope(&b.contacts, &s.zugriff.scope(RIGHT).contacts_sql("c"))
             .await?;
         st.set_group_members(id, &ids, b.active, (a.o.clock)())
             .await
