@@ -320,6 +320,36 @@ assert.ok(!/Umgewandelt|Unverändert/.test(await dialog.innerText()), 'the anima
 await shoot('media-upload-gif');
 await dialog.getByRole('button', { name: 'Fertig' }).click();
 
+// ---------------------------------------------------------------- an image of logo and link preview (card 6E3E358F)
+// The page „Medien“ names both uses, and deleting through the page works: it asks once and names what changes.
+const lastId = Number(String(sql('SELECT MAX(id) FROM media')).trim().split('\n').pop());
+await p.goto(`${BASE}/admin/media/${lastId}`);
+await p.getByRole('button', { name: 'Löschen', exact: true }).waitFor();
+// Chosen after the page was loaded: the first „Löschen“ comes back with the question instead of doing nothing.
+await admin.post('settings', { logo_media_id: String(lastId), share_media_id: String(lastId) });
+await p.getByRole('button', { name: 'Löschen', exact: true }).click();
+await dialog.getByRole('button', { name: 'Löschen', exact: true }).click();
+await dialog.getByRole('button', { name: 'Trotzdem löschen' }).waitFor();
+assert.match(await dialog.innerText(), /Vorschaubild beim Teilen von Links/);
+await dialog.getByRole('button', { name: 'Behalten' }).click();
+await p.reload();
+const uses = p.getByRole('region', { name: 'Verwendet in' });
+await uses.getByText('Bild der Vorschau beim Teilen von Links.', { exact: false }).waitFor();
+assert.equal(await uses.getByText('keinem Newsletter', { exact: false }).count(), 0, 'named as unused');
+await shoot('media-detail-branding', { target: uses });
+await p.goto(`${BASE}/admin/media`);
+const branded = tiles.filter({ hasText: 'Logo · Vorschaubild für Links' });
+await branded.waitFor();
+assert.equal(await branded.getByText('Noch nicht verwendet').count(), 0);
+await shoot('media-tiles-branding', { target: branded });
+await branded.getByRole('link').click();
+await p.getByRole('button', { name: 'Löschen', exact: true }).click();
+const question = await dialog.innerText();
+assert.ok(question.includes('Logo in den E-Mails') && question.includes('Vorschaubild beim Teilen von Links'), question);
+await shoot('media-delete-branding');
+await dialog.getByRole('button', { name: 'Trotzdem löschen' }).click();
+await p.getByText('ist gelöscht.', { exact: false }).waitFor();
+
 // ---------------------------------------------------------------- a browser too busy to animate the page change
 // The browser then skips the slide after four seconds; the page still changes and nothing is reported as an error.
 await p.evaluate(() => {
