@@ -31,8 +31,8 @@ struct Body {
 fn actor(s: &Sitzung) -> Actor {
     Actor {
         user: Some(s.benutzer.id),
-        scope: s.zugriff.umfang(RIGHT),
-        manages: s.zugriff.hat("kunde.verwalten"),
+        scope: s.zugriff.scope(RIGHT),
+        manages: s.zugriff.has("kunde.verwalten"),
     }
 }
 

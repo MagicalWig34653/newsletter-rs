@@ -214,7 +214,7 @@ async fn a_shared_view_is_seen_by_its_newsletter_only() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
     let other =
-        newsletter::mandanten::anlegen(&app.store, "Beispielverein", None, chrono::Utc::now())
+        newsletter::customer::create(&app.store, "Beispielverein", None, chrono::Utc::now())
             .await
             .unwrap();
     sqlx::query("UPDATE users SET superadmin = 1 WHERE email = ?")

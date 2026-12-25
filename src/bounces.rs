@@ -14,8 +14,8 @@ use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::{ClientConfig, RootCertStore, pki_types};
 
 use crate::config::SmtpTls;
+use crate::encryption::EncryptionKey;
 use crate::installation::Installation;
-use crate::schluessel::Schluessel;
 use crate::store::{Store, StoreError, millis};
 
 /// The header that carries the mark of a delivery; the Message-ID carries it too.
@@ -115,7 +115,7 @@ pub async fn settings(store: &Store, server: u64) -> Result<Option<Settings>, St
 pub async fn save(
     store: &Store,
     installation: &Installation,
-    key: &Schluessel,
+    key: &EncryptionKey,
     server: u64,
     input: &Input,
 ) -> Result<(), StoreError> {
@@ -167,7 +167,7 @@ pub async fn save(
             })
             .map(|o| o.password)
             .ok_or_else(|| invalid("Bitte das Passwort des Postfachs eingeben."))?;
-        key.entschluesseln(&kept).map_err(|_| {
+        key.decrypt(&kept).map_err(|_| {
             invalid("Das gespeicherte Passwort lässt sich nicht lesen. Bitte neu eingeben.")
         })?
     } else {
@@ -192,7 +192,7 @@ pub async fn save(
     .bind(port)
     .bind(input.tls.trim().to_ascii_lowercase())
     .bind(username)
-    .bind(key.verschluesseln(&target.password))
+    .bind(key.encrypt(&target.password))
     .bind(server)
     .execute(&mut *tx)
     .await?;
@@ -467,7 +467,7 @@ async fn read(
 pub async fn run_once(
     store: &Store,
     installation: &Installation,
-    key: &Schluessel,
+    key: &EncryptionKey,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
     let mut lock = store.pool().acquire().await?;
@@ -487,7 +487,7 @@ pub async fn run_once(
             continue;
         };
         let result = match (
-            key.entschluesseln(&s.password),
+            key.decrypt(&s.password),
             crate::mailserver::tls_lesen(&s.tls),
         ) {
             (Ok(password), Some(tls)) => {
@@ -529,7 +529,12 @@ pub async fn run_once(
 }
 
 /// Reads the mailboxes in the background, on its own so that a slow mailbox never holds up sending.
-pub fn spawn(store: Store, installation: Arc<Installation>, key: Schluessel, interval: Duration) {
+pub fn spawn(
+    store: Store,
+    installation: Arc<Installation>,
+    key: EncryptionKey,
+    interval: Duration,
+) {
     tokio::spawn(async move {
         loop {
             if let Err(e) = run_once(&store, &installation, &key, Utc::now()).await {

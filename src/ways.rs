@@ -1,7 +1,7 @@
 //! Website opt-in forms. Both integrations share the existing interest list and confirmation template.
 
-use crate::hilfe::html_escape;
 use crate::store::{Store, StoreError};
+use crate::util::html_escape;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -152,16 +152,16 @@ fn privacy_address(a: &str) -> bool {
                     .chars()
                     .any(|c| c.is_whitespace() || c.is_control() || "#\"'<>".contains(c))
         }
-        None => a.to_ascii_lowercase().starts_with("https://") && crate::mandanten::webadresse(a),
+        None => a.to_ascii_lowercase().starts_with("https://") && crate::customer::is_web_url(a),
     }
 }
 
 /// Encrypts a pasted secret key for storing; empty input means "unchanged".
-pub fn seal_secret(key: &crate::schluessel::Schluessel, plain: Option<&str>) -> Option<String> {
+pub fn seal_secret(key: &crate::encryption::EncryptionKey, plain: Option<&str>) -> Option<String> {
     plain
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| key.verschluesseln(s))
+        .map(|s| key.encrypt(s))
 }
 
 /// Shown when Turnstile is on and no secret key is saved.

@@ -2,7 +2,7 @@
 //! and the assistant both come through here, so who sees and who may change a view is decided in one place.
 
 use crate::{
-    rechte::Umfang,
+    permissions::Scope,
     store::Store,
     verwaltung::{ContactFilter, filter_sql},
 };
@@ -22,7 +22,7 @@ pub(crate) struct Actor {
     /// `None`: the local assistant of the tests, which has no person.
     pub user: Option<u64>,
     /// Whose recipients the person may see; counts and the filters on offer follow it.
-    pub scope: Umfang,
+    pub scope: Scope,
     /// Manages the newsletter: may also change shared views of others.
     pub manages: bool,
 }
@@ -125,7 +125,7 @@ async fn count(store: &Store, actor: &Actor, filter: &ContactFilter) -> Result<O
     let Ok((condition, pattern)) = filter_sql(filter, store.mandant(), &actor.scope) else {
         return Ok(None);
     };
-    // nl-frei: filter_sql applies `Umfang::kontakte` to the count.
+    // nl-frei: filter_sql applies `Scope::contacts_sql` to the count.
     let query = format!("SELECT COUNT(*) FROM contacts c WHERE {condition}");
     let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(query));
     if let Some(pattern) = pattern {

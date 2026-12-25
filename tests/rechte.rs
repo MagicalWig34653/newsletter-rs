@@ -17,8 +17,8 @@ use chrono::Utc;
 use http_body_util::BodyExt;
 use newsletter::benutzer::{self, RECHTE};
 use newsletter::installation::Installation;
+use newsletter::permissions::{NEWSLETTER_RIGHTS, Scope};
 use newsletter::proxy::TrustedProxies;
-use newsletter::rechte::{NEWSLETTER_RECHTE, Umfang};
 use newsletter::store::Store;
 use newsletter::web::{Options, router};
 use serde_json::{Value, json};
@@ -222,18 +222,18 @@ async fn welt() -> Welt {
         e.st.create_campaign_fuer("Zwei", "Text", None, n2, Utc::now())
             .await
             .unwrap();
-    e.role("Alle", NEWSLETTER_RECHTE).await;
+    e.role("Alle", NEWSLETTER_RIGHTS).await;
     let both = BTreeSet::from([n1, n2]);
     let mut personen = vec![Person {
         wer: e.person("alle@example.test", &["Alle"]).await,
         name: "alle".into(),
-        rechte: NEWSLETTER_RECHTE
+        rechte: NEWSLETTER_RIGHTS
             .iter()
             .map(|r| (*r, both.clone()))
             .collect(),
     }];
-    for (i, recht) in NEWSLETTER_RECHTE.iter().enumerate() {
-        let others: Vec<&str> = NEWSLETTER_RECHTE
+    for (i, recht) in NEWSLETTER_RIGHTS.iter().enumerate() {
+        let others: Vec<&str> = NEWSLETTER_RIGHTS
             .iter()
             .filter(|r| *r != recht)
             .copied()
@@ -248,7 +248,7 @@ async fn welt() -> Welt {
                     .person(&format!("{}@example.test", role.to_lowercase()), &[&role])
                     .await,
                 name: format!("{role} ({recht})"),
-                rechte: NEWSLETTER_RECHTE
+                rechte: NEWSLETTER_RIGHTS
                     .iter()
                     .map(|r| {
                         let has = rights.contains(r);
@@ -983,7 +983,7 @@ async fn matrix_newsletter_aendern_je_newsletter_und_person() {
         ("verwalten", vec!["Verwalten"]),
         ("verwalten-chat", vec!["Verwalten", "Chat"]),
     ] {
-        let mut rechte: BTreeMap<&'static str, BTreeSet<u64>> = NEWSLETTER_RECHTE
+        let mut rechte: BTreeMap<&'static str, BTreeSet<u64>> = NEWSLETTER_RIGHTS
             .iter()
             .map(|r| (*r, BTreeSet::new()))
             .collect();
@@ -1220,11 +1220,11 @@ const KUNDENRECHTE: &[&str] = &[
 fn jedes_recht_ist_eingeordnet() {
     for (r, _) in RECHTE {
         assert!(
-            NEWSLETTER_RECHTE.contains(r) ^ KUNDENRECHTE.contains(r),
+            NEWSLETTER_RIGHTS.contains(r) ^ KUNDENRECHTE.contains(r),
             "Recht {r} ist weder Newsletter- noch Kundenrecht (oder beides)"
         );
     }
-    for r in NEWSLETTER_RECHTE.iter().chain(KUNDENRECHTE) {
+    for r in NEWSLETTER_RIGHTS.iter().chain(KUNDENRECHTE) {
         assert!(RECHTE.iter().any(|(x, _)| x == r), "{r} fehlt in RECHTE");
     }
 }
@@ -1285,11 +1285,11 @@ const PRUEFUNGEN: &[&str] = &[
     "versand_gate",
     "versand_pruefen",
     "ziel_pruefen",
-    "ziel_newsletter",
+    "target_newsletter",
     "newsletter_waehlen",
     "list_campaigns",
-    "Umfang::kontakte",
-    "Umfang::versaende",
+    "Scope::contacts_sql",
+    "Scope::campaigns_sql",
     // Assigning to another customer: only who manages all customers gets that far.
     "superadmin_gate",
 ];
@@ -1334,7 +1334,7 @@ fn abfragen_ohne_filter(text: &str) -> Vec<usize> {
             let anweisung = &zeilen[von..=bis];
             // `{wo}` baut `filter_sql`, das den Umfang einsetzt.
             let gefiltert = anweisung.iter().filter(|z| !ist_kommentar(z)).any(|z| {
-                z.contains(".kontakte(") || z.contains(".versaende(") || z.contains("{wo}")
+                z.contains(".contacts_sql(") || z.contains(".campaigns_sql(") || z.contains("{wo}")
             });
             (!gefiltert && !freigabe_benannt(&anweisung.join("\n"))).then_some(h + 1)
         })
@@ -1366,7 +1366,7 @@ fn keine_abfrage_ohne_newsletter_filter() {
 #[test]
 fn regel_findet_ungefilterte_abfragen() {
     let funktion =
-        |rumpf: &str| format!("async fn f(st: &Store, umfang: &Umfang) {{\n{rumpf}\n}}\n");
+        |rumpf: &str| format!("async fn f(st: &Store, umfang: &Scope) {{\n{rumpf}\n}}\n");
     let durchgerutscht: Vec<&str> = [
         (
             "Kleinschreibung",
@@ -1405,7 +1405,7 @@ fn regel_findet_ungefilterte_abfragen() {
         ),
         (
             "Abfrage ohne sqlx::query nach einer gefilterten",
-            funktion("    sqlx::query(q).bind(umfang.kontakte(\"c\")).fetch_all(p).await;\n    let q = \"SELECT email FROM contacts\";"),
+            funktion("    sqlx::query(q).bind(umfang.contacts_sql(\"c\")).fetch_all(p).await;\n    let q = \"SELECT email FROM contacts\";"),
         ),
     ]
     .into_iter()
@@ -1418,7 +1418,7 @@ fn regel_findet_ungefilterte_abfragen() {
     );
 
     for gut in [
-        funktion("    let q = format!(\"SELECT email FROM contacts c WHERE {}\", umfang.kontakte(\"c\"));"),
+        funktion("    let q = format!(\"SELECT email FROM contacts c WHERE {}\", umfang.contacts_sql(\"c\"));"),
         funktion("    // nl-frei: `versand_gate` hat den Versand geprüft\n    sqlx::query(\"SELECT 1 FROM campaigns\").fetch_all(p).await;"),
         funktion("    // nl-frei: Systemlauf, keine Person\n    sqlx::query(\"SELECT 1 FROM deliveries\").fetch_all(p).await;"),
         funktion("    // nl-frei: Kundenrecht `mailserver.verwalten`\n    let n = sqlx::query(\n        \"SELECT 1 FROM campaigns\",\n    )\n    .fetch_all(p)\n    .await;"),
@@ -1429,7 +1429,7 @@ fn regel_findet_ungefilterte_abfragen() {
 }
 
 /// Der Rumpf eines Werkzeugs (alles nach der Signatur) reicht den Umfang an eine Prüfung oder Abfrage weiter.
-/// Die Signatur zählt nicht mit: `umfang: &Umfang` steht dort immer.
+/// Die Signatur zählt nicht mit: `umfang: &Scope` steht dort immer.
 fn rumpf_reicht_umfang_weiter(werkzeug: &str) -> bool {
     let (_, rumpf) = werkzeug.split_once("{\n").unwrap_or(("", ""));
     rumpf.contains("umfang")
@@ -1438,9 +1438,9 @@ fn rumpf_reicht_umfang_weiter(werkzeug: &str) -> bool {
 /// Belegt, dass die Prüfung fehlschlagen kann: ein Werkzeug mit dem Umfang in der Signatur, aber ohne Weitergabe.
 #[test]
 fn werkzeug_ohne_weitergabe_des_umfangs_faellt_durch() {
-    let kaputt = "async fn bericht(&self, a: &Value, umfang: &Umfang) -> Ergebnis {\n        let id = nummer(a, \"id\")?;\n        self.store.report(id).await\n    }";
+    let kaputt = "async fn bericht(&self, a: &Value, umfang: &Scope) -> Ergebnis {\n        let id = nummer(a, \"id\")?;\n        self.store.report(id).await\n    }";
     assert!(!rumpf_reicht_umfang_weiter(kaputt));
-    let gut = "async fn bericht(&self, a: &Value, umfang: &Umfang) -> Ergebnis {\n        self.versand_pruefen(id, a, umfang).await?;\n    }";
+    let gut = "async fn bericht(&self, a: &Value, umfang: &Scope) -> Ergebnis {\n        self.versand_pruefen(id, a, umfang).await?;\n    }";
     assert!(rumpf_reicht_umfang_weiter(gut));
 }
 
@@ -1459,14 +1459,14 @@ fn jede_route_und_jedes_werkzeug_nutzt_den_umfang() {
     for t in teile {
         let name = t.split('(').next().unwrap_or_default();
         let rumpf = t.split("\n}\n").next().unwrap_or(t);
-        let recht = NEWSLETTER_RECHTE
+        let recht = NEWSLETTER_RIGHTS
             .iter()
             .find(|r| rumpf.contains(&format!("Some(\"{r}\")")));
         if recht.is_none() {
             continue;
         }
         geprueft += 1;
-        if !(rumpf.contains("umfang(")
+        if !(rumpf.contains("scope(")
             || rumpf.contains("filter_sql(")
             || rumpf.contains("_gate(")
             || rumpf.contains("ziel_pruefen(")
@@ -1500,7 +1500,7 @@ fn jede_route_und_jedes_werkzeug_nutzt_den_umfang() {
         let werkzeug = rest.split("\n    async fn ").next().unwrap_or(rest);
         let (kopf, _) = werkzeug.split_once("{\n").expect("Rumpf");
         assert!(
-            kopf.contains("Umfang"),
+            kopf.contains("Scope"),
             "Werkzeug {name} bekommt keinen Umfang"
         );
         assert!(
@@ -1512,16 +1512,16 @@ fn jede_route_und_jedes_werkzeug_nutzt_den_umfang() {
 
 #[test]
 fn umfang_filter_ist_sql() {
-    assert_eq!(Umfang::Alle.kontakte("c"), "TRUE");
-    assert_eq!(Umfang::Auswahl(BTreeSet::new()).versaende("k"), "FALSE");
+    assert_eq!(Scope::All.contacts_sql("c"), "TRUE");
+    assert_eq!(Scope::Only(BTreeSet::new()).campaigns_sql("k"), "FALSE");
     assert!(
-        Umfang::Auswahl(BTreeSet::from([3, 5]))
-            .versaende("k")
+        Scope::Only(BTreeSet::from([3, 5]))
+            .campaigns_sql("k")
             .contains("IN (3, 5)")
     );
     assert!(
-        Umfang::Auswahl(BTreeSet::from([3]))
-            .kontakte("c")
+        Scope::Only(BTreeSet::from([3]))
+            .contacts_sql("c")
             .contains("nl_a.newsletter_id IN (3)")
     );
 }

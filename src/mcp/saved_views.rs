@@ -1,15 +1,15 @@
 //! Saved views of the recipient list for the assistant, with the rights of the administration (`crate::saved_views`).
 
 use super::{Ergebnis, Server, nummer, text};
-use crate::rechte::{Umfang, Zugriff};
+use crate::permissions::{Access, Scope};
 use crate::saved_views::{self as views, Actor, Change, Changed, Error};
 use serde_json::{Value, json};
 
-fn actor(scope: &Umfang, z: &Zugriff, user: Option<u64>) -> Actor {
+fn actor(scope: &Scope, z: &Access, user: Option<u64>) -> Actor {
     Actor {
         user,
         scope: scope.clone(),
-        manages: z.hat("kunde.verwalten"),
+        manages: z.has("kunde.verwalten"),
     }
 }
 
@@ -36,8 +36,8 @@ impl Server {
     pub(super) async fn saved_views_list(
         &self,
         a: &Value,
-        scope: &Umfang,
-        z: &Zugriff,
+        scope: &Scope,
+        z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         only(a, &[])?;
@@ -59,8 +59,8 @@ impl Server {
     pub(super) async fn saved_view_create(
         &self,
         a: &Value,
-        scope: &Umfang,
-        z: &Zugriff,
+        scope: &Scope,
+        z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         only(a, &["name", "filter", "shared"])?;
@@ -97,8 +97,8 @@ impl Server {
     pub(super) async fn saved_view_update(
         &self,
         a: &Value,
-        scope: &Umfang,
-        z: &Zugriff,
+        scope: &Scope,
+        z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         only(a, &["id", "name", "filter", "shared"])?;
@@ -127,8 +127,8 @@ impl Server {
     pub(super) async fn saved_view_delete(
         &self,
         a: &Value,
-        scope: &Umfang,
-        z: &Zugriff,
+        scope: &Scope,
+        z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         only(a, &["id"])?;
