@@ -272,8 +272,10 @@
   </div>
 {/snippet}
 
-<!-- The four areas of the page with sample values. -->
+<!-- The four areas of the page with sample values. Who may manage all newsletters gets „Ändern“ and the switch for
+     that on everyone but themselves; both take height. Areas that end up below a box of unknown height are left out. -->
 {#snippet loading()}
+  {@const other = superadmin && Number(id) !== app.sitzung?.benutzer.id}
   <div class="grid items-start gap-3 lg:grid-cols-3 xl:grid-cols-[1fr_1fr_1fr_1fr]">
     {#each [['Profil', ['Name', 'E-Mail-Adresse', 'Angelegt', 'Letzte Anmeldung']], ['Anmeldung und Geräte', ['Anmeldung', 'Angemeldet']]] as const as [title, labels] (title)}
       <section class="min-w-0 rounded-xl border p-4">
@@ -281,21 +283,30 @@
         <dl class="m-0 grid gap-2 text-sm">
           {#each labels as label (label)}
             <div>
-              <dt class="text-xs text-muted-foreground">{label === 'E-Mail-Adresse' ? 'Anmelde-Adresse' : label}</dt>
+              <dt class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                {label === 'E-Mail-Adresse' ? 'Anmelde-Adresse' : label}
+                {#if other && (label === 'Name' || label === 'E-Mail-Adresse')}<span class="invisible px-1 text-sm font-medium">Ändern</span>{/if}
+              </dt>
               <dd class="m-0"><span class="laden-wert">beispiel@example.test</span></dd>
             </div>
           {/each}
         </dl>
+        {#if other && title === 'Profil'}
+          <div class="mt-3 flex items-start gap-2 text-sm">
+            <span class="laden-wert mt-0.5 size-4 shrink-0"></span>
+            <span><span class="laden-wert">Verwaltet alle Newsletter</span><span class="block text-xs"><span class="laden-wert">Darf bei jedem Newsletter alles, auch ohne Rolle.</span></span></span>
+          </div>
+        {/if}
       </section>
     {/each}
-    <section class="min-w-0">
-      <h2 class="m-0 mb-2 text-base">Newsletter und Rollen</h2>
+    <section class="min-w-0 max-lg:hidden">
+      <h2 class="m-0 mb-2 text-base">{superadmin ? 'Newsletter und Rollen' : 'Rollen'}</h2>
       <div class="grid gap-2 rounded-xl border p-3 text-sm">
         <span class="laden-wert font-semibold">Beispielpraxis</span>
         {#each ['Verwaltung', 'Redaktion', 'Adresspflege'] as group (group)}<span class="laden-wert min-h-8">{group}</span>{/each}
       </div>
     </section>
-    <section class="min-w-0 rounded-xl border p-4">
+    <section class="min-w-0 rounded-xl border p-4 max-xl:hidden">
       <h2 class="m-0 mb-2 text-base">Verlauf</h2>
       <div class="grid gap-1.5 text-sm">
         {#each [1, 2, 3, 4] as i (i)}
