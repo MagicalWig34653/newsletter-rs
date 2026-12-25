@@ -134,9 +134,7 @@
 <div class="page-fill">
   {#if fehler}
     <Ladefehler text={fehler} erneut={laden} />
-  {:else if !liste}
-    <Laden form={view === 'tiles' ? 'tiles' : 'liste'} />
-  {:else if liste.length === 0}
+  {:else if liste?.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       Noch keine Entwürfe. {#if app.darf('versand.bearbeiten')}Mit „Neuer Entwurf“ beginnt der nächste Newsletter.{' '}{/if}Schon verschickte Newsletter stehen unter <a class="font-medium underline underline-offset-4" href={href('/campaigns')}>Versände</a>.
     </div>
@@ -146,7 +144,7 @@
       <Input class="h-10 min-w-40 flex-1 sm:max-w-xs" type="search" aria-label="Betreff suchen" placeholder="Betreff suchen" bind:value={() => search, (term) => narrow(values, term)} />
       <div class="ml-auto flex gap-1 rounded-lg bg-muted p-1 sm:order-1" role="group" aria-label="Ansicht">
         {#each [['tiles', 'Kacheln', LayoutGrid], ['list', 'Liste', List]] as const as [key, name, Icon] (key)}
-          <button type="button" class="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm" aria-pressed={view === key} onclick={() => show(key)}><Icon size={16} aria-hidden="true" />{name}</button>
+          <button type="button" class="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm hover:text-foreground active:bg-background/60" aria-pressed={view === key} onclick={() => show(key)}><Icon size={16} aria-hidden="true" />{name}</button>
         {/each}
       </div>
       <FilterBar {kinds} {values} {kind} bind:open={filterOpen} {pick} description="Wählen Sie einen Wert."
@@ -163,15 +161,18 @@
         {/if}
       </FilterBar>
     </div>
-    {#if editable.length}
+    <!-- Filters and ticks already stand while the drafts load, so that nothing moves when they arrive. -->
+    {#if liste ? editable.length : app.darf('versand.bearbeiten')}
       <label class="mb-2 flex min-h-10 w-fit cursor-pointer items-center gap-2 pr-2 text-sm">
         <span class="flex w-11 shrink-0 justify-center">
-          <Checkbox checked={selection.all(editable)} indeterminate={!selection.all(editable) && selection.some(editable)} onCheckedChange={(on) => toggleAll(on)} />
+          <Checkbox disabled={!liste} checked={!!liste && selection.all(editable)} indeterminate={!selection.all(editable) && selection.some(editable)} onCheckedChange={(on) => toggleAll(on)} />
         </span>
         Alle auswählen
       </label>
     {/if}
-    {#if hits.length === 0}
+    {#if !liste}
+      <div class="page-scroll"><Laden form={view === 'tiles' ? 'tiles' : 'drafts'} /></div>
+    {:else if hits.length === 0}
       <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
         <p class="mt-0">Keine Entwürfe passen zu Suche und Filter.</p>
         <Button variant="outline" onclick={() => narrow({}, '')}>Alle Entwürfe anzeigen</Button>

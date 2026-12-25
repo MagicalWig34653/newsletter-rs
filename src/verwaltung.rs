@@ -3587,13 +3587,15 @@ async fn preview_mail(
 }
 
 /// Small preview in the draft list: the saved mail as its own document. It may load nothing at all, so no other
-/// server learns that somebody looked at the list; images show their description on a grey area.
+/// server learns that somebody looked at the list; images show as a calm placeholder.
 const THUMBNAIL_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; \
                              base-uri 'none'; frame-ancestors 'self'; sandbox allow-same-origin";
 
 /// Marks the document as a preview (the list checks for it) and keeps blocked images as quiet areas.
 const THUMBNAIL_HEAD: &str = "<meta charset=\"utf-8\"><meta name=\"mail-thumbnail\"><style>\
-    html{overflow:hidden;background:#fff}img{background:#e4e4e7!important;min-height:80px;max-width:100%}</style>";
+    html{overflow:hidden;background:#fff}img{max-width:100%}\
+    img:not([src^=\"data:\"]){content:url(\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='300' viewBox='0 0 600 300'><rect width='600' height='300' fill='%23e4e4e7'/><g fill='none' stroke='%23a1a1aa' stroke-width='8' stroke-linejoin='round'><rect x='240' y='105' width='120' height='90' rx='10'/><path d='M252 183l32-34 24 24 16-16 24 26'/></g><circle cx='332' cy='128' r='9' fill='%23a1a1aa'/></svg>\")!important;\
+    object-fit:cover;background:#e4e4e7!important}</style>";
 
 async fn draft_thumbnail(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, false, Some("versand.lesen"));

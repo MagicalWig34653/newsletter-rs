@@ -12,7 +12,7 @@
     karten = 2,
     children,
   }: {
-    form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau' | 'envelopes' | 'tiles';
+    form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau' | 'envelopes' | 'tiles' | 'drafts';
     text?: string;
     rows?: number;
     zeilen?: number;
@@ -94,6 +94,21 @@
           <div data-placeholder class="flex flex-col gap-2 rounded-xl border p-2">
             <Skeleton class="aspect-[4/3] w-full" />
             <div class="grid gap-1 px-2 pb-1">{@render zeile('h-6', 'h-4 w-3/4')}{@render zeile('h-5', 'h-3 w-1/2')}{@render zeile('h-5', 'h-3 w-1/3')}{@render zeile('h-5', 'h-3 w-2/3')}</div>
+          </div>
+        {/each}
+      </div>
+    {:else if form === 'drafts'}
+      <!-- Like a row of the draft list: room for the tick, the small preview and the facts (columns when wide). -->
+      <div class="flex flex-col gap-3">
+        {#each { length: rows ?? zeilen }, i (i)}
+          <div data-placeholder class="flex rounded-xl border">
+            <span class="w-11 shrink-0"></span>
+            <div class="flex min-w-0 flex-1 items-start gap-3 p-2 lg:items-center">
+              <Skeleton class="h-20 w-20 shrink-0 sm:w-28" />
+              <div class="grid min-w-0 flex-1 gap-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_11rem_minmax(0,1.3fr)] lg:items-center lg:gap-4">
+                {@render zeile('h-12 lg:h-6', 'h-4 w-3/4')}{@render zeile('h-5', 'h-3 w-1/2')}{@render zeile('h-5', 'h-3 w-1/3')}{@render zeile('h-10 lg:h-5', 'h-3 w-2/3')}
+              </div>
+            </div>
           </div>
         {/each}
       </div>

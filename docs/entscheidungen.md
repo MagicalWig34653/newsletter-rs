@@ -4029,7 +4029,7 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entschieden (Lino, 20.12., Konzept `konzept/draft-gallery.md`, Branch `brain/124ce641-concepts`):** Umschalter
   Kacheln/Liste, die Wahl merkt sich der Browser; Kacheln nur für Entwürfe.
 - **Die kleine Vorschau lädt gar nichts nach,** auch keine eigenen Bilder der Installation: Bilder stehen als graue Fläche
-  mit ihrer Beschreibung da. Grund: Wortlaut der Karte („ohne nachgeladene Inhalte“); wer die Liste ansieht, soll keinem
+  mit Bild-Zeichen da (25.12., Abnahme: kein Symbol für ein kaputtes Bild und keine Beschreibung). Grund: Wortlaut der Karte („ohne nachgeladene Inhalte“); wer die Liste ansieht, soll keinem
   fremden Server etwas verraten.
 - **„Geändert von“** kommt aus dem, was am Entwurf schon steht (`edited_at`, `edited_by`). Ohne Person (älterer Entwurf,
   Befehlszeile) steht nur „Geändert“ mit dem Zeitpunkt.
