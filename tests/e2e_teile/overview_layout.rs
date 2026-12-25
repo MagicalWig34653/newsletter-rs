@@ -127,7 +127,7 @@ async fn overview_layout_belongs_to_one_person_and_newsletter() {
 
     // Another newsletter of the same person starts with the standard.
     let other =
-        newsletter::mandanten::anlegen(&app.store, "Beispielverein", None, chrono::Utc::now())
+        newsletter::customer::create(&app.store, "Beispielverein", None, chrono::Utc::now())
             .await
             .unwrap();
     let in_other: Value = app

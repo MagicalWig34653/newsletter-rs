@@ -1,6 +1,6 @@
 //! The arrangement of the overview: which tiles a person sees per newsletter, in which order and size. The same
 //! functions serve the administration and the MCP tool. Warnings are not tiles: they always stay on top.
-use crate::rechte::Zugriff;
+use crate::permissions::Access;
 use crate::store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -173,8 +173,8 @@ fn find(id: &str) -> Option<&'static Kind> {
     CATALOG.iter().find(|k| k.id == id)
 }
 
-fn allowed(rights: &Zugriff, id: &str) -> bool {
-    find(id).is_some_and(|k| rights.hat(k.right))
+fn allowed(rights: &Access, id: &str) -> bool {
+    find(id).is_some_and(|k| rights.has(k.right))
 }
 
 /// The stored arrangement; `None` as long as the person has not changed anything. Unknown tiles are skipped.
@@ -196,13 +196,13 @@ async fn stored(store: &Store, user: u64) -> Result<Option<Vec<Tile>>, StoreErro
     }))
 }
 
-fn answer(rights: &Zugriff, stored: Option<Vec<Tile>>) -> Value {
+fn answer(rights: &Access, stored: Option<Vec<Tile>>) -> Value {
     let customized = stored.is_some();
     let mut tiles = stored.unwrap_or_else(standard);
     tiles.retain(|t| allowed(rights, &t.id));
     let catalog: Vec<Value> = CATALOG
         .iter()
-        .filter(|k| rights.hat(k.right))
+        .filter(|k| rights.has(k.right))
         .map(
             |k| json!({"id": k.id, "name": k.name, "description": k.description, "sizes": k.sizes}),
         )
@@ -211,16 +211,16 @@ fn answer(rights: &Zugriff, stored: Option<Vec<Tile>>) -> Value {
 }
 
 /// The person's own arrangement at the store's newsletter, with the tiles they may add.
-pub async fn read(store: &Store, user: u64, rights: &Zugriff) -> Result<Value, StoreError> {
+pub async fn read(store: &Store, user: u64, rights: &Access) -> Result<Value, StoreError> {
     Ok(answer(rights, stored(store, user).await?))
 }
 
 /// Checks a wanted arrangement; the error says what is wrong in the person's words.
-pub fn parse(rights: &Zugriff, tiles: &Value) -> Result<Vec<Tile>, String> {
+pub fn parse(rights: &Access, tiles: &Value) -> Result<Vec<Tile>, String> {
     let tiles: Vec<Tile> = serde_json::from_value(tiles.clone())
         .map_err(|_| "Jede Kachel braucht id und size (s, m oder l).".to_string())?;
     for (i, tile) in tiles.iter().enumerate() {
-        let Some(kind) = find(&tile.id).filter(|k| rights.hat(k.right)) else {
+        let Some(kind) = find(&tile.id).filter(|k| rights.has(k.right)) else {
             return Err(format!("Die Kachel „{}“ gibt es nicht.", tile.id));
         };
         if !kind.sizes.contains(&tile.size) {
@@ -238,7 +238,7 @@ pub fn parse(rights: &Zugriff, tiles: &Value) -> Result<Vec<Tile>, String> {
 pub async fn save(
     store: &Store,
     user: u64,
-    rights: &Zugriff,
+    rights: &Access,
     mut tiles: Vec<Tile>,
 ) -> Result<Value, StoreError> {
     let before = stored(store, user).await?.unwrap_or_else(standard);
@@ -261,7 +261,7 @@ pub async fn save(
 }
 
 /// Back to the standard.
-pub async fn reset(store: &Store, user: u64, rights: &Zugriff) -> Result<Value, StoreError> {
+pub async fn reset(store: &Store, user: u64, rights: &Access) -> Result<Value, StoreError> {
     sqlx::query("DELETE FROM overview_layouts WHERE user_id = ? AND mandant_id = ?")
         .bind(user)
         .bind(store.mandant())

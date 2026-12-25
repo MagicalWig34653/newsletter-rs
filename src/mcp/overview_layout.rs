@@ -1,5 +1,5 @@
 use super::{Ergebnis, Server};
-use crate::{overview_layout as layout, rechte::Zugriff};
+use crate::{overview_layout as layout, permissions::Access};
 use serde_json::{Value, json};
 
 impl Server {
@@ -7,7 +7,7 @@ impl Server {
     pub(super) async fn overview_layout(
         &self,
         args: &Value,
-        rights: &Zugriff,
+        rights: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         let user = user.ok_or("Die eigene Anordnung gibt es nur für eine angemeldete Person.")?;
