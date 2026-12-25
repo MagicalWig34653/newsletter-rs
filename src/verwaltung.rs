@@ -138,6 +138,14 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/api/overview", get(uebersicht))
         .route("/admin/api/overview/series", get(overview_series))
         .route(
+            "/admin/api/overview/layout",
+            get(overview_layout::read).post(overview_layout::save),
+        )
+        .route(
+            "/admin/api/overview/layout/reset",
+            post(overview_layout::reset),
+        )
+        .route(
             "/admin/api/recipients",
             get(empfaenger_liste).post(empfaenger_anlegen),
         )
@@ -1894,6 +1902,7 @@ async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
 }
 
 mod overview;
+mod overview_layout;
 pub(crate) use overview::{Range, counts as overview_counts, series as overview_series_data};
 
 #[derive(Deserialize)]
@@ -2038,6 +2047,13 @@ async fn uebersicht_daten(
     .bind(st.mandant())
     .fetch_one(st.pool())
     .await?;
+    let (drafts, drafts_ready): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*), COUNT(k.tested_hash) FROM campaigns k WHERE k.mandant_id = ? AND k.status = 'draft' AND {}",
+        umfang.versaende("k")
+    )))
+    .bind(st.mandant())
+    .fetch_one(st.pool())
+    .await?;
     let letzter = match letzter {
         Some((id, betreff, status, freigabe, fertig, scheduled_at)) => {
             let planned = versand::Campaign {
@@ -2177,6 +2193,7 @@ async fn uebersicht_daten(
         "letzter_versand": letzter,
         "next_send": next_send,
         "hat_entwurf": hat_entwurf,
+        "drafts": {"total": drafts, "ready": drafts_ready},
         "heute_gesendet": heute,
         "warnungen": warnungen,
         "setup_tasks": setup_tasks,

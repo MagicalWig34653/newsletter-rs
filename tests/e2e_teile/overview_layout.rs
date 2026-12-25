@@ -126,9 +126,10 @@ async fn overview_layout_belongs_to_one_person_and_newsletter() {
     assert_eq!(layout(&app, &anna).await["tiles"], tiles(&mine));
 
     // Another newsletter of the same person starts with the standard.
-    let other = newsletter::mandanten::anlegen(&app.store, "Beispielverein", None, chrono::Utc::now())
-        .await
-        .unwrap();
+    let other =
+        newsletter::mandanten::anlegen(&app.store, "Beispielverein", None, chrono::Utc::now())
+            .await
+            .unwrap();
     let in_other: Value = app
         .http
         .get(format!("{}/admin/api/overview/layout", app.base))
@@ -146,7 +147,11 @@ async fn overview_layout_belongs_to_one_person_and_newsletter() {
     let first = "Standard";
     let for_ben = Assistant::connect(&app, &ben.email).await;
     let read = for_ben.layout(json!({"newsletter": first})).await;
-    assert_eq!(read["structuredContent"]["tiles"], tiles(&STANDARD), "{read}");
+    assert_eq!(
+        read["structuredContent"]["tiles"],
+        tiles(&STANDARD),
+        "{read}"
+    );
     let bens = [("last_send", "l"), ("subscribed", "s")];
     let set = for_ben
         .layout(json!({"newsletter": first, "tiles": tiles(&bens)}))
@@ -165,9 +170,7 @@ async fn overview_layout_belongs_to_one_person_and_newsletter() {
     assert_eq!(refused["isError"], true, "{refused}");
 
     // "Zurück zum Standard" in the administration.
-    let reset = app
-        .ok_post(&anna, "overview/layout/reset", json!({}))
-        .await;
+    let reset = app.ok_post(&anna, "overview/layout/reset", json!({})).await;
     assert_eq!(reset["customized"], false);
     assert_eq!(reset["tiles"], tiles(&STANDARD));
 }
@@ -181,20 +184,26 @@ async fn overview_layout_shows_only_tiles_the_person_may_see_and_keeps_the_rest(
         .await;
     // Without the right to read sends the two send tiles are gone, without a gap.
     let role = app
-        .ok_post(&anna, "roles", json!({"name": "Nur Adressen", "description": "Nur Empfänger ansehen"}))
+        .ok_post(
+            &anna,
+            "roles",
+            json!({"name": "Nur Adressen", "description": "Nur Empfänger ansehen"}),
+        )
         .await["id"]
         .clone();
-    app.ok_post(&anna, &format!("roles/{role}/rights"), json!({"rights": ["kontakte.lesen"]}))
-        .await;
+    app.ok_post(
+        &anna,
+        &format!("roles/{role}/rights"),
+        json!({"rights": ["kontakte.lesen"]}),
+    )
+    .await;
     let without = app.verwalter(&["Nur Adressen"]).await;
     // She arranged this while she could still read sends.
-    sqlx::query(
-        "UPDATE overview_layouts SET user_id = (SELECT id FROM users WHERE email = ?)",
-    )
-    .bind(&without.email)
-    .execute(app.store.pool())
-    .await
-    .unwrap();
+    sqlx::query("UPDATE overview_layouts SET user_id = (SELECT id FROM users WHERE email = ?)")
+        .bind(&without.email)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
     let seen = layout(&app, &without).await;
     assert_eq!(seen["tiles"], tiles(&[("subscribed", "s")]), "{seen}");
     // Saving what is visible keeps the hidden ones at their place.

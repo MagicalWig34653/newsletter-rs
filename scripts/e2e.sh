@@ -343,6 +343,11 @@ overview_browser() {
   BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$OVERVIEW_ADMIN \
     DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_OVERVIEW:-browser_overview} node "$ROOT/e2e/overview.mjs" ||
     { tail -40 "$TMP/overview.log"; exit 1; }
+  # Arranging the overview runs on the data of the charts test, with two people of its own.
+  LAYOUT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email anna@example.test --name "Anna Beispiel")
+  OTHER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email ben@example.test --name "Ben Beispiel")
+  BASE=$BASE LAYOUT_LINK=$LAYOUT_LINK OTHER_LINK=$OTHER_LINK node "$ROOT/e2e/overview-layout.mjs" ||
+    { tail -40 "$TMP/overview.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_OVERVIEW:-}" ]]; then overview_browser; echo "E2E (overview only) green."; exit 0; fi
 if [[ -z "$NUR" ]] && part browser-core; then

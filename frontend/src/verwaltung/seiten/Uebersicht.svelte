@@ -1,12 +1,17 @@
 <script lang="ts">
-  import { CircleCheck, Clock, LogOut, Send, TriangleAlert, UserRound } from '@lucide/svelte';
-  import { onMount } from 'svelte';
+  import { CircleCheck, Clock, LogOut, Plus, Send, TriangleAlert, UserRound } from '@lucide/svelte';
+  import { onMount, tick } from 'svelte';
+  import * as Dialog from '$lib/components/ui/dialog';
   import { Button } from '$lib/components/ui/button';
   import { Skeleton } from '$lib/components/ui/skeleton';
   import { anfrage, app, href, prozent, zahl, zeit } from '../api.svelte';
   import Envelope from '../Envelope.svelte';
   import Kopf from '../Kopf.svelte';
+  import ConfirmDialog from '../ConfirmDialog.svelte';
+  import ExtraTile from '../ExtraTile.svelte';
   import OverviewCharts from '../OverviewCharts.svelte';
+  import TileFrame from '../TileFrame.svelte';
+  import { moved, STANDARD, type Layout, type Size, type Tile } from '../overview-layout';
   import type { Range, Series } from '../overview-chart';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
@@ -42,6 +47,7 @@
     letzter_versand: Letzter | null;
     next_send: Pick<Letzter, 'id' | 'betreff' | 'zustand'> | null;
     hat_entwurf: boolean;
+    drafts: { total: number; ready: number };
     heute_gesendet: number;
     warnungen: Notice[];
     setup_tasks?: SetupTask[];
@@ -115,10 +121,99 @@
     if (l?.status !== 'sending' || !l.offen || warnings.some((w) => w.versand === l.id)) return warnings;
     return [{ art: 'running', text: `„${l.betreff}“ wird gerade verschickt.`, versand: l.id }, ...warnings];
   }
+  // The own arrangement. Every change is saved at once; the view keeps what was arranged also when saving fails.
+  let layout = $state<Layout | null>(null);
+  let layoutError = $state(false);
+  let saveError = $state(false);
+  let editing = $state(false);
+  let adding = $state(false);
+  let resetting = $state(false);
+  let announcement = $state('');
+  let grid = $state<HTMLElement | null>(null);
+  let tooTall = $state(false);
+  let dragged = '';
+  // One write after the other, so the last arrangement wins.
+  let writes: Promise<unknown> = Promise.resolve();
+  const tiles = $derived(layout?.tiles ?? STANDARD);
+  const entryOf = (id: string) => layout?.catalog.find((e) => e.id === id);
+
+  async function loadLayout() {
+    layoutError = false;
+    const r = await anfrage<Layout>('GET', 'overview/layout');
+    if (r.status === 200) layout = r.daten;
+    else layoutError = true;
+  }
+  function write(path: string, body: unknown) {
+    writes = writes.then(async () => {
+      const r = await anfrage<Layout>('POST', path, body);
+      saveError = r.status !== 200;
+      if (r.status === 200 && path.endsWith('reset')) layout = r.daten;
+    });
+  }
+  function save(next: Tile[]) {
+    if (!layout || next === layout.tiles) return;
+    layout = { ...layout, tiles: next, customized: true };
+    write('overview/layout', { tiles: next });
+    void measure();
+  }
+  /** "Does not fit without scrolling any more": the height without the bars for arranging. */
+  async function measure() {
+    await tick();
+    const page = grid?.closest<HTMLElement>('.page-scroll');
+    if (!editing || !grid || !page || window.innerWidth < 1024) return void (tooTall = false);
+    const rows = new Set([...grid.querySelectorAll<HTMLElement>('[data-testid="tile"]')].map((t) => t.offsetTop));
+    const bar = grid.querySelector<HTMLElement>('[data-testid="tile"] > [role="group"]')?.offsetHeight ?? 0;
+    tooTall = page.scrollHeight - rows.size * (bar + 14) > page.clientHeight + 4;
+  }
+  function edit(on: boolean) {
+    editing = on;
+    announcement = on ? 'Anpassen: Kacheln verschieben, Größe wählen oder entfernen.' : 'Anordnung übernommen.';
+    void measure();
+  }
+  const control = (id: string, name: string) => grid?.querySelector<HTMLElement>(`[data-tile="${id}"] [data-control="${name}"]`);
+  async function move(from: number, to: number, name?: string) {
+    const next = moved(tiles, from, to);
+    if (next === tiles) return;
+    const id = tiles[from].id;
+    save(next);
+    announcement = `${entryOf(id)?.name} steht jetzt an Stelle ${to + 1} von ${next.length}.`;
+    await tick();
+    if (name) control(id, name)?.focus();
+  }
+  function resize(id: string, size: Size) {
+    save(tiles.map((t) => (t.id === id ? { ...t, size } : t)));
+  }
+  async function remove(id: string) {
+    const at = tiles.findIndex((t) => t.id === id);
+    const next = tiles.filter((t) => t.id !== id);
+    save(next);
+    announcement = `${entryOf(id)?.name} entfernt.`;
+    await tick();
+    const neighbour = next[Math.min(at, next.length - 1)];
+    if (neighbour) control(neighbour.id, 'remove')?.focus();
+  }
+  async function add(id: string) {
+    const sizes = entryOf(id)?.sizes ?? ['s'];
+    save([...tiles, { id, size: sizes[0] }]);
+    adding = false;
+    editing = true;
+    announcement = `${entryOf(id)?.name} hinzugefügt.`;
+    await tick();
+    grid?.querySelector(`[data-tile="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+  function reset() {
+    if (!layout) return;
+    write('overview/layout/reset', {});
+    announcement = 'Die Übersicht steht wieder auf dem Standard.';
+    void writes.then(measure);
+  }
+
   onMount(() => {
     laden();
     loadSeries();
+    loadLayout();
   });
+  const hasCharts = $derived(tiles.some((t) => t.id.endsWith('_chart')));
 
   // An installation nobody has named yet is called "Standard"; that is no sender.
   const sender = $derived(app.sitzung?.mandant.name === 'Standard' ? '' : app.sitzung?.mandant.name);
@@ -148,22 +243,32 @@
     },
     next_send: null,
     hat_entwurf: false,
+    drafts: { total: 0, ready: 0 },
     heute_gesendet: 1234,
     warnungen: [],
     setup_tasks: [],
   };
 </script>
 
-<Kopf titel="Übersicht" text="Wie es um den Newsletter steht.">
+<Kopf titel="Übersicht" text={editing ? 'Ordnen Sie Ihre Übersicht. Das gilt nur für Sie und diesen Newsletter.' : 'Wie es um den Newsletter steht.'}>
   {#snippet aktionen()}
-    <div class="segmented" role="group" aria-label="Zeitraum der Diagramme">
-      {#each [['30d', '30 Tage'], ['12m', '12 Monate']] as [r, label] (r)}
-        <button type="button" aria-pressed={range === r} data-testid="range-{r}" onclick={() => setRange(r as Range)}>{label}</button>
-      {/each}
-    </div>
-    {#if app.darf('versand.bearbeiten')}
-      <!-- Without a mail server, setting one up is the main action of the page. -->
-      <Button variant={d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1" href={href('/drafts/new')}>Neuer Entwurf</Button>
+    {#if editing}
+      <Button variant="outline" class="max-lg:h-11" onclick={() => (adding = true)}><Plus aria-hidden="true" />Kachel hinzufügen</Button>
+      <Button variant="outline" class="max-lg:h-11" disabled={!layout?.customized} onclick={() => (resetting = true)}>Auf Standard zurücksetzen</Button>
+      <Button class="max-lg:h-11" data-testid="customize-done" onclick={() => edit(false)}>Fertig</Button>
+    {:else}
+      {#if hasCharts}
+        <div class="segmented" role="group" aria-label="Zeitraum der Diagramme">
+          {#each [['30d', '30 Tage'], ['12m', '12 Monate']] as [r, label] (r)}
+            <button type="button" aria-pressed={range === r} data-testid="range-{r}" onclick={() => setRange(r as Range)}>{label}</button>
+          {/each}
+        </div>
+      {/if}
+      <Button variant="outline" class="max-lg:h-11" disabled={!layout || !d} data-testid="customize" onclick={() => edit(true)}>Anpassen</Button>
+      {#if app.darf('versand.bearbeiten')}
+        <!-- Without a mail server, setting one up is the main action of the page. -->
+        <Button variant={d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1" href={href('/drafts/new')}>Neuer Entwurf</Button>
+      {/if}
     {/if}
   {/snippet}
 </Kopf>
@@ -214,29 +319,14 @@
   </a>
 {/snippet}
 
-{#snippet inhalt(d: Daten, mailServerMissing = false, loadingCharts = false)}
-  <!-- Noch gar keine Empfänger: die Nullen treten zurück, der nächste Schritt steht darunter. -->
-  {@const nobody = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0}
-  <h2 class="sr-only">Auf einen Blick</h2>
-  <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-    {@render figureCard('Angemeldet', d.angemeldet, `${d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter`, 'angemeldet', UserRound, true, nobody)}
-    {@render figureCard('Unbestätigt', d.unbestaetigt, `${d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung`, 'unbestaetigt', Clock, false, nobody)}
-    {@render figureCard('Abgemeldet', d.abgemeldet, `${d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr`, 'abgemeldet', LogOut, false, nobody)}
-    {@render figureCard('Unzustellbar', d.unzustellbar, 'letzte Sendung gescheitert', 'unzustellbar', TriangleAlert, false, nobody)}
-
-    {#if loadingCharts}
-      <OverviewCharts series={null} loading />
-    {:else}
-      <OverviewCharts bind:this={charts} {series} error={seriesError} retry={loadSeries} load={fetchSeries} sentBefore={d.letzter_versand != null} />
-    {/if}
-  </div>
-
-  <section class="{card} {sendCard} mt-4 flex flex-col justify-center px-5 py-[18px] max-[359px]:px-4 sm:py-3.5" aria-labelledby="last-send-title" data-testid="last-send">
+{#snippet lastSend(d: Daten, size: Size, loadingCharts: boolean, mailServerMissing: boolean)}
+  <div class="flex min-w-0 flex-col">
+  <section class="{card} {size === 'l' ? sendCard : ''} flex flex-col justify-center px-5 py-[18px] max-[359px]:px-4 sm:py-3.5" aria-labelledby="last-send-title" data-testid="last-send">
     {#if d.letzter_versand}
       {@const l = d.letzter_versand}
       {@const total = l.gesendet + l.offen + l.fehlgeschlagen}
-      <div class="grid grid-cols-[minmax(0,1fr)] items-center gap-x-[22px] gap-y-4 sm:grid-cols-[190px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(0,1fr)_auto]">
-        <Envelope subject={loadingCharts ? '' : l.betreff} {sender} stamp={l.id} />
+      <div class="grid grid-cols-[minmax(0,1fr)] items-center gap-x-[22px] gap-y-4 {size === 'l' ? 'sm:grid-cols-[190px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(0,1fr)_auto]' : ''}">
+        {#if size === 'l'}<Envelope subject={loadingCharts ? '' : l.betreff} {sender} stamp={l.id} />{/if}
         <div class="min-w-0">
           <h2 id="last-send-title" class="m-0 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">Letzter Versand · <span class="laden-wert">{l.zustand}</span></h2>
           <p class="{subject} truncate"><span class="laden-wert">{l.betreff}</span></p>
@@ -252,15 +342,15 @@
           {/if}
         </div>
         <!-- Side by side down to 320 px; a wider font wraps a figure as a whole, never inside the number. -->
-        <dl class="m-0 flex flex-wrap justify-between gap-x-2 gap-y-2 whitespace-nowrap sm:gap-x-[26px] sm:col-span-2 xl:col-span-1">
+        <dl class="m-0 flex flex-wrap justify-between gap-x-2 gap-y-2 whitespace-nowrap sm:gap-x-[26px] {size === 'l' ? 'sm:col-span-2 xl:col-span-1' : ''}">
           <div><dt class="text-sm max-[359px]:text-[13px] text-muted-foreground">Zugestellt</dt><dd class="figure m-0 text-[26px] max-[359px]:text-[24px]"><span class="laden-wert">{zahl(l.gesendet)}</span></dd></div>
           <div><dt class="text-sm max-[359px]:text-[13px] text-muted-foreground">Zustellquote</dt><dd class="figure m-0 text-[26px] max-[359px]:text-[24px] text-key"><span class="laden-wert">{prozent(l.zustellquote)}</span></dd></div>
           <div><dt class="text-sm max-[359px]:text-[13px] text-muted-foreground">Abmeldequote</dt><dd class="figure m-0 text-[26px] max-[359px]:text-[24px]"><span class="laden-wert">{prozent(l.abmeldequote)}</span></dd></div>
         </dl>
       </div>
     {:else}
-      <div class="grid grid-cols-[minmax(0,1fr)] items-center gap-x-[22px] gap-y-4 sm:grid-cols-[190px_minmax(0,1fr)]">
-        <Envelope {sender} />
+      <div class="grid grid-cols-[minmax(0,1fr)] items-center gap-x-[22px] gap-y-4 {size === 'l' ? 'sm:grid-cols-[190px_minmax(0,1fr)]' : ''}">
+        {#if size === 'l'}<Envelope {sender} />{/if}
         <div class="min-w-0">
           <h2 id="last-send-title" class="m-0 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">Letzter Versand</h2>
           {#if d.next_send}
@@ -281,7 +371,78 @@
       Nächster Versand: <span class="laden-wert">{d.next_send.zustand}</span> · {#if app.darf('versand.lesen')}<a class="quiet-link" href={href(`/campaigns/${d.next_send.id}`)}>{d.next_send.betreff}</a>{:else}{d.next_send.betreff}{/if}
     </p>
   {/if}
-  <p class="m-0 mt-2.5 px-5 text-sm text-muted-foreground" data-testid="today-line">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'}<span class="hidden sm:inline">{' · '}</span><span class="block sm:inline">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
+  </div>
+{/snippet}
+
+{#snippet tileContent(tile: Tile, d: Daten, mailServerMissing: boolean, loadingCharts: boolean)}
+  <!-- Noch gar keine Empfänger: die Nullen treten zurück, der nächste Schritt steht darunter. -->
+  {@const nobody = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0}
+  {#if tile.id === 'subscribed'}
+    {@render figureCard('Angemeldet', d.angemeldet, `${d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter`, 'angemeldet', UserRound, true, nobody)}
+  {:else if tile.id === 'pending'}
+    {@render figureCard('Unbestätigt', d.unbestaetigt, `${d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung`, 'unbestaetigt', Clock, false, nobody)}
+  {:else if tile.id === 'unsubscribed'}
+    {@render figureCard('Abgemeldet', d.abgemeldet, `${d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr`, 'abgemeldet', LogOut, false, nobody)}
+  {:else if tile.id === 'undeliverable'}
+    {@render figureCard('Unzustellbar', d.unzustellbar, 'letzte Sendung gescheitert', 'unzustellbar', TriangleAlert, false, nobody)}
+  {:else if tile.id === 'subscribers_chart' || tile.id === 'changes_chart' || tile.id === 'sends_chart'}
+    {@const which = tile.id === 'subscribers_chart' ? 'subscribers' : tile.id === 'changes_chart' ? 'changes' : 'sends'}
+    {#if loadingCharts}
+      <OverviewCharts tile={which} series={null} loading />
+    {:else}
+      <OverviewCharts tile={which} onopen={(w) => charts?.show(w)} {series} error={seriesError} retry={loadSeries} sentBefore={d.letzter_versand != null} />
+    {/if}
+  {:else if tile.id === 'last_send'}
+    {@render lastSend(d, tile.size, loadingCharts, mailServerMissing)}
+  {:else if tile.id === 'sending_today'}
+    {#if tile.size === 'l'}
+      <p class="m-0 -mt-1.5 px-5 text-sm text-muted-foreground" data-testid="today-line">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'}<span class="hidden sm:inline">{' · '}</span><span class="block sm:inline">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
+    {:else}
+      <section class="{card} flex flex-col px-[18px] py-[15px] text-muted-foreground" data-testid="today-line">
+        <span>Heute versendet</span>
+        <b class="figure mt-[3px] mb-1 text-[38px] text-foreground">{zahl(d.heute_gesendet)}</b>
+        <span class="text-sm">Dauerhaft ausgeschlossen: {zahl(d.bereinigt)}</span>
+      </section>
+    {/if}
+  {:else if tile.id === 'running_send' || tile.id === 'drafts' || tile.id === 'log' || tile.id === 'domains'}
+    <ExtraTile id={tile.id} send={d.letzter_versand} drafts={d.drafts} changed={laden} />
+  {/if}
+{/snippet}
+
+{#snippet inhalt(d: Daten, mailServerMissing = false, loadingCharts = false)}
+  <h2 class="sr-only">Auf einen Blick</h2>
+  {#if tiles.length === 0}
+    <section class="{card} flex flex-col items-start gap-3 px-5 py-6" data-testid="overview-empty">
+      <h2 class="m-0">Ihre Übersicht ist leer</h2>
+      <p class="m-0 text-muted-foreground">Holen Sie sich Kacheln zurück oder nehmen Sie wieder den Standard. Hinweise stehen weiter oben.</p>
+      <div class="flex flex-wrap gap-2">
+        <Button class="max-lg:h-11" onclick={() => (adding = true)}>Kachel hinzufügen</Button>
+        <Button variant="outline" class="max-lg:h-11" onclick={reset}>Auf Standard zurücksetzen</Button>
+      </div>
+    </section>
+  {/if}
+  <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" bind:this={grid} data-testid="tiles">
+    {#each tiles as tile, index (tile.id)}
+      <TileFrame
+        {tile}
+        {index}
+        count={tiles.length}
+        entry={entryOf(tile.id)}
+        {editing}
+        onmove={(to, name) => move(index, to, name)}
+        onresize={(size) => resize(tile.id, size)}
+        onremove={() => remove(tile.id)}
+        ondragged={() => (dragged = tile.id)}
+        ondropped={() => move(tiles.findIndex((t) => t.id === dragged), index)}
+      >
+        {@render tileContent(tile, d, mailServerMissing, loadingCharts)}
+      </TileFrame>
+    {/each}
+  </div>
+  {#if !loadingCharts}
+    <!-- The large view of the charts; the tiles and "Versände vergleichen" open it. -->
+    <OverviewCharts bind:this={charts} {series} load={fetchSeries} sentBefore={d.letzter_versand != null} />
+  {/if}
 {/snippet}
 
 {#snippet setupChecklist(pendingTasks: SetupTask[], first: boolean)}
@@ -314,7 +475,7 @@
 
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
-{:else if !d}
+{:else if !d || (!layout && !layoutError)}
   <div class="page-scroll">{@render noticeLine([], null)}<Laden form="kacheln">{@render inhalt(BEISPIEL, false, true)}</Laden></div>
 {:else}
   {@const pendingTasks = d.setup_tasks?.filter((task) => Object.hasOwn(setupTasks, task)) ?? []}
@@ -325,8 +486,45 @@
   {@const setupFirst = pendingTasks.length > 0 && (needsMailServer || !list.length)}
   <div class="page-scroll inhalt-ein">
     {#if list.length || !setupFirst}{@render noticeLine(list, d)}{/if}
+    {#if layoutError}
+      <div class="mb-3"><Meldung art="warnung">Ihre Anordnung konnte nicht geladen werden; hier steht der Standard. <button type="button" class="quiet-link" onclick={loadLayout}>Erneut versuchen</button></Meldung></div>
+    {/if}
+    {#if saveError}
+      <div class="mb-3" data-testid="layout-save-error"><Meldung art="fehler">Anordnung nicht gespeichert. <button type="button" class="quiet-link" onclick={() => write('overview/layout', { tiles })}>Erneut versuchen</button></Meldung></div>
+    {/if}
+    {#if editing && tooTall}
+      <p class="m-0 mb-3 text-sm text-muted-foreground" data-testid="too-tall">Passt nicht mehr ohne Scrollen auf den Bildschirm. Kleinere Kacheln helfen.</p>
+    {/if}
     {#if setupFirst}{@render setupChecklist(pendingTasks, true)}{/if}
     {@render inhalt(d, mailServerMissing)}
     {#if !setupFirst && pendingTasks.length}{@render setupChecklist(pendingTasks, false)}{/if}
   </div>
 {/if}
+
+<p class="sr-only" aria-live="polite">{announcement}</p>
+
+<Dialog.Root bind:open={adding}>
+  <Dialog.Content class="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-2xl" data-testid="tile-catalog">
+    <Dialog.Header>
+      <Dialog.Title>Kachel hinzufügen</Dialog.Title>
+      <Dialog.Description>Neue Kacheln stehen zunächst am Ende Ihrer Übersicht.</Dialog.Description>
+    </Dialog.Header>
+    <ul class="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
+      {#each layout?.catalog ?? [] as e (e.id)}
+        <li class="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5" data-catalog={e.id}>
+          <span class="min-w-0">
+            <strong class="block font-semibold">{e.name}</strong>
+            <span class="text-sm text-muted-foreground">{e.description}</span>
+          </span>
+          {#if tiles.some((t) => t.id === e.id)}
+            <span class="shrink-0 text-sm text-muted-foreground">Schon da</span>
+          {:else}
+            <Button variant="outline" class="shrink-0 pointer-coarse:h-11" aria-label="{e.name} hinzufügen" onclick={() => add(e.id)}>Hinzufügen</Button>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </Dialog.Content>
+</Dialog.Root>
+
+<ConfirmDialog bind:open={resetting} title="Auf Standard zurücksetzen?" text="Ihre eigene Anordnung für diesen Newsletter geht verloren." action="Zurücksetzen" onconfirm={reset} />
