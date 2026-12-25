@@ -71,16 +71,14 @@ sie ist.
 
 Wer andere Server nach derselben Vorlage betreibt, sucht hier vergeblich nach einigen Dateien und Secrets:
 
-| Aus der Vorlage bekannt | Hier |
-|---|---|
-| Passwort für den Mailversand als Secret | in der Verwaltung unter „Mailserver“ |
-| Schlüssel für Claude als Secret | in der Verwaltung unter „Server“ (nur für die KI-Hilfe, freiwillig) |
-| Schlüssel für die Geheimnisse in der Datenbank (in der Vorlage `settings_key`) | `<STACK>_encryption_key`, Pflicht und schon in `stack.yaml`; beim Wechsel zusätzlich `<STACK>_encryption_key_old` (`stack.schluessel-alt.yaml`) |
-| Start-Geheimnis für die erste Person (`bootstrap_token`) | gibt es nicht: `setup.sh` bzw. `admin.sh` gibt einen Link aus, mit dem die erste Person ihren Passkey einrichtet |
-| Prüfskript als Swarm-Config | nicht nötig: die Prüfung steckt im Programm (`newsletter healthcheck`) |
-| Zusatz für einen festen Node (`stack.pinned.yaml`) | `stack.node.yaml` |
-| S3-Ablage | gibt es nicht: Bilder und Medien liegen in der Datenbank und damit in ihrer Sicherung |
-| GitHub-App, OpenAI, Push-Mitteilungen | gibt es nicht |
+- **Passwort für den Mailversand als Secret:** in der Verwaltung unter „Mailserver“
+- **Schlüssel für Claude als Secret:** in der Verwaltung unter „Server“ (nur für die KI-Hilfe, freiwillig)
+- **Schlüssel für die Geheimnisse in der Datenbank (in der Vorlage `settings_key`):** `<STACK>_encryption_key`, Pflicht und schon in `stack.yaml`; beim Wechsel zusätzlich `<STACK>_encryption_key_old` (`stack.schluessel-alt.yaml`)
+- **Start-Geheimnis für die erste Person (`bootstrap_token`):** gibt es nicht: `setup.sh` bzw. `admin.sh` gibt einen Link aus, mit dem die erste Person ihren Passkey einrichtet
+- **Prüfskript als Swarm-Config:** nicht nötig: die Prüfung steckt im Programm (`newsletter healthcheck`)
+- **Zusatz für einen festen Node (`stack.pinned.yaml`):** `stack.node.yaml`
+- **S3-Ablage:** gibt es nicht: Bilder und Medien liegen in der Datenbank und damit in ihrer Sicherung
+- **GitHub-App, OpenAI, Push-Mitteilungen:** gibt es nicht
 
 Die Gründe je Punkt stehen im Quellrepo in
 [docs/entscheidungen.md](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/entscheidungen.md#2026-12-25--abweichungen-von-der-server-vorlage-karte-1a36b495)
