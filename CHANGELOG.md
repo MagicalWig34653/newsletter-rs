@@ -9,6 +9,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Beim Anlegen oder Anklicken eines Bausteins stehen seine Einstellungen wieder von oben da; bisher war am Rechner
   unter Umständen „Bild wählen“ weggerollt.
 - Wer direkt nach dem Tippen die Seite wechselt, verliert die letzte Eingabe nicht mehr.
+- Unter „Mails an Leser“ und bei der Bildbeschreibung in „Medien“ kommt vor dem Verlassen eine Rückfrage,
+  wenn Änderungen noch nicht gespeichert sind. Bisher gingen sie ohne Hinweis verloren.
 
 ### „Text ändern“ auch für eingefügtes HTML unter „Mails an Leser“
 - Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und

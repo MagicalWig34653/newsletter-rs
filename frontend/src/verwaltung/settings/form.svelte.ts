@@ -1,6 +1,6 @@
 // One form per category: its own values, its own save, and a question before unsaved changes are left.
-import { onDestroy, onMount } from 'svelte';
-import { anfrage, leave, sitzungLaden } from '../api.svelte';
+import { anfrage, sitzungLaden } from '../api.svelte';
+import { askBeforeLeaving } from '../leave-guard';
 
 export function categoryForm<T extends Record<string, string | boolean>>(read: () => T, reload: () => Promise<void>) {
   const values = $state(read());
@@ -8,19 +8,7 @@ export function categoryForm<T extends Record<string, string | boolean>>(read: (
   let running = $state(false);
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   const dirty = $derived(JSON.stringify(values) !== base);
-  const question = () => !dirty || confirm('Ihre Änderungen sind noch nicht gespeichert. Trotzdem verlassen?');
-  // Reload or closing the tab: the browser asks too.
-  const unload = (e: BeforeUnloadEvent) => {
-    if (dirty) e.preventDefault();
-  };
-  onMount(() => {
-    leave.ask = question;
-    window.addEventListener('beforeunload', unload);
-  });
-  onDestroy(() => {
-    if (leave.ask === question) leave.ask = null;
-    window.removeEventListener('beforeunload', unload);
-  });
+  askBeforeLeaving(() => dirty);
 
   async function send(body: Record<string, string | boolean>, done = 'Gespeichert.') {
     running = true;
