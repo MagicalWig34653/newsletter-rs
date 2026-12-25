@@ -61,6 +61,8 @@ mod mail_servers;
 mod media;
 #[path = "e2e_teile/newsletter_groups.rs"]
 mod newsletter_groups;
+#[path = "e2e_teile/overview_layout.rs"]
+mod overview_layout;
 #[path = "e2e_teile/people.rs"]
 mod people;
 #[path = "e2e_teile/reader_pages.rs"]
