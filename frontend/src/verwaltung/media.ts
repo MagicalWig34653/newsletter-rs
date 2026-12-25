@@ -20,17 +20,14 @@ export type Medium = {
   previous: { bytes: number; width: number; height: number; replaced_at: string; expires_at: string } | null;
 };
 
-export type ListedMedium = Medium & { uses: number; fetches_total: number };
+/** What the newsletter's appearance uses an image for. */
+export type AppearanceUses = { logo?: boolean; symbol?: boolean; link_preview?: boolean };
 
-export type MediumDetail = Medium & {
+export type ListedMedium = Medium & AppearanceUses & { uses: number; fetches_total: number };
+
+export type MediumDetail = Medium & AppearanceUses & {
   used_in: MediaUse[];
   hidden: number;
-  /** It is the logo in the signup mails and reader pages. */
-  logo?: boolean;
-  /** It is the symbol of the reader pages. */
-  symbol?: boolean;
-  /** It is the image of the link preview. */
-  link_preview?: boolean;
   in_sent: boolean;
   own_address: boolean;
   can_edit: boolean;
@@ -68,6 +65,17 @@ export function reduction(m: Medium): { line: string; notes: string[] } {
 }
 
 export const newsletters = (n: number) => `${n.toLocaleString('de-DE')} ${n === 1 ? 'Newsletter' : 'Newslettern'}`;
+
+/** What the list says an image is used for. */
+export function usedFor(m: ListedMedium) {
+  const uses = [
+    m.logo && 'Logo',
+    m.symbol && 'Symbol',
+    m.link_preview && 'Vorschaubild für Links',
+    m.uses > 0 && `In ${newsletters(m.uses)}`,
+  ].filter(Boolean);
+  return uses.join(' · ') || 'Noch nicht verwendet';
+}
 
 /** The file as base64, or the message why it cannot be sent. */
 export async function encodeFile(file: File): Promise<{ data: string } | { error: string }> {

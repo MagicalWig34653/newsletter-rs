@@ -547,6 +547,9 @@ impl Uses {
     }
 }
 
+/// Logo, dark logo, symbol and link preview image of a newsletter.
+type AppearanceRow = (Option<u64>, Option<u64>, Option<u64>, Option<u64>);
+
 /// Days the page of a medium draws.
 pub const FETCH_DAYS: i64 = 30;
 
@@ -701,6 +704,31 @@ impl Store {
         .fetch_all(self.pool())
         .await?;
         Ok(rows.into_iter().collect())
+    }
+
+    /// The media the newsletter's appearance uses, each with (logo, symbol, image of the link preview).
+    pub async fn media_appearance_uses(
+        &self,
+    ) -> Result<std::collections::HashMap<u64, (bool, bool, bool)>, sqlx::Error> {
+        let row: Option<AppearanceRow> = sqlx::query_as(
+            "SELECT logo_media_id, logo_dark_media_id, symbol_media_id, share_media_id FROM mandanten WHERE id = ?",
+        )
+        .bind(self.mandant())
+        .fetch_optional(self.pool())
+        .await?;
+        let mut uses = std::collections::HashMap::<u64, (bool, bool, bool)>::new();
+        if let Some((logo, dark, symbol, preview)) = row {
+            for id in [logo, dark].into_iter().flatten() {
+                uses.entry(id).or_default().0 = true;
+            }
+            if let Some(id) = symbol {
+                uses.entry(id).or_default().1 = true;
+            }
+            if let Some(id) = preview {
+                uses.entry(id).or_default().2 = true;
+            }
+        }
+        Ok(uses)
     }
 
     /// Bytes the customer's media take, previous versions included.
