@@ -61,6 +61,8 @@ const HINTS = {
   'welcome-off': 'Hier prüfen: Willkommens-Mail ausgeschaltet; der Hinweis sagt, was das für neue Leser heißt.',
   'page-confirmed-editor': 'Hier prüfen: „Anmeldung bestätigt“ von oben: Titel der Seite auf der Fläche, eine Leiste mit einem Umschalter Handy/Rechner, darunter die Vorschau so hoch wie die Seite.',
   'system-text': 'Hier prüfen: Unter „Textfassung“ steht, dass der Abmeldelink darin stehen muss; kein „wird automatisch angehängt“.',
+  'text-edit-html': 'Hier prüfen: „Mails an Leser“, eine eingefügte Mail. Unter „Text ändern“ wurde „jeden Monat“ direkt in die Mail getippt; darunter steht die Änderung zum Zurücknehmen.',
+  'text-edit-mail': 'Hier prüfen: Die Test-Mail zeigt den getippten Text („jeden Monat“), Gestaltung und Knopf sind unverändert.',
   'page-editor': 'Hier prüfen: Eine Seite im selben Editor, ohne HTML; darunter die Seite so, wie Leser sie im Browser sehen.',
   'page-published': 'Hier prüfen: Seite übernommen; Leser sehen ab jetzt diesen Stand.',
   'reader-pending': 'Hier prüfen: Die geänderte Seite „Bitte bestätigen“ direkt nach dem Eintragen.',
@@ -669,6 +671,41 @@ await editor.getByRole('button', { name: 'HTML bearbeiten …' }).click();
 assert.doesNotMatch(await dialog(p).innerText(), /Text ändern/);
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
+
+// ---------------------------------------------------------------- pasted HTML: "Text ändern" right in the mail (card 106CCA0B)
+const readerKey = new URL(p.url()).pathname.split('/').pop();
+const PASTED = '<!DOCTYPE html><html><body style="margin:0;background:#f4f1ea"><table role="presentation" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff"><tr><td style="padding:32px;font-family:Georgia,serif;color:#1f2937"><h1 style="margin:0 0 16px;color:#0054a3">Nur noch ein Klick</h1><p style="line-height:1.6">Schön, dass Sie Neues aus der Beispielpraxis lesen möchten.</p><p><a href="{{confirm_link}}" style="display:inline-block;padding:10px 18px;background:#0054a3;color:#ffffff;text-decoration:none;border-radius:4px">Anmeldung bestätigen</a></p></td></tr></table></body></html>';
+const pastedSubject = IMAGES ? 'Bitte bestätigen' : `Bitte bestätigen ${run}`;
+const before = 'Schön, dass Sie Neues aus der Beispielpraxis lesen möchten.';
+const after = 'Schön, dass Sie jeden Monat Neues aus der Beispielpraxis lesen möchten.';
+await adminPost(`signup-mails/${readerKey}`, { subject: pastedSubject, text: `${before}\n\n{{confirm_link}}`, html: PASTED, blocks: null, text_manual: true, revision: null });
+await p.reload();
+const editTab = editor.getByRole('button', { name: 'Text ändern', exact: true });
+await editTab.waitFor({ timeout: 10000 });
+assert.equal(await editTab.getAttribute('aria-pressed'), 'true', 'a pasted reader mail does not open in "Text ändern"');
+const typing = p.frameLocator('iframe[title="Mail zum Ändern"]');
+await typing.locator('[data-edit-text]').filter({ hasText: 'lesen möchten' }).fill(after);
+const changes = p.getByTestId('text-edit-changes');
+await changes.filter({ hasText: 'jeden Monat' }).waitFor();
+// The preview beside the editor follows what is typed, before anything is saved.
+await preview.frameLocator('iframe[title="Vorschau der Mail (HTML)"]').getByText(after).waitFor({ timeout: 10000 });
+await shoot(p, 'text-edit-html', { mark: p.getByRole('region', { name: 'Text ändern' }) });
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor();
+await typing.locator('[data-edit-text]').filter({ hasText: 'jeden Monat' }).waitFor();
+await sendTest.click();
+await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
+const [pastedId] = await knownMessages('chef@example.test', `[Test] ${pastedSubject}`);
+const pastedMail = await (await fetch(`${API}/api/v1/message/${pastedId}`)).json();
+assert.ok(pastedMail.HTML.includes(`<p style="line-height:1.6">${after}</p>`), `typed text missing in the test mail: ${pastedMail.HTML}`);
+assert.ok(pastedMail.HTML.includes('<h1 style="margin:0 0 16px;color:#0054a3">Nur noch ein Klick</h1>'), 'the rest of the HTML changed');
+assert.ok(pastedMail.Text.includes('jeden Monat'), `text version did not follow: ${pastedMail.Text}`);
+await shootMail('chef@example.test', `[Test] ${pastedSubject}`, 'text-edit-mail');
+await publish.click();
+await p.getByText(/Neue Anmeldungen bekommen Ihren eigenen Text/).waitFor();
+await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
+await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
+await p.getByText(/Neue Anmeldungen bekommen den Standardtext/).waitFor();
 
 // ---------------------------------------------------------------- welcome switch
 await open('Willkommens-Mail');

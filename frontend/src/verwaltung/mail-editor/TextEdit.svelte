@@ -25,6 +25,7 @@
     blocks = null,
     text,
     syncText = true,
+    readerMail = false,
     width = 'desktop',
     marks = [],
     onchange = () => {},
@@ -35,6 +36,8 @@
     text: string;
     /** False while the text version is built from the blocks anyway. */
     syncText?: boolean;
+    /** A mail under "Mails an Leser": the server asks for its right instead of the drafts' one. */
+    readerMail?: boolean;
     width?: 'phone' | 'desktop';
     /** Placeholders the mail shows by name, as in "Gestalten". */
     marks?: { code: string; label: string }[];
@@ -52,7 +55,7 @@
   // The server said no to what was typed: sending the same again would not help.
   let refused = $state(false);
   // The mail when "Text ändern" opened: every change counts from there, so applying is repeatable.
-  let base: { html: string } | { blocks: Block[] } = { html: '' };
+  let base: { html: string; reader_mail?: boolean } | { blocks: Block[] } = { html: '' };
   // What each text is in the text version by now (it follows typed passages one step at a time).
   let synced: string[] = [];
   // The mail as last opened or handed to the page: when it comes back as that, it is our own change, not a new mail.
@@ -114,7 +117,7 @@
     linkPicked = null;
     linkError = null;
     applyFailed = null;
-    base = blocks ? { blocks: $state.snapshot(blocks) as Block[] } : { html };
+    base = blocks ? { blocks: $state.snapshot(blocks) as Block[] } : { html, reader_mail: readerMail };
     const r = await anfrage<Opened>('POST', 'campaigns/text-edit', base);
     if (mine !== round) return;
     if (r.status === 200) {
