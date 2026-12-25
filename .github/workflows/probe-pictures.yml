@@ -1,0 +1,57 @@
+name: probe-pictures
+on:
+  push:
+    branches: [brain/6e3e358f-pictures]
+permissions:
+  contents: read
+jobs:
+  pictures:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Services
+        run: |
+          brew install mariadb mailpit bash >/dev/null
+          data="$RUNNER_TEMP/db"
+          "$(brew --prefix mariadb)/bin/mariadb-install-db" --datadir="$data" --auth-root-authentication-method=normal >/dev/null
+          nohup "$(brew --prefix mariadb)/bin/mariadbd" --no-defaults --datadir="$data" --port=3307 --bind-address=127.0.0.1 --socket="$RUNNER_TEMP/db.sock" >"$RUNNER_TEMP/db.log" 2>&1 &
+          for _ in $(seq 1 120); do mariadb-admin -S "$RUNNER_TEMP/db.sock" -uroot ping >/dev/null 2>&1 && break; sleep 0.5; done
+          mariadb -S "$RUNNER_TEMP/db.sock" -uroot -e "CREATE USER IF NOT EXISTS 'root'@'127.0.0.1'; ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY 'testpw'; GRANT ALL ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION; CREATE DATABASE browser_media; CREATE DATABASE browser_signup_mails"
+          nohup mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025 >"$RUNNER_TEMP/mailpit.log" 2>&1 &
+          mkdir -p "$RUNNER_TEMP/shim"
+          cat > "$RUNNER_TEMP/shim/docker" <<'SHIM'
+          #!/bin/sh
+          case "$1" in
+            ps) echo local ;;
+            exec) shift 3; exec mariadb -h127.0.0.1 -P3307 --protocol=tcp --default-character-set=utf8mb4 "$@" ;;
+          esac
+          SHIM
+          chmod +x "$RUNNER_TEMP/shim/docker"
+          echo "$RUNNER_TEMP/shim" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          (cd frontend && npm ci --no-audit --no-fund && npm run build)
+          cargo build --features e2e
+          npm install --no-save --no-package-lock --no-audit --no-fund --prefix scripts playwright@1.65.1
+          node scripts/node_modules/playwright/cli.js install chromium
+      - name: Pictures
+        env:
+          E2E_EXTERN: "1"
+          TEST_DATABASE_URL: mysql://root:testpw@127.0.0.1:3307
+          E2E_SMTP_ADDR: 127.0.0.1:1025
+          E2E_MAILPIT_API: http://127.0.0.1:8025
+        run: |
+          B="$(brew --prefix)/bin/bash"
+          mkdir -p "$PWD/shots/media" "$PWD/shots/signup"
+          rc=0
+          E2E_ONLY_MEDIA=1 MEDIA_IMAGES="$PWD/shots/media" "$B" scripts/e2e.sh || rc=1
+          E2E_ONLY_SIGNUP_MAILS=1 SIGNUP_MAIL_IMAGES="$PWD/shots/signup" "$B" scripts/e2e.sh || rc=1
+          mkdir out
+          cp shots/media/*branding* shots/signup/share-* out/ || rc=1
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: out
