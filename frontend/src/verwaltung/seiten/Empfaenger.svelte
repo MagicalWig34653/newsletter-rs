@@ -37,7 +37,10 @@
   let previous = '';
   let revision = 0;
   let refreshing = $state(false);
+  /** False while the page is being left: the address already belongs to the next one. */
+  const here = () => location.pathname === BASIS + '/recipients';
   function restore() {
+    if (!here()) return;
     const q = new URLSearchParams(location.search);
     suche = q.get('search') ?? q.get('suche') ?? '';
     seite = Math.max(1, Number(q.get('page') ?? q.get('seite')) || 1);
@@ -100,6 +103,7 @@
   const query = $derived(new URLSearchParams({ ...filters, ...(seite > 1 ? { page: String(seite) } : {}) }).toString());
 
   async function laden() {
+    if (!here()) return;
     const request = ++revision;
     fehler = null;
     refreshing = true;
@@ -352,7 +356,7 @@
 {:else if !d}
   <div class="page-scroll"><Laden form="tabelle" zeilen={8} /></div>
 {:else}
-  <div class="page-fill inhalt-ein" aria-busy={refreshing} inert={refreshing}>
+  <div class="page-fill" aria-busy={refreshing} inert={refreshing}>
   {#if d.sentence}<p class="mb-1 text-sm font-medium [overflow-wrap:anywhere]">{d.sentence}</p>{/if}
   <div class="mb-3 flex items-center justify-between gap-3">
     <p class="m-0 shrink-0 text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} Empfänger</p>

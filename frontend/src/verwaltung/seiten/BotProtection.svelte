@@ -10,6 +10,7 @@
   import PageHeader from '../Kopf.svelte';
   import Field from '../Feld.svelte';
   import Alert from '../Meldung.svelte';
+  import Laden from '../Laden.svelte';
 
   type Protection = 'none' | 'torwache' | 'turnstile';
   type WayKey = 'system' | 'domain' | 'forms' | 'turnstile' | 'unprotected';
@@ -302,10 +303,7 @@
 {#if failed}
   <Alert art="fehler">Die Seite lässt sich gerade nicht laden. <button type="button" class="-my-2 inline-block cursor-pointer py-2 underline underline-offset-4 active:opacity-60" onclick={load}>Erneut versuchen</button></Alert>
 {:else if !d}
-  <div class="grid gap-4 lg:grid-cols-3" aria-busy="true" aria-label="Wird geladen">
-    <div class="h-80 animate-pulse rounded-xl bg-muted lg:col-span-2"></div>
-    <div class="h-80 animate-pulse rounded-xl bg-muted"></div>
-  </div>
+  <Laden form="formular" />
 {:else}
   {#if !editable && tab !== 'overview'}
     <p class="mt-0 mb-4 text-sm text-muted-foreground">Sie können alles ansehen. Ändern darf, wer die Einstellungen des Newsletters verwalten darf.</p>

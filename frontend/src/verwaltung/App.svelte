@@ -9,6 +9,7 @@
   import Bestaetigung from './Bestaetigung.svelte';
   import MailBestaetigung from './MailBestaetigung.svelte';
   import Shell from './Shell.svelte';
+  import Pages from './Pages.svelte';
   import Laden from './Laden.svelte';
   import Ladefehler from './Ladefehler.svelte';
   import AuthRahmen from './AuthRahmen.svelte';
@@ -45,12 +46,66 @@
 
   const teil = $derived(teilpfad());
   const bereich = $derived(bereichZu(teil));
-  const teile = $derived(teil.split('/').filter(Boolean));
   const titel = $derived(teil === '/account' ? 'Mein Konto' : (bereich?.titel ?? 'Nicht gefunden'));
-  const erlaubt = $derived(!bereich || sichtbar(bereich, (r) => app.darf(r)));
 </script>
 
 <svelte:document onclick={verweiseAbfangen} />
+
+<!-- One page of the administration, from its own address: during a change two are mounted (Pages.svelte). -->
+{#snippet page(path: string)}
+  {@const teil = teilpfad(path)}
+  {@const bereich = bereichZu(teil)}
+  {@const teile = teil.split('/').filter(Boolean)}
+  {#if teil === '/account'}
+    <Konto />
+  {:else if !bereich}
+    <Hinweisseite titel="Seite nicht gefunden" text="Diese Adresse gibt es in der Verwaltung nicht." />
+  {:else if !sichtbar(bereich, (r) => app.darf(r))}
+    <Hinweisseite
+      titel="Nicht freigegeben"
+      text="Für diese Seite fehlt Ihnen die Berechtigung. Fragen Sie eine Person mit Zugang zu „Personen & Rechte“, ob sie Ihnen eine passende Rolle gibt."
+    />
+  {:else if bereich.id === 'uebersicht'}
+    <Uebersicht />
+  {:else if bereich.id === 'empfaenger'}
+    {#if teile[1]}<EmpfaengerEinzeln id={teile[1]} />{:else}<Empfaenger />{/if}
+  {:else if bereich.id === 'tags'}
+    <Tags />
+  {:else if bereich.id === 'forms'}
+    <Forms />
+  {:else if bereich.id === 'signup-mails'}
+    {#if teile[1]}<SignupMail mailKey={teile[1]} />{:else}<SignupMails />{/if}
+  {:else if bereich.id === 'entwuerfe'}
+    {#if teile[1]}<DraftEditor id={teile[1]} />{:else}<Entwuerfe />{/if}
+  {:else if bereich.id === 'vorlagen'}
+    <Templates />
+  {:else if bereich.id === 'versaende'}
+    {#if teile[2] === 'edit'}<DraftEditor id={teile[1]} resume />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
+  {:else if bereich.id === 'media'}
+    {#if teile[1]}<MediumDetail id={teile[1]} />{:else}<Media />{/if}
+  {:else if bereich.id === 'import'}
+    <Import />
+  {:else if bereich.id === 'personen'}
+    {#if teile[1] === 'person' && teile[2]}<Person id={teile[2]} />{:else}<Personen reiter={teile[1] ?? ''} />{/if}
+  {:else if bereich.id === 'protokoll'}
+    <AuditLog />
+  {:else if bereich.id === 'mailserver'}
+    <Mailserver />
+  {:else if bereich.id === 'senders'}
+    {#if teile[1]}<SenderDetail id={teile[1]} />{:else}<Senders />{/if}
+  {:else if bereich.id === 'domains'}
+    <DomainsAndWebsite />
+  {:else if bereich.id === 'newsletter'}
+    <Newsletters />
+  {:else if bereich.id === 'server'}
+    <ServerSeite />
+  {:else if bereich.id === 'bot-protection'}
+    <BotProtection />
+  {:else if bereich.id === 'einstellungen'}
+    <Einstellungen />
+  {/if}
+{/snippet}
+
 
 {#if teil === '/setup'}
   <Einrichten />
@@ -77,56 +132,7 @@
   <NoAccess />
 {:else}
   <Shell {titel}>
-    {#key app.pfad}
-      {#if teil === '/account'}
-        <Konto />
-      {:else if !bereich}
-        <Hinweisseite titel="Seite nicht gefunden" text="Diese Adresse gibt es in der Verwaltung nicht." />
-      {:else if !erlaubt}
-        <Hinweisseite
-          titel="Nicht freigegeben"
-          text="Für diese Seite fehlt Ihnen die Berechtigung. Fragen Sie eine Person mit Zugang zu „Personen & Rechte“, ob sie Ihnen eine passende Rolle gibt."
-        />
-      {:else if bereich.id === 'uebersicht'}
-        <Uebersicht />
-      {:else if bereich.id === 'empfaenger'}
-        {#if teile[1]}<EmpfaengerEinzeln id={teile[1]} />{:else}<Empfaenger />{/if}
-      {:else if bereich.id === 'tags'}
-        <Tags />
-      {:else if bereich.id === 'forms'}
-        <Forms />
-      {:else if bereich.id === 'signup-mails'}
-        {#if teile[1]}<SignupMail mailKey={teile[1]} />{:else}<SignupMails />{/if}
-      {:else if bereich.id === 'entwuerfe'}
-        {#if teile[1]}<DraftEditor id={teile[1]} />{:else}<Entwuerfe />{/if}
-      {:else if bereich.id === 'vorlagen'}
-        <Templates />
-      {:else if bereich.id === 'versaende'}
-        {#if teile[2] === 'edit'}<DraftEditor id={teile[1]} resume />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
-      {:else if bereich.id === 'media'}
-        {#if teile[1]}<MediumDetail id={teile[1]} />{:else}<Media />{/if}
-      {:else if bereich.id === 'import'}
-        <Import />
-      {:else if bereich.id === 'personen'}
-        {#if teile[1] === 'person' && teile[2]}<Person id={teile[2]} />{:else}<Personen reiter={teile[1] ?? ''} />{/if}
-      {:else if bereich.id === 'protokoll'}
-        <AuditLog />
-      {:else if bereich.id === 'mailserver'}
-        <Mailserver />
-      {:else if bereich.id === 'senders'}
-        {#if teile[1]}<SenderDetail id={teile[1]} />{:else}<Senders />{/if}
-      {:else if bereich.id === 'domains'}
-        <DomainsAndWebsite />
-      {:else if bereich.id === 'newsletter'}
-        <Newsletters />
-      {:else if bereich.id === 'server'}
-        <ServerSeite />
-      {:else if bereich.id === 'bot-protection'}
-        <BotProtection />
-      {:else if bereich.id === 'einstellungen'}
-        <Einstellungen />
-      {/if}
-    {/key}
+    <Pages {page} />
   </Shell>
 {/if}
 

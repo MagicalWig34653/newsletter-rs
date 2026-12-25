@@ -655,7 +655,7 @@ await admin.route(settings, async (route) => {
   await route.fulfill({ status: 500, json: {} });
 });
 await admin.goto(`${BASE}/admin/bot-protection`);
-await admin.getByLabel('Wird geladen').waitFor();
+await admin.getByTestId('platzhalter').first().waitFor();
 await images(admin, 'loading', null);
 finish();
 await admin.getByText('Die Seite lässt sich gerade nicht laden.').waitFor();

@@ -359,11 +359,26 @@
   max-width: 100%;
   white-space: normal;
 }
+/* The frame of a page (Pages.svelte) takes no part in the layout; the next page waits unseen until it has its content. */
+.page-view {
+  display: contents;
+}
+.page-view.page-pending {
+  display: block;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.page-view.just-shown * {
+  transition: none !important;
+}
+
 /* Overview pages on a laptop: a page with a long part (`.page-scroll`) is exactly as high as the window and only
    that part scrolls, so head, filters and actions stay on screen. `.page-fill` hands the height on to a part inside.
    Smaller windows and phones scroll the whole page as before. */
 @media (min-width: 1024px) and (min-height: 640px) {
-  .app-main:has(.page-scroll) {
+  .app-main:has(> .page-view:not(.page-pending) .page-scroll) {
     display: flex;
     flex-direction: column;
     /* Not stretched by the frame: the height below counts. */
@@ -371,16 +386,16 @@
     height: 100dvh;
     padding-block: 26px 12px;
   }
-  .app-main:has(.page-scroll) > * {
+  .app-main:has(> .page-view:not(.page-pending) .page-scroll) > .page-view > * {
     flex-shrink: 0;
   }
-  .app-main:has(.page-scroll) .page-fill {
+  .app-main:has(> .page-view:not(.page-pending) .page-scroll) .page-fill {
     display: flex;
     flex-direction: column;
     flex: 1 1 0;
     min-height: 0;
   }
-  .app-main:has(.page-scroll) .page-scroll {
+  .app-main:has(> .page-view:not(.page-pending) .page-scroll) .page-scroll {
     flex: 0 1 auto;
     min-height: 10rem;
     overflow: auto;
@@ -397,7 +412,7 @@
     background: var(--background);
   }
   /* Head of a detail page: back link, then title, state and actions side by side. */
-  .app-main:has(.page-scroll) .page-head {
+  .app-main:has(> .page-view:not(.page-pending) .page-scroll) .page-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -405,10 +420,10 @@
     row-gap: 0.25rem;
     margin-bottom: 0.75rem;
   }
-  .app-main:has(.page-scroll) .page-head > * {
+  .app-main:has(> .page-view:not(.page-pending) .page-scroll) .page-head > * {
     margin: 0;
   }
-  .app-main:has(.page-scroll) .page-head > .page-back {
+  .app-main:has(> .page-view:not(.page-pending) .page-scroll) .page-head > .page-back {
     flex-basis: 100%;
   }
 }
@@ -425,49 +440,49 @@
    preview and the actions stay where they are. */
 @media (min-width: 1280px) and (min-height: 640px) {
   /* Side by side, the columns need the room: no width cap (card 9C68877E). */
-  .app-main:has(.page-columns) {
+  .app-main:has(> .page-view:not(.page-pending) .page-columns) {
     max-width: none;
   }
   /* A long subject or a wider font must not add a line to the head, it would push the columns down: the state moves up
      next to the back link and the subject stays on one line. */
-  .app-main:has(.page-columns) .page-head > .page-back {
+  .app-main:has(> .page-view:not(.page-pending) .page-columns) .page-head > .page-back {
     order: -2;
     flex-basis: auto;
   }
-  .app-main:has(.page-columns) .page-head > p {
+  .app-main:has(> .page-view:not(.page-pending) .page-columns) .page-head > p {
     order: -1;
   }
-  .app-main:has(.page-columns) .page-head::before {
+  .app-main:has(> .page-view:not(.page-pending) .page-columns) .page-head::before {
     content: '';
     flex-basis: 100%;
   }
-  .app-main:has(.page-columns) .page-head > h1 {
+  .app-main:has(> .page-view:not(.page-pending) .page-columns) .page-head > h1 {
     flex: 1 1 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .app-main:has(.page-columns) .page-head > h1,
-  .app-main:has(.page-columns) .page-head > h1 ~ div {
+  .app-main:has(> .page-view:not(.page-pending) .page-columns) .page-head > h1,
+  .app-main:has(> .page-view:not(.page-pending) .page-columns) .page-head > h1 ~ div {
     order: 1;
   }
-  .app-main:has(.page-columns) {
+  .app-main:has(> .page-view:not(.page-pending) .page-columns) {
     padding-inline: 1rem;
   }
-  .app-main:has(.page-scroll) .page-columns {
+  .app-main:has(> .page-view:not(.page-pending) .page-scroll) .page-columns {
     flex: 1 1 0;
     grid-template-rows: minmax(0, 1fr);
     align-items: stretch;
     gap: 0.75rem;
   }
-  .app-main:has(.page-scroll) .page-columns > * {
+  .app-main:has(> .page-view:not(.page-pending) .page-scroll) .page-columns > * {
     position: static;
     min-height: 0;
     max-height: none;
     overflow: auto;
   }
   /* The mail editor scrolls up and down only; scrolling a chosen block into view never shifts it sideways. */
-  .app-main:has(.page-scroll) .page-columns > .draft-edit {
+  .app-main:has(> .page-view:not(.page-pending) .page-scroll) .page-columns > .draft-edit {
     overflow-x: hidden;
   }
 
@@ -542,7 +557,7 @@
   }
 
   /* Column "Versand": recipients, sender and spam assessment scroll; test mail, code and release stay in view. */
-  .app-main:has(.page-scroll) .page-columns > .draft-send {
+  .app-main:has(> .page-view:not(.page-pending) .page-scroll) .page-columns > .draft-send {
     overflow: hidden;
   }
   .page-columns .draft-send-settings {
@@ -587,7 +602,7 @@
 
 /* The draft view: a flex column inside the page. */
 @media (min-width: 1024px) and (min-height: 640px) {
-  .app-main:has(.page-scroll) > .draft-view {
+  .app-main:has(> .page-view:not(.page-pending) .page-scroll) > .page-view > .draft-view {
     display: flex;
     flex-direction: column;
     flex: 1 1 0;
@@ -600,28 +615,18 @@
 
 /* Pages with the mail editor use the whole width (card 8F14B715). A page that will show it carries `page-wide`
    already on its loading placeholder, so the width does not change when the content arrives (card 2B88EEE3). */
-.app-main:has(.mail-editor, .page-wide) {
+.app-main:has(> .page-view:not(.page-pending) :is(.mail-editor, .page-wide)) {
   max-width: none;
 }
 /* Room below the last line for the save button that floats on a phone. */
 @media (max-width: 639px) {
-  .app-main:has(.mail-editor) {
+  .app-main:has(> .page-view:not(.page-pending) .mail-editor) {
     padding-bottom: 5rem;
   }
 }
 
-/* Platzhalter beim Laden (Laden.svelte): fliegen dezent ein, die Balken pulsieren leise und etwas versetzt.
+/* Platzhalter beim Laden (Laden.svelte): stehen still da, nur die Balken pulsieren leise und etwas versetzt.
    Bei „Bewegung reduzieren“ steht alles still (Regel unten). */
-@keyframes platz-ein {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 /* Die Füllung wechselt zwischen zwei Graustufen (7 % und 17 % der Textfarbe). Über die Deckkraft wäre der Unterschied
    auf dem hellen Grund nur etwa 10 von 255 Stufen und kaum zu sehen. */
 @keyframes platz-puls {
@@ -632,23 +637,6 @@
   50% {
     background-color: color-mix(in oklab, var(--foreground) 17%, transparent);
   }
-}
-.platz-ein {
-  animation: platz-ein 0.3s ease-out both;
-}
-/* Der fertige Inhalt blendet kurz ein (nur Deckkraft, keine Bewegung, keine Größenänderung), damit der Wechsel vom
-   Platzhalter nicht hart ist. */
-@keyframes inhalt-ein {
-  from {
-    opacity: 0.3;
-  }
-  to {
-    opacity: 1;
-  }
-}
-.inhalt-ein,
-.content-enter {
-  animation: inhalt-ein 0.2s ease-out both;
 }
 .platz-puls {
   animation: platz-puls 2.4s ease-in-out infinite;
@@ -703,37 +691,6 @@
   }
 }
 
-/* Page transitions (see navigation-transition.ts): only the content slides, a few pixels and quickly. The old page is
-   not drawn at all (card 2B88EEE3): cross-fading it lays two pages over each other and scales it to the new width. */
-html[data-slide] .app-main {
-  view-transition-name: page;
-}
-::view-transition-group(page) {
-  animation: none;
-}
-::view-transition-group(root),
-::view-transition-new(root) {
-  animation: none;
-}
-::view-transition {
-  pointer-events: none;
-}
-::view-transition-old(root),
-::view-transition-old(page) {
-  display: none;
-}
-::view-transition-new(page) {
-  animation: 200ms ease-out both page-in-forward;
-}
-html[data-slide='back']::view-transition-new(page) {
-  animation-name: page-in-back;
-}
-@keyframes page-in-forward {
-  from { opacity: 0; transform: translateX(28px); }
-}
-@keyframes page-in-back {
-  from { opacity: 0; transform: translateX(-28px); }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -3997,6 +3997,39 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Die Oberfläche bekommt dafür keine Anzeige der Versionsnummer. **Grund:** Sie zeigt bisher keine,
   und das Release soll nur die vorhandenen Stellen auf 1.0.0 bringen.
 
+## 2026-12-24 – Seitenwechsel ohne Bewegung und ohne leeren Moment (Karte C2E11FB9)
+
+- **Ursache (nachgestellt):** Ein Wechsel zeigte bis zu drei Bilder nacheinander: die neue Seite gleitet leer herein,
+  nach 200 ms fliegt der Platzhalter ein, dann blendet der Inhalt ein; dazu wechselt die Breite.
+- **Entscheidung:** Die Gleit-Übergänge (View Transitions) und die Einblendungen von Platzhalter und Inhalt entfallen
+  ganz. **Grund:** Lino: „Buggt immer noch bei Seitenwechsel“; zwei Nachbesserungen (2B88EEE3, 360BE715) hatten nicht
+  gereicht. **Ändert** „short sideways page transitions“ vom 21.12. (FCE7E435).
+- **Entscheidung:** Die bisherige Seite bleibt stehen (nicht bedienbar), bis die nächste ihren Inhalt hat, höchstens
+  500 ms; dann erscheint die nächste mit ruhigem Platzhalter (`Pages.svelte`). Der Menüpunkt reagiert sofort.
+  **Grund:** Unter einer halben Sekunde sieht die Person nur alt und neu; länger soll sie sehen, dass geladen wird.
+- **Entscheidung:** „Zurück“ und „Vorwärts“ stellen die Stelle in der Liste selbst wieder her, jeder andere Wechsel
+  beginnt oben. **Grund:** Der Inhalt kommt nach der Adresse, der Browser trifft die Stelle nicht.
+- **Entscheidung (25.12., Abnahme):** Die Vorschau unter „Einstellungen“ ist ein Rahmen mit fester Höhe wie ein
+  Handy-Bildschirm; eine längere Seite rollt darin. **Grund:** Vorher wuchs er beim ersten Füllen nach unten. Die
+  Vorschau beim Bearbeiten einer Leser-Mail richtet sich weiter nach der Höhe der Seite.
+
+## 2026-12-25 – Beim Laden springt auf keiner Seite etwas (Karte C2E11FB9)
+
+- **Entscheidung:** Alles, was erst mit den Daten kommt und über dem Inhalt stünde (Zeile „Alle auswählen“, Zahl der
+  Bilder und Einträge, Knöpfe im Seitenkopf), hat seinen Platz schon beim Laden; fehlt es danach (leere Liste), bleibt
+  der Platz frei. Platzhalter von Entwurf, Medien, Protokoll, Newsletter und „Mails an Leser“ sind wie der Inhalt
+  aufgebaut. **Grund:** Lino will ohne Springen arbeiten; die Abnahme maß auf „Entwürfe“ rund 48 px Sprung.
+- **Entscheidung:** Der Hinweis „Die Links laufen über die Adresse dieses Systems“ auf „Medien“ steht unter den Bildern.
+  **Grund:** Ob er nötig ist, weiß die Seite erst mit der Liste; darüber würde er alles nach unten schieben. Beim
+  einzelnen Bild steht er weiterhin neben dem Link.
+- **Entscheidung:** Seiten, deren Aufbau von den Daten abhängt (Entwurf, Versand, Absender, Empfänger, Medium, einzelne
+  Mail an Leser), zeigen beim Laden nur die Überschrift und Textbalken, keine Kästen. **Grund:** Wie hoch Betreff, Name und
+  Hinweise werden, ist vorher nicht bekannt; ein gezeichneter Kasten stünde an anderer Stelle als der echte.
+- **Entscheidung:** „Beschreibung fehlt“ steht auf dem Medienbild statt darunter. **Grund:** Alle Kacheln sind gleich
+  hoch wie ihr Platzhalter.
+- `e2e/loading-jumps.mjs` misst jede Seite der Verwaltung mit Platzhalter und mit Inhalt (höchstens 6 px Abweichung),
+  in Chromium und WebKit, am Rechner und am Handy.
+
 ## 2026-12-24 – Logo und Symbol der Verwaltung aus „Medien“ (Karte 7CEE93AC)
 
 - **Entscheidung:** „Aussehen der Verwaltung“ nutzt für Logo und Symbol denselben Baustein wie „Branding“ (auswählen

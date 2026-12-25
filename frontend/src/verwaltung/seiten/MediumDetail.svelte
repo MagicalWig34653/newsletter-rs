@@ -5,7 +5,6 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
-  import { Skeleton } from '$lib/components/ui/skeleton';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, datum, geheZu as navigate, href, zeit } from '../api.svelte';
   import { encodeFile, MAX_DESCRIPTION, reduction, size, type MediaUse, type MediumDetail } from '../media';
@@ -153,18 +152,10 @@
 {#if error}
   <Ladefehler text={error} erneut={load} endgueltig={missing} />
 {:else if !medium}
-  <Laden form="kacheln">
-    <div class="grid gap-4 lg:grid-cols-2">
-      <Skeleton class="aspect-[4/3] w-full" />
-      <div class="flex flex-col gap-4">
-        <Skeleton class="h-28 w-full" />
-        <Skeleton class="h-32 w-full" />
-        <Skeleton class="h-24 w-full" />
-      </div>
-    </div>
-  </Laden>
+  <h1 class="mb-4">Bild</h1>
+  <Laden form="lines" />
 {:else}
-  <div class="inhalt-ein">
+  <div>
     <h1 class="mb-4 break-all">{medium.filename}</h1>
     <div class="grid items-start gap-4 lg:grid-cols-2">
       <div class="flex justify-center rounded-xl border bg-muted p-2">

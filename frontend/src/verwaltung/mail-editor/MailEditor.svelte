@@ -14,6 +14,28 @@
     problem: boolean;
     onsave: () => void;
   };
+
+  import { anfrage as request } from '../api.svelte';
+  import type { AiStatus as Status } from './AiAssist.svelte';
+  import type { Block as RenderBlock } from './blocks';
+
+  type Rendered = { html: string | null; text: string | null; parts: string[]; error: { index: number | null; text: string } | null };
+  // The blocks as last rendered ahead: the canvas of the next editor starts complete.
+  let ahead: { json: string; parts: string[] } | null = null;
+  export async function renderAhead(blocks: RenderBlock[]) {
+    const json = JSON.stringify(blocks);
+    const r = await request<Rendered>('POST', 'mail-blocks/render', { blocks: JSON.parse(json) });
+    if (r.status === 200) ahead = { json, parts: r.daten.parts };
+  }
+
+  // Kept for the next editor: the button is there with the toolbar, not after it.
+  let known: Status | null = null;
+  /** A page with an editor asks together with its own content. */
+  export async function loadAiStatus() {
+    const r = await request<Status>('GET', 'ai-assist/status');
+    if (r.status === 200) known = r.daten;
+    return known;
+  }
 </script>
 
 <script lang="ts">
@@ -303,7 +325,7 @@
   }
 
   // The server's HTML for the blocks: whole mail (for saving and the preview) and one piece per block (canvas).
-  let parts = $state<string[]>([]);
+  let parts = $state<string[]>(untrack(() => (blocks && ahead?.json === JSON.stringify(blocks) ? ahead.parts : [])));
   let blockError = $state<{ index: number | null; text: string } | null>(null);
   $effect(() => {
     incomplete = blockError !== null;
@@ -342,13 +364,12 @@
 
   // KI-Hilfe: only for mails (pages for readers have no free HTML), only for people who may edit drafts. Without a
   // key on the server the button stays visible but locked and says where to set it up.
-  let ai = $state<AiStatus | null>(null);
+  let ai = $state<AiStatus | null>(known);
   let aiOpen = $state(false);
   let aiSource = $state<Source | null>(null);
   onMount(async () => {
     if (!editable || !allowHtml || target !== 'mail') return;
-    const r = await anfrage<AiStatus>('GET', 'ai-assist/status');
-    if (r.status === 200) ai = r.daten;
+    ai = await loadAiStatus();
   });
   /** Takes what the person has chosen as the piece to rework: a text block, or the marked part of the HTML. */
   function openAi() {
@@ -443,7 +464,7 @@
         <button type="button" class={iconButton} aria-label="Wiederholen" title="Wiederholen (⇧⌘Z)" disabled={!redoStack.length} onclick={redo}><Redo2 size={16} aria-hidden="true" /></button>
       </div>
     {/if}
-    {#if ai && editable && mode !== 'preview'}
+    {#if ai && editable && allowHtml && target === 'mail' && mode !== 'preview'}
       <button type="button" class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted {ai.available ? '' : 'text-muted-foreground'}" aria-haspopup="dialog" aria-describedby={ai.available ? undefined : 'ai-locked-hint'} onclick={openAi} data-testid="ai-open" data-locked={ai.available ? undefined : 'true'}>
         {#if ai.available}<Sparkles size={15} aria-hidden="true" />{:else}<Lock size={15} aria-hidden="true" />{/if}
         KI-Hilfe

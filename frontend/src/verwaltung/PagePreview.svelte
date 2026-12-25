@@ -1,8 +1,13 @@
+<script lang="ts" module>
+  // Heights seen before, so the next frame of the same kind starts at its size.
+  const heights = new Map<string, number>();
+</script>
+
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { anfrage } from './api.svelte';
   import Meldung from './Meldung.svelte';
-  import Laden from './Laden.svelte';
+  import FrameSkeleton from './FrameSkeleton.svelte';
   import { Button } from '$lib/components/ui/button';
   import type { Block } from './mail-editor/blocks';
 
@@ -17,6 +22,7 @@
     body,
     scheme,
     tall,
+    hold = false,
   }: {
     pfad: string;
     title?: string;
@@ -25,14 +31,19 @@
     /** Settings, "Branding": asks with these values instead of a text, and only the frame is shown. */
     body?: Record<string, string>;
     scheme?: 'light' | 'dark';
-    /** A mail preview is sealed off, its height cannot be read: a frame that holds the confirmation mail. */
+    /** A fixed height, like a phone's screen: the frame is this tall from the first moment and stays so. */
     tall?: number;
+    /** The values are not there yet: show the frame's place, ask later. */
+    hold?: boolean;
   } = $props();
 
   let url = $state<string | null>(null);
   let fehler = $state<string | null>(null);
   /** Height of the page in the frame; until it is known, a modest one. */
-  let height = $state(untrack(() => tall) ?? 480);
+  const kind = untrack(() => `${pfad} ${body?.view ?? ''}`);
+  let height = $state(untrack(() => tall) ?? heights.get(kind) ?? 480);
+  /** The document is in the frame; until then a placeholder lies over it. */
+  let shown = $state(false);
   let observer: ResizeObserver | undefined;
   /** Room for the frame; a desktop-wide page is shown smaller to fit, never cut off. */
   let room = $state(0);
@@ -81,14 +92,24 @@
     const main = doc.querySelector('main');
     const card = main?.firstElementChild;
     shownDoc = doc;
+    // Switching the page's rules for dark devices must not be seen: its controls would fade from dark to light.
+    if (scheme) {
+      const still = new win.CSSStyleSheet();
+      still.replaceSync('*, *::before, *::after { transition: none !important; }');
+      doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, still];
+    }
     const measure = () => {
       paint(doc);
+      if (tall) return;
       const end = card && main ? card.getBoundingClientRect().bottom + win.scrollY + parseFloat(win.getComputedStyle(main).paddingBottom) : doc.documentElement.scrollHeight;
       height = Math.max(320, Math.ceil(end));
+      heights.set(kind, height);
     };
     measure();
-    observer = new win.ResizeObserver(measure);
+    // A frame later: resizing the frame from within the notification would make the observer complain (WebKit).
+    observer = new win.ResizeObserver(() => requestAnimationFrame(measure));
     observer.observe(card ?? doc.documentElement);
+    shown = true;
   }
   let zaehler = 0;
 
@@ -101,16 +122,21 @@
       fehler = null;
     } else {
       url = null;
+      shown = false;
       fehler = r.fehler ?? 'Die Vorschau lässt sich gerade nicht laden.';
     }
   }
 
   const stand = $derived(JSON.stringify([pfad, title, blocks, body]));
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // The first one at once; after that only after a pause in typing.
+  let asked = false;
   $effect(() => {
     void stand;
     clearTimeout(timer);
-    timer = setTimeout(() => void laden(), 400);
+    if (hold) return;
+    timer = setTimeout(() => void laden(), asked ? 400 : 0);
+    asked = true;
     return () => clearTimeout(timer);
   });
   onMount(() => () => {
@@ -122,19 +148,24 @@
 {#snippet frame()}
     <div class="preview-frame rounded-lg border bg-muted/40 p-2">
       <!-- Its width comes from the page, never from the frame inside, or the frame would hold its own room open. -->
-      <div class="[contain:inline-size]" bind:clientWidth={room}>
+      <div class="relative [contain:inline-size]">
+        <!-- The width is read from an empty box: the height that follows from it must not be part of what is watched. -->
+        <div bind:clientWidth={room}></div>
         <div class="mx-auto max-w-full overflow-hidden" style:width="{frameWidth * scale}px" style:height="{height * scale}px">
-          <iframe
-            title="Vorschau der Seite"
-            src={url}
-            referrerpolicy="no-referrer"
-            class="block origin-top-left border-0 bg-background"
-            onload={onLoad}
-            style:width="{frameWidth}px"
-            style:height="{height}px"
-            style:transform={scale < 1 ? `scale(${scale})` : undefined}
-          ></iframe>
+          {#if url}
+            <iframe
+              title="Vorschau der Seite"
+              src={url}
+              referrerpolicy="no-referrer"
+              class="block origin-top-left border-0 bg-background"
+              onload={onLoad}
+              style:width="{frameWidth}px"
+              style:height="{height}px"
+              style:transform={scale < 1 ? `scale(${scale})` : undefined}
+            ></iframe>
+          {/if}
         </div>
+        {#if !shown}<FrameSkeleton text="Vorschau wird geladen …" />{/if}
       </div>
     </div>
 {/snippet}
@@ -143,8 +174,6 @@
   {#if fehler}
     <Meldung>{fehler} Ihre Eingaben sind nicht verloren.</Meldung>
     <div><Button type="button" variant="outline" onclick={() => void laden()}>Erneut versuchen</Button></div>
-  {:else if !url}
-    <Laden form="vorschau" text="Vorschau wird geladen …" />
   {:else}
     {@render frame()}
   {/if}
@@ -155,8 +184,6 @@
   {#if fehler}
     <Meldung>{fehler} Ihre Eingaben sind nicht verloren.</Meldung>
     <div><Button type="button" variant="outline" onclick={() => void laden()}>Erneut versuchen</Button></div>
-  {:else if !url}
-    <Laden form="vorschau" text="Vorschau wird geladen …" />
   {:else}
     <p class="m-0 text-xs text-muted-foreground" role="status">
       {width === 'phone' ? 'So sieht die Seite auf einem Handy aus' : `So sieht die Seite am Rechner aus${scale < 1 ? ', verkleinert' : ''}`}, im Browser der Leser mit Ihrem

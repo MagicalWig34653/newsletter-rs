@@ -84,7 +84,8 @@
     {#if current.id === 'admin-appearance' && !(overview && !wide.current)}
       <span class="block truncate">Gilt für alle Newsletter dieser Installation</span>
     {:else}
-      <span class="block truncate" title={d?.kunde.name}>Für den Newsletter „{d?.kunde.name ?? '…'}“</span>
+      {@const name = d?.kunde.name ?? app.sitzung?.mandant?.name}
+      <span class="block truncate" title={name}>Für den Newsletter „{name ?? '…'}“</span>
     {/if}
   {/snippet}
 </Kopf>
@@ -123,9 +124,11 @@
       <Ladefehler text={failure} erneut={load} />
     {:else if !d}
       <!-- With the right to change, the placeholder has the form too, so nothing jumps. -->
-      <Laden form="formular">{@render content(app.darf('kunde.verwalten') ? { ...EXAMPLE, eigene: {}, logo_choices: [] } : EXAMPLE)}</Laden>
+      <!-- The links to the two reader mails take their place too. -->
+      {@const example = { ...EXAMPLE, confirm_mail: 'confirm', signup_mail: 'signup' }}
+      <Laden form="formular">{@render content(app.darf('kunde.verwalten') ? { ...example, eigene: {}, logo_choices: [] } : example)}</Laden>
     {:else}
-      <div class="inhalt-ein">
+      <div>
         {#if !d.eigene && current.id !== 'assign'}<div class="mb-4"><Meldung art="info">Sie können die Einstellungen ansehen. Ändern darf, wer den Newsletter verwaltet.</Meldung></div>{/if}
         {@render content(d)}
       </div>

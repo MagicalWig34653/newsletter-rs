@@ -29,6 +29,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   hinausgegangen ist oder gerade hinausgeht.
 - Im Protokoll steht bei einem vorhandenen Bild sein Dateiname statt „Bild (gelöscht)“.
 - Die Vorschau unter „Aussehen der Verwaltung“ zeigt die Anmeldung so, wie sie aussieht.
+- Der Wechsel zwischen den Seiten ist ruhig: Die bisherige Seite bleibt stehen, bis die nächste fertig ist, nichts
+  gleitet oder blendet ein. Nur wenn es spürbar dauert, erscheinen Platzhalter. „Zurück“ landet wieder an derselben
+  Stelle der Liste.
 - Ein breites eigenes Logo der Verwaltung wird auf der Anmeldeseite und im Menü nicht mehr gestaucht.
 
 ### „Text ändern“ auch für eingefügtes HTML unter „Mails an Leser“

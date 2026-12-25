@@ -93,8 +93,13 @@
     loadError = true;
     return false;
   }
+  /** The load in progress: a new form opens only once its preselected protection is known. */
+  let loading: Promise<boolean>;
+  async function create() {
+    if (await loading) show(null, 'create');
+  }
   onMount(async () => {
-    await load();
+    await (loading = load());
     // "Ändern" on the page "Schutz vor Bots" leads straight to the form.
     const wanted = ways?.find((w) => w.id === Number(new URLSearchParams(location.search).get('protection')));
     if (wanted && hasPermission('newsletter.verwalten')) show(wanted, 'edit');
@@ -298,13 +303,14 @@
 
 <PageHeader title="Formulare" description="Richten Sie Formulare für Ihre Website ein. Sie können den Eintrag vor dem Freischalten testen, nötig ist das nicht.">
   {#snippet actions()}
-    {#if canEdit && ways?.length}
-      <Button onclick={() => show(null, 'create')}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
+    <!-- The button keeps its place while loading; the empty list brings its own. -->
+    {#if canEdit && !loadError}
+      <Button class={ways && !ways.length ? 'invisible transition-none' : ''} onclick={create}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
     {/if}
   {/snippet}
 </PageHeader>
 
-{#if ways && !canEdit}<p class="text-sm text-muted-foreground">Sie dürfen Formulare ansehen, aber nicht ändern.</p>{/if}
+{#if !canEdit}<p class="text-sm text-muted-foreground">Sie dürfen Formulare ansehen, aber nicht ändern.</p>{/if}
 {#if notice}<p class="text-sm font-medium" role="status">{notice}</p>{/if}
 {#snippet assign(way: Way, ondone: () => unknown)}
   <Assign type="form" ids={[way.id]} what={`Formular „${way.name}“`} ariaLabel={`Formular „${way.name}“ einem anderen Newsletter zuweisen`} {ondone} />
@@ -312,11 +318,11 @@
 
 <div class="page-scroll">
   {#if loadError}
-    <LoadError message="Die Formulare konnten nicht geladen werden." retry={load} />
+    <LoadError message="Die Formulare konnten nicht geladen werden." retry={() => (loading = load())} />
   {:else if !ways}
     <Loading rows={2} />
   {:else if ways.length === 0}
-    <div class="content-enter rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Formulare.</p>
       {#if canEdit}
         <p class="mt-1 mb-0">Legen Sie eines an, zum Beispiel „Shop-Eröffnung“. Danach bekommen Sie den Code für Ihre Website.</p>
@@ -324,7 +330,7 @@
       {/if}
     </div>
   {:else}
-    <ul class="content-enter m-0 flex list-none flex-col gap-2 p-0">
+    <ul class="m-0 flex list-none flex-col gap-2 p-0">
       {#each ways as way (way.id)}
         <li class="list-row flex flex-col gap-3 rounded-xl border p-4 xl:flex-row xl:items-center xl:justify-between">
           <div class="min-w-0">

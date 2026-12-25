@@ -66,12 +66,16 @@ async function images(p, name) {
 async function mailServers(p) {
   await p.goto(`${BASE}/admin/mail-servers`);
   await h1(p, 'Mailserver');
+  // Loaded, not merely without a placeholder: that one only appears after 200 ms.
+  await p.locator('main [data-loading]').waitFor({ state: 'detached' });
   await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 }
 
 async function senders(p) {
   await p.goto(`${BASE}/admin/senders`);
   await h1(p, 'Absender');
+  // Loaded, not merely without a placeholder: that one only appears after 200 ms.
+  await p.locator('main [data-loading]').waitFor({ state: 'detached' });
   await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 }
 

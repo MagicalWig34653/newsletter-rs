@@ -70,14 +70,14 @@
 
 <Kopf titel="Tags" text="Merkmale an Adressen, zum Beispiel wer sich für den Kartenverkauf eingetragen hat.">
   {#snippet aktionen()}
-    <!-- Ohne Tags steht der Knopf unten bei der Erklärung. -->
-    {#if darf && tags?.length}
-      <Button onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Tag</Button>
+    <!-- Without tags the button stands below, at the explanation; here it keeps its room, so nothing moves. -->
+    {#if darf}
+      <Button class={tags && !tags.length ? 'invisible transition-none' : ''} onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Tag</Button>
     {/if}
   {/snippet}
 </Kopf>
 
-{#if tags && !darf}<p class="text-sm text-muted-foreground">Sie dürfen Tags ansehen, aber nicht ändern.</p>{/if}
+{#if !darf}<p class="text-sm text-muted-foreground">Sie dürfen Tags ansehen, aber nicht ändern.</p>{/if}
 
 {#snippet people(tag: Tag, classes: string)}
   {#if tag.anzahl === 0}
@@ -97,7 +97,7 @@
   {:else if !tags}
     <Laden form="liste" zeilen={3} />
   {:else if tags.length === 0}
-    <div class="inhalt-ein rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Tags.</p>
       {#if darf}
         <p class="mt-1 mb-0">Legen Sie einen an, zum Beispiel „Kartenverkauf“.</p>
@@ -105,7 +105,7 @@
       {/if}
     </div>
   {:else}
-    <div class="inhalt-ein max-w-[55rem]">
+    <div class="max-w-[55rem]">
       <div class="hidden overflow-hidden rounded-xl border lg:block">
         <table class="w-full text-sm">
           <thead class="bg-muted/50 text-left text-muted-foreground">

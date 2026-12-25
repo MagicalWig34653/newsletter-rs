@@ -162,8 +162,11 @@
       {/each}
     </div>
     {#if app.darf('versand.bearbeiten')}
-      <!-- Without a mail server, setting one up is the main action of the page. -->
-      <Button variant={d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1" href={href('/drafts/new')}>Neuer Entwurf</Button>
+      <!-- Without a mail server, setting one up is the main action of the page; which it is, is known with the data.
+           A new button then: the one kept unseen until then would fade from one look to the other. -->
+      {#key !!(d || fehler)}
+        <Button variant={d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1 {d || fehler ? '' : 'invisible'}" href={href('/drafts/new')}>Neuer Entwurf</Button>
+      {/key}
     {/if}
   {/snippet}
 </Kopf>
@@ -323,7 +326,7 @@
   {@const list = notices(d, d.warnungen.filter((warning) => warning.art !== 'mailserver' || !needsMailServer))}
   <!-- One line on top as in the placeholder: the open steps take the place of "Keine Hinweise". -->
   {@const setupFirst = pendingTasks.length > 0 && (needsMailServer || !list.length)}
-  <div class="page-scroll inhalt-ein">
+  <div class="page-scroll">
     {#if list.length || !setupFirst}{@render noticeLine(list, d)}{/if}
     {#if setupFirst}{@render setupChecklist(pendingTasks, true)}{/if}
     {@render inhalt(d, mailServerMissing)}

@@ -32,6 +32,11 @@ const h1 = (name, page = p) => page.locator('h1').filter({ hasText: name }).wait
 const heading = (name) => p.getByRole('heading', { name, exact: true });
 const categories = () => p.getByRole('navigation', { name: 'Kategorien' });
 const category = (name) => categories().getByRole('link', { name: new RegExp(`^${name}`) });
+/** Opens a category and waits until the page change is over: until then the old page is still there as well. */
+const openCategory = async (name) => {
+  await category(name).click();
+  await p.locator('.page-pending').waitFor({ state: 'detached' });
+};
 const unsaved = () => p.getByText('Ungespeicherte Änderungen');
 const saved = () => p.getByText('Gespeichert.', { exact: true });
 
@@ -96,9 +101,9 @@ await h1('Einstellungen');
 for (const name of ['Branding', 'Anmeldung', 'Versand', 'Kontakt und Rechtliches', 'Zuweisen', 'Aussehen der Verwaltung']) await category(name).waitFor();
 await heading('Branding').waitFor();
 assert.equal(await p.getByLabel('Thema').count(), 0, 'signup fields shown under branding');
-await category('Branding').click();
+await openCategory('Branding');
 await images('branding-empty', 'So sieht „Branding“ aus, solange nichts Eigenes eingestellt ist.', p, p.locator('#branding'));
-await category('Versand').click();
+await openCategory('Versand');
 await h1('Einstellungen');
 await p.getByLabel('Bericht nach dem Versand an').waitFor();
 assert.equal(await p.getByLabel('Akzentfarbe').count(), 0, 'branding fields shown under sending');
@@ -123,7 +128,7 @@ await search.fill('gibtesnicht');
 await p.getByText('Keine Einstellung gefunden.').waitFor();
 await images('search-empty', 'Die Suche sagt, wenn es keine passende Einstellung gibt.', p, p.getByText('Keine Einstellung gefunden.'));
 await search.fill('');
-await category('Kontakt und Rechtliches').click();
+await openCategory('Kontakt und Rechtliches');
 await p.getByLabel('Link zum Impressum').waitFor();
 
 // ---------------------------------------------------------------- Save per category, unsaved changes are named
@@ -132,7 +137,7 @@ await p.getByLabel('Link zum Impressum').fill('https://praxis.example.test/impre
 await unsaved().waitFor();
 let question = '';
 p.once('dialog', async (d) => { question = d.message(); await d.dismiss(); });
-await category('Versand').click();
+await openCategory('Versand');
 await p.waitForTimeout(300);
 assert.match(question, /nicht gespeichert/);
 assert.equal(new URL(p.url()).pathname, '/admin/settings/contact', 'left in spite of declining');
@@ -142,7 +147,7 @@ assert.equal(await unsaved().count(), 0);
 await images('contact', 'Kontakt und Rechtliches auf einer Seite mit eigenem Speichern-Knopf.');
 
 // ---------------------------------------------------------------- Branding: color, font, logos with live preview
-await category('Branding').click();
+await openCategory('Branding');
 const color = p.getByRole('textbox', { name: 'Akzentfarbe' });
 const warning = p.getByText('Weiße Schrift auf dieser Farbe ist schwer lesbar.');
 await color.fill('#f2c200');
@@ -285,7 +290,7 @@ const brandingApi = (url) => url.pathname === '/admin/api/branding';
 let answer;
 const held = new Promise((ok) => { answer = ok; });
 await p.route(brandingApi, async (route) => { await held; await route.continue(); });
-await category('Aussehen der Verwaltung').click();
+await openCategory('Aussehen der Verwaltung');
 await h1('Einstellungen');
 assert.ok(!(await p.getByLabel('Name der Verwaltung').isEditable()), 'typing before the stored values arrived would be overwritten');
 answer();
@@ -395,7 +400,7 @@ await h1('Einstellungen');
 assert.equal(await p.getByRole('textbox', { name: 'Akzentfarbe' }).count(), 0, 'the phone list shows fields');
 await images('phone-list', 'Die Liste der Kategorien: auf dem Handy allein, auf Tablet und Rechner links neben dem Inhalt.');
 await p.setViewportSize(PHONE);
-await category('Anmeldung').click();
+await openCategory('Anmeldung');
 await h1('Anmeldung');
 await p.getByLabel('Thema').waitFor();
 assert.equal(await categories().count(), 0, 'list and subpage at once');

@@ -218,7 +218,7 @@
 {:else if !k}
   {@render back()}
   <h1 class="mb-6">Empfänger</h1>
-  <div class="page-scroll"><Laden form="formular" /></div>
+  <div class="page-scroll"><Laden form="lines" /></div>
 {:else}
   {@render back()}
   <div class="mb-4 flex flex-wrap items-end justify-between gap-4">

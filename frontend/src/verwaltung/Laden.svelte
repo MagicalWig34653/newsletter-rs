@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import { Skeleton } from '$lib/components/ui/skeleton';
 
   // Platzhalter in Form des Inhalts. Zu sehen erst nach 200 ms, damit schnelle Seiten nicht flackern;
@@ -10,26 +10,29 @@
     rows,
     zeilen = 4,
     karten = 2,
+    immediate = false,
     children,
   }: {
-    form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau' | 'envelopes';
+    form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau' | 'envelopes' | 'lines';
     text?: string;
     rows?: number;
     zeilen?: number;
     karten?: 0 | 1 | 2;
+    // For a part that appears where a placeholder has just been: without the delay, so it is never blank in between.
+    immediate?: boolean;
     // Der Aufbau des fertigen Inhalts mit Beispielwerten: Beschriftungen bleiben stehen, Werte (`laden-wert`) und Knöpfe
     // werden zu Balken. Dann brechen die Zeilen bei jeder Breite wie im Inhalt um und beim Eintreffen springt nichts.
     children?: Snippet;
   } = $props();
 
-  let zeigen = $state(false);
+  let zeigen = $state(untrack(() => immediate));
   onMount(() => {
     const t = setTimeout(() => (zeigen = true), 200);
     return () => clearTimeout(t);
   });
 </script>
 
-<p class="sr-only" role="status">{text}</p>
+<p class="sr-only" role="status" data-loading>{text}</p>
 
 <!-- Eine Zeile so hoch wie die Textzeile im echten Inhalt, der Balken darin mittig: So liegen Platzhalter und Inhalt
      Zeile für Zeile übereinander und beim Eintreffen springt nichts. -->
@@ -49,7 +52,7 @@
 {/snippet}
 
 {#if zeigen}
-  <div aria-hidden="true" inert data-testid="platzhalter" data-form={form} class="platz-ein w-full text-left">
+  <div aria-hidden="true" inert data-testid="platzhalter" data-form={form} class="w-full text-left">
     {#if children}
       <div class="laden-text">{@render children()}</div>
     {:else if form === 'tabelle'}
@@ -78,6 +81,12 @@
           </div>
         {/each}
       </div>
+    {:else if form === 'lines'}
+      <!-- Plain text bars, no boxes: for pages whose head depends on the data (title length, notes), where a drawn box
+           could not stand where the real one will. -->
+      {#each { length: rows ?? zeilen }, i (i)}
+        {@render zeile('h-7', i % 2 ? 'h-4 w-1/2 max-w-72' : 'h-4 w-4/5 max-w-xl')}
+      {/each}
     {:else if form === 'envelopes'}
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {#each { length: rows ?? zeilen }, i (i)}
@@ -96,6 +105,21 @@
               <Skeleton class="h-3 w-1/3 max-w-40" />
             </div>
             <Skeleton class="h-6 w-20 shrink-0 rounded-full" />
+          </div>
+        {/each}
+      </div>
+    {:else if form === 'kacheln'}
+      <!-- Cards with a picture, like the templates. -->
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {#each { length: rows ?? 3 }, i (i)}
+          <div class="flex flex-col gap-3 rounded-xl border p-4">
+            <Skeleton class="h-44 w-full" />
+            <div>
+              {@render zeile('h-6', 'h-4 w-2/3')}
+              {@render zeile('h-5', 'h-3 w-1/2')}
+              {@render zeile('h-4', 'h-2.5 w-1/3')}
+            </div>
+            <Skeleton class="h-8 w-40" />
           </div>
         {/each}
       </div>
