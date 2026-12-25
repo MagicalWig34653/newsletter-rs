@@ -21,6 +21,16 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  deploy-common:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      # Shared part of the update scripts, copied into other repositories (deploy/common/README.md).
+      - run: shellcheck deploy/common/*.sh scripts/test-deploy-common.sh
+      - run: scripts/test-deploy-common.sh
+      - run: SH=bash scripts/test-deploy-common.sh
+      - run: DEPLOY_COMMON_SOURCE="file://$PWD/deploy/common" sh deploy/common/check-drift.sh
+
   test:
     runs-on: ubuntu-24.04
     services:
