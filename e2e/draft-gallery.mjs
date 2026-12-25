@@ -10,6 +10,7 @@ const { BASE, SMTP_ADDR, ADMIN_LINK, GALLERY_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && SMTP_ADDR && ADMIN_LINK, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
+const TABLET = { width: 820, height: 1180 };
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const browser = await chromium.launch();
@@ -37,7 +38,7 @@ const bar = () => p.getByTestId('selection-bar');
 const preview = (subject) => entry(subject).frameLocator(`iframe[title="Vorschau: ${subject}"]`);
 
 async function images(name) {
-  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
     await p.setViewportSize(viewport);
     await p.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 800)));
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
@@ -185,7 +186,27 @@ await p.route('**/admin/thumbnail/*', (route) => route.fulfill({ status: 500, bo
 await p.reload();
 await h1();
 await entry('Weiterer Entwurf 22').getByTestId('preview-failed').waitFor();
+if (IMAGES) await images('preview-failed');
 await p.unroute('**/admin/thumbnail/*');
+
+// ---------------------------------------------------------------- Loading and load error (pictures)
+if (IMAGES) {
+  const drafts = /\/admin\/api\/campaigns(\?|$)/;
+  let release;
+  const held = new Promise((done) => (release = done));
+  await p.route(drafts, async (route) => { await held; await route.continue().catch(() => {}); });
+  await p.reload();
+  await h1();
+  await images('loading');
+  release();
+  await list('tiles').waitFor();
+  await p.unroute(drafts);
+  await p.route(drafts, (route) => route.fulfill({ status: 500, body: 'no' }));
+  await p.reload();
+  await button('Erneut versuchen').waitFor();
+  await images('load-error');
+  await p.unroute(drafts);
+}
 
 // ---------------------------------------------------------------- A tile opens its draft
 await p.reload();
