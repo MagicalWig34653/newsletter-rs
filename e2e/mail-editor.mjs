@@ -781,7 +781,13 @@ if (IMAGES) {
 await p.setViewportSize(DESKTOP);
 
 // ---------------------------------------------------------------- Leaving right after typing keeps the input
-// The page saves a moment after typing. Leaving within that moment saves to this draft, not to the next page's address.
+// The page saves a moment after typing. Leaving within that moment saves to this draft, not to the next page's address,
+// and the list waits for that save. The save is slowed down so that the order does not depend on luck.
+const slowSave = `**/admin/api/campaigns/${htmlId}`;
+await p.route(slowSave, async (route) => {
+  if (route.request().method() === 'POST') await new Promise((done) => setTimeout(done, 1500));
+  await route.continue();
+});
 await p.goto(`${BASE}/admin/drafts/${htmlId}`);
 const subject = p.getByRole('textbox', { name: 'Betreff' });
 await subject.waitFor();
@@ -793,6 +799,27 @@ const answer = await lateSave;
 assert.ok(answer.url().endsWith(`/admin/api/campaigns/${htmlId}`), `saved to ${answer.url()}`);
 assert.equal(answer.status(), 200);
 await p.getByText('Kurz vor dem Gehen getippt').waitFor();
+await p.unroute(slowSave);
+
+// ---------------------------------------------------------------- An image deleted in „Medien“ can be replaced
+await p.goto(`${BASE}/admin/drafts/new`);
+await subject.fill('Mit Bild aus „Medien“');
+await p.getByRole('button', { name: 'Überschrift und Text' }).click();
+await kind('Bild').click();
+await imageSettings.getByRole('button', { name: 'Bild wählen' }).click();
+await picker.getByRole('button', { name: /praxis-garten\.png/ }).click();
+await p.getByLabel('Beschreibung', { exact: true }).waitFor();
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.waitForURL(/\/admin\/drafts\/\d+$/);
+await saved();
+sql(`DELETE FROM media WHERE token = '${describedToken}'`);
+await p.reload();
+await block(2).click();
+await imageSettings.getByText('Dieses Bild gibt es unter „Medien“ nicht mehr.').first().waitFor();
+await imageSettings.getByRole('button', { name: 'Bild wählen' }).click();
+await picker.getByRole('button', { name: /ohne-beschreibung\.png/ }).click();
+await canvas.locator(`img[src*="/media/${bareToken}/"]`).waitFor();
+await saved();
 
 assert.deepEqual(errors, [], 'no errors in the browser console');
 await browser.close();
