@@ -4062,6 +4062,7 @@ Ablage und Board:
 
 Stack-Zusätze und Anleitungen:
 
+- Abweichung VORLAGE-STACK[configs]: kein Prüfskript als Config nötig, die Bereitschaftsprüfung steckt im Programm.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.anthropic.yaml]: der Claude-Schlüssel wird in der Verwaltung („Server“) eingetragen und verschlüsselt in der Datenbank gespeichert.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.github.yaml]: das Programm hat keine GitHub-Anbindung.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.mail.yaml]: Mailserver samt Passwort werden in der Verwaltung („Mailserver“) angelegt, nicht im Stack.
@@ -4075,6 +4076,7 @@ Stack-Zusätze und Anleitungen:
 
 Secrets:
 
+- Abweichung VORLAGE-SECRET[bootstrap_token]: die erste Person entsteht per `admin.sh` (Link zum Einrichten eines Passkeys), ohne Start-Geheimnis.
 - Abweichung VORLAGE-SECRET[anthropic_key]: der Claude-Schlüssel liegt verschlüsselt in der Datenbank (Verwaltung „Server“).
 - Abweichung VORLAGE-SECRET[github_app_key]: keine GitHub-Anbindung.
 - Abweichung VORLAGE-SECRET[github_app_client_secret]: keine GitHub-Anbindung.
