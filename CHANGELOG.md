@@ -13,19 +13,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Damit neue Anmeldungen ihrem Formular zugeordnet werden, kopieren Sie den Code eines Formulars neu auf Ihre Website.
   Alter Code funktioniert weiter und steht als „Formular nicht bekannt“ da.
 
-### „Text ändern“ auch für eingefügtes HTML unter „Mails an Leser“
-- Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und
-  tippen. Die Textfassung zieht mit, Gestaltung und Knöpfe bleiben.
-
-### Domains & Website
-- Neuer Menüpunkt „Domains & Website“: Hier stehen „Adresse in E-Mails“ und „Anmeldung über die eigene Website“.
-  Beides ist aus „Einstellungen“ → „Anmeldung“ umgezogen; dort bleibt ein Satz mit Link. Sichtbar für Personen, die
-  den Newsletter verwalten.
-- Assistent: Die Adresse in E-Mails ändert jetzt das Werkzeug `link_address_set`; `newsletter_settings_save` nimmt
-  `link_mode`, `link_host` und `link_url` nicht mehr an und sagt das.
-- Das Menü zeigt die markierte Seite auch in kleinen Fenstern, und ein Schatten zeigt, dass es weitergeht.
-
-## [1.0.0] – noch nicht veröffentlicht
+## [1.0.0] – 2026-12-25
 
 ### Neues Aussehen der ganzen Verwaltung
 - Jede Seite sieht neu aus, hell und dunkel, vom Handy bis zum großen Bildschirm: helle Karten auf Grau, eine eigene
@@ -51,15 +39,36 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Die Vorschau unter „Aussehen der Verwaltung“ zeigt die Anmeldung so, wie sie aussieht.
 - Ein breites eigenes Logo der Verwaltung wird auf der Anmeldeseite und im Menü nicht mehr gestaucht.
 
-### Die Nummer 1.0.0
-- Mit diesem Release trägt das Newslettersystem die Nummer 1.0.0. Formulare, Links, Mails und Einstellungen laufen nach dem Update
-  unverändert weiter; `newsletter --version` und die Statusabfrage nennen die neue Nummer.
+### Update von älteren Ständen
+- Das Update von 0.22.0 oder älter bricht nicht mehr ab, wenn sich die Namen zweier Rechtegruppen verschiedener
+  Newsletter nur in Akzenten, „ß“/„ss“ oder einem Leerzeichen am Ende unterscheiden („Büro“ und „Buro“). Die Rechte
+  bleiben je Person gleich.
+- Das Update von 0.20.0 oder älter wird nicht mehr wegen Personen abgelehnt, die sich über ein Formular mit Tag
+  angemeldet und bestätigt haben. Die Vorprüfung nannte sie „nur vorgemerkt“ und riet, sie zu löschen; das Update
+  macht sie zu Abonnenten.
+
+### „Text ändern“ auch für eingefügtes HTML unter „Mails an Leser“
+- Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und
+  tippen. Die Textfassung zieht mit, Gestaltung und Knöpfe bleiben.
+
+### Domains & Website
+- Neuer Menüpunkt „Domains & Website“: Hier stehen „Adresse in E-Mails“ und „Anmeldung über die eigene Website“.
+  Beides ist aus „Einstellungen“ → „Anmeldung“ umgezogen; dort bleibt ein Satz mit Link. Sichtbar für Personen, die
+  den Newsletter verwalten.
+- Assistent: Die Adresse in E-Mails ändert jetzt das Werkzeug `link_address_set`; `newsletter_settings_save` nimmt
+  `link_mode`, `link_host` und `link_url` nicht mehr an und sagt das.
+- Das Menü zeigt die markierte Seite auch in kleinen Fenstern, und eine feine Linie zeigt, dass es weitergeht.
 
 ### Assistent: klare Antwort beim Abmelden
 - Nach dem Abmelden sagt der Assistent, wer von welchem Newsletter abgemeldet wurde und dass die Person ihn nicht mehr
   bekommt. Vorher stand dort nur der Name des Newsletters.
+- Wird der Newsletter als „falsch zugeordnet“ entfernt, sagt die Antwort auch das.
 - Fehlt der Grund fürs Entfernen, sagt er das auch dann, wenn jemand nur abmelden darf (vorher: „Dafür fehlt dir das
   Recht.“). Die Rechte selbst sind unverändert.
+
+### Die Nummer 1.0.0
+- Mit diesem Release trägt das Newslettersystem die Nummer 1.0.0. Formulare, Links, Mails und Einstellungen laufen nach dem Update
+  unverändert weiter; `newsletter --version` und die Statusabfrage nennen die neue Nummer.
 
 ## [0.29.0] – 2026-12-24
 

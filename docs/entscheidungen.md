@@ -4019,6 +4019,14 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** „Diese Website erlauben“ nutzt das vorhandene Speichern von „Formulare und Seiten“, kein eigener
   Schreibweg. **Grund:** eine Stelle für Rechte, Prüfung und Protokoll.
 
+## 2026-12-25 – 1.0.0 wird veröffentlicht (Karte 43D0909A)
+
+- **Entscheidung (Lino, Review 43DB31B4):** 1.0.0 geht hinaus, ohne Entwurfs-Hinweis, mit Datum vom 25.12. Der
+  Release-Text bei GitHub ist `docs/releases/1.0.0.md`; die Bilder verlinkt er über den Tag `v1.0.0`.
+  **Grund:** Relative Bildpfade zeigt eine Release-Seite nicht.
+- **Entscheidung:** Spätere Arbeit an der Oberfläche (HIG-Korrekturen, PR 366; Statistik, PR 368) gehört nicht in
+  1.0.0. **Grund:** Abgenommen ist der Stand ohne sie.
+
 ## 2026-12-25 – „Text ändern“ für eingefügtes HTML unter „Mails an Leser“ (Karte 106CCA0B)
 
 - **Entscheidung:** Eingefügte Mails unter „Mails an Leser“ bekommen denselben Reiter „Text ändern“ wie Entwürfe und
@@ -4066,6 +4074,7 @@ Ablage und Board:
 
 Stack-Zusätze und Anleitungen:
 
+- Abweichung VORLAGE-STACK[configs]: kein Prüfskript als Config nötig, die Bereitschaftsprüfung steckt im Programm.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.anthropic.yaml]: der Claude-Schlüssel wird in der Verwaltung („Server“) eingetragen und verschlüsselt in der Datenbank gespeichert.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.github.yaml]: das Programm hat keine GitHub-Anbindung.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.mail.yaml]: Mailserver samt Passwort werden in der Verwaltung („Mailserver“) angelegt, nicht im Stack.
@@ -4079,6 +4088,7 @@ Stack-Zusätze und Anleitungen:
 
 Secrets:
 
+- Abweichung VORLAGE-SECRET[bootstrap_token]: die erste Person entsteht per `admin.sh` (Link zum Einrichten eines Passkeys), ohne Start-Geheimnis.
 - Abweichung VORLAGE-SECRET[anthropic_key]: der Claude-Schlüssel liegt verschlüsselt in der Datenbank (Verwaltung „Server“).
 - Abweichung VORLAGE-SECRET[github_app_key]: keine GitHub-Anbindung.
 - Abweichung VORLAGE-SECRET[github_app_client_secret]: keine GitHub-Anbindung.
@@ -4118,6 +4128,9 @@ Secrets:
 - **Entscheidung:** `tag_setzen` antwortet nach dem Abmelden mit einem Satz aus Adresse, Newsletter und Folge; bei
   `all` und bei unbekannten Adressen steht auch das da. Der einzige Newsletter ohne eigenen Namen heißt darin nur
   „Newsletter“. **Grund:** Die Antwort war nur der Name des Newsletters.
+- **Entscheidung:** Auch nach dem Entfernen als „falsch zugeordnet“ antwortet `tag_setzen` mit einem solchen Satz. Beim
+  Entfernen eines Tags bleibt die Antwort der Name des Tags. **Grund:** Die Rückfrage nach dem Grund bietet „falsch
+  zugeordnet“ selbst an (Abnahme der Karte, 25.12.).
 - **Entscheidung:** Fehlt beim Entfernen des Newsletters der Grund, hört das, wer abmelden **oder** ändern darf; wer
   keins von beidem darf, bekommt weiter die Rechte-Meldung. **Grund:** Ohne Grund steht noch nicht fest, welches Recht
   nötig ist. Die Rechte zum Entfernen selbst ändern sich nicht (Entscheidung vom 24.12.).
@@ -4129,3 +4142,18 @@ Secrets:
   heraus. So steht es auch im angenommenen Review C7E66ABB.
 - **Entscheidung:** Beim Menü gilt der Schatten aus `main` für „es geht weiter“, in den Farben der neuen Leiste; die
   dünne Linie aus 1.0.0 entfällt. **Grund:** Eine Anzeige statt zweier; `main` ist der jüngere Stand.
+
+## 2026-12-25 – 1.0.0 enthält, was inzwischen auf `main` liegt (Karte 43D0909A)
+
+- **Entscheidung:** Vor dem Release wird `main` in den Release-Stand geholt; „Domains & Website“, „Text ändern“ für
+  eingefügtes HTML und die klare Antwort beim Abmelden gehören damit zu 1.0.0. **Grund:** Das Release wird von `main`
+  gebaut, und diese Änderungen sind dort schon abgenommen und gemergt.
+
+## 2026-12-25 – Update von alten Ständen: Rollennamen und Vorprüfung (Karte 0D38D658)
+
+- **Entscheidung:** Ob zwei Rollennamen gleich sind, entscheidet bei der Umstellung die Datenbank, nicht das Programm.
+  Gleich für die Datenbank und gleiche Rechte: eine Rolle; andere Rechte: Zusatz wie bisher. **Grund:** Der
+  Eindeutigkeitsschlüssel unterscheidet weder Akzente noch „ß“/„ss“; das Update brach sonst jedes Mal ab.
+- **Entscheidung:** Solange Migration 0062 noch aussteht, zählt die Vorprüfung bestätigte Tag-Anmeldungen nicht als
+  „nur vorgemerkt“ (dieselbe Bedingung wie 0062). **Grund:** Die Vorprüfung läuft vor den Migrationen und lehnte
+  Updates von 0.20.0 oder älter ab, obwohl 0062 diese Personen zu Abonnenten macht (Entscheidung vom 21.12.).

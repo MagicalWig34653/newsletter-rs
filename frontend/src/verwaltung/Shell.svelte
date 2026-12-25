@@ -261,7 +261,7 @@
       </label>
     {/if}
 
-    <nav class="scroll-hint min-h-0 flex-1 overflow-x-hidden overflow-y-auto" aria-label="Hauptnavigation">
+    <nav class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" aria-label="Hauptnavigation">
       {#each MENU_GROUPS as group (group)}
         {@const list = eintraege.filter((b) => b.group === group)}
         {#if list.length}
