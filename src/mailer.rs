@@ -1,8 +1,8 @@
 //! Mails: building and sending per SMTP. The signup mails themselves live in `signup_mails`.
 
 use crate::config::SmtpTls;
+use crate::encryption::EncryptionKey;
 use crate::mailserver::Mailserver;
-use crate::schluessel::Schluessel;
 use crate::store::Contact;
 use lettre::message::Mailbox;
 
@@ -338,7 +338,7 @@ const SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 /// Zertifikat wird weiter für den Namen geprüft. Die Verbindung je Mailserver wird wiederverwendet, solange Datensatz
 /// und Adresse gleich bleiben.
 pub struct SmtpMailer {
-    schluessel: Schluessel,
+    schluessel: EncryptionKey,
     installation: std::sync::Arc<crate::installation::Installation>,
     aufloeser: Option<Aufloeser>,
     send_timeout: std::time::Duration,
@@ -348,7 +348,7 @@ pub struct SmtpMailer {
 
 impl SmtpMailer {
     pub fn new(
-        schluessel: Schluessel,
+        schluessel: EncryptionKey,
         installation: std::sync::Arc<crate::installation::Installation>,
     ) -> Self {
         SmtpMailer {
@@ -441,10 +441,7 @@ impl SmtpMailer {
                         ms.bezeichnung
                     ));
                 }
-                Some(p) => self
-                    .schluessel
-                    .entschluesseln(p)
-                    .map_err(|e| e.to_string())?,
+                Some(p) => self.schluessel.decrypt(p).map_err(|e| e.to_string())?,
             };
             b = b.credentials(lettre::transport::smtp::authentication::Credentials::new(
                 ms.benutzer.clone(),

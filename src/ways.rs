@@ -157,11 +157,11 @@ fn privacy_address(a: &str) -> bool {
 }
 
 /// Encrypts a pasted secret key for storing; empty input means "unchanged".
-pub fn seal_secret(key: &crate::schluessel::Schluessel, plain: Option<&str>) -> Option<String> {
+pub fn seal_secret(key: &crate::encryption::EncryptionKey, plain: Option<&str>) -> Option<String> {
     plain
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| key.verschluesseln(s))
+        .map(|s| key.encrypt(s))
 }
 
 /// Shown when Turnstile is on and no secret key is saved.
