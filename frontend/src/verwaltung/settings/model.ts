@@ -43,6 +43,7 @@ export type Data = {
 };
 
 /** Placeholder values while loading: only their length counts, they are never shown as text. */
+// The signup address is this installation's own, so the placeholder wraps like the content.
 export const EXAMPLE: Data = {
   absender: 'Beispielpraxis',
   symbol_prefix: '',
@@ -53,7 +54,7 @@ export const EXAMPLE: Data = {
   texte: { thema: '' },
   versuche: 4,
   rueckmeldung_an: 0,
-  kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', signup_page: true, akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, contact: {}, website: false },
+  kunde: { name: 'Beispielpraxis', anmeldeseite: `${location.origin}/subscribe`, signup_page: true, akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, contact: {}, website: false },
   link_preview: { title: 'Beispielpraxis', default_title: 'Beispielpraxis', description: null, image: null, domain: 'newsletter.beispielpraxis.example.test' },
   link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [], website_url: null, website_key: false },
 };

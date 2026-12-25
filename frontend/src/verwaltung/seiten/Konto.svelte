@@ -198,7 +198,24 @@
     {#if ladeFehler}
       <Ladefehler text={ladeFehler} erneut={laden} />
     {:else if !passkeys}
-      <Laden zeilen={2} />
+      <!-- One passkey, as most accounts have, so the rows below do not move. -->
+      <Laden>
+        <ul class="m-0 flex list-none flex-col gap-2 p-0">
+          <li class="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <KeyRound size={16} class="shrink-0" />
+              <div class="min-w-0">
+                <div class="truncate text-sm font-medium"><span class="laden-wert">Mein Rechner</span></div>
+                <div class="text-xs text-muted-foreground"><span class="laden-wert">Angelegt 01.01.2026 · Noch nicht benutzt</span></div>
+              </div>
+            </div>
+            <div class="flex gap-2"><Button variant="outline" size="sm">Umbenennen</Button></div>
+            <p class="m-0 flex basis-full items-start gap-1.5 border-t pt-2 text-xs text-muted-foreground">
+              <Info size={14} class="mt-px shrink-0" /><span class="laden-wert">Ihr einziger Passkey lässt sich nicht entfernen, sonst könnten Sie sich nicht mehr anmelden.</span>
+            </p>
+          </li>
+        </ul>
+      </Laden>
     {:else}
       <ul class="m-0 flex list-none flex-col gap-2 p-0" aria-label="Ihre Passkeys">
         {#each passkeys as p (p.id)}
@@ -236,7 +253,20 @@
     {#if geraeteFehler}
       <Ladefehler text={geraeteFehler} erneut={geraeteLaden} />
     {:else if !geraete}
-      <Laden zeilen={2} />
+      <Laden>
+        <ul class="m-0 flex list-none flex-col gap-2 p-0">
+          <li class="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <Monitor size={16} class="shrink-0" />
+              <div class="min-w-0">
+                <div class="text-sm font-medium"><span class="laden-wert">Dieses Gerät</span></div>
+                <div class="text-xs text-muted-foreground"><span class="laden-wert">Browser auf diesem Gerät · jetzt aktiv</span></div>
+              </div>
+            </div>
+          </li>
+        </ul>
+        <p class="mt-3 mb-0 text-sm text-muted-foreground"><span class="laden-wert">Sie sind nur auf diesem Gerät angemeldet.</span></p>
+      </Laden>
     {:else}
       <ul class="m-0 flex list-none flex-col gap-2 p-0" aria-label="Angemeldete Geräte">
         {#each geraete as g (g.id)}

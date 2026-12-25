@@ -143,7 +143,14 @@
   {#if ladeFehler}
     <Ladefehler text={ladeFehler} erneut={laden} />
   {:else if !stand}
-    <Laden zeilen={2} />
+    <!-- The placeholder is the box as most accounts see it, so the rows below do not move. -->
+    <Laden>
+      <p class="text-sm text-muted-foreground"><span class="laden-wert">Noch keines. Mit einem Passwort melden Sie sich auch ohne Passkey an.</span></p>
+      {#if app.darf('superadmin')}
+        <div class="mb-3"><Meldung art="info"><span class="laden-wert">Sie haben Rechte über alle Newsletter. Deshalb geht ein Passwort nur zusammen mit der zweiten Stufe: Schalten Sie diese zuerst ein.</span></Meldung></div>
+      {/if}
+      <div class="flex flex-wrap gap-2"><Button variant="outline">Passwort festlegen</Button></div>
+    </Laden>
   {:else}
     <p class="text-sm text-muted-foreground">
       {stand.passwort
@@ -182,7 +189,10 @@
       <Button variant="outline" disabled={laeuft} onclick={beginnen}>Zweite Stufe einschalten</Button>
     {/if}
   {:else}
-    <Laden zeilen={2} />
+    <Laden>
+      <p class="text-sm text-muted-foreground"><span class="laden-wert">Zusätzlich zum Passwort ein Code aus einer Authenticator-App auf Ihrem Handy. Er ersetzt den Code per E-Mail.</span></p>
+      <Button variant="outline">Zweite Stufe einschalten</Button>
+    </Laden>
   {/if}
 </section>
 
@@ -211,7 +221,9 @@
       </ul>
     {/if}
   {:else}
-    <Laden zeilen={2} />
+    <Laden>
+      <p class="m-0 text-sm text-muted-foreground"><span class="laden-wert">Keine. Beim Anmelden mit Passwort auf einem neuen Gerät können Sie es für 90 Tage merken lassen.</span></p>
+    </Laden>
   {/if}
 </section>
 {/if}
