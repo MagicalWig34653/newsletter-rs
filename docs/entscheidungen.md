@@ -3946,3 +3946,10 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Für Übersicht, Entwurf und Versand gibt es zunächst nur Zählung, Tabelle und Entwurfsbilder
   (`docs/konzept/write-send-simplify.md`). Gebaut wird erst nach Linos Ja; keine Funktion entfällt. **Grund:** Auftrag
   zur Karte und „Erst das Bild, dann der Bau“ (Lino 22.12.). Der Vorschlag ist noch nicht angenommen.
+
+## 2026-12-25 – Vorschlag Schreiben und Versenden nach der Zweitprüfung (Karte BB05585F)
+
+- **Entscheidung (nur Vorschlag, nicht gebaut):** Bei angefangenem Entwurf ist „Weiterschreiben“ der Hauptknopf der
+  Übersicht. Am Handy steht nach der Test-Mail der Versand-Block mit dem Code über der Mail, ohne feste Leiste.
+  **Grund:** Die wahrscheinlichste Aktion ist hervorgehoben; eine feste Leiste mit Code und Zeitwahl verdeckte bis zu
+  237 px der Seite.

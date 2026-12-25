@@ -1,0 +1,176 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+:root{--bg:#fff;--side:#fafafa;--fg:#0a0a0a;--mut:#666a73;--line:#e5e5e8;--soft:#f4f4f5;--pri:#18181b;--prif:#fff;--blue:#0054a3;--okbg:#ecfdf3;--ok:#166534;--warnbg:#fff7e0;--warn:#854d0e;--err:#b91c1c;--paper:#fff;--canvas:#f4f4f5}
+@media(prefers-color-scheme:dark){:root{--bg:#09090b;--side:#151518;--fg:#fafafa;--mut:#a1a1aa;--line:#2a2a2f;--soft:#1f1f23;--pri:#fafafa;--prif:#18181b;--blue:#6cb2ff;--canvas:#1f1f23;--okbg:#0f2a1a;--ok:#86efac;--err:#fca5a5;--warnbg:#2b2208;--warn:#fcd34d}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 -apple-system,"Helvetica Neue",sans-serif;color:var(--fg);background:var(--bg)}
+a{color:var(--blue)}button,.btn{font:inherit;font-weight:600;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer}
+.pri{background:var(--pri);color:var(--prif);border-color:var(--pri)}.icon{width:44px;padding:0;font-size:18px}
+.quiet{border:0;background:none;color:var(--blue);padding:0;min-height:44px}
+aside{position:fixed;inset:0 auto 0 0;width:256px;background:var(--side);border-right:1px solid var(--line);padding:24px 14px}
+aside b{display:flex;gap:10px;align-items:center;margin-bottom:24px}aside h4{margin:18px 8px 6px;font-size:12px;color:var(--mut)}aside p{margin:0;padding:6px 12px;border-radius:8px}aside p.on{background:var(--soft);font-weight:600}
+.top{height:60px;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 24px;margin-left:256px;color:var(--mut)}
+main{margin-left:256px;padding:20px 32px}h1{font-size:30px;margin:4px 0}h2{font-size:17px;margin:0}.mut{color:var(--mut)}.small{font-size:13px}
+.card{border:1px solid var(--line);border-radius:14px;padding:20px}.row{display:flex;gap:12px;align-items:center}.between{justify-content:space-between}
+.badge{border-radius:99px;padding:2px 10px;font-size:13px;background:var(--okbg);color:var(--ok)}
+.home{max-width:760px;display:flex;flex-direction:column;gap:16px}.big{font-size:22px;font-weight:700}
+.line{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);min-height:48px;gap:10px}
+.draft{display:grid;grid-template-columns:1fr 320px;gap:20px;margin-top:12px}
+.subject{font-size:28px;font-weight:700;border:0;border-bottom:1px solid var(--line);background:none;color:var(--fg);width:100%;padding:4px 0;font-family:inherit;resize:none;field-sizing:content}
+.canvas{background:var(--canvas);border-radius:14px;padding:24px;min-height:560px}
+.paper{background:var(--paper);color:#111;border-radius:8px;padding:32px;max-width:600px;margin:auto}.paper h3{font-size:25px;margin:8px 0 20px}
+.blk{display:block;border:0;background:none;color:inherit;padding:0;text-align:left;font-weight:400;width:100%}
+.paper .add{display:block;margin:12px auto 0;border:1px dashed #999;color:#444;background:none}
+.send{display:flex;flex-direction:column;gap:14px}.steps{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}.steps .now{color:var(--fg);font-weight:700}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:10px;padding:12px;font-size:13px}
+input.code{font:inherit;font-size:20px;letter-spacing:4px;width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--fg)}
+.wide{width:100%}.phonebar{display:none}
+@media(max-width:1000px){aside{display:none}.top,main{margin-left:0}main{padding:16px 16px 110px}.draft{grid-template-columns:1fr}.canvas{padding:8px;min-height:0}.paper{padding:20px}.subject{font-size:22px}
+.phonebar{display:block;position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:12px 16px 24px}.send .do{display:none}}
+a{display:inline-flex;align-items:center;min-height:28px}a.card{display:flex;color:inherit;text-decoration:none}
+button:disabled{opacity:.45;cursor:default}
+.field{display:block;font-size:13px;font-weight:600;margin-bottom:4px}
+.err{color:var(--err);font-size:13px;margin:6px 0 0}.alert{border:1px solid var(--err);color:var(--err);border-radius:10px;padding:12px;font-size:13px}
+.sk{background:var(--soft);border-radius:8px;height:16px;animation:pulse 1.4s ease-in-out infinite}@keyframes pulse{50%{opacity:.5}}
+@media(prefers-reduced-motion:reduce){.sk{animation:none}}
+.choice{display:flex;gap:16px;border:0;padding:0;margin:0 0 10px}.choice legend{font-size:13px;font-weight:600;padding:0}.choice label{display:inline-flex;gap:6px;align-items:center;min-height:44px}
+@media(max-width:1000px){a{min-height:44px}.phonebar{max-height:65vh;overflow:auto}}
+.paper .sk{background:#eceef0}.paper{overflow-wrap:anywhere}main,.draft>*{min-width:0}h1,.big,h2{overflow-wrap:anywhere}
+.canvas{min-height:460px}.send{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow:auto}
+.menu{width:44px;height:44px;padding:0;border:0;background:none;color:inherit}
+@media(max-width:1279px){.draft{grid-template-columns:1fr}.send{position:static;max-height:none;width:100%;max-width:420px;justify-self:center}.canvas{min-height:0}}
+@media(max-width:1000px){.paper .blk{outline:1px dashed #bbb;outline-offset:4px;margin-bottom:10px}.phonebar{max-height:none;overflow:visible}.phonebar>*{max-width:420px;margin-left:auto;margin-right:auto;display:block}.phonebar>.steps{display:flex}
+.code-step main{padding-bottom:24px}.code-step .phonebar{display:none}.code-step .send{order:-1}.code-step .send .do{display:block;order:1}.code-step .send>.line{order:2;margin-top:0!important}}
+@media(max-height:500px){.phonebar{position:static}main{padding-bottom:16px}}
+.paper .pri{background:#18181b;color:#fff;border-color:#18181b}
+.code-step .send{gap:8px}.code-step .send .do{display:block;order:1}.code-step .send>.line{order:2;margin-top:0!important}
+.code-step .choice{margin:0}.code-step .do .warn{padding:8px 12px}
+@media(max-width:1279px){.code-step .send{order:-1}}
+.phonebar>*{margin-left:auto!important;margin-right:auto!important}
+.row.between{flex-wrap:wrap}h1,.big{hyphens:auto}button{max-width:100%}
+</style></head><body>
+<aside><b><img src="../../frontend/public/icon/kachel.svg" width="36" height="36" alt="">Newsletter</b><p data-n="o">Übersicht</p><h4>Adressen</h4><p>Empfänger</p><p>Tags</p><p>Formulare</p><p>Import</p><h4>E-Mails</h4><p data-n="d">Entwürfe</p><p data-n="s">Versände</p><p>Vorlagen</p><p>Medien</p><p>Mails an Leser</p><h4>Verwaltung</h4><p>Absender</p><p>Personen &amp; Rechte</p><p>Mailserver</p><p>…</p></aside>
+<div class="top" id="top"></div><main id="m"></main>
+<template id="overview"><div class="home">
+<div class="row between" style="flex-wrap:wrap"><h1>Übersicht</h1><button>Neuen Newsletter schreiben</button></div>
+<div class="card"><div class="mut small">Angefangen</div><div class="big">Unsere Sprechzeiten zwischen den Jahren</div><div class="row between"><span class="mut small">Gespeichert heute, 19:09</span><button class="pri">Weiterschreiben</button></div></div>
+<div class="card"><div class="mut small">Zuletzt verschickt · 25.12.</div><h2>Unser Praxisurlaub im Oktober</h2><div class="row between"><span>21 von 21 zugestellt</span><a href="#">Bericht ›</a></div></div>
+<div class="card"><div class="row between" style="flex-wrap:wrap"><span><span class="big">21</span> Personen bekommen den Newsletter</span><a href="#">Empfänger ›</a></div>
+<div class="line"><button class="quiet">Zahlen und Verlauf anzeigen ⌄</button></div></div>
+<div class="line"><span><b>Noch offen:</b> 4 Schritte</span><button class="quiet">Anzeigen</button></div></div></template>
+<template id="draft"><div class="row between"><a href="#">‹ Entwürfe</a><div class="row"><span class="mut small">✓ Gespeichert</span><button class="icon" aria-label="Mehr">⋯</button></div></div>
+<textarea class="subject" rows="1" aria-label="Betreff">Unsere Sprechzeiten zwischen den Jahren</textarea>
+<div class="draft"><div><div class="row" style="margin-bottom:8px"><button class="icon" aria-label="Rückgängig">↺</button><button class="icon" aria-label="Wiederholen">↻</button></div>
+<div class="canvas"><div class="paper"><button class="blk"><h3>Frohe Feiertage</h3></button><button class="blk"><p>Guten Tag,</p><p>vom <b>27. bis 30. Dezember</b> sind wir vormittags für Sie da.</p><p>In dringenden Fällen erreichen Sie den ärztlichen Bereitschaftsdienst unter 116 117.</p><p>Ihr Praxisteam</p></button><button class="add">+ Baustein</button></div></div></div>
+<div class="card send"><div class="row between"><h2>An 21 Personen</h2><button class="quiet">Ändern</button></div>
+<div class="small mut" style="margin-top:-12px">Alle Angemeldeten · <a href="#">3 nicht dabei</a><br>Von: Beispielpraxis &lt;newsletter@example.test&gt;</div>
+<div class="line"><span>Spam-Einschätzung</span><button class="quiet"><span class="badge">Unauffällig</span> ⌄</button></div>
+<div class="line" style="margin-top:-14px"><button class="quiet">Erweitert: Textfassung, HTML ⌄</button></div>
+<div class="do" id="do"></div></div></div><div class="phonebar" id="bar"></div></template>
+<template id="overview-empty"><div class="home">
+<div class="row between" style="flex-wrap:wrap"><h1>Übersicht</h1><button class="pri">Neuen Newsletter schreiben</button></div>
+<div class="card"><h2>Noch kein Newsletter verschickt.</h2><p class="mut">Schreiben Sie den ersten. Vor dem Senden bekommen Sie eine Test-Mail.</p></div>
+<div class="card"><h2>Noch keine Empfänger.</h2><p class="mut">Legen Sie ein Anmeldeformular an oder importieren Sie eine vorhandene Liste.</p><div class="row" style="flex-wrap:wrap"><button>Formular anlegen</button><button>Liste importieren</button></div></div>
+<div class="line"><span><b>Noch offen:</b> 4 Schritte</span><button class="quiet">Anzeigen</button></div></div></template>
+<template id="overview-loading"><div class="home">
+<div class="row between" style="flex-wrap:wrap"><h1>Übersicht</h1><button class="pri">Neuen Newsletter schreiben</button></div>
+<div aria-busy="true" aria-label="Wird geladen" style="display:contents"><div class="card"><div class="sk" style="width:90px"></div><div class="sk" style="width:70%;height:24px;margin:12px 0"></div><div class="sk" style="width:40%"></div></div>
+<div class="card"><div class="sk" style="width:150px"></div><div class="sk" style="width:55%;height:20px;margin:12px 0"></div><div class="sk" style="width:35%"></div></div>
+<div class="card"><div class="sk" style="width:65%;height:24px"></div></div></div></div></template>
+<template id="overview-error"><div class="home">
+<div class="row between" style="flex-wrap:wrap"><h1>Übersicht</h1><button class="pri">Neuen Newsletter schreiben</button></div>
+<div class="alert" role="alert"><b>Das konnte nicht geladen werden.</b><br>Prüfen Sie die Internetverbindung und versuchen Sie es erneut.<br><button style="margin-top:10px">Erneut versuchen</button></div></div></template>
+<template id="overview-norights"><div class="home"><h1>Übersicht</h1>
+<div class="warn">Neue Entwürfe schreiben darf eine Person mit dem Recht „Versand bearbeiten“.</div>
+<div class="card"><div class="mut small">Zuletzt verschickt · 25.12.</div><h2>Unser Praxisurlaub im Oktober</h2><div class="row between"><span>21 von 21 zugestellt</span><a href="#">Bericht ›</a></div></div>
+<div class="card"><span class="big">21</span> Personen bekommen den Newsletter<div class="line"><button class="quiet">Zahlen und Verlauf anzeigen ⌄</button></div></div></div></template>
+<template id="drafts"><div class="home"><div class="row between" style="flex-wrap:wrap"><h1>Entwürfe</h1><button class="pri">Neuer Entwurf</button></div>
+<div class="row between"><span class="mut">Versendete Newsletter stehen unter „Versände“.</span><button class="quiet">Auswählen</button></div>
+<a href="#" class="card row between"><span><b>Unsere Sprechzeiten zwischen den Jahren</b><br><span class="mut small">Angelegt 25.12.2026</span></span><span aria-hidden="true">›</span></a></div></template>
+<template id="new"><a href="#">‹ Entwürfe</a><textarea class="subject" rows="1" aria-label="Betreff" placeholder="Worum geht es?"></textarea>
+<div class="home" style="margin-top:16px"><div class="canvas" style="min-height:0"><div class="paper" style="text-align:center"><p>Womit möchten Sie beginnen?</p><p><button class="pri">Überschrift und Text</button></p><p class="row" style="justify-content:center;flex-wrap:wrap"><button style="color:#111;background:#fff">Aus Vorlage</button><button style="color:#111;background:#fff">HTML einfügen</button></p></div></div>
+<div class="row between" style="flex-wrap:wrap"><span class="mut small">An alle Angemeldeten · <a href="#">Ändern</a></span><button>Entwurf anlegen</button></div></div></template>
+<template id="sending"><div class="home"><a href="#">‹ Versände</a><div class="row between" style="flex-wrap:wrap"><h1>Unsere Sprechzeiten zwischen den Jahren</h1><button class="icon" aria-label="Mehr">⋯</button></div>
+<div class="card"><div class="big">Wird verschickt: 12 von 21</div><progress value="12" max="21" style="width:100%;height:12px;margin:12px 0"></progress><button class="pri">Anhalten</button></div>
+<div class="line"><button class="quiet">Vorschau der Mail ⌄</button></div></div></template>
+<template id="sends"><div class="home"><h1>Versände</h1>
+<a href="#" class="card" style="display:block;color:inherit;text-decoration:none"><b>Unsere Sprechzeiten zwischen den Jahren</b><div class="row between"><span class="mut small">25.12.2026 · 21 von 21 zugestellt</span><span class="badge">fertig verschickt</span></div></a>
+<a href="#" class="card" style="display:block;color:inherit;text-decoration:none"><b>Unser Praxisurlaub im Oktober</b><div class="row between"><span class="mut small">25.12.2026 · 21 von 21 zugestellt</span><span class="badge">fertig verschickt</span></div></a></div></template>
+<template id="report"><div class="home"><a href="#">‹ Versände</a><div class="row between" style="flex-wrap:wrap"><h1>Unser Praxisurlaub im Oktober</h1><button class="icon" aria-label="Mehr">⋯</button></div>
+<div class="card"><div class="big">21 von 21 zugestellt</div><p class="mut small">fertig verschickt am 25.12.2026, 19:18</p><button class="pri">Als neuen Entwurf übernehmen</button></div>
+<div class="canvas" style="min-height:0"><div class="paper"><p>Guten Tag,</p><p>vom 6. bis 10. Oktober ist die Praxis geschlossen.</p><p>Ihr Praxisteam</p></div></div></div></template>
+<script>
+const q=new URLSearchParams(location.search),v=q.get('view');
+const state=q.get('state')||'full';
+const editor=v==='draft'||v==='code';
+const page=editor?'draft':v!=='overview'?v:state==='full'?'overview':'overview-'+state;
+document.getElementById('m').append(document.getElementById(page).content.cloneNode(true));
+if(matchMedia('(max-width:1000px)').matches)document.getElementById('top').hidden=false;
+document.getElementById('top').textContent=(v==='overview'?'Newsletter › Übersicht':['sending','sends','report'].includes(v)?'Newsletter › Versände':'Newsletter › Entwürfe');
+if(matchMedia('(max-width:1000px)').matches)document.getElementById('top').insertAdjacentHTML('afterbegin','<button class="menu" aria-label="Menü">☰</button>');
+document.querySelector(`[data-n=${v==='overview'?'o':['sending','sends','report'].includes(v)?'s':'d'}]`).className='on';
+const $=(s)=>document.querySelector(s);
+if(editor){
+ const sent=v==='code';
+ const steps=`<div class="steps"><span class="${sent?'':'now'}">${sent?'✓':'1'} Test-Mail</span><span class="${sent?'now':''}">2 Code</span><span>3 Senden</span></div>`;
+ const warn=`<div class="warn" style="margin-bottom:10px">Die Absenderadresse ist noch nicht vollständig eingerichtet. Senden geht trotzdem. <a href="#">Ansehen</a></div>`;
+ const act=sent?warn+`<label class="field" for="code">Code aus der Test-Mail</label><input class="code" id="code" inputmode="numeric" value="751351"><p class="small mut" style="margin:6px 0 4px">Geschickt an redaktion@example.test · <a href="#">Erneut senden</a></p><fieldset class="choice"><legend>Wann versenden?</legend><label><input type="radio" name="when" checked> Sofort</label><label><input type="radio" name="when"> Zur Wunschzeit</label></fieldset><p class="small mut" style="margin:0 0 10px">Eine geplante Zeit können Sie bis dahin ändern oder abbrechen.</p><button class="pri wide">An 21 Personen senden</button>`
+ :`<button class="pri wide">Test-Mail an mich</button><p class="small mut" style="margin:8px 0 0">Geht an redaktion@example.test. Darin steht der Code zum Senden.</p>`;
+ const phone=matchMedia('(max-width:1000px)').matches;
+ if(sent)document.body.classList.add('code-step');
+ const t=document.getElementById(phone&&!sent?'bar':'do');t.innerHTML=steps+'<div style="height:10px"></div>'+act;
+ const paper=$('.paper'),head=$('main>.row'),subject=$('.subject'),panel=$('.send');
+ const note=(cls,html)=>`<div class="${cls}" role="${cls==='alert'?'alert':'status'}">${html}</div>`;
+ const readOnly=()=>{subject.readOnly=true;document.querySelectorAll('.add,.icon,.send>.row .quiet,.send>.line:last-of-type,main>.draft>div:first-child>.row').forEach(e=>e.remove());const spam=panel.querySelector('.line .quiet');if(spam)spam.outerHTML='<span class="badge">Unauffällig</span>';};
+ if(state==='empty'){
+  subject.value='';subject.placeholder='Betreff';
+  paper.innerHTML='<p style="color:#555;text-align:center">Noch kein Inhalt. Fügen Sie den ersten Baustein hinzu.</p><button class="add">+ Baustein</button>';
+  head.querySelector('.mut').textContent='Noch nicht gespeichert';
+  panel.querySelector('h2').textContent='An 0 Personen';
+  panel.children[1].innerHTML='Noch ist niemand angemeldet. <a href="#">Liste importieren</a> · <a href="#">Formular anlegen</a><br>Von: Beispielpraxis &lt;newsletter@example.test&gt;';
+  panel.querySelectorAll('.line').forEach(e=>e.remove());
+  t.innerHTML=steps+'<button class="pri wide" style="margin-top:10px" disabled>Test-Mail an mich</button><p class="small mut" style="margin:8px 0 0">Es fehlen Betreff, Inhalt und mindestens eine angemeldete Person.</p>';
+  document.querySelectorAll('.icon[aria-label^=R],.icon[aria-label^=W]').forEach(e=>e.disabled=true);
+ }
+ if(state==='loading'){
+  head.querySelector('.row').innerHTML='';
+  subject.outerHTML='<div class="sk" style="width:60%;height:30px;margin:8px 0"></div>';
+  $('main>.draft>div').innerHTML='<div class="canvas" aria-busy="true" aria-label="Wird geladen"><div class="paper"><div class="sk" style="width:45%;height:28px"></div><div class="sk" style="margin-top:28px"></div><div class="sk" style="margin-top:12px"></div><div class="sk" style="width:70%;margin-top:12px"></div></div></div>';
+  panel.innerHTML='<div class="sk" style="width:55%;height:22px"></div><div class="sk"></div><div class="sk" style="width:70%"></div><div class="sk" style="height:44px"></div>';
+  document.getElementById('bar').innerHTML='<div class="sk" style="height:44px"></div>';
+ }
+ if(state==='error'&&!sent){
+  head.querySelector('.mut').outerHTML='<span class="err" style="margin:0">Nicht gespeichert</span>';
+  subject.insertAdjacentHTML('afterend',note('alert','<b>Ihre letzte Änderung ist noch nicht gespeichert.</b> Es wird automatisch erneut versucht. Lassen Sie die Seite offen. <button style="margin-left:8px">Erneut speichern</button>'));
+  t.innerHTML=steps+'<div style="height:10px"></div>'+'<button class="pri wide" disabled>Test-Mail an mich</button><p class="small mut" style="margin:8px 0 0">Geht erst, wenn alles gespeichert ist.</p>';
+ }
+ if(state==='error'&&sent){
+  const code=$('#code');code.value='751315';code.setAttribute('aria-invalid','true');code.setAttribute('aria-describedby','code-error');code.style.borderColor='var(--err)';
+  code.insertAdjacentHTML('afterend','<p class="err" id="code-error" role="alert">Der Code passt nicht. Nehmen Sie den aus der neuesten Test-Mail.</p>');
+ }
+ if(state==='norights'){
+  t.innerHTML='<button class="pri wide">Test-Mail an mich</button><p class="small mut" style="margin:8px 0 0">Senden darf eine Person mit dem Recht „Versand freigeben“.</p>';
+ }
+ if(state==='readonly'){
+  readOnly();head.querySelector('.row').innerHTML='<span class="mut small">Nur ansehen</span>';
+  t.innerHTML='';const msg=note('warn','Sie können diesen Entwurf ansehen. Ändern, testen und senden darf eine Person mit dem Recht „Versand bearbeiten“.');
+  subject.insertAdjacentHTML('afterend',msg);document.getElementById('bar').remove();
+ }
+}
+
+if(!editor&&v!=='overview'&&state!=='full'){
+ const home=document.querySelector('.home'),title=home.querySelector('h1')?.textContent||document.querySelector('.subject')?.placeholder;
+ const back={new:'‹ Entwürfe',sending:'‹ Versände',report:'‹ Versände'}[v];
+ const name={drafts:'Entwürfe',new:'Neuer Entwurf',sending:'Versand',sends:'Versände',report:'Versandbericht'}[v];
+ const create=v==='drafts'&&state!=='norights'?'<button class="pri">Neuer Entwurf</button>':'';
+ const empty={drafts:'<h2>Noch kein Entwurf.</h2><p class="mut">Legen Sie oben Ihren ersten an.</p>',sends:'<h2>Noch kein Newsletter verschickt.</h2><p class="mut">Versendet wird aus einem Entwurf.</p><button class="pri">Zu den Entwürfen</button>',
+  new:'<h2>Noch niemand angemeldet.</h2><p class="mut">Sie können schon schreiben. Senden geht, sobald jemand angemeldet ist.</p><button class="pri">Überschrift und Text</button>',
+  sending:'<h2>Dieser Versand wurde nicht gefunden.</h2><button class="pri">Zu den Versänden</button>',report:'<h2>Dieser Versand wurde nicht gefunden.</h2><button class="pri">Zu den Versänden</button>'};
+ const right={drafts:'Versand bearbeiten',new:'Versand bearbeiten',sending:'Versand freigeben',sends:'Newsletter und Berichte ansehen',report:'Newsletter und Berichte ansehen'}[v];
+ const body={empty:`<div class="card">${empty[v]}</div>`,
+  loading:'<div class="card" aria-busy="true" aria-label="Wird geladen"><div class="sk" style="width:60%;height:22px"></div><div class="sk" style="margin-top:14px"></div><div class="sk" style="width:40%;margin-top:10px"></div></div>',
+  error:'<div class="alert" role="alert"><b>Das konnte nicht geladen werden.</b><br>Prüfen Sie die Internetverbindung und versuchen Sie es erneut.<br><button style="margin-top:10px">Erneut versuchen</button></div>',
+  norights:`<div class="warn">${v==='sending'?'Anhalten darf':v==='new'?'Neue Entwürfe schreiben darf':v==='drafts'?'Entwürfe anlegen und ändern darf':'Das ansehen darf'} eine Person mit dem Recht „${right}“.</div>`}[state];
+ document.getElementById('m').innerHTML=`<div class="home">${back?`<a href="#">${back}</a>`:''}<div class="row between"><h1>${name}</h1>${create}</div>${body}</div>`;
+}
+const bar=document.getElementById('bar');
+if(bar&&getComputedStyle(bar).position==='fixed')document.getElementById('m').style.paddingBottom=bar.offsetHeight+16+'px';
+</script></body></html>
