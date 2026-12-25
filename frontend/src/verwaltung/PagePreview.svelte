@@ -148,7 +148,9 @@
 {#snippet frame()}
     <div class="preview-frame rounded-lg border bg-muted/40 p-2">
       <!-- Its width comes from the page, never from the frame inside, or the frame would hold its own room open. -->
-      <div class="relative [contain:inline-size]" bind:clientWidth={room}>
+      <div class="relative [contain:inline-size]">
+        <!-- The width is read from an empty box: the height that follows from it must not be part of what is watched. -->
+        <div bind:clientWidth={room}></div>
         <div class="mx-auto max-w-full overflow-hidden" style:width="{frameWidth * scale}px" style:height="{height * scale}px">
           {#if url}
             <iframe
