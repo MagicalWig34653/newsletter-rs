@@ -217,8 +217,8 @@ pub(crate) struct App {
     limiter: Mutex<HashMap<String, (DateTime<Utc>, u32)>>,
     /// Sperren nach gescheiterten Anmeldungen.
     pub(crate) sperren: crate::sperre::Sperren,
-    /// Erledigte Mail-Aktionen der Verwaltung gegen doppelte Klicks (siehe `mailfrage`).
-    pub(crate) mail_klicks: crate::mailfrage::Klicks,
+    /// Finished mail actions of the administration, against double clicks (see `mail_prompt`).
+    pub(crate) mail_clicks: crate::mail_prompt::Clicks,
 }
 
 pub(crate) type St = State<Arc<App>>;
@@ -285,7 +285,7 @@ pub fn router(o: Options) -> Router {
         outbox,
         limiter: Mutex::new(HashMap::new()),
         sperren: Default::default(),
-        mail_klicks: Default::default(),
+        mail_clicks: Default::default(),
     });
     // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /unsubscribe (RFC 8058).
     let api_routes = Router::new()
