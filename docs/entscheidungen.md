@@ -4053,6 +4053,15 @@ Lino hat Entwurf B am 24.12. angenommen (B1 bis B7). Die offenen Punkte der Vora
   darunter und darf in einem niedrigen Fenster gescrollt werden. Profil, Statistiken, Anmeldung und Newsletter passen
   weiter ins Fenster. **Grund:** Mit fünf Bereichen geht beides nicht; Entwurf B zeigt den Verlauf in der zweiten Reihe.
 
+## 2026-12-25 – „Text ändern“ für eingefügtes HTML unter „Mails an Leser“ (Karte 106CCA0B)
+
+- **Entscheidung:** Eingefügte Mails unter „Mails an Leser“ bekommen denselben Reiter „Text ändern“ wie Entwürfe und
+  öffnen darin. Leserseiten bleiben bei „Gestalten“: Sie haben kein eingefügtes HTML, und die Entscheidung vom 22.12.
+  (BDCDE5EA) nimmt Bausteine auf Seiten aus. Ob Seiten den Reiter trotzdem bekommen sollen, liegt als Frage beim Brain.
+- **Entscheidung:** `campaigns/text-edit` verlangt mit `reader_mail` das Recht `newsletter.verwalten` statt
+  `versand.bearbeiten`. **Grund:** Wer die Mails an Leser pflegen darf, bekam sonst eine Ablehnung; der Aufruf rechnet
+  nur über das mitgeschickte HTML.
+
 ## 2026-12-25 – „Domains & Website“: Adresse in E-Mails und Website-Anbindung ziehen um (Karte 5F17216F)
 
 - **Entscheidung (angenommen von Lino 20.12., Konzept E056A6B6):** Eigener Menüpunkt `/domains-and-website` nach
@@ -4114,3 +4123,12 @@ Secrets:
 - Abweichung VORLAGE-SECRET[s3_secret_key]: keine S3-Ablage.
 - Abweichung VORLAGE-SECRET[settings_key_previous]: heißt hier `<STACK>_encryption_key_old` und ist nur während eines Schlüsselwechsels da.
 - Abweichung VORLAGE-SECRET[settings_key]: heißt hier `<STACK>_encryption_key`.
+
+## 2026-12-25 – Assistent: Antwort beim Abmelden und fehlender Grund (Karte 31BF1392)
+
+- **Entscheidung:** `tag_setzen` antwortet nach dem Abmelden mit einem Satz aus Adresse, Newsletter und Folge; bei
+  `all` und bei unbekannten Adressen steht auch das da. Der einzige Newsletter ohne eigenen Namen heißt darin nur
+  „Newsletter“. **Grund:** Die Antwort war nur der Name des Newsletters.
+- **Entscheidung:** Fehlt beim Entfernen des Newsletters der Grund, hört das, wer abmelden **oder** ändern darf; wer
+  keins von beidem darf, bekommt weiter die Rechte-Meldung. **Grund:** Ohne Grund steht noch nicht fest, welches Recht
+  nötig ist. Die Rechte zum Entfernen selbst ändern sich nicht (Entscheidung vom 24.12.).
