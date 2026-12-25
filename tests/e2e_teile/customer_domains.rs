@@ -430,7 +430,7 @@ impl App {
             .header("x-newsletter-zeit", time.to_string())
             .header(
                 "x-newsletter-signatur",
-                newsletter::website::signatur(key, time, body.as_bytes()),
+                newsletter::website::signature(key, time, body.as_bytes()),
             )
             .body(body)
             .send()
@@ -1230,7 +1230,7 @@ impl App {
             .header("x-newsletter-time", time.to_string())
             .header(
                 "x-newsletter-signature",
-                newsletter::website::signatur(key, time, body.as_bytes()),
+                newsletter::website::signature(key, time, body.as_bytes()),
             )
             .body(body)
             .send()

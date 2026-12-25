@@ -327,7 +327,7 @@ async fn editability_customer_name_and_settings_through_the_assistant() {
     // What was not named stays.
     assert_eq!(d["feedback_to"], "bericht@example.test", "{d}");
     assert!(d.get("turnstile_secret").is_none(), "{d}");
-    let k = newsletter::mandanten::liste(&app.store).await.unwrap();
+    let k = newsletter::customer::list_all(&app.store).await.unwrap();
     let k = k.iter().find(|m| m.id == id).unwrap();
     assert_eq!(k.name, "Praxis Süd");
 }

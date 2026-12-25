@@ -344,7 +344,7 @@ async fn anmeldung_bestaetigung_und_abmeldung_landen_im_abo() {
 #[tokio::test]
 async fn neuer_kunde_bekommt_newsletter_1() {
     let st = testdb::fresh().await;
-    let id = newsletter::mandanten::anlegen(&st, "Dritter Kunde", None, Utc::now())
+    let id = newsletter::customer::create(&st, "Dritter Kunde", None, Utc::now())
         .await
         .unwrap();
     let (n, kennung, standard): (String, String, Option<u8>) =

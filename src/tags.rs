@@ -1,7 +1,7 @@
 //! Tags und Interessentenliste (Konzept `docs/konzept-interessentenliste.md`): Merkmale an Adressen und die
 //! Vormerkung mit eigenem Double-Opt-in. Eine Vormerkung setzt nur einen Tag, nie ein Newsletter-Abo.
 
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::{Store, StoreError, confirm_ttl, millis, norm_key};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use serde_json::{Value, json};
@@ -105,12 +105,12 @@ fn doppelt(e: sqlx::Error) -> StoreError {
 
 impl Store {
     /// Die Tags des Kunden mit der Zahl der Personen im Umfang.
-    pub async fn tags(&self, umfang: &Umfang) -> Result<Vec<Tag>, StoreError> {
-        // nl-frei: die Zahl ist mit `Umfang::kontakte` gefiltert
+    pub async fn tags(&self, umfang: &Scope) -> Result<Vec<Tag>, StoreError> {
+        // nl-frei: die Zahl ist mit `Scope::contacts_sql` gefiltert
         let q = format!(
             "SELECT {SPALTEN}, (SELECT COUNT(*) FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id \
              WHERE ct.tag_id = t.id AND {}) AS anzahl FROM tags t WHERE t.mandant_id = ? ORDER BY t.name",
-            umfang.kontakte("c")
+            umfang.contacts_sql("c")
         );
         Ok(sqlx::query_as(sqlx::AssertSqlSafe(q))
             .bind(self.mandant())
@@ -155,7 +155,7 @@ impl Store {
         let k = match kennung {
             Some(k) => k.to_string(),
             None => {
-                let basis = crate::mandanten::kennung_aus(&e.name, "tag");
+                let basis = crate::customer::key_from(&e.name, "tag");
                 let mut k = basis.clone();
                 let mut n = 1;
                 loop {

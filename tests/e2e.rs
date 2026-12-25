@@ -237,7 +237,7 @@ async fn seed_database(db: &str, base: &str, mut seed: Seed) {
     if have > 0 {
         seed.smtp = None;
     }
-    let key = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
+    let key = newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap();
     newsletter::e2e_seed::apply(&store, &key, base, &seed)
         .await
         .unwrap();
@@ -1333,11 +1333,11 @@ async fn start_scheitert(extra: &[(&str, &str)]) -> String {
 
 impl App {
     /// Trägt Angaben des ersten Kunden ein, wie es die Verwaltung unter „Einstellungen“ tut.
-    async fn kunde_setzen(&self, a: newsletter::mandanten::Angaben) {
-        newsletter::mandanten::angaben_setzen(
+    async fn kunde_setzen(&self, a: newsletter::customer::CustomerSettings) {
+        newsletter::customer::save_settings(
             &self.store,
             &a,
-            &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+            &newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap(),
             None,
             chrono::Utc::now(),
         )
@@ -1346,7 +1346,7 @@ impl App {
     }
 
     async fn pruefadressen(&self, liste: &str) {
-        self.kunde_setzen(newsletter::mandanten::Angaben {
+        self.kunde_setzen(newsletter::customer::CustomerSettings {
             pruefadressen: Some(liste.into()),
             ..Default::default()
         })
@@ -1354,7 +1354,7 @@ impl App {
     }
 
     async fn rueckmeldung(&self, liste: &str) {
-        self.kunde_setzen(newsletter::mandanten::Angaben {
+        self.kunde_setzen(newsletter::customer::CustomerSettings {
             rueckmeldung_an: Some(liste.into()),
             ..Default::default()
         })
@@ -5177,13 +5177,13 @@ impl App {
     /// POST an die Verwaltung beim Kunden `kunde` (Kopfzeile wie die Oberfläche).
     /// A key that existed before the key file was the only way (typed keys stay valid).
     async fn store_website_key(&self, customer: u64, key: &str) {
-        newsletter::mandanten::angaben_setzen(
+        newsletter::customer::save_settings(
             &self.store.fuer(customer),
-            &newsletter::mandanten::Angaben {
+            &newsletter::customer::CustomerSettings {
                 website_schluessel: Some(key.into()),
                 ..Default::default()
             },
-            &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+            &newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap(),
             None,
             chrono::Utc::now(),
         )
@@ -5193,9 +5193,9 @@ impl App {
 
     /// The customer-wide Turnstile secret of the earlier setup (no longer editable; forms have their own).
     async fn store_turnstile_secret(&self, customer: u64, secret: &str) {
-        let key = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
+        let key = newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap();
         sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = ?")
-            .bind(key.verschluesseln(secret))
+            .bind(key.encrypt(secret))
             .bind(customer)
             .execute(self.store.pool())
             .await
@@ -5231,7 +5231,7 @@ impl App {
             .header("x-newsletter-zeit", zeit.to_string())
             .header(
                 "x-newsletter-signatur",
-                newsletter::website::signatur(schluessel, zeit, body.as_bytes()),
+                newsletter::website::signature(schluessel, zeit, body.as_bytes()),
             )
             .body(body)
             .send()
@@ -5681,13 +5681,13 @@ async fn n_text_changes_in_the_administration_apply_without_restart() {
     );
 
     // A change in the administration (same saving as the page) applies on the next request, without a restart.
-    newsletter::mandanten::angaben_setzen(
+    newsletter::customer::save_settings(
         &app.store,
-        &newsletter::mandanten::Angaben {
+        &newsletter::customer::CustomerSettings {
             thema: Some("Aus der Verwaltung".into()),
             ..Default::default()
         },
-        &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+        &newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap(),
         None,
         chrono::Utc::now(),
     )
@@ -5966,8 +5966,8 @@ async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
     let (s, a) = app.v_post(&w, &format!("mail-servers/{id}"), e).await;
     assert_eq!(s, 200, "{a}");
     let neu = pw(id).await.expect("neues Passwort gespeichert");
-    let schluessel = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
-    assert_eq!(schluessel.entschluesseln(&neu).unwrap(), "neues-passwort");
+    let schluessel = newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap();
+    assert_eq!(schluessel.decrypt(&neu).unwrap(), "neues-passwort");
 }
 
 /// Die Test-Mail des Mailservers (nicht der Kampagnenversand; der ist in
