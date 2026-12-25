@@ -899,10 +899,10 @@ await ohneKontaktLinks(p);
   for (const [pfad, daten, titel, form] of [
     ['', 'overview', 'Übersicht', 'kacheln'],
     ['/recipients', 'recipients', 'Empfänger', 'tabelle'],
-    [`/recipients/${kontaktNr}`, `recipients/${kontaktNr}`, 'Empfänger', 'formular'],
+    [`/recipients/${kontaktNr}`, `recipients/${kontaktNr}`, 'Empfänger', 'lines'],
     ['/campaigns', 'campaigns', 'Versände', 'envelopes'],
     ['/drafts', 'campaigns', 'Entwürfe', 'envelopes'],
-    [`/campaigns/${versandNr}`, `campaigns/${versandNr}`, 'Versand', 'formular'],
+    [`/campaigns/${versandNr}`, `campaigns/${versandNr}`, 'Versand', 'lines'],
     ['/people', 'users', 'Personen & Rechte', 'liste'],
     ['/people/roles', 'roles', 'Personen & Rechte', 'liste'],
     ['/audit-log', 'audit-log', 'Protokoll', 'liste'],

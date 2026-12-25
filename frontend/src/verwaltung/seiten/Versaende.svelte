@@ -36,7 +36,7 @@
     <Ladefehler text={fehler} erneut={laden} />
   {:else if !liste}
     <!-- Laid out like a sent campaign, so its tile has the height of the one that arrives. -->
-    <Laden>
+    <Laden form="envelopes">
       <ul class="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
         {#each { length: 4 }, i (i)}
           <li class="flex flex-col gap-2 rounded-xl border p-2">
