@@ -204,6 +204,20 @@ await image('html-mit-bausteinen', p.getByRole('region', { name: 'Vorschau' }));
 await mode('Gestalten').click();
 
 // ---------------------------------------------------------------- Image from „Medien“, by link
+// The list of blocks is below the settings: after tapping an entry there, the new block's settings show from the top.
+await p.setViewportSize({ width: 1280, height: 800 });
+await kind('Zwei Spalten').scrollIntoViewIfNeeded();
+await kind('Zwei Spalten').click();
+const choose = p.getByTestId('image-settings').getByRole('button', { name: 'Bild wählen' });
+await choose.waitFor();
+await p.waitForTimeout(500);
+const chooseShown = () => choose.evaluate((button) => {
+  const own = button.getBoundingClientRect(), tools = button.closest('aside').getBoundingClientRect();
+  return own.top >= Math.max(tools.top, 0) && own.bottom <= Math.min(tools.bottom, innerHeight);
+});
+assert.ok(await chooseShown(), 'two columns: „Bild wählen“ is on screen');
+await editor.getByRole('button', { name: 'Rückgängig' }).click();
+await p.setViewportSize(DESKTOP);
 await kind('Bild').click();
 assert.equal(await blocks.count(), 4);
 const imageSettings = p.getByTestId('image-settings');
@@ -759,6 +773,20 @@ if (IMAGES) {
   await setScreenshotColorScheme(p, 'light');
 }
 await p.setViewportSize(DESKTOP);
+
+// ---------------------------------------------------------------- Leaving right after typing keeps the input
+// The page saves a moment after typing. Leaving within that moment saves to this draft, not to the next page's address.
+await p.goto(`${BASE}/admin/drafts/${htmlId}`);
+const subject = p.getByRole('textbox', { name: 'Betreff' });
+await subject.waitFor();
+await state.filter({ hasText: 'Zuletzt gespeichert' }).waitFor();
+await subject.fill('Kurz vor dem Gehen getippt');
+const stored = p.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/admin/api/campaigns/'));
+await p.getByRole('link', { name: 'Alle Entwürfe' }).click();
+const answer = await stored;
+assert.ok(answer.url().endsWith(`/admin/api/campaigns/${htmlId}`), `saved to ${answer.url()}`);
+assert.equal(answer.status(), 200);
+await p.getByText('Kurz vor dem Gehen getippt').waitFor();
 
 assert.deepEqual(errors, [], 'no errors in the browser console');
 await browser.close();
