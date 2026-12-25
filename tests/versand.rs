@@ -69,7 +69,7 @@ fn settings() -> Settings {
 async fn mailserver(st: &Store, bezeichnung: &str, adresse: &str, standard: bool) -> u64 {
     let mut e = newsletter::mailserver::test_eingabe(bezeichnung, "127.0.0.1", 1025, adresse);
     e.standard = standard;
-    st.mailserver_anlegen(&e, &newsletter::schluessel::test_schluessel(), t0())
+    st.mailserver_anlegen(&e, &newsletter::encryption::test_key(), t0())
         .await
         .unwrap()
 }

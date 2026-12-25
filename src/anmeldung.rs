@@ -1,7 +1,7 @@
 //! Anmeldung mit E-Mail und Passwort (Karte CE6D8F74): Passwortregeln, Argon2id, Codes aus der
 //! Authenticator-App (RFC 6238), Mail-Code und gemerkte Geräte. Sperre und Mails liegen in `verwaltung`.
 
-use crate::schluessel::Schluessel;
+use crate::encryption::EncryptionKey;
 use crate::store::{Store, StoreError, millis};
 use crate::util::sha256_hex;
 use argon2::Argon2;
@@ -418,12 +418,12 @@ pub async fn passwort_per_link(
 /// Legt ein neues (noch nicht aktives) Geheimnis an. `None`, wenn die zweite Stufe schon aktiv ist.
 pub async fn zweite_stufe_beginnen(
     st: &Store,
-    s: &Schluessel,
+    s: &EncryptionKey,
     user_id: u64,
 ) -> Result<Option<String>, StoreError> {
     let geheimnis = totp_neu();
     let n = sqlx::query("UPDATE users SET totp_geheimnis = ? WHERE id = ? AND totp_seit IS NULL")
-        .bind(s.verschluesseln(&geheimnis))
+        .bind(s.encrypt(&geheimnis))
         .bind(user_id)
         .execute(st.pool())
         .await?
@@ -433,7 +433,7 @@ pub async fn zweite_stufe_beginnen(
 
 async fn geheimnis(
     st: &Store,
-    s: &Schluessel,
+    s: &EncryptionKey,
     user_id: u64,
 ) -> Result<Option<(String, Option<i64>, bool)>, StoreError> {
     let r: Option<(Option<String>, Option<i64>, Option<NaiveDateTime>)> =
@@ -445,7 +445,7 @@ async fn geheimnis(
         return Ok(None);
     };
     let g = s
-        .entschluesseln(&g)
+        .decrypt(&g)
         .map_err(|_| StoreError::State("Geheimnis der zweiten Stufe nicht lesbar".into()))?;
     Ok(Some((g, schritt, seit.is_some())))
 }
@@ -467,7 +467,7 @@ async fn schritt_verbrauchen(st: &Store, user_id: u64, schritt: i64) -> Result<b
 /// Aktiviert die zweite Stufe mit dem ersten Code der App; liefert die Wiederherstellungscodes (nur jetzt sichtbar).
 pub async fn zweite_stufe_aktivieren(
     st: &Store,
-    s: &Schluessel,
+    s: &EncryptionKey,
     user_id: u64,
     code: &str,
     now: DateTime<Utc>,
@@ -519,7 +519,7 @@ fn code_bereinigt(code: &str) -> String {
 /// Prüft einen Code der App oder einen Wiederherstellungscode und verbraucht ihn.
 pub async fn zweite_stufe_pruefen(
     st: &Store,
-    s: &Schluessel,
+    s: &EncryptionKey,
     user_id: u64,
     code: &str,
     now: DateTime<Utc>,

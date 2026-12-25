@@ -7,7 +7,7 @@
 use crate::admin_branding;
 use crate::benutzer::{self, Sitzung};
 use crate::german_time::german_time;
-use crate::mailfrage::MailFrage;
+use crate::mail_prompt::MailPrompt;
 use crate::mailserver::MANDANT;
 use crate::mandanten;
 use crate::newsletter_groups;
@@ -792,14 +792,15 @@ macro_rules! bestaetigt {
     };
 }
 
-/// Rückfrage vor einer Mail (`428`, solange die Kopfzeile fehlt); liefert den Halter gegen Doppelklicks, den
-/// die Aktion nach dem Erfolg mit `.fertig()` behält.
-macro_rules! mail_frage {
-    ($a:expr, $s:expr, $h:expr, $aktion:literal, $ziel:expr, $frage:expr) => {
+/// Prompt before a mail (`428` as long as the header is missing); returns the guard against double clicks, which
+/// the action keeps after success with `.done()`.
+macro_rules! mail_prompt {
+    ($a:expr, $s:expr, $h:expr, $action:literal, $target:expr, $prompt:expr) => {
         match $a
-            .mail_klicks
-            .pruefen(&$h, $s.benutzer.id, $s.mandant, $aktion, &$ziel, || $frage)
-        {
+            .mail_clicks
+            .check(&$h, $s.benutzer.id, $s.mandant, $action, &$target, || {
+                $prompt
+            }) {
             Ok(k) => k,
             Err(r) => return r,
         }
@@ -979,7 +980,7 @@ pub(crate) async fn passkey_anmelden(
 ) -> Result<u64, Anmeldefehler> {
     let now = (a.o.clock)();
     let adresse = adress_schluessel(ip);
-    if let Some(bis) = a.sperren.gesperrt_bis(&adresse, now) {
+    if let Some(bis) = a.lockouts.locked_until(&adresse, now) {
         return Err(Anmeldefehler::Gesperrt { bis, konto: false });
     }
     let besitzer = crate::passkey::besitzer(&a.o.store, cred)
@@ -987,7 +988,7 @@ pub(crate) async fn passkey_anmelden(
         .map_err(Anmeldefehler::Store)?;
     let konto = besitzer.map(|id| (id, format!("konto:{id}")));
     if let Some((_, k)) = &konto
-        && let Some(bis) = a.sperren.gesperrt_bis(k, now)
+        && let Some(bis) = a.lockouts.locked_until(k, now)
     {
         return Err(Anmeldefehler::Gesperrt { bis, konto: true });
     }
@@ -1018,9 +1019,11 @@ async fn fehlschlag(
     {
         tracing::error!("Fehlversuch protokollieren: {e}");
     }
-    let adresse_zu = a.sperren.fehlversuch(adresse, crate::sperre::ADRESSE, now);
+    let adresse_zu = a
+        .lockouts
+        .record_failure(adresse, crate::lockout::ADDRESS, now);
     if let Some(k) = konto
-        && let Some(bis) = a.sperren.fehlversuch(k, crate::sperre::KONTO, now)
+        && let Some(bis) = a.lockouts.record_failure(k, crate::lockout::ACCOUNT, now)
     {
         if let Some(id) = user_id {
             konto_sperre_melden(a, id).await;
@@ -1205,8 +1208,8 @@ async fn passkey_optionen(
     };
     let ip = anmeldetor!(a, peer, h, bucket);
     if let Some(bis) = a
-        .sperren
-        .gesperrt_bis(&adress_schluessel(&ip), (a.o.clock)())
+        .lockouts
+        .locked_until(&adress_schluessel(&ip), (a.o.clock)())
     {
         return anmeldefehler(Anmeldefehler::Gesperrt { bis, konto: false }, ABGELEHNT);
     }
@@ -1644,25 +1647,25 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let Some(ms) = konto_mailserver(&a, s.benutzer.id).await else {
         return kein_mailserver();
     };
-    let klick = mail_frage!(
+    let klick = mail_prompt!(
         a,
         s,
         h,
         "anmelde-adresse",
         email,
-        MailFrage {
-            was: "Bestätigungs-Mail",
-            inhalt: "Ein Link, mit dem Sie bestätigen, dass die neue Adresse künftig zur Anmeldung gilt."
+        MailPrompt {
+            kind: "Bestätigungs-Mail",
+            content: "Ein Link, mit dem Sie bestätigen, dass die neue Adresse künftig zur Anmeldung gilt."
                 .into(),
-            an: email.clone(),
-            betreff: anmeldeadresse_betreff(&ms.absender_name),
-            absender: MailFrage::absender_von(&ms),
-            gueltig: Some("60 Minuten".into()),
-            hinweis: Some(format!(
+            to: email.clone(),
+            subject: anmeldeadresse_betreff(&ms.absender_name),
+            sender: MailPrompt::sender_of(&ms),
+            valid_for: Some("60 Minuten".into()),
+            note: Some(format!(
                 "Bis Sie den Link anklicken, gilt weiter {}. Danach geht ein Hinweis an diese bisherige Adresse.",
                 s.benutzer.email
             )),
-            knopf: "Bestätigungs-Mail senden",
+            button: "Bestätigungs-Mail senden",
         }
     );
     if !a.allow_n(
@@ -1694,7 +1697,7 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 html: None,
                 inline: vec![],
             };
-            klick.fertig();
+            klick.done();
             a.outbox.send("Mail zur neuen Anmelde-Adresse", ms, mail);
         }
         Ok(None) => {}
@@ -2729,13 +2732,13 @@ async fn empfaenger_anlegen(
     let klick = if no_mail.is_some() {
         None
     } else {
-        Some(mail_frage!(
+        Some(mail_prompt!(
             a,
             s,
             h,
             "empfaenger",
             email,
-            bestaetigung_frage(
+            confirmation_prompt(
                 &ms,
                 betreff.clone(),
                 &email,
@@ -2787,7 +2790,7 @@ async fn empfaenger_anlegen(
         gesendet = record.send(a.o.mailer.clone(), ms, mail).await;
         failed = !gesendet;
         if gesendet && let Some(k) = klick {
-            k.fertig();
+            k.done();
         }
     } else {
         let detail = match no_mail {
@@ -2827,13 +2830,13 @@ enum BestFall {
     Wechsel { alt: String },
 }
 
-/// Rückfrage vor der Bestätigungs-Mail an einen Empfänger (neue Adresse oder neue Anmeldung).
-fn bestaetigung_frage(
+/// Prompt before the confirmation mail to a recipient (new address or new signup).
+fn confirmation_prompt(
     ms: &crate::mailserver::Mailserver,
     betreff: String,
     an: &str,
     fall: &BestFall,
-) -> MailFrage {
+) -> MailPrompt {
     let hinweis = match fall {
         BestFall::Anmeldung { vorhanden: None } => {
             "Newsletter gehen erst nach der Bestätigung an die Adresse.".to_string()
@@ -2863,15 +2866,15 @@ fn bestaetigung_frage(
             "Bis zur Bestätigung geht der Newsletter weiter an {alt}."
         ),
     };
-    MailFrage {
-        was: "Bestätigungs-Mail",
-        inhalt: "Ein Link, mit dem die Adresse die Anmeldung zum Newsletter bestätigt.".into(),
-        an: an.to_string(),
-        betreff,
-        absender: MailFrage::absender_von(ms),
-        gueltig: Some(format!("{} Tage", crate::store::confirm_ttl().num_days())),
-        hinweis: Some(hinweis),
-        knopf: "Bestätigungs-Mail senden",
+    MailPrompt {
+        kind: "Bestätigungs-Mail",
+        content: "Ein Link, mit dem die Adresse die Anmeldung zum Newsletter bestätigt.".into(),
+        to: an.to_string(),
+        subject: betreff,
+        sender: MailPrompt::sender_of(ms),
+        valid_for: Some(format!("{} Tage", crate::store::confirm_ttl().num_days())),
+        note: Some(hinweis),
+        button: "Bestätigungs-Mail senden",
     }
 }
 
@@ -2993,17 +2996,17 @@ async fn empfaenger_adresse(
     .await
     .subject;
     let klick = match best {
-        Some(b) => Some(mail_frage!(
+        Some(b) => Some(mail_prompt!(
             a,
             s,
             h,
             "empfaenger-adresse",
             format!("{id}:{email}"),
-            bestaetigung_frage(&ms, betreff.clone(), &email, &b)
+            confirmation_prompt(&ms, betreff.clone(), &email, &b)
         )),
         None => {
             // Zweiter Klick, nachdem der erste die nie bestätigte Adresse schon ersetzt hat: kein Fehler.
-            if let Some(r) = a.mail_klicks.doppelt(
+            if let Some(r) = a.mail_clicks.repeated(
                 &h,
                 s.benutzer.id,
                 s.mandant,
@@ -3068,7 +3071,7 @@ async fn empfaenger_adresse(
         return ok(json!({"ergebnis": "versand_fehlgeschlagen", "email": email}));
     }
     if let Some(k) = klick {
-        k.fertig();
+        k.done();
     }
     ok(json!({"ergebnis": "bestaetigung_gesendet", "email": email}))
 }
@@ -4214,21 +4217,21 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
         && (c.status == "draft" || c.status == "paused")
         && let Ok(Some(ms)) = st.mailserver_fuer(c.mailserver_id).await
     {
-        klick = Some(mail_frage!(
+        klick = Some(mail_prompt!(
             a,
             s,
             h,
             "versand-test",
             // Per version: a test mail of the changed draft right after the last one is not a double click.
             format!("{id}:{}", versand::fingerprint(&c)),
-            MailFrage {
-                was: "Test-Mail",
-                inhalt: "Der Entwurf zur Ansicht, mit dem Code für die Freigabe. Sie geht nur an Sie.".into(),
-                an: an.clone(),
-                betreff: format!("[Test] {}", c.subject),
-                absender: MailFrage::absender_von(&ms),
-                gueltig: None,
-                hinweis: Some(
+            MailPrompt {
+                kind: "Test-Mail",
+                content: "Der Entwurf zur Ansicht, mit dem Code für die Freigabe. Sie geht nur an Sie.".into(),
+                to: an.clone(),
+                subject: format!("[Test] {}", c.subject),
+                sender: MailPrompt::sender_of(&ms),
+                valid_for: None,
+                note: Some(
                     if c.status == "paused" {
                         "Nichts geht an Empfänger. Erst „Fortsetzen“ mit dem Code aus dieser Mail schickt den Rest."
                     } else {
@@ -4237,7 +4240,7 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
                     }
                     .into(),
                 ),
-                knopf: "Test-Mail senden",
+                button: "Test-Mail senden",
             }
         ));
     }
@@ -4252,7 +4255,7 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
     match sent.await {
         Ok((_, empfaenger)) => {
             if let Some(k) = klick {
-                k.fertig();
+                k.done();
             }
             log(&a, &s, "versand.test", ("campaign", Some(id)), "").await;
             let warning = st.campaign_sender_warning(id).await.ok().flatten();
@@ -4691,49 +4694,49 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         benutzer::Einladung::Abgelehnt => {
             // Zweiter Klick, nachdem der erste die Person schon angelegt hat: kein Fehler.
             if let Some(r) =
-                a.mail_klicks
-                    .doppelt(&h, s.benutzer.id, s.mandant, "einladen", &adresse)
+                a.mail_clicks
+                    .repeated(&h, s.benutzer.id, s.mandant, "einladen", &adresse)
             {
                 return r;
             }
             None
         }
-        benutzer::Einladung::Verbinden => Some(mail_frage!(
+        benutzer::Einladung::Verbinden => Some(mail_prompt!(
             a,
             s,
             h,
             "einladen",
             adresse,
-            MailFrage {
-                was: "Einladung",
-                inhalt: "Ein Hinweis, dass die Person jetzt auch hier Zugang hat.".into(),
-                an: adresse.clone(),
-                betreff: zugang_betreff(&ms.absender_name),
-                absender: MailFrage::absender_von(&ms),
-                gueltig: None,
-                hinweis: Some(
+            MailPrompt {
+                kind: "Einladung",
+                content: "Ein Hinweis, dass die Person jetzt auch hier Zugang hat.".into(),
+                to: adresse.clone(),
+                subject: zugang_betreff(&ms.absender_name),
+                sender: MailPrompt::sender_of(&ms),
+                valid_for: None,
+                note: Some(
                     "Die Adresse hat schon ein Konto bei einem anderen Newsletter. Es geht nur ein Hinweis auf den \
                      weiteren Zugang raus, kein neuer Link; angemeldet wird wie bisher."
                         .into(),
                 ),
-                knopf: "Einladen und E-Mail senden",
+                button: "Einladen und E-Mail senden",
             }
         )),
-        benutzer::Einladung::Neu => Some(mail_frage!(
+        benutzer::Einladung::Neu => Some(mail_prompt!(
             a,
             s,
             h,
             "einladen",
             adresse,
-            MailFrage {
-                was: "Einladung",
-                inhalt: "Ein Link, über den die Person Passwort oder Passkey einrichtet.".into(),
-                an: adresse.clone(),
-                betreff: zugang_betreff(&ms.absender_name),
-                absender: MailFrage::absender_von(&ms),
-                gueltig: Some(stunden_text(benutzer::einladung_ttl())),
-                hinweis: None,
-                knopf: "Einladen und E-Mail senden",
+            MailPrompt {
+                kind: "Einladung",
+                content: "Ein Link, über den die Person Passwort oder Passkey einrichtet.".into(),
+                to: adresse.clone(),
+                subject: zugang_betreff(&ms.absender_name),
+                sender: MailPrompt::sender_of(&ms),
+                valid_for: Some(stunden_text(benutzer::einladung_ttl())),
+                note: None,
+                button: "Einladen und E-Mail senden",
             }
         )),
     };
@@ -4755,7 +4758,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             };
             let mail_sent = send_now(&a, "Einladung", &ms, mail).await;
             if let Some(k) = klick {
-                k.fertig();
+                k.done();
             }
             ok(json!({"id": id, "vorhanden": vorhanden, "mail_sent": mail_sent}))
         }
@@ -4826,31 +4829,31 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
         LinkArt::Einladung
     };
     let klick = match &person {
-        Some(p) => Some(mail_frage!(
+        Some(p) => Some(mail_prompt!(
             a,
             s,
             h,
             "link",
             id.to_string(),
-            MailFrage {
-                was: if reset {
+            MailPrompt {
+                kind: if reset {
                     "Zugang zurücksetzen"
                 } else {
                     "Einladung"
                 },
-                inhalt: if reset {
+                content: if reset {
                     "Ein Link, mit dem die Person ein neues Passwort oder einen neuen Passkey einrichtet. Bis sie ihn \
                      benutzt, gilt der alte Zugang."
                         .into()
                 } else {
                     "Ein Link, über den die Person Passwort oder Passkey einrichtet.".into()
                 },
-                an: p.email.clone(),
-                betreff: link_betreff(&ms.absender_name, kind),
-                absender: MailFrage::absender_von(&ms),
-                gueltig: Some(stunden_text(benutzer::einladung_ttl())),
-                hinweis: None,
-                knopf: "Link schicken",
+                to: p.email.clone(),
+                subject: link_betreff(&ms.absender_name, kind),
+                sender: MailPrompt::sender_of(&ms),
+                valid_for: Some(stunden_text(benutzer::einladung_ttl())),
+                note: None,
+                button: "Link schicken",
             }
         )),
         None => None,
@@ -4883,7 +4886,7 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
                 );
             }
             if let Some(k) = klick {
-                k.fertig();
+                k.done();
             }
             ok(json!({"ergebnis": "gesendet"}))
         }
@@ -6021,22 +6024,22 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         );
     }
     let an = s.benutzer.email.clone();
-    let klick = mail_frage!(
+    let klick = mail_prompt!(
         a,
         s,
         h,
         "mailserver-test",
         // Ein geänderter Zielort ist eine neue Probe, kein Doppelklick.
         format!("{id}:{}:{}", m.host, m.port),
-        MailFrage {
-            was: "Test-Mail",
-            inhalt: "Eine Probe, ob dieser Mailserver Mails annimmt. Sie geht nur an Sie.".into(),
-            an: an.clone(),
-            betreff: crate::mailserver::test_mail(&m, &an).subject,
-            absender: MailFrage::absender_von(&m),
-            gueltig: None,
-            hinweis: None,
-            knopf: "Test-Mail senden",
+        MailPrompt {
+            kind: "Test-Mail",
+            content: "Eine Probe, ob dieser Mailserver Mails annimmt. Sie geht nur an Sie.".into(),
+            to: an.clone(),
+            subject: crate::mailserver::test_mail(&m, &an).subject,
+            sender: MailPrompt::sender_of(&m),
+            valid_for: None,
+            note: None,
+            button: "Test-Mail senden",
         }
     );
     // Auch ein schon gespeichertes Ziel wird vor dem Verbinden geprüft (Stand vor dieser Prüfung, geänderter Name).
@@ -6050,7 +6053,7 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         .await
     {
         Ok(()) => {
-            klick.fertig();
+            klick.done();
             log(&a, &s, "mailserver.test", ("mailserver", Some(id)), "").await;
             ok(json!({"ergebnis": "verschickt", "an": an}))
         }

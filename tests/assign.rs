@@ -663,7 +663,7 @@ async fn form_moves_and_the_old_website_may_submit_for_30_days() {
     let e = env().await;
     let w = e.chef().await;
     let key = "example-website-key-0123456789abcdef";
-    let secret = newsletter::schluessel::test_schluessel().verschluesseln(key);
+    let secret = newsletter::encryption::test_key().encrypt(key);
     e.run(&format!(
         "UPDATE mandanten SET website_schluessel = '{secret}' WHERE id = {}",
         e.north
