@@ -79,7 +79,8 @@ const drafts = [
   [LONG, 'Grippeschutz', 'Die Impfung ist jetzt da. Kommen Sie ohne Termin vorbei.', '#166534'],
 ];
 await post('import', { ausfuehren: true, dateien: [{ art: 'angemeldet', name: 'x.csv', inhalt: 'Email Address\nanna.beispiel@example.test\nben.beispiel@example.test\ncarla.beispiel@example.test\n' }] });
-for (const [betreff, title, line, color] of drafts) await post('campaigns', { betreff, text: line, html: letter(title, line, color) });
+const PHOTO = '<img src="https://bilder.example.test/team.jpg" alt="Foto vom Team" width="600" height="300" style="display:block;max-width:100%;height:auto;margin:0 auto">';
+for (const [betreff, title, line, color] of drafts) await post('campaigns', { betreff, text: line, html: (title === 'Herbst' ? PHOTO : '') + letter(title, line, color) });
 // Everything a mail could fetch: none of it may be requested by the preview.
 const tracked = await post('campaigns', {
   betreff: 'Rezepte bestellen ohne Wartezeit',
@@ -99,6 +100,11 @@ await preview('Rezepte bestellen ohne Wartezeit').getByText('Bestellen Sie Ihr R
 await preview('Praxis geschlossen am Brückentag').getByText('Am Freitag nach Himmelfahrt').waitFor();
 await p.waitForTimeout(1000);
 assert.deepEqual(foreign, [], 'the preview loads nothing from elsewhere');
+// A picture that is not loaded shows as a calm placeholder, not as a broken picture with its description.
+for (const [subject, alt] of [['Herbstsprechstunde: neue Zeiten', 'Foto vom Team'], ['Rezepte bestellen ohne Wartezeit', 'Foto der Anmeldung']]) {
+  const shown = await preview(subject).getByRole('img', { name: alt }).evaluate((img) => getComputedStyle(img).content);
+  assert.ok(shown.startsWith('url("data:image/svg+xml'), `${subject}: the picture shows as ${shown}`);
+}
 const rezepte = entry('Rezepte bestellen ohne Wartezeit');
 for (const text of ['Alle Abonnenten', 'Test-Mail verschickt', 'Geändert von Clara Chef']) await rezepte.getByText(text).first().waitFor();
 await entry('Praxis geschlossen am Brückentag').getByText('Noch nicht getestet').waitFor();
@@ -131,6 +137,17 @@ async function ticking(where) {
   await bar().waitFor({ state: 'hidden' });
 }
 await ticking('tiles');
+if (IMAGES) {
+  await tick('Praxis geschlossen am Brückentag').click();
+  await bar().waitFor();
+  await images('selected');
+  await tick('Praxis geschlossen am Brückentag').click();
+  await button('Filter').click();
+  await p.getByRole('dialog').waitFor();
+  await images('filter-dialog');
+  await p.keyboard.press('Escape');
+  await p.getByRole('dialog').waitFor({ state: 'hidden' });
+}
 
 // ---------------------------------------------------------------- List, and the choice stays after reloading
 await view('Liste').click();
@@ -175,6 +192,35 @@ await p.getByText('Keine Entwürfe passen zu Suche und Filter.').waitFor();
 await button('Alle Entwürfe anzeigen').click();
 await count(4);
 
+// ---------------------------------------------------------------- While loading: nothing moves when the drafts arrive
+const listed = /\/admin\/api\/campaigns(\?|$)/;
+const box = (selector) => p.locator(selector).first().evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, height: r.height }; });
+for (const [kind, name] of [['tiles', 'Kacheln'], ['list', 'Liste']]) {
+  await view(name).click();
+  for (const viewport of [DESKTOP, PHONE]) {
+    await p.setViewportSize(viewport);
+    let release;
+    const held = new Promise((done) => (release = done));
+    await p.route(listed, async (route) => { await held; await route.continue().catch(() => {}); });
+    await p.reload();
+    await h1();
+    await p.getByTestId('platzhalter').waitFor();
+    await p.waitForTimeout(500);
+    const before = await box('[data-testid="platzhalter"] [data-placeholder]');
+    if (viewport === PHONE && IMAGES) await images(`loading-${kind}`);
+    await p.setViewportSize(viewport);
+    release();
+    await list(kind).waitFor();
+    await p.waitForTimeout(500);
+    const after = await box('ul[data-view] > li');
+    assert.ok(Math.abs(after.top - before.top) <= 2, `${kind} ${viewport.width}: the first entry moves from ${before.top} to ${after.top}`);
+    if (kind === 'list') assert.ok(Math.abs(after.height - before.height) <= 24, `list ${viewport.width}: placeholder ${before.height} high, entry ${after.height}`);
+    await p.unroute(listed);
+  }
+  await p.setViewportSize(DESKTOP);
+}
+await view('Kacheln').click();
+
 // ---------------------------------------------------------------- At most 24 at once; a preview that fails
 for (let i = 1; i <= 22; i++) await post('campaigns', { betreff: `Weiterer Entwurf ${i}`, text: 'Guten Tag.' });
 await p.reload();
@@ -189,23 +235,13 @@ await entry('Weiterer Entwurf 22').getByTestId('preview-failed').waitFor();
 if (IMAGES) await images('preview-failed');
 await p.unroute('**/admin/thumbnail/*');
 
-// ---------------------------------------------------------------- Loading and load error (pictures)
+// ---------------------------------------------------------------- Load error (pictures)
 if (IMAGES) {
-  const drafts = /\/admin\/api\/campaigns(\?|$)/;
-  let release;
-  const held = new Promise((done) => (release = done));
-  await p.route(drafts, async (route) => { await held; await route.continue().catch(() => {}); });
-  await p.reload();
-  await h1();
-  await images('loading');
-  release();
-  await list('tiles').waitFor();
-  await p.unroute(drafts);
-  await p.route(drafts, (route) => route.fulfill({ status: 500, body: 'no' }));
+  await p.route(listed, (route) => route.fulfill({ status: 500, body: 'no' }));
   await p.reload();
   await button('Erneut versuchen').waitFor();
   await images('load-error');
-  await p.unroute(drafts);
+  await p.unroute(listed);
 }
 
 // ---------------------------------------------------------------- A tile opens its draft
