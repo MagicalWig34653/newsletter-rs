@@ -241,8 +241,7 @@
 <Kopf titel="Mailserver">
   {#snippet details()}Über welchen Postausgang Mails hinausgehen. Name, Adresse und DNS-Einträge stehen unter <a class="text-brand underline underline-offset-2" href={href('/senders')}>„Absender“</a>.{/snippet}
   {#snippet aktionen()}
-    <!-- Keeps its room while the list loads and when the button stands below, so nothing moves. -->
-    {#if app.darf('superadmin')}<Button class={liste && !liste.length ? 'invisible transition-none' : ''} onclick={neu}><Plus size={16} aria-hidden="true" />Mailserver anlegen</Button>{/if}
+    {#if app.darf('superadmin')}<Button onclick={neu}><Plus size={16} aria-hidden="true" />Mailserver anlegen</Button>{/if}
   {/snippet}
 </Kopf>
 
@@ -258,9 +257,7 @@
       <Server size={32} class="text-muted-foreground" aria-hidden="true" />
       <h2 class="m-0 text-base">Noch kein Mailserver eingerichtet</h2>
       <p class="m-0 max-w-md text-sm text-muted-foreground">Solange hier keiner steht, gehen keine Mails hinaus: keine Newsletter und keine Bestätigungs-Mails für neue Anmeldungen. Die Angaben stehen beim Mail-Anbieter, meist unter „SMTP“ oder „Postausgang“.</p>
-      {#if operator}
-        <Button onclick={neu}><Plus size={16} aria-hidden="true" />Ersten Mailserver anlegen</Button>
-      {:else}
+      {#if !operator}
         <p class="m-0 max-w-md text-sm text-muted-foreground">Einen Mailserver legt an, wer alle Newsletter verwaltet.</p>
       {/if}
     </section>

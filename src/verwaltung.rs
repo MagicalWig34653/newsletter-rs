@@ -896,6 +896,19 @@ async fn sitzung_json(a: &App, s: &Sitzung) -> Value {
     let groups = newsletter_groups::of_newsletters(&a.o.store)
         .await
         .unwrap_or_default();
+    // The page „Newsletter“ draws its placeholder from this: empty groups and paused newsletters stand there too.
+    let (group_names, archived) = if s.benutzer.superadmin {
+        (
+            newsletter_groups::names(&a.o.store)
+                .await
+                .unwrap_or_default(),
+            benutzer::archived_newsletters(&a.o.store)
+                .await
+                .unwrap_or_default(),
+        )
+    } else {
+        Default::default()
+    };
     json!({
         "benutzer": s.benutzer,
         "rechte": s.rechte,
@@ -905,6 +918,8 @@ async fn sitzung_json(a: &App, s: &Sitzung) -> Value {
         "superadmin": s.benutzer.superadmin,
         "mandant": s.mandanten.iter().find(|(id, _)| *id == s.mandant).map(|(id, name)| json!({"id": id, "name": name})),
         "mandanten": s.mandanten.iter().map(|(id, name)| json!({"id": id, "name": name, "group": groups.get(id).map(|(_, g)| g)})).collect::<Vec<_>>(),
+        "groups": group_names,
+        "archived": archived.iter().map(|(id, name)| json!({"id": id, "name": name, "group": groups.get(id).map(|(_, g)| g)})).collect::<Vec<_>>(),
         "paused": s.paused,
         "operator": s.operator,
     })

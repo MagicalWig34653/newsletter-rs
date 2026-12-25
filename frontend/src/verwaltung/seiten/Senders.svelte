@@ -162,8 +162,7 @@
 <Kopf titel="Absender">
   {#snippet details()}Mit welchem Namen und welcher Adresse Newsletter ankommen, über welchen <a class="text-brand underline underline-offset-2" href={href('/mail-servers')}>Mailserver</a> sie hinausgehen und was dafür bei der Domain eingetragen sein muss.{/snippet}
   {#snippet aktionen()}
-    <!-- Keeps its room while the list loads and when the button stands below, so nothing moves. -->
-    {#if app.darf('superadmin')}<Button class={list && !list.length ? 'invisible transition-none' : ''} onclick={create} disabled={!!list && !servers.length}><Plus size={16} aria-hidden="true" />Absender anlegen</Button>{/if}
+    {#if app.darf('superadmin')}<Button onclick={create} disabled={!!list && !servers.length}><Plus size={16} aria-hidden="true" />Absender anlegen</Button>{/if}
   {/snippet}
 </Kopf>
 
@@ -182,7 +181,6 @@
         <p class="m-0 max-w-md text-sm text-muted-foreground">Ein Absender braucht einen Mailserver, über den die Mails hinausgehen. Legen Sie zuerst unter <a href={href('/mail-servers')}>„Mailserver“</a> einen an.</p>
       {:else if operator}
         <p class="m-0 max-w-md text-sm text-muted-foreground">Ohne Absender gehen keine Mails hinaus. Sie brauchen den Namen, der im Postfach erscheinen soll, die Adresse, z. B. „Praxis Muster“ und newsletter@praxis.example.test, und einen der <a class="text-brand underline underline-offset-2" href={href('/mail-servers')}>Mailserver</a>.</p>
-        <Button onclick={create}><Plus size={16} aria-hidden="true" />Ersten Absender anlegen</Button>
       {:else}
         <p class="m-0 max-w-md text-sm text-muted-foreground">Einen Absender legt an, wer alle Newsletter verwaltet.</p>
       {/if}

@@ -30,9 +30,8 @@
 
 <Kopf titel="Medien" text="Bilder für Ihre Mails, jedes mit einem festen Link zum Einfügen.">
   {#snippet aktionen()}
-    <!-- Without media the button stands below, at the explanation; here it keeps its room, so nothing moves. -->
     {#if app.darf('versand.bearbeiten')}
-      <Button class={list && !list.media.length ? 'invisible transition-none' : ''} onclick={() => (uploading = true)}><Upload size={16} aria-hidden="true" />Hochladen</Button>
+      <Button onclick={() => (uploading = true)}><Upload size={16} aria-hidden="true" />Hochladen</Button>
     {/if}
   {/snippet}
 </Kopf>
@@ -67,7 +66,6 @@
       <p class="m-0 font-medium text-foreground">Noch keine Medien.</p>
       {#if list.can_edit}
         <p class="mt-1 mb-0">Laden Sie ein Bild hoch und fügen Sie seinen Link in eine Mail ein. Fotos, die Sie dem Assistenten im Chat schicken, erscheinen auch hier.</p>
-        <Button class="mt-3" onclick={() => (uploading = true)}><Upload size={16} aria-hidden="true" />Hochladen</Button>
       {/if}
     </div>
   {:else}

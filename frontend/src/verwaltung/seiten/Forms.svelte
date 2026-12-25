@@ -303,9 +303,8 @@
 
 <PageHeader title="Formulare" description="Richten Sie Formulare für Ihre Website ein. Sie können den Eintrag vor dem Freischalten testen, nötig ist das nicht.">
   {#snippet actions()}
-    <!-- The button keeps its place while loading; the empty list brings its own. -->
     {#if canEdit && !loadError}
-      <Button class={ways && !ways.length ? 'invisible transition-none' : ''} onclick={create}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
+      <Button onclick={create}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
     {/if}
   {/snippet}
 </PageHeader>
@@ -326,7 +325,6 @@
       <p class="m-0 font-medium text-foreground">Noch keine Formulare.</p>
       {#if canEdit}
         <p class="mt-1 mb-0">Legen Sie eines an, zum Beispiel „Shop-Eröffnung“. Danach bekommen Sie den Code für Ihre Website.</p>
-        <Button class="mt-3" onclick={() => show(null, 'create')}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
       {/if}
     </div>
   {:else}

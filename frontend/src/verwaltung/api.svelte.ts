@@ -42,6 +42,9 @@ export type Sitzung = {
   /** Der gewählte Kunde und alle, zu denen die Person Zugang hat. */
   mandant: NewsletterShort;
   mandanten: NewsletterShort[];
+  /** For superadmins: all group names and the deactivated newsletters, for the placeholder of the page „Newsletter“. */
+  groups?: string[];
+  archived?: NewsletterShort[];
   /** Deactivated newsletters of the person, and who to ask about them. */
   paused?: string[];
   operator?: string;

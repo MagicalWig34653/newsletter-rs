@@ -251,6 +251,15 @@ pub async fn mandanten_von(st: &Store, user_id: u64) -> Result<Vec<(u64, String)
     .await?)
 }
 
+/// Deactivated newsletters (id, name). Only for superadmins, who see them on the page „Newsletter“.
+pub async fn archived_newsletters(st: &Store) -> Result<Vec<(u64, String)>, StoreError> {
+    Ok(
+        sqlx::query_as("SELECT id, name FROM mandanten WHERE archived_at IS NOT NULL ORDER BY id")
+            .fetch_all(st.pool())
+            .await?,
+    )
+}
+
 /// Über welchen Kunden gehen Mails zum Konto (Einrichtungs- und Anmeldelinks)? Wer nur bei einem Kunden ist,
 /// bekommt sie von dort. Superadmins und Personen mehrerer Kunden bekommen sie vom ersten Kunden: wer einen
 /// Mailserver einrichtet, darf nicht den Zugang zu anderen Kunden abfangen können.

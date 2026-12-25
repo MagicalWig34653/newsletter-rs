@@ -78,9 +78,35 @@
       groups = g.daten.groups;
     }
   }
+  // While loading the same list is drawn from the session, so every card and heading already stands in its place.
+  const expectedGroups = $derived<Group[]>(
+    admin ? (app.sitzung?.groups ?? []).map((name, i) => ({ id: -1 - i, name, newsletters: 0, people: [] })) : [],
+  );
+  const expected = $derived.by(() => {
+    const active = app.sitzung?.mandanten ?? [];
+    const all = [...active.map((m) => ({ ...m, archived: false })), ...(app.sitzung?.archived ?? []).map((m) => ({ ...m, archived: true }))];
+    all.sort((a, b) => a.id - b.id);
+    return all.map((m, i): Entry => {
+      const first = i === 0;
+      return {
+        id: m.id,
+        name: m.name,
+        kennung: first ? null : suggestion(m.name),
+        former_addresses: [],
+        link_mode: 'system',
+        anmeldeseite: `${location.origin}${first ? '' : `/c/${suggestion(m.name)}`}/subscribe`,
+        signup_page: true,
+        first,
+        archived_at: m.archived ? 'archived' : null,
+        group: expectedGroups.find((g) => g.name === m.group) ?? null,
+      };
+    });
+  });
+  const shown = $derived(newsletters ?? expected);
+  const shownGroups = $derived(newsletters ? groups : expectedGroups);
   // Groups are not loaded without superadmin, so every newsletter is listed flat.
-  const ohneGruppe = $derived((newsletters ?? []).filter((k) => !admin || !k.group));
-  const inGruppe = (id: number) => (newsletters ?? []).filter((k) => k.group?.id === id);
+  const ohneGruppe = $derived(shown.filter((k) => !admin || !k.group));
+  const inGruppe = (id: number) => shown.filter((k) => k.group?.id === id);
   onMount(laden);
 
   function oeffnen(k: Entry | null) {
@@ -254,15 +280,15 @@
   <li class="list-row flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-2">
-        <strong>{k.name}</strong>
+        <strong class={newsletters ? '' : 'laden-wert'}>{k.name}</strong>
         {#if k.id === app.sitzung?.mandant.id}<span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">gerade gewählt</span>{/if}
         {#if k.archived_at}<span class="rounded-md bg-warn-soft px-2 py-0.5 text-xs font-medium text-warn">Stillgelegt</span>{/if}
       </div>
-      <div class="text-sm break-all text-muted-foreground">Anmeldeseite: {#if k.signup_page}<a href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a>{:else}ausgeschaltet{/if}</div>
+      <div class="text-sm break-all text-muted-foreground"><span class={newsletters ? '' : 'laden-wert'}>Anmeldeseite: {#if k.signup_page}<a href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a>{:else}ausgeschaltet{/if}</span></div>
     </div>
     <div class="flex flex-wrap gap-2">
       <Button variant="outline" size="sm" onclick={() => oeffnen(k)} aria-label="{k.name} {admin ? 'bearbeiten' : 'umbenennen'}">{admin ? 'Bearbeiten' : 'Umbenennen'}</Button>
-      {#if groups.length}
+      {#if shownGroups.length}
         <Button variant="outline" size="sm" onclick={() => zuweisenOeffnen(k)} aria-label="Gruppe von {k.name} ändern">Gruppe ändern</Button>
       {/if}
       {#if !admin}
@@ -297,31 +323,16 @@
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
 {:else if !newsletters}
-  <Laden>
-    <!-- With groups the first card stands below its group heading. -->
-    {#if admin && app.sitzung?.mandanten.some((m) => m.group)}
-      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="m-0 text-base font-semibold"><span class="laden-wert">Gruppe</span></h2>
-        <Button variant="outline" size="sm">Gruppe verwalten</Button>
-      </div>
-    {/if}
-    <ul class="m-0 flex list-none flex-col gap-3 p-0">
-      {#each app.sitzung?.mandanten ?? [] as m (m.id)}
-        <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
-          <div class="min-w-0">
-            <strong class="laden-wert">{m.name}</strong>
-            <div class="text-sm break-all"><span class="laden-wert">Anmeldeseite: https://newsletter.example.test/subscribe</span></div>
-          </div>
-          <div class="flex flex-wrap gap-2"><Button variant="outline" size="sm">Bearbeiten</Button></div>
-        </li>
-      {/each}
-    </ul>
-  </Laden>
+  <Laden>{@render listing()}</Laden>
 {:else}
-  {#each groups as g (g.id)}
+  {@render listing()}
+{/if}
+
+{#snippet listing()}
+  {#each shownGroups as g (g.id)}
     <section class="mb-6" aria-label="Gruppe {g.name}">
       <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="m-0 text-base font-semibold">{g.name}</h2>
+        <h2 class="m-0 text-base font-semibold"><span class={newsletters ? '' : 'laden-wert'}>{g.name}</span></h2>
         <Button variant="outline" size="sm" onclick={() => gruppeOeffnen(g)} aria-label="Gruppe {g.name} verwalten">Gruppe verwalten</Button>
       </div>
       {#if inGruppe(g.id).length}
@@ -333,11 +344,11 @@
   {/each}
   {#if ohneGruppe.length}
     <section aria-label="Newsletter ohne Gruppe">
-      {#if groups.length}<h2 class="mb-2 text-base font-semibold">Ohne Gruppe</h2>{/if}
+      {#if shownGroups.length}<h2 class="mb-2 text-base font-semibold">Ohne Gruppe</h2>{/if}
       <ul class="m-0 flex list-none flex-col gap-3 p-0">{#each ohneGruppe as k (k.id)}{@render zeile(k)}{/each}</ul>
     </section>
   {/if}
-{/if}
+{/snippet}
 
 <NewsletterRemove target={removing} onclose={() => (removing = null)} ondone={removed} />
 

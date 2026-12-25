@@ -39,6 +39,15 @@ pub async fn list(st: &Store) -> Result<Vec<Group>, StoreError> {
 }
 
 /// The group of every newsletter that is in one: newsletter id to (group id, group name).
+/// All group names in the order of the list, without counts and people.
+pub async fn names(st: &Store) -> Result<Vec<String>, StoreError> {
+    Ok(
+        sqlx::query_scalar("SELECT name FROM newsletter_groups ORDER BY name")
+            .fetch_all(st.pool())
+            .await?,
+    )
+}
+
 pub async fn of_newsletters(st: &Store) -> Result<HashMap<u64, (u64, String)>, StoreError> {
     let rows: Vec<(u64, u64, String)> = sqlx::query_as(
         "SELECT m.id, g.id, g.name FROM mandanten m JOIN newsletter_groups g ON g.id = m.newsletter_group_id",

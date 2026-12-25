@@ -22,7 +22,7 @@ try {
   assert.equal(await page.getByRole('region', { name: 'Noch offen' }).count(), 1);
   await primary.click();
   await page.getByRole('heading', { name: 'Mailserver', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Ersten Mailserver anlegen' }).click();
+  await page.getByRole('button', { name: 'Mailserver anlegen' }).click();
   await page.getByRole('dialog', { name: 'Mailserver anlegen' }).waitFor();
 } finally {
   await browser.close();

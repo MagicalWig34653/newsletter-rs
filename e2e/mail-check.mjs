@@ -96,7 +96,7 @@ await p.goto(`${BASE}/admin/mail-servers`);
 await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 
 const NAME = 'Praxis-Postfach';
-await button(p, 'Ersten Mailserver anlegen').click();
+await button(p, 'Mailserver anlegen').click();
 await dialog.getByLabel('Bezeichnung').fill(NAME);
 await dialog.locator('#ms-host').fill('localhost');
 await dialog.locator('#ms-port').fill(SMTP_PORT);
@@ -122,7 +122,7 @@ await dialog.waitFor({ state: 'detached' });
 // The sender that uses this server (the connection check announces its address); the program signs itself.
 await p.goto(`${BASE}/admin/senders`);
 await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
-await button(p, 'Ersten Absender anlegen').click();
+await button(p, 'Absender anlegen').click();
 await dialog.locator('#sender-name').fill('Beispielpraxis');
 await dialog.locator('#sender-address').fill('praxis@example.test');
 await dialog.locator('#sender-server').selectOption({ label: NAME });

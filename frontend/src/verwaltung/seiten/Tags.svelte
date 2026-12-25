@@ -70,9 +70,8 @@
 
 <Kopf titel="Tags" text="Merkmale an Adressen, zum Beispiel wer sich für den Kartenverkauf eingetragen hat.">
   {#snippet aktionen()}
-    <!-- Without tags the button stands below, at the explanation; here it keeps its room, so nothing moves. -->
     {#if darf}
-      <Button class={tags && !tags.length ? 'invisible transition-none' : ''} onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Tag</Button>
+      <Button onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Tag</Button>
     {/if}
   {/snippet}
 </Kopf>
@@ -101,7 +100,6 @@
       <p class="m-0 font-medium text-foreground">Noch keine Tags.</p>
       {#if darf}
         <p class="mt-1 mb-0">Legen Sie einen an, zum Beispiel „Kartenverkauf“.</p>
-        <Button class="mt-3" onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Tag</Button>
       {/if}
     </div>
   {:else}

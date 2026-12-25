@@ -20,8 +20,14 @@
   }
   onMount(load);
 
-  /** Placeholder: the built-in number of entries per section, so headings and cards stand where they will. */
-  const EXPECTED = { signup: 2, system: 2, pages: 5 } as const;
+  /** Placeholder: the built-in entries per section, so headings and cards stand where they will. */
+  const EXPECTED = {
+    signup: ['Bestätigungs-Mail', 'Willkommens-Mail'],
+    system: ['Neuer Abmelde-Link', 'Schon angemeldet'],
+    pages: ['Anmeldeseite', 'Bitte bestätigen', 'Anmeldung bestätigt', 'Abgemeldet', 'Link abgelaufen'],
+  } as const;
+  // Subjects carry the names of the newsletter and the sender: always the same number of lines, so nothing moves.
+  const SUBJECT = 'line-clamp-2 min-h-[2lh] text-sm break-words text-muted-foreground sm:line-clamp-1 sm:min-h-0';
 
   /** Mails grouped by newsletter, in the order of the list. */
   const groups = $derived.by(() => {
@@ -51,12 +57,12 @@
               <p class="m-0 text-sm text-muted-foreground">{s.hint}</p>
             </div>
             <ul class="m-0 flex list-none flex-col gap-2 p-0">
-              {#each { length: EXPECTED[s.id] }, i (i)}
+              {#each EXPECTED[s.id] as label (label)}
                 <li class="rounded-xl border">
                   <div class="flex items-center gap-4 px-4 py-3">
                     <div class="flex min-w-0 flex-1 flex-col gap-1">
-                      <span class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="laden-wert font-medium">Bestätigungs-Mail</span><span class="laden-wert rounded-sm border px-2 py-0.5 text-xs">Standardtext</span></span>
-                      <span class="text-sm"><span class="laden-wert">Betreff: Bitte bestätigen Sie Ihre Anmeldung</span></span>
+                      <span class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="laden-wert font-medium">{label}</span><span class="laden-wert rounded-sm border px-2 py-0.5 text-xs">Standardtext</span></span>
+                      <span class={SUBJECT}><span class="laden-wert">Betreff: Bitte bestätigen Sie Ihre Anmeldung</span></span>
                     </div>
                     <span class="shrink-0 text-sm"><span class="laden-wert">Bearbeiten</span></span>
                   </div>
@@ -97,7 +103,7 @@
                           {#if !m.sent}<span class="rounded-sm border border-warn/40 bg-warn-soft px-2 py-0.5 text-xs text-warn">geht gerade nicht raus</span>
                           {:else if !m.enabled}<span class="rounded-sm border px-2 py-0.5 text-xs text-muted-foreground">ausgeschaltet</span>{/if}
                         </span>
-                        <span class="text-sm break-words text-muted-foreground">{m.is_page ? 'Titel' : 'Betreff'}: {m.subject}</span>
+                        <span class={SUBJECT}>{m.is_page ? 'Titel' : 'Betreff'}: {m.subject}</span>
                       </div>
                       <span class="flex shrink-0 items-center gap-1 text-sm text-foreground">Bearbeiten<ChevronRight size={16} aria-hidden="true" /></span>
                     </a>
