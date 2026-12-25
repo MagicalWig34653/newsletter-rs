@@ -72,6 +72,17 @@ async function images(name, check, page = p, shows = null) {
   await page.setViewportSize(DESKTOP);
 }
 
+/** A wide own logo is shown as it is: wide enough to read, neither squashed nor stretched. */
+async function wideLogo(img, where) {
+  await img.waitFor();
+  const { width, off } = await img.evaluate(async (i) => {
+    await i.decode();
+    const box = i.getBoundingClientRect();
+    return { width: box.width, off: Math.abs(box.width / box.height - i.naturalWidth / i.naturalHeight) };
+  });
+  assert.ok(width >= 100 && off < 0.1, `${where}: the wide logo is ${Math.round(width)}px wide, its shape is off by ${off.toFixed(2)}`);
+}
+
 await passkeyEinrichten(p, ADMIN_LINK);
 await button('Weiter zur Verwaltung').click();
 await h1('Übersicht');
@@ -293,18 +304,69 @@ await square.setContent('<body style="margin:0;background:#7a2e6b;color:#fff;fon
 const symbol = { name: 'symbol.png', mimeType: 'image/png', buffer: await square.screenshot() };
 await square.context().close();
 assert.equal(await p.getByText('Gilt für alle Newsletter dieser Installation').count(), 1);
-await p.getByLabel('Datei für das Logo auswählen').setInputFiles(symbol);
-await p.getByLabel('Datei für das Symbol auswählen').setInputFiles(symbol);
+// Logo and symbol come from „Medien“ through the same dialog as everywhere: one picked, one uploaded there.
+await images('admin-empty', 'Noch ohne eigenes Logo und Symbol: je Feld der Knopf „Bild wählen“.');
+await button('Bild wählen', group('Logo')).click();
+await picker().getByRole('button', { name: /logo-hell/ }).waitFor();
+await images('admin-picker', 'Der Dialog „Bild wählen“ zeigt die Bilder aus „Medien“ und lädt neue hoch.', p, picker());
+await picker().getByRole('button', { name: /logo-hell/ }).click();
+await picker().waitFor({ state: 'detached' });
+await unsaved().waitFor();
+// An image that does not suit is refused at its field, and nothing is saved.
+await button('Bild wählen', group('Symbol (Tab und App auf dem Handy)')).click();
+await picker().getByRole('button', { name: /logo-hell/ }).click();
+await picker().waitFor({ state: 'detached' });
+await button('Speichern').click();
+const refused = p.getByText(/Symbol: bitte ein quadratisches Bild/);
+await refused.waitFor();
+await images('admin-refused', 'Ein nicht quadratisches Bild wird als Symbol abgelehnt, mit Hinweis beim Feld.', p, refused);
+assert.equal((await get('branding')).has_logo, false, 'saved in spite of the refusal');
+await button('Ändern', group('Symbol (Tab und App auf dem Handy)')).click();
+await picker().getByRole('button', { name: 'Hochladen' }).click();
+await p.getByLabel('Bilder auswählen').setInputFiles(symbol);
+await p.getByText(/Hochgeladen:/).waitFor();
+await images('admin-upload', 'Hochladen geht direkt im Dialog; das Bild liegt danach unter „Medien“.', p, p.getByText(/Hochgeladen:/));
+await button('Fertig').click();
+await picker().getByRole('button', { name: /symbol/ }).click();
+await picker().waitFor({ state: 'detached' });
+assert.equal((await get('branding')).has_symbol, false, 'saved before „Speichern“');
 await button('Speichern').click();
 await saved().waitFor();
 await p.waitForFunction(() => document.title.includes('Praxis-Post'));
 await p.locator('aside img[src^="/admin/branding/logo"]').first().waitFor();
 await p.locator('aside').getByText('Praxis-Post').first().waitFor();
-await images('admin-look', 'Name, Logo, Symbol und Farbe der Verwaltung, mit der Vorschau ihrer Anmeldung.');
+// The chosen color reaches the main action of the lab glass look; without one it stays orange.
+const actionColor = () => button('Speichern').evaluate((e) => getComputedStyle(e).backgroundColor);
+await p.waitForTimeout(400);
+assert.equal(await actionColor(), 'rgb(122, 46, 107)', 'the own color of the administration does not reach the buttons');
+// The administration has its own copy: deleting both images in „Medien“ leaves logo and symbol.
+for (const m of (await get('media')).media.filter((m) => /^(logo-hell|symbol)\./.test(m.filename))) await post(`media/${m.id}/delete`, { confirm: true });
+for (const picture of ['logo', 'symbol']) assert.equal((await p.request.get(`${BASE}/admin/branding/${picture}`)).status(), 200, `${picture} gone with the medium`);
+const menuLogo = () => p.locator('aside img[data-testid="app-tile"]');
+await wideLogo(menuLogo(), 'menu');
+await wideLogo(p.getByTestId('login-preview').locator('img'), 'preview of the sign-in');
+await images('admin-look', 'Name, Logo, Symbol und Farbe der Verwaltung: Logo im Menü und in der Vorschau der Anmeldung.');
+await p.setViewportSize(PHONE);
+await p.getByRole('button', { name: 'Menü: Navigation öffnen' }).click();
+await wideLogo(menuLogo(), 'menu on the phone');
+await p.waitForTimeout(400);
+if (IMAGES) {
+  for (const mode of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, mode);
+    await foto(p, `${IMAGES}/admin-menu-phone-${mode}.png`, { handy: true, caption: 'Hier prüfen: Das breite Logo im Menü am Handy.' });
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+}
+await button('Schließen').click();
+await p.setViewportSize(DESKTOP);
 const visitor = await newPage();
 await visitor.goto(`${BASE}/admin`);
 await visitor.getByText('Praxis-Post').first().waitFor();
-await images('admin-login', 'Die Anmeldung der Verwaltung trägt den eigenen Namen und die eigene Farbe.', visitor);
+for (const viewport of [DESKTOP, PHONE]) {
+  await visitor.setViewportSize(viewport);
+  await wideLogo(visitor.locator('img.zeichen:visible'), `sign-in page at ${viewport.width}px`);
+}
+await images('admin-login', 'Die Anmeldung der Verwaltung zeigt das eigene Logo unverzerrt, mit Name und Farbe.', visitor);
 await visitor.context().close();
 // Removing asks first and takes effect with "Speichern"; the typed name stays.
 await p.getByLabel('Name der Verwaltung').fill('Praxis-Post 2');
@@ -329,6 +391,8 @@ assert.equal((await get('branding')).name, 'Praxis-Post 2', 'reset without the c
 await button('Zurücksetzen', confirmation()).click();
 await saved().waitFor();
 await p.waitForFunction(() => !document.title.includes('Praxis-Post'));
+await p.waitForTimeout(400);
+assert.equal(await actionColor(), 'rgb(244, 130, 47)', 'after the reset the orange of the look is back');
 
 // ---------------------------------------------------------------- Phone: list of categories, one subpage each
 await p.setViewportSize(PHONE);
@@ -390,7 +454,7 @@ await images('domains', (device) => `${device === 'desktop' ? 'Links ist „Doma
 // Tablet and phone: the entry in the opened menu.
 for (const [device, viewport] of [['tablet', TABLET], ['phone', PHONE]]) {
   await p.setViewportSize(viewport);
-  await button('Navigation öffnen').click();
+  await button('Menü: Navigation öffnen').click();
   await entryInView(`in the opened menu on the ${device}`);
   await p.waitForTimeout(400);
   if (IMAGES) {

@@ -120,7 +120,7 @@ export function changesText(s: Series): string {
 }
 
 export function sendsText(sends: Send[]): string {
-  if (!sends.length) return 'Letzte Versände: Im Zeitraum wurde nichts verschickt.';
+  if (!sends.length) return 'Im Zeitraum wurde nichts verschickt.';
   const delivered = sends.reduce((n, x) => n + x.delivered, 0);
   const failed = sends.reduce((n, x) => n + x.failed, 0);
   return `Letzte ${sends.length === 1 ? 'Versand' : `${sends.length} Versände`}: zusammen ${zahl(delivered)} zugestellt und ${zahl(failed)} gescheitert.`;

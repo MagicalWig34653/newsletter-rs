@@ -1,33 +1,39 @@
-/* OAuth-Seiten („Assistent verbinden“): gleiche Karte, Schrift und Knöpfe wie die Anmeldung der Verwaltung. */
+/* OAuth pages ("connect the assistant"): the lab glass look of the administration (frontend/src/verwaltung/tokens.css). */
+@font-face {
+  font-family: "National Park Variable";
+  src: url("/oauth/national-park.woff2") format("woff2-variations");
+  font-weight: 200 800;
+  font-display: swap;
+}
 :root {
   color-scheme: light dark;
-  --hg: #ffffff;
-  --karte: #ffffff;
-  --rand: #e4e4e7;
-  --text: #09090b;
-  --leise: #52525b;
-  --haupt: #18181b;
-  --haupt-text: #fafafa;
-  --haupt-hover: #27272a;
-  --zweit-hover: #f4f4f5;
-  --fehler: #b91c1c;
-  --fehler-rand: #fca5a5;
-  --fokus: #2563eb;
+  --hg: #eceff0;
+  --karte: #fcfdfd;
+  --rand: #1b282b1a;
+  --text: #1b282b;
+  --leise: #566468;
+  --haupt: #f4822f;
+  --haupt-text: #241003;
+  --haupt-hover: #f5914a;
+  --zweit-hover: #f2f4f5;
+  --fehler: #ad0f3f;
+  --fehler-rand: #ad0f3f66;
+  --fokus: #46585d;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --hg: #09090b;
-    --karte: #09090b;
-    --rand: #27272a;
-    --text: #fafafa;
-    --leise: #a1a1aa;
-    --haupt: #e4e4e7;
-    --haupt-text: #18181b;
-    --haupt-hover: #d4d4d8;
-    --zweit-hover: #18181b;
-    --fehler: #f87171;
-    --fehler-rand: #7f1d1d;
-    --fokus: #60a5fa;
+    --hg: #0e1213;
+    --karte: #151b1d;
+    --rand: #ffffff1a;
+    --text: #e9eff0;
+    --leise: #a3b0b3;
+    --haupt: #ff9a4f;
+    --haupt-text: #241003;
+    --haupt-hover: #ffa866;
+    --zweit-hover: #1d2527;
+    --fehler: #ff93ab;
+    --fehler-rand: #ff93ab66;
+    --fokus: #8fa3a8;
   }
 }
 * { box-sizing: border-box; }
@@ -43,15 +49,16 @@ body {
   font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 .oauth { width: 100%; max-width: 420px; }
-.marke { margin: 0 0 16px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.marke, h1 { font-family: "National Park Variable", system-ui, sans-serif; }
+.marke { margin: 0 0 16px; font-size: 22px; font-weight: 700; }
 .karte {
   border: 1px solid var(--rand);
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--karte);
   padding: 24px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.06);
+  box-shadow: 0 10px 22px -18px #12292d66;
 }
-h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+h1 { margin: 0 0 8px; font-size: 24px; font-weight: 700; }
 p { margin: 0 0 12px; }
 ul { margin: 0 0 12px; padding-left: 20px; }
 li { margin-bottom: 4px; }
@@ -78,9 +85,9 @@ button {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border-radius: 8px;
+  border-radius: 21px;
   font: inherit;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   margin-top: 8px;
 }
@@ -99,7 +106,7 @@ input[type="email"], input[type="password"], input:not([type]) {
   min-height: 40px;
   padding: 8px 12px;
   border: 1px solid var(--rand);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--karte);
   color: var(--text);
   font: inherit;
@@ -137,7 +144,7 @@ input:focus-visible { outline: 2px solid var(--fokus); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .code-box { animation: none !important; transition: none; } }
 .textlink.wechsel { width: auto; min-height: 32px; margin-top: 4px; font-size: 14px; }
 @media (prefers-color-scheme: dark) {
-  .code-box { border-color: #52525b; background: #18181b; box-shadow: none; }
-  .code-box:empty::before { background: #52525b; }
-  .code-box.filled { border-color: var(--fokus); background: color-mix(in oklab, var(--fokus) 14%, #18181b); }
+  .code-box { border-color: #59686b; background: #181e20; box-shadow: none; }
+  .code-box:empty::before { background: #59686b; }
+  .code-box.filled { border-color: var(--fokus); background: color-mix(in oklab, var(--fokus) 14%, #181e20); }
 }

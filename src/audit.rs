@@ -628,6 +628,7 @@ const LABEL: &str = "CASE a.object_type \
     WHEN 'mailserver' THEN (SELECT label FROM customer_mailservers WHERE id = a.object_id AND customer_id = a.mandant_id) \
     WHEN 'sender' THEN (SELECT name FROM customer_senders WHERE id = a.object_id AND customer_id = a.mandant_id) \
     WHEN 'template' THEN (SELECT name FROM mail_templates WHERE id = a.object_id AND mandant_id = a.mandant_id) \
+    WHEN 'media' THEN (SELECT filename FROM media WHERE id = a.object_id AND customer_id = a.mandant_id) \
     WHEN 'newsletter' THEN (SELECT name FROM newsletters WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'mandant' THEN (SELECT name FROM mandanten WHERE id = a.object_id AND id = a.mandant_id) \
     END";
