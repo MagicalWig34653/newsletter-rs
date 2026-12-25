@@ -45,6 +45,17 @@ const saved = (action) => Promise.all([
 ]);
 const button = (name) => p.getByRole('button', { name, exact: true });
 const announced = () => p.locator('p[aria-live="polite"]').innerText();
+/** Really on screen: inside the window and not covered or scrolled away. */
+const onScreen = (testid) => p.getByTestId(testid).evaluate((el) => {
+  const box = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return box.top >= 0 && box.bottom <= window.innerHeight && el.contains(hit);
+});
+const toBottom = () => p.evaluate(() => {
+  for (const el of [document.scrollingElement, document.querySelector('.page-scroll')]) el.scrollTop = el.scrollHeight;
+});
+const box = (id) => p.locator(`[data-tile="${id}"]`).boundingBox();
+const help = () => p.getByText(/S klein, M mittel, L groß/);
 const sideways = () => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
 async function images(name, caption) {
@@ -77,6 +88,8 @@ await images('arrange', {
   desktop: 'Hier prüfen: Übersicht, „Anpassen“ (Rechner). Jede Kachel hat oben Griff, Größe und ×. Hinweise bleiben oben.',
   phone: 'Hier prüfen: Übersicht, „Anpassen“ (Handy). Verschieben mit ↑ ↓, daneben Größe und ×.',
 });
+await help().waitFor(); // grip, sizes and × are explained without hovering
+assert.match(await help().innerText(), /ziehen/);
 // While arranging, a tile does not lead anywhere.
 assert.ok(await p.locator('[data-tile="subscribed"] [inert]').count(), 'the content is not clickable');
 
@@ -101,6 +114,7 @@ const catalog = p.getByTestId('tile-catalog');
 await catalog.waitFor();
 assert.equal(await catalog.locator('[data-catalog]').count(), 13, 'the whole catalogue');
 assert.match(await catalog.locator('[data-catalog="subscribed"]').innerText(), /Schon da/);
+assert.doesNotMatch(await catalog.locator('[data-catalog="sending_today"]').innerText(), /gestern/, '"today" is not "since yesterday"');
 await images('catalog', {
   desktop: 'Hier prüfen: „Kachel hinzufügen“. Sind die Namen ohne Erklärung verständlich? Vorhandene sind mit „Schon da“ markiert.',
   phone: 'Hier prüfen: „Kachel hinzufügen“ am Handy. Namen und kurze Erklärung je Kachel.',
@@ -123,7 +137,7 @@ await other.ctx.close();
 
 // ---------------------------------------------------------------- Every tile of the catalogue shows something
 await button('Anpassen').click();
-for (const [id, name] of [['sends_chart', 'Letzte Versände'], ['running_send', 'Laufender Versand'], ['log', 'Neueste Einträge im Protokoll'], ['domains', 'Stand der Domains']]) {
+for (const [id, name] of [['sends_chart', 'Letzte Versände'], ['running_send', 'Laufender Versand'], ['log', 'Neueste Einträge im Protokoll'], ['domains', 'Stand der Domains'], ['undeliverable', 'Unzustellbar']]) {
   await button('Kachel hinzufügen').click();
   await saved(() => catalog.getByRole('button', { name: `${name} hinzufügen` }).click());
   await catalog.waitFor({ state: 'detached' });
@@ -160,6 +174,8 @@ await p.setViewportSize(PHONE);
 await open();
 await button('Anpassen').click();
 assert.equal(await p.getByRole('button', { name: /verschieben \(ziehen/ }).count(), 0, 'no grip on the phone');
+await help().waitFor();
+assert.doesNotMatch(await help().innerText(), /ziehen/, 'no dragging on the phone');
 const before = await order();
 await saved(() => button('Angemeldet nach vorn').click());
 assert.equal((await order())[0], 'subscribed');
@@ -170,21 +186,67 @@ assert.ok((await sideways()) <= 0, 'phone while arranging: scrolls sideways');
 assert.equal(await p.getByTestId('too-tall').count(), 0, 'a phone scrolls anyway');
 const small = await p.locator('[data-testid="tile"] > [role="group"] button:visible').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 30).length);
 assert.equal(small, 0, 'buttons for arranging are big enough to tap');
+// The chosen size is visible on the phone too: two small tiles side by side, a medium one takes the whole row.
+const size = (id, name) => saved(() => p.locator(`[data-tile="${id}"]`).getByRole('button', { name }).click());
+await size('subscribed', 'Klein');
+await size('pending', 'Klein');
+const half = await box('pending');
+await size('subscribed', 'Mittel');
+assert.ok((await box('subscribed')).width > half.width * 1.8, 'medium is twice as wide as small');
+await size('unsubscribed', 'Klein');
+assert.ok((await box('unsubscribed')).width < half.width * 1.2, 'small stays half a row');
+assert.ok((await sideways()) <= 0, 'phone with half tiles: scrolls sideways');
+// Where the size makes no difference on a phone, the tile says so.
+await p.locator('[data-tile="subscribers_chart"]').getByText('Größe wirkt am Rechner.').waitFor();
+await images('arrange-sizes', {
+  desktop: 'Hier prüfen: S ist schmal, M doppelt so breit.',
+  phone: 'Hier prüfen: Handy, „Anpassen“. M nimmt die ganze Zeile, S die halbe.',
+});
+await p.setViewportSize(PHONE);
 
 // ---------------------------------------------------------------- Saving fails: the view stays, one click repeats
 await p.setViewportSize(DESKTOP);
 const layoutWrite = /\/admin\/api\/overview\/layout(\?|$)/;
 await p.route(layoutWrite, (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 500, json: { fehler: 'Nein' } }) : route.continue()));
-await button('Angemeldet entfernen').click();
+await toBottom();
+await p.locator('[data-testid="tile"] [data-control="remove"]').last().click();
 await p.getByTestId('layout-save-error').getByText('Anordnung nicht gespeichert.').waitFor();
-assert.ok(!(await order()).includes('subscribed'), 'the view stays as arranged');
+assert.ok(await onScreen('layout-save-error'), 'computer, scrolled down: the failure is on screen');
+const unsaved = await order();
 await images('save-error', {
-  desktop: 'Hier prüfen: Speichern klappt nicht. Die Ansicht bleibt, „Erneut versuchen“ speichert noch einmal.',
-  phone: 'Hier prüfen: Speichern klappt nicht (Handy). Die Ansicht bleibt wie angeordnet.',
+  desktop: 'Hier prüfen: Speichern klappt nicht, die Seite ist gescrollt. Die Meldung mit „Erneut versuchen“ bleibt sichtbar.',
+  phone: 'Hier prüfen: Speichern klappt nicht (Handy). Die Meldung bleibt sichtbar.',
 });
+await p.setViewportSize(PHONE);
+await toBottom();
+assert.ok(await onScreen('layout-save-error'), 'phone, scrolled down: the failure is on screen');
+await p.setViewportSize(DESKTOP);
 await p.unroute(layoutWrite);
 await saved(() => button('Erneut versuchen').click());
 await p.getByTestId('layout-save-error').waitFor({ state: 'detached' });
+await open();
+assert.deepEqual(await order(), unsaved, 'repeating stored the arrangement');
+
+// ---------------------------------------------------------------- Going back to the standard fails: repeating resets
+const resetWrite = /\/admin\/api\/overview\/layout\/reset$/;
+await p.route(resetWrite, (route) => route.fulfill({ status: 500, json: { fehler: 'Nein' } }));
+await button('Anpassen').click();
+await button('Auf Standard zurücksetzen').click();
+await p.getByRole('dialog').getByRole('button', { name: 'Zurücksetzen' }).click();
+await p.getByTestId('layout-save-error').getByText('Zurücksetzen hat nicht geklappt.').waitFor();
+assert.doesNotMatch(await announced(), /Standard/, 'no success is announced');
+assert.deepEqual(await order(), unsaved);
+await p.unroute(resetWrite);
+await Promise.all([
+  p.waitForResponse((r) => r.url().endsWith('/overview/layout/reset') && r.status() === 200),
+  button('Erneut versuchen').click(),
+]);
+await p.getByTestId('layout-save-error').waitFor({ state: 'detached' });
+await p.waitForFunction((n) => document.querySelectorAll('[data-testid="tile"]').length === n, STANDARD.length);
+assert.deepEqual(await order(), STANDARD, 'repeating really resets');
+assert.match(await announced(), /Standard/);
+await button('Fertig').click();
+await button('Anpassen').click();
 
 // ---------------------------------------------------------------- Everything removed, then back to the standard
 for (const id of await order()) await saved(() => p.locator(`[data-tile="${id}"] [data-control="remove"]`).click());
@@ -193,6 +255,8 @@ assert.ok(await p.getByTestId('warnings').or(p.getByRole('region', { name: 'Noch
 await button('Fertig').click();
 await open();
 await p.getByTestId('overview-empty').waitFor();
+assert.notEqual(await p.getByTestId('overview-empty').getByRole('button', { name: 'Kachel hinzufügen' }).evaluate((el) => getComputedStyle(el).backgroundColor),
+  await p.getByRole('link', { name: 'Neuer Entwurf' }).or(button('Neuer Entwurf')).evaluate((el) => getComputedStyle(el).backgroundColor), 'one main action only');
 await images('empty', {
   desktop: 'Hier prüfen: Alle Kacheln entfernt. Zwei Wege zurück, Hinweise stehen weiter oben.',
   phone: 'Hier prüfen: Alle Kacheln entfernt (Handy).',
@@ -219,6 +283,53 @@ assert.ok(await button('Anpassen').isDisabled());
 await p.unroute(layoutWrite);
 await button('Erneut versuchen').click();
 await p.getByText('Ihre Anordnung konnte nicht geladen werden').waitFor({ state: 'detached' });
+
+// ---------------------------------------------------------------- Loading the arrangement, and failing to
+await button('Anpassen').click();
+await saved(() => button('Unzustellbar entfernen').click());
+await button('Fertig').click();
+let release;
+const held = new Promise((r) => (release = r));
+await p.route(layoutWrite, async (route) => (await held, route.continue()));
+await p.goto(`${BASE}/admin/`);
+await p.locator('[data-testid="platzhalter"]').first().waitFor();
+await images('loading', {
+  desktop: 'Hier prüfen: Die eigene Anordnung lädt noch. Platzhalter statt leerer Seite.',
+  phone: 'Hier prüfen: Laden am Handy.',
+});
+release();
+await ready();
+await p.unroute(layoutWrite);
+await p.route(layoutWrite, (route) => route.fulfill({ status: 500, json: { fehler: 'Nein' } }));
+await open();
+await p.getByText('Ihre Anordnung konnte nicht geladen werden').waitFor();
+assert.deepEqual(await order(), STANDARD);
+await images('load-error', {
+  desktop: 'Hier prüfen: Die eigene Anordnung lädt nicht. Hinweis mit „Erneut versuchen“, darunter der Standard.',
+  phone: 'Hier prüfen: Ladefehler am Handy.',
+});
+await p.unroute(layoutWrite);
+await p.getByRole('button', { name: 'Erneut versuchen' }).click();
+await p.waitForFunction((n) => document.querySelectorAll('[data-testid="tile"]').length === n, STANDARD.length - 1);
+
+// ---------------------------------------------------------------- Tablet
+await p.setViewportSize({ width: 820, height: 1180 });
+await open();
+await button('Anpassen').click();
+assert.ok((await sideways()) <= 0, 'tablet while arranging: scrolls sideways');
+if (IMAGES) {
+  for (const mode of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, mode);
+    await foto(p, `${IMAGES}/arrange-tablet-${mode}.png`, { voll: false, caption: 'Hier prüfen: Tablet, „Anpassen“.' });
+    await button('Kachel hinzufügen').click();
+    await p.getByTestId('tile-catalog').waitFor();
+    await foto(p, `${IMAGES}/catalog-tablet-${mode}.png`, { voll: false, caption: 'Hier prüfen: Tablet, „Kachel hinzufügen“.' });
+    await p.keyboard.press('Escape');
+    await p.getByTestId('tile-catalog').waitFor({ state: 'detached' });
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+}
+await p.setViewportSize(DESKTOP);
 
 assert.deepEqual(errors, [], 'errors on the page');
 await ctx.close();
