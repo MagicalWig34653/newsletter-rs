@@ -547,6 +547,9 @@ impl Uses {
     }
 }
 
+/// Logo, dark logo, symbol and link preview image of a newsletter.
+type AppearanceRow = (Option<u64>, Option<u64>, Option<u64>, Option<u64>);
+
 /// Days the page of a medium draws.
 pub const FETCH_DAYS: i64 = 30;
 
@@ -707,7 +710,7 @@ impl Store {
     pub async fn media_appearance_uses(
         &self,
     ) -> Result<std::collections::HashMap<u64, (bool, bool, bool)>, sqlx::Error> {
-        let row: Option<(Option<u64>, Option<u64>, Option<u64>, Option<u64>)> = sqlx::query_as(
+        let row: Option<AppearanceRow> = sqlx::query_as(
             "SELECT logo_media_id, logo_dark_media_id, symbol_media_id, share_media_id FROM mandanten WHERE id = ?",
         )
         .bind(self.mandant())
