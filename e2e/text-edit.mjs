@@ -423,6 +423,7 @@ const POINTER = 'Wörter und Links darin ändern Sie unter „Text ändern“.';
 await p.setViewportSize(DESKTOP);
 await p.goto(`${BASE}/admin/drafts/new`);
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Neue Zeiten ab Januar');
+await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Unsere Sprechzeiten');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
 await mode('HTML').click();
