@@ -129,6 +129,7 @@ assert.equal(await member.getByText('Beispielverein').count(), 0);
 await images('own-recipients-only', member);
 const foreign = await member.request.get(`${BASE}/admin/api/recipients`, { headers: { 'x-mandant': String(theirs) } });
 assert.equal(foreign.status(), 403, 'the other newsletter is refused');
+await member.goto(`${BASE}/admin`);
 
 // ---------------------------------------------------------------- A second newsletter, and taken away again
 await button(operator, 'Newsletter hinzufügen').click();
