@@ -100,6 +100,20 @@
     void tick().then(() => inhalt?.focus({ preventScroll: true }));
   });
 
+  // The marked entry is on the screen, also when the menu is longer than the window (or the drawer just opened).
+  $effect(() => {
+    void [aktiv?.id, eintraege.length, handy, schublade];
+    // Scrolls the menu itself: scrollIntoView would also move where Tab starts, past the link "Zum Inhalt".
+    void tick().then(() => {
+      const menu = leiste?.querySelector('nav');
+      const marked = menu?.querySelector('[aria-current="page"]');
+      if (!menu || !marked) return;
+      const m = menu.getBoundingClientRect();
+      const e = marked.getBoundingClientRect();
+      menu.scrollTop += Math.min(0, e.top - m.top) + Math.max(0, e.bottom - m.bottom);
+    });
+  });
+
   // Fokus beim Öffnen in die Schublade, beim Schließen zurück auf den Auslöser.
   let war = false;
   $effect(() => {
@@ -247,7 +261,7 @@
       </label>
     {/if}
 
-    <nav class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" aria-label="Hauptnavigation">
+    <nav class="scroll-hint min-h-0 flex-1 overflow-x-hidden overflow-y-auto" aria-label="Hauptnavigation">
       {#each MENU_GROUPS as group (group)}
         {@const list = eintraege.filter((b) => b.group === group)}
         {#if list.length}
