@@ -4006,3 +4006,11 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Der Server nimmt nur ein Bild aus „Medien“ des gewählten Newsletters (im Assistenten
   `logo_media_id`/`symbol_media_id` mit `newsletter`). **Grund:** dieselbe Regel wie beim Branding; die Auswahl zeigt
   auch nur diese Bilder.
+
+## 2026-12-25 – 1.0.0 wird veröffentlicht (Karte 43D0909A)
+
+- **Entscheidung (Lino, Review 43DB31B4):** 1.0.0 geht hinaus, ohne Entwurfs-Hinweis, mit Datum vom 25.12. Der
+  Release-Text bei GitHub ist `docs/releases/1.0.0.md`; die Bilder verlinkt er über den Tag `v1.0.0`.
+  **Grund:** Relative Bildpfade zeigt eine Release-Seite nicht.
+- **Entscheidung:** Spätere Arbeit an der Oberfläche (HIG-Korrekturen, PR 366; Statistik, PR 368) gehört nicht in
+  1.0.0. **Grund:** Abgenommen ist der Stand ohne sie.

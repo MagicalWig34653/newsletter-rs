@@ -5,7 +5,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
-## [1.0.0] – noch nicht veröffentlicht
+## [1.0.0] – 2026-12-25
 
 ### Neues Aussehen der ganzen Verwaltung
 - Jede Seite sieht neu aus, hell und dunkel, vom Handy bis zum großen Bildschirm: helle Karten auf Grau, eine eigene
