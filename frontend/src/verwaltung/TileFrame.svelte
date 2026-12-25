@@ -44,7 +44,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="flex min-w-0 flex-col {editing ? `max-sm:col-span-2 rounded-xl border border-dashed border-key p-1 ${over ? 'bg-muted' : ''}` : ''} {span(tile)}"
+  class="flex min-w-0 flex-col {editing ? `rounded-xl border border-dashed border-key p-1 ${over ? 'bg-muted' : ''}` : ''} {span(tile)}"
   data-testid="tile"
   data-tile={tile.id}
   data-size={tile.size}
@@ -86,6 +86,10 @@
       </span>
       <button type="button" class={button} aria-label="{name} entfernen" title="Entfernen" data-control="remove" onclick={onremove}><X size={18} aria-hidden="true" /></button>
     </div>
+    <!-- Only small tiles are half a row on a phone. -->
+    {#if entry && !entry.sizes.includes('s')}
+      <p class="m-0 mb-1 px-1 text-xs text-muted-foreground {tile.id.endsWith('_chart') ? 'sm:hidden' : 'lg:hidden'}">Größe wirkt am Rechner.</p>
+    {/if}
   {/if}
   <div class="flex min-w-0 flex-1 flex-col [&>*]:flex-1" inert={editing}>
     {@render children()}

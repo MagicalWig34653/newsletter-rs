@@ -143,7 +143,7 @@ const CATALOG: &[Kind] = &[
     kind(
         "sending_today",
         "Heute versendet",
-        "Mails seit gestern und dauerhaft ausgeschlossene Adressen.",
+        "Heute versendete Mails und dauerhaft ausgeschlossene Adressen.",
         READ_CONTACTS,
         ANY,
     ),

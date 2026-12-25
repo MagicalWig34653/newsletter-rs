@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MediaQuery } from 'svelte/reactivity';
   import { CircleCheck, Clock, LogOut, Plus, Send, TriangleAlert, UserRound } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -124,7 +125,8 @@
   // The own arrangement. Every change is saved at once; the view keeps what was arranged also when saving fails.
   let layout = $state<Layout | null>(null);
   let layoutError = $state(false);
-  let saveError = $state(false);
+  // What could not be saved; repeating does the same again.
+  let failed = $state<'' | 'tiles' | 'reset'>('');
   let editing = $state(false);
   let adding = $state(false);
   let resetting = $state(false);
@@ -135,6 +137,11 @@
   // One write after the other, so the last arrangement wins.
   let writes: Promise<unknown> = Promise.resolve();
   const tiles = $derived(layout?.tiles ?? STANDARD);
+  // Same condition as the grip in TileFrame.
+  const dragging = new MediaQuery('(min-width: 1024px) and (pointer: fine)');
+  const arrangeHelp = $derived(
+    `${dragging.current ? 'Verschieben: am Griff ziehen oder Pfeiltasten.' : 'Verschieben mit ↑ ↓.'} Größe: S klein, M mittel, L groß. × entfernt. Gilt nur für Sie und diesen Newsletter.`,
+  );
   const entryOf = (id: string) => layout?.catalog.find((e) => e.id === id);
 
   async function loadLayout() {
@@ -146,8 +153,12 @@
   function write(path: string, body: unknown) {
     writes = writes.then(async () => {
       const r = await anfrage<Layout>('POST', path, body);
-      saveError = r.status !== 200;
-      if (r.status === 200 && path.endsWith('reset')) layout = r.daten;
+      const isReset = path.endsWith('reset');
+      failed = r.status === 200 ? '' : isReset ? 'reset' : 'tiles';
+      if (r.status === 200 && isReset) {
+        layout = r.daten;
+        announcement = 'Die Übersicht steht wieder auf dem Standard.';
+      }
     });
   }
   function save(next: Tile[]) {
@@ -210,7 +221,6 @@
   function reset() {
     if (!layout) return;
     write('overview/layout/reset', {});
-    announcement = 'Die Übersicht steht wieder auf dem Standard.';
     void writes.then(measure);
   }
 
@@ -258,7 +268,7 @@
 
 <svelte:window onresize={measure} />
 
-<Kopf titel="Übersicht" text={editing ? 'Ordnen Sie Ihre Übersicht. Das gilt nur für Sie und diesen Newsletter.' : 'Wie es um den Newsletter steht.'}>
+<Kopf titel="Übersicht" text={editing ? arrangeHelp : 'Wie es um den Newsletter steht.'}>
   {#snippet aktionen()}
     {#if editing}
       <Button variant="outline" class="max-lg:h-11" onclick={() => (adding = true)}><Plus aria-hidden="true" />Kachel hinzufügen</Button>
@@ -424,7 +434,7 @@
       <h2 class="m-0">Ihre Übersicht ist leer</h2>
       <p class="m-0 text-muted-foreground">Holen Sie sich Kacheln zurück oder nehmen Sie wieder den Standard. Hinweise stehen weiter oben.</p>
       <div class="flex flex-wrap gap-2">
-        <Button class="max-lg:h-11" onclick={() => (adding = true)}>Kachel hinzufügen</Button>
+        <Button variant="outline" class="max-lg:h-11" onclick={() => (adding = true)}>Kachel hinzufügen</Button>
         <Button variant="outline" class="max-lg:h-11" onclick={reset}>Auf Standard zurücksetzen</Button>
       </div>
     </section>
@@ -481,6 +491,13 @@
   </section>
 {/snippet}
 
+<!-- Outside the scrolling part and fixed to the window: a failed save is seen wherever the page stands. -->
+{#if failed}
+  <div class="fixed inset-x-4 bottom-[calc(96px+env(safe-area-inset-bottom))] z-30 rounded-xl shadow-lg sm:bottom-6 sm:left-auto sm:w-[26rem]" data-testid="layout-save-error">
+    <Meldung art="fehler">{failed === 'reset' ? 'Zurücksetzen hat nicht geklappt.' : 'Anordnung nicht gespeichert.'} <button type="button" class="quiet-link" onclick={() => (failed === 'reset' ? reset() : write('overview/layout', { tiles }))}>Erneut versuchen</button></Meldung>
+  </div>
+{/if}
+
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
 {:else if !d || (!layout && !layoutError)}
@@ -496,9 +513,6 @@
     {#if list.length || !setupFirst}{@render noticeLine(list, d)}{/if}
     {#if layoutError}
       <div class="mb-3"><Meldung art="warnung">Ihre Anordnung konnte nicht geladen werden; hier steht der Standard. <button type="button" class="quiet-link" onclick={loadLayout}>Erneut versuchen</button></Meldung></div>
-    {/if}
-    {#if saveError}
-      <div class="mb-3" data-testid="layout-save-error"><Meldung art="fehler">Anordnung nicht gespeichert. <button type="button" class="quiet-link" onclick={() => write('overview/layout', { tiles })}>Erneut versuchen</button></Meldung></div>
     {/if}
     {#if editing && tooTall}
       <p class="m-0 mb-3 text-sm text-muted-foreground" data-testid="too-tall">Passt nicht mehr ohne Scrollen auf den Bildschirm. Kleinere Kacheln helfen.</p>
