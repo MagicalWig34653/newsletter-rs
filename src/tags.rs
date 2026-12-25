@@ -1,7 +1,7 @@
 //! Tags und Interessentenliste (Konzept `docs/konzept-interessentenliste.md`): Merkmale an Adressen und die
 //! Vormerkung mit eigenem Double-Opt-in. Eine Vormerkung setzt nur einen Tag, nie ein Newsletter-Abo.
 
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::{Store, StoreError, confirm_ttl, millis, norm_key};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use serde_json::{Value, json};
@@ -15,8 +15,9 @@ pub struct Tag {
     pub id: u64,
     pub kennung: String,
     pub name: String,
-    /// Aus: Eine Vormerkung über das Formular gilt sofort.
-    pub bestaetigungsmail: bool,
+    /// Not stored with the tag: a form without confirmation mail turns it off for its own entry.
+    #[serde(skip)]
+    pub confirmation_mail: bool,
     #[sqlx(default)]
     pub anzahl: i64,
 }
@@ -28,8 +29,6 @@ pub type Feldfehler = (&'static str, &'static str);
 #[derive(Debug, Clone)]
 pub struct TagEingabe {
     pub name: String,
-    /// `None`: bleibt, wie es ist (neu: an).
-    pub bestaetigungsmail: Option<bool>,
 }
 
 /// The confirmation mail of a tag is edited on the page "Mails an Leser" (`signup_mails`), not with the tag.
@@ -41,10 +40,7 @@ pub fn eingabe(name: &str) -> Result<TagEingabe, Feldfehler> {
             "Bitte einen Namen mit höchstens 100 Zeichen eingeben.",
         ));
     }
-    Ok(TagEingabe {
-        name: name.into(),
-        bestaetigungsmail: None,
-    })
+    Ok(TagEingabe { name: name.into() })
 }
 
 /// Selbst gewählte Kennung: Kleinbuchstaben, Ziffern, Bindestriche.
@@ -92,7 +88,7 @@ pub struct Vormerkung {
 
 // The old columns `mail_betreff` and `mail_text` stay for the way back to an older version; migration 0042 copied
 // them into `signup_mails`.
-const SPALTEN: &str = "t.id, t.kennung, t.name, t.bestaetigungsmail";
+const SPALTEN: &str = "t.id, t.kennung, t.name, TRUE AS confirmation_mail";
 
 fn doppelt(e: sqlx::Error) -> StoreError {
     match e.as_database_error() {
@@ -109,12 +105,12 @@ fn doppelt(e: sqlx::Error) -> StoreError {
 
 impl Store {
     /// Die Tags des Kunden mit der Zahl der Personen im Umfang.
-    pub async fn tags(&self, umfang: &Umfang) -> Result<Vec<Tag>, StoreError> {
-        // nl-frei: die Zahl ist mit `Umfang::kontakte` gefiltert
+    pub async fn tags(&self, umfang: &Scope) -> Result<Vec<Tag>, StoreError> {
+        // nl-frei: die Zahl ist mit `Scope::contacts_sql` gefiltert
         let q = format!(
             "SELECT {SPALTEN}, (SELECT COUNT(*) FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id \
              WHERE ct.tag_id = t.id AND {}) AS anzahl FROM tags t WHERE t.mandant_id = ? ORDER BY t.name",
-            umfang.kontakte("c")
+            umfang.contacts_sql("c")
         );
         Ok(sqlx::query_as(sqlx::AssertSqlSafe(q))
             .bind(self.mandant())
@@ -159,7 +155,7 @@ impl Store {
         let k = match kennung {
             Some(k) => k.to_string(),
             None => {
-                let basis = crate::mandanten::kennung_aus(&e.name, "tag");
+                let basis = crate::customer::key_from(&e.name, "tag");
                 let mut k = basis.clone();
                 let mut n = 1;
                 loop {
@@ -178,33 +174,26 @@ impl Store {
                 }
             }
         };
-        let r = sqlx::query(
-            "INSERT INTO tags (mandant_id, kennung, name, bestaetigungsmail) VALUES (?, ?, ?, ?)",
-        )
-        .bind(self.mandant())
-        .bind(&k)
-        .bind(&e.name)
-        .bind(e.bestaetigungsmail.unwrap_or(true))
-        .execute(self.pool())
-        .await
-        .map_err(doppelt)?;
+        let r = sqlx::query("INSERT INTO tags (mandant_id, kennung, name) VALUES (?, ?, ?)")
+            .bind(self.mandant())
+            .bind(&k)
+            .bind(&e.name)
+            .execute(self.pool())
+            .await
+            .map_err(doppelt)?;
         Ok(r.last_insert_id())
     }
 
     /// Ändert den Namen; die Kennung bleibt, damit die Website weiter funktioniert.
     pub async fn tag_aendern(&self, id: u64, e: &TagEingabe) -> Result<(), StoreError> {
         self.tag(id).await?;
-        sqlx::query(
-            "UPDATE tags SET name = ?, bestaetigungsmail = COALESCE(?, bestaetigungsmail) \
-             WHERE id = ? AND mandant_id = ?",
-        )
-        .bind(&e.name)
-        .bind(e.bestaetigungsmail)
-        .bind(id)
-        .bind(self.mandant())
-        .execute(self.pool())
-        .await
-        .map_err(doppelt)?;
+        sqlx::query("UPDATE tags SET name = ? WHERE id = ? AND mandant_id = ?")
+            .bind(&e.name)
+            .bind(id)
+            .bind(self.mandant())
+            .execute(self.pool())
+            .await
+            .map_err(doppelt)?;
         Ok(())
     }
 
@@ -365,10 +354,21 @@ impl Store {
         .bind(tag.id)
         .bind(self.mandant())
         .bind(&key)
-        .bind(tag.bestaetigungsmail)
+        .bind(tag.confirmation_mail)
         .fetch_one(self.pool())
         .await?;
-        if proven > 0 {
+        // Whoever left the newsletter or never confirmed comes back only through its confirmation mail; neither an
+        // earlier proof nor a form without mail stands in for it.
+        // nl-frei: Öffentlicher Weg: an entry of the person, not a view of the administration
+        let returning: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND email_norm = ? \
+             AND status IN ('unsubscribed', 'pending')",
+        )
+        .bind(self.mandant())
+        .bind(&key)
+        .fetch_one(self.pool())
+        .await?;
+        if proven > 0 && returning == 0 {
             return Ok(false);
         }
         // Whoever left this tag only returns through the newsletter confirmation, never by a form alone.
@@ -380,7 +380,7 @@ impl Store {
         .bind(&key)
         .fetch_one(self.pool())
         .await?;
-        if withdrawn == 0 && !tag.bestaetigungsmail {
+        if withdrawn == 0 && !tag.confirmation_mail && returning == 0 {
             self.vormerken_sofort(tag, v).await?;
             return Ok(false);
         }

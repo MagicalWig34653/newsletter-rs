@@ -1,7 +1,7 @@
 //! Website opt-in forms. Both integrations share the existing interest list and confirmation template.
 
-use crate::hilfe::html_escape;
 use crate::store::{Store, StoreError};
+use crate::util::html_escape;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,41 @@ impl TryFrom<String> for Integration {
     }
 }
 
+/// The one protection against bots a form has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BotProtection {
+    #[default]
+    None,
+    /// The built-in check (torwache core).
+    Torwache,
+    /// Cloudflare Turnstile with the form's own keys.
+    Turnstile,
+}
+
+impl BotProtection {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BotProtection::None => "none",
+            BotProtection::Torwache => "torwache",
+            BotProtection::Turnstile => "turnstile",
+        }
+    }
+}
+
+impl TryFrom<String> for BotProtection {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "none" => Ok(Self::None),
+            "torwache" => Ok(Self::Torwache),
+            "turnstile" => Ok(Self::Turnstile),
+            _ => Err("Invalid bot protection"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Way {
     pub id: u64,
@@ -42,7 +77,8 @@ pub struct Way {
     /// `None`: the form signs up for the newsletter and sets no tag.
     pub tag_id: Option<u64>,
     pub tag_name: Option<String>,
-    pub turnstile: bool,
+    #[sqlx(try_from = "String")]
+    pub bot_protection: BotProtection,
     pub turnstile_site_key: Option<String>,
     /// Encrypted secret key of Turnstile; never leaves the server.
     #[serde(skip)]
@@ -59,9 +95,23 @@ pub struct Way {
     pub link_host: Option<String>,
     /// Own page on the customer's website (PHP library) for the confirmation link; excludes `link_host`.
     pub link_page: Option<String>,
+    /// Privacy address of this form (`https://…` or `#anchor`); `None`: the newsletter's address.
+    pub privacy_url: Option<String>,
+    /// The newsletter's privacy address, read along for [`Way::privacy_link`].
+    #[serde(skip)]
+    pub newsletter_privacy_url: Option<String>,
 }
 
 impl Way {
+    /// Where the privacy link of the embed code leads: the form's own address, else the newsletter's.
+    pub fn privacy_link(&self) -> Option<&str> {
+        self.privacy_url
+            .as_deref()
+            .or(self.newsletter_privacy_url.as_deref())
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+    }
+
     /// Base of this form's confirmation link if it has its own address (`https://host` or the website page).
     pub fn confirm_base(&self) -> Option<String> {
         self.link_page
@@ -79,20 +129,39 @@ impl Way {
 pub struct WayInput {
     pub name: String,
     pub tag_id: Option<u64>,
-    pub turnstile: bool,
+    /// `None`: keep the form's protection (a new form gets the newsletter's default).
+    pub bot_protection: Option<BotProtection>,
+    /// The former Turnstile switch of older callers; only used without `bot_protection`.
+    pub turnstile: Option<bool>,
     pub turnstile_site_key: Option<String>,
     /// New secret key, already encrypted (see [`seal_secret`]); `None` keeps the saved one.
     pub turnstile_secret: Option<String>,
     pub integration: Option<Integration>,
     pub confirmation_mail: Option<bool>,
+    /// New privacy address; empty removes it, `None` keeps the saved one.
+    pub privacy_url: Option<String>,
+}
+
+/// A whole https address, or an anchor on the page of the form (`#name`): the link never runs a script.
+fn privacy_address(a: &str) -> bool {
+    match a.strip_prefix('#') {
+        Some(name) => {
+            !name.is_empty()
+                && a.chars().count() <= 500
+                && !name
+                    .chars()
+                    .any(|c| c.is_whitespace() || c.is_control() || "#\"'<>".contains(c))
+        }
+        None => a.to_ascii_lowercase().starts_with("https://") && crate::customer::is_web_url(a),
+    }
 }
 
 /// Encrypts a pasted secret key for storing; empty input means "unchanged".
-pub fn seal_secret(key: &crate::schluessel::Schluessel, plain: Option<&str>) -> Option<String> {
+pub fn seal_secret(key: &crate::encryption::EncryptionKey, plain: Option<&str>) -> Option<String> {
     plain
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| key.verschluesseln(s))
+        .map(|s| key.encrypt(s))
 }
 
 /// Shown when Turnstile is on and no secret key is saved.
@@ -101,6 +170,30 @@ pub const MISSING_SECRET: &str =
 
 /// Field and user-facing message of a rejected input.
 pub type FieldError = (&'static str, &'static str);
+
+/// Shown when the built-in check is chosen and no website is entered.
+pub const MISSING_WEBSITE: &str = "Für die Torwache fehlt die Adresse Ihrer Website. Tragen Sie sie zuerst unter „Schutz vor Bots“ ein.";
+
+/// Without a confirmation mail a form needs a check, and HTML code cannot check a Turnstile answer on its own.
+pub const NEEDS_CHECK: &str = "Ohne Bestätigungs-Mail braucht das Formular einen Schutz: Torwache, bei der PHP-Bibliothek auch Cloudflare Turnstile.";
+
+impl WayInput {
+    /// The protection this input asks for; `None` keeps what the form has.
+    fn chosen(&self, existing: Option<BotProtection>) -> Option<BotProtection> {
+        self.bot_protection.or(match self.turnstile {
+            Some(true) => Some(BotProtection::Turnstile),
+            Some(false) if existing == Some(BotProtection::Turnstile) => Some(BotProtection::None),
+            _ => Option::None,
+        })
+    }
+
+    fn wants_turnstile(&self) -> bool {
+        self.bot_protection
+            .map_or(self.turnstile == Some(true), |p| {
+                p == BotProtection::Turnstile
+            })
+    }
+}
 
 pub fn check(e: &WayInput) -> Result<(), FieldError> {
     let n = e.name.trim();
@@ -111,7 +204,7 @@ pub fn check(e: &WayInput) -> Result<(), FieldError> {
         return Err(("name", "Der Name darf höchstens 100 Zeichen lang sein."));
     }
     let key = e.turnstile_site_key.as_deref().unwrap_or_default().trim();
-    if e.turnstile && key.is_empty() {
+    if e.wants_turnstile() && key.is_empty() {
         return Err((
             "turnstile_site_key",
             "Für die Sicherheitsprüfung fehlt der Site Key von Cloudflare Turnstile.",
@@ -125,6 +218,13 @@ pub fn check(e: &WayInput) -> Result<(), FieldError> {
         return Err((
             "turnstile_site_key",
             "Der Site Key sieht nicht richtig aus. Bitte kopieren Sie ihn aus Cloudflare.",
+        ));
+    }
+    let privacy = e.privacy_url.as_deref().unwrap_or_default().trim();
+    if !privacy.is_empty() && !privacy_address(privacy) {
+        return Err((
+            "privacy_url",
+            "Bitte geben Sie eine ganze Adresse mit https:// ein oder einen Anker auf derselben Seite, zum Beispiel #datenschutz.",
         ));
     }
     Ok(())
@@ -146,10 +246,11 @@ const TEST_PROOF: &str = "(EXISTS (
       AND subscription.status = 'subscribed'
 )))";
 
-const COLUMNS: &str = "w.id, w.public_id, w.name, w.tag_id, t.name AS tag_name, w.turnstile, \
+const COLUMNS: &str = "w.id, w.public_id, w.name, w.tag_id, t.name AS tag_name, w.bot_protection, \
                        w.turnstile_site_key, w.turnstile_secret AS turnstile_secret_enc, \
-                       (w.turnstile_secret IS NOT NULL AND w.turnstile_secret <> '') AS turnstile_secret_set, COALESCE(w.confirmation_mail, t.bestaetigungsmail, TRUE) AS confirmation_mail, \
-                       w.integration, w.published, w.test_email, w.link_host, w.link_page";
+                       (w.turnstile_secret IS NOT NULL AND w.turnstile_secret <> '') AS turnstile_secret_set, COALESCE(w.confirmation_mail, TRUE) AS confirmation_mail, \
+                       w.integration, w.published, w.test_email, w.link_host, w.link_page, w.privacy_url, \
+                       (SELECT m.datenschutz_url FROM mandanten m WHERE m.id = w.mandant_id) AS newsletter_privacy_url";
 
 fn conflict(e: sqlx::Error) -> StoreError {
     match e.as_database_error() {
@@ -237,25 +338,73 @@ impl Store {
         }
     }
 
+    /// Rules of the chosen protection that need the database or the stored form.
+    async fn check_protection(
+        &self,
+        e: &WayInput,
+        chosen: BotProtection,
+        confirmation_mail: bool,
+        integration: Integration,
+    ) -> Result<(), StoreError> {
+        // Only an explicit choice is held to this; signups of older forms are refused when they arrive.
+        let allowed = match chosen {
+            BotProtection::None => confirmation_mail,
+            BotProtection::Turnstile => confirmation_mail || integration == Integration::Php,
+            BotProtection::Torwache => true,
+        };
+        if e.bot_protection.is_some() && !allowed {
+            return Err(StoreError::State(NEEDS_CHECK.into()));
+        }
+        if chosen == BotProtection::Torwache
+            && crate::signup_guard::switches(self, self.mandant())
+                .await?
+                .form_hosts
+                .is_empty()
+        {
+            return Err(StoreError::State(MISSING_WEBSITE.into()));
+        }
+        Ok(())
+    }
+
     pub async fn way_create(&self, e: &WayInput) -> Result<u64, StoreError> {
         self.own_tag(e.tag_id).await?;
-        if e.turnstile && e.turnstile_secret.is_none() {
+        let chosen = match e.chosen(Option::None) {
+            Some(chosen) => chosen,
+            Option::None => {
+                let s = crate::signup_guard::switches(self, self.mandant()).await?;
+                if s.enabled && s.forms {
+                    BotProtection::Torwache
+                } else {
+                    BotProtection::None
+                }
+            }
+        };
+        self.check_protection(
+            e,
+            chosen,
+            e.confirmation_mail.unwrap_or(true),
+            e.integration.unwrap_or_default(),
+        )
+        .await?;
+        if chosen == BotProtection::Turnstile && e.turnstile_secret.is_none() {
             return Err(StoreError::State(MISSING_SECRET.into()));
         }
         let r = sqlx::query(
             "INSERT INTO optin_ways
-             (mandant_id, public_id, name, tag_id, turnstile, turnstile_site_key, turnstile_secret, integration, confirmation_mail, published)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE)",
+             (mandant_id, public_id, name, tag_id, turnstile, bot_protection, turnstile_site_key, turnstile_secret, integration, confirmation_mail, privacy_url, published)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE)",
         )
         .bind(self.mandant())
         .bind(new_public_id())
         .bind(e.name.trim())
         .bind(e.tag_id)
-        .bind(e.turnstile)
+        .bind(chosen == BotProtection::Turnstile)
+        .bind(chosen.as_str())
         .bind(site_key(e))
         .bind(&e.turnstile_secret)
         .bind(e.integration.unwrap_or_default().as_str())
         .bind(e.confirmation_mail.unwrap_or(true))
+        .bind(privacy(e))
         .execute(self.pool())
         .await
         .map_err(conflict)?;
@@ -273,30 +422,47 @@ impl Store {
                 "Die Anbindung eines bestehenden Formulars kann nicht geändert werden. Legen Sie dafür ein neues Formular an.".into(),
             ));
         }
-        if e.turnstile && e.turnstile_secret.is_none() && !existing.turnstile_secret_set {
+        let chosen = e
+            .chosen(Some(existing.bot_protection))
+            .unwrap_or(existing.bot_protection);
+        self.check_protection(
+            e,
+            chosen,
+            e.confirmation_mail.unwrap_or(existing.confirmation_mail),
+            existing.integration,
+        )
+        .await?;
+        if chosen == BotProtection::Turnstile
+            && e.turnstile_secret.is_none()
+            && !existing.turnstile_secret_set
+        {
             return Err(StoreError::State(MISSING_SECRET.into()));
         }
         let r = sqlx::query(
             "UPDATE optin_ways
-             SET test_since = CASE WHEN NOT (tag_id <=> ?) OR turnstile <> ? OR NOT (turnstile_site_key <=> ?)
+             SET test_since = CASE WHEN NOT (tag_id <=> ?) OR bot_protection <> ? OR NOT (turnstile_site_key <=> ?)
                    OR ? OR NOT (confirmation_mail <=> COALESCE(?, confirmation_mail))
                    THEN UTC_TIMESTAMP(3) ELSE test_since END,
-                 name = ?, tag_id = ?, turnstile = ?, turnstile_site_key = ?,
+                 name = ?, tag_id = ?, turnstile = ?, bot_protection = ?, turnstile_site_key = ?,
                  turnstile_secret = COALESCE(?, turnstile_secret),
-                 confirmation_mail = COALESCE(?, confirmation_mail)
+                 confirmation_mail = COALESCE(?, confirmation_mail),
+                 privacy_url = IF(?, ?, privacy_url)
              WHERE id = ? AND mandant_id = ?",
         )
         .bind(e.tag_id)
-        .bind(e.turnstile)
+        .bind(chosen.as_str())
         .bind(site_key(e))
         .bind(e.turnstile_secret.is_some())
         .bind(e.confirmation_mail)
         .bind(e.name.trim())
         .bind(e.tag_id)
-        .bind(e.turnstile)
+        .bind(chosen == BotProtection::Turnstile)
+        .bind(chosen.as_str())
         .bind(site_key(e))
         .bind(&e.turnstile_secret)
         .bind(e.confirmation_mail)
+        .bind(e.privacy_url.is_some())
+        .bind(privacy(e))
         .bind(id)
         .bind(self.mandant())
         .execute(self.pool())
@@ -376,6 +542,14 @@ fn site_key(e: &WayInput) -> Option<String> {
         .map(String::from)
 }
 
+fn privacy(e: &WayInput) -> Option<String> {
+    e.privacy_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .map(String::from)
+}
+
 pub fn install_instructions(way: &Way, protection: bool) -> &'static str {
     match (way.integration, Check::of(way, protection)) {
         (Integration::Domain, Check::Off) => concat!(domain_steps!(), classes!("")),
@@ -417,14 +591,14 @@ macro_rules! classes {
         concat!(
             "Zum Gestalten tragen die Teile feste Klassen: nl-form (Formular), nl-email (E-Mail-Feld), nl-consent (Einwilligung), ",
             $check,
-            "nl-submit (Knopf) und nl-status (Meldung). Es wird kein CSS mitgeliefert."
+            "nl-submit (Knopf), nl-privacy (Datenschutz-Link, wenn eine Adresse eingetragen ist) und nl-status (Meldung). Fehlermeldungen gestalten Sie über .nl-status[role=alert]. Es wird kein CSS mitgeliefert."
         )
     };
 }
 use classes;
 
 /// Which check a form's embed code carries: none, Cloudflare Turnstile, or the signup protection of this installation
-/// (it replaces Turnstile). Embed code and instructions follow the same answer.
+/// (`protection`: it is running for this newsletter's forms). Embed code and instructions follow the same answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Check {
     Off,
@@ -434,9 +608,9 @@ enum Check {
 
 impl Check {
     fn of(way: &Way, protection: bool) -> Check {
-        if protection {
+        if protection && way.bot_protection == BotProtection::Torwache {
             Check::Protection
-        } else if way.turnstile
+        } else if way.bot_protection == BotProtection::Turnstile
             && way.turnstile_site_key.is_some()
             && (way.confirmation_mail || way.integration == Integration::Php)
         {
@@ -466,12 +640,66 @@ const HIDDEN_STYLE: &str = "position:absolute;width:1px;height:1px;overflow:hidd
 const LINE_STYLE: &str = "min-height:4.5em;min-height:3lh";
 const RETRY_TEXT: &str = "Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.";
 
-fn form_fields(widget: &str, consent_text: &str) -> String {
+/// The checks of the fields, shared by both embed codes.
+const FIELD_CHECK: &str = r#"  const status = form.querySelector(".nl-status");
+  // One line for every message: an error is an alert, all else a status.
+  const say = (text, failed) => {
+    status.setAttribute("role", failed ? "alert" : "status");
+    status.textContent = text;
+  };
+  // The script checks the fields itself, so the browser shows no bubble of its own: one message, under the button.
+  // Without the script `required` in the HTML keeps working.
+  form.noValidate = true;
+  let wrong = null;
+  let recheck = () => {};
+  const unmark = () => {
+    wrong?.removeAttribute("aria-invalid");
+    wrong?.removeAttribute("aria-describedby");
+    wrong = null;
+  };
+  const complete = () => {
+    unmark();
+    const field = [form.elements.email, form.elements.consent].find((f) => !f.checkValidity());
+    if (!field) return true;
+    wrong = field;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", status.id);
+    say(field.type === "checkbox" ? "Bitte setzen Sie das Häkchen."
+      : field.value ? "Bitte prüfen Sie Ihre E-Mail-Adresse." : "Bitte geben Sie Ihre E-Mail-Adresse ein.", true);
+    field.focus();
+    return false;
+  };
+  form.addEventListener("input", () => {
+    if (!wrong?.checkValidity()) return;
+    unmark();
+    say("", false);
+    recheck();
+  });
+"#;
+
+/// The link to the privacy page under the consent, outside its label: the sentence sent as proof stays as it is.
+fn privacy_line(address: Option<&str>) -> String {
+    address.map_or(String::new(), |a| {
+        // An anchor opens in the same tab (the website may unfold the text there), a page in a new one.
+        let tab = if a.starts_with('#') {
+            ""
+        } else {
+            " target=\"_blank\" rel=\"noopener\""
+        };
+        format!(
+            "\n  <div class=\"nl-privacy\"><a href=\"{}\"{tab}>Datenschutzerklärung</a></div>",
+            html_escape(a)
+        )
+    })
+}
+
+fn form_fields(widget: &str, consent_text: &str, privacy: Option<&str>) -> String {
+    let privacy = privacy_line(privacy);
     // The e-mail field has no visible label text: a placeholder shows it and `aria-label` names it for screen readers.
     // The consent text stays visible next to its box; the script reads it through the label around the box.
     format!(
         r#"  <input class="nl-email" type="email" name="email" placeholder="Ihre E-Mail" aria-label="E-Mail-Adresse" required autocomplete="email">
-  <label class="nl-consent"><input type="checkbox" name="consent" required> {consent_text}</label>
+  <label class="nl-consent"><input type="checkbox" name="consent" required> {consent_text}</label>{privacy}
   <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" hidden style="display:none">{widget}
   <button class="nl-submit" type="submit">Eintragen</button>"#
     )
@@ -493,7 +721,8 @@ const LOADER_TEMPLATE: &str = r#"  const loadCheck = () => (window.nlCheck ??= n
     if (__API_BASE__) script.dataset.apiBase = __API_BASE__;
     script.async = true;
     script.onload = done;
-    script.onerror = () => { window.nlCheck = null; reject(new Error("check")); };
+    // A failed script leaves the document: the next attempt loads it again instead of waiting for it.
+    script.onerror = () => { script.remove(); window.nlCheck = null; reject(new Error("check")); };
     document.head.appendChild(script);
   }));
   const box = form.querySelector(__BOX__);
@@ -530,13 +759,15 @@ const LOADER_TEMPLATE: &str = r#"  const loadCheck = () => (window.nlCheck ??= n
   checkDone.setAttribute("role", "status");
   box.append(checkDone);
   let mirrored = "";
-  new MutationObserver(() => {
+  const mirrorCheck = () => {
     const note = box.querySelector(".torwache-status");
     if (!note || !checkLine) return;
     const failed = ["retry", "unavailable"].includes(note.dataset.state);
     if (note.getAttribute("aria-live") !== "off") note.setAttribute("aria-live", "off");
     const done = note.dataset.state === "done" ? note.textContent : "";
     if (checkDone.textContent !== done) checkDone.textContent = done;
+    // A mistake in a field comes first and keeps the line: never two messages.
+    if (wrong) return;
     if (failed && checkLine.textContent !== note.textContent) {
       mirrored = note.textContent;
       checkLine.setAttribute("role", "alert");
@@ -545,7 +776,9 @@ const LOADER_TEMPLATE: &str = r#"  const loadCheck = () => (window.nlCheck ??= n
       checkLine.textContent = "";
       mirrored = "";
     }
-  }).observe(box, { subtree: true, childList: true, characterData: true, attributes: true });
+  };
+  recheck = mirrorCheck;
+  new MutationObserver(mirrorCheck).observe(box, { subtree: true, childList: true, characterData: true, attributes: true });
 "#;
 
 /// Where the script of the check comes from: Cloudflare Turnstile, or the signup protection of this installation.
@@ -653,7 +886,11 @@ fn domain_snippet(
     );
     let action = html_escape(&action);
     let id = format!("nl-{}", way.public_id);
-    let fields = form_fields(widget.unwrap_or_default(), consent_text(way));
+    let fields = form_fields(
+        widget.unwrap_or_default(),
+        consent_text(way),
+        way.privacy_link(),
+    );
     // The answer of the check: `turnstile` with Turnstile, `check` with the protection (the API takes both);
     // without a check there is none.
     let (loader, token, reset) = match check {
@@ -674,20 +911,15 @@ fn domain_snippet(
     format!(
         r#"<form class="nl-form" id="{id}" action="{action}" method="post">
 {fields}
-  <div class="nl-status" role="status" style="{LINE_STYLE}"></div>
+  <div class="nl-status" id="{id}-status" role="status" style="{LINE_STYLE}"></div>
 </form>
 <script>
 (() => {{
   const form = document.getElementById("{id}");
-  const status = form.querySelector(".nl-status");
-  // One line for every message: an error is an alert, all else a status.
-  const say = (text, failed) => {{
-    status.setAttribute("role", failed ? "alert" : "status");
-    status.textContent = text;
-  }};
-  const submit = form.querySelector("button");
+{FIELD_CHECK}  const submit = form.querySelector("button");
 {loader}  form.addEventListener("submit", async (event) => {{
     event.preventDefault();
+    if (!complete()) return;
     const data = new FormData(form);
     const consent = form.querySelector("[name=consent]");
     say("Einen Moment …", false);
@@ -731,23 +963,46 @@ fn php_snippet(
     let fields = form_fields(
         widget.unwrap_or_default(),
         "<?= htmlspecialchars(CONSENT_TEXT, ENT_QUOTES, 'UTF-8') ?>",
+        way.privacy_link(),
     );
     let consent = consent_text(way);
     // The form field of the answer (Turnstile's widget fills its own, the script fills `check` for the protection);
     // without a check the form sends none.
     let answer = check.map_or("''".to_string(), |c| format!("$field('{}')", c.field));
-    // The form posts as usual; with a check a short script waits for the answer before it sends.
-    let script = match check {
-        Some(check) if check.field == "check" => format!(
-            "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n  const answer = form.querySelector(\"[name=check]\");\n{}  form.addEventListener(\"submit\", async (event) => {{\n    if (token) {{ answer.value = token; return; }}\n    event.preventDefault();\n    try {{ await getToken(); }} catch {{}}\n    answer.value = token;\n    form.submit();\n  }});\n}})();\n</script>",
-            check.loader()
+    // The form posts as usual once its fields are complete; with a check the script waits for the answer first.
+    let (loader, handler) = match check {
+        Some(check) if check.field == "check" => (
+            check.loader(),
+            r#"  const answer = form.querySelector("[name=check]");
+  form.addEventListener("submit", async (event) => {
+    if (!complete()) return event.preventDefault();
+    if (token) { answer.value = token; return; }
+    event.preventDefault();
+    try { await getToken(); } catch {}
+    answer.value = token;
+    form.submit();
+  });"#,
         ),
-        Some(check) => format!(
-            "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n{}  form.addEventListener(\"submit\", async (event) => {{\n    if (token) return;\n    event.preventDefault();\n    try {{ await getToken(); }} catch {{}}\n    form.submit();\n  }});\n}})();\n</script>",
-            check.loader()
+        Some(check) => (
+            check.loader(),
+            r#"  form.addEventListener("submit", async (event) => {
+    if (!complete()) return event.preventDefault();
+    if (token) return;
+    event.preventDefault();
+    try { await getToken(); } catch {}
+    form.submit();
+  });"#,
         ),
-        None => String::new(),
+        None => (
+            String::new(),
+            r#"  form.addEventListener("submit", (event) => {
+    if (!complete()) event.preventDefault();
+  });"#,
+        ),
     };
+    let script = format!(
+        "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n{FIELD_CHECK}{loader}{handler}\n}})();\n</script>"
+    );
     let title = if way.tag_id.is_some() {
         "Vormerken"
     } else {
@@ -796,7 +1051,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
 <h1>{title}</h1>
 <form class="nl-form" id="nl-{form_id}" method="post">
 {fields}
-  <div class="nl-status" role="<?= $failed ? 'alert' : 'status' ?>" style="{LINE_STYLE}"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div>
+  <div class="nl-status" id="nl-{form_id}-status" role="<?= $failed ? 'alert' : 'status' ?>" style="{LINE_STYLE}"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div>
 </form>{script}
 </body>
 </html>"#
@@ -814,7 +1069,11 @@ mod protection_tests {
             name: "Website".into(),
             tag_id: Some(1),
             tag_name: Some("Info".into()),
-            turnstile,
+            bot_protection: if turnstile {
+                BotProtection::Turnstile
+            } else {
+                BotProtection::None
+            },
             turnstile_site_key: turnstile.then(|| "cf-key".into()),
             turnstile_secret_enc: None,
             turnstile_secret_set: turnstile,
@@ -825,13 +1084,21 @@ mod protection_tests {
             tested: true,
             link_host: None,
             link_page: None,
+            privacy_url: None,
+            newsletter_privacy_url: None,
         }
+    }
+
+    fn torwache(integration: Integration) -> Way {
+        let mut w = way(integration, false);
+        w.bot_protection = BotProtection::Torwache;
+        w
     }
 
     #[test]
     fn the_signup_protection_replaces_turnstile_in_the_embed_code() {
         let url = "https://news.example.test";
-        let protected = snippet(url, &way(Integration::Domain, true), Some("c1-forms"));
+        let protected = snippet(url, &torwache(Integration::Domain), Some("c1-forms"));
         assert!(
             protected.contains("data-sitekey=\"c1-forms\""),
             "{protected}"
@@ -850,7 +1117,7 @@ mod protection_tests {
         let plain = snippet(url, &way(Integration::Domain, true), None);
         assert!(plain.contains("challenges.cloudflare.com") && !plain.contains("/protection/"));
         // the PHP page runs in the reader's browser too; the website's server only hands the answer on
-        let php = snippet(url, &way(Integration::Php, true), Some("c1-forms"));
+        let php = snippet(url, &torwache(Integration::Php), Some("c1-forms"));
         assert!(php.contains("data-sitekey=\"c1-forms\""), "{php}");
         assert!(
             php.contains("/protection/api.js") && !php.contains("challenges.cloudflare.com"),
@@ -897,7 +1164,8 @@ mod protection_tests {
             // Signup protection: only its parts, nothing named after Turnstile or Cloudflare (Lino: "mit Torwache nur
             // Torwache-Teile"), no Cloudflare site key.
             for turnstile in [false, true] {
-                let w = way(integration, turnstile);
+                let mut w = way(integration, turnstile);
+                w.bot_protection = BotProtection::Torwache;
                 let code = snippet(url, &w, Some("c1-forms"));
                 let text = install_instructions(&w, true);
                 assert!(

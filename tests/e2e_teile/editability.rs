@@ -309,7 +309,7 @@ async fn editability_customer_name_and_settings_through_the_assistant() {
     assert!(!err, "{text}");
     let (err, text, d) = mcp.werkzeug(
         "newsletter_settings_save",
-        json!({"customer": "Praxis Süd", "heading": "Neues aus dem Süden", "accent_color": "#0054a3"}),
+        json!({"customer": "Praxis Süd", "topic": "Neues aus dem Süden", "accent_color": "#0054a3"}),
     );
     assert!(!err && d["changed"] == true, "{text}");
     // Where reports and test mails go changes only after the person's yes.
@@ -322,12 +322,12 @@ async fn editability_customer_name_and_settings_through_the_assistant() {
 
     let (err, text, d) = mcp.werkzeug("newsletter_settings", json!({"customer": "Praxis Süd"}));
     assert!(!err, "{text}");
-    assert_eq!(d["heading"], "Neues aus dem Süden", "{d}");
+    assert_eq!(d["topic"], "Neues aus dem Süden", "{d}");
     assert_eq!(d["accent_color"], "#0054a3", "{d}");
     // What was not named stays.
     assert_eq!(d["feedback_to"], "bericht@example.test", "{d}");
     assert!(d.get("turnstile_secret").is_none(), "{d}");
-    let k = newsletter::mandanten::liste(&app.store).await.unwrap();
+    let k = newsletter::customer::list_all(&app.store).await.unwrap();
     let k = k.iter().find(|m| m.id == id).unwrap();
     assert_eq!(k.name, "Praxis Süd");
 }

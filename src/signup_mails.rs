@@ -8,11 +8,11 @@
 //! "back to default" removes the own version. Earlier published versions stay in `signup_mail_versions`.
 
 use crate::abos::Newsletter;
-use crate::hilfe::html_escape;
-use crate::mail_blocks::{Block, FONT, INK};
+use crate::customer::{Contact, Customer};
+use crate::mail_blocks::{Block, INK};
 use crate::mailer::Mail;
-use crate::mandanten::{Contact, Mandant};
 use crate::store::{Store, StoreError, confirm_ttl};
+use crate::util::html_escape;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
 
@@ -28,6 +28,8 @@ pub enum Kind {
     UnsubscribeLink,
     /// "Schon angemeldet": a confirmed subscriber enters a form again, maybe with a new tag.
     AlreadySubscribed,
+    /// The signup page itself (card E2A85267): blocks above and below the form, which is a block of its own.
+    PageSignup,
     /// Page after signing up: please confirm in the mail.
     PagePending,
     /// Page after the confirmation link.
@@ -40,11 +42,12 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of the page "Mails an Leser".
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Confirm,
         Kind::Welcome,
         Kind::UnsubscribeLink,
         Kind::AlreadySubscribed,
+        Kind::PageSignup,
         Kind::PagePending,
         Kind::PageConfirmed,
         Kind::PageUnsubscribed,
@@ -57,6 +60,7 @@ impl Kind {
             Kind::Welcome => "welcome",
             Kind::UnsubscribeLink => "unsubscribe_link",
             Kind::AlreadySubscribed => "already_subscribed",
+            Kind::PageSignup => "page_signup",
             Kind::PagePending => "page_pending",
             Kind::PageConfirmed => "page_confirmed",
             Kind::PageUnsubscribed => "page_unsubscribed",
@@ -75,6 +79,7 @@ impl Kind {
             Kind::Welcome => "Willkommens-Mail",
             Kind::UnsubscribeLink => "Neuer Abmelde-Link",
             Kind::AlreadySubscribed => "Schon angemeldet",
+            Kind::PageSignup => "Anmeldeseite",
             Kind::PagePending => "Bitte bestätigen",
             Kind::PageConfirmed => "Anmeldung bestätigt",
             Kind::PageUnsubscribed => "Abgemeldet",
@@ -86,7 +91,8 @@ impl Kind {
     pub fn is_page(self) -> bool {
         matches!(
             self,
-            Kind::PagePending
+            Kind::PageSignup
+                | Kind::PagePending
                 | Kind::PageConfirmed
                 | Kind::PageUnsubscribed
                 | Kind::PageLinkExpired
@@ -169,6 +175,7 @@ pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
         Kind::Welcome => vec![CUSTOMER, NEWSLETTER, TOPIC],
         Kind::UnsubscribeLink => vec![CUSTOMER, NEWSLETTER, UNSUBSCRIBE_LINK],
         Kind::AlreadySubscribed => vec![CUSTOMER, NEWSLETTER, TOPIC],
+        Kind::PageSignup => vec![CUSTOMER, NEWSLETTER, TOPIC],
         Kind::PagePending => vec![CUSTOMER, NEWSLETTER, VALID_DAYS],
         Kind::PageConfirmed => vec![CUSTOMER, NEWSLETTER, TOPIC],
         Kind::PageUnsubscribed => vec![CUSTOMER, NEWSLETTER, SIGNUP_LINK],
@@ -187,6 +194,11 @@ pub fn fixed_parts(kind: Kind) -> &'static str {
             "Abmeldelink (Platzhalter Pflicht), Kontaktdaten, Impressum und Datenschutz im Fuß"
         }
         Kind::AlreadySubscribed => "Abmeldelink, Kontaktdaten, Impressum und Datenschutz im Fuß",
+        Kind::PageSignup => {
+            "Anmeldeformular (verschiebbar, nicht löschbar) mit E-Mail-Feld, Einwilligung samt Hinweis zur \
+             Abmeldung und Knopf, Sicherheitsprüfung, Rahmen mit Logo, Absender und Akzentfarbe, Kontaktdaten, \
+             Links zu Impressum und Datenschutz"
+        }
         Kind::PageUnsubscribed => {
             "Rahmen mit Absender und Akzentfarbe, Liste weiterer Newsletter mit „Auch von allen anderen \
              abmelden“, Kontaktdaten, Links zu Impressum und Datenschutz"
@@ -235,6 +247,15 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
         if t.blocks.as_ref().is_none_or(|b| b.is_empty()) {
             return Err(("blocks", "Bitte mindestens einen Baustein einfügen.".into()));
         }
+    }
+    let forms = t.blocks.as_deref().map_or(0, |b| {
+        b.iter().filter(|b| matches!(b, Block::Form { .. })).count()
+    });
+    if kind == Kind::PageSignup && forms != 1 {
+        return Err((
+            "blocks",
+            "Die Anmeldeseite braucht genau ein Anmeldeformular.".into(),
+        ));
     }
     if t.subject.contains(CONFIRM_LINK.code) {
         return Err((
@@ -404,6 +425,20 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
                 text_block("Nicht selbst eingetragen? Dann ignorieren Sie diese E-Mail einfach."),
             ],
         ),
+        Kind::PageSignup => page(
+            "Newsletter",
+            vec![
+                text_block(
+                    "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.",
+                ),
+                Block::Form {
+                    email_label: "Ihre E-Mail-Adresse".into(),
+                    email_placeholder: String::new(),
+                    button_label: "Anmelden".into(),
+                    consent_text: "Ich möchte den Newsletter von {{customer}} per E-Mail erhalten.".into(),
+                },
+            ],
+        ),
         Kind::PagePending => page(
             "Bitte prüfen Sie Ihr Postfach",
             vec![
@@ -460,7 +495,7 @@ fn mail(subject: &str, blocks: Vec<Block>) -> Template {
         text: crate::mail_blocks::render_text(&blocks),
         html: Some(crate::mail_blocks::render_html(
             &blocks,
-            &crate::mail_blocks::Context::new(crate::mandanten::STANDARD_FARBE),
+            &crate::mail_blocks::Context::new(crate::customer::DEFAULT_COLOR),
         )),
         blocks: Some(blocks),
     }
@@ -532,6 +567,53 @@ pub fn render_page(t: &Template, v: &Values, ctx: &crate::mail_blocks::Context) 
     }
 }
 
+/// The signup page as readers get it: heading, the HTML above and below the form and the words of the form.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SignupForm {
+    pub title: String,
+    pub above: String,
+    pub below: String,
+    pub email_label: String,
+    pub email_placeholder: String,
+    pub button: String,
+    pub consent: String,
+    pub consent_hint: &'static str,
+}
+
+impl SignupForm {
+    /// The sentence next to the box, as it is recorded with every consent.
+    pub fn consent_wording(&self) -> String {
+        format!("{} {}", self.consent, self.consent_hint)
+    }
+}
+
+pub fn render_signup(t: &Template, v: &Values, ctx: &crate::mail_blocks::Context) -> SignupForm {
+    let blocks = t.blocks.as_deref().unwrap_or_default();
+    let at = blocks.iter().position(|b| matches!(b, Block::Form { .. }));
+    let (above, rest) = blocks.split_at(at.unwrap_or(blocks.len()));
+    let (email_label, email_placeholder, button_label, consent_text) = match rest.first() {
+        Some(Block::Form {
+            email_label,
+            email_placeholder,
+            button_label,
+            consent_text,
+        }) => (email_label, email_placeholder, button_label, consent_text),
+        // A saved page always has its form (`validate`).
+        _ => return render_signup(&default_template(Kind::PageSignup, false, false), v, ctx),
+    };
+    let html = |b: &[Block]| fill(&crate::mail_blocks::render_page(b, ctx), v, true);
+    SignupForm {
+        title: fill(&t.subject, v, false),
+        above: html(above),
+        below: html(&rest[1..]),
+        email_label: fill(email_label, v, false),
+        email_placeholder: fill(email_placeholder, v, false),
+        button: fill(button_label, v, false),
+        consent: fill(consent_text, v, false),
+        consent_hint: crate::mail_blocks::CONSENT_HINT,
+    }
+}
+
 /// The confirmation mail of a tag entry: fixed, not editable.
 fn tag_template() -> Template {
     Template {
@@ -553,6 +635,8 @@ pub struct Logo {
     pub data: Vec<u8>,
     pub width: u32,
     pub height: u32,
+    /// Shown instead where the reader's program is dark.
+    pub dark: Option<Box<Logo>>,
 }
 
 /// The logo as the reader pages show it: same size rules, loaded from its public path.
@@ -562,6 +646,9 @@ pub struct PageLogo {
     pub alt: String,
     pub width: u32,
     pub height: u32,
+    /// Path of the logo for dark backgrounds, shown in the same box.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dark_src: Option<String>,
 }
 
 /// Room for the logo; wide ones are limited by the width, tall ones by the height.
@@ -678,17 +765,20 @@ pub struct Footer {
     pub privacy: Option<String>,
     pub contact: Contact,
     pub logo: Option<Logo>,
+    /// Font choice of the newsletter.
+    pub font: Option<String>,
     pub headers: Vec<(String, String)>,
 }
 
 impl Footer {
     /// Contact details, imprint and privacy policy of the newsletter.
-    pub fn for_customer(customer: &Mandant) -> Footer {
+    pub fn for_customer(customer: &Customer) -> Footer {
         let legal = crate::mailer::Legal::of(customer);
         Footer {
             imprint: legal.imprint,
             privacy: legal.privacy,
             contact: customer.contact(),
+            font: customer.font.clone(),
             ..Footer::default()
         }
     }
@@ -755,9 +845,10 @@ impl Footer {
         format!(
             "<style>@media (prefers-color-scheme: dark){{.nl-own-footer{{background:#1d242b!important;\
              color:#b6bec8!important}}}}</style><div class=\"nl-own-footer\" style=\"max-width:600px;margin:0 auto;\
-             padding:24px 32px;background:#ffffff;color:#5f6670;font-family:{FONT};font-size:13px;line-height:1.6\">\
+             padding:24px 32px;background:#ffffff;color:#5f6670;font-family:{font};font-size:13px;line-height:1.6\">\
              {}</div>",
-            self.html_lines()
+            self.html_lines(),
+            font = crate::theme::mail_font(self.font.as_deref()),
         )
     }
 }
@@ -817,9 +908,10 @@ fn fill(s: &str, v: &Values, escape: bool) -> String {
 }
 
 /// The blocks of a system mail; every button is followed by its address for programs that show no button.
-fn system_body(blocks: &[Block], v: &Values, accent: &str) -> String {
+fn system_body(blocks: &[Block], v: &Values, accent: &str, font: Option<&str>) -> String {
     use crate::mail_blocks::render_part;
-    let ctx = crate::mail_blocks::Context::new(accent);
+    let mut ctx = crate::mail_blocks::Context::new(accent);
+    ctx.font = font.map(String::from);
     let button = |b: &Block, url: &str| {
         let url = if url.starts_with("{{") {
             url.to_string()
@@ -856,20 +948,34 @@ fn system_body(blocks: &[Block], v: &Values, accent: &str) -> String {
 /// The frame every system mail shares, light and dark: logo flush at the top edge and half its width from the
 /// left, the blocks, then the footer. Text and footer are inset like on the reader pages (48 px, on a phone
 /// 24 px). One font family, no rule lines.
-fn system_frame(body: &str, footer: &Footer, accent: &str) -> String {
+pub(crate) fn system_frame(body: &str, footer: &Footer, accent: &str) -> String {
     let dark = crate::theme::palette(accent).dark;
-    let logo = footer.logo.as_ref().map_or(String::new(), |l| {
+    let img = |l: &Logo, class: &str, style: &str| {
         format!(
-            "<tr><td style=\"padding:0 0 0 {left}px;font-size:0;line-height:0\">\
-             <img class=\"nl-logo\" src=\"cid:media-{}@newsletter\" alt=\"{}\" width=\"{w}\" height=\"{h}\" \
-             style=\"display:block;width:{w}px;height:{h}px;border:0\"></td></tr>",
+            "<img class=\"{class}\" src=\"cid:media-{}@newsletter\" alt=\"{}\" width=\"{w}\" height=\"{h}\" \
+             style=\"{style};width:{w}px;height:{h}px;border:0\">",
             l.token,
             html_escape(&l.alt),
-            left = l.width / 2,
             w = l.width,
             h = l.height,
         )
+    };
+    let logo = footer.logo.as_ref().map_or(String::new(), |l| {
+        // With a logo of its own for dark, a mail program that knows dark mode swaps the two; others keep the first.
+        let images = match &l.dark {
+            Some(d) => format!(
+                "{}{}",
+                img(l, "nl-logo-light", "display:block"),
+                img(d, "nl-logo-dark", "display:none;mso-hide:all")
+            ),
+            None => img(l, "nl-logo", "display:block"),
+        };
+        format!(
+            "<tr><td style=\"padding:0 0 0 {left}px;font-size:0;line-height:0\">{images}</td></tr>",
+            left = l.width / 2,
+        )
     });
+    let font = crate::theme::mail_font(footer.font.as_deref());
     format!(
         "<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
@@ -880,16 +986,16 @@ fn system_frame(body: &str, footer: &Footer, accent: &str) -> String {
          .nl-small{{color:#b6bec8!important}}.nl-text a{{color:{link}!important}}\
          .nl-text .nl-small a,.nl-footer a{{color:inherit!important}}\
          .nl-text td[bgcolor]{{background:{link}!important}}.nl-text td[bgcolor] a{{color:{on}!important}}\
-         .nl-logo{{background:#ffffff}}}}\
+         .nl-logo{{background:#ffffff}}.nl-logo-light{{display:none!important}}.nl-logo-dark{{display:block!important}}}}\
          @media (max-width:480px){{.nl-text,.nl-footer{{padding-left:24px!important;padding-right:24px!important}}}}</style>\n</head>\n\
          <body class=\"nl-page\" style=\"margin:0;padding:0;background:#f4f4f5\">\n\
          <table class=\"nl-page\" role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          style=\"background:#f4f4f5\"><tr><td align=\"center\" style=\"padding:24px 12px\">\n\
          <table class=\"nl-card\" role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          style=\"width:100%;max-width:600px;background:#ffffff;border-radius:8px\">{logo}\
-         <tr><td class=\"nl-text\" style=\"padding:32px 48px 8px;font-family:{FONT};font-size:16px;line-height:1.6;\
+         <tr><td class=\"nl-text\" style=\"padding:32px 48px 8px;font-family:{font};font-size:16px;line-height:1.6;\
          color:{INK};text-align:left\">\n{body}</td></tr>\
-         <tr><td class=\"nl-small nl-footer\" style=\"padding:8px 48px 20px;font-family:{FONT};font-size:13px;\
+         <tr><td class=\"nl-small nl-footer\" style=\"padding:8px 48px 20px;font-family:{font};font-size:13px;\
          line-height:1.6;color:#5f6670;text-align:left\">{foot}</td></tr></table>\n\
          </td></tr></table>\n</body>\n</html>\n",
         link = dark[0],
@@ -907,12 +1013,23 @@ pub fn render(t: &Template, v: &Values, footer: &Footer, accent: &str, to: &str)
     let mut inline = vec![];
     let html = match (&t.blocks, &t.html) {
         (Some(blocks), _) => {
-            let body = fill(&system_body(blocks, &v, accent), &v, true);
-            inline.extend(footer.logo.iter().map(|l| crate::mailer::InlineImage {
-                cid: format!("media-{}@newsletter", l.token),
-                mime: l.mime.clone(),
-                data: l.data.clone(),
-            }));
+            let body = fill(
+                &system_body(blocks, &v, accent, footer.font.as_deref()),
+                &v,
+                true,
+            );
+            let dark = footer.logo.iter().filter_map(|l| l.dark.as_deref());
+            inline.extend(
+                footer
+                    .logo
+                    .iter()
+                    .chain(dark)
+                    .map(|l| crate::mailer::InlineImage {
+                        cid: format!("media-{}@newsletter", l.token),
+                        mime: l.mime.clone(),
+                        data: l.data.clone(),
+                    }),
+            );
             Some(system_frame(&body, footer, accent))
         }
         (None, Some(h)) => {
@@ -1054,9 +1171,17 @@ fn ms(t: DateTime<Utc>) -> NaiveDateTime {
 
 impl Store {
     /// The newsletter's logo for its reader pages, if one is chosen.
-    pub async fn newsletter_page_logo(&self, customer: &Mandant) -> Option<PageLogo> {
+    pub async fn newsletter_page_logo(&self, customer: &Customer) -> Option<PageLogo> {
         let medium = self.medium(customer.logo_media_id?).await.ok()?;
         let (width, height) = logo_size(medium.width, medium.height);
+        let dark_src = match customer.logo_dark_media_id {
+            Some(id) => self
+                .medium(id)
+                .await
+                .ok()
+                .map(|m| crate::media::path(&m.token, &m.filename)),
+            None => None,
+        };
         Some(PageLogo {
             src: crate::media::path(&medium.token, &medium.filename),
             alt: match medium.alt_text.trim() {
@@ -1065,12 +1190,21 @@ impl Store {
             },
             width,
             height,
+            dark_src,
         })
     }
 
     /// The newsletter's logo with its bytes, if one is chosen. A mail without it rather than none.
-    pub async fn newsletter_logo(&self, customer: &Mandant) -> Option<Logo> {
-        let medium = self.medium(customer.logo_media_id?).await.ok()?;
+    pub async fn newsletter_logo(&self, customer: &Customer) -> Option<Logo> {
+        let mut logo = self.logo_of(customer, customer.logo_media_id?).await?;
+        if let Some(id) = customer.logo_dark_media_id {
+            logo.dark = self.logo_of(customer, id).await.map(Box::new);
+        }
+        Some(logo)
+    }
+
+    async fn logo_of(&self, customer: &Customer, id: u64) -> Option<Logo> {
+        let medium = self.medium(id).await.ok()?;
         match self.public_medium(&medium.token).await {
             Ok(Some((mime, data))) => {
                 let (width, height) = logo_size(medium.width, medium.height);
@@ -1085,6 +1219,7 @@ impl Store {
                     data,
                     width,
                     height,
+                    dark: None,
                 })
             }
             Ok(None) => None,
@@ -1413,7 +1548,7 @@ async fn insert_version(
 /// The confirmation mail of a newsletter subscription.
 pub async fn newsletter_confirm(
     store: &Store,
-    customer: &Mandant,
+    customer: &Customer,
     n: &Newsletter,
     sender: &str,
     to: &str,
@@ -1436,10 +1571,10 @@ pub async fn newsletter_confirm(
         logo: store.newsletter_logo(customer).await,
         ..confirm_footer(customer, sender, None)
     };
-    render(&t, &values, &footer, customer.farbe(), to)
+    render(&t, &values, &footer, customer.color(), to)
 }
 
-fn confirm_footer(customer: &Mandant, sender: &str, tag: Option<&str>) -> Footer {
+fn confirm_footer(customer: &Customer, sender: &str, tag: Option<&str>) -> Footer {
     let sender = sender_name(sender, &customer.contact());
     let at = if generic_sender(&sender) {
         String::new()
@@ -1463,7 +1598,7 @@ fn confirm_footer(customer: &Mandant, sender: &str, tag: Option<&str>) -> Footer
 /// The welcome mail after a confirmation; `None` when it is switched off for this newsletter.
 pub async fn newsletter_welcome(
     store: &Store,
-    customer: &Mandant,
+    customer: &Customer,
     n: &Newsletter,
     sender: &str,
     topic: &str,
@@ -1495,13 +1630,13 @@ pub async fn newsletter_welcome(
         &t,
         &values,
         &footer,
-        customer.farbe(),
+        customer.color(),
         &contact.email,
     ))
 }
 
 fn welcome_footer(
-    customer: &Mandant,
+    customer: &Customer,
     sender: &str,
     list: Option<&str>,
     link: String,
@@ -1533,7 +1668,7 @@ fn welcome_footer(
 /// brought a new one.
 pub async fn already_subscribed(
     store: &Store,
-    customer: &Mandant,
+    customer: &Customer,
     n: &Newsletter,
     sender: &str,
     tag: Option<&str>,
@@ -1561,12 +1696,12 @@ pub async fn already_subscribed(
         logo: store.newsletter_logo(customer).await,
         ..welcome_footer(customer, sender, n.liste(), link, headers)
     };
-    render(&t, &values, &footer, customer.farbe(), &contact.email)
+    render(&t, &values, &footer, customer.color(), &contact.email)
 }
 
 /// The confirmation mail of an entry for a tag, always the standard text; `links` are (confirm, "Austragen").
 pub fn tag_confirm(
-    customer: &Mandant,
+    customer: &Customer,
     tag: &crate::tags::Tag,
     sender: &str,
     to: &str,
@@ -1584,10 +1719,10 @@ pub fn tag_confirm(
         link: Some(("Austragen".into(), leave)),
         ..confirm_footer(customer, sender, Some(&tag.name))
     };
-    render(&t, &values, &footer, customer.farbe(), to)
+    render(&t, &values, &footer, customer.color(), to)
 }
 
-fn unsubscribe_link_footer(customer: &Mandant, sender: &str) -> Footer {
+fn unsubscribe_link_footer(customer: &Customer, sender: &str) -> Footer {
     let sender = sender_name(sender, &customer.contact());
     let at = if generic_sender(&sender) {
         String::new()
@@ -1607,7 +1742,7 @@ fn unsubscribe_link_footer(customer: &Mandant, sender: &str) -> Footer {
 /// the customer's first newsletter applies.
 pub async fn unsubscribe_link_mail(
     store: &Store,
-    customer: &Mandant,
+    customer: &Customer,
     n: &Newsletter,
     sender: &str,
     contact: &crate::store::Contact,
@@ -1653,20 +1788,20 @@ pub async fn unsubscribe_link_mail(
         headers,
         ..unsubscribe_link_footer(customer, sender)
     };
-    render(&t, &values, &footer, customer.farbe(), &contact.email)
+    render(&t, &values, &footer, customer.color(), &contact.email)
 }
 
 /// What a reader page needs besides its text: the newsletter (`None`: the customer's first one) and the values.
 pub struct PageInput<'a> {
-    pub customer: &'a Mandant,
+    pub customer: &'a Customer,
     pub newsletter: Option<&'a Newsletter>,
     pub sender: &'a str,
-    /// Address of the customer's pages (`Mandant::basis`), for the link back to the signup page.
-    pub base: &'a str,
+    /// The newsletter's signup page (`Mandant::signup_url`), for the link back to it.
+    pub signup_url: &'a str,
 }
 
-/// A confirmation page as readers get it now: the newsletter's own published version, otherwise the default.
-pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
+/// The newsletter's own published version of a page, otherwise the default, with its placeholder values.
+async fn live_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> (Template, Values) {
     let first;
     let n = match p.newsletter {
         Some(n) => Some(n),
@@ -1680,7 +1815,7 @@ pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
         }
     };
     let several = n.is_some_and(|n| n.liste().is_some());
-    let topic = n.map_or_else(|| p.customer.texte().topic, |n| n.texte(p.customer).topic);
+    let topic = n.map_or_else(|| p.customer.texts().topic, |n| n.texte(p.customer).topic);
     let default = || default_template(kind, several, !topic.trim().is_empty());
     let t = match n {
         Some(n) => store
@@ -1689,8 +1824,36 @@ pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
             .unwrap_or_else(default),
         None => default(),
     };
+    let values = Values {
+        // On the signup page the contact name stands in for a sender that only says "Newsletter".
+        customer: match kind {
+            Kind::PageSignup => sender_name(p.sender, &p.customer.contact()),
+            _ => p.sender.into(),
+        },
+        newsletter: n.map(newsletter_name).unwrap_or_default(),
+        topic: topic.clone(),
+        signup_link: p.signup_url.to_string(),
+        ..Values::default()
+    };
+    (t, values)
+}
+
+/// Colour and images of a page. Images load from the address the page is on.
+pub(crate) async fn page_context(
+    store: &Store,
+    t: &Template,
+    accent: &str,
+) -> crate::mail_blocks::Context {
+    store
+        .mail_context(t.blocks.as_deref().unwrap_or_default(), "")
+        .await
+        .unwrap_or_else(|_| crate::mail_blocks::Context::new(accent))
+}
+
+/// A confirmation page as readers get it now.
+pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
+    let (mut t, values) = live_page(store, kind, p).await;
     // No signup page, no way back to it: blocks that link there are left out.
-    let mut t = t;
     if !p.customer.signup_page
         && let Some(blocks) = t.blocks.as_mut()
     {
@@ -1698,18 +1861,15 @@ pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
             !serde_json::to_string(b).is_ok_and(|json| json.contains(SIGNUP_LINK.code))
         });
     }
-    let values = Values {
-        customer: p.sender.into(),
-        newsletter: n.map(newsletter_name).unwrap_or_default(),
-        topic: topic.clone(),
-        signup_link: format!("{}/subscribe", p.base.trim_end_matches('/')),
-        ..Values::default()
-    };
-    render_page(
-        &t,
-        &values,
-        &crate::mail_blocks::Context::new(p.customer.farbe()),
-    )
+    let ctx = page_context(store, &t, p.customer.color()).await;
+    render_page(&t, &values, &ctx)
+}
+
+/// The signup page as readers get it now.
+pub async fn signup_page(store: &Store, p: &PageInput<'_>) -> SignupForm {
+    let (t, values) = live_page(store, Kind::PageSignup, p).await;
+    let ctx = page_context(store, &t, p.customer.color()).await;
+    render_signup(&t, &values, &ctx)
 }
 
 /// The page after signing up for several newsletters at once (fixed text).
@@ -1721,7 +1881,7 @@ pub fn reader_page_several(p: &PageInput<'_>) -> Page {
     render_page(
         &pending_several(),
         &values,
-        &crate::mail_blocks::Context::new(p.customer.farbe()),
+        &crate::mail_blocks::Context::new(p.customer.color()),
     )
 }
 
@@ -1760,7 +1920,7 @@ pub async fn test_page_css() -> impl axum::response::IntoResponse {
 
 /// Values and footer for the preview and the test mail: real names, links to the page "Das war eine Test-Mail".
 pub fn sample(
-    customer: &Mandant,
+    customer: &Customer,
     kind: Kind,
     sender: &str,
     newsletter: &Newsletter,
@@ -1994,13 +2154,13 @@ mod tests {
 
     #[test]
     fn a_generic_sender_never_reads_newsletter_von_newsletter() {
-        let customer = Mandant {
+        let customer = Customer {
             contact_name: Some("Beispielpraxis".into()),
-            ..Mandant::default()
+            ..Customer::default()
         };
         for (customer, expected) in [
             (customer, "Newsletter von der Beispielpraxis"),
-            (Mandant::default(), "unseren Newsletter abonniert"),
+            (Customer::default(), "unseren Newsletter abonniert"),
         ] {
             let footer = welcome_footer(&customer, "Newsletter", None, "u".into(), vec![]);
             let m = render(
@@ -2064,6 +2224,7 @@ mod tests {
         assert_eq!(
             pages,
             vec![
+                Kind::PageSignup,
                 Kind::PagePending,
                 Kind::PageConfirmed,
                 Kind::PageUnsubscribed,

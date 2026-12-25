@@ -2,7 +2,9 @@
 
 Nur Betriebsdateien, erzeugt aus `main` (`.github/workflows/deploy-branch.yml`). Nicht hier entwickeln.
 Alle Skripte haben eine Terminal-Oberfläche (`whiptail`, sonst Zeilenmodus) und laufen ohne Terminal mit Optionen
-(`--help`, `--yes`, `--no-tui`). Ausführlich: `docs/deploy-anleitung.md`; Werte, Secrets, Sicherung: `docs/BETRIEB.md`.
+(`--help`, `--yes`, `--no-tui`).
+
+**Update:** `deploy/swarm/update.sh` bzw. `deploy/compose/update.sh`. git pull ist nicht nötig, update.sh holt alles selbst. Ausführlich: `docs/deploy-anleitung.md`; Werte, Secrets, Sicherung: `docs/BETRIEB.md`.
 
 ## Mit Docker Compose (alles in einem: App, Datenbank, Test-Mailserver)
 
@@ -37,8 +39,7 @@ schicken. Bis dahin gehen keine Mails hinaus.
 ## Danach
 
 - Einstellungen: `deploy/<swarm|compose>/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, dann `update.sh --redeploy`.
-- Neue Skripte und Vorlage holen: `scripts/pull-deploy.sh` (nur der Branch `deploy`, ohne Geschichte; kein `git pull`).
-- Update: `update.sh` zeigt „Was ist neu“, fragt einmal nach, sichert und rollt aus (`--dry-run` zeigt nur). Rückweg: `update.sh --rollback`.
+- Update: `update.sh` holt zuerst selbst die neuen Skripte und Vorlagen (`--no-fetch` überspringt das), zeigt „Was ist neu“, fragt einmal nach, sichert und rollt aus (`--dry-run` zeigt nur). Rückweg: `update.sh --rollback`.
 - Zustand und Version: `healthcheck.sh`. Weitere Zugänge: `admin.sh anlegen --email … --name …`.
 - Sicherung: `scripts/backup-db.sh` (Compose: `deploy/compose/backup.sh`), nach `backups/`, `--keep N`; zurück mit
   `scripts/restore-db.sh <Ordner>` (Compose: `deploy/compose/restore.sh <Ordner>`), nach Bestätigung.
@@ -47,5 +48,5 @@ Bash 4.4 oder neuer; für die Oberfläche `whiptail` (`apt install whiptail`). D
 `deploy/swarm/config-registry.tsv` und `config-help.tsv` gehören zu `settings.sh`.
 
 Änderungen auf dem Server (z. B. Stack-Anpassung): auf einen Branch `server/<host>-<datum>` committen, pushen und
-als Pull Request gegen `main` öffnen. Erst nach dem Merge kommen sie über diesen Branch zurück; `update.sh` verweigert
-das Update, solange der Checkout lokale Änderungen hat.
+als Pull Request gegen `main` öffnen. `update.sh` behält lokale Änderungen, solange sie dem neuen Stand nicht
+widersprechen, und nennt sie bei jedem Lauf; bei einem Widerspruch hält es vor jeder Änderung an.

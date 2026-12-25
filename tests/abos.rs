@@ -17,8 +17,8 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::installation::Installation;
 use newsletter::mailer::Mail;
+use newsletter::permissions::Scope;
 use newsletter::proxy::TrustedProxies;
-use newsletter::rechte::Umfang;
 use newsletter::store::Store;
 use newsletter::versand;
 use newsletter::web::{Options, router};
@@ -46,6 +46,31 @@ async fn sql(st: &Store, q: &str) {
         .unwrap_or_else(|e| panic!("{e}: {q}"));
 }
 
+/// Publishes a signup page with this heading for the newsletter.
+async fn publish_signup_page(st: &Store, newsletter_key: &str, title: &str) {
+    use newsletter::signup_mails::{Kind, default_template};
+    let st = st.fuer(1);
+    let id = st
+        .newsletter_liste()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|n| n.kennung == newsletter_key)
+        .unwrap()
+        .id;
+    let mut page = default_template(Kind::PageSignup, true, false);
+    page.subject = title.into();
+    st.signup_mail_save(id, Kind::PageSignup, &page, "test", Utc::now())
+        .await
+        .unwrap();
+    st.signup_mail_tested(id, Kind::PageSignup, Utc::now())
+        .await
+        .unwrap();
+    st.signup_mail_publish(id, Kind::PageSignup, "test", Utc::now())
+        .await
+        .unwrap();
+}
+
 /// Drei Newsletter beim ersten Kunden: „praxis“ (Standard), „rezepte“ und das nicht öffentliche „intern“.
 /// Angelegt wird direkt in der Datenbank; die Verwaltung dafür kommt mit Stufe D.
 async fn env() -> Env {
@@ -60,14 +85,15 @@ async fn env() -> Env {
          INSERT INTO newsletters (mandant_id, kennung, name, oeffentlich) VALUES (1, 'intern', 'Nur Team', 0)",
     )
     .await;
+    publish_signup_page(&st, "rezepte", "Rezepte aus der Küche").await;
     let (url, _) = turnstile_attrappe().await;
-    newsletter::mandanten::angaben_setzen(
+    newsletter::customer::save_settings(
         &st,
-        &newsletter::mandanten::Angaben {
+        &newsletter::customer::CustomerSettings {
             website_schluessel: Some(WEBSITE_KEY.into()),
             ..Default::default()
         },
-        &newsletter::schluessel::test_schluessel(),
+        &newsletter::encryption::test_key(),
         None,
         Utc::now(),
     )
@@ -75,7 +101,7 @@ async fn env() -> Env {
     .unwrap();
     // The customer-wide Turnstile secret of the earlier setup is not editable any more; set it straight in the table.
     sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = 1")
-        .bind(newsletter::schluessel::test_schluessel().verschluesseln("turnstile-geheim"))
+        .bind(newsletter::encryption::test_key().encrypt("turnstile-geheim"))
         .execute(st.pool())
         .await
         .unwrap();
@@ -232,12 +258,11 @@ async fn auswahlseite_und_einzelseite_zeigen_nur_oeffentliche_newsletter() {
     assert_eq!(v["liste"][1]["beschreibung"], "Monatliche Ernährungstipps");
     assert_eq!(v["newsletter"], Value::Null);
 
-    // Die Seite eines Newsletters hat dessen Texte, leere Felder die des Kunden.
+    // Each newsletter has its own signup page.
     let v = e.get_json("/api/settings?newsletter=rezepte").await;
     assert_eq!(v["newsletter"], "rezepte");
-    assert_eq!(v["ueberschrift"], "Rezepte aus der Küche");
-    assert_eq!(v["einleitung"], "Jeden Monat ein Rezept.");
-    assert_eq!(v["knopf"], "Anmelden");
+    assert_eq!(v["signup"]["title"], "Rezepte aus der Küche");
+    assert_eq!(v["signup"]["button"], "Anmelden");
 
     for unbekannt in ["intern", "gibtsnicht"] {
         let (s, _) = e
@@ -252,7 +277,7 @@ async fn auswahlseite_und_einzelseite_zeigen_nur_oeffentliche_newsletter() {
     assert!(b.contains("<div id=\"app\">"), "{b}");
 
     // Weitere Kunden unter /c/<kennung>/.
-    let k = newsletter::mandanten::anlegen(&e.st, "Zweiter Kunde", None, e.now())
+    let k = newsletter::customer::create(&e.st, "Zweiter Kunde", None, e.now())
         .await
         .unwrap();
     let kennung: String = sqlx::query_scalar("SELECT kennung FROM mandanten WHERE id = ?")
@@ -547,7 +572,7 @@ async fn website_weg_mit_und_ohne_newsletter() {
         }
         let body = v.to_string();
         let zeit = e.now().timestamp();
-        let sig = newsletter::website::signatur(WEBSITE_KEY, zeit, body.as_bytes());
+        let sig = newsletter::website::signature(WEBSITE_KEY, zeit, body.as_bytes());
         e.req(
             "POST",
             "/api/website/anmelden",
@@ -593,13 +618,13 @@ async fn ein_newsletter_bleibt_wie_bisher_auch_nach_geaenderten_kundentexten() {
     sql(&e.st, "DELETE FROM newsletters WHERE kennung <> 'praxis'").await;
     sql(
         &e.st,
-        "UPDATE newsletters SET ueberschrift = 'Alte Kopie' WHERE kennung = 'praxis';
-         UPDATE mandanten SET ueberschrift = 'Neues aus der Beispielpraxis' WHERE id = 1",
+        "UPDATE newsletters SET thema = 'Alte Kopie' WHERE kennung = 'praxis';
+         UPDATE mandanten SET thema = 'Neues aus der Beispielpraxis' WHERE id = 1",
     )
     .await;
     for uri in ["/api/settings", "/api/settings?newsletter=praxis"] {
         let v = e.get_json(uri).await;
-        assert_eq!(v["ueberschrift"], "Neues aus der Beispielpraxis", "{uri}");
+        assert_eq!(v["thema"], "Neues aus der Beispielpraxis", "{uri}");
     }
     let (s, b) = e
         .post(
@@ -695,6 +720,7 @@ async fn without_confirmation_mail_each_chosen_newsletter_counts_at_once() {
                 domain: false,
                 forms: false,
                 form_hosts: vec![],
+                ..Default::default()
             },
             (None, "web"),
             e.now(),
@@ -836,7 +862,7 @@ async fn unsubscribing_without_subscription_clears_every_request_field() {
             .await
             .unwrap()
             .id;
-    e.st.abmelden_im_umfang(admin, &Umfang::Alle, e.now())
+    e.st.abmelden_im_umfang(admin, &Scope::All, e.now())
         .await
         .unwrap();
 
@@ -864,7 +890,7 @@ async fn website_signups_follow_the_forms_protection() {
         let body = json!({"email": email, "einwilligung": true, "leser_ip": "198.51.100.7", "turnstile": answer})
             .to_string();
         let zeit = e.now().timestamp();
-        let sig = newsletter::website::signatur(WEBSITE_KEY, zeit, body.as_bytes());
+        let sig = newsletter::website::signature(WEBSITE_KEY, zeit, body.as_bytes());
         e.req(
             "POST",
             "/api/website/anmelden",
@@ -886,6 +912,7 @@ async fn website_signups_follow_the_forms_protection() {
         domain: false,
         forms,
         form_hosts: vec!["www.example.test".into()],
+        ..Default::default()
     };
     module
         .save(1, switches(true), (None, "web"), e.now())

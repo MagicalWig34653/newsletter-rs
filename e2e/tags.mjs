@@ -111,7 +111,7 @@ const FORM_HINTS = {
   'forms-published-without-test': 'Hier prüfen: Nach dem Freischalten ohne Test steht „Für alle frei“ am Formular.',
   'forms-ready-to-publish': 'Hier prüfen: Nach bestandenem Test lässt sich das Formular für alle freischalten.',
   'forms-published': 'Hier prüfen: Die Liste zeigt „Für alle frei“ am Formular.',
-  'forms-recipient-tag': 'Hier prüfen: Die Vormerkung zeigt Tag, Zustand und Wortlaut, ohne interne Kennung; woher die Adresse kam, steht nur im Verlauf.',
+  'forms-recipient-tag': 'Hier prüfen: Die Eintragung zum Tag zeigt Tag, Zustand und Wortlaut, ohne interne Kennung; woher die Adresse kam, steht nur im Verlauf.',
   'forms-read-only': 'Hier prüfen: Ohne Recht zum Ändern gibt es keine Knöpfe zum Anlegen oder Ändern.',
 };
 async function hint(p, name) {
@@ -130,7 +130,7 @@ async function hint(p, name) {
   }
   if (name === 'forms-recipient-tag') {
     await p.evaluate(() => {
-      const h = [...document.querySelectorAll('h2,h3')].find((e) => e.textContent.trim() === 'Vormerkungen');
+      const h = [...document.querySelectorAll('h2,h3')].find((e) => e.textContent.trim() === 'Eintragungen zu Tags');
       const card = h?.closest('section,div[class*="rounded"]');
       if (card) { card.style.outline = '3px solid #e11d48'; card.style.outlineOffset = '4px'; }
     });
@@ -280,15 +280,11 @@ await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 const zeile = (name) => p.getByRole('row', { name: new RegExp(name) });
 assert.match(await zeile('Kartenverkauf').innerText(), /Noch niemand/);
 
-// ---------------------------------------------------------------- Bearbeiten: Kennung zum Kopieren, Mail-Text
+// ---------------------------------------------------------------- Bearbeiten: nur der Name
 await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
 await zeile('Kartenverkauf').getByRole('button', { name: /bearbeiten/i }).click();
-const fuerWebsite = dialog(p).getByLabel('Für die Website');
-assert.equal(await fuerWebsite.inputValue(), 'kartenverkauf');
-assert.equal(await fuerWebsite.getAttribute('readonly'), '');
-await dialog(p).getByRole('button', { name: 'Kopieren' }).click();
-await dialog(p).getByRole('button', { name: 'Kopiert' }).waitFor();
-assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'kartenverkauf');
+// The website signs up through a form, so the tag has nothing to copy into a website.
+assert.equal(await dialog(p).getByLabel('Für die Website').count(), 0);
 assert.doesNotMatch(await dialog(p).innerText(), /Token|Slug|Kennung/);
 await bilder(p, 'tag-bearbeiten');
 // Tags have no own mail texts (Lino 20.12.): no subject or text field in the tag window.
@@ -345,8 +341,8 @@ await filter.waitFor({state:'hidden'});
 // ---------------------------------------------------------------- Empfänger einzeln
 await p.getByRole('link', { name: LESER }).first().click();
 await h1(p, LESER);
-const tags = p.getByRole('region', { name: 'Tags' });
-const vormerkungen = p.getByRole('region', { name: 'Vormerkungen' });
+const tags = p.getByRole('region', { name: 'Tags', exact: true });
+const vormerkungen = p.getByRole('region', { name: 'Eintragungen zu Tags' });
 await tags.getByText('Kartenverkauf', { exact: true }).waitFor();
 await vormerkungen.getByText(/bestätigt am/).waitFor();
 await vormerkungen.getByText(/Stand Dezember 2026/).waitFor();
@@ -490,43 +486,18 @@ async function ausschnitt(seite, ziel, name) {
   await seite.setViewportSize(RECHNER);
 }
 
-// Je Tag: Vorgabe an, mit der Tastatur aus, bleibt nach dem Neuladen.
+// A tag has no confirmation switch of its own (card 0192E472): the dialog only names the tag.
 const schalter = (ort) => ort.getByRole('switch', { name: 'Bestätigungs-Mail' });
 await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
-assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'true');
-await ausschnitt(p, dialog(p), 'mail-tag-an');
-await schalter(dialog(p)).focus();
-await p.keyboard.press('Space');
-assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'false');
-await dialog(p).getByText(/Es geht keine Mail raus, also auch kein Link zum Austragen/).waitFor();
-assert.equal(await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').count(), 0);
-assert.match(await schalter(dialog(p)).getAttribute('aria-describedby'), /tag-mail-hinweis/);
-await ausschnitt(p, dialog(p), 'mail-tag-aus');
-await dialog(p).getByRole('button', { name: 'Speichern' }).click();
-await dialog(p).waitFor({ state: 'hidden' });
-await p.reload();
-await zeile('Adventsmarkt').getByText('ohne Bestätigungs-Mail').waitFor();
-assert.equal(await zeile('Kartenverkauf').getByText('ohne Bestätigungs-Mail').count(), 0);
-await ausschnitt(p, p.locator('main'), 'mail-tag-liste');
-await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
-assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'false');
+assert.equal(await schalter(dialog(p)).count(), 0, 'the tag still offers a confirmation switch');
+await ausschnitt(p, dialog(p), 'tag-without-mail-switch');
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
-
-// Ohne Mail: sofort eingetragen, in der Ansicht der Person als solches benannt.
-const sofort = `tags-sofort-${lauf}@example.test`;
-await vormerken('adventsmarkt', sofort, '198.51.100.8');
-await zeile('Adventsmarkt').getByText('Noch niemand', { exact: true }).waitFor();
-await p.reload();
-await zeile('Adventsmarkt').getByRole('link', { name: '1 Person' }).click();
-await p.getByRole('link', { name: sofort }).first().click();
-await h1(p, sofort);
-await vormerkungen.getByText('ohne Bestätigungs-Mail eingetragen', { exact: false }).waitFor();
-await ausschnitt(p, vormerkungen, 'mail-nachweis-tag');
 
 // Anmeldeformular: Einstellungen, Vorgabe an, mit der Tastatur aus.
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
-const form = p.getByRole('region', { name: 'Anmeldeseite ändern' });
+await p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: /^Anmeldung/ }).click();
+const form = p.getByRole('region', { name: 'Anmeldung', exact: true });
 assert.equal(await schalter(form).getAttribute('aria-checked'), 'true');
 await ausschnitt(p, form, 'mail-newsletter-an');
 await schalter(form).focus();
@@ -553,11 +524,11 @@ assert.equal((await refused).status(), 503);
 await h1(unprotected, 'Das hat leider nicht geklappt');
 await unprotected.close();
 
-const protection = p.getByRole('region', { name: 'Schutz vor automatischen Anmeldungen' });
-await protection.getByRole('switch', { name: 'Schutz einschalten' }).click();
-await protection.getByRole('switch', { name: 'Formulare auf Ihrer Website' }).click();
-await protection.getByRole('button', { name: 'Schutz speichern' }).click();
-await protection.getByText('Gespeichert. Der Schutz gilt ab sofort').waitFor();
+await nav(p, 'Schutz vor Bots');
+await p.getByRole('tab', { name: 'Formulare und Seiten' }).click();
+await p.getByRole('switch', { name: 'Anmeldeseite unter der Systemadresse' }).click();
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByText('Gespeichert. Gilt ab sofort').waitFor();
 const gast = await neueSeite();
 await gast.goto(`${BASE}/subscribe`);
 const direkt = `tags-direkt-${lauf}@example.test`;
@@ -625,7 +596,23 @@ await bilder(p, 'forms-tag-mail-on');
 await mailSwitch.focus();
 await p.keyboard.press('Space');
 assert.equal(await mailSwitch.getAttribute('aria-checked'), 'false');
+// Without the mail "Kein Bot-Schutz" is not selectable, so the dialog moves to Torwache by itself.
+assert.equal(await editor.getByRole('radio', { name: /^Kein Bot-Schutz/ }).isChecked(), false);
+assert.equal(await editor.getByRole('radio', { name: /^Torwache/ }).isChecked(), true);
 await bilder(p, 'forms-php-setup');
+// Torwache needs the website address first.
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByRole('alert').filter({ hasText: /fehlt die Adresse Ihrer Website/ }).first().waitFor();
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+await p.goto(`${BASE}/admin/bot-protection`);
+await p.getByRole('tab', { name: 'Formulare und Seiten' }).click();
+await p.getByLabel('Adressen Ihrer Website').fill('127.0.0.1');
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByText('Gespeichert. Gilt ab sofort').waitFor();
+await p.goto(`${BASE}/admin/forms`);
+await fillForm(phpName, 'php');
+await mailSwitch.click();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText(`Code für „${phpName}“`).waitFor();
 await editor.getByText(/öffentlichen Webordner.*signup\.php/).waitFor();
@@ -644,12 +631,12 @@ await editor.waitFor({ state: 'hidden' });
 await formRow(phpName).getByText(/ohne Bestätigungs-Mail/).waitFor();
 
 await fillForm(domainName, 'domain');
-const turnstileSwitch = editor.getByRole('switch', { name: /Sicherheitsprüfung/ });
-await turnstileSwitch.click();
+const protectionChoice = (name) => editor.getByRole('group', { name: 'Schutz vor Bots' }).getByRole('radio', { name });
+await protectionChoice(/^Cloudflare Turnstile/).check();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Für die Sicherheitsprüfung fehlt der Site Key von Cloudflare Turnstile.').waitFor();
 await bilder(p, 'forms-turnstile-error');
-await turnstileSwitch.click();
+await protectionChoice(/^(Ohne|Kein)/).check();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText(`Code für „${domainName}“`).waitFor();
 await editor.getByText(/innerhalb von <body>/).waitFor();
@@ -878,7 +865,7 @@ for (const name of [livePlain, skipTest]) {
 // Several forms with Turnstile on one page (card 2C527233): api.js comes once, and nothing runs before someone uses a form.
 const secured = 'Mit Sicherheitsprüfung';
 await fillForm(secured, 'domain', { immediate: true });
-await editor.getByRole('switch', { name: /Sicherheitsprüfung/ }).click();
+await protectionChoice(/^Cloudflare Turnstile/).check();
 await editor.getByLabel('Site Key', { exact: true }).fill('0x4AAAA-e2e');
 await editor.getByLabel('Secret Key', { exact: true }).fill('e2e-secret-key');
 await bilder(p, 'forms-turnstile-keys');
@@ -948,8 +935,7 @@ await editor.waitFor({ state: 'hidden' });
 }
 // Card 58A2A8A5: saved with Site Key and Secret Key, later switched off: the code says nothing about Turnstile any more.
 await formRow(secured).getByRole('button', { name: `„${secured}“ bearbeiten` }).click();
-await editor.getByRole('switch', { name: /Sicherheitsprüfung/ }).click();
-await editor.getByText('Cloudflare Turnstile ist für dieses Formular ausgeschaltet.').waitFor();
+await protectionChoice(/^(Ohne|Kein)/).check();
 await editor.getByRole('button', { name: 'Speichern' }).click();
 await editor.waitFor({ state: 'hidden' });
 await formRow(secured).getByRole('button', { name: `Code für „${secured}“ anzeigen` }).click();
@@ -1006,6 +992,8 @@ await editor.getByRole('button', { name: 'Löschen' }).click();
 await editor.waitFor({ state: 'hidden' });
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
+await p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: /^Anmeldung/ }).click();
+await p.getByRole('button', { name: 'Adresse in E-Mails ändern' }).click();
 const addressCard = p.getByRole('region', { name: 'Adresse in E-Mails' });
 await addressCard.getByRole('radio', { name: /^Eigene Domain \(DNS\)/ }).check();
 await addressCard.getByLabel('Eigene Domain', { exact: true }).fill('192.0.2.1');

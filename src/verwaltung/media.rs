@@ -52,6 +52,7 @@ fn refusal(r: Refusal) -> Response {
                 "used_in": uses.used_in,
                 "hidden": uses.hidden,
                 "logo": uses.logo,
+                "symbol": uses.symbol,
             }),
         ),
         Refusal::Locked => fehler(StatusCode::FORBIDDEN, crate::media::LOCKED_MESSAGE),
@@ -62,9 +63,9 @@ fn refusal(r: Refusal) -> Response {
 /// The customer's store and address, for the links of its media.
 async fn customer(a: &App, s: &Sitzung) -> Result<(Store, String, bool), Response> {
     let st = a.o.store.fuer(s.mandant);
-    let c = st.kunde().await.map_err(|e| failure("customer", e))?;
+    let c = st.customer().await.map_err(|e| failure("customer", e))?;
     let own = c.link_url.is_some();
-    Ok((st, c.basis(&a.o.public_url), own))
+    Ok((st, c.base_url(&a.o.public_url), own))
 }
 
 fn one(a: &App, basis: &str, m: &Medium) -> Value {
@@ -99,7 +100,7 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
             .collect::<Vec<_>>(),
         "used_bytes": used_bytes,
         "own_address": own_address,
-        "can_edit": s.zugriff.hat("versand.bearbeiten"),
+        "can_edit": s.zugriff.has("versand.bearbeiten"),
     }))
 }
 
@@ -108,18 +109,19 @@ async fn with_uses(a: &App, s: &Sitzung, id: u64) -> Result<Value, Response> {
     let (st, basis, own_address) = customer(a, s).await?;
     let m = st.medium(id).await.map_err(refusal)?;
     let uses = st
-        .media_uses(&m.token, &s.zugriff.umfang("versand.lesen"))
+        .media_uses(&m.token, &s.zugriff.scope("versand.lesen"))
         .await
         .map_err(|e| failure("media", e))?;
     let mut v = one(a, &basis, &m);
     v["used_in"] = json!(uses.used_in);
     v["hidden"] = json!(uses.hidden);
     v["logo"] = json!(uses.logo);
+    v["symbol"] = json!(uses.symbol);
     v["in_sent"] = json!(uses.in_sent);
     v["own_address"] = json!(own_address);
-    v["can_edit"] = json!(s.zugriff.hat("versand.bearbeiten"));
+    v["can_edit"] = json!(s.zugriff.has("versand.bearbeiten"));
     let beyond = st
-        .media_uses(&m.token, &s.zugriff.umfang("versand.bearbeiten"))
+        .media_uses(&m.token, &s.zugriff.scope("versand.bearbeiten"))
         .await
         .map_err(|e| failure("media", e))?;
     v["locked"] = json!(beyond.hidden > 0);
@@ -194,7 +196,7 @@ pub(super) async fn replace(
         Ok(d) => d,
         Err(r) => return r,
     };
-    let edit = s.zugriff.umfang("versand.bearbeiten");
+    let edit = s.zugriff.scope("versand.bearbeiten");
     let st = a.o.store.fuer(s.mandant);
     match st
         .replace_medium(id, data, f.confirm, &edit, (a.o.clock)())
@@ -211,7 +213,7 @@ pub(super) async fn restore(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> 
         .o
         .store
         .fuer(s.mandant)
-        .restore_medium(id, &s.zugriff.umfang("versand.bearbeiten"), (a.o.clock)())
+        .restore_medium(id, &s.zugriff.scope("versand.bearbeiten"), (a.o.clock)())
         .await
     {
         Ok(m) => done(&a, &s, "media.restore", &m).await,
@@ -227,7 +229,7 @@ pub(super) async fn delete(
 ) -> Response {
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
     let f: File = koerper!(body);
-    let edit = s.zugriff.umfang("versand.bearbeiten");
+    let edit = s.zugriff.scope("versand.bearbeiten");
     match a
         .o
         .store

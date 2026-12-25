@@ -5,7 +5,7 @@ use super::assign::{find, message, strings};
 use super::{Ergebnis, Server, text};
 use crate::benutzer::{self, einladung_ttl, konto_mandant};
 use crate::people::{self, Page};
-use crate::verwaltung::{LinkArt, address_changed_mail, link_mail, zugang_mail};
+use crate::verwaltung::{LinkArt, accent_of, address_changed_mail, link_mail, zugang_mail};
 use serde_json::{Value, json};
 
 pub(super) fn tools() -> Vec<Value> {
@@ -153,7 +153,7 @@ impl Server {
                 "{id}\n{}\n{}\n{changes}",
                 before.email, before.superadmin as u8
             );
-            let code = crate::versand::code(&crate::hilfe::sha256_hex(wish.as_bytes()));
+            let code = crate::versand::code(&crate::util::sha256_hex(wish.as_bytes()));
             if a["confirmation_code"].as_str() != Some(code.as_str()) {
                 return Ok((
                     format!(
@@ -214,7 +214,7 @@ impl Server {
         let email = text(a, "email")?.trim();
         let name = text(a, "name")?.trim();
         let wanted = text(a, "newsletter")?;
-        let customers = crate::mandanten::liste(&self.store)
+        let customers = crate::customer::list_all(&self.store)
             .await
             .map_err(message)?;
         let customer = find(&customers, wanted)?;
@@ -253,8 +253,9 @@ impl Server {
                 let mail = match &token {
                     Some(t) => link_mail(
                         &ms.absender_name,
+                        &accent_of(&st).await,
                         email,
-                        &crate::links::einrichten_link(public_url, t),
+                        &crate::links::setup_link(public_url, t),
                         LinkArt::Einladung,
                     ),
                     None => zugang_mail(&ms.absender_name, email, public_url),
@@ -340,13 +341,14 @@ impl Server {
                 let (person, token) = benutzer::link_neu(&st, id, user, "mcp", now)
                     .await
                     .map_err(message)?;
-                let link = crate::links::einrichten_link(&self.settings.public_url, &token);
+                let link = crate::links::setup_link(&self.settings.public_url, &token);
                 let kind = if reset {
                     LinkArt::Reset
                 } else {
                     LinkArt::Einladung
                 };
-                let mail = link_mail(&ms.absender_name, &person.email, &link, kind);
+                let accent = accent_of(&st).await;
+                let mail = link_mail(&ms.absender_name, &accent, &person.email, &link, kind);
                 self.mailer
                     .send(&ms, mail)
                     .await

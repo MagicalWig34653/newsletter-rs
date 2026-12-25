@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: ai-assist-images access-images resubscribe-images protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images mail-editor-images convert-images system-mail-images
+.PHONY: symbol-images schedule-images signup-address-images page-loading-images ai-assist-images access-images resubscribe-images protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images mail-editor-images convert-images system-mail-images
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -18,6 +18,8 @@ frontend:
 
 # Format, Lints, Betriebsskripte, PHP-Bibliothek und alle Rust-Tests gegen eine eigene MariaDB.
 test: frontend deploy-skripte php-test
+	bash scripts/test-leftovers.sh
+	bash scripts/test-e2e-parts.sh
 	cargo fmt --check
 	cargo clippy --all-targets --features e2e -- -D warnings
 	@bash -c 'set -e; source scripts/dienste.sh; trap "container_weg $(TEST_DB)" EXIT; \
@@ -57,8 +59,15 @@ assign-images: frontend
 overview-images: frontend
 	E2E_ONLY_OVERVIEW=1 OVERVIEW_IMAGES=$(CURDIR)/docs/bilder/overview scripts/e2e.sh
 
+# Symbol of the reader pages: settings card and reader page, light/dark, desktop/phone, also a browser test.
+symbol-images: frontend
+	E2E_ONLY_SYMBOL=1 SYMBOL_IMAGES=$(CURDIR)/target/symbol-images scripts/e2e.sh
+
 # Newsletter groups: all states (390 px and desktop, light and dark) to docs/bilder/newsletter-groups/, also a
 # browser test.
+signup-address-images: frontend
+	E2E_ONLY_ADDRESS=1 ADDRESS_IMAGES=$(CURDIR)/target/signup-address-images scripts/e2e.sh
+
 newsletter-group-images: frontend
 	E2E_ONLY_GROUPS=1 GROUP_IMAGES=$(CURDIR)/docs/bilder/newsletter-groups scripts/e2e.sh
 
@@ -88,6 +97,11 @@ draft-selection-images: frontend
 text-edit-images: frontend
 	E2E_ONLY_TEXT_EDIT=1 TEXT_EDIT_IMAGES=$(CURDIR)/docs/bilder/text-edit scripts/e2e.sh
 
+# Scheduled send: plan, change, cancel and the send going out by itself, light and dark, computer and phone, to
+# target/scheduled-send-images/ (not committed: attach to the card), also a browser test.
+schedule-images: frontend
+	E2E_ONLY_SCHEDULE=1 SCHEDULE_IMAGES=$(CURDIR)/target/scheduled-send-images scripts/e2e.sh
+
 # Templates: save a draft, list, rename, new draft from a template, delete, all states (390 px and desktop, light and
 # dark) in docs/bilder/templates/, also a browser test (not committed: attach to the card).
 template-images: frontend
@@ -97,6 +111,11 @@ template-images: frontend
 # target/access-images/ (not committed: attach to the card), also a browser test.
 access-images: frontend
 	E2E_ONLY_ACCESS=1 ACCESS_IMAGES=$(CURDIR)/target/access-images scripts/e2e.sh
+
+# No page stays in its loading state: message with „Erneut versuchen“ (390 px and desktop, light and dark) to
+# target/page-loading-images/ (not committed: attach to the card), also a browser test.
+page-loading-images: frontend
+	E2E_ONLY_PAGE_LOADING=1 PAGE_LOADING_IMAGES=$(CURDIR)/target/page-loading-images scripts/e2e.sh
 
 # Resubscribing unsubscribed addresses: list, dialog with and without a mail, one recipient, nobody to resubscribe,
 # without the right (390 px and desktop, light and dark) to target/resubscribe-images/ (not committed: attach to the

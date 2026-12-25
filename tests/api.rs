@@ -63,7 +63,7 @@ async fn env_opts(
     signup_limit: u32,
     texts: Texts,
     mails_per_hour: u32,
-    website: Option<newsletter::website::Zugang>,
+    website: Option<newsletter::website::Access>,
 ) -> Env {
     let st = datenbank("newsletter@example.test").await;
     let mail = Arc::new(MemMailer::default());
@@ -76,36 +76,33 @@ async fn env_opts(
         .as_ref()
         .map_or_else(String::new, |z| z.turnstile_url.clone());
     if let Some(z) = &website {
-        newsletter::mandanten::angaben_setzen(
+        newsletter::customer::save_settings(
             &st,
-            &newsletter::mandanten::Angaben {
-                website_schluessel: Some(z.schluessel.clone()),
+            &newsletter::customer::CustomerSettings {
+                website_schluessel: Some(z.key.clone()),
                 ..Default::default()
             },
-            &newsletter::schluessel::test_schluessel(),
+            &newsletter::encryption::test_key(),
             None,
             Utc::now(),
         )
         .await
         .unwrap();
         sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = 1")
-            .bind(newsletter::schluessel::test_schluessel().verschluesseln(&z.turnstile_secret))
+            .bind(newsletter::encryption::test_key().encrypt(&z.turnstile_secret))
             .execute(st.pool())
             .await
             .unwrap();
     }
     // Die Texte stehen seit der .env-Bereinigung in den Angaben des Kunden (Verwaltung), nicht in der Umgebung.
     let installation = Installation::neu(false, vec![], TrustedProxies::parse(proxies).unwrap());
-    newsletter::mandanten::angaben_setzen(
+    newsletter::customer::save_settings(
         &st,
-        &newsletter::mandanten::Angaben {
-            ueberschrift: Some(texts.heading.clone()),
-            einleitung: Some(texts.intro.clone()),
-            knopf: Some(texts.button.clone()),
+        &newsletter::customer::CustomerSettings {
             thema: Some(texts.topic.clone()),
             ..Default::default()
         },
-        &newsletter::schluessel::test_schluessel(),
+        &newsletter::encryption::test_key(),
         None,
         Utc::now(),
     )
@@ -310,9 +307,16 @@ async fn einstellungen_und_farben() {
         json!({
             "absender": "Beispielpraxis",
             "akzentfarbe": "#0054a3",
-            "ueberschrift": "Newsletter",
-            "einleitung": "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.",
-            "knopf": "Anmelden",
+            "signup": {
+                "title": "Newsletter",
+                "above": "<p class=\"page-text\">Möchten Sie Neuigkeiten von uns per <span class=\"page-nobreak\">E-Mail</span> erhalten? Dann tragen Sie sich hier ein.</p>\n",
+                "below": "",
+                "email_label": "Ihre E-Mail-Adresse",
+                "email_placeholder": "",
+                "button": "Anmelden",
+                "consent": "Ich möchte den Newsletter von der Beispielpraxis per E-Mail erhalten.",
+                "consent_hint": "Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.",
+            },
             "thema": "",
             "datenschutz_url": null,
             "impressum_url": null,
@@ -583,9 +587,6 @@ async fn bestaetigen_get_aendert_nichts() {
 
 fn vereinstexte() -> Texts {
     Texts {
-        heading: "Neues aus dem Verein".into(),
-        intro: "Bleiben Sie auf dem Laufenden <b>jetzt</b>.".into(),
-        button: "Eintragen".into(),
         topic: "Neuigkeiten aus dem Verein".into(),
     }
 }
@@ -596,12 +597,6 @@ async fn einstellungen_liefern_konfigurierte_texte() {
     let r = e.get("/api/settings").await;
     assert_eq!(r.status, 200);
     let j = r.json();
-    assert_eq!(j["ueberschrift"], "Neues aus dem Verein");
-    assert_eq!(
-        j["einleitung"],
-        "Bleiben Sie auf dem Laufenden <b>jetzt</b>."
-    );
-    assert_eq!(j["knopf"], "Eintragen");
     assert_eq!(j["thema"], "Neuigkeiten aus dem Verein");
 }
 
@@ -1375,8 +1370,8 @@ const WEBSITE_KEY: &str = "beispiel-schluessel-0123456789abcdef";
 
 async fn env_website(signup_limit: u32) -> (Env, Arc<Mutex<Vec<String>>>) {
     let (url, gesehen) = turnstile_attrappe().await;
-    let z = newsletter::website::Zugang {
-        schluessel: WEBSITE_KEY.into(),
+    let z = newsletter::website::Access {
+        key: WEBSITE_KEY.into(),
         turnstile_secret: "turnstile-geheim".into(),
         turnstile_url: url,
     };
@@ -1391,7 +1386,7 @@ impl Env {
     async fn website(&self, v: Value, schluessel: &str, zeit_versatz: i64) -> Resp {
         let body = v.to_string();
         let zeit = self.now().timestamp() + zeit_versatz;
-        let sig = newsletter::website::signatur(schluessel, zeit, body.as_bytes());
+        let sig = newsletter::website::signature(schluessel, zeit, body.as_bytes());
         let mut r = Request::builder()
             .method("POST")
             .uri("/api/website/anmelden")
@@ -1577,7 +1572,7 @@ async fn signup_from(e: &Env, ip: &str, email: &str, customer: &str) -> Resp {
 }
 
 async fn second_customer(e: &Env) {
-    newsletter::mandanten::anlegen(&e.st, "Zweitkunde", None, e.now())
+    newsletter::customer::create(&e.st, "Zweitkunde", None, e.now())
         .await
         .unwrap();
 }

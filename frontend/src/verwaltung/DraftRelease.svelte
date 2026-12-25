@@ -6,12 +6,15 @@
   import { app } from './api.svelte';
   import Feld from './Feld.svelte';
   import Meldung from './Meldung.svelte';
+  import WhenFields from './WhenFields.svelte';
+  import { pastTime, spoken, usable, type SendTime } from './send-time';
 
   let {
     resume,
     tested,
     voided,
     blocked,
+    refusedText = false,
     busy,
     message,
     senderWarning = null,
@@ -19,6 +22,7 @@
     label,
     nobody,
     code = $bindable(),
+    sendTime = $bindable(),
     ontest,
     onrelease,
   }: {
@@ -29,6 +33,8 @@
     voided: boolean;
     /** The content is not stored: no test mail and no release. */
     blocked: boolean;
+    /** Something typed under „Text ändern“ was refused. */
+    refusedText?: boolean;
     busy: boolean;
     message: { art: 'ok' | 'fehler'; text: string } | null;
     /** What is still missing at the sender's domain, from the last test mail; sending still works. */
@@ -39,6 +45,8 @@
     label: string;
     nobody: boolean;
     code: string;
+    /** Now or later; not offered when a paused send is resumed. */
+    sendTime: SendTime;
     ontest: () => void;
     onrelease: (e: SubmitEvent) => void;
   } = $props();
@@ -65,6 +73,10 @@
     {/each}
   </ol>
 
+  {#if refusedText}
+    <Meldung art="warnung">Test-Mail und Freigabe gehen erst, wenn die Änderung unter „Text ändern“ berichtigt oder zurückgenommen ist.</Meldung>
+  {/if}
+
   {#if tested}
     <p class="m-0 text-sm text-muted-foreground" role="status">
       {message?.art === 'ok' ? message.text : 'Test-Mail verschickt.'}
@@ -84,10 +96,12 @@
       <Feld id="code" titel="Code aus der Test-Mail">
         <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!tested || blocked} />
       </Feld>
-      <Button type="submit" class="h-auto min-h-9 py-1.5 whitespace-normal" disabled={busy || blocked || !tested || (nobody && !resume) || code.trim().length !== 6}>{label}</Button>
+      <!-- Offered once there is a code: before that nothing can be released, and the column above stays readable. -->
+      {#if !resume && tested}<WhenFields bind:value={sendTime} />{/if}
+      <Button type="submit" class="h-auto min-h-9 py-1.5 whitespace-normal" disabled={busy || blocked || !tested || (nobody && !resume) || code.trim().length !== 6 || (!resume && !usable(sendTime))}>{resume || sendTime.when === 'now' ? label : pastTime(sendTime) || !usable(sendTime) ? 'Für später planen' : `Für ${spoken(sendTime)} planen`}</Button>
     </form>
   {:else}
     <p class="m-0 text-sm text-muted-foreground">{resume ? 'Fortsetzen' : 'Freigeben'} darf eine Person mit dem Recht „Versand freigeben“.</p>
   {/if}
-  <p class="m-0 text-xs text-muted-foreground">{after}</p>
+  <p class="m-0 text-xs text-muted-foreground">{after}{!resume && sendTime.when === 'later' ? ' Bis dahin können Sie die Zeit ändern oder die Planung abbrechen.' : ''}</p>
 </section>

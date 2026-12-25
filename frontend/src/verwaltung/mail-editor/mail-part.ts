@@ -14,3 +14,36 @@ export function mailPart(node: HTMLElement, part: string) {
   put(part);
   return { update: put };
 }
+
+/** Placeholders in the text become named marks; the blocks and the addresses of links keep the codes. */
+export function markPlaceholders(root: HTMLElement, list: { code: string; label: string }[]) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const found: Text[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent?.includes('{{')) found.push(n as Text);
+  for (const node of found) {
+    const pieces = (node.textContent ?? '').split(/(\{\{[a-z_]+\}\})/).map((piece) => {
+      const label = list.find((m) => m.code === piece)?.label;
+      if (!label) return piece;
+      const mark = document.createElement('span');
+      mark.className = 'placeholder-mark';
+      // Typed around in „Text ändern“: the name stays whole and stands for its code.
+      mark.contentEditable = 'false';
+      mark.dataset.code = piece;
+      mark.textContent = label;
+      return mark;
+    });
+    node.replaceWith(...pieces);
+  }
+}
+
+/** `mailPart` for the canvas of a mail with placeholders. */
+export function markedMailPart(node: HTMLElement, part: { html: string; marks: { code: string; label: string }[] }) {
+  const inner = mailPart(node, part.html);
+  markPlaceholders(node, part.marks);
+  return {
+    update(next: { html: string; marks: { code: string; label: string }[] }) {
+      inner.update(next.html);
+      markPlaceholders(node, next.marks);
+    },
+  };
+}

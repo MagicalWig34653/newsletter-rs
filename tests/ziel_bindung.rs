@@ -4,11 +4,11 @@
 
 use chrono::NaiveDateTime;
 use newsletter::config::SmtpTls;
+use newsletter::encryption::EncryptionKey;
 use newsletter::installation::Installation;
 use newsletter::mailer::{Aufloeser, Mail, Mailer, SendError, SmtpMailer};
 use newsletter::mailserver::Mailserver;
 use newsletter::proxy::TrustedProxies;
-use newsletter::schluessel::Schluessel;
 use newsletter::versand::Limits;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -67,6 +67,7 @@ async fn smtp_attrappe() -> (u16, Arc<Mutex<Vec<String>>>) {
 
 fn mailserver(host: &str, port: u16) -> Mailserver {
     Mailserver {
+        bounce_username: None,
         id: 1,
         mandant_id: 1,
         bezeichnung: "Prüfung".into(),
@@ -104,7 +105,7 @@ fn mail() -> Mail {
 fn mailer(intern_erlaubt: bool, aufloeser: Aufloeser) -> SmtpMailer {
     let i = Installation::neu(false, vec![], TrustedProxies::default());
     i.interne_ziele_erlauben(intern_erlaubt);
-    SmtpMailer::new(Schluessel::aus_text(SCHLUESSEL).unwrap(), i).mit_aufloeser(aufloeser)
+    SmtpMailer::new(EncryptionKey::from_text(SCHLUESSEL).unwrap(), i).mit_aufloeser(aufloeser)
 }
 
 /// Der Name wird einmal aufgelöst; die Verbindung geht an genau diese Adresse (der Name selbst ist im

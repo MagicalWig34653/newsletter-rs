@@ -1,8 +1,8 @@
 //! Shared recipient selection for HTTP, MCP, CSV and bulk actions.
 use super::{UNZUSTELLBAR, fehler, store_fehler};
-use crate::{rechte::Umfang, store::Store};
+use crate::{permissions::Scope, store::Store};
 use axum::{http::StatusCode, response::Response};
-use chrono::{NaiveDate, TimeZone};
+use chrono::NaiveDate;
 use serde::{Deserialize, Deserializer, de::Error};
 use std::str::FromStr;
 
@@ -130,7 +130,7 @@ impl ContactFilter {
     pub(crate) async fn with_campaign(
         &self,
         store: &Store,
-        versand_scope: &Umfang,
+        versand_scope: &Scope,
     ) -> Result<Self, Response> {
         let mut filter = self.clone();
         let Some(id) = self.campaign else {
@@ -142,7 +142,7 @@ impl ContactFilter {
             _ => return Err(invalid()),
         };
         let not_found = || fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
-        if !crate::rechte::versand_im_umfang(store, id, versand_scope)
+        if !crate::permissions::campaign_in_scope(store, id, versand_scope)
             .await
             .map_err(|e| super::failure("check draft", e))?
         {
@@ -253,13 +253,13 @@ impl ContactFilter {
             .await
             .map_err(|e| store_fehler("load filter groups", e.into()))?;
             parts.push(format!(
-                "Gruppe: {}",
+                "Adressgruppe: {}",
                 self.groups
                     .iter()
                     .map(|id| names
                         .iter()
                         .find(|r| r.0 == *id)
-                        .map_or("gelöschte Gruppe", |r| r.1.as_str()))
+                        .map_or("gelöschte Adressgruppe", |r| r.1.as_str()))
                     .collect::<Vec<_>>()
                     .join(" oder ")
             ));
@@ -296,15 +296,18 @@ impl ContactFilter {
 pub(crate) fn filter_sql(
     f: &ContactFilter,
     customer: u64,
-    scope: &Umfang,
+    scope: &Scope,
 ) -> Result<(String, Option<String>), Response> {
-    if *scope != Umfang::Alle && (!f.groups.is_empty() || !f.sources.is_empty()) {
+    if *scope != Scope::All && (!f.groups.is_empty() || !f.sources.is_empty()) {
         return Err(fehler(
             StatusCode::FORBIDDEN,
-            "Für Gruppe und Herkunft brauchen Sie Leserechte für alle Newsletter.",
+            "Für Adressgruppe und Herkunft brauchen Sie Leserechte für alle Newsletter.",
         ));
     }
-    let mut clauses = vec![format!("c.mandant_id = {customer}"), scope.kontakte("c")];
+    let mut clauses = vec![
+        format!("c.mandant_id = {customer}"),
+        scope.contacts_sql("c"),
+    ];
     if f.campaign.is_some() {
         // Looked up and checked by `with_campaign`; without it the filter is not usable.
         clauses.push(f.campaign_sql.clone().ok_or_else(invalid)?);
@@ -335,11 +338,7 @@ pub(crate) fn filter_sql(
             if op == "<" {
                 day = day.succ_opt().ok_or_else(invalid)?;
             }
-            let midnight = chrono_tz::Europe::Berlin
-                .from_local_datetime(&day.and_time(chrono::NaiveTime::MIN))
-                .single()
-                .ok_or_else(invalid)?
-                .naive_utc();
+            let midnight = crate::german_time::midnight_utc(day).ok_or_else(invalid)?;
             clauses.push(format!(
                 "c.signup_at {op} '{}'",
                 midnight.format("%Y-%m-%d %H:%M:%S")

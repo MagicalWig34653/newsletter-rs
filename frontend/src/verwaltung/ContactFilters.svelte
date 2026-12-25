@@ -21,7 +21,7 @@
   }: { values: Values; search: string; onTags: (ids: string[]) => void; apply: (next: Values) => void } = $props();
   const kinds: FilterKind[] = [
     { name: 'Tags', hint: 'Alle, mindestens einen oder keinen der Tags', icon: Tags },
-    { name: 'Gruppe', hint: 'Mitglieder einer Gruppe', icon: Users },
+    { name: 'Adressgruppe', hint: 'Mitglieder einer Adressgruppe', icon: Users },
     { name: 'Herkunft', hint: 'Anmeldeseite, Verwaltung oder Import', icon: MapPin },
     { name: 'Status', hint: 'Zum Beispiel angemeldet, unbestätigt oder unzustellbar', icon: CircleCheck },
     { name: 'Zeitraum', hint: 'Datum der Eintragung', icon: CalendarDays },
@@ -41,7 +41,7 @@
       app.sitzung?.all_contacts ? anfrage<Option[]>('GET', 'contact-groups') : { status: 200, daten: [] },
     ]);
     if (t.status !== 200 || g.status !== 200) {
-      loadError = t.status !== 200 ? 'Die Tags konnten nicht geladen werden.' : 'Die Gruppen konnten nicht geladen werden.';
+      loadError = t.status !== 200 ? 'Die Tags konnten nicht geladen werden.' : 'Die Adressgruppen konnten nicht geladen werden.';
       return;
     }
     tags = t.daten;
@@ -194,7 +194,7 @@
   bind:open
   pick={edit}
   {remove}
-  offered={(item) => (item.name !== 'Gruppe' || groups.length > 0) && (item.name !== 'Herkunft' || !!app.sitzung?.all_contacts)}
+  offered={(item) => (item.name !== 'Adressgruppe' || groups.length > 0) && (item.name !== 'Herkunft' || !!app.sitzung?.all_contacts)}
   chip={(item) => kindSentence(item.name, values, tags, groups)}
   description={kind?.name === 'Tags'
     ? 'Wählen Sie für jedes Fach die passenden Tags. Leere Fächer zählen nicht.'

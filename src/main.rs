@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 #[tokio::main]
 async fn main() {
+    #[cfg(feature = "e2e")]
+    exit_with_parent();
     // Protokoll nach stderr: stdout gehört den Ausgaben der Unterkommandos (z. B. JSON).
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
@@ -28,7 +30,34 @@ fn protokollstufe() -> tracing_subscriber::EnvFilter {
     }
 }
 
+/// Test hook (E2E build only): tests and scripts name their own process here; the program ends when that process is
+/// gone, however it ended, so no test server stays behind.
+#[cfg(feature = "e2e")]
+fn exit_with_parent() {
+    let Some(parent) = std::env::var("NEWSLETTER_EXIT_WITH_PARENT")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+    else {
+        return;
+    };
+    std::thread::spawn(move || {
+        while std::os::unix::process::parent_id() == parent {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        std::process::exit(0);
+    });
+}
+
 type Fehler = Box<dyn std::error::Error>;
+
+/// How often the bounce mailboxes are read; the tests (E2E build only) do not wait five minutes.
+fn bounce_interval() -> std::time::Duration {
+    #[cfg(feature = "e2e")]
+    if let Ok(Ok(ms)) = std::env::var("NEWSLETTER_BOUNCE_POLL_MS").map(|v| v.parse()) {
+        return std::time::Duration::from_millis(ms);
+    }
+    newsletter::bounces::INTERVAL
+}
 
 fn versand_settings(cfg: &Config) -> versand::Settings {
     versand::Settings {
@@ -45,7 +74,7 @@ async fn finish_start(
     installation: &newsletter::installation::Installation,
 ) -> Result<(), Fehler> {
     if let Some(old) = &cfg.schluessel_alt {
-        let n = newsletter::mandanten::schluessel_wechseln(store, old, &cfg.schluessel).await?;
+        let n = newsletter::customer::rotate_key(store, old, &cfg.schluessel).await?;
         tracing::info!(
             "Schlüsselwechsel: {n} Geheimnisse neu verschlüsselt; NEWSLETTER_ENCRYPTION_KEY_OLD kann jetzt weg"
         );
@@ -92,7 +121,7 @@ async fn run() -> Result<(), Fehler> {
     if args.first().map(String::as_str) == Some("healthcheck") {
         // Für Container-Healthchecks: braucht nur NEWSLETTER_LISTEN.
         let listen = std::env::var("NEWSLETTER_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".into());
-        return newsletter::healthcheck::pruefen(&listen)
+        return newsletter::healthcheck::check(&listen)
             .await
             .map_err(Into::into);
     }
@@ -163,6 +192,12 @@ async fn run() -> Result<(), Fehler> {
         mailer.clone(),
         versand_settings(&cfg),
         std::time::Duration::from_millis(cfg.sending.poll_ms),
+    );
+    newsletter::bounces::spawn(
+        store.clone(),
+        installation.clone(),
+        cfg.schluessel.clone(),
+        bounce_interval(),
     );
     let mcp = Arc::new(mcp_server(
         &cfg,
@@ -283,7 +318,9 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
             ))?;
             println!(
                 "{}",
-                store.approve_tested_campaign(id(1)?, code, now).await?
+                store
+                    .approve_tested_campaign(id(1)?, code, now, None)
+                    .await?
             );
         }
         Some("pause") => store.pause_campaign(id(1)?).await?,
@@ -351,10 +388,7 @@ async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         );
     }
     match token {
-        Some(token) => println!(
-            "{}",
-            newsletter::links::einrichten_link(&cfg.public_url, &token)
-        ),
+        Some(token) => println!("{}", newsletter::links::setup_link(&cfg.public_url, &token)),
         None => println!(
             "Dieses Konto gab es schon; es hat jetzt auch hier Zugang. Anmelden wie bisher."
         ),
@@ -377,10 +411,7 @@ async fn notweg(cfg: &Config, befehl: &str, args: &[String]) -> Result<(), Fehle
             newsletter::benutzer::link_anfordern(&store, email, "server", chrono::Utc::now())
                 .await?
                 .ok_or(unbekannt)?;
-        println!(
-            "{}",
-            newsletter::links::einrichten_link(&cfg.public_url, &token)
-        );
+        println!("{}", newsletter::links::setup_link(&cfg.public_url, &token));
     } else {
         let z = newsletter::anmeldung::zugang_nach_email(&store, email)
             .await?
@@ -462,7 +493,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         ohne_bestaetigung_ueberspringen: false,
         ausfuehren: false,
         // Die Kommandozeile gehört dem Betreiber des Servers: alle Newsletter.
-        umfang: newsletter::rechte::Umfang::Alle,
+        umfang: newsletter::permissions::Scope::All,
         ziel: None,
         tags: import::TagRights::ALL,
     };

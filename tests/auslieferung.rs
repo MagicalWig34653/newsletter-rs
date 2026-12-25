@@ -8,10 +8,7 @@ fn testhilfen_haengen_am_feature() {
     for (datei, kopf) in [
         (include_str!("../src/store.rs"), "pub mod testdb {"),
         (include_str!("../src/passkey.rs"), "pub mod testgeraet {"),
-        (
-            include_str!("../src/schluessel.rs"),
-            "pub fn test_schluessel(",
-        ),
+        (include_str!("../src/encryption.rs"), "pub fn test_key("),
         (
             include_str!("../src/versand.rs"),
             "pub async fn approve_campaign(",
@@ -19,6 +16,10 @@ fn testhilfen_haengen_am_feature() {
         (include_str!("../src/mailserver.rs"), "pub fn test_eingabe("),
         (include_str!("../src/mcp.rs"), "pub fn fuer_test("),
         (include_str!("../src/mailer.rs"), "pub fn mit_aufloeser("),
+        (
+            include_str!("../src/mailer.rs"),
+            "pub fn with_send_timeout(",
+        ),
     ] {
         let vor = datei
             .split_once(kopf)

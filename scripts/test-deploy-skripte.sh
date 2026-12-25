@@ -6,7 +6,7 @@
 # gelesen), --check, Sicherung, Modus 0600, Geheimnisse nie in Datei oder Ausgabe, Menü; setup.sh --dry-run ändert
 # nichts, nicht-interaktiver Lauf legt .env und die Secrets an (Schlüssel der Mailserver-Passwörter erzeugt), fragt
 # keinen Mailserver ab, nie still überschreiben; update.sh legt einen fehlenden Schlüssel einmal an.
-# shellcheck disable=SC2016,SC2012  # $ und Backticks in Testdaten sind Absicht; Sicherungen per ls gezählt
+# shellcheck disable=SC2016,SC2012,SC1111  # $ und Backticks in Testdaten sind Absicht; Sicherungen per ls gezählt
 set -uo pipefail
 QUELLE="$(cd "$(dirname "$0")/.." && pwd)"
 B="${BASH:-bash}"
@@ -21,6 +21,7 @@ cat > "$WORK/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
+  "create "*) echo cid ;;
   "info --format") echo "${STUB_MANAGER:-true}" ;;
   "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") [ -z "${STUB_SECRET_FEHLER:-}" ] || exit 1; cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
@@ -48,7 +49,18 @@ zeile="$(sed -n "${n}p" "$STUB_DIR/wt.skript")"
 printf '%s' "${zeile#*|}" >&2
 exit "${zeile%%|*}"
 EOF
-chmod +x "$WORK/bin/docker" "$WORK/bin/whiptail"
+# GitHub stand-in: no test talks to the real API.
+REAL_CURL="$(command -v curl)"; export REAL_CURL
+cat > "$WORK/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+case "${*: -1}" in
+  https://api.github.com/*/releases/latest) [ -z "${STUB_CURL_FEHLER:-}" ] || exit 22
+    printf '"tag_name": "v%s"\n' "${STUB_RELEASE:-1.2.0}" ;;
+  https://api.github.com/*) [ -z "${STUB_CURL_FEHLER:-}" ] || exit 22; echo '"status": "ahead"' ;;
+  *) exec "$REAL_CURL" "$@" ;;
+esac
+EOF
+chmod +x "$WORK/bin/docker" "$WORK/bin/whiptail" "$WORK/bin/curl"
 export PATH="$WORK/bin:$PATH"
 
 fehler=0; anzahl=0
@@ -80,7 +92,8 @@ TAKEOVER='NEWSLETTER_(SIGNUP_|TOPIC|ACCENT_COLOR|CONSENT_VERSION|TRUSTED_PROXIES
 ohne_uebernahme() { # FILE...: no non-comment line mentions a takeover variable
   # no `grep -q` in a pipe: pipefail would count the early exit as failure
   # shellcheck disable=SC2143
-  [ -z "$(grep -vE '^[[:space:]]*#' "$@" | grep -E "$TAKEOVER")" ]
+  # the fixed list of retired names (lib.sh) only recognises old lines, it neither reads nor sets them
+  [ -z "$(sed '/^RETIRED_[A-Z_]*=(/,/)$/d' "$@" | grep -vE '^[[:space:]]*#' | grep -E "$TAKEOVER")" ]
 }
 for f in stack.smtp-pass.yaml stack.database-url.yaml; do
   pruefe "deploy/swarm/$f ist weg" nicht test -e "$QUELLE/deploy/swarm/$f"
@@ -131,7 +144,7 @@ pruefe "keine Variable steht in beiden Tabellen oder doppelt" \
   awk -F'\t' '!/^#/ && NF && n[$1]++ { print $1; bad = 1 } END { exit bad }' "$P"/deploy/swarm/config-{registry,extra}.tsv
 pruefe "Tabelle kennt nur Variablen der Vorlage und der Stacks (außer Geheimnisse und Zustand von update.sh)" \
   bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1"/deploy/swarm/config-{registry,extra}.tsv); do
-             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = ENCRYPTION_KEY_OLD_SECRET ] || [ "$k" = NEWSLETTER_RELEASE_CHANNEL ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
+             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = ENCRYPTION_KEY_OLD_SECRET ] || [ "$k" = NEWSLETTER_RELEASE_CHANNEL ] || [ "$k" = NEWSLETTER_BACKUP_KEEP ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
            done' _ "$P"
 
 echo "== settings.sh --set"
@@ -225,6 +238,7 @@ pruefe "Menü: Wert gesetzt und gespeichert" wert_ist "$E" NEWSLETTER_SWARM_PORT
 pruefe "Menü: Übersicht zeigt die Änderung" bash -c 'grep -q "NEWSLETTER_SWARM_PORT=38107" "$1"/textbox.* 2>/dev/null || grep -q "NEWSLETTER_SWARM_PORT=38107" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
 pruefe "Menü: keine Werte der entfernten Übernahme" \
   nicht grep -q 'NEWSLETTER_SIGNUP\|Übernahme vom alten Stand' "$STUB_LOG.wt"
+pruefe "Menü: ein Wert, der ein Ausrollen braucht, sagt das weiterhin" enthaelt "$STUB_LOG.wt" "wirksam nach Anwenden (update.sh --redeploy)"
 pruefe "Menü: nichts ausgerollt" nicht grep -q 'update.sh\|stack deploy' "$STUB_LOG"
 
 echo "== Entfernte Übernahmevariablen (Karte 6126F783): nicht mehr angeboten, alte Zeilen lassen sich entfernen"
@@ -250,7 +264,7 @@ pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
 pruefe "  Datei unverändert" cmp -s "$E" "$WORK/vorher"
 echo 'NEWSLETTER_SIGNUP_HEADING=Alt' >> "$E"
 st --env "$E" --check > "$WORK/alt.out" 2>&1; rc=$?
-pruefe "--check: eine alte Zeile ist ein Fehler und nennt die Variable" bash -c '[ "$1" = 1 ] && grep -q "NEWSLETTER_SIGNUP_HEADING.*unbekannt" "$2"' _ "$rc" "$WORK/alt.out"
+pruefe "--check: an old line is a note, not an error (card EA751D25)" bash -c '[ "$1" = 0 ] && grep -q "^WARNUNG  NEWSLETTER_SIGNUP_HEADING: wird nicht mehr gebraucht, steht jetzt in der Verwaltung" "$2"' _ "$rc" "$WORK/alt.out"
 pruefe "--unset räumt einen alten Eintrag weg" st --env "$E" --unset NEWSLETTER_SIGNUP_HEADING
 pruefe "  Zeile auskommentiert" grep -q '^# NEWSLETTER_SIGNUP_HEADING=' "$E"
 pruefe "  danach ist --check wieder in Ordnung" st --env "$E" --check
@@ -535,7 +549,7 @@ case "$1 ${2:-}" in
   "info --format") echo true ;;
   "secret inspect") [ -n "${STUB_SECRETS:-}" ] || exit 0; for s in $STUB_SECRETS; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3" ;;
-  "service logs") case "$*" in *_sicherung*) echo FERTIG ;; *t-neu*) [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;; *) ;; esac ;;
+  "service logs") case "$*" in *_preflight*) if [ "${STUB_PREFLIGHT:-}" = fail ]; then echo "  Beispielpraxis: 2 innere Listen, 0 nur vorgemerkt"; echo "Die Umstellung läuft nicht, es wurde nichts geändert."; echo "  - Beispielpraxis: die inneren Listen zu einer zusammenlegen."; echo 'Error: "Die Vorprüfung ist nicht bestanden."'; else echo "Die Umstellung kann laufen."; fi ;; *_sicherung*) echo FERTIG ;; *t-neu*) [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;; *) ;; esac ;;
   "image inspect") exit 0 ;;
   "node inspect") case "$*" in *knoten-2) echo knoten-2 ;; *) exit 1 ;; esac ;;
   "node ls") if [ -n "${STUB_EIN_NODE:-}" ]; then printf 'nid2\n'; else printf 'nid2\nnid9\n'; fi ;;
@@ -552,7 +566,8 @@ case "$1 ${2:-}" in
   "rm cid"*) ;;
   "cp cid"*)
     case "$2" in *:/usr/local/bin/newsletter)
-      if [ "${2%%:*}" = "${STUB_OHNE_CID:-keins}" ]; then echo alt > "$3"; else echo "x mandant_mitglieder x" > "$3"; fi ;;
+      if [ "${2%%:*}" = "${STUB_OHNE_CID:-keins}" ]; then echo alt > "$3"; else echo "x mandant_mitglieder x" > "$3"; fi
+      [ -z "${STUB_PREFLIGHT:-}" ] || [ "${2%%:*}" != cid ] || echo "Die Vorprüfung ist nicht bestanden" >> "$3" ;;
     esac ;;
   "service inspect")
     case "$*" in
@@ -569,6 +584,7 @@ case "$1 ${2:-}" in
       *Image*) echo "ghcr.io/magicalwig34653/newsletter-rs:${STUB_TAG:-sha-bbbbbbb}|Running 2 seconds ago" ;;
       *" -q "*) echo t-alt ;;
       *'{{.ID}}'*) echo "t-neu ${STUB_MIGRATION:-Complete 1 second ago}" ;;
+      *_preflight*) if [ "${STUB_PREFLIGHT:-}" = fail ]; then echo "Failed 1 second ago"; else echo "Complete 1 second ago"; fi ;;
       *) echo "Complete 1 second ago" ;;
     esac ;;
 esac
@@ -632,6 +648,19 @@ swarm_up() { # Ausgabedatei Argumente...
   NEWSLETTER_WARTEN=0 PATH="$BIN2:$PATH" timeout 60 "$B" "$U/deploy/swarm/update.sh" "$@" --skip-backup --yes > "$aus" 2>&1 </dev/null
 }
 stack_kaputt() { STUB_SEQ_BEI=deploy STUB_SEQ=99 STUB_SEQ_TEXT="secret not found" swarm_up "$@"; }
+echo "== update.sh: preflight of the new image before anything changes (Swarm)"
+ausgang sha-aaaaaaa; cp "$U/.env" "$WORK/env-preflight"
+STUB_PREFLIGHT=fail swarm_up "$WORK/pf.out" --tag sha-bbbbbbb; rc=$?
+pruefe "preflight fails: update stops" nicht gleich "$rc" 0
+pruefe "  nothing migrated or rolled out" nicht grep -q "stack deploy\|service update\|service scale" "$STUB_LOG"
+pruefe "  .env unchanged" cmp -s "$U/.env" "$WORK/env-preflight"
+pruefe "  shows the reason, that the old version keeps running and the next step" bash -c 'grep -q "Beispielpraxis: mehr als eine interne Adressliste" "$1" && grep -q "läuft unverändert weiter" "$1" && grep -q "Nächster Schritt" "$1"' _ "$WORK/pf.out"
+ausgang sha-aaaaaaa; STUB_PREFLIGHT=fail swarm_up "$WORK/pf-dry.out" --tag sha-bbbbbbb --dry-run; rc=$?
+pruefe "  --dry-run runs the preflight and fails too" bash -c '[ "$1" != 0 ] && grep -q "service create.*newsletter_preflight.*access preflight" "$2"' _ "$rc" "$STUB_LOG"
+pruefe "  and changes nothing" bash -c '! grep -q "stack deploy\|service update\|service scale" "$1" && cmp -s "$2" "$3"' _ "$STUB_LOG" "$U/.env" "$WORK/env-preflight"
+ausgang sha-aaaaaaa; STUB_PREFLIGHT=ok swarm_up "$WORK/pf-ok.out" --tag sha-bbbbbbb; rc=$?
+pruefe "preflight passes: update runs" gleich "$rc" 0
+pruefe "  preflight comes before the migration job" bash -c '[ "$(grep -n "newsletter_preflight\|newsletter_migrate=0" "$1" | head -1 | grep -c preflight)" = 1 ]' _ "$STUB_LOG"
 ausgang sha-aaaaaaa sha-9999999
 stack_kaputt "$WORK/st-deploy.out" --tag sha-bbbbbbb; rc=$?
 pruefe "stack deploy scheitert: Abbruch" nicht gleich "$rc" 0
@@ -803,13 +832,25 @@ case "$*" in
   *"inspect --format"*) echo "${STUB_GESUND:-healthy}" ;;
   *"image inspect"*) exit 0 ;;
   "create "*) echo "cid-${2##*:}" ;;
-  "cp cid-"*":/usr/local/bin/newsletter"*) case "$2" in cid-"${STUB_OHNE_TRENNUNG:-keins}":*) echo alt > "$3" ;; *) echo "x mandant_mitglieder x" > "$3" ;; esac ;;
+  "cp cid-"*":/usr/local/bin/newsletter"*) case "$2" in cid-"${STUB_OHNE_TRENNUNG:-keins}":*) echo alt > "$3" ;; *) echo "x mandant_mitglieder x" > "$3" ;; esac
+    tag="${2#cid-}"; case " ${STUB_PREFLIGHT_IMAGES:-} " in *" ${tag%%:*} "*) echo "Die Vorprüfung ist nicht bestanden" >> "$3" ;; esac ;;
   *" run --rm "*"app migrate") [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;;
 esac
 if [ "$1" = compose ]; then
   printf 'compose-env tag=%s migrate=%s\n' "${NEWSLETTER_IMAGE_TAG:-}" "${NEWSLETTER_MIGRATE_ON_START:-}" >> "$STUB_LOG"
   case "$*" in
-    *" pull "*) [ "${STUB_COMPOSE_FEHLER:-}" != pull ] || { echo "Netz weg" >&2; exit 1; } ;;
+    *" pull "*) echo " Image probe Pulling " >&2; [ "${STUB_COMPOSE_FEHLER:-}" != pull ] || { echo "Netz weg" >&2; exit 1; } ;;
+    *" run --rm "*"app access preflight")
+      case "${STUB_PREFLIGHT:-ok}" in
+        fail) echo " Container probe-app-run-1 Creating " >&2; echo "  Beispielpraxis: 2 innere Listen, 0 nur vorgemerkt"
+          echo "Die Umstellung läuft nicht, es wurde nichts geändert."; echo "  - Beispielpraxis: die inneren Listen zu einer zusammenlegen."
+          printf '\033[2m2026-01-01T00:00:00Z\033[0m ERROR newsletter: Abbruch: Die Vorprüfung ist nicht bestanden.\n' >&2; exit 1 ;;
+        vorgemerkt) echo "  - Beispielpraxis: die 3 Vorgemerkten bestätigen lassen oder löschen."
+          echo "  - Beispielverein: die eine vorgemerkte Person bestätigen lassen oder löschen."
+          echo 'Abbruch: Die Vorprüfung ist nicht bestanden.' >&2; exit 1 ;;
+        error) echo "connection refused" >&2; exit 1 ;;
+        *) echo "Die Umstellung kann laufen." ;;
+      esac ;;
     *" run --rm "*"app migrate") [ "${STUB_COMPOSE_FEHLER:-}" != migrate ] || { echo "preflight failed" >&2; exit 1; } ;;
     *" up -d"*) [ "${STUB_COMPOSE_FEHLER:-}" != up ] || { echo "Port belegt" >&2; exit 1; } ;;
   esac
@@ -829,6 +870,8 @@ pruefe "  Passwort nie als Argument an docker" bash -c '! grep -q "pw1\|pw2" "$1
 for i in 1 2 3; do mkdir "$CP/backups/newsletter-20200101-00000$i"; done
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" --keep 2 > /dev/null 2>&1 </dev/null
 pruefe "  --keep 2 räumt ältere weg" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 2
+pruefe ".env.example leaves the retention to its default" nicht grep -q 'NEWSLETTER_BACKUP_KEEP' "$QUELLE/.env.example"
+# An .env from before that change still carries the line and keeps working.
 cp "$CP/.env" "$WORK/env.before-keep"; echo NEWSLETTER_BACKUP_KEEP=1 >> "$CP/.env"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" > /dev/null 2>&1 </dev/null
 pruefe "NEWSLETTER_BACKUP_KEEP from .env limits the backups" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 1
@@ -837,6 +880,12 @@ pruefe "  --keep wins over .env" gleich "$(ls -d "$CP"/backups/newsletter-* | wc
 pruefe "  settings.sh stores it" "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=5
 pruefe "  settings.sh rejects 0" nicht "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=0
 cp "$WORK/env.before-keep" "$CP/.env"
+pruefe "  settings.sh adds it to an .env without the line" "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=7
+pruefe "  and the line is there" grep -qx 'NEWSLETTER_BACKUP_KEEP=7' "$CP/.env"
+for i in $(seq -w 1 15); do mkdir -p "$CP/backups/newsletter-20200102-0000$i"; done
+cp "$WORK/env.before-keep" "$CP/.env"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" > /dev/null 2>&1 </dev/null
+pruefe "without the line 14 backups stay" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 14
 BK="$(ls -d "$CP"/backups/newsletter-* | tail -1)"
 : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/restore.sh" "$BK" > "$WORK/restore.out" 2>&1 </dev/null; rc=$?
@@ -918,6 +967,44 @@ pruefe "  nennt die Version" enthaelt "$WORK/health.out" "9.8.7"
 pruefe "healthcheck.sh: Exit 1 ohne Antwort" gleich "$rc" 1
 kill "$SERVER" 2>/dev/null; wait "$SERVER" 2>/dev/null
 
+echo "== update.sh: preflight of the new image before anything changes (Compose)"
+cp "$CP/.env" "$WORK/env-compose-before-preflight"
+cpf() { # output file, arguments...
+  local aus="$1"; shift
+  cp "$WORK/env-compose-before-preflight" "$CP/.env"; : > "$STUB_LOG"
+  STUB_PREFLIGHT_IMAGES="sha-eeeeeee latest" PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" "$@" > "$aus" 2>&1 </dev/null
+}
+unveraendert() { nicht grep -q "up -d\|app migrate\|mariadb-dump" "$STUB_LOG" && cmp -s "$CP/.env" "$WORK/env-compose-before-preflight"; }
+STUB_PREFLIGHT=fail cpf "$WORK/cpf.out" --tag sha-eeeeeee --yes; rc=$?
+pruefe "preflight fails: update stops" nicht gleich "$rc" 0
+pruefe "  no backup, no migration, app not replaced, .env unchanged" unveraendert
+pruefe "  runs with the new image" grep -A1 -q "run --rm .*app access preflight" "$STUB_LOG"
+pruefe "  shows the reason, that the old version keeps running and the next step" bash -c 'grep -q "Beispielpraxis: mehr als eine interne Adressliste" "$1" && grep -q "läuft unverändert weiter" "$1" && grep -q "Nächster Schritt" "$1"' _ "$WORK/cpf.out"
+pruefe "  without docker progress or log lines" nicht grep -q "Container probe\|Image probe\|Abbruch: Die" "$WORK/cpf.out"
+pruefe "  says what the administration cannot do and whom to ask, no program jargon" bash -c 'grep -q "In der Verwaltung lässt sich das nicht ändern" "$1" && grep -q "Nächster Schritt: diese Ausgabe an die Entwicklung weitergeben" "$1" && ! grep -q "innere\|zusammenlegen\|in der Verwaltung klären" "$1"' _ "$WORK/cpf.out"
+pruefe "  does not claim that nothing at all changed" bash -c 'grep -q "Am laufenden System wurde nichts geändert" "$1" && ! grep -q "Nichts geändert\|es wurde nichts geändert" "$1"' _ "$WORK/cpf.out"
+STUB_PREFLIGHT=vorgemerkt cpf "$WORK/cpf-pre.out" --tag sha-eeeeeee --yes; rc=$?
+pruefe "preregistered people: update stops and says where to find them" bash -c '[ "$1" != 0 ] && grep -q "Beispielpraxis: 3 vorgemerkte Personen" "$2" && grep -q "Beispielverein: 1 vorgemerkte Person " "$2" && grep -q "Seite „Empfänger“, Filter „Status: Kein Newsletter“" "$2"' _ "$rc" "$WORK/cpf-pre.out"
+pruefe "  next step is to clear them, not to ask for help" bash -c 'grep -q "Nächster Schritt: die vorgemerkten Personen bestätigen lassen oder löschen" "$1" && ! grep -q "Entwicklung" "$1"' _ "$WORK/cpf-pre.out"
+pruefe "  nothing changed" unveraendert
+STUB_PREFLIGHT=fail cpf "$WORK/cpf-dry.out" --tag sha-eeeeeee --dry-run; rc=$?
+pruefe "  --dry-run runs the preflight and fails too" bash -c '[ "$1" != 0 ] && grep -q "app access preflight" "$2"' _ "$rc" "$STUB_LOG"
+pruefe "  and changes nothing" unveraendert
+STUB_PREFLIGHT=ok cpf "$WORK/cpf-dry-ok.out" --tag sha-eeeeeee --dry-run; rc=$?
+pruefe "--dry-run with a passing preflight: Exit 0, nothing changed" bash -c '[ "$1" = 0 ] && grep -q "Die Umstellung kann laufen" "$2"' _ "$rc" "$WORK/cpf-dry-ok.out"
+pruefe "  and changes nothing" unveraendert
+STUB_PREFLIGHT=fail cpf "$WORK/cpf-latest.out" --dry-run; rc=$?
+pruefe "--dry-run without --tag checks the image behind latest" bash -c '[ "$1" != 0 ] && grep -q "compose-env tag=latest" "$2"' _ "$rc" "$STUB_LOG"
+STUB_PREFLIGHT=error cpf "$WORK/cpf-error.out" --tag sha-eeeeeee --yes; rc=$?
+pruefe "preflight cannot run (database down): update stops" bash -c '[ "$1" != 0 ] && grep -q "connection refused" "$2" && grep -q "ließ sich nicht ausführen" "$2"' _ "$rc" "$WORK/cpf-error.out"
+pruefe "  nothing changed" unveraendert
+STUB_PREFLIGHT=ok cpf "$WORK/cpf-ok.out" --tag sha-eeeeeee --yes --skip-backup; rc=$?
+pruefe "preflight passes: update runs" gleich "$rc" 0
+pruefe "  preflight comes before migration and start" bash -c '[ "$(grep -n "access preflight\|app migrate\| up -d" "$1" | head -1 | grep -c "access preflight")" = 1 ]' _ "$STUB_LOG"
+echo "NEWSLETTER_IMAGE_TAG_PREVIOUS=sha-eeeeeee" >> "$WORK/env-compose-before-preflight"
+STUB_PREFLIGHT=fail cpf "$WORK/cpf-again.out" --tag sha-eeeeeee --yes --skip-backup; rc=$?
+pruefe "back to a version that already ran here (after a rollback): no preflight" bash -c '[ "$1" = 0 ] && ! grep -q "access preflight" "$2"' _ "$rc" "$STUB_LOG"
+
 # ---------------------------------------------------------------- Einrichtung: wenige Fragen, ohne Absender
 echo "== setup.sh: Fragen"
 FQ="$WORK/fragen"; projekt "$FQ"
@@ -925,6 +1012,7 @@ cat > "$WORK/bin/docker" <<'EOF2'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
+  "create "*) echo cid ;;
   "info --format") echo true ;;
   "secret inspect") exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
@@ -944,6 +1032,7 @@ cat > "$WORK/bin/docker" <<'EOF2'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
+  "create "*) echo cid ;;
   "info --format") echo true ;;
   "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
@@ -1331,7 +1420,7 @@ pruefe "  nennt Linos Bestätigung (Kommentar 14.12., 11:20) und die Abstimmung 
 pruefe "  nennt die verworfene Lösung (Vorliebe mit Wächter) unter Verworfen" bash -c 'sed -n "/^## 2026-12-14 – Swarm: bevorzugter Node/,\$p" "$1" | grep -i "verworfen" | grep -qi "wächter"' _ "$ADR"
 pruefe "  der Eintrag aus PR 55 (Vorliebe, Wächter) ist als überholt gekennzeichnet" bash -c 'grep -q "^## 2026-12-14 – Swarm: bevorzugter Node mit Rückfall, Repliken einstellbar.*überholt" "$1" && grep -q "^> \*\*Überholt:\*\*" "$1"' _ "$ADR"
 pruefe "BETRIEB.md: Zähler der Anmeldesperre beginnen beim Wechsel auf den Ersatz neu" bash -c 'grep -qi "Wechsel auf den Ersatz" "$1" && grep -qi "neu" "$1"' _ "$QUELLE/docs/BETRIEB.md"
-pruefe "sperre.rs: Doku nennt den Wechsel auf den Ersatz" grep -qi 'Ersatz' "$QUELLE/src/sperre.rs"
+pruefe "lockout.rs: docs name the switch to the standby" grep -qi "standby" "$QUELLE/src/lockout.rs"
 pruefe "Konzept 8.2: die vier Variablen" bash -c 'for k in NEWSLETTER_REPLICAS NEWSLETTER_BEVORZUGTER_NODE NEWSLETTER_BEVORZUGT_REPLICAS NEWSLETTER_BEVORZUGT_PORT; do grep -q "^| \`$k\`" "$1" || exit 1; done' _ "$QUELLE/docs/konzept/mehrfach-newsletter.md"
 
 
@@ -1417,7 +1506,7 @@ pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
 pruefe "update.sh --redeploy --dry-run: Exit 0" gleich "$rc" 0
 pruefe "  .env unverändert" cmp -s "$BS/.env" "$WORK/env-bestand"
 "$B" "$BS/deploy/swarm/settings.sh" --env "$BS/.env" --check > "$WORK/bestand-check.out" 2>&1; rc=$?
-pruefe "settings.sh --check: meldet die alten Zeilen als unbekannt (Exit 1)" bash -c '[ "$1" = 1 ] && grep -q "NEWSLETTER_REPORT_TO.*unbekannt" "$2"' _ "$rc" "$WORK/bestand-check.out"
+pruefe "settings.sh --check: names the old lines as notes (exit 0)" bash -c '[ "$1" = 0 ] && grep -q "^WARNUNG  NEWSLETTER_REPORT_TO: wird nicht mehr gebraucht" "$2"' _ "$rc" "$WORK/bestand-check.out"
 for k in NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_TRUSTED_PROXIES; do
   pruefe "  settings.sh --unset $k räumt die Zeile weg" "$B" "$BS/deploy/swarm/settings.sh" --env "$BS/.env" --unset "$k"
 done
@@ -1436,6 +1525,88 @@ for f in swarm/stack.yaml swarm/stack.node.yaml compose/compose.yaml; do
   done
 done
 
+# ---------------------------------------------------------------- retired .env lines (card EA751D25)
+echo "== Retired .env lines: note instead of error, cleanup (menu, --cleanup, update.sh once)"
+OLD_LINES=('SMTP_HOST=smtp.example.test' 'SMTP_PASS=streng-geheim' 'NEWSLETTER_REPORT_TO=pruefer@example.test'
+  'NEWSLETTER_WEBSITE_KEY=streng-geheim2' 'DATABASE_URL_SECRET=newsletter_database_url' 'RUST_LOG=info')
+with_old() { neu; printf '%s\n' "${OLD_LINES[@]}" >> "$E"; }
+with_old
+st --env "$E" --check > "$WORK/old.out" 2>&1; rc=$?
+pruefe "--check with old lines (also old passwords): exit 0" gleich "$rc" 0
+pruefe "  no error, no typo wording" nicht grep -qE '^FEHLER|Tippfehler|unbekannt' "$WORK/old.out"
+pruefe "  old password never shown" nicht grep -q streng-geheim "$WORK/old.out"
+pruefe "--set of another value saves although old lines are there" st --env "$E" --set NEWSLETTER_RELEASE_CHANNEL=rolling
+pruefe "  old lines stay until cleaned up" grep -q '^SMTP_HOST=' "$E"
+st --env "$E" --list > "$WORK/old.list" 2>&1
+pruefe "--list marks them as without effect" grep -q '^SMTP_HOST .*ohne Wirkung' "$WORK/old.list"
+echo 'NEWSLETTER_REPLICA=2' >> "$E"
+st --env "$E" --check > "$WORK/old.out" 2>&1; rc=$?
+pruefe "real typo stays an error" bash -c '[ "$1" = 1 ] && grep -q "^FEHLER   NEWSLETTER_REPLICA: unbekannte Variable" "$2"' _ "$rc" "$WORK/old.out"
+neu
+for k in SMTP_HOST NEWSLETTER_SIGNUP_HEADING RUST_LOG SMTP_PASS; do
+  st --env "$E" --unset "$k" > "$WORK/old.out" 2>&1; rc=$?
+  pruefe "--unset $k not in the file: exit 0" gleich "$rc" 0
+done
+pruefe "--unset of a real typo: still exit 2" bash -c '"$1" "$2" --env "$3" --unset NEWSLETTER_REPLICA; [ $? = 2 ]' _ "$B" "$S" "$E"
+pruefe "absent old name does not abort a call with other actions" st --env "$E" --unset SMTP_HOST --set NEWSLETTER_SWARM_PORT=38105
+pruefe "  the other change is saved" wert_ist "$E" NEWSLETTER_SWARM_PORT 38105
+
+with_old
+st --env "$E" --cleanup > "$WORK/clean.out" 2>&1; rc=$?
+pruefe "--cleanup: exit 0" gleich "$rc" 0
+pruefe "  lines commented out" bash -c 'grep -q "^# SMTP_HOST=smtp.example.test" "$1" && grep -q "^# NEWSLETTER_REPORT_TO=" "$1" && grep -q "^# RUST_LOG=info" "$1"' _ "$E"
+pruefe "  old passwords removed, not kept as comments" nicht grep -q streng-geheim "$E"
+pruefe "  a backup keeps the old state" bash -c 'grep -q "^SMTP_PASS=streng-geheim" "$1".bak.*' _ "$E"
+pruefe "  password never printed" nicht grep -q streng-geheim "$WORK/clean.out"
+pruefe "  no roll-out needed" enthaelt "$WORK/clean.out" "kein Ausrollen nötig"
+st --env "$E" --cleanup > "$WORK/clean.out" 2>&1; rc=$?
+pruefe "--cleanup without old lines: exit 0, says so" bash -c '[ "$1" = 0 ] && grep -q "Keine alten Zeilen" "$2"' _ "$rc" "$WORK/clean.out"
+
+# Menu: change the channel and save with old lines present, then clean up with the menu entry.
+with_old; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt" "$STUB_DIR"/textbox.*
+printf '%s\n' '0|Abbild und Stack' '0|NEWSLETTER_RELEASE_CHANNEL' '0|stable' '1|' '0|Speichern' '0|' '0|' '0|' \
+  '0|Alte Zeilen aufräumen' '0|' '0|' '0|' '1|' > "$STUB_DIR/wt.skript"
+SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/old-menu.out" 2>&1 </dev/null
+pruefe "menu: channel saved with old lines present" wert_ist "$E" NEWSLETTER_RELEASE_CHANNEL stable
+pruefe "menu: offers „Alte Zeilen aufräumen“" enthaelt "$STUB_LOG.wt" "[Alte Zeilen aufräumen]"
+pruefe "menu: cleanup commented the lines out" bash -c 'grep -q "^# SMTP_HOST=" "$1" && ! grep -q "^SMTP_HOST=" "$1" && ! grep -q streng-geheim "$1"' _ "$E"
+pruefe "menu: passwords never shown" bash -c '! grep -q streng-geheim "$1" "$2"/textbox.*' _ "$STUB_LOG.wt" "$STUB_DIR"
+pruefe "menu: no shell errors on the terminal" nicht grep -q 'unbound variable' "$WORK/old-menu.out"
+pruefe "menu: review says what happens to each old line" bash -c 'cat "$1"/textbox.* > "$1/tl"; grep -q "^  SMTP_HOST: smtp.example.test  ->  Zeile wird auskommentiert$" "$1/tl" && grep -q "^  SMTP_PASS: \*\*\*  ->  Zeile wird gelöscht$" "$1/tl" && ! grep -q "(Default: ," "$1/tl"' _ "$STUB_DIR"
+pruefe "menu: channel and cleanup ask for no roll-out" bash -c '! grep -q "Wirksam erst nach dem Ausrollen" "$1"/tl && ! grep -q "alten Werten\|wirksam nach Anwenden" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
+pruefe "  channel: says update.sh reads it next time" enthaelt "$STUB_LOG.wt" "Kein Ausrollen nötig: update.sh liest die Werte beim nächsten Aufruf."
+pruefe "  cleanup: says the lines had no effect" enthaelt "$STUB_LOG.wt" "Kein Ausrollen nötig: Die alten Zeilen wirkten schon nicht mehr."
+rm -f "$STUB_DIR"/textbox.* "$STUB_DIR/tl"
+pruefe "menu: entry gone once nothing is left" bash -c '! tail -n 1 "$1" | grep -q "Alte Zeilen"' _ "$STUB_LOG.wt"
+with_old; cp "$E" "$WORK/old.before"; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
+printf '%s\n' '0|Alte Zeilen aufräumen' '0|' '1|' '1|' > "$STUB_DIR/wt.skript"
+SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/old-menu.out" 2>&1 </dev/null
+pruefe "menu: cleanup declined: file unchanged, nothing left queued" bash -c 'cmp -s "$1" "$2" && ! grep -q "nicht gespeichert" "$3"' _ "$E" "$WORK/old.before" "$STUB_LOG.wt"
+
+# update.sh offers the cleanup once (Swarm and Compose).
+OU="$WORK/old-update"; projekt "$OU"
+old_update() { # ANSWERS...: run update.sh with a dialog, already on the target tag
+  rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '%s\n' "$@" > "$STUB_DIR/wt.skript"
+  NEWSLETTER_UI=tui PATH="$BIN2:$PATH" "$B" "$OU/deploy/swarm/update.sh" --tag sha-bbbbbbb > "$WORK/old-update.out" 2>&1 </dev/null
+}
+ou_env() { cp "$E" "$OU/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-bbbbbbb\n' >> "$OU/.env"; }
+with_old; ou_env; old_update '1|'; rc=$?
+pruefe "update.sh with old lines: offers the cleanup" bash -c '[ "$1" = 0 ] && grep -q "Alte Zeilen" "$2"' _ "$rc" "$STUB_LOG.wt"
+pruefe "  the question says that password lines are deleted" enthaelt "$STUB_LOG.wt" "Passwörtern oder Schlüsseln werden gelöscht"
+pruefe "  declined: lines stay" grep -q '^SMTP_HOST=' "$OU/.env"
+old_update '1|'
+pruefe "  not offered a second time" nicht grep -q 'Alte Zeilen' "$STUB_LOG.wt"
+with_old; ou_env; old_update '0|'; rc=$?
+pruefe "update.sh: accepted: exit 0, lines commented out" bash -c '[ "$1" = 0 ] && grep -q "^# SMTP_HOST=" "$2/.env" && ! grep -q streng-geheim "$2/.env"' _ "$rc" "$OU"
+pruefe "  backup written" bash -c 'ls "$1"/.env.bak.* >/dev/null' _ "$OU"
+with_old; ou_env; cp "$OU/.env" "$WORK/old.before"; : > "$STUB_LOG.wt"
+PATH="$BIN2:$PATH" "$B" "$OU/deploy/swarm/update.sh" --tag sha-bbbbbbb --yes > "$WORK/old-update.out" 2>&1 </dev/null; rc=$?
+pruefe "update.sh --yes: exit 0, only a note, file unchanged" bash -c '[ "$1" = 0 ] && grep -q "Alte Zeilen aufräumen" "$2" && cmp -s "$3" "$4"' _ "$rc" "$WORK/old-update.out" "$OU/.env" "$WORK/old.before"
+OC="$WORK/old-update-compose"; projekt "$OC"; with_old; cp "$E" "$OC/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-bbbbbbb\n' >> "$OC/.env"
+rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '0|\n' > "$STUB_DIR/wt.skript"
+NEWSLETTER_UI=tui PATH="$BIN2:$PATH" "$B" "$OC/deploy/compose/update.sh" --tag sha-bbbbbbb > "$WORK/old-update.out" 2>&1 </dev/null; rc=$?
+pruefe "compose update.sh: accepted: lines commented out" bash -c '[ "$1" = 0 ] && grep -q "^# SMTP_HOST=" "$2/.env"' _ "$rc" "$OC"
+
 # ---------------------------------------------------------------- Deploy-Sperre
 echo "== Deploy-Sperre (update.sh und settings.sh nie gleichzeitig)"
 SP="$WORK/sperre"; projekt "$SP"
@@ -1446,6 +1617,7 @@ cat > "$SPBIN/docker" <<'EOF3'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
+  "create "*) echo cid ;;
   "info --format") echo true ;;
   "config create")
     n="${@: -2:1}"; [ ! -e "$STUB_DIR/config.$n" ] || exit 1
@@ -1552,6 +1724,7 @@ for a in "$@"; do
   esac
 done
 case "$1 ${2:-}" in
+  "create "*) echo cid ;;
   "info --format")
     an=1; [ "${STUB_SWARM:-active}" != inactive ] || [ -e "$STUB_DIR/swarm-an" ] || an=0
     case "$*" in *NodeID*) echo nid2 ;; *LocalNodeState*) [ "$an" = 1 ] && echo active || echo inactive ;; *) [ "$an" = 1 ] && echo true || echo false ;; esac ;;
@@ -1804,8 +1977,8 @@ GO="$WORK/git-origin"; GK="$WORK/git-checkout"
 g() { git -c user.name=t -c user.email=t@example.test "$@"; }
 ( g init -q -b deploy "$GO" && cd "$GO" && echo alt > stand && g add stand && g commit -qm r && g tag deploy-1.2.0 && echo neu > stand && g commit -qam main ) >/dev/null 2>&1
 g clone -q "$GO" "$GK" 2>/dev/null
-kanal_wechsel() { # KANAL TAG -> Rückgabe von skripte_zum_kanal
-  ENV_FILE="$WORK/wechsel.env" NEWSLETTER_RELEASE_CHANNEL="$1" "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; skripte_zum_kanal "$3"' _ "$QUELLE/deploy/swarm/lib.sh" "$GK" "$2" >"$WORK/wechsel.out" 2>&1
+kanal_wechsel() { # KANAL TAG -> Rückgabe von sync_operating_files
+  ENV_FILE="$WORK/wechsel.env" NEWSLETTER_RELEASE_CHANNEL="$1" "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; sync_operating_files "$3"' _ "$QUELLE/deploy/swarm/lib.sh" "$GK" "$2" >"$WORK/wechsel.out" 2>&1
 }
 : > "$WORK/wechsel.env"
 kanal_wechsel stable 1.2.0; rc=$?
@@ -1820,12 +1993,21 @@ pruefe "zurück auf rolling: Branch deploy auf neuestem Stand" bash -c '[ "$1" =
 
 pruefe "image.yml: ein Release-Tag verschiebt latest nicht" grep -q 'latest=false' "$QUELLE/.github/workflows/image.yml"
 pruefe "deploy-branch.yml: Release bekommt seinen Skriptstand deploy-<Version>" \
-  bash -c 'grep -q "tags: \[.v\*\.\*\.\*.\]" "$1" && grep -q "deploy-\${GITHUB_REF_NAME#v}" "$1"' _ "$QUELLE/.github/workflows/deploy-branch.yml"
+  grep -qF 'deploy-${GITHUB_REF_NAME#v}' "$QUELLE/.github/workflows/deploy-branch.yml"
+# Card 14B52CFB: manifest first, then the script state, then the release. Nothing of a release is visible before.
+job() { awk -v job="  $1:" '$0 == job { on = 1; next } on && /^  [a-z-]+:$/ { exit } on' "$QUELLE/.github/workflows/image.yml"; }
+pruefe "  ein Release-Tag allein legt ihn nicht an" \
+  bash -c '! grep -qE "^ +tags:" "$1" && grep -q "^  workflow_call:" "$1"' _ "$QUELLE/.github/workflows/deploy-branch.yml"
+pruefe "image.yml: Skriptstand erst nach dem Manifest" \
+  bash -c 'grep -q "needs: merge" <<<"$1" && grep -q "uses: ./.github/workflows/deploy-branch.yml" <<<"$1"' _ "$(job deploy-state)"
+pruefe "image.yml: veröffentlicht den Release-Entwurf erst danach" \
+  bash -c 'grep -q "needs: deploy-state" <<<"$1" && grep -q "gh release edit .*--draft=false" <<<"$1"' _ "$(job publish-release)"
 # ---------------------------------------------------------------- Einrichtung komplett (Karte 498B4CF0)
 BIN6="$WORK/bin-neu"; mkdir -p "$BIN6"
 cat > "$BIN6/docker" <<'EOF'
 #!/usr/bin/env bash
 case "$1 ${2:-}" in
+  "create "*) echo cid ;;
   "run --rm") printf 'docker %s\n' "$*" >> "$STUB_LOG"
     case " $* " in *" -i "*) cat >> "$STUB_DIR/sql" ;; *) [ -z "${STUB_DB_FEHLT:-}" ] || [ -s "$STUB_DIR/sql" ] || { echo "ERROR 1045 (28000): Access denied" >&2; exit 1; } ;; esac ;;
   "version --format") echo "${STUB_ARCH:-amd64}" ;;
@@ -2016,62 +2198,337 @@ pruefe "  with a message that says why" grep -qi "commit" "$DS/pull.out"
 git -C "$INST" reset -q --hard HEAD~1
 
 upstream checkout -q deploy; upstream tag deploy-9.9.9; upstream checkout -q main; new_deploy README.md
-ENV_FILE="$INST/.env" NEWSLETTER_RELEASE_CHANNEL=stable "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; skripte_zum_kanal 9.9.9' \
+ENV_FILE="$INST/.env" NEWSLETTER_RELEASE_CHANNEL=stable "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; sync_operating_files 9.9.9' \
   _ "$INST/deploy/swarm/lib.sh" "$INST" >/dev/null 2>&1; rc=$?
 pruefe "stable: the release scripts come without history too" bash -c \
   '[ "$1" = 10 ] && [ "$(git -C "$2" rev-list --count HEAD)" = 1 ]' _ "$rc" "$INST"
 pruefe "  and the folder stays under 1 MB" smaller_than "$INST" 1024
 pruefe "  back to branch deploy afterwards" pull_deploy
 
-# The guide for an existing folder is executed as written: first fenced block below its heading.
-OLD="$DS/old"
-g clone -q --branch deploy "$URL" "$OLD" 2>/dev/null
-printf 'SECRET=keep-me\n' > "$OLD/.env"; mkdir -p "$OLD/backups"; echo dump > "$OLD/backups/one"
-g -C "$OLD" branch main origin/main; g -C "$OLD" branch server/host-local
-g -C "$OLD" checkout -qb server/own; echo "# own" >> "$OLD/CHANGELOG.md"; g -C "$OLD" commit -qam own
-g -C "$OLD" checkout -q deploy; echo "# parked" >> "$OLD/CHANGELOG.md"; g -C "$OLD" stash -q
-pruefe "existing folder as cloned before is big" nicht smaller_than "$OLD/.git" 3000
-sed -n '/^### Bestehenden Ordner verkleinern/,$p' "$QUELLE/docs/deploy-anleitung.md" | sed -n '/^```sh/,/^```$/{/^```/!p;/^```$/q;}' \
-  > "$DS/shrink.sh"
-pruefe "guide: shrink the existing folder" bash -c \
-  '[ -s "$1" ] && sed "s#^cd /srv/newsletter.*#cd $2#" "$1" | GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test bash -e' _ "$DS/shrink.sh" "$OLD"
-pruefe "  .git is under 1 MB afterwards" smaller_than "$OLD/.git" 1024
-pruefe "  .env and backups untouched" bash -c 'grep -qx SECRET=keep-me "$1/.env" && grep -qx dump "$1/backups/one"' _ "$OLD"
-pruefe "  branch with own commits and stash of the operator stay" bash -c \
-  'git -C "$1" rev-parse -q --verify server/own >/dev/null && [ -n "$(git -C "$1" stash list)" ]' _ "$OLD"
-pruefe "  local branches that GitHub has are gone" gleich \
-  "$(git -C "$OLD" for-each-ref --format='%(refname:short)' refs/heads | tr '\n' ' ')" "deploy server/own "
-pruefe "  newest operating files" at_upstream "$OLD"
-new_deploy README.md; big_file video.bin
-g -C "$OLD" pull -q --ff-only >/dev/null 2>&1
-pruefe "  even a plain git pull fetches only deploy from now on" bash -c '[ "$(du -sk "$1/.git" | cut -f1)" -lt 1024 ]' _ "$OLD"
+# ---------------------------------------------------------------- update.sh fetches itself (card C8FE5D64)
+# Real git against a throwaway origin, docker is the stub: CUR = --tag, so update.sh ends after the file sync.
+echo "== update.sh: fetches the operating files itself, shrinks .git, keeps local changes"
+server() { # DIR [clone options...]: operations checkout with .env, override file and backups
+  local d="$1"; shift
+  [ $# -gt 0 ] || set -- --depth 1 --single-branch
+  g clone -q "$@" -b deploy "$URL" "$d" 2>/dev/null
+  printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\nNEWSLETTER_RELEASE_CHANNEL=rolling\nSECRET=keep-me\n' > "$d/.env"; chmod 600 "$d/.env"
+  mkdir -p "$d/backups"; echo dump > "$d/backups/one"; echo "services: {}" > "$d/compose.override.yaml"
+}
+untouched() { grep -qx SECRET=keep-me "$1/.env" && grep -qx dump "$1/backups/one" && grep -qx 'services: {}' "$1/compose.override.yaml"; }
+update() { # DIR swarm|compose [options...]
+  local d="$1" way="$2"; shift 2
+  "$B" "$d/deploy/$way/update.sh" --tag sha-aaaaaaa --yes "$@" > "$DS/update.out" 2>&1 </dev/null
+}
+said() { grep -qF -- "$1" "$DS/update.out"; }
+deploy_commit() { # SHELL-SNIPPET: run inside a checkout of branch deploy, then commit
+  upstream checkout -q deploy; (cd "$SRC" && "$B" -c "$1"); upstream add -A; upstream commit -qm change; upstream checkout -q main
+}
+head_of() { git -C "$1" rev-parse HEAD; }
+snapshot() { (cd "$1" && find . -type f -print0 | sort -z | xargs -0 cksum); }
+clean_checkout() { [ -z "$(git -C "$1" status --porcelain --untracked-files=no)" ]; }
+script_marker='sed "s/^set -euo pipefail\$/set -euo pipefail\necho NEW-SCRIPT/" deploy/$way/update.sh > x && cat x > deploy/$way/update.sh && rm x'
 
-run_guide() { sed "s#^cd /srv/newsletter.*#cd $1#" "$DS/shrink.sh" | GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test bash; }
+for way in swarm compose; do
+  S="$DS/srv-$way"; server "$S"
+  pruefe "$way: fresh install, nothing to fetch" update "$S" "$way"
+  pruefe "  says the files are current" said "Betriebsdateien sind aktuell"
+  pruefe "  and does not shrink a small folder" nicht said "Git-Ordner"
+  deploy_commit "way=$way; $script_marker"
+  before="$(snapshot "$S")"
+  pruefe "$way: --dry-run with a newer state" update "$S" "$way" --dry-run
+  pruefe "  names the changed file" said "deploy/$way/update.sh"
+  pruefe "  and changes nothing, not even in .git" gleich "$(snapshot "$S")" "$before"
+  pruefe "$way, rolling: update.sh fetches the newest files itself" update "$S" "$way"
+  pruefe "  folder is at the newest deploy commit" at_upstream "$S"
+  pruefe "  names what changed" said "deploy/$way/update.sh"
+  pruefe "  restarts exactly once with the new script" gleich "$(grep -c NEW-SCRIPT "$DS/update.out")" 1
+  pruefe "  and reaches the update itself" said "läuft bereits auf sha-aaaaaaa"
+  pruefe "  .env, override and backups untouched" untouched "$S"
+  deploy_commit "echo '# again' >> README.md"
+  mv "$SRC" "$SRC.gone"; old="$(head_of "$S")"
+  pruefe "$way: GitHub unreachable stops with a clear message" nicht update "$S" "$way"
+  pruefe "  says so" said "GitHub ist nicht erreichbar"
+  pruefe "  and changes nothing" gleich "$(head_of "$S")" "$old"
+  pruefe "  --no-fetch runs with the files at hand" update "$S" "$way" --no-fetch
+  pruefe "  --redeploy needs no GitHub" "$B" "$S/deploy/$way/update.sh" --redeploy --dry-run --yes
+  mv "$SRC.gone" "$SRC"
+  pruefe "  loop guard: no second fetch after a restart" env NEWSLETTER_SKRIPTE_GEWECHSELT=1 "$B" "$S/deploy/$way/update.sh" --tag sha-aaaaaaa --yes
+  pruefe "  folder unchanged by it" gleich "$(head_of "$S")" "$old"
+done
+
+# Acceptance finding 1: a folder git refuses to read (other owner) must never end the fetch silently.
+for way in swarm compose; do
+  R="$DS/foreign-$way"; server "$R"; deploy_commit "echo '# owner' >> README.md"; old="$(head_of "$R")"
+  # CI runners ship safe.directory=*, so keep system and user config out of this test.
+  export GIT_TEST_ASSUME_DIFFERENT_OWNER=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+  pruefe "$way: folder of another user stops the update" nicht update "$R" "$way"
+  pruefe "  says that git cannot read it, and what to do" bash -c 'grep -q "Git kann" "$1" && grep -q "safe.directory" "$1" && grep -q -- "--no-fetch" "$1"' _ "$DS/update.out"
+  pruefe "  the update itself is not reached" nicht said "läuft bereits"
+  pruefe "  --no-fetch still runs" update "$R" "$way" --no-fetch
+  unset GIT_TEST_ASSUME_DIFFERENT_OWNER GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL
+  pruefe "  nothing was changed meanwhile" gleich "$(head_of "$R")" "$old"
+  rm -rf "$R/.git"
+  pruefe "$way: folder without git: update runs" update "$R" "$way"
+  pruefe "  and says that nothing was fetched" said "kein Git-Ordner"
+done
+
+# Acceptance finding 2: stable --dry-run shows the target release, the changed files and conflicts.
+dry_stable() { # RELEASE DIR swarm|compose
+  STUB_RELEASE="$1" "$B" "$2/deploy/$3/update.sh" --dry-run --yes > "$DS/update.out" 2>&1 </dev/null
+}
+for way in swarm compose; do
+  Q="$DS/stable-$way"; server "$Q"; sed -i.bak 's/CHANNEL=rolling/CHANNEL=stable/' "$Q/.env"; rm "$Q/.env.bak"
+  release="7.7.1"; [ "$way" = swarm ] || release="7.7.2"
+  deploy_commit "echo '# release $way' >> docs/BETRIEB.md"; upstream tag "deploy-$release" deploy
+  before="$(snapshot "$Q")"
+  pruefe "$way: stable --dry-run with a newer release" dry_stable "$release" "$Q" "$way"
+  pruefe "  names the target version" said "$release"
+  pruefe "  lists the changed file" said "docs/BETRIEB.md"
+  pruefe "  changes nothing" gleich "$(snapshot "$Q")" "$before"
+  echo "# mine" >> "$Q/docs/BETRIEB.md"; before="$(snapshot "$Q")"
+  pruefe "$way: stable --dry-run reports the conflict" nicht dry_stable "$release" "$Q" "$way"
+  pruefe "  says so and names the file" bash -c 'grep -q widersprechen "$1" && grep -q "docs/BETRIEB.md" "$1"' _ "$DS/update.out"
+  pruefe "  changes nothing" gleich "$(snapshot "$Q")" "$before"
+  export STUB_CURL_FEHLER=1
+  pruefe "$way: stable --dry-run without the release list still runs" dry_stable "$release" "$Q" "$way"
+  pruefe "  says the release could not be read" said "nicht abrufbar"
+  unset STUB_CURL_FEHLER
+done
+
+echo "== local changes"
+L="$DS/local"; server "$L"
+deploy_commit "echo '# upstream' >> docs/BETRIEB.md"
+git -C "$SRC" show deploy:docs/BETRIEB.md > "$L/docs/BETRIEB.md"
+pruefe "same content as upstream: taken over" update "$L" swarm
+pruefe "  nothing left modified" clean_checkout "$L"
+pruefe "  newest commit" at_upstream "$L"
+
+echo "# operator" >> "$L/deploy/swarm/stack.yaml"; chmod +x "$L/CHANGELOG.md"
+deploy_commit "echo '# upstream' >> README.md"
+pruefe "change in a file upstream left alone: kept" update "$L" swarm
+pruefe "  still there" grep -qx "# operator" "$L/deploy/swarm/stack.yaml"
+pruefe "  mode change kept" test -x "$L/CHANGELOG.md"
+pruefe "  named in the output" said "deploy/swarm/stack.yaml"
+pruefe "  newest commit" at_upstream "$L"
+pruefe "  and without any newer state it still runs" update "$L" compose
+
+deploy_commit "{ echo '# upstream top'; cat deploy/swarm/stack.yaml; } > x && cat x > deploy/swarm/stack.yaml && rm x"
+pruefe "both changed, different places: merged" update "$L" swarm
+pruefe "  both changes present" bash -c 'grep -qx "# operator" "$1" && grep -qx "# upstream top" "$1"' _ "$L/deploy/swarm/stack.yaml"
+pruefe "  newest commit" at_upstream "$L"
+
+refused() { # NAME FILE: update stops before any change and names the file
+  local old before
+  old="$(head_of "$L")"; before="$(cksum < "$L/$2" 2>/dev/null || echo gone)"
+  pruefe "$1: stops" nicht update "$L" swarm
+  pruefe "  names $2" said "$2"
+  pruefe "  head unchanged" gleich "$(head_of "$L")" "$old"
+  pruefe "  file unchanged" gleich "$(cksum < "$L/$2" 2>/dev/null || echo gone)" "$before"
+  pruefe "  other local change unchanged" grep -qx "# operator" "$L/deploy/swarm/stack.yaml"
+}
+echo "# mine" >> "$L/README.md"; deploy_commit "echo '# theirs' >> README.md"
+refused "conflicting change" README.md
+git -C "$L" checkout -q README.md
+pruefe "  after undoing it the update works" update "$L" swarm
+
+rm "$L/README.md"; deploy_commit "echo '# theirs 2' >> README.md"
+refused "deleted here, changed upstream" README.md
+git -C "$L" checkout -q README.md; update "$L" swarm
+
+echo "# staged" >> "$L/README.md"; git -C "$L" add README.md; git -C "$L" show HEAD:README.md > "$L/README.md"
+deploy_commit "echo '# x' >> CHANGELOG.md"
+refused "change only staged" README.md
+git -C "$L" reset -q --hard; echo "# operator" >> "$L/deploy/swarm/stack.yaml"
+
+echo mine > "$L/docs/new.md"; deploy_commit "echo theirs > docs/new.md"
+refused "own file where upstream adds another one" docs/new.md
+echo theirs > "$L/docs/new.md"
+pruefe "  same content: taken over" update "$L" swarm
+pruefe "  and tracked now" git -C "$L" ls-files --error-unmatch docs/new.md
+pruefe "  .env, override and backups untouched" untouched "$L"
+
+echo "== shrinking the git folder"
+big() { ! smaller_than "$1/.git" 3000; }
+F="$DS/full"; server "$F" --no-single-branch
+g -C "$F" branch main origin/main; g -C "$F" branch server/host-local
+pruefe "old full clone is big" big "$F"
+pruefe "  update.sh shrinks it" update "$F" swarm
+pruefe "  .git under 1 MB" smaller_than "$F/.git" 1024
+pruefe "  only branch deploy and origin/deploy, no tags" gleich \
+  "$(git -C "$F" for-each-ref --format='%(refname)' | tr '\n' ' ')" "refs/heads/deploy refs/remotes/origin/deploy "
+pruefe "  one commit" gleich "$(git -C "$F" rev-list --count --all)" 1
+pruefe "  names size before and after" bash -c 'grep -q "Git-Ordner verkleinert: vorher .*, nachher " "$1"' _ "$DS/update.out"
+pruefe "  .env, override and backups untouched" untouched "$F"
+deploy_commit "echo '# after shrinking' >> README.md"; big_file later.bin
+pruefe "  next update works and stays small" update "$F" compose
+pruefe "  newest commit" at_upstream "$F"
+pruefe "  still under 1 MB" smaller_than "$F/.git" 1024
+pruefe "  plain git pull stays small too" bash -c 'git -C "$1" pull -q --ff-only && [ "$(du -sk "$1/.git" | cut -f1)" -lt 1024 ]' _ "$F"
+
+not_shrunk() { # NAME DIR WORD: update runs, folder stays, output says what was found
+  pruefe "$1: update runs" update "$2" swarm
+  pruefe "  newest commit" at_upstream "$2"
+  pruefe "  not shrunk" big "$2"
+  pruefe "  says what it found" said "$3"
+}
+O="$DS/own-branch"; server "$O" --no-single-branch
+g -C "$O" checkout -qb server/own; echo "# own" >> "$O/CHANGELOG.md"; g -C "$O" commit -qam own; g -C "$O" checkout -q deploy
+deploy_commit "echo '# o' >> README.md"
+not_shrunk "own commit on another branch" "$O" server/own
+pruefe "  branch still there" git -C "$O" rev-parse -q --verify server/own
+T="$DS/own-stash"; server "$T" --no-single-branch
+echo "# parked" >> "$T/CHANGELOG.md"; g -C "$T" stash -q
+deploy_commit "echo '# t' >> README.md"
+not_shrunk "stash" "$T" Stash
+pruefe "  stash still there" bash -c '[ -n "$(git -C "$1" stash list)" ]' _ "$T"
+W="$DS/own-worktree"; server "$W" --no-single-branch
+g -C "$W" worktree add -q --detach "$DS/extra-worktree"
+deploy_commit "echo '# w' >> README.md"
+not_shrunk "second worktree" "$W" Worktree
+G="$DS/own-tag"; server "$G" --no-single-branch
+g -C "$G" checkout -q --detach; echo "# tagged" >> "$G/CHANGELOG.md"; g -C "$G" commit -qam tagged; g -C "$G" tag keep-me; g -C "$G" checkout -q deploy
+deploy_commit "echo '# g' >> README.md"
+not_shrunk "own commit held by a tag" "$G" keep-me
+
+DEV="$DS/dev"; g clone -q "$URL" "$DEV" 2>/dev/null; g -C "$DEV" checkout -q deploy
+: > "$DEV/Cargo.toml"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\nNEWSLETTER_RELEASE_CHANNEL=rolling\n' > "$DEV/.env"
+deploy_commit "echo '# d' >> README.md"; old="$(head_of "$DEV")"
+pruefe "development folder: update runs" update "$DEV" swarm
+pruefe "  nothing fetched or checked out" gleich "$(head_of "$DEV")" "$old"
+pruefe "  not shrunk" big "$DEV"
+pruefe "  says why" said "kein Betriebs-Checkout"
+
 # The state found on a real server: full clone, only remote refs removed, shallow fetch after deploy had moved on.
-# Release tags keep the whole history of main, and the cut history looks like local commits.
 half_shrunk() { # DIR
-  g clone -q --branch deploy "$URL" "$1" 2>/dev/null; g -C "$1" branch main v0.1.0
-  new_deploy README.md
+  server "$1" --no-single-branch; g -C "$1" branch main v0.1.0
+  deploy_commit "echo '# h' >> README.md"
   g -C "$1" config remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy
   git -C "$1" for-each-ref --format='delete %(refname)' refs/remotes | git -C "$1" update-ref --no-deref --stdin
   g -C "$1" fetch -q --depth 1 origin +refs/heads/deploy:refs/remotes/origin/deploy
   g -C "$1" reflog expire --expire=now --all; g -C "$1" gc -q --prune=now
 }
 HALF="$DS/half"; half_shrunk "$HALF"
-pruefe "half shrunk folder is still big" nicht smaller_than "$HALF/.git" 3000
-pruefe "  guide finishes it, without a false stop" run_guide "$HALF"
-pruefe "  .git is under 1 MB" smaller_than "$HALF/.git" 1024
+pruefe "half shrunk folder is still big" big "$HALF"
+pruefe "  update.sh finishes it, without a false stop" update "$HALF" swarm
+pruefe "  .git under 1 MB" smaller_than "$HALF/.git" 1024
 pruefe "  newest operating files" at_upstream "$HALF"
 HALF2="$DS/half2"; half_shrunk "$HALF2"
 pruefe "pull-deploy.sh also works after a shallow fetch by hand" "$B" "$HALF2/scripts/pull-deploy.sh"
 pruefe "  newest operating files" at_upstream "$HALF2"
-OWN="$DS/own"; g clone -q --branch deploy "$URL" "$OWN" 2>/dev/null
-echo "# server" >> "$OWN/CHANGELOG.md"; g -C "$OWN" commit -qam "server change"; mine="$(git -C "$OWN" rev-parse deploy)"
-pruefe "guide, pasted without bash -e, stops at local commits" nicht run_guide "$OWN"
-pruefe "  and leaves them on the branch" gleich "$(git -C "$OWN" rev-parse deploy)" "$mine"
 g -C "$INST" config --add remote.origin.fetch +refs/heads/main:refs/remotes/origin/main
 pruefe "pull-deploy.sh replaces several fetch lines by deploy alone" bash -c \
   '"$1" "$2/scripts/pull-deploy.sh" && [ "$(git -C "$2" config --get-all remote.origin.fetch)" = +refs/heads/deploy:refs/remotes/origin/deploy ]' _ "$B" "$INST"
+
+# ---------------------------------------------------------------- git pull on a release state (card CA9FF6D9)
+# Real git: a release commit beside the branch as deploy-branch.yml makes it, shallow server clones as documented.
+echo "== git pull on a release state"
+RP="$WORK/release-pull"; RO="$RP/origin.git"; RD="$RP/deploy"; mkdir -p "$RP"
+g init -q --bare "$RO"; g init -q -b deploy "$RD"; g -C "$RD" remote add origin "file://$RO"
+"$B" "$QUELLE/deploy/branch/export.sh" "$RD"
+g -C "$RD" add -A; g -C "$RD" commit -qm "deploy 1"
+echo "# 1.0.0" >> "$RD/README.md"; g -C "$RD" commit -qam "deploy: Release v1.0.0"; g -C "$RD" tag deploy-1.0.0
+g -C "$RD" reset -q --hard HEAD~1; echo "# main moved on" >> "$RD/CHANGELOG.md"; g -C "$RD" commit -qam "deploy 2"
+g -C "$RD" push -q origin deploy deploy-1.0.0
+plain_git() { env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git "$@"; }
+pull_ok() { plain_git -C "$1" pull > "$RP/git.out" 2>&1 && ! grep -qiE "divergent|fatal|error|conflict" "$RP/git.out"; }
+release_server() { # DIR CHANNEL: documented clone of branch deploy
+  g clone -q --depth 1 --single-branch -b deploy "file://$RO" "$1" 2>/dev/null
+  printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\nNEWSLETTER_RELEASE_CHANNEL=%s\n' "$2" > "$1/.env"
+}
+to_release() { "$B" "$1/scripts/pull-deploy.sh" --tag deploy-1.0.0 > "$RP/pull.out" 2>&1; }
+run_update() { # DIR WAY [env...]
+  local d="$1" way="$2"; shift 2
+  env "$@" "$B" "$d/deploy/$way/update.sh" --tag sha-aaaaaaa --yes > "$RP/update.out" 2>&1 </dev/null &&
+    ! grep -q "kein Betriebs-Checkout" "$RP/update.out"
+}
+for way in swarm compose; do
+  # As a release script before this rule left the folder: on the tag, git pull still aimed at the branch.
+  S="$RP/$way-old"; release_server "$S" stable; to_release "$S"
+  g -C "$S" config --replace-all remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy
+  pruefe "$way: left by an older script, git pull reports diverged branches" nicht pull_ok "$S"
+  g -C "$S" checkout -q deploy-1.0.0
+  pruefe "  the new script, restarted by the old one, finishes the switch" run_update "$S" "$way" NEWSLETTER_SKRIPTE_GEWECHSELT=1
+  pruefe "  git pull then ends cleanly" pull_ok "$S"
+  for channel in stable rolling; do
+    S="$RP/$way-$channel"; release_server "$S" "$channel"
+    pruefe "$way, $channel: switch to the release state" to_release "$S"
+    pruefe "  git pull ends cleanly" pull_ok "$S"
+    pruefe "  again: still clean" pull_ok "$S"
+    pruefe "  update.sh afterwards works" run_update "$S" "$way"
+    pruefe "  and git pull is still clean" pull_ok "$S"
+  done
+  pruefe "$way, rolling: update.sh went back to the branch" \
+    gleich "$(g -C "$RP/$way-rolling" symbolic-ref --short HEAD)" deploy
+  pruefe "  and says that git pull is not needed" grep -qF "git pull ist nicht nötig" "$RP/update.out"
+done
+
+# ---------------------------------------------------------------- newest release without its image (card 14B52CFB)
+echo "== update.sh: Release ohne Abbild (wird noch gebaut)"
+BM="$WORK/bin-manifest"; mkdir -p "$BM"
+cat > "$BM/docker" <<EOF
+#!/usr/bin/env bash
+case "\$1 \${2:-}" in
+  "inspect --format") echo healthy; exit 0 ;;
+  "compose "*) case "\$*" in *" ps -q app") echo cid; exit 0 ;; esac ;;
+  "image inspect") case "\${@: -1}" in *:1.0.0) exit 1 ;; esac ;; # not on this server yet
+  "manifest inspect")
+    printf 'docker %s\n' "\$*" >> "\$STUB_LOG"
+    [ -z "\${STUB_MANIFEST_ERROR:-}" ] || { echo "\$STUB_MANIFEST_ERROR" >&2; exit 1; }
+    exit 0 ;;
+esac
+exec "\${STUB_BASE:-$BIN2}/docker" "\$@"
+EOF
+chmod +x "$BM/docker"
+state() { { g -C "$1" rev-parse HEAD; g -C "$1" symbolic-ref -q HEAD; g -C "$1" status --porcelain; cat "$1/.env"; } 2>&1; }
+missing_image_run() { # DIR WAY ERROR [args...]
+  local d="$1" way="$2" error="$3"; shift 3
+  : > "$STUB_LOG"
+  PATH="$BM:$PATH" STUB_RELEASE=1.0.0 STUB_MANIFEST_ERROR="$error" NEWSLETTER_WARTEN=0 \
+    timeout 60 "$B" "$d/deploy/$way/update.sh" --yes "$@" > "$RP/missing.out" 2>&1 </dev/null
+}
+for way in swarm compose; do
+  for missing in "manifest unknown" "no such manifest: ghcr.io/magicalwig34653/newsletter-rs:1.0.0"; do
+    S="$RP/$way-missing-${missing%% *}"; release_server "$S" stable
+    sed -i.x 's/^NEWSLETTER_IMAGE_TAG=.*/NEWSLETTER_IMAGE_TAG=0.9.0/' "$S/.env"; rm -f "$S/.env.x"
+    state "$S" > "$RP/before"
+    missing_image_run "$S" "$way" "$missing"; rc=$?
+    pruefe "$way, $missing: Abbruch" nicht gleich "$rc" 0
+    pruefe "  sagt: wird noch gebaut" enthaelt "$RP/missing.out" "Version 1.0.0 wird noch gebaut, bitte später erneut"
+    pruefe "  Betriebsdateien und .env unverändert" gleich "$(state "$S")" "$(cat "$RP/before")"
+    pruefe "  nichts gezogen, angelegt oder ausgerollt" nicht grep -qE '^docker (pull|create |stack|service|secret create|compose .*(pull|up|run))' "$STUB_LOG"
+  done
+  missing_image_run "$S" "$way" "manifest unknown" --dry-run; rc=$?
+  pruefe "  --dry-run sagt es auch" bash -c '[ "$1" != 0 ] && grep -q "wird noch gebaut" "$2"' _ "$rc" "$RP/missing.out"
+  missing_image_run "$S" "$way" "dial tcp: lookup ghcr.io: no such host" --dry-run
+  pruefe "$way: Registry nicht erreichbar heißt nicht 'wird noch gebaut'" nicht grep -q "wird noch gebaut" "$RP/missing.out"
+  missing_image_run "$S" "$way" "" --dry-run
+  pruefe "$way: Abbild da: weiter wie bisher" bash -c 'grep -q "^docker manifest inspect .*newsletter-rs:1.0.0" "$1" && ! grep -q "wird noch gebaut" "$2"' _ "$STUB_LOG" "$RP/missing.out"
+done
+
+echo "== setup.sh: Erstinstallation, Release ohne Abbild"
+printf 'db geheim\n' > "$RP/db-pw"
+first_setup() { # DIR WAY ERROR
+  local d="$1" way="$2" args=(--yes --domain newsletter.example.test) base="$BIN2"
+  [ "$way" = compose ] || { base="$BIN3"
+    args+=(--swarm-init --db-host db.example.test --db-admin-user root --db-admin-password-file "$RP/db-pw"); }
+  : > "$STUB_LOG"
+  PATH="$BM:$PATH" STUB_BASE="$base" STUB_SWARM=inactive STUB_RELEASE=1.0.0 STUB_TAG=1.0.0 STUB_MANIFEST_ERROR="$3" NEWSLETTER_WARTEN=0 \
+    timeout 60 "$B" "$d/deploy/$way/setup.sh" "${args[@]}" > "$RP/setup.out" 2>&1 </dev/null
+}
+files() { (cd "$1" && find . -path ./.git -prune -o -type f -print | sort); }
+for way in swarm compose; do
+  S="$RP/$way-first"; release_server "$S" stable; rm -f "$S/.env" "$STUB_DIR"/secret.* "$STUB_DIR/swarm-an"
+  files "$S" > "$RP/before"
+  first_setup "$S" "$way" "manifest unknown"; rc=$?
+  pruefe "$way: Abbruch" nicht gleich "$rc" 0
+  pruefe "  sagt: wird noch gebaut" enthaelt "$RP/setup.out" "Version 1.0.0 wird noch gebaut, bitte später erneut. Am System wurde nichts geändert."
+  pruefe "  keine Datei angelegt (.env, Schlüsseldatei)" gleich "$(files "$S")" "$(cat "$RP/before")"
+  pruefe "  kein swarm init, keine Datenbank, kein Secret, nichts gestartet" nicht grep -qE '^docker (swarm init|run |secret create|pull|stack|service|compose .*(pull|up|run))' "$STUB_LOG"
+  first_setup "$S" "$way" ""; rc=$?
+  [ "$rc" = 0 ] || tail -n 15 "$RP/setup.out"
+  pruefe "$way: derselbe Befehl läuft durch, sobald das Abbild da ist" bash -c '[ "$1" = 0 ] && grep -qx NEWSLETTER_IMAGE_TAG=1.0.0 "$2"' _ "$rc" "$S/.env"
+done
 
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"

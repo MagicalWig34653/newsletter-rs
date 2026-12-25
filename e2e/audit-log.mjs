@@ -172,8 +172,8 @@ await message(/^\s*67 Einträge/);
 // ---------------------------------------------------------------- Area and action
 await button('Filter').click();
 await button('Bereich', dialog()).click();
-await button('Tags und Gruppen', dialog()).click();
-await message('Bereich: Tags und Gruppen');
+await button('Tags und Adressgruppen', dialog()).click();
+await message('Bereich: Tags und Adressgruppen');
 await count(3);
 await button('Bereich entfernen').click();
 await button('Filter').click();

@@ -33,7 +33,7 @@ const server = createServer(async (req, res) => {
       id: 'msg_test',
       type: 'message',
       role: 'assistant',
-      model: 'claude-sonnet-5-5',
+      model: JSON.parse(body).model,
       content: [{ type: 'text', text: next.text ?? '<result></result>' }],
       stop_reason: 'end_turn',
       usage: { input_tokens: 1, output_tokens: 1 },
@@ -41,4 +41,7 @@ const server = createServer(async (req, res) => {
   }
   send(res, 404, {});
 });
+// Ends with the script that started it, also when that script is killed.
+const parent = process.ppid;
+setInterval(() => { if (process.ppid !== parent) process.exit(0); }, 500).unref();
 server.listen(0, '127.0.0.1', () => writeFileSync(process.argv[2], String(server.address().port)));

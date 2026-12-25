@@ -65,6 +65,7 @@ docker compose version >/dev/null 2>&1 || fail "docker compose fehlt (Docker Com
 [ -r "$TEMPLATE" ] || fail "Vorlage $TEMPLATE fehlt (Projektordner ist der Checkout des Branches deploy)"
 [ ! -e "$ZIEL" ] || fail "$ZIEL gibt es schon; nichts überschrieben. Werte ändern: deploy/compose/settings.sh, ausrollen: deploy/compose/update.sh"
 load_tables
+[ "$DRY$NO_DEPLOY" != 00 ] || [ -n "$TAG" ] || release_before_setup "${WERT[NEWSLETTER_RELEASE_CHANNEL]-}"
 TMPD="$(mktemp -d)"
 trap 'cleanup; rm -rf "$TMPD"' EXIT
 # ---------------------------------------------------------------- Angaben (zwei Fragen, siehe lib.sh)

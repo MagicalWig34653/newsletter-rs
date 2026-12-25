@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { brand, loadBrand, logoSrc } from './brand.svelte';
+  void loadBrand();
   import { tick, type Snippet } from 'svelte';
   import { Tooltip } from 'bits-ui';
   import { ChevronRight, ChevronsUpDown, LogOut, Palette, PanelLeft, UserRound, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { abmelden, app, href, kundeWechseln, teilpfad, type NewsletterShort } from './api.svelte';
-  import { BEREICHE, bereichZu, sichtbar } from './navigation';
+  import { BEREICHE, MENU_GROUPS, bereichZu, sichtbar } from './navigation';
   import Darstellung from './Darstellung.svelte';
 
   let { titel, children }: { titel: string; children: Snippet } = $props();
@@ -60,7 +62,7 @@
   // kein Name, dann steht dort nur „Newsletter“.
   const name = $derived.by(() => {
     const s = app.sitzung;
-    if (!s || (s.mandanten.length < 2 && s.mandant.name === 'Standard')) return 'Newsletter';
+    if (!s || (s.mandanten.length < 2 && s.mandant.name === 'Standard')) return brand.name ?? 'Newsletter';
     return s.mandant.name;
   });
   // Der Umschalter sortiert nach den Gruppen, die der Betreiber angelegt hat; ohne Gruppe stehen sie oben.
@@ -113,7 +115,7 @@
   });
 
   $effect(() => {
-    document.title = `${titel} · Newsletter-Verwaltung`;
+    document.title = `${titel} · ${brand.name ?? 'Newsletter-Verwaltung'}`;
   });
 
   function taste(e: KeyboardEvent) {
@@ -178,10 +180,10 @@
     {/if}
     {#snippet home(props: Record<string, unknown>)}
       <a {...props} class="mb-3 flex items-center gap-2.5 rounded-lg border border-transparent py-2 hover:border-border hover:bg-muted {collapsed ? 'justify-center' : 'px-2'}" href={href('/')}>
-        <img class="size-9 shrink-0 rounded-lg" src="/admin/icon/kachel.svg" alt="" width="36" height="36" />
+        <img class="size-9 shrink-0 rounded-lg" src={logoSrc()} alt="" width="36" height="36" />
         <span class="min-w-0 leading-tight {collapsed ? 'sr-only' : ''}">
           <strong class="block truncate text-[15px] tracking-tight">{name}</strong>
-          {#if name !== 'Newsletter'}<span class="block text-xs text-muted-foreground">Newsletter</span>{/if}
+          {#if name !== (brand.name ?? 'Newsletter')}<span class="block text-xs text-muted-foreground">{brand.name ?? 'Newsletter'}</span>{/if}
         </span>
       </a>
     {/snippet}
@@ -200,7 +202,9 @@
           Newsletter
           <select
             class="feld-auswahl min-h-10 w-full rounded-md border bg-background px-2 pr-8 text-sm font-normal text-foreground"
-            onchange={(e) => kundeWechseln(Number(e.currentTarget.value))}
+            onchange={(e) => {
+              if (!kundeWechseln(Number(e.currentTarget.value))) e.currentTarget.value = String(app.sitzung?.mandant.id);
+            }}
           >
             {#each ohneGruppe as m (m.id)}
               <option value={m.id} selected={m.id === app.sitzung?.mandant.id}>{m.name}</option>
@@ -218,24 +222,26 @@
     {/if}
 
     <nav class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" aria-label="Hauptnavigation">
-      {#each ['Newsletter', 'Verwaltung'] as gruppe (gruppe)}
-        {@const liste = eintraege.filter((b) => b.gruppe === gruppe)}
-        {#if liste.length}
-          {#if collapsed}
-            <div class="mx-1 my-2 border-t"><span class="sr-only">{gruppe}</span></div>
-          {:else}
-            <div class="px-2.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground">{gruppe}</div>
-          {/if}
-          {#each liste as b (b.id)}
-            {@const hier = aktiv?.id === b.id}
-            {#snippet entry(props: Record<string, unknown>)}
-              <a {...props} class="{link} {hier ? 'bg-secondary font-medium' : ''}" href={href(b.pfad)} aria-current={hier ? 'page' : undefined} title={collapsed ? undefined : b.beschreibung}>
-                <b.icon size={18} class="shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span class={label}>{b.titel}</span>
-              </a>
-            {/snippet}
-            {@render tip(b.titel, entry)}
-          {/each}
+      {#each MENU_GROUPS as group (group)}
+        {@const list = eintraege.filter((b) => b.group === group)}
+        {#if list.length}
+          <div role={group ? 'group' : undefined} aria-label={group || undefined}>
+            {#if group && collapsed}
+              <div class="mx-1 my-2 border-t"></div>
+            {:else if group}
+              <div class="px-2.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground" aria-hidden="true">{group}</div>
+            {/if}
+            {#each list as b (b.id)}
+              {@const hier = aktiv?.id === b.id}
+              {#snippet entry(props: Record<string, unknown>)}
+                <a {...props} class="{link} {hier ? 'bg-secondary font-medium' : ''}" href={href(b.pfad)} aria-current={hier ? 'page' : undefined} title={collapsed ? undefined : b.beschreibung}>
+                  <b.icon size={18} class="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span class={label}>{b.titel}</span>
+                </a>
+              {/snippet}
+              {@render tip(b.titel, entry)}
+            {/each}
+          </div>
         {/if}
       {/each}
     </nav>
@@ -289,8 +295,8 @@
       <!-- Phone and collapsed sidebar: the choice is out of sight, the active customer must still show. -->
       {#if kunde}<strong class="block truncate text-sm {collapsed ? '' : 'lg:hidden'}"><span class="sr-only">Newsletter: </span>{kunde}</strong>{/if}
       <nav class="flex min-w-0 items-center gap-1 text-sm text-muted-foreground" aria-label="Pfad">
-        <img class="mr-1 size-6 shrink-0 rounded-md" src="/admin/icon/kachel.svg" alt="" width="24" height="24" />
-        <span class="hidden sm:inline">Newsletter</span>
+        <img class="mr-1 size-6 shrink-0 rounded-md" src={logoSrc()} alt="" width="24" height="24" />
+        <span class="hidden sm:inline">{brand.name ?? 'Newsletter'}</span>
         <ChevronRight size={14} class="hidden shrink-0 sm:inline" aria-hidden="true" />
         {#if app.detail && aktiv}
           <a class="hidden shrink-0 hover:text-foreground sm:inline" href={href(aktiv.pfad)}>{aktiv.titel}</a>

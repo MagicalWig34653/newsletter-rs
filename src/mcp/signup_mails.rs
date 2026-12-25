@@ -2,15 +2,15 @@
 //! `signup_mails::service`. Each needs the chat right and `newsletter.verwalten`; test mails go only to the
 //! customer's test addresses.
 
-use super::{Ergebnis, Server, text};
-use crate::rechte::Umfang;
+use super::{Ergebnis, Server, text, zeit_de};
+use crate::permissions::Scope;
 use crate::signup_mails::Kind;
 use crate::signup_mails::service::{self, Ctx, Input};
 use serde_json::{Value, json};
 
 impl Server {
-    async fn signup_newsletters(&self, u: &Umfang) -> Result<Vec<u64>, String> {
-        Ok(crate::rechte::newsletter_im_umfang(&self.store, u)
+    async fn signup_newsletters(&self, u: &Scope) -> Result<Vec<u64>, String> {
+        Ok(crate::permissions::newsletters_in_scope(&self.store, u)
             .await
             .map_err(|e| e.to_string())?
             .into_iter()
@@ -19,7 +19,7 @@ impl Server {
     }
 
     /// Which mail: `newsletter` (or the only/standard one) and `kind` confirm or welcome. Tags have none.
-    async fn signup_target(&self, a: &Value, u: &Umfang) -> Result<(u64, Kind), String> {
+    async fn signup_target(&self, a: &Value, u: &Scope) -> Result<(u64, Kind), String> {
         if !a["tag"].is_null() {
             return Err(
                 "Tags haben keine eigenen Anmelde-Mails; es gibt sie nur je Newsletter (newsletter, kind)."
@@ -35,7 +35,7 @@ impl Server {
         Ok((self.newsletter_waehlen(u, a).await?, kind))
     }
 
-    pub(super) async fn signup_mails(&self, a: &Value, u: &Umfang) -> Ergebnis {
+    pub(super) async fn signup_mails(&self, a: &Value, u: &Scope) -> Ergebnis {
         let n = self.signup_newsletters(u).await?;
         let ctx = self.signup_ctx(&n);
         let mut l = service::list(&ctx).await.map_err(|e| e.to_string())?;
@@ -81,7 +81,7 @@ impl Server {
         }
     }
 
-    pub(super) async fn signup_mail_read(&self, a: &Value, u: &Umfang) -> Ergebnis {
+    pub(super) async fn signup_mail_read(&self, a: &Value, u: &Scope) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
         let n = self.signup_newsletters(u).await?;
         let v = service::read(&self.signup_ctx(&n), newsletter, kind)
@@ -111,16 +111,13 @@ impl Server {
                 let when = if x["published_at"].is_null() {
                     "nicht übernommene Änderung".to_string()
                 } else {
-                    format!(
-                        "übernommen {}",
-                        x["published_at"].as_str().unwrap_or_default()
-                    )
+                    format!("übernommen {}", german(&x["published_at"]))
                 };
                 format!(
                     "- version {}: „{}“ ({when}, ersetzt {})",
                     x["id"],
                     x["subject"].as_str().unwrap_or_default(),
-                    x["replaced_at"].as_str().unwrap_or_default()
+                    german(&x["replaced_at"])
                 )
             })
             .collect();
@@ -151,7 +148,7 @@ impl Server {
     pub(super) async fn signup_mail_save(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
@@ -193,7 +190,7 @@ impl Server {
     pub(super) async fn signup_mail_test(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
@@ -263,7 +260,7 @@ impl Server {
     pub(super) async fn signup_mail_publish(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
@@ -298,7 +295,7 @@ impl Server {
     pub(super) async fn signup_mail_reset(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
@@ -326,7 +323,7 @@ impl Server {
     pub(super) async fn signup_mail_restore(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
@@ -364,7 +361,7 @@ impl Server {
     pub(super) async fn signup_mail_welcome(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let Some(on) = a["enabled"].as_bool() else {
@@ -444,7 +441,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "subject": {"type": "string", "description": "Betreff, eine Zeile; bei Seiten der Titel über dem Inhalt"},
                 "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{newsletter}}, {{valid_days}}, {{topic}}, {{confirm_link}}, {{unsubscribe_link}}, {{signup_link}} (signup_mail_read nennt die Platzhalter der Art). Mit blocks optional: ohne Angabe schreibt das Programm die Textfassung aus den Bausteinen"},
                 "html": {"type": "string", "description": "Optional, nur für Mails: HTML-Fassung"},
-                "blocks": {"type": "array", "description": "Bausteine wie beim Entwurf (heading, text, button, note, divider, spacer, image, columns); Pflicht für Seiten", "items": {"type": "object"}},
+                "blocks": {"type": "array", "description": "Bausteine wie beim Entwurf (heading, text, button, note, divider, spacer, image, columns); Pflicht für Seiten. Nur page_signup: genau ein {type: form, email_label, email_placeholder?, button_label, consent_text}; hinter consent_text steht immer der Hinweis zur Abmeldung", "items": {"type": "object"}},
                 "revision": {"type": "string", "description": "Optional: revision aus signup_mail_read; hat inzwischen jemand anderes geändert, wird nicht überschrieben"}
             })), "required": ["subject"]},
             "annotations": change(false)}),
@@ -484,4 +481,12 @@ pub(super) fn tools() -> Vec<Value> {
             }, "required": ["enabled"]},
             "annotations": change(false)}),
     ]
+}
+
+/// A stored time of the JSON answer as the person reads it.
+fn german(at: &Value) -> String {
+    at.as_str()
+        .and_then(|s| s.parse().ok())
+        .map(zeit_de)
+        .unwrap_or_default()
 }

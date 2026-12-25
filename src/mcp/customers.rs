@@ -2,18 +2,18 @@
 
 use super::assign::message;
 use super::{Ergebnis, Server, nummer, text};
+use crate::customer::{self, CustomerSettings};
 use crate::customer_lifecycle as lifecycle;
 use crate::link_address::{self, AddressError, MODE_SUBDOMAIN, MODE_SYSTEM, MODE_WEBSITE};
 use crate::mailserver::MANDANT;
-use crate::mandanten::{self, Angaben};
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::StoreError;
 use crate::{benutzer, newsletter};
 use serde_json::{Value, json};
 
 /// Answer of a change that waits for the person's yes (same pattern as `person_edit`).
 pub(super) fn ask(changes: String, wish: &str, a: &Value) -> Option<Ergebnis> {
-    let code = crate::versand::code(&crate::hilfe::sha256_hex(wish.as_bytes()));
+    let code = crate::versand::code(&crate::util::sha256_hex(wish.as_bytes()));
     (a["confirmation_code"].as_str() != Some(code.as_str())).then(|| {
         Ok((
             format!(
@@ -34,9 +34,9 @@ fn address_problem(e: AddressError) -> String {
 
 impl Server {
     /// The newsletter by name or address key, also a deactivated one.
-    async fn newsletter_named(&self, wish: &str) -> Result<mandanten::Mandant, String> {
+    async fn newsletter_named(&self, wish: &str) -> Result<customer::Customer, String> {
         let wish = wish.trim().to_lowercase();
-        mandanten::liste(&self.store)
+        customer::list_all(&self.store)
             .await
             .map_err(message)?
             .into_iter()
@@ -47,13 +47,16 @@ impl Server {
     pub(super) async fn newsletter_create(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
         let name = text(a, "name")?;
-        let id = mandanten::anlegen(&self.store, name, user, chrono::Utc::now())
-            .await
-            .map_err(message)?;
+        let address = a.get("address").and_then(Value::as_str);
+        let id =
+            customer::create_with_address(&self.store, name, address, user, chrono::Utc::now())
+                .await
+                .map_err(|(_, e)| message(e))?;
         newsletter::abgleichen(&self.store).await.map_err(message)?;
+        let url = self.signup_url(id).await?;
         Ok((
             format!(
-                "Newsletter „{}“ angelegt. Als Nächstes: Mailserver und Personen.",
+                "Newsletter „{}“ angelegt, Anmeldeseite: {url}. Als Nächstes: Mailserver und Personen.",
                 name.trim()
             ),
             json!({"changed": true, "id": id}),
@@ -183,10 +186,10 @@ impl Server {
                 .await
                 .map_err(|e| e.to_string())?,
             None => first
-                .kunde()
+                .customer()
                 .await
                 .map_err(message)?
-                .pruefadressen()
+                .test_addresses()
                 .into_iter()
                 .next()
                 .ok_or("Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).")?,
@@ -222,7 +225,7 @@ impl Server {
         self.only_superadmin(user).await?;
         let name = text(a, "name")?;
         let customer = self.newsletter_named(text(a, "newsletter")?).await?;
-        mandanten::umbenennen(
+        customer::rename(
             &self.store,
             customer.id,
             name,
@@ -238,20 +241,47 @@ impl Server {
         ))
     }
 
+    async fn signup_url(&self, id: u64) -> Result<String, String> {
+        let m = self.store.fuer(id).customer().await.map_err(message)?;
+        Ok(m.signup_url(&self.settings.public_url))
+    }
+
+    /// Changes the address of the signup page; the ones before stay valid.
+    pub(super) async fn newsletter_address_set(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        self.only_superadmin(user).await?;
+        let address = text(a, "address")?;
+        let customer = self.newsletter_named(text(a, "newsletter")?).await?;
+        customer::update(
+            &self.store,
+            customer.id,
+            &customer.name,
+            Some(address),
+            "mcp",
+            user,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|(_, e)| message(e))?;
+        let url = self.signup_url(customer.id).await?;
+        Ok((
+            format!(
+                "Anmeldeseite von „{}“: {url}. Links in bereits verschickten Mails gelten weiter.",
+                customer.name
+            ),
+            json!({"changed": true, "url": url}),
+        ))
+    }
+
     pub(super) async fn newsletter_settings(&self) -> Ergebnis {
-        let k = self.store.kunde().await.map_err(message)?;
-        let texts = k.texte();
+        let k = self.store.customer().await.map_err(message)?;
+        let texts = k.texts();
         let confirmation_mail = newsletter::bestaetigungsmail(&self.store)
             .await
             .map_err(message)?;
         let settings = json!({
             "newsletter": k.name,
-            "accent_color": k.farbe(),
-            "heading": texts.heading,
-            "intro": texts.intro,
-            "consent_text": newsletter::consent_sentence(&crate::web::sender_name(&self.store, k.id).await),
+            "accent_color": k.color(),
             "consent_version": newsletter::einwilligung_version(&self.store).await.map_err(message)?,
-            "button": texts.button,
             "topic": texts.topic,
             "privacy_url": k.datenschutz_url,
             "imprint_url": k.impressum_url,
@@ -262,6 +292,20 @@ impl Server {
             "contact_email": k.contact_email,
             "contact_website": k.contact_website,
             "logo_media_id": k.logo_media_id,
+            "logo_dark_media_id": k.logo_dark_media_id,
+            "font": k.font.as_deref().unwrap_or("sans"),
+            "symbol_media_id": k.symbol_media_id,
+            "share_title": k.share_title,
+            "share_description": k.share_description,
+            "share_media_id": k.share_media_id,
+            "link_preview": crate::link_preview::of(
+                &self.store,
+                &k,
+                &self.settings.public_url,
+                &crate::web::sender_name(&self.store, k.id).await,
+                false,
+            )
+            .await,
             "feedback_to": k.rueckmeldung_an,
             "test_addresses": k.pruefadressen,
             "confirmation_mail": confirmation_mail,
@@ -280,12 +324,20 @@ impl Server {
 
     /// Only the named fields change; an empty text goes back to the default. Secrets are not set here.
     pub(super) async fn newsletter_settings_save(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        // Refused, not ignored: an assistant must not believe the signup page changed.
+        if ["heading", "intro", "button"]
+            .iter()
+            .any(|f| !a[*f].is_null())
+        {
+            return Err(
+                "Die Texte der Anmeldeseite stehen jetzt in der Seite selbst: signup_mail_read, \
+                        signup_mail_save und signup_mail_publish mit kind \"page_signup\"."
+                    .into(),
+            );
+        }
         let field = |name: &str| a[name].as_str().map(str::to_string);
-        let input = Angaben {
+        let input = CustomerSettings {
             akzentfarbe: field("accent_color"),
-            ueberschrift: field("heading"),
-            einleitung: field("intro"),
-            knopf: field("button"),
             thema: field("topic"),
             datenschutz_url: field("privacy_url"),
             impressum_url: field("imprint_url"),
@@ -299,13 +351,28 @@ impl Server {
                 .as_u64()
                 .map(|id| id.to_string())
                 .or_else(|| field("logo_media_id")),
+            logo_dark_media_id: a["logo_dark_media_id"]
+                .as_u64()
+                .map(|id| id.to_string())
+                .or_else(|| field("logo_dark_media_id")),
+            font: field("font"),
+            symbol_media_id: a["symbol_media_id"]
+                .as_u64()
+                .map(|id| id.to_string())
+                .or_else(|| field("symbol_media_id")),
+            share_title: field("share_title"),
+            share_description: field("share_description"),
+            share_media_id: a["share_media_id"]
+                .as_u64()
+                .map(|id| id.to_string())
+                .or_else(|| field("share_media_id")),
             rueckmeldung_an: field("feedback_to"),
             pruefadressen: field("test_addresses"),
             bestaetigungsmail: a["confirmation_mail"].as_bool(),
             signup_page: a["signup_page"].as_bool(),
-            ..Angaben::default()
+            ..CustomerSettings::default()
         }
-        .pruefen()?;
+        .validate()?;
         let mode = a["link_mode"].as_str();
         // Where mails go and where their links point changes only after the person's yes.
         let sensitive: Vec<String> = [
@@ -327,7 +394,7 @@ impl Server {
         if input.bestaetigungsmail == Some(false) {
             sensitive.push(super::MAIL_OFF_WARNING.into());
         }
-        let customer = self.store.kunde().await.map_err(message)?;
+        let customer = self.store.customer().await.map_err(message)?;
         if !sensitive.is_empty() {
             let changes = format!("{} – {}", customer.name, sensitive.join("; "));
             let wish = format!("{}\n{changes}", customer.id);
@@ -361,7 +428,7 @@ impl Server {
             }
             .map_err(message)?;
         }
-        mandanten::angaben_setzen_via(
+        customer::save_settings_via(
             &self.store,
             &input,
             &self.key,
@@ -442,25 +509,37 @@ impl Server {
         let role = self.role_named(wanted).await?;
         let name = a["name"].as_str().unwrap_or(&role.name);
         let description = a["description"].as_str().unwrap_or(&role.description);
+        let renamed = name != role.name || description != role.description;
         if let Some(rights) = &rights {
-            let changes = format!(
+            let mut changes = format!(
                 "Rolle „{}“ – Rechte: {} → {}. Gilt sofort überall, wo die Rolle vergeben ist.",
                 role.name,
                 role.rights.join(", "),
                 rights.join(", ")
             );
+            if name != role.name {
+                changes.push_str(&format!(" Neuer Name: „{}“.", name.trim()));
+            }
+            if description != role.description {
+                changes.push_str(&format!(" Neue Beschreibung: „{}“.", description.trim()));
+            }
             let wish = format!("{}\n{changes}", role.id);
             if let Some(answer) = ask(changes, &wish, a) {
                 return answer;
             }
-            benutzer::set_role_rights(&self.store, role.id, rights, "mcp", user, now)
-                .await
-                .map_err(message)?;
         }
-        if name != role.name || description != role.description {
-            benutzer::edit_role(&self.store, role.id, name, description, "mcp", user, now)
-                .await
-                .map_err(message)?;
+        if rights.is_some() || renamed {
+            benutzer::change_role(
+                &self.store,
+                role.id,
+                rights.as_deref(),
+                renamed.then_some((name, description)),
+                "mcp",
+                user,
+                now,
+            )
+            .await
+            .map_err(message)?;
         }
         Ok((
             format!("Rolle „{}“ gespeichert.", name.trim()),
@@ -488,7 +567,7 @@ impl Server {
     pub(super) async fn draft_delete(
         &self,
         a: &Value,
-        umfang: &Umfang,
+        umfang: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let ids: Vec<u64> = a["ids"]
@@ -557,7 +636,7 @@ impl Server {
         ))
     }
 
-    pub(super) async fn draft_copy(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    pub(super) async fn draft_copy(&self, a: &Value, umfang: &Scope) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         self.tag_draft_gate(id, umfang).await?;
@@ -589,9 +668,19 @@ pub(super) fn tools() -> Vec<Value> {
                 "newsletter": newsletter, "name": string("Neuer Name")
             }, "required": ["newsletter", "name"]},
             "annotations": writes(false)}),
+        json!({"name": "newsletter_address_set", "title": "Adresse der Anmeldeseite ändern",
+            "description": "Ändert den Kurznamen in der Adresse der Anmeldeseite (…/c/<kurzname>/subscribe). Frühere \
+                            Adressen und Links in verschickten Mails bleiben gültig. Eine eigene Domain richtet man in \
+                            der Verwaltung unter Einstellungen ein. Nur für Personen, die alle Newsletter verwalten.",
+            "inputSchema": {"type": "object", "properties": {
+                "newsletter": newsletter,
+                "address": string("Neuer Kurzname: kleine Buchstaben, Ziffern und Bindestriche, höchstens 40 Zeichen")
+            }, "required": ["newsletter", "address"]},
+            "annotations": writes(false)}),
         json!({"name": "newsletter_create", "title": "Newsletter anlegen",
             "description": "Nur für Personen, die alle Newsletter verwalten.",
-            "inputSchema": {"type": "object", "properties": {"name": string("Name des Newsletters")}, "required": ["name"]},
+            "inputSchema": {"type": "object", "properties": {"name": string("Name des Newsletters"),
+                "address": string("Kurzname in der Adresse der Anmeldeseite; ohne Angabe aus dem Namen")}, "required": ["name"]},
             "annotations": writes(false)}),
         json!({"name": "newsletter_archive", "title": "Newsletter stilllegen",
             "description": "Keine Anmeldungen und Versände mehr, umkehrbar; alle Daten bleiben. Erst nach dem Ja der \
@@ -617,19 +706,17 @@ pub(super) fn tools() -> Vec<Value> {
                 "code": string("Code aus der E-Mail an die Person")}, "required": ["newsletter"]},
             "annotations": writes(true)}),
         json!({"name": "newsletter_settings", "title": "Einstellungen eines Newsletters ansehen",
-            "description": "Ob die Anmeldeseite an ist, Farbe, Texte der Anmeldeseite, rechtliche Links, Kontaktdaten, Logo, Rückmeldungen, Prüfadressen und die Adresse in E-Mails.",
+            "description": "Ob die Anmeldeseite an ist, Farbe, Thema, rechtliche Links, Kontaktdaten, Logo (hell und dunkel), Schrift, Link-Vorschau, Rückmeldungen, Prüfadressen und die Adresse in E-Mails. Die Anmeldeseite selbst: signup_mail_read mit kind page_signup.",
             "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": reads}),
         json!({"name": "newsletter_settings_save", "title": "Einstellungen eines Newsletters ändern",
             "description": "Nur genannte Felder ändern sich; ein leerer Text stellt die Vorgabe her. Anmeldeseite an/aus, \
                             Rückmeldungen, Prüfadressen und die Adresse in E-Mails ändern sich erst nach dem Ja der Person \
-                            (confirmation_code). Geheimnisse (Turnstile, Website-Schlüssel) nur in der Verwaltung.",
+                            (confirmation_code). Den Website-Schlüssel gibt es nur in der Verwaltung; Site Key und Secret Key von \
+                            Cloudflare Turnstile gehören zum Formular (optin_way_save).",
             "inputSchema": {"type": "object", "properties": {
                 "newsletter": newsletter,
                 "accent_color": string("Farbe, z. B. #0054a3"),
-                "heading": string("Überschrift der Anmeldeseite"),
-                "intro": string("Einleitung der Anmeldeseite, bis 1000 Zeichen, Absätze mit Zeilenumbruch"),
-                "button": string("Beschriftung des Knopfs"),
                 "topic": string("Thema, das in der Bestätigungs-Mail genannt wird"),
                 "privacy_url": string("Link zur Datenschutzerklärung"),
                 "imprint_url": string("Link zum Impressum"),
@@ -640,6 +727,12 @@ pub(super) fn tools() -> Vec<Value> {
                 "contact_email": string("Kontaktdaten: E-Mail"),
                 "contact_website": string("Kontaktdaten: Website mit https://"),
                 "logo_media_id": string("Logo der Systemmails und Leserseiten: Nummer eines Bildes aus den Medien; leer entfernt es"),
+                "logo_dark_media_id": string("Logo für dunklen Hintergrund: Nummer eines Bildes aus den Medien; leer entfernt es"),
+                "font": {"type": "string", "enum": ["sans", "serif", "verdana", ""], "description": "Schrift der Leserseiten und Mails; leer: ohne Serifen"},
+                "symbol_media_id": string("Symbol der Leserseiten (Browser-Tab, Home-Bildschirm): Nummer eines möglichst quadratischen Bildes aus den Medien (hochladen mit media_upload); leer zeigt den Anfangsbuchstaben auf der Akzentfarbe"),
+                "share_title": string("Titel der Link-Vorschau (Messenger, soziale Netze), bis 100 Zeichen; leer: Name des Newsletters"),
+                "share_description": string("Beschreibung der Link-Vorschau, bis 200 Zeichen; leer: keine"),
+                "share_media_id": string("Bild der Link-Vorschau: Nummer eines Bildes aus den Medien, am besten 1200×630; leer: das Logo"),
                 "feedback_to": string("Adressen für Rückmeldungen, durch Komma getrennt"),
                 "test_addresses": string("Prüfadressen für Test-Mails, durch Komma getrennt"),
                 "confirmation_mail": {"type": "boolean", "description": "false: Anmeldungen gelten ohne Bestätigungs-Mail"},

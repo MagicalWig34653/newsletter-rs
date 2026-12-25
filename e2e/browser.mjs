@@ -37,7 +37,7 @@ if (process.argv.includes('--filters')) {
     await page.setViewportSize({ width: 1280, height: 850 });
   };
   await button('Filter').click();
-  assert.equal(await button('Gruppe').count(), 0);
+  assert.equal(await button('Adressgruppe').count(), 0);
   await button('Herkunft').waitFor();
   // "Unzustellbar" lives in one place only: under Status.
   assert.equal(await button('Zustellbarkeit').count(), 0);
@@ -119,7 +119,7 @@ if (process.argv.includes('--filters')) {
   });
   await page.reload();
   await button('Filter').click();
-  await button('Gruppe').click();
+  await button('Adressgruppe').click();
   await page.getByLabel('Chor (1)').check();
   await button('1 Treffer anzeigen').click();
   await page.waitForURL(/groups=/);
@@ -265,7 +265,7 @@ if (process.argv.includes('--filters')) {
   await page.goto(BASE + '/admin/recipients');
   await button('Filter').click();
   await button('Tags').waitFor();
-  assert.equal(await button('Gruppe').count(), 0);
+  assert.equal(await button('Adressgruppe').count(), 0);
   assert.equal(await button('Herkunft').count(), 0);
   await browser.close();
   process.exit(0);
@@ -328,7 +328,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   assert.ok(Math.abs(absenden.width - feld.width) <= 1 && Math.abs(absenden.x - feld.x) <= 1, `Knopf ${JSON.stringify(absenden)} nicht so breit wie das Feld ${JSON.stringify(feld)}`);
   await p.getByRole('heading', { level: 1, name: t.ueberschrift, exact: true }).waitFor();
   assert.equal(await p.getByTestId('marke').innerText(), 'Beispielpraxis');
-  assert.equal(await p.getByTestId('einleitung').innerText(), t.einleitung);
+  assert.equal(await p.getByTestId('signup-above').innerText(), t.einleitung);
   assert.equal(await p.locator('form b').count(), 0, 'HTML aus der Konfiguration');
   // Ohne Eintrag unter „Einstellungen“ keine (leeren) Links zu Datenschutz und Impressum.
   assert.equal(await p.locator('main a').count(), 0, 'Link ohne Eintrag');
@@ -365,9 +365,8 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.goto(`${BASE}/subscribe`);
   await p.fill('#email', 'keine-adresse');
   await p.click('#einwilligung');
-  await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
-  await p.locator('#error').filter({ hasText: 'Bitte geben Sie eine gültige E-Mail-Adresse ein' }).waitFor();
+  await p.locator('#error').filter({ hasText: 'Bitte prüfen Sie Ihre E-Mail-Adresse.' }).waitFor();
   assert.equal(await p.getAttribute('#email', 'aria-invalid'), 'true');
   console.log('ok Fehlermeldung bei ungültiger Adresse');
 }
@@ -409,9 +408,8 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
   await p.getByText('dann schicken wir Ihnen einen neuen Abmelde-Link').waitFor();
   await p.fill('#email', 'keine-adresse');
-  await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
-  await p.locator('#error').filter({ hasText: 'name@example.org' }).waitFor();
+  await p.locator('#error').filter({ hasText: 'Bitte prüfen Sie Ihre E-Mail-Adresse.' }).waitFor();
   assert.equal(await p.getAttribute('#email', 'aria-invalid'), 'true');
   await p.fill('#email', email);
   await p.click('button[type=submit]');
@@ -486,7 +484,6 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await h1(p).filter({ hasText: 'Neues aus dem Verein' }).waitFor();
   await p.fill('#email', 'keine-adresse');
   await p.click('#einwilligung');
-  await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
   await p.locator('#error p').waitFor();
   await ungetrennt(p, 'Fehlermeldung');

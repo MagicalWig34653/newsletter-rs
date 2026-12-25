@@ -1,5 +1,6 @@
 // Gemeinsame Hilfen der Browser-Skripte (Bilder und E2E): Rückfrage vor Mails, Mailpit, Passkey, Darstellung, Bild.
 
+import dgram from 'node:dgram';
 import { readFileSync } from 'node:fs';
 
 // Browser-Skripte, die nicht die Rückfrage vor einer Mail zeigen wollen, beantworten sie mit „Ja“: Jede ändernde
@@ -156,4 +157,47 @@ export async function foto(p, file, { voll, handy, caption, behalten }) {
   if (voll) await p.setViewportSize(vp);
   if (caption) await captionBelow(p, file, caption);
   console.log('  ' + file);
+}
+
+/** The main menu as [group heading, entry names] pairs; '' for the entry above the groups. */
+export const menuOf = (page) => page.getByRole('navigation', { name: 'Hauptnavigation' }).locator(':scope > div')
+  .evaluateAll((groups) => groups.map((g) => [g.getAttribute('aria-label') ?? '', [...g.querySelectorAll('a')].map((a) => a.textContent.trim())]));
+
+/**
+ * A DNS server on 127.0.0.1 answering TXT and MX from `records` (`'TXT name': [values]`), read anew for every
+ * question; other names do not exist. The program asks it via NEWSLETTER_DNS_SERVER (E2E build only).
+ */
+export async function fakeDns(port, records) {
+  const TXT = 16;
+  const MX = 15;
+  const wireName = (name) => Buffer.concat([...name.split('.').filter(Boolean).map((l) => Buffer.concat([Buffer.from([l.length]), Buffer.from(l)])), Buffer.from([0])]);
+  const u16 = (n) => Buffer.from([n >> 8, n & 0xff]);
+  const dns = dgram.createSocket('udp4');
+  dns.on('message', (q, peer) => {
+    let i = 12;
+    const labels = [];
+    while (q[i] !== 0) {
+      labels.push(q.subarray(i + 1, i + 1 + q[i]).toString().toLowerCase());
+      i += 1 + q[i];
+    }
+    const kind = q.readUInt16BE(i + 1);
+    const name = labels.join('.');
+    const answers = records[`${kind === TXT ? 'TXT' : kind === MX ? 'MX' : ''} ${name}`] ?? [];
+    const exists = Object.keys(records).some((k) => k.endsWith(` ${name}`));
+    const body = answers.map((value) => {
+      let data;
+      if (kind === MX) {
+        const [preference, host] = value.split(' ');
+        data = Buffer.concat([u16(Number(preference)), wireName(host)]);
+      } else {
+        // A TXT string holds at most 255 bytes; long values (DKIM keys) come in pieces, as real DNS servers send them.
+        data = Buffer.concat(value.match(/[^]{1,255}/g).map((piece) => Buffer.concat([Buffer.from([piece.length]), Buffer.from(piece)])));
+      }
+      return Buffer.concat([Buffer.from([0xc0, 0x0c]), u16(kind), Buffer.from([0, 1, 0, 0, 0, 0]), u16(data.length), data]);
+    });
+    const head = Buffer.concat([q.subarray(0, 2), Buffer.from([0x81, exists ? 0x80 : 0x83, 0, 1]), u16(answers.length), Buffer.from([0, 0, 0, 0])]);
+    dns.send(Buffer.concat([head, q.subarray(12, i + 5), ...body]), peer.port, peer.address);
+  });
+  await new Promise((done) => dns.bind(Number(port), '127.0.0.1', done));
+  return dns;
 }

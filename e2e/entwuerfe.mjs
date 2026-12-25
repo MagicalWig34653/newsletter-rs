@@ -5,9 +5,9 @@ import { setStatus } from './contact-filters.mjs';
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mailJa } from '../scripts/browser-hilfen.mjs';
+import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+const { BASE, MAILPIT_API: API, VERWALTER_LINK, MEMBER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, VERWALTER_LINK, DB_CONTAINER oder DB_NAME fehlt');
 // Zustände, die der Versand nur bei echten Störungen schreibt (gescheitert, ausgeschlossen), direkt in die Datenbank.
 const sql = (befehl) =>
@@ -591,6 +591,85 @@ await setStatus(p, 'Dauerhaft ausgeschlossen');
 await p.getByRole('row', { name: new RegExp(leserAdresse) }).getByText('dauerhaft ausgeschlossen', { exact: true }).waitFor();
 await nav(p, 'Übersicht');
 await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
+
+// ---------------------------------------------------------------- Report: an undeliverable address leads to its recipient
+// With REPORT_IMAGES=<dir> the report is also written as images (with and without the right).
+{
+  const addresses = [leserAdresse, `voll-${tag}@example.test`, `weg-${tag}@example.test`];
+  const reasons = ['permanent error (550): 5.1.1 user unknown', 'transient error (452): 4.2.2 mailbox full', 'permanent error (550): 5.1.2 bad destination system'];
+  for (const email of addresses.slice(1))
+    sql(`INSERT INTO contacts (email, status, source, signup_at, confirmed_at, unsubscribe_token, consent_text_version)
+      VALUES ('${email}', 'subscribed', 'website', NOW(), NOW(), UUID(), 'v1')`);
+  sql(`INSERT IGNORE INTO abos (contact_id, newsletter_id, status, signup_at, confirmed_at, unsubscribe_token)
+    SELECT c.id, k.newsletter_id, 'subscribed', c.signup_at, c.confirmed_at, UUID() FROM contacts c, campaigns k
+    WHERE k.id = ${entwurfNr} AND c.email IN (${addresses.map((a) => `'${a}'`).join(', ')})`);
+  sql(`DELETE FROM deliveries WHERE campaign_id = ${entwurfNr}`);
+  for (const [i, email] of addresses.entries())
+    sql(`INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at, last_error)
+      SELECT ${entwurfNr}, id, 'failed', NOW(), '${reasons[i]}' FROM contacts WHERE email = '${email}'`);
+  sql(`UPDATE campaigns SET status = 'done', finished_at = UTC_TIMESTAMP(3) WHERE id = ${entwurfNr}`);
+
+  const report = `${BASE}/admin/campaigns/${entwurfNr}`;
+  const list = (s) => s.getByRole('region', { name: 'Nicht zustellbar' });
+  const images = async (s, name, caption) => {
+    if (!process.env.REPORT_IMAGES) return;
+    for (const [device, size] of [['desktop', RECHNER], ['phone', HANDY]]) {
+      for (const colorScheme of ['light', 'dark']) {
+        await s.setViewportSize(size);
+        await setScreenshotColorScheme(s, colorScheme);
+        // The preview beside the report has loaded (on the phone it is behind „Vorschau“).
+        if (device === 'desktop') await s.getByText('Betreff', { exact: true }).first().waitFor();
+        await list(s).scrollIntoViewIfNeeded();
+        await foto(s, `${process.env.REPORT_IMAGES}/${name}-${device}-${colorScheme}.png`, { handy: device === 'phone', caption });
+      }
+    }
+    await s.emulateMedia({ colorScheme: 'light' });
+  };
+  for (const size of [RECHNER, HANDY]) {
+    await p.setViewportSize(size);
+    for (const email of addresses) {
+      await p.goto(report);
+      const link = list(p).getByRole('link', { name: email, exact: true });
+      await link.waitFor();
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'report scrolls sideways');
+      await link.click();
+      await p.waitForURL(/\/admin\/recipients\/\d+$/);
+      await h1(p, email);
+    }
+  }
+  await p.goto(report);
+  await list(p).getByRole('link', { name: leserAdresse, exact: true }).waitFor();
+  await images(p, 'with-right', 'Hier prüfen: Im Versandbericht ist jede nicht zustellbare Adresse unterstrichen und führt zum Empfänger.');
+  await p.setViewportSize(RECHNER);
+  await list(p).getByRole('link', { name: leserAdresse, exact: true }).click();
+  await h1(p, leserAdresse);
+  if (process.env.REPORT_IMAGES) {
+    for (const [device, size] of [['desktop', RECHNER], ['phone', HANDY]]) {
+      await p.setViewportSize(size);
+      await foto(p, `${process.env.REPORT_IMAGES}/recipient-${device}-light.png`, { handy: device === 'phone', caption: 'Hier prüfen: Nach dem Klick auf die Adresse steht man auf der Seite dieses Empfängers.' });
+    }
+  }
+  await p.setViewportSize(RECHNER);
+
+  // Without the right to see recipients the address stays plain text.
+  const { post, get } = await verwaltungsApi(p.context(), BASE);
+  await post('roles', { name: 'Nur Versände', rights: ['versand.lesen'] });
+  const member = (await get('users')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+  await post(`users/${member.id}/roles`, { roles: ['Nur Versände'] });
+  const q = await neueSeite();
+  await passkeyEinrichten(q, MEMBER_LINK);
+  await q.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+  // This role has no overview; signed in is enough before the report is opened.
+  await q.getByRole('button', { name: 'Weiter zur Verwaltung' }).waitFor({ state: 'detached' });
+  for (const size of [RECHNER, HANDY]) {
+    await q.setViewportSize(size);
+    await q.goto(report);
+    await list(q).getByText(leserAdresse, { exact: true }).waitFor();
+    assert.equal(await list(q).getByRole('link').count(), 0, 'link without the right to see recipients');
+  }
+  await images(q, 'without-right', 'Hier prüfen: Ohne das Recht, Empfänger zu sehen, bleiben die Adressen normaler Text.');
+  await q.context().close();
+}
 
 assert.deepEqual(fehler, [], `Konsolenfehler: ${fehler.join(' | ')}`);
 await browser.close();

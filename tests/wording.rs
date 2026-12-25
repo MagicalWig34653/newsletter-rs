@@ -131,6 +131,39 @@ fn no_text_uses_the_old_word_for_newsletter() {
     );
 }
 
+/// Concept `newsletter-list.md`: groups of addresses are "Adressgruppe", so "Gruppe" means one thing only
+/// (the newsletter group).
+#[test]
+fn groups_of_addresses_are_called_adressgruppe() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found = Vec::new();
+    for file in [
+        "src/contact_groups.rs",
+        "src/mcp/groups.rs",
+        "src/verwaltung/contact_groups.rs",
+        "src/verwaltung/contact_filter.rs",
+        "frontend/src/verwaltung/ContactFilters.svelte",
+        "frontend/src/verwaltung/filter-kinds.ts",
+    ] {
+        let source = std::fs::read_to_string(root.join(file)).unwrap();
+        let texts: Vec<(usize, String)> = if file.ends_with(".rs") {
+            rust_strings(&source)
+        } else {
+            without_comments(&source)
+                .lines()
+                .enumerate()
+                .map(|(n, l)| (n + 1, l.to_string()))
+                .collect()
+        };
+        for (line, text) in texts {
+            if text.contains("Gruppe") || text.contains("Empfängergruppe") {
+                found.push(format!("{file}:{line}: {}", text.trim()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "bare \"Gruppe\":\n{}", found.join("\n"));
+}
+
 #[test]
 fn comments_are_not_text_but_strings_are() {
     let strings = rust_strings("// Kunde\nlet q = '\"'; let a = \"Kunde\";\n/// Kunde\n");

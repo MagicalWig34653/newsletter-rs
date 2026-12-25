@@ -7,7 +7,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi, menuOf } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, ACCESS_IMAGES: IMAGES } = process.env;
 const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
@@ -95,6 +95,9 @@ const menu = member.locator('#leiste');
 await menu.getByText('Beispielpraxis').first().waitFor();
 await member.waitForTimeout(300); // the drawer slides in
 assert.equal(await menu.getByText('Beispielverein').count(), 0);
+// A group in which the person may see nothing has no heading either (card 9F055689).
+assert.deepEqual(await menuOf(member),
+  [['', ['Übersicht']], ['Adressen', ['Empfänger', 'Tags', 'Formulare']], ['Verwaltung', ['Newsletter']]]);
 if (IMAGES) {
   for (const mode of ['light', 'dark']) {
     await setScreenshotColorScheme(member, mode);

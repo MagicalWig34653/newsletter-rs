@@ -6,8 +6,9 @@
 
 pub mod storage;
 
+use crate::german_time::german_time;
 use crate::legacy_paths::PHOTOS;
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::Store;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde_json::{Value, json};
@@ -277,7 +278,7 @@ pub fn link(public_url: &str, token: &str, filename: &str) -> String {
 }
 
 /// Images in a newsletter point to the customer's own address when it has one (the system address must not appear in
-/// mails to readers). `basis` is [`crate::mandanten::Mandant::basis`]; on the system address nothing changes.
+/// mails to readers). `basis` is [`crate::customer::Mandant::basis`]; on the system address nothing changes.
 pub fn to_customer_address(
     c: &crate::versand::Campaign,
     public_url: &str,
@@ -410,7 +411,7 @@ fn src_attribute(tag: &str) -> Option<&str> {
 pub fn html(url: &str, description: &str, width: u32, height: u32) -> String {
     let w = width.min(WIDTH / 2);
     let h = (u64::from(height) * u64::from(w) / u64::from(width.max(1))) as u32;
-    let alt = crate::hilfe::html_escape(description);
+    let alt = crate::util::html_escape(description);
     format!(
         "<img src=\"{url}\" alt=\"{alt}\" width=\"{w}\" height=\"{h}\" \
          style=\"display:block;width:100%;max-width:{w}px;height:auto;border:0\">"
@@ -440,7 +441,7 @@ pub struct Medium {
 }
 
 impl Medium {
-    /// The medium as administration and MCP return it. `basis`: [`crate::mandanten::Mandant::basis`].
+    /// The medium as administration and MCP return it. `basis`: [`crate::customer::Mandant::basis`].
     pub fn describe(&self, public_url: &str, basis: &str) -> Value {
         let system = link(public_url, &self.token, &self.filename);
         let previous = self.replaced_at.map(|at| {
@@ -507,11 +508,19 @@ pub struct Uses {
     pub in_sent: bool,
     /// It is the logo of the system mails and reader pages.
     pub logo: bool,
+    /// It is the symbol of the reader pages.
+    pub symbol: bool,
+    /// It is the image of the link preview.
+    pub link_preview: bool,
 }
 
 impl Uses {
     pub fn is_empty(&self) -> bool {
-        self.used_in.is_empty() && self.hidden == 0 && !self.logo
+        self.used_in.is_empty()
+            && self.hidden == 0
+            && !self.logo
+            && !self.symbol
+            && !self.link_preview
     }
 
     /// „A“, „B“ und 2 weitere Newsletter
@@ -527,6 +536,12 @@ impl Uses {
         }
         if self.logo {
             names.push("das Logo in den E-Mails zum Anmelden".into());
+        }
+        if self.symbol {
+            names.push("das Symbol der Leserseiten".into());
+        }
+        if self.link_preview {
+            names.push("das Bild der Link-Vorschau".into());
         }
         names.join(", ")
     }
@@ -615,7 +630,7 @@ impl Store {
     /// without any detail about the reader. An unknown token counts nothing.
     pub async fn count_fetch(&self, token: &str) {
         let now = Utc::now();
-        let day = now.with_timezone(&chrono_tz::Europe::Berlin).date_naive();
+        let day = german_time(now).date_naive();
         let r = sqlx::query(
             "INSERT INTO media_fetches (media_id, day, fetches, last_at) SELECT id, ?, 1, ? FROM media WHERE token = ? \
              ON DUPLICATE KEY UPDATE fetches = fetches + 1, last_at = VALUES(last_at)",
@@ -655,9 +670,7 @@ impl Store {
         .bind(self.mandant())
         .fetch_all(self.pool())
         .await?;
-        let today = Utc::now()
-            .with_timezone(&chrono_tz::Europe::Berlin)
-            .date_naive();
+        let today = german_time(Utc::now()).date_naive();
         let per_day = (0..FETCH_DAYS)
             .rev()
             .map(|back| {
@@ -746,12 +759,12 @@ impl Store {
     }
 
     /// Newsletters of the customer that show the medium, by name as far as `scope` reaches.
-    pub async fn media_uses(&self, token: &str, scope: &Umfang) -> Result<Uses, sqlx::Error> {
+    pub async fn media_uses(&self, token: &str, scope: &Scope) -> Result<Uses, sqlx::Error> {
         let sql = format!(
             "SELECT k.id, k.subject, k.status, k.finished_at, CAST(({}) AS SIGNED) FROM campaigns k \
              WHERE k.mandant_id = ? AND (LOCATE(?, k.body_text) > 0 OR LOCATE(?, COALESCE(k.body_html, '')) > 0) \
              ORDER BY k.id DESC",
-            scope.versaende("k")
+            scope.campaigns_sql("k")
         );
         let rows: Vec<(u64, String, String, Option<NaiveDateTime>, i64)> =
             sqlx::query_as(sqlx::AssertSqlSafe(sql))
@@ -760,8 +773,18 @@ impl Store {
                 .bind(token)
                 .fetch_all(self.pool())
                 .await?;
-        let logo: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM mandanten n JOIN media m ON m.id = n.logo_media_id WHERE n.id = ? AND m.token = ?",
+        let (logo, symbol): (i64, i64) = sqlx::query_as(
+            "SELECT CAST(COALESCE(SUM(m.id = n.logo_media_id OR m.id = n.logo_dark_media_id), 0) AS SIGNED), \
+             CAST(COALESCE(SUM(m.id = n.symbol_media_id), 0) AS SIGNED) \
+             FROM mandanten n JOIN media m ON m.id IN (n.logo_media_id, n.logo_dark_media_id, n.symbol_media_id) \
+             WHERE n.id = ? AND m.token = ?",
+        )
+        .bind(self.mandant())
+        .bind(token)
+        .fetch_one(self.pool())
+        .await?;
+        let preview: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM mandanten n JOIN media m ON m.id = n.share_media_id WHERE n.id = ? AND m.token = ?",
         )
         .bind(self.mandant())
         .bind(token)
@@ -769,6 +792,8 @@ impl Store {
         .await?;
         let mut uses = Uses {
             logo: logo > 0,
+            symbol: symbol > 0,
+            link_preview: preview > 0,
             ..Uses::default()
         };
         for (id, subject, status, finished, visible) in rows {
@@ -790,7 +815,7 @@ impl Store {
     }
 
     /// Where the medium is used, if the person may change all of it (`edit`: their scope of `versand.bearbeiten`).
-    async fn changeable(&self, token: &str, edit: &Umfang) -> Result<Uses, Refusal> {
+    async fn changeable(&self, token: &str, edit: &Scope) -> Result<Uses, Refusal> {
         let uses = self.media_uses(token, edit).await?;
         if uses.hidden > 0 {
             return Err(Refusal::Locked);
@@ -890,7 +915,7 @@ impl Store {
         id: u64,
         original: Vec<u8>,
         confirm: bool,
-        edit: &Umfang,
+        edit: &Scope,
         now: DateTime<Utc>,
     ) -> Result<Medium, Refusal> {
         let m = self.medium(id).await?;
@@ -939,7 +964,7 @@ impl Store {
     pub async fn restore_medium(
         &self,
         id: u64,
-        edit: &Umfang,
+        edit: &Scope,
         now: DateTime<Utc>,
     ) -> Result<Medium, Refusal> {
         type Version = (String, u32, u32, u32, bool, i64);
@@ -1018,7 +1043,7 @@ impl Store {
         &self,
         id: u64,
         confirm: bool,
-        edit: &Umfang,
+        edit: &Scope,
     ) -> Result<Medium, Refusal> {
         let m = self.medium(id).await?;
         let uses = self.changeable(&m.token, edit).await?;

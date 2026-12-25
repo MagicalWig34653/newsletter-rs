@@ -54,6 +54,10 @@
   daily limit; fake Claude, no real API), 390 px and desktop, light and dark (`docs/bilder/ai-assist/`), also a browser test
 - `make convert-images` – pasted mail into blocks (before and after, taken, HTML piece, nothing recognised), 390 px and
   desktop, light and dark (`docs/bilder/convert/`), also a browser test
+- `make signup-address-images` – address of the signup page (new, change, errors, own domain), all states
+  (`target/signup-address-images/`), also a browser test
+- `make schedule-images` – scheduled send (plan, change, cancel, goes out by itself), 390 px and desktop, light and
+  dark (`target/scheduled-send-images/`), also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
 - `make signup-mail-images` – Bilder der Seite „Mails an Leser“ (Mails und Seiten an Leser) samt Zuständen (`docs/bilder/signup-mails/`), nebenbei Browser-Test
 - `make system-mail-images` – the four system mails and reader pages as readers get them, phone and desktop, light and
@@ -69,6 +73,10 @@
   nach `docs/bilder/deploy/swarm-node-*.png`
 - `make access-images` – access by role (without a role, granting, taking away, roles page), 390 px and desktop, light
   and dark (`target/access-images/`), also a browser test
+- `make page-loading-images` – no page stays in its loading state: message with „Erneut versuchen“ when no usable answer comes,
+  390 px and desktop, light and dark (`target/page-loading-images/`), also a browser test
+- `make symbol-images` – symbol of a newsletter on its reader pages (settings card, reader page, tab and home screen) to
+  `target/symbol-images/`, also a browser test
 - `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen und an
   die Karte hängen, nicht committen
 - `make update-probe` – Update und Rückweg vom ältesten unterstützten Stand v0.12.0 (veröffentlichtes altes Abbild,

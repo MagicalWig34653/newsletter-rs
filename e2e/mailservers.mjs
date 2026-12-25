@@ -8,10 +8,10 @@ import assert from 'node:assert/strict';
 import { connect, createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { fakeDns, foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, MAILSERVER_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
-assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
+const { DNS_PORT, BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, MAILSERVER_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(DNS_PORT && BASE && API && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 const NORTH = 'Beispielverein Nord';
@@ -19,6 +19,10 @@ const SOUTH = 'Beispielwerkstatt Süd';
 const DEFAULT = 'Versand-Postfach';
 const OTHER = 'Vereins-Postfach';
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+
+// The domains have no entries until the test publishes one.
+const records = {};
+const dns = await fakeDns(DNS_PORT, records);
 
 const browser = await chromium.launch();
 mailJa(browser);
@@ -196,6 +200,104 @@ await card(p, 'Beispielpraxis').locator('span').getByText('Standard', { exact: t
 // One sender: nothing to choose yet.
 assert.equal(await p.getByLabel('Dieser Newsletter versendet als').count(), 0, 'choice with a single sender');
 await images(p, '06-operator-first-sender');
+
+// ---------------------------------------------------------------- Does the own signature arrive intact? (card F3B00450)
+await p.getByRole('link', { name: /DNS-Einträge von example\.test \(Beispielpraxis\)/ }).click();
+const probe = p.getByTestId('signature-probe');
+const verdict = p.getByTestId('signature-verdict');
+await p.getByTestId('dns-record-dkim').waitFor();
+const ownValue = await p.getByTestId('dns-record-dkim').locator('code').nth(1).textContent();
+/** The section on screen, under the name of the sender (the head of the page does not scroll). */
+async function probeImages(name) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await p.setViewportSize(viewport);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      await probe.evaluate((e) => e.scrollIntoView({ block: 'end' }));
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+}
+await probeImages('14-probe-empty');
+await button(probe, 'Unterschrift prüfen').click();
+await verdict.getByText('Bitte zuerst die angekommene Mail', { exact: false }).waitFor();
+
+await button(probe, 'Test-Mail an mich senden').click();
+await probe.getByText('Die Test-Mail ist unterwegs an chef@example.test.', { exact: false }).waitFor();
+// A second click right away: nothing is sent twice, and no recipient is made up.
+await button(probe, 'Test-Mail an mich senden').click();
+await probe.getByText('Die Test-Mail ist schon unterwegs.', { exact: false }).waitFor();
+assert.equal(await probe.getByText('undefined').count(), 0, 'raw value on the page');
+await probeImages('18-probe-sent-twice');
+await mail('chef@example.test', 'Test-Mail von');
+const found = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent('to:"chef@example.test" subject:"Test-Mail von"')}`)).json();
+const raw = await (await fetch(`${API}/api/v1/message/${found.messages[0].ID}/raw`)).text();
+const upload = () => probe.locator('input[type="file"]').setInputFiles({ name: 'test-mail.eml', mimeType: 'message/rfc822', buffer: Buffer.from(raw) });
+/** As far down as a person can scroll. */
+const atPageEnd = () => probe.evaluate((e) => {
+  for (let box = e.parentElement; box; box = box.parentElement) box.scrollTop = box.scrollHeight;
+});
+const paste = async (text) => {
+  await p.locator('#probe-mail').fill(text);
+  await atPageEnd();
+  await button(probe, 'Unterschrift prüfen').click();
+};
+/** The person stands at the end of the page and checks: the verdict has to be on screen without scrolling by hand. */
+async function verdictInSight(name, check, expected) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await p.setViewportSize(viewport);
+    // The layout moves for a moment after a new window size; a person acts on a page at rest.
+    await probe.evaluate(async (e) => {
+      for (let last = ''; last !== JSON.stringify(e.getBoundingClientRect()); ) {
+        last = JSON.stringify(e.getBoundingClientRect());
+        await new Promise((done) => setTimeout(done, 400));
+      }
+    });
+    await p.locator('#probe-mail').fill('x');
+    await p.locator('#probe-mail').fill('');
+    await atPageEnd();
+    await check();
+    await verdict.getByText(expected, { exact: false }).waitFor();
+    await p.waitForFunction(() => {
+      const box = document.querySelector('[data-testid="signature-verdict"]').getBoundingClientRect();
+      const seen = (y) => document.querySelector('[data-testid="signature-verdict"]').contains(document.elementFromPoint(box.left + box.width / 2, y));
+      return box.height > 0 && seen(box.top + 2) && seen(box.bottom - 2);
+    }, undefined, { timeout: 5000 }).catch(async () => {
+      const at = await p.evaluate(() => {
+        const e = document.querySelector('[data-testid="signature-verdict"]');
+        const r = e.getBoundingClientRect();
+        const boxes = [];
+        for (let box = e.parentElement; box; box = box.parentElement) {
+          if (box.scrollHeight > box.clientHeight) boxes.push(`${box.tagName} ${getComputedStyle(box).overflowY} ${box.scrollTop}+${box.clientHeight}/${box.scrollHeight}`);
+        }
+        const hit = (y) => document.elementFromPoint(r.left + r.width / 2, y)?.outerHTML.slice(0, 80) ?? 'none';
+        return { top: r.top, bottom: r.bottom, height: innerHeight, upper: hit(r.top + 2), lower: hit(r.bottom - 2), boxes };
+      });
+      assert.fail(`${name}: verdict out of sight on ${device} ${JSON.stringify(at)}`);
+    });
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+}
+
+// Nothing published yet: said in plain words, with what to do.
+await verdictInSight('15-probe-key-missing', upload, 'Der Schlüssel steht noch nicht bei example.test.');
+records[`TXT ${ownName}`] = [ownValue];
+await verdictInSight('16-probe-valid', upload, 'Die Unterschrift ist gültig.');
+// Pasted and changed on the way.
+const changed = `${raw.replace(/\r\n/g, '\n')}Angehängte Werbung\n`;
+await verdictInSight('17-probe-changed', () => paste(changed), 'Der Inhalt der Mail wurde unterwegs verändert');
+await p.locator('#probe-mail').fill(`${changed} `);
+assert.equal(await verdict.getByText('verändert', { exact: false }).count(), 0, 'old verdict stays next to changed text');
 
 // ---------------------------------------------------------------- A second sender with the provider's key, for one newsletter
 await addServer(OTHER);
@@ -375,4 +477,5 @@ await images(p, '18-operator-old-default-deleted');
 
 assert.deepEqual(errors, []);
 await browser.close();
+dns.close();
 console.log('Browser E2E mail servers and senders green.');

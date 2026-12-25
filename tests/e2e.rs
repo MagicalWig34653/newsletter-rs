@@ -14,6 +14,8 @@ mod old_access;
 #[path = "gemeinsam/turnstile.rs"]
 mod turnstile;
 use turnstile::turnstile_attrappe;
+#[path = "e2e_teile/aborted_requests.rs"]
+mod aborted_requests;
 #[path = "e2e_teile/access.rs"]
 mod access;
 #[path = "e2e_teile/ai_assist.rs"]
@@ -26,6 +28,9 @@ mod assign;
 mod audience_preview;
 #[path = "e2e_teile/audit_log.rs"]
 mod audit_log;
+#[path = "e2e_teile/bounces.rs"]
+mod bounces;
+
 #[path = "e2e_teile/contact_delete.rs"]
 mod contact_delete;
 #[path = "e2e_teile/customer_domains.rs"]
@@ -40,8 +45,12 @@ mod draft_editor;
 mod editability;
 #[path = "e2e_teile/former_paths.rs"]
 mod former_paths;
+#[path = "e2e_teile/german_time.rs"]
+mod german_time;
 #[path = "e2e_teile/import_limits.rs"]
 mod import_limits;
+#[path = "e2e_teile/link_preview.rs"]
+mod link_preview;
 #[path = "e2e_teile/mail_blocks.rs"]
 mod mail_blocks;
 #[path = "e2e_teile/mail_convert.rs"]
@@ -56,12 +65,25 @@ mod newsletter_groups;
 mod people;
 #[path = "e2e_teile/reader_pages.rs"]
 mod reader_pages;
+#[path = "e2e_teile/reader_symbol.rs"]
+mod reader_symbol;
+#[path = "e2e_teile/recipient_tools.rs"]
+mod recipient_tools;
 #[path = "e2e_teile/removed_variables.rs"]
 mod removed_variables;
 #[path = "e2e_teile/roles.rs"]
 mod roles;
+#[path = "e2e_teile/scheduled_send.rs"]
+mod scheduled_send;
+#[path = "e2e_teile/send_findings.rs"]
+mod send_findings;
+
 #[path = "e2e_teile/senders.rs"]
 mod senders;
+#[path = "e2e_teile/severe_fixes.rs"]
+mod severe_fixes;
+#[path = "e2e_teile/signup_address.rs"]
+mod signup_address;
 #[path = "e2e_teile/signup_mails.rs"]
 mod signup_mails;
 #[path = "e2e_teile/signup_page.rs"]
@@ -70,6 +92,8 @@ mod signup_page;
 mod tag_buckets;
 #[path = "e2e_teile/templates.rs"]
 mod templates;
+#[path = "e2e_teile/test_leftovers.rs"]
+mod test_leftovers;
 #[path = "e2e_teile/text_edit.rs"]
 mod text_edit;
 
@@ -100,12 +124,17 @@ fn env(k: &str) -> String {
     std::env::var(k).unwrap_or_else(|_| panic!("{k} fehlt; bitte über `make e2e` starten"))
 }
 
+/// Below the range the system takes for outgoing connections: a port from there could be taken again before the program
+/// listens on it ("Address already in use").
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+    let first = 20_000 + (std::process::id() % 20) as u16 * 500;
+    loop {
+        let port = first + NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 async fn start() -> App {
@@ -123,12 +152,22 @@ async fn start_lokal(extra: &[(&str, &str)]) -> App {
     start_auf(None, None, extra, "localhost").await
 }
 
+/// The program with an empty environment, the only way the tests start it: it ends with this test run, also when
+/// that run is killed.
+fn program_command() -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
+    c.env_clear().env(
+        "NEWSLETTER_EXIT_WITH_PARENT",
+        std::process::id().to_string(),
+    );
+    c
+}
+
 /// The program with the environment every end-to-end start shares; callers add only what differs.
 /// The mail server and the texts are not part of it: they live in the database ([`seed_for`]).
 fn program(db: &str, base: &str) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
-    c.env_clear()
-        .env("DATABASE_URL", db)
+    let mut c = program_command();
+    c.env("DATABASE_URL", db)
         .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
         .env("NEWSLETTER_PUBLIC_URL", base)
         // Mailpit and the fakes run on 127.0.0.1; without this switch the admin UI rejects internal
@@ -198,7 +237,7 @@ async fn seed_database(db: &str, base: &str, mut seed: Seed) {
     if have > 0 {
         seed.smtp = None;
     }
-    let key = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
+    let key = newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap();
     newsletter::e2e_seed::apply(&store, &key, base, &seed)
         .await
         .unwrap();
@@ -648,7 +687,7 @@ impl App {
 
     /// Legt einen Newsletter über das Unterkommando an und liefert seine ID.
     fn newsletter(&self, subject: &str) -> String {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = testdb::temp_dir().join(format!(
             "nl-e2e-{}",
             newsletter::links::new_token()[..8].replace(['-', '_'], "x")
         ));
@@ -797,6 +836,12 @@ async fn g_versand_an_alle_bestaetigten() {
         .await;
     let text = app.mail_text(&mid).await;
     assert!(text.contains("3 von 3"), "{text}");
+    let html = app.mail_html(&mid).await;
+    // The newsletter is part of the address: the person may belong to several.
+    let report = format!("{}/admin/campaigns/{id}?newsletter=1", app.base);
+    assert!(text.contains(&report), "{text}");
+    assert!(html.contains(&format!("href=\"{report}\"")), "{html}");
+    assert!(html.contains("3 von 3"), "{html}");
     app.wait_for_delivery_pass().await;
     let subject = format!("Versand abgeschlossen: {betreff}");
     let reports = app.mails_an(&bericht_an).await;
@@ -969,8 +1014,7 @@ fn fixture(name: &str) -> String {
 impl App {
     /// Ruft `newsletter import mailchimp …` auf; liefert Erfolg, Ausgabe und Fehlerausgabe.
     fn import(&self, args: &[&str]) -> (bool, String, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
+        let out = program_command()
             .env("DATABASE_URL", &self.db)
             .env("RUST_LOG", "warn")
             .args(["import", "mailchimp"])
@@ -1247,8 +1291,7 @@ async fn m_import_kaputte_datei_speichert_nichts() {
 /// Startet das Programm mit ungültiger Konfiguration; erwartet Abbruch und liefert die Ausgabe.
 async fn start_scheitert(extra: &[(&str, &str)]) -> String {
     let mut child = Proc(
-        Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
+        program_command()
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{}", free_port()))
             .env("DATABASE_URL", testdb::fresh_url().await)
             .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
@@ -1290,11 +1333,11 @@ async fn start_scheitert(extra: &[(&str, &str)]) -> String {
 
 impl App {
     /// Trägt Angaben des ersten Kunden ein, wie es die Verwaltung unter „Einstellungen“ tut.
-    async fn kunde_setzen(&self, a: newsletter::mandanten::Angaben) {
-        newsletter::mandanten::angaben_setzen(
+    async fn kunde_setzen(&self, a: newsletter::customer::CustomerSettings) {
+        newsletter::customer::save_settings(
             &self.store,
             &a,
-            &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+            &newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap(),
             None,
             chrono::Utc::now(),
         )
@@ -1303,7 +1346,7 @@ impl App {
     }
 
     async fn pruefadressen(&self, liste: &str) {
-        self.kunde_setzen(newsletter::mandanten::Angaben {
+        self.kunde_setzen(newsletter::customer::CustomerSettings {
             pruefadressen: Some(liste.into()),
             ..Default::default()
         })
@@ -1311,7 +1354,7 @@ impl App {
     }
 
     async fn rueckmeldung(&self, liste: &str) {
-        self.kunde_setzen(newsletter::mandanten::Angaben {
+        self.kunde_setzen(newsletter::customer::CustomerSettings {
             rueckmeldung_an: Some(liste.into()),
             ..Default::default()
         })
@@ -1469,7 +1512,7 @@ async fn unsubscribe_link_closes_an_open_request_and_command_line_rejects_bad_im
             .unwrap();
     assert_eq!(open, 0);
 
-    let dir = std::env::temp_dir();
+    let dir = testdb::temp_dir();
     let text = dir.join(format!("nl-img-{}.txt", std::process::id()));
     let html = dir.join(format!("nl-img-{}.html", std::process::id()));
     std::fs::write(&text, "Hallo").unwrap();
@@ -1494,7 +1537,7 @@ async fn image_rule_reads_the_real_src_on_command_line_and_assistant() {
     let good = "<img srcset=\"https://example.test/a.jpg 2x\" src=\"https://example.test/a.jpg\">";
     let bad = "<img data-src=\"https://example.test/a.jpg\" src=\"data:image/png;base64,AAAA\">";
     let app = start().await;
-    let dir = std::env::temp_dir();
+    let dir = testdb::temp_dir();
     let text = dir.join(format!("nl-src-{}.txt", std::process::id()));
     let html = dir.join(format!("nl-src-{}.html", std::process::id()));
     std::fs::write(&text, "Hallo").unwrap();
@@ -1730,6 +1773,8 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         "entwurf_speichern",
         "test_mail_senden",
         "freigeben",
+        "send_reschedule",
+        "send_cancel",
         "anhalten",
         "fortsetzen",
         "bericht",
@@ -2194,7 +2239,7 @@ impl ImportWithOpenSend {
              {},2024-07-01 12:00:00,2024-07-01 12:05:00,Kurse\n",
             imported[0], imported[1]
         );
-        let folder = std::env::temp_dir().join(unique("import"));
+        let folder = testdb::temp_dir().join(unique("import"));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("subscribed.csv"), &csv).unwrap();
         let recipients = Self::recipients_now(&app).await;
@@ -2348,8 +2393,7 @@ async fn w_healthcheck_unterkommando() {
     let app = start().await;
     let listen = app.base.trim_start_matches("http://").to_string();
     let lauf = |listen: String| {
-        Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
+        program_command()
             .env("NEWSLETTER_LISTEN", listen)
             .arg("healthcheck")
             .output()
@@ -2613,7 +2657,7 @@ async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
     assert_eq!(nachher.source, vorher.source);
 
     // Import einer älteren Mailchimp-Datei, die die Adresse als angemeldet führt.
-    let dir = std::env::temp_dir().join(format!("newsletter-f2-{}", std::process::id()));
+    let dir = testdb::temp_dir().join(format!("newsletter-f2-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let kopf = |name: &str| {
         std::fs::read_to_string(fixture(name))
@@ -3765,16 +3809,15 @@ async fn y_remote_mcp_role_rights() {
 #[tokio::test]
 async fn x_migration_als_job_und_geheimnis_aus_datei() {
     let db = testdb::fresh_url().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-x-{}", free_port()));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-x-{}", free_port()));
     std::fs::create_dir_all(&dir).unwrap();
     let datei = dir.join("database_url");
     std::fs::write(&datei, format!("{db}\n")).unwrap();
     let port = free_port();
     let base = format!("http://127.0.0.1:{port}");
     let programm = || {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
-        c.env_clear()
-            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
+        let mut c = program_command();
+        c.env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
             .env("DATABASE_URL_FILE", &datei)
             .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("NEWSLETTER_PUBLIC_URL", &base)
@@ -3833,19 +3876,14 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(bereit, "/ready nach der Migration nicht 200");
-    let hc = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-        .env_clear()
+    let hc = program_command()
         .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
         .arg("healthcheck")
         .output()
         .unwrap();
     assert!(hc.status.success(), "{hc:?}");
 
-    let v = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-        .env_clear()
-        .arg("--version")
-        .output()
-        .unwrap();
+    let v = program_command().arg("--version").output().unwrap();
     assert!(v.status.success(), "{v:?}");
     assert!(
         String::from_utf8_lossy(&v.stdout).starts_with("newsletter "),
@@ -4165,7 +4203,7 @@ async fn php_treiber(skript: &str, args: &[&str]) -> Value {
 #[tokio::test]
 async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
     let (turnstile, gesehen) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-{}", unique("key")));
     std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
     let datei = dir.join("website-key");
@@ -4238,7 +4276,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
 #[tokio::test]
 async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo() {
     let (turnstile, _) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("abo")));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-{}", unique("abo")));
     std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
     let datei = dir.join("website-key");
@@ -4360,19 +4398,22 @@ async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An entry for a tag over the earlier way of the website, which older copies of the PHP library still call. The
+/// library itself has no method for it any more (card 0192E472): a tag comes with a form.
+async fn earlier_tag_entry(app: &App, key: &str, tag: &str, email: &str, ip: &str) -> Value {
+    let body = json!({"tag": tag, "email": email, "consent": true, "consent_version": "PLATZHALTER_VERSION",
+        "consent_text": "PLATZHALTER_EINWILLIGUNG", "website": "", "source": "website", "reader_ip": ip,
+        "turnstile": "gut"});
+    let (status, answer) = app.website_call("preregister", key, body).await;
+    json!({"ok": status == 200, "status": status, "immediate": answer["immediate"] == json!(true)})
+}
+
 /// Karte 1214D1B3: Die Website merkt Personen über die PHP-Bibliothek für ein Angebot vor. Erst der Klick in der
 /// Mail setzt den Tag; zum Newsletter meldet er nicht an. Dazu alle fünf Werkzeuge des Assistenten.
 #[tokio::test]
 async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     let (turnstile, _) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
-    std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
-    let datei = dir.join("website-key");
-    std::fs::write(&datei, format!("{key}\n")).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&datei, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let datei = datei.to_str().unwrap();
     let app = start_with(
         None,
         None,
@@ -4389,11 +4430,8 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     assert!(!err, "{text}");
     let kennung = d["kennung"].as_str().unwrap().to_string();
     let vormerken = |email: &str, ip: &str| {
-        let args = [&app.base, datei, &kennung, email, ip, "gut"].map(str::to_string);
-        async move {
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            php_treiber("e2e_preregister.php", &args).await
-        }
+        let (app, kennung, email, ip) = (&app, kennung.clone(), email.to_string(), ip.to_string());
+        async move { earlier_tag_entry(app, key, &kennung, &email, &ip).await }
     };
     let anzahl = |mcp: &mut Mcp| {
         let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Kurs"}));
@@ -4550,9 +4588,8 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     // Unbekannter Tag: eine Ausnahme für die Website, nichts gespeichert.
     let fremd = unique("ohnetag");
     let r = vormerken(&fremd, "198.51.100.82").await;
-    assert_eq!(r["exception"], "RejectedException", "{r}");
+    assert_eq!(r["status"], 404, "{r}");
     assert!(app.store.contact_by_email(&fremd).await.is_err());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -5122,13 +5159,13 @@ impl App {
     /// POST an die Verwaltung beim Kunden `kunde` (Kopfzeile wie die Oberfläche).
     /// A key that existed before the key file was the only way (typed keys stay valid).
     async fn store_website_key(&self, customer: u64, key: &str) {
-        newsletter::mandanten::angaben_setzen(
+        newsletter::customer::save_settings(
             &self.store.fuer(customer),
-            &newsletter::mandanten::Angaben {
+            &newsletter::customer::CustomerSettings {
                 website_schluessel: Some(key.into()),
                 ..Default::default()
             },
-            &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+            &newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap(),
             None,
             chrono::Utc::now(),
         )
@@ -5138,9 +5175,9 @@ impl App {
 
     /// The customer-wide Turnstile secret of the earlier setup (no longer editable; forms have their own).
     async fn store_turnstile_secret(&self, customer: u64, secret: &str) {
-        let key = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
+        let key = newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap();
         sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = ?")
-            .bind(key.verschluesseln(secret))
+            .bind(key.encrypt(secret))
             .bind(customer)
             .execute(self.store.pool())
             .await
@@ -5176,7 +5213,7 @@ impl App {
             .header("x-newsletter-zeit", zeit.to_string())
             .header(
                 "x-newsletter-signatur",
-                newsletter::website::signatur(schluessel, zeit, body.as_bytes()),
+                newsletter::website::signature(schluessel, zeit, body.as_bytes()),
             )
             .body(body)
             .send()
@@ -5283,7 +5320,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
             &chef,
             verein,
             "settings",
-            json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer}),
+            json!({"thema": "Neues vom Verein", "pruefadressen": pruefer}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
@@ -5298,7 +5335,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         .json()
         .await
         .unwrap();
-    assert_eq!(t["ueberschrift"], "Neues vom Verein", "{t}");
+    assert_eq!(t["thema"], "Neues vom Verein", "{t}");
     assert_eq!(t["absender"], "Beispielverein", "{t}");
 
     // Der Schlüssel entscheidet, bei welchem Kunden die Website-Anmeldung landet.
@@ -5559,7 +5596,7 @@ async fn x_datenbank_aus_einzelnen_variablen() {
             .await
             .unwrap();
     }
-    let dir = std::env::temp_dir().join(format!("nl-e2e-db-{}", free_port()));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-db-{}", free_port()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("db_password"), format!("{passwort}\n")).unwrap();
     std::fs::write(
@@ -5567,8 +5604,7 @@ async fn x_datenbank_aus_einzelnen_variablen() {
         "mysql://alt:alt@127.0.0.1:1/alt?ssl-mode=required\n",
     )
     .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-        .env_clear()
+    let out = program_command()
         .env("DB_HOST", url.host_str().unwrap())
         .env("DB_PORT", url.port().unwrap_or(3306).to_string())
         .env("DB_NAME", &name)
@@ -5601,8 +5637,8 @@ async fn n_text_changes_in_the_administration_apply_without_restart() {
     // A fresh installation shows the default texts.
     let fresh = start().await;
     let s = einstellungen_seite(&fresh).await;
-    assert_eq!(s["ueberschrift"], "Newsletter", "{s}");
-    assert_eq!(s["knopf"], "Anmelden");
+    assert_eq!(s["signup"]["title"], "Newsletter", "{s}");
+    assert_eq!(s["signup"]["button"], "Anmelden");
     assert_eq!(s["akzentfarbe"], "#0054a3");
     drop(fresh);
 
@@ -5614,31 +5650,34 @@ async fn n_text_changes_in_the_administration_apply_without_restart() {
     ];
     let app = start_with(None, None, &seeded).await;
     let s = einstellungen_seite(&app).await;
-    assert_eq!(s["ueberschrift"], "Neues aus der Beispielpraxis", "{s}");
-    assert_eq!(s["knopf"], "Dabei sein");
+    assert_eq!(s["signup"]["title"], "Neues aus der Beispielpraxis", "{s}");
+    assert_eq!(s["signup"]["button"], "Dabei sein");
     assert_eq!(s["akzentfarbe"], "#aa2200");
     // The rest stays at the default text of the program.
     assert!(
-        s["einleitung"].as_str().unwrap().contains("Neuigkeiten"),
+        s["signup"]["above"]
+            .as_str()
+            .unwrap()
+            .contains("Neuigkeiten"),
         "{s}"
     );
 
     // A change in the administration (same saving as the page) applies on the next request, without a restart.
-    newsletter::mandanten::angaben_setzen(
+    newsletter::customer::save_settings(
         &app.store,
-        &newsletter::mandanten::Angaben {
-            ueberschrift: Some("Aus der Verwaltung".into()),
+        &newsletter::customer::CustomerSettings {
+            thema: Some("Aus der Verwaltung".into()),
             ..Default::default()
         },
-        &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+        &newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap(),
         None,
         chrono::Utc::now(),
     )
     .await
     .unwrap();
     let s = einstellungen_seite(&app).await;
-    assert_eq!(s["ueberschrift"], "Aus der Verwaltung", "{s}");
-    assert_eq!(s["knopf"], "Dabei sein");
+    assert_eq!(s["thema"], "Aus der Verwaltung", "{s}");
+    assert_eq!(s["signup"]["button"], "Dabei sein");
 }
 
 /// Zwei Repliken an einer Datenbank: Was der Superadmin unter „Server“ in der einen ändert, gilt kurz danach auch
@@ -5909,8 +5948,8 @@ async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
     let (s, a) = app.v_post(&w, &format!("mail-servers/{id}"), e).await;
     assert_eq!(s, 200, "{a}");
     let neu = pw(id).await.expect("neues Passwort gespeichert");
-    let schluessel = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
-    assert_eq!(schluessel.entschluesseln(&neu).unwrap(), "neues-passwort");
+    let schluessel = newsletter::encryption::EncryptionKey::from_text(SCHLUESSEL).unwrap();
+    assert_eq!(schluessel.decrypt(&neu).unwrap(), "neues-passwort");
 }
 
 /// Die Test-Mail des Mailservers (nicht der Kampagnenversand; der ist in
@@ -6281,6 +6320,48 @@ async fn rueckfrage_dann_ja(app: &App, w: &Verwalter, pfad: &str, body: Value, a
 }
 
 #[tokio::test]
+async fn invitation_mail_is_designed_and_keeps_the_same_link_as_text() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let to = unique("designed");
+    rueckfrage_dann_ja(
+        &app,
+        &w,
+        "users",
+        json!({"email": to, "name": "Neue Person", "roles": ["Adresspflege"]}),
+        &to,
+    )
+    .await;
+    let id = app.mail_id(&to, "Ihr Zugang").await;
+    let text = app.mail_text(&id).await;
+    let html = app.mail_html(&id).await;
+    let link = text
+        .lines()
+        .find(|l| l.contains("token="))
+        .expect("link in text")
+        .trim();
+    // Button and the address to copy.
+    assert_eq!(
+        html.matches(&format!("href=\"{link}\"")).count(),
+        2,
+        "{html}"
+    );
+    assert!(
+        html.contains("bgcolor=") && html.contains("48 Stunden"),
+        "{html}"
+    );
+    assert!(!html.contains("<img") && !html.contains("url("), "{html}");
+    // Nobody asks for their own invitation.
+    for part in [&text, &html] {
+        assert!(!part.contains("nichts angefordert"), "{part}");
+        assert!(
+            part.contains("nicht mit dieser Einladung gerechnet"),
+            "{part}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
@@ -6540,7 +6621,96 @@ async fn recipient_history_reports_only_confirmation_mails_that_went_out() {
     assert!(h[0].ends_with(&format!("hinzugefügt, {sent}")), "{h:?}");
     assert!(!h[1].contains(sent), "{h:?}");
     assert!(h[1].contains("mindestens 15 Minuten"), "{h:?}");
+    assert!(!h[1].contains("Bestätigungs-Mails"), "{h:?}");
     assert_eq!(app.mail_anzahl(&recent).await, 1, "no second mail");
+}
+
+/// Card 56DAEE03: a mail the mail server refused is not reported as sent, neither in the administration nor over MCP.
+// Several threads: the rejecting SMTP server runs in this process while the MCP call waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn recipient_history_says_when_the_confirmation_mail_could_not_be_sent() {
+    let smtp = ablehnender_smtp().await;
+    let app = start_with(None, Some(smtp), &[]).await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    async fn staff_history(app: &App, w: &Verwalter, email: &str) -> String {
+        let id = app.store.contact_by_email(email).await.unwrap().id;
+        let (status, j) = app.v_get(w, &format!("recipients/{id}")).await;
+        assert_eq!(status, 200, "{j}");
+        j["verlauf"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no history in {j}"))
+            .iter()
+            .filter(|e| e["art"] == "mitarbeiter")
+            .map(|e| e["text"].as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    let check = |history: String, what: &str| {
+        assert!(!history.contains("Mail verschickt"), "{history}");
+        assert!(
+            history.contains(&format!(
+                "{what}, die Bestätigungs-Mail ließ sich nicht verschicken"
+            )),
+            "{history}"
+        );
+    };
+
+    let added = unique("refused");
+    let (status, j) = app.v_post(&w, "recipients", json!({"email": added})).await;
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
+    assert_eq!(j["grund"], "versand_fehlgeschlagen", "{j}");
+    check(staff_history(&app, &w, &added).await, "hinzugefügt");
+
+    // Trying again within the lock time: no mail ever went out, so neither history nor answer may suppose one.
+    let attempts = "zwischen zwei Versuchen liegen mindestens 15 Minuten";
+    let (status, j) = app.v_post(&w, "recipients", json!({"email": added})).await;
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["grund"], "sperrfrist", "{j}");
+    let history = staff_history(&app, &w, &added).await;
+    assert!(history.contains(attempts), "{history}");
+    assert!(!history.contains("Bestätigungs-Mails"), "{history}");
+    let (failed, text, _) = app
+        .mcp(&[])
+        .werkzeug("contact_add", json!({"email": added}));
+    assert!(!failed, "{text}");
+    assert!(text.contains(attempts), "{text}");
+    assert!(!text.contains("keine weitere"), "{text}");
+
+    let (old, new) = (unique("old"), unique("new"));
+    app.kontakt(&old, "subscribed").await;
+    let id = app.store.contact_by_email(&old).await.unwrap().id;
+    let (status, j) = app
+        .v_post(
+            &w,
+            &format!("recipients/{id}/address"),
+            json!({"email": new}),
+        )
+        .await;
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["ergebnis"], "versand_fehlgeschlagen", "{j}");
+    check(
+        staff_history(&app, &w, &old).await,
+        "neue Adresse eingetragen",
+    );
+
+    let mut mcp = app.mcp(&[]);
+    let added = unique("mcp-refused");
+    let (failed, text, _) = mcp.werkzeug("contact_add", json!({"email": added}));
+    assert!(failed, "{text}");
+    check(staff_history(&app, &w, &added).await, "hinzugefügt");
+
+    let (old, new) = (unique("mcp-old"), unique("mcp-new"));
+    app.kontakt(&old, "subscribed").await;
+    let (failed, text, _) = mcp.werkzeug(
+        "contact_change_address",
+        json!({"email": old, "new_email": new}),
+    );
+    assert!(failed, "{text}");
+    check(
+        staff_history(&app, &w, &old).await,
+        "neue Adresse eingetragen",
+    );
 }
 
 #[tokio::test]
@@ -6595,7 +6765,7 @@ async fn an_hourly_mail_limit_does_not_save_a_partial_signup() {
 #[tokio::test]
 async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     let (turnstile, _) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-{}", unique("key")));
     std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
     let datei = dir.join("website-key");
@@ -6615,10 +6785,6 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     )
     .await;
     let mut mcp = app.mcp(&[]);
-    let (err, text, d) = mcp.werkzeug("tag_speichern", json!({"name": "Kurs"}));
-    assert!(!err, "{text}");
-    let kennung = d["kennung"].as_str().unwrap().to_string();
-
     // Vorgabe: Mail unterwegs.
     let vorher = unique("mit-mail");
     let r = php_anmelden(&app.base, datei, &vorher, "198.51.100.90", "gut", "").await;
@@ -6635,12 +6801,6 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     off["confirmation_code"] = d["confirmation_code"].clone();
     let (err, text, _) = mcp.werkzeug("newsletter_aendern", off);
     assert!(!err, "{text}");
-    let (err, text, _) = mcp.werkzeug(
-        "tag_speichern",
-        json!({"tag": kennung, "name": "Kurs", "bestaetigungsmail": false}),
-    );
-    assert!(!err, "{text}");
-
     let neu = unique("sofort");
     let r = php_anmelden(&app.base, datei, &neu, "198.51.100.91", "gut", "").await;
     assert_eq!(
@@ -6652,32 +6812,9 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     assert_eq!(c.status, "subscribed");
     assert_eq!(c.signup_ip.as_deref(), Some("198.51.100.91"));
 
-    let vorgemerkt = unique("sofort-vormerkung");
-    let r = php_treiber(
-        "e2e_preregister.php",
-        &[
-            &app.base,
-            datei,
-            &kennung,
-            &vorgemerkt,
-            "198.51.100.92",
-            "gut",
-        ],
-    )
-    .await;
-    assert_eq!(
-        (&r["ok"], &r["immediate"]),
-        (&json!(true), &json!(true)),
-        "{r}"
-    );
-    let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Kurs"}));
-    assert!(!err, "{text}");
-    assert_eq!(d["anzahl"], 1);
-
-    // No mail to either of them, also once the outbox is through.
+    // No mail to them, also once the outbox is through.
     app.wait_for_outbox().await;
     assert_eq!(app.mails_an(&neu).await.len(), 0);
-    assert_eq!(app.mails_an(&vorgemerkt).await.len(), 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -6829,7 +6966,7 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
             .contains("signup.php")
     );
 
-    let temp = std::env::temp_dir().join(format!("newsletter-sdk-{}", unique("form")));
+    let temp = testdb::temp_dir().join(format!("newsletter-sdk-{}", unique("form")));
     let public = temp.join("public");
     let sdk = temp.join("newsletter-sdk");
     std::fs::create_dir_all(&public).unwrap();
@@ -6889,14 +7026,7 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
 #[tokio::test]
 async fn z_send_to_several_tags_reaches_the_right_inboxes() {
     let (turnstile, _) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
-    std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
-    let file = dir.join("website-key");
-    std::fs::write(&file, format!("{key}\n")).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let file = file.to_str().unwrap();
     let app = start_with(
         None,
         None,
@@ -6924,8 +7054,7 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         .enumerate()
     {
         let ip = format!("198.51.100.{}", 120 + n);
-        let args = [&app.base, file, &ids[tag], email, &ip, "gut"];
-        let r = php_treiber("e2e_preregister.php", &args).await;
+        let r = earlier_tag_entry(&app, key, &ids[tag], email, &ip).await;
         assert_eq!(r["ok"], true, "{r}");
         if n == 1 {
             // `both` is a subscriber since the first entry: the second tag comes with an info mail, not a confirmation.
@@ -7313,7 +7442,28 @@ async fn overview_series_match_http_and_mcp() {
         assert_eq!(code, 200, "{http}");
         let (error, message, data) = mcp.werkzeug("overview", json!({"range": range}));
         assert!(!error, "{message}");
-        assert_eq!(data["series"], http, "{range}");
+        // Same numbers; the moment of a send goes to the assistant in German time.
+        let mut series = data["series"].clone();
+        for (send, stored) in series["sends"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(http["sends"].as_array().unwrap())
+        {
+            let german = send["approved_at"].as_str().unwrap();
+            let at = chrono::DateTime::parse_from_rfc3339(german).unwrap();
+            assert_eq!(
+                Some(at.naive_utc()),
+                stored["approved_at"].as_str().unwrap().parse().ok(),
+                "{range}"
+            );
+            assert!(
+                german.ends_with("+01:00") || german.ends_with("+02:00"),
+                "{german}"
+            );
+            send["approved_at"] = stored["approved_at"].clone();
+        }
+        assert_eq!(series, http, "{range}");
         assert_eq!(data["counts"]["subscribed"], overview["angemeldet"]);
         assert_eq!(data["counts"]["unsubscribed"], overview["abgemeldet"]);
         assert_eq!(data["counts"]["pending"], overview["unbestaetigt"]);

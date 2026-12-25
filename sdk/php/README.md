@@ -1,4 +1,4 @@
-# PHP-Bibliothek: Newsletter-Anmeldung und Vormerkung über den Server der Website
+# PHP-Bibliothek: Newsletter-Anmeldung über den Server der Website
 
 Der Leser füllt das Newsletter-Formular auf der Website aus; der Server der Website reicht die Anmeldung an das
 Newsletter-System weiter. Der Leser sieht die Adresse des Newsletter-Systems nie.
@@ -17,10 +17,10 @@ PHP ab 8.2 mit `curl`, `json` und `mbstring`; keine weiteren Abhängigkeiten.
 1. In der Verwaltung unter „Einstellungen“ → „Adresse in E-Mails“ → Weg „Über Ihre Website (SDK)“ die
    Schlüsseldatei erzeugen. Turnstile gehört zum Formular: Site Key und Secret Key des Widgets tragen Sie unter
    „Formulare“ am jeweiligen Formular ein (in Cloudflare unter Turnstile beim Widget). `submitForm` prüft mit dem
-   Secret Key des Formulars; `subscribe` und `preregister` tun das, wenn Sie als letzten Parameter `form` die
+   Secret Key des Formulars; `subscribe` tut das, wenn Sie als letzten Parameter `form` die
    Kennung des Formulars übergeben, sonst mit dem früheren, für den ganzen Kunden gespeicherten Schlüssel.
-   Eine unbekannte oder fremde Kennung wird abgelehnt (kein stiller Rückfall). Wer das Geheimnis für diese beiden
-   Aufrufe ändern will, muss die Kennung des Formulars mitgeben und dessen Secret Key ändern.
+   Eine unbekannte oder fremde Kennung wird abgelehnt (kein stiller Rückfall). Wer den Secret Key für diesen
+   Aufruf ändern will, muss die Kennung des Formulars mitgeben und dessen Secret Key ändern.
 2. Denselben Schlüssel auf dem Server der Website in eine Datei **außerhalb** des Web-Verzeichnisses legen,
    nur für den Besitzer lesbar:
 
@@ -98,51 +98,21 @@ wahr. Bei einem abgelehnten Eintrag ist `message` der Text für die Person auf d
 in der Verwaltung zuerst eine Testadresse ein. Sobald der Testeintrag bestätigt ist, können Sie das
 Formular für alle freischalten. Die eingebundene Datei bleibt dabei dieselbe.
 
-## Vormerken (Interessentenliste)
+## Tags
 
-Jemand kann sich für ein Angebot vormerken lassen, ohne den Newsletter zu bestellen. Den Tag legt man vorher in der
-Verwaltung an; seine Kennung steht im Aufruf. Die Texte des Formulars (Einwilligung, Datenschutzhinweis) stellt die
-Website selbst. Sie übergibt, welcher Version der Leser zugestimmt hat; das Newsletter-System speichert das als
-Nachweis.
-
-```php
-$e = $client->preregister(
-    'TAG_ID',
-    (string)($_POST['email'] ?? ''),
-    isset($_POST['consent']),
-    'CONSENT_VERSION',                    // Version der angezeigten Einwilligung
-    (string)($_POST['cf-turnstile-response'] ?? ''),   // nur mit Turnstile; sonst ''
-    consentText: 'CONSENT_TEXT',   // der angezeigte Wortlaut
-    source: 'website',
-    honeypot: (string)($_POST['website'] ?? ''),
-);
-```
-
-Ergebnisse und Ausnahmen sind dieselben wie beim Anmelden. Erst der Klick in der Bestätigungs-Mail setzt den Tag,
-außer die Bestätigungs-Mail ist für diesen Tag abgeschaltet (`$e->immediate`, siehe unten).
-
-Auch bei `ok = true` geht nicht immer eine Mail raus:
-
-- Die Adresse hat diesen Tag schon selbst bestätigt und sich nicht ausgetragen.
-- Für diese Adresse und diesen Tag ist noch eine Anfrage offen, deren Mail vor weniger als 15 Minuten rausging.
-- Die Gesamtgrenze für Bestätigungs-Mails je Stunde ist erreicht.
-- Das versteckte Feld (Honeypot) war gefüllt.
-- Im Newsletter-System ist kein Mailserver eingerichtet.
-
-Die Antwort ist jedes Mal dieselbe, damit niemand erfährt, ob eine Adresse bekannt ist. Beim Ausprobieren also eine
-neue Adresse nehmen oder 15 Minuten warten.
-
-Ein unbekannter Tag, und ein Newsletter-System ohne diesen Weg, geben eine `RejectedException` (404).
+Soll eine Eintragung einen Tag bekommen (z. B. für ein Angebot), legen Sie in der Verwaltung unter „Formulare“ ein
+Formular mit diesem Tag an und rufen `submitForm` wie oben auf. Die Eintragung meldet beim Newsletter an.
+`preregister` gibt es seit 0192E472 nicht mehr; ältere Kopien der Bibliothek, die es aufrufen, laufen weiter.
 
 ## Ohne Bestätigungs-Mail
 
-Die Bestätigungs-Mail lässt sich in der Verwaltung je Formular abschalten (Newsletter-Anmeldung und jeder Tag;
-Vorgabe an). Dann gilt der Eintrag sofort, es geht keine Mail raus, und `$e->immediate` ist `true`. Zeigen Sie in diesem
-Fall keinen Hinweis auf das Postfach als Bedingung.
+Die Bestätigungs-Mail lässt sich in der Verwaltung für die Newsletter-Anmeldung und je Formular abschalten (Vorgabe an).
+Dann gilt der Eintrag sofort, es geht keine Mail raus, und `$e->immediate` ist `true`. Zeigen Sie in diesem Fall keinen
+Hinweis auf das Postfach als Bedingung.
 
-`immediate` beschreibt nur die Einstellung des Formulars, nie die Adresse. Wer sich früher abgemeldet oder ausgetragen
-hat, bekommt trotzdem die Bestätigungs-Mail und ist erst nach dem Klick wieder dabei. Ein Satz wie „Haben Sie sich
-früher abgemeldet, finden Sie eine E-Mail in Ihrem Postfach.“ deckt das ab.
+`immediate` beschreibt nur diese Einstellung, nie die Adresse. Wer sich früher abgemeldet oder ausgetragen hat, bekommt
+trotzdem die Bestätigungs-Mail und ist erst nach dem Klick wieder dabei. Ein Satz wie „Haben Sie sich früher
+abgemeldet, finden Sie eine E-Mail in Ihrem Postfach.“ deckt das ab.
 
 ## Ergebnisse und Fehler
 
@@ -164,16 +134,11 @@ Alle Ausnahmen erben von `NewsletterException`.
 `X-Newsletter-Time: <Unix-Sekunden>` und `X-Newsletter-Signature: v1=<hex>`, wobei `<hex>` HMAC-SHA256 mit dem
 Schlüssel über `"v1\n<Zeit>\n<Inhalt>"` ist.
 
-Vormerken: `POST <Adresse>/api/website/preregister` mit JSON `{"tag", "email", "consent",
-"consent_version", "consent_text", "website", "source", "reader_ip", "turnstile"}` (dazu optional `"form"`) und denselben
-Kopfzeilen.
-
 Antworten: `{"result": "accepted", "immediate": …}`, bei Ablehnung `{"error": …, "field": …}`.
 
 **Umstieg von 0.11.1 und älter:** Das Newsletter-System nimmt die früheren Namen weiter an (Wege `anmelden` und
 `interesse`, Kopfzeilen `X-Newsletter-Zeit`/`-Signatur`, Antworten wie bisher), eine schon eingebaute Bibliothek läuft
-also weiter. Wer die Bibliothek neu kopiert, passt die Aufrufe an: `anmelden` → `subscribe`, `vormerken` →
-`preregister`, `Schluessel::ausDatei` → `Key::fromFile`, `sofort`/`feld`/`meldung` → `immediate`/`field`/`message`.
+also weiter. Wer die Bibliothek neu kopiert, passt die Aufrufe an: `anmelden` → `subscribe`, `Schluessel::ausDatei` → `Key::fromFile`, `sofort`/`feld`/`meldung` → `immediate`/`field`/`message`.
 
 ## Tests
 
@@ -181,6 +146,5 @@ also weiter. Wer die Bibliothek neu kopiert, passt die Aufrufe an: `anmelden` �
 php sdk/php/tests/client_test.php   # ohne Netz, Teil von make test
 ```
 
-Der E2E-Test `p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an` (`make e2e`) ruft die
-Bibliothek als Prozess gegen das laufende Programm auf, `v_interessentenliste_mit_double_opt_in_bis_zum_austragen`
-ebenso für `preregister()`.
+Der E2E-Test `p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an` (`make e2e`) ruft die Bibliothek
+als Prozess gegen das laufende Programm auf.

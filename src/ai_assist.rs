@@ -11,17 +11,19 @@
 //! The Messages API is called with plain HTTP over the `reqwest` the program already uses: the official Rust SDK is a
 //! beta with its own HTTP and TLS stack, which the multi-arch build should not take on for one request.
 
+use crate::encryption::EncryptionKey;
 use crate::mail_blocks::{self, Block, Context};
-use crate::schluessel::Schluessel;
 use crate::store::{Store, millis};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
+pub const DEFAULT_MODEL: &str = "claude-sonnet-5-6";
+/// Claude has no server-side fallback for Haiku: `fallbacks` must not be sent with it.
+const HAIKU: &str = "claude-haiku-5-5";
 /// What the settings offer.
-pub const MODELS: [&str; 2] = ["claude-sonnet-5-5", "claude-opus-5-5"];
+pub const MODELS: [&str; 3] = [DEFAULT_MODEL, "claude-opus-5-6", HAIKU];
 pub const DEFAULT_DAILY_LIMIT: u32 = 30;
 pub const MAX_DAILY_LIMIT: u32 = 1000;
 /// Real API address; tests (the end-to-end build) point the program to a faked one.
@@ -150,7 +152,13 @@ async fn read_settings(st: &Store) -> Result<(Option<String>, String, u32), sqlx
     .fetch_all(st.pool())
     .await?;
     let get = |n: &str| rows.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+    // Values saved by earlier versions move on to the successor.
     let model = get(MODEL)
+        .map(|m| match m.as_str() {
+            "claude-sonnet-5-5" => DEFAULT_MODEL.into(),
+            "claude-opus-5-5" => "claude-opus-5-6".into(),
+            _ => m,
+        })
         .filter(|m| MODELS.contains(&m.as_str()))
         .unwrap_or_else(|| DEFAULT_MODEL.into());
     let limit = get(LIMIT)
@@ -160,11 +168,11 @@ async fn read_settings(st: &Store) -> Result<(Option<String>, String, u32), sqlx
     Ok((get(KEY), model, limit))
 }
 
-async fn read_stored(st: &Store, key: &Schluessel) -> Result<Stored, AiError> {
+async fn read_stored(st: &Store, key: &EncryptionKey) -> Result<Stored, AiError> {
     let (encrypted, model, daily_limit) = read_settings(st).await?;
     let key = match encrypted {
         None => None,
-        Some(e) => Some(key.entschluesseln(&e).map_err(|_| AiError::KeyUnreadable)?),
+        Some(e) => Some(key.decrypt(&e).map_err(|_| AiError::KeyUnreadable)?),
     };
     Ok(Stored {
         key,
@@ -175,7 +183,7 @@ async fn read_stored(st: &Store, key: &Schluessel) -> Result<Stored, AiError> {
 
 /// The day counts in Berlin time: the limit resets at midnight where the editors are.
 fn day(now: DateTime<Utc>) -> chrono::NaiveDate {
-    now.with_timezone(&chrono_tz::Europe::Berlin).date_naive()
+    crate::german_time::german_time(now).date_naive()
 }
 
 async fn used_today(st: &Store, user: u64, now: DateTime<Utc>) -> Result<u32, sqlx::Error> {
@@ -244,7 +252,7 @@ impl SettingsChange {
 /// Checks and saves; the log row names what changed, never the key. Plain-words error, nothing changes on error.
 pub async fn save_settings(
     st: &Store,
-    secret: &Schluessel,
+    secret: &EncryptionKey,
     c: &SettingsChange,
     by: Option<u64>,
     now: DateTime<Utc>,
@@ -260,7 +268,7 @@ pub async fn save_settings(
         {
             return Err("Der Schlüssel von Claude sieht nicht richtig aus. Bitte genau so einfügen, wie er in der Claude-Konsole steht.".into());
         }
-        writes.push((KEY, secret.verschluesseln(k)));
+        writes.push((KEY, secret.encrypt(k)));
         changed.push("Claude-Schlüssel");
     }
     if c.claude_key_remove == Some(true) {
@@ -656,25 +664,27 @@ async fn call(
     prompt: &str,
     effort: &str,
 ) -> Result<String, AiError> {
-    let body = json!({
+    let mut body = json!({
         "model": model,
         "max_tokens": MAX_TOKENS,
         "system": SYSTEM,
         "messages": [{"role": "user", "content": prompt}],
         "output_config": {"effort": effort},
-        // A declined request moves on to a fallback model on Anthropic's side.
-        "fallbacks": "default",
     });
     let client = reqwest::Client::builder()
         .timeout(ep.timeout)
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| AiError::Api)?;
-    let sent = client
-        .post(format!("{}/v1/messages", ep.base.trim_end_matches('/')))
+    let mut request = client.post(format!("{}/v1/messages", ep.base.trim_end_matches('/')));
+    if model != HAIKU {
+        // A declined request moves on to a fallback model on Anthropic's side.
+        body["fallbacks"] = json!("default");
+        request = request.header("anthropic-beta", "server-side-fallback-2026-07-01");
+    }
+    let sent = request
         .header("x-api-key", key)
         .header("anthropic-version", API_VERSION)
-        .header("anthropic-beta", "server-side-fallback-2026-07-01")
         .header("content-type", "application/json")
         .body(body.to_string())
         .send()
@@ -765,7 +775,7 @@ async fn refund(st: &Store, user: u64, now: DateTime<Utc>) {
 /// known, e.g. the local test assistant). A failed or unusable answer does not count.
 pub async fn suggest(
     st: &Store,
-    secret: &Schluessel,
+    secret: &EncryptionKey,
     ep: &Endpoint,
     user: u64,
     now: DateTime<Utc>,

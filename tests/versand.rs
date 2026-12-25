@@ -69,7 +69,7 @@ fn settings() -> Settings {
 async fn mailserver(st: &Store, bezeichnung: &str, adresse: &str, standard: bool) -> u64 {
     let mut e = newsletter::mailserver::test_eingabe(bezeichnung, "127.0.0.1", 1025, adresse);
     e.standard = standard;
-    st.mailserver_anlegen(&e, &newsletter::schluessel::test_schluessel(), t0())
+    st.mailserver_anlegen(&e, &newsletter::encryption::test_key(), t0())
         .await
         .unwrap()
 }
@@ -377,25 +377,26 @@ async fn voruebergehender_fehler_wird_mit_wachsendem_abstand_wiederholt() {
         .await
         .unwrap();
         assert_eq!(att, versuch);
-        assert_eq!(next, (t + Duration::minutes(abstand)).naive_utc());
+        // The pause counts from the attempt, a few milliseconds into the round.
+        let next = Utc.from_utc_datetime(&next);
+        let pause = next - t - Duration::minutes(abstand);
+        assert!(
+            pause >= Duration::zero() && pause < Duration::seconds(30),
+            "{next}"
+        );
         assert!(err.unwrap().contains("451"));
         assert_eq!(status_der_sendungen(&st, id).await, vec!["pending"]);
         // Vor Ablauf des Abstands passiert nichts.
-        versand::run_once(
-            &st,
-            &m,
-            &s,
-            t + Duration::minutes(abstand) - Duration::seconds(1),
-        )
-        .await
-        .unwrap();
+        versand::run_once(&st, &m, &s, next - Duration::seconds(1))
+            .await
+            .unwrap();
         let att2: u32 = sqlx::query_scalar("SELECT attempts FROM deliveries WHERE campaign_id = ?")
             .bind(id)
             .fetch_one(st.pool())
             .await
             .unwrap();
         assert_eq!(att2, versuch, "zu früh wiederholt");
-        t += Duration::minutes(abstand);
+        t = next;
     }
     // Dritter und letzter Versuch scheitert: endgültig fehlgeschlagen.
     versand::run_once(&st, &m, &s, t).await.unwrap();
@@ -711,13 +712,15 @@ async fn test_mail_traegt_code_empfaengerzahl_und_keinen_toten_abmeldelink() {
         mail.body
     );
     let e = st
-        .approve_tested_campaign(id, "000000", t0())
+        .approve_tested_campaign(id, "000000", t0(), None)
         .await
         .unwrap_err()
         .to_string();
     assert!(e.contains("Freigabe-Code"), "{e}");
     assert_eq!(
-        st.approve_tested_campaign(id, &code, t0()).await.unwrap(),
+        st.approve_tested_campaign(id, &code, t0(), None)
+            .await
+            .unwrap(),
         2
     );
 }
@@ -822,13 +825,21 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
         failed: roh
             .iter()
             .map(|(e, f, _)| versand::FailedDelivery {
+                contact_id: 1,
                 email: e.to_string(),
                 error: f.to_string(),
             })
             .collect(),
         ..versand::Report::default()
     };
-    let mail = versand::report_mail("Beispielpraxis", "bericht@example.test", &c, &r);
+    let mail = versand::report_mail(
+        "Beispielpraxis",
+        "#0054a3",
+        "https://newsletter.example.test",
+        "bericht@example.test",
+        &c,
+        &r,
+    );
     for (e, _, grund) in roh {
         let zeile = mail
             .body
@@ -870,7 +881,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
     ] {
         assert!(!mail.body.contains(roh), "„{roh}“ in:\n{}", mail.body);
     }
-    // Dieselbe Auskunft wie der Assistent: Adressen nicht selbst änderbar, Anmeldung auf der Website.
+    // Dieselbe Auskunft wie der Assistent: eintragen in der Verwaltung oder Anmeldung auf der Website.
     assert_eq!(
         mail.body.matches("Anmeldung auf der Website").count(),
         1,
@@ -900,7 +911,7 @@ async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
     let falsch = if code == "000000" { "111111" } else { "000000" };
     for noch in (1..=4).rev() {
         let e = st
-            .approve_tested_campaign(id, falsch, t0())
+            .approve_tested_campaign(id, falsch, t0(), None)
             .await
             .unwrap_err()
             .to_string();
@@ -910,14 +921,14 @@ async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
         );
     }
     let e = st
-        .approve_tested_campaign(id, falsch, t0())
+        .approve_tested_campaign(id, falsch, t0(), None)
         .await
         .unwrap_err()
         .to_string();
     assert!(e.contains("neue Test-Mail"), "{e}");
     // Auch der richtige Code gilt jetzt nicht mehr.
     let e = st
-        .approve_tested_campaign(id, &code, t0())
+        .approve_tested_campaign(id, &code, t0(), None)
         .await
         .unwrap_err()
         .to_string();
@@ -935,12 +946,18 @@ async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
     .await
     .unwrap();
     let neu = code_aus(&m.sent.lock().unwrap()[1].body);
-    assert_eq!(st.approve_tested_campaign(id, &neu, t0()).await.unwrap(), 1);
+    assert_eq!(
+        st.approve_tested_campaign(id, &neu, t0(), None)
+            .await
+            .unwrap(),
+        1
+    );
 }
 
 #[test]
 fn hinweis_zu_adressen_nur_wenn_er_passt() {
     let f = |e: &str| versand::FailedDelivery {
+        contact_id: 1,
         email: "x@example.test".into(),
         error: e.into(),
     };
@@ -951,7 +968,10 @@ fn hinweis_zu_adressen_nur_wenn_er_passt() {
     ] {
         assert!(
             versand::hinweis_adressen(&[f(roh)])
-                .is_some_and(|h| h.contains("Anmeldung auf der Website")),
+                // The administration can add a recipient, the hint must not say otherwise.
+                .is_some_and(
+                    |h| h.contains("„Empfänger hinzufügen“") && !h.contains("nicht von Hand")
+                ),
             "{roh}"
         );
     }
@@ -1229,4 +1249,95 @@ async fn wecken_nimmt_den_wartet_vermerk_von_allen_offenen_sendungen() {
         5
     );
     assert_eq!(st.campaign(id).await.unwrap().status, "done");
+}
+
+/// Neither a server that stays silent nor waking waiting deliveries moves a planned send (card 5DF8E4E1).
+#[tokio::test]
+async fn scheduled_send_is_not_pulled_forward_and_stays_planned_after_resume() {
+    let st = frisch().await;
+    kontakte(&st, 2).await;
+    let planned = st
+        .create_campaign("Geplant", "Text", None, t0())
+        .await
+        .unwrap();
+    let at = t0() + Duration::minutes(5);
+    let code = st
+        .mark_tested(&st.campaign(planned).await.unwrap())
+        .await
+        .unwrap();
+    st.approve_tested_campaign(planned, &code, t0(), Some(at))
+        .await
+        .unwrap();
+    let now_one = st
+        .create_campaign("Jetzt", "Text", None, t0())
+        .await
+        .unwrap();
+    st.approve_campaign(now_one, t0()).await.unwrap();
+
+    let mailer = MemMailer::default();
+    *mailer.antwort.lock().unwrap() = Some(|_| Err(SendError::NoAnswer("silent".into())));
+    versand::run_once(&st, &mailer, &settings(), t0())
+        .await
+        .unwrap();
+    st.wartende_wecken(t0()).await.unwrap();
+    st.wartende_aller_wecken(t0()).await.unwrap();
+    let due: Vec<(chrono::NaiveDateTime, Option<String>)> =
+        sqlx::query_as("SELECT next_attempt_at, last_error FROM deliveries WHERE campaign_id = ?")
+            .bind(planned)
+            .fetch_all(st.pool())
+            .await
+            .unwrap();
+    assert_eq!(due.len(), 2);
+    for (next, error) in due {
+        assert_eq!(next, at.naive_utc());
+        assert_eq!(error, None);
+    }
+
+    st.pause_campaign(planned).await.unwrap();
+    st.resume_campaign(planned, None).await.unwrap();
+    assert_eq!(st.campaign(planned).await.unwrap().status, "approved");
+}
+
+#[tokio::test]
+async fn too_late_names_only_what_is_still_possible() {
+    let st = frisch().await;
+    kontakte(&st, 2).await;
+    let id = st
+        .create_campaign("Geplant", "Text", None, t0())
+        .await
+        .unwrap();
+    let at = t0() + Duration::minutes(5);
+    let code = st
+        .mark_tested(&st.campaign(id).await.unwrap())
+        .await
+        .unwrap();
+    st.approve_tested_campaign(id, &code, t0(), Some(at))
+        .await
+        .unwrap();
+
+    // Due, still unsent: the rest can be paused.
+    let error = st.cancel_send(id, at).await.unwrap_err().to_string();
+    assert!(error.contains("Mit „Anhalten“"), "{error}");
+
+    // Paused: there is nothing to pause any more.
+    st.pause_campaign(id).await.unwrap();
+    let error = st.cancel_send(id, at).await.unwrap_err().to_string();
+    assert!(error.contains("angehalten"), "{error}");
+    assert!(!error.contains("Anhalten"), "{error}");
+    st.resume_campaign(id, None).await.unwrap();
+
+    versand::run_once(&st, &MemMailer::default(), &settings(), at)
+        .await
+        .unwrap();
+    assert_eq!(st.campaign(id).await.unwrap().status, "done");
+    for error in [
+        st.cancel_send(id, at).await.unwrap_err().to_string(),
+        st.reschedule_send(id, None, at)
+            .await
+            .unwrap_err()
+            .to_string(),
+    ] {
+        assert!(error.contains("schon abgeschlossen"), "{error}");
+        assert!(!error.contains("Anhalten"), "{error}");
+    }
 }

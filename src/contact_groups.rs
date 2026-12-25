@@ -25,7 +25,7 @@ fn check_name(name: &str) -> Result<&str, StoreError> {
 fn duplicate(e: sqlx::Error) -> StoreError {
     match e.as_database_error() {
         Some(d) if d.is_unique_violation() => {
-            StoreError::State("Diese Gruppe gibt es schon.".into())
+            StoreError::State("Diese Adressgruppe gibt es schon.".into())
         }
         _ => e.into(),
     }
@@ -34,7 +34,7 @@ fn duplicate(e: sqlx::Error) -> StoreError {
 impl Store {
     /// Groups of this customer; `scope` is the SQL filter of the caller for `contacts c`.
     pub async fn contact_groups(&self, scope: &str) -> Result<Vec<Group>, StoreError> {
-        // nl-frei: `scope` is `Umfang::kontakte` of the caller
+        // nl-frei: `scope` is `Scope::contacts_sql` of the caller
         let q = format!(
             "SELECT g.id, g.name, (SELECT COUNT(*) FROM contact_group_members m JOIN contacts c ON c.id = m.contact_id \
              WHERE m.group_id = g.id AND {scope}) AS count FROM contact_groups g WHERE g.mandant_id = ? ORDER BY g.name"
@@ -107,11 +107,11 @@ impl Store {
         let mut changed = 0;
         for contact in contacts {
             let q = if active {
-                // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`); customer checked here
+                // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`); customer checked here
                 "INSERT IGNORE INTO contact_group_members (group_id, contact_id, added_at) \
                  SELECT ?, id, ? FROM contacts WHERE id = ? AND mandant_id = ?"
             } else {
-                // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`); group checked above
+                // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`); group checked above
                 "DELETE m FROM contact_group_members m JOIN contacts c ON c.id = m.contact_id \
                  WHERE m.group_id = ? AND ? IS NOT NULL AND c.id = ? AND c.mandant_id = ?"
             };

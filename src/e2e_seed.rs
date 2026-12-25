@@ -5,12 +5,14 @@
 //! the pages call, not through environment variables of the program.
 
 use crate::config::Config;
+use crate::customer::{self, CustomerSettings};
+use crate::encryption::EncryptionKey;
 use crate::installation::{Aenderung, Installation};
+use crate::mail_blocks::Block;
 use crate::mailserver::{Eingabe, MANDANT};
-use crate::mandanten::{self, Angaben};
-use crate::schluessel::Schluessel;
-use crate::store::Store;
-use chrono::Utc;
+use crate::signup_mails::{Kind, default_template};
+use crate::store::{Store, StoreError};
+use chrono::{DateTime, Utc};
 
 /// What to set up. Everything is optional; an empty seed changes nothing.
 #[derive(Debug, Clone, Default)]
@@ -87,11 +89,8 @@ impl Seed {
         Ok(seed)
     }
 
-    fn customer_details(&self) -> Option<Angaben> {
+    fn customer_details(&self) -> Option<CustomerSettings> {
         let any = [
-            &self.heading,
-            &self.intro,
-            &self.button,
             &self.topic,
             &self.accent,
             &self.report_to,
@@ -101,10 +100,7 @@ impl Seed {
         ]
         .iter()
         .any(|v| v.is_some());
-        any.then(|| Angaben {
-            ueberschrift: self.heading.clone(),
-            einleitung: self.intro.clone(),
-            knopf: self.button.clone(),
+        any.then(|| CustomerSettings {
             thema: self.topic.clone(),
             akzentfarbe: self.accent.clone(),
             rueckmeldung_an: self.report_to.clone(),
@@ -129,7 +125,7 @@ impl Seed {
 /// Sets the installation up as the seed says. The database is migrated (the store connects the normal way).
 pub async fn apply(
     store: &Store,
-    key: &Schluessel,
+    key: &EncryptionKey,
     public_url: &str,
     seed: &Seed,
 ) -> Result<(), String> {
@@ -148,24 +144,60 @@ pub async fn apply(
     Ok(())
 }
 
+/// Publishes the signup page of the first customer's standard newsletter with the seeded words.
+async fn signup_page(store: &Store, seed: &Seed, now: DateTime<Utc>) -> Result<(), StoreError> {
+    let store = store.fuer(MANDANT);
+    let Some(newsletter) = store.newsletter_liste().await?.into_iter().next() else {
+        return Ok(());
+    };
+    let kind = Kind::PageSignup;
+    let mut page = default_template(kind, false, false);
+    if let Some(heading) = &seed.heading {
+        page.subject.clone_from(heading);
+    }
+    for block in page.blocks.iter_mut().flatten() {
+        match block {
+            Block::Text { text, .. } => {
+                if let Some(intro) = &seed.intro {
+                    text.clone_from(intro);
+                }
+            }
+            Block::Form { button_label, .. } => {
+                if let Some(button) = &seed.button {
+                    button_label.clone_from(button);
+                }
+            }
+            _ => {}
+        }
+    }
+    page.text = crate::mail_blocks::render_text(page.blocks.as_deref().unwrap_or_default());
+    store
+        .signup_mail_save(newsletter.id, kind, &page, "e2e", now)
+        .await?;
+    store.signup_mail_tested(newsletter.id, kind, now).await?;
+    store
+        .signup_mail_publish(newsletter.id, kind, "e2e", now)
+        .await
+}
+
 async fn apply_changes(
     store: &Store,
-    key: &Schluessel,
+    key: &EncryptionKey,
     public_url: &str,
     seed: &Seed,
 ) -> Result<(), String> {
     let now = Utc::now();
     let fail = |what: &str, e: &dyn std::fmt::Display| format!("{what}: {e}");
     if let Some(details) = seed.customer_details() {
-        let details = details.pruefen()?;
-        mandanten::angaben_setzen(store, &details, key, None, now)
+        let details = details.validate()?;
+        customer::save_settings(store, &details, key, None, now)
             .await
             .map_err(|e| fail("customer details", &e))?;
         // The customer-wide Turnstile secret of the earlier setup is no longer editable in the administration; the
         // forms have their own. Tests that still need the old value set it straight in the table.
         if let Some(secret) = &seed.turnstile_secret {
             sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = ?")
-                .bind(key.verschluesseln(secret))
+                .bind(key.encrypt(secret))
                 .bind(MANDANT)
                 .execute(store.pool())
                 .await
@@ -174,8 +206,6 @@ async fn apply_changes(
         // Newsletter 1 starts with the values of the customer, like a customer created in the administration.
         sqlx::query(
             "UPDATE newsletters n JOIN mandanten m ON m.id = n.mandant_id SET \
-               n.ueberschrift = COALESCE(n.ueberschrift, m.ueberschrift), \
-               n.einleitung = COALESCE(n.einleitung, m.einleitung), n.knopf = COALESCE(n.knopf, m.knopf), \
                n.thema = COALESCE(n.thema, m.thema), n.akzentfarbe = COALESCE(n.akzentfarbe, m.akzentfarbe), \
                n.rueckmeldung_an = COALESCE(n.rueckmeldung_an, m.rueckmeldung_an), \
                n.pruefadressen = COALESCE(n.pruefadressen, m.pruefadressen), \
@@ -187,6 +217,11 @@ async fn apply_changes(
         .execute(store.pool())
         .await
         .map_err(|e| fail("newsletter 1", &e))?;
+    }
+    if seed.heading.is_some() || seed.intro.is_some() || seed.button.is_some() {
+        signup_page(store, seed, now)
+            .await
+            .map_err(|e| fail("signup page", &e))?;
     }
     if let Some(version) = &seed.consent_version {
         sqlx::query(

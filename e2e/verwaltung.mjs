@@ -280,10 +280,10 @@ assert.equal(await p.getByText('Ein guter Eindruck.').count() + (await p.getByTe
 await p.getByText('Adressen bleiben auf diesem Server.').waitFor();
 await p.getByText('Geschützter Zugang').waitFor();
 await iconPruefen(p, '.marke img');
-// Die Seiten für Leserinnen und Leser gehören dem Kunden: kein Icon von uns, auch kein Manifest.
+// Reader pages belong to the newsletter: their own symbol, never the one of the administration.
 {
-  const leser = await (await fetch(`${BASE}/subscribe`)).text();
-  assert.ok(!/rel="(icon|apple-touch-icon|manifest)"/.test(leser), 'Leserseite mit Newsletter-Icon');
+  const reader = await (await fetch(`${BASE}/subscribe`)).text();
+  assert.ok(reader.includes('rel="icon" href="/favicon.ico"') && !reader.includes('/admin/icon'), 'reader page without its own symbol');
 }
 const vorher = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });
@@ -509,7 +509,7 @@ await nav(p, 'Empfänger');
 await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
 await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(bert);
 await p.getByRole('dialog').getByRole('button', { name: 'Hinzufügen' }).click();
-await p.getByText(`${bert} steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus`, { exact: false }).waitFor();
+await p.getByText(`${bert} steht schon in der Liste. Jetzt geht keine Bestätigungs-Mail raus: Zwischen zwei Versuchen liegen mindestens 15 Minuten`, { exact: false }).waitFor();
 assert.equal(await p.getByTestId('mail-rueckfrage').count(), 0, 'in der Sperrfrist keine Rückfrage');
 mailFrage.zeigen = false;
 
@@ -580,6 +580,15 @@ assert.deepEqual(
   },
   'Empfängerliste bei 1280 und 390 px',
 );
+// A new address whose confirmation mail fails: a never confirmed one is added again, which may need a wait.
+// The mail server itself is covered by the Rust test; here only the answer is faked to check the wording.
+await p.route('**/recipients/*/address', (route) =>
+  route.fulfill({ json: { ergebnis: 'versand_fehlgeschlagen', email: `verw-fail-${tag}@example.test` } }));
+await p.getByRole('button', { name: 'Adresse ändern' }).click();
+await p.getByRole('dialog').getByLabel('Neue E-Mail-Adresse').fill(`verw-fail-${tag}@example.test`);
+await p.getByRole('dialog').getByRole('button', { name: 'Bestätigungs-Mail senden' }).click();
+await p.getByText('unter „Empfänger hinzufügen“ noch einmal eintragen, frühestens 15 Minuten nach dem letzten Versuch', { exact: false }).waitFor();
+await p.unroute('**/recipients/*/address');
 // Die lange Adresse verschiebt die Spaltenbreiten der ganzen Tabelle; das kann der Lade-Platzhalter nicht kennen.
 // Für die Messung „nichts springt“ weiter unten wieder kürzen.
 sqlAusfuehren(`UPDATE contacts SET email = 'kurz-${tag}@example.test' WHERE email = '${lang}'`);
@@ -1405,6 +1414,9 @@ await shootConfirmation(p, 'cancelled-role');
 assert.ok(!(await renameRight.isChecked()), 'selection lost after cancelling');
 const roleDesktop = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });
+// Roles are closed on the phone (card FF25E07D).
+const openRole = () => gKarte.getByRole('button', { name: 'Adresspflege', expanded: false }).click();
+await openRole();
 await saveRights.click();
 await confirmDialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 await confirmDialog(p).waitFor({ state: 'hidden' });
@@ -1420,6 +1432,8 @@ await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 assert.ok(!(await renameRight.isChecked()), 'change not saved');
 // Back to the old rights, on the phone.
 await p.setViewportSize({ width: 390, height: 844 });
+// The reload closed it again.
+await openRole();
 await renameRight.check();
 sqlAusfuehren('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
 await saveRights.click();
@@ -1443,8 +1457,13 @@ await p.getByText('Personen einladen, sperren, entfernen und Rollen zuweisen').w
 // Einstellungen ohne Zugangsdaten.
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
-await p.getByText('Beispielpraxis').first().waitFor();
-assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerText()), 'keine Zugangsdaten');
+for (const name of ['Anmeldung', 'Kontakt und Rechtliches', 'Versand']) {
+  await p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
+  await p.getByRole('navigation', { name: 'Kategorien' }).locator('[aria-current="page"]').filter({ hasText: name }).waitFor();
+  await p.locator('main [data-form="formular"]').waitFor({ state: 'detached' });
+  assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerText()), `keine Zugangsdaten unter ${name}`);
+}
+await p.locator('dt:text-is("Absender") + dd').getByText('Beispielpraxis').waitFor();
 
 // ---------------------------------------------------------------- Mailserver und Absender: anlegen, Test-Mail, Wahl im Newsletter
 // Ein Mailserver ist nur der Postausgang; Name, Adresse und DNS-Einträge gehören zum Absender (Karte CE415332).
@@ -1578,13 +1597,25 @@ await vereinKarte.getByText('Noch kein Absender').waitFor();
 assert.ok(await p.getByRole('button', { name: 'Test-Mail an mich (Verein)' }).isDisabled(), 'Test-Mail ohne Absender');
 await vereinKarte.getByText('Eine Test-Mail geht, sobald unter „Absender“ ein Absender diesen Mailserver nutzt.', { exact: false }).waitFor();
 await senderAnlegen('Verein am Beispielweg', 'verein@example.test', 'Verein');
-// Der Hinweis zur echten Mail steht auf der Seite des Absenders.
+// Die Probe an einer echten Mail steht auf der Seite des Absenders.
 {
-  const echteMail = p.getByRole('complementary', { name: 'An einer echten Mail prüfen' });
-  for (const result of ['spf=pass', 'dkim=pass', 'dmarc=pass']) await echteMail.getByText(result, { exact: true }).waitFor({ timeout: 5000 });
-  await echteMail.getByText(/Original anzeigen.*Nachrichtenquelle/).waitFor({ timeout: 5000 });
+  const probe = p.getByTestId('signature-probe');
+  await probe.getByRole('button', { name: 'Test-Mail an mich senden' }).waitFor({ timeout: 5000 });
+  await probe.getByText(/Original anzeigen.*Nachrichtenquelle/).waitFor({ timeout: 5000 });
   // Die Einträge der Domain stehen mit Typ, Name und Wert zum Kopieren da.
   for (const id of ['spf', 'dkim', 'dmarc', 'mx']) await p.getByTestId(`dns-record-${id}`).waitFor({ timeout: 20000 });
+  // An entry that is not needed offers nothing to copy (the program's answer for SPF is faked here).
+  await p.route('**/admin/api/senders/*/check', async (route) => {
+    const r = await route.fetch();
+    const body = await r.json();
+    Object.assign(body.records.find((x) => x.id === 'spf'), { status: 'skipped', optional: true, entry: { type: 'TXT', name: '@', value: 'v=spf1 -all' } });
+    await route.fulfill({ response: r, json: body });
+  });
+  await p.getByRole('button', { name: 'Erneut prüfen' }).click();
+  const spf = p.getByTestId('dns-record-spf');
+  await spf.getByText('nicht nötig').waitFor();
+  assert.equal(await spf.getByRole('button', { name: /kopieren/i }).count(), 0, 'copy buttons on an entry that is not needed');
+  await p.unroute('**/admin/api/senders/*/check');
 }
 await nav(p, 'Mailserver');
 await h1(p, 'Mailserver');
@@ -1634,10 +1665,32 @@ if (ZIELE_GESPERRT) {
   const n = await karten.count();
   assert.ok(n >= 2, `Karten: ${n}`);
   for (let i = 0; i < n; i++) {
-    const kn = await karten.nth(i).getByRole('button').all();
+    // The action row only: the link-like button of the row „Rückläufer“ stands in the list above.
+    const kn = await karten.nth(i).locator('button:not(dl button)').all();
     const ys = (await Promise.all(kn.map((b) => b.boundingBox()))).map((b) => Math.round(b.y));
     assert.ok(kn.length >= 3 && Math.max(...ys) - Math.min(...ys) <= 2, `Knöpfe der Karte ${i} nicht in einer Zeile: ${ys}`);
   }
+}
+
+// Phone: a rejected mailbox login is readable as a whole, not hidden behind the sticky button row.
+{
+  const before = p.viewportSize();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.getByRole('button', { name: 'Rückläufer abholen einrichten (Verein)' }).click();
+  await msDlg.locator('#bounce-host').fill(msHost);
+  await msDlg.locator('#bounce-port').fill('1');
+  await msDlg.locator('#bounce-tls').selectOption('none');
+  await msDlg.locator('#bounce-username').fill('versand@example.test');
+  await msDlg.locator('#bounce-password').fill('wrong');
+  await msDlg.getByRole('button', { name: 'Prüfen und speichern' }).click();
+  const rejected = msDlg.getByRole('alert');
+  await rejected.waitFor();
+  const bottom = await rejected.evaluate((a) => a.getBoundingClientRect().bottom);
+  const footer = await msDlg.locator('[data-slot="dialog-footer"]').evaluate((f) => f.getBoundingClientRect().top);
+  assert.ok(bottom <= footer, `error message is covered by the buttons: ends at ${bottom}, buttons start at ${footer}`);
+  await p.keyboard.press('Escape');
+  await msDlg.waitFor({ state: 'hidden' });
+  await p.setViewportSize(before);
 }
 
 // Standard wechseln direkt an der Karte des Absenders; die Löschsperre nennt diesen Weg. Danach per Tastatur zurück.
@@ -1790,8 +1843,8 @@ await nav(p, 'Newsletter');
 await h1(p, 'Newsletter');
 // Ein umbenannter erster Kunde steht sofort im Kopf der Seitenleiste.
 for (const [alt, neu] of [['Standard', 'Beispielpraxis am Park'], ['Beispielpraxis am Park', 'Standard']]) {
-  await p.getByRole('button', { name: `${alt} umbenennen` }).click();
-  await p.getByRole('dialog').getByLabel('Name').fill(neu);
+  await p.getByRole('button', { name: `${alt} bearbeiten` }).click();
+  await p.getByRole('dialog').getByLabel('Name', { exact: true }).fill(neu);
   bestaetigungAltern();
   await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
   await confirmWithPasskey('Sie benennen einen Newsletter um.');
@@ -1799,13 +1852,13 @@ for (const [alt, neu] of [['Standard', 'Beispielpraxis am Park'], ['Beispielprax
   await kopf(p).filter({ hasText: neu === 'Standard' ? 'Newsletter' : neu }).waitFor();
 }
 await p.getByRole('button', { name: 'Neuer Newsletter' }).click();
-await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
+await p.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Beispielverein');
 bestaetigungAltern();
 await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
 await confirmWithPasskey('Sie legen einen Newsletter an.', 'confirm-customer');
 await p.getByText('Beispielverein ist angelegt und versendet mit dem Standard-Absender.').waitFor();
-await p.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
-await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
+await p.getByRole('button', { name: 'Beispielverein bearbeiten' }).click();
+await p.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Beispielverein Nord');
 await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
 await p.getByText('Umbenannt in Beispielverein Nord.').waitFor();
 
@@ -1821,7 +1874,7 @@ await h1(p, 'Übersicht');
 await kopf(p).filter({ hasText: 'Beispielverein Nord' }).waitFor();
 await nav(p, 'Empfänger');
 await h1(p, 'Empfänger');
-await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
+await p.getByText('Noch keine Empfänger.').waitFor();
 assert.ok(!(await p.locator('main').innerText()).includes(annaDoch), 'Empfänger des anderen Kunden sichtbar');
 // Die Wahl gilt je Reiter und bleibt beim Neuladen.
 await p.reload();
@@ -1861,7 +1914,12 @@ await h1(p, 'Absender');
 await p.getByLabel('Dieser Newsletter versendet als').selectOption({ label: 'Beispielverein <beispielverein@example.test>' });
 await p.getByText('Dieser Newsletter versendet jetzt als „Beispielverein“ <beispielverein@example.test>.', { exact: false }).waitFor();
 
-// Farbe, Texte und Website-Anbindung unter „Einstellungen“.
+// Color, texts, legal links and website connection under „Einstellungen“, each in its category.
+const kategorie = (name) => p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
+const speichern = async () => {
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await p.getByText('Gespeichert.', { exact: true }).waitFor();
+};
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
 // Ungültige Farbe: die Meldung steht am Feld.
@@ -1873,15 +1931,15 @@ assert.ok(await p.locator('#farbe-fehler').isVisible(), 'Farbfehler nicht am Fel
 const wahlfeld = p.getByLabel('Farbe wählen');
 await wahlfeld.fill('#aa3366');
 assert.equal(await p.getByLabel('Akzentfarbe').inputValue(), '#aa3366', 'Code folgt der Auswahl nicht');
+await p.getByLabel('Akzentfarbe').fill('#2e7d32');
+await speichern();
+await kategorie('Anmeldung');
 // „Thema“ sagt, wo es erscheint, und zeigt den Satz mit dem eingegebenen Wert.
 await p.getByLabel('Thema').fill('Terminen');
 const hilfe = await p.locator('#thema-hinweis').innerText();
 assert.ok(hilfe.includes('nicht auf der Anmeldeseite') && hilfe.includes('unseren Newsletter mit Terminen.'), `Thema-Hilfe: ${hilfe}`);
 await p.getByLabel('Thema').fill('');
-await p.getByLabel('Akzentfarbe').fill('#2e7d32');
-await p.getByLabel('Überschrift').fill('Neues vom Verein');
-await p.getByLabel('Einleitung').fill('Termine und Berichte per E-Mail.');
-await p.getByLabel('Knopf').fill('Dabei sein');
+await kategorie('Kontakt und Rechtliches');
 // Datenschutz und Impressum (Karte 92CD8770): nur ganze Adressen mit http(s); die Meldung steht am Feld.
 await p.getByLabel('Link zur Datenschutzerklärung').fill('javascript:alert(1)');
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
@@ -1890,17 +1948,21 @@ const DATENSCHUTZ = 'https://verein.example.test/datenschutz';
 const IMPRESSUM = 'https://verein.example.test/impressum';
 await p.getByLabel('Link zur Datenschutzerklärung').fill(DATENSCHUTZ);
 await p.getByLabel('Link zum Impressum').fill(IMPRESSUM);
+await speichern();
+await kategorie('Anmeldung');
+// Typed, not yet saved.
+await p.getByLabel('Thema').fill('Sommerfesten');
 // The key has one source, the generated key file; no field to type it into.
 assert.equal(await p.getByLabel('Website-Schlüssel').count(), 0, 'Tippfeld für den Website-Schlüssel');
+await p.getByRole('button', { name: 'Adresse in E-Mails ändern' }).click();
 await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
 const [keyFile] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Schlüsseldatei erzeugen' }).click()]);
 assert.equal(keyFile.suggestedFilename(), 'newsletter-key.txt');
 const websiteKey = (await readFile(await keyFile.path(), 'utf8')).trim();
 await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
 // What is typed above and not yet saved survives the new key file.
-assert.equal(await p.getByLabel('Überschrift').inputValue(), 'Neues vom Verein', 'Eingabe nach der Schlüsseldatei verloren');
-// Without Turnstile the connection already counts as set up.
-await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
+assert.equal(await p.getByLabel('Thema').inputValue(), 'Sommerfesten', 'Eingabe nach der Schlüsseldatei verloren');
+await p.getByLabel('Thema').fill('');
 // Back to the system address: the card below then has no second button named like the one above.
 await p.getByRole('radio', { name: /Adresse des Newsletter-Systems/ }).check();
 // Without Turnstile the page still saves (card FB752439).
@@ -1909,11 +1971,24 @@ await p.getByText('Gespeichert.').waitFor();
 // The Turnstile secret key belongs to each form (page "Formulare"), not to the settings.
 assert.equal(await p.getByLabel('Turnstile-Geheimnis').count(), 0, 'Turnstile-Geheimnis in den Einstellungen');
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
-await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
+await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
 assert.ok(!(await p.content()).includes(websiteKey), 'Schlüssel sichtbar');
 const anmeldeseite = await p.getByRole('link', { name: /\/c\/beispielverein\/subscribe$/ }).getAttribute('href');
 
-// Eigene Anmeldeseite: Absender, Texte, Farbe; Bestätigung und Abmeldung bleiben beim Kunden.
+// The words of the signup page are edited on the page itself, like the other reader pages.
+await p.getByRole('link', { name: 'Anmeldeseite bearbeiten' }).click();
+await h1(p, 'Seite „Anmeldeseite“');
+await p.getByTestId('mail-canvas').getByLabel('Titel der Seite', { exact: true }).fill('Neues vom Verein');
+await p.getByTestId('mail-block').first().click();
+await p.locator('#block-text').fill('Termine und Berichte per E-Mail.');
+await p.getByTestId('mail-block').filter({ hasText: 'E-Mail-Adresse' }).click();
+await p.locator('#block-form-button').fill('Dabei sein');
+await p.getByRole('button', { name: 'Übernehmen' }).click();
+await p.getByText(/Leser sehen Ihren eigenen Text/).waitFor();
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+
+// Own signup page: sender, words, colour; confirmation and unsubscribe stay with the customer.
 const leserin = await neueSeite();
 await leserin.goto(anmeldeseite);
 await h1(leserin, 'Neues vom Verein');
@@ -1925,7 +2000,7 @@ assert.equal(knopfFarbe, 'rgb(46, 125, 50)', 'Akzentfarbe des Kunden');
 const rechtliches = (s) => s.getByRole('navigation', { name: 'Rechtliches' });
 const linksVon = (s) => rechtliches(s).getByRole('link').evaluateAll((a) => a.map((x) => [x.textContent.trim(), x.getAttribute('href'), x.target]));
 await rechtliches(leserin).waitFor();
-assert.deepEqual(await linksVon(leserin), [['Datenschutz', DATENSCHUTZ, '_blank'], ['Impressum', IMPRESSUM, '_blank']]);
+assert.deepEqual(await linksVon(leserin), [['Impressum', IMPRESSUM, '_blank'], ['Datenschutz', DATENSCHUTZ, '_blank']]);
 const unterDemFormular = (await rechtliches(leserin).boundingBox()).y > (await leserin.locator('form').boundingBox()).y;
 assert.ok(unterDemFormular, 'Links stehen nicht unter dem Formular');
 // Der erste Kunde hat nichts eingetragen: dort keine Links, auch keine leeren.
@@ -1951,6 +2026,8 @@ await h1(leserin, 'Sie sind abgemeldet');
 // Auch nach dem Formular (Bestätigen, Abmelden) bleiben die Links erreichbar.
 assert.equal((await linksVon(leserin)).length, 2);
 // Nur eines eingetragen: nur dieser Link. Beide leer: die Zeile verschwindet.
+await nav(p, 'Einstellungen');
+await kategorie('Kontakt und Rechtliches');
 for (const [datenschutz, erwartet] of [['', [['Impressum', IMPRESSUM, '_blank']]], [null, []]]) {
   await p.getByLabel(datenschutz === null ? 'Link zum Impressum' : 'Link zur Datenschutzerklärung').fill('');
   await p.getByRole('button', { name: 'Speichern', exact: true }).click();

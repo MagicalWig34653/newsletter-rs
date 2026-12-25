@@ -8,7 +8,7 @@
 //! Benutzer ebenfalls nichts. Der letzte
 //! aktive Benutzer eines Kunden mit `benutzer.verwalten` lässt sich weder sperren noch entrechten.
 
-use crate::rechte::{self, Zugriff};
+use crate::permissions::{self, Access};
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use sqlx::Row;
@@ -153,7 +153,7 @@ pub struct Sitzung {
     pub benutzer: Benutzer,
     pub rechte: Vec<String>,
     /// Die Rechte beim gewählten Kunden.
-    pub zugriff: crate::rechte::Zugriff,
+    pub zugriff: crate::permissions::Access,
     pub csrf: String,
     /// Der gewählte Kunde; `rechte` und `benutzer.roles` gelten für ihn.
     pub mandant: u64,
@@ -230,13 +230,13 @@ pub async fn benutzer(st: &Store, id: u64) -> Result<Benutzer, StoreError> {
 
 /// Rechte eines Benutzers beim Kunden (leer, wenn gesperrt oder ohne Rolle), sortiert. Superadmin: alle.
 pub async fn rechte(st: &Store, user_id: u64) -> Result<Vec<String>, StoreError> {
-    Ok(crate::rechte::zugriff(st, user_id).await?.rechte())
+    Ok(crate::permissions::access(st, user_id).await?.rights())
 }
 
 /// Aktiver Superadmin?
 pub async fn ist_superadmin(st: &Store, user_id: u64) -> Result<bool, StoreError> {
     let mut conn = st.pool().acquire().await?;
-    rechte::is_superadmin(&mut conn, user_id, false).await
+    permissions::is_superadmin(&mut conn, user_id, false).await
 }
 
 /// Die Kunden, zu denen die Person Zugang hat (Superadmin: alle), als (ID, Name). Nobody works in a deactivated one.
@@ -379,10 +379,10 @@ async fn actor_access(
     conn: &mut sqlx::MySqlConnection,
     customer: u64,
     actor: Option<u64>,
-) -> Result<Zugriff, StoreError> {
+) -> Result<Access, StoreError> {
     match actor {
-        None => Ok(Zugriff::alles()),
-        Some(a) => rechte::load_access(conn, customer, a, false).await,
+        None => Ok(Access::all()),
+        Some(a) => permissions::load_access(conn, customer, a, false).await,
     }
 }
 
@@ -394,13 +394,13 @@ async fn person_within(
     person: u64,
 ) -> Result<bool, StoreError> {
     let Some(a) = actor else { return Ok(true) };
-    if a == person || rechte::is_superadmin(conn, a, false).await? {
+    if a == person || permissions::is_superadmin(conn, a, false).await? {
         return Ok(true);
     }
-    if rechte::is_superadmin(conn, person, true).await? {
+    if permissions::is_superadmin(conn, person, true).await? {
         return Ok(false);
     }
-    let theirs = rechte::load_access(conn, customer, person, true).await?;
+    let theirs = permissions::load_access(conn, customer, person, true).await?;
     Ok(actor_access(conn, customer, actor).await?.covers(&theirs))
 }
 
@@ -420,11 +420,11 @@ pub(crate) async fn require_person(
 /// Every one of these roles must be within `mine`.
 async fn require_roles(
     conn: &mut sqlx::MySqlConnection,
-    mine: &Zugriff,
+    mine: &Access,
     ids: &[u64],
 ) -> Result<(), StoreError> {
     for id in ids {
-        if !mine.covers(&rechte::role_access(conn, *id).await?) {
+        if !mine.covers(&permissions::role_access(conn, *id).await?) {
             return Err(StoreError::Forbidden(ROLE_EXCEEDS.into()));
         }
     }
@@ -441,14 +441,14 @@ async fn require_role_change(
     extra: &[&str],
 ) -> Result<(), StoreError> {
     let Some(a) = actor else { return Ok(()) };
-    if rechte::is_superadmin(conn, a, false).await? {
+    if permissions::is_superadmin(conn, a, false).await? {
         return Ok(());
     }
-    let mut needed = rechte::role_access(conn, role).await?.rechte();
+    let mut needed = permissions::role_access(conn, role).await?.rights();
     needed.extend(extra.iter().map(|r| (*r).to_string()));
-    let needed = Zugriff::from_rights(needed);
-    let enough = |mine: &Zugriff| mine.hat("gruppen.verwalten") && mine.covers(&needed);
-    if !enough(&rechte::load_access(conn, customer, a, false).await?) {
+    let needed = Access::from_rights(needed);
+    let enough = |mine: &Access| mine.has("gruppen.verwalten") && mine.covers(&needed);
+    if !enough(&permissions::load_access(conn, customer, a, false).await?) {
         return Err(StoreError::Forbidden(ROLE_EXCEEDS.into()));
     }
     let newsletters: Vec<u64> = sqlx::query_scalar(
@@ -458,7 +458,7 @@ async fn require_role_change(
     .fetch_all(&mut *conn)
     .await?;
     for n in newsletters {
-        if !enough(&rechte::load_access(conn, n, a, false).await?) {
+        if !enough(&permissions::load_access(conn, n, a, false).await?) {
             return Err(StoreError::Forbidden(ROLE_ELSEWHERE.into()));
         }
     }
@@ -482,7 +482,7 @@ pub(crate) async fn group_wide_access(
     conn: &mut sqlx::MySqlConnection,
     group: u64,
     user_id: u64,
-) -> Result<Zugriff, StoreError> {
+) -> Result<Access, StoreError> {
     let rights: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT r.`right` FROM users u JOIN access_grants a ON a.user_id = u.id \
          AND a.newsletter_group_id = ? JOIN role_rights r ON r.role_id = a.role_id \
@@ -492,7 +492,7 @@ pub(crate) async fn group_wide_access(
     .bind(user_id)
     .fetch_all(conn)
     .await?;
-    Ok(Zugriff::from_rights(rights))
+    Ok(Access::from_rights(rights))
 }
 
 async fn check_person_of(st: &Store, actor: Option<u64>, person: u64) -> Result<(), StoreError> {
@@ -518,7 +518,7 @@ pub async fn check_grant(st: &Store, actor: u64, names: &[&str]) -> Result<(), S
 }
 
 /// Why a role cannot be handed out, in the words of the permission boxes; `None`: it can.
-fn locked_reason(mine: &Zugriff, role: &Zugriff) -> Option<String> {
+fn locked_reason(mine: &Access, role: &Access) -> Option<String> {
     let beyond = mine.beyond(role);
     if beyond.is_empty() {
         return None;
@@ -545,7 +545,7 @@ fn locked_reason(mine: &Zugriff, role: &Zugriff) -> Option<String> {
 
 /// Which people and roles the actor may touch at this newsletter, for the lists of the administration.
 pub struct Reach {
-    pub own: Zugriff,
+    pub own: Access,
     pub people: std::collections::BTreeSet<u64>,
     /// Roles the actor cannot hand out here, each with the reason.
     pub locked: std::collections::BTreeMap<u64, String>,
@@ -572,7 +572,7 @@ pub async fn reach(
         }
     }
     for id in roles {
-        let role = rechte::role_access(&mut conn, *id).await?;
+        let role = permissions::role_access(&mut conn, *id).await?;
         if let Some(reason) = locked_reason(&r.own, &role) {
             r.locked.insert(*id, reason.clone());
             r.fixed.insert(*id, reason);
@@ -612,7 +612,7 @@ pub async fn remove_from_customer(
     if member == 0 {
         return Err(StoreError::NotFound);
     }
-    let name = st.kunde().await?.name;
+    let name = st.customer().await?.name;
     require_no_group_access(st, id, st.mandant()).await?;
     if others > 0 {
         return crate::people::remove(st, st.mandant(), &name, id, actor, "web", now).await;
@@ -728,16 +728,22 @@ pub(crate) async fn role_ids(
     Ok(ids)
 }
 
-/// Wer keinem Kunden angehört, stammt aus einem Rückweg: Das Abbild vor der Kundentrennung legt Personen ohne
-/// Mitgliedschaft an. Sie gehören zum ersten Kunden (wie bei Migration 0020). Läuft bei jedem `migrate`.
+/// The image from before the newsletters were separated creates people without any membership (after a rollback);
+/// they belong to the first newsletter (as in migration 0020). Runs at every `migrate`. Such a row is recognised by
+/// `placed = 0`, the column's default: everybody created by this version, or seen with access before, has 1 and is
+/// never added anywhere, also after losing the last access.
 pub async fn mitgliedschaften_nachziehen(st: &Store) -> Result<(), StoreError> {
     sqlx::query(
         "INSERT IGNORE INTO mandant_mitglieder (mandant_id, user_id) \
-         SELECT (SELECT MIN(id) FROM mandanten), u.id FROM users u \
-         WHERE NOT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id)",
+         SELECT (SELECT MIN(id) FROM mandanten), u.id FROM users u WHERE u.placed = 0 \
+           AND NOT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id) \
+           AND NOT EXISTS (SELECT 1 FROM access_grants g WHERE g.user_id = u.id)",
     )
     .execute(st.pool())
     .await?;
+    sqlx::query("UPDATE users SET placed = 1 WHERE placed = 0")
+        .execute(st.pool())
+        .await?;
     Ok(())
 }
 
@@ -787,7 +793,7 @@ async fn link_eintragen(
          VALUES (?, ?, ?, ?, ?)",
     )
     .bind(user_id)
-    .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+    .bind(crate::util::sha256_hex(token.as_bytes()))
     .bind(millis(now + ttl))
     .bind(ip)
     .bind(replaces_access)
@@ -892,7 +898,7 @@ pub async fn anlegen(
         }
         None => {
             let id = sqlx::query(
-                "INSERT INTO users (email, name, created_by, created_at) VALUES (?, ?, ?, ?)",
+                "INSERT INTO users (email, name, created_by, created_at, placed) VALUES (?, ?, ?, ?, 1)",
             )
             .bind(&email)
             .bind(name)
@@ -1253,7 +1259,7 @@ pub async fn create_role(
     Ok(id)
 }
 
-/// Sets the rights of a role, for everybody who holds it anywhere.
+/// Sets the rights a role grants; applies wherever the role is held.
 pub async fn set_role_rights(
     st: &Store,
     id: u64,
@@ -1262,25 +1268,7 @@ pub async fn set_role_rights(
     by: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    check_rights(rights)?;
-    let mut tx = st.pool().begin().await?;
-    riegel(&mut tx).await?;
-    require_role(&mut tx, id).await?;
-    require_role_change(&mut tx, st.mandant(), by, id, rights).await?;
-    let before = managers_where_held(&mut tx, id).await?;
-    write_rights(&mut tx, id, rights).await?;
-    protokollieren(
-        &mut *tx,
-        st.mandant(),
-        by,
-        way,
-        "role.rights",
-        ("role", Some(id)),
-        &rechte_text(rights),
-        now,
-    )
-    .await?;
-    mit_verwalter(tx, &before).await
+    change_role(st, id, Some(rights), None, way, by, now).await
 }
 
 /// Changes the name and description of a role; needs the same as changing its rights.
@@ -1293,31 +1281,66 @@ pub async fn edit_role(
     by: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    let name = role_name(name)?;
+    change_role(st, id, None, Some((name, description)), way, by, now).await
+}
+
+/// Rights and name of a role in one step: a refused part leaves the role as it was.
+pub async fn change_role(
+    st: &Store,
+    id: u64,
+    rights: Option<&[&str]>,
+    naming: Option<(&str, &str)>,
+    way: &str,
+    by: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    if let Some(rights) = rights {
+        check_rights(rights)?;
+    }
+    let naming = match naming {
+        Some((name, description)) => Some((role_name(name)?, description)),
+        None => None,
+    };
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
     require_role(&mut tx, id).await?;
-    require_role_change(&mut tx, st.mandant(), by, id, &[]).await?;
-    sqlx::query("UPDATE roles SET name = ?, description = ? WHERE id = ?")
-        .bind(name)
-        .bind(description.trim())
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(taken_role_name)?;
-    protokollieren(
-        &mut *tx,
-        st.mandant(),
-        by,
-        way,
-        "role.edit",
-        ("role", Some(id)),
-        name,
-        now,
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(())
+    require_role_change(&mut tx, st.mandant(), by, id, rights.unwrap_or_default()).await?;
+    let before = managers_where_held(&mut tx, id).await?;
+    if let Some((name, description)) = naming {
+        sqlx::query("UPDATE roles SET name = ?, description = ? WHERE id = ?")
+            .bind(name)
+            .bind(description.trim())
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(taken_role_name)?;
+        protokollieren(
+            &mut *tx,
+            st.mandant(),
+            by,
+            way,
+            "role.edit",
+            ("role", Some(id)),
+            name,
+            now,
+        )
+        .await?;
+    }
+    if let Some(rights) = rights {
+        write_rights(&mut tx, id, rights).await?;
+        protokollieren(
+            &mut *tx,
+            st.mandant(),
+            by,
+            way,
+            "role.rights",
+            ("role", Some(id)),
+            &rechte_text(rights),
+            now,
+        )
+        .await?;
+    }
+    mit_verwalter(tx, &before).await
 }
 
 /// Deletes a role nobody holds.
@@ -1422,7 +1445,7 @@ pub(crate) async fn sitzungen_loeschen(
                 .bind(user_id)
         }
         Sitzungen::Token(token) => sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
-            .bind(crate::hilfe::sha256_hex(token.as_bytes())),
+            .bind(crate::util::sha256_hex(token.as_bytes())),
         Sitzungen::Abgelaufen(now) => {
             sqlx::query("DELETE FROM sessions WHERE expires_at < ? OR last_seen < ? LIMIT 100")
                 .bind(millis(now))
@@ -1448,7 +1471,7 @@ pub async fn sitzung_anlegen(
         "INSERT INTO sessions (user_id, token_hash, csrf, created_at, last_seen, expires_at, ip, confirmed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(user_id)
-    .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+    .bind(crate::util::sha256_hex(token.as_bytes()))
     .bind(&csrf)
     .bind(millis(now))
     .bind(millis(now))
@@ -1490,7 +1513,7 @@ pub async fn sitzung(
         "SELECT s.id, s.user_id, s.csrf, s.last_seen, s.expires_at, s.confirmed_at FROM sessions s \
          JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.disabled_at IS NULL",
     )
-    .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+    .bind(crate::util::sha256_hex(token.as_bytes()))
     .fetch_optional(st.pool())
     .await?;
     let Some((sid, uid, csrf, last, exp, bestaetigt)) = row else {
@@ -1501,21 +1524,25 @@ pub async fn sitzung(
         sitzungen_loeschen(st.pool(), Sitzungen::Eine { user_id: uid, sid }).await?;
         return Ok(None);
     }
-    sqlx::query("UPDATE sessions SET last_seen = ? WHERE id = ?")
-        .bind(jetzt)
-        .bind(sid)
-        .execute(st.pool())
-        .await?;
+    // Once a minute is enough: a write on every request makes each page wait for the disk and for the other requests of
+    // the same person.
+    if jetzt - last >= Duration::minutes(1) {
+        sqlx::query("UPDATE sessions SET last_seen = ? WHERE id = ?")
+            .bind(jetzt)
+            .bind(sid)
+            .execute(st.pool())
+            .await?;
+    }
     let mandanten = mandanten_von(st, uid).await?;
     let mandant = mandanten.first().map_or(0, |m| m.0);
     let (paused, operator) = paused_of(st, uid).await?;
     let st = st.fuer(mandant);
-    let zugriff = crate::rechte::zugriff(&st, uid).await?;
+    let zugriff = crate::permissions::access(&st, uid).await?;
     Ok(Some(Sitzung {
         id: sid,
         bestaetigt,
         benutzer: benutzer(&st, uid).await?,
-        rechte: zugriff.rechte(),
+        rechte: zugriff.rights(),
         zugriff,
         csrf,
         mandant,
@@ -1591,7 +1618,7 @@ const UNBEKANNTES_GERAET: &str = "Unbekanntes Gerät";
 pub async fn sitzung_geraet(st: &Store, token: &str, geraet: &str) -> Result<(), StoreError> {
     sqlx::query("UPDATE sessions SET device = ? WHERE token_hash = ?")
         .bind(geraet)
-        .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+        .bind(crate::util::sha256_hex(token.as_bytes()))
         .execute(st.pool())
         .await?;
     Ok(())
@@ -1720,7 +1747,7 @@ pub async fn adresswechsel_anfordern(
         "INSERT INTO login_email_changes (user_id, token_hash, email, expires_at) VALUES (?, ?, ?, ?)",
     )
     .bind(user_id)
-    .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+    .bind(crate::util::sha256_hex(token.as_bytes()))
     .bind(email)
     .bind(millis(now + link_ttl()))
     .execute(&mut *tx)
@@ -1739,7 +1766,7 @@ pub async fn adresswechsel_pruefen(
     now: DateTime<Utc>,
 ) -> Result<String, StoreError> {
     let row: Option<(u64, u64, String, NaiveDateTime)> = sqlx::query_as(ADRESSLINK)
-        .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+        .bind(crate::util::sha256_hex(token.as_bytes()))
         .fetch_optional(st.pool())
         .await?;
     match row {
@@ -1759,7 +1786,7 @@ pub async fn adresswechsel_bestaetigen(
     let mut tx = st.pool().begin().await?;
     let row: Option<(u64, u64, String, NaiveDateTime)> =
         sqlx::query_as(sqlx::AssertSqlSafe(format!("{ADRESSLINK} FOR UPDATE")))
-            .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+            .bind(crate::util::sha256_hex(token.as_bytes()))
             .fetch_optional(&mut *tx)
             .await?;
     let (id, uid, neu, ende) = row.ok_or(StoreError::NotFound)?;
@@ -1934,7 +1961,7 @@ pub async fn link_pruefen(
         "SELECT l.id, l.user_id, l.expires_at FROM setup_links l JOIN users u ON u.id = l.user_id \
          WHERE l.token_hash = ? AND l.used_at IS NULL AND u.disabled_at IS NULL",
     )
-    .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+    .bind(crate::util::sha256_hex(token.as_bytes()))
     .fetch_optional(st.pool())
     .await?;
     match row {
@@ -1958,7 +1985,7 @@ pub async fn einrichten(
         "SELECT l.id, l.user_id, l.expires_at FROM setup_links l JOIN users u ON u.id = l.user_id \
          WHERE l.token_hash = ? AND l.used_at IS NULL AND u.disabled_at IS NULL FOR UPDATE",
     )
-    .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+    .bind(crate::util::sha256_hex(token.as_bytes()))
     .fetch_optional(&mut *tx)
     .await?;
     let (lid, uid, exp) = row.ok_or(StoreError::NotFound)?;

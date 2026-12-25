@@ -1,11 +1,15 @@
 <script lang="ts" module>
   export type EditorSave = {
     label: string;
+    /** The press was just carried out: the button stands out and says so. */
+    answered?: boolean;
     status: string;
     /** Nothing to save (or not possible now). */
     disabled: boolean;
     /** Everything is stored. */
     done: boolean;
+    /** Saved already: pressing keeps this state as an earlier version. */
+    keeps?: boolean;
     /** Saving failed or somebody else changed it: the page explains. */
     problem: boolean;
     onsave: () => void;
@@ -13,8 +17,8 @@
 </script>
 
 <script lang="ts">
-  import { onMount, tick, untrack, type Snippet } from 'svelte';
-  import { ArrowDown, ArrowUp, Check, Copy, History, Lock, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Sparkles, Trash2, Undo2 } from '@lucide/svelte';
+  import { onMount, setContext, tick, untrack, type Snippet } from 'svelte';
+  import { ArrowDown, ArrowUp, BookmarkPlus, Check, Copy, History, Lock, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Sparkles, Trash2, Undo2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage } from '../api.svelte';
@@ -22,12 +26,14 @@
   import AiAssist, { type AiStatus, type Applied, type Source } from './AiAssist.svelte';
   import BlockSettings from './BlockSettings.svelte';
   import ConvertBlocks from './ConvertBlocks.svelte';
-  import { mailPart } from './mail-part';
+  import TextEdit from './TextEdit.svelte';
+  import { markedMailPart } from './mail-part';
+  import type { ReportTyped, Typed } from './typed';
   import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
 
   // One mail editor for every mail and page of the program (drafts, signup mails, system mails, pages): three ways to
-  // work on the same content, "Gestalten" (blocks), "Text ändern" (typing in the mail, given by the page as
-  // `textEdit`) and "HTML". The server builds the HTML of blocks (`/mail-blocks/render`, same function as saving),
+  // work on the same content, "Gestalten" (blocks), "Text ändern" (typing in the mail: for blocks here, for pasted
+  // HTML given by the page as `textEdit`) and "HTML". The server builds the HTML of blocks (`/mail-blocks/render`, same function as saving),
   // so the canvas shows the blocks as they go out. `blocks` is null for pasted HTML.
   let {
     blocks = $bindable(),
@@ -45,10 +51,12 @@
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
+    marks = [],
     save = null,
     onhistory,
     full = $bindable(false),
     incomplete = $bindable(false),
+    unstored = $bindable(null),
   }: {
     blocks: Block[] | null;
     html: string;
@@ -63,7 +71,7 @@
     target?: 'mail' | 'page';
     /** The mail as it goes out, with sender and footer (the page's preview). */
     preview: Snippet<[boolean]>;
-    /** "Text ändern": edit texts right in the mail, for any HTML; gets the chosen width. */
+    /** "Text ändern" for pasted HTML: edit texts right in the mail; gets the chosen width. */
     textEdit?: Snippet<['phone' | 'desktop']>;
     /** Shown on the canvas above the blocks, e.g. a page's title where readers see it. */
     head?: Snippet;
@@ -71,7 +79,11 @@
     htmlError?: string | null;
     /** True while a block is incomplete: the mail program's text then still shows the last complete state. */
     incomplete?: boolean;
+    /** Something typed under "Text ändern" is not in the mail yet: on its way ('typing') or refused ('failed'). */
+    unstored?: Typed['state'] | null;
     /** Said on the empty canvas, e.g. that the mail is text only so far. */
+    /** Placeholders the canvas shows by name. */
+    marks?: { code: string; label: string }[];
     emptyNote?: string | null;
     /** The save button of this editor; Ctrl/Cmd+S does the same. */
     save?: EditorSave | null;
@@ -129,8 +141,29 @@
   $effect.pre(() => {
     const has = !!blocks;
     if (hadBlocks && !has && html.trim() && untrack(() => mode) === 'design') mode = textEdit ? 'text' : 'html';
+    // And back again ("Wiederholen"): the blocks show where they were made.
+    if (!hadBlocks && has && untrack(() => mode) === 'text') mode = 'design';
     hadBlocks = has;
   });
+
+  let typed: Typed | null = null;
+  setContext<ReportTyped>('mail-typed', (next) => {
+    typed = next;
+    unstored = next?.state ?? null;
+  });
+  /** Before "Text ändern" gives way (another tab, undo): stores what was typed, or asks before it is dropped. */
+  async function keepTyped(): Promise<boolean> {
+    if (!typed || (await typed.flush())) return true;
+    return confirm('Unter „Text ändern“ ist etwas noch nicht gespeichert. Diese Eingaben gehen verloren. Trotzdem fortfahren?');
+  }
+  async function switchTo(next: Mode) {
+    if (next !== mode && (await keepTyped())) mode = next;
+  }
+
+  // Nothing is saved (and the button says so) while something typed was refused.
+  const shownSave = $derived<EditorSave | null>(
+    save && unstored === 'failed' ? { ...save, label: 'Nicht gespeichert', status: 'Nicht gespeichert', disabled: true, done: false, keeps: false, answered: false, problem: false } : save,
+  );
 
   // Undo and redo over blocks and HTML. Typing in one field merges into one step.
   type Snap = { blocks: Block[] | null; html: string };
@@ -154,7 +187,8 @@
     keys = (s.blocks ?? []).map(() => key());
     if (selected !== null && selected >= (s.blocks?.length ?? 0)) selected = null;
   }
-  function undo() {
+  async function undo() {
+    if (!(await keepTyped())) return;
     const s = undoStack.at(-1);
     if (!s) return;
     redoStack = [...redoStack, snap()];
@@ -162,7 +196,8 @@
     lastPush = { at: 0, tag: '' };
     restore(s);
   }
-  function redo() {
+  async function redo() {
+    if (!(await keepTyped())) return;
     const s = redoStack.at(-1);
     if (!s) return;
     undoStack = [...undoStack, snap()];
@@ -173,9 +208,9 @@
   function onkeydown(e: KeyboardEvent) {
     // A dialog over the editor has its own Escape.
     if (e.key === 'Escape' && full && !document.querySelector('[role="dialog"]')) return void (full = false);
-    if (save && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+    if (shownSave && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
       e.preventDefault(); // the browser would save the page
-      if (!save.disabled) save.onsave();
+      if (!shownSave.disabled) shownSave.onsave();
       return;
     }
     if (!editable || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
@@ -373,9 +408,11 @@
 
   // "+ Baustein" between two blocks opens the list of kinds at that place.
   let adding = $state<number | null>(null);
+  // Pages readers see in the browser are changed in their blocks only.
+  const typeable = $derived(!!textEdit || (target === 'mail' && !!blocks?.length));
   const modes = $derived<{ id: Mode; label: string }[]>([
     ...(editable ? [{ id: 'design' as Mode, label: 'Gestalten' }] : []),
-    ...(editable && textEdit ? [{ id: 'text' as Mode, label: 'Text ändern' }] : []),
+    ...(editable && typeable ? [{ id: 'text' as Mode, label: 'Text ändern' }] : []),
     ...(editable && allowHtml ? [{ id: 'html' as Mode, label: 'HTML' }] : []),
     { id: 'preview', label: 'Vorschau' },
   ]);
@@ -386,7 +423,7 @@
   $effect(() => {
     if (htmlError && modes.some((m) => m.id === 'html')) mode = 'html';
   });
-  const tab = 'inline-flex h-8 cursor-pointer items-center whitespace-nowrap rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
+  const tab = 'inline-flex h-8 cursor-pointer items-center whitespace-nowrap rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm max-sm:flex-auto max-sm:justify-center max-sm:px-1.5 max-sm:text-[13px]';
   const iconButton = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted disabled:cursor-default disabled:opacity-40 aria-pressed:border-foreground aria-pressed:bg-muted';
   const canvasWidth = $derived(width === 'phone' ? 'max-w-[375px]' : 'max-w-[640px]');
 </script>
@@ -395,9 +432,9 @@
 
 <div bind:this={root} class="mail-editor flex min-w-0 flex-col gap-3 {full ? 'editor-fullscreen' : ''}" data-testid="mail-editor">
   <div class="mail-toolbar flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
-    <div class="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
+    <div class="flex max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
       {#each modes as m (m.id)}
-        <button type="button" class="{tab} {m.id === 'preview' ? (editable ? 'xl:hidden' : '') : ''}" aria-pressed={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
+        <button type="button" class="{tab} {m.id === 'preview' ? (editable ? 'xl:hidden' : '') : ''}" aria-pressed={mode === m.id} onclick={() => void switchTo(m.id)}>{m.label}</button>
       {/each}
     </div>
     {#if editable}
@@ -420,16 +457,16 @@
       </div>
     {/if}
     <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-      {#if save}<span class="text-sm {save.problem ? 'font-medium text-destructive' : 'text-muted-foreground max-2xl:sr-only'}" role="status" data-testid="save-state">{save.status}</span>{/if}
+      {#if shownSave}<span class="text-sm {shownSave.problem ? 'font-medium text-destructive' : 'text-muted-foreground max-2xl:sr-only'}" role="status" data-testid="save-state">{shownSave.status}</span>{/if}
       {#if onhistory}
         <Button type="button" variant="outline" size="sm" title="Frühere Fassungen" onclick={onhistory}><History size={16} aria-hidden="true" /><span>Frühere Fassungen</span></Button>
       {/if}
       <Button type="button" variant="outline" size="sm" title={full ? 'Vollbild beenden' : 'Vollbild'} onclick={() => (full = !full)}>
         {#if full}<Minimize2 size={16} aria-hidden="true" /><span>Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span>Vollbild</span>{/if}
       </Button>
-      {#if save}
-        <Button type="button" variant={save.disabled || save.done ? 'outline' : 'default'} class="mail-save min-w-32 {save.done ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.done && !save.disabled ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
-          {#if save.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{save.label}
+      {#if shownSave}
+        <Button type="button" variant={(shownSave.disabled || shownSave.done) && !shownSave.answered ? 'outline' : 'default'} class="mail-save min-w-32 {(shownSave.disabled || shownSave.done) && !shownSave.answered ? 'mail-save-quiet' : ''} {shownSave.done && !shownSave.answered ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={shownSave.disabled} title={shownSave.keeps ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${shownSave.label} (⌘S oder Strg+S)`} onclick={shownSave.onsave}>
+          {#if shownSave.keeps}<BookmarkPlus size={16} aria-hidden="true" />{:else if shownSave.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{shownSave.label}
         </Button>
       {/if}
     </div>
@@ -495,7 +532,7 @@
                 </div>
                 <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
                   {#if parts[i]}
-                    <div class="contents" use:mailPart={parts[i]}></div>
+                    <div class="contents" use:markedMailPart={{ html: parts[i], marks }}></div>
                   {:else}
                     <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
                   {/if}
@@ -504,8 +541,10 @@
                       <span class="px-1 text-xs font-medium">{blockLabel(b.type)}</span>
                       <button type="button" aria-label="Nach oben" title="Nach oben" disabled={i === 0} onclick={(e) => { e.stopPropagation(); move(i, i - 1); }}><ArrowUp size={14} aria-hidden="true" /></button>
                       <button type="button" aria-label="Nach unten" title="Nach unten" disabled={i === blocks.length - 1} onclick={(e) => { e.stopPropagation(); move(i, i + 1); }}><ArrowDown size={14} aria-hidden="true" /></button>
-                      <button type="button" aria-label="Kopieren" title="Kopieren" onclick={(e) => { e.stopPropagation(); copy(i); }}><Copy size={14} aria-hidden="true" /></button>
-                      <button type="button" aria-label="Löschen" title="Löschen" onclick={(e) => { e.stopPropagation(); remove(i); }}><Trash2 size={14} aria-hidden="true" /></button>
+                      {#if b.type !== 'form'}
+                        <button type="button" aria-label="Kopieren" title="Kopieren" onclick={(e) => { e.stopPropagation(); copy(i); }}><Copy size={14} aria-hidden="true" /></button>
+                        <button type="button" aria-label="Löschen" title="Löschen" onclick={(e) => { e.stopPropagation(); remove(i); }}><Trash2 size={14} aria-hidden="true" /></button>
+                      {/if}
                     </div>
                   {/if}
                 </div>
@@ -525,9 +564,13 @@
         </div>
       </div>
     </div>
-  {:else if mode === 'text' && textEdit}
+  {:else if mode === 'text' && typeable}
     {#if convertible}{@render convertHint()}{/if}
-    {@render textEdit(width)}
+    {#if blocks}
+      <TextEdit {blocks} {text} syncText={textManual} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (textManual) text = t; }} />
+    {:else if textEdit}
+      {@render textEdit(width)}
+    {/if}
   {:else if mode === 'html' && editable}
     {#if convertible && !textEdit}{@render convertHint()}{/if}
     <!-- The code takes the whole width; in fullscreen the preview has room beside it. -->
@@ -588,6 +631,15 @@
   .mail-card :global(a) {
     pointer-events: none;
   }
+  .mail-card :global(.placeholder-mark) {
+    display: inline-block;
+    border-radius: 4px;
+    background: #dbeafe;
+    color: #1e40af;
+    padding: 0 0.35em;
+    font-size: 0.9em;
+    line-height: 1.5;
+  }
   /* A pasted piece may be wider than a phone: its pictures and tables shrink to the mail, like in a mail app.
      Pasted mails set their own inline max-width (e.g. 600px), so only !important wins here. */
   .mail-card :global(img) {
@@ -618,13 +670,32 @@
   @media (max-width: 639px) {
     .mail-toolbar :global(.mail-save) {
       position: fixed;
+      /* A bar across the bottom instead of a button floating over the content. */
+      left: 0.75rem;
       right: 0.75rem;
       bottom: 0.75rem;
       z-index: 30;
-      box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+      box-shadow: 0 0 0 0.75rem var(--background), 0 -1px 0 0.75rem var(--border);
     }
-    .mail-toolbar :global(.mail-save:disabled) {
+    /* A tap leaves "hover" behind on a phone; the filled button stays solid there too. */
+    .mail-toolbar :global(.mail-save:not(.mail-save-quiet):hover) {
+      background: var(--primary);
+    }
+    /* The quiet (outline) look is see-through in dark mode; on the bar it has to cover what scrolls behind. */
+    .mail-toolbar :global(.mail-save.mail-save-quiet) {
       background: var(--background);
+    }
+    .mail-toolbar :global(.mail-save.mail-save-quiet:disabled) {
+      opacity: 1;
+    }
+  }
+  /* Room under the end of the page and of the fullscreen editor for that bar. */
+  @media (max-width: 639px) {
+    :global(body:has(.mail-toolbar .mail-save)) {
+      padding-bottom: 4.5rem;
+    }
+    .editor-fullscreen {
+      padding-bottom: 4.5rem;
     }
   }
   .editor-fullscreen .mail-toolbar {

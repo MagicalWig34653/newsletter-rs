@@ -2,7 +2,7 @@
 //! be assigned another one. Passwort verschlüsselt ([`crate::schluessel`]), Versandgrenzen je Mailserver.
 
 use crate::config::SmtpTls;
-use crate::schluessel::Schluessel;
+use crate::encryption::EncryptionKey;
 use crate::store::{Store, StoreError, millis};
 use crate::versand::Limits;
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -33,6 +33,8 @@ pub struct Mailserver {
     pub updated_at: NaiveDateTime,
     /// The sender signs itself (card CE415332): its key, selector and domain.
     pub dkim: Option<crate::senders::Signing>,
+    /// The account of the mailbox bounces are read from (card A4F0A6C5).
+    pub bounce_username: Option<String>,
 }
 
 impl std::fmt::Debug for Mailserver {
@@ -64,7 +66,7 @@ impl Mailserver {
 
     /// For the UI: everything but the password for whoever manages all servers; for everybody else only name,
     /// sender and limits, never where it connects to or with which account.
-    pub fn json(&self, s: &Schluessel, in_use: u64, operator: bool) -> serde_json::Value {
+    pub fn json(&self, s: &EncryptionKey, in_use: u64, operator: bool) -> serde_json::Value {
         if operator {
             self.full_json(s, in_use)
         } else {
@@ -90,11 +92,11 @@ impl Mailserver {
     }
 
     /// Everything but the password; only for whoever manages all servers.
-    pub fn full_json(&self, s: &Schluessel, in_benutzung: u64) -> serde_json::Value {
+    pub fn full_json(&self, s: &EncryptionKey, in_benutzung: u64) -> serde_json::Value {
         let lesbar = self
             .passwort
             .as_deref()
-            .map(|p| s.entschluesseln(p).err().map(|e| e.to_string()));
+            .map(|p| s.decrypt(p).err().map(|e| e.to_string()));
         serde_json::json!({
             "id": self.id,
             "bezeichnung": self.bezeichnung,
@@ -431,7 +433,7 @@ const SELECT: &str = "SELECT customer_id AS mandant_id, id, label, host, port, t
                       sender_name, sender_address, reply_to, per_minute, per_hour, per_day, updated_at, \
                       CAST(is_default AS SIGNED) AS is_default, \
                       CAST(is_installation_default AS SIGNED) AS is_installation_default, \
-                      dkim_mode, dkim_selector, dkim_private_key \
+                      dkim_mode, dkim_selector, dkim_private_key, bounce_username \
                       FROM customer_mailservers";
 
 /// One server regardless of any customer (`mandant_id` 0, used by nobody in particular).
@@ -445,7 +447,7 @@ const SELECT_SERVER: &str = "SELECT CAST(0 AS UNSIGNED) AS mandant_id, m.id, m.b
                              CAST(0 AS SIGNED) AS is_default, \
                              CAST(EXISTS (SELECT 1 FROM senders d WHERE d.is_default = 1 AND d.mail_server_id = m.id) \
                                   AS SIGNED) AS is_installation_default, \
-                             p.dkim_mode, p.dkim_selector, p.dkim_private_key \
+                             p.dkim_mode, p.dkim_selector, p.dkim_private_key, m.bounce_username \
                              FROM mailserver m \
                              LEFT JOIN senders p ON p.id = (SELECT MIN(x.id) FROM senders x WHERE x.mail_server_id = m.id) \
                              WHERE m.id = ?";
@@ -473,23 +475,24 @@ fn aus_zeile(r: &sqlx::mysql::MySqlRow) -> Result<Mailserver, StoreError> {
         default_for_all: r.try_get::<i64, _>("is_installation_default")? != 0,
         updated_at: r.try_get("updated_at")?,
         dkim: signing(r)?,
+        bounce_username: r.try_get("bounce_username")?,
     })
 }
 
-/// The own key of the sender in this row, if it signs itself.
+/// The own key of the sender in this row, if it signs itself. A missing part stays empty here, and signing then
+/// fails: never "no key", which would send unsigned.
 fn signing(r: &sqlx::mysql::MySqlRow) -> Result<Option<crate::senders::Signing>, StoreError> {
     let mode: Option<String> = r.try_get("dkim_mode")?;
     let selector: Option<String> = r.try_get("dkim_selector")?;
     let key: Option<String> = r.try_get("dkim_private_key")?;
     let address: String = r.try_get("sender_address")?;
-    Ok(match (mode.as_deref(), selector, key) {
-        (Some("own"), Some(selector), Some(encrypted_key)) => Some(crate::senders::Signing {
-            selector,
+    Ok(
+        (mode.as_deref() == Some("own")).then(|| crate::senders::Signing {
+            selector: selector.unwrap_or_default(),
             domain: crate::senders::domain_of(&address),
-            encrypted_key,
+            encrypted_key: key.unwrap_or_default(),
         }),
-        _ => None,
-    })
+    )
 }
 
 /// A server for unit tests, never stored.
@@ -516,6 +519,7 @@ pub fn test_mailserver() -> Mailserver {
         default_for_all: true,
         updated_at: NaiveDateTime::default(),
         dkim: None,
+        bounce_username: None,
     }
 }
 
@@ -621,7 +625,7 @@ impl Store {
     pub async fn mailserver_anlegen(
         &self,
         e: &Eingabe,
-        s: &Schluessel,
+        s: &EncryptionKey,
         now: DateTime<Utc>,
     ) -> Result<u64, StoreError> {
         let (e, _) = e.pruefen()?;
@@ -629,7 +633,7 @@ impl Store {
             .passwort
             .as_deref()
             .filter(|p| !p.is_empty() && !e.benutzer.is_empty())
-            .map(|p| s.verschluesseln(p));
+            .map(|p| s.encrypt(p));
         let id = sqlx::query(
             "INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, benutzer, passwort, absender_name, \
              absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, created_at, updated_at) \
@@ -661,7 +665,14 @@ impl Store {
                 standard: e.standard,
                 ..Default::default()
             };
-            self.sender_create(&sender, s, now).await?;
+            if let Err(refused) = self.sender_create(&sender, s, now).await {
+                // Nothing of a refused creation stays behind.
+                sqlx::query("DELETE FROM mailserver WHERE id = ?")
+                    .bind(id)
+                    .execute(self.pool())
+                    .await?;
+                return Err(refused);
+            }
         }
         Ok(id)
     }
@@ -672,7 +683,7 @@ impl Store {
         &self,
         id: u64,
         e: &Eingabe,
-        s: &Schluessel,
+        s: &EncryptionKey,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         let (checked, tls) = e.pruefen()?;
@@ -700,6 +711,15 @@ impl Store {
         .bind(id)
         .execute(self.pool())
         .await?;
+        if !old.host.eq_ignore_ascii_case(&checked.host) {
+            // SPF was checked for the former host.
+            sqlx::query(
+                "UPDATE senders SET dns_state = 'unchecked', dns_missing = '' WHERE mail_server_id = ?",
+            )
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        }
         self.hold_sends(&old).await
     }
 
@@ -727,11 +747,10 @@ impl Store {
             .await?;
         // nl-frei: Kundenebene (`mailserver.verwalten`, operator): only customer names
         let used: Vec<String> = sqlx::query_scalar(
-            "SELECT k.name FROM mandanten k WHERE k.default_global_mailserver_id = ? \
-             OR EXISTS (SELECT 1 FROM campaigns c WHERE c.mandant_id = k.id AND c.mailserver_id = ? \
-                        AND c.status <> 'done') ORDER BY k.name, k.id",
+            "SELECT k.name FROM mandanten k \
+             WHERE EXISTS (SELECT 1 FROM campaigns c WHERE c.mandant_id = k.id AND c.mailserver_id = ? \
+                           AND c.status <> 'done') ORDER BY k.name, k.id",
         )
-        .bind(id)
         .bind(id)
         .fetch_all(&mut *tx)
         .await?;
@@ -813,7 +832,7 @@ impl Store {
 
 /// Ein gespeichertes Passwort gilt nur für das Ziel, für das es eingegeben wurde: Wechselt Server, Port oder
 /// Benutzer (oder fällt die Verschlüsselung weg), muss es neu eingegeben werden.
-fn kept_password(alt: &Mailserver, e: &Eingabe, tls: SmtpTls, s: &Schluessel) -> Option<String> {
+fn kept_password(alt: &Mailserver, e: &Eingabe, tls: SmtpTls, s: &EncryptionKey) -> Option<String> {
     let ziel_gleich = alt.host.eq_ignore_ascii_case(&e.host)
         && u32::from(alt.port) == e.port
         && alt.benutzer == e.benutzer
@@ -822,7 +841,7 @@ fn kept_password(alt: &Mailserver, e: &Eingabe, tls: SmtpTls, s: &Schluessel) ->
         return None;
     }
     match e.passwort.as_deref().filter(|p| !p.is_empty()) {
-        Some(p) => Some(s.verschluesseln(p)),
+        Some(p) => Some(s.encrypt(p)),
         None if ziel_gleich => alt.passwort.clone(),
         None => None,
     }
@@ -838,6 +857,19 @@ pub struct SendConfig {
     pub sender_name: String,
     pub sender_address: String,
     pub reply_to: String,
+    /// How that sender signed when the send was approved; absent in sends approved before 0.26.3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<FrozenSignature>,
+}
+
+/// The signature way kept with an approved send, so that later changes of senders cannot mix it up.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FrozenSignature {
+    /// Whether the program signs with the sender's own key.
+    pub own: bool,
+    pub selector: String,
+    /// Encrypted like in `senders`; the key rotation re-encrypts it.
+    pub encrypted_key: String,
 }
 
 impl SendConfig {
@@ -850,6 +882,7 @@ impl SendConfig {
             sender_name: m.absender_name.clone(),
             sender_address: m.absender_adresse.clone(),
             reply_to: m.antwort_an.clone(),
+            signature: None,
         }
     }
 
@@ -863,6 +896,13 @@ impl SendConfig {
         m.absender_name.clone_from(&self.sender_name);
         m.absender_adresse.clone_from(&self.sender_address);
         m.antwort_an.clone_from(&self.reply_to);
+        if let Some(s) = &self.signature {
+            m.dkim = s.own.then(|| crate::senders::Signing {
+                selector: s.selector.clone(),
+                domain: crate::senders::domain_of(&self.sender_address),
+                encrypted_key: s.encrypted_key.clone(),
+            });
+        }
     }
 }
 
@@ -873,7 +913,7 @@ impl Store {
         &self,
         id: u64,
         e: &Eingabe,
-        s: &Schluessel,
+        s: &EncryptionKey,
     ) -> Result<Vec<Mailserver>, StoreError> {
         let old = self.installation_server(id).await?;
         // nl-frei: Kundenebene (`mailserver.verwalten`, operator): only whether anybody uses it
@@ -1016,6 +1056,7 @@ pub fn fehler_einfach(roh: &str) -> String {
          (üblich: STARTTLS mit Port 587 oder TLS mit Port 465)."
             .into()
     } else if hat(&[
+        "keine antwort",
         "connection",
         "network",
         "timed out",

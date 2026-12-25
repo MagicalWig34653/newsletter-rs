@@ -1,7 +1,7 @@
 //! Newsletter-Versand: Entwürfe, Freigabe, gedrosselter Versand im Hintergrund und Bericht.
 
 use crate::mailer::{Mailer, SendError};
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::{Contact, Store, StoreError, contact_by_id, millis};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 
@@ -20,6 +20,8 @@ pub struct Campaign {
     pub finished_at: Option<NaiveDateTime>,
     /// Gewählter Mailserver; `None` = Standard-Mailserver zum Zeitpunkt des Versands.
     pub mailserver_id: Option<u64>,
+    /// Time chosen at release; `None` = sent at once.
+    pub scheduled_at: Option<NaiveDateTime>,
     /// Audience switch: `None` = the newsletter's subscribers, a number = that tag, `0` = several tags.
     pub tag_id: Option<u64>,
     /// Only for an older image reading the same row: all tags are in the bucket "all" and there are several.
@@ -207,6 +209,21 @@ fn quoted(tags: &[&CampaignTag], word: &str) -> String {
 }
 
 impl Campaign {
+    /// The chosen time of a send that is still waiting for it.
+    pub fn planned(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        self.scheduled_at
+            .map(|t| t.and_utc())
+            .filter(|t| *t > now && matches!(self.status.as_str(), "approved" | "paused"))
+    }
+
+    /// The state in words; a planned send names its time.
+    pub fn state_phrase(&self, now: DateTime<Utc>) -> String {
+        match self.planned(now).filter(|_| self.status == "approved") {
+            Some(at) => format!("geplant für {}", crate::german_time::german_moment(at)),
+            None => zustand(&self.status).to_string(),
+        }
+    }
+
     /// Sets the audience: no tag = the subscribers.
     pub fn set_tags(&mut self, tags: Vec<CampaignTag>) {
         self.tag_id = match tags.as_slice() {
@@ -485,6 +502,12 @@ pub fn retry_delay(attempt: u32) -> Duration {
     }
 }
 
+/// How long the sends of a mail server rest after it stopped answering. Longer than [`wartepause`]: every new try
+/// costs one recipient and holds the send loop for the whole send timeout.
+pub fn silent_server_pause() -> Duration {
+    Duration::minutes(15)
+}
+
 /// Abstand, in dem ein wartender Versand (gesperrtes Ziel, fehlendes Passwort) es erneut versucht. Das Warten
 /// verbraucht keine Versuche und endet nie von selbst im Fehler.
 pub fn wartepause() -> Duration {
@@ -516,6 +539,7 @@ pub struct Settings {
 /// Endgültig fehlgeschlagene Sendung.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct FailedDelivery {
+    pub contact_id: u64,
     pub email: String,
     pub error: String,
 }
@@ -531,6 +555,8 @@ pub struct Report {
     /// Übersprungen, weil der Kontakt inzwischen abgemeldet ist.
     pub skipped: u64,
     pub failed: Vec<FailedDelivery>,
+    /// Failed recipients deleted since: no longer listed, still part of the numbers.
+    pub failed_deleted: u64,
     /// Grund, falls der Versand auf jemanden wartet (gesperrtes Ziel, fehlendes Passwort); sonst leer.
     pub wartet: Option<String>,
     /// The outgoing server cannot be reached and the send keeps retrying: the reason.
@@ -597,7 +623,7 @@ pub fn audience_filter(c: &Campaign, excluded: bool) -> String {
 }
 
 // nl-frei: Baustein für `list_campaigns` (setzt den Umfang ein) und `campaign` nach `versand_gate`/`versand_pruefen`
-const SELECT_CAMPAIGN: &str = "SELECT id, mandant_id, subject, body_text, body_html, status, created_at, approved_at, finished_at, mailserver_id, tag_id, tag_match_all \
+const SELECT_CAMPAIGN: &str = "SELECT id, mandant_id, subject, body_text, body_html, status, created_at, approved_at, finished_at, mailserver_id, scheduled_at, tag_id, tag_match_all \
                                FROM campaigns WHERE mandant_id = ? AND id = ?";
 
 /// Nach so vielen falschen Freigabe-Codes gilt der Code nicht mehr.
@@ -640,6 +666,13 @@ impl DraftDeletion {
     }
 }
 
+impl Report {
+    /// Everybody the send did not reach, listed or deleted since.
+    pub fn failed_count(&self) -> u64 {
+        self.failed.len() as u64 + self.failed_deleted
+    }
+}
+
 impl Store {
     /// The one place that deletes drafts, for one or several, from the administration and the assistant. Only drafts
     /// go; `umfang` is where the person may edit. Without `confirm` nothing happens. `actor` is who and which way, for
@@ -647,7 +680,7 @@ impl Store {
     pub async fn delete_drafts(
         &self,
         ids: &[u64],
-        umfang: &Umfang,
+        umfang: &Scope,
         confirm: bool,
         actor: (Option<u64>, &str),
         now: DateTime<Utc>,
@@ -656,7 +689,7 @@ impl Store {
         let mut found = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for &id in ids.iter().filter(|&&id| seen.insert(id)) {
-            if !crate::rechte::versand_im_umfang(self, id, umfang).await? {
+            if !crate::permissions::campaign_in_scope(self, id, umfang).await? {
                 out.missing += 1;
                 continue;
             }
@@ -667,7 +700,7 @@ impl Store {
             };
             if c.status != "draft" {
                 out.skipped.push(draft);
-            } else if c.tag_id.is_some() && *umfang != Umfang::Alle {
+            } else if c.tag_id.is_some() && *umfang != Scope::All {
                 out.forbidden.push(draft);
             } else {
                 found.push(draft);
@@ -679,7 +712,7 @@ impl Store {
         }
         let mut tx = self.pool().begin().await?;
         for draft in found {
-            // nl-frei: checked above against `Umfang::versaende` (versand_im_umfang)
+            // nl-frei: checked above against `Scope::campaigns_sql` (campaign_in_scope)
             let gone = sqlx::query(
                 "DELETE FROM campaigns WHERE id = ? AND mandant_id = ? AND status = 'draft'",
             )
@@ -737,7 +770,7 @@ impl Store {
     ) -> Result<u64, StoreError> {
         check_subject(subject)?;
         // Vorgabe: der Standard-Mailserver (Konzept Mandanten, Abschnitt 7).
-        // nl-frei: Anlegen: der Aufrufer hat den Newsletter über `ziel_newsletter` im Umfang gewählt
+        // nl-frei: Anlegen: der Aufrufer hat den Newsletter über `target_newsletter` im Umfang gewählt
         let r = sqlx::query(
             "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, mailserver_id, newsletter_id) \
              SELECT ?, ?, ?, ?, 'draft', ?, (SELECT id FROM customer_mailservers WHERE customer_id = ? AND is_default), n.id \
@@ -986,7 +1019,7 @@ impl Store {
         if c.status != "draft" {
             return Ok(0);
         }
-        let n = approve_locked(&mut tx, &c, now).await?;
+        let n = approve_locked(&mut tx, &c, now, None).await?;
         tx.commit().await?;
         Ok(n)
     }
@@ -1016,7 +1049,9 @@ impl Store {
         id: u64,
         freigabe_code: &str,
         now: DateTime<Utc>,
+        send_at: Option<DateTime<Utc>>,
     ) -> Result<u64, StoreError> {
+        check_send_time(send_at, now)?;
         let mut tx = self.pool().begin().await?;
         let c = lock_campaign(&mut tx, self.mandant(), id).await?;
         if c.status != "draft" {
@@ -1026,9 +1061,57 @@ impl Store {
             )));
         }
         let mut tx = check_release_code(tx, &c, freigabe_code).await?;
-        let n = approve_locked(&mut tx, &c, now).await?;
+        let n = approve_locked(&mut tx, &c, now, send_at).await?;
         tx.commit().await?;
         Ok(n)
+    }
+
+    /// Moves a planned send to another time; `None` = now. Text and recipients stay, so no new code.
+    pub async fn reschedule_send(
+        &self,
+        id: u64,
+        send_at: Option<DateTime<Utc>>,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        check_send_time(send_at, now)?;
+        let mut tx = self.pool().begin().await?;
+        lock_planned(&mut tx, self.mandant(), id, now).await?;
+        // nl-frei: send level: the caller checked the send (`versand_gate`, `versand_pruefen`)
+        sqlx::query("UPDATE campaigns SET scheduled_at = ? WHERE id = ?")
+            .bind(send_at.map(millis))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        // nl-frei: send level: the caller checked the send (`versand_gate`, `versand_pruefen`)
+        sqlx::query("UPDATE deliveries SET next_attempt_at = ? WHERE campaign_id = ?")
+            .bind(millis(send_at.unwrap_or(now)))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Cancels a planned send: nothing has gone out, the newsletter is a draft again and needs a new test mail.
+    pub async fn cancel_send(&self, id: u64, now: DateTime<Utc>) -> Result<(), StoreError> {
+        let mut tx = self.pool().begin().await?;
+        lock_planned(&mut tx, self.mandant(), id, now).await?;
+        // nl-frei: send level: the caller checked the send (`versand_gate`, `versand_pruefen`)
+        sqlx::query("DELETE FROM deliveries WHERE campaign_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        // nl-frei: send level: the caller checked the send (`versand_gate`, `versand_pruefen`)
+        sqlx::query(
+            "UPDATE campaigns SET status = 'draft', approved_at = NULL, scheduled_at = NULL, tested_hash = NULL, \
+             test_code = NULL, test_code_fails = 0, approved_config = NULL, server_label = NULL, \
+             mailserver_id = NULL, pause_reason = NULL, release_pending = FALSE WHERE id = ?",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Zahl der Empfänger, die der Versand `id` bei einer Freigabe jetzt bekäme (nur die seines Newsletters).
@@ -1060,7 +1143,7 @@ impl Store {
         scope: &str,
         limit: u32,
     ) -> Result<Vec<String>, StoreError> {
-        // nl-frei: Aufrufer hat den Versand geprüft; `scope` ist `Umfang::kontakte`
+        // nl-frei: Aufrufer hat den Versand geprüft; `scope` ist `Scope::contacts_sql`
         Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT c.email FROM contacts c WHERE c.mandant_id = ? AND {scope} AND {} ORDER BY c.id LIMIT ?",
             audience_filter(c, false)
@@ -1160,13 +1243,13 @@ impl Store {
     pub async fn list_campaigns(
         &self,
         limit: u32,
-        umfang: &Umfang,
+        umfang: &Scope,
     ) -> Result<Vec<Campaign>, StoreError> {
         let mut list = sqlx::query_as::<_, Campaign>(sqlx::AssertSqlSafe(SELECT_CAMPAIGN.replace(
             "AND id = ?",
             &format!(
                 "AND {} ORDER BY id DESC LIMIT ?",
-                umfang.versaende("campaigns")
+                umfang.campaigns_sql("campaigns")
             ),
         )))
         .bind(self.mandant())
@@ -1192,8 +1275,9 @@ impl Store {
         let liste = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
         // nl-frei: Die IDs kommen aus `list_campaigns` und liegen damit schon im Umfang der Person
         let rows: Vec<(u64, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT campaign_id, status, COUNT(*) FROM deliveries WHERE campaign_id IN ({liste}) \
-             GROUP BY campaign_id, status"
+            "SELECT campaign_id, {state} AS state, COUNT(*) FROM deliveries d WHERE campaign_id IN ({liste}) \
+             GROUP BY campaign_id, state",
+            state = DELIVERY_STATE
         )))
         .fetch_all(self.pool())
         .await?;
@@ -1242,7 +1326,9 @@ impl Store {
         freeze_server(&mut tx, &c).await?;
         // nl-frei: Anhalten und Fortsetzen nach `versand_gate`/`versand_pruefen`
         sqlx::query(
-            "UPDATE campaigns SET status = 'sending', release_pending = FALSE WHERE id = ?",
+            "UPDATE campaigns SET status = IF(scheduled_at IS NOT NULL AND NOT EXISTS \
+             (SELECT 1 FROM deliveries d WHERE d.campaign_id = campaigns.id AND d.status <> 'pending'), \
+             'approved', 'sending'), release_pending = FALSE WHERE id = ?",
         )
         .bind(id)
         .execute(&mut *tx)
@@ -1319,7 +1405,8 @@ impl Store {
         let c = self.campaign(id).await?;
         // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
         let rows: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT status, COUNT(*) FROM deliveries WHERE campaign_id = ? GROUP BY status",
+            "SELECT IF(bounced_at IS NULL, status, 'failed') AS state, COUNT(*) FROM deliveries \
+             WHERE campaign_id = ? GROUP BY state",
         )
         .bind(id)
         .fetch_all(self.pool())
@@ -1335,13 +1422,15 @@ impl Store {
                 "sent" => r.sent += n,
                 "pending" | "sending" => r.pending += n,
                 "skipped" => r.skipped += n,
+                "failed" => r.failed_deleted += n,
                 _ => {}
             }
         }
         // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
-        let failed: Vec<(String, Option<String>)> = sqlx::query_as(
-            "SELECT c.email, d.last_error FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
-             WHERE d.campaign_id = ? AND d.status = 'failed' ORDER BY d.id",
+        let failed: Vec<(u64, String, Option<String>)> = sqlx::query_as(
+            "SELECT c.id, c.email, IF(d.bounced_at IS NULL, d.last_error, d.bounce_detail) \
+             FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
+             WHERE d.campaign_id = ? AND (d.status = 'failed' OR d.bounced_at IS NOT NULL) ORDER BY d.id",
         )
         .bind(id)
         .fetch_all(self.pool())
@@ -1390,9 +1479,11 @@ impl Store {
         r.changed_at = changed_at;
         r.release_pending = release_pending;
         r.sent_before_change = before as u64;
+        r.failed_deleted = r.failed_deleted.saturating_sub(failed.len() as u64);
         r.failed = failed
             .into_iter()
-            .map(|(email, error)| FailedDelivery {
+            .map(|(contact_id, email, error)| FailedDelivery {
+                contact_id,
                 email,
                 error: error.unwrap_or_default(),
             })
@@ -1452,6 +1543,47 @@ async fn check_release_code(
         }));
     }
     Ok(tx)
+}
+
+pub const ALREADY_STARTED: &str = "Der Versand hat schon begonnen. Zeit ändern und Abbrechen gehen nicht \
+                                   mehr. Mit „Anhalten“ stoppen Sie den Rest.";
+const ALREADY_FINISHED: &str =
+    "Der Versand ist schon abgeschlossen. Zeit ändern und Abbrechen gehen nicht mehr.";
+const ALREADY_PAUSED: &str =
+    "Der Versand ist angehalten. Zeit ändern und Abbrechen gehen nicht mehr.";
+
+fn check_send_time(send_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Result<(), StoreError> {
+    match send_at {
+        Some(at) if at <= now => Err(StoreError::State(
+            "Diese Zeit ist schon vorbei. Bitte eine spätere wählen.".into(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Locks a send that is planned and has not started: the send loop skips it meanwhile.
+async fn lock_planned(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    mandant: u64,
+    id: u64,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let c = lock_campaign(tx, mandant, id).await?;
+    if c.status == "draft" {
+        return Err(StoreError::State(
+            "Für diesen Newsletter ist kein Versand geplant.".into(),
+        ));
+    }
+    if c.planned(now).is_none() {
+        // Name only what is still possible.
+        let message = match c.status.as_str() {
+            "done" => ALREADY_FINISHED,
+            "paused" => ALREADY_PAUSED,
+            _ => ALREADY_STARTED,
+        };
+        return Err(StoreError::State(message.into()));
+    }
+    Ok(())
 }
 
 async fn lock_campaign(
@@ -1527,6 +1659,7 @@ async fn approve_locked(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     c: &Campaign,
     now: DateTime<Utc>,
+    send_at: Option<DateTime<Utc>>,
 ) -> Result<u64, StoreError> {
     let id = c.id;
     // nl-frei: Freigabe nach `versand_gate`/`versand_pruefen`; `recipient_condition` wählt den Newsletter des Versands
@@ -1564,18 +1697,21 @@ async fn approve_locked(
          WHERE k.id = ? AND {} ORDER BY c.id",
         recipient_condition(c)
     )))
-    .bind(millis(now))
+    .bind(millis(send_at.unwrap_or(now)))
     .bind(id)
     .execute(&mut **tx)
     .await?
     .rows_affected();
     freeze_server(tx, c).await?;
     // nl-frei: Freigabe nach `versand_gate`/`versand_pruefen`
-    sqlx::query("UPDATE campaigns SET status = 'approved', approved_at = ? WHERE id = ?")
-        .bind(millis(now))
-        .bind(id)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query(
+        "UPDATE campaigns SET status = 'approved', approved_at = ?, scheduled_at = ? WHERE id = ?",
+    )
+    .bind(millis(now))
+    .bind(send_at.map(millis))
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
     Ok(n)
 }
 
@@ -1598,9 +1734,13 @@ async fn freeze_server(
             String,
             String,
             String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
         ),
     >(
-        "SELECT id, label, host, port, tls, username, sender_name, sender_address, reply_to \
+        "SELECT id, label, host, port, tls, username, sender_name, sender_address, reply_to, dkim_mode, \
+         dkim_selector, dkim_private_key \
          FROM customer_mailservers WHERE customer_id = ? AND (id = ? OR is_default) \
          ORDER BY id <=> ? DESC LIMIT 1",
     )
@@ -1609,7 +1749,20 @@ async fn freeze_server(
     .bind(c.mailserver_id)
     .fetch_optional(&mut *connection)
     .await?;
-    let Some((id, label, host, port, tls, username, sender_name, sender_address, reply_to)) = row
+    let Some((
+        id,
+        label,
+        host,
+        port,
+        tls,
+        username,
+        sender_name,
+        sender_address,
+        reply_to,
+        m,
+        s,
+        k,
+    )) = row
     else {
         return Ok(());
     };
@@ -1621,6 +1774,11 @@ async fn freeze_server(
         sender_name,
         sender_address,
         reply_to,
+        signature: Some(crate::mailserver::FrozenSignature {
+            own: m.as_deref() == Some("own"),
+            selector: s.unwrap_or_default(),
+            encrypted_key: k.unwrap_or_default(),
+        }),
     })
     .unwrap_or_default();
     // nl-frei: same send, checked by the caller (`versand_gate`, `versand_pruefen`)
@@ -1674,7 +1832,7 @@ pub fn fingerprint(c: &Campaign) -> String {
         h.update((teil.len() as u64).to_be_bytes());
         h.update(teil.as_bytes());
     }
-    crate::hilfe::hex(&h.finalize())
+    crate::util::hex(&h.finalize())
 }
 
 /// Kurzer Code aus einem Fingerabdruck.
@@ -1771,8 +1929,8 @@ pub async fn send_test(
             .await
             .map_err(|e| e.to_string())?
     };
-    let kunde = store.kunde().await.map_err(|e| e.to_string())?;
-    let basis = kunde.basis(&s.public_url);
+    let kunde = store.customer().await.map_err(|e| e.to_string())?;
+    let basis = kunde.base_url(&s.public_url);
     let probe = Contact {
         id: 0,
         mandant_id: c.mandant_id,
@@ -1869,9 +2027,9 @@ pub async fn send_test(
         let h = h.replace(
             &format!(
                 "<a href=\"{link}\">{}</a>",
-                crate::hilfe::html_escape(&label)
+                crate::util::html_escape(&label)
             ),
-            &format!("{} {ersatz}", crate::hilfe::html_escape(&label)),
+            &format!("{} {ersatz}", crate::util::html_escape(&label)),
         );
         let kasten = hinweis_kasten(&hinweis);
         match h.to_ascii_lowercase().find("<body") {
@@ -1953,7 +2111,7 @@ fn hinweis_kasten(hinweis: &str) -> String {
          margin:0 0 24px;font-family:sans-serif;font-size:15px;line-height:1.5\">{}</div>",
         hinweis
             .lines()
-            .map(crate::hilfe::html_escape)
+            .map(crate::util::html_escape)
             .collect::<Vec<_>>()
             .join("<br>")
     )
@@ -1963,6 +2121,9 @@ fn hinweis_kasten(hinweis: &str) -> String {
 pub fn is_server_outage(reason: &str) -> bool {
     reason.starts_with("Der Mailserver für den Versand")
 }
+
+/// The state of a delivery `d` as people see it: a bounced one did not arrive.
+pub const DELIVERY_STATE: &str = "IF(d.bounced_at IS NULL, d.status, 'failed')";
 
 /// Übersetzt den gespeicherten Fehler einer Sendung (oft der rohe, englische Text des
 /// Mailservers) in einen kurzen Grund in einfacher Sprache, ohne Servercodes.
@@ -2042,9 +2203,9 @@ const GRUND_ANBIETER_FEHLT: &str = "Die Adresse gibt es nicht (unbekannter Maila
 
 /// Was die Kundin mit Adressen tun kann, die es so nicht gibt. Gleicher Wortlaut in der Rückmeldungs-Mail
 /// und in der Antwort von `bericht` an den Assistenten.
-pub const HINWEIS_ADRESSEN: &str = "Was tun? Adressen lassen sich hier nicht von Hand eintragen oder ändern. \
-Leser kommen über die Anmeldung auf der Website dazu: Wer den Newsletter mit einer anderen Adresse bekommen \
-möchte, meldet sich dort damit an.";
+pub const HINWEIS_ADRESSEN: &str = "Was tun? Wenn Sie die richtige Adresse kennen, tragen Sie sie in der \
+Verwaltung unter „Empfänger“ mit „Empfänger hinzufügen“ ein. Die Person bekommt dann eine Mail zum Bestätigen. \
+Oder sie meldet sich selbst neu an, über die Anmeldung auf der Website.";
 
 /// Der Hinweis zu Adressen, wenn mindestens eine Adresse falsch, veraltet oder unbekannt ist; bei vollem
 /// Postfach, Ablehnung, Unterbrechung oder Systemfehlern passt er nicht.
@@ -2062,8 +2223,31 @@ pub fn hinweis_adressen(failed: &[FailedDelivery]) -> Option<&'static str> {
         .then_some(HINWEIS_ADRESSEN)
 }
 
+/// What the report says about failed recipients who were deleted afterwards; `listed` others stand above it.
+pub fn deleted_note(n: u64, listed: usize) -> String {
+    let further = if listed == 0 { "" } else { "weitere " };
+    if n == 1 {
+        format!("Eine {further}nicht erreichbare Adresse wurde inzwischen gelöscht.")
+    } else {
+        format!("{n} {further}nicht erreichbare Adressen wurden inzwischen gelöscht.")
+    }
+}
+
 /// Rückmeldung nach dem Versand: Zahlen und nicht erreichbare Adressen mit Grund.
-pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> crate::mailer::Mail {
+pub fn report_mail(
+    sender_name: &str,
+    accent: &str,
+    public_url: &str,
+    to: &str,
+    c: &Campaign,
+    r: &Report,
+) -> crate::mailer::Mail {
+    let link = format!(
+        "{}/admin/campaigns/{}?newsletter={}",
+        public_url.trim_end_matches('/'),
+        c.id,
+        c.mandant_id
+    );
     let mut body = format!(
         "Guten Tag,\n\nder Newsletter „{}“ ist fertig verschickt.\n\n\
          Gesendet: {} von {}\n\
@@ -2073,14 +2257,21 @@ pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> cra
         r.sent,
         r.total,
         r.skipped,
-        r.failed.len()
+        r.failed_count()
     );
     for f in &r.failed {
         body.push_str(&format!("- {}: {}\n", f.email, grund_einfach(&f.error)));
     }
+    if r.failed_deleted > 0 {
+        body.push_str(&format!(
+            "{}\n",
+            deleted_note(r.failed_deleted, r.failed.len())
+        ));
+    }
     if let Some(h) = hinweis_adressen(&r.failed) {
         body.push_str(&format!("\n{h}\n"));
     }
+    body.push_str(&format!("\nBericht ansehen:\n{link}\n"));
     body.push_str(&format!(
         "\nDiese Rückmeldung kommt automatisch vom Newsletter-System von {sender_name}.\n"
     ));
@@ -2089,7 +2280,23 @@ pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> cra
         subject: format!("Versand abgeschlossen: {}", c.subject),
         body,
         headers: vec![],
-        html: None,
+        html: Some(crate::admin_mail::report(
+            sender_name,
+            accent,
+            &crate::admin_mail::Report {
+                subject: &c.subject,
+                sent: format!("{} von {}", r.sent, r.total),
+                skipped: r.skipped,
+                failed_deleted: r.failed_deleted,
+                failed: r
+                    .failed
+                    .iter()
+                    .map(|f| (f.email.as_str(), grund_einfach(&f.error)))
+                    .collect(),
+                hint: hinweis_adressen(&r.failed),
+                link: &link,
+            },
+        )),
         inline: vec![],
     }
 }
@@ -2111,8 +2318,9 @@ pub async fn run_once(
         return Ok(0);
     }
     // Confirmation mails first: someone is waiting for them.
-    let res = match crate::confirmation_queue::pass(store, mailer, s, now).await {
-        Ok(_) => pass(store, mailer, s, now).await,
+    let clock = RoundClock::starting_at(now);
+    let res = match crate::confirmation_queue::pass(store, mailer, s, &clock).await {
+        Ok(_) => pass(store, mailer, s, &clock).await,
         Err(e) => Err(e),
     };
     sqlx::query("DO RELEASE_LOCK(CONCAT('versand:', DATABASE()))")
@@ -2121,11 +2329,34 @@ pub async fn run_once(
     res
 }
 
+/// The time within one round of the send loop: the given start plus what has passed since.
+pub(crate) struct RoundClock {
+    start: DateTime<Utc>,
+    since: std::time::Instant,
+}
+
+impl RoundClock {
+    fn starting_at(start: DateTime<Utc>) -> Self {
+        Self {
+            start,
+            since: std::time::Instant::now(),
+        }
+    }
+
+    pub(crate) fn now(&self) -> DateTime<Utc> {
+        self.start + self.since.elapsed()
+    }
+}
+
+fn tracking_id() -> String {
+    crate::util::hex(&rand::random::<[u8; 16]>())
+}
+
 async fn pass(
     store: &Store,
     mailer: &dyn Mailer,
     s: &Settings,
-    now: DateTime<Utc>,
+    clock: &RoundClock,
 ) -> Result<usize, StoreError> {
     let pool = store.pool();
     // Hängengebliebene Sendungen (Absturz zwischen Sperren und Ergebnis): Zustellung unklar,
@@ -2136,7 +2367,7 @@ async fn pass(
          last_error = 'Versand unterbrochen (Programm beendet); Zustellung unklar, nicht erneut gesendet' \
          WHERE status = 'sending' AND locked_at < ?",
     )
-    .bind(millis(now - stale_after()))
+    .bind(millis(clock.now() - stale_after()))
     .execute(pool)
     .await?;
 
@@ -2151,14 +2382,14 @@ async fn pass(
         (u64, Option<NaiveDateTime>),
         Vec<crate::mailer::InlineImage>,
     > = Default::default();
-    for customer in crate::mandanten::liste(store).await? {
+    for customer in crate::customer::list_all(store).await? {
         for m in store.mailserver_liste(customer.id).await? {
             server.insert((customer.id, m.id), m);
         }
     }
     // Je Kunde: Adressen seiner Seiten (Abmelde-Links) und Empfänger der Rückmeldung.
-    let kunden: std::collections::HashMap<u64, crate::mandanten::Mandant> =
-        crate::mandanten::liste(store)
+    let kunden: std::collections::HashMap<u64, crate::customer::Customer> =
+        crate::customer::list_all(store)
             .await?
             .into_iter()
             .map(|m| (m.id, m))
@@ -2176,6 +2407,8 @@ async fn pass(
     };
     let mut sent = 0;
     loop {
+        // The time of this mail, not of the round: the limits, send times and pauses count from it.
+        let now = clock.now();
         let zaehler = store.send_counts_je_mailserver(now).await?;
         // (customer, server) pairs below the server's limit.
         let free: Vec<String> = server
@@ -2326,9 +2559,11 @@ async fn pass(
         // Vor dem SMTP-Aufruf sperren und festschreiben: kein Neustart sendet diese Sendung erneut.
         // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
         sqlx::query(
-            "UPDATE deliveries SET status = 'sending', locked_at = ?, attempts = attempts + 1 WHERE id = ?",
+            "UPDATE deliveries SET status = 'sending', locked_at = ?, attempts = attempts + 1, \
+             tracking_id = COALESCE(tracking_id, ?) WHERE id = ?",
         )
         .bind(millis(now))
+        .bind(tracking_id())
         .bind(did)
         .execute(&mut *tx)
         .await?;
@@ -2346,14 +2581,19 @@ async fn pass(
                 .bind(cid)
                 .fetch_one(pool)
                 .await?;
-        if let Some(config) =
+        if let Some(mut config) =
             frozen.and_then(|t| serde_json::from_str::<crate::mailserver::SendConfig>(&t).ok())
         {
+            if config.signature.is_none() {
+                config.signature = store
+                    .signature_of_address(&config.sender_address, ms_id)
+                    .await?;
+            }
             config.apply(&mut chosen);
         }
         let ms = &newsletter.absender(&chosen);
         let kunde = kunden.get(&campaign.mandant_id);
-        let basis = kunde.map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
+        let basis = kunde.map_or_else(|| s.public_url.clone(), |k| k.base_url(&s.public_url));
         let mut mail = crate::mailer::campaign_mail(
             &ms.absender_name,
             newsletter.liste(),
@@ -2362,6 +2602,14 @@ async fn pass(
             &basis,
             &kunde.map(crate::mailer::Legal::of).unwrap_or_default(),
         );
+        // The mark under which a later bounce is matched to this delivery.
+        // nl-frei: Systemlauf: the send worker reads the mark of the delivery it has just claimed.
+        let mark: String = sqlx::query_scalar("SELECT tracking_id FROM deliveries WHERE id = ?")
+            .bind(did)
+            .fetch_one(pool)
+            .await?;
+        mail.headers
+            .push((crate::bounces::MARK_HEADER.to_string(), mark));
         mail.inline = match inline.get(&(cid, changed_at)) {
             Some(i) => i.clone(),
             None => {
@@ -2376,7 +2624,9 @@ async fn pass(
             }
         };
         let attempt = attempts + 1;
-        let q = match mailer.send(ms, mail).await {
+        let result = mailer.send(ms, mail).await;
+        let now = clock.now();
+        let q = match result {
             Ok(()) => {
                 sent += 1;
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
@@ -2421,6 +2671,31 @@ async fn pass(
                 .bind(bis)
                 .bind(grund)
             }
+            Err(SendError::NoAnswer(e)) => {
+                tracing::warn!("mail server {ms_id} gave no answer for contact {kid}");
+                // Everything else for this server waits, so that it neither burns one recipient after the other
+                // nor holds up the sends over other servers.
+                let until = millis(now + silent_server_pause());
+                // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "UPDATE deliveries d JOIN campaigns c ON c.id = d.campaign_id \
+                     SET d.next_attempt_at = ?, d.last_error = ? WHERE d.status = 'pending' \
+                     AND d.next_attempt_at < ? AND COALESCE(c.mailserver_id, {standard}) = ? \
+                     AND (c.scheduled_at IS NULL OR c.scheduled_at <= ?)"
+                )))
+                .bind(until)
+                .bind(format!("{WARTET_VORSATZ}Der Mailserver antwortet nicht."))
+                .bind(until)
+                .bind(ms_id)
+                .bind(millis(now))
+                .execute(pool)
+                .await?;
+                // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
+                sqlx::query(
+                    "UPDATE deliveries SET status = 'failed', locked_at = NULL, last_error = ? WHERE id = ?",
+                )
+                .bind(short(&e))
+            }
             Err(e) => {
                 tracing::warn!("Versand an Kontakt {kid} endgültig fehlgeschlagen: {e}");
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
@@ -2433,21 +2708,23 @@ async fn pass(
         q.bind(did).execute(pool).await?;
     }
 
+    // Also a send paused while its last mail was on the way: nothing is left to resume.
     // Newsletter ohne offene Sendungen sind erledigt; jeder bekommt genau einmal eine Rückmeldung
     // (der Durchlauf läuft unter der benannten Sperre, der Wechsel auf 'done' nur einmal).
     // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
     let fertig: Vec<(u64, u64)> = sqlx::query_as(
-        "SELECT c.id, c.mandant_id FROM campaigns c WHERE c.status IN ('approved', 'sending') AND NOT EXISTS \
+        "SELECT c.id, c.mandant_id FROM campaigns c WHERE c.status IN ('approved', 'sending', 'paused') AND NOT EXISTS \
          (SELECT 1 FROM deliveries d WHERE d.campaign_id = c.id AND d.status IN ('pending', 'sending'))",
     )
     .fetch_all(pool)
     .await?;
+    let now = clock.now();
     for (cid, mandant) in fertig {
         let store = store.fuer(mandant);
         // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
         let r = sqlx::query(
             "UPDATE campaigns SET status = 'done', finished_at = ?, server_label = COALESCE(server_label, ?) \
-             WHERE id = ? AND status IN ('approved', 'sending')",
+             WHERE id = ? AND status IN ('approved', 'sending', 'paused')",
         )
         .bind(millis(now))
         .bind(
@@ -2470,12 +2747,13 @@ async fn pass(
         };
         let an = kunden
             .get(&mandant)
-            .map_or_else(Vec::new, |k| k.rueckmeldung());
+            .map_or_else(Vec::new, |k| k.feedback_addresses());
         for to in &an {
-            if let Err(e) = mailer
-                .send(&ms, report_mail(&ms.absender_name, to, &c, &bericht))
-                .await
-            {
+            let accent = kunden
+                .get(&mandant)
+                .map_or(crate::customer::DEFAULT_COLOR, |k| k.color());
+            let mail = report_mail(&ms.absender_name, accent, &s.public_url, to, &c, &bericht);
+            if let Err(e) = mailer.send(&ms, mail).await {
                 tracing::warn!("Rückmeldung zu Newsletter {cid} an {to}: {e}");
             }
         }
