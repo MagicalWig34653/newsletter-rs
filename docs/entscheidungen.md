@@ -4007,6 +4007,18 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   `logo_media_id`/`symbol_media_id` mit `newsletter`). **Grund:** dieselbe Regel wie beim Branding; die Auswahl zeigt
   auch nur diese Bilder.
 
+## 2026-12-25 – Abweisungen nach Website, Formular und Schritt (Karte 3D2D4F65, Entwurf B)
+
+- **Entscheidung:** Gezählt wird im Kern torwache (`Store::add_rejections`, torwache PR 78), der Newsletter speichert in
+  `signup_guard_rejections`. Ändert die Entscheidung aus 77D0D146, je einzelnem Formular nichts zu zählen (Vorschlag B4).
+  **Grund:** Entwurf B ist angenommen; die Zählung soll für alle Nutzer des Kerns gleich sein.
+- **Entscheidung:** Höchstens 20 Website-Namen je Newsletter und Tag, der Rest als „weitere“ (B5). Die Grenze sitzt im
+  Newsletter, der Kern behält 50 je Eingang. **Grund:** Der Name ist frei wählbar und darf die Tabelle nicht füllen.
+- **Entscheidung:** Der Code für die Website trägt `data-form`. Eine Kennung, die kein Formular des Newsletters hat,
+  wird nie angezeigt („Unbekanntes Formular“). **Grund:** Sie kommt vom Aufrufer.
+- **Entscheidung:** „Diese Website erlauben“ nutzt das vorhandene Speichern von „Formulare und Seiten“, kein eigener
+  Schreibweg. **Grund:** eine Stelle für Rechte, Prüfung und Protokoll.
+
 ## 2026-12-25 – 1.0.0 wird veröffentlicht (Karte 43D0909A)
 
 - **Entscheidung (Lino, Review 43DB31B4):** 1.0.0 geht hinaus, ohne Entwurfs-Hinweis, mit Datum vom 25.12. Der
@@ -4122,6 +4134,14 @@ Secrets:
 - **Entscheidung:** Fehlt beim Entfernen des Newsletters der Grund, hört das, wer abmelden **oder** ändern darf; wer
   keins von beidem darf, bekommt weiter die Rechte-Meldung. **Grund:** Ohne Grund steht noch nicht fest, welches Recht
   nötig ist. Die Rechte zum Entfernen selbst ändern sich nicht (Entscheidung vom 24.12.).
+
+## 2026-12-25 – PR 369 wartet auf die Veröffentlichung von 1.0.0 (Karte 3D2D4F65)
+
+- **Entscheidung:** PR 369 wird noch nicht gemergt; `main` ist eingearbeitet, damit er bereitliegt. **Grund:** Der Zweig
+  baut auf dem unveröffentlichten 1.0.0 (Entwurfs-PR 362) auf; ein Merge brächte es nach `main` und als `latest`-Abbild
+  heraus. So steht es auch im angenommenen Review C7E66ABB.
+- **Entscheidung:** Beim Menü gilt der Schatten aus `main` für „es geht weiter“, in den Farben der neuen Leiste; die
+  dünne Linie aus 1.0.0 entfällt. **Grund:** Eine Anzeige statt zweier; `main` ist der jüngere Stand.
 
 ## 2026-12-25 – 1.0.0 enthält, was inzwischen auf `main` liegt (Karte 43D0909A)
 
