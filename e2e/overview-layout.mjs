@@ -72,6 +72,7 @@ await button('Fertig').waitFor();
 // Warnings are not a tile: they stay on top and have nothing to move or remove.
 assert.equal(await p.getByTestId('warnings').getByRole('button', { name: /entfernen|verschieben/ }).count(), 0);
 assert.equal(await p.getByTestId('tiles').getByTestId('warnings').count(), 0);
+assert.equal(await p.getByTestId('too-tall').count(), 0, 'the standard fits, also while arranging');
 await images('arrange', {
   desktop: 'Hier prüfen: Übersicht, „Anpassen“ (Rechner). Jede Kachel hat oben Griff, Größe und ×. Hinweise bleiben oben.',
   phone: 'Hier prüfen: Übersicht, „Anpassen“ (Handy). Verschieben mit ↑ ↓, daneben Größe und ×.',
@@ -82,7 +83,7 @@ assert.ok(await p.locator('[data-tile="subscribed"] [inert]').count(), 'the cont
 await saved(() => p.locator('[data-tile="pending"]').dragTo(p.locator('[data-tile="subscribed"]')));
 assert.deepEqual((await order()).slice(0, 2), ['pending', 'subscribed'], 'dragged in front');
 
-await p.getByRole('button', { name: 'Abgemeldet verschieben (ziehen oder Pfeiltasten)' }).focus();
+await p.getByRole('button', { name: 'Abgemeldet verschieben (ziehen oder Pfeiltasten)', exact: true }).focus();
 await saved(() => p.keyboard.press('ArrowLeft'));
 assert.deepEqual((await order()).slice(0, 3), ['pending', 'unsubscribed', 'subscribed'], 'moved with the arrow keys');
 assert.match(await announced(), /Abgemeldet steht jetzt an Stelle 2 von 8/);
@@ -133,7 +134,6 @@ await button('Fertig').click();
 await p.getByTestId('tile-running_send').getByText('Gerade wird nichts verschickt.').waitFor();
 await p.getByTestId('tile-log').getByRole('listitem').first().waitFor();
 await p.getByTestId('tile-domains').getByRole('link', { name: 'Zu den Absendern' }).waitFor();
-await p.getByTestId('chart-sends_chart, chart-sends').first().waitFor().catch(() => {});
 await p.getByTestId('chart-sends').getByTestId('send-bar').first().waitFor();
 for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
   await p.setViewportSize(viewport);
@@ -166,6 +166,7 @@ assert.equal((await order())[1], before[0]);
 await saved(() => button('Angemeldet nach hinten').click());
 assert.deepEqual(await order(), before);
 assert.ok((await sideways()) <= 0, 'phone while arranging: scrolls sideways');
+assert.equal(await p.getByTestId('too-tall').count(), 0, 'a phone scrolls anyway');
 const small = await p.locator('[data-testid="tile"] > [role="group"] button:visible').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 30).length);
 assert.equal(small, 0, 'buttons for arranging are big enough to tap');
 

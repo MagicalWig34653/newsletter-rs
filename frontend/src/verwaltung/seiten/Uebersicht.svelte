@@ -156,16 +156,22 @@
     write('overview/layout', { tiles: next });
     void measure();
   }
-  /** "Does not fit without scrolling any more": the height without the bars for arranging. */
+  /** "Does not fit without scrolling any more": the height without the bars for arranging and this hint, against the
+   *  room the normal view has (the head is taller while arranging, so its top is taken before). */
+  let normalTop = 0;
+  const scroller = () => grid?.closest<HTMLElement>('.page-scroll');
   async function measure() {
     await tick();
-    const page = grid?.closest<HTMLElement>('.page-scroll');
-    if (!editing || !grid || !page || window.innerWidth < 1024) return void (tooTall = false);
+    const page = scroller();
+    if (!editing || !grid || !page || !normalTop || window.innerWidth < 1024) return void (tooTall = false);
     const rows = new Set([...grid.querySelectorAll<HTMLElement>('[data-testid="tile"]')].map((t) => t.offsetTop));
     const bar = grid.querySelector<HTMLElement>('[data-testid="tile"] > [role="group"]')?.offsetHeight ?? 0;
-    tooTall = page.scrollHeight - rows.size * (bar + 14) > page.clientHeight + 4;
+    const hint = page.querySelector<HTMLElement>('[data-testid="too-tall"]');
+    const height = page.scrollHeight - rows.size * (bar + 14) - (hint ? hint.offsetHeight + 12 : 0);
+    tooTall = height > window.innerHeight - normalTop - 12 + 4;
   }
   function edit(on: boolean) {
+    if (on && !editing) normalTop = scroller()?.getBoundingClientRect().top ?? normalTop;
     editing = on;
     announcement = on ? 'Anpassen: Kacheln verschieben, Größe wählen oder entfernen.' : 'Anordnung übernommen.';
     void measure();
@@ -196,7 +202,7 @@
     const sizes = entryOf(id)?.sizes ?? ['s'];
     save([...tiles, { id, size: sizes[0] }]);
     adding = false;
-    editing = true;
+    edit(true);
     announcement = `${entryOf(id)?.name} hinzugefügt.`;
     await tick();
     grid?.querySelector(`[data-tile="${id}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -249,6 +255,8 @@
     setup_tasks: [],
   };
 </script>
+
+<svelte:window onresize={measure} />
 
 <Kopf titel="Übersicht" text={editing ? 'Ordnen Sie Ihre Übersicht. Das gilt nur für Sie und diesen Newsletter.' : 'Wie es um den Newsletter steht.'}>
   {#snippet aktionen()}
