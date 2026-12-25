@@ -16,7 +16,7 @@
   import Alert from '../Meldung.svelte';
   import Preview from '../Vorschau.svelte';
   import PagePreview from '../PagePreview.svelte';
-  import MailEditor, { type EditorSave } from '../mail-editor/MailEditor.svelte';
+  import MailEditor, { startWidth, type EditorSave } from '../mail-editor/MailEditor.svelte';
   import VersionHistory, { type VersionContent } from '../mail-editor/VersionHistory.svelte';
   import TextVersion from '../mail-editor/TextVersion.svelte';
   import TextEdit from '../mail-editor/TextEdit.svelte';
@@ -257,7 +257,7 @@
     }
   });
   /** Phone or desktop width: one switch in the editor's toolbar for the canvas and the page preview. */
-  let width = $state<'phone' | 'desktop'>('desktop');
+  let width = $state<'phone' | 'desktop'>(startWidth());
   const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 

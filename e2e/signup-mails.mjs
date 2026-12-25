@@ -668,11 +668,11 @@ await colleague.context().close();
 await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
 await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
 await p.getByText(/Neue Anmeldungen bekommen den Standardtext/).waitFor();
-// Converting blocks to HTML names only the ways this page offers ("Text ändern" is not one of them here).
+// Converting blocks to HTML names both ways a pasted mail can be changed afterwards.
 const editor = p.getByTestId('mail-editor');
 await editor.getByRole('button', { name: 'HTML', exact: true }).click();
 await editor.getByRole('button', { name: 'HTML bearbeiten …' }).click();
-assert.doesNotMatch(await dialog(p).innerText(), /Text ändern/);
+assert.match(await dialog(p).innerText(), /Text ändern.*oder im HTML/);
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 
