@@ -156,7 +156,7 @@ impl Env {
     async fn signiert(&self, pfad: &str, v: Value) -> Resp {
         let body = v.to_string();
         let zeit = self.t().timestamp();
-        let sig = newsletter::website::signatur(KEY, zeit, body.as_bytes());
+        let sig = newsletter::website::signature(KEY, zeit, body.as_bytes());
         let r = Request::builder()
             .method("POST")
             .uri(pfad)
