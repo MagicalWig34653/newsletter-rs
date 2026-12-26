@@ -152,6 +152,8 @@ async function walkThrough(engine, browser, device, viewport) {
     await back.waitFor({ timeout: 4000 });
     await settle(p);
     await shot('recipient-list-back');
+    assert.equal(await back.count(), 1, 'one way back, not two');
+    assert.ok((await back.boundingBox()).y < (await p.locator('h1').first().boundingBox()).y, 'the way back stands above the title');
     await back.click();
     await p.waitForURL(`**/admin/drafts/${draft}`);
   });
@@ -173,6 +175,7 @@ async function walkThrough(engine, browser, device, viewport) {
       assert.ok(seen.transforms.some((t) => t.includes('translateX')), `${to} slides in`);
       assert.ok(!seen.transforms.some((t) => t.includes('scale')), `${to} is not scaled`);
       assert.equal(seen.headings, 1, 'only one page');
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${to} scrolls sideways while sliding`);
       await settle(p);
       await shot(`page-change${to.replace('/', '-')}`);
     }

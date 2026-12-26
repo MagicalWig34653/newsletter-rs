@@ -33,10 +33,19 @@ export function withSlide(from: string, to: string, update: () => void | Promise
   }
   const offset = slideDirection(from, to) === 'forward' ? '28px' : '-28px';
   void Promise.resolve(update()).then(() => {
-    document.getElementById('inhalt')?.animate(
+    const page = document.getElementById('inhalt');
+    const frame = page?.parentElement;
+    if (!page || !frame) return;
+    // Only while it moves: the shifted page must not make the window scroll sideways.
+    frame.style.overflowX = 'clip';
+    const slide = page.animate(
       [{ opacity: 0, transform: `translateX(${offset})` }, { opacity: 1, transform: 'translateX(0)' }],
       { duration: 200, easing: 'ease-out' },
     );
+    const done = () => {
+      if (!page.getAnimations().length) frame.style.overflowX = '';
+    };
+    slide.finished.then(done, done);
   });
 }
 
