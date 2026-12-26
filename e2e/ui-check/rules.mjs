@@ -116,7 +116,7 @@ export function measure({ mail = false } = {}) {
       range.selectNodeContents(el);
       const boxes = [...range.getClientRects()].filter((x) => x.width > 0.5 && x.right > 0 && x.left < innerWidth);
       let scrolls = false;
-      for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) if (getComputedStyle(e).overflowX !== 'visible') scrolls = true;
+      for (let e = el; e && e !== document.body; e = e.parentElement) if (getComputedStyle(e).overflowX !== 'visible') scrolls = true;
       if (!scrolls && boxes.some((x) => x.left < 4 || x.right > innerWidth - 4)) add('text-at-edge', el, 'text touches the edge of the window');
       // "12 %" or "1.234" broken apart is read as two numbers.
       if (text.length <= 16 && /^[+\-−]?\d[\d.,]*( ?[%€]| \p{L}+)?$/u.test(text) && new Set(boxes.map((x) => Math.round(x.top))).size > 1) add('wrapped-number', el, 'a number is wrapped');
@@ -238,10 +238,16 @@ export async function draftCardShowsMail(page, marker, subject) {
 /**
  * Switches the colour scheme and brings the page to the end of it, so that neither picture nor measurement shows a state
  * half way: waits for the administration to follow (it switches by script, a browser without a screen may tell it only
- * with a later frame) and finishes the colour transitions (the program's CSP refuses injected styles that would turn
- * them off). False when the administration did not follow.
+ * with a later frame) with colour transitions turned off. False when the administration did not follow.
  */
 export async function switchScheme(page, scheme) {
+  // A constructed style sheet passes the CSP. It is on before the switch, so that no colour transition can start, and
+  // it ends those a click left running.
+  await page.evaluate(() => {
+    window.__still ??= new CSSStyleSheet();
+    window.__still.replaceSync('*, *::before, *::after { transition: none !important; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets.filter((s) => s !== window.__still), window.__still];
+  });
   await page.emulateMedia({ colorScheme: scheme });
   await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); setTimeout(done, 500); }));
   const followed = await page.waitForFunction((dark) => {
@@ -252,6 +258,9 @@ export async function switchScheme(page, scheme) {
     return chosen === 'hell' || chosen === 'dunkel' || document.documentElement.classList.contains('dark') === dark;
   }, scheme === 'dark', { timeout: 5000, polling: 100 }).then(() => true, () => false);
   await page.waitForTimeout(120);
-  await page.evaluate(() => { for (const a of document.getAnimations()) if (a.transitionProperty) a.finish(); });
+  await page.evaluate(() => {
+    void document.body.offsetHeight; // the styles are worked out before transitions are allowed again
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== window.__still);
+  });
   return followed;
 }

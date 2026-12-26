@@ -55,6 +55,7 @@ const CASES = [
 ];
 // Situations that look like a defect to a naive measurement and must stay quiet.
 const QUIET = [
+  ['text-at-edge', '<p style="margin-left:700px;width:150px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Absender: eine Beispielpraxis am Stadtpark mit langem Namen</p>'],
   // The tick of a chosen box or of a button is no passed step.
   ['passed-step-not-green', '<ul><li><button role="checkbox" aria-checked="true"><svg class="lucide-check" width="14" height="14" style="color:#fff"></svg></button></li></ul>'],
   // The name of a reader page is a label, not a notice.
