@@ -1,0 +1,144 @@
+# Click-through of the whole administration in Chromium, Firefox and WebKit (rule: docs/releases/ui-check/README.md).
+# Full run by hand or on a branch `ui-check/**`; `ui-check/image-<version>` checks the published image of that version
+# (used to calibrate the check against a release with known defects). A change to the check itself runs a short round.
+name: UI check
+
+on:
+  push:
+    branches: ['ui-check/**']
+  pull_request:
+    paths: ['e2e/ui-check/**', 'scripts/ui-check.sh', '.github/workflows/ui-check.yml']
+  workflow_dispatch:
+    inputs:
+      image-version:
+        description: Published image to check instead of this checkout (e.g. 1.0.0)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  PLAYWRIGHT_VERSION: 1.65.1
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.target.outputs.image }}
+      widths: ${{ steps.target.outputs.widths }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: target
+        env:
+          INPUT: ${{ inputs.image-version }}
+          BRANCH: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          version=$INPUT
+          case "$BRANCH" in ui-check/image-*) version=${BRANCH#ui-check/image-} ;; esac
+          if [[ -n "$version" ]]; then
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $version"; exit 1; }
+            echo "image=ghcr.io/magicalwig34653/newsletter-rs:$version" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ "$EVENT" == pull_request ]]; then echo 'widths=[390,1440]'; else echo 'widths=[390,768,1024,1440,1920]'; fi >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.image == ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: Build the interface and the program
+        run: |
+          (cd frontend && npm ci --no-audit --no-fund && npm run build)
+          cargo build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ui-check-program
+          path: target/debug/newsletter
+          retention-days: 1
+
+  check:
+    needs: [prepare, build]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+        width: ${{ fromJSON(needs.prepare.outputs.widths) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Browsers (Chromium signs in, the matrix browser clicks through)
+        run: npx -y playwright@"${PLAYWRIGHT_VERSION}" install --with-deps chromium ${{ matrix.browser }}
+      - uses: actions/download-artifact@v7
+        if: needs.prepare.outputs.image == ''
+        with:
+          name: ui-check-program
+          path: program
+      - name: Click through ${{ matrix.browser }} at ${{ matrix.width }}px
+        timeout-minutes: 45
+        env:
+          BROWSERS: ${{ matrix.browser }}
+          WIDTHS: ${{ matrix.width }}
+          UI_CHECK_IMAGE: ${{ needs.prepare.outputs.image }}
+          OUT: ${{ github.workspace }}/ui-check-out
+        run: |
+          if [[ -z "$UI_CHECK_IMAGE" ]]; then
+            chmod +x program/newsletter
+            export UI_CHECK_BINARY=$PWD/program/newsletter
+          fi
+          scripts/ui-check.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ui-check-part-${{ matrix.browser }}-${{ matrix.width }}
+          path: ui-check-out
+          retention-days: 7
+
+  report:
+    needs: [prepare, check]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: ui-check-part-*
+          path: parts
+      - name: Sum up
+        env:
+          IMAGE: ${{ needs.prepare.outputs.image }}
+        run: |
+          # A checked release image belongs to its tag, not to this checkout.
+          [[ -z "$IMAGE" ]] || export SOURCE_REV="v${IMAGE##*:}"
+          sudo apt-get install -y -q imagemagick >/dev/null
+          node e2e/ui-check/report.mjs report parts/*
+          cat report/report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ui-check-report
+          path: report
+          retention-days: 14
