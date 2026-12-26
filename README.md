@@ -10,7 +10,7 @@ direkt im Mail-Programm.
   Wahl der Bestätigungs-Mail und optional Cloudflare Turnstile. Der Code-Dialog zeigt den passenden Ausschnitt samt
   Einbauort. Im Test lässt das Formular nur die festgelegte Testadresse zu. Nach dem erfolgreichen Test genügt
   „Für alle freischalten“ (auch ohne Test). Ein Tag hat nie eine eigene Bestätigung: Wer schon angemeldet ist, bekommt den
-  Tag sofort (mit kurzer Info-Mail); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
+  Tag sofort (mit kurzer Info-Mail; dieselbe Mail geht auch bei erneuter Anmeldung ohne Tag raus, je Newsletter abschaltbar); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
   setzt den Tag. Die Mail ist unter „Mails an Leser“ änderbar.
   Unter der Einwilligung verlinkt der Code die Datenschutzerklärung: je Formular eine eigene Adresse (`https://…` oder
   ein Anker wie `#datenschutz`), sonst die aus den Einstellungen. Fehler stehen als eine Meldung unter dem Knopf

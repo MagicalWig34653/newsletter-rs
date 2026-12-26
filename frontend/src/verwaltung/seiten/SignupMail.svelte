@@ -225,7 +225,7 @@
       case 'unsubscribe_link':
         return 'Geht raus, wenn jemand auf der Abmeldeseite einen neuen Abmelde-Link anfordert.';
       case 'already_subscribed':
-        return 'Geht raus, wenn sich jemand über ein Formular einträgt, der den Newsletter schon abonniert hat. Bei einem neuen Tag steht der Name des Tags im Platzhalter „Thema“. Höchstens eine solche Mail pro Adresse und Tag.';
+        return 'Geht raus, wenn sich jemand erneut einträgt, der den Newsletter schon abonniert hat: über ein Formular mit Tag immer, sonst je nach „Einstellungen“ → „Anmeldung“. Bei einem neuen Tag steht der Name des Tags im Platzhalter „Thema“. Höchstens eine solche Mail je Adresse in 24 Stunden.';
       case 'page_pending':
         return 'Sehen Leser direkt nach dem Eintragen: Sie sollen den Link in der Mail klicken.';
       case 'page_confirmed':

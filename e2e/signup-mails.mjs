@@ -552,7 +552,7 @@ await p.getByText(/Neue Anfragen bekommen Ihren eigenen Text/).waitFor();
 await open('Schon angemeldet');
 await h1(p, 'Schon angemeldet');
 assert.match(await textField.inputValue(), /Sie sind bereits angemeldet/);
-await p.getByText(/Geht raus, wenn sich jemand über ein Formular einträgt/).waitFor();
+await p.getByText(/Geht raus, wenn sich jemand erneut einträgt.*je Adresse in 24 Stunden/).waitFor();
 const knownSubject = `Schon dabei ${run}`;
 await subjectField.fill(knownSubject);
 await sendTest.click();

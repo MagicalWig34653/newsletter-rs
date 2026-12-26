@@ -2297,8 +2297,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Texte:** Die Info-Mail ist eine Systemmail unter „Mails an Leser“ (Art `already_subscribed`, Abschnitt System),
   mit Abmeldelink im Fuß. Platzhalter „Thema“ = Name des neuen Tags. Der Standardtext kennt zwei Fassungen (mit und
   ohne neuen Tag); ein eigener Text gilt für beide.
-- **Nicht geändert:** Die Anmeldeseite des Newsletters selbst (ohne Tag) schickt Bekannten weiter keine Mail; ihre
-  Seite „Bitte bestätigen“ sagt das. Offen für Lino: soll auch sie die Info-Mail schicken?
+- **Anmeldung ohne Tag:** entschieden am 25.12., siehe „Info-Mail auch ohne Tag, abschaltbar“.
 
 ## 2026-12-21 – Umbau Schritt 1: Wortwahl, Umschalter, Seite „Newsletter“, Gruppen (Karte 3BAF0BDA)
 - **Entscheidung:** In Oberfläche und MCP heißt es „Newsletter“, nicht „Kunde“. Die Seite liegt unter `/verwaltung/newsletter`
@@ -4157,3 +4156,16 @@ Secrets:
 - **Entscheidung:** Solange Migration 0062 noch aussteht, zählt die Vorprüfung bestätigte Tag-Anmeldungen nicht als
   „nur vorgemerkt“ (dieselbe Bedingung wie 0062). **Grund:** Die Vorprüfung läuft vor den Migrationen und lehnte
   Updates von 0.20.0 oder älter ab, obwohl 0062 diese Personen zu Abonnenten macht (Entscheidung vom 21.12.).
+
+## 2026-12-25 – Info-Mail auch ohne Tag, abschaltbar (Karte E81257AE, Frage A6ADBFB4)
+
+- **Entscheidung (Lino 25.12., „Ja, soll aber optional einstellbar sein“):** Anmeldeseite, Anmeldung über die eigene
+  Website und Formulare ohne Tag schicken Angemeldeten „Sie sind bereits angemeldet“. Je Newsletter schaltbar
+  (`mandanten.already_subscribed_mail`, Migration 0095, Vorgabe an).
+- **Formulare mit Tag** schicken die Mail weiter immer: Sie sagt, dass das Thema dazugekommen ist.
+- **Schalter bei „Einstellungen“ → „Anmeldung“**, neben „Anmeldeseite“ und „Bestätigungs-Mail“, nicht auf der Seite der
+  Mail. **Grund:** Er steuert, was eine Anmeldung auslöst; ein Schalter auf der Mailseite sähe aus, als gälte er auch
+  für Formulare mit Tag. `signup_mails.enabled` bleibt darum allein für die Willkommens-Mail.
+- **Ein Zähler:** Höchstens eine Info-Mail je Adresse in 24 Stunden, gemeinsam mit den Tag-Formularen (`notify_log`,
+  Art `already`). Abgeschaltet wird nichts gezählt.
+- **Nur wenn alles Gewählte schon abonniert ist:** Kommt etwas Neues dazu, gilt der übliche Weg ohne Info-Mail.
