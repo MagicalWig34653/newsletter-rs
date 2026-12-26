@@ -161,7 +161,7 @@ pub struct Failure {
 
 /// Why the person counts as undeliverable after a confirmation mail, if they do.
 pub(crate) async fn of_person(store: &Store, contact: u64) -> Result<Option<Failure>, sqlx::Error> {
-    // nl-frei: the caller has checked the access to the person
+    // nl-frei: the caller has passed `kontakt_gate` or the right `kontakte.lesen`
     let email: Option<String> = sqlx::query_scalar(concat!(
         "SELECT c.email FROM contacts c WHERE c.id = ? AND ",
         undeliverable_sql!()

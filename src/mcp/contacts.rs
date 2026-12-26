@@ -61,6 +61,7 @@ impl Server {
         if let Some(f) = &failure {
             lines.push(format!("unzustellbar: {} ({})", f.reason, zeit_de(f.at)));
         }
+        // nl-frei: `address_ids` found the person within `kontakte.lesen`
         let new_address: Option<String> = sqlx::query_scalar(
             "SELECT request_email FROM contacts WHERE id = ? AND mandant_id = ?",
         )
