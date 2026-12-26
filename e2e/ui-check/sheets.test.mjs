@@ -7,11 +7,12 @@ const BROWSERS = ['chromium', 'firefox', 'webkit'];
 const WIDTHS = [390, 768, 1024, 1440, 1920];
 const pictures = (file, hash = (b, w) => `${b}${w}${file}`) => BROWSERS.flatMap((browser) => WIDTHS.map((width) => ({ browser, width, file, hash: hash(browser, width) })));
 
-test('a wide picture is never shrunk below its own width', () => {
+test('pictures keep their own size and no empty space is added around them', () => {
   for (const sheet of planSheets(pictures('account--loaded--dark.jpg').concat(pictures('account--click-3-name--light.jpg')))) {
-    for (const t of sheet.tiles) assert.ok(sheet.cell[0] >= t.width, `${sheet.name}: ${t.width}px in a ${sheet.cell[0]}px cell`);
+    // Only a margin: a fixed cell size would shrink tall pictures or pad short ones.
+    assert.match(sheet.geometry, /^\+\d+\+\d+$/, sheet.name);
     // A viewer scales a sheet down to about 2900 px; wider ones are unreadable again.
-    assert.ok(sheet.columns * sheet.cell[0] <= 2 * 1920, `${sheet.name}: ${sheet.columns} columns of ${sheet.cell[0]}px`);
+    assert.ok(sheet.columns * Math.max(...sheet.tiles.map((t) => t.width)) <= 2 * 1920, `${sheet.name}: ${sheet.columns} columns`);
   }
 });
 

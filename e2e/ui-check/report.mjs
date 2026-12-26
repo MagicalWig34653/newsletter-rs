@@ -67,9 +67,9 @@ if (montage) {
     }
   }
   const sheets = planSheets(pictures);
-  for (const { name, columns, cell, tiles } of sheets) {
+  for (const { name, columns, geometry, tiles } of sheets) {
     const inputs = tiles.flatMap((t) => ['-label', `${t.browser} ${t.width}px`, `${out}/images/${t.browser}/${t.width}/${t.file}`]);
-    const r = spawnSync(montage, [...(montage === 'magick' ? ['montage'] : []), ...inputs, '-tile', `${columns}x`, '-geometry', `${cell[0]}x${cell[1]}>+6+6`, '-pointsize', '24', `${out}/sheets/${name}.jpg`]);
+    const r = spawnSync(montage, [...(montage === 'magick' ? ['montage'] : []), ...inputs, '-tile', `${columns}x`, '-geometry', geometry, '-pointsize', '24', `${out}/sheets/${name}.jpg`]);
     if (r.status !== 0) report.notChecked.push(`sheet ${name}: ${String(r.stderr).slice(0, 100)}`);
   }
   report.counts.sheets = sheets.length;
