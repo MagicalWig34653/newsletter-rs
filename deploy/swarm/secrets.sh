@@ -1,14 +1,15 @@
 # shellcheck shell=bash
-# Geheimnisse des Stacks (setup.sh, settings.sh, update.sh): Namen der Swarm-Secrets, Schlüssel erzeugen und Secrets
-# ersetzen. Gesourct von settings.sh, update.sh, db-common.sh und compose/update.sh. Werte gehen nur per Pipe an docker, nie in Argumente, Dateien oder Ausgaben.
-# secret_ersetzen und secret_* brauchen die Tabellen aus settings.sh (queue_set, eff_value).
+# Secrets of the stack (setup.sh, settings.sh, update.sh): names of the swarm secrets, generate keys and replace
+# secrets. Sourced by settings.sh, update.sh, db-common.sh and compose/update.sh. Values reach docker only by pipe,
+# never in arguments, files or output. secret_ersetzen and secret_* need the tables from settings.sh (queue_set,
+# eff_value).
 
-neuer_schluessel() { head -c 32 /dev/urandom | base64 | tr -d '\n'; } # Schlüssel für die Geheimnisse in der Datenbank
+neuer_schluessel() { head -c 32 /dev/urandom | base64 | tr -d '\n'; } # key of the secrets in the database
 
-# Selbst erzeugte Schlüssel, die man für Wiederherstellung oder Website braucht, stehen einmal in dieser Datei
-# (0600, neben der .env, nie im Repo): wegsichern, dann löschen.
+# Self-generated keys needed for recovery or for the website are written once to this file
+# (0600, next to .env, never in the repo): store it elsewhere, then delete it.
 ABLAGE_NAME=schluessel-sichern.txt
-schluessel_ablegen() { # ORDNER KEY WERT
+schluessel_ablegen() { # FOLDER KEY VALUE
   local datei="$1/$ABLAGE_NAME"
   (
     umask 077
@@ -19,13 +20,13 @@ schluessel_ablegen() { # ORDNER KEY WERT
   echo "    $2 zum Wegsichern in $datei (0600): übernehmen, dann die Datei löschen."
 }
 
-secret_namen() { # Namen der Swarm-Secrets des Stacks (STACK): aus .env, sonst <STACK>_<Zweck>
+secret_namen() { # names of the stack's swarm secrets (STACK): from .env, else <STACK>_<purpose>
   export DB_PASSWORD_SECRET="${DB_PASSWORD_SECRET:-${STACK}_db_password}"
   export ENCRYPTION_KEY_SECRET="${ENCRYPTION_KEY_SECRET:-${STACK}_encryption_key}"
 }
 
-# Schlüssel für die Geheimnisse in der Datenbank: fehlt das Secret (z. B. von Hand entfernt), wird es einmal erzeugt.
-# Nie ersetzen: ein neuer Schlüssel macht die gespeicherten Geheimnisse unlesbar.
+# Key of the secrets in the database: if the secret is missing (e.g. removed by hand), it is generated once.
+# Never replace it: a new key makes the stored secrets unreadable.
 schluessel_sicherstellen() {
   local s="$ENCRYPTION_KEY_SECRET"
   docker secret inspect "$s" >/dev/null 2>&1 && return 0
@@ -38,12 +39,12 @@ schluessel_sicherstellen() {
   schluessel_ablegen "$(dirname "$ENV_FILE")" NEWSLETTER_ENCRYPTION_KEY "$wert"
 }
 
-# ---------------------------------------------------------------- Geheimnisse (Swarm-Secrets)
-# Ein Secret lässt sich nicht ändern: neuer Name, Eintrag in .env, danach ausrollen. Das alte bleibt liegen.
-# Der Wert geht per Pipe an docker und steht nie in Argumenten, in der Datei oder in Ausgaben.
+# ---------------------------------------------------------------- secrets (swarm secrets)
+# A secret cannot be changed: new name, entry in .env, then roll out. The old one stays behind.
+# The value reaches docker by pipe and never appears in arguments, in the file or in output.
 SECRET_KEYS=(DB_PASSWORD NEWSLETTER_ENCRYPTION_KEY)
 GEHEIM_ERR=""
-secret_ersetzen() { # KEY WERT -> neues Secret, Name zum Speichern vorgemerkt
+secret_ersetzen() { # KEY VALUE -> new secret, name queued for saving
   local ref basis stack name
   case "$1" in
     DB_PASSWORD) ref=DB_PASSWORD_SECRET basis=db_password ;;
@@ -68,7 +69,7 @@ secret_ersetzen() { # KEY WERT -> neues Secret, Name zum Speichern vorgemerkt
     alt="${alt:-${stack:-newsletter}_db_password}"
     docker secret inspect "$alt" >/dev/null 2>&1 || alt=""
   elif [ -z "$(eff_value ENCRYPTION_KEY_OLD_SECRET)" ]; then
-    # Der Name, mit dem die Datenbank gerade verschlüsselt ist; ein zweiter Wechsel vor dem Ausrollen ändert daran nichts.
+    # The name under which the database is currently encrypted; a second change before the rollout does not alter it.
     alt="$(eff_value ENCRYPTION_KEY_SECRET)"; alt="${alt:-${stack:-newsletter}_encryption_key}"
     docker secret inspect "$alt" >/dev/null 2>&1 || alt=""
   fi
@@ -85,8 +86,8 @@ secret_ersetzen() { # KEY WERT -> neues Secret, Name zum Speichern vorgemerkt
   echo "Die gespeicherten Geheimnisse bleiben lesbar: beim nächsten Ausrollen (update.sh --redeploy) bekommt das"
   echo "Programm beide Schlüssel und verschlüsselt alles neu."
 }
-# Compose: die Geheimnisse stehen in der .env (0600); hier direkt ersetzt, unter der Deploy-Sperre.
-compose_env_setzen() { # KEY WERT [KEY WERT]
+# Compose: the secrets are in .env (0600); replaced there directly, under the deploy lock.
+compose_env_setzen() { # KEY VALUE [KEY VALUE]
   local stack; stack="$(eff_value STACK)"
   sperre_nehmen "${stack:-newsletter}" "settings.sh" || { GEHEIM_ERR="$SPERRE_MELDUNG"; return 1; }
   (umask 077; cp "$ENV_FILE" "$ENV_FILE.bak.$(date +%Y%m%d-%H%M%S)")
@@ -95,14 +96,14 @@ compose_env_setzen() { # KEY WERT [KEY WERT]
   sperre_geben
   env_load
 }
-compose_schluessel() { # WERT
+compose_schluessel() { # VALUE
   local alt; alt="$(env_wert NEWSLETTER_ENCRYPTION_KEY_OLD)"
   [ -n "$alt" ] || alt="$(env_wert NEWSLETTER_ENCRYPTION_KEY)"
   compose_env_setzen NEWSLETTER_ENCRYPTION_KEY_OLD "$alt" NEWSLETTER_ENCRYPTION_KEY "$1" || return 1
   echo "NEWSLETTER_ENCRYPTION_KEY ersetzt (Wert wird nicht angezeigt). Die gespeicherten Geheimnisse bleiben lesbar:"
   echo "deploy/compose/update.sh --redeploy verschlüsselt alles neu."
 }
-compose_db_passwort() { # neues Zufallspasswort: erst in der Datenbank (Wert per stdin), dann in der .env
+compose_db_passwort() { # new random password: first in the database (value via stdin), then in .env
   local neu nutzer datei="$SETTINGS_ROOT/deploy/compose/compose.yaml"
   nutzer="$(env_wert MARIADB_USER)"; nutzer="${nutzer:-newsletter}"
   [[ $nutzer =~ ^[A-Za-z0-9_]+$ ]] || { GEHEIM_ERR="MARIADB_USER hat unerwartete Zeichen"; return 3; }
@@ -113,7 +114,7 @@ compose_db_passwort() { # neues Zufallspasswort: erst in der Datenbank (Wert per
   compose_env_setzen MARIADB_PASSWORD "$neu" || { GEHEIM_ERR+=" — die Datenbank hat schon das neue Passwort, erneut ausführen"; return 1; }
   echo "MARIADB_PASSWORD ersetzt (Wert wird nicht angezeigt). Jetzt: deploy/compose/update.sh --redeploy"
 }
-secret_rotieren() { # KEY: neuer Zufallswert (nur für Werte, die niemand kennen muss)
+secret_rotieren() { # KEY: new random value (only for values nobody needs to know)
   local neu
   case "$1" in
     NEWSLETTER_ENCRYPTION_KEY)
@@ -128,14 +129,14 @@ secret_rotieren() { # KEY: neuer Zufallswert (nur für Werte, die niemand kennen
     *) echo "--rotate kennt NEWSLETTER_ENCRYPTION_KEY und (Compose) MARIADB_PASSWORD" >&2; return 2 ;;
   esac
 }
-secret_aus_datei() { # KEY=PFAD
+secret_aus_datei() { # KEY=PATH
   local k="${1%%=*}" p="${1#*=}" wert
   [[ $1 == ?*=* ]] || { echo "Format: --secret-file KEY=PFAD" >&2; return 64; }
   [ -r "$p" ] || { echo "Datei $p nicht lesbar" >&2; return 3; }
   wert="$(tr -d '\r' < "$p")"
   secret_ersetzen "$k" "$wert" || { echo "$GEHEIM_ERR" >&2; return 3; }
 }
-secret_eingeben() { # KEY: Wert von stdin, am Terminal verdeckt mit Wiederholung (wie Todolino settings.sh --secret)
+secret_eingeben() { # KEY: value from stdin, hidden on a terminal and repeated (as Todolino settings.sh --secret)
   local wert nochmal
   if [ -t 0 ]; then
     IFS= read -rsp "$1 (wird nicht angezeigt): " wert; echo >&2
@@ -144,7 +145,7 @@ secret_eingeben() { # KEY: Wert von stdin, am Terminal verdeckt mit Wiederholung
   else wert="$(tr -d '\r')"; fi
   secret_ersetzen "$1" "$wert" || { echo "$GEHEIM_ERR" >&2; return 3; }
 }
-secret_erzeugen() { # KEY: fehlt das Secret, mit einem Zufallswert anlegen; ein vorhandenes bleibt (wie Todolino --generate)
+secret_erzeugen() { # KEY: create a missing secret with a random value; an existing one stays (Todolino --generate)
   [ "$1" = NEWSLETTER_ENCRYPTION_KEY ] || { echo "--generate kennt nur NEWSLETTER_ENCRYPTION_KEY" >&2; return 2; }
   [ "${SETTINGS_MODE:-swarm}" != compose ] || { echo "unter Compose erzeugt setup.sh den Schlüssel in der .env" >&2; return 2; }
   STACK="$(eff_value STACK)"; ENCRYPTION_KEY_SECRET="$(eff_value ENCRYPTION_KEY_SECRET)"
