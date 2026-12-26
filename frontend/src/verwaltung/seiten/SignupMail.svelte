@@ -2,6 +2,7 @@
   // One mail or page to readers (cards DD603CB1, 336C5489) in the one mail editor of the program: change, then test
   // mail (pages: the preview next to it) and "Übernehmen"; back to default; the welcome mail can be switched off.
   // Readers get a change only after "Übernehmen". Pages have no HTML: they run on the newsletter's address.
+  import { askBeforeLeaving } from '../leave-guard';
   import { onMount } from 'svelte';
   import { Switch } from 'bits-ui';
   import { ArrowLeft, Copy, Send } from '@lucide/svelte';
@@ -57,6 +58,7 @@
         (!isPage && text !== base.text) ||
         (!isPage && !blocks && html.trim() !== (base.html ?? '').trim())),
   );
+  askBeforeLeaving(() => dirty);
   /** Required placeholders that are missing (the confirmation or unsubscribe link): they block test and publish. */
   const missingRequired = $derived(
     (mail?.placeholders ?? []).filter((p) => p.required && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)))),

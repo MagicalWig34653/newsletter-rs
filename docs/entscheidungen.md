@@ -4152,6 +4152,12 @@ Secrets:
   that; whoever may do neither still gets the permission message. **Reason:** without a reason it is not yet certain
   which permission is needed. The permissions for removing itself do not change (decision of 24.12.).
 
+## 2026-12-25 – Editor: keep the draft number when leaving (card 7908D20B)
+
+- **Decision:** the draft page remembers its own number instead of reading it from the address when it saves.
+- **Reason:** when the page is left, the address already belongs to the next page. The last save went to
+  `campaigns/undefined` and the last input was lost without any hint (bug hunt with test data).
+
 ## 2026-12-25 – English rewrite: comments and docs done, what stays German (card 94EAB215)
 - **Decision:** All code comments and repository documents are English. Deliberately German: texts users and operators
   see (UI, mails, script output, `--help` headers printed from script comments, `.env.example`,

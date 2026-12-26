@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
-  import { anfrage, leave } from '../api.svelte';
+  import { anfrage } from '../api.svelte';
   import { brand, loadBrand, logoSrc, refreshBrandAssets } from '../brand.svelte';
   import ConfirmDialog from '../ConfirmDialog.svelte';
+  import { askBeforeLeaving } from '../leave-guard';
   import Feld from '../Feld.svelte';
   import type { ListedMedium } from '../media';
   import Meldung from '../Meldung.svelte';
@@ -34,21 +35,12 @@
     chosen = { logo: undefined, symbol: undefined };
   }
   const dirty = $derived(name !== (brand.name ?? '') || color !== (brand.color ?? '') || chosen.logo !== undefined || chosen.symbol !== undefined);
-  const question = () => !dirty || confirm('Ihre Änderungen sind noch nicht gespeichert. Trotzdem verlassen?');
-  const unload = (e: BeforeUnloadEvent) => {
-    if (dirty) e.preventDefault();
-  };
+  askBeforeLeaving(() => dirty);
   onMount(() => {
-    leave.ask = question;
-    window.addEventListener('beforeunload', unload);
     void loadBrand().then(() => {
       fill();
       loaded = true;
     });
-  });
-  onDestroy(() => {
-    if (leave.ask === question) leave.ask = null;
-    window.removeEventListener('beforeunload', unload);
   });
 
   async function send(body: Record<string, string | number | boolean | undefined>) {

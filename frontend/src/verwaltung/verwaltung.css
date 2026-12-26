@@ -783,6 +783,11 @@ html:has(.mail-editor:not(.editor-fullscreen)) {
   .page-scroll .mail-editor .mail-toolbar {
     top: 0;
   }
+  /* The column of tools sticks below the toolbar, not underneath it. */
+  .page-scroll .mail-editor .mail-tools {
+    top: var(--mail-bar);
+    max-height: calc(100dvh - 12rem - var(--mail-bar));
+  }
   .page-scroll:has(.mail-editor:not(.editor-fullscreen)) {
     scroll-padding-top: 4.5rem;
   }

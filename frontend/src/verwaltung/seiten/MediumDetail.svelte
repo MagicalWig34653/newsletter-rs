@@ -13,6 +13,7 @@
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
+  import { askBeforeLeaving } from '../leave-guard';
 
   let { id }: { id: string } = $props();
 
@@ -34,9 +35,14 @@
 
   type Refusal = { confirm_needed?: boolean; used_in?: MediaUse[]; hidden?: number };
 
+  const unsaved = () => !!medium && description.trim() !== medium.alt_text;
+  askBeforeLeaving(unsaved);
+
   function show(m: MediumDetail) {
+    // Replacing or restoring the file keeps a description typed and not yet saved.
+    const typed = unsaved();
     medium = m;
-    description = m.alt_text;
+    if (!typed) description = m.alt_text;
     copied = false;
   }
 
@@ -139,6 +145,8 @@
     const filename = medium!.filename;
     const r = await anfrage<Refusal>('POST', `media/${medium!.id}/delete`, { confirm: usedIn.length > 0 || hidden > 0 });
     busy = null;
+    // The image is gone, so is what was typed about it.
+    if (r.status === 200) description = medium!.alt_text;
     if (r.status === 200) navigate(`/media?deleted=${encodeURIComponent(filename)}`);
     else if (r.daten.confirm_needed) {
       // Used since the page was loaded: ask again, now naming them.

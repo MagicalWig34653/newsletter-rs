@@ -433,6 +433,13 @@ assert.doesNotMatch(await p.locator('#placeholders-hint').innerText(), /\{\{/, '
 assert.equal(await textField.getAttribute('aria-invalid'), 'true');
 await shoot(p, 'field-error', { show: fieldError });
 
+// Leaving with unsaved input asks first; declining stays on the page with the input.
+let question = '';
+p.once('dialog', (d) => { question = d.message(); void d.dismiss(); });
+await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Übersicht', exact: true }).click();
+assert.match(question, /noch nicht gespeichert/);
+assert.equal(await textField.inputValue(), 'Hallo, bitte bestätigen.');
+
 // ---------------------------------------------------------------- draft, test mail, publish
 // Images show a plain subject; other runs keep it unique.
 const subject = IMAGES ? 'Fast geschafft' : `Fast geschafft ${run}`;
