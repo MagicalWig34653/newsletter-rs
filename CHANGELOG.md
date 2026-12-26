@@ -5,6 +5,16 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Verwaltung: Fehler aus 1.0.0 behoben
+- Beim Seitenwechsel liegen alte und neue Seite nicht mehr übereinander, und nichts wird mehr verzerrt. In den
+  Einstellungen wechselt nur noch die rechte Spalte.
+- Entwürfe zeigen auf dem Umschlag die Mail selbst, auch bei eingefügtem HTML.
+- Von „Liste ansehen“ geht es mit „Zurück zum Entwurf“ zurück.
+- Werkzeugleiste und Auswahlleiste stehen ohne weißen Kasten da; Kopf der Seitenleiste, schmale Seitenleiste und die
+  Adresse in „Newsletter bearbeiten“ sind aufgeräumt.
+- Haupttasten: weiße Schrift auf dunklerem Orange. Bestandene Prüfschritte haben einen grünen Haken,
+  „Änderung noch nicht übernommen“ ist deutlich rot.
+
 ### HTML-Stück: Text ändern ohne Code
 - Ein Klick auf ein HTML-Stück unter „Gestalten“ sagt jetzt, dass sich Wörter und Links darin unter „Text ändern“
   direkt in der Mail ändern lassen. Die Gestaltung des Stücks bleibt, wie sie war.
