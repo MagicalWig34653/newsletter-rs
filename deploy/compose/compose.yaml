@@ -23,7 +23,7 @@ services:
       # Nur beim Rückweg auf ein älteres Abbild auf „aus“: es startet sonst nicht gegen die neuere Datenbank.
       NEWSLETTER_MIGRATE_ON_START: ${NEWSLETTER_MIGRATE_ON_START:-an}
       NEWSLETTER_PUBLIC_URL: ${NEWSLETTER_PUBLIC_URL:?NEWSLETTER_PUBLIC_URL fehlt}
-      # Schlüssel für die Mailserver-Passwörter in der Datenbank (openssl rand -base64 32)
+      # Schlüssel für die Geheimnisse in der Datenbank (openssl rand -base64 32)
       NEWSLETTER_ENCRYPTION_KEY: ${NEWSLETTER_ENCRYPTION_KEY:?NEWSLETTER_ENCRYPTION_KEY fehlt in .env - Wert mit 'openssl rand -base64 32' erzeugen, als Zeile NEWSLETTER_ENCRYPTION_KEY=WERT eintragen, dann erneut starten (docs/deploy-anleitung.md)}
       # Nur beim Schlüsselwechsel: der bisherige Schlüssel (docs/deploy-anleitung.md, „Schlüssel wechseln“)
       NEWSLETTER_ENCRYPTION_KEY_OLD: ${NEWSLETTER_ENCRYPTION_KEY_OLD:-}

@@ -109,7 +109,7 @@ for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_PORT; do
   printf '    %-30s %s\n' "$k" "$(show_val "$k" "${WERT[$k]-${ENV_VAL[$k]-}}")"
 done
 echo "    Datenbank:   eigene MariaDB im Projekt, Passwörter werden erzeugt"
-echo "    Schlüssel:   für die Mailserver-Passwörter, wird erzeugt (NEWSLETTER_ENCRYPTION_KEY, nie ändern)"
+echo "    Schlüssel:   für die Geheimnisse in der Datenbank, wird erzeugt (NEWSLETTER_ENCRYPTION_KEY, nie ändern)"
 UPDATE=("$BASE/update.sh")
 if [ "$DRY" = 1 ]; then
   trocken "$ZIEL schreiben (Modus 0600)"

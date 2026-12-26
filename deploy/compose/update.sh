@@ -74,7 +74,7 @@ if [ -n "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ] && [ "$(kanal)" = stable ]; then
 fi
 run() { if [ "$DRY" = 1 ]; then trocken "$*"; else "$@"; fi; }
 confirm() { [ "$DRY" = 1 ] || ui_yesno Bestätigen "$1" || fail "abgebrochen"; }
-# Schlüssel der Mailserver-Passwörter: fehlt die Zeile in der .env, wird er einmal erzeugt.
+# Schlüssel für die Geheimnisse in der Datenbank: fehlt die Zeile in der .env, wird er einmal erzeugt.
 # Nie ersetzen: ein neuer Schlüssel macht die gespeicherten Passwörter unlesbar.
 schluessel_sicherstellen() {
   ! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$ENV_FILE" || return 0
