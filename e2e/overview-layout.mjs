@@ -88,8 +88,8 @@ await images('arrange', {
   desktop: 'Hier prüfen: Übersicht, „Anpassen“ (Rechner). Jede Kachel hat oben Griff, Größe und ×. Hinweise bleiben oben.',
   phone: 'Hier prüfen: Übersicht, „Anpassen“ (Handy). Verschieben mit ↑ ↓, daneben Größe und ×.',
 });
-await help().waitFor(); // grip, sizes and × are explained without hovering
-assert.match(await help().innerText(), /ziehen/);
+// Grip, sizes and × are explained without hovering; waits, the text follows the window width a moment later.
+await help().filter({ hasText: /ziehen/ }).waitFor();
 // While arranging, a tile does not lead anywhere.
 assert.ok(await p.locator('[data-tile="subscribed"] [inert]').count(), 'the content is not clickable');
 
@@ -331,6 +331,40 @@ if (IMAGES) {
 }
 await p.setViewportSize(DESKTOP);
 
+// ---------------------------------------------------------------- 200 % zoom: a 1280 x 800 window leaves 640 x 400
+const zoomed = await browser.newContext({
+  locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: { width: 640, height: 400 }, deviceScaleFactor: 2,
+  storageState: await ctx.storageState(),
+});
+const z = await zoomed.newPage();
+z.on('pageerror', (e) => errors.push(e.message));
+await open(z);
+await z.getByRole('button', { name: 'Anpassen', exact: true }).click();
+/** Nothing is cut off at the side, and each control can be scrolled to where a click hits it. */
+const usable = async (what, controls) => {
+  assert.ok((await z.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0, `200 %, ${what}: scrolls sideways`);
+  assert.ok((await controls.count()) > 1, `200 %, ${what}: no controls`);
+  for (const control of await controls.all()) if (await control.isEnabled()) await control.click({ trial: true, timeout: 5000 });
+};
+await usable('arranging', z.getByRole('button', { name: /^(Fertig|Kachel hinzufügen|Auf Standard zurücksetzen)$|entfernen$|^(Klein|Mittel|Groß)$/ }));
+const zoomShot = async (name, caption) => {
+  if (!IMAGES) return;
+  for (const mode of ['light', 'dark']) {
+    await setScreenshotColorScheme(z, mode);
+    await foto(z, `${IMAGES}/${name}-zoom200-${mode}.png`, { voll: false, caption });
+  }
+  await z.emulateMedia({ colorScheme: 'light' });
+};
+await z.evaluate(() => { for (const el of [document.scrollingElement, document.querySelector('.page-scroll')]) el.scrollTop = 0; });
+await zoomShot('arrange', 'Hier prüfen: „Anpassen“ bei 200 % Zoom.');
+await z.getByRole('button', { name: 'Kachel hinzufügen', exact: true }).click();
+const zoomCatalog = z.getByTestId('tile-catalog');
+await zoomCatalog.waitFor();
+await usable('catalogue', zoomCatalog.getByRole('button'));
+assert.ok(await zoomCatalog.evaluate((el) => el.scrollWidth <= el.clientWidth), '200 %, catalogue: cut off at the side');
+await zoomCatalog.evaluate((el) => (el.scrollTop = 0));
+await zoomShot('catalog', 'Hier prüfen: „Kachel hinzufügen“ bei 200 % Zoom, weiter unten per Scrollen.');
+await zoomed.close();
 assert.deepEqual(errors, [], 'errors on the page');
 await ctx.close();
 await browser.close();
