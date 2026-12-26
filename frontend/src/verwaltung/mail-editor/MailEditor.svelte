@@ -1,4 +1,7 @@
 <script lang="ts" module>
+  /** Width the editor opens in. A phone starts at phone width: the computer width would cut the mail off on the right. */
+  export const startWidth = (): 'phone' | 'desktop' => (window.matchMedia('(max-width: 639px)').matches ? 'phone' : 'desktop');
+
   export type EditorSave = {
     label: string;
     /** The press was just carried out: the button stands out and says so. */
@@ -40,8 +43,7 @@
     html = $bindable(),
     text = $bindable(),
     textManual = $bindable(),
-    // A phone starts at phone width: the computer width would cut the mail off on the right.
-    width = $bindable(window.matchMedia('(max-width: 639px)').matches ? 'phone' : 'desktop'),
+    width = $bindable(startWidth()),
     editable = true,
     allowHtml = true,
     target = 'mail',
@@ -615,7 +617,7 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>In HTML umwandeln?</Dialog.Title>
-      <Dialog.Description>Die Mail bleibt genau so, wie sie ist. Danach ändern Sie sie im HTML{textEdit ? ' oder mit „Text ändern“' : ''}; Bausteine gibt es für diese Mail nicht mehr. „Rückgängig“ holt sie zurück.</Dialog.Description>
+      <Dialog.Description>Die Mail bleibt genau so, wie sie ist. Danach ändern Sie sie mit „Text ändern“ oder im HTML; Bausteine gibt es für diese Mail nicht mehr. „Rückgängig“ holt sie zurück.</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button type="button" variant="outline" onclick={() => (askConvert = false)}>Abbrechen</Button>
