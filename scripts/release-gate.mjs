@@ -27,13 +27,19 @@ for (const part of ['frontend', 'src']) {
 for (const browser of ['chromium', 'firefox', 'webkit']) if (!report.browsers?.[browser]) problems.push(`not checked in ${browser}`);
 for (const width of [390, 768, 1024, 1440, 1920]) if (!report.widths?.includes(width)) problems.push(`not checked at ${width}px`);
 for (const scheme of ['light', 'dark']) if (!report.schemes?.includes(scheme)) problems.push(`not checked in ${scheme}`);
-for (const count of ['pages', 'dialogs', 'images']) if (!(report.counts?.[count] > 0)) problems.push(`no ${count} counted`);
+for (const count of ['pages', 'dialogs', 'images', 'mails', 'sheets']) if (!(report.counts?.[count] > 0)) problems.push(`no ${count} counted`);
+// A part is one browser at one width; browsers and widths counted apart would hide a missing combination.
+const parts = ['chromium', 'firefox', 'webkit'].flatMap((b) => [390, 768, 1024, 1440, 1920].map((w) => `${b}/${w}`)).filter((p) => !report.parts?.includes(p));
+if (parts.length) problems.push(`parts did not run: ${parts.join(', ')}`);
+if (!Array.isArray(report.seedMissed) || report.seedMissed.length) problems.push(`test data is missing, its pages and lists stayed empty: ${report.seedMissed?.join(' | ') ?? 'not reported'}`);
+if (!Array.isArray(report.failed) || report.failed.length) problems.push(`steps of the run could not run: ${report.failed?.slice(0, 10).join(' | ') ?? 'not reported'}`);
 if (!Array.isArray(report.notChecked)) problems.push('notChecked (what was left out) is missing');
 if (!Array.isArray(report.findings)) problems.push('findings are missing');
 const open = (report.findings ?? []).filter((f) => !['false_alarm', 'accepted'].includes(f.status) || !f.reason?.trim());
 if (open.length) problems.push(`${open.length} finding(s) open or dismissed without a reason: ${open.slice(0, 10).map((f) => f.id).join(', ')}`);
 const reviewer = report.reviewer;
-if (!reviewer?.name || !(reviewer.imagesViewed > 0)) problems.push('no reviewer looked at the pictures');
+if (!reviewer?.name || !(reviewer.sheetsViewed > 0)) problems.push('no reviewer looked at the pictures');
+else if (reviewer.sheetsViewed < report.counts?.sheets) problems.push(`the reviewer saw ${reviewer.sheetsViewed} of ${report.counts.sheets} contact sheets`);
 else if (!reviewer.builder || reviewer.name === reviewer.builder) problems.push('the reviewer has to be another one than the builder');
 
 if (problems.length) fail(problems);

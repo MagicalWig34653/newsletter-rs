@@ -2,7 +2,8 @@
 // Run: node e2e/ui-check/rules.test.mjs  (needs Playwright in scripts/node_modules; BROWSER=chromium|firefox|webkit)
 import assert from 'node:assert/strict';
 import * as playwright from '../../scripts/node_modules/playwright/index.mjs';
-import { measure } from './rules.mjs';
+import { draftCardShowsMail, measure } from './rules.mjs';
+import { filmMovement, holdTransitions } from './motion.mjs';
 
 const BASE_CSS = '*{border:0 solid}button{border-width:1px}body{margin:0;font:16px/1.4 sans-serif;background:#eceeef;color:#111}';
 const CASES = [
@@ -53,6 +54,8 @@ const QUIET = [
   ['covered-control', '<div style="height:40px;overflow:auto"><div style="height:60px"></div><button>weiter unten</button></div><div style="height:60px;margin-top:0">danach</div>'],
   ['uneven-tile-inset', '<div style="background:#ddd;width:600px;height:48px;display:flex;justify-content:flex-end;align-items:center"><button style="background:#fff;width:32px;height:32px"><svg width="16" height="16"></svg></button></div>'],
   ['mid-word-break', '<p style="width:60px;word-break:break-all">[a](bbbbbbbbbbbbbbbbbbbbbbbb)</p>'],
+  // A long link in a mail has to break somewhere.
+  ['mid-word-break', '<p style="width:120px;overflow-wrap:anywhere">https://example.test/setup?token=abcdefghijklmnopqrstuvwxyz</p>'],
 ];
 
 const type = playwright[process.env.BROWSER || 'chromium'];
@@ -69,6 +72,25 @@ for (const [rule, broken, fixed] of CASES) {
 for (const [rule, body] of QUIET) {
   await page.setContent(`<!doctype html><meta charset="utf-8"><style>${BASE_CSS}</style><main>${body}</main>`);
   if ((await page.evaluate(measure)).some((f) => f.rule === rule)) failures.push(`${rule}: false alarm`);
+}
+// A mail that declares dark colours in its head stands on a dark canvas: white text on it is readable.
+await page.emulateMedia({ colorScheme: 'dark' });
+await page.setContent('<!doctype html><meta name="color-scheme" content="light dark"><p style="color:#fff">helle Schrift</p>');
+if ((await page.evaluate(measure)).some((f) => f.rule === 'low-contrast')) failures.push('low-contrast: false alarm on the dark canvas of a mail');
+await page.emulateMedia({ colorScheme: 'light' });
+// The card of a draft shows its mail in a sandboxed frame: the program cannot read it, the browser driver can.
+for (const [mail, expected] of [['Tannenzweig', true], ['', false]]) {
+  await page.setContent(`<main><div><input type="checkbox"><h3>Einladung</h3><iframe sandbox="" loading="lazy" srcdoc="<p>${mail}</p>"></iframe></div></main>`);
+  const shows = await draftCardShowsMail(page, 'Tannenzweig', 'Einladung');
+  if (shows !== expected) failures.push(`preview-missing: ${expected ? 'false alarm' : 'missed'} (${shows})`);
+}
+// A new page sliding in as a transition picture is painted above everything, also above a menu that is still open.
+for (const [menu, expected] of [['<div style="position:fixed;top:0;left:0;width:300px;height:600px;background:#fff">Menü</div>', true], ['', false]]) {
+  await page.setContent(`<!doctype html><style>main{view-transition-name:page;height:500px}::view-transition-old(page),::view-transition-old(root){display:none}
+    ::view-transition-new(page){animation:400ms linear both slide}@keyframes slide{from{opacity:.4;transform:translateX(28px)}}</style>${menu}<main><h1>Alt</h1></main>`);
+  await page.evaluate(holdTransitions);
+  const { findings } = await filmMovement(page, () => page.evaluate(() => { document.startViewTransition(() => { document.querySelector('h1').textContent = 'Neu'; }); }), async (i) => `frame ${i}`);
+  if (findings.some((f) => f.rule === 'pages-overlap') !== expected) failures.push(`pages-overlap over a menu: ${expected ? 'missed' : 'false alarm'} (${findings.map((f) => f.what).join('; ')})`);
 }
 await browser.close();
 assert.deepEqual(failures, []);

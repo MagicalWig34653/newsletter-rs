@@ -41,6 +41,22 @@ function inspectFrame() {
       }
     }
   }
+  // The picture of the new page is painted above the whole document, also above a menu or dialog still open there.
+  for (const name of names) {
+    if (name === 'root' || !shown(`::view-transition-new(${name})`)) continue;
+    const page = [...document.querySelectorAll('*')].find((e) => getComputedStyle(e).viewTransitionName === name);
+    if (!page) continue;
+    const p = page.getBoundingClientRect();
+    const above = [...document.querySelectorAll('body *')].find((e) => {
+      const s = getComputedStyle(e);
+      if (s.position !== 'fixed' || s.visibility === 'hidden' || Number(s.opacity) <= 0.08 || e.contains(page) || page.contains(e)) return false;
+      if (s.viewTransitionName && s.viewTransitionName !== 'none') return false;
+      const r = e.getBoundingClientRect();
+      return Math.min(r.right, p.right, innerWidth) - Math.max(r.left, p.left, 0) > 40
+        && Math.min(r.bottom, p.bottom, innerHeight) - Math.max(r.top, p.top, 0) > 40;
+    });
+    if (above) found.push({ rule: 'pages-overlap', what: `the new picture of "${name}" is drawn above an open menu or dialog` });
+  }
   for (const a of document.getAnimations()) {
     const pseudo = a.effect?.pseudoElement ?? '';
     const frames = a.effect?.getKeyframes?.() ?? [];

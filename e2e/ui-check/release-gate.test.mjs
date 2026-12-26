@@ -22,9 +22,10 @@ function repository() {
 
 const complete = (source) => ({
   source, browsers: { chromium: '1', firefox: '1', webkit: '1' }, widths: [390, 768, 1024, 1440, 1920], schemes: ['light', 'dark'],
-  counts: { pages: 26, dialogs: 12, images: 900 }, notChecked: ['account: passkey needs a device'],
+  counts: { pages: 26, dialogs: 12, images: 900, mails: 4, sheets: 300 }, notChecked: ['account: passkey needs a device'],
+  parts: ['chromium', 'firefox', 'webkit'].flatMap((b) => [390, 768, 1024, 1440, 1920].map((w) => `${b}/${w}`)), seedMissed: [], failed: [],
   findings: [{ id: 'F001', status: 'false_alarm', reason: 'the tick sits on a green ring' }],
-  reviewer: { name: 'review agent', builder: 'build agent', imagesViewed: 120 },
+  reviewer: { name: 'review agent', builder: 'build agent', sheetsViewed: 300 },
 });
 
 function run(report, change = () => {}) {
@@ -62,6 +63,11 @@ test('a missing colour scheme is refused', () => refused(run((s) => ({ ...comple
 test('open findings are refused', () => refused(run((s) => ({ ...complete(s), findings: [{ id: 'F001', status: 'open' }] })), /F001/));
 test('a dismissed finding needs a reason', () => refused(run((s) => ({ ...complete(s), findings: [{ id: 'F001', status: 'accepted', reason: ' ' }] })), /F001/));
 test('nobody looked at the pictures', () => refused(run((s) => ({ ...complete(s), reviewer: null })), /reviewer/));
-test('the builder cannot review', () => refused(run((s) => ({ ...complete(s), reviewer: { name: 'a', builder: 'a', imagesViewed: 9 } })), /another/));
+test('the builder cannot review', () => refused(run((s) => ({ ...complete(s), reviewer: { name: 'a', builder: 'a', sheetsViewed: 300 } })), /another/));
 test('the list of unchecked things is required', () => refused(run((s) => ({ ...complete(s), notChecked: undefined })), /notChecked/));
 test('an empty run is refused', () => refused(run((s) => ({ ...complete(s), counts: { pages: 0, dialogs: 0, images: 0 } })), /pages/));
+test('missing test data is refused', () => refused(run((s) => ({ ...complete(s), seedMissed: ['mail servers: 422'] })), /test data/));
+test('a part that did not run is refused', () => refused(run((s) => ({ ...complete(s), parts: complete(s).parts.filter((p) => p !== 'firefox/390') })), /firefox\/390/));
+test('a run without any mail is refused', () => refused(run((s) => ({ ...complete(s), counts: { ...complete(s).counts, mails: 0 } })), /mails/));
+test('a step that could not run is refused', () => refused(run((s) => ({ ...complete(s), failed: ['webkit 390px flow "drafts-selected": Timeout'] })), /could not run/));
+test('every contact sheet has to be looked at', () => refused(run((s) => ({ ...complete(s), reviewer: { name: 'r', builder: 'b', sheetsViewed: 1 } })), /1 of 300/));

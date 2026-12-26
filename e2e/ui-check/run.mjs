@@ -2,14 +2,15 @@
 // Started by scripts/ui-check.sh, which provides the program, MariaDB and Mailpit. Environment: BASE, MAILPIT_API,
 // SMTP_HOST, SMTP_PORT, ADMIN_LINK, OUT; BROWSERS, WIDTHS, SCHEMES (comma lists); ONLY (page names, for debugging).
 // Writes OUT/findings-<browser>-<widths>.json and one picture per state. It never fails on a finding: report.mjs
-// sums up and scripts/release-gate.mjs refuses a release with open findings.
+// sums up and scripts/release-gate.mjs refuses a release with open findings. With STRICT=1 it does fail when test data
+// is missing or a whole step could not run, after writing the result.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import * as playwright from '../../scripts/node_modules/playwright/index.mjs';
-import { passkeyEinrichten, postfach } from '../../scripts/browser-hilfen.mjs';
-import { measure } from './rules.mjs';
+import { link, passkeyEinrichten, postfach } from '../../scripts/browser-hilfen.mjs';
+import { draftCardShowsMail, measure } from './rules.mjs';
 import { filmMovement, holdTransitions, longestFrame } from './motion.mjs';
-import { ADMIN, MARKER, seed } from './seed.mjs';
+import { LOW_RIGHTS, MARKER, seed } from './seed.mjs';
 
 const env = (name, fallback) => process.env[name] || fallback;
 const { BASE, MAILPIT_API, SMTP_HOST, SMTP_PORT, ADMIN_LINK, OUT, ONLY } = process.env;
@@ -29,9 +30,25 @@ await setupPage.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await setupPage.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 const data = await seed({ context: setupContext, base: BASE, mailApi: MAILPIT_API, smtpHost: SMTP_HOST, smtpPort: Number(SMTP_PORT) });
 console.log(`seeded: ${data.done.length} steps, ${data.missed.length} missed ${data.missed.join(' | ')}`);
-const storageState = await setupContext.storageState();
 // WebKit does not send a "Secure" cookie over http://localhost.
-for (const cookie of storageState.cookies) cookie.secure = false;
+const session = async (context) => {
+  const state = await context.storageState();
+  for (const cookie of state.cookies) cookie.secure = false;
+  return state;
+};
+const storageState = await session(setupContext);
+// A second person who may only read the recipients: what they see is checked too.
+let lowState = null;
+try {
+  const context = await setup.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+  const page = await context.newPage();
+  await passkeyEinrichten(page, link(await postfach(MAILPIT_API).mail(LOW_RIGHTS, 'Zugang'), '/admin/setup'));
+  await page.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+  await page.locator('h1').first().waitFor();
+  lowState = await session(context);
+} catch (e) {
+  data.missed.push(`sign-in of the person with few rights: ${String(e.message).split('\n')[0]}`);
+}
 await setup.close();
 
 const { ids } = data;
@@ -47,7 +64,18 @@ const PAGES = [
 
 const findings = new Map();
 const counts = { pages: new Set(), dialogs: new Set(), states: 0, clicks: 0, images: 0, movements: 0, frames: 0, mails: 0 };
-const notChecked = new Set(data.missed.map((m) => `seed step failed, its states are missing: ${m}`));
+const notChecked = new Set([
+  'dialogs and menus: their buttons are pressed one level deep; what a dialog inside a dialog offers is only photographed',
+  'movements: page changes, opening a draft, menu and dialog are filmed; hover, toasts, folding sections and dropdowns are not',
+  'slow network and server errors: only while a page loads, not after pressing a button',
+  'few rights: one role (read recipients), loaded pages only',
+  'mails: only the ones this run sends, shown in the browser engine, not in a mail program; the real Safari app',
+]);
+const failed = new Set();
+const parts = [];
+// Deleting and the like empties the test data, so these buttons are pressed last.
+const destructive = [];
+const DESTRUCTIVE = /lösch|entfern|archivier|sperr|zurücksetzen|zurückziehen|widerruf|trennen|verwerfen|abbestell|versand abbrechen/i;
 function add(finding, where) {
   const key = [finding.rule, where.page, finding.what.replace(/\d+/g, '#'), finding.el ?? '', finding.rule === 'low-contrast' ? '' : (finding.text ?? '').replace(/\d+/g, '#')].join('|');
   const known = findings.get(key);
@@ -82,10 +110,12 @@ async function record(page, where, { full = false } = {}) {
 
 /** Everything that can be clicked, one per kind (the rows of a list count once). Marks them with data-ui-check. */
 function candidates() {
-  const dialog = document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]');
+  const dialog = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open], [role="menu"], [role="listbox"]')]
+    .filter((d) => d.getBoundingClientRect().height > 1).at(-1);
+  for (const el of document.querySelectorAll('[data-ui-check]')) el.removeAttribute('data-ui-check');
   const list = [];
   const seen = new Set();
-  const sel = 'button, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], input[type="checkbox"], input[type="radio"], summary, a[href], [aria-haspopup]';
+  const sel = 'button, [role="button"], [role="menuitem"], [role="option"], [role="tab"], [role="switch"], [role="checkbox"], input[type="checkbox"], input[type="radio"], summary, a[href], [aria-haspopup]';
   for (const el of (dialog ?? document.body).querySelectorAll(sel)) {
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2 || getComputedStyle(el).visibility === 'hidden') continue;
@@ -120,6 +150,39 @@ async function openPage(page, path) {
   await settle(page);
 }
 
+/** Opens `path` and clicks the button `outer` there (found by its key, which survives a reload). */
+async function openDialog(page, path, outer) {
+  await openPage(page, path);
+  await clickByKey(page, outer.key);
+}
+
+async function clickByKey(page, key) {
+  const at = (await page.evaluate(candidates)).findIndex((c) => c.key === key);
+  if (at < 0) return false;
+  await page.locator(`[data-ui-check="${at}"]`).first().click({ timeout: 2500 });
+  await page.waitForTimeout(350);
+  await settle(page);
+  return true;
+}
+
+async function pressInDialog(page, { where, path, outer, inner }) {
+  const state = `dialog ${outer.label.slice(0, 20)} then ${inner.label}`;
+  try {
+    await openDialog(page, path, outer);
+    const before = await page.evaluate(snapshot);
+    if (!(await clickByKey(page, inner.key))) return;
+    counts.clicks++;
+    const after = await page.evaluate(snapshot);
+    if (after.url === before.url && after.dialog === before.dialog && after.text === before.text) {
+      // Nothing on the page changed, the dialog itself may have (a message, a next step).
+      if (!after.dialog) return;
+    }
+    await record(page, { ...where, state });
+  } catch (e) {
+    notChecked.add(`${where.browser} ${where.width}px ${where.page}: "${inner.label}" in "${outer.label}" could not be clicked (${String(e.message).split('\n')[0].slice(0, 100)})`);
+  }
+}
+
 async function clickThrough(page, where, path) {
   await openPage(page, path);
   const list = await page.evaluate(candidates);
@@ -146,6 +209,15 @@ async function clickThrough(page, where, path) {
       await record(page, { ...where, state });
       if (after.dialog && after.dialog !== before.dialog) {
         counts.dialogs.add(`${where.page}: ${after.dialog}`);
+        for (const inner of await page.evaluate(candidates)) {
+          if (inner.external) { notChecked.add(`${where.page}: "${inner.label}" leaves the program (link or download)`); continue; }
+          if (SKIP.test(inner.label)) { notChecked.add(`${where.page}: "${inner.label}" (would end the session or needs a device or file)`); continue; }
+          const press = { where, path, outer: item, inner };
+          if (DESTRUCTIVE.test(inner.label)) destructive.push(press);
+          else await pressInDialog(page, press);
+        }
+        // The presses above reloaded the page: open the dialog again before closing it with the keyboard.
+        await openDialog(page, path, item);
         await page.keyboard.press('Escape');
         await settle(page);
         if ((await page.evaluate(snapshot)).dialog === after.dialog) add({ rule: 'dialog-stays-open', what: `Escape does not close "${after.dialog}"`, text: item.label }, { ...where, state, scheme: SCHEMES[0], image: `${where.browser}/${where.width}/${where.page}--${slug(state)}--${SCHEMES[0]}.jpg` });
@@ -181,7 +253,7 @@ const menuLink = (page, name) => page.getByRole('navigation', { name: 'Hauptnavi
 /** The flows a blind click does not reach. Each runs on its own and is reported when it cannot run. */
 async function flows(page, where) {
   const flow = async (name, run) => {
-    try { await run({ ...where, page: name, state: 'flow' }); counts.pages.add(name); } catch (e) { notChecked.add(`${where.browser} ${where.width}px flow "${name}": ${String(e.message).split('\n')[0].slice(0, 120)}`); }
+    try { await run({ ...where, page: name, state: 'flow' }); counts.pages.add(name); } catch (e) { failed.add(`${where.browser} ${where.width}px flow "${name}": ${String(e.message).split('\n')[0].slice(0, 120)}`); }
   };
   await flow('navigation-menu', async (at) => {
     await openPage(page, '');
@@ -221,15 +293,7 @@ async function flows(page, where) {
   await flow('draft-previews', async (at) => {
     await openPage(page, 'drafts');
     // The card of the draft made from HTML has to show that mail, not only its subject.
-    const shows = await page.evaluate(([marker, subject]) => {
-      const main = document.querySelector('main');
-      const title = [...main.querySelectorAll('*')].find((e) => !e.children.length && e.textContent.includes(subject));
-      let card = title;
-      while (card?.parentElement && card.parentElement !== main && !card.querySelector('input, [role="checkbox"]')) card = card.parentElement;
-      if (!card) return null;
-      const framed = [...card.querySelectorAll('iframe')].some((f) => `${f.srcdoc} ${f.contentDocument?.body?.textContent ?? ''}`.includes(marker));
-      return framed || card.textContent.includes(marker) || !!card.querySelector('img[src*="preview"]');
-    }, [MARKER, 'Einladung zur Weihnachtsfeier']);
+    const shows = await draftCardShowsMail(page, MARKER, 'Einladung zur Weihnachtsfeier');
     assert.notEqual(shows, null, 'the draft card was not found');
     await record(page, at);
     if (!shows) add({ rule: 'preview-missing', what: 'the draft card shows no picture of its mail, although the mail has content', text: 'Einladung zur Weihnachtsfeier' }, { ...at, scheme: SCHEMES[0], image: `${at.browser}/${at.width}/draft-previews--flow--${SCHEMES[0]}.jpg` });
@@ -290,35 +354,91 @@ async function flows(page, where) {
   });
 }
 
-/** Films the movements between pages; needs the menu, so phones open it first. */
+/** Films the movements between pages and of the menu and a dialog, in every colour scheme. */
 async function movements(page, where) {
-  const film = async (name, start, act) => {
-    try {
-      await openPage(page, start);
-      let shot = 0;
-      const result = await filmMovement(page, () => act(page), async (i) => {
-        const file = `${where.browser}/${where.width}/movement-${name}--${String(i).padStart(2, '0')}.jpg`;
-        await page.screenshot({ path: `${OUT}/${file}`, type: 'jpeg', quality: 70 });
-        shot++;
-        return file;
-      });
-      counts.movements++;
-      counts.frames += shot;
-      counts.images += shot;
-      for (const f of result.findings) add(f, { ...where, page: `movement-${name}`, state: 'moving', scheme: SCHEMES[0] });
-      await openPage(page, start);
-      const gap = await longestFrame(page, () => act(page));
-      if (gap > 100) add({ rule: 'stutter', what: 'the movement stands still for more than 100 ms', text: `${gap} ms` }, { ...where, page: `movement-${name}`, state: 'moving', scheme: SCHEMES[0], image: result.frames[0] });
-    } catch (e) {
-      notChecked.add(`${where.browser} ${where.width}px movement "${name}": ${String(e.message).split('\n')[0].slice(0, 120)}`);
+  const film = async (name, start, act, prepare = async () => {}) => {
+    for (const scheme of SCHEMES) {
+      try {
+        await page.emulateMedia({ colorScheme: scheme });
+        await openPage(page, start);
+        await prepare(page);
+        let shot = 0;
+        const result = await filmMovement(page, () => act(page), async (i) => {
+          const file = `${where.browser}/${where.width}/movement-${name}-${scheme}--${String(i).padStart(2, '0')}.jpg`;
+          await page.screenshot({ path: `${OUT}/${file}`, type: 'jpeg', quality: 70 });
+          shot++;
+          return file;
+        });
+        counts.movements++;
+        counts.frames += shot;
+        counts.images += shot;
+        for (const f of result.findings) add(f, { ...where, page: `movement-${name}`, state: 'moving', scheme });
+        if (scheme !== SCHEMES[0]) continue;
+        await openPage(page, start);
+        await prepare(page);
+        const gap = await longestFrame(page, () => act(page));
+        if (gap > 100) add({ rule: 'stutter', what: 'the movement stands still for more than 100 ms', text: `${gap} ms` }, { ...where, page: `movement-${name}`, state: 'moving', scheme, image: result.frames[0] });
+      } catch (e) {
+        failed.add(`${where.browser} ${where.width}px movement "${name}" ${scheme}: ${String(e.message).split('\n')[0].slice(0, 120)}`);
+      }
     }
+    await page.emulateMedia({ colorScheme: SCHEMES[0] });
   };
   const go = (label) => async (p) => { await openMenu(p); await menuLink(p, label).click({ timeout: 4000 }); };
+  const edit = (p) => p.getByRole('button', { name: / bearbeiten$/ }).first().click({ timeout: 4000 });
   await film('overview-to-drafts', '', go('Entwürfe'));
   await film('drafts-to-overview', 'drafts', go('Übersicht'));
   await film('recipients-to-settings', 'recipients', go('Einstellungen'));
   await film('open-draft', 'drafts', (p) => p.getByRole('link', { name: /Weihnachtsfeier/ }).first().click({ timeout: 4000 }));
-  await film('open-dialog', 'newsletter', (p) => p.getByRole('button', { name: / bearbeiten$/ }).first().click({ timeout: 4000 }));
+  await film('open-dialog', 'newsletter', edit);
+  await film('close-dialog', 'newsletter', (p) => p.keyboard.press('Escape'), async (p) => { await edit(p); await settle(p); });
+  if (where.width < 1024) {
+    await film('open-menu', '', (p) => p.getByRole('button', { name: 'Navigation öffnen' }).click({ timeout: 4000 }));
+    await film('close-menu', '', (p) => p.keyboard.press('Escape'), openMenu);
+  }
+}
+
+/** What a person must never read: status numbers, raw data, names from inside the program. */
+function rawError() {
+  const text = document.body.innerText;
+  return text.match(/\b(500|502|503)\b|Internal Server|\{"|\[object |TypeError|Failed to fetch|undefined|NaN\b/)?.[0] ?? '';
+}
+
+/** Every page while the server is slow, while it fails, and as a person with few rights sees it. */
+async function hardTimes(page, where, context) {
+  const check = async (page, name, state) => {
+    const at = { ...where, page: name, state };
+    await record(page, at);
+    const image = `${where.browser}/${where.width}/${name}--${slug(state)}--${SCHEMES[0]}.jpg`;
+    const raw = await page.evaluate(rawError);
+    if (raw) add({ rule: 'raw-error', what: `the page shows "${raw}"`, text: state }, { ...at, scheme: SCHEMES[0], image });
+    if (await page.getByTestId('platzhalter').first().isVisible().catch(() => false)) add({ rule: 'stuck-loading', what: 'the page stays in its loading state', text: state }, { ...at, scheme: SCHEMES[0], image });
+  };
+  const each = async (p, state, visit) => {
+    for (const [name, path] of PAGES) {
+      try { await visit(p, path); await check(p, name, state); } catch (e) { failed.add(`${where.browser} ${where.width}px ${state} "${name}": ${String(e.message).split('\n')[0].slice(0, 120)}`); }
+    }
+  };
+  const api = '**/admin/api/**';
+  const later = async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue().catch(() => {}); };
+  await page.route(api, later);
+  await each(page, 'slow network', async (p, path) => {
+    await p.goto(`${BASE}/admin/${path}`);
+    await p.waitForTimeout(600);
+    await record(p, { ...where, page: PAGES.find((x) => x[1] === path)[0], state: 'still loading' });
+    await p.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
+    await p.locator('[data-testid="platzhalter"]').first().waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
+  });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.route(api, (route) => (new URL(route.request().url()).pathname.endsWith('/session')
+    ? route.continue() : route.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"stoerung"}' })));
+  await each(page, 'server error', async (p, path) => { await openPage(p, path); await p.waitForTimeout(1500); });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  if (!lowState) return;
+  const low = await context(lowState);
+  const other = await low.newPage();
+  await each(other, 'few rights', openPage);
+  await low.close();
 }
 
 /** A rule, border or thin bar between the logo or sender name and the first heading of a mail. */
@@ -335,53 +455,67 @@ function lineUnderHeader() {
     return e.tagName === 'HR' || parseFloat(s.borderBottomWidth) >= 2 || parseFloat(s.borderTopWidth) >= 2 || bar;
   });
 }
-const lineFound = (at, image) => add({ rule: 'line-under-header', what: 'a line is drawn between the header of the mail and its text', text: 'Bestätigungs-Mail' },
+const lineFound = (at, image) => add({ rule: 'line-under-header', what: 'a line is drawn between the header of the mail and its text', text: image },
   { ...at, state: 'mail', scheme: SCHEMES[0], image: `${at.browser}/${at.width}/${image}--${SCHEMES[0]}.jpg` });
 
-/** The mails readers get, as a mail program shows them. */
-async function readerMails(page, where) {
-  const { mail } = postfach(MAILPIT_API);
+/** Every kind of mail this run sent (one per subject), as a mail program shows it. */
+async function mails(page, where) {
   try {
-    await mail('person01.beispiel@example.test', 'Bitte bestätigen');
-    const found = await (await fetch(`${MAILPIT_API}/api/v1/search?query=${encodeURIComponent('subject:"bestätigen"')}`)).json();
-    const message = await (await fetch(`${MAILPIT_API}/api/v1/message/${found.messages[0].ID}`)).json();
-    // Embedded pictures (the logo) travel as attachments; a mail program shows them in place.
-    let html = message.HTML;
-    for (const part of message.Inline ?? []) {
-      const bytes = await (await fetch(`${MAILPIT_API}/api/v1/message/${message.ID}/part/${part.PartID}`)).arrayBuffer();
-      html = html.replaceAll(`cid:${part.ContentID}`, `data:${part.ContentType};base64,${Buffer.from(bytes).toString('base64')}`);
+    const list = await (await fetch(`${MAILPIT_API}/api/v1/messages?limit=500`)).json();
+    const kinds = new Map(list.messages.map((m) => [m.Subject.replace(/\d+/g, '#'), m]));
+    assert.ok(kinds.size, 'no mail was sent');
+    for (const { ID, Subject } of kinds.values()) {
+      const message = await (await fetch(`${MAILPIT_API}/api/v1/message/${ID}`)).json();
+      // Embedded pictures (the logo) travel as attachments; a mail program shows them in place.
+      let html = message.HTML || `<pre style="white-space:pre-wrap;overflow-wrap:anywhere">${message.Text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`;
+      for (const part of message.Inline ?? []) {
+        const bytes = await (await fetch(`${MAILPIT_API}/api/v1/message/${ID}/part/${part.PartID}`)).arrayBuffer();
+        html = html.replaceAll(`cid:${part.ContentID}`, `data:${part.ContentType};base64,${Buffer.from(bytes).toString('base64')}`);
+      }
+      // Each mail in its own tab: Chromium keeps the colour scheme of the document before.
+      const view = await page.context().newPage();
+      await view.setContent(html);
+      const state = slug(Subject.replace(/\d+/g, ''));
+      await record(view, { ...where, page: 'mail', state }, { full: true });
+      counts.mails++;
+      if (await view.evaluate(lineUnderHeader)) lineFound({ ...where, page: 'mail' }, `mail--${state}`);
+      await view.close();
     }
-    await page.setContent(html);
-    await record(page, { ...where, page: 'confirmation-mail', state: 'mail' }, { full: true });
-    counts.mails++;
-    if (await page.evaluate(lineUnderHeader)) lineFound({ ...where, page: 'confirmation-mail' }, 'confirmation-mail--mail');
   } catch (e) {
-    notChecked.add(`${where.browser} ${where.width}px confirmation mail: ${String(e.message).split('\n')[0].slice(0, 120)}`);
+    failed.add(`${where.browser} ${where.width}px mails: ${String(e.message).split('\n')[0].slice(0, 120)}`);
   }
 }
 
 const versions = {};
+const open = async (browser, width, state) => {
+  const context = await browser.newContext({
+    locale: 'de-DE', timezoneId: 'Europe/Berlin', storageState: state, viewport: { width, height: HEIGHT[width] ?? 900 },
+    ...(width < 1024 ? { hasTouch: true } : {}),
+  });
+  await context.addInitScript(holdTransitions);
+  // The click-through also presses "Dunkel"; the next page load is back to the emulated scheme.
+  await context.addInitScript(() => localStorage.removeItem('nl-darstellung'));
+  return context;
+};
+let current = 'start';
+const newPage = async (context, browserName, width) => {
+  const page = await context.newPage();
+  // Leaving an unsaved draft asks first; the click-through always leaves.
+  page.on('dialog', (d) => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}));
+  page.on('popup', (p) => p.close().catch(() => {}));
+  // WebKit reports requests it dropped on leaving a page as errors; those are not the program's.
+  page.on('pageerror', (e) => /access control checks|AbortError|Load failed|NetworkError/i.test(String(e.message))
+    || add({ rule: 'script-error', what: String(e.message).slice(0, 160), text: '' }, { browser: browserName, width, page: current, state: 'load', scheme: SCHEMES[0], image: '' }));
+  page.on('crash', () => notChecked.add(`${browserName} ${width}px: the browser page crashed on "${current}", it went on in a fresh one`));
+  return page;
+};
 for (const browserName of BROWSERS) {
   const browser = await playwright[browserName].launch();
   versions[browserName] = browser.version();
   for (const width of WIDTHS) {
-    const context = await browser.newContext({
-      locale: 'de-DE', timezoneId: 'Europe/Berlin', storageState, viewport: { width, height: HEIGHT[width] ?? 900 },
-      ...(width < 1024 ? { hasTouch: true } : {}),
-    });
-    await context.addInitScript(holdTransitions);
+    const context = await open(browser, width, storageState);
     let page;
-    let current = 'start';
-    const fresh = async () => {
-      page = await context.newPage();
-      // Leaving an unsaved draft asks first; the click-through always leaves.
-      page.on('dialog', (d) => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}));
-      page.on('popup', (p) => p.close().catch(() => {}));
-      // WebKit reports requests it dropped on leaving a page as errors; those are not the program's.
-      page.on('pageerror', (e) => /access control checks|AbortError|Load failed|NetworkError/i.test(String(e.message))
-        || add({ rule: 'script-error', what: String(e.message).slice(0, 160), text: '' }, { browser: browserName, width, page: current, state: 'load', scheme: SCHEMES[0], image: '' }));
-      page.on('crash', () => notChecked.add(`${browserName} ${width}px: the browser page crashed on "${current}", it went on in a fresh one`));
-    };
+    const fresh = async () => { page = await newPage(context, browserName, width); };
     await fresh();
     mkdirSync(`${OUT}/${browserName}/${width}`, { recursive: true });
     const at = { browser: browserName, width };
@@ -396,24 +530,35 @@ for (const browserName of BROWSERS) {
         await record(page, { ...at, page: name, state: 'loaded' }, { full: true });
         await clickThrough(page, { ...at, page: name }, path);
       } catch (e) {
-        notChecked.add(`${browserName} ${width}px page "${name}": ${String(e.message).split('\n')[0].slice(0, 120)}`);
+        failed.add(`${browserName} ${width}px page "${name}": ${String(e.message).split('\n')[0].slice(0, 120)}`);
       }
     }
-    for (const [name, run] of [['flows', flows], ['movements', movements], ['mails', readerMails]]) {
+    const rest = [['flows', flows], ['movements', movements], ['mails', mails], ['hard times', (p, w) => hardTimes(p, w, (state) => open(browser, width, state))]];
+    for (const [name, run] of rest) {
       current = name;
       await page.close().catch(() => {});
       await fresh();
       await run(page, at);
     }
     await context.close();
+    parts.push(`${browserName}/${width}`);
     console.log(`${browserName} ${width}px done in ${Math.round((Date.now() - started) / 1000)}s: ${findings.size} findings, ${counts.images} pictures so far`);
   }
   await browser.close();
 }
+current = 'destructive';
+for (const press of destructive) {
+  const browser = await playwright[press.where.browser].launch();
+  const context = await open(browser, press.where.width, storageState);
+  await pressInDialog(await newPage(context, press.where.browser, press.where.width), press);
+  await browser.close();
+}
 
 writeFileSync(`${OUT}/findings-${BROWSERS.join('-')}-${WIDTHS.join('-')}.json`, JSON.stringify({
-  browsers: versions, widths: WIDTHS, schemes: SCHEMES,
+  browsers: versions, widths: WIDTHS, schemes: SCHEMES, parts,
   counts: { ...counts, pages: [...counts.pages], dialogs: [...counts.dialogs] },
-  notChecked: [...notChecked], findings: [...findings.values()],
+  seedMissed: data.missed, failed: [...failed], notChecked: [...notChecked], findings: [...findings.values()],
 }, null, 1));
-console.log(`written: ${findings.size} findings, ${counts.images} pictures, ${notChecked.size} not checked`);
+console.log(`written: ${findings.size} findings, ${counts.images} pictures, ${notChecked.size} not checked, ${data.missed.length} seed steps missed, ${failed.size} steps failed`);
+for (const line of [...data.missed, ...failed]) console.log(`  ${line}`);
+if (process.env.STRICT && (data.missed.length || failed.size)) process.exit(1);
