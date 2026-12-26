@@ -85,6 +85,8 @@ for (const modus of ['hell', 'dunkel']) {
     await p.getByRole('link', { name: 'Alle Personen' }).click();
     const card = p.getByRole('listitem').filter({ hasText: 'paul@example.test' });
     await card.getByText('entfernt', { exact: true }).waitFor();
+    // The page fades in while it slides: measure once it stands.
+    await p.locator('#inhalt').evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
     assert.equal(await card.getByText('noch nicht eingerichtet').count(), 0, 'no open invitation for a removed person');
     // Text on the card of a removed person stays readable (WCAG 1.4.3), including any fading of the card.
     const contrast = (locator) =>

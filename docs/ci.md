@@ -28,6 +28,7 @@ A new area is added to `AREAS` only if it needs no full run, together with its t
 - Nightly: `nightly.yml` starts a full run if the head of `main` has none yet.
 - `latest` (what servers on the rolling channel pull) moves only to a commit of `main` with a green
   `test-scope (full)`; after a small change it follows with the nightly run.
+- A full run takes about 20 to 30 minutes, mostly depending on how long GitHub runners queue (PR 402: 27.5 min).
 - A release tag builds only if its commit has that run (otherwise: `gh workflow run ci.yml --ref main` first).
 
 ## Release

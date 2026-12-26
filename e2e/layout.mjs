@@ -684,7 +684,7 @@ if (!LAYOUT_REPORT_ONLY) {
   // current area, most important figure. Every other icon and entry is grey.
   const accent = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--akzent').trim());
   assert.ok(accent, 'the accent colour of the settings is still delivered');
-  assert.equal(await colour(p.locator('main').getByRole('link', { name: 'Neuer Entwurf' }), 'backgroundColor'), 'rgb(244, 130, 47)', 'main button');
+  assert.equal(await colour(p.locator('main').getByRole('link', { name: 'Neuer Entwurf' }), 'backgroundColor'), 'rgb(207, 68, 0)', 'main button');
   assert.equal(await colour(side.locator('[aria-current="page"] svg'), 'color'), 'rgb(160, 63, 0)', 'icon of the current area');
   assert.equal(await colour(side.getByRole('link', { name: 'Tags' }).locator('svg'), 'color'), 'rgb(86, 100, 104)', 'other icons');
   // Phone: the four main areas at the bottom; tablet: the same four in the top bar.
@@ -701,7 +701,7 @@ if (!LAYOUT_REPORT_ONLY) {
 
 // ---------------------------------------------------------------- One main button, writing first, true preview (card 43D0909A)
 {
-  const ORANGE = 'rgb(244, 130, 47)';
+  const ORANGE = 'rgb(207, 68, 0)';
   const background = (locator) => locator.evaluate((e) => getComputedStyle(e).backgroundColor);
   await p.setViewportSize(SIZES[0]);
   await setScreenshotColorScheme(p, 'light');

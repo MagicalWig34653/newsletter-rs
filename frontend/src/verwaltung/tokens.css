@@ -16,10 +16,14 @@
   /* Switched on or ticked: grey, not orange. */
   --on: #46585d;
   --danger: #ad0f3f;
+  /* A badge that must not be missed: solid red with white text. */
+  --alert: #a30f22;
+  /* Green only as a small mark (the tick of a passed step), never as a surface: orange leads. */
+  --ok-mark: #17834a;
   --unconfirmed: #e0b400;
   /* The main button and its label. The defaults stay readable where an own colour has taken their place. */
-  --action-default: #f4822f;
-  --action-default-ink: #241003;
+  --action-default: #cf4400;
+  --action-default-ink: #ffffff;
   --action: var(--action-default);
   --action-ink: var(--action-default-ink);
   /* Icon of the current area; key figure; its small print. */
@@ -51,7 +55,8 @@
   --wash: #ffffff10;
   --on: #8fa3a8;
   --danger: #ff93ab;
-  --action-default: #ff9a4f;
+  --alert: #d4213a;
+  --ok-mark: #33b06c;
   --area: #ffb07a;
   --key: #ff9a4f;
   --key-small: #ff9a4f;
@@ -63,4 +68,13 @@
   --glint-1: #ffffff0a;
   --glint-2: #ffffff08;
   --card-shadow: 0 0 #0000;
+}
+
+/* Screens with the wider colour range: the same colours, a little fuller. */
+@media (color-gamut: p3) {
+  :root {
+    --action-default: color(display-p3 0.8 0.27 0);
+    --alert: color(display-p3 0.64 0.03 0.12);
+    --ok-mark: color(display-p3 0.11 0.51 0.28);
+  }
 }

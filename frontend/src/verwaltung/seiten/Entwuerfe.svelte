@@ -108,7 +108,7 @@
         {#each liste as v (v.id)}
           <SelectableCard tile column={editable.length > 0} selectable={!!v.editable} checked={selection.has(v.id)} label={`Entwurf „${v.betreff}“ auswählen`} onchange={(on) => toggle(v.id, on)}>
             <a class="flex min-w-0 flex-1 flex-col gap-2 rounded-xl" href={href(`/drafts/${v.id}`)}>
-              <Envelope live unposted indent={!!v.editable} subject={v.betreff} {sender} />
+              <Envelope live unposted indent={!!v.editable} subject={v.betreff} {sender} preview={`/admin/api/campaigns/${v.id}/preview`} />
               <span class="flex items-center justify-between gap-2 px-2 pb-1 text-sm text-muted-foreground">
                 <span>Angelegt {datum(v.angelegt)}</span>
                 <span class="inline-flex h-6 shrink-0 items-center rounded-sm border bg-muted px-2 text-xs font-medium whitespace-nowrap">Entwurf</span>

@@ -177,11 +177,7 @@ pub(super) async fn preview(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> 
     };
     let html = match t.body_html.as_deref() {
         Some(html) => crate::versand::vorschau_html(html),
-        None => format!(
-            "<!doctype html><meta charset=\"utf-8\"><body style=\"font-family:sans-serif;white-space:pre-wrap;\
-             padding:16px\">{}</body>",
-            crate::util::html_escape(&t.body_text)
-        ),
+        None => super::text_document(&t.body_text),
     };
     let mut r = Html(html).into_response();
     let k = r.headers_mut();

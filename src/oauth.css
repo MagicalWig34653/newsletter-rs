@@ -12,8 +12,8 @@
   --rand: #1b282b1a;
   --text: #1b282b;
   --leise: #566468;
-  --haupt: #f4822f;
-  --haupt-text: #241003;
+  --haupt: #cf4400;
+  --haupt-text: #ffffff;
   --haupt-hover: #f5914a;
   --zweit-hover: #f2f4f5;
   --fehler: #ad0f3f;
@@ -27,8 +27,8 @@
     --rand: #ffffff1a;
     --text: #e9eff0;
     --leise: #a3b0b3;
-    --haupt: #ff9a4f;
-    --haupt-text: #241003;
+    --haupt: #cf4400;
+    --haupt-text: #ffffff;
     --haupt-hover: #ffa866;
     --zweit-hover: #1d2527;
     --fehler: #ff93ab;
@@ -147,4 +147,10 @@ input:focus-visible { outline: 2px solid var(--fokus); outline-offset: 2px; }
   .code-box { border-color: #59686b; background: #181e20; box-shadow: none; }
   .code-box:empty::before { background: #59686b; }
   .code-box.filled { border-color: var(--fokus); background: color-mix(in oklab, var(--fokus) 14%, #181e20); }
+}
+
+@media (color-gamut: p3) {
+  :root {
+    --haupt: color(display-p3 0.8 0.27 0);
+  }
 }

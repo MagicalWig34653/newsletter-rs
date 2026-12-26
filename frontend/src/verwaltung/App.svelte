@@ -77,7 +77,8 @@
   <NoAccess />
 {:else}
   <Shell {titel}>
-    {#key app.pfad}
+    <!-- The settings keep their page while the category changes; only the right column is swapped. -->
+    {#key teil.startsWith('/settings') ? '/settings' : app.pfad}
       {#if teil === '/account'}
         <Konto />
       {:else if !bereich}

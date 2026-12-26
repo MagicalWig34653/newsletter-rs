@@ -247,6 +247,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(draft_version_restore),
         )
         .route("/admin/api/campaigns/preview", post(versand_vorschau))
+        .route("/admin/api/campaigns/{id}/preview", get(campaign_thumbnail))
         .route("/admin/api/mail-blocks/render", post(mail_editor::render))
         .route("/admin/api/mail-blocks/convert", post(mail_editor::convert))
         .route("/admin/api/ai-assist/status", get(ai_assist::status))
@@ -3665,6 +3666,51 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         "hat_html": url.is_some(),
         "url": url,
     }))
+}
+
+/// The saved mail of a draft as its own document, for the small picture on its envelope. Placeholders stay as
+/// written and there is no footer: it shows what the person wrote or pasted.
+async fn campaign_thumbnail(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.lesen")).await {
+        return r;
+    }
+    let st = a.o.store.fuer(s.mandant);
+    let c = match st.campaign(id).await {
+        Ok(c) => c,
+        Err(e) => return store_fehler("Read send", e),
+    };
+    let html = match c.body_html.as_deref() {
+        Some(html) => match crate::mail_blocks::embedded_as_links(
+            st.pool(),
+            c.mandant_id,
+            &a.o.versand.public_url,
+            html,
+        )
+        .await
+        {
+            Ok(html) => crate::versand::vorschau_html(&html),
+            Err(e) => return store_fehler("Read media", e.into()),
+        },
+        None => text_document(&c.body_text),
+    };
+    let mut r = Html(html).into_response();
+    let k = r.headers_mut();
+    k.insert(
+        header::CONTENT_SECURITY_POLICY,
+        preview_csp(VORSCHAU_CSP, &a.o.public_url),
+    );
+    k.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// A mail without HTML as a small document.
+pub(crate) fn text_document(text: &str) -> String {
+    format!(
+        "<!doctype html><meta charset=\"utf-8\"><body style=\"font-family:sans-serif;white-space:pre-wrap;\
+         padding:16px\">{}</body>",
+        crate::util::html_escape(text)
+    )
 }
 
 /// The mail HTML as its own document for the `iframe`; only for the person who requested it.
