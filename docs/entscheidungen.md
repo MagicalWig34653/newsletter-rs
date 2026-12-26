@@ -4169,3 +4169,9 @@ Secrets:
 - **Ein Zähler:** Höchstens eine Info-Mail je Adresse in 24 Stunden, gemeinsam mit den Tag-Formularen (`notify_log`,
   Art `already`). Abgeschaltet wird nichts gezählt.
 - **Nur wenn alles Gewählte schon abonniert ist:** Kommt etwas Neues dazu, gilt der übliche Weg ohne Info-Mail.
+
+## 2026-12-26 – „Text ändern“ zeigt eine breite Mail auch am Rechner ganz (Karte 106CCA0B)
+
+Entscheidung: Ist eine eingefügte Mail breiter als der Platz im Editor (feste Spalten), wird sie auch in „Rechner“-Breite
+als Ganzes verkleinert statt seitlich geschoben, wie schon am Handy (C67540B4) und im Vergleich beim Umwandeln.
+Grund: Abnahme f-aba5b177: bei 1280 Pixel Fensterbreite endete die Zeile mitten im Wort, ohne sichtbaren Rollbalken.
