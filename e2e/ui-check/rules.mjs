@@ -143,7 +143,7 @@ export function measure() {
       }
     }
 
-    if (el.matches('svg.lucide-check, svg.lucide-circle-check') && el.closest('li, ol, [data-step]')) {
+    if (el.matches('svg.lucide-check, svg.lucide-circle-check') && el.closest('li, ol, [data-step]') && !el.closest('button, [role="checkbox"]')) {
       const [h, sat] = hsl(rgba(s.color));
       if (!(h > 80 && h < 175 && sat > 0.2)) add('passed-step-not-green', el, 'the tick of a passed step is not green', el.closest('li, [data-step]')?.textContent);
     }
