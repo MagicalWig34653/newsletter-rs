@@ -244,7 +244,7 @@
         <button {...props} type="button" class="{link} w-full flex-col !gap-0.5 !px-0" aria-label="Newsletter wechseln: {kunde}" onclick={chooseCustomer}>
           <ChevronsUpDown size={18} class="shrink-0" aria-hidden="true" />
           <!-- Which newsletter is open stays visible in the icon strip. -->
-          {#key kunde}<span class="w-full overflow-hidden text-center text-[11px] leading-tight whitespace-nowrap" use:wholeOrSign={kunde}></span>{/key}
+          {#key kunde}<span class="-mx-2 self-stretch overflow-hidden text-center text-[11px] leading-tight whitespace-nowrap" use:wholeOrSign={kunde}></span>{/key}
         </button>
       {/snippet}
       {@render tip(`Newsletter: ${kunde}`, customer)}
