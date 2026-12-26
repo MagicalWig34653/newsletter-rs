@@ -107,7 +107,8 @@ const snapshot = () => ({
 });
 
 // Signing out or registering a passkey would end the shared session or wait for hardware.
-const SKIP = /abmelden|passkey|überall|diese sitzung|datei wählen|datei auswählen/i;
+// The sidebar switch is remembered by the browser; the flow "sidebar-collapsed" uses it and puts it back.
+const SKIP = /seitenleiste (ein|aus)klappen|abmelden|passkey|überall|diese sitzung|datei wählen|datei auswählen/i;
 
 async function openPage(page, path) {
   await page.goto(`${BASE}/admin/${path}`);
@@ -120,6 +121,7 @@ async function clickThrough(page, where, path) {
   const list = await page.evaluate(candidates);
   for (const [index, item] of list.entries()) {
     if (item.external) { notChecked.add(`${where.page}: "${item.label}" leaves the program (link or download)`); continue; }
+    if (/seitenleiste/i.test(item.label)) continue;
     if (SKIP.test(item.label)) { notChecked.add(`${where.page}: "${item.label}" (would end the session or needs a device or file)`); continue; }
     try {
       await openPage(page, path);
@@ -179,6 +181,13 @@ async function flows(page, where) {
     await openPage(page, '');
     await openMenu(page);
     await record(page, at);
+  });
+  await flow('sidebar-collapsed', async (at) => {
+    await openPage(page, '');
+    await page.getByRole('button', { name: 'Seitenleiste einklappen' }).click({ timeout: 4000 });
+    await settle(page);
+    await record(page, at);
+    await page.getByRole('button', { name: 'Seitenleiste ausklappen' }).click({ timeout: 4000 });
   });
   await flow('drafts-selected', async (at) => {
     await openPage(page, 'drafts');
