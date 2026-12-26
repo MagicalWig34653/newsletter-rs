@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # The operating scripts need Bash 4.4+; macOS ships 3.2, so use the Bash from Homebrew there.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: release-images symbol-images schedule-images signup-address-images page-loading-images ai-assist-images access-images resubscribe-images protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images mail-editor-images convert-images system-mail-images
+.PHONY: ui-check release-gate release-images symbol-images schedule-images signup-address-images page-loading-images ai-assist-images access-images resubscribe-images protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images mail-editor-images convert-images system-mail-images
 
 # Newsletter icon: PNG and ICO files from the SVG sources in frontend/icon/ to frontend/public/icon/ (checked in).
 icons:
@@ -166,6 +166,16 @@ bilder-tags: frontend
 # also a browser test.
 layout-images: frontend
 	E2E_ONLY_LAYOUT=1 LAYOUT_IMAGES=$(CURDIR)/docs/bilder/layout scripts/e2e.sh
+
+# Click-through of every page, dialog and button in Chromium, Firefox and WebKit; report before every release
+# (docs/releases/ui-check/README.md). The full matrix runs in GitHub Actions (workflow "UI check").
+ui-check: frontend
+	OUT=$(CURDIR)/target/ui-check scripts/ui-check.sh
+	node e2e/ui-check/report.mjs target/ui-check-report target/ui-check
+
+# Would a release of this state be accepted? make release-gate TAG=vX.Y.Z
+release-gate:
+	node scripts/release-gate.mjs $(TAG)
 
 # Every page of the administration, laptop and phone, light and dark (release pictures), to target/release-images/.
 release-images: frontend

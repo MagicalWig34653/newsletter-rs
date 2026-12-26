@@ -4213,6 +4213,17 @@ visible scrollbar.
   saw only the code and did not find the way.
 - The browser test `e2e/text-edit.mjs` now also changes text in an HTML piece.
 
+## 2026-12-26 – No release without a click-through report (card CDB61E53)
+
+- **Decision:** before every release with a visible change `e2e/ui-check/` clicks through the administration in
+  Chromium, Firefox and WebKit at 390, 768, 1024, 1440 and 1920 px, light and dark; another agent than the builder
+  looks at the pictures. The report is committed as `docs/releases/ui-check/vX.Y.Z.json`. `image.yml` checks it
+  first on a release tag: missing, incomplete, open findings or a changed `frontend/` or `src/` stop the release.
+  **Reason:** Lino found 14 defects in 1.0.0 within minutes, and Firefox never ran in CI.
+- **Findings are candidates:** the rules flag, the reviewer decides (`false_alarm` or `accepted`, each with a
+  reason). The program never closes a finding by itself.
+- **The full matrix runs in GitHub Actions** (public repository, 15 jobs side by side), not on the Mac.
+
 ## 2026-12-26 – Project page on GitHub Pages (card F911E714)
 
 - **Decision:** the project page is the static folder `site/` (the draft Lino approved on 26.12.), published by
