@@ -4203,3 +4203,12 @@ Decision: if an inserted mail is wider than the space in the editor (fixed colum
 „Rechner“ width instead of being pushed sideways, as already on the phone (C67540B4) and in the comparison when
 converting. Reason: acceptance f-aba5b177: at 1280 pixels window width the line ended in the middle of a word, without a
 visible scrollbar.
+
+## 2026-12-25 – HTML piece: a pointer to „Text ändern“ instead of a second way to type (card A9B8D71C)
+
+- **State:** both points of the card were already built: since BDCDE5EA „Text ändern“ also changes the words and links in
+  HTML pieces, and since build 5 the note „In Bausteine umwandeln …“ sits there and not under „HTML“.
+- **Decision:** no typing on the „Gestalten“ surface and no second button. The settings of a clicked HTML piece name
+  „Text ändern“ in one sentence. **Reason:** „same tab, no second way“ (22.12.); until now whoever clicked the piece
+  saw only the code and did not find the way.
+- The browser test `e2e/text-edit.mjs` now also changes text in an HTML piece.
