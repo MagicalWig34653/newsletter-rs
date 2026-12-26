@@ -5,6 +5,16 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Editor
+- Beim Anlegen oder Anklicken eines Bausteins stehen seine Einstellungen wieder von oben da; bisher war am Rechner
+  unter Umständen „Bild wählen“ weggerollt.
+- Wer direkt nach dem Tippen die Seite wechselt, verliert die letzte Eingabe nicht mehr, und „Entwürfe“ zeigt gleich den neuen Stand.
+- Ist ein gewähltes Bild unter „Medien“ gelöscht worden, lässt sich beim Baustein wieder ein anderes wählen.
+- Unter „Mails an Leser“ und bei der Bildbeschreibung in „Medien“ kommt vor dem Verlassen eine Rückfrage,
+  wenn Änderungen noch nicht gespeichert sind. Bisher gingen sie ohne Hinweis verloren.
+- Beim Wechsel des Newsletters mit ungespeicherten Änderungen kommt nur noch eine Rückfrage statt zwei
+  nacheinander.
+
 ### Verwaltung: Fehler aus 1.0.0 behoben
 - Beim Seitenwechsel liegen alte und neue Seite nicht mehr übereinander, und nichts wird mehr verzerrt. In den
   Einstellungen wechselt nur noch die rechte Spalte.
