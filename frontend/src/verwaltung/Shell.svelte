@@ -134,6 +134,15 @@
     document.title = `${titel} · ${brand.name ?? 'Newsletter-Verwaltung'}`;
   });
 
+  /** The strip is narrow: a name that does not fit is replaced by its initials, never cut off ("Ku…"). */
+  function wholeOrSign(node: HTMLElement, name: string) {
+    node.textContent = name;
+    if (node.scrollWidth <= node.clientWidth) return;
+    const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const sign = words.length > 1 ? words.slice(0, 3).map((w) => w[0]).join('') : (words[0] ?? name).slice(0, 2);
+    node.textContent = sign.toLocaleUpperCase('de-DE');
+  }
+
   function taste(e: KeyboardEvent) {
     if (e.key === 'Escape' && schublade) schublade = false;
     // On a Mac Ctrl+B moves the cursor in text fields, so only Cmd+B counts there.
@@ -218,7 +227,7 @@
       </span>
     {/snippet}
     {#snippet home(props: Record<string, unknown>)}
-      <a {...props} class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] {collapsed ? 'justify-center' : 'px-2'}" href={href('/')}>{@render tile()}{@render names()}</a>
+      <a {...props} class="-mt-1.5 mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] p-1.5 {collapsed ? 'justify-center' : ''}" href={href('/')}>{@render tile()}{@render names()}</a>
     {/snippet}
 
     {#if !kunde}
@@ -226,17 +235,17 @@
     {:else if collapsed}
       {@render tip(name, home)}
       {#snippet customer(props: Record<string, unknown>)}
-        <button {...props} type="button" class="{link} w-full flex-col !gap-0.5" aria-label="Newsletter wechseln: {kunde}" onclick={chooseCustomer}>
+        <button {...props} type="button" class="{link} w-full flex-col !gap-0.5 !px-0" aria-label="Newsletter wechseln: {kunde}" onclick={chooseCustomer}>
           <ChevronsUpDown size={18} class="shrink-0" aria-hidden="true" />
           <!-- Which newsletter is open stays visible in the icon strip. -->
-          <span class="w-full truncate text-center text-[11px] leading-tight">{kunde}</span>
+          {#key kunde}<span class="w-full overflow-hidden text-center text-[11px] leading-tight whitespace-nowrap" use:wholeOrSign={kunde}></span>{/key}
         </button>
       {/snippet}
       {@render tip(`Newsletter: ${kunde}`, customer)}
     {:else}
       <!-- With several newsletters the head is the switch: the choice of the browser lies invisibly over it, so it opens
            with a tap, a click and the keyboard. -->
-      <label class="relative mb-3 flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] px-2 hover:bg-accent has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-ring">
+      <label class="relative -mt-1.5 mb-1.5 flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] p-1.5 hover:bg-accent has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-ring">
         {@render tile()}
         {@render names()}
         <ChevronsUpDown size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />

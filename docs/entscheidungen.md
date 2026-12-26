@@ -4212,3 +4212,24 @@ visible scrollbar.
   „Text ändern“ in one sentence. **Reason:** „same tab, no second way“ (22.12.); until now whoever clicked the piece
   saw only the code and did not find the way.
 - The browser test `e2e/text-edit.mjs` now also changes text in an HTML piece.
+
+## 2026-12-26 – Defects from 1.0.0 (card 13A8087A)
+
+- **Page changes move the live page, no View Transition** (replaces the decision for View Transitions of 21.12./22.12.):
+  after the swap the content of `#inhalt` slides in 28 px (Web Animations API). **Reason:** in the browser Lino uses the
+  picture of the old page lay over the new one and the settings looked stretched, although the old picture was hidden by
+  CSS. Without a snapshot neither can happen, and there is nothing left to abort on a busy browser.
+- **Settings categories:** on a wide window (from 48rem) the page stays; only the right column is replaced and fades
+  in. On a phone each category is its own page and slides.
+- **Draft envelopes show the saved mail** (`GET /admin/api/campaigns/{id}/preview`, right `versand.lesen`, same
+  sandbox policy as the template pictures), without footer and with placeholders as written.
+- **Main button:** white on `#cf4400` (contrast 4.69), on wide-gamut screens `color(display-p3 .80 .27 0)`, light and
+  dark; also on the sign-in page of the assistant. An own colour of the administration still replaces it.
+- **Green is only a small mark** (`--ok-mark`: tick of a passed step, of „in Ordnung“), never a surface or text colour.
+  **Reason:** Lino 25.12.: green surfaces compete with the orange. Solid red (`--alert`) only for what needs attention
+  now: „Änderung noch nicht übernommen“, „geht gerade nicht raus“.
+- **Narrow sidebar:** a newsletter name that does not fit is shown as initials; the full name is in the tooltip and the
+  label. **Reason:** „Ku…“ looked broken. The rule „which newsletter is open stays visible“ stays.
+- **Line under the logo:** the shipped system mails draw none (test
+  `default_system_mails_draw_no_line_under_the_logo`); a line comes from a mail's own stored HTML. Stored mails are not
+  changed by an update; whoever wants it gone edits that mail or chooses „Zurück auf Standard“.

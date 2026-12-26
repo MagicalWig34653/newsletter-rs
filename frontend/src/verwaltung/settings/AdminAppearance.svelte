@@ -124,7 +124,7 @@
       <Feld id="admin-color" titel="Akzentfarbe" hinweis="Leer: Orange, die Farbe des Programms." fehler={error('Farbe')}>
         <div class="flex items-center gap-2">
           <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={own ?? '#f4822f'} oninput={(e) => (color = e.currentTarget.value)} />
-          <Input id="admin-color" autocomplete="off" placeholder="#f4822f" bind:value={color} />
+          <Input id="admin-color" autocomplete="off" placeholder="#cf4400" bind:value={color} />
         </div>
       </Feld>
     </fieldset>

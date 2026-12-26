@@ -70,7 +70,7 @@ const p = await neueSeite();
 await geraet(p);
 await p.goto(VERWALTER_LINK);
 // Lab glass look: the sign-in pages of the administration use its orange, not the accent colour of the readers' pages.
-assert.equal(await stil(p.getByRole('button', { name: 'Passkey einrichten' }), 'backgroundColor'), 'rgb(244, 130, 47)', 'main button of the sign-in pages');
+assert.equal(await stil(p.getByRole('button', { name: 'Passkey einrichten' }), 'backgroundColor'), 'rgb(207, 68, 0)', 'main button of the sign-in pages');
 await p.getByRole('button', { name: 'Passkey einrichten' }).click();
 await p.getByRole('heading', { name: 'Passkey eingerichtet' }).click();
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();

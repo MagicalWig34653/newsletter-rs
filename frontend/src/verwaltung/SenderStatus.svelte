@@ -18,7 +18,7 @@
 
 {#if status.state === 'ready'}
   <p class="m-0 flex items-center gap-2 text-sm font-medium text-ok" data-testid="sender-state" data-state="ready">
-    <CircleCheck size={16} aria-hidden="true" />{domain} ist eingerichtet
+    <CircleCheck size={16} class="text-ok-mark" aria-hidden="true" />{domain} ist eingerichtet
   </p>
 {:else if status.state === 'incomplete'}
   <p class="m-0 flex items-start gap-2 text-sm font-medium text-warn" data-testid="sender-state" data-state="incomplete">

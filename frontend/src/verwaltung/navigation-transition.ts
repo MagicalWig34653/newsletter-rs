@@ -21,33 +21,27 @@ export function slideDirection(from: string, to: string): Slide {
 }
 
 /**
- * Runs `update` (which swaps the page) inside a View Transition that slides the content sideways.
- * Without browser support, or with reduced motion, `update` just runs. The browser may give up a transition
- * (for example "aborted because of timeout in DOM update"): then `update` still runs once and nothing is thrown.
+ * Runs `update` (which swaps the page) and then lets the new content slide in from the side. Only the live page
+ * moves: a View Transition lays a picture of the old page over the new one in some browsers and scales it to the new
+ * width (card 13A8087A). With reduced motion, or for the same address, the page just changes.
  */
 export function withSlide(from: string, to: string, update: () => void | Promise<void>): void {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduced || from === to || typeof document.startViewTransition !== 'function') {
+  if (reduced || from === to || staysInPlace(from, to)) {
     void update();
     return;
   }
-  let ran = false;
-  const once = () => {
-    if (ran) return;
-    ran = true;
-    return update();
-  };
-  const root = document.documentElement;
-  root.dataset.slide = slideDirection(from, to);
-  const transition = document.startViewTransition(once);
-  // All three promises can reject when the browser aborts the transition; none of that is an error for the person.
-  transition.ready.catch(() => {});
-  transition.updateCallbackDone.catch(() => {});
-  transition.finished.then(
-    () => delete root.dataset.slide,
-    () => {
-      delete root.dataset.slide;
-      void once();
-    },
-  );
+  const offset = slideDirection(from, to) === 'forward' ? '28px' : '-28px';
+  void Promise.resolve(update()).then(() => {
+    document.getElementById('inhalt')?.animate(
+      [{ opacity: 0, transform: `translateX(${offset})` }, { opacity: 1, transform: 'translateX(0)' }],
+      { duration: 200, easing: 'ease-out' },
+    );
+  });
+}
+
+/** Another category of the settings on a wide window: the page stays, only its right column changes. */
+function staysInPlace(from: string, to: string): boolean {
+  const settings = (path: string) => /^\/settings(\/|$)/.test(inner(path));
+  return settings(from) && settings(to) && window.matchMedia('(min-width: 48rem)').matches;
 }

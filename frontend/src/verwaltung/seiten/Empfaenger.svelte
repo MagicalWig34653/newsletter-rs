@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ArrowLeft, Download, Plus, Search } from '@lucide/svelte';
+  import { ChevronLeft, ArrowLeft, Download, Plus, Search } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -256,6 +256,7 @@
   }
 </script>
 
+{#if draftId}<a class="mb-2 inline-flex min-h-11 items-center gap-1 text-sm" href={href(`/drafts/${draftId}`)}><ChevronLeft size={16} aria-hidden="true" />Zurück zum Entwurf</a>{/if}
 <Kopf titel="Empfänger" text="Wer den Newsletter bekommt und wer nicht.">
   {#snippet aktionen()}
     {#if app.darf('kontakte.export')}
