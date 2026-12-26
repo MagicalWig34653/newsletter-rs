@@ -177,7 +177,13 @@ fn record(records: &Value, id: &str) -> Value {
 
 /// The delivery status notification (RFC 3464) a receiving server sends for `original`.
 fn bounce(reader: &str, original: &str) -> String {
-    dsn(reader, original, "failed", "5.1.1", "550 5.1.1 user unknown")
+    dsn(
+        reader,
+        original,
+        "failed",
+        "5.1.1",
+        "550 5.1.1 user unknown",
+    )
 }
 
 fn dsn(reader: &str, original: &str, action: &str, status: &str, diagnostic: &str) -> String {
@@ -214,7 +220,10 @@ impl Setup {
 
     async fn contact_page(&self, email: &str) -> Value {
         let id = self.app.contact(email).await.id;
-        let (s, r) = self.app.v_get(&self.chef, &format!("recipients/{id}")).await;
+        let (s, r) = self
+            .app
+            .v_get(&self.chef, &format!("recipients/{id}"))
+            .await;
         assert_eq!(s, 200, "{r}");
         r["kontakt"].clone()
     }
@@ -260,7 +269,10 @@ async fn bn_returned_confirmation_mail_marks_the_address() {
     for email in [&gone, &delayed, &full, &bystander] {
         let r = t
             .app
-            .post_json("/api/subscribe", json!({"email": email, "einwilligung": true}))
+            .post_json(
+                "/api/subscribe",
+                json!({"email": email, "einwilligung": true}),
+            )
             .await;
         assert_eq!(r.status(), 200);
     }
@@ -302,9 +314,27 @@ async fn bn_returned_confirmation_mail_marks_the_address() {
     assert_eq!(marks.len(), mails.len(), "every mail has its own mark");
 
     let raw = |email: &String| mails[email].1.clone();
-    t.deliver(dsn(&delayed, &raw(&delayed), "delayed", "4.4.1", "451 4.4.1 try later"));
-    t.deliver(dsn(&delayed, &raw(&delayed), "failed", "4.4.7", "451 4.4.7 expired"));
-    t.deliver(dsn(&full, &raw(&full), "failed", "5.2.2", "552 5.2.2 mailbox full"));
+    t.deliver(dsn(
+        &delayed,
+        &raw(&delayed),
+        "delayed",
+        "4.4.1",
+        "451 4.4.1 try later",
+    ));
+    t.deliver(dsn(
+        &delayed,
+        &raw(&delayed),
+        "failed",
+        "4.4.7",
+        "451 4.4.7 expired",
+    ));
+    t.deliver(dsn(
+        &full,
+        &raw(&full),
+        "failed",
+        "5.2.2",
+        "552 5.2.2 mailbox full",
+    ));
     // An unknown mark, although the report names a real address.
     t.deliver(bounce(
         &bystander,
@@ -323,10 +353,16 @@ async fn bn_returned_confirmation_mail_marks_the_address() {
 
     let page = t.wait_undeliverable(&gone).await;
     assert_eq!(page["status"], "pending", "{page}");
-    assert_eq!(page["undeliverable_reason"], "Dieses Postfach gibt es nicht", "{page}");
+    assert_eq!(
+        page["undeliverable_reason"], "Dieses Postfach gibt es nicht",
+        "{page}"
+    );
     assert!(page["undeliverable_since"].is_string(), "{page}");
     let page = t.contact_page(&domain).await;
-    assert_eq!(page["undeliverable_reason"], "Diese Domain gibt es nicht", "{page}");
+    assert_eq!(
+        page["undeliverable_reason"], "Diese Domain gibt es nicht",
+        "{page}"
+    );
     assert_eq!(t.contact_page(&left).await["unzustellbar"], true);
     for email in [&delayed, &full, &bystander] {
         let page = t.contact_page(email).await;
@@ -336,7 +372,10 @@ async fn bn_returned_confirmation_mail_marks_the_address() {
     // The subscriber keeps receiving; only the new address failed.
     let page = t.contact_page(&reader).await;
     assert_eq!(page["unzustellbar"], false, "{page}");
-    assert_eq!(page["new_address_failure"]["reason"], "Dieses Postfach gibt es nicht", "{page}");
+    assert_eq!(
+        page["new_address_failure"]["reason"], "Dieses Postfach gibt es nicht",
+        "{page}"
+    );
 
     // Filter, overview and the assistant say the same.
     let undeliverable = t.list("undeliverable").await;
@@ -351,17 +390,49 @@ async fn bn_returned_confirmation_mail_marks_the_address() {
     assert_eq!(o["unbestaetigt"], 3, "{o}");
     let mut mcp = t.app.mcp(&[]);
     let (failed, text, d) = mcp.werkzeug("contacts", json!({"statuses": ["undeliverable"]}));
-    assert!(!failed && text.contains(&gone) && text.contains(&domain), "{text}");
+    assert!(
+        !failed && text.contains(&gone) && text.contains(&domain),
+        "{text}"
+    );
     assert_eq!(d["total"], 3, "{d}");
     let (failed, text, d) = mcp.werkzeug("contact", json!({"email": domain}));
-    assert!(!failed && text.contains("unzustellbar: Diese Domain gibt es nicht"), "{text}");
-    assert_eq!(d["undeliverable_reason"], "Diese Domain gibt es nicht", "{d}");
+    assert!(
+        !failed && text.contains("unzustellbar: Diese Domain gibt es nicht"),
+        "{text}"
+    );
+    assert_eq!(
+        d["undeliverable_reason"], "Diese Domain gibt es nicht",
+        "{d}"
+    );
+
+    // The page in a real browser, with `UNDELIVERABLE_BROWSER` (scripts/e2e.sh and `make undeliverable-images`).
+    if std::env::var_os("UNDELIVERABLE_BROWSER").is_some() {
+        let mut ids = vec![];
+        for email in [&gone, &domain, &reader] {
+            ids.push(t.app.contact(email).await.id.to_string());
+        }
+        let status = Command::new("node")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/e2e/undeliverable.mjs"
+            ))
+            .env("BASE", &t.app.base)
+            .env("SESSION", &t.chef.token)
+            .env("GONE_ID", &ids[0])
+            .env("DOMAIN_ID", &ids[1])
+            .env("CHANGED_ID", &ids[2])
+            .status()
+            .expect("node");
+        assert!(status.success(), "browser test");
+    }
 
     // No newsletter goes to them.
     let subject = format!("Nachrichten {reader}");
     let id = t.app.newsletter(&subject);
     t.app.freigeben(&id).await;
-    t.app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
+    t.app
+        .warte_auf_bericht(&id, |b| b["status"] == "done")
+        .await;
     t.app.mail_id(&reader, &subject).await;
     let sent: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM deliveries d JOIN contacts c ON c.id = d.contact_id WHERE c.email IN (?, ?, ?)",
@@ -398,7 +469,11 @@ async fn bn_returned_confirmation_mail_marks_the_address() {
         .await;
     assert_eq!(r.status(), 200);
     let page = t.contact_page(&domain).await;
-    assert_eq!((&page["status"], &page["unzustellbar"]), (&json!("subscribed"), &json!(false)), "{page}");
+    assert_eq!(
+        (&page["status"], &page["unzustellbar"]),
+        (&json!("subscribed"), &json!(false)),
+        "{page}"
+    );
 }
 
 /// Card 82918C5C: a confirmation mail the mail server refuses at once looks like a returned one, and the public form
@@ -408,24 +483,33 @@ async fn bn_refused_confirmation_mail_marks_the_address_and_the_form_tells_nothi
     let smtp = teils_ablehnender_smtp().await;
     let app = start_with(None, Some(smtp), &[]).await;
     let chef = app.verwalter(&["Verwaltung"]).await;
-    let [fine, public, by_hand, assistant] = ["fine", "unbekannt-a", "unbekannt-b", "unbekannt-c"].map(unique);
+    let [fine, public, by_hand, assistant] =
+        ["fine", "unbekannt-a", "unbekannt-b", "unbekannt-c"].map(unique);
     let mut answers = vec![];
     for email in [&fine, &public] {
         let r = app
-            .post_json("/api/subscribe", json!({"email": email, "einwilligung": true}))
+            .post_json(
+                "/api/subscribe",
+                json!({"email": email, "einwilligung": true}),
+            )
             .await;
         answers.push((r.status(), r.text().await.unwrap()));
     }
     assert_eq!(answers[0], answers[1]);
 
-    let (s, r) = app.v_post(&chef, "recipients", json!({"email": by_hand})).await;
+    let (s, r) = app
+        .v_post(&chef, "recipients", json!({"email": by_hand}))
+        .await;
     assert_eq!(s, 200, "{r}");
     assert_eq!(r["grund"], "unzustellbar", "{r}");
     assert_eq!(r["reason"], "Dieses Postfach gibt es nicht", "{r}");
 
     let mut mcp = app.mcp(&[]);
     let (failed, text, _) = mcp.werkzeug("contact_add", json!({"email": assistant}));
-    assert!(failed && text.contains("Dieses Postfach gibt es nicht"), "{text}");
+    assert!(
+        failed && text.contains("Dieses Postfach gibt es nicht"),
+        "{text}"
+    );
 
     for email in [&public, &by_hand, &assistant] {
         let mut page = Value::Null;
@@ -439,7 +523,10 @@ async fn bn_refused_confirmation_mail_marks_the_address_and_the_form_tells_nothi
         }
         assert_eq!(page["unzustellbar"], true, "{email}: {page}");
         assert_eq!(page["status"], "pending", "{page}");
-        assert_eq!(page["undeliverable_reason"], "Dieses Postfach gibt es nicht", "{page}");
+        assert_eq!(
+            page["undeliverable_reason"], "Dieses Postfach gibt es nicht",
+            "{page}"
+        );
     }
 }
 

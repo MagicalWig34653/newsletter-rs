@@ -13,6 +13,7 @@ pub mod audit;
 pub mod benutzer;
 pub mod bounces;
 pub mod config;
+pub mod confirmation_mails;
 pub mod confirmation_queue;
 pub mod contact_groups;
 pub mod customer;

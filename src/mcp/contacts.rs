@@ -8,7 +8,7 @@ use crate::{
     permissions::{Access, Scope},
     removal::{self, ContactRef, DeleteContacts},
     verwaltung::{ContactFilter, contact_page},
-    web::{ADD_MAIL_FAILED, CHANGE_MAIL_FAILED, MailRecord},
+    web::{ADD_MAIL_FAILED, CHANGE_MAIL_FAILED, MailRecord, NotSent},
 };
 use serde_json::{Value, json};
 
@@ -55,6 +55,29 @@ impl Server {
         } else {
             format!("Notiz: {note}")
         });
+        let failure = crate::confirmation_mails::of_person(&self.store, id)
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Some(f) = &failure {
+            lines.push(format!("unzustellbar: {} ({})", f.reason, zeit_de(f.at)));
+        }
+        let new_address: Option<String> = sqlx::query_scalar(
+            "SELECT request_email FROM contacts WHERE id = ? AND mandant_id = ?",
+        )
+        .bind(id)
+        .bind(self.store.mandant())
+        .fetch_one(self.store.pool())
+        .await
+        .map_err(|e| e.to_string())?;
+        let new_address_failure = match &new_address {
+            Some(new) => crate::confirmation_mails::failure(&self.store, id, new)
+                .await
+                .map_err(|e| e.to_string())?,
+            None => None,
+        };
+        if let (Some(new), Some(f)) = (&new_address, &new_address_failure) {
+            lines.push(format!("Neue Adresse {new} unzustellbar: {}", f.reason));
+        }
         let several = self
             .store
             .newsletter_liste()
@@ -108,7 +131,8 @@ impl Server {
             .collect();
         Ok((
             lines.join("\n"),
-            json!({"id": id, "email": person.email, "status": person.status, "tags": tag_names, "note": note, "entries": history, "subscriptions": subscriptions, "consent_wording": wording}),
+            json!({"id": id, "email": person.email, "status": person.status, "tags": tag_names, "note": note, "entries": history, "subscriptions": subscriptions, "consent_wording": wording,
+                "undeliverable_reason": failure.map(|f| f.reason), "new_address_failure": new_address_failure}),
         ))
     }
 
@@ -546,14 +570,19 @@ impl Server {
             &link,
         )
         .await;
-        if record.send(self.mailer.clone(), ms, mail).await {
-            Ok(())
-        } else {
-            Err(
+        match record.send(self.mailer.clone(), ms, mail).await {
+            Ok(()) => Ok(()),
+            Err(NotSent {
+                reason: Some(reason),
+            }) => Err(format!(
+                "Die Adresse ist gespeichert, aber unzustellbar: {reason}. Bitte mit der Person die Adresse klären \
+                 und mit contact_change_address ändern."
+            )),
+            Err(_) => Err(
                 "Die Adresse ist gespeichert, aber die Bestätigungs-Mail ließ sich nicht verschicken. Versuch es in \
                  15 Minuten noch einmal."
                     .to_string(),
-            )
+            ),
         }
     }
 
@@ -612,7 +641,7 @@ pub(super) fn note_tools() -> Vec<Value> {
     vec![
         json!({
             "name":"contact","title":"Eine Adresse ansehen",
-            "description":"Zeigt eine Adresse mit Status, Tags, Notiz und allen Wegen, auf denen sie eingetragen wurde (Formular, Anmeldeseite, Import, von Hand).",
+            "description":"Zeigt eine Adresse mit Status, Tags, Notiz und allen Wegen, auf denen sie eingetragen wurde (Formular, Anmeldeseite, Import, von Hand), und den Grund, wenn ihre Bestätigungs-Mail nicht ankam (unzustellbar).",
             "inputSchema":{"type":"object","properties":{"newsletter":customer.clone(),"email":email.clone()},"required":["email"]},
             "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
         }),

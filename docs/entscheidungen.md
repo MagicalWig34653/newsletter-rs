@@ -4238,3 +4238,17 @@ visible scrollbar.
   waiting full run and the tested state is lost.
 - **Pull requests of the project page** are tested by the job `site` in `ci.yml`, no longer by `pages.yml`.
 - Replaces “There are no schedules” (card 5974F6C5): `nightly.yml` is the only one.
+
+## 2026-12-26 – Returned confirmation mails (card 82918C5C)
+
+- **Own table `confirmation_mails`** (migration 0096): one row per confirmation mail with a random mark, address and
+  server. „Unzustellbar“ is derived from it (the latest mail to the stored address failed, no confirmation since),
+  not stored as a status. Reason: sending again, changing the address and confirming lift it by themselves.
+- **Status stays** (`pending`, `unsubscribed`). The „unbestätigt“ filter and tile leave undeliverable ones out, as
+  „angemeldet“ already does.
+- **Subscribers are not marked** by a confirmation mail (new address, another newsletter): their newsletters arrive.
+  The page shows the failure next to the open new address.
+- **Refused at once** only counts when the answer names mailbox or domain (5.1.x, 5.4.4, „user unknown“ …). Reason:
+  any other 5xx of our own mail server (relaying, policy) would mark every address. A returned mail counts for every
+  final reason; delays (4.x) and a full mailbox never.
+- **Mails sent before** this change carry no mark and cannot be matched; sending again is needed.

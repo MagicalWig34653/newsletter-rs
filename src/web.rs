@@ -100,9 +100,23 @@ impl Outbox {
                 };
                 let m = m.clone();
                 tokio::spawn(async move {
-                    let r =
-                        tokio::time::timeout(std::time::Duration::from_secs(30), m.send(&ms, mail));
-                    let failed = match r.await {
+                    let send = async {
+                        match &later {
+                            Some(l) => {
+                                crate::confirmation_mails::send(
+                                    &l.store, &*m, &ms, mail, l.contact, l.now,
+                                )
+                                .await
+                            }
+                            None => m.send(&ms, mail).await,
+                        }
+                    };
+                    let failed = match tokio::time::timeout(
+                        std::time::Duration::from_secs(30),
+                        send,
+                    )
+                    .await
+                    {
                         Ok(Ok(())) => None,
                         Ok(Err(e)) => Some(e.to_string()),
                         Err(e) => Some(e.to_string()),
@@ -145,6 +159,11 @@ impl Outbox {
     }
 }
 
+/// A confirmation mail that did not go out; `reason` if that is about the address.
+pub(crate) struct NotSent {
+    pub(crate) reason: Option<&'static str>,
+}
+
 /// The history entry that belongs to a confirmation mail staff asked for.
 pub(crate) struct MailRecord {
     pub(crate) store: Store,
@@ -165,20 +184,33 @@ impl MailRecord {
         mailer: Arc<dyn Mailer>,
         ms: Mailserver,
         mail: mailer::Mail,
-    ) -> bool {
+    ) -> Result<(), NotSent> {
         tokio::spawn(async move {
             let limit = std::time::Duration::from_secs(30);
-            let sent = match tokio::time::timeout(limit, mailer.send(&ms, mail)).await {
-                Ok(Ok(())) => true,
+            let send = crate::confirmation_mails::send(
+                &self.store,
+                &*mailer,
+                &ms,
+                mail,
+                self.contact,
+                self.now,
+            );
+            let result = match tokio::time::timeout(limit, send).await {
+                Ok(Ok(())) => Ok(()),
                 Ok(Err(e)) => {
                     tracing::error!("Confirmation mail: {e}");
-                    false
+                    let reason = match &e {
+                        SendError::Permanent(e) => crate::confirmation_mails::reason(e),
+                        _ => None,
+                    };
+                    Err(NotSent { reason })
                 }
                 Err(e) => {
                     tracing::error!("Confirmation mail: {e}");
-                    false
+                    Err(NotSent { reason: None })
                 }
             };
+            let sent = result.is_ok();
             let detail = if sent { "" } else { self.failed };
             if let Err(e) = crate::benutzer::protokollieren(
                 self.store.pool(),
@@ -194,10 +226,10 @@ impl MailRecord {
             {
                 tracing::error!("Audit log: {e}");
             }
-            sent
+            result
         })
         .await
-        .unwrap_or(false)
+        .unwrap_or(Err(NotSent { reason: None }))
     }
 }
 
@@ -1765,6 +1797,7 @@ async fn signup_and_mail(
         email: stored,
         tokens,
         already,
+        contact,
     } = st.signup_abos(&input, &abos, immediate, wording).await?;
     // Subscribed to everything chosen: the answer looks like any other, only the info mail tells (card E81257AE).
     if kunde.already_subscribed_mail
@@ -1801,6 +1834,7 @@ async fn signup_and_mail(
             .await;
             let later = crate::confirmation_queue::Later {
                 store: st.clone(),
+                contact,
                 token,
                 confirm_base: form_base.map(str::to_string),
                 now: input.now,

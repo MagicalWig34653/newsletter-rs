@@ -1,6 +1,6 @@
 //! Bounces (card A4F0A6C5): a mailbox per mail server is read over IMAP, only ever reading (EXAMINE, BODY.PEEK).
-//! A delivery status notification (RFC 3464) that carries the mark of one of our deliveries marks that delivery as
-//! not delivered. Other mail in the mailbox is looked at by its headers only and never stored.
+//! A delivery status notification (RFC 3464) that carries the mark of one of our deliveries or confirmation mails
+//! (see [`crate::confirmation_mails`]) marks it as not delivered. Other mail in the mailbox is looked at by its headers only and never stored.
 
 use std::{sync::Arc, time::Duration};
 
@@ -18,7 +18,7 @@ use crate::encryption::EncryptionKey;
 use crate::installation::Installation;
 use crate::store::{Store, StoreError, millis};
 
-/// The header that carries the mark of a delivery; the Message-ID carries it too.
+/// The header that carries the mark of a delivery or confirmation mail; the Message-ID carries it too.
 pub const MARK_HEADER: &str = "X-Newsletter-Delivery";
 
 /// How often the mailboxes are read.
@@ -438,11 +438,14 @@ async fn read(
                         )
                         .bind(millis(now))
                         .bind(&detail)
-                        .bind(mark)
+                        .bind(&mark)
                         .bind(server)
                         .execute(store.pool())
                         .await
                         .map_err(db)?;
+                        crate::confirmation_mails::failed(store, &mark, server, &detail, now)
+                            .await
+                            .map_err(db)?;
                     }
                 }
             }

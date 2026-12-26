@@ -148,6 +148,8 @@ pub struct Abmeldung {
 /// What `Store::signup_abos` did.
 #[derive(Debug)]
 pub struct SignupOutcome {
+    /// The contact; 0 for a blocked address, which gets no mail.
+    pub contact: u64,
     /// The stored address of the contact.
     pub email: String,
     /// Per newsletter whose confirmation mail may go out, its token.
@@ -211,6 +213,7 @@ impl Store {
         // A deleted and blocked address: no entry and no mail, and the answer looks like any other.
         if crate::removal::is_blocked(&mut tx, self.mandant(), &input.email).await? {
             return Ok(SignupOutcome {
+                contact: 0,
                 email: input.email.clone(),
                 tokens: vec![],
                 already: vec![],
@@ -364,6 +367,7 @@ impl Store {
         person_spiegeln(&mut tx, id).await?;
         tx.commit().await?;
         Ok(SignupOutcome {
+            contact: id,
             email: stored,
             tokens,
             already,

@@ -222,7 +222,7 @@
     {@render figureCard('Angemeldet', d.angemeldet, `${d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter`, 'angemeldet', UserRound, true, nobody)}
     {@render figureCard('Unbestätigt', d.unbestaetigt, `${d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung`, 'unbestaetigt', Clock, false, nobody)}
     {@render figureCard('Abgemeldet', d.abgemeldet, `${d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr`, 'abgemeldet', LogOut, false, nobody)}
-    {@render figureCard('Unzustellbar', d.unzustellbar, 'letzte Sendung gescheitert', 'unzustellbar', TriangleAlert, false, nobody)}
+    {@render figureCard('Unzustellbar', d.unzustellbar, 'letzte Mail kam nicht an', 'unzustellbar', TriangleAlert, false, nobody)}
 
     {#if loadingCharts}
       <OverviewCharts series={null} loading />
