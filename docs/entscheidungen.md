@@ -2297,8 +2297,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Texte:** Die Info-Mail ist eine Systemmail unter „Mails an Leser“ (Art `already_subscribed`, Abschnitt System),
   mit Abmeldelink im Fuß. Platzhalter „Thema“ = Name des neuen Tags. Der Standardtext kennt zwei Fassungen (mit und
   ohne neuen Tag); ein eigener Text gilt für beide.
-- **Nicht geändert:** Die Anmeldeseite des Newsletters selbst (ohne Tag) schickt Bekannten weiter keine Mail; ihre
-  Seite „Bitte bestätigen“ sagt das. Offen für Lino: soll auch sie die Info-Mail schicken?
+- **Anmeldung ohne Tag:** entschieden am 25.12., siehe „Info-Mail auch ohne Tag, abschaltbar“.
 
 ## 2026-12-21 – Umbau Schritt 1: Wortwahl, Umschalter, Seite „Newsletter“, Gruppen (Karte 3BAF0BDA)
 - **Entscheidung:** In Oberfläche und MCP heißt es „Newsletter“, nicht „Kunde“. Die Seite liegt unter `/verwaltung/newsletter`
@@ -3468,6 +3467,44 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
 
+## 2026-12-23 – Laborglas-Look: alle übrigen Seiten (Karte 5FD682EB)
+
+- **Entwürfe und Versände als Umschläge** (Vorlage): Betreff im Fenster als Titel des Eintrags, darunter Zustand, Datum und
+  Zahlen. Der Zustand steht damit am Handy unter dem Umschlag statt neben dem Betreff. Mehrfachauswahl sitzt als Haken in
+  der Ecke des Umschlags. **Grund:** Vorlage; nichts doppelt (Betreff nur einmal).
+- **Anmelde- und Einrichtungsseiten der Verwaltung** ohne Akzentfarbe der Einstellungen (Orange als Hauptknopf). Das ersetzt
+  das „vorerst“ aus Teil 1. **Grund:** Sie gehören zur Verwaltung; die Seiten und Mails der Leser behalten ihre Farbe.
+- **Gebaut auf** `brain/laborglas-pages-5fd682eb` mit Teil 1 darin; damit sind alle Seiten umgestellt, der Zusammenführung
+  nach `main` steht die Bedingung aus Teil 1 nicht mehr entgegen.
+
+## 2026-12-23 – Laborglas-Look, Teil 1: Grundgerüst und Übersicht (Karte E8A95BD2)
+
+- **Entscheidung (Lino 23.12., zur dritten Fassung des Entwurfs: „Ja bitte bauen“):** Ersetzt die ruhige dunkelblaue
+  Fassung (`brain/calm-design`), deren Rahmen übernommen ist. Gebaut wird auf dem Sammelzweig
+  `brain/laborglas-ui-e8a95bd2`; nach `main` erst, wenn alle Seiten umgestellt sind. Grund: kein Mischzustand im Release.
+- **Farbregel:** Orange nur für Hauptknopf, Symbol des aktuellen Bereichs, Diagramme und Fortschritt, wichtigste Zahl je
+  Ansicht. Petrol nur für die zweite Datenreihe (Abmeldungen). Rot nur für Gescheitertes, ein kleiner gelber Punkt für
+  Unbestätigt, alles andere grau. Alle Farben stehen in `frontend/src/verwaltung/tokens.css`.
+- **Die Akzentfarbe aus den Einstellungen färbt die Verwaltung nicht mehr,** nur noch Anmeldeseite, Leserseiten und Mails des
+  Kunden (unverändert) sowie vorerst den Rahmen der Verwalter-Anmeldung. Grund: Farbregel.
+- **Schrift:** National Park für Überschriften und Zahlen, selbst gehostet (`frontend/src/verwaltung/fonts/`, OFL, die Lizenz wird
+  mit ausgeliefert und ist im Kopf der Seite verlinkt); Text in der Schrift des Geräts. Die CSP der Verwaltung erlaubt
+  dafür `font-src 'self'`.
+- **Gerüst:** Am Rechner schwebt die Seitenleiste, eine obere Leiste gibt es nicht. Handy und Tablet: Leiste mit „Menü“, am
+  Handy die vier Hauptbereiche unten, am Tablet oben. Im Mail-Editor entfällt die untere Leiste, dort sitzt der
+  Speichern-Knopf. Keine Luftpostborte und kein farbiges Newsletter-Icon in der Leiste mehr (steht nicht in der Vorlage);
+  das Icon bleibt in Browser-Reiter, Startbildschirm und Anmeldung.
+- **Was der Vorlage fehlt, sitzt ruhig:** Newsletter wechseln im Kopf der Seitenleiste (der Name ist die Auswahl),
+  Einklappen und Abmelden als graue Symbole neben „Darstellung“ und dem eigenen Namen.
+- **Übersicht, ändert „drei Diagramme“ vom 21.12.:** Zwei Diagramme wie in der Vorlage; die Großansicht der Versände öffnet sich über
+  „Versände vergleichen“ in der Karte „Letzter Versand“. Abmeldungen stehen unter der Nulllinie (gleicher Maßstab) statt
+  schraffiert auf den Anmeldungen, so bleiben sie auch ohne Farbsehen unterscheidbar. Der Satz „Die Achse beginnt nicht bei
+  0“ steht in der Großansicht. „Noch offen“ nimmt den Platz der Zeile „Keine Hinweise“ ein.
+- **„Neuer Entwurf“** steht oben auf der Übersicht (Vorlage) und ersetzt „Ersten Entwurf schreiben“. Fehlt der Mailserver, ist
+  er grau, weil dann „Mailserver einrichten“ der Hauptknopf ist.
+- **Bei 1280 × 800** sind Diagramme und Menüzeilen etwas niedriger als in der Vorlage, damit alles ohne Scrollen passt
+  (Entscheidung vom 21.12. gilt weiter).
+
 ## 2026-12-23 – Empfänger hinzufügen und Adresse ändern im Assistenten (Karte C3108FCC)
 
 - **Entscheidung:** Zwei Werkzeuge `contact_add` und `contact_change_address` mit dem Chat-Recht und demselben Recht wie
@@ -3803,6 +3840,12 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Grund:** Die Grenze zählt jeden Versuch, auch einen gescheiterten. Die alten Sätze setzten eine verschickte Mail
   voraus, die es dann nie gab. Ein neutraler Satz stimmt in beiden Fällen und braucht keinen neuen Zustand.
 
+## 2026-12-24 – HIG-Befunde im Laborglas-Look: der Umschlag wächst mit dem Betreff (Karte 68614D67)
+
+- **Entscheidung:** In „Entwürfe“ und „Versände“ zeigt der Umschlag den ganzen Betreff und wird bei langem Betreff höher;
+  ersetzt die Kürzung nach zwei Zeilen aus der Vorlage. Der Umschlag der Übersicht bleibt, der Betreff steht dort daneben.
+  **Grund:** Befund K3 der angenommenen HIG-Prüfung (FF25E07D) gilt weiter.
+
 ## 2026-12-24 – Symbol je Newsletter auf allen Leserseiten (Karte F687B460)
 
 - **Entscheidung:** Das Symbol ist ein Bild aus „Medien“ (`mandanten.symbol_media_id`, wie das Logo), kein eigener
@@ -3900,6 +3943,12 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   alle gleich und zwischenspeicherbar. Ohne Schalter wird nichts geschrieben. Ersetzt den offenen Punkt `data-debug`
   vom selben Tag (Karte 91DB21BA).
 
+## 2026-12-24 – Eigene Farbe der Verwaltung im Laborglas-Look (Karte 68614D67)
+
+- **Entscheidung:** Ohne eigene Farbe bleibt das Orange der Vorlage. Ist unter „Aussehen der Verwaltung“ eine Farbe
+  gewählt, färbt sie die Hauptknöpfe; ein eigenes Logo ersetzt das Zeichen oben im Menü.
+  **Grund:** Die Einstellung aus Karte 792E646C soll mit dem neuen Aussehen nicht wirkungslos werden.
+
 ## 2026-12-24 – Entfernte Personen bleiben entfernt, „+all“ in jeder Schreibweise (Karten 5B6CE6C3, 64499A35, 74B184FD, 46338C0F)
 
 - **Befund:** Die Fehler der vier Karten waren mit den Karten 250EDFA8 und 01B89E03 behoben. Zwei Reste blieben:
@@ -3931,6 +3980,51 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** ein Speichern je Kategorie und nur ein hervorgehobener Knopf.
 - Damit ist die Zeile „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) überholt: Das Symbol speichert nicht
   mehr sofort, der Hinweis darauf entfällt.
+
+## 2026-12-24 – Release 1.0.0 vorbereitet: eine Nummer, Entwurf bis zu Linos Ja (Karte 43D0909A)
+
+- **Entscheidung (Lino):** Das neue Aussehen erscheint als 1.0.0, vorher kommt es in kein 0.x. Der Stand bleibt ein
+  Entwurfs-PR, bis 0.29.0 veröffentlicht ist und Lino die Bilder abgenommen hat.
+- **Entscheidung:** `Cargo.toml`, Oberflächen-Paket und der neueste Abschnitt der Änderungsliste tragen dieselbe Nummer;
+  `tests/version.rs` prüft das. Ab 1.0.0 gehört zu jedem Release auch die neue Nummer in `Cargo.toml`.
+  **Grund:** `Cargo.toml` stand bis dahin auf 0.1.0, das Programm nannte also nie seine Release-Nummer.
+- **Entscheidung:** In der Änderungsliste stehen die bisher unveröffentlichten Punkte unter `[0.29.0]`, darüber
+  `[1.0.0]`; beide Daten („noch nicht veröffentlicht“) werden beim jeweiligen Release eingetragen.
+- **Entscheidung:** Der Release-Text liegt als `docs/releases/1.0.0.md` mit kleinen Bildern (`docs/bilder/release-1.0.0/`)
+  im Repo, nicht als Release-Entwurf bei GitHub. **Grund:** So lässt er sich im PR ansehen, und es kann nichts
+  versehentlich veröffentlicht werden.
+- **Entscheidung:** Die Oberfläche bekommt dafür keine Anzeige der Versionsnummer. **Grund:** Sie zeigt bisher keine,
+  und das Release soll nur die vorhandenen Stellen auf 1.0.0 bringen.
+
+## 2026-12-24 – Logo und Symbol der Verwaltung aus „Medien“ (Karte 7CEE93AC)
+
+- **Entscheidung:** „Aussehen der Verwaltung“ nutzt für Logo und Symbol denselben Baustein wie „Branding“ (auswählen
+  oder im Dialog hochladen). Gespeichert wird beim „Speichern“ eine eigene, verkleinerte Kopie in `admin_branding`,
+  kein Verweis auf „Medien“. **Grund:** Medien gehören zu einem Newsletter, dieses Aussehen gilt für alle; das Bild
+  bleibt, wenn es dort gelöscht wird, und ist auch vor der Anmeldung abrufbar.
+- **Entscheidung:** Der Server nimmt nur ein Bild aus „Medien“ des gewählten Newsletters (im Assistenten
+  `logo_media_id`/`symbol_media_id` mit `newsletter`). **Grund:** dieselbe Regel wie beim Branding; die Auswahl zeigt
+  auch nur diese Bilder.
+
+## 2026-12-25 – Abweisungen nach Website, Formular und Schritt (Karte 3D2D4F65, Entwurf B)
+
+- **Entscheidung:** Gezählt wird im Kern torwache (`Store::add_rejections`, torwache PR 78), der Newsletter speichert in
+  `signup_guard_rejections`. Ändert die Entscheidung aus 77D0D146, je einzelnem Formular nichts zu zählen (Vorschlag B4).
+  **Grund:** Entwurf B ist angenommen; die Zählung soll für alle Nutzer des Kerns gleich sein.
+- **Entscheidung:** Höchstens 20 Website-Namen je Newsletter und Tag, der Rest als „weitere“ (B5). Die Grenze sitzt im
+  Newsletter, der Kern behält 50 je Eingang. **Grund:** Der Name ist frei wählbar und darf die Tabelle nicht füllen.
+- **Entscheidung:** Der Code für die Website trägt `data-form`. Eine Kennung, die kein Formular des Newsletters hat,
+  wird nie angezeigt („Unbekanntes Formular“). **Grund:** Sie kommt vom Aufrufer.
+- **Entscheidung:** „Diese Website erlauben“ nutzt das vorhandene Speichern von „Formulare und Seiten“, kein eigener
+  Schreibweg. **Grund:** eine Stelle für Rechte, Prüfung und Protokoll.
+
+## 2026-12-25 – 1.0.0 wird veröffentlicht (Karte 43D0909A)
+
+- **Entscheidung (Lino, Review 43DB31B4):** 1.0.0 geht hinaus, ohne Entwurfs-Hinweis, mit Datum vom 25.12. Der
+  Release-Text bei GitHub ist `docs/releases/1.0.0.md`; die Bilder verlinkt er über den Tag `v1.0.0`.
+  **Grund:** Relative Bildpfade zeigt eine Release-Seite nicht.
+- **Entscheidung:** Spätere Arbeit an der Oberfläche (HIG-Korrekturen, PR 366; Statistik, PR 368) gehört nicht in
+  1.0.0. **Grund:** Abgenommen ist der Stand ohne sie.
 
 ## 2026-12-25 – „Text ändern“ für eingefügtes HTML unter „Mails an Leser“ (Karte 106CCA0B)
 
@@ -3979,6 +4073,7 @@ Ablage und Board:
 
 Stack-Zusätze und Anleitungen:
 
+- Abweichung VORLAGE-STACK[configs]: kein Prüfskript als Config nötig, die Bereitschaftsprüfung steckt im Programm.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.anthropic.yaml]: der Claude-Schlüssel wird in der Verwaltung („Server“) eingetragen und verschlüsselt in der Datenbank gespeichert.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.github.yaml]: das Programm hat keine GitHub-Anbindung.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.mail.yaml]: Mailserver samt Passwort werden in der Verwaltung („Mailserver“) angelegt, nicht im Stack.
@@ -3992,6 +4087,7 @@ Stack-Zusätze und Anleitungen:
 
 Secrets:
 
+- Abweichung VORLAGE-SECRET[bootstrap_token]: die erste Person entsteht per `admin.sh` (Link zum Einrichten eines Passkeys), ohne Start-Geheimnis.
 - Abweichung VORLAGE-SECRET[anthropic_key]: der Claude-Schlüssel liegt verschlüsselt in der Datenbank (Verwaltung „Server“).
 - Abweichung VORLAGE-SECRET[github_app_key]: keine GitHub-Anbindung.
 - Abweichung VORLAGE-SECRET[github_app_client_secret]: keine GitHub-Anbindung.
@@ -4031,6 +4127,45 @@ Secrets:
 - **Entscheidung:** `tag_setzen` antwortet nach dem Abmelden mit einem Satz aus Adresse, Newsletter und Folge; bei
   `all` und bei unbekannten Adressen steht auch das da. Der einzige Newsletter ohne eigenen Namen heißt darin nur
   „Newsletter“. **Grund:** Die Antwort war nur der Name des Newsletters.
+- **Entscheidung:** Auch nach dem Entfernen als „falsch zugeordnet“ antwortet `tag_setzen` mit einem solchen Satz. Beim
+  Entfernen eines Tags bleibt die Antwort der Name des Tags. **Grund:** Die Rückfrage nach dem Grund bietet „falsch
+  zugeordnet“ selbst an (Abnahme der Karte, 25.12.).
 - **Entscheidung:** Fehlt beim Entfernen des Newsletters der Grund, hört das, wer abmelden **oder** ändern darf; wer
   keins von beidem darf, bekommt weiter die Rechte-Meldung. **Grund:** Ohne Grund steht noch nicht fest, welches Recht
   nötig ist. Die Rechte zum Entfernen selbst ändern sich nicht (Entscheidung vom 24.12.).
+
+## 2026-12-25 – PR 369 wartet auf die Veröffentlichung von 1.0.0 (Karte 3D2D4F65)
+
+- **Entscheidung:** PR 369 wird noch nicht gemergt; `main` ist eingearbeitet, damit er bereitliegt. **Grund:** Der Zweig
+  baut auf dem unveröffentlichten 1.0.0 (Entwurfs-PR 362) auf; ein Merge brächte es nach `main` und als `latest`-Abbild
+  heraus. So steht es auch im angenommenen Review C7E66ABB.
+- **Entscheidung:** Beim Menü gilt der Schatten aus `main` für „es geht weiter“, in den Farben der neuen Leiste; die
+  dünne Linie aus 1.0.0 entfällt. **Grund:** Eine Anzeige statt zweier; `main` ist der jüngere Stand.
+
+## 2026-12-25 – 1.0.0 enthält, was inzwischen auf `main` liegt (Karte 43D0909A)
+
+- **Entscheidung:** Vor dem Release wird `main` in den Release-Stand geholt; „Domains & Website“, „Text ändern“ für
+  eingefügtes HTML und die klare Antwort beim Abmelden gehören damit zu 1.0.0. **Grund:** Das Release wird von `main`
+  gebaut, und diese Änderungen sind dort schon abgenommen und gemergt.
+
+## 2026-12-25 – Update von alten Ständen: Rollennamen und Vorprüfung (Karte 0D38D658)
+
+- **Entscheidung:** Ob zwei Rollennamen gleich sind, entscheidet bei der Umstellung die Datenbank, nicht das Programm.
+  Gleich für die Datenbank und gleiche Rechte: eine Rolle; andere Rechte: Zusatz wie bisher. **Grund:** Der
+  Eindeutigkeitsschlüssel unterscheidet weder Akzente noch „ß“/„ss“; das Update brach sonst jedes Mal ab.
+- **Entscheidung:** Solange Migration 0062 noch aussteht, zählt die Vorprüfung bestätigte Tag-Anmeldungen nicht als
+  „nur vorgemerkt“ (dieselbe Bedingung wie 0062). **Grund:** Die Vorprüfung läuft vor den Migrationen und lehnte
+  Updates von 0.20.0 oder älter ab, obwohl 0062 diese Personen zu Abonnenten macht (Entscheidung vom 21.12.).
+
+## 2026-12-25 – Info-Mail auch ohne Tag, abschaltbar (Karte E81257AE, Frage A6ADBFB4)
+
+- **Entscheidung (Lino 25.12., „Ja, soll aber optional einstellbar sein“):** Anmeldeseite, Anmeldung über die eigene
+  Website und Formulare ohne Tag schicken Angemeldeten „Sie sind bereits angemeldet“. Je Newsletter schaltbar
+  (`mandanten.already_subscribed_mail`, Migration 0095, Vorgabe an).
+- **Formulare mit Tag** schicken die Mail weiter immer: Sie sagt, dass das Thema dazugekommen ist.
+- **Schalter bei „Einstellungen“ → „Anmeldung“**, neben „Anmeldeseite“ und „Bestätigungs-Mail“, nicht auf der Seite der
+  Mail. **Grund:** Er steuert, was eine Anmeldung auslöst; ein Schalter auf der Mailseite sähe aus, als gälte er auch
+  für Formulare mit Tag. `signup_mails.enabled` bleibt darum allein für die Willkommens-Mail.
+- **Ein Zähler:** Höchstens eine Info-Mail je Adresse in 24 Stunden, gemeinsam mit den Tag-Formularen (`notify_log`,
+  Art `already`). Abgeschaltet wird nichts gezählt.
+- **Nur wenn alles Gewählte schon abonniert ist:** Kommt etwas Neues dazu, gilt der übliche Weg ohne Info-Mail.

@@ -10,7 +10,7 @@ direkt im Mail-Programm.
   Wahl der Bestätigungs-Mail und optional Cloudflare Turnstile. Der Code-Dialog zeigt den passenden Ausschnitt samt
   Einbauort. Im Test lässt das Formular nur die festgelegte Testadresse zu. Nach dem erfolgreichen Test genügt
   „Für alle freischalten“ (auch ohne Test). Ein Tag hat nie eine eigene Bestätigung: Wer schon angemeldet ist, bekommt den
-  Tag sofort (mit kurzer Info-Mail); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
+  Tag sofort (mit kurzer Info-Mail; dieselbe Mail geht auch bei erneuter Anmeldung ohne Tag raus, je Newsletter abschaltbar); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
   setzt den Tag. Die Mail ist unter „Mails an Leser“ änderbar.
   Unter der Einwilligung verlinkt der Code die Datenschutzerklärung: je Formular eine eigene Adresse (`https://…` oder
   ein Anker wie `#datenschutz`), sonst die aus den Einstellungen. Fehler stehen als eine Meldung unter dem Knopf
@@ -129,6 +129,12 @@ angenommen). Mit Torwache löst der Browser eine kurze Rechenaufgabe, ohne Lösu
 Sperrliste (von dort wird nichts angenommen), Ausnahmen und drei öffentliche Listen (Tor, Spamhaus DROP,
 Rechenzentren), die in der Vorgabe aus sind und nur die Aufgabe schwerer machen. Eine eingeschaltete Liste lädt das
 Programm täglich (Spamhaus DROP: © The Spamhaus Project SLU; Rechenzentren: X4BNet/lists_vpn). Per MCP: `signup_protection`, `signup_protection_save` und `optin_way_save`.
+
+Ein Antippen eines Grundes unter „Warum abgewiesen“ zeigt Website, Formular und Schritt („Prüfung gestartet“ oder
+„Anmeldung abgeschickt“); eine als fremd abgewiesene Website lässt sich dort nach Rückfrage erlauben. Per MCP:
+`signup_protection_rejections`. Gespeichert werden nur Rechnername der Website, Formular, Schritt, Grund und Zahl je Tag,
+keine IP-Adresse und keine Seitenadresse, höchstens 20 Rechnernamen je Newsletter und Tag (der Rest zählt als „weitere“).
+Den Rechnernamen meldet der Browser, er lässt sich fälschen.
 
 Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
 Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`

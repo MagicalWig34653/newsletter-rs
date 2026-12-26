@@ -225,7 +225,7 @@
       case 'unsubscribe_link':
         return 'Geht raus, wenn jemand auf der Abmeldeseite einen neuen Abmelde-Link anfordert.';
       case 'already_subscribed':
-        return 'Geht raus, wenn sich jemand über ein Formular einträgt, der den Newsletter schon abonniert hat. Bei einem neuen Tag steht der Name des Tags im Platzhalter „Thema“. Höchstens eine solche Mail pro Adresse und Tag.';
+        return 'Geht raus, wenn sich jemand erneut einträgt, der den Newsletter schon abonniert hat: über ein Formular mit Tag immer, sonst je nach „Einstellungen“ → „Anmeldung“. Bei einem neuen Tag steht der Name des Tags im Platzhalter „Thema“. Höchstens eine solche Mail je Adresse in 24 Stunden.';
       case 'page_pending':
         return 'Sehen Leser direkt nach dem Eintragen: Sie sollen den Link in der Mail klicken.';
       case 'page_confirmed':
@@ -333,7 +333,7 @@
                 onCheckedChange={(on) => void setEnabled(on)}
                 aria-labelledby="welcome-switch-title"
                 aria-describedby="welcome-switch-hint"
-                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
+                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-on"
               >
                 <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
               </Switch.Root>

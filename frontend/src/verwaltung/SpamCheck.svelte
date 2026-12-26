@@ -35,7 +35,7 @@
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h3 class="m-0 text-sm font-semibold">Spam-Einschätzung</h3>
     {#if report && !unsaved && !failed}
-      <span class="inline-flex min-h-6 items-center rounded-full border px-2 text-xs font-medium {badge[report.verdict]}">{report.label}</span>
+      <span class="inline-flex min-h-6 items-center rounded-sm border px-2 text-xs font-medium {badge[report.verdict]}">{report.label}</span>
     {/if}
   </div>
   {#if unsaved}

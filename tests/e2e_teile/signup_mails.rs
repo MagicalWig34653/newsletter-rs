@@ -821,7 +821,7 @@ async fn signup_mails_system_mails_share_logo_frame_and_contact_footer() {
             .contains("Abmelden</a>")
     );
 
-    // "Already subscribed" only goes out for a tag form; its test mail is the same frame and wording.
+    // "Already subscribed": its test mail is the same frame and wording.
     let key = newsletter_key(&app, &chef, "already_subscribed").await;
     let (status, v) = app
         .v_post(&chef, &format!("signup-mails/{key}/test"), json!({}))
@@ -870,4 +870,95 @@ async fn signup_mails_system_mails_share_logo_frame_and_contact_footer() {
         .await
         .unwrap();
     assert!(!shown.contains("cid:media-"), "{shown}");
+}
+
+/// Card E81257AE, the whole way with program, database and mail server: a subscriber who enters the signup page or a
+/// form without tag again gets "Sie sind bereits angemeldet" once a day, and none while the switch is off.
+#[tokio::test]
+async fn signup_mails_known_subscriber_without_a_tag_gets_the_info_mail_unless_switched_off() {
+    // Every request comes from a reader of its own, so the limit of requests per address stays out of the way.
+    let app = start_with(None, None, &[("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1")]).await;
+    let readers = std::sync::atomic::AtomicU8::new(1);
+    let post = |path: String, body: Value| {
+        let n = readers.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let request = app
+            .http
+            .post(format!("{}{path}", app.base))
+            .header("x-forwarded-for", format!("198.51.100.{n}"))
+            .json(&body);
+        async move {
+            let r = request.send().await.unwrap();
+            assert_eq!(r.status(), 200);
+            r.json::<Value>().await.unwrap()
+        }
+    };
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let email = unique("known");
+    app.subscribe(&email).await;
+    let answer = |email: String| {
+        post(
+            "/api/subscribe".into(),
+            json!({"email": email, "einwilligung": true}),
+        )
+    };
+    let new_day = || async {
+        sqlx::query("DELETE FROM notify_log")
+            .execute(app.store.pool())
+            .await
+            .unwrap();
+    };
+
+    let before = app.mails_an(&email).await.len();
+    assert_eq!(answer(email.clone()).await, answer(unique("new")).await);
+    let id = app.mail_id(&email, "Sie sind bereits angemeldet").await;
+    let text = app.mail_text(&id).await;
+    assert!(text.contains("Sie sind bereits angemeldet"), "{text}");
+    assert!(!text.contains("/confirm?token="), "{text}");
+
+    // The same from a form without tag, a day later.
+    let (status, way) = app.v_post(&chef, "ways", json!({"name": "Footer"})).await;
+    assert_eq!(status, 200, "{way}");
+    sqlx::query("UPDATE optin_ways SET published = 1")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let public_id: String = sqlx::query_scalar("SELECT public_id FROM optin_ways LIMIT 1")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    let through_form = |email: String| {
+        post(
+            format!("/api/ways/{public_id}"),
+            json!({"email": email, "consent": true}),
+        )
+    };
+    new_day().await;
+    assert_eq!(
+        through_form(email.clone()).await,
+        through_form(unique("new-form")).await
+    );
+    // Sent in the background: wait for the second info mail.
+    for _ in 0..600 {
+        if app.mails_an(&email).await.len() == before + 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(app.mails_an(&email).await.len(), before + 2);
+
+    // Switched off in the administration: the same answer, no mail.
+    let (status, v) = app
+        .v_post(&chef, "settings", json!({"already_subscribed_mail": false}))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let (_, settings) = app.v_get(&chef, "settings").await;
+    assert_eq!(settings["kunde"]["already_subscribed_mail"], false);
+    new_day().await;
+    let other = unique("after");
+    assert_eq!(answer(email.clone()).await, answer(other.clone()).await);
+    through_form(email.clone()).await;
+    // Once the mail to the other address is there, the outbox has passed this point.
+    app.mail_id(&other, "Bitte bestätigen Sie").await;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert_eq!(app.mails_an(&email).await.len(), before + 2);
 }

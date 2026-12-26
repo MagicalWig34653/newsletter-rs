@@ -32,7 +32,7 @@
         {#if m.gueltig}<div><dt class="text-xs text-muted-foreground">Link gültig</dt><dd class="m-0">{m.gueltig}, nur einmal verwendbar</dd></div>{/if}
       </dl>
       {#if m.hinweis}<p class="m-0 text-sm text-muted-foreground">{m.hinweis}</p>{/if}
-      <Button class="h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" onclick={senden}>{m.knopf}</Button>
+      <Button class="h-11 w-full" onclick={senden}>{m.knopf}</Button>
       <Button variant="outline" class="h-11 w-full" onclick={() => mailfrage.beenden(false)}>Zurück</Button>
     {/if}
   </Dialog.Content>

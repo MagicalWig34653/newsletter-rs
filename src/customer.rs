@@ -37,6 +37,8 @@ pub struct Customer {
     pub link_url: Option<String>,
     /// Off: the signup page answers with a neutral page; links from mails and opt-in forms keep working.
     pub signup_page: bool,
+    /// Signing up again without a tag sends the mail "Sie sind bereits angemeldet".
+    pub already_subscribed_mail: bool,
     pub contact_name: Option<String>,
     pub contact_street: Option<String>,
     /// Postcode and town.
@@ -65,7 +67,7 @@ macro_rules! select_customer {
     ($rest:literal) => {
         concat!(
             "SELECT id, name, kennung, akzentfarbe, thema, rueckmeldung_an, ",
-            "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, signup_page, ",
+            "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, signup_page, already_subscribed_mail, ",
             "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, logo_dark_media_id, font, symbol_media_id, ",
             "share_title, share_description, share_media_id, ",
             "archived_at, archived_by FROM mandanten ",
@@ -172,6 +174,7 @@ pub struct CustomerSettings {
     /// Belongs to the signup form (default newsletter), not to the customer.
     pub bestaetigungsmail: Option<bool>,
     pub signup_page: Option<bool>,
+    pub already_subscribed_mail: Option<bool>,
     pub contact_name: Option<String>,
     pub contact_street: Option<String>,
     pub contact_city: Option<String>,
@@ -872,6 +875,18 @@ pub async fn save_settings_via(
             "Anmeldeseite eingeschaltet"
         } else {
             "Anmeldeseite ausgeschaltet"
+        });
+    }
+    if let Some(on) = a.already_subscribed_mail {
+        sqlx::query("UPDATE mandanten SET already_subscribed_mail = ? WHERE id = ?")
+            .bind(on)
+            .bind(st.mandant())
+            .execute(&mut *tx)
+            .await?;
+        changed_names.push(if on {
+            "Mail „bereits angemeldet“ eingeschaltet"
+        } else {
+            "Mail „bereits angemeldet“ ausgeschaltet"
         });
     }
     if let Some(on) = a.bestaetigungsmail {

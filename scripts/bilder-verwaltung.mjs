@@ -280,7 +280,7 @@ for (const modus of modi) {
       ['import', '/import', 'Import'],
       ['personen', '/people', 'Personen & Rechte'],
       ['rollen', '/people/roles', 'Personen & Rechte'],
-      ['protokoll', '/audit-log', 'Personen & Rechte'],
+      ['protokoll', '/audit-log', 'Protokoll'],
       ['einstellungen', '/settings', 'Einstellungen'],
       ['server', '/server', 'Server'],
       ['konto', '/account', 'Konto'],
@@ -694,7 +694,7 @@ for (const modus of modi) {
     // Dieselbe Adresse noch einmal gilt kurz als Doppelklick (3 s): erst danach wieder verwerfen.
     await warte(3200);
     await post(`recipients/${id}/address`, { email: neuA });
-    await geh(p, '/audit-log', 'Personen & Rechte');
+    await geh(p, '/audit-log', 'Protokoll');
     await p.getByText('Neue Adresse verworfen').first().waitFor();
     await p.getByText('Neue Adresse eingetragen').first().waitFor();
     await bild(p, 'adresse-protokoll', modus, geraet, false);

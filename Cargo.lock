@@ -2000,7 +2000,7 @@ checksum = "27b02d87554356db9e9a873add8782d4ea6e3e58ea071a9adb9a2e8ddb884a8b"
 
 [[package]]
 name = "newsletter"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -3679,7 +3679,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "verification"
 version = "0.2.0"
-source = "git+https://github.com/MagicalWig34653/torwache?rev=1556194e497eb25c069d9284e0321b3029e2989f#1556194e497eb25c069d9284e0321b3029e2989f"
+source = "git+https://github.com/MagicalWig34653/torwache?rev=da297bbaa3bf84948449cd2622a06d2290bb4b59#da297bbaa3bf84948449cd2622a06d2290bb4b59"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",

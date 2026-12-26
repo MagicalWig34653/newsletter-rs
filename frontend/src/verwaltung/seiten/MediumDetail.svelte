@@ -249,7 +249,7 @@
             >
               {#each days as day (day.day)}
                 <div
-                  class="min-h-px flex-1 rounded-t-sm {day.count ? 'bg-primary' : 'bg-muted'}"
+                  class="min-h-px flex-1 rounded-t-sm {day.count ? 'bg-chart-1' : 'bg-muted'}"
                   style="height: {day.count ? Math.max(6, (day.count / top) * 100) : 1}%"
                   title="{datum(day.day)}: {day.count}"
                 ></div>

@@ -50,6 +50,15 @@ breit, nicht halb so breit; 880 px sind die gewollte, getestete Höchstbreite.
 Handy 390 px mit vielen Testdaten: Auf „Empfänger“ rückt die erste Karte beim Eintreffen der Daten um 32 px, in der
 Mail-Vorschau sind es 20 px (Grenze der Sprungprüfung: 6 px).
 
+## Nachprüfung im neuen Aussehen (Karte 68614D67, 24.12.)
+M1–M6, K1, K2, K4, U1 und U2 gelten unverändert (Browsertest „HIG findings“ in `e2e/layout.mjs`). K3 war bei den
+Umschlägen unter „Entwürfe“ und „Versände“ zurückgekehrt (Betreff nach zwei Zeilen abgeschnitten): behoben, der Umschlag
+wächst mit. Die nur notierten Punkte oben (Editor, Menü, Textlinks, Sprünge beim Laden) sind nicht Teil dieser Karte.
+
+Aus der Abnahme nachgezogen: Leere Kästchen waren kaum zu sehen (1,43 : 1 hell, 2,42 : 1 dunkel), der Rand folgt jetzt
+der Vorlage (80 % Grau, 1,5 px, mindestens 3 : 1). Der gesperrte Auswahlknopf in „Formular bearbeiten“ war auf 2 px
+geschrumpft und behält jetzt seine 13 px.
+
 ## Nicht geprüft
 Dialoge und Assistenten (Formular einrichten, Person anlegen, Einladung); die 44-px-Regel gilt für sie auch nicht.
 Seiten für Leser, echte Geräte.
