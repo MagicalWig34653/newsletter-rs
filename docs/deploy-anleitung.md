@@ -101,7 +101,7 @@ C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 | `MARIADB_DATABASE`, `MARIADB_USER` | | Datenbank und Nutzer |
 | `MARIADB_PASSWORD`, `MARIADB_ROOT_PASSWORD` | ja | nur Buchstaben und Ziffern |
 | `NEWSLETTER_PUBLIC_URL` | ja | öffentliche Adresse mit `https://`; nur Anfragen von diesem Ursprung werden angenommen |
-| `NEWSLETTER_ENCRYPTION_KEY` | ja | Schlüssel für die Geheimnisse in der Datenbank; neben die Sicherung legen (ohne ihn müssen sie neu eingegeben oder erzeugt werden) |
+| `NEWSLETTER_ENCRYPTION_KEY` | ja | Schlüssel für die Geheimnisse in der Datenbank; neben die Sicherung legen (ohne ihn müssen sie neu eingegeben oder erzeugt werden, auch die zweite Anmeldestufe) |
 | `NEWSLETTER_MCP_IMPORT_DIR` | | Import-Ordner im Container; leer = Import über den Assistenten aus |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | | Nur nötig, wenn die Verwaltung nicht unter `NEWSLETTER_PUBLIC_URL` läuft. Passkeys brauchen `https://` und einen Namen (keine IP-Adresse) |
 
@@ -349,8 +349,8 @@ Der Schlüssel gehört zur Sicherung und wird nie geändert.
 
 ## Schlüssel wechseln
 
-Mit `NEWSLETTER_ENCRYPTION_KEY` liegen die Mailserver-Passwörter, Claude-, Website- und DKIM-Schlüssel sowie die
-Turnstile Secret Keys verschlüsselt in der Datenbank. Gewechselt wird, indem das Programm einmal beide Schlüssel bekommt: Beim Start
+Mit `NEWSLETTER_ENCRYPTION_KEY` liegen die Mailserver-Passwörter, Claude-, Website- und DKIM-Schlüssel, die
+Turnstile Secret Keys sowie die Geheimnisse der zweiten Anmeldestufe (Authenticator-App) verschlüsselt in der Datenbank. Gewechselt wird, indem das Programm einmal beide Schlüssel bekommt: Beim Start
 verschlüsselt es alles mit dem neuen neu und meldet die Zahl im Log. Vorher die Datenbank sichern.
 
 ```sh

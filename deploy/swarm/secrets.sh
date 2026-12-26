@@ -3,7 +3,7 @@
 # ersetzen. Gesourct von settings.sh, update.sh, db-common.sh und compose/update.sh. Werte gehen nur per Pipe an docker, nie in Argumente, Dateien oder Ausgaben.
 # secret_ersetzen und secret_* brauchen die Tabellen aus settings.sh (queue_set, eff_value).
 
-neuer_schluessel() { head -c 32 /dev/urandom | base64 | tr -d '\n'; } # Schlüssel der Mailserver-Passwörter
+neuer_schluessel() { head -c 32 /dev/urandom | base64 | tr -d '\n'; } # Schlüssel für die Geheimnisse in der Datenbank
 
 # Selbst erzeugte Schlüssel, die man für Wiederherstellung oder Website braucht, stehen einmal in dieser Datei
 # (0600, neben der .env, nie im Repo): wegsichern, dann löschen.
@@ -24,8 +24,8 @@ secret_namen() { # Namen der Swarm-Secrets des Stacks (STACK): aus .env, sonst <
   export ENCRYPTION_KEY_SECRET="${ENCRYPTION_KEY_SECRET:-${STACK}_encryption_key}"
 }
 
-# Schlüssel der Mailserver-Passwörter: fehlt das Secret (z. B. von Hand entfernt), wird es einmal erzeugt.
-# Nie ersetzen: ein neuer Schlüssel macht die gespeicherten Passwörter unlesbar.
+# Schlüssel für die Geheimnisse in der Datenbank: fehlt das Secret (z. B. von Hand entfernt), wird es einmal erzeugt.
+# Nie ersetzen: ein neuer Schlüssel macht die gespeicherten Geheimnisse unlesbar.
 schluessel_sicherstellen() {
   local s="$ENCRYPTION_KEY_SECRET"
   docker secret inspect "$s" >/dev/null 2>&1 && return 0
@@ -82,7 +82,7 @@ secret_ersetzen() { # KEY WERT -> neues Secret, Name zum Speichern vorgemerkt
     return 0
   fi
   [ -z "$alt" ] || queue_set ENCRYPTION_KEY_OLD_SECRET "$alt"
-  echo "Gespeicherte Mailserver-Passwörter bleiben lesbar: beim nächsten Ausrollen (update.sh --redeploy) bekommt das"
+  echo "Die gespeicherten Geheimnisse bleiben lesbar: beim nächsten Ausrollen (update.sh --redeploy) bekommt das"
   echo "Programm beide Schlüssel und verschlüsselt alles neu."
 }
 # Compose: die Geheimnisse stehen in der .env (0600); hier direkt ersetzt, unter der Deploy-Sperre.
@@ -99,7 +99,7 @@ compose_schluessel() { # WERT
   local alt; alt="$(env_wert NEWSLETTER_ENCRYPTION_KEY_OLD)"
   [ -n "$alt" ] || alt="$(env_wert NEWSLETTER_ENCRYPTION_KEY)"
   compose_env_setzen NEWSLETTER_ENCRYPTION_KEY_OLD "$alt" NEWSLETTER_ENCRYPTION_KEY "$1" || return 1
-  echo "NEWSLETTER_ENCRYPTION_KEY ersetzt (Wert wird nicht angezeigt). Mailserver-Passwörter bleiben lesbar:"
+  echo "NEWSLETTER_ENCRYPTION_KEY ersetzt (Wert wird nicht angezeigt). Die gespeicherten Geheimnisse bleiben lesbar:"
   echo "deploy/compose/update.sh --redeploy verschlüsselt alles neu."
 }
 compose_db_passwort() { # neues Zufallspasswort: erst in der Datenbank (Wert per stdin), dann in der .env

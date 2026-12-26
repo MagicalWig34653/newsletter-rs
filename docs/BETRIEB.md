@@ -39,7 +39,7 @@ Hier stehen nur die Werte des Projekts.
 | Secret | Inhalt |
 |---|---|
 | `<STACK>_db_password` | Passwort des Datenbank-Benutzers. Host, Port, Name und Benutzer stehen in `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`); die Verbindung ist ohne TLS |
-| `<STACK>_encryption_key` | Schlüssel für die Geheimnisse in der Datenbank: Mailserver-Passwörter, Claude-Schlüssel, Website-Schlüssel, Turnstile Secret Keys und DKIM-Schlüssel der Absender (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen, ersetzen nur mit `settings.sh --rotate`: ohne ihn ist nichts davon mehr lesbar und alles muss neu eingegeben oder erzeugt werden (bei DKIM auch mit neuem DNS-Eintrag). Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
+| `<STACK>_encryption_key` | Schlüssel für die Geheimnisse in der Datenbank: Mailserver-Passwörter, Claude-Schlüssel, Website-Schlüssel, Turnstile Secret Keys, DKIM-Schlüssel der Absender und die Geheimnisse der zweiten Anmeldestufe (Authenticator-App) (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen, ersetzen nur mit `settings.sh --rotate`: ohne ihn ist nichts davon mehr lesbar und alles muss neu eingegeben oder erzeugt werden (bei DKIM auch mit neuem DNS-Eintrag; die zweite Stufe schaltet man mit `newsletter benutzer zweistufig-aus --email <Adresse>` im App-Container ab und richtet sie neu ein). Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
 
 ### Wer erzeugt was
 
