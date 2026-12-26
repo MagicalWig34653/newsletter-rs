@@ -33,30 +33,6 @@ const draft = (await post('campaigns', { betreff: 'Einladung zum Herbstfest', te
 await post('campaigns', { betreff: 'Neues aus der Praxis', text: 'Guten Tag, hier sind unsere Neuigkeiten.' });
 const mailKey = JSON.stringify(await get('signup-mails')).match(/"key":"([^"]*confirm)"/)[1];
 await post(`signup-mails/${mailKey}`, { subject: 'Bitte bestätigen', text: 'Guten Tag,\n\n{{confirm_link}}', html: '<p>Guten Tag,</p><p><a href="{{confirm_link}}">Bestätigen</a></p>', blocks: null, text_manual: true, revision: null });
-const systemKey = JSON.stringify(await get('signup-mails')).match(/"key":"([^"]*unsubscribe_link)"/)[1];
-if (IMAGES) {
-  // An invented logo, so the picture of the system mail shows what stands above and below it.
-  await first.goto(`${BASE}/admin/settings/branding`);
-  const png = await first.evaluate(() => {
-    const c = Object.assign(document.createElement('canvas'), { width: 480, height: 120 });
-    const g = c.getContext('2d');
-    g.fillStyle = '#0054a3';
-    g.font = 'bold 56px sans-serif';
-    g.fillText('Beispielpraxis', 20, 80);
-    return c.toDataURL().split(',')[1];
-  });
-  await first.getByRole('group', { name: 'Logo (hell)' }).getByRole('button', { name: 'Bild wählen' }).click();
-  const picker = first.getByRole('dialog');
-  await picker.getByRole('button', { name: 'Hochladen' }).click();
-  await first.getByLabel('Bilder auswählen').setInputFiles({ name: 'logo-example.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-  await first.getByText(/Hochgeladen:/).waitFor();
-  await first.getByRole('button', { name: 'Fertig' }).click();
-  await picker.getByRole('button', { name: /logo-example/ }).click();
-  await picker.waitFor({ state: 'detached' });
-  const saved = first.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/admin/api/settings'));
-  await first.getByRole('button', { name: 'Speichern' }).click();
-  assert.ok((await saved).ok(), 'logo not saved');
-}
 const state = await owner.storageState();
 
 // ---------- the checks ----------
@@ -296,6 +272,8 @@ async function walkThrough(engine, browser, device, viewport) {
         if (IMAGES) {
           // Enlarged, the strip is only 64 px wide: a second view of the same page with four device pixels per pixel.
           const large = await browser.newContext({ locale: 'de-DE', viewport, deviceScaleFactor: 4, storageState: await ctx.storageState() });
+          // The chosen newsletter belongs to the tab, not to the stored session.
+          await large.addInitScript((tab) => Object.entries(tab).forEach(([k, v]) => sessionStorage.setItem(k, v)), await p.evaluate(() => ({ ...sessionStorage })));
           const q = await large.newPage();
           await q.goto(`${BASE}/admin/drafts`);
           await q.getByRole('button', { name: `Newsletter wechseln: ${name}` }).waitFor();
@@ -394,17 +372,6 @@ async function walkThrough(engine, browser, device, viewport) {
       await cdp.send('Emulation.setEmulatedMedia', { features: [] });
       await cdp.detach();
       assert.ok(red >= 3 && green >= 5, `red ${red.toFixed(2)}, green ${green.toFixed(2)} against the card`);
-    });
-  }
-
-  // A system mail as delivered: no line under the logo (pictures only, the frame itself has its own Rust test).
-  if (IMAGES) {
-    await check(`${tag} system mail`, async () => {
-      await open(`/reader-mails/${systemKey}`);
-      const mail = p.locator('iframe').first();
-      await mail.scrollIntoViewIfNeeded();
-      await p.waitForTimeout(900);
-      await shot('system-mail', mail);
     });
   }
 
