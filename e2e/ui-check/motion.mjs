@@ -67,7 +67,7 @@ function inspectFrame() {
     }
   }
   // Two pages in the DOM at once (cross-fades done by the app itself).
-  const heads = [...document.querySelectorAll('main h1')].filter((h) => h.getBoundingClientRect().width > 0 && Number(getComputedStyle(h).opacity) > 0.08);
+  const heads = [...document.querySelectorAll('main h1')].filter((h) => !h.closest('[contenteditable]') && h.getBoundingClientRect().width > 0 && Number(getComputedStyle(h).opacity) > 0.08);
   if (heads.length > 1) found.push({ rule: 'pages-overlap', what: `two page titles at once: ${heads.map((h) => h.textContent.trim()).join(' / ')}` });
   return found;
 }

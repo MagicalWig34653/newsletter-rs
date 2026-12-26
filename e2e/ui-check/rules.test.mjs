@@ -92,6 +92,10 @@ for (const [menu, expected] of [['<div style="position:fixed;top:0;left:0;width:
   const { findings } = await filmMovement(page, () => page.evaluate(() => { document.startViewTransition(() => { document.querySelector('h1').textContent = 'Neu'; }); }), async (i) => `frame ${i}`);
   if (findings.some((f) => f.rule === 'pages-overlap') !== expected) failures.push(`pages-overlap over a menu: ${expected ? 'missed' : 'false alarm'} (${findings.map((f) => f.what).join('; ')})`);
 }
+// The heading of a mail being written is content, not a second page title.
+await page.setContent('<style>main{animation:400ms linear both slide}@keyframes slide{from{opacity:.4}}</style><main><h1>Entwurf</h1><div contenteditable="true"><h1>Überschrift der Mail</h1></div></main>');
+const editing = await filmMovement(page, () => Promise.resolve(), async (i) => `frame ${i}`);
+if (editing.findings.length) failures.push(`pages-overlap: false alarm on a heading inside the mail editor (${editing.findings[0].what})`);
 await browser.close();
 assert.deepEqual(failures, []);
 console.log(`rules: ${CASES.length} defects found, fixed versions quiet.`);
