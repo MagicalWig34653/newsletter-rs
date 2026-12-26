@@ -24,6 +24,9 @@
   /* The main button and its label. The defaults stay readable where an own colour has taken their place. */
   --action-default: #cf4400;
   --action-default-ink: #ffffff;
+  /* Hovered: darker, so the white label gains contrast instead of losing it. */
+  --action-hover-default: #b03a00;
+  --action-hover: var(--action-hover-default);
   --action: var(--action-default);
   --action-ink: var(--action-default-ink);
   /* Icon of the current area; key figure; its small print. */
@@ -74,6 +77,10 @@
 @media (color-gamut: p3) {
   :root {
     --action-default: color(display-p3 0.8 0.27 0);
+    --action-hover-default: color(display-p3 0.69 0.23 0);
+  }
+  /* Light view only: this block comes after .dark and would otherwise replace the brighter values there. */
+  :root:not(.dark) {
     --alert: color(display-p3 0.64 0.03 0.12);
     --ok-mark: color(display-p3 0.11 0.51 0.28);
   }

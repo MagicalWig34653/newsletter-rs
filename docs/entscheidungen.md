@@ -4249,3 +4249,8 @@ visible scrollbar.
   waiting full run and the tested state is lost.
 - **Pull requests of the project page** are tested by the job `site` in `ci.yml`, no longer by `pages.yml`.
 - Replaces “There are no schedules” (card 5974F6C5): `nightly.yml` is the only one.
+
+## 2026-12-26 – Hover and wide-gamut colours (card 13A8087A, review of f-231c545d)
+
+- Hovered main buttons get darker, not lighter (`--action-hover`): white stays readable (WCAG 1.4.3). An own colour keeps using `--akzent-hover`.
+- The wide-gamut block overrides red and green for the light view only; the dark view keeps its brighter values.

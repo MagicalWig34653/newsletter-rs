@@ -731,6 +731,7 @@
 :root[data-own-color] {
   --action: var(--akzent);
   --action-ink: var(--auf-akzent);
+  --action-hover: var(--akzent-hover);
 }
 
 /* A locked box must not look like a free one, also in the dark view: dashed and filled. */

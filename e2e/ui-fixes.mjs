@@ -4,12 +4,13 @@
 // Invented data only, addresses under example.test.
 import { chromium, firefox, webkit } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, SMTP_ADDR, ADMIN_LINK, UI_FIXES_IMAGES: IMAGES, UI_FIXES_KEEP_GOING: KEEP_GOING } = process.env;
 assert.ok(BASE && SMTP_ADDR && ADMIN_LINK, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
+const TABLET = { width: 820, height: 1180 };
 const PHONE = { width: 390, height: 844 };
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
@@ -51,6 +52,12 @@ const surfaces = (locator) => locator.evaluate((el) => {
   while (below && getComputedStyle(below).backgroundColor === 'rgba(0, 0, 0, 0)') below = below.parentElement;
   return { own: getComputedStyle(el).backgroundColor, below: getComputedStyle(below ?? document.body).backgroundColor };
 });
+/** Contrast ratio of two opaque sRGB colours (WCAG). */
+const contrast = (one, two) => {
+  const [hi, lo] = [one, two].map((c) => c.slice(0, 3).map((v) => v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)).sort((a, b) => b - a);
+  return (hi + 0.05) / (lo + 0.05);
+};
 /** Any CSS colour (rgb, oklab, display-p3 …) as sRGB numbers. */
 const rgb = (p, colour) => p.evaluate((c) => {
   const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
@@ -69,6 +76,7 @@ async function walkThrough(engine, browser, device, viewport) {
   const p = await ctx.newPage();
   p.setDefaultTimeout(10_000);
   const phone = device === 'phone';
+  const drawer = viewport.width < 1024; // the sidebar lies behind „Menü“
   const tag = `${engine} ${device}`;
   const open = async (path) => {
     await p.goto(`${BASE}/admin${path}`);
@@ -78,6 +86,16 @@ async function walkThrough(engine, browser, device, viewport) {
   const shot = async (name, target) => {
     if (!IMAGES) return;
     await (target ?? p).screenshot({ path: `${IMAGES}/${name}-${engine}-${device}.png` });
+  };
+  /** The picture in the light and in the dark view. */
+  const shotBoth = async (name, target) => {
+    if (!IMAGES) return;
+    await shot(name, target);
+    await p.emulateMedia({ colorScheme: 'dark' });
+    await settle(p);
+    await shot(`${name}-dark`, target);
+    await p.emulateMedia({ colorScheme: 'light' });
+    await settle(p);
   };
 
   // Drafts: a real preview of the mail on the envelope, also for pasted HTML.
@@ -101,6 +119,14 @@ async function walkThrough(engine, browser, device, viewport) {
       const [r, g, b] = await rgb(p, look.bg);
       assert.ok(Math.abs(r - 207) <= 14 && Math.abs(g - 68) <= 14 && b <= 20, `orange #cf4400 (${colorScheme}), is ${look.bg}`);
       if (colorScheme === 'dark') await shot('orange-button-dark');
+      const button = p.getByRole('link', { name: 'Neuer Entwurf' });
+      await button.hover();
+      await settle(p);
+      const hover = await rgb(p, await button.evaluate((el) => getComputedStyle(el).backgroundColor));
+      const ratio = contrast(hover, [255, 255, 255]);
+      await shot(`orange-button-hover-${colorScheme}`);
+      await p.mouse.move(0, 0);
+      assert.ok(ratio >= 4.5, `white on the hovered button (${colorScheme}): ${ratio.toFixed(2)}`);
     }
     await p.emulateMedia({ colorScheme: 'light' });
   });
@@ -112,10 +138,10 @@ async function walkThrough(engine, browser, device, viewport) {
     const bar = p.getByTestId('selection-bar');
     await bar.waitFor();
     await settle(p);
-    await shot('selection-bar');
+    await shotBoth('selection-bar');
     const s = await surfaces(bar.locator('..'));
     assert.equal(s.own, s.below, 'the backdrop has the colour of the page');
-    if (!phone) {
+    if (viewport.width >= 1024) {
       const cards = await p.locator('.page-scroll li').evaluateAll((all) => Math.max(...all.map((li) => li.getBoundingClientRect().bottom)));
       const top = (await bar.boundingBox()).y;
       assert.ok(top - cards >= 12, `gap to the cards is ${Math.round(top - cards)} px`);
@@ -129,7 +155,7 @@ async function walkThrough(engine, browser, device, viewport) {
     await toolbar.waitFor();
     await toolbar.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await settle(p);
-    await shot('editor-toolbar');
+    await shotBoth('editor-toolbar');
     const s = await surfaces(toolbar);
     assert.equal(s.own, s.below, 'the toolbar has the colour of the page');
     const cut = await toolbar.evaluate((bar) => {
@@ -148,13 +174,13 @@ async function walkThrough(engine, browser, device, viewport) {
   await check(`${tag} back from the recipient list`, async () => {
     await open(`/drafts/${draft}`);
     // Below 1280 px the send column is folded away.
-    if (phone) await p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).click();
+    if (viewport.width < 1280) await p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).click();
     const list = p.getByRole('button', { name: /^(Liste ansehen|Wer nicht dabei ist, ansehen)$/ }).first();
     await list.click();
     const back = p.getByRole('link', { name: 'Zurück zum Entwurf' });
     await back.waitFor({ timeout: 4000 });
     await settle(p);
-    await shot('recipient-list-back');
+    await shotBoth('recipient-list-back');
     assert.equal(await back.count(), 1, 'one way back, not two');
     assert.ok((await back.boundingBox()).y < (await p.locator('h1').first().boundingBox()).y, 'the way back stands above the title');
     await back.click();
@@ -180,12 +206,34 @@ async function walkThrough(engine, browser, device, viewport) {
       assert.equal(seen.headings, 1, 'only one page');
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${to} scrolls sideways while sliding`);
       await settle(p);
-      await shot(`page-change${to.replace('/', '-')}`);
+      if (IMAGES) {
+        // Freeze the movement in its first third and let the content arrive, so the picture shows it mid-way.
+        await open(from);
+        await p.evaluate((path) => {
+          // The slide starts after the page is swapped: stop it at the moment it is created.
+          const animate = Element.prototype.animate;
+          Element.prototype.animate = function (...args) {
+            const animation = animate.apply(this, args);
+            if (this.id === 'inhalt') {
+              animation.pause();
+              animation.currentTime = 50;
+            }
+            return animation;
+          };
+          const link = Object.assign(document.createElement('a'), { href: `/admin${path}` });
+          document.getElementById('inhalt').append(link);
+          link.click();
+        }, to);
+        await p.waitForTimeout(900);
+        const moving = await p.evaluate(() => Number(getComputedStyle(document.getElementById('inhalt')).opacity));
+        assert.ok(moving > 0 && moving < 1, `picture not taken during the movement, opacity ${moving}`);
+        await shot(`page-moving${to.replace('/', '-')}`);
+      }
     }
   });
 
   // Settings: another category swaps only the right column, the page stays.
-  if (!phone) {
+  if (viewport.width >= 768) {
     await check(`${tag} settings category`, async () => {
       await open('/settings/branding');
       const nav = p.getByRole('navigation', { name: 'Kategorien' });
@@ -204,7 +252,7 @@ async function walkThrough(engine, browser, device, viewport) {
   // Head of the sidebar: the symbol sits evenly inside the grey surface.
   await check(`${tag} sidebar head`, async () => {
     await open('/drafts');
-    if (phone) await p.getByRole('button', { name: /Navigation öffnen/ }).click();
+    if (drawer) await p.getByRole('button', { name: /Navigation öffnen/ }).click();
     const tile = p.getByTestId('app-tile');
     await tile.waitFor();
     await settle(p);
@@ -219,7 +267,7 @@ async function walkThrough(engine, browser, device, viewport) {
   });
 
   // Narrow sidebar: the newsletter's name is whole or a short sign, never cut off.
-  if (!phone) {
+  if (!drawer) {
     await check(`${tag} narrow sidebar`, async () => {
       await open('/drafts');
       for (const [name, shown] of [['Nord', 'Nord'], ['Beispielpraxis', 'BE']]) {
@@ -229,7 +277,18 @@ async function walkThrough(engine, browser, device, viewport) {
         const sign = p.getByRole('button', { name: `Newsletter wechseln: ${name}` }).locator('span');
         await sign.waitFor();
         await settle(p);
-        await shot(`sidebar-narrow-${name.toLowerCase()}`, p.locator('#leiste'));
+        if (IMAGES) {
+          // Enlarged, the strip is only 64 px wide: a second view of the same page with four device pixels per pixel.
+          const large = await browser.newContext({ locale: 'de-DE', viewport, deviceScaleFactor: 4, storageState: await ctx.storageState() });
+          // The chosen newsletter belongs to the tab, not to the stored session.
+          await large.addInitScript((tab) => Object.entries(tab).forEach(([k, v]) => sessionStorage.setItem(k, v)), await p.evaluate(() => ({ ...sessionStorage })));
+          const q = await large.newPage();
+          await q.goto(`${BASE}/admin/drafts`);
+          await q.getByRole('button', { name: `Newsletter wechseln: ${name}` }).waitFor();
+          await settle(q);
+          await q.screenshot({ path: `${IMAGES}/sidebar-narrow-${name.toLowerCase()}-${engine}-${device}.png`, clip: { x: 0, y: 0, width: 80, height: 200 } });
+          await large.close();
+        }
         assert.equal((await sign.innerText()).trim(), shown);
         assert.ok(await sign.evaluate((el) => el.scrollWidth <= el.clientWidth), `${name} is cut off`);
         for (const key of ['Meta+b', 'Control+b']) if ((await p.locator('#leiste').getAttribute('data-state')) === 'collapsed') await p.keyboard.press(key);
@@ -247,7 +306,7 @@ async function walkThrough(engine, browser, device, viewport) {
     const dialog = p.getByRole('dialog');
     await dialog.waitFor();
     await settle(p);
-    await shot('newsletter-dialog');
+    await shotBoth('newsletter-dialog');
     const lines = await dialog.evaluate((el) => {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       const out = [];
@@ -305,6 +364,47 @@ async function walkThrough(engine, browser, device, viewport) {
     await p.emulateMedia({ colorScheme: 'light' });
   });
 
+  // Screens with the wider colour range keep the lighter red and green in the dark view (only Chromium can emulate one).
+  if (engine === 'chromium') {
+    await check(`${tag} dark view on a wide-gamut screen`, async () => {
+      await open('/reader-mails');
+      const cdp = await ctx.newCDPSession(p);
+      await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'color-gamut', value: 'p3' }, { name: 'prefers-color-scheme', value: 'dark' }] });
+      await settle(p);
+      assert.ok(await p.evaluate(() => matchMedia('(color-gamut: p3)').matches && document.documentElement.classList.contains('dark')), 'not emulated');
+      const token = async (name) => rgb(p, await p.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n), name));
+      const paper = await token('--paper');
+      const red = contrast(await token('--alert'), paper);
+      const green = contrast(await token('--ok-mark'), paper);
+      await shot('pending-change-dark-p3');
+      await cdp.send('Emulation.setEmulatedMedia', { features: [] });
+      await cdp.detach();
+      assert.ok(red >= 3 && green >= 5, `red ${red.toFixed(2)}, green ${green.toFixed(2)} against the card`);
+    });
+  }
+
+  // „Anmelden und verbinden“ on the sign-in pages of the assistant: the real style sheet, hovered.
+  await check(`${tag} assistant sign-in button`, async () => {
+    const css = readFileSync(new URL('../src/oauth.css', import.meta.url), 'utf8').replace(/@font-face\s*{[^}]*}/, '');
+    // A page of its own: the content security policy of the administration would refuse an inline style sheet.
+    const q = await ctx.newPage();
+    for (const colorScheme of ['light', 'dark']) {
+      await q.setContent(`<style>${css}</style><main><button class="primaer">Anmelden und verbinden</button></main>`);
+      await q.emulateMedia({ colorScheme });
+      const button = q.locator('button');
+      await button.hover();
+      await settle(q);
+      const ratio = contrast(await rgb(q, await button.evaluate((el) => getComputedStyle(el).backgroundColor)), [255, 255, 255]);
+      if (IMAGES) {
+        const box = await button.boundingBox();
+        await q.screenshot({ path: `${IMAGES}/assistant-button-hover-${colorScheme}-${engine}-${device}.png`, clip: { x: box.x - 16, y: box.y - 16, width: box.width + 32, height: box.height + 32 } });
+      }
+      await q.mouse.move(0, 0);
+      assert.ok(ratio >= 4.5, `white on the hovered button (${colorScheme}): ${ratio.toFixed(2)}`);
+    }
+    await q.close();
+  });
+
   await ctx.close();
 }
 
@@ -312,9 +412,10 @@ const engines = [['chromium', chrome], ['firefox', await firefox.launch()], ['we
 for (const [engine, browser] of engines) {
   if (engine !== 'chromium') mailJa(browser);
   await walkThrough(engine, browser, 'desktop', DESKTOP);
+  await walkThrough(engine, browser, 'tablet', TABLET);
   await walkThrough(engine, browser, 'phone', PHONE);
   console.log(`${engine} walked through`);
   await browser.close();
 }
 assert.deepEqual(failures, [], `${failures.length} checks failed:\n${failures.join('\n')}`);
-console.log('UI fixes of 1.0.1: green in Chromium, Firefox and WebKit, desktop and phone.');
+console.log('UI fixes of 1.0.1: green in Chromium, Firefox and WebKit, desktop, tablet and phone.');
