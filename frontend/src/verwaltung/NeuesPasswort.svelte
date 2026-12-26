@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Ein neues Passwort wählen: sichtbar machen oder vier Wörter vorschlagen lassen (Einladung und „Mein Konto“).
+  // Choose a new password: make it visible or have four words suggested (invitation and „Mein Konto“).
   import { Eye, EyeOff, Wand } from '@lucide/svelte';
   import { Input } from '$lib/components/ui/input';
   import { anfrage } from './api.svelte';

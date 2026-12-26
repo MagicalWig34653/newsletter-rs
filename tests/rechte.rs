@@ -1,6 +1,6 @@
-//! Rechte je Newsletter (Konzept Mehrfach-Newsletter, Abschnitt 5, Stufe E) gegen eine echte MariaDB, Mails im
-//! Speicher: Matrix aus Rechten × Newsletter × Personen für Verwaltung (HTTP) und Assistent (MCP), dazu ein
-//! Quelltext-Test, der jede Abfrage ohne Newsletter-Filter findet. Nur erfundene Daten (`example.test`).
+//! Rights per newsletter (multiple newsletters concept, section 5, stage E) against a real MariaDB, mails in
+//! memory: matrix of rights × newsletters × people for administration (HTTP) and assistant (MCP), plus a
+//! source test that finds every query without a newsletter filter. Invented data only (`example.test`).
 
 #[path = "gemeinsam/quellen.rs"]
 mod quellen;
@@ -41,7 +41,7 @@ impl Resp {
     }
 }
 
-/// Eine angemeldete Person.
+/// A logged-in person.
 #[derive(Clone)]
 struct Wer {
     id: u64,
@@ -53,7 +53,7 @@ struct Env {
     app: Router,
     st: Store,
     mcp: Arc<newsletter::mcp::Server>,
-    /// Newsletter 1 (Standard) und Newsletter 2.
+    /// Newsletter 1 (default) and newsletter 2.
     n1: u64,
     n2: u64,
 }
@@ -74,7 +74,7 @@ impl Env {
             .fetch_one(st.pool())
             .await
             .unwrap();
-        // Newsletter 2: in Stufe E legt ihn nur der Test an (die Seite „Newsletter“ kommt mit Stufe D).
+        // Newsletter 2: in stage E only the test creates it (the page „Newsletter“ comes with stage D).
         let n2 = sqlx::query(
             "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter', 'Zweiter Newsletter')",
         )
@@ -153,7 +153,8 @@ impl Env {
         Wer { id, token, csrf }
     }
 
-    /// Person mit Abo in den genannten Newsletter (SQL: in Stufe E legt noch kein Weg Abos in mehreren Newslettern an).
+    /// Person subscribed to the named newsletters (SQL: in stage E no way creates subscriptions in several newsletters
+    /// yet).
     async fn kontakt(&self, email: &str, newsletter: &[u64]) -> u64 {
         let id = sqlx::query(
             "INSERT INTO contacts (email, status, source, unsubscribe_token) VALUES (?, 'subscribed', 'test', ?)",
@@ -178,11 +179,11 @@ impl Env {
     }
 }
 
-/// Eine Person der Matrix mit dem, was sie laut ihren Gruppen darf.
+/// A person of the matrix with what they may do according to their groups.
 struct Person {
     wer: Wer,
     name: String,
-    /// Newsletter-Recht → Newsletter, für die es gilt.
+    /// Newsletter right → newsletters it applies to.
     rechte: BTreeMap<&'static str, BTreeSet<u64>>,
 }
 
@@ -196,12 +197,12 @@ impl Person {
     }
 }
 
-/// Die Welt der Matrix: drei Personen mit Abos, zwei Versände, fünfzehn Personen mit Gruppen.
+/// The world of the matrix: three people with subscriptions, two sends, fifteen people with groups.
 struct Welt {
     e: Env,
-    /// (E-Mail, ID, Newsletter)
+    /// (e-mail, ID, newsletter)
     kontakte: Vec<(&'static str, u64, Vec<u64>)>,
-    /// (ID, Newsletter)
+    /// (ID, newsletter)
     versaende: Vec<(u64, u64)>,
     /// One with all rights, then per right one person with exactly this right and one with all others. So a route
     /// or a tool that asks for the wrong right shows.
@@ -270,7 +271,7 @@ async fn welt() -> Welt {
     }
 }
 
-/// Der erwartete Status: `200`, sonst genau der genannte Ablehnungs-Status.
+/// The expected status: `200`, otherwise exactly the named rejection status.
 fn soll(darf: bool, sonst: StatusCode) -> StatusCode {
     if darf { StatusCode::OK } else { sonst }
 }
@@ -312,7 +313,7 @@ async fn matrix_empfaenger_je_newsletter_und_person() {
             }
             continue;
         }
-        // Liste und Übersicht folgen `kontakte.lesen`, der Export folgt `kontakte.export`.
+        // List and overview follow `kontakte.lesen`, the export follows `kontakte.export`.
         let erwartet = mit_recht("kontakte.lesen");
         let liste = w.e.get(&p.wer, "/admin/api/recipients").await.json();
         let da: BTreeSet<&str> = liste["empfaenger"]
@@ -342,7 +343,7 @@ async fn matrix_empfaenger_je_newsletter_und_person() {
         }
         let ueb = w.e.get(&p.wer, "/admin/api/overview").await.json();
         assert_eq!(ueb["angemeldet"], erwartet.len(), "Übersicht: {}", p.name);
-        // Einzelansicht: fremde Personen gibt es nicht (404, nicht 403).
+        // Single view: foreign people do not exist (404, not 403).
         for (m, id, _) in &w.kontakte {
             let r =
                 w.e.get(&p.wer, &format!("/admin/api/recipients/{id}"))
@@ -362,7 +363,7 @@ async fn matrix_aktionen_an_empfaengern_nur_in_erlaubten_newslettern() {
     let w = welt().await;
     for p in &w.personen {
         for (m, id, n) in &w.kontakte {
-            // Abmelden
+            // Unsubscribe
             let darf = p.sieht("kontakte.abmelden", n);
             let r =
                 w.e.post(
@@ -377,7 +378,8 @@ async fn matrix_aktionen_an_empfaengern_nur_in_erlaubten_newslettern() {
                 "abmelden {m}: {}",
                 p.name
             );
-            // Stufe C: abgemeldet werden nur die Abos der erlaubten Newsletter; die Person erst, wenn keines bleibt.
+            // Stage C: only the subscriptions of the allowed newsletters are unsubscribed; the person only when none
+            // remains.
             for nl in n {
                 let soll = if p.darf("kontakte.abmelden", *nl) {
                     "unsubscribed"
@@ -404,7 +406,7 @@ async fn matrix_aktionen_an_empfaengern_nur_in_erlaubten_newslettern() {
                     .await
                     .unwrap();
             }
-            // Adresse ändern: fremde Personen gibt es nicht
+            // Change address: foreign people do not exist
             let darf = p.sieht("kontakte.aendern", n);
             let r =
                 w.e.post(
@@ -435,7 +437,7 @@ async fn matrix_aktionen_an_empfaengern_nur_in_erlaubten_newslettern() {
 async fn matrix_anlegen_und_import_je_newsletter_und_person() {
     let w = welt().await;
     let (n1, n2) = (w.e.n1, w.e.n2);
-    // Ein fremder Ziel-Newsletter ist eine klare Ablehnung mit dem Namen des Rechts.
+    // A foreign target newsletter is a clear rejection with the name of the right.
     let fremd = |recht: &str| json!({"fehler": "recht", "recht": recht});
     for p in &w.personen {
         for n in [n1, n2] {
@@ -506,7 +508,7 @@ async fn matrix_versaende_je_newsletter_und_person() {
             .collect();
         assert_eq!(da, erwartet, "Versände: {}", p.name);
     }
-    // Je Person und Newsletter ein frischer Entwurf: jede Aktion mit ihrem erwarteten Status.
+    // A fresh draft per person and newsletter: every action with its expected status.
     for p in &w.personen {
         for n in [n1, n2] {
             let v =
@@ -639,7 +641,7 @@ async fn freigabe_geht_nur_an_die_abos_des_newsletters() {
     assert_eq!(an, vec!["a@example.test", "c@example.test"]);
 }
 
-/// Abos einer Person (Newsletter-IDs), nach ID sortiert.
+/// Subscriptions of a person (newsletter IDs), sorted by ID.
 async fn abos_von(st: &Store, email: &str) -> Vec<u64> {
     sqlx::query_scalar(
         "SELECT a.newsletter_id FROM abos a JOIN contacts c ON c.id = a.contact_id \
@@ -655,7 +657,7 @@ async fn abos_von(st: &Store, email: &str) -> Vec<u64> {
 async fn import_wirkt_nur_auf_den_gewaehlten_newsletter() {
     let w = welt().await;
     let (n1, n2) = (w.e.n1, w.e.n2);
-    // Die Person mit Recht für alle Newsletter wählt Newsletter 1: b@ gehört nur zu Newsletter 2 und bleibt.
+    // The person with the right for all newsletters chooses newsletter 1: b@ belongs only to newsletter 2 and stays.
     let alle = &w.personen[0].wer;
     let r = w
         .e
@@ -681,7 +683,7 @@ async fn import_wirkt_nur_auf_den_gewaehlten_newsletter() {
     };
     assert_eq!(status("b@example.test").await, "subscribed");
     assert_eq!(status("a@example.test").await, "unsubscribed");
-    // Eine neue Adresse bekommt ihr Abo nur im gewählten Newsletter.
+    // A new address gets its subscription only in the chosen newsletter.
     let r =
         w.e.post(
             alle,
@@ -700,7 +702,7 @@ async fn empfaenger_hinzufuegen_wirkt_nur_auf_den_gewaehlten_newsletter() {
     let w = welt().await;
     let (n1, n2) = (w.e.n1, w.e.n2);
     let alle = &w.personen[0].wer;
-    // b@ gehört nur zu Newsletter 2: in Newsletter 1 bleibt die Person unberührt, die Antwort nennt keine ID.
+    // b@ belongs only to newsletter 2: in newsletter 1 the person stays untouched, the answer names no ID.
     let r =
         w.e.post(
             alle,
@@ -718,7 +720,7 @@ async fn empfaenger_hinzufuegen_wirkt_nur_auf_den_gewaehlten_newsletter() {
             .unwrap();
     assert_eq!(angefragt, None);
     assert_eq!(abos_von(&w.e.st, "b@example.test").await, vec![n2]);
-    // Eine neue Adresse bekommt ihr Abo nur im gewählten Newsletter.
+    // A new address gets its subscription only in the chosen newsletter.
     let r =
         w.e.post(
             alle,
@@ -788,7 +790,7 @@ async fn role_api_creates_shows_changes_and_deletes() {
     assert!(find().await.is_none());
 }
 
-// ------------------------------------------------------------------------------------------ Assistent (MCP)
+// ------------------------------------------------------------------------------------------ Assistant (MCP)
 
 async fn werkzeug(e: &Env, user: &Wer, name: &str, args: Value) -> (bool, String) {
     let anfrage = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -812,7 +814,7 @@ fn nicht_da(id: u64) -> String {
 }
 
 impl Env {
-    /// Die Meldung für einen fremden Newsletter, wenn die Person nur `newsletter` zur Wahl hat.
+    /// The message for a foreign newsletter when the person only has `newsletter` to choose.
     async fn zur_wahl(&self, newsletter: u64) -> String {
         let (name, kennung): (String, String) =
             sqlx::query_as("SELECT name, kennung FROM newsletters WHERE id = ?")
@@ -834,9 +836,9 @@ async fn matrix_assistent_je_newsletter_und_person() {
         .await
         .unwrap();
     const DENIED: &str = "Dafür fehlt dir das Recht.";
-    // Jedes Werkzeug braucht das Chat-Recht und das Recht derselben Aktion in der Verwaltung.
+    // Every tool needs the chat right and the right of the same action in the administration.
     let may = |p: &Person, chat: &str, ui: &str, n: u64| p.darf(chat, n) && p.darf(ui, n);
-    // Die Liste folgt `assistent.lesen` und `versand.lesen` (vor den Entwürfen unten, sie zeigt nur die letzten 20).
+    // The list follows `assistent.lesen` and `versand.lesen` (before the drafts below, it shows only the last 20).
     for p in &w.personen {
         let (f, t) = werkzeug(e, &p.wer, "campaign_list", json!({})).await;
         let any = [n1, n2]
@@ -860,8 +862,8 @@ async fn matrix_assistent_je_newsletter_und_person() {
                 e.st.create_campaign_fuer("Matrix", "Text", None, n, Utc::now())
                     .await
                     .unwrap();
-            // Antwort: erlaubt beginnt sie mit `gut`; sonst gibt es den Versand nicht, und wer die Aktion bei
-            // keinem Newsletter hat, bekommt „kein Recht“.
+            // Answer: if allowed it starts with `gut`; otherwise the send does not exist, and whoever has the action at
+            // no newsletter gets „kein Recht“.
             let pruefe = |ui: &str, weg: &str, (f, t): (bool, String), gut: String| {
                 let chat = if ui == "versand.lesen" {
                     "assistent.lesen"
@@ -932,7 +934,7 @@ async fn matrix_assistent_je_newsletter_und_person() {
                 format!("Versand von Newsletter {v} läuft weiter."),
             );
 
-            // Neuer Entwurf und Import nennen den Ziel-Newsletter.
+            // New draft and import name the target newsletter.
             let args = json!({"newsletter": n, "betreff": "Neu", "text": "T"});
             let (f, t) = werkzeug(e, &p.wer, "entwurf_speichern", args).await;
             if may(p, senden, write, n) {
@@ -956,7 +958,7 @@ async fn matrix_assistent_je_newsletter_und_person() {
     }
 }
 
-// ------------------------------------------------------------- newsletter.bearbeiten und newsletter.verwalten
+// ------------------------------------------------------------- newsletter.bearbeiten and newsletter.verwalten
 
 async fn name_und_kennung(e: &Env, n: u64) -> (String, String) {
     sqlx::query_as("SELECT name, kennung FROM newsletters WHERE id = ?")
@@ -966,8 +968,8 @@ async fn name_und_kennung(e: &Env, n: u64) -> (String, String) {
         .unwrap()
 }
 
-/// Recht × Newsletter × Person, Verwaltung und Assistent: den Namen ändert nur `newsletter.bearbeiten` für diesen
-/// Newsletter, die Kennung nur das Kundenrecht `newsletter.verwalten`. Ohne Recht bleibt alles, wie es war.
+/// Right × newsletter × person, administration and assistant: only `newsletter.bearbeiten` for this newsletter
+/// changes the name, only the customer right `newsletter.verwalten` the slug. Without the right all stays as it was.
 #[tokio::test]
 async fn matrix_newsletter_aendern_je_newsletter_und_person() {
     let mut w = welt().await;
@@ -1008,7 +1010,7 @@ async fn matrix_newsletter_aendern_je_newsletter_und_person() {
             let wer = &p.name;
             let darf = p.darf("newsletter.bearbeiten", n);
 
-            // Verwaltung: Kennung.
+            // Administration: slug.
             let vorher = name_und_kennung(e, n).await;
             let neu = format!("kennung-{lauf}");
             let r = e
@@ -1031,7 +1033,7 @@ async fn matrix_newsletter_aendern_je_newsletter_und_person() {
                 "Kennung {n}: {wer}"
             );
 
-            // Assistent: zusätzlich braucht er sein Recht für den Newsletter (beim Namen) bzw. überhaupt.
+            // Assistant: it additionally needs its right for the newsletter (for the name) or at all.
             let vorher = name_und_kennung(e, n).await;
             let neu = format!("Chat {lauf}");
             let (f, t) = werkzeug(
@@ -1096,7 +1098,7 @@ async fn newsletter_aendern_prueft_eingaben_und_kunde() {
     let kennung_url = format!("/admin/api/newsletter/{n1}/slug");
     let vorher = name_und_kennung(e, n1).await;
     let zweiter = name_und_kennung(e, n2).await;
-    // Leer, zu lang, Zeilenumbruch, und doppelt: Der Assistent findet Newsletter über Name oder Kennung.
+    // Empty, too long, line break, and duplicate: the assistant finds newsletters by name or slug.
     let lang = "x".repeat(201);
     for name in [
         "",
@@ -1131,7 +1133,7 @@ async fn newsletter_aendern_prueft_eingaben_und_kunde() {
         );
     }
     assert_eq!(name_und_kennung(e, n1).await, vorher);
-    // Beides zugleich: Scheitert eines, bleibt auch das andere.
+    // Both at once: if one fails, the other stays too.
     let (f, t) = werkzeug(
         e,
         &wer,
@@ -1143,7 +1145,7 @@ async fn newsletter_aendern_prueft_eingaben_und_kunde() {
     assert_eq!(name_und_kennung(e, n1).await, vorher);
     let (f, t) = werkzeug(e, &wer, "newsletter_aendern", json!({"newsletter": n1})).await;
     assert!(f, "{t}");
-    // Ein Newsletter eines anderen Kunden ist nicht da.
+    // A newsletter of another customer is not there.
     let k2 = sqlx::query("INSERT INTO mandanten (name, kennung) VALUES ('Zweiter Kunde', 'zwei')")
         .execute(e.st.pool())
         .await
@@ -1167,7 +1169,7 @@ async fn newsletter_aendern_prueft_eingaben_und_kunde() {
         name_und_kennung(e, fremd).await,
         ("Fremd".to_string(), "fremd".to_string())
     );
-    // Die Änderung steht im Protokoll.
+    // The change is in the log.
     let args = json!({"newsletter": n1, "name": "  Rezepte  "});
     let (f, t) = werkzeug(e, &wer, "newsletter_aendern", args).await;
     assert!(!f, "{t}");
@@ -1182,7 +1184,7 @@ async fn newsletter_aendern_prueft_eingaben_und_kunde() {
     assert_eq!(zeilen, 1);
 }
 
-/// Konzept Abschnitt 5: Die Gruppen, die es schon gibt, bekommen die neuen Rechte.
+/// Concept section 5: the groups that already exist get the new rights.
 #[tokio::test]
 async fn bestehende_gruppen_bekommen_die_neuen_rechte() {
     let e = Env::neu().await;
@@ -1202,10 +1204,10 @@ async fn bestehende_gruppen_bekommen_die_neuen_rechte() {
     assert_eq!(ist, soll.map(|(g, r)| (g.to_string(), r.to_string())));
 }
 
-// -------------------------------------------------------------------------------- keine Abfrage ohne Filter
+// -------------------------------------------------------------------------------- no query without a filter
 
-/// Jedes Recht ist entweder ein Newsletter-Recht (gilt je Newsletter) oder ein Kundenrecht (gilt für den ganzen
-/// Kunden). Ein neues Recht muss hier eingeordnet werden, sonst fällt dieser Test durch.
+/// Every right is either a newsletter right (applies per newsletter) or a customer right (applies to the whole
+/// customer). A new right must be classified here, otherwise this test fails.
 const KUNDENRECHTE: &[&str] = &[
     "newsletter.verwalten",
     "benutzer.verwalten",
@@ -1233,7 +1235,7 @@ fn ist_kommentar(zeile: &str) -> bool {
     zeile.trim_start().starts_with("//")
 }
 
-/// Wörter (klein) und Satzzeichen mit ihrer Zeile; Leerraum, Zeilenfortsetzung, `\n` und Backticks trennen nur.
+/// Words (lower case) and punctuation with their line; whitespace, line continuation, `\n` and backticks only separate.
 fn zerlegen(zeilen: &[&str]) -> Vec<(usize, String)> {
     let mut aus = vec![];
     for (i, z) in zeilen.iter().enumerate() {
@@ -1258,7 +1260,7 @@ fn zerlegen(zeilen: &[&str]) -> Vec<(usize, String)> {
     aus
 }
 
-/// Steht an Stelle `i` eine Tabelle mit Abonnentendaten hinter FROM, JOIN, UPDATE, INTO oder in einer Komma-Liste?
+/// Is there a table with subscriber data at position `i` after FROM, JOIN, UPDATE, INTO or in a comma list?
 fn ist_tabellenzugriff(w: &[(usize, String)], i: usize) -> bool {
     if !["contacts", "abos", "campaigns", "deliveries"].contains(&w[i].1.as_str()) || i == 0 {
         return false;
@@ -1279,7 +1281,7 @@ fn ist_tabellenzugriff(w: &[(usize, String)], i: usize) -> bool {
     }
 }
 
-/// Prüfungen, die ein Freigabe-Kommentar nennen darf (dazu die Namen der Rechte).
+/// Checks an approval comment may name (besides the names of the rights).
 const PRUEFUNGEN: &[&str] = &[
     "kontakt_gate",
     "versand_gate",
@@ -1294,8 +1296,8 @@ const PRUEFUNGEN: &[&str] = &[
     "superadmin_gate",
 ];
 
-/// `nl-frei:` gilt nur mit benannter Prüfung: eine aus [`PRUEFUNGEN`] oder ein Recht in Backticks. Wo gar keine
-/// Person fragt, beginnt der Grund mit „Systemlauf“ oder „Öffentlicher Weg“.
+/// `nl-frei:` counts only with a named check: one of [`PRUEFUNGEN`] or a right in backticks. Where no person
+/// asks at all, the reason begins with „Systemlauf“ or „Öffentlicher Weg“.
 fn freigabe_benannt(text: &str) -> bool {
     text.split("nl-frei:").skip(1).any(|grund| {
         let grund = grund.trim_start();
@@ -1310,11 +1312,11 @@ fn freigabe_benannt(text: &str) -> bool {
     })
 }
 
-/// Zeilennummern (1-basiert) der Abfragen ohne Filter in einer Quelldatei.
+/// Line numbers (1-based) of the queries without a filter in a source file.
 fn abfragen_ohne_filter(text: &str) -> Vec<usize> {
     let text = ohne_testmodule(text);
     let zeilen: Vec<&str> = text.lines().collect();
-    // Eine Anweisung endet an einer Zeile mit `;`, `{` oder `}` am Ende (Kommentarzeilen zählen nicht).
+    // A statement ends at a line with `;`, `{` or `}` at the end (comment lines do not count).
     let ende = |j: usize| {
         let code = zeilen[j]
             .split(" // ")
@@ -1328,11 +1330,11 @@ fn abfragen_ohne_filter(text: &str) -> Vec<usize> {
         .filter(|&i| ist_tabellenzugriff(&woerter, i))
         .filter_map(|i| {
             let h = woerter[i].0;
-            // Von der Zeile nach dem Ende der vorigen Anweisung (samt Kommentar davor) bis zum eigenen Ende.
+            // From the line after the end of the previous statement (with the comment before it) up to its own end.
             let von = (0..h).rev().find(|&j| ende(j)).map_or(0, |j| j + 1);
             let bis = (h..zeilen.len()).find(|&j| ende(j)).unwrap_or(h);
             let anweisung = &zeilen[von..=bis];
-            // `{wo}` baut `filter_sql`, das den Umfang einsetzt.
+            // `{wo}` is built by `filter_sql`, which inserts the scope.
             let gefiltert = anweisung.iter().filter(|z| !ist_kommentar(z)).any(|z| {
                 z.contains(".contacts_sql(") || z.contains(".campaigns_sql(") || z.contains("{wo}")
             });
@@ -1343,8 +1345,8 @@ fn abfragen_ohne_filter(text: &str) -> Vec<usize> {
     fehlt
 }
 
-/// Die Abfragen auf Personen, Versände, Abos und Sendungen: Jede nimmt ihren Filter aus dem `Umfang` oder trägt
-/// `// nl-frei: <Prüfung>` (der Versand ist schon geprüft, Systemlauf, öffentlicher Weg).
+/// The queries on people, sends, subscriptions and deliveries: each takes its filter from the `Umfang` or carries
+/// `// nl-frei: <Prüfung>` (the send is already checked, system run, public way).
 #[test]
 fn keine_abfrage_ohne_newsletter_filter() {
     let mut fehlt = vec![];
@@ -1362,7 +1364,7 @@ fn keine_abfrage_ohne_newsletter_filter() {
     );
 }
 
-/// Belegt, dass die Regel fehlschlagen kann: jede Schreibweise einer ungefilterten Abfrage wird gefunden.
+/// Proves that the rule can fail: every spelling of an unfiltered query is found.
 #[test]
 fn regel_findet_ungefilterte_abfragen() {
     let funktion =
@@ -1428,14 +1430,14 @@ fn regel_findet_ungefilterte_abfragen() {
     }
 }
 
-/// Der Rumpf eines Werkzeugs (alles nach der Signatur) reicht den Umfang an eine Prüfung oder Abfrage weiter.
-/// Die Signatur zählt nicht mit: `umfang: &Scope` steht dort immer.
+/// The body of a tool (everything after the signature) passes the scope on to a check or query.
+/// The signature does not count: `umfang: &Scope` is always there.
 fn rumpf_reicht_umfang_weiter(werkzeug: &str) -> bool {
     let (_, rumpf) = werkzeug.split_once("{\n").unwrap_or(("", ""));
     rumpf.contains("umfang")
 }
 
-/// Belegt, dass die Prüfung fehlschlagen kann: ein Werkzeug mit dem Umfang in der Signatur, aber ohne Weitergabe.
+/// Proves that the check can fail: a tool with the scope in the signature but without passing it on.
 #[test]
 fn werkzeug_ohne_weitergabe_des_umfangs_faellt_durch() {
     let kaputt = "async fn bericht(&self, a: &Value, umfang: &Scope) -> Ergebnis {\n        let id = nummer(a, \"id\")?;\n        self.store.report(id).await\n    }";
@@ -1444,7 +1446,7 @@ fn werkzeug_ohne_weitergabe_des_umfangs_faellt_durch() {
     assert!(rumpf_reicht_umfang_weiter(gut));
 }
 
-/// Jede Route mit einem Newsletter-Recht und jedes Werkzeug des Assistenten fragt den `Umfang`.
+/// Every route with a newsletter right and every tool of the assistant asks the `Umfang`.
 #[test]
 fn jede_route_und_jedes_werkzeug_nutzt_den_umfang() {
     let text: String = alle_quellen()
@@ -2124,6 +2126,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "signup_protection",
+        "assistent.lesen",
+        Some("einstellungen.lesen"),
+    ),
+    (
+        "signup_protection_rejections",
         "assistent.lesen",
         Some("einstellungen.lesen"),
     ),

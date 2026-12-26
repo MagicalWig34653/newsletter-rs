@@ -1,21 +1,21 @@
-# Swarm-Smoke mit Standardwerten, 16.12.2026 (Karte 6FCA7229, Abweichung D2)
+# Swarm smoke with default values, 16.12.2026 (card 6FCA7229, deviation D2)
 
-Stand: Branch auf main 9c4ae24, Abbild lokal gebaut (arm64), `scripts/swarm-smoke.sh`, Wegwerf-Swarm. Ergebnis:
-**SMOKE GRÜN**, 1176 s.
+State: branch on main 9c4ae24, image built locally (arm64), `scripts/swarm-smoke.sh`, throwaway Swarm. Result:
+**SMOKE GRÜN** (green), 1176 s.
 
-- **Standardlauf** (Schritte 1–6): `setup.sh --yes` nur mit `--public-url`, `--db-host`, `--db-password-file` (`--tag` setzt
-  das Abbild unter Test ein). Die `.env` weicht nur in diesen Angaben und im Stand von der Vorlage ab; vorher schlug
-  genau diese Prüfung fehl (Sicherungsbefehl, Report-/Test-Adressen und Proxy-Netze standen darin).
-- **Zweiter Lauf** (Schritt 6b): neue Erstinstallation mit abweichendem Port, zwei Replikas, Website-Anbindung,
-  Sicherungsbefehl und `--admin-email`.
+- **Default run** (steps 1–6): `setup.sh --yes` with only `--public-url`, `--db-host`, `--db-password-file` (`--tag` inserts
+  the image under test). The `.env` differs from the template only in these values and in the state; before, exactly this
+  check failed (backup command, report/test addresses and proxy networks were in it).
+- **Second run** (step 6b): new first installation with a different port, two replicas, website connection,
+  backup command and `--admin-email`.
 
-Roter Lauf (Prüfung im alten Skript):
+Red run (check in the old script):
 
 ```
 [07:49:36 + 84s] FEHLER: Standardlauf ändert mehr als die Pflichtangaben: DB_HOST DB_PASSWORD_SECRET NEWSLETTER_BACKUP_COMMAND NEWSLETTER_IMAGE_TAG NEWSLETTER_IMAGE_TAG_PREVIOUS NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_PUBLIC_URL NEWSLETTER_REPORT_TO NEWSLETTER_TRUSTED_PROXIES 
 ```
 
-Grüner Lauf:
+Green run:
 
 ```
 [07:58:24 +  0s] Swarm-Smoke, Abbild newsletter-rs:abnahme-6fca (arm64), Host Darwin arm64

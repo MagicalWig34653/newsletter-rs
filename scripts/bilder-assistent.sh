@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Bildbeleg der Bedienung durch den Assistenten: spielt den Ablauf über `newsletter mcp` durch und
-# schreibt Bilder der echten Mails (aus Mailpit) nach docs/bilder/assistent/ sowie den Wortlaut aller
-# Werkzeug-Antworten nach docs/abnahme/assistent-ablauf.md. Eigene Container, nur Testadressen.
+# Picture proof of operation by the assistant: plays the flow through `newsletter mcp` and writes pictures of the
+# real mails (from Mailpit) to docs/bilder/assistent/ and the wording of all tool answers to
+# docs/abnahme/assistent-ablauf.md. Own containers, test addresses only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -13,10 +13,10 @@ trap aufraeumen EXIT
 
 playwright_bereit
 mariadb_start "$DB_NAME"
-# Wie ein echter Mailserver: Adressen unter alt.example.test gibt es nicht (Ablehnung beim Empfänger),
-# damit die Rückmeldung auch nicht erreichbare Adressen zeigt.
+# Like a real mail server: addresses under alt.example.test do not exist (rejected at the recipient),
+# so the feedback also shows unreachable addresses.
 mailpit_start "$MP_NAME" --smtp-allowed-recipients '^[^@]+@example\.test$'
-cargo build --features e2e  # mit dem Testhaken für Mailpit im eigenen Netz
+cargo build --features e2e  # with the test hook for Mailpit in the own network
 neue_db "$DB_NAME" assistent
 BIN=$ROOT/target/debug/newsletter DB_URL=$APP_DB_URL SMTP_ADDR=$E2E_SMTP_ADDR MAILPIT_API=$E2E_MAILPIT_API \
   ROOT=$ROOT node "$ROOT/scripts/bilder-assistent.mjs"

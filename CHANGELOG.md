@@ -1,21 +1,9 @@
-# Änderungen
+# Changelog
 
-Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). `deploy/swarm/update.sh` zeigt diese Liste
-vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`.
+Format follows [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). `deploy/swarm/update.sh` shows this list
+before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
-
-### „Text ändern“ auch für eingefügtes HTML unter „Mails an Leser“
-- Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und
-  tippen. Die Textfassung zieht mit, Gestaltung und Knöpfe bleiben.
-
-### Domains & Website
-- Neuer Menüpunkt „Domains & Website“: Hier stehen „Adresse in E-Mails“ und „Anmeldung über die eigene Website“.
-  Beides ist aus „Einstellungen“ → „Anmeldung“ umgezogen; dort bleibt ein Satz mit Link. Sichtbar für Personen, die
-  den Newsletter verwalten.
-- Assistent: Die Adresse in E-Mails ändert jetzt das Werkzeug `link_address_set`; `newsletter_settings_save` nimmt
-  `link_mode`, `link_host` und `link_url` nicht mehr an und sagt das.
-- Das Menü zeigt die markierte Seite auch in kleinen Fenstern, und ein Schatten zeigt, dass es weitergeht.
 
 ### Gespeicherte Ansichten auf „Empfänger“
 - Wer die Liste gefiltert hat, speichert den Filter unter einem Namen und ruft ihn über „Ansicht“ wieder auf, mit der
@@ -25,11 +13,52 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Ist gefiltert und noch nicht gespeichert, steht neben der Auswahl „Als Ansicht speichern“. Eine Ansicht zu
   überschreiben fragt vorher nach und lässt sich zurücknehmen.
 
-### Assistent: klare Antwort beim Abmelden
-- Nach dem Abmelden sagt der Assistent, wer von welchem Newsletter abgemeldet wurde und dass die Person ihn nicht mehr
-  bekommt. Vorher stand dort nur der Name des Newsletters.
-- Fehlt der Grund fürs Entfernen, sagt er das auch dann, wenn jemand nur abmelden darf (vorher: „Dafür fehlt dir das
-  Recht.“). Die Rechte selbst sind unverändert.
+### Editor
+- Beim Anlegen oder Anklicken eines Bausteins stehen seine Einstellungen wieder von oben da; bisher war am Rechner
+  unter Umständen „Bild wählen“ weggerollt.
+- Wer direkt nach dem Tippen die Seite wechselt, verliert die letzte Eingabe nicht mehr, und „Entwürfe“ zeigt gleich den neuen Stand.
+- Ist ein gewähltes Bild unter „Medien“ gelöscht worden, lässt sich beim Baustein wieder ein anderes wählen.
+- Unter „Mails an Leser“ und bei der Bildbeschreibung in „Medien“ kommt vor dem Verlassen eine Rückfrage,
+  wenn Änderungen noch nicht gespeichert sind. Bisher gingen sie ohne Hinweis verloren.
+- Beim Wechsel des Newsletters mit ungespeicherten Änderungen kommt nur noch eine Rückfrage statt zwei
+  nacheinander.
+
+### Verwaltung: Fehler aus 1.0.0 behoben
+- Beim Seitenwechsel liegen alte und neue Seite nicht mehr übereinander, und nichts wird mehr verzerrt. In den
+  Einstellungen wechselt nur noch die rechte Spalte.
+- Entwürfe zeigen auf dem Umschlag die Mail selbst, auch bei eingefügtem HTML.
+- Von „Liste ansehen“ geht es mit „Zurück zum Entwurf“ zurück.
+- Werkzeugleiste und Auswahlleiste stehen ohne weißen Kasten da; Kopf der Seitenleiste, schmale Seitenleiste und die
+  Adresse in „Newsletter bearbeiten“ sind aufgeräumt.
+- Haupttasten: weiße Schrift auf dunklerem Orange. Bestandene Prüfschritte haben einen grünen Haken,
+  „Änderung noch nicht übernommen“ ist deutlich rot.
+
+### HTML-Stück: Text ändern ohne Code
+- Ein Klick auf ein HTML-Stück unter „Gestalten“ sagt jetzt, dass sich Wörter und Links darin unter „Text ändern“
+  direkt in der Mail ändern lassen. Die Gestaltung des Stücks bleibt, wie sie war.
+
+### Schutz vor Bots: sehen, woher die Abweisungen kommen
+- Tippen Sie unter „Warum abgewiesen“ auf einen Grund: Sie sehen Website, Formular und Schritt. Eine als fremd
+  abgewiesene Website können Sie dort nach einer Rückfrage erlauben. Auch der KI-Assistent kann die Zahlen lesen.
+- Gezählt wird erst ab diesem Update; ältere Abweisungen gibt es nur als Summe. Gespeichert werden nur der Name der
+  Website, das Formular, der Grund und die Zahl je Tag, keine IP-Adressen.
+- Damit neue Anmeldungen ihrem Formular zugeordnet werden, kopieren Sie den Code eines Formulars neu auf Ihre Website.
+  Alter Code funktioniert weiter und steht als „Formular nicht bekannt“ da.
+
+### Erneut eingetragen: Mail „Sie sind bereits angemeldet“
+- Wer schon angemeldet ist und sich über die Anmeldeseite, die eigene Website oder ein Formular ohne Tag erneut
+  einträgt, bekommt jetzt die Mail „Sie sind bereits angemeldet“ (höchstens eine je Adresse und 24 Stunden). Die
+  Meldung im Formular bleibt für alle gleich.
+- Je Newsletter abschaltbar: „Einstellungen“ → „Anmeldung“, im Assistenten `already_subscribed_mail`. Vorgabe an,
+  auch für bestehende Newsletter. Formulare mit Tag schicken die Mail wie bisher immer.
+
+### „Text ändern“ unter „Mails an Leser“ am Handy
+- Am Handy öffnet „Mails an Leser“ jetzt in Handy-Breite, wie bei Entwürfen: eine eingefügte Mail mit festen Spalten steht
+  ganz da und ist rechts nicht mehr abgeschnitten.
+
+### „Text ändern“ zeigt breite Mails ganz
+- Eine eingefügte Mail, die breiter ist als der Platz im Editor, wird jetzt auch am Rechner als Ganzes verkleinert
+  gezeigt, bei Entwürfen und unter „Mails an Leser“. Bisher war sie rechts abgeschnitten.
 
 ## [1.0.0] – 2026-12-25
 
@@ -56,6 +85,33 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Im Protokoll steht bei einem vorhandenen Bild sein Dateiname statt „Bild (gelöscht)“.
 - Die Vorschau unter „Aussehen der Verwaltung“ zeigt die Anmeldung so, wie sie aussieht.
 - Ein breites eigenes Logo der Verwaltung wird auf der Anmeldeseite und im Menü nicht mehr gestaucht.
+
+### Update von älteren Ständen
+- Das Update von 0.22.0 oder älter bricht nicht mehr ab, wenn sich die Namen zweier Rechtegruppen verschiedener
+  Newsletter nur in Akzenten, „ß“/„ss“ oder einem Leerzeichen am Ende unterscheiden („Büro“ und „Buro“). Die Rechte
+  bleiben je Person gleich.
+- Das Update von 0.20.0 oder älter wird nicht mehr wegen Personen abgelehnt, die sich über ein Formular mit Tag
+  angemeldet und bestätigt haben. Die Vorprüfung nannte sie „nur vorgemerkt“ und riet, sie zu löschen; das Update
+  macht sie zu Abonnenten.
+
+### „Text ändern“ auch für eingefügtes HTML unter „Mails an Leser“
+- Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und
+  tippen. Die Textfassung zieht mit, Gestaltung und Knöpfe bleiben.
+
+### Domains & Website
+- Neuer Menüpunkt „Domains & Website“: Hier stehen „Adresse in E-Mails“ und „Anmeldung über die eigene Website“.
+  Beides ist aus „Einstellungen“ → „Anmeldung“ umgezogen; dort bleibt ein Satz mit Link. Sichtbar für Personen, die
+  den Newsletter verwalten.
+- Assistent: Die Adresse in E-Mails ändert jetzt das Werkzeug `link_address_set`; `newsletter_settings_save` nimmt
+  `link_mode`, `link_host` und `link_url` nicht mehr an und sagt das.
+- Das Menü zeigt die markierte Seite auch in kleinen Fenstern, und eine feine Linie zeigt, dass es weitergeht.
+
+### Assistent: klare Antwort beim Abmelden
+- Nach dem Abmelden sagt der Assistent, wer von welchem Newsletter abgemeldet wurde und dass die Person ihn nicht mehr
+  bekommt. Vorher stand dort nur der Name des Newsletters.
+- Wird der Newsletter als „falsch zugeordnet“ entfernt, sagt die Antwort auch das.
+- Fehlt der Grund fürs Entfernen, sagt er das auch dann, wenn jemand nur abmelden darf (vorher: „Dafür fehlt dir das
+  Recht.“). Die Rechte selbst sind unverändert.
 
 ### Die Nummer 1.0.0
 - Mit diesem Release trägt das Newslettersystem die Nummer 1.0.0. Formulare, Links, Mails und Einstellungen laufen nach dem Update
@@ -883,13 +939,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   ohne Eintrag erscheint dort nichts. Neue Datenbank-Migration `0026`; vor dem Update wie gewohnt sichern.
 - Betrieb: `update.sh --rollback` auf ein Abbild von vor der Kundentrennung bricht ab, sobald es mehr als einen Kunden
   gibt. Wer nach einem Rückweg im alten Abbild angelegt wurde, gehört nach dem erneuten Update zum ersten Kunden
-  ([Rückweg bei mehreren Kunden](docs/deploy-anleitung.md#rückweg-bei-mehreren-kunden)).
+  ([Rückweg bei mehreren Kunden](docs/deploy-anleitung.md#rollback-with-several-customers)).
 - Einrichtung: `setup.sh` setzt Empfänger der Versandberichte, Prüfadressen und zusätzliche Proxys nicht mehr
   (`--report-to`, `--test-addresses`, `--trusted-proxies` werden mit Hinweis ignoriert). Gepflegt werden sie nur in der
   Verwaltung („Einstellungen“ und „Server“). Vorhandene Einträge in `.env` bleiben und gelten wie bisher.
 - Betrieb: `update.sh` und `settings.sh` laufen im Swarm nie gleichzeitig (Sperre `<STACK>_deployment-lock`); ein zweiter
   Lauf bricht ab und nennt, wer die Sperre hält. Ist Docker nicht erreichbar, ändern beide nichts
-  ([Betrieb](docs/BETRIEB.md#deploy-sperre-swarm)).
+  ([Betrieb](docs/BETRIEB.md#deployment-lock-swarm)).
 - Anmelden geht auch mit E-Mail-Adresse und Passwort; der Passkey bleibt gleichwertig. Auf einem neuen Gerät kommt
   dabei ein Code per E-Mail, das Gerät lässt sich 90 Tage merken. Freiwillig: zweite Stufe mit Authenticator-App und
   Wiederherstellungscodes (Pflicht für ein Passwort mit Rechten über alle Kunden). „Passwort vergessen“ per Link,

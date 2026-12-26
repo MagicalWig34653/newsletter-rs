@@ -1,5 +1,5 @@
-// Screenshots der Seiten für mehrere Kunden (hell/dunkel, Desktop/Handy) mit Testdaten.
-// Aufruf nur über scripts/bilder-mandanten.sh (setzt BASE, MAILPIT_API, SMTP, OUT, VERWALTER_LINK).
+// Screenshots of the pages for several customers (light/dark, desktop/phone) with test data.
+// Run only via scripts/bilder-mandanten.sh (sets BASE, MAILPIT_API, SMTP, OUT, VERWALTER_LINK).
 import { chromium } from './node_modules/playwright/index.mjs';
 import { link, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from './browser-hilfen.mjs';
 import { mkdirSync } from 'node:fs';
@@ -9,7 +9,7 @@ mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ args: ['--lang=de-DE'] });
 mailJa(browser);
 
-// Chef richtet den Passkey ein; danach genügt dessen Sitzung (Cookie) für alle Bilder.
+// The boss sets up the passkey; afterwards that session (cookie) is enough for all pictures.
 const erst = await browser.newContext({ locale: 'de-DE' });
 const p = await erst.newPage();
 await passkeyEinrichten(p, VERWALTER_LINK);
@@ -40,14 +40,14 @@ for (const n of ['anna', 'bernd', 'carla']) {
 await rq.post(`${BASE}/api/subscribe`, { data: { email: 'paula.patientin@example.test', einwilligung: true }, headers: { Origin: BASE } });
 const zustand = await erst.storageState();
 
-// Die eingeladene Person richtet ihren Passkey über den Link aus der Einladungs-Mail ein.
+// The invited person sets up a passkey through the link from the invitation mail.
 const { mail } = postfach(API);
 const veraKontext = await browser.newContext({ locale: 'de-DE' });
 const v = await veraKontext.newPage();
 await passkeyEinrichten(v, link(await mail('vera.vorstand@example.test', 'Zugang'), '/admin/setup'));
 const veraZustand = await veraKontext.storageState();
 
-// Roter Rahmen um das Geprüfte, unten ein Satz dazu (nur im Bild, nicht in der App).
+// Red frame around what is being checked, a sentence about it below (only in the picture, not in the app).
 async function markiere(seite, ziel, satz) {
   await ziel.evaluate((e) => Object.assign(e.style, { outline: '3px solid #e11d48', outlineOffset: '2px' }));
   await seite.evaluate((s) => {
@@ -120,7 +120,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await bild('anmeldeseite-erster-kunde');
     await ctx.close();
 
-    // Derselbe Chef beim ersten Kunden: andere Empfänger.
+    // The same boss at the first customer: other recipients.
     const eins = await browser.newContext({ locale: 'de-DE', colorScheme, viewport, storageState: zustand });
     const e = await eins.newPage();
     await e.goto(`${BASE}/admin/recipients`);
@@ -128,7 +128,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await e.screenshot({ path: `${OUT}/empfaenger-erster-kunde-${modus}${endung}.png`, fullPage: true });
     await eins.close();
 
-    // Die nur für den Verein eingeladene Person: kein Umschalter, kein Menüpunkt „Newsletter“.
+    // The person invited only for the club: no switcher, no menu item "Newsletter".
     const vera = await browser.newContext({ locale: 'de-DE', colorScheme, viewport, storageState: veraZustand });
     const w = await vera.newPage();
     await w.goto(`${BASE}/admin`);
@@ -141,7 +141,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
   }
 }
 
-// Wechseln und Anlegen: eigene Sitzung ohne vorgewählten Kunden (beginnt beim ersten).
+// Switching and creating: own session without a preselected customer (starts at the first one).
 const NEUE = ['Beispielbäckerei', 'Beispielgarten', 'Beispielchor', 'Beispielladen'];
 for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
   for (const [endung, viewport] of Object.entries(GROESSEN)) {

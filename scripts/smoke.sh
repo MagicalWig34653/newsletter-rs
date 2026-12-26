@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Smoke-Test eines fertig gebauten Abbilds für EINE Plattform:
-#   scripts/smoke.sh linux/amd64 [ABBILD]      (Standard-Abbild: newsletter-rs:abnahme)
-# Startet eigene Container (Präfix newsletter-rs-smoke-) mit MariaDB und Mailpit in einem eigenen Netz,
-# richtet den Bestand mit dem Vorgänger-Release ein, aktualisiert auf das Abbild und prüft Start, Migrationen, /healthz, das Unterkommando healthcheck, die Anmeldung bis zur
-# Bestätigungs-Mail in Mailpit und die Bestätigung bis zur Willkommens-Mail. Entfernt danach nur
-# die eigenen Container und das eigene Netz. Mit SMOKE_LOG=DATEI wird die Ausgabe zusätzlich dorthin
-# geschrieben (als Beleg). Mails gehen ausschließlich an Mailpit, Adressen nur unter example.test.
+# Smoke test of a finished image for ONE platform:
+#   scripts/smoke.sh linux/amd64 [IMAGE]      (default image: newsletter-rs:abnahme)
+# Starts its own containers (prefix newsletter-rs-smoke-) with MariaDB and Mailpit in an own network,
+# sets up the data with the predecessor release, updates to the image and checks start, migrations, /healthz, the
+# subcommand healthcheck, the signup through to the confirmation mail in Mailpit and the confirmation through to the
+# welcome mail. Afterwards removes only its own containers and network. With SMOKE_LOG=FILE the output is also
+# written there (as evidence). Mails go to Mailpit only, addresses only under example.test.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,7 +21,7 @@ NETZ=newsletter-rs-smoke-netz-$ARCH
 DB=newsletter-rs-smoke-mariadb-$ARCH
 MP=newsletter-rs-smoke-mailpit-$ARCH
 APP=newsletter-rs-smoke-app-$ARCH
-DB_PW=nur-smoke-test # Wegwerf-Passwort der Smoke-Datenbank, existiert nur während des Laufs
+DB_PW=nur-smoke-test # throwaway password of the smoke database, exists only during the run
 
 if [[ -n "${SMOKE_LOG:-}" ]]; then exec > >(tee "$SMOKE_LOG") 2>&1; fi
 START=$(date +%s)
@@ -42,7 +42,7 @@ frei() { python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)
 
 log "Smoke $PLATTFORM, Abbild $ABBILD"
 log "Docker $(docker version --format '{{.Server.Version}}'), Host $(uname -sm)"
-# Ohne containerd-Abbildspeicher (z. B. CI) kennt inspect kein --platform; dann ist das Abbild einarchitektonisch.
+# Without the containerd image store (e.g. CI) inspect knows no --platform; then the image has a single architecture.
 INFO=$(docker image inspect --platform "$PLATTFORM" "$ABBILD" --format '{{.Os}}/{{.Architecture}} {{.Id}}' 2>/dev/null ||
   docker image inspect "$ABBILD" --format '{{.Os}}/{{.Architecture}} {{.Id}}' 2>/dev/null) ||
   fehler "Abbild $ABBILD für $PLATTFORM fehlt (erst scripts/image-lokal.sh bauen)"

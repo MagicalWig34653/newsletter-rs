@@ -154,7 +154,7 @@ assert.equal(await button('Mails senden', dialog()).isDisabled(), true);
 await images('dialog-nobody');
 await button('Abbrechen', dialog()).click();
 
-// ---------------------------------------------------------------- Without the right for "ohne Bestätigung": only the mail
+// ------------------------------------------------------------- Without the right for "ohne Bestätigung": only the mail
 const m = await page();
 await passkeyEinrichten(m, MEMBER_LINK);
 await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();

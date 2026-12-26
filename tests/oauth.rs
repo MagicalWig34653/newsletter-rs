@@ -1,6 +1,7 @@
-//! Remote-MCP unter /mcp mit OAuth (Vorbild thermoctl): Metadaten, Selbstanmeldung der Clients,
-//! Anmeldung per Passkey (virtueller Authenticator `passkey::testgeraet`) mit Zustimmung, Code-Tausch mit PKCE, Refresh-Rotation und die Prüfung am Endpunkt.
-//! Gegen eine echte MariaDB (TEST_DATABASE_URL), Mails im Speicher.
+//! Remote MCP under /mcp with OAuth (modelled on thermoctl): metadata, clients registering themselves,
+//! login by passkey (virtual authenticator `passkey::testgeraet`) with consent, code exchange with PKCE,
+//! refresh rotation and the check at the endpoint.
+//! Against a real MariaDB (TEST_DATABASE_URL), mails in memory.
 
 #[path = "gemeinsam/aufbau.rs"]
 mod aufbau;
@@ -35,7 +36,7 @@ struct Env {
     mail: Arc<MemMailer>,
     now: Arc<Mutex<DateTime<Utc>>>,
     installation: Arc<Installation>,
-    /// Virtuelle Geräte der Benutzer, nach Adresse.
+    /// Virtual devices of the users, by address.
     geraete: Mutex<std::collections::HashMap<String, Geraet>>,
 }
 
@@ -164,8 +165,8 @@ impl Env {
         .await
     }
 
-    /// Legt einen Benutzer mit Passkey auf einem virtuellen Gerät an und gibt ihm eine eigene Gruppe mit
-    /// genau diesen Rechten.
+    /// Creates a user with a passkey on a virtual device and gives them their own group with
+    /// exactly these rights.
     async fn benutzer(&self, email: &str, rechte: &[&str]) -> u64 {
         use newsletter::benutzer;
         let now = *self.now.lock().unwrap();
@@ -187,7 +188,7 @@ impl Env {
         id
     }
 
-    /// Antwort des Geräts von `email` auf frische Optionen der Anmeldeseite (wie `passkey.js`).
+    /// The device's answer for `email` to fresh options of the login page (like `passkey.js`).
     async fn passkey(&self, email: &str) -> String {
         let r = self
             .send(
@@ -231,7 +232,7 @@ impl Env {
         q
     }
 
-    /// Anmeldung per Passkey und Zustimmung im Formular; liefert die Antwort (bei Erfolg 303 zum Client).
+    /// Login by passkey and consent in the form; returns the answer (on success 303 to the client).
     async fn zustimmen(&self, client: &str, email: &str, scope: Option<&str>) -> Resp {
         let pk = self.passkey(email).await;
         self.zustimmen_mit(client, &pk, scope).await
@@ -280,7 +281,7 @@ impl Env {
         .await
     }
 
-    /// Kompletter Ablauf bis zum Token-Paar.
+    /// Complete flow up to the token pair.
     async fn tokens(&self, email: &str, rechte: &[&str], scope: Option<&str>) -> (String, Value) {
         self.benutzer(email, rechte).await;
         let client = self.register().await;
@@ -477,7 +478,7 @@ async fn ganzer_ablauf_bis_zum_werkzeug() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert!(r.header("content-type").starts_with("application/json"));
     assert_eq!(r.json()["result"]["serverInfo"]["name"], "newsletter");
-    // Benachrichtigungen: 202 ohne Inhalt.
+    // Notifications: 202 without content.
     let r = e
         .mcp(
             Some(&access),
@@ -507,7 +508,7 @@ async fn ganzer_ablauf_bis_zum_werkzeug() {
     let v = r.json();
     assert_ne!(v["result"]["isError"], true, "{v}");
     let id = v["result"]["structuredContent"]["id"].clone();
-    // Test-Mail geht an die Prüfadresse; den Freigabe-Code sieht nur, wer die Mail liest.
+    // The test mail goes to the test address; only whoever reads the mail sees the release code.
     let r = e
         .aufruf(&access, "test_mail_senden", json!({"id": id}))
         .await;
@@ -543,7 +544,7 @@ async fn token_abgelaufen_401_und_refresh_hilft() {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    // Refresh-Token nach 30 Tagen ungültig.
+    // Refresh token invalid after 30 days.
     *e.now.lock().unwrap() += Duration::days(31);
     let r = e.refresh(&client, &tok(&neu, "refresh_token")).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
@@ -592,6 +593,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "signup_mail_read".to_string(),
             "signup_mails".to_string(),
             "signup_protection".to_string(),
+            "signup_protection_rejections".to_string(),
             "tags".to_string(),
             "template_list".to_string()
         ]
@@ -614,7 +616,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
 #[tokio::test]
 async fn rechte_des_benutzers_begrenzen_den_scope() {
     let e = env().await;
-    // Nur Leserecht in der Gruppe: der volle Wunsch wird auf das Recht gekürzt.
+    // Only the read right in the group: the full request is cut down to that right.
     let (_, t) = e
         .tokens(
             "nurlesen@example.test",
@@ -623,13 +625,13 @@ async fn rechte_des_benutzers_begrenzen_den_scope() {
         )
         .await;
     assert_eq!(t["scope"], "assistent.lesen");
-    // Ohne jedes Recht für den Assistenten keine Zustimmung.
+    // Without any right for the assistant no consent.
     e.benutzer("ohne@example.test", &["kontakte.lesen"]).await;
     let client = e.register().await;
     let r = e.zustimmen(&client, "ohne@example.test", None).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
     assert!(r.body.contains("keine Berechtigung"), "{}", r.body);
-    // Unbekannter Scope: Fehler zurück an den Client.
+    // Unknown scope: error back to the client.
     let r = e
         .get(&format!(
             "/oauth/authorize?{}",
@@ -680,7 +682,7 @@ async fn rechte_entzogen_oder_gesperrt_wirkt_sofort() {
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
 }
 
-/// Unter https trägt das Cookie der Sitzung beim Setzen wie beim Löschen dieselben Merkmale, samt `Secure`.
+/// Under https the session cookie carries the same attributes when set and when deleted, including `Secure`.
 #[tokio::test]
 async fn sitzungs_cookie_unter_https_wird_wie_gesetzt_geloescht() {
     let e = env().await;
@@ -737,8 +739,8 @@ async fn sitzungs_cookie_unter_https_wird_wie_gesetzt_geloescht() {
     );
 }
 
-/// Beide Anmeldewege nennen eine Sperre mit demselben Satz samt Ende (deutsche Zeit, auf die volle Minute
-/// aufgerundet), bei Passwort und Passkey, für die Adresse wie für das Konto.
+/// Both login ways name a lockout with the same sentence with its end (German time, rounded up to the full
+/// minute), with password and passkey, for the address as for the account.
 #[tokio::test]
 async fn sperre_nennt_auf_beiden_wegen_denselben_text_mit_ende() {
     let e = env().await;
@@ -789,14 +791,14 @@ async fn sperre_nennt_auf_beiden_wegen_denselben_text_mit_ende() {
         assert!(r.json()["gesperrt_bis"].is_string(), "{}", r.body);
     };
 
-    // Adresse: 5 Fehlversuche, 15 Minuten.
+    // Address: 5 failed attempts, 15 minutes.
     vor(Duration::seconds(30));
     for _ in 0..5 {
         assistent(&falsch).await;
     }
     beide_nennen("Zu viele Versuche. Die Anmeldung ist bis 11:16 Uhr gesperrt.").await;
 
-    // Konto: 50 Fehlversuche in 24 Stunden, 60 Minuten; dabei unter der Schwelle der Adresse bleiben.
+    // Account: 50 failed attempts in 24 hours, 60 minutes; stay below the threshold of the address meanwhile.
     for i in 0..45 {
         if i % 4 == 0 {
             vor(Duration::minutes(16));
@@ -830,19 +832,19 @@ async fn anmeldeseite_und_falscher_passkey() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert!(r.header("content-type").starts_with("text/html"));
     assert_eq!(r.header("cache-control"), "no-store");
-    // Browser schicken bei „no-referrer“ für Formular-POSTs `Origin: null`; die Prüfung des Ursprungs
-    // beim Abschicken bräuchte dann eine Ausnahme. „same-origin“ verrät nach außen ebenfalls nichts.
+    // With „no-referrer“ browsers send `Origin: null` for form POSTs; the origin check
+    // on submit would then need an exception. „same-origin“ gives nothing away to the outside either.
     assert_eq!(r.header("referrer-policy"), "same-origin");
     let csp = r.header("content-security-policy");
     assert!(csp.contains("frame-ancestors 'none'"));
     assert!(!csp.contains("unsafe-inline"), "{csp}");
-    // Nach dem Abschicken leitet der Server zum Client weiter; Browser prüfen auch dieses Ziel gegen
-    // form-action. Erlaubt ist genau der Ursprung der Rücksprungadresse dieser Anfrage.
+    // After submitting, the server redirects to the client; browsers check this target against
+    // form-action too. Allowed is exactly the origin of this request's redirect address.
     assert!(
         csp.contains("form-action 'self' https://claude.example.test;"),
         "{csp}"
     );
-    // Das Newsletter-Icon im Tab (Karte 385C011C), von der eigenen Adresse und ohne fremde Quelle.
+    // The newsletter icon in the tab (card 385C011C), from our own address and without a foreign source.
     for erwartet in [
         r#"<link rel="icon" type="image/png" sizes="16x16" href="/admin/icon/favicon-16.png">"#,
         r#"<link rel="icon" type="image/png" sizes="32x32" href="/admin/icon/favicon-32.png">"#,
@@ -852,10 +854,10 @@ async fn anmeldeseite_und_falscher_passkey() {
     }
     assert!(r.body.contains("Claude"), "Name des Clients fehlt");
     assert!(r.body.contains("claude.example.test"), "Ziel fehlt");
-    // Passkey oder E-Mail und Passwort; das Skript kommt als eigene Datei.
+    // Passkey or e-mail and password; the script comes as its own file.
     assert!(r.body.contains("Mit Passkey anmelden"));
     assert!(r.body.contains("name=\"passkey\""));
-    // Seit Karte CE6D8F74 auch mit E-Mail und Passwort.
+    // Since card CE6D8F74 also with e-mail and password.
     assert!(r.body.contains("type=\"password\""));
     assert!(r.body.contains("name=\"passwort\""));
     assert!(
@@ -866,7 +868,7 @@ async fn anmeldeseite_und_falscher_passkey() {
     assert_eq!(js.status, StatusCode::OK);
     assert!(js.header("content-type").starts_with("text/javascript"));
     assert!(js.body.contains("navigator.credentials.get"));
-    // Gestaltet wie die Anmeldung der Verwaltung (Karte, Knöpfe, hell und dunkel); eigene Datei wegen CSP.
+    // Styled like the administration's login (card, buttons, light and dark); own file because of CSP.
     assert!(
         r.body
             .contains("<link rel=\"stylesheet\" href=\"/oauth/stil.css\">")
@@ -879,7 +881,7 @@ async fn anmeldeseite_und_falscher_passkey() {
     assert!(stil.body.contains("prefers-color-scheme: dark"));
     assert!(stil.body.contains(".karte"));
     // Lab glass look like the administration: orange main button, its heading font served by the program itself.
-    assert!(stil.body.contains("--haupt: #f4822f"), "main button colour");
+    assert!(stil.body.contains("--haupt: #cf4400"), "main button colour");
     assert!(
         stil.body.contains("url(\"/oauth/national-park.woff2\")"),
         "heading font"
@@ -892,7 +894,7 @@ async fn anmeldeseite_und_falscher_passkey() {
             .contains("font-src 'self';"),
         "font blocked by the policy"
     );
-    // Fehlermeldung wie in der Verwaltung: gleicher Kasten mit Symbol, gleicher Wortlaut beim Abbruch.
+    // Error message as in the administration: same box with icon, same wording on abort.
     assert!(
         r.body
             .contains("<div class=\"fehler\" role=\"alert\" id=\"passkey-meldung\" hidden>"),
@@ -903,7 +905,7 @@ async fn anmeldeseite_und_falscher_passkey() {
         "Der Vorgang wurde abgebrochen oder hat zu lange gedauert. Bitte noch einmal versuchen."
     ));
     assert!(!js.body.contains("Die Anmeldung wurde abgebrochen"));
-    // Optionen nur vom eigenen Ursprung.
+    // Options only from our own origin.
     let r = e
         .send(
             "POST",
@@ -917,7 +919,7 @@ async fn anmeldeseite_und_falscher_passkey() {
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
 
-    // Ohne, mit kaputtem oder fremdem Passkey: gleiche Ablehnung.
+    // Without, with a broken or with a foreign passkey: the same rejection.
     let mut fremd = Geraet::neu(PUBLIC);
     let x = e.benutzer("x@example.test", ALLE).await;
     let jetzt = *e.now.lock().unwrap();
@@ -954,7 +956,7 @@ async fn anmeldeseite_und_falscher_passkey() {
             r.body
         );
     }
-    // Dieselbe Antwort zweimal: die Challenge ist verbraucht.
+    // The same answer twice: the challenge is consumed.
     let pk = e.passkey("p@example.test").await;
     assert_eq!(
         e.zustimmen_mit(&client, &pk, None).await.status,
@@ -964,7 +966,7 @@ async fn anmeldeseite_und_falscher_passkey() {
         e.zustimmen_mit(&client, &pk, None).await.status,
         StatusCode::UNAUTHORIZED
     );
-    // Ablehnen schickt access_denied zurück.
+    // Declining sends access_denied back.
     let ch = challenge(VERIFIER);
     let r = e
         .post_form(
@@ -985,7 +987,7 @@ async fn anmeldeseite_und_falscher_passkey() {
     let q = query_of(&r.header("location"));
     assert_eq!(q["error"], "access_denied");
     assert_eq!(q["state"], "xyz");
-    // Fremde Webseite darf das Formular nicht abschicken.
+    // A foreign website must not submit the form.
     let r = e
         .send(
             "POST",
@@ -1005,7 +1007,7 @@ async fn unzulaessige_anfragen_an_authorize() {
     let e = env().await;
     let client = e.register().await;
     let q = e.authorize_query(&client, None);
-    // Unbekannter Client oder fremde Rücksprungadresse: Fehlerseite, keine Weiterleitung.
+    // Unknown client or foreign redirect address: error page, no redirect.
     for kaputt in [
         q.replace(&enc(&client), "unbekannt"),
         q.replace(&enc(REDIRECT), &enc("https://boese.example.test/cb")),
@@ -1014,7 +1016,7 @@ async fn unzulaessige_anfragen_an_authorize() {
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{kaputt}");
         assert!(r.header("location").is_empty());
     }
-    // Fehlende oder falsche Ressource, fehlendes PKCE: Fehler zurück an den Client.
+    // Missing or wrong resource, missing PKCE: error back to the client.
     for (kaputt, fehler) in [
         (
             q.replace(&format!("&resource={}", enc(RESOURCE)), ""),
@@ -1049,7 +1051,7 @@ async fn code_tausch_pruefungen_und_wiederholung() {
     let e = env().await;
     e.benutzer("c@example.test", ALLE).await;
     let client = e.register().await;
-    // Falscher Verifier: abgelehnt, und der Code ist damit verbraucht.
+    // Wrong verifier: rejected, and the code is consumed with it.
     let code = e.code(&client, "c@example.test", None).await;
     let r = e
         .post_form(
@@ -1069,14 +1071,14 @@ async fn code_tausch_pruefungen_und_wiederholung() {
         e.tausch(&client, &code).await.json()["error"],
         "invalid_grant"
     );
-    // Abgelaufener Code (5 Minuten).
+    // Expired code (5 minutes).
     let code = e.code(&client, "c@example.test", None).await;
     *e.now.lock().unwrap() += Duration::minutes(6);
     assert_eq!(
         e.tausch(&client, &code).await.json()["error"],
         "invalid_grant"
     );
-    // Zweiter Tausch desselben Codes sperrt die daraus entstandenen Tokens.
+    // A second exchange of the same code revokes the tokens created from it.
     let code = e.code(&client, "c@example.test", None).await;
     let t = e.tausch(&client, &code).await.json();
     let access = tok(&t, "access_token");
@@ -1091,7 +1093,7 @@ async fn code_tausch_pruefungen_und_wiederholung() {
         )
         .await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
-    // Unbekannte Grant-Art.
+    // Unknown grant type.
     let r = e
         .post_form("/oauth/token", &[("grant_type", "password")])
         .await;
@@ -1104,7 +1106,7 @@ async fn refresh_wiederverwendet_sperrt_die_familie() {
     let (client, t) = e.tokens("r@example.test", ALLE, None).await;
     let alt = tok(&t, "refresh_token");
     let neu = e.refresh(&client, &alt).await.json();
-    // Das alte Refresh-Token noch einmal: alles aus dieser Anmeldung ist gesperrt.
+    // The old refresh token once more: everything from this login is revoked.
     let r = e.refresh(&client, &alt).await;
     assert_eq!(r.json()["error"], "invalid_grant");
     let r = e
@@ -1138,7 +1140,7 @@ async fn widerruf() {
         )
         .await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
-    // Unbekanntes Token: dieselbe Antwort.
+    // Unknown token: the same answer.
     let r = e
         .post_form("/oauth/revoke", &[("token", "gibtsnicht")])
         .await;
@@ -1167,7 +1169,7 @@ async fn registrierung_prueft_die_angaben() {
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{body}");
         assert_eq!(r.json()["error"], "invalid_client_metadata", "{body}");
     }
-    // Lokale Rücksprungadressen (Claude Code, Desktop) dürfen http sein.
+    // Local redirect addresses (Claude Code, desktop) may be http.
     let r = e
         .send(
             "POST",
@@ -1189,10 +1191,10 @@ async fn endpunkt_transport() {
     let (_, t) = e.tokens("t@example.test", ALLE, None).await;
     let access = tok(&t, "access_token");
     let auth = format!("Bearer {access}");
-    // Kein SSE-Strom: GET 405.
+    // No SSE stream: GET 405.
     let r = e.send("GET", "/mcp", &[("authorization", &auth)], "").await;
     assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED);
-    // Fremder Origin (DNS-Rebinding): 403.
+    // Foreign origin (DNS rebinding): 403.
     let r = e
         .send(
             "POST",
@@ -1206,7 +1208,7 @@ async fn endpunkt_transport() {
         )
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
-    // Kaputtes JSON: Parse-Fehler nach JSON-RPC.
+    // Broken JSON: parse error as in JSON-RPC.
     let r = e
         .send(
             "POST",
@@ -1220,7 +1222,7 @@ async fn endpunkt_transport() {
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
     assert_eq!(r.json()["error"]["code"], -32700);
-    // Größere Entwürfe (HTML) passen durch.
+    // Larger drafts (HTML) fit through.
     let gross = "x".repeat(200_000);
     let r = e
         .aufruf(
@@ -1240,7 +1242,7 @@ async fn schalter_fuer_den_assistenten_wirkt_ohne_neustart() {
         e.mcp(None, ping.clone()).await.status,
         StatusCode::NOT_FOUND
     );
-    // Einschalten in der Verwaltung: derselbe Prozess antwortet sofort (ohne Anmeldung: 401, nicht mehr 404).
+    // Switch on in the administration: the same process answers at once (without login: 401, no longer 404).
     e.installation
         .setzen(
             &e.st,
@@ -1274,7 +1276,7 @@ async fn schalter_fuer_den_assistenten_wirkt_ohne_neustart() {
     assert_eq!(e.mcp(None, ping).await.status, StatusCode::NOT_FOUND);
 }
 
-/// Die Drossel der Registrierung zählt IPv6 je /64: wechselnde Adressen aus demselben Netz helfen nicht.
+/// The registration throttle counts IPv6 per /64: changing addresses from the same network do not help.
 #[tokio::test]
 async fn registrierung_wird_je_ipv6_netz_gedrosselt() {
     let e = env_mit(true).await;

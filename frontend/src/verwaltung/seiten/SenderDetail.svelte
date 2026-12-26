@@ -22,7 +22,7 @@
   let copied = $state('');
 
   const TONE: Record<RecordStatus, string> = {
-    ok: 'border-ok/50 bg-ok/10 text-ok',
+    ok: 'border-border bg-muted text-ok-mark',
     warning: 'border-warn/50 bg-warn-soft text-warn',
     failed: 'border-destructive/50 bg-destructive/10 text-destructive',
     missing: 'border-destructive/50 bg-destructive/10 text-destructive',

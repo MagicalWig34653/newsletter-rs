@@ -1,11 +1,11 @@
-# Swarm-Stack des Newsletters (Regelwerk für Server-Projekte; Vorbild Todolino/Timetrack).
-# Nur über deploy/swarm/update.sh ausrollen: Backup -> migrate (Einmal-Job, hält die Sperre) -> app rollierend -> /ready.
-# Zustandslos: Daten nur in der externen MariaDB, kein Volume am App-Dienst. Variablen aus .env im Projektordner,
-# Geheimnisse als Swarm-Secrets <STACK>_db_password und <STACK>_encryption_key (Deploy-Anleitung, Abschnitt Swarm).
-# Welches Secret gerade gilt, steht in .env (*_SECRET); settings.sh --secret-file legt ein neues an und trägt es ein.
-# Mailserver, Absender, Website-Anbindung und alle Inhalte stehen in der Datenbank (Verwaltung); die .env enthält sie nicht.
-# Abweichung VORLAGE-STACK[configs]: kein Prüfskript als Config nötig, die Bereitschaftsprüfung steckt im Programm.
-# Abweichung VORLAGE-SECRET[bootstrap_token]: die erste Person entsteht per admin.sh (Passkey-Link), ohne Start-Geheimnis.
+# Swarm stack of the newsletter (rule set for server projects; modelled on Todolino/Timetrack).
+# Roll out only via deploy/swarm/update.sh: backup -> migrate (one-off job, holds the lock) -> app rolling -> /ready.
+# Stateless: data only in the external MariaDB, no volume on the app service. Variables from .env in the project folder,
+# secrets as swarm secrets <STACK>_db_password and <STACK>_encryption_key (deploy guide, section Swarm).
+# Which secret currently applies is in .env (*_SECRET); settings.sh --secret-file creates a new one and enters it.
+# Mail server, sender, website connection and all content are in the database (administration), not in .env.
+# Deviation VORLAGE-STACK[configs]: no check script needed as a config, the readiness check is part of the program.
+# Deviation VORLAGE-SECRET[bootstrap_token]: the first person is created with admin.sh (passkey link), no start secret.
 x-umgebung: &umgebung
   DB_HOST: ${DB_HOST:?DB_HOST fehlt (settings.sh)}
   DB_PORT: ${DB_PORT:-3306}
@@ -29,24 +29,25 @@ services:
       - { source: db_password, target: db_password }
       - { source: encryption_key, target: encryption_key }
     networks: [intern]
-    # Wie Todolino: kein fremdes Netz. Der TLS-Proxy auf dem Host leitet auf 127.0.0.1:NEWSLETTER_SWARM_PORT
-    # (Routing Mesh). Swarm veröffentlicht auf allen Schnittstellen: den Port nach außen sperren (BETRIEB.md).
+    # As in Todolino: no foreign network. The TLS proxy on the host forwards to 127.0.0.1:NEWSLETTER_SWARM_PORT
+    # (routing mesh). Swarm publishes on all interfaces: block the port from outside (BETRIEB.md).
     ports:
       - target: 8080
         published: ${NEWSLETTER_SWARM_PORT:-38090}
         protocol: tcp
         mode: ingress
     healthcheck:
-      # Das Abbild hat weder Shell noch curl; das Programm prüft /ready selbst (DB erreichbar, Schema auf Stand).
+      # The image has neither a shell nor curl; the program checks /ready itself (DB reachable, schema up to date).
       test: ["CMD", "/usr/local/bin/newsletter", "healthcheck"]
       interval: 15s
       timeout: 5s
       retries: 3
       start_period: 20s
     deploy:
-      # Standard eine Replik: Drosselung und Anmeldesperre zählen je Replik (BETRIEB.md). Der Versand ist per
-      # DB-Sperre gegen Doppelläufe geschützt, daher sind mehrere Instanzen und die Überlappung bei start-first
-      # unschädlich. Mit bevorzugtem Node (stack.node.yaml) ist dies der allgemeine Dienst auf den übrigen Nodes.
+      # One replica by default: throttling and sign-in lockout count per replica (BETRIEB.md). Sending is protected
+      # against
+      # double runs by a DB lock, so several instances and the overlap with start-first are harmless.
+      # With a preferred node (stack.node.yaml) this is the general service on the other nodes.
       replicas: ${NEWSLETTER_REPLICAS:-1}
       update_config: { parallelism: 1, order: start-first, failure_action: rollback, monitor: 30s }
       rollback_config: { parallelism: 1, order: start-first }
@@ -55,8 +56,8 @@ services:
         limits: { cpus: "1.0", memory: 256M }
         reservations: { memory: 64M }
 
-  # Einmal-Job: update.sh startet ihn mit dem neuen Abbild (Replikas 1), er läuft bis zum Ende und hält dabei die
-  # Sperre GET_LOCK('migration:<db>'). Migrationen sind expand/contract: rückwärtskompatibel zur laufenden Version.
+  # One-off job: update.sh starts it with the new image (replicas 1); it runs to the end and holds the lock
+  # GET_LOCK('migration:<db>') meanwhile. Migrations are expand/contract: backward compatible with the running version.
   migrate:
     image: ghcr.io/magicalwig34653/newsletter-rs:${NEWSLETTER_IMAGE_TAG:?von update.sh gesetzt}
     command: ["migrate"]

@@ -1,6 +1,6 @@
-//! HTTP-Schnittstelle der Verwalter-Oberfläche gegen eine echte MariaDB, Mails im Speicher:
-//! Anmeldung per Passkey (virtueller Authenticator `passkey::testgeraet`), genau ein Recht je Route, CSRF,
-//! Sitzungsablauf, letzter Verwalter, eigene Passkeys und die Abläufe.
+//! HTTP interface of the administration against a real MariaDB, mails in memory:
+//! login by passkey (virtual authenticator `passkey::testgeraet`), exactly one right per route, CSRF,
+//! session expiry, last administrator, own passkeys and the flows.
 
 #[path = "gemeinsam/aufbau.rs"]
 mod aufbau;
@@ -39,7 +39,7 @@ struct Resp {
     status: StatusCode,
     headers: HeaderMap,
     body: String,
-    /// Rohe Bytes (Bilder): `body` wandelt in Text um und zerstört sie.
+    /// Raw bytes (images): `body` converts to text and destroys them.
     bytes: Vec<u8>,
 }
 
@@ -56,7 +56,7 @@ impl Resp {
     }
 }
 
-/// Angemeldet: Cookie-Token und CSRF-Token.
+/// Logged in: cookie token and CSRF token.
 #[derive(Clone)]
 struct Wer {
     token: String,
@@ -109,12 +109,12 @@ impl Env {
         self.send(b, String::new()).await
     }
 
-    /// Wie der Browser nach „Ja, senden“: mit der Mail-Bestätigung (Header `x-mail-bestaetigt`).
+    /// Like the browser after „Ja, senden“: with the mail confirmation (header `x-mail-bestaetigt`).
     async fn post(&self, w: Option<&Wer>, uri: &str, v: Value) -> Resp {
         self.post_mit(w, uri, v, true).await
     }
 
-    /// Ohne Mail-Bestätigung: so kommt der erste Klick beim Server an.
+    /// Without mail confirmation: this is how the first click arrives at the server.
     async fn post_roh(&self, w: Option<&Wer>, uri: &str, v: Value) -> Resp {
         self.post_mit(w, uri, v, false).await
     }
@@ -136,7 +136,7 @@ impl Env {
         self.send(b, v.to_string()).await
     }
 
-    /// Benutzer mit genau diesen Rechten (eigene Gruppe), angemeldet ohne Passwort-Prüfung.
+    /// User with exactly these rights (own group), logged in without a password check.
     async fn mit_rechten(&self, name: &str, rechte: &[&str]) -> (u64, Wer) {
         benutzer::create_role(&self.st, name, "", rechte, "web", None, self.t())
             .await
@@ -163,7 +163,7 @@ impl Env {
         (id, w)
     }
 
-    /// Verwalter mit eingerichtetem Passkey auf einem virtuellen Gerät, angemeldet.
+    /// Administrator with a passkey set up on a virtual device, logged in.
     async fn verwalter_mit_geraet(&self) -> (u64, Wer, Geraet) {
         let (id, g) = testgeraet::person(
             &self.st,
@@ -180,7 +180,7 @@ impl Env {
         (id, Wer { token, csrf }, g)
     }
 
-    /// Anmeldung wie im Browser: Optionen holen, Gerät antworten lassen, Antwort schicken.
+    /// Login as in the browser: fetch options, let the device answer, send the answer.
     async fn anmelden(&self, g: &mut Geraet) -> Resp {
         let o = self
             .post(None, "/admin/api/passkey/options", json!({}))
@@ -223,7 +223,7 @@ impl Env {
 async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
     let e = env().await;
     let (_, _, mut g) = e.verwalter_mit_geraet().await;
-    // Optionen: Benutzerprüfung am Gerät Pflicht, keine Liste der Passkeys (verrät keine Konten).
+    // Options: user verification on the device mandatory, no list of passkeys (reveals no accounts).
     let o = e
         .post(None, "/admin/api/passkey/options", json!({}))
         .await
@@ -244,7 +244,7 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
     for teil in ["HttpOnly", "SameSite=Strict", "Path=/admin"] {
         assert!(c.contains(teil), "{teil} fehlt: {c}");
     }
-    // Das Cookie hat eine Ablaufzeit (übersteht das Schließen des Browsers) und gilt höchstens so lange wie die Sitzung.
+    // The cookie has an expiry time (survives closing the browser) and is valid at most as long as the session.
     assert!(c.contains("Max-Age=86400"), "Max-Age fehlt: {c}");
     let j = r.json();
     assert_eq!(j["benutzer"]["name"], "Chef");
@@ -256,7 +256,7 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
             .iter()
             .any(|x| x == "benutzer.verwalten")
     );
-    // Das Cookie gilt.
+    // The cookie is valid.
     let token = c.split(';').next().unwrap().split('=').nth(1).unwrap();
     let w = Wer {
         token: token.into(),
@@ -267,7 +267,7 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
         StatusCode::OK
     );
 
-    // Unbekanntes Gerät, falsche Signatur und fremder Ursprung sehen gleich aus.
+    // Unknown device, wrong signature and foreign origin look the same.
     let mut fremd = Geraet::neu(PUBLIC);
     let (andere, _) = e.mit_rechten("Andere", &["kontakte.lesen"]).await;
     let o = newsletter::passkey::registrierung_beginnen(&e.st, &rp(PUBLIC), andere, None, e.t())
@@ -294,7 +294,7 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
         assert_eq!(r.body, unbekannt.body);
         assert!(r.headers.get("set-cookie").is_none());
     }
-    // Ein Passwort gibt es nicht mehr.
+    // There is no password any more.
     let r = e
         .post(
             None,
@@ -322,7 +322,7 @@ async fn ohne_sitzung_401_und_sitzung_laeuft_ab() {
         e.get(Some(&w), "/admin/api/session").await.status,
         StatusCode::OK
     );
-    // Nach 7 Std 59 Min ohne Nutzung noch angemeldet, nach 8 Std 1 Min Pause nicht mehr.
+    // After 7 h 59 min without use still logged in, after 8 h 1 min of pause no more.
     *e.now.lock().unwrap() += Duration::hours(7) + Duration::minutes(59);
     assert_eq!(
         e.get(Some(&w), "/admin/api/overview").await.status,
@@ -332,7 +332,7 @@ async fn ohne_sitzung_401_und_sitzung_laeuft_ab() {
     let r = e.get(Some(&w), "/admin/api/overview").await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
     assert_eq!(r.json()["fehler"], "sitzung");
-    // Abmelden beendet die Sitzung.
+    // Logging out ends the session.
     let (_, w) = {
         let id = w_id;
         let (token, csrf) = benutzer::sitzung_anlegen(&e.st, id, "192.0.2.1", e.t())
@@ -342,7 +342,7 @@ async fn ohne_sitzung_401_und_sitzung_laeuft_ab() {
     };
     let r = e.post(Some(&w), "/admin/api/sign-out", json!({})).await;
     assert_eq!(r.status, StatusCode::OK);
-    // Gelöscht wird mit denselben Merkmalen wie gesetzt.
+    // Deleted with the same attributes as set.
     assert_eq!(
         r.headers["set-cookie"],
         "nl_verwaltung=; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=0"
@@ -353,7 +353,7 @@ async fn ohne_sitzung_401_und_sitzung_laeuft_ab() {
     );
 }
 
-/// Alle Routen aus `verwaltung::routes()` als (Methode, Pfad), aus dem Quelltext gelesen: eine neue Route fällt auf.
+/// All routes of `verwaltung::routes()` as (method, path), read from the source: a new route stands out.
 fn routen_im_quelltext() -> BTreeSet<(&'static str, String)> {
     let (_, ab) = include_str!("../src/verwaltung.rs")
         .split_once("fn routes() -> Router<Arc<App>> {")
@@ -381,7 +381,7 @@ fn routen_im_quelltext() -> BTreeSet<(&'static str, String)> {
     aus
 }
 
-/// Ohne Anmeldung erreichbar: Oberfläche, Anmelden, Einrichten und Links aus Mails.
+/// Reachable without login: interface, login, setup and links from mails.
 const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/admin"),
     ("GET", "/admin/"),
@@ -410,7 +410,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("POST", "/admin/api/address"),
 ];
 
-/// Für jede angemeldete Person, ohne besonderes Recht: nur das eigene Konto.
+/// For every logged-in person, without a special right: only one's own account.
 const ANGEMELDET: &[(&str, &str)] = &[
     ("GET", "/admin/api/session"),
     ("POST", "/admin/api/sign-out"),
@@ -436,7 +436,7 @@ const ANGEMELDET: &[(&str, &str)] = &[
     ("POST", "/admin/api/confirmation/options"),
 ];
 
-/// Nur für den Betreiber (Superadmin); kein Recht einer Gruppe reicht.
+/// Only for the operator (superadmin); no right of a group is enough.
 const SUPERADMIN: &[(&str, &str)] = &[
     ("POST", "/admin/api/customers"),
     ("POST", "/admin/api/customers/{id}/group"),
@@ -469,8 +469,8 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("POST", "/admin/api/senders/{id}/default"),
 ];
 
-/// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
-/// erwartete Status. Jede Route aus `verwaltung::routes()` steht in genau einer der vier Listen.
+/// Every route demands exactly one right: without this right `403` (also with all others), with only this right the
+/// expected status. Every route of `verwaltung::routes()` is in exactly one of the four lists.
 /// "Text ändern" on pasted HTML under "Mails an Leser" belongs to whoever may edit those mails, not to the drafts.
 #[tokio::test]
 async fn text_edit_of_a_reader_mail_needs_the_right_of_reader_mails() {
@@ -495,7 +495,7 @@ async fn text_edit_of_a_reader_mail_needs_the_right_of_reader_mails() {
 #[tokio::test]
 async fn jede_route_genau_ein_recht() {
     let e = env().await;
-    // Die zuerst am Server eingerichtete Person wird Betreiber (Superadmin); alle folgenden sind es nicht.
+    // The person set up first on the server becomes operator (superadmin); all following ones are not.
     e.verwalter().await;
     let k = e.kontakt("leser@example.test").await;
     let k2 = e.kontakt("wechsel@example.test").await;
@@ -516,7 +516,7 @@ async fn jede_route_genau_ein_recht() {
         e.st.template_from_campaign(c, "Vorlage zwei", e.t())
             .await
             .unwrap();
-    // Ziel für Änderungen an Personen und Gruppen, und ein zweiter Mailserver zum Löschen.
+    // Target for changes to people and groups, and a second mail server to delete.
     let (ziel, _) = e.mit_rechten("Ziel", &[]).await;
     let gid = benutzer::roles(&e.st)
         .await
@@ -552,7 +552,7 @@ async fn jede_route_genau_ein_recht() {
         .fetch_one(e.st.pool())
         .await
         .unwrap();
-    // Zwei Tags: eines zum Ändern und Setzen, eines zum Löschen.
+    // Two tags: one to change and set, one to delete.
     let neuer_tag = |name: &str| newsletter::tags::eingabe(name).unwrap();
     let tag = e.st.tag_anlegen(&neuer_tag("Kurs"), None).await.unwrap();
     let tag2 = e.st.tag_anlegen(&neuer_tag("Weg"), None).await.unwrap();
@@ -593,9 +593,9 @@ async fn jede_route_genau_ein_recht() {
     let entwurf = json!({"betreff": "Neu", "text": "Hallo"});
     let leer = json!({});
     const OK: StatusCode = StatusCode::OK;
-    // Der Zustand lässt die Aktion nicht zu (falscher Code, nicht freigegeben): das Recht war schon geprüft.
+    // The state does not permit the action (wrong code, not released): the right was already checked.
     const ZUSTAND: StatusCode = StatusCode::CONFLICT;
-    // (Methode, Route, `{id}`, Recht, Körper, Status mit dem Recht)
+    // (method, route, `{id}`, right, body, status with the right)
     #[rustfmt::skip]
     let routen: Vec<(&str, &str, u64, &str, Value, StatusCode)> = vec![
         ("GET", "/admin/api/overview", 0, "kontakte.lesen", leer.clone(), OK),
@@ -644,6 +644,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/ai-assist", 0, "versand.bearbeiten", json!({"action": "repair", "html": "<p>x"}), ZUSTAND),
         ("POST", "/admin/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
         ("GET", "/admin/api/campaigns/{id}", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/campaigns/{id}/preview", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/versions", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/versions/{version}", c, "versand.lesen", leer.clone(), StatusCode::NOT_FOUND),
         ("POST", "/admin/api/campaigns/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
@@ -710,6 +711,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/settings", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/admin/api/settings/preview", nl, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/admin/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/signup-protection/rejections?reason=bad_origin", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/admin/api/signup-protection", 0, "kunde.verwalten", json!({"enabled": false}), OK),
         ("POST", "/admin/api/signup-protection/status-line", 0, "kunde.verwalten", json!({"value": "hidden"}), OK),
         ("GET", "/admin/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
@@ -735,11 +737,13 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/saved-views/{id}/delete", 999_999, "kontakte.lesen", leer.clone(), StatusCode::NOT_FOUND),
     ];
 
-    // Vollständigkeit: jede Route des Programms genau einmal eingeordnet, keine erfundene dabei.
+    // Completeness: every route of the program classified exactly once, no invented one among them.
     let mut eingeordnet = BTreeSet::new();
     let mit_recht = routen.iter().map(|r| (r.0, r.1));
     for (m, p) in mit_recht.chain([OEFFENTLICH, ANGEMELDET, SUPERADMIN].concat()) {
-        assert!(eingeordnet.insert((m, p.to_string())), "{m} {p} doppelt");
+        // The matrix may call a route with a query string; the route is the path.
+        let path = p.split('?').next().unwrap_or(p);
+        assert!(eingeordnet.insert((m, path.to_string())), "{m} {p} doppelt");
     }
     let im_programm = routen_im_quelltext();
     let fehlt: Vec<_> = im_programm.difference(&eingeordnet).collect();
@@ -749,7 +753,7 @@ async fn jede_route_genau_ein_recht() {
         "nicht eingeordnet: {fehlt:?}\ngibt es nicht: {zu_viel:?}"
     );
 
-    // Ohne Anmeldung gibt es außer den öffentlichen Routen nichts.
+    // Without login there is nothing besides the public routes.
     let ruf = |w: Option<Wer>, methode: &'static str, pfad: String, body: Value| {
         let e = &e;
         async move {
@@ -771,7 +775,7 @@ async fn jede_route_genau_ein_recht() {
         .await;
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{m} {p}: {}", r.body);
     }
-    // Auch alle Rechte zusammen machen niemanden zum Betreiber.
+    // Even all rights together make nobody an operator.
     let alle: Vec<&str> = RECHTE.iter().map(|(r, _)| *r).collect();
     let (_, alles) = e.mit_rechten("Alles", &alle).await;
     for (m, p) in SUPERADMIN {
@@ -1170,7 +1174,7 @@ async fn csrf_schutz_aendert_nichts() {
     let (_, w) = e.verwalter().await;
     let k = e.kontakt("leser@example.test").await;
     let uri = format!("/admin/api/recipients/{k}/unsubscribe");
-    // Ohne Token.
+    // Without a token.
     let b = Request::builder()
         .method("POST")
         .uri(&uri)
@@ -1180,14 +1184,14 @@ async fn csrf_schutz_aendert_nichts() {
     let r = e.send(b, "{}".into()).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     assert_eq!(r.json()["fehler"], "csrf");
-    // Falsches Token.
+    // Wrong token.
     let mut w2 = w.clone();
     w2.csrf = "falsch".into();
     assert_eq!(
         e.post(Some(&w2), &uri, json!({})).await.status,
         StatusCode::FORBIDDEN
     );
-    // Fremder Ursprung.
+    // Foreign origin.
     let b = Request::builder()
         .method("POST")
         .uri(&uri)
@@ -1196,7 +1200,7 @@ async fn csrf_schutz_aendert_nichts() {
         .header("cookie", format!("nl_verwaltung={}", w.token))
         .header("x-csrf-token", &w.csrf);
     assert_eq!(e.send(b, "{}".into()).await.status, StatusCode::FORBIDDEN);
-    // Kein JSON.
+    // No JSON.
     let b = Request::builder()
         .method("POST")
         .uri(&uri)
@@ -1215,7 +1219,7 @@ async fn csrf_schutz_aendert_nichts() {
             .status,
         "pending"
     );
-    // Mit allem: wirkt.
+    // With everything: takes effect.
     assert_eq!(
         e.post(Some(&w), &uri, json!({})).await.status,
         StatusCode::OK
@@ -1240,7 +1244,7 @@ async fn letzter_verwalter_nicht_sperrbar() {
             json!({}),
         )
         .await;
-    // Der letzte Verwalter ist zugleich er selbst: die Selbst-Sperre wird zuerst abgelehnt.
+    // The last administrator is at the same time themselves: the self-lock is rejected first.
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert!(r.json()["fehler"].as_str().unwrap().contains("selbst"));
     let r = e
@@ -1276,7 +1280,7 @@ async fn sperren_nur_wo_es_geht_mit_grund() {
         ich["sperr_grund"].as_str().unwrap().contains("selbst"),
         "{ich}"
     );
-    // Zweiter Verwalter: der eigene Eintrag bleibt gesperrt, der andere ist sperrbar.
+    // Second administrator: one's own entry stays locked, the other can be locked.
     let (b, _) = benutzer::anlegen(
         &e.st,
         "b@example.test",
@@ -1301,7 +1305,7 @@ async fn sperren_nur_wo_es_geht_mit_grund() {
     assert_eq!(zeile(chef)["sperrbar"], false);
     assert_eq!(zeile(b)["sperrbar"], true);
     assert!(zeile(b)["sperr_grund"].is_null());
-    // Der Server lehnt die Selbst-Sperre auch bei zwei Verwaltern ab.
+    // The server rejects the self-lock with two administrators too.
     let r = e
         .post(
             Some(&w),
@@ -1320,7 +1324,7 @@ async fn rechte_namen_aus_einer_quelle() {
     let (_, w) = e.verwalter().await;
     let sitzung = e.get(Some(&w), "/admin/api/session").await.json();
     let gruppen = e.get(Some(&w), "/admin/api/roles").await.json();
-    // Konto (Sitzung) und „Rollen“ zeigen dieselben Namen mit Bereich.
+    // Account (session) and „Rollen“ show the same names with area.
     assert_eq!(sitzung["rechte_namen"], gruppen["rights"]);
     let r = &gruppen["rights"][0];
     assert_eq!(r["recht"], "kontakte.lesen");
@@ -1377,7 +1381,7 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
         e.get(None, "/admin/api/setup?token=falsch").await.status,
         StatusCode::NOT_FOUND
     );
-    // Optionen nur mit gültigem Link.
+    // Options only with a valid link.
     let o = e
         .post(None, "/admin/api/setup/options", json!({"token": "falsch"}))
         .await;
@@ -1402,8 +1406,8 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert!(r.headers.get("set-cookie").is_some(), "gleich angemeldet");
     assert_eq!(r.json()["benutzer"]["eingerichtet"], true);
-    // Das Einrichten ist zugleich die erste Anmeldung mit diesem Passkey: Die Liste im Konto zeigt sie,
-    // passend zu „Letzte Anmeldung“ unter Personen.
+    // Setting up is at the same time the first login with this passkey: the list in the account shows it,
+    // matching „Letzte Anmeldung“ under people.
     let c = r.headers["set-cookie"].to_str().unwrap().to_string();
     let paula = Wer {
         token: c
@@ -1424,7 +1428,7 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
         l["passkeys"][0]["zuletzt"].is_string(),
         "zuletzt benutzt fehlt: {l}"
     );
-    // Der Link ist verbraucht.
+    // The link is used up.
     let r = e
         .post(
             None,
@@ -1433,12 +1437,12 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
         )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
-    // Anmelden mit dem neuen Passkey.
+    // Log in with the new passkey.
     let r = e.anmelden(&mut g).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.json()["benutzer"]["id"], id);
 
-    // Neuer Link vom Verwalter (Gerät verloren).
+    // New link from the administrator (device lost).
     let r = e
         .post(Some(&w), &format!("/admin/api/users/{id}/link"), json!({}))
         .await;
@@ -1507,7 +1511,7 @@ async fn kein_passkey_zur_hand_antwortet_immer_gleich() {
     assert_eq!(m[0].to, "chef@example.test");
     assert!(m[0].body.contains("60 Minuten"));
     assert!(m[0].body.contains("/admin/setup?token="));
-    // Die alten Passwort-Routen gibt es nicht mehr.
+    // The old password routes no longer exist.
     for p in ["/admin/api/passwort-vergessen", "/admin/api/password"] {
         let r = e.post(None, p, json!({"email": "chef@example.test"})).await;
         assert!(
@@ -1522,7 +1526,7 @@ async fn kein_passkey_zur_hand_antwortet_immer_gleich() {
 async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
     let e = env().await;
     let (id, w, mut g) = e.verwalter_mit_geraet().await;
-    // Ohne Sitzung nichts.
+    // Without a session nothing.
     assert_eq!(
         e.get(None, "/admin/api/account/passkeys").await.status,
         StatusCode::UNAUTHORIZED
@@ -1530,7 +1534,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
     let l = e.get(Some(&w), "/admin/api/account/passkeys").await.json();
     let erster = l["passkeys"][0]["id"].as_u64().unwrap();
     assert_eq!(l["passkeys"].as_array().unwrap().len(), 1);
-    // Der letzte lässt sich nicht entfernen.
+    // The last one cannot be removed.
     let r = e
         .post(
             Some(&w),
@@ -1545,7 +1549,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
             .unwrap()
             .contains("letzter Passkey")
     );
-    // Zweiter Passkey.
+    // Second passkey.
     let o = e
         .post(Some(&w), "/admin/api/account/passkeys/options", json!({}))
         .await;
@@ -1561,7 +1565,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let zweiter = r.json()["id"].as_u64().unwrap();
-    // Dieselbe Antwort noch einmal: Challenge verbraucht.
+    // The same answer once more: challenge consumed.
     let r = e
         .post(
             Some(&w),
@@ -1570,7 +1574,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
         )
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
-    // Umbenennen.
+    // Rename.
     let r = e
         .post(
             Some(&w),
@@ -1592,7 +1596,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
     // Beide melden an.
     assert_eq!(e.anmelden(&mut handy).await.json()["benutzer"]["id"], id);
     assert_eq!(e.anmelden(&mut g).await.json()["benutzer"]["id"], id);
-    // Ohne CSRF-Token wird nichts entfernt.
+    // Without a CSRF token nothing is removed.
     let b = Request::builder()
         .method("POST")
         .uri(format!("/admin/api/account/passkeys/{erster}/remove"))
@@ -1600,7 +1604,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
         .header("origin", PUBLIC)
         .header("cookie", format!("nl_verwaltung={}", w.token));
     assert_eq!(e.send(b, "{}".into()).await.status, StatusCode::FORBIDDEN);
-    // Ersten entfernen: geht, danach meldet er nicht mehr an.
+    // Remove the first one: works, afterwards it no longer logs in.
     let r = e
         .post(
             Some(&w),
@@ -1610,7 +1614,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(e.anmelden(&mut g).await.status, StatusCode::UNAUTHORIZED);
-    // Fremde Passkeys sind nicht erreichbar.
+    // Foreign passkeys are out of reach.
     let (_, andere) = e.mit_rechten("Andere", &["kontakte.lesen"]).await;
     let r = e
         .post(
@@ -1671,7 +1675,7 @@ async fn empfaenger_anlegen_schickt_bestaetigung_und_bleibt_unbestaetigt() {
     );
 }
 
-/// Neue Adresse eintragen (Konzept: gilt als neue Adresse, bis zur Bestätigung bleibt die alte).
+/// Enter a new address (concept: counts as a new address, the old one stays until the confirmation).
 #[tokio::test]
 async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     let e = env().await;
@@ -1686,7 +1690,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     let einzeln = format!("/admin/api/recipients/{id}");
     let aendern = |email: &str| e.post(Some(&w), &uri, json!({"email": email}));
 
-    // Unbestätigt: die Adresse war nie gültig und wird sofort ersetzt, bleibt aber unbestätigt.
+    // Unconfirmed: the address was never valid and is replaced at once, but stays unconfirmed.
     let r = aendern("tippfehler@example.test").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let m = e.sent().await.pop().unwrap();
@@ -1702,14 +1706,14 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     let c = e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.unwrap();
     assert_eq!(c.status, "subscribed");
 
-    // Ein Wechsel steht im Verlauf mit beiden Adressen.
+    // A change is in the history with both addresses.
     let v = e.get(Some(&w), &einzeln).await.json()["verlauf"].to_string();
     assert!(
         v.contains("Adresse ersetzt: von alt@example.test auf tippfehler@example.test"),
         "{v}"
     );
 
-    // Die letzte Sendung ging nicht an: „unzustellbar“, der häufigste Grund für eine neue Adresse.
+    // The last delivery did not arrive: „unzustellbar“, the most common reason for a new address.
     let c =
         e.st.create_campaign("Betreff", "Text", None, e.t())
             .await
@@ -1739,7 +1743,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     };
     let vorher_nachweis = einwilligung(&e.get(Some(&w), &einzeln).await.json());
 
-    // Angemeldet: die alte Adresse gilt weiter, bis die neue bestätigt ist.
+    // Subscribed: the old address stays valid until the new one is confirmed.
     let r = aendern("Neu@Example.test").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let m = e.sent().await.pop().unwrap();
@@ -1773,7 +1777,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
         k["kontakt"]["unzustellbar"], false,
         "gilt für die alte Adresse: {k}"
     );
-    // Die ursprüngliche Anmeldung bleibt stehen, der Wechsel nennt beide Adressen.
+    // The original signup stays, the change names both addresses.
     assert_eq!(einwilligung(&k), vorher_nachweis, "{k}");
     let v = k["verlauf"].to_string();
     assert!(
@@ -1782,7 +1786,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     );
     assert!(v.contains("192.0.2.5"), "{v}");
 
-    // Abgewiesen, ohne Änderung und ohne Mail.
+    // Refused, without a change and without a mail.
     let vorher = e.sent().await.len();
     for (email, status) in [
         ("kein-at", StatusCode::UNPROCESSABLE_ENTITY),
@@ -1795,7 +1799,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     }
     assert_eq!(e.sent().await.len(), vorher);
 
-    // Verwerfen: die bisherige Adresse eintragen, der Link gilt dann nicht mehr.
+    // Discard: enter the previous address, the link is then no longer valid.
     aendern("vertan@example.test").await;
     let m = e.sent().await.pop().unwrap();
     sqlx::query("UPDATE contacts SET confirm_expires_at = '2000-01-01' WHERE id = ?")
@@ -1805,7 +1809,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
         .unwrap();
     let k = e.get(Some(&w), &einzeln).await.json();
     assert_eq!(k["kontakt"]["neue_adresse_abgelaufen"], true, "{k}");
-    // Dieselbe Aktion kurz nach dem Senden gilt als Doppelklick (3 s); das hier ist ein neuer Entschluss.
+    // The same action shortly after sending counts as a double click (3 s); this here is a new decision.
     let mut r = aendern("Neu@example.test").await;
     for _ in 0..100 {
         if r.json()["ergebnis"] != "schon_gesendet" {
@@ -1817,7 +1821,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     assert_eq!(r.json()["ergebnis"], "verworfen", "{}", r.body);
     assert!(e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.is_err());
 
-    // Inzwischen anderweitig vergeben: der Link gilt nicht, nichts ändert sich.
+    // Taken elsewhere in the meantime: the link is not valid, nothing changes.
     aendern("spaeter@example.test").await;
     let m = e.sent().await.pop().unwrap();
     e.kontakt("spaeter@example.test").await;
@@ -1830,7 +1834,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
         "{err}"
     );
 
-    // Abmelden verwirft den offenen Wechsel; Abgemeldete bekommen keine neue Adresse.
+    // Unsubscribing discards the open change; unsubscribed people get no new address.
     aendern("nie@example.test").await;
     let m = e.sent().await.pop().unwrap();
     e.post(
@@ -1893,7 +1897,7 @@ async fn empfaenger_suche_filter_einzelansicht_export() {
         .collect();
     assert!(arten.contains(&"anmeldung".to_string()), "{arten:?}");
     assert!(arten.contains(&"abmeldung".to_string()), "{arten:?}");
-    // Herkunft überall als derselbe Klartext, auch im Verlauf.
+    // Origin everywhere as the same plain words, in the history too.
     sqlx::query("UPDATE contacts SET source = 'website'")
         .execute(e.st.pool())
         .await
@@ -1961,7 +1965,7 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    // Freigabe ohne Test geht nicht.
+    // No release without a test.
     let r = e
         .post(
             Some(&w),
@@ -1970,7 +1974,7 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
         )
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
-    // Test-Mail geht an die eigene Adresse, nicht an eine angegebene.
+    // The test mail goes to one's own address, not to a given one.
     let r = e
         .post(
             Some(&w),
@@ -2013,11 +2017,11 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     assert!(d["bericht"]["total"].is_number());
     let l = e.get(Some(&w), "/admin/api/campaigns").await.json();
     assert_eq!(l["versaende"][0]["id"], id);
-    // Die Liste „Versände“ zeigt je Zeile Empfängerzahl, Zugestelltes und Gescheitertes.
+    // The list „Versände“ shows per row the number of recipients, delivered and failed.
     assert_eq!(l["versaende"][0]["empfaenger"], 1, "{l}");
     assert!(l["versaende"][0]["zugestellt"].is_number(), "{l}");
     assert!(l["versaende"][0]["gescheitert"].is_number(), "{l}");
-    // Angehalten: die Liste sagt, wie viele noch offen sind.
+    // Paused: the list says how many are still open.
     assert_eq!(l["versaende"][0]["offen"], 1, "{l}");
     let log = e.get(Some(&w), "/admin/api/audit-log").await.json();
     let z = log["entries"].as_array().unwrap();
@@ -2034,7 +2038,7 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
     assert_eq!(u["unbestaetigt"], 1);
     assert_eq!(u["angemeldet"], 0);
     assert!(u["warnungen"].is_array());
-    // Die leere Startseite sagt „Noch kein Newsletter verschickt.“, solange es keinen Entwurf gibt.
+    // The empty start page says „Noch kein Newsletter verschickt.“ as long as there is no draft.
     assert_eq!(u["hat_entwurf"], false, "{u}");
     e.st.create_campaign("Betreff", "Text", None, e.t())
         .await
@@ -2044,7 +2048,7 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
     let s = e.get(Some(&w), "/admin/api/settings").await;
     let j = s.json();
     assert_eq!(j["absender"], "Beispielpraxis");
-    // Versandgrenzen stehen je Mailserver (Seite „Mailserver“), nicht mehr unter den Einstellungen.
+    // Sending limits are per mail server (page „Mailserver“), no longer under the settings.
     assert!(j.get("grenzen").is_none(), "{j}");
     assert_eq!(j["texte"]["thema"], "");
     for verboten in ["passw", "smtp", "mysql", "database"] {
@@ -2219,7 +2223,7 @@ async fn oberflaeche_unter_verwaltung() {
         e.get(None, "/admin/api/gibtsnicht").await.status,
         StatusCode::NOT_FOUND
     );
-    // Darstellung vor dem ersten Zeichnen: eigenes Skript (keine eingebetteten Skripte erlaubt).
+    // Theme before the first paint: own script (no inline scripts allowed).
     let t = e.get(None, "/admin/theme.js").await;
     assert_eq!(t.status, StatusCode::OK);
     assert!(
@@ -2235,7 +2239,7 @@ const FEHLGESCHLAGEN: &str =
     "Anmeldung fehlgeschlagen. Bitte Passkey prüfen oder einen Link per E-Mail anfordern.";
 
 impl Env {
-    /// Anmeldung mit gültigem Passkey, aber verfälschter Signatur (zählt als Fehlversuch dieses Kontos).
+    /// Login with a valid passkey but a forged signature (counts as a failed attempt of this account).
     async fn falsch_anmelden(&self, g: &mut Geraet) -> Resp {
         let o = self
             .post(None, "/admin/api/passkey/options", json!({}))
@@ -2247,7 +2251,7 @@ impl Env {
             .await
     }
 
-    /// Anmeldung von einem Gerät mit dieser Browser-Kennung; liefert die neue Sitzung.
+    /// Login from a device with this browser identification; returns the new session.
     async fn anmelden_von(&self, g: &mut Geraet, user_agent: &str) -> Wer {
         let o = self
             .post(None, "/admin/api/passkey/options", json!({}))
@@ -2269,7 +2273,7 @@ impl Env {
         }
     }
 
-    /// Erneute Bestätigung mit dem Passkey.
+    /// Reconfirmation with the passkey.
     async fn bestaetigen(&self, w: &Wer, g: &mut Geraet) -> Resp {
         let o = self
             .post(Some(w), "/admin/api/confirmation/options", json!({}))
@@ -2285,8 +2289,8 @@ impl Env {
     }
 }
 
-/// Entwurf 24/25: immer derselbe Satz; nach 5 Fehlversuchen ist die Adresse 15 Minuten gesperrt, die Antwort
-/// nennt das Ende; der Link per E-Mail geht auch während der Sperre.
+/// Design 24/25: always the same sentence; after 5 failed attempts the address is locked for 15 minutes, the answer
+/// names the end; the link by e-mail works during the lockout too.
 #[tokio::test]
 async fn fuenf_fehlversuche_sperren_die_adresse_mit_uhrzeit() {
     let e = env().await;
@@ -2300,7 +2304,7 @@ async fn fuenf_fehlversuche_sperren_die_adresse_mit_uhrzeit() {
     let r = e.falsch_anmelden(&mut g).await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
     assert_eq!(r.json()["gesperrt_bis"], json!(ende));
-    // Auch der richtige Passkey kommt nicht durch, schon die Optionen nennen die Sperre.
+    // The right passkey does not get through either, already the options name the lockout.
     e.vor(Duration::minutes(5));
     let o = e.post(None, "/admin/api/passkey/options", json!({})).await;
     assert_eq!(o.status, StatusCode::TOO_MANY_REQUESTS, "{}", o.body);
@@ -2309,7 +2313,7 @@ async fn fuenf_fehlversuche_sperren_die_adresse_mit_uhrzeit() {
         .post(None, "/admin/api/sign-in", json!({"credential": {}}))
         .await;
     assert_eq!(r.json()["gesperrt_bis"], json!(ende));
-    // Der Weg per E-Mail bleibt offen.
+    // The way by e-mail stays open.
     let r = e
         .post(
             None,
@@ -2319,7 +2323,7 @@ async fn fuenf_fehlversuche_sperren_die_adresse_mit_uhrzeit() {
         .await;
     assert_eq!(r.status, StatusCode::OK);
     assert!(e.sent().await.iter().any(|m| m.to == "chef@example.test"));
-    // Nach Ablauf geht die Anmeldung wieder.
+    // After it has passed, login works again.
     e.vor(Duration::minutes(11));
     assert_eq!(e.anmelden(&mut g).await.status, StatusCode::OK);
 }
@@ -2339,8 +2343,8 @@ async fn anmelden_hoechstens_zehnmal_je_minute() {
     assert_eq!(e.anmelden(&mut g).await.status, StatusCode::OK);
 }
 
-/// Notbremse wie bei Fleet: 50 Fehlversuche in 24 Stunden sperren das Konto eine Stunde; die Verwaltung
-/// bekommt genau eine Mail.
+/// Emergency brake as at Fleet: 50 failed attempts in 24 hours lock the account for one hour; the administration
+/// gets exactly one mail.
 #[tokio::test]
 async fn viele_fehlversuche_sperren_das_konto_und_melden_es_der_verwaltung() {
     let e = env().await;
@@ -2356,7 +2360,7 @@ async fn viele_fehlversuche_sperren_das_konto_und_melden_es_der_verwaltung() {
     .await;
     for i in 0..50 {
         if i % 4 == 0 {
-            // Unter der Schwelle der Adress-Sperre bleiben.
+            // Stay below the threshold of the address lockout.
             e.vor(Duration::minutes(16));
         }
         e.falsch_anmelden(&mut g).await;
@@ -2377,12 +2381,12 @@ async fn viele_fehlversuche_sperren_das_konto_und_melden_es_der_verwaltung() {
 const IPHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15";
 const MAC: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15";
 
-/// Entwurf 28: angemeldete Geräte ansehen, einzeln oder überall außer hier abmelden.
+/// Design 28: view logged-in devices, log out one by one or everywhere but here.
 #[tokio::test]
 async fn angemeldete_geraete_ansehen_und_abmelden() {
     let e = env().await;
     let (chef, _, mut g) = e.verwalter_mit_geraet().await;
-    // Nur die beiden Sitzungen dieses Tests zählen.
+    // Only the two sessions of this test count.
     sqlx::query("DELETE FROM sessions WHERE user_id = ?")
         .bind(chef)
         .execute(e.st.pool())
@@ -2396,14 +2400,14 @@ async fn angemeldete_geraete_ansehen_und_abmelden() {
     let l = l.json();
     let l = l["sitzungen"].as_array().unwrap();
     assert_eq!(l.len(), 2, "{l:?}");
-    // Das eigene Gerät steht vorn.
+    // One's own device is listed first.
     assert_eq!(l[0]["geraet"], "iPhone");
     assert_eq!(l[0]["aktuell"], true);
     assert_eq!(l[1]["geraet"], "Mac");
     assert_eq!(l[1]["aktuell"], false);
     assert!(l[1]["zuletzt"].is_string());
     let mac_id = l[1]["id"].as_u64().unwrap();
-    // Fremde Sitzungen kann niemand abmelden.
+    // Nobody can log out foreign sessions.
     let (_, andere) = e.mit_rechten("Andere", &["kontakte.lesen"]).await;
     let r = e
         .post(
@@ -2425,7 +2429,7 @@ async fn angemeldete_geraete_ansehen_und_abmelden() {
         e.get(Some(&mac), "/admin/api/session").await.status,
         StatusCode::UNAUTHORIZED
     );
-    // Überall außer hier.
+    // Everywhere but here.
     let mac = e.anmelden_von(&mut g, MAC).await;
     let r = e
         .post(
@@ -2449,8 +2453,8 @@ async fn angemeldete_geraete_ansehen_und_abmelden() {
     );
 }
 
-/// Entwurf 27: 5 Minuten nach der letzten Prüfung des Passkeys verlangen sensible Änderungen eine erneute
-/// Bestätigung; ohne sie wird nichts gespeichert.
+/// Design 27: 5 minutes after the last passkey check sensitive changes demand a new
+/// confirmation; without it nothing is saved.
 #[tokio::test]
 async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
     let e = env().await;
@@ -2463,7 +2467,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         .unwrap();
     let gid = benutzer::roles(&e.st).await.unwrap()[0].id;
     let neue_gruppe = json!({"name": "Neu", "rechte": ["kontakte.lesen"]});
-    // Frisch angemeldet zählt als bestätigt.
+    // Freshly logged in counts as confirmed.
     let r = e.get(Some(&w), "/admin/api/confirmation").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     e.vor(Duration::minutes(6));
@@ -2522,13 +2526,13 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         .await
         .unwrap();
     assert_eq!(customers, ["Standard"], "no customer created or renamed");
-    // Alles andere geht weiter.
+    // Everything else still works.
     assert_eq!(
         e.get(Some(&w), "/admin/api/overview").await.status,
         StatusCode::OK
     );
 
-    // Der Passkey einer anderen Person zählt nicht.
+    // Another person's passkey does not count.
     let (_, mut fremd) = testgeraet::person(
         &e.st,
         &rp(PUBLIC),
@@ -2538,10 +2542,10 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         e.t(),
     )
     .await;
-    // 422, nicht 401: Die Sitzung bleibt bestehen.
+    // 422, not 401: the session stays.
     let r = e.bestaetigen(&w, &mut fremd).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
-    // Eine Anmelde-Challenge zählt nicht als Bestätigung.
+    // A login challenge does not count as a confirmation.
     let o = e
         .post(None, "/admin/api/passkey/options", json!({}))
         .await
@@ -2562,7 +2566,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         .post(Some(&w), "/admin/api/roles", neue_gruppe.clone())
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    // Gilt 5 Minuten, danach wieder fragen.
+    // Valid for 5 minutes, then ask again.
     e.vor(Duration::minutes(4));
     assert_eq!(
         e.get(Some(&w), "/admin/api/recipients.csv").await.status,
@@ -2575,7 +2579,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
     );
 }
 
-/// Mein Konto: Name direkt, Anmelde-Adresse erst nach Bestätigung über die neue Adresse.
+/// My account: the name directly, the login address only after confirmation through the new address.
 #[tokio::test]
 async fn name_und_adresse_im_konto_aendern() {
     let e = env().await;
@@ -2603,7 +2607,7 @@ async fn name_und_adresse_im_konto_aendern() {
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
 
-    // Ein alter Einrichtungslink an die bisherige Adresse.
+    // An old setup link to the previous address.
     let (_, alter_link) = benutzer::link_anfordern(&e.st, "chef@example.test", "192.0.2.1", e.t())
         .await
         .unwrap()
@@ -2633,7 +2637,7 @@ async fn name_und_adresse_im_konto_aendern() {
     let s = e.get(Some(&w), "/admin/api/session").await.json();
     assert_eq!(s["benutzer"]["email"], "chef@example.test", "noch die alte");
 
-    // Ansehen ändert nichts (Mail-Scanner öffnen Links).
+    // Viewing changes nothing (mail scanners open links).
     let r = e
         .get(None, &format!("/admin/api/address?token={token}"))
         .await;
@@ -2647,7 +2651,7 @@ async fn name_und_adresse_im_konto_aendern() {
         benutzer::benutzer(&e.st, chef).await.unwrap().email,
         "anna@example.test"
     );
-    // Die alte Adresse erfährt es, ihr alter Link gilt nicht mehr, der neue nur einmal.
+    // The old address learns of it, its old link is no longer valid, the new one only once.
     assert!(
         e.sent()
             .await
@@ -2665,7 +2669,7 @@ async fn name_und_adresse_im_konto_aendern() {
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
 }
 
-/// Entwurf 26: Die Einrichtungsseite nennt Absender und Restzeit des Links.
+/// Design 26: the setup page names the sender and the remaining time of the link.
 #[tokio::test]
 async fn einrichtungslink_nennt_absender_und_restzeit() {
     let e = env().await;
@@ -2683,14 +2687,14 @@ async fn einrichtungslink_nennt_absender_und_restzeit() {
     assert!(!r.json()["absender"].as_str().unwrap().is_empty());
 }
 
-// ---------------------------------------------------------------- HTML-Vorschau der Mail (Karte FF6A109B)
+// ---------------------------------------------------------------- HTML preview of the mail (card FF6A109B)
 
 const BEISPIEL_HTML: &str = "<!doctype html><html><head><title>x</title><style>h1{color:#0054a3}</style></head>\
     <body><h1>Einladung zum Sommerfest</h1><p>Wir freuen uns auf Sie.</p>\
     <img src=\"https://bilder.example.test/fest.jpg\" alt=\"Fest\">\
     <script>document.title='gelaufen'</script></body></html>";
 
-/// Die Mail, wie sie an einen Leser geht, nur mit dem Platzhalter-Link statt eines echten Tokens.
+/// The mail as it goes to a reader, only with the placeholder link instead of a real token.
 fn erwartete_mail(c: &newsletter::versand::Campaign) -> Mail {
     let k = newsletter::store::Contact {
         id: 0,
@@ -2714,7 +2718,7 @@ fn erwartete_mail(c: &newsletter::versand::Campaign) -> Mail {
 async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
-    // Ein echter Leser mit Token: dessen Abmeldelink darf nie in der Vorschau stehen.
+    // A real reader with a token: their unsubscribe link must never be in the preview.
     let k = e.kontakt("leser@example.test").await;
     sqlx::query("UPDATE contacts SET status = 'subscribed', confirmed_at = signup_at, unsubscribe_token = 'GEHEIMER-TOKEN' WHERE id = ?")
         .bind(k)
@@ -2734,7 +2738,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     let c = e.st.campaign(id).await.unwrap();
     let soll = erwartete_mail(&c);
 
-    // Gespeicherter Stand: Vorschau = verschickte Mail (bis auf den Platzhalter-Link).
+    // Saved state: preview = sent mail (except for the placeholder link).
     let r = e
         .post(Some(&w), "/admin/api/campaigns/preview", json!({"id": id}))
         .await;
@@ -2761,7 +2765,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     assert!(!seite.body.contains("GEHEIMER-TOKEN"));
     assert!(!v.to_string().contains("GEHEIMER-TOKEN"));
 
-    // Eigene, enge Richtlinie: Sandbox, kein Skript, nur eigene Stile und https-Bilder, kein Formular.
+    // Own, strict policy: sandbox, no script, only own styles and https images, no form.
     let csp = seite.headers["content-security-policy"].to_str().unwrap();
     for muss in [
         "default-src 'none'",
@@ -2785,7 +2789,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     assert_eq!(seite.headers["cache-control"], "no-store");
     assert_eq!(seite.headers["x-content-type-options"], "nosniff");
 
-    // Ungespeicherter Stand: das Gesendete steht in der Vorschau, die Datenbank bleibt unverändert.
+    // Unsaved state: what was sent is in the preview, the database stays unchanged.
     let r = e
         .post(
             Some(&w),
@@ -2801,7 +2805,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     assert!(seite.body.contains("Vom Newsletter abmelden"));
     assert_eq!(e.st.campaign(id).await.unwrap().subject, "Sommerfest");
 
-    // Neuer Entwurf ohne ID, nur Text: keine HTML-Fassung, kein Dokument.
+    // New draft without an ID, text only: no HTML version, no document.
     let r = e
         .post(
             Some(&w),
@@ -2814,7 +2818,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     assert!(r["url"].is_null());
     assert!(r["text"].as_str().unwrap().contains("Nur Text hier"));
 
-    // Nach der Freigabe zeigt die Vorschau den gespeicherten Stand, nicht den Körper.
+    // After the release the preview shows the stored state, not the body.
     sqlx::query("UPDATE campaigns SET status = 'done' WHERE id = ?")
         .bind(id)
         .execute(e.st.pool())
@@ -2857,7 +2861,7 @@ async fn vorschau_braucht_sitzung_recht_und_gehoert_der_person() {
         .as_str()
         .unwrap()
         .to_string();
-    // Ohne Sitzung, mit fremder Sitzung, mit erfundenem Link: nichts.
+    // Without a session, with a foreign session, with an invented link: nothing.
     assert_eq!(e.get(None, &url).await.status, StatusCode::UNAUTHORIZED);
     let (_, fremd) = e.mit_rechten("Fremd", &["versand.lesen"]).await;
     let r = e.get(Some(&fremd), &url).await;
@@ -2867,7 +2871,7 @@ async fn vorschau_braucht_sitzung_recht_und_gehoert_der_person() {
         e.get(Some(&w), "/admin/preview/erfunden").await.status,
         StatusCode::NOT_FOUND
     );
-    // Ohne Recht „versand.lesen“ kein Link.
+    // Without the right „versand.lesen“ no link.
     let (_, ohne) = e.mit_rechten("OhneLesen", &["kontakte.lesen"]).await;
     let r = e
         .post(
@@ -2877,7 +2881,7 @@ async fn vorschau_braucht_sitzung_recht_und_gehoert_der_person() {
         )
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
-    // Unbekannter Versand: 404.
+    // Unknown send: 404.
     let r = e
         .post(
             Some(&w),
@@ -2909,15 +2913,15 @@ async fn vorschau_bleibt_bei_gleichem_inhalt_gleich_und_verdraengt_nur_eigene_al
         }
     };
 
-    // Derselbe Inhalt, mehrfach angefordert (Fortschrittsabfrage bei laufendem Versand): dieselbe Adresse,
-    // der Rahmen lädt nicht neu und belegt nichts zusätzlich.
+    // The same content requested several times (progress polling while a send runs): the same address,
+    // the frame does not reload and takes up nothing extra.
     let erste = vorschau(&w, "<p>Eins</p>".into()).await;
     for _ in 0..30 {
         assert_eq!(vorschau(&w, "<p>Eins</p>".into()).await, erste);
     }
     let fremde = vorschau(&andere, "<p>Fremde Mail</p>".into()).await;
 
-    // Viele verschiedene Stände einer Person (Tippen): nie ein Fehler, der jüngste gilt, die ältesten fallen weg.
+    // Many different states of one person (typing): never an error, the latest is valid, the oldest are dropped.
     let mut urls = vec![erste.clone()];
     for i in 0..60 {
         urls.push(vorschau(&w, format!("<p>Stand {i}</p>")).await);
@@ -2925,17 +2929,17 @@ async fn vorschau_bleibt_bei_gleichem_inhalt_gleich_und_verdraengt_nur_eigene_al
     let jüngste = urls.last().unwrap();
     assert_eq!(e.get(Some(&w), jüngste).await.status, StatusCode::OK);
     assert_eq!(e.get(Some(&w), &erste).await.status, StatusCode::NOT_FOUND);
-    // Eine andere Person verliert dadurch nichts.
+    // Another person loses nothing through it.
     assert_eq!(e.get(Some(&andere), &fremde).await.status, StatusCode::OK);
 }
 
-// ---------------------------------------------------------------- Rückfrage vor jeder Mail (Karte C7D02F07)
+// ------------------------------------------------------------- Confirmation question before every mail (card C7D02F07)
 //
-// Jede Aktion der Oberfläche, die eine Mail auslöst, fragt erst zurück: Der erste Klick (ohne Header
-// `x-mail-bestaetigt`) bekommt `428` mit Empfänger, Betreff, Absender und Gültigkeit und bewirkt nichts.
-// Erst „Ja, senden“ (mit Header) führt aus; ein doppelter Klick schickt trotzdem nur eine Mail.
+// Every action of the interface that triggers a mail asks back first: the first click (without the header
+// `x-mail-bestaetigt`) gets `428` with recipient, subject, sender and validity and has no effect.
+// Only „Ja, senden“ (with the header) executes; a double click still sends only one mail.
 
-/// Erster Klick: `428`, Angaben zur Mail, und es ist weder etwas angelegt noch verschickt.
+/// First click: `428`, details of the mail, and nothing is created or sent.
 /// The block builder asks the server for the HTML: the same function the mail is built with, with the
 /// customer's accent colour, one piece per block for the canvas and a message naming a broken block.
 #[tokio::test]
@@ -3012,7 +3016,7 @@ async fn mail_frage(e: &Env, w: &Wer, uri: &str, body: Value) -> Value {
     j["mail"].clone()
 }
 
-/// „Ja, senden“ zweimal gleichzeitig (Doppelklick): beide Antworten gut, aber nur eine Mail.
+/// „Ja, senden“ twice at the same time (double click): both answers good, but only one mail.
 async fn doppelt_senden(e: &Env, w: &Wer, uri: &str, body: Value) {
     let (a, b) = tokio::join!(
         e.post(Some(w), uri, body.clone()),
@@ -3045,7 +3049,7 @@ async fn einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail() {
     );
     assert_eq!(m["gueltig"], "48 Stunden");
     assert_eq!(m["knopf"], "Einladen und E-Mail senden");
-    // Nichts angelegt.
+    // Nothing created.
     let l = e.get(Some(&w), "/admin/api/users").await.json();
     assert!(
         !l["benutzer"]
@@ -3070,8 +3074,8 @@ async fn einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail() {
     assert_eq!(n, 1, "{l}");
 }
 
-/// Der zweite „Ja“-Klick kann auch erst gelesen werden, wenn der erste schon fertig ist. Dann sieht er den neuen
-/// Stand und darf trotzdem keinen Fehler melden.
+/// The second „Ja“ click may also be read only when the first is already done. Then it sees the new
+/// state and still must not report an error.
 #[tokio::test]
 async fn einladen_zweiter_klick_nach_dem_ersten_ist_kein_fehler() {
     let e = env().await;
@@ -3145,7 +3149,7 @@ async fn anmelde_adresse_aendern_fragt_erst_zurueck() {
         "{m}"
     );
     assert_eq!(m["gueltig"], "60 Minuten");
-    // Der spätere Hinweis an die alte Adresse steht in der Rückfrage.
+    // The later notice to the old address is in the confirmation question.
     assert!(
         m["hinweis"].as_str().unwrap().contains("chef@example.test"),
         "{m}"
@@ -3205,7 +3209,7 @@ async fn empfaenger_adresse_aendern_fragt_erst_zurueck() {
 async fn empfaenger_adresse_ersetzen_zweiter_klick_nach_dem_ersten_ist_kein_fehler() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
-    // Nie bestätigt: Die erste Anfrage ersetzt die Adresse sofort, die zweite findet sie schon vor.
+    // Never confirmed: the first request replaces the address at once, the second already finds it there.
     let id = e.kontakt("tipp@example.test").await;
     let uri = format!("/admin/api/recipients/{id}/address");
     let body = json!({"email": "richtig@example.test"});
@@ -3255,17 +3259,18 @@ async fn test_mail_des_mailservers_fragt_erst_zurueck() {
         m["betreff"].as_str().unwrap().starts_with("Test-Mail über"),
         "{m}"
     );
-    // Mit „Ja“ geht die Anfrage durch die Rückfrage hindurch (ob das Ziel erreichbar ist, prüft der E2E-Test).
+    // With „Ja“ the request goes through the confirmation question (whether the target is reachable, the E2E test
+    // checks).
     let r = e.post(Some(&w), &uri, json!({})).await;
     assert_ne!(r.status.as_u16(), 428, "{}", r.body);
 }
 
-// ---------------------------------------------------------------- Rückfrage nur, wenn wirklich eine Mail rausgeht
+// ---------------------------------------------------------------- Ask back only when a mail really goes out
 //
-// Nachforderung der Abnahme: Die Rückfrage darf keine Mail ankündigen, die nicht kommt, und ihr Text muss zum
-// Fall passen. Diese Tests beantworten die Rückfrage nie automatisch (`post_roh`).
+// Demand from the acceptance: the question must not announce a mail that does not come, and its text must fit
+// the case. These tests never answer the question automatically (`post_roh`).
 
-/// Ein angemeldeter Empfänger (Bestätigung durchlaufen) mit offenem Adresswechsel.
+/// A subscribed recipient (confirmation passed) with an open address change.
 async fn angemeldet_mit_offenem_wechsel(e: &Env, w: &Wer, alt: &str, neu: &str) -> u64 {
     let (tok, _) =
         e.st.signup(&SignupInput {
@@ -3298,7 +3303,7 @@ async fn neue_adresse_verwerfen_geht_ohne_rueckfrage_und_ohne_mail() {
     let id = angemeldet_mit_offenem_wechsel(&e, &w, "alt@example.test", "neu@example.test").await;
     let vorher = e.sent().await.len();
     let uri = format!("/admin/api/recipients/{id}/address");
-    // Die bisherige Adresse noch einmal angeben = den offenen Wechsel verwerfen; ohne Header, ohne Frage.
+    // Entering the previous address again = discard the open change; without header, without a question.
     let r = e
         .post_roh(Some(&w), &uri, json!({"email": "alt@example.test"}))
         .await;
@@ -3310,7 +3315,7 @@ async fn neue_adresse_verwerfen_geht_ohne_rueckfrage_und_ohne_mail() {
         .json();
     assert_eq!(k["kontakt"]["neue_adresse"], Value::Null, "{k}");
     assert_eq!(e.sent().await.len(), vorher, "es geht keine Mail raus");
-    // Ohne offenen Wechsel ist es keine Mail und keine Frage, sondern die Meldung des Servers.
+    // Without an open change it is no mail and no question, but the server's message.
     let r = e
         .post_roh(Some(&w), &uri, json!({"email": "alt@example.test"}))
         .await;
@@ -3322,7 +3327,7 @@ async fn neue_adresse_verwerfen_geht_ohne_rueckfrage_und_ohne_mail() {
 async fn adresse_aendern_frage_nennt_den_wahren_fall() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
-    // Nie bestätigt: sofort ersetzt, der Newsletter ging bisher nirgends hin.
+    // Never confirmed: replaced at once, the newsletter went nowhere so far.
     let id = e.kontakt("tipp@example.test").await;
     let m = mail_frage(
         &e,
@@ -3335,7 +3340,7 @@ async fn adresse_aendern_frage_nennt_den_wahren_fall() {
     assert!(h.contains("tipp@example.test"), "{m}");
     assert!(h.contains("sofort ersetzt"), "{m}");
     assert!(!h.contains("weiter an die bisherige"), "{m}");
-    // Angemeldet: die alte Adresse bekommt den Newsletter bis zur Bestätigung weiter.
+    // Subscribed: the old address keeps getting the newsletter until the confirmation.
     let (tok, _) =
         e.st.signup(&SignupInput {
             email: "alt@example.test".into(),
@@ -3365,7 +3370,7 @@ async fn adresse_aendern_frage_nennt_den_wahren_fall() {
 async fn empfaenger_hinzufuegen_frage_passt_zum_fall() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
-    // Neue Adresse: Mail geht raus; der Hinweis widerspricht dem nicht.
+    // New address: the mail goes out; the hint does not contradict that.
     let m = mail_frage(
         &e,
         &w,
@@ -3375,7 +3380,7 @@ async fn empfaenger_hinzufuegen_frage_passt_zum_fall() {
     .await;
     let h = m["hinweis"].as_str().unwrap_or_default();
     assert!(!h.contains("keine Mail"), "{m}");
-    // Schon eingetragen, nie bestätigt, letzte Mail länger her: eine neue Bestätigungs-Mail, und die Frage sagt es.
+    // Already entered, never confirmed, last mail longer ago: a new confirmation mail, and the question says so.
     e.kontakt("offen@example.test").await;
     *e.now.lock().unwrap() += Duration::minutes(16);
     let m = mail_frage(
@@ -3392,7 +3397,7 @@ async fn empfaenger_hinzufuegen_frage_passt_zum_fall() {
             .contains("noch nicht bestätigt"),
         "{m}"
     );
-    // Schon bestätigt: keine Mail, also auch keine Frage.
+    // Already confirmed: no mail, so no question either.
     let (tok, _) =
         e.st.signup(&SignupInput {
             email: "da@example.test".into(),
@@ -3418,7 +3423,7 @@ async fn empfaenger_hinzufuegen_frage_passt_zum_fall() {
     assert_eq!(e.sent().await.len(), vorher, "keine Mail");
 }
 
-/// Ein Empfänger mit dem Status `status`, dessen letzte Bestätigungs-Mail länger als 15 Minuten her ist.
+/// A recipient with the state `status` whose last confirmation mail is more than 15 minutes ago.
 async fn kontakt_mit_status(e: &Env, email: &str, status: &str) {
     let id = e.kontakt(email).await;
     sqlx::query("UPDATE contacts SET status = ? WHERE id = ?")
@@ -3445,7 +3450,7 @@ async fn empfaenger_hinzufuegen_abgemeldet_nennt_die_abmeldung() {
     let h = m["hinweis"].as_str().unwrap();
     assert!(h.contains("abgemeldet"), "{m}");
     assert!(!h.contains("noch nicht bestätigt"), "{m}");
-    // Nach „Ja“ geht genau eine Mail raus.
+    // After „Ja“ exactly one mail goes out.
     let r = e
         .post(
             Some(&w),
@@ -3479,8 +3484,8 @@ async fn empfaenger_hinzufuegen_bereinigt_nennt_die_bereinigung() {
 async fn empfaenger_hinzufuegen_in_der_sperrfrist_fragt_nicht_und_sagt_warum() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
-    // Gerade erst eine Bestätigungs-Mail bekommen (Anmeldung, dann abgemeldet): innerhalb von 15 Minuten
-    // geht keine zweite raus, also keine Frage „Jetzt geht eine E-Mail raus“.
+    // Only just got a confirmation mail (signup, then unsubscribed): within 15 minutes
+    // no second one goes out, so no question „Jetzt geht eine E-Mail raus“.
     let id = e.kontakt("eben@example.test").await;
     sqlx::query("UPDATE contacts SET status = 'unsubscribed' WHERE id = ?")
         .bind(id)
@@ -3499,7 +3504,7 @@ async fn empfaenger_hinzufuegen_in_der_sperrfrist_fragt_nicht_und_sagt_warum() {
     assert_eq!(r.json()["bestaetigung_gesendet"], false, "{}", r.body);
     assert_eq!(r.json()["grund"], "sperrfrist", "{}", r.body);
     assert!(e.sent().await.is_empty(), "keine Mail in der Sperrfrist");
-    // Nach 15 Minuten ist die Mail wieder möglich, und dann fragt die Oberfläche.
+    // After 15 minutes the mail is possible again, and then the interface asks.
     *e.now.lock().unwrap() += Duration::minutes(11);
     mail_frage(
         &e,
@@ -3528,20 +3533,20 @@ async fn einladen_ohne_mail_fragt_nicht_und_nennt_den_grund() {
     let vorher = e.sent().await.len();
     let einladung =
         json!({"email": "pflege@example.test", "name": "Pflege", "roles": ["Adresspflege"]});
-    // Gehört schon zu diesem Kunden: keine Rückfrage, die Meldung kommt sofort, keine Mail.
+    // Already belongs to this customer: no confirmation question, the message comes at once, no mail.
     let r = e
         .post_roh(Some(&w), "/admin/api/users", einladung.clone())
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert!(r.body.contains("schon einen Zugang"), "{}", r.body);
-    // Gesperrt: ebenso.
+    // Locked: the same.
     benutzer::sperren(&e.st, id, None, e.t()).await.unwrap();
     let r = e.post_roh(Some(&w), "/admin/api/users", einladung).await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert_eq!(e.sent().await.len(), vorher, "keine Mail");
 }
 
-/// Breite und Höhe aus dem IHDR-Block einer PNG-Datei.
+/// Width and height from the IHDR block of a PNG file.
 fn png_groesse(b: &[u8]) -> (u32, u32) {
     assert_eq!(&b[..8], b"\x89PNG\r\n\x1a\n", "keine PNG-Datei");
     assert_eq!(&b[12..16], b"IHDR");
@@ -3551,8 +3556,8 @@ fn png_groesse(b: &[u8]) -> (u32, u32) {
     )
 }
 
-/// Das Newsletter-Icon (Karte 385C011C): Bilder und Manifest unter /admin/icon/, mit Typ und Größe, die Browser
-/// erwarten. Nur für die Verwaltung und die Anmeldeseiten des Assistenten, nie für die Seiten der Kunden.
+/// The newsletter icon (card 385C011C): images and manifest under /admin/icon/, with type and size that browsers
+/// expect. Only for the administration and the assistant's login pages, never for the customers' pages.
 #[tokio::test]
 async fn icon_dateien_mit_typ_und_groesse() {
     let e = env().await;
@@ -3576,7 +3581,7 @@ async fn icon_dateien_mit_typ_und_groesse() {
             "{datei}"
         );
     }
-    // .ico mit 16 und 32 px (Bilder als PNG darin): Anzahl der Bilder steht im Kopf.
+    // .ico with 16 and 32 px (images as PNG inside): the number of images is in the header.
     let ico = e.get(None, "/admin/icon/favicon.ico").await;
     assert_eq!(ico.status, StatusCode::OK);
     assert!(
@@ -3585,12 +3590,12 @@ async fn icon_dateien_mit_typ_und_groesse() {
     );
     assert_eq!(&ico.bytes[..4], &[0, 0, 1, 0], "kein ICO-Kopf");
     assert_eq!(u16::from_le_bytes([ico.bytes[4], ico.bytes[5]]), 2);
-    // Das Bild für die Seite (Anmeldeseite, Kopfzeile) ist ein Vektorbild.
+    // The image for the page (login page, header) is a vector image.
     let k = e.get(None, "/admin/icon/kachel.svg").await;
     assert_eq!(k.status, StatusCode::OK);
     assert_eq!(k.headers["content-type"], "image/svg+xml");
     assert!(k.body.contains("<svg"));
-    // Unbekanntes bleibt 404 und liefert nicht die Oberfläche; keine Pfade nach oben.
+    // Unknown stays 404 and does not deliver the interface; no paths upwards.
     for p in [
         "gibtsnicht.png",
         "..%2Findex.html",
@@ -3641,7 +3646,7 @@ async fn verwaltung_verweist_auf_das_icon_die_kundenseiten_nicht() {
     let e = env().await;
     let v = e.get(None, "/admin").await;
     assert_eq!(v.status, StatusCode::OK);
-    // Vite schreibt leere Elemente mit „ />“.
+    // Vite writes empty elements with „ />“.
     let seite = v.body.replace(" />", ">");
     for erwartet in [
         r#"<link rel="icon" type="image/png" sizes="16x16" href="/admin/icon/favicon-16.png">"#,
@@ -3656,7 +3661,7 @@ async fn verwaltung_verweist_auf_das_icon_die_kundenseiten_nicht() {
         let r = e.get(None, p).await;
         assert!(!r.body.contains("/admin/icon"), "{p}");
     }
-    // Die Inhaltsrichtlinie erlaubt das Manifest, sonst blockiert der Browser es.
+    // The content security policy allows the manifest, otherwise the browser blocks it.
     assert!(
         v.headers["content-security-policy"]
             .to_str()
@@ -3665,8 +3670,11 @@ async fn verwaltung_verweist_auf_das_icon_die_kundenseiten_nicht() {
     );
 }
 
-/// Größter Abstand eines Motiv-Pixels von der Bildmitte, in Anteilen der Bildkante (Sicherzone: Radius 40 %). Der Hintergrund der Kachel
-/// ist ein senkrechter Verlauf: ein Pixel gehört zum Motiv, wenn es sich deutlich (mehr als der weiche Schatten) vom Pixel am linken Rand derselben Zeile abhebt.
+/// Largest distance of a motif pixel from the image centre, as a fraction of the image edge (safe zone: radius 40 %).
+/// The
+/// tile background is a vertical gradient: a pixel belongs to the motif if it clearly (more than the soft shadow)
+/// differs
+/// from the pixel at the left edge of the same row.
 fn motiv_radius(png: &[u8]) -> f64 {
     let bild = image::load_from_memory(png).unwrap().to_rgba8();
     let (b, h) = bild.dimensions();
@@ -3686,8 +3694,8 @@ fn motiv_radius(png: &[u8]) -> f64 {
     weit
 }
 
-/// Maskable-Icons beschneidet das Handy auf eine Form (Kreis): Das Motiv muss in die Sicherzone (40 % des Bildes als
-/// Radius), die Datei ist darum nicht dieselbe wie das normale 512-px-Icon.
+/// The phone crops maskable icons to a shape (circle): the motif must be in the safe zone (40 % of the image as
+/// radius), so the file is not the same as the normal 512 px icon.
 #[tokio::test]
 async fn maskable_icon_liegt_in_der_sicherzone() {
     let e = env().await;
@@ -3704,11 +3712,11 @@ async fn maskable_icon_liegt_in_der_sicherzone() {
         "Motiv reicht {:.1} % vom Mittelpunkt, erlaubt sind 40 %",
         r * 100.0
     );
-    // Das normale Icon darf großzügiger sein; der Test prüft damit auch, dass er das Motiv überhaupt findet.
+    // The normal icon may be more generous; the test thereby also checks that it finds the motif at all.
     assert!(motiv_radius(&normal.bytes) > 0.40);
 }
 
-/// Der Zustand `cleaned` heißt überall gleich: „dauerhaft ausgeschlossen“ (nicht „bereinigt“).
+/// The state `cleaned` is called the same everywhere: „dauerhaft ausgeschlossen“ (not „bereinigt“).
 #[tokio::test]
 async fn abmelden_bei_ausgeschlossener_adresse_sagt_dauerhaft_ausgeschlossen() {
     let e = env().await;
@@ -3872,6 +3880,16 @@ async fn draft_spam_check_reports_hints_for_the_saved_draft() {
 }
 
 impl Env {
+    /// A visitor's browser (or program) on a page of this origin.
+    async fn post_from(&self, origin: &str, uri: &str, v: &Value) -> Resp {
+        let b = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("origin", origin);
+        self.send(b, v.to_string()).await
+    }
+
     /// A signup on the system address, with the answer of the protection if given.
     async fn signup(&self, email: &str, token: Option<&str>) -> Resp {
         let mut body = json!({"email": email, "einwilligung": true});
@@ -4573,8 +4591,9 @@ async fn overview_series_sends_need_the_send_right() {
     );
 }
 
-/// Bilder einer eingefügten Mail liegen auf fremden https-Adressen. Die Verwaltung zeigt sie im Editor (wie die
-/// Vorschau) und ihre eigenen Schriften; sonst bleibt ihre Richtlinie gleich. Öffentliche Seiten behalten ihre engere Richtlinie (tests/api.rs).
+/// Images of a pasted mail are at foreign https addresses. The administration shows them in the editor (like the
+/// preview), and its own fonts; otherwise its policy stays the same. Public pages keep their stricter policy
+/// (tests/api.rs).
 #[tokio::test]
 async fn administration_shows_images_of_a_pasted_mail() {
     let e = env().await;
@@ -4743,4 +4762,203 @@ async fn branding_preview_shows_unsaved_values_and_stores_nothing() {
     let stored = e.get(Some(&w), "/admin/api/settings").await.ok();
     assert_eq!(stored["kunde"]["akzentfarbe"], "#0054a3", "{stored}");
     assert_eq!(stored["kunde"]["font"], "sans", "{stored}");
+}
+
+/// Card 3D2D4F65: a reason opens into website, form and step, per day; only host name, form, step, reason and a number
+/// are stored.
+#[tokio::test]
+async fn signup_protection_breaks_rejections_down_by_website_form_and_step() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    let tag = newsletter::tags::eingabe("Kurs").unwrap();
+    let tag = e.st.tag_anlegen(&tag, None).await.unwrap();
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "forms": true, "system": false, "form_hosts": ["www.example.test"]}),
+    )
+    .await
+    .ok();
+    let way = newsletter::ways::WayInput {
+        name: "Fußzeile".into(),
+        tag_id: Some(tag),
+        bot_protection: Some(newsletter::ways::BotProtection::Torwache),
+        ..Default::default()
+    };
+    let id = e.st.way_create(&way).await.unwrap();
+    sqlx::query("UPDATE optin_ways SET published = 1 WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let public: String = sqlx::query_scalar("SELECT public_id FROM optin_ways WHERE id = ?")
+        .bind(id)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let sitekey = format!("c{}-forms", e.st.mandant());
+    let task = json!({"sitekey": sitekey, "action": "signup", "form": public});
+    let mut again = task.clone();
+    again["retry"] = json!(true);
+    let foreign = "https://copy.example.test";
+    let challenge = "/protection/v1/challenge";
+    assert_eq!(
+        e.post_from(foreign, challenge, &task).await.status,
+        StatusCode::FORBIDDEN
+    );
+    // The widget's own repetition counts once.
+    assert_eq!(
+        e.post_from(foreign, challenge, &again).await.status,
+        StatusCode::FORBIDDEN
+    );
+    // Without a web page, and from an address instead of a name.
+    let none = json!({"sitekey": sitekey, "action": "signup"});
+    e.post_from("null", challenge, &none).await;
+    e.post_from("https://198.51.100.9", challenge, &none).await;
+    // A program sends the form without a solved task.
+    let entry = json!({"email": "bot@example.test", "consent": true});
+    let sent = e
+        .post_from(foreign, &format!("/api/ways/{public}"), &entry)
+        .await;
+    assert_eq!(
+        sent.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        sent.body
+    );
+
+    let rejections = |reason: &str| format!("{path}/rejections?reason={reason}");
+    let shown = e.get(Some(&w), &rejections("bad_origin")).await.json();
+    assert_eq!(shown["total"], 3, "{shown}");
+    let site = site_of(&shown, "copy.example.test");
+    assert_eq!(site["count"], 1, "{shown}");
+    assert_eq!(site["last_day"], "2026-12-04", "{shown}");
+    assert_eq!(site["allowable"], true, "{shown}");
+    assert_eq!(site["allowed"], false, "{shown}");
+    assert_eq!(
+        site["rows"],
+        json!([{"form": "Fußzeile", "step": "check", "count": 1}]),
+        "{shown}"
+    );
+    let unnamed = site_of(&shown, "");
+    assert_eq!(unnamed["allowable"], false, "{shown}");
+    assert_eq!(
+        unnamed["rows"][0]["form"], "Formular nicht bekannt (alter Code)",
+        "{shown}"
+    );
+    assert_eq!(site_of(&shown, "*")["allowable"], false, "{shown}");
+
+    // The submission is its own step, with website and form although it carried no token.
+    let overview = e.get(Some(&w), path).await.json();
+    let forms = overview["ways"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["way"] == "forms")
+        .unwrap();
+    let submitted = forms["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["reason"].as_str().unwrap())
+        .find(|r| *r != "bad_origin")
+        .unwrap()
+        .to_string();
+    let shown = e.get(Some(&w), &rejections(&submitted)).await.json();
+    let site = site_of(&shown, "copy.example.test");
+    assert_eq!(
+        site["rows"],
+        json!([{"form": "Fußzeile", "step": "submit", "count": 1}]),
+        "{shown}"
+    );
+    // Allowing helps only against "not one of your websites".
+    assert_eq!(site["allowable"], false, "{shown}");
+
+    // Only for one entry.
+    let other = e
+        .get(
+            Some(&w),
+            &format!("{}&way=system", rejections("bad_origin")),
+        )
+        .await
+        .json();
+    assert_eq!(other["total"], 0, "{other}");
+    assert_eq!(
+        e.get(Some(&w), &rejections("nonsense")).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    // Allowed: the website is one of the newsletter's now.
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "forms": true, "system": false,
+               "form_hosts": ["www.example.test", "copy.example.test"]}),
+    )
+    .await
+    .ok();
+    let shown = e.get(Some(&w), &rejections("bad_origin")).await.json();
+    let site = site_of(&shown, "copy.example.test");
+    assert_eq!(site["allowed"], true, "{shown}");
+    assert_eq!(site["allowable"], false, "{shown}");
+
+    // Stored: host name, form, step, reason and a number, never an address of a visitor or of a page.
+    let stored: Vec<String> = sqlx::query_scalar(
+        "SELECT CAST(CONCAT_WS(' ', integration, hostname, form, step, reason) AS CHAR) FROM signup_guard_rejections",
+    )
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    assert!(!stored.is_empty());
+    let stored = stored.join("\n");
+    for never in ["192.0.2.1", "198.51.100.9", "://", "@"] {
+        assert!(!stored.contains(never), "{never} is stored: {stored}");
+    }
+}
+
+/// Card 3D2D4F65, question B5: at most 20 website names per newsletter and day, the rest together.
+#[tokio::test]
+async fn signup_protection_keeps_at_most_twenty_websites_a_day() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "forms": true, "system": true, "form_hosts": ["www.example.test"]}),
+    )
+    .await
+    .ok();
+    let ask = |way: &str| json!({"sitekey": format!("c{}-{way}", e.st.mandant()), "action": "signup", "form": "made-up"});
+    for n in 0..25 {
+        let way = if n < 15 { "forms" } else { "system" };
+        let origin = format!("https://site{n:02}.example.test");
+        e.post_from(&origin, "/protection/v1/challenge", &ask(way))
+            .await;
+    }
+    let shown = e
+        .get(Some(&w), &format!("{path}/rejections?reason=bad_origin"))
+        .await
+        .json();
+    let sites = shown["sites"].as_array().unwrap();
+    assert_eq!(sites.len(), 21, "{shown}");
+    assert_eq!(sites[20]["hostname"], "*", "the rest stands last: {shown}");
+    assert_eq!(sites[20]["count"], 5, "{shown}");
+    assert_eq!(shown["total"], 25, "{shown}");
+    // A form id from outside that no form has is not echoed.
+    assert!(!shown.to_string().contains("made-up"), "{shown}");
+    assert_eq!(
+        site_of(&shown, "site00.example.test")["rows"][0]["form"],
+        "Unbekanntes Formular"
+    );
+}
+
+fn site_of<'a>(shown: &'a Value, hostname: &str) -> &'a Value {
+    shown["sites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["hostname"] == hostname)
+        .unwrap_or_else(|| panic!("no website {hostname:?} in {shown}"))
 }

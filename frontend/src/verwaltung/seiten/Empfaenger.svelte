@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ArrowLeft, Download, Plus, Search } from '@lucide/svelte';
+  import { ChevronLeft, Download, Plus, Search } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -186,12 +186,12 @@
 
   const seiten = $derived(d ? Math.max(1, Math.ceil(d.gesamt / d.pro_seite)) : 1);
 
-  // Die Spalte erst, wenn etwas darin steht: leer nimmt sie den Adressen bei mittlerer Breite den Platz.
+  // The column only once there is something in it: empty, it takes space from the addresses at medium width.
   const mitTags = $derived(!!d?.empfaenger.some((e) => e.tags?.length));
 
   let ladeAbbruch = $state<string | null>(null);
 
-  // Auswahl: einzelne Adressen oder alle Treffer des Filters. Ein anderer Filter hebt sie auf.
+  // Selection: single addresses or all hits of the filter. A different filter clears it.
   const mayTag = $derived(app.darf('kontakte.aendern'));
   const mayDelete = $derived(app.darf('kontakte.loeschen'));
   const mayAssign = $derived(mayTag || mayDelete);
@@ -243,7 +243,7 @@
     await Promise.all([laden(), loadFailed()]);
   }
 
-  // Mails, die der Mailserver endgültig nicht angenommen hat, bleiben stehen, bis man sie erneut sendet.
+  // Mails the mail server has permanently not accepted stay until they are sent again.
   type Failed = { contact_id: number; email: string; name: string };
   let failed = $state<Failed[]>([]);
   let retrying = $state(false);
@@ -265,7 +265,7 @@
     await Promise.all([laden(), loadFailed()]);
   }
 
-  /** Die Adressen sind sensibel: erst bestätigen lassen (falls nötig), dann den Download starten. */
+  /** The addresses are sensitive: have it confirmed first (if needed), then start the download. */
   async function herunterladen() {
     ladeAbbruch = null;
     const r = await anfrage('GET', 'confirmation');
@@ -280,6 +280,8 @@
   }
 </script>
 
+<!-- The way back to the draft stands where the eye starts, above the title. -->
+{#if draftId}<a class="mb-2 inline-flex min-h-11 items-center gap-1 text-sm" href={href(`/drafts/${draftId}`)}><ChevronLeft size={16} aria-hidden="true" />Zurück zum Entwurf</a>{/if}
 <Kopf titel="Empfänger" text="Wer den Newsletter bekommt und wer nicht.">
   {#snippet aktionen()}
     {#if app.darf('kontakte.export')}
@@ -340,7 +342,6 @@
 
 {#if draftId}
   <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-    <a class="inline-flex min-h-10 items-center gap-1 text-sm underline underline-offset-4" href={href(`/drafts/${draftId}`)}><ArrowLeft size={16} aria-hidden="true" />Zurück zum Entwurf</a>
     <div class="inline-flex rounded-lg border p-0.5" role="group" aria-label="Wer wird angezeigt">
       <Button size="sm" variant={values.campaign_part === 'excluded' ? 'ghost' : 'secondary'} aria-pressed={values.campaign_part !== 'excluded'} onclick={() => showPart('included')}>Bekommt den Entwurf</Button>
       <Button size="sm" variant={values.campaign_part === 'excluded' ? 'secondary' : 'ghost'} aria-pressed={values.campaign_part === 'excluded'} onclick={() => showPart('excluded')}>Nicht dabei</Button>
@@ -383,15 +384,15 @@
   </div>
   {#if d.empfaenger.length === 0}
     <div data-testid="no-hits" class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-      <!-- Liegt es nur am Tag, sagt der Satz das. -->
+      <!-- If it is only because of the tag, the sentence says so. -->
       <p class="m-0">{values.tags_all && !values.tags_all.includes(',') && Object.keys(values).length===1 && !suche.trim() ? 'Niemand hat diesen Tag.' : Object.keys(values).length || suche.trim() ? 'Keine Empfänger für diese Auswahl.' : 'Noch keine Empfänger.'}</p>
       <NoHits {values} search={suche.trim()} apply={(next) => { values = next; seite = 1; }} clearSearch={() => { suche = ''; seite = 1; }} reset={zuruecksetzen} />
     </div>
   {:else}
-    <!-- Breit: Tabelle -->
+    <!-- Wide: table -->
     <div class="page-scroll hidden overflow-hidden rounded-xl border md:block">
-      <!-- Unter 1280 px engerer Innenabstand: „Eingetragen am“ ist breiter als das Datum, der Platz darf den anderen Spalten
-           nicht fehlen (sonst bricht die Zeile um). -->
+      <!-- Tighter padding below 1280 px: „Eingetragen am“ is wider than the date, the other columns must not lack that
+           space (else the line wraps). -->
       <table class="w-full text-sm">
         <thead class="bg-muted/50 text-left text-muted-foreground">
           <tr>
@@ -427,7 +428,7 @@
         </tbody>
       </table>
     </div>
-    <!-- Schmal: Karten -->
+    <!-- Narrow: cards -->
     <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
       {#each d.empfaenger as e (e.id)}
         <SelectableCard column={mayAssign} checked={everyHit || selected.includes(e.id)} label={`${e.email} auswählen`} onchange={(on) => toggle(e.id, on)}>
@@ -435,7 +436,7 @@
             <span class="block font-semibold [overflow-wrap:anywhere]">{e.email}</span>
             <span class="mt-1 flex items-center gap-2">
               <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />
-              <!-- Zwei enge Zeilen sind so hoch wie die Marke: Ein Umbruch macht die Karte nicht höher. -->
+              <!-- Two tight lines are as tall as the badge: a wrap does not make the card taller. -->
               <span class="min-w-0 text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
             </span>
             {#if e.tags?.length}

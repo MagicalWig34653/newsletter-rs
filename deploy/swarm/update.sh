@@ -67,7 +67,7 @@ set -a
 set +a
 STACK="${STACK_ARG:-${STACK:-newsletter}}"
 export STACK
-# Deploy-Sperre: nie zugleich mit settings.sh oder einem zweiten update.sh (Trockenlauf ändert nichts und braucht sie nicht).
+# Deploy lock: never at the same time as settings.sh or a second update.sh (a dry run changes nothing and needs none).
 if [[ $DRY == 0 ]]; then
   trap sperre_geben EXIT
   sperre_nehmen "$STACK" "update.sh" || fail "$SPERRE_MELDUNG"
@@ -77,7 +77,7 @@ echo "Projektordner: $ROOT"
 echo "Env-Datei:     $ENV_FILE"
 echo "Stack:         $STACK"
 
-# Zuerst die neuen Betriebsdateien holen (einmal je Aufruf); geändert = mit dem neuen Skript neu starten.
+# Fetch the new operating files first (once per invocation); if changed, restart with the new script.
 AUS_KANAL="${TAG:-kanal}"
 if [[ $ROLLBACK == 0 && $REDEPLOY == 0 && $NO_FETCH == 0 && -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ]]; then
   CUR="${NEWSLETTER_IMAGE_TAG:-}"
@@ -104,19 +104,19 @@ if [[ -n "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" && "$(kanal)" == stable ]]; then
   sync_operating_files "" >/dev/null 2>&1 || true
 fi
 
-# Schlüsselwechsel abgeschlossen: die App ist bereit, also hat sie beim Start alles neu verschlüsselt.
+# Key change complete: the app is ready, so it has re-encrypted everything at startup.
 wechsel_fertig() {
   [[ $DRY == 0 && -n "$(env_wert ENCRYPTION_KEY_OLD_SECRET "$ENV_FILE")" ]] || return 0
   set_env ENCRYPTION_KEY_OLD_SECRET ""
   echo "    Schlüsselwechsel fertig; das alte Secret $ENCRYPTION_KEY_OLD_SECRET bleibt liegen (docker secret rm, wenn kein Rückweg mehr nötig ist)."
 }
 
-confirm() { # eine Frage; mit --yes und im Trockenlauf ohne Rückfrage
+confirm() { # one question; no prompt with --yes and in a dry run
   [[ $DRY == 1 ]] && return 0
   ui_yesno Bestätigen "$1" || fail "abgebrochen"
 }
 
-# Ohne DB_HOST gibt es nichts auszurollen; im Trockenlauf reicht der Hinweis später.
+# Without DB_HOST there is nothing to roll out; in a dry run the hint later is enough.
 db_pruefen() {
   [[ -n "${DB_HOST:-}" ]] || [[ $DRY == 1 ]] || fail "DB_HOST fehlt in $ENV_FILE: deploy/swarm/settings.sh (Gruppe Datenbank)"
 }
@@ -140,8 +140,8 @@ swarm_preflight() { # pull|run
 }
 
 if [[ $REDEPLOY == 1 ]]; then
-  # Nach einer Änderung an .env (settings.sh): gleiches Abbild, neue Werte. Ohne Migration und Backup, denn das Schema
-  # bleibt gleich; Swarm ersetzt die Replikas rollierend (start-first) und rollt bei Fehlern zurück.
+  # After a change to .env (settings.sh): same image, new values. No migration and no backup, since the schema stays
+  # the same; swarm replaces the replicas one by one (start-first) and rolls back on errors.
   [[ $ROLLBACK == 0 && -z "$TAG" ]] || fail "--redeploy nimmt weder --tag noch --rollback (Update: update.sh --tag)"
   CUR="${NEWSLETTER_IMAGE_TAG:-}"
   fest "$CUR" || fail "kein fester NEWSLETTER_IMAGE_TAG in $ENV_FILE: erst installieren (setup.sh bzw. update.sh --tag)"
@@ -194,8 +194,8 @@ fi
 [[ -z "$CUR" ]] || db_pruefen
 preflight swarm_preflight
 
-# Eine Bestätigung für das ganze Update; sie sagt, wie gesichert wird.
-if [[ $SKIP_BACKUP == 1 && -z "$CUR" ]]; then SICHERUNG=""  # Erstinstallation: nichts zu sichern
+# One confirmation for the whole update; it says how the backup is made.
+if [[ $SKIP_BACKUP == 1 && -z "$CUR" ]]; then SICHERUNG=""  # first installation: nothing to back up
 elif [[ $SKIP_BACKUP == 1 ]]; then SICHERUNG="Sicherung: übersprungen (--skip-backup)."
 elif [[ -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]]; then SICHERUNG="Sicherung vorher: NEWSLETTER_BACKUP_COMMAND."
 elif [[ -z "$CUR" ]]; then SICHERUNG="Erstinstallation: Liegen in der Datenbank schon Daten, vorher sichern (scripts/backup-db.sh)."
@@ -203,7 +203,7 @@ else SICHERUNG="Sicherung vorher: scripts/backup-db.sh (nach backups/)."
 fi
 [[ -z "$SICHERUNG" ]] || step "$SICHERUNG"
 confirm "$FRAGE $SICHERUNG"
-# Vor jeder Änderung an den Diensten: scheitert hier etwas, läuft alles wie zuvor.
+# Before any change to the services: if something fails here, everything keeps running as before.
 db_pruefen
 if [[ $SKIP_BACKUP == 0 && ( -n "$CUR" || -n "${NEWSLETTER_BACKUP_COMMAND:-}" ) ]]; then
   step "Backup der Datenbank vor dem Update"
@@ -219,7 +219,7 @@ WIEDERHOLEN="$0 --tag $TAG"
 [[ $FORCE == 0 ]] || WIEDERHOLEN+=" --force"
 
 if [[ $DRY == 0 ]] && ! dienst_da "${STACK}_migrate"; then
-  # Erstinstallation: Dienste und Netz anlegen; die App meldet bis zur Migration nicht bereit.
+  # First installation: create services and network; the app does not report ready until the migration.
   step "Erstinstallation: Stack $STACK anlegen"
   wiederholt docker stack deploy --detach=true --with-registry-auth "${STACK_DATEIEN[@]}" "$STACK" ||
     fail "Stack nicht angelegt (Meldung von Docker oben): beheben, dann erneut ausführen"

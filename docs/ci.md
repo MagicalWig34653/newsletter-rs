@@ -1,40 +1,67 @@
 # CI
 
-Warum so: `docs/entscheidungen.md`, „Weniger CI-Läufe“ (Karte 5974F6C5).
+Why it is like this: `docs/entscheidungen.md`, “Weniger CI-Läufe” (card 5974F6C5).
 
-| Workflow | Läuft bei | Neuer Lauf bricht den älteren ab |
+| Workflow | Runs on | A new run cancels the older one |
 |---|---|---|
-| `ci.yml` | Pull Request, Push auf `main`, von Hand | ja, je PR bzw. Branch |
-| `image.yml` (amd64 + arm64) | Push auf `main`, Release-Tag, von Hand | ja, außer auf `main` |
-| `deploy-branch.yml` | Push auf `main` mit geänderten Betriebsdateien; je Release von `image.yml` aufgerufen | ja |
+| `ci.yml` | pull request, push to `main`, manually (= full) | yes, per PR or branch; on `main` every commit runs |
+| `nightly.yml` | every night, manually | no |
+| `image.yml` (amd64 + arm64) | push to `main`, release tag, manually | yes, except on `main` |
+| `ui-check.yml` (click-through, three browsers) | branches `ui-check/**`, pull requests that change the check, manually | yes |
+| `deploy-branch.yml` | push to `main` with changed operating files; called by `image.yml` for each release | yes |
+
+## Test levels
+
+`scripts/test_level.py` picks the level from the changed files; the job `test-scope (docs|small|full)` at the end of
+`ci.yml` is the only result that counts. It is green when every job needed for the level succeeded.
+
+| Level | Changed files | What runs |
+|---|---|---|
+| docs | only `docs/` and `*.md` outside the code folders | relative links, gitleaks |
+| small | only files listed in `AREAS` (browser suites and display-only components), `README.md`, `docs/BETRIEB.md`, `docs/deploy-anleitung.md`, `CHANGELOG.md`, `site/` | fmt, clippy, the tests of the touched areas; at most 10 minutes |
+| full | everything else, unknown files included | all jobs, four end-to-end parts |
+
+Sign-in, rights, secrets, migrations, deleting, mail sending, `sdk/php`, updates and deploy, CI and test tools,
+dependencies and shared code are always full. The label `full-tests` forces full; there is no way down by hand.
+A new area is added to `AREAS` only if it needs no full run, together with its test in `scripts/test-test-level.py`.
+
+- Nightly: `nightly.yml` starts a full run if the head of `main` has none yet.
+- `latest` (what servers on the rolling channel pull) moves only to a commit of `main` with a green
+  `test-scope (full)`; after a small change it follows with the nightly run.
+- A full run takes about 20 to 30 minutes, mostly depending on how long GitHub runners queue (PR 402: 27.5 min).
+- A release tag builds only if its commit has that run (otherwise: `gh workflow run ci.yml --ref main` first).
 
 ## Release
 
-Versionsabschnitt in `CHANGELOG.md` per PR mergen, dann in dieser Reihenfolge (erst der Entwurf, dann der Tag):
+Merge the version section in `CHANGELOG.md` via PR, then make and commit the click-through report of this state
+(`docs/releases/ui-check/README.md`; without it the tag builds nothing), then in this order (first the draft, then the
+tag):
 
 ```sh
-gh release create vX.Y.Z --draft --target <SHA auf main> --title vX.Y.Z --notes-file <Notizen>
-git push origin <SHA auf main>:refs/tags/vX.Y.Z
+gh release create vX.Y.Z --draft --target <SHA on main> --title vX.Y.Z --notes-file <notes>
+git push origin <SHA on main>:refs/tags/vX.Y.Z
 ```
 
-Der Tag startet `image.yml`: Abbild bauen und prüfen, Manifest in die Registry, dann Tag `deploy-X.Y.Z`, zuletzt
-veröffentlicht der Lauf den Entwurf (etwa 25 Minuten). Den Release nie selbst veröffentlichen: Bis dahin sieht
-`update.sh` ihn nicht. Scheitert der Lauf, bleibt er Entwurf; „Re-run failed jobs“ holt den Rest nach.
+The `<SHA on main>` needs a green `test-scope (full)` (see above).
 
-## Aufteilung
+The tag starts `image.yml`: build and check the image, manifest into the registry, then tag `deploy-X.Y.Z`, and
+finally the run publishes the draft (about 25 minutes). Never publish the release yourself: until then
+`update.sh` does not see it. If the run fails, it stays a draft; “Re-run failed jobs” catches up on the rest.
 
-- `ci.yml`: `test` (Rust), `scripts` (Betriebsskripte), `gitleaks` und `e2e` in vier Jobs nebeneinander
-  (`E2E_PART`: `rust`, `browser-core`, `browser-admin`, `browser-content`). Lokal läuft ohne `E2E_PART` alles.
-  Eine neue Browser-Suite gehört in genau einen Teil von `scripts/e2e.sh`; `scripts/test-e2e-parts.sh` prüft, dass
-  die Teile zusammen den vollen Lauf ergeben.
-- `image.yml`: je Plattform nativ; der Swarm-Smoke läuft in zwei Hälften nebeneinander (`SMOKE_PART=install` und
-  `upgrade`, je eigener Wegwerf-Swarm).
-- Caches speichert nur `main`; alle anderen Läufe lesen sie (GitHub gibt 10 GB je Repo).
+## Layout
 
-## Auslöser
+- `ci.yml`: `test` (Rust), `scripts` (operating scripts), `site`, `gitleaks` and `e2e`; a full run splits `e2e`
+  into four jobs side by side (`E2E_PART`: `rust`, `browser-core`, `browser-admin`, `browser-content`). Locally, everything runs without
+  `E2E_PART`. A new browser suite belongs in exactly one part of `scripts/e2e.sh`; `scripts/test-e2e-parts.sh` checks
+  that the parts together make up the full run.
+- `image.yml`: native per platform; the Swarm smoke runs in two halves side by side (`SMOKE_PART=install` and
+  `upgrade`, each with its own throwaway Swarm).
+- Only `main` saves caches; all other runs read them (GitHub gives 10 GB per repo).
 
-- Entwurfs-PRs bekommen nur `test`, `scripts` und `gitleaks`; `e2e` startet mit „Ready for review“.
-- Branches ohne PR lösen nichts aus. Zeitpläne (`schedule`) gibt es keine.
-- Vor dem Push von Workflow-Änderungen: `actionlint` (muss ohne Meldung durchlaufen).
-- `gitleaks` prüft die Historie aller Branches: ein Fund auf einem Branch färbt jeden PR rot. Falschmeldungen
-  stehen mit Begründung in `.gitleaksignore`.
+## Triggers
+
+- Draft PRs get no `e2e` and no `test-scope`; both start with “Ready for review”.
+- Branches without a PR trigger nothing. The only schedule is `nightly.yml`.
+- Before pushing workflow changes: `actionlint` (must pass without any message).
+- `gitleaks` checks the history of all branches: a finding on one branch turns every PR red. False positives
+  are listed with a reason in `.gitleaksignore`.

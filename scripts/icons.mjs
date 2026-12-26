@@ -1,12 +1,12 @@
-// Erzeugt die Bilddateien des Newsletter-Icons aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/
-// (Vite kopiert sie in die gebaute Oberfläche, der Server liefert sie unter /admin/icon/ aus).
-// Aufruf über scripts/icons.sh; die erzeugten Dateien sind eingecheckt, damit der Bau ohne Browser auskommt.
-//   klein-16.svg  -> favicon-16.png   (vereinfachte Fassung für 16 px: Verläufe und Tempo-Streifen verschwimmen dort)
-//   gross.svg     -> favicon-32.png   (große Fassung ab 32 px)
+// Creates the image files of the newsletter icon from the SVG sources in frontend/icon/ to frontend/public/icon/
+// (Vite copies them into the built UI, the server serves them under /admin/icon/).
+// Run via scripts/icons.sh; the generated files are checked in so that the build needs no browser.
+//   klein-16.svg  -> favicon-16.png   (simplified version for 16 px: gradients and speed stripes blur there)
+//   gross.svg     -> favicon-32.png   (large version from 32 px)
 //   kachel.svg    -> apple-touch-icon.png (180), icon-192.png, icon-512.png, kachel.svg
-//                    (Kachel mit Rand ringsum: das Betriebssystem rundet die Ecken)
-//   kachel-maskable.svg -> icon-maskable-512.png (Motiv auf 90 %: Das Handy schneidet eine Form zu, Sicherzone Radius 40 %)
-//   favicon.ico   = favicon-16.png und favicon-32.png in einer Datei (für Browser, die /favicon.ico verlangen)
+//                    (tile with a margin all around: the operating system rounds the corners)
+//   kachel-maskable.svg -> icon-maskable-512.png (motif at 90 %: the phone cuts a shape, safe zone radius 40 %)
+//   favicon.ico   = favicon-16.png and favicon-32.png in one file (for browsers that ask for /favicon.ico)
 import { chromium } from './node_modules/playwright/index.mjs';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,7 +21,7 @@ const browser = await chromium.launch();
 const seite = await browser.newPage();
 await seite.setContent('<canvas></canvas>');
 
-/** Zeichnet die SVG-Datei auf eine Fläche der Kantenlänge `kante` (Vektor, kein späteres Verkleinern) und gibt die PNG-Bytes zurück. */
+/** Draws the SVG file onto a square of edge length `kante` (vector, no later downscaling) and returns the PNG bytes. */
 async function png(svgDatei, kante) {
   const svg = readFileSync(join(quelle, svgDatei)).toString('base64');
   const daten = await seite.evaluate(
@@ -51,21 +51,21 @@ const dateien = {
 };
 await browser.close();
 
-// ICO mit zwei PNG-Bildern: Kopf (6 Bytes), je Bild ein Eintrag (16 Bytes), danach die Bilddaten.
+// ICO with two PNG images: header (6 bytes), one entry per image (16 bytes), then the image data.
 const bilder = [
   [16, dateien['favicon-16.png']],
   [32, dateien['favicon-32.png']],
 ];
 const kopf = Buffer.alloc(6 + 16 * bilder.length);
-kopf.writeUInt16LE(1, 2); // Typ: Symbol
+kopf.writeUInt16LE(1, 2); // type: icon
 kopf.writeUInt16LE(bilder.length, 4);
 let lage = kopf.length;
 bilder.forEach(([kante, daten], i) => {
   const o = 6 + 16 * i;
   kopf.writeUInt8(kante, o);
   kopf.writeUInt8(kante, o + 1);
-  kopf.writeUInt16LE(1, o + 4); // Farbebenen
-  kopf.writeUInt16LE(32, o + 6); // Bit je Pixel
+  kopf.writeUInt16LE(1, o + 4); // color planes
+  kopf.writeUInt16LE(32, o + 6); // bits per pixel
   kopf.writeUInt32LE(daten.length, o + 8);
   kopf.writeUInt32LE(lage, o + 12);
   lage += daten.length;

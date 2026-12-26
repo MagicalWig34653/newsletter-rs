@@ -1,4 +1,4 @@
-// Aufruf nur über scripts/bilder-assistent.sh (setzt BIN, DB_URL, SMTP_ADDR, MAILPIT_API, ROOT).
+// Run only via scripts/bilder-assistent.sh (sets BIN, DB_URL, SMTP_ADDR, MAILPIT_API, ROOT).
 import { chromium } from './node_modules/playwright/index.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -25,27 +25,27 @@ const env = {
   NEWSLETTER_EXIT_WITH_PARENT: String(process.pid),
   PATH: process.env.PATH,
   DATABASE_URL: DB_URL,
-  // Fester Testschlüssel; Mailserver, Absender und Adressen legt `e2e-seed` in die Datenbank (siehe unten).
+  // Fixed test key; `e2e-seed` puts mail server, sender and addresses into the database (see below).
   NEWSLETTER_ENCRYPTION_KEY: Buffer.from('0123456789abcdef'.repeat(2)).toString('base64'),
   NEWSLETTER_LISTEN: `127.0.0.1:${port}`,
   NEWSLETTER_PUBLIC_URL: BASE,
   RUST_LOG: 'warn',
 };
-// Ablage eines Chats: liefert das Foto (CC0, Handyfoto mit Exif und GPS, siehe scripts/fixtures/LIESMICH.md)
-// unter einem Download-Link aus, wie ihn Chat-Plattformen für Anhänge vergeben.
+// File store of a chat: serves the photo (CC0, phone photo with Exif and GPS, see scripts/fixtures/LIESMICH.md)
+// under a download link like the ones chat platforms hand out for attachments.
 const ablage = webServer((req, res) => {
   if (!req.url.startsWith('/anhang/wartebereich.jpg')) return res.writeHead(404).end();
   res.writeHead(200, { 'content-type': 'image/jpeg' }).end(readFileSync(join(ROOT, 'scripts/fixtures/foto-wartebereich.jpg')));
 });
 await new Promise((r) => ablage.listen(0, '127.0.0.1', r));
 const ABLAGE = `http://127.0.0.1:${ablage.address().port}`;
-// Mailpit spricht kein TLS; Klartext nur im Testbau (e2e-seed). Mailserver, Prüfadressen, Rückmeldung und Foto-Quelle
-// stehen danach in der Datenbank, wie sie die Verwaltung speichert.
+// Mailpit speaks no TLS; plain text only in the test build (e2e-seed). Mail server, test addresses, feedback and photo
+// source are afterwards in the database, the way the administration stores them.
 execFileSync(BIN, ['e2e-seed', '--smtp', SMTP_ADDR, '--sender-address', 'newsletter@example.test', '--sender-name', 'Beispielpraxis',
   '--test-addresses', PRUEFER, '--report-to', RUECKMELDUNG, '--photo-sources', ABLAGE], { env, stdio: 'inherit' });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Das Programm als Dienst; der Abstand zwischen zwei Versanddurchläufen steuert, wann gesendet wird.
+// The program as a service; the interval between two send passes controls when it sends.
 let dienst;
 async function dienstStarten(pollMs) {
   if (dienst) {
@@ -62,11 +62,11 @@ async function dienstStarten(pollMs) {
 }
 
 const protokoll = [
-  '# Ablauf mit dem Assistenten (Mitschnitt)',
+  '# Flow with the assistant (recording)',
   '',
-  'Erzeugt mit `scripts/bilder-assistent.sh` gegen eine eigene MariaDB und Mailpit, nur Testadressen.',
-  'Die Sätze der Person sind Beispiele; die Antworten sind wörtlich die des Programms (`newsletter mcp`),',
-  'der Assistent gibt sie in eigenen Worten weiter.',
+  'Generated with `scripts/bilder-assistent.sh` against its own MariaDB and Mailpit, test addresses only.',
+  'The person\'s sentences are examples; the answers are verbatim those of the program (`newsletter mcp`),',
+  'the assistant passes them on in its own words. Sentences and answers stay in German.',
 ];
 const sagt = (satz) => protokoll.push('', `**Person:** „${satz}“`);
 
@@ -81,7 +81,7 @@ async function werkzeug(name, args, fehlerErwartet = false) {
   const r = await anfrage('tools/call', { name, arguments: args });
   const text = r.content[0].text;
   if (Boolean(r.isError) !== fehlerErwartet) throw new Error(`${name}: ${text}`);
-  protokoll.push('', `\`${name}\`${r.isError ? ' (abgelehnt)' : ''}:`, '', ...text.split('\n').map((z) => `> ${z}`));
+  protokoll.push('', `\`${name}\`${r.isError ? ' (rejected)' : ''}:`, '', ...text.split('\n').map((z) => `> ${z}`));
   return r.structuredContent;
 }
 
@@ -89,7 +89,7 @@ async function mail(to, subject) {
   const q = encodeURIComponent(`to:"${to}"`);
   for (let i = 0; i < 150; i++) {
     const sr = await (await fetch(`${API}/api/v1/search?query=${q}`)).json();
-    const m = sr.messages?.find((x) => x.Subject === subject); // neueste zuerst
+    const m = sr.messages?.find((x) => x.Subject === subject); // newest first
     if (m) return (await fetch(`${API}/api/v1/message/${m.ID}`)).json();
     await pause(100);
   }
@@ -100,7 +100,7 @@ const esc = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
 const FOTO = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="320"><rect width="800" height="320" fill="#0054a3"/><circle cx="650" cy="90" r="50" fill="#fff" opacity=".8"/><path d="M0 320 260 130 430 260 560 180 800 320Z" fill="#fff" opacity=".55"/><text x="30" y="50" fill="#fff" font-size="28" font-family="sans-serif">Beispielfoto</text></svg>';
 const browser = await chromium.launch();
 
-// Bild einer echten Mail aus Mailpit, mit Überschrift „was ist das, was soll ich prüfen“.
+// Picture of a real mail from Mailpit, with the heading "what is this, what should I check".
 async function bild(m, name, titel, pruefen) {
   for (const [modus, dunkel] of [['hell', false], ['dunkel', true]]) {
     for (const [geraet, breite, faktor] of [['handy', 390, 2], ['desktop', 1280, 1]]) {
@@ -131,7 +131,7 @@ Von: ${esc(m.From.Name)} &lt;${esc(m.From.Address)}&gt;<br>An: ${esc(m.To[0].Add
 }
 
 try {
-  await dienstStarten(3_600_000); // erster Durchlauf sofort (ohne Arbeit), der nächste erst in 1 h
+  await dienstStarten(3_600_000); // first pass right away (without work), the next one only in 1 h
   mcp = spawn(BIN, ['mcp'], { env, stdio: ['pipe', 'pipe', 'inherit'] });
   zeilen = createInterface({ input: mcp.stdout })[Symbol.asyncIterator]();
   await anfrage('initialize', { protocolVersion: '2025-06-18' });
@@ -146,16 +146,16 @@ try {
   sagt('Mach daraus einen Newsletter.');
   const { id } = await werkzeug('entwurf_speichern', { betreff, text, html: html('unsere Sprechzeiten ändern sich.') });
   sagt('Schick mir eine Test-Mail.');
-  protokoll.push('', 'Noch ohne Kontakte:');
+  protokoll.push('', 'Still without contacts:');
   await werkzeug('test_mail_senden', { id, adresse: PRUEFER });
 
   execFileSync(BIN, ['import', 'mailchimp', '--angemeldet', join(ROOT, 'tests/fixtures/mailchimp/angemeldet.csv'), '--ausfuehren'], { env, stdio: 'ignore' });
-  // Zwei erfundene Adressen, deren Postfach es nicht gibt (Mailpit lehnt sie ab, siehe .sh).
+  // Two made-up addresses whose mailbox does not exist (Mailpit rejects them, see .sh).
   const vorlage = readFileSync(join(ROOT, 'tests/fixtures/mailchimp/angemeldet.csv'), 'utf8').split(/\r?\n/);
   const altCsv = join(mkdtempSync(join(tmpdir(), 'nl-bilder-')), 'alt.csv');
   writeFileSync(altCsv, [vorlage[0], ...['carla', 'dirk'].map((n) => vorlage[1].replace('import-anna@example.test', `${n}@alt.example.test`))].join('\n') + '\n');
   execFileSync(BIN, ['import', 'mailchimp', '--angemeldet', altCsv, '--ausfuehren'], { env, stdio: 'ignore' });
-  protokoll.push('', '*(Dazwischen: Kontakte aus den erfundenen Testdateien importiert.)*');
+  protokoll.push('', '*(In between: contacts imported from the invented test files.)*');
   const code = async () => (await mail(PRUEFER, `[Test] ${betreff}`)).Text.match(/Freigabe-Code: (\d{6})/)[1];
   await werkzeug('test_mail_senden', { id, adresse: PRUEFER });
   const alt = await code();
@@ -184,20 +184,20 @@ try {
   const r = await mail(RUECKMELDUNG, `Versand abgeschlossen: ${betreff}`);
   await bild(r, 'rueckmeldung', 'Rückmeldung per Mail nach dem Versand',
     'Verstehst du ohne Erklärung, wie viele Mails raus sind, welche Adressen nicht erreichbar waren und warum? Unten „Was tun?“: derselbe Hinweis wie im Chat (Anmeldung auf der Website).');
-  protokoll.push('', '*(Nach dem Versand kommt von selbst diese Mail:)*', '', ...r.Text.trimEnd().split(/\r?\n/).map((z) => `> ${z}`));
+  protokoll.push('', '*(After the send this mail arrives by itself:)*', '', ...r.Text.trimEnd().split(/\r?\n/).map((z) => `> ${z}`));
 
   sagt('Wie lief der Versand? (neues Gespräch, ohne Nummer)');
   await werkzeug('campaign_list', {});
   await werkzeug('bericht', { id });
 
-  // Stufe 2: Foto aus dem Chat in den nächsten Newsletter.
+  // Stage 2: photo from the chat into the next newsletter.
   sagt('Hier ist ein Foto von unserem neuen Wartebereich (Foto im Chat). Mach bitte einen Newsletter damit und schick mir eine Test-Mail.');
-  protokoll.push('', '*(Das Foto liegt als Anhang im Chat; der Assistent gibt den Download-Link des Anhangs weiter.)*');
+  protokoll.push('', '*(The photo is an attachment in the chat; the assistant passes on the download link of the attachment.)*');
   const foto = await werkzeug('foto_uebernehmen', {
     link: `${ABLAGE}/anhang/wartebereich.jpg?gueltig=5min`,
     beschreibung: 'Der neue Wartebereich mit gepolsterten Stühlen und Bildern an der Wand',
   });
-  protokoll.push('', '*(Fehlerfall zum Vergleich: ein Link, der inzwischen abgelaufen ist.)*');
+  protokoll.push('', '*(Error case for comparison: a link that has expired in the meantime.)*');
   await werkzeug('foto_uebernehmen', { link: `${ABLAGE}/anhang/abgelaufen.jpg`, beschreibung: 'Wartebereich' }, true);
   const fotoBetreff = 'Unser neuer Wartebereich';
   const n = await werkzeug('entwurf_speichern', {

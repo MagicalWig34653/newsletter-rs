@@ -51,10 +51,10 @@ fi
 mkdir -p "$(dirname "$ORDNER")"
 (umask 077; mkdir "$ORDNER") || fail "$ORDNER nicht angelegt"
 ORDNER="$(cd "$ORDNER" && pwd)"
-trap 'rm -rf "$ORDNER"' EXIT # nie eine halbe Sicherung liegen lassen
+trap 'rm -rf "$ORDNER"' EXIT # never leave half a backup behind
 step "Sicherung der Datenbank nach $ORDNER"
-# --single-transaction: konsistent ohne Sperre. Die Zeilenzahlen dienen beim Zurückspielen als Gegenprobe.
-# shellcheck disable=SC2016  # die Variablen löst die Shell im Container auf
+# --single-transaction: consistent without a lock. The row counts serve as a cross-check when restoring.
+# shellcheck disable=SC2016  # the variables are resolved by the shell in the container
 db_client "$ORDNER" 'mariadb-dump -h "$DB_H" -P "$DB_P" -u "$DB_U" --single-transaction --quick --hex-blob --routines --events --triggers --skip-add-locks "$DB_N" >database.sql
 m "$DB_N" -e "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = \"BASE TABLE\" ORDER BY 1" >tabellen
 while IFS= read -r t; do n=$(m "$DB_N" -e "SELECT COUNT(*) FROM \`$t\`"); printf "%s\t%s\n" "$t" "$n"; done <tabellen >counts.tsv
@@ -64,7 +64,7 @@ sha256sum database.sql counts.tsv source-database >SHA256SUMS
 echo FERTIG' || fail "Sicherung fehlgeschlagen (Datenbank erreichbar? Meldung oben)"
 trap - EXIT
 ok "fertig: $ORDNER ($(du -sh "$ORDNER" | cut -f1 | tr -d ' '))"
-if [[ $eigen == 1 ]]; then # nur eigene Sicherungen nach dem Namensmuster entfernen, auch alte .sql.gz von backup.sh
+if [[ $eigen == 1 ]]; then # remove only own backups matching the name pattern, also old .sql.gz from backup.sh
   find "$DIR" -mindepth 1 -maxdepth 1 -name 'newsletter-????????-??????*' ! -name '*.tmp' | sort -r |
     tail -n +"$((KEEP + 1))" | while IFS= read -r alt; do rm -rf "$alt"; hinweis "alte Sicherung entfernt: ${alt##*/}"; done
 fi

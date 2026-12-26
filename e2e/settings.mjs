@@ -392,7 +392,7 @@ await button('Zurücksetzen', confirmation()).click();
 await saved().waitFor();
 await p.waitForFunction(() => !document.title.includes('Praxis-Post'));
 await p.waitForTimeout(400);
-assert.equal(await actionColor(), 'rgb(244, 130, 47)', 'after the reset the orange of the look is back');
+assert.equal(await actionColor(), 'rgb(207, 68, 0)', 'after the reset the orange of the look is back');
 
 // ---------------------------------------------------------------- Phone: list of categories, one subpage each
 await p.setViewportSize(PHONE);
@@ -414,6 +414,34 @@ for (const name of ['signup', 'assign']) {
   await p.locator('section').first().waitFor();
   await images(name, name === 'signup' ? 'Anmeldeseite, Bestätigung und Website in einer Kategorie.' : 'Zuweisen an einen anderen Newsletter.');
 }
+// ---------------------------------------------------------------- Mail "bereits angemeldet" (card E81257AE)
+const knownSwitch = () => p.getByRole('switch', { name: 'Mail „Sie sind bereits angemeldet“' });
+/** Frames the switch and its help text, so the picture shows at once what is new. */
+const markSwitch = () => knownSwitch().evaluate((el) => {
+  const block = el.closest('div.flex-col');
+  block.style.outline = '3px solid #e8590c';
+  block.style.outlineOffset = '8px';
+  block.style.borderRadius = '4px';
+});
+await p.goto(`${BASE}/admin/settings/signup`);
+await h1('Einstellungen');
+await knownSwitch().waitFor();
+assert.equal(await knownSwitch().getAttribute('aria-checked'), 'true', 'on by default');
+await p.getByRole('link', { name: 'Text der Mail „Sie sind bereits angemeldet“ bearbeiten' }).waitFor();
+await markSwitch();
+await images('known-mail-on', 'Neu und markiert: der Schalter für die Mail „Sie sind bereits angemeldet“, hier an (Vorgabe).', p, knownSwitch());
+await knownSwitch().click();
+await button('Speichern').click();
+await saved().waitFor();
+await p.reload();
+await knownSwitch().waitFor();
+assert.equal(await knownSwitch().getAttribute('aria-checked'), 'false', 'stays off after reload');
+await markSwitch();
+await images('known-mail-off', 'Derselbe Schalter ausgeschaltet: Der Hilfetext sagt, wer dann noch die Mail bekommt.', p, knownSwitch());
+await knownSwitch().click();
+await button('Speichern').click();
+await saved().waitFor();
+
 // ---------------------------------------------------------------- Domains & Website (card 5F17216F)
 const menuEntry = () => p.getByRole('link', { name: 'Domains & Website', exact: true });
 const addressCard = () => p.getByRole('region', { name: 'Adresse in E-Mails' });

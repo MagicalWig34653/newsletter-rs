@@ -1,119 +1,119 @@
-# Absender und Domains neben den Mailservern
+# Senders and domains alongside the mail servers
 
-Stand 21.12.2026, Karte CE415332 (Auftrag Lino, HITL 12:47 und 14:25). Beispielwerte unter `example.test`.
+As of 21.12.2026, card CE415332 (assignment Lino, HITL 12:47 and 14:25). Example values under `example.test`.
 
-## 1. Worum es geht
+## 1. What it is about
 
-Lino: „Ich stelle mir vor, dass ich neben Mailserver auch eine Domain hinzufügen kann. Ich wähle dann aus, über welchen
+Lino (quoted as said, in German): „Ich stelle mir vor, dass ich neben Mailserver auch eine Domain hinzufügen kann. Ich wähle dann aus, über welchen
 Mailserver das läuft und wie die Domain heißt und wie der Absender heißen soll (Domain kann sich aus dem Absender
 auslesen). Und dann bekomme ich die Einträge, die ich setzen soll.“
 
-Heute stecken Absendername und Absenderadresse im Mailserver. Für jede weitere Absenderadresse braucht es einen
-zweiten Mailserver mit denselben Zugangsdaten. Die DNS-Einträge zeigt nur „Verbindung testen“, und zwar ohne fertigen
-Wert für DKIM.
+Today sender name and sender address are part of the mail server. Every further sender address needs a
+second mail server with the same credentials. Only „Verbindung testen“ shows the DNS entries, and without a ready
+value for DKIM.
 
-## 2. Vorschlag
+## 2. Proposal
 
-1. **Neue Seite „Absender“** unter Verwaltung, direkt unter „Mailserver“. Ein Absender hat Name, Adresse, optional
-   „Antworten an“, den Mailserver und den DKIM-Weg. Die Domain liest das Programm aus der Adresse, sie ist kein
-   eigenes Feld.
-2. **Ein Mailserver ist nur noch der Zugang:** Server, Port, Verschlüsselung, Anmeldung, Grenzen. Die Felder für den
-   Absender entfallen dort (nichts doppelt). „Verbindung testen“ prüft weiter die Verbindung; die DNS-Prüfung zieht
-   auf die Seite des Absenders um (eine Stelle).
-3. **Newsletter wählen einen Absender** statt eines Mailservers: ein Standard für alle, je Newsletter lässt sich ein
-   anderer wählen. Das ist dieselbe Regel wie heute bei den Mailservern (Entscheidung 9BF35111). Der Mailserver ergibt
-   sich aus dem Absender. Offene Entwürfe folgen und brauchen danach eine neue Test-Mail; freigegebene Versände
-   behalten den geprüften Absender.
-4. **DNS-Einträge zum Kopieren mit Live-Prüfung je Eintrag** (Seite des Absenders, „Erneut prüfen“). Die Prüfung ist
-   die vorhandene aus `mail_check.rs`, um fertige Werte ergänzt:
+1. **New page „Absender“** under Verwaltung, directly below „Mailserver“. A sender has a name, an address, optionally
+   „Antworten an“, the mail server and the DKIM method. The program reads the domain from the address, it is not a
+   field of its own.
+2. **A mail server is now only the access:** server, port, encryption, login, limits. The fields for the
+   sender are dropped there (nothing twice). „Verbindung testen“ still checks the connection; the DNS check moves
+   to the sender's page (one place).
+3. **Newsletters choose a sender** instead of a mail server: one default for all, another one can be chosen per
+   newsletter. This is the same rule as with mail servers today (decision 9BF35111). The mail server follows
+   from the sender. Open drafts follow and then need a new test mail; approved sends
+   keep the checked sender.
+4. **DNS entries to copy with a live check per entry** (sender's page, „Erneut prüfen“). The check is
+   the existing one from `mail_check.rs`, extended by ready values:
 
-   | Eintrag | Name | Wert zum Kopieren | Prüfung |
+   | Entry | Name | Value to copy | Check |
    |---|---|---|---|
-   | SPF (TXT) | `verein.example.test` | bekannter Anbieter: dessen `include:` (z. B. Microsoft 365, Google, IONOS, Strato, All-Inkl, Hetzner), sonst `a:<Postausgang>`; ein vorhandener Eintrag wird ergänzt, nicht verdoppelt | erlaubt der Eintrag den Mailserver? |
-   | DKIM (TXT) | `nl<Nr>._domainkey.verein.example.test` | selbst signieren: `v=DKIM1; k=rsa; p=…` fertig; Anbieter-Schlüssel: kein Wert (nennt der Anbieter) | selbst: steht genau unser Schlüssel dort? Anbieter: gibt es unter dem Selector einen? |
-   | DMARC (TXT) | `_dmarc.verein.example.test` | `v=DMARC1; p=none; rua=mailto:<Antworten-an, sonst Absenderadresse>` | vorhanden (auch von der Hauptdomain geerbt)? |
-   | MX (freiwillig) | `verein.example.test` | nennt der Postfach-Anbieter | kommen Antworten an? |
+   | SPF (TXT) | `verein.example.test` | known provider: its `include:` (e.g. Microsoft 365, Google, IONOS, Strato, All-Inkl, Hetzner), otherwise `a:<outgoing server>`; an existing entry is extended, not duplicated | does the entry allow the mail server? |
+   | DKIM (TXT) | `nl<no>._domainkey.verein.example.test` | sign yourself: `v=DKIM1; k=rsa; p=…` ready; provider key: no value (the provider names it) | own: is exactly our key there? Provider: is there one under the selector? |
+   | DMARC (TXT) | `_dmarc.verein.example.test` | `v=DMARC1; p=none; rua=mailto:<reply-to, otherwise sender address>` | present (also inherited from the main domain)? |
+   | MX (optional) | `verein.example.test` | named by the mailbox provider | do replies arrive? |
 
-   **SPF, wenn schon ein Eintrag da ist:** Die Zeile zeigt „Jetzt bei der Domain: v=spf1 include:a.example.test ~all“
-   und als Wert zum Kopieren den ganzen ergänzten Eintrag „v=spf1 include:a.example.test include:<Anbieter> ~all“,
-   nie einen zweiten.
+   **SPF, if there is already an entry:** the row shows „Jetzt bei der Domain: v=spf1 include:a.example.test ~all“
+   and as the value to copy the whole extended entry „v=spf1 include:a.example.test include:<provider> ~all“,
+   never a second one.
 
-   **DMARC-Berichte** sind technische Sammel-Mails. Sie gehen an „Antworten an“, wenn eingetragen, sonst an die
-   Absenderadresse; der Hinweis daneben sagt das, die Adresse lässt sich im kopierten Wert ändern.
+   **DMARC reports** are technical aggregate mails. They go to „Antworten an“ if entered, otherwise to the
+   sender address; the note next to it says so, the address can be changed in the copied value.
 
-   **Return-Path:** keine eigene Zeile. Das Programm schickt mit der Absenderadresse als Umschlag-Absender; ihr
-   SPF-Eintrag deckt ihn ab. Ausnahme (Karte A4F0A6C5): Bei fremder Domain mit passender eigener Unterschrift ist
-   der Umschlag-Absender das Postfach des Mailservers, und SPF ist dann nicht nötig (`send-as-domain.md`, Punkt 3). Manche Anbieter (z. B. Microsoft 365, Google) setzen den Umschlag-Absender auf ihre
-   eigene Domain; dann zählt für DMARC allein DKIM, und genau das prüft die DKIM-Zeile. Eigene
-   Rückläufer-Unteradressen wären ein späterer Ausbau (Konzept D0973A91, Frage 1).
-5. **Status je Absender:** „verein.example.test ist eingerichtet“ (SPF, DKIM und DMARC in Ordnung), „Bei … fehlt noch:
-   DKIM, DMARC“ oder „noch nicht geprüft“. Das Ergebnis der letzten Prüfung wird gespeichert; die Liste fragt das DNS
-   nicht bei jedem Aufruf ab.
-6. **Warnung beim Versand:** Test-Mail und Freigabe nennen fehlende Einträge („Bei verein.example.test fehlt noch:
-   DKIM“), sperren aber nichts. So steht es auch im Konzept D0973A91.
-7. **DKIM (entschieden, Lino 21.12. 14:25):** Beim Anlegen wählbar:
-   - **„Das Newslettersystem unterschreibt selbst“** (Vorschlag): RSA 2048 je Absender, der private Schlüssel liegt
-     verschlüsselt wie die Mailserver-Passwörter und wird nie angezeigt. Jede Mail mit diesem Absender wird
-     unterschrieben. Selector `nl<Nummer des Absenders>`. *Abweichung beim Bau:* nicht mit der DKIM-Funktion von
-     `lettre`, sondern mit einem eigenen kleinen Signierer (RFC 6376, `ring`): `lettre`s DKIM zog `rsa` 0.9 und
-     `curve25519-dalek` 4 mit offenen Sicherheitsmeldungen (RUSTSEC-2023-0071, RUSTSEC-2026-0620) herein, und
-     `cargo audit` in der CI schlug an. Für Lino ändert sich nichts: gleiche Unterschrift, gleicher DNS-Eintrag.
-   - **„Schlüssel vom Mail-Anbieter“:** Selector eintragen (freiwillig, sonst die üblichen Namen), nur prüfen, nicht
-     unterschreiben.
-8. **„Verbindung testen“ und Prüf-Mail:** „Verbindung testen“ auf „Mailserver“ prüft danach nur die Verbindung
-   (Server, Verschlüsselung, Anmeldung) und dazu den Absender des Standards. Die DNS-Prüfung gibt es nur noch beim
-   Absender. Die Prüf-Mail zur DKIM-Unterschrift (Konzept Zustellbarkeit, Paket C) ist nicht gebaut und bleibt dort
-   eingeplant: Sie zeigt, ob die Unterschrift beim Empfänger besteht, das DNS nur, ob der Schlüssel steht.
-9. **Löschen und Schlüsselwechsel:** Löschen geht nicht beim Standard, bei einem Absender, den ein Newsletter gewählt
-   hat, und solange ein Versand mit ihm offen ist; fertige Versände behalten ihren Bericht. Wechselt man von „selbst
-   unterschreiben“ zu „Anbieter“, wird der Schlüssel gelöscht (Hinweis im Dialog).
-   Zurück zu „selbst unterschreiben“ erzeugt einen neuen Schlüssel; den Eintrag zeigt die Seite dann neu an.
-10. **Assistent (MCP):** `senders` (Liste mit Status), `sender_save` (anlegen/ändern), `sender_dns` (Einträge und
-   Live-Prüfung), `sender_default`, `sender_assign`, `sender_delete`. `mail_server_assign` entfällt, denn gewählt wird
-   jetzt der Absender; `mail_server_check` prüft wie die Oberfläche nur noch die Verbindung. Wer was darf, bleibt wie bei den Mailservern: Anlegen, Ändern, Löschen und Standard nur, wer
-   alle Newsletter verwaltet; die Auswahl je Newsletter, wer dort `mailserver.verwalten` hat.
+   **Return-Path:** no row of its own. The program sends with the sender address as envelope sender; its
+   SPF entry covers it. Exception (card A4F0A6C5): with a foreign domain with a matching own signature
+   the envelope sender is the mail server's mailbox, and SPF is then not needed (`send-as-domain.md`, item 3). Some providers (e.g. Microsoft 365, Google) set the envelope sender to their
+   own domain; then only DKIM counts for DMARC, and that is exactly what the DKIM row checks. Own
+   bounce subaddresses would be a later extension (concept D0973A91, question 1).
+5. **Status per sender:** „verein.example.test ist eingerichtet“ (SPF, DKIM and DMARC fine), „Bei … fehlt noch:
+   DKIM, DMARC“ or „noch nicht geprüft“. The result of the last check is stored; the list does not query the DNS
+   on every call.
+6. **Warning when sending:** test mail and approval name missing entries („Bei verein.example.test fehlt noch:
+   DKIM“), but block nothing. That is also how concept D0973A91 has it.
+7. **DKIM (decided, Lino 21.12. 14:25):** selectable on creation:
+   - **„Das Newslettersystem unterschreibt selbst“** (suggestion): RSA 2048 per sender, the private key lies
+     encrypted like the mail server passwords and is never shown. Every mail with this sender is
+     signed. Selector `nl<number of the sender>`. *Deviation during the build:* not with the DKIM function of
+     `lettre`, but with a small signer of our own (RFC 6376, `ring`): `lettre`'s DKIM pulled in `rsa` 0.9 and
+     `curve25519-dalek` 4 with open security advisories (RUSTSEC-2023-0071, RUSTSEC-2026-0620), and
+     `cargo audit` in CI flagged it. For Lino nothing changes: same signature, same DNS entry.
+   - **„Schlüssel vom Mail-Anbieter“:** enter the selector (optional, otherwise the usual names), only check, do not
+     sign.
+8. **„Verbindung testen“ and check mail:** „Verbindung testen“ on „Mailserver“ afterwards only checks the connection
+   (server, encryption, login) and in addition the sender of the default. The DNS check now exists only on the
+   sender. The check mail for the DKIM signature (concept deliverability, package C) is not built and stays
+   scheduled there: it shows whether the signature passes at the recipient, the DNS only whether the key is there.
+9. **Deleting and key change:** deleting is not possible for the default, for a sender that a newsletter has chosen,
+   and while a send with it is open; finished sends keep their report. Switching from „sign
+   yourself“ to „provider“ deletes the key (notice in the dialog).
+   Back to „sign yourself“ generates a new key; the page then shows the entry anew.
+10. **Assistant (MCP):** `senders` (list with status), `sender_save` (create/change), `sender_dns` (entries and
+   live check), `sender_default`, `sender_assign`, `sender_delete`. `mail_server_assign` is dropped, since what is chosen
+   now is the sender; `mail_server_check`, like the UI, only checks the connection. Who may do what stays as for the mail servers: create, change, delete and default only whoever
+   administers all newsletters; the choice per newsletter, whoever has `mailserver.verwalten` there.
 
-## 3. Umstellung ohne Änderung beim Versand
+## 3. Conversion without a change in sending
 
-Migration: Aus jedem Mailserver wird ein Absender mit dessen Name, Adresse und „Antworten an“. Der Absender des
-Standard-Mailservers wird der Standard, die Zuweisung eines Newsletters zeigt auf den Absender seines Mailservers.
-Danach verschickt jeder Newsletter mit genau demselben Absender über denselben Server wie vorher. Bestehende
-Absender bekommen „Schlüssel vom Mail-Anbieter“ (heute unterschreibt der Anbieter oder niemand). „Selbst
-unterschreiben“ schaltet Lino je Absender ein, sobald er den Eintrag setzen will. Die alten Spalten bleiben bis zum
-Aufräumen (Rückweg auf das vorige Abbild).
+Migration: every mail server becomes a sender with its name, address and „Antworten an“. The sender of the
+default mail server becomes the default, a newsletter's assignment points to the sender of its mail server.
+Afterwards every newsletter sends with exactly the same sender through the same server as before. Existing
+senders get „Schlüssel vom Mail-Anbieter“ (today the provider signs or nobody). Lino switches „sign
+yourself“ on per sender as soon as they want to set the entry. The old columns remain until the
+cleanup (way back to the previous image).
 
-Mailserver, die die Migration 0057 nur wegen eines eigenen Absenders je Kunde kopiert hat (gleiche Zugangsdaten,
-Name „Bezeichnung – Kunde“), bleiben zunächst stehen; die Migration löscht keine Zugangsdaten. Mit Absendern sind
-sie überflüssig: Lino stellt deren Absender auf den ursprünglichen Server um und löscht die Kopie. Das Löschen geht
-nur, wenn kein Absender mehr darauf zeigt.
+Mail servers that migration 0057 copied only because of an own sender per customer (same credentials,
+name „label – customer“) remain for now; the migration deletes no credentials. With senders
+they are superfluous: Lino moves their senders to the original server and deletes the copy. Deleting only works
+once no sender points to it any more.
 
-## 4. Bilder (echte Oberfläche, nachgestellte Daten)
+## 4. Images (real UI, mocked data)
 
-*Hier prüfen:* Liste der Absender mit Status je Domain; die Auswahl „Dieser Newsletter versendet als“ ersetzt die auf
+*Check here:* list of senders with status per domain; the selection „Dieser Newsletter versendet als“ replaces the one on
 „Mailserver“.
 
-![Absender, Rechner hell](../bilder/sender-concept/liste-desktop-hell.webp)
+![Senders, desktop light](../bilder/sender-concept/liste-desktop-hell.webp)
 
-![Absender, Handy dunkel](../bilder/sender-concept/liste-phone-dunkel.webp)
+![Senders, phone dark](../bilder/sender-concept/liste-phone-dunkel.webp)
 
-*Hier prüfen:* Anlegen mit Name, Adresse (die Domain steht darunter), Mailserver und DKIM-Weg; darunter der Weg
-„Schlüssel vom Mail-Anbieter“ mit Selector und der Zustand ohne Mailserver.
+*Check here:* creating with name, address (the domain is shown below it), mail server and DKIM method; below, the method
+„Schlüssel vom Mail-Anbieter“ with selector and the state without a mail server.
 
-![Absender anlegen, Rechner dunkel](../bilder/sender-concept/anlegen-desktop-dunkel.webp)
+![Create sender, desktop dark](../bilder/sender-concept/anlegen-desktop-dunkel.webp)
 
-![Absender anlegen, Handy hell](../bilder/sender-concept/anlegen-phone-hell.webp)
+![Create sender, phone light](../bilder/sender-concept/anlegen-phone-hell.webp)
 
-![Schlüssel vom Mail-Anbieter, Rechner hell](../bilder/sender-concept/anbieter-desktop-hell.webp)
+![Key from the mail provider, desktop light](../bilder/sender-concept/anbieter-desktop-hell.webp)
 
-![Noch kein Mailserver, Handy dunkel](../bilder/sender-concept/leer-phone-dunkel.webp)
+![No mail server yet, phone dark](../bilder/sender-concept/leer-phone-dunkel.webp)
 
-*Hier prüfen:* DNS-Einträge mit „Kopieren“ und Prüfergebnis je Eintrag.
+*Check here:* DNS entries with „Kopieren“ and check result per entry.
 
-![DNS-Einträge, Rechner hell](../bilder/sender-concept/dns-desktop-hell.webp)
+![DNS entries, desktop light](../bilder/sender-concept/dns-desktop-hell.webp)
 
-![DNS-Einträge, Handy dunkel](../bilder/sender-concept/dns-phone-dunkel.webp)
+![DNS entries, phone dark](../bilder/sender-concept/dns-phone-dunkel.webp)
 
-## 5. Offen für Lino
+## 5. Open for Lino
 
-Keine Frage zu DKIM (entschieden). Zum Konzept selbst genügt ein Ja; das Zusammenführen wartet darauf. DNS-Einträge
-setzt Lino selbst, es gibt keinen Deploy.
+No question on DKIM (decided). For the concept itself a yes is enough; the merge waits for it. Lino sets DNS entries
+themselves, there is no deploy.

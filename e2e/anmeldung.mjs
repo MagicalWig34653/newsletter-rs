@@ -1,8 +1,8 @@
-// Browser-E2E der Anmeldung mit Passwort gegen das echte Programm, MariaDB und Mailpit: Einladung, neues und
-// gemerktes Gerät, zweite Stufe, erneute Bestätigung, „Passwort vergessen“, Sperre.
-// Aufruf über scripts/e2e.sh (setzt BASE, MAILPIT_API, EINLADUNG aus `newsletter benutzer anlegen`, DB_CONTAINER
-// und DB_NAME). Mit BILDER=<Ordner> legt er dabei Bilder jedes Zustands ab (hell und dunkel, Handy und Rechner;
-// scripts/bilder-anmeldung.sh). Nur Adressen unter example.test.
+// Browser E2E of password login against the real program, MariaDB and Mailpit: invitation, new and
+// remembered device, second factor, reconfirmation, „Passwort vergessen“, lockout.
+// Run through scripts/e2e.sh (sets BASE, MAILPIT_API, EINLADUNG from `newsletter benutzer anlegen`, DB_CONTAINER
+// and DB_NAME). With BILDER=<dir> it also writes pictures of every state (light and dark, phone and computer;
+// scripts/bilder-anmeldung.sh). Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -24,7 +24,7 @@ const ANSICHTEN = { handy: { width: 390, height: 844 }, rechner: { width: 1280, 
 async function neueSeite() {
   const ctx = await browser.newContext({ locale: 'de-DE', viewport: ANSICHTEN.rechner });
   const p = await ctx.newPage();
-  // Verstöße gegen die Inhaltsrichtlinie und Skriptfehler zählen als Fehlschlag.
+  // Content security policy violations and script errors count as failures.
   p.on('console', (m) => {
     if (m.type() === 'error' && !/status of (4\d\d|503)/.test(m.text())) fehler.push(m.text());
   });
@@ -32,7 +32,7 @@ async function neueSeite() {
   return p;
 }
 
-/** Bild des aktuellen Zustands in allen vier Fassungen; kein Querscrollen in keiner. */
+/** Picture of the current state in all four variants; no horizontal scrolling in any. */
 async function bild(p, name) {
   for (const [ansicht, groesse] of Object.entries(ANSICHTEN)) {
     await p.setViewportSize(groesse);
@@ -51,16 +51,16 @@ async function bild(p, name) {
 const h1 = (p, text) => p.locator('h1').filter({ hasText: text }).first().waitFor();
 const knopf = (p, name) => p.getByRole('button', { name, exact: true });
 
-/** Codefeld im Stil der Fleet-Anmeldung: sechs Kästchen über dem echten Eingabefeld, `n` davon gefüllt. */
+/** Code field in the style of the Fleet login: six boxes over the real input field, `n` of them filled. */
 async function kaesten(p, n) {
   await p.locator('.code-box').nth(5).waitFor();
   assert.equal(await p.locator('.code-box').count(), 6);
   await p.waitForFunction((n) => document.querySelectorAll('.code-box.filled').length === n, n);
 }
-/** Schrittanzeige „1 Anmelden – 2 Bestätigen“ steht auf Schritt 2. */
+/** The step indicator „1 Anmelden – 2 Bestätigen“ is on step 2. */
 const schritt2 = (p) => p.locator('[aria-label="Anmeldung, Schritt 2 von 2"]').waitFor();
 
-/** Text der neuesten Mail an die Adresse, die auf das Muster passt. */
+/** Text of the newest mail to the address that matches the pattern. */
 async function mail(muster, seit) {
   for (let i = 0; i < 100; i++) {
     const liste = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:${WER}`)}`)).json();
@@ -75,7 +75,7 @@ async function mail(muster, seit) {
   assert.fail(`keine Mail mit ${muster}`);
 }
 
-/** RFC 6238, wie eine Authenticator-App. `schritt` +1: Jeder Code gilt nur einmal. */
+/** RFC 6238, like an authenticator app. `schritt` +1: every code is valid only once. */
 function totp(base32, schritt = 0) {
   const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let bits = '';
@@ -96,7 +96,7 @@ async function anmeldeformular(p, passwort) {
   await knopf(p, 'Anmelden').click();
 }
 
-// ---------------------------------------------------------------- Einladung: Passwort oder Passkey
+// ---------------------------------------------------------------- Invitation: password or passkey
 const p = await neueSeite();
 await p.goto(EINLADUNG);
 await h1(p, 'Willkommen, Mia Muster.');
@@ -118,7 +118,7 @@ await knopf(p, 'Passwort speichern').click();
 await h1(p, 'Passwort gespeichert');
 await bild(p, '04-einladung-fertig');
 
-// ---------------------------------------------------------------- Neues Gerät: Code per Mail, dann gemerkt
+// ---------------------------------------------------------------- New device: code by mail, then remembered
 const q = await neueSeite();
 await q.goto(`${BASE}/admin`);
 await h1(q, 'Willkommen zurück.');
@@ -134,7 +134,7 @@ await schritt2(q);
 await kaesten(q, 0);
 await bild(q, '07-neues-geraet-code');
 const code = await mail(/Anmelde-Code: (\d{6})/, seit);
-// Der Mail-Code wird nicht von selbst geprüft (der Haken „Gerät merken“ kommt erst danach), sondern mit dem Knopf.
+// The mail code is not checked on its own (the tick „Gerät merken“ only comes after it), but with the button.
 await q.getByLabel('Anmelde-Code').fill(code === '000000' ? '111111' : '000000');
 await kaesten(q, 6);
 await knopf(q, 'Bestätigen & anmelden').click();
@@ -147,12 +147,12 @@ await q.locator('h1').filter({ hasText: 'Neues Gerät bestätigen' }).waitFor();
 await q.getByLabel('Dieses Gerät 90 Tage merken').check();
 await knopf(q, 'Bestätigen & anmelden').click();
 await h1(q, 'Übersicht');
-// Gemerkt: ohne Sitzung wieder anmelden, ganz ohne Code.
+// Remembered: log in again without a session, with no code at all.
 await q.context().clearCookies({ name: 'nl_verwaltung' });
 await anmeldeformular(q, passwort);
 await h1(q, 'Übersicht');
 
-// ---------------------------------------------------------------- Assistenten verbinden mit Passwort
+// ---------------------------------------------------------------- Connect assistants with a password
 const assistent = http.createServer((_, antwort) => antwort.end('verbunden'));
 await new Promise((ok) => assistent.listen(0, '127.0.0.1', ok));
 const RUECK = `http://localhost:${assistent.address().port}/callback`;
@@ -189,7 +189,7 @@ await knopf(o, 'Anmelden und verbinden').click();
 await o.waitForURL(/\/callback\?.*code=/);
 assistent.close();
 
-// ---------------------------------------------------------------- Konto: Geräte, zweite Stufe
+// ---------------------------------------------------------------- Account: devices, second factor
 await q.goto(`${BASE}/admin/account`);
 await h1(q, 'Mein Konto');
 const gemerkt = q.getByRole('list', { name: 'Gemerkte Geräte' });
@@ -213,7 +213,7 @@ await knopf(dialog, 'Codes sind gesichert').click();
 await q.getByText('Die zweite Stufe ist eingeschaltet.').waitFor();
 await bild(q, '14-konto-zweistufig');
 
-// ---------------------------------------------------------------- Zweite Stufe beim Anmelden
+// ---------------------------------------------------------------- Second factor at login
 const r = await neueSeite();
 await anmeldeformular(r, passwort);
 await h1(r, 'Code aus der App');
@@ -223,7 +223,7 @@ await bild(r, '15-anmelden-zweite-stufe');
 await r.getByLabel('Code', { exact: true }).fill(totp(geheimnis, 1));
 await h1(r, 'Übersicht');
 
-// ---------------------------------------------------------------- Erneute Bestätigung mit Passwort und Code
+// ---------------------------------------------------------------- Reconfirmation with password and code
 execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
   'UPDATE sessions SET confirmed_at = confirmed_at - INTERVAL 10 MINUTE']);
 await r.goto(`${BASE}/admin/account`);
@@ -240,7 +240,7 @@ await frage.getByLabel('Wiederherstellungscode').fill(codes[0]);
 await knopf(frage, 'Mit Passwort bestätigen').click();
 await r.getByText('Passwort gespeichert.').waitFor();
 
-// ---------------------------------------------------------------- Passwort vergessen
+// ---------------------------------------------------------------- Forgot password
 const s = await neueSeite();
 await s.goto(`${BASE}/admin`);
 await h1(s, 'Willkommen zurück.');
@@ -259,7 +259,7 @@ await knopf(s, 'Passwort vorschlagen').click();
 await s.waitForFunction(() => document.querySelector('#neues-passwort').value.length >= 12);
 const zweites = await s.getByLabel('Neues Passwort').inputValue();
 await bild(s, '19-vergessen-neues-passwort');
-// Ein falscher App-Code wird am Codefeld gemeldet, nicht am Passwort.
+// A wrong app code is reported at the code field, not at the password.
 await kaesten(s, 0);
 await s.getByLabel('Code aus der App', { exact: true }).fill('000000');
 await kaesten(s, 6);
@@ -271,12 +271,12 @@ await s.getByRole('button', { name: 'Wiederherstellungscode verwenden' }).click(
 await s.getByLabel('Wiederherstellungscode').fill(codes[1]);
 await knopf(s, 'Passwort speichern').click();
 await h1(s, 'Passwort gespeichert');
-// Die alte Sitzung ist beendet.
+// The old session is ended.
 await r.reload();
 await h1(r, 'Willkommen zurück.');
 
-// ---------------------------------------------------------------- Mailserver gestört
-// Nur im Bilderlauf (scripts/bilder-anmeldung.sh): braucht eine zweite Einladung und hält den Test-Mailserver an.
+// ---------------------------------------------------------------- Mail server broken
+// Only in the picture run (scripts/bilder-anmeldung.sh): needs a second invitation and stops the test mail server.
 const { EINLADUNG2, MAIL_CONTAINER } = process.env;
 if (EINLADUNG2) {
   const u = await neueSeite();
@@ -375,7 +375,7 @@ if (EINLADUNG2) {
   await context.close();
 }
 
-// ---------------------------------------------------------------- Gesperrt
+// ---------------------------------------------------------------- Locked
 const t = await neueSeite();
 for (let i = 0; i < 5; i++) {
   await anmeldeformular(t, 'falsch-aber-lang-genug');
@@ -385,7 +385,7 @@ await t.getByText(/Zu viele Versuche\. Die Anmeldung über diesen Internetanschl
 await t.getByText(/Nutzen Sie eine Authenticator-App, geht das erst ab \d\d:\d\d Uhr/).waitFor();
 assert.ok(await t.getByRole('button', { name: /^Anmelden/ }).isDisabled());
 await bild(t, '20-gesperrt');
-// Der Assistent nennt dieselbe Sperre, mit ihrem Ende.
+// The assistant names the same lockout, with its end.
 const u = await neueSeite();
 await u.goto(`${BASE}/oauth/authorize?${anfrageOauth}`);
 await u.getByLabel('E-Mail-Adresse').fill(WER);
