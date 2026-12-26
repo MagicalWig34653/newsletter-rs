@@ -93,7 +93,7 @@ async function settle(page) {
 }
 
 /** Measures and photographs the state on screen, in every colour scheme. */
-async function record(page, where, { full = false } = {}) {
+async function record(page, where, { full = false, mail = false } = {}) {
   counts.states++;
   for (const scheme of SCHEMES) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -102,7 +102,7 @@ async function record(page, where, { full = false } = {}) {
     await page.waitForTimeout(120);
     const image = `${where.browser}/${where.width}/${where.page}--${slug(where.state)}--${scheme}.jpg`;
     await page.screenshot({ path: `${OUT}/${image}`, type: 'jpeg', quality: 70, fullPage: full }).then(() => counts.images++);
-    for (const f of await page.evaluate(measure)) add(f, { ...where, scheme, image });
+    for (const f of await page.evaluate(measure, { mail })) add(f, { ...where, scheme, image });
     await still?.evaluate((el) => el.remove()).catch(() => {});
   }
   await page.emulateMedia({ colorScheme: SCHEMES[0] });
@@ -476,7 +476,7 @@ async function mails(page, where) {
       const view = await page.context().newPage();
       await view.setContent(html);
       const state = slug(Subject.replace(/\d+/g, ''));
-      await record(view, { ...where, page: 'mail', state }, { full: true });
+      await record(view, { ...where, page: 'mail', state }, { full: true, mail: true });
       counts.mails++;
       if (await view.evaluate(lineUnderHeader)) lineFound({ ...where, page: 'mail' }, `mail--${state}`);
       await view.close();
@@ -494,7 +494,8 @@ const open = async (browser, width, state) => {
   });
   await context.addInitScript(holdTransitions);
   // The click-through also presses "Dunkel"; the next page load is back to the emulated scheme.
-  await context.addInitScript(() => localStorage.removeItem('nl-darstellung'));
+  // (Sandboxed preview frames have no storage.)
+  await context.addInitScript(() => { try { localStorage.removeItem('nl-darstellung'); } catch { /* no storage */ } });
   return context;
 };
 let current = 'start';

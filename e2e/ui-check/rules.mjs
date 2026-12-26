@@ -1,7 +1,7 @@
 // What the click-through measures on every state. `measure` runs inside the page (page.evaluate), so it must not
 // use anything from outside its own body. It returns [{ rule, what, text, rect }]. A finding is a candidate:
 // the reviewing agent decides, the rules only make sure nothing obvious is skipped.
-export function measure() {
+export function measure({ mail = false } = {}) {
   const out = [];
   const add = (rule, el, what, text) => {
     const r = el.getBoundingClientRect();
@@ -90,8 +90,8 @@ export function measure() {
         // A word broken across two lines, although the line could break at a space, slash or hyphen instead.
         for (const m of node.textContent.matchAll(/[^\s/\-–.@_?&=:]{3,}/g)) {
           if (/[\[\]()<>]/.test(m[0])) continue;
-          // A long link has no place to break, so it breaks anywhere.
-          if ([...node.textContent.matchAll(/\S+:\/\/\S+/g)].some((u) => m.index >= u.index && m.index < u.index + u[0].length)) continue;
+          // A long link in a mail has no place to break, so it breaks anywhere.
+          if (mail && [...node.textContent.matchAll(/\S+:\/\/\S+/g)].some((u) => m.index >= u.index && m.index < u.index + u[0].length)) continue;
           const range = document.createRange();
           range.setStart(node, m.index);
           range.setEnd(node, m.index + m[0].length);

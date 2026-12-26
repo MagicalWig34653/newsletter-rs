@@ -54,8 +54,6 @@ const QUIET = [
   ['covered-control', '<div style="height:40px;overflow:auto"><div style="height:60px"></div><button>weiter unten</button></div><div style="height:60px;margin-top:0">danach</div>'],
   ['uneven-tile-inset', '<div style="background:#ddd;width:600px;height:48px;display:flex;justify-content:flex-end;align-items:center"><button style="background:#fff;width:32px;height:32px"><svg width="16" height="16"></svg></button></div>'],
   ['mid-word-break', '<p style="width:60px;word-break:break-all">[a](bbbbbbbbbbbbbbbbbbbbbbbb)</p>'],
-  // A long link in a mail has to break somewhere.
-  ['mid-word-break', '<p style="width:120px;overflow-wrap:anywhere">https://example.test/setup?token=abcdefghijklmnopqrstuvwxyz</p>'],
 ];
 
 const type = playwright[process.env.BROWSER || 'chromium'];
@@ -78,6 +76,12 @@ await page.emulateMedia({ colorScheme: 'dark' });
 await page.setContent('<!doctype html><meta name="color-scheme" content="light dark"><p style="color:#fff">helle Schrift</p>');
 if ((await page.evaluate(measure)).some((f) => f.rule === 'low-contrast')) failures.push('low-contrast: false alarm on the dark canvas of a mail');
 await page.emulateMedia({ colorScheme: 'light' });
+// A long link in a mail has to break somewhere; an address cut up in the administration is a defect.
+const LINK = '<p style="width:120px;overflow-wrap:anywhere">https://example.test/setup?token=abcdefghijklmnopqrstuvwxyz</p>';
+for (const mail of [true, false]) {
+  await page.setContent(`<!doctype html><style>${BASE_CSS}</style>${LINK}`);
+  if ((await page.evaluate(measure, { mail })).some((f) => f.rule === 'mid-word-break') === mail) failures.push(`mid-word-break: ${mail ? 'false alarm on a link in a mail' : 'missed an address in the administration'}`);
+}
 // The card of a draft shows its mail in a sandboxed frame: the program cannot read it, the browser driver can.
 for (const [mail, expected] of [['Tannenzweig', true], ['', false]]) {
   await page.setContent(`<main><div><input type="checkbox"><h3>Einladung</h3><iframe sandbox="" loading="lazy" srcdoc="<p>${mail}</p>"></iframe></div></main>`);
