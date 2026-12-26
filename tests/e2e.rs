@@ -73,6 +73,8 @@ mod recipient_tools;
 mod removed_variables;
 #[path = "e2e_teile/roles.rs"]
 mod roles;
+#[path = "e2e_teile/saved_views.rs"]
+mod saved_views;
 #[path = "e2e_teile/scheduled_send.rs"]
 mod scheduled_send;
 #[path = "e2e_teile/send_findings.rs"]

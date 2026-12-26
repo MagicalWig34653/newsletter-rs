@@ -5,6 +5,14 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Gespeicherte Ansichten auf „Empfänger“
+- Wer die Liste gefiltert hat, speichert den Filter unter einem Namen und ruft ihn über „Ansicht“ wieder auf, mit der
+  aktuellen Zahl der Empfänger. Eine Ansicht gilt nur für die eigene Person oder für alle dieses Newsletters.
+- Umbenennen, neu speichern und löschen: wer die Ansicht angelegt hat; geteilte Ansichten auch, wer den Newsletter
+  verwaltet. Der Assistent kann dasselbe mit denselben Rechten.
+- Ist gefiltert und noch nicht gespeichert, steht neben der Auswahl „Als Ansicht speichern“. Eine Ansicht zu
+  überschreiben fragt vorher nach und lässt sich zurücknehmen.
+
 ### Editor
 - Beim Anlegen oder Anklicken eines Bausteins stehen seine Einstellungen wieder von oben da; bisher war am Rechner
   unter Umständen „Bild wählen“ weggerollt.
