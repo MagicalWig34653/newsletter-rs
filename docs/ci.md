@@ -6,11 +6,14 @@ Why it is like this: `docs/entscheidungen.md`, “Weniger CI-Läufe” (card 597
 |---|---|---|
 | `ci.yml` | pull request, push to `main`, manually | yes, per PR or branch |
 | `image.yml` (amd64 + arm64) | push to `main`, release tag, manually | yes, except on `main` |
+| `ui-check.yml` (click-through, three browsers) | branches `ui-check/**`, pull requests that change the check, manually | yes |
 | `deploy-branch.yml` | push to `main` with changed operating files; called by `image.yml` for each release | yes |
 
 ## Release
 
-Merge the version section in `CHANGELOG.md` via PR, then in this order (first the draft, then the tag):
+Merge the version section in `CHANGELOG.md` via PR, then make and commit the click-through report of this state
+(`docs/releases/ui-check/README.md`; without it the tag builds nothing), then in this order (first the draft, then the
+tag):
 
 ```sh
 gh release create vX.Y.Z --draft --target <SHA on main> --title vX.Y.Z --notes-file <notes>

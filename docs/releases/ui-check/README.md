@@ -1,0 +1,14 @@
+# Click-through before a release
+
+A release tag only builds with `vX.Y.Z.json` in this folder (`scripts/release-gate.mjs`).
+
+1. Bump the version and merge it. Start the workflow “UI check” on that state (by hand, or push a branch
+   `ui-check/vX.Y.Z`). Result: artifact `ui-check-report` with `report.md`, `report.json`, `images/` and `sheets/`.
+2. An agent that did **not** build the change looks at every contact sheet in `sheets/`, then clicks on freely.
+   It sets every finding in `report.json` to `false_alarm` or `accepted`, each with a `reason`, or the defect is
+   fixed and the run repeated. New defects the rules missed become new findings and, in `e2e/ui-check/`, new rules.
+3. It fills in `"reviewer": { "name": "…", "builder": "…", "imagesViewed": 0 }` and adds to `notChecked` what it
+   left out. Commit the file as `docs/releases/ui-check/vX.Y.Z.json` (`make release-gate TAG=vX.Y.Z` checks it).
+
+The report names the git trees of `frontend/` and `src/`; any later change there needs a new run.
+Calibration (does the check find known defects?): branch `ui-check/image-<version>` checks the published image.

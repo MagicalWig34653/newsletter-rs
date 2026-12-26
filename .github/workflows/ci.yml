@@ -76,6 +76,8 @@ jobs:
         run: make deploy-skripte
       - name: Test scripts leave no server and no folder behind
         run: bash scripts/test-leftovers.sh
+      - name: A release needs its click-through report
+        run: node --test e2e/ui-check/release-gate.test.mjs
       - name: The E2E parts together run the full run
         run: bash scripts/test-e2e-parts.sh
 
@@ -130,14 +132,18 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
-      - name: Browsers for Playwright (WebKit is the engine of Safari)
+      - name: Browsers for Playwright (WebKit is the engine of Safari, Firefox is used by the UI check)
         if: matrix.part != 'rust'
-        run: npx -y playwright@"${PLAYWRIGHT_VERSION}" install --with-deps chromium webkit
+        run: npx -y playwright@"${PLAYWRIGHT_VERSION}" install --with-deps chromium firefox webkit
       - name: Auf Mailpit warten
         run: |
           for _ in $(seq 1 50); do curl -fs "$E2E_MAILPIT_API/api/v1/info" >/dev/null && exit 0; sleep 0.2; done
           echo "Mailpit nicht erreichbar"; exit 1
       - run: scripts/e2e.sh
+      # The measuring rules of the click-through (.github/workflows/ui-check.yml) in all three engines.
+      - name: UI check rules in Chromium, Firefox and WebKit
+        if: matrix.part == 'browser-core'
+        run: for b in chromium firefox webkit; do BROWSER=$b node e2e/ui-check/rules.test.mjs; done
 
   gitleaks:
     runs-on: ubuntu-24.04
