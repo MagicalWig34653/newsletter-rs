@@ -13,8 +13,8 @@
 # settings.sh and update.sh run exactly as on the server, only with DOCKER_HOST pointing at the throwaway swarm:
 #   1. setup.sh --dry-run: shows everything, changes nothing (no .env, no secrets, no stack)
 #   2. First installation with required values only on a swarm without further networks: .env (0600, apart from the
-#      required values like the template), secrets (DB password and key of the mail server passwords, only as secret),
-#      migration job, stack, first administrator with admin.sh as named by setup.sh (setup link); no network but its own
+#      required values like the template), secrets (DB password and key of the secrets in the database, only
+#      as secret), migration job, stack, first administrator with admin.sh as named by setup.sh (setup link); no network but its own
 #   3. Enter the mail server Mailpit (otherwise done in the administration), then like the server's TLS proxy through
 #   the
 #      published port 38090: signup through to the confirmation mail in Mailpit (never real addresses), the stored
@@ -188,7 +188,7 @@ grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env ohne NEWSLETTER
 abweichend=$(comm -13 <(grep -E '^[A-Z_]+=' "$P/.env.example" | sort) <(grep -E '^[A-Z_]+=' "$P/.env" | sort) | cut -d= -f1 | tr '\n' ' ')
 [[ "$abweichend" == "DB_HOST DB_PASSWORD_SECRET NEWSLETTER_IMAGE_TAG NEWSLETTER_IMAGE_TAG_PREVIOUS NEWSLETTER_PUBLIC_URL NEWSLETTER_RELEASE_CHANNEL " ]] ||
   fehler "Standardlauf ändert mehr als die Pflichtangaben: $abweichend"
-! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$P/.env" || fehler "Schlüssel der Mailserver-Passwörter steht in .env"
+! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$P/.env" || fehler "Schlüssel für die Geheimnisse in der Datenbank steht in .env"
 ! grep -q 'nur-smoke-test' "$P/.env" || fehler "DB-Passwort steht in .env"
 for s in "${STACK}_db_password" "${STACK}_encryption_key"; do
   docker secret inspect "$s" >/dev/null || fehler "Secret $s fehlt"

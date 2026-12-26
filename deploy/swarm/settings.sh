@@ -460,7 +460,7 @@ secret_menu() {
     ui_size
     wt --title "Geheimnisse ersetzen" --cancel-button Abbrechen --menu "Der alte Wert wird nie angezeigt. Esc: zurück" "$UI_H" "$UI_W" 5 \
       DB_PASSWORD "Passwort des Datenbank-Benutzers" \
-      NEWSLETTER_ENCRYPTION_KEY "Schlüssel der Mailserver-Passwörter neu erzeugen" || return 0
+      NEWSLETTER_ENCRYPTION_KEY "Schlüssel für die Geheimnisse in der Datenbank neu erzeugen" || return 0
     k="$UI_OUT"
     if [ "$k" = NEWSLETTER_ENCRYPTION_KEY ]; then
       ui_yesno "$k" "Neuen Zufallsschlüssel erzeugen? Gespeicherte Passwörter bleiben lesbar, sie werden beim Ausrollen neu verschlüsselt." --defaultno || continue

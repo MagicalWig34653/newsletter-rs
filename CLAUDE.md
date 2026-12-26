@@ -31,6 +31,7 @@
   own container names with `CONTAINER_PRAEFIX=newsletter-rs-…` (also applies to `make e2e`)
 - `make layout-images` – every administration page at 1440×900 and 1280×800, light and dark (`docs/bilder/layout/`),
   also the browser test that no overview page needs vertical scrolling
+- `make release-images` – every administration page on laptop, tablet and phone, light and dark, with dialogs, empty and loading lists (`target/release-images/`)
 - `make bilder-anmeldung` – images of sign-in with password (`docs/bilder/anmeldung/`), also a browser test
 - `make spam-check-images` – spam assessment on the draft, all states (`docs/bilder/spam-check/`), also a browser test
 - `make bilder-tags` – images of tags and preregistration including states (`docs/bilder/tags/`), also a browser test

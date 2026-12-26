@@ -2293,8 +2293,7 @@ today's customer (concept `newsletter-list.md`: the customer record becomes the 
 - **Texts:** the info mail is a system mail under „Mails an Leser“ (kind `already_subscribed`, section System), with an
   unsubscribe link in the footer. Placeholder „Thema“ = name of the new tag. The default text has two versions (with
   and without a new tag); an own text applies to both.
-- **Not changed:** the newsletter's own signup page (without a tag) still sends no mail to known people; its page
-  „Bitte bestätigen“ says so. Open for Lino: should it send the info mail too?
+- **Signup without a tag:** decided on 25.12., see “Info mail also without a tag, can be switched off”.
 
 ## 2026-12-21 – Rebuild step 1: wording, switcher, page „Newsletter“, groups (card 3BAF0BDA)
 - **Decision:** in interface and MCP it is called „Newsletter“, not „Kunde“. The page is at `/verwaltung/newsletter`
@@ -3483,6 +3482,45 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Stays UTC:** CSV exports (columns say „(UTC)“ or are data exchange) and the days of the overview charts.
 - Entries „abgemeldet seit …“ already logged are not changed afterwards.
 
+## 2026-12-23 – Laborglas look: all other pages (card 5FD682EB)
+
+- **Drafts and sends as envelopes** (template): the subject in the window as the title of the entry, below it state, date
+  and numbers. On the phone the state therefore sits below the envelope instead of beside the subject. Multiple selection
+  sits as a tick in the corner of the envelope. **Reason:** template; nothing twice (subject only once).
+- **Sign-in and setup pages of the administration** without the accent colour of the settings (orange as the main button).
+  This replaces the “for now” from part 1. **Reason:** they belong to the administration; the readers' pages and mails
+  keep their colour.
+- **Built on** `brain/laborglas-pages-5fd682eb` with part 1 in it; so all pages are converted, and the condition from
+  part 1 no longer stands in the way of merging into `main`.
+
+## 2026-12-23 – Laborglas look, part 1: basic framework and overview (card E8A95BD2)
+
+- **Decision (Lino 23.12., on the third version of the draft: „Ja bitte bauen“):** replaces the calm dark blue version
+  (`brain/calm-design`), whose frame is taken over. It is built on the collecting branch
+  `brain/laborglas-ui-e8a95bd2`; into `main` only when all pages are converted. Reason: no mixed state in a release.
+- **Colour rule:** orange only for the main button, the icon of the current area, charts and progress, the most important
+  number per view. Petrol only for the second data series (unsubscribes). Red only for failures, a small yellow dot for
+  unconfirmed, everything else grey. All colours are in `frontend/src/verwaltung/tokens.css`.
+- **The accent colour from the settings no longer colours the administration,** only the signup page, reader pages and
+  mails of the customer (unchanged) and for now the frame of the administrator sign-in. Reason: colour rule.
+- **Font:** National Park for headings and numbers, self-hosted (`frontend/src/verwaltung/fonts/`, OFL, the licence is
+  shipped with it and linked in the head of the page); text in the device's font. The CSP of the administration allows
+  `font-src 'self'` for this.
+- **Framework:** on the computer the sidebar floats, there is no top bar. Phone and tablet: bar with „Menü“, on the phone
+  the four main areas at the bottom, on the tablet at the top. In the mail editor the bottom bar is dropped, the save
+  button sits there. No airmail border and no coloured newsletter icon in the bar any more (not in the template); the
+  icon stays in the browser tab, home screen and sign-in.
+- **What the template lacks sits quietly:** switching newsletters in the head of the sidebar (the name is the selection),
+  collapse and sign out as grey icons beside „Darstellung“ and one's own name.
+- **Overview, changes “three charts” of 21.12.:** two charts as in the template; the large view of the sends opens via
+  „Versände vergleichen“ in the card „Letzter Versand“. Unsubscribes are below the zero line (same scale) instead of
+  hatched on top of the signups, so they stay distinguishable even without colour vision. The sentence „Die Achse beginnt
+  nicht bei 0“ is in the large view. „Noch offen“ takes the place of the line „Keine Hinweise“.
+- **„Neuer Entwurf“** is at the top of the overview (template) and replaces „Ersten Entwurf schreiben“. If the mail server
+  is missing, it is grey, because then „Mailserver einrichten“ is the main button.
+- **At 1280 × 800** charts and menu rows are a little lower than in the template, so that everything fits without
+  scrolling (the decision of 21.12. still applies).
+
 ## 2026-12-23 – Add recipients and change address in the assistant (card C3108FCC)
 
 - **Decision:** two tools `contact_add` and `contact_change_address` with the chat permission and the same permission as
@@ -3819,6 +3857,12 @@ Reason: since card 29214EA5 the Torwache core no longer rejects anyone because o
 - **Reason:** the limit counts every attempt, also a failed one. The old sentences presupposed a sent mail
   that then never existed. A neutral sentence is right in both cases and needs no new state.
 
+## 2026-12-24 – HIG findings in the Laborglas look: the envelope grows with the subject (card 68614D67)
+
+- **Decision:** in „Entwürfe“ and „Versände“ the envelope shows the whole subject and gets taller for a long subject;
+  replaces the cut after two lines from the template. The envelope of the overview stays, the subject is beside it there.
+  **Reason:** finding K3 of the accepted HIG review (FF25E07D) still applies.
+
 ## 2026-12-24 – Symbol per newsletter on all reader pages (card F687B460)
 
 - **Decision:** the symbol is an image from „Medien“ (`mandanten.symbol_media_id`, like the logo), no storage place of
@@ -3918,6 +3962,12 @@ Built according to the design accepted on 22.12. (review 985D51EF).
   for everyone and cacheable. Without the switch nothing is written. Replaces the open item `data-debug`
   of the same day (card 91DB21BA).
 
+## 2026-12-24 – Own colour of the administration in the Laborglas look (card 68614D67)
+
+- **Decision:** without an own colour the orange of the template stays. If a colour is chosen under „Aussehen der
+  Verwaltung“, it colours the main buttons; an own logo replaces the mark at the top of the menu.
+  **Reason:** the setting from card 792E646C is not to become ineffective with the new look.
+
 ## 2026-12-24 – Removed people stay removed, „+all“ in every spelling (cards 5B6CE6C3, 64499A35, 74B184FD, 46338C0F)
 
 - **Finding:** the errors of the four cards were fixed with cards 250EDFA8 and 01B89E03. Two remnants remained:
@@ -3949,6 +3999,51 @@ Built according to the design accepted on 22.12. (review 985D51EF).
   **Reason:** one save per category and only one highlighted button.
 - This makes the line „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) obsolete: the symbol no longer
   saves immediately, the note about it is dropped.
+
+## 2026-12-24 – Release 1.0.0 prepared: one number, draft until Lino says yes (card 43D0909A)
+
+- **Decision (Lino):** the new look appears as 1.0.0, before that it goes into no 0.x. The state stays a draft PR until
+  0.29.0 is released and Lino has accepted the images.
+- **Decision:** `Cargo.toml`, the frontend package and the newest section of the changelog carry the same number;
+  `tests/version.rs` checks this. From 1.0.0 every release also includes the new number in `Cargo.toml`.
+  **Reason:** `Cargo.toml` had been at 0.1.0 until then, so the program never named its release number.
+- **Decision:** in the changelog the so far unreleased points are under `[0.29.0]`, above it `[1.0.0]`; both dates
+  („noch nicht veröffentlicht“) are entered at the respective release.
+- **Decision:** the release text is in the repo as `docs/releases/1.0.0.md` with small images
+  (`docs/bilder/release-1.0.0/`), not as a draft release on GitHub. **Reason:** this way it can be viewed in the PR, and
+  nothing can be published by accident.
+- **Decision:** the interface gets no display of the version number for this. **Reason:** it shows none so far, and the
+  release is only to bring the existing places to 1.0.0.
+
+## 2026-12-24 – Logo and symbol of the administration from „Medien“ (card 7CEE93AC)
+
+- **Decision:** „Aussehen der Verwaltung“ uses the same building block for logo and symbol as „Branding“ (choose or upload
+  in the dialog). On „Speichern“ an own, downscaled copy is stored in `admin_branding`, not a reference to „Medien“.
+  **Reason:** media belong to one newsletter, this look applies to all; the image stays when it is deleted there, and it
+  can also be fetched before sign-in.
+- **Decision:** the server only takes an image from „Medien“ of the selected newsletter (in the assistant
+  `logo_media_id`/`symbol_media_id` with `newsletter`). **Reason:** the same rule as for branding; the selection also only
+  shows these images.
+
+## 2026-12-25 – Rejections by website, form and step (card 3D2D4F65, draft B)
+
+- **Decision:** counting happens in the torwache core (`Store::add_rejections`, torwache PR 78), the newsletter stores in
+  `signup_guard_rejections`. Changes the decision from 77D0D146 to count nothing per individual form (proposal B4).
+  **Reason:** draft B is accepted; the counting is to be the same for all users of the core.
+- **Decision:** at most 20 website names per newsletter and day, the rest as „weitere“ (B5). The limit sits in the
+  newsletter, the core keeps 50 per intake. **Reason:** the name can be chosen freely and must not fill the table.
+- **Decision:** the code for the website carries `data-form`. An identifier that no form of the newsletter has is never
+  shown („Unbekanntes Formular“). **Reason:** it comes from the caller.
+- **Decision:** „Diese Website erlauben“ uses the existing saving of „Formulare und Seiten“, no write path of its own.
+  **Reason:** one place for permissions, checks and log.
+
+## 2026-12-25 – 1.0.0 is released (card 43D0909A)
+
+- **Decision (Lino, review 43DB31B4):** 1.0.0 goes out, without the draft note, dated 25.12. The release text on GitHub is
+  `docs/releases/1.0.0.md`; it links the images via the tag `v1.0.0`.
+  **Reason:** a release page does not show relative image paths.
+- **Decision:** later work on the interface (HIG corrections, PR 366; statistics, PR 368) does not belong in 1.0.0.
+  **Reason:** the state without them is what was accepted.
 
 ## 2026-12-25 – „Text ändern“ for inserted HTML under „Mails an Leser“ (card 106CCA0B)
 
@@ -3997,6 +4092,7 @@ Storage and board:
 
 Stack additions and guides:
 
+- Abweichung VORLAGE-STACK[configs]: no check script needed as a config, the readiness check is built into the program.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.anthropic.yaml]: the Claude key is entered in the administration („Server“) and stored encrypted in the database.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.github.yaml]: the program has no GitHub connection.
 - Abweichung VORLAGE-DATEI[deploy/swarm/stack.mail.yaml]: mail servers including password are created in the administration („Mailserver“), not in the stack.
@@ -4010,6 +4106,7 @@ Stack additions and guides:
 
 Secrets:
 
+- Abweichung VORLAGE-SECRET[bootstrap_token]: the first person is created via `admin.sh` (link for setting up a passkey), without a start secret.
 - Abweichung VORLAGE-SECRET[anthropic_key]: the Claude key is encrypted in the database (administration „Server“).
 - Abweichung VORLAGE-SECRET[github_app_key]: no GitHub connection.
 - Abweichung VORLAGE-SECRET[github_app_client_secret]: no GitHub connection.
@@ -4048,6 +4145,9 @@ Secrets:
 - **Decision:** after unsubscribing, `tag_setzen` replies with a sentence of address, newsletter and consequence; with
   `all` and with unknown addresses that is stated too. The only newsletter without a name of its own is just called
   „Newsletter“ in it. **Reason:** the reply was only the name of the newsletter.
+- **Decision:** after removal as „falsch zugeordnet“ `tag_setzen` also replies with such a sentence. When removing a tag
+  the reply stays the name of the tag. **Reason:** the question for the reason offers „falsch zugeordnet“ itself
+  (acceptance of the card, 25.12.).
 - **Decision:** if the reason is missing when removing from the newsletter, whoever may unsubscribe **or** change hears
   that; whoever may do neither still gets the permission message. **Reason:** without a reason it is not yet certain
   which permission is needed. The permissions for removing itself do not change (decision of 24.12.).
@@ -4059,3 +4159,47 @@ Secrets:
   program output.
 - **Reason:** `update.sh` prints changelog entries to operators and recognises known entries by their first line.
   sqlx stores a checksum per applied migration; a changed comment would stop installed versions from starting.
+
+## 2026-12-25 – PR 369 waits for the release of 1.0.0 (card 3D2D4F65)
+
+- **Decision:** PR 369 is not merged yet; `main` is worked in so that it is ready. **Reason:** the branch builds on the
+  unreleased 1.0.0 (draft PR 362); a merge would bring that into `main` and out as the `latest` image. The accepted
+  review C7E66ABB says so too.
+- **Decision:** for the menu the shadow from `main` applies for “there is more”, in the colours of the new bar; the thin
+  line from 1.0.0 is dropped. **Reason:** one indicator instead of two; `main` is the newer state.
+
+## 2026-12-25 – 1.0.0 contains what is on `main` by now (card 43D0909A)
+
+- **Decision:** before the release `main` is brought into the release state; „Domains & Website“, „Text ändern“ for
+  inserted HTML and the clear reply when unsubscribing thereby belong to 1.0.0. **Reason:** the release is built from
+  `main`, and these changes are already accepted and merged there.
+
+## 2026-12-25 – Update from old states: role names and pre-check (card 0D38D658)
+
+- **Decision:** whether two role names are equal is decided during the conversion by the database, not by the program.
+  Equal for the database and same permissions: one role; different permissions: suffix as before. **Reason:** the unique
+  key distinguishes neither accents nor „ß“/„ss“; the update otherwise aborted every time.
+- **Decision:** as long as migration 0062 is still pending, the pre-check does not count confirmed tag signups as “only
+  preregistered” (the same condition as 0062). **Reason:** the pre-check runs before the migrations and refused updates
+  from 0.20.0 or older, although 0062 makes these people subscribers (decision of 21.12.).
+
+## 2026-12-25 – Info mail also without a tag, can be switched off (card E81257AE, question A6ADBFB4)
+
+- **Decision (Lino 25.12., „Ja, soll aber optional einstellbar sein“):** signup page, signup via the own website and forms
+  without a tag send subscribed people „Sie sind bereits angemeldet“. Switchable per newsletter
+  (`mandanten.already_subscribed_mail`, migration 0095, default on).
+- **Forms with a tag** keep sending the mail always: it says that the topic has been added.
+- **Switch under „Einstellungen“ → „Anmeldung“**, beside „Anmeldeseite“ and „Bestätigungs-Mail“, not on the page of the
+  mail. **Reason:** it controls what a signup triggers; a switch on the mail page would look as if it also applied to
+  forms with a tag. `signup_mails.enabled` therefore stays for the welcome mail alone.
+- **One counter:** at most one info mail per address in 24 hours, shared with the tag forms (`notify_log`, kind
+  `already`). When switched off, nothing is counted.
+- **Only if everything chosen is already subscribed:** if something new is added, the usual way applies without an info
+  mail.
+
+## 2026-12-26 – „Text ändern“ shows a wide mail completely on the computer too (card 106CCA0B)
+
+Decision: if an inserted mail is wider than the space in the editor (fixed columns), it is also shrunk as a whole in
+„Rechner“ width instead of being pushed sideways, as already on the phone (C67540B4) and in the comparison when
+converting. Reason: acceptance f-aba5b177: at 1280 pixels window width the line ended in the middle of a word, without a
+visible scrollbar.

@@ -482,14 +482,15 @@ async fn gleiche_antwort_fuer_bekannte_adressen() {
     let c = e.st.confirm(&t2, e.now(), "192.0.2.1").await.unwrap();
     e.advance(Duration::hours(1));
     let subscribed = e.post_json("/api/subscribe", form("A@example.test")).await;
-    assert_eq!(e.sent().await.len(), 2, "angemeldet: keine Mail");
+    assert_eq!(e.sent().await.len(), 3, "angemeldet: nur die Info-Mail");
+    assert_eq!(e.sent().await[2].subject, "Sie sind bereits angemeldet");
     assert_eq!(e.contact("a@example.test").await, c);
 
     e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.now())
         .await
         .unwrap();
     let unsub = e.post_json("/api/subscribe", form("a@example.test")).await;
-    assert_eq!(e.sent().await.len(), 3, "abgemeldet: neue Mail");
+    assert_eq!(e.sent().await.len(), 4, "abgemeldet: neue Mail");
     // Until the confirmation the unsubscribe stays in place (audit F2).
     assert_eq!(e.contact("a@example.test").await.status, "unsubscribed");
 
@@ -1205,7 +1206,8 @@ async fn f1_antwort_verraet_keinen_abonnentenstatus() {
     let sent = e.sent().await;
     let an = |to: &str| sent[vorher..].iter().filter(|m| m.to == to).count();
     assert_eq!(an("f1-unbekannt@example.test"), 1);
-    assert_eq!(an(dabei), 1);
+    // Already subscribed: the unsubscribe link plus the "already subscribed" mail.
+    assert_eq!(an(dabei), 2);
 
     // Mail server gone: the same answer for subscribed and unknown, no 503.
     *e.mail.delay_ms.lock().unwrap() = 0;

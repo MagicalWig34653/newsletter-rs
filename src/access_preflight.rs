@@ -38,12 +38,29 @@ pub async fn run(pool: &MySqlPool) -> Result<Preflight, sqlx::Error> {
     if tables < 3 {
         return Ok(Preflight::default());
     }
-    let newsletters = sqlx::query_as(
-        // nl-frei: Systemlauf: check before the conversion, counts per newsletter only
-        "SELECT m.name, (SELECT COUNT(*) FROM newsletters n WHERE n.mandant_id = m.id) AS inner_lists, \
-         (SELECT COUNT(*) FROM contacts c WHERE c.mandant_id = m.id AND c.status = 'ohne') AS preregistered_only \
-         FROM mandanten m ORDER BY m.id",
+    // Migration 0062 makes confirmed tag signups subscribers, but runs only after this check: while it is pending
+    // (update from v0.20.0 or older), those people do not count as only preregistered.
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT CAST(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() \
+         AND table_name = 'tag_anmeldungen' AND column_name = 'ohne_bestaetigung') \
+         AND NOT EXISTS (SELECT 1 FROM _sqlx_migrations WHERE version = 62 AND success = 1) AS SIGNED)",
     )
+    .fetch_one(pool)
+    .await?;
+    // The condition of migration 0062.
+    let becomes_subscriber = if pending != 0 {
+        " AND NOT EXISTS (SELECT 1 FROM tag_anmeldungen a JOIN contact_tags ct ON ct.contact_id = a.contact_id \
+         AND ct.tag_id = a.tag_id WHERE a.contact_id = c.id AND a.einwilligung_version <> 'staff' \
+         AND a.widerrufen_at IS NULL AND (a.confirmed_at IS NOT NULL OR a.ohne_bestaetigung = 1))"
+    } else {
+        ""
+    };
+    // nl-frei: Systemlauf: check before the conversion, counts per newsletter only
+    let newsletters = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT m.name, (SELECT COUNT(*) FROM newsletters n WHERE n.mandant_id = m.id) AS inner_lists, \
+         (SELECT COUNT(*) FROM contacts c WHERE c.mandant_id = m.id AND c.status = 'ohne'{becomes_subscriber}) \
+         AS preregistered_only FROM mandanten m ORDER BY m.id"
+    )))
     .fetch_all(pool)
     .await?;
     Ok(Preflight {

@@ -15,7 +15,7 @@ deploy/compose/healthcheck.sh
 ```
 
 `setup.sh` only asks for the public address and the e-mail address of the first person with access. It generates the
-passwords and the key of the mail server passwords itself (`.env`, mode 0600, include it in the backup), starts
+passwords and the key for the secrets in the database itself (`.env`, mode 0600, include it in the backup), starts
 everything and creates the first access. `deploy/proxy/nginx.conf.example` shows the TLS proxy in front.
 
 ## With Docker Swarm (external MariaDB, Docker secrets)
@@ -27,7 +27,7 @@ deploy/swarm/healthcheck.sh
 ```
 
 Three questions: address, database (host and password), first person with access. `setup.sh` creates the secrets,
-among them `newsletter_encryption_key` (key of the mail server passwords, never delete). The app runs on the
+among them `newsletter_encryption_key` (key for the secrets in the database, never delete). The app runs on the
 host port `NEWSLETTER_SWARM_PORT` (default 38090); the TLS proxy forwards to `http://127.0.0.1:38090`.
 Without prompts: `setup.sh --yes --domain …` and further options (`setup.sh --help`).
 

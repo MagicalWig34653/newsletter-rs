@@ -35,6 +35,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
 COPY migrations ./migrations
+# Heading font of the assistant sign-in page, compiled into the program.
+COPY frontend/src/verwaltung/fonts ./frontend/src/verwaltung/fonts
 # Offered for download in the administration (website files for way A).
 COPY sdk/php ./sdk/php
 COPY --from=frontend /src/frontend/dist ./frontend/dist

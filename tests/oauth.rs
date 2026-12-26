@@ -592,6 +592,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "signup_mail_read".to_string(),
             "signup_mails".to_string(),
             "signup_protection".to_string(),
+            "signup_protection_rejections".to_string(),
             "tags".to_string(),
             "template_list".to_string()
         ]
@@ -878,6 +879,20 @@ async fn anmeldeseite_und_falscher_passkey() {
     assert!(stil.header("content-type").starts_with("text/css"));
     assert!(stil.body.contains("prefers-color-scheme: dark"));
     assert!(stil.body.contains(".karte"));
+    // Lab glass look like the administration: orange main button, its heading font served by the program itself.
+    assert!(stil.body.contains("--haupt: #f4822f"), "main button colour");
+    assert!(
+        stil.body.contains("url(\"/oauth/national-park.woff2\")"),
+        "heading font"
+    );
+    let font = e.get("/oauth/national-park.woff2").await;
+    assert_eq!(font.status, StatusCode::OK);
+    assert_eq!(font.header("content-type"), "font/woff2");
+    assert!(
+        r.header("content-security-policy")
+            .contains("font-src 'self';"),
+        "font blocked by the policy"
+    );
     // Error message as in the administration: same box with icon, same wording on abort.
     assert!(
         r.body

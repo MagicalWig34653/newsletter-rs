@@ -310,6 +310,7 @@ impl Server {
             "test_addresses": k.pruefadressen,
             "confirmation_mail": confirmation_mail,
             "signup_page": k.signup_page,
+            "already_subscribed_mail": k.already_subscribed_mail,
             "link_mode": k.link_mode,
             "link_url": k.link_url,
         });
@@ -376,6 +377,7 @@ impl Server {
             pruefadressen: field("test_addresses"),
             bestaetigungsmail: a["confirmation_mail"].as_bool(),
             signup_page: a["signup_page"].as_bool(),
+            already_subscribed_mail: a["already_subscribed_mail"].as_bool(),
             ..CustomerSettings::default()
         }
         .validate()?;
@@ -764,6 +766,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "test_addresses": string("Prüfadressen für Test-Mails, durch Komma getrennt"),
                 "confirmation_mail": {"type": "boolean", "description": "false: Anmeldungen gelten ohne Bestätigungs-Mail"},
                 "signup_page": {"type": "boolean", "description": "false: keine Anmeldeseite (neutrale Seite); Opt-in-Formulare, Bestätigungs- und Abmelde-Links bleiben. Erst nach dem Ja der Person"},
+                "already_subscribed_mail": {"type": "boolean", "description": "true (Vorgabe): Wer schon angemeldet ist und sich über Anmeldeseite, Website oder ein Formular ohne Tag erneut einträgt, bekommt die Mail „Sie sind bereits angemeldet“ (höchstens eine je Adresse und 24 Stunden). false: keine Mail. Formulare mit Tag schicken sie immer"},
                 "confirmation_code": code
             }},
             "annotations": writes(false)}),

@@ -9,7 +9,7 @@ A lean, open-source newsletter system in Rust: people sign up on a web page, con
   choice of the confirmation mail and optionally Cloudflare Turnstile. The code dialog shows the matching snippet and
   where to put it. While testing, the form accepts only the specified test address. After a successful test,
   “Für alle freischalten” is enough (also possible without a test). A tag never has a confirmation of its own: whoever
-  is already subscribed gets the tag immediately (with a short info mail); everyone else gets the newsletter's one
+  is already subscribed gets the tag immediately (with a short info mail; the same mail also goes out on a repeated signup without a tag, can be switched off per newsletter); everyone else gets the newsletter's one
   confirmation mail, and the same click sets the tag. The mail can be changed under “Mails an Leser”.
   Below the consent, the code links to the privacy policy: one address per form (`https://…` or
   an anchor such as `#datenschutz`), otherwise the one from the settings. Errors appear as one message below the button
@@ -130,6 +130,12 @@ DROP, data centres), which are off by default and only make the task harder. The
 daily (Spamhaus DROP: © The Spamhaus Project SLU; data centres: X4BNet/lists_vpn). Via MCP: `signup_protection`,
 `signup_protection_save` and `optin_way_save`.
 
+A tap on a reason under “Warum abgewiesen” shows website, form and step (“Prüfung gestartet” or
+“Anmeldung abgeschickt”); a website rejected as foreign can be allowed there after a confirmation prompt. Via MCP:
+`signup_protection_rejections`. Stored are only the host name of the website, form, step, reason and count per day,
+no IP address and no page address, at most 20 host names per newsletter and day (the rest counts as “weitere”).
+The host name is reported by the browser, it can be forged.
+
 The status line “Sicherheitsprüfung abgeschlossen.” is invisible by default; errors of the check are always shown.
 It can be made visible per newsletter and per embedding (signup page, individual form) with `status_line_save`
 (`value`: `visible`, `hidden`, `default`), on the page “Schutz vor Bots” or `POST /admin/api/signup-protection/status-line`; embedded forms
@@ -143,7 +149,7 @@ Images and browser test: `make protection-images`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `DATABASE_URL` | – (required) | MariaDB/MySQL, e.g. `mysql://nutzer:passwort@db:3306/newsletter` |
-| `NEWSLETTER_ENCRYPTION_KEY` | – (required) | Key for the passwords of the mail servers in the database (32 bytes, Base64; generate with `openssl rand -base64 32`). If it is lost, the passwords have to be entered again in the administration; never put it in the repo |
+| `NEWSLETTER_ENCRYPTION_KEY` | – (required) | Key for the secrets in the database: mail server passwords, Claude, website and DKIM keys, Turnstile Secret Keys, second sign-in step (32 bytes, Base64; generate with `openssl rand -base64 32`). If it is lost, all of that has to be entered, generated or set up again; never put it in the repo |
 | `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Address and port |
 | `NEWSLETTER_PUBLIC_URL` | – (required) | Public address for links in mails; the program does not start without it |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | from `NEWSLETTER_PUBLIC_URL` | Only if the administration runs under a different address: domain or origin of the passkeys. Passkeys only work with `https://` and a name (locally `http://localhost`), not with an IP address; otherwise administration and assistant sign-in are off. |
@@ -507,7 +513,7 @@ that the program no longer reads are named by `settings.sh --check` as a hint; �
 | `NEWSLETTER_ENCRYPTION_KEY_OLD`, `NEWSLETTER_ENCRYPTION_KEY_OLD_FILE` | – | Only when changing keys: the previous key ([deploy guide](docs/deploy-anleitung.md#changing-the-key)) |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD_FILE` | –, `3306`, `newsletter`, `newsletter` | Database in separate parts (Swarm); with `DB_HOST`, `DATABASE_URL` is ignored. Without TLS |
 | `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `ENCRYPTION_KEY_OLD_SECRET` | `<STACK>_<purpose>` | Names of the Swarm secrets in `.env`; `settings.sh --secret-file` enters a new one for database password and key, `--rotate` keeps the previous key in `ENCRYPTION_KEY_OLD_SECRET` until rollout |
-| `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` or the key of the mail server passwords from a file (Swarm secret); never both at the same time |
+| `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` or the key for the secrets in the database from a file (Swarm secret); never both at the same time |
 | `NEWSLETTER_SWARM_PORT` | `38090` | Host port of the app (routing mesh, like Todolino 38080); the server's TLS proxy forwards to `127.0.0.1:38090`. No external Docker network needed; block the port from outside |
 | `NEWSLETTER_RELEASE_CHANNEL` | first installation `stable`, existing ones without the line `rolling` | Where `update.sh` gets the state from: `stable` = newest GitHub release, `rolling` = latest state of main |
 | `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: no migration at startup, `/ready` reports 503 until `newsletter migrate` has run (set in the stack) |

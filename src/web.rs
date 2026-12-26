@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
+use verification::Submission;
 
 /// Clock (replaceable for tests).
 pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
@@ -343,6 +344,10 @@ pub fn router(o: Options) -> Router {
         .route("/oauth/passkey.js", get(crate::oauth::passkey_js))
         .route("/oauth/code.js", get(crate::oauth::code_js))
         .route("/oauth/stil.css", get(crate::oauth::stil_css))
+        .route(
+            "/oauth/national-park.woff2",
+            get(crate::oauth::heading_font),
+        )
         .route(
             "/oauth/passkey/optionen",
             post(crate::oauth::passkey_optionen),
@@ -1351,7 +1356,18 @@ async fn signup(
         Ok(mode) => mode,
         Err(response) => return response,
     };
-    if let Err(r) = protection_check(&a, kunde.id, way, &b.protection, &ip, now, immediate).await {
+    if let Err(r) = protection_check(
+        &a,
+        kunde.id,
+        way,
+        &b.protection,
+        &ip,
+        origin_of(&headers),
+        now,
+        immediate,
+    )
+    .await
+    {
         return r;
     }
     let input = SignupInput {
@@ -1374,20 +1390,28 @@ impl App {
     }
 }
 
+/// The page a request came from; only its host name is ever kept.
+fn origin_of(headers: &HeaderMap) -> Option<&str> {
+    headers.get(header::ORIGIN).and_then(|o| o.to_str().ok())
+}
+
 /// The signup protection's verdict on one signup; the response if it does not pass.
+#[allow(clippy::too_many_arguments)]
 async fn protection_check(
     a: &App,
     customer: u64,
     way: Way,
     token: &str,
     ip: &str,
+    origin: Option<&str>,
     now: DateTime<Utc>,
     required: bool,
 ) -> Result<(), Response> {
+    let from = Submission { origin, form: None };
     match a
         .protection()
         .await?
-        .check(customer, way, token, ip, now)
+        .check(customer, way, token, ip, from, now)
         .await
     {
         Verdict::Passed => Ok(()),
@@ -1737,9 +1761,27 @@ async fn signup_and_mail(
     }
     let abos: Vec<(u64, String)> = wahl.iter().map(|(n, v)| (n.id, v.clone())).collect();
     let st = a.o.store.fuer(kunde.id);
-    let (stored, tokens) = st.signup_abos(&input, &abos, immediate, wording).await?;
-    // Already subscribed: no mail, but the same response. The mails go out in the background, always to the stored
-    // address of the contact.
+    let crate::abos::SignupOutcome {
+        email: stored,
+        tokens,
+        already,
+    } = st.signup_abos(&input, &abos, immediate, wording).await?;
+    // Subscribed to everything chosen: the answer looks like any other, only the info mail tells (card E81257AE).
+    if kunde.already_subscribed_mail
+        && already.len() == wahl.len()
+        && let [(id, leave), ..] = already.as_slice()
+        && let Some((n, _)) = wahl.iter().find(|(n, _)| n.id == *id)
+    {
+        let mut contact = st.contact_by_email(&stored).await?;
+        let mut tx = st.pool().begin().await?;
+        let due = crate::store::notify_daily(&mut tx, contact.id, "already", input.now).await?;
+        tx.commit().await?;
+        if due {
+            contact.unsubscribe_token = leave.clone().or(contact.unsubscribe_token);
+            send_info_mail(a, kunde, n, None, &contact).await;
+        }
+    }
+    // The mails go out in the background, always to the stored address of the contact.
     if !tokens.is_empty()
         && let Some(ms) = a.standard_mailserver("Confirmation mail", kunde.id).await
     {
@@ -1879,16 +1921,21 @@ const VORMERKEN_GESTOERT: &str =
     "Das Vormerken ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
 
 /// The answer of the built-in check for a form or the website. `Ok(true)`: passed, `Ok(false)`: not switched on.
+#[allow(clippy::too_many_arguments)]
 async fn torwache_check(
     a: &App,
     customer: u64,
     answer: &str,
     ip: &str,
+    from: Submission<'_>,
     disturbed: &str,
     now: DateTime<Utc>,
 ) -> Result<bool, Response> {
     let module = a.protection().await?;
-    match module.check(customer, Way::Forms, answer, ip, now).await {
+    match module
+        .check(customer, Way::Forms, answer, ip, from, now)
+        .await
+    {
         Verdict::Passed => Ok(true),
         Verdict::NotProtected => Ok(false),
         Verdict::Rejected => Err(form_field_error("turnstile", PROTECTION_FAILED)),
@@ -1916,14 +1963,33 @@ async fn website_check(
             .map_err(|e| failure("Read signup protection", e))?;
         if switches.enabled
             && switches.forms
-            && torwache_check(a, customer.id, answer, ip, disturbed, now).await?
+            && torwache_check(
+                a,
+                customer.id,
+                answer,
+                ip,
+                Submission::default(),
+                disturbed,
+                now,
+            )
+            .await?
         {
             return Ok(());
         }
         if z.turnstile_secret.is_empty() {
             count_unprotected(a, customer.id, now).await;
         }
-        return turnstile_tor(a, customer.id, &z, answer, ip, disturbed, now).await;
+        return turnstile_tor(
+            a,
+            customer.id,
+            &z,
+            answer,
+            ip,
+            Submission::default(),
+            disturbed,
+            now,
+        )
+        .await;
     }
     let way = match a.o.store.fuer(customer.id).way_find(form).await {
         Ok(way) if way.public_id == form => way,
@@ -1938,7 +2004,11 @@ async fn website_check(
             Ok(())
         }
         BotProtection::Torwache => {
-            if torwache_check(a, customer.id, answer, ip, disturbed, now).await? {
+            let from = Submission {
+                origin: None,
+                form: Some(&way.public_id),
+            };
+            if torwache_check(a, customer.id, answer, ip, from, disturbed, now).await? {
                 Ok(())
             } else {
                 Err(form_error(StatusCode::SERVICE_UNAVAILABLE, disturbed))
@@ -1951,7 +2021,11 @@ async fn website_check(
                 .as_deref()
                 .and_then(|value| a.o.schluessel.decrypt(value).ok())
                 .unwrap_or_default();
-            turnstile_tor(a, customer.id, &z, answer, ip, disturbed, now).await
+            let from = Submission {
+                origin: None,
+                form: Some(&way.public_id),
+            };
+            turnstile_tor(a, customer.id, &z, answer, ip, from, disturbed, now).await
         }
     }
 }
@@ -1967,6 +2041,7 @@ async fn count_turnstile(
     a: &App,
     customer: u64,
     answer: &crate::website::Turnstile,
+    from: Submission<'_>,
     now: DateTime<Utc>,
 ) {
     let passed = match answer {
@@ -1976,23 +2051,25 @@ async fn count_turnstile(
     };
     // Numbers only: a signup never fails because counting does.
     if let Ok(module) = a.protection().await {
-        module.count_turnstile(customer, passed, now).await;
+        module.count_turnstile(customer, passed, from, now).await;
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn turnstile_tor(
     a: &App,
     customer: u64,
     z: &crate::website::Access,
     antwort: &str,
     ip: &str,
+    from: Submission<'_>,
     gestoert: &str,
     now: DateTime<Utc>,
 ) -> Result<(), Response> {
     let answer = crate::website::turnstile(z, antwort.trim(), ip).await;
     // Without a key there is nothing Turnstile was asked.
     if !z.turnstile_secret.is_empty() {
-        count_turnstile(a, customer, &answer, now).await;
+        count_turnstile(a, customer, &answer, from, now).await;
     }
     match answer {
         crate::website::Turnstile::Passed => Ok(()),
@@ -2179,6 +2256,35 @@ async fn website_preregister(
     }
 }
 
+/// "Sie sind bereits angemeldet" to a confirmed subscriber; `tag`: the display name of a newly added tag. The
+/// caller has checked the daily limit.
+async fn send_info_mail(
+    a: &App,
+    kunde: &Customer,
+    n: &Newsletter,
+    tag: Option<&str>,
+    contact: &crate::store::Contact,
+) {
+    let Some(ms) = a
+        .standard_mailserver("Info mail to a subscriber", kunde.id)
+        .await
+    else {
+        return;
+    };
+    let ms = n.absender(&ms);
+    let mail = crate::signup_mails::already_subscribed(
+        &a.o.store.fuer(kunde.id),
+        kunde,
+        n,
+        &ms.absender_name,
+        tag,
+        contact,
+        &kunde.base_url(&a.o.public_url),
+    )
+    .await;
+    a.outbox.send("Info mail to a subscriber", ms, mail);
+}
+
 /// Stores an entry for a tag and sends the confirmation mail; shared by the PHP library and the opt-in ways.
 async fn store_interest(
     a: &App,
@@ -2219,23 +2325,8 @@ async fn store_interest(
                 .await
                 .ok()
                 .and_then(|l| l.into_iter().next());
-            if let Some(n) = first
-                && let Some(ms) = a
-                    .standard_mailserver("Info mail to a subscriber", kunde.id)
-                    .await
-            {
-                let ms = n.absender(&ms);
-                let mail = crate::signup_mails::already_subscribed(
-                    &st,
-                    kunde,
-                    &n,
-                    &ms.absender_name,
-                    new_tag.then_some(tag.name.as_str()),
-                    &contact,
-                    &kunde.base_url(&a.o.public_url),
-                )
-                .await;
-                a.outbox.send("Info mail to a subscriber", ms, mail);
+            if let Some(n) = first {
+                send_info_mail(a, kunde, &n, new_tag.then_some(tag.name.as_str()), &contact).await;
             }
         }
         crate::tags::Entry::Known { .. } | crate::tags::Entry::Nothing => {}
@@ -2318,7 +2409,7 @@ async fn way_signup_inner(
     if customer.archived_at.is_some() {
         return form_error(StatusCode::SERVICE_UNAVAILABLE, PAUSED);
     }
-    submit_way(a, &customer, way, entry, ip, now).await
+    submit_way(a, &customer, way, entry, ip, origin_of(headers), now).await
 }
 
 /// The form ID is part of the signed body, and a website key can only submit for its own customer.
@@ -2368,7 +2459,7 @@ async fn website_form_signup(
             Err(error) => return failure("Read opt-in form", error),
         }
     };
-    submit_way(&a, &customer, way, request.entry, ip, now).await
+    submit_way(&a, &customer, way, request.entry, ip, None, now).await
 }
 
 fn form_not_found() -> Response {
@@ -2418,6 +2509,7 @@ async fn submit_way(
     way: crate::ways::Way,
     entry: WayBody,
     ip: String,
+    origin: Option<&str>,
     now: DateTime<Utc>,
 ) -> Response {
     if !entry.website.is_empty() {
@@ -2447,6 +2539,11 @@ async fn submit_way(
     {
         return form_error(StatusCode::SERVICE_UNAVAILABLE, VORMERKEN_GESTOERT);
     }
+    let public_id = way.public_id.clone();
+    let from = Submission {
+        origin,
+        form: Some(&public_id),
+    };
     match protection {
         BotProtection::None => count_unprotected(a, customer.id, now).await,
         BotProtection::Torwache => {
@@ -2455,6 +2552,7 @@ async fn submit_way(
                 customer.id,
                 &entry.turnstile,
                 &ip,
+                from,
                 VORMERKEN_GESTOERT,
                 now,
             )
@@ -2480,7 +2578,7 @@ async fn submit_way(
                 turnstile_url: a.o.turnstile_url.clone(),
             };
             let answer = crate::website::turnstile(&access, entry.turnstile.trim(), &ip).await;
-            count_turnstile(a, customer.id, &answer, now).await;
+            count_turnstile(a, customer.id, &answer, from, now).await;
             match answer {
                 crate::website::Turnstile::Passed => {}
                 crate::website::Turnstile::Failed => {

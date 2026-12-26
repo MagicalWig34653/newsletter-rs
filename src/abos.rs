@@ -145,6 +145,17 @@ pub struct Abmeldung {
     pub weitere: Vec<String>,
 }
 
+/// What `Store::signup_abos` did.
+#[derive(Debug)]
+pub struct SignupOutcome {
+    /// The stored address of the contact.
+    pub email: String,
+    /// Per newsletter whose confirmation mail may go out, its token.
+    pub tokens: Vec<(u64, String)>,
+    /// Chosen newsletters the person is subscribed to already (nothing changed), with the unsubscribe token.
+    pub already: Vec<(u64, Option<String>)>,
+}
+
 impl Store {
     /// All newsletters of the customer, the standard one first.
     pub async fn newsletter_liste(&self) -> Result<Vec<Newsletter>, StoreError> {
@@ -193,13 +204,17 @@ impl Store {
         wahl: &[(u64, String)],
         immediate: bool,
         wording: Option<&str>,
-    ) -> Result<(String, Vec<(u64, String)>), StoreError> {
+    ) -> Result<SignupOutcome, StoreError> {
         let now = millis(input.now);
         let exp = millis(input.now + confirm_ttl());
         let mut tx = self.pool().begin().await?;
         // A deleted and blocked address: no entry and no mail, and the answer looks like any other.
         if crate::removal::is_blocked(&mut tx, self.mandant(), &input.email).await? {
-            return Ok((input.email.clone(), vec![]));
+            return Ok(SignupOutcome {
+                email: input.email.clone(),
+                tokens: vec![],
+                already: vec![],
+            });
         }
         // nl-frei: Öffentlicher Weg: signup, not a view of the administration
         let found: Option<(u64, String, String)> = sqlx::query_as(
@@ -233,6 +248,7 @@ impl Store {
             }
         };
         let mut tokens = vec![];
+        let mut already = vec![];
         for (newsletter, consent) in wahl {
             let standard: Option<u8> = sqlx::query_scalar(
                 "SELECT standard FROM newsletters WHERE id = ? AND mandant_id = ?",
@@ -243,14 +259,16 @@ impl Store {
             .await?
             .ok_or(StoreError::NotFound)?;
             // nl-frei: Öffentlicher Weg: signup, not a view of the administration
-            let status: Option<String> = sqlx::query_scalar(
-                "SELECT status FROM abos WHERE contact_id = ? AND newsletter_id = ? FOR UPDATE",
+            let abo: Option<(String, Option<String>)> = sqlx::query_as(
+                "SELECT status, unsubscribe_token FROM abos WHERE contact_id = ? AND newsletter_id = ? FOR UPDATE",
             )
             .bind(id)
             .bind(newsletter)
             .fetch_optional(&mut *tx)
             .await?;
+            let (status, leave) = abo.unzip();
             if status.as_deref() == Some(crate::store::STATUS_SUBSCRIBED) {
+                already.push((*newsletter, leave.flatten()));
                 continue;
             }
             let at_once =
@@ -345,7 +363,11 @@ impl Store {
         }
         person_spiegeln(&mut tx, id).await?;
         tx.commit().await?;
-        Ok((stored, tokens))
+        Ok(SignupOutcome {
+            email: stored,
+            tokens,
+            already,
+        })
     }
 
     /// Read-only first half of adding a recipient by hand. `email` is normalized.
@@ -414,7 +436,11 @@ impl Store {
             ip,
             now,
         };
-        let (stored, mut tokens) = self
+        let SignupOutcome {
+            email: stored,
+            mut tokens,
+            ..
+        } = self
             .signup_abos(
                 &input,
                 &[(newsletter.id, input.consent_version.clone())],
@@ -707,7 +733,9 @@ impl Store {
                 .bind(self.mandant())
                 .fetch_one(self.pool())
                 .await?;
-        let (email, mut tokens) = self
+        let SignupOutcome {
+            email, mut tokens, ..
+        } = self
             .signup_abos(
                 input,
                 &[(standard, input.consent_version.clone())],

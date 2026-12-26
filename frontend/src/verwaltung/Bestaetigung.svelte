@@ -87,11 +87,11 @@
           {#if wege.zweistufig}
             <Codefeld id="bestaetigen-code" titel="Code aus der App" bind:wert={code} wiederherstellung />
           {/if}
-          <Button type="submit" class="h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" disabled={laeuft}>Mit Passwort bestätigen</Button>
+          <Button type="submit" class="h-11 w-full" disabled={laeuft}>Mit Passwort bestätigen</Button>
         </form>
       {/if}
       {#if wege.passkey}
-        <Button variant={wege.passwort ? 'outline' : 'default'} class="h-11 w-full {wege.passwort ? '' : 'bg-brand text-brand-foreground hover:bg-brand/90'}" disabled={laeuft} onclick={bestaetigen}>
+        <Button variant={wege.passwort ? 'outline' : 'default'} class="h-11 w-full" disabled={laeuft} onclick={bestaetigen}>
           <KeyRound size={17} aria-hidden="true" />{laeuft && !wege.passwort ? 'Warte auf den Passkey …' : 'Mit Passkey bestätigen'}
         </Button>
       {/if}

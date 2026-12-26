@@ -14,8 +14,11 @@ export function mailJa(browser, zustand = { zeigen: false }) {
     const ctx = await neu(...args);
     await ctx.route('**/admin/api/**', (route) => {
       const r = route.request();
-      if (zustand.zeigen || r.method() !== 'POST') return route.continue();
-      return route.continue({ headers: { ...r.headers(), 'x-mail-bestaetigt': 'ja' } });
+      const headers = zustand.zeigen || r.method() !== 'POST' ? undefined : { ...r.headers(), 'x-mail-bestaetigt': 'ja' };
+      // A request that another handler or a removed route already answered must not end the whole script.
+      return route.continue({ headers }).catch((e) => {
+        if (!e.message.includes('Route is already handled')) throw e;
+      });
     });
     return ctx;
   };

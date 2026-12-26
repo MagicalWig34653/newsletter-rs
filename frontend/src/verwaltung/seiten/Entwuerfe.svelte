@@ -5,6 +5,7 @@
   import { Checkbox } from '$lib/components/ui/checkbox';
   import { anfrage, app, datum, href } from '../api.svelte';
   import Assign from '../Assign.svelte';
+  import Envelope from '../Envelope.svelte';
   import DeleteDrafts, { deletionMessage, type Deletion } from '../DeleteDrafts.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -24,6 +25,9 @@
   app.meldung = null;
 
   let noticeBox = $state<HTMLElement | null>(null);
+
+  // An installation nobody has named yet is called "Standard"; that is no sender.
+  const sender = $derived(app.sitzung?.mandant.name === 'Standard' ? '' : app.sitzung?.mandant.name);
 
   const selection = new Selection();
   // Only drafts this person may edit have a tick.
@@ -85,7 +89,7 @@
   {#if fehler}
     <Ladefehler text={fehler} erneut={laden} />
   {:else if !liste}
-    <Laden />
+    <Laden form="envelopes" />
   {:else if liste.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       Noch keine Entwürfe. {#if app.darf('versand.bearbeiten')}Mit „Neuer Entwurf“ beginnt der nächste Newsletter.{' '}{/if}Schon verschickte Newsletter stehen unter <a class="font-medium underline underline-offset-4" href={href('/campaigns')}>Versände</a>.
@@ -100,15 +104,15 @@
       </label>
     {/if}
     <div class="page-scroll">
-      <ul class="m-0 flex list-none flex-col gap-2 p-0">
+      <ul class="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
         {#each liste as v (v.id)}
-          <SelectableCard column={editable.length > 0} selectable={!!v.editable} checked={selection.has(v.id)} label={`Entwurf „${v.betreff}“ auswählen`} onchange={(on) => toggle(v.id, on)}>
-            <a class="flex min-w-0 flex-1 flex-col gap-2 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between" class:pl-0={editable.length > 0} href={href(`/drafts/${v.id}`)}>
-              <span class="min-w-0">
-                <span class="block font-medium wrap-break-word sm:truncate">{v.betreff}</span>
-                <span class="block text-xs text-muted-foreground">Angelegt {datum(v.angelegt)}</span>
+          <SelectableCard tile column={editable.length > 0} selectable={!!v.editable} checked={selection.has(v.id)} label={`Entwurf „${v.betreff}“ auswählen`} onchange={(on) => toggle(v.id, on)}>
+            <a class="flex min-w-0 flex-1 flex-col gap-2 rounded-xl" href={href(`/drafts/${v.id}`)}>
+              <Envelope live unposted indent={!!v.editable} subject={v.betreff} {sender} />
+              <span class="flex items-center justify-between gap-2 px-2 pb-1 text-sm text-muted-foreground">
+                <span>Angelegt {datum(v.angelegt)}</span>
+                <span class="inline-flex h-6 shrink-0 items-center rounded-sm border bg-muted px-2 text-xs font-medium whitespace-nowrap">Entwurf</span>
               </span>
-              <span class="inline-flex h-6 w-fit items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap text-muted-foreground">Entwurf</span>
             </a>
           </SelectableCard>
         {/each}

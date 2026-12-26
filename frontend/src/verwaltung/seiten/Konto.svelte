@@ -180,7 +180,7 @@
       <div>
         <dt class="text-muted-foreground">Rollen</dt>
         <dd class="m-0 mt-1 flex flex-wrap gap-1.5">
-          {#each [...s.benutzer.roles, ...s.benutzer.group_roles] as g (g)}<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">{g}</span>{:else}keine{/each}
+          {#each [...s.benutzer.roles, ...s.benutzer.group_roles] as g (g)}<span class="rounded-sm bg-muted px-2.5 py-0.5 text-xs font-medium">{g}</span>{:else}keine{/each}
         </dd>
       </div>
       <div><dt class="text-muted-foreground">Angelegt</dt><dd class="m-0">{datum(s.benutzer.angelegt)}</dd></div>
@@ -227,7 +227,7 @@
         {/each}
       </ul>
     {/if}
-    <Button class="mt-3 h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" disabled={!moeglich} onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Passkey hinzufügen</Button>
+    <Button class="mt-3 h-11 w-full" disabled={!moeglich} onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Passkey hinzufügen</Button>
   </section>
   <KontoAnmeldung passkeys={passkeys?.length ?? 0} bind:stand={anmeldestand} geaendert={geraeteLaden} />
   <section class="rounded-xl border p-5" aria-labelledby="geraete">

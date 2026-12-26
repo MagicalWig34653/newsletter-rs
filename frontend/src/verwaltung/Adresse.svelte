@@ -68,7 +68,7 @@
   {:else if zustand === 'fertig'}
     <h1>Adresse geändert</h1>
     <div class="meldung"><Meldung art="ok">Ihre Anmelde-Adresse ist jetzt {email}.</Meldung></div>
-    <Button class="knopf knopf-marke" onclick={weiter}>Weiter zur Verwaltung</Button>
+    <Button class="knopf" onclick={weiter}>Weiter zur Verwaltung</Button>
   {:else}
     <span class="symbol" aria-hidden="true"><Mail size={22} /></span>
     <h1>Neue Anmelde-Adresse</h1>
@@ -78,6 +78,6 @@
       Ihr Passkey bleibt derselbe.
     </p>
     {#if fehler}<div class="meldung"><Meldung>{fehler}</Meldung></div>{/if}
-    <Button class="knopf knopf-marke" disabled={laeuft} onclick={bestaetigen}>Adresse bestätigen</Button>
+    <Button class="knopf" disabled={laeuft} onclick={bestaetigen}>Adresse bestätigen</Button>
   {/if}
 </AuthRahmen>

@@ -257,7 +257,7 @@
               <legend class="mb-1 text-sm font-medium">Was soll passieren?</legend>
               <div class="flex flex-wrap gap-2">
                 {#each styles as s (s.id)}
-                  <label class="flex min-w-36 flex-1 cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-muted/50">
+                  <label class="flex min-w-36 flex-1 cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm has-[:checked]:border-on has-[:checked]:bg-muted/50">
                     <input type="radio" name="ai-style" class="mt-0.5" value={s.id} bind:group={style} />
                     <span><strong>{s.label}</strong><span class="block text-xs text-muted-foreground">{s.hint}</span></span>
                   </label>

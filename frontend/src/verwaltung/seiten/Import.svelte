@@ -1,6 +1,6 @@
 <script lang="ts">
   import { LoaderCircle } from '@lucide/svelte';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, buttonVariants } from '$lib/components/ui/button';
   import { anfrage, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
   import Meldung from '../Meldung.svelte';
@@ -137,7 +137,7 @@
       <div class="flex flex-col gap-1.5">
         <span id="datei-{a.id}-titel" class="text-sm font-medium">{a.titel}</span>
         <!-- Own button instead of the browser's label („Choose File“): always German. -->
-        <div class="flex min-w-0 items-center gap-3 rounded-lg border border-input p-1 pr-3">
+        <div class="flex min-w-0 items-center gap-3 rounded-full border border-input p-1 pr-3">
           <input
             id="datei-{a.id}"
             type="file"
@@ -149,7 +149,7 @@
           />
           <label
             for="datei-{a.id}"
-            class="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-md bg-muted px-3 text-sm font-medium hover:bg-secondary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
+            class="{buttonVariants({ variant: a.id === 'zip' && !etwas ? 'default' : 'outline' })} shrink-0 cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
             >Datei wählen</label
           >
           <span id="datei-{a.id}-name" class="min-w-0 truncate text-sm {dateien[a.id] ? '' : 'text-muted-foreground'}">{dateien[a.id]?.name ?? 'Keine Datei gewählt'}</span>
@@ -235,7 +235,7 @@
               <tr class="border-b">
                 <th class="py-1.5 text-left font-medium [overflow-wrap:anywhere]">
                   {t.name}
-                  {#if t.created && !t.blocked}<span class="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs font-normal whitespace-nowrap">{bericht.gespeichert ? 'neu angelegt' : 'wird angelegt'}</span>{/if}
+                  {#if t.created && !t.blocked}<span class="ml-1 rounded-sm bg-muted px-2 py-0.5 text-xs font-normal whitespace-nowrap">{bericht.gespeichert ? 'neu angelegt' : 'wird angelegt'}</span>{/if}
                   {#if t.blocked}<span class="block text-xs font-normal text-muted-foreground">{bericht.gespeichert ? 'Wurde' : 'Wird'} {t.blocked}.</span>{/if}
                 </th>
                 <td class="py-1.5 pl-2 text-right align-top">{zahl(t.people)}</td>

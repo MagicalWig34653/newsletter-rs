@@ -61,8 +61,8 @@ jobs:
           npm run build
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --features e2e -- -D warnings
-      # The test binaries open one pool per test, side by side: the default limit of 151 connections is too low.
-      - run: docker exec ${{ job.services.mariadb.id }} mariadb -uroot -ptestpw -e 'SET GLOBAL max_connections = 500'
+      # Every test keeps a pool of up to ten connections; the default of 151 ran out ("Too many connections").
+      - run: mysql -h127.0.0.1 -uroot -ptestpw -e 'SET GLOBAL max_connections = 1000'
       - run: cargo test
       # PHP library (sdk/php); PHP is preinstalled on ubuntu-24.04
       - run: php --version && make php-test

@@ -110,7 +110,7 @@
       role="group"
       aria-label="Bilder ablegen"
       data-testid="drop-area"
-      class="flex flex-col items-center gap-2 rounded-lg border-2 border-dashed p-4 text-center transition-colors {dragging ? 'border-primary bg-primary/5' : 'border-border'}"
+      class="flex flex-col items-center gap-2 rounded-lg border-2 border-dashed p-4 text-center transition-colors {dragging ? 'border-on bg-muted' : 'border-border'}"
       ondragover={(e) => { e.preventDefault(); dragging = true; }}
       ondragleave={() => (dragging = false)}
       ondrop={dropped}

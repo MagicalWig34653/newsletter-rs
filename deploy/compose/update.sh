@@ -74,7 +74,7 @@ if [ -n "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ] && [ "$(kanal)" = stable ]; then
 fi
 run() { if [ "$DRY" = 1 ]; then trocken "$*"; else "$@"; fi; }
 confirm() { [ "$DRY" = 1 ] || ui_yesno Bestätigen "$1" || fail "abgebrochen"; }
-# Key of the mail server passwords: if the line is missing in .env, it is generated once.
+# Key of the secrets in the database: if the line is missing in .env, it is generated once.
 # Never replace it: a new key makes the stored passwords unreadable.
 schluessel_sicherstellen() {
   ! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$ENV_FILE" || return 0

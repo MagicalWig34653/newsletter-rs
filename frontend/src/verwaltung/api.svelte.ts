@@ -91,8 +91,6 @@ class Zustand {
   meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string } | null>(null);
   pfad = $state(location.pathname);
   suche = $state(location.search);
-  /** Name of the opened single view (subject, address) for the path in the top bar. */
-  detail = $state<string | null>(null);
 
   darf(recht: string): boolean {
     if (recht === 'superadmin') return this.sitzung?.superadmin ?? false;
@@ -368,7 +366,6 @@ export const leave: { ask: (() => boolean) | null } = { ask: null };
  */
 function showAddress() {
   if (location.pathname !== app.pfad) {
-    app.detail = null;
     pageReads.abort();
     pageReads = new AbortController();
   }

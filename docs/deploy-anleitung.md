@@ -88,7 +88,7 @@ cd /srv/newsletter
 ```sh
 cp .env.example .env && chmod 600 .env
 openssl rand -hex 24                             # once each for the two database passwords
-openssl rand -base64 32                          # NEWSLETTER_ENCRYPTION_KEY (mail server passwords)
+openssl rand -base64 32                          # NEWSLETTER_ENCRYPTION_KEY (secrets in the database)
 C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 ```
 
@@ -103,7 +103,7 @@ C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 | `MARIADB_DATABASE`, `MARIADB_USER` | | Database and user |
 | `MARIADB_PASSWORD`, `MARIADB_ROOT_PASSWORD` | yes | letters and digits only |
 | `NEWSLETTER_PUBLIC_URL` | yes | public address with `https://`; only requests from this origin are accepted |
-| `NEWSLETTER_ENCRYPTION_KEY` | yes | Key for the mail server passwords in the database; put it next to the backup (without it the passwords have to be entered again) |
+| `NEWSLETTER_ENCRYPTION_KEY` | yes | Key for the secrets in the database; put it next to the backup (without it they have to be entered or generated again, the second sign-in step too) |
 | `NEWSLETTER_MCP_IMPORT_DIR` | | Import folder in the container; empty = import via the assistant is off |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | | Only needed if the administration does not run under `NEWSLETTER_PUBLIC_URL`. Passkeys need `https://` and a name (no IP address) |
 
@@ -341,7 +341,7 @@ On the operating files and the git folder: [Operating files and git folder](#ope
 `.env` values runs there: `SMTP_*`, sender, limits, addresses, texts, colour, website key). From v0.12.0 these values
 are in the database and are maintained in the administration; the program no longer reads lines for them in the `.env`.
 They do no harm; tidy up with `deploy/compose/settings.sh` (menu item “Alte Zeilen aufräumen”) or `--cleanup`,
-`update.sh` offers this once. `deploy/compose/update.sh` creates a missing key for the mail server passwords in `.env`
+`update.sh` offers this once. `deploy/compose/update.sh` creates a missing key for the secrets in the database in `.env`
 itself; by hand (only needed if it is missing):
 
 ```sh
@@ -352,9 +352,9 @@ The key is part of the backup and is never changed.
 
 ## Changing the key
 
-With `NEWSLETTER_ENCRYPTION_KEY` the mail server passwords, website key and Turnstile Secret Keys are stored
-encrypted in the database. Changing works by giving the program both keys once: at startup it re-encrypts everything
-with the new one and reports the number in the log. Back up the database first.
+With `NEWSLETTER_ENCRYPTION_KEY` the mail server passwords, Claude, website and DKIM keys, the
+Turnstile Secret Keys and the secrets of the second sign-in step (authenticator app) are stored encrypted in the database. Changing works by giving the program both keys once: at startup
+it re-encrypts everything with the new one and reports the number in the log. Back up the database first.
 
 ```sh
 deploy/swarm/settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY    # Compose: deploy/compose/settings.sh
@@ -457,8 +457,8 @@ script generates the password for the newsletter user and checks the sign-in wit
 on a sign-in error. `--skip-checks` skips the check. An existing database secret stays
 unchanged. From this come the
 `.env` in the project folder (also `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`) and the secrets
-`newsletter_db_password` (only the password; the connection is without TLS), `newsletter_encryption_key` (key of the
-mail server passwords, newly generated or from `--encryption-key-file`; never delete). The key of the website
+`newsletter_db_password` (only the password; the connection is without TLS), `newsletter_encryption_key` (key for the
+secrets in the database, newly generated or from `--encryption-key-file`; never delete). The key of the website
 connection and Turnstile Secret Keys are not in secrets but in the administration (settings or on the respective
 form). Passwords are never in the `.env`. Afterwards it shows the
 dry run of `update.sh` and rolls out after asking. It never overwrites an existing `.env` or existing

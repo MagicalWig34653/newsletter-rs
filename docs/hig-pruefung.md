@@ -50,6 +50,15 @@ wide, not half as wide; 880 px is the intended, tested maximum width.
 Phone 390 px with much test data: on „Empfänger“ the first card shifts by 32 px when the data arrives, in the
 mail preview it is 20 px (limit of the jump check: 6 px).
 
+## Re-check in the new look (card 68614D67, 24.12.)
+M1–M6, K1, K2, K4, U1 and U2 still hold unchanged (browser test “HIG findings” in `e2e/layout.mjs`). K3 had returned for
+the envelopes under “Entwürfe” and “Versände” (subject cut off after two lines): fixed, the envelope grows with it. The
+points only noted above (editor, menu, text links, jumps while loading) are not part of this card.
+
+Followed up from the acceptance: empty checkboxes were barely visible (1.43 : 1 light, 2.42 : 1 dark), the border now
+follows the template (80 % grey, 1.5 px, at least 3 : 1). The disabled radio button in “Formular bearbeiten” had shrunk
+to 2 px and now keeps its 13 px.
+
 ## Not checked
 Dialogs and wizards (set up form, create person, invitation); the 44 px rule does not apply to them either.
 Reader pages, real devices.

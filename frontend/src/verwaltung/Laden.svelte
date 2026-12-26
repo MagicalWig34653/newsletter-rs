@@ -12,7 +12,7 @@
     karten = 2,
     children,
   }: {
-    form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau';
+    form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau' | 'envelopes';
     text?: string;
     rows?: number;
     zeilen?: number;
@@ -75,6 +75,15 @@
               <Skeleton class="h-6 w-20 shrink-0 rounded-full" />
               <Skeleton class="h-2.5 w-1/2 max-w-48" />
             </div>
+          </div>
+        {/each}
+      </div>
+    {:else if form === 'envelopes'}
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {#each { length: rows ?? zeilen }, i (i)}
+          <div class="flex flex-col gap-2 rounded-xl border p-2">
+            <Skeleton class="aspect-[2.1] w-full sm:aspect-[1.55]" />
+            <div class="px-2 pb-1">{@render zeile('h-6', 'h-3 w-1/2')}</div>
           </div>
         {/each}
       </div>

@@ -4,7 +4,7 @@
 #   scripts/test-deploy-skripte.sh        (needs Bash 4.4+, on macOS /opt/homebrew/bin/bash; make test picks it)
 # Checked: --set valid/invalid, limits, unknown variables, quoting (.env is read with Bash as in update.sh),
 # --check, backup, mode 0600, secrets never in file or output, menu; setup.sh --dry-run changes nothing, a
-# non-interactive run creates .env and the secrets (key of the mail server passwords generated), asks for no mail
+# non-interactive run creates .env and the secrets (key of the secrets in the database generated), asks for no mail
 # server, never overwrites silently; update.sh creates a missing key once.
 # shellcheck disable=SC2016,SC2012,SC1111  # $ and backticks in test data are intended; backups counted with ls
 set -uo pipefail
@@ -1876,7 +1876,7 @@ pruefe "  neues Secret mit eigenem Namen" bash -c '[[ $1 == newsletter_encryptio
 pruefe "  32 Byte Base64" zweiunddreissig "$STUB_DIR/secret.$neu_name"
 pruefe "  der bisherige Schlüssel bleibt für die Neuverschlüsselung eingetragen" wert_ist "$SR/.env" ENCRYPTION_KEY_OLD_SECRET newsletter_encryption_key
 pruefe "  Wert nie in Ausgabe oder .env" bash -c 'k="$(cat "$1")"; ! grep -qF -- "$k" "$2" "$3"' _ "$STUB_DIR/secret.$neu_name" "$WORK/rot.out" "$SR/.env"
-pruefe "  Meldung: Passwörter bleiben lesbar" bash -c 'grep -q "bleiben lesbar" "$1" && ! grep -q "unlesbar" "$1"' _ "$WORK/rot.out"
+pruefe "  Meldung: Geheimnisse bleiben lesbar" bash -c 'grep -q "bleiben lesbar" "$1" && ! grep -q "unlesbar" "$1"' _ "$WORK/rot.out"
 sleep 1
 rot --rotate NEWSLETTER_ENCRYPTION_KEY > /dev/null 2>&1
 pruefe "  zweiter Wechsel vor dem Ausrollen: alter Stand bleibt der alte" wert_ist "$SR/.env" ENCRYPTION_KEY_OLD_SECRET newsletter_encryption_key
@@ -1894,7 +1894,7 @@ I661="$WORK/erzeugt"; projekt "$I661"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret
 pruefe "ohne Schlüsseldatei: Exit 0" gleich "$rc" 0
 ABLAGE="$I661/schluessel-sichern.txt"
 pruefe "  Ablagedatei mit Modus 0600" gleich "$(modus "$ABLAGE" 2>/dev/null)" 600
-pruefe "  darin der Schlüssel der Mailserver-Passwörter" grep -qF -- "NEWSLETTER_ENCRYPTION_KEY=$(cat "$STUB_DIR/secret.newsletter_encryption_key")" "$ABLAGE"
+pruefe "  darin der Schlüssel für die Geheimnisse in der Datenbank" grep -qF -- "NEWSLETTER_ENCRYPTION_KEY=$(cat "$STUB_DIR/secret.newsletter_encryption_key")" "$ABLAGE"
 pruefe "  Wert nie in Ausgabe oder .env" bash -c '! grep -qF -- "$(cat "$1")" "$2" "$3"' _ "$STUB_DIR/secret.newsletter_encryption_key" "$WORK/erzeugt.out" "$I661/.env"
 pruefe "  Ausgabe nennt die Datei und das Löschen" bash -c 'grep -q "schluessel-sichern.txt" "$1" && grep -q "löschen" "$1"' _ "$WORK/erzeugt.out"
 pruefe "  Branch deploy ignoriert die Datei" grep -qx 'schluessel-sichern.txt' "$I661/.gitignore"
