@@ -70,7 +70,7 @@
   const defaultAddress = $derived.by(() => {
     const a = customerAddress;
     if (a?.mode === 'subdomain' && a.host) return `${a.host}, Eigene Domain (DNS)`;
-    if (a?.mode === 'website' && a.website_url) return `${bare(a.website_url)}, Über Ihre Website (SDK)`;
+    if (a?.mode === 'website' && a.website_url) return `${bare(a.website_url)}, Über Ihre Website`;
     return a ? `${bare(a.system_url)}, Adresse des Newsletter-Systems` : '';
   });
 
@@ -330,16 +330,16 @@
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span class="font-medium [overflow-wrap:anywhere]">{way.name}</span>
-              <span class="rounded-full border bg-muted px-2 py-0.5 text-xs font-medium">{way.status === 'test' ? 'Test' : 'Für alle frei'}</span>
+              <span class="rounded-sm border bg-muted px-2 py-0.5 text-xs font-medium">{way.status === 'test' ? 'Test' : 'Für alle frei'}</span>
             </div>
             <span class="mt-1 block text-sm text-muted-foreground">
               {integrationLabel(way.integration)} · {#if way.tag_id}Setzt den Tag <a class="underline underline-offset-2" href={href(`/recipients?tag=${way.tag_id}`)}>„{way.tag_name}“</a>{:else}Meldet zum Newsletter an, ohne Tag{/if}
-              · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.bot_protection === 'torwache' ? ' · Torwache' : way.bot_protection === 'turnstile' ? ' · Cloudflare Turnstile' : ' · ohne Bot-Schutz'}{way.link_page ? ` · Bestätigung: Über Ihre Website (SDK), ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}{way.privacy_link ? '' : ' · ohne Datenschutz-Link'}
+              · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.bot_protection === 'torwache' ? ' · Torwache' : way.bot_protection === 'turnstile' ? ' · Cloudflare Turnstile' : ' · ohne Bot-Schutz'}{way.link_page ? ` · Bestätigung: Über Ihre Website, ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}{way.privacy_link ? '' : ' · ohne Datenschutz-Link'}
             </span>
           </div>
           <div class="flex shrink-0 flex-wrap gap-2">
             {#if way.status === 'test' && canEdit}
-              <Button class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`Einbau und Test für „${way.name}“`} onclick={() => show(way, way.test_email ? 'test' : 'code')}>Einbau und Test</Button>
+              <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`Einbau und Test für „${way.name}“`} onclick={() => show(way, way.test_email ? 'test' : 'code')}>Einbau und Test</Button>
               <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`„${way.name}“ freischalten`} onclick={() => show(way, 'publish')}>Freischalten</Button>
             {:else}
               <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`Code für „${way.name}“ anzeigen`} onclick={() => show(way, 'code')}>Code anzeigen</Button>
@@ -442,7 +442,7 @@
             <select id="form-address" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={addressMode} aria-describedby={fieldErrors.link_address ? 'form-address-hinweis form-address-fehler' : 'form-address-hinweis'}>
               <option value="default">Standard des Newsletters{defaultAddress ? ` (${defaultAddress})` : ''}</option>
               <option value="subdomain">Eigene Domain (DNS)</option>
-              <option value="website">Über Ihre Website (SDK)</option>
+              <option value="website">Über Ihre Website</option>
             </select>
           </Field>
           {#if addressMode === 'subdomain'}
@@ -506,7 +506,7 @@
                   bind:checked={publishNow}
                   aria-labelledby="form-publish-label"
                   aria-describedby="form-publish-hint"
-                  class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
+                  class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-on"
                 >
                   <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
                 </Switch.Root>

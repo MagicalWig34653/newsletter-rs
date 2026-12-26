@@ -60,19 +60,13 @@
 
 <style>
   .rahmen {
-    --marke: var(--akzent, #0054a3);
-    --grund: color-mix(in oklab, var(--akzent, #0054a3) 9%, var(--background));
-    --strich: color-mix(in oklab, var(--akzent, #0054a3) 35%, var(--background));
-    --kreis: color-mix(in oklab, var(--akzent, #0054a3) 15%, var(--background));
+    --marke: var(--area);
+    --grund: var(--tint);
+    --strich: var(--envelope-line);
+    --kreis: color-mix(in oklab, var(--envelope-line) 35%, var(--paper));
     min-height: 100svh;
     display: grid;
     grid-template-columns: minmax(430px, 1fr) minmax(500px, 1fr);
-  }
-  :global(.dark) .rahmen {
-    --marke: color-mix(in oklab, var(--akzent, #0054a3) 70%, white);
-    --grund: color-mix(in oklab, var(--akzent, #0054a3) 22%, var(--background));
-    --strich: color-mix(in oklab, var(--akzent, #0054a3) 70%, white 8%);
-    --kreis: color-mix(in oklab, var(--akzent, #0054a3) 45%, var(--background));
   }
   .bild {
     display: flex;
@@ -88,8 +82,11 @@
   }
   .zeichen {
     display: block;
-    width: 40px;
+    /* A wide own logo keeps its shape; the square tile of the program stays 40 × 40. */
+    width: auto;
     height: 40px;
+    max-width: 160px;
+    object-fit: contain;
     border-radius: 10px;
   }
   .marke strong {
@@ -101,7 +98,7 @@
   }
   .marke small {
     display: block;
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: 2.3px;
     color: var(--muted-foreground);
   }
@@ -111,17 +108,18 @@
     margin: clamp(70px, 12vh, 135px) auto 0;
   }
   .vorzeile {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: 1.8px;
     text-transform: uppercase;
     color: var(--muted-foreground);
   }
   .schlagzeile {
+    font-family: var(--font-heading);
     font-size: clamp(36px, 3.1vw, 49px);
     line-height: 1.15;
-    letter-spacing: -1.9px;
-    font-weight: 600;
+    letter-spacing: -0.5px;
+    font-weight: 700;
     margin: 0;
   }
   .darunter {
@@ -145,27 +143,26 @@
     stroke-width: 4;
   }
   .blatt {
-    fill: var(--background);
+    fill: var(--paper);
     stroke: var(--strich);
     stroke-width: 4;
   }
-  .strich,
-  .punkt {
+  .strich {
     fill: var(--kreis);
+  }
+  .punkt {
+    fill: var(--action);
   }
   .haken,
   .gut {
     fill: none;
-    stroke: var(--marke);
+    stroke: var(--ink);
     stroke-width: 6;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .gut {
-    stroke: var(--ok);
-  }
   .gut-grund {
-    fill: color-mix(in oklab, var(--ok) 14%, var(--background));
+    fill: var(--kreis);
   }
   .zeichnung text {
     fill: var(--foreground);
@@ -238,18 +235,11 @@
     height: auto;
     min-height: 45px;
     padding-block: 8px;
-    border-radius: 7px;
-    font-size: 14px;
-    font-weight: 550;
+    border-radius: 23px;
+    font-size: 15px;
+    font-weight: 600;
     white-space: normal;
     text-wrap: balance;
-  }
-  .inhalt :global(.knopf-marke:not(:disabled)) {
-    background: var(--akzent, #0054a3);
-    color: var(--auf-akzent, #fff);
-  }
-  .inhalt :global(.knopf-marke:not(:disabled):hover) {
-    background: var(--akzent-hover, #004283);
   }
   .inhalt :global(.hinweis) {
     margin: 9px 0 0;

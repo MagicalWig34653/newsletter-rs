@@ -3871,6 +3871,10 @@ async fn assistant_sets_tags_and_groups_with_the_same_rules() {
         .await;
     assert!(!err, "{text}");
     assert_eq!(
+        text,
+        "ok@example.test wurde als falsch zugeordnet vom Newsletter entfernt und bekommt ihn nicht."
+    );
+    assert_eq!(
         e.st.contact_by_email("ok@example.test")
             .await
             .unwrap()

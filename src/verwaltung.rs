@@ -336,6 +336,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(signup_protection).post(signup_protection_save),
         )
         .route(
+            "/admin/api/signup-protection/rejections",
+            get(signup_protection_rejections),
+        )
+        .route(
             "/admin/api/signup-protection/status-line",
             post(status_line_save),
         )
@@ -591,9 +595,13 @@ async fn branding_read(State(a): St) -> Response {
     }
 }
 
-/// The page policy of the administration: the general one, with images also from https addresses.
+/// The page policy of the administration: the general one, with images also from https addresses and own fonts.
 fn admin_csp() -> String {
-    crate::web::CSP.replace("img-src 'self' data:;", "img-src 'self' data: https:;")
+    // The administration serves its own fonts.
+    crate::web::CSP.replace(
+        "img-src 'self' data:;",
+        "img-src 'self' data: https:; font-src 'self';",
+    )
 }
 
 async fn spa(uri: Uri) -> Response {
@@ -2000,15 +2008,38 @@ async fn uebersicht_daten(
     let counts = overview::counts(st, umfang).await?;
     let (unzustellbar, n) = (counts.undeliverable, counts);
     let mut warnungen: Vec<Value> = vec![];
+    // A send that is only planned has not happened: it is not the last one, the card names it apart.
+    let now = millis((a.o.clock)());
     let letzter: Option<LetzterVersand> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT k.id, k.subject, k.status, k.approved_at, k.finished_at, k.scheduled_at FROM campaigns k \
-         WHERE k.mandant_id = ? AND k.approved_at IS NOT NULL AND {} \
+         WHERE k.mandant_id = ? AND k.approved_at IS NOT NULL \
+         AND NOT (k.status = 'approved' AND k.scheduled_at IS NOT NULL AND k.scheduled_at > ?) AND {} \
          ORDER BY k.approved_at DESC, k.id DESC LIMIT 1",
         umfang.campaigns_sql("k")
     )))
     .bind(st.mandant())
+    .bind(now)
     .fetch_optional(st.pool())
     .await?;
+    let planned_next: Option<(u64, String, NaiveDateTime)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT k.id, k.subject, k.scheduled_at FROM campaigns k \
+         WHERE k.mandant_id = ? AND k.status = 'approved' AND k.scheduled_at > ? AND {} \
+         ORDER BY k.scheduled_at, k.id LIMIT 1",
+            umfang.campaigns_sql("k")
+        )))
+        .bind(st.mandant())
+        .bind(now)
+        .fetch_optional(st.pool())
+        .await?;
+    let next_send = planned_next.map(|(id, betreff, scheduled_at)| {
+        let planned = versand::Campaign {
+            status: "approved".into(),
+            scheduled_at: Some(scheduled_at),
+            ..Default::default()
+        };
+        json!({"id": id, "betreff": betreff, "zustand": planned.state_phrase((a.o.clock)())})
+    });
     // Die leere Startseite bietet den ersten Entwurf nur an, solange es keinen gibt.
     let hat_entwurf: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM campaigns k WHERE k.mandant_id = ? AND k.status = 'draft' AND {})",
@@ -2154,6 +2185,7 @@ async fn uebersicht_daten(
         "bereinigt": n.cleaned,
         "unzustellbar": unzustellbar,
         "letzter_versand": letzter,
+        "next_send": next_send,
         "hat_entwurf": hat_entwurf,
         "heute_gesendet": heute,
         "warnungen": warnungen,
@@ -5427,6 +5459,41 @@ async fn signup_protection(State(a): St, h: HeaderMap) -> Response {
     }
 }
 
+#[derive(Deserialize)]
+struct RejectionsQuery {
+    reason: String,
+    /// One way only (`system`, `domain`, `forms`, `turnstile`).
+    way: Option<String>,
+}
+
+/// Where the rejections of one reason happened: website, form and step (card 3D2D4F65).
+async fn signup_protection_rejections(
+    State(a): St,
+    h: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<RejectionsQuery>,
+) -> Response {
+    let s = tor!(a, h, false, Some("einstellungen.lesen"));
+    if !crate::signup_guard::is_reason(&q.reason) {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Diesen Grund gibt es nicht.",
+        );
+    }
+    let module = match crate::signup_guard::Module::of(&a.o.store, &a.o.public_url).await {
+        Ok(m) => m,
+        Err(e) => return store_fehler("read signup protection", e),
+    };
+    match module
+        .rejections(s.mandant, q.way.as_deref(), (a.o.clock)())
+        .await
+    {
+        Ok(mut reasons) => ok(reasons
+            .remove(&q.reason)
+            .unwrap_or_else(|| json!({"total": 0, "sites": []}))),
+        Err(e) => store_fehler("read signup protection", e),
+    }
+}
+
 async fn signup_protection_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("kunde.verwalten"));
     let b: crate::signup_guard::Switches = koerper!(body);
@@ -5488,7 +5555,7 @@ async fn branding_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     bestaetigt!(a, s, "Sie ändern Einstellungen der ganzen Installation.");
     let change: admin_branding::Change = koerper!(body);
     let st = a.o.store.fuer(s.mandant);
-    match admin_branding::save(&st, &change, "web", Some(s.benutzer.id), (a.o.clock)()).await {
+    match admin_branding::save(&st, &st, &change, "web", Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("save the look of the administration", e),
@@ -6081,7 +6148,12 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::{csv_feld, herkunft_text};
+    use super::{admin_csp, csv_feld, herkunft_text};
+
+    #[test]
+    fn admin_csp_allows_the_self_hosted_fonts() {
+        assert!(admin_csp().contains("font-src 'self';"), "{}", admin_csp());
+    }
 
     #[test]
     fn csv_feld_quotiert_wagenruecklauf_und_schuetzt_formeln() {

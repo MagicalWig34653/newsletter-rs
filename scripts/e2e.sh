@@ -179,7 +179,8 @@ settings_browser() {
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETTINGS:-browser_settings}"
   app_start "$ROOT/target/debug/newsletter" "$TMP/settings.log"
   SETTINGS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
-  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$SETTINGS_ADMIN node "$ROOT/e2e/settings.mjs" ||
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$SETTINGS_ADMIN \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_SETTINGS:-browser_settings} node "$ROOT/e2e/settings.mjs" ||
     { tail -40 "$TMP/settings.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_SETTINGS:-}" ]]; then settings_browser; echo "E2E (settings only) green."; exit 0; fi
@@ -432,9 +433,11 @@ if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_
 echo "Browser E2E: every page fits the screen …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_LAYOUT:-browser_layout}"
-APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/layout.log"
+# The release pictures also show "Assistent verbinden".
+APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/layout.log" ${RELEASE_IMAGES:+-- --mcp-http}
 LAYOUT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
-BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$LAYOUT_LINK node "$ROOT/e2e/layout.mjs" ||
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$LAYOUT_LINK DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_LAYOUT:-browser_layout} \
+  node "$ROOT/e2e/layout.mjs" ||
   { tail -40 "$TMP/layout.log"; exit 1; }
 fi
 if [[ -n "${E2E_ONLY_LAYOUT:-}" ]]; then echo "E2E (layout only) green."; exit 0; fi
