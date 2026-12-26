@@ -2017,6 +2017,7 @@ dependencies = [
  "hickory-resolver",
  "hmac",
  "http-body-util",
+ "idna",
  "image",
  "lettre",
  "mail-auth",
