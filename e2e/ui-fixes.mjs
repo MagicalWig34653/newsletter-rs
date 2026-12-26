@@ -98,7 +98,7 @@ async function walkThrough(engine, browser, device, viewport) {
     await settle(p);
   };
 
-  // Drafts: a real preview of the mail on the envelope, also for pasted HTML.
+  // Drafts: a real preview of the mail on the tile, also for pasted HTML.
   await check(`${tag} draft preview`, async () => {
     await open('/drafts');
     const card = p.getByRole('link', { name: /^Einladung zum Herbstfest/ });
@@ -144,7 +144,8 @@ async function walkThrough(engine, browser, device, viewport) {
     if (viewport.width >= 1024) {
       const cards = await p.locator('.page-scroll li').evaluateAll((all) => Math.max(...all.map((li) => li.getBoundingClientRect().bottom)));
       const top = (await bar.boundingBox()).y;
-      assert.ok(top - cards >= 12, `gap to the cards is ${Math.round(top - cards)} px`);
+      // The gap is 12 px by layout; Firefox measures tiles at fractions of a pixel.
+      assert.ok(top - cards >= 11.5, `gap to the cards is ${Math.round(top - cards)} px`);
     }
   });
 

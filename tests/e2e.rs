@@ -41,6 +41,8 @@ mod customer_lifecycle;
 mod draft_delete;
 #[path = "e2e_teile/draft_editor.rs"]
 mod draft_editor;
+#[path = "e2e_teile/draft_list.rs"]
+mod draft_list;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
 #[path = "e2e_teile/former_paths.rs"]

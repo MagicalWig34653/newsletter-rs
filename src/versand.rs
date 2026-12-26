@@ -151,6 +151,17 @@ pub struct Audience {
     pub excluded: Vec<Excluded>,
 }
 
+/// State of one draft as the draft list and the assistant show it.
+#[derive(Debug, Clone)]
+pub struct DraftState {
+    pub recipients: u64,
+    /// A test mail went out for exactly this version.
+    pub tested: bool,
+    pub changed_at: NaiveDateTime,
+    /// Name of the person who changed it last, if that was a person.
+    pub changed_by: Option<String>,
+}
+
 /// People left out of an audience for one reason.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Excluded {
@@ -1214,6 +1225,28 @@ impl Store {
         })
     }
 
+    /// What the draft list shows beside the subject. A draft nobody has changed since that is recorded counts as
+    /// changed when it was created, by nobody known.
+    pub async fn draft_state(&self, c: &Campaign) -> Result<DraftState, StoreError> {
+        // nl-frei: the caller got `c` from `list_campaigns`, so it is within the person's scope
+        let tested: Option<String> =
+            sqlx::query_scalar("SELECT tested_hash FROM campaigns WHERE id = ? AND mandant_id = ?")
+                .bind(c.id)
+                .bind(self.mandant())
+                .fetch_one(self.pool())
+                .await?;
+        let (changed_at, changed_by) = match self.last_edit(c.id).await? {
+            Some(edit) => edit,
+            None => (c.created_at, None),
+        };
+        Ok(DraftState {
+            recipients: self.audience(c).await?.recipients,
+            tested: tested.as_deref() == Some(fingerprint(c).as_str()),
+            changed_at,
+            changed_by,
+        })
+    }
+
     /// The campaign as most readers of a test mail or preview get it. If anyone is reached only as a subscriber, the
     /// tags are just a filter and the footer is the newsletter's; a list of own entries only keeps the tag footer.
     pub async fn footer_view(&self, c: &Campaign) -> Result<Campaign, StoreError> {
@@ -2083,7 +2116,11 @@ pub fn vorschau_mail(
 /// Puts `<base target="_blank">` into the mail HTML of the preview, so that clicks on links do not load in the frame
 /// (the sandbox without pop-ups then blocks them). The rest stays byte for byte the mail as sent.
 pub fn vorschau_html(html: &str) -> String {
-    const BASIS: &str = "<base target=\"_blank\">";
+    with_head(html, "<base target=\"_blank\">")
+}
+
+/// Puts `head` at the start of the document, wherever that is in a pasted mail.
+pub fn with_head(html: &str, head: &str) -> String {
     let klein = html.to_ascii_lowercase();
     let nach = |marke: &str| {
         klein
@@ -2094,7 +2131,7 @@ pub fn vorschau_html(html: &str) -> String {
         .or_else(|| nach("<html"))
         .or_else(|| nach("<!doctype"))
         .unwrap_or(0);
-    format!("{}{BASIS}{}", &html[..stelle], &html[stelle..])
+    format!("{}{head}{}", &html[..stelle], &html[stelle..])
 }
 
 /// Without a mail server nothing goes out (fresh installation, nothing created in the administration yet).
