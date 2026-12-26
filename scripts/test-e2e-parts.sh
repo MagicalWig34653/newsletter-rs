@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The CI runs scripts/e2e.sh in parts (E2E_PART). No test may drop out on the way: all parts together run exactly
-# what the full run does, each test once, and ci.yml starts every part. Runs the real e2e.sh with stand-ins for
+# what the full run does, each test once, and a full run of ci.yml starts every part (PARTS in
+# scripts/test_level.py). Runs the real e2e.sh with stand-ins for
 # cargo, node, docker and the services, so it needs neither Docker nor a build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -44,8 +45,8 @@ fail() { echo "FAIL $*" >&2; exit 1; }
 
 full=$(run "")
 [[ $(grep -c . <<<"$full") -gt 30 ]] || fail "the full run lists too little: $full"
-parts=$(sed -n 's/^ *part: \[\(.*\)\]$/\1/p' "$ROOT/.github/workflows/ci.yml" | tr -d ',')
-[[ -n "$parts" ]] || fail "ci.yml has no 'part: [...]' matrix"
+parts=$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$ROOT/scripts" python3 -c 'import test_level; print(*test_level.PARTS)')
+[[ -n "$parts" ]] || fail "test_level.py names no parts"
 all=""
 for part in $parts; do
   one=$(run "$part")
