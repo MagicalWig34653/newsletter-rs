@@ -146,6 +146,8 @@ async function walkThrough(engine, browser, device, viewport) {
   // „Liste ansehen“ has a way back to the draft.
   await check(`${tag} back from the recipient list`, async () => {
     await open(`/drafts/${draft}`);
+    // Below 1280 px the send column is folded away.
+    if (phone) await p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).click();
     const list = p.getByRole('button', { name: /^(Liste ansehen|Wer nicht dabei ist, ansehen)$/ }).first();
     await list.click();
     const back = p.getByRole('link', { name: 'Zurück zum Entwurf' });
@@ -239,7 +241,7 @@ async function walkThrough(engine, browser, device, viewport) {
 
   // „Newsletter bearbeiten“: the address does not break inside a word.
   await check(`${tag} address in the dialog`, async () => {
-    await open('/newsletters');
+    await open('/newsletter');
     await p.getByRole('button', { name: /bearbeiten$/ }).first().click();
     const dialog = p.getByRole('dialog');
     await dialog.waitFor();
@@ -286,7 +288,7 @@ async function walkThrough(engine, browser, device, viewport) {
 
   // A change that is not applied yet is clearly red.
   await check(`${tag} pending change`, async () => {
-    await open('/signup-mails');
+    await open('/reader-mails');
     const badge = p.getByText('Änderung noch nicht übernommen');
     await badge.waitFor();
     await shot('pending-change');

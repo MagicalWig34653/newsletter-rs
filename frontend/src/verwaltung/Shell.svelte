@@ -136,11 +136,17 @@
 
   /** The strip is narrow: a name that does not fit is replaced by its initials, never cut off ("Ku…"). */
   function wholeOrSign(node: HTMLElement, name: string) {
-    node.textContent = name;
-    if (node.scrollWidth <= node.clientWidth) return;
-    const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    const sign = words.length > 1 ? words.slice(0, 3).map((w) => w[0]).join('') : (words[0] ?? name).slice(0, 2);
-    node.textContent = sign.toLocaleUpperCase('de-DE');
+    const fit = () => {
+      node.textContent = name;
+      if (node.scrollWidth <= node.clientWidth) return;
+      const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+      const sign = words.length > 1 ? words.slice(0, 3).map((w) => w[0]).join('') : (words[0] ?? name).slice(0, 2);
+      node.textContent = sign.toLocaleUpperCase('de-DE');
+    };
+    // The strip is still narrowing when the name appears: measure again whenever its width changes.
+    const watch = new ResizeObserver(fit);
+    watch.observe(node);
+    return { destroy: () => watch.disconnect() };
   }
 
   function taste(e: KeyboardEvent) {
