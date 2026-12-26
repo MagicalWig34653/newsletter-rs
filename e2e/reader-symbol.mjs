@@ -1,5 +1,6 @@
 // Browser E2E: symbol of a newsletter on its reader pages (card F687B460): upload in the settings, readers get it,
-// removing it brings the neutral mark back. Started by scripts/e2e.sh (own instance; sets BASE, ADMIN_LINK). With
+// removing it brings the neutral mark back. Started by scripts/e2e.sh (own instance; sets BASE, ADMIN_LINK); alone with
+// E2E_ONLY_SYMBOL=1. With
 // SYMBOL_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark). Only example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
