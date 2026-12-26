@@ -9,7 +9,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und
   tippen. Die Textfassung zieht mit, Gestaltung und Knöpfe bleiben.
 - Am Handy öffnet „Mails an Leser“ jetzt in Handy-Breite, wie bei Entwürfen: eine eingefügte Mail mit festen Spalten steht
-  ganz da und ist rechts nicht mehr abgeschnitten. Dasselbe gilt am Tablet unter „Text ändern“, auch bei Entwürfen.
+  ganz da und ist rechts nicht mehr abgeschnitten.
 
 ### Domains & Website
 - Neuer Menüpunkt „Domains & Website“: Hier stehen „Adresse in E-Mails“ und „Anmeldung über die eigene Website“.
