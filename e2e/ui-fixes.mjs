@@ -144,7 +144,8 @@ async function walkThrough(engine, browser, device, viewport) {
     if (viewport.width >= 1024) {
       const cards = await p.locator('.page-scroll li').evaluateAll((all) => Math.max(...all.map((li) => li.getBoundingClientRect().bottom)));
       const top = (await bar.boundingBox()).y;
-      assert.ok(top - cards >= 12, `gap to the cards is ${Math.round(top - cards)} px`);
+      // The gap is 12 px by layout; Firefox measures tiles at fractions of a pixel.
+      assert.ok(top - cards >= 11.5, `gap to the cards is ${Math.round(top - cards)} px`);
     }
   });
 
