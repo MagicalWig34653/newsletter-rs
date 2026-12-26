@@ -14,7 +14,7 @@
         // muted colours with a visible outline; so the button stays readable and is still
         // clearly distinct from the active (fully coloured) state.
         default:
-          'bg-primary text-primary-foreground hover:bg-[color-mix(in_srgb,var(--color-primary)_88%,#fff)] disabled:border-muted-foreground/50 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100',
+          'bg-primary text-primary-foreground hover:bg-(--action-hover) disabled:border-muted-foreground/50 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100',
         outline:
           'border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground',
         secondary:
