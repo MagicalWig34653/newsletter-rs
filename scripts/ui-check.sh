@@ -29,7 +29,8 @@ mailpit_start "$PREFIX-mailpit"
 docker exec "$PREFIX-mariadb" mariadb -uroot -p"$DB_ROOT_PW" -e "CREATE DATABASE uicheck" >/dev/null
 
 if [[ -n "${UI_CHECK_IMAGE:-}" ]]; then
-  docker network create "$NET" >/dev/null
+  # A release image refuses mail servers in private networks. 198.18.0.0/15 is reserved for tests and counts as public.
+  docker network create --subnet "198.18.$((RANDOM % 250)).0/24" "$NET" >/dev/null
   docker network connect "$NET" "$PREFIX-mariadb"
   docker network connect "$NET" "$PREFIX-mailpit"
   port=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')

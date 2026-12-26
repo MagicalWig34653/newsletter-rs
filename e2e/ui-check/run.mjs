@@ -127,7 +127,9 @@ async function clickThrough(page, where, path) {
       const at = again.findIndex((c) => c.key === item.key);
       if (at < 0) continue;
       const before = await page.evaluate(snapshot);
-      await page.locator(`[data-ui-check="${at}"]`).first().click({ timeout: 2500 });
+      const target = page.locator(`[data-ui-check="${at}"]`).first();
+      // The skip link only appears with the keyboard, so it is used with the keyboard.
+      if (/^zum inhalt$/i.test(item.label)) { await target.focus(); await page.keyboard.press('Enter'); } else await target.click({ timeout: 2500 });
       counts.clicks++;
       await settle(page);
       const after = await page.evaluate(snapshot);
@@ -316,7 +318,8 @@ for (const browserName of BROWSERS) {
     });
     await context.addInitScript(holdTransitions);
     const page = await context.newPage();
-    page.on('dialog', (d) => d.dismiss().catch(() => {}));
+    // Leaving an unsaved draft asks first; the click-through always leaves.
+    page.on('dialog', (d) => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}));
     page.on('popup', (p) => p.close().catch(() => {}));
     let current = 'start';
     page.on('pageerror', (e) => add({ rule: 'script-error', what: String(e.message).slice(0, 160), text: '' }, { browser: browserName, width, page: current, state: 'load', scheme: SCHEMES[0], image: '' }));
