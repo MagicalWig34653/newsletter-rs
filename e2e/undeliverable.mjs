@@ -54,7 +54,7 @@ await p.getByRole('dialog').waitFor({ state: 'detached' });
 
 // Right after the first mail: the pause between two mails holds, and the page says so.
 await box().getByRole('button', { name: 'Bestätigungs-Mail erneut senden' }).click();
-await p.getByText('mindestens 15 Minuten').waitFor();
+await p.getByRole('alert').getByText('mindestens 15 Minuten').waitFor();
 
 await open(CHANGED_ID);
 await p.getByText('Dieses Postfach gibt es nicht. Die Bestätigungs-Mail kam nicht an').waitFor();
