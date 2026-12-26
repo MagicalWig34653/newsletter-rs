@@ -14,6 +14,10 @@ use std::collections::BTreeSet;
 use std::process::Command;
 
 async fn old_database() -> (String, MySqlPool) {
+    database_at(70).await
+}
+
+async fn database_at(version: i64) -> (String, MySqlPool) {
     let url = testdb::fresh_url().await;
     let pool = MySqlPoolOptions::new()
         .max_connections(2)
@@ -21,9 +25,9 @@ async fn old_database() -> (String, MySqlPool) {
         .await
         .unwrap();
     sqlx::migrate!("./migrations")
-        .run_to(70, &pool)
+        .run_to(version, &pool)
         .await
-        .expect("migrations up to 0070");
+        .expect("old migrations");
     run(&pool, OLD).await;
     (url, pool)
 }
@@ -146,6 +150,60 @@ async fn nobody_gains_or_loses_a_right() {
     assert!(ok, "{log}");
     let again: i64 = sqlx::query_scalar(grants).fetch_one(&pool).await.unwrap();
     assert_eq!(again, n);
+}
+
+/// The database holds two role names as equal that differ only in accents, „ß“/„ss“ or a trailing space. Groups of
+/// different newsletters can be called like that; the update must not stop at the unique key of the role names.
+#[tokio::test]
+async fn group_names_the_database_holds_equal_do_not_stop_the_update() {
+    let (url, pool) = old_database().await;
+    run(
+        &pool,
+        "INSERT INTO user_groups (id, mandant_id, name, description) VALUES
+           (21, 1, 'Außendienst', ''), (22, 2, 'Aussendienst', ''),
+           (23, 1, 'Büro', ''), (24, 2, 'Buro', ''),
+           (25, 1, 'Versand', ''), (26, 2, 'Versand ', '');
+         INSERT INTO user_group_rights (group_id, `right`) VALUES
+           (21, 'kontakte.lesen'), (22, 'versand.lesen'),
+           (23, 'kontakte.lesen'), (24, 'kontakte.lesen'),
+           (25, 'versand.lesen'), (26, 'versand.bearbeiten');
+         INSERT INTO user_group_members (user_id, group_id) VALUES (2, 21), (2, 22), (2, 23), (2, 24), (2, 25), (2, 26);",
+    )
+    .await;
+    let before = rights_before(&pool).await;
+
+    let (ok, log) = migrate(&url);
+
+    assert!(ok, "{log}");
+    assert_eq!(rights_after(&url, &pool).await, before);
+}
+
+/// Up to v0.20.0 a signup through a form with a tag left the person „only preregistered“. Migration 0062 makes the
+/// confirmed ones subscribers, so the preflight must not count them: the operator was told to delete them.
+#[tokio::test]
+async fn confirmed_tag_signups_of_v0_20_do_not_stop_the_update() {
+    let (url, pool) = database_at(56).await;
+    run(
+        &pool,
+        "INSERT INTO tags (id, mandant_id, kennung, name) VALUES (1, 2, 'fest', 'Sommerfest');
+         INSERT INTO contacts (id, mandant_id, email, status, source, signup_at) VALUES
+           (1, 2, 'bestaetigt@example.test', 'ohne', 'website', '2026-12-01');
+         INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) VALUES (1, 1, '2026-12-01', 'formular');
+         INSERT INTO tag_anmeldungen (mandant_id, tag_id, tag_name, contact_id, email, token, einwilligung_version,
+           quelle, signup_at, expires_at, confirmed_at)
+         VALUES (2, 1, 'Sommerfest', 1, 'bestaetigt@example.test', 'token-bestaetigt', 'v1', 'website', '2026-12-01',
+           '2026-12-08', '2026-12-02');",
+    )
+    .await;
+
+    let (ok, log) = migrate(&url);
+
+    assert!(ok, "{log}");
+    let abo: String = sqlx::query_scalar("SELECT status FROM abos WHERE contact_id = 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(abo, "subscribed");
 }
 
 #[tokio::test]

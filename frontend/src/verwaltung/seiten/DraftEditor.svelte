@@ -39,9 +39,6 @@
   let spamBox = $state<HTMLElement>();
   let spamVerdict = $state('');
   const neu = $derived(id === 'new');
-  $effect(() => {
-    if (neu) app.detail = 'Neuer Entwurf';
-  });
 
   type MailServer = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
   type Saved = { at: string; by: string | null } | null;
@@ -186,7 +183,6 @@
     if (v.status !== (resume ? 'paused' : 'draft')) return geheZu(v.status === 'draft' ? `/drafts/${id}` : `/campaigns/${id}`, true);
     const first = !d;
     d = r.daten;
-    app.detail = base.betreff && !fresh ? betreff : v.betreff;
     if (first || fresh) {
       base = content(v);
       betreff = base.betreff;
@@ -510,12 +506,11 @@
           <ColumnCue target={settings} up watch={spamBox} label={spamVerdict ? `Spam-Einschätzung oben: ${spamVerdict}` : 'Spam-Einschätzung oben'} />
           <div class="draft-send-settings flex flex-col gap-4 p-4" bind:this={settings}>
             <h2 id="send-title" class="m-0 text-base">Versand</h2>
-            {#if !neu}
-              <button type="button" class="flex cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left text-sm underline underline-offset-4 xl:hidden" aria-expanded={detailsOpen} onclick={() => (detailsOpen = !detailsOpen)}>
-                Empfänger, Absender und Spam-Einschätzung<ChevronDown size={16} class="shrink-0 {detailsOpen ? 'rotate-180' : ''}" aria-hidden="true" />
-              </button>
-            {/if}
-            <div class="flex flex-col gap-3 {neu || detailsOpen ? '' : 'max-xl:hidden'}">
+            <!-- Below 1280 px the column stands above the mail: folded away, so that writing comes first (card 43D0909A). -->
+            <button type="button" class="flex cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left text-sm underline underline-offset-4 xl:hidden" aria-expanded={detailsOpen} onclick={() => (detailsOpen = !detailsOpen)}>
+              {neu ? 'Empfänger wählen' : 'Empfänger, Absender und Spam-Einschätzung'}<ChevronDown size={16} class="shrink-0 {detailsOpen ? 'rotate-180' : ''}" aria-hidden="true" />
+            </button>
+            <div class="flex flex-col gap-3 {detailsOpen ? '' : 'max-xl:hidden'}">
               {#if d}
                 <!-- First in the column: it is what a person looks at before the release, so it must not sit below the
                      edge of the window (card 6EB41730). A new stored state is assessed anew. -->

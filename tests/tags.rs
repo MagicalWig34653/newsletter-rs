@@ -3871,6 +3871,10 @@ async fn assistant_sets_tags_and_groups_with_the_same_rules() {
         .await;
     assert!(!err, "{text}");
     assert_eq!(
+        text,
+        "ok@example.test wurde als falsch zugeordnet vom Newsletter entfernt und bekommt ihn nicht."
+    );
+    assert_eq!(
         e.st.contact_by_email("ok@example.test")
             .await
             .unwrap()
@@ -4515,6 +4519,138 @@ async fn others_are_still_asked_to_confirm() {
             .status,
         "unsubscribed"
     );
+}
+
+/// A subscriber with a confirmed newsletter signup, and the mails sent to the address so far.
+async fn subscriber_with_mails(e: &Env, email: &str) -> usize {
+    let t = e.anmeldung(email).await;
+    e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
+    mails_to(e, email).await.len()
+}
+
+/// Card E81257AE: whoever subscribes already and enters the signup page or a form without tag again gets the info
+/// mail, once per address in 24 hours. The answer is the same as for a new address.
+#[tokio::test]
+async fn a_subscriber_signing_up_again_without_a_tag_gets_the_info_mail() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    mail_aus_newsletter(&e, &w).await;
+    sqlx::query("UPDATE newsletters SET bestaetigungsmail = 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let (_, form) = new_way(&e, &w, json!({"name": "Footer"})).await;
+    sqlx::query("UPDATE optin_ways SET published = 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let before = subscriber_with_mails(&e, "a@example.test").await;
+
+    // Signup page.
+    let known = e
+        .post(None, "/api/subscribe", anmeldeform("a@example.test"))
+        .await;
+    let unknown = e
+        .post(None, "/api/subscribe", anmeldeform("new@example.test"))
+        .await;
+    assert_eq!(known.status, unknown.status);
+    assert_eq!(known.json(), unknown.json(), "the answer must not tell");
+    let mails = mails_to(&e, "a@example.test").await;
+    assert_eq!(mails.len(), before + 1, "{mails:#?}");
+    let body = &mails.last().unwrap().body;
+    assert!(body.contains("Sie sind bereits angemeldet"), "{body}");
+    assert!(!body.contains("/confirm?token="), "{body}");
+
+    // A form without tag within 24 hours: the throttle holds it back.
+    let entry = |email: &str| json!({"email": email, "consent": true});
+    let (known, _) = way_post(&e, &form, entry("a@example.test")).await;
+    let (unknown, _) = way_post(&e, &form, entry("other@example.test")).await;
+    assert_eq!(known.json(), unknown.json(), "the answer must not tell");
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 1);
+
+    // After 24 hours the form without tag sends it.
+    e.weiter(Duration::hours(25));
+    way_post(&e, &form, entry("a@example.test")).await.0.ok();
+    let mails = mails_to(&e, "a@example.test").await;
+    assert_eq!(mails.len(), before + 2, "{mails:#?}");
+    assert!(
+        mails
+            .last()
+            .unwrap()
+            .body
+            .contains("Sie sind bereits angemeldet"),
+        "{}",
+        mails.last().unwrap().body
+    );
+
+    // The website of the customer passes signups on in the same way.
+    e.weiter(Duration::hours(25));
+    e.signiert("/api/website/anmelden", anmeldeform("a@example.test"))
+        .await
+        .ok();
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 3);
+}
+
+/// Card E81257AE: the mail can be switched off per newsletter, in the administration and by the assistant. It is on
+/// by default, also for newsletters that existed before. Forms with a tag keep their info mail.
+#[tokio::test]
+async fn the_info_mail_for_signups_without_a_tag_can_be_switched_off() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Kurs").await;
+    let settings = e.get(Some(&w), "/admin/api/settings").await.ok();
+    assert_eq!(
+        settings["kunde"]["already_subscribed_mail"],
+        json!(true),
+        "on by default: {settings}"
+    );
+    let before = subscriber_with_mails(&e, "a@example.test").await;
+
+    e.post(
+        Some(&w),
+        "/admin/api/settings",
+        json!({"already_subscribed_mail": false}),
+    )
+    .await
+    .ok();
+    let settings = e.get(Some(&w), "/admin/api/settings").await.ok();
+    assert_eq!(settings["kunde"]["already_subscribed_mail"], json!(false));
+    let known = e
+        .post(None, "/api/subscribe", anmeldeform("a@example.test"))
+        .await;
+    let unknown = e
+        .post(None, "/api/subscribe", anmeldeform("new@example.test"))
+        .await;
+    assert_eq!(known.json(), unknown.json(), "the answer must not tell");
+    assert_eq!(
+        mails_to(&e, "a@example.test").await.len(),
+        before,
+        "switched off"
+    );
+
+    // A form with a tag is not affected, and the switched off signup above has not used up the daily mail.
+    e.vormerken("a@example.test", "kurs").await.ok();
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 1);
+
+    // The assistant reads and switches it.
+    let (failed, read, text) = e
+        .mcp(None, "newsletter_settings", json!({"customer": "Standard"}))
+        .await;
+    assert!(!failed, "{text}");
+    assert_eq!(read["already_subscribed_mail"], json!(false), "{read}");
+    let (failed, _, text) = e
+        .mcp(
+            None,
+            "newsletter_settings_save",
+            json!({"customer": "Standard", "already_subscribed_mail": true}),
+        )
+        .await;
+    assert!(!failed, "{text}");
+    e.weiter(Duration::hours(25));
+    e.post(None, "/api/subscribe", anmeldeform("a@example.test"))
+        .await
+        .ok();
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 2);
 }
 
 #[tokio::test]

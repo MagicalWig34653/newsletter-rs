@@ -48,8 +48,14 @@ pub(super) fn fehler(e: StoreError) -> String {
     }
 }
 
-/// What the assistant says after unsubscribing: who left which newsletter, and what follows from it.
-fn unsubscribed_answer(emails: &[String], name: &str, all: bool, unknown: &[String]) -> String {
+/// What the assistant says after removing the newsletter: who, which newsletter and what follows from it.
+fn newsletter_removed_answer(
+    emails: &[String],
+    name: &str,
+    reason: Reason,
+    all: bool,
+    unknown: &[String],
+) -> String {
     let (was, gets) = if emails.len() == 1 {
         ("wurde", "bekommt")
     } else {
@@ -61,11 +67,17 @@ fn unsubscribed_answer(emails: &[String], name: &str, all: bool, unknown: &[Stri
     } else {
         format!("Newsletter „{name}“")
     };
-    let mut answer = format!(
-        "{} {was} vom {newsletter} abgemeldet und {gets} ihn nicht mehr.",
-        emails.join(", ")
-    );
-    if all {
+    let emails = emails.join(", ");
+    let mut answer = match reason {
+        Reason::Unwanted => {
+            format!("{emails} {was} vom {newsletter} abgemeldet und {gets} ihn nicht mehr.")
+        }
+        Reason::Wrong => format!(
+            "{emails} {was} als falsch zugeordnet vom {newsletter} entfernt und {gets} ihn nicht."
+        ),
+    };
+    // Only an unsubscribe ends the other tags.
+    if all && reason == Reason::Unwanted {
         answer.push_str(" Auch alle anderen Tags sind entfernt.");
     }
     if !unknown.is_empty() {
@@ -242,10 +254,10 @@ impl Server {
             }
             data["removed"] = json!(ids.len());
             data["executed"] = json!(true);
-            if target == Target::Newsletter && reason == Reason::Unwanted {
+            if target == Target::Newsletter {
                 let mut emails = Vec::new();
                 for id in &ids {
-                    // nl-frei: `address_ids` kept only ids in scope of `kontakte.abmelden`
+                    // nl-frei: `address_ids` kept only ids in scope of `kontakte.abmelden` or `kontakte.aendern`
                     let email: String = sqlx::query_scalar(
                         "SELECT email FROM contacts WHERE id = ? AND mandant_id = ?",
                     )
@@ -256,7 +268,7 @@ impl Server {
                     .map_err(|e| e.to_string())?;
                     emails.push(email);
                 }
-                let answer = unsubscribed_answer(&emails, &lines[0], all, &unknown);
+                let answer = newsletter_removed_answer(&emails, &lines[0], reason, all, &unknown);
                 return Ok((answer, data));
             }
             return Ok((lines.join("\n"), data));
@@ -453,7 +465,7 @@ impl Server {
                 };
                 let address = match (&w.link_host, &w.link_page) {
                     (Some(host), _) => format!("Eigene Domain (DNS): {host}"),
-                    (None, Some(page)) => format!("Über Ihre Website (SDK): {page}"),
+                    (None, Some(page)) => format!("Über Ihre Website: {page}"),
                     (None, None) => "Standard des Newsletters".into(),
                 };
                 let effect = match &w.tag_name {
@@ -747,7 +759,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name oder Nummer des Formulars"},
                 "mode": {"type": "string", "enum": ["default", "subdomain", "website"],
-                    "description": "default: Adresse des Newsletters; subdomain: Eigene Domain (DNS), braucht host; website: Über Ihre Website (SDK), braucht url"},
+                    "description": "default: Adresse des Newsletters; subdomain: Eigene Domain (DNS), braucht host; website: Über Ihre Website, braucht url"},
                 "host": {"type": "string", "description": "Eigene Domain, z. B. news.ihre-praxis.de"},
                 "url": {"type": "string", "description": "Seite auf der Website, z. B. https://www.ihre-praxis.de/newsletter.php"}
             }, "required": ["way", "mode"]},

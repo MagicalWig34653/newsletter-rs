@@ -131,7 +131,7 @@
     {/if}
   </div>
   {#if count !== null}
-    <p class="m-0 text-xl font-semibold leading-tight">{people(count)}</p>
+    <p class="figure m-0 text-[30px] text-key">{people(count)}</p>
     <div class="flex flex-wrap items-baseline gap-x-4">
       {#if draftId !== null && canList && count > 0}
         <button type="button" class={linkClass} disabled={listBusy} onclick={() => showList('included')}>Liste ansehen</button>

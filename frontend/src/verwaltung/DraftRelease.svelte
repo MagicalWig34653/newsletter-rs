@@ -65,7 +65,7 @@
   <ol class="m-0 flex list-none flex-wrap items-center justify-between gap-x-2 gap-y-1 p-0 text-xs">
     {#each steps as step, i (step.name)}
       <li class="flex items-center gap-1.5 {step.current ? 'font-semibold' : 'text-muted-foreground'}" aria-current={step.current ? 'step' : undefined}>
-        <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-full border font-semibold {step.done ? 'border-ok/40 text-ok' : step.current ? 'border-primary bg-primary text-primary-foreground' : ''}">
+        <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-full border font-semibold {step.done ? 'border-ok/40 text-ok' : step.current ? 'border-on bg-on text-background' : ''}">
           {#if step.done}<Check size={12} />{:else}{i + 1}{/if}
         </span>
         <span>{#if step.done}<span class="sr-only">Erledigt: </span>{/if}{step.name}</span>

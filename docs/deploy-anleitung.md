@@ -86,7 +86,7 @@ cd /srv/newsletter
 ```sh
 cp .env.example .env && chmod 600 .env
 openssl rand -hex 24                             # je einmal für die beiden Datenbank-Passwörter
-openssl rand -base64 32                          # NEWSLETTER_ENCRYPTION_KEY (Mailserver-Passwörter)
+openssl rand -base64 32                          # NEWSLETTER_ENCRYPTION_KEY (Geheimnisse in der Datenbank)
 C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 ```
 
@@ -101,7 +101,7 @@ C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 | `MARIADB_DATABASE`, `MARIADB_USER` | | Datenbank und Nutzer |
 | `MARIADB_PASSWORD`, `MARIADB_ROOT_PASSWORD` | ja | nur Buchstaben und Ziffern |
 | `NEWSLETTER_PUBLIC_URL` | ja | öffentliche Adresse mit `https://`; nur Anfragen von diesem Ursprung werden angenommen |
-| `NEWSLETTER_ENCRYPTION_KEY` | ja | Schlüssel für die Mailserver-Passwörter in der Datenbank; neben die Sicherung legen (ohne ihn müssen die Passwörter neu eingegeben werden) |
+| `NEWSLETTER_ENCRYPTION_KEY` | ja | Schlüssel für die Geheimnisse in der Datenbank; neben die Sicherung legen (ohne ihn müssen sie neu eingegeben oder erzeugt werden, auch die zweite Anmeldestufe) |
 | `NEWSLETTER_MCP_IMPORT_DIR` | | Import-Ordner im Container; leer = Import über den Assistenten aus |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | | Nur nötig, wenn die Verwaltung nicht unter `NEWSLETTER_PUBLIC_URL` läuft. Passkeys brauchen `https://` und einen Namen (keine IP-Adresse) |
 
@@ -339,7 +339,7 @@ die Übernahme alter `.env`-Werte: `SMTP_*`, Absender, Grenzen, Adressen, Texte,
 stehen diese Werte in der Datenbank und werden in der Verwaltung gepflegt; Zeilen dazu in der `.env` liest das Programm
 nicht mehr. Sie schaden nicht; aufräumen mit `deploy/compose/settings.sh` (Menüpunkt „Alte Zeilen aufräumen“) oder `--cleanup`,
 `update.sh` bietet das einmal an. `deploy/compose/update.sh` legt
-einen fehlenden Schlüssel für die Mailserver-Passwörter selbst in `.env` an; von Hand (nur nötig, wenn er fehlt):
+einen fehlenden Schlüssel für die Geheimnisse in der Datenbank selbst in `.env` an; von Hand (nur nötig, wenn er fehlt):
 
 ```sh
 echo "NEWSLETTER_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
@@ -349,8 +349,8 @@ Der Schlüssel gehört zur Sicherung und wird nie geändert.
 
 ## Schlüssel wechseln
 
-Mit `NEWSLETTER_ENCRYPTION_KEY` liegen die Mailserver-Passwörter, Website-Schlüssel und Turnstile Secret Keys
-verschlüsselt in der Datenbank. Gewechselt wird, indem das Programm einmal beide Schlüssel bekommt: Beim Start
+Mit `NEWSLETTER_ENCRYPTION_KEY` liegen die Mailserver-Passwörter, Claude-, Website- und DKIM-Schlüssel, die
+Turnstile Secret Keys sowie die Geheimnisse der zweiten Anmeldestufe (Authenticator-App) verschlüsselt in der Datenbank. Gewechselt wird, indem das Programm einmal beide Schlüssel bekommt: Beim Start
 verschlüsselt es alles mit dem neuen neu und meldet die Zahl im Log. Vorher die Datenbank sichern.
 
 ```sh
@@ -451,7 +451,7 @@ das Passwort für den Newsletter-Benutzer und prüft die Anmeldung damit. Mit `-
 Anmeldefehler ab. `--skip-checks` überspringt die Prüfung. Ein vorhandenes Datenbank-Secret bleibt
 unverändert. Daraus entstehen die
 `.env` im Projektordner (auch `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`) und die Secrets `newsletter_db_password`
-(nur das Passwort; die Verbindung ist ohne TLS), `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, neu erzeugt oder aus
+(nur das Passwort; die Verbindung ist ohne TLS), `newsletter_encryption_key` (Schlüssel für die Geheimnisse in der Datenbank, neu erzeugt oder aus
 `--encryption-key-file`; nie löschen). Schlüssel der Website-Anbindung und Turnstile Secret Keys stehen nicht in Secrets,
 sondern in der Verwaltung (Einstellungen bzw. am jeweiligen Formular). Passwörter stehen nie in der `.env`. Danach zeigt es den
 Trockenlauf von `update.sh` und rollt nach Rückfrage aus. Eine vorhandene `.env` oder vorhandene Secrets

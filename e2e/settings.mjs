@@ -4,11 +4,17 @@
 // SETTINGS_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark). Only example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, useWideFont, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, ADMIN_LINK, MAILPIT_API, SETTINGS_IMAGES: IMAGES } = process.env;
-assert.ok(BASE && ADMIN_LINK && MAILPIT_API, 'environment incomplete');
+const { BASE, ADMIN_LINK, MAILPIT_API, SETTINGS_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(BASE && ADMIN_LINK && MAILPIT_API && DB_CONTAINER && DB_NAME, 'environment incomplete');
+/** A state no browser can reach here (a checked own domain needs real DNS), written straight into the test database. */
+const sql = (statement) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, '-N', '-B', DB_NAME, '-e', statement])
+    .toString()
+    .trim();
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 const TABLET = { width: 820, height: 1180 };
@@ -59,11 +65,22 @@ async function images(name, check, page = p, shows = null) {
       // Public pages have no theme class to wait for.
       if ((await page.evaluate(() => location.pathname)).startsWith('/admin')) await setScreenshotColorScheme(page, mode);
       else await page.emulateMedia({ colorScheme: mode });
-      await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: true, handy: device === 'phone', caption: `Hier prüfen: ${check}` });
+      await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: true, handy: device === 'phone', caption: `Hier prüfen: ${typeof check === 'function' ? check(device) : check}` });
     }
   }
   await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize(DESKTOP);
+}
+
+/** A wide own logo is shown as it is: wide enough to read, neither squashed nor stretched. */
+async function wideLogo(img, where) {
+  await img.waitFor();
+  const { width, off } = await img.evaluate(async (i) => {
+    await i.decode();
+    const box = i.getBoundingClientRect();
+    return { width: box.width, off: Math.abs(box.width / box.height - i.naturalWidth / i.naturalHeight) };
+  });
+  assert.ok(width >= 100 && off < 0.1, `${where}: the wide logo is ${Math.round(width)}px wide, its shape is off by ${off.toFixed(2)}`);
 }
 
 await passkeyEinrichten(p, ADMIN_LINK);
@@ -287,18 +304,69 @@ await square.setContent('<body style="margin:0;background:#7a2e6b;color:#fff;fon
 const symbol = { name: 'symbol.png', mimeType: 'image/png', buffer: await square.screenshot() };
 await square.context().close();
 assert.equal(await p.getByText('Gilt für alle Newsletter dieser Installation').count(), 1);
-await p.getByLabel('Datei für das Logo auswählen').setInputFiles(symbol);
-await p.getByLabel('Datei für das Symbol auswählen').setInputFiles(symbol);
+// Logo and symbol come from „Medien“ through the same dialog as everywhere: one picked, one uploaded there.
+await images('admin-empty', 'Noch ohne eigenes Logo und Symbol: je Feld der Knopf „Bild wählen“.');
+await button('Bild wählen', group('Logo')).click();
+await picker().getByRole('button', { name: /logo-hell/ }).waitFor();
+await images('admin-picker', 'Der Dialog „Bild wählen“ zeigt die Bilder aus „Medien“ und lädt neue hoch.', p, picker());
+await picker().getByRole('button', { name: /logo-hell/ }).click();
+await picker().waitFor({ state: 'detached' });
+await unsaved().waitFor();
+// An image that does not suit is refused at its field, and nothing is saved.
+await button('Bild wählen', group('Symbol (Tab und App auf dem Handy)')).click();
+await picker().getByRole('button', { name: /logo-hell/ }).click();
+await picker().waitFor({ state: 'detached' });
+await button('Speichern').click();
+const refused = p.getByText(/Symbol: bitte ein quadratisches Bild/);
+await refused.waitFor();
+await images('admin-refused', 'Ein nicht quadratisches Bild wird als Symbol abgelehnt, mit Hinweis beim Feld.', p, refused);
+assert.equal((await get('branding')).has_logo, false, 'saved in spite of the refusal');
+await button('Ändern', group('Symbol (Tab und App auf dem Handy)')).click();
+await picker().getByRole('button', { name: 'Hochladen' }).click();
+await p.getByLabel('Bilder auswählen').setInputFiles(symbol);
+await p.getByText(/Hochgeladen:/).waitFor();
+await images('admin-upload', 'Hochladen geht direkt im Dialog; das Bild liegt danach unter „Medien“.', p, p.getByText(/Hochgeladen:/));
+await button('Fertig').click();
+await picker().getByRole('button', { name: /symbol/ }).click();
+await picker().waitFor({ state: 'detached' });
+assert.equal((await get('branding')).has_symbol, false, 'saved before „Speichern“');
 await button('Speichern').click();
 await saved().waitFor();
 await p.waitForFunction(() => document.title.includes('Praxis-Post'));
 await p.locator('aside img[src^="/admin/branding/logo"]').first().waitFor();
 await p.locator('aside').getByText('Praxis-Post').first().waitFor();
-await images('admin-look', 'Name, Logo, Symbol und Farbe der Verwaltung, mit der Vorschau ihrer Anmeldung.');
+// The chosen color reaches the main action of the lab glass look; without one it stays orange.
+const actionColor = () => button('Speichern').evaluate((e) => getComputedStyle(e).backgroundColor);
+await p.waitForTimeout(400);
+assert.equal(await actionColor(), 'rgb(122, 46, 107)', 'the own color of the administration does not reach the buttons');
+// The administration has its own copy: deleting both images in „Medien“ leaves logo and symbol.
+for (const m of (await get('media')).media.filter((m) => /^(logo-hell|symbol)\./.test(m.filename))) await post(`media/${m.id}/delete`, { confirm: true });
+for (const picture of ['logo', 'symbol']) assert.equal((await p.request.get(`${BASE}/admin/branding/${picture}`)).status(), 200, `${picture} gone with the medium`);
+const menuLogo = () => p.locator('aside img[data-testid="app-tile"]');
+await wideLogo(menuLogo(), 'menu');
+await wideLogo(p.getByTestId('login-preview').locator('img'), 'preview of the sign-in');
+await images('admin-look', 'Name, Logo, Symbol und Farbe der Verwaltung: Logo im Menü und in der Vorschau der Anmeldung.');
+await p.setViewportSize(PHONE);
+await p.getByRole('button', { name: 'Menü: Navigation öffnen' }).click();
+await wideLogo(menuLogo(), 'menu on the phone');
+await p.waitForTimeout(400);
+if (IMAGES) {
+  for (const mode of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, mode);
+    await foto(p, `${IMAGES}/admin-menu-phone-${mode}.png`, { handy: true, caption: 'Hier prüfen: Das breite Logo im Menü am Handy.' });
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+}
+await button('Schließen').click();
+await p.setViewportSize(DESKTOP);
 const visitor = await newPage();
 await visitor.goto(`${BASE}/admin`);
 await visitor.getByText('Praxis-Post').first().waitFor();
-await images('admin-login', 'Die Anmeldung der Verwaltung trägt den eigenen Namen und die eigene Farbe.', visitor);
+for (const viewport of [DESKTOP, PHONE]) {
+  await visitor.setViewportSize(viewport);
+  await wideLogo(visitor.locator('img.zeichen:visible'), `sign-in page at ${viewport.width}px`);
+}
+await images('admin-login', 'Die Anmeldung der Verwaltung zeigt das eigene Logo unverzerrt, mit Name und Farbe.', visitor);
 await visitor.context().close();
 // Removing asks first and takes effect with "Speichern"; the typed name stays.
 await p.getByLabel('Name der Verwaltung').fill('Praxis-Post 2');
@@ -323,6 +391,8 @@ assert.equal((await get('branding')).name, 'Praxis-Post 2', 'reset without the c
 await button('Zurücksetzen', confirmation()).click();
 await saved().waitFor();
 await p.waitForFunction(() => !document.title.includes('Praxis-Post'));
+await p.waitForTimeout(400);
+assert.equal(await actionColor(), 'rgb(244, 130, 47)', 'after the reset the orange of the look is back');
 
 // ---------------------------------------------------------------- Phone: list of categories, one subpage each
 await p.setViewportSize(PHONE);
@@ -344,6 +414,34 @@ for (const name of ['signup', 'assign']) {
   await p.locator('section').first().waitFor();
   await images(name, name === 'signup' ? 'Anmeldeseite, Bestätigung und Website in einer Kategorie.' : 'Zuweisen an einen anderen Newsletter.');
 }
+// ---------------------------------------------------------------- Mail "bereits angemeldet" (card E81257AE)
+const knownSwitch = () => p.getByRole('switch', { name: 'Mail „Sie sind bereits angemeldet“' });
+/** Frames the switch and its help text, so the picture shows at once what is new. */
+const markSwitch = () => knownSwitch().evaluate((el) => {
+  const block = el.closest('div.flex-col');
+  block.style.outline = '3px solid #e8590c';
+  block.style.outlineOffset = '8px';
+  block.style.borderRadius = '4px';
+});
+await p.goto(`${BASE}/admin/settings/signup`);
+await h1('Einstellungen');
+await knownSwitch().waitFor();
+assert.equal(await knownSwitch().getAttribute('aria-checked'), 'true', 'on by default');
+await p.getByRole('link', { name: 'Text der Mail „Sie sind bereits angemeldet“ bearbeiten' }).waitFor();
+await markSwitch();
+await images('known-mail-on', 'Neu und markiert: der Schalter für die Mail „Sie sind bereits angemeldet“, hier an (Vorgabe).', p, knownSwitch());
+await knownSwitch().click();
+await button('Speichern').click();
+await saved().waitFor();
+await p.reload();
+await knownSwitch().waitFor();
+assert.equal(await knownSwitch().getAttribute('aria-checked'), 'false', 'stays off after reload');
+await markSwitch();
+await images('known-mail-off', 'Derselbe Schalter ausgeschaltet: Der Hilfetext sagt, wer dann noch die Mail bekommt.', p, knownSwitch());
+await knownSwitch().click();
+await button('Speichern').click();
+await saved().waitFor();
+
 // ---------------------------------------------------------------- Domains & Website (card 5F17216F)
 const menuEntry = () => p.getByRole('link', { name: 'Domains & Website', exact: true });
 const addressCard = () => p.getByRole('region', { name: 'Adresse in E-Mails' });
@@ -368,11 +466,40 @@ await h1('Domains & Website');
 await way(/^Adresse des Newsletter-Systems/).waitFor();
 assert.equal(await menuEntry().getAttribute('aria-current'), 'page', 'menu entry not marked');
 await websiteCard().getByText('Noch kein Schlüssel eingerichtet.').waitFor();
-await images('domains', 'Ein Menüpunkt „Domains & Website“: oben die Adresse in E-Mails, darunter die Anbindung der Website.');
+// The marked entry is on the screen after loading, also where the menu is longer than the window.
+const entryInView = (when) =>
+  p.waitForFunction(() => {
+    const entry = document.querySelector('#leiste nav [aria-current="page"]');
+    if (!entry) return false;
+    const e = entry.getBoundingClientRect();
+    const n = entry.closest('nav').getBoundingClientRect();
+    return e.height > 0 && e.top >= n.top - 1 && e.bottom <= n.bottom + 1;
+  }, null, { timeout: 5000 }).catch(() => assert.fail(`marked menu entry not on the screen ${when}`));
+await p.reload();
+await way(/^Adresse des Newsletter-Systems/).waitFor();
+await entryInView('at 1280x800');
+await images('domains', (device) => `${device === 'desktop' ? 'Links ist „Domains & Website“ markiert. ' : ''}Oben die Adresse in E-Mails, darunter die Anbindung der Website.`);
+// Tablet and phone: the entry in the opened menu.
+for (const [device, viewport] of [['tablet', TABLET], ['phone', PHONE]]) {
+  await p.setViewportSize(viewport);
+  await button('Menü: Navigation öffnen').click();
+  await entryInView(`in the opened menu on the ${device}`);
+  await p.waitForTimeout(400);
+  if (IMAGES) {
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      await foto(p, `${IMAGES}/domains-menu-${device}-${mode}.png`, { handy: device === 'phone', caption: 'Hier prüfen: Im geöffneten Menü steht „Domains & Website“ und ist markiert.' });
+    }
+    await p.emulateMedia({ colorScheme: 'light' });
+  }
+  await p.keyboard.press('Escape');
+}
+await p.setViewportSize(DESKTOP);
 await way(/^Eigene Domain \(DNS\)/).check();
 await addressCard().getByLabel('Eigene Domain', { exact: true }).fill('192.0.2.1');
 await addressCard().getByRole('button', { name: 'Prüfen und speichern' }).click();
 await addressCard().locator('#link-host-fehler').waitFor();
+assert.equal(await addressCard().getByRole('listitem').getByText('192.0.2.1').count(), 0, 'the steps use the refused entry as a domain name');
 await images('domains-error', 'Eine nicht passende Domain: Die Meldung steht am Feld, nichts wird gespeichert.', p, addressCard().locator('#link-host-fehler'));
 await way(/^Über Ihre Website/).check();
 await Promise.all([p.waitForEvent('download'), button('Schlüsseldatei erzeugen').click()]);
@@ -381,6 +508,24 @@ await images('domains-website-way', 'Weg „Über Ihre Website“ mit erzeugtem 
 await websiteCard().getByRole('button', { name: 'Anbindung entfernen' }).click();
 await p.getByTestId('confirm').getByRole('button', { name: 'Anbindung entfernen' }).click();
 await websiteCard().getByText('Noch kein Schlüssel eingerichtet.').waitFor();
+// An own domain in use and an earlier one, which can be removed.
+const newsletter = sql('SELECT id FROM mandanten ORDER BY id LIMIT 1');
+const current = 'news.beispielpraxis.example.test';
+const earlier = 'post.beispielpraxis.example.test';
+sql(`INSERT INTO customer_hosts (host, mandant_id, created_at) VALUES ('${current}', ${newsletter}, NOW()), ('${earlier}', ${newsletter}, NOW())`);
+sql(`UPDATE mandanten SET link_mode = 'subdomain', link_url = 'https://${current}', link_checked_at = NOW() WHERE id = ${newsletter}`);
+await p.reload();
+await addressCard().getByText(`https://${current}`, { exact: true }).waitFor();
+assert.ok(await way(/^Eigene Domain \(DNS\)/).isChecked(), 'own domain not selected');
+const earlierList = addressCard().getByRole('listitem').filter({ hasText: earlier });
+await earlierList.getByRole('button', { name: 'Entfernen' }).waitFor();
+await images('domains-own-domain', 'Eigene Domain ist in Gebrauch („Gilt gerade“), darunter die frühere Adresse mit „Entfernen“.', p, earlierList);
+await earlierList.getByRole('button', { name: 'Entfernen' }).click();
+await addressCard().getByText(`${earlier} ist entfernt.`).waitFor();
+// The message is there before the list is read again, so wait for the entry to leave.
+await earlierList.waitFor({ state: 'detached' });
+sql(`UPDATE mandanten SET link_mode = 'system', link_url = NULL, link_checked_at = NULL WHERE id = ${newsletter}`);
+sql(`DELETE FROM customer_hosts WHERE mandant_id = ${newsletter}`);
 // The search of the settings still finds both, on the page with the link.
 await p.goto(`${BASE}/admin/settings`);
 await p.getByLabel('Einstellung suchen').fill('Adresse in E-Mails');
@@ -401,9 +546,11 @@ await images('domains-loading', '„Domains & Website“ während des Ladens: nu
 open();
 await way(/^Adresse des Newsletter-Systems/).waitFor();
 await p.unroute(linkApi);
-await p.route(linkApi, (route) => route.fulfill({ status: 409, json: { fehler: 'Domains und Website ließen sich nicht laden.' } }));
+// The server's trouble code: the sentence in the picture is the app's own.
+await p.route(linkApi, (route) => route.fulfill({ status: 409, json: { fehler: 'stoerung' } }));
 await p.reload();
 await button('Erneut versuchen').waitFor();
+await p.getByText('Das konnte nicht geladen werden.').waitFor();
 await images('domains-failure', 'Lässt sich die Seite nicht laden, steht das da, mit „Erneut versuchen“.');
 await p.unroute(linkApi);
 
