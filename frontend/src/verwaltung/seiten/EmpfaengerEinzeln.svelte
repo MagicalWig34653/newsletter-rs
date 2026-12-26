@@ -225,7 +225,7 @@
     <div class="min-w-0">
       <!-- A long address breaks before the @, not in the middle of the domain. -->
       <h1 class="wrap-anywhere">{k.email.slice(0, k.email.lastIndexOf('@'))}<wbr />{k.email.slice(k.email.lastIndexOf('@'))}</h1>
-      <div class="flex items-center gap-2"><Status status={k.status} unzustellbar={k.unzustellbar} /></div>
+      <div class="flex items-center gap-2" data-testid="status-head"><Status status={k.status} unzustellbar={k.unzustellbar} withWord /></div>
     </div>
     <div class="flex flex-wrap gap-2">
       <!-- „ohne“: no subscription, so nothing to unsubscribe; the person changes the address by signing up again. -->
@@ -344,7 +344,7 @@
         <ul class="m-0 flex list-none flex-col gap-4 p-0 text-sm" data-testid="subscriptions">
           {#each subscriptions as x (x.newsletter)}
             <li class="[overflow-wrap:anywhere]">
-              <p class="m-0 flex flex-wrap items-center gap-2"><strong>{x.newsletter}</strong> <Status status={x.status} /></p>
+              <p class="m-0 flex flex-wrap items-center gap-2"><strong>{x.newsletter}</strong> <Status status={x.status} withWord /></p>
               <p class="m-0 mt-1 text-muted-foreground">Eingetragen {zeit(x.signed_up_at)}{x.confirmed_at ? ` · bestätigt ${zeit(x.confirmed_at)}` : ''}{x.unsubscribed_at ? ` · abgemeldet ${zeit(x.unsubscribed_at)}` : ''}</p>
               {#if x.consent_wording}<p class="m-0 text-muted-foreground">Zugestimmt zu: „{x.consent_wording}“</p>{/if}
             </li>

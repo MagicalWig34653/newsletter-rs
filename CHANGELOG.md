@@ -5,6 +5,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Adressen: Status als farbiges Symbol
+- In der Liste steht statt des Worts ein Symbol in Statusfarbe. Das Wort erscheint beim Überfahren, Antippen und mit
+  der Tastatur. Dieselben Symbole stehen im Status-Filter und auf der Seite einer Adresse vor dem Wort.
+
 ### Verwaltung: Fehler aus 1.0.0 behoben
 - Beim Seitenwechsel liegen alte und neue Seite nicht mehr übereinander, und nichts wird mehr verzerrt. In den
   Einstellungen wechselt nur noch die rechte Spalte.

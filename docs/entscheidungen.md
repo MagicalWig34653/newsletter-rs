@@ -4238,3 +4238,15 @@ visible scrollbar.
   waiting full run and the tested state is lost.
 - **Pull requests of the project page** are tested by the job `site` in `ci.yml`, no longer by `pages.yml`.
 - Replaces “There are no schedules” (card 5974F6C5): `nightly.yml` is the only one.
+
+## 2026-12-26 – Recipient status as a coloured symbol (card 30C890BF)
+
+- **Decision (Lino 26.12., draft approved without changes):** the address list shows only a symbol per status
+  (Lucide): subscribed `circle-check` green, unconfirmed `clock` yellow (darker in the light view, replaces the
+  yellow dot), undeliverable `mail-x` red, unsubscribed `circle-minus`, cleaned `ban`, no newsletter `tag` grey.
+  The word shows beside it on hover, tap and keyboard focus and is read as „Status: …“; the status filter and the
+  page of one address show symbol and word. MCP and download keep words. **Reason:** Lino wants an icon with status
+  colours instead of the word; the filter is where the symbols are learned.
+- **Target 44×36 px**, also on touch screens (`.status-mark` is exempt from the 44 px minimum height): the row keeps
+  its height. Colours only as `--status-*` in `tokens.css`.
+- **Phone card:** the link lies over the whole card instead of wrapping it, so the symbol is its own button.
