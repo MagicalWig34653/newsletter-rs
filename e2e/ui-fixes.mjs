@@ -127,6 +127,7 @@ async function walkThrough(engine, browser, device, viewport) {
     await open(`/drafts/${draft}`);
     const toolbar = p.getByRole('toolbar', { name: 'Mail bearbeiten' });
     await toolbar.waitFor();
+    await toolbar.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await settle(p);
     await shot('editor-toolbar');
     const s = await surfaces(toolbar);
@@ -242,7 +243,7 @@ async function walkThrough(engine, browser, device, viewport) {
   // „Newsletter bearbeiten“: the address does not break inside a word.
   await check(`${tag} address in the dialog`, async () => {
     await open('/newsletter');
-    await p.getByRole('button', { name: /bearbeiten$/ }).first().click();
+    await p.getByRole('button', { name: 'Beispielpraxis bearbeiten' }).click();
     const dialog = p.getByRole('dialog');
     await dialog.waitFor();
     await settle(p);
