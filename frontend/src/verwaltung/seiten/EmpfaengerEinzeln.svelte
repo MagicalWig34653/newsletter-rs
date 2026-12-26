@@ -165,7 +165,7 @@
   async function adresse(email: string, unblock = false) {
     laeuft = true;
     ok = wechselFehler = aktionsfehler = null;
-    const r = await anfrage<{ ergebnis: string; reason?: string; email?: string; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', `recipients/${encodeURIComponent(id)}/address`, unblock ? { email, unblock: true } : { email });
+    const r = await anfrage<{ ergebnis: string; email?: string; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', `recipients/${encodeURIComponent(id)}/address`, unblock ? { email, unblock: true } : { email });
     laeuft = false;
     if (r.abgebrochen) return;
     blockedAddress = null;
@@ -179,11 +179,7 @@
       // Reload first, so message and note never contradict each other side by side.
       await laden();
       // Refused at once: the page says why, right below.
-      if (r.daten.ergebnis === 'unzustellbar') {
-        if (k?.neue_adresse === null) return;
-        ok = `Neue Adresse gespeichert, aber sie ist unzustellbar: ${r.daten.reason}.`;
-        return;
-      }
+      if (r.daten.ergebnis === 'unzustellbar') return;
       if (r.daten.ergebnis === 'versand_fehlgeschlagen') {
         // A never confirmed address is already replaced; only adding it again sends a new mail then.
         aktionsfehler = `${ersetzt ? 'Adresse geändert' : 'Neue Adresse gespeichert'}, aber die Bestätigungs-Mail an ${r.daten.email} ließ sich nicht verschicken. Bitte den Mailserver prüfen und ${ersetzt ? 'die Adresse unter „Empfänger hinzufügen“ noch einmal eintragen, frühestens 15 Minuten nach dem letzten Versuch: Vorher geht unter Umständen keine Mail raus' : '„Adresse ändern“ noch einmal wählen'}.`;

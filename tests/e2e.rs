@@ -6659,7 +6659,9 @@ async fn recipient_history_says_when_the_confirmation_mail_could_not_be_sent() {
     let (status, j) = app.v_post(&w, "recipients", json!({"email": added})).await;
     assert_eq!(status, 200, "{j}");
     assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
-    assert_eq!(j["grund"], "versand_fehlgeschlagen", "{j}");
+    // Refused for this very address: the answer says why (card 82918C5C).
+    assert_eq!(j["grund"], "unzustellbar", "{j}");
+    assert_eq!(j["reason"], "Dieses Postfach gibt es nicht", "{j}");
     check(staff_history(&app, &w, &added).await, "hinzugefügt");
 
     // Trying again within the lock time: no mail ever went out, so neither history nor answer may suppose one.
@@ -6688,7 +6690,7 @@ async fn recipient_history_says_when_the_confirmation_mail_could_not_be_sent() {
         )
         .await;
     assert_eq!(status, 200, "{j}");
-    assert_eq!(j["ergebnis"], "versand_fehlgeschlagen", "{j}");
+    assert_eq!(j["ergebnis"], "unzustellbar", "{j}");
     check(
         staff_history(&app, &w, &old).await,
         "neue Adresse eingetragen",
