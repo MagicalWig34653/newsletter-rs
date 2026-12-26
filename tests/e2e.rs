@@ -18,6 +18,8 @@ use turnstile::turnstile_attrappe;
 mod aborted_requests;
 #[path = "e2e_teile/access.rs"]
 mod access;
+#[path = "e2e_teile/address_domain.rs"]
+mod address_domain;
 #[path = "e2e_teile/ai_assist.rs"]
 mod ai_assist;
 #[path = "e2e_teile/anmeldung.rs"]
