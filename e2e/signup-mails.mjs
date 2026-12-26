@@ -14,6 +14,7 @@ const { BASE, MAILPIT_API: API, ADMIN_LINK, SIGNUP_MAIL_IMAGES: IMAGES } = proce
 assert.ok(BASE && API && ADMIN_LINK, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
+const TABLET = { width: 820, height: 1180 };
 const run = Date.now().toString(36);
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
@@ -61,7 +62,10 @@ const HINTS = {
   'welcome-off': 'Hier prüfen: Willkommens-Mail ausgeschaltet; der Hinweis sagt, was das für neue Leser heißt.',
   'page-confirmed-editor': 'Hier prüfen: „Anmeldung bestätigt“ von oben: Titel der Seite auf der Fläche, eine Leiste mit einem Umschalter Handy/Rechner, darunter die Vorschau so hoch wie die Seite.',
   'system-text': 'Hier prüfen: Unter „Textfassung“ steht, dass der Abmeldelink darin stehen muss; kein „wird automatisch angehängt“.',
-  'text-edit-html': 'Hier prüfen: „Mails an Leser“, eine eingefügte Mail. Unter „Text ändern“ wurde „jeden Monat“ direkt in die Mail getippt; darunter steht die Änderung zum Zurücknehmen.',
+  'text-edit-html': 'Hier prüfen: „jeden Monat“ wurde direkt in die eingefügte Mail getippt; darunter steht die Änderung mit „Zurücknehmen“.',
+  'text-edit-loading': 'Hier prüfen: Solange „Text ändern“ die Mail öffnet, steht ein Platzhalter da.',
+  'text-edit-open-error': 'Hier prüfen: Lässt sich „Text ändern“ nicht öffnen, steht das da, mit „Erneut versuchen“.',
+  'text-edit-link-refused': 'Hier prüfen: Eine falsche Link-Adresse wird abgelehnt; die Meldung am Feld sagt, wie sie aussehen muss.',
   'text-edit-mail': 'Hier prüfen: Die Test-Mail zeigt den getippten Text („jeden Monat“), Gestaltung und Knopf sind unverändert.',
   'page-editor': 'Hier prüfen: Eine Seite im selben Editor, ohne HTML; darunter die Seite so, wie Leser sie im Browser sehen.',
   'page-published': 'Hier prüfen: Seite übernommen; Leser sehen ab jetzt diesen Stand.',
@@ -78,9 +82,9 @@ const browser = await chromium.launch();
 mailJa(browser);
 const { mail, bekannte: knownMessages } = postfach(API);
 const errors = [];
-async function newPage() {
+async function newPage(viewport = DESKTOP) {
   // The mail preview allows pictures over https only; this run serves plain http, so images are shot without that rule.
-  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP, bypassCSP: Boolean(IMAGES) });
+  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport, bypassCSP: Boolean(IMAGES) });
   const p = await ctx.newPage();
   // 4xx/500 are produced on purpose in the error cases.
   // The logo of a mail preview is blocked on the plain http of this run (see above); installations run on https.
@@ -99,10 +103,10 @@ async function nav(p, name) {
 
 /** Current state in four versions (desktop/phone, light/dark); checks that nothing overflows on the phone. */
 // `mark`: frame that element and cut the image to the window around it, so the place to check is found at once.
-async function shoot(p, name, { foreign = false, show = null, mark = null, prepare = null, height = 0 } = {}) {
+async function shoot(p, name, { foreign = false, show = null, mark = null, prepare = null, height = 0, sizes = [['rechner', DESKTOP], ['handy', PHONE]] } = {}) {
   // Every picture says what to check, also in runs without pictures.
   assert.ok(HINTS[name], `${name} has no caption in HINTS`);
-  for (const [device, base] of [['rechner', DESKTOP], ['handy', PHONE]]) {
+  for (const [device, base] of sizes) {
     const vp = { width: base.width, height: height || base.height };
     await p.setViewportSize(vp);
     // The editor column scrolls by itself: bring what the image is about into view.
@@ -139,7 +143,8 @@ async function shoot(p, name, { foreign = false, show = null, mark = null, prepa
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });
-  await p.setViewportSize(DESKTOP);
+  // A page opened at one size keeps it: what is checked next must be what a person on that device sees.
+  if (sizes.length > 1) await p.setViewportSize(DESKTOP);
 }
 
 /** The delivered mail as Mailpit shows it (only when images are made). */
@@ -664,21 +669,83 @@ await colleague.context().close();
 await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
 await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
 await p.getByText(/Neue Anmeldungen bekommen den Standardtext/).waitFor();
-// Converting blocks to HTML names only the ways this page offers ("Text ändern" is not one of them here).
+// Converting blocks to HTML names both ways a pasted mail can be changed afterwards.
 const editor = p.getByTestId('mail-editor');
 await editor.getByRole('button', { name: 'HTML', exact: true }).click();
 await editor.getByRole('button', { name: 'HTML bearbeiten …' }).click();
-assert.doesNotMatch(await dialog(p).innerText(), /Text ändern/);
+assert.match(await dialog(p).innerText(), /Text ändern.*oder im HTML/);
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 
 // ---------------------------------------------------------------- pasted HTML: "Text ändern" right in the mail (card 106CCA0B)
 const readerKey = new URL(p.url()).pathname.split('/').pop();
-const PASTED = '<!DOCTYPE html><html><body style="margin:0;background:#f4f1ea"><table role="presentation" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff"><tr><td style="padding:32px;font-family:Georgia,serif;color:#1f2937"><h1 style="margin:0 0 16px;color:#0054a3">Nur noch ein Klick</h1><p style="line-height:1.6">Schön, dass Sie Neues aus der Beispielpraxis lesen möchten.</p><p><a href="{{confirm_link}}" style="display:inline-block;padding:10px 18px;background:#0054a3;color:#ffffff;text-decoration:none;border-radius:4px">Anmeldung bestätigen</a></p></td></tr></table></body></html>';
+const PASTED = '<!DOCTYPE html><html><body style="margin:0;background:#f4f1ea"><table role="presentation" width="600" style="margin:0 auto;background:#ffffff"><tr><td colspan="2" style="padding:32px;font-family:Georgia,serif;color:#1f2937"><h1 style="margin:0 0 16px;color:#0054a3">Nur noch ein Klick</h1><p style="line-height:1.6">Schön, dass Sie Neues aus der Beispielpraxis lesen möchten.</p><p><a href="{{confirm_link}}" style="display:inline-block;padding:10px 18px;background:#0054a3;color:#ffffff;text-decoration:none;border-radius:4px">Anmeldung bestätigen</a></p></td></tr><tr><td width="300" style="padding:0 16px 32px 32px;vertical-align:top"><strong>Sprechzeiten</strong><br><a href="https://praxis.example.test/sprechzeiten">Alle Zeiten ansehen</a></td><td width="300" style="padding:0 32px 32px 16px;vertical-align:top"><strong>Kontakt</strong><br>empfang@example.test</td></tr></table></body></html>';
 const pastedSubject = IMAGES ? 'Bitte bestätigen' : `Bitte bestätigen ${run}`;
 const before = 'Schön, dass Sie Neues aus der Beispielpraxis lesen möchten.';
 const after = 'Schön, dass Sie jeden Monat Neues aus der Beispielpraxis lesen möchten.';
 await adminPost(`signup-mails/${readerKey}`, { subject: pastedSubject, text: `${before}\n\n{{confirm_link}}`, html: PASTED, blocks: null, text_manual: true, revision: null });
+// Every size opens the page fresh, as a person on that device does (card 106CCA0B).
+const textEditUrl = (url) => url.pathname.endsWith('/api/campaigns/text-edit');
+for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet', TABLET]]) {
+  const page = await newPage(size);
+  await page.context().addCookies(await p.context().cookies());
+  const sizes = [[device, size]];
+  const box = page.getByRole('region', { name: 'Text ändern' });
+  let release;
+  const held = new Promise((r) => (release = r));
+  await page.route(textEditUrl, async (route) => {
+    await held;
+    await route.fulfill({ status: 500, json: {} });
+  });
+  await page.goto(p.url());
+  await box.getByText('Mail wird geöffnet …').first().waitFor({ state: 'attached' });
+  await shoot(page, 'text-edit-loading', { sizes, show: box, mark: box });
+  release();
+  const retry = box.getByRole('button', { name: 'Erneut versuchen' });
+  await retry.waitFor();
+  await shoot(page, 'text-edit-open-error', { sizes, show: retry, mark: box });
+  await page.unroute(textEditUrl);
+  await retry.click();
+  const frame = page.locator('iframe[title="Mail zum Ändern"]');
+  const typing = page.frameLocator('iframe[title="Mail zum Ändern"]');
+  await typing.getByText('Alle Zeiten ansehen').waitFor();
+  await page.waitForTimeout(500);
+  if (device === 'handy') {
+    const pressed = await page.getByTestId('mail-editor').getByRole('button', { name: 'Handy' }).getAttribute('aria-pressed');
+    assert.equal(pressed, 'true', 'a phone does not start at phone width');
+  }
+  if (device !== 'rechner') {
+    const cut = await frame.evaluate((f) => ({
+      box: f.parentElement.scrollWidth - f.parentElement.clientWidth,
+      mail: f.contentDocument.documentElement.scrollWidth - f.clientWidth,
+    }));
+    assert.ok(cut.box <= 0 && cut.mail <= 0, `${device}: the mail is cut off on the right: ${JSON.stringify(cut)}`);
+  }
+  // Typing is applied after a short pause; the page settles once that answer is in.
+  const applied = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/campaigns/text-edit/apply'));
+  await typing.locator('[data-edit-text]').filter({ hasText: 'lesen möchten' }).fill(after);
+  const changes = page.getByTestId('text-edit-changes');
+  await changes.filter({ hasText: 'jeden Monat' }).waitFor();
+  assert.equal((await applied).status(), 200);
+  await page.waitForTimeout(500);
+  await shoot(page, 'text-edit-html', { sizes, show: changes, mark: box });
+  // A real tap where the link stands on screen: on a phone the mail is scaled down, which `locator.click` cannot aim at.
+  await frame.evaluate((f) => f.scrollIntoView({ block: 'center' }));
+  const at = await frame.evaluate((f) => {
+    const link = [...f.contentDocument.querySelectorAll('a[data-edit-link]')].find((a) => a.textContent.includes('Alle Zeiten'));
+    const zoom = Number(f.style.zoom) || 1;
+    const [box, spot] = [f.getBoundingClientRect(), link.getBoundingClientRect()];
+    return { x: box.left + (spot.left + spot.width / 2) * zoom, y: box.top + (spot.top + spot.height / 2) * zoom };
+  });
+  await page.mouse.click(at.x, at.y);
+  const address = box.getByLabel(/^Link-Adresse von/);
+  await address.fill('sprechzeiten');
+  const refusal = box.getByRole('alert').filter({ hasText: 'keine Link-Adresse' });
+  await refusal.waitFor();
+  await shoot(page, 'text-edit-link-refused', { sizes, show: refusal, mark: box });
+  await page.context().close();
+}
+
 await p.reload();
 const editTab = editor.getByRole('button', { name: 'Text ändern', exact: true });
 await editTab.waitFor({ timeout: 10000 });
@@ -689,7 +756,6 @@ const changes = p.getByTestId('text-edit-changes');
 await changes.filter({ hasText: 'jeden Monat' }).waitFor();
 // The preview beside the editor follows what is typed, before anything is saved.
 await preview.frameLocator('iframe[title="Vorschau der Mail (HTML)"]').getByText(after).waitFor({ timeout: 10000 });
-await shoot(p, 'text-edit-html', { mark: p.getByRole('region', { name: 'Text ändern' }) });
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor();
 await typing.locator('[data-edit-text]').filter({ hasText: 'jeden Monat' }).waitFor();
