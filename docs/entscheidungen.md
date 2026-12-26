@@ -4182,3 +4182,9 @@ Secrets:
   Befehlszeile) steht nur „Geändert“ mit dem Zeitpunkt.
 - **Filter** nach Betreff, Stand und „Geändert von“; eine neue Suche beendet die Auswahl, damit nichts Unsichtbares
   gelöscht wird. Höchstens 24 Vorschauen auf einmal, dann „Mehr laden“.
+
+## 2026-12-26 – „Text ändern“ zeigt eine breite Mail auch am Rechner ganz (Karte 106CCA0B)
+
+Entscheidung: Ist eine eingefügte Mail breiter als der Platz im Editor (feste Spalten), wird sie auch in „Rechner“-Breite
+als Ganzes verkleinert statt seitlich geschoben, wie schon am Handy (C67540B4) und im Vergleich beim Umwandeln.
+Grund: Abnahme f-aba5b177: bei 1280 Pixel Fensterbreite endete die Zeile mitten im Wort, ohne sichtbaren Rollbalken.

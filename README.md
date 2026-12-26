@@ -149,7 +149,7 @@ Bilder und Browser-Test: `make protection-images`.
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `DATABASE_URL` | – (Pflicht) | MariaDB/MySQL, z. B. `mysql://nutzer:passwort@db:3306/newsletter` |
-| `NEWSLETTER_ENCRYPTION_KEY` | – (Pflicht) | Schlüssel für die Passwörter der Mailserver in der Datenbank (32 Byte, Base64; erzeugen mit `openssl rand -base64 32`). Geht er verloren, müssen die Passwörter in der Verwaltung neu eingegeben werden; nie ins Repo |
+| `NEWSLETTER_ENCRYPTION_KEY` | – (Pflicht) | Schlüssel für die Geheimnisse in der Datenbank: Mailserver-Passwörter, Claude-, Website- und DKIM-Schlüssel, Turnstile Secret Keys, zweite Anmeldestufe (32 Byte, Base64; erzeugen mit `openssl rand -base64 32`). Geht er verloren, muss all das neu eingegeben, erzeugt oder eingerichtet werden; nie ins Repo |
 | `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Adresse und Port |
 | `NEWSLETTER_PUBLIC_URL` | – (Pflicht) | Öffentliche Adresse für Links in Mails; ohne sie startet das Programm nicht |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | aus `NEWSLETTER_PUBLIC_URL` | Nur falls die Verwaltung unter einer anderen Adresse läuft: Domain bzw. Ursprung der Passkeys. Passkeys gehen nur mit `https://` und einem Namen (lokal `http://localhost`), nicht mit einer IP-Adresse; sonst sind Verwaltung und Assistenten-Anmeldung aus. |
@@ -506,7 +506,7 @@ entfernt sie mit Sicherung.
 | `NEWSLETTER_ENCRYPTION_KEY_OLD`, `NEWSLETTER_ENCRYPTION_KEY_OLD_FILE` | – | Nur beim Schlüsselwechsel: der bisherige Schlüssel ([Deploy-Anleitung](docs/deploy-anleitung.md#schlüssel-wechseln)) |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD_FILE` | –, `3306`, `newsletter`, `newsletter` | Datenbank in Einzelteilen (Swarm); mit `DB_HOST` bleibt `DATABASE_URL` unbeachtet. Ohne TLS |
 | `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `ENCRYPTION_KEY_OLD_SECRET` | `<STACK>_<Zweck>` | Namen der Swarm-Secrets in `.env`; `settings.sh --secret-file` trägt ein neues für Datenbank-Passwort und Schlüssel ein, `--rotate` hält den bisherigen Schlüssel bis zum Ausrollen in `ENCRYPTION_KEY_OLD_SECRET` |
-| `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` bzw. der Schlüssel der Mailserver-Passwörter aus einer Datei (Swarm-Secret); nie beides zugleich |
+| `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` bzw. der Schlüssel für die Geheimnisse in der Datenbank aus einer Datei (Swarm-Secret); nie beides zugleich |
 | `NEWSLETTER_SWARM_PORT` | `38090` | Host-Port der App (Routing Mesh, wie Todolino 38080); der TLS-Proxy des Servers leitet auf `127.0.0.1:38090`. Kein fremdes Docker-Netz nötig; Port von außen sperren |
 | `NEWSLETTER_RELEASE_CHANNEL` | Erstinstallation `stable`, Bestand ohne Zeile `rolling` | Woher `update.sh` den Stand holt: `stable` = neuestes GitHub-Release, `rolling` = letzter Stand von main |
 | `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: keine Migration beim Start, `/ready` meldet 503 bis `newsletter migrate` lief (im Stack gesetzt) |
