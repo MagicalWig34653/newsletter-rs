@@ -371,7 +371,8 @@
               <span class="text-muted-foreground">Dieser Newsletter hat eine eigene Domain, der Kurzname steht dort nicht drin. Er wirkt nur auf der Adresse des Newsletter-Systems:</span>
               <span class="text-muted-foreground"><BreakableAddress url={pageUrl(shownAddress)} /></span>
             {:else}
-              <span class="break-all">{systemUrl}/c/<strong>{shownAddress}</strong>/subscribe</span>
+              <!-- Wraps only after a slash, like BreakableAddress; the short name stays highlighted. -->
+              <span class="wrap-break-word">{systemUrl}/<wbr />c/<wbr /><strong>{shownAddress}</strong>/<wbr />subscribe</span>
               {#if current?.link_mode === 'website'}
                 <span class="text-muted-foreground">Links in E-Mails führen auf die Seite auf der Website. Daran ändert der Kurzname nichts.</span>
               {/if}
