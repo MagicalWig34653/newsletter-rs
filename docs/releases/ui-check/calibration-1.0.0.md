@@ -66,8 +66,10 @@ auf dunklem Grund). Die übrigen Kontrast-Meldungen sind nicht einzeln gesichtet
   der Browser-Engine, nicht in einem Mailprogramm.
 - Tasten in Dialogen und Menüs werden eine Ebene tief gedrückt. Langsames Netz und Serverfehler nur beim Laden
   einer Seite, wenig Rechte nur mit der Rolle „Theke“ und nur beim Laden.
-- Gefilmt: Seitenwechsel, Entwurf öffnen, Menü und Dialog auf und zu. Nicht: Zeigen mit der Maus, Meldungen,
-  Aufklappen, Auswahllisten.
+- Gefilmt: Seitenwechsel, Entwurf öffnen, Menü und Dialog auf und zu, ab 1024 px auch das Zeigen mit der Maus
+  (Taste, eingeklappte Seitenleiste mit Namensschild). Entschieden nicht gefilmt: Meldungen, die von selbst
+  erscheinen (gibt es nicht), Aufklappen (ohne Bewegung; der offene Stand wird beim Durchklicken fotografiert) und
+  Auswahllisten (zeichnet das Betriebssystem, sie sind auf keinem Seitenbild).
 - Nicht durchgeklickt: Abmelden, Passkey-Schritte, Downloads, Dateiauswahl, fremde Links.
 
 ## Was der zweite Agent zusätzlich sah
@@ -80,3 +82,37 @@ Fehlerliste angesehen (nicht jedes Bild):
 - „Schutz vor Bots“: Zahlen unglücklich umbrochen (keine Regel).
 - „Endgültig löschen“ ist nicht rot, „Entfernen“ bei Personen schon (keine Regel).
 - Werkzeugleiste am Handy: „Fassung festhalten“ sitzt über der Leiste, Hinweistext klebt am Rand.
+
+## Nachgebessert nach der Abnahme (26.12.2026)
+
+**Dunkelbilder nach einem Klick** (vor allem WebKit, auch Firefox): helle Dialoge, helle Seiten und ausgegraute
+Tasten waren ein Fehler der Prüfung, nicht der Verwaltung. Die Prüfung schaltet nach dem Klick auf dunkel und hat
+dann zu früh fotografiert: Unter Linux erfährt die Verwaltung den Wechsel erst mit einem späteren Bild des Browsers,
+und die Farbübergänge liefen noch (sie mit einem eigenen Stil abzuschalten weist die Verwaltung ab,
+Content-Security-Policy). Jetzt wartet die Prüfung, bis die Verwaltung umgeschaltet hat, bringt die Übergänge zu Ende
+und wird rot, wenn das Umschalten ausbleibt (Tests in `rules.test.mjs`). Die Kontrast-Meldungen der Läufe davor sind
+für WebKit und Firefox dunkel nicht verwertbar.
+
+**Kontaktbögen:** Jedes Bild steht in eigener Breite im Bogen.
+
+**Übersehenes:**
+
+| Fund | jetzt |
+|---|---|
+| Empfängertabelle bei 1440 px rechts abgeschnitten | Regel `cut-off-sideways` |
+| „Endgültig löschen“ nicht rot | Regel `destructive-not-red` |
+| Zeilenknöpfe untereinander statt nebeneinander | Regel `stacked-row-buttons` |
+| Zahlen unglücklich umbrochen | Regel `wrapped-number` |
+| Taste sitzt über der Werkzeugleiste, Text klebt am Rand | Regeln `outside-bar`, `text-at-edge` |
+| Punkt 7 „wirkt verzerrt“ | bleibt beim Ansehen: eine Regel erkennt nur Größensprünge eines Übergangs (`stretched-transition`); was darüber hinaus verzerrt wirkt, zeigen die Bewegungsbögen |
+| Punkt 14, Strich unter dem Logo | bleibt beim Ansehen der Mailbögen: der Strich stand in eigenem HTML einer Installation, das die erfundenen Daten nicht nachbilden; die Regel `line-under-header` ist da |
+
+Die neuen Regeln sind an kleinen Testseiten mit und ohne Fehler geprüft, nicht neu gegen 1.0.0 geeicht.
+
+**Voller Lauf mit dem nachgebesserten Prüfcode** (Lauf 51993236501, 26.12.2026): alle 15 Teile, alle Testdaten,
+nichts ausgefallen, 23028 Bilder, 126 Befunde, keine Kontrast-Meldung mehr in der Dunkelansicht. Neu gemeldet werden
+unter anderem die abgeschnittene Empfängertabelle und die nicht roten Löschen-Tasten. Danach wurde nur noch die
+Aufteilung der Kontaktbögen geändert (Kurzlauf 52002155998).
+
+Für die Freigabe sind es rund 4700 Kontaktbögen (nur gleiche Bögen entfallen). So viele anzusehen ist der größte
+Aufwand vor einem Release und wurde noch nie vollständig gemacht.
