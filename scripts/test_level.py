@@ -34,10 +34,9 @@ def _suite(name, switch, script, rust=None, paths=()):
 
 # Areas that may run alone after a small change: display only, or the tests of one harmless function.
 AREAS = dict([
-    _suite('overview', 'E2E_ONLY_OVERVIEW', 'overview',
-           paths=[_UI + 'OverviewChart.svelte', _UI + 'OverviewCharts.svelte', _UI + 'SendBars.svelte']),
+    _suite('overview', 'E2E_ONLY_OVERVIEW', 'overview'),
     _suite('symbol', 'E2E_ONLY_SYMBOL', 'reader-symbol', rust='reader_symbol'),
-    _suite('templates', 'E2E_ONLY_TEMPLATES', 'templates', rust='templates', paths=[_UI + 'TemplateThumb.svelte']),
+    _suite('templates', 'E2E_ONLY_TEMPLATES', 'templates', rust='templates'),
     _suite('convert', 'E2E_ONLY_CONVERT', 'convert-blocks', rust='mail_convert'),
     _suite('groups', 'E2E_ONLY_GROUPS', 'newsletter-groups', rust='newsletter_groups'),
     _suite('address', 'E2E_ONLY_ADDRESS', 'signup-address', rust='signup_address'),
@@ -45,18 +44,99 @@ AREAS = dict([
     _suite('mail-editor', 'E2E_ONLY_MAIL_EDITOR', 'mail-editor'),
     _suite('settings', 'E2E_ONLY_SETTINGS', 'settings'),
     _suite('page-loading', 'E2E_ONLY_PAGE_LOADING', 'page-loading'),
+    _suite('layout', 'E2E_ONLY_LAYOUT', 'layout'),
+    _suite('ui-fixes', 'E2E_ONLY_UI_FIXES', 'ui-fixes'),  # Chromium, Firefox and WebKit
+    _suite('media', 'E2E_ONLY_MEDIA', 'media'),
+    _suite('draft-editor', 'E2E_NUR_EDITOR', 'draft-editor'),
+    _suite('drafts', 'E2E_NUR_ENTWUERFE', 'entwuerfe'),
+    _suite('schedule', 'E2E_ONLY_SCHEDULE', 'scheduled-send'),
+    _suite('signup-mails', 'E2E_ONLY_SIGNUP_MAILS', 'signup-mails'),
+    _suite('ai-assist', 'E2E_ONLY_AI_ASSIST', 'ai-assist'),
+    _suite('tags', 'E2E_NUR_TAGS', 'tags'),
+    _suite('forms', 'E2E_ONLY_FORMS', 'form-snippet'),
+    _suite('protection', 'E2E_ONLY_PROTECTION', 'signup-protection'),
+    _suite('audit', 'E2E_NUR_AUDIT', 'audit-log'),
+    _suite('import', 'E2E_NUR_IMPORT', 'import'),
+    _suite('mail-servers', 'E2E_NUR_MAILSERVERS', 'mailservers'),
+    _suite('mail-check', 'E2E_NUR_MAILCHECK', 'mail-check'),
     # Texts that Rust tests and the script tests compare with the code.
     ('operator-docs', {'paths': ['README.md', 'docs/BETRIEB.md', 'docs/deploy-anleitung.md'],
                        'rust': [['--test', 'deploy_abgleich']], 'scripts': True}),
     # Shipped in the image and shown after an update.
     ('changelog', {'paths': ['CHANGELOG.md'], 'rust': [['--test', 'version']]}),
 ])
+# Files of the interface and the areas whose browser suites click through them. Not listed = full: sign-in and the own
+# account, rights, the delete dialogs, releasing and scheduling a send, recipients, newsletters, mail servers and senders
+# set-up, and everything shared (api.svelte.ts, App, Shell, navigation, messages, fields).
+_INTERFACE = {
+    'seiten/Uebersicht.svelte': 'overview',
+    'OverviewChart.svelte': 'overview',
+    'OverviewCharts.svelte': 'overview',
+    'SendBars.svelte': 'overview',
+    'overview-chart.ts': 'overview',
+    'Envelope.svelte': 'overview ui-fixes',
+    'seiten/DraftEditor.svelte': 'draft-editor drafts schedule',
+    'ColumnCue.svelte': 'draft-editor drafts',
+    'draft-autosave.svelte.ts': 'draft-editor drafts',
+    'mail-editor/MailEditor.svelte': 'mail-editor text-edit',
+    'mail-editor/BlockSettings.svelte': 'mail-editor',
+    'mail-editor/ImageSettings.svelte': 'mail-editor',
+    'mail-editor/MediaPicker.svelte': 'mail-editor settings',
+    'mail-editor/mail-part.ts': 'mail-editor text-edit',
+    'mail-editor/typed.ts': 'mail-editor text-edit',
+    'mail-editor/blocks.ts': 'mail-editor text-edit convert signup-mails',
+    'mail-editor/TextEdit.svelte': 'text-edit mail-editor',
+    'mail-editor/TextVersion.svelte': 'text-edit draft-editor signup-mails',
+    'mail-editor/DraftVersions.svelte': 'draft-editor',
+    'mail-editor/VersionHistory.svelte': 'draft-editor signup-mails',
+    'mail-editor/ConvertBlocks.svelte': 'convert',
+    'mail-editor/AiAssist.svelte': 'ai-assist',
+    'seiten/Media.svelte': 'media',
+    'seiten/MediumDetail.svelte': 'media',
+    'MediaUpload.svelte': 'media mail-editor',
+    'media.ts': 'media mail-editor settings',
+    'seiten/Templates.svelte': 'templates',
+    'TemplateThumb.svelte': 'templates',
+    'PickTemplate.svelte': 'templates',
+    'templates.ts': 'templates',
+    'seiten/SignupMails.svelte': 'signup-mails',
+    'seiten/SignupMail.svelte': 'signup-mails text-edit',
+    'signupMails.ts': 'signup-mails',
+    'PagePreview.svelte': 'signup-mails settings',
+    'seiten/Einstellungen.svelte': 'settings symbol',
+    'settings/Branding.svelte': 'settings symbol',
+    'settings/AdminAppearance.svelte': 'settings',
+    'settings/Contact.svelte': 'settings',
+    'settings/Signup.svelte': 'settings',
+    'settings/ImageField.svelte': 'settings',
+    'settings/Preview.svelte': 'settings',
+    'settings/SharePreview.svelte': 'settings',
+    'settings/SaveBar.svelte': 'settings',
+    'settings/form.svelte.ts': 'settings',
+    'settings/model.ts': 'settings',
+    'leave-guard.ts': 'media signup-mails settings',
+    'MailSchalter.svelte': 'forms settings',
+    'seiten/Forms.svelte': 'forms',
+    'seiten/SenderDetail.svelte': 'mail-servers mail-check',
+    'SenderStatus.svelte': 'mail-servers mail-check',
+    'senders.ts': 'mail-servers mail-check',
+    'seiten/Tags.svelte': 'tags',
+    'TagMarke.svelte': 'tags',
+    'seiten/BotProtection.svelte': 'protection',
+    'RejectionBreakdown.svelte': 'protection',
+    'seiten/AuditLog.svelte': 'audit',
+    'seiten/Import.svelte': 'import',
+}
+INTERFACE = {_UI + path: areas for path, areas in _INTERFACE.items()}
+# Looks only (colours, hover, the frame): the layout check and the click-through fixes, the latter in all three engines.
+INTERFACE.update(dict.fromkeys([_UI + 'tokens.css', _UI + 'verwaltung.css', 'src/oauth.css',
+                                'frontend/src/lib/components/ui/button/button.svelte'], 'layout ui-fixes'))
 _CODE = ('src/', 'frontend/', 'tests/', 'e2e/', 'deploy/', '.github/', 'scripts/', 'site/', 'sdk/', 'migrations/')
 
 
 def _areas(path):
     """(areas, site) of a harmless file, or None = full."""
-    found = [name for name, area in AREAS.items() if path in area['paths']]
+    found = [name for name, area in AREAS.items() if path in area['paths']] + INTERFACE.get(path, '').split()
     if found:
         return found, False
     if path.startswith('site/') or path == 'e2e/site.mjs':

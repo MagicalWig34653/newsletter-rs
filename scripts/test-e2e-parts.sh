@@ -27,6 +27,7 @@ for tool in cargo node; do
 case "$tool \$*" in
   "node -e"*) echo 1 ;;
   "cargo build"*) ;;
+  "node "*claude-mock.mjs*) echo 1 >"\$2" ;;
   *) args="\$*"; echo "$tool \${args//$WORK\/repo\//}" >>"\$CALLS" ;;
 esac
 EOF
@@ -36,7 +37,7 @@ chmod +x "$WORK"/bin/*
 
 run() { # PART: prints the tests it runs, one per line, sorted
   : >"$WORK/calls"
-  env -i PATH="$WORK/bin:/usr/bin:/bin" HOME="$HOME" TMPDIR="$WORK" CALLS="$WORK/calls" E2E_PART="$1" E2E_EXTERN=1 \
+  env -i PATH="$WORK/bin:/usr/bin:/bin" HOME="$HOME" TMPDIR="$WORK" CALLS="$WORK/calls" E2E_PART="$1" E2E_EXTERN=1 ${2:+"$2"} \
     TEST_DATABASE_URL=x E2E_SMTP_ADDR=x E2E_MAILPIT_API=x "$BASH" "$WORK/repo/scripts/e2e.sh" >"$WORK/out" 2>&1 ||
     { cat "$WORK/out" >&2; echo "FAIL e2e.sh with E2E_PART='$1'" >&2; return 1; }
   sort "$WORK/calls"
@@ -57,3 +58,15 @@ done
 diff <(echo "$full") <(printf %s "$all" | sort) || fail "the parts together differ from the full run (< full, > parts)"
 if run no-such-part >/dev/null 2>&1; then fail "an unknown part must stop the script"; fi
 echo "ok    the parts $parts together run exactly the full run"
+# A small run sets one switch of one area (scripts/test_level.py): its own browser suite runs, no other one.
+switches=$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$ROOT/scripts" python3 -c '
+import test_level
+for area in test_level.AREAS.values():
+    if area.get("browser"):
+        print(area["browser"], next(p for p in area["paths"] if p.startswith("e2e/")))')
+while read -r switch suite; do
+  one=$(run "" "$switch=1") || exit 1
+  ran=$(grep '^node ' <<<"$one" | grep -v claude-mock)
+  [[ $(grep -c . <<<"$ran") == 1 && "$ran" == *"/$suite" ]] || fail "$switch must run only $suite, ran: $one"
+done <<<"$switches"
+echo "ok    each switch of a small run runs only its own suite"
