@@ -120,12 +120,19 @@
   let mode = $state<Mode>(untrack(() => (blocks ? 'design' : html.trim() ? (textEdit ? 'text' : 'html') : 'design')));
   let selected = $state<number | null>(null);
   let settingsBox = $state<HTMLElement | null>(null);
+  /** Height of the toolbar that stays on top: on a computer the column of tools sticks below it. */
+  let barHeight = $state(0);
   let stage = $state<HTMLElement | null>(null);
+  /** The settings stand first in the tools; on a computer that column scrolls on its own and goes back to its top. */
+  function showSettings() {
+    settingsBox?.parentElement?.scrollTo({ top: 0 });
+    settingsBox?.scrollIntoView({ block: 'nearest' });
+  }
   /** Chooses a block and brings its settings into view: beside the mail on a computer, above it on a phone. */
   async function pick(i: number) {
     selected = i;
     await tick();
-    settingsBox?.scrollIntoView({ block: 'nearest' });
+    showSettings();
   }
   let keys = $state<number[]>([]);
   let nextKey = 0;
@@ -239,7 +246,7 @@
     // The new block comes into view in the mail; its settings stand at the top of the tools.
     void tick().then(() => {
       stage?.querySelectorAll('[data-testid="mail-block"]')[at]?.scrollIntoView({ block: 'center' });
-      settingsBox?.scrollIntoView({ block: 'nearest' });
+      showSettings();
     });
   }
   function add(type: BlockType) {
@@ -432,8 +439,8 @@
 
 <svelte:window {onkeydown} />
 
-<div bind:this={root} class="mail-editor flex min-w-0 flex-col gap-3 {full ? 'editor-fullscreen' : ''}" data-testid="mail-editor">
-  <div class="mail-toolbar flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
+<div bind:this={root} class="mail-editor flex min-w-0 flex-col gap-3 {full ? 'editor-fullscreen' : ''}" data-testid="mail-editor" style:--mail-bar="{barHeight}px">
+  <div bind:clientHeight={barHeight} class="mail-toolbar flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
     <div class="flex max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
       {#each modes as m (m.id)}
         <button type="button" class="{tab} {m.id === 'preview' ? (editable ? 'xl:hidden' : '') : ''}" aria-pressed={mode === m.id} onclick={() => void switchTo(m.id)}>{m.label}</button>
