@@ -69,7 +69,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: ui-check-program
-          path: target/debug/newsletter
+          # A debug build reads the interface from frontend/dist on disk, so it travels with the program.
+          path: |
+            target/debug/newsletter
+            frontend/dist
           retention-days: 1
 
   check:
@@ -92,7 +95,7 @@ jobs:
         if: needs.prepare.outputs.image == ''
         with:
           name: ui-check-program
-          path: program
+          path: .
       - name: Click through ${{ matrix.browser }} at ${{ matrix.width }}px
         timeout-minutes: 45
         env:
@@ -102,8 +105,8 @@ jobs:
           OUT: ${{ github.workspace }}/ui-check-out
         run: |
           if [[ -z "$UI_CHECK_IMAGE" ]]; then
-            chmod +x program/newsletter
-            export UI_CHECK_BINARY=$PWD/program/newsletter
+            chmod +x target/debug/newsletter
+            export UI_CHECK_BINARY=$PWD/target/debug/newsletter
           fi
           scripts/ui-check.sh
       - uses: actions/upload-artifact@v7
