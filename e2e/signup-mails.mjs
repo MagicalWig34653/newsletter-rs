@@ -714,13 +714,11 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
     const pressed = await page.getByTestId('mail-editor').getByRole('button', { name: 'Handy' }).getAttribute('aria-pressed');
     assert.equal(pressed, 'true', 'a phone does not start at phone width');
   }
-  if (device !== 'rechner') {
-    const cut = await frame.evaluate((f) => ({
-      box: f.parentElement.scrollWidth - f.parentElement.clientWidth,
-      mail: f.contentDocument.documentElement.scrollWidth - f.clientWidth,
-    }));
-    assert.ok(cut.box <= 0 && cut.mail <= 0, `${device}: the mail is cut off on the right: ${JSON.stringify(cut)}`);
-  }
+  const cut = await frame.evaluate((f) => ({
+    box: f.parentElement.scrollWidth - f.parentElement.clientWidth,
+    mail: f.contentDocument.documentElement.scrollWidth - f.clientWidth,
+  }));
+  assert.ok(cut.box <= 0 && cut.mail <= 0, `${device}: the mail is cut off on the right: ${JSON.stringify(cut)}`);
   // Typing is applied after a short pause; the page settles once that answer is in.
   const applied = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/campaigns/text-edit/apply'));
   await typing.locator('[data-edit-text]').filter({ hasText: 'lesen möchten' }).fill(after);
