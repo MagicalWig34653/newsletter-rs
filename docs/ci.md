@@ -4,7 +4,7 @@ Why it is like this: `docs/entscheidungen.md`, “Weniger CI-Läufe” (card 597
 
 | Workflow | Runs on | A new run cancels the older one |
 |---|---|---|
-| `ci.yml` | pull request, push to `main`, manually (= full) | yes, per PR or branch, except on `main` |
+| `ci.yml` | pull request, push to `main`, manually (= full) | yes, per PR or branch; on `main` every commit runs |
 | `nightly.yml` | every night, manually | no |
 | `image.yml` (amd64 + arm64) | push to `main`, release tag, manually | yes, except on `main` |
 | `deploy-branch.yml` | push to `main` with changed operating files; called by `image.yml` for each release | yes |
