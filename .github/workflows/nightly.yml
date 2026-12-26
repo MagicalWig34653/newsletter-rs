@@ -1,0 +1,21 @@
+# Full run once a night, only when main has a commit without a green "test-scope (full)" (docs/ci.md).
+name: Nightly
+on:
+  schedule:
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  nightly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the full run if needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/test_level.py nightly

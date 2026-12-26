@@ -4221,23 +4221,19 @@ visible scrollbar.
 - **Open:** the page names AGPLv3 (Lino 23.12./25.12.), `LICENSE`, `Cargo.toml` and README still say MIT until the
   licence change (card FB3851BF) is done. `sdk/php` stays MIT.
 
-## 2026-12-26 – Defects from 1.0.0 (card 13A8087A)
 
-- **Page changes move the live page, no View Transition** (replaces the decision for View Transitions of 21.12./22.12.):
-  after the swap the content of `#inhalt` slides in 28 px (Web Animations API). **Reason:** in the browser Lino uses the
-  picture of the old page lay over the new one and the settings looked stretched, although the old picture was hidden by
-  CSS. Without a snapshot neither can happen, and there is nothing left to abort on a busy browser.
-- **Settings categories:** on a wide window (from 48rem) the page stays; only the right column is replaced and fades
-  in. On a phone each category is its own page and slides.
-- **Draft envelopes show the saved mail** (`GET /admin/api/campaigns/{id}/preview`, right `versand.lesen`, same
-  sandbox policy as the template pictures), without footer and with placeholders as written.
-- **Main button:** white on `#cf4400` (contrast 4.69), on wide-gamut screens `color(display-p3 .80 .27 0)`, light and
-  dark; also on the sign-in page of the assistant. An own colour of the administration still replaces it.
-- **Green is only a small mark** (`--ok-mark`: tick of a passed step, of „in Ordnung“), never a surface or text colour.
-  **Reason:** Lino 25.12.: green surfaces compete with the orange. Solid red (`--alert`) only for what needs attention
-  now: „Änderung noch nicht übernommen“, „geht gerade nicht raus“.
-- **Narrow sidebar:** a newsletter name that does not fit is shown as initials; the full name is in the tooltip and the
-  label. **Reason:** „Ku…“ looked broken. The rule „which newsletter is open stays visible“ stays.
-- **Line under the logo:** the shipped system mails draw none (test
-  `default_system_mails_draw_no_line_under_the_logo`); a line comes from a mail's own stored HTML. Stored mails are not
-  changed by an update; whoever wants it gone edits that mail or chooses „Zurück auf Standard“.
+
+## 2026-12-26 – Three test levels (card DCDF05FC, order L-c7c1)
+
+- **Decision:** `scripts/test_level.py` picks docs, small or full from the changed files; only the job
+  `test-scope (<level>)` counts. Template: db-manager PR 23. **Reason:** Lino 25.12.: not an hour of tests for every
+  small thing.
+- **Small is a short list** (browser suites, display-only components, operator texts, `CHANGELOG.md`, `site/`); every
+  other source file is full. **Reason:** most of `src/` reaches sign-in, rights, deleting or mail sending; “unclear is
+  full”. Extend the list case by case.
+- **`latest` only after a full run:** it is no longer set by the image build alone. `test_level.py latest` runs after
+  the build (`image.yml`) and after the full run (`ci.yml`); the later one finds both. It never moves to an older
+  commit. **Consequence:** after a small change `latest` follows with the nightly run.
+- **Full runs on `main` are not cancelled** by the next push; otherwise a tested state could be lost.
+- **Pull requests of the project page** are tested by the job `site` in `ci.yml`, no longer by `pages.yml`.
+- Replaces “There are no schedules” (card 5974F6C5): `nightly.yml` is the only one.

@@ -1,13 +1,15 @@
+# Three test levels (docs/ci.md, "Test levels"): scripts/test_level.py picks docs, small or full from the changed
+# files; the job test-scope (<level>) at the end is the only result that counts. Label full-tests forces full.
 # CI noise (card 5974F6C5): push only on main, branches run through their pull request (no double run).
-# Draft PRs only get test and gitleaks; e2e starts once the PR is ready (ready_for_review).
-# A new run for the same PR or branch cancels the older one. By hand: workflow_dispatch.
+# Draft PRs get no e2e and no test-scope; both start once the PR is ready (ready_for_review).
+# A new run for the same PR or branch cancels the older one, except on main. By hand: workflow_dispatch (full).
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
 
 permissions:
@@ -15,13 +17,38 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  level:
+    runs-on: ubuntu-24.04
+    outputs:
+      level: ${{ steps.select.outputs.level }}
+      areas: ${{ steps.select.outputs.areas }}
+      e2e: ${{ steps.select.outputs.e2e }}
+      jobs: ${{ steps.select.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the changed files are compared with the base
+      - id: select
+        run: python3 scripts/test_level.py select
+
+  docs:
+    needs: level
+    if: contains(fromJSON(needs.level.outputs.jobs), 'docs')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Relative links in the Markdown files
+        run: python3 scripts/test_level.py links
+
   test:
+    needs: level
+    if: contains(fromJSON(needs.level.outputs.jobs), 'test')
     runs-on: ubuntu-24.04
     services:
       mariadb:
@@ -50,9 +77,11 @@ jobs:
           # Only main stores caches: every branch and PR restores them, and 10 GB per repository stay enough.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@cargo-audit
+        if: needs.level.outputs.level == 'full'
       # Known advisories in Cargo.lock fail the build. RUSTSEC-2026-0459 (libsqlite3-sys) is only listed in the
       # lock file: the SQLite driver is not compiled (`cargo tree -i libsqlite3-sys` is empty).
       - run: cargo audit --ignore RUSTSEC-2026-0459
+        if: needs.level.outputs.level == 'full'
       - name: Oberfläche prüfen und bauen
         working-directory: frontend
         run: |
@@ -64,11 +93,20 @@ jobs:
       # Every test keeps a pool of up to ten connections; the default of 151 ran out ("Too many connections").
       - run: mysql -h127.0.0.1 -uroot -ptestpw -e 'SET GLOBAL max_connections = 1000'
       - run: cargo test
+        if: needs.level.outputs.level == 'full'
+      - name: Rust tests of the touched areas
+        if: needs.level.outputs.level == 'small'
+        env:
+          AREAS: ${{ needs.level.outputs.areas }}
+        run: python3 scripts/test_level.py rust
       # PHP library (sdk/php); PHP is preinstalled on ubuntu-24.04
       - run: php --version && make php-test
+        if: needs.level.outputs.level == 'full'
 
   # Shell only (no build): beside `test` instead of in front of it.
   scripts:
+    needs: level
+    if: contains(fromJSON(needs.level.outputs.jobs), 'scripts')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -78,15 +116,21 @@ jobs:
         run: bash scripts/test-leftovers.sh
       - name: The E2E parts together run the full run
         run: bash scripts/test-e2e-parts.sh
+      - name: The test level selection
+        run: python3 -B scripts/test-test-level.py
 
-  # One job per part of scripts/e2e.sh (E2E_PART), side by side.
+  # Full: one job per part of scripts/e2e.sh (E2E_PART), side by side. Small: one job per touched area.
   e2e:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    needs: level
+    if: >-
+      contains(fromJSON(needs.level.outputs.jobs), 'e2e') &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    name: e2e (${{ matrix.name }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        part: [rust, browser-core, browser-admin, browser-content]
+        include: ${{ fromJSON(needs.level.outputs.e2e) }}
     services:
       mariadb:
         image: mariadb:11
@@ -137,9 +181,36 @@ jobs:
         run: |
           for _ in $(seq 1 50); do curl -fs "$E2E_MAILPIT_API/api/v1/info" >/dev/null && exit 0; sleep 0.2; done
           echo "Mailpit nicht erreichbar"; exit 1
-      - run: scripts/e2e.sh
+      - name: End-to-end tests
+        run: |
+          if [[ -n "${{ matrix.area }}" ]]; then python3 scripts/test_level.py e2e "${{ matrix.area }}"
+          else scripts/e2e.sh; fi
+
+  # The project page; publishing from main is pages.yml.
+  site:
+    needs: level
+    if: contains(fromJSON(needs.level.outputs.jobs), 'site')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Test the page in Chromium, Firefox and WebKit
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1.66.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
+          PLAYWRIGHT="$RUNNER_TEMP/pw/node_modules/playwright/index.mjs" SHOTS="$RUNNER_TEMP/shots" node e2e/site.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: page-screenshots
+          path: ${{ runner.temp }}/shots
 
   gitleaks:
+    needs: level
+    if: contains(fromJSON(needs.level.outputs.jobs), 'gitleaks')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -149,3 +220,39 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
             detect --source /repo --redact --verbose --exit-code 1
+
+  test-scope:
+    name: test-scope (${{ needs.level.outputs.level }})
+    needs: [level, docs, gitleaks, test, scripts, e2e, site]
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Every job needed for this level succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/test_level.py gate
+
+  # A fully tested main commit: move the image tag `latest` to it (image.yml does the same after its build).
+  latest:
+    needs: [level, test-scope]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.level.outputs.level == 'full' &&
+      needs.test-scope.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/test_level.py latest
