@@ -831,7 +831,7 @@ await p.waitForURL(/\/admin\/drafts\/\d+$/);
 await saved();
 sql(`DELETE FROM media WHERE token = '${describedToken}'`);
 await p.reload();
-await block(2).click();
+await canvas.locator('[data-testid="mail-block"][aria-label^="Bild,"]').click();
 await imageSettings.getByText('Dieses Bild gibt es unter „Medien“ nicht mehr.').first().waitFor();
 await imageSettings.getByRole('button', { name: 'Bild wählen' }).click();
 await picker.getByRole('button', { name: /ohne-beschreibung\.png/ }).click();
