@@ -116,7 +116,7 @@ jobs:
       - name: Test scripts leave no server and no folder behind
         run: bash scripts/test-leftovers.sh
       - name: A release needs its click-through report
-        run: node --test e2e/ui-check/release-gate.test.mjs
+        run: node --test e2e/ui-check/release-gate.test.mjs e2e/ui-check/sheets.test.mjs
       - name: The E2E parts together run the full run
         run: bash scripts/test-e2e-parts.sh
       - name: The test level selection
