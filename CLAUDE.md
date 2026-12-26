@@ -10,8 +10,10 @@
 - **Every function with a real E2E test** (`tests/e2e.rs` with feature `e2e`: program as a process against
   MariaDB and Mailpit; browser tests in `e2e/browser.mjs`).
 - **Images always linux/amd64 + linux/arm64** (one multi-arch manifest). Only CI (`image.yml`) pushes to
-  `ghcr.io/magicalwig34653/newsletter-rs`: on push to `main` (`sha-<kurz>`, `latest`) and release tags `v*.*.*`
-  (semver, `sha-<kurz>`), after green smokes. No push from the Mac; server deploys stay with Lino.
+  `ghcr.io/magicalwig34653/newsletter-rs`: on push to `main` (`sha-<kurz>`) and release tags `v*.*.*`
+  (semver, `sha-<kurz>`), after green smokes; `latest` only after a green full run of that commit. No push from the Mac; server deploys stay with Lino.
+- **Three test levels** (`docs/ci.md`): the job `test-scope (docs|small|full)` decides; risky or unclear changes are
+  always full (`scripts/test_level.py`). A new area for small runs needs its test in `scripts/test-test-level.py`.
 - **Keep the repo small.** Do not commit PDFs or images over 200 KB: attach them to the card or shrink them first
   (WebP). Concept PDFs belong on the card. The git history is not rewritten.
 - Delete branches after the merge (GitHub deletes PR branches itself).

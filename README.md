@@ -517,7 +517,7 @@ that the program no longer reads are named by `settings.sh --check` as a hint; â
 | `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `ENCRYPTION_KEY_OLD_SECRET` | `<STACK>_<purpose>` | Names of the Swarm secrets in `.env`; `settings.sh --secret-file` enters a new one for database password and key, `--rotate` keeps the previous key in `ENCRYPTION_KEY_OLD_SECRET` until rollout |
 | `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | â€“ | `DATABASE_URL` or the key for the secrets in the database from a file (Swarm secret); never both at the same time |
 | `NEWSLETTER_SWARM_PORT` | `38090` | Host port of the app (routing mesh, like Todolino 38080); the server's TLS proxy forwards to `127.0.0.1:38090`. No external Docker network needed; block the port from outside |
-| `NEWSLETTER_RELEASE_CHANNEL` | first installation `stable`, existing ones without the line `rolling` | Where `update.sh` gets the state from: `stable` = newest GitHub release, `rolling` = latest state of main |
+| `NEWSLETTER_RELEASE_CHANNEL` | first installation `stable`, existing ones without the line `rolling` | Where `update.sh` gets the state from: `stable` = newest GitHub release, `rolling` = newest fully tested state of main |
 | `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: no migration at startup, `/ready` reports 503 until `newsletter migrate` has run (set in the stack) |
 
 ### Stack of program, MariaDB and Mailpit (Compose, one host without Swarm)

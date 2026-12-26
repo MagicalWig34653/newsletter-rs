@@ -90,8 +90,8 @@ The reasons per item are in the source repo in
 ## Image and updates
 
 **Release channel** (`NEWSLETTER_RELEASE_CHANNEL` in `.env`, change with `settings.sh --set`): `stable` takes the newest
-GitHub release (image `1.2.3`) and fetches the matching scripts (tag `deploy-1.2.3`), `rolling` the latest state
-of main (`sha-<short>`). A release only appears once its image is in the registry; if it is missing anyway,
+GitHub release (image `1.2.3`) and fetches the matching scripts (tag `deploy-1.2.3`), `rolling` the newest fully tested
+state of main (`sha-<short>`, behind `latest`). A release only appears once its image is in the registry; if it is missing anyway,
 `update.sh` says “Version X wird noch gebaut, bitte später erneut” and changes nothing. `setup.sh` asks before
 creating anything on the first installation; run the same command again later. Without the line, `stable` applies on
 the first installation (the first update enters it into the `.env`), `rolling` on existing installations. The earlier
