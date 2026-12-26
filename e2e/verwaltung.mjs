@@ -456,7 +456,7 @@ await p.getByRole('dialog').getByRole('button', { name: 'Hinzufügen' }).click()
 await p.getByText(`${anna} ist eingetragen und bekommt eine Bestätigungs-Mail.`).waitFor();
 // Never active directly: unconfirmed until the person confirms.
 await p.getByLabel('Suche').fill(anna);
-await p.locator('tr', { hasText: anna }).getByText('unbestätigt').waitFor();
+await p.locator('tr', { hasText: anna }).getByRole('button', { name: 'Status: unbestätigt' }).waitFor();
 const bestaetigung = link(await mail(anna, 'Bitte bestätigen Sie'), '/confirm');
 const leser = await neueSeite();
 await leser.goto(bestaetigung);
@@ -466,7 +466,7 @@ await leser.context().close();
 await p.reload();
 await h1(p, 'Empfänger');
 await p.getByLabel('Suche').fill(anna);
-await p.locator('tr', { hasText: anna }).getByText('angemeldet', { exact: true }).waitFor();
+await p.locator('tr', { hasText: anna }).getByRole('button', { name: 'Status: angemeldet', exact: true }).waitFor();
 // The filter „Abgemeldet“ does not show it (the search stays limited to its address; the DB is shared with
 // browser.mjs).
 await setStatus(p, 'Abgemeldet');
@@ -535,14 +535,14 @@ const zeileBreit = await filterzeile();
 const spalte = (await p.locator('main table th').allTextContents()).at(-1);
 const fenster = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });
-const karte = p.locator('main ul').getByRole('link').filter({ hasText: lang });
-await karte.getByText('unbestätigt').waitFor();
+const karte = p.locator('main ul li').filter({ hasText: lang });
+await karte.getByRole('button', { name: 'Status: unbestätigt' }).waitFor();
 const zeileHandy = await filterzeile();
 const adresseGanz = await karte.getByText(lang, { exact: true }).evaluate((e) => {
   const r = e.getBoundingClientRect();
   return e.scrollWidth <= e.clientWidth && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth;
 });
-await karte.click();
+await karte.getByRole('link').click();
 await h1(p, lang);
 await p.getByRole('heading', { name: 'Verlauf' }).waitFor();
 const einzeln = {

@@ -313,8 +313,7 @@ await p.getByRole('button', {name:'Tags: Kartenverkauf', exact:true}).waitFor();
 const empfZeile = p.getByRole('row', { name: new RegExp(LESER) });
 await empfZeile.waitFor();
 // Whoever signs up through the form with a tag and confirms is a subscriber (no longer „kein Newsletter“).
-assert.match(await empfZeile.innerText(), /angemeldet/);
-assert.doesNotMatch(await empfZeile.innerText(), /kein newsletter/);
+await empfZeile.getByRole('button', { name: 'Status: angemeldet', exact: true }).waitFor();
 assert.match(await empfZeile.innerText(), /Kartenverkauf/);
 await bilder(p, 'empfaenger-tag');
 // On the phone: tag badge on the card.
