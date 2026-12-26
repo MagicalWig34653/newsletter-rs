@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import * as playwright from '../../scripts/node_modules/playwright/index.mjs';
 import { link, passkeyEinrichten, postfach } from '../../scripts/browser-hilfen.mjs';
-import { draftCardShowsMail, measure } from './rules.mjs';
+import { draftCardShowsMail, measure, switchScheme } from './rules.mjs';
 import { filmMovement, holdTransitions, longestFrame } from './motion.mjs';
 import { LOW_RIGHTS, MARKER, seed } from './seed.mjs';
 
@@ -96,16 +96,12 @@ async function settle(page) {
 async function record(page, where, { full = false, mail = false } = {}) {
   counts.states++;
   for (const scheme of SCHEMES) {
-    await page.emulateMedia({ colorScheme: scheme });
-    // Colour transitions would be photographed and measured half way.
-    const still = await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' }).catch(() => null);
-    await page.waitForTimeout(120);
+    if (!await switchScheme(page, scheme)) failed.add(`${where.browser} ${where.width}px "${where.page}" ${where.state}: the administration did not switch to ${scheme}`);
     const image = `${where.browser}/${where.width}/${where.page}--${slug(where.state)}--${scheme}.jpg`;
     await page.screenshot({ path: `${OUT}/${image}`, type: 'jpeg', quality: 70, fullPage: full }).then(() => counts.images++);
     for (const f of await page.evaluate(measure, { mail })) add(f, { ...where, scheme, image });
-    await still?.evaluate((el) => el.remove()).catch(() => {});
   }
-  await page.emulateMedia({ colorScheme: SCHEMES[0] });
+  await switchScheme(page, SCHEMES[0]);
 }
 
 /** Everything that can be clicked, one per kind (the rows of a list count once). Marks them with data-ui-check. */
@@ -392,6 +388,23 @@ async function movements(page, where) {
   await film('open-draft', 'drafts', (p) => p.getByRole('link', { name: /Weihnachtsfeier/ }).first().click({ timeout: 4000 }));
   await film('open-dialog', 'newsletter', edit);
   await film('close-dialog', 'newsletter', (p) => p.keyboard.press('Escape'), async (p) => { await edit(p); await settle(p); });
+  // Pointing with the mouse (desktop only). Messages that pop up do not exist, folded parts open without movement and
+  // the list of a <select> is drawn by the operating system, not by the page: nothing more to film there.
+  if (where.width >= 1024) {
+    const away = async (p) => { await p.mouse.move(0, 0); await settle(p); };
+    await film('hover-button', 'recipients', (p) => p.getByRole('button', { name: /Empfänger hinzufügen/ }).first().hover({ timeout: 4000 }), away);
+    const collapse = async (p) => {
+      const button = p.getByRole('button', { name: 'Seitenleiste einklappen' });
+      if (await button.isVisible().catch(() => false)) await button.click({ timeout: 4000 });
+      await away(p);
+    };
+    await film('hover-collapsed-menu', '', async (p) => {
+      await menuLink(p, 'Entwürfe').hover({ timeout: 4000 });
+      await p.getByRole('tooltip').first().waitFor({ timeout: 4000 });
+    }, collapse);
+    await openPage(page, '');
+    await page.getByRole('button', { name: 'Seitenleiste ausklappen' }).click({ timeout: 4000 }).catch(() => {});
+  }
   if (where.width < 1024) {
     await film('open-menu', '', (p) => p.getByRole('button', { name: 'Navigation öffnen' }).click({ timeout: 4000 }));
     await film('close-menu', '', (p) => p.keyboard.press('Escape'), openMenu);

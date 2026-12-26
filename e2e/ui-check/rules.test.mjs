@@ -2,7 +2,7 @@
 // Run: node e2e/ui-check/rules.test.mjs  (needs Playwright in scripts/node_modules; BROWSER=chromium|firefox|webkit)
 import assert from 'node:assert/strict';
 import * as playwright from '../../scripts/node_modules/playwright/index.mjs';
-import { draftCardShowsMail, measure } from './rules.mjs';
+import { draftCardShowsMail, switchScheme, measure } from './rules.mjs';
 import { filmMovement, holdTransitions } from './motion.mjs';
 
 const BASE_CSS = '*{border:0 solid}button{border-width:1px}body{margin:0;font:16px/1.4 sans-serif;background:#eceeef;color:#111}';
@@ -44,9 +44,18 @@ const CASES = [
   ['orange-button-dark-text',
     '<button style="background:#e5883f;color:#1a1a1a;border:0;padding:12px">Speichern</button>',
     '<button style="background:#b83e00;color:#fff;border:0;padding:12px">Speichern</button>'],
+  ['cut-off-sideways', '<div style="overflow-x:auto;width:300px"><table style="width:500px"><tr><td>Adresse</td><td>Herkunft</td></tr></table></div>',
+    '<div style="overflow-x:auto;width:600px"><table style="width:500px"><tr><td>Adresse</td><td>Herkunft</td></tr></table></div>'],
+  ['destructive-not-red', '<button>Endgültig löschen</button>', '<button style="background:#b00020;color:#fff">Endgültig löschen</button>'],
+  ['stacked-row-buttons', '<ul><li style="width:800px"><button>Ändern</button><br><button>Löschen</button></li></ul>', '<ul><li style="width:800px"><button>Ändern</button> <button>Löschen</button></li></ul>'],
+  ['wrapped-number', '<p style="width:40px;overflow-wrap:anywhere">1234567890</p>', '<p>1234567890</p>'],
+  ['text-at-edge', '<p>Hinweis am Rand</p>', '<p style="margin-left:20px">Hinweis mit Abstand</p>'],
+  ['outside-bar', '<div role="toolbar" style="height:30px;background:#eee;margin-top:40px"><button style="position:relative;top:-20px">Fassung festhalten</button></div>',
+    '<div role="toolbar" style="height:30px;background:#eee;margin-top:40px"><button>Fassung festhalten</button></div>'],
 ];
 // Situations that look like a defect to a naive measurement and must stay quiet.
 const QUIET = [
+  ['text-at-edge', '<p style="margin-left:700px;width:150px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Absender: eine Beispielpraxis am Stadtpark mit langem Namen</p>'],
   // The tick of a chosen box or of a button is no passed step.
   ['passed-step-not-green', '<ul><li><button role="checkbox" aria-checked="true"><svg class="lucide-check" width="14" height="14" style="color:#fff"></svg></button></li></ul>'],
   // The name of a reader page is a label, not a notice.
@@ -102,6 +111,26 @@ await page.goto('about:blank');
 await page.setContent('<style>main{animation:400ms linear both slide}@keyframes slide{from{opacity:.4}}</style><main><h1 style="position:absolute;width:1px;height:1px;overflow:hidden">Betreff</h1><div><h1>Überschrift der Mail</h1></div></main>');
 const editing = await filmMovement(page, () => Promise.resolve(), async (i) => `frame ${i}`);
 if (editing.findings.length) failures.push(`pages-overlap: false alarm on a title only for screen readers (${editing.findings[0].what})`);
+// The picture of the other colour scheme shows the end of the switch, not a colour half way. The program allows no
+// styles from outside (CSP), so the check cannot switch the transitions off with a style of its own.
+await page.goto('about:blank');
+await page.setContent(`<meta http-equiv="Content-Security-Policy" content="style-src 'nonce-a'"><style nonce="a">button{color:rgb(0,0,0);transition:color 5s}
+  @media (prefers-color-scheme:dark){button{color:rgb(255,255,255)}}</style><button>Abbrechen</button>`);
+await page.locator('button').evaluate((b) => getComputedStyle(b).color);
+await switchScheme(page, 'dark');
+const shown = await page.locator('button').evaluate((b) => getComputedStyle(b).color);
+if (shown !== 'rgb(255, 255, 255)') failures.push(`colour scheme: photographed half way (${shown})`);
+await page.emulateMedia({ colorScheme: 'light' });
+// The administration switches its theme by script, and a browser without a screen may tell it late: the picture
+// waits for that, and says so when it never happens.
+for (const [script, expected] of [["m.addEventListener('change', () => setTimeout(() => document.documentElement.classList.toggle('dark', m.matches), 800))", true], ['', false]]) {
+  await page.route('http://check.test/admin/', (route) => route.fulfill({ contentType: 'text/html', body: `<p>Konto</p><script>const m = matchMedia('(prefers-color-scheme: dark)');${script}</script>` }));
+  await page.goto('http://check.test/admin/');
+  const followed = await switchScheme(page, 'dark');
+  if (followed !== expected || (expected && !await page.evaluate(() => document.documentElement.classList.contains('dark')))) failures.push(`theme: ${expected ? 'did not wait for it' : 'did not notice that it never switched'} (${followed})`);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.unroute('http://check.test/admin/');
+}
 await browser.close();
 assert.deepEqual(failures, []);
 console.log(`rules: ${CASES.length} defects found, fixed versions quiet.`);

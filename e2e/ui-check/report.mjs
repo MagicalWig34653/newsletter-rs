@@ -4,6 +4,8 @@
 import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { planSheets } from './sheets.mjs';
 
 const [out, ...parts] = process.argv.slice(2);
 if (!out || !parts.length) throw new Error('usage: report.mjs <output-dir> <part-dir> [...]');
@@ -49,30 +51,29 @@ const report = {
   reviewer: null,
 };
 
-// Contact sheets: one per page and state, a row per browser, a column per width.
+// Contact sheets (see sheets.mjs): every picture at its own width.
 const montage = ['montage', 'magick'].find((c) => spawnSync(c, ['-version']).status === 0);
 if (montage) {
   mkdirSync(`${out}/sheets`, { recursive: true });
-  const groups = new Map();
+  const pictures = [];
   for (const browser of Object.keys(browsers)) {
     for (const width of report.widths) {
       let files = [];
       try { files = readdirSync(`${out}/images/${browser}/${width}`); } catch { continue; }
       for (const file of files.sort()) {
-        // The number of a click differs between widths, its label does not.
-        const name = file.startsWith('movement-') ? file.replace(/--\d+\.jpg$/, `--${browser}`) : file.replace(/\.jpg$/, '').replace(/--click-\d+-/, '--click-');
-        if (!groups.has(name)) groups.set(name, []);
-        groups.get(name).push(['-label', `${browser} ${width}px`, `${out}/images/${browser}/${width}/${file}`]);
+        const hash = createHash('sha256').update(readFileSync(`${out}/images/${browser}/${width}/${file}`)).digest('hex');
+        pictures.push({ browser, width, file, hash });
       }
     }
   }
-  for (const [name, tiles] of groups) {
-    const columns = name.startsWith('movement-') ? 6 : report.widths.length;
-    const r = spawnSync(montage, [...(montage === 'magick' ? ['montage'] : []), ...tiles.flat(), '-tile', `${columns}x`, '-geometry', '480x640>+6+6', '-pointsize', '18', `${out}/sheets/${name}.jpg`]);
+  const sheets = planSheets(pictures);
+  for (const { name, columns, cell, tiles } of sheets) {
+    const inputs = tiles.flatMap((t) => ['-label', `${t.browser} ${t.width}px`, `${out}/images/${t.browser}/${t.width}/${t.file}`]);
+    const r = spawnSync(montage, [...(montage === 'magick' ? ['montage'] : []), ...inputs, '-tile', `${columns}x`, '-geometry', `${cell[0]}x${cell[1]}>+6+6`, '-pointsize', '24', `${out}/sheets/${name}.jpg`]);
     if (r.status !== 0) report.notChecked.push(`sheet ${name}: ${String(r.stderr).slice(0, 100)}`);
   }
-  report.counts.sheets = groups.size;
-  console.log(`${groups.size} contact sheets in ${out}/sheets`);
+  report.counts.sheets = sheets.length;
+  console.log(`${sheets.length} contact sheets in ${out}/sheets`);
 }
 writeFileSync(`${out}/report.json`, `${JSON.stringify(report, null, 1)}\n`);
 
