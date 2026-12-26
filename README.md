@@ -3,6 +3,8 @@
 A lean, open-source newsletter system in Rust: people sign up on a web page, confirm their signup by e-mail
 (double opt-in) and can unsubscribe at any time – also with one click directly in their mail program.
 
+**Project page (German):** <https://magicalwig34653.github.io/newsletter-rs/>
+
 ## Features (stage 1)
 
 - **Forms (opt-in ways)** per newsletter under “Formulare”: name, tag, connection (PHP SDK or own domain), own
@@ -651,6 +653,9 @@ The scripts only start their own containers (prefix `newsletter-rs-`) and remove
 In tests, mails go exclusively to the test mail server Mailpit, addresses only under `example.test`.
 
 Developing the interface locally: start the program on port 8080, then `cd frontend && npm run dev`.
+
+The project page is the static folder `site/`; `.github/workflows/pages.yml` tests it with `node e2e/site.mjs`
+(Chromium, Firefox, WebKit) and publishes it on push to `main`.
 
 ## License
 
