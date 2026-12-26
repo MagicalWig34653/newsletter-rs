@@ -538,7 +538,8 @@ if (!LAYOUT_REPORT_ONLY) {
   const clipped = await page.getByText(subject).first().evaluate((e) => e.scrollWidth > e.clientWidth);
   check(!clipped, 'the subject is cut off in the phone list of drafts');
 
-  // Lab glass: the envelope window is the title of a draft and of a campaign; a long subject must not end after two lines.
+  // Lab glass: the envelope window is the title of a campaign; a long subject must not end after two lines. (The draft
+  // list shows two lines and the whole subject on hover: e2e/draft-gallery.mjs.)
   const longSubject = `${subject}, Führungen durch alle Räume und einem Rückblick auf das ganze Jahr`;
   await page.route('**/admin/api/campaigns', async (route) => {
     const json = await (await route.fetch()).json();
@@ -547,7 +548,7 @@ if (!LAYOUT_REPORT_ONLY) {
   });
   for (const [width, h] of [[390, 844], [820, 1180], [1440, 900]]) {
     await page.setViewportSize({ width, height: h });
-    for (const path of ['drafts', 'campaigns']) {
+    for (const path of ['campaigns']) {
       await open(path);
       const title = page.locator('main [data-testid="envelope"] b').first();
       await title.waitFor();

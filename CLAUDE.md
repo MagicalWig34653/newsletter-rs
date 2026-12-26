@@ -51,6 +51,8 @@
   a browser test
 - `make draft-selection-images` – ticking several drafts (delete, assign to another customer), all states
   (`docs/bilder/draft-selection/`, not committed), also a browser test
+- `make draft-gallery-images` – drafts as tiles or list with mail preview, all states, 390 px and desktop, light and dark
+  (`target/draft-gallery-images/`), also a browser test
 - `make mail-editor-images` – mail editor in a draft (blocks, image from „Medien“, HTML), all states, 390 px and desktop,
   light and dark (`docs/bilder/mail-editor/`), also a browser test
 - `make ai-assist-images` – AI help in the mail editor (locked without a key, setup, proposals with before and after, errors,

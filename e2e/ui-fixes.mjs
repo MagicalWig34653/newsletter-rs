@@ -98,7 +98,7 @@ async function walkThrough(engine, browser, device, viewport) {
     await settle(p);
   };
 
-  // Drafts: a real preview of the mail on the envelope, also for pasted HTML.
+  // Drafts: a real preview of the mail on the tile, also for pasted HTML.
   await check(`${tag} draft preview`, async () => {
     await open('/drafts');
     const card = p.getByRole('link', { name: /^Einladung zum Herbstfest/ });
