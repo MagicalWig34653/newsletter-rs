@@ -1,4 +1,4 @@
-# Aus Kunden werden Newsletter
+# Customers become newsletters
 
 <style>
   body { font-size: 8.7pt; line-height: 1.28; }
@@ -11,193 +11,193 @@
   .picture img { max-height: 258mm; display: block; margin: 0 auto; }
 </style>
 
-Konzept vom 20.12.2026. Noch nichts davon ist gebaut. Alle Namen und Adressen in den Bildern sind erfunden.
+Concept of 20.12.2026. None of it is built yet. All names and addresses in the images are invented.
 
-**Kurz:** Was heute „Kunde“ heißt, heißt künftig **Newsletter**: eine Anmeldeliste mit allem, was dazugehört.
-Newsletter lassen sich in **Gruppen** legen. Rechte gibt es je Newsletter oder je Gruppe. Jeder Newsletter hat
-seine eigene Adressliste, eine gemeinsame Liste gibt es nicht. Links, Website-Anbindung und Daten bleiben, wie sie
-sind; es wird keine Adresse kopiert und keine Mail verschickt.
+**In short:** what is called „Kunde“ today is in future called **Newsletter**: a signup list with everything that belongs to it.
+Newsletters can be put into **groups**. There are rights per newsletter or per group. Every newsletter has
+its own address list, there is no common list. Links, website connection and data stay as they
+are; no address is copied and no mail is sent.
 
-## Deine Fragen
+## Your questions
 
-Frage 5 ist beantwortet, die anderen sind offen. Antwort reicht so: „alles wie empfohlen“ oder „3 anders: …“.
+Question 5 is answered, the others are open. An answer like this is enough: „all as recommended“ or „3 differently: …“.
 
-| # | Frage | Empfehlung | Sonst |
+| # | Question | Recommendation | Otherwise |
 |---|---|---|---|
-| 1 | Newsletter-Gruppen nur in einer Ebene, ein Newsletter in höchstens einer Gruppe? (Bild 1, 2, 4) | **Ja.** Jeder sieht auf einen Blick, wer Zugriff hat. | Verschachtelt oder mehrfach: flexibler, aber kaum durchschaubar. |
-| 2 | Rechte als **Rollen**, einmal festgelegt, je Person für einen Newsletter oder eine Gruppe vergeben? (Bild 3) | **Ja.** Ersetzt die heutigen Rechte-Gruppen, die je Kunde einzeln gepflegt werden. | Rechte-Gruppen je Newsletter behalten: weniger Umbau, aber jede Änderung mehrfach. |
-| 3 | Dieselbe Adresse in zwei Newslettern sind zwei getrennte Einträge, Abmelden gilt nur dort? (Bild 5) | **Ja.** So ist die Datenbank heute schon gebaut. | Ein Knopf „von allen abmelden“: bräuchte doch eine übergreifende Liste. |
-| 4 | Wegen deiner Antwort zu 5 sollte niemand nur vorgemerkt sein: angekündigte Mail und 30-Tage-Frist streichen? | **Ja.** Findet die Umstellung doch jemanden, bricht sie ab, ohne etwas zu ändern. | Wie zuerst gedacht: eine Mail mit Einladung, nach 30 Tagen ohne Anmeldung löschen. |
-| 5 | Altes „Vormerken“ übergangsweise weiterlaufen lassen? | **Beantwortet: Nein, das war nie in Verwendung.** Es entfällt mit dem Umbau, ohne Übergang. | – |
-| 6 | Empfänger zwischen Newslettern verschieben bleibt, nur für den Betreiber, mit Hinweis zur Einwilligung? (Bild 6) | **Ja.** Wird für falsch einsortierte Importe gebraucht. | Streichen: dann nur Export und Import, der Nachweis geht verloren. |
-| 7 | Löschen in zwei Stufen: „Stilllegen“ (rückgängig) und „Endgültig löschen“ mit Download vorher, ohne Wartefrist? (Bild 7) | **Ja.** „Stilllegen“ ist schon das Sicherheitsnetz. | Mit 30 Tagen Frist: Sicherheitsnetz, aber Daten bleiben länger als gewollt. |
-| 8 | Anmelde-Mails: auf Dauer nur eine Ebene je Newsletter, ohne eigene Texte je Tag (und ohne Vormerk-Mail)? | **Ja.** Tags lösen nie eine Mail aus. | Je Tag eigene Texte behalten, wie im angenommenen Mail-Konzept. |
-| 9 | Reihenfolge: erst der Umbau (Schritt 1 und 2), dann die neuen Seiten (Ansichten, Domains, Speichergrenze)? | **Ja.** Sonst werden die Seiten zweimal gebaut. | Parallel: schneller sichtbar, mehr Nacharbeit. |
+| 1 | Newsletter groups only on one level, a newsletter in at most one group? (figures 1, 2, 4) | **Yes.** Everyone sees at a glance who has access. | Nested or multiple: more flexible, but hardly comprehensible. |
+| 2 | Rights as **roles**, defined once, granted per person for a newsletter or a group? (figure 3) | **Yes.** Replaces today's rights groups, which are maintained separately per customer. | Keep rights groups per newsletter: less rework, but every change several times. |
+| 3 | The same address in two newsletters are two separate entries, unsubscribing applies only there? (figure 5) | **Yes.** The database is already built this way today. | A button „unsubscribe from all“: would need an overarching list after all. |
+| 4 | Because of your answer to 5 nobody should be merely pre-registered: drop the announced mail and the 30-day period? | **Yes.** If the conversion finds someone after all, it aborts without changing anything. | As first intended: one mail with an invitation, delete after 30 days without signup. |
+| 5 | Keep the old „Vormerken“ (pre-registration) running for a transition period? | **Answered: no, it was never in use.** It is dropped with the rework, without transition. | – |
+| 6 | Moving recipients between newsletters stays, only for the operator, with a note on consent? (figure 6) | **Yes.** Needed for wrongly sorted imports. | Drop it: then only export and import, the proof is lost. |
+| 7 | Deleting in two stages: „Stilllegen“ (reversible) and „Endgültig löschen“ with download beforehand, without a waiting period? (figure 7) | **Yes.** „Stilllegen“ is already the safety net. | With a 30-day period: safety net, but data stays longer than wanted. |
+| 8 | Signup mails: permanently only one level per newsletter, without own texts per tag (and without pre-registration mail)? | **Yes.** Tags never trigger a mail. | Keep own texts per tag, as in the accepted mail concept. |
+| 9 | Order: first the rework (steps 1 and 2), then the new pages (views, domains, storage limit)? | **Yes.** Otherwise the pages are built twice. | In parallel: visible sooner, more rework. |
 
-## Nachtrag: deine vier Wünsche (20.12., 20:10)
+## Addendum: your four wishes (20.12., 20:10)
 
-An den offenen Fragen ändert das nichts. Gebaut wird es schon auf dem heutigen Stand (Karte 2C527233), der Umbau nimmt es mit.
+This changes nothing about the open questions. It is already being built on today's state (card 2C527233), the rework takes it along.
 
-| Wunsch | So steht es im Konzept |
+| Wish | How the concept has it |
 |---|---|
-| Formular ohne Tag | Der Tag je Formular ist freiwillig. Ohne Tag meldet das Formular nur zum Newsletter an. |
-| Durch welches Formular? | Jede Adresse hat einen **Anmeldeverlauf**: je Eintragung Datum, Weg (Formular mit Namen, Website-Anbindung, Import, von Hand), Tag und ob eine Mail ging. Ein zweites Formular ergibt eine zweite Zeile. Der Name bleibt lesbar, auch wenn das Formular gelöscht wird. Fehlt die Angabe bei alten Einträgen, steht „Weg nicht bekannt“. |
-| Eine Bestätigung je Newsletter | **Tags lösen nie eine Mail aus.** Wer sich erneut anmeldet, solange der Link gilt (7 Tage), auch über ein anderes Formular, bekommt keine zweite Mail; der eine Klick bestätigt alles. Ist der Link abgelaufen, geht bei neuer Anmeldung wieder eine Mail raus, sonst käme die Person nie mehr rein. |
-| Notizen | Je Adresse und Newsletter (dieselbe Adresse in zwei Newslettern hat getrennte Notizen), in der Oberfläche und per MCP. Sie gehen beim Verschieben mit, werden beim Löschen gelöscht und stehen nie in einer Mail. |
+| Form without a tag | The tag per form is optional. Without a tag the form only signs up for the newsletter. |
+| Through which form? | Every address has a **signup history**: per entry date, route (form with name, website connection, import, by hand), tag and whether a mail went out. A second form gives a second row. The name stays readable even if the form is deleted. If the information is missing for old entries, it says „Weg nicht bekannt“. |
+| One confirmation per newsletter | **Tags never trigger a mail.** Whoever signs up again while the link is valid (7 days), also via another form, gets no second mail; the one click confirms everything. If the link has expired, a new signup sends a mail again, otherwise the person would never get in. |
+| Notes | Per address and newsletter (the same address in two newsletters has separate notes), in the UI and via MCP. They move along when moving, are deleted when deleting and never appear in a mail. |
 
-## Aufbau
+## Structure
 
 
 ```
-Newsletter-Gruppe          (freiwillig; regelt nur Ordnung und Zugriff)
-└─ Newsletter              (heute: Kunde)
-   ├─ Empfänger (mit Anmeldeverlauf und Notizen), Tags, Adressgruppen, Import, Export, Abmeldungen, Sperren
-   ├─ Entwürfe, Versände, Berichte
-   ├─ Formulare, Website-Schlüssel, Anmeldeseite
-   └─ Absender, Mailserver, Adresse in E-Mails, Bilder, Einstellungen
+Newsletter group           (optional; only governs order and access)
+└─ Newsletter              (today: customer)
+   ├─ Recipients (with signup history and notes), tags, address groups, import, export, unsubscriptions, blocks
+   ├─ Drafts, sends, reports
+   ├─ Forms, website key, signup page
+   └─ Sender, mail server, address in e-mails, images, settings
 ```
 
-**Datenmodell.** Der heutige Kunden-Datensatz *wird* der Newsletter: gleicher Name, gleiche Kennungen, gleiche
-Schlüssel. Die zweite, innere Listen-Ebene (heute genau eine Liste je Kunde) bleibt unsichtbar und wird erst in einem
-späteren Schritt entfernt. Neu sind Gruppen, Rollen, der Anmeldeverlauf
-(ein Eintrag je Eintragung) und die Notizen; beim Formular wird der Tag freiwillig. Keine Gruppe entsteht von selbst.
+**Data model.** Today's customer record *becomes* the newsletter: same name, same identifiers, same
+keys. The second, inner list level (today exactly one list per customer) stays invisible and is only removed in a
+later step. New are groups, roles, the signup history
+(one entry per signup) and the notes; for the form the tag becomes optional. No group is created by itself.
 
-| Gehört zum Newsletter | Anmerkung |
+| Belongs to the newsletter | Remark |
 |---|---|
-| Mailserver, Absender, Antwort-Adresse | eigener Server (gehört genau einem) oder gemeinsamer mit eigenem Absender |
-| Domain bzw. Adresse in E-Mails | eine Domain gehört genau einem Newsletter |
-| Website-Schlüssel, SDK, Formulare, Anmeldeseite, Abmelde- und Bestätigungslinks | alles bleibt gültig |
-| Entwürfe, Versände, Bilder und Anhänge | samt Speichergrenze; Vorlagen gibt es heute nicht, es kommen keine dazu |
-| Tags, Adressgruppen, Ansichten, Impressum, Datenschutz, Farbe, Texte, Anmelde-Mails, Test-Adressen, Protokoll | |
+| Mail server, sender, reply address | own server (belongs to exactly one) or shared one with own sender |
+| Domain or address in e-mails | a domain belongs to exactly one newsletter |
+| Website key, SDK, forms, signup page, unsubscribe and confirmation links | everything stays valid |
+| Drafts, sends, images and attachments | including storage limit; there are no templates today, none are added |
+| Tags, address groups, views, legal notice, privacy policy, colour, texts, signup mails, test addresses, audit log | |
 
-Eine **Newsletter-Gruppe** hat nur einen Namen: keine eigenen Einstellungen, keine gemeinsame Liste, kein Versand an
-die ganze Gruppe.
+A **newsletter group** only has a name: no own settings, no common list, no send to
+the whole group.
 
-**Die Seite „Newsletter“** ersetzt die Seite „Kunden“. Gruppen anlegen und Newsletter hineinlegen kann nur der Betreiber, weil sich damit
-ändert, wer Adressen sieht. Die bisherigen Adressgruppen bei den Empfängern heißen überall „Adressgruppe“, damit
-„Gruppe“ nur eines bedeutet.
+**The page „Newsletter“** replaces the page „Kunden“. Only the operator can create groups and put newsletters into them, because that
+changes who sees addresses. The previous address groups on the recipients are called „Adressgruppe“ everywhere, so that
+„Gruppe“ means only one thing.
 
-## Rechte
+## Rights
 
-- **Zugriff** = Person + Rolle + ein Newsletter *oder* eine Gruppe. Der Betreiber (Superadmin) darf immer alles.
-- Eine Gruppen-Rolle gilt für alle Newsletter in der Gruppe, auch für später hinzugefügte. Wird ein Newsletter
-  herausgenommen, endet der Zugriff sofort.
-- Wer Personen verwalten darf, kann nur dort und nur bis zu den eigenen Rechten Zugriff geben (wie heute).
-- Die Rollen in Bild 3 sind Beispiele. Was eine Rolle darf, steht bei der Rolle selbst als kurze Liste in der Oberfläche
+- **Access** = person + role + a newsletter *or* a group. The operator (superadmin) may always do everything.
+- A group role applies to all newsletters in the group, also ones added later. If a newsletter is
+  taken out, access ends immediately.
+- Whoever may manage persons can grant access only there and only up to their own rights (as today).
+- The roles in figure 3 are examples. What a role may do is listed at the role itself as a short list in the UI
   („Adresspflege: Empfänger ansehen, importieren, Tags setzen“; „Verwaltung: zusätzlich Einstellungen, Formulare und
-  Personen“). Die Namen und Rechte kommen aus den heutigen Rechte-Gruppen.
-- Alle bisherigen Kunden-Rechte werden Newsletter-Rechte. Gleiche Rechte-Gruppen verschiedener Kunden werden zu
-  einer Rolle; abweichende behalten ihren Namen mit Zusatz. Ein Test vergleicht je Person vorher und nachher:
-  **niemand gewinnt oder verliert ein Recht.**
+  Personen“). Names and rights come from today's rights groups.
+- All previous customer rights become newsletter rights. Identical rights groups of different customers become
+  one role; differing ones keep their name with a suffix. A test compares per person before and after:
+  **nobody gains or loses a right.**
 
-## Adressliste und Tags
+## Address list and tags
 
-Jeder Newsletter führt seine ganze Liste selbst: Import, Export, Tags, Abmeldungen, unzustellbare und gesperrte
-Adressen (Sperrliste). Es gibt keine globale Liste und keine Suche über alle Newsletter. Folge: Eine Auskunfts- oder
-Löschanfrage einer Person wird je Newsletter geprüft, und eine unzustellbare Adresse in A ist in B noch unbekannt.
+Every newsletter keeps its whole list itself: import, export, tags, unsubscriptions, undeliverable and blocked
+addresses (suppression list). There is no global list and no search across all newsletters. Consequence: an access or
+deletion request by a person is checked per newsletter, and an undeliverable address in A is still unknown in B.
 
-**Tags ohne eigene Bestätigung.** Tags filtern nur, wer unter den Angemeldeten eine Mail bekommt:
+**Tags without their own confirmation.** Tags only filter who among the subscribers gets a mail:
 
-| Wer bekommt den Tag (Formular, SDK) | Was passiert |
+| Who gets the tag (form, SDK) | What happens |
 |---|---|
-| Schon angemeldet | Tag sofort, keine Mail |
-| Neu oder noch nicht bestätigt | höchstens eine Bestätigung für den Newsletter (Nachtrag); der Tag hängt danach dran, Nachweis wie heute |
-| Abgemeldet | wie heute: erst neu bestätigen |
-| Unzustellbar oder gesperrt | nichts |
-| Ein Mitarbeiter setzt den Tag | nur der Tag, keine Mail |
+| Already subscribed | tag immediately, no mail |
+| New or not yet confirmed | at most one confirmation for the newsletter (addendum); the tag is attached afterwards, proof as today |
+| Unsubscribed | as today: confirm anew first |
+| Undeliverable or blocked | nothing |
+| A staff member sets the tag | only the tag, no mail |
 
-Der heutige Haken „Bestätigungsmail“ an Tag, Formular und beim Zuordnen entfällt für Tags; „mit Bestätigung“ gibt es nur
-noch für die Anmeldung zum Newsletter.
+Today's checkbox „Bestätigungsmail“ on tag, form and when assigning is dropped for tags; „with confirmation“ only exists
+for the signup to the newsletter.
 
-Zu beachten: Wer eine fremde Adresse kennt, kann ihr über das öffentliche Formular ein Thema dazusetzen. Er kann
-niemanden neu anmelden.
+Note: whoever knows someone else's address can add a topic to it through the public form. They cannot
+sign anyone up anew.
 
-## Empfänger verschieben
+## Moving recipients
 
-Ersetzt „Anderem Kunden zuweisen“; die Regeln bleiben: nur der Betreiber, Haken zur Einwilligung (nicht vorbelegt,
-Bild 6 zeigt ihn nur zur Ansicht gesetzt; ohne Haken geht das Verschieben nicht), bei gleicher
-Adresse ein Eintrag (eine Abmeldung bleibt eine Abmeldung, beide Nachweise bleiben), alte Links bleiben gültig, für
-eine ganze Liste den Namen eintippen. Entwürfe und andere Dinge lassen sich wie heute mitverschieben.
+Replaces „Anderem Kunden zuweisen“; the rules stay: only the operator, checkbox on consent (not preselected,
+figure 6 shows it ticked only for illustration; without the checkbox moving is not possible), for the same
+address one entry (an unsubscription stays an unsubscription, both proofs stay), old links stay valid, for
+a whole list type in the name. Drafts and other things can be moved along as today.
 
-## Newsletter löschen
+## Deleting a newsletter
 
-Ersetzt die Karte „Kunden löschen“. **Stilllegen:** keine Anmeldung, kein Versand, alle Daten bleiben, jederzeit
-zurück. **Endgültig löschen:** nur Betreiber; vorher Zahlen ansehen und Adressen samt Nachweisen herunterladen,
-Namen eintippen, mit Passkey oder Passwort bestätigen. Gelöscht werden Adressen, Einwilligungen, Entwürfe,
-Versände, Tags, Formulare, Bilder, Domains, Website-Schlüssel und der eigene Mailserver; beim gemeinsamen nur die
-Freigabe. Ein Protokolleintrag ohne Adressen bleibt. Laufende Versände werden vorher angehalten. Ein alter
-Abmeldelink, der den Server noch erreicht, zeigt: „Diese Liste gibt es nicht mehr, Sie bekommen keine Mails mehr.“
+Replaces the card „Delete customers“. **Stilllegen:** no signup, no send, all data stays, back at
+any time. **Endgültig löschen:** operator only; first view the figures and download addresses including proofs,
+type in the name, confirm with passkey or password. Deleted are addresses, consents, drafts,
+sends, tags, forms, images, domains, website keys and the own mail server; for a shared one only the
+sharing. An audit log entry without addresses stays. Running sends are paused beforehand. An old
+unsubscribe link that still reaches the server shows: „Diese Liste gibt es nicht mehr, Sie bekommen keine Mails mehr.“
 
-## Leer, gesperrt, Fehler
+## Empty, locked, errors
 
-- Ohne Zugriff taucht ein Newsletter nirgends auf. Ohne jeden Zugriff steht da: „Ihnen ist noch kein Newsletter freigegeben.“
-- Noch kein Newsletter: Hinweis mit Knopf „Neuer Newsletter“. Leere Gruppe: „Noch kein Newsletter in dieser Gruppe“.
-- Gruppe löschen: die Newsletter bleiben, die Gruppen-Zugriffe enden; die Rückfrage nennt die betroffenen Personen.
-- Stillgelegt: bleibt in der Liste als „Stillgelegt“, die Anmeldeseite nimmt nichts an und sagt das.
-- Verschieben und Löschen gelingen ganz oder gar nicht; bei einem Fehler bleibt alles, wie es war, mit Meldung.
+- Without access a newsletter appears nowhere. Without any access it says: „Ihnen ist noch kein Newsletter freigegeben.“
+- No newsletter yet: notice with the button „Neuer Newsletter“. Empty group: „Noch kein Newsletter in dieser Gruppe“.
+- Deleting a group: the newsletters stay, the group accesses end; the confirmation prompt names the affected persons.
+- Deactivated: stays in the list as „Stillgelegt“, the signup page accepts nothing and says so.
+- Moving and deleting succeed entirely or not at all; on an error everything stays as it was, with a message.
 
-## Umstellung des Bestands
+## Converting existing data
 
-Jeder Kunde wird eins zu eins ein Newsletter. **Das ist eine Annahme, am Live-Bestand nicht geprüft** (auch nicht
-bei der Kubus-Instanz; Live-Systeme fasst das Konzept nicht an). Deshalb prüft die Umstellung vorher selbst: jeder Kunde
-hat genau eine innere Liste, und niemand ist nur vorgemerkt (die Kubus-Interessentenliste vom 18.12. ist das Beispiel,
-bei dem Vorgemerkte entstehen konnten). Die Prüfung ändert nichts und liefert einen Bericht mit Zahlen je Kunde, den
-du beim Update zuerst siehst. Findet sie etwas, **bricht die Umstellung ab, die Instanz bleibt auf dem alten Stand und
-läuft normal weiter**; der Bericht nennt, was vorher zu klären ist (z. B. zwei innere Listen eines Kunden zusammenlegen
-oder die Vorgemerkten bestätigen oder löschen). Erst danach wird neu gestartet. Der Trockenlauf ist die erste
-Aufgabe von Schritt 2. Gebaut wird in Schritten, jeder für sich lauffähig: erst neue
-Tabellen und Felder dazu, Altes erst ganz am Ende entfernen.
+Every customer becomes one newsletter, one to one. **This is an assumption, not checked against the live data** (not even
+for the Kubus instance; the concept does not touch live systems). Therefore the conversion checks itself beforehand: every customer
+has exactly one inner list, and nobody is merely pre-registered (the Kubus prospect list of 18.12. is the example
+where pre-registered people could arise). The check changes nothing and delivers a report with figures per customer, which
+you see first on update. If it finds something, **the conversion aborts, the instance stays on the old state and
+keeps running normally**; the report names what has to be settled first (e.g. merge two inner lists of a customer
+or confirm or delete the pre-registered). Only then is it restarted. The dry run is the first
+task of step 2. It is built in steps, each runnable on its own: first add new
+tables and fields, remove old ones only at the very end.
 
-| # | Inhalt (Größe) | Rückweg auf die alte Version |
+| # | Content (size) | Way back to the old version |
 |---|---|---|
-| 1 | Wort „Newsletter“ in Oberfläche und MCP, Umschalter, Seite „Newsletter“, Gruppen (mittel) | ohne Verlust; die alte Version kennt die Gruppen nicht |
-| 2 | Rollen und Zugriff (groß) | Rechte wie am Umstellungstag; später Vergebenes fehlt, bis wieder umgestellt ist |
-| 3 | Stilllegen und Löschen (mittel) | möglich; Gelöschtes kommt nur aus der Datensicherung zurück |
-| 4 | Tags ohne eigene Bestätigung (mittel) | möglich |
-| 5 | Aufräumen: innere Liste und Vormerkung entfernen, Datenbanknamen auf Englisch (mittel) | nur aus der Datensicherung; erst nach längerem Betrieb |
+| 1 | Word „Newsletter“ in UI and MCP, switcher, page „Newsletter“, groups (medium) | without loss; the old version does not know the groups |
+| 2 | Roles and access (large) | rights as on the day of conversion; anything granted later is missing until converted again |
+| 3 | Deactivating and deleting (medium) | possible; deleted things only come back from the backup |
+| 4 | Tags without their own confirmation (medium) | possible |
+| 5 | Cleanup: remove inner list and pre-registration, database names in English (medium) | only from the backup; only after longer operation |
 
-**Vormerken** war nie in Verwendung und entfällt mit dem Umbau, samt eigener Mail. Die Umstellung prüft vorher, dass
-niemand nur vorgemerkt ist; sonst bricht sie ab, ohne etwas zu ändern (Frage 4).
+**Vormerken** (pre-registration) was never in use and is dropped with the rework, including its own mail. The conversion first checks that
+nobody is merely pre-registered; otherwise it aborts without changing anything (question 4).
 
-## Per MCP (Assistent)
+## Via MCP (assistant)
 
-Alles, was die Oberfläche kann, kann der Assistent auch, mit denselben Grenzen: Er hat nie mehr Rechte als das Konto,
-mit dem er arbeitet. Eine Funktion gibt es nur einmal, die Oberfläche und der Assistent nutzen dieselbe Stelle im Programm.
+Everything the UI can do, the assistant can do too, with the same limits: it never has more rights than the account
+it works with. A function exists only once, the UI and the assistant use the same place in the program.
 
-| Funktion | Per MCP | Grenze |
+| Function | Via MCP | Limit |
 |---|---|---|
-| Gruppen anlegen, umbenennen, Newsletter hineinlegen oder herausnehmen, Gruppe löschen | ja (`newsletter_groups`, `newsletter_group_save`, `newsletter_group_assign`, `newsletter_group_delete`; schon gebaut) | nur Betreiber; die Gruppe löschen zeigt zuerst die betroffenen Personen |
-| Rollen vergeben und entziehen (Person + Rolle + Newsletter oder Gruppe) | ja (Schritt 2) | nur bis zu den eigenen Rechten, wie in der Oberfläche |
-| Empfänger verschieben | ja (Schritt 3) | nur Betreiber; die Einwilligung muss ausdrücklich bestätigt werden, es gibt keine Voreinstellung |
-| Stilllegen und wieder aktivieren | ja (Schritt 3) | wie in der Oberfläche |
-| Endgültig löschen | ja (Schritt 3), aber zweistufig: erst die Zahlen und den Adress-Download abrufen, dann mit dem eingetippten Namen des Newsletters löschen | nur Betreiber; ein Assistent ohne Betreiberrecht wird abgewiesen; statt Passkey zählt der eingetippte Name (wer das strenger will, kann das Löschen für den Assistenten ganz sperren) |
+| Create, rename groups, put newsletters in or take them out, delete group | yes (`newsletter_groups`, `newsletter_group_save`, `newsletter_group_assign`, `newsletter_group_delete`; already built) | operator only; deleting the group first shows the affected persons |
+| Grant and revoke roles (person + role + newsletter or group) | yes (step 2) | only up to one's own rights, as in the UI |
+| Move recipients | yes (step 3) | operator only; consent must be confirmed explicitly, there is no preset |
+| Deactivate and reactivate | yes (step 3) | as in the UI |
+| Delete for good | yes (step 3), but in two stages: first retrieve the figures and the address download, then delete with the typed name of the newsletter | operator only; an assistant without operator right is rejected; instead of a passkey the typed name counts (whoever wants it stricter can block deletion for the assistant altogether) |
 
-## Website-Anbindung (SDK) und MCP
+## Website connection (SDK) and MCP
 
-- Website-Schlüssel, Formular-Nummern und alle öffentlichen Links bleiben. Keine Website muss sich sofort ändern.
-- Die Angabe `newsletter:` im SDK wird weiter angenommen. `preregister` entfällt (deine Antwort zu Frage 5).
-- MCP: `newsletter` meint künftig die ganze Einheit. `kunde`/`customer` und die alten Werkzeugnamen
-  (`kunden`, `customer_*`) gelten eine Version lang als Zweitname. `newsletter_liste`, das heute Versände
-  auflistet, heißt dann `campaign_list`.
-- Die Verwaltungs-Adressen `/verwaltung/kunden…` werden zusammen mit der Umstellung der Pfade auf Englisch neu.
+- Website keys, form numbers and all public links stay. No website has to change immediately.
+- The parameter `newsletter:` in the SDK is still accepted. `preregister` is dropped (your answer to question 5).
+- MCP: `newsletter` in future means the whole unit. `kunde`/`customer` and the old tool names
+  (`kunden`, `customer_*`) remain as aliases for one version. `newsletter_liste`, which today lists
+  sends, is then called `campaign_list`.
+- The administration addresses `/verwaltung/kunden…` are renewed together with the change of the paths to English.
 
-## Stand „Anmelde-Mails“
+## State of „Anmelde-Mails“
 
-Das Konzept für die Mail-Vorlagen hast du um 20:28 angenommen. Gebaut wird es getrennt: je Newsletter und Tag, ohne
-Kunden-Ebene, ohne Vormerk-Mail. Ob die Texte je Tag auf Dauer bleiben, ist weiter offen (Frage 8).
+You accepted the concept for the mail templates at 20:28. It is built separately: per newsletter and tag, without
+customer level, without pre-registration mail. Whether the texts per tag stay permanently is still open (question 8).
 
-**Unabhängig von deiner Antwort nötig:** Tags als Filter (läuft schon); alle Daten eines Newsletters löschen, mit Test.
+**Needed regardless of your answer:** tags as a filter (already in progress); deleting all data of a newsletter, with a test.
 
-<p class="picture"><img src="../../target/concept-images/newsletter-list/1-switcher.png" alt="Bild 1: Umschalter"></p>
+<p class="picture"><img src="../../target/concept-images/newsletter-list/1-switcher.png" alt="Figure 1: switcher"></p>
 
-<p class="picture"><img src="../../target/concept-images/newsletter-list/2-newsletters.png" alt="Bild 2: Seite Newsletter"></p>
+<p class="picture"><img src="../../target/concept-images/newsletter-list/2-newsletters.png" alt="Figure 2: page Newsletter"></p>
 
-<p class="picture"><img src="../../target/concept-images/newsletter-list/3-access.png" alt="Bild 3: Zugriff einer Person"></p>
+<p class="picture"><img src="../../target/concept-images/newsletter-list/3-access.png" alt="Figure 3: access of a person"></p>
 
-<p class="picture"><img src="../../target/concept-images/newsletter-list/4-group-confirm.png" alt="Bild 4: Newsletter in eine Gruppe legen"></p>
+<p class="picture"><img src="../../target/concept-images/newsletter-list/4-group-confirm.png" alt="Figure 4: putting a newsletter into a group"></p>
 
-<p class="picture"><img src="../../target/concept-images/newsletter-list/5-recipients.png" alt="Bild 5: Adressliste"></p>
+<p class="picture"><img src="../../target/concept-images/newsletter-list/5-recipients.png" alt="Figure 5: address list"></p>
 
-<p class="picture"><img src="../../target/concept-images/newsletter-list/6-move.png" alt="Bild 6: Empfänger verschieben"></p>
+<p class="picture"><img src="../../target/concept-images/newsletter-list/6-move.png" alt="Figure 6: moving recipients"></p>
 
-<p class="picture"><img src="../../target/concept-images/newsletter-list/7-delete.png" alt="Bild 7: Newsletter löschen"></p>
+<p class="picture"><img src="../../target/concept-images/newsletter-list/7-delete.png" alt="Figure 7: deleting a newsletter"></p>

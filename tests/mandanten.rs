@@ -1,6 +1,6 @@
-//! Mehrere Kunden in einer Verwaltung (Konzept Mandanten, Stufe 2) gegen eine echte MariaDB, Mails im
-//! Speicher: Kunden anlegen und umschalten, Trennung der Daten, Verwalter je Kunde, eigene Anmeldeseite mit
-//! Texten, Farbe und Website-Schlüssel, Assistent und Schlüsselwechsel.
+//! Several customers in one administration (tenants concept, stage 2) against a real MariaDB, mails in
+//! memory: create and switch customers, separation of data, administrators per customer, own signup page with
+//! texts, colour and website key, assistant and key change.
 
 #[path = "gemeinsam/aufbau.rs"]
 mod aufbau;
@@ -30,7 +30,7 @@ use tower::ServiceExt;
 
 const PUBLIC: &str = "http://news.example.test";
 
-/// Merkt sich Absenderadresse und Mail.
+/// Remembers sender address and mail.
 #[derive(Default)]
 struct MemMailer {
     sent: Mutex<Vec<(String, Mail)>>,
@@ -52,7 +52,7 @@ impl Mailer for MemMailer {
     }
 }
 
-/// Attrappe der Turnstile-Prüfung: besteht immer.
+/// Fake of the Turnstile check: always passes.
 async fn turnstile_immer_gut() -> String {
     let app = Router::new().route(
         "/",
@@ -87,7 +87,7 @@ impl Resp {
     }
 }
 
-/// Angemeldet, mit gewähltem Kunden (Kopf `X-Mandant`).
+/// Logged in, with a chosen customer (header `X-Mandant`).
 #[derive(Clone)]
 struct Wer {
     id: u64,
@@ -109,7 +109,7 @@ async fn env() -> Env {
     let st = datenbank("praxis@example.test").await;
     let mail = Arc::new(MemMailer::default());
     let installation = Installation::neu(false, vec![], TrustedProxies::default());
-    // Die Testmailserver liegen auf 127.0.0.1.
+    // The test mail servers are on 127.0.0.1.
     installation.interne_ziele_erlauben(true);
     let app = router(Options {
         passkey: Some(rp(PUBLIC)),
@@ -167,7 +167,7 @@ impl Env {
         self.send(Self::kopf(b, w), v.to_string()).await
     }
 
-    /// Erster Klick, noch ohne die Bestätigung der Mail.
+    /// First click, still without the confirmation of the mail.
     async fn post_roh(&self, w: Option<&Wer>, uri: &str, v: Value) -> Resp {
         let b = Request::builder()
             .method("POST")
@@ -189,7 +189,7 @@ impl Env {
         }
     }
 
-    /// Erster Verwalter wie nach der Einrichtung: Gruppe „Verwaltung“ und Superadmin.
+    /// First administrator as after the setup: group „Verwaltung“ and superadmin.
     async fn chef(&self) -> Wer {
         let (id, _) = testgeraet::person(
             &self.st,
@@ -208,7 +208,7 @@ impl Env {
         self.sitzung(id).await
     }
 
-    /// Legt über die Oberfläche einen Kunden an.
+    /// Creates a customer through the interface.
     async fn kunde(&self, chef: &Wer, name: &str) -> u64 {
         self.post(Some(chef), "/admin/api/customers", json!({"name": name}))
             .await
@@ -257,7 +257,7 @@ impl Env {
         id
     }
 
-    /// Wartet auf eine Mail an `an` und liefert Absender und Mail (die letzte).
+    /// Waits for a mail to `an` and returns sender and mail (the last one).
     async fn mail_an(&self, an: &str) -> (String, Mail) {
         for _ in 0..200 {
             if let Some(m) = self
@@ -286,7 +286,7 @@ fn namen(v: &Value, liste: &str, feld: &str) -> Vec<String> {
         .collect()
 }
 
-/// Token hinter `…{pfad}?token=` im Mailtext.
+/// Token after `…{pfad}?token=` in the mail text.
 fn token(text: &str, pfad: &str) -> String {
     let marke = format!("{pfad}?token=");
     let i = text
@@ -327,7 +327,7 @@ async fn superadmin_legt_kunden_an_benennt_um_und_andere_duerfen_das_nicht() {
     .ok();
     let s = e.get(Some(&chef.bei(id)), "/admin/api/session").await.ok();
     assert_eq!(s["mandant"]["name"], "Beispielverein", "{s}");
-    // Der Seitenkopf nimmt den Kundennamen; die Sitzung nennt keinen Absender mehr.
+    // The page head takes the customer name; the session no longer names a sender.
     assert!(s.get("absender").is_none(), "{s}");
     assert_eq!(
         namen(&s, "mandanten", "name"),
@@ -337,7 +337,7 @@ async fn superadmin_legt_kunden_an_benennt_um_und_andere_duerfen_das_nicht() {
     let g = e.get(Some(&chef.bei(id)), "/admin/api/roles").await.ok();
     assert_eq!(namen(&g, "roles", "name"), ["Adresspflege", "Verwaltung"]);
 
-    // Doppelte Namen und leere Namen werden abgelehnt.
+    // Duplicate names and empty names are rejected.
     for name in ["Beispielverein", "  "] {
         let r = e
             .post(Some(&chef), "/admin/api/customers", json!({"name": name}))
@@ -345,7 +345,7 @@ async fn superadmin_legt_kunden_an_benennt_um_und_andere_duerfen_das_nicht() {
         assert_eq!(r.status, StatusCode::CONFLICT, "{name:?}: {}", r.body);
     }
 
-    // Ohne Superadmin: weder auflisten noch anlegen, und kein fremder Kunde.
+    // Without superadmin: neither list nor create, and no foreign customer.
     let (uid, _) = benutzer::anlegen(
         &e.st,
         "mitarbeit@example.test",
@@ -450,7 +450,7 @@ async fn daten_der_kunden_sind_getrennt() {
         .mailserver(&zwei, "verein@example.test", "Beispielverein")
         .await;
 
-    // Kunde 1 hat zusätzlich einen eigenen Kontakt, den der Verein nie sehen darf.
+    // Customer 1 additionally has its own contact, which the club must never see.
     let nur_praxis = e
         .post(
             Some(&chef),
@@ -460,7 +460,7 @@ async fn daten_der_kunden_sind_getrennt() {
         .await
         .ok()["id"]
         .clone();
-    // Dieselbe Adresse bei beiden Kunden.
+    // The same address at both customers.
     let gleich = json!({"email": "doppelt@example.test"});
     let k1 = e
         .post(Some(&chef), "/admin/api/recipients", gleich.clone())
@@ -476,7 +476,7 @@ async fn daten_der_kunden_sind_getrennt() {
     let l = e.get(Some(&zwei), "/admin/api/recipients").await.ok();
     assert_eq!(l["gesamt"], 1);
     assert_eq!(l["empfaenger"][0]["id"], k2);
-    // Empfänger des anderen Kunden weder lesen noch ändern: Adresse bleibt, wie sie war.
+    // Neither read nor change recipients of the other customer: the address stays as it was.
     assert_eq!(
         e.post(
             Some(&zwei),
@@ -509,7 +509,7 @@ async fn daten_der_kunden_sind_getrennt() {
         .status,
         StatusCode::NOT_FOUND
     );
-    // CSV-Link ohne Kopf, mit ?kunde=
+    // CSV link without header, with ?kunde=
     let csv = e
         .get(
             Some(&chef),
@@ -533,7 +533,7 @@ async fn daten_der_kunden_sind_getrennt() {
         csv1.body
     );
 
-    // Newsletter des einen Kunden gibt es beim anderen nicht.
+    // One customer's newsletters do not exist at the other.
     let v1 = e
         .post(
             Some(&chef),
@@ -570,8 +570,8 @@ async fn daten_der_kunden_sind_getrennt() {
     let u = e.get(Some(&zwei), "/admin/api/overview").await.ok();
     assert_eq!(u["unbestaetigt"], 1);
 
-    // Mailserver gehören der ganzen Installation (Karte 9BF35111): Der Verein versendet über den ihm zugewiesenen,
-    // ein Entwurf hat keine eigene Wahl, und die Zuweisung des einen Newsletters gilt nicht für den anderen.
+    // Mail servers belong to the whole installation (card 9BF35111): the club sends through the one assigned to it,
+    // a draft has no choice of its own, and the assignment of one newsletter does not apply to the other.
     let v2 = e
         .post(
             Some(&zwei),
@@ -607,7 +607,7 @@ async fn daten_der_kunden_sind_getrennt() {
     assert_eq!(l["assignment"], json!(null), "{l}");
 
     // Accounts and audit log
-    // Konten des anderen Kunden: sperren, entsperren, Link und Gruppen führen ins Leere, nichts ändert sich.
+    // Accounts of the other customer: lock, unlock, link and groups lead nowhere, nothing changes.
     let konto = e
         .post(
             Some(&chef),
@@ -646,7 +646,7 @@ async fn daten_der_kunden_sind_getrennt() {
     let p = e.get(Some(&zwei), "/admin/api/audit-log").await.ok();
     assert!(!p.to_string().contains("Nur Praxis"), "{p}");
 
-    // Import landet beim gewählten Kunden.
+    // The import ends up at the chosen customer.
     e.post(
         Some(&zwei),
         "/admin/api/import",
@@ -670,7 +670,7 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
     let zwei = chef.bei(m2);
     e.mailserver(&zwei, "verein@example.test", "Beispielverein")
         .await;
-    // Mailserver gibt es nicht kundenübergreifend; je ein bestätigter Empfänger.
+    // There are no mail servers shared across customers here; one confirmed recipient each.
     for (m, wer) in [(1u64, "praxis-leser"), (m2, "verein-leser")] {
         sqlx::query(
             "INSERT INTO contacts (mandant_id, email, status, source, unsubscribe_token) VALUES (?, ?, 'subscribed', 'test', ?)",
@@ -682,7 +682,7 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
         .await
         .unwrap();
     }
-    // Beide Kunden haben eine eigene Rückmeldungsadresse; der Bericht geht nur an die des Versandkunden.
+    // Both customers have their own report address; the report goes only to that of the sending customer.
     for (kunde, adresse) in [
         (1u64, "rueckmeldung@example.test"),
         (m2, "verein-bericht@example.test"),
@@ -760,7 +760,7 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
             .all(|(_, m)| m.to != "praxis-leser@example.test"),
         "Empfänger des anderen Kunden angeschrieben"
     );
-    // Die Rückmeldung gehört dem Kunden des Versands (positiv), die des ersten Kunden bleibt still.
+    // The report belongs to the customer of the send (positive), that of the first customer stays silent.
     assert!(
         alle.iter()
             .any(|(_, m)| m.to == "verein-bericht@example.test"),
@@ -773,8 +773,8 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
     );
 }
 
-/// Rückfrage vor der Einladung, wenn die Adresse schon ein Konto hat: nur der Hinweis, kein Link. Wer nicht alle
-/// Kunden verwaltet, erfährt aus der Rückfrage nichts über Konten anderer Kunden (wie bisher erst die Antwort).
+/// Confirmation question before the invitation when the address already has an account: only the hint, no link. Whoever
+/// does not manage all customers learns nothing about other customers' accounts from it (as before only the answer).
 #[tokio::test]
 async fn einladen_bestehendes_konto_nennt_nur_den_hinweis() {
     let e = env().await;
@@ -825,8 +825,8 @@ async fn einladen_bestehendes_konto_nennt_nur_den_hinweis() {
     );
 
     let r = e.post_roh(Some(&v), "/admin/api/users", einladung).await;
-    // Wer nicht alle Kunden verwaltet, darf das Konto nicht verbinden: keine Rückfrage, die eine Mail
-    // ankündigt, sondern gleich die Meldung des Servers (sie nannte das Konto auch vorher erst nach dem „Ja“).
+    // Whoever does not manage all customers may not connect the account: no confirmation question announcing
+    // a mail, but the server's message at once (before, it too named the account only after the „Ja“).
     assert_eq!(r.status.as_u16(), 409, "{}", r.body);
     assert!(r.body.contains("anderen Newsletter"), "{}", r.body);
     assert_eq!(e.mail.sent.lock().unwrap().len(), vorher, "keine Mail");
@@ -871,7 +871,7 @@ async fn verwalter_je_kunde_einladen() {
         e.get(Some(&v.bei(1)), "/admin/api/recipients").await.status,
         StatusCode::FORBIDDEN
     );
-    // Sieht nur die Personen des eigenen Kunden (der Superadmin ist nicht Mitglied).
+    // Sees only the people of their own customer (the superadmin is not a member).
     let l = e.get(Some(&v), "/admin/api/users").await.ok();
     assert_eq!(namen(&l, "benutzer", "email"), ["vorstand@example.test"]);
     assert_eq!(
@@ -885,7 +885,7 @@ async fn verwalter_je_kunde_einladen() {
         StatusCode::NOT_FOUND
     );
 
-    // Jemand vom ersten Kunden bekommt zusätzlich Zugang beim zweiten.
+    // Someone of the first customer additionally gets access to the second.
     let (erst, _) = benutzer::anlegen(
         &e.st,
         "beide@example.test",
@@ -897,7 +897,7 @@ async fn verwalter_je_kunde_einladen() {
     )
     .await
     .unwrap();
-    // Verbinden darf nur, wer alle Kunden verwaltet: sonst käme ein Kunde an Konten eines anderen.
+    // Only whoever manages all customers may connect: otherwise one customer would get at another's accounts.
     let einladung =
         json!({"email": "beide@example.test", "name": "Egal", "roles": ["Adresspflege"]});
     let r = e
@@ -916,7 +916,7 @@ async fn verwalter_je_kunde_einladen() {
         namen(&s, "mandanten", "name"),
         ["Standard", "Beispielverein"]
     );
-    // Ein Verwalter eines Kunden darf diese Person nicht überall sperren, wohl aber hier entrechten.
+    // An administrator of a customer may not lock this person everywhere, but may remove their rights here.
     let r = e
         .post(
             Some(&v),
@@ -941,7 +941,7 @@ async fn verwalter_je_kunde_einladen() {
     )
     .await
     .ok();
-    // Beim ersten Kunden bleibt die Gruppe.
+    // At the first customer the group stays.
     let l = e.get(Some(&chef), "/admin/api/users").await.ok();
     let zeile = l["benutzer"]
         .as_array()
@@ -953,7 +953,7 @@ async fn verwalter_je_kunde_einladen() {
     assert_eq!(zeile["roles"], json!(["Adresspflege"]));
 }
 
-/// Karte 92CD8770: Adressen je Kunde; öffentlich nur, was eingetragen ist.
+/// Card 92CD8770: addresses per customer; public only what is entered.
 async fn datenschutz_und_impressum(e: &Env, zwei: &Wer) {
     let ziel = "/admin/api/settings";
     let oeffentlich = "/api/settings?kunde=beispielverein";
@@ -974,7 +974,7 @@ async fn datenschutz_und_impressum(e: &Env, zwei: &Wer) {
         s["impressum_url"],
         "http://verein.example.test/impressum?a=1&b=2"
     );
-    // Der andere Kunde bleibt ohne.
+    // The other customer stays without.
     let eins = e.get(None, "/api/settings").await.ok();
     assert_eq!(eins["datenschutz_url"], Value::Null, "{eins}");
     let v = e.get(Some(zwei), ziel).await.ok();
@@ -1008,7 +1008,7 @@ async fn datenschutz_und_impressum(e: &Env, zwei: &Wer) {
         e.get(None, oeffentlich).await.ok()["datenschutz_url"],
         adresse
     );
-    // Weglassen heißt „bleibt“, leer heißt „entfernen“.
+    // Leaving out means „stays“, empty means „remove“.
     e.post(Some(zwei), ziel, json!({"datenschutz_url": ""}))
         .await
         .ok();
@@ -1061,7 +1061,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
             .unwrap();
     assert!(gespeichert.starts_with("v1:"), "{gespeichert}");
 
-    // Ungültiges wird abgelehnt.
+    // Invalid input is rejected.
     for (feld, wert) in [
         ("akzentfarbe", "rot"),
         ("website_schluessel", &"t".repeat(40)),
@@ -1078,7 +1078,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
         );
     }
 
-    // Öffentliche Seite je Kunde
+    // Public page per customer
     let s = e.get(None, "/api/settings?kunde=beispielverein").await.ok();
     assert_eq!(s["absender"], "Beispielverein");
     assert_eq!(s["thema"], "Neues aus dem Verein");
@@ -1105,7 +1105,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
         StatusCode::NOT_FOUND
     );
 
-    // Anmeldung über die Seite: Kontakt beim Kunden, Links mit seinem Pfad, Willkommen mit seinem Thema.
+    // Signup through the page: contact at the customer, links with its path, welcome with its topic.
     e.post(
         None,
         "/api/subscribe",
@@ -1147,7 +1147,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
         .execute(e.st.pool())
         .await
         .unwrap();
-    // Website-Server: der Schlüssel bestimmt den Kunden.
+    // Website server: the key determines the customer.
     let body =
         json!({"email": "web@example.test", "einwilligung": true, "leser_ip": "198.51.100.4",
                       "turnstile": "antwort"})
@@ -1167,7 +1167,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     let (von, _) = e.mail_an("web@example.test").await;
     assert_eq!(von, "verein@example.test");
 
-    // Falsche Signatur (fremder Schlüssel, geänderter Inhalt, veraltete Zeit): abgelehnt, nirgends ein Kontakt.
+    // Wrong signature (foreign key, changed content, outdated time): rejected, no contact anywhere.
     let fremd = "w".repeat(40);
     let neu = json!({"email": "falsch@example.test", "einwilligung": true,
                      "leser_ip": "198.51.100.5", "turnstile": "antwort"})
@@ -1209,7 +1209,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     .unwrap();
     assert_eq!(n, 0, "Anmeldung mit falscher Signatur angelegt");
 
-    // Dieselbe Adresse beim ersten Kunden: der Abmeldelink des Vereins trifft nur den Kontakt des Vereins.
+    // The same address at the first customer: the club's unsubscribe link hits only the club's contact.
     e.post(
         None,
         "/api/subscribe",
@@ -1248,7 +1248,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     );
     assert_ne!(danach[0].1, "unsubscribed");
 
-    // Nur wer den Kunden verwalten darf, ändert seine Seite.
+    // Only whoever may manage the customer changes its page.
     let (uid, _) = benutzer::anlegen(
         &e.st,
         "leser@example.test",
@@ -1269,7 +1269,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     );
 }
 
-/// Ein Werkzeugaufruf als dieser Benutzer: (Fehler?, Text).
+/// A tool call as this user: (error?, text).
 async fn werkzeug(
     s: &newsletter::mcp::Server,
     user: Option<u64>,
@@ -1454,7 +1454,7 @@ async fn assistent_arbeitet_je_kunde() {
         .await
         .unwrap();
     let chef_id = Some(chef.id);
-    // Mehrere Kunden: ohne Angabe fragt der Assistent nach.
+    // Several customers: without a value the assistant asks.
     let (f, t) = werkzeug(&s, chef_id, "campaign_list", json!({})).await;
     assert!(f && t.contains("Beispielverein"), "{t}");
     let (f, t) = werkzeug(&s, chef_id, "newsletters", json!({})).await;
@@ -1480,7 +1480,7 @@ async fn assistent_arbeitet_je_kunde() {
     )
     .await;
     assert!(t.contains("Vom Verein"), "{t}");
-    // Ohne eigene Prüfadresse beim zweiten Kunden geht keine Test-Mail an die des ersten.
+    // Without an own test address at the second customer no test mail goes to that of the first.
     let (f, t) = werkzeug(
         &s,
         chef_id,
@@ -1506,7 +1506,7 @@ async fn assistent_arbeitet_je_kunde() {
     assert!(!f, "{t}");
     let (von, _) = e.mail_an("vorstand@example.test").await;
     assert_eq!(von, "verein@example.test");
-    // Import aus dem Server-Ordner gehört dem ersten Kunden.
+    // Import from the server folder belongs to the first customer.
     let (f, t) = werkzeug(
         &s,
         chef_id,
@@ -1516,7 +1516,7 @@ async fn assistent_arbeitet_je_kunde() {
     .await;
     assert!(f && t.contains("Verwaltung"), "{t}");
 
-    // Wer nur bei einem Kunden ist, muss nichts angeben und sieht den anderen nicht.
+    // Whoever is only at one customer need not specify anything and does not see the other.
     let (uid, _) = benutzer::anlegen(
         &e.st,
         "nur-praxis@example.test",
@@ -1539,7 +1539,7 @@ async fn assistent_arbeitet_je_kunde() {
     .await;
     assert!(f && !t.contains("Vom Verein"), "{t}");
 
-    // Der Versand des Vereins ist für den ersten Kunden unerreichbar: auch mit gültiger ID und gültigem Code.
+    // The club's send is out of reach for the first customer: even with a valid ID and valid code.
     let verein_id: u64 =
         sqlx::query_scalar("SELECT id FROM campaigns WHERE subject = 'Vom Verein'")
             .fetch_one(e.st.pool())
@@ -1576,7 +1576,7 @@ async fn assistent_arbeitet_je_kunde() {
             .await
             .unwrap();
     assert_eq!((betreff.as_str(), status.as_str()), ("Vom Verein", "draft"));
-    // Positiv: dieselben Aufrufe beim richtigen Kunden finden den Versand.
+    // Positive: the same calls at the right customer find the send.
     let (f, t) = werkzeug(
         &s,
         Some(chef.id),
@@ -1606,7 +1606,7 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
         .execute(st.pool())
         .await
         .unwrap();
-    // Die Website-Anbindung je Newsletter (Kopie von „Newsletter 1“ und später eigene Werte je Newsletter).
+    // The website connection per newsletter (copy of „Newsletter 1“ and later own values per newsletter).
     sqlx::query(
         "UPDATE newsletters SET website_schluessel = ?, turnstile_secret = ? WHERE mandant_id = 1",
     )
@@ -1615,7 +1615,7 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
     .execute(st.pool())
     .await
     .unwrap();
-    // Das Geheimnis einer Authenticator-App (zweite Stufe).
+    // The secret of an authenticator app (second factor).
     sqlx::query("INSERT INTO users (email, name, created_at, totp_geheimnis) VALUES ('t@example.test', 'T', NOW(), ?)")
         .bind(alt.encrypt("totp-geheim"))
         .execute(st.pool())
@@ -1666,7 +1666,7 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
             .unwrap();
     assert_eq!(neu.decrypt(&w).unwrap(), "web-key");
     assert_eq!(neu.decrypt(&t).unwrap(), "turn-key");
-    // Zweiter Lauf ändert nichts.
+    // A second run changes nothing.
     assert_eq!(
         newsletter::customer::rotate_key(&st, &alt, &neu)
             .await
@@ -1711,7 +1711,7 @@ async fn only_a_superadmin_touches_a_superadmin_even_with_one_customer() {
 #[tokio::test]
 async fn schalter_der_installation_nur_fuer_superadmin_mit_protokoll() {
     let e = env().await;
-    // Ohne Anmeldung kein Zugriff.
+    // Without login no access.
     let r = e.get(None, "/admin/api/installation").await;
     assert_ne!(r.status, StatusCode::OK);
     let chef = e.chef().await;
@@ -1720,7 +1720,7 @@ async fn schalter_der_installation_nur_fuer_superadmin_mit_protokoll() {
     assert_eq!(i["foto_quellen"], "");
     assert_eq!(i["proxys"], "");
     assert_eq!(i["adresse"], PUBLIC);
-    // Der öffentliche Zugang braucht https; die Testinstallation läuft auf http.
+    // Public access needs https; the test installation runs on http.
     let r = e
         .post(
             Some(&chef),
@@ -1741,7 +1741,7 @@ async fn schalter_der_installation_nur_fuer_superadmin_mit_protokoll() {
     let i = e.get(Some(&chef), "/admin/api/installation").await.ok();
     assert_eq!(i["foto_quellen"], "https://chat.example.test");
     assert_eq!(i["proxys"], "203.0.113.7");
-    // Auch ein angemeldeter Verwalter mit allen Rechten, der nicht alle Kunden verwaltet, kommt nicht heran.
+    // Even a logged-in administrator with all rights who does not manage all customers cannot get at it.
     let (uid, _) = benutzer::anlegen(
         &e.st,
         "verwalter@example.test",
@@ -1780,8 +1780,8 @@ async fn schalter_der_installation_nur_fuer_superadmin_mit_protokoll() {
     assert_eq!(protokoll, 1);
 }
 
-/// Gespeichertes Passwort gilt nur für das Ziel, für das es eingegeben wurde: Ändern sich Server, Port,
-/// Benutzer oder fällt die Verschlüsselung weg, ohne dass ein neues Passwort kommt, wird es verworfen.
+/// A stored password is valid only for the target it was entered for: if server, port or
+/// user change or the encryption is dropped without a new password coming, it is discarded.
 #[tokio::test]
 async fn mailserver_passwort_gilt_nur_fuer_das_eingegebene_ziel() {
     let st = store::testdb::fresh().await;
@@ -1803,7 +1803,7 @@ async fn mailserver_passwort_gilt_nur_fuer_das_eingegebene_ziel() {
     };
     let urspruenglich = gespeichert(&st).await.expect("Passwort gespeichert");
 
-    // Bleibt: nur Bezeichnung, Absender und Grenzen ändern sich; leeres Passwortfeld.
+    // Stays: only label, sender and limits change; empty password field.
     let mut e = basis();
     e.passwort = Some(String::new());
     e.bezeichnung = "Post neu".into();
@@ -1814,7 +1814,7 @@ async fn mailserver_passwort_gilt_nur_fuer_das_eingegebene_ziel() {
         Some(urspruenglich.as_str())
     );
 
-    // Entfällt: anderer Server, anderer Port, anderer Benutzer, Verschlüsselung aus – je ohne neues Passwort.
+    // Dropped: other server, other port, other user, encryption off – each without a new password.
     type Aender = fn(&mut newsletter::mailserver::Eingabe);
     let faelle: [(&str, Aender); 4] = [
         ("Server", |e| e.host = "fremd.example.test".into()),
@@ -1843,7 +1843,7 @@ async fn mailserver_passwort_gilt_nur_fuer_das_eingegebene_ziel() {
         }
     }
 
-    // Neues Passwort zusammen mit dem neuen Ziel gilt.
+    // A new password together with the new target applies.
     let mut e = basis();
     e.host = "neu.example.test".into();
     e.passwort = Some("neues-kennwort".into());
@@ -1854,7 +1854,7 @@ async fn mailserver_passwort_gilt_nur_fuer_das_eingegebene_ziel() {
         "neues-kennwort"
     );
 
-    // Benutzer entfernen löscht das Passwort.
+    // Removing the user deletes the password.
     let mut e = basis();
     e.host = "neu.example.test".into();
     e.benutzer = String::new();
@@ -1889,7 +1889,7 @@ async fn vorschau_gehoert_dem_kunden_mit_dessen_absender_und_link() {
         .await
         .ok()["id"]
         .clone();
-    // Der andere Kunde ist für die Vorschau nicht da.
+    // The other customer does not exist for the preview.
     let r = e
         .post(
             Some(&zwei),
@@ -1899,7 +1899,7 @@ async fn vorschau_gehoert_dem_kunden_mit_dessen_absender_und_link() {
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
     assert!(!r.body.contains("Nur Praxis"));
-    // Eigener Newsletter: Absender und Abmelde-Link des Kunden, Platzhalter statt echtem Token.
+    // Own newsletter: the customer's sender and unsubscribe link, a placeholder instead of a real token.
     let v = e
         .post(
             Some(&zwei),
@@ -1924,7 +1924,7 @@ async fn vorschau_gehoert_dem_kunden_mit_dessen_absender_und_link() {
         seite.body
     );
     assert!(seite.body.contains("Nur Verein"));
-    // Der Link gehört der anfragenden Person, nicht dem Kunden: eine zweite Person bekommt nichts.
+    // The link belongs to the requesting person, not to the customer: a second person gets nothing.
     let (id, _) = benutzer::anlegen(
         &e.st,
         "zweite@example.test",
@@ -1953,13 +1953,13 @@ async fn migrate_zieht_mitgliedschaft_fuer_benutzer_aus_dem_rueckweg_nach() {
     let neu = |email: &'static str| {
         sqlx::query("INSERT INTO users (email, name) VALUES (?, 'Test')").bind(email)
     };
-    // Wie das Abbild vor der Kundentrennung: Person ohne Zeile in mandant_mitglieder.
+    // Like the image before the customer separation: a person without a row in mandant_mitglieder.
     let alt = neu("rueckweg@example.test")
         .execute(e.st.pool())
         .await
         .unwrap()
         .last_insert_id();
-    // Wer schon zu einem Kunden gehört, bleibt genau dort.
+    // Whoever already belongs to a customer stays exactly there.
     let nur_zweiter = neu("zweite@example.test")
         .execute(e.st.pool())
         .await

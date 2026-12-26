@@ -26,7 +26,7 @@ pub enum Kind {
     Welcome,
     /// "Neuer Abmelde-Link": the mail a reader asks for on the unsubscribe page.
     UnsubscribeLink,
-    /// "Schon angemeldet": a confirmed subscriber enters a form again, maybe with a new tag.
+    /// "Schon angemeldet": a confirmed subscriber signs up again, maybe with a new tag.
     AlreadySubscribed,
     /// The signup page itself (card E2A85267): blocks above and below the form, which is a block of its own.
     PageSignup,
@@ -1664,7 +1664,7 @@ fn welcome_footer(
     }
 }
 
-/// The info mail to a confirmed subscriber who entered a form again; `tag` is the display name when the form
+/// The info mail to a confirmed subscriber who signed up again; `tag` is the display name when the form
 /// brought a new one.
 pub async fn already_subscribed(
     store: &Store,
@@ -2007,6 +2007,37 @@ mod tests {
             "{}",
             m.body
         );
+    }
+
+    /// Card 13A8087A: no rule under the logo in any of the four system mails as they are shipped.
+    #[test]
+    fn default_system_mails_draw_no_line_under_the_logo() {
+        let footer = Footer {
+            logo: Some(Logo {
+                token: "t".into(),
+                mime: "image/png".into(),
+                data: Vec::new(),
+                alt: "Beispielpraxis".into(),
+                width: 72,
+                height: 72,
+                dark: None,
+            }),
+            ..Footer::default()
+        };
+        for kind in [
+            Kind::Confirm,
+            Kind::Welcome,
+            Kind::UnsubscribeLink,
+            Kind::AlreadySubscribed,
+        ] {
+            let t = default_template(kind, false, true);
+            let html = render(&t, &values(), &footer, "#0054a3", "a@example.test")
+                .html
+                .expect("html mail");
+            for rule in ["<hr", "border-top", "border-bottom"] {
+                assert!(!html.contains(rule), "{kind:?} draws {rule}: {html}");
+            }
+        }
     }
 
     #[test]

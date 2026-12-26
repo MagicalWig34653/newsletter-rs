@@ -851,8 +851,12 @@ pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String 
     let widget = check.as_ref().map(|(key, action, script)| {
         // The protection's widget shows nothing but errors until the served script learns otherwise from the setting
         // (no data-status here: one set by the website wins over the setting). Turnstile has its own look.
+        // `data-form` names the form in the breakdown of rejections (card 3D2D4F65).
         let action = action.map_or(String::new(), |a| {
-            format!(" data-action=\"{a}\" style=\"{HIDDEN_STYLE}\"")
+            format!(
+                " data-form=\"{}\" data-action=\"{a}\" style=\"{HIDDEN_STYLE}\"",
+                html_escape(&way.public_id)
+            )
         });
         // Turnstile's widget adds its own hidden field to the form; the protection's answer goes in a field of ours.
         let field = if way.integration == Integration::Php && script.field == "check" {

@@ -1,12 +1,12 @@
-// Browser-E2E: Anmeldung, Bestätigung, Abmeldung und ungültiger Link durch die echte Oberfläche.
-// Aufruf über scripts/e2e.sh (setzt BASE, BASE_TEXTE, BASE_ABOS und MAILPIT_API).
+// Browser E2E: signup, confirmation, unsubscribe and invalid link through the real interface.
+// Run through scripts/e2e.sh (sets BASE, BASE_TEXTE, BASE_ABOS and MAILPIT_API).
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 
 const BASE = process.env.BASE;
-// Zweite Instanz mit eigenen Texten aus der Konfiguration (`e2e-seed --heading/--intro/--button/--topic`).
+// Second instance with its own texts from the configuration (`e2e-seed --heading/--intro/--button/--topic`).
 const BASE_TEXTE = process.env.BASE_TEXTE;
-// Dritte Instanz mit zwei öffentlichen Newslettern („Praxis-Neuigkeiten“, „Rezepte & Tipps“).
+// Third instance with two public newsletters („Praxis-Neuigkeiten“, „Rezepte & Tipps“).
 const BASE_ABOS = process.env.BASE_ABOS;
 const API = process.env.MAILPIT_API;
 const browser = await chromium.launch();
@@ -274,7 +274,7 @@ if (process.argv.includes('--filters')) {
 async function neueSeite() {
   const ctx = await browser.newContext({ locale: 'de-DE' });
   const p = await ctx.newPage();
-  // Verstöße gegen die Inhaltsrichtlinie und Skriptfehler zählen als Fehlschlag.
+  // Content security policy violations and script errors count as failures.
   p.on('console', (m) => m.type() === 'error' && fehler.push(m.text()));
   p.on('pageerror', (e) => fehler.push(String(e)));
   return p;
@@ -312,7 +312,7 @@ const STANDARD = {
 const VEREIN = {
   base: BASE_TEXTE,
   ueberschrift: 'Neues aus dem Verein',
-  // Konfigurierte Texte erscheinen als Text, nicht als HTML.
+  // Configured texts appear as text, not as HTML.
   einleitung: 'Bleiben Sie auf dem Laufenden <b>jetzt</b>.',
   knopf: 'Eintragen',
   angemeldet: 'Ab jetzt erhalten Sie unseren Newsletter mit Neuigkeiten aus dem Verein.',
@@ -320,7 +320,7 @@ const VEREIN = {
 
 async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.goto(`${t.base}/subscribe?quelle=browser`);
-  // Am Rechner ist der Knopf so breit wie das E-Mail-Feld (wie schon am Handy).
+  // On the computer the button is as wide as the e-mail field (as it already is on the phone).
   await p.getByRole('button', { name: t.knopf }).waitFor();
   const feld = await p.locator('input[type=email]').boundingBox();
   const absenden = await p.getByRole('button', { name: t.knopf }).boundingBox();
@@ -330,7 +330,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   assert.equal(await p.getByTestId('marke').innerText(), 'Beispielpraxis');
   assert.equal(await p.getByTestId('signup-above').innerText(), t.einleitung);
   assert.equal(await p.locator('form b').count(), 0, 'HTML aus der Konfiguration');
-  // Ohne Eintrag unter „Einstellungen“ keine (leeren) Links zu Datenschutz und Impressum.
+  // Without an entry under „Einstellungen“ there are no (empty) links to privacy policy and legal notice.
   assert.equal(await p.locator('main a').count(), 0, 'Link ohne Eintrag');
   assert.equal((await p.locator('button[type=submit]').innerText()).trim(), t.knopf);
   await p.fill('#email', email);
@@ -343,7 +343,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   const l = link(await mail(email, 'Bitte bestätigen Sie'), '/confirm');
   await p.goto(l);
   await h1(p).filter({ hasText: 'Anmeldung bestätigen' }).waitFor();
-  // Das Öffnen allein bestätigt nicht: der Link ist weiterhin gültig.
+  // Opening alone does not confirm: the link is still valid.
   const tok = new URL(l).searchParams.get('token');
   assert.equal((await fetch(`${t.base}/api/confirm?token=${tok}`)).status, 200);
   await p.click('button[type=submit]');
@@ -352,14 +352,14 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   assert.equal((await fetch(`${t.base}/api/confirm?token=${tok}`)).status, 404, 'nach Bestätigung verbraucht');
 }
 
-// (a) Anmeldung und Bestätigung
+// (a) Signup and confirmation
 {
   const p = await neueSeite();
   await anmeldenUndBestaetigen(p, addr('a'));
   console.log('ok (a) Anmeldung und Bestätigung im Browser');
 }
 
-// Fehlermeldung bei ungültiger Eingabe
+// Error message for invalid input
 {
   const p = await neueSeite();
   await p.goto(`${BASE}/subscribe`);
@@ -371,7 +371,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   console.log('ok Fehlermeldung bei ungültiger Adresse');
 }
 
-// (c) Abmeldung über die Seite
+// (c) Unsubscribe through the page
 {
   const p = await neueSeite();
   const email = addr('c');
@@ -384,7 +384,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   console.log('ok (c) Abmeldung im Browser');
 }
 
-// (d) Ungültiger Link
+// (d) Invalid link
 {
   const p = await neueSeite();
   await p.goto(`${BASE}/confirm?token=gibtsnicht`);
@@ -397,7 +397,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   console.log('ok (d) ungültiger Link und unbekannte Seite im Browser');
 }
 
-// (e) Neuer Abmelde-Link über die Seite eines ungültigen Links, auch ohne Token erreichbar
+// (e) New unsubscribe link through the page of an invalid link, also reachable without a token
 {
   const p = await neueSeite();
   const email = addr('e');
@@ -421,7 +421,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   console.log('ok (e) neuer Abmelde-Link im Browser');
 }
 
-// (f) Konfigurierte Texte auf der Seite und in der Willkommens-Mail
+// (f) Configured texts on the page and in the welcome mail
 {
   const p = await neueSeite();
   const email = addr('f');
@@ -431,7 +431,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   console.log('ok (f) konfigurierte Texte im Browser und in der Willkommens-Mail');
 }
 
-// (g) Drosselung beim Anfordern eines neuen Abmelde-Links (eigene Instanz, eigener Zähler)
+// (g) Throttling when requesting a new unsubscribe link (own instance, own counter)
 {
   for (let i = 0; i < 5; i++) {
     await fetch(`${BASE_TEXTE}/api/unsubscribe-link`, {
@@ -452,9 +452,9 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   console.log('ok (g) Drosselung beim neuen Abmelde-Link');
 }
 
-// (h) „E-Mail“ wird auf schmalen Bildschirmen nie am Bindestrich getrennt.
+// (h) „E-Mail“ is never broken at the hyphen on narrow screens.
 {
-  // Prüft bei Breiten von 300 bis 440 Pixeln, dass jedes „E-Mail…“-Wort auf einer Zeile steht.
+  // Checks at widths from 300 to 440 pixels that every „E-Mail…“ word stays on one line.
   async function ungetrennt(p, seite) {
     for (let w = 300; w <= 440; w += 2) {
       await p.setViewportSize({ width: w, height: 844 });
@@ -479,7 +479,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.goto(`${BASE}/subscribe`);
   await h1(p).filter({ hasText: 'Newsletter' }).waitFor();
   await ungetrennt(p, 'Anmeldung');
-  // Absenden über die zweite Instanz: die Anmeldegrenze der ersten ist durch die Tests oben fast erreicht.
+  // Submit through the second instance: the signup limit of the first is almost reached by the tests above.
   await p.goto(`${BASE_TEXTE}/subscribe`);
   await h1(p).filter({ hasText: 'Neues aus dem Verein' }).waitFor();
   await p.fill('#email', 'keine-adresse');
@@ -505,11 +505,11 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
 }
 
 {
-  // F6 (Audit 03.12.): Eine fremde Webseite lässt den Browser ihrer Besucher ohne Vorabfrage (no-cors,
-  // text/plain) an die API senden. Das darf weder einen Kontakt anlegen noch eine Mail auslösen.
+  // F6 (audit 03.12.): a foreign website makes its visitors' browsers send to the API without a preflight (no-cors,
+  // text/plain). That must neither create a contact nor trigger a mail.
   const email = addr('fremd');
-  // Im Einsatz liegen fremde Seite und Newsletter beide im Internet. Hier liegt die API auf 127.0.0.1;
-  // damit Chromium den Abruf nicht schon als Zugriff ins lokale Netz sperrt, ist diese Sperre aus.
+  // In production the foreign page and the newsletter are both on the internet. Here the API is on 127.0.0.1;
+  // so that Chromium does not already block the request as access to the local network, that block is off.
   const fremd = await chromium.launch({ args: ['--disable-features=LocalNetworkAccessChecks'] });
   const ctx = await fremd.newContext({ locale: 'de-DE' });
   const p = await ctx.newPage();
@@ -534,7 +534,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   console.log('ok (i) Anfragen fremder Webseiten lösen nichts aus');
 }
 
-// (j) Mehrere Newsletter: Auswahlseite, eigene Bestätigung je Newsletter, Abmeldung je Abo und von allen
+// (j) Several newsletters: selection page, own confirmation per newsletter, unsubscribe per subscription and from all
 {
   const p = await neueSeite();
   const email = addr('j');
@@ -573,7 +573,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.getByText('Sie sind jetzt auch von allen anderen Newslettern abgemeldet.').waitFor();
   assert.equal(await p.getByRole('button', { name: /allen anderen/ }).count(), 0);
 
-  // Die Seite eines Newsletters: seine Texte, er ist angekreuzt, weitere lassen sich aufklappen.
+  // The page of one newsletter: its texts, it is ticked, others can be expanded.
   await p.goto(`${BASE_ABOS}/subscribe/rezepte`);
   await h1(p).filter({ hasText: 'Rezepte aus der Küche' }).waitFor();
   assert.equal(await rezepte.getAttribute('aria-checked'), 'true');
@@ -584,7 +584,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
 }
 
 await browser.close();
-// 404-Antworten der API meldet Chromium als Konsolenfehler ("Failed to load resource"); die sind erwartet.
+// Chromium reports 404 answers of the API as a console error ("Failed to load resource"); these are expected.
 const echteFehler = fehler.filter((f) => !f.includes('Failed to load resource'));
 assert.deepEqual(echteFehler, [], 'Fehler in der Browser-Konsole');
 console.log('Browser-E2E grün.');

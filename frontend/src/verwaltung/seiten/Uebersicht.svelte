@@ -238,7 +238,7 @@
   const subject = 'm-0 font-heading text-[22px] leading-[1.2] font-bold';
   // As high with a send as without one, so the line below stays where it is.
   const sendCard = 'min-h-[360px] sm:min-h-[224px] xl:min-h-[161px]';
-  // Beispielwerte für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text.
+  // Sample values for the placeholder (Laden.svelte): only the length counts, they never appear as text.
   const BEISPIEL: Daten = {
     angemeldet: 1234,
     unbestaetigt: 1234,
@@ -393,7 +393,7 @@
 {/snippet}
 
 {#snippet tileContent(tile: Tile, d: Daten, mailServerMissing: boolean, loadingCharts: boolean)}
-  <!-- Noch gar keine Empfänger: die Nullen treten zurück, der nächste Schritt steht darunter. -->
+  <!-- No recipients at all yet: the zeros step back, the next step is stated below. -->
   {@const nobody = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0}
   {#if tile.id === 'subscribed'}
     {@render figureCard('Angemeldet', d.angemeldet, `${d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter`, 'angemeldet', UserRound, true, nobody)}

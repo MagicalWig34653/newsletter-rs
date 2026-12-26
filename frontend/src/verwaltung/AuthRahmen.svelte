@@ -1,8 +1,8 @@
 <script lang="ts">
   import { brand, loadBrand, logoSrc } from './brand.svelte';
   void loadBrand();
-  // Rahmen der Anmeldeseiten nach dem Vorbild von thermoctl-fleet (templates/ui/login.html, static/ui/auth.css):
-  // links Bild und Versprechen, rechts das Formular. Auf schmalen Anzeigen bleibt nur die rechte Seite.
+  // Frame of the sign-in pages modelled on thermoctl-fleet (templates/ui/login.html, static/ui/auth.css):
+  // picture and promise on the left, the form on the right. On narrow screens only the right side remains.
   import { Lock, ShieldCheck } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   let { children }: { children: Snippet } = $props();
@@ -216,7 +216,7 @@
     gap: 5px;
   }
 
-  /* Bausteine der Seiten im rechten Teil. */
+  /* Building blocks of the pages in the right part. */
   .inhalt :global(h1) {
     font-size: 32px;
     margin: 0;

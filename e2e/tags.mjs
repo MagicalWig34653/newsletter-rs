@@ -1,8 +1,9 @@
 import { setStatus } from './contact-filters.mjs';
-// Browser-E2E: Seite „Tags“, Filter und Empfänger-Ansichten, Vormerkung über die Mail-Links, leer/Fehler/ohne Recht.
-// Aufruf über scripts/e2e.sh (eigene Instanz mit Website-Schlüssel; setzt BASE, MAILPIT_API, VERWALTER_LINK,
-// WEBSITE_KEY, TURNSTILE_PORT). Mit TAGS_BILDER=<Ordner> entstehen dabei die Bilder (390 px und Rechner, hell und dunkel).
-// Nur Adressen unter example.test.
+// Browser E2E: page „Tags“, filter and recipient views, pre-registration through the mail links, empty/error/no right.
+// Run through scripts/e2e.sh (own instance with website key; sets BASE, MAILPIT_API, VERWALTER_LINK,
+// WEBSITE_KEY, TURNSTILE_PORT). With TAGS_BILDER=<dir> it also writes the pictures (390 px and computer, light and
+// dark).
+// Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
@@ -23,7 +24,7 @@ const lauf = Date.now().toString(36);
 const LESER = `tags-leser-${lauf}@example.test`;
 if (BILDER) mkdirSync(BILDER, { recursive: true });
 
-// Turnstile-Attrappe: jede Antwort „gut“ besteht.
+// Turnstile fake: every answer „gut“ passes.
 const turnstile = createServer((_, res) => {
   res.setHeader('Content-Type', 'application/json');
   res.end('{"success":true}');
@@ -181,7 +182,7 @@ async function bilder(p, name) {
       // Code pictures show the lines where the check used to be.
       if (name === 'forms-code-turnstile-switched-off') await showCodeAt(p, 'body: JSON.stringify(entry)');
       const offen = await dialog(p).isVisible();
-      await p.waitForTimeout(400); // Farbübergänge (Dialog) zu Ende
+      await p.waitForTimeout(400); // colour transitions (dialog) finished
       await foto(p, `${BILDER}/${name}-${geraet}-${modus}.png`, { voll: !offen, handy: geraet === 'handy', caption: FORM_HINTS[name] });
     }
   }
@@ -199,7 +200,7 @@ async function setTag(p, name) {
   await dialog(p).waitFor({ state: 'hidden' });
 }
 
-/** Signierte Vormerkung, wie sie die PHP-Bibliothek der Website schickt. */
+/** Signed pre-registration, as the website's PHP library sends it. */
 async function vormerken(tag, email, readerIp = '198.51.100.7') {
   const body = JSON.stringify({
     email, consent: true, tag, consent_version: 'Stand Dezember 2026',
@@ -233,7 +234,7 @@ await passkeyEinrichten(p, VERWALTER_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 
-// ---------------------------------------------------------------- Leiste, Laden, Fehler, leer
+// ---------------------------------------------------------------- Bar, loading, error, empty
 const leiste = p.getByRole('navigation', { name: 'Hauptnavigation' });
 const punkte = (await leiste.getByRole('link').allInnerTexts()).map((t) => t.trim());
 assert.equal(punkte.indexOf('Tags'), punkte.indexOf('Empfänger') + 1, `„Tags“ steht nicht unter „Empfänger“: ${punkte}`);
@@ -262,7 +263,7 @@ await p.getByText('Legen Sie einen an, zum Beispiel „Kartenverkauf“.').waitF
 assert.equal(await p.getByRole('button', { name: 'Neuer Tag' }).count(), 1, 'Knopf „Neuer Tag“ nicht genau einmal');
 await bilder(p, 'tags-leer');
 
-// ---------------------------------------------------------------- Anlegen, doppelter Name
+// ---------------------------------------------------------------- Create, duplicate name
 async function anlegen(name) {
   await p.getByRole('button', { name: 'Neuer Tag' }).click();
   await dialog(p).getByLabel('Name').fill(name);
@@ -280,7 +281,7 @@ await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 const zeile = (name) => p.getByRole('row', { name: new RegExp(name) });
 assert.match(await zeile('Kartenverkauf').innerText(), /Noch niemand/);
 
-// ---------------------------------------------------------------- Bearbeiten: nur der Name
+// ---------------------------------------------------------------- Edit: only the name
 await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
 await zeile('Kartenverkauf').getByRole('button', { name: /bearbeiten/i }).click();
 // The website signs up through a form, so the tag has nothing to copy into a website.
@@ -293,7 +294,7 @@ assert.doesNotMatch(await dialog(p).innerText(), /vormerk/i);
 await dialog(p).getByRole('button', { name: 'Speichern' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 
-// ---------------------------------------------------------------- Vormerken, Mail-Link: bestätigen
+// ---------------------------------------------------------------- Pre-register, mail link: confirm
 await vormerken('kartenverkauf', LESER);
 const leser = await neueSeite();
 // One mail, the newsletter's; the tag waits for the same click and has no confirmation page of its own.
@@ -301,7 +302,7 @@ await newsletterBestaetigen(leser, LESER);
 assert.equal((await knownMessages(LESER, 'Bitte bestätigen:')).size, 0, 'kein Mail zum Tag');
 const neinLink = austragenLink(LESER, 'Kartenverkauf');
 
-// ---------------------------------------------------------------- Zahl und gefilterte Liste
+// ---------------------------------------------------------------- Count and filtered list
 await nav(p, 'Übersicht');
 await nav(p, 'Tags');
 await zeile('Kartenverkauf').getByRole('link', { name: '1 Person' }).click();
@@ -311,16 +312,16 @@ const filter = p.getByRole('button', {name:'Tags entfernen'});
 await p.getByRole('button', {name:'Tags: Kartenverkauf', exact:true}).waitFor();
 const empfZeile = p.getByRole('row', { name: new RegExp(LESER) });
 await empfZeile.waitFor();
-// Wer sich über das Formular mit Tag einträgt und bestätigt, ist Abonnent (nicht mehr „kein Newsletter“).
+// Whoever signs up through the form with a tag and confirms is a subscriber (no longer „kein Newsletter“).
 assert.match(await empfZeile.innerText(), /angemeldet/);
 assert.doesNotMatch(await empfZeile.innerText(), /kein newsletter/);
 assert.match(await empfZeile.innerText(), /Kartenverkauf/);
 await bilder(p, 'empfaenger-tag');
-// Am Handy: Tag-Marke auf der Karte.
+// On the phone: tag badge on the card.
 await p.setViewportSize(HANDY);
 await p.getByRole('listitem').filter({ hasText: LESER }).getByText('Kartenverkauf').waitFor();
 await p.setViewportSize(RECHNER);
-// Der Export folgt dem Filter; der Statusfilter „Angemeldet“ findet die Person, „Kein Newsletter“ nicht.
+// The export follows the filter; the status filter „Angemeldet“ finds the person, „Kein Newsletter“ does not.
 const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Als Tabelle herunterladen' }).click()]);
 assert.match(download.url(), /tags_all=\d+/);
 await setStatus(p, 'Angemeldet');
@@ -338,7 +339,7 @@ await bilder(p, 'empfaenger-tag-leer');
 await p.getByRole('button', { name: 'Filter „Tags“ entfernen' }).click();
 await filter.waitFor({state:'hidden'});
 
-// ---------------------------------------------------------------- Empfänger einzeln
+// ---------------------------------------------------------------- Single recipient
 await p.getByRole('link', { name: LESER }).first().click();
 await h1(p, LESER);
 const tags = p.getByRole('region', { name: 'Tags', exact: true });
@@ -347,7 +348,7 @@ await tags.getByText('Kartenverkauf', { exact: true }).waitFor();
 await vormerkungen.getByText(/bestätigt am/).waitFor();
 await vormerkungen.getByText(/Stand Dezember 2026/).waitFor();
 await vormerkungen.getByText(/Ich möchte per E-Mail an diese Termine erinnert werden./).waitFor();
-// Die Person ist Abonnent: Adresse ändern und Abmelden gibt es, wie bei jedem Abonnenten.
+// The person is a subscriber: changing the address and unsubscribing are there, as for every subscriber.
 assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 1);
 assert.equal(await p.getByRole('button', { name: 'Empfänger abmelden' }).count(), 1);
 await tags.getByRole('button', { name: 'Tag setzen' }).click();
@@ -358,7 +359,7 @@ await tags.getByRole('button', { name: 'Tag „Sommerfest“ entfernen' }).click
 await tags.getByText('Sommerfest', { exact: true }).filter({ hasNot: p.locator('option') }).first().waitFor({ state: 'hidden' });
 assert.equal(await tags.getByRole('button', { name: /Sommerfest/ }).count(), 0);
 
-// Laden die wählbaren Tags nicht, bietet der Dialog „Erneut versuchen“ an.
+// If the selectable tags do not load, the dialog offers „Erneut versuchen“.
 await p.route(targetsUrl, (route) => route.fulfill({ status: 500, json: {} }));
 await tags.getByRole('button', { name: 'Tag setzen' }).click();
 await dialog(p).getByRole('button', { name: 'Erneut versuchen' }).waitFor();
@@ -372,7 +373,7 @@ await p.goto(`${BASE}/admin/recipients`);
 await meldung.waitFor();
 assert.doesNotMatch(await meldung.innerText(), /nicht geklappt/, 'Fehler doppelt gesagt');
 await p.unroute(liste);
-// Ein alter Link auf einen gelöschten Tag zeigt wieder alle.
+// An old link to a deleted tag shows all again.
 await p.goto(`${BASE}/admin/recipients?tag=999999`);
 await h1(p, 'Empfänger');
 await p.getByRole('row', { name: new RegExp(LESER) }).waitFor();
@@ -381,7 +382,7 @@ assert.equal(new URL(p.url()).search, '');
 await p.getByRole('link', { name: LESER }).first().click();
 await h1(p, LESER);
 
-// Ohne Änderungsrechte: dieselben Seiten nur zum Ansehen (der Server prüft die Rechte selbst).
+// Without the right to change: the same pages for viewing only (the server checks the rights itself).
 const sitzung = (url) => url.pathname.endsWith('/api/session');
 await p.route(sitzung, async (route) => {
   const antwort = await route.fetch();
@@ -409,7 +410,7 @@ assert.ok(countLeft - nameLeft <= 400, `count column starts ${countLeft - nameLe
 await p.unroute(sitzung);
 await p.reload();
 
-// ---------------------------------------------------------------- Mail-Link: austragen, ungültige Links
+// ---------------------------------------------------------------- Mail link: opt out, invalid links
 await leser.goto(neinLink);
 await h1(leser, 'Austragen');
 await leser.getByText('Kartenverkauf', { exact: true }).waitFor();
@@ -427,7 +428,7 @@ await leser.getByText('Wenn Sie keine Mails mehr möchten, antworten Sie auf die
 assert.equal(await leser.locator('input, a[href*="/subscribe"]').count(), 0);
 await bilder(leser, 'link-austragen-ungueltig');
 
-// Störung auf der Link-Seite: ein Satz, kein Weg zur Newsletter-Anmeldung.
+// Failure on the link page: one sentence, no way to the newsletter signup.
 await leser.route('**/api/preregistration/**', (route) => route.fulfill({ status: 500, json: {} }));
 await leser.goto(`${BASE}/preregistration/confirm?token=irgendeiner`);
 await h1(leser, 'Das hat leider nicht geklappt');
@@ -435,7 +436,7 @@ assert.equal(await leser.locator('a[href*="/subscribe"]').count(), 0);
 await bilder(leser, 'link-stoerung');
 await leser.unroute('**/api/preregistration/**');
 
-// ---------------------------------------------------------------- Liste mit Vorgemerkten: Einzahl und Mehrzahl
+// ---------------------------------------------------------------- List with pre-registered people: singular and plural
 for (const [tag, name, email] of [
   ['kartenverkauf', 'Kartenverkauf', 'tags-anna@example.test'],
   ['kartenverkauf', 'Kartenverkauf', 'tags-ben@example.test'],
@@ -468,9 +469,9 @@ await emptyItem.getByText('Noch niemand', { exact: true }).waitFor();
 assert.equal(await emptyItem.getByRole('link').count(), 0, 'empty tag still links to the recipients on the phone');
 await p.setViewportSize(RECHNER);
 
-// ---------------------------------------------------------------- Bestätigungs-Mail abschalten (Karte 07198739)
+// ---------------------------------------------------------------- Switch off the confirmation mail (card 07198739)
 
-/** Nur der Ausschnitt (Abschnitt oder Dialog), in vier Fassungen, groß genug zum Lesen. */
+/** Only the excerpt (section or dialog), in four variants, large enough to read. */
 async function ausschnitt(seite, ziel, name) {
   for (const [geraet, vp] of [['rechner', { width: 1280, height: 1100 }], ['handy', { width: 390, height: 1100 }]]) {
     await seite.setViewportSize(vp);
@@ -493,7 +494,7 @@ assert.equal(await schalter(dialog(p)).count(), 0, 'the tag still offers a confi
 await ausschnitt(p, dialog(p), 'tag-without-mail-switch');
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 
-// Anmeldeformular: Einstellungen, Vorgabe an, mit der Tastatur aus.
+// Signup form: settings, default on, switched off with the keyboard.
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
 await p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: /^Anmeldung/ }).click();
@@ -1351,7 +1352,7 @@ await bilder(p, 'send-several-tag-deleted');
 await nav(p, 'Tags');
 await h1(p, 'Tags');
 
-// ---------------------------------------------------------------- Löschen mit Rückfrage
+// ---------------------------------------------------------------- Delete with a confirmation question
 await zeile('Sommerfest').getByRole('button', { name: /bearbeiten/i }).click();
 await dialog(p).getByRole('button', { name: 'Löschen' }).click();
 await dialog(p).getByText('Tag „Sommerfest“ löschen?').waitFor();

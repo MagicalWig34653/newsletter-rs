@@ -14,7 +14,7 @@ export type Bereich = {
   icon: typeof House;
 };
 
-/** Seiten der Leiste; ein Eintrag erscheint nur mit dem Recht dazu. */
+/** Pages of the sidebar; an entry appears only with the right for it. */
 export const BEREICHE: Bereich[] = [
   { id: 'uebersicht', pfad: '/', titel: 'Übersicht', beschreibung: 'Zahlen und Warnungen auf einen Blick', group: '', recht: 'kontakte.lesen', icon: House },
   { id: 'empfaenger', pfad: '/recipients', titel: 'Empfänger', beschreibung: 'Wer den Newsletter bekommt und wer nicht', group: 'Adressen', recht: 'kontakte.lesen', icon: BookUser },
@@ -42,7 +42,7 @@ export function bereichZu(teil: string): Bereich | undefined {
   return BEREICHE.find((b) => b.pfad !== '/' && (teil === b.pfad || teil.startsWith(`${b.pfad}/`)));
 }
 
-/** Personen & Rechte ist auch mit nur `gruppen.verwalten` erreichbar. */
+/** Personen & Rechte is also reachable with only `gruppen.verwalten`. */
 export function sichtbar(b: Bereich, darf: (r: string) => boolean): boolean {
   if (b.id === 'personen') return darf('benutzer.verwalten') || darf('gruppen.verwalten');
   return darf(b.recht);

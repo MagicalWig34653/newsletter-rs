@@ -77,11 +77,10 @@
       frame.style.width = `${room}px`;
       frame.style.maxWidth = 'none';
       const need = root.scrollWidth;
-      // A pasted mail with fixed columns can be wider than that. On a phone it shows whole, scaled down; the computer
-      // width scrolls sideways.
+      // A pasted mail with fixed columns can be wider than that. It then shows whole, scaled down, at either width.
       if (need > room) {
-        frame.style.width = `${width === 'phone' ? need : Math.min(need, 640)}px`;
-        if (width === 'phone') frame.style.zoom = `${room / need}`;
+        frame.style.width = `${need}px`;
+        frame.style.zoom = `${room / need}`;
       }
     }
     frame.style.height = '0';

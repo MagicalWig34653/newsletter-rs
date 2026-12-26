@@ -58,14 +58,14 @@
   const teil = $derived(teilpfad());
   const aktiv = $derived(teil === '/account' ? null : bereichZu(teil));
   const eintraege = $derived(BEREICHE.filter((b) => sichtbar(b, (r) => app.darf(r))));
-  // Kopf der Seitenleiste: der aktive Newsletter. Der erste heißt ab Werk „Standard“; allein und nicht umbenannt ist das
-  // kein Name, dann steht dort nur „Newsletter“.
+  // Head of the sidebar: the active newsletter. The first one is called „Standard“ out of the box; alone and not
+  // renamed that is not a name, then it only says „Newsletter“.
   const name = $derived.by(() => {
     const s = app.sitzung;
     if (!s || (s.mandanten.length < 2 && s.mandant.name === 'Standard')) return brand.name ?? 'Newsletter';
     return s.mandant.name;
   });
-  // Der Umschalter sortiert nach den Gruppen, die der Betreiber angelegt hat; ohne Gruppe stehen sie oben.
+  // The switcher sorts by the groups the operator created; those without a group are at the top.
   const ohneGruppe = $derived((app.sitzung?.mandanten ?? []).filter((m) => !m.group));
   const gruppen = $derived.by(() => {
     const nach = new Map<string, NewsletterShort[]>();
@@ -88,7 +88,7 @@
     return () => m.removeEventListener('change', neu);
   });
 
-  // Nach jedem Seitenwechsel: Schublade zu, Fokus auf den Inhalt.
+  // After every page change: drawer closed, focus on the content.
   let erster = true;
   $effect(() => {
     void app.pfad;
@@ -114,7 +114,7 @@
     });
   });
 
-  // Fokus beim Öffnen in die Schublade, beim Schließen zurück auf den Auslöser.
+  // Focus into the drawer on opening, back to the trigger on closing.
   let war = false;
   $effect(() => {
     const offen = schublade;
@@ -133,6 +133,21 @@
   $effect(() => {
     document.title = `${titel} · ${brand.name ?? 'Newsletter-Verwaltung'}`;
   });
+
+  /** The strip is narrow: a name that does not fit is replaced by its initials, never cut off ("Ku…"). */
+  function wholeOrSign(node: HTMLElement, name: string) {
+    const fit = () => {
+      node.textContent = name;
+      if (node.scrollWidth <= node.clientWidth) return;
+      const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+      const sign = words.length > 1 ? words.slice(0, 3).map((w) => w[0]).join('') : (words[0] ?? name).slice(0, 2);
+      node.textContent = sign.toLocaleUpperCase('de-DE');
+    };
+    // The strip is still narrowing when the name appears: measure again whenever its width changes.
+    const watch = new ResizeObserver(fit);
+    watch.observe(node);
+    return { destroy: () => watch.disconnect() };
+  }
 
   function taste(e: KeyboardEvent) {
     if (e.key === 'Escape' && schublade) schublade = false;
@@ -197,7 +212,7 @@
     aria-label="Seitenleiste"
   >
     {#if handy}
-      <!-- Sichtbares Schließen in der Schublade (Handy); die Kopfleiste liegt währenddessen unter der grauen Fläche. -->
+      <!-- Visible close in the drawer (phone); the top bar lies under the grey surface meanwhile. -->
       <div class="mb-1 flex justify-end">
         <Button variant="ghost" size="sm" onclick={() => (schublade = false)}><X size={18} aria-hidden="true" />Schließen</Button>
       </div>
@@ -218,7 +233,7 @@
       </span>
     {/snippet}
     {#snippet home(props: Record<string, unknown>)}
-      <a {...props} class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] {collapsed ? 'justify-center' : 'px-2'}" href={href('/')}>{@render tile()}{@render names()}</a>
+      <a {...props} class="-mt-1.5 mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] p-1.5 {collapsed ? 'justify-center' : ''}" href={href('/')}>{@render tile()}{@render names()}</a>
     {/snippet}
 
     {#if !kunde}
@@ -226,17 +241,17 @@
     {:else if collapsed}
       {@render tip(name, home)}
       {#snippet customer(props: Record<string, unknown>)}
-        <button {...props} type="button" class="{link} w-full flex-col !gap-0.5" aria-label="Newsletter wechseln: {kunde}" onclick={chooseCustomer}>
+        <button {...props} type="button" class="{link} w-full flex-col !gap-0.5 !px-0" aria-label="Newsletter wechseln: {kunde}" onclick={chooseCustomer}>
           <ChevronsUpDown size={18} class="shrink-0" aria-hidden="true" />
           <!-- Which newsletter is open stays visible in the icon strip. -->
-          <span class="w-full truncate text-center text-[11px] leading-tight">{kunde}</span>
+          {#key kunde}<span class="-mx-2 self-stretch overflow-hidden text-center text-[11px] leading-tight whitespace-nowrap" use:wholeOrSign={kunde}></span>{/key}
         </button>
       {/snippet}
       {@render tip(`Newsletter: ${kunde}`, customer)}
     {:else}
       <!-- With several newsletters the head is the switch: the choice of the browser lies invisibly over it, so it opens
            with a tap, a click and the keyboard. -->
-      <label class="relative mb-3 flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] px-2 hover:bg-accent has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-ring">
+      <label class="relative -mt-1.5 mb-1.5 flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] p-1.5 hover:bg-accent has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-ring">
         {@render tile()}
         {@render names()}
         <ChevronsUpDown size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -261,7 +276,7 @@
       </label>
     {/if}
 
-    <nav class="scroll-hint min-h-0 flex-1 overflow-x-hidden overflow-y-auto" aria-label="Hauptnavigation">
+    <nav class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" aria-label="Hauptnavigation">
       {#each MENU_GROUPS as group (group)}
         {@const list = eintraege.filter((b) => b.group === group)}
         {#if list.length}

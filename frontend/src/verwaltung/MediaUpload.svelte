@@ -139,7 +139,7 @@
                 <p class="m-0 truncate font-medium" title={item.name}>{item.name}</p>
                 <p class="m-0 text-xs text-muted-foreground" role="status">
                   {#if item.medium}
-                    <CircleCheck size={12} class="mr-1 inline text-ok" aria-hidden="true" />Hochgeladen: {reduction(item.medium).line}
+                    <CircleCheck size={12} class="mr-1 inline text-ok-mark" aria-hidden="true" />Hochgeladen: {reduction(item.medium).line}
                   {:else if item.state === 'uploading'}
                     Wird hochgeladen … ({size(item.before)})
                   {:else if item.state === 'waiting'}

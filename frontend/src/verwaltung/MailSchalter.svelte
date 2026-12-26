@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Switch } from 'bits-ui';
 
-  // Schalter „Bestätigungs-Mail“ (Anmeldeseite und je Formular). Der Hilfetext sagt, was der gewählte Stand bedeutet.
+  // Switch „Bestätigungs-Mail“ (signup page and per form). The help text says what the chosen state means.
   let { id, title = 'Bestätigungs-Mail', enabled = $bindable(), enabledHint, disabledHint, an = $bindable(true), wenn_an, wenn_aus }: {
     id: string; title?: string; enabled?: boolean; enabledHint?: string; disabledHint?: string;
     an?: boolean; wenn_an?: string; wenn_aus?: string;

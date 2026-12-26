@@ -7,9 +7,9 @@
   import type { Picked } from './audience';
   import type { Block } from './mail-editor/blocks';
 
-  // Vorschau der Mail wie sie rausgeht (Aufbau vom Server, derselbe wie beim Versand). Das HTML läuft in einem
-  // `iframe` mit leerer `sandbox` und eigener Richtlinie: kein Skript, keine Formulare, Klicks bleiben im Rahmen.
-  // `mailserverId` gehört dazu, weil der Absender (Von, Fußzeile) vom gewählten Mailserver kommt.
+  // Preview of the mail as it goes out (built by the server, the same as for sending). The HTML runs in an
+  // `iframe` with an empty `sandbox` and its own policy: no script, no forms, clicks stay inside the frame.
+  // `mailserverId` belongs here because the sender (From, footer) comes from the chosen mail server.
   // `pfad`: another source with the same answer (e.g. a signup mail); `fussnote` replaces the note below.
   let { id = null, betreff, text, html, mailserverId = null, tags, blocks = null, textManual = true, pfad, fussnote, ohneHtml, bare = false }: {
     id?: number | null; betreff: string; text: string; html: string; mailserverId?: number | null; tags?: Picked;
@@ -25,7 +25,7 @@
   type Antwort = { betreff: string; absender: string | null; text: string; hat_html: boolean; url: string | null };
   let v = $state<Antwort | null>(null);
   let fehler = $state<string | null>(null);
-  // Ohne eigene Wahl zeigt die Vorschau, was die Mail hat: nur Text, dann „Text“.
+  // Without a choice of one's own the preview shows what the mail has: text only, then „Text“.
   let wahl = $state<'html' | 'text' | null>(null);
   const ansicht = $derived(wahl ?? (html.trim() ? 'html' : 'text'));
   let breite = $state<'handy' | 'rechner'>('handy');
@@ -43,20 +43,20 @@
     const r = pfad
       ? await anfrage<Antwort>('POST', pfad, { subject: betreff, text, html: blocks ? null : html, blocks, text_manual: textManual })
       : await anfrage<Antwort>('POST', 'campaigns/preview', { id, betreff, text, html, ...(tags ? { tags_all: tags.all, tags_any: tags.any, tags_none: tags.none } : {}) });
-    if (mein !== zaehler) return; // eine neuere Anfrage ist unterwegs
+    if (mein !== zaehler) return; // a newer request is on its way
     if (r.status === 200) {
       v = r.daten;
       fehler = null;
     } else {
-      v = null; // kein Stand von vorher als aktuell zeigen
+      v = null; // do not show an earlier state as current
       fehler = r.fehler ?? 'Die Vorschau lässt sich gerade nicht laden.';
     }
   }
 
-  // Neu holen nur, wenn sich die Mail ändert, nicht bei jedem Neuladen der Seite drumherum (bei laufendem Versand
-  // alle paar Sekunden): `$derived` meldet nur dann weiter, wenn der Wert ein anderer ist.
+  // Fetch again only when the mail changes, not on every reload of the page around it (during a running send
+  // every few seconds): `$derived` only passes on when the value is a different one.
   const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId, tags, blocks, textManual, pfad]));
-  // Beim Tippen nach kurzer Pause neu holen; sonst bei jeder Änderung eine Anfrage.
+  // While typing, fetch after a short pause; otherwise every change would be a request.
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     void stand;
@@ -79,8 +79,8 @@
         <button type="button" class={reiter} aria-pressed={ansicht === 'html'} onclick={() => (wahl = 'html')}>HTML</button>
         <button type="button" class={reiter} aria-pressed={ansicht === 'text'} onclick={() => (wahl = 'text')}>Text</button>
       </div>
-      <!-- Solange die Vorschau lädt, steht die Gruppe unsichtbar schon da: Sonst rutscht sie am Handy in eine zweite Zeile
-           und der Inhalt springt nach unten. -->
+      <!-- While the preview loads, the group is already there, invisible: otherwise it slips into a second line on the
+           phone and the content jumps down. -->
       {#if zeigeHtml || (!v && !fehler && ansicht === 'html')}
         <div class="flex gap-1" class:invisible={!v} aria-hidden={!v ? 'true' : undefined} inert={!v} role="group" aria-label="Breite">
           <button type="button" class={reiter} aria-pressed={breite === 'handy'} onclick={() => (breite = 'handy')}>Handy</button>
@@ -117,7 +117,7 @@
         {breite === 'handy' ? 'So sieht die Mail auf einem Handy aus' : 'So sieht die Mail am Rechner aus'}, {Math.round(rahmenBreite)} Pixel breit{verkleinerung < 1 ? ', hier verkleinert' : rahmenBreite > flaecheBreite - 16 ? '. Seitlich wischen zeigt den Rest' : ''}.
       </p>
       <div class="preview-frame overflow-x-auto rounded-lg border bg-muted/40 p-2" bind:clientWidth={flaecheBreite}>
-        <!-- Leere sandbox: keine Skripte, keine Formulare, kein Zugriff auf die Oberfläche. Weiß, weil Mails es meist erwarten. -->
+        <!-- Empty sandbox: no scripts, no forms, no access to the interface. White, because mails mostly expect it. -->
         <iframe
           title="Vorschau der Mail (HTML)"
           src={v.url}

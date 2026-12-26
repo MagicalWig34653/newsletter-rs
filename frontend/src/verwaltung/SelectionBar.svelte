@@ -15,9 +15,9 @@
 </script>
 
 {#if count > 0}
-  <!-- The backdrop hides rows that scroll past the rounded corners. On a phone: the number and "clear" in one line,
+  <!-- The backdrop, in the colour of the page, hides rows that scroll past the rounded corners. On a phone: the number and "clear" in one line,
        the actions (slimmer buttons) in a second one. -->
-  <div class="sticky bottom-(--bottom-space,0px) z-10 -mx-1 bg-background px-1 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+  <div class="sticky bottom-(--bottom-space,0px) z-10 -mx-1 bg-(--desk) px-1 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-foreground bg-background px-3 py-2 sm:gap-x-4 sm:px-3.5 sm:py-2.5" data-testid="selection-bar">
       <p class="m-0 text-sm font-semibold max-sm:flex-1" role="status">{zahl(count)} ausgewählt</p>
       {@render note?.()}

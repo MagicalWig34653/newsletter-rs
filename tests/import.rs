@@ -1,4 +1,4 @@
-//! Import aus Mailchimp gegen eine echte MariaDB (TEST_DATABASE_URL). Alle Daten sind erfunden.
+//! Import from Mailchimp against a real MariaDB (TEST_DATABASE_URL). All data is invented.
 
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -54,7 +54,7 @@ async fn anzahl(st: &Store) -> i64 {
         .unwrap()
 }
 
-/// Angemeldet über das eigene Formular, bestätigt zum Zeitpunkt `bestaetigt`.
+/// Subscribed through our own form, confirmed at time `bestaetigt`.
 async fn formular(st: &Store, email: &str, bestaetigt: Option<DateTime<Utc>>) -> Contact {
     let tok = st
         .signup(&SignupInput {
@@ -278,7 +278,7 @@ async fn aktiv_wird_inaktiv_ausser_nach_abmeldung_neu_bestaetigt() {
     assert_eq!(n(&b.geaendert, "pending -> unsubscribed"), 1);
     assert_eq!(n(&b.geaendert, "subscribed -> cleaned"), 1);
     assert_eq!(b.unveraendert, 1);
-    // der Bestätigungslink des Wartenden ist ungültig
+    // the waiting contact's confirmation link is invalid
     let w = k(&st, "wartet@example.test").await;
     assert_eq!(w.confirm_expires_at, None);
 }
@@ -402,7 +402,7 @@ async fn bericht_als_text() {
         .unwrap();
     let t = b.text();
     assert!(t.contains("Trockenlauf – nichts gespeichert"), "{t}");
-    // Den Text zeigen auch Verwaltung und Assistent: kein Schalter des Unterkommandos darin.
+    // Administration and assistant show the text too: no switch of the subcommand in it.
     assert!(!t.contains("--"), "{t}");
     assert!(
         t.contains("angemeldet.csv") && t.contains("ohne Bestätigungszeit"),
@@ -420,7 +420,7 @@ async fn bericht_als_text() {
 async fn fehler_mitten_im_lauf_speichert_nichts() {
     let st = testdb::fresh().await;
     let mut d = drei_dateien();
-    // Eine Adresse, die die Datenbank ablehnt (zu lang), nach mehreren gültigen Zeilen.
+    // An address the database rejects (too long), after several valid lines.
     let lang = format!("{}@example.test", "x".repeat(300));
     let z = import::Zeile {
         email: lang,
@@ -431,7 +431,7 @@ async fn fehler_mitten_im_lauf_speichert_nichts() {
     assert_eq!(anzahl(&st).await, 0, "alles oder nichts");
 }
 
-// ---------------------------------------------------------------- Export, wie Mailchimp ihn liefert
+// ---------------------------------------------------------------- Export as Mailchimp delivers it
 
 const EXPORT_ZIP: &[u8] = include_bytes!("fixtures/mailchimp/audience_export.zip");
 const BERLIN: Tz = chrono_tz::Europe::Berlin;
@@ -458,7 +458,7 @@ fn zip_aus_mailchimp_wird_direkt_gelesen() {
     assert_eq!(anna.confirm_ip.as_deref(), Some("192.0.2.32"));
     assert_eq!(e.dateien[1].zeilen[0].inaktiv_at, ts("2025-02-01 09:00:00"));
     assert_eq!(e.dateien[2].zeilen[0].inaktiv_at, ts("2025-05-01 08:00:00"));
-    // Nie angemeldete und SMS-Daten werden nicht übernommen, aber genannt.
+    // Never subscribed and SMS data are not imported, but named.
     let aus = e.ausgelassen.join("\n");
     assert_eq!(e.ausgelassen.len(), 2, "{aus}");
     assert!(
@@ -539,7 +539,7 @@ fn zip_fehler_sind_verstaendlich() {
     let unbekannt = include_bytes!("fixtures/mailchimp/audience_export_unbekannt.zip");
     let f = import::zip_lesen("x.zip", unbekannt, BERLIN).unwrap_err();
     assert!(f.contains("kontakte.csv"), "{f}");
-    // Beschädigter Inhalt und abgeschnittene Datei brechen ab.
+    // Damaged content and a truncated file abort.
     let mut kaputt = EXPORT_ZIP.to_vec();
     kaputt[120] ^= 0xff;
     assert!(import::zip_lesen("x.zip", &kaputt, BERLIN).is_err());
@@ -573,7 +573,7 @@ fn kopfzeile_deutsch_und_fehlende_pflichtspalte() {
         f.contains("Email Address") && f.contains("Mail;Vorname"),
         "{f}"
     );
-    // Ohne Kopfzeile steht oben eine Adresse: sie erscheint nicht in der Meldung.
+    // Without a header line an address is at the top: it does not appear in the message.
     let daten = b"geheim@example.test,X\n";
     let f = import::lesen(Art::Angemeldet, "d.csv", daten, BERLIN).unwrap_err();
     assert!(!f.contains("geheim"), "{f}");

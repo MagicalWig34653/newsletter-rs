@@ -1,0 +1,57 @@
+# Project page (site/) on GitHub Pages: browser test first, publish only from main (card F911E714). Pull requests
+# run the same test as the job `site` of ci.yml.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', 'e2e/site.mjs', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Test and publish in two jobs: in one job deploy-pages may not see the fresh artifact yet.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Test the page in Chromium, Firefox and WebKit
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1.66.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
+          PLAYWRIGHT="$RUNNER_TEMP/pw/node_modules/playwright/index.mjs" SHOTS="$RUNNER_TEMP/shots" node e2e/site.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: page-screenshots
+          path: ${{ runner.temp }}/shots
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: site
+          name: github-pages-${{ github.run_attempt }}
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

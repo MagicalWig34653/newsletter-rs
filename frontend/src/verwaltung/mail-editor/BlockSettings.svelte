@@ -101,7 +101,8 @@
     {#if error && !missing}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
   {:else if block.type === 'html'}
     <p class="m-0 text-sm text-muted-foreground">
-      Dieser Teil stammt aus der eingefügten Mail und bleibt, wie er war. Verschieben, kopieren oder löschen geht in der Mail.
+      Dieser Teil stammt aus der eingefügten Mail; seine Gestaltung bleibt, wie sie war. Wörter und Links darin ändern Sie unter
+      „Text ändern“. Verschieben, kopieren oder löschen geht in der Mail.
     </p>
     <div class="flex flex-col gap-1.5">
       <label for="block-html" class="text-sm font-medium">HTML dieses Stücks</label>
