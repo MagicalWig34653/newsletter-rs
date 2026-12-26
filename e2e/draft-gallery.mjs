@@ -80,7 +80,9 @@ const drafts = [
 ];
 await post('import', { ausfuehren: true, dateien: [{ art: 'angemeldet', name: 'x.csv', inhalt: 'Email Address\nanna.beispiel@example.test\nben.beispiel@example.test\ncarla.beispiel@example.test\n' }] });
 const PHOTO = '<img src="https://bilder.example.test/team.jpg" alt="Foto vom Team" width="600" height="300" style="display:block;max-width:100%;height:auto;margin:0 auto">';
-for (const [betreff, title, line, color] of drafts) await post('campaigns', { betreff, text: line, html: (title === 'Herbst' ? PHOTO : '') + letter(title, line, color) });
+// A logo styled like the pictures from "Medien" and the mail builder.
+const LOGO = '<img src="https://bilder.example.test/logo.png" alt="Logo der Praxis" width="120" height="40" style="display:block;width:100%;max-width:120px;height:auto;border:0">';
+for (const [betreff, title, line, color] of drafts) await post('campaigns', { betreff, text: line, html: (title === 'Herbst' ? PHOTO : title === 'Brückentag' ? LOGO : '') + letter(title, line, color) });
 // Everything a mail could fetch: none of it may be requested by the preview.
 const tracked = await post('campaigns', {
   betreff: 'Rezepte bestellen ohne Wartezeit',
@@ -100,10 +102,22 @@ await preview('Rezepte bestellen ohne Wartezeit').getByText('Bestellen Sie Ihr R
 await preview('Praxis geschlossen am Brückentag').getByText('Am Freitag nach Himmelfahrt').waitFor();
 await p.waitForTimeout(1000);
 assert.deepEqual(foreign, [], 'the preview loads nothing from elsewhere');
-// A picture that is not loaded shows as a calm placeholder, not as a broken picture with its description.
-for (const [subject, alt] of [['Herbstsprechstunde: neue Zeiten', 'Foto vom Team'], ['Rezepte bestellen ohne Wartezeit', 'Foto der Anmeldung']]) {
-  const shown = await preview(subject).getByRole('img', { name: alt }).evaluate((img) => getComputedStyle(img).content);
-  assert.ok(shown.startsWith('url("data:image/svg+xml'), `${subject}: the picture shows as ${shown}`);
+// A picture that is not loaded shows as a calm placeholder of its own size, so the mail below stays in sight.
+for (const [subject, alt, ratio, widest, below] of [
+  ['Herbstsprechstunde: neue Zeiten', 'Foto vom Team', 600 / 300, 600, 'Herbst'],
+  ['Praxis geschlossen am Brückentag', 'Logo der Praxis', 120 / 40, 120, 'Brückentag'],
+  ['Rezepte bestellen ohne Wartezeit', 'Foto der Anmeldung', 540 / 180, 540, null],
+]) {
+  const picture = preview(subject).getByRole('img', { name: alt });
+  const shown = await picture.evaluate((img) => {
+    const r = img.getBoundingClientRect();
+    return { placeholder: img.currentSrc.startsWith('data:image/svg+xml'), loaded: img.complete && img.naturalWidth > 0, width: r.width, height: r.height };
+  });
+  assert.ok(shown.placeholder && shown.loaded, `${subject}: no placeholder ${JSON.stringify(shown)}`);
+  assert.ok(shown.width > 0 && shown.width <= widest && Math.abs(shown.height - shown.width / ratio) <= 2, `${subject}: wrong size ${JSON.stringify(shown)}`);
+  if (!below) continue;
+  const head = await preview(subject).getByText(below, { exact: true }).evaluate((el) => ({ bottom: el.getBoundingClientRect().bottom, visible: window.innerHeight }));
+  assert.ok(head.bottom <= head.visible, `${subject}: the head of the mail is out of sight ${JSON.stringify(head)}`);
 }
 const rezepte = entry('Rezepte bestellen ohne Wartezeit');
 for (const text of ['Alle Abonnenten', 'Test-Mail verschickt', 'Geändert von Clara Chef']) await rezepte.getByText(text).first().waitFor();
