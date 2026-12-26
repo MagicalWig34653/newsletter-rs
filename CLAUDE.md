@@ -78,6 +78,8 @@
   and dark (`target/access-images/`), also a browser test
 - `make page-loading-images` – no page stays in its loading state: message with „Erneut versuchen“ when no usable answer comes,
   390 px and desktop, light and dark (`target/page-loading-images/`), also a browser test
+- `make domain-check-images` – hint for a mistyped mail domain (signup page, embed form, administration, import preview),
+  390 px and desktop, light and dark (`docs/bilder/domain-check/`), also a browser test
 - `make symbol-images` – symbol of a newsletter on its reader pages (settings card, reader page, tab and home screen) to
   `target/symbol-images/`, also a browser test
 - `make ui-check` – click-through of every page, dialog and button in Chromium, Firefox and WebKit with measurements

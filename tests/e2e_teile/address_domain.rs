@@ -26,7 +26,10 @@ async fn stored(app: &App, email: &str) -> bool {
 async fn signup_page_refuses_a_mistyped_domain_and_takes_the_corrected_one() {
     let app = with_dns().await;
     let r = app
-        .post_json("/api/subscribe", json!({"email": TYPO, "einwilligung": true}))
+        .post_json(
+            "/api/subscribe",
+            json!({"email": TYPO, "einwilligung": true}),
+        )
         .await;
     assert_eq!(r.status(), 422);
     let v: Value = r.json().await.unwrap();
@@ -127,7 +130,9 @@ async fn administration_refuses_adding_and_changing_to_such_a_domain() {
     let app = with_dns().await;
     let chef = app.chef().await;
     for (email, hint) in [(TYPO, TYPO_HINT), ("mia@nomail.example", NO_MAIL_HINT)] {
-        let (s, v) = app.v_post(&chef, "recipients", json!({"email": email})).await;
+        let (s, v) = app
+            .v_post(&chef, "recipients", json!({"email": email}))
+            .await;
         assert_eq!((s, v), (422, json!({"fehler": hint, "feld": "email"})));
         assert!(!stored(&app, email).await);
         assert_eq!(app.mail_anzahl(email).await, 0);
@@ -191,7 +196,10 @@ async fn import_preview_lists_the_rows_and_still_takes_them() {
             "{v}"
         );
         assert_eq!(v["neu"]["subscribed"], 3, "{v}");
-        assert!(v["text"].as_str().unwrap().contains("m…@gmial.example"), "{v}");
+        assert!(
+            v["text"].as_str().unwrap().contains("m…@gmial.example"),
+            "{v}"
+        );
     }
     assert!(stored(&app, TYPO).await);
 }

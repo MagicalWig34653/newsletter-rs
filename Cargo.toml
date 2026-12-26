@@ -28,6 +28,8 @@ csv = "1.4.0"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hickory-resolver = "0.26.4"
 hmac = "0.13"
+# Shows an internationalised domain in the person's spelling.
+idna = "1"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 # A foreign DKIM verifier for the probe on the page „Absender“ (and the tests): never our own signer's twin.
 mail-auth = { version = "0.17", default-features = false, features = ["rust-crypto", "dns-hickory"] }

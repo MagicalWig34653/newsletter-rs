@@ -5,6 +5,11 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Adressen
+- Vertippte oder nicht existierende Domains werden beim Eintragen und Ändern einer Adresse erkannt (Anmeldeseite,
+  Formulare, Website-Anbindung, Verwaltung, Assistent). Im Zweifel wird die Adresse angenommen. Der Import nennt die
+  betroffenen Zeilen im Probelauf und übernimmt sie trotzdem. Der Server fragt dafür seinen DNS-Resolver.
+
 ### Editor
 - Beim Anlegen oder Anklicken eines Bausteins stehen seine Einstellungen wieder von oben da; bisher war am Rechner
   unter Umständen „Bild wählen“ weggerollt.

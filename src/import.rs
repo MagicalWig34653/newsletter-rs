@@ -1,9 +1,11 @@
 //! Import of the CSV export from Mailchimp (Audience → Export): subscribed, unsubscribed and cleaned contacts with
 //! proof of consent. The import never sends mails.
 
+use crate::domain_check::{DomainCheck, Verdict};
 use crate::store::{STATUS_CLEANED, STATUS_SUBSCRIBED, STATUS_UNSUBSCRIBED, Store, StoreError};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use chrono_tz::Tz;
+use futures_util::StreamExt;
 
 /// Time zone of the export's timestamps when the caller names none (command line, assistant, admin UI).
 pub const DEFAULT_TIMEZONE: Tz = crate::german_time::ZONE;
@@ -562,6 +564,63 @@ pub struct Bericht {
     pub ignored_columns: Vec<String>,
     /// Known people whose status stays but who get tags or missing proof.
     pub supplemented: u64,
+    /// Subscribed rows whose domain cannot take mail (card 103686A2). They are imported all the same.
+    pub domain_doubts: Vec<Hinweis>,
+    /// Domains there was no time left to ask about.
+    pub domains_unchecked: u64,
+}
+
+/// Longest the check of the domains may hold up one import; what is left is counted as not checked.
+const DOMAIN_CHECK_TIME: std::time::Duration = std::time::Duration::from_secs(20);
+/// Half of what the check allows at once, so that signups are not kept waiting.
+const DOMAINS_AT_ONCE: usize = 8;
+
+/// The rows that would be subscribed although their domain cannot take mail, and how many domains were not asked about
+/// in time. The preview shows them; nothing is left out of the import.
+pub async fn domain_doubts(check: &DomainCheck, files: &[Gelesen]) -> (Vec<Hinweis>, u64) {
+    if !check.is_on() {
+        return (vec![], 0);
+    }
+    let all = files
+        .iter()
+        .flat_map(|f| f.zeilen.iter().cloned())
+        .collect();
+    let mut rows = zusammenfuehren(all).0;
+    rows.retain(|z| z.art == Art::Angemeldet);
+    let domain = |z: &Zeile| {
+        z.email
+            .rsplit_once('@')
+            .map(|(_, domain)| domain.to_ascii_lowercase())
+    };
+    let domains: BTreeSet<String> = rows.iter().filter_map(domain).collect();
+    let deadline = tokio::time::Instant::now() + DOMAIN_CHECK_TIME;
+    let answers: Vec<(String, Option<Verdict>)> = futures_util::stream::iter(domains)
+        .map(|domain| async move {
+            let verdict = tokio::time::timeout_at(deadline, check.verdict(&domain)).await;
+            (domain, verdict.ok())
+        })
+        .buffer_unordered(DOMAINS_AT_ONCE)
+        .collect()
+        .await;
+    let unchecked = answers.iter().filter(|(_, v)| v.is_none()).count() as u64;
+    let answers: HashMap<String, Verdict> = answers
+        .into_iter()
+        .filter_map(|(domain, v)| Some((domain, v?)))
+        .collect();
+    let doubts = rows
+        .iter()
+        .filter_map(|z| {
+            let domain = domain(z)?;
+            let shown = idna::domain_to_unicode(&domain).0;
+            Some(Hinweis {
+                datei: z.datei.clone(),
+                zeile: z.zeile,
+                adresse: format!("{}@{shown}", maskieren(&z.email).split('@').next()?),
+                grund: answers.get(&domain)?.sentence(&shown)?,
+            })
+        })
+        .collect();
+    (doubts, unchecked)
 }
 
 impl Bericht {
@@ -671,6 +730,20 @@ impl Bericht {
             for d in &self.ausgelassen {
                 let _ = writeln!(t, "  {d}");
             }
+        }
+        if !self.domain_doubts.is_empty() {
+            liste(
+                &mut t,
+                "Adresse vermutlich nicht erreichbar, trotzdem übernommen (Schreibweise prüfen)",
+                &self.domain_doubts,
+            );
+        }
+        if self.domains_unchecked > 0 {
+            let _ = writeln!(
+                t,
+                "Domains, für deren Prüfung die Zeit nicht reichte: {}",
+                self.domains_unchecked
+            );
         }
         liste(&mut t, "Übersprungene Zeilen", &self.uebersprungen);
         liste(&mut t, "Angaben leer gelassen", &self.leer_gelassen);

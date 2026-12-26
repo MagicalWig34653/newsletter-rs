@@ -4260,3 +4260,21 @@ visible scrollbar.
 
 - Hovered main buttons get darker, not lighter (`--action-hover`): white stays readable (WCAG 1.4.3). An own colour keeps using `--akzent-hover`.
 - The wide-gamut block overrides red and green for the light view only; the dark view keeps its brighter values.
+
+## 2026-12-26 – Domain check of new addresses (card 103686A2)
+
+- **Rule:** MX, otherwise A or AAAA (RFC 5321). Refused only when DNS says so clearly: the domain does not exist, a
+  null MX (RFC 7505), or neither MX nor address. Anything else (timeout after 2 s, server failure, refused) accepts.
+  The mailbox is never asked about. **Reason:** the check must never keep a real signup out.
+- **Reserved names:** `.test` is never asked about. **Reason:** it is never in public DNS (RFC 6761), and the smoke and
+  update runs of the released image sign up `example.test` addresses.
+- **Limits:** answers are remembered per domain (accepted 10 min, refused 1 min, unclear 30 s), at most 16 questions at
+  once; an import uses at most 8 of them and 20 s in total and counts what it could not ask about.
+- **Import:** the affected rows are listed in the trial run and imported all the same. **Reason:** they are confirmed
+  addresses of another system; the card asks to show them, not to drop them. Only rows that would be subscribed.
+- **Where the hint stands:** reader pages and embed codes keep their one message line below the button (762A1AFE); the
+  field is marked and gets the cursor. In the administration it stands under the field. **Open:** the card says
+  „direkt am Feld“; a second message place would contradict 762A1AFE and was not built.
+- **Not covered:** sign-in addresses of people in the administration, test recipients, addresses of senders.
+- **Tests:** the E2E build asks only the fake DNS of `NEWSLETTER_DNS_SERVER` and without it nothing.
+
