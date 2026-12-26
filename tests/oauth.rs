@@ -880,7 +880,7 @@ async fn anmeldeseite_und_falscher_passkey() {
     assert!(stil.body.contains("prefers-color-scheme: dark"));
     assert!(stil.body.contains(".karte"));
     // Lab glass look like the administration: orange main button, its heading font served by the program itself.
-    assert!(stil.body.contains("--haupt: #f4822f"), "main button colour");
+    assert!(stil.body.contains("--haupt: #cf4400"), "main button colour");
     assert!(
         stil.body.contains("url(\"/oauth/national-park.woff2\")"),
         "heading font"

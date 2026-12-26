@@ -4221,6 +4221,8 @@ visible scrollbar.
 - **Open:** the page names AGPLv3 (Lino 23.12./25.12.), `LICENSE`, `Cargo.toml` and README still say MIT until the
   licence change (card FB3851BF) is done. `sdk/php` stays MIT.
 
+
+
 ## 2026-12-26 – Three test levels (card DCDF05FC, order L-c7c1)
 
 - **Decision:** `scripts/test_level.py` picks docs, small or full from the changed files; only the job

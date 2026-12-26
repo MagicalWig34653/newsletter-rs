@@ -143,17 +143,17 @@ await p.mouse.move(2, 2);
 await frames();
 assert.notEqual(await background(entry), grey, 'grey only while hovering');
 
-/** Notes the direction of every page transition the app starts. */
+/** Notes the direction of every page change: the side the new page slides in from. */
 await p.evaluate(() => {
   window.slides = [];
-  const start = document.startViewTransition.bind(document);
-  document.startViewTransition = (update) => {
-    window.slides.push(document.documentElement.dataset.slide);
-    return start(update);
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (frames, options) {
+    if (this.id === 'inhalt') window.slides.push(frames[0].transform === 'translateX(28px)' ? 'forward' : 'back');
+    return animate.call(this, frames, options);
   };
 });
 const slides = () => p.evaluate(() => window.slides.splice(0));
-const settledSlide = () => p.waitForFunction(() => !document.documentElement.dataset.slide);
+const settledSlide = () => p.waitForFunction(() => !document.getElementById('inhalt').getAnimations().length);
 await row(second).click();
 await p.getByRole('link', { name: 'Zur체ck zu den Entw체rfen' }).or(p.getByLabel('Betreff')).first().waitFor();
 await settledSlide();
@@ -169,29 +169,14 @@ for (const [area, title, way] of [['Vers채nde', 'Vers채nde', 'forward'], ['Entw�
   await settledSlide();
   assert.deepEqual(await slides(), [way], `menu entry ${area}`);
 }
-// Reduced motion: the page changes without any transition.
+// Reduced motion: the page changes without any movement.
 await p.emulateMedia({ reducedMotion: 'reduce' });
 await row(second).click();
 await p.getByLabel('Betreff').first().waitFor();
 await p.goBack();
 await h1(p, 'Entw체rfe');
-assert.deepEqual(await slides(), [], 'no transition with reduced motion');
+assert.deepEqual(await slides(), [], 'no movement with reduced motion');
 await p.emulateMedia({ reducedMotion: null });
-
-// The browser may give up a transition ("aborted because of timeout in DOM update"): the page must still change and
-// nothing may surface as an unhandled error (CI failure on main, card f-4df4eaef).
-await p.evaluate(() => {
-  window.realStart = document.startViewTransition.bind(document);
-  document.startViewTransition = () => {
-    const fail = () => Promise.reject(new DOMException('Transition was aborted because of timeout in DOM update', 'TimeoutError'));
-    return { ready: fail(), updateCallbackDone: fail(), finished: fail(), skipTransition() {} };
-  };
-});
-await p.locator('aside').getByRole('link', { name: 'Vers채nde', exact: true }).click();
-await h1(p, 'Vers채nde');
-await p.locator('aside').getByRole('link', { name: 'Entw체rfe', exact: true }).click();
-await h1(p, 'Entw체rfe');
-await p.evaluate(() => { document.startViewTransition = window.realStart; });
 
 // Every list looks the same: the entry is grey under the pointer (not only the draft list).
 for (const [path, heading] of [['newsletter', 'Newsletter'], ['mail-servers', 'Mailserver'], ['people', 'Personen & Rechte'], ['audit-log', 'Protokoll']]) {
@@ -206,26 +191,26 @@ for (const [path, heading] of [['newsletter', 'Newsletter'], ['mail-servers', 'M
 
 // ---------------------------------------------------------------- Never two pages on top of each other (card 2B88EEE3)
 const WIDE = { width: 1920, height: 1080 };
-/** Every page transition from now on stops as soon as its animations exist. */
+/** Every page change from now on stops as soon as its animation exists. */
 const freezeTransitions = (s) =>
   s.evaluate(() => {
-    window.realStart ??= document.startViewTransition.bind(document);
-    document.startViewTransition = (update) => {
-      const t = window.realStart(update);
-      void t.ready.then(() => {
-        document.getAnimations().forEach((a) => a.pause());
+    window.realAnimate ??= Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const animation = window.realAnimate.call(this, frames, options);
+      if (this.id === 'inhalt') {
+        animation.pause();
         window.frozen = true;
-      });
-      return t;
+      }
+      return animation;
     };
   });
 const seek = (s, at) => s.evaluate((time) => document.getAnimations().forEach((a) => { a.currentTime = time; }), at);
 const release = async (s) => {
   await s.evaluate(() => {
     window.frozen = false;
-    document.getAnimations().forEach((a) => { if (a.effect?.pseudoElement) a.finish(); });
+    Element.prototype.animate = window.realAnimate;
+    document.getElementById('inhalt').getAnimations().forEach((a) => a.finish());
   });
-  await s.waitForFunction(() => !document.documentElement.dataset.slide);
 };
 const entryOf = (s) => s.getByRole('link', { name: new RegExp(`^${second}`) }).filter({ visible: true });
 /** A link of the app, followed like a menu entry (on a phone the side menu is closed). */
@@ -304,16 +289,9 @@ for (const [way, go, arrived] of WAYS) {
   await go(p);
   await p.waitForFunction(() => window.frozen);
   await arrived(p);
-  for (const time of [0, 40, 80, 130]) {
-    await seek(p, time);
-    const old = await p.evaluate(() =>
-      ['page', 'root'].filter((name) => {
-        const style = getComputedStyle(document.documentElement, `::view-transition-old(${name})`);
-        return style.display !== 'none' && Number(style.opacity) > 0;
-      }),
-    );
-    assert.deepEqual(old, [], `${way} at ${time} ms: the old page still shows through the new one`);
-  }
+  // Only the live page is there: no picture of the old one that could show through or be stretched.
+  assert.equal(await p.locator('h1').count(), 1, `${way}: two pages on top of each other`);
+  assert.equal(await p.evaluate(() => document.getAnimations().filter((a) => a.effect?.pseudoElement).length), 0, `${way}: a browser snapshot is animated`);
   await release(p);
 }
 

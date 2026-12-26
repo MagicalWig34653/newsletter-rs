@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ArrowLeft, Download, Plus, Search } from '@lucide/svelte';
+  import { ChevronLeft, Download, Plus, Search } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -256,6 +256,8 @@
   }
 </script>
 
+<!-- The way back to the draft stands where the eye starts, above the title. -->
+{#if draftId}<a class="mb-2 inline-flex min-h-11 items-center gap-1 text-sm" href={href(`/drafts/${draftId}`)}><ChevronLeft size={16} aria-hidden="true" />Zurück zum Entwurf</a>{/if}
 <Kopf titel="Empfänger" text="Wer den Newsletter bekommt und wer nicht.">
   {#snippet aktionen()}
     {#if app.darf('kontakte.export')}
@@ -316,7 +318,6 @@
 
 {#if draftId}
   <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-    <a class="inline-flex min-h-10 items-center gap-1 text-sm underline underline-offset-4" href={href(`/drafts/${draftId}`)}><ArrowLeft size={16} aria-hidden="true" />Zurück zum Entwurf</a>
     <div class="inline-flex rounded-lg border p-0.5" role="group" aria-label="Wer wird angezeigt">
       <Button size="sm" variant={values.campaign_part === 'excluded' ? 'ghost' : 'secondary'} aria-pressed={values.campaign_part !== 'excluded'} onclick={() => showPart('included')}>Bekommt den Entwurf</Button>
       <Button size="sm" variant={values.campaign_part === 'excluded' ? 'secondary' : 'ghost'} aria-pressed={values.campaign_part === 'excluded'} onclick={() => showPart('excluded')}>Nicht dabei</Button>

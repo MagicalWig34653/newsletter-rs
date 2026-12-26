@@ -39,6 +39,7 @@
   --color-warn: var(--ink);
   --color-warn-soft: var(--tint);
   --color-ok: var(--ink);
+  --color-ok-mark: var(--ok-mark);
   --color-chart-1: var(--series-1);
   --color-chart-2: var(--series-2);
   --color-popover: var(--paper);
@@ -703,37 +704,6 @@
   }
 }
 
-/* Page transitions (see navigation-transition.ts): only the content slides, a few pixels and quickly. The old page is
-   not drawn at all (card 2B88EEE3): cross-fading it lays two pages over each other and scales it to the new width. */
-html[data-slide] .app-main {
-  view-transition-name: page;
-}
-::view-transition-group(page) {
-  animation: none;
-}
-::view-transition-group(root),
-::view-transition-new(root) {
-  animation: none;
-}
-::view-transition {
-  pointer-events: none;
-}
-::view-transition-old(root),
-::view-transition-old(page) {
-  display: none;
-}
-::view-transition-new(page) {
-  animation: 200ms ease-out both page-in-forward;
-}
-html[data-slide='back']::view-transition-new(page) {
-  animation-name: page-in-back;
-}
-@keyframes page-in-forward {
-  from { opacity: 0; transform: translateX(28px); }
-}
-@keyframes page-in-back {
-  from { opacity: 0; transform: translateX(-28px); }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
