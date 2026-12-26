@@ -87,6 +87,7 @@ export function measure() {
         if (node.nodeType !== 3) continue;
         // A word broken across two lines, although the line could break at a space, slash or hyphen instead.
         for (const m of node.textContent.matchAll(/[^\s/\-–.@_?&=:]{3,}/g)) {
+          if (/[\[\]()<>]/.test(m[0])) continue;
           const range = document.createRange();
           range.setStart(node, m.index);
           range.setEnd(node, m.index + m[0].length);
@@ -123,7 +124,8 @@ export function measure() {
     if (parent && fill[3] > 0.5 && !el.matches('button, a, input, select, textarea, main, nav, aside, header, footer, body, table, thead, tr, th, td, li')
       && r.height >= 30 && r.height <= 200 && r.width >= 250 && r.width < innerWidth - 40
       && parseFloat(s.borderTopLeftRadius) === 0 && parseFloat(s.borderBottomRightRadius) === 0
-      && s.borderTopStyle === 'none' && s.borderLeftStyle === 'none' && s.boxShadow === 'none'
+      // A CSS reset leaves "solid 0px" everywhere, so the width decides, not the style.
+      && parseFloat(s.borderTopWidth) === 0 && parseFloat(s.borderLeftWidth) === 0 && s.boxShadow === 'none'
       && el.querySelector('button, [role="tab"], [role="toolbar"]')) {
       const behind = backdrop(parent);
       if (behind && ratio(over(fill, behind), behind) > 1.015) add('square-bar', el, 'square filled rectangle behind a bar');
@@ -136,7 +138,8 @@ export function measure() {
       if (strip) {
         const p = strip.getBoundingClientRect();
         const left = r.left - p.left, top = r.top - p.top, bottom = p.bottom - r.bottom;
-        if (p.height <= 90 && left >= 0 && Math.abs(left - Math.min(top, bottom)) > 6) add('uneven-tile-inset', el, `inset left ${Math.round(left)}px, top ${Math.round(top)}px`, strip.textContent);
+        // Only a tile at the start of the strip; a button at its far end is meant to be there.
+        if (p.height <= 90 && left >= 0 && left <= 40 && Math.abs(left - Math.min(top, bottom)) > 6) add('uneven-tile-inset', el, `inset left ${Math.round(left)}px, top ${Math.round(top)}px`, strip.textContent);
       }
     }
 
@@ -147,7 +150,15 @@ export function measure() {
 
     if (el.matches('button, a[href], input:not([type="hidden"]), select, textarea, [role="tab"], [role="menuitem"], [role="switch"]') && !disabled(el)) {
       const x = r.x + r.width / 2, y = r.y + r.height / 2;
-      if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) {
+      // Scrolled out of its own box is not covered.
+      let inView = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
+      for (let e = el.parentElement; e && inView; e = e.parentElement) {
+        const o = getComputedStyle(e);
+        if (o.overflowY === 'visible' && o.overflowX === 'visible') continue;
+        const box = e.getBoundingClientRect();
+        if (e !== document.body && e !== document.documentElement) inView = x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+      }
+      if (inView) {
         const top = document.elementFromPoint(x, y);
         // Custom checkboxes lie invisibly under their label; sticky bars cover what scrolls beneath them.
         const label = el.closest('label') ?? (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);

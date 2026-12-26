@@ -39,7 +39,7 @@ const PAGES = [
   ['overview', ''], ['recipients', 'recipients'], ['recipient', `recipients/${ids.recipient}`], ['tags', 'tags'],
   ['forms', 'forms'], ['import', 'import'], ['drafts', 'drafts'], ['draft-new', 'drafts/new'], ['draft', `drafts/${ids.htmlDraft}`],
   ['campaigns', 'campaigns'], ['campaign', `campaigns/${ids.campaign}`], ['templates', 'templates'], ['media', 'media'],
-  ['signup-mails', 'signup-mails'], ['senders', 'senders'], ['people', 'people'], ['roles', 'people/roles'],
+  ['reader-mails', 'reader-mails'], ['senders', 'senders'], ['people', 'people'], ['roles', 'people/roles'],
   ['person', `people/person/${ids.person}`], ['mail-servers', 'mail-servers'], ['domains', 'domains-and-website'],
   ['newsletters', 'newsletter'], ['server', 'server'], ['audit-log', 'audit-log'], ['bot-protection', 'bot-protection'],
   ['settings', 'settings'], ['account', 'account'],
@@ -49,7 +49,7 @@ const findings = new Map();
 const counts = { pages: new Set(), dialogs: new Set(), states: 0, clicks: 0, images: 0, movements: 0, frames: 0, mails: 0 };
 const notChecked = new Set(data.missed.map((m) => `seed step failed, its states are missing: ${m}`));
 function add(finding, where) {
-  const key = [finding.rule, where.page, finding.what.replace(/\d+/g, '#'), finding.el ?? '', (finding.text ?? '').replace(/\d+/g, '#')].join('|');
+  const key = [finding.rule, where.page, finding.what.replace(/\d+/g, '#'), finding.el ?? '', finding.rule === 'low-contrast' ? '' : (finding.text ?? '').replace(/\d+/g, '#')].join('|');
   const known = findings.get(key);
   const seen = `${where.browser} ${where.width}px ${where.scheme}`;
   if (known) { if (!known.seen.includes(seen)) known.seen.push(seen); return; }
@@ -69,10 +69,13 @@ async function record(page, where, { full = false } = {}) {
   counts.states++;
   for (const scheme of SCHEMES) {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.waitForTimeout(80);
+    // Colour transitions would be photographed and measured half way.
+    const still = await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' }).catch(() => null);
+    await page.waitForTimeout(120);
     const image = `${where.browser}/${where.width}/${where.page}--${slug(where.state)}--${scheme}.jpg`;
     await page.screenshot({ path: `${OUT}/${image}`, type: 'jpeg', quality: 70, fullPage: full }).then(() => counts.images++);
     for (const f of await page.evaluate(measure)) add(f, { ...where, scheme, image });
+    await still?.evaluate((el) => el.remove()).catch(() => {});
   }
   await page.emulateMedia({ colorScheme: SCHEMES[0] });
 }
@@ -113,6 +116,7 @@ const SKIP = /seitenleiste (ein|aus)klappen|abmelden|passkey|überall|diese sitz
 async function openPage(page, path) {
   await page.goto(`${BASE}/admin/${path}`);
   await page.locator('main h1, h1').first().waitFor({ timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(150);
   await settle(page);
 }
 
@@ -133,6 +137,8 @@ async function clickThrough(page, where, path) {
       // The skip link only appears with the keyboard, so it is used with the keyboard.
       if (/^zum inhalt$/i.test(item.label)) { await target.focus(); await page.keyboard.press('Enter'); } else await target.click({ timeout: 2500 });
       counts.clicks++;
+      // A page change starts a moment after the click; without this wait it is measured half faded in.
+      await page.waitForTimeout(350);
       await settle(page);
       const after = await page.evaluate(snapshot);
       const state = `click ${index} ${item.label}`;
@@ -182,7 +188,13 @@ async function flows(page, where) {
     await openMenu(page);
     await record(page, at);
   });
-  await flow('sidebar-collapsed', async (at) => {
+  if (where.width >= 1024) await flow('newsletter-switch-hover', async (at) => {
+    await openPage(page, '');
+    await page.getByRole('button', { name: /^Newsletter wechseln/ }).first().hover({ timeout: 4000 });
+    await settle(page);
+    await record(page, at);
+  });
+  if (where.width >= 1024) await flow('sidebar-collapsed', async (at) => {
     await openPage(page, '');
     await page.getByRole('button', { name: 'Seitenleiste einklappen' }).click({ timeout: 4000 });
     await settle(page);
@@ -227,18 +239,21 @@ async function flows(page, where) {
     await record(page, at);
     counts.dialogs.add('newsletters: Newsletter bearbeiten');
   });
-  await flow('signup-mail-pending', async (at) => {
-    await openPage(page, 'signup-mails');
+  await flow('reader-mail-pending', async (at) => {
+    await openPage(page, 'reader-mails');
     await page.getByRole('listitem').filter({ hasText: 'Bestätigungs-Mail' }).getByRole('link', { name: /Bearbeiten/ }).click({ timeout: 4000 });
-    await settle(page);
-    const subject = page.getByLabel('Betreff', { exact: true }).first();
-    await subject.fill('Bitte bestätigen Sie Ihre Anmeldung bei uns', { timeout: 4000 });
-    await page.waitForTimeout(1500);
-    const save = page.getByRole('button', { name: 'Speichern', exact: true }).first();
-    if (await save.isEnabled().catch(() => false)) await save.click();
+    await page.getByTestId('mail-editor').waitFor({ timeout: 8000 });
     await settle(page);
     await record(page, at);
-    await openPage(page, 'signup-mails');
+    const subject = page.getByLabel('Betreff', { exact: true }).first();
+    await subject.fill('Bitte bestätigen Sie Ihre Anmeldung bei uns', { timeout: 4000 });
+    await page.waitForTimeout(2500);
+    await settle(page);
+    await record(page, { ...at, state: 'changed' });
+    for (const frame of page.frames()) {
+      if (frame !== page.mainFrame() && await frame.evaluate(lineUnderHeader).catch(() => false)) lineFound(at, 'reader-mail-pending--changed');
+    }
+    await openPage(page, 'reader-mails');
     await record(page, { ...at, state: 'list with a pending change' });
   });
   await flow('settings-categories', async (at) => {
@@ -291,6 +306,23 @@ async function movements(page, where) {
   await film('open-dialog', 'newsletter', (p) => p.getByRole('button', { name: /Bearbeiten/ }).first().click({ timeout: 4000 }));
 }
 
+/** A rule, border or thin bar between the logo or sender name and the first heading of a mail. */
+function lineUnderHeader() {
+  const heading = document.querySelector('h1, h2');
+  if (!heading) return false;
+  const limit = heading.getBoundingClientRect().top;
+  const head = document.querySelector('img');
+  const from = head && head.getBoundingClientRect().top < limit ? head.getBoundingClientRect().bottom : 0;
+  return !!from && [...document.body.querySelectorAll('*')].some((e) => {
+    const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    if (r.width < 200 || r.bottom > limit + 1 || r.bottom < from) return false;
+    const bar = r.height >= 2 && r.height <= 6 && !['rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'].includes(s.backgroundColor);
+    return e.tagName === 'HR' || parseFloat(s.borderBottomWidth) >= 2 || parseFloat(s.borderTopWidth) >= 2 || bar;
+  });
+}
+const lineFound = (at, image) => add({ rule: 'line-under-header', what: 'a line is drawn between the header of the mail and its text', text: 'Bestätigungs-Mail' },
+  { ...at, state: 'mail', scheme: SCHEMES[0], image: `${at.browser}/${at.width}/${image}--${SCHEMES[0]}.jpg` });
+
 /** The mails readers get, as a mail program shows them. */
 async function readerMails(page, where) {
   const { mail } = postfach(MAILPIT_API);
@@ -301,16 +333,7 @@ async function readerMails(page, where) {
     await page.setContent(message.HTML);
     await record(page, { ...where, page: 'confirmation-mail', state: 'mail' }, { full: true });
     counts.mails++;
-    const line = await page.evaluate(() => {
-      // A rule or border directly under the logo or sender name, above the first heading.
-      const heading = document.querySelector('h1');
-      const limit = heading ? heading.getBoundingClientRect().top : 250;
-      return [...document.body.querySelectorAll('*')].some((e) => {
-        const r = e.getBoundingClientRect(), s = getComputedStyle(e);
-        return r.width > 200 && r.bottom <= limit + 1 && r.bottom > 20 && (e.tagName === 'HR' || parseFloat(s.borderBottomWidth) >= 2 || (r.height >= 2 && r.height <= 6 && s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'rgb(255, 255, 255)'));
-      });
-    });
-    if (line) add({ rule: 'line-under-header', what: 'a line is drawn between the header of the mail and its text', text: 'Bestätigungs-Mail' }, { ...where, page: 'confirmation-mail', state: 'mail', scheme: SCHEMES[0], image: `${where.browser}/${where.width}/confirmation-mail--mail--${SCHEMES[0]}.jpg` });
+    if (await page.evaluate(lineUnderHeader)) lineFound({ ...where, page: 'confirmation-mail' }, 'confirmation-mail--mail');
   } catch (e) {
     notChecked.add(`${where.browser} ${where.width}px confirmation mail: ${String(e.message).split('\n')[0].slice(0, 120)}`);
   }
@@ -326,18 +349,27 @@ for (const browserName of BROWSERS) {
       ...(width < 1024 ? { hasTouch: true } : {}),
     });
     await context.addInitScript(holdTransitions);
-    const page = await context.newPage();
-    // Leaving an unsaved draft asks first; the click-through always leaves.
-    page.on('dialog', (d) => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}));
-    page.on('popup', (p) => p.close().catch(() => {}));
+    let page;
     let current = 'start';
-    page.on('pageerror', (e) => add({ rule: 'script-error', what: String(e.message).slice(0, 160), text: '' }, { browser: browserName, width, page: current, state: 'load', scheme: SCHEMES[0], image: '' }));
+    const fresh = async () => {
+      page = await context.newPage();
+      // Leaving an unsaved draft asks first; the click-through always leaves.
+      page.on('dialog', (d) => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}));
+      page.on('popup', (p) => p.close().catch(() => {}));
+      // WebKit reports requests it dropped on leaving a page as errors; those are not the program's.
+      page.on('pageerror', (e) => /access control checks|AbortError|Load failed|NetworkError/i.test(String(e.message))
+        || add({ rule: 'script-error', what: String(e.message).slice(0, 160), text: '' }, { browser: browserName, width, page: current, state: 'load', scheme: SCHEMES[0], image: '' }));
+      page.on('crash', () => notChecked.add(`${browserName} ${width}px: the browser page crashed on "${current}", it went on in a fresh one`));
+    };
+    await fresh();
     mkdirSync(`${OUT}/${browserName}/${width}`, { recursive: true });
     const at = { browser: browserName, width };
     const started = Date.now();
     for (const [name, path] of PAGES) {
       current = name;
       try {
+        // A crashed or closed page must not cost every page after it.
+        if (page.isClosed() || await page.evaluate(() => 1).then(() => false, () => true)) { await page.close().catch(() => {}); await fresh(); }
         await openPage(page, path);
         counts.pages.add(name);
         await record(page, { ...at, page: name, state: 'loaded' }, { full: true });
@@ -346,10 +378,12 @@ for (const browserName of BROWSERS) {
         notChecked.add(`${browserName} ${width}px page "${name}": ${String(e.message).split('\n')[0].slice(0, 120)}`);
       }
     }
-    current = 'flows';
-    await flows(page, at);
-    await movements(page, at);
-    await readerMails(page, at);
+    for (const [name, run] of [['flows', flows], ['movements', movements], ['mails', readerMails]]) {
+      current = name;
+      await page.close().catch(() => {});
+      await fresh();
+      await run(page, at);
+    }
     await context.close();
     console.log(`${browserName} ${width}px done in ${Math.round((Date.now() - started) / 1000)}s: ${findings.size} findings, ${counts.images} pictures so far`);
   }

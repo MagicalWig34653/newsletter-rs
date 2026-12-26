@@ -26,7 +26,8 @@ for (const dir of parts) {
     for (const key of Object.keys(counts)) counts[key] += data.counts[key] ?? 0;
     data.notChecked.forEach((n) => notChecked.add(n));
     for (const f of data.findings) {
-      const key = [f.rule, f.page, f.what.replace(/\d+/g, '#'), f.el ?? '', (f.text ?? '').replace(/\d+/g, '#')].join('|');
+      // Contrast is one defect per kind of element, not one per word in it.
+      const key = [f.rule, f.page, f.what.replace(/\d+/g, '#'), f.el ?? '', f.rule === 'low-contrast' ? '' : (f.text ?? '').replace(/\d+/g, '#')].join('|');
       const known = merged.get(key);
       if (known) known.seen.push(...f.seen.filter((s) => !known.seen.includes(s)));
       else merged.set(key, { ...f });

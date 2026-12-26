@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as playwright from '../../scripts/node_modules/playwright/index.mjs';
 import { measure } from './rules.mjs';
 
-const BASE_CSS = 'body{margin:0;font:16px/1.4 sans-serif;background:#eceeef;color:#111}';
+const BASE_CSS = '*{border:0 solid}button{border-width:1px}body{margin:0;font:16px/1.4 sans-serif;background:#eceeef;color:#111}';
 const CASES = [
   ['truncated',
     '<span style="display:block;width:40px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Beispielpraxis</span>',
@@ -40,6 +40,12 @@ const CASES = [
     '<button style="background:#e5883f;color:#1a1a1a;border:0;padding:12px">Speichern</button>',
     '<button style="background:#b83e00;color:#fff;border:0;padding:12px">Speichern</button>'],
 ];
+// Situations that look like a defect to a naive measurement and must stay quiet.
+const QUIET = [
+  ['covered-control', '<div style="height:40px;overflow:auto"><div style="height:60px"></div><button>weiter unten</button></div><div style="height:60px;margin-top:0">danach</div>'],
+  ['uneven-tile-inset', '<div style="background:#ddd;width:600px;height:48px;display:flex;justify-content:flex-end;align-items:center"><button style="background:#fff;width:32px;height:32px"><svg width="16" height="16"></svg></button></div>'],
+  ['mid-word-break', '<p style="width:60px;word-break:break-all">[a](bbbbbbbbbbbbbbbbbbbbbbbb)</p>'],
+];
 
 const type = playwright[process.env.BROWSER || 'chromium'];
 const browser = await type.launch();
@@ -51,6 +57,10 @@ for (const [rule, broken, fixed] of CASES) {
     const found = (await page.evaluate(measure)).map((f) => f.rule);
     if (found.includes(rule) !== expected) failures.push(`${rule}: ${expected ? 'missed' : 'false alarm'} (found: ${found.join(', ') || 'nothing'})`);
   }
+}
+for (const [rule, body] of QUIET) {
+  await page.setContent(`<!doctype html><meta charset="utf-8"><style>${BASE_CSS}</style><main>${body}</main>`);
+  if ((await page.evaluate(measure)).some((f) => f.rule === rule)) failures.push(`${rule}: false alarm`);
 }
 await browser.close();
 assert.deepEqual(failures, []);
