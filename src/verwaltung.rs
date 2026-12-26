@@ -3598,11 +3598,9 @@ async fn preview_mail(
 const THUMBNAIL_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; \
                              base-uri 'none'; frame-ancestors 'self'; sandbox allow-same-origin";
 
-/// Marks the document as a preview (the list checks for it) and keeps blocked images as quiet areas.
+/// Marks the document as a preview (the list checks for it).
 const THUMBNAIL_HEAD: &str = "<meta charset=\"utf-8\"><meta name=\"mail-thumbnail\"><style>\
-    html{overflow:hidden;background:#fff}img{max-width:100%}\
-    img:not([src^=\"data:\"]){content:url(\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='300' viewBox='0 0 600 300'><rect width='600' height='300' fill='%23e4e4e7'/><g fill='none' stroke='%23a1a1aa' stroke-width='8' stroke-linejoin='round'><rect x='240' y='105' width='120' height='90' rx='10'/><path d='M252 183l32-34 24 24 16-16 24 26'/></g><circle cx='332' cy='128' r='9' fill='%23a1a1aa'/></svg>\")!important;\
-    object-fit:cover;background:#e4e4e7!important}</style>";
+    html{overflow:hidden;background:#fff}img{max-width:100%}</style>";
 
 async fn draft_thumbnail(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, false, Some("versand.lesen"));
@@ -3623,7 +3621,11 @@ async fn draft_thumbnail(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
             crate::util::html_escape(&mail.body)
         )
     });
-    let mut r = Html(versand::with_head(&body, THUMBNAIL_HEAD)).into_response();
+    let mut r = Html(versand::with_head(
+        &crate::thumbnail::with_placeholders(&body),
+        THUMBNAIL_HEAD,
+    ))
+    .into_response();
     let k = r.headers_mut();
     k.insert(
         header::CONTENT_SECURITY_POLICY,

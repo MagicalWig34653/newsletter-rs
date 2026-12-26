@@ -37,12 +37,14 @@ const tick = (subject) => p.getByRole('checkbox', { name: `Entwurf „${subject}
 const bar = () => p.getByTestId('selection-bar');
 const preview = (subject) => entry(subject).frameLocator(`iframe[title="Vorschau: ${subject}"]`);
 
-async function images(name) {
+// `show` scrolls that draft into the middle before each picture.
+async function images(name, show) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
     await p.setViewportSize(viewport);
     await p.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 800)));
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     if (!IMAGES) continue;
+    if (show) await entry(show).evaluate((el) => el.scrollIntoView({ block: 'center' }));
     for (const mode of ['light', 'dark']) {
       await setScreenshotColorScheme(p, mode);
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
@@ -123,6 +125,7 @@ const rezepte = entry('Rezepte bestellen ohne Wartezeit');
 for (const text of ['Alle Abonnenten', 'Test-Mail verschickt', 'Geändert von Clara Chef']) await rezepte.getByText(text).first().waitFor();
 await entry('Praxis geschlossen am Brückentag').getByText('Noch nicht getestet').waitFor();
 await images('tiles');
+if (IMAGES) await images('photo-mail', 'Herbstsprechstunde: neue Zeiten');
 
 /** A long subject stays inside its entry, at most on two lines, also in the wider font of a Linux browser. */
 async function longSubjectFits(where) {
