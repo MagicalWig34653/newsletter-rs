@@ -4,19 +4,21 @@ Geprüft wurde das veröffentlichte Image `1.0.0` mit erfundenen Daten im Workfl
 (Zweig `ui-check/image-1.0.0`): Chromium, Firefox und WebKit, hell und dunkel, 390, 768, 1024, 1440 und
 1920 Pixel. Vergleich mit der Fehlerliste der Karte 13A8087A.
 
-Lauf: GitHub-Actions-Lauf 51933361402 (26.12.2026): 35 Seiten, 98 Dialoge, 4822 Klicks, 9515 Bilder, 75 Bewegungen mit 285 Zwischenbildern, 15 Mails; 519 Befunde.
+Lauf: GitHub-Actions-Lauf 51947739007 (26.12.2026): alle 15 Teile (Browser × Breite), 35 Seiten, 98 Dialoge,
+9534 Klicks, 22821 Bilder, 204 Bewegungen mit 747 Zwischenbildern, 150 Mails; 497 Befunde. Von den Testdaten fehlte
+nur die eigene Domain (ein Release-Image prüft sie im echten DNS); kein Ablauf ist ausgefallen.
 
-11 von 14 Punkten eindeutig gefunden, 1 teilweise, 2 übersehen.
+12 von 14 Punkten eindeutig gefunden, 1 teilweise, 1 übersehen.
 
 | Nr. | Fehler aus der Karte | Gefunden | Regel |
 |---|---|---|---|
 | 1 | Werkzeugleiste im Entwurf: weißes Rechteck | ja, alle drei Browser | `square-bar` |
 | 2 | Auswahlleiste: weißes Rechteck | ja, alle drei Browser | `square-bar` |
-| 3 | Kopf der Seitenleiste: Symbol versetzt | ja, alle drei Browser (bei kurzem Newsletternamen unter dem Mauszeiger) | `uneven-tile-inset` |
+| 3 | Kopf der Seitenleiste: Symbol versetzt | ja (bei kurzem Newsletternamen unter dem Mauszeiger) | `uneven-tile-inset` |
 | 4 | Schmale Seitenleiste: Name gekürzt | ja | `truncated` |
 | 5 | „Newsletter bearbeiten“: Adresse bricht mitten im Wort | ja | `mid-word-break` |
-| 6 | Seitenwechsel: alte und neue Seite übereinander | **nein** | `pages-overlap` |
-| 7 | Einstellungen öffnen ruckelt, wirkt verzerrt | **teilweise**: Ruckler nur in WebKit und dort bei allen Bewegungen; Verzerrung nicht erkannt | `stutter`, `stretched-transition` |
+| 6 | Seitenwechsel: alte und neue Seite übereinander | ja, bei 390 und 768 px in allen drei Browsern: die neue Seite liegt halb durchsichtig über dem noch offenen Menü | `pages-overlap` |
+| 7 | Einstellungen öffnen ruckelt, wirkt verzerrt | **teilweise**: Ruckler nur in WebKit und dort bei mehreren Bewegungen; Verzerrung nicht erkannt | `stutter`, `stretched-transition` |
 | 8 | Kategorie wechseln startet einen Seitenwechsel | ja, alle drei Browser | `category-switches-page` |
 | 9 | „Liste ansehen“ ohne Weg zurück | ja (Zurück-Taste des Browsers führt nicht zurück) | `back-broken` |
 | 10 | Entwürfe ohne echte Vorschau | ja, alle drei Browser | `preview-missing` |
@@ -25,45 +27,56 @@ Lauf: GitHub-Actions-Lauf 51933361402 (26.12.2026): 35 Seiten, 98 Dialoge, 4822 
 | 13 | Kritischer Hinweis nicht rot | ja, alle drei Browser | `critical-not-red` |
 | 14 | Strich unter dem Logo in Systemmails | **nein** | `line-under-header` |
 
-## Übersehen
+## Offen
 
-- **6, Seiten übereinander:** 1.0.0 zeichnet die alte Seite beim Wechsel laut Stylesheet gar nicht
-  (`display: none`), und in den Playwright-Browsern lag auch in keinem Zwischenbild etwas übereinander. Nicht
-  nachgestellt; die Regel `pages-overlap` greift, sobald beide Seiten sichtbar sind.
 - **7, verzerrt:** Die Regel `stretched-transition` hat nichts gemeldet.
-- **14, Strich unter dem Logo:** Die Testmail mit Logo zeigt in allen drei Browsern keinen Strich. Vermutlich
-  entsteht er erst in einem Mailprogramm; das kann ein Browser-Lauf nicht sehen.
+- **14, Strich unter dem Logo:** Nach der Prüfung zur Karte 13A8087A stand der Strich in eigenem HTML, das in jener
+  Installation gespeichert war; die ausgelieferten Mails hatten ihn nicht. Die Testdaten enthalten solches HTML
+  nicht, die Prüfung sieht ihn deshalb nicht. Geprüft wird jede Art von Mail, die der Lauf verschickt.
+- Der Lauf meldet bei 1.0.0 auch „zwei Seitentitel“ beim Öffnen eines Entwurfs. Das war die Überschrift der Mail im
+  Editor (Fehlalarm, seitdem behoben).
 
-Punkte 6, 7 und 14 gehören deshalb vor jedem Release zum Durchklicken von Hand auf echtem Gerät und Mailprogramm.
+## Gegenprobe: Quellstand mit den Fehlerbehebungen
 
-## Gegenprobe: main mit den Fehlerbehebungen
+Lauf 51956078614 (26.12.2026) auf dem Quellstand mit den Behebungen (PR 401 und 407), auf demselben Weg wie vor
+einem Release: alle 15 Teile, alle Testdaten angelegt, kein Ablauf ausgefallen, 22884 Bilder, 150 Mails,
+1872 Kontaktbögen, 195 Befunde.
 
-Lauf 51935643200 (26.12.2026, kurze Runde bei 390 und 1440 Pixel) auf main nach PR 401: Die oben gefundenen Punkte
-sind dort weg, bis auf diese Meldungen, die zur Karte 13A8087A gehören und hier nicht behoben werden:
+Nicht mehr gemeldet werden die Punkte 2, 4, 5, 6, 8, 9, 10, 11 und 13.
 
-- Werkzeugleiste im Editor der Mails an Leser: weiterhin ein eckiges graues Rechteck (`square-bar`).
-- Seitenleistenkopf mit zweizeiligem Namen: 6 px Abstand links, 14 px oben (`uneven-tile-inset`, zu beurteilen).
-- WebKit wirft Skriptfehler, unter anderem „date value is not finite in DateTimeFormat format()“ (`script-error`).
+Weiter gemeldet (gehören zur Karte 13A8087A und werden hier nicht behoben):
 
-Ein Fehlalarm aus diesem Lauf (Häkchen der Mehrfachauswahl als „bestandener Schritt“) ist behoben.
+- Punkt 1: Werkzeugleiste im Editor der Mails an Leser, weiterhin ein eckiges Rechteck (`square-bar`).
+- Punkt 3: Seitenleistenkopf mit zweizeiligem Namen, 6 px Abstand links und 14 px oben (`uneven-tile-inset`, zu
+  beurteilen).
+- Punkt 7: WebKit meldet beim Öffnen von Dialogen und Einstellungen noch kurze Ruckler (`stutter`, 103 bis 111 ms).
+- Punkt 12: Im Entwurf ist der Haken „Test-Mail“ erledigt, aber nicht grün (`passed-step-not-green`).
+- Außerhalb der Liste: „Personen“ ist bei 390 px seitlich verschiebbar (`sideways-scroll`); in „Schutz vor Bots“ und
+  „Neuer Entwurf“ ersetzen einzelne Tasten die Ansicht ohne Rückweg (`no-way-back`, zu beurteilen); Skriptfehler,
+  unter anderem „date value is not finite“ in „Medien“ (`script-error`).
+
+Zwei Fehlalarme dieses Laufs sind danach behoben („zwei Seitentitel“ im Entwurf; Mails ohne eigene Dunkel-Farben
+auf dunklem Grund). Die übrigen Kontrast-Meldungen sind nicht einzeln gesichtet; das gehört zur Freigabe.
 
 ## Grenzen
 
 - Zwischenbilder eines Seitenwechsels sind nur in Chromium getreu; Firefox und WebKit fotografieren dabei nur
   den alten oder den neuen Stand. Gemessen wird die Bewegung in allen drei.
-- Die Prüfung läuft unter Linux mit den Playwright-Browsern, nicht in Safari auf macOS oder iOS.
+- Die Prüfung läuft unter Linux mit den Playwright-Browsern, nicht in Safari auf macOS oder iOS; Mails erscheinen in
+  der Browser-Engine, nicht in einem Mailprogramm.
+- Tasten in Dialogen und Menüs werden eine Ebene tief gedrückt. Langsames Netz und Serverfehler nur beim Laden
+  einer Seite, wenig Rechte nur mit der Rolle „Theke“ und nur beim Laden.
+- Gefilmt: Seitenwechsel, Entwurf öffnen, Menü und Dialog auf und zu. Nicht: Zeigen mit der Maus, Meldungen,
+  Aufklappen, Auswahllisten.
 - Nicht durchgeklickt: Abmelden, Passkey-Schritte, Downloads, Dateiauswahl, fremde Links.
 
 ## Was der zweite Agent zusätzlich sah
 
-Ein Agent, der nicht gebaut hat, hat Stichproben der Bilder ohne die Fehlerliste angesehen (Lauf davor,
-gleiche Oberfläche):
+Ein Agent, der nicht gebaut hat, hat bei einem früheren Lauf derselben Oberfläche Stichproben der Bilder ohne die
+Fehlerliste angesehen (nicht jedes Bild):
 
 - Empfängertabelle bei 1440 px rechts abgeschnitten (keine Regel).
 - Tags breit: zwei Zeilenknöpfe untereinander statt nebeneinander (keine Regel).
 - „Schutz vor Bots“: Zahlen unglücklich umbrochen (keine Regel).
 - „Endgültig löschen“ ist nicht rot, „Entfernen“ bei Personen schon (keine Regel).
 - Werkzeugleiste am Handy: „Fassung festhalten“ sitzt über der Leiste, Hinweistext klebt am Rand.
-
-Fehlalarme nach dieser Sichtung: „Link abgelaufen“ als kritischer Hinweis (behoben); lange Adressen in Mails
-und DNS-Werte unter `mid-word-break` (bleiben gemeldet, bei Freigabe als `false_alarm` mit Grund eintragen).

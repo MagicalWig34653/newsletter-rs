@@ -472,6 +472,8 @@ async function mails(page, where) {
         const bytes = await (await fetch(`${MAILPIT_API}/api/v1/message/${ID}/part/${part.PartID}`)).arrayBuffer();
         html = html.replaceAll(`cid:${part.ContentID}`, `data:${part.ContentType};base64,${Buffer.from(bytes).toString('base64')}`);
       }
+      // A mail without dark colours of its own stands on white in a mail program, not on the browser's dark canvas.
+      if (!/color-scheme/i.test(html)) html = `<style>:root{color-scheme:light;background:#fff;color:#000}</style>${html}`;
       // Each mail in its own tab: Chromium keeps the colour scheme of the document before.
       const view = await page.context().newPage();
       await view.setContent(html);
