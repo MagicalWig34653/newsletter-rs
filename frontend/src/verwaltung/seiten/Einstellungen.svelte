@@ -22,10 +22,10 @@
   let query = $state('');
 
   const categories = $derived(CATEGORIES.filter((c) => !c.admin || app.darf('superadmin')));
-  const chosen = teilpfad().split('/')[2];
+  const chosen = $derived(teilpfad().split('/')[2]);
   const current = $derived(categories.find((c) => c.id === chosen) ?? categories[0]);
   /** `/settings` itself: on a phone the list of categories. */
-  const overview = !chosen;
+  const overview = $derived(!chosen);
   /** List and page side by side; narrower, a chosen category is a page of its own with its name as title. */
   const wide = new MediaQuery('(min-width: 48rem)');
   const subpage = $derived(!overview && !wide.current);
@@ -51,8 +51,8 @@
     const anchor = location.hash.slice(1);
     const former = FORMER_ANCHORS[anchor];
     if (overview && former) {
+      // The settings keep their component across categories, so loading goes on here.
       geheZu(`/settings/${former}#${anchor}`, true);
-      return;
     }
     void load().then(async () => {
       await tick();
@@ -125,10 +125,10 @@
       <!-- With the right to change, the placeholder has the form too, so nothing jumps. -->
       <Laden form="formular">{@render content(app.darf('kunde.verwalten') ? { ...EXAMPLE, eigene: {}, logo_choices: [] } : EXAMPLE)}</Laden>
     {:else}
-      <div class="inhalt-ein">
+      {#key current.id}<div class="inhalt-ein">
         {#if !d.eigene && current.id !== 'assign'}<div class="mb-4"><Meldung art="info">Sie können die Einstellungen ansehen. Ändern darf, wer den Newsletter verwaltet.</Meldung></div>{/if}
         {@render content(d)}
-      </div>
+      </div>{/key}
     {/if}
   </div>
 </div>

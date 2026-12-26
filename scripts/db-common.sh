@@ -1,15 +1,15 @@
 # shellcheck shell=bash
-# Zugang zur Datenbank für backup-db.sh und restore-db.sh (wie Todolino db-common.sh, hier für die externe MariaDB).
-# Ein mariadb-Client läuft im Container, der Sicherungsordner liegt darin unter /sicherung:
-#   Swarm:   Einmal-Dienst auf diesem Manager mit dem Secret db_password, Verbindung wie in .env (DB_HOST …).
-#   Compose: Wegwerf-Container des Dienstes db (MariaDB des Projekts), als root mit dessen Passwort.
-# Nie ein Passwort in Argumenten oder Ausgaben. Braucht lib.sh.
+# Database access for backup-db.sh and restore-db.sh (like Todolino db-common.sh, here for the external MariaDB).
+# A mariadb client runs in a container, the backup folder is mounted there under /sicherung:
+#   Swarm:   one-off service on this manager with the secret db_password, connection as in .env (DB_HOST …).
+#   Compose: throwaway container of the service db (the project's MariaDB), as root with its password.
+# Never a password in arguments or output. Needs lib.sh.
 # shellcheck source=deploy/swarm/secrets.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../deploy/swarm/secrets.sh"
-CLIENT_IMAGE=$DB_CLIENT_IMAGE # aus deploy/swarm/lib.sh
+CLIENT_IMAGE=$DB_CLIENT_IMAGE # from deploy/swarm/lib.sh
 
-# Anmeldung im Container: Compose bringt das Root-Passwort in der Umgebung mit, im Swarm liegt es im Secret.
-# shellcheck disable=SC2016  # die Variablen löst die Shell im Container auf
+# Sign-in in the container: Compose brings the root password in the environment, in the swarm it is in the secret.
+# shellcheck disable=SC2016  # the variables are resolved by the shell in the container
 DB_ANMELDEN='set -eu
 umask 077
 if [ -n "${MARIADB_ROOT_PASSWORD:-}" ]; then MYSQL_PWD=$MARIADB_ROOT_PASSWORD; else MYSQL_PWD=$(cat /run/secrets/db_password); fi
@@ -19,7 +19,7 @@ m() { mariadb -h "$DB_H" -P "$DB_P" -u "$DB_U" -N -B "$@"; }
 cd /sicherung
 '
 
-db_zugang() { # .env laden; COMPOSE=1: MariaDB des Compose-Projekts, sonst die externe des Stacks
+db_zugang() { # load .env; COMPOSE=1: the Compose project's MariaDB, else the stack's external one
   if [[ $COMPOSE == 1 ]]; then compose_init "$ROOT/deploy/compose"; return; fi
   [[ -f "$ENV_FILE" ]] || fail "$ENV_FILE fehlt: erst deploy/swarm/setup.sh ausführen"
   set -a
@@ -33,8 +33,8 @@ db_zugang() { # .env laden; COMPOSE=1: MariaDB des Compose-Projekts, sonst die e
   [[ "${DB_NAME:-newsletter}" =~ ^[A-Za-z0-9_-]+$ ]] || fail "DB_NAME: nur Buchstaben, Ziffern, _ -"
 }
 
-# Im Swarm heißt der Dienst ${STACK}_${DB_JOB:-sicherung}: Sichern und Zurückspielen teilen sich keinen Namen.
-db_client() { # ORDNER SKRIPT [KEY=WERT...]: SKRIPT im Client-Container; Erfolg nur, wenn es „FERTIG“ meldet
+# In the swarm the service is called ${STACK}_${DB_JOB:-sicherung}: backup and restore do not share a name.
+db_client() { # FOLDER SCRIPT [KEY=VALUE...]: SCRIPT in the client container; success only if it reports "FERTIG"
   local ordner="$1" skript="$DB_ANMELDEN$2" aus="" v dienst="${STACK:-}_${DB_JOB:-sicherung}"; shift 2
   local -a umgebung=()
   if [[ $COMPOSE == 1 ]]; then

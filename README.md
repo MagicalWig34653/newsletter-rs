@@ -1,307 +1,312 @@
 # Newsletter
 
-Schlankes, quelloffenes Newsletter-System in Rust: Menschen melden sich auf einer Webseite an, bestätigen
-ihre Anmeldung per E-Mail (Double-Opt-in) und können sich jederzeit wieder abmelden – auch mit einem Klick
-direkt im Mail-Programm.
+A lean, open-source newsletter system in Rust: people sign up on a web page, confirm their signup by e-mail
+(double opt-in) and can unsubscribe at any time – also with one click directly in their mail program.
 
-## Funktionsumfang (Stufe 1)
+**Project page (German):** <https://magicalwig34653.github.io/newsletter-rs/>
 
-- **Formulare (Opt-in-Wege)** je Newsletter unter „Formulare“: Name, Tag, Anbindung (PHP-SDK oder eigene Domain), eigene
-  Wahl der Bestätigungs-Mail und optional Cloudflare Turnstile. Der Code-Dialog zeigt den passenden Ausschnitt samt
-  Einbauort. Im Test lässt das Formular nur die festgelegte Testadresse zu. Nach dem erfolgreichen Test genügt
-  „Für alle freischalten“ (auch ohne Test). Ein Tag hat nie eine eigene Bestätigung: Wer schon angemeldet ist, bekommt den
-  Tag sofort (mit kurzer Info-Mail; dieselbe Mail geht auch bei erneuter Anmeldung ohne Tag raus, je Newsletter abschaltbar); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
-  setzt den Tag. Die Mail ist unter „Mails an Leser“ änderbar.
-  Unter der Einwilligung verlinkt der Code die Datenschutzerklärung: je Formular eine eigene Adresse (`https://…` oder
-  ein Anker wie `#datenschutz`), sonst die aus den Einstellungen. Fehler stehen als eine Meldung unter dem Knopf
-  (gestaltbar über `.nl-status[role=alert]`).
-- **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“ und
-  eingebundene Formulare unter „Formulare“. Ein Tag hat keinen eigenen Schalter.
-  Ist die Mail aus, gilt der Eintrag sofort und der Einwilligungsnachweis wird gespeichert.
-- **Mehrere Newsletter je Kunde:** Sind mehrere öffentlich, zeigt `/subscribe` eine Auswahl mit Haken je Newsletter;
-  `/subscribe/<kennung>` ist die Seite eines Newsletters (nicht öffentliche: `404`). Jeder gewählte Newsletter wird mit
-  einer eigenen Mail bestätigt, hat seinen eigenen Abmelde-Link und lässt sich einzeln abmelden; die Abmeldeseite
-  bietet danach „Auch von allen anderen Newslettern abmelden“. Mit nur einem Newsletter sieht alles aus wie unten
-  beschrieben. Ein zweiter Newsletter lässt sich noch nicht in der Verwaltung anlegen (Stufe D).
-- **Anmeldung** unter `/subscribe`: E-Mail-Adresse, Pflicht-Häkchen zur Einwilligung, verstecktes Feld gegen
-  Spam-Programme, optionale Herkunft über `?quelle=…`. Gespeichert werden Status `pending`, Zeitpunkt der
-  Anmeldung, IP-Adresse, Herkunft und Version des Einwilligungstexts (siehe [Einwilligungsnachweis](#einwilligungsnachweis)). Neue, wartende und bereits angemeldete Adressen
-  bekommen dieselbe Antwort. Höchstens 5 Anmeldungen je IP und Minute (IPv6 je /64). Je Empfänger geht
-  höchstens eine Bestätigungs-Mail je 15 Minuten und höchstens 5 in 24 Stunden raus (in der Datenbank gezählt,
-  Tabelle `notify_log`); bis dahin gilt der Link der letzten Mail weiter. Adressen werden in einer eindeutigen
-  Normalform gespeichert, verglichen und angeschrieben: lokaler Teil nur ASCII (sonst abgelehnt), Domain nach
-  IDNA in ASCII und klein (`BÜCHER.example` → `xn--bcher-kva.example`). Mails gehen immer an die gespeicherte Adresse.
-  Je Kunde sind höchstens 200 Bestätigungs- und Link-Mails je Stunde möglich, je Absenderadresse höchstens 30.
-  Wer die Grenze erreicht, erhält einen Hinweis. Die Antwort verrät dabei nie, ob die Adresse bekannt ist.
-  Ohne Bestätigungs-Mail braucht die gehostete Anmeldeseite eine bestandene Torwache-Prüfung. Das gilt auch
-  für eingebettete HTML-Formulare. Bei der PHP-Anbindung kann Cloudflare Turnstile die Prüfung übernehmen.
-- **Bestätigung** über den Link aus der Mail (`/confirm?token=…`, 7 Tage gültig). Erst der Klick auf den
-  Knopf bestätigt; das bloße Öffnen des Links (z. B. durch Link-Scanner) ändert nichts. Danach kommt eine
-  Willkommens-Mail mit Abmelde-Link und den Kopfzeilen `List-Unsubscribe` und
+## Features (stage 1)
+
+- **Forms (opt-in ways)** per newsletter under “Formulare”: name, tag, connection (PHP SDK or own domain), own
+  choice of the confirmation mail and optionally Cloudflare Turnstile. The code dialog shows the matching snippet and
+  where to put it. While testing, the form accepts only the specified test address. After a successful test,
+  “Für alle freischalten” is enough (also possible without a test). A tag never has a confirmation of its own: whoever
+  is already subscribed gets the tag immediately (with a short info mail; the same mail also goes out on a repeated signup without a tag, can be switched off per newsletter); everyone else gets the newsletter's one
+  confirmation mail, and the same click sets the tag. The mail can be changed under “Mails an Leser”.
+  Below the consent, the code links to the privacy policy: one address per form (`https://…` or
+  an anchor such as `#datenschutz`), otherwise the one from the settings. Errors appear as one message below the button
+  (can be styled via `.nl-status[role=alert]`).
+- **Confirmation mail** can be switched off per signup way (default on): newsletter signup under “Einstellungen” and
+  embedded forms under “Formulare”. A tag has no switch of its own.
+  If the mail is off, the entry is valid immediately and the proof of consent is stored.
+- **Several newsletters per customer:** if several are public, `/subscribe` shows a selection with a checkbox per
+  newsletter; `/subscribe/<kennung>` is the page of one newsletter (non-public ones: `404`). Each chosen newsletter is
+  confirmed with its own mail, has its own unsubscribe link and can be unsubscribed individually; the unsubscribe page
+  then offers “Auch von allen anderen Newslettern abmelden”. With only one newsletter everything looks as described
+  below. A second newsletter cannot yet be created in the administration (stage D).
+- **Signup** at `/subscribe`: e-mail address, mandatory consent checkbox, hidden field against spam programs,
+  optional origin via `?quelle=…`. Stored are status `pending`, time of signup, IP address, origin and version of the
+  consent text (see [Proof of consent](#proof-of-consent)). New, waiting and already subscribed addresses
+  get the same response. At most 5 signups per IP and minute (IPv6 per /64). Per recipient at most
+  one confirmation mail goes out per 15 minutes and at most 5 in 24 hours (counted in the database,
+  table `notify_log`); until then the link of the last mail stays valid. Addresses are stored, compared and written to
+  in one unambiguous normal form: local part ASCII only (otherwise rejected), domain converted by IDNA to ASCII and
+  lower case (`BÜCHER.example` → `xn--bcher-kva.example`). Mails always go to the stored address.
+  Per customer at most 200 confirmation and link mails per hour are possible, per sender address at most 30.
+  Whoever reaches the limit gets a notice. The response never reveals whether the address is known.
+  Without a confirmation mail, the hosted signup page requires a passed gatekeeper (“Torwache”) check. This also
+  applies to embedded HTML forms. With the PHP connection, Cloudflare Turnstile can take over the check.
+- **Confirmation** via the link from the mail (`/confirm?token=…`, valid for 7 days). Only the click on the
+  button confirms; merely opening the link (e.g. by link scanners) changes nothing. Afterwards a
+  welcome mail follows with an unsubscribe link and the headers `List-Unsubscribe` and
   `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
-- **Abmeldung** unter `/unsubscribe?token=…` mit Knopf, beliebig oft wiederholbar. Mail-Programme melden nach
-  RFC 8058 mit einem `POST` auf genau diesen Link ab (Body `List-Unsubscribe=One-Click`); das erledigt das
-  Programm selbst, ohne JavaScript. `newsletter::links::unsubscribe` liefert Link und Kopfzeilen für jede
-  künftige Mail.
-- **Neuer Abmelde-Link**: Ist ein Abmelde-Link ungültig oder wird `/unsubscribe` ohne Link aufgerufen, kann man
-  seine E-Mail-Adresse eingeben und bekommt einen neuen Link per Mail („Vom Newsletter abmelden“, mit
-  `List-Unsubscribe`). Mail nur an angemeldete Adressen; die Antwort ist für jede gültige Adresse gleich, damit
-  niemand erfährt, ob eine Adresse bekannt ist. Verstecktes Feld gegen Spam-Programme, höchstens 5 Anfragen je
-  IP und Minute (IPv6 je /64); je Empfänger dieselbe Grenze wie bei der Bestätigungs-Mail.
-- **Schutz der Schnittstelle**: `POST /api/*` nimmt nur `Content-Type: application/json` an (sonst `415`) und,
-  wenn der Browser einen `Origin` mitschickt, nur den Ursprung von `NEWSLETTER_PUBLIC_URL` (sonst `403`). So
-  können fremde Webseiten über ihre Besucher keine Anmeldungen oder Link-Mails auslösen. `POST /unsubscribe`
-  (Ein-Klick-Abmeldung) ist davon ausgenommen. Bestätigungs- und Link-Mails gehen über eine begrenzte
-  Warteschlange im Hintergrund raus; die Antwort wartet nicht auf den Mailserver, und ein Versandfehler wird
-  nur protokolliert. So verraten weder Antwortzeit noch Status, ob eine Adresse angemeldet ist.
-- **Oberfläche**: Svelte 5, Tailwind 4 und shadcn-svelte-Komponenten (bits-ui), als statische Seite ins
-  Programm eingebettet. Deutsch in Sie-Form, hell und dunkel, ab 320 px bedienbar, Kontrast mindestens 4,5:1.
-  Name und Akzentfarbe kommen aus der Konfiguration; die Farbe wird für beide Modi automatisch so angepasst,
-  dass der Kontrast reicht. Die Anmeldeseite wird wie die anderen Leserseiten unter „Mails an Leser“ gestaltet
-  (Texte und Bilder über und unter dem Formular; das Formular ist ein fester Baustein).
-- **Sicherheit**: strenge Content-Security-Policy ohne fremde Quellen, `nosniff`, `Referrer-Policy:
-  no-referrer`, `Cache-Control: no-store` auf allen API-Antworten.
-- `GET /health` meldet, dass der Prozess lebt; `GET /ready` prüft Datenbank und Schema (`/healthz` ist ein Alias).
+- **Unsubscribe** at `/unsubscribe?token=…` with a button, repeatable as often as you like. Mail programs unsubscribe
+  according to RFC 8058 with a `POST` to exactly this link (body `List-Unsubscribe=One-Click`); the program handles
+  that itself, without JavaScript. `newsletter::links::unsubscribe` supplies link and headers for every
+  future mail.
+- **New unsubscribe link**: if an unsubscribe link is invalid or `/unsubscribe` is opened without a link, you can
+  enter your e-mail address and get a new link by mail (“Vom Newsletter abmelden”, with
+  `List-Unsubscribe`). Mail only to subscribed addresses; the response is the same for every valid address, so that
+  nobody learns whether an address is known. Hidden field against spam programs, at most 5 requests per
+  IP and minute (IPv6 per /64); per recipient the same limit as for the confirmation mail.
+- **Protection of the interface**: `POST /api/*` only accepts `Content-Type: application/json` (otherwise `415`) and,
+  if the browser sends an `Origin`, only the origin of `NEWSLETTER_PUBLIC_URL` (otherwise `403`). This way
+  other websites cannot trigger signups or link mails through their visitors. `POST /unsubscribe`
+  (one-click unsubscribe) is exempt. Confirmation and link mails go out through a bounded
+  queue in the background; the response does not wait for the mail server, and a send error is
+  only logged. So neither response time nor status reveals whether an address is subscribed.
+- **Interface**: Svelte 5, Tailwind 4 and shadcn-svelte components (bits-ui), embedded in the program as a static
+  site. German with the formal “Sie”, light and dark, usable from 320 px, contrast at least 4.5:1.
+  Name and accent colour come from the configuration; the colour is adjusted automatically for both modes so that
+  the contrast is sufficient. The signup page is designed like the other reader pages under “Mails an Leser”
+  (texts and images above and below the form; the form is a fixed block).
+- **Security**: strict Content Security Policy without third-party sources, `nosniff`, `Referrer-Policy:
+  no-referrer`, `Cache-Control: no-store` on all API responses.
+- `GET /health` reports that the process is alive; `GET /ready` checks database and schema (`/healthz` is an alias).
 
-## Mehrere Newsletter
+## Several newsletters
 
-Eine Instanz verwaltet beliebig viele Newsletter. Jeder hat eigene Empfänger, Newsletter, Mailserver, Personen und
-Gruppen, eigene Akzentfarbe, eine eigene, selbst gestaltete Anmeldeseite unter `/c/<kennung>/subscribe` und eine eigene
-Website-Anbindung. Wer alle Newsletter verwaltet (die erste Person aus der Einrichtung), legt Newsletter unter „Newsletter“ an,
-wechselt in der Leiste zwischen ihnen und lädt je Newsletter die Verwalter ein. Der erste Newsletter ist der bisherige: seine
-Seiten bleiben unter `/subscribe`.
-Der Assistent nimmt bei jedem Werkzeug den Newsletter (`newsletter`) und nennt mit `newsletters` die erlaubten.
-Die früheren Namen (`kunde`, `customer`, `kunden`, `customer_*`, `person_customers`, `newsletter_liste`) gelten noch eine
-Version lang; `newsletter_liste` heißt jetzt `campaign_list`.
+One instance manages any number of newsletters. Each has its own recipients, campaigns, mail servers, people and
+groups, its own accent colour, its own self-designed signup page at `/c/<kennung>/subscribe` and its own
+website connection. Whoever manages all newsletters (the first person from the setup) creates newsletters under
+“Newsletter”, switches between them in the bar and invites the administrators per newsletter. The first newsletter is
+the previous one: its pages stay at `/subscribe`.
+With every tool the assistant takes the newsletter (`newsletter`), and with `newsletters` it lists the permitted ones.
+The earlier names (`kunde`, `customer`, `kunden`, `customer_*`, `person_customers`, `newsletter_liste`) remain valid for
+one more version; `newsletter_liste` is now called `campaign_list`.
 
-Der Schlüssel der Website-Anbindung gehört zum Newsletter und wird unter „Einstellungen“ gepflegt. Site Key und Secret Key
-von Cloudflare Turnstile gehören zum Formular und werden unter „Formulare“ am jeweiligen Formular eingetragen.
+The key of the website connection belongs to the newsletter and is maintained under “Einstellungen”. Site Key and
+Secret Key of Cloudflare Turnstile belong to the form and are entered under “Formulare” on the respective form.
 
-## Einwilligungsnachweis
+## Proof of consent
 
-Zu jeder Adresse speichert das Programm in der Tabelle `contacts`:
+For each address the program stores in the table `contacts`:
 
-| Angabe | Spalte |
+| Item | Column |
 |---|---|
-| Zeitpunkt der Anmeldung | `signup_at` |
-| IP-Adresse bei der Anmeldung | `signup_ip` |
-| Zeitpunkt der Bestätigung | `confirmed_at` |
-| IP-Adresse bei der Bestätigung | `confirm_ip` |
-| Quelle der Anmeldung (`?quelle=…`, sonst `website`) | `source` |
-| Version des Einwilligungstexts | `consent_text_version` |
+| Time of signup | `signup_at` |
+| IP address at signup | `signup_ip` |
+| Time of confirmation | `confirmed_at` |
+| IP address at confirmation | `confirm_ip` |
+| Source of the signup (`?quelle=…`, otherwise `website`) | `source` |
+| Version of the consent text | `consent_text_version` |
 
-Zeitpunkte in UTC. Die IP-Adresse wird wie bei der Drosselung ermittelt (siehe
-[Leser-IP hinter Proxys](#leser-ip-hinter-proxys)). Meldet sich eine wartende, abgemeldete oder bereinigte Adresse
-erneut an, bleiben Status und Nachweis unverändert, bis der neue Link bestätigt ist; die neue Anmeldung steht so lange
-nur als offene Anfrage (`request_*`). Erst die Bestätigung übernimmt sie als Nachweis. Wer nur die Adresse kennt,
-kann so keine Abmeldung aufheben, und ein späterer Import macht den Kontakt nicht wieder aktiv.
+Times in UTC. The IP address is determined as for rate limiting (see
+[Reader IP behind proxies](#reader-ip-behind-proxies)). If a waiting, unsubscribed or cleaned address signs up
+again, status and proof stay unchanged until the new link is confirmed; until then the new signup is only an
+open request (`request_*`). Only the confirmation adopts it as proof. So someone who merely knows the address
+cannot undo an unsubscribe, and a later import does not reactivate the contact.
 
-Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
+Images of all page states: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 
-## Routen
+## Routes
 
-| Methode | Pfad | Zweck |
+| Method | Path | Purpose |
 |---|---|---|
-| GET | `/subscribe`, `/subscribe/{kennung}`, `/confirm`, `/unsubscribe` | Oberfläche |
-| POST | `/unsubscribe?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
-| GET | `/theme.css` | Farben aus der Konfiguration |
-| GET | `/c/{kennung}/subscribe`, `…/confirm`, `…/unsubscribe`, `…/theme.css` | dasselbe für weitere Newsletter |
-| GET | `/api/settings` | Absendername, Akzentfarbe, veröffentlichte Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
-| POST | `/api/subscribe` | Anmeldung (JSON); mit eingeschaltetem Anmeldeschutz zusätzlich `protection` (Antwort des Widgets) |
-| GET | `/protection/api.js` | Widget des Anmeldeschutzes (Torwache-Kern), auch unter der Domain eines Kunden |
-| POST | `/protection/v1/challenge`, `/protection/v1/solve` | Aufgabe holen und Lösung abgeben (vom Widget, CORS für eingetragene Websites) |
-| GET/POST | `/api/confirm` | Link prüfen / bestätigen |
-| GET/POST | `/api/unsubscribe` | Link prüfen / abmelden |
-| POST | `/api/unsubscribe-link` | Neuen Abmelde-Link per Mail anfordern (JSON) |
-| POST | `/api/website/subscribe` | Anmeldung über den Server der Website (signiert, mit Turnstile; [unten](#anmeldung-über-den-server-der-website-php-bibliothek)) |
-| GET | `/health` | Prozess lebt (ohne Abhängigkeiten) |
-| GET | `/ready` | Bereit: Datenbank erreichbar, alle Migrationen eingespielt (`/healthz` ist ein Alias) |
+| GET | `/subscribe`, `/subscribe/{kennung}`, `/confirm`, `/unsubscribe` | Interface |
+| POST | `/unsubscribe?token=…` | One-click unsubscribe (RFC 8058), also without JavaScript |
+| GET | `/theme.css` | Colours from the configuration |
+| GET | `/c/{kennung}/subscribe`, `…/confirm`, `…/unsubscribe`, `…/theme.css` | the same for further newsletters |
+| GET | `/api/settings` | Sender name, accent colour, published signup page, public newsletters, links to privacy policy and legal notice |
+| POST | `/api/subscribe` | Signup (JSON); with signup protection switched on, additionally `protection` (response of the widget) |
+| GET | `/protection/api.js` | Widget of the signup protection (gatekeeper core), also under a customer's domain |
+| POST | `/protection/v1/challenge`, `/protection/v1/solve` | Fetch the challenge and submit the solution (by the widget, CORS for registered websites) |
+| GET/POST | `/api/confirm` | Check link / confirm |
+| GET/POST | `/api/unsubscribe` | Check link / unsubscribe |
+| POST | `/api/unsubscribe-link` | Request a new unsubscribe link by mail (JSON) |
+| POST | `/api/website/subscribe` | Signup via the website's server (signed, with Turnstile; [below](#signup-via-the-websites-server-php-library)) |
+| GET | `/health` | Process is alive (without dependencies) |
+| GET | `/ready` | Ready: database reachable, all migrations applied (`/healthz` is an alias) |
 
-Für Container-Healthchecks prüft `newsletter healthcheck` `/ready` selbst (das Abbild enthält weder Shell
-noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
+For container health checks, `newsletter healthcheck` checks `/ready` itself (the image contains neither a shell
+nor curl): exit code 0 only on status 200. It only needs `NEWSLETTER_LISTEN`.
 
-**Schutz vor Bots** (Karten C613767C, 93BCF6BA, 91DB21BA): eigene Seite in der Verwaltung. Sie zeigt je Eingang (Anmeldeseite
-unter der Systemadresse, unter der eigenen Domain, Formulare mit Torwache, Formulare mit Turnstile), was in den letzten
-30 Tagen angenommen und warum abgewiesen wurde. Jedes Formular hat genau einen Schutz: keinen, die eingebaute Torwache
-oder Cloudflare Turnstile (`bot_protection`: `none`, `torwache`, `turnstile`; das alte Feld `turnstile` wird weiter
-angenommen). Mit Torwache löst der Browser eine kurze Rechenaufgabe, ohne Lösung antwortet `/api/subscribe` mit `422`
-(`feld: "protection"`). Je Eingang lässt sich die Empfindlichkeit wählen. Für die Torwache gibt es eine eigene
-Sperrliste (von dort wird nichts angenommen), Ausnahmen und drei öffentliche Listen (Tor, Spamhaus DROP,
-Rechenzentren), die in der Vorgabe aus sind und nur die Aufgabe schwerer machen. Eine eingeschaltete Liste lädt das
-Programm täglich (Spamhaus DROP: © The Spamhaus Project SLU; Rechenzentren: X4BNet/lists_vpn). Per MCP: `signup_protection`, `signup_protection_save` und `optin_way_save`.
+**Protection against bots** (cards C613767C, 93BCF6BA, 91DB21BA): its own page in the administration. Per entry point
+(signup page under the system address, under your own domain, forms with gatekeeper, forms with Turnstile) it shows
+what was accepted in the last 30 days and why things were rejected. Every form has exactly one protection: none, the
+built-in gatekeeper or Cloudflare Turnstile (`bot_protection`: `none`, `torwache`, `turnstile`; the old field
+`turnstile` is still accepted). With the gatekeeper the browser solves a short computing task; without a solution
+`/api/subscribe` responds with `422` (`feld: "protection"`). The sensitivity can be chosen per entry point. The
+gatekeeper has its own block list (nothing is accepted from there), exceptions and three public lists (Tor, Spamhaus
+DROP, data centres), which are off by default and only make the task harder. The program downloads an enabled list
+daily (Spamhaus DROP: © The Spamhaus Project SLU; data centres: X4BNet/lists_vpn). Via MCP: `signup_protection`,
+`signup_protection_save` and `optin_way_save`.
 
-Ein Antippen eines Grundes unter „Warum abgewiesen“ zeigt Website, Formular und Schritt („Prüfung gestartet“ oder
-„Anmeldung abgeschickt“); eine als fremd abgewiesene Website lässt sich dort nach Rückfrage erlauben. Per MCP:
-`signup_protection_rejections`. Gespeichert werden nur Rechnername der Website, Formular, Schritt, Grund und Zahl je Tag,
-keine IP-Adresse und keine Seitenadresse, höchstens 20 Rechnernamen je Newsletter und Tag (der Rest zählt als „weitere“).
-Den Rechnernamen meldet der Browser, er lässt sich fälschen.
+A tap on a reason under “Warum abgewiesen” shows website, form and step (“Prüfung gestartet” or
+“Anmeldung abgeschickt”); a website rejected as foreign can be allowed there after a confirmation prompt. Via MCP:
+`signup_protection_rejections`. Stored are only the host name of the website, form, step, reason and count per day,
+no IP address and no page address, at most 20 host names per newsletter and day (the rest counts as “weitere”).
+The host name is reported by the browser, it can be forged.
 
-Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
-Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`
-(`value`: `visible`, `hidden`, `default`), auf der Seite „Schutz vor Bots“ oder `POST /admin/api/signup-protection/status-line`; eingebaute Formulare
-folgen ohne neuen Code (Ausnahme: Code aus Version 0.22 bis 0.24 bleibt versteckt, bis er neu eingefügt wird). Ein
-eigenes `data-status` am Feld `nl-check` hat Vorrang: `screen-reader` zeigt nur Fehler, `hide-complete` blendet die
-Abschlussmeldung aus, `always` oder `visible` zeigt sie.
-Bilder und Browser-Test: `make protection-images`.
+The status line “Sicherheitsprüfung abgeschlossen.” is invisible by default; errors of the check are always shown.
+It can be made visible per newsletter and per embedding (signup page, individual form) with `status_line_save`
+(`value`: `visible`, `hidden`, `default`), on the page “Schutz vor Bots” or `POST /admin/api/signup-protection/status-line`; embedded forms
+follow without new code (exception: code from version 0.22 to 0.24 stays hidden until it is inserted again). An
+own `data-status` on the field `nl-check` takes precedence: `screen-reader` shows only errors, `hide-complete` hides
+the completion message, `always` or `visible` shows it.
+Images and browser test: `make protection-images`.
 
-## Konfiguration
+## Configuration
 
-| Variable | Standard | Bedeutung |
+| Variable | Default | Meaning |
 |---|---|---|
-| `DATABASE_URL` | – (Pflicht) | MariaDB/MySQL, z. B. `mysql://nutzer:passwort@db:3306/newsletter` |
-| `NEWSLETTER_ENCRYPTION_KEY` | – (Pflicht) | Schlüssel für die Geheimnisse in der Datenbank: Mailserver-Passwörter, Claude-, Website- und DKIM-Schlüssel, Turnstile Secret Keys, zweite Anmeldestufe (32 Byte, Base64; erzeugen mit `openssl rand -base64 32`). Geht er verloren, muss all das neu eingegeben, erzeugt oder eingerichtet werden; nie ins Repo |
-| `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Adresse und Port |
-| `NEWSLETTER_PUBLIC_URL` | – (Pflicht) | Öffentliche Adresse für Links in Mails; ohne sie startet das Programm nicht |
-| `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | aus `NEWSLETTER_PUBLIC_URL` | Nur falls die Verwaltung unter einer anderen Adresse läuft: Domain bzw. Ursprung der Passkeys. Passkeys gehen nur mit `https://` und einem Namen (lokal `http://localhost`), nicht mit einer IP-Adresse; sonst sind Verwaltung und Assistenten-Anmeldung aus. |
+| `DATABASE_URL` | – (required) | MariaDB/MySQL, e.g. `mysql://nutzer:passwort@db:3306/newsletter` |
+| `NEWSLETTER_ENCRYPTION_KEY` | – (required) | Key for the secrets in the database: mail server passwords, Claude, website and DKIM keys, Turnstile Secret Keys, second sign-in step (32 bytes, Base64; generate with `openssl rand -base64 32`). If it is lost, all of that has to be entered, generated or set up again; never put it in the repo |
+| `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Address and port |
+| `NEWSLETTER_PUBLIC_URL` | – (required) | Public address for links in mails; the program does not start without it |
+| `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | from `NEWSLETTER_PUBLIC_URL` | Only if the administration runs under a different address: domain or origin of the passkeys. Passkeys only work with `https://` and a name (locally `http://localhost`), not with an IP address; otherwise administration and assistant sign-in are off. |
 
-Alles Weitere steht in der Datenbank und wird in der Verwaltung gepflegt: Farbe, Texte und Einwilligungsstand der
-Anmeldeseite, Absender und Postausgang, Adressen für Rückmeldung und Test-Mails, Proxys, Assistenten-Zugang,
-Foto-Quellen, der Schlüssel der Website-Anbindung und je Formular Site Key und Secret Key von Turnstile. Die Texte erscheinen als reiner Text (kein HTML).
-Eine nicht gesetzte oder leere Variable ergibt den Standardwert.
+Everything else is in the database and maintained in the administration: colour, texts and consent version of the
+signup page, sender and outgoing mail server, addresses for report and test mails, proxies, assistant access,
+photo sources, the key of the website connection and, per form, Site Key and Secret Key of Turnstile. The texts
+appear as plain text (no HTML).
+A variable that is not set or empty yields the default value.
 
-Fest sind Protokollstufe (`info`, Ausgabe nach stderr), Versuche je Empfänger (4), Abstand der Versanddurchläufe
-(5 s), Prüfadresse von Turnstile, Abbild und die Obergrenzen je Instanz (1 CPU, 256 MB). Nur im Swarm einstellbar:
-`NEWSLETTER_REPLICAS` (Zahl der Instanzen, Standard 1) und `NEWSLETTER_BEVORZUGTER_NODE` (Node mit eigenem Dienst und
-eigenem Port, der allgemeine Dienst bleibt als Ersatz; leer: der Swarm verteilt frei), dazu `NEWSLETTER_BEVORZUGT_REPLICAS`
-(Zahl der Instanzen auf diesem Node, Standard 1) und `NEWSLETTER_BEVORZUGT_PORT` (eigener Port, Standard 38091), siehe [Deploy-Anleitung](docs/deploy-anleitung.md#repliken-und-bevorzugter-node).
+Fixed are log level (`info`, output to stderr), attempts per recipient (4), interval of the send runs
+(5 s), verification address of Turnstile, image and the limits per instance (1 CPU, 256 MB). Only adjustable in the
+Swarm: `NEWSLETTER_REPLICAS` (number of instances, default 1) and `NEWSLETTER_BEVORZUGTER_NODE` (node with its own
+service and own port, the general service remains as a fallback; empty: the Swarm distributes freely), plus
+`NEWSLETTER_BEVORZUGT_REPLICAS` (number of instances on this node, default 1) and `NEWSLETTER_BEVORZUGT_PORT` (own port,
+default 38091), see the [deploy guide](docs/deploy-anleitung.md#replicas-and-preferred-node).
 
-Die Konfiguration eines Einsatzes (Name, Farbe, Texte, Adressen, Zugangsdaten) liegt außerhalb dieses Repos
-(Umgebungsdatei auf dem Server und Datenbank); hier stehen nur neutrale Beispielwerte.
+The configuration of a deployment (name, colour, texts, addresses, credentials) lives outside this repo
+(environment file on the server and database); here there are only neutral example values.
 
-Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
+The program creates the database tables itself at startup (`migrations/`).
 
-### Mailserver und Absender
+### Mail server and sender
 
-Postausgang, Versandgrenzen und Absender stehen nicht in der Umgebung, sondern in der Datenbank. Unter „Mailserver“
-steht nur der Zugang (Server, Anmeldung, Grenzen), unter „Absender“ Name, Adresse, Antwort-Adresse, der Mailserver
-und der DKIM-Weg („Newslettersystem signiert selbst“ oder „Schlüssel vom Mail-Anbieter“). Beim eigenen Schlüssel prüft die
-Seite auch eine angekommene Test-Mail auf gültige Unterschrift. Je Absender zeigt die
-Verwaltung die DNS-Einträge (SPF, DKIM, DMARC, MX) zum Kopieren mit Live-Prüfung je Eintrag; solange sie nicht
-passt, warnen Test-Mail und Freigabe.
+Outgoing mail server, send limits and sender are not in the environment but in the database. Under “Mailserver”
+there is only the access (server, sign-in, limits), under “Absender” name, address, reply address, the mail server
+and the DKIM way (“Newslettersystem signiert selbst” or “Schlüssel vom Mail-Anbieter”). With your own key, the
+page also checks an arrived test mail for a valid signature. For each sender the
+administration shows the DNS records (SPF, DKIM, DMARC, MX) for copying, with a live check per record; as long as it
+does not fit, test mail and approval warn.
 
-Mailserver und Absender gehören der ganzen Installation: Anlegen, Ändern, Löschen und den Standard wählen darf nur,
-wer alle Newsletter verwaltet. Genau ein Absender ist der Standard; einem Newsletter lässt sich ein anderer zuweisen
-(Recht `mailserver.verwalten`). Newsletter, Bestätigungs-, Willkommens- und Abmelde-Mails gehen über Mailserver und
-Absender des Newsletters; ein freigegebener Versand behält den geprüften. Wer nicht alle Newsletter verwaltet, sieht
-keine Zugangsdaten. Passwörter und DKIM-Schlüssel stehen nur verschlüsselt in der Datenbank
-(`NEWSLETTER_ENCRYPTION_KEY`) und kommen nie an die Oberfläche zurück. „Test-Mail an mich“ prüft einen Mailserver
-mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbindung und Anmeldung, ohne etwas zu senden.
-Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`, `mail_server_save`, `mail_server_delete`,
-`senders`, `sender_dns`, `sender_test`, `sender_signature_check`, `sender_assign`, `sender_save`, `sender_default`, `sender_delete` (Passwörter nur in der
-Verwaltung). Konzept: [docs/konzept/senders.md](docs/konzept/senders.md).
+Mail servers and senders belong to the whole installation: only someone who manages all newsletters may create,
+change, delete them and choose the default. Exactly one sender is the default; a newsletter can be assigned a
+different one (right `mailserver.verwalten`). Campaigns, confirmation, welcome and unsubscribe mails go out through
+the mail server and sender of the newsletter; an approved send keeps the checked one. Whoever does not manage all
+newsletters sees no credentials. Passwords and DKIM keys are stored in the database only encrypted
+(`NEWSLETTER_ENCRYPTION_KEY`) and never come back to the interface. “Test-Mail an mich” checks a mail server
+with a mail to the signed-in person, “Verbindung testen” checks connection and sign-in without sending anything.
+In the assistant: `mail_servers`, `mail_server_check`, `mail_server_test`, `mail_server_save`, `mail_server_delete`,
+`senders`, `sender_dns`, `sender_test`, `sender_signature_check`, `sender_assign`, `sender_save`, `sender_default`,
+`sender_delete` (passwords only in the administration). Concept: [docs/konzept/senders.md](docs/konzept/senders.md).
 
-**Rückläufer.** Unter „Mailserver“ → „Rückläufer“ → „Einrichten“ steht das Postfach (IMAP), in dem
-Unzustellbar-Meldungen ankommen. Es wird alle 5 Minuten gelesen, ohne etwas zu löschen oder als gelesen zu markieren;
-erkannte Meldungen stehen im Bericht des Versands unter „Nicht zustellbar“. POP3 wird nicht unterstützt. Bei einer
-Absenderadresse auf fremder Domain landen die Meldungen erst dann in diesem Postfach, wenn der DKIM-Schlüssel des
-Programms bei der Domain steht (`docs/konzept/send-as-domain.md`).
+**Bounces.** Under “Mailserver” → “Rückläufer” → “Einrichten” you set the mailbox (IMAP) in which
+non-delivery reports arrive. It is read every 5 minutes without deleting anything or marking it as read;
+recognised reports appear in the report of the send under “Nicht zustellbar”. POP3 is not supported. With a
+sender address on a foreign domain, the reports only end up in this mailbox once the program's DKIM key is
+published at the domain (`docs/konzept/send-as-domain.md`).
 
-## Leser-IP hinter Proxys
+## Reader IP behind proxies
 
-Drosselung und Einwilligungsnachweis brauchen die IP-Adresse des Lesers. Steht das Programm hinter eigenen
-Proxys (Reverse-Proxy, Load-Balancer), nennt die Verwaltung unter „Server“ bei „Zusätzliche Proxys“ deren Adressen
-oder Netze (CIDR, IPv4 und IPv6, kommagetrennt). Verbindungen aus privaten Netzen (Docker, Firmennetz) gelten ohnehin
-als eigener Proxy:
+Rate limiting and proof of consent need the reader's IP address. If the program is behind your own
+proxies (reverse proxy, load balancer), you name their addresses or networks in the administration under “Server” at
+“Zusätzliche Proxys” (CIDR, IPv4 and IPv6, comma-separated). Connections from private networks (Docker, company
+network) count as your own proxy anyway:
 
-- **Kein Proxy eingetragen und keine Verbindung aus einem privaten Netz:** keinem Header trauen; es gilt die Adresse der Verbindung.
-- **Verbindung von einem eingetragenen Proxy:** `X-Forwarded-For` wird von rechts nach links gelesen; es
-  zählt der erste Eintrag, der kein eingetragener Proxy ist. Ist die Kette leer oder enthält sie einen
-  ungültigen Eintrag, gilt die Adresse der Verbindung; besteht sie nur aus eingetragenen Proxys, der äußerste
-  Eintrag.
-- **Verbindung von einer anderen Adresse:** der Header wird ignoriert – so kann niemand eine fremde IP
-  vortäuschen.
+- **No proxy entered and no connection from a private network:** trust no header; the address of the connection applies.
+- **Connection from an entered proxy:** `X-Forwarded-For` is read from right to left; the first
+  entry that is not an entered proxy counts. If the chain is empty or contains an
+  invalid entry, the address of the connection applies; if it consists only of entered proxies, the outermost
+  entry.
+- **Connection from another address:** the header is ignored – so nobody can fake someone else's IP.
 
-**Nur die eigenen Proxys eintragen**, nie ganze fremde Netze oder `0.0.0.0/0`: Jede eingetragene Adresse
-darf die Leser-IP bestimmen. Ein ungültiger Eintrag wird beim Speichern abgelehnt.
+**Only enter your own proxies**, never entire foreign networks or `0.0.0.0/0`: every entered address
+may determine the reader IP. An invalid entry is rejected on saving.
 
-### Anmeldung über den Server der Website (PHP-Bibliothek)
+### Signup via the website's server (PHP library)
 
-Damit die Adresse des Newsletter-Systems verborgen bleibt, nimmt der Server der Website das Formular entgegen
-und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /api/website/subscribe` weiter:
+So that the address of the newsletter system stays hidden, the website's server receives the form
+and passes it on with the PHP library [`sdk/php`](sdk/php/README.md) to `POST /api/website/subscribe`:
 
-- **Schlüssel:** Jede Anfrage ist mit dem Schlüssel des Kunden signiert (Schlüsseldatei unter „Domains & Website“, „Adresse in E-Mails“) (HMAC-SHA256 über Zeit und Inhalt,
-  Kopfzeilen `X-Newsletter-Time` und `X-Newsletter-Signature`, höchstens 5 Minuten Abweichung). Ohne gültige
-  Signatur: `401`, es passiert nichts. Ohne Schlüssel ist der Weg aus (`404`).
-- **Leser-IP:** Die Bibliothek schickt die IP des Lesers als `reader_ip` mit (aus `REMOTE_ADDR`, hinter eigenen
-  Proxys der Website aus deren Kopfzeile). Gedrosselt, an Turnstile übergeben und als Einwilligungsnachweis
-  gespeichert wird diese IP, nicht die des Website-Servers. Der Website-Server gehört deshalb **nicht** in
-  den Proxys.
-- **Turnstile:** Das Formular der Website zeigt das Turnstile-Widget; dessen Antwort geht als `turnstile` mit.
-  Das Programm prüft sie mit dem Secret Key des Formulars (Feld `form` im Aufruf, Seite „Formulare“) und der Leser-IP bei
-  Cloudflare; ohne `form` mit dem früheren Secret Key des Kunden. Nicht bestanden:
-  `422` mit `field: "turnstile"`; Turnstile nicht erreichbar: `503`, nichts gespeichert.
-- Danach wie `/api/subscribe`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail (abschaltbar, dann `"immediate": true` in der Antwort). Die früheren Namen (`/api/website/anmelden`, `interesse`, Kopfzeilen
-  `X-Newsletter-Zeit`/`-Signatur`) gelten für schon eingebaute Bibliotheken weiter, mit den früheren Antworten.
+- **Key:** every request is signed with the customer's key (key file under “Domains & Website”, “Adresse in E-Mails”)
+  (HMAC-SHA256 over time and content, headers `X-Newsletter-Time` and `X-Newsletter-Signature`, at most 5 minutes
+  deviation). Without a valid signature: `401`, nothing happens. Without a key this way is off (`404`).
+- **Reader IP:** the library sends the reader's IP along as `reader_ip` (from `REMOTE_ADDR`, behind the website's own
+  proxies from their header). This IP is the one rate-limited, passed to Turnstile and stored as proof of consent,
+  not that of the website server. The website server therefore does **not** belong in
+  the proxies.
+- **Turnstile:** the website's form shows the Turnstile widget; its response is sent along as `turnstile`.
+  The program checks it with the Secret Key of the form (field `form` in the call, page “Formulare”) and the reader IP
+  at Cloudflare; without `form` with the customer's earlier Secret Key. Not passed:
+  `422` with `field: "turnstile"`; Turnstile unreachable: `503`, nothing stored.
+- Then as with `/api/subscribe`: honeypot `website`, check of address and consent, double opt-in mail (can be switched
+  off, then `"immediate": true` in the response). The earlier names (`/api/website/anmelden`, `interesse`, headers
+  `X-Newsletter-Zeit`/`-Signatur`) remain valid for already embedded libraries, with the earlier responses.
 
-Beleg: Rust-Tests `website_anmeldung_*` (`tests/api.rs`), PHP-Tests `sdk/php/tests/client_test.php` und E2E-Test
-`p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an` (PHP-Bibliothek als Prozess gegen das
-Programm, Turnstile als Attrappe, Mail in Mailpit).
+Evidence: Rust tests `website_anmeldung_*` (`tests/api.rs`), PHP tests `sdk/php/tests/client_test.php` and E2E test
+`p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an` (PHP library as a process against the
+program, Turnstile as a fake, mail in Mailpit).
 
-## Versand
+## Sending
 
-Ein Newsletter wird als Entwurf angelegt, kann als Test-Mail an eine einzelne Adresse gehen und wird dann
-freigegeben. Die Freigabe legt für jeden Kontakt mit Status `subscribed` (nie für `unsubscribed` oder `cleaned`) genau eine Sendung an (eindeutig je
-Newsletter und Kontakt; ein zweiter Aufruf ändert nichts). Ein Hintergrund-Task im Programm arbeitet die
-wartenden Sendungen ab. Eine öffentliche HTTP-Schnittstelle dafür gibt es noch nicht; gesteuert wird über ein
-internes Unterkommando mit derselben Konfiguration wie das Programm:
+A campaign is created as a draft, can go as a test mail to a single address and is then
+approved. Approval creates exactly one delivery for every contact with status `subscribed` (never for `unsubscribed`
+or `cleaned`) (unique per campaign and contact; a second call changes nothing). A background task in the program works
+through the waiting deliveries. There is no public HTTP interface for this yet; it is controlled via an
+internal subcommand with the same configuration as the program:
 
 ```sh
-newsletter campaign create --subject "Betreff" --text text.txt [--html text.html]   # gibt die ID aus
-newsletter campaign update ID --subject "Betreff" --text text.txt [--html text.html] # Entwürfe und angehaltene
-newsletter campaign test ID pruefer@example.test   # Test-Mail an genau eine Adresse; oben darin der Freigabe-Code
-newsletter campaign approve ID CODE                # freigeben mit dem Code der letzten Test-Mail, gibt die Zahl der Sendungen aus
-newsletter campaign pause ID | resume ID [CODE]    # anhalten, fortsetzen (CODE nur nach Textänderung)
-newsletter campaign report ID                      # Bericht als JSON
+newsletter campaign create --subject "Betreff" --text text.txt [--html text.html]   # prints the ID
+newsletter campaign update ID --subject "Betreff" --text text.txt [--html text.html] # drafts and paused ones
+newsletter campaign test ID pruefer@example.test   # test mail to exactly one address; the approval code at its top
+newsletter campaign approve ID CODE                # approve with the code of the last test mail, prints the number of deliveries
+newsletter campaign pause ID | resume ID [CODE]    # pause, resume (CODE only after a text change)
+newsletter campaign report ID                      # report as JSON
 ```
 
-**Test-Mail und Freigabe:** Die Test-Mail („[Test] …“) beginnt mit einem Hinweiskasten: wie viele
-angemeldete Empfänger der Newsletter bei Freigabe bekäme und ein **Freigabe-Code** aus 6 Ziffern. Der Code
-ist zufällig, steht nur in der Test-Mail und gilt nur für genau diese Fassung (Betreff, Text, HTML): Jede
-Änderung braucht eine neue Test-Mail. Freigeben geht – über das Unterkommando wie über den Assistenten – nur
-mit diesem Code; eine zweite Freigabe ist ein Fehler. Nach 5 falschen Eingaben gilt der Code nicht mehr, erst
-eine neue Test-Mail bringt einen neuen. Gibt es keine angemeldeten Kontakte, lehnt die Freigabe
-ab und der Newsletter bleibt Entwurf. Der Abmelde-Link der Test-Mail ist durch einen Hinweis ersetzt („steht
-nur im echten Newsletter“), es gibt dort also keinen Link ins Leere.
+**Test mail and approval:** the test mail (“[Test] …”) starts with a notice box: how many
+subscribed recipients the campaign would get on approval, and a 6-digit **approval code**. The code
+is random, appears only in the test mail and is valid only for exactly this version (subject, text, HTML): every
+change needs a new test mail. Approval works – via the subcommand as via the assistant – only
+with this code; a second approval is an error. After 5 wrong entries the code is no longer valid; only
+a new test mail brings a new one. If there are no subscribed contacts, approval refuses
+and the campaign stays a draft. The unsubscribe link of the test mail is replaced by a notice (“steht
+nur im echten Newsletter”), so there is no link leading nowhere.
 
-**Rückmeldung:** Ist ein Newsletter fertig verschickt, geht genau eine Mail „Versand abgeschlossen: Betreff“
-an die Adressen unter „Einstellungen“ bei „Bericht nach dem Versand an“ – mit gesendet, übersprungen und den nicht erreichbaren Adressen
-samt Grund in einfacher Sprache (z. B. „Postfach gibt es nicht“, „Postfach ist voll“), ohne Codes des
-Mailservers. War der eigene Postausgang nicht erreichbar oder ließ sich die Mail nicht bauen, sagt die
-Rückmeldung das, statt es der Adresse zuzuschreiben. Der Rohtext bleibt nur im Bericht von `campaign report`;
-auch der Assistent bekommt ihn nicht. Ist eine Adresse falsch, veraltet oder unbekannt, enden Rückmeldung
-und `bericht` mit demselben Hinweis: eine richtige Adresse in der Verwaltung mit „Empfänger hinzufügen“
-eintragen, oder die Person meldet sich selbst über die Website an. Bei vollem Postfach, Ablehnung oder Systemfehlern fehlt der Hinweis, weil er
-dort nicht passt. Die Anleitung des Servers sagt dem Assistenten dasselbe, damit er keinen anderen Weg vorschlägt.
+**Report:** once a campaign has been sent completely, exactly one mail “Versand abgeschlossen: Betreff”
+goes to the addresses under “Einstellungen” at “Bericht nach dem Versand an” – with sent, skipped and the unreachable
+addresses with the reason in plain language (e.g. “Postfach gibt es nicht”, “Postfach ist voll”), without codes of the
+mail server. If your own outgoing mail server was unreachable or the mail could not be built, the
+report says so instead of blaming the address. The raw text stays only in the report of `campaign report`;
+the assistant does not get it either. If an address is wrong, outdated or unknown, the report
+and `bericht` end with the same hint: enter a correct address in the administration with “Empfänger hinzufügen”,
+or the person signs up themselves on the website. With a full mailbox, rejection or system errors the hint is
+missing because it does not fit there. The server's instructions tell the assistant the same, so that it does not
+suggest another way.
 
-Jeder Empfänger bekommt eine eigene Mail: Text (`text/plain`), mit HTML-Fassung als `multipart/alternative`.
-Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt `List-Unsubscribe` und
-`List-Unsubscribe-Post`. Wer sich nach der Freigabe abmeldet oder bereinigt wird, wird übersprungen (Status `skipped`).
+Every recipient gets their own mail: text (`text/plain`), with an HTML version as `multipart/alternative`.
+The system appends a footer with the personal unsubscribe link and sets `List-Unsubscribe` and
+`List-Unsubscribe-Post`. Whoever unsubscribes or is cleaned after approval is skipped (status `skipped`).
 
-Ohne Adresse unter „Bericht nach dem Versand an“ gibt es keine Rückmeldung.
+Without an address under “Bericht nach dem Versand an” there is no report.
 
-- **Drosselung:** Höchstens so viele Mails je Minute, Stunde und Tag, wie der Mailserver erlaubt (in der Verwaltung je
-  Mailserver; `0` = keine Grenze). Die Grenzen werden aus den Sendezeiten in der Datenbank berechnet (gleitende
-  Fenster über alle Newsletter desselben Mailservers) und gelten daher auch über Neustarts hinweg.
-- **Fehler:** Vorübergehende Fehler (SMTP 4xx, Verbindungsfehler) werden nach 1, 5 und dann je 30 Minuten
-  wiederholt, bis vier Versuche erreicht sind. Endgültige Fehler (5xx) gelten sofort als
-  fehlgeschlagen. Der Bericht nennt Adresse und Fehlertext.
-- **Kein Doppelversand:** Ein Durchlauf läuft je Datenbank immer nur einmal gleichzeitig (benannte Sperre).
-  Jede Sendung wird vor dem Aufruf des Mailservers in einer eigenen Transaktion als `sending` markiert
-  (`SELECT … FOR UPDATE SKIP LOCKED`). Bricht das Programm mitten im Senden ab, bleibt sie in diesem Zustand;
-  nach 10 Minuten wird sie als fehlgeschlagen gemeldet („Versand unterbrochen … Zustellung unklar“) und
-  **nicht** erneut gesendet. Lieber einmal nicht zugestellt und gemeldet als doppelt.
-- Sind alle Sendungen erledigt, wechselt der Newsletter in den Status `done`.
+- **Rate limiting:** at most as many mails per minute, hour and day as the mail server allows (in the administration per
+  mail server; `0` = no limit). The limits are calculated from the send times in the database (sliding
+  windows across all campaigns of the same mail server) and therefore also apply across restarts.
+- **Errors:** temporary errors (SMTP 4xx, connection errors) are retried after 1, 5 and then every 30 minutes
+  until four attempts are reached. Permanent errors (5xx) count as
+  failed immediately. The report names address and error text.
+- **No double sending:** per database only one run is ever active at a time (named lock).
+  Each delivery is marked as `sending` in its own transaction before the mail server is called
+  (`SELECT … FOR UPDATE SKIP LOCKED`). If the program aborts in the middle of sending, it stays in this state;
+  after 10 minutes it is reported as failed (“Versand unterbrochen … Zustellung unklar”) and
+  **not** sent again. Better once not delivered and reported than twice.
+- When all deliveries are done, the campaign changes to status `done`.
 
-## Import aus Mailchimp
+## Import from Mailchimp
 
-Bestehende Kontakte lassen sich aus dem CSV-Export von Mailchimp übernehmen. Der Import verschickt **keine**
-Mails (weder Bestätigung noch Willkommen) und braucht nur `DATABASE_URL`.
+Existing contacts can be taken over from Mailchimp's CSV export. The import sends **no**
+mails (neither confirmation nor welcome) and only needs `DATABASE_URL`.
 
-**Exportieren:** In Mailchimp unter *Audience → Export audience → Export CSV* den Export anfordern. Heraus
-kommt ein ZIP mit je einer CSV-Datei pro Status: `subscribed_email_audience_export_….csv` (angemeldet),
-`unsubscribed_…` (abgemeldet), `cleaned_…` (bereinigt, dauerhaft unzustellbar) und gegebenenfalls
-`nonsubscribed_…`. Der Klickweg samt Probelauf steht in der
-[Deploy-Anleitung, Schritt 8](docs/deploy-anleitung.md#8-kontakte-aus-mailchimp-importieren).
+**Export:** in Mailchimp, request the export under *Audience → Export audience → Export CSV*. The result
+is a ZIP with one CSV file per status: `subscribed_email_audience_export_….csv` (subscribed),
+`unsubscribed_…` (unsubscribed), `cleaned_…` (cleaned, permanently undeliverable) and possibly
+`nonsubscribed_…`. The click path including the trial run is in the
+[deploy guide, step 8](docs/deploy-anleitung.md#8-import-contacts-from-mailchimp).
 
 ```sh
 newsletter import mailchimp --zip export.zip \
@@ -309,281 +314,286 @@ newsletter import mailchimp --zip export.zip \
   [--ohne-bestaetigung uebernehmen|ueberspringen] [--json] [--ausfuehren]
 ```
 
-Das ZIP wird nicht entpackt; auch die Verwaltung (*Import*) nimmt es direkt an. `nonsubscribed_…` und SMS-Daten
-werden nicht übernommen und im Bericht genannt; ein CSV, das sich keiner Art zuordnen lässt, bricht ab. Statt
-des ZIPs gehen die entpackten Dateien einzeln: `--angemeldet CSV --abgemeldet CSV --bereinigt CSV`.
+The ZIP is not unpacked; the administration (*Import*) also accepts it directly. `nonsubscribed_…` and SMS data
+are not taken over and are named in the report; a CSV that cannot be assigned to any kind aborts. Instead of
+the ZIP, the unpacked files can be given individually: `--angemeldet CSV --abgemeldet CSV --bereinigt CSV`.
 
-Jede Datei ist optional, mindestens eine ist nötig. **Ohne `--ausfuehren` ist es ein Trockenlauf**: nichts wird
-gespeichert, es kommt nur der Bericht. Mit `--ausfuehren` läuft alles in einer Transaktion – alles oder
-nichts. Eine Datei, die sich nicht lesen lässt (z. B. falsche Spaltenzahl), bricht vor dem Speichern mit
-Datei und Zeilennummer und einem Exit-Code ≠ 0 ab.
+Every file is optional, at least one is required. **Without `--ausfuehren` it is a trial run**: nothing is
+stored, you only get the report. With `--ausfuehren` everything runs in one transaction – all or
+nothing. A file that cannot be read (e.g. wrong number of columns) aborts before saving, with
+file and line number and an exit code ≠ 0.
 
-**Lesen:** Spalten werden über ihren Namen gefunden (Groß-/Kleinschreibung egal); Pflicht ist nur
-`Email Address` (auch `E-Mail-Adresse`), fehlende und unbekannte Spalten sind in Ordnung. Eine Datei mit
-`UNSUB_TIME` oder `CLEAN_TIME` wird nicht als Angemeldete angenommen. BOM, CRLF und Felder in Anführungszeichen
-mit Kommas oder Zeilenumbrüchen werden verarbeitet. Zeitangaben (`YYYY-MM-DD HH:MM:SS`) gelten in der Zeitzone
-aus `--zeitzone` (Standard Europe/Berlin, wie in der Verwaltung und beim Assistenten) und werden in UTC gespeichert.
+**Reading:** columns are found by their name (case does not matter); only
+`Email Address` (also `E-Mail-Adresse`) is required, missing and unknown columns are fine. A file with
+`UNSUB_TIME` or `CLEAN_TIME` is not accepted as subscribed. BOM, CRLF and quoted fields
+with commas or line breaks are processed. Times (`YYYY-MM-DD HH:MM:SS`) are taken in the time zone
+from `--zeitzone` (default Europe/Berlin, as in the administration and with the assistant) and stored in UTC.
 
-**Regeln:**
+**Rules:**
 
-- Die Datei bestimmt den Status: angemeldet → `subscribed`, abgemeldet → `unsubscribed`, bereinigt → `cleaned`.
-  Bereinigte Kontakte bekommen wie abgemeldete nie eine Mail. Meldet sich eine abgemeldete oder bereinigte
-  Adresse später selbst über das Formular an, läuft das normale Double-Opt-in.
-- Einwilligungsnachweis: `OPTIN_TIME` → `signup_at`, `OPTIN_IP` → `signup_ip`, `CONFIRM_TIME` →
-  `confirmed_at`, `CONFIRM_IP` → `confirm_ip`, `source` = `mailchimp-import`, `consent_text_version` aus
-  `--einwilligung-version`. `UNSUB_TIME` bzw. `CLEAN_TIME` → `unsubscribed_at` (bei bereinigten Kontakten der
-  Zeitpunkt der Bereinigung).
-- Angemeldete ohne `CONFIRM_TIME` werden übernommen (`confirmed_at` bleibt leer) und gezählt; mit
-  `--ohne-bestaetigung ueberspringen` werden sie nicht übernommen.
-- Doppelte Adressen (ohne Groß-/Kleinschreibung, ohne Leerzeichen am Rand) werden zusammengeführt, auch über
-  Dateien hinweg: inaktiv gewinnt (bereinigt vor abgemeldet vor angemeldet), bei gleichem Status die früheste
-  Anmeldung.
-- Abgleich mit der Datenbank: Ein hier abgemeldeter oder bereinigter Kontakt wird durch den Import **nie**
-  aktiv (ein abgemeldeter kann noch bereinigt werden). Ein aktiver Kontakt (wartend oder angemeldet) wird durch
-  eine Zeile aus der Abgemeldet- oder Bereinigt-Datei inaktiv – außer er hat sich hier nach dieser Abmeldung
-  neu bestätigt (`confirmed_at` jünger als `UNSUB_TIME`/`CLEAN_TIME`); dann bleibt er aktiv und wird eigens
-  gezählt. Ein wartender Kontakt wird durch eine Angemeldet-Zeile angemeldet und übernimmt den Nachweis aus
-  Mailchimp. Der Nachweis eines bereits angemeldeten Kontakts wird nie überschrieben.
-  Leere Nachweisfelder werden ergänzt, aber nur bei Kontakten, die aus Mailchimp stammen.
-- **Tags:** Die Spalte `TAGS` wird übernommen, fehlende Tags werden angelegt. Sie zählen beim Versand: Ein Versand an
-  einen Tag erreicht alle angemeldeten Personen mit diesem Tag, gleich woher der Tag kommt. Abgemeldete und wer zu dem Tag schon eine Eintragung hat,
-  bekommen ihn nicht; ohne das Recht, Tags zu setzen bzw. anzulegen, werden nur die Adressen importiert. Andere
-  Spalten (Name, Notizen, Geodaten usw.) werden nicht übernommen und im Bericht genannt.
-- Jeder neue Kontakt bekommt einen Abmelde-Token. Ein zweiter Lauf mit denselben Dateien ändert nichts.
-- Ungültige oder leere Adressen werden übersprungen, nicht lesbare Zeitangaben oder IP-Adressen bleiben leer;
-  beides nennt der Bericht mit Datei, Zeilennummer und gekürzter Adresse (`a…@example.test`).
+- The file determines the status: subscribed → `subscribed`, unsubscribed → `unsubscribed`, cleaned → `cleaned`.
+  Cleaned contacts, like unsubscribed ones, never get a mail. If an unsubscribed or cleaned
+  address later signs up itself through the form, the normal double opt-in runs.
+- Proof of consent: `OPTIN_TIME` → `signup_at`, `OPTIN_IP` → `signup_ip`, `CONFIRM_TIME` →
+  `confirmed_at`, `CONFIRM_IP` → `confirm_ip`, `source` = `mailchimp-import`, `consent_text_version` from
+  `--einwilligung-version`. `UNSUB_TIME` or `CLEAN_TIME` → `unsubscribed_at` (for cleaned contacts the
+  time of cleaning).
+- Subscribed ones without `CONFIRM_TIME` are taken over (`confirmed_at` stays empty) and counted; with
+  `--ohne-bestaetigung ueberspringen` they are not taken over.
+- Duplicate addresses (ignoring case and surrounding spaces) are merged, also across
+  files: inactive wins (cleaned before unsubscribed before subscribed), with the same status the earliest
+  signup.
+- Reconciliation with the database: a contact unsubscribed or cleaned here **never** becomes
+  active through the import (an unsubscribed one can still be cleaned). An active contact (waiting or subscribed)
+  becomes inactive through a row from the unsubscribed or cleaned file – unless they have confirmed again here
+  after that unsubscribe (`confirmed_at` newer than `UNSUB_TIME`/`CLEAN_TIME`); then they stay active and are counted
+  separately. A waiting contact is subscribed by a subscribed row and takes over the proof from
+  Mailchimp. The proof of an already subscribed contact is never overwritten.
+  Empty proof fields are filled in, but only for contacts that come from Mailchimp.
+- **Tags:** the column `TAGS` is taken over, missing tags are created. They count when sending: a send to
+  a tag reaches all subscribed people with this tag, no matter where the tag comes from. Unsubscribed people and
+  those who already have an entry for the tag do not get it; without the right to set or create tags, only the
+  addresses are imported. Other columns (name, notes, geodata etc.) are not taken over and are named in the report.
+- Every new contact gets an unsubscribe token. A second run with the same files changes nothing.
+- Invalid or empty addresses are skipped, unreadable times or IP addresses stay empty;
+  the report names both with file, line number and shortened address (`a…@example.test`).
 
-**Bericht** (Text auf Deutsch, mit `--json` maschinenlesbar): gelesene Zeilen je Datei, neu angelegt je
-Status, geändert je Art (z. B. `pending -> subscribed`), unverändert, zusammengeführte Doppelte, ohne
-Bestätigungszeit, nach Abmeldung neu angemeldet und deshalb aktiv geblieben (zählt auch als unverändert),
-übersprungene Zeilen und leer gelassene Angaben mit Grund – und ob gespeichert wurde
-(„Trockenlauf – nichts gespeichert“). Trockenlauf und echter Lauf liefern dieselben Zahlen.
+**Report** (text in German, machine-readable with `--json`): rows read per file, newly created per
+status, changed per kind (e.g. `pending -> subscribed`), unchanged, merged duplicates, without
+confirmation time, signed up again after unsubscribing and therefore kept active (also counts as unchanged),
+skipped rows and details left empty with the reason – and whether it was saved
+(“Trockenlauf – nichts gespeichert”). Trial run and real run deliver the same numbers.
 
-**Echte Exportdateien gehören nie ins Repo.** Sie enthalten personenbezogene Daten; `.gitignore` schließt
-übliche Exportnamen aus. Testdaten liegen erfunden unter `tests/fixtures/mailchimp/`.
+**Real export files never belong in the repo.** They contain personal data; `.gitignore` excludes
+common export names. Invented test data is under `tests/fixtures/mailchimp/`.
 
-## Bedienung durch den Assistenten (MCP)
+## Operation by the assistant (MCP)
 
-Ein KI-Assistent wie Claude bedient über MCP (Model Context Protocol) Entwurf, Test-Mail, Freigabe, Anhalten,
-Bericht und den Import aus Mailchimp. Im Betrieb ist das ein **öffentlicher Endpunkt `/mcp`** (Streamable
-HTTP), geschützt mit OAuth; `newsletter mcp` spricht dieselben Werkzeuge über stdio und dient nur lokalen
-Tests. Die Konfiguration ist dieselbe wie beim Unterkommando `campaign` (Datenbank, Schlüssel; Mailserver aus der Datenbank), dazu:
+An AI assistant such as Claude operates draft, test mail, approval, pausing, report and the import from Mailchimp
+via MCP (Model Context Protocol). In production this is a **public endpoint `/mcp`** (Streamable
+HTTP), protected with OAuth; `newsletter mcp` speaks the same tools over stdio and only serves local
+tests. The configuration is the same as for the subcommand `campaign` (database, keys; mail server from the database), plus:
 
-| Variable | Bedeutung |
+| Variable | Meaning |
 |---|---|
-| `NEWSLETTER_MCP_IMPORT_DIR` | Ordner mit den Mailchimp-Exportdateien. Importiert wird nur aus diesem Ordner (keine absoluten Pfade, kein `..`); ohne Eintrag ist der Import über den Assistenten aus. |
+| `NEWSLETTER_MCP_IMPORT_DIR` | Folder with the Mailchimp export files. Imports only come from this folder (no absolute paths, no `..`); without an entry the import via the assistant is off. |
 
-Der Rest steht in der Datenbank und wird in der Verwaltung gepflegt:
+The rest is in the database and maintained in the administration:
 
-- **Prüfadressen** („Einstellungen“, „Test-Mails des Assistenten an“, durch Komma getrennt): Test-Mails gehen nur an diese
-  Adressen; ohne Eintrag gibt es keine Test-Mail und damit auch keine Freigabe.
-- **Rückmeldung** („Einstellungen“, „Bericht nach dem Versand an“): gilt auch ohne Assistent.
-- **Fotos aus dem Chat** („Server“, „Erlaubte Quellen“): Ursprünge, von denen `foto_uebernehmen` Fotos laden darf
-  (z. B. `https://chat.example.test`). Nur die Download-Links der Chat-Anhänge; ohne Eintrag ist die Übernahme von Fotos
-  aus dem Chat aus.
-- **Assistenten-Zugang** („Server“): schaltet `/mcp` mit OAuth ein; sonst gibt es keinen Netzzugang. Verlangt `https://`
-  in `NEWSLETTER_PUBLIC_URL` (außer `localhost`) und eine Adresse ohne Pfad.
+- **Test addresses** (“Einstellungen”, “Test-Mails des Assistenten an”, separated by commas): test mails only go to
+  these addresses; without an entry there is no test mail and therefore no approval either.
+- **Report** (“Einstellungen”, “Bericht nach dem Versand an”): also applies without the assistant.
+- **Photos from the chat** (“Server”, “Erlaubte Quellen”): origins from which `foto_uebernehmen` may load photos
+  (e.g. `https://chat.example.test`). Only the download links of the chat attachments; without an entry taking over
+  photos from the chat is off.
+- **Assistant access** (“Server”): switches on `/mcp` with OAuth; otherwise there is no network access. Requires
+  `https://` in `NEWSLETTER_PUBLIC_URL` (except `localhost`) and an address without a path.
 
-Werkzeuge:
+Tools:
 
-| Werkzeug | Wirkung |
+| Tool | Effect |
 |---|---|
-| `entwurf_speichern` | Entwurf anlegen (ohne `id`) oder ändern; verschickt nichts |
-| `test_mail_senden` | Test-Mail an eine Prüfadresse (ohne Angabe an die erste eingetragene, damit der Assistent nicht nachfragen muss); nennt die Zahl der Empfänger bei Freigabe. Den Freigabe-Code bekommt der Assistent **nicht**, er steht nur in der Test-Mail |
-| `freigeben` | Versand an alle Angemeldeten; nur mit dem Freigabe-Code, den die Person aus der Test-Mail nennt |
-| `anhalten` / `fortsetzen` | Versand anhalten und wieder aufnehmen; verschickte Mails bleiben verschickt |
-| `bericht` | Zustand, gesendet, wartend, übersprungen, nicht erreichbare Adressen mit Grund; bei einem Entwurf die Zahl der Empfänger bei Freigabe |
-| `check_draft` | Spam-Einschätzung zum gespeicherten Entwurf (eigene Regeln zu Links, Betreff, Bildern, Absender); `test_mail_senden` nennt die Hinweise mit. Dasselbe steht am Entwurf unter „Test und Freigabe“. Nur eine Warnung, nichts geht an fremde Dienste |
-| `overview` | die Zahlen der Übersicht (angemeldet, unbestätigt, abgemeldet, unzustellbar) und die Reihen der drei Diagramme für `30d`, `12m` oder `all`; die Reihen der Versände nur mit Recht zum Lesen der Versände |
-| `campaign_list` | die letzten 20 Versände mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
-| `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
-| `media_upload` | Bild aus dem Chat über den Download-Link des Anhangs in „Medien“ ablegen; liefert Link und ein fertiges `<img>` für `entwurf_speichern`. `foto_uebernehmen` ist der alte Name dafür |
-| `media_list` / `media_get` | Bilder mit Link, Größe, Beschreibung, Abrufen und belegtem Speicher; je Bild die Newsletter, die es zeigen |
-| `media_update` | Beschreibung eines Bildes ändern |
-| `media_replace` / `media_restore_previous` | Datei austauschen (der Link bleibt; bei verschickten Mails nur mit `confirm`) und die frühere Fassung 30 Tage lang zurückholen |
-| `media_delete` | Bild löschen; bei verwendeten Bildern nur mit `confirm` |
-| `optin_ways` / `optin_way_save` / `optin_way_delete` | Formulare für Websites auflisten, anlegen oder ändern (mit Code und Einbauort) und löschen |
-| `optin_way_test` / `optin_way_publish` | Testadresse festlegen und nach erfolgreichem Eintrag für alle freischalten |
-| `optin_way_link_address` | Adresse für Bestätigungen je Formular setzen (Standard, Eigene Domain (DNS), Über Ihre Website); lesen: `optin_ways` |
-| `newsletter_aendern` | Name (Recht „Name eines Newsletters ändern“, in der Verwaltung auf der Seite „Newsletter“) oder Kennung (Recht „Kennung eines Newsletters ändern“) eines Newsletters ändern |
+| `entwurf_speichern` | Create a draft (without `id`) or change it; sends nothing |
+| `test_mail_senden` | Test mail to a test address (without one to the first one entered, so the assistant does not have to ask); names the number of recipients on approval. The assistant does **not** get the approval code, it is only in the test mail |
+| `freigeben` | Send to all subscribed; only with the approval code that the person reads out from the test mail |
+| `anhalten` / `fortsetzen` | Pause and resume sending; mails already sent stay sent |
+| `bericht` | State, sent, waiting, skipped, unreachable addresses with reason; for a draft the number of recipients on approval |
+| `check_draft` | Spam assessment of the saved draft (own rules on links, subject, images, sender); `test_mail_senden` includes the hints. The same appears on the draft under “Test und Freigabe”. Only a warning, nothing goes to third-party services |
+| `overview` | the numbers of the overview (subscribed, unconfirmed, unsubscribed, undeliverable) and the series of the three charts for `30d`, `12m` or `all`; the series of the sends only with the right to read sends |
+| `campaign_list` | the last 20 sends with number, subject, state and counts – for a new conversation without a number |
+| `import_mailchimp` | without `ausfuehren_code` a trial run with report and code; with the code of the trial run it is saved |
+| `media_upload` | Store an image from the chat via the attachment's download link in “Medien”; returns a link and a ready `<img>` for `entwurf_speichern`. `foto_uebernehmen` is the old name for it |
+| `media_list` / `media_get` | Images with link, size, description, views and used storage; per image the campaigns that show it |
+| `media_update` | Change the description of an image |
+| `media_replace` / `media_restore_previous` | Replace the file (the link stays; for sent mails only with `confirm`) and restore the earlier version for 30 days |
+| `media_delete` | Delete an image; for images in use only with `confirm` |
+| `optin_ways` / `optin_way_save` / `optin_way_delete` | List, create or change (with code and place of installation) and delete forms for websites |
+| `optin_way_test` / `optin_way_publish` | Set the test address and, after a successful entry, unlock for everyone |
+| `optin_way_link_address` | Set the address for confirmations per form (default, own domain (DNS), via your website); read: `optin_ways` |
+| `newsletter_aendern` | Change the name (right “Name eines Newsletters ändern”, in the administration on the page “Newsletter”) or identifier (right “Kennung eines Newsletters ändern”) of a newsletter |
 
-Jede Antwort kommt als Text und strukturiert; die strukturierte Fassung enthält den Text zusätzlich im Feld
-`meldung`, weil manche Clients dem Modell nur sie weitergeben.
+Every response comes as text and structured; the structured version additionally contains the text in the field
+`meldung`, because some clients only pass that one on to the model.
 
-**Ablauf im Chat:** Die Person schickt Text, der Assistent speichert den Entwurf und schickt eine Test-Mail
-an ihre Prüfadresse. Er sagt ihr, an wie viele Empfänger der Newsletter ginge. Sie liest die Test-Mail, nennt
-den Freigabe-Code aus dem Hinweiskasten und sagt „an alle senden“. Merkt sie während des Versands einen Fehler,
-hält der Assistent an. Ist alles verschickt, kommt die Rückmeldung per Mail an die Adressen unter „Bericht nach dem Versand an“ (ohne Eintrag keine Mail; `freigeben` sagt das dann). Test-Mails gibt es nur für Entwürfe.
+**Flow in the chat:** the person sends text, the assistant saves the draft and sends a test mail
+to their test address. It tells them how many recipients the campaign would go to. They read the test mail, give
+the approval code from the notice box and say “an alle senden” (send to all). If they notice a mistake during
+sending, the assistant pauses. Once everything has been sent, the report comes by mail to the addresses under
+“Bericht nach dem Versand an” (without an entry no mail; `freigeben` then says so). Test mails exist only for drafts.
 
-**Schutz vor ungewolltem Versand:** Freigeben kann nur, wer die Test-Mail gelesen hat: Der Code ist zufällig
-und steht nur dort, nicht in der Antwort an den Assistenten. Er gilt nur für die getestete Fassung
-(Fingerabdruck in `campaigns.tested_hash`); jede Änderung braucht eine neue Test-Mail. Das Unterkommando
-`campaign approve` verlangt denselben Code. Nach 5 falschen Codes (über beide Wege zusammen) gilt der Code
-nicht mehr; die Antwort sagt dann, dass eine neue Test-Mail nötig ist. So lässt sich der Code nicht
-durchprobieren. Eine zweite Freigabe und eine Freigabe ohne angemeldete Kontakte
-sind Fehler; der Newsletter bleibt dann Entwurf. `freigeben` und `fortsetzen` sind als folgenreich
-(`destructiveHint`) markiert. Der Import speichert nur mit dem Code eines Probelaufs mit genau denselben
-Dateien (Inhalt) und Einstellungen.
+**Protection against unwanted sending:** only someone who has read the test mail can approve: the code is random
+and appears only there, not in the response to the assistant. It is valid only for the tested version
+(fingerprint in `campaigns.tested_hash`); every change needs a new test mail. The subcommand
+`campaign approve` requires the same code. After 5 wrong codes (both ways together) the code is no longer
+valid; the response then says that a new test mail is needed. So the code cannot be
+brute-forced. A second approval and an approval without subscribed contacts
+are errors; the campaign then stays a draft. `freigeben` and `fortsetzen` are marked as consequential
+(`destructiveHint`). The import only saves with the code of a trial run with exactly the same
+files (content) and settings.
 
-**Medien (Bilder für Mails):** Unter „Medien“ lädt man Bilder hoch und kopiert ihren festen Link; dasselbe geht
-über den Assistenten. Angenommen werden JPEG, PNG, GIF und WebP bis 15 MB. Fotos werden nach der Exif-Angabe
-gedreht, auf 1200 Pixel Breite verkleinert und als JPEG neu gespeichert – ohne Exif-Daten wie Aufnahmeort und
-Gerät. PNG mit Transparenz bleibt PNG, GIF bis 1 MB bleibt unverändert (größere: nur das erste Bild), HEIC wird mit
-einer Anleitung abgelehnt. Beim Hochladen zeigt der Dialog Vorher und Nachher (Größe, Format, Pixel) und woran sich der
-Dateiname im Link geändert hat; Bilder lassen sich auch in den Dialog ziehen. Die Bilder liegen in der Datenbank (Tabelle `media`) und sind öffentlich unter
-`<öffentliche Adresse>/media/<zufall>/<dateiname>` erreichbar; in Mails steht die „Adresse in E-Mails“ des Kunden.
-„Ersetzen“ behält den Link und hebt die bisherige Fassung 30 Tage auf. Gelöscht wird nur von Hand; steckt ein Bild in
-einem Newsletter, fragt das Programm nach. Mail-Programme dürfen ein Bild einen Tag zwischenspeichern.
+**Media (images for mails):** under “Medien” you upload images and copy their permanent link; the same works
+via the assistant. JPEG, PNG, GIF and WebP up to 15 MB are accepted. Photos are rotated according to the Exif
+information, reduced to 1200 pixels width and saved again as JPEG – without Exif data such as place of capture and
+device. PNG with transparency stays PNG, GIF up to 1 MB stays unchanged (larger ones: only the first frame), HEIC is
+rejected with instructions. On upload the dialog shows before and after (size, format, pixels) and what changed in the
+file name in the link; images can also be dragged into the dialog. The images are in the database (table `media`) and
+publicly reachable at `<public address>/media/<random>/<file name>`; in mails the customer's “Adresse in E-Mails”
+appears.
+“Ersetzen” keeps the link and retains the previous version for 30 days. Deletion is only manual; if an image is used
+in a campaign, the program asks first. Mail programs may cache an image for one day.
 
-Schickt die Person im Chat ein Foto, gibt der Assistent `media_upload` den Download-Link des Anhangs. Das Programm
-lädt nur von den erlaubten Quellen („Server“, „Erlaubte Quellen“) (ohne Umleitungen, höchstens 15 MB, 20 s). Fotos aus der Zeit
-vor den Medien (Tabelle `fotos`, Links `/photos/<zufall>.jpg`) übernimmt das Update in „Medien“; die alten Links
-funktionieren weiter. Wer die PHP-Bibliothek auf der eigenen Website nutzt: Die Bibliothek und `newsletter.php` neu
-herunterladen, damit auch PNG- und GIF-Bilder mit dem richtigen Dateityp ankommen.
+If the person sends a photo in the chat, the assistant gives `media_upload` the download link of the attachment. The
+program only loads from the permitted sources (“Server”, “Erlaubte Quellen”) (without redirects, at most 15 MB, 20 s).
+Photos from the time before the media (table `fotos`, links `/photos/<random>.jpg`) are taken over into “Medien” by the
+update; the old links keep working. If you use the PHP library on your own website: download the library and
+`newsletter.php` again, so that PNG and GIF images also arrive with the correct file type.
 
-Andere Bilder gehen weiter als Link auf ein öffentlich erreichbares Bild (`<img src="https://…">`, z. B. aus
-der Mediathek der Website). Eingebettete (`data:`), lokale oder `http://`-Bilder lehnt `entwurf_speichern` mit
-Erklärung ab, weil Mail-Programme sie nicht verlässlich zeigen. Gründe und Grenzen stehen in
+Other images still work as a link to a publicly reachable image (`<img src="https://…">`, e.g. from
+the website's media library). `entwurf_speichern` rejects embedded (`data:`), local or `http://` images with
+an explanation, because mail programs do not show them reliably. Reasons and limits are in
 [docs/entscheidungen.md](docs/entscheidungen.md).
 
-**Zugang (OAuth, Bauart wie thermoctl):** Der Assistent findet über `/.well-known/oauth-protected-resource`
-(auch mit `/mcp` dahinter) und `/.well-known/oauth-authorization-server` den eingebauten OAuth-Server. Er meldet
-sich unter `/oauth/register` selbst an (nur öffentliche Clients, Rücksprung `https://` oder
-`http://localhost`); das gibt ihm noch kein Recht. Unter `/oauth/authorize` meldet sich eine Person mit ihrem
-Benutzer (Konzept 2.3) an und stimmt zu; Code-Verfahren mit PKCE `S256`, `resource` ist Pflicht und muss
-`<öffentliche Adresse>/mcp` sein. `/oauth/token` tauscht den Code (5 Minuten, genau einmal) gegen ein
-Zugriffs-Token (1 Stunde) und ein Refresh-Token (30 Tage, bei jeder Erneuerung ersetzt). Ein zweimal
-vorgelegter Code oder ein wiederverwendetes Refresh-Token sperrt die ganze Anmeldung; `/oauth/revoke`
-widerruft sie (RFC 7009). Tokens stehen nur als SHA-256 in der Datenbank.
+**Access (OAuth, built like thermoctl):** the assistant finds the built-in OAuth server via
+`/.well-known/oauth-protected-resource` (also with `/mcp` appended) and `/.well-known/oauth-authorization-server`. It
+registers itself at `/oauth/register` (public clients only, redirect `https://` or
+`http://localhost`); this does not yet give it any right. At `/oauth/authorize` a person signs in with their
+user (concept 2.3) and consents; code flow with PKCE `S256`, `resource` is required and must be
+`<public address>/mcp`. `/oauth/token` exchanges the code (5 minutes, exactly once) for an
+access token (1 hour) and a refresh token (30 days, replaced at every renewal). A code presented twice
+or a reused refresh token blocks the whole sign-in; `/oauth/revoke`
+revokes it (RFC 7009). Tokens are stored in the database only as SHA-256.
 
-Scopes sind die Rechte der Benutzergruppen: `assistent.lesen` (`bericht`, `campaign_list`, `check_draft`) und
-`assistent.versenden` (alle übrigen Werkzeuge). Zusätzlich verlangt jedes Werkzeug dasselbe Recht wie die
-Verwaltung (zum Beispiel „Versände freigeben“ für `freigeben`), nur für die Newsletter, für die beide gelten. Ein Token trägt nur Rechte, die die Person selbst hat; jede
-Anfrage prüft Sperre und Rechte neu. `tools/list` zeigt nur erlaubte Werkzeuge, ein Aufruf ohne passenden
-Scope bekommt `403` mit `WWW-Authenticate: Bearer error="insufficient_scope"`. Ohne oder mit ungültigem Token
-antwortet `/mcp` mit `401` und verweist per `resource_metadata` auf die Metadaten. Ein fremder
-`Origin`-Header ergibt `403`; `GET /mcp` ergibt `405` (kein SSE-Strom, jede Antwort kommt als JSON). Der
-eigentliche Versand läuft wie immer im Hintergrund des Hauptprogramms.
+The scopes are the rights of the user groups: `assistent.lesen` (`bericht`, `campaign_list`, `check_draft`) and
+`assistent.versenden` (all other tools). In addition every tool requires the same right as the
+administration (for example “Versände freigeben” for `freigeben`), only for the newsletters for which both apply. A
+token only carries rights the person has themselves; every request checks lock and rights again. `tools/list` shows
+only permitted tools, a call without a matching scope gets `403` with
+`WWW-Authenticate: Bearer error="insufficient_scope"`. Without a token or with an invalid one,
+`/mcp` responds with `401` and points to the metadata via `resource_metadata`. A foreign
+`Origin` header results in `403`; `GET /mcp` results in `405` (no SSE stream, every response comes as JSON). The
+actual sending runs as always in the background of the main program.
 
-**Anbindung im Betrieb:** Connector-URL `https://<öffentliche Adresse>/mcp` in Claude oder Todolino eintragen
-und anmelden; Schritte und Schnellprobe in der [Deploy-Anleitung, Schritt 6](docs/deploy-anleitung.md#6-assistent-anbinden).
-Benutzer legt `newsletter benutzer anlegen --email … --name …` an; die Person richtet über den ausgegebenen
-Link (60 Minuten, einmal) ein Passwort oder einen Passkey ein. Auf der Seite „Assistent verbinden“ geht beides.
+**Connecting in production:** enter the connector URL `https://<public address>/mcp` in Claude or Todolino
+and sign in; steps and quick check in the [deploy guide, step 6](docs/deploy-anleitung.md#6-connect-the-assistant).
+Users are created with `newsletter benutzer anlegen --email … --name …`; the person sets up a password or a passkey
+via the printed link (60 minutes, once). Both work on the page “Assistent verbinden”.
 
-### Anmeldung: Passwort oder Passkey
+### Sign-in: password or passkey
 
-- **Passwort:** mindestens 12 Zeichen, keine Sonderzeichen-Pflicht, häufige und naheliegende Passwörter werden
-  abgewiesen (lokale Liste), gespeichert als Argon2id. Auf einem unbekannten Gerät kommt zusätzlich ein
-  sechsstelliger Code per E-Mail (10 Minuten, fünf Versuche); das Gerät lässt sich 90 Tage merken.
-- **Zweite Stufe (freiwillig):** Authenticator-App mit 10 Wiederherstellungscodes; sie ersetzt den Code per Mail.
-  Personen mit Rechten über alle Newsletter dürfen ein Passwort nur mit zweiter Stufe nutzen.
-- **Passkey:** wie bisher, gleichwertig.
-- **Mailserver gestört:** Passkey und zweite Stufe gehen weiter. Sonst am Server:
-  `newsletter benutzer link --email <adresse>` gibt einen Anmelde-Link aus,
-  `newsletter benutzer zweistufig-aus --email <adresse>` schaltet die zweite Stufe ab.
+- **Password:** at least 12 characters, no special characters required, common and obvious passwords are
+  rejected (local list), stored as Argon2id. On an unknown device a six-digit code by e-mail is additionally
+  required (10 minutes, five attempts); the device can be remembered for 90 days.
+- **Second factor (optional):** authenticator app with 10 recovery codes; it replaces the code by mail.
+  People with rights over all newsletters may only use a password with a second factor.
+- **Passkey:** as before, equivalent.
+- **Mail server down:** passkey and second factor keep working. Otherwise on the server:
+  `newsletter benutzer link --email <address>` prints a sign-in link,
+  `newsletter benutzer zweistufig-aus --email <address>` switches off the second factor.
 
-Für den Import über den Assistenten ein Verzeichnis des Servers schreibgeschützt in den App-Container
-einhängen (z. B. `- /srv/newsletter/import:/import:ro` unter `volumes:`) und `NEWSLETTER_MCP_IMPORT_DIR=/import`
-setzen. Für lokale Tests geht auch `"command": "newsletter", "args": ["mcp"]` (stdio) mit allen Variablen
-in `env`.
+For the import via the assistant, mount a directory of the server read-only into the app container
+(e.g. `- /srv/newsletter/import:/import:ro` under `volumes:`) and set `NEWSLETTER_MCP_IMPORT_DIR=/import`.
+For local tests, `"command": "newsletter", "args": ["mcp"]` (stdio) with all variables
+in `env` also works.
 
-## Betrieb
+## Operations
 
-### Swarm (Regelweg)
+### Swarm (standard way)
 
-Stack [`deploy/swarm/stack.yaml`](deploy/swarm/stack.yaml), Updates nur über
-[`deploy/swarm/update.sh`](deploy/swarm/update.sh) (Trockenlauf, Backup, Migrationsjob `newsletter migrate`,
-rollierend, Rückweg), Abbild `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64 und linux/arm64, Tags
-`sha-<kurz>` und `latest`). Datenbank über `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`; Geheimnisse als Swarm-Secrets über `DB_PASSWORD_FILE` und `NEWSLETTER_ENCRYPTION_KEY_FILE`.
-Schritte: [Deploy-Anleitung, Abschnitt Swarm](docs/deploy-anleitung.md#swarm); Werte: [docs/BETRIEB.md](docs/BETRIEB.md);
-Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
-Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0 (dort läuft die Übernahme alter `.env`-Werte). Zeilen, die das
-Programm nicht mehr liest, nennt `settings.sh --check` als Hinweis; „Alte Zeilen aufräumen“ im Menü (oder `--cleanup`)
-entfernt sie mit Sicherung.
+Stack [`deploy/swarm/stack.yaml`](deploy/swarm/stack.yaml), updates only via
+[`deploy/swarm/update.sh`](deploy/swarm/update.sh) (dry run, backup, migration job `newsletter migrate`,
+rolling, rollback), image `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64 and linux/arm64, tags
+`sha-<short>` and `latest`). Database via `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`; secrets as Swarm secrets via
+`DB_PASSWORD_FILE` and `NEWSLETTER_ENCRYPTION_KEY_FILE`.
+Steps: [deploy guide, section Swarm](docs/deploy-anleitung.md#swarm); values: [docs/BETRIEB.md](docs/BETRIEB.md);
+reasons: [docs/entscheidungen.md](docs/entscheidungen.md).
+Update only from v0.12.0; older installations first to v0.16.0 (the takeover of old `.env` values runs there). Lines
+that the program no longer reads are named by `settings.sh --check` as a hint; “Alte Zeilen aufräumen” in the menu
+(or `--cleanup`) removes them with a backup.
 
-| Variable | Standard | Bedeutung |
+| Variable | Default | Meaning |
 |---|---|---|
-| `NEWSLETTER_ENCRYPTION_KEY_OLD`, `NEWSLETTER_ENCRYPTION_KEY_OLD_FILE` | – | Nur beim Schlüsselwechsel: der bisherige Schlüssel ([Deploy-Anleitung](docs/deploy-anleitung.md#schlüssel-wechseln)) |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD_FILE` | –, `3306`, `newsletter`, `newsletter` | Datenbank in Einzelteilen (Swarm); mit `DB_HOST` bleibt `DATABASE_URL` unbeachtet. Ohne TLS |
-| `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `ENCRYPTION_KEY_OLD_SECRET` | `<STACK>_<Zweck>` | Namen der Swarm-Secrets in `.env`; `settings.sh --secret-file` trägt ein neues für Datenbank-Passwort und Schlüssel ein, `--rotate` hält den bisherigen Schlüssel bis zum Ausrollen in `ENCRYPTION_KEY_OLD_SECRET` |
-| `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` bzw. der Schlüssel für die Geheimnisse in der Datenbank aus einer Datei (Swarm-Secret); nie beides zugleich |
-| `NEWSLETTER_SWARM_PORT` | `38090` | Host-Port der App (Routing Mesh, wie Todolino 38080); der TLS-Proxy des Servers leitet auf `127.0.0.1:38090`. Kein fremdes Docker-Netz nötig; Port von außen sperren |
-| `NEWSLETTER_RELEASE_CHANNEL` | Erstinstallation `stable`, Bestand ohne Zeile `rolling` | Woher `update.sh` den Stand holt: `stable` = neuestes GitHub-Release, `rolling` = letzter Stand von main |
-| `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: keine Migration beim Start, `/ready` meldet 503 bis `newsletter migrate` lief (im Stack gesetzt) |
+| `NEWSLETTER_ENCRYPTION_KEY_OLD`, `NEWSLETTER_ENCRYPTION_KEY_OLD_FILE` | – | Only when changing keys: the previous key ([deploy guide](docs/deploy-anleitung.md#changing-the-key)) |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD_FILE` | –, `3306`, `newsletter`, `newsletter` | Database in separate parts (Swarm); with `DB_HOST`, `DATABASE_URL` is ignored. Without TLS |
+| `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `ENCRYPTION_KEY_OLD_SECRET` | `<STACK>_<purpose>` | Names of the Swarm secrets in `.env`; `settings.sh --secret-file` enters a new one for database password and key, `--rotate` keeps the previous key in `ENCRYPTION_KEY_OLD_SECRET` until rollout |
+| `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` or the key for the secrets in the database from a file (Swarm secret); never both at the same time |
+| `NEWSLETTER_SWARM_PORT` | `38090` | Host port of the app (routing mesh, like Todolino 38080); the server's TLS proxy forwards to `127.0.0.1:38090`. No external Docker network needed; block the port from outside |
+| `NEWSLETTER_RELEASE_CHANNEL` | first installation `stable`, existing ones without the line `rolling` | Where `update.sh` gets the state from: `stable` = newest GitHub release, `rolling` = newest fully tested state of main |
+| `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: no migration at startup, `/ready` reports 503 until `newsletter migrate` has run (set in the stack) |
 
-### Stack aus Programm, MariaDB und Mailpit (Compose, ein Host ohne Swarm)
+### Stack of program, MariaDB and Mailpit (Compose, one host without Swarm)
 
-[`deploy/compose/compose.yaml`](deploy/compose/compose.yaml) startet das Programm mit einer MariaDB (Daten
-im Volume `db-daten`) und – **nur zum Testen** – Mailpit, das alle Mails abfängt und nichts zustellt.
-Alle Werte kommen aus `.env` im Projektordner; die Vorlage [`.env.example`](.env.example) enthält nur Beispiele
-und gilt auch für den Swarm.
+[`deploy/compose/compose.yaml`](deploy/compose/compose.yaml) starts the program with a MariaDB (data
+in the volume `db-daten`) and – **for testing only** – Mailpit, which catches all mails and delivers nothing.
+All values come from `.env` in the project folder; the template [`.env.example`](.env.example) contains only examples
+and also applies to the Swarm.
 
 ```sh
-cp .env.example .env                      # Werte eintragen; .env steht in .gitignore
+cp .env.example .env                      # enter values; .env is in .gitignore
 docker compose --env-file .env -f deploy/compose/compose.yaml up -d
-docker compose --env-file .env -f deploy/compose/compose.yaml ps   # alle Dienste "healthy"?
+docker compose --env-file .env -f deploy/compose/compose.yaml ps   # all services "healthy"?
 ```
 
-Für den Echtbetrieb den Dienst `mailpit` entfernen und den Postausgang des Einsatzes in der Verwaltung unter
-„Mailserver“ eintragen (Verschlüsselung STARTTLS bzw. TLS mit Port 465); zum Testen dort Server `mailpit`, Port
-`1025`, Verschlüsselung „Keine“. Das Programm lauscht nur auf `127.0.0.1:${NEWSLETTER_PORT}`; nach
-außen geht es über den Reverse-Proxy (TLS).
+For real operation remove the service `mailpit` and enter the deployment's outgoing mail server in the administration
+under “Mailserver” (encryption STARTTLS or TLS with port 465); for testing enter server `mailpit`, port
+`1025`, encryption “Keine” there. The program listens only on `127.0.0.1:${NEWSLETTER_PORT}`; outward
+access goes through the reverse proxy (TLS).
 
-Variablen des Stacks (zusätzlich zu den Programmvariablen unter [Konfiguration](#konfiguration) und
-[Versand](#versand), die der Stack an das Programm weiterreicht; die Variablen für den Assistenten stehen
-unter [Bedienung durch den Assistenten](#bedienung-durch-den-assistenten-mcp)):
+Variables of the stack (in addition to the program variables under [Configuration](#configuration) and
+[Sending](#sending), which the stack passes on to the program; the variables for the assistant are
+under [Operation by the assistant](#operation-by-the-assistant-mcp)):
 
-| Variable | Standard | Bedeutung |
+| Variable | Default | Meaning |
 |---|---|---|
-| `NEWSLETTER_IMAGE_TAG` | – (Pflicht) | Fester Tag (`sha-<kurz>` oder `1.2.3`) des Abbilds `ghcr.io/magicalwig34653/newsletter-rs` |
-| `NEWSLETTER_PLATFORM` | `linux/amd64` | Plattform des Servers: `linux/amd64` oder `linux/arm64` |
-| `NEWSLETTER_PORT` | `8080` | Port auf `127.0.0.1` für den Reverse-Proxy |
-| `MARIADB_DATABASE` / `MARIADB_USER` | `newsletter` | Datenbank und Nutzer; daraus entsteht `DATABASE_URL` |
-| `MARIADB_PASSWORD` | – (Pflicht) | Passwort des Nutzers; nur Buchstaben und Ziffern, da es in der URL steht |
-| `MARIADB_ROOT_PASSWORD` | – (Pflicht) | Root-Passwort der Datenbank |
-| `MAILPIT_UI_PORT` | `8025` | Oberfläche von Mailpit auf `127.0.0.1` (nur Test) |
-| `COMPOSE_PROJECT_NAME` | `newsletter` | Projektname für Docker Compose (bestimmt auch den Netznamen) |
+| `NEWSLETTER_IMAGE_TAG` | – (required) | Fixed tag (`sha-<short>` or `1.2.3`) of the image `ghcr.io/magicalwig34653/newsletter-rs` |
+| `NEWSLETTER_PLATFORM` | `linux/amd64` | Platform of the server: `linux/amd64` or `linux/arm64` |
+| `NEWSLETTER_PORT` | `8080` | Port on `127.0.0.1` for the reverse proxy |
+| `MARIADB_DATABASE` / `MARIADB_USER` | `newsletter` | Database and user; `DATABASE_URL` is built from them |
+| `MARIADB_PASSWORD` | – (required) | Password of the user; letters and digits only, since it is part of the URL |
+| `MARIADB_ROOT_PASSWORD` | – (required) | Root password of the database |
+| `MAILPIT_UI_PORT` | `8025` | Interface of Mailpit on `127.0.0.1` (test only) |
+| `COMPOSE_PROJECT_NAME` | `newsletter` | Project name for Docker Compose (also determines the network name) |
 
-Pflicht sind außerdem `NEWSLETTER_PUBLIC_URL` und `NEWSLETTER_ENCRYPTION_KEY`; fehlt eine Pflichtangabe, bricht
-`docker compose` mit ihrem Namen ab.
+Also required are `NEWSLETTER_PUBLIC_URL` and `NEWSLETTER_ENCRYPTION_KEY`; if a required value is missing,
+`docker compose` aborts naming it.
 
-### Reverse-Proxy und Leser-IP
+### Reverse proxy and reader IP
 
-Ohne weitere Angabe sieht das Programm als Leser-IP die Adresse seines Gegenübers – hinter einem Proxy also
-die des Proxys. Damit Drosselung und Einwilligungsnachweis die echte Adresse des Lesers bekommen:
+Without further settings the program sees as reader IP the address of its peer – behind a proxy that is
+the proxy's. So that rate limiting and proof of consent get the reader's real address:
 
-1. Der Proxy setzt `X-Forwarded-For` (Caddy tut das von selbst; nginx:
+1. The proxy sets `X-Forwarded-For` (Caddy does this by itself; nginx:
    `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
-2. Die Verwaltung nennt unter „Server“ bei „Zusätzliche Proxys“ genau die Adresse, von der die Verbindungen des Proxys
-   beim Programm ankommen (private Netze gelten ohnehin als eigener Proxy, dann ist nichts einzutragen). Läuft der Proxy auf dem Server selbst und verbindet sich mit `127.0.0.1:${NEWSLETTER_PORT}`,
-   ist das meist das Gateway des Compose-Netzes, z. B. `172.18.0.1`:
+2. The administration names under “Server” at “Zusätzliche Proxys” exactly the address from which the proxy's
+   connections arrive at the program (private networks count as your own proxy anyway, then nothing needs to be
+   entered). If the proxy runs on the server itself and connects to `127.0.0.1:${NEWSLETTER_PORT}`,
+   this is usually the gateway of the Compose network, e.g. `172.18.0.1`:
    `docker network inspect <projekt>_default --format '{{(index .IPAM.Config 0).Gateway}}'`.
-   Läuft der Proxy als Container im selben Netz, dessen Adresse in diesem Netz. Im Swarm (Proxy auf
-   `127.0.0.1:${NEWSLETTER_SWARM_PORT}`, Routing Mesh) ist es das Netz `ingress`:
+   If the proxy runs as a container in the same network, its address in that network. In the Swarm (proxy on
+   `127.0.0.1:${NEWSLETTER_SWARM_PORT}`, routing mesh) it is the network `ingress`:
    `docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}'`.
-3. Prüfen: einmal über die öffentliche Adresse anmelden und die gespeicherte Adresse ansehen –
-   `SELECT signup_ip FROM contacts ORDER BY id DESC LIMIT 1;` muss die eigene öffentliche IP zeigen, nicht
-   die des Proxys.
+3. Check: sign up once via the public address and look at the stored address –
+   `SELECT signup_ip FROM contacts ORDER BY id DESC LIMIT 1;` must show your own public IP, not
+   that of the proxy.
 
-Regeln und Grenzen: siehe [Leser-IP hinter Proxys](#leser-ip-hinter-proxys).
+Rules and limits: see [Reader IP behind proxies](#reader-ip-behind-proxies).
 
-### Sicherung und Wiederherstellung
+### Backup and restore
 
-Alle Daten liegen in der MariaDB (das Programm selbst ist zustandslos). Sicherung als Dump, im laufenden
-Betrieb und ohne Sperre der Tabellen:
+All data is in the MariaDB (the program itself is stateless). Backup as a dump, during operation
+and without locking the tables:
 
 ```sh
-C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }   # Abkürzung für die Befehle unten
+C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }   # shorthand for the commands below
 C exec -T db sh -c 'exec mariadb-dump --single-transaction -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"' \
   | gzip > newsletter-$(date +%F).sql.gz
 ```
 
-Die Sicherung enthält personenbezogene Daten (Adressen, IP-Adressen, Einwilligungen): verschlüsselt und
-außerhalb des Servers aufbewahren, alte Stände nach festem Plan löschen. Die eingebaute Sicherung
-(`scripts/backup-db.sh`, auch die tägliche) behält in `backups/` die letzten `NEWSLETTER_BACKUP_KEEP` Stände
-(Standard 14; steht nicht in der
-`.env.example`, ändern mit `deploy/swarm/settings.sh --set NEWSLETTER_BACKUP_KEEP=7`). Wiederherstellen (überschreibt
-die Tabellen der Datenbank):
+The backup contains personal data (addresses, IP addresses, consents): keep it encrypted and
+outside the server, delete old states on a fixed schedule. The built-in backup
+(`scripts/backup-db.sh`, also the daily one) keeps the last `NEWSLETTER_BACKUP_KEEP` states in `backups/`
+(default 14; not in the
+`.env.example`, change with `deploy/swarm/settings.sh --set NEWSLETTER_BACKUP_KEEP=7`). Restore (overwrites
+the tables of the database):
 
 ```sh
 C stop app
@@ -592,58 +602,61 @@ gunzip -c newsletter-2026-12-07.sql.gz \
 C start app
 ```
 
-Die Wiederherstellung regelmäßig probehalber in einen Test-Stack einspielen.
+Restore into a test stack regularly as a rehearsal.
 
-### Update und Rückweg
+### Update and rollback
 
-1. Sicherung ziehen (siehe oben) – sie ist der Rückweg.
-2. Neuen Tag in `NEWSLETTER_IMAGE_TAG` eintragen (festen Tag verwenden, nicht `latest`), dann
-   `C up -d app`. Beim Start spielt das Programm neue Migrationen aus `migrations/` selbst ein; mehrere
-   gleichzeitig startende Instanzen warten dabei aufeinander.
-3. Prüfen: `C ps` zeigt `app` als `healthy`, `C logs app` zeigt keine Fehler, die Anmeldeseite lädt.
+1. Take a backup (see above) – it is the way back.
+2. Enter the new tag in `NEWSLETTER_IMAGE_TAG` (use a fixed tag, not `latest`), then
+   `C up -d app`. At startup the program applies new migrations from `migrations/` itself; several
+   instances starting at the same time wait for each other.
+3. Check: `C ps` shows `app` as `healthy`, `C logs app` shows no errors, the signup page loads.
 
-Rückweg: Migrationen gehen nur vorwärts, sie nehmen aber nichts weg, was das vorige Abbild braucht. Also
-`deploy/compose/update.sh --rollback` (setzt den alten Tag und `NEWSLETTER_MIGRATE_ON_START=aus`); die Befehle
-`campaign`, `benutzer` und `import` laufen dann nicht
-([Deploy-Anleitung](docs/deploy-anleitung.md#rückweg-auf-einen-älteren-stand)). Bei mehr als einem Kunden
-sperrt das Skript den Rückweg vor die Kundentrennung
-([Rückweg bei mehreren Kunden](docs/deploy-anleitung.md#rückweg-bei-mehreren-kunden)).
-Die Sicherung aus Schritt 1 zurückspielen muss man nur, wenn Daten beschädigt sind.
+Rollback: migrations only go forward, but they remove nothing the previous image needs. So
+`deploy/compose/update.sh --rollback` (sets the old tag and `NEWSLETTER_MIGRATE_ON_START=aus`); the commands
+`campaign`, `benutzer` and `import` then do not run
+([deploy guide](docs/deploy-anleitung.md#rollback-to-an-older-state)). With more than one customer
+the script blocks a rollback to before the customer separation
+([Rollback with several customers](docs/deploy-anleitung.md#rollback-with-several-customers)).
+The backup from step 1 only has to be restored if data is damaged.
 
-### Abbild bauen und abnehmen
+### Building and accepting the image
 
 ```sh
-make image                              # Multi-Arch-Build linux/amd64 + linux/arm64, ohne Push (wie in der CI)
-make image-lokal                        # beide Plattformen nacheinander bauen, als newsletter-rs:abnahme laden
-make smoke PLATFORM=linux/amd64         # Smoke-Test je Plattform; SMOKE_LOG=datei.log speichert das Protokoll
+make image                              # multi-arch build linux/amd64 + linux/arm64, without push (as in CI)
+make image-lokal                        # build both platforms one after the other, load as newsletter-rs:abnahme
+make smoke PLATFORM=linux/amd64         # smoke test per platform; SMOKE_LOG=datei.log saves the log
 make smoke PLATFORM=linux/arm64
-make smoke-swarm                        # Swarm-Stack mit update.sh auf einem Wegwerf-Swarm (Docker in Docker)
-make image-aufraeumen                   # nur die eigenen Abbilder und den eigenen Builder entfernen
+make smoke-swarm                        # Swarm stack with update.sh on a throwaway Swarm (Docker in Docker)
+make image-aufraeumen                   # remove only your own images and your own builder
 ```
 
-Das Programm wird immer auf der Plattform des Rechners gebaut, für die andere Plattform als Cross-Build
-(ohne Emulation, unter der Compiler und Linker abstürzen können). Belege der Abnahme: [`docs/abnahme/`](docs/abnahme/).
+The program is always built on the machine's platform, for the other platform as a cross build
+(without emulation, under which compiler and linker can crash). Acceptance evidence: [`docs/abnahme/`](docs/abnahme/).
 
-Der Smoke-Test startet das Abbild mit eigener MariaDB und Mailpit (Container `newsletter-rs-smoke-*`) und
-prüft Start, Migrationen, `/healthz`, `newsletter healthcheck`, die Anmeldung bis zur Bestätigungs-Mail in
-Mailpit und die Bestätigung bis zur Willkommens-Mail. Danach entfernt er nur seine eigenen Container.
+The smoke test starts the image with its own MariaDB and Mailpit (containers `newsletter-rs-smoke-*`) and
+checks startup, migrations, `/healthz`, `newsletter healthcheck`, the signup up to the confirmation mail in
+Mailpit and the confirmation up to the welcome mail. Afterwards it removes only its own containers.
 
-## Entwicklung und Tests
+## Development and tests
 
-Voraussetzungen: Rust (stable), Node 24, Docker, PHP ab 8.2 mit curl (PHP-Bibliothek).
+Requirements: Rust (stable), Node 24, Docker, PHP 8.2 or newer with curl (PHP library).
 
 ```sh
-make test    # Oberfläche prüfen und bauen, cargo fmt/clippy, alle Rust-Tests gegen eine eigene MariaDB, PHP-Bibliothek
-make e2e     # echte E2E-Tests: Programm als Prozess, MariaDB, Mailpit, dazu Browser-Tests (Playwright)
-make bilder  # Screenshots aller Seitenzustände nach docs/bilder/stufe1/
-make image   # Container-Abbild für linux/amd64 und linux/arm64 bauen (ohne Push)
+make test    # check and build the interface, cargo fmt/clippy, all Rust tests against an own MariaDB, PHP library
+make e2e     # real E2E tests: program as a process, MariaDB, Mailpit, plus browser tests (Playwright)
+make bilder  # screenshots of all page states to docs/bilder/stufe1/
+make image   # build the container image for linux/amd64 and linux/arm64 (without push)
 ```
 
-Die Skripte starten nur eigene Container (Präfix `newsletter-rs-`) und entfernen sie danach wieder.
-Mails gehen in Tests ausschließlich an den Testmailserver Mailpit, Adressen nur unter `example.test`.
+The scripts only start their own containers (prefix `newsletter-rs-`) and remove them again afterwards.
+In tests, mails go exclusively to the test mail server Mailpit, addresses only under `example.test`.
 
-Oberfläche lokal entwickeln: Programm auf Port 8080 starten, dann `cd frontend && npm run dev`.
+Developing the interface locally: start the program on port 8080, then `cd frontend && npm run dev`.
 
-## Lizenz
+The project page is the static folder `site/`; `.github/workflows/pages.yml` tests it with `node e2e/site.mjs`
+(Chromium, Firefox, WebKit) and publishes it on push to `main`.
 
-MIT, siehe [LICENSE](LICENSE).
+## License
+
+MIT, see [LICENSE](LICENSE).

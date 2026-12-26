@@ -1,671 +1,677 @@
-# Deploy-Anleitung
+# Deploy guide
 
-Für die erste Einrichtung auf dem Server. Erst läuft alles gegen den Testmailserver Mailpit (es geht keine
-Mail raus), danach wird auf den echten Postausgang umgestellt. Hintergründe stehen in der
-[README](https://github.com/MagicalWig34653/newsletter-rs#betrieb), offene Entscheidungen im
-[Konzept, Abschnitt 6](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/konzept/technisches-konzept.md).
+For the first setup on the server. First everything runs against the test mail server Mailpit (no
+mail goes out), then you switch to the real outgoing mail server. Background is in the
+[README](https://github.com/MagicalWig34653/newsletter-rs#operations), open decisions in the
+[concept, section 6](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/konzept/technisches-konzept.md).
 
-Es gibt zwei Wege, beide lesen dieselbe Umgebungsdatei `.env` im Projektordner (Rechte `600`):
+There are two ways, both read the same environment file `.env` in the project folder (permissions `600`):
 
-- **Swarm** (Regelweg wie Todolino und Timetrack): Stack `deploy/swarm/stack.yaml`, Updates nur über
-  `deploy/swarm/update.sh`, Geheimnisse als Swarm-Secrets, externe MariaDB. Siehe [Abschnitt Swarm](#swarm).
-- **Docker Compose auf einem Host** ohne Swarm, mit eigener MariaDB und Mailpit: Schritte 1 bis 10 unten.
+- **Swarm** (standard way like Todolino and Timetrack): stack `deploy/swarm/stack.yaml`, updates only via
+  `deploy/swarm/update.sh`, secrets as Swarm secrets, external MariaDB. See [section Swarm](#swarm).
+- **Docker Compose on one host** without Swarm, with its own MariaDB and Mailpit: steps 1 to 10 below.
 
-Die Schritte 5 bis 8 (Durchklicken, Assistent, echter Postausgang, Import) gelten für beide Wege; im Swarm statt
-`C exec -T app …` den Befehl in der laufenden Replik ausführen (`docker exec $(docker ps -q -f name=newsletter_app) …`).
+Steps 5 to 8 (click through, assistant, real outgoing mail server, import) apply to both ways; in the Swarm, instead
+of `C exec -T app …` run the command in the running replica (`docker exec $(docker ps -q -f name=newsletter_app) …`).
 
-Für Compose: Läuft der vorhandene Reverse-Proxy selbst als Container, erreicht
-er `127.0.0.1` des Hosts nicht: dann `app` in einer eigenen Override-Datei zusätzlich in das Netz des Proxys hängen
-und das Netz in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ eintragen, falls es kein privates Netz ist
-(private Netze gelten automatisch; nur eintragen, wenn darin außer dem Proxy niemand Fremdes ist).
-Es darf immer nur **eine Instanz** von `app` laufen.
+For Compose: if the existing reverse proxy itself runs as a container, it cannot reach
+`127.0.0.1` of the host: then attach `app` additionally to the proxy's network in an override file of your own
+and enter the network in the administration under “Server” at “Zusätzliche Proxys” if it is not a private network
+(private networks count automatically; only enter it if nobody untrusted is in it besides the proxy).
+Only **one instance** of `app` may ever run.
 
-## Von null zum ersten Versand
+## From zero to the first send
 
-Eine Seite in der Reihenfolge, in der es nacheinander geht (Swarm; Compose: `deploy/compose/…`).
+One page in the order in which things happen one after another (Swarm; Compose: `deploy/compose/…`).
 
-1. **DNS:** Der Name der öffentlichen Adresse zeigt auf den Server.
-2. **Dateien:** `git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter`
-3. **Einrichten:** `sudo deploy/swarm/setup.sh` fragt Adresse, Datenbank und erste Person mit Zugang. Gibt es Datenbank und
-   Benutzer noch nicht: in der Meldung zur Prüfung „Anlegen“ wählen (oder `--db-admin-user root --db-admin-password-file DATEI`).
-4. **Proxy:** `proxy-nginx.conf` aus dem Projektordner übernehmen oder die genannten Zoraxy-Felder eintragen, dann das
-   Zertifikat holen. Für große Importe in Zoraxy beim Ziel unter „Advanced Options“ den „Response Timeout“ auf
-   600 Sekunden setzen. [Zoraxy-Einstellung](https://github.com/tobychui/zoraxy/blob/main/src/web/snippet/upstreams.html#L122-L142)
-5. **Port sperren:** die Rückfrage bejahen (oder `sudo deploy/swarm/firewall.sh block`).
-6. **Schlüssel wegsichern:** `schluessel-sichern.txt` in den Passwortspeicher übernehmen, dann die Datei löschen.
-7. **Prüfen:** `sudo deploy/swarm/healthcheck.sh --setup` zeigt, was noch offen ist.
-8. **Anmelden:** Einrichtungslink öffnen (60 Minuten gültig; neu: `deploy/swarm/admin.sh anlegen …`), Passkey anlegen, unter
-   „Konto“ einen zweiten.
-9. **Mailserver:** in der Verwaltung anlegen, SPF, DKIM und DMARC nach Anleitung des Mail-Anbieters einrichten und
-   „Test-Mail an mich“ schicken. In den Kopfzeilen der Mail zeigt `dkim=pass` das Ergebnis der Signaturprüfung.
-10. **Einstellungen:** Prüfadresse für Test-Mails und Empfänger des Versandberichts eintragen; Assistent unter „Server“ einschalten.
-11. **Probelauf** (Schritt 5 unten), dann Kontakte importieren und den ersten Newsletter als Test an die Prüfadresse senden.
+1. **DNS:** the name of the public address points to the server.
+2. **Files:** `git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter`
+3. **Set up:** `sudo deploy/swarm/setup.sh` asks for address, database and the first person with access. If database
+   and user do not exist yet: choose “Anlegen” in the message about the check (or `--db-admin-user root --db-admin-password-file DATEI`).
+4. **Proxy:** take over `proxy-nginx.conf` from the project folder or enter the named Zoraxy fields, then get the
+   certificate. For large imports, set the “Response Timeout” in Zoraxy for the target under “Advanced Options” to
+   600 seconds. [Zoraxy setting](https://github.com/tobychui/zoraxy/blob/main/src/web/snippet/upstreams.html#L122-L142)
+5. **Block the port:** answer the prompt with yes (or `sudo deploy/swarm/firewall.sh block`).
+6. **Save the key elsewhere:** copy `schluessel-sichern.txt` into the password store, then delete the file.
+7. **Check:** `sudo deploy/swarm/healthcheck.sh --setup` shows what is still open.
+8. **Sign in:** open the setup link (valid 60 minutes; new one: `deploy/swarm/admin.sh anlegen …`), create a passkey,
+   a second one under “Konto”.
+9. **Mail server:** create it in the administration, set up SPF, DKIM and DMARC following the mail provider's
+   instructions and send “Test-Mail an mich”. In the headers of the mail, `dkim=pass` shows the result of the
+   signature check.
+10. **Settings:** enter the test address for test mails and the recipients of the send report; switch on the assistant
+    under “Server”.
+11. **Trial run** (step 5 below), then import contacts and send the first campaign as a test to the test address.
 
-Die „Übersicht“ der Verwaltung zeigt unter „Noch offen“, was davon fehlt.
+The “Übersicht” of the administration shows under “Noch offen” what of this is missing.
 
-## Schnellweg: drei Befehle
+## Quick path: three commands
 
-Compose (alles in einem) oder Swarm (externe MariaDB) – beide mit Terminal-Oberfläche, ohne Terminal mit Optionen:
+Compose (all in one) or Swarm (external MariaDB) – both with a terminal interface, without a terminal with options:
 
 ```sh
 git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
-deploy/compose/setup.sh        # oder deploy/swarm/setup.sh: zwei bzw. drei Fragen
-deploy/compose/healthcheck.sh  # Zustand und Version
+deploy/compose/setup.sh        # or deploy/swarm/setup.sh: two or three questions
+deploy/compose/healthcheck.sh  # state and version
 ```
 
-Im Dialog (whiptail) folgt vor dem Anlegen eine Übersicht: Jeder Eintrag lässt sich dort ändern, „Abbrechen“ legt
-nichts an. Ohne whiptail bzw. dialog fragt das Skript Zeile für Zeile.
+In the dialog (whiptail) an overview follows before anything is created: every entry can be changed there, “Abbrechen”
+creates nothing. Without whiptail or dialog the script asks line by line.
 
-Danach im Browser den Link für den Passkey öffnen und unter *Mailserver* den Postausgang mit Absender anlegen. Die
-Fragen und ihre Begründung: [deploy-fragen.md](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/deploy-fragen.md). Weitere Skripte:
-`update.sh` (Was ist neu, eine Bestätigung), `settings.sh`, `admin.sh`, nur Compose: `backup.sh`, `restore.sh`;
-TLS-Proxy-Beispiel `deploy/proxy/nginx.conf.example`. Die ausführlichen Schritte stehen unten.
+Then open the link for the passkey in the browser and create the outgoing mail server with sender under *Mailserver*.
+The questions and their reasons: [deploy-fragen.md](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/deploy-fragen.md). Further scripts:
+`update.sh` (what is new, one confirmation), `settings.sh`, `admin.sh`, Compose only: `backup.sh`, `restore.sh`;
+TLS proxy example `deploy/proxy/nginx.conf.example`. The detailed steps are below.
 
-## Vorher klären
+## Clarify beforehand
 
-| Was | Wofür |
+| What | What for |
 |---|---|
-| Öffentliche Adresse mit DNS-Eintrag und TLS-Zertifikat | steht in jedem Bestätigungs- und Abmeldelink; nach dem ersten Versand nicht mehr ändern |
-| Postausgang: Host, Port, Zugang, Mengengrenzen, TLS-Art | Versand; dazu SPF und DKIM für die Absenderdomain. Wird in der Verwaltung unter „Mailserver“ eingetragen, nicht in `.env` |
-| Absenderadresse und Absendername | Kopf jeder Mail; je Mailserver in der Verwaltung |
-| Adresse für Test-Mails und für die Rückmeldung | Assistent und Bericht nach dem Versand |
-| Reverse-Proxy auf dem Server | TLS und echte Leser-IP |
+| Public address with DNS record and TLS certificate | is in every confirmation and unsubscribe link; do not change it after the first send |
+| Outgoing mail server: host, port, access, volume limits, TLS type | sending; plus SPF and DKIM for the sender domain. Entered in the administration under “Mailserver”, not in `.env` |
+| Sender address and sender name | header of every mail; per mail server in the administration |
+| Address for test mails and for the report | assistant and report after sending |
+| Reverse proxy on the server | TLS and the real reader IP |
 
-## 1. Betriebsdateien auf den Server bringen
+## 1. Bring the operating files onto the server
 
-Das Abbild kommt fertig aus `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64 und linux/arm64). Auf den Server
-kommen nur die Betriebsdateien aus dem Branch `deploy`:
+The image comes ready-made from `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64 and linux/arm64). Only the
+operating files from the branch `deploy` go onto the server:
 
 ```sh
 git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter
 cd /srv/newsletter
 ```
 
-## 2. Umgebungsdatei anlegen
+## 2. Create the environment file
 
 ```sh
 cp .env.example .env && chmod 600 .env
-openssl rand -hex 24                             # je einmal für die beiden Datenbank-Passwörter
-openssl rand -base64 32                          # NEWSLETTER_ENCRYPTION_KEY (Geheimnisse in der Datenbank)
+openssl rand -hex 24                             # once each for the two database passwords
+openssl rand -base64 32                          # NEWSLETTER_ENCRYPTION_KEY (secrets in the database)
 C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 ```
 
-`.env` bleibt auf dem Server (steht in `.gitignore`). Einzutragen:
+`.env` stays on the server (it is in `.gitignore`). To be entered:
 
-| Variable | Pflicht | Bedeutung |
+| Variable | Required | Meaning |
 |---|---|---|
-| `NEWSLETTER_IMAGE_TAG` | ja | Fester Tag des Abbilds (`sha-<kurz>` oder `1.2.3`, nie `latest`) |
-| `NEWSLETTER_PLATFORM` | ja | Plattform des Servers (`linux/amd64` oder `linux/arm64`) |
-| `NEWSLETTER_PORT` | | Port auf `127.0.0.1` für den Proxy |
-| `MAILPIT_UI_PORT`, `COMPOSE_PROJECT_NAME` | | nur bei Bedarf ändern: Port der Mailpit-Oberfläche, Name des Stacks (bestimmt auch den Netznamen) |
-| `MARIADB_DATABASE`, `MARIADB_USER` | | Datenbank und Nutzer |
-| `MARIADB_PASSWORD`, `MARIADB_ROOT_PASSWORD` | ja | nur Buchstaben und Ziffern |
-| `NEWSLETTER_PUBLIC_URL` | ja | öffentliche Adresse mit `https://`; nur Anfragen von diesem Ursprung werden angenommen |
-| `NEWSLETTER_ENCRYPTION_KEY` | ja | Schlüssel für die Geheimnisse in der Datenbank; neben die Sicherung legen (ohne ihn müssen sie neu eingegeben oder erzeugt werden, auch die zweite Anmeldestufe) |
-| `NEWSLETTER_MCP_IMPORT_DIR` | | Import-Ordner im Container; leer = Import über den Assistenten aus |
-| `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | | Nur nötig, wenn die Verwaltung nicht unter `NEWSLETTER_PUBLIC_URL` läuft. Passkeys brauchen `https://` und einen Namen (keine IP-Adresse) |
+| `NEWSLETTER_IMAGE_TAG` | yes | Fixed tag of the image (`sha-<short>` or `1.2.3`, never `latest`) |
+| `NEWSLETTER_PLATFORM` | yes | Platform of the server (`linux/amd64` or `linux/arm64`) |
+| `NEWSLETTER_PORT` | | Port on `127.0.0.1` for the proxy |
+| `MAILPIT_UI_PORT`, `COMPOSE_PROJECT_NAME` | | change only if needed: port of the Mailpit interface, name of the stack (also determines the network name) |
+| `MARIADB_DATABASE`, `MARIADB_USER` | | Database and user |
+| `MARIADB_PASSWORD`, `MARIADB_ROOT_PASSWORD` | yes | letters and digits only |
+| `NEWSLETTER_PUBLIC_URL` | yes | public address with `https://`; only requests from this origin are accepted |
+| `NEWSLETTER_ENCRYPTION_KEY` | yes | Key for the secrets in the database; put it next to the backup (without it they have to be entered or generated again, the second sign-in step too) |
+| `NEWSLETTER_MCP_IMPORT_DIR` | | Import folder in the container; empty = import via the assistant is off |
+| `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | | Only needed if the administration does not run under `NEWSLETTER_PUBLIC_URL`. Passkeys need `https://` and a name (no IP address) |
 
-## 3. Starten und prüfen (Probelauf mit Mailpit)
+## 3. Start and check (trial run with Mailpit)
 
 ```sh
 C up -d
 C ps                                             # app, db, mailpit: healthy
-C logs app                                       # keine Fehler
+C logs app                                       # no errors
 curl -i http://127.0.0.1:<NEWSLETTER_PORT>/ready     # 200
 ```
 
-Beim Start legt das Programm seine Tabellen selbst an. Postausgang, Absender, Adressen und Texte stehen nicht in `.env`,
-sondern in der Verwaltung (Schritt 5 und 7). Für den Probelauf dort unter „Mailserver“ einen Server `mailpit`, Port
-`1025`, Verschlüsselung „Keine“, ohne Benutzer anlegen, eine Absenderadresse unter `example.test` eintragen und vorher
-unter „Server“ „Mailserver mit privater Adresse erlauben“ einschalten (Mailpit liegt im Compose-Netz). Die Oberfläche
-von Mailpit ist nur lokal erreichbar: vom eigenen Rechner `ssh -L 8025:127.0.0.1:8025 <server>`, dann
+At startup the program creates its tables itself. Outgoing mail server, sender, addresses and texts are not in `.env`
+but in the administration (steps 5 and 7). For the trial run, create there under “Mailserver” a server `mailpit`, port
+`1025`, encryption “Keine”, without a user, enter a sender address under `example.test` and before that switch on
+“Mailserver mit privater Adresse erlauben” under “Server” (Mailpit is in the Compose network). The interface
+of Mailpit is only reachable locally: from your own computer `ssh -L 8025:127.0.0.1:8025 <server>`, then
 `http://127.0.0.1:8025`.
 
-## 4. Reverse-Proxy
+## 4. Reverse proxy
 
-Der Proxy leitet die öffentliche Adresse auf `127.0.0.1:<NEWSLETTER_PORT>` weiter und setzt `X-Forwarded-For`
-(Caddy von selbst; nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). Kommt der Proxy aus einem
-privaten Netz (Regelfall), ist nichts einzutragen. Sonst in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ die
-Adresse eintragen, von der er ankommt, meist das Gateway (wirkt ohne Neustart):
+The proxy forwards the public address to `127.0.0.1:<NEWSLETTER_PORT>` and sets `X-Forwarded-For`
+(Caddy by itself; nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). If the proxy comes from a
+private network (the usual case), nothing needs to be entered. Otherwise enter in the administration under “Server” at
+“Zusätzliche Proxys” the address it arrives from, usually the gateway (takes effect without a restart):
 
 ```sh
 docker network inspect newsletter_default --format '{{(index .IPAM.Config 0).Gateway}}'
 ```
 
-## 5. Durchklicken
+## 5. Click through
 
-Mit einer erfundenen Adresse (`test1@example.test`), solange Mailpit eingestellt ist.
+With an invented address (`test1@example.test`), as long as Mailpit is set.
 
-1. Öffentliche Adresse `/subscribe` öffnen, am Rechner und am Handy: Name und Farbe stimmen, Schloss im Browser.
-2. Anmelden mit Haken: Die Seite dankt; in Mailpit liegt „Bitte bestätigen Sie …“, der Link zeigt auf die
-   öffentliche Adresse.
-3. Bestätigen: Seite „bestätigt“, in Mailpit die Willkommens-Mail.
-4. Leser-IP prüfen, sie muss die eigene öffentliche IP sein, nicht die des Proxys:
+1. Open the public address `/subscribe`, on the computer and on the phone: name and colour are right, padlock in the
+   browser.
+2. Sign up with the checkbox: the page says thank you; Mailpit holds “Bitte bestätigen Sie …”, the link points to the
+   public address.
+3. Confirm: page “bestätigt”, the welcome mail in Mailpit.
+4. Check the reader IP, it must be your own public IP, not that of the proxy:
    ```sh
    C exec -T db sh -c 'exec mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE" -e "SELECT signup_ip FROM contacts ORDER BY id DESC LIMIT 1"'
    ```
-5. Abmelde-Link aus der Willkommens-Mail: abmelden, die Seite bestätigt es. Danach mit derselben Adresse neu
-   anmelden und bestätigen (frühestens 15 Minuten nach der letzten Mail an diese Adresse) oder eine zweite
-   Testadresse verwenden, damit es einen Empfänger gibt.
-6. Assistent anbinden (Schritt 6), dann im Chat: Entwurf anlegen → Test-Mail (in Mailpit: Kasten mit
-   Empfängerzahl und Freigabe-Code) → „an alle senden, Code …“ → Bericht. In Mailpit liegen der Newsletter
-   und die Rückmeldung „Versand abgeschlossen“.
+5. Unsubscribe link from the welcome mail: unsubscribe, the page confirms it. Then sign up again with the same address
+   and confirm (at the earliest 15 minutes after the last mail to this address) or use a second
+   test address, so that there is a recipient.
+6. Connect the assistant (step 6), then in the chat: create a draft → test mail (in Mailpit: box with
+   number of recipients and approval code) → “an alle senden, Code …” (send to all, code …) → report. Mailpit holds
+   the newsletter and the report “Versand abgeschlossen”.
 
-## 6. Assistent anbinden
+## 6. Connect the assistant
 
-Der Assistent erreicht den Newsletter öffentlich über HTTPS unter `<öffentliche Adresse>/mcp`, geschützt mit
-OAuth (gleiche Bauart wie thermoctl). Jede Person meldet sich dabei mit ihrem eigenen Benutzer an; erlaubt ist
-nur, was ihre Benutzergruppe darf (`assistent.lesen`, `assistent.versenden`; die Gruppe „Verwaltung“ hat beide).
-Versendet wird weiterhin nur mit dem Freigabe-Code aus der Test-Mail. Der Reverse-Proxy braucht keine eigene
-Regel: `/mcp`, `/oauth/…` und `/.well-known/…` gehen wie alle anderen Pfade an das Programm.
+The assistant reaches the newsletter publicly over HTTPS at `<public address>/mcp`, protected with
+OAuth (same design as thermoctl). Each person signs in with their own user; only what their user group may do is
+permitted (`assistent.lesen`, `assistent.versenden`; the group “Verwaltung” has both).
+Sending still only happens with the approval code from the test mail. The reverse proxy needs no rule
+of its own: `/mcp`, `/oauth/…` and `/.well-known/…` go to the program like all other paths.
 
-1. In der Verwaltung unter „Server“ den Assistenten-Zugang einschalten (braucht `https://`; wirkt ohne Neustart, die
-   Seite zeigt die Adresse `https://…/mcp`).
-2. Benutzer anlegen, falls noch nicht geschehen (siehe [Verwaltung und Passkeys](#verwaltung-und-passkeys)):
+1. In the administration under “Server” switch on the assistant access (needs `https://`; takes effect without a
+   restart, the page shows the address `https://…/mcp`).
+2. Create a user, if not done yet (see [Administration and passkeys](#administration-and-passkeys)):
    ```sh
-   C exec -T app /usr/local/bin/newsletter benutzer anlegen --email <adresse> --name "<name>"
+   C exec -T app /usr/local/bin/newsletter benutzer anlegen --email <address> --name "<name>"
    ```
-3. Schnellprobe vom eigenen Rechner:
+3. Quick check from your own computer:
    ```sh
-   curl -i -X POST https://<öffentliche Adresse>/mcp -H 'content-type: application/json' \
+   curl -i -X POST https://<public address>/mcp -H 'content-type: application/json' \
      -d '{"jsonrpc":"2.0","id":1,"method":"ping"}'
-   # erwartet: 401, Kopfzeile WWW-Authenticate: Bearer resource_metadata="https://…/.well-known/oauth-protected-resource/mcp"
-   curl -s https://<öffentliche Adresse>/.well-known/oauth-protected-resource/mcp     # resource, authorization_servers
-   curl -s https://<öffentliche Adresse>/.well-known/oauth-authorization-server       # issuer, authorize, token, register
+   # expected: 401, header WWW-Authenticate: Bearer resource_metadata="https://…/.well-known/oauth-protected-resource/mcp"
+   curl -s https://<public address>/.well-known/oauth-protected-resource/mcp     # resource, authorization_servers
+   curl -s https://<public address>/.well-known/oauth-authorization-server       # issuer, authorize, token, register
    ```
-4. Connector eintragen:
-   - **Claude (claude.ai, Desktop, Handy):** Einstellungen → Connectors → eigenen Connector hinzufügen, URL
-     `https://<öffentliche Adresse>/mcp`, ohne Client-ID und Secret. Beim Verbinden öffnet sich die Seite
-     „Assistent verbinden“ des Newsletters.
-   - **Claude Code:** `claude mcp add --transport http newsletter https://<öffentliche Adresse>/mcp`, danach
-     `/mcp` aufrufen und `newsletter` anmelden.
-   - **Todolino:** Connector mit derselben URL eintragen; die Anmeldung läuft genauso.
-5. OAuth-Anmeldung: Auf der Seite „Assistent verbinden“ „Mit Passkey anmelden und verbinden“ wählen und den
-   Passkey bestätigen, oder sich mit E-Mail-Adresse und Passwort (samt Code) anmelden. Danach zeigt der
-   Client die Werkzeuge (Entwurf, Test-Mail, Freigabe, Anhalten/Fortsetzen, Bericht, Liste, Import).
+4. Enter the connector:
+   - **Claude (claude.ai, desktop, phone):** Settings → Connectors → add a custom connector, URL
+     `https://<public address>/mcp`, without client ID and secret. On connecting, the newsletter's page
+     “Assistent verbinden” opens.
+   - **Claude Code:** `claude mcp add --transport http newsletter https://<public address>/mcp`, then
+     run `/mcp` and sign in to `newsletter`.
+   - **Todolino:** enter a connector with the same URL; the sign-in works the same way.
+5. OAuth sign-in: on the page “Assistent verbinden” choose “Mit Passkey anmelden und verbinden” and confirm the
+   passkey, or sign in with e-mail address and password (plus code). Afterwards the
+   client shows the tools (draft, test mail, approval, pause/resume, report, list, import).
 
-Eine Anmeldung gilt 30 Tage ab der letzten Nutzung (Zugriffs-Token 1 Stunde, wird automatisch erneuert).
-Wer gesperrt wird oder das Recht verliert, kommt mit dem nächsten Aufruf nicht mehr hinein. Einzelne
-Anmeldungen widerruft der Client über `/oauth/revoke`; ein wiederverwendetes Refresh-Token sperrt die
-Anmeldung von selbst.
+A sign-in is valid for 30 days from last use (access token 1 hour, renewed automatically).
+Whoever is locked or loses the right no longer gets in with the next call. The client revokes individual
+sign-ins via `/oauth/revoke`; a reused refresh token blocks the
+sign-in by itself.
 
-`newsletter mcp` (stdio) gibt es weiterhin, aber nur für lokale Tests; eine Anbindung per SSH ist nicht
-vorgesehen.
+`newsletter mcp` (stdio) still exists, but only for local tests; a connection via SSH is not
+intended.
 
-### Verwaltung und Passkeys
+### Administration and passkeys
 
-Verwaltung (`<öffentliche Adresse>/admin`) und Assistenten-Anmeldung gehen per Passkey oder per
-E-Mail-Adresse und Passwort (siehe README, „Anmeldung: Passwort oder Passkey“). Passkeys brauchen `https://` und einen Namen; bei einer IP-Adresse oder `http://` (außer
-`localhost`) meldet das Programm beim Start „Passkeys sind aus“, und niemand kann sich anmelden.
+Administration (`<public address>/admin`) and assistant sign-in work with a passkey or with
+e-mail address and password (see README, “Sign-in: password or passkey”). Passkeys need `https://` and a name; with an
+IP address or `http://` (except `localhost`) the program reports “Passkeys sind aus” at startup, and nobody can sign in.
 
-1. Ersten Verwalter anlegen. Das Programm gibt einen Link aus, gültig 60 Minuten und nur einmal:
+1. Create the first administrator. The program prints a link, valid for 60 minutes and only once:
    ```sh
-   C exec -T app /usr/local/bin/newsletter benutzer anlegen --email <adresse> --name "<name>"
+   C exec -T app /usr/local/bin/newsletter benutzer anlegen --email <address> --name "<name>"
    ```
-2. Den Link auf dem Gerät öffnen, mit dem die Person sich künftig anmeldet, Gerätename eintragen und
-   „Passkey einrichten“ wählen. Danach ist sie angemeldet.
-3. Unter „Konto“ gleich einen zweiten Passkey anlegen (z. B. Handy oder Sicherheitsschlüssel). Der letzte
-   Passkey lässt sich nicht entfernen.
-4. Weitere Personen legt man unter „Personen & Rechte“ an, mit Einladung per E-Mail oder mit einem Link zum
-   Weitergeben; der Link gilt 48 Stunden. Hat jemand kein Gerät mehr mit Passkey, schickt ein Verwalter auf der
-   Seite der Person mit „Zugang zurücksetzen“ einen neuen Link (48 Stunden),
-   oder die Person fordert ihn auf der Anmeldeseite unter „Kein Passkey zur Hand?“ selbst an (60 Minuten).
-5. Sperrt man sich ganz aus (kein Verwalter hat mehr einen Passkey), legt Schritt 1 mit derselben Adresse
-   einen neuen Link an.
+2. Open the link on the device the person will sign in with from now on, enter a device name and
+   choose “Passkey einrichten”. Afterwards they are signed in.
+3. Under “Konto” create a second passkey right away (e.g. phone or security key). The last
+   passkey cannot be removed.
+4. Further people are created under “Personen & Rechte”, with an invitation by e-mail or with a link to
+   pass on; the link is valid for 48 hours. If someone has no device with a passkey any more, an administrator sends
+   a new link (48 hours) on the person's page with “Zugang zurücksetzen”,
+   or the person requests it themselves on the sign-in page under “Kein Passkey zur Hand?” (60 minutes).
+5. If you lock yourself out completely (no administrator has a passkey any more), step 1 with the same address
+   creates a new link.
 
-## 7. Auf den echten Postausgang umstellen
+## 7. Switch to the real outgoing mail server
 
-1. Probedaten verwerfen, solange noch keine echten Kontakte da sind. **Löscht die ganze Datenbank:**
+1. Discard the trial data while there are no real contacts yet. **Deletes the whole database:**
    `C down -v`
-2. Nur Programm und Datenbank starten (ohne Mailpit): `C up -d app db`.
-3. In der Verwaltung unter „Mailserver“ den echten Postausgang anlegen (Server, Port, Verschlüsselung STARTTLS
-   oder TLS mit Port 465, Benutzer, Passwort, Absendername und -adresse, Grenzen), als Standard markieren und
-   „Test-Mail an mich“ schicken. Danach den Mailserver „mailpit“ löschen.
-4. Mit der eigenen Adresse anmelden, bestätigen, abmelden. Prüfen: Mail kommt an, nicht im Spam, in den
-   Kopfzeilen SPF und DKIM „pass“.
-5. Eine Test-Mail über den Assistenten an die Prüfadresse. Erst danach importieren.
+2. Start only program and database (without Mailpit): `C up -d app db`.
+3. In the administration under “Mailserver” create the real outgoing mail server (server, port, encryption STARTTLS
+   or TLS with port 465, user, password, sender name and address, limits), mark it as default and
+   send “Test-Mail an mich”. Then delete the mail server “mailpit”.
+4. Sign up with your own address, confirm, unsubscribe. Check: the mail arrives, not in spam, SPF and DKIM “pass” in
+   the headers.
+5. One test mail via the assistant to the test address. Only then import.
 
-## 8. Kontakte aus Mailchimp importieren
+## 8. Import contacts from Mailchimp
 
-Der Import verschickt keine Mails. Erst der Probelauf (speichert nichts), Zahlen vergleichen, dann ausführen.
-Vorher eine Sicherung ziehen (Schritt 9, bei Swarm [Sicherung](#sicherung)). Der laufende Stand muss den
-ZIP-Import enthalten: Abbild `sha-<kurz>` ab dem Merge dieser Funktion (Schritt 10, bei Swarm
+The import sends no mails. First the trial run (saves nothing), compare numbers, then execute.
+Take a backup first (step 9, with Swarm [Backup](#backup)). The running state must contain the
+ZIP import: image `sha-<short>` from the merge of this function onwards (step 10, with Swarm
 [Update](#update)).
 
 ### Export in Mailchimp
 
-1. **Zahlen notieren:** unter *Audience → All contacts* nach dem E-Mail-Status filtern und aufschreiben, wie
-   viele *Subscribed*, *Unsubscribed* und *Cleaned* es sind. Damit wird der Probelauf verglichen.
-2. *Audience* öffnen (bei mehreren Audiences oben die richtige wählen) → **Export audience** → im Fenster
-   „Export all contacts?“ **Export CSV**.
-3. Mailchimp meldet per Mail, wenn der Export fertig ist. Herunterladen unter *Audience → More options →
-   Export history* → **Download** (30 Tage lang abrufbar).
+1. **Note the numbers:** under *Audience → All contacts* filter by e-mail status and write down how
+   many *Subscribed*, *Unsubscribed* and *Cleaned* there are. The trial run is compared with these.
+2. Open *Audience* (with several audiences choose the right one at the top) → **Export audience** → in the window
+   “Export all contacts?” **Export CSV**.
+3. Mailchimp notifies by mail when the export is ready. Download under *Audience → More options →
+   Export history* → **Download** (available for 30 days).
 
-Heraus kommt ein ZIP mit je einer CSV-Datei pro Status (`subscribed_…`, `unsubscribed_…`, `cleaned_…`,
-gegebenenfalls `nonsubscribed_…`). **Nicht entpacken, nicht in Excel öffnen** (Excel ändert Trennzeichen und
-Zeichensatz). Das ZIP nie ins Repo legen. Archivierte Kontakte exportiert Mailchimp getrennt; sie werden nicht
-gebraucht. Quelle: [Mailchimp-Hilfe „View or export contacts“](https://mailchimp.com/help/view-export-contacts/).
+The result is a ZIP with one CSV file per status (`subscribed_…`, `unsubscribed_…`, `cleaned_…`,
+possibly `nonsubscribed_…`). **Do not unpack it, do not open it in Excel** (Excel changes separators and
+character set). Never put the ZIP in the repo. Mailchimp exports archived contacts separately; they are not
+needed. Source: [Mailchimp help “View or export contacts”](https://mailchimp.com/help/view-export-contacts/).
 
-### Weg A: in der Verwaltung hochladen (empfohlen, auch bei Swarm)
+### Way A: upload in the administration (recommended, also with Swarm)
 
-Es kommt keine Datei auf den Server.
+No file goes onto the server.
 
-*Verwaltung → Import* → bei **ZIP-Datei aus Mailchimp** das ZIP wählen → Zeitzone `Europe/Berlin` →
-**Probelauf** → Zahlen vergleichen → **Import ausführen**.
+*Verwaltung → Import* → at **ZIP-Datei aus Mailchimp** choose the ZIP → time zone `Europe/Berlin` →
+**Probelauf** → compare numbers → **Import ausführen**.
 
-### Weg B: auf dem Server (nur Docker Compose)
+### Way B: on the server (Docker Compose only)
 
-Datei vom eigenen Rechner nach `/srv/newsletter-import/mailchimp.zip` kopieren. Der Ordner liegt bewusst neben
-`/srv/newsletter`: dort ist der Branch `deploy` ausgecheckt und bleibt unverändert.
+Copy the file from your own computer to `/srv/newsletter-import/mailchimp.zip`. The folder deliberately lies next to
+`/srv/newsletter`: the branch `deploy` is checked out there and stays unchanged.
 
 ```sh
 ssh <server> 'mkdir -p /srv/newsletter-import && chmod 755 /srv/newsletter-import'
 scp ~/Downloads/<export>.zip <server>:/srv/newsletter-import/mailchimp.zip
-ssh <server> 'chmod 644 /srv/newsletter-import/mailchimp.zip'   # der Nutzer im Container muss lesen können
+ssh <server> 'chmod 644 /srv/newsletter-import/mailchimp.zip'   # the user in the container must be able to read it
 ```
 
-Dann auf dem Server, in `/srv/newsletter` und mit `C` aus Schritt 2:
+Then on the server, in `/srv/newsletter` and with `C` from step 2:
 
 ```sh
 C run --rm --no-deps -v /srv/newsletter-import:/import:ro app import mailchimp \
-  --zip /import/mailchimp.zip --zeitzone Europe/Berlin     # Probelauf; speichern: --ausfuehren anhängen
+  --zip /import/mailchimp.zip --zeitzone Europe/Berlin     # trial run; to save: append --ausfuehren
 ```
 
-### Probelauf: diese Zahlen werden erwartet
+### Trial run: these numbers are expected
 
-Die Verwaltung zeigt nach dem Probelauf alles ohne Aufklappen; das Unterkommando (Weg B) nennt dieselben Zahlen
-in den Zeilen seines Berichts.
+After the trial run the administration shows everything without expanding; the subcommand (way B) names the same
+numbers in the lines of its report.
 
-| In der Verwaltung | Im Bericht des Unterkommandos | Erwartet |
+| In the administration | In the report of the subcommand | Expected |
 |---|---|---|
-| „Probelauf: Es wurde nichts gespeichert.“ | „Trockenlauf – nichts gespeichert“ | |
-| *Je Status*, Spalte **In den Dateien**: Angemeldet / Abgemeldet / Bereinigt | Gelesene Zeilen | die in Mailchimp notierten Zahlen *Subscribed* / *Unsubscribed* / *Cleaned* |
-| *Je Status*, Spalte **Neu** | Neu angelegt, darunter je Status | wie „In den Dateien“, abzüglich Doppelte, Übersprungene und Adressen, die schon in der Datenbank stehen (eigene Testadresse aus Schritt 7). Abgemeldete und Bereinigte stehen in ihren Zeilen, nicht bei den Angemeldeten |
-| *Je Status*, Spalte **Geändert** | Geändert | 0, höchstens die eigenen Testadressen |
-| Nicht übernommen | Nicht übernommen (Dateien im ZIP) | nur `nonsubscribed_…` (nie angemeldet) und SMS-Daten; fehlt der Abschnitt, ist auch gut |
-| Übersprungene Zeilen | Übersprungene Zeilen | keine; sonst jede Zeile ansehen |
-| Angemeldet ohne Bestätigungszeit | Angemeldet ohne Bestätigungszeit | Anmeldungen ohne Bestätigungszeit als Nachweis; bei vielen vor dem Ausführen klären |
+| “Probelauf: Es wurde nichts gespeichert.” | “Trockenlauf – nichts gespeichert” | |
+| *Je Status*, column **In den Dateien**: Angemeldet / Abgemeldet / Bereinigt | Gelesene Zeilen | the numbers *Subscribed* / *Unsubscribed* / *Cleaned* noted in Mailchimp |
+| *Je Status*, column **Neu** | Neu angelegt, below it per status | like “In den Dateien”, minus duplicates, skipped ones and addresses already in the database (your own test address from step 7). Unsubscribed and cleaned ones are in their own rows, not with the subscribed |
+| *Je Status*, column **Geändert** | Geändert | 0, at most your own test addresses |
+| Nicht übernommen | Nicht übernommen (files in the ZIP) | only `nonsubscribed_…` (never subscribed) and SMS data; if the section is missing, that is fine too |
+| Übersprungene Zeilen | Übersprungene Zeilen | none; otherwise look at every row |
+| Angemeldet ohne Bestätigungszeit | Angemeldet ohne Bestätigungszeit | signups without a confirmation time as proof; if there are many, clarify before executing |
 
-Passt eine Zahl nicht, nicht ausführen. Bricht der Probelauf mit einer Meldung ab (fehlende Spalte,
-unbekannte Datei im ZIP), ist nichts gespeichert; die Meldung nennt die Datei.
+If a number does not fit, do not execute. If the trial run aborts with a message (missing column,
+unknown file in the ZIP), nothing is saved; the message names the file.
 
-Nach dem echten Lauf noch einen Probelauf: Neu 0 und Geändert 0 (Weg B: denselben Befehl ohne `--ausfuehren`).
-Danach das ZIP auf dem eigenen Rechner löschen, bei Weg B auch auf dem Server
+After the real run, another trial run: Neu 0 and Geändert 0 (way B: the same command without `--ausfuehren`).
+Then delete the ZIP on your own computer, with way B also on the server
 (`rm /srv/newsletter-import/mailchimp.zip`).
 
-**Zeitzone:** Die Zeitangaben im Export tragen keine Zeitzone, und Mailchimp dokumentiert sie nicht; nach
-Berichten Dritter ist es die im Mailchimp-Konto eingestellte. Steht dort etwas anderes als Berlin, diese
-angeben. Eine falsche Wahl verschiebt nur die gespeicherten Nachweiszeiten um die Stundendifferenz.
+**Time zone:** the times in the export carry no time zone, and Mailchimp does not document it; according to
+third-party reports it is the one set in the Mailchimp account. If something other than Berlin is set there, specify
+it. A wrong choice only shifts the stored proof times by the hour difference.
 
-### Checkliste Mo 7.12.
+### Checklist Mon 7 Dec
 
-- [ ] Server läuft mit einem Abbild, das den ZIP-Import enthält
-- [ ] In Mailchimp Subscribed / Unsubscribed / Cleaned notiert
-- [ ] Audience exportiert, ZIP heruntergeladen, nicht entpackt
-- [ ] Sicherung gezogen
-- [ ] Probelauf: Zahlen stimmen mit der Notiz überein, 0 übersprungene Zeilen
-- [ ] Import ausgeführt, zweiter Probelauf zeigt 0 neu und 0 geändert
-- [ ] ZIP auf dem Rechner (bei Weg B auch auf dem Server) gelöscht
-- [ ] In Mailchimp bis zum Versand nichts mehr ändern, sonst neu exportieren und noch einmal importieren
+- [ ] Server runs with an image that contains the ZIP import
+- [ ] Subscribed / Unsubscribed / Cleaned noted in Mailchimp
+- [ ] Audience exported, ZIP downloaded, not unpacked
+- [ ] Backup taken
+- [ ] Trial run: numbers match the note, 0 skipped rows
+- [ ] Import executed, second trial run shows 0 new and 0 changed
+- [ ] ZIP deleted on the computer (with way B also on the server)
+- [ ] Change nothing in Mailchimp until the send, otherwise export again and import once more
 
-## 9. Sicherung
-
-```sh
-deploy/compose/backup.sh          # nach backups/newsletter-<Zeit>/ (Dump, Zeilenzahlen, Prüfsummen), die letzten 14
-```
-
-`deploy/compose/update.sh` sichert vor jedem Update selbst. Für die Zeit dazwischen läuft nichts von selbst: ab dem
-echten Import täglich einplanen (z. B. per cron). Die Sicherung enthält personenbezogene Daten: verschlüsselt und
-außerhalb des Servers aufbewahren. Der Schlüssel `NEWSLETTER_ENCRYPTION_KEY` steht nicht darin.
-
-## 10. Späteres Update
-
-Erst sichern (Schritt 9), dann:
+## 9. Backup
 
 ```sh
-deploy/compose/update.sh --dry-run                # was sich ändern würde, mit Vorabprüfung
-deploy/compose/update.sh                          # holt die Betriebsdateien, prüft, fragt einmal, sichert, rollt aus
+deploy/compose/backup.sh          # to backups/newsletter-<time>/ (dump, row counts, checksums), the last 14
 ```
 
-**Vorabprüfung:** Braucht eine Version vor der Umstellung einen bestimmten Bestand, prüft `update.sh` das selbst mit dem
-neuen Abbild, bevor es etwas umschaltet. Von Hand ist nichts auszuführen. Besteht die Prüfung nicht, bleibt das laufende
-System unverändert, die bisherige Version läuft weiter, und die Meldung nennt den Grund und den nächsten Schritt. `--dry-run` prüft ebenso
-(er lädt dafür das neue Abbild) und ändert nichts.
+`deploy/compose/update.sh` backs up by itself before every update. Nothing runs by itself for the time in between: from
+the real import on, schedule it daily (e.g. via cron). The backup contains personal data: keep it encrypted and
+outside the server. The key `NEWSLETTER_ENCRYPTION_KEY` is not in it.
 
-Zu den Betriebsdateien und zum Git-Ordner: [Betriebsdateien und Git-Ordner](#betriebsdateien-und-git-ordner).
+## 10. Later update
 
-**Welche Stände sich aktualisieren lassen:** Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0 (dort läuft
-die Übernahme alter `.env`-Werte: `SMTP_*`, Absender, Grenzen, Adressen, Texte, Farbe, Website-Schlüssel). Ab v0.12.0
-stehen diese Werte in der Datenbank und werden in der Verwaltung gepflegt; Zeilen dazu in der `.env` liest das Programm
-nicht mehr. Sie schaden nicht; aufräumen mit `deploy/compose/settings.sh` (Menüpunkt „Alte Zeilen aufräumen“) oder `--cleanup`,
-`update.sh` bietet das einmal an. `deploy/compose/update.sh` legt
-einen fehlenden Schlüssel für die Geheimnisse in der Datenbank selbst in `.env` an; von Hand (nur nötig, wenn er fehlt):
+First back up (step 9), then:
+
+```sh
+deploy/compose/update.sh --dry-run                # what would change, with preflight check
+deploy/compose/update.sh                          # fetches the operating files, checks, asks once, backs up, rolls out
+```
+
+**Preflight check:** if a version needs the existing data in a certain state before the switch, `update.sh` checks this
+itself with the new image before it switches anything. Nothing has to be run by hand. If the check does not pass, the
+running system stays unchanged, the previous version keeps running, and the message names the reason and the next
+step. `--dry-run` checks in the same way (it loads the new image for that) and changes nothing.
+
+On the operating files and the git folder: [Operating files and git folder](#operating-files-and-git-folder).
+
+**Which states can be updated:** update only from v0.12.0; older installations first to v0.16.0 (the takeover of old
+`.env` values runs there: `SMTP_*`, sender, limits, addresses, texts, colour, website key). From v0.12.0 these values
+are in the database and are maintained in the administration; the program no longer reads lines for them in the `.env`.
+They do no harm; tidy up with `deploy/compose/settings.sh` (menu item “Alte Zeilen aufräumen”) or `--cleanup`,
+`update.sh` offers this once. `deploy/compose/update.sh` creates a missing key for the secrets in the database in `.env`
+itself; by hand (only needed if it is missing):
 
 ```sh
 echo "NEWSLETTER_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
 ```
 
-Der Schlüssel gehört zur Sicherung und wird nie geändert.
+The key is part of the backup and is never changed.
 
-## Schlüssel wechseln
+## Changing the key
 
-Mit `NEWSLETTER_ENCRYPTION_KEY` liegen die Mailserver-Passwörter, Claude-, Website- und DKIM-Schlüssel, die
-Turnstile Secret Keys sowie die Geheimnisse der zweiten Anmeldestufe (Authenticator-App) verschlüsselt in der Datenbank. Gewechselt wird, indem das Programm einmal beide Schlüssel bekommt: Beim Start
-verschlüsselt es alles mit dem neuen neu und meldet die Zahl im Log. Vorher die Datenbank sichern.
+With `NEWSLETTER_ENCRYPTION_KEY` the mail server passwords, Claude, website and DKIM keys, the
+Turnstile Secret Keys and the secrets of the second sign-in step (authenticator app) are stored encrypted in the database. Changing works by giving the program both keys once: at startup
+it re-encrypts everything with the new one and reports the number in the log. Back up the database first.
 
 ```sh
 deploy/swarm/settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY    # Compose: deploy/compose/settings.sh
 deploy/swarm/update.sh --redeploy                              # Compose: deploy/compose/update.sh
 ```
 
-Der bisherige Schlüssel bleibt bis zum Ausrollen eingetragen; die App verschlüsselt beim Start alles neu und meldet die
-Zahl im Log, danach leert `update.sh` den Eintrag. Den neuen Schlüssel aus `schluessel-sichern.txt` wegsichern. Ist ein
-Geheimnis weder mit dem alten noch mit dem neuen Schlüssel lesbar, bricht der Start ab und ändert nichts.
+The previous key stays entered until rollout; the app re-encrypts everything at startup and reports the
+number in the log, after which `update.sh` empties the entry. Save the new key from `schluessel-sichern.txt`. If a
+secret can be read neither with the old nor with the new key, startup aborts and changes nothing.
 
 
-## Rückweg
+## Rollback
 
-### Rückweg bei mehreren Kunden
+### Rollback with several customers
 
-Ein Abbild von vor Mandanten Stufe 2 trennt keine Kunden: ein Newsletter ginge dort an die Empfänger aller Kunden.
-`update.sh --rollback` (Compose und Swarm) prüft das und bricht auf ein solches Abbild mit Begründung ab, sobald die
-Datenbank mehr als einen Kunden hat, oder wenn sich die Zahl nicht feststellen lässt. Geändert ist dann nichts.
+An image from before tenants stage 2 does not separate customers: there a campaign would go to the recipients of all
+customers. `update.sh --rollback` (Compose and Swarm) checks this and aborts, with a reason, a rollback to such an
+image as soon as the database has more than one customer, or if the number cannot be determined. Nothing has been
+changed then.
 
-- Die Prüfung sieht am Programm im Zielabbild nach, ob es Kunden trennt; Rückwege zwischen Abbildern mit
-  Kundentrennung laufen wie bisher.
-- Die Kundenzahl kommt aus `newsletter migrate` mit dem laufenden Abbild (im Swarm der Job `<STACK>_migrate`). Dabei
-  wird die Datenbank auf dessen Schema gebracht, was im Normalfall schon so ist.
-- Stattdessen: mit `update.sh --tag` auf ein korrigiertes Abbild gehen oder mit `--rollback --tag` auf ein früheres,
-  das Kunden schon trennt. Als Letztes die Sicherung von vor dem zweiten Kunden zurückspielen (alles seither ist weg).
-- Die Sperre wirkt nur über `update.sh`. Den Tag deshalb nicht von Hand in `.env` zurücksetzen.
+- The check looks at the program in the target image to see whether it separates customers; rollbacks between images
+  with customer separation run as before.
+- The number of customers comes from `newsletter migrate` with the running image (in the Swarm the job
+  `<STACK>_migrate`). This brings the database to its schema, which is normally already the case.
+- Instead: go with `update.sh --tag` to a corrected image, or with `--rollback --tag` to an earlier one that already
+  separates customers. As a last resort restore the backup from before the second customer (everything since then is
+  gone).
+- The block only works through `update.sh`. So do not set the tag back by hand in `.env`.
 
-Benutzer, die ein altes Abbild nach einem Rückweg anlegt, bekommen beim erneuten Update die Mitgliedschaft beim
-ersten (dann einzigen) Kunden.
+Users that an old image creates after a rollback get membership of the first (then only) customer on the next
+update.
 
-**Erste Einrichtung geht schief:** `C stop` (Daten bleiben erhalten) und im Proxy den Eintrag entfernen. Das
-bisherige Verfahren läuft unverändert weiter.
+**First setup goes wrong:** `C stop` (data is kept) and remove the entry in the proxy. The
+previous procedure keeps running unchanged.
 
-**Assistenten-Zugang abschalten:** in der Verwaltung unter „Server“ ausschalten. `/mcp`, `/oauth/…` und die Metadaten antworten danach mit 404, bestehende Anmeldungen gelten
-nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht (Datenbankänderungen siehe unten).
+**Switching off the assistant access:** switch it off in the administration under “Server”. `/mcp`, `/oauth/…` and the metadata then respond with 404, existing sign-ins are no
+longer valid. The OAuth tables remain and do not disturb older images (for database changes see below).
 
-**Laufender Versand mit Fehler:** im Chat „anhalten“, oder
-`C exec -T app /usr/local/bin/newsletter campaign pause <Nummer>`. Schon verschickte Mails bleiben verschickt.
+**Running send with an error:** “anhalten” (pause) in the chat, or
+`C exec -T app /usr/local/bin/newsletter campaign pause <number>`. Mails already sent stay sent.
 
-**Update geht schief, zurück auf das vorige Abbild (Compose, Daten bleiben):** `deploy/compose/update.sh --rollback`.
-Das Skript setzt den alten Tag und `NEWSLETTER_MIGRATE_ON_START=aus` in `.env` (sonst startet das ältere Abbild nicht
-gegen die neuere Datenbank), das nächste Update schaltet die Migrationen wieder ein. Bei mehreren Kunden siehe
-[Rückweg bei mehreren Kunden](#rückweg-bei-mehreren-kunden). Was dabei sonst gilt, steht unter
-[Rückweg auf einen älteren Stand](#rückweg-auf-einen-älteren-stand).
+**Update goes wrong, back to the previous image (Compose, data stays):** `deploy/compose/update.sh --rollback`.
+The script sets the old tag and `NEWSLETTER_MIGRATE_ON_START=aus` in `.env` (otherwise the older image does not start
+against the newer database), the next update switches the migrations back on. With several customers see
+[Rollback with several customers](#rollback-with-several-customers). What else applies is under
+[Rollback to an older state](#rollback-to-an-older-state).
 
-**Daten kaputt:** Sicherung zurückspielen (entsteht vor jedem Update, Schritt 9):
+**Data broken:** restore the backup (created before every update, step 9):
 
 ```sh
-deploy/compose/restore.sh backups/newsletter-<Zeit>   # fragt nach, hält die App an, ersetzt die Datenbank
-# NEWSLETTER_IMAGE_TAG in .env auf den vorherigen Tag setzen, dann:
+deploy/compose/restore.sh backups/newsletter-<time>   # asks first, stops the app, replaces the database
+# set NEWSLETTER_IMAGE_TAG in .env to the previous tag, then:
 C up -d app
 ```
 
-Anmeldungen und Abmeldungen seit der Sicherung gehen dabei verloren; Abmeldungen aus diesem Zeitraum
-vor dem nächsten Versand von Hand nachtragen.
+Signups and unsubscribes since the backup are lost in the process; enter unsubscribes from this period by hand
+before the next send.
 
 ## Swarm
 
-Regelweg wie bei Todolino und Timetrack (Regelwerk für Server-Projekte). Das Programm ist zustandslos: Daten nur in
-der externen MariaDB, Geheimnisse als Swarm-Secrets, Migrationen als Einmal-Job vor dem Ausrollen. Werte und
-Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
+Standard way as with Todolino and Timetrack (rule set for server projects). The program is stateless: data only in
+the external MariaDB, secrets as Swarm secrets, migrations as a one-off job before rollout. Values and
+secrets at a glance: [BETRIEB.md](BETRIEB.md).
 
-### Vorher
+### Beforehand
 
-- Swarm-Manager mit Zugriff auf `ghcr.io` (`docker login ghcr.io`, solange das Paket privat ist).
-- **Kein vorhandenes Docker-Netz nötig.** Wie Todolino (Port 38080): Der Stack bringt sein eigenes Netz `intern` mit
-  und veröffentlicht die App über das Routing Mesh auf dem Host-Port `NEWSLETTER_SWARM_PORT` (Standard `38090`,
-  `setup.sh --port`). Der TLS-Proxy des Servers (TLS 1.3) leitet die öffentliche Adresse auf
-  `http://127.0.0.1:38090` und setzt `X-Forwarded-For` (nginx: `proxy_set_header X-Forwarded-For $remote_addr;`).
-- **Leser-IP:** Über das Routing Mesh kommt der Proxy aus dem Netz `ingress` beim Programm an (meist `10.0.0.0/24`,
-  `docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}'`). Als privates Netz gilt es automatisch;
-  nur ein öffentliches Netz trägt man in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ ein.
-- **Port von außen sperren:** Swarm veröffentlicht auf allen Schnittstellen, und Docker umgeht `ufw`. Sonst kann
-  jemand den Port direkt aufrufen und eine fremde Leser-IP vortäuschen. Regel in der Kette `DOCKER-USER`, z. B.
-  `sudo deploy/swarm/firewall.sh block` (IPv4 und IPv6, mit systemd auch nach einem Neustart; `check`, `remove`;
-  `setup.sh` fragt danach, ohne Terminal `--firewall`). Mit mehreren Nodes auf jedem ausführen.
-- Externe MariaDB. Datenbank und Benutzer legt `setup.sh` auf Wunsch selbst an (Verwalter-Zugang einmal eingeben, er
-  wird nicht gespeichert). Von Hand:
-  `CREATE DATABASE newsletter; CREATE USER 'newsletter'@'%' IDENTIFIED BY '<passwort>'; GRANT ALL ON newsletter.* TO 'newsletter'@'%';`
-- Die Punkte aus „Vorher klären“ oben (Adresse, Postausgang, Absender, Prüfadressen).
+- Swarm manager with access to `ghcr.io` (`docker login ghcr.io` as long as the package is private).
+- **No existing Docker network needed.** Like Todolino (port 38080): the stack brings its own network `intern`
+  and publishes the app via the routing mesh on the host port `NEWSLETTER_SWARM_PORT` (default `38090`,
+  `setup.sh --port`). The server's TLS proxy (TLS 1.3) forwards the public address to
+  `http://127.0.0.1:38090` and sets `X-Forwarded-For` (nginx: `proxy_set_header X-Forwarded-For $remote_addr;`).
+- **Reader IP:** via the routing mesh the proxy arrives at the program from the network `ingress` (usually
+  `10.0.0.0/24`, `docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}'`). As a private network
+  it counts automatically; only a public network is entered in the administration under “Server” at
+  “Zusätzliche Proxys”.
+- **Block the port from outside:** Swarm publishes on all interfaces, and Docker bypasses `ufw`. Otherwise
+  someone can call the port directly and fake someone else's reader IP. Rule in the chain `DOCKER-USER`, e.g.
+  `sudo deploy/swarm/firewall.sh block` (IPv4 and IPv6, with systemd also after a restart; `check`, `remove`;
+  `setup.sh` asks about it, without a terminal `--firewall`). With several nodes, run it on each.
+- External MariaDB. `setup.sh` creates database and user itself on request (enter the administrator access once, it
+  is not stored). By hand:
+  `CREATE DATABASE newsletter; CREATE USER 'newsletter'@'%' IDENTIFIED BY '<password>'; GRANT ALL ON newsletter.* TO 'newsletter'@'%';`
+- The points from “Clarify beforehand” above (address, outgoing mail server, sender, test addresses).
 
-### Erstinstallation
+### First installation
 
 ```sh
 git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter
 cd /srv/newsletter
-deploy/swarm/setup.sh --dry-run   # zeigt, welche Angaben, Secrets und Dienste eingerichtet würden
-deploy/swarm/setup.sh             # legt .env (0600) und die Secrets an, dann update.sh
+deploy/swarm/setup.sh --dry-run   # shows which details, secrets and services would be set up
+deploy/swarm/setup.sh             # creates .env (0600) and the secrets, then update.sh
 ```
 
-`setup.sh` fragt drei Dinge: öffentliche Adresse, Datenbank (Host, Port, Name, Benutzer, Name des Secrets, Passwort)
-und die erste Person mit Zugang; Passwörter verdeckt. Alles andere bekommt einen Standard (Host-Port 38090, ohne
-Sicherungsbefehl), änderbar in der Übersicht, mit Optionen oder später mit `settings.sh`. Vor dem Anlegen prüft es die Anmeldung an der Datenbank
-(`select 1` in einem Wegwerf-Container `mariadb:12.3`). Scheitert sie, können Sie im Dialog die Angaben korrigieren
-oder Datenbank und Benutzer anlegen lassen. Dabei geben Sie einmal den Verwalter-Zugang ein. Das Skript erzeugt
-das Passwort für den Newsletter-Benutzer und prüft die Anmeldung damit. Mit `--yes` bricht das Skript bei einem
-Anmeldefehler ab. `--skip-checks` überspringt die Prüfung. Ein vorhandenes Datenbank-Secret bleibt
-unverändert. Daraus entstehen die
-`.env` im Projektordner (auch `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`) und die Secrets `newsletter_db_password`
-(nur das Passwort; die Verbindung ist ohne TLS), `newsletter_encryption_key` (Schlüssel für die Geheimnisse in der Datenbank, neu erzeugt oder aus
-`--encryption-key-file`; nie löschen). Schlüssel der Website-Anbindung und Turnstile Secret Keys stehen nicht in Secrets,
-sondern in der Verwaltung (Einstellungen bzw. am jeweiligen Formular). Passwörter stehen nie in der `.env`. Danach zeigt es den
-Trockenlauf von `update.sh` und rollt nach Rückfrage aus. Eine vorhandene `.env` oder vorhandene Secrets
-überschreibt es nie; bricht ein Lauf nach dem Anlegen der Secrets ab, geht es mit `--keep-secrets` weiter.
+`setup.sh` asks three things: public address, database (host, port, name, user, name of the secret, password)
+and the first person with access; passwords hidden. Everything else gets a default (host port 38090, no
+backup command), changeable in the overview, with options or later with `settings.sh`. Before creating anything it
+checks the sign-in to the database (`select 1` in a throwaway container `mariadb:12.3`). If it fails, you can correct
+the details in the dialog or have database and user created. For that you enter the administrator access once. The
+script generates the password for the newsletter user and checks the sign-in with it. With `--yes` the script aborts
+on a sign-in error. `--skip-checks` skips the check. An existing database secret stays
+unchanged. From this come the
+`.env` in the project folder (also `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`) and the secrets
+`newsletter_db_password` (only the password; the connection is without TLS), `newsletter_encryption_key` (key for the
+secrets in the database, newly generated or from `--encryption-key-file`; never delete). The key of the website
+connection and Turnstile Secret Keys are not in secrets but in the administration (settings or on the respective
+form). Passwords are never in the `.env`. Afterwards it shows the
+dry run of `update.sh` and rolls out after asking. It never overwrites an existing `.env` or existing
+secrets; if a run aborts after creating the secrets, continue with `--keep-secrets`.
 
-Lehnt Docker beim Ausrollen eine Änderung mit „update out of sequence“ ab (Swarm schreibt gerade selbst am Dienst),
-wiederholt `update.sh` den Schritt selbst. Bleibt es dabei, nennt es den nächsten Befehl (`update.sh --redeploy`).
+If Docker rejects a change during rollout with “update out of sequence” (Swarm is just writing to the service
+itself), `update.sh` repeats the step itself. If it persists, it names the next command (`update.sh --redeploy`).
 
-Ohne Rückfrage (alle Angaben als Optionen, Passwörter aus Dateien mit Modus 600; `--help` listet alle):
+Without prompts (all details as options, passwords from files with mode 600; `--help` lists all):
 
 ```sh
-deploy/swarm/setup.sh --yes --tag sha-<kurz> \
+deploy/swarm/setup.sh --yes --tag sha-<short> \
   --public-url https://newsletter.example.test --port 38090 \
   --db-host db.example.test --db-password-file /root/newsletter-db-pw \
   --admin-email verwaltung@example.test --admin-name "Verwaltung"
 ```
 
-`--tag` legt bei Bedarf den Stand fest. Ohne die Option gilt der Release-Kanal aus `.env`.
-`--admin-email` und `--admin-name` legen nach dem Ausrollen den ersten Zugang an. Im Dialog können Sie das auf später
-verschieben und erst den Proxy einrichten. Der Einrichtungslink gilt 60 Minuten. Danach richtet die erste Person in
-der Verwaltung unter „Mailserver“ den Postausgang mit Absender ein und schickt „Test-Mail an mich“.
+`--tag` fixes the state if needed. Without the option the release channel from `.env` applies.
+`--admin-email` and `--admin-name` create the first access after rollout. In the dialog you can postpone this
+and set up the proxy first. The setup link is valid for 60 minutes. Then the first person sets up the outgoing mail
+server with sender in the administration under “Mailserver” and sends “Test-Mail an mich”.
 
-Für den Probelauf ohne echten Versand in der Verwaltung zuerst einen Mailserver auf einen Mailpit anlegen (Server
-des Mailpits, Port 1025, Verschlüsselung „Keine“, ohne Benutzer) und erst nach Schritt 5 („Durchklicken“) den
-echten Postausgang als weiteren Mailserver anlegen, zum Standard machen und den Mailpit löschen (Schritt 7).
+For the trial run without real sending, first create a mail server pointing to a Mailpit in the administration (server
+of the Mailpit, port 1025, encryption “Keine”, without a user) and only after step 5 (“Click through”) create the
+real outgoing mail server as a further mail server, make it the default and delete the Mailpit (step 7).
 
-**Bestehende Installation:** Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0 (dort läuft die Übernahme
-alter `.env`-Werte und die Umstellung von `newsletter_database_url` auf `newsletter_db_password`). Ab v0.12.0 braucht
-das nächste `update.sh` keine Handarbeit. Postausgang, Absender, Adressen und Website-Anbindung stehen in der
-Datenbank; alte Zeilen dazu in der `.env` (`SMTP_*`, `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_SEND_PER_*`,
-`NEWSLETTER_REPORT_TO` und Ähnliches) liest das Programm nicht mehr. Sie schaden nicht, `settings.sh --check` nennt sie
-als Hinweis, `update.sh` bietet das Aufräumen einmal an, und von Hand räumt man so auf (mit Sicherung):
+**Existing installation:** update only from v0.12.0; older installations first to v0.16.0 (the takeover of old
+`.env` values and the switch from `newsletter_database_url` to `newsletter_db_password` runs there). From v0.12.0 the
+next `update.sh` needs no manual work. Outgoing mail server, sender, addresses and website connection are in the
+database; the program no longer reads old lines for them in the `.env` (`SMTP_*`, `NEWSLETTER_SENDER_NAME`,
+`NEWSLETTER_SEND_PER_*`, `NEWSLETTER_REPORT_TO` and similar). They do no harm, `settings.sh --check` names them
+as a hint, `update.sh` offers the tidy-up once, and by hand you tidy up like this (with a backup):
 
 ```sh
-deploy/swarm/settings.sh --cleanup                                  # oder im Menü „Alte Zeilen aufräumen“
-docker secret rm newsletter_smtp_pass                               # falls vorhanden; der Stack bindet es nicht mehr ein
-docker secret rm newsletter_database_url newsletter_database_url_ohne_tls   # falls vorhanden
+deploy/swarm/settings.sh --cleanup                                  # or in the menu “Alte Zeilen aufräumen”
+docker secret rm newsletter_smtp_pass                               # if present; the stack no longer mounts it
+docker secret rm newsletter_database_url newsletter_database_url_ohne_tls   # if present
 ```
 
-Der Tag ist immer fest: `sha-<kurz>` (jeder Stand von `main`) oder ein Release `1.2.3`. Ohne `--tag` nimmt
-`update.sh` den Build hinter `latest` und schreibt dessen `sha-<kurz>` in `.env`.
+The tag is always fixed: `sha-<short>` (every state of `main`) or a release `1.2.3`. Without `--tag`, `update.sh`
+takes the build behind `latest` and writes its `sha-<short>` into `.env`.
 
-### Smoke nach dem Ausrollen
+### Smoke after rollout
 
 ```sh
 docker service ls --filter name=newsletter_         # newsletter_app 1/1, newsletter_migrate 0/0
-docker service logs --tail 50 newsletter_app        # keine Fehler
-curl -fsS https://<öffentliche Adresse>/ready      # {"status":"ok"}
+docker service logs --tail 50 newsletter_app        # no errors
+curl -fsS https://<public address>/ready            # {"status":"ok"}
 ```
 
-Danach Schritt 5 („Durchklicken“) mit einer erfundenen Adresse. Vor dem Ausrollen prüft
-`scripts/swarm-smoke.sh` (`make smoke-swarm`) denselben Ablauf auf einem Wegwerf-Swarm: `setup.sh --dry-run`,
-Erstinstallation mit `setup.sh --yes` samt erstem Verwalter, Anmeldung bis zur Mail in Mailpit, `settings.sh --set`
-mit `update.sh --redeploy`, Update, Rückweg. Die CI fährt ihn bei jedem Push.
+Then step 5 (“Click through”) with an invented address. Before rollout,
+`scripts/swarm-smoke.sh` (`make smoke-swarm`) checks the same flow on a throwaway Swarm: `setup.sh --dry-run`,
+first installation with `setup.sh --yes` including the first administrator, signup up to the mail in Mailpit,
+`settings.sh --set` with `update.sh --redeploy`, update, rollback. CI runs it on every push.
 
-### Einstellungen ändern
+### Changing settings
 
 ```sh
 cd /srv/newsletter
-deploy/swarm/settings.sh                            # Menü (whiptail): Gruppen, Prüfen, Speichern, Anwenden
-deploy/swarm/settings.sh --set NEWSLETTER_SWARM_PORT=38091                  # ohne Menü
-deploy/swarm/settings.sh --check                    # gesamte .env prüfen
-deploy/swarm/update.sh --redeploy --dry-run         # zeigt, was ausgerollt würde
-deploy/swarm/update.sh --redeploy                   # gleicher Stand, neue Werte, rollierend
+deploy/swarm/settings.sh                            # menu (whiptail): groups, check, save, apply
+deploy/swarm/settings.sh --set NEWSLETTER_SWARM_PORT=38091                  # without the menu
+deploy/swarm/settings.sh --check                    # check the whole .env
+deploy/swarm/update.sh --redeploy --dry-run         # shows what would be rolled out
+deploy/swarm/update.sh --redeploy                   # same state, new values, rolling
 ```
 
-`settings.sh` prüft Typ und Grenzen (Tabelle `deploy/swarm/config-registry.tsv`, Erklärungen mit `--info KEY`),
-lehnt unbekannte Variablen und Geheimnisse ab, setzt Werte mit Leerzeichen in Anführungszeichen und speichert atomar
-mit Modus 0600; vorher entsteht `.env.bak.JJJJMMTT-HHMMSS`. `--set` rollt nie aus; im Menü rollt „Anwenden“ erst
-nach Bestätigung aus (`update.sh --redeploy`). Angeboten wird nur, was nach dem ersten Start wirkt; alles andere
-steht in der Verwaltung. Secrets ändern: [BETRIEB.md](BETRIEB.md#secrets-nie-in-env).
+`settings.sh` checks type and limits (table `deploy/swarm/config-registry.tsv`, explanations with `--info KEY`),
+rejects unknown variables and secrets, puts values with spaces in quotes and saves atomically
+with mode 0600; before that `.env.bak.YYYYMMDD-HHMMSS` is created. `--set` never rolls out; in the menu “Anwenden”
+rolls out only after confirmation (`update.sh --redeploy`). Only what takes effect after the first start is offered;
+everything else is in the administration. Changing secrets: [BETRIEB.md](BETRIEB.md#secrets-never-in-env).
 
-### Betriebsdateien und Git-Ordner
+### Operating files and git folder
 
-`update.sh` (Swarm und Compose, beide Kanäle) holt zuerst selbst den neuen Stand der Betriebsdateien, zeigt, was
-sich daran ändert, und startet sich mit dem neuen Skript einmal neu. Kanal `rolling` folgt dem Branch `deploy`,
-`stable` dem Skriptstand des Release (`deploy-<Version>`; mit `--tag` bleiben die Skripte, wie sie sind).
-`--dry-run` ändert nichts. Ist GitHub nicht erreichbar, bricht es mit Meldung ab; `--no-fetch` arbeitet dann mit den
-vorhandenen Dateien. `--rollback` und `--redeploy` holen nie etwas.
+`update.sh` (Swarm and Compose, both channels) first fetches the new state of the operating files itself, shows what
+changes in them, and restarts itself once with the new script. Channel `rolling` follows the branch `deploy`,
+`stable` the script state of the release (`deploy-<version>`; with `--tag` the scripts stay as they are).
+`--dry-run` changes nothing. If GitHub is unreachable, it aborts with a message; `--no-fetch` then works with the
+existing files. `--rollback` and `--redeploy` never fetch anything.
 
-Darf Git den Ordner nicht lesen (meist: er gehört einem anderen Benutzer), bricht `update.sh` ab und ändert nichts:
-als Besitzer des Ordners ausführen oder `git config --global --add safe.directory /srv/newsletter`. Ein Ordner ohne
-`.git` holt nichts und sagt das.
+If git may not read the folder (usually: it belongs to another user), `update.sh` aborts and changes nothing:
+run it as the owner of the folder or `git config --global --add safe.directory /srv/newsletter`. A folder without
+`.git` fetches nothing and says so.
 
-**Lokale Änderungen** an Betriebsdateien:
+**Local changes** to operating files:
 
-| Fall | Ergebnis |
+| Case | Result |
 | --- | --- |
-| Inhalt wie im neuen Stand | wird übernommen |
-| anderswo geändert als der neue Stand | bleibt, wird bei jedem Lauf genannt |
-| Widerspruch (dieselben Zeilen, hier gelöscht, nur vorgemerkt) | Abbruch vor jeder Änderung, Dateien werden genannt |
-| eigene Commits auf `deploy` | Abbruch: erst als Pull Request zurückgeben |
+| Content as in the new state | is taken over |
+| changed elsewhere than the new state | stays, is named on every run |
+| Conflict (same lines, deleted here, only staged) | abort before any change, files are named |
+| own commits on `deploy` | abort: first hand them back as a pull request |
 
-Nach einem Widerspruch: Änderung wegsichern, `git checkout -- DATEI`, `update.sh` erneut. `.env`, Override-Dateien,
-`backups/` und die Daten fasst das Holen nie an.
+After a conflict: save the change elsewhere, `git checkout -- DATEI`, run `update.sh` again. Fetching never touches
+`.env`, override files, `backups/` and the data.
 
-**Git-Ordner:** Er wird dabei von selbst klein gehalten (nur `deploy`, ohne Geschichte, unter 1 MB); die Größe vorher
-und nachher steht in der Ausgabe. Alte volle Klone werden beim ersten Lauf verkleinert. Nicht verkleinert wird, wenn
-dort eigene Commits, ein Stash, ein weiterer Worktree oder ein weiteres Remote liegen; die Ausgabe nennt, was
-gefunden wurde. In einem Ordner mit Quellcode oder ohne `.env` passiert das nie.
+**Git folder:** it is kept small by itself in the process (only `deploy`, without history, under 1 MB); the size
+before and after is in the output. Old full clones are shrunk on the first run. It is not shrunk if
+there are own commits, a stash, a further worktree or a further remote there; the output names what
+was found. In a folder with source code or without `.env` this never happens.
 
-**Einmalig bei einer Installation von vorher:** Deren `update.sh` holt im Kanal `rolling` noch nichts selbst. Einmal
-`scripts/pull-deploy.sh` ausführen (gibt es das Skript dort nicht: `git pull --ff-only`), danach wie gewohnt
-`update.sh`. Im Kanal `stable` kommt der neue Ablauf mit dem nächsten Release.
+**Once for an installation from before:** its `update.sh` does not yet fetch anything itself in the channel `rolling`.
+Run `scripts/pull-deploy.sh` once (if the script does not exist there: `git pull --ff-only`), then `update.sh` as
+usual. In the channel `stable` the new procedure arrives with the next release.
 
-`backups/` wächst getrennt davon: Es bleiben die letzten 14 eingebauten Sicherungen. Weniger:
-`deploy/swarm/settings.sh --set NEWSLETTER_BACKUP_KEEP=7` (wirkt bei der nächsten Sicherung).
-Vor dem ersten Start muss nichts eingetragen werden; ein vorhandener Eintrag in `.env` gilt weiter.
+`backups/` grows separately: the last 14 built-in backups are kept. Fewer:
+`deploy/swarm/settings.sh --set NEWSLETTER_BACKUP_KEEP=7` (takes effect with the next backup).
+Nothing has to be entered before the first start; an existing entry in `.env` stays valid.
 
 ### Update
 
-**git pull ist nicht nötig, update.sh holt alles selbst.**
+**git pull is not needed, update.sh fetches everything itself.**
 
 ```sh
 cd /srv/newsletter
-deploy/swarm/update.sh --dry-run                    # Änderungsliste, Vorabprüfung, Schritte
-deploy/swarm/update.sh                              # Betriebsdateien holen -> Vorabprüfung -> Backup -> Migration -> rollierend (start-first) -> /ready
+deploy/swarm/update.sh --dry-run                    # list of changes, preflight check, steps
+deploy/swarm/update.sh                              # fetch operating files -> preflight check -> backup -> migration -> rolling (start-first) -> /ready
 ```
 
-Die Vorabprüfung läuft wie bei Compose ([Schritt 10](#10-späteres-update)) von selbst, hier als kurzer Einmal-Dienst
-`<STACK>_preflight` mit dem neuen Abbild.
+The preflight check runs by itself as with Compose ([step 10](#10-later-update)), here as a short one-off service
+`<STACK>_preflight` with the new image.
 
-Scheitert der Healthcheck des neuen Stands, rollt Swarm von selbst zurück (`failure_action: rollback`) und
-`update.sh` bricht mit Fehler ab.
+If the health check of the new state fails, Swarm rolls back by itself (`failure_action: rollback`) and
+`update.sh` aborts with an error.
 
-`NEWSLETTER_IMAGE_TAG` in `.env` wechselt erst, wenn der neue Stand ausgerollt ist. Nach einem Abbruch (Abbild,
-Migration, Ausrollen) steht dort weiter der alte: Ursache beheben und denselben Befehl erneut ausführen. Unter Compose
-gilt das ebenso; startet dort der neue Container und wird nicht bereit, steht er als aktueller Stand in `.env`, und
-`update.sh --rollback` führt zurück.
+`NEWSLETTER_IMAGE_TAG` in `.env` only changes once the new state has been rolled out. After an abort (image,
+migration, rollout) the old one is still there: fix the cause and run the same command again. Under Compose
+the same applies; if the new container starts there and does not become ready, it is in `.env` as the current state,
+and `update.sh --rollback` leads back.
 
-### Rückweg
+### Rollback
 
-- **Update zurücknehmen:** `deploy/swarm/update.sh --rollback` setzt auf `NEWSLETTER_IMAGE_TAG_PREVIOUS` zurück,
-  ohne Migration. Das geht, weil Migrationen expand/contract sind und `/ready` neuere Migrationen duldet.
-- **Auf einen bestimmten Stand:** `deploy/swarm/update.sh --rollback --tag sha-<kurz>` (frühestens v0.12.0). Bei mehr als
-  einem Kunden bricht ein Rückweg vor die Kundentrennung ab
-  ([Rückweg bei mehreren Kunden](#rückweg-bei-mehreren-kunden)).
-- **Daten kaputt:** `scripts/restore-db.sh backups/newsletter-<Zeit>` (siehe [Sicherung](#sicherung)), danach bei
-  Bedarf `update.sh --rollback --tag <Stand der Sicherung>`.
-- **Auf einen älteren Stand mit migrierter Datenbank:** derselbe Befehl, siehe nächster Abschnitt.
-- **Swarm-Weg ganz zurücknehmen:** `docker stack rm newsletter` (die Datenbank bleibt), im Proxy den Eintrag
-  entfernen; das bisherige Verfahren läuft unverändert weiter.
+- **Undo an update:** `deploy/swarm/update.sh --rollback` resets to `NEWSLETTER_IMAGE_TAG_PREVIOUS`,
+  without migration. This works because migrations are expand/contract and `/ready` tolerates newer migrations.
+- **To a particular state:** `deploy/swarm/update.sh --rollback --tag sha-<short>` (v0.12.0 at the earliest). With
+  more than one customer, a rollback to before the customer separation aborts
+  ([Rollback with several customers](#rollback-with-several-customers)).
+- **Data broken:** `scripts/restore-db.sh backups/newsletter-<time>` (see [Backup](#backup)), then if
+  needed `update.sh --rollback --tag <state of the backup>`.
+- **To an older state with a migrated database:** the same command, see the next section.
+- **Withdraw the Swarm way completely:** `docker stack rm newsletter` (the database stays), remove the entry in the
+  proxy; the previous procedure keeps running unchanged.
 
-### Rückweg auf einen älteren Stand
+### Rollback to an older state
 
-Gilt für Swarm (`update.sh --rollback`) und Compose (siehe „Rückweg“ oben). Die migrierte Datenbank bleibt, wie sie
-ist; Empfänger, Versände und Anmeldungen bleiben erhalten. Auf dem alten Abbild:
+Applies to Swarm (`update.sh --rollback`) and Compose (see “Rollback” above). The migrated database stays as it
+is; recipients, sends and sign-ins are kept. On the old image:
 
-- läuft der Server: öffentliche Seiten, Verwaltung, Assistent über `/mcp`, laufende Versände;
-- laufen die Befehle `newsletter campaign`, `benutzer`, `import` und `mcp` **nicht** („migration N was previously
-  applied but is missing“). Versenden und importieren dann über die Verwaltung oder den Assistenten;
-- gelten Mailserver, Absender, Grenzen und Adressen aus der Datenbank, also so, wie sie zuletzt in der Verwaltung
-  standen; die `.env` spielt dafür keine Rolle.
+- the server runs: public pages, administration, assistant via `/mcp`, running sends;
+- the commands `newsletter campaign`, `benutzer`, `import` and `mcp` do **not** run (“migration N was previously
+  applied but is missing”). Send and import then via the administration or the assistant;
+- mail servers, sender, limits and addresses from the database apply, that is, as they were last set in the
+  administration; the `.env` plays no role for them.
 
-Das erneute Update nimmt die Mailserver unverändert wieder auf; Entwürfe aus der Zwischenzeit gehen über den Standard.
-Durchgespielt vom Stand v0.12.0 mit `make update-probe` (Protokoll: `docs/abnahme/update-probe.md`).
+The next update takes up the mail servers again unchanged; drafts from the meantime go via the default.
+Rehearsed from state v0.12.0 with `make update-probe` (log: `docs/abnahme/update-probe.md`).
 
-### Sicherung
+### Backup
 
-`update.sh` sichert vor jedem Update selbst, mit `scripts/backup-db.sh`: ein Einmal-Dienst auf diesem Manager liest die
-externe MariaDB mit dem Secret `<STACK>_db_password` und legt Dump, Zeilenzahlen und Prüfsummen unter
-`backups/newsletter-<Zeit>/` ab (Modus 0700, die letzten 14; `backups/` ist in Git ignoriert). Scheitert die Sicherung,
-wird nichts geändert.
+`update.sh` backs up by itself before every update, with `scripts/backup-db.sh`: a one-off service on this manager
+reads the external MariaDB with the secret `<STACK>_db_password` and puts dump, row counts and checksums under
+`backups/newsletter-<time>/` (mode 0700, the last 14; `backups/` is ignored in git). If the backup fails,
+nothing is changed.
 
 ```sh
-scripts/backup-db.sh                                        # jetzt sichern
-sudo scripts/daily-backup.sh                                # jede Nacht sichern (Compose: --compose)
-scripts/restore-db.sh backups/newsletter-<Zeit>             # ersetzt die Datenbank; hält die App an, startet sie wieder
-scripts/restore-db.sh backups/newsletter-<Zeit> restore_probe   # Probe in eine neue Datenbank, die App läuft weiter
+scripts/backup-db.sh                                        # back up now
+sudo scripts/daily-backup.sh                                # back up every night (Compose: --compose)
+scripts/restore-db.sh backups/newsletter-<time>             # replaces the database; stops the app, starts it again
+scripts/restore-db.sh backups/newsletter-<time> restore_probe   # rehearsal into a new database, the app keeps running
 ```
 
-- Tägliche Sicherung: `setup.sh` fragt danach (ohne Dialog: `--daily-backup`), nachträglich `sudo
-  scripts/daily-backup.sh`. Das schreibt `/etc/cron.d/newsletter-daily-backup` (03:15 Uhr, als Besitzer der `.env`,
-  gleicher Weg wie vor einem Update, also auch `NEWSLETTER_BACKUP_COMMAND`); Meldungen in
-  `backups/daily-backup.log`. Abschalten: die Datei löschen. `healthcheck.sh --setup` zeigt, ob sie eingerichtet ist.
-  Nach einem Umzug des Projektordners die Datei löschen und neu einrichten.
-- Für `restore_probe` braucht der Datenbank-Benutzer das Recht `CREATE` darauf
-  (`GRANT ALL PRIVILEGES ON \`restore\\_%\`.* TO newsletter@'%';`); zum Ersetzen der eigenen Datenbank genügen seine
-  Rechte.
-- Eigener Weg statt der eingebauten Sicherung: `NEWSLETTER_BACKUP_COMMAND` in `.env` (Exitcode 0 = gelungen), in
-  einfachen Anführungszeichen, denn `update.sh` liest `.env` als Shell-Datei; `settings.sh --set` und
-  `setup.sh --backup-command` schreiben das so.
-- Die Dumps enthalten Personendaten: verschlüsselt auch außerhalb des Servers aufbewahren. Wiederherstellung einmal je
-  Quartal proben und in `docs/BETRIEB.md` eintragen.
+- Daily backup: `setup.sh` asks about it (without dialog: `--daily-backup`), later `sudo
+  scripts/daily-backup.sh`. This writes `/etc/cron.d/newsletter-daily-backup` (03:15, as the owner of the `.env`,
+  the same way as before an update, so also `NEWSLETTER_BACKUP_COMMAND`); messages in
+  `backups/daily-backup.log`. To switch off: delete the file. `healthcheck.sh --setup` shows whether it is set up.
+  After moving the project folder, delete the file and set it up again.
+- For `restore_probe` the database user needs the `CREATE` right on it
+  (`GRANT ALL PRIVILEGES ON \`restore\\_%\`.* TO newsletter@'%';`); for replacing its own database its rights are
+  enough.
+- Own way instead of the built-in backup: `NEWSLETTER_BACKUP_COMMAND` in `.env` (exit code 0 = success), in
+  single quotes, because `update.sh` reads `.env` as a shell file; `settings.sh --set` and
+  `setup.sh --backup-command` write it that way.
+- The dumps contain personal data: keep them encrypted also outside the server. Rehearse the restore once per
+  quarter and enter it in `docs/BETRIEB.md`.
 
-### Änderungen auf dem Server
+### Changes on the server
 
-Nie im Checkout ändern: `update.sh` verweigert das Update bei lokalen Änderungen. Stattdessen auf einen Branch
-`server/<host>-<datum>` committen, pushen und als Pull Request gegen `main` öffnen; nach dem Merge kommt die
-Änderung über den Branch `deploy` zurück.
+Never change things in the checkout: `update.sh` refuses the update with local changes. Instead commit to a branch
+`server/<host>-<date>`, push and open it as a pull request against `main`; after the merge the
+change comes back via the branch `deploy`.
 
-### Replikas und bevorzugter Node
+### Replicas and preferred node
 
 ```sh
-docker node ls                                                            # Namen der Nodes (settings.sh bietet sie zur Auswahl an)
+docker node ls                                                            # names of the nodes (settings.sh offers them for selection)
 deploy/swarm/settings.sh --set NEWSLETTER_BEVORZUGTER_NODE=node-1 --set NEWSLETTER_REPLICAS=2
 deploy/swarm/update.sh --redeploy
-docker service ps newsletter_app-bevorzugt newsletter_app                 # wo die Replikas laufen
-deploy/swarm/healthcheck.sh                                               # beide Dienste, Hinweis, wenn der Ersatz arbeitet
+docker service ps newsletter_app-bevorzugt newsletter_app                 # where the replicas run
+deploy/swarm/healthcheck.sh                                               # both services, hint when the standby is working
 ```
 
-- Mit einem bevorzugten Node gibt es zwei Dienste: `newsletter_app-bevorzugt` läuft nur auf diesem Node und hat einen
-  eigenen Port (`NEWSLETTER_BEVORZUGT_PORT`, Standard 38091, Replikas `NEWSLETTER_BEVORZUGT_REPLICAS`);
-  `newsletter_app` läuft auf den übrigen Nodes als Ersatz auf dem allgemeinen Port (`NEWSLETTER_SWARM_PORT`, Standard
-  38090, Replikas `NEWSLETTER_REPLICAS`). Der Swarm braucht dafür mindestens zwei Nodes.
-- **TLS-Proxy anpassen** (nginx-Beispiel `deploy/proxy/nginx.conf.example`): bevorzugter Port zuerst, allgemeiner Port nur
-  als Ersatz (`backup`), dazu das Ratelimit für die Anmeldung. Fällt der Node aus, nimmt nginx den Ersatz ohne Eingriff;
-  kehrt er zurück, ruft nginx wieder den bevorzugten Port. Beide Ports von außen sperren.
-- Beim Wechsel auf den Ersatz beginnen die Zähler der Anmeldesperre (und die anderen je Replika geführten Zähler) neu;
-  das Ratelimit am Proxy gilt weiter.
-- Es gibt keinen Wächter und keinen Docker-Socket im Stack.
-- Die Datenbank muss von allen Nodes erreichbar sein. `admin.sh anlegen` geht von jedem Manager aus, auch wenn die App
-  auf einem anderen Node läuft.
-- Zurück zu freier Verteilung: `settings.sh --unset NEWSLETTER_BEVORZUGTER_NODE`, dann `update.sh --redeploy`. Das Skript
-  rollt zuerst den allgemeinen Dienst ohne Einschränkung aus und entfernt danach `app-bevorzugt`; den Port 38091 dann aus
-  dem Proxy nehmen.
-
+- With a preferred node there are two services: `newsletter_app-bevorzugt` runs only on this node and has its
+  own port (`NEWSLETTER_BEVORZUGT_PORT`, default 38091, replicas `NEWSLETTER_BEVORZUGT_REPLICAS`);
+  `newsletter_app` runs on the other nodes as a standby on the general port (`NEWSLETTER_SWARM_PORT`, default
+  38090, replicas `NEWSLETTER_REPLICAS`). The Swarm needs at least two nodes for this.
+- **Adjust the TLS proxy** (nginx example `deploy/proxy/nginx.conf.example`): preferred port first, general port only
+  as a fallback (`backup`), plus the rate limit for signup. If the node fails, nginx takes the standby without
+  intervention; when it returns, nginx calls the preferred port again. Block both ports from outside.
+- On the switch to the standby, the counters of the sign-in lockout (and the other counters kept per replica) start
+  over; the rate limit on the proxy keeps applying.
+- There is no watchdog and no Docker socket in the stack.
+- The database must be reachable from all nodes. `admin.sh anlegen` works from any manager, even if the app
+  runs on another node.
+- Back to free distribution: `settings.sh --unset NEWSLETTER_BEVORZUGTER_NODE`, then `update.sh --redeploy`. The script
+  first rolls out the general service without the restriction and then removes `app-bevorzugt`; then take port 38091
+  out of the proxy.

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Echte Swarm-Installation auf einem Wegwerf-Swarm (Docker in Docker, Container newsletter-rs-bild-swarm), Maske für Maske
-# als Bild (hell und dunkel) nach docs/bilder/deploy/swarm-*.png. Kein Docker-Attrappe: setup.sh, healthcheck.sh, admin.sh
-# und update.sh laufen in einem tmux-Fenster gegen den Swarm (DOCKER_HOST); Anmeldung (Passkey) und Test-Mail mit
-# e2e/verwaltung.mjs, Test-Mail zusätzlich als Bild der Mailpit-Oberfläche. Nur erfundene Adressen unter example.test.
+# Real swarm installation on a throwaway swarm (Docker in Docker, container newsletter-rs-bild-swarm), screen by screen
+# as pictures (light and dark) to docs/bilder/deploy/swarm-*.png. No Docker fake: setup.sh, healthcheck.sh, admin.sh
+# and update.sh run in a tmux window against the swarm (DOCKER_HOST); sign-in (passkey) and test mail with
+# e2e/verwaltung.mjs, the test mail also as a picture of the Mailpit UI. Only made-up addresses under example.test.
 #   ABBILD=newsletter-rs-lokal:abnahme scripts/bilder-swarm.sh
-# Entfernt am Ende nur den eigenen Container samt Volumes und die lokal gebauten Test-Tags.
+# At the end removes only its own container with volumes and the locally built test tags.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
@@ -66,17 +66,17 @@ taste "deploy/swarm/setup.sh --tag sha-aaaaaaa" Enter
 warte "Drei kurze Fragen"; schuss swarm-01-willkommen "deploy/swarm/setup.sh"; taste Enter
 warte "1 von 3"; schuss swarm-02-adresse "deploy/swarm/setup.sh"; tippe "$PUB"; taste Enter
 warte "2 von 3) · Server"; schuss swarm-03-datenbank-host "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
-for teil in Port Datenbank Benutzer; do warte "2 von 3) · $teil"; taste Enter; done # Vorgaben übernehmen
+for teil in Port Datenbank Benutzer; do warte "2 von 3) · $teil"; taste Enter; done # take the defaults
 warte "2 von 3) · Secret"; schuss swarm-03b-datenbank-secret "deploy/swarm/setup.sh"; taste Enter
-warte "2 von 3) · Passwort"; schuss swarm-04-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-tset; taste Enter   # vertippt: die Prüfung schlägt echt fehl
+warte "2 von 3) · Passwort"; schuss swarm-04-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-tset; taste Enter   # mistyped: the check really fails
 warte "3 von 3"; schuss swarm-05-verwalter "deploy/swarm/setup.sh"; tippe chef@example.test; taste Enter
 warte "Noch ist nichts angelegt"; schuss swarm-05a-uebersicht "deploy/swarm/setup.sh"
-taste Up; sleep 0.2; taste Enter   # Trockenlauf (ein Eintrag über „Weiter“)
+taste Up; sleep 0.2; taste Enter   # dry run (one entry above "Weiter")
 warte "nichts wird angelegt" 120; schuss swarm-05a2-trockenlauf "deploy/swarm/setup.sh"; taste Tab; sleep 0.3; taste Enter
 warte "Noch ist nichts angelegt"; taste Enter
 warte "Erreichbarkeit" 20; schuss swarm-05b-pruefung "deploy/swarm/setup.sh"; taste Enter
 warte "Anmeldung an der Datenbank ist fehlgeschlagen" 120; schuss swarm-05c-pruefung-fehlgeschlagen "deploy/swarm/setup.sh"; taste Enter
-warte "Noch ist nichts angelegt"; for _ in 1 2 3; do taste Up; sleep 0.2; done; taste Enter   # DB-Passwort
+warte "Noch ist nichts angelegt"; for _ in 1 2 3; do taste Up; sleep 0.2; done; taste Enter   # DB password
 warte "Übersicht · DB-Passwort"; schuss swarm-05d-korrektur "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
 warte "Noch ist nichts angelegt"; taste Enter
 warte "Anlegen" 60; schuss swarm-06-bestaetigung "deploy/swarm/setup.sh"; taste Enter
@@ -93,7 +93,8 @@ taste "deploy/swarm/healthcheck.sh --url $APP" Enter; warte "ready"; schuss swar
 
 echo "== Anmeldung (Passkey) und Test-Mail über den Swarm (Browser-E2E)"
 (unset DOCKER_HOST; playwright_bereit)
-# Den Mailserver trägt sonst die Verwaltung unter „Mailserver“ ein; hier direkt in der Datenbank (Mailpit ohne Anmeldung).
+# The mail server is normally entered in the administration under "Mailserver"; here directly in the database (no
+# sign-in).
 docker exec "$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)" \
   mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) VALUES ('Testmailserver', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1); INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
 DB_CONTAINER="$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)" DB_NAME=newsletter DB_ROOT_PW=nur-smoke-root \
@@ -102,7 +103,7 @@ E2E_OHNE_MCP=1 E2E_ZIELE_GESPERRT=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER
 { echo "Browser-E2E gegen den echten Wegwerf-Swarm ($PUB, Docker $(docker version --format '{{.Server.Version}}')): Passkey einrichten, anmelden, Test-Mail an chef@example.test, Freigabe mit Code"; tail -3 "$TMP/e2e.log"; } > "$OUT/swarm-e2e-anmeldung-testmail.txt"
 mailpit_bild "$MAILPIT" swarm-09-testmail-mailpit chef@example.test Neuigkeiten
 
-# Erst nach der Browser-Prüfung: deren Einladungszähler soll die zweite Person nicht sehen.
+# Only after the browser check: its invitation counter must not see the second person.
 echo "== admin.sh gegen den Swarm"
 fenster 16 "$D"
 taste 'deploy/swarm/admin.sh anlegen --email zweite@example.test --name Zweite' Enter; warte "einrichten"; sleep 1
@@ -126,6 +127,6 @@ schuss swarm-14-rollback-fertig "deploy/swarm/update.sh --rollback" 30
 
 echo "== Bilder rendern"
 rendern
-# Einrichtungs-Token nicht ins Repo (gitleaks), auch wenn die Instanz weg ist
+# Keep the setup token out of the repo (gitleaks), even if the instance is gone
 sed -E 's/token=[A-Za-z0-9_%-]+/token=…/g' "$TMP/setup.txt" > "$OUT/setup-swarm-mitschnitt.txt"
 echo "fertig: $OUT"

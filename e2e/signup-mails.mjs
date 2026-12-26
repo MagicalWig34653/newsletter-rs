@@ -684,7 +684,7 @@ assert.match(await dialog(p).innerText(), /Text ändern.*oder im HTML/);
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 
-// ---------------------------------------------------------------- pasted HTML: "Text ändern" right in the mail (card 106CCA0B)
+// -------------------------------------------------------- pasted HTML: "Text ändern" right in the mail (card 106CCA0B)
 const readerKey = new URL(p.url()).pathname.split('/').pop();
 const PASTED = '<!DOCTYPE html><html><body style="margin:0;background:#f4f1ea"><table role="presentation" width="600" style="margin:0 auto;background:#ffffff"><tr><td colspan="2" style="padding:32px;font-family:Georgia,serif;color:#1f2937"><h1 style="margin:0 0 16px;color:#0054a3">Nur noch ein Klick</h1><p style="line-height:1.6">Schön, dass Sie Neues aus der Beispielpraxis lesen möchten.</p><p><a href="{{confirm_link}}" style="display:inline-block;padding:10px 18px;background:#0054a3;color:#ffffff;text-decoration:none;border-radius:4px">Anmeldung bestätigen</a></p></td></tr><tr><td width="300" style="padding:0 16px 32px 32px;vertical-align:top"><strong>Sprechzeiten</strong><br><a href="https://praxis.example.test/sprechzeiten">Alle Zeiten ansehen</a></td><td width="300" style="padding:0 32px 32px 16px;vertical-align:top"><strong>Kontakt</strong><br>empfang@example.test</td></tr></table></body></html>';
 const pastedSubject = IMAGES ? 'Bitte bestätigen' : `Bitte bestätigen ${run}`;

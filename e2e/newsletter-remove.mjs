@@ -153,7 +153,7 @@ await images('delete-dialog-paused');
 await button('Abbrechen', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
 
-// Wieder einschalten.
+// Switch on again.
 await button(`${NORTH} wieder einschalten`).click();
 await message(`„${NORTH}“ ist wieder eingeschaltet.`);
 await p.getByText('Stillgelegt', { exact: true }).waitFor({ state: 'detached' });

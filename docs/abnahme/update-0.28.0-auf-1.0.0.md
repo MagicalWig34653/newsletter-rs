@@ -1,21 +1,20 @@
-# Update von 0.28.0 auf 1.0.0 und zurück – Probe vom 2026-12-24
+# Update from 0.28.0 to 1.0.0 and back – trial of 2026-12-24
 
-Lauf von `scripts/update-probe-1.0.py` (Compose, eigene Container `newsletter-rs-update028`, nur Mailpit und Testdaten).
-Altes Abbild: das veröffentlichte 0.28.0 (`ghcr.io/magicalwig34653/newsletter-rs:sha-d84b72e`). Neues Abbild: aus Commit
-`24f00ddc` gebaut (Stand mit `main` vom 24.12. nachmittags) (linux/arm64).
+Run of `scripts/update-probe-1.0.py` (Compose, own containers `newsletter-rs-update028`, only Mailpit and test data).
+Old image: the published 0.28.0 (`ghcr.io/magicalwig34653/newsletter-rs:sha-d84b72e`). New image: built from commit
+`24f00ddc` (state with `main` of the afternoon of 24.12.) (linux/arm64).
 
-Ergebnis: **bestanden**. Empfänger, Einwilligungs-Nachweise samt Historie, Verlauf, Versände (auch der geplante), Formulare, Tags, Rollen, Zugänge,
-Mailserver, Vorlagen, Medien, Einstellungen, Texte der Anmeldeseite und schon verschickte Links bleiben nach dem
-Update, nach dem Rückweg mit `deploy/compose/update.sh --rollback` und nach dem zweiten Update gleich; nach jedem Schritt
-geht ein neuer Versand raus.
+Result: **passed**. Recipients, consent proofs including history, activity history, sends (also the scheduled one), forms,
+tags, roles, accesses, mail servers, templates, media, settings, texts of the signup page and links already sent stay the
+same after the update, after going back with `deploy/compose/update.sh --rollback` and after the second update; after
+every step a new send goes out.
 
-Derselbe Ablauf im Swarm (`--swarm`, Wegwerf-Swarm in einem eigenen Container, linux/amd64 auf GitHub, Lauf
-51623294009 auf Commit `9f1c63a3`) ist ebenfalls **bestanden**: Update mit `deploy/swarm/update.sh`, Rückweg mit
-`--rollback`, zweites Update.
+The same procedure in Swarm (`--swarm`, throwaway Swarm in its own container, linux/amd64 on GitHub, run 51623294009 on
+commit `9f1c63a3`) has also **passed**: update with `deploy/swarm/update.sh`, way back with `--rollback`, second update.
 
-Die Betriebsdateien unter `deploy/` sind seit 0.28.0 unverändert.
-Die Datenbankänderungen seit 0.28.0 (0089 bis 0093) laufen beim Update mit; der Rückweg startet 0.28.0 mit
-derselben, bereits geänderten Datenbank.
+The operating files under `deploy/` are unchanged since 0.28.0.
+The database changes since 0.28.0 (0089 to 0093) run along with the update; going back starts 0.28.0 with the same,
+already changed database.
 
 ```
 [15:56:49] 1. Installation of v0.28.0 (published image sha-d84b72e, arm64)

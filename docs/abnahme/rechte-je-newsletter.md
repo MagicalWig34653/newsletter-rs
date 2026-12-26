@@ -1,67 +1,67 @@
-# Rechte je Newsletter in der Verwaltung (Stufe E, 11.12.2026)
+# Rights per newsletter in the administration (stage E, 11.12.2026)
 
-Gruppen → „Gruppen und Rechte“, Kunde mit zwei Newsletter („Newsletter 1“, „Rezepte & Tipps“). Bilder der echten
-Oberfläche aus `make bilder-verwaltung`, hell und dunkel, Desktop (1280 px) und Handy (390 px). Rote Markierung = das
-Neue. Mit nur einem Newsletter gibt es die Auswahl und die Trennung der Rechte nicht (Browser-Test in
+Gruppen → „Gruppen und Rechte“, customer with two newsletters („Newsletter 1“, „Rezepte & Tipps“). Images of the real
+UI from `make bilder-verwaltung`, light and dark, desktop (1280 px) and phone (390 px). Red marking = what is
+new. With only one newsletter there is neither the selection nor the separation of rights (browser test in
 `e2e/verwaltung.mjs`).
 
-## 0. Zwei neue Rechte (17.12.2026)
+## 0. Two new rights (17.12.2026)
 
-![Neue Rechte, hell, Desktop](../bilder/verwaltung/gruppen-newsletter-rechte-hell.png)
+![New rights, light, Desktop](../bilder/verwaltung/gruppen-newsletter-rechte-hell.png)
 
-![Neue Rechte, hell, Handy](../bilder/verwaltung/gruppen-newsletter-rechte-hell-handy.png)
+![New rights, light, phone](../bilder/verwaltung/gruppen-newsletter-rechte-hell-handy.png)
 
-![Neue Rechte, dunkel, Desktop](../bilder/verwaltung/gruppen-newsletter-rechte-dunkel.png)
+![New rights, dark, Desktop](../bilder/verwaltung/gruppen-newsletter-rechte-dunkel.png)
 
-![Neue Rechte, dunkel, Handy](../bilder/verwaltung/gruppen-newsletter-rechte-dunkel-handy.png)
+![New rights, dark, phone](../bilder/verwaltung/gruppen-newsletter-rechte-dunkel-handy.png)
 
-*Hier prüfen (rot umrandet):* „Name eines Newsletters im Chat ändern“ gilt je Newsletter, „Kennung (Kurzname) eines Newsletters im Chat ändern“ für
-den ganzen Kunden.
+*Check here (framed in red):* „Name eines Newsletters im Chat ändern“ applies per newsletter, „Kennung (Kurzname) eines Newsletters im Chat ändern“ to
+the whole customer.
 
-## 1. „Alle Newsletter“ (Vorgabe)
+## 1. „Alle Newsletter“ (default)
 
-![Gruppe gilt für alle Newsletter, hell, Desktop](../bilder/verwaltung/gruppen-newsletter-alle-hell.png)
+![Group applies to all newsletters, light, Desktop](../bilder/verwaltung/gruppen-newsletter-alle-hell.png)
 
-![Gruppe gilt für alle Newsletter, hell, Handy](../bilder/verwaltung/gruppen-newsletter-alle-hell-handy.png)
+![Group applies to all newsletters, light, phone](../bilder/verwaltung/gruppen-newsletter-alle-hell-handy.png)
 
-![Gruppe gilt für alle Newsletter, dunkel, Desktop](../bilder/verwaltung/gruppen-newsletter-alle-dunkel.png)
+![Group applies to all newsletters, dark, Desktop](../bilder/verwaltung/gruppen-newsletter-alle-dunkel.png)
 
-![Gruppe gilt für alle Newsletter, dunkel, Handy](../bilder/verwaltung/gruppen-newsletter-alle-dunkel-handy.png)
+![Group applies to all newsletters, dark, phone](../bilder/verwaltung/gruppen-newsletter-alle-dunkel-handy.png)
 
-**Gruppe gilt für alle Newsletter.** *Hier prüfen:* die Auswahl „Newsletter“ steht oben in jeder Gruppe; „Alle Newsletter, auch später angelegte“ ist gewählt, die Kästchen sind gesperrt und angehakt. Darunter getrennt: Rechte je Newsletter und Rechte für den ganzen Kunden; unten der Satz, was Mitglieder sehen.
+**Group applies to all newsletters.** *Check here:* the selection „Newsletter“ is at the top of every group; „Alle Newsletter, auch später angelegte“ is selected, the checkboxes are locked and ticked. Below, separated: rights per newsletter and rights for the whole customer; at the bottom the sentence on what members see.
 
-## 2. Gruppe nur für „Rezepte & Tipps“
+## 2. Group only for „Rezepte & Tipps“
 
-![Gruppe nur für „Rezepte & Tipps“, hell, Desktop](../bilder/verwaltung/gruppen-newsletter-auswahl-hell.png)
+![Group only for „Rezepte & Tipps“, light, Desktop](../bilder/verwaltung/gruppen-newsletter-auswahl-hell.png)
 
-![Gruppe nur für „Rezepte & Tipps“, hell, Handy](../bilder/verwaltung/gruppen-newsletter-auswahl-hell-handy.png)
+![Group only for „Rezepte & Tipps“, light, phone](../bilder/verwaltung/gruppen-newsletter-auswahl-hell-handy.png)
 
-![Gruppe nur für „Rezepte & Tipps“, dunkel, Desktop](../bilder/verwaltung/gruppen-newsletter-auswahl-dunkel.png)
+![Group only for „Rezepte & Tipps“, dark, Desktop](../bilder/verwaltung/gruppen-newsletter-auswahl-dunkel.png)
 
-![Gruppe nur für „Rezepte & Tipps“, dunkel, Handy](../bilder/verwaltung/gruppen-newsletter-auswahl-dunkel-handy.png)
+![Group only for „Rezepte & Tipps“, dark, phone](../bilder/verwaltung/gruppen-newsletter-auswahl-dunkel-handy.png)
 
-**Gruppe nur für „Rezepte & Tipps“.** *Hier prüfen:* Adresspflege hat „Nur diese“ mit „Rezepte & Tipps“; der Satz darunter (rot umrandet) nennt, welche Personen die Mitglieder unter „Empfänger“ sehen. Rot umrandet ist auch der Satz der Gruppe „Verwaltung“ rechts bzw. darunter: Er steht dort bei „Alle Newsletter“ („… die Personen aller Newsletter“) und zeigt, dass der Satz je Gruppe wechselt.
+**Group only for „Rezepte & Tipps“.** *Check here:* Adresspflege has „Nur diese“ with „Rezepte & Tipps“; the sentence below (framed in red) names which persons the members see under „Empfänger“. Also framed in red is the sentence of the group „Verwaltung“ to the right or below: there it is at „Alle Newsletter“ („… die Personen aller Newsletter“) and shows that the sentence changes per group.
 
-## 3. Fehler: kein Newsletter gewählt
+## 3. Error: no newsletter selected
 
-![Fehler: kein Newsletter gewählt, hell, Desktop](../bilder/verwaltung/gruppen-newsletter-fehler-hell.png)
+![Error: no newsletter selected, light, Desktop](../bilder/verwaltung/gruppen-newsletter-fehler-hell.png)
 
-![Fehler: kein Newsletter gewählt, hell, Handy](../bilder/verwaltung/gruppen-newsletter-fehler-hell-handy.png)
+![Error: no newsletter selected, light, phone](../bilder/verwaltung/gruppen-newsletter-fehler-hell-handy.png)
 
-![Fehler: kein Newsletter gewählt, dunkel, Desktop](../bilder/verwaltung/gruppen-newsletter-fehler-dunkel.png)
+![Error: no newsletter selected, dark, Desktop](../bilder/verwaltung/gruppen-newsletter-fehler-dunkel.png)
 
-![Fehler: kein Newsletter gewählt, dunkel, Handy](../bilder/verwaltung/gruppen-newsletter-fehler-dunkel-handy.png)
+![Error: no newsletter selected, dark, phone](../bilder/verwaltung/gruppen-newsletter-fehler-dunkel-handy.png)
 
-**Fehler: kein Newsletter gewählt.** *Hier prüfen:* die rote Zeile „Bitte mindestens einen Newsletter wählen.“ und der gesperrte Knopf „Rechte speichern“.
+**Error: no newsletter selected.** *Check here:* the red line „Bitte mindestens einen Newsletter wählen.“ and the locked button „Rechte speichern“.
 
-## 4. Nach dem Speichern
+## 4. After saving
 
-![Nach dem Speichern, hell, Desktop](../bilder/verwaltung/gruppen-newsletter-gespeichert-hell.png)
+![After saving, light, Desktop](../bilder/verwaltung/gruppen-newsletter-gespeichert-hell.png)
 
-![Nach dem Speichern, hell, Handy](../bilder/verwaltung/gruppen-newsletter-gespeichert-hell-handy.png)
+![After saving, light, phone](../bilder/verwaltung/gruppen-newsletter-gespeichert-hell-handy.png)
 
-![Nach dem Speichern, dunkel, Desktop](../bilder/verwaltung/gruppen-newsletter-gespeichert-dunkel.png)
+![After saving, dark, Desktop](../bilder/verwaltung/gruppen-newsletter-gespeichert-dunkel.png)
 
-![Nach dem Speichern, dunkel, Handy](../bilder/verwaltung/gruppen-newsletter-gespeichert-dunkel-handy.png)
+![After saving, dark, phone](../bilder/verwaltung/gruppen-newsletter-gespeichert-dunkel-handy.png)
 
-**Nach dem Speichern.** *Hier prüfen:* die grüne Meldung oben; Rechte und Auswahl wurden in einer Anfrage gespeichert, die Auswahl bleibt nach dem Neuladen.
+**After saving.** *Check here:* the green message at the top; rights and selection were saved in one request, the selection remains after reloading.

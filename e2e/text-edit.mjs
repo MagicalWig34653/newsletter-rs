@@ -92,7 +92,7 @@ await mode('HTML').click();
 await p.getByLabel('HTML der Mail').fill(FOREIGN);
 await saved();
 
-// ---------------------------------------------------------------- Switch to "Text ändern": only texts and links are marked
+// ------------------------------------------------------------ Switch to "Text ändern": only texts and links are marked
 await mode('Text ändern').click();
 await editRegion.waitFor();
 // Lino 21.12.: no bold or italics here; the page says where they are before anyone looks for them.
@@ -408,6 +408,84 @@ for (const [part, expected] of [
   ['Text', ['Grippeimpfung im Herbst', 'ohne Anmeldung', 'nachmittags', 'Impfpass nicht vergessen', 'Termin buchen: https://example.test/termine']],
 ])
   for (const words of expected) assert.ok(sent[part].includes(words), `${part} of the test mail has "${words}":\n${sent[part]}`);
+
+// ---------------------------------------------------------------- An HTML piece: its words change in the mail, no code
+// Two columns side by side are no block: converting keeps them as an HTML piece.
+const COLUMNS = `<html><body><table role="presentation" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff"><tr><td style="padding:24px;font-family:Arial,sans-serif;color:#1f2937">
+<h1>Unsere Sprechzeiten</h1>
+<p>Ab Januar gelten in der Beispielpraxis neue Zeiten.</p>
+<table role="presentation" width="100%"><tr>
+<td width="50%" valign="top" style="padding:12px;background:#eef4fb"><p><strong>Vormittags</strong></p><p>Montag bis Freitag, 8 bis 12 Uhr</p></td>
+<td width="50%" valign="top" style="padding:12px;background:#f4f1ea"><p><strong>Nachmittags</strong></p><p>Dienstag, 14 bis 17 Uhr</p></td>
+</tr></table>
+</td></tr></table></body></html>`;
+const POINTER = 'Wörter und Links darin ändern Sie unter „Text ändern“.';
+await p.setViewportSize(DESKTOP);
+await p.goto(`${BASE}/admin/drafts/new`);
+await p.getByRole('textbox', { name: 'Betreff' }).fill('Neue Zeiten ab Januar');
+await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Unsere Sprechzeiten');
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.waitForURL(/\/admin\/drafts\/\d+$/);
+await mode('HTML').click();
+await p.getByLabel('HTML der Mail').fill(COLUMNS);
+await saved();
+await mode('Text ändern').click();
+await p.getByTestId('convert-hint').getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await p.getByTestId('convert-take').click();
+const piece = blocks.filter({ hasText: 'Dienstag, 14 bis 17 Uhr' });
+await piece.click();
+// A click on the piece says where its words are changed, so nobody has to touch the code.
+await settings.getByText(POINTER).waitFor({ timeout: 5000 });
+const code = settings.getByLabel('HTML dieses Stücks');
+const before = await code.inputValue();
+await saved();
+
+// Pictures of a state, light and dark, computer and phone; `prepare` brings it up again after the size changed.
+async function shots(name, desktop, prepare) {
+  if (!IMAGES) return;
+  for (const [device, size] of [['rechner', desktop], ['handy', PHONE]]) {
+    await p.setViewportSize(size);
+    await prepare(device);
+    for (const scheme of ['light', 'dark']) {
+      await p.emulateMedia({ colorScheme: scheme });
+      await warte(600);
+      await p.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+}
+await shots('stueck-angeklickt', DESKTOP, () => settings.getByText(POINTER).evaluate((e) => e.closest('section').scrollIntoView({ block: 'center' })));
+
+await mode('Text ändern').click();
+await place('Dienstag, 14 bis 17 Uhr').waitFor();
+await fix('Dienstag, 14 bis 17 Uhr', '14 bis 17', '15 bis 18');
+await changes.getByText('Geändert: 1 Text').waitFor();
+await saved();
+await shots('stueck-getippt', DESKTOP, async (device) => {
+  await p.getByTestId('mail-editor').getByRole('button', { name: device === 'handy' ? 'Handy' : 'Rechner' }).click();
+  await place('Dienstag, 15 bis 18 Uhr').waitFor();
+  await warte(400);
+  await place('Dienstag, 15 bis 18 Uhr').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+});
+
+// The preview shows the new words. Its tab is there below 1280 px.
+const NARROWER = { width: 1200, height: 800 };
+await p.setViewportSize(NARROWER);
+await mode('Vorschau').click();
+const previewFrame = p.frameLocator('iframe[title="Vorschau der Mail (HTML)"]');
+await previewFrame.getByText('Dienstag, 15 bis 18 Uhr').waitFor();
+await shots('stueck-vorschau', NARROWER, async () => {
+  await previewFrame.getByText('Dienstag, 15 bis 18 Uhr').waitFor();
+  await p.locator('iframe[title="Vorschau der Mail (HTML)"]').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+});
+
+// Only the words changed in the piece, its markup stayed.
+await mode('Gestalten').click();
+await piece.first().waitFor({ state: 'detached' });
+await blocks.filter({ hasText: 'Dienstag, 15 bis 18 Uhr' }).click();
+assert.equal(await code.inputValue(), before.replace('14 bis 17', '15 bis 18'), 'only the typed words changed');
+await saved();
 
 // A mail to readers ("Mails an Leser") is made of blocks too: the same way of typing in it.
 await p.goto(`${BASE}/admin/reader-mails`);

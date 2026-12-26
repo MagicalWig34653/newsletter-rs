@@ -132,7 +132,7 @@
     <Ladefehler text={fehler} erneut={load} />
   {:else if !roles}
     <Laden form="liste">
-      <!-- Zwei Spalten wie die Karten; die Höhe hängt von den Rechten ab und ist nur geschätzt. -->
+      <!-- Two columns like the cards; the height depends on the rights and is only estimated. -->
       <div class="grid gap-4 lg:grid-cols-2">
         {#each { length: 2 }, i (i)}
           <div class="flex flex-col gap-3 rounded-xl border p-4">

@@ -1,12 +1,13 @@
-# Zusatz zu stack.yaml für einen bevorzugten Node (NEWSLETTER_BEVORZUGTER_NODE): update.sh bindet ihn nur dann ein.
-# Vorbild: Todolino stack.pinned.yaml. Statt einer Vorliebe gibt es zwei Dienste mit festem Platz:
-#   app-bevorzugt  läuft nur auf dem gewählten Node und hat einen eigenen Port (NEWSLETTER_BEVORZUGT_PORT, Standard 38091),
-#   app            ist der allgemeine Dienst, bleibt auf den übrigen Nodes und ist der Ersatz (Port NEWSLETTER_SWARM_PORT).
-# Der Proxy ruft den bevorzugten Port zuerst und den allgemeinen nur als Ersatz (nginx „backup“, deploy/proxy/nginx.conf.example).
-# Fällt der Node aus, antwortet der allgemeine Dienst weiter, ohne dass jemand eingreift; nach der Rückkehr des Nodes nimmt der
-# Proxy den bevorzugten Port von selbst wieder als erstes. Es gibt keinen Wächter und keinen Docker-Socket im Stack.
-# Umgebung, Secrets und Healthcheck von app-bevorzugt sind eine Kopie von app in stack.yaml (der Test in
-# scripts/test-deploy-skripte.sh bricht, wenn sie auseinanderlaufen), weil Compose Listen nicht über Dateien erbt.
+# Addition to stack.yaml for a preferred node (NEWSLETTER_BEVORZUGTER_NODE): update.sh includes it only then.
+# Modelled on Todolino stack.pinned.yaml. Instead of a preference there are two services with a fixed place:
+#   app-bevorzugt  runs only on the chosen node and has its own port (NEWSLETTER_BEVORZUGT_PORT, default 38091),
+#   app            is the general service, stays on the other nodes and is the fallback (port NEWSLETTER_SWARM_PORT).
+# The proxy calls the preferred port first and the general one only as fallback (nginx "backup",
+# deploy/proxy/nginx.conf.example).
+# If the node fails, the general service keeps answering without anyone stepping in; once the node is back, the proxy
+# takes the preferred port first again by itself. There is no watchdog and no Docker socket in the stack.
+# Environment, secrets and healthcheck of app-bevorzugt are a copy of app in stack.yaml (the test in
+# scripts/test-deploy-skripte.sh fails if they drift apart), because Compose does not inherit lists across files.
 x-umgebung-bevorzugt: &umgebung
   DB_HOST: ${DB_HOST:?DB_HOST fehlt (settings.sh)}
   DB_PORT: ${DB_PORT:-3306}
@@ -35,21 +36,22 @@ services:
       - { source: db_password, target: db_password }
       - { source: encryption_key, target: encryption_key }
     networks: [intern]
-    # Eigener Port für den Proxy (Routing Mesh wie beim allgemeinen Dienst: auch dieser Port ist nach außen zu sperren).
+    # Own port for the proxy (routing mesh as for the general service: this port has to be blocked from outside too).
     ports:
       - target: 8080
         published: ${NEWSLETTER_BEVORZUGT_PORT:-38091}
         protocol: tcp
         mode: ingress
     healthcheck:
-      # Das Abbild hat weder Shell noch curl; das Programm prüft /ready selbst (DB erreichbar, Schema auf Stand).
+      # The image has neither a shell nor curl; the program checks /ready itself (DB reachable, schema up to date).
       test: ["CMD", "/usr/local/bin/newsletter", "healthcheck"]
       interval: 15s
       timeout: 5s
       retries: 3
       start_period: 20s
     deploy:
-      # Feste Bindung an den Node. Läuft dort keine Replik (Node weg), bleibt der Dienst offen; der Proxy nimmt den Ersatz.
+      # Fixed binding to the node. If no replica runs there (node gone), the service stays pending; the proxy takes the
+      # fallback.
       replicas: ${NEWSLETTER_BEVORZUGT_REPLICAS:-1}
       placement:
         constraints: ["node.hostname == ${NEWSLETTER_BEVORZUGTER_NODE:?von update.sh nur mit Node eingebunden}"]

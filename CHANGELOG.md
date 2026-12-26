@@ -1,7 +1,7 @@
-# Änderungen
+# Changelog
 
-Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). `deploy/swarm/update.sh` zeigt diese Liste
-vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`.
+Format follows [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). `deploy/swarm/update.sh` shows this list
+before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
@@ -14,6 +14,20 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   wenn Änderungen noch nicht gespeichert sind. Bisher gingen sie ohne Hinweis verloren.
 - Beim Wechsel des Newsletters mit ungespeicherten Änderungen kommt nur noch eine Rückfrage statt zwei
   nacheinander.
+
+### Verwaltung: Fehler aus 1.0.0 behoben
+- Beim Seitenwechsel liegen alte und neue Seite nicht mehr übereinander, und nichts wird mehr verzerrt. In den
+  Einstellungen wechselt nur noch die rechte Spalte.
+- Entwürfe zeigen auf dem Umschlag die Mail selbst, auch bei eingefügtem HTML.
+- Von „Liste ansehen“ geht es mit „Zurück zum Entwurf“ zurück.
+- Werkzeugleiste und Auswahlleiste stehen ohne weißen Kasten da; Kopf der Seitenleiste, schmale Seitenleiste und die
+  Adresse in „Newsletter bearbeiten“ sind aufgeräumt.
+- Haupttasten: weiße Schrift auf dunklerem Orange. Bestandene Prüfschritte haben einen grünen Haken,
+  „Änderung noch nicht übernommen“ ist deutlich rot.
+
+### HTML-Stück: Text ändern ohne Code
+- Ein Klick auf ein HTML-Stück unter „Gestalten“ sagt jetzt, dass sich Wörter und Links darin unter „Text ändern“
+  direkt in der Mail ändern lassen. Die Gestaltung des Stücks bleibt, wie sie war.
 
 ### Schutz vor Bots: sehen, woher die Abweisungen kommen
 - Tippen Sie unter „Warum abgewiesen“ auf einen Grund: Sie sehen Website, Formular und Schritt. Eine als fremd
@@ -917,13 +931,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   ohne Eintrag erscheint dort nichts. Neue Datenbank-Migration `0026`; vor dem Update wie gewohnt sichern.
 - Betrieb: `update.sh --rollback` auf ein Abbild von vor der Kundentrennung bricht ab, sobald es mehr als einen Kunden
   gibt. Wer nach einem Rückweg im alten Abbild angelegt wurde, gehört nach dem erneuten Update zum ersten Kunden
-  ([Rückweg bei mehreren Kunden](docs/deploy-anleitung.md#rückweg-bei-mehreren-kunden)).
+  ([Rückweg bei mehreren Kunden](docs/deploy-anleitung.md#rollback-with-several-customers)).
 - Einrichtung: `setup.sh` setzt Empfänger der Versandberichte, Prüfadressen und zusätzliche Proxys nicht mehr
   (`--report-to`, `--test-addresses`, `--trusted-proxies` werden mit Hinweis ignoriert). Gepflegt werden sie nur in der
   Verwaltung („Einstellungen“ und „Server“). Vorhandene Einträge in `.env` bleiben und gelten wie bisher.
 - Betrieb: `update.sh` und `settings.sh` laufen im Swarm nie gleichzeitig (Sperre `<STACK>_deployment-lock`); ein zweiter
   Lauf bricht ab und nennt, wer die Sperre hält. Ist Docker nicht erreichbar, ändern beide nichts
-  ([Betrieb](docs/BETRIEB.md#deploy-sperre-swarm)).
+  ([Betrieb](docs/BETRIEB.md#deployment-lock-swarm)).
 - Anmelden geht auch mit E-Mail-Adresse und Passwort; der Passkey bleibt gleichwertig. Auf einem neuen Gerät kommt
   dabei ein Code per E-Mail, das Gerät lässt sich 90 Tage merken. Freiwillig: zweite Stufe mit Authenticator-App und
   Wiederherstellungscodes (Pflicht für ein Passwort mit Rechten über alle Kunden). „Passwort vergessen“ per Link,

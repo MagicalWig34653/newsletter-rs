@@ -73,7 +73,7 @@ fn one(a: &App, basis: &str, m: &Medium) -> Value {
 }
 
 pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
-    // nl-frei: Kundenrecht `versand.lesen`, media belong to the customer and not to one newsletter
+    // nl-frei: customer right `versand.lesen`, media belong to the customer and not to one newsletter
     let s = tor!(a, h, false, Some("versand.lesen"));
     let (st, basis, own_address) = match customer(&a, &s).await {
         Ok(v) => v,
@@ -134,7 +134,7 @@ async fn with_uses(a: &App, s: &Sitzung, id: u64) -> Result<Value, Response> {
 }
 
 pub(super) async fn detail(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
-    // nl-frei: Kundenrecht `versand.lesen`; `with_uses` filters the newsletter names by scope
+    // nl-frei: customer right `versand.lesen`; `with_uses` filters the newsletter names by scope
     let s = tor!(a, h, false, Some("versand.lesen"));
     with_uses(&a, &s, id).await.map_or_else(|r| r, ok)
 }
@@ -146,7 +146,7 @@ async fn done(a: &App, s: &Sitzung, action: &str, m: &Medium) -> Response {
 }
 
 pub(super) async fn upload(State(a): St, h: HeaderMap, body: Bytes) -> Response {
-    // nl-frei: Kundenrecht `versand.bearbeiten`, a new medium is in no newsletter yet
+    // nl-frei: customer right `versand.bearbeiten`, a new medium is in no newsletter yet
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
     let f: File = koerper!(body);
     let data = match f.bytes() {
@@ -169,7 +169,7 @@ pub(super) async fn describe(
     Path(id): Path<u64>,
     body: Bytes,
 ) -> Response {
-    // nl-frei: Kundenrecht `versand.bearbeiten`, the description changes no written newsletter
+    // nl-frei: customer right `versand.bearbeiten`, the description changes no written newsletter
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
     let f: File = koerper!(body);
     match a

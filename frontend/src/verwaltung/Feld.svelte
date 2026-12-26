@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { Label } from '$lib/components/ui/label';
-  // Beschriftetes Feld mit Hinweis und Fehlermeldung (über aria-describedby verknüpft).
+  // Labelled field with hint and error message (linked through aria-describedby).
   let {
     id,
     label,

@@ -1,6 +1,6 @@
-//! Das Ziel eines Mailservers wird beim Versand geprüft und die geprüfte Adresse für die Verbindung benutzt
-//! (kein zweites Auflösen: DNS-Rebinding). Ohne Datenbank, mit einer Attrappe als SMTP-Server und einem
-//! Auflöser, der frei erfundene Antworten gibt.
+//! A mail server's target is checked on sending and the checked address is used for the connection
+//! (no second resolution: DNS rebinding). Without a database, with a fake SMTP server and a
+//! resolver that gives freely invented answers.
 
 use chrono::NaiveDateTime;
 use newsletter::config::SmtpTls;
@@ -17,7 +17,7 @@ use std::time::Duration;
 
 const SCHLUESSEL: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
-/// Minimaler SMTP-Server ohne TLS; hält die Zeilen fest, die Clients schicken.
+/// Minimal SMTP server without TLS; records the lines clients send.
 async fn smtp_attrappe() -> (u16, Arc<Mutex<Vec<String>>>) {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -108,8 +108,8 @@ fn mailer(intern_erlaubt: bool, aufloeser: Aufloeser) -> SmtpMailer {
     SmtpMailer::new(EncryptionKey::from_text(SCHLUESSEL).unwrap(), i).mit_aufloeser(aufloeser)
 }
 
-/// Der Name wird einmal aufgelöst; die Verbindung geht an genau diese Adresse (der Name selbst ist im
-/// System-DNS nicht auflösbar, ein zweites Auflösen durch die Verbindung würde scheitern).
+/// The name is resolved once; the connection goes to exactly this address (the name itself cannot be
+/// resolved in the system DNS, a second resolution by the connection would fail).
 #[tokio::test]
 async fn verbindung_geht_an_die_einmal_aufgeloeste_adresse() {
     let (port, log) = smtp_attrappe().await;
@@ -133,8 +133,8 @@ async fn verbindung_geht_an_die_einmal_aufgeloeste_adresse() {
     );
 }
 
-/// Ohne Freigabe geht nichts an interne Ziele: weder an eine Adresse noch an einen Namen, der dorthin zeigt.
-/// Die Sperre ist ein Warten (kein Fehlversuch), damit der Versand nach der Freigabe von selbst weiterläuft.
+/// Without permission nothing goes to internal targets: neither to an address nor to a name pointing there.
+/// The block is a waiting (no failed attempt), so that the send continues by itself after the permission.
 #[tokio::test]
 async fn versand_lehnt_interne_ziele_ohne_freigabe_ab() {
     let (port, log) = smtp_attrappe().await;
@@ -157,7 +157,7 @@ async fn versand_lehnt_interne_ziele_ohne_freigabe_ab() {
     assert!(log.lock().unwrap().is_empty(), "es gab eine Verbindung");
 }
 
-/// Ein fehlendes Passwort ist ebenfalls ein Warten: nach dem Eintragen läuft der Versand weiter.
+/// A missing password is a waiting too: after entering it the send continues.
 #[tokio::test]
 async fn fehlendes_passwort_laesst_den_versand_warten() {
     let (port, log) = smtp_attrappe().await;
@@ -172,13 +172,13 @@ async fn fehlendes_passwort_laesst_den_versand_warten() {
         panic!("Warten erwartet: {e:?}");
     };
     assert!(t.contains("Passwort") && t.contains("„Mailserver“"), "{t}");
-    // Dieselbe Meldung erscheint in Test-Mails: kein Versprechen, dass ein Versand weiterläuft.
+    // The same message appears in test mails: no promise that a send continues.
     assert!(!t.contains("Versand") && !t.contains("von selbst"), "{t}");
     assert!(log.lock().unwrap().is_empty(), "es gab eine Verbindung");
 }
 
-/// DNS-Rebinding: Der Name zeigt bei der Prüfung auf eine öffentliche Adresse und bei einer zweiten Auflösung
-/// auf den eigenen Rechner. Die Verbindung darf nicht neu auflösen.
+/// DNS rebinding: at the check the name points to a public address and at a second resolution
+/// to the own machine. The connection must not resolve anew.
 #[tokio::test]
 async fn zweite_aufloesung_wuerde_nach_innen_zeigen() {
     let (port, log) = smtp_attrappe().await;
@@ -188,14 +188,14 @@ async fn zweite_aufloesung_wuerde_nach_innen_zeigen() {
         false,
         Arc::new(move |_, _| {
             let ip = if zaehler.fetch_add(1, Ordering::SeqCst) == 0 {
-                "192.0.2.25" // Dokumentationsnetz: öffentlich, aber nicht erreichbar
+                "192.0.2.25" // documentation network: public, but not reachable
             } else {
                 "127.0.0.1"
             };
             vec![ip.parse::<IpAddr>().unwrap()]
         }),
     );
-    // Die Verbindung zur öffentlichen Adresse bleibt hängen oder scheitert; sie darf nie bei der Attrappe landen.
+    // The connection to the public address hangs or fails; it must never end up at the fake.
     let _ = tokio::time::timeout(
         Duration::from_secs(2),
         m.send(&mailserver("rebinding.example.test", port), mail()),
@@ -213,7 +213,7 @@ async fn zweite_aufloesung_wuerde_nach_innen_zeigen() {
     );
 }
 
-/// Antwortet der Postausgang unverständlich, ist unklar, ob die Mail raus ist: endgültig, nicht wiederholen.
+/// If the outbox answers unintelligibly, it is unclear whether the mail went out: final, do not retry.
 #[tokio::test]
 async fn unverstaendliche_antwort_ist_endgueltig() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -244,7 +244,7 @@ async fn unverstaendliche_antwort_ist_endgueltig() {
                 return;
             }
             if antwort.starts_with(b"x9z") {
-                return; // Verbindung bricht mitten in der Antwort ab
+                return; // connection breaks off in the middle of the answer
             }
         }
     });

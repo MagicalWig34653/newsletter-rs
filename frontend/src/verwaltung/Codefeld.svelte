@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Codeeingabe im Stil der Fleet-Anmeldung (thermoctl-fleet: templates/ui/login.html, static/ui/auth.js):
-  // ein einziges echtes Eingabefeld (Beschriftung, Einfügen, Ziffernblock, „Code aus SMS/E-Mail“ des Handys) liegt fast
-  // unsichtbar über sechs Kästchen, die nur seinen Inhalt zeigen. Nach der sechsten Ziffer wird der Code von selbst
-  // abgeschickt (`fertig`), ein Knopf ist nur der Ausweg. Wer keine App zur Hand hat, wechselt zum Wiederherstellungscode.
+  // Code entry in the style of the Fleet sign-in (thermoctl-fleet: templates/ui/login.html, static/ui/auth.js):
+  // one single real input field (label, paste, number pad, the phone's „code from SMS/email“) lies almost
+  // invisibly over six boxes that only show its content. After the sixth digit the code is submitted by itself
+  // (`fertig`), a button is only the fallback. Whoever has no app at hand switches to the recovery code.
   import { onDestroy } from 'svelte';
   import { Input } from '$lib/components/ui/input';
   import { Label } from '$lib/components/ui/label';
@@ -20,12 +20,12 @@
     id: string;
     titel: string;
     wert?: string;
-    /** Wird 220 ms nach der sechsten Ziffer aufgerufen. Ohne diese Funktion schickt nur der Knopf des Formulars ab. */
+    /** Called 220 ms after the sixth digit. Without this function only the form's button submits. */
     fertig?: () => void;
     pruefend?: boolean;
     fehler?: string | null;
     hinweis?: string;
-    /** Bietet den Wechsel zum Wiederherstellungscode an (zweite Stufe mit App). */
+    /** Offers the switch to the recovery code (second factor with app). */
     wiederherstellung?: boolean;
   } = $props();
 
@@ -39,7 +39,7 @@
   const aktuell = $derived(Math.min(stelle, LAENGE - 1));
   const beschreibt = $derived(`${id}-hinweis${fehler ? ` ${id}-fehler` : ''}`);
 
-  // Eine neue Fehlermeldung gilt, bis die Person etwas ändert.
+  // A new error message applies until the person changes something.
   $effect(() => {
     if (fehler) geaendert = false;
   });
@@ -176,7 +176,7 @@
       border-color 0.2s,
       box-shadow 0.2s;
   }
-  /* Dunkel: Rand und Fläche heller als der Grund, sonst verschwinden die Kästchen. */
+  /* Dark: border and surface lighter than the background, otherwise the boxes disappear. */
   :global(.dark) .code-box {
     border-color: color-mix(in oklab, var(--foreground) 28%, transparent);
     background: color-mix(in oklab, var(--foreground) 6%, var(--background));

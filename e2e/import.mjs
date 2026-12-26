@@ -41,7 +41,7 @@ const openImport = async (p = owner) => {
   // With nothing chosen yet, picking the file is the main action and looks like it (orange).
   const pick = p.locator('label[for="datei-zip"]');
   await pick.waitFor();
-  assert.equal(await pick.evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(244, 130, 47)', 'file button is not the main button');
+  assert.equal(await pick.evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(207, 68, 0)', 'file button is not the main button');
   await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
   await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(FILE);
   await p.getByRole('button', { name: 'Probelauf' }).click();

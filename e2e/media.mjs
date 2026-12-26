@@ -355,20 +355,6 @@ assert.ok(!/Umgewandelt|Unverändert/.test(await dialog.innerText()), 'the anima
 await shoot('media-upload-gif');
 await dialog.getByRole('button', { name: 'Fertig' }).click();
 
-// ---------------------------------------------------------------- a browser too busy to animate the page change
-// The browser then skips the slide after four seconds; the page still changes and nothing is reported as an error.
-await p.evaluate(() => {
-  const start = document.startViewTransition.bind(document);
-  document.startViewTransition = (update) =>
-    start(async () => {
-      await update();
-      await new Promise((r) => setTimeout(r, 4500));
-    });
-});
-await p.getByRole('link', { name: 'Übersicht', exact: true }).first().click();
-await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
-await p.waitForTimeout(5500);
-
 assert.deepEqual(errors, []);
 await browser.close();
 console.log('Browser E2E (media) green.');

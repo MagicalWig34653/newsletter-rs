@@ -1,9 +1,9 @@
-// Bilder zu „Entwürfe“ und „Versände“ (hell/dunkel, Rechner 1280×800 und Handy 390×844) mit Beispieldaten.
-// Aufruf nur über scripts/bilder-entwuerfe.sh (setzt BASE, MAILPIT_API, OUT, VERWALTER_LINK, DB_CONTAINER).
-// Mailpit lehnt Adressen unter alt.example.test ab (wie ein echter Mailserver): der Bericht zeigt Fehlschläge.
-// Zwei Läufe über dieselbe Datenbank (BILDER_TEIL=1 und 2, siehe bilder-entwuerfe.sh): Teil 1 mit kleiner Stundengrenze,
-// die den zweiten Versand mitten im Lauf hält („läuft“); Teil 2 ohne Grenzen, damit die Versände nach der Freigabe
-// wirklich durchlaufen und jede Darstellung ihren eigenen, unterscheidbaren Newsletter bekommt.
+// Pictures of "Entwürfe" and "Versände" (light/dark, desktop 1280×800 and phone 390×844) with sample data.
+// Run only via scripts/bilder-entwuerfe.sh (sets BASE, MAILPIT_API, OUT, VERWALTER_LINK, DB_CONTAINER).
+// Mailpit rejects addresses under alt.example.test (like a real mail server): the report shows failures.
+// Two runs over the same database (BILDER_TEIL=1 and 2, see bilder-entwuerfe.sh): part 1 with a small hourly limit
+// that stops the second sending midway ("läuft"); part 2 without limits, so that the sendings really complete after
+// approval and every display mode gets its own, distinguishable newsletter.
 import { chromium } from './node_modules/playwright/index.mjs';
 import { darstellung, foto, link, mailJa, passkeyEinrichten, postfach, verwaltungsApi, warte } from './browser-hilfen.mjs';
 import { execFileSync } from 'node:child_process';
@@ -23,7 +23,7 @@ mailJa(browser);
 
 const { mail, bekannte } = postfach(API);
 
-// Teil 1: Verwalter richtet seinen Passkey ein und die Sitzung wird gemerkt; Teil 2 meldet sich damit wieder an.
+// Part 1: the administrator sets up a passkey and the session is remembered; part 2 signs in with it again.
 let daten;
 if (TEIL === '1') {
   daten = await browser.newContext();
@@ -35,7 +35,7 @@ const { rq, post, get } = await verwaltungsApi(daten, BASE, bestaetigungFrisch);
 if (TEIL === '1') await post('customers/1', { name: 'Beispielpraxis' });
 const zustand = await daten.storageState({ path: STATE });
 
-// ---------------------------------------------------------------- Bilder
+// ---------------------------------------------------------------- pictures
 const RECHNER = { width: 1280, height: 800 };
 const HANDY = { width: 390, height: 844 };
 const geraete = { rechner: RECHNER, handy: HANDY };
@@ -48,7 +48,7 @@ const geh = async (p, pfad, titel) => {
 
 const kontext = (modus, geraet) => darstellung(browser, modus, geraet, geraete[geraet], zustand);
 
-/** `voll`: ganze Seite; sonst nur das, was ohne Scrollen im Fenster steht (so sieht es die Person). */
+/** `voll`: whole page; otherwise only what is in the window without scrolling (as the person sees it). */
 async function bild(p, name, modus, geraet, { voll = false, markiere = [] } = {}) {
   await p.getByText('Wird geladen …').first().waitFor({ state: 'detached' });
   await p.waitForTimeout(250);
@@ -91,7 +91,7 @@ async function bisStatus(id, ok, sek = 90) {
   throw new Error(`Versand ${id} erreicht den Zustand nicht`);
 }
 if (TEIL === '1') {
-// 1) Leere Listen (noch nichts angelegt).
+// 1) Empty lists (nothing created yet).
 await alle(async (p, m, g) => {
   await geh(p, '/drafts', 'Entwürfe');
   await p.getByText('Noch keine Entwürfe.').waitFor();
@@ -101,7 +101,7 @@ await alle(async (p, m, g) => {
   await bild(p, 'versaende-leer', m, g, { voll: true });
 });
 
-// 2) Beispieldaten: Leser, zwei nicht erreichbare Adressen, ein fertiger, ein laufender, ein angehaltener Versand, zwei Entwürfe.
+// 2) Sample data: readers, two unreachable addresses, a finished, a running and a paused sending, two drafts.
 const leser = ['anna.beispiel', 'bernd.muster', 'carla.test', 'dirk.probe', 'erika.demo'];
 for (const [i, n] of leser.entries()) {
   const email = `${n}@example.test`;
@@ -131,7 +131,7 @@ const v2 = await post('campaigns', { betreff: 'Sprechzeiten ab Januar', text: `G
 const html = '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#1f2933}.k{max-width:600px;margin:0 auto;padding:24px}h1{color:#0054a3;font-size:24px}a.b{display:inline-block;background:#0054a3;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none}</style></head><body><div class="k"><h1>Einladung zum Sommerfest</h1><p>Am 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Es gibt Kaffee, Kuchen und Musik.</p><p><a class="b" href="https://example.test/sommerfest">Zum Programm</a></p><p>Wir freuen uns auf Sie!</p></div></body></html>';
 const vSommer = await post('campaigns', { betreff: 'Einladung zum Sommerfest', text: `Guten Tag,\n\nam 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Wir freuen uns auf Sie!${gruss}`, html });
 
-// 3) Listen mit Inhalt.
+// 3) Lists with content.
 await alle(async (p, m, g) => {
   await geh(p, '/drafts', 'Entwürfe');
   await p.getByRole('link', { name: /Sprechzeiten ab Januar/ }).waitFor();
@@ -141,7 +141,7 @@ await alle(async (p, m, g) => {
   await bild(p, 'versaende-liste', m, g, { voll: true });
 });
 
-// 4) Entwurf: Vorschau neben dem Text (Rechner) bzw. hinter dem Umschalter (Handy).
+// 4) Draft: preview beside the text (desktop) or behind the switch (phone).
 await alle(async (p, m, g) => {
   await geh(p, '/drafts/new', 'Neuer Entwurf');
   await bild(p, 'entwurf-neu', m, g, { markiere: g === 'handy' ? [UMSCHALTER] : [VOR] });
@@ -160,7 +160,7 @@ await alle(async (p, m, g) => {
   }
 });
 
-// 5) Bericht eines Versands (fertig, mit Fehlschlägen): Rechner nebeneinander, Handy mit Umschalter.
+// 5) Report of a sending (finished, with failures): side by side on desktop, with a switch on the phone.
 await alle(async (p, m, g) => {
   await geh(p, `/campaigns/${v1.id}`, 'Neuigkeiten im Dezember');
   await bild(p, 'versand-bericht', m, g, { markiere: g === 'handy' ? [UMSCHALTER] : [VOR] });
@@ -171,7 +171,7 @@ await alle(async (p, m, g) => {
 }
 
 if (TEIL === '2') {
-// 6) Nach der Freigabe: die Person landet bei den Versänden und sieht den Fortschritt (je Darstellung ein eigener Entwurf).
+// 6) After approval: the person lands at the sendings and sees the progress (one own draft per display mode).
 const betreffe = ['Praxis am 2. Januar geschlossen', 'Neue Telefonnummer ab Februar', 'Erinnerung: Vorsorgetermin vereinbaren', 'Dank für ein gutes Jahr'];
 let nr = 0;
 for (const m of modi) {
@@ -190,7 +190,7 @@ for (const m of modi) {
     await p.getByText(/Freigegeben\. .*nach und nach verschickt\./).waitFor();
     await p.waitForURL(new RegExp(`/admin/campaigns/${v.id}$`));
     await bild(p, 'versand-freigegeben', m, g, { markiere: ['[aria-labelledby=fortschritt]'] });
-    // Der Entwurf ist aus „Entwürfe“ verschwunden und steht unter „Versände“.
+    // The draft has disappeared from "Entwürfe" and is listed under "Versände".
     await geh(p, '/campaigns', 'Versände');
     await p.getByRole("link", { name: new RegExp(betreff) }).first().waitFor();
     await bild(p, 'versaende-nach-freigabe', m, g, { voll: true });

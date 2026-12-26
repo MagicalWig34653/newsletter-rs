@@ -1,13 +1,14 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2034  # NEU_PLAIN und NEU_STUFE liest der Aufrufer
-# „Was ist neu“ für update.sh beider Wege: die Änderungsliste (CHANGELOG_PFAD) aus dem neuen und dem laufenden Abbild.
-# Gesourct von lib.sh (braucht dessen step, hinweis, ui_mode, Farben).
+# shellcheck disable=SC2034  # the caller reads NEU_PLAIN and NEU_STUFE
+# "What's new" for update.sh of both paths: the change list (CHANGELOG_PFAD) from the new and the running image.
+# Sourced by lib.sh (needs its step, hinweis, ui_mode, colors).
 
-# Änderungsliste: nur Einträge, die das laufende Abbild noch nicht kennt. Stufen nach der Überschrift darüber:
-# „Breaking“ rot, „Handgriffe“/„Migration“ gelb, alles andere (Neu, Geändert, Behoben) grün. Eintrag = „- “-Zeile
-# samt Folgezeilen; als bekannt gilt, wessen erste Zeile im alten CHANGELOG steht.
+# Change list: only entries the running image does not know yet. Levels follow the heading above them:
+# "Breaking" red, "Handgriffe"/"Migration" yellow, everything else (Neu, Geändert, Behoben) green. An entry is a "- "
+# line
+# including its continuation lines; it counts as known if its first line is in the old CHANGELOG.
 NEU_PLAIN="" NEU_STUFE=""
-neu_filtern() { # ALTDATEI NEUDATEI BREITE -> Zeilen „STUFE<TAB>TEXT“ (K Kopf, B, H, N)
+neu_filtern() { # OLDFILE NEWFILE WIDTH -> lines "LEVEL<TAB>TEXT" (K heading, B, H, N)
   awk -v W="$3" '
     function stufe(t) { t = tolower(t); if (t ~ /breaking|inkompatibel/) return "B"; if (t ~ /handgriff|migration|manuell/) return "H"; return "N" }
     function wrap(txt, st,   n, i, w, z, first) {
@@ -39,7 +40,7 @@ neu_filtern() { # ALTDATEI NEUDATEI BREITE -> Zeilen „STUFE<TAB>TEXT“ (K Kop
   ' "$1" "$2"
 }
 
-was_ist_neu() { # IMAGE TAG [LAUFENDER_TAG]: Liste zeigen (Zeilenmodus) oder für den Bestätigungsdialog bereithalten (NEU_PLAIN)
+was_ist_neu() { # show the list (line mode) or keep it for the confirmation dialog (NEU_PLAIN)
   step "Was ist neu"
   NEU_PLAIN="" NEU_STUFE=""
   if [ "${DRY:-0}" = 1 ]; then trocken "$CHANGELOG_PFAD aus $1:$2 zeigen (nur Neues gegenüber ${3:-dem laufenden Stand})"; return 0; fi

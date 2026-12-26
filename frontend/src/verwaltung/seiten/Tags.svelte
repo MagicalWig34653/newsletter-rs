@@ -15,7 +15,7 @@
 
   type Tag = { id: number; kennung: string; name: string; anzahl: number };
 
-  // Der neutrale Vorschlag des Programms, wenn die Felder leer bleiben.
+  // The program's neutral suggestion when the fields are left empty.
 
   let tags = $state<Tag[] | null>(null);
   let fehler = $state<string | null>(null);
@@ -31,7 +31,7 @@
 
   const personen = (n: number) => `${zahl(n)} ${n === 1 ? 'Person' : 'Personen'}`;
 
-  // Ein Dialog für „Neuer Tag“, „Tag bearbeiten“ und die Rückfrage vor dem Löschen.
+  // One dialog for „Neuer Tag“, „Tag bearbeiten“ and the question before deleting.
   let offen = $state(false);
   let schritt = $state<'neu' | 'bearbeiten' | 'loeschen'>('neu');
   let gewaehlt = $state<Tag | null>(null);
@@ -70,7 +70,7 @@
 
 <Kopf titel="Tags" text="Merkmale an Adressen, zum Beispiel wer sich für den Kartenverkauf eingetragen hat.">
   {#snippet aktionen()}
-    <!-- Ohne Tags steht der Knopf unten bei der Erklärung. -->
+    <!-- Without tags the button stands below at the explanation. -->
     {#if darf && tags?.length}
       <Button onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Tag</Button>
     {/if}

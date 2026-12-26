@@ -690,7 +690,7 @@ impl Store {
     pub async fn media_use_counts(
         &self,
     ) -> Result<std::collections::HashMap<u64, i64>, sqlx::Error> {
-        // nl-frei: Kundenrecht `versand.lesen`, only a number per medium, no subject
+        // nl-frei: customer right `versand.lesen`, only a number per medium, no subject
         let rows: Vec<(u64, i64)> = sqlx::query_as(
             "SELECT m.id, CAST(COUNT(k.id) AS SIGNED) FROM media m \
              JOIN campaigns k ON k.mandant_id = m.customer_id \
@@ -829,7 +829,7 @@ impl Store {
         conn: &mut MySqlConnection,
         token: &str,
     ) -> Result<(), sqlx::Error> {
-        // nl-frei: Kundenrecht `versand.bearbeiten` on the medium; only the test mail of drafts is reset
+        // nl-frei: customer right `versand.bearbeiten` on the medium; only the test mail of drafts is reset
         sqlx::query(
             "UPDATE campaigns SET tested_hash = NULL, test_code = NULL WHERE mandant_id = ? AND status = 'draft' \
              AND (LOCATE(?, body_text) > 0 OR LOCATE(?, COALESCE(body_html, '')) > 0)",

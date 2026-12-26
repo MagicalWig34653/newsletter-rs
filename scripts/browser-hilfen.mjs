@@ -1,12 +1,13 @@
-// Gemeinsame Hilfen der Browser-Skripte (Bilder und E2E): Rückfrage vor Mails, Mailpit, Passkey, Darstellung, Bild.
+// Shared helpers of the browser scripts (pictures and E2E): confirmation before mails, Mailpit, passkey, theme,
+// picture.
 
 import dgram from 'node:dgram';
 import { readFileSync } from 'node:fs';
 
-// Browser-Skripte, die nicht die Rückfrage vor einer Mail zeigen wollen, beantworten sie mit „Ja“: Jede ändernde
-// Anfrage der Seite geht mit der Kopfzeile `X-Mail-Bestaetigt: ja` an die Verwaltung (wie nach „Ja, senden“).
-// Mit `zustand.zeigen = true` bleibt die Rückfrage stehen, so prüfen die Tests den Dialog selbst.
-// Aufrufe über `context.request` laufen nicht über die Seite; sie setzen die Kopfzeile selbst.
+// Browser scripts that do not want to show the confirmation before a mail answer it with "Ja": every changing
+// request of the page goes to the administration with the header `X-Mail-Bestaetigt: ja` (as after "Ja, senden").
+// With `zustand.zeigen = true` the confirmation stays, so the tests check the dialog itself.
+// Calls through `context.request` do not go through the page; they set the header themselves.
 export function mailJa(browser, zustand = { zeigen: false }) {
   const neu = browser.newContext.bind(browser);
   browser.newContext = async (...args) => {
@@ -26,13 +27,13 @@ export function mailJa(browser, zustand = { zeigen: false }) {
 
 export const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Zugriff auf die Mails in Mailpit (`api` = dessen Adresse). */
+/** Access to the mails in Mailpit (`api` = its address). */
 export function postfach(api) {
   const mailListe = async (to, subject) => {
     const sr = await (await fetch(`${api}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json();
     return (sr.messages ?? []).filter((x) => x.Subject.includes(subject));
   };
-  /** Text der neuesten Mail an `to` mit `subject`; mit `nach` nur eine mit anderer ID. */
+  /** Text of the newest mail to `to` with `subject`; with `nach` only one with a different ID. */
   const mail = async (to, subject, nach = new Set()) => {
     for (let i = 0; i < 200; i++) {
       const m = (await mailListe(to, subject)).find((x) => !nach.has(x.ID));
@@ -51,7 +52,7 @@ export function link(text, path) {
   return m[0];
 }
 
-/** Virtueller Authenticator (CDP WebAuthn) für eine Seite, wie ein Gerät mit Fingerabdruck. */
+/** Virtual authenticator (CDP WebAuthn) for a page, like a device with a fingerprint reader. */
 export async function authenticator(p, schluessel = [], geprueft = true) {
   // The virtual authenticator would pick an offered passkey at once, so these scripts use the button.
   await p.addInitScript(() => (window.PublicKeyCredential.isConditionalMediationAvailable = async () => false));
@@ -64,11 +65,11 @@ export async function authenticator(p, schluessel = [], geprueft = true) {
   return async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials;
 }
 
-/** Passkey über den Einrichtungslink anlegen; liefert wie `authenticator` den Zugriff auf die Schlüssel. */
+/** Create a passkey through the setup link; returns access to the keys like `authenticator`. */
 export async function passkeyEinrichten(s, url) {
   const schluessel = await authenticator(s);
   await s.goto(url);
-  // Wer ein Passwort nehmen darf, wählt zuerst den Weg.
+  // Whoever may take a password chooses the way first.
   await s.getByRole('button', { name: /^Passkey/ }).first().waitFor();
   if (await s.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await s.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
   await s.getByRole('button', { name: 'Passkey einrichten' }).click();
@@ -76,7 +77,7 @@ export async function passkeyEinrichten(s, url) {
   return schluessel;
 }
 
-/** Aufrufe der Verwaltung mit der Sitzung des Kontexts; `vorher` läuft vor jeder Änderung. */
+/** Calls to the administration with the context's session; `vorher` runs before every change. */
 export async function verwaltungsApi(ctx, base, vorher = () => {}) {
   const rq = ctx.request;
   const { csrf } = await (await rq.get(`${base}/admin/api/session`)).json();
@@ -90,7 +91,7 @@ export async function verwaltungsApi(ctx, base, vorher = () => {}) {
   return { rq, post, get };
 }
 
-/** Neue Seite in Darstellung `modus` (hell/dunkel) und Gerät (`handy` oder Rechner) mit deutscher Oberfläche. */
+/** New page in theme `modus` (light/dark) and device (`handy` or desktop) with a German interface. */
 export async function darstellung(browser, modus, geraet, viewport, storageState) {
   const handy = geraet === 'handy';
   const ctx = await browser.newContext({
@@ -143,15 +144,19 @@ export async function useWideFont(page) {
   }, WIDE_FONT);
 }
 
-/** Bildschirmfoto ohne Fokus und Hover (außer `behalten`). `voll`: ganze Seite, sonst nur das Fenster; `caption`: Zeile darunter. */
+/**
+ * Screenshot without focus and hover (unless `behalten`). `voll`: whole page, else window only; `caption`: line
+ * below.
+ */
 export async function foto(p, file, { voll, handy, caption, behalten }) {
-  // `behalten`: Fokus und Maus bleiben, wo sie sind (ein Tooltip soll im Bild stehen).
+  // `behalten`: focus and mouse stay where they are (a tooltip should be in the picture).
   if (!behalten) await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-  // Maus aus dem Bild: sonst zeigt der zuletzt geklickte Knopf seinen Hover-Zustand (wirkt im Dunkeln grau).
+  // Move the mouse out of the picture: otherwise the last clicked button shows its hover state (looks grey in dark
+  // mode).
   if (!handy && !behalten) { const v = p.viewportSize(); await p.mouse.move(v.width - 2, v.height - 2); }
   const vp = p.viewportSize();
   if (voll) {
-    // Ganze Seite: Fenster so hoch wie der Inhalt, damit feste Teile (Seitenleiste) bis unten reichen.
+    // Whole page: window as tall as the content so that fixed parts (sidebar) reach the bottom.
     const hoehe = await p.evaluate(() => document.documentElement.scrollHeight);
     if (hoehe > vp.height) await p.setViewportSize({ width: vp.width, height: hoehe });
     await p.waitForTimeout(150);

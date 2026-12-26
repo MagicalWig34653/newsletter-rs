@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Test der Betriebsskripte deploy/swarm/setup.sh, settings.sh und update.sh --redeploy, ohne Docker und ohne Server:
-# docker und whiptail sind Stubs auf PATH, der Projektordner ist ein Wegwerf-Ordner wie der Checkout von deploy.
-#   scripts/test-deploy-skripte.sh        (braucht Bash 4.4+, auf macOS /opt/homebrew/bin/bash; make test wählt sie)
-# Geprüft: --set gültig/ungültig, Grenzen, unbekannte Variablen, Quotierung (die .env wird wie in update.sh per Bash
-# gelesen), --check, Sicherung, Modus 0600, Geheimnisse nie in Datei oder Ausgabe, Menü; setup.sh --dry-run ändert
-# nichts, nicht-interaktiver Lauf legt .env und die Secrets an (Schlüssel für die Geheimnisse in der Datenbank erzeugt), fragt
-# keinen Mailserver ab, nie still überschreiben; update.sh legt einen fehlenden Schlüssel einmal an.
-# shellcheck disable=SC2016,SC2012,SC1111  # $ und Backticks in Testdaten sind Absicht; Sicherungen per ls gezählt
+# Test of the operating scripts deploy/swarm/setup.sh, settings.sh and update.sh --redeploy, without Docker or a server:
+# docker and whiptail are stubs on PATH, the project folder is a throwaway folder like the checkout of deploy.
+#   scripts/test-deploy-skripte.sh        (needs Bash 4.4+, on macOS /opt/homebrew/bin/bash; make test picks it)
+# Checked: --set valid/invalid, limits, unknown variables, quoting (.env is read with Bash as in update.sh),
+# --check, backup, mode 0600, secrets never in file or output, menu; setup.sh --dry-run changes nothing, a
+# non-interactive run creates .env and the secrets (key of the secrets in the database generated), asks for no mail
+# server, never overwrites silently; update.sh creates a missing key once.
+# shellcheck disable=SC2016,SC2012,SC1111  # $ and backticks in test data are intended; backups counted with ls
 set -uo pipefail
 QUELLE="$(cd "$(dirname "$0")/.." && pwd)"
 B="${BASH:-bash}"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
-unset NO_COLOR NEWSLETTER_FARBE NEWSLETTER_UI NO_TUI # die Prüfungen setzen sie selbst
+unset NO_COLOR NEWSLETTER_FARBE NEWSLETTER_UI NO_TUI # the checks set them themselves
 export NEWSLETTER_CRON_DIR="$WORK/no-cron" # never depend on the cron of the host (Linux CI has /etc/cron.d)
 export STUB_LOG="$WORK/stub.log" STUB_DIR="$WORK/stub"
 mkdir -p "$STUB_DIR"
@@ -64,7 +64,7 @@ chmod +x "$WORK/bin/docker" "$WORK/bin/whiptail" "$WORK/bin/curl"
 export PATH="$WORK/bin:$PATH"
 
 fehler=0; anzahl=0
-pruefe() { # Name Befehl...
+pruefe() { # name command...
   local name="$1"; shift
   anzahl=$((anzahl + 1))
   if "$@" >/dev/null 2>&1; then echo "ok    $name"; else echo "FEHLT $name"; fehler=$((fehler + 1)); fi
@@ -73,16 +73,16 @@ nicht() { ! "$@"; }
 modus() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
 enthaelt() { grep -qF -- "$2" "$1"; }
 gleich() { [ "$1" = "$2" ]; }
-lies_wie_update() { # Datei Variable -> Wert, wie update.sh die .env liest; Fehler bei jeder Meldung auf stderr
+lies_wie_update() { # file variable -> value, as update.sh reads .env; errors on any message on stderr
   local err out
   out="$(env -i PATH="$PATH" "$B" -c 'set -eu; set -a; . "$1"; set +a; printf %s "${!2}"' _ "$1" "$2" 2>"$WORK/lies.err")" || return 1
   err="$(cat "$WORK/lies.err")"; [ -z "$err" ] || return 1
   printf '%s' "$out"
 }
 wert_ist() { [ "$(lies_wie_update "$1" "$2")" = "$3" ]; }
-env_von() { sed -n "s/^$1=//p" "$2" | tail -n 1 | tr -d "'\""; } # KEY DATEI
+env_von() { sed -n "s/^$1=//p" "$2" | tail -n 1 | tr -d "'\""; } # KEY FILE
 
-# genau der Dateisatz des Branches deploy (deploy/branch/export.sh): fehlt dort eine Datei, fehlt sie auch hier
+# exactly the file set of the branch deploy (deploy/branch/export.sh): a file missing there is missing here too
 projekt() { "$B" "$QUELLE/deploy/branch/export.sh" "$1"; }
 
 # ---------------------------------------------------------------- Takeover paths removed (card 6126F783)
@@ -123,7 +123,7 @@ echo "== Branch deploy: jedes Skript startet aus dem ausgelieferten Dateisatz"
 D="$WORK/deploy-branch"; projekt "$D"
 for s in "$QUELLE"/deploy/swarm/*.sh "$QUELLE"/deploy/compose/*.sh "$QUELLE"/scripts/{backup,restore}-db.sh; do
   s="${s#"$QUELLE"/}"
-  case "${s##*/}" in lib.sh|lock.sh|changes.sh|placement.sh|secrets.sh) continue ;; esac # nur eingebunden
+  case "${s##*/}" in lib.sh|lock.sh|changes.sh|placement.sh|secrets.sh) continue ;; esac # only sourced
   pruefe "$s --help" bash -c 'out="$(timeout 60 "$1" "$2" --help 2>&1)" || { echo "$out"; exit 1; }' _ "$B" "$D/$s"
 done
 
@@ -229,8 +229,8 @@ pruefe "fehlende .env: --set verweigert" bash -c '"$1" "$2" --env "$3/fehlt.env"
 
 echo "== Menü (whiptail-Stub)"
 neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
-# 1 Hauptmenü -> Gruppe Abbild und Stack, 2 Gruppe -> Port, 3 Eingabe, 4 Gruppe -> Zurück,
-# 5 Hauptmenü -> Speichern, 6 Übersicht, 7 Ja, 8 Gespeichert, 9 Hauptmenü -> Beenden
+# 1 main menu -> group "Abbild und Stack", 2 group -> port, 3 input, 4 group -> back,
+# 5 main menu -> save, 6 overview, 7 yes, 8 saved, 9 main menu -> quit
 printf '%s\n' '0|Abbild und Stack' '0|NEWSLETTER_SWARM_PORT' '0|38107' '1|' \
   '0|Speichern' '0|' '0|' '0|' '1|' > "$STUB_DIR/wt.skript"
 SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/menu.out" 2>&1 </dev/null
@@ -301,7 +301,7 @@ for w in 0 11 zwei; do
   pruefe "--set NEWSLETTER_REPLICAS=$w: abgelehnt" nicht st --env "$E" --set "NEWSLETTER_REPLICAS=$w"
 done
 pruefe "--set Node mit Leerzeichen: abgelehnt" nicht st --env "$E" --set "NEWSLETTER_BEVORZUGTER_NODE=a b"
-# Eigener Dienst mit eigenem Port auf dem bevorzugten Node (Abnahme f-74f4b880, Vorbild Todolino placement.sh)
+# Own service with own port on the preferred node (acceptance f-74f4b880, modelled on Todolino placement.sh)
 pruefe "--set Replikas und Port des bevorzugten Dienstes: angenommen" st --env "$E" --set NEWSLETTER_BEVORZUGT_REPLICAS=2 --set NEWSLETTER_BEVORZUGT_PORT=38095
 pruefe "  gespeichert" bash -c 'grep -qx NEWSLETTER_BEVORZUGT_REPLICAS=2 "$1" && grep -qx NEWSLETTER_BEVORZUGT_PORT=38095 "$1"' _ "$E"
 for w in 0 11 zwei; do
@@ -312,7 +312,7 @@ for w in 0 70000 acht; do
 done
 neu
 pruefe "--set mit demselben Port für beide Dienste: abgelehnt (nichts gespeichert)" nicht st --env "$E" --set NEWSLETTER_BEVORZUGTER_NODE=knoten-2 --set NEWSLETTER_BEVORZUGT_PORT=38090
-printf '%s\n' NEWSLETTER_BEVORZUGTER_NODE=knoten-2 NEWSLETTER_BEVORZUGT_PORT=38090 >> "$E" # von Hand eingetragen: --check findet es
+printf '%s\n' NEWSLETTER_BEVORZUGTER_NODE=knoten-2 NEWSLETTER_BEVORZUGT_PORT=38090 >> "$E" # entered by hand: --check finds it
 st --env "$E" --check > "$WORK/check.out" 2>&1; rc=$?
 pruefe "--check: bevorzugter Port gleich allgemeiner Port: Fehler" bash -c '[ "$1" = 1 ] && grep -q "FEHLER.*NEWSLETTER_BEVORZUGT_PORT.*NEWSLETTER_SWARM_PORT" "$2"' _ "$rc" "$WORK/check.out"
 neu
@@ -326,14 +326,14 @@ pruefe "--check: Node, den es im Swarm nicht gibt: Fehler mit den vorhandenen Na
 for k in NEWSLETTER_BEVORZUGTER_NODE NEWSLETTER_BEVORZUGT_REPLICAS NEWSLETTER_BEVORZUGT_PORT; do
   pruefe "--info $k: nennt den Proxy (bevorzugter Port zuerst, allgemeiner als backup)" bash -c '"$1" "$2" --env "$3" --info "$4" | grep -q "backup"' _ "$B" "$S" "$E" "$k"
 done
-# Menü: die vorhandenen Nodes stehen zur Auswahl (Abnahme f-74f4b880, Heuristik 6)
+# Menu: the existing nodes are offered (acceptance f-74f4b880, heuristic 6)
 neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
 printf '%s\n' '0|Abbild und Stack' '0|NEWSLETTER_BEVORZUGTER_NODE' '0|knoten-2' '1|' '1|' '0|' > "$STUB_DIR/wt.skript"
 STUB_NODES="knoten-1 knoten-2" SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/node-menu.out" 2>&1 </dev/null
 pruefe "Menü: Node aus der Liste gewählt, Auswahl gespeichert vorgemerkt" bash -c 'tr "\n" " " < "$1" | grep -F "[--menu]" | grep -F "[knoten-1]" | grep -qF "[knoten-2]"' _ "$STUB_LOG.wt"
 pruefe "  Auswahl nennt auch 'keiner' (freie Verteilung)" bash -c 'tr "\n" " " < "$1" | grep -F "[--menu]" | grep -qF "[keiner]"' _ "$STUB_LOG.wt"
 pruefe "  Hinweis zum Proxy steht im Dialog (bevorzugter Port zuerst, allgemeiner als backup)" bash -c 'grep -q "backup" "$1"' _ "$STUB_LOG.wt"
-# Nit 4 der Abnahme: ein ausgefallener Node heißt in der Auswahl nicht mehr wie ein gesunder
+# Nit 4 of the acceptance: a failed node is no longer named like a healthy one in the selection
 neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
 printf '%s\n' '0|Abbild und Stack' '0|NEWSLETTER_BEVORZUGTER_NODE' '0|knoten-2' '1|' '1|' '0|' > "$STUB_DIR/wt.skript"
 STUB_NODES="knoten-1 knoten-2" STUB_NODES_DOWN="knoten-1" SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/node-menu-down.out" 2>&1 </dev/null
@@ -374,7 +374,7 @@ pruefe "  zeigt nie ein Passwort" bash -c '! grep -q "p@ss\|p%40ss" "$1"' _ "$WO
 pruefe "  keine Reste im Projektordner" bash -c 'find "$1" | sort | cmp -s - "$2"' _ "$T" "$WORK/trocken.vorher"
 
 I="$WORK/install"; projekt "$I"; : > "$STUB_LOG"
-# update.sh nur als Stub: das echte Ausrollen prüft der Swarm-Smoke (scripts/swarm-smoke.sh).
+# update.sh as a stub only: the real rollout is checked by the swarm smoke (scripts/swarm-smoke.sh).
 cat > "$I/deploy/swarm/update.sh" <<'EOF'
 #!/usr/bin/env bash
 printf 'update.sh %s\n' "$*" >> "$STUB_LOG"
@@ -446,14 +446,14 @@ pruefe "mit erstem Verwalter: Exit 0" gleich "$rc" 0
 pruefe "  legt ihn im Container an" grep -q 'docker exec c0ffee /usr/local/bin/newsletter benutzer anlegen --email verwalter@example.test' "$STUB_LOG"
 pruefe "  nennt auch dann das Ziel des TLS-Proxys" enthaelt "$WORK/verwalter.out" "127.0.0.1:38091"
 
-# Host-Port (wie Todolino: der TLS-Proxy auf dem Host leitet dorthin): Grenzen, Standard der Tabelle.
+# Host port (as in Todolino: the TLS proxy on the host forwards there): limits, default of the table.
 X=("${EINGABE[@]}"); for i in "${!X[@]}"; do [ "${X[$i]}" != 38091 ] || X[i]=70000; done
 "$B" "$M/deploy/swarm/setup.sh" "${X[@]}" > "$WORK/port.out" 2>&1 </dev/null; rc=$?
 pruefe "Host-Port 70000: bricht ab" nicht gleich "$rc" 0
 pruefe "  Meldung nennt --port" enthaelt "$WORK/port.out" "--port"
 pruefe "  keine .env" nicht test -e "$M/.env"
 
-# Nur Pflichtangaben; vorhandener Schlüssel aus einer Datei (z. B. Umzug auf einen neuen Swarm).
+# Required values only; an existing key from a file (e.g. a move to a new swarm).
 O="$WORK/minimal"; projekt "$O"; cp "$I/deploy/swarm/update.sh" "$O/deploy/swarm/update.sh"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
 "$B" "$O/deploy/swarm/setup.sh" --yes --public-url http://newsletter.example.test --db-host db.example.test \
   --db-password-file "$WORK/db-pw" --encryption-key-file "$WORK/enc-key" --no-deploy > "$WORK/ohne.out" 2>&1 </dev/null; rc=$?
@@ -475,8 +475,8 @@ pruefe "  .env lesbar" wert_ist "$O/.env" STACK newsletter
 # ---------------------------------------------------------------- stack.yaml
 echo "== stack.yaml"
 SY="$QUELLE/deploy/swarm/stack.yaml"
-# Ein Fehler im YAML zeigt sich sonst erst beim docker stack deploy (Swarm-Smoke); Ruby ist auf macOS und den
-# GitHub-Runnern vorhanden.
+# A YAML error would otherwise only show at docker stack deploy (swarm smoke); Ruby is present on macOS and the
+# GitHub runners.
 pruefe "gültiges YAML" ruby -ryaml -e 'YAML.parse_file(ARGV[0])' "$SY"
 pruefe "kein externes Netz (setup.sh braucht kein vorhandenes Netz)" bash -c '! sed -n "/^networks:/,/^[a-z]/p" "$1" | grep -q external' _ "$SY"
 pruefe "bindet den Schlüssel ein, das alte Postausgangs-Passwort nicht mehr" \
@@ -512,7 +512,7 @@ pruefe "  Meldung nennt das Secret" enthaelt "$WORK/schluessel.out" "newsletter_
 
 pruefe "--redeploy ohne festen Tag: bricht ab" bash -c 'sed -i.x "/^NEWSLETTER_IMAGE_TAG=sha/d" "$2" && rm -f "$2.x" && ! "$1" "$3" --redeploy --dry-run' _ "$B" "$R/.env" "$R/deploy/swarm/update.sh"
 
-# ---------------------------------------------------------------- lib.sh (Terminal-Oberfläche, Farben)
+# ---------------------------------------------------------------- lib.sh (terminal interface, colors)
 echo "== lib.sh"
 LIB="$QUELLE/deploy/swarm/lib.sh"
 pruefe "lib.sh vorhanden" test -f "$LIB"
@@ -536,7 +536,7 @@ pruefe "ui_password Zeile liest ohne Echo-Fehler" \
 pruefe "--no-tui schaltet auf Zeile (kein whiptail-Aufruf)" \
   bash -c 'rm -f "$1.wt"; echo j | NEWSLETTER_UI=tui "$2" -c '"'"'source "$1"; NO_TUI=1; ui_yesno T "Frage?"'"'"' _ "$3" 2>/dev/null; [ ! -e "$1.wt" ]' _ "$STUB_LOG" "$B" "$LIB"
 
-# ---------------------------------------------------------------- update.sh: Was ist neu, eine Bestätigung
+# ---------------------------------------------------------------- update.sh: what's new, one confirmation
 echo "== update.sh (Was ist neu, genau eine Bestätigung)"
 BIN2="$WORK/bin2"; mkdir -p "$BIN2" "$STUB_DIR/cl"
 mkdir -p "$STUB_DIR/cl-alt"
@@ -614,7 +614,7 @@ pruefe "  Handgriffe gelb" bash -c 'grep "NEWSLETTER_BEISPIEL" "$1" | grep -q "$
 pruefe "  Neues grün" bash -c 'grep "Beispieländerung" "$1" | grep -q "$(printf "\033\[32m")"' _ "$WORK/update-farbe.out"
 
 echo "== update.sh: Ausrollen bei 'update out of sequence'"
-seq_lauf() { # Befehlsteil Anzahl Datei Argumente... ; Stand sha-aaaaaaa, Datenbank geändert (Migrationsjob läuft mit)
+seq_lauf() { # command part, count, file, arguments... ; state sha-aaaaaaa, database changed (migration job runs too)
   local bei="$1" n="$2" aus="$3"; shift 3
   cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
   rm -f "$STUB_DIR"/seq.*; : > "$STUB_LOG"
@@ -638,12 +638,12 @@ pruefe "Update: scheitert das Ausrollen nach der Migration, nennt es denselben U
 echo "== update.sh: der gemerkte Stand ändert sich erst nach Erfolg (Swarm)"
 stand() { grep -E '^NEWSLETTER_(IMAGE_TAG|IMAGE_TAG_PREVIOUS|MIGRATE_ON_START)=.' "$1" | sort; }
 stand_ist() { gleich "$(stand "$1")" "$(cat "$WORK/stand.vorher")"; }
-ausgang() { # IMAGE_TAG [VORGAENGER]: Stand vor dem Lauf
+ausgang() { # IMAGE_TAG [PREDECESSOR]: state before the run
   cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=%s\n' "$1" >> "$U/.env"
   [ -z "${2:-}" ] || printf 'NEWSLETTER_IMAGE_TAG_PREVIOUS=%s\n' "$2" >> "$U/.env"
   stand "$U/.env" > "$WORK/stand.vorher"; rm -f "$STUB_DIR"/seq.*; : > "$STUB_LOG"
 }
-swarm_up() { # Ausgabedatei Argumente...
+swarm_up() { # output file, arguments...
   local aus="$1"; shift
   NEWSLETTER_WARTEN=0 PATH="$BIN2:$PATH" timeout 60 "$B" "$U/deploy/swarm/update.sh" "$@" --skip-backup --yes > "$aus" 2>&1 </dev/null
 }
@@ -690,7 +690,7 @@ pruefe "  nennt den Befehl zum Wiederholen" enthaelt "$WORK/st-zurueck.out" "upd
 STUB_TAG=sha-aaaaaaa swarm_up "$WORK/st-zurueck2.out" --rollback; rc=$?
 pruefe "  zweiter Lauf geht zurück" bash -c '[ "$1" = 0 ] && grep -qx NEWSLETTER_IMAGE_TAG=sha-aaaaaaa "$2" && grep -qx NEWSLETTER_IMAGE_TAG_PREVIOUS=sha-bbbbbbb "$2"' _ "$rc" "$U/.env"
 cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
-# Dialog: die Liste steht im selben (einzigen) Bestätigungsdialog, nicht davor
+# Dialog: the list is in the same (only) confirmation dialog, not before it
 cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
 rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '0|\n' > "$STUB_DIR/wt.skript"
 NEWSLETTER_UI=tui SETTINGS_ROWS=16 SETTINGS_COLS=80 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup > "$WORK/update-tui.out" 2>&1 </dev/null; rc=$?
@@ -699,7 +699,7 @@ pruefe "  genau ein Dialog" gleich "$(grep -c '^#[0-9]*:' "$STUB_LOG.wt")" 1
 pruefe "  der Dialog enthält die Liste (Breaking) und die Frage" bash -c 'grep -q "Das Mail-Format" "$1" && grep -q "Update ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa -> sha-bbbbbbb" "$1"' _ "$STUB_LOG.wt"
 pruefe "  Liste blätterbar (--scrolltext), wenn sie nicht passt" enthaelt "$STUB_LOG.wt" "--scrolltext"
 pruefe "  nichts Schon-Laufendes im Dialog" nicht enthaelt "$STUB_LOG.wt" "Schon Laufendes"
-# Erstinstallation: Installationswortlaut, kein Entwickler-Changelog, kein Rückweg
+# First installation: installation wording, no developer changelog, no way back
 cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=\n' >> "$U/.env"
 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup --yes > "$WORK/update-erst.out" 2>&1 </dev/null; rc=$?
 pruefe "Erstinstallation über update.sh: Exit 0" gleich "$rc" 0
@@ -729,13 +729,13 @@ pruefe "  --force: sichert, migriert und rollt trotzdem aus" bash -c '[ "$1" = 0
 pruefe "  Rücksprungziel bleibt der Vorgänger" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG_PREVIOUS sha-aaaaaaa
 
 echo "== update.sh: bevorzugter Node (eigener Dienst, eigener Port)"
-# Echter Swarm (Smoke, Schritt 8): ändert sich nur der Platz, bleibt eine erlaubte Instanz stehen; darauf darf --redeploy
-# nicht als „neue Instanz“ warten, sondern nur das Ende des Updates abwarten.
+# Real swarm (smoke, step 8): if only the place changes, an allowed instance keeps running; --redeploy must then not
+# wait for a "new instance" but only for the end of the update.
 pruefe "  --redeploy wartet nur bei Container/Grenzen/Netzen auf neue Instanzen, bei reinem Platz auf das Update-Ende" bash -c '
   f="$1/scripts/swarm-deploy.sh"
   grep -q "^  vorlage_c=.*ContainerSpec.*Resources.*Networks" "$f" && ! grep "^  vorlage_c=" "$f" | grep -q Placement &&
   grep -q "Auch bei neuem Platz: erst weiter, wenn Swarm das Update" "$f"' _ "$U"
-node_lauf() { # Datei Zeilen für .env...
+node_lauf() { # file, lines for .env...
   local aus="$1"; shift
   cp "$WORK/env-install" "$U/.env"; printf '%s\n' NEWSLETTER_IMAGE_TAG=sha-aaaaaaa NEWSLETTER_SWARM_PORT=38090 "$@" >> "$U/.env"
   rm -f "$STUB_DIR/pinned"
@@ -763,14 +763,14 @@ node_lauf "$WORK/node-trocken.out" NEWSLETTER_BEVORZUGTER_NODE=knoten-2
 : > "$STUB_LOG"
 STUB_TAG=sha-aaaaaaa PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/node-dry.out" 2>&1 </dev/null; rc=$?
 pruefe "--dry-run mit Node: Exit 0, ändert nichts, nennt den Dienst" bash -c '[ "$1" = 0 ] && ! grep -q "^docker stack deploy\|^docker service rm\|node update" "$2" && grep -q "app-bevorzugt" "$3"' _ "$rc" "$STUB_LOG" "$WORK/node-dry.out"
-# Rückweg: Node entfernt, der bevorzugte Dienst läuft noch
+# Way back: node removed, the preferred service still runs
 STUB_BEVORZUGT_DA=1 node_lauf "$WORK/node-zurueck.out"; rc=$?
 pruefe "Node entfernt, bevorzugter Dienst vorhanden: Exit 0" gleich "$rc" 0
 pruefe "  erst ausrollen ohne --prune, damit der Ersatz bereit ist" bash -c 'z="$(grep "^docker stack deploy" "$1" | head -1)"; [ -n "$z" ] && [[ $z != *--prune* ]]' _ "$STUB_LOG"
 pruefe "  dann den bevorzugten Dienst entfernen" bash -c 'a="$(grep -n "^docker stack deploy" "$1" | head -1 | cut -d: -f1)"; r="$(grep -n "^docker service rm newsletter_app-bevorzugt" "$1" | head -1 | cut -d: -f1)"; [ -n "$r" ] && [ "$r" -gt "$a" ]' _ "$STUB_LOG"
 pruefe "  sagt, dass der Port aus dem Proxy muss" bash -c 'grep -q "Proxy" "$1" && grep -q "38091" "$1"' _ "$WORK/node-zurueck.out"
 
-# ---------------------------------------------------------------- Datenbank-Angaben
+# ---------------------------------------------------------------- database values
 echo "== update.sh: Datenbank-Angaben in der .env"
 grep -v '^DB_HOST=' "$WORK/env-install" > "$U/.env"
 printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"; : > "$STUB_LOG"
@@ -780,8 +780,8 @@ pruefe "  auch mit einem alten Secret database_url wird nichts umgestellt, nicht
 pruefe "  .env unverändert beim Tag, ohne DB_HOST" bash -c 'grep -qx "NEWSLETTER_IMAGE_TAG=sha-aaaaaaa" "$1" && ! grep -q "^DB_HOST=." "$1"' _ "$U/.env"
 cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-bbbbbbb\nNEWSLETTER_IMAGE_TAG_PREVIOUS=sha-aaaaaaa\n' >> "$U/.env"
 
-# Rückweg-Sperre (Karte C7A6E12A): die Kundenzahl kommt aus dem Migrationsjob mit dem laufenden Abbild
-ssperre() { # Kunden Ausgabe
+# Way-back block (card C7A6E12A): the number of customers comes from the migration job with the running image
+ssperre() { # customers, output
   : > "$STUB_LOG"; cp "$U/.env" "$WORK/ssperre.env"
   STUB_TAG=sha-0000alt STUB_KUNDEN="$1" STUB_OHNE_CID=cid-0000alt STUB_SECRETS="newsletter_encryption_key" PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --rollback --tag sha-0000alt --yes > "$2" 2>&1 </dev/null
 }
@@ -796,7 +796,7 @@ ssperre 1 "$WORK/ssperre1.out"; rc=$?
 pruefe "Swarm Rückweg ohne Kundentrennung bei 1 Kunden: läuft" bash -c '[ "$1" = 0 ] && grep -q "stack deploy" "$2" && grep -qx "NEWSLETTER_IMAGE_TAG=sha-0000alt" "$3"' _ "$rc" "$STUB_LOG" "$U/.env"
 cp "$WORK/ssperre.env" "$U/.env"
 
-# ---------------------------------------------------------------- settings.sh: Datenbank und Geheimnisse
+# ---------------------------------------------------------------- settings.sh: database and secrets
 echo "== settings.sh: Datenbank und Geheimnisse"
 sett() { PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/settings.sh" --env "$U/.env" "$@" </dev/null; }
 rm -f "$STUB_DIR"/secret.*
@@ -921,8 +921,8 @@ PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --tag sha-ccccccc --skip-
 pruefe "compose update.sh --no-pull (lokales Abbild): Exit 0" gleich "$rc" 0
 pruefe "  zieht nicht, startet aber" bash -c '! grep -q "pull" "$1" && grep -q "up -d" "$1"' _ "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --rollback --yes --skip-backup --no-pull > /dev/null 2>&1
-# Rückweg-Sperre (Karte C7A6E12A): Abbild ohne Kundentrennung nur bei genau einem Kunden
-csperre() { # Kunden Ziel-ohne-Trennung Ausgabe
+# Way-back block (card C7A6E12A): an image without customer separation only with exactly one customer
+csperre() { # customers, target-without-separation, output
   : > "$STUB_LOG"; cp "$CP/.env" "$WORK/csperre.env"
   STUB_KUNDEN="$1" STUB_OHNE_TRENNUNG="$2" PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --rollback --tag sha-0000alt --yes > "$3" 2>&1 </dev/null
 }
@@ -945,7 +945,7 @@ pruefe "admin.sh ohne Adresse: Fehler" bash -c '! PATH="$1:$PATH" "$2" "$3" anle
 pruefe "compose settings.sh --check" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --check
 pruefe "compose settings.sh --set" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --set NEWSLETTER_SWARM_PORT=38102
 
-# Gesundheitsprüfung mit Version gegen einen kleinen Testserver
+# Health check with version against a small test server
 PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 python3 -I - "$PORT" > /dev/null 2>&1 <<'PY' &
 import http.server, socketserver, sys
@@ -980,7 +980,7 @@ pruefe "preflight fails: update stops" nicht gleich "$rc" 0
 pruefe "  no backup, no migration, app not replaced, .env unchanged" unveraendert
 pruefe "  runs with the new image" grep -A1 -q "run --rm .*app access preflight" "$STUB_LOG"
 pruefe "  shows the reason, that the old version keeps running and the next step" bash -c 'grep -q "Beispielpraxis: mehr als eine interne Adressliste" "$1" && grep -q "läuft unverändert weiter" "$1" && grep -q "Nächster Schritt" "$1"' _ "$WORK/cpf.out"
-pruefe "  without docker progress or log lines" nicht grep -q "Container probe\|Image probe\|Abbruch: Die" "$WORK/cpf.out"
+pruefe "  without docker progress or log lines" nicht grep -q "Container probe\|Image probe\|Abbruch: Die\|Aborted: Die" "$WORK/cpf.out"
 pruefe "  says what the administration cannot do and whom to ask, no program jargon" bash -c 'grep -q "In der Verwaltung lässt sich das nicht ändern" "$1" && grep -q "Nächster Schritt: diese Ausgabe an die Entwicklung weitergeben" "$1" && ! grep -q "innere\|zusammenlegen\|in der Verwaltung klären" "$1"' _ "$WORK/cpf.out"
 pruefe "  does not claim that nothing at all changed" bash -c 'grep -q "Am laufenden System wurde nichts geändert" "$1" && ! grep -q "Nichts geändert\|es wurde nichts geändert" "$1"' _ "$WORK/cpf.out"
 STUB_PREFLIGHT=vorgemerkt cpf "$WORK/cpf-pre.out" --tag sha-eeeeeee --yes; rc=$?
@@ -1005,7 +1005,7 @@ echo "NEWSLETTER_IMAGE_TAG_PREVIOUS=sha-eeeeeee" >> "$WORK/env-compose-before-pr
 STUB_PREFLIGHT=fail cpf "$WORK/cpf-again.out" --tag sha-eeeeeee --yes --skip-backup; rc=$?
 pruefe "back to a version that already ran here (after a rollback): no preflight" bash -c '[ "$1" = 0 ] && ! grep -q "access preflight" "$2"' _ "$rc" "$STUB_LOG"
 
-# ---------------------------------------------------------------- Einrichtung: wenige Fragen, ohne Absender
+# ---------------------------------------------------------------- setup: few questions, without sender
 echo "== setup.sh: Fragen"
 FQ="$WORK/fragen"; projekt "$FQ"
 cat > "$WORK/bin/docker" <<'EOF2'
@@ -1027,7 +1027,7 @@ pruefe "  fragt weder Absender noch Postausgang" nicht grep -qi 'Absendername\|A
 pruefe "  Adresse bekommt https://" wert_ist "$FQ/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
 pruefe "  Datenbank-Secret mit dem Passwort" gleich "$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)" dbpw
 pruefe "  Schlüssel-Secret angelegt (32 Byte), kein SMTP-Secret" bash -c '[ "$(openssl base64 -d -A < "$1/secret.newsletter_encryption_key" | wc -c | tr -d " ")" = 32 ] && [ ! -e "$1/secret.newsletter_smtp_pass" ]' _ "$STUB_DIR"
-# The database dialog asks for port, schema and user; vor dem Anlegen 'select 1'.
+# The database dialog asks for port, schema and user; 'select 1' before creating.
 cat > "$WORK/bin/docker" <<'EOF2'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
@@ -1052,7 +1052,7 @@ case "$1 ${2:-}" in
 esac
 exit 0
 EOF2
-db_lauf() { # Name -> neuer Projektordner DB, Log und Secrets leer
+db_lauf() { # name -> new project folder DB, log and secrets empty
   DB="$WORK/db-$1"; projekt "$DB"; rm -f "$STUB_DIR"/secret.* "$STUB_DIR/mysql_pwd"; : > "$STUB_LOG"
 }
 db_setup() { "$B" "$DB/deploy/swarm/setup.sh" --yes --domain newsletter.example.test --db-host db.example.test --no-deploy "$@" </dev/null; }
@@ -1099,8 +1099,8 @@ pruefe "--db-password-secret: Secret und .env" bash -c '[ "$1" = 0 ] && [ -e "$2
 pruefe "setup.sh: der Datenbank-Schritt erwähnt kein TLS" \
   bash -c 'grep -q "^db_angabe DB_HOST" "$1" && ! sed -n "/^db_angabe DB_HOST/,/^db_secret_stand$/p" "$1" | grep -q TLS' _ "$QUELLE/deploy/swarm/setup.sh"
 
-# Übersicht wie im Formular-Backend: vor dem Anlegen alle Angaben auf einen Blick, Auswahl ändert eine (Karte EF49591A).
-tui_setup() { # Projektordner-Name, Skript (swarm|compose), Antworten wie "Code|Eingabe"...
+# Overview as in the form backend: all values at a glance before creating, a selection changes one (card EF49591A).
+tui_setup() { # project folder name, script (swarm|compose), answers like "code|input"...
   local name="$1" art="$2" pfad="$PATH"; shift 2
   UE="$WORK/ue-$name"; projekt "$UE"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.* "$STUB_DIR/wt.n" "$STUB_LOG.wt"
   printf '%s\n' "$@" > "$STUB_DIR/wt.skript"
@@ -1140,7 +1140,7 @@ pruefe "  neue Adresse in .env" wert_ist "$UE/.env" NEWSLETTER_PUBLIC_URL https:
 pruefe "  Menü ohne Datenbank, Zugang erst 'später', dann die Adresse" bash -c \
   'grep -F "[--menu]" "$1" | head -1 | grep -qF "[Zugang] [später anlegen]" && grep -F "[--menu]" "$1" | tail -1 | grep -qF "[chef@example.test]" && ! grep -F "[--menu]" "$1" | grep -qF "[DB-Host]"' _ "$STUB_LOG.wt"
 
-# Abnahme f-01531e08: fehlgeschlagene Datenbankprüfung im Dialog erklärt sich und lässt korrigieren (B1, B2).
+# Acceptance f-01531e08: a failed database check in the dialog explains itself and allows correction (B1, B2).
 FALSCH=("${FRAGEN[@]}"); FALSCH[6]='0|falsch'
 tui_setup dbkorrektur swarm "${FALSCH[@]}" '0|Weiter' '0|' '0|Ändern' '0|DB-Passwort' '0|richtig' '0|Weiter' '0|'; rc=$?
 pruefe "DB-Prüfung schlägt fehl: ändern, erneut geprüft: Exit 0" gleich "$rc" 0
@@ -1154,7 +1154,7 @@ pruefe "  Abbruch ohne 'Fehler:'" bash -c 'grep -q "Abgebrochen, nichts angelegt
 tui_setup dbtrotzdem swarm "${FALSCH[@]}" '0|Weiter' '0|' '0|Trotzdem' '0|'; rc=$?
 pruefe "DB-Prüfung schlägt fehl: Trotzdem legt an" bash -c '[ "$1" = 0 ] && [ -e "$2" ]' _ "$rc" "$UE/.env"
 pruefe "  Titel und Ursache auf Deutsch" bash -c 'grep -q "Datenbankprüfung fehlgeschlagen" "$1" && grep -q "Benutzer oder DB-Passwort werden abgelehnt" "$1"' _ "$STUB_LOG.wt"
-# B4: Trockenlauf aus der Übersicht wie im Menü des Formular-Backends.
+# B4: dry run from the overview as in the form backend's menu.
 tui_setup trocken swarm "${FRAGEN[@]}" '0|Trockenlauf' '0|' '0|Weiter' '1|' '0|'; rc=$?
 pruefe "Übersicht: Trockenlauf anzeigen, dann anlegen: Exit 0" gleich "$rc" 0
 pruefe "  zeigt, was angelegt würde, ohne Passwort" bash -c \
@@ -1167,7 +1167,7 @@ tui_setup trockencompose compose '0|' '0|newsletter.example.test' '0|' '0|Trocke
 pruefe "compose Übersicht: Trockenlauf anzeigen, nichts angelegt" bash -c 'grep -q "schreiben (Modus 0600)" "$1"/textbox.* && ! grep -qE "Update vom alten Stand|Env-Datei:" "$1"/textbox.* && [ ! -e "$2" ]' _ "$STUB_DIR" "$UE/.env"
 rm -f "$STUB_DIR"/textbox.*
 
-# Rückfall ohne whiptail und dialog: PATH aus Verweisen auf alle Werkzeuge außer diesen beiden.
+# Fallback without whiptail and dialog: PATH of links to all tools except these two.
 OHNE="$WORK/ohne-dialog"; mkdir -p "$OHNE"
 for d in /bin /usr/bin "$(dirname "$(command -v openssl)")"; do for f in "$d"/*; do
   case "${f##*/}" in whiptail|dialog|docker) ;; *) ln -sf "$f" "$OHNE/${f##*/}" ;; esac
@@ -1185,7 +1185,7 @@ OWC="$WORK/ohne-whiptail-compose"; projekt "$OWC"; : > "$STUB_LOG"
 NEWSLETTER_UI=tui PATH="$BIN2:$OHNE" "$B" "$OWC/deploy/compose/setup.sh" --no-deploy > "$WORK/owc.out" 2>&1 < "$WORK/ow-zeilen"; rc=$?
 pruefe "compose setup.sh ohne whiptail, mit Tippfehler: Exit 0" gleich "$rc" 0
 
-# Nicht interaktiv: bisherige Optionen bleiben, --domain neu; ohne Terminal und ohne --yes bricht es ab.
+# Non-interactive: previous options stay, --domain is new; without a terminal and without --yes it aborts.
 NF="$WORK/ohne-tty"; projekt "$NF"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
 "$B" "$NF/deploy/swarm/setup.sh" "$@" --no-deploy > "$WORK/ohne-tty.out" 2>&1 </dev/null; rc=$?
 pruefe "ohne Terminal und ohne --yes: bricht ab mit Hinweis" bash -c '[ "$1" != 0 ] && grep -q -- "--yes" "$2"' _ "$rc" "$WORK/ohne-tty.out"
@@ -1195,13 +1195,13 @@ pruefe "  https://<domain>" wert_ist "$NF/.env" NEWSLETTER_PUBLIC_URL https://ne
 
 echo "== compose update.sh: der gemerkte Stand ändert sich erst nach Erfolg"
 CF="$WORK/compose-fehler"; projekt "$CF"
-ausgang_c() { # IMAGE_TAG [VORGAENGER]
+ausgang_c() { # IMAGE_TAG [PREDECESSOR]
   cp "$CP/.env" "$CF/.env"; sed -i.x '/^NEWSLETTER_IMAGE_TAG/d;/^NEWSLETTER_MIGRATE_ON_START=/d' "$CF/.env"; rm -f "$CF/.env.x"
   [ -z "$1" ] || printf 'NEWSLETTER_IMAGE_TAG=%s\n' "$1" >> "$CF/.env"
   [ -z "${2:-}" ] || printf 'NEWSLETTER_IMAGE_TAG_PREVIOUS=%s\n' "$2" >> "$CF/.env"
   stand "$CF/.env" > "$WORK/stand.vorher"; : > "$STUB_LOG"
 }
-upc() { # Ausgabedatei Argumente...
+upc() { # output file, arguments...
   local aus="$1"; shift
   PATH="$BIN2:$PATH" timeout 60 "$B" "$CF/deploy/compose/update.sh" "$@" --skip-backup --yes > "$aus" 2>&1 </dev/null
 }
@@ -1226,13 +1226,14 @@ pruefe "compose Rückweg, up scheitert: Stand, Rücksprungziel und Migrationen u
 pruefe "  .env unverändert" stand_ist "$CF/.env"
 : > "$STUB_LOG"; upc "$WORK/cf-zurueck2.out" --rollback; rc=$?
 pruefe "  zweiter Lauf geht zurück, Migrationen aus" bash -c '[ "$1" = 0 ] && grep -qx NEWSLETTER_IMAGE_TAG=sha-aaaaaaa "$2" && grep -qx NEWSLETTER_MIGRATE_ON_START=aus "$2" && grep -q "compose-env tag=sha-aaaaaaa migrate=aus" "$3"' _ "$rc" "$CF/.env" "$STUB_LOG"
-# Läuft der neue Container, meldet aber nicht bereit, ist er trotzdem der laufende Stand: --rollback muss auf den alten führen.
+# If the new container runs but does not report ready, it is still the running state: --rollback must lead to the old
+# one.
 mkdir -p "$WORK/ohne-warten"; printf '#!/bin/sh\nexit 0\n' > "$WORK/ohne-warten/sleep"; chmod +x "$WORK/ohne-warten/sleep"
 ausgang_c sha-aaaaaaa
 STUB_GESUND=unhealthy PATH="$WORK/ohne-warten:$PATH" upc "$WORK/cf-krank.out" --tag sha-bbbbbbb; rc=$?
 pruefe "compose neuer Container nicht bereit: Abbruch" nicht gleich "$rc" 0
 pruefe "  .env nennt den laufenden neuen Stand, Rückweg auf den alten" bash -c 'grep -qx NEWSLETTER_IMAGE_TAG=sha-bbbbbbb "$1" && grep -qx NEWSLETTER_IMAGE_TAG_PREVIOUS=sha-aaaaaaa "$1"' _ "$CF/.env"
-# Compose-Einrichtung
+# Compose setup
 CS="$WORK/compose-setup"; projekt "$CS"; : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CS/deploy/compose/setup.sh" --yes --domain newsletter.example.test --no-deploy > "$WORK/cs.out" 2>&1 </dev/null; rc=$?
 pruefe "compose setup.sh --yes: Exit 0" gleich "$rc" 0
@@ -1242,8 +1243,8 @@ pruefe "  Passwörter nie in der Ausgabe" bash -c '! grep -q "$(sed -n "s/^MARIA
 pruefe "  Adresse und Schlüssel (32 Byte)" bash -c 'grep -qx "NEWSLETTER_PUBLIC_URL=https://newsletter.example.test" "$1" && [ "$(sed -n "s/^NEWSLETTER_ENCRYPTION_KEY=//p" "$1" | openssl base64 -d -A | wc -c | tr -d " ")" = 32 ]' _ "$CS/.env"
 pruefe "  compose settings.sh --check in Ordnung" "$B" "$CS/deploy/compose/settings.sh" --env "$CS/.env" --check
 pruefe "  zweiter Lauf: bricht ab, .env bleibt" bash -c 'cp "$2" "$2.k"; ! PATH="$1:$PATH" "$3" "$4" --yes --domain x.example.test --no-deploy </dev/null && cmp -s "$2" "$2.k"' _ "$BIN2" "$CS/.env" "$B" "$CS/deploy/compose/setup.sh"
-# Update einer Compose-Installation aus der Zeit vor der Mailserver-Verwaltung: Schlüssel einmal anlegen, nie ersetzen;
-# der Rückweg startet das alte Abbild ohne Migrationen, das nächste Update schaltet sie wieder ein.
+# Update of a Compose installation from before the mail server administration: create the key once, never replace it;
+# the way back starts the old image without migrations, the next update turns them on again.
 CK="$WORK/compose-schluessel"; projekt "$CK"
 grep -v '^NEWSLETTER_ENCRYPTION_KEY=' "$CP/.env" | grep -v '^NEWSLETTER_IMAGE_TAG' > "$CK/.env"; chmod 600 "$CK/.env"; echo 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa' >> "$CK/.env"
 PATH="$BIN2:$PATH" "$B" "$CK/deploy/compose/update.sh" --tag sha-bbbbbbb --dry-run > "$WORK/ck-trocken.out" 2>&1 </dev/null
@@ -1279,7 +1280,7 @@ PATH="$BIN2:$PATH" "$B" "$CP2/deploy/compose/setup.sh" --port 18080 --yes --doma
 pruefe "compose setup.sh --port 18080: Exit 0" gleich "$rc" 0
 pruefe "  .env hat den Port" grep -qx "NEWSLETTER_PORT=18080" "$CP2/.env"
 pruefe "  Proxy-Hinweis nennt 127.0.0.1:18080" enthaelt "$WORK/cp2.out" "127.0.0.1:18080"
-# Einrichtung im Dialog: Titel zählen Themen, Teilfragen tragen ihren Teil im Titel; Passwörter einmal
+# Setup in the dialog: titles count topics, sub-questions carry their part in the title; passwords once
 CT="$WORK/compose-tui"; projekt "$CT"; : > "$STUB_LOG"; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
 printf '%s\n' '0|' '0|newsletter.example.test' '0|verwalter@example.test' '0|Weiter' '0|' > "$STUB_DIR/wt.skript"
 NEWSLETTER_UI=tui SETTINGS_ROWS=30 SETTINGS_COLS=100 PATH="$BIN2:$PATH" "$B" "$CT/deploy/compose/setup.sh" --no-deploy > "$WORK/ct.out" 2>&1 </dev/null; rc=$?
@@ -1287,13 +1288,13 @@ pruefe "compose setup.sh im Dialog: Exit 0" gleich "$rc" 0
 pruefe "  Titel '1 von 2' und '2 von 2'" bash -c 'grep -q "1 von 2" "$1" && grep -q "2 von 2" "$1"' _ "$STUB_LOG.wt"
 pruefe "  Wortlaut: erste Person mit Zugang" enthaelt "$STUB_LOG.wt" "erste Person mit Zugang"
 pruefe "  nirgends 'Verwalter' als Rolle in den Masken" nicht enthaelt "$STUB_LOG.wt" "ersten Verwalters"
-# Einstellungen (Compose): kein Swarm-Begriff, Einzahl
+# Settings (Compose): no swarm term, singular
 neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '%s\n' '1|' > "$STUB_DIR/wt.skript"
 SETTINGS_MODE=compose SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > /dev/null 2>&1 </dev/null
 pruefe "Compose-Einstellungen: kein 'Abbild und Stack'" nicht enthaelt "$STUB_LOG.wt" "Abbild und Stack"
 pruefe "  kein '(1 Einträge)'" nicht enthaelt "$STUB_LOG.wt" "(1 Einträge)"
 
-# ---------------------------------------------------------------- Swarm: eigener Dienst und eigener Port auf dem bevorzugten Node
+# ---------------------------------------------------------------- swarm: own service and own port on the preferred node
 echo "== Stack-Dateien: bevorzugter Node (Abnahme f-74f4b880, Vorbild Todolino stack.pinned.yaml)"
 SY="$QUELLE/deploy/swarm/stack.yaml"; SNY="$QUELLE/deploy/swarm/stack.node.yaml"
 pruefe "stack.node.yaml: eigener Dienst app-bevorzugt" grep -q '^  app-bevorzugt:' "$SNY"
@@ -1303,7 +1304,7 @@ pruefe "  eigene Zahl Replikas, Standard 1" grep -q 'replicas: \${NEWSLETTER_BEV
 pruefe "  der allgemeine Dienst app meidet den Node (node.hostname !=)" grep -q 'node.hostname != \${NEWSLETTER_BEVORZUGTER_NODE' "$SNY"
 pruefe "  kein Wächter, kein Docker-Socket, keine Vorliebe (außerhalb von Kommentaren)" bash -c '! grep -v "^[[:space:]]*#" "$1" | grep -qi "waechter\|docker.sock\|preferences\|labels"' _ "$SNY"
 pruefe "stack.yaml: allgemeiner Dienst bleibt wie heute (Port NEWSLETTER_SWARM_PORT, Replikas NEWSLETTER_REPLICAS)" bash -c 'grep -q "published: \${NEWSLETTER_SWARM_PORT:-38090}" "$1" && grep -q "replicas: \${NEWSLETTER_REPLICAS:-1}" "$1"' _ "$SY"
-dienst_block() { # Datei Dienst Von Bis -> Zeilen ohne Kommentare
+dienst_block() { # file service from to -> lines without comments
   awk -v d="$2" -v von="$3" -v bis="$4" '
     $0 ~ "^  " d ":$" { im = 1; next }
     im && /^  [a-z-]+:$/ { exit }
@@ -1409,41 +1410,41 @@ pruefe "bevorzugter Dienst antwortet nicht: Exit 1 und der Hinweis, dass der Ers
 pruefe "allgemeiner Dienst antwortet nicht: Exit 1, Ersatz fehlt" bash -c '[ "$1" = 1 ] && grep -qi "kein Ersatz\|Ersatz.*fehlt\|ohne Ersatz" "$2"' _ "$rc" "$WORK/hc4.out"
 : > "$STUB_LOG"; hc --url http://127.0.0.1:1234 > "$WORK/hc5.out" 2>&1
 pruefe "--url: nur diese Adresse" bash -c '! grep -q "38095\|38090" "$1" && grep -q ":1234/" "$1"' _ "$STUB_LOG"
-# Von einem anderen Rechner (und im Smoke): beide Adressen angeben, beide Dienste werden dort geprüft
+# From another machine (and in the smoke): give both addresses, both services are checked there
 : > "$STUB_LOG"; hc --url http://allgemein.example.test:1234 --preferred-url http://bevorzugt.example.test:5678 > "$WORK/hc6.out" 2>&1; rc=$?
 pruefe "--url mit --preferred-url: beide Adressen geprüft, Exit 0" bash -c '[ "$1" = 0 ] && grep -q "bevorzugt.example.test:5678/ready" "$2" && grep -q "allgemein.example.test:1234/ready" "$2" && ! grep -q "38095" "$2"' _ "$rc" "$STUB_LOG"
 
 echo "== Doku: Entscheidung, Zähler der Anmeldesperre, Abstimmung"
 ADR="$QUELLE/docs/entscheidungen.md"
-pruefe "ADR: Eintrag zum eigenen Dienst mit eigenem Port" bash -c 'sed -n "/^## 2026-12-14 – Swarm: bevorzugter Node/,/^## 2026-12-1[5-9]\|^## 2026-12-[23]/p" "$1" | grep -q "eigenen Port"' _ "$ADR"
-pruefe "  nennt Linos Bestätigung (Kommentar 14.12., 11:20) und die Abstimmung mit 582D19AF" bash -c 'e="$(sed -n "/^## 2026-12-14 – Swarm: bevorzugter Node/,\$p" "$1")"; grep -q "582D19AF" <<<"$e" && grep -q "11:20" <<<"$e"' _ "$ADR"
-pruefe "  nennt die verworfene Lösung (Vorliebe mit Wächter) unter Verworfen" bash -c 'sed -n "/^## 2026-12-14 – Swarm: bevorzugter Node/,\$p" "$1" | grep -i "verworfen" | grep -qi "wächter"' _ "$ADR"
-pruefe "  der Eintrag aus PR 55 (Vorliebe, Wächter) ist als überholt gekennzeichnet" bash -c 'grep -q "^## 2026-12-14 – Swarm: bevorzugter Node mit Rückfall, Repliken einstellbar.*überholt" "$1" && grep -q "^> \*\*Überholt:\*\*" "$1"' _ "$ADR"
-pruefe "BETRIEB.md: Zähler der Anmeldesperre beginnen beim Wechsel auf den Ersatz neu" bash -c 'grep -qi "Wechsel auf den Ersatz" "$1" && grep -qi "neu" "$1"' _ "$QUELLE/docs/BETRIEB.md"
+pruefe "ADR: Eintrag zum eigenen Dienst mit eigenem Port" bash -c 'sed -n "/^## 2026-12-14 – Swarm: preferred node/,/^## 2026-12-1[5-9]\|^## 2026-12-[23]/p" "$1" | grep -q "own port"' _ "$ADR"
+pruefe "  nennt Linos Bestätigung (Kommentar 14.12., 11:20) und die Abstimmung mit 582D19AF" bash -c 'e="$(sed -n "/^## 2026-12-14 – Swarm: preferred node/,\$p" "$1")"; grep -q "582D19AF" <<<"$e" && grep -q "11:20" <<<"$e"' _ "$ADR"
+pruefe "  nennt die verworfene Lösung (Vorliebe mit Wächter) unter Verworfen" bash -c 'sed -n "/^## 2026-12-14 – Swarm: preferred node/,\$p" "$1" | grep -i "discarded" | grep -qi "watchdog"' _ "$ADR"
+pruefe "  der Eintrag aus PR 55 (Vorliebe, Wächter) ist als überholt gekennzeichnet" bash -c 'grep -q "^## 2026-12-14 – Swarm: preferred node with fallback, replicas adjustable.*outdated" "$1" && grep -q "^> \*\*Outdated:\*\*" "$1"' _ "$ADR"
+pruefe "BETRIEB.md: Zähler der Anmeldesperre beginnen beim Wechsel auf den Ersatz neu" bash -c 'grep -qi "switch to the standby" "$1" && grep -qi "start over" "$1"' _ "$QUELLE/docs/BETRIEB.md"
 pruefe "lockout.rs: docs name the switch to the standby" grep -qi "standby" "$QUELLE/src/lockout.rs"
 pruefe "Konzept 8.2: die vier Variablen" bash -c 'for k in NEWSLETTER_REPLICAS NEWSLETTER_BEVORZUGTER_NODE NEWSLETTER_BEVORZUGT_REPLICAS NEWSLETTER_BEVORZUGT_PORT; do grep -q "^| \`$k\`" "$1" || exit 1; done' _ "$QUELLE/docs/konzept/mehrfach-newsletter.md"
 
 
-# ---------------------------------------------------------------- Abgleich setup.sh ↔ settings.sh (D1, Karte 582D19AF)
+# ---------------------------------------------------------------- setup.sh ↔ settings.sh in step (D1, card 582D19AF)
 echo "== Abgleich: was setup.sh setzt, lässt sich mit settings.sh ändern"
-# Optionen aus dem ersten case-Block von setup.sh: "Optionen VARIABLE" (VARIABLE nur, wenn die Zeile WERT[..] setzt).
+# Options from the first case block of setup.sh: "option VARIABLE" (VARIABLE only if the line sets WERT[..]).
 setup_optionen() {
   sed -n '/^ *case "\$1" in$/,/^ *esac$/{p;/^ *esac$/q;}' "$1" |
-    grep -v 'option_entfallen' | # schreibt nichts: die Verwaltung pflegt den Wert
+    grep -v 'option_entfallen' | # writes nothing: the administration maintains the value
     sed -n 's/^ *\(-[-a-z|]*\)) *\(WERT\[\([A-Z_]*\)\]\)\{0,1\}.*/\1 \3/p'
 }
-# Optionen ohne .env-Wert: steuern nur diesen Lauf, oder ein anderes Skript ändert sie.
+# Options without a value in .env: they only steer this run, or another script changes them.
 ohne_env_wert() {
   case "$1" in
     --keep-secrets|--skip-checks|--env-file|--yes|--no-tui|--no-color|--dry-run|--no-deploy|-h) ;;
-    --non-interactive|--answers-file|--reconfigure|--swarm-init) ;; # Ablauf; die Werte der Datei heißen wie in .env
+    --non-interactive|--answers-file|--reconfigure|--swarm-init) ;; # flow; the values of the file are named as in .env
     --tag) ;;                        # update.sh --tag
     --admin-email|--admin-name) ;;   # admin.sh
-    --db-admin-user|--db-admin-password-file|--firewall|--daily-backup) ;; # einmalig beim Einrichten, nichts davon steht in .env
+    --db-admin-user|--db-admin-password-file|--firewall|--daily-backup) ;; # one-off at setup, none of it is in .env
     *) return 1 ;;
   esac
 }
-variable_zu() { # Optionen, die setup.sh nicht über WERT[..] setzt
+variable_zu() { # options setup.sh does not set via WERT[..]
   case "$1" in
     --db-host) echo DB_HOST ;;
     --db-port) echo DB_PORT ;;
@@ -1466,7 +1467,8 @@ for m in swarm compose; do
   done < <(setup_optionen "$AG/deploy/$m/setup.sh")
 done
 
-# Die drei Werte pflegt nur noch die Verwaltung. Alte Aufrufe brechen nicht ab, sagen aber, wo der Wert hingehört.
+# The administration alone maintains these three values now. Old invocations do not abort but say where the value
+# belongs.
 echo "== setup.sh: Versandbericht, Prüfadressen und Proxy-Netze nur in der Verwaltung"
 DREI='NEWSLETTER_REPORT_TO|NEWSLETTER_MCP_TEST_ADDRESSES|NEWSLETTER_TRUSTED_PROXIES'
 ALTE=(--report-to pruefer@example.test --test-addresses "pruefer@example.test,zweite@example.test" --trusted-proxies 10.0.0.0/8)
@@ -1489,7 +1491,7 @@ for o in --report-to --test-addresses --trusted-proxies; do
   pruefe "  sagt: $o entfällt, in der Verwaltung pflegen" grep -q -- "$o.*Verwaltung" "$WORK/alte-c.out"
 done
 
-# Alte Zeilen in einer bestehenden .env stören nicht: die Skripte lassen sie stehen, der Stack reicht sie nicht mehr durch.
+# Old lines in an existing .env do no harm: the scripts leave them, the stack no longer passes them through.
 echo "== Bestand mit den drei alten Werten in der .env: kein Abbruch, keine Änderung"
 drei_zeilen() {
   printf '%s\n' 'NEWSLETTER_REPORT_TO=pruefer@example.test' \
@@ -1607,11 +1609,11 @@ rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '0|\n' > "$STUB_DIR/wt.skript"
 NEWSLETTER_UI=tui PATH="$BIN2:$PATH" "$B" "$OC/deploy/compose/update.sh" --tag sha-bbbbbbb > "$WORK/old-update.out" 2>&1 </dev/null; rc=$?
 pruefe "compose update.sh: accepted: lines commented out" bash -c '[ "$1" = 0 ] && grep -q "^# SMTP_HOST=" "$2/.env"' _ "$rc" "$OC"
 
-# ---------------------------------------------------------------- Deploy-Sperre
+# ---------------------------------------------------------------- deploy lock
 echo "== Deploy-Sperre (update.sh und settings.sh nie gleichzeitig)"
 SP="$WORK/sperre"; projekt "$SP"
-# eigene Docker-Attrappe, nur für die Sperre: eine Swarm-Config, die sich nur anlegen lässt, wenn es sie nicht gibt;
-# das Label holder (wer hält sie) steht in der Datei
+# own Docker fake, only for the lock: a swarm config that can only be created if it does not exist;
+# the label holder (who holds it) is in the file
 SPBIN="$WORK/binsperre"; mkdir -p "$SPBIN"
 cat > "$SPBIN/docker" <<'EOF3'
 #!/usr/bin/env bash
@@ -1650,8 +1652,8 @@ rm -f "$SPERRE"
 PATH="$SPPATH" timeout 60 "$B" "$SP/deploy/swarm/settings.sh" --env "$SE" --set NEWSLETTER_REPLICAS=3 > "$WORK/sperre-frei.out" 2>&1; rc=$?
 pruefe "settings.sh bei freier Sperre: speichert (Exit 0)" gleich "$rc" 0
 pruefe "  nahm die Sperre und gab sie wieder zurück" bash -c 'grep -q "config create .*newsletter_deployment-lock" "$1" && grep -q "config rm newsletter_deployment-lock" "$1" && [ ! -e "$2" ]' _ "$STUB_LOG" "$SPERRE"
-# Menü (Abnahme f-a9172650, Befund 2): gehaltene Sperre darf weder „Gespeichert“ melden noch ausrollen
-sperre_menu() { # Protokoll-Name, Zeilen des whiptail-Skripts
+# Menu (acceptance f-a9172650, finding 2): a held lock must neither report "Gespeichert" nor roll out
+sperre_menu() { # log name, lines of the whiptail script
   local name="$1"; shift
   cp "$SP/.env.example" "$SE"; chmod 600 "$SE"; rm -f "$SE".bak.* "$STUB_DIR/wt.n" "$STUB_LOG.wt"
   printf 'update.sh --redeploy von anna@rechner-eins (PID 4711) seit 2026-12-16 06:00' > "$SPERRE"
@@ -1659,7 +1661,7 @@ sperre_menu() { # Protokoll-Name, Zeilen des whiptail-Skripts
   PATH="$SPPATH" SETTINGS_ROWS=40 SETTINGS_COLS=120 timeout 60 "$B" "$SP/deploy/swarm/settings.sh" --env "$SE" > "$WORK/$name.out" 2>&1 </dev/null
   cp "$STUB_LOG.wt" "$WORK/$name.wt"
 }
-# Gruppe, Port ändern, zurück; Speichern bzw. Anwenden: Übersicht, Ja, Meldung; Beenden, verwerfen
+# Group, change port, back; save or apply: overview, yes, message; quit, discard
 for weg in Speichern Anwenden; do
   sperre_menu "sperre-$weg" '0|Abbild und Stack' '0|NEWSLETTER_SWARM_PORT' '0|38107' '1|' "0|$weg" '0|' '0|' '0|' '1|' '0|'
   pruefe "Menü $weg bei gehaltener Sperre: meldet 'Nicht gespeichert' mit Halter" bash -c 'm="$(tr "\n" " " < "$1")"; grep -qF "[--title] [Nicht gespeichert]" <<<"$m" && grep -qF "anna@rechner-eins" <<<"$m"' _ "$WORK/sperre-$weg.wt"
@@ -1670,7 +1672,7 @@ for weg in Speichern Anwenden; do
 done
 rm -f "$SPERRE"
 
-# Schreibfehler (hier: Projektordner nicht beschreibbar) ist ebenfalls kein „Gespeichert“
+# A write error (here: project folder not writable) is not "Gespeichert" either
 if [ "$(id -u)" != 0 ]; then
   cp "$SP/.env.example" "$SE"; chmod 600 "$SE"; rm -f "$SE".bak.*; vorher="$(cksum < "$SE")"
   chmod 500 "$SP"
@@ -1681,9 +1683,9 @@ if [ "$(id -u)" != 0 ]; then
   pruefe "  .env unverändert, Sperre zurückgegeben" bash -c '[ "$1" = "$2" ] && [ ! -e "$3" ]' _ "$(cksum < "$SE")" "$vorher" "$SPERRE"
 fi
 
-# Docker nicht erreichbar (Befund 3): im Swarm-Betrieb Abbruch wie beim Vorbild, nie still ohne Sperre
+# Docker unreachable (finding 3): abort in swarm operation as in the model, never silently without a lock
 OFFBIN="$WORK/bindockeraus"; mkdir -p "$OFFBIN"
-# zwei Arten: CLI 29 meldet Exit 1; CLI bis 28 meldet bei "docker info" Exit 0 (Server der CI: 28.0.4)
+# two kinds: CLI 29 reports exit 1; CLI up to 28 reports exit 0 for "docker info" (CI server: 28.0.4)
 for art in "1:permission denied while trying to connect to the Docker daemon socket" "0:Cannot connect to the Docker daemon at tcp://127.0.0.1:1"; do
   info_rc=${art%%:*} grund=${art#*:}
   cat > "$OFFBIN/docker" <<EOF4
@@ -1706,18 +1708,18 @@ EOF4
 done
 PATH="$OFFBIN:$PATH" timeout 60 "$B" "$SP/deploy/compose/settings.sh" --env "$SE" --set NEWSLETTER_REPLICAS=3 > "$WORK/docker-aus-compose.out" 2>&1; rc=$?
 pruefe "Compose ohne erreichbaren Docker: speichert weiter (keine Sperre)" gleich "$rc" 0
-# Entwicklung: Docker läuft, aber ohne Swarm
+# Development: Docker runs, but without swarm
 printf '#!/usr/bin/env bash\ncase "$1" in info) echo false ;; version) echo 28.0.4 ;; *) exit 1 ;; esac\n' > "$OFFBIN/docker"
 PATH="$OFFBIN:$PATH" timeout 60 "$B" "$SP/deploy/swarm/settings.sh" --env "$SE" --set NEWSLETTER_REPLICAS=4 > "$WORK/ohne-swarm.out" 2>&1; rc=$?
 pruefe "Entwicklung ohne Swarm: speichert weiter (keine Sperre)" gleich "$rc" 0
 pruefe "BETRIEB.md nennt die Sperre und den Befehl zum Entfernen" bash -c 'grep -q "deployment-lock" "$1" && grep -q "docker config rm <STACK>_deployment-lock" "$1"' _ "$QUELLE/docs/BETRIEB.md"
 
-# ---------------------------------------------------------------- Ein Sicherungsweg, Vorlagen-Optionen (Karte 1EC18CA9)
+# ---------------------------------------------------------------- one backup path, template options (card 1EC18CA9)
 BIN3="$WORK/bin3"; mkdir -p "$BIN3"
 cat > "$BIN3/docker" <<'EOF'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
-# Client-Container: den eingebundenen Ordner füllen, wie es mariadb-dump darin täte
+# Client container: fill the mounted folder as mariadb-dump would in it
 for a in "$@"; do
   case "$a" in type=bind,source=*,target=/sicherung) o="${a#type=bind,source=}"; o="${o%,target=/sicherung}"
     case "$*" in *mariadb-dump*) echo "-- dump" > "$o/database.sql"; (cd "$o" && { sha256sum database.sql 2>/dev/null || shasum -a 256 database.sql; } > SHA256SUMS) ;; esac ;;
@@ -1856,14 +1858,14 @@ pruefe "  rollt mit update.sh --redeploy aus" grep -q '^update.sh .*--redeploy' 
 printf 'neu geheim\n' > "$WORK/neu-pw"
 su --non-interactive --reconfigure --db-password-file "$WORK/neu-pw" > "$WORK/reconf2.out" 2>&1
 pruefe "  neues Passwort bei vorhandenem Secret: sagt, dass es nicht gespeichert wird" enthaelt "$WORK/reconf2.out" "--secret DB_PASSWORD"
-# Übersicht: den bevorzugten Node abwählen
+# Overview: deselect the preferred node
 printf 'NEWSLETTER_BEVORZUGTER_NODE=knoten-2\n' >> "$A/.env"
 rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '%s\n' '0|' '0|Node' '0|keiner' '0|Weiter' '1|' '0|' > "$STUB_DIR/wt.skript"
 STUB_NODES="knoten-1 knoten-2" NEWSLETTER_UI=tui SETTINGS_ROWS=30 SETTINGS_COLS=100 timeout 60 "$B" "$A/deploy/swarm/setup.sh" --reconfigure --no-deploy > "$WORK/reconf3.out" 2>&1 </dev/null; rc=$?
 pruefe "  --reconfigure: in der Übersicht abgewählter Node verschwindet aus .env" bash -c '[ "$1" = 0 ] && ! grep -q "^NEWSLETTER_BEVORZUGTER_NODE=knoten-2" "$2"' _ "$rc" "$A/.env"
 unset STUB_SECRETS
 
-# ---------------------------------------------------------------- Karte 661F1EA8: Schlüsselwechsel, erzeugte Schlüssel
+# ---------------------------------------------------------------- card 661F1EA8: key change, generated keys
 echo "== Schlüsselwechsel ohne Handarbeit (settings.sh --rotate)"
 SR="$WORK/rotation"; projekt "$SR"; cp "$WORK/env-install" "$SR/.env"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
 rot() { STUB_SECRETS="${STUB_SECRETS:-newsletter_encryption_key}" timeout 60 "$B" "$SR/deploy/swarm/settings.sh" --env "$SR/.env" "$@"; }
@@ -1883,7 +1885,7 @@ echo 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa' >> "$SR/.env"
 STUB_SECRETS="$neu_name newsletter_encryption_key" "$B" "$SR/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/rot-re.out" 2>&1
 pruefe "update.sh bindet den alten Schlüssel mit ein" enthaelt "$WORK/rot-re.out" "stack.schluessel-alt.yaml"
 pruefe "stack.schluessel-alt.yaml nimmt den Namen aus .env" grep -qF 'name: "${ENCRYPTION_KEY_OLD_SECRET:?' "$QUELLE/deploy/swarm/stack.schluessel-alt.yaml"
-# docker stack deploy löst ${A:-${B}} falsch auf (Swarm-Smoke 18.12.: „secret not found: …_old}“)
+# docker stack deploy resolves ${A:-${B}} wrongly (swarm smoke 18 Dec: "secret not found: …_old}")
 pruefe "kein Stack verschachtelt eine Ersetzung" bash -c '! grep -E "[$][{][^}]*[$][{]" "$1"/deploy/swarm/stack*.yaml' _ "$QUELLE"
 
 echo "== setup.sh erzeugt Schlüssel selbst und legt sie zum Wegsichern ab"
@@ -1914,7 +1916,7 @@ pruefe "--rotate MARIADB_PASSWORD: Exit 0" gleich "$rc" 0
 pruefe "  neues Passwort in .env" bash -c '[ -n "$1" ] && [ "$1" != "$2" ]' _ "$NEU_PW" "$ALT_PW"
 pruefe "  Datenbank bekommt es per stdin (ALTER USER)" bash -c 'grep -q "exec -T db" "$1" && ! grep -qF -- "$2" "$1"' _ "$STUB_LOG" "$NEU_PW"
 pruefe "  Werte nie in der Ausgabe" bash -c '! grep -qF -- "$1" "$2" "$3"' _ "$NEU_PW" "$WORK/cr.out" "$WORK/cr2.out"
-# ---------------------------------------------------------------- Release-Kanal stable/rolling (Karte 76AD2CF7)
+# ---------------------------------------------------------------- release channel stable/rolling (card 76AD2CF7)
 echo "== Release-Kanal"
 KB="$WORK/bin-kanal"; mkdir -p "$KB"
 cat > "$KB/curl" <<'XX'
@@ -1931,7 +1933,7 @@ cat > "$KB/docker" <<'XX'
 case "$1 ${2:-}" in "image inspect") echo cafe1234567 ;; esac
 XX
 chmod +x "$KB"/*
-ziel() { # KANAL LAUFEND -> bestimmter Tag (Meldungen nach $WORK/kanal.out)
+ziel() { # CHANNEL RUNNING -> chosen tag (messages to $WORK/kanal.out)
   PATH="$KB:$PATH" NEWSLETTER_RELEASE_CHANNEL="$1" "$B" -c 'set -euo pipefail; source "$1"; CUR="$2" TAG="" DRY=0 IMAGE=ghcr.io/x/y; ziel_tag >&2; printf %s "$TAG"' _ "$QUELLE/deploy/swarm/lib.sh" "$2" 2>"$WORK/kanal.out"
 }
 pruefe "stable, Erstinstallation: neuestes Release" gleich "$(ziel stable "")" 1.2.0
@@ -1946,12 +1948,12 @@ pruefe "rolling -> stable, Release ist älter: bleibt (kein stiller Rückschritt
 pruefe "  Vergleich laufender Stand ... Release" grep -q 'compare/aaaaaaa...v1.2.0' "$STUB_LOG"
 pruefe "stable ohne GitHub: Abbruch mit Hinweis auf --tag" bash -c '! STUB_CURL_FEHLER=1 PATH="$1:$PATH" NEWSLETTER_RELEASE_CHANNEL=stable "$2" -c "set -euo pipefail; source \"\$1\"; CUR= TAG= DRY=0; ziel_tag" _ "$3" > "$4" 2>&1 && grep -q -- "--tag" "$4"' _ "$KB" "$B" "$QUELLE/deploy/swarm/lib.sh" "$WORK/kanal.out"
 pruefe "Vorlage: der Kanal muss vor dem Start nicht feststehen" nicht grep -q 'RELEASE_' "$QUELLE/.env.example"
-kanal_aus() { # ENV-ZEILEN... -> wirksamer Kanal, wie update.sh ihn nach dem Einlesen sieht
+kanal_aus() { # ENV lines... -> effective channel, as update.sh sees it after sourcing
   env "$@" "$B" -c 'source "$1"; kanal' _ "$QUELLE/deploy/swarm/lib.sh"
 }
 pruefe "alter Name wird weiter gelesen" gleich "$(kanal_aus NEWSLETTER_RELEASE_KANAL=stable CUR=sha-aaaaaaa)" stable
 pruefe "  neuer Name geht vor" gleich "$(kanal_aus NEWSLETTER_RELEASE_KANAL=stable NEWSLETTER_RELEASE_CHANNEL=rolling)" rolling
-merken() { # CUR -> .env nach stand_merken
+merken() { # CUR -> .env after stand_merken
   ENV_FILE="$E" DRY=0 CUR="$1" "$B" -c 'set -euo pipefail; source "$1"; stand_merken 1.2.0 ""' _ "$QUELLE/deploy/swarm/lib.sh"
 }
 neu; merken ""
@@ -1972,12 +1974,12 @@ pruefe "  --check nimmt ihn an" st --env "$E" --check
 pruefe "  --unset nimmt auch den alten Eintrag" st --env "$E" --unset NEWSLETTER_RELEASE_CHANNEL
 pruefe "  danach keine Kanal-Zeile mehr" nicht grep -q '^NEWSLETTER_RELEASE_' "$E"
 
-# Skripte passen zum Release: der Checkout wechselt auf das Tag deploy-<Version> und für rolling zurück.
+# Scripts match the release: the checkout switches to the tag deploy-<version> and back for rolling.
 GO="$WORK/git-origin"; GK="$WORK/git-checkout"
 g() { git -c user.name=t -c user.email=t@example.test "$@"; }
 ( g init -q -b deploy "$GO" && cd "$GO" && echo alt > stand && g add stand && g commit -qm r && g tag deploy-1.2.0 && echo neu > stand && g commit -qam main ) >/dev/null 2>&1
 g clone -q "$GO" "$GK" 2>/dev/null
-kanal_wechsel() { # KANAL TAG -> Rückgabe von sync_operating_files
+kanal_wechsel() { # CHANNEL TAG -> return value of sync_operating_files
   ENV_FILE="$WORK/wechsel.env" NEWSLETTER_RELEASE_CHANNEL="$1" "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; sync_operating_files "$3"' _ "$QUELLE/deploy/swarm/lib.sh" "$GK" "$2" >"$WORK/wechsel.out" 2>&1
 }
 : > "$WORK/wechsel.env"
@@ -2002,7 +2004,7 @@ pruefe "image.yml: Skriptstand erst nach dem Manifest" \
   bash -c 'grep -q "needs: merge" <<<"$1" && grep -q "uses: ./.github/workflows/deploy-branch.yml" <<<"$1"' _ "$(job deploy-state)"
 pruefe "image.yml: veröffentlicht den Release-Entwurf erst danach" \
   bash -c 'grep -q "needs: deploy-state" <<<"$1" && grep -q "gh release edit .*--draft=false" <<<"$1"' _ "$(job publish-release)"
-# ---------------------------------------------------------------- Einrichtung komplett (Karte 498B4CF0)
+# ---------------------------------------------------------------- complete setup (card 498B4CF0)
 BIN6="$WORK/bin-neu"; mkdir -p "$BIN6"
 cat > "$BIN6/docker" <<'EOF'
 #!/usr/bin/env bash

@@ -2009,6 +2009,37 @@ mod tests {
         );
     }
 
+    /// Card 13A8087A: no rule under the logo in any of the four system mails as they are shipped.
+    #[test]
+    fn default_system_mails_draw_no_line_under_the_logo() {
+        let footer = Footer {
+            logo: Some(Logo {
+                token: "t".into(),
+                mime: "image/png".into(),
+                data: Vec::new(),
+                alt: "Beispielpraxis".into(),
+                width: 72,
+                height: 72,
+                dark: None,
+            }),
+            ..Footer::default()
+        };
+        for kind in [
+            Kind::Confirm,
+            Kind::Welcome,
+            Kind::UnsubscribeLink,
+            Kind::AlreadySubscribed,
+        ] {
+            let t = default_template(kind, false, true);
+            let html = render(&t, &values(), &footer, "#0054a3", "a@example.test")
+                .html
+                .expect("html mail");
+            for rule in ["<hr", "border-top", "border-bottom"] {
+                assert!(!html.contains(rule), "{kind:?} draws {rule}: {html}");
+            }
+        }
+    }
+
     #[test]
     fn required_link_and_unknown_placeholders_are_refused() {
         let t = |text: &str, html: Option<&str>| Template {

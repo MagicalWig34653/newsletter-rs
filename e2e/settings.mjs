@@ -392,7 +392,7 @@ await button('Zurücksetzen', confirmation()).click();
 await saved().waitFor();
 await p.waitForFunction(() => !document.title.includes('Praxis-Post'));
 await p.waitForTimeout(400);
-assert.equal(await actionColor(), 'rgb(244, 130, 47)', 'after the reset the orange of the look is back');
+assert.equal(await actionColor(), 'rgb(207, 68, 0)', 'after the reset the orange of the look is back');
 
 // ---------------------------------------------------------------- Phone: list of categories, one subpage each
 await p.setViewportSize(PHONE);

@@ -1,5 +1,5 @@
-// Passkeys im Browser: Optionen vom Server (JSON, Binärfelder base64url) an WebAuthn geben und die Antwort
-// wieder als JSON zurückschicken. Der Server prüft alles (src/passkey.rs).
+// Passkeys in the browser: hand the server's options (JSON, binary fields base64url) to WebAuthn and send the
+// answer back as JSON. The server checks everything (src/passkey.rs).
 
 type Json = Record<string, unknown>;
 
@@ -29,7 +29,7 @@ export async function autofillAvailable(): Promise<boolean> {
 }
 
 /**
- * Anmelden und Bestätigen: `navigator.credentials.get()` mit den Optionen des Servers.
+ * Sign in and confirm: `navigator.credentials.get()` with the server's options.
  * With `autofill` the request waits (conditional mediation) until a passkey is picked from the field's
  * autofill list, or until the signal aborts it.
  */
@@ -55,7 +55,7 @@ export async function passkeyHolen(o: Json, autofill?: AbortSignal): Promise<Jso
   };
 }
 
-/** Einrichten: `navigator.credentials.create()` mit den Optionen des Servers. */
+/** Set up: `navigator.credentials.create()` with the server's options. */
 export async function passkeyErzeugen(o: Json): Promise<Json> {
   const user = o.user as Json;
   const publicKey = {
@@ -78,7 +78,7 @@ export async function passkeyErzeugen(o: Json): Promise<Json> {
   };
 }
 
-/** Verständlicher Text für Fehler des Browsers. */
+/** Understandable text for errors of the browser. */
 export function passkeyFehler(e: unknown): string {
   const name = e instanceof Error ? e.name : '';
   if (name === 'NotAllowedError' || name === 'AbortError')
@@ -88,7 +88,7 @@ export function passkeyFehler(e: unknown): string {
   return 'Das hat nicht geklappt. Bitte noch einmal versuchen.';
 }
 
-/** Vorschlag für den Namen eines neuen Passkeys aus dem Gerät. */
+/** Suggested name for a new passkey, taken from the device. */
 export function geraetename(): string {
   const ua = navigator.userAgent;
   if (/iPhone/.test(ua)) return 'iPhone';

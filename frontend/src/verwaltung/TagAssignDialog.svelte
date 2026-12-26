@@ -5,7 +5,8 @@
 </script>
 
 <script lang="ts">
-  // „Tag setzen“ für eine oder mehrere Adressen: mit Bestätigungs-Mail oder ohne. Vor dem Absenden steht, was passiert.
+  // „Tag setzen“ for one or several addresses: with a confirmation mail or without. What happens is said before
+  // sending.
   import { Mail } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -25,7 +26,7 @@
   }: {
     open?: boolean;
     contacts: number[];
-    /** Alle Treffer dieses Filters statt einzelner Adressen. */
+    /** All hits of this filter instead of single addresses. */
     filter?: Record<string, unknown>;
     count: number;
     email?: string;
@@ -88,7 +89,7 @@
     if (!body || !preview?.eligible) return;
     running = true;
     error = null;
-    // Die Zahl der Mails steht im Dialog, der Knopf ist die Bestätigung.
+    // The number of mails is in the dialog, the button is the confirmation.
     const r = await anfrage<Outcome>('POST', 'tag-assignments', body, false, mode === 'email');
     running = false;
     if (r.abgebrochen) return;
