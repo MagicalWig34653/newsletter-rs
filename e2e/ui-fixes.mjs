@@ -53,7 +53,7 @@ if (IMAGES) {
   await first.getByRole('button', { name: 'Fertig' }).click();
   await picker.getByRole('button', { name: /logo-example/ }).click();
   await picker.waitFor({ state: 'detached' });
-  const saved = first.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/admin/api/branding'));
+  const saved = first.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/admin/api/settings'));
   await first.getByRole('button', { name: 'Speichern' }).click();
   assert.ok((await saved).ok(), 'logo not saved');
 }
