@@ -1,7 +1,7 @@
 import { setStatus } from './contact-filters.mjs';
-// Browser-E2E: Entwürfe und Versände getrennt, Vorschau neben dem Text (Rechner) bzw. mit einem Tipp (Handy).
-// Aufruf über scripts/e2e.sh (frische Datenbank, eigene Instanz; setzt BASE, MAILPIT_API, VERWALTER_LINK).
-// Nur Adressen unter example.test.
+// Browser E2E: drafts and sends separate, preview beside the text (computer) or one tap away (phone).
+// Run through scripts/e2e.sh (fresh database, own instance; sets BASE, MAILPIT_API, VERWALTER_LINK).
+// Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -9,7 +9,7 @@ import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsA
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, MEMBER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, VERWALTER_LINK, DB_CONTAINER oder DB_NAME fehlt');
-// Zustände, die der Versand nur bei echten Störungen schreibt (gescheitert, ausgeschlossen), direkt in die Datenbank.
+// States the send only writes on real failures (failed, excluded), written straight into the database.
 const sql = (befehl) =>
   execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', befehl]);
 const REDAKTION = 'redaktion@example.test';
@@ -49,7 +49,7 @@ async function mail(to, subject) {
 const h1 = (p, text) => p.locator('h1').filter({ hasText: text }).first().waitFor();
 const stil = (ziel, eigenschaft) => ziel.evaluate((el, e) => getComputedStyle(el)[e], eigenschaft);
 const schriftgroesse = async (ziel) => parseFloat(await stil(ziel, 'fontSize'));
-/** Umschalter oben auf dem Handy (Inhalt bzw. Bericht / Vorschau). */
+/** Switch at the top on the phone (content or report / preview). */
 const umschalter = (p, name) => p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name, exact: true });
 
 async function nav(p, name) {
@@ -75,7 +75,7 @@ await p.getByRole('button', { name: 'Passkey einrichten' }).click();
 await p.getByRole('heading', { name: 'Passkey eingerichtet' }).click();
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
-// ---------------------------------------------------------------- Startseite ohne Empfänger und ohne Entwurf
+// ---------------------------------------------------------------- Start page without recipients and without a draft
 await p.getByText('Noch kein Newsletter verschickt.', { exact: true }).waitFor();
 await p.getByText('Vor dem Versand kommt eine Test-Mail an Sie.', { exact: true }).waitFor();
 assert.equal(await p.locator('main').getByRole('link', { name: 'Neuer Entwurf' }).getAttribute('href'), '/admin/drafts/new');
@@ -90,7 +90,7 @@ const erklaerung = p.getByText('bekommen den Newsletter', { exact: true });
 assert.equal(await schriftgroesse(erklaerung), 14);
 await p.setViewportSize(HANDY);
 assert.equal(await schriftgroesse(erklaerung), 14, 'Erklärtext der Kachel am Handy zu klein');
-// Am Handy bricht die Fußzeile vor „Dauerhaft ausgeschlossen“ um, nicht zwischen Wort und Zahl.
+// On the phone the footer line breaks before „Dauerhaft ausgeschlossen“, not between word and number.
 const rest = await fusszeile.evaluate((el) => {
   const r = document.createRange();
   const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -101,7 +101,7 @@ const rest = await fusszeile.evaluate((el) => {
   return r.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight);
 });
 assert.ok(rest < 1.5, `„Dauerhaft ausgeschlossen: N“ ist umgebrochen (${rest} Zeilen)`);
-// Die leere Karte hat am Handy die feste Höhe des letzten Versands; der Inhalt steht darin mittig.
+// On the phone the empty card has the fixed height of the last send; its content is centred in it.
 const karte = p.getByText('Noch kein Newsletter verschickt.', { exact: true }).locator('xpath=../..');
 const [oben, unten] = await karte.evaluate((el) => {
   const k = el.getBoundingClientRect();
@@ -110,7 +110,7 @@ const [oben, unten] = await karte.evaluate((el) => {
 assert.ok(Math.abs(oben - unten) <= 2, `Inhalt der leeren Karte nicht mittig: ${oben} oben, ${unten} unten`);
 await p.setViewportSize(RECHNER);
 
-// Ein angemeldeter Empfänger, damit die Freigabe jemanden erreicht.
+// A subscribed recipient, so that the release reaches someone.
 await nav(p, 'Empfänger');
 const leserAdresse = `entwuerfe-leser-${tag}@example.test`;
 await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
@@ -123,12 +123,12 @@ await leser.goto(bestaetigung);
 await leser.click('button[type=submit]');
 await h1(leser, 'Sie sind angemeldet');
 await leser.context().close();
-// Mit Empfänger ist die Zahl wieder schwarz (bzw. weiß), Grau gilt nur für die leere Startseite.
+// With a recipient the number is black (or white) again, grey is only for the empty start page.
 await nav(p, 'Übersicht');
 await p.getByTestId('zahl-angemeldet').getByText('1', { exact: true }).waitFor();
 assert.notEqual(await stil(kachelZahl, 'color'), await stil(kachelName, 'color'), 'Zahl mit Empfängern ist grau');
 
-// ---------------------------------------------------------------- Zwei Punkte in der Leiste, leere Listen
+// ---------------------------------------------------------------- Two items in the bar, empty lists
 const leiste = p.getByRole('navigation', { name: 'Hauptnavigation' });
 assert.equal(await leiste.getByRole('link', { name: 'Entwürfe', exact: true }).count(), 1, 'Punkt „Entwürfe“ fehlt in der Leiste');
 assert.equal(await leiste.getByRole('link', { name: 'Versände', exact: true }).count(), 1, 'Punkt „Versände“ fehlt in der Leiste');
@@ -137,7 +137,7 @@ await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
 assert.match(new URL(p.url()).pathname, /^\/admin\/drafts$/);
 await p.getByText('Noch keine Entwürfe.').waitFor();
-// Sätze mit Leerzeichen dazwischen (kein „Entwürfe.Mit“).
+// Sentences with a space between them (no „Entwürfe.Mit“).
 assert.match(await p.getByText('Noch keine Entwürfe.').innerText(), /Entwürfe\. Mit „Neuer Entwurf“ beginnt der nächste Newsletter\. Schon/);
 await p.getByRole('link', { name: 'Neuer Entwurf' }).first().waitFor();
 
@@ -147,7 +147,7 @@ assert.match(new URL(p.url()).pathname, /^\/admin\/campaigns$/);
 await p.getByText('Noch nichts verschickt.').waitFor();
 assert.equal(await p.getByRole('link', { name: 'Neuer Entwurf' }).count(), 0, 'Knopf „Neuer Entwurf“ steht auch unter Versände');
 
-// ---------------------------------------------------------------- Neuer Entwurf: Rechner 1280×800
+// ---------------------------------------------------------------- New draft: computer 1280×800
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).first().click();
 await h1(p, 'Neuer Entwurf');
@@ -184,7 +184,7 @@ await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const entwurfNr = p.url().match(/drafts\/(\d+)$/)[1];
 await p.getByRole('link', { name: 'Alle Entwürfe' }).waitFor();
 
-// Nur Text: die Vorschau neben dem HTML steht auf „Text“; mit HTML auf „HTML“, ohne wieder auf „Text“.
+// Text only: the preview beside the HTML is on „Text“; with HTML on „HTML“, without it back on „Text“.
 {
   await art('HTML').click();
   const fassung = (name) => vorschau.getByRole('button', { name, exact: true }).getAttribute('aria-pressed');
@@ -211,7 +211,7 @@ await p.getByRole('link', { name: 'Alle Entwürfe' }).waitFor();
   await p.getByRole('button', { name: 'Test-Mail an mich' }).waitFor();
 }
 
-// ---------------------------------------------------------------- Handy 390×844: oben umschalten
+// ---------------------------------------------------------------- Phone 390×844: switch at the top
 await p.setViewportSize(HANDY);
 {
   const gestalten = art('Gestalten');
@@ -233,7 +233,7 @@ await p.setViewportSize(HANDY);
   await gestalten.click();
   await leinwand.waitFor();
 }
-// Auch bei „Neuer Entwurf“ auf dem Handy.
+// Also with „Neuer Entwurf“ on the phone.
 await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
 // Drafts are letters that have not been posted yet: envelopes with an empty window for the stamp.
@@ -248,14 +248,14 @@ await p.setViewportSize(RECHNER);
 // From 1280 px on the text version stands in „Versand“ again, below it follows the mail.
 await p.getByRole('region', { name: 'Versand', exact: true }).getByRole('textbox', { name: 'Textfassung', exact: true }).waitFor();
 
-// Ein zweiter Entwurf bleibt Entwurf (für die Umleitungen unten).
+// A second draft stays a draft (for the redirects below).
 await p.getByLabel('Betreff').fill(`Zweiter Entwurf ${tag}`);
 await textfeld.fill('Noch nicht fertig.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const zweiterNr = p.url().match(/drafts\/(\d+)$/)[1];
 
-// ---------------------------------------------------------------- Entwurf nur unter Entwürfe
+// ---------------------------------------------------------------- Draft only under drafts
 await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
 await p.getByRole('link', { name: betreff }).waitFor();
@@ -264,21 +264,21 @@ await h1(p, 'Versände');
 await p.getByText('Noch nichts verschickt.').waitFor();
 assert.equal(await p.getByText(betreff).count(), 0, 'Entwurf steht unter Versände');
 
-// Alter Link auf einen Entwurf führt zu den Entwürfen.
+// An old link to a draft leads to the drafts.
 await p.goto(`${BASE}/admin/campaigns/${entwurfNr}`);
 await p.waitForURL(new RegExp(`/admin/drafts/${entwurfNr}$`));
 await h1(p, betreff);
-// Falsche Liste: Entwurf unter /campaigns/<id> geht zu /drafts/<id>.
+// Wrong list: a draft under /campaigns/<id> goes to /drafts/<id>.
 await p.goto(`${BASE}/admin/campaigns/${zweiterNr}`);
 await p.waitForURL(new RegExp(`/admin/drafts/${zweiterNr}$`));
 
-// Mit Entwurf, aber ohne Versand.
+// With a draft but no send.
 await nav(p, 'Übersicht');
 await p.getByText('Noch kein Newsletter freigegeben.', { exact: true }).waitFor();
 await p.getByText(/Geschrieben und freigegeben wird unter Entwürfe\./).waitFor();
 
-// ---------------------------------------------------------------- Test-Mail und Freigabe, danach unter Versände
-// Wie die Person: über die Liste in den Entwurf, damit der Verlauf stimmt (Liste → Entwurf).
+// ---------------------------------------------------------------- Test mail and release, then under sends
+// Like the person: through the list into the draft, so that the history is right (list → draft).
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: new RegExp(betreff) }).first().click();
 await p.waitForURL(new RegExp(`/admin/drafts/${entwurfNr}$`));
@@ -292,7 +292,7 @@ const aktuell = async (n) => {
 await aktuell(1);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(`Test-Mail an ${REDAKTION} verschickt.`).waitFor();
-// Nach der Test-Mail: Schritt 1 abgehakt, Schritt 2 hervorgehoben, „Erneut senden“ nur noch als kleiner Link.
+// After the test mail: step 1 ticked off, step 2 highlighted, „Erneut senden“ only as a small link.
 await aktuell(2);
 assert.match(await schritt(1).innerText(), /Erledigt/i);
 // Exactly one subscriber: singular.
@@ -302,7 +302,7 @@ assert.ok((await schriftgroesse(erneut)) <= 14 && (await stil(erneut, 'textDecor
 assert.equal(await stil(erneut, 'borderTopWidth'), '0px');
 assert.equal(await p.getByRole('button', { name: 'Test-Mail an mich' }).count(), 0);
 assert.ok((await stil(schritt(2), 'fontWeight')) > (await stil(schritt(3), 'fontWeight')), 'Schritt 2 nicht hervorgehoben');
-// Geänderter Text braucht eine neue Test-Mail: wieder Schritt 1 mit Knopf.
+// Changed text needs a new test mail: step 1 with its button again.
 await p.getByLabel('Betreff').fill(`${betreff} geändert`);
 await aktuell(1);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).waitFor();
@@ -319,29 +319,29 @@ const code = (await mail(REDAKTION, betreff)).match(/\b(\d{6})\b/)?.[1];
 assert.ok(code, 'kein Code in der Test-Mail');
 await p.getByLabel('Code aus der Test-Mail').fill(code);
 await p.getByRole('button', { name: /Freigeben und versenden|freigeben und versenden/ }).click();
-// Die Person landet bei den Versänden und sieht den Fortschritt.
+// The person lands on the sends and sees the progress.
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 await p.getByText(/Freigegeben\. 1 Mail wird nach und nach verschickt\./).waitFor();
 await p.getByRole('link', { name: 'Alle Versände' }).waitFor();
-// Ein Schritt zurück führt zur Liste, nicht auf den Entwurf, der gleich wieder zum Versand weiterleitet.
+// One step back leads to the list, not to the draft, which would forward to the send again at once.
 await p.goBack();
 await p.waitForURL(/\/admin\/drafts$/);
 await h1(p, 'Entwürfe');
 await p.goForward();
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
-// Der Zustand steht nur einmal unter dem Titel (nicht „freigegeben, … · freigegeben …“).
+// The state stands only once under the title (not „freigegeben, … · freigegeben …“).
 assert.doesNotMatch(await p.getByRole('heading', { level: 1 }).locator('xpath=following-sibling::p[1]').innerText(), /freigegeben.*freigegeben/);
 assert.doesNotMatch(await p.getByRole('heading', { level: 1 }).locator('xpath=following-sibling::p[1]').innerText(), /fertig.*fertig/, '„fertig“ steht doppelt unter dem Titel');
 await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();
-// Rechner: Vorschau neben dem Bericht.
+// Computer: preview beside the report.
 {
   const v = await p.getByRole('region', { name: 'Vorschau' }).boundingBox();
   const b = await p.getByRole('region', { name: 'Fortschritt' }).boundingBox();
   assert.ok(v.x >= b.x + b.width - 1, 'Vorschau steht beim Versand nicht neben dem Bericht');
 }
-// Handy: Umschalter Bericht/Vorschau.
+// Phone: switch report/preview.
 await p.setViewportSize(HANDY);
 await umschalter(p, 'Bericht').waitFor();
 await umschalter(p, 'Vorschau').click();
@@ -349,7 +349,7 @@ await p.getByRole('region', { name: 'Vorschau' }).waitFor();
 assert.ok((await p.getByRole('region', { name: 'Vorschau' }).boundingBox()).y < HANDY.height - 100, 'Vorschau beim Versand nicht mit einem Tipp erreichbar');
 await p.setViewportSize(RECHNER);
 
-// ---------------------------------------------------------------- Freigegeben: nur noch unter Versände
+// ---------------------------------------------------------------- Released: only under sends now
 await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
 await p.getByRole('link', { name: `Zweiter Entwurf ${tag}` }).waitFor();
@@ -374,7 +374,7 @@ await p.setViewportSize(HANDY);
   assert.ok(z.y >= b.y + b.height && z.x >= b.x - 1 && z.x + z.width <= b.x + b.width + 1, `state not under the envelope: ${JSON.stringify({ b, z })}`);
 }
 await p.setViewportSize(RECHNER);
-// Die Übersicht verweist auf den neuen Pfad, nicht auf den alten.
+// The overview points to the new path, not the old one.
 await nav(p, 'Übersicht');
 assert.equal(await p.getByRole('link', { name: 'Bericht ansehen' }).getAttribute('href'), `/admin/campaigns/${entwurfNr}`);
 await nav(p, 'Versände');
@@ -384,25 +384,25 @@ await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 // The figure that matters in a report is orange.
 assert.equal(await stil(p.getByTestId('delivered-figure'), 'color'), 'rgb(217, 95, 10)', 'delivered figure');
 
-// Alte Links: /versaende/<id> geht für den freigegebenen Versand zum Bericht, /versaende zur Liste.
+// Old links: /versaende/<id> goes to the report for the released send, /versaende to the list.
 await p.goto(`${BASE}/admin/campaigns/${entwurfNr}`);
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 await p.goto(`${BASE}/admin/campaigns`);
 await p.waitForURL(/\/admin\/campaigns$/);
 await h1(p, 'Versände');
-// Ein freigegebener Versand unter /drafts/<id> führt zum Bericht.
+// A released send under /drafts/<id> leads to the report.
 await p.goto(`${BASE}/admin/drafts/${entwurfNr}`);
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 
-// ---------------------------------------------------------------- Ab einer gescheiterten Sendung steht die Zahl da
+// ---------------------------------------------------------------- From one failed send on the number is shown
 await nav(p, 'Versände');
 sql(`UPDATE deliveries SET status = 'failed' WHERE campaign_id = ${entwurfNr}`);
 await p.reload();
 await zeile.getByText('1 gescheitert').waitFor();
 
-// ---------------------------------------------------------------- Angehalten: wie viele noch offen sind
-// Mengengrenze 1 pro Stunde: die nächste Mail bleibt liegen, der Versand lässt sich in Ruhe anhalten.
+// ---------------------------------------------------------------- Paused: how many are still open
+// Rate limit 1 per hour: the next mail stays waiting, the send can be paused calmly.
 await nav(p, 'Mailserver');
 await p.getByRole('button', { name: / bearbeiten$/ }).first().click();
 await p.getByLabel('pro Stunde').fill('1');
@@ -592,7 +592,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   assert.ok(message.HTML.includes(`src="${source}"`), 'test mail lost the image');
 }
 
-// ---------------------------------------------------------------- Ein Wort für „cleaned“: dauerhaft ausgeschlossen
+// ---------------------------------------------------------------- One word for „cleaned“: permanently excluded
 sql(`UPDATE contacts SET status = 'cleaned' WHERE email = '${leserAdresse}'`);
 await nav(p, 'Empfänger');
 await setStatus(p, 'Dauerhaft ausgeschlossen');

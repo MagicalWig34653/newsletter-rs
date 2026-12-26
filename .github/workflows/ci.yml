@@ -1,6 +1,6 @@
-# CI-Lärm (Karte 5974F6C5): push nur auf main, Branches laufen über ihren Pull Request (kein Doppellauf).
-# Entwurfs-PRs bekommen nur test und gitleaks; e2e startet, sobald der PR bereit ist (ready_for_review).
-# Ein neuer Lauf für denselben PR bzw. Branch bricht den älteren ab. Von Hand: workflow_dispatch.
+# CI noise (card 5974F6C5): push only on main, branches run through their pull request (no double run).
+# Draft PRs only get test and gitleaks; e2e starts once the PR is ready (ready_for_review).
+# A new run for the same PR or branch cancels the older one. By hand: workflow_dispatch.
 name: CI
 
 on:
@@ -64,7 +64,7 @@ jobs:
       # Every test keeps a pool of up to ten connections; the default of 151 ran out ("Too many connections").
       - run: mysql -h127.0.0.1 -uroot -ptestpw -e 'SET GLOBAL max_connections = 1000'
       - run: cargo test
-      # PHP-Bibliothek (sdk/php); PHP ist auf ubuntu-24.04 vorinstalliert
+      # PHP library (sdk/php); PHP is preinstalled on ubuntu-24.04
       - run: php --version && make php-test
 
   # Shell only (no build): beside `test` instead of in front of it.

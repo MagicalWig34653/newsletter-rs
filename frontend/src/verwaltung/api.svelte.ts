@@ -1,4 +1,4 @@
-// Schnittstelle zur Verwaltungs-API: Sitzung, CSRF-Token, einfache Navigation.
+// Interface to the administration API: session, CSRF token, simple navigation.
 import { tick } from 'svelte';
 import { withSlide } from './navigation-transition';
 
@@ -17,15 +17,15 @@ export type Benutzer = {
   /** In the list of people: may the signed-in person change this one, and remove them here? */
   changeable?: boolean;
   removable?: boolean;
-  /** Nur in der Benutzerliste: ob „Sperren“ angeboten wird, sonst der Grund. */
+  /** Only in the list of users: whether „Sperren“ is offered, otherwise the reason. */
   sperrbar?: boolean;
   sperr_grund?: string | null;
 };
 
-/** Ein Recht mit dem Namen, den die Oberfläche zeigt (einzige Quelle: der Server). */
+/** A right with the name the interface shows (single source: the server). */
 export type RechtName = { recht: string; beschreibung: string; bereich: string };
 
-/** Rechte nach Bereich gegliedert, Reihenfolge wie geliefert. */
+/** Rights grouped by area, order as delivered. */
 export function nachBereich(liste: RechtName[]): [string, RechtName[]][] {
   const m = new Map<string, RechtName[]>();
   for (const r of liste) m.set(r.bereich, [...(m.get(r.bereich) ?? []), r]);
@@ -41,7 +41,7 @@ export type Sitzung = {
   rechte_namen: RechtName[];
   csrf: string;
   superadmin: boolean;
-  /** Der gewählte Kunde und alle, zu denen die Person Zugang hat. */
+  /** The chosen customer and all those the person has access to. */
   mandant: NewsletterShort;
   mandanten: NewsletterShort[];
   /** Deactivated newsletters of the person, and who to ask about them. */
@@ -53,7 +53,7 @@ export type Antwort<T = Record<string, unknown>> = {
   status: number;
   daten: T;
   fehler: string | null;
-  /** Die Person hat die Rückfrage vor einer Mail mit „Zurück“ beantwortet: nichts ist passiert, keine Meldung nötig. */
+  /** The person answered the question before a mail with „Zurück“: nothing happened, no message needed. */
   abgebrochen?: boolean;
 };
 
@@ -68,7 +68,7 @@ export const BASIS = former && installed ? FORMER_BASE : '/admin';
 /** The API has one address, also for an app installed before. */
 export const API = '/admin/api';
 
-// Welcher Kunde gewählt ist, merkt sich jeder Reiter für sich und schickt es mit jeder Anfrage mit.
+// Each tab remembers for itself which customer is chosen and sends it along with every request.
 const KUNDE = 'nl-kunde';
 
 // Links in mails name their newsletter (`?newsletter=<id>`): the tab they open remembers none yet. Taken once, so a
@@ -84,10 +84,10 @@ if (linkedNewsletter && /^\d+$/.test(linkedNewsletter)) {
 class Zustand {
   sitzung = $state<Sitzung | null>(null);
   geladen = $state(false);
-  /** Die Sitzung ließ sich gerade nicht abfragen (Netz, Server). */
+  /** The session could not be queried just now (network, server). */
   ausfall = $state<string | null>(null);
   hinweis = $state<string | null>(null);
-  /** Rückmeldung, die erst die nächste Seite zeigt (z. B. „Freigegeben“ nach dem Wechsel zu den Versänden); wird dort abgeholt. */
+  /** Feedback that only the next page shows (e.g. „Freigegeben“ after moving to the sends); picked up there. */
   meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string } | null>(null);
   pfad = $state(location.pathname);
   suche = $state(location.search);
@@ -100,13 +100,13 @@ class Zustand {
 
 export const app = new Zustand();
 
-/** Offene Rückfrage „bitte mit dem Passkey bestätigen“ (angezeigt von Bestaetigung.svelte). */
+/** Open question „please confirm with the passkey“ (shown by Bestaetigung.svelte). */
 class Nachfrage {
   text = $state<string | null>(null);
   #offen: Promise<boolean> | null = null;
   #antworten: ((bestaetigt: boolean) => void) | null = null;
 
-  /** Mehrere Anfragen zugleich teilen sich eine Rückfrage. */
+  /** Several requests at once share one question. */
   fragen(text: string): Promise<boolean> {
     this.text = text;
     this.#offen ??= new Promise((r) => (this.#antworten = r));
@@ -123,7 +123,7 @@ class Nachfrage {
 
 export const nachfrage = new Nachfrage();
 
-/** Was der Server über eine Mail sagt, bevor sie rausgeht (428 „mail_bestaetigung“). */
+/** What the server says about a mail before it goes out (428 „mail_bestaetigung“). */
 export type MailAngaben = {
   was: string;
   inhalt: string;
@@ -135,7 +135,7 @@ export type MailAngaben = {
   knopf: string;
 };
 
-/** Offene Rückfrage „Jetzt geht eine E-Mail raus“ (angezeigt von MailBestaetigung.svelte), eine für alle Aktionen. */
+/** Open question „Jetzt geht eine E-Mail raus“ (shown by MailBestaetigung.svelte), one for all actions. */
 class MailRueckfrage {
   angaben = $state<MailAngaben | null>(null);
   #offen: Promise<boolean> | null = null;
@@ -170,11 +170,11 @@ function kundeMerken(id: number | null) {
     if (id == null) sessionStorage.removeItem(KUNDE);
     else sessionStorage.setItem(KUNDE, String(id));
   } catch {
-    /* ohne Speicher gilt der erste Kunde */
+    /* without storage the first customer applies */
   }
 }
 
-/** Anderen Kunden wählen: die Seite neu laden, damit nichts vom vorigen stehen bleibt. */
+/** Choose another customer: reload the page, so nothing of the previous one stays. */
 export function kundeWechseln(id: number): boolean {
   // Ask before the choice is remembered: a person who stays keeps working in this newsletter.
   if (leave.ask && !leave.ask()) return false;
@@ -183,7 +183,7 @@ export function kundeWechseln(id: number): boolean {
   return true;
 }
 
-/** Fehlertext aus einer Antwort; technische Kürzel werden übersetzt. */
+/** Error text from an answer; technical codes are translated. */
 function fehlertext(status: number, daten: Record<string, unknown>): string | null {
   if (status >= 200 && status < 300) return null;
   // The address API answers `error`, the older routes `fehler`.
@@ -194,7 +194,7 @@ function fehlertext(status: number, daten: Record<string, unknown>): string | nu
   if (f === 'sitzung') return 'Bitte neu anmelden.';
   // The server refuses an oversized upload before reading it, so no message of its own comes with it.
   if (status === 413 && !f) return 'Die Datei ist zu groß. Bitte in kleinere Dateien aufteilen.';
-  // Bei 5xx nur dann der allgemeine Text, wenn der Server keinen verständlichen mitschickt (z. B. Mailserver nicht erreichbar).
+  // On 5xx the general text only if the server sends no understandable one (e.g. mail server not reachable).
   if (f === 'stoerung' || (status >= 500 && !f)) return 'Das hat nicht geklappt. Bitte später noch einmal versuchen.';
   return f || 'Das hat nicht geklappt.';
 }
@@ -272,7 +272,7 @@ export async function anfrage<T = Record<string, unknown>>(
   }
   const { status, data: daten, trouble } = reply;
   const code = daten.error ?? daten.fehler;
-  // Der gemerkte Kunde ist nicht (mehr) erlaubt, z. B. nach einem Wechsel der Person: ohne ihn neu laden.
+  // The remembered customer is not (or no longer) allowed, e.g. after a change of person: reload without it.
   if (status === 403 && code === 'kunde' && kunde && !forNewsletter) {
     kundeMerken(null);
     location.reload();
@@ -281,12 +281,12 @@ export async function anfrage<T = Record<string, unknown>>(
     app.sitzung = null;
     app.hinweis = 'Die Sitzung ist abgelaufen. Bitte neu anmelden.';
   }
-  // Sensible Änderung: erst mit dem Passkey bestätigen, dann dieselbe Anfrage noch einmal.
+  // Sensitive change: confirm with the passkey first, then the same request once more.
   if (status === 403 && code === 'bestaetigung' && !bestaetigt) {
     if (await nachfrage.fragen(String(daten.text))) return anfrage<T>(methode, pfad, inhalt, true, mailOk, forNewsletter);
     return { status, daten: daten as T, fehler: 'Nicht gespeichert, weil Sie nicht bestätigt haben.' };
   }
-  // Vor jeder Mail aus der Verwaltung: erst zeigen, was rausgeht, und nur nach „Ja“ dieselbe Anfrage noch einmal.
+  // Before every mail from the administration: show what goes out first, repeat the request only after „Ja“.
   if (status === 428 && code === 'mail_bestaetigung' && !mailOk) {
     if (await mailfrage.fragen(daten.mail as MailAngaben)) return anfrage<T>(methode, pfad, inhalt, bestaetigt, true, forNewsletter);
     return { status: 0, daten: {} as T, fehler: null, abgebrochen: true };
@@ -305,7 +305,7 @@ export async function sitzungLaden() {
     await ask(`${FORMER_BASE}/move-session`, {}, READ_TIMEOUT_MS);
     r = await anfrage<Sitzung>('GET', 'session');
   }
-  // Kurzer Ausfall: nicht so tun, als wäre die Person abgemeldet; eine bekannte Sitzung bleibt stehen.
+  // Short outage: do not act as if the person were signed out; a known session stays.
   const weg = r.status === 0 || r.status >= 500;
   app.ausfall = weg && !app.sitzung ? r.fehler : null;
   if (!weg) {
@@ -316,8 +316,8 @@ export async function sitzungLaden() {
 }
 
 /**
- * Nach Anmeldung oder Einrichtung, im selben Reiter vielleicht mit gemerktem Kunden: Die Antwort darauf nennt immer
- * den ersten Kunden. Gehört die Person zum gemerkten, gilt er weiter (Stand und Rechte für ihn holen), sonst der der Antwort.
+ * After sign-in or setup, maybe with a remembered customer in the same tab: the answer to it always names
+ * the first customer. If the person belongs to the remembered one, it stays (fetch state and rights for it), else the answer's.
  */
 export async function angemeldet(s: Sitzung) {
   app.hinweis = null;
@@ -347,7 +347,7 @@ export async function abmelden() {
   geheZu('/');
 }
 
-/** Pfad innerhalb der Verwaltung, ohne `/admin` und ohne Schrägstrich am Ende. */
+/** Path inside the administration, without `/admin` and without a trailing slash. */
 export function teilpfad(): string {
   const p = app.pfad.startsWith(BASIS) ? app.pfad.slice(BASIS.length) : app.pfad;
   return p.replace(/\/+$/, '') || '/';
@@ -387,7 +387,7 @@ export function geheZu(p: string, ersetzen = false) {
   else withSlide(app.pfad, location.pathname, swap);
 }
 
-/** Klicks auf eigene Verweise ohne Neuladen behandeln. */
+/** Handle clicks on own links without reloading. */
 export function verweiseAbfangen(event: MouseEvent) {
   if (event.defaultPrevented || event.button !== 0) return;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -411,7 +411,7 @@ window.addEventListener('popstate', (event) => {
   else withSlide(app.pfad, location.pathname, swap);
 });
 
-// Darstellung: System, Hell oder Dunkel, nur in diesem Browser gespeichert.
+// Appearance: system, light or dark, stored in this browser only.
 export type Darstellung = 'system' | 'hell' | 'dunkel';
 const SCHLUESSEL = 'nl-darstellung';
 
@@ -423,7 +423,7 @@ class Thema {
     try {
       localStorage.setItem(SCHLUESSEL, w);
     } catch {
-      /* ohne Speicher nur für diese Seite */
+      /* without storage only for this page */
     }
     anwenden(w);
   }
@@ -434,7 +434,7 @@ function lesen(): Darstellung {
     const w = localStorage.getItem(SCHLUESSEL);
     if (w === 'hell' || w === 'dunkel') return w;
   } catch {
-    /* kein Speicher */
+    /* no storage */
   }
   return 'system';
 }
@@ -449,7 +449,8 @@ dunkelMedia.addEventListener('change', () => anwenden(thema.wahl));
 export const thema = new Thema();
 anwenden(thema.wahl);
 
-// Anzeige von Zeiten (Server liefert UTC ohne Zone). German time wherever the computer is, as the assistant says it.
+// Display of times (the server delivers UTC without a zone). German time wherever the computer is,
+// as the assistant says it.
 export const timeZone = 'Europe/Berlin';
 const datumZeit = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone });
 const nurDatum = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone });
@@ -496,7 +497,7 @@ export function uhrzeit(d: Date): string {
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-/** Fassung des Einwilligungstexts lesbar: „2026-12“ → „Stand Dezember 2026“. */
+/** Version of the consent text, readable: „2026-12“ → „Stand Dezember 2026“. */
 export function fassung(f: string | null | undefined): string {
   if (!f?.trim()) return '–';
   if (f.trim() === 'mailchimp-import') return 'aus Mailchimp übernommen';
@@ -505,7 +506,7 @@ export function fassung(f: string | null | undefined): string {
   return m && +m[2] >= 1 && +m[2] <= 12 ? `Stand ${MONATE[+m[2] - 1]} ${m[1]}` : `Stand ${f.trim()}`;
 }
 
-/** Leerer Text als Strich. */
+/** Empty text as a dash. */
 export function oderStrich(t: string | null | undefined): string {
   return t?.trim() ? t : '–';
 }

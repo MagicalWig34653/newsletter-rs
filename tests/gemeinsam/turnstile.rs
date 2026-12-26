@@ -1,4 +1,4 @@
-//! Nachgebildeter Turnstile-Dienst (HTTP-Tests und E2E).
+//! Imitated Turnstile service (HTTP tests and E2E).
 
 use axum::extract::Form;
 use axum::http::StatusCode;
@@ -7,7 +7,7 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// Antwort `gut` gilt (mit dem Geheimnis `turnstile-geheim`), `kaputt` ergibt 500. Merkt sich `remoteip`.
+/// Answer `gut` is valid (with the secret `turnstile-geheim`), `kaputt` gives 500. Remembers `remoteip`.
 pub async fn turnstile_attrappe() -> (String, Arc<Mutex<Vec<String>>>) {
     let gesehen = Arc::new(Mutex::new(Vec::<String>::new()));
     let g = gesehen.clone();

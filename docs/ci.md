@@ -1,40 +1,40 @@
 # CI
 
-Warum so: `docs/entscheidungen.md`, „Weniger CI-Läufe“ (Karte 5974F6C5).
+Why it is like this: `docs/entscheidungen.md`, “Weniger CI-Läufe” (card 5974F6C5).
 
-| Workflow | Läuft bei | Neuer Lauf bricht den älteren ab |
+| Workflow | Runs on | A new run cancels the older one |
 |---|---|---|
-| `ci.yml` | Pull Request, Push auf `main`, von Hand | ja, je PR bzw. Branch |
-| `image.yml` (amd64 + arm64) | Push auf `main`, Release-Tag, von Hand | ja, außer auf `main` |
-| `deploy-branch.yml` | Push auf `main` mit geänderten Betriebsdateien; je Release von `image.yml` aufgerufen | ja |
+| `ci.yml` | pull request, push to `main`, manually | yes, per PR or branch |
+| `image.yml` (amd64 + arm64) | push to `main`, release tag, manually | yes, except on `main` |
+| `deploy-branch.yml` | push to `main` with changed operating files; called by `image.yml` for each release | yes |
 
 ## Release
 
-Versionsabschnitt in `CHANGELOG.md` per PR mergen, dann in dieser Reihenfolge (erst der Entwurf, dann der Tag):
+Merge the version section in `CHANGELOG.md` via PR, then in this order (first the draft, then the tag):
 
 ```sh
-gh release create vX.Y.Z --draft --target <SHA auf main> --title vX.Y.Z --notes-file <Notizen>
-git push origin <SHA auf main>:refs/tags/vX.Y.Z
+gh release create vX.Y.Z --draft --target <SHA on main> --title vX.Y.Z --notes-file <notes>
+git push origin <SHA on main>:refs/tags/vX.Y.Z
 ```
 
-Der Tag startet `image.yml`: Abbild bauen und prüfen, Manifest in die Registry, dann Tag `deploy-X.Y.Z`, zuletzt
-veröffentlicht der Lauf den Entwurf (etwa 25 Minuten). Den Release nie selbst veröffentlichen: Bis dahin sieht
-`update.sh` ihn nicht. Scheitert der Lauf, bleibt er Entwurf; „Re-run failed jobs“ holt den Rest nach.
+The tag starts `image.yml`: build and check the image, manifest into the registry, then tag `deploy-X.Y.Z`, and
+finally the run publishes the draft (about 25 minutes). Never publish the release yourself: until then
+`update.sh` does not see it. If the run fails, it stays a draft; “Re-run failed jobs” catches up on the rest.
 
-## Aufteilung
+## Layout
 
-- `ci.yml`: `test` (Rust), `scripts` (Betriebsskripte), `gitleaks` und `e2e` in vier Jobs nebeneinander
-  (`E2E_PART`: `rust`, `browser-core`, `browser-admin`, `browser-content`). Lokal läuft ohne `E2E_PART` alles.
-  Eine neue Browser-Suite gehört in genau einen Teil von `scripts/e2e.sh`; `scripts/test-e2e-parts.sh` prüft, dass
-  die Teile zusammen den vollen Lauf ergeben.
-- `image.yml`: je Plattform nativ; der Swarm-Smoke läuft in zwei Hälften nebeneinander (`SMOKE_PART=install` und
-  `upgrade`, je eigener Wegwerf-Swarm).
-- Caches speichert nur `main`; alle anderen Läufe lesen sie (GitHub gibt 10 GB je Repo).
+- `ci.yml`: `test` (Rust), `scripts` (operating scripts), `gitleaks` and `e2e` in four jobs side by side
+  (`E2E_PART`: `rust`, `browser-core`, `browser-admin`, `browser-content`). Locally, everything runs without
+  `E2E_PART`. A new browser suite belongs in exactly one part of `scripts/e2e.sh`; `scripts/test-e2e-parts.sh` checks
+  that the parts together make up the full run.
+- `image.yml`: native per platform; the Swarm smoke runs in two halves side by side (`SMOKE_PART=install` and
+  `upgrade`, each with its own throwaway Swarm).
+- Only `main` saves caches; all other runs read them (GitHub gives 10 GB per repo).
 
-## Auslöser
+## Triggers
 
-- Entwurfs-PRs bekommen nur `test`, `scripts` und `gitleaks`; `e2e` startet mit „Ready for review“.
-- Branches ohne PR lösen nichts aus. Zeitpläne (`schedule`) gibt es keine.
-- Vor dem Push von Workflow-Änderungen: `actionlint` (muss ohne Meldung durchlaufen).
-- `gitleaks` prüft die Historie aller Branches: ein Fund auf einem Branch färbt jeden PR rot. Falschmeldungen
-  stehen mit Begründung in `.gitleaksignore`.
+- Draft PRs only get `test`, `scripts` and `gitleaks`; `e2e` starts with “Ready for review”.
+- Branches without a PR trigger nothing. There are no schedules (`schedule`).
+- Before pushing workflow changes: `actionlint` (must pass without any message).
+- `gitleaks` checks the history of all branches: a finding on one branch turns every PR red. False positives
+  are listed with a reason in `.gitleaksignore`.

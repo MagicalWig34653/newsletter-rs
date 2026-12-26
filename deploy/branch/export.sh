@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Dateisatz des Branches `deploy`. Einzige Liste: .github/workflows/deploy-branch.yml überträgt damit,
-# scripts/test-deploy-skripte.sh startet die Skripte aus genau diesen Dateien.
-# Feste Liste: nie Quellcode, .env, Secrets oder Backups exportieren.
-#   deploy/branch/export.sh ZIEL
+# File set of the branch `deploy`. The only list: .github/workflows/deploy-branch.yml transfers with it,
+# scripts/test-deploy-skripte.sh starts the scripts from exactly these files.
+# Fixed list: never export source code, .env, secrets or backups.
+#   deploy/branch/export.sh TARGET
 set -euo pipefail
 ziel="$(mkdir -p "${1:?Zielordner fehlt}" && cd "$1" && pwd)"
 cd "$(dirname "$0")/../.."

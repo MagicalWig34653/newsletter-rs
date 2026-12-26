@@ -1,22 +1,22 @@
-# Befehle für Entwicklung und Tests. Container tragen das Präfix newsletter-rs-; entfernt werden nur diese.
+# Commands for development and tests. Containers carry the prefix newsletter-rs-; only those are removed.
 IMAGE      ?= newsletter-rs:dev
 PLATFORMS  ?= linux/amd64,linux/arm64
 PLATFORM   ?= linux/arm64
 SMOKE_IMAGE ?= newsletter-rs:abnahme
 TEST_DB    ?= newsletter-rs-test-mariadb
-# Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
+# The operating scripts need Bash 4.4+; macOS ships 3.2, so use the Bash from Homebrew there.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
 .PHONY: release-images symbol-images schedule-images signup-address-images page-loading-images ai-assist-images access-images resubscribe-images protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images mail-editor-images convert-images system-mail-images
 
-# Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
+# Newsletter icon: PNG and ICO files from the SVG sources in frontend/icon/ to frontend/public/icon/ (checked in).
 icons:
 	scripts/icons.sh
 
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run check && npm run build
 
-# Format, Lints, Betriebsskripte, PHP-Bibliothek und alle Rust-Tests gegen eine eigene MariaDB.
+# Format, lints, operating scripts, PHP library and all Rust tests against an own MariaDB.
 test: frontend deploy-skripte php-test
 	bash scripts/test-leftovers.sh
 	bash scripts/test-e2e-parts.sh
@@ -25,12 +25,12 @@ test: frontend deploy-skripte php-test
 	@bash -c 'set -e; source scripts/dienste.sh; trap "container_weg $(TEST_DB)" EXIT; \
 	  mariadb_start $(TEST_DB); cargo test'
 
-# PHP-Bibliothek für den Server der Website: Syntax und Einheitentests ohne Netz
+# PHP library for the website's server: syntax and unit tests without network
 php-test:
 	@for f in sdk/php/src/*.php sdk/php/src/Exception/*.php sdk/php/tests/*.php; do php -l "$$f" >/dev/null || exit 1; done
 	php sdk/php/tests/client_test.php
 
-# setup.sh, settings.sh und update.sh --redeploy ohne Docker (Stubs), dazu shellcheck.
+# setup.sh, settings.sh and update.sh --redeploy without Docker (stubs), plus shellcheck.
 deploy-skripte:
 	shellcheck -x deploy/swarm/*.sh deploy/compose/*.sh deploy/branch/export.sh scripts/db-common.sh scripts/backup-db.sh scripts/restore-db.sh scripts/swarm-deploy.sh scripts/daily-backup.sh scripts/pull-deploy.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh scripts/test-swarm-password-rollback.sh
 	$(BASH5) scripts/test-deploy-skripte.sh
@@ -41,11 +41,11 @@ e2e: frontend
 bilder: frontend
 	scripts/bilder.sh
 
-# Verwalter-Oberfläche: alle Seiten hell/dunkel, Desktop/Handy nach docs/bilder/verwaltung/.
+# Administration interface: all pages light/dark, desktop/phone to docs/bilder/verwaltung/.
 bilder-verwaltung: frontend
 	scripts/bilder-verwaltung.sh
 
-# Adresse in E-Mails (Karte 9BE7E000): Einstellungen, Formular-Dialog, Leserseite, hell/dunkel, Handy/Rechner.
+# Address in mails (card 9BE7E000): settings, form dialog, reader page, light/dark, phone/desktop.
 customer-domain-images: frontend
 	scripts/customer-domain-images.sh
 
@@ -157,7 +157,7 @@ convert-images: frontend
 mail-server-images: frontend
 	E2E_NUR_MAILSERVERS=1 MAILSERVER_IMAGES=$(CURDIR)/docs/bilder/mail-servers scripts/e2e.sh
 
-# Tags und Vormerkung: alle Zustände (390 px und Rechner, hell und dunkel) nach docs/bilder/tags/, nebenbei Browser-Test.
+# Tags and tag reservation: all states (390 px and desktop, light and dark) to docs/bilder/tags/, also a browser test.
 bilder-tags: frontend
 	E2E_NUR_TAGS=1 TAGS_BILDER=$(CURDIR)/docs/bilder/tags scripts/e2e.sh
 
@@ -187,53 +187,54 @@ spam-check-images: frontend
 	mkdir -p docs/bilder/spam-check
 	E2E_NUR_ENTWUERFE=1 SPAM_IMAGES=$(CURDIR)/docs/bilder/spam-check scripts/e2e.sh
 
-# Anmeldung mit Passwort: Einladung, Code, zweite Stufe, Konto, Sperre nach docs/bilder/anmeldung/.
+# Sign-in with password: invitation, code, second step, account, lockout to docs/bilder/anmeldung/.
 bilder-anmeldung: frontend
 	scripts/bilder-anmeldung.sh
 
-# Entwürfe und Versände: leere Listen, Listen, Vorschau neben dem Text bzw. hinter dem Umschalter, Bericht (1280/390 px).
+# Drafts and sendings: empty lists, lists, preview beside the text or behind the switch, report (1280/390 px).
 bilder-entwuerfe: frontend
 	scripts/bilder-entwuerfe.sh
 
-# Mailserver-Seite: leer, Liste, Bearbeiten, Test-Mail ok/Fehler, ohne Recht, Wahl im Newsletter (1280/390 px).
+# Mail server page: empty, list, editing, test mail ok/error, without the right, choice in the newsletter (1280/390 px).
 bilder-mandanten: frontend
 	scripts/bilder-mandanten.sh
 
 bilder-mailserver: frontend
 	scripts/bilder-mailserver.sh
 
-# Konzept der Verwalter-Oberfläche als PDF (docs/konzept/verwaltung.pdf), ohne Docker.
+# Concept of the administration interface as PDF (docs/konzept/verwaltung.pdf), without Docker.
 konzept-pdf:
 	scripts/konzept-pdf.sh
 
-# Update und Rückweg einer Installation vom ältesten unterstützten Stand v0.12.0 (Compose und Wegwerf-Swarm).
+# Update and way back of an installation from the oldest supported state v0.12.0 (Compose and throwaway swarm).
 update-probe:
 	docker build -t newsletter-rs-update:neu .
 	scripts/update-probe.sh compose
 	scripts/update-probe.sh swarm
 
-# Ablauf mit dem Assistenten: Bilder der echten Mails und Mitschnitt der Antworten.
+# Flow with the assistant: pictures of the real mails and a transcript of the answers.
 bilder-assistent: frontend
 	scripts/bilder-assistent.sh
 
-# Multi-Arch-Build ohne Push.
+# Multi-arch build without push.
 image:
 	docker buildx build --platform $(PLATFORMS) -t $(IMAGE) .
 
-# Abnahme: beide Plattformen nacheinander bauen und als ein Multi-Arch-Abbild lokal laden (ohne Push),
-# dann je Plattform einen Smoke-Test fahren: make smoke PLATFORM=linux/arm64
+# Acceptance: build both platforms one after the other and load them locally as one multi-arch image (no push),
+# then run a smoke test per platform: make smoke PLATFORM=linux/arm64
 image-lokal:
 	scripts/image-lokal.sh bauen
 
 smoke:
 	scripts/smoke.sh $(PLATFORM) $(SMOKE_IMAGE)
 
-# Masken von settings.sh und setup.sh zum bevorzugten Node (Docker-Attrappe mit drei Nodes) nach docs/bilder/deploy/swarm-node-*.png.
+# Screens of settings.sh and setup.sh for the preferred node (Docker fake, three nodes):
+# docs/bilder/deploy/swarm-node-*.png.
 bilder-node:
 	scripts/bilder-node.sh
 
-# Swarm-Stack auf einem Wegwerf-Swarm (Container newsletter-rs-swarm-smoke): update.sh mit Trockenlauf,
-# Erstinstallation, Anmeldung bis zur Mail in Mailpit, Update und Rückweg.
+# Swarm stack on a throwaway swarm (container newsletter-rs-swarm-smoke): update.sh with dry run,
+# first installation, signup through to the mail in Mailpit, update and way back.
 smoke-swarm:
 	scripts/swarm-smoke.sh $(SMOKE_IMAGE)
 

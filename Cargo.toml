@@ -7,10 +7,10 @@ description = "Schlankes Newsletter-System mit Double-Opt-in und Ein-Klick-Abmel
 publish = false
 
 [features]
-# Echte End-to-End-Tests (Programm als Prozess, MariaDB, Mailpit): cargo test --features e2e --test e2e
+# Real end-to-end tests (program as a process, MariaDB, Mailpit): cargo test --features e2e --test e2e
 e2e = []
-# Testhilfen (Test-Datenbank, Software-Passkey, fester Schlüssel). Nur die Tests schalten sie ein (dev-dependencies);
-# das ausgelieferte Programm wird ohne sie gebaut.
+# Test helpers (test database, software passkey, fixed key). Only the tests turn them on (dev-dependencies);
+# the shipped program is built without them.
 testhilfen = []
 
 [dependencies]

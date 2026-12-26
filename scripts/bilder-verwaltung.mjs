@@ -1,7 +1,8 @@
-// Screenshots aller Seiten und der wichtigen Zustände der Verwalter-Oberfläche (hell/dunkel, Desktop/Handy)
-// mit Testdaten. Aufruf nur über scripts/bilder-verwaltung.sh (setzt BASE, MAILPIT_API, OUT, VERWALTER_LINK).
-// Mailpit lehnt Adressen unter alt.example.test ab (wie ein echter Mailserver), damit der Bericht Fehlschläge zeigt.
-// Die Stundengrenze (NEWSLETTER_SEND_PER_HOUR=12, nach 8 Mails des ersten Versands) hält einen zweiten Versand mitten im Lauf an („läuft“).
+// Screenshots of all pages and the important states of the administration interface (light/dark, desktop/phone)
+// with test data. Run only via scripts/bilder-verwaltung.sh (sets BASE, MAILPIT_API, OUT, VERWALTER_LINK).
+// Mailpit rejects addresses under alt.example.test (like a real mail server) so that the report shows failures.
+// The hourly limit (NEWSLETTER_SEND_PER_HOUR=12, after 8 mails of the first sending) stops a second one midway
+// ("läuft").
 import { chromium } from './node_modules/playwright/index.mjs';
 import { authenticator, darstellung, foto, link, mailJa, passkeyEinrichten, postfach, verwaltungsApi, warte } from './browser-hilfen.mjs';
 import { execFileSync } from 'node:child_process';
@@ -16,7 +17,7 @@ const ZIPS = process.env.ZIPS;
 const VERWALTER_LINK = process.env.VERWALTER_LINK;
 const DB_CONTAINER = process.env.DB_CONTAINER;
 const sql = (befehl) => execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', '-ptestpw', 'bilder', '-e', befehl]);
-/** Die erneute Bestätigung gilt 5 Minuten: für Testdaten wieder auffrischen, für das Bild davon altern lassen. */
+/** The re-confirmation is valid for 5 minutes: refresh it for test data, let it age for the picture of it. */
 const bestaetigungFrisch = () => sql('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
 const bestaetigungAlt = () => sql('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3) - INTERVAL 10 MINUTE');
 const IPHONE =
@@ -28,28 +29,28 @@ const DESKTOP = { width: 1440, height: 900 };
 const HANDY = { width: 390, height: 844 };
 const CHEF = 'chef@example.test';
 const PAULA = 'paula.pflege@example.test';
-// Hat schon ein Konto, aber bei einem anderen Kunden (siehe unten: Rückfrage vor der Einladung).
+// Already has an account, but at another customer (see below: confirmation before the invitation).
 const VERA = 'vera.vorstand@example.test';
-// Deutsche Browser-Oberfläche (Dateiwähler, Datumsfelder).
+// German browser interface (file chooser, date fields).
 const browser = await chromium.launch({ args: ['--lang=de-DE'] });
 const mailFrage = mailJa(browser);
 
 const { mail, bekannte } = postfach(API);
 
-// Mailchimp-Datei aus der Vorlage mit anderen Adressen.
+// Mailchimp file from the template with other addresses.
 function csv(vorlage, adressen, ersetze) {
   const z = readFileSync(join(FIXTURES, vorlage), 'utf8').split(/\r?\n/);
   return [z[0], ...adressen.map((a) => z[1].replace(ersetze, a))].join('\n') + '\n';
 }
 
-// ---------------------------------------------------------------- Testdaten
-// Erster Verwalter richtet über den Link vom Server seinen Passkey ein (wie auf dem Server).
+// ---------------------------------------------------------------- test data
+// The first administrator sets up a passkey through the link from the server (as on the server).
 const daten = await browser.newContext();
 const ersteSeite = await daten.newPage();
 const chefSchluessel = await passkeyEinrichten(ersteSeite, VERWALTER_LINK);
 const CHEF_PASSKEY = await chefSchluessel();
 const { rq, post, get } = await verwaltungsApi(daten, BASE, bestaetigungFrisch);
-// Ein Name für dasselbe: der Kunde heißt wie der Absender (Kopfzeile und Seitentexte).
+// One name for the same thing: the customer is named like the sender (header and page texts).
 await post('customers/1', { name: 'Beispielpraxis' });
 const [erster] = (await get('account/passkeys')).passkeys;
 await post(`account/passkeys/${erster.id}/name`, { name: 'Büro-PC' });
@@ -68,7 +69,7 @@ async function testCode(id, betreff) {
   return (await mail(CHEF, betreff, alt)).match(/\b(\d{6})\b/)[1];
 }
 
-// Leser melden sich selbst an und bestätigen (eigene Absender-IP je Anmeldung wegen der Drosselung).
+// Readers sign up themselves and confirm (own sender IP per signup because of throttling).
 const leser = ['anna.beispiel', 'bernd.muster', 'carla.test', 'dirk.probe', 'erika.demo'];
 for (const [i, n] of leser.entries()) {
   const email = `${n}@example.test`;
@@ -79,8 +80,8 @@ for (const [i, n] of leser.entries()) {
   const l = new URL(link(await mail(email, 'Bitte bestätigen Sie'), '/confirm'));
   await rq.post(`${BASE}/api/confirm`, { data: { token: l.searchParams.get('token') }, headers: { 'X-Forwarded-For': `198.51.100.${i + 10}`, Origin: BASE } });
 }
-// Mailchimp-Import: Testdateien, dazu zwei Adressen, deren Postfach es nicht gibt (Mailpit lehnt sie ab),
-// und 50 früher Abgemeldete (die Liste hat dann mehrere Seiten, niemand davon bekommt Mails).
+// Mailchimp import: test files, plus two addresses whose mailbox does not exist (Mailpit rejects them),
+// and 50 former unsubscribes (the list then has several pages, none of them gets mails).
 const datei = (art, name, inhalt) => ({ art, name, inhalt: inhalt ?? readFileSync(join(FIXTURES, name), 'utf8') });
 const ehemals = Array.from({ length: 50 }, (_, i) => `ehemals.${String(i + 1).padStart(2, '0')}@example.test`);
 await post('import', {
@@ -94,19 +95,19 @@ await post('import', {
   zeitzone: 'Europe/Berlin',
   ausfuehren: true,
 });
-// Von Mitarbeitern hinzugefügt (wartet auf Bestätigung) und eine Abmeldung.
+// Added by staff (waiting for confirmation) and one unsubscribe.
 await post('recipients', { email: 'frank.neu@example.test' });
 const suche = async (s) => (await get(`recipients?suche=${encodeURIComponent(s)}`)).empfaenger[0].id;
 await post(`recipients/${await suche('dirk.probe')}/unsubscribe`);
 const anna = await suche('anna.beispiel');
 
-// 1) Verschickt, mit zwei Fehlschlägen (Bericht mit „Nicht zustellbar“).
+// 1) Sent, with two failures (report with "Nicht zustellbar").
 const v1 = await post('campaigns', { betreff: 'Neuigkeiten im Dezember', text: 'Guten Tag,\n\ndie Praxis ist vom 24. bis 26. Dezember geschlossen.\n\nFreundliche Grüße\nIhre Beispielpraxis' });
 await post(`campaigns/${v1.id}/release`, { code: await testCode(v1.id, 'Neuigkeiten im Dezember') });
 const b1 = await bisStatus(v1.id, (d) => d.versand.status === 'done', 120);
 console.log(`  Versand 1: ${b1.bericht.sent} zugestellt, ${b1.bericht.failed.length} gescheitert`);
 if (b1.bericht.failed.length === 0) throw new Error('Versand 1 ohne Fehlschlag: Mailpit lehnt alt.example.test nicht ab?');
-// 2) Läuft: die Stundengrenze hält ihn nach wenigen Mails an (Warnung „Mengengrenze“ in der Übersicht).
+// 2) Running: the hourly limit stops it after a few mails (warning "Mengengrenze" in the overview).
 const v3 = await post('campaigns', { betreff: 'Grippeimpfung ab sofort', text: 'Guten Tag,\n\nab sofort impfen wir gegen Grippe, ohne Termin.\n\nFreundliche Grüße\nIhre Beispielpraxis' });
 await post(`campaigns/${v3.id}/release`, { code: await testCode(v3.id, 'Grippeimpfung ab sofort') });
 await bisStatus(v3.id, (d) => d.bericht.sent > 0);
@@ -114,34 +115,34 @@ await warte(3000);
 const b3 = await get(`campaigns/${v3.id}`);
 console.log(`  Versand 2 (läuft): ${b3.bericht.sent} von ${b3.bericht.total}`);
 if (b3.bericht.pending === 0) throw new Error('Versand 2 ist schon fertig; Stundengrenze greift nicht');
-// 3) Angehalten (zuletzt freigegeben: Warnung „angehalten“ in der Übersicht).
+// 3) Paused (approved last: warning "angehalten" in the overview).
 const v4 = await post('campaigns', { betreff: 'Urlaub im Februar', text: 'Guten Tag,\n\nvom 9. bis 13. Februar ist die Praxis geschlossen. Die Vertretung übernimmt die Praxis am Markt.\n\nFreundliche Grüße\nIhre Beispielpraxis' });
 await post(`campaigns/${v4.id}/release`, { code: await testCode(v4.id, 'Urlaub im Februar') });
 await post(`campaigns/${v4.id}/pause`);
-// 4) Entwurf für den Hauptablauf.
+// 4) Draft for the main flow.
 const v2 = await post('campaigns', {
   betreff: 'Sprechzeiten ab Januar',
   text: 'Guten Tag,\n\nab dem 5. Januar gelten neue Sprechzeiten:\nMontag bis Freitag 8 bis 12 Uhr,\nDienstag und Donnerstag zusätzlich 15 bis 18 Uhr.\n\nFreundliche Grüße\nIhre Beispielpraxis',
 });
-// Entwurf mit HTML-Fassung für die Bilder der Vorschau (nur Beispieltexte).
+// Draft with an HTML version for the preview pictures (sample texts only).
 const vSommer = await post('campaigns', {
   betreff: 'Einladung zum Sommerfest',
   text: 'Guten Tag,\n\nam 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Wir freuen uns auf Sie!\n\nFreundliche Grüße\nIhre Beispielpraxis',
   html: '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#1f2933}.k{max-width:600px;margin:0 auto;padding:24px}.band{background:#0054a3;color:#fff;padding:28px 24px;border-radius:6px}.band h1{margin:0;font-size:26px}.knopf{display:inline-block;background:#0054a3;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none}.zeile{display:flex;gap:16px;margin:16px 0}.zeile>div{flex:1;border:1px solid #d5dbe1;border-radius:6px;padding:12px 16px}.zeile h2{margin:0 0 6px;font-size:16px;color:#0054a3}@media (max-width:480px){.zeile{display:block}.zeile>div{margin-bottom:12px}.band h1{font-size:22px}}</style></head><body><div class="k"><div class="band"><h1>Einladung zum Sommerfest</h1><p style="margin:8px 0 0">Samstag, 12. Juli, ab 15 Uhr</p></div><p>Guten Tag,</p><p>am 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Es gibt Kaffee, Kuchen und Musik. Wir freuen uns auf Sie!</p><div class="zeile"><div><h2>15 Uhr</h2><p style="margin:0">Begrüßung, Kaffee und Kuchen im Garten</p></div><div><h2>17 Uhr</h2><p style="margin:0">Musik und Grillen bis in den Abend</p></div></div><p><a class="knopf" href="https://beispielpraxis.example.test/sommerfest">Zum Programm</a></p><p>Freundliche Grüße<br>Ihre Beispielpraxis</p></div></body></html>',
 });
-// Zweite Person (Adresspflege) richtet ihren Passkey in einem eigenen Kontext ein; dritte mit offener Einladung.
+// Second person (address maintenance) sets up a passkey in an own context; a third one with an open invitation.
 await post('users', { name: 'Paula Pflege', email: PAULA, roles: ['Adresspflege'] });
 const pdaten = await browser.newContext();
 const paulaSeite = await pdaten.newPage();
 await passkeyEinrichten(paulaSeite, link(await mail(PAULA, 'Zugang'), '/admin/setup'));
 await paulaSeite.close();
 const zustandPaula = await pdaten.storageState();
-// Das Konto bei einem anderen Kunden: ein Benutzer ohne Zugang zu diesem Kunden. Einen zweiten Kunden selbst legen wir
-// nicht an, sonst bekäme jede Kopfzeile eine Kundenauswahl und alle übrigen Bilder änderten sich.
+// The account at another customer: a user without access to this customer. We do not create a second customer,
+// otherwise every header would get a customer selection and all other pictures would change.
 sql(`INSERT INTO users (email, name) VALUES ('${VERA}', 'Vera Vorstand')`);
 await post('users', { name: 'Tom Theke', email: 'tom.theke@example.test', roles: ['Adresspflege'] });
 const TOM_LINK = link(await mail('tom.theke@example.test', 'Zugang'), '/admin/setup');
-// Zweiter Passkey des Chefs (Sicherheitsschlüssel), damit die Konto-Seite eine Liste zeigt.
+// Second passkey of the boss (security key) so that the account page shows a list.
 const zweitSeite = await daten.newPage();
 await authenticator(zweitSeite);
 await zweitSeite.goto(`${BASE}/admin/account`);
@@ -152,7 +153,7 @@ await zweitSeite.getByText('Passkey „Sicherheitsschlüssel“ ist angelegt.').
 await zweitSeite.close();
 await ersteSeite.close();
 const zustand = await daten.storageState();
-// Ein zweites Gerät, damit „Angemeldete Geräte“ etwas zum Abmelden zeigt.
+// A second device so that "Angemeldete Geräte" has something to sign out.
 const iphone = await browser.newContext({ userAgent: IPHONE, extraHTTPHeaders: { 'X-Forwarded-For': '198.51.100.250' } });
 const iphoneSeite = await iphone.newPage();
 await authenticator(iphoneSeite, CHEF_PASSKEY);
@@ -160,7 +161,7 @@ await iphoneSeite.goto(`${BASE}/admin`);
 await iphoneSeite.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 await iphoneSeite.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 await iphone.close();
-// Ein Assistent meldet sich an (wie Claude beim Eintragen der Connector-URL).
+// An assistant signs in (like Claude when the connector URL is entered).
 const client = await (
   await fetch(`${BASE}/oauth/register`, {
     method: 'POST',
@@ -178,7 +179,7 @@ const ASSISTENT_URL = `${BASE}/oauth/authorize?${new URLSearchParams({
   state: 'bild',
 })}`;
 
-// ---------------------------------------------------------------- Bilder
+// ---------------------------------------------------------------- pictures
 const geraete = { desktop: DESKTOP, handy: HANDY };
 const modi = ['hell', 'dunkel'];
 const fertig = [];
@@ -186,13 +187,13 @@ const fertig = [];
 const kontext = (modus, geraet, angemeldet) => darstellung(browser, modus, geraet, geraete[geraet], angemeldet || undefined);
 
 async function bild(p, name, modus, geraet, voll = true, markiere = [], warteAufLaden = true) {
-  // Warten, bis keine Ladeanzeige mehr steht (kein networkidle: Schriften und Abfragen laufen nicht ewig).
+  // Wait until no loading indicator is left (no networkidle: fonts and requests do not run forever).
   if (warteAufLaden) await p.getByText('Wird geladen …').first().waitFor({ state: 'detached' });
   await p.waitForTimeout(150);
-  // Markierung (roter Rahmen) um das Neue, damit man es sofort findet.
+  // Marker (red frame) around the new part so it is found at once.
   for (const q of markiere) await p.locator(q).first().waitFor({ timeout: 10_000 }).catch(() => { throw new Error(`Markierung ${q} fehlt in ${name}-${modus}`); });
   await p.evaluate((sel) => { for (const q of sel) for (const e of document.querySelectorAll(q)) { e.style.outline = '3px solid #e11d48'; e.style.outlineOffset = '4px'; e.dataset.markiert = '1'; } }, markiere);
-  // Ganzseitenbild von oben: sonst liegen Kopfzeile und Sprunglink mitten im Bild.
+  // Full-page picture from the top: otherwise header and skip link sit in the middle of the picture.
   if (voll) await p.evaluate(() => window.scrollTo(0, 0));
   const file = join(OUT, `${name}-${modus}${geraet === 'handy' ? '-handy' : ''}.png`);
   await foto(p, file, { voll, handy: geraet === 'handy' });
@@ -205,7 +206,7 @@ const geh = async (p, pfad, titel) => {
   await p.goto(`${BASE}/admin${pfad === '/' ? '' : pfad}`);
   await h1(p, titel);
 };
-/** Unter 1280 px (Handy) liegt die Vorschau hinter dem Umschalter oben; auf dem Rechner steht sie schon daneben. */
+/** Below 1280 px (phone) the preview is behind the switch at the top; on desktop it is already beside the text. */
 const vorschauZeigen = async (p) => {
   const knopf = p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau', exact: true });
   if (await knopf.isVisible()) await knopf.click();
@@ -220,7 +221,7 @@ const vorschauZeigen = async (p) => {
 for (const modus of modi) {
   for (const geraet of Object.keys(geraete)) {
     const aus = await kontext(modus, geraet, null);
-    // Anmelden ohne Passwort; abgebrochene Prüfung am Gerät (Fingerabdruck nicht erkannt).
+    // Sign in without a password; aborted check on the device (fingerprint not recognised).
     await authenticator(aus, CHEF_PASSKEY, false);
     await aus.goto(`${BASE}/admin`);
     await aus.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
@@ -228,7 +229,7 @@ for (const modus of modi) {
     await aus.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
     await aus.getByText('Anmeldung fehlgeschlagen.').waitFor();
     await bild(aus, 'anmelden-fehlgeschlagen', modus, geraet);
-    // Sperre: die Antwort des Servers nach fünf Fehlversuchen, hier eingespielt statt fünfmal ausgelöst.
+    // Lockout: the server's answer after five failed attempts, injected here instead of triggered five times.
     await aus.route('**/admin/api/passkey/options', (r) =>
       r.fulfill({ status: 429, json: { fehler: 'gesperrt', gesperrt_bis: new Date(Date.now() + 15 * 60_000).toISOString(), konto: false } }),
     );
@@ -240,23 +241,23 @@ for (const modus of modi) {
     await aus.getByRole('button', { name: 'Link per E-Mail anfordern' }).click();
     await aus.getByRole('heading', { name: 'Passwort vergessen?' }).waitFor();
     await bild(aus, 'kein-passkey', modus, geraet);
-    // Ohne Adresse abgeschickt: Die Seite sagt, was fehlt.
+    // Submitted without an address: the page says what is missing.
     await aus.getByRole('button', { name: 'Link anfordern' }).click();
     await aus.getByText('Bitte Ihre E-Mail-Adresse eintragen.').waitFor();
     await bild(aus, 'link-adresse-fehlt', modus, geraet);
-    // Bestätigung nach „Link anfordern“: immer dieselbe Antwort, auch für unbekannte Adressen (es geht keine Mail hinaus).
+    // Confirmation after "Link anfordern": always the same answer, also for unknown addresses (no mail goes out).
     await aus.getByLabel('E-Mail-Adresse').fill('niemand@example.test');
     await aus.getByRole('button', { name: 'Link anfordern' }).click();
     await aus.getByText('Wenn die Adresse einen Zugang hat', { exact: false }).waitFor();
     await bild(aus, 'link-angefordert', modus, geraet);
-    // Einladung öffnen (das Ansehen verbraucht den Link nicht) und ungültiger Link.
+    // Open an invitation (viewing it does not use up the link) and an invalid link.
     await aus.goto(TOM_LINK);
     await aus.getByRole('heading', { name: 'Willkommen, Tom Theke' }).waitFor();
     await bild(aus, 'einrichten', modus, geraet);
     await aus.goto(`${BASE}/admin/setup?token=abgelaufen-oder-falsch`);
     await aus.getByRole('heading', { name: 'Link nicht gültig' }).waitFor();
     await bild(aus, 'einrichten-link-ungueltig', modus, geraet);
-    // Anmeldeseite des Assistenten (OAuth), ebenfalls nur per Passkey.
+    // Sign-in page of the assistant (OAuth), also by passkey only.
     await aus.goto(ASSISTENT_URL);
     await aus.getByRole('heading', { name: 'Assistent verbinden' }).waitFor();
     await bild(aus, 'assistent-verbinden', modus, geraet);
@@ -287,10 +288,10 @@ for (const modus of modi) {
     ];
     for (const [name, pfad, titel] of seiten) {
       await geh(p, pfad, titel);
-      // Import: ein Ablauf mit demselben ZIP – leer, Laden (Antwort verzögert), Probelauf, Erfolg.
+      // Import: one flow with the same ZIP: empty, loading (response delayed), dry run, success.
       if (name === 'import') {
         await bild(p, 'import-leer', modus, geraet);
-        // Je Durchlauf eigene erfundene Adressen, damit Probelauf und Erfolg „neu“ zeigen.
+        // Own made-up addresses per pass so that dry run and success show "neu".
         await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles(join(ZIPS, `${modus}-${geraet}`, 'audience_export.zip'));
         await p.route('**/admin/api/import', async (r) => { await new Promise((f) => setTimeout(f, 3000)); await r.continue(); });
         await p.getByRole('button', { name: 'Probelauf' }).click();
@@ -328,7 +329,7 @@ for (const modus of modi) {
     await p.getByRole('button', { name: 'Speichern' }).click();
     await p.getByText('Gespeichert.').waitFor();
 
-    // HTML-Vorschau: Handy-Breite, Rechner-Breite, Text und ein Entwurf ohne HTML-Fassung.
+    // HTML preview: phone width, desktop width, text, and a draft without an HTML version.
     const vorschauBereich = ['[aria-labelledby=vorschau-titel]'];
     await geh(p, `/drafts/${vSommer.id}`, 'Einladung zum Sommerfest');
     await vorschauZeigen(p);
@@ -344,13 +345,13 @@ for (const modus of modi) {
     await bild(p, 'vorschau-text', modus, geraet, true, vorschauBereich);
     await geh(p, `/drafts/${v2.id}`, 'Sprechzeiten ab Januar');
     await vorschauZeigen(p);
-    await vor.getByRole('button', { name: 'HTML', exact: true }).click(); // nur Text: die Vorschau beginnt auf „Text“
+    await vor.getByRole('button', { name: 'HTML', exact: true }).click(); // text only: the preview starts on "Text"
     await vor.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
     await bild(p, 'vorschau-ohne-html', modus, geraet, true, vorschauBereich);
-    // Nach einem Wechsel des Mailservers zeigt die Vorschau gleich den neuen Absender (Von und Fußzeile).
+    // After a change of the mail server the preview shows the new sender right away (From and footer).
     sql("INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse) VALUES ('Verein', 'mail.example.test', 587, 'required', 'Verein am Beispielweg', 'verein@example.test')");
     await geh(p, `/drafts/${vSommer.id}`, 'Einladung zum Sommerfest');
-    // Der Newsletter bekommt ihn zugewiesen; der Entwurf zieht mit.
+    // The newsletter gets it assigned; the draft follows.
     sql("UPDATE mandanten SET default_global_mailserver_id = (SELECT id FROM mailserver WHERE bezeichnung = 'Verein') WHERE id = 1");
     sql(`UPDATE campaigns SET mailserver_id = (SELECT id FROM mailserver WHERE bezeichnung = 'Verein') WHERE id = ${vSommer.id}`);
     await p.reload();
@@ -362,7 +363,7 @@ for (const modus of modi) {
     sql('UPDATE mandanten SET default_global_mailserver_id = NULL WHERE id = 1');
     sql(`UPDATE campaigns SET mailserver_id = NULL WHERE id = ${vSommer.id}`);
     sql("DELETE FROM mailserver WHERE bezeichnung = 'Verein'");
-    // Laden und Fehler: die Antwort wird festgehalten bzw. scheitert, damit der Zustand im Bild steht.
+    // Loading and error: the response is held back or fails so that the state is in the picture.
     let loslassen;
     const festgehalten = new Promise((ok) => (loslassen = ok));
     const halte = async (r) => { await festgehalten; await r.continue().catch(() => {}); };
@@ -381,9 +382,9 @@ for (const modus of modi) {
     await bild(p, 'vorschau-fehler', modus, geraet, true, vorschauBereich);
     await p.unroute('**/admin/api/campaigns/preview', kaputt);
 
-    // Hauptablauf: nach der Test-Mail (Meldung, Code-Feld frei), dann ein falscher Code.
+    // Main flow: after the test mail (message, code field enabled), then a wrong code.
     await geh(p, `/drafts/${v2.id}`, 'Sprechzeiten ab Januar');
-    // Rückfrage vor der Test-Mail: zeigen, nichts senden, dann mit „Ja“ weiter.
+    // Confirmation before the test mail: show it, send nothing, then continue with "Ja".
     mailFrage.zeigen = true;
     await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
     const frageTest = p.getByTestId('mail-rueckfrage');
@@ -398,7 +399,7 @@ for (const modus of modi) {
     await p.getByRole('alert').first().waitFor();
     await bild(p, 'versand-code-falsch', modus, geraet);
 
-    // Empfänger: Suche ohne Treffer, zweite Seite.
+    // Recipients: search without a hit, second page.
     await geh(p, '/recipients', 'Empfänger');
     await p.getByLabel('Suche').fill('gibt-es-nicht');
     await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
@@ -408,7 +409,7 @@ for (const modus of modi) {
     await bild(p, 'empfaenger-seite-2', modus, geraet);
 
 
-    // Dialoge.
+    // Dialogs.
     await geh(p, '/recipients', 'Empfänger');
     await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
     await p.getByRole('dialog').waitFor();
@@ -446,7 +447,7 @@ for (const modus of modi) {
     await p.getByRole('dialog').waitFor();
     await bild(p, 'konto-name', modus, geraet, false);
     await p.keyboard.press('Escape');
-    // Erneute Bestätigung vor einer sensiblen Änderung: über dem offenen Einladen-Dialog, dann abgebrochen.
+    // Re-confirmation before a sensitive change: on top of the open invite dialog, then cancelled.
     await geh(p, '/people', 'Personen & Rechte');
     await p.getByRole('button', { name: 'Person anlegen' }).click();
     await p.getByRole('dialog').getByLabel('Name').fill('Nora Neu');
@@ -461,8 +462,8 @@ for (const modus of modi) {
     await bild(p, 'bestaetigen-abgebrochen', modus, geraet, false);
     await p.keyboard.press('Escape');
     bestaetigungFrisch();
-    // Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07): Einladung, Einladung an ein vorhandenes Konto,
-    // erneuter Link. Es geht nichts raus, solange nicht „Ja“ gedrückt wird.
+    // Confirmation before every mail from the administration (card C7D02F07): invitation, invitation to an existing
+    // account, repeated link. Nothing goes out unless "Ja" is pressed.
     mailFrage.zeigen = true;
     await geh(p, '/people', 'Personen & Rechte');
     await p.getByRole('button', { name: 'Person anlegen' }).click();
@@ -479,7 +480,7 @@ for (const modus of modi) {
     await p.getByTestId('mail-rueckfrage').waitFor();
     await bild(p, 'mail-rueckfrage-einladung-konto', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl', '[data-testid="mail-rueckfrage"] p']);
     await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
-    // Gehört die Person schon zu diesem Kunden, geht keine Mail raus: keine Rückfrage, gleich die Meldung.
+    // If the person already belongs to this customer, no mail goes out: no confirmation, the message right away.
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(PAULA);
     await p.getByRole('dialog').getByLabel('Name').fill('Paula Pflege');
     await p.getByRole('button', { name: 'Anlegen und einladen', exact: true }).click();
@@ -492,7 +493,7 @@ for (const modus of modi) {
     await p.getByTestId('mail-rueckfrage').waitFor();
     await bild(p, 'mail-rueckfrage-link', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl']);
     await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
-    // Neue Anmelde-Adresse des eigenen Kontos.
+    // New sign-in address of the own account.
     await geh(p, '/account', 'Konto');
     bestaetigungFrisch();
     await p.getByRole('button', { name: 'Anmelde-Adresse ändern' }).click();
@@ -502,7 +503,7 @@ for (const modus of modi) {
     await bild(p, 'mail-rueckfrage-anmeldeadresse', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl', '[data-testid="mail-rueckfrage"] p']);
     await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
     await p.keyboard.press('Escape');
-    // Empfänger hinzufügen: neue Adresse.
+    // Add a recipient: new address.
     await geh(p, '/recipients', 'Empfänger');
     await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('gerda.neu@example.test');
@@ -510,8 +511,8 @@ for (const modus of modi) {
     await p.getByTestId('mail-rueckfrage').waitFor();
     await bild(p, 'mail-rueckfrage-empfaenger-neu', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl', '[data-testid="mail-rueckfrage"] p']);
     await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
-    // Schon in der Liste: die Rückfrage sagt, was die Bestätigungs-Mail hier bedeutet. Die Mail, die der Empfänger
-    // zuletzt bekam, liegt mehr als 15 Minuten zurück (sonst ginge keine raus und es gäbe keine Rückfrage).
+    // Already on the list: the confirmation says what the confirmation mail means here. The last mail the recipient
+    // got is more than 15 minutes old (otherwise none would go out and there would be no confirmation).
     sql("UPDATE notify_log SET sent_at = sent_at - INTERVAL 2 HOUR");
     for (const [name, adresse, wort] of [
       ['offen', 'frank.neu@example.test', 'noch nicht bestätigt'],
@@ -526,7 +527,7 @@ for (const modus of modi) {
       await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
     }
     await p.keyboard.press('Escape');
-    // Gerade erst eine Bestätigungs-Mail bekommen: es geht keine zweite raus, also keine Rückfrage, sondern gleich die Meldung.
+    // Only just got a confirmation mail: no second one goes out, so no confirmation but the message right away.
     await post('recipients', { email: 'hanna.eben@example.test' });
     await geh(p, '/recipients', 'Empfänger');
     await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
@@ -535,7 +536,8 @@ for (const modus of modi) {
     await p.getByText('Es geht keine weitere Bestätigungs-Mail raus', { exact: false }).waitFor();
     if ((await p.getByTestId('mail-rueckfrage').count()) !== 0) throw new Error('Rückfrage in der Sperrfrist');
     await bild(p, 'mail-rueckfrage-empfaenger-sperrfrist', modus, geraet, false, ['div[role="status"]']);
-    // Adresse eines Empfängers ändern: angemeldet (die alte gilt bis zur Bestätigung) und nie bestätigt (sofort ersetzt).
+    // Change a recipient's address: subscribed (the old one applies until confirmed) and never confirmed (replaced at
+    // once).
     for (const [name, wer, neu] of [['wechsel', anna, 'anna.neu@example.test'], ['ersetzen', await suche('frank.neu'), 'frank.richtig@example.test']]) {
       await geh(p, `/recipients/${wer}`, '@example.test');
       await p.getByRole('button', { name: 'Adresse ändern' }).click();
@@ -546,7 +548,7 @@ for (const modus of modi) {
       await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
       await p.keyboard.press('Escape');
     }
-    // Test-Mail eines Mailservers.
+    // Test mail of a mail server.
     await geh(p, '/mail-servers', 'Mailserver');
     await p.getByRole('button', { name: /Test-Mail über .* an mich schicken/ }).first().click();
     await p.getByTestId('mail-rueckfrage').waitFor();
@@ -561,13 +563,13 @@ for (const modus of modi) {
     }
     await p.context().close();
 
-    // Eingeschränkte Rechte (Adresspflege): weniger Einträge, Direktaufruf „Nicht freigegeben“.
+    // Restricted rights (address maintenance): fewer entries, direct access shows "Nicht freigegeben".
     const pp = await kontext(modus, geraet, zustandPaula);
     await geh(pp, '/', 'Übersicht');
     await bild(pp, 'adresspflege-uebersicht', modus, geraet);
     await geh(pp, '/campaigns', 'Nicht freigegeben');
     await bild(pp, 'nicht-freigegeben', modus, geraet);
-    // Neue Anmelde-Adresse: Mail anfordern, Link öffnen (nicht bestätigen, Paula bleibt wie sie ist).
+    // New sign-in address: request the mail, open the link (do not confirm, Paula stays as is).
     const neueAdresse = `paula.${modus}.${geraet}@example.test`;
     await geh(pp, '/account', 'Mein Konto');
     bestaetigungFrisch();
@@ -591,11 +593,11 @@ for (const modus of modi) {
   }
 }
 
-// Zum Schluss (damit Listen und Übersicht oben unverändert bleiben): Freigabe im Browser, je Darstellung ein
-// eigener Entwurf. Die Stundengrenze ist erreicht, der Versand wartet also mit 0 verschickten Mails.
+// Last (so that lists and overview above stay unchanged): approval in the browser, one own draft per display mode.
+// The hourly limit is reached, so the sending waits with 0 mails sent.
 for (const modus of modi) {
   for (const geraet of Object.keys(geraete)) {
-    // Gleicher Betreff für alle vier Bilder; bekannte() unterscheidet die Test-Mails der Durchläufe.
+    // Same subject for all four pictures; bekannte() tells the test mails of the passes apart.
     const betreff = 'Praxis am 2. Januar geschlossen';
     const v = await post('campaigns', { betreff, text: 'Guten Tag,\n\nam 2. Januar bleibt die Praxis geschlossen.\n\nFreundliche Grüße\nIhre Beispielpraxis' });
     const p = await kontext(modus, geraet, zustand);
@@ -612,8 +614,8 @@ for (const modus of modi) {
   }
 }
 
-// Neue Person richtet ihren Passkey ein: Erfolg und Konto mit genau einem Passkey (nicht entfernbar).
-// Je Ansicht eine eigene Einladung, weil ein Link nur einmal gilt; nach den Personen-Bildern angelegt.
+// A new person sets up a passkey: success, and the account with exactly one passkey (not removable).
+// One own invitation per view because a link works only once; created after the people pictures.
 const neue = {
   'hell-desktop': ['Pia Post', 'pia.post@example.test'],
   'dunkel-desktop': ['Tim Tresen', 'tim.tresen@example.test'],
@@ -631,7 +633,7 @@ for (const modus of modi) {
     await authenticator(p);
     await p.goto(einladung);
     await p.getByRole('heading', { name: `Willkommen, ${name}` }).waitFor();
-    // Wer ein Passwort nehmen darf, wählt zuerst den Weg.
+    // Whoever may take a password chooses the way first.
     await p.getByRole('button', { name: /^Passkey/ }).first().waitFor();
     if (await p.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await p.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
     await p.getByRole('button', { name: 'Passkey einrichten' }).click();
@@ -647,8 +649,8 @@ for (const modus of modi) {
   }
 }
 
-// Adresse ändern: Dialog, Fehler am Feld, wartet, abgelaufen, nach der Bestätigung, nicht mehr erreichbar.
-// Ganz zuletzt, damit die zusätzlichen Empfänger keine anderen Bilder verändern.
+// Change address: dialog, field error, waiting, expired, after confirmation, no longer reachable.
+// Very last, so that the extra recipients change no other pictures.
 const bereinigt = (await get('recipients?status=bereinigt')).empfaenger.find((e) => !e.email.startsWith('zip-'));
 const unbestaetigt = (await get('recipients?suche=frank.neu')).empfaenger[0];
 const wechselnde = ['gerda', 'heinz', 'ines', 'jonas'];
@@ -675,7 +677,7 @@ for (const modus of modi) {
     await d.getByRole('button', { name: 'Bestätigungs-Mail senden' }).click();
     await p.getByText(`Neue Adresse ${neuA} wartet auf Bestätigung.`).waitFor();
     await bild(p, 'adresse-wartet', modus, geraet);
-    // Abgelaufener Link: dieselbe Antwort des Servers, nur das Merkmal umgestellt (sonst 7 Tage warten).
+    // Expired link: the same server answer with only the flag flipped (otherwise a 7 day wait).
     await p.route(`**/admin/api/recipients/${id}`, async (r) => {
       const a = await r.fetch();
       const j = await a.json();
@@ -689,9 +691,9 @@ for (const modus of modi) {
     await rq.post(`${BASE}/api/confirm`, { data: { token: t(link(await mail(neuA, 'Bitte bestätigen Sie'), '/confirm')) }, headers: kopf });
     await geh(p, `/recipients/${id}`, neuA);
     await bild(p, 'adresse-bestaetigt', modus, geraet);
-    // Protokoll mit beiden Einträgen: eine weitere Adresse eintragen und wieder verwerfen.
+    // Audit log with both entries: enter another address and discard it again.
     await post(`recipients/${id}/address`, { email: `${wechselnde[nr - 1]}.doch@example.test` });
-    // Dieselbe Adresse noch einmal gilt kurz als Doppelklick (3 s): erst danach wieder verwerfen.
+    // The same address again briefly counts as a double click (3 s): discard only after that.
     await warte(3200);
     await post(`recipients/${id}/address`, { email: neuA });
     await geh(p, '/audit-log', 'Protokoll');
@@ -708,8 +710,8 @@ for (const modus of modi) {
   }
 }
 
-// Erfolgsmeldung nach dem „Ja“ (ganz am Ende, damit die eingeladene Person in keinem anderen Bild steht). Jede Fassung
-// lädt dieselbe Person neu ein; die Pause liegt über der Doppelklick-Sperre.
+// Success message after the "Ja" (at the very end so that the invited person is in no other picture). Every variant
+// invites the same person again; the pause is longer than the double click block.
 for (const modus of modi) {
   for (const geraet of Object.keys(geraete)) {
     const p = await kontext(modus, geraet, zustand);
@@ -719,7 +721,7 @@ for (const modus of modi) {
     await p.getByRole('dialog').getByLabel('Name').fill('Nora Neu');
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('nora.neu@example.test');
     await p.getByRole('button', { name: 'Anlegen und einladen', exact: true }).click();
-    // Die Rückfrage davor bestätigt mailFrage selbst.
+    // mailFrage itself confirms the question before it.
     await p.getByText('Nora Neu ist angelegt').waitFor();
     await p.getByRole('dialog').waitFor({ state: 'detached' });
     await p.evaluate(() => window.scrollTo(0, 0));

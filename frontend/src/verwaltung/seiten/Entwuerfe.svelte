@@ -37,7 +37,7 @@
   async function laden() {
     fehler = null;
     const r = await anfrage<{ versaende: V[] }>('GET', 'campaigns');
-    // Nur was noch nicht freigegeben ist; neueste zuerst (die Liste kommt so vom Server).
+    // Only what is not released yet; newest first (the list comes like that from the server).
     if (r.status === 200) liste = r.daten.versaende.filter((v) => v.status === 'draft');
     else fehler = r.fehler;
   }

@@ -35,7 +35,7 @@ async fn switches_apply_immediately_and_survive_a_restart() {
     let reloaded = Installation::laden(&st).await.unwrap();
     assert!(reloaded.mcp_http());
     assert_eq!(reloaded.proxys_zusatz_text(), "10.0.0.0/8, 203.0.113.7");
-    // Änderung in der Verwaltung: wirkt am laufenden Objekt, ohne Neustart, und überlebt ihn.
+    // Change in the administration: takes effect on the running object, without restart, and survives it.
     let a = Aenderung {
         mcp_http: Some(false),
         foto_quellen: Some("https://chat.example.test, https://zweiter.example.test".into()),
@@ -64,7 +64,7 @@ async fn schalter_pruefen_eingaben() {
         mcp_http: Some(true),
         ..Aenderung::default()
     };
-    // Der öffentliche Zugang geht über Tokens und Passwörter: nur mit https (außer lokal) und ohne Pfad.
+    // Public access goes through tokens and passwords: only with https (except locally) and without a path.
     let e = i
         .setzen(&st, &an, "http://news.example.test", None, jetzt())
         .await
@@ -120,7 +120,7 @@ fn proxy_netz_wird_automatisch_erkannt() {
     for oeffentlich in ["8.8.8.8", "203.0.113.7", "2001:db8::1"] {
         assert!(!p.contains(oeffentlich.parse().unwrap()), "{oeffentlich}");
     }
-    // Aus einem privaten Netz gilt X-Forwarded-For, direkt aus dem Internet nicht.
+    // From a private network X-Forwarded-For counts, directly from the internet it does not.
     let leser = p.client_ip("172.18.0.2".parse().unwrap(), ["198.51.100.9"]);
     assert_eq!(leser.to_string(), "198.51.100.9");
     let direkt = p.client_ip("203.0.113.7".parse().unwrap(), ["198.51.100.9"]);

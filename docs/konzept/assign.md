@@ -1,148 +1,148 @@
-# Anderem Kunden zuweisen (internes Bau-Konzept)
+# Assign to another customer (internal build concept)
 
-Karte 8466046A, Stand 19.12.2026. Intern: keine Freigabe durch Lino, gebaut wird direkt nach der Abnahme
-(Lino 19.12.). Alle Entscheidungen sind getroffen. Bilder: Entwürfe mit erfundenen Beispieldaten.
+Card 8466046A, as of 19.12.2026. Internal: no approval by Lino, built directly after the acceptance review
+(Lino 19.12.). All decisions are made. Images: drafts with invented example data.
 
-## Ein Weg in der Oberfläche
+## One way in the UI
 
-1. Am Objekt **„Anderem Kunden zuweisen“** (Empfänger: ankreuzen, auch mehrere).
-2. Zielkunde wählen (stillgelegte Kunden stehen nicht zur Wahl; aus ihnen heraus darf zugewiesen werden).
-3. Vorschau: **Das geht mit**, **Das ändert sich**, **Schon vorhanden**, oder **Geht gerade nicht** mit Grund und
-   nächstem Schritt.
-4. **Zuweisen.** Hat sich seit der Vorschau etwas geändert, passiert nichts und die neue Vorschau erscheint.
+1. On the object **„Anderem Kunden zuweisen“** (recipients: tick them, several are possible).
+2. Choose the target customer (deactivated customers are not offered; assigning out of them is allowed).
+3. Preview: **Das geht mit**, **Das ändert sich**, **Schon vorhanden**, or **Geht gerade nicht** with the reason and the
+   next step.
+4. **Zuweisen.** If anything has changed since the preview, nothing happens and the new preview appears.
 
-Ein Dialog für alle Objektarten, keine eigene Seite „Zuweisen“, kein zweiter Knopf „verschieben“ (der heutige
-Entwurf in `k-8466046a-kunden` heißt „Verschieben“ und „Zugang geben“; beides wird ersetzt).
+One dialog for all object types, no separate page „Zuweisen“, no second button „verschieben“ (today's
+draft in `k-8466046a-kunden` is called „Verschieben“ and „Zugang geben“; both are replaced).
 
-**Wörter in der Oberfläche:** **Person** (Linos „Benutzer“, Menü „Personen & Rechte“); eine Person **gehört zu**
-einem Kunden; **Anmeldung** sind Passwort und Passkeys; **Vorschau** ist die Liste vor dem Zuweisen („Übersicht“
-ist nur der Menüpunkt).
+**Words in the UI:** **Person** (Lino's „Benutzer“, menu „Personen & Rechte“); a person **belongs to**
+a customer; **Anmeldung** means password and passkeys; **Vorschau** is the list before assigning („Übersicht“
+is only the menu item).
 
-**Wer darf es:** nur wer alle Kunden verwaltet (`superadmin`); sonst fehlt der Knopf, Server und MCP antworten 403.
-**Wie:** eine Transaktion, ganz oder gar nicht. **Protokoll:** je ein `audit_log`-Eintrag beim alten
-(`assigned_out`) und beim neuen Kunden (`assigned_in`): wer, wann, Oberfläche oder
-Assistent und in `details`: Objektart, IDs und Namen der betroffenen Objekte (bei Empfängern nur IDs), der andere
-Kunde, zusammengeführte IDs, entfallene Gruppen und Einstellungen.
+**Who may do it:** only whoever administers all customers (`superadmin`); otherwise the button is missing and server and MCP answer 403.
+**How:** one transaction, all or nothing. **Audit log:** one `audit_log` entry each at the old
+(`assigned_out`) and at the new customer (`assigned_in`): who, when, UI or
+assistant, and in `details`: object type, IDs and names of the affected objects (for recipients only IDs), the other
+customer, merged IDs, dropped groups and settings.
 
-**Zurück** gibt es als Knopf „Rückgängig“ nicht; man weist beim neuen Kunden wieder zurück. Das stellt nicht
-alles her. Trifft ein Fall zu, steht er fett im Dialog:
+There is no **back** in the form of an „Rückgängig“ button; you assign back at the new customer. That does not restore
+everything. If a case applies, it is shown in bold in the dialog:
 
-| Fall | Nach dem Zurückweisen fehlt |
+| Case | Missing after assigning back |
 |---|---|
-| Zusammenführen (Empfänger, Tag, Newsletter) | die Einträge lassen sich nicht wieder trennen |
-| Person, Gruppe | frühere Gruppen der Person, Newsletter-Auswahl der Gruppe |
-| Website-Anbindung, Ziel hatte eine | die ersetzte Anbindung des Ziels ist gelöscht |
-| Formular, Mailserver | Bezeichnung „(2)“, eigene Adresse in Mails, Mailserver-Wahl der Entwürfe |
+| Merge (recipient, tag, newsletter) | the entries cannot be separated again |
+| Person, group | the person's earlier groups, the group's newsletter selection |
+| Website connection, target had one | the target's replaced connection is deleted |
+| Form, mail server | label „(2)“, own address in mails, mail server choice of the drafts |
 
-Eine ersetzte Adresse (Domain) des Ziels geht nicht verloren: sie bleibt beim Ziel eingetragen und lässt sich in
-den Einstellungen wieder wählen.
+A replaced address (domain) of the target is not lost: it stays registered with the target and can be chosen again
+in the settings.
 
-| Rechner | Handy |
+| Desktop | Phone |
 |---|---|
-| ![Empfänger auswählen](../bilder/assign-concept/z01-recipients-desktop.png) | ![Empfänger auswählen](../bilder/assign-concept/z01-recipients-phone.png) |
-| ![Vorschau vor dem Zuweisen](../bilder/assign-concept/z03-preview-desktop.png) | ![Vorschau vor dem Zuweisen](../bilder/assign-concept/z03-preview-phone.png) |
-| ![Fertig](../bilder/assign-concept/z04-done-desktop.png) | ![Fertig](../bilder/assign-concept/z04-done-phone.png) |
-| ![Geht gerade nicht](../bilder/assign-concept/z05-blocked-desktop.png) | ![Geht gerade nicht](../bilder/assign-concept/z05-blocked-phone.png) |
-| ![Formular zuweisen](../bilder/assign-concept/z11-form-dialog-desktop.png) | ![Formular zuweisen](../bilder/assign-concept/z11-form-dialog-phone.png) |
-| ![Newsletter, Adresse, Website-Anbindung](../bilder/assign-concept/z17-settings-desktop.png) | ![Newsletter, Adresse, Website-Anbindung](../bilder/assign-concept/z17-settings-phone.png) |
-| ![Adresse zuweisen](../bilder/assign-concept/z19-domain-dialog-desktop.png) | ![Adresse zuweisen](../bilder/assign-concept/z19-domain-dialog-phone.png) |
-| ![Website-Anbindung zuweisen](../bilder/assign-concept/z20-website-dialog-desktop.png) | ![Website-Anbindung zuweisen](../bilder/assign-concept/z20-website-dialog-phone.png) |
+| ![Select recipients](../bilder/assign-concept/z01-recipients-desktop.png) | ![Select recipients](../bilder/assign-concept/z01-recipients-phone.png) |
+| ![Preview before assigning](../bilder/assign-concept/z03-preview-desktop.png) | ![Preview before assigning](../bilder/assign-concept/z03-preview-phone.png) |
+| ![Done](../bilder/assign-concept/z04-done-desktop.png) | ![Done](../bilder/assign-concept/z04-done-phone.png) |
+| ![Not possible right now](../bilder/assign-concept/z05-blocked-desktop.png) | ![Not possible right now](../bilder/assign-concept/z05-blocked-phone.png) |
+| ![Assign form](../bilder/assign-concept/z11-form-dialog-desktop.png) | ![Assign form](../bilder/assign-concept/z11-form-dialog-phone.png) |
+| ![Newsletter, address, website connection](../bilder/assign-concept/z17-settings-desktop.png) | ![Newsletter, address, website connection](../bilder/assign-concept/z17-settings-phone.png) |
+| ![Assign address](../bilder/assign-concept/z19-domain-dialog-desktop.png) | ![Assign address](../bilder/assign-concept/z19-domain-dialog-phone.png) |
+| ![Assign website connection](../bilder/assign-concept/z20-website-dialog-desktop.png) | ![Assign website connection](../bilder/assign-concept/z20-website-dialog-phone.png) |
 
-**Zustände:** Vorschau lädt (Platzhalter in Inhaltsform), Laden fehlgeschlagen („Erneut versuchen“), inzwischen
-geändert, noch kein zweiter Kunde, ohne Recht (kein Knopf).
+**States:** preview loading (placeholders in the shape of the content), loading failed („Erneut versuchen“), changed
+in the meantime, no second customer yet, without the right (no button).
 
-| Rechner | Handy |
+| Desktop | Phone |
 |---|---|
-| ![Vorschau lädt](../bilder/assign-concept/z06-loading-desktop.png) | ![Vorschau lädt](../bilder/assign-concept/z06-loading-phone.png) |
-| ![Laden fehlgeschlagen](../bilder/assign-concept/z23-load-error-desktop.png) | ![Laden fehlgeschlagen](../bilder/assign-concept/z23-load-error-phone.png) |
-| ![Inzwischen geändert](../bilder/assign-concept/z07-changed-desktop.png) | ![Inzwischen geändert](../bilder/assign-concept/z07-changed-phone.png) |
-| ![Kein zweiter Kunde](../bilder/assign-concept/z24-no-target-desktop.png) | ![Kein zweiter Kunde](../bilder/assign-concept/z24-no-target-phone.png) |
-| ![Ohne Recht](../bilder/assign-concept/z08-no-right-desktop.png) | ![Ohne Recht](../bilder/assign-concept/z08-no-right-phone.png) |
+| ![Preview loading](../bilder/assign-concept/z06-loading-desktop.png) | ![Preview loading](../bilder/assign-concept/z06-loading-phone.png) |
+| ![Loading failed](../bilder/assign-concept/z23-load-error-desktop.png) | ![Loading failed](../bilder/assign-concept/z23-load-error-phone.png) |
+| ![Changed in the meantime](../bilder/assign-concept/z07-changed-desktop.png) | ![Changed in the meantime](../bilder/assign-concept/z07-changed-phone.png) |
+| ![No second customer](../bilder/assign-concept/z24-no-target-desktop.png) | ![No second customer](../bilder/assign-concept/z24-no-target-phone.png) |
+| ![Without the right](../bilder/assign-concept/z08-no-right-desktop.png) | ![Without the right](../bilder/assign-concept/z08-no-right-phone.png) |
 
-## Seite der Person (Kartenkriterium 1)
+## Page of the person (card criterion 1)
 
-Ziel der Zeile „Öffnen“ in „Personen & Rechte“, nur für die Verwaltung aller Kunden; nur dort steht der Knopf
-für eine Person. Sie zeigt **jeden** Kunden der Person als Block mit seinen Gruppen (Änderungen gelten sofort),
-je Block „Anderem Kunden zuweisen“ (der Block ist die Herkunft) und „Entfernen“, darunter „Kunde hinzufügen“
-(Kunde und Gruppen wählen). Alles auch per MCP, mit gleichem Recht und Protokoll: `person_customers` (Aktionen `add`, `remove`, `unlock`,
-Liste über `people`), Zuweisen über `customer_assign`. Die Werkzeuge `personen`/`person_kunde` des Zwischenstands
-werden dabei englisch benannt, ihr `verschieben` entfällt.
+Target of the row „Öffnen“ in „Personen & Rechte“, only for the administration of all customers; only there is the button
+for a person. It shows **every** customer of the person as a block with its groups (changes take effect immediately),
+per block „Anderem Kunden zuweisen“ (the block is the origin) and „Entfernen“, below them „Kunde hinzufügen“
+(choose customer and groups). Everything also via MCP, with the same right and audit log: `person_customers` (actions `add`, `remove`, `unlock`,
+list via `people`), assigning via `customer_assign`. The tools `personen`/`person_kunde` of the interim state
+are given English names in the process, their `verschieben` is dropped.
 
-**Letzten Kunden entfernen** sperrt nach Rückfrage (`disabled_at`, alle Sitzungen enden; Zuordnung und Gruppen
-bleiben gespeichert). Die gesperrte Seite zeigt nur „gesperrt“, den Grund, „Entsperren“ und die gespeicherte
-Zuordnung als Text: keine Marke „hat Zugang“, kein „Zuweisen“, „Entfernen“ oder „Hinzufügen“, bis entsperrt ist.
-Zuweisen des einzigen Kunden sperrt nicht. Die eigene Person kann ihren letzten Kunden nicht entfernen. Wer alle Kunden
-verwaltet, braucht keine Zuordnung und wird beim Entfernen des letzten Kunden nicht gesperrt.
+**Removing the last customer** locks after a confirmation prompt (`disabled_at`, all sessions end; assignment and groups
+stay stored). The locked page shows only „gesperrt“, the reason, „Entsperren“ and the stored
+assignment as text: no badge „hat Zugang“, no „Zuweisen“, „Entfernen“ or „Hinzufügen“ until unlocked.
+Assigning the only customer does not lock. Your own person cannot remove their last customer. Whoever administers all
+customers needs no assignment and is not locked when the last customer is removed.
 
-| Rechner | Handy |
+| Desktop | Phone |
 |---|---|
-| ![Seite der Person](../bilder/assign-concept/z25-person-page-desktop.png) | ![Seite der Person](../bilder/assign-concept/z25-person-page-phone.png) |
-| ![Kunde hinzufügen](../bilder/assign-concept/z28-person-add-desktop.png) | ![Kunde hinzufügen](../bilder/assign-concept/z28-person-add-phone.png) |
-| ![Person zuweisen](../bilder/assign-concept/z22-person-dialog-desktop.png) | ![Person zuweisen](../bilder/assign-concept/z22-person-dialog-phone.png) |
-| ![Letzten Kunden entfernen](../bilder/assign-concept/z26-person-last-desktop.png) | ![Letzten Kunden entfernen](../bilder/assign-concept/z26-person-last-phone.png) |
-| ![Gesperrt](../bilder/assign-concept/z27-person-blocked-desktop.png) | ![Gesperrt](../bilder/assign-concept/z27-person-blocked-phone.png) |
+| ![Page of the person](../bilder/assign-concept/z25-person-page-desktop.png) | ![Page of the person](../bilder/assign-concept/z25-person-page-phone.png) |
+| ![Add customer](../bilder/assign-concept/z28-person-add-desktop.png) | ![Add customer](../bilder/assign-concept/z28-person-add-phone.png) |
+| ![Assign person](../bilder/assign-concept/z22-person-dialog-desktop.png) | ![Assign person](../bilder/assign-concept/z22-person-dialog-phone.png) |
+| ![Remove last customer](../bilder/assign-concept/z26-person-last-desktop.png) | ![Remove last customer](../bilder/assign-concept/z26-person-last-phone.png) |
+| ![Locked](../bilder/assign-concept/z27-person-blocked-desktop.png) | ![Locked](../bilder/assign-concept/z27-person-blocked-phone.png) |
 
-## Objekt-Inventar
+## Object inventory
 
-Aus `migrations/0001–0035` (Stand `origin/main`). Recht und Protokoll sind für jede Zeile die oben genannten.
+From `migrations/0001–0035` (state of `origin/main`). Right and audit log are those named above for every row.
 
-| Objekt, Knopf wo | Wandert mit (Tabellen) | Konflikt beim Zielkunden | Gesperrt, solange |
+| Object, where the button is | Moves along (tables) | Conflict at the target customer | Blocked while |
 |---|---|---|---|
-| **Person**, Seite der Person, je Kunden-Block | `mandant_mitglieder`; Gruppen wählt man beim Ziel, alte in `user_group_members` entfallen. Konto, Passkeys, Geräte bleiben an der Person | schon Mitglied: nur die alte Zuordnung endet, gewählte Gruppen kommen dazu. War es der einzige Kunde: die Person wechselt, sie wird nicht gesperrt | Person verwaltet alle Kunden (braucht keine Zuordnung) oder ist gesperrt |
-| **Gruppe**, Personen & Rechte | `user_groups`, `user_group_rights`, auf Wunsch gehören die Mitglieder dann auch zum Ziel; `gruppe_newsletter` wird entfernt | gleicher Name: „Name (2)“ | – |
-| **Empfänger**, Liste | `contacts`, `abos` (in den gewählten Newsletter), `contact_tags`, `tag_anmeldungen`, `email_changes`, `notify_log`; Haken „Einwilligung gilt dort“ ist Pflicht | gleiche Adresse: zusammenführen, strengster Status gewinnt (abgemeldet bleibt abgemeldet), beide Nachweise bleiben | ein Versand an sie ist freigegeben, läuft oder ist angehalten |
-| **Newsletter (Liste)**, Einstellungen | `abos`, deren `contacts` samt allem oben, `tags`, `optin_ways`, `campaigns` samt `fotos`; Name des alten Kunden eintippen | in den Newsletter des Ziels zusammenführen, dessen Texte und Einstellungen gelten; der alte Kunde behält einen leeren | wie bei Empfänger, für alle seine Versände |
-| **Tag**, Tags | `tags`, `contact_tags`, `tag_anmeldungen`, Formulare dieses Tags; Adressen nur mit diesem Tag ziehen um, andere werden beim Ziel angelegt (Haken Einwilligung) | gleicher Name: Einträge kommen beim vorhandenen Tag dazu. Gleiche `kennung` bei anderem Namen: der Tag bekommt `kennung-2`; die Vorschau sagt, dass Einbindungen mit der alten Kennung anzupassen sind | ein Versand mit diesem Tag ist freigegeben, läuft oder ist angehalten, **oder ein Entwurf wählt ihn aus** (`campaigns.tag_id`, `campaign_tags`): die Vorschau nennt die Entwürfe, man nimmt den Tag dort heraus |
-| **Formular**, Formulare | `optin_ways` mit Bestätigungs-Mail; sein Tag samt Einträgen, wenn nur dieses Formular ihn nutzt, sonst gleichnamiger Tag beim Ziel; eigene Adresse in Mails fällt auf den Standard des Ziels | gleicher Name: „Name (2)“ | Bot-Schutz an und Ziel ohne Schlüssel; sein Tag zieht mit und ist wie unter „Tag“ in einem Versand oder Entwurf gewählt |
-| **Entwurf / Versand**, Entwürfe, Versände | `campaigns`, referenzierte `fotos`, Zahlen aus `deliveries`; Adressen im Bericht bleiben beim alten Kunden; Entwurf nimmt den Mailserver-Standard des Ziels, seine Tag-Auswahl wird auf gleichnamige Tags des Ziels übertragen | keiner | freigegeben, läuft oder angehalten; oder ein gewählter Tag fehlt beim Ziel (sonst ginge der Entwurf an alle) |
-| **Mailserver**, Mailserver | `mailserver` (Zugangsdaten, Absender, Grenzen); Entwürfe/Newsletter, die ihn nutzen, fallen auf den Standard zurück | Ziel hat einen Standard: kommt als weiterer dazu | ein freigegebener Versand nutzt ihn, oder er ist der Standard des ersten Kunden (Anmelde-Mails) |
-| **Adresse (Domain)**, Einstellungen | Zeile in `customer_hosts`, `mandanten.link_mode`, `link_url`; der alte Kunde nutzt wieder die System-Adresse; alte Links: siehe unten | Ziel hat eine: neue Mails nutzen die zugewiesene, die bisherige bleibt beim Ziel eingetragen | – |
-| **Website-Anbindung**, Einstellungen | `website_schluessel`, `turnstile_secret` | Ziel hat eine: wird ersetzt, dessen Website muss neu eingerichtet werden (steht in der Vorschau) | – |
+| **Person**, page of the person, per customer block | `mandant_mitglieder`; groups are chosen at the target, old ones in `user_group_members` are dropped. Account, passkeys, devices stay with the person | already a member: only the old assignment ends, chosen groups are added. If it was the only customer: the person switches, is not locked | person administers all customers (needs no assignment) or is locked |
+| **Group**, Personen & Rechte | `user_groups`, `user_group_rights`, on request the members then also belong to the target; `gruppe_newsletter` is removed | same name: „Name (2)“ | – |
+| **Recipient**, list | `contacts`, `abos` (into the chosen newsletter), `contact_tags`, `tag_anmeldungen`, `email_changes`, `notify_log`; the checkbox „Einwilligung gilt dort“ is mandatory | same address: merge, the strictest status wins (unsubscribed stays unsubscribed), both proofs remain | a send to them is approved, running or paused |
+| **Newsletter (list)**, settings | `abos`, their `contacts` including everything above, `tags`, `optin_ways`, `campaigns` including `fotos`; type in the name of the old customer | merge into the target's newsletter, whose texts and settings apply; the old customer keeps an empty one | as for recipient, for all its sends |
+| **Tag**, Tags | `tags`, `contact_tags`, `tag_anmeldungen`, forms of this tag; addresses with only this tag move, others are created at the target (consent checkbox) | same name: entries are added to the existing tag. Same `kennung` with a different name: the tag gets `kennung-2`; the preview says that embeds with the old identifier have to be adjusted | a send with this tag is approved, running or paused, **or a draft selects it** (`campaigns.tag_id`, `campaign_tags`): the preview names the drafts, you take the tag out there |
+| **Form**, forms | `optin_ways` with confirmation mail; its tag including entries if only this form uses it, otherwise the tag of the same name at the target; own address in mails falls back to the target's default | same name: „Name (2)“ | bot protection on and target without a key; its tag moves along and is selected in a send or draft as under „Tag“ |
+| **Draft / send**, drafts, sends | `campaigns`, referenced `fotos`, figures from `deliveries`; addresses in the report stay with the old customer; a draft takes the target's mail server default, its tag selection is transferred to the target's tags of the same name | none | approved, running or paused; or a selected tag is missing at the target (otherwise the draft would go to everyone) |
+| **Mail server**, mail servers | `mailserver` (credentials, sender, limits); drafts/newsletters using it fall back to the default | target has a default: added as a further one | an approved send uses it, or it is the default of the first customer (login mails) |
+| **Address (domain)**, settings | row in `customer_hosts`, `mandanten.link_mode`, `link_url`; the old customer uses the system address again; old links: see below | target has one: new mails use the assigned one, the previous one stays registered with the target | – |
+| **Website connection**, settings | `website_schluessel`, `turnstile_secret` | target has one: it is replaced, its website has to be set up again (stated in the preview) | – |
 
-**Ohne eigenen Knopf:** Einwilligungs-Nachweise, Tags an Personen und Fotos wandern mit ihrem Objekt (ein noch
-anderswo genutztes Foto wird kopiert). Vorlagen gibt es nicht. Farbe, Texte, Datenschutz, Impressum, Prüfadressen
-sind Eigenschaften des Kunden. Protokoll bleibt. Importe werden nicht gespeichert. Sitzungen, Anmelde-Codes,
-Vorschauen sind kurzlebig. Server-Einstellungen (`einstellungen`) gelten für alle. Kunden sind das Ziel selbst.
+**Without a button of their own:** consent proofs, tags on persons and photos move with their object (a photo still
+used elsewhere is copied). There are no templates. Colour, texts, privacy policy, legal notice, review addresses
+are properties of the customer. The audit log stays. Imports are not stored. Sessions, login codes,
+previews are short-lived. Server settings (`einstellungen`) apply to everyone. Customers are the target itself.
 
-**Alte Links bleiben gültig**, auch nach mehrmaligem Weiterwandern und in jeder Reihenfolge. Heute gilt ein
-Link-Token auf einer Kunden-Adresse (und unter `/k/<kennung>`) nur für diesen Kunden. Künftig haben Kunden, zwischen
-denen etwas zugewiesen wurde, eine gemeinsame **Link-Gruppe** (neue Spalte `mandanten.link_group`, leer = nur man
-selbst): jedes Zuweisen von Empfängern, Tags, Formularen, Newsletter oder Adresse legt die Gruppen von Herkunft und
-Ziel zusammen. Ein Token gilt auf jeder Adresse seiner Gruppe. Gruppen werden nicht wieder getrennt, auch nicht beim
-Zurückweisen.
+**Old links stay valid**, even after moving on several times and in any order. Today a
+link token on a customer address (and under `/k/<kennung>`) is valid only for this customer. In future, customers between
+which something was assigned have a common **link group** (new column `mandanten.link_group`, empty = only
+oneself): every assignment of recipients, tags, forms, newsletter or address merges the groups of origin and
+target. A token is valid on every address of its group. Groups are not split again, not even when
+assigning back.
 
-| Beispiel | Gruppe danach | Abmelde-Link aus einer Mail von A |
+| Example | Group afterwards | Unsubscribe link from a mail of A |
 |---|---|---|
-| Empfänger A → B, später B → C | A, B, C | gilt |
-| Empfänger A → B, später Adresse von A → C | A, B, C | gilt |
+| Recipient A → B, later B → C | A, B, C | valid |
+| Recipient A → B, later address of A → C | A, B, C | valid |
 
-Maßgeblich für Daten und Gestaltung ist der Kunde, dem der Eintrag jetzt gehört. Die `customer_hosts`-Zeile wechselt
-beim Zuweisen nur den Kunden und wird nicht gelöscht. Wird beim Zusammenführen ein Eintrag aufgelöst, bleiben seine
-Abmelde- und Bestätigungs-Token in `former_link_tokens (token, kind, contact_id)` und wirken auf den verbleibenden
-Eintrag. Tests im Bau: beide Zeilen der Tabelle und der Link eines aufgelösten Eintrags.
+Data and design are governed by the customer the entry belongs to now. When assigning, the `customer_hosts` row only changes
+its customer and is not deleted. If an entry is dissolved in a merge, its
+unsubscribe and confirmation tokens stay in `former_link_tokens (token, kind, contact_id)` and act on the remaining
+entry. Tests in the build: both rows of the table and the link of a dissolved entry.
 
-## Dasselbe per MCP
+## The same via MCP
 
-Ein Werkzeug `customer_assign`: `object_type` (`person`, `group`, `recipient`, `newsletter`, `tag`, `form`,
-`campaign`, `mail_server`, `domain`, `website_connection`), `ids`, `target_customer`, bei Personen `group_ids`,
-bei Empfängern `target_newsletter`, bei Empfängern und Tags `consent_confirmed`. Aufruf ohne Code liefert die
-Vorschau und `confirmation_code`, Aufruf mit Code weist zu; Code verfällt, wenn sich die Vorschau ändert. Gleiche
-Funktion im Kern, also gleiches Recht, gleiche Sperren, gleiches Protokoll. Endpunkte der Oberfläche:
-`POST /verwaltung/api/assign/preview` und `POST /verwaltung/api/assign`.
+One tool `customer_assign`: `object_type` (`person`, `group`, `recipient`, `newsletter`, `tag`, `form`,
+`campaign`, `mail_server`, `domain`, `website_connection`), `ids`, `target_customer`, for persons `group_ids`,
+for recipients `target_newsletter`, for recipients and tags `consent_confirmed`. A call without a code returns the
+preview and `confirmation_code`, a call with the code assigns; the code expires when the preview changes. The same
+function in the core, so the same right, the same blocks, the same audit log. Endpoints of the UI:
+`POST /verwaltung/api/assign/preview` and `POST /verwaltung/api/assign`.
 
-## Bauschnitt
+## Build slices
 
-Ein Modul `src/assign.rs` (Vorschau + Ausführen je Objektart), ein Dialog `AssignDialog.svelte`. Jeder Schritt:
-Test erst rot, E2E mit MariaDB und Mailpit, Browser-Test hell und dunkel, 390 px und Rechner.
+One module `src/assign.rs` (preview + execute per object type), one dialog `AssignDialog.svelte`. Every step:
+test red first, E2E with MariaDB and Mailpit, browser test light and dark, 390 px and desktop.
 
-1. **Gerüst + Person:** Modul, Endpunkte, Dialog, `customer_assign`, Protokoll, 403-Test. Vorhandenen Stand in
-   `k-8466046a-kunden` (Seite je Person) übernehmen, nicht neu bauen.
-2. **Empfänger:** Zusammenführen, Sperren, Vorschau-Code; Migration: `deliveries.contact_id` darf leer sein, `mandanten.link_group`,
+1. **Scaffold + person:** module, endpoints, dialog, `customer_assign`, audit log, 403 test. Take over the existing state in
+   `k-8466046a-kunden` (page per person), do not rebuild it.
+2. **Recipients:** merging, blocks, preview code; migration: `deliveries.contact_id` may be empty, `mandanten.link_group`,
    `former_link_tokens`.
-3. **Formulare, Tags:** Nachweise, gleichnamige Tags; Migration: alter Website-Schlüssel noch 30 Tage.
-4. **Entwürfe, Versände:** Fotos, Berichtszahlen; Migration: Tag-Namen am Versand festhalten.
-5. **Mailserver, Domain, Website-Anbindung, Gruppen:** Adresse nutzt `mandanten.link_group`.
-6. **Newsletter (Liste):** setzt 2–5 zusammen.
+3. **Forms, tags:** proofs, tags of the same name; migration: old website key for another 30 days.
+4. **Drafts, sends:** photos, report figures; migration: record tag names on the send.
+5. **Mail server, domain, website connection, groups:** the address uses `mandanten.link_group`.
+6. **Newsletter (list):** combines 2–5.
 
-Nicht in diesem Bau: Kunden löschen (2599BBF6), Personen anlegen und ihre Anmeldung (A47DE3A2). Die Seite der Person
-samt Hinzufügen, Entfernen und Sperren gehört in Schritt 1.
+Not in this build: deleting customers (2599BBF6), creating persons and their login (A47DE3A2). The page of the person
+including adding, removing and locking belongs in step 1.

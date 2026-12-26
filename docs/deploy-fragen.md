@@ -1,37 +1,37 @@
-# Fragen bei der Einrichtung – mit Begründung
+# Questions during setup – with reasons
 
-Stand 7.12.2026 (Karte 1EC18CA9). Grundsatz: Gefragt wird nur, was der Server nicht selbst wissen kann. Alles andere
-hat einen Standard oder wird nach der ersten Anmeldung im Browser eingestellt. Bilder aller Masken: `docs/bilder/deploy/`
-(`scripts/bilder-setup.sh` für Compose, `scripts/bilder-swarm.sh` für den echten Swarm; hell und dunkel).
+As of 7 Dec 2026 (card 1EC18CA9). Principle: only what the server cannot know itself is asked. Everything else
+has a default or is set in the browser after the first sign-in. Images of all screens: `docs/bilder/deploy/`
+(`scripts/bilder-setup.sh` for Compose, `scripts/bilder-swarm.sh` for the real Swarm; light and dark).
 
-## So wird gezählt
+## How counting works
 
-Die Anzeige „2 von 3“ zählt **Themen**, nicht Eingabefelder: Compose hat zwei Themen mit zwei Eingaben, der Swarm drei
-Themen mit acht Eingaben (die Datenbank hat sechs, der Titel des Dialogs nennt den Teil). Das Passwort
-wird einmal verdeckt abgefragt: es ist ein vorhandenes Passwort, kein neu ausgedachtes.
+The display “2 von 3” counts **topics**, not input fields: Compose has two topics with two inputs, the Swarm three
+topics with eight inputs (the database has six, the title of the dialog names the part). The password
+is asked once, hidden: it is an existing password, not a newly invented one.
 
-## Compose (`deploy/compose/setup.sh`) – zwei Themen
+## Compose (`deploy/compose/setup.sh`) – two topics
 
-| # | Frage | Warum sie sein muss | Standard / später |
+| # | Question | Why it is necessary | Default / later |
 |---|---|---|---|
-| 1 | Unter welcher Adresse ist der Newsletter erreichbar? | Aus ihr entstehen alle Links in den Mails und der Ursprung der Passkeys; der Server kennt sie nicht. | keiner; später `settings.sh` |
-| 2 | E-Mail-Adresse der ersten Person mit Zugang | Ohne Zugang kann niemand die Verwaltung öffnen; die Person bekommt einen Link und wählt dort Passwort oder Passkey (die erste Person: Passkey). | leer = später mit `admin.sh` |
+| 1 | At which address is the newsletter reachable? | All links in the mails and the origin of the passkeys are derived from it; the server does not know it. | none; later `settings.sh` |
+| 2 | E-mail address of the first person with access | Without access nobody can open the administration; the person gets a link and chooses password or passkey there (the first person: passkey). | empty = later with `admin.sh` |
 
-## Swarm (`deploy/swarm/setup.sh`) – drei Themen
+## Swarm (`deploy/swarm/setup.sh`) – three topics
 
-Wie oben, dazu: **Datenbank**, dieselben Fragen wie bei Todolino: Host, Port (Standard 3306), Name und Benutzer
-(Standard `newsletter`), Name des Swarm-Secrets (Standard `<STACK>_db_password`) und das Passwort. Vor dem Anlegen
-prüft das Skript die Anmeldung (`select 1` in einem Wegwerf-Container). Die MariaDB liegt außerhalb des Stacks,
-deshalb kann sie nicht erzeugt werden.
+As above, plus: **database**, the same questions as with Todolino: host, port (default 3306), name and user
+(default `newsletter`), name of the Swarm secret (default `<STACK>_db_password`) and the password. Before creating
+anything the script checks the sign-in (`select 1` in a throwaway container). The MariaDB lies outside the stack,
+so it cannot be generated.
 
-## Bewusst nicht gefragt
+## Deliberately not asked
 
-| Angabe | Wo sie stattdessen steht |
+| Item | Where it is instead |
 |---|---|
-| Postausgang, Absendername und -adresse, Versandgrenzen | Verwaltung → Mailserver, mit „Test-Mail an mich“ |
-| Datenbank-Passwörter (Compose), Schlüssel, Secrets | werden erzeugt (`.env` Modus 0600, nie in der Ausgabe) |
-| Port, Sicherung | Standardwerte; Optionen und `settings.sh` |
-| Bericht an, Test-Adressen, Proxys, Website-Schlüssel | Optionen beim Einrichten; später in der Verwaltung |
-| Abbild-Stand | der Build hinter `latest` (oder `--tag`) |
+| Outgoing mail server, sender name and address, send limits | administration → Mailserver, with “Test-Mail an mich” |
+| Database passwords (Compose), keys, secrets | are generated (`.env` mode 0600, never in the output) |
+| Port, backup | default values; options and `settings.sh` |
+| Report to, test addresses, proxies, website key | options during setup; later in the administration |
+| Image state | the build behind `latest` (or `--tag`) |
 
-Ohne Terminal gelten weiter alle Optionen (`--yes --domain … --db-host …`); getestet in `scripts/test-deploy-skripte.sh`.
+Without a terminal all options still apply (`--yes --domain … --db-host …`); tested in `scripts/test-deploy-skripte.sh`.

@@ -130,6 +130,6 @@
   </Shell>
 {/if}
 
-<!-- Erst bei Bedarf eingehängt: So liegt die Rückfrage über einem schon offenen Dialog. -->
+<!-- Mounted only when needed: that way the question lies above an already open dialog. -->
 {#if nachfrage.text !== null}<Bestaetigung />{/if}
 {#if mailfrage.angaben !== null}<MailBestaetigung />{/if}

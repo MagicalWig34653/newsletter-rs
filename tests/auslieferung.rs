@@ -1,5 +1,5 @@
-//! Das ausgelieferte Programm (`cargo build --release` im Dockerfile, ohne Features) enthält weder
-//! Testhilfen noch Wege, die nur Tests nutzen. Braucht weder Datenbank noch Netz.
+//! The shipped program (`cargo build --release` in the Dockerfile, without features) contains neither
+//! test helpers nor paths that only tests use. Needs neither database nor network.
 
 const TOR: &str = r#"#[cfg(any(test, feature = "testhilfen"))]"#;
 
@@ -25,11 +25,11 @@ fn testhilfen_haengen_am_feature() {
             .split_once(kopf)
             .unwrap_or_else(|| panic!("{kopf} fehlt"))
             .0;
-        // Die Attribute und Kommentare direkt vor dem Kopf: bis zur letzten Leerzeile.
+        // The attributes and comments right before the head: up to the last empty line.
         let block = vor.rsplit("\n\n").next().unwrap();
         assert!(block.contains(TOR), "{kopf} steht ohne {TOR}");
     }
-    // Nur ein Test rief sie auf; er nimmt jetzt `gruppe_setzen`.
+    // Only a test called it; it now uses `gruppe_setzen`.
     assert!(
         !include_str!("../src/benutzer.rs").contains("fn gruppe_rechte_setzen"),
         "gruppe_rechte_setzen ist gelöscht"

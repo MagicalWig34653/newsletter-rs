@@ -46,7 +46,7 @@ URL="${URL%/}"
 URL_BEV="${URL_BEV%/}"
 
 VERSION=""
-pruefen() { # URL -> Exit 0, wenn /health und /ready antworten
+pruefen() { # URL -> exit 0 if /health and /ready answer
   local u="$1" pfad antwort v r=0
   for pfad in health ready; do
     if antwort="$(curl -fsS --max-time 5 "$u/$pfad" 2>/dev/null)"; then
@@ -60,7 +60,7 @@ pruefen() { # URL -> Exit 0, wenn /health und /ready antworten
   done
   return "$r"
 }
-wo_laeuft() { # Dienst: auf welchen Nodes die Instanzen laufen (nur auf einem Manager lesbar)
+wo_laeuft() { # service: on which nodes the instances run (readable only on a manager)
   [ "$MODE" = swarm ] && command -v docker >/dev/null 2>&1 || return 0
   [ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null)" = true ] || return 0
   local n

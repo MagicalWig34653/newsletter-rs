@@ -1,6 +1,6 @@
-//! Mehrfach-Newsletter Stufe C (Konzept `docs/konzept/mehrfach-newsletter.md`, 2.1, 2.2, 4.3): Auswahlseite,
-//! `/subscribe/<kennung>`, Bestätigung und Abmeldung je Abo, Website-Weg mit `newsletter`, Versand je Newsletter.
-//! HTTP gegen eine echte MariaDB (`TEST_DATABASE_URL`), Mails im Speicher.
+//! Multiple newsletters stage C (concept `docs/konzept/mehrfach-newsletter.md`, 2.1, 2.2, 4.3): selection page,
+//! `/subscribe/<kennung>`, confirmation and unsubscribe per subscription, website way with `newsletter`, sending per
+//! newsletter. HTTP against a real MariaDB (`TEST_DATABASE_URL`), mails in memory.
 
 #[path = "gemeinsam/aufbau.rs"]
 mod aufbau;
@@ -71,8 +71,8 @@ async fn publish_signup_page(st: &Store, newsletter_key: &str, title: &str) {
         .unwrap();
 }
 
-/// Drei Newsletter beim ersten Kunden: „praxis“ (Standard), „rezepte“ und das nicht öffentliche „intern“.
-/// Angelegt wird direkt in der Datenbank; die Verwaltung dafür kommt mit Stufe D.
+/// Three newsletters of the first customer: „praxis“ (default), „rezepte“ and the non-public „intern“.
+/// Created directly in the database; the administration for it comes with stage D.
 async fn env() -> Env {
     let st = datenbank("newsletter@example.test").await;
     sql(
@@ -170,7 +170,7 @@ impl Env {
         .await
     }
 
-    /// Verschickte Mails, sobald sich ihre Zahl nicht mehr ändert; danach ist der Speicher leer.
+    /// Sent mails, once their number no longer changes; afterwards the store is empty.
     async fn mails(&self) -> Vec<Mail> {
         let mut n = usize::MAX;
         for _ in 0..100 {
@@ -192,7 +192,7 @@ impl Env {
         *self.now.lock().unwrap() += d;
     }
 
-    /// Status des Abos (oder `None`, wenn es keines gibt).
+    /// State of the subscription (or `None` if there is none).
     async fn abo(&self, email: &str, kennung: &str) -> Option<String> {
         sqlx::query_scalar(
             "SELECT a.status FROM abos a JOIN contacts c ON c.id = a.contact_id \
@@ -205,7 +205,7 @@ impl Env {
         .unwrap()
     }
 
-    /// Meldet an, bestätigt jede Mail und liefert je Newsletter-Name das Abmelde-Token aus der Willkommens-Mail.
+    /// Signs up, confirms every mail and returns per newsletter name the unsubscribe token from the welcome mail.
     async fn angemeldet(&self, email: &str, newsletter: &[&str]) -> Vec<(String, String)> {
         let (s, b) = self.anmelden(email, newsletter).await;
         assert_eq!(s, 200, "{b}");
@@ -226,7 +226,7 @@ impl Env {
     }
 }
 
-/// Token aus dem ersten Link `…/<seite>?token=…` einer Mail.
+/// Token from the first link `…/<page>?token=…` of a mail.
 fn token(body: &str, seite: &str) -> String {
     let marke = format!("/{seite}?token=");
     let i = body
@@ -276,7 +276,7 @@ async fn auswahlseite_und_einzelseite_zeigen_nur_oeffentliche_newsletter() {
     assert_eq!(s, 200, "{b}");
     assert!(b.contains("<div id=\"app\">"), "{b}");
 
-    // Weitere Kunden unter /c/<kennung>/.
+    // Further customers under /c/<kennung>/.
     let k = newsletter::customer::create(&e.st, "Zweiter Kunde", None, e.now())
         .await
         .unwrap();
@@ -329,7 +329,7 @@ async fn jeder_gewaehlte_newsletter_hat_eine_eigene_bestaetigung() {
         token(&rezepte.body, "confirm")
     );
 
-    // Ein Klick bestätigt nur diesen Newsletter.
+    // One click confirms only this newsletter.
     let t = token(&rezepte.body, "confirm");
     let v = e.get_json(&format!("/api/confirm?token={t}")).await;
     assert_eq!(v["newsletter"], REZEPTE);
@@ -349,7 +349,7 @@ async fn jeder_gewaehlte_newsletter_hat_eine_eigene_bestaetigung() {
     assert_eq!(w.len(), 1);
     assert!(w[0].subject.contains(REZEPTE), "{}", w[0].subject);
 
-    // Erneut beide wählen: nur für den offenen geht eine Mail raus, die Antwort bleibt gleich.
+    // Choose both again: a mail goes out only for the open one, the answer stays the same.
     e.vor(Duration::minutes(16));
     let (s, zweite) = e
         .anmelden("anna@example.test", &["praxis", "rezepte"])
@@ -364,7 +364,7 @@ async fn jeder_gewaehlte_newsletter_hat_eine_eigene_bestaetigung() {
 async fn bekannte_adresse_bekommt_je_newsletter_sofort_eine_mail() {
     let e = env().await;
     e.angemeldet("bert@example.test", &["praxis"]).await;
-    // Ohne Wartezeit: die Sperre gegen Mail-Fluten gilt je Newsletter.
+    // Without waiting: the lock against mail floods applies per newsletter.
     let (s, b) = e.anmelden("bert@example.test", &["rezepte"]).await;
     assert_eq!(s, 200, "{b}");
     let mails = e.mails().await;
@@ -395,7 +395,7 @@ async fn ohne_oeffentliche_auswahl_keine_anmeldung() {
     }
     assert!(e.mails().await.is_empty());
     assert!(e.st.contact_by_email("carla@example.test").await.is_err());
-    // Ohne das Feld (ältere Aufrufer): der Standard-Newsletter.
+    // Without the field (older callers): the default newsletter.
     let (s, v) = e
         .post(
             "/api/subscribe",
@@ -443,7 +443,7 @@ async fn abmelden_je_abo_dann_auf_wunsch_von_allen() {
         "subscribed"
     );
 
-    // Abgemeldet bleibt abgemeldet, auch über `newsletter migrate` (Karte 339BEF4F).
+    // Unsubscribed stays unsubscribed, also through `newsletter migrate` (card 339BEF4F).
     e.st.migrate().await.expect("Migration");
     assert_eq!(
         e.abo("dora@example.test", "rezepte").await.as_deref(),
@@ -515,7 +515,7 @@ async fn versand_geht_an_die_abos_seines_newsletters_mit_deren_abmeldelink() {
             .await
             .unwrap();
     assert_eq!(e.st.approve_campaign(id, e.now()).await.unwrap(), 2);
-    // Nach der Freigabe abgemeldet: keine Mail mehr.
+    // Unsubscribed after the release: no more mail.
     e.post("/api/unsubscribe", json!({"token": von(&spaeter, REZEPTE)}))
         .await;
     versand::run_once(&e.st, e.mail.as_ref(), &settings(PUBLIC), e.now())
@@ -596,7 +596,7 @@ async fn website_weg_mit_und_ohne_newsletter() {
     assert_eq!(mails.len(), 1);
     assert!(mails[0].subject.contains(REZEPTE));
 
-    // Ohne Feld: der Standard-Newsletter (bisherige Aufrufer bleiben unverändert).
+    // Without the field: the default newsletter (existing callers stay unchanged).
     let (s, b) = website("kurt@example.test", None).await;
     assert_eq!(s, 200, "{b}");
     assert_eq!(
@@ -641,8 +641,8 @@ async fn ein_newsletter_bleibt_wie_bisher_auch_nach_geaenderten_kundentexten() {
     assert!(!mails[0].body.contains(PRAXIS), "{}", mails[0].body);
 }
 
-/// Vorgemerkt (Status `ohne`, Karte 1214D1B3) mit dem Abo, das der Spiegel bei nur einem Newsletter anlegt: ohne
-/// Abmelde-Link.
+/// Pre-registered (state `ohne`, card 1214D1B3) with the subscription the mirror creates with only one newsletter:
+/// without an unsubscribe link.
 async fn vorgemerkt(e: &Env, email: &str) {
     sql(
         &e.st,

@@ -75,17 +75,17 @@
     (document.querySelector('meta[name="newsletter-customer"]')?.getAttribute('content') ?? '');
   const basis = ausPfad ? `/c/${ausPfad}` : '';
   const pfad = window.location.pathname.slice(basis.length).replace(/\/+$/, '') || '/';
-  // /subscribe/<kennung>: die Seite eines Newsletters, er ist vorausgewählt.
+  // /subscribe/<key>: the page of one newsletter, which is preselected.
   const seite = pfad.match(/^\/subscribe\/([a-z0-9-]+)$/)?.[1] ?? '';
 
   type Newsletter = { kennung: string; name: string; beschreibung: string };
-  // Öffentliche Newsletter; mit mehr als einem wird aus dem Formular eine Auswahl.
+  // Public newsletters; with more than one, the form becomes a selection.
   let liste = $state<Newsletter[]>([]);
   let gewaehlt = $state<string[]>(seite ? [seite] : []);
   let weitereZeigen = $state(!seite);
-  // Name des Newsletters, um den es bei Bestätigung und Abmeldung geht (leer, wenn es nur einen gibt).
+  // Name of the newsletter that confirmation and unsubscribing are about (empty if there is only one).
   let newsletter = $state('');
-  // Nach der Abmeldung: was die Person noch erhält, und ob sie gerade alles abgemeldet hat.
+  // After unsubscribing: what the person still receives, and whether they just unsubscribed from everything.
   let weitere = $state<string[]>([]);
   let alleAbgemeldet = $state(false);
 
@@ -102,7 +102,7 @@
 
   let ansicht = $state<Ansicht>('laden');
   let absender = $state('');
-  // Links zu Datenschutz und Impressum, nur die beim Kunden eingetragenen.
+  // Links to privacy policy and imprint, only those entered for the customer.
   // Switched off for this newsletter: no page offers the way there.
   let signupOff = $state(false);
   let rechtliches = $state<{ name: string; adresse: string }[]>([]);
@@ -112,7 +112,7 @@
   let contact = $state<Contact>({});
   const dial = (phone: string) => `tel:${(phone.trim().startsWith('+') ? phone.replace('(0)', '') : phone).replace(/[^\d+]/g, '')}`;
   let art = $state<'bestaetigen' | 'abmelden'>('bestaetigen');
-  // Links aus der Mail zur Vormerkung (`/preregistration/…`): welcher Schritt und für welchen Tag.
+  // Links from the pre-registration mail (`/preregistration/…`): which step and for which tag.
   const vormerkung = pfad === '/preregistration/confirm' ? 'bestaetigen' : pfad === '/preregistration/unsubscribe' ? 'abmelden' : null;
   const vormerkungApi = `/api/preregistration/${vormerkung === 'bestaetigen' ? 'confirm' : 'unsubscribe'}`;
   let tag = $state('');
@@ -139,7 +139,7 @@
   let errorField = $state('');
   let sendet = $state(false);
   let ueberschrift = $state<HTMLElement | null>(null);
-  // Woher die Drosselung kam: Anmeldung oder Anfrage eines neuen Abmelde-Links.
+  // Where the throttling came from: signup or the request for a new unsubscribe link.
   let zuvieleBei = $state<'anmelden' | 'abmeldelink'>('anmelden');
   let retryHour = $state(false);
   // Confirmation pages (card 336C5489): heading and HTML come from the server, as set under "Mails an Leser".
@@ -163,7 +163,7 @@
   async function zeige(a: Ansicht) {
     const wechsel = ansicht !== 'laden' && a !== ansicht;
     ansicht = a;
-    // Nach einem Wechsel die neue Überschrift ansteuern (für Bildschirmleser und Tastatur).
+    // After a change, move to the new heading (for screen readers and keyboard).
     if (wechsel) {
       await tick();
       ueberschrift?.focus();
@@ -355,7 +355,7 @@
     const r = await api('POST', '/api/subscribe', {
       protection: antwort,
       email: email.trim(),
-      // In der Auswahl sind die Haken selbst die Einwilligung.
+      // In the selection the ticks themselves are the consent.
       einwilligung: mehrere ? gewaehlt.length > 0 : einwilligung,
       website,
       quelle: params.get('quelle') ?? '',
@@ -420,7 +420,7 @@
     weitere = Array.isArray(r.daten.weitere) ? (r.daten.weitere as string[]) : [];
     alleAbgemeldet = alle;
     await zeige('abgemeldet');
-    // Der Knopf „Auch von allen anderen …“ verschwindet; der Fokus geht auf die Überschrift.
+    // The button „Auch von allen anderen …“ disappears; the focus moves to the heading.
     if (alle) ueberschrift?.focus();
   }
 
@@ -441,14 +441,14 @@
   const haken =
     'mt-0.5 size-6 rounded-[5px] border-[1.5px] border-input bg-card dark:bg-card data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground dark:data-[state=checked]:bg-primary aria-invalid:border-destructive [&_[data-slot=checkbox-indicator]>svg]:size-5';
   const link = 'text-primary underline decoration-1 underline-offset-[0.18em] hover:text-primary-hover';
-  // Zerlegt Text so, dass Wörter wie „E-Mail“ als Ganzes (ohne Trennung am Bindestrich) ausgegeben werden.
+  // Splits text so that words like „E-Mail“ are output as a whole (without a break at the hyphen).
   function ohneTrennung(text: string): { text: string; fest: boolean }[] {
     return text.split(/(E-Mail(?:-[\p{L}]+)?)/u).map((t, i) => ({ text: t, fest: i % 2 === 1 }));
   }
   const newsletterVon = $derived(absender && absender.toLowerCase() !== 'newsletter' ? `den Newsletter von ${absender}` : 'unseren Newsletter');
 </script>
 
-<!-- Gibt Text aus, in dem „E-Mail“ (auch „E-Mail-Adresse“) nie am Bindestrich umbricht. -->
+<!-- Outputs text in which „E-Mail“ (also „E-Mail-Adresse“) never wraps at the hyphen. -->
 {#snippet ungetrennt(text: string)}
   {#each ohneTrennung(text) as teil, i (i)}{#if teil.fest}<span class="whitespace-nowrap">{teil.text}</span
       >{:else}{teil.text}{/if}{/each}
@@ -604,7 +604,7 @@
             <span role="status" data-testid="check-done">{checkDone}</span>
           </div>
         {/if}
-        <!-- So breit wie das E-Mail-Feld, auch am Rechner. -->
+        <!-- As wide as the email field, on desktop too. -->
         <Button type="submit" class={`${knopf} sm:w-full`} disabled={sendet}>{@render ungetrennt(signup.button)}</Button>
         {@render errorLine()}
       </form>
@@ -638,7 +638,7 @@
       <p class={absatz}>
         Möchten Sie {newsletter ? `den Newsletter „${newsletter}“` : newsletterVon} nicht mehr erhalten? Dann klicken Sie bitte auf den Knopf.
       </p>
-      <!-- Ohne JavaScript schickt der Knopf das Formular direkt an den Abmelde-Link (wird im Programm verarbeitet). -->
+      <!-- Without JavaScript the button sends the form straight to the unsubscribe link (handled by the program). -->
       <form method="post" action={`${basis}/unsubscribe?token=${encodeURIComponent(token)}`} class="mt-7" onsubmit={abmelden}>
         <Button type="submit" class={knopf} disabled={sendet}>Abmelden</Button>
       </form>
@@ -731,7 +731,7 @@
         {#if rechtliches.length}
           <nav aria-label="Rechtliches" class="flex flex-wrap gap-x-6 gap-y-1">
             {#each rechtliches as l (l.name)}
-              <!-- Neuer Tab: die eingetragene Adresse im Formular bleibt stehen. -->
+              <!-- New tab: the address entered in the form stays. -->
               <a class={`${link} inline-block py-1`} href={l.adresse} target="_blank" rel="noopener">{l.name}</a>
             {/each}
           </nav>

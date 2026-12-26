@@ -1,4 +1,4 @@
-//! Newsletter-System: Anmeldung mit Bestätigungs-Mail (Double-Opt-in) und Abmeldung.
+//! Newsletter system: signup with confirmation mail (double opt-in) and unsubscribe.
 
 pub mod abos;
 pub mod access_conversion;

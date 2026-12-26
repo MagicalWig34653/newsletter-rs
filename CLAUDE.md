@@ -1,40 +1,40 @@
-# Leitplanken für dieses Repo
+# Guardrails for this repo
 
-- **Öffentliches Repo.** Keine Kunden- oder Abonnentendaten, keine Geheimnisse, keine Kundennamen in Code,
-  Tests, Bildern, Doku oder Commit-Nachrichten. Alles Kundenspezifische ist Konfiguration. Beispielwerte:
-  Absender „Beispielpraxis“, Akzentfarbe `#0054a3`, Adressen nur unter `example.test`.
-- **Nur Mocks und Mailpit.** Entwicklung und Tests ausschließlich mit Mocks bzw. dem Testmailserver Mailpit.
-  Nie an echte Adressen senden.
-- **Kein Deploy, keine Eingriffe an Live-Systemen.**
-- **Test zuerst rot.** Erst den Test schreiben und scheitern sehen, dann umsetzen, dann grün.
-- **Jede Funktion mit echtem E2E-Test** (`tests/e2e.rs` mit Feature `e2e`: Programm als Prozess gegen
-  MariaDB und Mailpit; Browser-Tests in `e2e/browser.mjs`).
-- **Images immer linux/amd64 + linux/arm64** (ein Multi-Arch-Manifest). Nur die CI (`image.yml`) pusht nach
-  `ghcr.io/magicalwig34653/newsletter-rs`: bei Push auf `main` (`sha-<kurz>`, `latest`) und Release-Tags `v*.*.*`
-  (Semver, `sha-<kurz>`), nach grünen Smokes. Kein Push vom Mac; Server-Deploys bleiben bei Lino.
-- **Repo klein halten.** Keine PDFs und Bilder über 200 KB committen: an die Karte hängen oder vorher verkleinern
-  (WebP). Konzept-PDFs gehören an die Karte. Die Git-Historie wird nicht umgeschrieben.
-- Branches nach dem Merge löschen (GitHub löscht PR-Branches selbst).
-- Commits gezielt mit `git add <pfade>`, nie `git add -A`.
-- Nur eigene Container (Präfix `newsletter-rs-`) starten und entfernen; keine fremden Prozesse beenden.
+- **Public repo.** No customer or subscriber data, no secrets, no customer names in code,
+  tests, images, docs or commit messages. Everything customer-specific is configuration. Example values:
+  sender “Beispielpraxis”, accent colour `#0054a3`, addresses only under `example.test`.
+- **Only mocks and Mailpit.** Development and tests exclusively with mocks or the test mail server Mailpit.
+  Never send to real addresses.
+- **No deploy, no interventions on live systems.**
+- **Test red first.** First write the test and see it fail, then implement, then green.
+- **Every function with a real E2E test** (`tests/e2e.rs` with feature `e2e`: program as a process against
+  MariaDB and Mailpit; browser tests in `e2e/browser.mjs`).
+- **Images always linux/amd64 + linux/arm64** (one multi-arch manifest). Only CI (`image.yml`) pushes to
+  `ghcr.io/magicalwig34653/newsletter-rs`: on push to `main` (`sha-<kurz>`, `latest`) and release tags `v*.*.*`
+  (semver, `sha-<kurz>`), after green smokes. No push from the Mac; server deploys stay with Lino.
+- **Keep the repo small.** Do not commit PDFs or images over 200 KB: attach them to the card or shrink them first
+  (WebP). Concept PDFs belong on the card. The git history is not rewritten.
+- Delete branches after the merge (GitHub deletes PR branches itself).
+- Commit selectively with `git add <paths>`, never `git add -A`.
+- Only start and remove your own containers (prefix `newsletter-rs-`); do not kill other processes.
 
-## Befehle
+## Commands
 
-- `make test` – Oberfläche prüfen/bauen, `cargo fmt --check`, `clippy -D warnings`, alle Rust-Tests gegen eigene MariaDB
-- `make e2e` – E2E-Tests (Rust und Browser) mit eigenen Containern `newsletter-rs-e2e-*`
-- `make icons` – Newsletter-Icon: Bilddateien aus `frontend/icon/*.svg` nach `frontend/public/icon/` (eingecheckt;
-  nach jeder Änderung an den SVG neu erzeugen). Nur für Verwaltung und Assistenten-Anmeldeseiten, nie für Kundenseiten
-- `make bilder` – Screenshots aller Seitenzustände nach `docs/bilder/stufe1/`
-- `make bilder-assistent` – Mails des Assistenten-Ablaufs als Bilder (`docs/bilder/assistent/`) und Mitschnitt
+- `make test` – check/build the interface, `cargo fmt --check`, `clippy -D warnings`, all Rust tests against an own MariaDB
+- `make e2e` – E2E tests (Rust and browser) with own containers `newsletter-rs-e2e-*`
+- `make icons` – newsletter icon: image files from `frontend/icon/*.svg` to `frontend/public/icon/` (checked in;
+  regenerate after every change to the SVGs). Only for administration and assistant sign-in pages, never for customer pages
+- `make bilder` – screenshots of all page states to `docs/bilder/stufe1/`
+- `make bilder-assistent` – mails of the assistant flow as images (`docs/bilder/assistent/`) and transcript
   (`docs/abnahme/assistent-ablauf.md`)
-- `make bilder-verwaltung` – Bilder der Verwalter-Oberfläche samt Zuständen (`docs/bilder/verwaltung/`);
-  eigene Container-Namen mit `CONTAINER_PRAEFIX=newsletter-rs-…` (gilt auch für `make e2e`)
+- `make bilder-verwaltung` – images of the administrator interface including states (`docs/bilder/verwaltung/`);
+  own container names with `CONTAINER_PRAEFIX=newsletter-rs-…` (also applies to `make e2e`)
 - `make layout-images` – every administration page at 1440×900 and 1280×800, light and dark (`docs/bilder/layout/`),
   also the browser test that no overview page needs vertical scrolling
 - `make release-images` – every administration page on laptop, tablet and phone, light and dark, with dialogs, empty and loading lists (`target/release-images/`)
-- `make bilder-anmeldung` – Bilder der Anmeldung mit Passwort (`docs/bilder/anmeldung/`), nebenbei Browser-Test
-- `make spam-check-images` – Spam-Einschätzung am Entwurf, alle Zustände (`docs/bilder/spam-check/`), nebenbei Browser-Test
-- `make bilder-tags` – Bilder zu Tags und Vormerkung samt Zuständen (`docs/bilder/tags/`), nebenbei Browser-Test
+- `make bilder-anmeldung` – images of sign-in with password (`docs/bilder/anmeldung/`), also a browser test
+- `make spam-check-images` – spam assessment on the draft, all states (`docs/bilder/spam-check/`), also a browser test
+- `make bilder-tags` – images of tags and preregistration including states (`docs/bilder/tags/`), also a browser test
 - `make assign-images` – assign to another customer and page per person, all states (`docs/bilder/assign/`), also a
   browser test
 - `make editability-images` – edit later (rights group, newsletter name, paused and sent campaigns), all states
@@ -59,37 +59,37 @@
   (`target/signup-address-images/`), also a browser test
 - `make schedule-images` – scheduled send (plan, change, cancel, goes out by itself), 390 px and desktop, light and
   dark (`target/scheduled-send-images/`), also a browser test
-- `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
-- `make signup-mail-images` – Bilder der Seite „Mails an Leser“ (Mails und Seiten an Leser) samt Zuständen (`docs/bilder/signup-mails/`), nebenbei Browser-Test
+- `make rights-images` – images of the limits when granting and removing rights (`docs/bilder/rights/`)
+- `make signup-mail-images` – images of the page “Mails an Leser” (mails and pages to readers) including states (`docs/bilder/signup-mails/`), also a browser test
 - `make system-mail-images` – the four system mails and reader pages as readers get them, phone and desktop, light and
   dark, with filled, tall, long and empty logo/contact data (`target/system-mail-images/`)
-- `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
-  `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)
-  Mit `FRAMES=<Ordner>` bleiben die Einzelbilder erhalten; `scripts/bewegtbilder-vergleich.mjs` setzt zwei Aufnahmen (alter
-  und neuer Stand) zu Vorher/Nachher-Clips zusammen (braucht ffmpeg und img2webp)
-- `make customer-domain-images` – Bilder zur Adresse in E-Mails (Einstellungen, Formular-Dialog, Leserseite auf der
-  Kunden-Adresse), hell und dunkel, Handy und Rechner (`docs/bilder/kundendomain/`)
-- `make bilder-mandanten` – Bilder der Kunden-Oberfläche, hell und dunkel (`docs/bilder/mandanten/`)
-- `make bilder-node` – Masken zum bevorzugten Node (settings.sh-Auswahl, setup.sh-Übersicht, Trockenlauf) hell und dunkel
-  nach `docs/bilder/deploy/swarm-node-*.png`
+- `scripts/bewegtbilder-laden.sh` – short moving images (animated WebP) of the placeholders while loading to
+  `target/bewegtbilder-laden/` (needs img2webp; not in the repo)
+  With `FRAMES=<folder>` the single frames are kept; `scripts/bewegtbilder-vergleich.mjs` combines two recordings (old
+  and new state) into before/after clips (needs ffmpeg and img2webp)
+- `make customer-domain-images` – images of the address in e-mails (settings, form dialog, reader page on the
+  customer address), light and dark, phone and computer (`docs/bilder/kundendomain/`)
+- `make bilder-mandanten` – images of the customer interface, light and dark (`docs/bilder/mandanten/`)
+- `make bilder-node` – screens for the preferred node (settings.sh selection, setup.sh overview, dry run) light and dark
+  to `docs/bilder/deploy/swarm-node-*.png`
 - `make access-images` – access by role (without a role, granting, taking away, roles page), 390 px and desktop, light
   and dark (`target/access-images/`), also a browser test
 - `make page-loading-images` – no page stays in its loading state: message with „Erneut versuchen“ when no usable answer comes,
   390 px and desktop, light and dark (`target/page-loading-images/`), also a browser test
 - `make symbol-images` – symbol of a newsletter on its reader pages (settings card, reader page, tab and home screen) to
   `target/symbol-images/`, also a browser test
-- `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen und an
-  die Karte hängen, nicht committen
-- `make update-probe` – Update und Rückweg vom ältesten unterstützten Stand v0.12.0 (veröffentlichtes altes Abbild,
-  Compose und Wegwerf-Swarm, eigene Container `newsletter-rs-update*`); ältere Installationen zuerst auf v0.16.0
-- `make image` – Multi-Arch-Build ohne Push
-- `newsletter campaign …` – internes Unterkommando für Newsletter (anlegen, testen, freigeben, Bericht); nur gegen
-  Mailpit und Testdaten verwenden
-- Öffentlicher MCP-Endpunkt `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`, `src/oauth.rs`, Vorbild thermoctl);
-  öffentliche MCPs immer per HTTPS mit OAuth, nie per SSH (Lino 4.12.)
-- `newsletter mcp` – dieselben Werkzeuge über stdio, nur für lokale Tests: Entwurf, Test-Mail nur an
-  `NEWSLETTER_MCP_TEST_ADDRESSES`, Freigabe nur mit dem Code aus der letzten Test-Mail, Anhalten/Fortsetzen,
-  Bericht, Liste, Import mit Probelauf
+- `make konzept-pdf` – `docs/konzept/verwaltung.md` as PDF (without Docker); rebuild after every concept change and
+  attach it to the card, do not commit
+- `make update-probe` – update and rollback from the oldest supported state v0.12.0 (published old image,
+  Compose and throwaway Swarm, own containers `newsletter-rs-update*`); older installations first to v0.16.0
+- `make image` – multi-arch build without push
+- `newsletter campaign …` – internal subcommand for campaigns (create, test, approve, report); use only against
+  Mailpit and test data
+- Public MCP endpoint `/mcp` with OAuth (`NEWSLETTER_MCP_HTTP=an`, `src/oauth.rs`, modelled on thermoctl);
+  public MCPs always over HTTPS with OAuth, never over SSH (Lino 4.12.)
+- `newsletter mcp` – the same tools over stdio, only for local tests: draft, test mail only to
+  `NEWSLETTER_MCP_TEST_ADDRESSES`, approval only with the code from the last test mail, pause/resume,
+  report, list, import with trial run
 - `newsletter import mailchimp --angemeldet CSV --abgemeldet CSV --bereinigt CSV [--zeitzone IANA] [--json]
-  [--ausfuehren]` – Import aus dem Mailchimp-Export; ohne `--ausfuehren` Trockenlauf. Nur mit erfundenen
-  Dateien (`tests/fixtures/mailchimp/`), echte Exporte nie ins Repo
+  [--ausfuehren]` – import from the Mailchimp export; without `--ausfuehren` a trial run. Only with invented
+  files (`tests/fixtures/mailchimp/`), never real exports in the repo

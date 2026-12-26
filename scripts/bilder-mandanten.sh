@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Screenshots der Seiten für mehrere Kunden nach docs/bilder/mandanten/ (hell/dunkel, Desktop/Handy).
-# Eigene MariaDB und eigener Mailpit (nur Testdaten unter example.test); räumt danach nur diese Container ab.
+# Screenshots of the pages for several customers to docs/bilder/mandanten/ (light/dark, desktop/phone).
+# Own MariaDB and own Mailpit (test data under example.test only); afterwards removes only these containers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)

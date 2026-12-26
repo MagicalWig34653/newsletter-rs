@@ -56,7 +56,7 @@
 #   --no-color                 ohne Farben (auch NO_COLOR=1)
 set -euo pipefail
 SETUP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Prüfung, Quotierung und Schreiben der .env teilt sich setup.sh mit settings.sh (eine Tabelle, eine Prüfung).
+# setup.sh shares checking, quoting and writing of .env with settings.sh (one table, one check).
 # shellcheck source=deploy/swarm/lib.sh
 source "$SETUP_DIR/lib.sh"
 # shellcheck source=deploy/swarm/settings.sh
@@ -73,7 +73,7 @@ ADMIN_EMAIL="" ADMIN_NAME=""
 DB_ADMIN="" DB_ADMIN_FILE="" DB_ADMIN_PW="" DB_PASSWORD_GENERATED="" FIREWALL=0 DAILY_BACKUP=0
 ANTWORTEN="" RECONFIGURE=0 SWARM_INIT=0 ANTW_PW="" ANTW_ENC=""
 
-AUFRUF=("$@") # für den Trockenlauf aus der Übersicht
+AUFRUF=("$@") # for the dry run from the overview
 while [ $# -gt 0 ]; do
   wert="${2-}"
   case "$1" in
@@ -127,8 +127,8 @@ TMPD="$(mktemp -d)"
 cleanup_setup() { cleanup; rm -rf "$TMPD"; }
 trap cleanup_setup EXIT
 
-# ---------------------------------------------------------------- Antworten: Optionen vor Datei vor SETUP_<KEY>
-antwort() { # KEY WERT QUELLE: setzt nur, was noch nicht gesetzt ist
+# ---------------------------------------------------------------- answers: options before file before SETUP_<KEY>
+antwort() { # KEY VALUE SOURCE: sets only what is not set yet
   case "$1" in
     DB_HOST|DB_PORT|DB_NAME|DB_USER) [ -n "${!1}" ] || printf -v "$1" '%s' "$2" ;;
     DB_PASSWORD_SECRET) DB_SECRET="${DB_SECRET:-$2}" ;;
@@ -143,8 +143,8 @@ antwort() { # KEY WERT QUELLE: setzt nur, was noch nicht gesetzt ist
       else warn "$3: $1 ist keine bekannte Angabe, übergangen"; fi ;;
   esac
 }
-# shellcheck disable=SC2094  # der Dateiname geht nur in Meldungen
-antworten_lesen() { # DATEI: KEY=WERT, nur gelesen, nie ausgeführt
+# shellcheck disable=SC2094  # the file name only goes into messages
+antworten_lesen() { # FILE: KEY=VALUE, only read, never executed
   local zeile wert n=0
   [ -r "$1" ] || fail "Antwortdatei $1 nicht lesbar"
   while IFS= read -r zeile || [ -n "$zeile" ]; do
@@ -161,7 +161,7 @@ for v in $(compgen -e | grep '^SETUP_[A-Z]' || true); do
   [ "$v" = SETUP_DIR ] || [ -z "${!v}" ] || antwort "${v#SETUP_}" "${!v}" "Umgebung $v"
 done
 
-# --reconfigure: die vorhandene .env ist der Ausgangspunkt und liefert die Vorgaben.
+# --reconfigure: the existing .env is the starting point and provides the defaults.
 declare -A ALT=()
 if [ "$RECONFIGURE" = 1 ]; then
   [ -f "$ZIEL" ] || fail "--reconfigure: $ZIEL fehlt (Erstinstallation ohne --reconfigure)"
@@ -177,7 +177,7 @@ if [ "$RECONFIGURE" = 1 ]; then
   KEEP=1
 fi
 
-# ---------------------------------------------------------------- Vorprüfungen (lesend, auch im Trockenlauf)
+# ---------------------------------------------------------------- pre-checks (read only, also in a dry run)
 command -v docker >/dev/null || fail "docker fehlt"
 [ -r "$TEMPLATE" ] || fail "Vorlage $TEMPLATE fehlt (Projektordner ist der Checkout des Branches deploy)"
 [ "$RECONFIGURE" = 1 ] || [ ! -e "$ZIEL" ] ||
@@ -195,7 +195,7 @@ fi
 [ "$DRY" = 1 ] || [ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null || true)" = true ] ||
   fail "dieser Rechner ist kein Swarm-Manager (docker swarm init bzw. auf dem Manager ausführen)"
 
-# ---------------------------------------------------------------- Angaben (drei Fragen, siehe lib.sh)
+# ---------------------------------------------------------------- values (three questions, see lib.sh)
 STACK_NAME="${STACK_NAME:-newsletter}"
 validate STACK "$STACK_NAME" || fail "--stack $STACK_NAME: $V_ERR"
 WERT[STACK]="$STACK_NAME"
@@ -204,7 +204,7 @@ if [ "$YES" = 0 ]; then
 fi
 einr_adresse
 # Database setup asks for connection details and the password. The secret name is set by configuration.
-db_ok() { # VAR WERT
+db_ok() { # VAR VALUE
   V_ERR="Pflichtangabe"
   [ -n "$2" ] || return 1
   case "$1" in
@@ -215,9 +215,9 @@ db_ok() { # VAR WERT
   esac
 }
 declare -A DB_FRAGE=()
-db_angabe() { # VAR OPTION VORGABE Teil Frage
+db_angabe() { # VAR OPTION DEFAULT part question
   local v="${!1}"
-  DB_FRAGE[$1]="$5" # die Übersicht fragt beim Ändern mit demselben Wortlaut
+  DB_FRAGE[$1]="$5" # the overview asks with the same wording when changing it
   if [ -z "$v" ]; then
     if [ "$YES" = 0 ]; then
       while :; do
@@ -238,7 +238,7 @@ db_angabe DB_USER --db-user newsletter Benutzer "Datenbank-Benutzer"
 DB_SECRET="${DB_SECRET:-${STACK_NAME}_db_password}"
 validate_text "$DB_SECRET" secretname || fail "--db-password-secret: $V_ERR"
 DB_DA=0 DB_PW=""
-db_secret_stand() { # DB_DA: gibt es das Secret schon? Dann bleibt es (wie Todolino).
+db_secret_stand() { # DB_DA: does the secret exist already? Then it stays (as in Todolino).
   DB_DA=0
   docker secret inspect "$DB_SECRET" >/dev/null 2>&1 || return 0
   DB_DA=1
@@ -246,7 +246,7 @@ db_secret_stand() { # DB_DA: gibt es das Secret schon? Dann bleibt es (wie Todol
 }
 db_secret_stand
 [ -n "$DB_PW_FILE" ] || [ "$DB_DA" = 1 ] || DB_PW="$ANTW_PW"
-if [ -n "$DB_PW_FILE" ]; then # bei vorhandenem Secret nur für die Prüfung: ein Secret ist nicht lesbar
+if [ -n "$DB_PW_FILE" ]; then # with an existing secret only for the check: a secret cannot be read
   [ -r "$DB_PW_FILE" ] || fail "Passwortdatei $DB_PW_FILE nicht lesbar"
   DB_PW="$(tr -d '\r' < "$DB_PW_FILE")"
   [ -n "$DB_PW" ] || fail "--db-password-file $DB_PW_FILE ist leer"
@@ -281,23 +281,23 @@ create_database() {
 }
 einr_flags_pruefen
 if [ "$RECONFIGURE" = 0 ] || [ -n "$ADMIN_EMAIL" ]; then einr_verwalter; fi
-# Übersicht im Dialog: die Datenbankfelder
+# Overview in the dialog: the database fields
 declare -A DB_FELD=([DB-Host]=DB_HOST [DB-Port]=DB_PORT [Datenbank]=DB_NAME [DB-Benutzer]=DB_USER)
-db_anzeige() { # FELD
+db_anzeige() { # FIELD
   if [ "$1" != DB-Passwort ]; then local v="${DB_FELD[$1]}"; printf '%s' "${!v}"
   elif [ "$DB_DA" = 1 ]; then printf 'vorhandenes Secret bleibt'
   elif [ -n "$DB_PW_FILE" ]; then printf 'aus Datei'
   elif [ -n "$DB_PW" ]; then printf 'gesetzt'
   else printf 'fehlt'; fi
 }
-db_passwort_aendern() { # Abbrechen behält den bisherigen Stand
+db_passwort_aendern() { # cancelling keeps the previous state
   if [ "$DB_DA" = 1 ]; then ui_msg "DB-Passwort" "Das Secret $DB_SECRET gibt es schon; es bleibt unverändert."; return 0; fi
   while ui_password "Übersicht · DB-Passwort" "Passwort des DB-Benutzers $DB_USER"; do
     if [ -n "$UI_OUT" ]; then DB_PW="$UI_OUT" DB_PW_FILE=""; return 0; fi
     ui_msg "Pflichtangabe" "Das Passwort darf nicht leer sein."
   done
 }
-db_aendern() { # FELD
+db_aendern() { # FIELD
   [ "$1" != DB-Passwort ] || { db_passwort_aendern; return 0; }
   local var="${DB_FELD[$1]}"
   while ui_input "Übersicht · $1" "${DB_FRAGE[$var]}" "${!var}"; do
@@ -306,17 +306,17 @@ db_aendern() { # FELD
     return 0
   done
 }
-trockenlauf_optionen() { # Aufruf von eben, die Angaben der Übersicht gelten (spätere Option gewinnt)
+trockenlauf_optionen() { # the invocation from before; the values of the overview apply (the later option wins)
   TL=("$SETUP_DIR/setup.sh" ${AUFRUF[@]+"${AUFRUF[@]}"} --public-url "${WERT[NEWSLETTER_PUBLIC_URL]}" --db-host "$DB_HOST"
       --db-port "$DB_PORT" --db-name "$DB_NAME" --db-user "$DB_USER" --db-password-secret "$DB_SECRET")
   [ -z "$ADMIN_EMAIL" ] || TL+=(--admin-email "$ADMIN_EMAIL" --admin-name "$ADMIN_NAME")
   TL+=(--preferred-node "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" --replicas "${WERT[NEWSLETTER_REPLICAS]:-1}"
     --preferred-replicas "${WERT[NEWSLETTER_BEVORZUGT_REPLICAS]:-1}")
-  if [ "$DB_DA" = 0 ] && [ -z "$DB_PW_FILE" ]; then # der Trockenlauf meldet sich nirgends an: Platzhalter statt Passwort
+  if [ "$DB_DA" = 0 ] && [ -z "$DB_PW_FILE" ]; then # the dry run signs in nowhere: placeholder instead of a password
     echo platzhalter >"$TMPD/trockenlauf"; TL+=(--db-password-file "$TMPD/trockenlauf")
   fi
 }
-# Verbindungsprüfung (wie Todolino), vor dem Anlegen. Rückgabe 1 = zurück zur Übersicht (nur im Dialog).
+# Connection check (as in Todolino) before anything is created. Returns 1 = back to the overview (dialog only).
 PRUEFEN=""
 db_pruefung() {
   step "Verbindungsprüfung"
@@ -327,7 +327,7 @@ db_pruefung() {
     echo "    übersprungen ($([ "$DRY" = 1 ] && echo Trockenlauf || echo --skip-checks))."
     return 0
   fi
-  if [ -z "$PRUEFEN" ]; then # nur einmal fragen, nach einer Korrektur wird gleich wieder geprüft
+  if [ -z "$PRUEFEN" ]; then # ask only once; after a correction it checks again right away
     PRUEFEN=1
     [ "$YES" = 1 ] || ui_yesno Verbindungsprüfung "Datenbank jetzt auf Erreichbarkeit prüfen?" --defaultyes || PRUEFEN=0
   fi
@@ -395,7 +395,7 @@ while :; do
   fi
   ! db_pruefung || break
 done
-# Schlüssel für die Geheimnisse in der Datenbank: neu erzeugt oder aus einer Datei übernommen (Base64, genau 32 Byte).
+# Key of the secrets in the database: newly generated or taken from a file (Base64, exactly 32 bytes).
 ENC_KEY="" ENC_NEU=""
 if [ -z "$ENC_FILE" ] && [ -n "$ANTW_ENC" ]; then
   ENC_FILE="$TMPD/schluessel"; (umask 077; printf '%s' "$ANTW_ENC" > "$ENC_FILE")
@@ -407,7 +407,7 @@ if [ -n "$ENC_FILE" ]; then
     fail "--encryption-key-file: kein Base64-Schlüssel mit 32 Byte (erzeugen mit: openssl rand -base64 32)"
 fi
 
-# ---------------------------------------------------------------- .env aus der Vorlage bauen und prüfen
+# ---------------------------------------------------------------- build .env from the template and check it
 ENV_FILE="$TMPD/env"
 if [ "$RECONFIGURE" = 1 ]; then cp "$ZIEL" "$ENV_FILE"; else cp "$TEMPLATE" "$ENV_FILE"; fi
 chmod 600 "$ENV_FILE"
@@ -415,7 +415,7 @@ env_load
 WERT[DB_HOST]="$DB_HOST" WERT[DB_PORT]="$DB_PORT" WERT[DB_NAME]="$DB_NAME" WERT[DB_USER]="$DB_USER"
 WERT[DB_PASSWORD_SECRET]="$DB_SECRET"
 for k in "${!WERT[@]}"; do queue_set "$k" "${WERT[$k]}"; done
-# --reconfigure baut auf der vorhandenen .env auf: in der Übersicht Abgewähltes muss dort auch verschwinden.
+# --reconfigure builds on the existing .env: what was deselected in the overview has to disappear there too.
 for k in NEWSLETTER_BEVORZUGTER_NODE NEWSLETTER_REPLICAS NEWSLETTER_BEVORZUGT_REPLICAS NEWSLETTER_BEVORZUGT_PORT; do
   [ -z "${ALT[$k]-}" ] || [ -n "${WERT[$k]+x}" ] || queue_unset "$k"
 done
@@ -430,7 +430,7 @@ ALLE_SECRETS=("$DB_SECRET" "$ENC_SECRET")
 declare -A ANLEGEN=()
 for s in "${ALLE_SECRETS[@]}"; do
   if docker secret inspect "$s" >/dev/null 2>&1; then
-    [ "$s" != "$DB_SECRET" ] || continue # wie Todolino: das Datenbank-Secret bleibt, auch ohne --keep-secrets
+    [ "$s" != "$DB_SECRET" ] || continue # as in Todolino: the database secret stays, even without --keep-secrets
     [ "$KEEP" = 1 ] || fail "Secret $s gibt es schon; nichts überschrieben. Benutzen mit --keep-secrets, ersetzen: docs/BETRIEB.md (Secrets)"
   else ANLEGEN[$s]=1; fi
 done
@@ -440,7 +440,7 @@ if [ -n "${ANLEGEN[$ENC_SECRET]+x}" ] && [ -z "$ENC_KEY" ] && [ "$DRY" = 0 ]; th
   ENC_NEU=1
 fi
 
-# ---------------------------------------------------------------- Übersicht
+# ---------------------------------------------------------------- overview
 step "$([ "$RECONFIGURE" = 1 ] && echo Neu einrichten: || echo Erstinstallation) Stack $STACK_NAME in $ROOT"
 echo "    .env:        $ZIEL (Modus 0600)"
 for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_SWARM_PORT NEWSLETTER_BACKUP_COMMAND NEWSLETTER_REPLICAS; do
@@ -454,7 +454,7 @@ if [ -n "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" ]; then
 else
   echo "    Bevorzugter Node: keiner, der Swarm verteilt frei (später: deploy/swarm/settings.sh)"
 fi
-secret_zweck() { # Secret -> Erklärung für leere Platzhalter
+secret_zweck() { # secret -> explanation for empty placeholders
   case "$1" in
     "$ENC_SECRET") printf ' (Schlüssel für die Geheimnisse in der Datenbank, nie löschen)' ;;
   esac
@@ -462,7 +462,7 @@ secret_zweck() { # Secret -> Erklärung für leere Platzhalter
 for s in "${ALLE_SECRETS[@]}"; do
   if [ -n "${ANLEGEN[$s]+x}" ]; then echo "    Secret $s: wird angelegt$(secret_zweck "$s")"; else echo "    Secret $s: vorhanden, bleibt"; fi
 done
-ignoriert() { # SECRET ANGABE ERSETZEN: ein vorhandenes Secret wird nie überschrieben, das nicht still
+ignoriert() { # SECRET VALUE REPLACE: an existing secret is never overwritten, and not silently
   [ -n "${ANLEGEN[$1]+x}" ] || warn "$2 wird nicht gespeichert, Secret $1 bleibt. Ersetzen: $3"
 }
 [ -z "$DB_PW_FILE$ANTW_PW" ] || ignoriert "$DB_SECRET" "Das angegebene DB-Passwort" "deploy/swarm/settings.sh --secret DB_PASSWORD"
@@ -470,7 +470,7 @@ ignoriert() { # SECRET ANGABE ERSETZEN: ein vorhandenes Secret wird nie übersch
 echo "    Datenbank:   $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME"
 print_check | grep -v '^Ergebnis' | sed 's/^/    /' || true
 UPDATE=("$BASH" "$SETUP_DIR/update.sh")
-# Läuft schon ein Stand, rollt --reconfigure ihn mit den neuen Werten aus; ein anderer --tag ist ein Update.
+# If a state is already running, --reconfigure rolls it out with the new values; a different --tag is an update.
 STAND="${ALT[NEWSLETTER_IMAGE_TAG]-}"
 if [ -n "$STAND" ] && { [ -z "$TAG" ] || [ "$TAG" = "$STAND" ]; }; then LAUF=(--redeploy); else LAUF=(${TAG:+--tag "$TAG"}); fi
 
@@ -491,7 +491,7 @@ if [ "$YES" = 0 ]; then
   else ui_yesno Anlegen ".env und Secrets anlegen und gleich ausrollen (update.sh)?" || abbruch; fi
 fi
 
-# ---------------------------------------------------------------- Anlegen
+# ---------------------------------------------------------------- creating
 for s in "${ALLE_SECRETS[@]}"; do
   [ -n "${ANLEGEN[$s]+x}" ] || continue
   case "$s" in
@@ -500,7 +500,7 @@ for s in "${ALLE_SECRETS[@]}"; do
   esac
   printf '%s' "$wert" | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
   echo "    Secret $s angelegt$(secret_zweck "$s")"
-  # Selbst erzeugte Werte braucht man außerhalb von Docker (Sicherung, Website): einmal in eine 0600-Datei.
+  # Self-generated values are needed outside Docker (backup, website): write them once to a 0600 file.
   if [ "$s" = "$ENC_SECRET" ] && [ -n "$ENC_NEU" ]; then schluessel_ablegen "$(dirname "$ZIEL")" NEWSLETTER_ENCRYPTION_KEY "$wert"
   elif [ "$s" = "$DB_SECRET" ] && [ -n "$DB_PASSWORD_GENERATED" ]; then schluessel_ablegen "$(dirname "$ZIEL")" DB_PASSWORD "$wert"; fi
 done
@@ -510,7 +510,7 @@ if [ "$RECONFIGURE" = 1 ]; then
   trap 'sperre_geben; cleanup_setup' EXIT
   (umask 077; cp "$ZIEL" "$ZIEL.bak.$(date +%Y%m%d-%H%M%S)")
   write_atomic "$ZIEL"
-  sperre_geben # update.sh nimmt die Sperre selbst
+  sperre_geben # update.sh takes the lock itself
   echo "    $ZIEL neu geschrieben (Modus 0600, bisheriger Stand daneben als .bak)"
 else
   [ ! -e "$ZIEL" ] || fail "$ZIEL ist inzwischen entstanden; nichts überschrieben (Secrets sind angelegt: erneut mit --keep-secrets)"

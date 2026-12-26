@@ -1,7 +1,7 @@
-# scripts/image-lokal.sh bauen – Kernzeilen (Builder docker-container, Host Darwin arm64, colima 2 CPU/4 GiB); Zeiten UTC
-# Vorlauf mit Emulation: amd64-Build brach unter QEMU ab:
+# scripts/image-lokal.sh bauen – key lines (builder docker-container, host Darwin arm64, colima 2 CPU/4 GiB); times UTC
+# Trial run with emulation: the amd64 build aborted under QEMU:
 #   #22 163.5   = note: cc: internal compiler error: Segmentation fault signal terminated program collect2
-# Danach Cross-Build auf der Build-Plattform (Dockerfile), Lauf:
+# Then cross build on the build platform (Dockerfile), run:
 [16:37:22] Builder newsletter-rs-bau, Plattformen: linux/amd64 linux/arm64
 [16:37:23] Baue linux/amd64 …
 [16:41:58] linux/amd64 fertig: newsletter-rs:abnahme-amd64

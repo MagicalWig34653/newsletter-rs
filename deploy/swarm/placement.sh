@@ -1,17 +1,17 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2034,SC2154  # STACK_DATEIEN, DIENSTE, PRUNE gehören scripts/swarm-deploy.sh
-# Platzierung für scripts/swarm-deploy.sh: bevorzugter Node (NEWSLETTER_BEVORZUGTER_NODE, leer = Swarm verteilt frei).
-# Gesourct von scripts/swarm-deploy.sh. Die Auswahl des Nodes im Menü steht in lib.sh (node_waehlen).
+# shellcheck disable=SC2034,SC2154  # STACK_DATEIEN, DIENSTE, PRUNE belong to scripts/swarm-deploy.sh
+# Placement for scripts/swarm-deploy.sh: preferred node (NEWSLETTER_BEVORZUGTER_NODE, empty = swarm places freely).
+# Sourced by scripts/swarm-deploy.sh. The node selection in the menu is in lib.sh (node_waehlen).
 
-# Bevorzugter Node: ein eigener Dienst app-bevorzugt fest auf diesem Node mit eigenem Port (stack.node.yaml); der
-# allgemeine Dienst app bleibt auf den übrigen Nodes als Ersatz. Vorbild: Todolino placement.sh.
+# Preferred node: a separate service app-bevorzugt pinned to that node with its own port (stack.node.yaml); the
+# general service app stays on the other nodes as fallback. Modelled on Todolino placement.sh.
 BEVORZUGT_WEG=0 PRUNE="--prune"
 node_einbinden() {
   local node="${NEWSLETTER_BEVORZUGTER_NODE:-}" host anzahl
   DIENSTE=(app) BEVORZUGT_WEG=0 PRUNE="--prune"
   if [[ -z "$node" ]]; then
-    # Node aus .env genommen, der bevorzugte Dienst läuft noch: erst ohne --prune ausrollen (der allgemeine Dienst
-    # übernimmt), dann den bevorzugten Dienst entfernen (bevorzugt_abbauen). So bleibt keine Anfrage ohne Ziel.
+    # Node removed from .env, the preferred service still runs: first roll out without --prune (the general service
+    # takes over), then remove the preferred service (bevorzugt_abbauen). So no request is left without a target.
     if dienst_da "${STACK}_app-bevorzugt"; then BEVORZUGT_WEG=1 PRUNE=""; fi
     return 0
   fi
@@ -30,7 +30,7 @@ keinen Platz. Mit nur einem Node den Eintrag leeren (deploy/swarm/settings.sh); 
   DIENSTE=(app app-bevorzugt)
 }
 
-# Nach dem Ausrollen ohne bevorzugten Node: den bevorzugten Dienst entfernen, sobald der allgemeine bereit ist.
+# After rolling out without a preferred node: remove the preferred service once the general one is ready.
 bevorzugt_abbauen() {
   [[ $BEVORZUGT_WEG == 1 ]] || return 0
   step "Kein bevorzugter Node mehr: Dienst ${STACK}_app-bevorzugt wird entfernt"
@@ -38,7 +38,7 @@ bevorzugt_abbauen() {
   echo "    Im TLS-Proxy den Port ${NEWSLETTER_BEVORZUGT_PORT:-38091} (bevorzugter Dienst) aus dem upstream nehmen; es bleibt der Port ${NEWSLETTER_SWARM_PORT:-38090}."
 }
 
-# Was der Proxy braucht, wenn es einen bevorzugten Node gibt.
+# What the proxy needs when there is a preferred node.
 proxy_hinweis() {
   [[ "${DIENSTE[*]}" == *app-bevorzugt* ]] || return 0
   echo "    Im TLS-Proxy: bevorzugter Dienst auf Node ${NEWSLETTER_BEVORZUGTER_NODE} zuerst (127.0.0.1:${NEWSLETTER_BEVORZUGT_PORT:-38091}), \

@@ -1,4 +1,4 @@
-//! HTTP: JSON-API für die Oberfläche, Auslieferung der Oberfläche, Ein-Klick-Abmeldung und Healthcheck.
+//! HTTP: JSON API for the UI, delivery of the UI, one-click unsubscribe and health check.
 
 use crate::abos::Newsletter;
 use crate::customer::{self, Customer};
@@ -24,42 +24,42 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use verification::Submission;
 
-/// Uhr (für Tests austauschbar).
+/// Clock (replaceable for tests).
 pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
-/// Einstellungen des HTTP-Teils.
+/// Settings of the HTTP part.
 #[derive(Clone)]
 pub struct Options {
     pub store: Store,
     pub mailer: Arc<dyn Mailer>,
     pub public_url: String,
-    /// Schlüssel der Mailserver-Passwörter (Verwaltung: Lesbarkeit prüfen, Passwort speichern).
+    /// Key of the mail server passwords (administration: check readability, store password).
     pub schluessel: crate::encryption::EncryptionKey,
-    /// Einstellungen der Installation aus der Datenbank: Assistenten-Zugang, Foto-Quellen, Proxys (ohne Neustart).
+    /// Settings of the installation from the database: assistant access, photo sources, proxies (without restart).
     pub installation: Arc<crate::installation::Installation>,
-    /// Anmeldungen je IP und Minute.
+    /// Signups per IP and minute.
     pub signup_limit: u32,
     /// Confirmation and link mail requests per customer and hour.
     pub mail_limit_per_hour: u32,
     pub clock: Clock,
-    /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth; antwortet 404, solange der Schalter der Installation aus ist.
+    /// Public MCP endpoint `/mcp` with OAuth; answers 404 as long as the installation's switch is off.
     pub mcp: Arc<crate::mcp::Server>,
-    /// Versand-Einstellungen (Verwalter-Oberfläche: Test-Mail, Grenzen anzeigen).
+    /// Send settings (administration UI: test mail, show limits).
     pub versand: crate::versand::Settings,
-    /// Passkeys der Verwalter-Oberfläche und der OAuth-Anmeldung; `None` = nicht eingerichtet.
+    /// Passkeys of the administration UI and the OAuth sign-in; `None` = not set up.
     pub passkey: Option<crate::passkey::Rp>,
-    /// Wo Turnstile-Antworten geprüft werden (Anmeldung über den Server einer Website).
+    /// Where Turnstile responses are verified (signup via a website's server).
     pub turnstile_url: String,
 }
 
 impl Options {
-    /// Prüft das Ziel eines Mailservers (siehe [`crate::mailserver::ziel_pruefen`]).
+    /// Checks the target of a mail server (see [`crate::mailserver::ziel_pruefen`]).
     pub async fn ziel_pruefen(&self, host: &str, port: u32) -> Result<(), StoreError> {
         crate::mailserver::ziel_pruefen(host, port, self.installation.interne_ziele()).await
     }
 }
 
-/// Inhaltsrichtlinie: nur eigene Skripte, Stile und Abrufe; keine fremden Quellen.
+/// Content policy: only own scripts, styles and requests; no foreign sources.
 pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
                        connect-src 'self'; worker-src blob:; frame-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
@@ -68,14 +68,14 @@ const MAX_SOURCE: usize = 64;
 const INVALID_EMAIL: &str =
     "Bitte geben Sie eine gültige E-Mail-Adresse ein, zum Beispiel name@example.org.";
 
-/// Gebaute Oberfläche (frontend/dist), im Release-Build eingebettet.
+/// Built UI (frontend/dist), embedded in the release build.
 #[derive(rust_embed::RustEmbed)]
 #[folder = "frontend/dist/"]
 pub(crate) struct Assets;
 
-/// Versand von Bestätigungs- und Abmelde-Link-Mails im Hintergrund: Die Antwort wartet nie auf den
-/// Mailserver, damit weder Antwortzeit noch Status verraten, ob eine Adresse bekannt ist. Die
-/// Warteschlange ist begrenzt; läuft sie über, wird die Mail verworfen und protokolliert.
+/// Sending of confirmation and unsubscribe-link mails in the background: the response never waits for the mail server,
+/// so that neither response time nor status reveal whether an address is known. The queue is bounded; if it overflows,
+/// the mail is dropped and logged.
 #[derive(Clone)]
 pub(crate) struct Outbox(tokio::sync::mpsc::Sender<OutboxEintrag>);
 
@@ -211,12 +211,12 @@ pub(crate) const CHANGE_MAIL_FAILED: &str =
 pub(crate) struct App {
     pub(crate) o: Options,
     pub(crate) outbox: Outbox,
-    /// Ursprung von `public_url` (z. B. `https://news.example.test`), wie Browser ihn in `Origin` senden.
+    /// Origin of `public_url` (e.g. `https://news.example.test`), as browsers send it in `Origin`.
     pub(crate) origin: String,
-    /// Adressen des MCP-Endpunkts und des OAuth-Servers.
+    /// Addresses of the MCP endpoint and the OAuth server.
     pub(crate) adressen: crate::oauth::Adressen,
     limiter: Mutex<HashMap<String, (DateTime<Utc>, u32)>>,
-    /// Sperren nach gescheiterten Anmeldungen.
+    /// Lockouts after failed sign-ins.
     pub(crate) lockouts: crate::lockout::Lockouts,
     /// Finished mail actions of the administration, against double clicks (see `mail_prompt`).
     pub(crate) mail_clicks: crate::mail_prompt::Clicks,
@@ -225,8 +225,8 @@ pub(crate) struct App {
 pub(crate) type St = State<Arc<App>>;
 
 impl App {
-    /// Der Standard-Mailserver eines Kunden für Bestätigungs-, Willkommens- und Link-Mails; ohne ihn geht
-    /// nichts hinaus (der Grund steht im Log, die Antwort an den Leser bleibt gleich).
+    /// The default mail server of a customer for confirmation, welcome and link mails; without it nothing goes out (the
+    /// reason is in the log, the answer to the reader stays the same).
     pub(crate) async fn standard_mailserver(&self, was: &str, mandant: u64) -> Option<Mailserver> {
         match self.o.store.mailserver_standard(mandant).await {
             Ok(Some(m)) => Some(m),
@@ -241,8 +241,8 @@ impl App {
         }
     }
 
-    /// Absendername eines Kunden für die Seiten: der seines Standard-Mailservers, ohne ihn der Name des
-    /// Kunden (beim ersten Kunden leer, er hat noch keinen eigenen Namen).
+    /// Sender name of a customer for the pages: that of its default mail server, without one the customer's name (empty
+    /// for the first customer, it has no name of its own yet).
     pub(crate) async fn absender_name(&self, mandant: u64) -> String {
         sender_name(&self.o.store, mandant).await
     }
@@ -259,7 +259,7 @@ impl App {
         }
     }
 
-    /// Der Kunde zu einer Kennung aus Adresse oder Formular; leer: der erste. Unbekannt: 404.
+    /// The customer for an identifier from address or form; empty: the first. Unknown: 404.
     pub(crate) async fn kunde(&self, kennung: &str) -> Result<Customer, Response> {
         let gefunden = if kennung.is_empty() {
             self.o
@@ -277,7 +277,7 @@ impl App {
     }
 }
 
-/// Baut den Router.
+/// Builds the router.
 pub fn router(o: Options) -> Router {
     let origin = url::Url::parse(&o.public_url)
         .map(|u| u.origin().ascii_serialization())
@@ -292,7 +292,7 @@ pub fn router(o: Options) -> Router {
         lockouts: Default::default(),
         mail_clicks: Default::default(),
     });
-    // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /unsubscribe (RFC 8058).
+    // Only the API gets the check against foreign websites, not POST /unsubscribe (RFC 8058).
     let api_routes = Router::new()
         .route("/api/settings", get(settings))
         .route("/api/subscribe", post(signup))
@@ -311,7 +311,7 @@ pub fn router(o: Options) -> Router {
             app.clone(),
             same_origin_json,
         ));
-    // Remote-MCP und OAuth; ohne NEWSLETTER_MCP_HTTP=an antworten alle Pfade mit 404.
+    // Remote MCP and OAuth; without NEWSLETTER_MCP_HTTP=an all paths answer with 404.
     let mcp_routes = Router::new()
         .route(
             "/mcp",
@@ -357,7 +357,7 @@ pub fn router(o: Options) -> Router {
     let routes = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
-        // Alias aus der Zeit vor dem Regelwerk, prüft wie /ready.
+        // Alias from the time before the rule set, checks like /ready.
         .route("/healthz", get(ready))
         .route(
             crate::link_address::CHECK_PATH,
@@ -373,9 +373,9 @@ pub fn router(o: Options) -> Router {
             get(crate::signup_mails::test_page),
         )
         .route("/test-mail.css", get(crate::signup_mails::test_page_css))
-        // POST auf den Abmelde-Link: Ein-Klick-Abmeldung der Mail-Programme (RFC 8058), ohne JavaScript.
+        // POST on the unsubscribe link: one-click unsubscribe of mail programs (RFC 8058), without JavaScript.
         .route("/unsubscribe", get(first_spa).post(one_click))
-        // Ziele der Links in der Vormerk-Mail.
+        // Targets of the links in the preregistration mail.
         .route("/preregistration/confirm", get(first_spa))
         .route(
             "/preregistration/unsubscribe",
@@ -385,7 +385,7 @@ pub fn router(o: Options) -> Router {
         .route("/media/{token}/{filename}", get(media_file))
         .route("/photos/{datei}", get(photo))
         .route("/theme.css", get(theme_css))
-        // Die öffentlichen Seiten weiterer Kunden.
+        // The public pages of further customers.
         .route("/c/{kennung}/subscribe", get(customer_signup_spa))
         .route(
             "/c/{kennung}/subscribe/{newsletter}",
@@ -399,7 +399,7 @@ pub fn router(o: Options) -> Router {
             get(kunden_spa).post(one_click_preregistration),
         )
         .route("/c/{kennung}/theme.css", get(kunden_thema_css))
-        // Server zu Server mit Signatur, daher ohne die Ursprungsprüfung der Browser-API.
+        // Server to server with a signature, therefore without the origin check of the browser API.
         // Opt-in ways: posted from any website by the embed code, open to every origin (no cookies involved).
         .route("/api/ways/{public_id}", post(way_signup))
         // Signup protection: the widget and its two requests, also from a customer's website (CORS).
@@ -567,7 +567,7 @@ async fn same_origin_json(
 
 async fn security_headers(mut res: Response) -> Response {
     let h = res.headers_mut();
-    // Seiten dürfen eine eigene, engere oder angepasste Richtlinie setzen (OAuth-Anmeldung: form-action).
+    // Pages may set their own, narrower or adapted policy (OAuth sign-in: form-action).
     if !h.contains_key("content-security-policy") {
         h.insert("content-security-policy", HeaderValue::from_static(CSP));
     }
@@ -575,15 +575,15 @@ async fn security_headers(mut res: Response) -> Response {
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
     );
-    // Seiten dürfen eine eigene Richtlinie setzen (OAuth-Anmeldung: „same-origin“, sonst schicken Browser beim
-    // Abschicken des Formulars `Origin: null`).
+    // Pages may set their own policy (OAuth sign-in: „same-origin“, otherwise browsers send `Origin: null` when
+    // submitting the form).
     if !h.contains_key("referrer-policy") {
         h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     }
     res
 }
 
-/// JSON-Antwort der API; nie zwischenspeichern (Antworten können zu Tokens gehören).
+/// JSON response of the API; never cache (responses may belong to tokens).
 pub(crate) fn api(status: StatusCode, v: serde_json::Value) -> Response {
     let mut r = (status, Json(v)).into_response();
     r.headers_mut()
@@ -615,7 +615,7 @@ fn invalid_link(kind: &str, err: StoreError) -> Response {
     }
 }
 
-/// Prozess lebt; prüft bewusst keine Abhängigkeiten.
+/// Process is alive; deliberately checks no dependencies.
 async fn health() -> Response {
     (
         StatusCode::OK,
@@ -624,7 +624,7 @@ async fn health() -> Response {
         .into_response()
 }
 
-/// Bereit: Datenbank erreichbar und alle Migrationen dieses Programms eingespielt.
+/// Ready: database reachable and all migrations of this program applied.
 async fn ready(State(a): St) -> Response {
     // As its own task: running out of time must not cut it off while it reads (see `run_to_the_end`).
     let check = tokio::spawn(async move {
@@ -734,7 +734,7 @@ async fn customer_signup_spa(
     }
 }
 
-/// Die Oberfläche mit Farbe des Kunden aus der Adresse.
+/// The UI with the colour of the customer from the address.
 async fn kunden_spa(
     State(a): St,
     uri: axum::http::Uri,
@@ -825,7 +825,7 @@ pub(crate) fn gone_page() -> Response {
     )
 }
 
-/// Die Seite eines Newsletters; nicht öffentliche und unbekannte gibt es nicht.
+/// The page of a newsletter; non-public and unknown ones do not exist.
 async fn newsletter_spa(State(a): St, uri: axum::http::Uri, Path(nl): Path<String>) -> Response {
     match oeffentlich(&a, crate::mailserver::MANDANT, &nl).await {
         Ok(true) => first_signup_spa(State(a), uri).await,
@@ -860,8 +860,7 @@ async fn oeffentlich(a: &App, mandant: u64, kennung: &str) -> Result<bool, Store
         .any(|n| n.oeffentlich == 1 && n.kennung == kennung))
 }
 
-/// Unbekannte Seiten: Status 404 mit der Oberfläche (sie zeigt „Seite nicht gefunden“);
-/// unbekannte API-Pfade bekommen nur den Status.
+/// Unknown pages: status 404 with the UI (it shows „Seite nicht gefunden“); unknown API paths only get the status.
 async fn not_found(uri: axum::http::Uri) -> Response {
     if uri.path().starts_with("/api/") {
         return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
@@ -883,7 +882,7 @@ async fn asset(Path(path): Path<String>) -> Response {
                 header::CONTENT_TYPE,
                 HeaderValue::from_str(mime.as_ref()).unwrap(),
             );
-            // Dateinamen enthalten einen Inhalts-Hash (Vite).
+            // File names contain a content hash (Vite).
             h.insert(
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("public, max-age=31536000, immutable"),
@@ -985,7 +984,7 @@ async fn farbe_css(a: &App, kennung: &str) -> Response {
 #[serde(default)]
 struct KundeParam {
     kunde: String,
-    /// Kennung des Newsletters der Seite `/subscribe/<kennung>`.
+    /// Identifier of the newsletter of the page `/subscribe/<kennung>`.
     newsletter: String,
 }
 
@@ -1055,8 +1054,8 @@ async fn settings(
     if m.archived_at.is_some() {
         v["paused"] = json!(true);
     }
-    // Bei nur einem Newsletter bleibt die Antwort wie vor der Trennung (sein Name ist ein interner Vorgabename);
-    // die leere Liste heißt „zurzeit keine Anmeldung“.
+    // With only one newsletter the response stays as before the split (its name is an internal default name); the empty
+    // list means „zurzeit keine Anmeldung“.
     if liste.len() > 1 || offen.is_empty() {
         v["newsletter"] = json!(seite.map(|n| &n.kennung));
         v["liste"] = offen
@@ -1131,9 +1130,9 @@ struct SignupBody {
     einwilligung: bool,
     website: String,
     quelle: String,
-    /// Kennung des Kunden (Anmeldeseite unter `/c/<kennung>/`); leer: der erste.
+    /// Identifier of the customer (signup page under `/c/<kennung>/`); empty: the first.
     kunde: String,
-    /// Angekreuzte Newsletter (Kennungen); ohne das Feld der einzige öffentliche bzw. der Standard.
+    /// Ticked newsletters (identifiers); without the field the only public one or the standard one.
     newsletters: Option<Vec<String>>,
     /// Answer of the signup protection's widget, if the page shows it.
     protection: String,
@@ -1151,16 +1150,16 @@ fn clean_source(s: &str) -> String {
         .collect()
 }
 
-/// Eindeutige Normalform einer Adresse: lokaler Teil nur ASCII (Schreibweise bleibt), Domain nach IDNA
-/// in ASCII und klein. `None` bei ungültiger Adresse. Gespeichert, verglichen und angeschrieben wird nur
-/// diese Form; so trifft eine ähnlich aussehende Adresse (z. B. mit `İ`) keinen fremden Kontakt.
+/// Unambiguous normal form of an address: local part ASCII only (spelling stays), domain per IDNA in ASCII and lower
+/// case. `None` for an invalid address. Only this form is stored, compared and mailed; so a similar-looking address
+/// (e.g. with `İ`) does not hit a foreign contact.
 pub fn normalize_email(s: &str) -> Option<String> {
     if !plausible_email(s) {
         return None;
     }
     let at = s.rfind('@')?;
     let (local, domain) = (&s[..at], &s[at + 1..]);
-    // Kein SMTPUTF8: Nicht-ASCII im lokalen Teil ablehnen; keine Domain-Literale wie [192.0.2.1].
+    // No SMTPUTF8: reject non-ASCII in the local part; no domain literals like [192.0.2.1].
     if !local.is_ascii() || domain.starts_with('[') {
         return None;
     }
@@ -1200,12 +1199,12 @@ pub(crate) fn client_ip(
     let xff = headers
         .get_all("x-forwarded-for")
         .iter()
-        // Eine nicht lesbare Kopfzeile macht die Kette ungültig.
+        // An unreadable header line makes the chain invalid.
         .map(|v| v.to_str().unwrap_or("ungültig"));
     proxies.client_ip(peer.ip(), xff).to_string()
 }
 
-/// Schlüssel der Drossel: IPv4 je Adresse, IPv6 je /64 (ein Anschluss hat meist ein ganzes /64).
+/// Key of the throttle: IPv4 per address, IPv6 per /64 (one connection usually has a whole /64).
 pub(crate) fn limit_key(ip: &str) -> String {
     match ip.parse::<std::net::IpAddr>() {
         Ok(std::net::IpAddr::V6(v6)) => {
@@ -1217,12 +1216,12 @@ pub(crate) fn limit_key(ip: &str) -> String {
 }
 
 impl App {
-    /// Zählt eine Anmeldung je Schlüssel in festen Minutenfenstern.
+    /// Counts a signup per key in fixed one-minute windows.
     pub(crate) fn allow(&self, key: &str, now: DateTime<Utc>) -> bool {
         self.allow_n(key, self.o.signup_limit, chrono::Duration::minutes(1), now)
     }
 
-    /// Zählt Anfragen je Schlüssel in festen Fenstern der Länge `window`, höchstens `limit` je Fenster.
+    /// Counts requests per key in fixed windows of length `window`, at most `limit` per window.
     pub(crate) fn allow_n(
         &self,
         key: &str,
@@ -1310,7 +1309,7 @@ async fn signup(
             json!({"fehler": "Bitte versuchen Sie es noch einmal.", "feld": "email"}),
         );
     };
-    // Honeypot: Programme füllen das versteckte Feld; sie sehen dieselbe Antwort, es passiert aber nichts.
+    // Honeypot: programs fill in the hidden field; they see the same response, but nothing happens.
     if !b.website.is_empty() {
         let page = match a.customer_of(&host, &b.kunde).await {
             Ok(kunde) => match wahl(&a, &kunde, b.newsletters.as_deref()).await {
@@ -1603,7 +1602,7 @@ async fn pending_page(a: &App, kunde: &Customer, wahl: &[Newsletter]) -> Value {
     }
 }
 
-/// Die Newsletter, für die angemeldet wird.
+/// The newsletters being signed up to.
 async fn wahl(
     a: &App,
     kunde: &Customer,
@@ -1654,8 +1653,8 @@ fn thanks() -> Response {
     danke(false, None)
 }
 
-/// Antwort auf Anmeldung und Vormerkung. `sofort`: Das Formular gilt ohne Bestätigungs-Mail. Das hängt nur an
-/// seiner Einstellung, nie an der Adresse: die Antwort verrät nicht, wer schon gespeichert ist.
+/// Response to signup and preregistration. `sofort`: the form counts without a confirmation mail. That depends only on
+/// its setting, never on the address: the response does not reveal who is already stored.
 /// `page`: the page "Bitte bestätigen" for the reader app (card 336C5489).
 fn danke(sofort: bool, page: Option<Value>) -> Response {
     let mut v = json!({"ergebnis": "danke"});
@@ -1667,7 +1666,7 @@ fn danke(sofort: bool, page: Option<Value>) -> Response {
     api(StatusCode::OK, v)
 }
 
-/// Prüft die Adresse und liefert ihre Normalform.
+/// Checks the address and returns its normal form.
 fn check_email(b: &SignupBody) -> Result<String, Response> {
     normalize_email(b.email.trim()).ok_or_else(|| {
         api(
@@ -1677,7 +1676,7 @@ fn check_email(b: &SignupBody) -> Result<String, Response> {
     })
 }
 
-/// Prüft die Einwilligung und liefert die Quelle.
+/// Checks the consent and returns the source.
 fn check_einwilligung(b: &SignupBody) -> Result<String, Response> {
     if !b.einwilligung {
         return Err(api(
@@ -1692,7 +1691,7 @@ fn check_einwilligung(b: &SignupBody) -> Result<String, Response> {
     Ok(source)
 }
 
-/// Adresse und Einwilligung zusammen; liefert Adresse und Quelle.
+/// Address and consent together; returns address and source.
 fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
     let email = check_email(b)?;
     Ok((email, check_einwilligung(b)?))
@@ -1782,7 +1781,7 @@ async fn signup_and_mail(
             send_info_mail(a, kunde, n, None, &contact).await;
         }
     }
-    // Die Mails gehen im Hintergrund raus, immer an die gespeicherte Adresse des Kontakts.
+    // The mails go out in the background, always to the stored address of the contact.
     if !tokens.is_empty()
         && let Some(ms) = a.standard_mailserver("Confirmation mail", kunde.id).await
     {
@@ -1850,15 +1849,15 @@ impl WebsiteBody {
     }
 }
 
-/// Prüft die Signatur eines Website-Servers. Jeder Kunde hat seinen eigenen Schlüssel: wessen Schlüssel zur
-/// Signatur passt, dem gehört die Anfrage. Ohne jeden Schlüssel gibt es den Weg nicht (404).
+/// Checks the signature of a website server. Every customer has its own key: whoever's key matches the signature owns
+/// the request. Without any key the way does not exist (404).
 async fn website_tor(
     a: &App,
     uri: axum::http::Uri,
     headers: &HeaderMap,
     body: &Bytes,
 ) -> Result<(Customer, crate::website::Access, DateTime<Utc>), Response> {
-    // Jeder Kunde hat seinen eigenen Schlüssel: wessen Schlüssel zur Signatur passt, dem gehört die Anmeldung.
+    // Every customer has its own key: whoever's key matches the signature owns the signup.
     let kunden = match customer::list_all(&a.o.store).await {
         Ok(l) => l,
         Err(e) => return Err(failure("Read website key", e)),
@@ -1890,14 +1889,14 @@ async fn website_tor(
     };
     let z = crate::website::Access {
         key: schluessel,
-        // Ohne eigenes Geheimnis besteht keine Prüfung.
+        // Without an own secret no check passes.
         turnstile_secret: lesen(&kunde.turnstile_secret).unwrap_or_default(),
         turnstile_url: a.o.turnstile_url.clone(),
     };
     Ok((kunde, z, now))
 }
 
-/// IP des Lesers, Drossel und Honeypot. `Err` ist die fertige Antwort.
+/// Reader's IP, throttle and honeypot. `Err` is the finished response.
 fn website_leser(a: &App, b: &WebsiteBody, now: DateTime<Utc>) -> Result<String, Response> {
     let Ok(leser) = b.reader_ip.trim().parse::<std::net::IpAddr>() else {
         return Err(api(StatusCode::BAD_REQUEST, json!({"fehler": "leser_ip"})));
@@ -1917,7 +1916,7 @@ fn website_leser(a: &App, b: &WebsiteBody, now: DateTime<Utc>) -> Result<String,
 
 const ANMELDUNG_GESTOERT: &str =
     "Die Anmeldung ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
-/// Auch für falsche Version oder Wortlaut: ein Fehler der Website, den der Leser nicht beheben kann; `feld` nennt ihn.
+/// Also for a wrong version or wording: an error of the website that the reader cannot fix; `feld` names it.
 const VORMERKEN_GESTOERT: &str =
     "Das Vormerken ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
 
@@ -2085,8 +2084,8 @@ async fn turnstile_tor(
     }
 }
 
-/// Anmeldung, die der Server der Website weiterreicht (siehe [`crate::website`]). Gedrosselt und
-/// gespeichert wird mit der IP des Lesers, nicht mit der des Website-Servers.
+/// Signup passed on by the website's server (see [`crate::website`]). Throttled and stored with the reader's IP, not
+/// with that of the website server.
 async fn website_signup(
     State(a): St,
     uri: axum::http::Uri,
@@ -2103,7 +2102,7 @@ async fn website_signup(
     let Ok(b) = serde_json::from_slice::<WebsiteBody>(&body) else {
         return api(StatusCode::BAD_REQUEST, json!({"fehler": "inhalt"}));
     };
-    // Eine Vormerkung (mit `tag`) wird nie als Newsletter-Anmeldung eingespielt.
+    // A preregistration (with `tag`) is never played in as a newsletter signup.
     if b.tag.is_some() {
         return api(StatusCode::BAD_REQUEST, json!({"fehler": "tag"}));
     }
@@ -2156,8 +2155,8 @@ async fn website_signup(
     store_signup(&a, &kunde, vec![newsletter], input, immediate, None).await
 }
 
-/// Eintragung für einen Tag, die der Server der Website weiterreicht (Konzept Interessentenliste §3). Nach der
-/// Bestätigung setzt sie den Tag und meldet die Person beim Newsletter an (außer sie hat sich abgemeldet).
+/// Entry for a tag passed on by the website's server (concept Interessentenliste §3). After confirmation it sets the
+/// tag and signs the person up to the newsletter (unless they have unsubscribed).
 async fn website_preregister(
     State(a): St,
     uri: axum::http::Uri,
@@ -2178,7 +2177,7 @@ async fn website_preregister(
         Ok(v) => v,
         Err(r) => return r,
     };
-    // Eigener Satz: die Meldung der Newsletter-Anmeldung passt hier nicht.
+    // Own sentence: the message of the newsletter signup does not fit here.
     if !b.consent {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -2219,7 +2218,7 @@ async fn website_preregister(
     }
     let st = a.o.store.fuer(kunde.id);
     let wunsch = b.tag.as_deref().unwrap_or_default();
-    // Nur die Kennung: ein umbenannter Name trifft nie versehentlich einen anderen Tag.
+    // Only the identifier: a renamed name never accidentally hits another tag.
     let tag = match st.tag_finden(wunsch).await {
         Ok(t) if t.kennung == wunsch => t,
         Ok(_) | Err(StoreError::NotFound) => {
@@ -2742,8 +2741,8 @@ struct LinkBody {
     kunde: String,
 }
 
-/// Neuer Abmelde-Link per Mail. Antwortet für jede gültige Adresse gleich, damit niemand erfährt,
-/// ob eine Adresse bekannt ist; eine Mail geht nur an angemeldete Adressen.
+/// New unsubscribe link by mail. Answers the same for every valid address, so that nobody learns whether an address is
+/// known; a mail only goes to subscribed addresses.
 async fn unsubscribe_link(
     State(a): St,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -2751,7 +2750,7 @@ async fn unsubscribe_link(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    // Eigener Zähler mit derselben Grenze wie bei der Anmeldung.
+    // Own counter with the same limit as for signup.
     let now = (a.o.clock)();
     let source = limit_key(&client_ip(&headers, peer, &a.o.installation.proxys()));
     let key = format!("abmeldelink {source}");
@@ -2813,7 +2812,7 @@ async fn unsubscribe_link(
                     &abos,
                 )
                 .await;
-                // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.
+                // In the background: neither duration nor errors of sending change the response.
                 a.outbox.send("Unsubscribe link", ms, mail);
             }
         }
@@ -2827,7 +2826,7 @@ async fn unsubscribe_link(
 #[serde(default)]
 struct TokenParam {
     token: String,
-    /// Nur beim Abmelden: auch von allen anderen Newslettern.
+    /// Only when unsubscribing: also from all other newsletters.
     alle: bool,
     /// Customer of the page (`/c/<id>/…`), for the page "Link abgelaufen" of an unknown link.
     kunde: String,
@@ -2837,7 +2836,7 @@ fn token_body(body: &Bytes) -> TokenParam {
     serde_json::from_slice::<TokenParam>(body).unwrap_or_default()
 }
 
-/// Der Newsletter eines Links, wenn die Seiten ihn nennen sollen (Kunde mit mehreren).
+/// The newsletter of a link, if the pages should name it (customer with several).
 async fn benannt(a: &App, id: Option<u64>) -> Result<Option<Newsletter>, StoreError> {
     match id {
         Some(id) => Ok(Some(a.o.store.newsletter(id).await?).filter(|n| n.liste().is_some())),
@@ -2981,7 +2980,7 @@ async fn welcome(
         Ok(m) => m,
         Err(e) => return Err(failure("read newsletter", e)),
     };
-    // Beim Wechsel der Adresse gehört der Link zu keinem Newsletter.
+    // On an address change the link belongs to no newsletter.
     let nl = match id {
         Some(id) => match a.o.store.newsletter(id).await {
             Ok(n) => Some(n),
@@ -3028,7 +3027,7 @@ async fn welcome(
         .await
         {
             Ok(Ok(())) => {}
-            // Die Anmeldung gilt trotzdem; die Willkommens-Mail ist nur ein Gruß.
+            // The signup counts anyway; the welcome mail is only a greeting.
             Ok(Err(e)) => tracing::error!("Send welcome mail: {e}"),
             Err(e) => tracing::error!("Send welcome mail: {e}"),
         }
@@ -3287,8 +3286,8 @@ async fn one_click_preregistration(
     }
 }
 
-/// Ein-Klick-Abmeldung (RFC 8058): POST auf den Link aus `List-Unsubscribe`, Token in der URL.
-/// Antwortet mit einer kleinen Seite ohne Skript, falls ein Mensch sie sieht.
+/// One-click unsubscribe (RFC 8058): POST on the link from `List-Unsubscribe`, token in the URL. Answers with a small
+/// page without script, in case a human sees it.
 async fn one_click(
     State(a): St,
     uri: axum::http::Uri,

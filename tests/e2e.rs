@@ -1,5 +1,5 @@
-//! Echte End-to-End-Tests: das gebaute Programm läuft als Prozess gegen MariaDB und den
-//! Testmailserver Mailpit. Aufruf über `make e2e` (setzt TEST_DATABASE_URL, E2E_SMTP_ADDR,
+//! Real end-to-end tests: the built program runs as a process against MariaDB and the
+//! test mail server Mailpit. Run through `make e2e` (sets TEST_DATABASE_URL, E2E_SMTP_ADDR,
 //! E2E_MAILPIT_API).
 #![cfg(feature = "e2e")]
 
@@ -97,7 +97,7 @@ mod test_leftovers;
 #[path = "e2e_teile/text_edit.rs"]
 mod text_edit;
 
-/// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
+/// Ends our own child process, even if a test aborts before.
 struct Proc(Child);
 
 impl Drop for Proc {
@@ -117,7 +117,7 @@ struct App {
     mailpit: String,
 }
 
-/// Fester Schlüssel für die Mailserver-Passwörter (nur Tests).
+/// Fixed key for the mail server passwords (tests only).
 const SCHLUESSEL: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
 fn env(k: &str) -> String {
@@ -141,13 +141,13 @@ async fn start() -> App {
     start_with(None, None, &[]).await
 }
 
-/// Startet das Programm; ohne `db` mit frischer Datenbank, ohne `smtp` gegen Mailpit.
+/// Starts the program; without `db` with a fresh database, without `smtp` against Mailpit.
 async fn start_with(db: Option<String>, smtp: Option<String>, extra: &[(&str, &str)]) -> App {
     start_auf(db, smtp, extra, "127.0.0.1").await
 }
 
-/// Wie [`start_with`], aber unter `http://localhost:PORT`: Passkeys brauchen einen Namen statt einer
-/// IP-Adresse (lokal ist `localhost` die einzige Ausnahme von https).
+/// Like [`start_with`], but under `http://localhost:PORT`: passkeys need a name instead of an
+/// IP address (locally `localhost` is the only exception from https).
 async fn start_lokal(extra: &[(&str, &str)]) -> App {
     start_auf(None, None, extra, "localhost").await
 }
@@ -275,7 +275,7 @@ async fn start_auf(
         if let Ok(r) = http.get(format!("{base}/healthz")).send().await
             && r.status() == 200
         {
-            // Erst jetzt verbinden: das Programm hat die Migrationen bereits eingespielt.
+            // Connect only now: the program has already applied the migrations.
             let store = Store::connect(&db).await.unwrap();
             let mailpit = env("E2E_MAILPIT_API");
             return App {
@@ -325,8 +325,8 @@ impl App {
         self.store.contact_by_email(email).await.unwrap()
     }
 
-    /// Wartet auf eine Mail an `to` mit Betreff-Anfang `subject` und liefert ihre ID.
-    /// Zahl der Mails an eine Adresse in Mailpit.
+    /// Waits for a mail to `to` with a subject starting with `subject` and returns its ID.
+    /// Number of mails to an address in Mailpit.
     async fn mail_anzahl(&self, to: &str) -> usize {
         let q = url::form_urlencoded::byte_serialize(format!("to:\"{to}\"").as_bytes())
             .collect::<String>();
@@ -391,7 +391,7 @@ impl App {
             .unwrap()
     }
 
-    /// Anmeldung über die API und Bestätigungslink aus der echten Mail.
+    /// Signup through the API and the confirmation link from the real mail.
     async fn signup_link(&self, email: &str) -> String {
         let r = self
             .post_json(
@@ -414,7 +414,7 @@ impl App {
     }
 }
 
-/// Freigabe-Code aus dem Text einer Test-Mail.
+/// Release code from the text of a test mail.
 fn code_aus(text: &str) -> String {
     let i = text
         .find("Freigabe-Code: ")
@@ -445,7 +445,7 @@ async fn a_anmeldung_bestaetigungsmail_und_bestaetigen() {
         "{l}"
     );
 
-    // Öffnen des Links (wie ein Link-Scanner) ändert nichts.
+    // Opening the link (like a link scanner) changes nothing.
     let page = app.http.get(&l).send().await.unwrap();
     assert_eq!(page.status(), 200);
     assert!(page.text().await.unwrap().contains("id=\"app\""));
@@ -466,7 +466,7 @@ async fn a_anmeldung_bestaetigungsmail_und_bestaetigen() {
     assert!(c.signup_at.is_some() && c.confirmed_at.is_some());
     assert_eq!(c.source, "e2e");
     assert_eq!(c.consent_text_version.as_deref(), Some("e2e-1"));
-    // Einwilligungsnachweis: IP bei Anmeldung und Bestätigung (Aufruf kommt von 127.0.0.1).
+    // Proof of consent: IP at signup and confirmation (the call comes from 127.0.0.1).
     assert_eq!(c.signup_ip.as_deref(), Some("127.0.0.1"));
     assert_eq!(c.confirm_ip.as_deref(), Some("127.0.0.1"));
 }
@@ -492,7 +492,7 @@ async fn b_willkommensmail_mit_kopfzeilen_und_ein_klick_abmeldung() {
         "Abmelde-Link im Text"
     );
 
-    // So ruft ein Mail-Programm die Ein-Klick-Abmeldung auf: reiner POST, kein JavaScript.
+    // This is how a mail program calls one-click unsubscribe: a plain POST, no JavaScript.
     let r = app
         .http
         .post(url)
@@ -602,7 +602,7 @@ async fn e_neuer_abmeldelink_per_mail() {
     assert_eq!(r.status(), 200);
     assert_eq!(app.contact(&email).await.status, "unsubscribed");
 
-    // Unbekannte Adresse: dieselbe Antwort, aber keine Mail.
+    // Unknown address: the same answer, but no mail.
     let fremd = unique("unbekannt");
     let r = app
         .post_json(
@@ -627,17 +627,17 @@ async fn e_neuer_abmeldelink_per_mail() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Versand
+// Sending
 
 impl App {
-    /// Ruft das interne Unterkommando `newsletter campaign …` mit derselben Konfiguration auf.
+    /// Calls the internal subcommand `newsletter campaign …` with the same configuration.
     fn cli_roh(&self, args: &[&str]) -> (bool, String, String) {
         let mut a = vec!["campaign"];
         a.extend_from_slice(args);
         self.befehl(&a)
     }
 
-    /// Ruft ein Unterkommando des Programms mit derselben Konfiguration auf (`benutzer anlegen …`).
+    /// Calls a subcommand of the program with the same configuration (`benutzer anlegen …`).
     fn befehl(&self, args: &[&str]) -> (bool, String, String) {
         let out = program(&self.db, &self.base)
             .args(args)
@@ -645,7 +645,7 @@ impl App {
             .stderr(Stdio::piped())
             .spawn()
             .expect("Unterkommando starten");
-        // Höchstens 20 s; ein Unterkommando, das nicht endet, ist ein Fehler.
+        // At most 20 s; a subcommand that does not end is an error.
         let mut child = out;
         let start = std::time::Instant::now();
         while child.try_wait().unwrap().is_none() {
@@ -670,7 +670,7 @@ impl App {
         out
     }
 
-    /// Kontakt direkt in der Datenbank anlegen; liefert sein Abmelde-Token.
+    /// Create a contact directly in the database; returns its unsubscribe token.
     async fn kontakt(&self, email: &str, status: &str) -> String {
         let tok = newsletter::links::new_token();
         sqlx::query(
@@ -685,7 +685,7 @@ impl App {
         tok
     }
 
-    /// Legt einen Newsletter über das Unterkommando an und liefert seine ID.
+    /// Creates a newsletter through the subcommand and returns its ID.
     fn newsletter(&self, subject: &str) -> String {
         let dir = testdb::temp_dir().join(format!(
             "nl-e2e-{}",
@@ -706,8 +706,8 @@ impl App {
         id
     }
 
-    /// Freigabe über das Unterkommando wie im Betrieb: Test-Mail an eine Prüfadresse, Code aus der
-    /// Mail lesen, damit freigeben. Liefert die Ausgabe von `approve` (Zahl der Sendungen).
+    /// Release through the subcommand as in operation: test mail to a test address, read the code from the
+    /// mail, release with it. Returns the output of `approve` (number of sends).
     async fn freigeben(&self, id: &str) -> String {
         let pruefer = unique("cliprüfer").replace('ü', "ue");
         self.cli(&["test", id, &pruefer]);
@@ -720,7 +720,7 @@ impl App {
         serde_json::from_str(&self.cli(&["report", id])).unwrap()
     }
 
-    /// Wartet, bis `pred` auf den Bericht zutrifft.
+    /// Waits until `pred` holds for the report.
     async fn warte_auf_bericht(&self, id: &str, pred: impl Fn(&Value) -> bool) -> Value {
         for _ in 0..600 {
             let b = self.bericht(id);
@@ -759,7 +759,7 @@ impl App {
         self.mail_id(&to, "Bitte bestätigen").await;
     }
 
-    /// Alle Mails an `to` in Mailpit.
+    /// All mails to `to` in Mailpit.
     async fn mails_an(&self, to: &str) -> Vec<Value> {
         let q = url::form_urlencoded::byte_serialize(format!("to:\"{to}\"").as_bytes())
             .collect::<String>();
@@ -830,7 +830,7 @@ async fn g_versand_an_alle_bestaetigten() {
         app.mails_an(&weg).await.is_empty(),
         "Mail an abgemeldeten Kontakt"
     );
-    // Rückmeldung ohne Nachfrage: eine Mail an die Berichtsadresse, sobald der Versand fertig ist.
+    // Feedback without asking: one mail to the report address as soon as the send is finished.
     let mid = app
         .mail_id(&bericht_an, &format!("Versand abgeschlossen: {betreff}"))
         .await;
@@ -895,8 +895,8 @@ async fn i_neustart_mitten_im_versand_sendet_nicht_doppelt() {
     erst.freigeben(&id).await;
     erst.warte_auf_bericht(&id, |b| b["sent"] == 2).await;
     let db = erst.db.clone();
-    drop(erst); // Programm hart beenden (SIGKILL)
-    // Die Grenzen stehen seit dem ersten Start am Mailserver (die Umgebung zählt nur einmal): dort aufheben.
+    drop(erst); // kill the program hard (SIGKILL)
+    // Since the first start the limits are on the mail server (the environment counts only once): lift them there.
     let zweit = start_with(Some(db), None, &[]).await;
     sqlx::query("UPDATE mailserver SET pro_minute = 0")
         .execute(zweit.store.pool())
@@ -911,7 +911,7 @@ async fn i_neustart_mitten_im_versand_sendet_nicht_doppelt() {
     }
 }
 
-/// Kleiner SMTP-Server, der jeden Empfänger endgültig ablehnt (550).
+/// Small SMTP server that rejects every recipient permanently (550).
 async fn ablehnender_smtp() -> String {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -952,7 +952,7 @@ async fn j_endgueltiger_fehler_im_bericht() {
     let e = unique("abgelehnt");
     app.kontakt(&e, "subscribed").await;
     let id = app.newsletter("Abgelehnt");
-    // Dieser Mailserver lehnt auch die Test-Mail ab; hier geht es nur um den Bericht.
+    // This mail server rejects the test mail too; here only the report matters.
     app.store
         .approve_campaign(id.parse().unwrap(), chrono::Utc::now())
         .await
@@ -992,7 +992,7 @@ async fn k_test_mail_nur_an_eine_adresse() {
         (Some("draft"), Some(0)),
         "{b}"
     );
-    // Auch über die Kommandozeile keine Freigabe ohne den Code der Test-Mail.
+    // No release through the command line either without the code of the test mail.
     let (ok, _, err) = app.cli_roh(&["approve", &id]);
     assert!(!ok && err.contains("Freigabe-Code"), "{err}");
     let (ok, _, err) = app.cli_roh(&["approve", &id, "000000"]);
@@ -1002,7 +1002,7 @@ async fn k_test_mail_nur_an_eine_adresse() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Import aus Mailchimp (erfundene Exportdateien unter tests/fixtures/mailchimp)
+// Import from Mailchimp (invented export files under tests/fixtures/mailchimp)
 
 fn fixture(name: &str) -> String {
     format!(
@@ -1012,7 +1012,7 @@ fn fixture(name: &str) -> String {
 }
 
 impl App {
-    /// Ruft `newsletter import mailchimp …` auf; liefert Erfolg, Ausgabe und Fehlerausgabe.
+    /// Calls `newsletter import mailchimp …`; returns success, output and error output.
     fn import(&self, args: &[&str]) -> (bool, String, String) {
         let out = program_command()
             .env("DATABASE_URL", &self.db)
@@ -1051,7 +1051,7 @@ impl App {
         serde_json::from_str(&out).unwrap_or_else(|e| panic!("kein JSON ({e}): {out}"))
     }
 
-    /// Entfernt in Mailpit nur die Mails an diese Adressen (die Fixture-Adressen sind fest).
+    /// Removes in Mailpit only the mails to these addresses (the fixture addresses are fixed).
     async fn mails_loeschen(&self, an: &[&str]) {
         for to in an {
             let q = url::form_urlencoded::byte_serialize(format!("to:\"{to}\"").as_bytes())
@@ -1095,7 +1095,7 @@ async fn l_import_aus_mailchimp_trockenlauf_lauf_wiederholung_und_versand() {
     let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
     app.mails_loeschen(&IMPORT_AKTIV).await;
     app.mails_loeschen(&IMPORT_INAKTIV).await;
-    // Vorher: über das Formular angemeldet (nach der Abmeldung in Mailchimp) und ein wartender Kontakt.
+    // Before: signed up through the form (after unsubscribing in Mailchimp) and a waiting contact.
     sqlx::query(
         "INSERT INTO contacts (email, status, source, signup_at, signup_ip, confirmed_at, confirm_ip, unsubscribe_token) \
          VALUES ('import-gustav@example.test', 'subscribed', 'website', '2026-01-01 09:00:00', '198.51.100.1', \
@@ -1168,7 +1168,7 @@ async fn l_import_aus_mailchimp_trockenlauf_lauf_wiederholung_und_versand() {
         json!([{"datei": "angemeldet.csv", "zeile": 6, "adresse": "i…@example.test", "grund": "OPTIN_TIME nicht lesbar"}])
     );
 
-    // (b) Echter Lauf: Zustände, Nachweis und Tokens stimmen; keine Mail.
+    // (b) Real run: states, proof and tokens are right; no mail.
     let echt = app.import_json(&["--ausfuehren"]);
     assert_eq!(echt["gespeichert"], true);
     let mut tr2 = tr.clone();
@@ -1241,7 +1241,7 @@ async fn l_import_aus_mailchimp_trockenlauf_lauf_wiederholung_und_versand() {
         );
     }
 
-    // (c) Zweiter Lauf: alles unverändert, Datenbank identisch.
+    // (c) Second run: everything unchanged, database identical.
     let nochmal = app.import_json(&["--ausfuehren"]);
     assert_eq!(
         nochmal["neu"],
@@ -1251,7 +1251,7 @@ async fn l_import_aus_mailchimp_trockenlauf_lauf_wiederholung_und_versand() {
     assert_eq!(nochmal["unveraendert"], 8);
     assert_eq!(app.alle_kontakte().await, alle);
 
-    // (d) Newsletter: Mails nur an die aktiven Kontakte.
+    // (d) Newsletter: mails only to the active contacts.
     let id = app.newsletter("Neuigkeiten nach dem Import");
     assert_eq!(app.freigeben(&id).await, "5");
     let bericht = app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
@@ -1280,15 +1280,15 @@ async fn m_import_kaputte_datei_speichert_nichts() {
         "{err}"
     );
     assert!(app.alle_kontakte().await.is_empty(), "nichts gespeichert");
-    // Ohne Datei ist der Aufruf ein Fehler.
+    // Without a file the call is an error.
     let (ok, _, err) = app.import(&["--ausfuehren"]);
     assert!(!ok && err.contains("--angemeldet"), "{err}");
 }
 
 // ---------------------------------------------------------------------------------------------
-// Echte Leser-IP hinter eigenen Proxys
+// Real reader IP behind own proxies
 
-/// Startet das Programm mit ungültiger Konfiguration; erwartet Abbruch und liefert die Ausgabe.
+/// Starts the program with an invalid configuration; expects an abort and returns the output.
 async fn start_scheitert(extra: &[(&str, &str)]) -> String {
     let mut child = Proc(
         program_command()
@@ -1332,7 +1332,7 @@ async fn start_scheitert(extra: &[(&str, &str)]) -> String {
 }
 
 impl App {
-    /// Trägt Angaben des ersten Kunden ein, wie es die Verwaltung unter „Einstellungen“ tut.
+    /// Enters details of the first customer, as the administration does under „Einstellungen“.
     async fn kunde_setzen(&self, a: newsletter::customer::CustomerSettings) {
         newsletter::customer::save_settings(
             &self.store,
@@ -1361,7 +1361,7 @@ impl App {
         .await;
     }
 
-    /// Schalter der Installation setzen, wie es der Superadmin unter „Server“ tut.
+    /// Set switches of the installation, as the superadmin does under „Server“.
     async fn foto_quellen(&self, liste: &str) {
         newsletter::installation::Installation::laden(&self.store)
             .await
@@ -1395,8 +1395,8 @@ impl App {
 
 #[tokio::test]
 async fn n_leser_ip_hinter_vertrauenswuerdigem_proxy() {
-    // Der Test verbindet sich von 127.0.0.1 und spielt damit den eigenen Proxy: Verbindungen aus privaten
-    // Netzen gelten ohne Eintrag als Proxy (die Zusätze aus der Verwaltung sind nur für öffentliche Proxys).
+    // The test connects from 127.0.0.1 and so plays our own proxy: connections from private
+    // networks count as a proxy without an entry (the additions in the administration are only for public proxies).
     let app = start().await;
     let e = unique("proxy");
     app.anmelden_mit_xff(&e, "203.0.113.200, 198.51.100.77, 10.1.2.3")
@@ -1405,12 +1405,12 @@ async fn n_leser_ip_hinter_vertrauenswuerdigem_proxy() {
         app.contact(&e).await.signup_ip.as_deref(),
         Some("198.51.100.77")
     );
-    // Direkt aus dem Internet zählt der Header nie: siehe Test `proxy_netz_wird_automatisch_erkannt`.
+    // Directly from the internet the header never counts: see test `proxy_netz_wird_automatisch_erkannt`.
 }
 
-/// Einwilligungsnachweis mit echter Leser-IP, auch wenn der Server der Website die Anmeldung
-/// weiterreicht (Konzept 3.5 c). Der Test spielt den eigenen Reverse-Proxy (Verbindung von 127.0.0.1),
-/// der seinen Absender an `X-Forwarded-For` anhängt; `192.0.2.10` ist der eingetragene Website-Server.
+/// Proof of consent with the reader's real IP, also when the website's server passes the signup
+/// on (concept 3.5 c). The test plays our own reverse proxy (connection from 127.0.0.1),
+/// which appends its sender to `X-Forwarded-For`; `192.0.2.10` is the registered website server.
 #[tokio::test]
 async fn n2_weitergereichte_anmeldung_ueber_den_website_server() {
     let app = start_with(
@@ -1420,7 +1420,7 @@ async fn n2_weitergereichte_anmeldung_ueber_den_website_server() {
     )
     .await;
 
-    // Direkt: Der Leser kommt selbst über den Proxy; ein vorangestellter falscher Eintrag zählt nicht.
+    // Direct: the reader comes through the proxy themselves; a forged entry put in front does not count.
     let e = unique("direkt");
     app.anmelden_mit_xff(&e, "203.0.113.66, 198.51.100.20")
         .await;
@@ -1429,8 +1429,8 @@ async fn n2_weitergereichte_anmeldung_ueber_den_website_server() {
         Some("198.51.100.20")
     );
 
-    // Weitergereicht: Der Website-Server setzt die Adresse des Lesers, der Proxy hängt den
-    // Website-Server an. Gespeichert wird der Leser, auch wenn dieser selbst einen Header mitschickt.
+    // Passed on: the website server sets the reader's address, the proxy appends the
+    // website server. The reader is stored, even if they send a header of their own.
     let e = unique("weitergereicht");
     app.anmelden_mit_xff(&e, "198.51.100.30, 192.0.2.10").await;
     assert_eq!(
@@ -1445,8 +1445,8 @@ async fn n2_weitergereichte_anmeldung_ueber_den_website_server() {
         Some("198.51.100.31")
     );
 
-    // Gefälscht: Ein nicht eingetragener Server gibt sich als Weiterleitung aus. Seine Angabe wird
-    // abgewiesen, gespeichert wird seine eigene Adresse.
+    // Forged: a server that is not registered poses as forwarding. Its claim is
+    // rejected, its own address is stored.
     let e = unique("gefaelscht");
     app.anmelden_mit_xff(&e, "198.51.100.40, 192.0.2.99").await;
     assert_eq!(
@@ -1573,9 +1573,9 @@ async fn image_rule_reads_the_real_src_on_command_line_and_assistant() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Bedienung durch den Assistenten: MCP über stdio (`newsletter mcp`), JSON-RPC je Zeile
+// Operation by the assistant: MCP over stdio (`newsletter mcp`), JSON-RPC per line
 
-/// Ein laufender MCP-Server als Kindprozess; Antworten kommen über einen Lesefaden.
+/// A running MCP server as a child process; answers come through a reader thread.
 struct Mcp {
     _child: Proc,
     stdin: std::process::ChildStdin,
@@ -1590,7 +1590,7 @@ impl Mcp {
         self.stdin.flush().unwrap();
     }
 
-    /// Anfrage senden und die Antwort mit derselben ID abwarten (höchstens 20 s).
+    /// Send a request and wait for the answer with the same ID (at most 20 s).
     fn anfrage(&mut self, method: &str, params: Value) -> Value {
         self.naechste_id += 1;
         let id = self.naechste_id;
@@ -1609,7 +1609,7 @@ impl Mcp {
         }
     }
 
-    /// Werkzeug aufrufen; liefert (Fehler?, Text, strukturierte Daten).
+    /// Call a tool; returns (error?, text, structured data).
     fn werkzeug(&mut self, name: &str, args: Value) -> (bool, String, Value) {
         let v = self.anfrage("tools/call", json!({"name": name, "arguments": args}));
         let r = &v["result"];
@@ -1626,7 +1626,7 @@ impl Mcp {
 }
 
 impl App {
-    /// Startet `newsletter mcp` mit derselben Konfiguration und führt die Begrüßung durch.
+    /// Starts `newsletter mcp` with the same configuration and performs the handshake.
     fn mcp(&self, extra: &[(&str, &str)]) -> Mcp {
         let mut child = program(&self.db, &self.base)
             .envs(extra.iter().copied())
@@ -1662,10 +1662,10 @@ impl App {
         assert_eq!(v["result"]["protocolVersion"], "2025-06-18", "{v}");
         assert_eq!(v["result"]["serverInfo"]["name"], "newsletter", "{v}");
         assert!(v["result"]["capabilities"]["tools"].is_object(), "{v}");
-        // Die Anleitung sagt, wie Leser auf die Liste kommen, damit der Assistent keinen Weg erfindet.
+        // The instructions say how readers get onto the list, so that the assistant does not invent a way.
         let anl = v["result"]["instructions"].as_str().unwrap_or_default();
         assert!(anl.contains("Anmeldung auf der Website"), "{anl}");
-        // Keine feste Dauer (kleine Listen sind in Minuten durch); der Import widerspricht nicht.
+        // No fixed duration (small lists are done in minutes); the import does not contradict.
         assert!(!anl.contains("über Stunden"), "{anl}");
         assert!(
             anl.contains("außer der einmaligen Übernahme aus Mailchimp"),
@@ -1765,7 +1765,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         .await;
     let mut mcp = app.mcp(&[]);
 
-    // Werkzeuge mit Beschreibung; die Freigabe ist als folgenreich markiert.
+    // Tools with descriptions; the release is marked as consequential.
     let liste = mcp.anfrage("tools/list", json!({}));
     let tools = liste["result"]["tools"].as_array().expect("tools").clone();
     let namen: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
@@ -1807,14 +1807,14 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     assert!(!err, "{text}");
     let id = d["id"].as_u64().expect("ID");
 
-    // Ohne Test-Mail keine Freigabe; Test-Mail nur an eingetragene Prüfadressen.
+    // No release without a test mail; test mail only to registered test addresses.
     let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": "123456"}));
     assert!(err, "Freigabe ohne Test-Mail: {text}");
     let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": fremd}));
     assert!(err && text.contains("Prüfadresse"), "{text}");
     let (err, text, d) = mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": pruefer}));
     assert!(!err, "{text}");
-    // Den Code kennt nur, wer die Test-Mail gelesen hat; der Assistent bekommt ihn nicht.
+    // Only whoever has read the test mail knows the code; the assistant does not get it.
     assert!(d.get("freigabe_code").is_none(), "{d}");
     assert!(!text.contains("Freigabe-Code:"), "{text}");
     assert!(text.contains("2 angemeldete Empfänger"), "{text}");
@@ -1828,7 +1828,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     );
     let alter_code = code_aus(&test_text);
 
-    // Änderung nach dem Test: der alte Code gilt nicht mehr.
+    // Change after the test: the old code is no longer valid.
     let (err, text, _) = mcp.werkzeug(
         "entwurf_speichern",
         json!({"id": id, "betreff": betreff, "text": "Guten Tag,\n\nab Januar gilt Neues.\n"}),
@@ -1868,14 +1868,14 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     }
     assert!(app.mails_an(&fremd).await.is_empty());
 
-    // Vor der Freigabe nennt der Bericht die Zahl der Empfänger.
+    // Before the release the report names the number of recipients.
     let (err, text, _) = mcp.werkzeug("bericht", json!({"id": id}));
     assert!(
         !err && text.contains("Entwurf") && text.contains("2 angemeldete Empfänger"),
         "{text}"
     );
 
-    // Freigabe mit dem Code der letzten Test-Mail: alle Angemeldeten, nicht die Abgemeldeten.
+    // Release with the code of the last test mail: all subscribers, not the unsubscribed.
     let (err, text, d) = mcp.werkzeug(
         "freigeben",
         json!({"id": id, "freigabe_code": format!(" {code} ")}),
@@ -1930,7 +1930,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         "nur die zwei Test-Mails"
     );
 
-    // Ein neues Gespräch findet den Newsletter ohne Nummer über die Liste.
+    // A new conversation finds the newsletter without a number through the list.
     let mut neu = app.mcp(&[]);
     let (err, text, d) = neu.werkzeug("campaign_list", json!({}));
     assert!(!err, "{text}");
@@ -1955,7 +1955,7 @@ async fn r_assistent_leerer_verteiler_und_fotos() {
     app.pruefadressen(&pruefer).await;
     let mut mcp = app.mcp(&[]);
 
-    // Fotos nur als https-Link; eingebettete oder lokale Bilder werden mit Erklärung abgelehnt.
+    // Photos only as an https link; embedded or local images are rejected with an explanation.
     for src in [
         "data:image/png;base64,AAAA",
         "foto.jpg",
@@ -1987,7 +1987,7 @@ async fn r_assistent_leerer_verteiler_und_fotos() {
         err && text.contains("keine angemeldeten Kontakte"),
         "{text}"
     );
-    // Der Newsletter ist nicht verbraucht: weiter Entwurf und änderbar.
+    // The newsletter is not used up: still a draft and editable.
     assert_eq!(app.bericht(&id.to_string())["status"], "draft");
     let (err, text, _) = mcp.werkzeug(
         "entwurf_speichern",
@@ -1996,7 +1996,7 @@ async fn r_assistent_leerer_verteiler_und_fotos() {
     assert!(!err, "{text}");
 }
 
-// Mehrere Threads: der ablehnende SMTP-Server läuft im selben Prozess, während der Aufruf blockiert wartet.
+// Several threads: the rejecting SMTP server runs in the same process while the call waits, blocked.
 #[tokio::test(flavor = "multi_thread")]
 async fn t_assistent_test_mail_wenn_der_postausgang_ablehnt() {
     let smtp = ablehnender_smtp().await;
@@ -2103,7 +2103,7 @@ async fn q_assistent_import_mailchimp_mit_probelauf() {
     falsch["ausfuehren_code"] = json!("falsch");
     let (err, text, _) = mcp.werkzeug("import_mailchimp", falsch);
     assert!(err, "{text}");
-    // Ein Code gilt nur für genau diese Dateien und Einstellungen.
+    // A code is valid only for exactly these files and settings.
     let mut anders = dateien.clone();
     anders["zeitzone"] = json!("UTC");
     anders["ausfuehren_code"] = json!(code);
@@ -2323,7 +2323,7 @@ async fn mcp_import_sends_no_mail_and_keeps_approved_recipients() {
     t.assert_no_mail().await;
 }
 
-/// Der Import über den Assistenten wirkt nur auf den gewählten Newsletter (Prüfrunde, Fund S9).
+/// The import through the assistant affects only the chosen newsletter (review round, finding S9).
 #[tokio::test]
 async fn q_assistent_import_wirkt_nur_auf_den_gewaehlten_newsletter() {
     let app = start().await;
@@ -2339,7 +2339,7 @@ async fn q_assistent_import_wirkt_nur_auf_den_gewaehlten_newsletter() {
     .await
     .unwrap()
     .last_insert_id();
-    // Gustav steht in der Abmelde-Datei, ist aber nur bei Newsletter 1 angemeldet.
+    // Gustav is in the unsubscribe file but is only subscribed to newsletter 1.
     app.kontakt("import-gustav@example.test", "subscribed")
         .await;
     sqlx::query(
@@ -2389,7 +2389,7 @@ async fn q_assistent_import_wirkt_nur_auf_den_gewaehlten_newsletter() {
 
 #[tokio::test]
 async fn w_healthcheck_unterkommando() {
-    // Für den Container-Healthcheck: das Abbild enthält weder Shell noch curl.
+    // For the container health check: the image contains neither a shell nor curl.
     let app = start().await;
     let listen = app.base.trim_start_matches("http://").to_string();
     let lauf = |listen: String| {
@@ -2401,7 +2401,7 @@ async fn w_healthcheck_unterkommando() {
     };
     let gut = lauf(listen);
     assert!(gut.status.success(), "{gut:?}");
-    // Platzhalter-Adresse wie im Container: geprüft wird über die Loopback-Adresse.
+    // Placeholder address as in the container: checked through the loopback address.
     let port = app.base.rsplit(':').next().unwrap();
     let gut = lauf(format!("0.0.0.0:{port}"));
     assert!(gut.status.success(), "{gut:?}");
@@ -2410,7 +2410,7 @@ async fn w_healthcheck_unterkommando() {
 }
 
 impl App {
-    /// Anzahl der Mails an `to` in Mailpit (ohne Warten).
+    /// Number of mails to `to` in Mailpit (without waiting).
     async fn mail_count(&self, to: &str) -> u64 {
         let q = url::form_urlencoded::byte_serialize(format!("to:\"{to}\"").as_bytes())
             .collect::<String>();
@@ -2443,8 +2443,8 @@ impl App {
     }
 }
 
-/// F6 (Audit 03.12.): Anfragen fremder Webseiten (text/plain ohne Vorabfrage, fremder Origin) lösen
-/// weder Anmeldung noch Mail aus; eigene Oberfläche und Ein-Klick-Abmeldung gehen weiter.
+/// F6 (audit 03.12.): requests from foreign websites (text/plain without preflight, foreign Origin) trigger
+/// neither a signup nor a mail; our own interface and one-click unsubscribe still work.
 #[tokio::test]
 async fn sec_f6_keine_anfragen_fremder_webseiten() {
     let app = start().await;
@@ -2482,10 +2482,10 @@ async fn sec_f6_keine_anfragen_fremder_webseiten() {
         "Kontakt angelegt"
     );
     assert_eq!(app.mail_count(&neu).await, 0);
-    // Nur Bestätigungs- und Willkommens-Mail, keine Abmelde-Link-Mail.
+    // Only confirmation and welcome mail, no unsubscribe link mail.
     assert_eq!(app.mail_count(&abonniert).await, 2);
 
-    // Eigene Oberfläche: gleicher Ursprung mit JSON.
+    // Our own interface: same origin with JSON.
     let r = app
         .post_raw(
             "/api/subscribe",
@@ -2497,7 +2497,7 @@ async fn sec_f6_keine_anfragen_fremder_webseiten() {
     assert_eq!(r.status(), 200);
     app.mail_id(&neu, "Bitte bestätigen Sie").await;
 
-    // Ein-Klick-Abmeldung aus dem Mail-Programm (Formular, ohne Prüfung) wirkt weiter.
+    // One-click unsubscribe from the mail program (form, without a check) still works.
     let headers = app.mail_headers(&welcome).await;
     let lu = headers["List-Unsubscribe"][0].as_str().unwrap();
     let url = lu
@@ -2519,7 +2519,7 @@ async fn sec_f6_keine_anfragen_fremder_webseiten() {
     assert_eq!(app.contact(&abonniert).await.status, "unsubscribed");
 }
 
-/// Attrappe eines Mailservers, der jede Mail annimmt, aber erst nach `ms` Millisekunden grüßt.
+/// Fake mail server that accepts every mail but greets only after `ms` milliseconds.
 async fn langsamer_smtp(ms: u64) -> String {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2561,14 +2561,14 @@ async fn langsamer_smtp(ms: u64) -> String {
     addr
 }
 
-/// F1 (Audit 03.12.): Antwortzeit und Status verraten nicht, ob eine Adresse abonniert ist,
-/// auch nicht bei langsamem oder ausgefallenem Mailserver.
+/// F1 (audit 03.12.): response time and status do not reveal whether an address is subscribed,
+/// not even with a slow or failed mail server.
 #[tokio::test]
 async fn sec_f1_antwort_verraet_keinen_abonnentenstatus() {
     let app = start().await;
     let dabei = unique("f1-dabei");
     app.subscribe(&dabei).await;
-    // Gleiche Datenbank, aber Mailserver mit 10 s Verzögerung (Abstand zur Grenze von 5 s, auch unter Last).
+    // Same database, but a mail server with 10 s delay (distance to the 5 s limit, also under load).
     let langsam = start_with(
         Some(app.db.clone()),
         Some(langsamer_smtp(10_000).await),
@@ -2590,10 +2590,10 @@ async fn sec_f1_antwort_verraet_keinen_abonnentenstatus() {
         assert_eq!(antworten[0], antworten[1], "{pfad}");
         assert_eq!(antworten[0].0, 200, "{pfad}");
     }
-    // Die Bestätigungs-Mail ist trotzdem verschickt worden (Kontakt wartet).
+    // The confirmation mail was sent nevertheless (contact is waiting).
     assert_eq!(langsam.contact(&unbekannt).await.status, "pending");
 
-    // Mailserver nicht erreichbar: dieselbe Antwort, kein 503.
+    // Mail server unreachable: the same answer, no 503.
     let weg = start_with(
         Some(app.db.clone()),
         Some(format!("127.0.0.1:{}", free_port())),
@@ -2620,8 +2620,8 @@ async fn sec_f1_antwort_verraet_keinen_abonnentenstatus() {
     assert_eq!(a.0, 200);
 }
 
-/// F2 (Audit 03.12.): Wer nur die Adresse kennt, hebt mit einer Neuanmeldung weder die Abmeldung noch
-/// ihren Nachweis auf; ein späterer Import mit einer älteren Angemeldet-Datei macht den Kontakt nicht aktiv.
+/// F2 (audit 03.12.): whoever only knows the address undoes neither the unsubscribe nor its proof by
+/// signing up again; a later import with an older subscribed file does not make the contact active.
 #[tokio::test]
 async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
     let app = start().await;
@@ -2641,7 +2641,7 @@ async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
     let vorher = app.contact(&email).await;
     assert_eq!(vorher.status, "unsubscribed");
 
-    // Fremde Neuanmeldung (ohne Zugriff aufs Postfach).
+    // A stranger signs up again (without access to the mailbox).
     let r = app
         .post_json(
             "/api/subscribe",
@@ -2656,7 +2656,7 @@ async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
     assert_eq!(nachher.signup_ip, vorher.signup_ip);
     assert_eq!(nachher.source, vorher.source);
 
-    // Import einer älteren Mailchimp-Datei, die die Adresse als angemeldet führt.
+    // Import of an older Mailchimp file that lists the address as subscribed.
     let dir = testdb::temp_dir().join(format!("newsletter-f2-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let kopf = |name: &str| {
@@ -2694,8 +2694,8 @@ async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
     assert_eq!(app.contact(&email).await.status, "unsubscribed", "{out}");
 }
 
-/// Karte A15787B6: Wer sich abgemeldet hat, bleibt ohne Klick abgemeldet (samt Zeitstempel). Zwei
-/// Neuanmeldungen direkt nacheinander schicken genau eine Bestätigungs-Mail; erst deren Link meldet wieder an.
+/// Card A15787B6: whoever has unsubscribed stays unsubscribed without a click (with timestamp). Two
+/// signups right after each other send exactly one confirmation mail; only its link signs up again.
 #[tokio::test]
 async fn sec_abgemeldet_bleibt_bis_zur_bestaetigung() {
     let app = start().await;
@@ -2724,7 +2724,7 @@ async fn sec_abgemeldet_bleibt_bis_zur_bestaetigung() {
     assert_eq!(nachher.status, "unsubscribed");
     assert_eq!(nachher.unsubscribed_at, vorher.unsubscribed_at);
 
-    // Der Link der einen Mail gilt und meldet wieder an.
+    // The link of the one mail is valid and signs up again.
     let text = app.mail_text(&mail).await;
     let link = text
         .split_whitespace()
@@ -2739,13 +2739,13 @@ async fn sec_abgemeldet_bleibt_bis_zur_bestaetigung() {
     assert_eq!(c.unsubscribed_at, None);
 }
 
-/// F3 (Audit 03.12.): Keine Mailflut an eine fremde Adresse: je Empfänger eine Bestätigungs-Mail im
-/// Zeitfenster; die Drossel je IP zählt IPv6 je /64.
+/// F3 (audit 03.12.): no mail flood to a foreign address: one confirmation mail per recipient in the
+/// time window; the throttle per IP counts IPv6 per /64.
 #[tokio::test]
 async fn sec_f3_mailgrenze_je_empfaenger_und_ipv6_je_64() {
     let app = start_with(None, None, &[("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1")]).await;
     let ziel = unique("f3-ziel");
-    // Wechselnde Absender aus verschiedenen /64 (Drossel je IP greift nicht), dieselbe Zieladresse.
+    // Changing senders from different /64s (throttle per IP does not apply), the same target address.
     for i in 1..=10 {
         let r = app
             .http
@@ -2761,7 +2761,7 @@ async fn sec_f3_mailgrenze_je_empfaenger_und_ipv6_je_64() {
     app.wait_for_outbox().await;
     assert_eq!(app.mail_count(&ziel).await, 1);
 
-    // Wechselnde Adressen aus einem /64: ab der sechsten Anfrage gedrosselt.
+    // Changing addresses from one /64: throttled from the sixth request on.
     let mut status = vec![];
     for i in 1..=6 {
         let r = app
@@ -2780,8 +2780,8 @@ async fn sec_f3_mailgrenze_je_empfaenger_und_ipv6_je_64() {
 /// Log line of `smtp_ohne_starttls` once a connection is over.
 const CONNECTION_CLOSED: &str = "<connection closed>";
 
-/// Attrappe eines Mailservers, der Anmeldung (AUTH) anbietet, aber kein STARTTLS, und jede empfangene
-/// Zeile mitschreibt.
+/// Fake mail server that offers login (AUTH) but no STARTTLS, and records every line
+/// received.
 async fn smtp_ohne_starttls() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -2831,8 +2831,8 @@ async fn smtp_ohne_starttls() -> (String, std::sync::Arc<std::sync::Mutex<Vec<St
     (addr, log)
 }
 
-/// F4 (Audit 03.12.): Ohne TLS gehen weder Zugangsdaten noch Mails an den SMTP-Server. Standard ist
-/// Encryption `required`; plain text only explicitly with `none` and without credentials (checked when the mail
+/// F4 (audit 03.12.): without TLS neither credentials nor mails go to the SMTP server. The default is
+/// encryption `required`; plain text only explicitly with `none` and without credentials (checked when the mail
 /// server is saved, see the unit tests of `mailserver`).
 #[tokio::test]
 async fn sec_f4_smtp_verlangt_tls() {
@@ -2872,8 +2872,8 @@ async fn sec_f4_smtp_verlangt_tls() {
     );
 }
 
-/// F5 (Audit 03.12.): Eine Anmeldung mit `vİctim@` (İ U+0130) ändert `victim@` nicht und schickt dessen
-/// Bestätigungs-Token nicht an die andere Adresse.
+/// F5 (audit 03.12.): a signup with `vİctim@` (İ U+0130) does not change `victim@` and does not send its
+/// confirmation token to the other address.
 #[tokio::test]
 async fn sec_f5_aehnliche_adresse_trifft_keinen_fremden_kontakt() {
     let app = start().await;
@@ -2900,7 +2900,7 @@ async fn sec_f5_aehnliche_adresse_trifft_keinen_fremden_kontakt() {
         .await;
     assert_eq!(r.status(), 422);
     app.wait_for_outbox().await;
-    // Die Suche von Mailpit faltet Zeichen; daher exakt nach Empfänger zählen.
+    // Mailpit's search folds characters; so count exactly by recipient.
     let alle: Value = app
         .http
         .get(format!("{}/api/v1/messages?limit=1000", app.mailpit))
@@ -2929,8 +2929,8 @@ async fn sec_f5_aehnliche_adresse_trifft_keinen_fremden_kontakt() {
     assert_eq!(app.contact(&opfer).await.status, "unsubscribed");
 }
 
-/// SMTP-Vermittler vor Mailpit: Empfänger mit „unbekannt“ in der Adresse lehnt er so ab, wie es ein
-/// echter Mailserver tut (550, englischer Text); alles andere reicht er unverändert an Mailpit weiter.
+/// SMTP go-between in front of Mailpit: it rejects recipients with „unbekannt“ in the address the way a
+/// real mail server does (550, English text); everything else it passes on to Mailpit unchanged.
 async fn teils_ablehnender_smtp() -> String {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let ziel = env("E2E_SMTP_ADDR");
@@ -2948,7 +2948,7 @@ async fn teils_ablehnender_smtp() -> String {
                 let mut ur = BufReader::new(ur);
                 let (r, mut w) = s.into_split();
                 let mut r = BufReader::new(r);
-                // Eine (auch mehrzeilige) Antwort von Mailpit an den Client weiterreichen.
+                // Pass a (possibly multi-line) answer of Mailpit on to the client.
                 async fn antwort(
                     ur: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
                     w: &mut tokio::net::tcp::OwnedWriteHalf,
@@ -3040,11 +3040,11 @@ async fn u_rueckmeldung_nennt_gruende_verstaendlich() {
         assert!(!text.contains(roh), "„{roh}“ in der Rückmeldung:\n{text}");
     }
     assert_eq!(app.mails_an(&gut).await.len(), 1);
-    // Auch der Assistent bekommt nur den einfachen Grund, nie den Rohtext des Mailservers.
+    // The assistant too only gets the plain reason, never the mail server's raw text.
     let mut mcp = app.mcp(&[]);
     let (err, text, b) = mcp.werkzeug("bericht", json!({"id": id.parse::<u64>().unwrap()}));
     assert!(!err && text.contains("Postfach gibt es nicht"), "{text}");
-    // Was die Kundin mit den Adressen tun kann: nichts selbst eintragen, Leser melden sich selbst an.
+    // What the customer can do with the addresses: enter nothing themselves, readers sign up themselves.
     assert!(text.contains("Anmeldung auf der Website"), "{text}");
     let alles = format!("{text}\n{b}");
     for roh in ["550", "5.1.1", "Recipient", "rejected", "SMTP", "error"] {
@@ -3076,7 +3076,7 @@ async fn v_freigabe_code_nach_fuenf_fehlversuchen_gesperrt() {
             .await,
     );
     let falsch = if code == "000000" { "111111" } else { "000000" };
-    // Vier Fehlversuche über den Assistenten, der fünfte über die Kommandozeile: beide zählen.
+    // Four failed attempts through the assistant, the fifth through the command line: both count.
     for noch in (1..=4).rev() {
         let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": falsch}));
         assert!(err && text.contains(&format!("Noch {noch} ")), "{text}");
@@ -3085,7 +3085,7 @@ async fn v_freigabe_code_nach_fuenf_fehlversuchen_gesperrt() {
     assert!(!ok && err.contains("neue Test-Mail"), "{out}\n{err}");
     let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": code}));
     assert!(err && text.contains("neue Test-Mail"), "{text}");
-    // Neue Test-Mail, neuer Code: jetzt geht die Freigabe über die Kommandozeile.
+    // New test mail, new code: now the release through the command line works.
     mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": pruefer}));
     let neu = loop {
         let mails = app.mails_an(&pruefer).await;
@@ -3097,8 +3097,8 @@ async fn v_freigabe_code_nach_fuenf_fehlversuchen_gesperrt() {
     assert_eq!(app.cli(&["approve", &id.to_string(), &neu]), "1");
 }
 
-/// Befund aus einem echten Gespräch mit dem Assistenten: Er kennt die Prüfadresse nicht und fragte die
-/// Person danach; außerdem reicht der Client nur die strukturierte Antwort weiter, nicht den Text.
+/// Finding from a real conversation with the assistant: it does not know the test address and asked the
+/// person for it; besides, the client passes on only the structured answer, not the text.
 #[tokio::test]
 async fn x_test_mail_ohne_adresse_und_meldung_in_der_strukturierten_antwort() {
     let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
@@ -3126,7 +3126,7 @@ async fn x_test_mail_ohne_adresse_und_meldung_in_der_strukturierten_antwort() {
     assert_eq!(d["meldung"], json!(text), "{d}");
     let id = d["id"].as_u64().unwrap();
 
-    // Ohne Adresse an die erste eingetragene Prüfadresse.
+    // Without an address to the first registered test address.
     let (err, text, d) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
     assert!(!err, "{text}");
     assert!(text.contains(&pruefer), "{text}");
@@ -3138,10 +3138,10 @@ async fn x_test_mail_ohne_adresse_und_meldung_in_der_strukturierten_antwort() {
     assert_eq!(d["meldung"], json!(text), "{d}");
 }
 
-/// Öffentlicher MCP-Endpunkt: erster Verwalter über den Einrichtungslink aus `newsletter benutzer anlegen`,
-/// Passkey auf einem virtuellen Authenticator, echter OAuth-Ablauf mit Selbstanmeldung des Clients,
-/// Anmeldung per Passkey, PKCE-Tausch und Refresh, dann Entwurf, Test-Mail (Mailpit), Freigabe mit dem
-/// Code aus der Test-Mail und Versand an alle. Nur Testdaten.
+/// Public MCP endpoint: first administrator through the setup link from `newsletter benutzer anlegen`,
+/// passkey on a virtual authenticator, real OAuth flow with the client registering itself,
+/// login by passkey, PKCE exchange and refresh, then draft, test mail (Mailpit), release with the
+/// code from the test mail and sending to all. Test data only.
 #[tokio::test]
 async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     use base64::Engine;
@@ -3170,7 +3170,7 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
         r.send()
     };
 
-    // Schnellprobe wie in der Deploy-Anleitung: 401 ohne Token, Metadaten erreichbar.
+    // Quick probe as in the deploy guide: 401 without a token, metadata reachable.
     let r = mcp(None, json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
         .await
         .unwrap();
@@ -3195,8 +3195,8 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
         .unwrap();
     assert_eq!(asm["issuer"], app.base);
 
-    // Erster Verwalter wie auf dem Server: einmaliger Link aus `newsletter benutzer anlegen` (Gruppe
-    // „Verwaltung“ hat beide Assistenten-Rechte), Passkey über diesen Link auf einem virtuellen Gerät.
+    // First administrator as on the server: one-time link from `newsletter benutzer anlegen` (group
+    // „Verwaltung“ has both assistant rights), passkey through this link on a virtual device.
     let email = unique("rmcpleitung");
     let (ok, link, err) = app.befehl(&[
         "benutzer", "anlegen", "--email", &email, "--name", "Leitung",
@@ -3230,7 +3230,7 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     .await
     .unwrap();
     assert_eq!(r.status(), 200, "{}", r.text().await.unwrap());
-    // Ein Passwort gibt es nirgends mehr.
+    // There is no password anywhere any more.
     let r = api(
         "sign-in",
         json!({"email": email, "passwort": "irgendein-langes-passwort"}),
@@ -3239,7 +3239,7 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     .unwrap();
     assert_eq!(r.status(), 401);
 
-    // Client meldet sich selbst an (wie Claude beim Eintragen der Connector-URL).
+    // The client registers itself (like Claude when the connector URL is entered).
     let redirect = "http://127.0.0.1:9/callback";
     let reg: Value = app
         .http
@@ -3281,7 +3281,7 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
         html.contains("type=\"password\""),
         "Passwort neben dem Passkey: {html}"
     );
-    // Wie /oauth/passkey.js: Optionen holen, das Gerät unterschreibt, das Formular geht ab.
+    // Like /oauth/passkey.js: fetch options, the device signs, the form is submitted.
     let o: Value = app
         .http
         .post(format!("{}/oauth/passkey/optionen", app.base))
@@ -3328,7 +3328,7 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     .await
     .unwrap();
     assert_eq!(t["scope"], "assistent.lesen assistent.versenden", "{t}");
-    // Erneuern liefert ein neues Paar; damit geht es weiter.
+    // Refreshing returns a new pair; it goes on with that.
     let t: Value = tausch(vec![
         ("grant_type", "refresh_token".into()),
         ("refresh_token", t["refresh_token"].as_str().unwrap().into()),
@@ -3407,7 +3407,7 @@ async fn y_remote_mcp_role_rights() {
         ("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer),
     ])
     .await;
-    // Zwei Newsletter, drei Leser: einer nur bei Newsletter 1, einer nur bei Newsletter 2, einer bei beiden.
+    // Two newsletters, three readers: one only in newsletter 1, one only in newsletter 2, one in both.
     let n1: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard = 1")
         .fetch_one(app.store.pool())
         .await
@@ -3428,7 +3428,7 @@ async fn y_remote_mcp_role_rights() {
         (&beide, vec![n1, n2]),
     ] {
         app.kontakt(e, "subscribed").await;
-        // Der Spiegel von Stufe B legt Abos nur bei genau einem Newsletter an; hier setzen wir sie selbst.
+        // The mirror of stage B creates subscriptions only with exactly one newsletter; here we set them ourselves.
         sqlx::query(
             "DELETE FROM abos WHERE contact_id = (SELECT id FROM contacts WHERE email = ?)",
         )
@@ -3543,7 +3543,7 @@ async fn y_remote_mcp_role_rights() {
         .json()
         .await
         .unwrap();
-    // Echter OAuth-Ablauf je Person: Client anmelden, Passkey, Code gegen Token tauschen.
+    // Real OAuth flow per person: register the client, passkey, exchange the code for a token.
     let zugang = async |geraet: &mut newsletter::passkey::testgeraet::Geraet| -> String {
         let redirect = "http://127.0.0.1:9/callback";
         let reg: Value = app
@@ -3661,7 +3661,7 @@ async fn y_remote_mcp_role_rights() {
         .await
         .unwrap();
     assert_eq!(ziel, n2);
-    // Mit Rechten: Test-Mail, Freigabe mit Code; die Mail geht nur an die Abos von Newsletter 2.
+    // With rights: test mail, release with code; the mail goes only to the subscriptions of newsletter 2.
     let (err, text, _) = werkzeug(&t_alle, "test_mail_senden", json!({"id": id})).await;
     assert!(!err, "{text}");
     let mid = app.mail_id(&pruefer, &format!("[Test] {betreff}")).await;
@@ -3714,7 +3714,7 @@ async fn y_remote_mcp_role_rights() {
     assert!(err && text.contains("fehlt dir das Recht"), "{text}");
     assert!(app.mails_an(&nur_eins).await.is_empty());
 
-    // Freigabe im erlaubten Newsletter: nur die Abos von Newsletter 1 bekommen die Mail.
+    // Release in the allowed newsletter: only the subscriptions of newsletter 1 get the mail.
     let (err, text, d) = werkzeug(
         &t_eins,
         "freigeben",
@@ -3735,7 +3735,7 @@ async fn y_remote_mcp_role_rights() {
         "kein Abo bei Newsletter 1"
     );
 
-    // Name (`newsletter.bearbeiten`, je Newsletter) und Kennung (`newsletter.verwalten`) über den Assistenten.
+    // Name (`newsletter.bearbeiten`, per newsletter) and slug (`newsletter.verwalten`) through the assistant.
     let (err, text, _) = werkzeug(
         &t_eins,
         "newsletter_aendern",
@@ -3763,7 +3763,7 @@ async fn y_remote_mcp_role_rights() {
         "{text}"
     );
 
-    // Dasselbe über die Verwaltung des laufenden Programms.
+    // The same through the administration of the running program.
     for (person, n, pfad, body, status) in [
         (eins_id, n1, "slug", json!({"kennung": "gekapert"}), 403),
         (alle_id, n2, "slug", json!({"kennung": "kueche"}), 200),
@@ -3803,9 +3803,9 @@ async fn y_remote_mcp_role_rights() {
     );
 }
 
-/// Swarm-Betrieb (Regelwerk MIGRATION-JOB, SECRETS, HEALTH): Die Repliken migrieren nicht selbst
-/// (`NEWSLETTER_MIGRATE_ON_START=aus`), `/ready` meldet 503, bis der Einmal-Job `newsletter migrate`
-/// gelaufen ist; die Datenbank-Adresse kommt als Datei (`DATABASE_URL_FILE`, wie ein Swarm-Secret).
+/// Swarm operation (rule set MIGRATION-JOB, SECRETS, HEALTH): the replicas do not migrate themselves
+/// (`NEWSLETTER_MIGRATE_ON_START=aus`), `/ready` reports 503 until the one-time job `newsletter migrate`
+/// has run; the database address comes as a file (`DATABASE_URL_FILE`, like a Swarm secret).
 #[tokio::test]
 async fn x_migration_als_job_und_geheimnis_aus_datei() {
     let db = testdb::fresh_url().await;
@@ -3863,7 +3863,7 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
 
     let out = programm().arg("migrate").output().expect("migrate starten");
     assert!(out.status.success(), "{out:?}");
-    // Ein zweiter Lauf findet nichts mehr zu tun und gelingt ebenso (Job darf wiederholt werden).
+    // A second run finds nothing left to do and succeeds as well (the job may be repeated).
     let out = programm().arg("migrate").output().expect("migrate starten");
     assert!(out.status.success(), "{out:?}");
 
@@ -3892,8 +3892,8 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Testfoto wie vom Handy: 2400×1600, im Exif „um 90° gedreht“ (Orientation 6) und mit einer
-/// Ortsangabe, die nach der Übernahme nicht mehr im Bild stehen darf.
+/// Test photo like from a phone: 2400×1600, „rotated by 90°“ in Exif (orientation 6) and with a
+/// location, which must not be in the image any more after the import.
 fn handyfoto() -> Vec<u8> {
     let img = image::RgbImage::from_fn(2400, 1600, |x, y| {
         image::Rgb([(x / 10) as u8, (y / 7) as u8, 160])
@@ -3916,7 +3916,7 @@ fn handyfoto() -> Vec<u8> {
     jpeg
 }
 
-/// Kleiner Webserver als Ablage eines Chats: liefert Anhänge unter kurzlebigen Links aus.
+/// Small web server as the file store of a chat: serves attachments under short-lived links.
 async fn chat_ablage() -> String {
     let foto = std::sync::Arc::new(handyfoto());
     // A second, smaller image for replacing a medium.
@@ -3970,9 +3970,9 @@ async fn chat_ablage() -> String {
     origin
 }
 
-/// Stufe 2: Ein Foto aus dem Chat übernimmt der Assistent über den Download-Link des Anhangs. Das
-/// Programm lädt es nur von eingetragenen Quellen, dreht es richtig, verkleinert es auf Mailbreite,
-/// entfernt Exif-Daten (Ort) und legt es unter einem öffentlichen Link in „Medien“ ab; die Test-Mail zeigt es.
+/// Stage 2: the assistant takes a photo from the chat through the attachment's download link. The
+/// program loads it only from registered sources, rotates it correctly, scales it down to mail width,
+/// removes Exif data (location) and stores it under a public link in „Medien“; the test mail shows it.
 /// The old tool stays as an alias; nothing is deleted on its own any more.
 #[tokio::test(flavor = "multi_thread")]
 async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
@@ -3982,7 +3982,7 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
     let link = format!("{ablage}/anhang/foto.jpg?gueltig=5min");
     let beschreibung = "Blick ins neue Wartezimmer";
 
-    // Ohne eingetragene Quelle ist die Übernahme aus.
+    // Without a registered source the import is off.
     app.pruefadressen(&pruefer).await;
     let mut ohne = app.mcp(&[]);
     let (err, text, _) = ohne.werkzeug(
@@ -4008,8 +4008,8 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
         "{fu}"
     );
 
-    // Abgelehnt mit verständlichem Grund: fremde Quelle, Umleitung, kein Bild, abgelaufener Link,
-    // fehlende Beschreibung.
+    // Rejected with an understandable reason: foreign source, redirect, not an image, expired link,
+    // missing description.
     for (args, erwartet) in [
         (
             json!({"link": "https://example.test/foto.jpg", "beschreibung": "x"}),
@@ -4041,7 +4041,7 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
     let url = d["url"].as_str().unwrap().to_string();
     assert!(url.starts_with(&format!("{}/media/", app.base)), "{d}");
     assert!(url.ends_with(".jpg"), "{d}");
-    // Hochkant (Exif-Drehung angewendet) und auf 1200 Pixel Breite verkleinert.
+    // Portrait (Exif rotation applied) and scaled down to 1200 pixels width.
     assert_eq!(
         (d["breite"].as_u64(), d["hoehe"].as_u64()),
         (Some(1200), Some(1800)),
@@ -4072,7 +4072,7 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
         "Exif-Daten im Bild"
     );
 
-    // In den Entwurf und in die Test-Mail.
+    // Into the draft and into the test mail.
     let betreff = format!("Mit Foto {}", &pruefer[10..16]);
     let (err, text, d) = mcp.werkzeug(
         "entwurf_speichern",
@@ -4154,8 +4154,8 @@ async fn m_import_nimmt_das_zip_aus_mailchimp() {
     assert_eq!(app.alle_kontakte().await.len(), 5);
 }
 
-/// Ruft die PHP-Bibliothek wie der Server der Website auf (`sdk/php/tests/e2e_subscribe.php`), ohne die Laufzeit
-/// zu blockieren: Die Turnstile-Attrappe läuft im selben Test und muss währenddessen antworten.
+/// Calls the PHP library like the website's server (`sdk/php/tests/e2e_subscribe.php`), without blocking
+/// the runtime: the Turnstile fake runs in the same test and must answer meanwhile.
 async fn php_anmelden(
     base: &str,
     schluessel_datei: &str,
@@ -4178,7 +4178,7 @@ async fn php_anmelden(
     .await
 }
 
-/// Startet einen der Treiber in `sdk/php/tests/` und liest seine JSON-Ausgabe.
+/// Starts one of the drivers in `sdk/php/tests/` and reads its JSON output.
 async fn php_treiber(skript: &str, args: &[&str]) -> Value {
     let out = tokio::process::Command::new("php")
         .arg(format!(
@@ -4198,8 +4198,8 @@ async fn php_treiber(skript: &str, args: &[&str]) -> Value {
         .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)))
 }
 
-/// Lino 5.12.: Die Website reicht Anmeldungen über eine kleine PHP-Bibliothek weiter, angemeldet per
-/// Schlüssel und geprüft mit Turnstile. Gespeichert wird die IP des Lesers, nicht die des Website-Servers.
+/// Lino 5.12.: the website passes signups on through a small PHP library, authenticated by
+/// key and checked with Turnstile. The reader's IP is stored, not the website server's.
 #[tokio::test]
 async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
     let (turnstile, gesehen) = turnstile_attrappe().await;
@@ -4222,7 +4222,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
     .await;
     let datei = datei.to_str().unwrap();
 
-    // Leser 198.51.100.70 meldet sich auf der Website an; der Website-Server (127.0.0.1) reicht weiter.
+    // Reader 198.51.100.70 signs up on the website; the website server (127.0.0.1) passes it on.
     let e = unique("php");
     let r = php_anmelden(&app.base, datei, &e, "198.51.100.70", "gut", "").await;
     assert_eq!(r["ok"], true, "{r}");
@@ -4243,14 +4243,14 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
         "genau eine Bestätigungs-Mail"
     );
 
-    // Turnstile nicht bestanden: Feld `turnstile`, nichts gespeichert
+    // Turnstile not passed: field `turnstile`, nothing stored
     let e2 = unique("php-turnstile");
     let r = php_anmelden(&app.base, datei, &e2, "198.51.100.71", "schlecht", "").await;
     assert_eq!(r["ok"], false, "{r}");
     assert_eq!(r["field"], "turnstile", "{r}");
     assert!(app.store.contact_by_email(&e2).await.is_err());
 
-    // Falscher Schlüssel: abgelehnt, bevor Turnstile gefragt wird
+    // Wrong key: rejected before Turnstile is asked
     let falsch = dir.join("falscher-key");
     std::fs::write(&falsch, "falscher-schluessel-0123456789abcdef").unwrap();
     std::fs::set_permissions(&falsch, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -4271,8 +4271,8 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Mehrfach-Newsletter Stufe C (Karte CD5DB3F6) mit dem laufenden Programm und echten Mails: Website-Weg mit
-/// `newsletter`, eigene Bestätigung je Newsletter, Versand an die Abos, Ein-Klick-Abmeldung nur dieses Newsletters.
+/// Multiple newsletters stage C (card CD5DB3F6) with the running program and real mails: website way with
+/// `newsletter`, own confirmation per newsletter, sending to the subscriptions, one-click unsubscribe of this one only.
 #[tokio::test]
 async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo() {
     let (turnstile, _) = turnstile_attrappe().await;
@@ -4293,7 +4293,7 @@ async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo(
         ],
     )
     .await;
-    // Die Verwaltung für weitere Newsletter kommt mit Stufe D; bis dahin direkt in der Datenbank.
+    // The administration for further newsletters comes with stage D; until then directly in the database.
     sqlx::query(
         "INSERT INTO newsletters (mandant_id, kennung, name, beschreibung) \
          VALUES (1, 'rezepte', 'Rezepte & Tipps', 'Monatliche Ernährungstipps')",
@@ -4304,7 +4304,7 @@ async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo(
     assert_eq!(app.get("/subscribe/rezepte").await.status(), 200);
     assert_eq!(app.get("/subscribe/gibtsnicht").await.status(), 404);
 
-    // Website: Anmeldung für „rezepte“ über die PHP-Bibliothek.
+    // Website: signup for „rezepte“ through the PHP library.
     let e = unique("abo");
     let datei = datei.to_str().unwrap();
     let r = php_anmelden(&app.base, datei, &e, "198.51.100.73", "gut", "rezepte").await;
@@ -4319,7 +4319,7 @@ async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo(
     assert_eq!(r.status(), 200);
     app.mail_id(&e, "Willkommen: Rezepte & Tipps").await;
 
-    // Öffentliche Seite: dazu „Newsletter 1“, sofort und mit eigener Mail.
+    // Public page: add „Newsletter 1“, at once and with its own mail.
     let r = app
         .post_json(
             "/api/subscribe",
@@ -4335,7 +4335,7 @@ async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo(
         .await;
     app.mail_id(&e, "Willkommen: Newsletter 1").await;
 
-    // Versand an „rezepte“: Die laufende App verschickt ihn mit dem Abmelde-Link dieses Abos.
+    // Send to „rezepte“: the running app sends it with the unsubscribe link of this subscription.
     let rezepte: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE kennung = 'rezepte'")
         .fetch_one(app.store.pool())
         .await
@@ -4362,7 +4362,7 @@ async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo(
             .contains("Von „Rezepte & Tipps“ abmelden")
     );
 
-    // Ein Klick aus dem Mail-Programm (RFC 8058): nur dieses Abo.
+    // One click from the mail program (RFC 8058): only this subscription.
     let h = app.mail_headers(&id).await;
     let url = h["List-Unsubscribe"][0]
         .as_str()
@@ -4408,8 +4408,8 @@ async fn earlier_tag_entry(app: &App, key: &str, tag: &str, email: &str, ip: &st
     json!({"ok": status == 200, "status": status, "immediate": answer["immediate"] == json!(true)})
 }
 
-/// Karte 1214D1B3: Die Website merkt Personen über die PHP-Bibliothek für ein Angebot vor. Erst der Klick in der
-/// Mail setzt den Tag; zum Newsletter meldet er nicht an. Dazu alle fünf Werkzeuge des Assistenten.
+/// Card 1214D1B3: the website pre-registers people for an offer through the PHP library. Only the click in the
+/// mail sets the tag; it does not subscribe to the newsletter. Also all five tools of the assistant.
 #[tokio::test]
 async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     let (turnstile, _) = turnstile_attrappe().await;
@@ -4439,7 +4439,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         d["anzahl"].as_u64().unwrap()
     };
 
-    // Vormerken: eine Mail (die des Newsletters), noch kein Tag, noch nicht angemeldet.
+    // Pre-register: one mail (the newsletter's), no tag yet, not subscribed yet.
     let neu = unique("vormerkung");
     let r = vormerken(&neu, "198.51.100.80").await;
     assert_eq!(r["ok"], true, "{r}");
@@ -4451,8 +4451,8 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     assert_ne!(app.contact(&neu).await.status, "subscribed");
     assert_eq!(anzahl(&mut mcp), 0);
 
-    // Von Hand gesetzt, danach selbst über das Formular eingetragen: Die Adresse ist schon angemeldet, also keine
-    // Bestätigung, sondern eine Info-Mail; der Nachweis entsteht trotzdem.
+    // Set by hand, then signed up through the form themselves: the address is already subscribed, so no
+    // confirmation but an info mail; the proof is created nevertheless.
     let hand = unique("vonhand");
     app.kontakt(&hand, "subscribed").await;
     legacy_hand_tag(&app, &hand, "Kurs").await;
@@ -4478,7 +4478,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         .count();
     assert_eq!(infos, 1);
 
-    // Bestätigen wie auf der Seite hinter dem Link: ein Klick für Newsletter und Tag.
+    // Confirm as on the page behind the link: one click for newsletter and tag.
     let l = link(&mail, "/confirm");
     assert!(l.starts_with(&app.base), "{l}");
     assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
@@ -4487,12 +4487,12 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         .await;
     assert_eq!(r.status(), 200);
 
-    // Eine Eintragung über ein Formular mit Tag meldet beim Newsletter an.
+    // An entry through a form with a tag subscribes to the newsletter.
     assert_eq!(app.contact(&neu).await.status, "subscribed");
     assert_eq!(app.contact(&hand).await.status, "subscribed");
     assert_eq!(anzahl(&mut mcp), 2);
 
-    // Filtern, Nachweis und Export in der Verwaltung.
+    // Filtering, proof and export in the administration.
     let w = app.verwalter(&["Verwaltung"]).await;
     let (s, t) = app.v_get(&w, "tags").await;
     assert_eq!(s, 200, "{t}");
@@ -4532,7 +4532,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     let csv = csv.text().await.unwrap();
     assert!(csv.contains(&neu) && csv.contains("tag_seit"), "{csv}");
 
-    // Dasselbe über den Assistenten.
+    // The same through the assistant.
     let (err, text, _) = mcp.werkzeug("tags", json!({}));
     assert!(!err && text.contains("Kurs"), "{text}");
     for format in ["liste", "csv"] {
@@ -4541,7 +4541,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         assert!(!err && text.contains(&neu), "{format}: {text}");
     }
 
-    // Ein Newsletter an alle erreicht auch die, die sich über das Formular eingetragen haben.
+    // A newsletter to all also reaches those who signed up through the form.
     let betreff = format!("Neuigkeiten {}", unique("interesse"));
     let nl = app.newsletter(&betreff);
     assert_eq!(app.freigeben(&nl).await, "2");
@@ -4555,7 +4555,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         "Bestätigung, Willkommen und Newsletter: {an_neu:?}"
     );
 
-    // Austragen über den Link zum Tag (er steht in Mails an den Tag; hier der gespeicherte Token des Eintrags).
+    // Opt out through the link for the tag (it is in mails to the tag; here the stored token of the entry).
     let leave: String = sqlx::query_scalar(
         "SELECT token FROM tag_anmeldungen WHERE email_norm = ? AND widerrufen_at IS NULL",
     )
@@ -4575,7 +4575,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     );
     assert_eq!(anzahl(&mut mcp), 1);
 
-    // Löschen erst nach Rückfrage.
+    // Delete only after a confirmation question.
     let (err, text, _) = mcp.werkzeug("tag_loeschen", json!({"tag": "Kurs"}));
     assert!(!err && text.contains("1 Person"), "{text}");
     assert_eq!(anzahl(&mut mcp), 1);
@@ -4585,7 +4585,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     assert!(!err, "{text}");
     assert_eq!(d["tags"], json!([]));
 
-    // Unbekannter Tag: eine Ausnahme für die Website, nichts gespeichert.
+    // Unknown tag: an exception for the website, nothing stored.
     let fremd = unique("ohnetag");
     let r = vormerken(&fremd, "198.51.100.82").await;
     assert_eq!(r["status"], 404, "{r}");
@@ -4593,9 +4593,9 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Mailserver in der Verwaltung (Konzept Mandanten, Stufe 1)
+// Mail servers in the administration (tenants concept, stage 1)
 
-/// Angemeldete Person der Verwaltung (Sitzung direkt in der Datenbank; die Anmeldung selbst prüfen andere Tests).
+/// Logged-in person of the administration (session directly in the database; other tests check the login itself).
 struct Verwalter {
     email: String,
     token: String,
@@ -4603,7 +4603,7 @@ struct Verwalter {
 }
 
 impl App {
-    /// Legt eine Person in den Gruppen `gruppen` an und meldet sie an.
+    /// Creates a person in the groups `gruppen` and logs them in.
     async fn verwalter(&self, gruppen: &[&str]) -> Verwalter {
         let email = unique("msverwalter");
         let now = chrono::Utc::now();
@@ -4653,7 +4653,7 @@ impl App {
         (s, r.json().await.unwrap_or(Value::Null))
     }
 
-    /// Wie `v_post`, aber ohne die Mail-Bestätigung: so kommt der erste Klick beim Server an.
+    /// Like `v_post`, but without the mail confirmation: this is how the first click arrives at the server.
     async fn v_post_roh(&self, w: &Verwalter, pfad: &str, v: Value) -> (u16, Value) {
         let r = self
             .http
@@ -4669,7 +4669,7 @@ impl App {
         (s, r.json().await.unwrap_or(Value::Null))
     }
 
-    /// Eingabe für einen Mailserver, der auf Mailpit zeigt.
+    /// Input for a mail server pointing to Mailpit.
     fn ms_eingabe(&self, bezeichnung: &str, absender: &str, standard: bool) -> Value {
         let (h, p) = self.smtp.rsplit_once(':').unwrap();
         json!({
@@ -4693,8 +4693,8 @@ impl App {
     }
 }
 
-/// Ohne SMTP_* in der Umgebung startet das Programm ohne Mailserver; in der Verwaltung angelegt, geht die
-/// Test-Mail über ihn an die angemeldete Person in Mailpit. Das Passwort kommt nie zurück.
+/// Without SMTP_* in the environment the program starts without a mail server; once created in the administration, the
+/// test mail goes through it to the logged-in person in Mailpit. The password never comes back.
 #[tokio::test]
 async fn ms_mailserver_anlegen_und_test_mail() {
     let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
@@ -4703,7 +4703,7 @@ async fn ms_mailserver_anlegen_und_test_mail() {
     assert_eq!(s, 200, "{l}");
     assert_eq!(l["mailserver"], json!([]), "leer ohne Übernahme");
 
-    // Ohne Mailserver geht die Bestätigungs-Mail nicht raus, die Anmeldung bleibt aber gespeichert.
+    // Without a mail server the confirmation mail does not go out, but the signup stays stored.
     let leser = unique("msleser");
     let r = app
         .post_json(
@@ -4742,8 +4742,8 @@ async fn ms_mailserver_anlegen_und_test_mail() {
         "{from}"
     );
 
-    // Fehlerfall: Mailserver nicht erreichbar → einfacher Text, kein technischer Fehler.
-    // Mit Anmeldung: das Passwort steht nur verschlüsselt in der Datenbank und kommt nie zurück.
+    // Error case: mail server unreachable → plain text, no technical error.
+    // With login: the password is only stored encrypted in the database and never comes back.
     let mut kaputt = app.ms_eingabe("Kaputt", "kaputt@example.test", false);
     kaputt["host"] = json!("127.0.0.1");
     kaputt["port"] = json!(free_port());
@@ -4776,7 +4776,7 @@ async fn ms_mailserver_anlegen_und_test_mail() {
         "{t}"
     );
 
-    // Löschen: nicht, solange ein Absender ihn nutzt; ohne seinen Absender schon.
+    // Delete: not while a sender uses it; without its sender it works.
     let (s, t) = app
         .v_post(&w, &format!("mail-servers/{id}/delete"), json!({}))
         .await;
@@ -4798,13 +4798,13 @@ async fn ms_mailserver_anlegen_und_test_mail() {
     assert_eq!(l["mailserver"].as_array().unwrap().len(), 1, "{l}");
 }
 
-/// Zwei Mailserver: der dem Newsletter zugewiesene verschickt (Absender in Mailpit), der andere bleibt Standard; ein
-/// freigegebener Versand behält seinen Server, und im Entwurf gibt es keine zweite Wahl (Karte 9BF35111).
+/// Two mail servers: the one assigned to the newsletter sends (sender in Mailpit), the other stays the default; a
+/// released send keeps its server, and in the draft there is no second choice (card 9BF35111).
 #[tokio::test]
 async fn ms_two_mail_servers_the_assigned_one_sends() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
-    // Der erste kam aus der Umgebung (Übernahme) und ist Standard.
+    // The first one came from the environment (takeover) and is the default.
     let (_, l) = app.v_get(&w, "mail-servers").await;
     assert_eq!(l["mailserver"].as_array().unwrap().len(), 1, "{l}");
     assert_eq!(
@@ -4833,7 +4833,7 @@ async fn ms_two_mail_servers_the_assigned_one_sends() {
     app.kontakt(&leser, "subscribed").await;
     let betreff = format!("Vereinsnachrichten {}", &leser[7..13]);
     let id = app.newsletter(&betreff);
-    // Die Wahl je Entwurf gibt es nicht mehr.
+    // The choice per draft no longer exists.
     let (s, _) = app
         .v_post(
             &w,
@@ -4849,8 +4849,8 @@ async fn ms_two_mail_servers_the_assigned_one_sends() {
     let h = app.mail_headers(m[0]["ID"].as_str().unwrap()).await;
     let from = h["From"][0].as_str().unwrap();
     assert!(from.contains("verein@example.test"), "{from}");
-    // Gewählt: weder Absender noch Server löschbar. Zurück auf den Standard, dann geht es; der Newsletter behält
-    // seinen Bericht.
+    // Chosen: neither sender nor server deletable. Back to the default, then it works; the newsletter keeps
+    // its report.
     let (s, t) = app
         .v_post(&w, &format!("mail-servers/{verein}/delete"), json!({}))
         .await;
@@ -4874,7 +4874,7 @@ async fn ms_two_mail_servers_the_assigned_one_sends() {
     assert_eq!(app.bericht(&id)["sent"], 1);
 }
 
-/// Nur mit dem Recht „Mailserver einrichten“: alle Mailserver-Routen sind sonst 403, auch die Zuweisung.
+/// Only with the right „Mailserver einrichten“: all mail server routes are 403 otherwise, the assignment too.
 #[tokio::test]
 async fn ms_rechte() {
     let app = start().await;
@@ -4929,7 +4929,7 @@ async fn ms_rechte() {
             403
         );
     }
-    // Den Absender des Newsletters wählt nur, wer Mailserver einrichten darf (Karten 9BF35111, CE415332).
+    // Only whoever may set up mail servers chooses the newsletter's sender (cards 9BF35111, CE415332).
     for w in [&red, &pflege] {
         assert_eq!(app.v_get(w, "senders").await.0, 403);
         assert_eq!(
@@ -4947,8 +4947,8 @@ async fn ms_rechte() {
     );
 }
 
-/// Ein anderer Absender wird Standard für alle (Karte CE415332): danach ist genau dieser der Standard, der alte nicht
-/// mehr; ohne das Recht „Mailserver einrichten“ 403, unbekannte Nummer 404.
+/// Another sender becomes the default for all (card CE415332): afterwards exactly this one is the default, the old
+/// one no longer; without the right „Mailserver einrichten“ 403, unknown number 404.
 #[tokio::test]
 async fn ms_zum_standard_machen() {
     let app = start().await;
@@ -4988,7 +4988,7 @@ async fn ms_zum_standard_machen() {
         .map(|x| x["id"].as_u64().unwrap())
         .collect();
     assert_eq!(standard, vec![sender], "{l}");
-    // Der alte Absender ist jetzt löschbar und mit ihm sein Server, der neue Standard nicht.
+    // The old sender is now deletable and with it its server, the new default is not.
     let (s, _) = app
         .v_post(&chef, &format!("senders/{sender}/delete"), json!({}))
         .await;
@@ -5001,15 +5001,15 @@ async fn ms_zum_standard_machen() {
         .v_post(&chef, &format!("mail-servers/{alt}/delete"), json!({}))
         .await;
     assert_eq!(s, 200, "{j}");
-    // Zweimal hintereinander schadet nicht.
+    // Twice in a row does no harm.
     let (s, _) = app
         .v_post(&chef, &format!("senders/{sender}/default"), json!({}))
         .await;
     assert_eq!(s, 200);
 }
 
-/// Der Seitenkopf nennt den Kunden (Karte 046F640A), nicht den Absender: die Sitzung liefert nur den Kunden,
-/// auch ohne Mailserver.
+/// The page head names the customer (card 046F640A), not the sender: the session returns only the customer,
+/// also without a mail server.
 #[tokio::test]
 async fn ms_ohne_mailserver_hat_der_kopf_einen_namen() {
     let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
@@ -5023,8 +5023,8 @@ async fn ms_ohne_mailserver_hat_der_kopf_einen_namen() {
     assert_eq!(l["mailserver"], json!([]));
 }
 
-/// Ein Absendername mit E-Mail-Adresse oder spitzen Klammern wirkt in Postfächern wie eine Fälschung
-/// (Karte 046F640A): Anlegen und Ändern lehnen ihn ab und sagen, was ins Feld gehört.
+/// A sender name with an e-mail address or angle brackets looks like a forgery in mailboxes
+/// (card 046F640A): creating and changing reject it and say what belongs in the field.
 #[tokio::test]
 async fn ms_absendername_mit_adresse_wird_abgelehnt() {
     let app = start().await;
@@ -5050,15 +5050,15 @@ async fn ms_absendername_mit_adresse_wird_abgelehnt() {
     }
     let (_, nachher) = app.v_get(&w, "mail-servers").await;
     assert_eq!(nachher, l, "abgelehnte Eingaben ändern nichts");
-    // Ein „@“ ohne Adresse ist ein Name.
+    // An „@“ without an address is a name.
     let mut e = app.ms_eingabe("Zweiter", "zwei@example.test", false);
     e["absender_name"] = json!("Praxis @ Muster");
     let (s, j) = app.v_post(&w, "mail-servers", e).await;
     assert_eq!(s, 200, "{j}");
 }
 
-/// Bestehende Einträge mit Adresse im Absendernamen: Hinweis in „Mailserver“ und auf der Übersicht, geändert
-/// wird nichts, auch nicht beim nächsten Start.
+/// Existing entries with an address in the sender name: hint in „Mailserver“ and on the overview, nothing
+/// is changed, not at the next start either.
 #[tokio::test]
 async fn ms_bestehender_absendername_mit_adresse_bekommt_hinweis() {
     let db = testdb::fresh_url().await;
@@ -5079,7 +5079,7 @@ async fn ms_bestehender_absendername_mit_adresse_bekommt_hinweis() {
     assert_eq!(s, 200, "{u}");
     assert!(hinweise(&u).is_empty(), "{u}");
 
-    // So wie vor dieser Prüfung gespeichert.
+    // Stored the way it was before this check.
     let alt = "Newsletter <newsletter@example.test>";
     sqlx::query("UPDATE senders SET name = ?")
         .bind(alt)
@@ -5103,8 +5103,8 @@ async fn ms_bestehender_absendername_mit_adresse_bekommt_hinweis() {
     );
 }
 
-/// Die Zeile „Anmeldung“ an der Karte und der Hinweis darüber sagen dasselbe: Passwort gespeichert, fehlt oder
-/// nicht lesbar (gespeichert, aber mit dem aktuellen Schlüssel nicht zu entschlüsseln).
+/// The line „Anmeldung“ on the card and the hint above it say the same: password stored, missing or
+/// not readable (stored, but not decryptable with the current key).
 #[tokio::test]
 async fn ms_passwort_status_passt_zum_hinweis() {
     let app = start().await;
@@ -5143,7 +5143,7 @@ async fn ms_passwort_status_passt_zum_hinweis() {
     );
     assert_eq!(status(&l, ohne_id).0, json!("fehlt"), "{l}");
 
-    // Schlüssel passt nicht mehr (hier: unlesbarer Wert in der Datenbank).
+    // The key no longer fits (here: unreadable value in the database).
     sqlx::query("UPDATE mailserver SET passwort = 'v1:AAAAAAAAAAAAAAAAAAAAAAAA' WHERE id = ?")
         .bind(mit_id)
         .execute(app.store.pool())
@@ -5156,7 +5156,7 @@ async fn ms_passwort_status_passt_zum_hinweis() {
 }
 
 impl App {
-    /// POST an die Verwaltung beim Kunden `kunde` (Kopfzeile wie die Oberfläche).
+    /// POST to the administration for customer `kunde` (header like the interface).
     /// A key that existed before the key file was the only way (typed keys stay valid).
     async fn store_website_key(&self, customer: u64, key: &str) {
         newsletter::customer::save_settings(
@@ -5201,7 +5201,7 @@ impl App {
         (s, r.json().await.unwrap_or(Value::Null))
     }
 
-    /// Anmeldung, wie sie der Server einer Website weiterreicht.
+    /// Signup as the server of a website passes it on.
     async fn website_anmelden(&self, email: &str, schluessel: &str) -> u16 {
         let body = json!({"email": email, "einwilligung": true, "website": "", "quelle": "",
                           "leser_ip": "198.51.100.70", "turnstile": "gut"})
@@ -5223,7 +5223,7 @@ impl App {
             .as_u16()
     }
 
-    /// Status des Kontakts `email` bei Kunde `kunde` (gleiche Adresse kann bei zwei Kunden stehen).
+    /// State of contact `email` at customer `kunde` (the same address can exist at two customers).
     async fn status_von(&self, email: &str, kunde: u64) -> String {
         sqlx::query_scalar("SELECT status FROM contacts WHERE email = ? AND mandant_id = ?")
             .bind(email)
@@ -5233,8 +5233,8 @@ impl App {
             .unwrap()
     }
 
-    /// Wartet, bis an `to` eine Mail mit Betreff-Anfang `betreff` liegt, deren Text einen Link mit `pfad` enthält;
-    /// `ohne_k` verlangt, dass es kein Link unter `/c/…` ist (der Link von Kunde 1 hat keine Kennung im Pfad).
+    /// Waits until there is a mail to `to` with a subject starting with `betreff` whose text has a link with `pfad`;
+    /// `ohne_k` demands that it is no link under `/c/…` (customer 1's link has no slug in the path).
     async fn mail_mit_link(&self, to: &str, betreff: &str, pfad: &str, ohne_k: bool) -> String {
         for _ in 0..600 {
             for m in self.mails_an(to).await {
@@ -5265,7 +5265,7 @@ impl App {
     }
 }
 
-/// Wartet über das Werkzeug `bericht`, bis der Versand `id` des Kunden `kunde` `soll` Mails verschickt hat.
+/// Waits through the tool `bericht` until the send `id` of customer `kunde` has sent `soll` mails.
 async fn mcp_bericht_wartet(m: &mut Mcp, kunde: &str, id: u64, soll: u64) {
     let mut letzte = Value::Null;
     for _ in 0..600 {
@@ -5280,8 +5280,8 @@ async fn mcp_bericht_wartet(m: &mut Mcp, kunde: &str, id: u64, soll: u64) {
     panic!("Versand {id} erreicht {soll} nicht: {letzte}");
 }
 
-/// Mandanten Stufe 2 mit dem echten Programm: zweiter Kunde mit eigenem Absender, eigener Anmeldeseite und
-/// Website-Anbindung; Versand über den Assistenten nur an dessen Empfänger; danach Schlüsselwechsel.
+/// Tenants stage 2 with the real program: second customer with own sender, own signup page and
+/// website connection; sending through the assistant only to its recipients; then a key change.
 #[tokio::test]
 async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     const SCHLUESSEL_ERSTER: &str = "erster-kunde-schluessel-0123456789abcdef";
@@ -5326,7 +5326,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     assert_eq!(s, 200, "{a}");
     app.store_turnstile_secret(verein, "turnstile-geheim").await;
 
-    // Eigene Anmeldeseite und eigene Texte.
+    // Own signup page and own texts.
     assert_eq!(app.get("/c/beispielverein/subscribe").await.status(), 200);
     assert_eq!(app.get("/c/gibtsnicht/subscribe").await.status(), 404);
     let t: Value = app
@@ -5338,7 +5338,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     assert_eq!(t["thema"], "Neues vom Verein", "{t}");
     assert_eq!(t["absender"], "Beispielverein", "{t}");
 
-    // Der Schlüssel entscheidet, bei welchem Kunden die Website-Anmeldung landet.
+    // The key decides at which customer the website signup ends up.
     let patient = unique("patient");
     let mitglied = unique("mitglied");
     assert_eq!(app.website_anmelden(&patient, SCHLUESSEL_ERSTER).await, 200);
@@ -5354,7 +5354,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         .post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
-    // Auch der Kontakt von Kunde 1 ist bestätigt; sonst bewiese „keine Mail an patient“ unten nichts.
+    // Customer 1's contact is confirmed too; otherwise „no mail to patient“ below would prove nothing.
     let id = app.mail_id(&patient, "Bitte bestätigen Sie").await;
     let l = link(&app.mail_text(&id).await, "/confirm");
     let r = app
@@ -5362,7 +5362,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(app.status_von(&patient, 1).await, "subscribed");
-    // Dieselbe Adresse bei beiden Kunden: zwei getrennte Kontakte, je mit eigener Bestätigung.
+    // The same address at both customers: two separate contacts, each with its own confirmation.
     let gleich = unique("gleich");
     assert_eq!(app.website_anmelden(&gleich, SCHLUESSEL_ERSTER).await, 200);
     assert_eq!(app.website_anmelden(&gleich, SCHLUESSEL_VEREIN).await, 200);
@@ -5377,7 +5377,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         assert_eq!(app.status_von(&gleich, kunde).await, "subscribed");
     }
 
-    // Der Assistent arbeitet für den genannten Kunden; versendet wird nur an dessen Empfänger.
+    // The assistant works for the named customer; sending goes only to its recipients.
     let mut m = app.mcp(&[]);
     let (f, t, _) = m.werkzeug("newsletters", json!({}));
     assert!(!f && t.contains("Beispielverein"), "{t}");
@@ -5400,7 +5400,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         json!({"kunde": "Beispielverein", "id": nr, "freigabe_code": code}),
     );
     assert!(!f, "{t}");
-    // Nur die zwei bestätigten Kontakte des Vereins; patient (Kunde 1) und gleich bei Kunde 1 zählen nicht.
+    // Only the two confirmed contacts of the club; patient (customer 1) and gleich at customer 1 do not count.
     assert_eq!(d["empfaenger"], 2, "{t}");
     let id = app.mail_id(&mitglied, &betreff).await;
     let kopf = app.mail_headers(&id).await.to_string();
@@ -5427,7 +5427,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         "dieselbe Adresse bei Kunde 1 bekam den Newsletter des Vereins mit"
     );
 
-    // Abmelden mit dem Link des Vereins trifft nur den Kontakt des Vereins; bei Kunde 1 bleibt die Adresse angemeldet.
+    // Unsubscribing with the club's link hits only the club's contact; at customer 1 the address stays subscribed.
     let l = link(
         &app.mail_text(&gleich_id).await,
         "/c/beispielverein/unsubscribe",
@@ -5440,7 +5440,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     assert_eq!(app.status_von(&gleich, 1).await, "subscribed");
     assert_eq!(app.status_von(&mitglied, verein).await, "subscribed");
 
-    // Umgekehrt: Versand von Kunde 1 erreicht patient und gleich (dort noch angemeldet), nie den Verein.
+    // The other way round: customer 1's send reaches patient and gleich (still subscribed there), never the club.
     let praxis: String = sqlx::query_scalar("SELECT name FROM mandanten WHERE id = 1")
         .fetch_one(app.store.pool())
         .await
@@ -5478,7 +5478,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     );
     drop(m);
 
-    // Schlüsselwechsel: einmal mit beiden Schlüsseln starten, danach genügt der neue.
+    // Key change: start once with both keys, after that the new one is enough.
     let db = app.db.clone();
     drop(app);
     let vorher = start_with(
@@ -5516,8 +5516,8 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     danach.mail_id(&spaeter, "Bitte bestätigen Sie").await;
 }
 
-/// Ändert die Verwaltung die Adresse eines Empfängers beim zweiten Kunden, führt der Bestätigungs-Link auf dessen
-/// Seite (Name und Farbe), nicht auf die allgemeine des ersten Kunden.
+/// If the administration changes a recipient's address at the second customer, the confirmation link leads to its
+/// page (name and colour), not to the general one of the first customer.
 #[tokio::test]
 async fn z_adresswechsel_beim_zweiten_kunden_verlinkt_auf_seine_seite() {
     let app = start().await;
@@ -5574,8 +5574,8 @@ async fn z_adresswechsel_beim_zweiten_kunden_verlinkt_auf_seine_seite() {
     assert_eq!(app.customer_of(&neu).await, verein);
 }
 
-/// Swarm wie Todolino: Host, Port, Name und Benutzer als Variablen, nur das Passwort aus einer Datei (Secret).
-/// Das alte URL-Secret (samt `ssl-mode=required`) darf nach der Umstellung noch eingebunden sein und stört nicht.
+/// Swarm like Todolino: host, port, name and user as variables, only the password from a file (secret).
+/// The old URL secret (with `ssl-mode=required`) may still be mounted after the switch and does not interfere.
 #[tokio::test]
 async fn x_datenbank_aus_einzelnen_variablen() {
     let db = testdb::fresh_url().await;
@@ -5680,8 +5680,8 @@ async fn n_text_changes_in_the_administration_apply_without_restart() {
     assert_eq!(s["signup"]["button"], "Dabei sein");
 }
 
-/// Zwei Repliken an einer Datenbank: Was der Superadmin unter „Server“ in der einen ändert, gilt kurz danach auch
-/// in der anderen, ohne Neustart (Karte 11D4B3AD).
+/// Two replicas on one database: what the superadmin changes under „Server“ in one applies shortly after in the
+/// other too, without a restart (card 11D4B3AD).
 #[tokio::test]
 async fn server_aenderung_gilt_in_der_zweiten_replik() {
     let a = start().await;
@@ -5801,8 +5801,8 @@ async fn sensitive_server_customer_and_role_changes_need_fresh_confirmation() {
     assert_eq!(saved["rights"], json!(["kontakte.lesen"]), "{saved}");
 }
 
-/// Mailserver-Ziele: Ohne ausdrücklichen Testschalter lehnt die Verwaltung Adressen im eigenen Rechner und
-/// in privaten Netzen ab (Anlegen, Ändern und Test-Mail); öffentliche Adressen gehen. Mit Schalter gehen alle.
+/// Mail server targets: without an explicit test switch the administration rejects addresses on its own machine and
+/// in private networks (create, change and test mail); public addresses work. With the switch all work.
 #[tokio::test]
 async fn ms_interne_ziele_nur_mit_testschalter() {
     let app = start_with(None, None, &[("NEWSLETTER_MAILSERVER_INTERN", "aus")]).await;
@@ -5844,14 +5844,14 @@ async fn ms_interne_ziele_nur_mit_testschalter() {
         app.smtp.rsplit_once(':').unwrap().0
     );
 
-    // Eine öffentliche Adresse (Zielnetz aus der Dokumentation) wird angenommen.
+    // A public address (target network from the documentation range) is accepted.
     let mut e = app.ms_eingabe("Extern", "extern@example.test", false);
     e["host"] = json!("192.0.2.25");
     e["tls"] = json!("required");
     let (s, a) = app.v_post(&w, "mail-servers", e).await;
     assert_eq!(s, 200, "{a}");
 
-    // Test-Mail: Steht ein internes Ziel schon in der Datenbank (älterer Stand), geht keine Mail hinaus.
+    // Test mail: if an internal target is already in the database (older state), no mail goes out.
     let mail_vorher = app.mail_anzahl(&w.email).await;
     let (s, t) = app
         .v_post(&w, &format!("mail-servers/{uebernommen}/test"), json!({}))
@@ -5859,7 +5859,7 @@ async fn ms_interne_ziele_nur_mit_testschalter() {
     assert_eq!(s, 422, "{t}");
     assert_eq!(app.mail_anzahl(&w.email).await, mail_vorher);
 
-    // Mit Testschalter geht dasselbe Ziel.
+    // With the test switch the same target works.
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
     let (_, l) = app.v_get(&w, "mail-servers").await;
@@ -5870,7 +5870,7 @@ async fn ms_interne_ziele_nur_mit_testschalter() {
     assert_eq!(s, 200, "{t}");
 }
 
-/// Das gespeicherte Passwort folgt weder einem neuen Server noch Port noch Benutzer (HTTP, mit Datenbank).
+/// The stored password follows neither a new server nor port nor user (HTTP, with database).
 #[tokio::test]
 async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
     let app = start().await;
@@ -5896,7 +5896,7 @@ async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
     };
     let urspruenglich = pw(id).await.expect("gespeichert");
 
-    // Gleiches Ziel, leeres Passwortfeld: bleibt.
+    // Same target, empty password field: it stays.
     let mut e = basis.clone();
     e["passwort"] = json!("");
     e["bezeichnung"] = json!("Umbenannt");
@@ -5912,7 +5912,7 @@ async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
         .unwrap();
     assert_eq!(m["passwort_status"], "gespeichert", "{m}");
 
-    // Anderes Ziel oder anderer Benutzer ohne neues Passwort: entfällt, Oberfläche verlangt es neu.
+    // Other target or other user without a new password: dropped, the interface asks for it anew.
     for (was, feld, wert) in [
         ("Server", "host", json!("localhost")),
         ("Port", "port", json!(free_port())),
@@ -5936,7 +5936,7 @@ async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
         assert_eq!(m["passwort_status"], "fehlt", "{was}: {m}");
     }
 
-    // Benutzer entfernen löscht es ebenfalls; ein neues Passwort mit neuem Ziel gilt.
+    // Removing the user deletes it too; a new password with a new target applies.
     let mut e = app.ms_eingabe("Mit Konto", "konto@example.test", false);
     e["bezeichnung"] = json!("Umbenannt");
     let (s, a) = app.v_post(&w, &format!("mail-servers/{id}"), e).await;
@@ -5952,10 +5952,10 @@ async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
     assert_eq!(schluessel.decrypt(&neu).unwrap(), "neues-passwort");
 }
 
-/// Die Test-Mail des Mailservers (nicht der Kampagnenversand; der ist in
-/// `ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel` und `tests/ziel_bindung.rs`
-/// abgedeckt) meldet sich mit dem gespeicherten Passwort am Mailserver an; ohne gespeichertes Passwort
-/// (nach Zielwechsel) meldet sie sich gar nicht erst an.
+/// The mail server's test mail (not the campaign send; that is covered in
+/// `ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel` and `tests/ziel_bindung.rs`)
+/// logs in to the mail server with the stored password; without a stored password
+/// (after a target change) it does not log in at all.
 #[tokio::test]
 async fn ms_gespeichertes_passwort_wird_von_der_test_mail_benutzt() {
     use base64::Engine;
@@ -5972,7 +5972,7 @@ async fn ms_gespeichertes_passwort_wird_von_der_test_mail_benutzt() {
     let (s, a) = app.v_post(&w, "mail-servers", e.clone()).await;
     assert_eq!(s, 200, "{a}");
     let id = a["id"].as_u64().unwrap();
-    // Die Attrappe kann kein STARTTLS; nur für diesen Test die Verschlüsselung in der Datenbank abschalten.
+    // The fake cannot do STARTTLS; only for this test switch the encryption off in the database.
     sqlx::query("UPDATE mailserver SET tls = 'none' WHERE id = ?")
         .bind(id)
         .execute(app.store.pool())
@@ -5992,7 +5992,7 @@ async fn ms_gespeichertes_passwort_wird_von_der_test_mail_benutzt() {
         .unwrap();
     assert_eq!(roh, b"\0nutzer\0kennwort-aus-der-datenbank");
 
-    // Anderes Ziel ohne neues Passwort: kein Passwort mehr, also keine Anmeldung und keine Mail.
+    // Other target without a new password: no password any more, so no login and no mail.
     log.lock().unwrap().clear();
     e["passwort"] = json!("");
     e["port"] = json!(port.parse::<u16>().unwrap());
@@ -6019,8 +6019,8 @@ async fn ms_gespeichertes_passwort_wird_von_der_test_mail_benutzt() {
     );
 }
 
-/// Ein schon gespeicherter interner Mailserver (etwa aus der Übernahme der Umgebung) bleibt bearbeitbar, solange
-/// Server und Port bleiben; ein anderes internes Ziel lehnt die Verwaltung weiter ab.
+/// An already stored internal mail server (e.g. from the takeover of the environment) stays editable as long as
+/// server and port stay; the administration still rejects another internal target.
 #[tokio::test]
 async fn ms_gespeicherter_interner_mailserver_bleibt_bearbeitbar() {
     let app = start_with(None, None, &[("NEWSLETTER_MAILSERVER_INTERN", "aus")]).await;
@@ -6044,7 +6044,7 @@ async fn ms_gespeicherter_interner_mailserver_bleibt_bearbeitbar() {
     let (_, l) = app.v_get(&w, "mail-servers").await;
     assert_eq!(l["mailserver"][0]["bezeichnung"], "Umbenannt", "{l}");
     assert_eq!(l["mailserver"][0]["pro_minute"], 7, "{l}");
-    // Anderer Server oder anderer Port: wieder geprüft.
+    // Other server or other port: checked again.
     e["host"] = json!("10.1.2.3");
     let (s, a) = app
         .v_post(&w, &format!("mail-servers/{id}"), e.clone())
@@ -6056,9 +6056,9 @@ async fn ms_gespeicherter_interner_mailserver_bleibt_bearbeitbar() {
     assert_eq!(s, 422, "{a}");
 }
 
-/// Der Betreiber gibt interne Ziele unter „Server“ frei (nur Superadmin, gilt sofort, ohne Neustart). Solange das
-/// nicht geschehen ist, geht auch über einen schon gespeicherten internen Mailserver nichts hinaus: weder die
-/// Test-Mail eines Newsletters noch die des Mailservers.
+/// The operator allows internal targets under „Server“ (superadmin only, applies at once, without restart). As long
+/// as that has not happened, nothing goes out through an already stored internal mail server either: neither the
+/// test mail of a newsletter nor that of the mail server.
 #[tokio::test]
 async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() {
     let app = start_with(None, None, &[("NEWSLETTER_MAILSERVER_INTERN", "aus")]).await;
@@ -6067,7 +6067,7 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
     let ms = l["mailserver"][0]["id"].as_u64().unwrap();
     let id = app.newsletter(&format!("Sperre {}", unique("n")));
 
-    // Gesperrt: keine Mail, auch nicht über das schon gespeicherte Ziel.
+    // Blocked: no mail, not through the already stored target either.
     let vorher = app.mail_anzahl(&w.email).await;
     let (s, t) = app
         .v_post(&w, &format!("campaigns/{id}/test"), json!({}))
@@ -6077,7 +6077,7 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
         t["fehler"].as_str().unwrap().contains("privaten Netz"),
         "{t}"
     );
-    // Eine Test-Mail wartet auf nichts: kein Versprechen, dass der Versand „von selbst weiterläuft“.
+    // A test mail waits for nothing: no promise that the send „continues by itself“.
     let text = t["fehler"].as_str().unwrap();
     assert!(
         text.contains("„Server“") && text.contains("Test-Mail erneut senden"),
@@ -6092,8 +6092,8 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
     assert_eq!(s, 422, "{t}");
     assert_eq!(app.mail_anzahl(&w.email).await, vorher);
 
-    // Ohne Recht „Server“ (kein Superadmin) lässt sich der Schalter nicht umlegen. (Der erste Benutzer
-    // einer leeren Installation wird Superadmin; hier ausdrücklich zurückgenommen.)
+    // Without the right „Server“ (no superadmin) the switch cannot be flipped. (The first user
+    // of an empty installation becomes superadmin; taken back explicitly here.)
     sqlx::query("UPDATE users SET superadmin = 0 WHERE email = ?")
         .bind(&w.email)
         .execute(app.store.pool())
@@ -6118,7 +6118,7 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
     assert_eq!(s, 200, "{r}");
     assert_eq!(r["interne_mailserver"], true, "{r}");
 
-    // Freigegeben: Anlegen, Test-Mail des Mailservers und Test-Mail des Newsletters gehen.
+    // Allowed: creating, the mail server's test mail and the newsletter's test mail work.
     let (s, a) = app
         .v_post(
             &w,
@@ -6136,7 +6136,7 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
         .await;
     assert_eq!(s, 200, "{t}");
 
-    // Wieder aus: gilt sofort auch für den Versand.
+    // Off again: applies to sending at once too.
     let (s, r) = app
         .v_post(&w, "installation", json!({"interne_mailserver": false}))
         .await;
@@ -6154,9 +6154,9 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
     assert_eq!(s, 409, "{t}");
 }
 
-/// Ein Newsletter über einen Mailserver im eigenen Netz, den der Betreiber noch nicht freigegeben hat, bleibt
-/// stehen (mit Grund in Übersicht und Versandseite), verbraucht keine Versuche und läuft nach der Freigabe von
-/// selbst zu Ende. Mit nur einem erlaubten Versuch würde ein Fehlversuch sofort endgültig scheitern.
+/// A newsletter through a mail server in the own network that the operator has not allowed yet stays
+/// put (with the reason on overview and send page), uses no attempts and finishes by itself after
+/// the permission. With only one allowed attempt a failed try would fail for good at once.
 #[tokio::test]
 async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
     let app = start_with(
@@ -6175,10 +6175,10 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
     app.kontakt(&leser2, "subscribed").await;
     let betreff = format!("Warten {}", unique("n"));
     let id = app.newsletter(&betreff);
-    // Freigabe über die Befehlszeile (dort gilt der Testhaken): der laufende Dienst bleibt gesperrt.
+    // Release through the command line (the test hook applies there): the running service stays blocked.
     assert_eq!(app.freigeben(&id).await, "2");
 
-    // Der Dienst versucht es und wartet: nichts gesendet, nichts gescheitert, kein Versuch verbraucht.
+    // The service tries and waits: nothing sent, nothing failed, no attempt used.
     for _ in 0..50 {
         let (_, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
         if v["bericht"]["wartet"].is_string() {
@@ -6199,7 +6199,7 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
     );
     assert_eq!(v["bericht"]["pending"], 2, "{v}");
     assert_eq!(v["bericht"]["failed"], json!([]), "{v}");
-    // Alle offenen Sendungen tragen den Grund, nicht nur die, die an die Sperre gelaufen ist.
+    // All open sends carry the reason, not only the one that ran into the block.
     let ohne_grund: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM deliveries WHERE campaign_id = ? AND (last_error IS NULL OR last_error NOT LIKE 'Wartet: %')",
     )
@@ -6234,13 +6234,13 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
     assert!(app.mails_an(&leser).await.is_empty());
     assert!(app.mails_an(&leser2).await.is_empty());
 
-    // Freigabe durch den Betreiber: der Versand läuft sofort weiter, ohne neue Freigabe des Newsletters.
+    // Permission by the operator: the send continues at once, without a new release of the newsletter.
     let (s, r) = app
         .v_post(&w, "installation", json!({"interne_mailserver": true}))
         .await;
     assert_eq!(s, 200, "{r}");
-    // Sofort nach der Freigabe sind noch Sendungen offen (sie gehen erst nach der kurzen Weckfrist hinaus), aber
-    // Versandseite und Übersicht melden kein Warten mehr.
+    // Right after the permission sends are still open (they go out only after the short wake-up delay), but
+    // send page and overview no longer report waiting.
     let (_, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
     assert!(
         v["bericht"]["pending"].as_u64().unwrap() > 0,
@@ -6279,9 +6279,9 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
     );
 }
 
-/// Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07), mit echtem Postausgang und Mailpit: Der erste
-/// Klick liefert die Angaben zur Mail (428) und schickt nichts; nach „Ja“ kommt genau eine Mail an, auch wenn
-/// der Klick doppelt ankommt.
+/// Confirmation question before every mail from the administration (card C7D02F07), with a real outbox and Mailpit:
+/// the first click returns the details of the mail (428) and sends nothing; after „Ja“ exactly one mail arrives,
+/// even if the click arrives twice.
 async fn rueckfrage_dann_ja(app: &App, w: &Verwalter, pfad: &str, body: Value, an: &str) -> Value {
     let vorher = app.mail_anzahl(an).await;
     let (s, j) = app.v_post_roh(w, pfad, body.clone()).await;
@@ -6301,7 +6301,7 @@ async fn rueckfrage_dann_ja(app: &App, w: &Verwalter, pfad: &str, body: Value, a
         app.v_post(w, pfad, body.clone())
     );
     assert_eq!((s1, s2), (200, 200), "{pfad}: {a} {b}");
-    // Der zweite Klick kann auch erst gelesen werden, wenn der erste schon fertig ist: ebenfalls kein Fehler.
+    // The second click may also be read only when the first is already done: no error either.
     let (s3, c) = app.v_post(w, pfad, body).await;
     assert_eq!(s3, 200, "{pfad} nachträglich: {c}");
     for _ in 0..60 {
@@ -6366,7 +6366,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
 
-    // 1. Einladen: danach gibt es die Person genau einmal.
+    // 1. Invite: afterwards the person exists exactly once.
     let neu = unique("einladung");
     let m = rueckfrage_dann_ja(
         &app,
@@ -6394,10 +6394,10 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
         .as_u64()
         .unwrap();
 
-    // 2. Neuen Einrichtungslink schicken.
+    // 2. Send a new setup link.
     rueckfrage_dann_ja(&app, &w, &format!("users/{id}/link"), json!({}), &neu).await;
 
-    // 3. Eigene Anmelde-Adresse ändern: Mail an die neue Adresse.
+    // 3. Change own login address: mail to the new address.
     let neue_adresse = unique("anmeldung");
     let m = rueckfrage_dann_ja(
         &app,
@@ -6409,7 +6409,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     .await;
     assert!(m["hinweis"].as_str().unwrap().contains(&w.email), "{m}");
 
-    // 4. Empfänger hinzufügen und 5. seine Adresse ändern.
+    // 4. Add a recipient and 5. change their address.
     let leser = unique("leser");
     rueckfrage_dann_ja(&app, &w, "recipients", json!({"email": leser}), &leser).await;
     let kid = app.store.contact_by_email(&leser).await.unwrap().id;
@@ -6423,7 +6423,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     )
     .await;
 
-    // 6. Test-Mail eines Newsletters und 7. Test-Mail eines Mailservers: beide an die eigene Adresse.
+    // 6. Test mail of a newsletter and 7. test mail of a mail server: both to one's own address.
     let nl = app.newsletter(&format!("Rückfrage {}", unique("n")));
     let m = rueckfrage_dann_ja(
         &app,
@@ -6445,7 +6445,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     )
     .await;
 
-    // 8. Wer schon zu diesem Kunden gehört, bekommt keine Mail: keine Rückfrage, gleich die Meldung des Servers.
+    // 8. Whoever already belongs to this customer gets no mail: no confirmation question, the server's message at once.
     let vorher = app.mail_anzahl(&neu).await;
     let (s, j) = app
         .v_post_roh(
@@ -6462,8 +6462,8 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     app.wait_for_outbox().await;
     assert_eq!(app.mail_anzahl(&neu).await, vorher, "keine Mail");
 
-    // 9. Empfänger, der eben erst eine Bestätigungs-Mail bekam: erneut hinzufügen schickt (Grenze je Empfänger)
-    // nichts, also keine Rückfrage, und die Antwort nennt den Grund.
+    // 9. Recipient who just got a confirmation mail: adding again sends nothing (limit per recipient),
+    // so no confirmation question, and the answer names the reason.
     let eben = unique("eben");
     rueckfrage_dann_ja(&app, &w, "recipients", json!({"email": eben}), &eben).await;
     let (s, j) = app
@@ -6475,7 +6475,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     app.wait_for_outbox().await;
     assert_eq!(app.mail_anzahl(&eben).await, 1, "keine zweite Mail");
 
-    // 10. Abgemeldet und dauerhaft ausgeschlossen (noch nie angeschrieben): die Rückfrage nennt den wahren Status.
+    // 10. Unsubscribed and permanently excluded (never written to): the question names the true state.
     for (status, wort) in [
         ("unsubscribed", "abgemeldet"),
         ("cleaned", "dauerhaft ausgeschlossen"),
@@ -6497,8 +6497,8 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     }
 }
 
-/// Mehrere Repliken (Karte 538EB068): Das Routing Mesh verteilt Anfragen auf alle, die Vorschau der Mail muss
-/// darum auf jeder Replik abrufbar sein, nicht nur auf der, die sie gebaut hat.
+/// Several replicas (card 538EB068): the routing mesh spreads requests over all of them, so the mail preview must
+/// be retrievable on every replica, not only on the one that built it.
 #[tokio::test]
 async fn zweite_replik_liefert_die_vorschau_der_ersten() {
     let a = start().await;
@@ -6760,8 +6760,8 @@ async fn an_hourly_mail_limit_does_not_save_a_partial_signup() {
     assert_eq!(app.contact(&email).await.status, "pending");
 }
 
-/// Karte 07198739: Bestätigungs-Mail je Formular abschaltbar. Website über die PHP-Bibliothek, Schalter über den
-/// Assistenten: Aus heißt sofort angemeldet bzw. vorgemerkt, ohne eine einzige Mail.
+/// Card 07198739: confirmation mail can be switched off per form. Website through the PHP library, switch through the
+/// assistant: off means subscribed or pre-registered at once, without a single mail.
 #[tokio::test]
 async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     let (turnstile, _) = turnstile_attrappe().await;
@@ -6785,7 +6785,7 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     )
     .await;
     let mut mcp = app.mcp(&[]);
-    // Vorgabe: Mail unterwegs.
+    // Default: mail on its way.
     let vorher = unique("mit-mail");
     let r = php_anmelden(&app.base, datei, &vorher, "198.51.100.90", "gut", "").await;
     assert_eq!(

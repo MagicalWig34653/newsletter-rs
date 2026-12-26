@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Echte End-to-End-Tests: Rust-Tests (Programm als Prozess) und Browser-Tests (Playwright) gegen
-# MariaDB und Mailpit. Lokal startet das Skript eigene Container und entfernt danach nur diese.
-# In der CI (E2E_EXTERN=1) kommen TEST_DATABASE_URL, E2E_SMTP_ADDR und E2E_MAILPIT_API von außen.
+# Real end-to-end tests: Rust tests (program as a process) and browser tests (Playwright) against
+# MariaDB and Mailpit. Locally the script starts its own containers and afterwards removes only those.
+# In CI (E2E_EXTERN=1) TEST_DATABASE_URL, E2E_SMTP_ADDR and E2E_MAILPIT_API come from outside.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -27,20 +27,26 @@ if [[ -z "${E2E_EXTERN:-}" ]]; then
   SQL_CONTAINER=$DB_NAME
 else
   DB_CONTAINER=""
-  # Der MariaDB-Dienst der CI; der Browser-Test lässt darin eine Sitzung altern.
+  # The MariaDB service of CI; the browser test ages a session in it.
   SQL_CONTAINER=$(docker ps -q --filter ancestor=mariadb:11 | head -1)
 fi
 
-# E2E_NUR_ENTWUERFE=1, E2E_NUR_TAGS=1 bzw. E2E_NUR_ASSIGN=1: nur das Browser-Skript zu Entwürfen und
-# Versänden, zu Tags bzw. zum Zuweisen samt Seite je Person. E2E_NUR_MAILSERVERS=1: only the mail servers.
+# E2E_NUR_ENTWUERFE=1, E2E_NUR_TAGS=1 or E2E_NUR_ASSIGN=1: only the browser script for drafts and sendings,
+# for tags or for assigning including the page per person. E2E_NUR_MAILSERVERS=1: only the mail servers.
 # E2E_ONLY_LAYOUT=1: only the check that no page needs scrolling.
 # E2E_NUR_MAILCHECK=1: only the connection and DNS check. E2E_NUR_IMPORT=1: only the Mailchimp import.
-# E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts. E2E_ONLY_TEMPLATES=1: only templates.
-# E2E_ONLY_SETTINGS=1: only settings and branding. E2E_NUR_EDITOR=1: only the draft view. E2E_ONLY_TEXT_EDIT=1: only "Text ändern". E2E_ONLY_MAIL_EDITOR=1: only the mail editor. E2E_ONLY_CONVERT=1: only converting a pasted mail. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_ADDRESS=1: only the address of the signup page. E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
+# E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page
+# „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts. E2E_ONLY_TEMPLATES=1: only templates.
+# E2E_ONLY_SETTINGS=1: only settings and branding. E2E_NUR_EDITOR=1: only the draft view. E2E_ONLY_TEXT_EDIT=1: only
+# "Text ändern". E2E_ONLY_MAIL_EDITOR=1: only the mail editor. E2E_ONLY_CONVERT=1: only converting a pasted mail.
+# E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection.
+# E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_ADDRESS=1: only the address of the signup page.
+# E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
 # E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_SYMBOL=1: only the symbol of the reader pages (with SYMBOL_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_FORMS=1: only the embed code of forms (with FORM_IMAGES=<folder> it also writes the images).
-# E2E_ONLY_ACCESS=1: only access by role. E2E_ONLY_RESUBSCRIBE=1: only resubscribing unsubscribed addresses. E2E_ONLY_CONTACT_DELETE=1: only deleting recipients. E2E_ONLY_OVERVIEW=1: only the overview charts.
+# E2E_ONLY_ACCESS=1: only access by role. E2E_ONLY_RESUBSCRIBE=1: only resubscribing unsubscribed addresses.
+# E2E_ONLY_CONTACT_DELETE=1: only deleting recipients. E2E_ONLY_OVERVIEW=1: only the overview charts.
 NUR="${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}"
 # E2E_PART runs one part of the full run, so the CI can run them side by side: rust, browser-core, browser-admin or
 # browser-content. Empty = everything (scripts/test-e2e-parts.sh: the parts together are exactly the full run).
@@ -355,8 +361,8 @@ APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/setup.log"
 SETUP_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email einrichtung@example.test --name Einrichtung)
 VERWALTER_LINK=$SETUP_LINK node "$ROOT/e2e/setup.mjs" || { cat "$TMP/setup.log"; exit 1; }
 app_stopp
-# Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was in der Datenbank steht. Eigene Datenbank, denn
-# `e2e-seed` füllt sie einmal beim Start (danach gilt die Verwaltung).
+# Second instance with freely invented texts: the UI shows what is in the database. Own database, because
+# `e2e-seed` fills it once at startup (afterwards the administration rules).
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXTE:-browser_texte}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" -- \
   --heading "Neues aus dem Verein" \
@@ -367,7 +373,8 @@ BASE_TEXTE=$BASE
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB:-browser}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" -- --mcp-http --proxies 127.0.0.1
 APP_BROWSER_PID=$APP_PID APP_BROWSER_BASE=$BASE APP_BROWSER_DB_URL=$APP_DB_URL
-# Dritte Instanz mit zwei Newslettern. Die Verwaltung dafür kommt mit Stufe D, bis dahin direkt in der Datenbank.
+# Third instance with two newsletters. The administration for that comes with stage D, until then directly in the
+# database.
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ABOS:-browser_abos}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/abos.log"
 ABOS_PID=$APP_PID BASE_ABOS=$BASE
@@ -380,7 +387,7 @@ docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" "${E2E_BROWSER_DB_AB
        JSON_ARRAY(JSON_OBJECT('type', 'form', 'email_label', 'Ihre E-Mail-Adresse', 'email_placeholder', '',
          'button_label', 'Anmelden', 'consent_text', 'Ich möchte die Rezepte per E-Mail erhalten.')), UTC_TIMESTAMP(), 'e2e'
      FROM newsletters WHERE kennung = 'rezepte'"
-# Ab hier gilt wieder die zweite Instanz samt ihrer Datenbank (`app_befehl` für den ersten Verwalter).
+# From here the second instance and its database apply again (`app_befehl` for the first administrator).
 APP_PID=$APP_BROWSER_PID BASE=$APP_BROWSER_BASE APP_DB_URL=$APP_BROWSER_DB_URL
 BASE=$BASE BASE_TEXTE=$BASE_TEXTE BASE_ABOS=$BASE_ABOS MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/browser.mjs" ||
   { cat "$TMP/app.log" "$TMP/texte.log" "$TMP/abos.log"; exit 1; }
@@ -389,7 +396,7 @@ wait "$ABOS_PID" 2>/dev/null || true
 ABOS_PID=""
 
 echo "Browser-E2E der Verwalter-Oberfläche …"
-# Erster Verwalter wie auf dem Server: einmaliger Link aus `newsletter benutzer anlegen`.
+# First administrator as on the server: one-time link from `newsletter benutzer anlegen`.
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef)
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$VERWALTER_LINK \
   DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB:-browser} node "$ROOT/e2e/verwaltung.mjs" ||
@@ -399,7 +406,7 @@ kill "$APP_PID" 2>/dev/null || true
 wait "$APP_PID" 2>/dev/null || true
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ANMELDUNG:-browser_anmeldung}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/anmeldung.log" -- --mcp-http
-# Die erste Person vom Server hat Rechte über alle Kunden; die zweite ist eine normale Mitarbeiterin.
+# The first person from the server has rights over all customers; the second is an ordinary staff member.
 app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef >/dev/null
 EINLADUNG=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
 EINLADUNG3=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email ada.muster@example.test --name "Ada Muster")
@@ -457,7 +464,7 @@ if [[ -n "${E2E_NUR_MAILSERVERS:-}" ]]; then echo "E2E (mail servers only) green
 
 if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_ASSIGN:-}" ]]; then
 echo "Browser-E2E zu Tags und Vormerkung …"
-# Eigene Instanz mit Website-Schlüssel und Turnstile-Attrappe (startet das Browser-Skript selbst).
+# Own instance with website key and Turnstile fake (the browser script starts it itself).
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TAGS:-browser_tags}"
 TURNSTILE_PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
@@ -526,7 +533,7 @@ draft_editor_browser
 text_edit_browser
 schedule_browser
 echo "Browser-E2E zu Entwürfen und Versänden …"
-# Eigene Instanz mit leerer Datenbank: die Listen beginnen leer.
+# Own instance with an empty database: the lists start empty.
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ENTWUERFE:-browser_entwuerfe}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/entwuerfe.log"
