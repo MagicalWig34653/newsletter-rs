@@ -1,8 +1,9 @@
 # Image for linux/amd64 and linux/arm64 (one manifest) to ghcr.io/magicalwig34653/newsletter-rs.
 # Modelled on Todolino: build each platform natively (no QEMU), first smoke (scripts/smoke.sh: MariaDB, Mailpit, signup
 # through to the mail), then push by digest; the merge job sets the tags as one manifest.
-# Tags (rule set IMAGE-TAGS, Lino's answer to F1 of 4 Dec): on every push to main :sha-<short> and :latest,
-# on releases (tag v1.2.3) :1.2.3 and :1.2. Only then the script state deploy-<version>, and last the release draft
+# Tags (rule set IMAGE-TAGS, Lino's answer to F1 of 4 Dec): on every push to main :sha-<short>; :latest only once
+# that commit has a green "test-scope (full)" (scripts/test_level.py latest, here and in ci.yml; docs/ci.md),
+# on releases (tag v1.2.3, only with that full run) :1.2.3 and :1.2. Only then the script state deploy-<version>, and last the release draft
 # is published (process: docs/ci.md, "Release").
 # CI noise (card 5974F6C5): the multi-arch build runs only for main and release tags, not for branches and
 # pull requests. A branch can be checked by hand if needed (workflow_dispatch: build and check, no push).
@@ -16,6 +17,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   packages: write
 
@@ -54,6 +56,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the swarm smoke installs the state before the database rework
+      - name: A release needs a green full run of this commit
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/test_level.py require-full
       - uses: docker/setup-buildx-action@v4
       - id: meta
         uses: docker/metadata-action@v6
@@ -131,6 +138,7 @@ jobs:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: ${{ runner.temp }}/digests
@@ -146,11 +154,10 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
-          # A release tag does not move latest: latest is always the newest state of main (channel rolling).
+          # latest is not set here: only a fully tested commit of main gets it (last step, channel rolling).
           flavor: latest=false
           tags: |
             type=sha,prefix=sha-,format=short
-            type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
       - name: Manifest für beide Plattformen anlegen
@@ -165,6 +172,11 @@ jobs:
         run: |
           docker buildx imagetools inspect "${IMAGE}:${{ steps.meta.outputs.version }}" | tee manifest.txt
           grep -q "linux/amd64" manifest.txt && grep -q "linux/arm64" manifest.txt
+      - name: Tag latest if this commit already passed the full run
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/test_level.py latest
 
   # A release tag: only now, with the image in the registry, the script state and then the release become visible.
   # Otherwise update.sh finds a release whose image is still building (card 14B52CFB).

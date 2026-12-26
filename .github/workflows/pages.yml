@@ -1,11 +1,10 @@
-# Project page (site/) on GitHub Pages: browser test first, publish only from main (card F911E714).
+# Project page (site/) on GitHub Pages: browser test first, publish only from main (card F911E714). Pull requests
+# run the same test as the job `site` of ci.yml.
 name: Pages
 
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'e2e/site.mjs', '.github/workflows/pages.yml']
-  pull_request:
     paths: ['site/**', 'e2e/site.mjs', '.github/workflows/pages.yml']
   workflow_dispatch:
 

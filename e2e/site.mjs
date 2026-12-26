@@ -65,7 +65,11 @@ async function check(browser, engine, width, scheme) {
   const seen = new Set();
   for (const name of ['Versände', 'Handy', 'Übersicht']) {
     await page.getByRole('button', { name, exact: true }).click();
-    await image.evaluate((i) => i.decode());
+    // decode() alone resolves for the previous picture while the new one is still loading (Firefox).
+    await page.waitForFunction(() => {
+      const i = document.querySelector('#pic img');
+      return i.complete && i.naturalWidth && i.currentSrc === i.src;
+    });
     seen.add(await image.getAttribute('src'));
   }
   assert.equal(seen.size, 3, 'three different pictures');

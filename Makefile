@@ -20,6 +20,7 @@ frontend:
 test: frontend deploy-skripte php-test
 	bash scripts/test-leftovers.sh
 	bash scripts/test-e2e-parts.sh
+	python3 -B scripts/test-test-level.py
 	cargo fmt --check
 	cargo clippy --all-targets --features e2e -- -D warnings
 	@bash -c 'set -e; source scripts/dienste.sh; trap "container_weg $(TEST_DB)" EXIT; \

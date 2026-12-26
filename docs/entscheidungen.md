@@ -4231,3 +4231,19 @@ visible scrollbar.
   version may follow. **Reason:** Lino 26.12. 00:28: “Yes, both pages may go online like this.”
 - **Open:** the page names AGPLv3 (Lino 23.12./25.12.), `LICENSE`, `Cargo.toml` and README still say MIT until the
   licence change (card FB3851BF) is done. `sdk/php` stays MIT.
+
+## 2026-12-26 – Three test levels (card DCDF05FC, order L-c7c1)
+
+- **Decision:** `scripts/test_level.py` picks docs, small or full from the changed files; only the job
+  `test-scope (<level>)` counts. Template: db-manager PR 23. **Reason:** Lino 25.12.: not an hour of tests for every
+  small thing.
+- **Small is a short list** (browser suites, display-only components, operator texts, `CHANGELOG.md`, `site/`); every
+  other source file is full. **Reason:** most of `src/` reaches sign-in, rights, deleting or mail sending; “unclear is
+  full”. Extend the list case by case.
+- **`latest` only after a full run:** it is no longer set by the image build alone. `test_level.py latest` runs after
+  the build (`image.yml`) and after the full run (`ci.yml`); the later one finds both. It never moves to an older
+  commit. **Consequence:** after a small change `latest` follows with the nightly run.
+- **Every commit of `main` gets its own run** (concurrency group per commit); otherwise the next push drops a
+  waiting full run and the tested state is lost.
+- **Pull requests of the project page** are tested by the job `site` in `ci.yml`, no longer by `pages.yml`.
+- Replaces “There are no schedules” (card 5974F6C5): `nightly.yml` is the only one.
