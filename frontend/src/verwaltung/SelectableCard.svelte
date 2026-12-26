@@ -3,7 +3,7 @@
   import type { Snippet } from 'svelte';
   import { Checkbox } from '$lib/components/ui/checkbox';
 
-  let { column, selectable = column, checked, label, onchange, children }: {
+  let { column, selectable = column, checked, label, onchange, children, tile = false }: {
     /** The list has ticks: entries without one keep the place. */
     column: boolean;
     selectable?: boolean;
@@ -12,15 +12,17 @@
     label: string;
     onchange: (on: boolean) => void;
     children: Snippet;
+    /** A card in a grid: the tick sits in the top corner instead of its own column. */
+    tile?: boolean;
   } = $props();
 </script>
 
-<li class="list-row flex items-stretch rounded-xl border" class:bg-muted={checked}>
+<li class="list-row relative flex items-stretch rounded-xl border {tile ? 'flex-col p-2' : ''}" class:bg-muted={checked}>
   {#if column && selectable}
-    <label class="flex w-11 shrink-0 cursor-pointer items-center justify-center">
+    <label class="flex cursor-pointer items-center justify-center {tile ? 'absolute top-2 left-2 z-10 size-11' : 'w-11 shrink-0'}">
       <Checkbox aria-label={label} {checked} onCheckedChange={onchange} />
     </label>
-  {:else if column}
+  {:else if column && !tile}
     <span class="w-11 shrink-0"></span>
   {/if}
   {@render children()}

@@ -19,7 +19,7 @@
     {/if}
   </p>
   <div class="grid gap-2">
-    <Button class="knopf knopf-marke" onclick={sitzungLaden}>Erneut prüfen</Button>
+    <Button class="knopf" onclick={sitzungLaden}>Erneut prüfen</Button>
     <Button class="knopf" variant="outline" onclick={abmelden}>Abmelden</Button>
   </div>
 </AuthRahmen>

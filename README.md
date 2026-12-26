@@ -10,7 +10,7 @@ direkt im Mail-Programm.
   Wahl der Bestätigungs-Mail und optional Cloudflare Turnstile. Der Code-Dialog zeigt den passenden Ausschnitt samt
   Einbauort. Im Test lässt das Formular nur die festgelegte Testadresse zu. Nach dem erfolgreichen Test genügt
   „Für alle freischalten“ (auch ohne Test). Ein Tag hat nie eine eigene Bestätigung: Wer schon angemeldet ist, bekommt den
-  Tag sofort (mit kurzer Info-Mail); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
+  Tag sofort (mit kurzer Info-Mail; dieselbe Mail geht auch bei erneuter Anmeldung ohne Tag raus, je Newsletter abschaltbar); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
   setzt den Tag. Die Mail ist unter „Mails an Leser“ änderbar.
   Unter der Einwilligung verlinkt der Code die Datenschutzerklärung: je Formular eine eigene Adresse (`https://…` oder
   ein Anker wie `#datenschutz`), sonst die aus den Einstellungen. Fehler stehen als eine Meldung unter dem Knopf
@@ -130,6 +130,12 @@ Sperrliste (von dort wird nichts angenommen), Ausnahmen und drei öffentliche Li
 Rechenzentren), die in der Vorgabe aus sind und nur die Aufgabe schwerer machen. Eine eingeschaltete Liste lädt das
 Programm täglich (Spamhaus DROP: © The Spamhaus Project SLU; Rechenzentren: X4BNet/lists_vpn). Per MCP: `signup_protection`, `signup_protection_save` und `optin_way_save`.
 
+Ein Antippen eines Grundes unter „Warum abgewiesen“ zeigt Website, Formular und Schritt („Prüfung gestartet“ oder
+„Anmeldung abgeschickt“); eine als fremd abgewiesene Website lässt sich dort nach Rückfrage erlauben. Per MCP:
+`signup_protection_rejections`. Gespeichert werden nur Rechnername der Website, Formular, Schritt, Grund und Zahl je Tag,
+keine IP-Adresse und keine Seitenadresse, höchstens 20 Rechnernamen je Newsletter und Tag (der Rest zählt als „weitere“).
+Den Rechnernamen meldet der Browser, er lässt sich fälschen.
+
 Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
 Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`
 (`value`: `visible`, `hidden`, `default`), auf der Seite „Schutz vor Bots“ oder `POST /admin/api/signup-protection/status-line`; eingebaute Formulare
@@ -143,7 +149,7 @@ Bilder und Browser-Test: `make protection-images`.
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `DATABASE_URL` | – (Pflicht) | MariaDB/MySQL, z. B. `mysql://nutzer:passwort@db:3306/newsletter` |
-| `NEWSLETTER_ENCRYPTION_KEY` | – (Pflicht) | Schlüssel für die Passwörter der Mailserver in der Datenbank (32 Byte, Base64; erzeugen mit `openssl rand -base64 32`). Geht er verloren, müssen die Passwörter in der Verwaltung neu eingegeben werden; nie ins Repo |
+| `NEWSLETTER_ENCRYPTION_KEY` | – (Pflicht) | Schlüssel für die Geheimnisse in der Datenbank: Mailserver-Passwörter, Claude-, Website- und DKIM-Schlüssel, Turnstile Secret Keys, zweite Anmeldestufe (32 Byte, Base64; erzeugen mit `openssl rand -base64 32`). Geht er verloren, muss all das neu eingegeben, erzeugt oder eingerichtet werden; nie ins Repo |
 | `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Adresse und Port |
 | `NEWSLETTER_PUBLIC_URL` | – (Pflicht) | Öffentliche Adresse für Links in Mails; ohne sie startet das Programm nicht |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | aus `NEWSLETTER_PUBLIC_URL` | Nur falls die Verwaltung unter einer anderen Adresse läuft: Domain bzw. Ursprung der Passkeys. Passkeys gehen nur mit `https://` und einem Namen (lokal `http://localhost`), nicht mit einer IP-Adresse; sonst sind Verwaltung und Assistenten-Anmeldung aus. |
@@ -500,7 +506,7 @@ entfernt sie mit Sicherung.
 | `NEWSLETTER_ENCRYPTION_KEY_OLD`, `NEWSLETTER_ENCRYPTION_KEY_OLD_FILE` | – | Nur beim Schlüsselwechsel: der bisherige Schlüssel ([Deploy-Anleitung](docs/deploy-anleitung.md#schlüssel-wechseln)) |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD_FILE` | –, `3306`, `newsletter`, `newsletter` | Datenbank in Einzelteilen (Swarm); mit `DB_HOST` bleibt `DATABASE_URL` unbeachtet. Ohne TLS |
 | `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `ENCRYPTION_KEY_OLD_SECRET` | `<STACK>_<Zweck>` | Namen der Swarm-Secrets in `.env`; `settings.sh --secret-file` trägt ein neues für Datenbank-Passwort und Schlüssel ein, `--rotate` hält den bisherigen Schlüssel bis zum Ausrollen in `ENCRYPTION_KEY_OLD_SECRET` |
-| `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` bzw. der Schlüssel der Mailserver-Passwörter aus einer Datei (Swarm-Secret); nie beides zugleich |
+| `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` bzw. der Schlüssel für die Geheimnisse in der Datenbank aus einer Datei (Swarm-Secret); nie beides zugleich |
 | `NEWSLETTER_SWARM_PORT` | `38090` | Host-Port der App (Routing Mesh, wie Todolino 38080); der TLS-Proxy des Servers leitet auf `127.0.0.1:38090`. Kein fremdes Docker-Netz nötig; Port von außen sperren |
 | `NEWSLETTER_RELEASE_CHANNEL` | Erstinstallation `stable`, Bestand ohne Zeile `rolling` | Woher `update.sh` den Stand holt: `stable` = neuestes GitHub-Release, `rolling` = letzter Stand von main |
 | `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: keine Migration beim Start, `/ready` meldet 503 bis `newsletter migrate` lief (im Stack gesetzt) |

@@ -1,4 +1,7 @@
 <script lang="ts" module>
+  /** Width the editor opens in. A phone starts at phone width: the computer width would cut the mail off on the right. */
+  export const startWidth = (): 'phone' | 'desktop' => (window.matchMedia('(max-width: 639px)').matches ? 'phone' : 'desktop');
+
   export type EditorSave = {
     label: string;
     /** The press was just carried out: the button stands out and says so. */
@@ -40,8 +43,7 @@
     html = $bindable(),
     text = $bindable(),
     textManual = $bindable(),
-    // A phone starts at phone width: the computer width would cut the mail off on the right.
-    width = $bindable(window.matchMedia('(max-width: 639px)').matches ? 'phone' : 'desktop'),
+    width = $bindable(startWidth()),
     editable = true,
     allowHtml = true,
     target = 'mail',
@@ -475,8 +477,9 @@
   {#if mode === 'design' && editable}
     <div class="grid min-w-0 gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
       <!-- The settings of the chosen block come first, so they are in view right after a click; the list of blocks follows.
-           On a computer the column stays beside the mail and scrolls on its own. -->
-      <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-12rem)] lg:self-start lg:overflow-y-auto" aria-label="Bausteine">
+           On a computer the column stays beside the mail and scrolls on its own. Below that, with no block chosen, the
+           column follows the mail, so that writing comes first. -->
+      <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4 {blocks && selected !== null && blocks[selected] ? '' : 'max-lg:order-last'} lg:sticky lg:top-0 lg:max-h-[calc(100dvh-12rem)] lg:self-start lg:overflow-y-auto" aria-label="Bausteine">
         {#if blocks && selected !== null && blocks[selected]}
           <div class="scroll-mt-20 border-b pb-4" bind:this={settingsBox}>
             {#key keys[selected]}
@@ -484,7 +487,7 @@
             {/key}
           </div>
         {:else if blocks?.length}
-          <p class="m-0 border-b pb-4 text-sm text-muted-foreground">Einen Baustein in der {target === 'page' ? 'Seite' : 'Mail'} anklicken, um ihn hier einzustellen.</p>
+          <p class="m-0 border-b pb-4 text-sm text-muted-foreground">Einen Baustein in der {target === 'page' ? 'Seite' : 'Mail'} anklicken, um ihn einzustellen.</p>
         {/if}
         <section class="flex flex-col gap-2" aria-labelledby="palette-title">
           <h3 id="palette-title" class="m-0 text-sm font-semibold">Bausteine</h3>
@@ -512,8 +515,8 @@
               {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
               <p class="m-0 text-base text-[#374151]">{allowHtml ? 'Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.' : 'Ziehen Sie einen Baustein hierher.'}</p>
               <div class="flex flex-wrap justify-center gap-2">
-                <Button type="button" onclick={startWith}>Überschrift und Text</Button>
-                {#if allowHtml}<Button type="button" variant="outline" class="bg-white text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>{/if}
+                <Button type="button" variant="outline" class="border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]" onclick={startWith}>Überschrift und Text</Button>
+                {#if allowHtml}<Button type="button" variant="outline" class="border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>{/if}
               </div>
             </div>
           {:else}
@@ -614,7 +617,7 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>In HTML umwandeln?</Dialog.Title>
-      <Dialog.Description>Die Mail bleibt genau so, wie sie ist. Danach ändern Sie sie im HTML{textEdit ? ' oder mit „Text ändern“' : ''}; Bausteine gibt es für diese Mail nicht mehr. „Rückgängig“ holt sie zurück.</Dialog.Description>
+      <Dialog.Description>Die Mail bleibt genau so, wie sie ist. Danach ändern Sie sie mit „Text ändern“ oder im HTML; Bausteine gibt es für diese Mail nicht mehr. „Rückgängig“ holt sie zurück.</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button type="button" variant="outline" onclick={() => (askConvert = false)}>Abbrechen</Button>
@@ -652,11 +655,16 @@
   /* The toolbar with the save button stays in view while the mail scrolls. */
   .mail-toolbar {
     position: sticky;
-    /* Below the bar at the top of the page (60 px), never behind it. */
-    top: 60px;
+    /* Below the bar at the top of the page (phone and tablet), never behind it. */
+    top: 72px;
     z-index: 3;
     background: var(--background);
     padding-block: 0.25rem;
+  }
+  @media (min-width: 1024px) {
+    .mail-toolbar {
+      top: 0;
+    }
   }
   .editor-fullscreen {
     position: fixed;

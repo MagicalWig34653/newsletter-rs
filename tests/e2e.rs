@@ -7289,6 +7289,24 @@ async fn z_assigned_tags_reach_exactly_the_permitted_addresses() {
              Auch alle anderen Tags sind entfernt.\nNicht in der Liste: {nobody}"
         )
     );
+
+    // Removed as a mistake: the same kind of sentence, for several addresses and an unknown one.
+    let (first, second) = (unique("wrong1"), unique("wrong2"));
+    for email in [&first, &second] {
+        app.kontakt(email, "subscribed").await;
+    }
+    let (err, text, _) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"addresses": [first, second, nobody], "newsletter_tag": true, "aktiv": false, "reason": "wrong"}),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(
+        text,
+        format!(
+            "{first}, {second} wurden als falsch zugeordnet vom Newsletter entfernt und bekommen ihn nicht.\n\
+             Nicht in der Liste: {nobody}"
+        )
+    );
 }
 
 /// Nobody grants or removes more than they may: invite, change and remove through the running administration.
