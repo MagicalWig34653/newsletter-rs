@@ -4213,6 +4213,14 @@ visible scrollbar.
   saw only the code and did not find the way.
 - The browser test `e2e/text-edit.mjs` now also changes text in an HTML piece.
 
+## 2026-12-26 – Project page on GitHub Pages (card F911E714)
+
+- **Decision:** the project page is the static folder `site/` (the draft Lino approved on 26.12.), published by
+  `pages.yml` to GitHub Pages; no generator, fonts and pictures as own files, nothing from other hosts. An English
+  version may follow. **Reason:** Lino 26.12. 00:28: “Yes, both pages may go online like this.”
+- **Open:** the page names AGPLv3 (Lino 23.12./25.12.), `LICENSE`, `Cargo.toml` and README still say MIT until the
+  licence change (card FB3851BF) is done. `sdk/php` stays MIT.
+
 ## 2026-12-26 – Defects from 1.0.0 (card 13A8087A)
 
 - **Page changes move the live page, no View Transition** (replaces the decision for View Transitions of 21.12./22.12.):
