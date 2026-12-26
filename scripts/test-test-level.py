@@ -159,6 +159,10 @@ class Workflows(unittest.TestCase):
                 self.assertIn(f"'{job}')", block, f'{job} does not ask the level')
         self.assertIn('test_level.py latest', ci)
 
+    def test_every_main_commit_has_its_own_queue(self):
+        # A shared group keeps one waiting run only: the next push would drop a full run of main.
+        self.assertIn("github.ref == 'refs/heads/main' && github.sha", workflow('ci.yml'))
+
     def test_image_never_tags_latest_by_itself(self):
         image = workflow('image.yml')
         self.assertNotIn('value=latest', image)

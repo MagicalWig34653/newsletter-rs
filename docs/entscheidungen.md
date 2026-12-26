@@ -4232,6 +4232,7 @@ visible scrollbar.
 - **`latest` only after a full run:** it is no longer set by the image build alone. `test_level.py latest` runs after
   the build (`image.yml`) and after the full run (`ci.yml`); the later one finds both. It never moves to an older
   commit. **Consequence:** after a small change `latest` follows with the nightly run.
-- **Full runs on `main` are not cancelled** by the next push; otherwise a tested state could be lost.
+- **Every commit of `main` gets its own run** (concurrency group per commit); otherwise the next push drops a
+  waiting full run and the tested state is lost.
 - **Pull requests of the project page** are tested by the job `site` in `ci.yml`, no longer by `pages.yml`.
 - Replaces “There are no schedules” (card 5974F6C5): `nightly.yml` is the only one.
