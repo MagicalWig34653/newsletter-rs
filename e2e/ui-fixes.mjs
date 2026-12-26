@@ -210,15 +210,23 @@ async function walkThrough(engine, browser, device, viewport) {
         // Freeze the movement in its first third and let the content arrive, so the picture shows it mid-way.
         await open(from);
         await p.evaluate((path) => {
+          // The slide starts after the page is swapped: stop it at the moment it is created.
+          const animate = Element.prototype.animate;
+          Element.prototype.animate = function (...args) {
+            const animation = animate.apply(this, args);
+            if (this.id === 'inhalt') {
+              animation.pause();
+              animation.currentTime = 50;
+            }
+            return animation;
+          };
           const link = Object.assign(document.createElement('a'), { href: `/admin${path}` });
           document.getElementById('inhalt').append(link);
           link.click();
-          for (const a of document.getElementById('inhalt').getAnimations()) {
-            a.pause();
-            a.currentTime = 70;
-          }
         }, to);
         await p.waitForTimeout(900);
+        const moving = await p.evaluate(() => Number(getComputedStyle(document.getElementById('inhalt')).opacity));
+        assert.ok(moving > 0 && moving < 1, `picture not taken during the movement, opacity ${moving}`);
         await shot(`page-moving${to.replace('/', '-')}`);
       }
     }
@@ -387,7 +395,10 @@ async function walkThrough(engine, browser, device, viewport) {
       await button.hover();
       await settle(q);
       const ratio = contrast(await rgb(q, await button.evaluate((el) => getComputedStyle(el).backgroundColor)), [255, 255, 255]);
-      if (IMAGES) await q.screenshot({ path: `${IMAGES}/assistant-button-hover-${colorScheme}-${engine}-${device}.png`, clip: { x: 0, y: 0, width: viewport.width, height: 160 } });
+      if (IMAGES) {
+        const box = await button.boundingBox();
+        await q.screenshot({ path: `${IMAGES}/assistant-button-hover-${colorScheme}-${engine}-${device}.png`, clip: { x: box.x - 16, y: box.y - 16, width: box.width + 32, height: box.height + 32 } });
+      }
       await q.mouse.move(0, 0);
       assert.ok(ratio >= 4.5, `white on the hovered button (${colorScheme}): ${ratio.toFixed(2)}`);
     }
