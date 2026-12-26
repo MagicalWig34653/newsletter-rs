@@ -79,11 +79,48 @@ export function measure({ mail = false } = {}) {
     const s = getComputedStyle(el);
     const r = el.getBoundingClientRect();
 
+    // Columns that are only reached by scrolling a list sideways are cut off at first sight.
+    if (/auto|scroll/.test(s.overflowX) && el !== document.body && el.scrollWidth > el.clientWidth + 8 && el.querySelector('table, [role="row"], li, input[type="checkbox"]')) {
+      add('cut-off-sideways', el, `the list is ${el.scrollWidth}px wide in a ${el.clientWidth}px box`);
+    }
+
+    if (el.matches('li, tr') && r.width > 0) {
+      const buttons = [...el.querySelectorAll('button')].filter(visible);
+      const stacked = buttons.some((a, i) => buttons.slice(i + 1).some((b) => {
+        const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
+        return a.parentElement === b.parentElement && y.top >= x.bottom - 1 && r.width > x.width + y.width + 100;
+      }));
+      if (stacked) add('stacked-row-buttons', el, 'the buttons of a row stand on top of each other although there is room');
+    }
+
+    if (el.matches('button, a[href], [role="button"]') && !disabled(el)) {
+      const label = el.textContent.trim();
+      // What cannot be undone is asked for in red.
+      if (/endgültig (löschen|entfernen)/i.test(label) || (/^(löschen|entfernen)$/i.test(label) && el.closest('dialog, [role="dialog"], [role="alertdialog"]'))) {
+        const seen = backdrop(el);
+        const colours = [seen, over(rgba(s.color), seen ?? [255, 255, 255])];
+        if (parseFloat(s.borderTopWidth) > 0) colours.push(over(rgba(s.borderTopColor), seen ?? [255, 255, 255]));
+        if (!colours.some((c) => c && isRed(c))) add('destructive-not-red', el, 'a button that deletes for good is not red');
+      }
+      const bar = el.closest('[role="toolbar"]')?.getBoundingClientRect();
+      if (bar && (r.top < bar.top - 4 || r.bottom > bar.bottom + 4)) add('outside-bar', el, 'a button sticks out of its toolbar');
+    }
+
     if (s.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1 && el.textContent.trim()) {
       add('truncated', el, `text is cut to "…" (${el.clientWidth}px of ${el.scrollWidth}px)`);
     }
 
     const text = ownText(el);
+    if (text && !mail) {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const boxes = [...range.getClientRects()].filter((x) => x.width > 0.5 && x.right > 0 && x.left < innerWidth);
+      let scrolls = false;
+      for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) if (getComputedStyle(e).overflowX !== 'visible') scrolls = true;
+      if (!scrolls && boxes.some((x) => x.left < 4 || x.right > innerWidth - 4)) add('text-at-edge', el, 'text touches the edge of the window');
+      // "12 %" or "1.234" broken apart is read as two numbers.
+      if (text.length <= 16 && /^[+\-−]?\d[\d.,]*( ?[%€]| \p{L}+)?$/u.test(text) && new Set(boxes.map((x) => Math.round(x.top))).size > 1) add('wrapped-number', el, 'a number is wrapped');
+    }
     if (text && !disabled(el)) {
       for (const node of el.childNodes) {
         if (node.nodeType !== 3) continue;
@@ -196,4 +233,14 @@ export async function draftCardShowsMail(page, marker, subject) {
     if (await content?.getByText(marker).first().waitFor({ state: 'attached', timeout: 5000 }).then(() => true, () => false)) return true;
   }
   return false;
+}
+
+/**
+ * Switches the colour scheme and brings every colour transition it started to its end, so that neither picture nor
+ * measurement shows a state half way. The program's CSP refuses injected styles, so transitions cannot be turned off.
+ */
+export async function switchScheme(page, scheme) {
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.waitForTimeout(120);
+  await page.evaluate(() => { for (const a of document.getAnimations()) if (a.transitionProperty) a.finish(); });
 }
