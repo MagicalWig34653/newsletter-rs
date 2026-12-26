@@ -134,12 +134,12 @@ export function measure() {
     // A small icon tile inside a filled strip sits closer to one edge than to the other.
     if (parent && fill[3] > 0.5 && r.width >= 24 && r.width <= 64 && Math.abs(r.width - r.height) < 6
       && el.querySelector(':scope > svg, :scope > img') && !el.matches('input')) {
-      const strip = [parent, parent.parentElement].find((x) => x && rgba(getComputedStyle(x).backgroundColor)[3] > 0.3 && x.getBoundingClientRect().width > r.width * 2.5);
+      const strip = [parent, parent.parentElement].find((x) => x && rgba(getComputedStyle(x).backgroundColor)[3] > 0.03 && x.getBoundingClientRect().width > r.width * 2.5);
       if (strip) {
         const p = strip.getBoundingClientRect();
         const left = r.left - p.left, top = r.top - p.top, bottom = p.bottom - r.bottom;
         // Only a tile at the start of the strip; a button at its far end is meant to be there.
-        if (p.height <= 90 && left >= 0 && left <= 40 && Math.abs(left - Math.min(top, bottom)) > 6) add('uneven-tile-inset', el, `inset left ${Math.round(left)}px, top ${Math.round(top)}px`, strip.textContent);
+        if (p.height <= 90 && left >= 0 && left <= 40 && Math.abs(left - Math.min(top, bottom)) > 4) add('uneven-tile-inset', el, `inset left ${Math.round(left)}px, top ${Math.round(top)}px`, strip.textContent);
       }
     }
 

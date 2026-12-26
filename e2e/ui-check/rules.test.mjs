@@ -27,6 +27,10 @@ const CASES = [
   ['uneven-tile-inset',
     '<div style="background:#ddd;width:260px;height:60px;display:flex;align-items:center;padding-left:24px"><span style="background:#fff;width:52px;height:52px;display:grid;place-content:center"><svg width="20" height="20"></svg></span></div>',
     '<div style="background:#ddd;width:260px;height:60px;display:flex;align-items:center;padding-left:4px"><span style="background:#fff;width:52px;height:52px;display:grid;place-content:center"><svg width="20" height="20"></svg></span></div>'],
+  // The tile of a sidebar head: a little off is visible once hover paints the surface.
+  ['uneven-tile-inset',
+    '<div style="background:#1b282b0d;width:240px;height:40px;display:flex;align-items:center;padding-left:8px"><span style="background:#fff;width:40px;height:40px;display:grid;place-content:center"><svg width="20" height="20"></svg></span></div>',
+    '<div style="background:#ddd;width:240px;height:56px;display:flex;align-items:center;padding-left:8px"><span style="background:#fff;width:40px;height:40px;display:grid;place-content:center"><svg width="20" height="20"></svg></span></div>'],
   ['green-surface',
     '<div style="background:#cdeccf;width:300px;height:60px">fertig</div>',
     '<div style="width:8px;height:8px;border-radius:50%;background:#1a7f37"></div>'],

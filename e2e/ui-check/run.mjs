@@ -190,9 +190,20 @@ async function flows(page, where) {
   });
   if (where.width >= 1024) await flow('newsletter-switch-hover', async (at) => {
     await openPage(page, '');
-    await page.getByRole('button', { name: /^Newsletter wechseln/ }).first().hover({ timeout: 4000 });
+    await page.locator('label:has(select[aria-label="Newsletter"]):visible').first().hover({ timeout: 4000 });
     await settle(page);
     await record(page, at);
+    const choice = page.locator('select[aria-label="Newsletter"]:visible').first();
+    const before = await choice.inputValue({ timeout: 4000 });
+    await choice.selectOption({ label: 'Yoga' }, { timeout: 4000 });
+    try {
+      await settle(page);
+      await page.locator('label:has(select[aria-label="Newsletter"]):visible').first().hover({ timeout: 4000 });
+      await settle(page);
+      await record(page, { ...at, state: 'short name' });
+    } finally {
+      await choice.selectOption(before, { timeout: 4000 });
+    }
   });
   if (where.width >= 1024) await flow('sidebar-collapsed', async (at) => {
     await openPage(page, '');
@@ -233,7 +244,7 @@ async function flows(page, where) {
   });
   await flow('newsletter-edit', async (at) => {
     await openPage(page, 'newsletter');
-    await page.getByRole('button', { name: /Bearbeiten/ }).first().click({ timeout: 4000 });
+    await page.getByRole('button', { name: / bearbeiten$/ }).first().click({ timeout: 4000 });
     await page.getByRole('dialog').waitFor({ timeout: 4000 });
     await settle(page);
     await record(page, at);
@@ -303,7 +314,7 @@ async function movements(page, where) {
   await film('drafts-to-overview', 'drafts', go('Übersicht'));
   await film('recipients-to-settings', 'recipients', go('Einstellungen'));
   await film('open-draft', 'drafts', (p) => p.getByRole('link', { name: /Weihnachtsfeier/ }).first().click({ timeout: 4000 }));
-  await film('open-dialog', 'newsletter', (p) => p.getByRole('button', { name: /Bearbeiten/ }).first().click({ timeout: 4000 }));
+  await film('open-dialog', 'newsletter', (p) => p.getByRole('button', { name: / bearbeiten$/ }).first().click({ timeout: 4000 }));
 }
 
 /** A rule, border or thin bar between the logo or sender name and the first heading of a mail. */
@@ -330,7 +341,13 @@ async function readerMails(page, where) {
     await mail('person01.beispiel@example.test', 'Bitte bestätigen');
     const found = await (await fetch(`${MAILPIT_API}/api/v1/search?query=${encodeURIComponent('subject:"bestätigen"')}`)).json();
     const message = await (await fetch(`${MAILPIT_API}/api/v1/message/${found.messages[0].ID}`)).json();
-    await page.setContent(message.HTML);
+    // Embedded pictures (the logo) travel as attachments; a mail program shows them in place.
+    let html = message.HTML;
+    for (const part of message.Inline ?? []) {
+      const bytes = await (await fetch(`${MAILPIT_API}/api/v1/message/${message.ID}/part/${part.PartID}`)).arrayBuffer();
+      html = html.replaceAll(`cid:${part.ContentID}`, `data:${part.ContentType};base64,${Buffer.from(bytes).toString('base64')}`);
+    }
+    await page.setContent(html);
     await record(page, { ...where, page: 'confirmation-mail', state: 'mail' }, { full: true });
     counts.mails++;
     if (await page.evaluate(lineUnderHeader)) lineFound({ ...where, page: 'confirmation-mail' }, 'confirmation-mail--mail');

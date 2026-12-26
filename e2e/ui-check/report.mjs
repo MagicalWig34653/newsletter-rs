@@ -52,6 +52,7 @@ writeFileSync(`${out}/report.md`, [
   '# Durchklick-Prüfung', '',
   `Browser: ${Object.entries(browsers).map(([b, v]) => `${b} ${v}`).join(', ')} · Breiten: ${report.widths.join(', ')} · ${report.schemes.join(', ')}`,
   `Geprüft: ${pages.size} Seiten, ${dialogs.size} Dialoge, ${counts.clicks} Klicks, ${counts.states} Zustände, ${counts.movements} Bewegungen (${counts.frames} Zwischenbilder), ${counts.images} Bilder.`,
+  '', 'Zwischenbilder eines Seitenwechsels sind nur in Chromium getreu: Firefox und WebKit fotografieren dabei nur den alten oder den neuen Stand. Gemessen wird die Bewegung in allen drei.',
   '', `## Befunde (${findings.length})`, '',
   ...rules.flatMap((rule) => [`### ${rule} (${findings.filter((f) => f.rule === rule).length})`, '', '| Nr. | Seite | Befund | Wo gesehen | Bild |', '|---|---|---|---|---|',
     ...findings.filter((f) => f.rule === rule).map((f) => `| ${f.id} | ${cell(f.page)} | ${cell(`${f.what}${f.text ? ` („${f.text}“)` : ''}`)} | ${cell(f.seen.slice(0, 3).join(', '))}${f.seen.length > 3 ? ` +${f.seen.length - 3}` : ''} | ${f.image ? `images/${f.image}` : ''} |`), '']),

@@ -24,6 +24,21 @@ export async function seed({ context, base, mailApi, smtpHost, smtpPort }) {
     await post('mail-servers', server('Aktionen und Veranstaltungen', false));
   });
   const tags = [];
+  // System mails and reader pages carry the logo; without one a defect around it cannot show.
+  await step('logo', async () => {
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 320, height: 128 });
+    await page.setContent('<body style="margin:0;height:128px;display:flex;align-items:center;justify-content:center;background:#0054a3;color:#fff;font:bold 44px Arial">Beispiel</body>');
+    await post('media', { filename: 'logo-beispiel.png', data: (await page.screenshot()).toString('base64'), alt_text: 'Logo Beispielpraxis' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${base}/admin/settings`);
+    await page.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: /^Branding/ }).click({ timeout: 8000 });
+    await page.locator('#logo-image').getByRole('button', { name: 'Bild wählen' }).click({ timeout: 8000 });
+    await page.getByTestId('media-picker').getByRole('button', { name: /logo-beispiel/ }).click({ timeout: 8000 });
+    await page.getByRole('button', { name: 'Speichern', exact: true }).first().click({ timeout: 8000 });
+    await page.getByText('Gespeichert.').waitFor({ timeout: 8000 });
+    await page.close();
+  });
   await step('tags', async () => {
     for (const name of ['Kartenverkauf', 'Sommerfest', 'Rückenkurs am Dienstagabend', 'Ernährung', 'Laufgruppe', 'Vorträge']) tags.push((await post('tags', { name })).id);
   });
@@ -63,6 +78,8 @@ export async function seed({ context, base, mailApi, smtpHost, smtpPort }) {
   });
   await step('second newsletter, people, roles', async () => {
     await post('customers', { name: 'Beispielwerkstatt Süd' });
+    // A one-line name: the sidebar head is lower then, and its insets differ.
+    await post('customers', { name: 'Yoga' });
     await post('roles', { name: 'Theke', description: 'Pflegt die Empfängerliste', rights: ['kontakte.lesen'] });
     for (const [name, email] of [['Mia Muster', 'mia.muster@example.test'], ['Maximiliane Theodora von Langenfeld-Ostermann', 'maximiliane@example.test']]) {
       await post('users', { name, email, roles: ['Theke'] });
