@@ -1,7 +1,7 @@
 // What the click-through measures on every state. `measure` runs inside the page (page.evaluate), so it must not
 // use anything from outside its own body. It returns [{ rule, what, text, rect }]. A finding is a candidate:
 // the reviewing agent decides, the rules only make sure nothing obvious is skipped.
-export function measure() {
+export function measure({ mail = false } = {}) {
   const out = [];
   const add = (rule, el, what, text) => {
     const r = el.getBoundingClientRect();
@@ -46,7 +46,9 @@ export function measure() {
       if (c[3] > 0) layers.push(c);
       if (c[3] >= 0.999) break;
     }
-    const base = matchMedia('(prefers-color-scheme: dark)').matches && getComputedStyle(document.documentElement).colorScheme.includes('dark') ? [18, 18, 18] : [255, 255, 255];
+    // A mail declares its colour schemes in its head instead of in CSS.
+    const schemes = `${getComputedStyle(document.documentElement).colorScheme} ${document.querySelector('meta[name="color-scheme"]')?.content ?? ''}`;
+    const base = matchMedia('(prefers-color-scheme: dark)').matches && schemes.includes('dark') ? [18, 18, 18] : [255, 255, 255];
     return layers.reverse().reduce((under, top) => over(top, under), [...base, 1]);
   };
   const lum = ([r, g, b]) => {
@@ -88,6 +90,8 @@ export function measure() {
         // A word broken across two lines, although the line could break at a space, slash or hyphen instead.
         for (const m of node.textContent.matchAll(/[^\s/\-–.@_?&=:]{3,}/g)) {
           if (/[\[\]()<>]/.test(m[0])) continue;
+          // A long link in a mail has no place to break, so it breaks anywhere.
+          if (mail && [...node.textContent.matchAll(/\S+:\/\/\S+/g)].some((u) => m.index >= u.index && m.index < u.index + u[0].length)) continue;
           const range = document.createRange();
           range.setStart(node, m.index);
           range.setEnd(node, m.index + m[0].length);
@@ -170,4 +174,26 @@ export function measure() {
     }
   }
   return out;
+}
+
+/**
+ * Does the card of the draft `subject` show its mail, that is the text `marker`? The preview is a sandboxed frame, so
+ * the page itself cannot read it; the browser driver can. Null when there is no such card.
+ */
+export async function draftCardShowsMail(page, marker, subject) {
+  const found = await page.evaluate(([mark, title]) => {
+    const main = document.querySelector('main');
+    let card = [...main.querySelectorAll('*')].find((e) => !e.children.length && e.textContent.includes(title));
+    while (card?.parentElement && card.parentElement !== main && !card.querySelector('input, [role="checkbox"]')) card = card.parentElement;
+    if (!card) return null;
+    card.setAttribute('data-ui-check-card', '');
+    return card.textContent.includes(mark) || !!card.querySelector('img[src*="preview"]');
+  }, [marker, subject]);
+  if (found !== false) return found;
+  for (const frame of await page.locator('[data-ui-check-card] iframe').elementHandles()) {
+    await frame.scrollIntoViewIfNeeded(); // loading="lazy"
+    const content = await frame.contentFrame();
+    if (await content?.getByText(marker).first().waitFor({ state: 'attached', timeout: 5000 }).then(() => true, () => false)) return true;
+  }
+  return false;
 }

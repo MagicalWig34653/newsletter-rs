@@ -2,7 +2,8 @@
 // Run: node e2e/ui-check/rules.test.mjs  (needs Playwright in scripts/node_modules; BROWSER=chromium|firefox|webkit)
 import assert from 'node:assert/strict';
 import * as playwright from '../../scripts/node_modules/playwright/index.mjs';
-import { measure } from './rules.mjs';
+import { draftCardShowsMail, measure } from './rules.mjs';
+import { filmMovement, holdTransitions } from './motion.mjs';
 
 const BASE_CSS = '*{border:0 solid}button{border-width:1px}body{margin:0;font:16px/1.4 sans-serif;background:#eceeef;color:#111}';
 const CASES = [
@@ -70,6 +71,37 @@ for (const [rule, body] of QUIET) {
   await page.setContent(`<!doctype html><meta charset="utf-8"><style>${BASE_CSS}</style><main>${body}</main>`);
   if ((await page.evaluate(measure)).some((f) => f.rule === rule)) failures.push(`${rule}: false alarm`);
 }
+// A mail that declares dark colours in its head stands on a dark canvas: white text on it is readable.
+await page.emulateMedia({ colorScheme: 'dark' });
+await page.setContent('<!doctype html><meta name="color-scheme" content="light dark"><p style="color:#fff">helle Schrift</p>');
+if ((await page.evaluate(measure)).some((f) => f.rule === 'low-contrast')) failures.push('low-contrast: false alarm on the dark canvas of a mail');
+await page.emulateMedia({ colorScheme: 'light' });
+// A long link in a mail has to break somewhere; an address cut up in the administration is a defect.
+const LINK = '<p style="width:120px;overflow-wrap:anywhere">https://example.test/setup?token=abcdefghijklmnopqrstuvwxyz</p>';
+for (const mail of [true, false]) {
+  await page.setContent(`<!doctype html><style>${BASE_CSS}</style>${LINK}`);
+  if ((await page.evaluate(measure, { mail })).some((f) => f.rule === 'mid-word-break') === mail) failures.push(`mid-word-break: ${mail ? 'false alarm on a link in a mail' : 'missed an address in the administration'}`);
+}
+// The card of a draft shows its mail in a sandboxed frame: the program cannot read it, the browser driver can.
+for (const [mail, expected] of [['Tannenzweig', true], ['', false]]) {
+  await page.setContent(`<main><div><input type="checkbox"><h3>Einladung</h3><iframe sandbox="" loading="lazy" srcdoc="<p>${mail}</p>"></iframe></div></main>`);
+  const shows = await draftCardShowsMail(page, 'Tannenzweig', 'Einladung');
+  if (shows !== expected) failures.push(`preview-missing: ${expected ? 'false alarm' : 'missed'} (${shows})`);
+}
+// A new page sliding in as a transition picture is painted above everything, also above a menu that is still open.
+for (const [menu, expected] of [['<div style="position:fixed;top:0;left:0;width:300px;height:600px;background:#fff">Menü</div>', true], ['', false]]) {
+  await page.setContent(`<!doctype html><style>main{view-transition-name:page;height:500px}::view-transition-old(page),::view-transition-old(root){display:none}
+    ::view-transition-new(page){animation:400ms linear both slide}@keyframes slide{from{opacity:.4;transform:translateX(28px)}}</style>${menu}<main><h1>Alt</h1></main>`);
+  await page.evaluate(holdTransitions);
+  const { findings } = await filmMovement(page, () => page.evaluate(() => { document.startViewTransition(() => { document.querySelector('h1').textContent = 'Neu'; }); }), async (i) => `frame ${i}`);
+  if (findings.some((f) => f.rule === 'pages-overlap') !== expected) failures.push(`pages-overlap over a menu: ${expected ? 'missed' : 'false alarm'} (${findings.map((f) => f.what).join('; ')})`);
+}
+// A fresh document: the transition of the case before may still be held there.
+await page.goto('about:blank');
+// A title only for screen readers beside the heading of the mail being written is no second page on screen.
+await page.setContent('<style>main{animation:400ms linear both slide}@keyframes slide{from{opacity:.4}}</style><main><h1 style="position:absolute;width:1px;height:1px;overflow:hidden">Betreff</h1><div><h1>Überschrift der Mail</h1></div></main>');
+const editing = await filmMovement(page, () => Promise.resolve(), async (i) => `frame ${i}`);
+if (editing.findings.length) failures.push(`pages-overlap: false alarm on a title only for screen readers (${editing.findings[0].what})`);
 await browser.close();
 assert.deepEqual(failures, []);
 console.log(`rules: ${CASES.length} defects found, fixed versions quiet.`);
