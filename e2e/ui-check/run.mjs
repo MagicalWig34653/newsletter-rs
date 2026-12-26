@@ -96,7 +96,7 @@ async function settle(page) {
 async function record(page, where, { full = false, mail = false } = {}) {
   counts.states++;
   for (const scheme of SCHEMES) {
-    await switchScheme(page, scheme);
+    if (!await switchScheme(page, scheme)) failed.add(`${where.browser} ${where.width}px "${where.page}" ${where.state}: the administration did not switch to ${scheme}`);
     const image = `${where.browser}/${where.width}/${where.page}--${slug(where.state)}--${scheme}.jpg`;
     await page.screenshot({ path: `${OUT}/${image}`, type: 'jpeg', quality: 70, fullPage: full }).then(() => counts.images++);
     for (const f of await page.evaluate(measure, { mail })) add(f, { ...where, scheme, image });

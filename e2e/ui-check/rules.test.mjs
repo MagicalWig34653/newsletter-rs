@@ -120,6 +120,16 @@ await switchScheme(page, 'dark');
 const shown = await page.locator('button').evaluate((b) => getComputedStyle(b).color);
 if (shown !== 'rgb(255, 255, 255)') failures.push(`colour scheme: photographed half way (${shown})`);
 await page.emulateMedia({ colorScheme: 'light' });
+// The administration switches its theme by script, and a browser without a screen may tell it late: the picture
+// waits for that, and says so when it never happens.
+for (const [script, expected] of [["m.addEventListener('change', () => setTimeout(() => document.documentElement.classList.toggle('dark', m.matches), 800))", true], ['', false]]) {
+  await page.route('http://check.test/admin/', (route) => route.fulfill({ contentType: 'text/html', body: `<p>Konto</p><script>const m = matchMedia('(prefers-color-scheme: dark)');${script}</script>` }));
+  await page.goto('http://check.test/admin/');
+  const followed = await switchScheme(page, 'dark');
+  if (followed !== expected || (expected && !await page.evaluate(() => document.documentElement.classList.contains('dark')))) failures.push(`theme: ${expected ? 'did not wait for it' : 'did not notice that it never switched'} (${followed})`);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.unroute('http://check.test/admin/');
+}
 await browser.close();
 assert.deepEqual(failures, []);
 console.log(`rules: ${CASES.length} defects found, fixed versions quiet.`);

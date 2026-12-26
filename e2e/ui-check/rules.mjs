@@ -236,11 +236,22 @@ export async function draftCardShowsMail(page, marker, subject) {
 }
 
 /**
- * Switches the colour scheme and brings every colour transition it started to its end, so that neither picture nor
- * measurement shows a state half way. The program's CSP refuses injected styles, so transitions cannot be turned off.
+ * Switches the colour scheme and brings the page to the end of it, so that neither picture nor measurement shows a state
+ * half way: waits for the administration to follow (it switches by script, a browser without a screen may tell it only
+ * with a later frame) and finishes the colour transitions (the program's CSP refuses injected styles that would turn
+ * them off). False when the administration did not follow.
  */
 export async function switchScheme(page, scheme) {
   await page.emulateMedia({ colorScheme: scheme });
+  await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); setTimeout(done, 500); }));
+  const followed = await page.waitForFunction((dark) => {
+    if (!location.pathname.startsWith('/admin')) return true;
+    let chosen = null;
+    try { chosen = localStorage.getItem('nl-darstellung'); } catch { /* no storage */ }
+    // Somebody who chose light or dark keeps it, whatever the system says.
+    return chosen === 'hell' || chosen === 'dunkel' || document.documentElement.classList.contains('dark') === dark;
+  }, scheme === 'dark', { timeout: 5000, polling: 100 }).then(() => true, () => false);
   await page.waitForTimeout(120);
   await page.evaluate(() => { for (const a of document.getAnimations()) if (a.transitionProperty) a.finish(); });
+  return followed;
 }
