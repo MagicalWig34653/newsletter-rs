@@ -471,6 +471,27 @@ const SUPERADMIN: &[(&str, &str)] = &[
 
 /// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
 /// erwartete Status. Jede Route aus `verwaltung::routes()` steht in genau einer der vier Listen.
+/// "Text ändern" on pasted HTML under "Mails an Leser" belongs to whoever may edit those mails, not to the drafts.
+#[tokio::test]
+async fn text_edit_of_a_reader_mail_needs_the_right_of_reader_mails() {
+    let e = env().await;
+    let (_, reader) = e
+        .mit_rechten("Readermails", &["newsletter.verwalten"])
+        .await;
+    let (_, drafts) = e.mit_rechten("Drafts", &["versand.bearbeiten"]).await;
+    let open = json!({"html": "<p>Hallo</p>", "reader_mail": true});
+    let apply = json!({"html": "<p>Hallo</p>", "reader_mail": true, "texts": [{"index": 0, "value": "Hi"}]});
+    for (path, body) in [
+        ("/admin/api/campaigns/text-edit", open),
+        ("/admin/api/campaigns/text-edit/apply", apply),
+    ] {
+        let r = e.post(Some(&reader), path, body.clone()).await;
+        assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.body);
+        let r = e.post(Some(&drafts), path, body).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}: {}", r.body);
+    }
+}
+
 #[tokio::test]
 async fn jede_route_genau_ein_recht() {
     let e = env().await;
@@ -690,11 +711,13 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/settings", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/admin/api/settings/preview", nl, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/admin/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/signup-protection/rejections?reason=bad_origin", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/admin/api/signup-protection", 0, "kunde.verwalten", json!({"enabled": false}), OK),
         ("POST", "/admin/api/signup-protection/status-line", 0, "kunde.verwalten", json!({"value": "hidden"}), OK),
         ("GET", "/admin/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/admin/api/link-address", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/admin/api/settings", 0, "kunde.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/link-address/manage", 0, "kunde.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/link-address", 0, "kunde.verwalten", json!({"mode": "system"}), OK),
         ("POST", "/admin/api/link-address/key", 0, "kunde.verwalten", json!({"replace": true}), OK),
         ("POST", "/admin/api/link-address/remove", 0, "kunde.verwalten", json!({"host": "alt.example.test"}), OK),
@@ -713,7 +736,9 @@ async fn jede_route_genau_ein_recht() {
     let mut eingeordnet = BTreeSet::new();
     let mit_recht = routen.iter().map(|r| (r.0, r.1));
     for (m, p) in mit_recht.chain([OEFFENTLICH, ANGEMELDET, SUPERADMIN].concat()) {
-        assert!(eingeordnet.insert((m, p.to_string())), "{m} {p} doppelt");
+        // The matrix may call a route with a query string; the route is the path.
+        let path = p.split('?').next().unwrap_or(p);
+        assert!(eingeordnet.insert((m, path.to_string())), "{m} {p} doppelt");
     }
     let im_programm = routen_im_quelltext();
     let fehlt: Vec<_> = im_programm.difference(&eingeordnet).collect();
@@ -3798,6 +3823,16 @@ async fn draft_spam_check_reports_hints_for_the_saved_draft() {
 }
 
 impl Env {
+    /// A visitor's browser (or program) on a page of this origin.
+    async fn post_from(&self, origin: &str, uri: &str, v: &Value) -> Resp {
+        let b = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("origin", origin);
+        self.send(b, v.to_string()).await
+    }
+
     /// A signup on the system address, with the answer of the protection if given.
     async fn signup(&self, email: &str, token: Option<&str>) -> Resp {
         let mut body = json!({"email": email, "einwilligung": true});
@@ -4669,4 +4704,203 @@ async fn branding_preview_shows_unsaved_values_and_stores_nothing() {
     let stored = e.get(Some(&w), "/admin/api/settings").await.ok();
     assert_eq!(stored["kunde"]["akzentfarbe"], "#0054a3", "{stored}");
     assert_eq!(stored["kunde"]["font"], "sans", "{stored}");
+}
+
+/// Card 3D2D4F65: a reason opens into website, form and step, per day; only host name, form, step, reason and a number
+/// are stored.
+#[tokio::test]
+async fn signup_protection_breaks_rejections_down_by_website_form_and_step() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    let tag = newsletter::tags::eingabe("Kurs").unwrap();
+    let tag = e.st.tag_anlegen(&tag, None).await.unwrap();
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "forms": true, "system": false, "form_hosts": ["www.example.test"]}),
+    )
+    .await
+    .ok();
+    let way = newsletter::ways::WayInput {
+        name: "Fußzeile".into(),
+        tag_id: Some(tag),
+        bot_protection: Some(newsletter::ways::BotProtection::Torwache),
+        ..Default::default()
+    };
+    let id = e.st.way_create(&way).await.unwrap();
+    sqlx::query("UPDATE optin_ways SET published = 1 WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let public: String = sqlx::query_scalar("SELECT public_id FROM optin_ways WHERE id = ?")
+        .bind(id)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let sitekey = format!("c{}-forms", e.st.mandant());
+    let task = json!({"sitekey": sitekey, "action": "signup", "form": public});
+    let mut again = task.clone();
+    again["retry"] = json!(true);
+    let foreign = "https://copy.example.test";
+    let challenge = "/protection/v1/challenge";
+    assert_eq!(
+        e.post_from(foreign, challenge, &task).await.status,
+        StatusCode::FORBIDDEN
+    );
+    // The widget's own repetition counts once.
+    assert_eq!(
+        e.post_from(foreign, challenge, &again).await.status,
+        StatusCode::FORBIDDEN
+    );
+    // Without a web page, and from an address instead of a name.
+    let none = json!({"sitekey": sitekey, "action": "signup"});
+    e.post_from("null", challenge, &none).await;
+    e.post_from("https://198.51.100.9", challenge, &none).await;
+    // A program sends the form without a solved task.
+    let entry = json!({"email": "bot@example.test", "consent": true});
+    let sent = e
+        .post_from(foreign, &format!("/api/ways/{public}"), &entry)
+        .await;
+    assert_eq!(
+        sent.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        sent.body
+    );
+
+    let rejections = |reason: &str| format!("{path}/rejections?reason={reason}");
+    let shown = e.get(Some(&w), &rejections("bad_origin")).await.json();
+    assert_eq!(shown["total"], 3, "{shown}");
+    let site = site_of(&shown, "copy.example.test");
+    assert_eq!(site["count"], 1, "{shown}");
+    assert_eq!(site["last_day"], "2026-12-04", "{shown}");
+    assert_eq!(site["allowable"], true, "{shown}");
+    assert_eq!(site["allowed"], false, "{shown}");
+    assert_eq!(
+        site["rows"],
+        json!([{"form": "Fußzeile", "step": "check", "count": 1}]),
+        "{shown}"
+    );
+    let unnamed = site_of(&shown, "");
+    assert_eq!(unnamed["allowable"], false, "{shown}");
+    assert_eq!(
+        unnamed["rows"][0]["form"], "Formular nicht bekannt (alter Code)",
+        "{shown}"
+    );
+    assert_eq!(site_of(&shown, "*")["allowable"], false, "{shown}");
+
+    // The submission is its own step, with website and form although it carried no token.
+    let overview = e.get(Some(&w), path).await.json();
+    let forms = overview["ways"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["way"] == "forms")
+        .unwrap();
+    let submitted = forms["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["reason"].as_str().unwrap())
+        .find(|r| *r != "bad_origin")
+        .unwrap()
+        .to_string();
+    let shown = e.get(Some(&w), &rejections(&submitted)).await.json();
+    let site = site_of(&shown, "copy.example.test");
+    assert_eq!(
+        site["rows"],
+        json!([{"form": "Fußzeile", "step": "submit", "count": 1}]),
+        "{shown}"
+    );
+    // Allowing helps only against "not one of your websites".
+    assert_eq!(site["allowable"], false, "{shown}");
+
+    // Only for one entry.
+    let other = e
+        .get(
+            Some(&w),
+            &format!("{}&way=system", rejections("bad_origin")),
+        )
+        .await
+        .json();
+    assert_eq!(other["total"], 0, "{other}");
+    assert_eq!(
+        e.get(Some(&w), &rejections("nonsense")).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    // Allowed: the website is one of the newsletter's now.
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "forms": true, "system": false,
+               "form_hosts": ["www.example.test", "copy.example.test"]}),
+    )
+    .await
+    .ok();
+    let shown = e.get(Some(&w), &rejections("bad_origin")).await.json();
+    let site = site_of(&shown, "copy.example.test");
+    assert_eq!(site["allowed"], true, "{shown}");
+    assert_eq!(site["allowable"], false, "{shown}");
+
+    // Stored: host name, form, step, reason and a number, never an address of a visitor or of a page.
+    let stored: Vec<String> = sqlx::query_scalar(
+        "SELECT CAST(CONCAT_WS(' ', integration, hostname, form, step, reason) AS CHAR) FROM signup_guard_rejections",
+    )
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    assert!(!stored.is_empty());
+    let stored = stored.join("\n");
+    for never in ["192.0.2.1", "198.51.100.9", "://", "@"] {
+        assert!(!stored.contains(never), "{never} is stored: {stored}");
+    }
+}
+
+/// Card 3D2D4F65, question B5: at most 20 website names per newsletter and day, the rest together.
+#[tokio::test]
+async fn signup_protection_keeps_at_most_twenty_websites_a_day() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "forms": true, "system": true, "form_hosts": ["www.example.test"]}),
+    )
+    .await
+    .ok();
+    let ask = |way: &str| json!({"sitekey": format!("c{}-{way}", e.st.mandant()), "action": "signup", "form": "made-up"});
+    for n in 0..25 {
+        let way = if n < 15 { "forms" } else { "system" };
+        let origin = format!("https://site{n:02}.example.test");
+        e.post_from(&origin, "/protection/v1/challenge", &ask(way))
+            .await;
+    }
+    let shown = e
+        .get(Some(&w), &format!("{path}/rejections?reason=bad_origin"))
+        .await
+        .json();
+    let sites = shown["sites"].as_array().unwrap();
+    assert_eq!(sites.len(), 21, "{shown}");
+    assert_eq!(sites[20]["hostname"], "*", "the rest stands last: {shown}");
+    assert_eq!(sites[20]["count"], 5, "{shown}");
+    assert_eq!(shown["total"], 25, "{shown}");
+    // A form id from outside that no form has is not echoed.
+    assert!(!shown.to_string().contains("made-up"), "{shown}");
+    assert_eq!(
+        site_of(&shown, "site00.example.test")["rows"][0]["form"],
+        "Unbekanntes Formular"
+    );
+}
+
+fn site_of<'a>(shown: &'a Value, hostname: &str) -> &'a Value {
+    shown["sites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["hostname"] == hostname)
+        .unwrap_or_else(|| panic!("no website {hostname:?} in {shown}"))
 }

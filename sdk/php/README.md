@@ -14,7 +14,7 @@ PHP ab 8.2 mit `curl`, `json` und `mbstring`; keine weiteren Abhängigkeiten.
 
 ## Einrichten
 
-1. In der Verwaltung unter „Einstellungen“ → „Adresse in E-Mails“ → Weg „Über Ihre Website (SDK)“ die
+1. In der Verwaltung unter „Domains & Website“ → „Adresse in E-Mails“ → Weg „Über Ihre Website (SDK)“ die
    Schlüsseldatei erzeugen. Turnstile gehört zum Formular: Site Key und Secret Key des Widgets tragen Sie unter
    „Formulare“ am jeweiligen Formular ein (in Cloudflare unter Turnstile beim Widget). `submitForm` prüft mit dem
    Secret Key des Formulars; `subscribe` tut das, wenn Sie als letzten Parameter `form` die

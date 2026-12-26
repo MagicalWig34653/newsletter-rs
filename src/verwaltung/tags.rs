@@ -76,7 +76,7 @@ pub(super) async fn liste(State(a): St, h: HeaderMap) -> Response {
         .await
     {
         Ok(l) => ok(json!(l)),
-        Err(e) => store_fehler("Tags lesen", e),
+        Err(e) => store_fehler("Read tags", e),
     }
 }
 
@@ -186,6 +186,6 @@ pub(super) async fn setzen(
         .await
     {
         Ok(_) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Tag entfernen", e),
+        Err(e) => store_fehler("Remove tag", e),
     }
 }

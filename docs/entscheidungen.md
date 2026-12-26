@@ -2297,8 +2297,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Texte:** Die Info-Mail ist eine Systemmail unter „Mails an Leser“ (Art `already_subscribed`, Abschnitt System),
   mit Abmeldelink im Fuß. Platzhalter „Thema“ = Name des neuen Tags. Der Standardtext kennt zwei Fassungen (mit und
   ohne neuen Tag); ein eigener Text gilt für beide.
-- **Nicht geändert:** Die Anmeldeseite des Newsletters selbst (ohne Tag) schickt Bekannten weiter keine Mail; ihre
-  Seite „Bitte bestätigen“ sagt das. Offen für Lino: soll auch sie die Info-Mail schicken?
+- **Anmeldung ohne Tag:** entschieden am 25.12., siehe „Info-Mail auch ohne Tag, abschaltbar“.
 
 ## 2026-12-21 – Umbau Schritt 1: Wortwahl, Umschalter, Seite „Newsletter“, Gruppen (Karte 3BAF0BDA)
 - **Entscheidung:** In Oberfläche und MCP heißt es „Newsletter“, nicht „Kunde“. Die Seite liegt unter `/verwaltung/newsletter`
@@ -4007,6 +4006,18 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   `logo_media_id`/`symbol_media_id` mit `newsletter`). **Grund:** dieselbe Regel wie beim Branding; die Auswahl zeigt
   auch nur diese Bilder.
 
+## 2026-12-25 – Abweisungen nach Website, Formular und Schritt (Karte 3D2D4F65, Entwurf B)
+
+- **Entscheidung:** Gezählt wird im Kern torwache (`Store::add_rejections`, torwache PR 78), der Newsletter speichert in
+  `signup_guard_rejections`. Ändert die Entscheidung aus 77D0D146, je einzelnem Formular nichts zu zählen (Vorschlag B4).
+  **Grund:** Entwurf B ist angenommen; die Zählung soll für alle Nutzer des Kerns gleich sein.
+- **Entscheidung:** Höchstens 20 Website-Namen je Newsletter und Tag, der Rest als „weitere“ (B5). Die Grenze sitzt im
+  Newsletter, der Kern behält 50 je Eingang. **Grund:** Der Name ist frei wählbar und darf die Tabelle nicht füllen.
+- **Entscheidung:** Der Code für die Website trägt `data-form`. Eine Kennung, die kein Formular des Newsletters hat,
+  wird nie angezeigt („Unbekanntes Formular“). **Grund:** Sie kommt vom Aufrufer.
+- **Entscheidung:** „Diese Website erlauben“ nutzt das vorhandene Speichern von „Formulare und Seiten“, kein eigener
+  Schreibweg. **Grund:** eine Stelle für Rechte, Prüfung und Protokoll.
+
 ## 2026-12-25 – 1.0.0 wird veröffentlicht (Karte 43D0909A)
 
 - **Entscheidung (Lino, Review 43DB31B4):** 1.0.0 geht hinaus, ohne Entwurfs-Hinweis, mit Datum vom 25.12. Der
@@ -4014,6 +4025,31 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** Relative Bildpfade zeigt eine Release-Seite nicht.
 - **Entscheidung:** Spätere Arbeit an der Oberfläche (HIG-Korrekturen, PR 366; Statistik, PR 368) gehört nicht in
   1.0.0. **Grund:** Abgenommen ist der Stand ohne sie.
+
+## 2026-12-25 – „Text ändern“ für eingefügtes HTML unter „Mails an Leser“ (Karte 106CCA0B)
+
+- **Entscheidung:** Eingefügte Mails unter „Mails an Leser“ bekommen denselben Reiter „Text ändern“ wie Entwürfe und
+  öffnen darin. Leserseiten bleiben bei „Gestalten“: Sie haben kein eingefügtes HTML, und die Entscheidung vom 22.12.
+  (BDCDE5EA) nimmt Bausteine auf Seiten aus. Ob Seiten den Reiter trotzdem bekommen sollen, liegt als Frage beim Brain.
+- **Entscheidung:** `campaigns/text-edit` verlangt mit `reader_mail` das Recht `newsletter.verwalten` statt
+  `versand.bearbeiten`. **Grund:** Wer die Mails an Leser pflegen darf, bekam sonst eine Ablehnung; der Aufruf rechnet
+  nur über das mitgeschickte HTML.
+
+## 2026-12-25 – „Domains & Website“: Adresse in E-Mails und Website-Anbindung ziehen um (Karte 5F17216F)
+
+- **Entscheidung (angenommen von Lino 20.12., Konzept E056A6B6):** Eigener Menüpunkt `/domains-and-website` nach
+  „Mailserver“. In „Einstellungen“ → „Anmeldung“ bleibt nur ein Satz mit Link. Ersetzt „Die Adresse in E-Mails klappt
+  in der Karte ‚Eigene Website und Adresse‘ auf“ (792E646C vom 24.12.).
+- **Entscheidung:** Der Menüpunkt erscheint mit `kunde.verwalten`. Das Konzept nennt auch `mailserver.verwalten`, „jede
+  Karte nur mit ihrem Recht“ und „im Menü nur mit mindestens einer Karte“: Beide jetzigen Karten brauchen
+  `kunde.verwalten`. **Grund:** mit nur `mailserver.verwalten` wäre die Seite leer; das Recht kommt mit den
+  Domain-Karten dazu. Wer nur ansehen darf, sieht die beiden Karten nicht mehr (vorher nur lesend in „Einstellungen“).
+- **Entscheidung:** Die Seite liest über `GET /admin/api/link-address/manage` mit `kunde.verwalten`;
+  `GET /admin/api/link-address` (Seite „Formulare“) bleibt bei `kontakte.lesen`. **Grund:** Das Recht zum Ändern
+  reicht für die Seite, und jede Route hat genau ein Recht (`jede_route_genau_ein_recht`).
+- **Entscheidung:** Der Assistent setzt die Adresse nur noch mit `link_address_set`; `newsletter_settings_save` lehnt
+  `link_mode`, `link_host`, `link_url` mit diesem Hinweis ab. **Grund:** jede Funktion genau einmal (Lino 22.12.), wie
+  in der Oberfläche.
 
 ## 2026-12-25 – Code auf Englisch: Modul für Modul, Schnittstellen zuletzt (Karte 94EAB215)
 
@@ -4023,6 +4059,116 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   deutschen Nutzertexte. Sie folgen in eigenen Schritten, Datenbank nur per Migration mit Test gegen Altdaten,
   Schnittstellen mit den alten Namen als Alias.
 - **Grund:** Alte Links, eingebaute Formulare und alte MCP-Namen dürfen nie brechen (Karte 94EAB215).
+
+## 2026-12-25 – Abweichungen von der Server-Vorlage (Karte 1A36B495)
+
+Die Server-Vorlage bringt Dateien und Secrets für Dienste mit, die dieses Programm nicht hat oder anders löst. Es werden
+keine leeren Dateien nur für die Prüfung angelegt. Was Betreiber davon brauchen, steht in
+[BETRIEB.md](BETRIEB.md#unterschiede-zur-server-vorlage).
+
+Ablage und Board:
+
+- Abweichung ADR: Entscheidungen stehen gesammelt in dieser Datei (Entscheidung vom 4.12.), kein zweiter Ordner `docs/adr/`.
+- Abweichung TODOLINO: öffentliches Repo; `.todolino.json` würde die Kennung eines internen Planungsprojekts nennen.
+
+Stack-Zusätze und Anleitungen:
+
+- Abweichung VORLAGE-STACK[configs]: kein Prüfskript als Config nötig, die Bereitschaftsprüfung steckt im Programm.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.anthropic.yaml]: der Claude-Schlüssel wird in der Verwaltung („Server“) eingetragen und verschlüsselt in der Datenbank gespeichert.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.github.yaml]: das Programm hat keine GitHub-Anbindung.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.mail.yaml]: Mailserver samt Passwort werden in der Verwaltung („Mailserver“) angelegt, nicht im Stack.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.openai.yaml]: das Programm nutzt OpenAI nicht.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.pinned.yaml]: denselben Zweck (bevorzugter Node) erfüllt `deploy/swarm/stack.node.yaml`.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.push.yaml]: es gibt keine App und keine Push-Mitteilungen.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.s3.yaml]: Bilder und Medien liegen in der Datenbank; eine S3-Ablage gibt es nicht.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.settings-previous.yaml]: den alten Schlüssel beim Wechsel bindet `deploy/swarm/stack.schluessel-alt.yaml` ein.
+- Abweichung VORLAGE-DATEI[deploy/swarm/stack.settings.yaml]: der Schlüssel ist Pflicht und steht deshalb schon in `deploy/swarm/stack.yaml`.
+- Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: ohne GitHub-Anbindung gibt es nichts einzurichten.
+
+Secrets:
+
+- Abweichung VORLAGE-SECRET[bootstrap_token]: die erste Person entsteht per `admin.sh` (Link zum Einrichten eines Passkeys), ohne Start-Geheimnis.
+- Abweichung VORLAGE-SECRET[anthropic_key]: der Claude-Schlüssel liegt verschlüsselt in der Datenbank (Verwaltung „Server“).
+- Abweichung VORLAGE-SECRET[github_app_key]: keine GitHub-Anbindung.
+- Abweichung VORLAGE-SECRET[github_app_client_secret]: keine GitHub-Anbindung.
+- Abweichung VORLAGE-SECRET[smtp_password]: das Passwort liegt je Mailserver verschlüsselt in der Datenbank (Verwaltung „Mailserver“).
+- Abweichung VORLAGE-SECRET[openai_key]: OpenAI wird nicht genutzt.
+- Abweichung VORLAGE-SECRET[apns_key]: keine Push-Mitteilungen.
+- Abweichung VORLAGE-SECRET[s3_access_key]: keine S3-Ablage.
+- Abweichung VORLAGE-SECRET[s3_secret_key]: keine S3-Ablage.
+- Abweichung VORLAGE-SECRET[settings_key_previous]: heißt hier `<STACK>_encryption_key_old` und ist nur während eines Schlüsselwechsels da.
+- Abweichung VORLAGE-SECRET[settings_key]: heißt hier `<STACK>_encryption_key`.
+
+## 2026-12-22 – Schreiben und Versenden vereinfachen: erst Vorschlag, dann Bau (Karte BB05585F)
+
+- **Entscheidung:** Für Übersicht, Entwurf und Versand gibt es zunächst nur Zählung, Tabelle und Entwurfsbilder
+  (`docs/konzept/write-send-simplify.md`). Gebaut wird erst nach Linos Ja; keine Funktion entfällt. **Grund:** Auftrag
+  zur Karte und „Erst das Bild, dann der Bau“ (Lino 22.12.). Der Vorschlag ist noch nicht angenommen.
+
+## 2026-12-25 – Vorschlag Schreiben und Versenden nach der Zweitprüfung (Karte BB05585F)
+
+- **Entscheidung (nur Vorschlag, nicht gebaut):** Bei angefangenem Entwurf ist „Weiterschreiben“ der Hauptknopf der
+  Übersicht. Am Handy steht nach der Test-Mail der Versand-Block mit dem Code über der Mail, ohne feste Leiste.
+  **Grund:** Die wahrscheinlichste Aktion ist hervorgehoben; eine feste Leiste mit Code und Zeitwahl verdeckte bis zu
+  237 px der Seite.
+- **Entscheidung (nach der Abnahme):** Ohne Recht bleibt sichtbar, was man ansehen darf; nur die Knöpfe fehlen.
+  „Anhalten“ bleibt ein Nebenknopf. Das Verb heißt überall „senden“, „zugestellt“ meint weiter das Ankommen. Am
+  Rechner steht die Spalte mittig (höchstens 880 px). **Grund:** Sichtbarkeit nicht ungefragt beschneiden; die
+  unübliche Aktion nicht hervorheben.
+
+## 2026-12-25 – Vorschlag Schreiben und Versenden angenommen (Karte BB05585F)
+
+- **Entscheidung:** Lino hat Schritt 1 angenommen (Review B16BEA0E, Stand f34feede). Der Vorschlag in
+  `docs/konzept/write-send-simplify.md` ist die Vorlage für den Umbau; in der App ist noch nichts geändert.
+  **Grund:** Abnahme durch Lino; ersetzt den Hinweis „noch nicht angenommen“ vom 22.12.
+
+## 2026-12-25 – Assistent: Antwort beim Abmelden und fehlender Grund (Karte 31BF1392)
+
+- **Entscheidung:** `tag_setzen` antwortet nach dem Abmelden mit einem Satz aus Adresse, Newsletter und Folge; bei
+  `all` und bei unbekannten Adressen steht auch das da. Der einzige Newsletter ohne eigenen Namen heißt darin nur
+  „Newsletter“. **Grund:** Die Antwort war nur der Name des Newsletters.
+- **Entscheidung:** Auch nach dem Entfernen als „falsch zugeordnet“ antwortet `tag_setzen` mit einem solchen Satz. Beim
+  Entfernen eines Tags bleibt die Antwort der Name des Tags. **Grund:** Die Rückfrage nach dem Grund bietet „falsch
+  zugeordnet“ selbst an (Abnahme der Karte, 25.12.).
+- **Entscheidung:** Fehlt beim Entfernen des Newsletters der Grund, hört das, wer abmelden **oder** ändern darf; wer
+  keins von beidem darf, bekommt weiter die Rechte-Meldung. **Grund:** Ohne Grund steht noch nicht fest, welches Recht
+  nötig ist. Die Rechte zum Entfernen selbst ändern sich nicht (Entscheidung vom 24.12.).
+
+## 2026-12-25 – PR 369 wartet auf die Veröffentlichung von 1.0.0 (Karte 3D2D4F65)
+
+- **Entscheidung:** PR 369 wird noch nicht gemergt; `main` ist eingearbeitet, damit er bereitliegt. **Grund:** Der Zweig
+  baut auf dem unveröffentlichten 1.0.0 (Entwurfs-PR 362) auf; ein Merge brächte es nach `main` und als `latest`-Abbild
+  heraus. So steht es auch im angenommenen Review C7E66ABB.
+- **Entscheidung:** Beim Menü gilt der Schatten aus `main` für „es geht weiter“, in den Farben der neuen Leiste; die
+  dünne Linie aus 1.0.0 entfällt. **Grund:** Eine Anzeige statt zweier; `main` ist der jüngere Stand.
+
+## 2026-12-25 – 1.0.0 enthält, was inzwischen auf `main` liegt (Karte 43D0909A)
+
+- **Entscheidung:** Vor dem Release wird `main` in den Release-Stand geholt; „Domains & Website“, „Text ändern“ für
+  eingefügtes HTML und die klare Antwort beim Abmelden gehören damit zu 1.0.0. **Grund:** Das Release wird von `main`
+  gebaut, und diese Änderungen sind dort schon abgenommen und gemergt.
+
+## 2026-12-25 – Update von alten Ständen: Rollennamen und Vorprüfung (Karte 0D38D658)
+
+- **Entscheidung:** Ob zwei Rollennamen gleich sind, entscheidet bei der Umstellung die Datenbank, nicht das Programm.
+  Gleich für die Datenbank und gleiche Rechte: eine Rolle; andere Rechte: Zusatz wie bisher. **Grund:** Der
+  Eindeutigkeitsschlüssel unterscheidet weder Akzente noch „ß“/„ss“; das Update brach sonst jedes Mal ab.
+- **Entscheidung:** Solange Migration 0062 noch aussteht, zählt die Vorprüfung bestätigte Tag-Anmeldungen nicht als
+  „nur vorgemerkt“ (dieselbe Bedingung wie 0062). **Grund:** Die Vorprüfung läuft vor den Migrationen und lehnte
+  Updates von 0.20.0 oder älter ab, obwohl 0062 diese Personen zu Abonnenten macht (Entscheidung vom 21.12.).
+
+## 2026-12-25 – Info-Mail auch ohne Tag, abschaltbar (Karte E81257AE, Frage A6ADBFB4)
+
+- **Entscheidung (Lino 25.12., „Ja, soll aber optional einstellbar sein“):** Anmeldeseite, Anmeldung über die eigene
+  Website und Formulare ohne Tag schicken Angemeldeten „Sie sind bereits angemeldet“. Je Newsletter schaltbar
+  (`mandanten.already_subscribed_mail`, Migration 0095, Vorgabe an).
+- **Formulare mit Tag** schicken die Mail weiter immer: Sie sagt, dass das Thema dazugekommen ist.
+- **Schalter bei „Einstellungen“ → „Anmeldung“**, neben „Anmeldeseite“ und „Bestätigungs-Mail“, nicht auf der Seite der
+  Mail. **Grund:** Er steuert, was eine Anmeldung auslöst; ein Schalter auf der Mailseite sähe aus, als gälte er auch
+  für Formulare mit Tag. `signup_mails.enabled` bleibt darum allein für die Willkommens-Mail.
+- **Ein Zähler:** Höchstens eine Info-Mail je Adresse in 24 Stunden, gemeinsam mit den Tag-Formularen (`notify_log`,
+  Art `already`). Abgeschaltet wird nichts gezählt.
+- **Nur wenn alles Gewählte schon abonniert ist:** Kommt etwas Neues dazu, gilt der übliche Weg ohne Info-Mail.
 
 ## 2026-12-25 – Entwürfe als Kacheln oder Liste (Karte CB582188)
 

@@ -180,7 +180,7 @@
           </div>
           {#if !medium.own_address}
             <p class="m-0 text-xs text-muted-foreground">
-              Der Link läuft über die Adresse dieses Systems.{#if app.darf('einstellungen.lesen')}{' '}Eine eigene richten Sie in den <a class="underline" href={href('/settings/signup#link-address')}>Einstellungen</a> unter „Adresse in E-Mails“ ein.{/if}
+              Der Link läuft über die Adresse dieses Systems.{#if app.darf('kunde.verwalten')}{' '}Eine eigene richten Sie unter <a class="underline" href={href('/domains-and-website')}>Domains & Website</a> ein.{/if}
             </p>
           {/if}
         </section>
