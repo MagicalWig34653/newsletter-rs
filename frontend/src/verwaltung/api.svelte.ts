@@ -241,11 +241,16 @@ async function ask(url: string, init: RequestInit, limit?: number, left?: AbortS
 /** A save that was still under way when its page was left: what is read next must already see it. */
 let leftSaving: Promise<unknown> | null = null;
 
+/** Waits as long as a read waits for its answer, not longer: a save that hangs must not hold up the pages after it. */
 export function readAfter(save: Promise<unknown>) {
-  const done: Promise<void> = save.then(
-    () => {},
-    () => {},
-  ).then(() => {
+  const done: Promise<void> = new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, READ_TIMEOUT_MS);
+    const settle = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    save.then(settle, settle);
+  }).then(() => {
     if (leftSaving === done) leftSaving = null;
   });
   leftSaving = done;
