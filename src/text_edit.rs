@@ -48,6 +48,7 @@ const HIDDEN: [&str; 7] = [
     "style", "script", "title", "textarea", "noscript", "template", "xmp",
 ];
 
+/// An element with `data-text-fixed` holds words of the program (in the signup form): not editable either.
 /// Reads the editable places. Never fails: broken markup stays as it is and is simply not editable.
 pub fn read(html: &str) -> Places {
     let mut places = Places::default();
@@ -93,7 +94,7 @@ pub fn read(html: &str) -> Places {
                     });
                 }
             }
-            name if HIDDEN.contains(&name) && !tag.self_closing => {
+            name if (tag.fixed || HIDDEN.contains(&name)) && !tag.self_closing => {
                 let close = format!("</{name}");
                 i = find_ignore_case(html, i, &close).unwrap_or(html.len());
             }
@@ -132,6 +133,8 @@ struct Tag {
     name_end: usize,
     href: Option<(Range<usize>, Option<char>)>,
     self_closing: bool,
+    /// Has `data-text-fixed`.
+    fixed: bool,
     /// Just after the `>`.
     end: usize,
 }
@@ -148,6 +151,7 @@ fn read_tag(html: &str, start: usize) -> Tag {
         name_end: start + name_len,
         href: None,
         self_closing: false,
+        fixed: false,
         end: html.len(),
     };
     let mut at = start + name_len;
@@ -179,6 +183,7 @@ fn read_tag(html: &str, start: usize) -> Tag {
             .map_or(rest.len(), |e| e + first);
         let key = rest[..key_len].to_ascii_lowercase();
         at += key_len;
+        tag.fixed |= key == "data-text-fixed";
         let rest = &html[at..];
         let ws = rest.len() - rest.trim_start().len();
         if !html[at + ws..].starts_with('=') {
