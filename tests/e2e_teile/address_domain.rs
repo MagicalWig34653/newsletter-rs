@@ -117,9 +117,9 @@ async fn an_opt_in_form_and_the_website_server_refuse_it_too() {
         // about only after it.
         if path == "/api/website/forms" {
             assert_eq!(status, 422, "{v}");
-            assert_eq!(v["fehler"], TYPO_HINT, "{v}");
+            assert_eq!(v["message"], TYPO_HINT, "{v}");
         } else {
-            assert_ne!(v["fehler"], TYPO_HINT, "{v}");
+            assert!(!v.to_string().contains(TYPO_HINT), "{v}");
         }
     }
     assert!(!stored(&app, TYPO).await);
