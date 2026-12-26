@@ -4,7 +4,7 @@ use crate::abos::Newsletter;
 use crate::customer::{self, Customer};
 use crate::link_address::CustomerHost;
 use crate::links;
-use crate::mailer::{self, Mailer};
+use crate::mailer::{self, Mailer, SendError};
 use crate::mailserver::Mailserver;
 use crate::signup_guard::{Module, Verdict, Way};
 use crate::store::{SignupInput, Store, StoreError};
