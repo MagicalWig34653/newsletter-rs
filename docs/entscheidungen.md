@@ -4212,3 +4212,11 @@ visible scrollbar.
   „Text ändern“ in one sentence. **Reason:** „same tab, no second way“ (22.12.); until now whoever clicked the piece
   saw only the code and did not find the way.
 - The browser test `e2e/text-edit.mjs` now also changes text in an HTML piece.
+
+## 2026-12-26 – Project page on GitHub Pages (card F911E714)
+
+- **Decision:** the project page is the static folder `site/` (the draft Lino approved on 26.12.), published by
+  `pages.yml` to GitHub Pages; no generator, fonts and pictures as own files, nothing from other hosts. An English
+  version may follow. **Reason:** Lino 26.12. 00:28: “Yes, both pages may go online like this.”
+- **Open:** the page names AGPLv3 (Lino 23.12./25.12.), `LICENSE`, `Cargo.toml` and README still say MIT until the
+  licence change (card FB3851BF) is done. `sdk/php` stays MIT.
