@@ -801,6 +801,23 @@ assert.equal(answer.status(), 200);
 await p.getByText('Kurz vor dem Gehen getippt').waitFor();
 await p.unrouteAll({ behavior: 'wait' });
 
+// ---------------------------------------------------------------- A save that gets no answer does not hold up other pages
+const held = [];
+await p.route(slowSave, async (route) => {
+  if (route.request().method() === 'POST') held.push(route);
+  else await route.continue();
+});
+await p.goto(`${BASE}/admin/drafts/${htmlId}`);
+await subject.waitFor();
+await state.filter({ hasText: 'Zuletzt gespeichert' }).waitFor();
+await subject.fill('Das Speichern hängt');
+await p.getByRole('link', { name: 'Alle Entwürfe' }).click();
+await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Medien', exact: true }).click();
+await p.getByText('praxis-garten.png').first().waitFor({ timeout: 25_000 });
+assert.equal(held.length, 1, 'the save is still unanswered');
+await held[0].continue();
+await p.unrouteAll({ behavior: 'wait' });
+
 // ---------------------------------------------------------------- An image deleted in „Medien“ can be replaced
 await p.goto(`${BASE}/admin/drafts/new`);
 await subject.fill('Mit Bild aus „Medien“');

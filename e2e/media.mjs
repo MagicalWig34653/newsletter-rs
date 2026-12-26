@@ -229,7 +229,12 @@ await typed.fill('Noch nicht gespeichert');
 const questions = [];
 const agree = (d) => { questions.push(d.type()); void d.accept(); };
 p.on('dialog', agree);
-await Promise.all([p.waitForEvent('load'), p.getByRole('combobox', { name: 'Newsletter' }).selectOption('999999')]);
+// The switch loads the page, the unknown newsletter makes it load once more: wait for the session of that second load.
+await Promise.all([
+  p.waitForResponse((r) => r.url().endsWith('/admin/api/session') && r.status() === 200),
+  p.getByRole('combobox', { name: 'Newsletter' }).selectOption('999999'),
+]);
+await p.waitForLoadState('networkidle');
 assert.deepEqual(questions, ['confirm'], 'switching the newsletter does not ask exactly once');
 p.off('dialog', agree);
 await p.unrouteAll({ behavior: 'wait' }); // the session request after the switch may still be in flight
