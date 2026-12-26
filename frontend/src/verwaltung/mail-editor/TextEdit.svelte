@@ -399,7 +399,8 @@
           <!-- As wide as the card inside the frame (600 px at most, 12 px of the frame's edge on each side). -->
           <div class="mx-auto px-3 pt-6" style:max-width={width === 'phone' ? '375px' : '624px'}>
             <!-- px-6 plus the field's own px-2: the title starts where the mail's text does (32 px). -->
-            <div class="rounded-t-lg bg-white px-6 pt-8 text-[#1f2937]">{@render head()}</div>
+            <!-- flow-root: the field's bottom margin stays inside the white card. -->
+            <div class="flow-root rounded-t-lg bg-white px-6 pt-8 text-[#1f2937]" data-testid="text-edit-head">{@render head()}</div>
           </div>
         {/if}
         <!-- Same origin so the page can read the typing; still no scripts (no allow-scripts, and the server's policy). -->

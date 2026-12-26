@@ -938,6 +938,13 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
     page: f.contentDocument.documentElement.scrollWidth - f.clientWidth,
   }));
   assert.ok(cut.box <= 0 && cut.page <= 0, `${device}: the page is cut off on the right: ${JSON.stringify(cut)}`);
+  // Title and content are one white card: no grey band between them.
+  const gap = await frame.evaluate((f) => {
+    const head = f.closest('section').querySelector('[data-testid="text-edit-head"]');
+    const card = f.contentDocument.querySelector('body > table table');
+    return f.getBoundingClientRect().top + card.getBoundingClientRect().top - head.getBoundingClientRect().bottom;
+  });
+  assert.ok(Math.abs(gap) <= 1, `${device}: ${gap} px between the title and the content`);
   // The fixed parts of the form (box to tick, sentence about unsubscribing) cannot be typed into.
   assert.equal(await typing.locator('[data-edit-text]').filter({ hasText: /Abmeldung ist jederzeit|☐/ }).count(), 0, 'a fixed part of the form is editable');
   assert.doesNotMatch(await box.innerText(), /\bMail\b|HTML/, 'a page is called a mail');
