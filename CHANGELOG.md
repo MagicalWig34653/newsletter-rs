@@ -5,6 +5,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Entwürfe als Kacheln oder Liste
+- Unter „Entwürfe“ wählen Sie „Kacheln“ oder „Liste“; jeder Entwurf zeigt eine kleine Vorschau seiner Mail. Die Wahl
+  merkt sich der Browser. Dazu stehen Empfänger, Stand der Test-Mail und „Geändert von“ da, auch für den KI-Assistenten.
+- Die kleine Vorschau lädt nichts nach: Bilder erscheinen als graue Fläche in ihrer Größe.
+
 ### Schutz vor Bots: sehen, woher die Abweisungen kommen
 - Tippen Sie unter „Warum abgewiesen“ auf einen Grund: Sie sehen Website, Formular und Schritt. Eine als fremd
   abgewiesene Website können Sie dort nach einer Rückfrage erlauben. Auch der KI-Assistent kann die Zahlen lesen.
