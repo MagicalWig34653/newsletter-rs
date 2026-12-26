@@ -46,6 +46,8 @@ const CASES = [
 ];
 // Situations that look like a defect to a naive measurement and must stay quiet.
 const QUIET = [
+  // The name of a reader page is a label, not a notice.
+  ['critical-not-red', '<h3 style="color:#111">Link abgelaufen</h3>'],
   ['covered-control', '<div style="height:40px;overflow:auto"><div style="height:60px"></div><button>weiter unten</button></div><div style="height:60px;margin-top:0">danach</div>'],
   ['uneven-tile-inset', '<div style="background:#ddd;width:600px;height:48px;display:flex;justify-content:flex-end;align-items:center"><button style="background:#fff;width:32px;height:32px"><svg width="16" height="16"></svg></button></div>'],
   ['mid-word-break', '<p style="width:60px;word-break:break-all">[a](bbbbbbbbbbbbbbbbbbbbbbbb)</p>'],

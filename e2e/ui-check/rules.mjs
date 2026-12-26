@@ -103,7 +103,7 @@ export function measure() {
         const got = ratio(fg, bg);
         if (got < need - 0.05 && rgba(s.color)[3] > 0.3) add('low-contrast', el, `contrast ${got.toFixed(2)} (needs ${need})`);
       }
-      if (/noch nicht übernommen|fehlgeschlagen|nicht zugestellt|Achtung|abgelaufen|nicht erreichbar/i.test(text) && bg && !isRed(over(rgba(s.color), bg)) && !isRed(bg)) {
+      if (/noch nicht übernommen|fehlgeschlagen|nicht zugestellt|Achtung|ist abgelaufen|nicht erreichbar/i.test(text) && bg && !isRed(over(rgba(s.color), bg)) && !isRed(bg)) {
         add('critical-not-red', el, 'a critical notice without red');
       }
     }

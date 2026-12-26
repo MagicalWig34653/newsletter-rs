@@ -264,6 +264,10 @@ async function flows(page, where) {
     for (const frame of page.frames()) {
       if (frame !== page.mainFrame() && await frame.evaluate(lineUnderHeader).catch(() => false)) lineFound(at, 'reader-mail-pending--changed');
     }
+    // Only a saved change that is not taken over yet raises the notice in the list.
+    await page.getByRole('button', { name: 'Speichern', exact: true }).first().click({ timeout: 4000 });
+    await page.waitForTimeout(1000);
+    await settle(page);
     await openPage(page, 'reader-mails');
     await record(page, { ...at, state: 'list with a pending change' });
   });
