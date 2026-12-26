@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### HTML-Stück: Text ändern ohne Code
+- Ein Klick auf ein HTML-Stück unter „Gestalten“ sagt jetzt, dass sich Wörter und Links darin unter „Text ändern“
+  direkt in der Mail ändern lassen. Die Gestaltung des Stücks bleibt, wie sie war.
+
 ### Schutz vor Bots: sehen, woher die Abweisungen kommen
 - Tippen Sie unter „Warum abgewiesen“ auf einen Grund: Sie sehen Website, Formular und Schritt. Eine als fremd
   abgewiesene Website können Sie dort nach einer Rückfrage erlauben. Auch der KI-Assistent kann die Zahlen lesen.
