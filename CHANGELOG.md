@@ -13,6 +13,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Damit neue Anmeldungen ihrem Formular zugeordnet werden, kopieren Sie den Code eines Formulars neu auf Ihre Website.
   Alter Code funktioniert weiter und steht als „Formular nicht bekannt“ da.
 
+### Erneut eingetragen: Mail „Sie sind bereits angemeldet“
+- Wer schon angemeldet ist und sich über die Anmeldeseite, die eigene Website oder ein Formular ohne Tag erneut
+  einträgt, bekommt jetzt die Mail „Sie sind bereits angemeldet“ (höchstens eine je Adresse und 24 Stunden). Die
+  Meldung im Formular bleibt für alle gleich.
+- Je Newsletter abschaltbar: „Einstellungen“ → „Anmeldung“, im Assistenten `already_subscribed_mail`. Vorgabe an,
+  auch für bestehende Newsletter. Formulare mit Tag schicken die Mail wie bisher immer.
+
 ## [1.0.0] – 2026-12-25
 
 ### Neues Aussehen der ganzen Verwaltung
