@@ -699,11 +699,11 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   });
   await page.goto(p.url());
   await box.getByText('Mail wird geöffnet …').first().waitFor({ state: 'attached' });
-  await shoot(page, 'text-edit-loading', { sizes, show: box });
+  await shoot(page, 'text-edit-loading', { sizes, show: box, mark: box });
   release();
   const retry = box.getByRole('button', { name: 'Erneut versuchen' });
   await retry.waitFor();
-  await shoot(page, 'text-edit-open-error', { sizes, show: retry });
+  await shoot(page, 'text-edit-open-error', { sizes, show: retry, mark: box });
   await page.unroute(textEditUrl);
   await retry.click();
   const frame = page.locator('iframe[title="Mail zum Ändern"]');
@@ -728,7 +728,7 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   await changes.filter({ hasText: 'jeden Monat' }).waitFor();
   assert.equal((await applied).status(), 200);
   await page.waitForTimeout(500);
-  await shoot(page, 'text-edit-html', { sizes, show: changes });
+  await shoot(page, 'text-edit-html', { sizes, show: changes, mark: box });
   // A real tap where the link stands on screen: on a phone the mail is scaled down, which `locator.click` cannot aim at.
   await frame.evaluate((f) => f.scrollIntoView({ block: 'center' }));
   const at = await frame.evaluate((f) => {
@@ -742,7 +742,7 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   await address.fill('sprechzeiten');
   const refusal = box.getByRole('alert').filter({ hasText: 'keine Link-Adresse' });
   await refusal.waitFor();
-  await shoot(page, 'text-edit-link-refused', { sizes, show: refusal });
+  await shoot(page, 'text-edit-link-refused', { sizes, show: refusal, mark: box });
   await page.context().close();
 }
 
