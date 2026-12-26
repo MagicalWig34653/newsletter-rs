@@ -205,6 +205,41 @@ await p.getByRole('button', { name: 'Kopiert' }).waitFor();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), address);
 await p.getByText('Noch in keinem Newsletter.').waitFor();
 const detail = p.url();
+// A description typed and not saved is not dropped silently: leaving asks first.
+const typed = p.getByRole('main').locator('textarea');
+const described = await typed.inputValue();
+await typed.fill('Noch nicht gespeichert');
+let question = '';
+p.once('dialog', (d) => { question = d.message(); void d.dismiss(); });
+await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Übersicht', exact: true }).click();
+assert.match(question, /noch nicht gespeichert/);
+assert.equal(await typed.inputValue(), 'Noch nicht gespeichert');
+// The newsletter switcher reloads the page: agreeing once is enough, the browser does not ask a second time.
+// A second newsletter, only so that the switcher shows.
+await p.route('**/admin/api/session', async (route) => {
+  const response = await route.fetch();
+  const session = await response.json();
+  // After the switch the remembered newsletter does not exist; that answer has no list.
+  session.mandanten?.push({ id: 999999, name: 'Zweiter Newsletter', gruppe: null });
+  await route.fulfill({ response, json: session });
+});
+await typed.fill(described); // nothing to lose: this reload must not ask
+await p.reload();
+await typed.fill('Noch nicht gespeichert');
+const questions = [];
+const agree = (d) => { questions.push(d.type()); void d.accept(); };
+p.on('dialog', agree);
+// The switch loads the page, the unknown newsletter makes it load once more: wait for the session of that second load.
+await Promise.all([
+  p.waitForResponse((r) => r.url().endsWith('/admin/api/session') && r.status() === 200),
+  p.getByRole('combobox', { name: 'Newsletter' }).selectOption('999999'),
+]);
+await p.waitForLoadState('networkidle');
+assert.deepEqual(questions, ['confirm'], 'switching the newsletter does not ask exactly once');
+p.off('dialog', agree);
+await p.unrouteAll({ behavior: 'wait' }); // the session request after the switch may still be in flight
+await p.evaluate(() => sessionStorage.clear());
+await p.goto(detail);
 
 // ---------------------------------------------------------------- used in a sent newsletter and a draft
 const html = `<p><img src="${address}" alt="Wartezimmer" width="600"></p>`;
