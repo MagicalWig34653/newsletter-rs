@@ -10,7 +10,7 @@ use futures_util::StreamExt;
 /// Time zone of the export's timestamps when the caller names none (command line, assistant, admin UI).
 pub const DEFAULT_TIMEZONE: Tz = crate::german_time::ZONE;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Cursor, Read};
 use zip::{CompressionMethod, ZipArchive};
 
