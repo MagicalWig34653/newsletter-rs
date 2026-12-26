@@ -24,6 +24,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Am Handy öffnet „Mails an Leser“ jetzt in Handy-Breite, wie bei Entwürfen: eine eingefügte Mail mit festen Spalten steht
   ganz da und ist rechts nicht mehr abgeschnitten.
 
+### „Text ändern“ zeigt breite Mails ganz
+- Eine eingefügte Mail, die breiter ist als der Platz im Editor, wird jetzt auch am Rechner als Ganzes verkleinert
+  gezeigt, bei Entwürfen und unter „Mails an Leser“. Bisher war sie rechts abgeschnitten.
+
 ## [1.0.0] – 2026-12-25
 
 ### Neues Aussehen der ganzen Verwaltung
