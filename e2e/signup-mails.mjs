@@ -955,8 +955,11 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   const refusal = box.getByRole('alert').filter({ hasText: 'Ganz löschen' });
   await refusal.waitFor();
   await shoot(page, 'page-text-edit-refused', { sizes, show: refusal, mark: box });
+  // The emptied place has nothing left to tap: "Zurücknehmen" in the list brings the words back.
+  await box.getByTestId('text-edit-changes').getByRole('button', { name: 'Zurücknehmen' }).click();
+  await refusal.waitFor({ state: 'detached' });
   // The button of the form and the text below it: the right places change.
-  assert.equal((await type(/^$/, NEW_BUTTON)).status(), 200);
+  assert.equal((await type('Jetzt anmelden', NEW_BUTTON)).status(), 200);
   assert.equal((await type('unser Empfang', NEW_BELOW)).status(), 200);
   const changes = page.getByTestId('text-edit-changes');
   await changes.filter({ hasText: 'Geändert: 2 Texte' }).waitFor();
