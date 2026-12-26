@@ -33,7 +33,7 @@
 #   --firewall                 den Port nach außen sperren (deploy/swarm/firewall.sh, braucht root; im Dialog Rückfrage)
 #   --daily-backup             jede Nacht sichern (scripts/daily-backup.sh, braucht root; im Dialog Rückfrage)
 #   --skip-checks              die Datenbank vor dem Anlegen nicht prüfen
-#   --encryption-key-file DATEI  Schlüssel für die Mailserver-Passwörter (Base64, 32 Byte); Standard: neu erzeugt mit
+#   --encryption-key-file DATEI  Schlüssel für die Geheimnisse in der Datenbank (Base64, 32 Byte); Standard: neu erzeugt mit
 #                              openssl rand -base64 32. Nur angeben, um einen vorhandenen Schlüssel zu übernehmen.
 #   --backup-command BEFEHL    Sicherung vor jedem Update (NEWSLETTER_BACKUP_COMMAND)
 #   --stack NAME               Stackname (Standard newsletter)
@@ -395,7 +395,7 @@ while :; do
   fi
   ! db_pruefung || break
 done
-# Schlüssel für die Mailserver-Passwörter: neu erzeugt oder aus einer Datei übernommen (Base64, genau 32 Byte).
+# Schlüssel für die Geheimnisse in der Datenbank: neu erzeugt oder aus einer Datei übernommen (Base64, genau 32 Byte).
 ENC_KEY="" ENC_NEU=""
 if [ -z "$ENC_FILE" ] && [ -n "$ANTW_ENC" ]; then
   ENC_FILE="$TMPD/schluessel"; (umask 077; printf '%s' "$ANTW_ENC" > "$ENC_FILE")
@@ -435,7 +435,7 @@ for s in "${ALLE_SECRETS[@]}"; do
   else ANLEGEN[$s]=1; fi
 done
 if [ -n "${ANLEGEN[$ENC_SECRET]+x}" ] && [ -z "$ENC_KEY" ] && [ "$DRY" = 0 ]; then
-  command -v openssl >/dev/null || fail "openssl fehlt (für den Schlüssel der Mailserver-Passwörter)"
+  command -v openssl >/dev/null || fail "openssl fehlt (für den Schlüssel für die Geheimnisse in der Datenbank)"
   ENC_KEY="$(openssl rand -base64 32)"
   ENC_NEU=1
 fi
@@ -456,7 +456,7 @@ else
 fi
 secret_zweck() { # Secret -> Erklärung für leere Platzhalter
   case "$1" in
-    "$ENC_SECRET") printf ' (Schlüssel für die Mailserver-Passwörter, nie löschen)' ;;
+    "$ENC_SECRET") printf ' (Schlüssel für die Geheimnisse in der Datenbank, nie löschen)' ;;
   esac
 }
 for s in "${ALLE_SECRETS[@]}"; do
@@ -556,7 +556,7 @@ naechster_schritt() {
   echo "Nächster Schritt: erste Person mit Zugang anlegen (Einrichtungslink für einen Passkey, 60 Minuten gültig):"
   echo "  deploy/swarm/admin.sh anlegen --email <adresse> --name \"<name>\"   (oder: benutzer anlegen im Container)"
   echo "Danach meldet sich die Person an und richtet unter \"Mailserver\" den Postausgang mit Absender ein (Test-Mail)."
-  echo "Der Schlüssel für die Mailserver-Passwörter liegt im Secret ${STACK_NAME}_encryption_key (nicht löschen)."
+  echo "Der Schlüssel für die Geheimnisse in der Datenbank liegt im Secret ${STACK_NAME}_encryption_key (nicht löschen)."
   echo "Werte später ändern: deploy/swarm/settings.sh; Update: deploy/swarm/update.sh (Deploy-Anleitung, Abschnitt Swarm)."
 }
 if [ "$NO_DEPLOY" = 1 ]; then
