@@ -94,7 +94,8 @@ async function newPage(viewport = DESKTOP) {
   const p = await ctx.newPage();
   // 4xx/500 are produced on purpose in the error cases.
   // The logo of a mail preview is blocked on the plain http of this run (see above); installations run on https.
-  const expected = /status of (4\d\d|500)|Loading the image 'http:\/\/localhost:\d+\/media\//;
+  // "Text ändern" frames the page without scripts on purpose; Chromium says so at each real key press in it.
+  const expected = /status of (4\d\d|500)|Loading the image 'http:\/\/localhost:\d+\/media\/|Blocked script execution in 'http:\/\/localhost:\d+\/admin\/text-edit\//;
   p.on('console', (m) => m.type() === 'error' && !expected.test(m.text()) && errors.push(m.text()));
   p.on('pageerror', (e) => errors.push(String(e)));
   return p;
