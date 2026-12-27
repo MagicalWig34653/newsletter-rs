@@ -8,13 +8,17 @@ const TYPO: &str = "mia@gmial.example";
 const TYPO_HINT: &str = "Die Domain gmial.example gibt es nicht. Bitte die Schreibweise prüfen.";
 const NO_MAIL_HINT: &str = "Die Domain nomail.example nimmt keine E-Mails an.";
 
-async fn with_dns() -> App {
-    let dns = fake_net::dns(&[
+async fn dns() -> String {
+    fake_net::dns(&[
         ("MX praxis.example", &["10 mx.praxis.example"]),
         ("MX nomail.example", &["0 ."]),
     ])
     .await
-    .to_string();
+    .to_string()
+}
+
+async fn with_dns() -> App {
+    let dns = dns().await;
     start_with(None, None, &[("NEWSLETTER_DNS_SERVER", &dns)]).await
 }
 
@@ -155,8 +159,10 @@ async fn administration_refuses_adding_and_changing_to_such_a_domain() {
 
 #[tokio::test]
 async fn assistant_refuses_adding_and_changing_to_such_a_domain() {
-    let app = with_dns().await;
-    let mut mcp = app.mcp(&[]);
+    let dns = dns().await;
+    let app = start().await;
+    // The assistant is a process of its own here and asks the same fake DNS.
+    let mut mcp = app.mcp(&[("NEWSLETTER_DNS_SERVER", &dns)]);
     let (err, text, _) = mcp.werkzeug("contact_add", json!({"email": TYPO}));
     assert!(err && text.contains(TYPO_HINT), "{text}");
     assert!(!stored(&app, TYPO).await);
