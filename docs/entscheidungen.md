@@ -4282,7 +4282,6 @@ visible scrollbar.
   **Reason:** the acceptance found that deleting a draft and deleting or publishing a form ran small and green without
   a click on the button. **Consequence:** a change to the draft view starts nine browser jobs side by side.
 
-
 ## 2026-12-25 – PDFs in „Medien“ (Karte 72C5B292)
 
 - **Entscheidung:** PDFs liegen in derselben Ablage wie Bilder (Tabelle `media`, keine Migration), unverändert, höchstens
@@ -4297,3 +4296,10 @@ visible scrollbar.
   Bildern.
 - **Website-Weg:** `?action=photo` bleibt auch für PDFs (ältere Kopien der Bibliothek kennen den Typ schon);
   `newsletter.php` nennt zusätzlich den Dateinamen `document.pdf`.
+
+## 2026-12-27 – Words typed under „Text ändern“ are not lost on a page switch (card 2FFF9A4A, order f-46a93395)
+
+- **Decision:** a draft stores them (the editor hands the pending apply to the page, which saves after it); pages saved
+  by their button only (paused send, mails to readers) ask before leaving. Until then the state reads „Noch nicht
+  gespeichert“. **Reason:** acceptance of 27.12.: the text reached the draft 0.5 s after the last key and was lost
+  without a word when the page was left before.
