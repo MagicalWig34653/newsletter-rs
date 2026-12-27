@@ -40,6 +40,14 @@ await page.goto(BASE + '/admin/recipients');
 const placeholder = page.locator('[data-testid="platzhalter"][data-form="tabelle"]');
 await placeholder.waitFor();
 const placeholderRow = await placeholder.locator('.grid.border-t').first().evaluate((e) => e.getBoundingClientRect().height);
+if (IMAGES) {
+  for (const theme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.waitForFunction((dark) => document.documentElement.classList.contains('dark') === dark, theme === 'dark');
+    await page.screenshot({ path: `${IMAGES}/loading-desktop-${theme}.png`, animations: 'disabled' });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+}
 release();
 const rows = page.locator('main tbody tr');
 await rows.first().waitFor();
@@ -150,6 +158,10 @@ const themes = async (name, prepare = async () => {}) => {
 };
 await themes('list-desktop', () => mark(row('ben@example.test'), 'unbestätigt').hover());
 await page.mouse.move(0, 0);
+await page.setViewportSize({ width: 820, height: 1180 });
+await themes('list-tablet', () => mark(row('ben@example.test'), 'unbestätigt').hover());
+await page.mouse.move(0, 0);
+await page.setViewportSize(DESKTOP);
 
 // ---------------------------------------------------------------- Filter: the same symbols before the word
 await page.getByRole('button', { name: 'Filter', exact: true }).click();
