@@ -35,18 +35,17 @@
     <StatusIcon status={key} />{word}
   </span>
 {:else}
-  <!-- Target 44×36 px; the negative margins keep the row as high as a line of text and the symbol flush left. -->
+  <!-- Target 44×44 px; the negative margins keep the row as high as a line of text and the symbol flush left. -->
   <span
     bind:this={root}
     role="presentation"
-    class="relative z-10 -my-1.5 inline-flex shrink-0 align-middle {both ? '-ml-[3px]' : '-ml-[13px]'}"
+    class="relative z-10 -my-2.5 inline-flex shrink-0 align-middle {both ? '-ml-[3px]' : '-ml-[13px]'}"
     onpointerenter={(e) => e.pointerType === 'mouse' && (hovered = true)}
     onpointerleave={(e) => e.pointerType === 'mouse' && (hovered = false)}
   >
-    <!-- „status-mark“: exempt from the 44 px minimum height of touch buttons (verwaltung.css). -->
     <button
       type="button"
-      class="status-mark flex h-9 w-11 cursor-default items-center justify-center gap-0.5 rounded-md"
+      class="flex h-11 w-11 cursor-default items-center justify-center gap-0.5 rounded-md"
       aria-label={'Status: ' + word}
       onclick={(e) => {
         // Keyboard activation has no pointer: the word is already there through the focus.

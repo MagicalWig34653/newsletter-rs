@@ -4405,8 +4405,8 @@ on a phone.
   The word shows beside it on hover, tap and keyboard focus and is read as „Status: …“; the status filter and the
   page of one address show symbol and word. MCP and download keep words. **Reason:** Lino wants an icon with status
   colours instead of the word; the filter is where the symbols are learned.
-- **Target 44×36 px**, also on touch screens (`.status-mark` is exempt from the 44 px minimum height): the row keeps
-  its height. Colours only as `--status-*` in `tokens.css`.
+- **Target 44×44 px** with negative margins, so the row keeps its height (changed 27.12.: the first 44×36 failed the
+  touch-target check of the layout suite). Colours only as `--status-*` in `tokens.css`.
 - **Phone card:** the link lies over the whole card instead of wrapping it, so the symbol is its own button.
 
 ## 2026-12-27 – Status symbols: merge with main and card AFC6A363 (card 30C890BF, order f-b2a37cec)

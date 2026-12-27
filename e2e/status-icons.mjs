@@ -71,7 +71,7 @@ async function onlySymbol(scope, [email, word, , symbol]) {
   const place = await button.evaluate((e) => (e.closest('td') ?? e.parentElement.parentElement).innerText);
   assert.ok(!place.includes(word), `${word}: still written in the list`);
   const box = await button.boundingBox();
-  assert.deepEqual([Math.round(box.width), Math.round(box.height)], [44, 36], `${word}: target`);
+  assert.deepEqual([Math.round(box.width), Math.round(box.height)], [44, 44], `${word}: target`);
   await button.locator(`svg.lucide-${symbol}`).waitFor();
 }
 
