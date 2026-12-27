@@ -550,3 +550,4 @@
 {#if !neu && d}
   <DraftVersions bind:open={versionsOpen} draft={Number(id)} current={{ subject: betreff, text, html }} {editable} before={async () => (resume ? !dirty() || (await save()) === 'saved' : await autosave.flush())} onrestored={() => laden(true)} />
 {/if}
+<!-- probe -->
