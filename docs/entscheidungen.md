@@ -4403,3 +4403,25 @@ on a phone.
 - **Unsubscribed stays visible:** an unsubscribed address with a returned resubscribe mail is „unzustellbar“, the list
   adds „abgemeldet“, the page offers no send or change step and says nothing is to do.
 - **Migration number 0097**, since 0096 is taken by `overview_layouts`.
+
+## 2026-12-26 – Recipient status as a coloured symbol (card 30C890BF)
+
+- **Decision (Lino 26.12., draft approved without changes):** the address list shows only a symbol per status
+  (Lucide): subscribed `circle-check` green, unconfirmed `clock` yellow (darker in the light view, replaces the
+  yellow dot), undeliverable `mail-x` red, unsubscribed `circle-minus`, cleaned `ban`, no newsletter `tag` grey.
+  The word shows beside it on hover, tap and keyboard focus and is read as „Status: …“; the status filter and the
+  page of one address show symbol and word. MCP and download keep words. **Reason:** Lino wants an icon with status
+  colours instead of the word; the filter is where the symbols are learned.
+- **Target 44×44 px** with negative margins, so the row keeps its height (changed 27.12.: the first 44×36 failed the
+  touch-target check of the layout suite). Colours only as `--status-*` in `tokens.css`.
+- **Phone card:** the link lies over the whole card instead of wrapping it, so the symbol is its own button.
+
+## 2026-12-27 – Status symbols: merge with main and card AFC6A363 (card 30C890BF, order f-b2a37cec)
+
+- **Decision:** an undeliverable address that also unsubscribed shows both symbols (`mail-x`, `circle-minus`) in the
+  list; the word reads „unzustellbar · abgemeldet“. **Reason:** keeps “Unsubscribed stays visible” (card 82918C5C)
+  without writing a word into the narrow column.
+- **Decision:** `status-marks.ts`, `StatusIcon.svelte` and the tokens `--status-*` are the shared building block card
+  AFC6A363 (status colours on the other pages) builds on; it extends them, it does not add a second set. The rule
+  there fits already: green = fine, yellow = waits, red = failed, grey = ended or not needed; the colour sits on the
+  symbol, the word stays in text colour.

@@ -43,12 +43,13 @@ fi
 # E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_ADDRESS=1: only the address of the signup page.
 # E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
 # E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
+# E2E_ONLY_STATUS=1: only the status symbols of the recipients (with STATUS_IMAGES=<folder> it also writes images).
 # E2E_ONLY_SYMBOL=1: only the symbol of the reader pages (with SYMBOL_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_FORMS=1: only the embed code of forms (with FORM_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_ACCESS=1: only access by role. E2E_ONLY_RESUBSCRIBE=1: only resubscribing unsubscribed addresses.
 # E2E_ONLY_CONTACT_DELETE=1: only deleting recipients. E2E_ONLY_OVERVIEW=1: only the overview charts.
 # E2E_ONLY_PHONE_MENU=1: only the phone without a bottom bar (with PHONE_MENU_IMAGES=<folder> it also writes the images).
-NUR="${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_PHONE_MENU:-}${E2E_ONLY_UNDELIVERABLE:-}"
+NUR="${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_STATUS:-}${E2E_ONLY_PHONE_MENU:-}${E2E_ONLY_UNDELIVERABLE:-}"
 # E2E_ONLY_UNDELIVERABLE=1: only the address page after a returned confirmation mail.
 # E2E_PART runs one part of the full run, so the CI can run them side by side: rust, browser-core, browser-admin or
 # browser-content. Empty = everything (scripts/test-e2e-parts.sh: the parts together are exactly the full run).
@@ -355,6 +356,24 @@ filters_browser() {
   BASE=$BASE VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/e2e/browser.mjs" --filters
 }
 if [[ -n "${E2E_ONLY_FILTERS:-}" ]]; then filters_browser; echo "E2E (filters only) green."; exit 0; fi
+status_icons_browser() {
+  echo "Browser E2E: status symbols of the recipients …"
+  app_stopp
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_STATUS:-browser_status}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/status.log"
+  # One recipient per status; „unzustellbar“ is a subscriber whose last delivery failed.
+  docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" "${E2E_BROWSER_DB_STATUS:-browser_status}" -e "
+    INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES
+    ('frieda@example.test','ohne','website',NOW(),UUID()),('emil@example.test','cleaned','website',NOW(),UUID()),
+    ('dora@example.test','unsubscribed','website',NOW(),UUID()),('clara@example.test','subscribed','website',NOW(),UUID()),
+    ('ben@example.test','pending','website',NOW(),UUID()),('anna@example.test','subscribed','website',NOW(),UUID());
+    INSERT INTO campaigns (subject, body_text) VALUES ('Beispiel', 'Beispieltext');
+    INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at)
+      SELECT LAST_INSERT_ID(), id, 'failed', NOW() FROM contacts WHERE email = 'clara@example.test'"
+  STATUS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email admin@example.test --name Anne)
+  BASE=$BASE VERWALTER_LINK=$STATUS_ADMIN node "$ROOT/e2e/status-icons.mjs" || { tail -40 "$TMP/status.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_STATUS:-}" ]]; then status_icons_browser; echo "E2E (status only) green."; exit 0; fi
 templates_browser() {
   echo "Browser E2E: templates …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -407,6 +426,7 @@ drafts_browser() {
 if [[ -n "${E2E_NUR_ENTWUERFE:-}" ]]; then drafts_browser; echo "E2E (drafts and sends only) green."; exit 0; fi
 if [[ -z "$NUR" ]] && part browser-core; then
 filters_browser
+status_icons_browser
 app_stopp
 echo "Browser-E2E: erste Einrichtung ohne Mailserver …"
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETUP:-browser_setup}"

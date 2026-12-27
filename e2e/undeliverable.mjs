@@ -80,8 +80,10 @@ async function returned() {
   await images('unsubscribed', 'Abgemeldete Person, deren Mail zur Wiederanmeldung nicht ankam.');
 
   await p.goto(`${BASE}/admin/recipients?statuses=undeliverable`);
-  await p.getByText('unzustellbar').first().waitFor();
-  await p.getByText('· abgemeldet').first().waitFor();
+  await p.getByRole('button', { name: /^Status: unzustellbar/ }).first().waitFor();
+  const gone = p.getByRole('button', { name: 'Status: unzustellbar · abgemeldet', exact: true }).first();
+  await gone.locator('svg.lucide-mail-x').waitFor();
+  await gone.locator('svg.lucide-circle-minus').waitFor();
   await images('list', 'Liste mit Filter „unzustellbar“; die abgemeldete Adresse ist als solche erkennbar.');
 
   await p.goto(`${BASE}/admin/`);

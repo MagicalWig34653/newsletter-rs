@@ -7,6 +7,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [1.1.0] – 2026-12-27
 
+### Adressen: Status als farbiges Symbol
+- In der Liste steht statt des Worts ein Symbol in Statusfarbe. Das Wort erscheint beim Überfahren, Antippen und mit
+  der Tastatur. Dieselben Symbole stehen im Status-Filter und auf der Seite einer Adresse vor dem Wort.
+
 ### Bestätigungs-Mails, die nicht ankommen
 - Kommt eine Bestätigungs-Mail zurück oder lehnt der Mailserver sie sofort ab, steht die Adresse auf „unzustellbar“,
   mit dem Grund in einfachen Worten und dem nächsten Schritt auf ihrer Seite. Liste, Übersicht und KI-Assistent zeigen

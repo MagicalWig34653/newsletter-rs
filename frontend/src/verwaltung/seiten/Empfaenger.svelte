@@ -386,7 +386,7 @@
               </th>
             {/if}
             <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Adresse</th>
-            <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Status</th>
+            <th scope="col" class="w-px px-2 py-2.5 xl:px-4 font-medium">Status</th>
             <th scope="col" class="hidden px-2 py-2.5 xl:table-cell xl:px-4 font-medium">Herkunft</th>
             {#if mitTags}<th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
             <th scope="col" class="hidden px-2 py-2.5 font-medium whitespace-nowrap lg:table-cell xl:px-4">Eingetragen<span class="hidden xl:inline">{' am'}</span></th>
@@ -399,7 +399,7 @@
                 <td class="w-8 py-2.5 pl-3 xl:pl-4"><Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} /></td>
               {/if}
               <td class="px-2 py-2.5 xl:px-4"><a class="font-semibold hover:underline" href={href(`/recipients/${e.id}`)}>{e.email}</a></td>
-              <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />{#if e.unzustellbar && e.status === 'unsubscribed'}<span class="ml-2 text-sm whitespace-nowrap text-muted-foreground max-xl:text-[11px]">· abgemeldet</span>{/if}</td>
+              <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} unsubscribed={e.status === 'unsubscribed'} /></td>
               <td class="hidden px-2 py-2.5 whitespace-nowrap text-muted-foreground xl:table-cell xl:px-4">{e.herkunft_text}</td>
               {#if mitTags}
                 <td class="px-2 py-2.5 xl:px-4">
@@ -416,17 +416,18 @@
     <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
       {#each d.empfaenger as e (e.id)}
         <SelectableCard column={mayAssign} checked={everyHit || selected.includes(e.id)} label={`${e.email} auswählen`} onchange={(on) => toggle(e.id, on)}>
-          <a class="block min-w-0 flex-1 rounded-xl p-3" class:pl-0={mayAssign} href={href(`/recipients/${e.id}`)}>
-            <span class="block font-semibold [overflow-wrap:anywhere]">{e.email}</span>
+          <!-- The link covers the whole card; the status symbol lies above it, so a tap shows its word. -->
+          <div class="min-w-0 flex-1 p-3" class:pl-0={mayAssign}>
+            <a class="block font-semibold [overflow-wrap:anywhere] after:absolute after:inset-y-0 after:right-0 after:rounded-r-xl {mayAssign ? 'after:left-11' : 'after:left-0 after:rounded-l-xl'}" href={href(`/recipients/${e.id}`)}>{e.email}</a>
             <span class="mt-1 flex items-center gap-2">
-              <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />{#if e.unzustellbar && e.status === 'unsubscribed'}<span class="ml-2 text-sm whitespace-nowrap text-muted-foreground max-xl:text-[11px]">· abgemeldet</span>{/if}
-              <!-- Two tight lines are as tall as the badge: a wrap does not make the card taller. -->
-              <span class="min-w-0 text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
+              <Status status={e.status} unzustellbar={e.unzustellbar} unsubscribed={e.status === 'unsubscribed'} />
+              <!-- Two tight lines are as tall as the symbol: a wrap does not make the card taller. -->
+              <span class="-ml-[13px] min-w-0 text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
             </span>
             {#if e.tags?.length}
               <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
             {/if}
-          </a>
+          </div>
         </SelectableCard>
       {/each}
     </ul>
