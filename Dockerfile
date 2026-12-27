@@ -49,10 +49,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM gcr.io/distroless/cc-debian12:nonroot
 ARG REVISION=lokal
 LABEL org.opencontainers.image.source="https://github.com/MagicalWig34653/newsletter-rs" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.revision="$REVISION"
 COPY --from=build /newsletter /usr/local/bin/newsletter
 # Change list: deploy/swarm/update.sh shows it before every update.
 COPY CHANGELOG.md /usr/share/newsletter/CHANGELOG.md
+COPY LICENSE /usr/share/newsletter/LICENSE
 ENV NEWSLETTER_LISTEN=0.0.0.0:8080
 EXPOSE 8080
 # The image has neither a shell nor curl; the program checks /ready itself.

@@ -5,6 +5,11 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Neue Lizenz
+- Ab der nächsten Version steht das Newslettersystem unter der AGPLv3 statt MIT. Für Ihren Betrieb ändert sich
+  nichts. Wer eine geänderte Fassung anderen anbietet, auch nur über das Netz, muss deren Quelltext mitgeben. Die
+  PHP-Bibliothek für Ihre Website bleibt unter MIT.
+
 ### PDFs in „Medien“
 - Unter „Medien“ laden Sie auch PDFs hoch (Flyer, Aushänge, höchstens 15 MB). Sie bleiben, wie sie sind, und haben
   einen festen Link über Ihre Adresse für E-Mails.

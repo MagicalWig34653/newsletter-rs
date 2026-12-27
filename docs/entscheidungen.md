@@ -4303,3 +4303,14 @@ visible scrollbar.
   by their button only (paused send, mails to readers) ask before leaving. Until then the state reads „Noch nicht
   gespeichert“. **Reason:** acceptance of 27.12.: the text reached the draft 0.5 s after the last key and was lost
   without a word when the page was left before.
+
+## 2026-12-27 – AGPL-3.0 and a short README (card 0A54BE44, order f-10531e4f)
+
+- **Decision (Lino 25.12., L-7993):** the program is AGPL-3.0-or-later; `sdk/php` stays MIT and carries its own
+  `LICENSE`, also in the download from the administration. Releases up to 1.0.0 stay MIT. This closes the open point of
+  the project page entry (cards F911E714, FB3851BF).
+- **Decision:** `README.md` is the short English entry page, `README.de.md` its German twin; the former README is
+  `docs/HANDBUCH.md`, and `tests/deploy_abgleich.rs` compares the settings against it. **Reason:** Lino 25.12.: make
+  the project easier to find and understand on GitHub.
+- **Decision:** the pictures of the README are in `docs/bilder/readme/`, taken with `make release-images` after the
+  colour change of card 13A8087A.

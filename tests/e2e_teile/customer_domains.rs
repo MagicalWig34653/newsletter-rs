@@ -1052,6 +1052,7 @@ async fn cd_website_files_can_be_downloaded_in_the_administration() {
         "newsletter.php",
         "newsletter-sdk/src/autoload.php",
         "newsletter-sdk/src/LinkPage.php",
+        "newsletter-sdk/LICENSE",
     ] {
         assert!(names.iter().any(|n| n == wanted), "{wanted} in {names:?}");
     }

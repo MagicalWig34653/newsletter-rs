@@ -30,7 +30,7 @@ services:
       NEWSLETTER_MCP_IMPORT_DIR: ${NEWSLETTER_MCP_IMPORT_DIR:-}
       NEWSLETTER_PASSKEY_RP_ID: ${NEWSLETTER_PASSKEY_RP_ID:-}
       NEWSLETTER_PASSKEY_ORIGIN: ${NEWSLETTER_PASSKEY_ORIGIN:-}
-    # Reachable locally only; to the outside via the reverse proxy (see README, reader IP behind proxies).
+    # Reachable locally only; to the outside via the reverse proxy (see docs/HANDBUCH.md, reader IP behind proxies).
     ports:
       - "127.0.0.1:${NEWSLETTER_PORT:-8080}:8080"
     healthcheck:
