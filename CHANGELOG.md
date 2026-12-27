@@ -18,6 +18,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Wer die PHP-Bibliothek auf der eigenen Website nutzt, lädt `newsletter.php` neu, damit PDFs beim Speichern einen
   passenden Dateinamen haben.
 
+### Übersicht anpassen
+- Übersicht „Anpassen“: Jede Person verschiebt, vergrößert, entfernt und ergänzt ihre Kacheln selbst, je Newsletter;
+  auch über den Assistenten.
+
 ### Editor
 - Auch unter „Text ändern“ Getipptes bleibt erhalten, wenn man sofort die Seite wechselt. Bisher ging es ohne
   Hinweis verloren; beim angehaltenen Versand und unter „Mails an Leser“ kommt jetzt eine Rückfrage.
