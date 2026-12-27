@@ -4474,7 +4474,7 @@ async fn versand_freigeben(
                 &s,
                 "versand.freigeben",
                 ("campaign", Some(id)),
-                &format!("{n} Sendungen"),
+                &format!("{n} {}", if n == 1 { "Sendung" } else { "Sendungen" }),
             )
             .await;
             if let Some(at) = send_at {
