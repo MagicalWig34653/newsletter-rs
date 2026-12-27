@@ -77,6 +77,7 @@
   let doc: Document | null = null;
   // The frame is as tall as the mail: no empty area below it and no second scroll bar.
   let frameHeight = $state(320);
+  let scale = 1;
   function fit() {
     const root = doc?.documentElement;
     if (!root || !frame) return;
@@ -86,19 +87,28 @@
     if (box) box.style.minHeight = `${box.offsetHeight}px`;
     if (box) {
       const room = Math.min(width === 'phone' ? 375 : 640, box.clientWidth - 16);
-      frame.style.zoom = '';
+      scale = 1;
+      frame.style.transform = '';
+      frame.style.margin = '';
       frame.style.width = `${room}px`;
       frame.style.maxWidth = 'none';
       const need = root.scrollWidth;
       // A pasted mail with fixed columns can be wider than that. It then shows whole, scaled down, at either width.
       if (need > room) {
         frame.style.width = `${need}px`;
-        frame.style.zoom = `${room / need}`;
+        scale = room / need;
       }
     }
     frame.style.height = '0';
     frameHeight = Math.max(320, root.scrollHeight);
     frame.style.height = `${frameHeight}px`;
+    // Scaled with a transform: WebKit applies a CSS `zoom` on a frame a second time to the mail inside it. The negative
+    // margins give back the room the unscaled frame would keep.
+    if (scale < 1) {
+      frame.style.transformOrigin = 'top left';
+      frame.style.transform = `scale(${scale})`;
+      frame.style.margin = `0 ${-frame.offsetWidth * (1 - scale)}px ${-frameHeight * (1 - scale)}px ${Math.max(0, (frame.parentElement!.clientWidth - frame.offsetWidth * scale) / 2)}px`;
+    }
     if (box) box.style.minHeight = '';
     placePanel();
   }
@@ -326,8 +336,7 @@
     if (linkPicked === null || !doc || !frame || !wrap) return;
     const a = doc.querySelector(`a[data-edit-link="${linkPicked}"]`);
     if (!a) return;
-    const zoom = Number(frame.style.zoom) || 1;
-    panelTop = frame.getBoundingClientRect().top - wrap.getBoundingClientRect().top + a.getBoundingClientRect().bottom * zoom + 10;
+    panelTop = frame.getBoundingClientRect().top - wrap.getBoundingClientRect().top + a.getBoundingClientRect().bottom * scale + 10;
   }
   async function openLink(i: number) {
     if (linkPicked !== i) closeLink();

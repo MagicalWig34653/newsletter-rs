@@ -19,6 +19,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   (dort ohne grauen Kasten).
 - Lange Namen, Absender und Adressen stehen ganz da statt mit „…“.
 - Safari: Die Seite eines Bildes in „Medien“ mit Abrufen lädt wieder.
+- Safari und iPhone: Verkleinerte Mails (Vorschau der Leser-Mails, „Text ändern“, „In Bausteine umwandeln“) füllen
+  ihren Rahmen; bisher standen sie dort nur halb so breit.
 
 ### Verwaltung am Handy
 - Die Leiste am unteren Rand ist weg, sie doppelte das „Menü“ oben. Alle Bereiche stehen wie bisher im Menü; die

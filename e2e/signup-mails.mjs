@@ -745,8 +745,8 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   await frame.evaluate((f) => f.scrollIntoView({ block: 'center' }));
   const at = await frame.evaluate((f) => {
     const link = [...f.contentDocument.querySelectorAll('a[data-edit-link]')].find((a) => a.textContent.includes('Alle Zeiten'));
-    const zoom = Number(f.style.zoom) || 1;
     const [box, spot] = [f.getBoundingClientRect(), link.getBoundingClientRect()];
+    const zoom = box.width / f.offsetWidth; // scaled down when the mail is wider than its column
     return { x: box.left + (spot.left + spot.width / 2) * zoom, y: box.top + (spot.top + spot.height / 2) * zoom };
   });
   await page.mouse.click(at.x, at.y);
@@ -1051,8 +1051,8 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   await frame.evaluate((f) => f.scrollIntoView({ block: 'center' }));
   const at = await frame.evaluate((f) => {
     const link = f.contentDocument.querySelector('a[data-edit-link]');
-    const zoom = Number(f.style.zoom) || 1;
     const [box, spot] = [f.getBoundingClientRect(), link.getBoundingClientRect()];
+    const zoom = box.width / f.offsetWidth; // scaled down when the mail is wider than its column
     return { x: box.left + (spot.left + spot.width / 2) * zoom, y: box.top + (spot.top + spot.height / 2) * zoom };
   });
   await page.mouse.click(at.x, at.y);

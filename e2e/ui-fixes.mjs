@@ -66,6 +66,34 @@ const surfaces = (locator) => locator.evaluate((el) => {
   while (below && getComputedStyle(below).backgroundColor === 'rgba(0, 0, 0, 0)') below = below.parentElement;
   return { own: getComputedStyle(el).backgroundColor, below: getComputedStyle(below ?? document.body).backgroundColor };
 });
+/** How much of a preview frame's visible width the page inside it really paints (1 = all of it). WebKit scaled the
+ * content of a zoomed frame a second time: the box looked right, the mail filled only its left half. */
+async function painted(p, frame) {
+  await frame.scrollIntoViewIfNeeded();
+  await (await (await frame.elementHandle()).contentFrame()).evaluate(() => {
+    const bar = document.createElement('div');
+    // One property at a time: Firefox holds `cssText` against the page's style policy.
+    Object.assign(bar.style, { position: 'fixed', top: '0', left: '0', width: '100%', height: '40px', background: '#f0f', zIndex: '9999' });
+    document.body.append(bar);
+  });
+  await settle(p);
+  const box = await frame.boundingBox();
+  const clip = { x: box.x, y: box.y + 4, width: Math.min(box.width, p.viewportSize().width - box.x), height: 1 };
+  const png = (await p.screenshot({ clip })).toString('base64');
+  // Counted in an empty page: the administration's policy does not let its own page load a data: URL.
+  const blank = await p.context().newPage();
+  const share = await blank.evaluate(async (data) => {
+    const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const canvas = new OffscreenCanvas(img.width, 1).getContext('2d');
+    canvas.drawImage(img, 0, 0);
+    const pixels = canvas.getImageData(0, 0, img.width, 1).data;
+    let hit = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 180 && pixels[i + 1] < 90 && pixels[i + 2] > 180) hit++;
+    return hit / img.width;
+  }, png);
+  await blank.close();
+  return share;
+}
 /** Contrast ratio of two opaque sRGB colours (WCAG). */
 const contrast = (one, two) => {
   const [hi, lo] = [one, two].map((c) => c.slice(0, 3).map((v) => v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)
@@ -530,6 +558,38 @@ async function walkThrough(engine, browser, device, viewport) {
     assert.deepEqual(errors, []);
   });
 
+  if (device === 'desktop') {
+    await check(`${tag} tag bucket in the send column`, async () => {
+      await p.setViewportSize({ width: 1440, height: 900 });
+      try {
+        await open(`/drafts/${draft}`);
+        const recipients = p.locator('.draft-release, main').first();
+        await recipients.getByRole('button', { name: 'Ändern', exact: true }).click();
+        const box = p.getByRole('checkbox', { name: /Kartenverkauf/ });
+        await box.check();
+        const select = p.getByLabel('Fach für Tag „Kartenverkauf“');
+        // As wide as its longest entry needs, measured on a copy left to size itself.
+        const [has, needs] = await select.evaluate((el) => {
+          el.value = 'any';
+          // The fonts of a Linux desktop are wider than those of a Mac; Verdana stands in for them.
+          el.style.fontFamily = 'Verdana';
+          const copy = el.cloneNode(true);
+          Object.assign(copy.style, { position: 'absolute', width: 'max-content', margin: '0' });
+          el.after(copy);
+          const widths = [el.getBoundingClientRect().width, copy.getBoundingClientRect().width];
+          copy.remove();
+          return widths;
+        });
+        await shot('send-column-tags');
+        await box.uncheck();
+        await settle(p);
+        assert.ok(has >= needs - 0.5, `the choice is cut off: ${has} of ${needs} px`);
+      } finally {
+        await p.setViewportSize(viewport);
+      }
+    });
+  }
+
   await check(`${tag} texts are whole`, async () => {
     if (viewport.width === DESKTOP.width) await p.setViewportSize({ width: 1024, height: 768 });
     try {
@@ -553,6 +613,32 @@ for (const [engine, browser] of engines) {
   await walkThrough(engine, browser, 'tablet', TABLET);
   await walkThrough(engine, browser, 'phone', PHONE);
   console.log(`${engine} walked through`);
+}
+
+// A phone scales a wide mail down in three places; the mail has to fill its frame in each. After the walk: the wide
+// draft would change the lists measured there.
+const wide = (await post('campaigns', { betreff: 'Breite Einladung', text: 'Liebe Familien.', html: '<table width="700"><tr><td><h1>Herbstfest im Garten</h1></td></tr></table>' })).id;
+for (const [engine, browser] of engines) {
+  // Firefox does not paint the bar `painted` puts into a sandboxed frame; the defect was WebKit's.
+  if (engine === 'firefox') { await browser.close(); continue; }
+  const p = await (await browser.newContext({ locale: 'de-DE', viewport: PHONE, storageState: state })).newPage();
+  p.setDefaultTimeout(10_000);
+  const scaled = (name, path, show, frame) => check(`${engine} phone scaled mail ${name}`, async () => {
+    await p.goto(`${BASE}/admin${path}`);
+    await p.locator('h1').first().waitFor();
+    await show();
+    await p.locator(frame).first().waitFor();
+    await p.waitForTimeout(800);
+    if (IMAGES) await p.screenshot({ path: `${IMAGES}/scaled-${name.replace(/\W+/g, '-')}-${engine}.png` });
+    const share = await painted(p, p.locator(frame).first());
+    assert.ok(share > 0.9, `the mail fills ${Math.round(share * 100)} % of its frame`);
+  });
+  await scaled('in the text editing', `/drafts/${wide}`, () => p.frameLocator('iframe[title="Mail zum Ändern"]').getByText('Herbstfest im Garten').waitFor(), 'iframe[title="Mail zum Ändern"]');
+  await scaled('in the reader mail preview', '/reader-mails', async () => {
+    await p.getByRole('link', { name: /Bestätig/ }).first().click();
+    await p.getByRole('button', { name: 'Vorschau', exact: true }).click();
+  }, 'iframe[title="Vorschau der Mail (HTML)"]');
+  await scaled('when converting into blocks', `/drafts/${draft}`, () => p.getByRole('button', { name: 'In Bausteine umwandeln …' }).click(), '[data-testid="convert-after"] iframe');
   await browser.close();
 }
 assert.deepEqual(failures, [], `${failures.length} checks failed:\n${failures.join('\n')}`);

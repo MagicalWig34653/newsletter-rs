@@ -174,7 +174,7 @@
               <span class="min-w-0 break-words">Tag „{t.name}“ <span class="text-muted-foreground">({people(t.recipients)})</span></span>
             </label>
             {#if bucket}
-              <select class="ml-6 h-9 min-w-0 rounded-md border bg-background px-2 text-sm" aria-label="Fach für Tag „{t.name}“" value={bucket} onchange={(e) => move(t.id, e.currentTarget.value as Bucket)}>
+              <select class="ml-6 h-9 min-w-0 rounded-md xl:ml-0 border bg-background px-2 text-sm" aria-label="Fach für Tag „{t.name}“" value={bucket} onchange={(e) => move(t.id, e.currentTarget.value as Bucket)}>
                 {#each buckets as [value, label] (value)}<option {value}>{label}</option>{/each}
               </select>
             {/if}
