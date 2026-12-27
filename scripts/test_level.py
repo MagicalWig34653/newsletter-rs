@@ -51,6 +51,9 @@ AREAS = dict([
     _suite('draft-editor', 'E2E_NUR_EDITOR', 'draft-editor'),
     _suite('drafts', 'E2E_NUR_ENTWUERFE', 'entwuerfe'),
     _suite('schedule', 'E2E_ONLY_SCHEDULE', 'scheduled-send'),
+    _suite('draft-selection', 'E2E_ONLY_SELECTION', 'draft-selection'),  # also deleting from the draft view
+    _suite('editability', 'E2E_NUR_EDIT', 'editability'),  # paused and sent campaigns
+    _suite('assign', 'E2E_NUR_ASSIGN', 'assign'),  # hand drafts, forms, tags to another newsletter
     _suite('signup-mails', 'E2E_ONLY_SIGNUP_MAILS', 'signup-mails'),
     _suite('ai-assist', 'E2E_ONLY_AI_ASSIST', 'ai-assist'),
     _suite('tags', 'E2E_NUR_TAGS', 'tags'),
@@ -61,7 +64,7 @@ AREAS = dict([
     _suite('mail-servers', 'E2E_NUR_MAILSERVERS', 'mailservers'),
     _suite('mail-check', 'E2E_NUR_MAILCHECK', 'mail-check'),
     # Texts that Rust tests and the script tests compare with the code.
-    ('operator-docs', {'paths': ['README.md', 'docs/BETRIEB.md', 'docs/deploy-anleitung.md'],
+    ('operator-docs', {'paths': ['docs/HANDBUCH.md', 'docs/BETRIEB.md', 'docs/deploy-anleitung.md'],
                        'rust': [['--test', 'deploy_abgleich']], 'scripts': True}),
     # Shipped in the image and shown after an update.
     ('changelog', {'paths': ['CHANGELOG.md'], 'rust': [['--test', 'version']]}),
@@ -75,8 +78,9 @@ _INTERFACE = {
     'OverviewCharts.svelte': 'overview',
     'SendBars.svelte': 'overview',
     'overview-chart.ts': 'overview',
-    'Envelope.svelte': 'overview ui-fixes',
-    'seiten/DraftEditor.svelte': 'draft-editor drafts schedule',
+    'Envelope.svelte': 'overview drafts ui-fixes',
+    'seiten/DraftEditor.svelte': 'draft-editor drafts schedule draft-selection editability assign templates '
+                                 'mail-editor text-edit',
     'ColumnCue.svelte': 'draft-editor drafts',
     'draft-autosave.svelte.ts': 'draft-editor drafts',
     'mail-editor/MailEditor.svelte': 'mail-editor text-edit',
@@ -88,8 +92,8 @@ _INTERFACE = {
     'mail-editor/blocks.ts': 'mail-editor text-edit convert signup-mails',
     'mail-editor/TextEdit.svelte': 'text-edit mail-editor',
     'mail-editor/TextVersion.svelte': 'text-edit draft-editor signup-mails',
-    'mail-editor/DraftVersions.svelte': 'draft-editor',
-    'mail-editor/VersionHistory.svelte': 'draft-editor signup-mails',
+    'mail-editor/DraftVersions.svelte': 'draft-editor mail-editor',
+    'mail-editor/VersionHistory.svelte': 'draft-editor mail-editor signup-mails',
     'mail-editor/ConvertBlocks.svelte': 'convert',
     'mail-editor/AiAssist.svelte': 'ai-assist',
     'seiten/Media.svelte': 'media',
@@ -117,11 +121,11 @@ _INTERFACE = {
     'settings/model.ts': 'settings',
     'leave-guard.ts': 'media signup-mails settings',
     'MailSchalter.svelte': 'forms settings',
-    'seiten/Forms.svelte': 'forms',
+    'seiten/Forms.svelte': 'forms tags assign',  # tags.mjs publishes and deletes forms
     'seiten/SenderDetail.svelte': 'mail-servers mail-check',
     'SenderStatus.svelte': 'mail-servers mail-check',
     'senders.ts': 'mail-servers mail-check',
-    'seiten/Tags.svelte': 'tags',
+    'seiten/Tags.svelte': 'tags assign',
     'TagMarke.svelte': 'tags',
     'seiten/BotProtection.svelte': 'protection',
     'RejectionBreakdown.svelte': 'protection',

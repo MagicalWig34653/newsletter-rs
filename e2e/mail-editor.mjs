@@ -793,7 +793,7 @@ const subject = p.getByRole('textbox', { name: 'Betreff' });
 await subject.waitFor();
 await state.filter({ hasText: 'Zuletzt gespeichert' }).waitFor();
 await subject.fill('Kurz vor dem Gehen getippt');
-const lateSave = p.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/admin/api/campaigns/'));
+const lateSave = p.waitForResponse((r) => r.request().method() === 'POST' && /\/admin\/api\/campaigns\/(\d+|undefined)$/.test(r.url()));
 await p.getByRole('link', { name: 'Alle Entwürfe' }).click();
 const answer = await lateSave;
 assert.ok(answer.url().endsWith(`/admin/api/campaigns/${htmlId}`), `saved to ${answer.url()}`);

@@ -37,7 +37,7 @@ class Selection(unittest.TestCase):
     def test_small_changes_without_browser_suite(self):
         self.assertEqual(tl.select(['CHANGELOG.md'])['jobs'], ['docs', 'gitleaks', 'test'])
         # Operator texts are compared with the code and checked by the script tests.
-        for path in ('README.md', 'docs/BETRIEB.md', 'docs/deploy-anleitung.md'):
+        for path in ('docs/HANDBUCH.md', 'docs/BETRIEB.md', 'docs/deploy-anleitung.md'):
             got = tl.select([path])
             self.assertEqual((got['level'], got['jobs']), ('small', ['docs', 'gitleaks', 'test', 'scripts']), path)
         got = tl.select(['site/index.html'])
@@ -88,7 +88,7 @@ class Interface(unittest.TestCase):
 
     UI = 'frontend/src/verwaltung/'
     PR_387 = ['CHANGELOG.md', 'docs/entscheidungen.md', 'e2e/mail-editor.mjs', 'e2e/media.mjs', 'e2e/signup-mails.mjs',
-              UI + 'leave-guard.ts', UI + 'mail-editor/ImageSettings.svelte', UI + 'mail-editor/MailEditor.svelte',
+              UI + 'api.svelte.ts', UI + 'leave-guard.ts', UI + 'mail-editor/ImageSettings.svelte', UI + 'mail-editor/MailEditor.svelte',
               UI + 'seiten/DraftEditor.svelte', UI + 'seiten/MediumDetail.svelte', UI + 'seiten/SignupMail.svelte',
               UI + 'settings/AdminAppearance.svelte', UI + 'settings/form.svelte.ts', UI + 'verwaltung.css']
     PR_407 = ['docs/entscheidungen.md', 'e2e/ui-fixes.mjs', 'frontend/src/lib/components/ui/button/button.svelte',
@@ -110,10 +110,45 @@ class Interface(unittest.TestCase):
                      'frontend/src/lib/components/ui/button/button.svelte'):
             self.small([path], ['layout', 'ui-fixes'])
 
-    def test_pure_interface_change_sets_are_small(self):
-        self.small(self.PR_387, ['changelog', 'draft-editor', 'drafts', 'layout', 'mail-editor', 'media', 'schedule', 'settings',
-                                 'signup-mails', 'text-edit', 'ui-fixes'])
+    def test_pr_407_is_small(self):
         self.small(self.PR_407, ['layout', 'mail-check', 'mail-editor', 'mail-servers', 'media', 'settings', 'ui-fixes'])
+
+    def test_pr_387_is_full_because_of_the_shared_api_only(self):
+        self.assertEqual(tl.select(self.PR_387)['level'], 'full')
+        self.small([p for p in self.PR_387 if p != self.UI + 'api.svelte.ts'],
+                   ['assign', 'changelog', 'draft-editor', 'draft-selection', 'drafts', 'editability', 'layout',
+                    'mail-editor', 'media', 'schedule', 'settings', 'signup-mails', 'templates', 'text-edit', 'ui-fixes'])
+
+    # What a mapped file can delete, publish, restore or hand over, and the suite that clicks it.
+    ACTION = r'/delete`|/publish`|/restore`|versions/restore|<(?:DeleteDrafts|Assign|SaveTemplate|DraftRelease|DraftVersions|VersionHistory|ConfirmDialog)\b'
+    CLICKED_BY = {
+        'seiten/DraftEditor.svelte': {'<DeleteDrafts': 'draft-selection', '<Assign': 'assign', '<DraftRelease': 'drafts',
+                                      '<SaveTemplate': 'templates', '<DraftVersions': 'mail-editor'},
+        'seiten/Forms.svelte': {'/delete`': 'tags', '/publish`': 'tags', '<Assign': 'assign'},
+        'seiten/Tags.svelte': {'/delete`': 'tags', '<Assign': 'assign'},
+        'seiten/Templates.svelte': {'/delete`': 'templates'},
+        'seiten/MediumDetail.svelte': {'/delete`': 'media', '/restore`': 'media'},
+        'seiten/SignupMail.svelte': {'/publish`': 'signup-mails', '/restore`': 'signup-mails',
+                                     '<VersionHistory': 'signup-mails'},
+        'mail-editor/DraftVersions.svelte': {'versions/restore': 'mail-editor', '<VersionHistory': 'mail-editor'},
+        'settings/AdminAppearance.svelte': {'<ConfirmDialog': 'settings'},
+        'settings/Branding.svelte': {'<ConfirmDialog': 'settings'},
+        'RejectionBreakdown.svelte': {'<ConfirmDialog': 'protection'},
+    }
+
+    def test_every_action_of_a_mapped_file_runs_the_suite_that_clicks_it(self):
+        for path, areas in tl.INTERFACE.items():
+            name = path.removeprefix(self.UI)
+            expected = self.CLICKED_BY.get(name, {})
+            self.assertEqual(set(re.findall(self.ACTION, (ROOT / path).read_text())), set(expected), name)
+            self.assertLessEqual(set(expected.values()), set(areas.split()), name)
+
+    def test_shared_parts_run_the_suites_of_their_pages(self):
+        for path, area in (('seiten/DraftEditor.svelte', 'editability'),  # resume a paused send
+                           ('seiten/DraftEditor.svelte', 'text-edit'),
+                           ('mail-editor/VersionHistory.svelte', 'mail-editor'),
+                           ('Envelope.svelte', 'drafts')):
+            self.assertIn(area, tl.select([self.UI + path])['areas'], path)
 
     def test_sign_in_rights_deleting_sending_and_shared_interface_stay_full(self):
         for path in ('Anmelden.svelte', 'Einrichten.svelte', 'Bestaetigung.svelte', 'NeuesPasswort.svelte',
@@ -127,7 +162,6 @@ class Interface(unittest.TestCase):
                      'settings/Sending.svelte', 'LinkAddressCard.svelte', 'api.svelte.ts', 'App.svelte',
                      'seiten/BrandNewPage.svelte'):
             self.assertEqual(tl.select([self.UI + path])['level'], 'full', path)
-        self.assertEqual(tl.select([*self.PR_387, self.UI + 'api.svelte.ts'])['level'], 'full')
 
     def test_every_listed_file_exists_and_names_browser_suites(self):
         for path, names in tl.INTERFACE.items():
@@ -211,6 +245,8 @@ class Workflows(unittest.TestCase):
             if job not in ('docs', 'gitleaks'):
                 self.assertIn(f"'{job}')", block, f'{job} does not ask the level')
         self.assertIn('test_level.py latest', ci)
+        # A small run skips the job `scripts`: the level job checks the mapping against the pages of this change.
+        self.assertIn('test-test-level.py', re.split(r'(?m)^  level:$', ci)[1].split('\n\n  ')[0])
 
     def test_every_main_commit_has_its_own_queue(self):
         # A shared group keeps one waiting run only: the next push would drop a full run of main.
