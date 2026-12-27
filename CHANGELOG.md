@@ -5,8 +5,18 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Seiten: „Text ändern“ direkt in der Seite
+- Die Seiten unter „Mails an Leser“ haben jetzt wie die Mails den Reiter „Text ändern“: Titel, Texte, Knöpfe und die
+  Wörter des Anmeldeformulars lassen sich direkt in der Seite tippen.
+
+## [1.1.0] – 2026-12-27
+
+### Verwaltung am Handy
+- Die Leiste am unteren Rand ist weg, sie doppelte das „Menü“ oben. Alle Bereiche stehen wie bisher im Menü; die
+  Auswahlleiste sitzt jetzt ganz unten. Am Tablet bleiben die vier Knöpfe oben.
+
 ### Neue Lizenz
-- Ab der nächsten Version steht das Newslettersystem unter der AGPLv3 statt MIT. Für Ihren Betrieb ändert sich
+- Ab dieser Version steht das Newslettersystem unter der AGPLv3 statt MIT. Für Ihren Betrieb ändert sich
   nichts. Wer eine geänderte Fassung anderen anbietet, auch nur über das Netz, muss deren Quelltext mitgeben. Die
   PHP-Bibliothek für Ihre Website bleibt unter MIT.
 
@@ -33,10 +43,6 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   wenn Änderungen noch nicht gespeichert sind. Bisher gingen sie ohne Hinweis verloren.
 - Beim Wechsel des Newsletters mit ungespeicherten Änderungen kommt nur noch eine Rückfrage statt zwei
   nacheinander.
-
-### Seiten: „Text ändern“ direkt in der Seite
-- Die Seiten unter „Mails an Leser“ haben jetzt wie die Mails den Reiter „Text ändern“: Titel, Texte, Knöpfe und die
-  Wörter des Anmeldeformulars lassen sich direkt in der Seite tippen.
 
 ### Verwaltung: Fehler aus 1.0.0 behoben
 - Beim Seitenwechsel liegen alte und neue Seite nicht mehr übereinander, und nichts wird mehr verzerrt. In den
