@@ -987,6 +987,26 @@ async fn cd_way_a_page_serves_photos_of_its_customer() {
             .unwrap();
         assert_eq!(r.status(), 404, "{id}");
     }
+    // A PDF arrives as a document with a name of its own, byte for byte.
+    let pdf = example_pdf("Flyer");
+    sqlx::query("UPDATE media SET mime = 'application/pdf', data = ? WHERE token = ?")
+        .bind(&pdf)
+        .bind(&token)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let r = app
+        .http
+        .get(format!("{}?action=photo&id={token}", site.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.headers()["content-type"], "application/pdf");
+    assert_eq!(
+        r.headers()["content-disposition"],
+        "inline; filename=\"document.pdf\""
+    );
+    assert_eq!(r.bytes().await.unwrap().to_vec(), pdf);
     // Other file types keep their content type, under `photo` (mails) and `media`.
     sqlx::query("UPDATE media SET mime = 'image/png', data = ? WHERE token = ?")
         .bind(b"\x89PNG\r\n\x1a\n not a real image".to_vec())

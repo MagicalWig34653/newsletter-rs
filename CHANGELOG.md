@@ -5,6 +5,14 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### PDFs in „Medien“
+- Unter „Medien“ laden Sie auch PDFs hoch (Flyer, Aushänge, höchstens 15 MB). Sie bleiben, wie sie sind, und haben
+  einen festen Link über Ihre Adresse für E-Mails.
+- Im Entwurf verlinken Sie ein PDF im Text- oder Knopf-Baustein. Es hängt nie an der Mail. Dasselbe geht über den
+  KI-Assistenten.
+- Wer die PHP-Bibliothek auf der eigenen Website nutzt, lädt `newsletter.php` neu, damit PDFs beim Speichern einen
+  passenden Dateinamen haben.
+
 ### Editor
 - Auch unter „Text ändern“ Getipptes bleibt erhalten, wenn man sofort die Seite wechselt. Bisher ging es ohne
   Hinweis verloren; beim angehaltenen Versand und unter „Mails an Leser“ kommt jetzt eine Rückfrage.
