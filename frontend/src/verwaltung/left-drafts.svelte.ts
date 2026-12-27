@@ -1,7 +1,6 @@
 // A draft left while its last change is not stored yet (saving failed or has no answer). The page that was left hands
 // over what it holds: every other page says so and leads back, and the editor takes the typed content over again.
 // Kept in memory, so only for this tab and until it is reloaded.
-import { untrack } from 'svelte';
 import { app } from './api.svelte';
 import type { Autosave } from './draft-autosave.svelte';
 
@@ -59,19 +58,14 @@ class LeftDrafts {
     this.drop(entry.id);
     this.#all = [...this.#all, entry];
     const timer = setTimeout(() => (entry.slow = true), GRACE_MS);
-    const stop = $effect.root(() => {
-      $effect(() => {
-        if (entry.autosave.state !== 'saved') return;
-        untrack(() => {
-          if (entry.told) this.stored = { subject: entry.subject(), path: app.pfad };
-          this.storedCount++;
-          this.drop(entry.id);
-        });
-      });
-    });
+    entry.autosave.onsaved = () => {
+      if (entry.told) this.stored = { subject: entry.subject(), path: app.pfad };
+      this.storedCount++;
+      this.drop(entry.id);
+    };
     entry.end = () => {
       clearTimeout(timer);
-      stop();
+      entry.autosave.onsaved = null;
     };
   }
 

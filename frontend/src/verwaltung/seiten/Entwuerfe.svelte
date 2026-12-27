@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { Plus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Checkbox } from '$lib/components/ui/checkbox';
@@ -15,6 +15,7 @@
   import SelectableCard from '../SelectableCard.svelte';
   import SelectionBar from '../SelectionBar.svelte';
   import { Selection } from '../selection.svelte';
+  import { leftDrafts } from '../left-drafts.svelte';
 
   type V = { id: number; betreff: string; status: string; angelegt: string; editable?: boolean };
   let liste = $state<V[] | null>(null);
@@ -42,6 +43,11 @@
     else fehler = r.fehler;
   }
   onMount(laden);
+  // A draft that was left and got stored only now: the list still shows the state from before.
+  const storedAtStart = leftDrafts.storedCount;
+  $effect(() => {
+    if (leftDrafts.storedCount > storedAtStart) untrack(() => void laden());
+  });
 
   // A result belongs to the action that made it: a new tick or action ends it.
   const toggle = (id: number, on: boolean) => { notice = null; selection.toggle(id, on); };

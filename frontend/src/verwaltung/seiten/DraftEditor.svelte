@@ -273,7 +273,8 @@
     }
     if (r.status === 409 && r.daten.conflict !== undefined) {
       // Somebody else, or an own request whose answer never came.
-      if (await ownVersionStored()) {
+      // Not once another editor of this draft has taken over: then nothing may be sent from here any more.
+      if (!autosave.stopped && (await ownVersionStored())) {
         pressed = byButton;
         return save();
       }

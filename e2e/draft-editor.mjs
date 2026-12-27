@@ -119,7 +119,7 @@ async function uncovered(target, name) {
   assert.ok(free, `${name} is covered at ${JSON.stringify(p.viewportSize())}`);
 }
 
-async function image(name, { details = false, phone = true } = {}) {
+async function image(name, { details = false, phone = true, show } = {}) {
   if (!IMAGES) return;
   const before = p.viewportSize();
   const toggle = p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' });
@@ -135,6 +135,7 @@ async function image(name, { details = false, phone = true } = {}) {
     for (const scheme of ['light', 'dark']) {
       await p.emulateMedia({ colorScheme: scheme });
       await p.waitForTimeout(700); // the preview is rebuilt after a short pause
+      if (show) await show.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await p.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
     }
     if (opened) await toggle.click();
@@ -520,6 +521,7 @@ await q.close();
   await toList();
   await note.filter({ hasText: failed.subject }).filter({ hasText: 'nicht gespeichert' }).waitFor();
   assert.match(await note.innerText(), /Keine Verbindung/);
+  assert.doesNotMatch(await note.innerText(), /später noch einmal/, 'the note contradicts its own retry');
   await onScreen(back, 'way back to the draft');
   assert.ok(await warnsOnClose(), 'closing the tab drops the kept text without a question');
   // Signing out would drop the text: it asks, and who stays keeps it.
@@ -532,7 +534,8 @@ await q.close();
   await p.waitForURL(new RegExp(`/admin/drafts/${id}$`));
   await typed(failed);
   assert.equal(await note.count(), 0, 'the draft itself repeats the note of the other pages');
-  await image('entwurf-verlassen-zurueck');
+  await alert.waitFor();
+  await image('entwurf-verlassen-zurueck', { show: body });
   await p.unroute(saveUrl);
   await storedAfterReload(failed);
 
@@ -550,6 +553,25 @@ await q.close();
   await context.setOffline(false);
   await storedAfterReload(offline);
 
+  // The session ran out: after signing in again the typed text is still there.
+  const expired = { subject: 'Sprechzeiten: Sitzung abgelaufen', body: 'Getippt kurz vor dem Ablauf.' };
+  // Once: the sign-in page may offer the passkey by itself and be through at once.
+  let ran = false;
+  await p.route(saveUrl, (route) => {
+    if (route.request().method() !== 'POST' || ran) return route.continue();
+    ran = true;
+    return route.fulfill({ status: 401, json: { fehler: 'sitzung' } });
+  });
+  const signedInAgain = p.waitForResponse((r) => /\/api\/(sign-in|passkey)/.test(r.url()) && r.request().method() === 'POST' && r.status() === 200, { timeout: 5000 }).catch(() => null);
+  await type(expired);
+  await p.waitForResponse((r) => saveUrl(new URL(r.url())) && r.status() === 401);
+  const signIn = p.getByRole('button', { name: 'Mit Passkey anmelden' });
+  if (!(await signedInAgain) && (await signIn.isVisible())) await signIn.click().catch(() => {});
+  await subject.waitFor();
+  await p.unroute(saveUrl);
+  await typed(expired);
+  await storedAfterReload(expired);
+
   // Hangs: left right after typing, the request gets no answer. No question is asked, the next page says it.
   const hanging = { subject: 'Sprechzeiten: Server antwortet nicht', body: 'Diese Zeile wartet auf den Server.' };
   let held = [];
@@ -562,6 +584,8 @@ await q.close();
   await toList();
   await note.filter({ hasText: hanging.subject }).filter({ hasText: 'antwortet gerade nicht' }).waitFor();
   await onScreen(back, 'way back while the save hangs');
+  // The list waits for the hanging save as long as for any answer, then it shows what the server has.
+  await p.locator('#inhalt').getByText(expired.subject, { exact: true }).first().waitFor();
   await image('entwurf-verlassen-haengt');
   await back.click();
   await subject.waitFor();
@@ -602,6 +626,7 @@ await q.close();
   assert.equal(await note.count(), 0);
   await p.locator('#inhalt').getByText(late.subject, { exact: true }).first().waitFor();
   assert.equal(await warnsOnClose(), false);
+  await image('entwurf-verlassen-gespeichert');
   await p.unroute(saveUrl);
   await p.goto(`${BASE}/admin/drafts/${id}`);
   await saved();
