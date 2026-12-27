@@ -153,7 +153,8 @@ text_edit_browser() {
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXT_EDIT:-browser_text_edit}"
   app_start "$ROOT/target/debug/newsletter" "$TMP/text-edit.log"
   TEXT_EDIT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
-  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TEXT_EDIT_LINK node "$ROOT/e2e/text-edit.mjs" ||
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TEXT_EDIT_LINK \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_TEXT_EDIT:-browser_text_edit} node "$ROOT/e2e/text-edit.mjs" ||
     { tail -40 "$TMP/text-edit.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_TEXT_EDIT:-}" ]]; then text_edit_browser; echo "E2E (Text ändern only) green."; exit 0; fi
