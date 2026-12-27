@@ -48,7 +48,9 @@ fi
 # E2E_ONLY_FORMS=1: only the embed code of forms (with FORM_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_ACCESS=1: only access by role. E2E_ONLY_RESUBSCRIBE=1: only resubscribing unsubscribed addresses.
 # E2E_ONLY_CONTACT_DELETE=1: only deleting recipients. E2E_ONLY_OVERVIEW=1: only the overview charts.
-NUR="${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_STATUS:-}"
+# E2E_ONLY_PHONE_MENU=1: only the phone without a bottom bar (with PHONE_MENU_IMAGES=<folder> it also writes the images).
+NUR="${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_STATUS:-}${E2E_ONLY_PHONE_MENU:-}${E2E_ONLY_UNDELIVERABLE:-}"
+# E2E_ONLY_UNDELIVERABLE=1: only the address page after a returned confirmation mail.
 # E2E_PART runs one part of the full run, so the CI can run them side by side: rust, browser-core, browser-admin or
 # browser-content. Empty = everything (scripts/test-e2e-parts.sh: the parts together are exactly the full run).
 PART=${E2E_PART:-}
@@ -154,7 +156,8 @@ text_edit_browser() {
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXT_EDIT:-browser_text_edit}"
   app_start "$ROOT/target/debug/newsletter" "$TMP/text-edit.log"
   TEXT_EDIT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
-  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TEXT_EDIT_LINK node "$ROOT/e2e/text-edit.mjs" ||
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TEXT_EDIT_LINK \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_TEXT_EDIT:-browser_text_edit} node "$ROOT/e2e/text-edit.mjs" ||
     { tail -40 "$TMP/text-edit.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_TEXT_EDIT:-}" ]]; then text_edit_browser; echo "E2E (Text ändern only) green."; exit 0; fi
@@ -225,6 +228,20 @@ ui_fixes_browser() {
     { tail -40 "$TMP/ui-fixes.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_UI_FIXES:-}" ]]; then ui_fixes_browser; echo "E2E (UI fixes only) green."; exit 0; fi
+phone_menu_browser() {
+  echo "Browser E2E: phone without a bottom bar …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_PHONE_MENU:-browser_phone_menu}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/phone-menu.log"
+  PHONE_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  # The browser test gives these two a role with few rights before they use the link.
+  PHONE_CONTACTS=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
+  PHONE_READER=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email noah.neu@example.test --name "Noah Neu")
+  BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$PHONE_ADMIN CONTACTS_LINK=$PHONE_CONTACTS READER_LINK=$PHONE_READER \
+    node "$ROOT/e2e/phone-menu.mjs" ||
+    { tail -40 "$TMP/phone-menu.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_PHONE_MENU:-}" ]]; then phone_menu_browser; echo "E2E (phone menu only) green."; exit 0; fi
 convert_blocks_browser() {
   echo "Browser E2E: pasted mail into blocks …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -342,10 +359,10 @@ if [[ -n "${E2E_ONLY_FILTERS:-}" ]]; then filters_browser; echo "E2E (filters on
 status_icons_browser() {
   echo "Browser E2E: status symbols of the recipients …"
   app_stopp
-  neue_db "$DB_CONTAINER" browser_status
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_STATUS:-browser_status}"
   app_start "$ROOT/target/debug/newsletter" "$TMP/status.log"
   # One recipient per status; „unzustellbar“ is a subscriber whose last delivery failed.
-  docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" browser_status -e "
+  docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" "${E2E_BROWSER_DB_STATUS:-browser_status}" -e "
     INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES
     ('frieda@example.test','ohne','website',NOW(),UUID()),('emil@example.test','cleaned','website',NOW(),UUID()),
     ('dora@example.test','unsubscribed','website',NOW(),UUID()),('clara@example.test','subscribed','website',NOW(),UUID()),
@@ -379,8 +396,34 @@ overview_browser() {
   BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$OVERVIEW_ADMIN \
     DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_OVERVIEW:-browser_overview} node "$ROOT/e2e/overview.mjs" ||
     { tail -40 "$TMP/overview.log"; exit 1; }
+  # Arranging the overview runs on the data of the charts test, with two people of its own.
+  LAYOUT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email anna@example.test --name "Anna Beispiel" --gruppe Verwaltung)
+  OTHER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email ben@example.test --name "Ben Beispiel" --gruppe Verwaltung)
+  BASE=$BASE LAYOUT_LINK=$LAYOUT_LINK OTHER_LINK=$OTHER_LINK node "$ROOT/e2e/overview-layout.mjs" ||
+    { tail -40 "$TMP/overview.log"; exit 1; }
 }
+undeliverable_browser() {
+  echo "Browser E2E: a returned confirmation mail on the address page …"
+  # The Rust tests send the mails, put the bounces into their own mailbox and start e2e/undeliverable.mjs.
+  UNDELIVERABLE_BROWSER=1 cargo test --features e2e --test e2e -- --test-threads=1 \
+    bn_returned_confirmation_mail bn_refused_confirmation_mail bn_general_refusal
+}
+if [[ -n "${E2E_ONLY_UNDELIVERABLE:-}" ]]; then undeliverable_browser; echo "E2E (undeliverable only) green."; exit 0; fi
 if [[ -n "${E2E_ONLY_OVERVIEW:-}" ]]; then overview_browser; echo "E2E (overview only) green."; exit 0; fi
+drafts_browser() {
+  echo "Browser-E2E zu Entwürfen und Versänden …"
+  # Own instance with an empty database: the lists start empty.
+  if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ENTWUERFE:-browser_entwuerfe}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/entwuerfe.log"
+  ENTWUERFE_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
+  # A second person; the browser test gives them a role without the right to see recipients.
+  MEMBER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$ENTWUERFE_LINK MEMBER_LINK=$MEMBER_LINK \
+  DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_ENTWUERFE:-browser_entwuerfe} node "$ROOT/e2e/entwuerfe.mjs" ||
+    { cat "$TMP/entwuerfe.log"; exit 1; }
+}
+if [[ -n "${E2E_NUR_ENTWUERFE:-}" ]]; then drafts_browser; echo "E2E (drafts and sends only) green."; exit 0; fi
 if [[ -z "$NUR" ]] && part browser-core; then
 filters_browser
 status_icons_browser
@@ -447,7 +490,7 @@ fi
 
 if part browser-admin; then
 
-if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_ONLY_LAYOUT:-}" ]]; then
+if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_ONLY_LAYOUT:-}" ]]; then
 echo "Browser E2E: connection and DNS check of a mail server …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAIL_CHECK:-browser_mail_check}"
@@ -466,7 +509,7 @@ rm -rf "$SMTP_DIR"
 fi
 if [[ -n "${E2E_NUR_MAILCHECK:-}" ]]; then echo "E2E (mail check only) green."; exit 0; fi
 
-if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}" ]]; then
+if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}" ]]; then
 echo "Browser E2E: every page fits the screen …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_LAYOUT:-browser_layout}"
@@ -479,7 +522,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$LAY
 fi
 if [[ -n "${E2E_ONLY_LAYOUT:-}" ]]; then echo "E2E (layout only) green."; exit 0; fi
 
-if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}" ]]; then
+if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}" ]]; then
 echo "Browser E2E: mail servers …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAILSERVERS:-browser_mailservers}"
@@ -492,7 +535,7 @@ BASE=$BASE DNS_PORT=$MS_DNS_PORT MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMT
 fi
 if [[ -n "${E2E_NUR_MAILSERVERS:-}" ]]; then echo "E2E (mail servers only) green."; exit 0; fi
 
-if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_ASSIGN:-}" ]]; then
+if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ASSIGN:-}" ]]; then
 echo "Browser-E2E zu Tags und Vormerkung …"
 # Own instance with website key and Turnstile fake (the browser script starts it itself).
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -509,7 +552,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TAGS_LINK WEBSITE_KEY=$W
 fi
 if [[ -n "${E2E_NUR_TAGS:-}" ]]; then echo "E2E (nur Tags) grün."; exit 0; fi
 
-if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}" ]]; then
+if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}" ]]; then
 echo "Browser E2E: assign to another customer and page per person …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ASSIGN:-browser_assign}"
@@ -522,7 +565,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$ASS
 fi
 if [[ -n "${E2E_NUR_ASSIGN:-}" ]]; then echo "E2E (assign only) grün."; exit 0; fi
 
-if [[ -z "${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}" ]]; then
+if [[ -z "${E2E_NUR_IMPORT:-}" ]]; then
 echo "Browser E2E: deactivate and delete a newsletter …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_REMOVE:-browser_remove}"
@@ -534,7 +577,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$REM
 fi
 if [[ -n "${E2E_NUR_REMOVE:-}" ]]; then echo "E2E (deactivate and delete only) grün."; exit 0; fi
 
-if [[ -z "${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}" ]]; then
+if [[ -z "${E2E_NUR_IMPORT:-}" ]]; then
 echo "Browser E2E: limits of granting and removing rights …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_RIGHTS:-browser_rights}"
@@ -545,7 +588,6 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$TMP/rights-images CHEF_LINK=$RIGHTS
   { tail -40 "$TMP/rights.log"; exit 1; }
 fi
 
-if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
 echo "Browser E2E: Mailchimp import with tags …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_IMPORT:-browser_import}"
@@ -553,7 +595,6 @@ app_start "$ROOT/target/debug/newsletter" "$TMP/import.log"
 IMPORT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$IMPORT_LINK node "$ROOT/e2e/import.mjs" ||
   { cat "$TMP/import.log"; exit 1; }
-fi
 if [[ -n "${E2E_NUR_IMPORT:-}" ]]; then echo "E2E (import only) green."; exit 0; fi
 page_loading_browser
 fi
@@ -562,24 +603,15 @@ if part browser-content; then
 draft_editor_browser
 text_edit_browser
 schedule_browser
-echo "Browser-E2E zu Entwürfen und Versänden …"
-# Own instance with an empty database: the lists start empty.
-if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
-neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ENTWUERFE:-browser_entwuerfe}"
-app_start "$ROOT/target/debug/newsletter" "$TMP/entwuerfe.log"
-ENTWUERFE_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
-# A second person; the browser test gives them a role without the right to see recipients.
-MEMBER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
-BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$ENTWUERFE_LINK MEMBER_LINK=$MEMBER_LINK \
-  DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_ENTWUERFE:-browser_entwuerfe} node "$ROOT/e2e/entwuerfe.mjs" ||
-  { cat "$TMP/entwuerfe.log"; exit 1; }
-if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then signup_mails_browser; fi
+drafts_browser
+signup_mails_browser
 editability_browser
 audit_browser
 media_browser
 settings_browser
 selection_browser
 ui_fixes_browser
+phone_menu_browser
 groups_browser
 symbol_browser
 address_browser
@@ -589,6 +621,8 @@ contact_delete_browser
 resubscribe_browser
 access_browser
 mail_editor_browser
+ai_assist_browser
 convert_blocks_browser
+undeliverable_browser
 fi
 echo "E2E grün."

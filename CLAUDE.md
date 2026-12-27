@@ -34,6 +34,8 @@
 - `make layout-images` – every administration page at 1440×900 and 1280×800, light and dark (`docs/bilder/layout/`),
   also the browser test that no overview page needs vertical scrolling
 - `make release-images` – every administration page on laptop, tablet and phone, light and dark, with dialogs, empty and loading lists (`target/release-images/`)
+- `make overview-images` – overview with its charts and arranging it (`docs/bilder/overview/`, `docs/bilder/overview-layout/`),
+  also two browser tests
 - `make bilder-anmeldung` – images of sign-in with password (`docs/bilder/anmeldung/`), also a browser test
 - `make spam-check-images` – spam assessment on the draft, all states (`docs/bilder/spam-check/`), also a browser test
 - `make bilder-tags` – images of tags and preregistration including states (`docs/bilder/tags/`), also a browser test
@@ -80,6 +82,13 @@
   390 px and desktop, light and dark (`target/page-loading-images/`), also a browser test
 - `make symbol-images` – symbol of a newsletter on its reader pages (settings card, reader page, tab and home screen) to
   `target/symbol-images/`, also a browser test
+- `make phone-menu-images` – phone without a bottom bar (areas through „Menü“, selection bar at the lower edge, loading),
+  light and dark, WebKit (`target/phone-menu-images/`), also a browser test
+- `make ui-check` – click-through of every page, dialog and button in Chromium, Firefox and WebKit with measurements
+  and contact sheets (full matrix: workflow “UI check”). Without a reviewed report in `docs/releases/ui-check/` a
+  release tag builds nothing (`scripts/release-gate.mjs`)
+- `make undeliverable-images` – confirmation mails that did not arrive (all states, phone, tablet and desktop, light and dark, captioned)
+  (`target/undeliverable-images/`), also a browser test
 - `make konzept-pdf` – `docs/konzept/verwaltung.md` as PDF (without Docker); rebuild after every concept change and
   attach it to the card, do not commit
 - `make update-probe` – update and rollback from the oldest supported state v0.12.0 (published old image,

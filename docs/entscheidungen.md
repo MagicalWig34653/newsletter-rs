@@ -4152,6 +4152,12 @@ Secrets:
   that; whoever may do neither still gets the permission message. **Reason:** without a reason it is not yet certain
   which permission is needed. The permissions for removing itself do not change (decision of 24.12.).
 
+## 2026-12-25 – Editor: keep the draft number when leaving (card 7908D20B)
+
+- **Decision:** the draft page remembers its own number instead of reading it from the address when it saves.
+- **Reason:** when the page is left, the address already belongs to the next page. The last save went to
+  `campaigns/undefined` and the last input was lost without any hint (bug hunt with test data).
+
 ## 2026-12-25 – English rewrite: comments and docs done, what stays German (card 94EAB215)
 - **Decision:** All code comments and repository documents are English. Deliberately German: texts users and operators
   see (UI, mails, script output, `--help` headers printed from script comments, `.env.example`,
@@ -4213,6 +4219,17 @@ visible scrollbar.
   saw only the code and did not find the way.
 - The browser test `e2e/text-edit.mjs` now also changes text in an HTML piece.
 
+## 2026-12-26 – No release without a click-through report (card CDB61E53)
+
+- **Decision:** before every release with a visible change `e2e/ui-check/` clicks through the administration in
+  Chromium, Firefox and WebKit at 390, 768, 1024, 1440 and 1920 px, light and dark; another agent than the builder
+  looks at the pictures. The report is committed as `docs/releases/ui-check/vX.Y.Z.json`. `image.yml` checks it
+  first on a release tag: missing, incomplete, open findings or a changed `frontend/` or `src/` stop the release.
+  **Reason:** Lino found 14 defects in 1.0.0 within minutes, and Firefox never ran in CI.
+- **Findings are candidates:** the rules flag, the reviewer decides (`false_alarm` or `accepted`, each with a
+  reason). The program never closes a finding by itself.
+- **The full matrix runs in GitHub Actions** (public repository, 15 jobs side by side), not on the Mac.
+
 ## 2026-12-26 – Project page on GitHub Pages (card F911E714)
 
 - **Decision:** the project page is the static folder `site/` (the draft Lino approved on 26.12.), published by
@@ -4238,6 +4255,147 @@ visible scrollbar.
   waiting full run and the tested state is lost.
 - **Pull requests of the project page** are tested by the job `site` in `ci.yml`, no longer by `pages.yml`.
 - Replaces “There are no schedules” (card 5974F6C5): `nightly.yml` is the only one.
+
+## 2026-12-26 – Hover and wide-gamut colours (card 13A8087A, review of f-231c545d)
+
+- Hovered main buttons get darker, not lighter (`--action-hover`): white stays readable (WCAG 1.4.3). An own colour keeps using `--akzent-hover`.
+- The wide-gamut block overrides red and green for the light view only; the dark view keeps its brighter values.
+
+## 2026-12-26 – Pages of the interface run their own browser suites (card DCDF05FC, order f-52c2673d)
+
+- **Decision:** `INTERFACE` in `scripts/test_level.py` maps files under `frontend/src/verwaltung` to the browser suites
+  that test them; extends “Small is a short list” above. **Reason:** Lino 26.12. 20:17: changes to the interface alone
+  (PRs 387 and 407) ran the full suite.
+- **A delete or send button on a mapped page does not make it full** when the page's own suite uses it (media,
+  templates, tags, draft view); the server code and the dedicated delete, release and schedule dialogs stay full.
+- **`api.svelte.ts` stays full** although PR 387 changed it: it carries session, sign-out and every request. A change
+  set like PR 387 is small only without it.
+- **The shared button and `src/oauth.css` count as colour files** (PR 407 changed only colours there): layout and
+  `ui-fixes`. The layout check runs in Chromium only, `ui-fixes` in all three engines.
+- **`ai-assist.mjs` joins the full run:** it was in none of the four parts, so not even the nightly run started it.
+
+## 2026-12-27 – A mapped page runs every suite that clicks its actions (card DCDF05FC, acceptance of f-52c2673d)
+
+- **Decision:** the draft view also runs `draft-selection` (delete), `editability` (resume), `assign`, `templates`,
+  `mail-editor` and `text-edit`; forms also run `tags` (publish, delete) and `assign`. `CLICKED_BY` in
+  `scripts/test-test-level.py` names the suite for each such action, and the job `level` runs these tests.
+  **Reason:** the acceptance found that deleting a draft and deleting or publishing a form ran small and green without
+  a click on the button. **Consequence:** a change to the draft view starts nine browser jobs side by side.
+
+## 2026-12-25 – PDFs in „Medien“ (Karte 72C5B292)
+
+- **Entscheidung:** PDFs liegen in derselben Ablage wie Bilder (Tabelle `media`, keine Migration), unverändert, höchstens
+  15 MB, erkannt am Dateianfang `%PDF-`. Breite und Höhe sind 0. **Grund:** ein Ort und ein Weg für alle Dateien.
+- **Keine Seitenzahl auf der Kachel.** Die meisten PDFs verpacken ihre Seitenliste komprimiert; ohne PDF-Bibliothek wäre
+  die Zahl oft falsch oder fehlte (die Karte verlangt sie nur, „wenn leicht zu bekommen“).
+- **Nie Anhang, nie Bild:** Bild-Baustein, Logo, Symbol und Link-Vorschau nehmen kein PDF, auch ein von Hand
+  geschriebenes `cid:` hängt keines an.
+- **Ersetzen nur gleiche Art** (PDF durch PDF, Bild durch Bild). **Grund:** Der Link endet auf die Dateiart und steht in
+  verschickten Mails.
+- **Im Entwurf steht die System-Adresse** (Feld `url`), beim Versand wird daraus die Adresse des Newsletters, wie bei
+  Bildern.
+- **Website-Weg:** `?action=photo` bleibt auch für PDFs (ältere Kopien der Bibliothek kennen den Typ schon);
+  `newsletter.php` nennt zusätzlich den Dateinamen `document.pdf`.
+
+## 2026-12-27 – Words typed under „Text ändern“ are not lost on a page switch (card 2FFF9A4A, order f-46a93395)
+
+- **Decision:** a draft stores them (the editor hands the pending apply to the page, which saves after it); pages saved
+  by their button only (paused send, mails to readers) ask before leaving. Until then the state reads „Noch nicht
+  gespeichert“. **Reason:** acceptance of 27.12.: the text reached the draft 0.5 s after the last key and was lost
+  without a word when the page was left before.
+
+## 2026-12-27 – AGPL-3.0 and a short README (card 0A54BE44, order f-10531e4f)
+
+- **Decision (Lino 25.12., L-7993):** the program is AGPL-3.0-or-later; `sdk/php` stays MIT and carries its own
+  `LICENSE`, also in the download from the administration. Releases up to 1.0.0 stay MIT. This closes the open point of
+  the project page entry (cards F911E714, FB3851BF).
+- **Decision:** `README.md` is the short English entry page, `README.de.md` its German twin; the former README is
+  `docs/HANDBUCH.md`, and `tests/deploy_abgleich.rs` compares the settings against it. **Reason:** Lino 25.12.: make
+  the project easier to find and understand on GitHub.
+- **Decision:** the pictures of the README are in `docs/bilder/readme/`, taken with `make release-images` after the
+  colour change of card 13A8087A.
+
+## 2026-12-25 – Arrange the overview per person (card 09E7441E)
+
+- **Decision (concept 10, accepted by Lino on 12-20):** Each person arranges their overview per newsletter themselves
+  (table `overview_layouts`, endpoint `overview/layout`, MCP `overview_layout`). Until the first change the default
+  applies, which looks as before. Warnings and „Noch offen“ are no tiles and stay on top.
+- **Decision:** Every change is saved at once; „Fertig“ only leaves the arranging. **Reason:** The concept says so
+  („Anordnung nicht gespeichert“, „Erneut versuchen“, the view stays as dragged).
+- **Decision:** The send tiles, „Letzter Versand“ too, exist only with the right to see campaigns. **Reason:** Concept:
+  no send tiles without the right. Before, the card „Letzter Versand“ was there without it.
+- **Decision:** Sizes are limited per tile (figures S/M, charts, last send and log M/L). **Reason:** In the other sizes
+  the content would be unreadable or empty.
+- **Decision:** Phones and touch devices get ↑ ↓; with a mouse from 1024 px there is a grip for dragging, which also
+  takes the arrow keys.
+- **Decision:** `overview_layout` needs the assistant's right to send (it changes something); the tool only acts for the
+  signed-in person, never over stdio.
+- **Decision:** The own arrangement is not written to the audit log. **Reason:** It only changes the own view.
+
+## 2026-12-26 – „Text ändern“ for reader pages too (card 106CCA0B)
+
+- **Decision (Lino 26.12. 10:53: „Ja, Seiten bekommen auch „Text ändern““):** pages under „Mails an Leser“ get the
+  same tab, through the block way of BDCDE5EA (`campaigns/text-edit` with `blocks`). Replaces “Reader pages stay with
+  „Gestalten““ of 25.12. and “not the reader pages” of 22.12. Pages still open in „Gestalten“, like block mails.
+- **The frame shows the blocks as „Gestalten“ does** (the white card), not the page in its reader frame; that stays
+  the preview beside or behind the editor. **Reason:** the reader page runs on a policy and markup of its own, and a
+  second way of marking places would be a second solution.
+- **The title is a field above the content in this tab too.** **Reason:** it is the largest text of the page and is
+  not a block.
+- **Signup form:** its four texts (label, placeholder in the field, consent, button) can be typed; the box to tick and
+  the sentence about unsubscribing are the program's (`data-text-fixed`, never a place). The limits of the block
+  settings apply.
+- A page has no text version: nothing is synced and no note about it appears.
+
+## 2026-12-27 – Emptied places under „Text ändern“ (card 106CCA0B, order f-7e4a3526)
+
+- **Decision:** a place emptied keeps a marked, dashed spot that can be tapped and typed into again. A field the block
+  cannot be without (label, consent and button of the signup form, button label) says so and names no way to
+  „Gestalten“, which refuses it empty as well. **Reason:** acceptance f-c6639e90: the message led into a dead end.
+- **Decision:** a changed page title stands in the list of changes with its own „Zurücknehmen“; it goes back to what
+  the page loaded with.
+
+## 2026-12-26 – Phone: no bar at the bottom (card 6623D0B7)
+
+Changes the “Framework” decision of the lab glass look (card E8A95BD2): the four main areas are no longer at the bottom
+on a phone.
+
+- **Decision (Lino 26.12.):** the phone has „Menü“ in the top bar and nothing at the bottom; the tablet keeps the four
+  buttons in the top bar. Nothing reserves room for a bar any more, the selection bar sticks to the lower edge.
+  **Reason:** Lino: “The tab bar can actually go, it doubles the menu bar” („Die tableiste kann eigentlich weg weil die
+  sich mit der Menüleiste doppelt“).
+- **Cause of the pale list over the bar (1.0.0, iPhone):** page changes then ran as a View Transition. Its picture of the
+  new page is painted above the whole document, so also above the bars, and faded in from transparent. Replaced after
+  1.0.0 by an animation of the live content (card 13A8087A), which stays below the top bar. Reproduced on 26.12. with
+  the 1.0.0 interface in Chromium, page change held half-way: pale list over the bottom bar (headless WebKit does not
+  photograph the new page during a transition; not checked on a real iPhone). The fade-in of loaded content
+  (`inhalt-ein`) only makes a stacking context inside the content and is not the cause; `e2e/phone-menu.mjs` holds both
+  animations half-way and checks that the top bar, the selection bar and a dialog stay on top. No View Transitions again
+  without that check on an iPhone.
+
+## 2026-12-26 – Returned confirmation mails (card 82918C5C)
+
+- **Own table `confirmation_mails`** (migration 0097): one row per confirmation mail with a random mark, address and
+  server. „Unzustellbar“ is derived from it (the latest mail to the stored address failed, no confirmation since),
+  not stored as a status. Reason: sending again, changing the address and confirming lift it by themselves.
+- **Status stays** (`pending`, `unsubscribed`). The „unbestätigt“ filter and tile leave undeliverable ones out, as
+  „angemeldet“ already does.
+- **Subscribers are not marked** by a confirmation mail (new address, another newsletter): their newsletters arrive.
+  The page shows the failure next to the open new address.
+- **Refused at once** only counts when the answer names mailbox or domain (5.1.x, 5.4.4, „user unknown“ …). Reason:
+  any other 5xx of our own mail server (relaying, policy) would mark every address. A returned mail counts for every
+  final reason; delays (4.x) and a full mailbox never.
+- **Mails sent before** this change carry no mark and cannot be matched; sending again is needed.
+
+## 2026-12-27 – Returned confirmation mails: acceptance findings (card 82918C5C, order f-5abe2528)
+
+- **One rule for answer and stored state:** a refusal at once reads „unzustellbar“ only when it names mailbox or
+  domain; any other 5xx is a failed send („ließ sich nicht verschicken“), as before this card. Reason: the answer
+  and the page contradicted each other on „Relay access denied“.
+- **Advice follows the reason:** „check the spelling“ only for a missing mailbox or domain.
+- **Unsubscribed stays visible:** an unsubscribed address with a returned resubscribe mail is „unzustellbar“, the list
+  adds „abgemeldet“, the page offers no send or change step and says nothing is to do.
+- **Migration number 0097**, since 0096 is taken by `overview_layouts`.
 
 ## 2026-12-26 – Recipient status as a coloured symbol (card 30C890BF)
 

@@ -1,11 +1,11 @@
 <script lang="ts">
-  // Page „Medien“: all images of the customer as tiles (concept views M.1 and M.5).
+  // Page „Medien“: all images and PDFs of the customer as tiles (concept views M.1 and M.5).
   import { onMount } from 'svelte';
-  import { Upload } from '@lucide/svelte';
+  import { FileText, Upload } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Skeleton } from '$lib/components/ui/skeleton';
   import { anfrage, app, href, zahl } from '../api.svelte';
-  import { newsletters, size, type ListedMedium } from '../media';
+  import { isPdf, newsletters, size, type ListedMedium } from '../media';
   import Kopf from '../Kopf.svelte';
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -28,7 +28,7 @@
   onMount(load);
 </script>
 
-<Kopf titel="Medien" text="Bilder für Ihre Mails, jedes mit einem festen Link zum Einfügen.">
+<Kopf titel="Medien" text="Bilder und PDFs für Ihre Mails, jedes mit einem festen Link zum Einfügen.">
   {#snippet aktionen()}
     <!-- Without media the button stands below, at the explanation. -->
     {#if list?.can_edit && list.media.length}
@@ -39,7 +39,7 @@
 
 {#if deleted && list}<div class="mb-3"><Meldung art="ok">„{deleted}“ ist gelöscht.</Meldung></div>{/if}
 {#if list && !list.can_edit}
-  <p class="text-sm text-muted-foreground">Sie dürfen Bilder ansehen und ihren Link kopieren, aber nichts hochladen oder ändern.</p>
+  <p class="text-sm text-muted-foreground">Sie dürfen Bilder und PDFs ansehen und ihren Link kopieren, aber nichts hochladen oder ändern.</p>
 {/if}
 {#if list && !list.own_address}
   <div class="mb-3">
@@ -73,25 +73,29 @@
     <div class="inhalt-ein rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Medien.</p>
       {#if list.can_edit}
-        <p class="mt-1 mb-0">Laden Sie ein Bild hoch und fügen Sie seinen Link in eine Mail ein. Fotos, die Sie dem Assistenten im Chat schicken, erscheinen auch hier.</p>
+        <p class="mt-1 mb-0">Laden Sie ein Bild oder PDF hoch und verlinken Sie es in einer Mail. Fotos, die Sie dem Assistenten im Chat schicken, erscheinen auch hier.</p>
         <Button class="mt-3" onclick={() => (uploading = true)}><Upload size={16} aria-hidden="true" />Hochladen</Button>
       {/if}
     </div>
   {:else}
     <div class="inhalt-ein">
-      <p class="mt-0 mb-3 text-sm text-muted-foreground">{zahl(list.media.length)} {list.media.length === 1 ? 'Bild' : 'Bilder'} · {size(list.used_bytes)} belegt</p>
+      <p class="mt-0 mb-3 text-sm text-muted-foreground">{zahl(list.media.length)} {list.media.length === 1 ? 'Datei' : 'Dateien'} · {size(list.used_bytes)} belegt</p>
       <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 xl:grid-cols-4">
         {#each list.media as medium (medium.id)}
           <li class="min-w-0">
             <a href={href(`/media/${medium.id}`)} class="list-row flex h-full flex-col gap-1.5 rounded-xl border p-2 text-foreground no-underline">
               <span class="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-muted">
-                <img src={medium.preview} alt={medium.alt_text} loading="lazy" class="size-full object-contain" />
+                {#if isPdf(medium)}
+                  <FileText size={48} class="text-muted-foreground" aria-hidden="true" />
+                {:else}
+                  <img src={medium.preview} alt={medium.alt_text} loading="lazy" class="size-full object-contain" />
+                {/if}
               </span>
               <span class="truncate text-sm font-medium" title={medium.filename}>{medium.filename}</span>
-              <span class="text-xs text-muted-foreground">{medium.width} × {medium.height} · {size(medium.bytes)}</span>
+              <span class="text-xs text-muted-foreground">{isPdf(medium) ? 'PDF' : `${medium.width} × ${medium.height}`} · {size(medium.bytes)}</span>
               <span class="text-xs text-muted-foreground">{medium.uses ? `In ${newsletters(medium.uses)}` : 'Noch nicht verwendet'}</span>
               <span class="text-xs text-muted-foreground">{medium.fetches_total ? `${medium.fetches_total.toLocaleString('de-DE')} ${medium.fetches_total === 1 ? 'Abruf' : 'Abrufe'}` : 'Keine Abrufe'}</span>
-              {#if !medium.alt_text}<span class="self-start rounded-sm border border-warn/40 bg-warn-soft px-2 py-0.5 text-xs text-warn">Beschreibung fehlt</span>{/if}
+              {#if !medium.alt_text && !isPdf(medium)}<span class="self-start rounded-sm border border-warn/40 bg-warn-soft px-2 py-0.5 text-xs text-warn">Beschreibung fehlt</span>{/if}
             </a>
           </li>
         {/each}

@@ -7,6 +7,7 @@ Why it is like this: `docs/entscheidungen.md`, “Weniger CI-Läufe” (card 597
 | `ci.yml` | pull request, push to `main`, manually (= full) | yes, per PR or branch; on `main` every commit runs |
 | `nightly.yml` | every night, manually | no |
 | `image.yml` (amd64 + arm64) | push to `main`, release tag, manually | yes, except on `main` |
+| `ui-check.yml` (click-through, three browsers) | branches `ui-check/**`, pull requests that change the check, manually | yes |
 | `deploy-branch.yml` | push to `main` with changed operating files; called by `image.yml` for each release | yes |
 
 ## Test levels
@@ -17,12 +18,25 @@ Why it is like this: `docs/entscheidungen.md`, “Weniger CI-Läufe” (card 597
 | Level | Changed files | What runs |
 |---|---|---|
 | docs | only `docs/` and `*.md` outside the code folders | relative links, gitleaks |
-| small | only files listed in `AREAS` (browser suites and display-only components), `README.md`, `docs/BETRIEB.md`, `docs/deploy-anleitung.md`, `CHANGELOG.md`, `site/` | fmt, clippy, the tests of the touched areas; at most 10 minutes |
+| small | only files listed in `AREAS` or `INTERFACE` (browser suites and pages of the interface), `docs/HANDBUCH.md`, `docs/BETRIEB.md`, `docs/deploy-anleitung.md`, `CHANGELOG.md`, `site/` | fmt, clippy, the tests of the touched areas, one job per area; at most 10 minutes |
 | full | everything else, unknown files included | all jobs, four end-to-end parts |
 
 Sign-in, rights, secrets, migrations, deleting, mail sending, `sdk/php`, updates and deploy, CI and test tools,
 dependencies and shared code are always full. The label `full-tests` forces full; there is no way down by hand.
 A new area is added to `AREAS` only if it needs no full run, together with its test in `scripts/test-test-level.py`.
+
+### Pages of the interface
+
+`INTERFACE` in `scripts/test_level.py` names, for each file under `frontend/src/verwaltung`, the browser suites that
+click through it. A change to several pages runs the suites of all of them. Deleting, publishing, restoring and handing
+over on a mapped page must name the suite that clicks it (`CLICKED_BY` in `scripts/test-test-level.py`; the job `level`
+checks this on every run).
+
+- Colours and frame (`tokens.css`, `verwaltung.css`, `src/oauth.css`, the shared button): `layout.mjs` (Chromium) and
+  `ui-fixes.mjs` (Chromium, Firefox, WebKit).
+- Not listed, so always full: sign-in and the own account, rights, the delete dialogs, releasing and scheduling a send,
+  recipients, newsletters, set-up of mail servers and senders, the shared parts (`api.svelte.ts`, `App`, `Shell`,
+  navigation, messages, fields) and every new file.
 
 - Nightly: `nightly.yml` starts a full run if the head of `main` has none yet.
 - `latest` (what servers on the rolling channel pull) moves only to a commit of `main` with a green
@@ -32,7 +46,9 @@ A new area is added to `AREAS` only if it needs no full run, together with its t
 
 ## Release
 
-Merge the version section in `CHANGELOG.md` via PR, then in this order (first the draft, then the tag):
+Merge the version section in `CHANGELOG.md` via PR, then make and commit the click-through report of this state
+(`docs/releases/ui-check/README.md`; without it the tag builds nothing), then in this order (first the draft, then the
+tag):
 
 ```sh
 gh release create vX.Y.Z --draft --target <SHA on main> --title vX.Y.Z --notes-file <notes>

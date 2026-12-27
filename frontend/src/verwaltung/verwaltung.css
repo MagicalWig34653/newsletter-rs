@@ -238,10 +238,9 @@
   }
 }
 
-/* Frame: floating sidebar (laptop), top bar (tablet and phone), bottom bar (phone). */
+/* Frame: floating sidebar (laptop), top bar (tablet and phone). */
 .app-sidebar,
-.topbar-card,
-.bottom-bar {
+.topbar-card {
   background: var(--bar);
   box-shadow:
     inset 0 0 0 1px var(--line),
@@ -300,37 +299,6 @@
 }
 .topbar-card {
   border-radius: 18px;
-}
-.bottom-bar {
-  display: none;
-}
-@media (max-width: 639px) {
-  .bottom-bar {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    position: sticky;
-    bottom: 10px;
-    z-index: 20;
-    height: 64px;
-    margin: 0 10px 10px;
-    padding: 4px;
-    border-radius: 20px;
-  }
-  .bottom-bar .area {
-    border-radius: 16px;
-  }
-  /* The editor keeps its floating save button at the bottom. */
-  body:has(.mail-editor) .bottom-bar {
-    display: none;
-  }
-  /* On the root, not on body: its scroll padding below reads the value. */
-  html:has(.bottom-bar):not(:has(.mail-editor)) {
-    --bottom-space: 84px;
-  }
-  html {
-    scroll-padding-bottom: var(--bottom-space, 0px);
-  }
 }
 @media (max-width: 1023px) {
   .app-sidebar {
@@ -731,6 +699,7 @@
 :root[data-own-color] {
   --action: var(--akzent);
   --action-ink: var(--auf-akzent);
+  --action-hover: var(--akzent-hover);
 }
 
 /* A locked box must not look like a free one, also in the dark view: dashed and filled. */
@@ -781,6 +750,11 @@ html:has(.mail-editor:not(.editor-fullscreen)) {
 @media (min-width: 1024px) and (min-height: 640px) {
   .page-scroll .mail-editor .mail-toolbar {
     top: 0;
+  }
+  /* The column of tools sticks below the toolbar, not underneath it. */
+  .page-scroll .mail-editor .mail-tools {
+    top: var(--mail-bar);
+    max-height: calc(100dvh - 12rem - var(--mail-bar));
   }
   .page-scroll:has(.mail-editor:not(.editor-fullscreen)) {
     scroll-padding-top: 4.5rem;

@@ -178,6 +178,7 @@ function kundeMerken(id: number | null) {
 export function kundeWechseln(id: number): boolean {
   // Ask before the choice is remembered: a person who stays keeps working in this newsletter.
   if (leave.ask && !leave.ask()) return false;
+  leave.agreed = true; // the reload below must not ask a second time
   kundeMerken(id);
   location.assign(BASIS);
   return true;
@@ -237,6 +238,24 @@ async function ask(url: string, init: RequestInit, limit?: number, left?: AbortS
   return status >= 200 && status < 300 ? { status: 0, data: {}, trouble: 'unreadable' } : { status, data: {}, trouble: status >= 500 ? 'unreadable' : null };
 }
 
+/** A save that was still under way when its page was left: what is read next must already see it. */
+let leftSaving: Promise<unknown> | null = null;
+
+/** Waits as long as a read waits for its answer, not longer: a save that hangs must not hold up the pages after it. */
+export function readAfter(save: Promise<unknown>) {
+  const done: Promise<void> = new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, READ_TIMEOUT_MS);
+    const settle = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    save.then(settle, settle);
+  }).then(() => {
+    if (leftSaving === done) leftSaving = null;
+  });
+  leftSaving = done;
+}
+
 /** Requests of the page that is open. Leaving it gives them up: a slow one must not hold up the pages after it. */
 let pageReads = new AbortController();
 
@@ -263,6 +282,7 @@ export async function anfrage<T = Record<string, unknown>>(
   if (methode === 'GET') {
     // The session belongs to every page.
     const left = pfad === 'session' ? undefined : pageReads.signal;
+    if (left) await leftSaving;
     reply = await ask(url, init, READ_TIMEOUT_MS, left);
     // Once more without a word. Only reads: a change could otherwise happen twice.
     if (reply.trouble && !left?.aborted) reply = await ask(url, init, READ_TIMEOUT_MS, left);
@@ -358,7 +378,7 @@ export function href(p: string): string {
 }
 
 /** A page with unsaved content sets `ask`; `false` keeps the person on it. Redirects (`ersetzen`) do not ask. */
-export const leave: { ask: (() => boolean) | null } = { ask: null };
+export const leave: { ask: (() => boolean) | null; agreed: boolean } = { ask: null, agreed: false };
 
 /**
  * Shows the page of the current address. It reads the address only when it runs: with page transitions a change can run

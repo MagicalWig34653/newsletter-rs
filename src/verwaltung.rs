@@ -138,6 +138,14 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/api/overview", get(uebersicht))
         .route("/admin/api/overview/series", get(overview_series))
         .route(
+            "/admin/api/overview/layout",
+            get(overview_layout::read).post(overview_layout::save),
+        )
+        .route(
+            "/admin/api/overview/layout/reset",
+            post(overview_layout::reset),
+        )
+        .route(
             "/admin/api/recipients",
             get(empfaenger_liste).post(empfaenger_anlegen),
         )
@@ -1888,13 +1896,18 @@ async fn bestaetigen(
 
 // ---------------------------------------------------------------- Overview
 
-/// Condition „unzustellbar“: the last completed delivery to the contact failed permanently. Deliveries before the last
-/// confirmation (of the signup or a new address) do not count: the mailbox has been proven since.
+/// Condition „unzustellbar“: for a subscriber, the last completed delivery failed permanently. Deliveries before the
+/// last confirmation (of the signup or a new address) do not count: the mailbox has been proven since. For everyone
+/// else it is the confirmation mail ([`crate::confirmation_mails`]).
 // nl-frei: state of the person itself (address undeliverable); queries using it filter with `Scope::contacts_sql`
-const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM deliveries d WHERE d.contact_id = c.id \
+const UNZUSTELLBAR: &str = concat!(
+    "((c.status = 'subscribed' AND EXISTS (SELECT 1 FROM deliveries d WHERE d.contact_id = c.id \
      AND (d.status = 'failed' OR d.bounced_at IS NOT NULL) AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) \
      AND NOT EXISTS (SELECT 1 FROM email_changes e WHERE e.contact_id = c.id AND e.at > d.next_attempt_at) AND d.id = (SELECT MAX(d2.id) FROM deliveries d2 WHERE d2.contact_id = c.id \
-     AND d2.status IN ('sent', 'failed')))";
+     AND d2.status IN ('sent', 'failed')))) OR ",
+    crate::confirmation_mails::undeliverable_sql!(),
+    ")"
+);
 
 async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
@@ -1906,6 +1919,7 @@ async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
 }
 
 mod overview;
+mod overview_layout;
 pub(crate) use overview::{Range, counts as overview_counts, series as overview_series_data};
 
 #[derive(Deserialize)]
@@ -2050,6 +2064,13 @@ async fn uebersicht_daten(
     .bind(st.mandant())
     .fetch_one(st.pool())
     .await?;
+    let (drafts, drafts_ready): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*), COUNT(k.tested_hash) FROM campaigns k WHERE k.mandant_id = ? AND k.status = 'draft' AND {}",
+        umfang.campaigns_sql("k")
+    )))
+    .bind(st.mandant())
+    .fetch_one(st.pool())
+    .await?;
     let letzter = match letzter {
         Some((id, betreff, status, freigabe, fertig, scheduled_at)) => {
             let planned = versand::Campaign {
@@ -2189,6 +2210,7 @@ async fn uebersicht_daten(
         "letzter_versand": letzter,
         "next_send": next_send,
         "hat_entwurf": hat_entwurf,
+        "drafts": {"total": drafts, "ready": drafts_ready},
         "heute_gesendet": heute,
         "warnungen": warnungen,
         "setup_tasks": setup_tasks,
@@ -2494,6 +2516,24 @@ async fn empfaenger_daten(
     .fetch_one(p)
     .await?;
     let mut verlauf: Vec<(NaiveDateTime, Value)> = vec![];
+    let failure = crate::confirmation_mails::of_person(st, id).await?;
+    let new_address_failure = match r.get::<Option<String>, _>(12) {
+        Some(new) => crate::confirmation_mails::failure(st, id, &new).await?,
+        None => None,
+    };
+    for (address, f) in [
+        (None, &failure),
+        (r.get::<Option<String>, _>(12), &new_address_failure),
+    ] {
+        if let Some(f) = f {
+            let to = address.map(|a| format!(" an {a}")).unwrap_or_default();
+            let text = format!("Bestätigungs-Mail{to} nicht zustellbar: {}", f.reason);
+            verlauf.push((
+                f.at,
+                json!({"art": "sendung", "status": "failed", "text": text}),
+            ));
+        }
+    }
     let t = |i: usize| r.get::<Option<NaiveDateTime>, _>(i);
     let ohne = if r.get::<bool, _>(14) {
         ", ohne Bestätigungs-Mail"
@@ -2521,6 +2561,11 @@ async fn empfaenger_daten(
     // With several newsletters each subscription speaks for itself; the entry only mirrors one of them.
     let several = st.newsletter_liste().await?.len() > 1;
     let records = st.subscription_records(id, umfang).await?;
+    // „Bestätigungs-Mail erneut senden“ takes the way of adding a recipient, which needs the newsletter.
+    let resend_newsletter = records
+        .iter()
+        .find(|x| x.current == 1 && x.status == "pending")
+        .map(|x| x.newsletter_id);
     let per_newsletter = several && records.iter().any(|x| x.current == 1);
     if !per_newsletter && let Some(at) = t(6) {
         verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
@@ -2701,6 +2746,11 @@ async fn empfaenger_daten(
             "note": r.get::<String, _>(15),
             "angelegt": r.get::<NaiveDateTime, _>(11),
             "unzustellbar": unzustellbar > 0,
+            "undeliverable_reason": failure.as_ref().map(|f| f.reason),
+            "undeliverable_since": failure.as_ref().map(|f| f.at),
+            "undeliverable_address_named": failure.as_ref().map(|f| f.address_named),
+            "new_address_failure": new_address_failure,
+            "resend_newsletter": resend_newsletter,
             "neue_adresse_abgelaufen": neue_adresse.is_some()
                 && t(13).is_some_and(|e| e < millis((a.o.clock)())),
             "neue_adresse": neue_adresse,
@@ -2805,7 +2855,7 @@ async fn empfaenger_anlegen(
         Err(e) => return failure("Create recipient", e),
     };
     let mut gesendet = false;
-    let mut failed = false;
+    let mut failed = None;
     if let Some(tok) = added.token {
         let mail = crate::signup_mails::newsletter_confirm(
             &st,
@@ -2825,8 +2875,8 @@ async fn empfaenger_anlegen(
             failed: ADD_MAIL_FAILED,
             now: (a.o.clock)(),
         };
-        gesendet = record.send(a.o.mailer.clone(), ms, mail).await;
-        failed = !gesendet;
+        failed = record.send(a.o.mailer.clone(), ms, mail).await.err();
+        gesendet = failed.is_none();
         if gesendet && let Some(k) = klick {
             k.done();
         }
@@ -2844,8 +2894,13 @@ async fn empfaenger_anlegen(
         )
         .await;
     }
-    let grund = if failed {
-        Some("versand_fehlgeschlagen")
+    let reason = failed.as_ref().and_then(|f| f.reason);
+    let grund = if failed.is_some() {
+        Some(if reason.is_some() {
+            "unzustellbar"
+        } else {
+            "versand_fehlgeschlagen"
+        })
     } else if gesendet {
         None
     } else {
@@ -2855,6 +2910,7 @@ async fn empfaenger_anlegen(
         "id": added.id,
         "bestaetigung_gesendet": gesendet,
         "grund": grund,
+        "reason": reason,
     }))
 }
 
@@ -3105,8 +3161,12 @@ async fn empfaenger_adresse(
         failed: CHANGE_MAIL_FAILED,
         now: (a.o.clock)(),
     };
-    if !record.send(a.o.mailer.clone(), ms, mail).await {
-        return ok(json!({"ergebnis": "versand_fehlgeschlagen", "email": email}));
+    if let Err(not_sent) = record.send(a.o.mailer.clone(), ms, mail).await {
+        let ergebnis = match not_sent.reason {
+            Some(_) => "unzustellbar",
+            None => "versand_fehlgeschlagen",
+        };
+        return ok(json!({"ergebnis": ergebnis, "reason": not_sent.reason, "email": email}));
     }
     if let Some(k) = klick {
         k.done();
