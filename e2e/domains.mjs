@@ -1,0 +1,166 @@
+// Browser E2E: domain cards on „Domains & Website“ (card 3E4351D2): add a domain, copy its DNS entries, check now,
+// see the state per entry; a name service that does not answer; a used domain cannot be removed. The program asks
+// the name service of this script. Started by scripts/e2e.sh (own instance with NEWSLETTER_DNS_SERVER and
+// NEWSLETTER_LINK_CHECK_LOCAL; sets BASE, ADMIN_LINK, DNS_PORT). With DOMAIN_IMAGES=<dir> it also writes the images
+// (390 px and desktop, light and dark). Only example.test and documentation addresses.
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { fakeDns, foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, ADMIN_LINK, DNS_PORT, DOMAIN_IMAGES: IMAGES } = process.env;
+assert.ok(BASE && ADMIN_LINK && DNS_PORT, 'environment incomplete');
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+const DESKTOP = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+
+const records = {};
+const dns = await fakeDns(DNS_PORT, records);
+
+const browser = await chromium.launch();
+mailJa(browser);
+const errors = [];
+const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
+await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+const p = await ctx.newPage();
+p.on('console', (m) => m.type() === 'error' && !/status of 4\d\d/.test(m.text()) && errors.push(m.text()));
+p.on('pageerror', (e) => errors.push(String(e)));
+
+const dialog = p.getByRole('dialog');
+const card = (domain) => p.locator(`[data-testid="domain-card"][data-domain="${domain}"]`);
+const entry = (domain, id) => card(domain).getByTestId(`domain-entry-${id}`);
+const is = (locator, value) => locator.and(p.locator(`[data-state="${value}"]`)).waitFor({ timeout: 20000 });
+const checkNow = (domain) => card(domain).getByRole('button', { name: 'Jetzt prüfen' }).click();
+
+// The repository takes no pictures above 200 KB: every screenshot is stored as WebP.
+const converter = await (await browser.newContext()).newPage();
+async function webp(png) {
+  const data = await converter.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    c.getContext('2d').drawImage(img, 0, 0);
+    return c.toDataURL('image/webp', 0.8);
+  }, `data:image/png;base64,${readFileSync(png).toString('base64')}`);
+  writeFileSync(png.replace(/png$/, 'webp'), Buffer.from(data.split(',')[1], 'base64'));
+  unlinkSync(png);
+}
+
+/** Picture in four versions; nothing may scroll sideways. */
+async function images(name, what, { whole = true } = {}) {
+  for (const [device, viewport, label] of [['desktop', DESKTOP, 'Rechner'], ['phone', PHONE, 'Handy']]) {
+    await p.setViewportSize(viewport);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (!IMAGES) continue;
+    for (const [mode, scheme] of [['light', 'hell'], ['dark', 'dunkel']]) {
+      await setScreenshotColorScheme(p, mode);
+      // The page scrolls inside itself on a laptop: a window as tall as the content shows all of it.
+      const height = whole ? await p.evaluate(() => Math.max(...[...document.querySelectorAll('.app-main, .app-main *')].map((e) => e.scrollHeight), document.documentElement.scrollHeight) + 220) : viewport.height;
+      await p.setViewportSize({ width: viewport.width, height: Math.max(viewport.height, height) });
+      await p.evaluate(() => window.scrollTo(0, 0));
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, {
+        voll: false, handy: device === 'phone', caption: `„Domains & Website“ (${label}, ${scheme}). Hier prüfen: ${what}`,
+      });
+      await webp(`${IMAGES}/${name}-${device}-${mode}.png`);
+      await p.setViewportSize(viewport);
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+}
+
+await passkeyEinrichten(p, ADMIN_LINK);
+await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+
+// ---------------------------------------------------------------- No domain yet
+await p.goto(`${BASE}/admin/domains-and-website`);
+await p.getByTestId('domains-empty').waitFor();
+await images('00-empty', 'Ohne Domain steht da, was das bedeutet und was man tun kann.');
+
+// The outgoing server and the sender of the installation, as the administration stores them.
+const { post } = await verwaltungsApi(ctx, BASE);
+const server = await post('mail-servers', { bezeichnung: 'Postausgang', host: '203.0.113.7', port: 587, tls: 'required' });
+assert.ok(server.id, JSON.stringify(server));
+const sender = await post('senders', { name: 'Beispielpraxis', address: 'news@beispielpraxis.example.test', mail_server: server.id, dkim_mode: 'own' });
+assert.ok(sender.id, JSON.stringify(sender));
+await post('senders/assignment', { sender: sender.id });
+
+// ---------------------------------------------------------------- Add a domain
+await p.goto(`${BASE}/admin/domains-and-website`);
+await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
+await p.getByRole('button', { name: 'Domain hinzufügen' }).first().click();
+await dialog.getByRole('textbox', { name: 'Domain' }).fill('ohne-punkt');
+await dialog.getByRole('button', { name: 'DNS-Einträge zeigen' }).click();
+await dialog.getByText('Bitte wählen, wofür', { exact: false }).or(dialog.getByText('keine gültige Domain', { exact: false })).first().waitFor();
+await dialog.getByRole('checkbox', { name: /Absender/ }).click();
+await dialog.getByRole('button', { name: 'DNS-Einträge zeigen' }).click();
+await dialog.getByText('keine gültige Domain', { exact: false }).waitFor();
+const DOMAIN = 'praxis-news.example.test';
+await dialog.getByRole('textbox', { name: 'Domain' }).fill(DOMAIN);
+assert.equal(await dialog.getByText('keine gültige Domain', { exact: false }).count(), 0, 'the old message goes with the new input');
+await images('12-3-add', 'Reichen die drei Zwecke, und ist klar, dass erst danach die DNS-Einträge kommen?', { whole: false });
+await dialog.getByRole('button', { name: 'DNS-Einträge zeigen' }).click();
+await dialog.waitFor({ state: 'detached' });
+for (const id of ['spf', 'dmarc', 'mx']) await is(entry(DOMAIN, id), 'missing');
+await is(entry(DOMAIN, 'dkim'), 'open');
+assert.equal(await entry(DOMAIN, 'dkim').getByRole('button').count(), 0, 'nothing to copy without the selector');
+await entry(DOMAIN, 'spf').getByRole('button', { name: /^Wert .*kopieren$/ }).click();
+assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'v=spf1 ip4:203.0.113.7 ~all');
+
+// ---------------------------------------------------------------- Copy, enter at the provider, check now
+const dmarc = entry(DOMAIN, 'dmarc');
+await dmarc.getByRole('button', { name: /^Name .*kopieren$/ }).click();
+const name = await p.evaluate(() => navigator.clipboard.readText());
+assert.equal(name, `_dmarc.${DOMAIN}`);
+await dmarc.getByRole('button', { name: /^Wert .*kopieren$/ }).click();
+const value = await p.evaluate(() => navigator.clipboard.readText());
+assert.ok(value.startsWith('v=DMARC1'), value);
+records[`TXT ${name}`] = [value];
+await checkNow(DOMAIN);
+await is(dmarc, 'found');
+await is(entry(DOMAIN, 'spf'), 'missing');
+
+// ---------------------------------------------------------------- The sender and the address in e-mails use domains
+const LINKS = 'news.beispielpraxis.example.test';
+const saved = await post('link-address', { mode: 'subdomain', host: LINKS });
+assert.equal(saved.link_address.mode, 'subdomain', JSON.stringify(saved));
+records['TXT beispielpraxis.example.test'] = ['v=spf1 ip4:203.0.113.7 ~all'];
+records['TXT _dmarc.beispielpraxis.example.test'] = ['v=DMARC1; p=none'];
+records['MX beispielpraxis.example.test'] = ['10 mail.example.test'];
+records[`CNAME ${LINKS}`] = ['localhost'];
+await p.goto(`${BASE}/admin/domains-and-website`);
+await is(card(LINKS), 'ok');
+const USED = 'beispielpraxis.example.test';
+await checkNow(USED);
+await is(entry(USED, 'spf'), 'found');
+await is(entry(USED, 'dkim'), 'missing');
+await card(USED).getByText('1 Eintrag fehlt oder ist falsch').waitFor();
+assert.equal(await card(USED).getByRole('button', { name: 'Entfernen' }).count(), 0, 'a used domain offers no removal');
+await card(USED).getByText('Entfernen geht erst', { exact: false }).waitFor();
+assert.equal(await card(DOMAIN).getByRole('button', { name: 'Entfernen' }).count(), 1);
+await p.getByRole('heading', { name: 'Adresse in E-Mails' }).waitFor();
+await images('12-1-domains', 'Ist sofort klar, welcher Eintrag fehlt und wo man ihn kopiert?');
+
+// ---------------------------------------------------------------- The name service does not answer
+records.DOWN = [''];
+await checkNow(USED);
+await is(card(USED), 'unchecked');
+for (const id of ['spf', 'dkim', 'dmarc']) await is(entry(USED, id), 'unchecked');
+await card(USED).getByText('Das heißt nicht, dass Einträge fehlen', { exact: false }).waitFor();
+assert.equal(await card(USED).getByText('eingerichtet', { exact: true }).count(), 0, 'never in order after a failure');
+await images('12-2-not-checked', 'Ist klar, dass „nicht geprüft“ nicht „fehlt“ heißt?');
+delete records.DOWN;
+
+// ---------------------------------------------------------------- Remove an unused one
+await card(DOMAIN).getByRole('button', { name: 'Entfernen' }).click();
+await p.getByTestId('confirm').getByRole('button', { name: 'Entfernen' }).click();
+await card(DOMAIN).waitFor({ state: 'detached' });
+
+assert.deepEqual(errors, [], errors.join('\n'));
+await browser.close();
+dns.close();
+console.log('  Domain cards: add, copy, check, not checked, remove: ok');

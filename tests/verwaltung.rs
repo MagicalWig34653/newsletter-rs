@@ -730,6 +730,10 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/senders/{id}/test", sender2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/senders/{id}/signature", sender2, "mailserver.verwalten", json!({"mail": ""}), OK),
         ("POST", "/admin/api/senders/assignment", 0, "mailserver.verwalten", json!({"sender": sender2}), OK),
+        ("GET", "/admin/api/domains", 0, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/domains", 0, "mailserver.verwalten", json!({"domain": "matrix.example.test", "purposes": ["website"]}), OK),
+        ("POST", "/admin/api/domains/check", 0, "mailserver.verwalten", json!({"domain": "matrix.example.test"}), OK),
+        ("POST", "/admin/api/domains/remove", 0, "mailserver.verwalten", json!({"domain": "matrix.example.test"}), OK),
     ];
 
     // Completeness: every route of the program classified exactly once, no invented one among them.

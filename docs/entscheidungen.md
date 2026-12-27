@@ -4273,3 +4273,21 @@ visible scrollbar.
 - **The shared button and `src/oauth.css` count as colour files** (PR 407 changed only colours there): layout and
   `ui-fixes`. The layout check runs in Chromium only, `ui-fixes` in all three engines.
 - **`ai-assist.mjs` joins the full run:** it was in none of the four parts, so not even the nightly run started it.
+
+## 2026-12-27 – Domain cards with their DNS entries (card 3E4351D2)
+
+- **Where uses come from:** the table `domains` holds only what was added by hand (the three purposes) and the last
+  result. Uses follow from the newsletter's sender, the address in mails, forms and earlier addresses in mails, so a
+  used domain appears by itself and disappears again with its use. **Reason:** nothing can drift apart (concept 12).
+- **One check:** the cards call the same DNS check as „Absender“ (`mail_check`, for a sender's domain
+  `senders::check_dns`, which also stores the sender's state). New there: the CNAME for the address in mails, a look
+  whether a website's name exists, and the **counter-check**: a random name under `.test` must come back empty,
+  otherwise every entry counts as „nicht geprüft“. Not `.invalid`: the resolver library answers that without asking.
+- **Right:** the domain cards need `mailserver.verwalten`, address and website connection keep `kunde.verwalten`; the
+  menu item appears with either (concept question 3: each card only with its right).
+- **Daily check in its own task** (every 10 minutes it takes the domains not checked for 24 hours), not inside the send
+  run as the concept says. **Reason:** a silent name server must never hold up sending; same pattern as the bounces.
+- **The page „Absender“ keeps its DNS list** (decision of 21.12.). Both show the same result of the same check.
+  Whether the list there should give way to a link to the domain card is open for Lino.
+- **The cards scroll inside the page** (`.page-scroll`, rule of card CF59EC27): with domain cards the page is longer
+  than a laptop screen; title and „Domain hinzufügen“ stay in place. The layout test caught it.
