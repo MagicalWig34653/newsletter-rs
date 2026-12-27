@@ -8,6 +8,7 @@
   import { abmelden, app, href, kundeWechseln, teilpfad, type NewsletterShort } from './api.svelte';
   import { BEREICHE, MENU_GROUPS, bereichZu, sichtbar } from './navigation';
   import Darstellung from './Darstellung.svelte';
+  import LeftDraftNotes from './LeftDraftNotes.svelte';
 
   let { titel, children }: { titel: string; children: Snippet } = $props();
 
@@ -367,6 +368,7 @@
   </header>
 
   <main id="inhalt" bind:this={inhalt} tabindex="-1" class="app-main mx-auto w-full max-w-6xl flex-1 px-4 pt-3 pb-6 outline-none sm:px-[22px] lg:px-8 lg:pt-[26px] lg:pb-10">
+    <LeftDraftNotes />
     {@render children()}
   </main>
 

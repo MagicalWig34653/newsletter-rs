@@ -1,6 +1,7 @@
 // Interface to the administration API: session, CSRF token, simple navigation.
 import { tick } from 'svelte';
 import { withSlide } from './navigation-transition';
+import { leftDrafts, mayDropLeftDrafts } from './left-drafts.svelte';
 
 export type Benutzer = {
   id: number;
@@ -177,7 +178,7 @@ function kundeMerken(id: number | null) {
 /** Choose another customer: reload the page, so nothing of the previous one stays. */
 export function kundeWechseln(id: number): boolean {
   // Ask before the choice is remembered: a person who stays keeps working in this newsletter.
-  if (leave.ask && !leave.ask()) return false;
+  if (leave.ask ? !leave.ask() : !mayDropLeftDrafts()) return false;
   leave.agreed = true; // the reload below must not ask a second time
   kundeMerken(id);
   location.assign(BASIS);
@@ -341,6 +342,7 @@ export async function sitzungLaden() {
  */
 export async function angemeldet(s: Sitzung) {
   app.hinweis = null;
+  leftDrafts.keepOnly(s.benutzer.id);
   const gemerkt = chosenNewsletter();
   if (gemerkt !== String(s.mandant?.id) && s.mandanten.some((m) => String(m.id) === gemerkt)) return sitzungLaden();
   kundeMerken(s.mandant?.id ?? null);
@@ -358,13 +360,16 @@ export async function adminRequest<T>(method: 'GET' | 'POST', path: string, payl
 
 export async function abmelden() {
   // Ask while still signed in; afterwards the page is gone anyway.
-  if (leave.ask && !leave.ask()) return;
+  if (leave.ask ? !leave.ask() : !mayDropLeftDrafts()) return;
   leave.ask = null;
   await anfrage('POST', 'sign-out');
   kundeMerken(null);
   app.sitzung = null;
   app.hinweis = 'Sie sind abgemeldet.';
   geheZu('/');
+  // The editor, if it was open, hands over while it goes; after that nothing is kept.
+  await tick();
+  leftDrafts.keepOnly(null);
 }
 
 /** Path inside the administration, without `/admin` and without a trailing slash. */

@@ -10,6 +10,7 @@ export class Autosave {
   state = $state<SaveState>('saved');
   #timer: ReturnType<typeof setTimeout> | undefined;
   #running: Promise<unknown> | null = null;
+  #stopped = false;
   #dirty: () => boolean;
   #save: () => Promise<SaveResult>;
 
@@ -20,6 +21,7 @@ export class Autosave {
 
   /** Call after every change of the content. */
   changed() {
+    if (this.#stopped) return;
     // A conflict waits for the person; a failed save keeps its message and its own retry.
     if (this.state === 'conflict' || (this.state === 'failed' && this.#dirty())) return;
     clearTimeout(this.#timer);
@@ -35,7 +37,7 @@ export class Autosave {
   async run(force = false): Promise<boolean> {
     clearTimeout(this.#timer);
     while (this.#running) await this.#running;
-    if (this.state === 'conflict') return false;
+    if (this.#stopped || this.state === 'conflict') return false;
     if (!force && !this.#dirty()) {
       this.state = 'saved';
       return true;
@@ -45,6 +47,7 @@ export class Autosave {
     this.#running = request;
     const result = await request;
     this.#running = null;
+    if (this.#stopped) return false;
     if (result === 'saved') {
       this.state = 'saved';
       // Typed on while the request was under way.
@@ -61,6 +64,12 @@ export class Autosave {
   async flush(): Promise<boolean> {
     while (this.#dirty()) if (!(await this.run())) return false;
     return true;
+  }
+
+  /** Another instance has taken over: no further attempts. */
+  stop() {
+    clearTimeout(this.#timer);
+    this.#stopped = true;
   }
 
   /** The content on screen is the stored one again (loaded anew). */

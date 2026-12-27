@@ -9,6 +9,7 @@
   import { anfrage, app, geheZu, href, leave, zahl, zeit, germanMoment, readAfter } from '../api.svelte';
   import { allIds, fromServer, noTags, pickedKey, type AudienceTag, type Bucket, type Excluded, type Picked, type TagChoice } from '../audience';
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
+  import { LeftDraft, leftDrafts } from '../left-drafts.svelte';
   import Assign from '../Assign.svelte';
   import ObjectHistory from '../ObjectHistory.svelte';
   import ColumnCue from '../ColumnCue.svelte';
@@ -100,12 +101,14 @@
   function templateSaved(name: string) {
     note = `Als Vorlage „${name}“ gespeichert. Unter „Entwürfe“ legt „Aus Vorlage“ daraus neue Entwürfe an.`;
   }
-  const audienceChanged = $derived(!resume && !!mayChoose && pickedKey(picked) !== pickedKey(base.tags));
+  // A function too: a page that was left still saves, and a derived value of it would no longer follow.
+  const audienceDiffers = () => !resume && !!mayChoose && pickedKey(picked) !== pickedKey(base.tags);
+  const audienceChanged = $derived(audienceDiffers());
   const nobody = $derived(savedTags.length > 0 && d?.empfaenger_bei_freigabe === 0);
   const htmlContent = () => (html.trim() ? html : null);
   const blocksJson = () => (blocks ? JSON.stringify(blocks) : null);
   const dirty = () =>
-    betreff !== base.betreff || text !== base.text || blocksJson() !== base.blocks || textManual !== base.textManual || (!blocks && htmlContent() !== base.html) || audienceChanged;
+    betreff !== base.betreff || text !== base.text || blocksJson() !== base.blocks || textManual !== base.textManual || (!blocks && htmlContent() !== base.html) || audienceDiffers();
 
   const autosave = new Autosave(dirty, save);
   // A draft saves by itself; a paused send only on the button, each of its versions stops it until a new test mail.
@@ -174,6 +177,8 @@
     const r = await anfrage<Daten>('GET', `campaigns/${encodeURIComponent(id)}`);
     if (destroyed) return;
     if (r.status !== 200) {
+      // Only the surroundings were to be refreshed: what is in the editor stays on the screen.
+      if (d && !fresh && (r.status === 0 || r.status >= 500)) return;
       nichtDa = r.status === 404;
       fehler = nichtDa ? 'Diesen Entwurf gibt es nicht.' : r.fehler;
       return;
@@ -222,6 +227,10 @@
   const payload = () => ({ betreff, text, html: blocks ? null : htmlContent(), blocks, text_manual: textManual });
   const audience = () => ({ tags_all: picked.all, tags_any: picked.any, tags_none: picked.none });
 
+  // Sent and not answered with success: under way now, and earlier ones without a usable answer.
+  let sending: Content | null = null;
+  let unanswered: Content[] = [];
+
   // Set by the save button and Ctrl/Cmd+S: that save keeps the earlier state as a version (`draft_versions`).
   let pressed = false;
   // Said on the button for a moment after it kept this state, until the content changes.
@@ -237,10 +246,16 @@
     pressed = false;
     const sent: Content = { betreff, text, html: blocks ? base.html : htmlContent(), blocks: blocksJson(), textManual, tags: structuredClone($state.snapshot(picked)) };
     // The audience goes along only when it was changed: a deleted tag in it must not block saving the text.
-    const tags = audienceChanged ? audience() : {};
+    const audienceSent = audienceDiffers();
+    const tags = audienceSent ? audience() : {};
+    sending = sent;
     const r = await anfrage<State & { conflict?: Saved; feld?: string }>('POST', `campaigns/${id}`, { ...payload(), ...tags, base: resume ? undefined : revision, pressed: wasPressed });
+    sending = null;
+    // No usable answer: the server may have stored it all the same.
+    if (r.status === 0 || r.status >= 500) unanswered = [...unanswered, sent];
     if (r.status === 200) {
-      base = audienceChanged ? sent : { ...sent, tags: base.tags };
+      unanswered = [];
+      base = audienceSent ? sent : { ...sent, tags: base.tags };
       revision = r.daten.revision;
       saved = r.daten.saved;
       now = Date.now();
@@ -257,6 +272,11 @@
       return 'saved';
     }
     if (r.status === 409 && r.daten.conflict !== undefined) {
+      // Somebody else, or an own request whose answer never came.
+      if (await ownVersionStored()) {
+        pressed = byButton;
+        return save();
+      }
       conflict = r.daten.conflict;
       return 'conflict';
     }
@@ -268,6 +288,21 @@
     // Released or removed in the meantime: show where it went.
     if (!destroyed && (r.status === 409 || r.status === 404)) void laden();
     return 'failed';
+  }
+
+  /** The server holds what this page sent before: from then on that version is the one to save onto. */
+  async function ownVersionStored(): Promise<boolean> {
+    if (!unanswered.length) return false;
+    const r = await anfrage<Daten>('GET', `campaigns/${encodeURIComponent(id)}`);
+    if (r.status !== 200) return false;
+    const now = content(r.daten.versand);
+    const key = (c: Content) => JSON.stringify([c.betreff, c.textManual, c.blocks, !c.blocks || c.textManual ? c.text : null, c.blocks ? null : c.html]);
+    const own = unanswered.find((c) => key(c) === key(now) && pickedKey(c.tags) === pickedKey(now.tags));
+    if (!own) return false;
+    unanswered = [];
+    base = now;
+    revision = r.daten.versand.revision;
+    return true;
   }
 
   /** Writes this page's content over the newer version, after the person chose to. */
@@ -348,6 +383,28 @@
     } else message = { art: 'fehler', text: r.fehler ?? '' };
   }
 
+  /** What a page left with unstored changes holds, so the next editor of this draft carries on from it. */
+  function held() {
+    return $state.snapshot({ d, base, betreff, text, html, blocks, textManual, picked, mayChoose, choices, saved, revision, unanswered: sending ? [...unanswered, sending] : unanswered });
+  }
+  // The draft was left while saving failed or hung: it comes back as it was, saved or not.
+  const left = untrack(() => (routeId !== 'new' && !resume ? leftDrafts.take<ReturnType<typeof held>>(routeId) : null));
+  if (left) {
+    d = left.d;
+    base = left.base;
+    betreff = left.betreff;
+    text = left.text;
+    html = left.html;
+    blocks = left.blocks;
+    textManual = left.textManual;
+    picked = left.picked;
+    mayChoose = left.mayChoose;
+    choices = left.choices;
+    saved = left.saved;
+    revision = left.revision;
+    unanswered = left.unanswered;
+  }
+
   onMount(() => {
     if (app.meldung) {
       note = app.meldung.text;
@@ -355,8 +412,10 @@
     }
     if (app.darf('versand.bearbeiten')) void loadTags();
     if (!neu) {
-      void laden(true);
+      void laden(!left);
     }
+    // Kept for the hand-over: at that point the session may be gone already.
+    const owner = app.sitzung?.mandant ? { user: app.sitzung.benutzer.id, newsletter: app.sitzung.mandant.id } : null;
     const clock = setInterval(() => (now = Date.now()), 30000);
     // Set once the person agreed to leave: the reload of the newsletter switcher must not ask a second time.
     let leaving = false;
@@ -371,7 +430,11 @@
     };
     return () => {
       // Leaving within the pause after typing still saves, and the next page reads what was saved.
-      if (automatic && d && (autosave.state === 'pending' || autosave.state === 'saving')) readAfter(autosave.flush());
+      if (automatic && d) {
+        if (autosave.state === 'pending' || autosave.state === 'saving') readAfter(autosave.flush());
+        // Not stored yet: the next page says so if it stays that way, and leads back here.
+        if (autosave.state !== 'saved' && owner) leftDrafts.hold(new LeftDraft(id, owner, autosave, held, () => betreff.trim() || 'ohne Betreff', () => failure));
+      }
       destroyed = true;
       leave.ask = null;
       clearInterval(clock);
