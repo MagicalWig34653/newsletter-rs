@@ -72,7 +72,7 @@
 
 <Kopf titel="Domains & Website">
   {#snippet details()}
-    <span class="block [overflow-wrap:anywhere]">Für den Newsletter „{app.sitzung?.mandant.name}“</span>
+    <span class="block truncate" title={app.sitzung?.mandant.name}>Für den Newsletter „{app.sitzung?.mandant.name}“</span>
   {/snippet}
 </Kopf>
 

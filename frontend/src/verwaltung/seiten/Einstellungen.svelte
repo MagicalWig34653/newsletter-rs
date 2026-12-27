@@ -82,9 +82,9 @@
 <Kopf titel={subpage ? current.title : 'Einstellungen'}>
   {#snippet details()}
     {#if current.id === 'admin-appearance' && !(overview && !wide.current)}
-      <span class="block">Gilt für alle Newsletter dieser Installation</span>
+      <span class="block truncate">Gilt für alle Newsletter dieser Installation</span>
     {:else}
-      <span class="block [overflow-wrap:anywhere]">Für den Newsletter „{d?.kunde.name ?? '…'}“</span>
+      <span class="block truncate" title={d?.kunde.name}>Für den Newsletter „{d?.kunde.name ?? '…'}“</span>
     {/if}
   {/snippet}
 </Kopf>

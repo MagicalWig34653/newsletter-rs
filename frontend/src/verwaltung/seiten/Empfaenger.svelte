@@ -372,8 +372,8 @@
   {:else}
     <!-- Wide: table -->
     <div class="page-scroll hidden overflow-hidden rounded-xl border md:block">
-      <!-- Tighter padding below 1280 px: „Eingetragen am“ is wider than the date, the other columns must not lack that
-           space (else the line wraps). -->
+      <!-- Below 1280 px tighter padding and a shorter date heading: the other columns must not lack that space (else the
+           line wraps or the table is cut off). -->
       <table class="w-full text-sm">
         <thead class="bg-muted/50 text-left text-muted-foreground">
           <tr>
@@ -386,7 +386,7 @@
             <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Status</th>
             <th scope="col" class="hidden px-2 py-2.5 xl:table-cell xl:px-4 font-medium">Herkunft</th>
             {#if mitTags}<th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
-            <th scope="col" class="hidden px-2 py-2.5 font-medium lg:table-cell xl:px-4">Eingetragen am</th>
+            <th scope="col" class="hidden px-2 py-2.5 font-medium whitespace-nowrap lg:table-cell xl:px-4">Eingetragen<span class="hidden xl:inline">{' am'}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -395,9 +395,9 @@
               {#if mayAssign}
                 <td class="w-8 py-2.5 pl-3 xl:pl-4"><Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} /></td>
               {/if}
-              <td class="px-2 py-2.5 xl:px-4"><a class="font-semibold hover:underline xl:whitespace-nowrap" href={href(`/recipients/${e.id}`)}>{e.email}</a></td>
+              <td class="px-2 py-2.5 xl:px-4"><a class="font-semibold hover:underline" href={href(`/recipients/${e.id}`)}>{e.email}</a></td>
               <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig /></td>
-              <td class="hidden px-2 py-2.5 text-muted-foreground xl:table-cell xl:px-4">{e.herkunft_text}</td>
+              <td class="hidden px-2 py-2.5 whitespace-nowrap text-muted-foreground xl:table-cell xl:px-4">{e.herkunft_text}</td>
               {#if mitTags}
                 <td class="px-2 py-2.5 xl:px-4">
                   <span class="flex flex-wrap gap-1">{#each e.tags ?? [] as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
