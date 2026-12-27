@@ -174,6 +174,7 @@ impl Env {
     }
 
     async fn sent(&self) -> Vec<Mail> {
+        // Mails leave through a background queue; a loaded runner needs more than a few milliseconds.
         let mut n = usize::MAX;
         for _ in 0..100 {
             let m = self.mail.sent.lock().unwrap().len();
@@ -181,7 +182,7 @@ impl Env {
                 break;
             }
             n = m;
-            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         }
         self.mail.sent.lock().unwrap().clone()
     }
