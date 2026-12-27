@@ -28,7 +28,9 @@ A new area is added to `AREAS` only if it needs no full run, together with its t
 ### Pages of the interface
 
 `INTERFACE` in `scripts/test_level.py` names, for each file under `frontend/src/verwaltung`, the browser suites that
-click through it. A change to several pages runs the suites of all of them.
+click through it. A change to several pages runs the suites of all of them. Deleting, publishing, restoring and handing
+over on a mapped page must name the suite that clicks it (`CLICKED_BY` in `scripts/test-test-level.py`; the job `level`
+checks this on every run).
 
 - Colours and frame (`tokens.css`, `verwaltung.css`, `src/oauth.css`, the shared button): `layout.mjs` (Chromium) and
   `ui-fixes.mjs` (Chromium, Firefox, WebKit).
