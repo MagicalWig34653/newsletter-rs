@@ -157,7 +157,8 @@ async fn administration_refuses_adding_and_changing_to_such_a_domain() {
     assert!(!stored(&app, TYPO).await);
 }
 
-#[tokio::test]
+// The assistant answers on this thread while the fake DNS has to keep running.
+#[tokio::test(flavor = "multi_thread")]
 async fn assistant_refuses_adding_and_changing_to_such_a_domain() {
     let dns = dns().await;
     let app = start().await;
