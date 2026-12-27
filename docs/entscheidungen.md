@@ -4408,3 +4408,13 @@ on a phone.
 - **Target 44×36 px**, also on touch screens (`.status-mark` is exempt from the 44 px minimum height): the row keeps
   its height. Colours only as `--status-*` in `tokens.css`.
 - **Phone card:** the link lies over the whole card instead of wrapping it, so the symbol is its own button.
+
+## 2026-12-27 – Status symbols: merge with main and card AFC6A363 (card 30C890BF, order f-b2a37cec)
+
+- **Decision:** an undeliverable address that also unsubscribed shows both symbols (`mail-x`, `circle-minus`) in the
+  list; the word reads „unzustellbar · abgemeldet“. **Reason:** keeps “Unsubscribed stays visible” (card 82918C5C)
+  without writing a word into the narrow column.
+- **Decision:** `status-marks.ts`, `StatusIcon.svelte` and the tokens `--status-*` are the shared building block card
+  AFC6A363 (status colours on the other pages) builds on; it extends them, it does not add a second set. The rule
+  there fits already: green = fine, yellow = waits, red = failed, grey = ended or not needed; the colour sits on the
+  symbol, the word stays in text colour.
