@@ -63,7 +63,7 @@ AREAS = dict([
     _suite('mail-servers', 'E2E_NUR_MAILSERVERS', 'mailservers'),
     _suite('mail-check', 'E2E_NUR_MAILCHECK', 'mail-check'),
     # Texts that Rust tests and the script tests compare with the code.
-    ('operator-docs', {'paths': ['README.md', 'docs/BETRIEB.md', 'docs/deploy-anleitung.md'],
+    ('operator-docs', {'paths': ['docs/HANDBUCH.md', 'docs/BETRIEB.md', 'docs/deploy-anleitung.md'],
                        'rust': [['--test', 'deploy_abgleich']], 'scripts': True}),
     # Shipped in the image and shown after an update.
     ('changelog', {'paths': ['CHANGELOG.md'], 'rust': [['--test', 'version']]}),

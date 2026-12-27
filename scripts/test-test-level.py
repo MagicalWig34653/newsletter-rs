@@ -37,7 +37,7 @@ class Selection(unittest.TestCase):
     def test_small_changes_without_browser_suite(self):
         self.assertEqual(tl.select(['CHANGELOG.md'])['jobs'], ['docs', 'gitleaks', 'test'])
         # Operator texts are compared with the code and checked by the script tests.
-        for path in ('README.md', 'docs/BETRIEB.md', 'docs/deploy-anleitung.md'):
+        for path in ('docs/HANDBUCH.md', 'docs/BETRIEB.md', 'docs/deploy-anleitung.md'):
             got = tl.select([path])
             self.assertEqual((got['level'], got['jobs']), ('small', ['docs', 'gitleaks', 'test', 'scripts']), path)
         got = tl.select(['site/index.html'])

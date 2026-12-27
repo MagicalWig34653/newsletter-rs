@@ -18,7 +18,7 @@ Why it is like this: `docs/entscheidungen.md`, “Weniger CI-Läufe” (card 597
 | Level | Changed files | What runs |
 |---|---|---|
 | docs | only `docs/` and `*.md` outside the code folders | relative links, gitleaks |
-| small | only files listed in `AREAS` or `INTERFACE` (browser suites and pages of the interface), `README.md`, `docs/BETRIEB.md`, `docs/deploy-anleitung.md`, `CHANGELOG.md`, `site/` | fmt, clippy, the tests of the touched areas, one job per area; at most 10 minutes |
+| small | only files listed in `AREAS` or `INTERFACE` (browser suites and pages of the interface), `docs/HANDBUCH.md`, `docs/BETRIEB.md`, `docs/deploy-anleitung.md`, `CHANGELOG.md`, `site/` | fmt, clippy, the tests of the touched areas, one job per area; at most 10 minutes |
 | full | everything else, unknown files included | all jobs, four end-to-end parts |
 
 Sign-in, rights, secrets, migrations, deleting, mail sending, `sdk/php`, updates and deploy, CI and test tools,
