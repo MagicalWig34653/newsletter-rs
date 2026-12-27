@@ -530,6 +530,14 @@ await q.close();
   await p.getByRole('button', { name: 'Abmelden' }).click();
   assert.match(asked, /nicht gespeichert/, 'sign-out drops the kept text without a question');
   await image('entwurf-verlassen-gescheitert');
+  // The same from a page that has a question of its own for leaving.
+  await p.getByRole('link', { name: 'Neuer Entwurf', exact: true }).click();
+  await subject.waitFor();
+  asked = '';
+  p.once('dialog', (d) => ((asked = d.message()), d.dismiss()));
+  await p.getByRole('button', { name: 'Abmelden' }).click();
+  assert.match(asked, /nicht gespeichert/, 'sign-out from another editor drops the kept text without a question');
+  await toList();
   await back.click();
   await p.waitForURL(new RegExp(`/admin/drafts/${id}$`));
   await typed(failed);

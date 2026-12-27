@@ -178,7 +178,8 @@ function kundeMerken(id: number | null) {
 /** Choose another customer: reload the page, so nothing of the previous one stays. */
 export function kundeWechseln(id: number): boolean {
   // Ask before the choice is remembered: a person who stays keeps working in this newsletter.
-  if (leave.ask ? !leave.ask() : !mayDropLeftDrafts()) return false;
+  // The page's own input and a draft left unstored are two things to lose: each is asked about.
+  if ((leave.ask && !leave.ask()) || !mayDropLeftDrafts()) return false;
   leave.agreed = true; // the reload below must not ask a second time
   kundeMerken(id);
   location.assign(BASIS);
@@ -360,7 +361,7 @@ export async function adminRequest<T>(method: 'GET' | 'POST', path: string, payl
 
 export async function abmelden() {
   // Ask while still signed in; afterwards the page is gone anyway.
-  if (leave.ask ? !leave.ask() : !mayDropLeftDrafts()) return;
+  if ((leave.ask && !leave.ask()) || !mayDropLeftDrafts()) return;
   leave.ask = null;
   await anfrage('POST', 'sign-out');
   kundeMerken(null);
