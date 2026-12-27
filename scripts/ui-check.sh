@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Click-through of the whole administration (e2e/ui-check/run.mjs) with its own MariaDB, Mailpit and program.
 #   UI_CHECK_IMAGE=ghcr.io/…:1.0.0   test a published release image instead of the program built from this checkout
-#   UI_CHECK_BINARY=<path>           test this program instead (built with --features e2e is not needed)
+#   UI_CHECK_BINARY=<path>           test this program instead; build it with --features e2e, otherwise it refuses the
+#                                    local test mail server and lists, sends and mails stay empty
 #   OUT=<dir> BROWSERS=… WIDTHS=… SCHEMES=… ONLY=<page names>
 # Browsers have to be installed (`npx playwright install chromium firefox webkit`). All of them run headless.
 set -euo pipefail
@@ -47,13 +48,15 @@ if [[ -n "${UI_CHECK_IMAGE:-}" ]]; then
 else
   BINARY=${UI_CHECK_BINARY:-}
   if [[ -z "$BINARY" ]]; then
-    cargo build
+    cargo build --features e2e
     BINARY=${CARGO_TARGET_DIR:-$ROOT/target}/debug/newsletter
   fi
   APP_DB_URL="$TEST_DATABASE_URL/uicheck"
   # No e2e-seed: the click-through enters everything through the administration, as with a release image.
   APP_SEEDED=1
-  app_start "$BINARY" "$TMP/app.log"
+  # The check of an own domain connects to the program itself instead of the public address.
+  app_start "$BINARY" "$TMP/app.log" NEWSLETTER_LINK_CHECK_LOCAL=on
+  export STRICT=1 # missing test data or a step that could not run turns the run red
   LINK=$(app_befehl "$BINARY" benutzer anlegen --email chef@example.test --name "Clara Chef")
   SMTP_HOST=${E2E_SMTP_ADDR%:*}
   SMTP_PORT=${E2E_SMTP_ADDR##*:}

@@ -4261,6 +4261,19 @@ visible scrollbar.
 - Hovered main buttons get darker, not lighter (`--action-hover`): white stays readable (WCAG 1.4.3). An own colour keeps using `--akzent-hover`.
 - The wide-gamut block overrides red and green for the light view only; the dark view keeps its brighter values.
 
+## 2026-12-26 – Pages of the interface run their own browser suites (card DCDF05FC, order f-52c2673d)
+
+- **Decision:** `INTERFACE` in `scripts/test_level.py` maps files under `frontend/src/verwaltung` to the browser suites
+  that test them; extends “Small is a short list” above. **Reason:** Lino 26.12. 20:17: changes to the interface alone
+  (PRs 387 and 407) ran the full suite.
+- **A delete or send button on a mapped page does not make it full** when the page's own suite uses it (media,
+  templates, tags, draft view); the server code and the dedicated delete, release and schedule dialogs stay full.
+- **`api.svelte.ts` stays full** although PR 387 changed it: it carries session, sign-out and every request. A change
+  set like PR 387 is small only without it.
+- **The shared button and `src/oauth.css` count as colour files** (PR 407 changed only colours there): layout and
+  `ui-fixes`. The layout check runs in Chromium only, `ui-fixes` in all three engines.
+- **`ai-assist.mjs` joins the full run:** it was in none of the four parts, so not even the nightly run started it.
+
 ## 2026-12-25 – Gespeicherte Ansichten der Empfängerliste (Karte 7E4452B8, Konzept 8)
 
 - **Rechte:** Wer Empfänger sehen darf (`kontakte.lesen`), speichert Ansichten, auch für alle. Ändern und löschen darf,

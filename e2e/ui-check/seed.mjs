@@ -3,6 +3,7 @@
 import { link, postfach, verwaltungsApi } from '../../scripts/browser-hilfen.mjs';
 
 export const ADMIN = 'chef@example.test';
+export const LOW_RIGHTS = 'mia.muster@example.test';
 export const MARKER = 'Tannenzweig';
 export const OWN_DOMAIN = 'newsletter.beispielpraxis-am-stadtpark.example.test';
 
@@ -81,7 +82,7 @@ export async function seed({ context, base, mailApi, smtpHost, smtpPort }) {
     // A one-line name: the sidebar head is lower then, and its insets differ.
     await post('customers', { name: 'Yoga' });
     await post('roles', { name: 'Theke', description: 'Pflegt die Empfängerliste', rights: ['kontakte.lesen'] });
-    for (const [name, email] of [['Mia Muster', 'mia.muster@example.test'], ['Maximiliane Theodora von Langenfeld-Ostermann', 'maximiliane@example.test']]) {
+    for (const [name, email] of [['Mia Muster', LOW_RIGHTS], ['Maximiliane Theodora von Langenfeld-Ostermann', 'maximiliane@example.test']]) {
       await post('users', { name, email, roles: ['Theke'] });
     }
   });
