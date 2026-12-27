@@ -258,7 +258,7 @@
             <thead class="sticky top-0 bg-background text-left text-xs text-muted-foreground">
               <tr>
                 {#if which === 'sends'}
-                  <th class="px-1.5 sm:px-3 py-2 font-medium" scope="col">Versand</th><th class="px-1.5 sm:px-3 py-2 font-medium" scope="col">Freigegeben</th>
+                  <th class="px-1.5 sm:px-3 py-2 font-medium" scope="col">Versand</th><th class="px-1.5 sm:px-3 py-2 font-medium" scope="col"><span class="sm:hidden">Datum</span><span class="hidden sm:inline">Freigegeben</span></th>
                   <th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Zugestellt</th><th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Gescheitert</th>
                 {:else if which === 'subscribers'}
                   <th class="px-1.5 sm:px-3 py-2 font-medium" scope="col">{big.unit === 'day' ? 'Tag' : 'Monat'}</th>
