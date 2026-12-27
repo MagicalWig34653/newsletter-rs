@@ -138,6 +138,7 @@ await button(dialog, 'Anlegen').click();
 await dialog.waitFor({ state: 'detached' });
 await p.locator('h1').filter({ hasText: 'Beispielpraxis' }).waitFor();
 await assertStatus(p, p.getByTestId('sender-state'), 'neutral', 'DNS-Einträge noch nicht geprüft');
+await statusPictures(p, 'dns-laedt', 'Während der ersten DNS-Prüfung bleiben Absender und Zusammenfassung sichtbar.');
 releaseFirstDns();
 await p.getByTestId('dns-record-dkim').waitFor();
 await p.goto(`${BASE}/admin/mail-servers`);

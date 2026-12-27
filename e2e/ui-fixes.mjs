@@ -5,7 +5,8 @@
 import { chromium, firefox, webkit } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { assertStatus } from './status-appearance.mjs';
 
 const { BASE, SMTP_ADDR, ADMIN_LINK, UI_FIXES_IMAGES: IMAGES, UI_FIXES_KEEP_GOING: KEEP_GOING } = process.env;
 assert.ok(BASE && SMTP_ADDR && ADMIN_LINK, 'environment incomplete');
@@ -324,7 +325,7 @@ async function walkThrough(engine, browser, device, viewport) {
     assert.deepEqual(lines.broken, [], 'words broken across lines');
   });
 
-  // „Verbindung testen“: passed steps carry a green tick on a grey circle.
+  // „Verbindung testen“: a passed step shows the shared green tick beside a readable word.
   await check(`${tag} connection check`, async () => {
     await open('/mail-servers');
     await p.getByRole('button', { name: /^Verbindung testen/ }).first().click();
@@ -333,35 +334,27 @@ async function walkThrough(engine, browser, device, viewport) {
     await p.getByRole('dialog').getByText('Verbindung in Ordnung').waitFor();
     await p.waitForTimeout(900);
     await shot('connection-check');
-    for (const colorScheme of ['light', 'dark']) {
-      await p.emulateMedia({ colorScheme });
-      await settle(p);
-      const look = await step.locator('> span').filter({ has: p.locator('svg') }).evaluate((el) => ({ tick: getComputedStyle(el).color, circle: getComputedStyle(el).backgroundColor }));
-      const [r, g, b] = await rgb(p, look.tick);
-      assert.ok(g > r + 40 && g > b + 20, `green tick (${colorScheme}), is ${look.tick}`);
-      const [cr, cg, cb] = await rgb(p, look.circle);
-      assert.ok(Math.max(cr, cg, cb) - Math.min(cr, cg, cb) <= 16, `grey circle (${colorScheme}), is ${look.circle}`);
-      if (colorScheme === 'dark') await shot('connection-check-dark');
+    await step.locator('svg.lucide-circle-check').waitFor();
+    await assertStatus(p, step, 'success', 'in Ordnung');
+    if (IMAGES) {
+      await setScreenshotColorScheme(p, 'dark');
+      await shot('connection-check-dark');
+      await setScreenshotColorScheme(p, 'light');
     }
-    await p.emulateMedia({ colorScheme: 'light' });
   });
 
-  // A change that is not applied yet is clearly red.
+  // An unapplied reader-mail draft uses the neutral status symbol and a visible label.
   await check(`${tag} pending change`, async () => {
     await open('/reader-mails');
-    const badge = p.getByText('Änderung noch nicht übernommen');
-    await badge.waitFor();
+    const word = 'Änderung noch nicht übernommen';
+    const status = p.getByRole('link', { name: new RegExp(word) });
+    await assertStatus(p, status, 'neutral', word);
     await shot('pending-change');
-    for (const colorScheme of ['light', 'dark']) {
-      await p.emulateMedia({ colorScheme });
-      await settle(p);
-      const look = await badge.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, ink: getComputedStyle(el).color }));
-      const [r, g, b, a] = await rgb(p, look.bg);
-      assert.ok(a === 255 && r > 130 && g < 60 && b < 90, `red badge (${colorScheme}), is ${look.bg}`);
-      assert.deepEqual((await rgb(p, look.ink)).slice(0, 3), [255, 255, 255]);
-      if (colorScheme === 'dark') await shot('pending-change-dark');
+    if (IMAGES) {
+      await setScreenshotColorScheme(p, 'dark');
+      await shot('pending-change-dark');
+      await setScreenshotColorScheme(p, 'light');
     }
-    await p.emulateMedia({ colorScheme: 'light' });
   });
 
   // Screens with the wider colour range keep the lighter red and green in the dark view (only Chromium can emulate one).

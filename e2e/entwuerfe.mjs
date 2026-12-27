@@ -147,6 +147,7 @@ await h1(p, 'Versände');
 assert.match(new URL(p.url()).pathname, /^\/admin\/campaigns$/);
 await p.getByText('Noch nichts verschickt.').waitFor();
 assert.equal(await p.getByRole('link', { name: 'Neuer Entwurf' }).count(), 0, 'Knopf „Neuer Entwurf“ steht auch unter Versände');
+await statusPictures(p, 'versandliste-leer', 'Die leere Versandliste erklärt, wann hier ein Versand erscheint.');
 
 // ---------------------------------------------------------------- New draft: computer 1280×800
 await nav(p, 'Entwürfe');
@@ -695,6 +696,7 @@ await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
     assert.equal(await list(q).getByRole('link').count(), 0, 'link without the right to see recipients');
   }
   await images(q, 'without-right', 'Hier prüfen: Ohne das Recht, Empfänger zu sehen, bleiben die Adressen normaler Text.');
+  await statusPictures(q, 'versandbericht-ohne-empfaengerrecht', 'Der Versandbericht zeigt den Fehlerstatus. Ohne Empfängerrecht lassen sich die Adressen nicht öffnen.', list(q).getByText(leserAdresse, { exact: true }));
   await q.context().close();
 }
 

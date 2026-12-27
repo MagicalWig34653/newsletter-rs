@@ -166,6 +166,7 @@ const saved = () => admin.getByText('Gespeichert. Gilt ab sofort').waitFor();
 await assertStatus(admin, entry('system'), 'error', 'ohne Schutz');
 await assertStatus(admin, entry('domain'), 'neutral', 'noch nicht eingerichtet');
 await assertStatus(admin, entry('turnstile'), 'neutral', 'nicht genutzt');
+await statusPictures(admin, 'bot-schutz-aus', 'Die Systemadresse ist ohne Schutz. Bei der eigenen Domain steht, dass sie noch nicht eingerichtet ist.', entry('system'));
 await images(admin, 'overview-off', null);
 // The tabs follow the tab pattern: arrow keys move between them, the panel is named by the open one.
 await tab('Überblick').focus();
@@ -502,7 +503,7 @@ assert.equal(bot.body.feld, 'protection');
 await admin.goto(`${BASE}/admin/bot-protection`);
 await entry('system').getByText('geschützt').waitFor();
 await assertStatus(admin, entry('system'), 'success', 'geschützt');
-await statusPictures(admin, 'bot-schutz', 'Schutz vor Bots: Die Systemadresse ist geschützt. Offene und ungenutzte Eingänge stehen daneben.', entry('system'));
+await statusPictures(admin, 'bot-schutz', 'Die Systemadresse ist geschützt. Unter jedem Eingang steht sein eigener Zustand.', entry('system'));
 assert.match(await entry('system').innerText(), /1\s*angenommen\s*·\s*1\s*abgewiesen/);
 await entry('forms').getByText('geschützt').waitFor();
 // The person above got a harder task (card 77D0D146).
