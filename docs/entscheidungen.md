@@ -4274,6 +4274,14 @@ visible scrollbar.
   `ui-fixes`. The layout check runs in Chromium only, `ui-fixes` in all three engines.
 - **`ai-assist.mjs` joins the full run:** it was in none of the four parts, so not even the nightly run started it.
 
+## 2026-12-27 – A mapped page runs every suite that clicks its actions (card DCDF05FC, acceptance of f-52c2673d)
+
+- **Decision:** the draft view also runs `draft-selection` (delete), `editability` (resume), `assign`, `templates`,
+  `mail-editor` and `text-edit`; forms also run `tags` (publish, delete) and `assign`. `CLICKED_BY` in
+  `scripts/test-test-level.py` names the suite for each such action, and the job `level` runs these tests.
+  **Reason:** the acceptance found that deleting a draft and deleting or publishing a form ran small and green without
+  a click on the button. **Consequence:** a change to the draft view starts nine browser jobs side by side.
+
 
 ## 2026-12-25 – PDFs in „Medien“ (Karte 72C5B292)
 
