@@ -4372,3 +4372,10 @@ on a phone.
   (`inhalt-ein`) only makes a stacking context inside the content and is not the cause; `e2e/phone-menu.mjs` holds both
   animations half-way and checks that the top bar, the selection bar and a dialog stay on top. No View Transitions again
   without that check on an iPhone.
+
+## 2026-12-27 – Findings of the UI check before 1.1.0 (card 6623D0B7)
+
+- **Decision:** buttons that delete have a red label at rest, not only under the pointer; the fill stays for the
+  hover. **Reason:** on a phone there is no pointer, so “Endgültig löschen” looked like any other button.
+- **Decision:** names, senders and addresses in lists wrap instead of ending in “…”. **Reason:** the cut part was
+  the only place that showed it.

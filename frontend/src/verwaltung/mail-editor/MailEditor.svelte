@@ -667,8 +667,8 @@
     /* Below the bar at the top of the page (phone and tablet), never behind it. */
     top: 72px;
     z-index: 3;
-    /* The surface of the page: a white box around the controls looked like a mistake (card 13A8087A). */
-    background: var(--desk);
+    /* The surface it lies on (the page, or a card that says its own): a box around the controls looked like a mistake. */
+    background: var(--mail-bar-surface, var(--desk));
     padding: 0.25rem 2px;
   }
   @media (min-width: 1024px) {

@@ -33,6 +33,20 @@ const draft = (await post('campaigns', { betreff: 'Einladung zum Herbstfest', te
 await post('campaigns', { betreff: 'Neues aus der Praxis', text: 'Guten Tag, hier sind unsere Neuigkeiten.' });
 const mailKey = JSON.stringify(await get('signup-mails')).match(/"key":"([^"]*confirm)"/)[1];
 await post(`signup-mails/${mailKey}`, { subject: 'Bitte bestätigen', text: 'Guten Tag,\n\n{{confirm_link}}', html: '<p>Guten Tag,</p><p><a href="{{confirm_link}}">Bestätigen</a></p>', blocks: null, text_manual: true, revision: null });
+// Long, invented values: what the measured pages of 1.1.0 did not fit (UI check of card 6623D0B7).
+const LONG_NAME = 'Maximiliane Theodora von Langenfeld-Ostermann';
+const LONG_EMAIL = 'maximiliane-theodora.von-langenfeld-ostermann@beispielverein-am-stadtpark.example.test';
+await post('recipients', { email: LONG_EMAIL });
+for (const name of ['Kartenverkauf', 'Sommerfest', 'Rückenkurs am Dienstagabend']) await post('tags', { name });
+await post('roles', { name: 'Theke', description: 'Pflegt die Empfängerliste', rights: ['kontakte.lesen'] });
+await post('users', { name: LONG_NAME, email: 'maximiliane@example.test', roles: ['Theke'] });
+// One picture that was fetched once: its page then draws the days of the fetches.
+await first.goto(`${BASE}/admin/drafts`);
+const picture = await post('media', { filename: 'logo-beispiel.png', data: (await first.screenshot({ clip: { x: 0, y: 0, width: 120, height: 60 } })).toString('base64'), alt_text: 'Logo Beispielpraxis' });
+const pictureInfo = await get(`media/${picture.id}`);
+assert.equal((await owner.request.get(pictureInfo.url)).status(), 200);
+const tested = (await post('campaigns', { betreff: 'Winterpause', text: 'Guten Tag, wir machen Pause.' })).id;
+await post(`campaigns/${tested}/test`);
 const state = await owner.storageState();
 
 // ---------- the checks ----------
@@ -403,6 +417,130 @@ async function walkThrough(engine, browser, device, viewport) {
       assert.ok(ratio >= 4.5, `white on the hovered button (${colorScheme}): ${ratio.toFixed(2)}`);
     }
     await q.close();
+  });
+
+  // ----- Found by the UI check before 1.1.0 (card 6623D0B7) -----
+  /** Containers that hold more than they show sideways. */
+  const tooWide = (selector) => p.locator(selector).evaluateAll((all) => all.filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+    .map((el) => `${el.tagName} ${el.scrollWidth}px in ${el.clientWidth}px: ${el.textContent.trim().slice(0, 60)}`));
+  const noSidewaysPage = async () => assert.equal(await p.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)), 0, 'the page is wider than the screen');
+
+  await check(`${tag} delete button is red`, async () => {
+    await open('/drafts');
+    await p.getByRole('checkbox', { name: 'Entwurf „Neues aus der Praxis“ auswählen' }).click();
+    await p.getByTestId('selection-bar').getByRole('button', { name: /löschen/i }).click();
+    const button = p.getByRole('dialog').getByRole('button', { name: 'Endgültig löschen' });
+    await button.waitFor();
+    await p.mouse.move(0, 0);
+    for (const colorScheme of ['light', 'dark']) {
+      await p.emulateMedia({ colorScheme });
+      await settle(p);
+      const [r, g, b] = await rgb(p, await button.evaluate((el) => getComputedStyle(el).color));
+      await shot(`delete-red-${colorScheme}`);
+      assert.ok(r > g + 60 && r > b + 30, `red label without hovering (${colorScheme}), is ${r},${g},${b}`);
+    }
+    await p.emulateMedia({ colorScheme: 'light' });
+  });
+
+  await check(`${tag} long name on the people page`, async () => {
+    await open('/people');
+    await p.getByText(LONG_NAME).first().waitFor();
+    await settle(p);
+    await shot('people-long-name');
+    await noSidewaysPage();
+    assert.deepEqual(await tooWide('.list-row strong'), [], 'the name is cut off');
+  });
+
+  await check(`${tag} tables at 1024 px`, async () => {
+    if (viewport.width !== DESKTOP.width) return;
+    await p.setViewportSize({ width: 1024, height: 768 });
+    try {
+      for (const path of ['/tags', '/recipients']) {
+        await open(path);
+        await p.locator('table').first().waitFor();
+        await settle(p);
+        await shot(`table-1024${path.replace('/', '-')}`);
+        await noSidewaysPage();
+        assert.deepEqual(await p.locator('table').evaluateAll((all) => all.filter((t) => t.getBoundingClientRect().width > t.parentElement.clientWidth + 1)
+          .map((t) => `${Math.round(t.getBoundingClientRect().width)}px in ${t.parentElement.clientWidth}px`)), [], `the table on ${path} is cut off`);
+        // Buttons of one row stand next to each other.
+        if (path === '/tags') assert.deepEqual(await p.locator('tbody tr td:last-child').evaluateAll((all) => all.map((td) => new Set([...td.querySelectorAll('button, a')].map((b) => Math.round(b.getBoundingClientRect().top))).size).filter((rows) => rows > 1)), [], 'row buttons are stacked');
+        if (path === '/tags') assert.deepEqual(await p.locator('tbody tr td:last-child button').evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().height)).filter((h) => h > 44)), [], 'a label breaks inside its button');
+      }
+    } finally {
+      await p.setViewportSize(viewport);
+    }
+  });
+
+  await check(`${tag} toolbar in the reader mail`, async () => {
+    await open('/reader-mails');
+    await p.getByRole('link', { name: /Bestätig/ }).first().click();
+    const toolbar = p.getByRole('toolbar', { name: 'Mail bearbeiten' });
+    await toolbar.waitFor();
+    await settle(p);
+    await shotBoth('reader-mail-toolbar');
+    for (const colorScheme of ['light', 'dark']) {
+      await p.emulateMedia({ colorScheme });
+      await settle(p);
+      const s = await surfaces(toolbar);
+      assert.equal(s.own, s.below, `the toolbar has the colour of its card (${colorScheme})`);
+    }
+    await p.emulateMedia({ colorScheme: 'light' });
+  });
+
+  await check(`${tag} done step is green`, async () => {
+    await open(`/drafts/${tested}`);
+    if (viewport.width < 1280) await p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).click();
+    const tick = p.locator('.draft-release li').first().locator('span[aria-hidden="true"]');
+    await tick.waitFor();
+    const [r, g, b] = await rgb(p, await tick.evaluate((el) => getComputedStyle(el).color));
+    assert.ok(g > r + 40 && g > b + 20, `green tick, is ${r},${g},${b}`);
+  });
+
+  await check(`${tag} days of the fetches`, async () => {
+    const errors = [];
+    const note = (e) => errors.push(e.message);
+    p.on('pageerror', note);
+    try {
+      await open(`/media/${picture.id}`);
+      await p.getByText(/Abrufe? insgesamt/).waitFor();
+      await settle(p);
+      await shot('media-fetches');
+    } finally {
+      p.off('pageerror', note);
+    }
+    assert.deepEqual(errors, []);
+  });
+
+  await check(`${tag} mail preview in the branding`, async () => {
+    const errors = [];
+    const note = (e) => errors.push(e.message.slice(0, 80));
+    p.on('pageerror', note);
+    try {
+      await open('/settings/branding');
+      const tab = p.getByRole('tab', { name: 'Mail' });
+      // On narrow screens the preview is folded away behind its own button.
+      if (!(await tab.isVisible())) await p.getByRole('button', { name: /Vorschau/ }).first().click();
+      await tab.click();
+      await p.getByTestId('preview-mail').locator('iframe').waitFor();
+      await p.waitForTimeout(1200);
+    } finally {
+      p.off('pageerror', note);
+    }
+    assert.deepEqual(errors, []);
+  });
+
+  await check(`${tag} texts are whole`, async () => {
+    if (viewport.width === DESKTOP.width) await p.setViewportSize({ width: 1024, height: 768 });
+    try {
+      for (const [path, selector] of [['/import', '[id^="datei-"][id$="-name"]'], ['/mail-servers', '.text-muted-foreground.text-sm'], ['/senders', '.text-muted-foreground.text-sm']]) {
+        await open(path);
+        await settle(p);
+        assert.deepEqual(await tooWide(selector), [], `cut off on ${path}`);
+      }
+    } finally {
+      await p.setViewportSize(viewport);
+    }
   });
 
   await ctx.close();

@@ -120,12 +120,12 @@
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <strong class="truncate"><span class="laden-wert">{b.name}</span></strong>
+              <strong class="min-w-0 [overflow-wrap:anywhere]"><span class="laden-wert">{b.name}</span></strong>
               {#if b.id === ich}<span class="rounded-sm bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
               {#if b.gesperrt}<span class="rounded-sm border border-destructive/40 px-2 text-xs font-medium text-destructive">{b.removed ? 'entfernt' : 'gesperrt'}</span>{/if}
               {#if !b.eingerichtet && !b.gesperrt}<span class="rounded-sm border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">noch nicht eingerichtet</span>{/if}
             </div>
-            <div class="truncate text-sm text-muted-foreground"><span class="laden-wert">{b.email}</span></div>
+            <div class="text-sm [overflow-wrap:anywhere] text-muted-foreground"><span class="laden-wert">{b.email}</span></div>
           </div>
         </div>
         <div class="text-xs text-muted-foreground">Angelegt <span class="laden-wert">{datum(b.angelegt)}</span> · Letzte Anmeldung <span class="laden-wert">{b.letzte_anmeldung ? datum(b.letzte_anmeldung) : 'noch nie'}</span></div>
