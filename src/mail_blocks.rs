@@ -567,8 +567,9 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             format!(
                 "<div style=\"margin:0 0 16px\"><p style=\"{text};font-weight:bold\">{}</p>\
                  <p style=\"margin:0 0 12px;padding:10px 12px;border:1px solid #9ca3af;border-radius:6px;\
-                 font-family:{FONT};font-size:15px;color:#6b7280\">{}&#8203;</p>\
-                 <p style=\"{text}\">&#9744; {} {CONSENT_HINT}</p>\
+                 font-family:{FONT};font-size:15px;color:#6b7280\">{}<span>&#8203;</span></p>\
+                 <p style=\"{text}\"><span data-text-fixed>&#9744;</span> {} \
+                 <span data-text-fixed>{CONSENT_HINT}</span></p>\
                  <p style=\"margin:12px 0 0\"><span style=\"display:inline-block;padding:12px 24px;\
                  border-radius:6px;background:{accent};font-family:{FONT};font-size:16px;font-weight:bold;\
                  color:#ffffff\">{}</span></p></div>\n",

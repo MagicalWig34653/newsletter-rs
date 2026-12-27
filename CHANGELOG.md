@@ -5,6 +5,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Seiten: „Text ändern“ direkt in der Seite
+- Die Seiten unter „Mails an Leser“ haben jetzt wie die Mails den Reiter „Text ändern“: Titel, Texte, Knöpfe und die
+  Wörter des Anmeldeformulars lassen sich direkt in der Seite tippen.
+
 ## [1.1.0] – 2026-12-27
 
 ### Verwaltung am Handy

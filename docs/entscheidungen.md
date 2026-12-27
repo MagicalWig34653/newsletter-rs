@@ -4332,6 +4332,29 @@ visible scrollbar.
   signed-in person, never over stdio.
 - **Decision:** The own arrangement is not written to the audit log. **Reason:** It only changes the own view.
 
+## 2026-12-26 – „Text ändern“ for reader pages too (card 106CCA0B)
+
+- **Decision (Lino 26.12. 10:53: „Ja, Seiten bekommen auch „Text ändern““):** pages under „Mails an Leser“ get the
+  same tab, through the block way of BDCDE5EA (`campaigns/text-edit` with `blocks`). Replaces “Reader pages stay with
+  „Gestalten““ of 25.12. and “not the reader pages” of 22.12. Pages still open in „Gestalten“, like block mails.
+- **The frame shows the blocks as „Gestalten“ does** (the white card), not the page in its reader frame; that stays
+  the preview beside or behind the editor. **Reason:** the reader page runs on a policy and markup of its own, and a
+  second way of marking places would be a second solution.
+- **The title is a field above the content in this tab too.** **Reason:** it is the largest text of the page and is
+  not a block.
+- **Signup form:** its four texts (label, placeholder in the field, consent, button) can be typed; the box to tick and
+  the sentence about unsubscribing are the program's (`data-text-fixed`, never a place). The limits of the block
+  settings apply.
+- A page has no text version: nothing is synced and no note about it appears.
+
+## 2026-12-27 – Emptied places under „Text ändern“ (card 106CCA0B, order f-7e4a3526)
+
+- **Decision:** a place emptied keeps a marked, dashed spot that can be tapped and typed into again. A field the block
+  cannot be without (label, consent and button of the signup form, button label) says so and names no way to
+  „Gestalten“, which refuses it empty as well. **Reason:** acceptance f-c6639e90: the message led into a dead end.
+- **Decision:** a changed page title stands in the list of changes with its own „Zurücknehmen“; it goes back to what
+  the page loaded with.
+
 ## 2026-12-26 – Phone: no bar at the bottom (card 6623D0B7)
 
 Changes the “Framework” decision of the lab glass look (card E8A95BD2): the four main areas are no longer at the bottom
