@@ -29,7 +29,7 @@ async function newPage() {
   const p = await context.newPage();
   p.on('console', (m) => {
     // 4xx answers and the offline and conflict steps below are expected.
-    if (m.type() !== 'error' || /status of 4\d\d|ERR_INTERNET_DISCONNECTED/.test(m.text())) return;
+    if (m.type() !== 'error' || /status of 4\d\d|ERR_INTERNET_DISCONNECTED|ERR_FAILED|ERR_ABORTED/.test(m.text())) return;
     if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
     errors.push(m.text());
   });
@@ -470,6 +470,144 @@ await p.reload();
 await saved();
 assert.equal(await body.inputValue(), 'Meine Fassung gilt.');
 await q.close();
+
+// ---------------------------------------------------------------- Left while saving fails or hangs: told, one click back
+{
+  await p.setViewportSize(DESKTOP[1]);
+  const before = { subject: await subject.inputValue(), body: await body.inputValue() };
+  const note = p.getByTestId('left-draft');
+  const back = note.getByRole('link', { name: 'Zurück zum Entwurf' });
+  const toList = async () => {
+    await p.getByRole('link', { name: 'Alle Entwürfe' }).click();
+    await p.waitForURL(/\/admin\/drafts$/);
+  };
+  const saveUrl = (url) => url.pathname === `/admin/api/campaigns/${id}`;
+  const typed = async (what) => {
+    assert.equal(await subject.inputValue(), what.subject, 'the typed subject is gone');
+    assert.equal(await body.inputValue(), what.body, 'the typed text is gone');
+  };
+  const storedAfterReload = async (what) => {
+    await saved();
+    await p.reload();
+    await saved();
+    await typed(what);
+  };
+  const type = async (what) => {
+    await subject.fill(what.subject);
+    await body.fill(what.body);
+  };
+  const warnsOnClose = () => p.evaluate(() => {
+    const e = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+
+  // Saving that works says nothing on the next page.
+  await type({ subject: 'Sprechzeiten: ohne Störung', body: 'Alles in Ordnung.' });
+  await toList();
+  await p.getByText('Sprechzeiten: ohne Störung').first().waitFor();
+  await p.waitForTimeout(4000);
+  assert.equal(await note.count(), 0, 'a save that worked is reported');
+  await p.getByText('Sprechzeiten: ohne Störung').first().click();
+  await saved();
+
+  // Failed: the save is refused by the connection, the person leaves anyway.
+  const failed = { subject: 'Sprechzeiten: Speichern gescheitert', body: 'Diese Zeile kam nicht beim Server an.' };
+  await p.route(saveUrl, (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()));
+  await type(failed);
+  await alert.waitFor();
+  p.once('dialog', (d) => d.accept());
+  await toList();
+  await note.filter({ hasText: failed.subject }).filter({ hasText: 'nicht gespeichert' }).waitFor();
+  assert.match(await note.innerText(), /Keine Verbindung/);
+  await onScreen(back, 'way back to the draft');
+  assert.ok(await warnsOnClose(), 'closing the tab drops the kept text without a question');
+  // Signing out would drop the text: it asks, and who stays keeps it.
+  let asked = '';
+  p.once('dialog', (d) => ((asked = d.message()), d.dismiss()));
+  await p.getByRole('button', { name: 'Abmelden' }).click();
+  assert.match(asked, /nicht gespeichert/, 'sign-out drops the kept text without a question');
+  await image('entwurf-verlassen-gescheitert');
+  await back.click();
+  await p.waitForURL(new RegExp(`/admin/drafts/${id}$`));
+  await typed(failed);
+  assert.equal(await note.count(), 0, 'the draft itself repeats the note of the other pages');
+  await image('entwurf-verlassen-zurueck');
+  await p.unroute(saveUrl);
+  await storedAfterReload(failed);
+
+  // Offline: not even the next page loads, the text is still there on the way back.
+  const offline = { subject: 'Sprechzeiten: ohne Verbindung verlassen', body: 'Getippt ohne Netz.' };
+  await context.setOffline(true);
+  await type(offline);
+  await alert.waitFor();
+  p.once('dialog', (d) => d.accept());
+  await toList();
+  await note.filter({ hasText: offline.subject }).waitFor();
+  await back.click();
+  await subject.waitFor();
+  await typed(offline);
+  await context.setOffline(false);
+  await storedAfterReload(offline);
+
+  // Hangs: left right after typing, the request gets no answer. No question is asked, the next page says it.
+  const hanging = { subject: 'Sprechzeiten: Server antwortet nicht', body: 'Diese Zeile wartet auf den Server.' };
+  let held = [];
+  const holdFirst = (route) => {
+    if (route.request().method() !== 'POST' || held.length) return route.continue();
+    held.push(route);
+  };
+  await p.route(saveUrl, holdFirst);
+  await type(hanging);
+  await toList();
+  await note.filter({ hasText: hanging.subject }).filter({ hasText: 'antwortet gerade nicht' }).waitFor();
+  await onScreen(back, 'way back while the save hangs');
+  await image('entwurf-verlassen-haengt');
+  await back.click();
+  await subject.waitFor();
+  await typed(hanging);
+  await storedAfterReload(hanging);
+  await held[0].abort().catch(() => {});
+  await p.unroute(saveUrl);
+
+  // The server stored it, only the answer is missing: back in the draft nobody else is blamed for the change.
+  const unanswered = { subject: 'Sprechzeiten: Antwort verloren', body: 'Gespeichert, aber ohne Antwort.' };
+  held = [];
+  await p.route(saveUrl, async (route) => {
+    if (route.request().method() !== 'POST' || held.length) return route.continue();
+    held.push(route);
+    await route.fetch();
+  });
+  await type(unanswered);
+  await toList();
+  await note.filter({ hasText: unanswered.subject }).waitFor();
+  await back.click();
+  await subject.waitFor();
+  await typed(unanswered);
+  await saved();
+  assert.equal(await conflict.count(), 0, 'the own save is reported as somebody else’s change');
+  await held[0].abort().catch(() => {});
+  await p.unroute(saveUrl);
+  await storedAfterReload(unanswered);
+
+  // The answer comes late: the note turns into "saved", and the list shows the new subject.
+  const late = { subject: 'Sprechzeiten: doch noch gespeichert', body: 'Kam spät an.' };
+  held = [];
+  await p.route(saveUrl, holdFirst);
+  await type(late);
+  await toList();
+  await note.filter({ hasText: 'antwortet gerade nicht' }).waitFor();
+  await held[0].continue();
+  await p.getByTestId('left-draft-saved').filter({ hasText: late.subject }).waitFor();
+  assert.equal(await note.count(), 0);
+  await p.locator('#inhalt').getByText(late.subject, { exact: true }).first().waitFor();
+  assert.equal(await warnsOnClose(), false);
+  await p.unroute(saveUrl);
+  await p.goto(`${BASE}/admin/drafts/${id}`);
+  await saved();
+  await type(before);
+  await saved();
+}
 
 // ---------------------------------------------------------------- Fullscreen: only the editor fills the window
 const narrow = (await canvas.boundingBox()).width;
