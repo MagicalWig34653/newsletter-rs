@@ -124,6 +124,7 @@ class Interface(unittest.TestCase):
     CLICKED_BY = {
         'seiten/DraftEditor.svelte': {'<DeleteDrafts': 'draft-selection', '<Assign': 'assign', '<DraftRelease': 'drafts',
                                       '<SaveTemplate': 'templates', '<DraftVersions': 'mail-editor'},
+        'seiten/Uebersicht.svelte': {'<ConfirmDialog': 'overview'},
         'seiten/Forms.svelte': {'/delete`': 'tags', '/publish`': 'tags', '<Assign': 'assign'},
         'seiten/Tags.svelte': {'/delete`': 'tags', '<Assign': 'assign'},
         'seiten/Templates.svelte': {'/delete`': 'templates'},

@@ -34,7 +34,8 @@ def _suite(name, switch, script, rust=None, paths=()):
 
 # Areas that may run alone after a small change: display only, or the tests of one harmless function.
 AREAS = dict([
-    _suite('overview', 'E2E_ONLY_OVERVIEW', 'overview'),
+    # Arranging the overview runs on the data of the charts suite, so both run together.
+    _suite('overview', 'E2E_ONLY_OVERVIEW', 'overview', paths=('e2e/overview-layout.mjs',)),
     _suite('symbol', 'E2E_ONLY_SYMBOL', 'reader-symbol', rust='reader_symbol'),
     _suite('templates', 'E2E_ONLY_TEMPLATES', 'templates', rust='templates'),
     _suite('convert', 'E2E_ONLY_CONVERT', 'convert-blocks', rust='mail_convert'),

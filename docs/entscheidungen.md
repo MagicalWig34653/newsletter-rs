@@ -4314,3 +4314,20 @@ visible scrollbar.
   the project easier to find and understand on GitHub.
 - **Decision:** the pictures of the README are in `docs/bilder/readme/`, taken with `make release-images` after the
   colour change of card 13A8087A.
+
+## 2026-12-25 – Arrange the overview per person (card 09E7441E)
+
+- **Decision (concept 10, accepted by Lino on 12-20):** Each person arranges their overview per newsletter themselves
+  (table `overview_layouts`, endpoint `overview/layout`, MCP `overview_layout`). Until the first change the default
+  applies, which looks as before. Warnings and „Noch offen“ are no tiles and stay on top.
+- **Decision:** Every change is saved at once; „Fertig“ only leaves the arranging. **Reason:** The concept says so
+  („Anordnung nicht gespeichert“, „Erneut versuchen“, the view stays as dragged).
+- **Decision:** The send tiles, „Letzter Versand“ too, exist only with the right to see campaigns. **Reason:** Concept:
+  no send tiles without the right. Before, the card „Letzter Versand“ was there without it.
+- **Decision:** Sizes are limited per tile (figures S/M, charts, last send and log M/L). **Reason:** In the other sizes
+  the content would be unreadable or empty.
+- **Decision:** Phones and touch devices get ↑ ↓; with a mouse from 1024 px there is a grip for dragging, which also
+  takes the arrow keys.
+- **Decision:** `overview_layout` needs the assistant's right to send (it changes something); the tool only acts for the
+  signed-in person, never over stdio.
+- **Decision:** The own arrangement is not written to the audit log. **Reason:** It only changes the own view.
