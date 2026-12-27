@@ -87,6 +87,8 @@
 - `make ui-check` – click-through of every page, dialog and button in Chromium, Firefox and WebKit with measurements
   and contact sheets (full matrix: workflow “UI check”). Without a reviewed report in `docs/releases/ui-check/` a
   release tag builds nothing (`scripts/release-gate.mjs`)
+- `make undeliverable-images` – confirmation mails that did not arrive (all states, phone, tablet and desktop, light and dark, captioned)
+  (`target/undeliverable-images/`), also a browser test
 - `make konzept-pdf` – `docs/konzept/verwaltung.md` as PDF (without Docker); rebuild after every concept change and
   attach it to the card, do not commit
 - `make update-probe` – update and rollback from the oldest supported state v0.12.0 (published old image,

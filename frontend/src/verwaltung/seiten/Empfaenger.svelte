@@ -136,7 +136,7 @@
     e?.preventDefault();
     neuLaeuft = true;
     neuFehler = null;
-    const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean; grund?: 'angemeldet' | 'sperrfrist' | 'versand_fehlgeschlagen' | null; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', 'recipients', { email: neuEmail.trim(), ...(unblock ? { unblock: true } : {}) });
+    const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean; grund?: 'angemeldet' | 'sperrfrist' | 'versand_fehlgeschlagen' | 'unzustellbar' | null; reason?: string | null; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', 'recipients', { email: neuEmail.trim(), ...(unblock ? { unblock: true } : {}) });
     neuLaeuft = false;
     if (r.abgebrochen) return;
     blockedAddress = null;
@@ -150,6 +150,9 @@
       if (r.daten.grund === 'versand_fehlgeschlagen') {
         ok = null;
         mailFailed = `${neuEmail.trim()} ist eingetragen, aber die Bestätigungs-Mail ließ sich nicht verschicken. Bitte den Mailserver prüfen und die Adresse in 15 Minuten noch einmal hinzufügen.`;
+      } else if (r.daten.grund === 'unzustellbar') {
+        ok = null;
+        mailFailed = `${neuEmail.trim()} ist eingetragen, aber unzustellbar: ${r.daten.reason}. Bitte die Schreibweise prüfen und auf der Seite der Adresse „Adresse ändern“ wählen.`;
       } else ok = r.daten.bestaetigung_gesendet
         ? `${neuEmail.trim()} ist eingetragen und bekommt eine Bestätigungs-Mail. Erst nach der Bestätigung gehen Newsletter an die Adresse.`
         : r.daten.grund === 'sperrfrist'
@@ -396,7 +399,7 @@
                 <td class="w-8 py-2.5 pl-3 xl:pl-4"><Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} /></td>
               {/if}
               <td class="px-2 py-2.5 xl:px-4"><a class="font-semibold hover:underline xl:whitespace-nowrap" href={href(`/recipients/${e.id}`)}>{e.email}</a></td>
-              <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig /></td>
+              <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />{#if e.unzustellbar && e.status === 'unsubscribed'}<span class="ml-2 text-sm whitespace-nowrap text-muted-foreground max-xl:text-[11px]">· abgemeldet</span>{/if}</td>
               <td class="hidden px-2 py-2.5 whitespace-nowrap text-muted-foreground xl:table-cell xl:px-4">{e.herkunft_text}</td>
               {#if mitTags}
                 <td class="px-2 py-2.5 xl:px-4">
@@ -416,7 +419,7 @@
           <a class="block min-w-0 flex-1 rounded-xl p-3" class:pl-0={mayAssign} href={href(`/recipients/${e.id}`)}>
             <span class="block font-semibold [overflow-wrap:anywhere]">{e.email}</span>
             <span class="mt-1 flex items-center gap-2">
-              <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />
+              <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />{#if e.unzustellbar && e.status === 'unsubscribed'}<span class="ml-2 text-sm whitespace-nowrap text-muted-foreground max-xl:text-[11px]">· abgemeldet</span>{/if}
               <!-- Two tight lines are as tall as the badge: a wrap does not make the card taller. -->
               <span class="min-w-0 text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
             </span>
