@@ -82,6 +82,8 @@
   390 px and desktop, light and dark (`target/page-loading-images/`), also a browser test
 - `make symbol-images` – symbol of a newsletter on its reader pages (settings card, reader page, tab and home screen) to
   `target/symbol-images/`, also a browser test
+- `make phone-menu-images` – phone without a bottom bar (areas through „Menü“, selection bar at the lower edge, loading),
+  light and dark, WebKit (`target/phone-menu-images/`), also a browser test
 - `make ui-check` – click-through of every page, dialog and button in Chromium, Firefox and WebKit with measurements
   and contact sheets (full matrix: workflow “UI check”). Without a reviewed report in `docs/releases/ui-check/` a
   release tag builds nothing (`scripts/release-gate.mjs`)

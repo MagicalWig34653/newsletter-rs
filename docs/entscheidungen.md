@@ -4331,3 +4331,21 @@ visible scrollbar.
 - **Decision:** `overview_layout` needs the assistant's right to send (it changes something); the tool only acts for the
   signed-in person, never over stdio.
 - **Decision:** The own arrangement is not written to the audit log. **Reason:** It only changes the own view.
+
+## 2026-12-26 – Phone: no bar at the bottom (card 6623D0B7)
+
+Changes the “Framework” decision of the lab glass look (card E8A95BD2): the four main areas are no longer at the bottom
+on a phone.
+
+- **Decision (Lino 26.12.):** the phone has „Menü“ in the top bar and nothing at the bottom; the tablet keeps the four
+  buttons in the top bar. Nothing reserves room for a bar any more, the selection bar sticks to the lower edge.
+  **Reason:** Lino: “The tab bar can actually go, it doubles the menu bar” („Die tableiste kann eigentlich weg weil die
+  sich mit der Menüleiste doppelt“).
+- **Cause of the pale list over the bar (1.0.0, iPhone):** page changes then ran as a View Transition. Its picture of the
+  new page is painted above the whole document, so also above the bars, and faded in from transparent. Replaced after
+  1.0.0 by an animation of the live content (card 13A8087A), which stays below the top bar. Reproduced on 26.12. with
+  the 1.0.0 interface in Chromium, page change held half-way: pale list over the bottom bar (headless WebKit does not
+  photograph the new page during a transition; not checked on a real iPhone). The fade-in of loaded content
+  (`inhalt-ein`) only makes a stacking context inside the content and is not the cause; `e2e/phone-menu.mjs` holds both
+  animations half-way and checks that the top bar, the selection bar and a dialog stay on top. No View Transitions again
+  without that check on an iPhone.
