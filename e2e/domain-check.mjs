@@ -38,9 +38,9 @@ async function images(page, name, caption) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
-      // The embed form belongs to a foreign website: it has no theme class of its own to wait for.
-      if (name === 'embed-form') await page.emulateMedia({ colorScheme: mode });
-      else await setScreenshotColorScheme(page, mode);
+      // Reader pages and foreign websites follow the system alone; only the administration has its own theme class.
+      if (name.startsWith('admin')) await setScreenshotColorScheme(page, mode);
+      else await page.emulateMedia({ colorScheme: mode });
       await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { handy: device === 'phone', caption: `Hier prüfen: ${caption}` });
     }
   }
