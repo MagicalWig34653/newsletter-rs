@@ -65,6 +65,11 @@ overview-images: frontend
 phone-menu-images: frontend
 	E2E_ONLY_PHONE_MENU=1 PHONE_MENU_IMAGES=$(CURDIR)/target/phone-menu-images scripts/e2e.sh
 
+# Returned confirmation mail on the address page: 390 px and desktop, light and dark (target/undeliverable-images/),
+# also a browser test.
+undeliverable-images: frontend
+	E2E_ONLY_UNDELIVERABLE=1 UNDELIVERABLE_IMAGES=$(CURDIR)/target/undeliverable-images scripts/e2e.sh
+
 # Symbol of the reader pages: settings card and reader page, light/dark, desktop/phone, also a browser test.
 symbol-images: frontend
 	E2E_ONLY_SYMBOL=1 SYMBOL_IMAGES=$(CURDIR)/target/symbol-images scripts/e2e.sh
