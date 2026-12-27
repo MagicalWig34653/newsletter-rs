@@ -417,8 +417,7 @@
 
   // "+ Baustein" between two blocks opens the list of kinds at that place.
   let adding = $state<number | null>(null);
-  // Pages readers see in the browser are changed in their blocks only.
-  const typeable = $derived(!!textEdit || (target === 'mail' && !!blocks?.length));
+  const typeable = $derived(!!textEdit || !!blocks?.length);
   const modes = $derived<{ id: Mode; label: string }[]>([
     ...(editable ? [{ id: 'design' as Mode, label: 'Gestalten' }] : []),
     ...(editable && typeable ? [{ id: 'text' as Mode, label: 'Text ändern' }] : []),
@@ -577,7 +576,7 @@
   {:else if mode === 'text' && typeable}
     {#if convertible}{@render convertHint()}{/if}
     {#if blocks}
-      <TextEdit {blocks} {text} syncText={textManual} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (textManual) text = t; }} />
+      <TextEdit {blocks} {text} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
     {:else if textEdit}
       {@render textEdit(width)}
     {/if}

@@ -34,6 +34,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Beim Wechsel des Newsletters mit ungespeicherten Änderungen kommt nur noch eine Rückfrage statt zwei
   nacheinander.
 
+### Seiten: „Text ändern“ direkt in der Seite
+- Die Seiten unter „Mails an Leser“ haben jetzt wie die Mails den Reiter „Text ändern“: Titel, Texte, Knöpfe und die
+  Wörter des Anmeldeformulars lassen sich direkt in der Seite tippen.
+
 ### Verwaltung: Fehler aus 1.0.0 behoben
 - Beim Seitenwechsel liegen alte und neue Seite nicht mehr übereinander, und nichts wird mehr verzerrt. In den
   Einstellungen wechselt nur noch die rechte Spalte.

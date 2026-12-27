@@ -4331,3 +4331,18 @@ visible scrollbar.
 - **Decision:** `overview_layout` needs the assistant's right to send (it changes something); the tool only acts for the
   signed-in person, never over stdio.
 - **Decision:** The own arrangement is not written to the audit log. **Reason:** It only changes the own view.
+
+## 2026-12-26 – „Text ändern“ for reader pages too (card 106CCA0B)
+
+- **Decision (Lino 26.12. 10:53: „Ja, Seiten bekommen auch „Text ändern““):** pages under „Mails an Leser“ get the
+  same tab, through the block way of BDCDE5EA (`campaigns/text-edit` with `blocks`). Replaces “Reader pages stay with
+  „Gestalten““ of 25.12. and “not the reader pages” of 22.12. Pages still open in „Gestalten“, like block mails.
+- **The frame shows the blocks as „Gestalten“ does** (the white card), not the page in its reader frame; that stays
+  the preview beside or behind the editor. **Reason:** the reader page runs on a policy and markup of its own, and a
+  second way of marking places would be a second solution.
+- **The title is a field above the content in this tab too.** **Reason:** it is the largest text of the page and is
+  not a block.
+- **Signup form:** its four texts (label, placeholder in the field, consent, button) can be typed; the box to tick and
+  the sentence about unsubscribing are the program's (`data-text-fixed`, never a place). The limits of the block
+  settings apply.
+- A page has no text version: nothing is synced and no note about it appears.
