@@ -207,7 +207,8 @@ await p.getByTestId('signature-probe').waitFor();
 await p.getByTestId('sender-state').filter({ hasText: 'fehlt noch' }).waitFor();
 await assertStatus(p, p.getByTestId('sender-state'), 'error', 'Bei example.test fehlt noch: DKIM, DMARC. Nicht bestätigt: SPF (kann trotzdem stimmen)');
 await p.getByTestId('dns-howto').waitFor();
-await statusPictures(p, 'dns-eintraege', 'DNS-Prüfung bei „Beispielpraxis“: fehlende Einträge, offenes SPF und gültiges MX.', dnsRecord('spf'));
+const senderTitle = p.getByRole('heading', { name: 'Beispielpraxis', exact: true });
+await statusPictures(p, 'dns-eintraege', 'Die DNS-Zusammenfassung nennt fehlende Einträge und das offene SPF.', senderTitle);
 await images('03-sender-dns-missing');
 
 await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(BASE).origin });
@@ -238,6 +239,7 @@ assert.equal(await p.getByTestId('dns-howto').count(), 0, 'how-to text while eve
 // The key is shown once, not again as "Jetzt bei der Domain".
 assert.equal(await dnsRecord('dkim').getByText(dkimValue, { exact: true }).count(), 1);
 await images('05-sender-all-good');
+await statusPictures(p, 'dns-eingerichtet', 'Die DNS-Prüfung meldet mit grünem Haken, dass die Domain eingerichtet ist.', senderTitle);
 
 // A warning with all other required entries in order is also a warning in the summary and sender list.
 records['TXT _dmarc.example.test'] = [dmarcValue, 'v=DMARC1; p=reject'];

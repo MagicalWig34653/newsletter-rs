@@ -349,7 +349,10 @@
       <div class="grid grid-cols-[minmax(0,1fr)] items-center gap-x-[22px] gap-y-4 {size === 'l' ? 'sm:grid-cols-[190px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(0,1fr)_auto]' : ''}">
         {#if size === 'l'}<Envelope subject={loadingCharts ? '' : l.betreff} {sender} stamp={l.id} />{/if}
         <div class="min-w-0">
-          <h2 id="last-send-title" class="m-0 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">Letzter Versand · <span class="laden-wert"><CampaignStatus status={l.status} word={l.zustand} sent={l.gesendet} failed={l.fehlgeschlagen} /></span></h2>
+          <h2 id="last-send-title" class="m-0 flex flex-wrap items-center gap-x-1 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">
+            <span>Letzter Versand ·</span>
+            <span class="laden-wert flex"><CampaignStatus status={l.status} word={l.zustand} sent={l.gesendet} failed={l.fehlgeschlagen} /></span>
+          </h2>
           <p class="{subject} truncate"><span class="laden-wert">{l.betreff}</span></p>
           <p class="m-0">Freigegeben am <span class="laden-wert">{zeit(l.freigegeben)}</span></p>
           {#if l.status === 'sending' && l.offen}
