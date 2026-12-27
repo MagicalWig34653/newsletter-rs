@@ -402,7 +402,7 @@
   {:else if tile.id === 'unsubscribed'}
     {@render figureCard('Abgemeldet', d.abgemeldet, `${d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr`, 'abgemeldet', LogOut, false, nobody)}
   {:else if tile.id === 'undeliverable'}
-    {@render figureCard('Unzustellbar', d.unzustellbar, 'letzte Sendung gescheitert', 'unzustellbar', TriangleAlert, false, nobody)}
+    {@render figureCard('Unzustellbar', d.unzustellbar, 'letzte Mail kam nicht an', 'unzustellbar', TriangleAlert, false, nobody)}
   {:else if tile.id === 'subscribers_chart' || tile.id === 'changes_chart' || tile.id === 'sends_chart'}
     {@const which = tile.id === 'subscribers_chart' ? 'subscribers' : tile.id === 'changes_chart' ? 'changes' : 'sends'}
     {#if loadingCharts}

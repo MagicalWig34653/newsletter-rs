@@ -4379,3 +4379,27 @@ on a phone.
   hover. **Reason:** on a phone there is no pointer, so “Endgültig löschen” looked like any other button.
 - **Decision:** names, senders and addresses in lists wrap instead of ending in “…”. **Reason:** the cut part was
   the only place that showed it.
+
+## 2026-12-26 – Returned confirmation mails (card 82918C5C)
+
+- **Own table `confirmation_mails`** (migration 0097): one row per confirmation mail with a random mark, address and
+  server. „Unzustellbar“ is derived from it (the latest mail to the stored address failed, no confirmation since),
+  not stored as a status. Reason: sending again, changing the address and confirming lift it by themselves.
+- **Status stays** (`pending`, `unsubscribed`). The „unbestätigt“ filter and tile leave undeliverable ones out, as
+  „angemeldet“ already does.
+- **Subscribers are not marked** by a confirmation mail (new address, another newsletter): their newsletters arrive.
+  The page shows the failure next to the open new address.
+- **Refused at once** only counts when the answer names mailbox or domain (5.1.x, 5.4.4, „user unknown“ …). Reason:
+  any other 5xx of our own mail server (relaying, policy) would mark every address. A returned mail counts for every
+  final reason; delays (4.x) and a full mailbox never.
+- **Mails sent before** this change carry no mark and cannot be matched; sending again is needed.
+
+## 2026-12-27 – Returned confirmation mails: acceptance findings (card 82918C5C, order f-5abe2528)
+
+- **One rule for answer and stored state:** a refusal at once reads „unzustellbar“ only when it names mailbox or
+  domain; any other 5xx is a failed send („ließ sich nicht verschicken“), as before this card. Reason: the answer
+  and the page contradicted each other on „Relay access denied“.
+- **Advice follows the reason:** „check the spelling“ only for a missing mailbox or domain.
+- **Unsubscribed stays visible:** an unsubscribed address with a returned resubscribe mail is „unzustellbar“, the list
+  adds „abgemeldet“, the page offers no send or change step and says nothing is to do.
+- **Migration number 0097**, since 0096 is taken by `overview_layouts`.

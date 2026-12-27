@@ -5,11 +5,18 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+## [1.1.0] – 2026-12-27
+
+### Bestätigungs-Mails, die nicht ankommen
+- Kommt eine Bestätigungs-Mail zurück oder lehnt der Mailserver sie sofort ab, steht die Adresse auf „unzustellbar“,
+  mit dem Grund in einfachen Worten und dem nächsten Schritt auf ihrer Seite. Liste, Übersicht und KI-Assistent zeigen
+  dasselbe. An solche Adressen geht kein Newsletter; gelöscht wird nichts.
+- Das gilt für Mails, die nach dem Update verschickt werden. Wartet eine ältere Adresse vergeblich, tragen Sie sie
+  unter „Empfänger hinzufügen“ noch einmal ein.
+
 ### Seiten: „Text ändern“ direkt in der Seite
 - Die Seiten unter „Mails an Leser“ haben jetzt wie die Mails den Reiter „Text ändern“: Titel, Texte, Knöpfe und die
   Wörter des Anmeldeformulars lassen sich direkt in der Seite tippen.
-
-## [1.1.0] – 2026-12-27
 
 ### Anzeige und Lesbarkeit
 - Knöpfe, die etwas löschen, sind rot, nicht erst beim Darüberfahren. Erledigte Schritte vor der Freigabe tragen
