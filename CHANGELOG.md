@@ -6,6 +6,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ## [Unveröffentlicht]
 
 ### Editor
+- Auch unter „Text ändern“ Getipptes bleibt erhalten, wenn man sofort die Seite wechselt. Bisher ging es ohne
+  Hinweis verloren; beim angehaltenen Versand und unter „Mails an Leser“ kommt jetzt eine Rückfrage.
 - Beim Anlegen oder Anklicken eines Bausteins stehen seine Einstellungen wieder von oben da; bisher war am Rechner
   unter Umständen „Bild wählen“ weggerollt.
 - Wer direkt nach dem Tippen die Seite wechselt, verliert die letzte Eingabe nicht mehr, und „Entwürfe“ zeigt gleich den neuen Stand.

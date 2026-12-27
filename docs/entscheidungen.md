@@ -4273,3 +4273,10 @@ visible scrollbar.
 - **The shared button and `src/oauth.css` count as colour files** (PR 407 changed only colours there): layout and
   `ui-fixes`. The layout check runs in Chromium only, `ui-fixes` in all three engines.
 - **`ai-assist.mjs` joins the full run:** it was in none of the four parts, so not even the nightly run started it.
+
+## 2026-12-27 – Words typed under „Text ändern“ are not lost on a page switch (card 2FFF9A4A, order f-46a93395)
+
+- **Decision:** a draft stores them (the editor hands the pending apply to the page, which saves after it); pages saved
+  by their button only (paused send, mails to readers) ask before leaving. Until then the state reads „Noch nicht
+  gespeichert“. **Reason:** acceptance of 27.12.: the text reached the draft 0.5 s after the last key and was lost
+  without a word when the page was left before.

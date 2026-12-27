@@ -569,6 +569,13 @@ async function openTextEdit(href) {
   await mode('Text ändern').click();
   await frame.locator('[data-edit-text]').first().waitFor();
 }
+async function bothSchemes(name) {
+  for (const [scheme, word] of [['dark', 'dunkel'], ['light', 'hell']]) {
+    await p.emulateMedia({ colorScheme: scheme });
+    await warte(200);
+    await p.screenshot({ path: `${IMAGES}/${name}-${word}.png` });
+  }
+}
 const slow = async (route) => {
   if (route.request().method() === 'POST') await warte(1500);
   await route.continue();
@@ -583,7 +590,7 @@ for (const [id, anchor, kind] of [[pasted, 'vormittags', 'eingefügte Mail'], [b
     await typeAtEnd(anchor, words);
     // Never "saved" while the words are still on their way.
     await state.filter({ hasText: 'Noch nicht gespeichert' }).waitFor({ timeout: 1000 }).catch(() => lost.push(`${kind}, ${way}: claims to be saved`));
-    if (IMAGES && way === 'Link' && id === pasted) await p.screenshot({ path: `${IMAGES}/sofort-getippt-rechner-hell.png` });
+    if (IMAGES && way === 'Link' && id === pasted) await bothSchemes('sofort-getippt-rechner');
     if (way === 'Link') await p.getByRole('link', { name: 'Alle Entwürfe' }).click();
     if (way === 'Menü') await main.getByRole('link', { name: 'Medien', exact: true }).click();
     if (way === 'Zurück') {
@@ -596,7 +603,7 @@ for (const [id, anchor, kind] of [[pasted, 'vormittags', 'eingefügte Mail'], [b
     await mode('Text ändern').click();
     await frame.locator('[data-edit-text]').first().waitFor();
     await warte(2500);
-    if (IMAGES && way === 'Link' && id === pasted) await p.screenshot({ path: `${IMAGES}/sofort-zurueck-rechner-hell.png` });
+    if (IMAGES && way === 'Link' && id === pasted) await bothSchemes('sofort-zurueck-rechner');
     if (!(await place(words.trim()).count())) lost.push(`${kind}, ${way}: words lost`);
   }
 }
