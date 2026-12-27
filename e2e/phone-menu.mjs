@@ -178,7 +178,11 @@ for (const [engine, browser] of [['chromium', chrome], ['webkit', safari]]) {
     for (const y of [0, 300]) {
       await p.evaluate((y) => scrollTo(0, y), y);
       const below = await gap();
-      assert.ok(below >= 0 && below <= 12, `${at}: the selection bar is ${below} px above the lower edge (scrolled ${y})`);
+      // At the very top a short screen has no room for the whole bar under the filters: a sticky bar cannot rise above
+      // the start of its list, so there it sits directly at that start and comes up with the first scroll.
+      const atListStart = y === 0 && await selectionBar(p).evaluate((e) =>
+        e.parentElement.getBoundingClientRect().top - e.parentElement.parentElement.getBoundingClientRect().top <= 1);
+      assert.ok((below >= 0 && below <= 12) || (atListStart && below < 0), `${at}: the selection bar is ${below} px above the lower edge (scrolled ${y})`);
       assert.ok(await onTop(selectionBar(p)), `${at}: something lies over the selection bar`);
     }
     // At the end of the list it covers no recipient.
