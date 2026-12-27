@@ -129,9 +129,12 @@
   <!-- A long key is cut off after four lines; the button copies all of it. -->
   <span class="flex min-w-0 items-start gap-1.5">
     <code class="min-w-0 flex-1 rounded bg-muted px-1.5 py-1 text-[13px] break-all" title={text}><span class="line-clamp-4">{text}</span></code>
-    <Button variant="outline" size="sm" class="size-8 shrink-0 p-0 max-lg:size-11" onclick={() => copy(key, text)} aria-label="{label} kopieren" title="Kopieren">
-      {#if copied === key}<Check size={15} aria-hidden="true" />{:else}<Copy size={15} aria-hidden="true" />{/if}
-    </Button>
+    <span class="relative shrink-0">
+      <Button variant="outline" size="sm" class="size-8 p-0 max-lg:size-11" onclick={() => copy(key, text)} aria-label="{label} kopieren" title="Kopieren">
+        {#if copied === key}<Check size={15} aria-hidden="true" />{:else}<Copy size={15} aria-hidden="true" />{/if}
+      </Button>
+      <span role="status" class="pointer-events-none absolute top-full right-0 text-xs whitespace-nowrap text-muted-foreground">{copied === key ? 'Kopiert' : ''}</span>
+    </span>
   </span>
 {/snippet}
 
@@ -151,7 +154,7 @@
         <Button variant="outline" class="min-h-9 max-lg:min-h-11" disabled={running} onclick={() => check(d.name)}>
           {#if running}<LoaderCircle size={16} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />Prüfung läuft …{:else}<RefreshCw size={16} aria-hidden="true" />Jetzt prüfen{/if}
         </Button>
-        {#if d.removable}<Button variant="outline" class="min-h-9 max-lg:min-h-11" onclick={() => { removing = d; asking = true; }}>Entfernen</Button>{/if}
+        <Button variant="outline" class="min-h-9 max-lg:min-h-11" disabled={!d.removable} aria-describedby={d.removable ? undefined : `domain-${d.name}-locked`} onclick={() => { removing = d; asking = true; }}>Entfernen</Button>
       </div>
     </div>
 
@@ -213,7 +216,7 @@
     {/if}
 
     {#if !d.removable}
-      <p class="m-0 text-[13px] text-muted-foreground">Entfernen geht erst, wenn nichts mehr diese Domain nutzt.</p>
+      <p id="domain-{d.name}-locked" class="m-0 text-[13px] wrap-anywhere text-muted-foreground">Entfernen geht erst, wenn nichts mehr diese Domain nutzt: {d.uses.join(', ')}.</p>
     {/if}
   </section>
 {/snippet}

@@ -223,7 +223,12 @@ async fn uses(st: &Store) -> Result<BTreeMap<String, Used>, StoreError> {
     match customer.link_mode.as_str() {
         MODE_SUBDOMAIN => {
             if let Some(h) = host_of(url) {
-                add_use(&mut all, &h, Purpose::Links, "Adresse in E-Mails".into());
+                add_use(
+                    &mut all,
+                    &h,
+                    Purpose::Links,
+                    "Adresse in E-Mails (auch für Medien)".into(),
+                );
                 current = Some(h);
             }
         }

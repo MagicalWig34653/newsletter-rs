@@ -110,6 +110,7 @@ await is(entry(DOMAIN, 'dkim'), 'open');
 assert.equal(await entry(DOMAIN, 'dkim').getByRole('button').count(), 0, 'nothing to copy without the selector');
 await entry(DOMAIN, 'spf').getByRole('button', { name: /^Wert .*kopieren$/ }).click();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'v=spf1 ip4:203.0.113.7 ~all');
+await entry(DOMAIN, 'spf').getByText('Kopiert', { exact: true }).first().waitFor({ timeout: 5000 });
 
 // ---------------------------------------------------------------- Copy, enter at the provider, check now
 const dmarc = entry(DOMAIN, 'dmarc');
@@ -139,8 +140,10 @@ await checkNow(USED);
 await is(entry(USED, 'spf'), 'found');
 await is(entry(USED, 'dkim'), 'missing');
 await card(USED).getByText('1 Eintrag fehlt oder ist falsch').waitFor();
-assert.equal(await card(USED).getByRole('button', { name: 'Entfernen' }).count(), 0, 'a used domain offers no removal');
-await card(USED).getByText('Entfernen geht erst', { exact: false }).waitFor();
+// Locked, and the sentence below names what uses the domain.
+assert.equal(await card(USED).getByRole('button', { name: 'Entfernen' }).isDisabled({ timeout: 5000 }), true, 'a used domain cannot be removed');
+await card(USED).getByText(/Entfernen geht erst, wenn nichts mehr diese Domain nutzt: Absender /).waitFor({ timeout: 5000 });
+await p.getByTestId('domain-card').getByText('Adresse in E-Mails (auch für Medien)', { exact: true }).waitFor({ timeout: 5000 });
 assert.equal(await card(DOMAIN).getByRole('button', { name: 'Entfernen' }).count(), 1);
 await p.getByRole('heading', { name: 'Adresse in E-Mails' }).waitFor();
 await images('12-1-domains', 'Ist sofort klar, welcher Eintrag fehlt und wo man ihn kopiert?');
