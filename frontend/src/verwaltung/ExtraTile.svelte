@@ -6,6 +6,7 @@
   import { Skeleton } from '$lib/components/ui/skeleton';
   import { anfrage, app, href, shortMoment, zahl } from './api.svelte';
   import SenderStatus from './SenderStatus.svelte';
+  import CampaignStatus from './CampaignStatus.svelte';
   import type { Sender } from './senders';
 
   type Send = { id: number; betreff: string; status: string; gesendet: number; offen: number; fehlgeschlagen: number };
@@ -67,7 +68,8 @@
       {@const total = running.gesendet + running.offen + running.fehlgeschlagen}
       <p class="m-0 font-semibold [overflow-wrap:anywhere]">{running.betreff}</p>
       <p class="m-0 text-sm text-muted-foreground">
-        {running.status === 'paused' ? 'Angehalten · ' : ''}<span class="font-bold text-key-small">{zahl(running.gesendet + running.fehlgeschlagen)}</span> von {zahl(total)} verschickt
+        <CampaignStatus status={running.status} word={running.status === 'paused' ? 'angehalten' : running.status === 'sending' ? 'im Versand' : 'Versand beginnt'} /> ·
+        <span class="font-bold text-key-small">{zahl(running.gesendet + running.fehlgeschlagen)}</span> von {zahl(total)} verschickt
         <span class="progress mt-1" style:--share="{((running.gesendet + running.fehlgeschlagen) / total) * 100}%"></span>
       </p>
       <p class="m-0 mt-1 flex flex-wrap items-center gap-3">

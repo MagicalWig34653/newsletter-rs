@@ -14,6 +14,7 @@
   import PickTemplate from '../PickTemplate.svelte';
   import SelectableCard from '../SelectableCard.svelte';
   import SelectionBar from '../SelectionBar.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
   import { Selection } from '../selection.svelte';
 
   type V = { id: number; betreff: string; status: string; angelegt: string; editable?: boolean };
@@ -111,7 +112,7 @@
               <Envelope live unposted indent={!!v.editable} subject={v.betreff} {sender} preview={`/admin/api/campaigns/${v.id}/preview`} />
               <span class="flex items-center justify-between gap-2 px-2 pb-1 text-sm text-muted-foreground">
                 <span>Angelegt {datum(v.angelegt)}</span>
-                <span class="inline-flex h-6 shrink-0 items-center rounded-sm border bg-muted px-2 text-xs font-medium whitespace-nowrap">Entwurf</span>
+                <StatusLabel status="neutral" word="Entwurf" class="min-h-6 text-[13px] font-medium" />
               </span>
             </a>
           </SelectableCard>

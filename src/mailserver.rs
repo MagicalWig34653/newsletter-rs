@@ -714,7 +714,7 @@ impl Store {
         if !old.host.eq_ignore_ascii_case(&checked.host) {
             // SPF was checked for the former host.
             sqlx::query(
-                "UPDATE senders SET dns_state = 'unchecked', dns_missing = '' WHERE mail_server_id = ?",
+                "UPDATE senders SET dns_state = 'unchecked', dns_missing = '', dns_warnings = '' WHERE mail_server_id = ?",
             )
             .bind(id)
             .execute(self.pool())

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ArrowLeft, Check, CircleHelp, Copy, LoaderCircle, RefreshCw, TriangleAlert, X } from '@lucide/svelte';
+  import { ArrowLeft, Check, Copy, LoaderCircle, RefreshCw } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { anfrage, href } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
@@ -9,6 +9,8 @@
   import Meldung from '../Meldung.svelte';
   import SenderStatus from '../SenderStatus.svelte';
   import SignatureProbe from '../SignatureProbe.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
+  import { checkMarks } from '../status-marks';
   import type { DnsReport, RecordStatus, Sender } from '../senders';
 
   /** The DNS entries of one sender's domain to copy, each checked live (card CE415332). */
@@ -21,14 +23,6 @@
   let checkError = $state('');
   let copied = $state('');
 
-  const TONE: Record<RecordStatus, string> = {
-    ok: 'border-border bg-muted text-ok-mark',
-    warning: 'border-warn/50 bg-warn-soft text-warn',
-    failed: 'border-destructive/50 bg-destructive/10 text-destructive',
-    missing: 'border-destructive/50 bg-destructive/10 text-destructive',
-    unknown: 'border-border bg-muted text-muted-foreground',
-    skipped: 'border-border bg-muted text-muted-foreground',
-  };
   const WORD: Record<RecordStatus, string> = { ok: 'in Ordnung', warning: 'bitte prüfen', failed: 'falsch', missing: 'fehlt', unknown: 'offen', skipped: 'nicht geprüft' };
 
   /** An entry the program says it can do without (not one that just was not checked). */
@@ -68,15 +62,6 @@
   }
 </script>
 
-{#snippet icon(status: RecordStatus)}
-  <span class="flex size-7 shrink-0 items-center justify-center rounded-full border {TONE[status]}">
-    {#if status === 'ok'}<Check size={16} aria-hidden="true" />
-    {:else if status === 'warning'}<TriangleAlert size={15} aria-hidden="true" />
-    {:else if status === 'unknown' || status === 'skipped'}<CircleHelp size={16} aria-hidden="true" />
-    {:else}<X size={16} aria-hidden="true" />{/if}
-  </span>
-{/snippet}
-
 {#snippet field(label: string, text: string, what: string)}
   <dt class="pt-1 text-muted-foreground">{label}</dt>
   <dd class="m-0 flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:gap-2">
@@ -96,7 +81,7 @@
 {:else}
   <Kopf titel={sender.name} text="{sender.address} · über „{sender.mail_server.bezeichnung}“">
     {#snippet aktionen()}
-      <Button variant="outline" disabled={checking} onclick={check}>
+      <Button variant="outline" class="min-w-36" disabled={checking} onclick={check}>
         {#if checking}<LoaderCircle size={16} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />Prüfung läuft …{:else}<RefreshCw size={16} aria-hidden="true" />Erneut prüfen{/if}
       </Button>
     {/snippet}
@@ -104,6 +89,7 @@
 
   <div class="page-scroll grid content-start gap-4">
     <section class="grid gap-2 rounded-xl border bg-card p-4">
+      <h2 class="m-0 text-base font-semibold">DNS-Prüfung</h2>
       <SenderStatus status={sender.status} domain={sender.domain} />
       <!-- How to enter the records only while something is still to do (acceptance f-ad93cfa7 N1). -->
       {#if sender.status.state !== 'ready'}
@@ -121,12 +107,12 @@
     {:else if report}
       <ul class="m-0 grid list-none gap-3 p-0" aria-busy={checking} aria-live="polite">
         {#each report.records as record (record.id)}
-          <li class="flex gap-3 rounded-xl border p-4" data-testid="dns-record-{record.id}" data-status={record.status}>
-            {@render icon(notNeeded(record) ? 'ok' : record.status)}
+          <li class="rounded-xl border p-4" data-testid="dns-record-{record.id}" data-status={record.status}>
             <div class="min-w-0 flex-1">
               <p class="m-0 flex flex-wrap items-baseline gap-x-2 font-medium">
                 {record.title}
-                <span class="text-xs font-normal whitespace-nowrap text-muted-foreground">{notNeeded(record) ? 'nicht nötig' : WORD[record.status] + (record.optional ? ' · freiwillig' : '')}</span>
+                <StatusLabel status={checkMarks[record.status]} word={notNeeded(record) ? 'nicht nötig' : WORD[record.status]} class="text-[13px] font-normal" />
+                {#if record.optional && !notNeeded(record)}<span class="text-[13px] font-normal text-muted-foreground">· freiwillig</span>{/if}
               </p>
               <p class="m-0 mt-0.5 text-sm break-words">{record.message}</p>
               {#if record.entry && !notNeeded(record)}
@@ -144,17 +130,19 @@
         {/each}
       </ul>
     {/if}
-    {#if sender.dkim_mode === 'own'}
-      <SignatureProbe id={sender.id} />
-    {:else}
-      <aside class="rounded-xl border bg-card p-4" aria-labelledby="real-mail-heading">
-        <h2 id="real-mail-heading" class="m-0 text-base font-semibold">An einer echten Mail prüfen</h2>
-        <p class="mb-0 mt-2 text-sm text-muted-foreground">
-          Ob Ihre Mails wirklich unterschrieben ankommen, sehen Sie nach einer Test-Mail: Wählen Sie in Ihrem Mailprogramm
-          „Original anzeigen“ oder „Nachrichtenquelle“ und suchen Sie in den Kopfzeilen (den technischen Angaben) nach
-          <code>spf=pass</code>, <code>dkim=pass</code> und <code>dmarc=pass</code>.
-        </p>
-      </aside>
+    {#if report || checkError}
+      {#if sender.dkim_mode === 'own'}
+        <SignatureProbe id={sender.id} />
+      {:else}
+        <aside class="rounded-xl border bg-card p-4" aria-labelledby="real-mail-heading">
+          <h2 id="real-mail-heading" class="m-0 text-base font-semibold">An einer echten Mail prüfen</h2>
+          <p class="mb-0 mt-2 text-sm text-muted-foreground">
+            Ob Ihre Mails wirklich unterschrieben ankommen, sehen Sie nach einer Test-Mail: Wählen Sie in Ihrem Mailprogramm
+            „Original anzeigen“ oder „Nachrichtenquelle“ und suchen Sie in den Kopfzeilen (den technischen Angaben) nach
+            <code>spf=pass</code>, <code>dkim=pass</code> und <code>dmarc=pass</code>.
+          </p>
+        </aside>
+      {/if}
     {/if}
   </div>
 {/if}

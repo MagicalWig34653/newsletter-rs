@@ -15,6 +15,7 @@
   import Loading from '../Laden.svelte';
   import MailSwitch from '../MailSchalter.svelte';
   import Alert from '../Meldung.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
 
   type Integration = 'domain' | 'php';
   type AddressMode = 'default' | 'subdomain' | 'website';
@@ -330,7 +331,7 @@
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span class="font-medium [overflow-wrap:anywhere]">{way.name}</span>
-              <span class="rounded-sm border bg-muted px-2 py-0.5 text-xs font-medium">{way.status === 'test' ? 'Test' : 'Für alle frei'}</span>
+              <StatusLabel status={way.status === 'test' ? 'unchecked' : 'ok'} word={way.status === 'test' ? 'Test' : 'Für alle frei'} class="text-[13px] font-medium" />
             </div>
             <span class="mt-1 block text-sm text-muted-foreground">
               {integrationLabel(way.integration)} · {#if way.tag_id}Setzt den Tag <a class="underline underline-offset-2" href={href(`/recipients?tag=${way.tag_id}`)}>„{way.tag_name}“</a>{:else}Meldet zum Newsletter an, ohne Tag{/if}

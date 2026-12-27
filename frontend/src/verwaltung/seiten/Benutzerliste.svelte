@@ -10,6 +10,7 @@
   import Laden from '../Laden.svelte';
   import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
+  import PersonStatus from '../PersonStatus.svelte';
 
   // Whoever has several newsletters must see for which one they are creating.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
@@ -122,8 +123,7 @@
             <div class="flex flex-wrap items-center gap-2">
               <strong class="truncate"><span class="laden-wert">{b.name}</span></strong>
               {#if b.id === ich}<span class="rounded-sm bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
-              {#if b.gesperrt}<span class="rounded-sm border border-destructive/40 px-2 text-xs font-medium text-destructive">{b.removed ? 'entfernt' : 'gesperrt'}</span>{/if}
-              {#if !b.eingerichtet && !b.gesperrt}<span class="rounded-sm border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">noch nicht eingerichtet</span>{/if}
+              <span class="laden-wert"><PersonStatus removed={b.removed} blocked={b.gesperrt} setUp={b.eingerichtet} /></span>
             </div>
             <div class="truncate text-sm text-muted-foreground"><span class="laden-wert">{b.email}</span></div>
           </div>

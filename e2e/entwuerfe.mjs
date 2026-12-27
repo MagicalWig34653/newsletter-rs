@@ -6,6 +6,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { assertStatus, statusPictures } from './status-appearance.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, MEMBER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, VERWALTER_LINK, DB_CONTAINER oder DB_NAME fehlt');
@@ -238,6 +239,7 @@ await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
 // Drafts are letters that have not been posted yet: envelopes with an empty window for the stamp.
 await p.locator('main li.list-row').first().getByTestId('envelope').waitFor();
+await assertStatus(p, p.locator('main li.list-row').first(), 'neutral', 'Entwurf');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).first().click();
 await h1(p, 'Neuer Entwurf');
 await art('Vorschau').click();
@@ -428,6 +430,7 @@ await p.getByRole('button', { name: 'Fortsetzen' }).waitFor().catch(async (e) =>
 });
 await nav(p, 'Versände');
 await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByText('noch 1 offen').waitFor();
+await assertStatus(p, p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByTestId('zustand'), 'warning', 'angehalten');
 
 // ---------------------------------------------------------------- Spam assessment in „Test und Freigabe“
 // With SPAM_IMAGES=<dir> every state is also written as an image (light/dark, desktop/phone).
@@ -474,10 +477,18 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   await p.waitForURL(/\/admin\/drafts\/\d+$/);
 
   await box.getByText('Bitte ansehen · 4 Hinweise', { exact: true }).waitFor();
+  await assertStatus(p, box.getByTestId('spam-verdict'), 'warning', 'Bitte ansehen · 4 Hinweise');
   await box.getByText('Im Text steht „www.example.test“, der Link führt zu „shop.example.test“.').waitFor();
   await box.getByText('Betreff in Großbuchstaben', { exact: true }).waitFor();
   await box.getByText('Fast nur Bilder, kaum Text', { exact: true }).waitFor();
   await box.getByText(/^Freigeben geht trotzdem\./).waitFor();
+  await statusPictures(p, 'spam-einschaetzung', 'Entwurf: Die Spam-Einschätzung bittet um Prüfung und nennt die Hinweise.', async (device) => {
+    if (device !== 'Rechner') {
+      const settings = p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).filter({ visible: true });
+      if (await settings.count() && (await settings.getAttribute('aria-expanded')) === 'false') await settings.click();
+    }
+    return box.getByTestId('spam-verdict');
+  });
   await shot('1-hinweise');
   // It only warns: the test mail can be sent as usual.
   assert.ok(await p.getByRole('button', { name: 'Test-Mail an mich' }).isEnabled());
@@ -494,6 +505,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   await p.getByLabel('HTML der Mail', { exact: true }).fill('');
   await p.getByLabel('Betreff').fill('Neue Termine im Januar');
   await box.getByText('Unauffällig', { exact: true }).waitFor();
+  await assertStatus(p, box.getByTestId('spam-verdict'), 'success', 'Unauffällig');
   await box.getByText(/^Betreff, Absender, Links und Bilder geprüft\./).waitFor();
   await shot('3-unauffaellig');
 
@@ -647,7 +659,14 @@ await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
   }
   await p.goto(report);
   await list(p).getByRole('link', { name: leserAdresse, exact: true }).waitFor();
+  await assertStatus(p, p.getByTestId('zustand'), 'error', 'gescheitert');
   await images(p, 'with-right', 'Hier prüfen: Im Versandbericht ist jede nicht zustellbare Adresse unterstrichen und führt zum Empfänger.');
+  await statusPictures(p, 'versandbericht-gescheitert', 'Versandbericht: Bei keiner erfolgreichen Zustellung lautet der Gesamtstatus „gescheitert“.');
+  await p.goto(`${BASE}/admin/campaigns`);
+  const failedSend = p.locator(`a[href$="/campaigns/${entwurfNr}"]`).getByTestId('zustand');
+  await failedSend.waitFor();
+  await assertStatus(p, failedSend, 'error', 'gescheitert');
+  await p.goto(report);
   await p.setViewportSize(RECHNER);
   await list(p).getByRole('link', { name: leserAdresse, exact: true }).click();
   await h1(p, leserAdresse);

@@ -3,6 +3,7 @@
   // keyboard focus and is read as „Status: …“. `withWord` (page of one address): symbol and word together.
   // `unsubscribed` (list): an undeliverable address that also unsubscribed shows both symbols.
   import StatusIcon from './StatusIcon.svelte';
+  import StatusLabel from './StatusLabel.svelte';
   import { statusMarks } from './status-marks';
 
   let {
@@ -31,9 +32,7 @@
 />
 
 {#if withWord}
-  <span class="inline-flex h-6 items-center gap-2 align-middle text-sm whitespace-nowrap">
-    <StatusIcon status={key} />{word}
-  </span>
+  <StatusLabel status={key} {word} size={18} class="min-h-6 gap-2 text-sm" />
 {:else}
   <!-- Target 44×44 px; the negative margins keep the row as high as a line of text and the symbol flush left. -->
   <span

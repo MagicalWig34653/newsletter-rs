@@ -4418,3 +4418,13 @@ on a phone.
   AFC6A363 (status colours on the other pages) builds on; it extends them, it does not add a second set. The rule
   there fits already: green = fine, yellow = waits, red = failed, grey = ended or not needed; the colour sits on the
   symbol, the word stays in text colour.
+
+## 2026-12-27 – Shared status labels in the administration (card AFC6A363)
+
+- The DNS check stores advisory findings separately so the sender list and the detail show the same status on reload.
+  The existing status fields and words for MCP stay compatible. Older stored checks get the distinction when run again.
+- A completed send is green. When a send has failed deliveries and none succeeded, the list and the report say
+  „gescheitert“ in red. A completed send with successful and failed deliveries still names the failures separately.
+- A ready bot-protection entry is green, an entry explicitly without protection red, and an unused or unconfigured
+  entry grey. Spam advice is yellow because it calls for review. A draft, an archived newsletter and a disabled reader
+  mail are grey.

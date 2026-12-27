@@ -13,6 +13,7 @@
   import Laden from '../Laden.svelte';
   import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
+  import PersonStatus from '../PersonStatus.svelte';
   import ObjectHistory from '../ObjectHistory.svelte';
 
   let { id }: { id: string } = $props();
@@ -325,9 +326,7 @@
     <div class="mb-4 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       <h1 class="m-0 break-words">{person.name}</h1>
       {#if page.own}<span class="rounded-sm bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
-      {#if person.blocked}<span class="rounded-sm border border-destructive/40 px-2 text-xs font-medium text-destructive">{person.removed ? 'entfernt' : 'gesperrt'}</span>
-      {:else if !person.set_up}<span class="rounded-sm border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">noch nicht eingerichtet</span>
-      {:else}<span class="rounded-sm border border-ok/40 px-2 text-xs font-medium text-ok">aktiv</span>{/if}
+      <PersonStatus removed={person.removed} blocked={person.blocked} setUp={person.set_up} />
       {#if person.manages_all}<span class="rounded-sm border px-2 text-xs font-medium text-muted-foreground">verwaltet alle Newsletter</span>{/if}
     </div>
 

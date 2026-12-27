@@ -9,6 +9,7 @@ import { connect, createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { fakeDns, foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { assertStatus, statusPictures } from './status-appearance.mjs';
 
 const { DNS_PORT, BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, MAILSERVER_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(DNS_PORT && BASE && API && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
@@ -291,8 +292,11 @@ async function verdictInSight(name, check, expected) {
 
 // Nothing published yet: said in plain words, with what to do.
 await verdictInSight('15-probe-key-missing', upload, 'Der Schlüssel steht noch nicht bei example.test.');
+await assertStatus(p, verdict, 'error', /^Der Schlüssel steht noch nicht bei example\.test\./);
 records[`TXT ${ownName}`] = [ownValue];
 await verdictInSight('16-probe-valid', upload, 'Die Unterschrift ist gültig.');
+await assertStatus(p, verdict, 'success', /^Die Unterschrift ist gültig\./);
+await statusPictures(p, 'unterschrift-probe', 'Unterschrift-Probe: Das Ergebnis steht direkt unter der Eingabe.', verdict);
 // Pasted and changed on the way.
 const changed = `${raw.replace(/\r\n/g, '\n')}Angehängte Werbung\n`;
 await verdictInSight('17-probe-changed', () => paste(changed), 'Der Inhalt der Mail wurde unterwegs verändert');
@@ -408,6 +412,7 @@ await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 const senderWarning = p.getByRole('status').filter({ hasText: 'Senden geht trotzdem.' });
 await senderWarning.waitFor();
 assert.match(await senderWarning.innerText(), /example\.test/);
+await assertStatus(p, senderWarning, 'warning', /Senden geht trotzdem\.$/);
 await images(p, '16a-draft-test-mail-sender-warning');
 const testMail = await mail('chef@example.test', 'Vereinsnachricht');
 const fromAssigned = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent('from:"nord@example.test" subject:"Vereinsnachricht"')}`)).json();
