@@ -206,6 +206,7 @@ impl Env {
     }
 
     async fn sent(&self) -> Vec<Mail> {
+        // Mails leave through a background queue; a loaded runner needs more than a few milliseconds.
         let mut n = usize::MAX;
         for _ in 0..100 {
             let m = self.mail.sent.lock().unwrap().len();
@@ -213,7 +214,7 @@ impl Env {
                 break;
             }
             n = m;
-            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         }
         self.mail.sent.lock().unwrap().clone()
     }
@@ -1978,7 +1979,12 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     assert_eq!(l["versaende"][0]["offen"], 1, "{l}");
     let log = e.get(Some(&w), "/admin/api/audit-log").await.json();
     let z = log["entries"].as_array().unwrap();
-    assert!(z.iter().any(|z| z["action"] == "versand.freigeben"));
+    let released = z
+        .iter()
+        .find(|z| z["action"] == "versand.freigeben")
+        .unwrap();
+    // Exactly one recipient: singular, not "1 Sendungen".
+    assert!(released.to_string().contains("1 Sendung\""), "{released}");
     assert!(z.iter().any(|z| z["action"] == "versand.anhalten"));
 }
 

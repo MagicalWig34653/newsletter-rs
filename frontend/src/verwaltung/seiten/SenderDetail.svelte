@@ -80,7 +80,7 @@
 {#snippet field(label: string, text: string, what: string)}
   <dt class="pt-1 text-muted-foreground">{label}</dt>
   <dd class="m-0 flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:gap-2">
-    <code class="max-w-full min-w-0 rounded bg-muted px-1.5 py-1 break-all sm:flex-1">{text}</code>
+    <code class="max-w-full min-w-0 rounded bg-muted px-1.5 py-1 [overflow-wrap:anywhere] sm:flex-1">{text}</code>
     <Button variant="outline" size="sm" class="h-7 shrink-0 px-2" onclick={() => copy(text)} aria-label="{label} kopieren ({what})">
       {#if copied === text}<Check size={14} aria-hidden="true" />Kopiert{:else}<Copy size={14} aria-hidden="true" />Kopieren{/if}
     </Button>

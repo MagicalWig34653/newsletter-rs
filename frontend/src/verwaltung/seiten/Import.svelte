@@ -152,7 +152,7 @@
             class="{buttonVariants({ variant: a.id === 'zip' && !etwas ? 'default' : 'outline' })} shrink-0 cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
             >Datei wählen</label
           >
-          <span id="datei-{a.id}-name" class="min-w-0 truncate text-sm {dateien[a.id] ? '' : 'text-muted-foreground'}">{dateien[a.id]?.name ?? 'Keine Datei gewählt'}</span>
+          <span id="datei-{a.id}-name" class="min-w-0 text-sm {dateien[a.id] ? '' : 'text-muted-foreground'}">{dateien[a.id]?.name ?? 'Keine Datei gewählt'}</span>
         </div>
         <p id="datei-{a.id}-hinweis" class="m-0 text-xs text-muted-foreground">{a.hinweis}</p>
       </div>

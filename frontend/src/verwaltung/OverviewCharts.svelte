@@ -258,30 +258,30 @@
             <thead class="sticky top-0 bg-background text-left text-xs text-muted-foreground">
               <tr>
                 {#if which === 'sends'}
-                  <th class="px-2 sm:px-3 py-2 font-medium" scope="col">Versand</th><th class="px-2 sm:px-3 py-2 font-medium" scope="col">Freigegeben</th>
-                  <th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Zugestellt</th><th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Gescheitert</th>
+                  <th class="px-1.5 sm:px-3 py-2 font-medium" scope="col">Versand</th><th class="px-1.5 sm:px-3 py-2 font-medium" scope="col"><span class="sm:hidden">Datum</span><span class="hidden sm:inline">Freigegeben</span></th>
+                  <th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Zugestellt</th><th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Gescheitert</th>
                 {:else if which === 'subscribers'}
-                  <th class="px-2 sm:px-3 py-2 font-medium" scope="col">{big.unit === 'day' ? 'Tag' : 'Monat'}</th>
-                  <th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Angemeldet</th>
-                  <th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Neu</th><th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Abgemeldet</th>
+                  <th class="px-1.5 sm:px-3 py-2 font-medium" scope="col">{big.unit === 'day' ? 'Tag' : 'Monat'}</th>
+                  <th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Angemeldet</th>
+                  <th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Neu</th><th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Abgemeldet</th>
                 {:else}
-                  <th class="px-2 sm:px-3 py-2 font-medium" scope="col">{big.unit === 'day' ? 'Tag' : 'Monat'}</th>
-                  <th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Anmeldungen</th><th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Abmeldungen</th>
+                  <th class="px-1.5 sm:px-3 py-2 font-medium" scope="col">{big.unit === 'day' ? 'Tag' : 'Monat'}</th>
+                  <th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Anmeldungen</th><th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Abmeldungen</th>
                 {/if}
               </tr>
             </thead>
             <tbody>
               {#if which === 'sends'}
                 {#each big.sends ?? [] as s (s.id)}
-                  <tr class="border-t"><th class="px-2 sm:px-3 py-1.5 text-left font-normal [overflow-wrap:anywhere]" scope="row">{s.subject}</th><td class="px-2 sm:px-3 py-1.5 whitespace-nowrap">{sendDate(s)}</td><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(s.delivered)}</td><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(s.failed)}</td></tr>
+                  <tr class="border-t"><th class="px-1.5 sm:px-3 py-1.5 text-left font-normal [overflow-wrap:anywhere]" scope="row">{s.subject}</th><td class="px-1.5 sm:px-3 py-1.5 whitespace-nowrap">{sendDate(s)}</td><td class="px-1.5 sm:px-3 py-1.5 text-right">{zahl(s.delivered)}</td><td class="px-1.5 sm:px-3 py-1.5 text-right">{zahl(s.failed)}</td></tr>
                 {/each}
               {:else if which === 'subscribers'}
                 {#each subscriberPoints(big) as p, i (p.key)}
-                  <tr class="border-t"><th class="px-2 sm:px-3 py-1.5 text-left font-normal whitespace-nowrap" scope="row">{p.row}</th><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(p.values[0])}</td><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(big.changes[i]?.signups ?? 0)}</td><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(big.changes[i]?.unsubscribes ?? 0)}</td></tr>
+                  <tr class="border-t"><th class="px-1.5 sm:px-3 py-1.5 text-left font-normal whitespace-nowrap" scope="row">{p.row}</th><td class="px-1.5 sm:px-3 py-1.5 text-right">{zahl(p.values[0])}</td><td class="px-1.5 sm:px-3 py-1.5 text-right">{zahl(big.changes[i]?.signups ?? 0)}</td><td class="px-1.5 sm:px-3 py-1.5 text-right">{zahl(big.changes[i]?.unsubscribes ?? 0)}</td></tr>
                 {/each}
               {:else}
                 {#each changePoints(big) as p (p.key)}
-                  <tr class="border-t"><th class="px-2 sm:px-3 py-1.5 text-left font-normal whitespace-nowrap" scope="row">{p.row}</th><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(p.values[0])}</td><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(p.values[1])}</td></tr>
+                  <tr class="border-t"><th class="px-1.5 sm:px-3 py-1.5 text-left font-normal whitespace-nowrap" scope="row">{p.row}</th><td class="px-1.5 sm:px-3 py-1.5 text-right">{zahl(p.values[0])}</td><td class="px-1.5 sm:px-3 py-1.5 text-right">{zahl(p.values[1])}</td></tr>
                 {/each}
               {/if}
             </tbody>

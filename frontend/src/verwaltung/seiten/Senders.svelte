@@ -199,11 +199,11 @@
         <li class="flex min-w-0 flex-col gap-3 rounded-xl border p-4" data-testid="sender-{s.id}">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <strong class="truncate">{s.name}</strong>
+              <strong class="min-w-0 [overflow-wrap:anywhere]">{s.name}</strong>
               {#if s.standard}<span class="rounded-sm bg-brand-soft px-2 text-xs font-medium text-brand">Standard</span>{/if}
               {#if s.used_here && list.length > 1}<span class="rounded-sm border px-2 text-xs font-medium text-muted-foreground">Versendet diesen Newsletter</span>{/if}
             </div>
-            <div class="truncate text-sm text-muted-foreground">{s.address}</div>
+            <div class="text-sm [overflow-wrap:anywhere] text-muted-foreground">{s.address}</div>
           </div>
           <SenderStatus status={s.status} domain={s.domain} />
           <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
