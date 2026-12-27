@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Status eines Empfängers als kleines Etikett.
-  // `zweizeilig` (Liste): Unter 1280 px bricht das lange „dauerhaft ausgeschlossen“ in der gleich hohen Marke um, sonst
-  // drängt es die Nachbarspalten in eine zweite Zeile (Sprung beim Laden).
+  // Status of a recipient as a small label.
+  // `zweizeilig` (list): below 1280 px the long „dauerhaft ausgeschlossen“ wraps inside the equally tall badge,
+  // otherwise it pushes the neighbouring columns into a second line (jump while loading).
   let { status, unzustellbar = false, zweizeilig = false }: { status: string; unzustellbar?: boolean; zweizeilig?: boolean } = $props();
   const text: Record<string, string> = {
     subscribed: 'angemeldet',

@@ -33,6 +33,7 @@
   import BotProtection from './seiten/BotProtection.svelte';
   import Einstellungen from './seiten/Einstellungen.svelte';
   import Mailserver from './seiten/Mailserver.svelte';
+  import DomainsAndWebsite from './seiten/DomainsAndWebsite.svelte';
   import Senders from './seiten/Senders.svelte';
   import SenderDetail from './seiten/SenderDetail.svelte';
   import Konto from './seiten/Konto.svelte';
@@ -76,7 +77,8 @@
   <NoAccess />
 {:else}
   <Shell {titel}>
-    {#key app.pfad}
+    <!-- The settings keep their page while the category changes; only the right column is swapped. -->
+    {#key teil.startsWith('/settings') ? '/settings' : app.pfad}
       {#if teil === '/account'}
         <Konto />
       {:else if !bereich}
@@ -114,6 +116,8 @@
         <Mailserver />
       {:else if bereich.id === 'senders'}
         {#if teile[1]}<SenderDetail id={teile[1]} />{:else}<Senders />{/if}
+      {:else if bereich.id === 'domains'}
+        <DomainsAndWebsite />
       {:else if bereich.id === 'newsletter'}
         <Newsletters />
       {:else if bereich.id === 'server'}
@@ -127,6 +131,6 @@
   </Shell>
 {/if}
 
-<!-- Erst bei Bedarf eingehängt: So liegt die Rückfrage über einem schon offenen Dialog. -->
+<!-- Mounted only when needed: that way the question lies above an already open dialog. -->
 {#if nachfrage.text !== null}<Bestaetigung />{/if}
 {#if mailfrage.angaben !== null}<MailBestaetigung />{/if}

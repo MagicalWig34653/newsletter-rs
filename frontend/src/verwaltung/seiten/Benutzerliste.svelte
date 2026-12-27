@@ -11,9 +11,9 @@
   import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
 
-  // Wer mehrere Newsletter hat, muss sehen, für welchen er anlegt.
+  // Whoever has several newsletters must see for which one they are creating.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
-  // Beispiele für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text.
+  // Samples for the placeholder (Laden.svelte): only the length counts, they never appear as text.
   const BEISPIELE: Benutzer[] = [0, 1, 2, 3].map((i) => ({
     id: -i - 1,
     email: 'person@example.test',

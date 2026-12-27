@@ -83,6 +83,6 @@ pub(super) async fn delete(State(a): St, h: HeaderMap, body: Bytes) -> Response 
             "in_flight": d.in_flight,
             "missing": d.missing + asked.saturating_sub(ids.len()),
         })),
-        Err(e) => store_fehler("Empfänger löschen", e),
+        Err(e) => store_fehler("Delete recipient", e),
     }
 }

@@ -10,18 +10,18 @@ use std::sync::Arc;
 async fn main() {
     #[cfg(feature = "e2e")]
     exit_with_parent();
-    // Protokoll nach stderr: stdout gehört den Ausgaben der Unterkommandos (z. B. JSON).
+    // Log to stderr: stdout belongs to the output of the subcommands (e.g. JSON).
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(protokollstufe())
         .init();
     if let Err(e) = run().await {
-        tracing::error!("Abbruch: {e}");
+        tracing::error!("Aborted: {e}");
         std::process::exit(1);
     }
 }
 
-/// Die Protokollstufe ist fest `info`; nur der E2E-Bau liest `RUST_LOG` (Testhaken, leiseres Protokoll).
+/// The log level is fixed at `info`; only the E2E build reads `RUST_LOG` (test hook, quieter log).
 fn protokollstufe() -> tracing_subscriber::EnvFilter {
     if cfg!(feature = "e2e") {
         tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())
@@ -76,7 +76,7 @@ async fn finish_start(
     if let Some(old) = &cfg.schluessel_alt {
         let n = newsletter::customer::rotate_key(store, old, &cfg.schluessel).await?;
         tracing::info!(
-            "Schlüsselwechsel: {n} Geheimnisse neu verschlüsselt; NEWSLETTER_ENCRYPTION_KEY_OLD kann jetzt weg"
+            "Key rotation: {n} secrets re-encrypted; NEWSLETTER_ENCRYPTION_KEY_OLD can be removed now"
         );
     }
     installation.neu_lesen(store).await?;
@@ -89,7 +89,7 @@ async fn run() -> Result<(), Fehler> {
         args.first().map(String::as_str),
         Some("--version" | "version")
     ) {
-        // Revision kommt beim Bau des Abbilds aus der CI (Docker-Argument REVISION).
+        // The revision comes from CI when the image is built (Docker argument REVISION).
         let rev = option_env!("NEWSLETTER_REVISION").unwrap_or("lokal");
         println!("newsletter {} ({rev})", env!("CARGO_PKG_VERSION"));
         return Ok(());
@@ -108,18 +108,18 @@ async fn run() -> Result<(), Fehler> {
         return Err("Die Vorprüfung ist nicht bestanden.".into());
     }
     if args.first().map(String::as_str) == Some("migrate") {
-        // Einmal-Job im Swarm: braucht nur die Datenbank; die benannte Sperre verhindert Doppelläufe.
+        // One-off job in Swarm: needs only the database; the named lock prevents double runs.
         let store = Store::connect_ohne_migration(&database_url()?).await?;
         store.migrate().await?;
-        tracing::info!("Migrationen eingespielt, Schema auf Stand");
+        tracing::info!("Migrations applied, schema up to date");
         return Ok(());
     }
     if args.first().map(String::as_str) == Some("import") {
-        // Braucht nur die Datenbank, keinen Mailserver: der Import verschickt nie Mails.
+        // Needs only the database, no mail server: the import never sends mails.
         return import(&args[1..]).await;
     }
     if args.first().map(String::as_str) == Some("healthcheck") {
-        // Für Container-Healthchecks: braucht nur NEWSLETTER_LISTEN.
+        // For container health checks: needs only NEWSLETTER_LISTEN.
         let listen = std::env::var("NEWSLETTER_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".into());
         return newsletter::healthcheck::check(&listen)
             .await
@@ -147,7 +147,7 @@ async fn run() -> Result<(), Fehler> {
         let s = Store::connect_ohne_migration(&cfg.database_url).await?;
         if !s.schema_aktuell().await? {
             tracing::warn!(
-                "Schema nicht auf Stand: /ready meldet 503 bis `newsletter migrate` lief"
+                "Schema not up to date: /ready answers 503 until `newsletter migrate` has run"
             );
         }
         s
@@ -165,8 +165,8 @@ async fn run() -> Result<(), Fehler> {
     if store.schema_aktuell().await? {
         finish_start(&cfg, &store, &installation).await?;
     } else {
-        // Swarm: die Replik startet neben dem Migrationsjob. Der Schlüsselwechsel und das erste Lesen der
-        // Einstellungen werden nachgeholt, sobald das Schema steht.
+        // Swarm: the replica starts alongside the migration job. The key change and the first reading of the settings
+        // are caught up as soon as the schema exists.
         let (cfg, store, installation) = (cfg.clone(), store.clone(), installation.clone());
         tokio::spawn(async move {
             loop {
@@ -174,11 +174,11 @@ async fn run() -> Result<(), Fehler> {
                 match store.schema_aktuell().await {
                     Ok(true) => break,
                     Ok(false) => {}
-                    Err(e) => tracing::warn!("Schema prüfen: {e}"),
+                    Err(e) => tracing::warn!("Check schema: {e}"),
                 }
             }
             if let Err(e) = finish_start(&cfg, &store, &installation).await {
-                tracing::error!("Start nach der Migration: {e}");
+                tracing::error!("Start after the migration: {e}");
             }
         });
     }
@@ -206,13 +206,12 @@ async fn run() -> Result<(), Fehler> {
         installation.clone(),
     )?);
     if installation.mcp_http() {
-        tracing::info!("MCP-Endpunkt: {}/mcp (OAuth)", cfg.public_url);
+        tracing::info!("MCP endpoint: {}/mcp (OAuth)", cfg.public_url);
     }
     match &cfg.passkey {
-        Some(rp) => tracing::info!("Passkeys für {} (Ursprung {})", rp.id, rp.origin),
+        Some(rp) => tracing::info!("Passkeys for {} (origin {})", rp.id, rp.origin),
         None => tracing::warn!(
-            "Passkeys aus: NEWSLETTER_PUBLIC_URL braucht https und einen Namen (lokal http://localhost:PORT); \
-             ohne Passkeys kann sich niemand an der Verwaltung anmelden"
+            "Passkeys off: NEWSLETTER_PUBLIC_URL needs https and a host name (locally http://localhost:PORT); without passkeys nobody can sign in to the administration"
         ),
     }
     let app = router(Options {
@@ -230,7 +229,7 @@ async fn run() -> Result<(), Fehler> {
         turnstile_url: cfg.turnstile_url.clone(),
     });
     let listener = tokio::net::TcpListener::bind(&cfg.listen).await?;
-    tracing::info!("lausche auf {}", listener.local_addr()?);
+    tracing::info!("listening on {}", listener.local_addr()?);
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -250,7 +249,7 @@ const HILFE: &str = "Aufruf:
   newsletter campaign resume ID [CODE]   Versand fortsetzen (CODE nur nach einer Textänderung)
   newsletter campaign report ID          Bericht als JSON";
 
-/// Internes Unterkommando zum Anlegen, Prüfen, Freigeben und Steuern eines Newsletters.
+/// Internal subcommand for creating, checking, approving and controlling a newsletter.
 async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
     let id = |i: usize| -> Result<u64, Fehler> {
         args.get(i)
@@ -344,7 +343,8 @@ const BENUTZER_HILFE: &str = "Aufruf:
   newsletter benutzer zweistufig-aus --email ADRESSE
       Schaltet die zweite Stufe aus (Handy und Wiederherstellungscodes verloren) und beendet alle Anmeldungen.";
 
-/// Unterkommando `benutzer`: ersten Verwalter anlegen und Notwege vom Server aus (nie ein Passwort in der Befehlszeile).
+/// Subcommand `benutzer`: create the first manager and emergency ways from the server (never a password on the command
+/// line).
 async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
     match args.first().map(String::as_str) {
         Some("anlegen") => {}
@@ -396,7 +396,7 @@ async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
     Ok(())
 }
 
-/// Notweg am Server, wenn der Mail-Code nicht ankommt oder die zweite Stufe verloren ist.
+/// Emergency way on the server if the mail code does not arrive or the second factor is lost.
 async fn notweg(cfg: &Config, befehl: &str, args: &[String]) -> Result<(), Fehler> {
     let [schalter, email] = args else {
         return Err(BENUTZER_HILFE.into());
@@ -422,7 +422,7 @@ async fn notweg(cfg: &Config, befehl: &str, args: &[String]) -> Result<(), Fehle
     Ok(())
 }
 
-/// Werkzeuge des Assistenten mit der Konfiguration aus der Umgebung.
+/// The assistant's tools with the configuration from the environment.
 fn mcp_server(
     cfg: &Config,
     store: Store,
@@ -441,7 +441,7 @@ fn mcp_server(
     })
 }
 
-/// Unterkommando `mcp`: dieselben Werkzeuge über stdio, nur für lokale Tests (im Betrieb `/mcp`).
+/// Subcommand `mcp`: the same tools over stdio, only for local tests (in production `/mcp`).
 async fn mcp(cfg: &Config) -> Result<(), Fehler> {
     let store = Store::connect(&cfg.database_url).await?;
     let installation = newsletter::installation::Installation::neu(
@@ -480,7 +480,7 @@ const IMPORT_HILFE: &str = "Aufruf:
   --zip nimmt das ZIP aus Mailchimp, wie es heruntergeladen wurde. Mindestens eine Datei. Ohne --ausfuehren ist es ein Trockenlauf: nichts wird gespeichert.
   Braucht nur DATABASE_URL; es werden keine Mails verschickt.";
 
-/// Unterkommando `import mailchimp`: liest die Exportdateien und gleicht sie mit der Datenbank ab.
+/// Subcommand `import mailchimp`: reads the export files and reconciles them with the database.
 async fn import(args: &[String]) -> Result<(), Fehler> {
     use newsletter::import::{self, Art, Optionen};
     if args.first().map(String::as_str) != Some("mailchimp") {
@@ -492,7 +492,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         einwilligung_version: import::SOURCE.into(),
         ohne_bestaetigung_ueberspringen: false,
         ausfuehren: false,
-        // Die Kommandozeile gehört dem Betreiber des Servers: alle Newsletter.
+        // The command line belongs to the server's operator: all newsletters.
         umfang: newsletter::permissions::Scope::All,
         ziel: None,
         tags: import::TagRights::ALL,
@@ -547,7 +547,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         )
         .into());
     }
-    // Erst alle Dateien vollständig lesen; ein Fehler bricht ab, bevor etwas gespeichert wird.
+    // First read all files completely; an error aborts before anything is stored.
     let datei = |pfad: &String| -> Result<(Vec<u8>, String), String> {
         let daten = std::fs::read(pfad).map_err(|e| format!("{pfad}: {e}"))?;
         let name = std::path::Path::new(pfad)
@@ -582,7 +582,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
     Ok(())
 }
 
-/// Datenbank für Unterkommandos, die nur sie brauchen.
+/// Database for subcommands that only need it.
 fn database_url() -> Result<String, Fehler> {
     Ok(newsletter::config::datenbank_url(&|k| {
         std::env::var(k).ok()
@@ -603,5 +603,5 @@ async fn shutdown() {
     #[cfg(not(unix))]
     let term = std::future::pending::<()>();
     tokio::select! { _ = ctrl_c => {}, _ = term => {} }
-    tracing::info!("fahre herunter");
+    tracing::info!("shutting down");
 }

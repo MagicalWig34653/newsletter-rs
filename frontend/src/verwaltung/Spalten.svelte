@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  // Zwei Spalten für Seiten mit Vorschau: Auf dem Rechner (ab 1280 px) steht die Vorschau rechts neben dem Inhalt und
-  // bleibt beim Scrollen im Bild. Darunter schaltet ein Umschalter oben zwischen beiden um (ein Tipp); beide Teile
-  // bleiben eingehängt, damit Eingaben und die Vorschau beim Umschalten nicht verloren gehen.
+  // Two columns for pages with a preview: on a desktop (from 1280 px) the preview stands right of the content and
+  // stays in view while scrolling. Below that, a switch at the top toggles between the two (one tap); both parts
+  // stay mounted, so input and preview are not lost when switching.
   // `third` is a narrow column right of the preview; below 1280 px it follows the left part.
   let { linksTitel, links, rechts, third }: { linksTitel: string; links: Snippet; rechts: Snippet; third?: Snippet } = $props();
   let ansicht = $state<'links' | 'rechts'>('links');

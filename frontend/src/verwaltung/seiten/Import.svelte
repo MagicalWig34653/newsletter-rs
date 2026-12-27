@@ -6,7 +6,7 @@
   import Meldung from '../Meldung.svelte';
 
   type Art = 'zip' | 'angemeldet' | 'abgemeldet' | 'bereinigt';
-  // Mailchimp benennt die Dateien englisch; der Hinweis sagt, welche Datei wohin gehört.
+  // Mailchimp names the files in English; the hint says which file belongs where.
   const ARTEN: { id: Art; titel: string; hinweis: string }[] = [
     { id: 'zip', titel: 'ZIP-Datei aus Mailchimp', hinweis: 'So wählen, wie sie heruntergeladen wurde (nicht entpacken). Enthält alle Kontakte.' },
     { id: 'angemeldet', titel: 'Angemeldete', hinweis: 'Im Mailchimp-Export die Datei, deren Name mit „subscribed“ beginnt.' },
@@ -57,7 +57,7 @@
     bericht = null;
   }
 
-  // Das ZIP ist binär: als Base64 schicken, in Stücken wegen der Argumentgrenze von fromCharCode.
+  // The ZIP is binary: send as Base64, in pieces because of the argument limit of fromCharCode.
   async function base64(f: File) {
     const b = new Uint8Array(await f.arrayBuffer());
     let s = '';
@@ -89,7 +89,7 @@
   const STATUS: Record<string, string> = { pending: 'wartend', subscribed: 'angemeldet', unsubscribed: 'abgemeldet', cleaned: 'dauerhaft ausgeschlossen' };
   const wechsel = (k: string) => k.split(' -> ').map((s) => STATUS[s] ?? s).join(' → ');
   const gelesen = $derived(bericht ? bericht.dateien.reduce((a, d) => a + d.zeilen, 0) : 0);
-  // Jede gelesene Zeile landet in genau einem Posten; die Summe ergibt „gelesen“.
+  // Every line read ends up in exactly one item; the sum gives „gelesen“.
   const posten = $derived<[string, number, string][]>(
     bericht
       ? [
@@ -107,7 +107,7 @@
     { art: 'abgemeldet', status: 'unsubscribed', titel: 'Abgemeldet' },
     { art: 'bereinigt', status: 'cleaned', titel: 'Nicht mehr erreichbar' },
   ];
-  // Spaltennamen aus Mailchimp in Alltagssprache.
+  // Column names from Mailchimp in everyday language.
   const ANGABEN: Record<string, string> = {
     OPTIN_TIME: 'Zeitpunkt der Anmeldung',
     OPTIN_IP: 'IP-Adresse bei der Anmeldung',
@@ -136,7 +136,7 @@
     {#snippet feld(a: (typeof ARTEN)[number])}
       <div class="flex flex-col gap-1.5">
         <span id="datei-{a.id}-titel" class="text-sm font-medium">{a.titel}</span>
-        <!-- Eigene Schaltfläche statt der Browser-Beschriftung („Choose File“): immer deutsch. -->
+        <!-- Own button instead of the browser's label („Choose File“): always German. -->
         <div class="flex min-w-0 items-center gap-3 rounded-full border border-input p-1 pr-3">
           <input
             id="datei-{a.id}"

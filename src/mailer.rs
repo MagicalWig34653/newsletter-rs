@@ -6,15 +6,15 @@ use crate::mailserver::Mailserver;
 use crate::store::Contact;
 use lettre::message::Mailbox;
 
-/// Eine zu versendende Mail (nur Text).
+/// A mail to be sent (text only).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mail {
     pub to: String,
     pub subject: String,
     pub body: String,
-    /// Zusätzliche Kopfzeilen, z. B. List-Unsubscribe.
+    /// Additional headers, e.g. List-Unsubscribe.
     pub headers: Vec<(String, String)>,
-    /// HTML-Fassung; gesetzt ergibt das eine multipart/alternative-Mail.
+    /// HTML version; if set, the result is a multipart/alternative mail.
     pub html: Option<String>,
     /// Images sent inside the mail, referenced in the HTML as `cid:` (multipart/related).
     pub inline: Vec<InlineImage>,
@@ -29,14 +29,14 @@ pub struct InlineImage {
     pub data: Vec<u8>,
 }
 
-/// Fehler beim Versand: vorübergehend (erneut versuchen) oder endgültig.
+/// Error while sending: temporary (try again) or permanent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendError {
     Temporary(String),
     Permanent(String),
-    /// Der Versand kann erst weiter, wenn jemand etwas ändert (Ziel freigeben, Passwort eintragen). Ein Newsletter
-    /// wartet dann ohne Obergrenze und ohne einen Versuch zu verbrauchen. Der Text nennt nur Grund und Weg; was daraus
-    /// folgt (Versand wartet, Test-Mail erneut senden), sagt der Aufrufer.
+    /// Sending can only continue once someone changes something (approve the target, enter the password). A newsletter
+    /// then waits without an upper limit and without using up an attempt. The text only names reason and remedy; what
+    /// follows from it (send waits, send the test mail again) is said by the caller.
     Wartet(String),
     /// The server stopped answering: whether it took the mail is unknown, so it is not sent again, and nothing
     /// else should be handed to this server for a while.
@@ -56,13 +56,13 @@ impl std::fmt::Display for SendError {
 
 impl std::error::Error for SendError {}
 
-/// Versendet Mails über einen Mailserver aus der Verwaltung (Absender, Antwort-an und Zugang kommen von dort).
+/// Sends mails over a mail server from the administration (sender, reply-to and access come from there).
 #[async_trait::async_trait]
 pub trait Mailer: Send + Sync {
     async fn send(&self, ms: &Mailserver, mail: Mail) -> Result<(), SendError>;
 }
 
-/// Text des Abmelde-Links; bei mehreren Newslettern nennt er den, um den es geht.
+/// Text of the unsubscribe link; with several newsletters it names the one concerned.
 pub fn abmelde_text(liste: Option<&str>) -> String {
     match liste {
         Some(name) => format!("Von „{name}“ abmelden"),
@@ -149,8 +149,8 @@ pub fn reader_footer(
     }
 }
 
-/// Newsletter-Mail an einen Kontakt: Betreff und Texte aus dem Newsletter, dazu eine Fußzeile mit
-/// persönlichem Abmelde-Link (Text und HTML) und die List-Unsubscribe-Kopfzeilen.
+/// Newsletter mail to a contact: subject and texts from the newsletter, plus a footer with a personal unsubscribe link
+/// (text and HTML) and the List-Unsubscribe headers.
 pub fn campaign_mail(
     sender_name: &str,
     liste: Option<&str>,
@@ -214,7 +214,7 @@ pub fn campaign_mail(
     }
 }
 
-/// Kopfzeilen, die der Mailer selbst setzt und die nicht überschrieben werden dürfen.
+/// Headers the mailer sets itself and that must not be overwritten.
 const RESERVED: [&str; 9] = [
     "from",
     "reply-to",
@@ -231,7 +231,7 @@ fn has_crlf(s: &str) -> bool {
     s.contains(['\r', '\n'])
 }
 
-/// Absender und Antwort-an eines Mailservers.
+/// Sender and reply-to of a mail server.
 pub fn absender(ms: &Mailserver) -> Result<(Mailbox, Option<Mailbox>), String> {
     // An umlaut domain goes out in its ASCII form: servers without SMTPUTF8 and DKIM need that.
     let from: lettre::Address = crate::senders::ascii_address(&ms.absender_adresse)
@@ -249,7 +249,7 @@ pub fn absender(ms: &Mailserver) -> Result<(Mailbox, Option<Mailbox>), String> {
     Ok((Mailbox::new(Some(ms.absender_name.clone()), from), antwort))
 }
 
-/// Baut die Mail für den Versand; lehnt Kopfzeilen-Einschleusung ab.
+/// Builds the mail for sending; rejects header injection.
 pub fn build(
     from: &Mailbox,
     antwort_an: Option<&Mailbox>,
@@ -316,7 +316,7 @@ pub fn build(
     .map_err(|e| format!("Mail bauen: {e}"))
 }
 
-/// Ersetzt in Tests das System-DNS: Name und Port, Antwort sind die Adressen.
+/// Replaces the system DNS in tests: name and port, the answer is the addresses.
 pub type Aufloeser = std::sync::Arc<crate::mailserver::AufloeserFn>;
 
 type Verbindung = (
@@ -332,11 +332,10 @@ const PUBLISHED_FOR: std::time::Duration = std::time::Duration::from_secs(300);
 /// waiting for answers.
 const SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// Versand über die Mailserver aus der Datenbank. TLS je Mailserver: STARTTLS als Pflicht, implizites TLS oder
-/// ausdrücklich Klartext; Anmeldung, wenn ein Benutzer gesetzt ist. Vor jedem Versand wird das Ziel einmal aufgelöst
-/// und geprüft (interne Ziele nur nach Freigabe des Betreibers); die Verbindung geht an genau diese Adresse, das
-/// Zertifikat wird weiter für den Namen geprüft. Die Verbindung je Mailserver wird wiederverwendet, solange Datensatz
-/// und Adresse gleich bleiben.
+/// Sending over the mail servers from the database. TLS per mail server: STARTTLS mandatory, implicit TLS or explicitly
+/// plain text; authentication if a user is set. Before every send the target is resolved once and checked (internal
+/// targets only after the operator's approval); the connection goes to exactly this address, the certificate is still
+/// checked against the name. The connection per mail server is reused as long as record and address stay the same.
 pub struct SmtpMailer {
     schluessel: EncryptionKey,
     installation: std::sync::Arc<crate::installation::Installation>,
@@ -361,7 +360,7 @@ impl SmtpMailer {
         }
     }
 
-    /// Nur für Tests: eigene Auflösung statt System-DNS.
+    /// Tests only: own resolution instead of system DNS.
     #[cfg(any(test, feature = "testhilfen"))]
     pub fn mit_aufloeser(mut self, a: Aufloeser) -> Self {
         self.aufloeser = Some(a);
@@ -421,7 +420,7 @@ impl SmtpMailer {
         {
             return Ok(t.clone());
         }
-        // Das Zertifikat gilt dem Namen des Mailservers, die Verbindung geht an die geprüfte Adresse.
+        // The certificate applies to the name of the mail server, the connection goes to the checked address.
         let params = || TlsParameters::new(ms.host.clone()).map_err(|e| format!("TLS: {e}"));
         let tls = match ms.tls {
             SmtpTls::Required => Tls::Required(params()?),
@@ -465,8 +464,8 @@ impl Mailer for SmtpMailer {
         let mut msg = build(&from, antwort.as_ref(), &mail).map_err(SendError::Permanent)?;
         // A sender that signs itself: a key that cannot be read stops the mail rather than sending it unsigned.
         crate::senders::sign(&mut msg, ms, &self.schluessel).map_err(SendError::Wartet)?;
-        // Gesperrte Ziele und fehlende Passwörter lassen den Versand warten (kein Fehlversuch), damit er nach der
-        // Freigabe bzw. dem Eintragen von selbst weiterläuft.
+        // Blocked targets and missing passwords make the send wait (no failed attempt), so that it continues by itself
+        // after the approval or once the password is entered.
         if !ms.benutzer.is_empty() && ms.passwort.is_none() {
             return Err(SendError::Wartet(format!(
                 "Das Passwort für den Mailserver „{}“ fehlt. Bitte unter „Mailserver“ eintragen.",
@@ -525,8 +524,8 @@ impl Mailer for SmtpMailer {
                     ms.bezeichnung
                 ));
             }
-            // 5xx und unverständliche Antworten: endgültig (ob die Mail raus ist, ist unklar, nicht wiederholen);
-            // 4xx, Verbindungs- und sonstige Fehler: vorübergehend.
+            // 5xx and unintelligible answers: permanent (whether the mail went out is unclear, do not repeat); 4xx,
+            // connection and other errors: temporary.
             if e.is_permanent() || e.is_response() {
                 SendError::Permanent(format!("SMTP: {e}"))
             } else {
@@ -548,7 +547,7 @@ mod tests {
         String::from_utf8(build(&from(), None, m).expect("build").formatted()).unwrap()
     }
 
-    /// Der Weg heißt überall gleich („abmelden“): Mail-Fuß, Betreff, Abmeldeseite, Knopf und Ergebnis.
+    /// The way has the same name everywhere („abmelden“): mail footer, subject, unsubscribe page, button and result.
     #[test]
     fn der_abmeldeweg_nutzt_nur_ein_wort() {
         let mut texte = vec![
@@ -894,7 +893,7 @@ mod tests {
             assert!(build(&from(), None, m).is_err(), "akzeptiert: {m:?}");
         }
         build(&from(), None, &ok).unwrap();
-        // Ein Umbruch in der Adresse liegt an der Adresse, nicht am System.
+        // A line break in the address is a matter of the address, not of the system.
         let e = build(&from(), None, &cases[0]).unwrap_err();
         assert!(e.starts_with("Empfänger ungültig"), "{e}");
     }

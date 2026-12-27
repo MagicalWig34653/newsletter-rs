@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# 1) Oberfläche bauen (plattformunabhängig, daher auf der Build-Plattform)
+# 1) Build the web interface (platform independent, hence on the build platform)
 FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS frontend
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
@@ -8,13 +8,13 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-# 2) Programm bauen: immer auf der Build-Plattform, bei fremder Zielplattform als Cross-Build.
-#    Das vermeidet Emulation (QEMU), unter der Compiler und Linker abstürzen können. In der CI laufen
-#    die Builds auf passenden Runnern; dort ist Build- gleich Zielplattform.
+# 2) Build the program: always on the build platform, as a cross build for a foreign target platform.
+#    This avoids emulation (QEMU), under which compiler and linker can crash. In CI the builds run on
+#    matching runners; there the build platform equals the target platform.
 FROM --platform=$BUILDPLATFORM rust:1-bookworm AS build
 ARG TARGETPLATFORM
 ARG BUILDPLATFORM
-# Commit des Builds (CI: github.sha); `newsletter --version` nennt ihn.
+# Commit of the build (CI: github.sha); `newsletter --version` names it.
 ARG REVISION=lokal
 ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc \
     CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
@@ -45,17 +45,17 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     t=$(cat /rust-target) && NEWSLETTER_REVISION="$REVISION" cargo build --release --locked --target "$t" && \
     cp "target/$t/release/newsletter" /newsletter
 
-# 3) Schlankes Laufzeit-Abbild ohne Root
+# 3) Slim runtime image without root
 FROM gcr.io/distroless/cc-debian12:nonroot
 ARG REVISION=lokal
 LABEL org.opencontainers.image.source="https://github.com/MagicalWig34653/newsletter-rs" \
       org.opencontainers.image.revision="$REVISION"
 COPY --from=build /newsletter /usr/local/bin/newsletter
-# Änderungsliste: deploy/swarm/update.sh zeigt sie vor jedem Update.
+# Change list: deploy/swarm/update.sh shows it before every update.
 COPY CHANGELOG.md /usr/share/newsletter/CHANGELOG.md
 ENV NEWSLETTER_LISTEN=0.0.0.0:8080
 EXPOSE 8080
-# Das Abbild hat weder Shell noch curl; das Programm prüft /ready selbst.
+# The image has neither a shell nor curl; the program checks /ready itself.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
   CMD ["/usr/local/bin/newsletter", "healthcheck"]
 USER nonroot:nonroot

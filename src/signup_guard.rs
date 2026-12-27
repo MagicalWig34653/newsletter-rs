@@ -5,7 +5,7 @@
 //! one integration of the core (`c<id>-<way>`); the core decides, counts and sums, this module only keeps its rows
 //! in the database and builds the settings from the customer's switches. Numbers only, never an address.
 
-use crate::signup_lists;
+use crate::{signup_lists, signup_rejections};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -18,7 +18,8 @@ use sha2::Sha256;
 use verification::settings::{self, ConfigFile};
 use verification::settings::{IpList, Mode, Network};
 use verification::{
-    BrowserAnswer, Count, Guard, Reason, Resolution, Settings, SigningKey, StatisticsQuery,
+    BrowserAnswer, Count, Guard, Reason, RejectedCount, RejectionQuery, RejectionStep, Resolution,
+    Settings, SigningKey, StatisticsQuery, Submission,
 };
 
 use crate::store::{Store, StoreError};
@@ -552,6 +553,24 @@ impl verification::Store for Rows {
             .map(drop)
             .map_err(|e| e.to_string())
     }
+
+    fn add_rejections(&self, rows: &[RejectedCount]) -> Result<(), String> {
+        self.handle
+            .block_on(signup_rejections::add(&self.st, rows))
+            .map_err(|e| e.to_string())
+    }
+
+    fn rejections(&self, from_ms: u64, to_ms: u64) -> Result<Vec<RejectedCount>, String> {
+        self.handle
+            .block_on(signup_rejections::read(&self.st, from_ms, to_ms))
+            .map_err(|e| e.to_string())
+    }
+
+    fn forget_rejections(&self, before_ms: u64) -> Result<(), String> {
+        self.handle
+            .block_on(signup_rejections::forget(&self.st, before_ms))
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// The result of the check when a signup arrives.
@@ -866,9 +885,41 @@ impl Module {
     }
 
     /// Counts the answer of one Turnstile check of a form, next to the core's numbers (`c<id>-turnstile`).
-    pub async fn count_turnstile(&self, customer: u64, passed: bool, now: DateTime<Utc>) {
+    pub async fn count_turnstile(
+        &self,
+        customer: u64,
+        passed: bool,
+        from: Submission<'_>,
+        now: DateTime<Utc>,
+    ) {
         let name = if passed { "passed" } else { "turnstile" };
         self.count_own(customer, "turnstile", name, now).await;
+        if !passed {
+            self.place_own(customer, "turnstile", name, from, now).await;
+        }
+    }
+
+    /// Where one of this program's own rejections happened (the core only knows its own).
+    async fn place_own(
+        &self,
+        customer: u64,
+        way: &str,
+        reason: &str,
+        from: Submission<'_>,
+        now: DateTime<Utc>,
+    ) {
+        let row = RejectedCount {
+            integration: format!("c{customer}-{way}"),
+            day: Resolution::Day.slot(ms(now)),
+            hostname: signup_rejections::host_of_origin(from.origin),
+            form: from.form.unwrap_or_default().to_string(),
+            step: RejectionStep::Submit,
+            reason: reason.to_string(),
+            count: 1,
+        };
+        if let Err(e) = signup_rejections::add(&self.st, &[row]).await {
+            tracing::error!("Signup protection: count {reason} by website: {e}");
+        }
     }
 
     /// Counts an entry that nothing checked (`c<id>-unprotected`).
@@ -943,6 +994,7 @@ impl Module {
         way: Way,
         token: &str,
         ip: &str,
+        from: Submission<'_>,
         now: DateTime<Utc>,
     ) -> Verdict {
         let name = way.integration(customer);
@@ -954,6 +1006,8 @@ impl Module {
             Ok(true) => {
                 if self.state(customer, way) == Some(true) {
                     self.count_own(customer, way.key(), "blocked", now).await;
+                    self.place_own(customer, way.key(), "blocked", from, now)
+                        .await;
                     return Verdict::Rejected;
                 }
             }
@@ -965,8 +1019,16 @@ impl Module {
         let secret = self.secret(&name);
         let token = token.trim().to_string();
         let now = ms(now);
+        let origin = from.origin.map(String::from);
+        let form = from.form.map(String::from);
         match self
-            .blocking(move |g| g.verify(&secret, &token, ACTION, now))
+            .blocking(move |g| {
+                let from = Submission {
+                    origin: origin.as_deref(),
+                    form: form.as_deref(),
+                };
+                g.verify_from(&secret, &token, ACTION, from, now)
+            })
             .await
         {
             Ok(confirmation) if confirmation.checked => Verdict::Passed,
@@ -1028,6 +1090,35 @@ impl Module {
     /// May a page on this `Origin` read the answers (forms on a customer's website)?
     pub fn allowed_origin(&self, origin: &str) -> bool {
         self.guard.allowed_origin(origin)
+    }
+
+    /// Where visitors were turned away in the last [`DAYS`] days, per reason ([`signup_rejections::view`]); only one
+    /// way (`system`, `domain`, `forms`, `turnstile`) if `way` names it.
+    pub async fn rejections(
+        self: &Arc<Self>,
+        customer: u64,
+        way: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Result<BTreeMap<String, Value>, StoreError> {
+        let now_ms = ms(now);
+        let query = RejectionQuery {
+            from: Some(Resolution::Day.slot(now_ms) - (DAYS - 1) * verification::DAY_MS),
+            ..RejectionQuery::default()
+        };
+        let mut rows = self
+            .blocking(move |g| g.rejections(&query, now_ms))
+            .await
+            .map_err(|e| StoreError::State(e.to_string()))?
+            .rows;
+        let prefix = format!("c{customer}-");
+        rows.retain(|r| {
+            r.integration
+                .strip_prefix(&prefix)
+                .is_some_and(|own| way.is_none_or(|w| w == own))
+        });
+        let names = signup_rejections::form_names(&self.st, customer).await?;
+        let hosts = switches(&self.st, customer).await?.form_hosts;
+        Ok(signup_rejections::view(&rows, &names, &hosts))
     }
 
     /// Switches, the state of each way and its numbers of the last [`DAYS`] days, for the settings page and MCP.
@@ -1153,6 +1244,11 @@ impl Module {
             "status_line": crate::status_line::overview(&self.st.fuer(customer)).await?,
         }))
     }
+}
+
+/// Whether `reason` is one a rejection can have, `turnstile` included.
+pub fn is_reason(reason: &str) -> bool {
+    reason == "turnstile" || REASONS.contains(&reason)
 }
 
 /// Count names of the core that say why something was turned away.

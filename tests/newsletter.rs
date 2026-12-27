@@ -1,13 +1,13 @@
-//! Mehrfach-Newsletter Stufe B (Konzept `docs/konzept/mehrfach-newsletter.md`, Abschnitte 2 und 3): Tabellen
-//! `newsletters` und `abos`, Übernahme des Bestands als „Newsletter 1“, Prüfzahlen, Spiegel, Rückweg.
-//! Echte MariaDB (`TEST_DATABASE_URL`), Datenbank im Stand von Migration 0020 mit erfundenen Altdaten.
+//! Multiple newsletters stage B (concept `docs/konzept/mehrfach-newsletter.md`, sections 2 and 3): tables
+//! `newsletters` and `abos`, takeover of existing data as „Newsletter 1“, check numbers, mirror, way back.
+//! Real MariaDB (`TEST_DATABASE_URL`), database at the state of migration 0020 with invented old data.
 
 use chrono::{TimeZone, Utc};
 use newsletter::newsletter as nl;
 use newsletter::store::{SignupInput, Store, testdb};
 use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
 
-/// Datenbank im Stand von 0020 (so, wie sie vor dem Update auf dem Server steht), mit Altdaten.
+/// Database at the state of 0020 (as it is on the server before the update), with old data.
 async fn alte_datenbank() -> (String, MySqlPool) {
     let url = testdb::fresh_url().await;
     let pool = MySqlPoolOptions::new()
@@ -30,7 +30,7 @@ async fn ausfuehren(pool: &MySqlPool, sql: &str) {
         .unwrap_or_else(|e| panic!("{e}: {sql}"));
 }
 
-/// Zwei Kunden, Empfänger in allen Zuständen mit Tokens und Nachweisen, Versände mit Sendungen.
+/// Two customers, recipients in all states with tokens and proofs, sends with deliveries.
 async fn altdaten(pool: &MySqlPool) {
     ausfuehren(
         pool,
@@ -84,7 +84,7 @@ async fn migration_uebernimmt_den_bestand_verlustfrei_als_newsletter_1() {
         .await
         .expect("Update auf den neuen Stand");
 
-    // Je Kunde genau ein Newsletter „Newsletter 1“, der Standard, öffentlich, mit den Texten des Kunden.
+    // Per customer exactly one newsletter „Newsletter 1“, the default, public, with the customer's texts.
     let nls: Vec<NlZeile> = sqlx::query_as(
         "SELECT id, mandant_id, kennung, name, standard, ueberschrift FROM newsletters ORDER BY mandant_id",
     )
@@ -101,7 +101,7 @@ async fn migration_uebernimmt_den_bestand_verlustfrei_als_newsletter_1() {
     assert_eq!(nls[0].5.as_deref(), Some("Neues aus der Beispielpraxis"));
     assert_eq!(nls[1].5, None);
 
-    // Prüfzahlen: Abos = Kontakte je Kunde, nichts verändert.
+    // Check numbers: subscriptions = contacts per customer, nothing changed.
     assert_eq!(
         sqlx::query_as::<_, (u64, String)>(
             "SELECT id, CONCAT_WS('|', mandant_id, email, status, source) FROM contacts ORDER BY id"
@@ -126,8 +126,9 @@ async fn migration_uebernimmt_den_bestand_verlustfrei_als_newsletter_1() {
         p.zeilen
     );
 
-    // Jede Spalte der Person kommt unverändert im Abo an, auch Tokens, IPs und die offene Anfrage; „bereinigt“
-    // bleibt an der Person und steht im Abo als abgemeldet.
+    // Every column of the person arrives unchanged in the subscription, also tokens, IPs and the open request;
+    // „bereinigt“
+    // stays on the person and is in the subscription as unsubscribed.
     let gleich: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM contacts c JOIN abos a ON a.contact_id = c.id JOIN newsletters n ON n.id = a.newsletter_id \
          WHERE n.mandant_id = c.mandant_id AND a.source = c.source AND a.consent_text_version <=> c.consent_text_version \
@@ -150,7 +151,7 @@ async fn migration_uebernimmt_den_bestand_verlustfrei_als_newsletter_1() {
             .unwrap();
     assert_eq!(milli.as_deref(), Some("123000"), "Millisekunden bleiben");
 
-    // Jede Ausgabe gehört zu Newsletter 1 ihres Kunden; Gruppen gelten für alle Newsletter.
+    // Every issue belongs to newsletter 1 of its customer; groups apply to all newsletters.
     let ohne: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM campaigns k LEFT JOIN newsletters n ON n.id = k.newsletter_id AND n.mandant_id = k.mandant_id \
          WHERE n.id IS NULL",
@@ -166,7 +167,7 @@ async fn migration_uebernimmt_den_bestand_verlustfrei_als_newsletter_1() {
             .unwrap();
     assert_eq!(nicht_alle, 0);
 
-    // Ein zweites Mal ändert nichts (Neustart, erneutes Update).
+    // A second time changes nothing (restart, another update).
     let st2 = Store::connect(&url).await.unwrap();
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM abos")
@@ -191,7 +192,7 @@ async fn pruefzahlen_melden_jede_abweichung_und_migrate_bricht_dann_ab() {
     let st = Store::connect(&url).await.unwrap();
     assert!(nl::pruefen(&st).await.unwrap().abweichungen.is_empty());
 
-    // Abo fehlt, Status weicht ab, Token weicht ab, Ausgabe ohne Newsletter.
+    // Subscription missing, state differs, token differs, issue without a newsletter.
     ausfuehren(&pool, "DELETE FROM abos WHERE contact_id = 3").await;
     ausfuehren(
         &pool,
@@ -209,7 +210,7 @@ async fn pruefzahlen_melden_jede_abweichung_und_migrate_bricht_dann_ab() {
     for erwartet in ["Newsletter 1:", "Abos", "Status", "Abmelde", "Versand 1"] {
         assert!(alle.contains(erwartet), "{erwartet} fehlt in:\n{alle}");
     }
-    // Der Abgleich im Migrationsjob heilt das (contacts bleibt die Quelle), die Prüfung danach ist grün.
+    // The reconciliation in the migration job heals that (contacts stays the source), the check afterwards is green.
     st.migrate().await.expect("Abgleich heilt");
     assert!(nl::pruefen(&st).await.unwrap().abweichungen.is_empty());
 }
@@ -218,7 +219,7 @@ async fn pruefzahlen_melden_jede_abweichung_und_migrate_bricht_dann_ab() {
 async fn rueckweg_und_erneutes_update_ziehen_nach() {
     let (url, pool) = alte_datenbank().await;
     let st = Store::connect(&url).await.unwrap();
-    // Das vorige Abbild kennt abos nicht: neue Person, neuer Kunde, neue Ausgabe, abgemeldete Person.
+    // The previous image does not know abos: new person, new customer, new issue, unsubscribed person.
     ausfuehren(
         &pool,
         "INSERT INTO contacts (id, mandant_id, email, status, source, unsubscribe_token) VALUES
@@ -233,7 +234,7 @@ async fn rueckweg_und_erneutes_update_ziehen_nach() {
     st.migrate().await.expect("erneutes Update");
     let p = nl::pruefen(&st).await.unwrap();
     assert!(p.abweichungen.is_empty(), "{:?}", p.abweichungen);
-    // Jeder Kontakt hat sein Abo beim Newsletter seines eigenen Kunden, auch dieselbe Adresse bei zwei Kunden.
+    // Every contact has its subscription at the newsletter of its own customer, also the same address at two customers.
     let abos: Vec<(u64, u64, String)> = sqlx::query_as(
         "SELECT a.contact_id, n.mandant_id, a.status FROM abos a JOIN newsletters n ON n.id = a.newsletter_id \
          WHERE a.contact_id IN (1, 10, 11) ORDER BY a.contact_id",
@@ -287,7 +288,8 @@ async fn kontakt_von(pool: &MySqlPool, email: &str) -> Zeile {
         .unwrap()
 }
 
-/// Spiegel: Anmeldung, Bestätigung und Abmeldung laufen weiter über die Person; das Abo folgt in derselben Änderung.
+/// Mirror: signup, confirmation and unsubscribe still run through the person; the subscription follows in the same
+/// change.
 #[tokio::test]
 async fn anmeldung_bestaetigung_und_abmeldung_landen_im_abo() {
     let st = testdb::fresh().await;
@@ -322,7 +324,7 @@ async fn anmeldung_bestaetigung_und_abmeldung_landen_im_abo() {
     );
     assert!(nl::pruefen(&st).await.unwrap().abweichungen.is_empty());
 
-    // Erneute Anmeldung nach der Abmeldung: offene Anfrage im Abo, Status bleibt bis zur Bestätigung.
+    // Signup again after unsubscribing: open request in the subscription, the state stays until the confirmation.
     let spaeter = SignupInput {
         now: t1 + chrono::Duration::hours(1),
         ..eingabe("neu@example.test")

@@ -12,7 +12,7 @@
   import Spalten from '../Spalten.svelte';
   import Vorschau from '../Vorschau.svelte';
 
-  // Bericht eines freigegebenen Newsletters („Versand“): Stand, Zahlen, Nicht zustellbare, Vorschau daneben.
+  // Report of a released newsletter („Versand“): state, numbers, undeliverable ones, preview next to it.
   let { id }: { id: string } = $props();
 
   type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tags_label: string | null; scheduled_at: string | null };
@@ -29,7 +29,7 @@
   async function laden() {
     const r = await anfrage<Daten>('GET', `campaigns/${encodeURIComponent(id)}`);
     if (r.status === 200) {
-      // Ein Entwurf gehört zu den Entwürfen.
+      // A draft belongs to the drafts.
       if (r.daten.versand.status === 'draft') return geheZu(`/drafts/${id}`, true);
       d = r.daten;
       fehler = null;
@@ -45,13 +45,13 @@
   }
 
   onMount(() => {
-    // Nach der Freigabe kommt die Meldung („Freigegeben …“) von der Seite davor.
+    // After the release the message („Freigegeben …“) comes from the page before.
     if (app.meldung) {
       meldung = app.meldung;
       app.meldung = null;
     }
     void laden();
-    // Laufender Versand: Fortschritt alle 5 Sekunden neu holen.
+    // Running send: fetch the progress again every 5 seconds.
     const t = setInterval(() => {
       if (!editing && d && (d.versand.status === 'approved' || d.versand.status === 'sending')) void laden();
     }, 5000);
@@ -97,7 +97,7 @@
   <div class="page-scroll page-columns"><Laden form="formular" /></div>
 {:else}
   {@const b = d}
-  <!-- Ein Ausfall beim Nachladen: der letzte Stand bleibt stehen; klappt das Nachladen wieder, verschwindet der Hinweis. -->
+  <!-- An outage while reloading: the last state stays; once reloading works again, the note disappears. -->
   {#if fehler}<div class="mb-4"><Ladefehler text="{fehler} Angezeigt wird der letzte Stand." {erneut} /></div>{/if}
   <div class="page-head mb-6">
     {@render back()}

@@ -1,4 +1,4 @@
-//! Seite „Tags“ und Tags einer Person (Konzept Interessentenliste §4, §5). Keine eigenen Rechte.
+//! Page „Tags“ and tags of a person (concept Interessentenliste §4, §5). No rights of its own.
 
 use super::{fehler, koerper, kontakt_gate, log, ok, store_fehler, tor};
 use crate::assignments::{Actor, Reason, Target};
@@ -51,7 +51,7 @@ fn eingabe(a: &Angaben) -> Result<TagEingabe, Response> {
     crate::tags::eingabe(&a.name).map_err(feldfehler)
 }
 
-/// Wie [`store_fehler`]; ein vergebener Name bzw. eine vergebene Kennung nennt dazu das Feld.
+/// Like [`store_fehler`]; a name or identifier that is already taken additionally names the field.
 fn tag_fehler(was: &str, e: StoreError) -> Response {
     match e {
         StoreError::State(t) => {
@@ -76,7 +76,7 @@ pub(super) async fn liste(State(a): St, h: HeaderMap) -> Response {
         .await
     {
         Ok(l) => ok(json!(l)),
-        Err(e) => store_fehler("Tags lesen", e),
+        Err(e) => store_fehler("Read tags", e),
     }
 }
 
@@ -186,6 +186,6 @@ pub(super) async fn setzen(
         .await
     {
         Ok(_) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Tag entfernen", e),
+        Err(e) => store_fehler("Remove tag", e),
     }
 }

@@ -2,6 +2,7 @@
   // One mail or page to readers (cards DD603CB1, 336C5489) in the one mail editor of the program: change, then test
   // mail (pages: the preview next to it) and "Übernehmen"; back to default; the welcome mail can be switched off.
   // Readers get a change only after "Übernehmen". Pages have no HTML: they run on the newsletter's address.
+  import { askBeforeLeaving } from '../leave-guard';
   import { onMount } from 'svelte';
   import { Switch } from 'bits-ui';
   import { ArrowLeft, Copy, Send } from '@lucide/svelte';
@@ -16,9 +17,10 @@
   import Alert from '../Meldung.svelte';
   import Preview from '../Vorschau.svelte';
   import PagePreview from '../PagePreview.svelte';
-  import MailEditor, { type EditorSave } from '../mail-editor/MailEditor.svelte';
+  import MailEditor, { startWidth, type EditorSave } from '../mail-editor/MailEditor.svelte';
   import VersionHistory, { type VersionContent } from '../mail-editor/VersionHistory.svelte';
   import TextVersion from '../mail-editor/TextVersion.svelte';
+  import TextEdit from '../mail-editor/TextEdit.svelte';
   import type { Block } from '../mail-editor/blocks';
   import type { MailDetail, Template, Version } from '../signupMails';
 
@@ -56,6 +58,7 @@
         (!isPage && text !== base.text) ||
         (!isPage && !blocks && html.trim() !== (base.html ?? '').trim())),
   );
+  askBeforeLeaving(() => dirty);
   /** Required placeholders that are missing (the confirmation or unsubscribe link): they block test and publish. */
   const missingRequired = $derived(
     (mail?.placeholders ?? []).filter((p) => p.required && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)))),
@@ -224,7 +227,7 @@
       case 'unsubscribe_link':
         return 'Geht raus, wenn jemand auf der Abmeldeseite einen neuen Abmelde-Link anfordert.';
       case 'already_subscribed':
-        return 'Geht raus, wenn sich jemand über ein Formular einträgt, der den Newsletter schon abonniert hat. Bei einem neuen Tag steht der Name des Tags im Platzhalter „Thema“. Höchstens eine solche Mail pro Adresse und Tag.';
+        return 'Geht raus, wenn sich jemand erneut einträgt, der den Newsletter schon abonniert hat: über ein Formular mit Tag immer, sonst je nach „Einstellungen“ → „Anmeldung“. Bei einem neuen Tag steht der Name des Tags im Platzhalter „Thema“. Höchstens eine solche Mail je Adresse in 24 Stunden.';
       case 'page_pending':
         return 'Sehen Leser direkt nach dem Eintragen: Sie sollen den Link in der Mail klicken.';
       case 'page_confirmed':
@@ -256,7 +259,7 @@
     }
   });
   /** Phone or desktop width: one switch in the editor's toolbar for the canvas and the page preview. */
-  let width = $state<'phone' | 'desktop'>('desktop');
+  let width = $state<'phone' | 'desktop'>(startWidth());
   const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
@@ -307,6 +310,10 @@
     {#if notice}<Alert art={notice.kind}>{notice.text}</Alert>{/if}
   </div>
 
+  <!-- "Text ändern" for pasted HTML, as in a draft; the mail editor brings its own for a mail from blocks. -->
+  {#snippet textEdit(width: 'phone' | 'desktop')}
+    <TextEdit {html} {text} syncText={textManual} readerMail marks={mail!.placeholders} {width} onchange={(h, t) => ((html = h), (text = t))} />
+  {/snippet}
   {#snippet editorPreview()}
     {#if isPage}
       <PagePreview pfad="signup-mails/{mailKey}/preview" title={subject} {blocks} {width} />
@@ -370,7 +377,7 @@
           </div>
         {/snippet}
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'} marks={mail.placeholders}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'} marks={mail.placeholders}
             htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}

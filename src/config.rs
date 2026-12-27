@@ -1,46 +1,46 @@
-//! Konfiguration aus Umgebungsvariablen.
+//! Configuration from environment variables.
 
-/// Verschlüsselung zum SMTP-Server (`SMTP_TLS`).
+/// Encryption towards the SMTP server (`SMTP_TLS`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SmtpTls {
-    /// STARTTLS ist Pflicht; ohne TLS gehen weder Zugangsdaten noch Mails raus (Standard).
+    /// STARTTLS is mandatory; without TLS neither credentials nor mails go out (default).
     Required,
-    /// TLS von Anfang an (implizites TLS, Port 465; Standard bei diesem Port).
+    /// TLS from the start (implicit TLS, port 465; default for this port).
     Wrapper,
-    /// Klartext, nur ausdrücklich und nur ohne Zugangsdaten (z. B. Mailpit zum Testen).
+    /// Plain text, only if set explicitly and only without credentials (e.g. Mailpit for testing).
     None,
 }
 
 /// What a newsletter is about. The words of the signup page are blocks of "Mails an Leser" (card E2A85267).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Texts {
-    /// Worüber der Newsletter informiert („… unseren Newsletter mit {topic}.“); leer: ohne Zusatz.
+    /// What the newsletter informs about („… unseren Newsletter mit {topic}.“); empty: without the addition.
     pub topic: String,
 }
 
-/// Höchstlänge der Texte in Zeichen.
+/// Maximum length of the texts in characters.
 pub const MAX_TEXT: usize = 200;
 
-/// Gesamte Konfiguration des Programms.
+/// Complete configuration of the program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub listen: String,
     pub database_url: String,
-    /// Öffentliche Basisadresse für Links in Mails, ohne abschließenden Schrägstrich.
+    /// Public base address for links in mails, without a trailing slash.
     pub public_url: String,
-    /// Schlüssel für die Passwörter der Mailserver (`NEWSLETTER_ENCRYPTION_KEY`, Pflicht).
+    /// Key for the mail server passwords (`NEWSLETTER_ENCRYPTION_KEY`, required).
     pub schluessel: crate::encryption::EncryptionKey,
     pub sending: Sending,
-    /// Migrationen beim Start einspielen (`NEWSLETTER_MIGRATE_ON_START`, Standard `an`). Im Swarm `aus`:
-    /// dort läuft `newsletter migrate` als Einmal-Job vor dem Ausrollen.
+    /// Apply migrations at startup (`NEWSLETTER_MIGRATE_ON_START`, default `an`). In Swarm `aus`: there `newsletter
+    /// migrate` runs as a one-off job before the rollout.
     pub migrate_on_start: bool,
-    /// Passkeys (einziger Anmeldeweg); `None`, wenn die öffentliche Adresse keine RP-ID hergibt
-    /// (IP-Adresse oder http außerhalb von localhost) und nichts Abweichendes eingetragen ist.
+    /// Passkeys (the only way to sign in); `None` if the public address yields no RP ID (IP address, or http outside
+    /// localhost) and nothing else is configured.
     pub passkey: Option<crate::passkey::Rp>,
-    /// Wo Turnstile-Antworten geprüft werden (`NEWSLETTER_TURNSTILE_VERIFY_URL`, für Tests).
+    /// Where Turnstile responses are verified (`NEWSLETTER_TURNSTILE_VERIFY_URL`, for tests).
     pub turnstile_url: String,
-    /// Erlaubt Mailserver-Ziele im eigenen Rechner und in privaten Netzen (`NEWSLETTER_MAILSERVER_INTERN=an`).
-    /// Testhaken: nur der E2E-Bau (Feature `e2e`) liest ihn; im ausgelieferten Programm ist er immer aus.
+    /// Allows mail server targets on the own machine and in private networks (`NEWSLETTER_MAILSERVER_INTERN=an`).
+    /// Test hook: only the E2E build (feature `e2e`) reads it; in the shipped program it is always off.
     pub mailserver_intern: bool,
     /// Test hook (`NEWSLETTER_LINK_CHECK_LOCAL=on`, E2E build only): the check of a customer address connects to
     /// the program's own listening address and sends the entered address as `Host`.
@@ -54,23 +54,23 @@ pub struct Config {
     /// faked Claude API, and gives up early.
     pub claude_api_url: Option<String>,
     pub claude_timeout_ms: Option<u64>,
-    /// Nur während eines Schlüsselwechsels: der bisherige Schlüssel (`NEWSLETTER_ENCRYPTION_KEY_OLD`).
+    /// Only during a key change: the previous key (`NEWSLETTER_ENCRYPTION_KEY_OLD`).
     pub schluessel_alt: Option<crate::encryption::EncryptionKey>,
     /// Folder the assistant may import from (`NEWSLETTER_MCP_IMPORT_DIR`, a test hook; else `/import` if present).
     pub import_dir: Option<std::path::PathBuf>,
 }
 
-/// Einstellungen des Newsletter-Versands (die Grenzen stehen je Mailserver in der Datenbank).
+/// Settings of newsletter sending (the limits are stored per mail server in the database).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sending {
-    /// Höchstzahl der Versuche je Empfänger bei vorübergehenden Fehlern.
+    /// Maximum number of attempts per recipient for temporary errors.
     pub max_attempts: u32,
-    /// Abstand der Versanddurchläufe in Millisekunden.
+    /// Interval between sending passes in milliseconds.
     pub poll_ms: u64,
 }
 
-/// Geheimnisse, die statt als Variable auch aus einer Datei kommen dürfen (`<NAME>_FILE`, z. B. ein
-/// Swarm-Secret unter `/run/secrets/…`).
+/// Secrets that may also come from a file instead of a variable (`<NAME>_FILE`, e.g. a Swarm secret under
+/// `/run/secrets/…`).
 pub const GEHEIMNISSE: [&str; 4] = [
     "DATABASE_URL",
     "DB_PASSWORD",
@@ -78,8 +78,8 @@ pub const GEHEIMNISSE: [&str; 4] = [
     "NEWSLETTER_ENCRYPTION_KEY_OLD",
 ];
 
-/// Liefert den Wert von `k` oder den Inhalt der Datei aus `k_FILE` (ohne Zeilenende am Schluss).
-/// Beides zugleich ist mehrdeutig und ein Fehler.
+/// Returns the value of `k` or the content of the file from `k_FILE` (without the trailing line end). Both at once is
+/// ambiguous and an error.
 pub fn geheimnis(get: &impl Fn(&str) -> Option<String>, k: &str) -> Result<Option<String>, String> {
     let gesetzt = |n: &str| get(n).filter(|v| !v.trim().is_empty());
     match (gesetzt(k), gesetzt(&format!("{k}_FILE"))) {
@@ -94,9 +94,9 @@ pub fn geheimnis(get: &impl Fn(&str) -> Option<String>, k: &str) -> Result<Optio
     }
 }
 
-/// Verbindung aus `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` und `DB_PASSWORD` (Swarm: nur das Passwort ist ein
-/// Secret). Ohne `DB_HOST` gilt `DATABASE_URL`; mit `DB_HOST` bleibt eine zusätzlich eingebundene `DATABASE_URL`
-/// unbeachtet (sie hält beim Rückweg das Abbild von davor am Laufen).
+/// Connection from `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` (Swarm: only the password is a secret).
+/// Without `DB_HOST`, `DATABASE_URL` applies; with `DB_HOST` an additionally provided `DATABASE_URL` is ignored (on
+/// rollback it keeps the previous image running).
 fn url_aus_teilen(get: &impl Fn(&str) -> Option<String>) -> Result<Option<String>, String> {
     let wert = |k: &str| get(k).filter(|v| !v.trim().is_empty());
     let Some(host) = wert("DB_HOST") else {
@@ -127,7 +127,7 @@ fn url_aus_teilen(get: &impl Fn(&str) -> Option<String>) -> Result<Option<String
     )))
 }
 
-/// Datenbank-Verbindung für die Unterkommandos, die nur die Datenbank brauchen (`*_FILE` wie überall).
+/// Database connection for the subcommands that only need the database (`*_FILE` as everywhere).
 pub fn datenbank_url(get: &impl Fn(&str) -> Option<String>) -> Result<String, String> {
     let passwort = geheimnis(get, "DB_PASSWORD")?;
     let teile = url_aus_teilen(&|k| {
@@ -146,12 +146,12 @@ pub fn datenbank_url(get: &impl Fn(&str) -> Option<String>) -> Result<String, St
 }
 
 impl Config {
-    /// Liest die Konfiguration aus den Umgebungsvariablen des Prozesses.
+    /// Reads the configuration from the environment variables of the process.
     pub fn from_env() -> Result<Self, String> {
         Self::from_lookup_mit_dateien(|k| std::env::var(k).ok())
     }
 
-    /// Wie [`Config::from_lookup`], löst aber vorher die [`GEHEIMNISSE`] über `*_FILE` auf.
+    /// Like [`Config::from_lookup`], but first resolves the [`GEHEIMNISSE`] via `*_FILE`.
     pub fn from_lookup_mit_dateien(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let mut werte = std::collections::HashMap::new();
         for k in GEHEIMNISSE {
@@ -168,7 +168,7 @@ impl Config {
         })
     }
 
-    /// Liest die Konfiguration über eine Nachschlagefunktion (für Tests).
+    /// Reads the configuration via a lookup function (for tests).
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let val = |k: &str, def: &str| {
             get(k)
@@ -189,8 +189,8 @@ impl Config {
             Ok(u) if matches!(u.scheme(), "http" | "https") && u.host_str().is_some() => {}
             _ => return Err(format!("NEWSLETTER_PUBLIC_URL ungültig: {public_url:?}")),
         }
-        // Interne Stellschrauben sind fest. Nur der E2E-Bau (Feature `e2e`) liest sie aus der Umgebung, damit die
-        // Tests schnell laufen und eine Attrappe statt Turnstile prüfen; im ausgelieferten Programm gilt immer der Standard.
+        // Internal tuning knobs are fixed. Only the E2E build (feature `e2e`) reads them from the environment, so that
+        // the tests run fast and check a fake instead of Turnstile; in the shipped program the default always applies.
         let fest = |k: &str, def: &str| {
             if cfg!(feature = "e2e") {
                 val(k, def)
@@ -264,7 +264,7 @@ impl Config {
         );
         let passkey = match rp {
             Ok(rp) => Some(rp),
-            // Ausdrücklich eingetragen, aber falsch: nicht starten.
+            // Set explicitly but wrong: do not start.
             Err(e) if rp_id.is_some() || rp_origin.is_some() => return Err(e),
             Err(_) => None,
         };
@@ -317,7 +317,7 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    /// Regelwerk SECRETS: Geheimnisse als Swarm-Secrets über `*_FILE`.
+    /// Rule set SECRETS: secrets as Swarm secrets via `*_FILE`.
     #[test]
     fn geheimnisse_aus_dateien() {
         let dir = std::env::temp_dir().join(format!("nl-cfg-{}", std::process::id()));
@@ -337,7 +337,7 @@ mod tests {
         let c = Config::from_lookup_mit_dateien(|k| m.get(k).cloned()).unwrap();
         assert_eq!(c.database_url, "mysql://u:p@db:3306/nl");
 
-        // Beides zugleich ist mehrdeutig, eine fehlende Datei ein klarer Fehler.
+        // Both at once is ambiguous, a missing file a clear error.
         let mut beide = m.clone();
         beide.insert("DATABASE_URL".into(), "mysql://x@y/z".into());
         let e = Config::from_lookup_mit_dateien(|k| beide.get(k).cloned()).unwrap_err();
@@ -438,7 +438,7 @@ mod tests {
         assert_eq!(c.public_url, "https://news.example.test");
     }
 
-    /// Interne Stellschrauben sind fest; die Umgebung ändert sie nicht (nur der Testhaken des E2E-Baus).
+    /// Internal tuning knobs are fixed; the environment does not change them (only the test hook of the E2E build).
     #[cfg(not(feature = "e2e"))]
     #[test]
     fn interne_werte_gelten_nicht_aus_der_umgebung() {
@@ -453,7 +453,7 @@ mod tests {
         assert_eq!(c.turnstile_url, crate::website::TURNSTILE_URL);
     }
 
-    /// Mit dem Testhaken (nur im E2E-Bau) lassen sich die Werte setzen.
+    /// With the test hook (only in the E2E build) the values can be set.
     #[cfg(feature = "e2e")]
     #[test]
     fn testhaken_setzt_interne_werte() {

@@ -6,7 +6,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { ArrowLeft, ChevronDown } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { anfrage, app, geheZu, href, leave, zahl, zeit, germanMoment } from '../api.svelte';
+  import { anfrage, app, geheZu, href, leave, zahl, zeit, germanMoment, readAfter } from '../api.svelte';
   import { allIds, fromServer, noTags, pickedKey, type AudienceTag, type Bucket, type Excluded, type Picked, type TagChoice } from '../audience';
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
   import Assign from '../Assign.svelte';
@@ -29,7 +29,12 @@
   import DraftVersions from '../mail-editor/DraftVersions.svelte';
   import type { Block } from '../mail-editor/blocks';
 
-  let { id, resume = false }: { id: string; resume?: boolean } = $props();
+  let { id: routeId, resume = false }: { id: string; resume?: boolean } = $props();
+  // The address changes before this page is torn down. What is saved while leaving still belongs to the draft shown here.
+  let id = $state(untrack(() => routeId));
+  $effect.pre(() => {
+    if (routeId) id = routeId;
+  });
   let settings = $state<HTMLElement>();
   let spamBox = $state<HTMLElement>();
   let spamVerdict = $state('');
@@ -261,7 +266,7 @@
     }
     failure = r.fehler ?? 'Keine Verbindung zum Server.';
     // Released or removed in the meantime: show where it went.
-    if (r.status === 409 || r.status === 404) void laden();
+    if (!destroyed && (r.status === 409 || r.status === 404)) void laden();
     return 'failed';
   }
 
@@ -365,8 +370,8 @@
       return (leaving = confirm(neu ? 'Der neue Entwurf ist noch nicht angelegt, die Eingaben gehen verloren. Trotzdem verlassen?' : 'Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?'));
     };
     return () => {
-      // Leaving within the pause after typing still saves.
-      if (automatic && d && autosave.state === 'pending') void autosave.flush();
+      // Leaving within the pause after typing still saves, and the next page reads what was saved.
+      if (automatic && d && (autosave.state === 'pending' || autosave.state === 'saving')) readAfter(autosave.flush());
       destroyed = true;
       leave.ask = null;
       clearInterval(clock);

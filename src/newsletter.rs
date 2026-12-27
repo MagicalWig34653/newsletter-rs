@@ -1,8 +1,8 @@
-//! Mehrere Newsletter je Kunde (Konzept `docs/konzept/mehrfach-newsletter.md`), Stufe B: Datenmodell.
+//! Several newsletters per customer (concept `docs/konzept/mehrfach-newsletter.md`), stage B: data model.
 //!
-//! Ab Stufe C arbeiten die öffentlichen Wege auf `abos` (`abos.rs`), `contacts` spiegelt die Person. Bei nur
-//! einem Newsletter sind beide eins zu eins: Was die Verwaltung an `contacts` ändert, folgt in derselben
-//! Transaktion nach `abos` (`abo_abgleichen`), ebenso nach jeder Migration (`abgleichen`).
+//! From stage C on the public ways work on `abos` (`abos.rs`), `contacts` mirrors the person. With only one newsletter
+//! both are one to one: what the administration changes in `contacts` follows into `abos` in the same transaction
+//! (`abo_abgleichen`), and also after every migration (`abgleichen`).
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, Utc};
 use sqlx::MySqlConnection;
@@ -13,8 +13,8 @@ pub struct Pruefung {
     pub abweichungen: Vec<String>,
 }
 
-/// Legt „Newsletter 1“ für einen Kunden an, wenn er noch keinen Newsletter hat; Texte und Website-Anbindung
-/// des Kunden werden kopiert (der Kunde behält sie als Vorgabe).
+/// Creates „Newsletter 1“ for a customer that has no newsletter yet; texts and website connection of the customer are
+/// copied (the customer keeps them as the default).
 pub async fn newsletter_1_anlegen(
     conn: &mut MySqlConnection,
     mandant: u64,
@@ -32,11 +32,11 @@ pub async fn newsletter_1_anlegen(
     Ok(())
 }
 
-/// Spalten, die von `contacts` nach `abos` laufen. „bereinigt“ steht im Abo als abgemeldet.
-// nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+/// Columns that flow from `contacts` to `abos`. „bereinigt“ is stored as unsubscribed in the subscription.
+// nl-frei: Systemlauf: migration and check figures of stage B (customer level)
 macro_rules! kopie_kopf {
     () => {
-        // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+        // nl-frei: Systemlauf: migration and check figures of stage B (customer level)
         "INSERT INTO abos (contact_id, newsletter_id, status, source, consent_text_version, signup_at, \
        signup_ip, confirmed_at, confirm_ip, unsubscribed_at, confirm_token, confirm_expires_at, unsubscribe_token, \
        request_at, request_ip, request_source, request_consent_version, created_at, ohne_bestaetigung) \
@@ -48,7 +48,7 @@ macro_rules! kopie_kopf {
 }
 const KOPIE: &str = concat!(
     kopie_kopf!(),
-    // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+    // nl-frei: Systemlauf: migration and check figures of stage B (customer level)
     "FROM contacts c JOIN newsletters n ON n.mandant_id = c.mandant_id AND n.standard = 1 \
      WHERE (SELECT COUNT(*) FROM newsletters x WHERE x.mandant_id = c.mandant_id) = 1"
 );
@@ -60,7 +60,7 @@ const AKTUALISIERT: &str = " ON DUPLICATE KEY UPDATE status = VALUES(status), so
        request_at = VALUES(request_at), request_ip = VALUES(request_ip), request_source = VALUES(request_source), \
        request_consent_version = VALUES(request_consent_version), ohne_bestaetigung = VALUES(ohne_bestaetigung)";
 
-/// Zieht das Abo einer Person nach (Spiegel, solange ein Kunde genau einen Newsletter hat).
+/// Updates a person's subscription (mirror, as long as a customer has exactly one newsletter).
 pub async fn abo_abgleichen(conn: &mut MySqlConnection, contact: u64) -> Result<(), sqlx::Error> {
     let q = format!("{KOPIE} AND c.id = ?{AKTUALISIERT}");
     sqlx::query(sqlx::AssertSqlSafe(q))
@@ -70,8 +70,8 @@ pub async fn abo_abgleichen(conn: &mut MySqlConnection, contact: u64) -> Result<
     Ok(())
 }
 
-/// Hat der Kunde mehr als einen Newsletter? Nur dann trennt „gewählter Newsletter“ Personen; bei einem gehört jede
-/// Person des Kunden dazu (der Spiegel von Stufe B).
+/// Does the customer have more than one newsletter? Only then does „gewählter Newsletter“ separate people; with one,
+/// every person of the customer belongs to it (the mirror of stage B).
 pub async fn hat_mehrere(conn: &mut MySqlConnection, mandant: u64) -> Result<bool, sqlx::Error> {
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM newsletters WHERE mandant_id = ?")
         .bind(mandant)
@@ -80,15 +80,16 @@ pub async fn hat_mehrere(conn: &mut MySqlConnection, mandant: u64) -> Result<boo
     Ok(n > 1)
 }
 
-/// Legt das Abo einer neuen Person im gewählten Newsletter an (Stand der Person, noch ohne Abos). Bei einem
-/// Kunden mit genau einem Newsletter ist das dasselbe wie `abo_abgleichen`; mit mehreren legt nur dieser Weg
-/// das Abo an, und zwar nur im gewählten.
+/// Creates the subscription of a new person in the chosen newsletter (state of the person, no subscriptions yet). For a
+/// customer with exactly one newsletter this is the same as `abo_abgleichen`; with several, only this way creates the
+/// subscription, and only in the chosen one.
 pub async fn abo_anlegen(
     conn: &mut MySqlConnection,
     contact: u64,
     newsletter: u64,
 ) -> Result<(), sqlx::Error> {
-    // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
+    // nl-frei: the caller has checked the target newsletter (`ziel_pruefen`, `newsletter_waehlen`),
+    // others count as „fremd“
     let q = format!(
         "{}FROM contacts c JOIN newsletters n ON n.mandant_id = c.mandant_id AND n.id = ? WHERE c.id = ?{AKTUALISIERT}",
         kopie_kopf!()
@@ -101,7 +102,7 @@ pub async fn abo_anlegen(
     Ok(())
 }
 
-/// Zieht alle Abos eines Kunden nach (Import).
+/// Updates all subscriptions of a customer (import).
 pub async fn kunde_abgleichen(conn: &mut MySqlConnection, mandant: u64) -> Result<(), sqlx::Error> {
     let q = format!("{KOPIE} AND c.mandant_id = ?{AKTUALISIERT}");
     sqlx::query(sqlx::AssertSqlSafe(q))
@@ -111,8 +112,8 @@ pub async fn kunde_abgleichen(conn: &mut MySqlConnection, mandant: u64) -> Resul
     Ok(())
 }
 
-/// Nach jeder Migration (auch nach einem Rückweg und erneutem Update): jeder Kunde hat einen Newsletter,
-/// jede Ausgabe gehört zu einem, jede Person hat ihr Abo.
+/// After every migration (also after a rollback and renewed update): every customer has a newsletter, every issue
+/// belongs to one, every person has their subscription.
 pub async fn abgleichen(st: &Store) -> Result<(), StoreError> {
     let mut tx = st.pool().begin().await?;
     let kunden: Vec<u64> = sqlx::query_scalar("SELECT id FROM mandanten ORDER BY id")
@@ -121,7 +122,7 @@ pub async fn abgleichen(st: &Store) -> Result<(), StoreError> {
     for k in kunden {
         newsletter_1_anlegen(&mut tx, k).await?;
     }
-    // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+    // nl-frei: Systemlauf: migration and check figures of stage B (customer level)
     sqlx::query(
         "UPDATE campaigns k JOIN newsletters n ON n.mandant_id = k.mandant_id AND n.standard = 1 \
          SET k.newsletter_id = n.id WHERE k.newsletter_id IS NULL",
@@ -135,14 +136,15 @@ pub async fn abgleichen(st: &Store) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Prüfzahlen je Kunde (Kontakte gegen Abos, Status, Tokens) und Waisen. Leere `abweichungen`: in Ordnung.
+/// Check figures per customer (contacts against subscriptions, status, tokens) and orphans. Empty `abweichungen`: all
+/// right.
 pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
     let mut p = Pruefung::default();
     let kunden: Vec<(u64,)> = sqlx::query_as("SELECT id FROM mandanten ORDER BY id")
         .fetch_all(st.pool())
         .await?;
     for (k,) in kunden {
-        // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+        // nl-frei: Systemlauf: migration and check figures of stage B (customer level)
         let (nl, kontakte, abos, angem, wartend, abgem): (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT (SELECT COUNT(*) FROM newsletters WHERE mandant_id = ?), \
                COUNT(c.id), COUNT(a.id), COUNT(CASE WHEN a.status = 'subscribed' THEN 1 END), \
@@ -160,14 +162,14 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
             p.abweichungen.push(format!("Newsletter {k}: keine Liste"));
         }
         if nl != 1 {
-            continue; // ab dem zweiten Newsletter ist der Spiegel nicht mehr eins zu eins
+            continue; // from the second newsletter on the mirror is no longer one to one
         }
         if kontakte != abos {
             p.abweichungen.push(format!(
                 "Newsletter {k}: {kontakte} Kontakte, aber {abos} Abos"
             ));
         }
-        // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+        // nl-frei: Systemlauf: migration and check figures of stage B (customer level)
         let status: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM contacts c JOIN abos a ON a.contact_id = c.id WHERE c.mandant_id = ? \
              AND a.status <> IF(c.status = 'cleaned', 'unsubscribed', c.status)",
@@ -180,7 +182,7 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
                 "Newsletter {k}: bei {status} Abos weicht der Status ab"
             ));
         }
-        // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+        // nl-frei: Systemlauf: migration and check figures of stage B (customer level)
         let tokens: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM contacts c JOIN abos a ON a.contact_id = c.id WHERE c.mandant_id = ? \
              AND NOT (a.confirm_token <=> c.confirm_token AND a.unsubscribe_token <=> c.unsubscribe_token)",
@@ -195,7 +197,7 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
         }
     }
     let ohne: Vec<u64> =
-        // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+        // nl-frei: Systemlauf: migration and check figures of stage B (customer level)
         sqlx::query_scalar("SELECT id FROM campaigns WHERE newsletter_id IS NULL ORDER BY id")
             .fetch_all(st.pool())
             .await?;
@@ -203,7 +205,7 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
         p.abweichungen
             .push(format!("Versand {id} gehört zu keinem Newsletter"));
     }
-    // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+    // nl-frei: Systemlauf: migration and check figures of stage B (customer level)
     let waisen: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM abos a JOIN newsletters n ON n.id = a.newsletter_id \
          JOIN contacts c ON c.id = a.contact_id WHERE n.mandant_id <> c.mandant_id",
@@ -218,7 +220,7 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
     Ok(p)
 }
 
-/// Wortlaut fürs Protokoll.
+/// Wording for the log.
 pub fn mail_wort(an: bool) -> &'static str {
     if an {
         "Bestätigungs-Mail an"
@@ -227,9 +229,10 @@ pub fn mail_wort(an: bool) -> &'static str {
     }
 }
 
-/// Ändert Name, Kennung und Bestätigungs-Mail eines Newsletters dieses Kunden; `None` lässt den Wert, wie er ist. Die Rechte prüft
-/// der Aufrufer (`newsletter.bearbeiten` für den Namen, `newsletter.verwalten` für die Kennung). Beide Werte bleiben
-/// beim Kunden eindeutig, auch gegeneinander: Der Assistent findet einen Newsletter über Name oder Kennung.
+/// Changes name, identifier and confirmation mail of a newsletter of this customer; `None` leaves the value as it is.
+/// The caller checks the rights (`newsletter.bearbeiten` for the name, `newsletter.verwalten` for the identifier). Both
+/// values stay unique within the customer, also against each other: the assistant finds a newsletter by name or
+/// identifier.
 #[allow(clippy::too_many_arguments)]
 pub async fn aendern(
     st: &Store,
@@ -265,7 +268,7 @@ pub async fn aendern(
         ));
     }
     let mut tx = st.pool().begin().await?;
-    // Alle Zeilen des Kunden sperren: So können zwei Änderungen nicht denselben Namen vergeben.
+    // Lock all rows of the customer: this way two changes cannot assign the same name.
     let alle: Vec<(u64, String, String)> = sqlx::query_as(
         "SELECT id, kennung, name FROM newsletters WHERE mandant_id = ? ORDER BY id FOR UPDATE",
     )
@@ -325,7 +328,7 @@ pub async fn aendern(
     Ok(())
 }
 
-/// Einwilligungsversion, wenn der Newsletter keine eigene hat.
+/// Consent version if the newsletter has none of its own.
 pub const STANDARD_EINWILLIGUNG: &str = "2026-12";
 
 /// The sentence next to the checkbox of the signup page, shown read-only in the administration and to the assistant.
@@ -342,7 +345,7 @@ pub fn consent_sentence(sender: &str) -> String {
     )
 }
 
-/// Einwilligungsversion des Standard-Newsletters dieses Kunden; sie steht bei den Anmeldungen als Nachweis.
+/// Consent version of the standard newsletter of this customer; it is stored with the signups as proof.
 pub async fn einwilligung_version(st: &Store) -> Result<String, StoreError> {
     let v: Option<Option<String>> = sqlx::query_scalar(
         "SELECT einwilligung_version FROM newsletters WHERE mandant_id = ? AND standard = 1",
@@ -353,7 +356,7 @@ pub async fn einwilligung_version(st: &Store) -> Result<String, StoreError> {
     Ok(v.flatten().unwrap_or_else(|| STANDARD_EINWILLIGUNG.into()))
 }
 
-/// Ob das Anmeldeformular des Standard-Newsletters eine Bestätigungs-Mail verlangt (Vorgabe ja).
+/// Whether the signup form of the standard newsletter requires a confirmation mail (default yes).
 pub async fn bestaetigungsmail(st: &Store) -> Result<bool, StoreError> {
     let v: Option<bool> = sqlx::query_scalar(
         "SELECT bestaetigungsmail FROM newsletters WHERE mandant_id = ? AND standard = 1",

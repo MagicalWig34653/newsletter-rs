@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Screenshots aller Seiten der Verwalter-Oberfläche nach docs/bilder/verwaltung/ (hell/dunkel, Desktop/Handy).
-# Startet das Programm mit eigener MariaDB und eigenem Mailpit (nur Testdaten unter example.test) und räumt
-# danach nur diese Container ab. Braucht Docker, Rust und Node; make bilder-verwaltung baut vorher die Oberfläche.
+# Screenshots of all pages of the administration interface to docs/bilder/verwaltung/ (light/dark, desktop/phone).
+# Starts the program with its own MariaDB and its own Mailpit (test data under example.test only) and afterwards
+# removes only these containers. Needs Docker, Rust and Node; make bilder-verwaltung builds the UI first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -9,14 +9,14 @@ source scripts/dienste.sh
 OUT=${OUT:-$ROOT/docs/bilder/verwaltung}
 bilder_rahmen newsletter-rs-bilder-verw
 
-# Wie ein echter Mailserver: Adressen unter alt.example.test gibt es nicht (Fehlschläge im Bericht).
+# Like a real mail server: addresses under alt.example.test do not exist (failures in the report).
 bilder_dienste --smtp-allowed-recipients '^[^@]+@example\.test$'
-# Vertrauen in den Proxy: jede Test-Anmeldung bekommt eine eigene Absender-IP (Drosselung).
-# Grenzen stimmig und klein: Der erste Versand (8 Mails) passt hinein, der zweite bleibt mitten im Lauf stehen.
+# Trust in the proxy: every test signup gets its own sender IP (throttling).
+# Consistent small limits: the first sending (8 mails) fits, the second stops midway.
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" -- \
   --per-minute 12 --per-hour 12 --per-day 500 --mcp-http
 VERWALTER_LINK=$(verwalter_link chef@example.test)
-# Das Mailchimp-ZIP der Testdateien je Durchlauf mit eigenen Adressen.
+# The Mailchimp ZIP of the test files, per pass with own addresses.
 python3 -I - tests/fixtures/mailchimp/audience_export.zip "$TMP/zips" <<'PY'
 import os, sys, zipfile
 quelle, ziel = sys.argv[1:]
@@ -30,7 +30,7 @@ echo "Screenshots nach $OUT …"
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT ZIPS=$TMP/zips VERWALTER_LINK=$VERWALTER_LINK DB_CONTAINER=$DB_NAME node "$ROOT/scripts/bilder-verwaltung.mjs" ||
   { tail -40 "$TMP/app.log"; exit 1; }
 
-# Prüfliste: jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein.
+# Checklist: every expected picture must have been written anew in this run.
 SEITEN="anmelden anmelden-fehlgeschlagen anmelden-gesperrt bestaetigen bestaetigen-abgebrochen
   konto-name konto-adresse-gesendet anmeldeadresse-bestaetigen kein-passkey einrichten einrichten-link-ungueltig uebersicht empfaenger
   empfaenger-einzeln entwuerfe versaende versand-neu versand-entwurf versand-getestet versand-code-falsch versand-laeuft

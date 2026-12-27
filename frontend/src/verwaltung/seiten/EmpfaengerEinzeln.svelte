@@ -73,7 +73,7 @@
   let assigning = $state(false);
   let resubscribing = $state(false);
   let mistake = $state(false);
-  // Nur was die Verwaltung selbst angestoßen hat, lässt sich als Versehen zurücknehmen; sonst gilt „Abmelden“.
+  // Only what the administration started itself can be taken back as a mistake; otherwise „Abmelden“ applies.
   const undoable = $derived(!!newsletterTag && k?.status !== 'unsubscribed' && (newsletterTag.state === 'waiting' || (newsletterTag.state === 'active' && !!newsletterTag.without_confirmation)));
   const darfTags = $derived(app.darf('kontakte.aendern'));
   let verlauf = $state<Eintrag[]>([]);
@@ -171,7 +171,7 @@
     if (r.status === 200) {
       const ersetzt = k?.status === 'pending';
       wechsel = false;
-      // Erst neu laden, damit Meldung und Hinweis nie nebeneinander widersprechen.
+      // Reload first, so message and note never contradict each other side by side.
       await laden();
       if (r.daten.ergebnis === 'versand_fehlgeschlagen') {
         // A never confirmed address is already replaced; only adding it again sends a new mail then.
@@ -228,7 +228,7 @@
       <div class="flex items-center gap-2"><Status status={k.status} unzustellbar={k.unzustellbar} /></div>
     </div>
     <div class="flex flex-wrap gap-2">
-      <!-- „ohne“: kein Abo, also nichts abzumelden; die Adresse ändert die Person durch eine neue Eintragung. -->
+      <!-- „ohne“: no subscription, so nothing to unsubscribe; the person changes the address by signing up again. -->
       {#if k.status !== 'unsubscribed' && k.status !== 'cleaned' && k.status !== 'ohne'}
         {#if app.darf('kontakte.aendern')}
           <Button variant="outline" onclick={() => { wechsel = true; neueEmail = ''; wechselFehler = null; blockedAddress = null; }}>Adresse ändern</Button>

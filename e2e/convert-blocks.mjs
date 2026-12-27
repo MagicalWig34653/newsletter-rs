@@ -335,7 +335,7 @@ await p.setViewportSize(DESKTOP);
 await image('nachher-gestalten', { focus: p.getByTestId('mail-canvas') });
 // The HTML piece is chosen like any block and says where it comes from.
 await p.getByTestId('mail-block').nth(5).click();
-await p.getByText('Dieser Teil stammt aus der eingefügten Mail und bleibt, wie er war.').waitFor();
+await p.getByText('Dieser Teil stammt aus der eingefügten Mail; seine Gestaltung bleibt, wie sie war.').waitFor();
 await image('html-stueck', { phoneToo: false });
 
 // ---------------------------------------------------------------- Test mail: same words and links as the pasted mail

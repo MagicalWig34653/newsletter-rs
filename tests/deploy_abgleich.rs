@@ -1,7 +1,7 @@
-//! Abgleich zwischen Programm, Compose-Beispiel, Swarm-Stack, `.env.example` und README, in beide Richtungen:
-//! Was das Programm liest, kommt in beiden Stacks beim Programm an, und was die Stacks ihm geben, liest es auch.
-//! Was die Stacks aus der Umgebung holen, steht in der Vorlage und im README, und was die Vorlage nennt, wird
-//! gebraucht. Kommentare zählen nirgends; jede Ausnahme hat einen Grund, und eine unnötige Ausnahme ist ein Fehler.
+//! Comparison between program, Compose example, Swarm stack, `.env.example` and README, in both directions:
+//! what the program reads reaches it in both stacks, and what the stacks give it, it also reads.
+//! What the stacks take from the environment is in the template and the README, and what the template names is
+//! needed. Comments count nowhere; every exception has a reason, and an unnecessary exception is an error.
 
 #[path = "gemeinsam/quellen.rs"]
 mod quellen;
@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::fs;
 
 type Namen = BTreeSet<String>;
-/// Ausnahmen gruppiert nach ihrem Grund.
+/// Exceptions grouped by their reason.
 type Ausnahmen = &'static [(&'static str, &'static [&'static str])];
 
 fn lies(pfad: &str) -> String {
@@ -19,7 +19,7 @@ fn lies(pfad: &str) -> String {
         .unwrap_or_else(|e| panic!("{pfad}: {e}"))
 }
 
-/// Text ohne Kommentare: ab `#` am Zeilenanfang oder nach Leerraum, außerhalb von Anführungszeichen.
+/// Text without comments: from `#` at the start of a line or after whitespace, outside quotes.
 fn ohne_kommentare(text: &str) -> String {
     text.lines()
         .map(|zeile| {
@@ -48,7 +48,7 @@ fn ganz_name(s: &str) -> bool {
     s.starts_with(|c: char| c.is_ascii_uppercase()) && s.chars().all(ist_name)
 }
 
-/// Alle großgeschriebenen Namen im Text, die mit einem der Präfixe beginnen.
+/// All upper-case names in the text that start with one of the prefixes.
 fn namen(text: &str, praefixe: &[&str]) -> Namen {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .map(|w| w.trim_end_matches('_'))
@@ -57,7 +57,7 @@ fn namen(text: &str, praefixe: &[&str]) -> Namen {
         .collect()
 }
 
-/// So heißen die Einstellungen des Programms.
+/// This is what the program's settings are called.
 const PRAEFIXE: &[&str] = &[
     "NEWSLETTER_",
     "SMTP_",
@@ -67,7 +67,7 @@ const PRAEFIXE: &[&str] = &[
     "MAILPIT_",
 ];
 
-/// Einstellungen, die im Quelltext als Zeichenkette stehen (ohne Kommentare und Testmodule, alle Dateien unter `src/`).
+/// Settings that stand as string literals in the source (without comments and test modules, all files under `src/`).
 fn liest_das_programm() -> Namen {
     let mut alle = Namen::new();
     for datei in quellen::alle_quellen() {
@@ -83,7 +83,7 @@ fn liest_das_programm() -> Namen {
     alle
 }
 
-/// Was beim Programm ankommen kann: jede Einstellung, jedes Geheimnis auch als `<NAME>_FILE`.
+/// What can reach the program: every setting, every secret also as `<NAME>_FILE`.
 fn lesbar() -> Namen {
     let mut alle = liest_das_programm();
     alle.extend(GEHEIMNISSE.iter().map(|g| format!("{g}_FILE")));
@@ -92,7 +92,8 @@ fn lesbar() -> Namen {
 
 const COMPOSE: &str = "deploy/compose/compose.yaml";
 
-/// stack.yaml und alle Zusätze (update.sh bindet sie je nach Bestand ein, siehe [`jeder_zusatz_wird_eingebunden`]).
+/// stack.yaml and all additions (update.sh includes them depending on what exists, see
+/// [`jeder_zusatz_wird_eingebunden`]).
 fn swarm_dateien() -> Vec<String> {
     let mut aus: Vec<String> = fs::read_dir(format!("{}/deploy/swarm", env!("CARGO_MANIFEST_DIR")))
         .unwrap()
@@ -108,7 +109,7 @@ fn einrueckung(zeile: &str) -> usize {
     zeile.len() - zeile.trim_start().len()
 }
 
-/// Die Zeilen unter der ersten Zeile, auf die `kopf` passt, solange sie tiefer eingerückt sind.
+/// The lines below the first line that `kopf` matches, as long as they are indented deeper.
 fn darunter<'a>(zeilen: &[&'a str], kopf: impl Fn(&str) -> bool) -> Vec<&'a str> {
     let Some(i) = zeilen.iter().position(|z| kopf(z)) else {
         return vec![];
@@ -131,8 +132,8 @@ fn schluessel(zeilen: &[&str]) -> Namen {
         .collect()
 }
 
-/// Namen, die der Dienst `dienst` als Umgebung bekommt: die Schlüssel unter `environment:` samt `<<: *anker`.
-/// Eine Erwähnung im Kommentar, in einer Fehlermeldung oder bei einem anderen Dienst zählt damit nicht.
+/// Names the service `dienst` gets as environment: the keys under `environment:` including `<<: *anker`.
+/// So a mention in a comment, in an error message or at another service does not count.
 fn umgebung(pfad: &str, dienst: &str) -> Namen {
     let text = ohne_kommentare(&lies(pfad));
     let zeilen: Vec<&str> = text.lines().collect();
@@ -147,7 +148,7 @@ fn umgebung(pfad: &str, dienst: &str) -> Namen {
     aus
 }
 
-/// Variablen, die eine Datei aus der Umgebung holt (`${NAME…}`).
+/// Variables a file takes from the environment (`${NAME…}`).
 fn holt(pfad: &str) -> Namen {
     ohne_kommentare(&lies(pfad))
         .split("${")
@@ -165,8 +166,8 @@ fn holen_die_stacks() -> Namen {
     aus
 }
 
-/// Die Variablen der Vorlage: `NAME=…` und die auskommentierte Vorgabe `# NAME=…` (vor dem Start nicht nötig);
-/// eine Erwähnung mitten in einem Kommentar zählt nicht.
+/// The template's variables: `NAME=…` and the commented-out default `# NAME=…` (not needed before the start);
+/// a mention in the middle of a comment does not count.
 fn vorlage() -> Namen {
     lies(".env.example")
         .lines()
@@ -177,7 +178,7 @@ fn vorlage() -> Namen {
         .collect()
 }
 
-/// Jeder Name aus `soll` steht in `ist` oder ist mit Grund ausgenommen, und jede Ausnahme wird gebraucht.
+/// Every name in `soll` is in `ist` or is exempt with a reason, and every exception is needed.
 #[track_caller]
 fn abgleich(was: &str, soll: &Namen, ist: &Namen, ausnahmen: Ausnahmen) {
     let ausgenommen: Namen = ausnahmen
@@ -224,7 +225,7 @@ const BAUWERT: (&str, &[&str]) = (
     "nur beim Bau des Abbilds gesetzt, kein Wert des Einsatzes",
     &["NEWSLETTER_REVISION"],
 );
-/// Einstellungen ohne `<NAME>_FILE`-Varianten; ein als Datei übergebenes Geheimnis zählt als durchgereicht.
+/// Settings without the `<NAME>_FILE` variants; a secret handed over as a file counts as passed through.
 fn pruefe_durchgereicht(was: &str, env: &Namen, ausnahmen: Ausnahmen) {
     let mut soll = liest_das_programm();
     let mut ist = env.clone();
@@ -302,7 +303,7 @@ fn swarm_stack_reicht_jede_einstellung_bis_auf_begruendete_ausnahmen_durch() {
     );
 }
 
-/// Gegenrichtung: kein Dienst des Programms bekommt eine Einstellung, die das Programm gar nicht (mehr) liest.
+/// Other direction: no service of the program gets a setting the program does not read (any more).
 #[test]
 fn die_stacks_geben_dem_programm_nur_was_es_liest() {
     let lesbar = lesbar();
@@ -355,7 +356,7 @@ fn env_vorlage_nennt_was_die_stacks_holen_bis_auf_begruendete_ausnahmen() {
     );
 }
 
-/// Gegenrichtung: jede Variable der Vorlage holt ein Stack, oder ein Deploy-Skript liest sie.
+/// Other direction: every variable of the template is taken by a stack, or a deploy script reads it.
 #[test]
 fn env_vorlage_nennt_nichts_was_niemand_liest() {
     let mut gebraucht = holen_die_stacks();
@@ -381,7 +382,7 @@ fn env_vorlage_nennt_nichts_was_niemand_liest() {
 #[test]
 fn readme_nennt_jede_variable_der_stacks_bis_auf_begruendete_ausnahmen() {
     let readme = lies("README.md");
-    // HTML-Kommentare sieht niemand, sie erklären nichts.
+    // Nobody sees HTML comments, they explain nothing.
     let sichtbar: String = readme
         .split("<!--")
         .enumerate()
@@ -407,7 +408,7 @@ fn readme_nennt_jede_variable_der_stacks_bis_auf_begruendete_ausnahmen() {
     );
 }
 
-/// Gegenrichtung: das README beschreibt keine Einstellung, die weder das Programm noch ein Stack kennt.
+/// Other direction: the README describes no setting that neither the program nor a stack knows.
 #[test]
 fn readme_nennt_keine_unbekannte_einstellung() {
     let mut bekannt = lesbar();
@@ -424,8 +425,8 @@ fn readme_nennt_keine_unbekannte_einstellung() {
     );
 }
 
-/// update.sh liest `.env` mit `. "$ENV_FILE"` (Bash). Eine aus der Vorlage kopierte `.env` muss sich deshalb
-/// fehlerfrei einlesen lassen; Werte mit Leerzeichen gehören in Anführungszeichen.
+/// update.sh reads `.env` with `. "$ENV_FILE"` (Bash). A `.env` copied from the template must therefore be
+/// readable without errors; values with spaces belong in quotes.
 #[test]
 fn env_vorlage_laesst_sich_wie_in_update_sh_einlesen() {
     let pfad = format!("{}/.env.example", env!("CARGO_MANIFEST_DIR"));
@@ -449,7 +450,7 @@ fn env_vorlage_laesst_sich_wie_in_update_sh_einlesen() {
     );
 }
 
-/// Interne Stellschrauben stehen fest im Stack; weder ein Eintrag in `.env` noch die Umgebung ändert sie.
+/// Internal knobs are fixed in the stack; neither an entry in `.env` nor the environment changes them.
 #[test]
 fn stacks_haben_interne_stellschrauben_fest() {
     const FEST: &[&str] = &[
@@ -478,17 +479,17 @@ fn stacks_haben_interne_stellschrauben_fest() {
             );
         }
     }
-    // Auch das Programm liest sie im Betrieb nicht aus der Umgebung (nur der Testhaken des E2E-Baus).
+    // The program does not read them from the environment in operation either (only the test hook of the E2E build).
     assert!(
         quellen::ohne_testmodule(&quellen::quelle("config.rs")).contains("cfg!(feature = \"e2e\")"),
         "Testhaken fehlt in src/config.rs"
     );
 }
 
-/// Ein Zusatz, den update.sh nicht einbindet, käme nie an: die Prüfungen oben dürften ihn dann nicht mitzählen.
+/// An addition that update.sh does not include would never arrive: the checks above must not count it then.
 #[test]
 fn jeder_zusatz_wird_eingebunden() {
-    // update.sh bindet die Zusätze über scripts/swarm-deploy.sh (stack_dateien) und placement.sh ein
+    // update.sh includes the additions through scripts/swarm-deploy.sh (stack_dateien) and placement.sh
     let skripte: String = [
         "deploy/swarm/update.sh",
         "deploy/swarm/lib.sh",
@@ -504,8 +505,8 @@ fn jeder_zusatz_wird_eingebunden() {
     }
 }
 
-/// Der Branch `deploy` bekommt die Dateien einzeln aufgezählt (deploy/branch/export.sh): fehlt eine Stack-Datei, die update.sh einbindet,
-/// scheitert das Ausrollen erst auf dem Server.
+/// The branch `deploy` gets the files listed one by one (deploy/branch/export.sh): if a stack file that update.sh
+/// includes is missing, the rollout fails only on the server.
 #[test]
 fn deploy_branch_enthaelt_alle_stack_dateien() {
     assert!(
@@ -514,7 +515,7 @@ fn deploy_branch_enthaelt_alle_stack_dateien() {
         "deploy-branch.yml überträgt nicht mit deploy/branch/export.sh"
     );
     let export = ohne_kommentare(&lies("deploy/branch/export.sh"));
-    // nur die Kopierbefehle (samt Fortsetzungszeilen) zählen
+    // only the copy commands (with continuation lines) count
     let kopiert: String = export
         .replace("\\\n", " ")
         .lines()

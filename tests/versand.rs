@@ -1,4 +1,4 @@
-//! Tests des Newsletter-Versands gegen eine echte MariaDB (TEST_DATABASE_URL), Mails im Speicher.
+//! Tests of newsletter sending against a real MariaDB (TEST_DATABASE_URL), mails in memory.
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use newsletter::mailer::{Mail, Mailer, SendError};
@@ -10,12 +10,12 @@ const PUBLIC: &str = "http://news.example.test";
 
 type Antwort = fn(&str) -> Result<(), SendError>;
 
-/// Mailer im Speicher; `antwort` bestimmt das Ergebnis je Empfänger.
+/// Mailer in memory; `antwort` decides the result per recipient.
 #[derive(Default)]
 struct MemMailer {
     sent: Mutex<Vec<Mail>>,
     antwort: Mutex<Option<Antwort>>,
-    /// Mailserver je gesendeter Mail (Nummer, Absender).
+    /// Mail server per sent mail (number, sender).
     ueber: Mutex<Vec<(u64, String)>>,
 }
 
@@ -33,7 +33,7 @@ impl Mailer for MemMailer {
             .lock()
             .unwrap()
             .push((ms.id, ms.absender_adresse.clone()));
-        // Kurze Pause, damit gleichzeitige Durchläufe sich wirklich überschneiden.
+        // Short pause so that concurrent runs really overlap.
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         self.sent.lock().unwrap().push(mail);
         Ok(())
@@ -65,7 +65,7 @@ fn settings() -> Settings {
     }
 }
 
-/// Mailserver ohne spürbare Grenzen anlegen.
+/// Create a mail server without noticeable limits.
 async fn mailserver(st: &Store, bezeichnung: &str, adresse: &str, standard: bool) -> u64 {
     let mut e = newsletter::mailserver::test_eingabe(bezeichnung, "127.0.0.1", 1025, adresse);
     e.standard = standard;
@@ -74,14 +74,14 @@ async fn mailserver(st: &Store, bezeichnung: &str, adresse: &str, standard: bool
         .unwrap()
 }
 
-/// Leere Datenbank mit einem Standard-Mailserver.
+/// Empty database with a default mail server.
 async fn frisch() -> Store {
     let st = testdb::fresh().await;
     mailserver(&st, "Praxis", "newsletter@example.test", true).await;
     st
 }
 
-/// Grenzen eines Mailservers direkt setzen (0 = keine Grenze).
+/// Set the limits of a mail server directly (0 = no limit).
 async fn grenzen(st: &Store, ms: u64, minute: u32, stunde: u32, tag: u32) {
     sqlx::query("UPDATE mailserver SET pro_minute = ?, pro_stunde = ?, pro_tag = ? WHERE id = ?")
         .bind(minute)
@@ -109,7 +109,7 @@ fn ohne_grenze() -> Limits {
     }
 }
 
-/// Legt einen Kontakt direkt an.
+/// Creates a contact directly.
 async fn kontakt(st: &Store, email: &str, status: &str) -> u64 {
     sqlx::query(
         "INSERT INTO contacts (email, status, source, unsubscribe_token) VALUES (?, ?, 'test', ?)",
@@ -181,7 +181,7 @@ async fn zaehlung_der_sendungen_mit_fester_uhr() {
     let k = kontakte(&st, 4).await;
     let id = neuer_newsletter(&st).await;
     st.approve_campaign(id, t0()).await.unwrap();
-    // Gesendete Mails zu festen Zeitpunkten relativ zu t0.
+    // Sent mails at fixed times relative to t0.
     for (email, vor) in k.iter().zip([
         Duration::seconds(30),
         Duration::minutes(10),
@@ -217,7 +217,7 @@ async fn freigabe_ist_idempotent_und_nur_fuer_angemeldete() {
     let id = neuer_newsletter(&st).await;
     assert_eq!(st.approve_campaign(id, t0()).await.unwrap(), 3);
     assert_eq!(st.approve_campaign(id, t0()).await.unwrap(), 0);
-    // Auch ein neu angemeldeter Kontakt kommt durch eine zweite Freigabe nicht nachträglich hinein.
+    // A newly subscribed contact does not get in afterwards through a second release either.
     kontakt(&st, "neu@example.test", "subscribed").await;
     assert_eq!(st.approve_campaign(id, t0()).await.unwrap(), 0);
     assert_eq!(status_der_sendungen(&st, id).await.len(), 3);
@@ -289,7 +289,7 @@ async fn versand_an_alle_angemeldeten_dann_erledigt() {
     assert!(c.finished_at.is_some());
     let r = st.report(id).await.unwrap();
     assert_eq!((r.total, r.sent, r.pending, r.failed.len()), (3, 3, 0, 0));
-    // Ein weiterer Durchlauf sendet nichts mehr.
+    // Another run sends nothing more.
     assert_eq!(
         versand::run_once(&st, &m, &settings(), t0()).await.unwrap(),
         0
@@ -333,7 +333,7 @@ async fn drosselung_im_durchlauf() {
             .unwrap(),
         0
     );
-    // Neue Minute, aber die Stundengrenze (3) lässt nur noch eine zu.
+    // New minute, but the hourly limit (3) allows only one more.
     assert_eq!(
         versand::run_once(&st, &m, &s, t0() + Duration::seconds(61))
             .await
@@ -386,7 +386,7 @@ async fn voruebergehender_fehler_wird_mit_wachsendem_abstand_wiederholt() {
         );
         assert!(err.unwrap().contains("451"));
         assert_eq!(status_der_sendungen(&st, id).await, vec!["pending"]);
-        // Vor Ablauf des Abstands passiert nichts.
+        // Before the interval has passed nothing happens.
         versand::run_once(&st, &m, &s, next - Duration::seconds(1))
             .await
             .unwrap();
@@ -398,7 +398,7 @@ async fn voruebergehender_fehler_wird_mit_wachsendem_abstand_wiederholt() {
         assert_eq!(att2, versuch, "zu früh wiederholt");
         t = next;
     }
-    // Dritter und letzter Versuch scheitert: endgültig fehlgeschlagen.
+    // The third and last attempt fails: failed for good.
     versand::run_once(&st, &m, &s, t).await.unwrap();
     assert_eq!(status_der_sendungen(&st, id).await, vec!["failed"]);
     let r = st.report(id).await.unwrap();
@@ -446,15 +446,15 @@ async fn anhalten_und_fortsetzen() {
     st.resume_campaign(id, None).await.unwrap();
     assert_eq!(versand::run_once(&st, &m, &s, t0()).await.unwrap(), 2);
     assert_eq!(st.campaign(id).await.unwrap().status, "done");
-    // Ein Entwurf lässt sich nicht anhalten.
+    // A draft cannot be paused.
     let e = neuer_newsletter(&st).await;
     assert!(st.pause_campaign(e).await.is_err());
 }
 
 #[tokio::test]
 async fn anhalten_gleichzeitig_mit_versandbeginn_haelt_wirklich_an() {
-    // Der Versand setzt „freigegeben“ auf „im Versand“, während das Anhalten läuft.
-    // Das Anhalten darf dann nicht still ins Leere gehen und trotzdem Erfolg melden.
+    // Sending sets „freigegeben“ to „im Versand“ while pausing is running.
+    // Pausing must then not silently go nowhere and still report success.
     let st = frisch().await;
     kontakte(&st, 2).await;
     let id = neuer_newsletter(&st).await;
@@ -505,7 +505,7 @@ async fn abgebrochener_versand_wird_nicht_wiederholt() {
     kontakte(&st, 2).await;
     let id = neuer_newsletter(&st).await;
     st.approve_campaign(id, t0()).await.unwrap();
-    // So sieht es aus, wenn das Programm nach dem Sperren, aber vor dem Ergebnis abstürzt.
+    // This is what it looks like when the program crashes after locking but before the result.
     sqlx::query(
         "UPDATE deliveries d JOIN contacts c ON c.id = d.contact_id SET d.status = 'sending', d.locked_at = ?, \
          d.attempts = 1 WHERE c.email = 'k0@example.test'",
@@ -523,7 +523,7 @@ async fn abgebrochener_versand_wird_nicht_wiederholt() {
         "sending",
         "noch nicht erledigt"
     );
-    // Nach Ablauf der Frist gilt die Sendung als fehlgeschlagen (Zustellung unklar), ohne zweite Mail.
+    // After the deadline the delivery counts as failed (delivery unclear), without a second mail.
     versand::run_once(&st, &m, &s, t0() + Duration::minutes(11))
         .await
         .unwrap();
@@ -667,12 +667,12 @@ async fn freigabe_ohne_angemeldete_wird_abgelehnt_und_bleibt_entwurf() {
     versand::run_once(&st, &m, &settings(), t0()).await.unwrap();
     assert_eq!(st.campaign(id).await.unwrap().status, "draft");
     assert!(status_der_sendungen(&st, id).await.is_empty());
-    // Sobald es Angemeldete gibt, klappt die Freigabe desselben Entwurfs.
+    // As soon as there are subscribers, releasing the same draft works.
     kontakte(&st, 1).await;
     assert_eq!(st.approve_campaign(id, t0()).await.unwrap(), 1);
 }
 
-/// Freigabe-Code aus dem Text einer Test-Mail.
+/// Release code from the text of a test mail.
 fn code_aus(text: &str) -> String {
     let i = text.find("Freigabe-Code: ").expect("kein Freigabe-Code") + "Freigabe-Code: ".len();
     text[i..].chars().take_while(char::is_ascii_digit).collect()
@@ -847,7 +847,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
             .find(|z| z.contains(e))
             .unwrap_or_else(|| panic!("{e} fehlt:\n{}", mail.body));
         assert!(zeile.contains(grund), "{zeile}");
-        // Ein Ausfall des Versandservers oder des Systems liegt nicht am Empfänger.
+        // A failure of the mail server or the system is not the recipient's fault.
         if [
             "Mailserver für den Versand",
             "Newsletter-System",
@@ -857,7 +857,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
         {
             assert!(zeile.contains("nicht an der Adresse"), "{zeile}");
         }
-        // Nur ein echter Verbindungsausfall heißt „nicht erreichbar“.
+        // Only a real connection failure is called „nicht erreichbar“.
         if grund != "Mailserver für den Versand" {
             assert!(
                 !zeile.contains("Mailserver für den Versand war nicht erreichbar"),
@@ -881,7 +881,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
     ] {
         assert!(!mail.body.contains(roh), "„{roh}“ in:\n{}", mail.body);
     }
-    // Dieselbe Auskunft wie der Assistent: eintragen in der Verwaltung oder Anmeldung auf der Website.
+    // The same information as the assistant's: enter in the administration or sign up on the website.
     assert_eq!(
         mail.body.matches("Anmeldung auf der Website").count(),
         1,
@@ -926,7 +926,7 @@ async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
         .unwrap_err()
         .to_string();
     assert!(e.contains("neue Test-Mail"), "{e}");
-    // Auch der richtige Code gilt jetzt nicht mehr.
+    // Now even the right code is no longer valid.
     let e = st
         .approve_tested_campaign(id, &code, t0(), None)
         .await
@@ -934,7 +934,7 @@ async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
         .to_string();
     assert!(e.contains("neue Test-Mail"), "{e}");
     assert_eq!(st.campaign(id).await.unwrap().status, "draft");
-    // Eine neue Test-Mail bringt einen neuen Code mit frischen Versuchen.
+    // A new test mail brings a new code with fresh attempts.
     versand::send_test(
         versand::CodeEntry::Chat,
         &st,
@@ -985,7 +985,7 @@ fn hinweis_zu_adressen_nur_wenn_er_passt() {
     ] {
         assert!(versand::hinweis_adressen(&[f(roh)]).is_none(), "{roh}");
     }
-    // Keine Doppelung im vorübergehenden Grund; die Ablehnung nennt einen nächsten Schritt.
+    // No duplication in the temporary reason; the rejection names a next step.
     let g = versand::grund_einfach("SMTP: transient error (451): 4.7.1 Try again later");
     assert!(!g.contains("weitere Versuche"), "{g}");
     assert!(g.contains("nächsten Newsletter"), "{g}");
@@ -1010,11 +1010,11 @@ async fn two_mail_servers_the_assigned_one_is_used() {
     let standard = standard_id(&st).await;
     let zweiter = mailserver(&st, "Verein", "verein@example.test", false).await;
     kontakte(&st, 2).await;
-    // Ohne Zuweisung: der Standard; die Freigabe hält ihn fest.
+    // Without assignment: the default; the release records it.
     let a = neuer_newsletter(&st).await;
     assert_eq!(st.campaign(a).await.unwrap().mailserver_id, Some(standard));
     st.approve_campaign(a, t0()).await.unwrap();
-    // Zugewiesen: der zweite, auch für danach angelegte Entwürfe.
+    // Assigned: the second one, also for drafts created afterwards.
     st.assign_sender(1, Some(sender_on(&st, zweiter).await))
         .await
         .unwrap();
@@ -1036,7 +1036,7 @@ async fn two_mail_servers_the_assigned_one_is_used() {
     ];
     erwartet.sort();
     assert_eq!(ueber, erwartet, "the approved send keeps its server");
-    // Unbekannter Mailserver.
+    // Unknown mail server.
     assert!(st.assign_sender(1, Some(999_999)).await.is_err());
 }
 
@@ -1056,7 +1056,7 @@ async fn grenzen_gelten_je_mailserver() {
     let b = neuer_newsletter(&st).await;
     st.approve_campaign(b, t0()).await.unwrap();
     let m = MemMailer::default();
-    // Eine Minute: 1 über den Standard, 2 über den zweiten – keiner bremst den anderen.
+    // One minute: 1 through the default, 2 through the second – neither slows the other.
     assert_eq!(
         versand::run_once(&st, &m, &settings(), t0()).await.unwrap(),
         3
@@ -1071,8 +1071,8 @@ async fn grenzen_gelten_je_mailserver() {
     assert_eq!(z[&zweiter].minute, 2);
 }
 
-/// Ein Versand, der auf den Betreiber (gesperrtes Ziel) oder die Verwalterin (Passwort) wartet, verbraucht keine
-/// Versuche und scheitert nie endgültig; nach der Freigabe läuft er von selbst weiter.
+/// A send waiting for the operator (blocked target) or the administrator (password) uses no
+/// attempts and never fails for good; after the permission it continues by itself.
 #[tokio::test]
 async fn wartender_versand_bleibt_stehen_und_laeuft_nach_der_freigabe_weiter() {
     let st = frisch().await;
@@ -1088,7 +1088,7 @@ async fn wartender_versand_bleibt_stehen_und_laeuft_nach_der_freigabe_weiter() {
     });
     let mut s = settings();
     s.max_attempts = 4;
-    // Weit länger als die 36 Minuten, nach denen vier Versuche aufgebraucht wären.
+    // Far longer than the 36 minutes after which four attempts would be used up.
     let mut t = t0();
     for _ in 0..40 {
         assert_eq!(versand::run_once(&st, &m, &s, t).await.unwrap(), 0);
@@ -1110,7 +1110,7 @@ async fn wartender_versand_bleibt_stehen_und_laeuft_nach_der_freigabe_weiter() {
     assert_eq!(r.pending, 2);
     assert!(r.wartet.as_deref().unwrap_or("").contains("privaten Netz"));
     assert_ne!(st.campaign(id).await.unwrap().status, "done");
-    // Freigabe: der Mailer lässt wieder durch, derselbe Versand läuft zu Ende.
+    // Permission: the mailer lets through again, the same send runs to the end.
     *m.antwort.lock().unwrap() = None;
     assert_eq!(versand::run_once(&st, &m, &s, t).await.unwrap(), 2);
     assert_eq!(m.an(), vec!["a@example.test", "b@example.test"]);
@@ -1118,8 +1118,8 @@ async fn wartender_versand_bleibt_stehen_und_laeuft_nach_der_freigabe_weiter() {
     assert!(st.report(id).await.unwrap().wartet.is_none());
 }
 
-/// Die Test-Mail eines Entwurfs wartet auf nichts: Bei gesperrtem Ziel oder fehlendem Passwort sagt die Meldung
-/// den Grund und den Weg, verspricht aber keinen Versand, der „von selbst weiterläuft“.
+/// A draft's test mail waits for nothing: with a blocked target or a missing password the message states
+/// the reason and the way, but promises no send that „continues by itself“.
 #[tokio::test]
 async fn test_mail_bei_wartegrund_verspricht_kein_weiterlaufen() {
     let st = frisch().await;
@@ -1154,8 +1154,8 @@ async fn test_mail_bei_wartegrund_verspricht_kein_weiterlaufen() {
     }
 }
 
-/// Nach der Freigabe gehen alle wartenden Sendungen eines Newsletters in wenigen Sekunden hinaus, nicht nur die,
-/// die an die Sperre gelaufen ist (die übrigen waren nur um die Wartepause verschoben).
+/// After the permission all waiting deliveries of a newsletter go out within a few seconds, not only the
+/// one that ran into the block (the others were only postponed by the waiting pause).
 #[tokio::test]
 async fn freigabe_weckt_alle_wartenden_sendungen() {
     let st = frisch().await;
@@ -1172,7 +1172,7 @@ async fn freigabe_weckt_alle_wartenden_sendungen() {
         versand::run_once(&st, &m, &settings(), t0()).await.unwrap(),
         0
     );
-    // Alle drei tragen den Grund, keine ist vor Ablauf der Wartepause fällig.
+    // All three carry the reason, none is due before the waiting pause has passed.
     let gruende: Vec<Option<String>> =
         sqlx::query_scalar("SELECT last_error FROM deliveries WHERE campaign_id = ?")
             .bind(id)
@@ -1204,8 +1204,8 @@ async fn freigabe_weckt_alle_wartenden_sendungen() {
     assert_eq!(st.campaign(id).await.unwrap().status, "done");
 }
 
-/// Nach dem Wecken meldet der Bericht kein „Wartet“ mehr, auch solange noch Sendungen offen sind: Der Vermerk
-/// an den offenen Sendungen wird beim Wecken geleert, nicht erst bei der letzten Mail.
+/// After the wake-up the report no longer says „Wartet“, even while deliveries are still open: the note
+/// on the open deliveries is cleared on wake-up, not only with the last mail.
 #[tokio::test]
 async fn wecken_nimmt_den_wartet_vermerk_von_allen_offenen_sendungen() {
     let st = frisch().await;
@@ -1223,14 +1223,14 @@ async fn wecken_nimmt_den_wartet_vermerk_von_allen_offenen_sendungen() {
     assert!(r.wartet.is_some(), "es wartet: {r:?}");
     assert_eq!(r.pending, 5);
 
-    // Freigabe: alle fünf sind noch offen, aber nichts wartet mehr.
+    // Permission: all five are still open, but nothing waits any more.
     let jetzt = t0() + Duration::seconds(10);
     assert_eq!(st.wartende_aller_wecken(jetzt).await.unwrap(), 5);
     let r = st.report(id).await.unwrap();
     assert_eq!(r.pending, 5);
     assert_eq!(r.wartet, None, "Vermerk bleibt stehen: {r:?}");
 
-    // Gleiches für den eigenen Kunden (Eintragen des Passworts, Wechsel des Mailservers).
+    // The same for one's own customer (entering the password, switching the mail server).
     *m.antwort.lock().unwrap() = Some(|_| Err(SendError::Wartet("Das Passwort fehlt.".into())));
     versand::run_once(&st, &m, &settings(), jetzt + Duration::seconds(4))
         .await
@@ -1240,7 +1240,7 @@ async fn wecken_nimmt_den_wartet_vermerk_von_allen_offenen_sendungen() {
     assert_eq!(st.wartende_wecken(spaeter).await.unwrap(), 5);
     assert_eq!(st.report(id).await.unwrap().wartet, None);
 
-    // Nach dem Wecken läuft der Versand zu Ende; ein erneutes Warten setzt den Vermerk wieder.
+    // After the wake-up the send runs to the end; waiting again sets the note again.
     *m.antwort.lock().unwrap() = None;
     assert_eq!(
         versand::run_once(&st, &m, &settings(), spaeter + Duration::seconds(4))

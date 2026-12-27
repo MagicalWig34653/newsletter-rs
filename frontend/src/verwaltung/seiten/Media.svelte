@@ -45,10 +45,10 @@
   <div class="mb-3">
     <Meldung art="info">
       Die Links laufen über die Adresse dieses Systems.
-      {#if app.darf('einstellungen.lesen')}
-        Für Links über Ihre eigene Adresse richten Sie in den <a class="underline" href={href('/settings/signup#link-address')}>Einstellungen</a> die „Adresse in E-Mails“ ein.
+      {#if app.darf('kunde.verwalten')}
+        Für Links über Ihre eigene Adresse richten Sie unter <a class="underline" href={href('/domains-and-website')}>Domains & Website</a> die „Adresse in E-Mails“ ein.
       {:else}
-        Eine eigene Adresse richtet eine Person mit Zugang zu den Einstellungen ein.
+        Eine eigene Adresse richtet ein, wer den Newsletter verwaltet.
       {/if}
     </Meldung>
   </div>

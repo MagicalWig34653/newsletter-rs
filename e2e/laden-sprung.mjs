@@ -1,14 +1,14 @@
-// Messung (Karte 23B1B90B, Review 83BDF3A9 „Wenn die Inhalte kommen springt es zu doll“): Wie weit springen die
-// Bausteine einer Seite, wenn der echte Inhalt den Platzhalter ersetzt? Die Antwort der Seite wird festgehalten, die
-// Lage zusammengehöriger Bausteine im Platzhalter gemessen, dann die Antwort freigegeben und dieselben Bausteine im
-// fertigen Inhalt gemessen. Der Sprung eines Bausteins ist das Größere aus dem Versatz der Oberkante und der Unterkante
-// (in Pixel, nur der sichtbare Teil des Fensters). Nach dem Einfliegen (0,3 s) gemessen, damit die Bewegung der Animation nicht mitzählt.
+// Measurement (card 23B1B90B, review 83BDF3A9 „Wenn die Inhalte kommen springt es zu doll“): how far do the
+// building blocks of a page jump when the real content replaces the placeholder? The answer for the page is held back,
+// the position of related blocks is measured in the placeholder, then the answer is let through and the same blocks
+// are measured in the finished content. The jump of a block is the larger of the offset of its top and bottom edge
+// (in pixels, only the visible part of the window). Measured after the fly-in (0.3 s), so the animation does not count.
 const P = '[data-testid="platzhalter"]';
 const KOPF = 'main h1 >> xpath=../..';
 const WARNUNG_UNZUSTELLBAR = { art: 'unzustellbar', text: '2 Empfänger sind zurzeit nicht erreichbar.' };
 const WARNUNG_WARTET = { art: 'wartet', text: 'Der Versand „Newsletter Dezember“ wartet. Die Freigabe fehlt noch, der Versand läuft danach von selbst weiter.', versand: 1 };
 
-/** Zusammengehörige Bausteine je Ansicht: [Name, Selektor im Platzhalter, Selektor im Inhalt]. `breit`: Rechner (true) oder Handy. */
+/** Blocks per view: [name, selector in the placeholder, selector in the content]. `breit`: computer (true) or phone. */
 export const ansichten = ({ versandNr }) => [
   {
     name: 'Übersicht',
@@ -25,7 +25,7 @@ export const ansichten = ({ versandNr }) => [
     ],
   },
   {
-    // Ohne freigegebenen Newsletter: Die Karte bleibt gleich hoch, die Zeile darunter steht still.
+    // Without a released newsletter: the card keeps its height, the line below stays still.
     name: 'Übersicht ohne Versand',
     pfad: '',
     api: /\/admin\/api\/overview(\?|$)/,
@@ -42,8 +42,10 @@ export const ansichten = ({ versandNr }) => [
     ['einer Warnung', [WARNUNG_UNZUSTELLBAR]],
     ['zwei Warnungen', [WARNUNG_UNZUSTELLBAR, WARNUNG_WARTET]],
   ].map(([titel, warnungen]) => ({
-    // Warnungen sind im laufenden Betrieb der Normalfall (schon ein unzustellbarer Empfänger löst eine aus). Der Platzhalter
-    // weiß vorher nichts davon: Sie stehen als eine Zeile oben, die es auch im Platzhalter schon gibt („Keine Hinweise“): nichts verschiebt sich.
+    // Warnings are the normal case in live operation (a single undeliverable recipient already raises one). The
+    // placeholder
+    // does not know of them beforehand: they stand as one line at the top, which the placeholder already has as well
+    // („Keine Hinweise“): nothing moves.
     name: `Übersicht mit ${titel}`,
     pfad: '',
     api: /\/admin\/api\/overview(\?|$)/,
@@ -74,8 +76,8 @@ export const ansichten = ({ versandNr }) => [
         : ['Erste Karte', `${P} div.flex-col > div.rounded-xl >> nth=0`, 'main ul.flex-col li >> nth=0'],
     ],
   },
-  // Einstellungen mit den Daten, wie der Server sie liefert (nicht an den Platzhalter angepasst), und mit sehr
-  // kurzen und sehr langen Werten: Die Länge von Adresse, Name und Absender kennt der Platzhalter vorher nicht.
+  // Settings with the data as the server delivers it (not adapted to the placeholder), and with very
+  // short and very long values: the placeholder does not know the length of address, name and sender beforehand.
   ...[
     ['', null],
     [', kurze Werte', (d) => ({ ...d, absender: '', rueckmeldung_an: 1, kunde: { ...d.kunde, name: 'A', anmeldeseite: 'https://a.example.test/' } })],
@@ -105,7 +107,7 @@ export const ansichten = ({ versandNr }) => [
     ],
   })),
   ...[
-    // Mit der einen Person, die es auf einer frischen Einrichtung gibt, und mit mehreren Personen.
+    // With the one person there is on a fresh setup, and with several people.
     ['', null],
     [
       ', mehrere Personen',
@@ -139,7 +141,7 @@ export const ansichten = ({ versandNr }) => [
     anker: () => [
       ['Kopf', KOPF, KOPF],
       ['Karte 1', `${P} ul.grid > li:nth-child(1)`, 'main ul.grid > li:nth-child(1)'],
-      // Die dritte Karte liegt bei zwei Spalten in der zweiten Reihe und zeigt, ob sich Höhenunterschiede summieren.
+      // With two columns the third card is in the second row and shows whether height differences add up.
       ['Karte 3', `${P} ul.grid > li:nth-child(3)`, 'main ul.grid > li:nth-child(3)', true],
     ],
   })),
@@ -154,12 +156,13 @@ export const ansichten = ({ versandNr }) => [
       pfad: `/drafts/${versandNr}`,
       api: /\/admin\/api\/campaigns\/preview(\?|$)/,
       platz: `${P}[data-form="vorschau"]`,
-      // Im Editor steht die Vorschau unter „Vorschau“ (unter 1280 px) bzw. neben dem HTML (ab 1280 px).
+      // In the editor the preview is under „Vorschau“ (below 1280 px) or beside the HTML (from 1280 px).
       oeffnen: async (p) => {
         const art = p.getByRole('group', { name: 'Art' });
         await art.getByRole('button', { name: p.viewportSize().width < 1280 ? 'Vorschau' : 'HTML', exact: true }).click();
       },
-      // Darunter liegt die Vorschau unter dem Formular (so scrollen, dass man sie sieht); ab 1280 px steht sie daneben und klebt.
+      // Below that the preview is under the form (scroll so that it is visible); from 1280 px it stands beside it and
+      // sticks.
       scroll: (breite) => (breite < 1280 ? '#vorschau-titel' : null),
       fertig: (p) => p.frameLocator('iframe[title^="Vorschau der Mail"]').locator('body').waitFor(),
       anker: () => [
@@ -173,8 +176,8 @@ export const ansichten = ({ versandNr }) => [
 ];
 
 /**
- * Misst eine Ansicht. `breit`: Rechner. Liefert je Baustein Lage im Platzhalter und im Inhalt und den Sprung;
- * fehlt ein Baustein in einem der beiden Zustände, steht `fehlt` darin.
+ * Measures one view. `breit`: computer. Returns per block its position in placeholder and content and the jump;
+ * if a block is missing in one of the two states, it says `fehlt`.
  */
 export async function messen(p, BASE, a, breit) {
   const lage = async (sel) => {
@@ -208,7 +211,8 @@ export async function messen(p, BASE, a, breit) {
   const halten = async (r) => {
     await tor;
     if (!a.angepasst && !process.env.SPRUNG_DEBUG) return void (await r.continue().catch(() => {}));
-    // Ohne `angepasst` gelten die Daten, wie der Server sie liefert; mit `angepasst` Werte, die der Platzhalter nicht kennt.
+    // Without `angepasst` the data counts as the server delivers it; with `angepasst`, values the placeholder does not
+    // know.
     const antwort = await r.fetch().catch(() => null);
     if (!antwort) return;
     if (process.env.SPRUNG_DEBUG) console.log(`ANTWORT ${a.name}: ${JSON.stringify(await antwort.json())}`);
@@ -222,18 +226,18 @@ export async function messen(p, BASE, a, breit) {
   let vorher;
   try {
     await p.goto(`${BASE}/admin${a.pfad}`);
-    // Erst die Seite selbst: Der Platzhalter der noch ladenden Sitzung hat auch die Form „liste“, aber keine Überschrift.
+    // First the page itself: the placeholder of the still loading session also has the shape „liste“, but no heading.
     await p.locator('main h1').first().waitFor();
     await (a.oeffnen?.(p) ?? Promise.resolve());
     await p.locator(a.platz).first().waitFor();
     await hinscrollen();
-    await p.waitForTimeout(500); // Einfliegen (0,3 s) ist vorbei
+    await p.waitForTimeout(500); // fly-in (0.3 s) is over
     vorher = [];
     for (const [, platz] of anker) vorher.push(await lage(platz));
   } finally {
     frei();
   }
-  // Erst nach dem Eintreffen der Antwort wieder freigeben: Sonst reicht Playwright sie selbst durch, bevor sie angepasst ist.
+  // Release only after the answer has arrived: otherwise Playwright passes it through itself before it is adapted.
   await p.locator(a.platz).first().waitFor({ state: 'detached' });
   await p.unroute(a.api, halten);
   await (a.fertig?.(p) ?? Promise.resolve());
