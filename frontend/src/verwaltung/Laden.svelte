@@ -61,7 +61,7 @@
         {#each { length: 20 }, i (i)}
           <div class="grid h-[45px] grid-cols-[2fr_1fr_2fr_1fr] items-center gap-4 border-t px-4">
             <Skeleton class="h-4 w-4/5" />
-            <Skeleton class="h-6 w-20 rounded-full" />
+            <Skeleton class="h-[18px] w-[18px] rounded-full" />
             <Skeleton class="h-4 w-3/5" />
             <Skeleton class="h-4 w-20" />
           </div>
@@ -72,7 +72,7 @@
           <div class="flex h-[78px] flex-col gap-1 rounded-xl border p-3">
             {@render zeile('h-6', 'h-4 w-2/3 max-w-72')}
             <div class="flex items-center gap-2">
-              <Skeleton class="h-6 w-20 shrink-0 rounded-full" />
+              <div class="flex h-6 shrink-0 items-center"><Skeleton class="h-[18px] w-[18px] rounded-full" /></div>
               <Skeleton class="h-2.5 w-1/2 max-w-48" />
             </div>
           </div>
