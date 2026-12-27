@@ -59,7 +59,9 @@ async function onlySymbol(scope, [email, word, , symbol]) {
   const button = mark(scope(email), word);
   await button.waitFor();
   assert.equal(await tip(scope(email)).isVisible(), false, `${word}: word visible without asking`);
-  assert.ok(!(await scope(email).innerText()).includes(word), `${word}: still written in the list`);
+  // The status cell or, on a phone, the status line. The tags beside it may name an unsubscribed newsletter.
+  const place = await button.evaluate((e) => (e.closest('td') ?? e.parentElement.parentElement).innerText);
+  assert.ok(!place.includes(word), `${word}: still written in the list`);
   const box = await button.boundingBox();
   assert.deepEqual([Math.round(box.width), Math.round(box.height)], [44, 36], `${word}: target`);
   await button.locator(`svg.lucide-${symbol}`).waitFor();
