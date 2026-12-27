@@ -270,7 +270,7 @@
       '[data-edit-text]{cursor:text;border-radius:2px}' +
       '[data-edit-text]:hover{outline:1px dashed #64748b;outline-offset:2px}' +
       '[data-edit-text]:focus{outline:2px solid #2563eb;outline-offset:2px}' +
-      '[data-edit-text].emptied{display:inline-block;min-width:5em;min-height:1.2em;vertical-align:bottom;outline:2px dashed #b91c1c}' +
+      '[data-edit-text].emptied{display:inline-block;min-width:5em;min-height:1.2em;vertical-align:bottom;background:#fff;color:#111827;outline:2px dashed #b91c1c;outline-offset:0}' +
       'a[data-edit-link]{cursor:pointer}' +
       '.placeholder-mark{display:inline-block;border-radius:4px;background:#dbeafe;color:#1e40af;padding:0 .35em;font-size:.9em;line-height:1.5}';
     doc.head?.append(style) ?? doc.documentElement.append(style);
