@@ -9,7 +9,7 @@
   import { anfrage, app, geheZu, href, leave, zahl, zeit, germanMoment, readAfter } from '../api.svelte';
   import { allIds, fromServer, noTags, pickedKey, type AudienceTag, type Bucket, type Excluded, type Picked, type TagChoice } from '../audience';
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
-  import { LeftDraft, leftDrafts } from '../left-drafts.svelte';
+  import { GRACE_MS, LeftDraft, leftDrafts } from '../left-drafts.svelte';
   import Assign from '../Assign.svelte';
   import ObjectHistory from '../ObjectHistory.svelte';
   import ColumnCue from '../ColumnCue.svelte';
@@ -429,6 +429,12 @@
       if (!(editable && (neu ? dirty() || !!unstored : unsaved))) return true;
       return (leaving = confirm(neu ? 'Der neue Entwurf ist noch nicht angelegt, die Eingaben gehen verloren. Trotzdem verlassen?' : 'Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?'));
     };
+    // Before sign-out: false if the typed text is not stored within a moment.
+    leave.settle = async () => {
+      // A failed save was asked about already.
+      if (!automatic || !d || unsaved || (autosave.state === 'saved' && !dirty())) return true;
+      return Promise.race([autosave.run(), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), GRACE_MS))]);
+    };
     return () => {
       // Leaving within the pause after typing still saves, and the next page reads what was saved.
       if (automatic && d) {
@@ -438,6 +444,7 @@
       }
       destroyed = true;
       leave.ask = null;
+      leave.settle = null;
       clearInterval(clock);
       window.removeEventListener('beforeunload', beforeUnload);
     };

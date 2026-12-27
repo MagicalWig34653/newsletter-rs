@@ -4285,3 +4285,6 @@ visible scrollbar.
   only a different version still shows „inzwischen geändert“. **Reason:** otherwise the person is told that somebody
   else changed the draft.
 - **Not covered:** a new draft that was never created and a paused send (both are saved on a button only and ask).
+- **Decision:** „Abmelden“ from the draft first finishes the running save and asks only if that takes longer than three
+  seconds. **Reason:** after sign-out the save has no session, so the text typed a moment ago was lost even on a
+  working server.

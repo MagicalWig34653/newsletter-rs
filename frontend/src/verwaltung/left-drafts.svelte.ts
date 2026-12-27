@@ -4,8 +4,8 @@
 import { app } from './api.svelte';
 import type { Autosave } from './draft-autosave.svelte';
 
-/** How long a save may be under way before the next page mentions it. */
-const GRACE_MS = 3000;
+/** How long a save may be under way before the person is told. */
+export const GRACE_MS = 3000;
 
 type Owner = { user: number; newsletter: number };
 
@@ -96,5 +96,9 @@ export const leftDrafts = new LeftDrafts();
 
 /** Asked before something drops the whole tab's content (sign-out, newsletter switch). */
 export function mayDropLeftDrafts(): boolean {
-  return !leftDrafts.holds || confirm('Eine Änderung an einem Entwurf ist noch nicht gespeichert und geht dabei verloren. Trotzdem fortfahren?');
+  return !leftDrafts.holds || confirmDrop();
+}
+
+export function confirmDrop(): boolean {
+  return confirm('Eine Änderung an einem Entwurf ist noch nicht gespeichert und geht dabei verloren. Trotzdem fortfahren?');
 }

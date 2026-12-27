@@ -10,7 +10,7 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   unter Umständen „Bild wählen“ weggerollt.
 - Wer direkt nach dem Tippen die Seite wechselt, verliert die letzte Eingabe nicht mehr, und „Entwürfe“ zeigt gleich den neuen Stand.
 - Wer einen Entwurf verlässt, während das Speichern scheitert oder hängt, erfährt es auf der nächsten Seite und kommt
-  mit „Zurück zum Entwurf“ zum eingegebenen Text zurück. Vor Abmelden, Newsletter-Wechsel und dem Schließen des Tabs
+  mit „Zurück zum Entwurf“ zum eingegebenen Text zurück. „Abmelden“ speichert vorher zu Ende. Vor Abmelden, Newsletter-Wechsel und dem Schließen des Tabs
   kommt dann eine Rückfrage.
 - Ist ein gewähltes Bild unter „Medien“ gelöscht worden, lässt sich beim Baustein wieder ein anderes wählen.
 - Unter „Mails an Leser“ und bei der Bildbeschreibung in „Medien“ kommt vor dem Verlassen eine Rückfrage,

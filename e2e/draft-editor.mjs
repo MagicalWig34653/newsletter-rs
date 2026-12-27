@@ -638,6 +638,42 @@ await q.close();
   await p.unroute(saveUrl);
   await p.goto(`${BASE}/admin/drafts/${id}`);
   await saved();
+  // Signing out from the draft itself. A save that works is finished first: nothing is lost, nothing is asked.
+  const signOut = p.getByRole('button', { name: 'Abmelden' });
+  const signOutUrl = (url) => url.pathname === '/admin/api/sign-out';
+  const order = [];
+  const record = (r) => {
+    if (r.method() === 'POST' && (saveUrl(new URL(r.url())) || signOutUrl(new URL(r.url())))) order.push(new URL(r.url()).pathname);
+  };
+  // Answered here, so the session on the server stays for the rest of the test.
+  await p.route(signOutUrl, (route) => route.fulfill({ status: 200, json: {} }));
+  p.on('request', record);
+  const atOnce = { subject: 'Sprechzeiten: gleich abgemeldet', body: 'Direkt nach dem Tippen abgemeldet.' };
+  await type(atOnce);
+  await signOut.click();
+  await p.getByText('Sie sind abgemeldet.').waitFor();
+  p.off('request', record);
+  assert.deepEqual(order, [`/admin/api/campaigns/${id}`, '/admin/api/sign-out'], 'signed out before the text was saved');
+  await p.goto(`${BASE}/admin/drafts/${id}`);
+  await saved();
+  await typed(atOnce);
+
+  // A save that hangs: asked before the text goes, and who stays keeps it.
+  held = [];
+  await p.route(saveUrl, holdFirst);
+  const kept = { subject: 'Sprechzeiten: beim Abmelden gefragt', body: 'Noch unterwegs zum Server.' };
+  await type(kept);
+  const question = p.waitForEvent('dialog', { timeout: 10000 }).catch(() => null);
+  await signOut.click();
+  const dialog = await question;
+  assert.ok(dialog, 'signing out while the save hangs drops the text without a question');
+  assert.match(dialog.message(), /nicht gespeichert/);
+  await dialog.dismiss();
+  await typed(kept);
+  await held[0].continue();
+  await storedAfterReload(kept);
+  await p.unroute(saveUrl);
+  await p.unroute(signOutUrl);
   await type(before);
   await saved();
 }

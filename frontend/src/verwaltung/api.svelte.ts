@@ -1,7 +1,7 @@
 // Interface to the administration API: session, CSRF token, simple navigation.
 import { tick } from 'svelte';
 import { withSlide } from './navigation-transition';
-import { leftDrafts, mayDropLeftDrafts } from './left-drafts.svelte';
+import { confirmDrop, leftDrafts, mayDropLeftDrafts } from './left-drafts.svelte';
 
 export type Benutzer = {
   id: number;
@@ -361,7 +361,10 @@ export async function adminRequest<T>(method: 'GET' | 'POST', path: string, payl
 
 export async function abmelden() {
   // Ask while still signed in; afterwards the page is gone anyway.
-  if ((leave.ask && !leave.ask()) || !mayDropLeftDrafts()) return;
+  if (leave.ask && !leave.ask()) return;
+  // What the open page is still saving needs the session: finish it first, or ask.
+  if (leave.settle && !(await leave.settle()) && !confirmDrop()) return;
+  if (!mayDropLeftDrafts()) return;
   leave.ask = null;
   await anfrage('POST', 'sign-out');
   kundeMerken(null);
@@ -384,7 +387,7 @@ export function href(p: string): string {
 }
 
 /** A page with unsaved content sets `ask`; `false` keeps the person on it. Redirects (`ersetzen`) do not ask. */
-export const leave: { ask: (() => boolean) | null; agreed: boolean } = { ask: null, agreed: false };
+export const leave: { ask: (() => boolean) | null; settle: (() => Promise<boolean>) | null; agreed: boolean } = { ask: null, settle: null, agreed: false };
 
 /**
  * Shows the page of the current address. It reads the address only when it runs: with page transitions a change can run
