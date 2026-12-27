@@ -964,22 +964,51 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
     await typing.locator('[data-edit-text]').filter({ hasText: from }).fill(to);
     return applied;
   };
-  // A place emptied is refused and says where it can be done.
-  assert.equal((await type('Jetzt anmelden', '')).status(), 422);
-  const refusal = box.getByRole('alert').filter({ hasText: 'Ganz löschen' });
-  await refusal.waitFor();
-  await shoot(page, 'page-text-edit-refused', { sizes, show: refusal, mark: box });
-  // The emptied place has nothing left to tap: "Zurücknehmen" in the list brings the words back.
-  await box.getByTestId('text-edit-changes').getByRole('button', { name: 'Zurücknehmen' }).click();
-  await refusal.waitFor({ state: 'detached' });
-  // The button of the form and the text below it: the right places change.
-  assert.equal((await type('Jetzt anmelden', NEW_BUTTON)).status(), 200);
-  assert.equal((await type('unser Empfang', NEW_BELOW)).status(), 200);
   const changes = page.getByTestId('text-edit-changes');
-  await changes.filter({ hasText: 'Geändert: 2 Texte' }).waitFor();
+  // The title is a change like the others: listed, and it can be taken back.
+  await changes.filter({ hasText: 'Geändert: Titel' }).waitFor();
+  await changes.getByRole('button', { name: 'Zurücknehmen' }).click();
+  await changes.waitFor({ state: 'detached' });
+  assert.equal(await title.inputValue(), TITLE);
+  await title.fill(NEW_TITLE);
+  // A required place of the form emptied is refused, without sending the person to a way that does not exist.
+  const button = typing.locator('[data-edit-text]').filter({ hasText: 'Jetzt anmelden' });
+  const index = await button.getAttribute('data-edit-text');
+  assert.equal((await type('Jetzt anmelden', '')).status(), 422);
+  const refusal = box.getByRole('alert').filter({ hasText: 'darf nicht leer bleiben' });
+  await refusal.waitFor();
+  assert.doesNotMatch(await refusal.innerText(), /Gestalten/, 'the message names a way that does not exist');
+  await shoot(page, 'page-text-edit-refused', { sizes, show: refusal, mark: box });
+  // The emptied place stays there to tap, and can be filled again.
+  const empty = typing.locator(`[data-edit-text="${index}"]`);
+  const spot = await empty.boundingBox();
+  assert.ok(spot && spot.width >= 20 && spot.height >= 10, `${device}: nothing left to tap: ${JSON.stringify(spot)}`);
+  await title.focus();
+  // With the mouse, not `locator.click`: Playwright's click checks run script in the frame, which forbids it.
+  await empty.scrollIntoViewIfNeeded();
+  const at = await empty.boundingBox();
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  const applied = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/campaigns/text-edit/apply') && r.status() === 200);
+  await page.keyboard.type(NEW_BUTTON);
+  await applied;
+  await refusal.waitFor({ state: 'detached' });
+  // The text below the form: the right place changes.
+  assert.equal((await type('unser Empfang', NEW_BELOW)).status(), 200);
+  await changes.filter({ hasText: 'Geändert: Titel, 2 Texte' }).waitFor();
   assert.equal(await box.getByText(/Textfassung/).count(), 0, 'a page has no text version');
   await page.waitForTimeout(500);
-  await shoot(page, 'page-text-edit', { sizes, show: title, mark: box });
+  // Tall enough that the typed page and the list of changes are in one image.
+  const height = await box.evaluate((el) => Math.ceil(el.getBoundingClientRect().height) + 260);
+  await shoot(page, 'page-text-edit', { sizes, show: box, mark: box, height: Math.max(size.height, height) });
+  if (IMAGES) {
+    const [top, bottom] = [await title.boundingBox(), await changes.boundingBox()];
+    await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) });
+    await box.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    for (const part of [title, changes]) await assert.doesNotReject(part.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > window.innerHeight) throw new Error(`outside the image: ${r.top} to ${r.bottom} of ${window.innerHeight}`);
+    }), `${device}: ${JSON.stringify([top, bottom])}`);
+  }
   await page.context().close();
 }
 await p.reload();
@@ -992,8 +1021,10 @@ await pageTyping.locator('[data-edit-text]').filter({ hasText: 'unser Empfang' }
 // The preview beside the editor follows what is typed.
 await pageFrame().getByText(NEW_BELOW).waitFor({ timeout: 10000 });
 await pageFrame().getByRole('button', { name: NEW_BUTTON }).waitFor();
+// The notice "Leser sehen Ihren eigenen Text" already stands from the publish before: wait for this answer.
+const published = p.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/publish') && r.status() === 200);
 await publish.click();
-await p.getByText(/Leser sehen Ihren eigenen Text/).waitFor();
+await published;
 const changedSignup = await newPage();
 await changedSignup.goto(`${BASE}/subscribe`);
 await h1(changedSignup, NEW_TITLE);

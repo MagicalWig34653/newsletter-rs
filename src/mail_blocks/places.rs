@@ -8,6 +8,9 @@ use std::ops::Range;
 
 const GONE: &str = "Der Inhalt hat sich inzwischen geändert. Bitte „Text ändern“ neu öffnen.";
 const EMPTIED: &str = "Ganz löschen lässt sich eine Stelle hier nicht. Das geht unter „Gestalten“.";
+/// A field the block cannot be without: "Gestalten" refuses it empty as well, so the message names no way there.
+const REQUIRED: &str =
+    "Diese Stelle darf nicht leer bleiben. Bitte tippen Sie hinein, was dort stehen soll.";
 const MARKUP: &str =
     "Diese Eingabe würde die Formatierung verändern (etwa *, [ ] oder ein Strich am Zeilenanfang).";
 
@@ -198,6 +201,15 @@ fn typed(c: &Change, old: &str) -> Result<Option<String>, String> {
     Ok(Some(value))
 }
 
+/// What to say when a place was emptied that its block cannot be without.
+fn emptied(message: String, required: bool) -> String {
+    if required && message == EMPTIED {
+        REQUIRED.to_string()
+    } else {
+        message
+    }
+}
+
 /// The signup form: each of its places is a field of its own, held to the same limits as in the block settings.
 fn change_form(b: &Block, ctx: &Context, texts: &[Change]) -> Result<Block, String> {
     let mut next = b.clone();
@@ -208,14 +220,20 @@ fn change_form(b: &Block, ctx: &Context, texts: &[Change]) -> Result<Block, Stri
         consent_text,
     } = &mut next
     {
-        let mut fields: Vec<&mut String> =
-            [email_label, email_placeholder, consent_text, button_label]
-                .into_iter()
-                .filter(|f| !blank(f.trim()))
-                .collect();
+        // With each field whether the form needs it: all but the placeholder.
+        let mut fields: Vec<(&mut String, bool)> = [
+            (email_label, true),
+            (email_placeholder, false),
+            (consent_text, true),
+            (button_label, true),
+        ]
+        .into_iter()
+        .filter(|(f, _)| !blank(f.trim()))
+        .collect();
         for c in texts {
-            let field = fields.get_mut(c.index).ok_or(GONE)?;
-            if let Some(value) = typed(c, field.trim())? {
+            let (field, required) = fields.get_mut(c.index).ok_or(GONE)?;
+            let value = typed(c, field.trim()).map_err(|e| emptied(e, *required))?;
+            if let Some(value) = value {
                 **field = value.trim().to_string();
             }
         }
@@ -243,7 +261,8 @@ fn change_block(
     for c in texts {
         let place = places.texts.get(c.index).ok_or(GONE)?;
         let old = &main[place.range.clone()];
-        let Some(value) = typed(c, old)? else {
+        let button = matches!(b, Block::Button { .. });
+        let Some(value) = typed(c, old).map_err(|e| emptied(e, button))? else {
             continue;
         };
         expected_texts[c.index].2 = value.trim().to_string();
@@ -524,7 +543,10 @@ mod tests {
         let refused = |to: &str| {
             change_places(&blocks, &ctx, &change(&[("Anmelden", to)], &old)).unwrap_err()
         };
-        assert_eq!(refused(" "), EMPTIED);
+        // Required fields cannot be removed anywhere; the placeholder can, under "Gestalten".
+        assert_eq!(refused(" "), REQUIRED);
+        let r = change_places(&blocks, &ctx, &change(&[("name@example.test", "")], &old));
+        assert_eq!(r.unwrap_err(), EMPTIED);
         assert!(refused(&"a".repeat(41)).contains("höchstens 40 Zeichen"));
     }
 

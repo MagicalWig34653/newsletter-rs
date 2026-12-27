@@ -48,8 +48,8 @@ const HIDDEN: [&str; 7] = [
     "style", "script", "title", "textarea", "noscript", "template", "xmp",
 ];
 
-/// An element with `data-text-fixed` holds words of the program (in the signup form): not editable either.
 /// Reads the editable places. Never fails: broken markup stays as it is and is simply not editable.
+/// An element with `data-text-fixed` holds words of the program (in the signup form): not editable either.
 pub fn read(html: &str) -> Places {
     let mut places = Places::default();
     let bytes = html.as_bytes();

@@ -4346,3 +4346,11 @@ visible scrollbar.
   the sentence about unsubscribing are the program's (`data-text-fixed`, never a place). The limits of the block
   settings apply.
 - A page has no text version: nothing is synced and no note about it appears.
+
+## 2026-12-27 – Emptied places under „Text ändern“ (card 106CCA0B, order f-7e4a3526)
+
+- **Decision:** a place emptied keeps a marked, dashed spot that can be tapped and typed into again. A field the block
+  cannot be without (label, consent and button of the signup form, button label) says so and names no way to
+  „Gestalten“, which refuses it empty as well. **Reason:** acceptance f-c6639e90: the message led into a dead end.
+- **Decision:** a changed page title stands in the list of changes with its own „Zurücknehmen“; it goes back to what
+  the page loaded with.

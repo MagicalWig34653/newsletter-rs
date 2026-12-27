@@ -50,6 +50,7 @@
     preview,
     textEdit,
     head,
+    headChange = null,
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
@@ -77,6 +78,8 @@
     textEdit?: Snippet<['phone' | 'desktop']>;
     /** Shown on the canvas above the blocks, e.g. a page's title where readers see it. */
     head?: Snippet;
+    /** What was typed into `head` but not saved yet, for the list of changes under "Text ändern". */
+    headChange?: { label: string; from: string; to: string; revert: () => void } | null;
     footerNote?: string;
     htmlError?: string | null;
     /** True while a block is incomplete: the mail program's text then still shows the last complete state. */
@@ -576,7 +579,7 @@
   {:else if mode === 'text' && typeable}
     {#if convertible}{@render convertHint()}{/if}
     {#if blocks}
-      <TextEdit {blocks} {text} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
+      <TextEdit {blocks} {text} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {headChange} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
     {:else if textEdit}
       {@render textEdit(width)}
     {/if}
