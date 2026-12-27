@@ -58,7 +58,7 @@
         (!isPage && text !== base.text) ||
         (!isPage && !blocks && html.trim() !== (base.html ?? '').trim())),
   );
-  askBeforeLeaving(() => dirty);
+  askBeforeLeaving(() => dirty || !!unstored);
   /** Required placeholders that are missing (the confirmation or unsubscribe link): they block test and publish. */
   const missingRequired = $derived(
     (mail?.placeholders ?? []).filter((p) => p.required && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)))),
@@ -162,10 +162,10 @@
   // A refused save is explained beside the editor, so it must leave fullscreen.
   const refused = $derived(notice?.kind === 'fehler' || !!conflict || Object.keys(fieldErrors).length > 0);
   const editorSave = $derived<EditorSave>({
-    label: dirty ? 'Speichern' : 'Gespeichert',
-    status: refused ? 'Nicht gespeichert, Hinweis siehe unten' : dirty ? 'Noch nicht gespeichert' : '',
+    label: dirty || unstored ? 'Speichern' : 'Gespeichert',
+    status: refused ? 'Nicht gespeichert, Hinweis siehe unten' : dirty || unstored ? 'Noch nicht gespeichert' : '',
     disabled: busy || !dirty,
-    done: !dirty,
+    done: !dirty && !unstored,
     problem: refused,
     onsave: () => void save(),
   });

@@ -61,6 +61,8 @@ mod mail_servers;
 mod media;
 #[path = "e2e_teile/newsletter_groups.rs"]
 mod newsletter_groups;
+#[path = "e2e_teile/overview_layout.rs"]
+mod overview_layout;
 #[path = "e2e_teile/people.rs"]
 mod people;
 #[path = "e2e_teile/reader_pages.rs"]
@@ -3892,6 +3894,20 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A small invented PDF with one page; `title` tells two apart. Binary bytes included, so "unchanged" means something.
+fn example_pdf(title: &str) -> Vec<u8> {
+    let mut pdf = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec();
+    pdf.extend_from_slice(
+        format!(
+            "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
+             3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\n4 0 obj<</Title({title})>>endobj\n\
+             trailer<</Root 1 0 R/Info 4 0 R>>\n%%EOF\n"
+        )
+        .as_bytes(),
+    );
+    pdf
+}
+
 /// Test photo like from a phone: 2400×1600, „rotated by 90°“ in Exif (orientation 6) and with a
 /// location, which must not be in the image any more after the import.
 fn handyfoto() -> Vec<u8> {
@@ -3946,6 +3962,10 @@ async fn chat_ablage() -> String {
                 let (kopf, inhalt): (&str, Vec<u8>) = match pfad.split('?').next().unwrap() {
                     "/anhang/foto.jpg" => ("200 OK\r\nContent-Type: image/jpeg", foto.to_vec()),
                     "/anhang/neu.jpg" => ("200 OK\r\nContent-Type: image/jpeg", newer.to_vec()),
+                    "/anhang/flyer.pdf" => (
+                        "200 OK\r\nContent-Type: application/pdf",
+                        example_pdf("Flyer"),
+                    ),
                     "/anhang/notiz.txt" => {
                         ("200 OK\r\nContent-Type: text/plain", b"kein Bild".to_vec())
                     }

@@ -8,7 +8,7 @@
   import Meldung from '../Meldung.svelte';
   import type { Block } from './blocks';
   import { markPlaceholders } from './mail-part';
-  import type { ReportTyped } from './typed';
+  import type { ReportLeft, ReportTyped } from './typed';
 
   // "Text ändern": type right in the mail, for any HTML (also pasted from another program). The server marks the
   // texts and links of the mail (`campaigns/text-edit`) and serves it into a frame of the same origin without
@@ -137,9 +137,11 @@
     emitted = now;
     untrack(() => void open());
   });
-  // Typed within the last half second and already switching away: it still goes into the mail.
+  // Typed within the last half second and already switching away: it still goes into the mail, and a page that saves
+  // by itself waits for it.
+  const left = getContext<ReportLeft | undefined>('mail-typed-left');
   onMount(() => () => {
-    if (waiting) void apply();
+    if (waiting || sending) left?.(flush());
     report?.(null);
   });
 

@@ -58,7 +58,7 @@ assign-images: frontend
 # The overview with its charts: all states (390 px and desktop, light and dark) to docs/bilder/overview/, also a
 # browser test.
 overview-images: frontend
-	E2E_ONLY_OVERVIEW=1 OVERVIEW_IMAGES=$(CURDIR)/docs/bilder/overview scripts/e2e.sh
+	E2E_ONLY_OVERVIEW=1 OVERVIEW_IMAGES=$(CURDIR)/docs/bilder/overview LAYOUT_IMAGES=$(CURDIR)/docs/bilder/overview-layout scripts/e2e.sh
 
 # Phone without a bottom bar: overview, recipients, menu, selection and loading, light and dark, in WebKit, to
 # target/phone-menu-images/ (not committed: attach to the card), also a browser test.

@@ -4261,6 +4261,77 @@ visible scrollbar.
 - Hovered main buttons get darker, not lighter (`--action-hover`): white stays readable (WCAG 1.4.3). An own colour keeps using `--akzent-hover`.
 - The wide-gamut block overrides red and green for the light view only; the dark view keeps its brighter values.
 
+## 2026-12-26 – Pages of the interface run their own browser suites (card DCDF05FC, order f-52c2673d)
+
+- **Decision:** `INTERFACE` in `scripts/test_level.py` maps files under `frontend/src/verwaltung` to the browser suites
+  that test them; extends “Small is a short list” above. **Reason:** Lino 26.12. 20:17: changes to the interface alone
+  (PRs 387 and 407) ran the full suite.
+- **A delete or send button on a mapped page does not make it full** when the page's own suite uses it (media,
+  templates, tags, draft view); the server code and the dedicated delete, release and schedule dialogs stay full.
+- **`api.svelte.ts` stays full** although PR 387 changed it: it carries session, sign-out and every request. A change
+  set like PR 387 is small only without it.
+- **The shared button and `src/oauth.css` count as colour files** (PR 407 changed only colours there): layout and
+  `ui-fixes`. The layout check runs in Chromium only, `ui-fixes` in all three engines.
+- **`ai-assist.mjs` joins the full run:** it was in none of the four parts, so not even the nightly run started it.
+
+## 2026-12-27 – A mapped page runs every suite that clicks its actions (card DCDF05FC, acceptance of f-52c2673d)
+
+- **Decision:** the draft view also runs `draft-selection` (delete), `editability` (resume), `assign`, `templates`,
+  `mail-editor` and `text-edit`; forms also run `tags` (publish, delete) and `assign`. `CLICKED_BY` in
+  `scripts/test-test-level.py` names the suite for each such action, and the job `level` runs these tests.
+  **Reason:** the acceptance found that deleting a draft and deleting or publishing a form ran small and green without
+  a click on the button. **Consequence:** a change to the draft view starts nine browser jobs side by side.
+
+## 2026-12-25 – PDFs in „Medien“ (Karte 72C5B292)
+
+- **Entscheidung:** PDFs liegen in derselben Ablage wie Bilder (Tabelle `media`, keine Migration), unverändert, höchstens
+  15 MB, erkannt am Dateianfang `%PDF-`. Breite und Höhe sind 0. **Grund:** ein Ort und ein Weg für alle Dateien.
+- **Keine Seitenzahl auf der Kachel.** Die meisten PDFs verpacken ihre Seitenliste komprimiert; ohne PDF-Bibliothek wäre
+  die Zahl oft falsch oder fehlte (die Karte verlangt sie nur, „wenn leicht zu bekommen“).
+- **Nie Anhang, nie Bild:** Bild-Baustein, Logo, Symbol und Link-Vorschau nehmen kein PDF, auch ein von Hand
+  geschriebenes `cid:` hängt keines an.
+- **Ersetzen nur gleiche Art** (PDF durch PDF, Bild durch Bild). **Grund:** Der Link endet auf die Dateiart und steht in
+  verschickten Mails.
+- **Im Entwurf steht die System-Adresse** (Feld `url`), beim Versand wird daraus die Adresse des Newsletters, wie bei
+  Bildern.
+- **Website-Weg:** `?action=photo` bleibt auch für PDFs (ältere Kopien der Bibliothek kennen den Typ schon);
+  `newsletter.php` nennt zusätzlich den Dateinamen `document.pdf`.
+
+## 2026-12-27 – Words typed under „Text ändern“ are not lost on a page switch (card 2FFF9A4A, order f-46a93395)
+
+- **Decision:** a draft stores them (the editor hands the pending apply to the page, which saves after it); pages saved
+  by their button only (paused send, mails to readers) ask before leaving. Until then the state reads „Noch nicht
+  gespeichert“. **Reason:** acceptance of 27.12.: the text reached the draft 0.5 s after the last key and was lost
+  without a word when the page was left before.
+
+## 2026-12-27 – AGPL-3.0 and a short README (card 0A54BE44, order f-10531e4f)
+
+- **Decision (Lino 25.12., L-7993):** the program is AGPL-3.0-or-later; `sdk/php` stays MIT and carries its own
+  `LICENSE`, also in the download from the administration. Releases up to 1.0.0 stay MIT. This closes the open point of
+  the project page entry (cards F911E714, FB3851BF).
+- **Decision:** `README.md` is the short English entry page, `README.de.md` its German twin; the former README is
+  `docs/HANDBUCH.md`, and `tests/deploy_abgleich.rs` compares the settings against it. **Reason:** Lino 25.12.: make
+  the project easier to find and understand on GitHub.
+- **Decision:** the pictures of the README are in `docs/bilder/readme/`, taken with `make release-images` after the
+  colour change of card 13A8087A.
+
+## 2026-12-25 – Arrange the overview per person (card 09E7441E)
+
+- **Decision (concept 10, accepted by Lino on 12-20):** Each person arranges their overview per newsletter themselves
+  (table `overview_layouts`, endpoint `overview/layout`, MCP `overview_layout`). Until the first change the default
+  applies, which looks as before. Warnings and „Noch offen“ are no tiles and stay on top.
+- **Decision:** Every change is saved at once; „Fertig“ only leaves the arranging. **Reason:** The concept says so
+  („Anordnung nicht gespeichert“, „Erneut versuchen“, the view stays as dragged).
+- **Decision:** The send tiles, „Letzter Versand“ too, exist only with the right to see campaigns. **Reason:** Concept:
+  no send tiles without the right. Before, the card „Letzter Versand“ was there without it.
+- **Decision:** Sizes are limited per tile (figures S/M, charts, last send and log M/L). **Reason:** In the other sizes
+  the content would be unreadable or empty.
+- **Decision:** Phones and touch devices get ↑ ↓; with a mouse from 1024 px there is a grip for dragging, which also
+  takes the arrow keys.
+- **Decision:** `overview_layout` needs the assistant's right to send (it changes something); the tool only acts for the
+  signed-in person, never over stdio.
+- **Decision:** The own arrangement is not written to the audit log. **Reason:** It only changes the own view.
+
 ## 2026-12-26 – Phone: no bar at the bottom (card 6623D0B7)
 
 Changes the “Framework” decision of the lab glass look (card E8A95BD2): the four main areas are no longer at the bottom

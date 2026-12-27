@@ -5,11 +5,32 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+## [1.1.0] – 2026-12-27
+
 ### Verwaltung am Handy
 - Die Leiste am unteren Rand ist weg, sie doppelte das „Menü“ oben. Alle Bereiche stehen wie bisher im Menü; die
   Auswahlleiste sitzt jetzt ganz unten. Am Tablet bleiben die vier Knöpfe oben.
 
+### Neue Lizenz
+- Ab dieser Version steht das Newslettersystem unter der AGPLv3 statt MIT. Für Ihren Betrieb ändert sich
+  nichts. Wer eine geänderte Fassung anderen anbietet, auch nur über das Netz, muss deren Quelltext mitgeben. Die
+  PHP-Bibliothek für Ihre Website bleibt unter MIT.
+
+### PDFs in „Medien“
+- Unter „Medien“ laden Sie auch PDFs hoch (Flyer, Aushänge, höchstens 15 MB). Sie bleiben, wie sie sind, und haben
+  einen festen Link über Ihre Adresse für E-Mails.
+- Im Entwurf verlinken Sie ein PDF im Text- oder Knopf-Baustein. Es hängt nie an der Mail. Dasselbe geht über den
+  KI-Assistenten.
+- Wer die PHP-Bibliothek auf der eigenen Website nutzt, lädt `newsletter.php` neu, damit PDFs beim Speichern einen
+  passenden Dateinamen haben.
+
+### Übersicht anpassen
+- Übersicht „Anpassen“: Jede Person verschiebt, vergrößert, entfernt und ergänzt ihre Kacheln selbst, je Newsletter;
+  auch über den Assistenten.
+
 ### Editor
+- Auch unter „Text ändern“ Getipptes bleibt erhalten, wenn man sofort die Seite wechselt. Bisher ging es ohne
+  Hinweis verloren; beim angehaltenen Versand und unter „Mails an Leser“ kommt jetzt eine Rückfrage.
 - Beim Anlegen oder Anklicken eines Bausteins stehen seine Einstellungen wieder von oben da; bisher war am Rechner
   unter Umständen „Bild wählen“ weggerollt.
 - Wer direkt nach dem Tippen die Seite wechselt, verliert die letzte Eingabe nicht mehr, und „Entwürfe“ zeigt gleich den neuen Stand.
