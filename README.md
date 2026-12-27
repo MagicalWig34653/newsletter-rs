@@ -402,8 +402,8 @@ Tools:
 | `overview` | the numbers of the overview (subscribed, unconfirmed, unsubscribed, undeliverable) and the series of the three charts for `30d`, `12m` or `all`; the series of the sends only with the right to read sends |
 | `campaign_list` | the last 20 sends with number, subject, state and counts – for a new conversation without a number |
 | `import_mailchimp` | without `ausfuehren_code` a trial run with report and code; with the code of the trial run it is saved |
-| `media_upload` | Store an image from the chat via the attachment's download link in “Medien”; returns a link and a ready `<img>` for `entwurf_speichern`. `foto_uebernehmen` is the old name for it |
-| `media_list` / `media_get` | Images with link, size, description, views and used storage; per image the campaigns that show it |
+| `media_upload` | Store an image or PDF from the chat via the attachment's download link in “Medien”; returns a link and ready HTML for `entwurf_speichern`. `foto_uebernehmen` is the old name for it |
+| `media_list` / `media_get` | Images and PDFs with link, size, description, views and used storage; per file the campaigns that show or link it |
 | `media_update` | Change the description of an image |
 | `media_replace` / `media_restore_previous` | Replace the file (the link stays; for sent mails only with `confirm`) and restore the earlier version for 30 days |
 | `media_delete` | Delete an image; for images in use only with `confirm` |
@@ -431,8 +431,9 @@ are errors; the campaign then stays a draft. `freigeben` and `fortsetzen` are ma
 (`destructiveHint`). The import only saves with the code of a trial run with exactly the same
 files (content) and settings.
 
-**Media (images for mails):** under “Medien” you upload images and copy their permanent link; the same works
-via the assistant. JPEG, PNG, GIF and WebP up to 15 MB are accepted. Photos are rotated according to the Exif
+**Media (images and PDFs for mails):** under “Medien” you upload images and PDFs and copy their permanent link; the same
+works via the assistant. PDFs (at most 15 MB) stay unchanged and are only linked in mails, never attached: in a draft you
+pick them in the text block (“PDF verlinken”) or in the button block (“PDF aus „Medien“ wählen”). For images: JPEG, PNG, GIF and WebP up to 15 MB are accepted. Photos are rotated according to the Exif
 information, reduced to 1200 pixels width and saved again as JPEG – without Exif data such as place of capture and
 device. PNG with transparency stays PNG, GIF up to 1 MB stays unchanged (larger ones: only the first frame), HEIC is
 rejected with instructions. On upload the dialog shows before and after (size, format, pixels) and what changed in the
@@ -446,7 +447,8 @@ If the person sends a photo in the chat, the assistant gives `media_upload` the 
 program only loads from the permitted sources (“Server”, “Erlaubte Quellen”) (without redirects, at most 15 MB, 20 s).
 Photos from the time before the media (table `fotos`, links `/photos/<random>.jpg`) are taken over into “Medien” by the
 update; the old links keep working. If you use the PHP library on your own website: download the library and
-`newsletter.php` again, so that PNG and GIF images also arrive with the correct file type.
+`newsletter.php` again, so that PNG and GIF images also arrive with the correct file type and PDFs with their own file
+name.
 
 Other images still work as a link to a publicly reachable image (`<img src="https://…">`, e.g. from
 the website's media library). `entwurf_speichern` rejects embedded (`data:`), local or `http://` images with

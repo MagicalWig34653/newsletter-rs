@@ -4281,3 +4281,19 @@ visible scrollbar.
   `scripts/test-test-level.py` names the suite for each such action, and the job `level` runs these tests.
   **Reason:** the acceptance found that deleting a draft and deleting or publishing a form ran small and green without
   a click on the button. **Consequence:** a change to the draft view starts nine browser jobs side by side.
+
+
+## 2026-12-25 – PDFs in „Medien“ (Karte 72C5B292)
+
+- **Entscheidung:** PDFs liegen in derselben Ablage wie Bilder (Tabelle `media`, keine Migration), unverändert, höchstens
+  15 MB, erkannt am Dateianfang `%PDF-`. Breite und Höhe sind 0. **Grund:** ein Ort und ein Weg für alle Dateien.
+- **Keine Seitenzahl auf der Kachel.** Die meisten PDFs verpacken ihre Seitenliste komprimiert; ohne PDF-Bibliothek wäre
+  die Zahl oft falsch oder fehlte (die Karte verlangt sie nur, „wenn leicht zu bekommen“).
+- **Nie Anhang, nie Bild:** Bild-Baustein, Logo, Symbol und Link-Vorschau nehmen kein PDF, auch ein von Hand
+  geschriebenes `cid:` hängt keines an.
+- **Ersetzen nur gleiche Art** (PDF durch PDF, Bild durch Bild). **Grund:** Der Link endet auf die Dateiart und steht in
+  verschickten Mails.
+- **Im Entwurf steht die System-Adresse** (Feld `url`), beim Versand wird daraus die Adresse des Newsletters, wie bei
+  Bildern.
+- **Website-Weg:** `?action=photo` bleibt auch für PDFs (ältere Kopien der Bibliothek kennen den Typ schon);
+  `newsletter.php` nennt zusätzlich den Dateinamen `document.pdf`.
