@@ -5,6 +5,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Verwaltung am Handy
+- Die Leiste am unteren Rand ist weg, sie doppelte das „Menü“ oben. Alle Bereiche stehen wie bisher im Menü; die
+  Auswahlleiste sitzt jetzt ganz unten. Am Tablet bleiben die vier Knöpfe oben.
+
 ### Editor
 - Beim Anlegen oder Anklicken eines Bausteins stehen seine Einstellungen wieder von oben da; bisher war am Rechner
   unter Umständen „Bild wählen“ weggerollt.

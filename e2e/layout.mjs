@@ -679,7 +679,6 @@ if (!LAYOUT_REPORT_ONLY) {
   assert.equal(await p.locator('.app-topbar').isVisible(), false, 'top bar on the laptop');
   const side = p.getByRole('complementary', { name: 'Seitenleiste' });
   for (const name of ['Darstellung ändern', 'Seitenleiste einklappen', 'Abmelden']) assert.ok(await side.getByRole('button', { name }).isVisible(), `${name} in the sidebar`);
-  assert.equal(await p.locator('.bottom-bar').isVisible(), false, 'bottom bar on the laptop');
   // Orange belongs to the administration and not to the accent colour of the settings: main button, icon of the
   // current area, most important figure. Every other icon and entry is grey.
   const accent = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--akzent').trim());
@@ -687,14 +686,13 @@ if (!LAYOUT_REPORT_ONLY) {
   assert.equal(await colour(p.locator('main').getByRole('link', { name: 'Neuer Entwurf' }), 'backgroundColor'), 'rgb(207, 68, 0)', 'main button');
   assert.equal(await colour(side.locator('[aria-current="page"] svg'), 'color'), 'rgb(160, 63, 0)', 'icon of the current area');
   assert.equal(await colour(side.getByRole('link', { name: 'Tags' }).locator('svg'), 'color'), 'rgb(86, 100, 104)', 'other icons');
-  // Phone: the four main areas at the bottom; tablet: the same four in the top bar.
-  for (const [size, bar] of [[{ width: 390, height: 844 }, 'nav.bottom-bar[aria-label="Hauptbereiche"]'], [{ width: 800, height: 900 }, '.app-topbar nav[aria-label="Hauptbereiche"]']]) {
+  // Phone: only „Menü“, nothing with the areas; tablet: the four main areas in the top bar (card 6623D0B7).
+  for (const [size, areas] of [[{ width: 390, height: 844 }, []], [{ width: 800, height: 900 }, ['Übersicht', 'Empfänger', 'Entwürfe', 'Versände']]]) {
     await p.setViewportSize(size);
     await p.goto(`${BASE}/admin/`);
     await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
-    const links = p.locator(`${bar} a`);
-    assert.deepEqual((await links.allInnerTexts()).map((t) => t.trim()), ['Übersicht', 'Empfänger', 'Entwürfe', 'Versände'], bar);
-    assert.ok(await links.first().isVisible(), `${bar} hidden at ${size.width}`);
+    const links = p.getByRole('navigation', { name: 'Hauptbereiche' }).filter({ visible: true }).locator('a');
+    assert.deepEqual((await links.allInnerTexts()).map((t) => t.trim()), areas, `main areas at ${size.width}`);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `sideways scrolling at ${size.width}`);
   }
 }
