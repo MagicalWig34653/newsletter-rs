@@ -984,6 +984,8 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   const empty = typing.locator(`[data-edit-text="${index}"]`);
   const spot = await empty.boundingBox();
   assert.ok(spot && spot.width >= 20 && spot.height >= 10, `${device}: nothing left to tap: ${JSON.stringify(spot)}`);
+  // A white field of its own: the dashed line must not depend on the colour behind it (the blue button).
+  assert.equal(await empty.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)', `${device}: the empty spot is hard to see`);
   await title.focus();
   // With the mouse, not `locator.click`: Playwright's click checks run script in the frame, which forbids it.
   await empty.scrollIntoViewIfNeeded();
