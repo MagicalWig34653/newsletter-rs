@@ -107,7 +107,9 @@
     if (scale < 1) {
       frame.style.transformOrigin = 'top left';
       frame.style.transform = `scale(${scale})`;
-      frame.style.margin = `0 ${-frame.offsetWidth * (1 - scale)}px ${-frameHeight * (1 - scale)}px ${Math.max(0, (frame.parentElement!.clientWidth - frame.offsetWidth * scale) / 2)}px`;
+      // Centred in the room of the box (its width less the 8 px of padding on each side).
+      const left = Math.max(0, (frame.parentElement!.clientWidth - 16 - frame.offsetWidth * scale) / 2);
+      frame.style.margin = `0 ${-frame.offsetWidth * (1 - scale)}px ${-frameHeight * (1 - scale)}px ${left}px`;
     }
     if (box) box.style.minHeight = '';
     placePanel();
