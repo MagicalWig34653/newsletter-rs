@@ -2,7 +2,7 @@
 name = "newsletter"
 version = "1.0.0"
 edition = "2024"
-license = "MIT"
+license = "AGPL-3.0-or-later"
 description = "Schlankes Newsletter-System mit Double-Opt-in und Ein-Klick-Abmeldung"
 publish = false
 

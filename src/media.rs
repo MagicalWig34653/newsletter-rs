@@ -1,5 +1,5 @@
 //! Media of a customer (docs/konzept/media.md): images are reduced on upload, kept without Exif data (no place,
-//! no device), stored in the database and served publicly under `/media/<token>/<filename>`. The link never
+//! no device), PDFs are kept unchanged (linked in mails, never attached); both are stored in the database and served publicly under `/media/<token>/<filename>`. The link never
 //! changes: replacing a file keeps it, and the previous version stays for [`PREVIOUS_DAYS`] days. The old path
 //! `/photos/<token>.jpg` (and its former path) keeps working. Administration (`verwaltung::media`) and MCP (`mcp::media`) share every
 //! rule here.
@@ -25,13 +25,18 @@ const MAX_EDGE: u32 = 12_000;
 const JPEG_QUALITY: u8 = 82;
 /// Up to this size a GIF is kept as it is (animation); above it only the first picture remains.
 const MAX_GIF: usize = 1024 * 1024;
+pub const PDF: &str = "application/pdf";
 const TIMEOUT: Duration = Duration::from_secs(20);
 pub const MAX_ALT_TEXT: usize = 300;
 pub const PREVIOUS_DAYS: i64 = 30;
 
 const HEIC: &str = "Dieses Foto ist im Format HEIC (iPhone). Bitte als JPEG speichern, oder am iPhone unter \
     Einstellungen → Kamera → Formate „Maximale Kompatibilität“ wählen.";
-const NOT_AN_IMAGE: &str = "Das ist kein Bild im Format JPEG, PNG, GIF oder WebP.";
+const NOT_AN_IMAGE: &str = "Diese Datei geht nicht: Ihr Inhalt ist weder ein PDF noch ein Bild (JPEG, PNG, GIF oder WebP). \
+     Vielleicht ist sie beschädigt oder nur umbenannt. Speichern Sie sie neu als PDF oder Bild und laden Sie sie noch \
+     einmal hoch.";
+const KIND_CHANGE: &str = "Ein PDF lässt sich nur durch ein PDF ersetzen, ein Bild nur durch ein Bild. Laden Sie die \
+    Datei als neues Medium hoch.";
 
 /// Reads the allowed sources of chat attachments (origins such as `https://chat.example.test`, comma separated).
 pub fn sources(list: &str) -> Result<Vec<String>, String> {
@@ -52,8 +57,8 @@ pub fn sources(list: &str) -> Result<Vec<String>, String> {
 pub async fn download(link: &str, sources: &[String]) -> Result<Vec<u8>, String> {
     let not_allowed = || {
         format!(
-            "Fotos lassen sich nur aus dem Chat übernehmen (Links von {}). Für ein anderes Bild bitte die \
-             Person, es im Chat zu schicken.",
+            "Dateien lassen sich nur aus dem Chat übernehmen (Links von {}). Für eine andere Datei bitte die \
+             Person, sie im Chat zu schicken.",
             sources.join(", ")
         )
     };
@@ -216,8 +221,31 @@ pub fn process(original: &[u8]) -> Result<Processed, String> {
     })
 }
 
-/// [`process`] on a thread of its own: decoding a large photo takes a moment.
+/// A PDF as it is: nothing is rewritten, it has no size in pixels.
+fn pdf(data: Vec<u8>) -> Result<Processed, String> {
+    if data.len() > MAX_UPLOAD {
+        return Err(too_large());
+    }
+    let original_bytes = data.len() as u32;
+    Ok(Processed {
+        data,
+        mime: PDF,
+        width: 0,
+        height: 0,
+        first_frame_only: false,
+        original_bytes,
+        original_width: 0,
+        original_height: 0,
+        original_format: "PDF",
+    })
+}
+
+/// A file of "Medien" (PDF or image) ready to be stored; images on a thread of their own, decoding a large photo takes
+/// a moment.
 async fn prepare(original: Vec<u8>) -> Result<Processed, String> {
+    if original.starts_with(b"%PDF-") {
+        return pdf(original);
+    }
     tokio::task::spawn_blocking(move || process(&original))
         .await
         .map_err(|e| e.to_string())?
@@ -253,9 +281,10 @@ fn link_name(filename: &str, mime: &str) -> String {
     let mut name: String = name.chars().take(60).collect();
     name.truncate(name.trim_end_matches('-').len());
     if name.is_empty() {
-        name = "bild".into();
+        name = if mime == PDF { "datei" } else { "bild" }.into();
     }
     let extension = match mime {
+        PDF => "pdf",
         "image/png" => "png",
         "image/gif" => "gif",
         _ => "jpg",
@@ -459,6 +488,7 @@ impl Medium {
             self.original_height,
             &self.original_format,
         ) {
+            _ if self.mime == PDF => None,
             (Some(width), Some(height), Some(format)) => Some(json!({
                 "bytes": self.original_bytes,
                 "width": width,
@@ -482,6 +512,8 @@ impl Medium {
             "alt_text": self.alt_text,
             "created_at": self.created_at.and_utc(),
             "link": rewrite_media_links(&system, public_url, basis, false),
+            // What goes into a draft: sending replaces it with the customer's address of that moment.
+            "url": system,
             "preview": format!("{}?v={}", path(&self.token, &self.filename), version.timestamp_millis()),
             "previous": previous,
         })
@@ -568,7 +600,7 @@ impl Fetches {
     }
 }
 
-pub const LOCKED_MESSAGE: &str = "Dieses Bild steckt auch in Newslettern anderer, die hier nicht bearbeitet werden \
+pub const LOCKED_MESSAGE: &str = "Diese Datei steckt auch in Newslettern anderer, die hier nicht bearbeitet werden \
      dürfen. Ändern und löschen kann es, wer alle diese Newsletter bearbeiten darf.";
 
 /// Why a change was not made.
@@ -922,6 +954,10 @@ impl Store {
         let uses = self.changeable(&m.token, edit).await?;
         // A file that cannot be used is refused before anyone is asked about sent mail.
         let p = prepare(original).await.map_err(Refusal::Invalid)?;
+        // The link ends in the kind of file and the newsletters show it as such.
+        if (m.mime == PDF) != (p.mime == PDF) {
+            return Err(Refusal::Invalid(KIND_CHANGE.into()));
+        }
         if uses.in_sent && !confirm {
             return Err(Refusal::Confirm(uses));
         }

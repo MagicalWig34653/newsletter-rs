@@ -13,7 +13,22 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Ist gefiltert und noch nicht gespeichert, steht neben der Auswahl „Als Ansicht speichern“. Eine Ansicht zu
   überschreiben fragt vorher nach und lässt sich zurücknehmen.
 
+### Neue Lizenz
+- Ab der nächsten Version steht das Newslettersystem unter der AGPLv3 statt MIT. Für Ihren Betrieb ändert sich
+  nichts. Wer eine geänderte Fassung anderen anbietet, auch nur über das Netz, muss deren Quelltext mitgeben. Die
+  PHP-Bibliothek für Ihre Website bleibt unter MIT.
+
+### PDFs in „Medien“
+- Unter „Medien“ laden Sie auch PDFs hoch (Flyer, Aushänge, höchstens 15 MB). Sie bleiben, wie sie sind, und haben
+  einen festen Link über Ihre Adresse für E-Mails.
+- Im Entwurf verlinken Sie ein PDF im Text- oder Knopf-Baustein. Es hängt nie an der Mail. Dasselbe geht über den
+  KI-Assistenten.
+- Wer die PHP-Bibliothek auf der eigenen Website nutzt, lädt `newsletter.php` neu, damit PDFs beim Speichern einen
+  passenden Dateinamen haben.
+
 ### Editor
+- Auch unter „Text ändern“ Getipptes bleibt erhalten, wenn man sofort die Seite wechselt. Bisher ging es ohne
+  Hinweis verloren; beim angehaltenen Versand und unter „Mails an Leser“ kommt jetzt eine Rückfrage.
 - Beim Anlegen oder Anklicken eines Bausteins stehen seine Einstellungen wieder von oben da; bisher war am Rechner
   unter Umständen „Bild wählen“ weggerollt.
 - Wer direkt nach dem Tippen die Seite wechselt, verliert die letzte Eingabe nicht mehr, und „Entwürfe“ zeigt gleich den neuen Stand.

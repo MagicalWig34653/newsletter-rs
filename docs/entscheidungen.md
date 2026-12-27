@@ -4274,6 +4274,47 @@ visible scrollbar.
   `ui-fixes`. The layout check runs in Chromium only, `ui-fixes` in all three engines.
 - **`ai-assist.mjs` joins the full run:** it was in none of the four parts, so not even the nightly run started it.
 
+## 2026-12-27 – A mapped page runs every suite that clicks its actions (card DCDF05FC, acceptance of f-52c2673d)
+
+- **Decision:** the draft view also runs `draft-selection` (delete), `editability` (resume), `assign`, `templates`,
+  `mail-editor` and `text-edit`; forms also run `tags` (publish, delete) and `assign`. `CLICKED_BY` in
+  `scripts/test-test-level.py` names the suite for each such action, and the job `level` runs these tests.
+  **Reason:** the acceptance found that deleting a draft and deleting or publishing a form ran small and green without
+  a click on the button. **Consequence:** a change to the draft view starts nine browser jobs side by side.
+
+## 2026-12-25 – PDFs in „Medien“ (Karte 72C5B292)
+
+- **Entscheidung:** PDFs liegen in derselben Ablage wie Bilder (Tabelle `media`, keine Migration), unverändert, höchstens
+  15 MB, erkannt am Dateianfang `%PDF-`. Breite und Höhe sind 0. **Grund:** ein Ort und ein Weg für alle Dateien.
+- **Keine Seitenzahl auf der Kachel.** Die meisten PDFs verpacken ihre Seitenliste komprimiert; ohne PDF-Bibliothek wäre
+  die Zahl oft falsch oder fehlte (die Karte verlangt sie nur, „wenn leicht zu bekommen“).
+- **Nie Anhang, nie Bild:** Bild-Baustein, Logo, Symbol und Link-Vorschau nehmen kein PDF, auch ein von Hand
+  geschriebenes `cid:` hängt keines an.
+- **Ersetzen nur gleiche Art** (PDF durch PDF, Bild durch Bild). **Grund:** Der Link endet auf die Dateiart und steht in
+  verschickten Mails.
+- **Im Entwurf steht die System-Adresse** (Feld `url`), beim Versand wird daraus die Adresse des Newsletters, wie bei
+  Bildern.
+- **Website-Weg:** `?action=photo` bleibt auch für PDFs (ältere Kopien der Bibliothek kennen den Typ schon);
+  `newsletter.php` nennt zusätzlich den Dateinamen `document.pdf`.
+
+## 2026-12-27 – Words typed under „Text ändern“ are not lost on a page switch (card 2FFF9A4A, order f-46a93395)
+
+- **Decision:** a draft stores them (the editor hands the pending apply to the page, which saves after it); pages saved
+  by their button only (paused send, mails to readers) ask before leaving. Until then the state reads „Noch nicht
+  gespeichert“. **Reason:** acceptance of 27.12.: the text reached the draft 0.5 s after the last key and was lost
+  without a word when the page was left before.
+
+## 2026-12-27 – AGPL-3.0 and a short README (card 0A54BE44, order f-10531e4f)
+
+- **Decision (Lino 25.12., L-7993):** the program is AGPL-3.0-or-later; `sdk/php` stays MIT and carries its own
+  `LICENSE`, also in the download from the administration. Releases up to 1.0.0 stay MIT. This closes the open point of
+  the project page entry (cards F911E714, FB3851BF).
+- **Decision:** `README.md` is the short English entry page, `README.de.md` its German twin; the former README is
+  `docs/HANDBUCH.md`, and `tests/deploy_abgleich.rs` compares the settings against it. **Reason:** Lino 25.12.: make
+  the project easier to find and understand on GitHub.
+- **Decision:** the pictures of the README are in `docs/bilder/readme/`, taken with `make release-images` after the
+  colour change of card 13A8087A.
+
 ## 2026-12-25 – Gespeicherte Ansichten der Empfängerliste (Karte 7E4452B8, Konzept 8)
 
 - **Rechte:** Wer Empfänger sehen darf (`kontakte.lesen`), speichert Ansichten, auch für alle. Ändern und löschen darf,

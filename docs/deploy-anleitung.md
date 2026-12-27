@@ -2,7 +2,7 @@
 
 For the first setup on the server. First everything runs against the test mail server Mailpit (no
 mail goes out), then you switch to the real outgoing mail server. Background is in the
-[README](https://github.com/MagicalWig34653/newsletter-rs#operations), open decisions in the
+[manual](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/HANDBUCH.md#operations), open decisions in the
 [concept, section 6](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/konzept/technisches-konzept.md).
 
 There are two ways, both read the same environment file `.env` in the project folder (permissions `600`):
@@ -198,7 +198,7 @@ intended.
 ### Administration and passkeys
 
 Administration (`<public address>/admin`) and assistant sign-in work with a passkey or with
-e-mail address and password (see README, “Sign-in: password or passkey”). Passkeys need `https://` and a name; with an
+e-mail address and password (see the manual, `docs/HANDBUCH.md`, “Sign-in: password or passkey”). Passkeys need `https://` and a name; with an
 IP address or `http://` (except `localhost`) the program reports “Passkeys sind aus” at startup, and nobody can sign in.
 
 1. Create the first administrator. The program prints a link, valid for 60 minutes and only once:

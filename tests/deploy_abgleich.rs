@@ -1,6 +1,6 @@
-//! Comparison between program, Compose example, Swarm stack, `.env.example` and README, in both directions:
+//! Comparison between program, Compose example, Swarm stack, `.env.example` and manual (docs/HANDBUCH.md), in both directions:
 //! what the program reads reaches it in both stacks, and what the stacks give it, it also reads.
-//! What the stacks take from the environment is in the template and the README, and what the template names is
+//! What the stacks take from the environment is in the template and the manual, and what the template names is
 //! needed. Comments count nowhere; every exception has a reason, and an unnecessary exception is an error.
 
 #[path = "gemeinsam/quellen.rs"]
@@ -244,6 +244,8 @@ fn pruefe_durchgereicht(was: &str, env: &Namen, ausnahmen: Ausnahmen) {
 fn turnstile_keys_are_named_as_in_cloudflare() {
     for path in [
         "README.md",
+        "README.de.md",
+        "docs/HANDBUCH.md",
         "docs/BETRIEB.md",
         "docs/deploy-anleitung.md",
         "deploy/swarm/config-help.tsv",
@@ -381,7 +383,7 @@ fn env_vorlage_nennt_nichts_was_niemand_liest() {
 
 #[test]
 fn readme_nennt_jede_variable_der_stacks_bis_auf_begruendete_ausnahmen() {
-    let readme = lies("README.md");
+    let readme = lies("docs/HANDBUCH.md");
     // Nobody sees HTML comments, they explain nothing.
     let sichtbar: String = readme
         .split("<!--")
@@ -398,7 +400,7 @@ fn readme_nennt_jede_variable_der_stacks_bis_auf_begruendete_ausnahmen() {
         verlangt.extend(umgebung(&datei, "app"));
     }
     abgleich(
-        "README.md",
+        "docs/HANDBUCH.md",
         &verlangt,
         &namen(&sichtbar, &[""]),
         &[(
@@ -415,8 +417,8 @@ fn readme_nennt_keine_unbekannte_einstellung() {
     bekannt.extend(holen_die_stacks());
     bekannt.extend(vorlage());
     abgleich(
-        "README.md",
-        &namen(&lies("README.md"), PRAEFIXE),
+        "docs/HANDBUCH.md",
+        &namen(&lies("docs/HANDBUCH.md"), PRAEFIXE),
         &bekannt,
         &[(
             "read by the update and backup scripts only, not needed before the first start",
