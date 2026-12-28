@@ -940,8 +940,9 @@ await ohneKontaktLinks(p);
     await route.fulfill({ response: antwort, json: d });
   });
   await p.goto(`${BASE}/admin`);
+  await p.getByTestId('figures-toggle').click();
   for (const text of ['bekommt den Newsletter', 'wartet auf die Bestätigung', 'bekommt nichts mehr', 'Heute gesendet: 1 Mail ·'])
-    await p.getByText(text).waitFor({ timeout: 5000 });
+    await p.getByText(text).first().waitFor({ timeout: 5000 });
   await p.unroute(api('overview'));
 
   // Session and the pages behind links: there too the shape instead of just text.

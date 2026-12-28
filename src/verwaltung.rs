@@ -2095,9 +2095,8 @@ async fn uebersicht_daten(
     } else {
         None
     };
-    let open_draft = open_draft.map(
-        |(id, subject, saved_at)| json!({"id": id, "subject": subject, "saved_at": saved_at}),
-    );
+    let open_draft = open_draft
+        .map(|(id, subject, saved_at)| json!({"id": id, "subject": subject, "saved_at": saved_at}));
     let letzter = match letzter {
         Some((id, betreff, status, freigabe, fertig, scheduled_at)) => {
             let planned = versand::Campaign {
