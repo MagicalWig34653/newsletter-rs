@@ -22,7 +22,7 @@ export const BEREICHE: Bereich[] = [
   { id: 'forms', pfad: '/forms', titel: 'Formulare', beschreibung: 'Anmeldeformulare für die Website, je mit eigenem Tag', group: 'Adressen', recht: 'kontakte.lesen', icon: FileCode },
   { id: 'import', pfad: '/import', titel: 'Import', beschreibung: 'Adressen aus Mailchimp übernehmen', group: 'Adressen', recht: 'import.ausfuehren', icon: Upload },
   { id: 'entwuerfe', pfad: '/drafts', titel: 'Entwürfe', beschreibung: 'Schreiben, Vorschau, Test-Mail und Freigabe', group: 'E-Mails', recht: 'versand.lesen', icon: PencilLine },
-  { id: 'versaende', pfad: '/campaigns', titel: 'Versände', beschreibung: 'Was verschickt wurde: Stand und Berichte', group: 'E-Mails', recht: 'versand.lesen', icon: Send },
+  { id: 'versaende', pfad: '/campaigns', titel: 'Versände', beschreibung: 'Was gesendet wurde: Stand und Berichte', group: 'E-Mails', recht: 'versand.lesen', icon: Send },
   { id: 'vorlagen', pfad: '/templates', titel: 'Vorlagen', beschreibung: 'Fertige Entwürfe zum Wiederverwenden', group: 'E-Mails', recht: 'versand.lesen', icon: LayoutTemplate },
   { id: 'media', pfad: '/media', titel: 'Medien', beschreibung: 'Bilder für Mails, jedes mit festem Link', group: 'E-Mails', recht: 'versand.lesen', icon: Image },
   { id: 'signup-mails', pfad: '/reader-mails', titel: 'Mails an Leser', beschreibung: 'Anmelde-Mails, Systemmail und Bestätigungsseiten je Newsletter', group: 'E-Mails', recht: 'newsletter.verwalten', icon: MailCheck },

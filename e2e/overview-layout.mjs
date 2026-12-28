@@ -28,7 +28,13 @@ async function person(link, options = {}) {
 }
 const { ctx, page: p } = await person(LAYOUT_LINK);
 
+/** Figures and charts open out of the card of the recipients (card BB05585F). */
+const figures = async (page = p) => {
+  const toggle = page.getByTestId('figures-toggle');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+};
 const ready = async (page = p) => {
+  await figures(page);
   await page.locator('[data-testid="tiles"], [data-testid="overview-empty"]').first().waitFor();
   await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]'));
 };
@@ -251,7 +257,7 @@ await button('Anpassen').click();
 // ---------------------------------------------------------------- Everything removed, then back to the standard
 for (const id of await order()) await saved(() => p.locator(`[data-tile="${id}"] [data-control="remove"]`).click());
 await p.getByTestId('overview-empty').waitFor();
-assert.ok(await p.getByTestId('warnings').or(p.getByRole('region', { name: 'Noch offen' })).count(), 'the line of warnings stays');
+assert.ok(await p.getByTestId('recipients-card').isVisible(), 'the cards above stay');
 await button('Fertig').click();
 await open();
 await p.getByTestId('overview-empty').waitFor();
@@ -278,6 +284,7 @@ assert.deepEqual(await order(), STANDARD);
 // ---------------------------------------------------------------- Own arrangement cannot be read: standard, no arranging
 await p.route(layoutWrite, (route) => route.fulfill({ status: 500, json: { fehler: 'Nein' } }));
 await p.goto(`${BASE}/admin/`);
+await figures();
 await p.getByText('Ihre Anordnung konnte nicht geladen werden').waitFor();
 assert.ok(await button('Anpassen').isDisabled());
 await p.unroute(layoutWrite);
@@ -292,6 +299,7 @@ let release;
 const held = new Promise((r) => (release = r));
 await p.route(layoutWrite, async (route) => (await held, route.continue()));
 await p.goto(`${BASE}/admin/`);
+await figures();
 await p.locator('[data-testid="platzhalter"]').first().waitFor();
 await images('loading', {
   desktop: 'Hier prüfen: Die eigene Anordnung lädt noch. Platzhalter statt leerer Seite.',

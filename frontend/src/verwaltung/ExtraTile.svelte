@@ -67,7 +67,7 @@
       {@const total = running.gesendet + running.offen + running.fehlgeschlagen}
       <p class="m-0 font-semibold [overflow-wrap:anywhere]">{running.betreff}</p>
       <p class="m-0 text-sm text-muted-foreground">
-        {running.status === 'paused' ? 'Angehalten · ' : ''}<span class="font-bold text-key-small">{zahl(running.gesendet + running.fehlgeschlagen)}</span> von {zahl(total)} verschickt
+        {running.status === 'paused' ? 'Angehalten · ' : ''}<span class="font-bold text-key-small">{zahl(running.gesendet + running.fehlgeschlagen)}</span> von {zahl(total)} gesendet
         <span class="progress mt-1" style:--share="{((running.gesendet + running.fehlgeschlagen) / total) * 100}%"></span>
       </p>
       <p class="m-0 mt-1 flex flex-wrap items-center gap-3">

@@ -185,8 +185,8 @@
     if (!editing || !grid || !page || !normalTop || window.innerWidth < 1024) return void (tooTall = false);
     const rows = new Set([...grid.querySelectorAll<HTMLElement>('[data-testid="tile"]')].map((t) => t.offsetTop));
     const bar = grid.querySelector<HTMLElement>('[data-testid="tile"] > [role="group"]')?.offsetHeight ?? 0;
-    const hint = page.querySelector<HTMLElement>('[data-testid="too-tall"]');
-    const height = page.scrollHeight - rows.size * (bar + 14) - (hint ? hint.offsetHeight + 12 : 0);
+    // The tiles as arranged must fit the window; they open below the cards, so only they count (card BB05585F).
+    const height = grid.offsetHeight - rows.size * (bar + 14);
     tooTall = height > window.innerHeight - normalTop - 12 + 4;
   }
   function toggleFigures() {
@@ -349,7 +349,7 @@
           <p class="{subject} truncate"><span class="laden-wert">{l.betreff}</span></p>
           <p class="m-0">Freigegeben am <span class="laden-wert">{zeit(l.freigegeben)}</span></p>
           {#if l.status === 'sending' && l.offen}
-            <p class="m-0 mt-1 text-sm text-muted-foreground"><span class="font-bold text-key-small">{zahl(l.gesendet + l.fehlgeschlagen)}</span> von {zahl(total)} verschickt<span class="progress mt-1" style:--share="{((l.gesendet + l.fehlgeschlagen) / total) * 100}%"></span></p>
+            <p class="m-0 mt-1 text-sm text-muted-foreground"><span class="font-bold text-key-small">{zahl(l.gesendet + l.fehlgeschlagen)}</span> von {zahl(total)} gesendet<span class="progress mt-1" style:--share="{((l.gesendet + l.fehlgeschlagen) / total) * 100}%"></span></p>
           {/if}
           {#if app.darf('versand.lesen')}
             <p class="m-0 mt-1 flex flex-wrap gap-x-5 gap-y-1 pointer-coarse:gap-y-5">
@@ -376,8 +376,8 @@
             <p class={subject}>Noch kein Newsletter gesendet.</p>
             {#if !mailServerMissing}<p class="m-0">Vor dem Versand kommt eine Test-Mail an Sie.</p>{/if}
           {:else}
-            <p class={subject}>Noch kein Newsletter freigegeben.</p>
-            {#if app.darf('versand.lesen')}<p class="m-0">Geschrieben und freigegeben wird unter <a class="quiet-link" href={href('/drafts')}>Entwürfe</a>.</p>{/if}
+            <p class={subject}>Noch kein Newsletter gesendet.</p>
+            {#if app.darf('versand.lesen')}<p class="m-0">Geschrieben und gesendet wird unter <a class="quiet-link" href={href('/drafts')}>Entwürfe</a>.</p>{/if}
           {/if}
         </div>
       </div>
