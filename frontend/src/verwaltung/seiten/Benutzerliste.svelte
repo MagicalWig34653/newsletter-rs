@@ -117,7 +117,7 @@
 
 {#snippet karte(b: Benutzer)}
       <!-- The whole tile opens the person, where every change happens: the link of the name covers it. -->
-      <li class="list-row relative flex flex-col gap-3 rounded-xl border p-4 has-[a:active]:bg-muted has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ring">
+      <li class="list-row relative flex flex-col gap-3 rounded-xl border p-4 has-[a:active]:bg-muted has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-ring">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
