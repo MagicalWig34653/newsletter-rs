@@ -4425,3 +4425,27 @@ on a phone.
   AFC6A363 (status colours on the other pages) builds on; it extends them, it does not add a second set. The rule
   there fits already: green = fine, yellow = waits, red = failed, grey = ended or not needed; the colour sits on the
   symbol, the word stays in text colour.
+
+## 2026-12-25 – Gespeicherte Ansichten der Empfängerliste (Karte 7E4452B8, Konzept 8)
+
+- **Rechte:** Wer Empfänger sehen darf (`kontakte.lesen`), speichert Ansichten, auch für alle. Ändern und löschen darf,
+  wer sie angelegt hat, bei geteilten auch, wer den Newsletter verwaltet (`kunde.verwalten`). „Nur für mich“ stellt nur
+  die anlegende Person ein, sonst verschwände eine Ansicht bei jemandem, der sie nicht mehr sieht. **Grund:** Konzept 8
+  und Karte („Geteilte Ansichten ändern nur Personen mit dem passenden Recht“).
+- **Eine Regel für Oberfläche und Assistent** (`src/saved_views.rs`). Eine private Ansicht sieht niemand sonst, auch
+  nicht, wer verwaltet. Ins Protokoll kommen nur Änderungen an geteilten Ansichten.
+- **Was eine Ansicht merkt:** Suche und Filter. Die Auswahl aus einem Entwurf nicht: Sie gehört zu diesem Entwurf. Eine
+  Ansicht mit Adressgruppe oder Herkunft sieht nur, wer Empfänger aller Newsletter lesen darf. Gelöschte Tags fallen
+  wie bei einem Link weg, mit Hinweis.
+- **Menü:** „Ansicht: …“ neben „+ Filter“, als Fenster (am Handy von unten). Gespeichert wird nur dort.
+  Die Trefferzahl wird beim Öffnen gezählt, deshalb höchstens 50 Ansichten je Person.
+- **Speichern von der Seite aus:** Ist gefiltert und noch nicht gespeichert, steht neben der Auswahl „Als Ansicht
+  speichern“ (Konzept Bild 8.1, Abnahme 25.12.). Der Link öffnet dasselbe Fenster mit dem Namensfeld.
+- **Überschreiben** fragt nach, sagt bei geteilten Ansichten „für alle“ und lässt sich im Fenster zurücknehmen. Grund:
+  Sonst ersetzt ein Klick den Filter aller ohne Rückweg.
+- **Liste als Spalte** (`saved_views.list`): Weitere Listen kommen ohne neue Tabelle dazu; bisher nur `recipients`.
+
+## 2026-12-28 – Saved views: migration renumbered (card 7E4452B8)
+
+- **Decision:** `saved_views` is migration 0098. **Reason:** main took 0095 to 0097 (release 1.1.0) in the meantime;
+  whoever merges last renumbers. Additive as before.

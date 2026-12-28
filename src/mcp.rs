@@ -181,6 +181,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "tags"
         | "groups"
         | "contacts"
+        | "saved_views_list"
         | "overview"
         | "contact"
         | "people"
@@ -256,6 +257,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "status_line_save"
         | "role_save"
         | "role_delete"
+        | "saved_view_create"
+        | "saved_view_update"
+        | "saved_view_delete"
         | "draft_copy"
         | "draft_version_restore"
         | "draft_convert_blocks"
@@ -296,7 +300,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "bericht" | "campaign_list" | "check_draft" | "media_list" | "media_get" | "draft_read"
         | "draft_versions" | "template_list" => Some("versand.lesen"),
         "contacts" | "contact" | "overview" | "overview_layout" | "tags" | "groups"
-        | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
+        | "interessenten" | "optin_ways" | "saved_views_list" | "saved_view_create"
+        | "saved_view_update" | "saved_view_delete" => Some("kontakte.lesen"),
         "newsletter_link_check"
         | "newsletter_settings"
         | "signup_protection"
@@ -403,6 +408,7 @@ mod newsletter_groups;
 mod overview;
 mod overview_layout;
 mod people;
+mod saved_views;
 mod senders;
 mod signup_mails;
 mod signup_protection;
@@ -891,6 +897,10 @@ impl Server {
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
             "contacts" => s.contacts(args, &u, &tool_scope(&z, "check_draft")).await,
+            "saved_views_list" => s.saved_views_list(args, &u, &z, user).await,
+            "saved_view_create" => s.saved_view_create(args, &u, &z, user).await,
+            "saved_view_update" => s.saved_view_update(args, &u, &z, user).await,
+            "saved_view_delete" => s.saved_view_delete(args, &u, &z, user).await,
             "overview" => s.overview(args, &u, &z).await,
             "overview_layout" => s.overview_layout(args, &z, user).await,
             "contact" => s.contact(args, &u).await,
@@ -2151,6 +2161,7 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.push(contacts::tool());
+        l.extend(saved_views::tools());
         l.push(overview::tool());
         l.push(overview_layout::tool());
         l.extend(contacts::note_tools());
