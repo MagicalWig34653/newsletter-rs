@@ -243,6 +243,7 @@
   }
   function insert(type: BlockType, at: number) {
     const list = blocks ?? [];
+    if (hasPage) at = Math.max(at, 1);
     setBlocks([...list.slice(0, at), newBlock(type), ...list.slice(at)], [...keys.slice(0, at), key(), ...keys.slice(at)]);
     selected = at;
     adding = null;
@@ -261,7 +262,7 @@
     selected = 0;
   }
   function move(from: number, to: number) {
-    if (!blocks || to < 0 || to >= blocks.length || from === to) return;
+    if (!blocks || to < (hasPage ? 1 : 0) || to >= blocks.length || from === to) return;
     const list = [...blocks];
     const k = [...keys];
     const [b] = list.splice(from, 1);
@@ -284,6 +285,20 @@
   function change(i: number, b: Block) {
     if (!blocks) return;
     const list = [...blocks];
+    // A box shared with the neighbours changes (or goes) for all of them.
+    const [before, after] = [list[i].look?.frames ?? [], b.look?.frames ?? []];
+    const same = (f: unknown, g: unknown) => JSON.stringify(f) === JSON.stringify(g);
+    for (let depth = 0; depth < before.length; depth++) {
+      if (same(before[depth], after[depth])) continue;
+      for (const step of [-1, 1]) {
+        for (let j = i + step; list[j]?.look?.frames?.[depth]; j += step) {
+          const frames = list[j].look!.frames!;
+          if (!same({ ...frames[depth], split: false }, { ...before[depth], split: false })) break;
+          const next = after[depth] ? frames.map((f, d) => (d === depth ? { ...after[depth], split: f.split } : f)) : frames.filter((_, d) => d !== depth);
+          list[j] = { ...list[j], look: { ...list[j].look, frames: next } };
+        }
+      }
+    }
     list[i] = b;
     remember(`edit-${keys[i]}`);
     blocks = list;
@@ -316,6 +331,43 @@
 
   // The server's HTML for the blocks: whole mail (for saving and the preview) and one piece per block (canvas).
   let parts = $state<string[]>([]);
+  /** The look of the whole mail, for the canvas. */
+  type CanvasPage = { background: string; card: string; width: number };
+  let canvasPage = $state<CanvasPage | null>(null);
+  // The boxes around a row of columns, by the number of its first block.
+  let rowBoxes = $state<string[][]>([]);
+  const styled = (node: HTMLElement, css: string) => {
+    const before = node.style.cssText;
+    const put = (c: string) => (node.style.cssText = `${before};${c}`);
+    put(css);
+    return { update: put };
+  };
+  const hasPage = $derived(blocks?.[0]?.type === 'page');
+  /** The mail as it stands on the canvas: rows of columns, each column a list of block numbers. */
+  const layout = $derived.by(() => {
+    const rows: number[][][] = [];
+    let last: Block | null = null;
+    (blocks ?? []).forEach((b, i) => {
+      if (b.type === 'page') return;
+      const column = b.look?.column;
+      const goesOn = column && last?.look?.column && column >= last.look.column && !b.look?.split;
+      if (!goesOn) rows.push([[i]]);
+      else if (column === last!.look!.column) rows.at(-1)!.at(-1)!.push(i);
+      else rows.at(-1)!.push([i]);
+      last = b;
+    });
+    return rows;
+  });
+  /** Whether a block stands in the same box as the one above: no gap between them then. */
+  function joined(i: number) {
+    const [a, b] = [blocks?.[i - 1]?.look, blocks?.[i]?.look];
+    const box = (f: object) => JSON.stringify({ ...f, split: false });
+    return !!a?.frames?.length && !!b?.frames?.length && !b.frames[0].split && box(a.frames[0]) === box(b.frames[0]) && a.column === b.column;
+  }
+  function editPageLook() {
+    if (!hasPage) setBlocks([newBlock('page'), ...(blocks ?? [])], [key(), ...keys]);
+    void pick(0);
+  }
   let blockError = $state<{ index: number | null; text: string } | null>(null);
   $effect(() => {
     incomplete = blockError !== null;
@@ -336,7 +388,7 @@
   });
   async function render(json: string) {
     const mine = ++counter;
-    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json) });
+    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; page: CanvasPage | null; rows: string[][]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json) });
     if (mine !== counter) return;
     if (r.status !== 200) {
       renderFailed = r.fehler ?? 'Die Mail lässt sich gerade nicht aufbauen.';
@@ -344,6 +396,8 @@
     }
     renderFailed = null;
     parts = r.daten.parts;
+    canvasPage = r.daten.page;
+    rowBoxes = r.daten.rows;
     blockError = r.daten.error;
     if (r.daten.html !== null && blocks) {
       html = r.daten.html;
@@ -492,11 +546,14 @@
         {#if blocks && selected !== null && blocks[selected]}
           <div class="scroll-mt-20 border-b pb-4" bind:this={settingsBox}>
             {#key keys[selected]}
-              <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
+              <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
             {/key}
           </div>
         {:else if blocks?.length}
           <p class="m-0 border-b pb-4 text-sm text-muted-foreground">Einen Baustein in der {target === 'page' ? 'Seite' : 'Mail'} anklicken, um ihn einzustellen.</p>
+        {/if}
+        {#if target === 'mail'}
+          <Button type="button" variant="outline" size="sm" class="h-auto min-h-9 shrink-0 py-1 whitespace-normal" aria-pressed={hasPage && selected === 0} onclick={editPageLook} data-testid="page-look">Aussehen der ganzen Mail</Button>
         {/if}
         <section class="flex flex-col gap-2" aria-labelledby="palette-title">
           <h3 id="palette-title" class="m-0 text-sm font-semibold">Bausteine</h3>
@@ -514,12 +571,12 @@
         </section>
       </aside>
 
-      <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas" bind:this={stage}>
+      <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas" bind:this={stage} use:styled={canvasPage?.background ?? ''}>
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
-        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'}>
+        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'} use:styled={canvasPage ? `${canvasPage.card};${width === 'desktop' ? `max-width:${canvasPage.width}px` : ''}` : ''}>
           {#if head}<div role="listitem">{@render head()}</div>{/if}
-          {#if !blocks?.length}
+          {#if !blocks?.length || (hasPage && blocks.length === 1)}
             <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-10 text-center {dropAt === 0 ? 'border-[#0054a3] bg-[#eef4fb]' : 'border-[#d1d5db]'}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
               {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
               <p class="m-0 text-base text-[#374151]">{allowHtml ? 'Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.' : 'Ziehen Sie einen Baustein hierher.'}</p>
@@ -529,38 +586,8 @@
               </div>
             </div>
           {:else}
-            {#each blocks as b, i (keys[i])}
-              <div role="listitem" class="mail-slot">
-                <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <div class="drop-line {dropAt === i ? 'active' : ''}" ondragover={(e) => over(e, i)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, i)}>
-                  {#if adding === i}
-                    <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
-                      {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => insert(k.type, i)}>{k.label}</button>{/each}
-                      <button type="button" class="cursor-pointer rounded border-0 bg-transparent px-2 py-1 text-[#6b7280] underline" onclick={() => (adding = null)}>Abbrechen</button>
-                    </div>
-                  {:else if i > 0}
-                    <button type="button" class="add-between" aria-label="Baustein hier einfügen" onclick={() => (adding = i)}><Plus size={14} aria-hidden="true" /> Baustein</button>
-                  {/if}
-                </div>
-                <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
-                  {#if parts[i]}
-                    <div class="contents" use:markedMailPart={{ html: parts[i], marks }}></div>
-                  {:else}
-                    <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
-                  {/if}
-                  {#if selected === i}
-                    <div class="block-bar" role="toolbar" aria-label="{blockLabel(b.type)} bearbeiten">
-                      <span class="px-1 text-xs font-medium">{blockLabel(b.type)}</span>
-                      <button type="button" aria-label="Nach oben" title="Nach oben" disabled={i === 0} onclick={(e) => { e.stopPropagation(); move(i, i - 1); }}><ArrowUp size={14} aria-hidden="true" /></button>
-                      <button type="button" aria-label="Nach unten" title="Nach unten" disabled={i === blocks.length - 1} onclick={(e) => { e.stopPropagation(); move(i, i + 1); }}><ArrowDown size={14} aria-hidden="true" /></button>
-                      {#if b.type !== 'form'}
-                        <button type="button" aria-label="Kopieren" title="Kopieren" onclick={(e) => { e.stopPropagation(); copy(i); }}><Copy size={14} aria-hidden="true" /></button>
-                        <button type="button" aria-label="Löschen" title="Löschen" onclick={(e) => { e.stopPropagation(); remove(i); }}><Trash2 size={14} aria-hidden="true" /></button>
-                      {/if}
-                    </div>
-                  {/if}
-                </div>
-              </div>
+            {#each layout as row (keys[row[0][0]])}
+              {@render boxed(rowBoxes[row[0][0]] ?? [], row)}
             {/each}
             <div class="drop-line end {dropAt === blocks.length ? 'active' : ''}" ondragover={(e) => blocks && over(e, blocks.length)} ondragleave={() => (dropAt = null)} ondrop={(e) => blocks && drop(e, blocks.length)} role="listitem">
               {#if adding === blocks.length}
@@ -613,6 +640,59 @@
   <AiAssist bind:open={aiOpen} status={ai} {blocks} {html} {parts} source={aiSource} onapply={applyAi} onused={(used, limit) => ai && (ai = { ...ai, used_today: used, daily_limit: limit })} />
 {/if}
 
+<!-- The boxes around a whole row of columns, one inside the other, then the columns. -->
+{#snippet boxed(boxes: string[], row: number[][])}
+  {#if boxes.length}
+    <div role="presentation" use:styled={boxes[0]}>{@render boxed(boxes.slice(1), row)}</div>
+  {:else if blocks}
+    <div class={row.length > 1 ? 'flex items-stretch' : 'contents'} role="presentation">
+      {#each row as column (keys[column[0]])}
+        <div class={row.length > 1 ? 'min-w-0' : 'contents'} role="presentation" use:styled={row.length > 1 ? `flex:${blocks[column[0]].look?.column_width ?? 100 / row.length} 1 0;padding:0 ${blocks[column[0]].look?.gap ?? 8}px` : ''}>
+          {#each column as i (keys[i])}
+            {@render slot(blocks[i], i)}
+          {/each}
+        </div>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet slot(b: Block, i: number)}
+  {#if blocks}
+              <div role="listitem" class="mail-slot">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="drop-line {dropAt === i ? 'active' : ''} {joined(i) ? 'joined' : ''}" ondragover={(e) => over(e, i)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, i)}>
+        {#if adding === i}
+          <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
+            {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => insert(k.type, i)}>{k.label}</button>{/each}
+            <button type="button" class="cursor-pointer rounded border-0 bg-transparent px-2 py-1 text-[#6b7280] underline" onclick={() => (adding = null)}>Abbrechen</button>
+          </div>
+        {:else if i > (hasPage ? 1 : 0) && !joined(i)}
+          <button type="button" class="add-between" aria-label="Baustein hier einfügen" onclick={() => (adding = i)}><Plus size={14} aria-hidden="true" /> Baustein</button>
+        {/if}
+      </div>
+      <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
+        {#if parts[i]}
+          <div class="contents" use:markedMailPart={{ html: parts[i], marks }}></div>
+        {:else}
+          <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
+        {/if}
+        {#if selected === i}
+          <div class="block-bar" role="toolbar" aria-label="{blockLabel(b.type)} bearbeiten">
+            <span class="px-1 text-xs font-medium">{blockLabel(b.type)}</span>
+            <button type="button" aria-label="Nach oben" title="Nach oben" disabled={i === (hasPage ? 1 : 0)} onclick={(e) => { e.stopPropagation(); move(i, i - 1); }}><ArrowUp size={14} aria-hidden="true" /></button>
+            <button type="button" aria-label="Nach unten" title="Nach unten" disabled={i === blocks.length - 1} onclick={(e) => { e.stopPropagation(); move(i, i + 1); }}><ArrowDown size={14} aria-hidden="true" /></button>
+            {#if b.type !== 'form'}
+              <button type="button" aria-label="Kopieren" title="Kopieren" onclick={(e) => { e.stopPropagation(); copy(i); }}><Copy size={14} aria-hidden="true" /></button>
+              <button type="button" aria-label="Löschen" title="Löschen" onclick={(e) => { e.stopPropagation(); remove(i); }}><Trash2 size={14} aria-hidden="true" /></button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet convertHint()}
   <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted px-4 py-3 text-sm" data-testid="convert-hint">
     <span>Diese Mail ist eingefügtes HTML. Mit Bausteinen lässt sie sich im Baukasten weiter gestalten.</span>
@@ -620,7 +700,7 @@
   </div>
 {/snippet}
 
-{#if convertible}<ConvertBlocks bind:open={converting} {html} ontake={takeConverted} />{/if}
+{#if convertible}<ConvertBlocks bind:open={converting} {html} {ai} ontake={takeConverted} onused={(used, limit) => ai && (ai = { ...ai, used_today: used, daily_limit: limit })} />{/if}
 
 <Dialog.Root bind:open={askConvert}>
   <Dialog.Content class="sm:max-w-md">
@@ -779,6 +859,15 @@
   .block-bar button:disabled {
     opacity: 0.4;
     cursor: default;
+  }
+  /* Two blocks of one box: they touch, and the line between them only shows while something is dragged over it. */
+  .drop-line.joined:not(.active) {
+    position: relative;
+    z-index: 1;
+    height: 0.5rem;
+    min-height: 0;
+    margin: -0.25rem 0;
+    opacity: 0;
   }
   .drop-line {
     display: flex;

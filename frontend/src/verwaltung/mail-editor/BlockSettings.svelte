@@ -1,15 +1,18 @@
 <script lang="ts">
-  import { AlignCenter, AlignLeft, Bold, FileText, Italic, Link, List } from '@lucide/svelte';
+  import { AlignCenter, AlignLeft, AlignRight, Bold, FileText, Italic, Link, List } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import Feld from '../Feld.svelte';
   import ImageSettings from './ImageSettings.svelte';
+  import LookSettings from './LookSettings.svelte';
+  import PageSettings from './PageSettings.svelte';
+  import ScheduleSettings from './ScheduleSettings.svelte';
   import MediaPicker from './MediaPicker.svelte';
   import type { ListedMedium } from '../media';
   import { applyMarkup, blockLabel, type Align, type Block } from './blocks';
 
   // Settings of the chosen block in the left column. Every change goes up as a whole new block.
-  let { block, error, onchange, onrefresh = () => {}, target = 'mail' }: { block: Block; error: string | null; onchange: (b: Block) => void; onrefresh?: () => void; target?: 'mail' | 'page' } = $props();
+  let { block, error, onchange, onrefresh = () => {}, onremove = () => {}, target = 'mail' }: { block: Block; error: string | null; onchange: (b: Block) => void; onrefresh?: () => void; onremove?: () => void; target?: 'mail' | 'page' } = $props();
 
   let area = $state<HTMLTextAreaElement | null>(null);
   const set = (patch: Partial<Block>) => onchange({ ...block, ...patch } as Block);
@@ -53,12 +56,14 @@
     <div class="flex gap-1" role="group" aria-label="Ausrichtung">
       <button type="button" class={tool} aria-pressed={(a ?? 'left') === 'left'} aria-label="Links" title="Links" onclick={() => set({ align: 'left' })}><AlignLeft size={16} aria-hidden="true" /></button>
       <button type="button" class={tool} aria-pressed={a === 'center'} aria-label="Mittig" title="Mittig" onclick={() => set({ align: 'center' })}><AlignCenter size={16} aria-hidden="true" /></button>
+      <button type="button" class={tool} aria-pressed={a === 'right'} aria-label="Rechts" title="Rechts" onclick={() => set({ align: 'right' })}><AlignRight size={16} aria-hidden="true" /></button>
     </div>
   </div>
 {/snippet}
 
 {#if block.type === 'image' || block.type === 'columns'}
   <ImageSettings {block} {error} {onchange} {target} ondescribed={onrefresh} />
+  {#if target === 'mail'}<div class="mt-3"><LookSettings {block} {onchange} /></div>{/if}
 {:else}
 <section class="flex flex-col gap-3" aria-labelledby="block-settings-title" data-testid="block-settings">
   <h3 id="block-settings-title" class="m-0 text-sm font-semibold">{blockLabel(block.type)} einstellen</h3>
@@ -132,8 +137,15 @@
       <p id="block-html-hinweis" class="m-0 text-xs text-muted-foreground">Für Fachleute.</p>
       {#if error}<p id="block-html-fehler" class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
     </div>
+  {:else if block.type === 'schedule'}
+    <ScheduleSettings {block} {error} {onchange} />
+  {:else if block.type === 'page'}
+    <PageSettings {block} {error} {onchange} onreset={onremove} />
   {:else}
-    <p class="m-0 text-sm text-muted-foreground">Eine Trennlinie hat nichts einzustellen. Verschieben, kopieren oder löschen geht in der {target === 'page' ? 'Seite' : 'Mail'}.</p>
+    <p class="m-0 text-sm text-muted-foreground">Eine Trennlinie hat keinen Text; Farbe und Abstand stehen unter „Aussehen“. Verschieben, kopieren oder löschen geht in der {target === 'page' ? 'Seite' : 'Mail'}.</p>
+  {/if}
+  {#if target === 'mail' && block.type !== 'page' && block.type !== 'form' && block.type !== 'html'}
+    <LookSettings {block} {onchange} />
   {/if}
 </section>
 {/if}
