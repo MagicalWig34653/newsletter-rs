@@ -14,6 +14,17 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Die Stufe gilt in allen Newslettern, auch für den KI-Assistenten der Person.
 - Sind Anmeldungen nicht angekommen, weil sie von einer nicht erlaubten Website kamen, steht das unter „Bitte prüfen“.
 
+### Personen & Rechte
+- Eine Person öffnet man jetzt mit einem Klick (oder mit der Tastatur) auf ihre Kachel; den Knopf „Bearbeiten“ gibt
+  es nicht mehr.
+- Der Umschalter Personen/Rollen ist nur noch so breit wie seine Einträge. Beim Wechsel gleitet die Markierung zum
+  neuen Eintrag, die Seite bleibt stehen.
+
+### Unbestätigte Adressen erneut einladen
+- Auf der Seite jeder Adresse, die noch nicht bestätigt ist, steht „Bestätigungs-Mail erneut senden“, auch wenn nie eine
+  Mail zurückkam. Bei mehreren Newslettern geht die Mail zu dem, auf den die Adresse wartet; sind es mehrere, wird
+  gefragt. Zwischen zwei Mails liegen weiterhin mindestens 15 Minuten.
+
 ### Gespeicherte Ansichten auf „Empfänger“
 - Wer die Liste gefiltert hat, speichert den Filter unter einem Namen und ruft ihn über „Ansicht“ wieder auf, mit der
   aktuellen Zahl der Empfänger. Eine Ansicht gilt nur für die eigene Person oder für alle dieses Newsletters.

@@ -4450,6 +4450,26 @@ on a phone.
 - **Decision:** `saved_views` is migration 0098. **Reason:** main took 0095 to 0097 (release 1.1.0) in the meantime;
   whoever merges last renumbers. Additive as before.
 
+## 2026-12-28 – One gliding switch, the whole tile opens a person (cards 74E701E6, C95EBAF9)
+
+- **Switch:** „Personen/Rollen“ uses the shared `.segmented` switch, which is only as wide as its entries. Its marker
+  is drawn by `segmented.ts` and glides from the old entry to the new one; the other users of `.segmented` (chart
+  range, tile size) get the same. Switching the view no longer rebuilds or slides the page (`viewsOf`), and the focus
+  stays on the switch. **Reason (Lino, 28.12.):** the bar ran across the whole page and the movement was not
+  understandable.
+- **Person tile:** the link on the name covers the whole tile; the button „Bearbeiten“ is gone, a chevron shows that
+  the tile opens. **Reason (Lino, 28.12.):** one way in, and it is the tile. The address on the tile can no longer be
+  selected with the mouse; it can be on the person's page.
+
+## 2026-12-28 – Invite an unconfirmed address again (card FA47360C)
+
+- **Decision:** „Bestätigungs-Mail erneut senden“ is on the page of every address that waits for a confirmation, exactly
+  once: in the header, or in the „unzustellbar“ box when a mail came back. It takes the existing way of „Empfänger
+  hinzufügen“ (same right `kontakte.anlegen`, same pause, same question before the mail); MCP does it with `contact_add`.
+  **Reason:** the card; the button existed only after a returned mail, and a second way of sending would need its own limits.
+- **Decision:** Several newsletters: the mail goes to the newsletter the address waits for, also when it is confirmed
+  at another one. With two or more waiting ones the page asks which. Unsubscribed and excluded addresses get no button.
+
 ## 2026-12-24 – Statistics "simple" or "simple and detailed" per person: server and MCP (card 52DE217A)
 
 - **Decision:** The level belongs to the person (`users.statistics_level`), not to the newsletter. **Reason:** the card
