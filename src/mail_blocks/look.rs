@@ -100,6 +100,9 @@ impl Border {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Frame {
+    /// Space inside on screens up to 480 px, when the mail says another one for them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub narrow: Option<[u8; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -187,11 +190,40 @@ impl Frame {
             .background
             .as_ref()
             .map_or_else(String::new, |b| format!(" bgcolor=\"{b}\""));
+        let class = self.narrow.map_or_else(String::new, |p| {
+            format!(" class=\"{}\"", narrow_class(p, open))
+        });
         format!(
             "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
-             style=\"margin:0 0 {space}px;border-collapse:separate\"><tr><td{bg} style=\"{css}\">\n{inner}</td></tr></table>\n"
+             style=\"margin:0 0 {space}px;border-collapse:separate\"><tr><td{class}{bg} style=\"{css}\">\n{inner}</td></tr></table>\n"
         )
     }
+}
+
+/// The class of a box with its own space on narrow screens; the values stand in the name, the rule in the head
+/// (`narrow_css`). An open side has no space there either.
+pub(super) fn narrow_class(padding: [u8; 4], open: [bool; 4]) -> String {
+    let [t, r, b, l] = std::array::from_fn(|i| if open[i] { 0 } else { padding[i] });
+    format!("nl-n-{t}-{r}-{b}-{l}")
+}
+
+/// The `<style>` for the narrow-screen classes used in `body`; empty without any.
+pub(super) fn narrow_css(body: &str) -> String {
+    let classes: std::collections::BTreeSet<&str> = body
+        .match_indices("class=\"nl-n-")
+        .filter_map(|(i, _)| body[i + 7..].split('"').next())
+        .collect();
+    if classes.is_empty() {
+        return String::new();
+    }
+    let rules: String = classes
+        .into_iter()
+        .map(|class| {
+            let px: Vec<String> = class[5..].split('-').map(|v| format!("{v}px")).collect();
+            format!(".{class}{{padding:{}!important}}", px.join(" "))
+        })
+        .collect();
+    format!("<style>@media (max-width:480px){{{rules}}}</style>\n")
 }
 
 /// How one block looks. Everything is optional: without a value a block looks as mails always did.
