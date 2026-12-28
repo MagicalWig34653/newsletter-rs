@@ -232,7 +232,7 @@
       </div>
     {:else}
       <form class="flex flex-col gap-4" onsubmit={(e) => { e.preventDefault(); if (canAsk) void ask(); }} novalidate>
-        <div class="flex flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Was soll Claude tun?">
+        <div class="flex w-fit max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Was soll Claude tun?">
           {#each Object.entries(labels) as [id, label] (id)}
             <button type="button" class={tabClass} aria-pressed={action === id} onclick={() => { action = id as Action; error = null; }}>{label}</button>
           {/each}
