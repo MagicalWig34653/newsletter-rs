@@ -4476,3 +4476,23 @@ on a phone.
   in its own column, as in the draft Lino approved without changes. **Reason:** the first build differed in these three
   places without a decision, and on a phone the second symbol lay on the text beside it.
 - The column is as wide for two symbols as for one. The page of one address shows both symbols too.
+
+## 2026-12-28 – Write, check, send: one next step per page (card BB05585F)
+
+Built as in `docs/konzept/write-send-simplify.md` (accepted 25.12., review B16BEA0E). Where the concept was silent or
+had to give way:
+
+- **Send column:** before the test mail it offers only „Test-Mail an mich“; code, time and „Senden“ appear afterwards.
+  **Reason:** the concept, one next step.
+- **Phone:** before the test mail its button stays at the lower edge. It is the action of this page, not a navigation bar
+  (those stay gone, card 6623D0B7).
+- **Below 1280 px** the draft shows the mail first and the send steps below it. This replaces „Versand at the top“
+  (19.12.) and the order of card 43D0909A. **Reason:** the concept, first the mail.
+- **Compact editor in drafts only:** blocks are added with „+ Baustein“; dragging from the list of blocks is gone
+  there. A new draft offers three starts first. Mails to readers keep the old editor. **Reason:** fewer controls.
+- **„⋯“** holds what is needed seldom (other views of the mail, width, full screen, AI help, keeping a version, history,
+  converting a pasted mail). Nothing was removed. „Gespeichert“ stands in the head, who saved and when in „⋯“.
+- **„Zahlen und Verlauf anzeigen“** on the overview is closed on every visit; the choice is not remembered.
+- **Words:** „senden/gesendet“ instead of „versenden/verschickt/freigeben“ on the way to a sent newsletter; the pages
+  keep the name „Versände“. A finished send reads „fertig gesendet“.
+- **Report of a send:** one column that scrolls inside itself, the preview of the mail folded until the send is done.

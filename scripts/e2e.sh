@@ -428,7 +428,7 @@ undeliverable_browser() {
   UNDELIVERABLE_BROWSER=1 cargo test --features e2e --test e2e -- --test-threads=1 \
     bn_returned_confirmation_mail bn_refused_confirmation_mail bn_general_refusal bn_resend_to_a_waiting_address
 }
-if [[ -n "${E2E_ONLY_UNDELIVERABLE:-}${E2E_ONLY_WRITE_SEND:-}" ]]; then undeliverable_browser; echo "E2E (undeliverable only) green."; exit 0; fi
+if [[ -n "${E2E_ONLY_UNDELIVERABLE:-}" ]]; then undeliverable_browser; echo "E2E (undeliverable only) green."; exit 0; fi
 if [[ -n "${E2E_ONLY_OVERVIEW:-}" ]]; then overview_browser; echo "E2E (overview only) green."; exit 0; fi
 drafts_browser() {
   echo "Browser-E2E zu Entwürfen und Versänden …"

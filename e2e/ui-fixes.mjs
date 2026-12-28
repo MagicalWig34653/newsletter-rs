@@ -5,7 +5,7 @@
 import { chromium, firefox, webkit } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { mailJa, passkeyEinrichten, verwaltungsApi, fromMenu } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, SMTP_ADDR, ADMIN_LINK, UI_FIXES_IMAGES: IMAGES, UI_FIXES_KEEP_GOING: KEEP_GOING } = process.env;
 assert.ok(BASE && SMTP_ADDR && ADMIN_LINK, 'environment incomplete');
@@ -176,6 +176,7 @@ async function walkThrough(engine, browser, device, viewport) {
   // Selection bar: no white box behind it, and air to the cards above.
   await check(`${tag} selection bar`, async () => {
     await open('/drafts');
+    await p.getByRole('button', { name: 'Auswählen', exact: true }).click();
     await p.getByRole('checkbox', { name: 'Entwurf „Einladung zum Herbstfest“ auswählen' }).click();
     const bar = p.getByTestId('selection-bar');
     await bar.waitFor();
@@ -215,8 +216,8 @@ async function walkThrough(engine, browser, device, viewport) {
   // „Liste ansehen“ has a way back to the draft.
   await check(`${tag} back from the recipient list`, async () => {
     await open(`/drafts/${draft}`);
-    // Below 1280 px the send column is folded away.
-    if (viewport.width < 1280) await p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).click();
+    // The list of the recipients is offered under „Ändern“.
+    await p.getByRole('button', { name: 'Ändern', exact: true }).click();
     const list = p.getByRole('button', { name: /^(Liste ansehen|Wer nicht dabei ist, ansehen)$/ }).first();
     await list.click();
     const back = p.getByRole('link', { name: 'Zurück zum Entwurf' });
@@ -455,6 +456,7 @@ async function walkThrough(engine, browser, device, viewport) {
 
   await check(`${tag} delete button is red`, async () => {
     await open('/drafts');
+    await p.getByRole('button', { name: 'Auswählen', exact: true }).click();
     await p.getByRole('checkbox', { name: 'Entwurf „Neues aus der Praxis“ auswählen' }).click();
     await p.getByTestId('selection-bar').getByRole('button', { name: /löschen/i }).click();
     const button = p.getByRole('dialog').getByRole('button', { name: 'Endgültig löschen' });
@@ -518,7 +520,6 @@ async function walkThrough(engine, browser, device, viewport) {
 
   await check(`${tag} done step is green`, async () => {
     await open(`/drafts/${tested}`);
-    if (viewport.width < 1280) await p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).click();
     const tick = p.locator('.draft-release li').first().locator('span[aria-hidden="true"]');
     await tick.waitFor();
     const [r, g, b] = await rgb(p, await tick.evaluate((el) => getComputedStyle(el).color));
@@ -638,7 +639,7 @@ for (const [engine, browser] of engines) {
     await p.getByRole('link', { name: /Bestätig/ }).first().click();
     await p.getByRole('button', { name: 'Vorschau', exact: true }).click();
   }, 'iframe[title="Vorschau der Mail (HTML)"]');
-  await scaled('when converting into blocks', `/drafts/${draft}`, () => p.getByRole('button', { name: 'In Bausteine umwandeln …' }).click(), '[data-testid="convert-after"] iframe');
+  await scaled('when converting into blocks', `/drafts/${draft}`, () => fromMenu(p, 'In Bausteine umwandeln …'), '[data-testid="convert-after"] iframe');
   await browser.close();
 }
 assert.deepEqual(failures, [], `${failures.length} checks failed:\n${failures.join('\n')}`);
