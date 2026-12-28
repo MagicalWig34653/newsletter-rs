@@ -4460,3 +4460,12 @@ on a phone.
 - **Person tile:** the link on the name covers the whole tile; the button „Bearbeiten“ is gone, a chevron shows that
   the tile opens. **Reason (Lino, 28.12.):** one way in, and it is the tile. The address on the tile can no longer be
   selected with the mouse; it can be on the person's page.
+
+## 2026-12-28 – Invite an unconfirmed address again (card FA47360C)
+
+- **Decision:** „Bestätigungs-Mail erneut senden“ is on the page of every address that waits for a confirmation, exactly
+  once: in the header, or in the „unzustellbar“ box when a mail came back. It takes the existing way of „Empfänger
+  hinzufügen“ (same right `kontakte.anlegen`, same pause, same question before the mail); MCP does it with `contact_add`.
+  **Reason:** the card; the button existed only after a returned mail, and a second way of sending would need its own limits.
+- **Decision:** Several newsletters: the mail goes to the newsletter the address waits for, also when it is confirmed
+  at another one. With two or more waiting ones the page asks which. Unsubscribed and excluded addresses get no button.
