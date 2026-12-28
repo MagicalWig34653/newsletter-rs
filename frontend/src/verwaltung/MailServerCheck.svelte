@@ -65,7 +65,10 @@
             <li class="flex min-h-7 flex-wrap items-baseline gap-x-3 border-b py-2 last:border-b-0" data-status="pending">
               <p class="m-0 text-sm font-medium">{title}</p>
               {#if i === 0}
-                <span class="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground"><LoaderCircle size={16} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />Wird geprüft …</span>
+                <span class="inline-flex min-w-0 items-baseline gap-1.5 text-[13px] text-muted-foreground">
+                  <LoaderCircle size={16} class="mt-[calc((1lh_-_16px)/2)] shrink-0 self-start animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  <span class="min-w-0 wrap-anywhere">Wird geprüft …</span>
+                </span>
               {:else}
                 <StatusLabel status="waiting" word="wartet" class="text-[13px]" />
               {/if}
