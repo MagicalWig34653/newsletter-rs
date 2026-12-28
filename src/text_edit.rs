@@ -643,6 +643,14 @@ mod tests {
     }
 
     #[test]
+    fn text_starting_with_an_umlaut_or_a_quote_is_read() {
+        assert_eq!(
+            texts("<p>Über uns</p><p>„Zitat“</p>ä"),
+            ["Über uns", "„Zitat“", "ä"]
+        );
+    }
+
+    #[test]
     fn reads_visible_texts_and_links_only() {
         assert_eq!(
             texts(MAIL),
