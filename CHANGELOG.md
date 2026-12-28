@@ -5,6 +5,14 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Eingefügte Mails sehen als Bausteine aus wie vorher
+- „In Bausteine umwandeln“ übernimmt jetzt Hintergrund, Rahmen, runde Ecken, Abstände, Schrift und Farben, Kästen,
+  Spalten und Zeitpläne. Texte und Links bleiben immer erhalten.
+- Sieht es noch nicht richtig aus, baut „Mit Claude nachbauen“ die Mail neu. Nur dann geht der Inhalt an Claude;
+  übernommen werden nur geprüfte Bausteine.
+- Neu im Baukasten: „Aussehen“ bei jedem Baustein, „Aussehen der ganzen Mail“ und der Baustein „Zeitplan“.
+- Behoben: „Text ändern“ brach ab, wenn ein Textstück mit Ü, Ä, Ö oder „ begann.
+
 ### Unbestätigte Adressen erneut einladen
 - Auf der Seite jeder Adresse, die noch nicht bestätigt ist, steht „Bestätigungs-Mail erneut senden“, auch wenn nie eine
   Mail zurückkam. Bei mehreren Newslettern geht die Mail zu dem, auf den die Adresse wartet; sind es mehrere, wird
