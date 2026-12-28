@@ -1,7 +1,7 @@
 //! Signup protection through the assistant: the same switches and numbers as the settings page.
 
 use super::{Ergebnis, Server};
-use crate::benutzer::statistics_level;
+use crate::benutzer::{StatisticsLevel, statistics_level};
 use crate::signup_guard::{Module, SaveError, Switches};
 use serde_json::{Value, json};
 
@@ -221,7 +221,18 @@ impl Server {
         Ok((summary(&v), v))
     }
 
-    pub(super) async fn signup_protection_rejections(&self, args: &Value) -> Ergebnis {
+    pub(super) async fn signup_protection_rejections(
+        &self,
+        args: &Value,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        // Websites and forms belong to the detailed statistics (card 52DE217A).
+        let level = statistics_level(&self.store, user)
+            .await
+            .map_err(|e| e.to_string())?;
+        if level == StatisticsLevel::Simple {
+            return Err(crate::signup_guard::DETAILED_ONLY.into());
+        }
         let reason = args["reason"].as_str();
         if reason.is_some_and(|r| !crate::signup_guard::is_reason(r)) {
             return Err("Diesen Grund gibt es nicht.".into());

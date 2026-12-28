@@ -585,6 +585,10 @@ pub enum Verdict {
     Unavailable,
 }
 
+/// Said to who has the simple statistics and asks where rejections happened.
+pub const DETAILED_ONLY: &str = "Für Ihren Zugang ist die einfache Statistik eingestellt. Welche Websites und Formulare \
+     es waren, sieht, wer auch die ausführliche hat.";
+
 /// One per installation, shared by the pages and MCP (it hangs on the [`Store`]).
 pub struct Module {
     /// When each public list is fetched again, in milliseconds.

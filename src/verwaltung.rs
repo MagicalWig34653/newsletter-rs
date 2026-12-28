@@ -5604,6 +5604,10 @@ async fn signup_protection_rejections(
     axum::extract::Query(q): axum::extract::Query<RejectionsQuery>,
 ) -> Response {
     let s = tor!(a, h, false, Some("einstellungen.lesen"));
+    // Websites and forms belong to the detailed statistics (card 52DE217A).
+    if s.benutzer.statistics_level == StatisticsLevel::Simple {
+        return fehler(StatusCode::FORBIDDEN, crate::signup_guard::DETAILED_ONLY);
+    }
     if !crate::signup_guard::is_reason(&q.reason) {
         return fehler(
             StatusCode::UNPROCESSABLE_ENTITY,

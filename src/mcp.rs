@@ -856,7 +856,7 @@ impl Server {
             "newsletter_settings_save" => s.newsletter_settings_save(args, user).await,
             "link_address_set" => s.link_address_set(args).await,
             "signup_protection" => s.signup_protection(user).await,
-            "signup_protection_rejections" => s.signup_protection_rejections(args).await,
+            "signup_protection_rejections" => s.signup_protection_rejections(args, user).await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
             "status_line_save" => s.status_line_save(args, user).await,
             "roles" => s.roles().await,
