@@ -319,7 +319,7 @@ fn the_space_between_cells_stays() {
 /// The space a cell keeps around a line drawn inside it stays.
 #[test]
 fn the_space_around_a_line_stays() {
-    let html = "<table width=\"600\"><tr><td><p>Oben</p></td></tr><tr><td style=\"padding:30px 0\">\
+    let html = "<table width=\"600\"><tr><td><p>Oben</p></td></tr><tr><td style=\"padding:30px 20px\">\
         <table width=\"100%\"><tr><td style=\"border-top:2px solid #000000\"></td></tr></table></td></tr>\
         <tr><td><p>Unten</p></td></tr></table>";
     let (c, _, _) = converted(html);
@@ -328,4 +328,12 @@ fn the_space_around_a_line_stays() {
     assert_eq!(blocks[2]["type"], "divider", "{json:#}");
     assert_eq!(blocks[2]["look"]["space"], 30, "{json:#}");
     assert!(blocks[1]["look"]["space"].as_u64() >= Some(30), "{json:#}");
+    let inset = blocks[2]["look"]["frames"]
+        .as_array()
+        .and_then(|f| f.last());
+    assert_eq!(
+        inset.map(|f| f["padding"].clone()),
+        Some(serde_json::json!([0, 20, 0, 20])),
+        "{json:#}"
+    );
 }
