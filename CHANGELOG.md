@@ -14,6 +14,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Die Stufe gilt in allen Newslettern, auch für den KI-Assistenten der Person.
 - Sind Anmeldungen nicht angekommen, weil sie von einer nicht erlaubten Website kamen, steht das unter „Bitte prüfen“.
 
+### Adressen: Status-Symbole nachgebessert
+- Am Handy steht das Symbol links vor der Adresse und liegt nicht mehr auf dem Text daneben. Die Symbole sind etwas
+  größer, das Wort erscheint dunkel hinterlegt.
+
 ### Personen & Rechte
 - Eine Person öffnet man jetzt mit einem Klick (oder mit der Tastatur) auf ihre Kachel; den Knopf „Bearbeiten“ gibt
   es nicht mehr.

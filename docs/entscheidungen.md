@@ -4505,3 +4505,10 @@ on a phone.
   person with "simple", on the server and over MCP. **Reason:** websites and forms are "detailed"; review 90B2AF1F.
 - **Decision:** On statistics pages below 1280 px wide the header actions stand under the description. **Reason:** with
   "Anpassen" from main they no longer fit beside heading and switch and wrapped unevenly on a tablet.
+
+## 2026-12-28 – Status symbols as in the approved draft (card 30C890BF, acceptance of f-b2a37cec)
+
+- **Decision:** 20 px symbols, the word in a dark bubble with light text, and on a phone the symbol left of the address
+  in its own column, as in the draft Lino approved without changes. **Reason:** the first build differed in these three
+  places without a decision, and on a phone the second symbol lay on the text beside it.
+- The column is as wide for two symbols as for one. The page of one address shows both symbols too.
