@@ -518,6 +518,9 @@ for (const file of readdirSync(LOOKS).filter((f) => f.endsWith('.html')).sort())
   await dialog.getByTestId('convert-summary').waitFor();
   await shot(`dialog-${name}`);
   const after = dialog.frameLocator('[data-testid="convert-after"] iframe');
+  // A picture that is still loading would move the words below it.
+  const picturesIn = (body) => body.evaluate((el) => [...el.querySelectorAll('img')].every((i) => i.complete));
+  for (let i = 0; i < 100 && !(await picturesIn(after.locator('body'))); i++) await p.waitForTimeout(100);
   const inDialog = await measure(after.locator('body > table table').first(), 'h1, h2, p');
   assert.equal(await dialog.getByTestId('convert-phone-note').count(), name === '08-klassen' ? 1 : 0, `${name}: note about rules for phones`);
   assert.ok((await dialog.getByTestId('convert-intro').boundingBox()).width <= 720, 'the introduction keeps lines short');
@@ -532,6 +535,11 @@ for (const file of readdirSync(LOOKS).filter((f) => f.endsWith('.html')).sort())
   await dialog.getByTestId('convert-take').click();
   await dialog.waitFor({ state: 'detached' });
   await canvas.getByTestId('mail-block').first().waitFor();
+  // The blocks are drawn by the server a moment later; until then the canvas shows placeholders.
+  await p.waitForFunction(() => {
+    const blocks = [...document.querySelectorAll('[data-testid="mail-block"]')];
+    return blocks.length > 0 && blocks.every((b) => b.querySelector(':scope > .contents') && [...b.querySelectorAll('img')].every((i) => i.complete));
+  });
   await p.mouse.move(0, 0);
   await shot(`editor-${name}`);
   // The editor shows the words as far apart as the mail does, with nothing added above them.
