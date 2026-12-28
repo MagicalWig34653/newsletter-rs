@@ -5,6 +5,14 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Eingefügte Mails sehen als Bausteine aus wie vorher
+- „In Bausteine umwandeln“ übernimmt jetzt Hintergrund, Rahmen, runde Ecken, Abstände, Schrift und Farben, Kästen,
+  Spalten und Zeitpläne. Texte und Links bleiben immer erhalten.
+- Sieht es noch nicht richtig aus, baut „Mit Claude nachbauen“ die Mail neu. Nur dann geht der Inhalt an Claude;
+  übernommen werden nur geprüfte Bausteine.
+- Neu im Baukasten: „Aussehen“ bei jedem Baustein, „Aussehen der ganzen Mail“ und der Baustein „Zeitplan“.
+- Behoben: „Text ändern“ brach ab, wenn ein Textstück mit Ü, Ä, Ö oder „ begann.
+
 ### Adressen: Status-Symbole nachgebessert
 - Am Handy steht das Symbol links vor der Adresse und liegt nicht mehr auf dem Text daneben. Die Symbole sind etwas
   größer, das Wort erscheint dunkel hinterlegt.
