@@ -25,6 +25,15 @@ async fn invented_signup_numbers(app: &App) {
         .await
         .unwrap();
     }
+    // Where the rejections happened (card 3D2D4F65): a website and a form, as the program stores them.
+    sqlx::query(
+        "INSERT INTO signup_guard_rejections (day, integration, hostname, form, step, reason, count) \
+         VALUES (?, 'c1-turnstile', 'fremd.example.test', '', 'check', 'bad_origin', 4)",
+    )
+    .bind(now - now % 86_400_000)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
 }
 
 /// Simple: two totals and two yes/no facts; no split by way or form, no days, no reasons, no technical words.
@@ -140,6 +149,23 @@ async fn detailed_statistics_only_for_people_with_that_level() {
     let (status, data) = app.v_get(&paula, "signup-protection").await;
     assert_eq!(status, 200, "{data}");
     assert_simple_protection(&data, None);
+    // Where it happened is detailed: the list behind "Websites ansehen" names no website or form to her.
+    let rejections = "signup-protection/rejections?reason=bad_origin";
+    let (status, answer) = app.v_get(&paula, rejections).await;
+    assert_eq!(status, 403, "{answer}");
+    assert!(
+        !answer.to_string().contains("fremd.example.test"),
+        "{answer}"
+    );
+    for args in [json!({}), json!({"reason": "bad_origin"})] {
+        let (error, text, data) = app
+            .tool(&assistant, "signup_protection_rejections", args)
+            .await;
+        assert!(error, "{text}");
+        for part in [text.as_str(), &data.to_string()] {
+            assert!(!part.contains("fremd.example.test"), "{part}");
+        }
+    }
     let (status, answer) = app.v_get(&paula, "overview").await;
     assert_eq!(status, 200, "warnings and numbers stay: {answer}");
     // The few numbers the simple overview says in sentences.
@@ -202,6 +228,15 @@ async fn detailed_statistics_only_for_people_with_that_level() {
         json!([{"reason": "bad_origin", "count": 4}, {"reason": "turnstile", "count": 3}])
     );
     assert_eq!(way("unprotected")["passed"], 2, "{data}");
+    let (status, answer) = app.v_get(&paula, rejections).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["total"], 4, "{answer}");
+    assert_eq!(answer["sites"][0]["hostname"], "fremd.example.test");
+    let (error, text, _) = app
+        .tool(&assistant, "signup_protection_rejections", json!({}))
+        .await;
+    assert!(!error, "{text}");
+    assert!(text.contains("fremd.example.test"), "{text}");
     let (status, series) = app.v_get(&paula, "overview/series").await;
     assert_eq!(status, 200, "{series}");
     assert!(series["subscribers"].is_array(), "{series}");
