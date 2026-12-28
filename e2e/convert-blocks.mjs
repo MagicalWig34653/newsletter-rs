@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { mailJa, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
+import { fromMenu, mailView, mailWidth, menuEntries, plainVersion, mailJa, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', CONVERT_IMAGES: IMAGES } =
   process.env;
@@ -96,7 +96,10 @@ await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES ('anna@example.test','subscribed','website',NOW(),UUID())`);
 
 const editor = p.getByTestId('mail-editor');
-const mode = (name) => editor.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+const mode = (name) => mailView(p, name);
+const textEditing = () => p.getByRole('region', { name: 'Text ändern' }).waitFor();
+/** The offer to make blocks of a pasted mail is one of the entries in "⋯" (card BB05585F). */
+const convert = () => fromMenu(p, 'In Bausteine umwandeln …');
 const dialog = p.getByTestId('convert-dialog');
 const saved = () => p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ }).waitFor();
 
@@ -143,10 +146,10 @@ async function readable(html) {
 await p.goto(`${BASE}/admin/drafts/new`);
 await editor.waitFor();
 await p.getByRole('textbox', { name: 'Betreff' }).fill(SUBJECT);
-await mode('HTML').click();
+await p.getByRole('button', { name: 'Fertige Mail einfügen' }).click();
 await p.locator('#mail-html').fill(PASTED);
 // Pasted HTML has no text version of its own: people write it (Mailchimp offers one to copy).
-await p.locator('#text').fill('Neuigkeiten aus der Beispielpraxis: Sprechzeiten zwischen den Jahren.');
+await (await plainVersion(p)).fill('Neuigkeiten aus der Beispielpraxis: Sprechzeiten zwischen den Jahren.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/, { timeout: 15000 }).catch(async (e) => {
   await p.screenshot({ path: `${process.env.TMPDIR ?? '/tmp'}/convert-blocks-failed.png`, fullPage: true });
@@ -154,13 +157,12 @@ await p.waitForURL(/\/admin\/drafts\/\d+$/, { timeout: 15000 }).catch(async (e) 
 });
 const id = Number(new URL(p.url()).pathname.split('/').pop());
 await saved();
-const hint = p.getByTestId('convert-hint');
+// A pasted mail opens in „Text ändern“; no second hint stands above it, the way to blocks is in "⋯".
+const hint = { waitFor: async () => { await textEditing(); assert.ok((await menuEntries(p)).includes('In Bausteine umwandeln …')); } };
 await hint.waitFor();
-// The hint sits in „Text ändern“, where pasted mails open; „HTML“ does not repeat it.
-assert.equal(await mode('Text ändern').getAttribute('aria-pressed'), 'true', 'a pasted mail opens in „Text ändern“');
-await mode('HTML').click();
-assert.equal(await hint.count(), 0, 'no second hint under „HTML“');
-await mode('Text ändern').click();
+assert.equal(await p.getByTestId('convert-hint').count(), 0, 'a hint stands above the mail');
+await mode('HTML');
+await mode('Text ändern');
 await hint.waitFor();
 await image('hinweis', { phoneToo: false });
 
@@ -171,7 +173,7 @@ await hint.waitFor();
 const textFrame = p.locator('iframe[title="Mail zum Ändern"]');
 await p.frameLocator('iframe[title="Mail zum Ändern"]').getByText('Termin online buchen').waitFor();
 await p.waitForTimeout(500);
-assert.equal(await editor.getByRole('button', { name: 'Handy' }).getAttribute('aria-pressed'), 'true', 'a phone starts at phone width');
+assert.ok((await menuEntries(p)).includes('Ansicht am Rechner'), 'a phone starts at phone width');
 const cut = await textFrame.evaluate((f) => ({
   box: f.parentElement.scrollWidth - f.parentElement.clientWidth,
   mail: f.contentDocument.documentElement.scrollWidth - f.clientWidth,
@@ -180,7 +182,7 @@ assert.ok(cut.box <= 0 && cut.mail <= 0, `the mail is cut off on the right: ${JS
 if (IMAGES) {
   for (const scheme of ['light', 'dark']) {
     await setScreenshotColorScheme(p, scheme);
-    await hint.evaluate((el) => {
+    await p.getByRole('region', { name: 'Text ändern' }).evaluate((el) => {
       el.scrollIntoView({ block: 'start' });
       let box = el.parentElement;
       while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
@@ -196,7 +198,7 @@ await p.reload();
 await hint.waitFor();
 
 // ---------------------------------------------------------------- Before and after; cancel changes nothing
-await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await convert();
 await dialog.getByTestId('convert-summary').waitFor();
 assert.equal(
   await dialog.getByTestId('convert-summary').textContent(),
@@ -257,7 +259,7 @@ await p.route(CONVERT, async (route) => {
   await held;
   await route.continue();
 });
-await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await convert();
 await dialog.getByText('Die Mail wird umgewandelt …').waitFor();
 await dialog.getByTestId('platzhalter').waitFor();
 // The placeholder stays in its place: above the buttons and inside the dialog, on a computer and on a phone.
@@ -283,7 +285,7 @@ await dialog.waitFor({ state: 'detached' });
 await p.unroute(CONVERT);
 failing = true;
 await p.route(CONVERT, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"fehler":"x"}' }));
-await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await convert();
 await dialog.getByText('Die Mail lässt sich gerade nicht umwandeln. Sie bleibt, wie sie ist.').waitFor();
 assert.equal(await dialog.getByTestId('convert-take').count(), 0, 'nothing to take after a failure');
 await image('fehler');
@@ -296,11 +298,11 @@ await dialog.waitFor({ state: 'detached' });
 assert.equal(sql(`SELECT blocks IS NULL FROM campaigns WHERE id = ${id}`), '1', 'a failure saves nothing');
 
 // ---------------------------------------------------------------- Take it: blocks in the editor, saved by the draft
-await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await convert();
 await dialog.getByTestId('convert-summary').waitFor();
 await dialog.getByTestId('convert-take').click();
 await dialog.waitFor({ state: 'detached' });
-assert.equal(await mode('Gestalten').getAttribute('aria-pressed'), 'true', 'after taking, the mail opens in „Gestalten“');
+await p.getByTestId('mail-canvas').waitFor(); // after taking, the mail opens on the canvas
 await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 6);
 await p.getByTestId('mail-canvas').getByText('Termin online buchen').first().waitFor();
 await saved();
@@ -339,8 +341,10 @@ await p.getByText('Dieser Teil stammt aus der eingefügten Mail; seine Gestaltun
 await image('html-stueck', { phoneToo: false });
 
 // ---------------------------------------------------------------- Test mail: same words and links as the pasted mail
+// An open block takes the place of the send card; "Fertig" brings it back.
+await p.getByTestId('block-panel').getByRole('button', { name: 'Fertig' }).click();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-await p.getByText(/Test-Mail an .* verschickt/).waitFor();
+await p.getByText(/Geschickt an .*\./).waitFor();
 let sent = null;
 for (let i = 0; i < 100 && !sent; i++) {
   const r = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${EDITOR}"`)}`)).json();
@@ -357,8 +361,7 @@ assert.deepEqual(got.links.slice(0, want.links.length), want.links, 'and its lin
 
 // ---------------------------------------------------------------- Both ways back show the old mail, not an empty one
 const oldMailShows = async (way, name) => {
-  await p.getByTestId('convert-hint').waitFor({ timeout: 10000 });
-  assert.equal(await mode('Text ändern').getAttribute('aria-pressed'), 'true', `${way}: the old mail opens in „Text ändern“`);
+  await p.getByRole('region', { name: 'Text ändern' }).waitFor({ timeout: 10000 }).catch(() => assert.fail(`${way}: the old mail does not open in „Text ändern“`));
   assert.equal(await p.getByTestId('mail-empty').count(), 0, `${way}: no empty canvas`);
   await p.frameLocator('iframe[title="Mail zum Ändern"]').getByText('Termin online buchen').waitFor();
   await saved();
@@ -369,19 +372,19 @@ const oldMailShows = async (way, name) => {
   );
   await image(name, { phoneToo: false, focus: editor });
   await p.setViewportSize(PHONE);
-  await editor.getByRole('button', { name: 'Handy' }).click();
+  await mailWidth(p, 'Handy');
   await p.waitForTimeout(500);
   await p.frameLocator('iframe[title="Mail zum Ändern"]').getByText('Termin online buchen').waitFor();
   await image(name, { desktopToo: false, focus: editor });
   await p.setViewportSize(DESKTOP);
-  await editor.getByRole('button', { name: 'Rechner' }).click();
+  await mailWidth(p, 'Rechner');
 };
 await editor.getByRole('button', { name: 'Rückgängig', exact: true }).click();
 await oldMailShows('undo', 'nach-rueckgaengig');
 await editor.getByRole('button', { name: 'Wiederholen', exact: true }).click();
 await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 6);
 await saved();
-await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await fromMenu(p, 'Frühere Fassungen');
 const versions = p.getByTestId('version-history');
 // The oldest version is the pasted mail.
 await versions.getByRole('button', { name: /^Fassung / }).last().click();
@@ -394,10 +397,10 @@ await oldMailShows('restored version', 'nach-wiederherstellen');
 await p.goto(`${BASE}/admin/drafts/new`);
 await editor.waitFor();
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Zwei Spalten');
-await mode('HTML').click();
+await mode('HTML');
 await p.locator('#mail-html').fill('<table><tr><td>Links: Sprechzeiten</td><td>Rechts: Anfahrt</td></tr></table>');
-await mode('Text ändern').click();
-await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await mode('Text ändern');
+await convert();
 await dialog.getByText(/keine Überschrift, kein Text, kein Bild und kein Knopf sicher zu erkennen/).waitFor();
 assert.equal(await dialog.getByTestId('convert-take').count(), 0, 'nothing to take');
 assert.equal(await dialog.getByRole('button', { name: 'Erneut versuchen' }).count(), 0, 'a second try would give the same answer');
@@ -414,10 +417,10 @@ const WITH_MEDIA = `<h1>Neues Wartezimmer</h1><p>Schauen Sie vorbei.</p><img src
 await p.goto(`${BASE}/admin/drafts/new`);
 await editor.waitFor();
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Neues Wartezimmer');
-await mode('HTML').click();
+await mode('HTML');
 await p.locator('#mail-html').fill(WITH_MEDIA);
-await mode('Text ändern').click();
-await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await mode('Text ändern');
+await convert();
 await dialog.getByTestId('convert-summary').waitFor();
 assert.equal(await dialog.getByTestId('convert-summary').textContent(), 'Erkannt: 1 Überschrift, 1 Text, 1 Bild. Nichts bleibt als HTML-Stück.');
 assert.ok((await dialog.getByTestId('convert-intro').innerText()).includes(PICTURES), 'and the sentence above agrees');
