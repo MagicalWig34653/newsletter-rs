@@ -315,3 +315,17 @@ fn the_space_between_cells_stays() {
     assert!(after.contains("padding:24px 24px 24px 24px"), "{after}");
     assert!(after.contains("padding:0px 24px 24px 24px"), "{after}");
 }
+
+/// The space a cell keeps around a line drawn inside it stays.
+#[test]
+fn the_space_around_a_line_stays() {
+    let html = "<table width=\"600\"><tr><td><p>Oben</p></td></tr><tr><td style=\"padding:30px 0\">\
+        <table width=\"100%\"><tr><td style=\"border-top:2px solid #000000\"></td></tr></table></td></tr>\
+        <tr><td><p>Unten</p></td></tr></table>";
+    let (c, _, _) = converted(html);
+    let json = serde_json::to_value(&c.blocks).unwrap();
+    let blocks = json.as_array().unwrap();
+    assert_eq!(blocks[2]["type"], "divider", "{json:#}");
+    assert_eq!(blocks[2]["look"]["space"], 30, "{json:#}");
+    assert!(blocks[1]["look"]["space"].as_u64() >= Some(30), "{json:#}");
+}
