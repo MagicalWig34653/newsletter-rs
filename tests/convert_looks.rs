@@ -201,3 +201,86 @@ fn a_box_around_columns_is_drawn_once_in_the_editor() {
         .collect();
     assert_eq!(boxes.len(), 1, "{rows:?}");
 }
+
+fn page_of(html: &str) -> serde_json::Value {
+    let (c, _, _) = converted(html);
+    let json = serde_json::to_value(&c.blocks).unwrap();
+    assert_eq!(json[0]["type"], "page", "{json:#}");
+    json[0].clone()
+}
+
+/// A mail that says nothing about font or surface looks the way a mail program shows it: serif words on white, blue
+/// links, tight lines. It does not get the usual house look.
+#[test]
+fn a_mail_without_own_font_or_surface_keeps_the_looks_of_a_browser() {
+    let mailchimp = include_str!("fixtures/mail_convert/mailchimp-practice.html");
+    let fragment = "<h1>Sommerfest</h1><p>Kommen Sie <a href=\"https://example.test/fest\">vorbei</a>.</p>";
+    for html in [mailchimp, fragment] {
+        let (_, after, _) = converted(html);
+        for part in [
+            "font-family:'Times New Roman',Times,serif",
+            "line-height:1.15",
+            "color:#0000ee",
+            "background:#ffffff",
+            "padding:8px 8px",
+        ] {
+            assert!(after.contains(part), "{part} missing\n{after}");
+        }
+        for part in ["#f4f4f5", "border-radius:8px", "Arial,Helvetica"] {
+            assert!(!after.contains(part), "{part} added\n{after}");
+        }
+    }
+}
+
+/// The space around the card is the one of the source, not always the house one.
+#[test]
+fn the_space_around_the_card_stays() {
+    let invite = "<table width=\"100%\" bgcolor=\"#eef2ff\"><tr><td align=\"center\">\
+        <table width=\"600\" bgcolor=\"#ffffff\"><tr><td style=\"padding:24px\"><h1>Tag der offenen Tür</h1>\
+        </td></tr></table></td></tr></table>";
+    let (_, after, _) = converted(invite);
+    assert!(after.contains("padding:8px 8px"), "{after}");
+    let (_, after, _) = converted(LOOKS[0].1);
+    assert!(after.contains("padding:24px 12px"), "{after}");
+}
+
+fn luminance(colour: &str) -> f64 {
+    let part = |i: usize| {
+        let v = f64::from(u8::from_str_radix(&colour[i..i + 2], 16).unwrap()) / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * part(1) + 0.7152 * part(3) + 0.0722 * part(5)
+}
+
+/// The link colour of the whole mail is what a link added later gets: never the white of a button on white.
+#[test]
+fn the_link_colour_of_the_mail_can_be_read_on_its_card() {
+    for (name, html) in LOOKS {
+        let page = page_of(html);
+        let link = page["look"]["link_color"].as_str().expect(name);
+        let paper = page["card"]["background"].as_str().unwrap_or("#ffffff");
+        let (a, b) = (luminance(link), luminance(paper));
+        let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        assert!(contrast >= 3.0, "{name}: {link} on {paper}");
+    }
+}
+
+/// What the mail says for narrow screens about the space inside a box stays.
+#[test]
+fn the_padding_for_phones_stays() {
+    let (_, after, _) = converted(LOOKS[7].1);
+    assert!(after.contains("@media (max-width:480px)"), "{after}");
+    assert!(
+        after.contains("padding:16px 16px 16px 16px!important"),
+        "{after}"
+    );
+    for (name, html) in LOOKS {
+        if name != "08-klassen" {
+            assert!(!converted(html).1.contains("@media"), "{name}");
+        }
+    }
+}

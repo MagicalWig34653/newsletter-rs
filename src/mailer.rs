@@ -644,6 +644,23 @@ mod tests {
         assert!(r.contains("Content-Type: text/plain; charset=utf-8"), "{r}");
     }
 
+    /// The footer can be read under a dark mail too: it brings its own surface and link colour.
+    #[test]
+    fn newsletter_footer_brings_its_own_surface_and_link_colour() {
+        let m = campaign_mail(
+            "Beispielpraxis",
+            None,
+            &kampagne(Some("<html><body style=\"background:#0f172a\"><p>Hallo</p></body></html>")),
+            &kontakt(),
+            "https://n.example.test",
+            &Legal::default(),
+        );
+        let html = m.html.unwrap();
+        let footer = &html[html.find("class=\"nl-footer\"").expect(&html)..];
+        assert!(footer.contains("background:#ffffff"), "{footer}");
+        assert!(html.contains(".nl-footer a{color:#1d4ed8}"), "{html}");
+    }
+
     /// Imprint and privacy policy stand in the fixed footer of the newsletter too, in text and HTML.
     #[test]
     fn newsletter_footer_names_imprint_and_privacy() {
