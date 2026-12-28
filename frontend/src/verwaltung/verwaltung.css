@@ -138,6 +138,10 @@
     .segmented > :is(button, a) {
       min-height: 40px;
     }
+    /* The switch between views of a page is a full touch target. */
+    .segmented > a {
+      min-height: 44px;
+    }
   }
   .segmented > :is([aria-pressed='true'], [aria-current='page']) {
     background: var(--marker);
