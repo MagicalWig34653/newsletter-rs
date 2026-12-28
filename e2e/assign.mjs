@@ -148,6 +148,11 @@ assert.equal(await tabs.getAttribute('data-probe'), 'same', 'the switch was buil
 assert.ok(await entry('Rollen').evaluate((a) => a === document.activeElement), 'focus left the switch');
 await entry('Personen').click();
 await under('Personen');
+// The entry that is not chosen answers to the pointer.
+const colour = () => entry('Rollen').evaluate((a) => getComputedStyle(a).color);
+const resting = await colour();
+await entry('Rollen').hover();
+assert.notEqual(await colour(), resting, 'no reaction under the pointer');
 await person('Mia Muster').waitFor();
 // A person is changed in one place only: on their page. The list has no other buttons.
 assert.deepEqual(await p.locator('main').getByRole('button', { name: /ändern|sperren|entfernen|Zurücksetzen|zurücksetzen|Einladung per|Weitergeben/ }).allTextContents(), [], 'second way to change a person');
@@ -162,6 +167,21 @@ const box = await tile.boundingBox();
 await p.mouse.click(box.x + box.width - 12, box.y + box.height - 12);
 await h1('Mia Muster');
 await p.goBack();
+// The focus ring of a tile is drawn inside the part that scrolls on a computer, which would cut it off otherwise.
+for (const name of ['Clara Chef', 'Mia Muster']) {
+  await person(name).focus();
+  await p.keyboard.press('Shift+Tab');
+  await p.keyboard.press('Tab');
+  const cut = await person(name).evaluate((a) => {
+    const tile = a.closest('li');
+    const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(tile);
+    const out = outlineStyle === 'none' ? NaN : parseFloat(outlineWidth) + parseFloat(outlineOffset);
+    const t = tile.getBoundingClientRect();
+    const c = tile.closest('.page-scroll').getBoundingClientRect();
+    return Math.max(c.top - (t.top - out), c.left - (t.left - out), t.right + out - c.right);
+  });
+  assert.ok(cut <= 0.5, `the focus ring of „${name}“ is cut off by ${cut}px`);
+}
 await person('Mia Muster').focus();
 await p.keyboard.press('Enter');
 await h1('Mia Muster');
