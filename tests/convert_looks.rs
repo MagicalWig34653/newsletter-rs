@@ -2,7 +2,9 @@
 //! their colours, fonts, boxes and columns, and no word or link is ever lost.
 
 use newsletter::html_read::{link_targets, parse, visible_words};
-use newsletter::mail_blocks::{Context, render_html, render_text, validate};
+use newsletter::mail_blocks::{
+    Context, canvas_parts, canvas_rows, render_html, render_text, validate,
+};
 use newsletter::mail_convert::{Conversion, convert};
 use std::collections::BTreeSet;
 
@@ -179,4 +181,23 @@ fn write_the_converted_mails_for_pictures() {
         let (_, after, _) = converted(html);
         std::fs::write(format!("{dir}/{name}.html"), after).unwrap();
     }
+}
+
+/// The editor draws one block at a time: a box around several columns belongs to the row, not to each block.
+#[test]
+fn a_box_around_columns_is_drawn_once_in_the_editor() {
+    let (c, _, ctx) = converted(LOOKS[8].1);
+    let parts = canvas_parts(&c.blocks, &ctx);
+    for (b, part) in c.blocks.iter().zip(&parts) {
+        if b.look().is_some_and(|l| l.column.is_some()) {
+            assert!(!part.contains("#dcfce7"), "{part}");
+        }
+    }
+    let rows = canvas_rows(&c.blocks);
+    let boxes: Vec<&String> = rows
+        .iter()
+        .flatten()
+        .filter(|css| css.contains("#dcfce7"))
+        .collect();
+    assert_eq!(boxes.len(), 1, "{rows:?}");
 }

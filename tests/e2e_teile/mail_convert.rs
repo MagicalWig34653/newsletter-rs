@@ -67,12 +67,12 @@ async fn administration_shows_before_and_after_and_saves_nothing() {
         .await;
     assert_eq!(preview["found"]["headings"], 1, "{preview}");
     assert_eq!(preview["found"]["buttons"], 1, "{preview}");
-    assert_eq!(preview["found"]["pieces"], 2, "{preview}");
+    assert_eq!(preview["found"]["pieces"], 3, "{preview}");
     assert_eq!(
         preview["summary"],
-        "Erkannt: 1 Überschrift, 1 Text, 1 Knopf, 1 Trennlinie. 2 HTML-Stücke bleiben, wie sie waren."
+        "Erkannt: 1 Überschrift, 3 Texte, 1 Knopf, 1 Trennlinie. 3 HTML-Stücke bleiben, wie sie waren."
     );
-    assert_eq!(preview["blocks"].as_array().unwrap().len(), 6);
+    assert_eq!(preview["blocks"].as_array().unwrap().len(), 9);
     let after = preview["html"].as_str().expect("html");
     assert!(after.contains(">Termin online buchen</a>"), "{after}");
     same_words_and_links(MAILCHIMP, after);
@@ -83,7 +83,7 @@ async fn administration_shows_before_and_after_and_saves_nothing() {
         .v_post(
             &w,
             "mail-blocks/convert",
-            json!({"html": "<table><tr><td>a</td><td>b</td></tr></table>"}),
+            json!({"html": "<img src=\"https://bilder.example.test/anzeige.png\" alt=\"Anzeige\">"}),
         )
         .await;
     assert_eq!(s, 422, "{v}");

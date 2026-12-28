@@ -148,15 +148,48 @@ impl Frame {
     }
 
     pub(crate) fn around(&self, inner: &str) -> String {
+        self.around_open(inner, [false; 4])
+    }
+
+    /// The CSS of the box as a piece of a longer one, without the edges (top, right, bottom, left) where a neighbour
+    /// goes on.
+    fn open_css(&self, open: [bool; 4]) -> String {
+        let mut css = self.css();
+        const SIDES: [(&str, [&str; 2]); 4] = [
+            ("top", ["top-left", "top-right"]),
+            ("right", ["top-right", "bottom-right"]),
+            ("bottom", ["bottom-right", "bottom-left"]),
+            ("left", ["top-left", "bottom-left"]),
+        ];
+        for ((side, corners), _) in SIDES.iter().zip(open).filter(|(_, open)| *open) {
+            css.push_str(&format!(";border-{side}:none;padding-{side}:0"));
+            for c in corners {
+                css.push_str(&format!(";border-{c}-radius:0"));
+            }
+        }
+        css
+    }
+
+    fn space_below(&self, open: [bool; 4]) -> u8 {
+        if open[2] { 0 } else { self.space.unwrap_or(16) }
+    }
+
+    /// The same box as CSS for an element of the editor's canvas.
+    pub(crate) fn canvas_css(&self, open: [bool; 4]) -> String {
+        let space = self.space_below(open);
+        format!("{};margin-bottom:{space}px", self.open_css(open))
+    }
+
+    pub(crate) fn around_open(&self, inner: &str, open: [bool; 4]) -> String {
+        let css = self.open_css(open);
+        let space = self.space_below(open);
         let bg = self
             .background
             .as_ref()
             .map_or_else(String::new, |b| format!(" bgcolor=\"{b}\""));
         format!(
             "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
-             style=\"margin:0 0 {}px;border-collapse:separate\"><tr><td{bg} style=\"{}\">\n{inner}</td></tr></table>\n",
-            self.space.unwrap_or(16),
-            self.css()
+             style=\"margin:0 0 {space}px;border-collapse:separate\"><tr><td{bg} style=\"{css}\">\n{inner}</td></tr></table>\n"
         )
     }
 }

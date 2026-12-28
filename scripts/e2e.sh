@@ -246,12 +246,18 @@ if [[ -n "${E2E_ONLY_PHONE_MENU:-}" ]]; then phone_menu_browser; echo "E2E (phon
 convert_blocks_browser() {
   echo "Browser E2E: pasted mail into blocks …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  # The fake Claude API, as for the AI help: the program never talks to the real one here.
+  node "$ROOT/e2e/claude-mock.mjs" "$TMP/convert-claude-port" &
+  CLAUDE_PID=$!
+  for _ in $(seq 1 100); do [[ -s "$TMP/convert-claude-port" ]] && break; sleep 0.1; done
+  CLAUDE_MOCK=http://127.0.0.1:$(cat "$TMP/convert-claude-port")
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_CONVERT:-browser_convert}"
-  app_start "$ROOT/target/debug/newsletter" "$TMP/convert.log"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/convert.log" NEWSLETTER_CLAUDE_API_URL="$CLAUDE_MOCK"
   CONVERT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
-  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$CONVERT_LINK \
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$CONVERT_LINK CLAUDE_MOCK=$CLAUDE_MOCK \
     DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_CONVERT:-browser_convert} node "$ROOT/e2e/convert-blocks.mjs" ||
-    { tail -40 "$TMP/convert.log"; exit 1; }
+    { kill "$CLAUDE_PID" 2>/dev/null || true; tail -40 "$TMP/convert.log"; exit 1; }
+  kill "$CLAUDE_PID" 2>/dev/null || true
 }
 if [[ -n "${E2E_ONLY_CONVERT:-}" ]]; then convert_blocks_browser; echo "E2E (convert blocks only) green."; exit 0; fi
 contact_delete_browser() {

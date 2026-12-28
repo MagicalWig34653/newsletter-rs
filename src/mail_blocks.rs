@@ -607,24 +607,8 @@ pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
         .filter(|b| !matches!(b, Block::Page { .. }))
         .collect();
     let body = render_group(&shown, ctx, &page, 0, false);
-    let bg = page.background.unwrap_or("#f4f4f5");
     let width = page.width.unwrap_or(600);
-    let card = &page.card;
-    let paper = card.background.as_deref().unwrap_or("#ffffff");
-    let mut edge = String::new();
-    if let Some(b) = &card.border {
-        edge.push_str(&format!(";{};border-collapse:separate", b.css()));
-    }
-    let [top, right, bottom, left] = card.padding.unwrap_or([32, 32, 16, 32]);
-    let padding = if right == left {
-        format!("{top}px {right}px {bottom}px")
-    } else {
-        format!("{top}px {right}px {bottom}px {left}px")
-    };
-    let font = page.look.font.map_or_else(|| ctx.font(), Font::stack);
-    let size = page.look.size.unwrap_or(16);
-    let line = f64::from(page.look.line_height.unwrap_or(160)) / 100.0;
-    let ink = page.look.color.as_deref().unwrap_or(INK);
+    let (bg, paper, words) = page_css(&page, ctx);
     format!(
         "<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
@@ -633,10 +617,9 @@ pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          style=\"background:{bg}\"><tr><td align=\"center\" style=\"padding:24px 12px\">\n\
          <table role=\"presentation\" width=\"{width}\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
-         style=\"width:100%;max-width:{width}px;background:{paper}{edge};border-radius:{radius}px\">\
-         <tr><td style=\"padding:{padding};font-family:{font};font-size:{size}px;line-height:{line};color:{ink}\">\n\
-         {body}</td></tr></table>\n</td></tr></table>\n</body>\n</html>\n",
-        radius = card.radius.unwrap_or(8)
+         style=\"width:100%;max-width:{width}px;{paper}\">\
+         <tr><td style=\"{words}\">\n\
+         {body}</td></tr></table>\n</td></tr></table>\n</body>\n</html>\n"
     )
 }
 
@@ -755,6 +738,133 @@ pub fn render_part(b: &Block, ctx: &Context) -> String {
         .fold(block_html(b, ctx, &Page::default()), |inner, f| {
             f.around(&inner)
         })
+}
+
+/// Whether two neighbouring blocks stand in the same box at this depth.
+fn share_box(a: &Look, b: &Look, depth: usize) -> bool {
+    let same = (0..=depth).all(|d| {
+        a.frames
+            .get(d)
+            .zip(b.frames.get(d))
+            .is_some_and(|(x, y)| x.same_as(y))
+    });
+    let around = usize::from(a.row_frames.max(b.row_frames));
+    same && !b.frames[depth].split && (depth < around || a.column == b.column)
+}
+
+/// Each block for the canvas of the editor: in its boxes, without the edges where a neighbour shares the box, so
+/// that one box looks like one box. Boxes around a row of columns are left to the row (`canvas_rows`).
+pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
+    let page = page_of(blocks);
+    let plain = Look::default();
+    blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let look = b.look().unwrap_or(&plain);
+            let prev = i.checked_sub(1).and_then(|p| blocks[p].look());
+            let next = blocks.get(i + 1).and_then(Block::look);
+            let around = look.column.map_or(0, |_| usize::from(look.row_frames));
+            let mut html = block_html(b, ctx, &page);
+            for (depth, frame) in look.frames.iter().enumerate().skip(around).rev() {
+                let open = [
+                    prev.is_some_and(|p| share_box(p, look, depth)),
+                    false,
+                    next.is_some_and(|n| share_box(look, n, depth)),
+                    false,
+                ];
+                html = frame.around_open(&html, open);
+            }
+            html
+        })
+        .collect()
+}
+
+/// For the first block of each row of columns: the CSS of the boxes around the whole row, outermost first. Empty for
+/// every other block. A row is what the canvas of the editor shows side by side.
+pub fn canvas_rows(blocks: &[Block]) -> Vec<Vec<String>> {
+    let mut rows = vec![Vec::new(); blocks.len()];
+    let column = |i: usize| blocks.get(i).and_then(Block::look).and_then(|l| l.column);
+    let mut i = 0;
+    while i < blocks.len() {
+        let Some((first, mut last_column)) = blocks[i].look().and_then(|l| Some((l, l.column?)))
+        else {
+            i += 1;
+            continue;
+        };
+        let mut j = i + 1;
+        while column(j).is_some_and(|c| c >= last_column)
+            && !blocks[j].look().is_some_and(|l| l.split)
+        {
+            last_column = column(j).unwrap_or(last_column);
+            j += 1;
+        }
+        let prev = i.checked_sub(1).and_then(|p| blocks[p].look());
+        let last = blocks[j - 1].look().unwrap_or(first);
+        let next = blocks.get(j).and_then(Block::look);
+        rows[i] = first
+            .frames
+            .iter()
+            .enumerate()
+            .take(usize::from(first.row_frames))
+            .map(|(depth, frame)| {
+                frame.canvas_css([
+                    prev.is_some_and(|p| share_box(p, first, depth)),
+                    false,
+                    next.is_some_and(|n| share_box(last, n, depth)),
+                    false,
+                ])
+            })
+            .collect();
+        i = j;
+    }
+    rows
+}
+
+/// The look of the whole mail for the canvas of the editor: the colour around the card, the style of the card and
+/// its width. `None` without a "Aussehen der Mail" block: the canvas then shows its usual white card.
+pub fn canvas_page(blocks: &[Block], ctx: &Context) -> Option<serde_json::Value> {
+    blocks
+        .iter()
+        .any(|b| matches!(b, Block::Page { .. }))
+        .then(|| {
+            let page = page_of(blocks);
+            let (background, paper, words) = page_css(&page, ctx);
+            serde_json::json!({
+                "background": format!("background:{background}"),
+                "card": format!("{paper};{words}"),
+                "width": page.width.unwrap_or(600),
+            })
+        })
+}
+
+/// The CSS of the whole mail: the colour around the card, the card, and the cell with the words.
+fn page_css(page: &Page, ctx: &Context) -> (String, String, String) {
+    let card = &page.card;
+    let paper = card.background.as_deref().unwrap_or("#ffffff");
+    let edge = card.border.as_ref().map_or_else(String::new, |b| {
+        format!(";{};border-collapse:separate", b.css())
+    });
+    let [top, right, bottom, left] = card.padding.unwrap_or([32, 32, 16, 32]);
+    let padding = if right == left {
+        format!("{top}px {right}px {bottom}px")
+    } else {
+        format!("{top}px {right}px {bottom}px {left}px")
+    };
+    let font = page.look.font.map_or_else(|| ctx.font(), Font::stack);
+    let size = page.look.size.unwrap_or(16);
+    let line = f64::from(page.look.line_height.unwrap_or(160)) / 100.0;
+    let ink = page.look.color.as_deref().unwrap_or(INK);
+    (
+        page.background.unwrap_or("#f4f4f5").to_string(),
+        format!(
+            "background:{paper}{edge};border-radius:{}px",
+            card.radius.unwrap_or(8)
+        ),
+        format!(
+            "padding:{padding};font-family:{font};font-size:{size}px;line-height:{line};color:{ink}"
+        ),
+    )
 }
 
 fn align_css(a: Align) -> &'static str {

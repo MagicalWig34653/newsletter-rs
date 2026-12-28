@@ -80,24 +80,28 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
         .iter()
         .position(|b| mail_blocks::validate(std::slice::from_ref(b), ctx).is_err());
     // The editor shows each block in the page: an embedded image loads by its link there.
-    let parts: Vec<String> = mail_blocks::linked(blocks)
-        .iter()
+    let parts: Vec<String> = mail_blocks::canvas_parts(&mail_blocks::linked(blocks), ctx)
+        .into_iter()
+        .zip(blocks)
         .map(
-            |b| match mail_blocks::validate(std::slice::from_ref(b), ctx) {
-                Ok(()) => mail_blocks::render_part(b, ctx),
+            |(part, b)| match mail_blocks::validate(std::slice::from_ref(b), ctx) {
+                Ok(()) => part,
                 Err(_) => String::new(),
             },
         )
         .collect();
+    let page = mail_blocks::canvas_page(blocks, ctx);
+    let rows = mail_blocks::canvas_rows(blocks);
     match mail_blocks::validate(blocks, ctx) {
         Ok(()) => json!({
             "html": mail_blocks::render_html(blocks, ctx),
             "text": mail_blocks::render_text(blocks),
             "parts": parts,
+            "page": page, "rows": rows,
             "error": null,
         }),
         // Nothing to send while a block is broken: no HTML that could carry its link.
-        Err(text) => json!({"html": null, "text": null, "parts": parts,
+        Err(text) => json!({"html": null, "text": null, "parts": parts, "page": page, "rows": rows,
                             "error": {"index": broken, "text": text}}),
     }
 }
