@@ -862,7 +862,7 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
 }
 // The confirmed reader gets the newsletter (Mailpit), the unsubscribed one does not.
 await mail(annaDoch, betreff);
-await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();
+await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig gesendet')).first().waitFor();
 await ohneKontaktLinks(p);
 
 // -------------------------------------------------------- Loading: placeholder shaped like the content (card 23B1B90B)

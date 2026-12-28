@@ -334,7 +334,7 @@ await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 // The state stands only once under the title (not „freigegeben, … · freigegeben …“).
 assert.doesNotMatch(await p.getByRole('heading', { level: 1 }).locator('xpath=following-sibling::p[1]').innerText(), /freigegeben.*freigegeben/);
 assert.doesNotMatch(await p.getByRole('heading', { level: 1 }).locator('xpath=following-sibling::p[1]').innerText(), /fertig.*fertig/, '„fertig“ steht doppelt unter dem Titel');
-await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();
+await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig gesendet')).first().waitFor();
 // Computer: preview beside the report.
 {
   const v = await p.getByRole('region', { name: 'Vorschau' }).boundingBox();

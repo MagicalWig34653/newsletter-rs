@@ -201,7 +201,7 @@ for (const who of ['anna', 'bert', 'clara']) {
   link(text, '/unsubscribe');
   assert.doesNotMatch(text, /eingetragen|preregistration/);
 }
-await p.getByText(/fertig verschickt/).first().waitFor({ timeout: 20000 });
+await p.getByText(/fertig gesendet/).first().waitFor({ timeout: 20000 });
 await shoot('send-done', p.getByRole('heading', { level: 1 }));
 assert.deepEqual(errors, []);
 await browser.close();

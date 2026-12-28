@@ -1111,7 +1111,7 @@ await h1(p, SUBJECT);
 await p.getByText('Empfänger: Tag „Shop-Eröffnung“').waitFor();
 const shopMail = await mail('tags-anna@example.test', SUBJECT);
 await mail('tags-ben@example.test', SUBJECT);
-await p.getByText(/fertig verschickt/).first().waitFor({ timeout: 20000 });
+await p.getByText(/fertig gesendet/).first().waitFor({ timeout: 20000 });
 await mail('tags-cem@example.test', SUBJECT); // assigned without confirmation
 assert.match(shopMail, /für „Shop-Eröffnung“ eingetragen haben/);
 await bilder(p, 'send-report');
@@ -1234,7 +1234,7 @@ async function sendToBoth(word, subject, people, phrase) {
   if (word === 'or') await bilder(p, 'send-several-release');
   await p.getByRole('button', { name: /freigeben und versenden/ }).click();
   await h1(p, subject);
-  await p.getByText(/fertig verschickt/).first().waitFor({ timeout: 20000 });
+  await p.getByText(/fertig gesendet/).first().waitFor({ timeout: 20000 });
   // Once everything is out, no notice still says the mails are being sent.
   await p.getByText('nach und nach verschickt', { exact: false }).waitFor({ state: 'detached', timeout: 5000 });
 }
