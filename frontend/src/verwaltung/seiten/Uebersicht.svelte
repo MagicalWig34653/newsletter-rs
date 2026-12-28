@@ -2,13 +2,15 @@
   import { segmented } from '../segmented';
   import { MediaQuery } from 'svelte/reactivity';
   import { Plus } from '@lucide/svelte';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Button } from '$lib/components/ui/button';
   import { Skeleton } from '$lib/components/ui/skeleton';
   import { anfrage, app, href, prozent, zahl, zeit } from '../api.svelte';
   import Envelope from '../Envelope.svelte';
   import Kopf from '../Kopf.svelte';
+  import SimpleOverview from '../SimpleOverview.svelte';
+  import { statistics } from '../statistics.svelte';
   import ConfirmDialog from '../ConfirmDialog.svelte';
   import ExtraTile from '../ExtraTile.svelte';
   import OverviewCharts from '../OverviewCharts.svelte';
@@ -33,6 +35,7 @@
     fehlgeschlagen: number;
     zustellquote: number | null;
     abmeldequote: number | null;
+    unsubscribed: number;
   };
   const setupTasks = {
     mail_server: { text: 'Richten Sie den Postausgang ein, damit der Newsletter Mails senden kann.', path: '/mail-servers', label: 'Mailserver einrichten' },
@@ -54,6 +57,7 @@
     hat_entwurf: boolean;
     drafts: { total: number; ready: number };
     heute_gesendet: number;
+    new_subscribers_30d: number;
     warnungen: Notice[];
     setup_tasks?: SetupTask[];
   };
@@ -81,6 +85,8 @@
     return res.daten;
   }
   async function loadSeries() {
+    // The course over time belongs to the detailed statistics; the server refuses it otherwise.
+    if (statistics.simple) return;
     seriesError = null;
     const wanted = range;
     try {
@@ -230,9 +236,14 @@
 
   onMount(() => {
     laden();
-    loadSeries();
     loadLayout();
   });
+  // Also on switching to "Ausführlich", when the charts have nothing yet.
+  $effect(() => {
+    if (!statistics.simple) untrack(() => void loadSeries());
+  });
+  // The simple view has no tiles to arrange; switching to it while arranging leaves the arrangement as saved.
+  const arranging = $derived(editing && !statistics.simple);
   const hasCharts = $derived(tiles.some((t) => t.id.endsWith('_chart')));
 
   // An installation nobody has named yet is called "Standard"; that is no sender.
@@ -260,11 +271,13 @@
       fehlgeschlagen: 0,
       zustellquote: 0.99,
       abmeldequote: 0.01,
+      unsubscribed: 12,
     },
     next_send: null,
     hat_entwurf: false,
     drafts: { total: 0, ready: 0 },
     heute_gesendet: 1234,
+    new_subscribers_30d: 123,
     warnungen: [],
     setup_tasks: [],
   };
@@ -272,21 +285,23 @@
 
 <svelte:window onresize={measure} />
 
-<Kopf titel="Übersicht" text={editing ? arrangeHelp : 'Wie es um den Newsletter steht.'}>
+<Kopf titel="Übersicht" text={arranging ? arrangeHelp : 'Wie es um den Newsletter steht.'} statistics>
   {#snippet aktionen()}
-    {#if editing}
+    {#if arranging}
       <Button variant="outline" class="max-lg:h-11" onclick={() => (adding = true)}><Plus aria-hidden="true" />Kachel hinzufügen</Button>
       <Button variant="outline" class="max-lg:h-11" disabled={!layout?.customized} onclick={() => (resetting = true)}>Auf Standard zurücksetzen</Button>
       <Button class="max-lg:h-11" data-testid="customize-done" onclick={() => edit(false)}>Fertig</Button>
     {:else}
-      {#if hasCharts}
+      {#if !statistics.simple && hasCharts}
         <div class="segmented" use:segmented role="group" aria-label="Zeitraum der Diagramme">
           {#each [['30d', '30 Tage'], ['12m', '12 Monate']] as [r, label] (r)}
             <button type="button" aria-pressed={range === r} data-testid="range-{r}" onclick={() => setRange(r as Range)}>{label}</button>
           {/each}
         </div>
       {/if}
-      <Button variant="outline" class="max-lg:h-11" disabled={!layout || !d} data-testid="customize" onclick={() => edit(true)}>Anpassen</Button>
+      {#if !statistics.simple}
+        <Button variant="outline" class="max-lg:h-11" disabled={!layout || !d} data-testid="customize" onclick={() => edit(true)}>Anpassen</Button>
+      {/if}
       {#if app.darf('versand.bearbeiten')}
         <!-- Without a mail server, setting one up is the main action of the page. -->
         <Button variant={d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1" href={href('/drafts/new')}>Neuer Entwurf</Button>
@@ -506,9 +521,12 @@
 {/if}
 
 {#if fehler}
-  <Ladefehler text={fehler} erneut={laden} />
-{:else if !d || (!layout && !layoutError)}
-  <div class="page-scroll">{@render noticeLine([], null)}<Laden form="kacheln">{@render inhalt(BEISPIEL, false, true)}</Laden></div>
+  <Ladefehler text={statistics.simple ? 'Die Zahlen konnten nicht geladen werden. Ihr Newsletter arbeitet weiter.' : fehler} erneut={laden} />
+{:else if !d || (!statistics.simple && !layout && !layoutError)}
+  <div class="page-scroll">
+    {@render noticeLine([], null)}
+    {#if statistics.simple}<SimpleOverview data={null} />{:else}<Laden form="kacheln">{@render inhalt(BEISPIEL, false, true)}</Laden>{/if}
+  </div>
 {:else}
   {@const pendingTasks = d.setup_tasks?.filter((task) => Object.hasOwn(setupTasks, task)) ?? []}
   {@const needsMailServer = pendingTasks.includes('mail_server')}
@@ -518,14 +536,14 @@
   {@const setupFirst = pendingTasks.length > 0 && (needsMailServer || !list.length)}
   <div class="page-scroll inhalt-ein">
     {#if list.length || !setupFirst}{@render noticeLine(list, d)}{/if}
-    {#if layoutError}
+    {#if layoutError && !statistics.simple}
       <div class="mb-3"><Meldung art="warnung">Ihre Anordnung konnte nicht geladen werden; hier steht der Standard. <button type="button" class="quiet-link" onclick={loadLayout}>Erneut versuchen</button></Meldung></div>
     {/if}
-    {#if editing && tooTall}
+    {#if arranging && tooTall}
       <p class="m-0 mb-3 text-sm text-muted-foreground" data-testid="too-tall">Passt nicht mehr ohne Scrollen auf den Bildschirm. Kleinere Kacheln helfen.</p>
     {/if}
     {#if setupFirst}{@render setupChecklist(pendingTasks, true)}{/if}
-    {@render inhalt(d, mailServerMissing)}
+    {#if statistics.simple}<SimpleOverview data={d} />{:else}{@render inhalt(d, mailServerMissing)}{/if}
     {#if !setupFirst && pendingTasks.length}{@render setupChecklist(pendingTasks, false)}{/if}
   </div>
 {/if}

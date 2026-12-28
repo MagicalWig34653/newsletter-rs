@@ -5,6 +5,15 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Statistiken „Einfach“ oder „Ausführlich“
+- Auf der Seite einer Person unter „Personen & Rechte“ wählen Sie „Einfach“ oder „Einfach und ausführlich“. Wer beim
+  Update schon da ist, sieht weiter alles; neu angelegte Personen beginnen mit „Einfach“.
+- „Einfach“ zeigt auf Übersicht, Versandbericht und „Schutz vor Bots“ wenige Zahlen in ganzen Sätzen, ohne Diagramme,
+  Adressen und Einstellungs-Reiter. Wichtige Warnungen bleiben.
+- Mit beiden Stufen wechseln Sie oben auf jeder dieser Seiten zwischen „Einfach“ und „Ausführlich“.
+- Die Stufe gilt in allen Newslettern, auch für den KI-Assistenten der Person.
+- Sind Anmeldungen nicht angekommen, weil sie von einer nicht erlaubten Website kamen, steht das unter „Bitte prüfen“.
+
 ### Eingefügte Mails sehen als Bausteine aus wie vorher
 - „In Bausteine umwandeln“ übernimmt jetzt Hintergrund, Rahmen, runde Ecken, Abstände, Schrift und Farben, Kästen,
   Spalten und Zeitpläne. Texte und Links bleiben immer erhalten.

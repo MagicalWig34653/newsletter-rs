@@ -4526,3 +4526,40 @@ columns as HTML pieces.
 
 The shared icon keeps the approved 20 px default. Compact labels elsewhere pass their size explicitly. The recipient
 detail renders both symbols if the address unsubscribed and is undeliverable.
+
+## 2026-12-24 – Statistics "simple" or "simple and detailed" per person: server and MCP (card 52DE217A)
+
+- **Decision:** The level belongs to the person (`users.statistics_level`), not to the newsletter. **Reason:** the card
+  says "per person"; two levels for one person would be hard to explain.
+- **Decision:** Whoever exists at the update has "simple and detailed". People newly added in the administration or by
+  the assistant start with "simple", people created on the command line with "simple and detailed". **Reason:** existing
+  people keep what they see; whoever sets up the installation is not cut back.
+- **Decision:** "Detailed" is courses, reasons, websites and forms: the series of the overview and, for bot protection,
+  single days, reasons and the split by way and form. "Simple" gets: whether protection runs, accepted and rejected in
+  30 days and the warnings. The settings of the page stay over MCP, they are no statistics. **Reason:** card "goal";
+  important warnings apply to both.
+- **Decision:** Whoever may change a person's name may change their level; nobody changes their own.
+
+## 2026-12-25 – Statistics levels: interface after draft B (card 52DE217A)
+
+- **Decision:** "Simple" shows "Bitte prüfen" when attempts from websites that are not allowed came in; it speaks of
+  "Anmeldeversuche". **Reason:** the guard counts a foreign website already when the challenge is fetched.
+- **Decision:** With both levels, "Websites ansehen" switches to "detailed". With "simple" only there is no button, only
+  the sentence to tell the person who looks after the forms. **Reason:** accepted draft (B6).
+- **Decision:** The send report in "simple" names no addresses and reasons, also over server and assistant. Pause,
+  resume, planning and all warnings about a send stay. **Reason:** draft B; a running send must be stoppable.
+- **Decision:** The browser remembers the chosen view; whoever has both starts with "detailed". The server enforces the
+  right itself.
+- **Decision:** On a person's page "Statistiken" is a card of its own; "Verlauf" starts below and may be scrolled.
+
+## 2026-12-28 – Statistics levels merged with main 1.1.0 (card 52DE217A)
+
+- **Decision:** The migration was `0099_statistics_level` at that time. **Reason:** main took 0094 to 0098 in the meantime.
+- **Decision:** The customisable overview tiles belong to the detailed view. "Simple" keeps its sentences and has no
+  "Anpassen"; the stored arrangement stays untouched. **Reason:** tiles are charts and figures with their own
+  arrangement, "simple" is a few numbers in whole sentences.
+- **Decision:** The list behind "Websites ansehen" (where rejections happened: website, form, step) is refused to a
+  person with "simple", on the server and over MCP. **Reason:** websites and forms are "detailed"; review 90B2AF1F.
+- **Decision:** On statistics pages below 1280 px wide the header actions stand under the description. **Reason:** with
+  "Anpassen" from main they no longer fit beside heading and switch and wrapped unevenly on a tablet.
+- **Decision:** After main took 0099 (sender DNS warnings) the statistics migration is `0100_statistics_level`.
