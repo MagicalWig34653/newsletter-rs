@@ -409,7 +409,7 @@ if (!LAYOUT_REPORT_ONLY) {
     await onScreen(p.locator('.mail-save'), `save button ${at}`);
     await onScreen(p.getByRole('button', { name: /Test-Mail an mich|Erneut senden/ }), `test mail ${at}`);
     await onScreen(p.getByLabel('Code aus der Test-Mail'), `code field ${at}`);
-    await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
+    await onScreen(p.getByRole('button', { name: /^An .* senden$/ }), `release ${at}`);
     // Who gets it is said in the column; the tags to choose from open on request, without the page scrolling.
     const send = p.getByRole('region', { name: 'Versand', exact: true });
     await onScreen(send.getByText('Alle, die den Newsletter abonniert haben.'), `audience ${at}`);
@@ -423,7 +423,7 @@ if (!LAYOUT_REPORT_ONLY) {
     await send.getByRole('button', { name: 'Fertig', exact: true }).click();
     await tag.waitFor({ state: 'hidden' });
     // Test mail, code and release stay in view with the tag choice closed again.
-    await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release after the tag choice ${at}`);
+    await onScreen(p.getByRole('button', { name: /^An .* senden$/ }), `release after the tag choice ${at}`);
   }
   // A long list scrolls in its own area: the last row is reachable and the page stays where it is.
   await p.setViewportSize(SIZES[1]);
@@ -483,7 +483,7 @@ if (!LAYOUT_REPORT_ONLY) {
       assert.equal(await widthOf(p.locator('main')), size.width - sidebarWidth - 12, `draft does not use the whole width ${at}`);
       assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth), `page scrolls ${at}`);
       await onScreen(p.locator('.mail-save'), `save button ${at}`);
-      await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
+      await onScreen(p.getByRole('button', { name: /^An .* senden$/ }), `release ${at}`);
       await p.keyboard.press('ControlOrMeta+b');
     }
   }
@@ -683,7 +683,7 @@ if (!LAYOUT_REPORT_ONLY) {
   // current area, most important figure. Every other icon and entry is grey.
   const accent = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--akzent').trim());
   assert.ok(accent, 'the accent colour of the settings is still delivered');
-  assert.equal(await colour(p.locator('main').getByRole('link', { name: 'Neuer Entwurf' }), 'backgroundColor'), 'rgb(207, 68, 0)', 'main button');
+  assert.equal(await colour(p.locator('main').getByRole('link', { name: 'Neuen Newsletter schreiben' }), 'backgroundColor'), 'rgb(207, 68, 0)', 'main button');
   assert.equal(await colour(side.locator('[aria-current="page"] svg'), 'color'), 'rgb(160, 63, 0)', 'icon of the current area');
   assert.equal(await colour(side.getByRole('link', { name: 'Tags' }).locator('svg'), 'color'), 'rgb(86, 100, 104)', 'other icons');
   // Phone: only „Menü“, nothing with the areas; tablet: the four main areas in the top bar (card 6623D0B7).

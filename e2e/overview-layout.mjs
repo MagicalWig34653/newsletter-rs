@@ -256,7 +256,7 @@ await button('Fertig').click();
 await open();
 await p.getByTestId('overview-empty').waitFor();
 assert.notEqual(await p.getByTestId('overview-empty').getByRole('button', { name: 'Kachel hinzufügen' }).evaluate((el) => getComputedStyle(el).backgroundColor),
-  await p.getByRole('link', { name: 'Neuer Entwurf' }).or(button('Neuer Entwurf')).evaluate((el) => getComputedStyle(el).backgroundColor), 'one main action only');
+  await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).or(button('Neuer Entwurf')).evaluate((el) => getComputedStyle(el).backgroundColor), 'one main action only');
 await images('empty', {
   desktop: 'Hier prüfen: Alle Kacheln entfernt. Zwei Wege zurück, Hinweise stehen weiter oben.',
   phone: 'Hier prüfen: Alle Kacheln entfernt (Handy).',

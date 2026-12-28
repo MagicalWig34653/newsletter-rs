@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
-import { mailJa, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
+import { plainVersion, mailJa, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', MAIL_EDITOR_IMAGES: IMAGES } =
   process.env;
@@ -102,7 +102,7 @@ const kind = (label) => palette.getByRole('button', { name: new RegExp(`^${label
 const mode = (name) => editor.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
 const settings = p.getByTestId('block-settings');
 const state = p.getByTestId('save-state');
-const saved = () => state.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
 const block = (n) => blocks.nth(n);
 /** Waits until the mail in the editor shows `text` (it is rebuilt by the program after a short pause). */
 const shows = (text) => canvas.getByText(text).first().waitFor();
@@ -546,7 +546,7 @@ await versions.waitFor({ state: 'detached' });
 await blocks.nth(3).click();
 const embed = imageSettings.getByLabel('In die Mail einbetten');
 await embed.click();
-await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await saveState.filter({ hasText: /^Gespeichert/ }).waitFor();
 await savedButton.click();
 await keptButton.waitFor();
 await history();
@@ -562,7 +562,7 @@ await versions.waitFor({ state: 'detached' });
 // Version history: preview of an older version, comparison with what is there now, restore.
 await blocks.first().click();
 await p.getByLabel('Überschrift', { exact: true }).fill('Neue Sprechzeiten');
-await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await saveState.filter({ hasText: /^Gespeichert/ }).waitFor();
 await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
 await versions.getByRole('button', { name: /^Fassung / }).last().click();
 await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
@@ -635,7 +635,7 @@ assert.equal(await editor.getByRole('button', { name: 'Vollbild beenden' }).coun
 await p.getByText('Bitte einen Text eingeben.').first().waitFor();
 assert.equal(await p.locator('[inert] #betreff, [inert] #leiste, #leiste[inert]').count(), 0, 'nothing stays locked behind the editor');
 await image('vollbild-anlegen-fehler', null);
-await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Erster Wortlaut');
+await (await plainVersion(p)).fill('Erster Wortlaut');
 await editor.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const htmlId = p.url().match(/drafts\/(\d+)$/)[1];
@@ -674,7 +674,7 @@ await p.keyboard.press('Escape');
 await versions.waitFor({ state: 'detached' });
 // The draft saved itself, a few seconds pass, then „Speichern“: this state is in the history all the same.
 await p.locator('#mail-html').fill('<p>Vierter Wortlaut</p>');
-await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await saveState.filter({ hasText: /^Gespeichert/ }).waitFor();
 await p.waitForTimeout(3000);
 await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${htmlId}`), { timeout: 3000 }), savedButton.click()]);
 for (let i = 0; i < 100 && versionCount() < 4; i++) await new Promise((d) => setTimeout(d, 100));

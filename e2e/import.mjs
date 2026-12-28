@@ -168,7 +168,7 @@ assert.equal(await importedMails(), mailsBefore, 'the import sends no mail');
 // The tag is a recipient filter: all three imported subscribers carry „Kurse“ and get the mail.
 const SUBJECT = 'Neue Kurse im Januar';
 await p.goto(`${BASE}/admin/drafts`);
-await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
 await p.getByLabel('Betreff').fill(SUBJECT);
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nim Januar beginnen die neuen Kurse.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });

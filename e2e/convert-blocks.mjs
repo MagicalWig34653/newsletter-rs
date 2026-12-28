@@ -98,7 +98,7 @@ sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALU
 const editor = p.getByTestId('mail-editor');
 const mode = (name) => editor.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
 const dialog = p.getByTestId('convert-dialog');
-const saved = () => p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+const saved = () => p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ }).waitFor();
 
 async function image(name, { phoneToo = true, desktopToo = true, focus = null } = {}) {
   if (!IMAGES) return;

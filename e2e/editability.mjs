@@ -5,7 +5,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, useWideFont, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { plainVersion, foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, useWideFont, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, ADMIN_LINK, MEMBER_LINK, EDIT_IMAGES: IMAGES } = process.env;
 const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
@@ -192,7 +192,7 @@ await images('edit-paused');
 const section = p.getByRole('region', { name: 'Test und Fortsetzen' });
 // The text version moves into this column from 1280 px on and is built anew there. The pictures above just came back
 // from the phone width: typing before the move would go into the field that is about to disappear.
-await p.getByRole('region', { name: 'Versand', exact: true }).getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Ab Montag ist geöffnet.');
+await (await plainVersion(p)).fill('Ab Montag ist geöffnet.');
 await button('Speichern').click();
 await message('Gespeichert. Vor dem Fortsetzen bitte eine neue Test-Mail schicken.');
 // Nothing of the column hides behind the code field and button that stay at its bottom edge (1280x800).
@@ -268,7 +268,7 @@ assert.match(new URL(p.url()).pathname, /\/drafts\/\d+$/);
 assert.equal(await p.getByLabel('Betreff').inputValue(), 'Sommerpause');
 // The copy is a draft like any other: it saves by itself.
 await p.getByLabel('Betreff').fill('Winterpause');
-await p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ }).waitFor();
 await images('copied-draft');
 assert.equal((await get(`campaigns/${sent}`)).versand.betreff, 'Sommerpause');
 

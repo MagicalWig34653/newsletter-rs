@@ -5,7 +5,7 @@ import { setStatus } from './contact-filters.mjs';
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { plainVersion, foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, MEMBER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, VERWALTER_LINK, DB_CONTAINER oder DB_NAME fehlt');
@@ -78,7 +78,7 @@ await h1(p, 'Übersicht');
 // ---------------------------------------------------------------- Start page without recipients and without a draft
 await p.getByText('Noch kein Newsletter gesendet.', { exact: true }).waitFor();
 await p.getByText('Vor dem Versand kommt eine Test-Mail an Sie.', { exact: true }).waitFor();
-assert.equal(await p.locator('main').getByRole('link', { name: 'Neuer Entwurf' }).getAttribute('href'), '/admin/drafts/new');
+assert.equal(await p.locator('main').getByRole('link', { name: 'Neuen Newsletter schreiben' }).getAttribute('href'), '/admin/drafts/new');
 const kachelZahl = p.getByTestId('zahl-angemeldet');
 const kachelName = p.getByRole('link', { name: /^Angemeldet/ }).getByText('Angemeldet', { exact: true });
 assert.equal(await stil(kachelZahl, 'color'), await stil(kachelName, 'color'), 'Null ohne Empfänger ist nicht grau');
@@ -139,18 +139,18 @@ assert.match(new URL(p.url()).pathname, /^\/admin\/drafts$/);
 await p.getByText('Noch keine Entwürfe.').waitFor();
 // Sentences with a space between them (no „Entwürfe.Mit“).
 assert.match(await p.getByText('Noch keine Entwürfe.').innerText(), /Entwürfe\. Mit „Neuer Entwurf“ beginnt der nächste Newsletter\. Schon/);
-await p.getByRole('link', { name: 'Neuer Entwurf' }).first().waitFor();
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).first().waitFor();
 
 await nav(p, 'Versände');
 await h1(p, 'Versände');
 assert.match(new URL(p.url()).pathname, /^\/admin\/campaigns$/);
-await p.getByText('Noch nichts verschickt.').waitFor();
-assert.equal(await p.getByRole('link', { name: 'Neuer Entwurf' }).count(), 0, 'Knopf „Neuer Entwurf“ steht auch unter Versände');
+await p.getByText('Noch kein Newsletter gesendet.').waitFor();
+assert.equal(await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).count(), 0, 'Knopf „Neuer Entwurf“ steht auch unter Versände');
 
 // ---------------------------------------------------------------- New draft: computer 1280×800
 await nav(p, 'Entwürfe');
-await p.getByRole('link', { name: 'Neuer Entwurf' }).first().click();
-await h1(p, 'Neuer Entwurf');
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).first().click();
+await h1(p, 'Neuer Newsletter');
 const vorschau = p.getByRole('region', { name: 'Vorschau' });
 // The mail is edited on the canvas; without blocks the text is written in „Textfassung“ (card 7B5355B7).
 const textfeld = p.getByRole('textbox', { name: 'Textfassung', exact: true });
@@ -206,7 +206,7 @@ await p.getByRole('link', { name: 'Alle Entwürfe' }).waitFor();
   assert.ok(hoehe <= RECHNER.height, `draft page needs scrolling (${hoehe})`);
   const l = await leinwand.boundingBox();
   assert.ok(l.y >= 60 && l.y < RECHNER.height - 200, `mail not on screen (y=${l.y})`);
-  const release = await p.getByRole('region', { name: 'Test und Freigabe' }).boundingBox();
+  const release = await p.getByRole('region', { name: 'Test und Senden' }).boundingBox();
   assert.ok(release.x >= l.x + l.width, 'test and release is not right of the mail');
   await p.getByRole('button', { name: 'Test-Mail an mich' }).waitFor();
 }
@@ -238,8 +238,8 @@ await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
 // Drafts are letters that have not been posted yet: envelopes with an empty window for the stamp.
 await p.locator('main li.list-row').first().getByTestId('envelope').waitFor();
-await p.getByRole('link', { name: 'Neuer Entwurf' }).first().click();
-await h1(p, 'Neuer Entwurf');
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).first().click();
+await h1(p, 'Neuer Newsletter');
 await art('Vorschau').click();
 await vorschau.waitFor();
 await vorschau.scrollIntoViewIfNeeded();
@@ -261,7 +261,7 @@ await h1(p, 'Entwürfe');
 await p.getByRole('link', { name: betreff }).waitFor();
 await nav(p, 'Versände');
 await h1(p, 'Versände');
-await p.getByText('Noch nichts verschickt.').waitFor();
+await p.getByText('Noch kein Newsletter gesendet.').waitFor();
 assert.equal(await p.getByText(betreff).count(), 0, 'Entwurf steht unter Versände');
 
 // An old link to a draft leads to the drafts.
@@ -283,7 +283,7 @@ await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: new RegExp(betreff) }).first().click();
 await p.waitForURL(new RegExp(`/admin/drafts/${entwurfNr}$`));
 await h1(p, betreff);
-const freigabe = p.getByRole('region', { name: 'Test und Freigabe' });
+const freigabe = p.getByRole('region', { name: 'Test und Senden' });
 const schritt = (n) => freigabe.getByRole('listitem').nth(n - 1);
 const aktuell = async (n) => {
   await freigabe.locator(`li[aria-current="step"]:nth-child(${n})`).waitFor();
@@ -308,7 +308,7 @@ await aktuell(1);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).waitFor();
 assert.equal(await erneut.count(), 0);
 // Saved by itself; back to the tested text the test mail counts again, also after a reload.
-const gespeichert = p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ });
+const gespeichert = p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ });
 await gespeichert.waitFor();
 await p.getByLabel('Betreff').fill(betreff);
 await gespeichert.waitFor();
@@ -318,12 +318,12 @@ await aktuell(2);
 const code = (await mail(REDAKTION, betreff)).match(/\b(\d{6})\b/)?.[1];
 assert.ok(code, 'kein Code in der Test-Mail');
 await p.getByLabel('Code aus der Test-Mail').fill(code);
-await p.getByRole('button', { name: /Freigeben und versenden|freigeben und versenden/ }).click();
+await p.getByRole('button', { name: /^An .* senden$/ }).click();
 // The person lands on the sends and sees the progress.
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
-await p.getByText(/Freigegeben\. 1 Mail wird nach und nach verschickt\./).waitFor();
-await p.getByRole('link', { name: 'Alle Versände' }).waitFor();
+await p.getByText(/Gestartet\. 1 Mail wird nach und nach gesendet\./).waitFor();
+await p.getByRole('link', { name: 'Versände' }).waitFor();
 // One step back leads to the list, not to the draft, which would forward to the send again at once.
 await p.goBack();
 await p.waitForURL(/\/admin\/drafts$/);
@@ -365,7 +365,7 @@ assert.equal((await zeile.getByTestId('envelope').getByText(betreff, { exact: tr
 assert.match(zeilenText, /zugestellt/, zeilenText);
 assert.doesNotMatch(zeilenText, /gescheitert|offen/, zeilenText);
 assert.equal(await p.getByRole('link', { name: `Zweiter Entwurf ${tag}` }).count(), 0, 'Entwurf steht unter Versände');
-assert.equal(await p.getByRole('link', { name: 'Neuer Entwurf' }).count(), 0, 'Knopf „Neuer Entwurf“ steht unter Versände');
+assert.equal(await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).count(), 0, 'Knopf „Neuer Entwurf“ steht unter Versände');
 // On the phone the state stands under the envelope, inside the same card.
 await p.setViewportSize(HANDY);
 {
@@ -415,7 +415,7 @@ await p.goto(`${BASE}/admin/drafts/${zweiterNr}`);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 const code2 = (await mail(REDAKTION, `Zweiter Entwurf ${tag}`)).match(/\b(\d{6})\b/)?.[1];
 await p.getByLabel('Code aus der Test-Mail').fill(code2);
-await p.getByRole('button', { name: /freigeben und versenden/i }).click();
+await p.getByRole('button', { name: /^An .* senden$/ }).click();
 await p.waitForURL(new RegExp(`/admin/campaigns/${zweiterNr}$`));
 await p.getByRole('button', { name: 'Anhalten' }).click();
 // If this ever times out, say what the page, the send and the database look like.
@@ -466,7 +466,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   }));
   await p.goto(`${BASE}/admin/drafts/new`);
   await p.getByLabel('Betreff').fill('JETZT TERMINE SICHERN!!!');
-  await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Die neuen Termine sind da.');
+  await (await plainVersion(p)).fill('Die neuen Termine sind da.');
   await art('HTML').click();
   const html = '<p><a href="https://shop.example.test/termine">www.example.test</a></p><img src="https://bilder.example.test/termine.svg" alt="Termine 2027" width="600" style="max-width:100%;height:auto">';
   await p.getByLabel('HTML der Mail', { exact: true }).fill(html);
@@ -488,7 +488,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   assert.equal(await box.getByText('Bitte ansehen').count(), 0);
   await shot('2-nicht-gespeichert');
 
-  await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\ndie neuen Termine stehen auf https://www.example.test/termine.');
+  await (await plainVersion(p)).fill('Guten Tag,\n\ndie neuen Termine stehen auf https://www.example.test/termine.');
   // After the reload of the saved draft the editor shows the mail again, not its HTML.
   if (!(await p.getByLabel('HTML der Mail', { exact: true }).isVisible())) await art('HTML').click();
   await p.getByLabel('HTML der Mail', { exact: true }).fill('');
@@ -537,7 +537,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   const subject = 'Frühling in der Beispielpraxis';
   await p.goto(`${BASE}/admin/drafts/new`);
   await p.getByLabel('Betreff').fill(subject);
-  await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nunser Kräutergarten ist eröffnet. Schauen Sie beim nächsten Besuch gern vorbei.');
+  await (await plainVersion(p)).fill('Guten Tag,\n\nunser Kräutergarten ist eröffnet. Schauen Sie beim nächsten Besuch gern vorbei.');
   await art('HTML').click();
   await p.getByLabel('HTML der Mail', { exact: true }).fill(
     `<h2>Unser Kräutergarten ist eröffnet</h2><img alt="Drei Töpfe mit Kräutern" srcset="${source} 2x" src="${source}" width="600" style="max-width:100%;height:auto"><p>Seit dieser Woche wachsen hinter der Praxis Salbei, Minze und Thymian. In der Sprechstunde zeigen wir Ihnen gern, wofür sich die Kräuter in der Küche eignen.</p><p>Schauen Sie beim nächsten Besuch gern vorbei. Wir freuen uns auf Sie.</p>`,

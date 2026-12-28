@@ -156,12 +156,12 @@ async function walkThrough(engine, browser, device, viewport) {
     for (const colorScheme of ['light', 'dark']) {
       await p.emulateMedia({ colorScheme });
       await settle(p);
-      const look = await p.getByRole('link', { name: 'Neuer Entwurf' }).evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, ink: getComputedStyle(el).color }));
+      const look = await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, ink: getComputedStyle(el).color }));
       assert.deepEqual((await rgb(p, look.ink)).slice(0, 3), [255, 255, 255], `white label (${colorScheme})`);
       const [r, g, b] = await rgb(p, look.bg);
       assert.ok(Math.abs(r - 207) <= 14 && Math.abs(g - 68) <= 14 && b <= 20, `orange #cf4400 (${colorScheme}), is ${look.bg}`);
       if (colorScheme === 'dark') await shot('orange-button-dark');
-      const button = p.getByRole('link', { name: 'Neuer Entwurf' });
+      const button = p.getByRole('link', { name: 'Neuen Newsletter schreiben' });
       await button.hover();
       await settle(p);
       const hover = await rgb(p, await button.evaluate((el) => getComputedStyle(el).backgroundColor));

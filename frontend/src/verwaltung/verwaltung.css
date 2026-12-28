@@ -561,8 +561,9 @@
     align-self: start;
     max-height: 100%;
   }
+  /* The settings give way first, so the next step and its button stay in view (card BB05585F). */
   .page-columns .draft-send-settings {
-    flex: 0 1 auto;
+    flex: 0 100 auto;
     min-height: 5rem;
     overflow: auto;
     gap: 0.5rem;

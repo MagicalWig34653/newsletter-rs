@@ -425,7 +425,7 @@ await picker.getByRole('button', { name: /flyer-sommerfest\.pdf/ }).click();
 assert.equal(await field.inputValue(), `Alle Infos stehen [im Flyer](${pdfAddress}).`);
 await shoot('pdf-text-block', { target: blockSettings });
 // The image block offers no PDF.
-await p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ }).waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(/Test-Mail an .* verschickt/).waitFor();
 const mail = await (async () => {

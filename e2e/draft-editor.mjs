@@ -60,15 +60,15 @@ const body = p.getByRole('textbox', { name: 'Textfassung', exact: true });
 const preview = p.getByRole('region', { name: 'Vorschau' });
 const canvas = p.getByTestId('mail-canvas');
 const send = p.getByRole('region', { name: 'Versand', exact: true });
-const release = p.getByRole('region', { name: 'Test und Freigabe' });
+const release = p.getByRole('region', { name: 'Test und Senden' });
 const state = p.getByTestId('save-state');
 const testButton = p.getByRole('button', { name: 'Test-Mail an mich' });
 const codeField = p.getByLabel('Code aus der Test-Mail');
-const releaseButton = release.getByRole('button', { name: /freigeben und versenden/i });
+const releaseButton = release.getByRole('button', { name: /^An .* senden$/ });
 const fullscreen = p.getByRole('button', { name: 'Vollbild', exact: true });
 const leaveFullscreen = p.getByRole('button', { name: 'Vollbild beenden' });
 const tab = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
-const saved = () => state.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
 const currentStep = async (n) => {
   await release.locator(`li[aria-current="step"]:nth-child(${n})`).waitFor();
   assert.equal(await release.locator('li[aria-current="step"]').count(), 1);
@@ -191,7 +191,7 @@ assert.equal(await closingAsks(), false, 'closing an emptied new draft asks');
 // The other ways out: the browser's back button, signing out, the newsletter switcher.
 const openNewDraft = async () => {
   await p.getByRole('link', { name: 'Entwürfe', exact: true }).first().click();
-  await p.getByRole('link', { name: 'Neuer Entwurf', exact: true }).click();
+  await p.getByRole('link', { name: 'Neuen Newsletter schreiben', exact: true }).click();
   await subject.waitFor();
 };
 // One way out: it has to ask once. The question blocks the page, so what follows it has run once the page answers.
@@ -243,7 +243,7 @@ const go = async (d) => {
 };
 p.on('dialog', go);
 await p.goBack();
-await p.getByRole('link', { name: 'Neuer Entwurf', exact: true }).waitFor();
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben', exact: true }).waitFor();
 assert.equal(accepted, 1, 'leaving with the back button does not ask exactly once');
 p.off('dialog', go);
 await openNewDraft();
@@ -446,10 +446,10 @@ const q = await newPage();
 await q.goto(`${BASE}/admin/drafts/${id}`);
 const otherBody = q.getByRole('textbox', { name: 'Textfassung', exact: true });
 const otherState = q.getByTestId('save-state');
-await otherState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await otherState.filter({ hasText: /^Gespeichert/ }).waitFor();
 const changedElsewhere = async (text) => {
   await q.reload();
-  await otherState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+  await otherState.filter({ hasText: /^Gespeichert/ }).waitFor();
   const answered = q.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/campaigns/${id}`));
   await otherBody.fill(text);
   assert.equal((await answered).status(), 200);
