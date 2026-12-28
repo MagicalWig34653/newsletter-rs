@@ -13,6 +13,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Neu im Baukasten: „Aussehen“ bei jedem Baustein, „Aussehen der ganzen Mail“ und der Baustein „Zeitplan“.
 - Behoben: „Text ändern“ brach ab, wenn ein Textstück mit Ü, Ä, Ö oder „ begann.
 
+### Adressen: Status-Symbole nachgebessert
+- Am Handy steht das Symbol links vor der Adresse und liegt nicht mehr auf dem Text daneben. Die Symbole sind etwas
+  größer, das Wort erscheint dunkel hinterlegt.
+
 ### Personen & Rechte
 - Eine Person öffnet man jetzt mit einem Klick (oder mit der Tastatur) auf ihre Kachel; den Knopf „Bearbeiten“ gibt
   es nicht mehr.

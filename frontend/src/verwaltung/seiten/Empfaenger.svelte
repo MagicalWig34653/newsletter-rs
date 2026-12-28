@@ -435,17 +435,20 @@
     <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
       {#each d.empfaenger as e (e.id)}
         <SelectableCard column={mayAssign} checked={everyHit || selected.includes(e.id)} label={`${e.email} auswählen`} onchange={(on) => toggle(e.id, on)}>
-          <!-- The link covers the whole card; the status symbol lies above it, so a tap shows its word. -->
-          <div class="min-w-0 flex-1 p-3" class:pl-0={mayAssign}>
-            <a class="block font-semibold [overflow-wrap:anywhere] after:absolute after:inset-y-0 after:right-0 after:rounded-r-xl {mayAssign ? 'after:left-11' : 'after:left-0 after:rounded-l-xl'}" href={href(`/recipients/${e.id}`)}>{e.email}</a>
-            <span class="mt-1 flex items-center gap-2">
-              <Status status={e.status} unzustellbar={e.unzustellbar} unsubscribed={e.status === 'unsubscribed'} />
-              <!-- Two tight lines are as tall as the symbol: a wrap does not make the card taller. -->
-              <span class="-ml-[13px] min-w-0 text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
+          <!-- The link covers the whole card; the status symbol left of the address lies above it, so a tap shows its
+               word. Its place is as wide for two symbols as for one. -->
+          <div class="flex min-w-0 flex-1 items-start gap-2 p-3" class:pl-0={mayAssign}>
+            <span class="flex h-6 w-11 shrink-0 items-center {mayAssign ? '-ml-2' : '-ml-3'}">
+              <Status status={e.status} unzustellbar={e.unzustellbar} unsubscribed={e.status === 'unsubscribed'} offset="" />
             </span>
-            {#if e.tags?.length}
-              <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
-            {/if}
+            <div class="min-w-0 flex-1">
+              <a class="block font-semibold leading-6 [overflow-wrap:anywhere] after:absolute after:inset-y-0 after:right-0 after:rounded-r-xl {mayAssign ? 'after:left-11' : 'after:left-0 after:rounded-l-xl'}" href={href(`/recipients/${e.id}`)}>{e.email}</a>
+              <!-- Room for two tight lines: a wrap does not make the card taller. -->
+              <span class="mt-1 flex min-h-6 items-center text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
+              {#if e.tags?.length}
+                <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
+              {/if}
+            </div>
           </div>
         </SelectableCard>
       {/each}
