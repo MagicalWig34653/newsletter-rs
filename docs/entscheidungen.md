@@ -4458,3 +4458,10 @@ on a phone.
   **Reason:** the card; the button existed only after a returned mail, and a second way of sending would need its own limits.
 - **Decision:** Several newsletters: the mail goes to the newsletter the address waits for, also when it is confirmed
   at another one. With two or more waiting ones the page asks which. Unsubscribed and excluded addresses get no button.
+
+## 2026-12-28 – Status symbols as in the approved draft (card 30C890BF, acceptance of f-b2a37cec)
+
+- **Decision:** 20 px symbols, the word in a dark bubble with light text, and on a phone the symbol left of the address
+  in its own column, as in the draft Lino approved without changes. **Reason:** the first build differed in these three
+  places without a decision, and on a phone the second symbol lay on the text beside it.
+- The column is as wide for two symbols as for one. The page of one address shows both symbols too.

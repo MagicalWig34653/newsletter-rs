@@ -287,7 +287,7 @@
     <div class="min-w-0">
       <!-- A long address breaks before the @, not in the middle of the domain. -->
       <h1 class="wrap-anywhere">{k.email.slice(0, k.email.lastIndexOf('@'))}<wbr />{k.email.slice(k.email.lastIndexOf('@'))}</h1>
-      <div class="flex items-center gap-2" data-testid="status-head"><Status status={k.status} unzustellbar={k.unzustellbar} withWord /></div>
+      <div class="flex items-center gap-2" data-testid="status-head"><Status status={k.status} unzustellbar={k.unzustellbar} unsubscribed={k.status === 'unsubscribed'} withWord /></div>
     </div>
     <div class="flex flex-wrap gap-2">
       <!-- With a returned mail the button sits next to the reason below. -->
