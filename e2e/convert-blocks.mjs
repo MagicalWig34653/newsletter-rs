@@ -524,6 +524,10 @@ for (const file of readdirSync(LOOKS).filter((f) => f.endsWith('.html')).sort())
   if (name === '06-dunkel') {
     const footer = await after.locator('.nl-footer a').first().evaluate((a) => [getComputedStyle(a).color, getComputedStyle(a.parentElement).backgroundColor]);
     assert.deepEqual(footer, ['rgb(29, 78, 216)', 'rgb(255, 255, 255)'], 'the unsubscribe link can be read under a dark mail');
+    // Both sides scrolled to the footer, for the picture.
+    for (const side of ['before', 'after'])
+      await dialog.frameLocator(`[data-testid="convert-${side}"] iframe`).locator('.nl-footer').scrollIntoViewIfNeeded();
+    await shot('fusszeile-06-dunkel');
   }
   await dialog.getByTestId('convert-take').click();
   await dialog.waitFor({ state: 'detached' });

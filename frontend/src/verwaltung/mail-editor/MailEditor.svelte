@@ -599,7 +599,7 @@
               {/if}
             </div>
           {/if}
-          <p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>
+          <p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>
         </div>
       </div>
     </div>
