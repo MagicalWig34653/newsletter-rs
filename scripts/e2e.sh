@@ -373,7 +373,12 @@ status_icons_browser() {
     ('ben@example.test','pending','website',NOW(),UUID()),('anna@example.test','subscribed','website',NOW(),UUID());
     INSERT INTO campaigns (subject, body_text) VALUES ('Beispiel', 'Beispieltext');
     INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at)
-      SELECT LAST_INSERT_ID(), id, 'failed', NOW() FROM contacts WHERE email = 'clara@example.test'"
+      SELECT LAST_INSERT_ID(), id, 'failed', NOW() FROM contacts WHERE email = 'clara@example.test';
+    INSERT INTO contacts (email,status,source,signup_at,unsubscribed_at,unsubscribe_token)
+      VALUES ('gina@example.test','unsubscribed','website',NOW(),NOW(),UUID());
+    INSERT INTO confirmation_mails (mark,contact_id,mail_server_id,email_norm,sent_at,failed_at,failure_detail)
+      SELECT REPEAT('a',32), id, 1, email_norm, NOW(3), NOW(3), 'permanent error (550): 5.1.1 User unknown'
+      FROM contacts WHERE email = 'gina@example.test'"
   STATUS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email admin@example.test --name Anne)
   BASE=$BASE VERWALTER_LINK=$STATUS_ADMIN node "$ROOT/e2e/status-icons.mjs" || { tail -40 "$TMP/status.log"; exit 1; }
 }

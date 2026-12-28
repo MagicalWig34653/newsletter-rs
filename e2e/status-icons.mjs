@@ -20,6 +20,9 @@ const CASES = [
   ['frieda@example.test', 'kein Newsletter', 'Kein Newsletter', 'tag', '--status-inactive'],
 ];
 
+// Undeliverable and unsubscribed: both symbols, one word.
+const BOTH = ['gina@example.test', 'unzustellbar · abgemeldet'];
+
 const browser = await chromium.launch();
 const errors = [];
 const page = await browser.newPage({ locale: 'de-DE', viewport: DESKTOP, acceptDownloads: true });
@@ -50,10 +53,47 @@ if (IMAGES) {
 }
 release();
 const rows = page.locator('main tbody tr');
+async function themedShot(target, name) {
+  if (!IMAGES) return;
+  for (const theme of ['light', 'dark']) {
+    await target.emulateMedia({ colorScheme: theme });
+    await target.waitForFunction((dark) => document.documentElement.classList.contains('dark') === dark, theme === 'dark');
+    await target.screenshot({ path: `${IMAGES}/${name}-${theme}.png`, animations: 'disabled' });
+  }
+  await target.emulateMedia({ colorScheme: 'light' });
+}
 await rows.first().waitFor();
 await page.unroute('**/admin/api/recipients?*');
 const rowHeights = await rows.evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height));
 for (const height of rowHeights) assert.ok(Math.abs(height - placeholderRow) <= 1, `row ${height} px, placeholder ${placeholderRow} px`);
+/** Loading and loaded at another width; on a phone the cards are as high as their placeholders. */
+async function loading(name, size) {
+  let free;
+  const held = new Promise((resolve) => (free = resolve));
+  await page.setViewportSize(size);
+  await page.route('**/admin/api/recipients?*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.reload();
+  const bars = page.locator('[data-testid="platzhalter"][data-form="tabelle"]');
+  await bars.waitFor();
+  const phone = size.width < 768;
+  const expected = phone ? await bars.locator('div.rounded-xl.p-3').first().evaluate((e) => e.getBoundingClientRect().height) : null;
+  await themedShot(page, name);
+  free();
+  const loaded = page.locator(phone ? 'main ul li' : 'main tbody tr').filter({ hasText: 'emil@example.test' }); // no tags, like the placeholder
+  await loaded.waitFor();
+  await page.unroute('**/admin/api/recipients?*');
+  if (phone) {
+    const height = await loaded.evaluate((e) => e.getBoundingClientRect().height);
+    assert.ok(Math.abs(height - expected) <= 1, `card ${height} px, placeholder ${expected} px`);
+  }
+}
+await loading('loading-phone', PHONE);
+await loading('loading-tablet', { width: 820, height: 1180 });
+await page.setViewportSize(DESKTOP);
+await rows.first().waitFor();
 const column = await page.getByRole('columnheader', { name: 'Status', exact: true }).evaluate((e) => e.getBoundingClientRect().width);
 assert.ok(column <= 90, `status column is ${column} px wide`);
 
@@ -88,7 +128,41 @@ async function onlySymbol(scope, [email, word, , symbol]) {
   assert.ok(!place.includes(word), `${word}: still written in the list`);
   const box = await button.boundingBox();
   assert.deepEqual([Math.round(box.width), Math.round(box.height)], [44, 44], `${word}: target`);
-  await button.locator(`svg.lucide-${symbol}`).waitFor();
+  const icon = await button.locator(`svg.lucide-${symbol}`).boundingBox();
+  assert.equal(Math.round(icon.width), 20, `${word}: symbol size`);
+}
+
+/** Both symbols, inside their own space: nothing lies on the text beside them. */
+async function twoSymbols(scope) {
+  const [email, word] = BOTH;
+  const button = mark(scope(email), word);
+  await button.locator('svg.lucide-mail-x').waitFor();
+  await button.locator('svg.lucide-circle-minus').waitFor();
+}
+
+/** No status symbol of a phone card lies on text; it stands left of the address. */
+async function clearOfText(scope) {
+  for (const [email, word] of [...CASES, BOTH]) {
+    const card = scope(email);
+    const problems = await card.evaluate((li) => {
+      const icons = [...li.querySelectorAll('button[aria-label^="Status:"] svg')].map((svg) => svg.getBoundingClientRect());
+      const walker = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
+      const texts = [];
+      while (walker.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(walker.currentNode);
+        if (walker.currentNode.textContent.trim()) texts.push(...range.getClientRects());
+      }
+      const found = [];
+      for (const i of icons)
+        for (const t of texts)
+          if (i.left < t.right && t.left < i.right && i.top < t.bottom && t.top < i.bottom) found.push(`symbol on text at ${Math.round(t.left)}`);
+      const address = li.querySelector('a').getBoundingClientRect();
+      if (Math.max(...icons.map((i) => i.right)) + 4 > address.left) found.push('symbol not left of the address');
+      return found;
+    });
+    assert.deepEqual(problems, [], word);
+  }
 }
 
 /** The colour comes from the token and reaches 3:1 against what lies behind, also on a highlighted row. */
@@ -127,6 +201,18 @@ async function colours(scope, theme) {
 
 // ---------------------------------------------------------------- Computer: symbol, word on hover, click, keyboard
 for (const c of CASES) await onlySymbol(row, c);
+await twoSymbols(row);
+// The word is a dark bubble with light text, as in the approved draft.
+await mark(row('anna@example.test'), 'angemeldet').hover();
+const bubble = await tip(row('anna@example.test')).locator('span').evaluate((e) => {
+  const probe = document.body.appendChild(document.createElement('span'));
+  const resolved = (value) => ((probe.style.color = value), getComputedStyle(probe).color);
+  const result = [[getComputedStyle(e).backgroundColor, resolved('var(--ink)')], [getComputedStyle(e).color, resolved('var(--paper)')]];
+  probe.remove();
+  return result;
+});
+for (const [actual, expected] of bubble) assert.equal(actual, expected, 'bubble colour');
+await page.mouse.move(0, 0);
 await colours(row, 'light');
 await colours(row, 'dark');
 await page.emulateMedia({ colorScheme: 'light' });
@@ -190,6 +276,9 @@ for (const [, , label, symbol] of CASES) {
   await dialog.getByLabel(label, { exact: true }).waitFor();
 }
 await dialog.getByRole('button', { name: /Treffer anzeigen$/ }).waitFor();
+// Images only of the finished dialog: counted and nothing loading.
+await dialog.locator('button:enabled').filter({ hasText: /Treffer anzeigen$/ }).waitFor();
+await dialog.locator('[data-testid="platzhalter"], [data-slot="skeleton"]').first().waitFor({ state: 'detached' });
 await themes('filter-desktop');
 await page.setViewportSize(PHONE);
 await themes('filter-phone');
@@ -201,7 +290,7 @@ await dialog.waitFor({ state: 'hidden' });
 const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Als Tabelle herunterladen' }).click()]);
 const csv = Buffer.concat(await (await download.createReadStream()).toArray()).toString('utf8');
 const csvStatus = Object.fromEntries(csv.trim().split('\n').slice(1).map((line) => line.split(';').slice(0, 3)).map(([email, status, gone]) => [email, [status, gone]]));
-assert.equal(Object.keys(csvStatus).length, CASES.length);
+assert.equal(Object.keys(csvStatus).length, CASES.length + 1);
 for (const [email, [status, gone]] of Object.entries(csvStatus)) assert.match(`${status};${gone}`, /^[a-z]+;[a-z]+$/, `${email}: no words in the download`);
 
 // ---------------------------------------------------------------- Page of one address: symbol and word
@@ -215,6 +304,17 @@ for (const [email, word, , symbol] of CASES) {
   await rows.first().waitFor();
 }
 
+await row(BOTH[0]).getByRole('link').click();
+await page.getByTestId('status-head').getByText(BOTH[1], { exact: true }).waitFor();
+await page.getByTestId('status-head').locator('svg.lucide-circle-minus').waitFor();
+for (const [name, size] of [['detail-phone', PHONE], ['detail-tablet', { width: 820, height: 1180 }]]) {
+  await page.setViewportSize(size);
+  await themedShot(page, name);
+}
+await page.setViewportSize(DESKTOP);
+await page.getByRole('link', { name: 'Alle Empfänger' }).click();
+await rows.first().waitFor();
+
 // ---------------------------------------------------------------- Phone: tap shows the word, the card still opens
 const phone = await browser.newContext({ locale: 'de-DE', viewport: PHONE, hasTouch: true, isMobile: true, storageState: await page.context().storageState() });
 const small = await phone.newPage();
@@ -224,6 +324,8 @@ await small.goto(BASE + '/admin/recipients');
 const phoneCard = (email) => small.locator('main ul li').filter({ hasText: email });
 await phoneCard(anna).waitFor();
 for (const c of CASES) await onlySymbol(phoneCard, c);
+await twoSymbols(phoneCard);
+await clearOfText(phoneCard);
 for (const theme of ['light', 'dark']) {
   await small.emulateMedia({ colorScheme: theme });
   await small.waitForFunction((dark) => document.documentElement.classList.contains('dark') === dark, theme === 'dark');

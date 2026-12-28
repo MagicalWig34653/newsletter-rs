@@ -1,7 +1,7 @@
 <script lang="ts">
   import { statusColors, statusIcons } from './status-marks';
 
-  let { status, size = 18, class: className = '' }: { status: string; size?: number; class?: string } = $props();
+  let { status, size = 20, class: className = '' }: { status: string; size?: number; class?: string } = $props();
   const mark = $derived(Object.hasOwn(statusIcons, status) ? statusIcons[status] : undefined);
 </script>
 

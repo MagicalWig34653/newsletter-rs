@@ -4485,3 +4485,13 @@ on a phone.
 - Sender DNS warnings now use migration 0099. Saved views already use 0098 on main.
 - A missing optional MX record is grey. The row still explains that replies cannot be received and shows the entry to add.
 - On the person page the status by the name carries the colour. The explanation and the effect on roles use ordinary text.
+
+## 2026-12-28 – Status symbols as in the approved draft (card 30C890BF, acceptance of f-b2a37cec)
+
+- **Decision:** 20 px symbols, the word in a dark bubble with light text, and on a phone the symbol left of the address
+  in its own column, as in the draft Lino approved without changes. **Reason:** the first build differed in these three
+  places without a decision, and on a phone the second symbol lay on the text beside it.
+- The column is as wide for two symbols as for one. The page of one address shows both symbols too.
+
+The shared icon keeps the approved 20 px default. Compact labels elsewhere pass their size explicitly. The recipient
+detail renders both symbols if the address unsubscribed and is undeliverable.
