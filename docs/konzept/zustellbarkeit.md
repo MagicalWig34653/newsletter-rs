@@ -1,249 +1,249 @@
-# Zustellbarkeit prüfen: je Mailserver und vor dem Versand
+# Checking deliverability: per mail server and before sending
 
-Stand 19.12.2026, Karte B4361309. Angenommen; gebaut ist Paket B (Spam-Einschätzung), A und C stehen aus. Seit 20.12.
-prüft „Verbindung testen“ auf „Mailserver“ die Einträge SPF, DKIM, DMARC und MX (Karte 535C313E, `verbindungstest.md`);
-aus Paket A bleiben die tägliche Prüfung und der Verweis in „Noch offen“. Gemeinsame Seite „Zustellung“ mit der
-Zustell-Analyse (Karte FBE7AD78, `zustellung.md`). Beispielwerte unter `example.test`; die Bilder sind Entwürfe.
+As of 19.12.2026, card B4361309. Accepted; package B (spam assessment) is built, A and C are outstanding. Since 20.12.
+“Verbindung testen” on “Mailserver” checks the SPF, DKIM, DMARC and MX records (card 535C313E, `verbindungstest.md`);
+from package A the daily check and the reference in “Noch offen” remain. Shared page “Zustellung” with the
+delivery analysis (card FBE7AD78, `zustellung.md`). Example values under `example.test`; the pictures are drafts.
 
-## 1. Worum es geht
+## 1. What it is about
 
-Zwei Fragen, vor dem Versand beantwortet:
+Two questions, answered before sending:
 
-1. **Darf man unserer Absender-Adresse trauen?** Je Mailserver: Ist die Domain so eingerichtet, dass große
-   Postfach-Anbieter die Mail annehmen? Seit 2024 verlangen Google und Yahoo bei großen Mengen SPF, DKIM, DMARC und
-   Abmelden mit einem Klick. Das Abmelden mit einem Klick schickt das Programm schon mit.
-2. **Sieht dieser Newsletter nach Werbemüll aus?** Je Entwurf: eine Spam-Einschätzung vor der Freigabe.
+1. **Can our sender address be trusted?** Per mail server: is the domain set up so that large
+   mailbox providers accept the mail? Since 2024 Google and Yahoo require SPF, DKIM, DMARC and
+   one-click unsubscribe for large volumes. The program already sends one-click unsubscribe along.
+2. **Does this newsletter look like junk mail?** Per draft: a spam assessment before approval.
 
-Heute erklärt die Seite „Mailserver“ nur, was SPF, DKIM und DMARC sind, und bittet, in den Kopfzeilen einer
-Test-Mail selbst nachzusehen.
+Today the page “Mailserver” only explains what SPF, DKIM and DMARC are, and asks you to check for yourself in the headers of a
+test mail.
 
-## 2. Empfehlung in Kürze
+## 2. Recommendation in brief
 
-- Prüfung auf der Seite **„Zustellung“**, eine Karte je Mailserver: SPF, DKIM, DMARC, Rückwärtsauflösung,
-  Sperrlisten und Antwort-Adresse, in Alltagssprache mit „Was tun?“.
-- Spam-Einschätzung **am Entwurf** im Kasten „Test und Freigabe“, aus **eigenen Regeln im Programm**: Ampel und
-  konkrete Hinweise, keine Punktzahl. Sie warnt nur und sperrt nichts.
-- **Kein fremder Prüfdienst.** Kein Inhalt verlässt den Server, ausgenommen die Mails, die ohnehin an den
-  Postausgang gehen.
+- Check on the page **“Zustellung”**, one card per mail server: SPF, DKIM, DMARC, reverse resolution,
+  block lists and reply address, in everyday language with “Was tun?”.
+- Spam assessment **at the draft** in the box “Test und Freigabe”, from **own rules in the program**: traffic light and
+  concrete notes, no score. It only warns and blocks nothing.
+- **No external checking service.** No content leaves the server, except for the mails that go to the
+  outgoing mail server anyway.
 
-## 3. Prüfung je Mailserver
+## 3. Check per mail server
 
-| Prüfung (so steht es da) | Technisch | Allein aus der Domain | Mit Prüf-Mail |
+| Check (as it is shown) | Technically | From the domain alone | With check mail |
 |---|---|---|---|
-| Der Postausgang darf für die Domain senden | SPF | Eintrag da, genau einer, gültig | bestätigt, wenn das Postfach beim Empfang geprüft hat |
-| Die Mails sind unterschrieben | DKIM | nicht prüfbar (der Name des Schlüssels steht nur in der Mail) | Unterschrift selbst nachgerechnet, passt sie zum Absender |
-| Regel gegen gefälschte Absender | DMARC | Eintrag da, Stärke der Regel | zusätzlich: passen SPF oder DKIM zum Absender |
-| Der Postausgang weist sich richtig aus | Rückwärtsauflösung (PTR) | nicht prüfbar (die Versand-Adresse steht nur in der Mail) | Zur Adresse gehört ein Name, und der Name führt zur selben Adresse zurück |
-| Steht auf keiner Sperrliste | DNS-Sperrlisten (Abschnitt 3a) | nicht prüfbar (ebenso) | Versand-Adresse bei jeder eingeschalteten Liste nachgefragt |
-| Antworten an die Domain kommen an | MX | Eintrag da | – |
+| The outgoing server may send for the domain | SPF | record present, exactly one, valid | confirmed, if the mailbox checked it on receipt |
+| The mails are signed | DKIM | not checkable (the name of the key is only in the mail) | signature recalculated ourselves, does it match the sender |
+| Rule against forged senders | DMARC | record present, strength of the rule | additionally: do SPF or DKIM match the sender |
+| The outgoing server identifies itself correctly | reverse resolution (PTR) | not checkable (the sending address is only in the mail) | a name belongs to the address, and the name leads back to the same address |
+| Is on no block list | DNS block lists (section 3a) | not checkable (likewise) | sending address queried at every enabled list |
+| Replies to the domain arrive | MX | record present | – |
 
-Zustände je Zeile: in Ordnung, Hinweis, fehlt, nicht prüfbar. Nie „alles in Ordnung“, solange ein Punkt nicht
-prüfbar ist; dann steht „Teilweise geprüft“. „Alles in Ordnung“ gibt es also erst, wenn alle sechs Zeilen geprüft und
-in Ordnung sind (Sperrlisten: jede eingeschaltete Liste hat geantwortet). Darunter steht, was geprüft wurde und
-welche Listen gefragt wurden.
+States per row: in order, note, missing, not checkable. Never “alles in Ordnung” as long as one point is not
+checkable; then it says “Teilweise geprüft”. So “Alles in Ordnung” only appears when all six rows are checked and
+in order (block lists: every enabled list has answered). Below it says what was checked and
+which lists were asked.
 
-**Versand-Adresse.** Rückwärtsauflösung und Sperrlisten brauchen die öffentliche IP-Adresse, von der der
-Postausgang wirklich zustellt. Das ist oft nicht die Adresse, an die das Programm die Mail übergibt. Sie wird darum
-nicht geraten, sondern aus den Kopfzeilen der Prüf-Mail gelesen (Empfangsvermerk des eigenen Postfachs). Steht dort
-keine öffentliche Adresse (Zustellung innerhalb desselben Anbieters), heißen beide Zeilen „nicht geprüft“. Gehört die
-Adresse dem Mail-Anbieter, lautet das „Was tun?“: beim Anbieter melden; die „Anleitung kopieren“ nennt dann die
-Adresse und den Befund.
+**Sending address.** Reverse resolution and block lists need the public IP address from which the
+outgoing server actually delivers. That is often not the address the program hands the mail to. It is therefore
+not guessed but read from the headers of the check mail (receipt note of our own mailbox). If there is no
+public address there (delivery within the same provider), both rows say “nicht geprüft”. If the
+address belongs to the mail provider, the “Was tun?” reads: report it to the provider; the “Anleitung kopieren” then names the
+address and the finding.
 
-**Prüf-Mail.** „Jetzt prüfen“ fragt wie vor jeder Mail aus der Verwaltung zurück, fragt dann die Einträge der Domain ab und schickt eine kurze Mail an die **eigene Absenderadresse**.
-Abgeholt wird sie aus dem Postfach, das beim Abruf eingetragen ist. Ist das ein anderes (Alias, eigenes
-Rückläufer-Postfach) und kommt die Mail dort binnen 10 Minuten nicht an, steht „Prüf-Mail nicht im abgerufenen
-Postfach angekommen“ mit dem Verweis zum Mailserver; alle Zeilen, die die Mail brauchen, bleiben „nicht geprüft“. Bis Paket C gebaut ist, prüft der Knopf ohne Rückfrage nur die Einträge. Das Programm holt sie über den Abruf
-aus der Zustell-Analyse (IMAP, als Rückfall POP3) wieder ab und liest Unterschrift und Prüfvermerk. Es lädt nur diese eine Mail,
-erkannt an ihrer Kennung. Grenze: Stellt ein Anbieter Post an sich selbst ohne Prüfung zu, fehlt der Vermerk zu
-SPF. Dann steht dort, dass der Eintrag da ist, aber nicht am Empfang bestätigt wurde.
+**Check mail.** “Jetzt prüfen” asks for confirmation as before every mail from the administration, then queries the domain's records and sends a short mail to **our own sender address**.
+It is fetched from the mailbox entered for retrieval. If that is a different one (alias, own
+bounce mailbox) and the mail does not arrive there within 10 minutes, it says “Prüf-Mail nicht im abgerufenen
+Postfach angekommen” with the reference to the mail server; all rows that need the mail stay “nicht geprüft”. Until package C is built, the button only checks the records, without a confirmation prompt. The program fetches it again via the retrieval
+from the delivery analysis (IMAP, with POP3 as fallback) and reads the signature and the check note. It loads only this one mail,
+recognised by its identifier. Limit: if a provider delivers mail to itself without checking, the note on
+SPF is missing. Then it says that the record is there but was not confirmed on receipt.
 
-**Wann.** Von Hand über „Jetzt prüfen“; einmal täglich die Einträge sowie, mit der zuletzt gelesenen Versand-Adresse,
-Rückwärtsauflösung und Sperrlisten (keine Mail). Wird der Mailserver
-geändert, gilt das Ergebnis als „noch nicht geprüft“. Ein offener Punkt erscheint auch in der Übersicht unter
-„Noch offen“, als Verweis auf diese Seite.
+**When.** By hand via “Jetzt prüfen”; once a day the records and, with the last read sending address,
+reverse resolution and block lists (no mail). If the mail server is
+changed, the result counts as “noch nicht geprüft”. An open point also appears in the overview under
+“Noch offen”, as a reference to this page.
 
-**Anleitung.** „Anleitung kopieren“ liefert einen kurzen Text für die Person, die die Domain verwaltet: welcher
-Eintrag, unter welchem Namen. Einen fertigen Wert schlägt das Programm nur für DMARC vor (Einstiegsregel
-`p=none`); den SPF- und DKIM-Wert kennt nur der Mail-Anbieter.
+**Instructions.** “Anleitung kopieren” delivers a short text for the person who manages the domain: which
+record, under which name. The program only proposes a finished value for DMARC (entry rule
+`p=none`); only the mail provider knows the SPF and DKIM value.
 
-*Hier prüfen:* Versteht man ohne Erklärung, was offen ist und wer etwas tun muss?
+*Check here:* Is it understandable without explanation what is open and who has to do something?
 
-![Seite „Zustellung“ mit einem offenen Punkt, Rechner](../bilder/zustellbarkeit-konzept/01-zustellung-offen-rechner.png)
+![Page “Zustellung” with an open point, desktop](../bilder/zustellbarkeit-konzept/01-zustellung-offen-rechner.png)
 
-![Seite „Zustellung“ mit einem offenen Punkt, Handy](../bilder/zustellbarkeit-konzept/01-zustellung-offen-handy.png)
+![Page “Zustellung” with an open point, phone](../bilder/zustellbarkeit-konzept/01-zustellung-offen-handy.png)
 
-*Hier prüfen:* Die Rückfrage vor der Prüf-Mail (Frage 3).
+*Check here:* The confirmation prompt before the check mail (question 3).
 
-![Rückfrage vor der Prüf-Mail, Rechner](../bilder/zustellbarkeit-konzept/02-pruef-mail-rueckfrage-rechner.png)
+![Confirmation prompt before the check mail, desktop](../bilder/zustellbarkeit-konzept/02-pruef-mail-rueckfrage-rechner.png)
 
-![Rückfrage vor der Prüf-Mail, Handy](../bilder/zustellbarkeit-konzept/02-pruef-mail-rueckfrage-handy.png)
+![Confirmation prompt before the check mail, phone](../bilder/zustellbarkeit-konzept/02-pruef-mail-rueckfrage-handy.png)
 
-*Hier prüfen:* So sieht es nach der Prüfung aus, wenn alles stimmt.
+*Check here:* This is what it looks like after the check when everything is right.
 
-![Alles in Ordnung, Rechner](../bilder/zustellbarkeit-konzept/03-zustellung-ok-rechner.png)
+![Everything in order, desktop](../bilder/zustellbarkeit-konzept/03-zustellung-ok-rechner.png)
 
-![Alles in Ordnung, Handy](../bilder/zustellbarkeit-konzept/03-zustellung-ok-handy.png)
+![Everything in order, phone](../bilder/zustellbarkeit-konzept/03-zustellung-ok-handy.png)
 
-*Hier prüfen:* Noch nie geprüft, läuft, teilweise, Fehler, ohne Recht, kein Mailserver.
+*Check here:* Never checked, running, partial, error, without right, no mail server.
 
-![Weitere Zustände, Rechner](../bilder/zustellbarkeit-konzept/04-zustellung-zustaende-rechner.png)
+![Further states, desktop](../bilder/zustellbarkeit-konzept/04-zustellung-zustaende-rechner.png)
 
-![Weitere Zustände, Handy](../bilder/zustellbarkeit-konzept/04-zustellung-zustaende-handy.png)
+![Further states, phone](../bilder/zustellbarkeit-konzept/04-zustellung-zustaende-handy.png)
 
-### 3a. Sperrlisten
+### 3a. Block lists
 
-Eine DNS-Sperrliste wird gefragt, indem die umgedrehte Versand-Adresse als Name unter der Liste nachgeschlagen wird.
-An den Betreiber geht damit nur die öffentliche Adresse des Postausgangs, **kein Inhalt und keine Empfänger**.
+A DNS block list is queried by looking up the reversed sending address as a name under the list.
+This way only the public address of the outgoing server goes to the operator, **no content and no recipients**.
 
-**Drei Regeln, damit „sauber“ nie falsch dasteht:**
+**Three rules so that “clean” is never shown wrongly:**
 
-1. **Gegenprobe vor jeder Abfrage:** Der Testeintrag `127.0.0.2` muss als gelistet zurückkommen und `127.0.0.1`
-   nicht (RFC 5782). Sonst ist die Liste „nicht geprüft“.
-2. **Fehler-Antworten sind kein Ergebnis:** Spamhaus antwortet mit `127.255.255.254` bei Anfragen über öffentliche
-   Namensdienste (z. B. 8.8.8.8), mit `.252` bei falschem Listennamen und mit `.255` bei zu vielen Anfragen. Alle
-   drei heißen „nicht geprüft“, nie „gelistet“ und nie „sauber“.
-3. **Zeitüberschreitung oder Ausfall** heißt ebenso „nicht geprüft“.
+1. **Counter-check before every query:** the test entry `127.0.0.2` must come back as listed and `127.0.0.1`
+   not (RFC 5782). Otherwise the list is “nicht geprüft”.
+2. **Error answers are not a result:** Spamhaus answers with `127.255.255.254` to requests via public
+   name servers (e.g. 8.8.8.8), with `.252` for a wrong list name and with `.255` for too many requests. All
+   three mean “nicht geprüft”, never “listed” and never “clean”.
+3. **Timeout or outage** likewise means “nicht geprüft”.
 
-**Nutzungsbedingungen** (gelesen am 19.12.2026):
+**Terms of use** (read on 19.12.2026):
 
-| Liste | Bedingungen | Folge |
+| List | Terms | Consequence |
 |---|---|---|
-| SpamCop (`bl.spamcop.net`) | Kostenlos nutzbar, Spende erbeten; „ohne Gewähr“. Zur gewerblichen Nutzung steht dort nichts. Der Betreiber nennt die Liste selbst streng. | Ein Treffer ist ein Hinweis, kein „Fehlt“. |
-| Spamhaus (`zen.spamhaus.org`) | Freier Zugang nur für **nicht-gewerbliche** Nutzung kleiner und mittlerer Organisationen, nicht über öffentliche Namensdienste. Sonst Datendienst mit Abo oder Zugangsschlüssel; ob ein kostenloser Schlüssel gewerblich genutzt werden darf, steht auf den gelesenen Seiten nicht. | Für den Newsletter eines Betriebs nicht ohne Klärung einschalten. |
+| SpamCop (`bl.spamcop.net`) | Free to use, donation requested; “without warranty”. It says nothing about commercial use. The operator itself calls the list aggressive. | A hit is a note, not a “Fehlt”. |
+| Spamhaus (`zen.spamhaus.org`) | Free access only for **non-commercial** use by small and medium organisations, not via public name servers. Otherwise a data service with subscription or access key; whether a free key may be used commercially is not stated on the pages read. | Do not enable for a business's newsletter without clarification. |
 
-Quellen: <https://www.spamhaus.org/blocklists/dnsbl-fair-use-policy/>, <https://www.spamhaus.org/faqs/dnsbl-usage/>,
+Sources: <https://www.spamhaus.org/blocklists/dnsbl-fair-use-policy/>, <https://www.spamhaus.org/faqs/dnsbl-usage/>,
 <https://www.spamcop.net/bl.shtml>, <https://www.spamcop.net/fom-serve/cache/299.html>.
 
-**Namensdienst:** Gefragt wird der Namensdienst des Servers. Ist das ein öffentlicher, zeigt die Gegenprobe das, und
-die Zeile sagt: „Spamhaus nicht geprüft: Der Namensdienst des Servers wird nicht angenommen. Bitte die technische
-Betreuung informieren.“ Ein eigener Namensdienst nur dafür ist nicht Teil.
+**Name server:** the server's name server is asked. If it is a public one, the counter-check shows that, and
+the row says: “Spamhaus nicht geprüft: Der Namensdienst des Servers wird nicht angenommen. Bitte die technische
+Betreuung informieren.” An own name server just for this is not included.
 
-## 4. Spam-Einschätzung vor dem Versand
+## 4. Spam assessment before sending
 
-Ergebnis: **Unauffällig**, **n Hinweise** oder **Bitte ansehen**. Jeder Hinweis nennt die Stelle und was daran
-stört. Sie wird beim Speichern neu berechnet und gilt für den gespeicherten Stand.
+Result: **Unauffällig**, **n Hinweise** or **Bitte ansehen**. Every note names the place and what is wrong with
+it. It is recalculated on saving and applies to the saved state.
 
-| Regel | Stufe |
+| Rule | Level |
 |---|---|
-| Linktext nennt eine andere Adresse als das Linkziel | ansehen |
-| Link über Kurz-Link-Dienst oder auf eine nackte IP-Adresse | ansehen |
-| Absender-Adresse bei einem Gratis-Anbieter (z. B. gmail.com, gmx.de) | ansehen |
-| Domain-Prüfung des gewählten Mailservers hat offene Punkte (Verweis, keine zweite Prüfung) | Hinweis |
-| Betreff in Großbuchstaben, mehrere „!“ oder „?“, sehr lang | Hinweis |
-| Typische Werbewörter im Betreff (kurze deutsche Liste) | Hinweis |
-| Fast nur Bilder, Bilder ohne Beschreibung | Hinweis |
-| Links ohne Verschlüsselung (`http://`) | Hinweis |
-| HTML über 102 KB (Gmail schneidet ab, der Abmeldelink kann verschwinden) | Hinweis |
+| Link text names a different address than the link target | look at it |
+| Link via a short-link service or to a bare IP address | look at it |
+| Sender address at a free provider (e.g. gmail.com, gmx.de) | look at it |
+| Domain check of the chosen mail server has open points (reference, no second check) | note |
+| Subject in capitals, several “!” or “?”, very long | note |
+| Typical advertising words in the subject (short German list) | note |
+| Almost only images, images without description | note |
+| Links without encryption (`http://`) | note |
+| HTML over 102 KB (Gmail clips it, the unsubscribe link can disappear) | note |
 
-Links werden nur gelesen, **nie aufgerufen oder nachgeschlagen**.
+Links are only read, **never opened or looked up**.
 
-**Ehrliche Grenze:** Ob eine Mail im Spam-Ordner landet, entscheidet jeder Anbieter selbst, vor allem nach dem Ruf
-der Absender-Adresse. Diese Regeln finden grobe Fehler, keine Zustellung wird damit zugesagt. So steht es auch im
-Kasten.
+**Honest limit:** whether a mail lands in the spam folder is decided by each provider itself, mainly based on the reputation
+of the sender address. These rules find gross mistakes; no delivery is promised by them. The box says so
+too.
 
-### Warum kein fertiger Spamfilter (Variante zu Frage 1)
+### Why no ready-made spam filter (variant for question 1)
 
-Ein eigener `rspamd`-Container könnte zusätzlich eine Punktzahl liefern. Dagegen spricht:
+An own `rspamd` container could additionally deliver a score. Against it:
 
-- In der Grundeinstellung fragt er fremde Dienste ab: Vergleichslisten von rspamd.com („fuzzy“, dabei gehen
-  Prüfsummen von Inhalten hinaus) und Sperrlisten für Links per DNS. Beides müsste abgeschaltet und bei jedem
-  Update kontrolliert werden.
-- Ohne diese Listen und ohne Training sagt die Punktzahl wenig; viele Regeln bewerten den Weg der Mail, den es vor
-  dem Versand noch nicht gibt (z. B. fehlt die Unterschrift noch).
-- Die Erklärungen sind englisch und technisch; für die Oberfläche müssten sie übersetzt werden.
-- Ein weiterer Dienst im Betrieb (Compose und Swarm).
+- In the default setting it queries external services: comparison lists of rspamd.com (“fuzzy”, which sends
+  checksums of content out) and block lists for links via DNS. Both would have to be switched off and checked on every
+  update.
+- Without these lists and without training the score says little; many rules assess the path of the mail, which does not
+  exist yet before sending (e.g. the signature is still missing).
+- The explanations are English and technical; they would have to be translated for the UI.
+- One more service in operation (Compose and Swarm).
 
-SpamAssassin hätte dieselben Nachteile. Quellen: <https://docs.rspamd.com/modules/fuzzy_check/>,
+SpamAssassin would have the same disadvantages. Sources: <https://docs.rspamd.com/modules/fuzzy_check/>,
 <https://docs.rspamd.com/modules/rbl/>.
 
-*Hier prüfen:* Hinweise ohne Punktzahl, Freigabe bleibt möglich (Fragen 1 und 2).
+*Check here:* Notes without a score, approval remains possible (questions 1 and 2).
 
-![Spam-Einschätzung mit Hinweisen, Rechner](../bilder/zustellbarkeit-konzept/05-entwurf-hinweise-rechner.png)
+![Spam assessment with notes, desktop](../bilder/zustellbarkeit-konzept/05-entwurf-hinweise-rechner.png)
 
-![Spam-Einschätzung mit Hinweisen, Handy](../bilder/zustellbarkeit-konzept/05-entwurf-hinweise-handy.png)
+![Spam assessment with notes, phone](../bilder/zustellbarkeit-konzept/05-entwurf-hinweise-handy.png)
 
-*Hier prüfen:* Der unauffällige Fall.
+*Check here:* The unremarkable case.
 
-![Unauffällig, Rechner](../bilder/zustellbarkeit-konzept/06-entwurf-unauffaellig-rechner.png)
+![Unremarkable, desktop](../bilder/zustellbarkeit-konzept/06-entwurf-unauffaellig-rechner.png)
 
-![Unauffällig, Handy](../bilder/zustellbarkeit-konzept/06-entwurf-unauffaellig-handy.png)
+![Unremarkable, phone](../bilder/zustellbarkeit-konzept/06-entwurf-unauffaellig-handy.png)
 
-*Hier prüfen:* Wird geprüft, noch nicht gespeichert, fehlgeschlagen.
+*Check here:* Being checked, not yet saved, failed.
 
-![Weitere Zustände am Entwurf, Rechner](../bilder/zustellbarkeit-konzept/07-entwurf-zustaende-rechner.png)
+![Further states at the draft, desktop](../bilder/zustellbarkeit-konzept/07-entwurf-zustaende-rechner.png)
 
-![Weitere Zustände am Entwurf, Handy](../bilder/zustellbarkeit-konzept/07-entwurf-zustaende-handy.png)
+![Further states at the draft, phone](../bilder/zustellbarkeit-konzept/07-entwurf-zustaende-handy.png)
 
-*Hier prüfen:* Die Variante zu Frage 1 mit Punktzahl (nicht empfohlen).
+*Check here:* The variant for question 1 with a score (not recommended).
 
-![Variante mit Punktzahl, Rechner](../bilder/zustellbarkeit-konzept/08-entwurf-variante-punkte-rechner.png)
+![Variant with score, desktop](../bilder/zustellbarkeit-konzept/08-entwurf-variante-punkte-rechner.png)
 
-![Variante mit Punktzahl, Handy](../bilder/zustellbarkeit-konzept/08-entwurf-variante-punkte-handy.png)
+![Variant with score, phone](../bilder/zustellbarkeit-konzept/08-entwurf-variante-punkte-handy.png)
 
-## 5. Zusammen mit der Zustell-Analyse
+## 5. Together with the delivery analysis
 
-- **Ein Menüpunkt „Zustellung“** (Recht `versand.lesen`). Oben je Mailserver „vorbeugend“, darunter „Was ist
-  angekommen“. Ist alles in Ordnung, ist eine Karte nur wenige Zeilen hoch.
-- „Jetzt prüfen“ braucht `mailserver.verwalten`.
-- Der Erklärkasten „Absender-Domain vorbereiten“ auf der Seite „Mailserver“ **zieht um**. Dort bleiben nur der
-  Stand in einem Wort und der Verweis. So steht die Prüfung an genau einer Stelle.
-- Der Abruf (IMAP, als Rückfall POP3) wird nur einmal gebaut, von der Zustell-Analyse. Deren Regel „nur Zustellberichte laden“ wird um
-  die eigene Prüf-Mail ergänzt.
-- Die Test-Mail-Knöpfe bleiben, wie sie sind.
+- **One menu item “Zustellung”** (right `versand.lesen`). At the top per mail server “preventive”, below “what has
+  arrived”. If everything is in order, a card is only a few lines high.
+- “Jetzt prüfen” needs `mailserver.verwalten`.
+- The explanation box “Absender-Domain vorbereiten” on the page “Mailserver” **moves**. Only the
+  state in one word and the reference remain there. So the check is in exactly one place.
+- The retrieval (IMAP, with POP3 as fallback) is built only once, by the delivery analysis. Its rule “load delivery reports only” is extended by
+  our own check mail.
+- The test mail buttons stay as they are.
 
-*Hier prüfen:* Auf „Mailserver“ bleibt nur der Stand und der Verweis.
+*Check here:* On “Mailserver” only the state and the reference remain.
 
-![Seite „Mailserver“ mit Verweis, Rechner](../bilder/zustellbarkeit-konzept/09-mailserver-verweis-rechner.png)
+![Page “Mailserver” with reference, desktop](../bilder/zustellbarkeit-konzept/09-mailserver-verweis-rechner.png)
 
-![Seite „Mailserver“ mit Verweis, Handy](../bilder/zustellbarkeit-konzept/09-mailserver-verweis-handy.png)
+![Page “Mailserver” with reference, phone](../bilder/zustellbarkeit-konzept/09-mailserver-verweis-handy.png)
 
-## 6. Technik
+## 6. Technology
 
-- **Neu im Code (Englisch):** `src/deliverability.rs` (Domain-Prüfung, Prüf-Mail), `src/spam_check.rs` (Regeln als
-  reine Funktion über Betreff, Text, HTML, Absender). Sperrlisten und Rückwärtsauflösung sind einfache DNS-Abfragen in
-  `src/deliverability.rs`; DNS, DKIM und DMARC mit der Bibliothek `mail-auth`
-  (Apache-2.0 oder MIT).
-- **Daten:** eine Tabelle `mail_server_checks` (Mailserver, Zeitpunkt, Ergebnis, Kennung der Prüf-Mail), löscht mit
-  dem Mailserver. Nur Hinzufügen, das vorige Abbild läuft weiter. Die Spam-Einschätzung wird nicht gespeichert.
-- **Für Assistenten (MCP):** neue Werkzeuge `check_mail_server` und `check_draft`; `test_mail_senden` nennt die
-  Hinweise mit. Eine Prüf-Mail löst der Assistent nur mit ausdrücklicher Bestätigung aus.
-- **Was den Server verlässt:** DNS-Anfragen zur Absender-Domain und zur Versand-Adresse (damit erfahren die
-  Sperrlisten-Betreiber diese Adresse), und die Prüf-Mail an das eigene Postfach. Keine Inhalte an fremde Dienste.
-- **Tests:** je Regel ein Beispiel; E2E mit Mailpit und einem kleinen Test-Namensdienst (nur im Testbau
-  einstellbar), darunter fehlende Einträge, doppelter SPF-Eintrag, falsche Unterschrift, Zeitüberschreitung,
-  fremder Kunde, fehlendes Recht, Rückwärtsauflösung
-  ohne passenden Rückweg, gelistete Adresse, Fehler-Antwort `127.255.255.254`, ausgefallene Gegenprobe; Browser-Test hell und dunkel.
+- **New in the code (English):** `src/deliverability.rs` (domain check, check mail), `src/spam_check.rs` (rules as a
+  pure function over subject, text, HTML, sender). Block lists and reverse resolution are simple DNS queries in
+  `src/deliverability.rs`; DNS, DKIM and DMARC with the library `mail-auth`
+  (Apache-2.0 or MIT).
+- **Data:** one table `mail_server_checks` (mail server, time, result, identifier of the check mail), deleted with
+  the mail server. Additions only, the previous image keeps running. The spam assessment is not stored.
+- **For assistants (MCP):** new tools `check_mail_server` and `check_draft`; `test_mail_senden` names the
+  notes too. The assistant triggers a check mail only with explicit confirmation.
+- **What leaves the server:** DNS requests about the sender domain and the sending address (so the
+  block list operators learn this address), and the check mail to our own mailbox. No content to external services.
+- **Tests:** one example per rule; E2E with Mailpit and a small test name server (configurable only in the test build),
+  including missing records, duplicate SPF record, wrong signature, timeout,
+  foreign customer, missing right, reverse resolution
+  without a matching way back, listed address, error answer `127.255.255.254`, failed counter-check; browser test light and dark.
 
-## 7. Größe und Reihenfolge
+## 7. Size and order
 
-Schätzung; Zeilen einschließlich Tests.
+Estimate; lines including tests.
 
-| Paket | Inhalt | Größe | Aufwand (Agent) | Setzt voraus |
+| Package | Content | Size | Effort (agent) | Requires |
 |---|---|---|---|---|
-| **A. Domain-Prüfung** | Karten auf „Zustellung“, Kasten umziehen, tägliche Prüfung, „Noch offen“, MCP | **M**, ca. 800 Zeilen | 1 Auftrag, 3–4 h | Seite „Zustellung“ (Paket 1 aus FBE7AD78) |
-| **B. Spam-Einschätzung** | Regeln, Kasten am Entwurf, MCP | **M**, ca. 600 Zeilen | 1 Auftrag, 3 h | nichts |
-| **C. Prüf-Mail** | Senden, abholen, Unterschrift nachrechnen, Versand-Adresse lesen, Rückwärtsauflösung, Sperrlisten mit Gegenprobe, E2E | **M–L**, ca. 950 Zeilen | 1 Auftrag, 4–5 h | A und Abruf (Paket 2a aus FBE7AD78) |
-| nur bei Variante 4b | Feld für den Spamhaus-Schlüssel auf „Server“ | **S**, ca. 150 Zeilen | 1 h | C |
-| nur bei Variante in Frage 1 | `rspamd` in Compose und Swarm, abgeschottet | **M**, ca. 500 Zeilen | 1 Auftrag, 4 h | B |
+| **A. Domain check** | cards on “Zustellung”, move the box, daily check, “Noch offen”, MCP | **M**, approx. 800 lines | 1 task, 3–4 h | page “Zustellung” (package 1 from FBE7AD78) |
+| **B. Spam assessment** | rules, box at the draft, MCP | **M**, approx. 600 lines | 1 task, 3 h | nothing |
+| **C. Check mail** | send, fetch, recalculate signature, read sending address, reverse resolution, block lists with counter-check, E2E | **M–L**, approx. 950 lines | 1 task, 4–5 h | A and retrieval (package 2a from FBE7AD78) |
+| only with variant 4b | field for the Spamhaus key on “Server” | **S**, approx. 150 lines | 1 h | C |
+| only with the variant in question 1 | `rspamd` in Compose and Swarm, isolated | **M**, approx. 500 lines | 1 task, 4 h | B |
 
-A bis C zusammen: **ca. 2.350 Zeilen**, drei Aufträge. Bis C stehen Unterschrift, Rückwärtsauflösung und Sperrlisten
-auf „nicht geprüft“, und die Karte zeigt höchstens „Teilweise geprüft“.
+A to C together: **approx. 2,350 lines**, three tasks. Until C, signature, reverse resolution and block lists are
+at “nicht geprüft”, and the card shows at most “Teilweise geprüft”.
 
-## 8. Fragen an Lino
+## 8. Questions for Lino
 
-1. **Spam-Einschätzung:** Reichen Ampel und Hinweise aus eigenen Regeln (Empfehlung), oder soll zusätzlich eine
-   Punktzahl aus einem eigenen Spamfilter-Dienst dazu (Bild „Variante“)?
-2. **Freigabe:** Nur warnen (Empfehlung), oder bei „Bitte ansehen“ vor der Freigabe noch einmal nachfragen?
-3. **Prüf-Mail:** Darf „Jetzt prüfen“ nach Rückfrage eine Mail an die eigene Absenderadresse schicken
-   (Empfehlung)? Ohne sie bleiben Unterschrift, Rückwärtsauflösung und Sperrlisten ungeprüft.
-4. **Sperrlisten:** Welche Listen sollen gefragt werden? An den Betreiber geht nur die Adresse des Postausgangs,
-   kein Inhalt.
+1. **Spam assessment:** are traffic light and notes from own rules enough (recommendation), or should a
+   score from an own spam filter service be added (picture “Variante”)?
+2. **Approval:** only warn (recommendation), or ask once more before approval on “Bitte ansehen”?
+3. **Check mail:** may “Jetzt prüfen”, after a confirmation prompt, send a mail to our own sender address
+   (recommendation)? Without it, signature, reverse resolution and block lists stay unchecked.
+4. **Block lists:** which lists should be asked? Only the address of the outgoing server goes to the operator,
+   no content.
 
-   | | Was | Dafür | Dagegen | Aufwand |
+   | | What | For | Against | Effort |
    |---|---|---|---|---|
-   | **4a (Empfehlung)** | Nur SpamCop | Warnt früh vor Ablehnungen, kein Konto, kein Schlüssel | Nur eine, strenge Liste; Spamhaus fehlt | in C enthalten |
-   | 4b | SpamCop und Spamhaus mit eigenem Schlüssel | Deckt eine weitere viel genutzte Liste ab | Vorher mit Spamhaus klären, ob es für einen Betrieb kostenlos ist, sonst Abo | C und ca. 150 Zeilen |
-   | 4c | Keine | Kein Dritter erfährt die Adresse | Eine Sperre fällt erst an Rückläufern auf; die Zeile entfällt und „Alles in Ordnung“ nennt nur die übrigen Punkte | ca. 150 Zeilen weniger |
+   | **4a (recommendation)** | SpamCop only | Warns early of rejections, no account, no key | Only one, aggressive list; Spamhaus is missing | included in C |
+   | 4b | SpamCop and Spamhaus with own key | Covers a further widely used list | Clarify with Spamhaus beforehand whether it is free for a business, otherwise subscription | C and approx. 150 lines |
+   | 4c | None | No third party learns the address | A block is only noticed by bounces; the row is dropped and “Alles in Ordnung” names only the remaining points | approx. 150 lines less |
 
-5. **Reihenfolge:** Zuerst B, weil es nichts voraussetzt, dann A und C zusammen mit der Zustell-Analyse
-   (Empfehlung)?
+5. **Order:** first B, because it requires nothing, then A and C together with the delivery analysis
+   (recommendation)?

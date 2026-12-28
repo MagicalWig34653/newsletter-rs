@@ -11,9 +11,9 @@
   import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
 
-  // Wer mehrere Newsletter hat, muss sehen, für welchen er anlegt.
+  // Whoever has several newsletters must see for which one they are creating.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
-  // Beispiele für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text.
+  // Samples for the placeholder (Laden.svelte): only the length counts, they never appear as text.
   const BEISPIELE: Benutzer[] = [0, 1, 2, 3].map((i) => ({
     id: -i - 1,
     email: 'person@example.test',
@@ -120,12 +120,12 @@
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <strong class="truncate"><span class="laden-wert">{b.name}</span></strong>
+              <strong class="min-w-0 [overflow-wrap:anywhere]"><span class="laden-wert">{b.name}</span></strong>
               {#if b.id === ich}<span class="rounded-sm bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
               {#if b.gesperrt}<span class="rounded-sm border border-destructive/40 px-2 text-xs font-medium text-destructive">{b.removed ? 'entfernt' : 'gesperrt'}</span>{/if}
               {#if !b.eingerichtet && !b.gesperrt}<span class="rounded-sm border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">noch nicht eingerichtet</span>{/if}
             </div>
-            <div class="truncate text-sm text-muted-foreground"><span class="laden-wert">{b.email}</span></div>
+            <div class="text-sm [overflow-wrap:anywhere] text-muted-foreground"><span class="laden-wert">{b.email}</span></div>
           </div>
         </div>
         <div class="text-xs text-muted-foreground">Angelegt <span class="laden-wert">{datum(b.angelegt)}</span> · Letzte Anmeldung <span class="laden-wert">{b.letzte_anmeldung ? datum(b.letzte_anmeldung) : 'noch nie'}</span></div>

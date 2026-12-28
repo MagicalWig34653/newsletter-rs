@@ -1,6 +1,6 @@
-// Kurze Bewegtbilder der Platzhalter beim Laden (Karte 23B1B90B): je Hauptansicht eine Aufnahme am Rechner (hell) und
-// am Handy (dunkel), als animiertes WebP. Aufruf nur über scripts/bewegtbilder-laden.sh (setzt BASE, MAILPIT_API,
-// OUT, VERWALTER_LINK, DB_CONTAINER, TMP). Braucht img2webp (libwebp). Nur Testdaten unter example.test.
+// Short animations of the loading placeholders (card 23B1B90B): per main view one recording on desktop (light) and
+// on the phone (dark), as animated WebP. Run only via scripts/bewegtbilder-laden.sh (sets BASE, MAILPIT_API,
+// OUT, VERWALTER_LINK, DB_CONTAINER, TMP). Needs img2webp (libwebp). Test data under example.test only.
 import { chromium } from './node_modules/playwright/index.mjs';
 import { mailJa } from './browser-hilfen.mjs';
 import { execFileSync } from 'node:child_process';
@@ -17,7 +17,7 @@ const sql = (befehl) => execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb',
 const browser = await chromium.launch({ args: ['--lang=de-DE'] });
 mailJa(browser);
 
-// ---------------------------------------------------------------- Testdaten
+// ---------------------------------------------------------------- test data
 const daten = await browser.newContext();
 const erste = await daten.newPage();
 const cdp = await daten.newCDPSession(erste);
@@ -51,13 +51,13 @@ const versand = await post('campaigns', {
 const zustand = await daten.storageState();
 await erste.close();
 
-// ---------------------------------------------------------------- Aufnahmen
-// Keine Videoaufnahme (VP8 macht große Flächen fleckig und frisst feine Unterschiede), sondern Einzelbilder: Die
-// Antwort der Zielseite wird festgehalten, damit der Platzhalter steht. Dann werden nur die Animationen der Platzhalter
-// (platz-ein, platz-puls) angehalten und in festen Schritten von 1/15 s durchgeschaltet; jedes Bild ist ein verlustfreier
-// Screenshot. Zum Schluss wird die Antwort freigegeben und der fertige Inhalt als letztes Bild gezeigt.
+// ---------------------------------------------------------------- recordings
+// No video recording (VP8 makes large areas blotchy and eats fine differences) but single frames: the response of the
+// target page is held back so the placeholder stays. Then only the placeholder animations (platz-ein, platz-puls) are
+// paused and stepped in fixed steps of 1/15 s; every frame is a lossless screenshot. Finally the response is released
+// and the finished content is shown as the last frame.
 const BILDER_PRO_SEKUNDE = 15;
-const DAUER = Number(process.env.DAUER ?? 4.8); // Standard: zwei Pulse (je 2,4 s)
+const DAUER = Number(process.env.DAUER ?? 4.8); // default: two pulses (2.4 s each)
 const geraete = {
   rechner: { viewport: { width: 1100, height: 680 }, modus: 'light', dunkel: 'hell', mobil: false },
   handy: { viewport: { width: 390, height: 720 }, modus: 'dark', dunkel: 'dunkel', mobil: true },
@@ -67,7 +67,8 @@ const ansichten = [
   { name: 'empfaenger', ziel: ['link', 'Empfänger'], api: /\/admin\/api\/recipients(\?|$)/ },
   { name: 'einstellungen', ziel: ['link', 'Einstellungen'], api: /\/admin\/api\/settings(\?|$)/ },
   {
-    // Warnungen sind im laufenden Betrieb der Normalfall; die Antwort wird dafür um zwei Warnungen ergänzt (Nachforderung f-c4b59d57).
+    // Warnings are the normal case in live operation; for that the response gets two extra warnings (rework request
+    // f-c4b59d57).
     name: 'uebersicht-warnung',
     ziel: ['link', 'Übersicht'],
     api: /\/admin\/api\/overview(\?|$)/,
@@ -83,7 +84,7 @@ const ansichten = [
   { name: 'vorschau', ziel: ['versand'], api: /\/admin\/api\/campaigns\/preview(\?|$)/ },
 ];
 
-// ANSICHTEN=einstellungen,uebersicht-warnung: nur diese aufnehmen (Standard: alle).
+// ANSICHTEN=einstellungen,uebersicht-warnung: record only these (default: all).
 const nur = process.env.ANSICHTEN?.split(',');
 for (const [gname, g] of Object.entries(geraete)) {
   for (const a of ansichten) {
@@ -115,18 +116,18 @@ for (const [gname, g] of Object.entries(geraete)) {
     await p.route(a.api, halten);
     if (a.ziel[0] === 'versand') {
       await p.locator(`main a[href$="/campaigns/${versand.id}"]`).first().click();
-      // Die Vorschau liegt unter dem Formular: erst hinscrollen, sonst sieht man den Platzhalter nicht.
+      // The preview is below the form: scroll there first, otherwise the placeholder is not visible.
       await p.locator('#vorschau-titel').waitFor();
     } else {
       const menue = p.getByRole('button', { name: 'Navigation öffnen' });
       if (await menue.isVisible()) await menue.click();
       await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: a.ziel[1], exact: true }).click();
-      await warte(600); // Schublade am Handy ist zu, bevor die Bilder entstehen
+      await warte(600); // the drawer on the phone is closed before the frames are taken
     }
     const platzhalter = p.getByTestId('platzhalter').first();
     await platzhalter.waitFor();
-    // Erst jetzt (der Platzhalter macht die Seite lang genug) so scrollen, dass die Vorschau oben steht.
-    // Die Kopfzeile klebt oben, deshalb noch ein Stück zurück, damit die Überschrift „Vorschau“ zu sehen ist.
+    // Only now (the placeholder makes the page long enough) scroll so that the preview is at the top.
+    // The header sticks at the top, so go back a bit to keep the heading "Vorschau" visible.
     const zurVorschau = () =>
       p.evaluate(() => {
         const titel = document.getElementById('vorschau-titel');
@@ -149,7 +150,7 @@ for (const [gname, g] of Object.entries(geraete)) {
       await p.screenshot({ path: datei, animations: 'allow' });
       dateien.push(datei);
     }
-    // Das Einblenden des Inhalts (`inhalt-ein`) halten wir beim Eintreffen an, damit es als Einzelbild zu sehen ist.
+    // Pause the fade-in of the content (`inhalt-ein`) on arrival so it can be seen as a single frame.
     await p.evaluate(() => {
       window.__ein = [];
       new MutationObserver(() => {
@@ -158,11 +159,11 @@ for (const [gname, g] of Object.entries(geraete)) {
       }).observe(document.body, { childList: true, subtree: true });
     });
     frei();
-    // Erst abmelden, wenn der Inhalt da ist: Sonst scheitert das Beantworten einer angepassten Antwort.
+    // Unregister only once the content is there: otherwise answering an adjusted response fails.
     await p.getByTestId('platzhalter').first().waitFor({ state: 'detached' });
     await p.unroute(a.api, halten);
     if (a.name === 'vorschau') await p.frameLocator('iframe').getByRole('heading', { name: 'Einladung zum Sommerfest' }).waitFor();
-    // Halb und ganz eingeblendet (nur, wenn es das Einblenden gibt: ältere Stände haben es nicht).
+    // Half and fully faded in (only if there is a fade-in: older states do not have it).
     const einBilder = [];
     if (await p.evaluate(() => window.__ein.length > 0)) {
       for (const ms of [0, 100]) {
@@ -180,7 +181,7 @@ for (const [gname, g] of Object.entries(geraete)) {
     await p.screenshot({ path: fertig });
     await ctx.close();
 
-    // FRAMES: die Einzelbilder zusätzlich behalten (für den Vergleich vorher/nachher, scripts/bewegtbilder-vergleich.mjs).
+    // FRAMES: keep the single frames as well (for the before/after comparison, scripts/bewegtbilder-vergleich.mjs).
     if (process.env.FRAMES) cpSync(dir, join(process.env.FRAMES, `${a.name}-${gname}-${g.dunkel}`), { recursive: true });
     const ziel = join(OUT, `laden-${a.name}-${gname}-${g.dunkel}.webp`);
     execFileSync('img2webp', ['-loop', '0', '-lossless', '-d', String(Math.round(1000 / BILDER_PRO_SEKUNDE)), ...dateien, '-d', '100', ...einBilder, '-d', '1800', fertig, '-o', ziel]);

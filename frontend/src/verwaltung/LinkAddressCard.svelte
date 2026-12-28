@@ -108,7 +108,7 @@
         </label>
         <label class="flex items-start gap-2 text-sm">
           <input type="radio" name="link-mode" value="website" bind:group={mode} onchange={reset} class="mt-1" />
-          <span>Über Ihre Website (SDK)<span class="block text-xs text-muted-foreground">Zum Beispiel www.ihre-praxis.de/newsletter.php. Die Seite sieht aus wie Ihre Website; sie braucht PHP.</span></span>
+          <span>Über Ihre Website<span class="block text-xs text-muted-foreground">Zum Beispiel www.ihre-praxis.de/newsletter.php. Die Seite sieht aus wie Ihre Website; sie braucht PHP.</span></span>
         </label>
       </fieldset>
       {#if mode === 'subdomain'}
@@ -116,8 +116,8 @@
           <Input id="link-host" bind:value={host} oninput={reset} aria-invalid={errorFor('link_host') ? 'true' : undefined} aria-describedby={errorFor('link_host') ? 'link-host-hinweis link-host-fehler' : 'link-host-hinweis'} placeholder="news.ihre-praxis.de" autocomplete="off" spellcheck={false} />
         </Feld>
         <ol class="m-0 grid list-decimal gap-2 pl-5 text-sm">
-          <li>Beim Anbieter Ihrer Domain einen DNS-Eintrag anlegen: <strong>{host.trim() || 'news.ihre-praxis.de'}</strong> als CNAME auf <strong>{value.system_host}</strong>.</li>
-          <li>Der Betreiber des Servers trägt die Adresse im Reverse-Proxy ein (mit Zertifikat).</li>
+          <li>Beim Anbieter Ihrer Domain einen DNS-Eintrag anlegen: <strong>{(!errorFor('link_host') && host.trim()) || 'news.ihre-praxis.de'}</strong> als CNAME (Verweis auf eine andere Adresse) auf <strong>{value.system_host}</strong>.</li>
+          <li>Der Betreiber des Servers trägt die Adresse im Reverse-Proxy (dem Eingang des Servers) ein, mit Zertifikat.</li>
           <li>Hier „Prüfen und speichern“ drücken. Erst nach bestandener Prüfung verwenden neue Mails die Adresse.</li>
         </ol>
       {/if}

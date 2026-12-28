@@ -1,5 +1,5 @@
 <script lang="ts">
-  // „1 Anmelden – 2 Bestätigen“ wie bei der Fleet-Anmeldung; hier immer auf Schritt 2, weil Schritt 1 schon erledigt ist.
+  // „1 Anmelden – 2 Bestätigen“ as in the Fleet sign-in; always on step 2 here, because step 1 is already done.
   import { Check } from '@lucide/svelte';
 </script>
 

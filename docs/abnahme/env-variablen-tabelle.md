@@ -1,39 +1,39 @@
-# Variablen der .env: heute, Soll, Umsetzung, Grund (Karte 6F928B30)
+# Variables of the .env: today, target, implementation, reason (card 6F928B30)
 
-> Nachtrag (Karte 6126F783): Die einmalige Übernahme alter `.env`-Werte (Spalte „Umgesetzt“: „Übernahme …“) ist entfernt. Das Programm
-> liest diese Variablen nicht mehr; Update nur ab v0.12.0, ältere Stände zuerst auf v0.16.0. Die Tabelle zeigt den Stand der Karte 6F928B30.
+> Addendum (card 6126F783): the one-time takeover of old `.env` values (column „Implemented“: „takeover …“) has been removed. The program
+> no longer reads these variables; update only from v0.12.0 on, older states first to v0.16.0. The table shows the state of card 6F928B30.
 
-Quelle der Spalten „heute“ und „Soll“: Konzept §8.2 (angenommen 10.12.). Spalte „Umgesetzt“: Stand dieses Branches.
+Source of the columns „Today“ and „Target“: concept §8.2 (accepted 10.12.). Column „Implemented“: state of this branch.
 
-| Variable | Heute | Soll | Umgesetzt | Grund |
+| Variable | Today | Target | Implemented | Reason |
 |---|---|---|---|---|
-| `NEWSLETTER_PUBLIC_URL` | Pflicht | bleibt (B) | bleibt in .env | Basis aller Links und der Passkey-Domain |
-| `DB_HOST` | Pflicht (Swarm) | bleibt (B) | bleibt in .env | ohne Datenbank keine Verwaltung |
-| `DB_PORT, DB_NAME, DB_USER` | 3306, newsletter, newsletter | bleibt (B), nur bei Abweichung | bleibt in .env | wie DB_HOST |
-| `DB_PASSWORD` | Secret | bleibt (B) | Swarm-Secret | Passwort kann nicht in der Datenbank stehen |
-| `NEWSLETTER_ENCRYPTION_KEY` | Pflicht, Secret | bleibt (B) | bleibt (Compose .env, Swarm Secret) | darf nie in der Datenbank liegen |
-| `STACK` | newsletter | bleibt (B) | bleibt in .env | Skripte brauchen den Namen vor dem Start |
-| `NEWSLETTER_SWARM_PORT, NEWSLETTER_PORT` | 38090, 8080 | Sonderfall (S) | bleibt, als „Nur Sonderfälle“ | nur bei belegtem Port |
-| `NEWSLETTER_BACKUP_COMMAND` | leer | Sonderfall (S) | bleibt, als „Nur Sonderfälle“ | Betrieb des Servers |
-| `NEWSLETTER_PASSKEY_RP_ID, _ORIGIN` | leer = aus PUBLIC_URL | Sonderfall (S) | bleibt, als „Nur Sonderfälle“ | normalerweise abgeleitet |
-| `NEWSLETTER_ACCENT_COLOR` | #0054a3 | Verwaltung (V) | aus Vorlage und Settings entfernt; Übernahme beim ersten Start | Aussehen gehört zum Kunden |
-| `NEWSLETTER_SIGNUP_HEADING, _INTRO, _BUTTON, NEWSLETTER_TOPIC` | Standardtexte | Verwaltung (V) | aus Vorlage und Settings entfernt; Übernahme beim ersten Start | Anlass der Karte |
-| `NEWSLETTER_CONSENT_VERSION` | 2026-12 | Verwaltung (V) | aus Vorlage entfernt; Stand in der Datenbank, Hinweis in Einstellungen | Version gehört zum Einwilligungstext |
-| `NEWSLETTER_REPORT_TO, NEWSLETTER_MCP_TEST_ADDRESSES` | leer | Verwaltung (V) | aus Vorlage entfernt; Übernahme, Einstellungen > Adressen | Personen wechseln |
-| `NEWSLETTER_MCP_HTTP, NEWSLETTER_FOTO_QUELLEN` | aus / leer | Verwaltung (V, Superadmin) | aus Vorlage entfernt; Übernahme, Seite Server | Schalter der Installation, ohne Neustart |
-| `NEWSLETTER_TRUSTED_PROXIES` | leer | automatisch (E) + Verwaltung | aus Vorlage entfernt; private Netze automatisch, Zusätze unter Server | Proxy-Netz wird erkannt |
-| `NEWSLETTER_MCP_IMPORT_DIR` | leer | Verwaltung je Kunde (V) | noch Umgebung (Mount-Ordner), nicht in der Vorlage | Betrieb des Stacks, Zuordnung je Kunde folgt |
-| `NEWSLETTER_WEBSITE_KEY, NEWSLETTER_TURNSTILE_SECRET` | Secret | Verwaltung (V) | aus Vorlage entfernt; nur Übernahme, Einstellungen | je Kunde verschlüsselt in der Datenbank |
-| `NEWSLETTER_IMAGE` | ghcr.io/… | fest (F) | aus Vorlage entfernt; fest in Stack/update.sh, nicht überschreibbar | Abbild ist das Produkt |
-| `NEWSLETTER_IMAGE_TAG, _PREVIOUS, NEWSLETTER_MIGRATE_ON_START` | von update.sh | Zustand (Z) | IMAGE_TAG bleibt als „von update.sh gesetzt“; PREVIOUS/MIGRATE nicht mehr in der Vorlage | Zustand, keine Einstellung |
-| `NEWSLETTER_REPLICAS, _CPU_LIMIT, _MEMORY_LIMIT` | 1, 1.0, 256M | fest (F) | aus Vorlage entfernt; fest im Stack, nicht überschreibbar | nie geändert |
-| `RUST_LOG, NEWSLETTER_SEND_MAX_ATTEMPTS, NEWSLETTER_SEND_POLL_MS, NEWSLETTER_TURNSTILE_VERIFY_URL` | info, 4, 5000, Cloudflare | fest (F) | aus Vorlage, Stack und Settings entfernt; fest im Programm | niemand stellt das im Betrieb |
-| `NEWSLETTER_PLATFORM, MARIADB_DATABASE, MARIADB_USER, COMPOSE_PROJECT_NAME, MAILPIT_UI_PORT` | Standards | fest (F) | aus Vorlage entfernt; Standard gilt | doppelte Namen / nur Entwicklung |
-| `*_SECRET (DB_PASSWORD_SECRET, ENCRYPTION_KEY_SECRET, WEBSITE_KEY_SECRET, TURNSTILE_SECRET_SECRET, DATABASE_URL_SECRET)` | leer = <STACK>_<Zweck> | fest (F) | aus Vorlage entfernt; Regel <STACK>_<Zweck> gilt | Umbenennung kam nie vor |
-| `MARIADB_PASSWORD, MARIADB_ROOT_PASSWORD` | von Hand (Compose) | erzeugt (E) | setup.sh erzeugt; Platzhalter in der Vorlage | Mensch muss sie nie kennen |
-| `NEWSLETTER_ENCRYPTION_KEY_OLD` | leer | nur beim Wechsel | aus Vorlage entfernt; Deploy-Anleitung „Schlüssel wechseln“ | vorübergehend |
-| `NEWSLETTER_SENDER_NAME, SMTP_HOST/PORT/TLS/USER/FROM/PASS, NEWSLETTER_SEND_PER_MINUTE/HOUR/DAY` | leer | Altlast (A) | aus Vorlage entfernt; Übernahme beim Update bleibt, Entfernen in der Aufräum-Fassung (Schritt 7) | Mailserver stehen in der Verwaltung |
-| `NEWSLETTER_TRUST_PROXY, NEWSLETTER_LISTEN` | – | A / F | Start bricht ab bzw. fest 0.0.0.0:8080 | unverändert |
-| `DATABASE_URL, DATABASE_URL_FILE` | alter Weg | Altlast (A) | nur Rückweg | bleibt bis zur Aufräum-Fassung |
+| `NEWSLETTER_PUBLIC_URL` | mandatory | stays (B) | stays in .env | basis of all links and of the passkey domain |
+| `DB_HOST` | mandatory (Swarm) | stays (B) | stays in .env | without a database no administration |
+| `DB_PORT, DB_NAME, DB_USER` | 3306, newsletter, newsletter | stays (B), only if different | stays in .env | as DB_HOST |
+| `DB_PASSWORD` | secret | stays (B) | Swarm secret | the password cannot be in the database |
+| `NEWSLETTER_ENCRYPTION_KEY` | mandatory, secret | stays (B) | stays (Compose .env, Swarm secret) | must never be in the database |
+| `STACK` | newsletter | stays (B) | stays in .env | scripts need the name before the start |
+| `NEWSLETTER_SWARM_PORT, NEWSLETTER_PORT` | 38090, 8080 | special case (S) | stays, as „Nur Sonderfälle“ | only if the port is taken |
+| `NEWSLETTER_BACKUP_COMMAND` | empty | special case (S) | stays, as „Nur Sonderfälle“ | operation of the server |
+| `NEWSLETTER_PASSKEY_RP_ID, _ORIGIN` | empty = from PUBLIC_URL | special case (S) | stays, as „Nur Sonderfälle“ | normally derived |
+| `NEWSLETTER_ACCENT_COLOR` | #0054a3 | administration (V) | removed from template and settings; takeover on first start | appearance belongs to the customer |
+| `NEWSLETTER_SIGNUP_HEADING, _INTRO, _BUTTON, NEWSLETTER_TOPIC` | default texts | administration (V) | removed from template and settings; takeover on first start | reason for the card |
+| `NEWSLETTER_CONSENT_VERSION` | 2026-12 | administration (V) | removed from template; state in the database, note in settings | the version belongs to the consent text |
+| `NEWSLETTER_REPORT_TO, NEWSLETTER_MCP_TEST_ADDRESSES` | empty | administration (V) | removed from template; takeover, Einstellungen > Adressen | persons change |
+| `NEWSLETTER_MCP_HTTP, NEWSLETTER_FOTO_QUELLEN` | off / empty | administration (V, superadmin) | removed from template; takeover, page Server | switches of the installation, without restart |
+| `NEWSLETTER_TRUSTED_PROXIES` | empty | automatic (E) + administration | removed from template; private networks automatically, additions under Server | the proxy network is detected |
+| `NEWSLETTER_MCP_IMPORT_DIR` | empty | administration per customer (V) | still environment (mount folder), not in the template | operation of the stack, assignment per customer follows |
+| `NEWSLETTER_WEBSITE_KEY, NEWSLETTER_TURNSTILE_SECRET` | secret | administration (V) | removed from template; takeover only, settings | encrypted per customer in the database |
+| `NEWSLETTER_IMAGE` | ghcr.io/… | fixed (F) | removed from template; fixed in stack/update.sh, cannot be overridden | the image is the product |
+| `NEWSLETTER_IMAGE_TAG, _PREVIOUS, NEWSLETTER_MIGRATE_ON_START` | by update.sh | state (Z) | IMAGE_TAG stays as „set by update.sh“; PREVIOUS/MIGRATE no longer in the template | state, not a setting |
+| `NEWSLETTER_REPLICAS, _CPU_LIMIT, _MEMORY_LIMIT` | 1, 1.0, 256M | fixed (F) | removed from template; fixed in the stack, cannot be overridden | never changed |
+| `RUST_LOG, NEWSLETTER_SEND_MAX_ATTEMPTS, NEWSLETTER_SEND_POLL_MS, NEWSLETTER_TURNSTILE_VERIFY_URL` | info, 4, 5000, Cloudflare | fixed (F) | removed from template, stack and settings; fixed in the program | nobody sets this in operation |
+| `NEWSLETTER_PLATFORM, MARIADB_DATABASE, MARIADB_USER, COMPOSE_PROJECT_NAME, MAILPIT_UI_PORT` | defaults | fixed (F) | removed from template; default applies | duplicate names / development only |
+| `*_SECRET (DB_PASSWORD_SECRET, ENCRYPTION_KEY_SECRET, WEBSITE_KEY_SECRET, TURNSTILE_SECRET_SECRET, DATABASE_URL_SECRET)` | empty = <STACK>_<purpose> | fixed (F) | removed from template; rule <STACK>_<purpose> applies | renaming never happened |
+| `MARIADB_PASSWORD, MARIADB_ROOT_PASSWORD` | by hand (Compose) | generated (E) | setup.sh generates; placeholders in the template | a person never has to know them |
+| `NEWSLETTER_ENCRYPTION_KEY_OLD` | empty | only during a change | removed from template; deploy guide „change keys“ | temporary |
+| `NEWSLETTER_SENDER_NAME, SMTP_HOST/PORT/TLS/USER/FROM/PASS, NEWSLETTER_SEND_PER_MINUTE/HOUR/DAY` | empty | legacy (A) | removed from template; takeover on update stays, removal in the cleanup version (step 7) | mail servers are in the administration |
+| `NEWSLETTER_TRUST_PROXY, NEWSLETTER_LISTEN` | – | A / F | start aborts or fixed 0.0.0.0:8080 | unchanged |
+| `DATABASE_URL, DATABASE_URL_FILE` | old way | legacy (A) | only way back | stays until the cleanup version |
 
-Ergebnis: `.env.example` hat 15 statt 60 Zuweisungen (Konzept: 8 + 4 Sonderfälle, dazu Compose-Platzhalter und Zustand von update.sh). Die Stacks reichen Übernahmequellen und feste Werte weiter durch (Standardwerte), damit ein bestehendes `.env` beim Update gelesen wird; dort gelten sie nur beim ersten Start.
+Result: `.env.example` has 15 instead of 60 assignments (concept: 8 + 4 special cases, plus Compose placeholders and state of update.sh). The stacks still pass through takeover sources and fixed values (default values), so that an existing `.env` is read on update; there they apply only on the first start.

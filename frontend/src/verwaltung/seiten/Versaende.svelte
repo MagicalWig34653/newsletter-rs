@@ -15,7 +15,7 @@
     fehler = null;
     const r = await anfrage<{ versaende: V[] }>('GET', 'campaigns');
     if (r.status !== 200) return void (fehler = r.fehler);
-    // Nur Freigegebenes (läuft, angehalten, fertig), das zuletzt Freigegebene zuerst.
+    // Only what is released (running, paused, finished), the most recently released first.
     liste = r.daten.versaende
       .filter((v) => v.status !== 'draft')
       .sort((a, b) => (b.freigegeben ?? '').localeCompare(a.freigegeben ?? '') || b.id - a.id);

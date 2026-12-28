@@ -74,6 +74,8 @@
   function onLoad(e: Event) {
     observer?.disconnect();
     const frame = e.currentTarget as HTMLIFrameElement;
+    // The mail preview is sandboxed: it cannot be measured, and WebKit reports even the attempt as an error.
+    if (frame.getAttribute('src')?.includes('/admin/preview/')) return;
     const doc = frame.contentDocument;
     const win = frame.contentWindow as (Window & typeof globalThis) | null;
     if (!doc || !win) return;

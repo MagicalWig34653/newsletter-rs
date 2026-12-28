@@ -6,8 +6,11 @@ use super::{Block, Context, Piece, link_ok, pieces_at, render_part};
 use crate::text_edit::{self, Change, Changes, blank};
 use std::ops::Range;
 
-const GONE: &str = "Die Mail hat sich inzwischen geändert. Bitte „Text ändern“ neu öffnen.";
+const GONE: &str = "Der Inhalt hat sich inzwischen geändert. Bitte „Text ändern“ neu öffnen.";
 const EMPTIED: &str = "Ganz löschen lässt sich eine Stelle hier nicht. Das geht unter „Gestalten“.";
+/// A field the block cannot be without: "Gestalten" refuses it empty as well, so the message names no way there.
+const REQUIRED: &str =
+    "Diese Stelle darf nicht leer bleiben. Bitte tippen Sie hinein, was dort stehen soll.";
 const MARKUP: &str =
     "Diese Eingabe würde die Formatierung verändern (etwa *, [ ] oder ein Strich am Zeilenanfang).";
 
@@ -114,6 +117,23 @@ fn block_places(b: &Block, ctx: &Context) -> Places {
         {
             out.links.push(0..link.len())
         }
+        // One place per field that shows; the range is within that field.
+        Block::Form {
+            email_label,
+            email_placeholder,
+            button_label,
+            consent_text,
+        } => {
+            for field in [email_label, email_placeholder, consent_text, button_label] {
+                if let Some(range) = visible(field, 0..field.len()) {
+                    out.texts.push(Place {
+                        kind: Kind::Plain,
+                        listed: false,
+                        range,
+                    });
+                }
+            }
+        }
         _ => {}
     }
     out
@@ -165,6 +185,67 @@ fn fields(b: &Block) -> (&str, &str) {
     }
 }
 
+/// The text of a typed change; `None` when nothing differs from `old`.
+fn typed(c: &Change, old: &str) -> Result<Option<String>, String> {
+    // A line break would start a new line in the mail; the browser types a no-break space for some spaces.
+    let mut value = text_edit::clean(&c.value).replace(['\n', '\t'], " ");
+    if !old.contains('\u{a0}') {
+        value = value.replace('\u{a0}', " ");
+    }
+    if value == old {
+        return Ok(None);
+    }
+    if blank(value.trim()) {
+        return Err(EMPTIED.to_string());
+    }
+    Ok(Some(value))
+}
+
+/// What to say when a place was emptied that its block cannot be without.
+fn emptied(message: String, required: bool) -> String {
+    if required && message == EMPTIED {
+        REQUIRED.to_string()
+    } else {
+        message
+    }
+}
+
+/// The signup form: each of its places is a field of its own, held to the same limits as in the block settings.
+fn change_form(b: &Block, ctx: &Context, texts: &[Change]) -> Result<Block, String> {
+    let mut next = b.clone();
+    if let Block::Form {
+        email_label,
+        email_placeholder,
+        button_label,
+        consent_text,
+    } = &mut next
+    {
+        // With each field whether the form needs it: all but the placeholder.
+        let mut fields: Vec<(&mut String, bool)> = [
+            (email_label, true),
+            (email_placeholder, false),
+            (consent_text, true),
+            (button_label, true),
+        ]
+        .into_iter()
+        .filter(|(f, _)| !blank(f.trim()))
+        .collect();
+        for c in texts {
+            let (field, required) = fields.get_mut(c.index).ok_or(GONE)?;
+            let value = typed(c, field.trim()).map_err(|e| emptied(e, *required))?;
+            if let Some(value) = value {
+                **field = value.trim().to_string();
+            }
+        }
+    }
+    let ctx = Context {
+        allow_form: true,
+        ..ctx.clone()
+    };
+    super::validate(std::slice::from_ref(&next), &ctx)?;
+    Ok(next)
+}
+
 /// Splices the changes of one block into its fields and checks that only the typed places differ.
 fn change_block(
     b: &Block,
@@ -180,17 +261,10 @@ fn change_block(
     for c in texts {
         let place = places.texts.get(c.index).ok_or(GONE)?;
         let old = &main[place.range.clone()];
-        // A line break would start a new line in the mail; the browser types a no-break space for some spaces.
-        let mut value = text_edit::clean(&c.value).replace(['\n', '\t'], " ");
-        if !old.contains('\u{a0}') {
-            value = value.replace('\u{a0}', " ");
-        }
-        if value == old {
+        let button = matches!(b, Block::Button { .. });
+        let Some(value) = typed(c, old).map_err(|e| emptied(e, button))? else {
             continue;
-        }
-        if blank(value.trim()) {
-            return Err(EMPTIED.to_string());
-        }
+        };
         expected_texts[c.index].2 = value.trim().to_string();
         text_edits.push((place.range.clone(), value));
     }
@@ -267,6 +341,8 @@ pub fn change_places(
             Block::Html {
                 html: text_edit::apply(html, &here)?,
             }
+        } else if let Block::Form { .. } = b {
+            change_form(b, ctx, &here.texts)?
         } else {
             change_block(b, ctx, &here.texts, &here.links)?
         });
@@ -412,6 +488,66 @@ mod tests {
         assert!(matches!(&next[7], Block::Button { label, url, .. }
             if label == " Termin buchen " && url == "{{confirm_link}}"));
         assert_eq!(next[2..7], blocks[2..7]);
+    }
+
+    #[test]
+    fn the_words_of_the_signup_form_change_and_its_fixed_parts_do_not() {
+        let (_, mut ctx) = mail();
+        ctx.allow_form = true;
+        let form = Block::Form {
+            email_label: "Ihre E-Mail-Adresse".into(),
+            email_placeholder: "name@example.test".into(),
+            button_label: "Anmelden".into(),
+            consent_text: "Ich möchte den Newsletter erhalten.".into(),
+        };
+        let blocks = vec![
+            form.clone(),
+            Block::Text {
+                text: "Danach".into(),
+                align: Align::Left,
+            },
+        ];
+        let old = texts(&blocks, &ctx);
+        assert_eq!(
+            old,
+            [
+                "Ihre E-Mail-Adresse",
+                "name@example.test",
+                "Ich möchte den Newsletter erhalten.",
+                "Anmelden",
+                "Danach"
+            ]
+        );
+        let next = change_places(
+            &blocks,
+            &ctx,
+            &change(
+                &[("Anmelden", "Jetzt anmelden"), ("Danach", "Später")],
+                &old,
+            ),
+        )
+        .unwrap();
+        assert!(
+            matches!(&next[0], Block::Form { button_label, .. } if button_label == "Jetzt anmelden")
+        );
+        assert!(matches!(&next[1], Block::Text { text, .. } if text == "Später"));
+        // Without a placeholder there is no place for it.
+        let mut bare = form.clone();
+        if let Block::Form {
+            email_placeholder, ..
+        } = &mut bare
+        {
+            email_placeholder.clear();
+        }
+        assert_eq!(texts(&[bare], &ctx).len(), 3);
+        let refused = |to: &str| {
+            change_places(&blocks, &ctx, &change(&[("Anmelden", to)], &old)).unwrap_err()
+        };
+        // Required fields cannot be removed anywhere; the placeholder can, under "Gestalten".
+        assert_eq!(refused(" "), REQUIRED);
+        let r = change_places(&blocks, &ctx, &change(&[("name@example.test", "")], &old));
+        assert_eq!(r.unwrap_err(), EMPTIED);
+        assert!(refused(&"a".repeat(41)).contains("höchstens 40 Zeichen"));
     }
 
     #[test]

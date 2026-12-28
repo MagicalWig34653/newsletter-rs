@@ -11,12 +11,12 @@
   import Meldung from './Meldung.svelte';
   import { autofillAvailable, passkeyFehler, passkeyHolen, passkeysMoeglich } from './passkey';
 
-  // Ein Satz je Weg für jede gescheiterte Anmeldung, damit nichts verrät, woran es lag.
+  // One sentence per way for every failed sign-in, so that nothing reveals what caused it.
   const FEHLGESCHLAGEN = 'Anmeldung fehlgeschlagen. Bitte Passkey prüfen oder einen Link per E-Mail anfordern.';
 
   let email = $state('');
   let passwort = $state('');
-  // Der zweite Schritt nach dem Passwort: Code aus der E-Mail (neues Gerät) oder aus der Authenticator-App.
+  // The second step after the password: code from the email (new device) or from the authenticator app.
   let schritt = $state<{ art: 'code' | 'zweitfaktor'; vorgang: string } | null>(null);
   let code = $state('');
   let codefeld = $state<{ fokus: () => void }>();
@@ -27,7 +27,7 @@
   let gesendet = $state(false);
   type Weg = 'passwort' | 'passkey';
   let sperre = $state<{ bis: Date; konto: boolean; weg: Weg } | null>(null);
-  // Eine Sperre für das Konto trifft nur den benutzten Weg, eine Sperre für die Adresse beide.
+  // A lock on the account only affects the way used, a lock on the address affects both.
   const passwortGesperrt = $derived(sperre !== null && (!sperre.konto || sperre.weg === 'passwort'));
   const passkeyGesperrt = $derived(sperre !== null && (!sperre.konto || sperre.weg === 'passkey'));
   let wecker: ReturnType<typeof setTimeout> | undefined;
@@ -87,11 +87,11 @@
     offerPasskey();
   }
 
-  /** Antwortet der Server mit einer Sperre, bleibt der Knopf bis zu deren Ende aus. */
+  /** If the server answers with a lock, the button stays off until it ends. */
   function gesperrt(daten: unknown, weg: Weg): boolean {
     const d = daten as { gesperrt_bis?: string; konto?: boolean };
     if (!d.gesperrt_bis) return false;
-    // Auf die volle Minute aufrunden: Zur angezeigten Uhrzeit geht es wirklich wieder.
+    // Round up to the full minute: at the shown time it really works again.
     const bis = new Date(Math.ceil(new Date(d.gesperrt_bis).getTime() / 60_000) * 60_000);
     sperre = { bis, konto: d.konto === true, weg };
     fehler = null;
@@ -134,7 +134,7 @@
     if (r.status === 200) angemeldet(r.daten);
     else if (gesperrt(r.daten, 'passwort')) schritt = null;
     else {
-      // Wie bei Fleet: Kästchen leeren, Fehler melden, gleich neu eintippen lassen.
+      // As in Fleet: clear the boxes, report the error, let the person type again right away.
       fehler = r.fehler;
       code = '';
       codefeld?.fokus();

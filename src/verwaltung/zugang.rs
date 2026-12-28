@@ -1,5 +1,5 @@
-//! Wege der Anmeldung mit Passwort, Mail-Code, zweiter Stufe und gemerkten Geräten (Karte CE6D8F74).
-//! Sperre und Sitzung sind dieselben wie beim Passkey (übergeordnetes Modul).
+//! Ways of sign-in with password, mail code, second factor and remembered devices (card CE6D8F74). Lockout and session
+//! are the same as with the passkey (parent module).
 
 use super::*;
 use crate::anmeldung;
@@ -8,10 +8,10 @@ use crate::lockout::Attempt;
 use crate::util::sha256_hex;
 
 const GERAET_COOKIE: &str = "nl_geraet";
-/// Höchstens so viele Geräte-Kennungen im Cookie (gemeinsam genutzter Rechner).
+/// At most this many device identifiers in the cookie (shared computer).
 const GERAETE_IM_COOKIE: usize = 5;
 
-/// Gleiche Antwort für unbekannte Adresse, falsches Passwort und gesperrten Zugang.
+/// Same answer for unknown address, wrong password and blocked access.
 pub(crate) const FALSCH: &str =
     "Anmeldung fehlgeschlagen. Bitte E-Mail und Passwort prüfen oder „Passwort vergessen“ wählen.";
 pub(crate) const CODE_FALSCH: &str = "Der Code stimmt nicht oder ist abgelaufen. Nach fünf Versuchen oder zehn Minuten bitte neu anmelden.";
@@ -28,7 +28,7 @@ pub(crate) enum Schritt {
     ZweiteStufe(String),
 }
 
-/// Die Geräte-Kennungen aus dem Cookie.
+/// The device identifiers from the cookie.
 pub(crate) fn geraete_tokens(h: &HeaderMap) -> Vec<String> {
     cookie_werte(h, GERAET_COOKIE)
         .flat_map(|v| v.split('.'))
@@ -41,7 +41,7 @@ pub(crate) fn geraete_tokens(h: &HeaderMap) -> Vec<String> {
 fn geraet_cookie(a: &App, neu: &str, alt: &[String]) -> Option<HeaderValue> {
     let mut t = vec![neu.to_string()];
     t.extend(alt.iter().take(GERAETE_IM_COOKIE - 1).cloned());
-    // Path=/: auch die Anmeldung des Assistenten (/oauth) erkennt das Gerät.
+    // Path=/: the assistant's sign-in (/oauth) also recognises the device.
     cookie(
         a,
         GERAET_COOKIE,
@@ -51,8 +51,8 @@ fn geraet_cookie(a: &App, neu: &str, alt: &[String]) -> Option<HeaderValue> {
     )
 }
 
-/// Sperre für Passwörter: je eingegebener Adresse, ob es dazu ein Konto gibt oder nicht. Getrennt von der
-/// Sperre des Kontos, damit fremde Fehlversuche weder Passkey noch Link blockieren.
+/// Lockout for passwords: per entered address, whether there is an account for it or not. Separate from the account
+/// lockout, so that others' failed attempts block neither passkey nor link.
 fn passwort_schluessel(email: &str) -> String {
     format!(
         "passwort:{}",
@@ -60,7 +60,7 @@ fn passwort_schluessel(email: &str) -> String {
     )
 }
 
-/// Prüft die Sperren und belegt den Versuch, bis das Ergebnis feststeht. `konto` leer: nur die Adresse.
+/// Checks the lockouts and occupies the attempt until the result is known. `konto` empty: only the address.
 fn gesperrt_pruefen<'a>(
     a: &'a App,
     adresse: &str,
@@ -85,7 +85,7 @@ fn gesperrt_pruefen<'a>(
         })
 }
 
-/// Erster Schritt: E-Mail und Passwort.
+/// First step: e-mail and password.
 pub(crate) async fn passwort_anmelden(
     a: &App,
     ip: &str,
@@ -140,7 +140,7 @@ pub(crate) async fn passwort_anmelden(
         .await
         .map_err(Anmeldefehler::Store)?;
     let mail = code_mail(&ms.absender_name, &z.email, &code.unwrap_or_default());
-    // Nicht über den Postausgang: Die Person muss erfahren, wenn der Code nicht rausgeht.
+    // Not via the outbox: the person has to learn if the code does not go out.
     let sendung = tokio::time::timeout(
         std::time::Duration::from_secs(20),
         a.o.mailer.send(&ms, mail),
@@ -158,7 +158,7 @@ pub(crate) async fn passwort_anmelden(
     }
 }
 
-/// Zweiter Schritt: Code aus der Mail oder der App. Liefert die Person und, ob es der Code der App war.
+/// Second step: code from the mail or the app. Returns the person and whether it was the app's code.
 pub(crate) async fn code_anmelden(
     a: &App,
     ip: &str,
@@ -184,7 +184,7 @@ pub(crate) async fn code_anmelden(
         return Err(Anmeldefehler::Abgelehnt);
     }
     let app = hash.is_none();
-    // Inzwischen Rechte über alle Kunden oder die zweite Stufe: Der Code aus der Mail reicht nicht mehr.
+    // Rights over all customers or the second factor in the meantime: the code from the mail is no longer enough.
     if !app
         && anmeldung::zugang(st, uid)
             .await
@@ -212,7 +212,7 @@ pub(crate) async fn code_anmelden(
     Ok((uid, app))
 }
 
-/// Nach dem zweiten Schritt: Hinweis-Mail bei unbekanntem Gerät und gegebenenfalls das Cookie dafür.
+/// After the second step: notice mail for an unknown device and, if applicable, the cookie for it.
 pub(crate) async fn geraet_nach_anmeldung(
     a: &App,
     h: &HeaderMap,
@@ -232,7 +232,7 @@ pub(crate) async fn geraet_nach_anmeldung(
     if bekannt.is_none() {
         hinweis_neues_geraet(a, uid, art).await;
     }
-    // Mit App-Code wird das Gerät nur wiedererkannt (keine Hinweis-Mail mehr); der Code bleibt nötig.
+    // With an app code the device is only recognised again (no more notice mail); the code is still needed.
     let neu = match (app, merken) {
         (true, _) if bekannt.is_none() => Some(false),
         (false, true) => Some(true),
@@ -340,7 +340,7 @@ pub(super) async fn passwort_vorschlag() -> Response {
     ok(json!({"passwort": anmeldung::vorschlag()}))
 }
 
-/// Was in einem Passwort dieser Person nicht vorkommen darf.
+/// What must not appear in a password of this person.
 async fn kontext(a: &App, u: &benutzer::Benutzer) -> Result<Vec<String>, StoreError> {
     let mut k = vec![u.name.clone(), u.email.clone()];
     if let Some((lokal, domain)) = u.email.split_once('@') {
@@ -377,7 +377,7 @@ async fn neues_passwort(
         .map_err(|e| failure("Save password", e))
 }
 
-/// Ein Link per Mail ersetzt die zweite Stufe nicht: Ist sie aktiv, braucht auch er ihren Code.
+/// A link by mail does not replace the second factor: if it is active, it needs its code, too.
 pub(super) async fn zweite_stufe_fuer_link(
     a: &App,
     ip: &str,
@@ -390,7 +390,7 @@ pub(super) async fn zweite_stufe_fuer_link(
     if !z.is_some_and(|z| z.zweistufig) {
         return Ok(());
     }
-    // „feld“: Die Seite meldet den Fehler am Codefeld, nicht am Passwort.
+    // „feld“: the page reports the error at the code field, not at the password.
     let am_codefeld = |text: &str| {
         api(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -621,7 +621,7 @@ pub(super) async fn zweistufig_aktivieren(State(a): St, h: HeaderMap, body: Byte
     }
     match anmeldung::zweite_stufe_aktivieren(&a.o.store, &a.o.schluessel, uid, &b.code, now).await {
         Ok(Some(codes)) => {
-            // Gemerkte Geräte sind jetzt nur noch bekannt: Ab sofort zählt der Code der App.
+            // Remembered devices are now only known: from now on the app's code counts.
             if let Err(e) = anmeldung::geraete_vergessen_merken(&a.o.store, uid).await {
                 return failure("Forget devices", e);
             }
@@ -671,7 +671,7 @@ pub(super) async fn geraet_entfernen(State(a): St, h: HeaderMap, Path(id): Path<
     }
 }
 
-/// Erneute Bestätigung mit Passwort (und Code, wenn die zweite Stufe aktiv ist).
+/// Renewed confirmation with password (and code if the second factor is active).
 pub(super) async fn bestaetigen_mit_passwort(
     a: &App,
     ip: &str,

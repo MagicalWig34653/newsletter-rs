@@ -38,10 +38,10 @@ const HINTS = {
   '05': 'Hier prüfen: Das Formular kann für den Bestätigungslink eine eigene Adresse haben.',
   '06': 'Hier prüfen: Die Formularliste zeigt je Formular Weg und Adresse der Bestätigung, mit denselben Namen wie im Dialog.',
   '07': 'Hier prüfen: Die Anmeldeseite läuft auf der Adresse des Newsletters.',
-  '08': 'Hier prüfen: Der Weg „Über Ihre Website (SDK)“ mit den Schritten: Dateien herunterladen, Schlüsseldatei erzeugen, Seite eintragen.',
+  '08': 'Hier prüfen: Der Weg „Über Ihre Website“ mit den Schritten: Dateien herunterladen, Schlüsseldatei erzeugen, Seite eintragen.',
   '10': 'Hier prüfen: Beim neuen Formular steht die Adresse für Bestätigungen direkt nach dem Namen, vorgewählt ist der Standard des Newsletters.',
   '09': 'Hier prüfen: Bei falscher Seite steht die Meldung direkt am Feld und sagt, was zu tun ist.',
-  '11': 'Hier prüfen: Im Dialog ist „Über Ihre Website (SDK)“ gewählt, darunter das Feld für die Seite.',
+  '11': 'Hier prüfen: Im Dialog ist „Über Ihre Website“ gewählt, darunter das Feld für die Seite.',
   '12': 'Hier prüfen: Ohne eigenen Standard ist die Adresse des Newsletter-Systems vorgewählt, ohne Warnung.',
   '13': 'Hier prüfen: Ein Fehler steht direkt am Feld „Seite auf Ihrer Website“; die Eingabe bleibt stehen.',
 };
@@ -100,7 +100,7 @@ for (const mode of ['hell', 'dunkel']) {
     await shot(p, '04-einstellungen-gespeichert', mode, device, card);
 
     // Way A: page on the website, before a key exists, and with a wrong address.
-    await p.getByLabel('Über Ihre Website (SDK)').check();
+    await p.getByLabel('Über Ihre Website').check();
     await shot(p, '08-einstellungen-website', mode, device, card);
     await p.locator('#link-page').fill('https://www.beispielpraxis.example.test/newsletter');
     fresh();
@@ -117,7 +117,7 @@ for (const mode of ['hell', 'dunkel']) {
     const choice = dlg.getByLabel('Adresse für Bestätigungen');
     await choice.waitFor();
     assert.match(await choice.locator('option:checked').innerText(), /^Standard des Newsletters \(news\.beispielpraxis\.example\.test, Eigene Domain \(DNS\)\)$/);
-    assert.deepEqual(await choice.locator('option').allInnerTexts().then((t) => t.slice(1)), ['Eigene Domain (DNS)', 'Über Ihre Website (SDK)']);
+    assert.deepEqual(await choice.locator('option').allInnerTexts().then((t) => t.slice(1)), ['Eigene Domain (DNS)', 'Über Ihre Website']);
     await choice.scrollIntoViewIfNeeded();
     await shot(p, '10-formular-neu-adresswahl', mode, device, '#form-address', 'center');
     await choice.selectOption('website');

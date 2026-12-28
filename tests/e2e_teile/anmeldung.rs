@@ -1,4 +1,4 @@
-//! Anmeldung mit E-Mail und Passwort, Mail-Code, Authenticator-App, gemerkte Geräte, Assistent (Karte CE6D8F74).
+//! Login with e-mail and password, mail code, authenticator app, remembered devices, assistant (card CE6D8F74).
 
 use super::*;
 use hmac::{Hmac, KeyInit, Mac};
@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 const PASSWORT: &str = "Blauer-Kranich-am-Teich-7";
 const NEUES_PASSWORT: &str = "Gruene-Wiese-hinterm-Haus-9";
 
-/// Ein Browser: eigene Adresse (hinter dem eingetragenen Proxy) und eigene Cookies.
+/// A browser: own address (behind the registered proxy) and own cookies.
 pub(super) struct Browser<'a> {
     app: &'a App,
     ip: String,
@@ -111,7 +111,7 @@ async fn start_anmeldung(extra: &[(&str, &str)]) -> App {
     start_with(None, None, &e).await
 }
 
-/// `newsletter benutzer …` mit derselben Datenbank wie der laufende Server.
+/// `newsletter benutzer …` with the same database as the running server.
 fn cli(app: &App, args: &[&str]) -> (bool, String) {
     let mut all = vec!["benutzer"];
     all.extend_from_slice(args);
@@ -119,15 +119,15 @@ fn cli(app: &App, args: &[&str]) -> (bool, String) {
     (ok, stdout.trim().to_string())
 }
 
-/// Legt eine Person an und liefert das Token ihres Einrichtungslinks.
+/// Creates a person and returns the token of their setup link.
 fn einladen(app: &App, email: &str, name: &str) -> String {
     let (ok, link) = cli(app, &["anlegen", "--email", email, "--name", name]);
     assert!(ok, "{link}");
     token(&link)
 }
 
-/// Die Betreiberin (erster Zugang vom Server, Rechte über alle Kunden) und eine Mitarbeiterin ohne diese.
-/// Liefert die Adresse der Mitarbeiterin mit gesetztem Passwort.
+/// The operator (first access from the server, rights over all customers) and a staff member without these.
+/// Returns the staff member's address with a password set.
 async fn mitarbeiterin(app: &App) -> String {
     einladen(app, &unique("betrieb"), "Betrieb");
     let email = unique("kim");
@@ -163,7 +163,7 @@ fn falsch(code: &str) -> String {
     }
 }
 
-/// RFC 6238, unabhängig von der Umsetzung im Programm.
+/// RFC 6238, independent of the implementation in the program.
 fn totp(geheimnis: &str, schritt: i64) -> String {
     let mut bits = 0u32;
     let mut n = 0;
@@ -192,7 +192,7 @@ fn jetzt_schritt() -> i64 {
     chrono::Utc::now().timestamp() / 30
 }
 
-/// Schaltet für die angemeldete Person die zweite Stufe ein; liefert Geheimnis und Wiederherstellungscodes.
+/// Switches the second factor on for the logged-in person; returns secret and recovery codes.
 async fn zweite_stufe_an(b: &mut Browser<'_>) -> (String, Vec<String>) {
     let r = b.post("account/two-factor/begin", json!({})).await;
     assert_eq!(r.status, 200, "{}", r.v);
@@ -215,7 +215,7 @@ async fn zweite_stufe_an(b: &mut Browser<'_>) -> (String, Vec<String>) {
     (geheimnis, codes)
 }
 
-/// Anmeldung mit Mail-Code bis zur Sitzung.
+/// Login with mail code up to the session.
 async fn anmelden_mit_code(app: &App, b: &mut Browser<'_>, email: &str, merken: bool) {
     let vorher = app.mail_count(email).await;
     let r = b.anmelden(email, PASSWORT).await;
@@ -263,7 +263,7 @@ async fn x_passwort_regeln_und_vorschlag() {
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
     assert!(b.angemeldet().await);
-    // Der Link ist verbraucht.
+    // The link is used up.
     let r = browser(&app, "10.1.0.2")
         .post(
             "setup/password",
@@ -286,7 +286,7 @@ async fn x_neues_geraet_mail_code_dann_gemerktes_geraet() {
     let vorgang = r.v["vorgang"].clone();
     let code = mail_code(&app, &email, 1).await;
 
-    // Falscher Code, und der Code gilt nur für diese Anmeldung.
+    // Wrong code, and the code is valid only for this login.
     let r = b
         .post(
             "sign-in/code",
@@ -315,15 +315,15 @@ async fn x_neues_geraet_mail_code_dann_gemerktes_geraet() {
     for teil in ["HttpOnly", "SameSite=Strict", "Max-Age=7776000"] {
         assert!(geraet.contains(teil), "{geraet}");
     }
-    // Hinweis-Mail zum neuen Gerät.
+    // Notice mail about the new device.
     app.mail_id(&email, "Neue Anmeldung").await;
-    // Einmalig.
+    // Single use.
     let r = browser(&app, "10.2.0.2")
         .post("sign-in/code", json!({"vorgang": vorgang, "code": code}))
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
 
-    // Abmelden, wieder anmelden: kein Code mehr.
+    // Log out, log in again: no code any more.
     assert_eq!(b.post("sign-out", json!({})).await.status, 200);
     let mails = app.mail_count(&email).await;
     let r = b.anmelden(&email, PASSWORT).await;
@@ -332,7 +332,7 @@ async fn x_neues_geraet_mail_code_dann_gemerktes_geraet() {
     app.wait_for_outbox().await;
     assert_eq!(app.mail_count(&email).await, mails, "keine neue Mail");
 
-    // In der Liste und wieder entfernbar; danach wieder ein Code.
+    // In the list and removable again; after that a code again.
     let k = b.get("account/sign-in").await;
     let geraete = k.v["geraete"].as_array().unwrap();
     assert_eq!(geraete.len(), 1, "{}", k.v);
@@ -373,7 +373,7 @@ async fn x_code_ist_nach_fuenf_versuchen_und_zehn_minuten_tot() {
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
 
-    // Abgelaufen: die Zeit in der Datenbank zurückdrehen.
+    // Expired: turn back the time in the database.
     let r = b.anmelden(&email, PASSWORT).await;
     let vorgang = r.v["vorgang"].clone();
     let code = mail_code(&app, &email, 2).await;
@@ -397,7 +397,7 @@ async fn x_zweite_stufe_ersetzt_den_mail_code() {
     b.post("sign-out", json!({})).await;
     let mails = app.mail_count(&email).await;
 
-    // Auch auf dem gemerkten Gerät wird der Code der App verlangt, und es kommt keine Mail.
+    // On the remembered device too the app's code is demanded, and no mail comes.
     let r = b.anmelden(&email, PASSWORT).await;
     assert_eq!(r.v["schritt"], "zweitfaktor", "{}", r.v);
     let vorgang = r.v["vorgang"].clone();
@@ -415,7 +415,7 @@ async fn x_zweite_stufe_ersetzt_den_mail_code() {
     assert_eq!(r.status, 200, "{}", r.v);
     assert_eq!(app.mail_count(&email).await, mails);
 
-    // Derselbe App-Code gilt kein zweites Mal.
+    // The same app code is not valid a second time.
     let mut c = browser(&app, "10.4.0.2");
     let r = c.anmelden(&email, PASSWORT).await;
     let vorgang = r.v["vorgang"].clone();
@@ -423,7 +423,7 @@ async fn x_zweite_stufe_ersetzt_den_mail_code() {
         .post("sign-in/code", json!({"vorgang": vorgang, "code": jetzt}))
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
-    // Ein Wiederherstellungscode gilt genau einmal.
+    // A recovery code is valid exactly once.
     let r = c
         .post(
             "sign-in/code",
@@ -442,7 +442,7 @@ async fn x_zweite_stufe_ersetzt_den_mail_code() {
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
 
-    // Ausschalten: wieder Mail-Code auf neuen Geräten.
+    // Switch off: mail code on new devices again.
     let r = c.post("account/two-factor/disable", json!({})).await;
     assert_eq!(r.status, 200, "{}", r.v);
     let r = browser(&app, "10.4.0.4").anmelden(&email, PASSWORT).await;
@@ -469,7 +469,7 @@ async fn x_passwort_vergessen_beendet_sitzungen_und_vergisst_geraete() {
     let t = token(&link(&mail, "/admin/setup"));
     let p = neu.get(&format!("setup?token={t}")).await;
     assert_eq!(p.v["zweistufig"], true, "{}", p.v);
-    // Die zweite Stufe bleibt nötig: das Postfach allein reicht nicht.
+    // The second factor stays necessary: the mailbox alone is not enough.
     let r = neu
         .post(
             "setup/password",
@@ -477,7 +477,7 @@ async fn x_passwort_vergessen_beendet_sitzungen_und_vergisst_geraete() {
         )
         .await;
     assert_eq!(r.status, 422, "{}", r.v);
-    // Die Antwort sagt, welches Feld gemeint ist, sonst markiert die Seite das Passwort.
+    // The answer says which field is meant, otherwise the page marks the password.
     assert_eq!(r.v["feld"], "code", "{}", r.v);
     let r = neu
         .post(
@@ -505,14 +505,14 @@ async fn x_gesperrt_und_keine_antwort_verraet_ein_konto() {
     let app = start_anmeldung(&[]).await;
     let email = mitarbeiterin(&app).await;
     let fremd = unique("niemand");
-    // Falsches Passwort, unbekannte Adresse, gesperrte Person: dieselbe Antwort.
+    // Wrong password, unknown address, locked person: the same answer.
     let a = browser(&app, "10.6.0.1")
         .anmelden(&email, NEUES_PASSWORT)
         .await;
     let b = browser(&app, "10.6.0.2").anmelden(&fremd, PASSWORT).await;
     assert_eq!((a.status, &a.v), (401, &b.v));
     assert_eq!(b.status, 401);
-    // Die Sperre je Adresse kommt bei beiden beim fünften Versuch.
+    // The lockout per address comes on the fifth attempt for both.
     for (ip, wer) in [("10.6.1.1", &email), ("10.6.1.2", &fremd)] {
         let mut x = browser(&app, ip);
         for _ in 0..4 {
@@ -521,10 +521,10 @@ async fn x_gesperrt_und_keine_antwort_verraet_ein_konto() {
         let r = x.anmelden(wer, NEUES_PASSWORT).await;
         assert_eq!(r.status, 429, "{}", r.v);
         assert!(r.v["gesperrt_bis"].is_string(), "{}", r.v);
-        // Auch das richtige Passwort kommt jetzt nicht durch.
+        // Now the right password does not get through either.
         assert_eq!(x.anmelden(wer, PASSWORT).await.status, 429);
     }
-    // Gesperrter Zugang: wie ein falsches Passwort.
+    // Locked access: like a wrong password.
     sqlx::query("UPDATE users SET disabled_at = UTC_TIMESTAMP() WHERE email = ?")
         .bind(&email)
         .execute(app.store.pool())
@@ -534,7 +534,7 @@ async fn x_gesperrt_und_keine_antwort_verraet_ein_konto() {
     assert_eq!((r.status, &r.v), (401, &b.v));
 }
 
-/// Karte 6187D96D: Eine Sperre nennen Verwaltung und Anmeldeseite des Assistenten mit demselben Satz samt Ende.
+/// Card 6187D96D: administration and the assistant's login page name a lockout with the same sentence, with its end.
 #[tokio::test]
 async fn x_sperre_gleicher_text_in_verwaltung_und_beim_assistenten() {
     let app = start_anmeldung(&[("NEWSLETTER_MCP_HTTP", "an")]).await;
@@ -546,7 +546,7 @@ async fn x_sperre_gleicher_text_in_verwaltung_und_beim_assistenten() {
     }
     let r = b.anmelden(&email, NEUES_PASSWORT).await;
     assert_eq!(r.status, 429, "{}", r.v);
-    // Auf die volle Minute aufgerundet, in deutscher Zeit, wie die Oberfläche der Verwaltung.
+    // Rounded up to the full minute, in German time, like the administration interface.
     let bis = chrono::DateTime::parse_from_rfc3339(r.v["gesperrt_bis"].as_str().unwrap()).unwrap();
     let bis = (bis + chrono::Duration::seconds(59))
         .with_timezone(&chrono_tz::Europe::Berlin)
@@ -616,7 +616,7 @@ async fn x_sperre_je_konto_nach_fuenfzig_versuchen() {
 #[tokio::test]
 async fn x_betreiber_nur_mit_zweiter_stufe_und_bestaetigen_mit_passwort() {
     let app = start_anmeldung(&[]).await;
-    // Die Betreiberin (Rechte über alle Kunden) kann ohne zweite Stufe kein Passwort setzen.
+    // The operator (rights over all customers) cannot set a password without the second factor.
     let chef = unique("betrieb");
     let t = einladen(&app, &chef, "Betrieb");
     let r = browser(&app, "10.9.1.1")
@@ -624,7 +624,7 @@ async fn x_betreiber_nur_mit_zweiter_stufe_und_bestaetigen_mit_passwort() {
         .await;
     assert_eq!(r.status, 422, "{}", r.v);
 
-    // Die Mitarbeiterin bestätigt sensible Änderungen mit dem Passwort.
+    // The staff member confirms sensitive changes with the password.
     let email = unique("kim");
     let t = einladen(&app, &email, "Kim Beispiel");
     let mut b = browser(&app, "10.9.1.2");
@@ -648,7 +648,7 @@ async fn x_betreiber_nur_mit_zweiter_stufe_und_bestaetigen_mit_passwort() {
         b.post("account/two-factor/begin", json!({})).await.status,
         200
     );
-    // Wird die Person zur Betreiberin, geht das Passwort allein nicht mehr.
+    // If the person becomes an operator, the password alone no longer works.
     sqlx::query("UPDATE users SET superadmin = 1 WHERE email = ?")
         .bind(&email)
         .execute(app.store.pool())
@@ -675,7 +675,7 @@ async fn x_mailserver_gestoert_notweg_am_server() {
         "{}",
         r.v
     );
-    // Notweg: ein Link vom Server.
+    // Emergency way: a link from the server.
     let (ok, ausgabe) = cli(&app, &["link", "--email", &email]);
     assert!(ok);
     let mut b = browser(&app, "10.10.0.2");
@@ -686,7 +686,7 @@ async fn x_mailserver_gestoert_notweg_am_server() {
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
-    // Und die zweite Stufe lässt sich am Server ausschalten (verlorenes Handy ohne Codes).
+    // And the second factor can be switched off on the server (lost phone without codes).
     zweite_stufe_an(&mut b).await;
     assert!(cli(&app, &["zweistufig-aus", "--email", &email]).0);
     let an: i64 =
@@ -832,7 +832,7 @@ async fn x_assistent_verbinden_mit_passwort() {
     assert!(tokens["access_token"].is_string(), "{tokens}");
 }
 
-/// Das Token aus dem Link der neuesten Mail mit diesem Betreff.
+/// The token from the link of the newest mail with this subject.
 async fn mail_token(app: &App, email: &str, betreff: &str, nr: u64) -> String {
     for _ in 0..200 {
         if app.mail_count(email).await >= nr {

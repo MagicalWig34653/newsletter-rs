@@ -58,8 +58,8 @@ pub async fn run(st: &Store) -> Result<(), StoreError> {
         sqlx::query_as("SELECT group_id, `right` FROM user_group_rights")
             .fetch_all(&mut *tx)
             .await?;
-    // (role id, name, rights)
-    let mut roles: Vec<(u64, String, BTreeSet<&str>)> = Vec::new();
+    // (role id, rights)
+    let mut roles: Vec<(u64, BTreeSet<&str>)> = Vec::new();
     for g in &groups {
         let effective: BTreeSet<&str> = rights
             .iter()
@@ -70,12 +70,14 @@ pub async fn run(st: &Store) -> Result<(), StoreError> {
         let mut attempt = 1;
         let role = loop {
             let name = role_name(&g.name, &g.newsletter, attempt);
-            // Names compare like the unique key does: without regard to case.
-            match roles
-                .iter()
-                .find(|(_, n, _)| n.to_lowercase() == name.to_lowercase())
-            {
-                Some((id, _, has)) if *has == effective => break *id,
+            // The database decides which names are equal, as the unique key does: case, accents, „ß“/„ss“ and
+            // trailing spaces do not tell names apart.
+            let taken: Option<u64> = sqlx::query_scalar("SELECT id FROM roles WHERE name = ?")
+                .bind(&name)
+                .fetch_optional(&mut *tx)
+                .await?;
+            match taken.and_then(|id| roles.iter().find(|(role, _)| *role == id)) {
+                Some((id, has)) if *has == effective => break *id,
                 Some(_) => attempt += 1,
                 None => {
                     let id = sqlx::query("INSERT INTO roles (name, description) VALUES (?, ?)")
@@ -95,7 +97,7 @@ pub async fn run(st: &Store) -> Result<(), StoreError> {
                             .execute(&mut *tx)
                             .await?;
                     }
-                    roles.push((id, name, effective.clone()));
+                    roles.push((id, effective.clone()));
                     break id;
                 }
             }

@@ -31,7 +31,7 @@
   let entfernenFrage = $state<Passkey | null>(null);
   const moeglich = passkeysMoeglich();
   let anmeldestand = $state<Anmeldestand | null>(null);
-  // Mit Passwort darf auch der letzte Passkey weg (bei Rechten über alle Kunden nur mit zweiter Stufe).
+  // With a password the last passkey may go too (with rights over all customers only with a second factor).
   const passwortTraegt = $derived(!!anmeldestand && anmeldestand.passwort && (anmeldestand.zweistufig || !anmeldestand.nur_mit_zweiter_stufe));
 
   async function laden() {
@@ -45,7 +45,7 @@
     geraeteLaden();
   });
 
-  // ---- Profil: der Name gilt sofort, die Anmelde-Adresse erst nach dem Klick in der Mail.
+  // ---- Profile: the name applies at once, the sign-in address only after the click in the mail.
   let profil = $state<Meldetext | null>(null);
   let aendern = $state<'name' | 'adresse' | null>(null);
   let eingabe = $state('');
@@ -82,7 +82,7 @@
     if (name) await sitzungLaden();
   }
 
-  // ---- Angemeldete Geräte
+  // ---- Signed-in devices
   let geraete = $state<Angemeldet[] | null>(null);
   let geraeteFehler = $state<string | null>(null);
   let geraeteMeldung = $state<Meldetext | null>(null);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Einstellungen der .env per Menü (whiptail oder dialog) oder per Kommandozeile ändern.
+# Change the settings in .env via a menu (whiptail or dialog) or on the command line.
 #
 # Aufruf: deploy/swarm/settings.sh [Optionen]
 #   (ohne Aktion)     Menü starten (braucht whiptail oder dialog)
@@ -20,12 +20,12 @@
 #   --no-color        ohne Farben (auch NO_COLOR=1); --no-tui: Rückfragen als Zeile
 #   -h, --help        diese Hilfe
 #
-# Metadaten: config-registry.tsv (Typ, Grenzen, Default) und config-help.tsv (Erklärungen) neben diesem Skript.
-# Geheimnisse (DB_PASSWORD, NEWSLETTER_ENCRYPTION_KEY, MariaDB-Passwörter) werden nie angezeigt und nie in die Datei
-# geschrieben; im Swarm sind sie Docker-Secrets (setup.sh legt sie an, --secret-file bzw. Menü „Geheimnisse“ ersetzt sie). Gespeichert wird atomar mit Modus 0600, vorher entsteht eine
-# Sicherung <Datei>.bak.JJJJMMTT-HHMMSS. Werte mit Leerzeichen oder Sonderzeichen stehen in Anführungszeichen, denn
-# update.sh liest die .env per Bash. Ausgerollt wird nur im Menü ("Anwenden") nach Bestätigung (update.sh --redeploy);
-# --set, --unset, --secret, --secret-file und --generate rollen nie aus.
+# Metadata: config-registry.tsv (type, limits, default) and config-help.tsv (explanations) next to this script.
+# Secrets (DB_PASSWORD, NEWSLETTER_ENCRYPTION_KEY, MariaDB passwords) are never shown and never written to the file;
+# in the swarm they are Docker secrets (setup.sh creates them, --secret-file or the menu "Geheimnisse" replaces them).
+# Saving is atomic with mode 0600, after a backup <file>.bak.YYYYMMDD-HHMMSS. Values with spaces or special characters
+# are quoted because update.sh reads .env with Bash. Only the menu ("Anwenden") rolls out, after confirmation
+# (update.sh --redeploy); --set, --unset, --secret, --secret-file and --generate never roll out.
 set -euo pipefail
 
 if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
@@ -45,22 +45,22 @@ source "$SETTINGS_DIR/lib.sh"
 source "$SETTINGS_DIR/lock.sh"
 # shellcheck source=deploy/swarm/secrets.sh
 source "$SETTINGS_DIR/secrets.sh"
-# Wer anderes ausrollt (Compose), setzt SETTINGS_UPDATE_SH auf sein update.sh.
+# Whoever rolls out differently (Compose) sets SETTINGS_UPDATE_SH to their update.sh.
 SETTINGS_UPDATE_SH="${SETTINGS_UPDATE_SH:-$SETTINGS_DIR/update.sh}"
 
 die() { echo "Fehler: $*" >&2; exit 1; }
 
-# ---------------------------------------------------------------- Tabelle
+# ---------------------------------------------------------------- table
 declare -a KEYS=() GRUPPEN=()
 declare -A T_GROUP_SEEN=() T_GROUP=() T_TYPE=() T_DEF=() T_UNIT=() T_MIN=() T_MAX=() T_CHOICES=() T_APPLY=() T_SECRET=() T_SUM=() T_HELP=()
 
 load_tables() {
   local k g ty d u mn mx ch ap se sm t
   for t in "$TSV_EXTRA" "$TSV_REGISTRY"; do [ -r "$t" ] || die "Tabelle fehlt: $t"; done
-  # Unit Separator als Trenner: Tabulatoren würden leere Felder zusammenziehen.
+  # Unit separator as delimiter: tabs would collapse empty fields.
   while IFS=$'\x1f' read -r k g ty d u mn mx ch ap se sm; do
     [ -n "$k" ] || continue
-    [ "${SETTINGS_MODE:-swarm}" != compose ] || g="${g/Abbild und Stack/Abbild}" # Stack ist ein Swarm-Begriff
+    [ "${SETTINGS_MODE:-swarm}" != compose ] || g="${g/Abbild und Stack/Abbild}" # stack is a swarm term
     T_GROUP[$k]="$g"; T_TYPE[$k]="$ty"; T_DEF[$k]="$d"; T_UNIT[$k]="$u"; T_MIN[$k]="$mn"; T_MAX[$k]="$mx"
     T_CHOICES[$k]="$ch"; T_APPLY[$k]="$ap"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"
     KEYS+=("$k")
@@ -79,7 +79,7 @@ retired_hint() { # KEY
   esac
   printf ' (aufräumen: Menüpunkt „Alte Zeilen aufräumen“ oder --unset %s).' "$1"
 }
-is_secret() { # Tabelle entscheidet; unbekannte Namen mit PASS/SECRET/TOKEN/KEY gelten vorsichtshalber als Geheimnis
+is_secret() { # the table decides; unknown names with PASS/SECRET/TOKEN/KEY count as a secret to be safe
   if is_known "$1"; then [ "${T_SECRET[$1]}" = 1 ]; return; fi
   [[ ${1^^} == *PASS* || ${1^^} == *SECRET* || ${1^^} == *TOKEN* || ${1^^} == *KEY* || ${1^^} == *DATABASE_URL* ]]
 }
@@ -92,13 +92,13 @@ secret_hint() {
   printf '%s ist ein Geheimnis und steht nie in der .env. Im Swarm ist es ein Docker-Secret. Ersetzen: settings.sh --secret %s (Eingabe), --secret-file %s=<Datei> oder im Menü.' "$1" "$1" "$1"
 }
 
-# ---------------------------------------------------------------- Env-Datei lesen
+# ---------------------------------------------------------------- reading the env file
 declare -a ENV_LINES=() ENV_BADLINES=()
 declare -A ENV_VAL=() ENV_COUNT=() ENV_QUOTEBAD=() PEND_SET=() PEND_UNSET=()
 ENV_EXISTS=0
 
-# Ein Wert ist so zu lesen, wie Bash ihn beim Einlesen (". .env") sieht. Nur drei Formen sind sicher und werden
-# geschrieben: ohne Anführungszeichen (nur unkritische Zeichen), in einfachen oder in doppelten Anführungszeichen.
+# A value has to be read the way Bash sees it when sourcing (". .env"). Only three forms are safe and get written:
+# without quotes (harmless characters only), in single quotes or in double quotes.
 SAFE_BARE='^[A-Za-z0-9_./:@%+,=#-]*$'
 env_load() {
   local line key raw value n=0
@@ -129,14 +129,14 @@ env_load() {
   fi
 }
 
-# Wert so schreiben, dass Bash ihn unverändert liest. validate() lehnt ab, was hier nicht sicher ginge.
+# Write a value so that Bash reads it unchanged. validate() rejects what could not be written safely here.
 quote_value() {
   if [[ $1 =~ $SAFE_BARE ]]; then printf '%s' "$1"
   elif [[ $1 != *"'"* ]]; then printf "'%s'" "$1"
   else printf '"%s"' "$1"; fi
 }
 
-# ---------------------------------------------------------------- wirksamer Zustand (Datei + offene Änderungen)
+# ---------------------------------------------------------------- effective state (file + pending changes)
 in_file() { [ -n "${ENV_COUNT[$1]+x}" ]; }
 eff_value() {
   if [ -n "${PEND_UNSET[$1]+x}" ]; then printf '%s' "${T_DEF[$1]-}"
@@ -148,7 +148,7 @@ queue_set() { unset 'PEND_UNSET[$1]'; PEND_SET[$1]="$2"; }
 queue_unset() { unset 'PEND_SET[$1]'; if in_file "$1"; then PEND_UNSET[$1]=1; fi; }
 pending_count() { echo $(( ${#PEND_SET[@]} + ${#PEND_UNSET[@]} )); }
 
-# ---------------------------------------------------------------- Prüfung eines Werts
+# ---------------------------------------------------------------- validation of one value
 V_ERR=""
 cidr_ok() {
   local c="$1" ip pre="" max=32 o
@@ -165,7 +165,7 @@ mailbox_ok() {
   [[ $1 =~ ^[A-Za-z0-9._%+!-]+@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,63}$ ]] &&
     [[ ${1%@*} != .* && ${1%@*} != *. && $1 != *..* ]]
 }
-list_ok() { # Prüffunktion kommagetrennte Liste (Leerraum um Einträge erlaubt)
+list_ok() { # check function for a comma separated list (whitespace around entries allowed)
   local fn="$1" item IFS=,
   for item in $2; do
     item="${item#"${item%%[![:space:]]*}"}"; item="${item%"${item##*[![:space:]]}"}"
@@ -175,7 +175,7 @@ list_ok() { # Prüffunktion kommagetrennte Liste (Leerraum um Einträge erlaubt)
 url_ok() { [[ $1 =~ ^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[^[:space:]]*)?$ ]]; }
 origin_ok() { [[ $1 =~ ^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$ ]]; }
 
-validate_text() { # WERT REGEL
+validate_text() { # VALUE RULE
   local v="$1"
   case "$2" in
     text|command) ;;
@@ -199,8 +199,8 @@ validate_text() { # WERT REGEL
   esac
 }
 
-# Prüft einen Wert gegen die Tabelle; Rückgabe 0 = gültig, sonst Meldung in V_ERR.
-validate() { # KEY WERT
+# Check a value against the table; returns 0 = valid, else a message in V_ERR.
+validate() { # KEY VALUE
   local k="$1" v="$2" type base rule="" opt=0
   type="${T_TYPE[$k]}"; base="${type%%:*}"; [[ $type == *:* ]] && rule="${type#*:}"
   if [[ $base == *\? ]]; then base="${base%\?}"; opt=1; fi
@@ -256,7 +256,7 @@ effect_text() {
     *) echo "${T_APPLY[$1]}" ;;
   esac
 }
-show_val() { # KEY WERT -> Anzeige (Geheimnisse nie)
+show_val() { # KEY VALUE -> display (never secrets)
   if is_secret "$1"; then if [ -n "$2" ]; then printf '***'; else printf '(leer)'; fi
   elif [ -z "$2" ]; then printf '(leer)'; else printf '%s' "$2"; fi
 }
@@ -272,7 +272,7 @@ info_text() {
     "$(show_val "$k" "${T_DEF[$k]}")" "$(show_val "$k" "$(eff_value "$k")")" "$(state_label "$k")" "$(effect_text "$k")"
 }
 
-# ---------------------------------------------------------------- Prüfung der gesamten Datei
+# ---------------------------------------------------------------- validation of the whole file
 declare -a CHK_ERR=() CHK_WARN=()
 check_all() {
   CHK_ERR=(); CHK_WARN=()
@@ -288,7 +288,7 @@ check_all() {
     [ -z "${PEND_SET[$k]+x}" ] || v="${PEND_SET[$k]}"
     if is_retired "$k"; then CHK_WARN+=("$(retired_hint "$k")"); continue; fi
     if is_secret "$k"; then
-      # Compose kennt keine Docker-Secrets: dort stehen die Geheimnisse in der .env (Modus 0600, nie im Repo).
+      # Compose has no Docker secrets: there the secrets are in .env (mode 0600, never in the repo).
       [ -z "$v" ] || [ "${SETTINGS_MODE:-swarm}" = compose ] || CHK_ERR+=("$k: Geheimnis in der Datei. Entfernen mit --unset $k; im Swarm ist es ein Docker-Secret.")
       continue
     fi
@@ -302,13 +302,13 @@ check_all() {
     is_readonly "$k" && continue
     validate "$k" "$v" || CHK_ERR+=("$k=$v: $V_ERR")
   done
-  # Abhängigkeiten, wie das Programm sie beim Start prüft
+  # Dependencies, as the program checks them at startup
   if [ "${SETTINGS_MODE:-swarm}" != compose ]; then check_node; fi
   v="$(eff_value NEWSLETTER_PUBLIC_URL)"
   if [[ $v == http://* ]]; then CHK_WARN+=("NEWSLETTER_PUBLIC_URL=$v ohne https: Passkeys für die Verwaltung gehen dann nicht (nur für Probeläufe).") ; fi
   return 0
 }
-# Bevorzugter Node: eigener Dienst mit eigenem Port (stack.node.yaml), der allgemeine Dienst bleibt als Ersatz.
+# Preferred node: separate service with its own port (stack.node.yaml), the general service stays as fallback.
 check_node() {
   local node port allg vorhanden
   node="$(eff_value NEWSLETTER_BEVORZUGTER_NODE)"
@@ -328,7 +328,7 @@ check_node() {
       CHK_ERR+=("NEWSLETTER_BEVORZUGTER_NODE=$node ist kein Node dieses Swarms. Vorhanden: $(paste -sd, - <<<"$vorhanden" | sed 's/,/, /g').")
   fi
 }
-print_check() { # Rückgabe 1 bei Fehlern
+print_check() { # returns 1 on errors
   local m
   for m in ${CHK_ERR[@]+"${CHK_ERR[@]}"}; do echo "FEHLER   $m"; done
   for m in ${CHK_WARN[@]+"${CHK_WARN[@]}"}; do echo "WARNUNG  $m"; done
@@ -336,7 +336,7 @@ print_check() { # Rückgabe 1 bei Fehlern
   [ "${#CHK_ERR[@]}" -eq 0 ]
 }
 
-# ---------------------------------------------------------------- Schreiben
+# ---------------------------------------------------------------- writing
 declare -a NEW_LINES=() TMPFILES=()
 cleanup() { sperre_geben; local f; for f in ${TMPFILES[@]+"${TMPFILES[@]}"}; do rm -f "$f"; done; }
 
@@ -359,7 +359,7 @@ build_new_lines() {
     for i in "${!NEW_LINES[@]}"; do
       [[ ${NEW_LINES[$i]} == "$k="* ||
         ($k == NEWSLETTER_RELEASE_CHANNEL && ${NEW_LINES[$i]} == NEWSLETTER_RELEASE_KANAL=*) ]] || continue
-      # Ein Geheimnis wird gelöscht, nicht auskommentiert: es soll nicht als Kommentar lesbar bleiben.
+      # A secret is deleted, not commented out: it must not remain readable as a comment.
       if is_secret "$k"; then NEW_LINES[i]=$'\x01'; else NEW_LINES[i]="# ${NEW_LINES[$i]}"; fi
     done
   done
@@ -367,10 +367,10 @@ build_new_lines() {
   NEW_LINES=(${kept[@]+"${kept[@]}"})
 }
 
-# Schreibt NEW_LINES atomar mit Modus 0600 nach DATEI (temporäre Datei im selben Ordner, dann mv).
-write_atomic() { # DATEI
+# Writes NEW_LINES atomically with mode 0600 to FILE (temporary file in the same folder, then mv).
+write_atomic() { # FILE
   local tmp
-  # jeder Schritt einzeln geprüft: unter "write_env || …" wirkt set -e nicht
+  # every step checked on its own: set -e has no effect under "write_env || …"
   tmp="$(umask 077; mktemp "$(dirname "$1")/.settings.XXXXXX")" || return 1
   TMPFILES+=("$tmp")
   if [ "${#NEW_LINES[@]}" -gt 0 ]; then printf '%s\n' "${NEW_LINES[@]}" > "$tmp" || return 1; else : > "$tmp" || return 1; fi
@@ -380,19 +380,19 @@ write_atomic() { # DATEI
 }
 
 BACKUP_PATH=""
-nicht_gespeichert() { # TEXT: Meldung im Menü bzw. auf stderr, Sperre zurückgeben
+nicht_gespeichert() { # TEXT: message in the menu or on stderr, give the lock back
   if [ -n "${UI_MODE:-}" ]; then ui_msg "Nicht gespeichert" "$1"$'\n\n'"Die Änderungen bleiben vorgemerkt."
   else echo "Fehler: $1"$'\n'"Nicht gespeichert." >&2; fi
   sperre_geben
 }
-write_env() { # Rückgabe 1 = nicht gespeichert (Meldung ist ausgegeben)
+write_env() { # returns 1 = not saved (the message has been printed)
   [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
   [ ! -L "$ENV_FILE" ] || die "Die .env darf kein Symlink sein"
   local ts bak n=1
   local stack_name; stack_name="$(eff_value STACK || true)"
-  # Nie zugleich mit update.sh: die Sperre gilt nur für das Schreiben, das Ausrollen nimmt update.sh selbst.
+  # Never at the same time as update.sh: the lock covers the writing only, update.sh takes it itself for the rollout.
   sperre_nehmen "${stack_name:-newsletter}" "settings.sh" || { nicht_gespeichert "$SPERRE_MELDUNG"; return 1; }
-  env_load # unter der Sperre neu lesen: update.sh kann den Tag seit dem Start geändert haben
+  env_load # reread under the lock: update.sh may have changed the tag since the launch
   build_new_lines
   BACKUP_PATH=""
   if [ "${NEW_LINES[*]-}" = "${ENV_LINES[*]-}" ] && [ "${#NEW_LINES[@]}" = "${#ENV_LINES[@]}" ]; then
@@ -408,7 +408,7 @@ write_env() { # Rückgabe 1 = nicht gespeichert (Meldung ist ausgegeben)
   sperre_geben
 }
 
-redact_line() { # Zeile ohne Geheimnis
+redact_line() { # line without a secret
   if [[ $1 =~ ^#?[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.+)$ ]] && is_secret "${BASH_REMATCH[1]}"; then printf '%s=***' "${BASH_REMATCH[1]}"
   else printf '%s' "$1"; fi
 }
@@ -428,7 +428,7 @@ no_rollout_text() { # EFFECT (script or none)
   if [ "$1" = script ]; then echo "Kein Ausrollen nötig: update.sh liest die Werte beim nächsten Aufruf."
   else echo "Kein Ausrollen nötig: Die alten Zeilen wirkten schon nicht mehr."; fi
 }
-review_text() { # Änderungen, Diff und Prüfung (ohne Geheimnisse)
+review_text() { # changes, diff and check (without secrets)
   local k old new before after line effect
   echo "ÄNDERUNGEN"
   for k in $(printf '%s\n' ${PEND_SET[@]+"${!PEND_SET[@]}"} ${PEND_UNSET[@]+"${!PEND_UNSET[@]}"} | sort -u); do
@@ -460,7 +460,7 @@ secret_menu() {
     ui_size
     wt --title "Geheimnisse ersetzen" --cancel-button Abbrechen --menu "Der alte Wert wird nie angezeigt. Esc: zurück" "$UI_H" "$UI_W" 5 \
       DB_PASSWORD "Passwort des Datenbank-Benutzers" \
-      NEWSLETTER_ENCRYPTION_KEY "Schlüssel der Mailserver-Passwörter neu erzeugen" || return 0
+      NEWSLETTER_ENCRYPTION_KEY "Schlüssel für die Geheimnisse in der Datenbank neu erzeugen" || return 0
     k="$UI_OUT"
     if [ "$k" = NEWSLETTER_ENCRYPTION_KEY ]; then
       ui_yesno "$k" "Neuen Zufallsschlüssel erzeugen? Gespeicherte Passwörter bleiben lesbar, sie werden beim Ausrollen neu verschlüsselt." --defaultno || continue
@@ -475,7 +475,7 @@ secret_menu() {
   done
 }
 
-# ---------------------------------------------------------------- Menü
+# ---------------------------------------------------------------- menu
 ui_backtitle() {
   local bt="Newsletter: Einstellungen | ${ENV_FILE##*/}"
   [ "$(pending_count)" = 0 ] || bt+=" | $(pending_count) ungespeichert"
@@ -493,7 +493,7 @@ edit_key() {
     case "$rc" in
       0) queue_set "$k" "$UI_OUT"; return 0 ;;
       1) return 0 ;;
-    esac # 2: Liste nicht lesbar (kein Manager): wie jedes Textfeld
+    esac # 2: list unreadable (no manager): like any text field
   fi
   if [[ ${T_TYPE[$k]} == choice* ]]; then
     for c in ${T_CHOICES[$k]//|/ }; do opts+=("$c" ""); done
@@ -512,7 +512,7 @@ edit_key() {
     ui_msg "Ungültiger Wert" "$k: $V_ERR"$'\n\n'"Erlaubt: $(describe_type "$k")"
   done
 }
-group_menu() { # Gruppenname
+group_menu() { # group name
   local g="$1" k items=()
   while :; do
     items=()
@@ -587,7 +587,7 @@ main_menu() {
   while :; do
     items=()
     for g in "${GRUPPEN[@]}"; do
-      # Compose bringt eine eigene MariaDB mit und kennt keine Swarm-Secrets.
+      # Compose ships its own MariaDB and has no swarm secrets.
       [ "${SETTINGS_MODE:-swarm}" != compose ] || [[ $g != Datenbank && $g != Secret-Namen ]] || continue
       n=0; for k in "${KEYS[@]}"; do [ "${T_GROUP[$k]}" != "$g" ] || n=$((n + 1)); done
       items+=("$g" "($n $([ "$n" = 1 ] && echo Eintrag || echo Einträge))")
@@ -613,7 +613,7 @@ main_menu() {
   done
 }
 
-# ---------------------------------------------------------------- Kommandozeile
+# ---------------------------------------------------------------- command line
 usage() { sed -n '4,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 cli_list() {
@@ -640,7 +640,7 @@ cli_get() {
   if ! is_known "$1"; then echo "Unbekannte Variable: $1" >&2; return 2; fi
   eff_value "$1"; echo
 }
-cli_set() { # KEY=WERT
+cli_set() { # KEY=VALUE
   local k="${1%%=*}" v="${1#*=}"
   [[ $1 == ?*=* ]] || { echo "Format: --set KEY=WERT" >&2; return 64; }
   if is_retired "$k"; then retired_hint "$k" >&2; echo >&2; return 2; fi
@@ -717,7 +717,7 @@ main() {
   done
   [ "$rc" = 0 ] || return "$rc"
   [ "$(pending_count)" -gt 0 ] || return 0
-  # Neue Fehler gegenüber vorher verhindern das Speichern (sonst bräche update.sh oder das Programm ab).
+  # Errors that were not there before prevent saving (otherwise update.sh or the program would abort).
   check_all; after="$(print_check || true)"
   while IFS= read -r line; do
     case "$line" in FEHLER*) [[ $before == *"$line"* ]] || new_err+="$line"$'\n' ;; esac
@@ -738,5 +738,5 @@ main() {
   else echo "Unverändert: $ENV_FILE"; fi
 }
 
-# Beim Einbinden per source (setup.sh) wird nicht gestartet.
+# Nothing runs when this file is loaded with source (setup.sh).
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Vor sensiblen Änderungen noch einmal Passkey oder Passwort (Server: 403 „bestaetigung“, siehe api.svelte.ts).
+  // Passkey or password once more before sensitive changes (server: 403 „bestaetigung“, see api.svelte.ts).
   import { KeyRound, Lock } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -13,7 +13,7 @@
 
   let fehler = $state<string | null>(null);
   let laeuft = $state(false);
-  // Welche Wege diese Person hat; bis die Antwort da ist, wird keiner angeboten.
+  // Which ways this person has; until the answer is there, none is offered.
   let wege = $state<{ passkey: boolean; passwort: boolean; zweistufig: boolean } | null>(null);
   let passwort = $state('');
   let code = $state('');

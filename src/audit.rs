@@ -158,6 +158,22 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Drafts,
         "Versand als Entwurf übernommen",
     ),
+    // Only shared views are logged: a private one is nobody else's business.
+    (
+        "saved_view.create",
+        Area::Recipients,
+        "Ansicht für alle gespeichert",
+    ),
+    (
+        "saved_view.update",
+        Area::Recipients,
+        "Geteilte Ansicht geändert",
+    ),
+    (
+        "saved_view.delete",
+        Area::Recipients,
+        "Geteilte Ansicht gelöscht",
+    ),
     ("template.save", Area::Drafts, "Vorlage gespeichert"),
     ("template.rename", Area::Drafts, "Vorlage umbenannt"),
     ("template.delete", Area::Drafts, "Vorlage gelöscht"),
@@ -373,14 +389,14 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Settings,
         "Willkommens-Mail geschaltet",
     ),
-    ("media.upload", Area::Drafts, "Bild hochgeladen"),
-    ("media.replace", Area::Drafts, "Bild ersetzt"),
+    ("media.upload", Area::Drafts, "Datei hochgeladen"),
+    ("media.replace", Area::Drafts, "Datei ersetzt"),
     (
         "media.restore",
         Area::Drafts,
         "Frühere Fassung zurückgeholt",
     ),
-    ("media.delete", Area::Drafts, "Bild gelöscht"),
+    ("media.delete", Area::Drafts, "Datei gelöscht"),
     ("media.alt_text", Area::Drafts, "Bildbeschreibung geändert"),
     ("customer.archive", Area::Settings, "Newsletter stillgelegt"),
     (
