@@ -882,11 +882,14 @@
   .drop-line.flush {
     position: relative;
     z-index: 2;
+    top: -0.375rem;
     height: 0.75rem;
     min-height: 0;
-    margin: -0.375rem 0;
+    /* No negative margin above: on the first block it would fall out of the card and leave a strip over the mail. */
+    margin: 0 0 -0.75rem;
   }
   .drop-line.flush:has(div) {
+    top: 0;
     height: auto;
     margin: 2px 0;
   }

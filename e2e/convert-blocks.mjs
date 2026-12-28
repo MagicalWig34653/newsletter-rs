@@ -547,8 +547,9 @@ for (const file of readdirSync(LOOKS).filter((f) => f.endsWith('.html')).sort())
   await p.setViewportSize({ width: 1700, height: 900 });
   const inEditor = await measure(canvas.locator('.mail-card'), '[data-testid="mail-block"] :is(h1, h2, p)');
   await p.setViewportSize(DESKTOP);
-  for (const key of ['height', 'start'])
-    assert.ok(Math.abs(inEditor[key] - inDialog[key]) <= 6, `${name}: ${key} in the editor ${inEditor[key]}, in the mail ${inDialog[key]}`);
+  // `start` is strict: a few pixels there show as a white strip above a coloured head.
+  for (const [key, slack] of [['height', 6], ['start', 2]])
+    assert.ok(Math.abs(inEditor[key] - inDialog[key]) <= slack, `${name}: ${key} in the editor ${inEditor[key]}, in the mail ${inDialog[key]}`);
 }
 
 // ---------------------------------------------------------------- The new settings: schedule, look of a block and of the whole mail
