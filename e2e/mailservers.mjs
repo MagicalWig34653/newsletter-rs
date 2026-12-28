@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { connect, createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { fakeDns, foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { fakeDns, foto, mailView, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { DNS_PORT, BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, MAILSERVER_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(DNS_PORT && BASE && API && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
@@ -400,7 +400,7 @@ await p.goto(`${BASE}/admin/campaigns/${campaign}`);
 await p.getByText(`Gesendet über „${OTHER}“`, { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'the draft still offers a server choice');
 // The preview shows the sender of the assigned server; in the mail editor it stands beside the HTML (card 7B5355B7).
-await p.getByRole('group', { name: 'Art' }).getByRole('button', { name: 'HTML', exact: true }).click();
+await mailView(p, 'HTML');
 await p.getByRole('region', { name: 'Vorschau' }).getByText('Beispielverein <nord@example.test>').waitFor();
 await images(p, '16-draft-sends-over-assigned');
 // The test mail names what is still missing at the sender's domain; sending still works (card CE415332).
@@ -471,6 +471,7 @@ assert.equal(await choice.count(), 0, 'choice with a single sender');
 await mailServers(p);
 await button(card(p, DEFAULT), `${DEFAULT} löschen`).click();
 await button(dialog, 'Löschen').click();
+await dialog.waitFor({ state: 'detached' });
 await p.getByText(`„${DEFAULT}“ ist gelöscht.`).waitFor();
 await card(p, DEFAULT).waitFor({ state: 'detached', timeout: 5000 }).catch(() => assert.fail('deleted server still listed'));
 await images(p, '18-operator-old-default-deleted');
