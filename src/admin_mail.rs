@@ -36,6 +36,10 @@ fn button(label: &str, url: &str, ctx: &Context) -> String {
             label: label.to_string(),
             url: url.to_string(),
             align: Align::Left,
+            fill: None,
+            radius: None,
+            padding: None,
+            look: Default::default(),
         },
         ctx,
     )

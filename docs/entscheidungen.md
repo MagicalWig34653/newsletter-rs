@@ -4470,6 +4470,26 @@ on a phone.
 - **Decision:** Several newsletters: the mail goes to the newsletter the address waits for, also when it is confirmed
   at another one. With two or more waiting ones the page asks which. Unsubscribed and excluded addresses get no button.
 
+## 2026-12-28 – Converting keeps the look (card 1D3EA1A9)
+
+Replaces the parts of „2026-12-21 – Convert a foreign mail into blocks“ that let the appearance differ and kept
+columns as HTML pieces.
+
+- **Decision:** Blocks carry their look (font, size, colours, boxes with background, border and corners, spacing,
+  columns) as optional values; new blocks `schedule` and `page` (colour around the mail, card, width). Only fixed
+  choices, numbers and `#rrggbb`. A block without a look renders exactly as before. **Reason:** Lino 25.12. (the card);
+  free CSS would bring foreign markup back.
+- **Decision:** Fixed rules convert first. Claude only at the button „Mit Claude nachbauen“, with the note that the
+  content goes to Claude. The answer is taken only as checked blocks: no HTML, no own images, every kept piece exactly
+  once, same visible words and link targets; otherwise it is refused and not counted. **Reason:** the card.
+- **Still an HTML piece:** numbered lists, images that are not from „Medien“, hidden preview text and everything the
+  rules cannot read safely.
+- **Known limit:** `@media` rules of the pasted mail are not carried over; on a phone a mail can keep its wider inner
+  spacing (sample mail 08). **Reason:** blocks have one spacing for all widths.
+- **Known limit:** A mail that names no font or background gets the usual look of the newsletter (white card, Arial).
+- **Editor:** The canvas draws one block at a time; a box around several columns is drawn once around the row. In the
+  sent mail the box is one element.
+
 ## 2026-12-28 – Status symbols as in the approved draft (card 30C890BF, acceptance of f-b2a37cec)
 
 - **Decision:** 20 px symbols, the word in a dark bubble with light text, and on a phone the symbol left of the address
