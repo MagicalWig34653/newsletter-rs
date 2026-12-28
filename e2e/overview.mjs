@@ -117,7 +117,7 @@ assert.equal(await p.getByTestId('chart-open-sends').count(), 0, 'nothing to com
 // First start: "Noch offen" is one line (with the first step as a button), so the charts stay in view without scrolling.
 const setupRegion = p.getByRole('region', { name: 'Noch offen' });
 assert.equal(await setupRegion.count(), 1, 'the list of open steps is shown on a first start');
-const setupToggle = setupRegion.getByRole('button', { name: 'Anzeigen' });
+const setupToggle = setupRegion.getByRole('button', { name: 'Alle anzeigen' });
 assert.equal(await setupToggle.getAttribute('aria-expanded'), 'false', 'the open steps start closed');
 assert.equal(await setupRegion.getByRole('link', { name: 'Mailserver einrichten' }).count(), 1, 'the first step stays reachable in the closed line');
 assert.equal(await setupRegion.getByRole('listitem').count(), 0, 'closed: no single steps are listed');
@@ -131,7 +131,7 @@ assert.equal(await setupRegion.getByRole('link', { name: 'Mailserver einrichten'
 await assertFits('empty (first start, steps open)', { setupOpen: true });
 await images('setup-open', 'Hier prüfen: „Noch offen“ aufgeklappt, jeder Schritt mit seinem Knopf. „Zuklappen“ macht wieder eine Zeile daraus.');
 await setupRegion.getByRole('button', { name: 'Zuklappen' }).click();
-await setupRegion.getByRole('button', { name: 'Anzeigen' }).waitFor();
+await setupRegion.getByRole('button', { name: 'Alle anzeigen' }).waitFor();
 assert.equal(await setupRegion.getByRole('listitem').count(), 0);
 
 // ---------------------------------------------------------------- Seed: a year of sign-ups, five sends, one failure

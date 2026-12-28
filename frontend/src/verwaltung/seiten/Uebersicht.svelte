@@ -546,7 +546,7 @@
       {#if !setupOpen && pendingTasks.includes('mail_server')}
         <Button href={href(setupTasks.mail_server.path)}>{setupTasks.mail_server.label}</Button>
       {/if}
-      <button type="button" class="quiet-link ml-auto shrink-0" aria-expanded={setupOpen} aria-controls="setup-list" onclick={() => (setupOpen = !setupOpen)}>{setupOpen ? 'Zuklappen' : 'Anzeigen'}</button>
+      <button type="button" class="quiet-link ml-auto shrink-0" aria-expanded={setupOpen} aria-controls="setup-list" onclick={() => (setupOpen = !setupOpen)}>{setupOpen ? 'Zuklappen' : 'Alle anzeigen'}</button>
     </div>
     {#if setupOpen}
       <ul id="setup-list" class="m-0 mt-2 list-none divide-y rounded-xl border bg-card px-4 dark:border-transparent sm:px-5">

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { plainVersion, mailJa } from '../scripts/browser-hilfen.mjs';
+import { mailView, plainVersion, mailJa } from '../scripts/browser-hilfen.mjs';
 import { ansichten as sprungAnsichten, messen as sprungMessen, tabelle as sprungTabelle } from './laden-sprung.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -254,7 +254,7 @@ await p.route(overviewApi, async (route) => {
   await route.fulfill({ response, json: overview });
 });
 await p.reload();
-await p.getByRole('heading', { name: 'Auf einen Blick' }).waitFor({ timeout: 5000 });
+await p.getByTestId('figures-toggle').waitFor({ timeout: 5000 });
 assert.equal(await setup.count(), 0);
 await p.unroute(overviewApi);
 await p.reload();
@@ -307,7 +307,7 @@ await chefGeraet.pruefung(true);
 await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 await h1(p, 'Übersicht');
 chefPasskey = await chefGeraet.schluessel();
-await p.getByText('Auf einen Blick').waitFor();
+await p.getByTestId('figures-toggle').waitFor();
 // Top left stands the grey paper plane of the lab glass look (card E8A95BD2), on the laptop and in the phone drawer;
 // the newsletter icon stays in the browser tab, on the home screen and on the sign-in pages.
 {
@@ -736,11 +736,13 @@ await p.getByLabel('Betreff').fill(betreff);
 await (await plainVersion(p)).fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, betreff);
-assert.ok(await p.getByRole('button', { name: 'Freigeben und versenden' }).isDisabled(), 'ohne Test keine Freigabe');
+const release = p.getByRole('button', { name: /^An .* senden$/ });
+assert.equal(await release.count(), 0, 'ohne Test keine Freigabe');
 // HTML preview: without an HTML version a hint; with unsaved HTML the mail in the frame without scripts.
 const vorschau = p.getByRole('region', { name: 'Vorschau' });
 // The preview stands beside the HTML of the mail editor (card 7B5355B7).
-const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+// In a draft the other views of the mail are in „⋯“ (card BB05585F).
+const art = (name) => ({ click: () => mailView(p, name) });
 await art('HTML').click();
 // Text only: the preview starts on „Text“; under „HTML“ is the hint.
 await vorschau.locator('pre').waitFor();
@@ -811,11 +813,11 @@ const test = await mail(CHEF, betreff);
 const code = test.match(/\b(\d{6})\b/)?.[1];
 assert.ok(code, `kein Code in der Test-Mail:\n${test}`);
 await p.getByLabel('Code aus der Test-Mail').fill('000000' === code ? '111111' : '000000');
-await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
+await release.click();
 await p.getByRole('alert').waitFor();
 await p.getByLabel('Code aus der Test-Mail').fill(code);
-await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
-await p.getByText(/Freigegeben\. (1 Mail wird|(?!1 )\d+ Mails werden) nach und nach verschickt\./).waitFor();
+await release.click();
+await p.getByText(/Gestartet\. (1 Mail wird|(?!1 )\d+ Mails werden) nach und nach gesendet\./).waitFor();
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'Text' }).waitFor(); // after the release view only
 // Running send: the page fetches the progress anew every 5 seconds. The preview stays as it is and

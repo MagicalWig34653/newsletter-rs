@@ -4496,3 +4496,6 @@ had to give way:
 - **Words:** „senden/gesendet“ instead of „versenden/verschickt/freigeben“ on the way to a sent newsletter; the pages
   keep the name „Versände“. A finished send reads „fertig gesendet“.
 - **Report of a send:** one column that scrolls inside itself, the preview of the mail folded until the send is done.
+- **Warnings on the overview** stand only when there is one; the line „Keine Hinweise“ is gone (concept). This replaces
+  its placeholder role of card 23B1B90B: when a warning arrives after loading, the cards move down by that line once.
+  `e2e/laden-sprung.mjs` reports this case instead of failing on it.
