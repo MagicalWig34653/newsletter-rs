@@ -1,6 +1,7 @@
 <script lang="ts">
   // One tile of the overview. While the person arranges the overview every tile gets its own bar above the content:
   // grip (mouse and arrow keys) or ↑ ↓ (phone and touch), size, and remove. The content itself does nothing then.
+  import { segmented } from './segmented';
   import { ArrowDown, ArrowUp, GripVertical, X } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   import { sizeNames, span, type CatalogEntry, type Size, type Tile } from './overview-layout';
@@ -79,7 +80,7 @@
         <button type="button" class={button} aria-label="{name} nach vorn" aria-disabled={index === 0} data-control="earlier" onclick={() => onmove(index - 1, 'earlier')}><ArrowUp size={18} aria-hidden="true" /></button>
         <button type="button" class={button} aria-label="{name} nach hinten" aria-disabled={index === count - 1} data-control="later" onclick={() => onmove(index + 1, 'later')}><ArrowDown size={18} aria-hidden="true" /></button>
       </span>
-      <span class="segmented ml-auto" role="group" aria-label="Größe von {name}">
+      <span class="segmented ml-auto" use:segmented role="group" aria-label="Größe von {name}">
         {#each entry?.sizes ?? [] as size (size)}
           <button type="button" aria-pressed={tile.size === size} aria-label={sizeNames[size]} title={sizeNames[size]} onclick={() => onresize(size)}>{size.toUpperCase()}</button>
         {/each}
