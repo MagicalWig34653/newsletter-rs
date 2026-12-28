@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { segmented } from '../segmented';
   import { MediaQuery } from 'svelte/reactivity';
   import { CircleCheck, Clock, LogOut, Plus, Send, TriangleAlert, UserRound } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
@@ -276,7 +277,7 @@
       <Button class="max-lg:h-11" data-testid="customize-done" onclick={() => edit(false)}>Fertig</Button>
     {:else}
       {#if hasCharts}
-        <div class="segmented" role="group" aria-label="Zeitraum der Diagramme">
+        <div class="segmented" use:segmented role="group" aria-label="Zeitraum der Diagramme">
           {#each [['30d', '30 Tage'], ['12m', '12 Monate']] as [r, label] (r)}
             <button type="button" aria-pressed={range === r} data-testid="range-{r}" onclick={() => setRange(r as Range)}>{label}</button>
           {/each}

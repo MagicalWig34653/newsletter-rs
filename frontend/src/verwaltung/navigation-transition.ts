@@ -1,4 +1,4 @@
-import { BEREICHE, bereichZu } from './navigation';
+import { BEREICHE, bereichZu, viewsOf } from './navigation';
 
 export type Slide = 'forward' | 'back';
 
@@ -49,8 +49,12 @@ export function withSlide(from: string, to: string, update: () => void | Promise
   });
 }
 
-/** Another category of the settings on a wide window: the page stays, only its right column changes. */
+/**
+ * Another view of the same page (`viewsOf`): the page stays. The categories of the settings count only on a wide window,
+ * where they are a column beside the content.
+ */
 function staysInPlace(from: string, to: string): boolean {
-  const settings = (path: string) => /^\/settings(\/|$)/.test(inner(path));
-  return settings(from) && settings(to) && window.matchMedia('(min-width: 48rem)').matches;
+  const views = viewsOf(inner(from));
+  if (!views || views !== viewsOf(inner(to))) return false;
+  return views !== 'settings' || window.matchMedia('(min-width: 48rem)').matches;
 }

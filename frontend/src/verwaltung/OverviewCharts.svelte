@@ -3,6 +3,7 @@
   // last sends, exists only in the large view; the card "Letzter Versand" opens it (`show`). Whatever is shown here
   // comes from the one series endpoint; the tile row never changes its height between loading, empty, error and chart,
   // so nothing jumps when the numbers arrive.
+  import { segmented } from './segmented';
   import { innerHeight } from 'svelte/reactivity/window';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -214,7 +215,7 @@
         </Dialog.Description>
       </Dialog.Header>
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="segmented" role="group" aria-label="Zeitraum">
+        <div class="segmented" use:segmented role="group" aria-label="Zeitraum">
           {#each ranges as [r, text] (r)}
             <button
               type="button"

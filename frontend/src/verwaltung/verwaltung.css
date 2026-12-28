@@ -106,14 +106,27 @@
   :where(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select) {
     background-color: var(--paper);
   }
-  /* Choice between two or three views. */
+  /* Choice between two or three views, only as wide as its entries (also inside a flex column). The marker under the
+     chosen one is placed by `segmented.ts`; until then the entry carries the same colour itself. */
   .segmented {
+    position: relative;
+    isolation: isolate;
     display: inline-flex;
+    width: fit-content;
+    max-width: 100%;
     padding: 3px;
     border-radius: 23px;
     background: var(--wash);
+    --marker: var(--paper);
   }
-  .segmented > button {
+  /* In the dark view paper is darker than the track: the chosen one is filled like a switch that is on. */
+  .dark .segmented {
+    --marker: var(--on);
+  }
+  .segmented > :is(button, a) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-height: 34px;
     padding-inline: 14px;
     border-radius: 18px;
@@ -122,18 +135,43 @@
     font-weight: 600;
   }
   @media (max-width: 1023px) {
-    .segmented > button {
+    .segmented > :is(button, a) {
       min-height: 40px;
     }
+    /* The switch between views of a page is a full touch target. */
+    .segmented > a {
+      min-height: 44px;
+    }
   }
-  .segmented > button[aria-pressed='true'] {
-    background: var(--paper);
+  .segmented > :is(button, a):active {
+    opacity: 0.6;
+  }
+  .segmented > :is([aria-pressed='true'], [aria-current='page']) {
+    background: var(--marker);
     color: var(--ink);
   }
-  /* In the dark view paper is darker than the track: the chosen one is filled like a switch that is on. */
-  .dark .segmented > button[aria-pressed='true'] {
-    background: var(--on);
+  .dark .segmented > :is([aria-pressed='true'], [aria-current='page']) {
     color: var(--desk);
+  }
+  .segmented.has-marker > :is([aria-pressed='true'], [aria-current='page']) {
+    background: transparent;
+  }
+  .segmented.has-marker::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: -1;
+    width: var(--marker-width);
+    height: var(--marker-height);
+    border-radius: 18px;
+    background: var(--marker);
+    transform: translate(var(--marker-x), var(--marker-y));
+  }
+  .segmented.marker-glides::before {
+    transition:
+      transform 0.22s ease,
+      width 0.22s ease;
   }
   /* A link in the text: grey like the text, underlined. */
   .quiet-link {

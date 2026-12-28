@@ -9,6 +9,12 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Am Handy steht das Symbol links vor der Adresse und liegt nicht mehr auf dem Text daneben. Die Symbole sind etwas
   größer, das Wort erscheint dunkel hinterlegt.
 
+### Personen & Rechte
+- Eine Person öffnet man jetzt mit einem Klick (oder mit der Tastatur) auf ihre Kachel; den Knopf „Bearbeiten“ gibt
+  es nicht mehr.
+- Der Umschalter Personen/Rollen ist nur noch so breit wie seine Einträge. Beim Wechsel gleitet die Markierung zum
+  neuen Eintrag, die Seite bleibt stehen.
+
 ### Unbestätigte Adressen erneut einladen
 - Auf der Seite jeder Adresse, die noch nicht bestätigt ist, steht „Bestätigungs-Mail erneut senden“, auch wenn nie eine
   Mail zurückkam. Bei mehreren Newslettern geht die Mail zu dem, auf den die Adresse wartet; sind es mehrere, wird

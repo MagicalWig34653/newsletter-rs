@@ -107,7 +107,48 @@ await post('customers', { name: 'Beispielwerkstatt Süd' });
 // ---------------------------------------------------------------- Page per person
 await p.goto(`${BASE}/admin/people`);
 await h1('Personen & Rechte');
-await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: true }).first().waitFor();
+const person = (name) => p.locator('main').getByRole('link', { name, exact: true }).filter({ visible: true }).first();
+await person('Mia Muster').waitFor();
+// The whole tile opens the person; there is no separate button for it (card C95EBAF9).
+assert.equal(await p.locator('main').getByRole('link', { name: /bearbeiten/i }).count(), 0, 'edit button left in the list');
+
+// The switch is only as wide as its two entries (card 74E701E6) …
+const tabs = p.getByRole('navigation', { name: 'Bereiche von Personen & Rechte' });
+const entry = (name) => tabs.getByRole('link', { name, exact: true });
+for (const viewport of [PHONE, DESKTOP]) {
+  await p.setViewportSize(viewport);
+  const spare = await tabs.evaluate((n) => {
+    const links = n.querySelectorAll('a');
+    return n.getBoundingClientRect().width - (links[links.length - 1].getBoundingClientRect().right - links[0].getBoundingClientRect().left);
+  });
+  assert.ok(spare <= 8, `the switch is ${spare}px wider than its entries at ${viewport.width}px`);
+}
+// … and only its marker moves: it glides from the old entry to the new one, the page neither slides nor reloads the
+// switch, and the keyboard stays on it.
+const marker = () => tabs.evaluate((n) => {
+  const s = getComputedStyle(n, '::before');
+  return { x: new DOMMatrix(s.transform).m41, width: parseFloat(s.width), transition: s.transitionProperty };
+});
+const under = async (name) => {
+  const left = await entry(name).evaluate((a) => a.offsetLeft);
+  await p.waitForFunction(
+    (x) => Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('main nav'), '::before').transform).m41 - x) < 1,
+    left,
+  );
+};
+await under('Personen');
+assert.match((await marker()).transition, /transform/, 'the marker does not glide');
+await tabs.evaluate((n) => (n.dataset.probe = 'same'));
+await entry('Rollen').focus();
+await p.keyboard.press('Enter');
+await p.getByRole('heading', { name: 'Rollen', exact: true }).waitFor();
+assert.equal(await p.locator('#inhalt').evaluate((main) => main.getAnimations().length), 0, 'the whole page moves');
+await under('Rollen');
+assert.equal(await tabs.getAttribute('data-probe'), 'same', 'the switch was built anew');
+assert.ok(await entry('Rollen').evaluate((a) => a === document.activeElement), 'focus left the switch');
+await entry('Personen').click();
+await under('Personen');
+await person('Mia Muster').waitFor();
 // A person is changed in one place only: on their page. The list has no other buttons.
 assert.deepEqual(await p.locator('main').getByRole('button', { name: /ändern|sperren|entfernen|Zurücksetzen|zurücksetzen|Einladung per|Weitergeben/ }).allTextContents(), [], 'second way to change a person');
 // One word for one thing: the tab, the button and the text say „Person“.
@@ -115,7 +156,14 @@ await button('Person anlegen').waitFor();
 await p.getByRole('link', { name: 'Personen', exact: true }).waitFor();
 assert.equal(await p.locator('main').getByText(/Benutzer/).count(), 0, 'second word for a person');
 await images('people-list');
-await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: true }).first().click();
+// A click anywhere on the tile, here its lower right corner, and Enter on it open the person.
+const tile = p.locator('main li').filter({ hasText: MIA });
+const box = await tile.boundingBox();
+await p.mouse.click(box.x + box.width - 12, box.y + box.height - 12);
+await h1('Mia Muster');
+await p.goBack();
+await person('Mia Muster').focus();
+await p.keyboard.press('Enter');
 await h1('Mia Muster');
 const address = new URL(p.url()).pathname;
 await card('Standard').waitFor();
@@ -228,7 +276,7 @@ assert.equal(await p.getByRole('checkbox', { name: /Verwaltet alle Newsletter/ }
 
 // One's own page shows everything, the account itself is changed under „Mein Konto“.
 await p.goto(`${BASE}/admin/people`);
-await p.getByRole('link', { name: 'Clara Chef bearbeiten' }).filter({ visible: true }).first().click();
+await person('Clara Chef').click();
 await h1('Clara Chef');
 await p.getByText('Das ist Ihr eigener Zugang.', { exact: false }).waitFor();
 assert.equal(await p.getByRole('button', { name: /^(Sperren|Name ändern|Von allen Geräten abmelden)$/ }).count(), 0, 'account actions on the own page');

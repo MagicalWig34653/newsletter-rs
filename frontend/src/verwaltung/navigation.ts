@@ -47,3 +47,12 @@ export function sichtbar(b: Bereich, darf: (r: string) => boolean): boolean {
   if (b.id === 'personen') return darf('benutzer.verwalten') || darf('gruppen.verwalten');
   return darf(b.recht);
 }
+
+/**
+ * Paths that are views of one page, chosen with a switch or a category list on it: the page stays when one of them
+ * changes into another. `null` for every other path.
+ */
+export function viewsOf(path: string): 'settings' | 'people' | null {
+  if (/^\/settings(\/|$)/.test(path)) return 'settings';
+  return /^\/people(\/roles)?$/.test(path) ? 'people' : null;
+}
