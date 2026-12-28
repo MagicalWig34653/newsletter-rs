@@ -48,12 +48,12 @@ for (const modus of ['hell', 'dunkel']) {
     };
 
     await p.goto(`${BASE}/admin/people`);
-    const paulsLink = p.getByRole('link', { name: 'Paul Pflege bearbeiten' });
+    const paulsLink = p.locator('main').getByRole('link', { name: 'Paul Pflege', exact: true });
     await paulsLink.waitFor();
-    await shot('people', 'Hier prüfen: Jede Karte hat nur „Bearbeiten“, keine weiteren Knöpfe.');
+    await shot('people', 'Hier prüfen: Keine Knöpfe auf den Karten, die ganze Karte öffnet die Person.');
 
     // Who may do more than oneself: the page says so and offers no change to the access.
-    await p.getByRole('link', { name: 'Vera Verwaltung bearbeiten' }).click();
+    await p.locator('main').getByRole('link', { name: 'Vera Verwaltung', exact: true }).click();
     await p.getByText('Diese Person darf mehr als Sie.', { exact: false }).waitFor();
     assert.equal(await p.getByRole('button', { name: 'Sperren', exact: true }).isDisabled(), true);
     assert.equal(await p.getByRole('button', { name: 'Name ändern' }).count(), 0);

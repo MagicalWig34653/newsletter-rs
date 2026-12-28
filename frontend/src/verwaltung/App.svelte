@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app, geheZu, mailfrage, nachfrage, sitzungLaden, teilpfad, verweiseAbfangen } from './api.svelte';
-  import { bereichZu, sichtbar } from './navigation';
+  import { bereichZu, sichtbar, viewsOf } from './navigation';
   import Anmelden from './Anmelden.svelte';
   import NoAccess from './NoAccess.svelte';
   import Einrichten from './Einrichten.svelte';
@@ -77,8 +77,8 @@
   <NoAccess />
 {:else}
   <Shell {titel}>
-    <!-- The settings keep their page while the category changes; only the right column is swapped. -->
-    {#key teil.startsWith('/settings') ? '/settings' : app.pfad}
+    <!-- The settings and „Personen & Rechte“ keep their page while the view changes; only the content is swapped. -->
+    {#key viewsOf(teil) ?? app.pfad}
       {#if teil === '/account'}
         <Konto />
       {:else if !bereich}

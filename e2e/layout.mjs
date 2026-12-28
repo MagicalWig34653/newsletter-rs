@@ -745,7 +745,7 @@ if (!LAYOUT_REPORT_ONLY) {
     // Contrast of two stacks of colours, each painted over one another.
     const contrast = (locator, below, above) => locator.evaluate((e, [below, above]) => {
       const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-      const value = (name) => name === 'edge' ? getComputedStyle(e).borderTopColor : name === 'fill' ? getComputedStyle(e).backgroundColor
+      const value = (name) => name === 'edge' ? getComputedStyle(e).borderTopColor : name === 'marker' ? getComputedStyle(e, '::before').backgroundColor
         : name.startsWith('--') ? getComputedStyle(e).getPropertyValue(name) : name;
       const [one, two] = [below, above].map((colors) => {
         for (const color of colors) { canvas.fillStyle = value(color); canvas.fillRect(0, 0, 1, 1); }
@@ -764,7 +764,9 @@ if (!LAYOUT_REPORT_ONLY) {
     }
     await p.goto(`${BASE}/admin/`);
     await settle();
-    const chosen = await contrast(p.getByRole('button', { name: '30 Tage', exact: true }), ['--desk', '--wash'], ['--desk', '--wash', 'fill']);
+    // The chosen entry is marked by the surface that glides under it (`segmented.ts`).
+    const periods = p.getByRole('group', { name: 'Zeitraum der Diagramme' });
+    const chosen = await contrast(periods, ['--desk', '--wash'], ['--desk', '--wash', 'marker']);
     assert.ok(chosen >= 3, `dark: the chosen period stands out by ${chosen.toFixed(2)}:1 only`);
     await setScreenshotColorScheme(p, 'light');
     await p.setViewportSize({ width: 390, height: 844 });
