@@ -58,6 +58,7 @@
 {/snippet}
 
 <VersionHistory
+  versionName="Fassung ohne Gestaltung"
   bind:open
   versions={list}
   {failed}

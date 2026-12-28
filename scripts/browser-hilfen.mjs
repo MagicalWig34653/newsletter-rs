@@ -209,3 +209,66 @@ export async function fakeDns(port, records) {
   await new Promise((done) => dns.bind(Number(port), '127.0.0.1', done));
   return dns;
 }
+
+// ---- The draft view shows only the next step (card BB05585F): the rest is in "⋯" and under "Erweitert".
+
+/** Opens "⋯" of the page and chooses the entry `name` (a button or a link). */
+export async function fromMenu(p, name) {
+  await p.getByRole('button', { name: 'Mehr', exact: true }).click();
+  const menu = p.getByTestId('more-menu');
+  const exact = typeof name === 'string';
+  await menu.getByRole('button', { name, exact }).or(menu.getByRole('link', { name, exact })).click();
+}
+
+/** The text version of the open draft, unfolded first where it is folded away. */
+export async function plainVersion(p) {
+  const box = p.getByRole('textbox', { name: 'Fassung ohne Gestaltung', exact: true });
+  const more = p.getByRole('button', { name: /^Erweitert: Fassung ohne Gestaltung/ });
+  await more.or(box).first().waitFor();
+  if (!(await box.isVisible())) await more.click();
+  await box.waitFor();
+  return box;
+}
+
+/** The view `name` of the mail ("HTML", "Text ändern", "Vorschau", "Gestalten"). In a draft the other views are in "⋯"
+ *  and "Zurück zur Mail" leads back; the pages for mails to readers keep their switch. */
+export async function mailView(p, name) {
+  const toggle = p.getByTestId('mail-editor').getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+  const back = p.getByTestId('mail-editor').getByRole('button', { name: 'Zurück zur Mail' });
+  const more = p.getByRole('button', { name: 'Mehr', exact: true });
+  await p.getByTestId('mail-editor').waitFor();
+  await toggle.or(more).first().waitFor();
+  if (await toggle.isVisible()) return toggle.click();
+  if (name !== 'Gestalten') return fromMenu(p, name);
+  if (await back.isVisible()) await back.click();
+}
+
+/** The names of the entries in "⋯". */
+export async function menuEntries(p) {
+  await p.getByRole('button', { name: 'Mehr', exact: true }).click();
+  const menu = p.getByTestId('more-menu');
+  await menu.waitFor();
+  const names = (await menu.locator('button, a').allInnerTexts()).map((t) => t.trim());
+  await p.keyboard.press('Escape');
+  return names;
+}
+
+/** Shows the mail at the width of a phone ("Handy") or of a computer ("Rechner"). */
+export async function mailWidth(p, name) {
+  const toggle = p.getByTestId('mail-editor').getByRole('button', { name, exact: true });
+  if (await toggle.isVisible()) return toggle.click();
+  await p.getByRole('button', { name: 'Mehr', exact: true }).click();
+  const entry = p.getByTestId('more-menu').getByRole('button', { name: `Ansicht am ${name}`, exact: true });
+  // Only the other width is offered.
+  if (await entry.isVisible()) await entry.click();
+  else await p.keyboard.press('Escape');
+}
+
+/** Opens the choice of blocks at the end of the mail; in a draft it is not on the page before "+ Baustein". */
+export async function blockPalette(p) {
+  const palette = p.getByTestId('block-palette');
+  const add = p.getByRole('button', { name: 'Baustein am Ende einfügen' }).or(p.getByRole('button', { name: 'Baustein hinzufügen' }));
+  await palette.or(add).first().waitFor();
+  if (!(await palette.isVisible())) await add.last().click();
+  return palette;
+}

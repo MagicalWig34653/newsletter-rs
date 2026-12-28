@@ -3,7 +3,7 @@
   // seldom stands in "⋯" or under "Erweitert" (card BB05585F). A draft saves by itself; creating it
   // and correcting a paused send stay deliberate clicks. `resume`: the same editor for a paused campaign, with test
   // and resume instead of test and release.
-  import { onMount, setContext, untrack } from 'svelte';
+  import { onMount, setContext, untrack, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { ArrowLeft, BookmarkPlus, Check, ChevronDown, History } from '@lucide/svelte';
   import MoreMenu from '../MoreMenu.svelte';
@@ -85,8 +85,8 @@
   let saved = $state<Saved>(null);
   let failure = $state('');
   let conflict = $state<Saved>(null);
-  // "Erweitert": the text version and the mail server.
-  let advancedOpen = $state(false);
+  // "Erweitert": the text version and the mail server. Null until the person or the mail decides.
+  let advancedOpen = $state<boolean | null>(null);
   let editor = $state<ReturnType<typeof MailEditor>>();
   let blockOpen = $state(false);
   let blockSlot = $state<HTMLElement>();
@@ -406,8 +406,16 @@
   const hasContent = $derived(!!blocks?.length || !!html.trim() || !!text.trim());
   // A mail that is text only: the text version is the mail, so it stands open.
   const textOnly = $derived(!blocks && !html.trim() && !!text.trim());
-  const advanced = $derived(advancedOpen || !!feldFehler.text || textOnly);
-  const headStatus = $derived(kept ? 'Als Fassung gesichert, zu finden unter „Frühere Fassungen“.' : autosave.state === 'saved' && !unstored ? 'Gespeichert' : saveText);
+  // Once open it stays, also while the text is emptied and typed anew.
+  $effect(() => {
+    if (textOnly && advancedOpen === null) advancedOpen = true;
+  });
+  const advanced = $derived(!!feldFehler.text || (advancedOpen ?? false));
+  async function showPlain() {
+    advancedOpen = true;
+    await tick();
+  }
+  const headStatus = $derived(kept ? 'Als Fassung gesichert, zu finden unter „Frühere Fassungen“.' : /^(Alles|Zuletzt) gespeichert/.test(saveText) ? 'Gespeichert' : saveText);
 </script>
 
 {#snippet back()}
@@ -435,7 +443,7 @@
       <div class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         {@render back()}
         <span class="ml-auto"></span>
-        {#if !neu && d && editable && !resume}
+        {#if !neu && d && editable}
           <span class="flex items-center gap-1 {unsaved ? 'font-medium text-destructive' : 'text-muted-foreground'}" role="status" data-testid="save-state" title={saveText}>
             {#if autosave.state === 'saved' && !unstored && !unsaved}<Check size={15} aria-hidden="true" />{/if}{headStatus}
           </span>
@@ -520,7 +528,7 @@
     <div class="draft-grid page-scroll page-columns page-wide grid content-start gap-4 xl:items-start {editable && !neu ? 'xl:grid-cols-[minmax(0,1fr)_20rem]' : ''}">
       <!-- "Text ändern" for pasted HTML; the mail editor brings its own for a mail from blocks. -->
       {#snippet textEdit(width: 'phone' | 'desktop')}
-        <TextEdit {html} {text} {width} onchange={(h, t) => ((html = h), (text = t))} />
+        <TextEdit {html} {text} {width} onshowtext={showPlain} onchange={(h, t) => ((html = h), (text = t))} />
       {/snippet}
       {#snippet preview()}
         {#if neu || d}
