@@ -397,7 +397,7 @@ const campaign = (await inNorth('campaigns', { betreff: 'Vereinsnachricht', text
 // The draft goes over the server of its newsletter; there is no second place to choose it.
 await chooseCustomer(p, NORTH);
 await p.goto(`${BASE}/admin/campaigns/${campaign}`);
-await p.getByText(`Versendet über „${OTHER}“`, { exact: false }).waitFor();
+await p.getByText(`Gesendet über „${OTHER}“`, { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'the draft still offers a server choice');
 // The preview shows the sender of the assigned server; in the mail editor it stands beside the HTML (card 7B5355B7).
 await p.getByRole('group', { name: 'Art' }).getByRole('button', { name: 'HTML', exact: true }).click();

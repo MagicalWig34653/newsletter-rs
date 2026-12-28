@@ -137,7 +137,7 @@ await testButton.waitFor();
 // The technical part is one click away.
 await send.getByRole('button', { name: /^Erweitert/ }).click();
 await content.getByRole('textbox', { name: 'Fassung ohne Gestaltung' }).waitFor();
-await send.getByText(/^Versendet über|^Mailserver/).waitFor();
+await send.getByText(/^Gesendet über|^Mailserver/).waitFor();
 await send.getByRole('button', { name: /^Erweitert/ }).click();
 // Who gets it: the list and the tags are behind one button.
 await send.getByRole('button', { name: 'Ändern', exact: true }).click();

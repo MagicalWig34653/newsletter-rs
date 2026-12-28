@@ -806,7 +806,7 @@ await p.unroute('**/admin/api/campaigns/preview', vorschauWeg);
 await p.getByLabel('HTML der Mail', { exact: true }).fill('');
 await vorschau.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
+await p.getByText(`Geschickt an ${CHEF}.`).waitFor();
 const test = await mail(CHEF, betreff);
 const code = test.match(/\b(\d{6})\b/)?.[1];
 assert.ok(code, `kein Code in der Test-Mail:\n${test}`);
@@ -1811,7 +1811,7 @@ const msBetreff = `Vereinsnachrichten ${tag}`;
 await p.getByLabel('Betreff').fill(msBetreff);
 await (await plainVersion(p)).fill('Guten Tag,\n\nNeues aus dem Verein.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.getByText('Versendet über „Verein“', { exact: false }).waitFor();
+await p.getByText('Gesendet über „Verein“', { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'zweite Mailserver-Wahl im Entwurf');
 // The preview shows the assigned sender (from and footer).
 const msVorschau = p.getByRole('region', { name: 'Vorschau' });
@@ -1820,7 +1820,7 @@ await msVorschau.getByText('Verein am Beispielweg <verein@example.test>').waitFo
 await msVorschau.getByRole('button', { name: 'Text' }).click();
 await msVorschau.locator('pre').getByText('Newsletter vom Verein am Beispielweg abonniert', { exact: false }).waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
+await p.getByText(`Geschickt an ${CHEF}.`).waitFor();
 await mail(CHEF, msBetreff);
 const vonVerein = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test" subject:"${msBetreff}"`)}`)).json();
 assert.ok(vonVerein.messages?.length >= 1, 'Test-Mail des Newsletters nicht von „Verein am Beispielweg“');
