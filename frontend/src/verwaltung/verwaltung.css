@@ -563,8 +563,8 @@
   }
   /* The settings give way first, so the next step and its button stay in view (card BB05585F). */
   .page-columns .draft-send-settings {
-    flex: 0 100 auto;
-    min-height: 5rem;
+    flex: 0 10000 auto;
+    min-height: 3rem;
     overflow: auto;
     gap: 0.5rem;
     padding-top: 0.75rem;

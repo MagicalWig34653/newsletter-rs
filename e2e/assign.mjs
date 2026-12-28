@@ -352,6 +352,8 @@ for (const [path, title, name] of [
 ]) {
   await p.goto(`${BASE}/admin/${path}`);
   await h1(title);
+  // On a draft it is one of the rarer actions in "⋯" (card BB05585F).
+  if (name === 'draft') await p.getByRole('button', { name: 'Mehr', exact: true }).click();
   await assignButton().waitFor();
   if (name === 'tag') await images(`${name}-list`);
   await openFor(assignButton(), NORTH);
@@ -407,6 +409,7 @@ const sent = (await post('campaigns', { betreff: 'Frühlingsfest', text: 'Hallo'
 sql(`UPDATE campaigns SET status = 'done', approved_at = NOW(3), finished_at = NOW(3) WHERE id = ${Number(sent)}`);
 await p.goto(`${BASE}/admin/campaigns/${sent}`);
 await h1('Frühlingsfest');
+await p.getByRole('button', { name: 'Mehr', exact: true }).click();
 await assignNow(assignButton(), 'campaign');
 await h1('Versände');
 assert.equal((await ctx.request.get(`${BASE}/admin/api/campaigns/${sent}`)).status(), 404, 'send still at the old customer');
