@@ -170,15 +170,35 @@ fn a_schedule_table_becomes_a_schedule_block() {
     assert_eq!(schedule["rows"][1]["time"], "09:30 Uhr");
 }
 
-/// With `LOOKS_OUT=<dir>`: writes each converted mail there, for the pictures (`make convert-images`).
+/// Mails that name little or no look of their own.
+const PLAIN: [(&str, &str); 3] = [
+    (
+        "11-mailchimp-klassisch",
+        include_str!("fixtures/mail_convert/mailchimp-practice.html"),
+    ),
+    (
+        "12-mailchimp-neu",
+        include_str!("fixtures/mail_convert/mailchimp-new-builder.html"),
+    ),
+    (
+        "13-ohne-schrift",
+        "<table width=\"100%\" bgcolor=\"#eef2ff\"><tr><td align=\"center\"><table width=\"600\" bgcolor=\"#ffffff\"><tr>\
+         <td style=\"padding:24px\"><h1 style=\"color:#1e3a8a\">Tag der offenen Tür</h1><p>Kommen Sie \
+         <a href=\"https://beispielpraxis.example.test/tag\">gern vorbei</a>.</p></td></tr></table></td></tr></table>",
+    ),
+];
+
+/// With `LOOKS_OUT=<dir>`: writes each mail there before (`before/`) and after converting, for the pictures
+/// (`scripts/compare-looks.mjs`).
 #[test]
 fn write_the_converted_mails_for_pictures() {
     let Ok(dir) = std::env::var("LOOKS_OUT") else {
         return;
     };
-    std::fs::create_dir_all(&dir).unwrap();
-    for (name, html) in LOOKS {
+    std::fs::create_dir_all(format!("{dir}/before")).unwrap();
+    for (name, html) in LOOKS.into_iter().chain(PLAIN) {
         let (_, after, _) = converted(html);
+        std::fs::write(format!("{dir}/before/{name}.html"), html).unwrap();
         std::fs::write(format!("{dir}/{name}.html"), after).unwrap();
     }
 }
@@ -214,7 +234,8 @@ fn page_of(html: &str) -> serde_json::Value {
 #[test]
 fn a_mail_without_own_font_or_surface_keeps_the_looks_of_a_browser() {
     let mailchimp = include_str!("fixtures/mail_convert/mailchimp-practice.html");
-    let fragment = "<h1>Sommerfest</h1><p>Kommen Sie <a href=\"https://example.test/fest\">vorbei</a>.</p>";
+    let fragment =
+        "<h1>Sommerfest</h1><p>Kommen Sie <a href=\"https://example.test/fest\">vorbei</a>.</p>";
     for html in [mailchimp, fragment] {
         let (_, after, _) = converted(html);
         for part in [
@@ -226,7 +247,7 @@ fn a_mail_without_own_font_or_surface_keeps_the_looks_of_a_browser() {
         ] {
             assert!(after.contains(part), "{part} missing\n{after}");
         }
-        for part in ["#f4f4f5", "border-radius:8px", "Arial,Helvetica"] {
+        for part in ["#f4f4f5", "border-radius:8px", "color:#1f2937"] {
             assert!(!after.contains(part), "{part} added\n{after}");
         }
     }
@@ -283,4 +304,14 @@ fn the_padding_for_phones_stays() {
             assert!(!converted(html).1.contains("@media"), "{name}");
         }
     }
+}
+
+/// `cellspacing` is space around the cells; the builder of Mailchimp lays its whole mail out with it.
+#[test]
+fn the_space_between_cells_stays() {
+    let html = "<table width=\"600\" cellpadding=\"0\" cellspacing=\"24\"><tr><td><p>Erstens</p></td></tr>\
+        <tr><td><p>Zweitens</p></td></tr></table>";
+    let (_, after, _) = converted(html);
+    assert!(after.contains("padding:24px 24px 24px 24px"), "{after}");
+    assert!(after.contains("padding:0px 24px 24px 24px"), "{after}");
 }
