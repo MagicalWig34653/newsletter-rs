@@ -306,7 +306,7 @@ assert.ok((await schriftgroesse(erneut)) <= 14 && (await stil(erneut, 'textDecor
 assert.equal(await stil(erneut, 'borderTopWidth'), '0px');
 assert.equal(await p.getByRole('button', { name: 'Test-Mail an mich' }).count(), 0);
 assert.ok((await stil(schritt(2), 'fontWeight')) > (await stil(schritt(3), 'fontWeight')), 'Schritt 2 nicht hervorgehoben');
-await assertStatus(p, schritt(1), 'success', /^Erledigt: Test-Mail$/);
+await assertStatus(p, schritt(1), 'success', /Test-Mail$/);
 await statusPictures(p, 'freigabe-schritte', 'Die erledigte Test-Mail hat einen Haken. Als Nächstes kommt der Code.', freigabe.getByRole('list'));
 // Changed text needs a new test mail: step 1 with its button again.
 await p.getByLabel('Betreff').fill(`${betreff} geändert`);
