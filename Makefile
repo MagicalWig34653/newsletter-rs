@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # The operating scripts need Bash 4.4+; macOS ships 3.2, so use the Bash from Homebrew there.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: ui-check release-gate release-images symbol-images schedule-images signup-address-images page-loading-images ai-assist-images access-images resubscribe-images protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images mail-editor-images convert-images system-mail-images
+.PHONY: phone-menu-images ui-check release-gate release-images symbol-images schedule-images signup-address-images page-loading-images ai-assist-images access-images resubscribe-images protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images mail-editor-images convert-images system-mail-images
 
 # Newsletter icon: PNG and ICO files from the SVG sources in frontend/icon/ to frontend/public/icon/ (checked in).
 icons:
@@ -58,7 +58,17 @@ assign-images: frontend
 # The overview with its charts: all states (390 px and desktop, light and dark) to docs/bilder/overview/, also a
 # browser test.
 overview-images: frontend
-	E2E_ONLY_OVERVIEW=1 OVERVIEW_IMAGES=$(CURDIR)/docs/bilder/overview scripts/e2e.sh
+	E2E_ONLY_OVERVIEW=1 OVERVIEW_IMAGES=$(CURDIR)/docs/bilder/overview LAYOUT_IMAGES=$(CURDIR)/docs/bilder/overview-layout scripts/e2e.sh
+
+# Phone without a bottom bar: overview, recipients, menu, selection and loading, light and dark, in WebKit, to
+# target/phone-menu-images/ (not committed: attach to the card), also a browser test.
+phone-menu-images: frontend
+	E2E_ONLY_PHONE_MENU=1 PHONE_MENU_IMAGES=$(CURDIR)/target/phone-menu-images scripts/e2e.sh
+
+# Returned confirmation mail on the address page: 390 px and desktop, light and dark (target/undeliverable-images/),
+# also a browser test.
+undeliverable-images: frontend
+	E2E_ONLY_UNDELIVERABLE=1 UNDELIVERABLE_IMAGES=$(CURDIR)/target/undeliverable-images scripts/e2e.sh
 
 # Symbol of the reader pages: settings card and reader page, light/dark, desktop/phone, also a browser test.
 symbol-images: frontend

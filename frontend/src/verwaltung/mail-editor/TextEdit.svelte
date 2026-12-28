@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getContext, onMount, tick, untrack } from 'svelte';
+  import { getContext, onMount, tick, untrack, type Snippet } from 'svelte';
   import { Undo2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -20,12 +20,18 @@
   // A mail from blocks sends `blocks` instead: the server writes what was typed into the block it stands in, so
   // bold, italics, links and lists stay, and the editor builds HTML and text from the blocks as always.
   // What is typed but not stored yet is reported to the mail editor, so nothing claims to be saved meanwhile.
+  //
+  // A reader page (`page`) is blocks only and has no text version; its title (`head`) is a field of the page and
+  // stands above the content here too, as on "Gestalten".
   let {
     html = '',
     blocks = null,
     text,
     syncText = true,
     readerMail = false,
+    page = false,
+    head,
+    headChange = null,
     width = 'desktop',
     marks = [],
     onchange = () => {},
@@ -38,6 +44,12 @@
     syncText?: boolean;
     /** A mail under "Mails an Leser": the server asks for its right instead of the drafts' one. */
     readerMail?: boolean;
+    /** A page readers see in the browser: named as a page. */
+    page?: boolean;
+    /** What stands above the content and is not part of it (a page's title). */
+    head?: Snippet;
+    /** A change typed into `head`, so the list of changes names it too. */
+    headChange?: { label: string; from: string; to: string; revert: () => void } | null;
     width?: 'phone' | 'desktop';
     /** Placeholders the mail shows by name, as in "Gestalten". */
     marks?: { code: string; label: string }[];
@@ -48,6 +60,7 @@
   type Opened = { url: string; texts: string[]; links: string[] };
   type Applied = { html?: string; blocks?: Block[]; text: string; text_unchanged: number[] };
 
+  const thing = $derived(page ? 'Seite' : 'Mail');
   let opened = $state<Opened | null>(null);
   let failure = $state<string | null>(null);
   let linkError = $state<string | null>(null);
@@ -64,6 +77,7 @@
   let doc: Document | null = null;
   // The frame is as tall as the mail: no empty area below it and no second scroll bar.
   let frameHeight = $state(320);
+  let scale = 1;
   function fit() {
     const root = doc?.documentElement;
     if (!root || !frame) return;
@@ -73,19 +87,30 @@
     if (box) box.style.minHeight = `${box.offsetHeight}px`;
     if (box) {
       const room = Math.min(width === 'phone' ? 375 : 640, box.clientWidth - 16);
-      frame.style.zoom = '';
+      scale = 1;
+      frame.style.transform = '';
+      frame.style.margin = '';
       frame.style.width = `${room}px`;
       frame.style.maxWidth = 'none';
       const need = root.scrollWidth;
       // A pasted mail with fixed columns can be wider than that. It then shows whole, scaled down, at either width.
       if (need > room) {
         frame.style.width = `${need}px`;
-        frame.style.zoom = `${room / need}`;
+        scale = room / need;
       }
     }
     frame.style.height = '0';
     frameHeight = Math.max(320, root.scrollHeight);
     frame.style.height = `${frameHeight}px`;
+    // Scaled with a transform: WebKit applies a CSS `zoom` on a frame a second time to the mail inside it. The negative
+    // margins give back the room the unscaled frame would keep.
+    if (scale < 1) {
+      frame.style.transformOrigin = 'top left';
+      frame.style.transform = `scale(${scale})`;
+      // Centred in the room of the box (its width less the 8 px of padding on each side).
+      const left = Math.max(0, (frame.parentElement!.clientWidth - 16 - frame.offsetWidth * scale) / 2);
+      frame.style.margin = `0 ${-frame.offsetWidth * (1 - scale)}px ${-frameHeight * (1 - scale)}px ${left}px`;
+    }
     if (box) box.style.minHeight = '';
     placePanel();
   }
@@ -178,7 +203,14 @@
   }
   const named = (s: string) => marks.reduce((out, m) => out.replaceAll(m.code, m.label), s);
 
+  // A place emptied would have no size left: it keeps a marked spot, so one can tap it and type again.
+  function markEmptied() {
+    for (const el of doc?.querySelectorAll<HTMLElement>('[data-edit-text]') ?? [])
+      el.classList.toggle('emptied', !raw(el).trim());
+  }
+
   function changed() {
+    markEmptied();
     read();
     fit();
     later();
@@ -239,10 +271,18 @@
     doc = frame?.contentDocument ?? null;
     if (!doc) return;
     const style = doc.createElement('style');
+    // The title stands on top of the card: no gap and no second padding between the two.
+    const joined = head
+      ? 'body>table>tbody>tr>td{padding-top:0!important}' +
+        'body>table>tbody>tr>td>table{border-radius:0 0 8px 8px!important}' +
+        'body>table>tbody>tr>td>table>tbody>tr>td{padding-top:0!important}'
+      : '';
     style.textContent =
+      joined +
       '[data-edit-text]{cursor:text;border-radius:2px}' +
       '[data-edit-text]:hover{outline:1px dashed #64748b;outline-offset:2px}' +
       '[data-edit-text]:focus{outline:2px solid #2563eb;outline-offset:2px}' +
+      '[data-edit-text].emptied{display:inline-block;min-width:5em;min-height:1.2em;vertical-align:bottom;background:#fff;color:#111827;outline:2px dashed #b91c1c;outline-offset:0}' +
       'a[data-edit-link]{cursor:pointer}' +
       '.placeholder-mark{display:inline-block;border-radius:4px;background:#dbeafe;color:#1e40af;padding:0 .35em;font-size:.9em;line-height:1.5}';
     doc.head?.append(style) ?? doc.documentElement.append(style);
@@ -252,6 +292,7 @@
       if (texts[i] !== undefined && el.textContent !== texts[i]) el.textContent = texts[i];
     }
     markPlaceholders(doc.body, marks);
+    markEmptied();
     doc.addEventListener('input', () => {
       blocked = null;
       changed();
@@ -297,8 +338,7 @@
     if (linkPicked === null || !doc || !frame || !wrap) return;
     const a = doc.querySelector(`a[data-edit-link="${linkPicked}"]`);
     if (!a) return;
-    const zoom = Number(frame.style.zoom) || 1;
-    panelTop = frame.getBoundingClientRect().top - wrap.getBoundingClientRect().top + a.getBoundingClientRect().bottom * zoom + 10;
+    panelTop = frame.getBoundingClientRect().top - wrap.getBoundingClientRect().top + a.getBoundingClientRect().bottom * scale + 10;
   }
   async function openLink(i: number) {
     if (linkPicked !== i) closeLink();
@@ -326,6 +366,7 @@
     texts[i] = opened!.texts[i];
     const el = doc?.querySelector<HTMLElement>(`[data-edit-text="${i}"]`);
     if (el) put(el, texts[i]);
+    markEmptied();
     void apply();
   }
 
@@ -344,6 +385,7 @@
     short(doc?.querySelector(`a[data-edit-link="${i}"]`)?.textContent ?? '') || `Link ${i + 1}`;
   const summary = $derived(
     [
+      headChange?.label,
       textChanges.length && `${textChanges.length} ${textChanges.length === 1 ? 'Text' : 'Texte'}`,
       linkChanges.length && `${linkChanges.length} ${linkChanges.length === 1 ? 'Link' : 'Links'}`,
     ]
@@ -364,7 +406,7 @@
 <section class="text-edit flex flex-col gap-3 rounded-xl border p-5" aria-labelledby="text-edit-title">
   <h2 id="text-edit-title" class="sr-only">Text ändern</h2>
   <p class="m-0 text-sm text-muted-foreground">
-    Klicken Sie in einen Text und tippen Sie; ein Klick auf einen Link zeigt seine Adresse.
+    Klicken Sie in einen Text und tippen Sie; ein Klick auf einen {page ? 'verlinkten Knopf oder Link' : 'Link'} zeigt seine Adresse.
     {#if blocks}
       Fett, Kursiv, Links und Listen bleiben erhalten. Neue Absätze und neue Formatierung gehen unter „Gestalten“.
     {:else}
@@ -376,19 +418,27 @@
     <Meldung>{failure}</Meldung>
     <div><Button type="button" variant="outline" onclick={() => void open()}>Erneut versuchen</Button></div>
   {:else if !opened}
-    <Laden form="vorschau" text="Mail wird geöffnet …" />
+    <Laden form="vorschau" text="{thing} wird geöffnet …" />
   {:else}
     <div class="relative" bind:this={wrap}>
-      <div class="overflow-x-auto rounded-lg border bg-muted/40 p-2">
+      <div class="overflow-x-auto rounded-lg border p-2 {head ? 'bg-[#f4f4f5]' : 'bg-muted/40'}">
+        {#if head}
+          <!-- As wide as the card inside the frame (600 px at most, 12 px of the frame's edge on each side). -->
+          <div class="mx-auto px-3 pt-6" style:max-width={width === 'phone' ? '375px' : '624px'}>
+            <!-- px-6 plus the field's own px-2: the title starts where the mail's text does (32 px). -->
+            <!-- flow-root: the field's bottom margin stays inside the white card. -->
+            <div class="flow-root rounded-t-lg bg-white px-6 pt-8 text-[#1f2937]" data-testid="text-edit-head">{@render head()}</div>
+          </div>
+        {/if}
         <!-- Same origin so the page can read the typing; still no scripts (no allow-scripts, and the server's policy). -->
         <iframe
           bind:this={frame}
-          title="Mail zum Ändern"
+          title="{thing} zum Ändern"
           src={opened.url}
           sandbox="allow-same-origin"
           referrerpolicy="no-referrer"
           onload={loaded}
-          class="mx-auto block border-0 bg-white"
+          class="mx-auto block border-0 {head ? 'bg-[#f4f4f5]' : 'bg-white'}"
           style:height="{frameHeight}px"
           style:width={width === 'phone' ? '375px' : '640px'}
           style:max-width="100%"
@@ -397,7 +447,7 @@
       {#if linkPicked !== null}
         <div bind:this={panel} class="absolute inset-x-2 z-20 flex scroll-mb-24 flex-col gap-1.5 rounded-lg border bg-background p-3 shadow-lg" style:top="{panelTop}px">
           {#if filledIn(linkPicked)}
-            <p class="m-0 text-sm">Die Adresse von „{linkText(linkPicked)}“ setzt das Programm beim Versand ein: {filledIn(linkPicked)}.</p>
+            <p class="m-0 text-sm">Die Adresse von „{linkText(linkPicked)}“ setzt das Programm {page ? 'selbst' : 'beim Versand'} ein: {filledIn(linkPicked)}.</p>
             <div><button type="button" class={tab} onclick={closeLink}>Fertig</button></div>
           {:else}
             <label for="text-edit-link" class="text-sm font-medium">Link-Adresse von „{linkText(linkPicked)}“</label>
@@ -428,7 +478,7 @@
       {#if applyFailed}
         <div class="rounded-lg bg-background shadow-md">
           <Meldung>
-            {applyFailed} Ihre Änderung steht weiter in der Mail und ist noch nicht gespeichert.
+            {applyFailed} Ihre Änderung steht weiter in der {thing} und ist noch nicht gespeichert.
             {#if refused}
               Bis die Stelle anders lautet oder unten zurückgenommen ist, wird hier nichts gespeichert.
             {:else}
@@ -444,6 +494,12 @@
       <div class="flex flex-col gap-2" data-testid="text-edit-changes">
         <h3 class="m-0 text-sm font-semibold" role="status">Geändert: {summary}</h3>
         <ul class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
+          {#if headChange}
+            <li class="flex items-start justify-between gap-2">
+              <span class="min-w-0 break-words">{headChange.label}: <span class="text-muted-foreground line-through">{short(headChange.from)}</span> → {short(headChange.to)}</span>
+              <button type="button" class="inline-flex shrink-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 underline underline-offset-4" onclick={headChange.revert}><Undo2 size={14} aria-hidden="true" />Zurücknehmen</button>
+            </li>
+          {/if}
           {#each textChanges as c (`t${c.index}`)}
             <li class="flex items-start justify-between gap-2">
               <span class="min-w-0 break-words"><span class="text-muted-foreground line-through">{short(opened.texts[c.index])}</span> → {short(c.value)}</span>

@@ -93,7 +93,7 @@
     </Feld>
     {#if target === 'mail'}
       {#if linkedPdf}<p class="m-0 text-xs text-muted-foreground">Verlinkt ist „{linkedPdf}“ aus „Medien“. Beim Versand steht dort Ihre Adresse für E-Mails.</p>{/if}
-      <Button type="button" variant="outline" size="sm" class="self-start" onclick={() => (picking = true)}><FileText size={16} aria-hidden="true" />PDF aus „Medien“ wählen</Button>
+      <Button type="button" variant="outline" size="sm" class="h-auto min-h-8 max-w-full self-start py-1 whitespace-normal" onclick={() => (picking = true)}><FileText size={16} aria-hidden="true" />PDF aus „Medien“ wählen</Button>
     {/if}
     {@render alignment(block.align)}
   {:else if block.type === 'spacer'}

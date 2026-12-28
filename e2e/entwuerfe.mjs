@@ -596,7 +596,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
 sql(`UPDATE contacts SET status = 'cleaned' WHERE email = '${leserAdresse}'`);
 await nav(p, 'Empfänger');
 await setStatus(p, 'Dauerhaft ausgeschlossen');
-await p.getByRole('row', { name: new RegExp(leserAdresse) }).getByText('dauerhaft ausgeschlossen', { exact: true }).waitFor();
+await p.getByRole('row', { name: new RegExp(leserAdresse) }).getByRole('button', { name: 'Status: dauerhaft ausgeschlossen', exact: true }).waitFor();
 await nav(p, 'Übersicht');
 await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
 

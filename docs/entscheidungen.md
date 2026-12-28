@@ -4315,6 +4315,117 @@ visible scrollbar.
 - **Decision:** the pictures of the README are in `docs/bilder/readme/`, taken with `make release-images` after the
   colour change of card 13A8087A.
 
+## 2026-12-25 – Arrange the overview per person (card 09E7441E)
+
+- **Decision (concept 10, accepted by Lino on 12-20):** Each person arranges their overview per newsletter themselves
+  (table `overview_layouts`, endpoint `overview/layout`, MCP `overview_layout`). Until the first change the default
+  applies, which looks as before. Warnings and „Noch offen“ are no tiles and stay on top.
+- **Decision:** Every change is saved at once; „Fertig“ only leaves the arranging. **Reason:** The concept says so
+  („Anordnung nicht gespeichert“, „Erneut versuchen“, the view stays as dragged).
+- **Decision:** The send tiles, „Letzter Versand“ too, exist only with the right to see campaigns. **Reason:** Concept:
+  no send tiles without the right. Before, the card „Letzter Versand“ was there without it.
+- **Decision:** Sizes are limited per tile (figures S/M, charts, last send and log M/L). **Reason:** In the other sizes
+  the content would be unreadable or empty.
+- **Decision:** Phones and touch devices get ↑ ↓; with a mouse from 1024 px there is a grip for dragging, which also
+  takes the arrow keys.
+- **Decision:** `overview_layout` needs the assistant's right to send (it changes something); the tool only acts for the
+  signed-in person, never over stdio.
+- **Decision:** The own arrangement is not written to the audit log. **Reason:** It only changes the own view.
+
+## 2026-12-26 – „Text ändern“ for reader pages too (card 106CCA0B)
+
+- **Decision (Lino 26.12. 10:53: „Ja, Seiten bekommen auch „Text ändern““):** pages under „Mails an Leser“ get the
+  same tab, through the block way of BDCDE5EA (`campaigns/text-edit` with `blocks`). Replaces “Reader pages stay with
+  „Gestalten““ of 25.12. and “not the reader pages” of 22.12. Pages still open in „Gestalten“, like block mails.
+- **The frame shows the blocks as „Gestalten“ does** (the white card), not the page in its reader frame; that stays
+  the preview beside or behind the editor. **Reason:** the reader page runs on a policy and markup of its own, and a
+  second way of marking places would be a second solution.
+- **The title is a field above the content in this tab too.** **Reason:** it is the largest text of the page and is
+  not a block.
+- **Signup form:** its four texts (label, placeholder in the field, consent, button) can be typed; the box to tick and
+  the sentence about unsubscribing are the program's (`data-text-fixed`, never a place). The limits of the block
+  settings apply.
+- A page has no text version: nothing is synced and no note about it appears.
+
+## 2026-12-27 – Emptied places under „Text ändern“ (card 106CCA0B, order f-7e4a3526)
+
+- **Decision:** a place emptied keeps a marked, dashed spot that can be tapped and typed into again. A field the block
+  cannot be without (label, consent and button of the signup form, button label) says so and names no way to
+  „Gestalten“, which refuses it empty as well. **Reason:** acceptance f-c6639e90: the message led into a dead end.
+- **Decision:** a changed page title stands in the list of changes with its own „Zurücknehmen“; it goes back to what
+  the page loaded with.
+
+## 2026-12-26 – Phone: no bar at the bottom (card 6623D0B7)
+
+Changes the “Framework” decision of the lab glass look (card E8A95BD2): the four main areas are no longer at the bottom
+on a phone.
+
+- **Decision (Lino 26.12.):** the phone has „Menü“ in the top bar and nothing at the bottom; the tablet keeps the four
+  buttons in the top bar. Nothing reserves room for a bar any more, the selection bar sticks to the lower edge.
+  **Reason:** Lino: “The tab bar can actually go, it doubles the menu bar” („Die tableiste kann eigentlich weg weil die
+  sich mit der Menüleiste doppelt“).
+- **Cause of the pale list over the bar (1.0.0, iPhone):** page changes then ran as a View Transition. Its picture of the
+  new page is painted above the whole document, so also above the bars, and faded in from transparent. Replaced after
+  1.0.0 by an animation of the live content (card 13A8087A), which stays below the top bar. Reproduced on 26.12. with
+  the 1.0.0 interface in Chromium, page change held half-way: pale list over the bottom bar (headless WebKit does not
+  photograph the new page during a transition; not checked on a real iPhone). The fade-in of loaded content
+  (`inhalt-ein`) only makes a stacking context inside the content and is not the cause; `e2e/phone-menu.mjs` holds both
+  animations half-way and checks that the top bar, the selection bar and a dialog stay on top. No View Transitions again
+  without that check on an iPhone.
+
+## 2026-12-27 – Findings of the UI check before 1.1.0 (card 6623D0B7)
+
+- **Decision:** buttons that delete have a red label at rest, not only under the pointer; the fill stays for the
+  hover. **Reason:** on a phone there is no pointer, so “Endgültig löschen” looked like any other button.
+- **Decision:** names, senders and addresses in lists wrap instead of ending in “…”. **Reason:** the cut part was
+  the only place that showed it.
+
+## 2026-12-26 – Returned confirmation mails (card 82918C5C)
+
+- **Own table `confirmation_mails`** (migration 0097): one row per confirmation mail with a random mark, address and
+  server. „Unzustellbar“ is derived from it (the latest mail to the stored address failed, no confirmation since),
+  not stored as a status. Reason: sending again, changing the address and confirming lift it by themselves.
+- **Status stays** (`pending`, `unsubscribed`). The „unbestätigt“ filter and tile leave undeliverable ones out, as
+  „angemeldet“ already does.
+- **Subscribers are not marked** by a confirmation mail (new address, another newsletter): their newsletters arrive.
+  The page shows the failure next to the open new address.
+- **Refused at once** only counts when the answer names mailbox or domain (5.1.x, 5.4.4, „user unknown“ …). Reason:
+  any other 5xx of our own mail server (relaying, policy) would mark every address. A returned mail counts for every
+  final reason; delays (4.x) and a full mailbox never.
+- **Mails sent before** this change carry no mark and cannot be matched; sending again is needed.
+
+## 2026-12-27 – Returned confirmation mails: acceptance findings (card 82918C5C, order f-5abe2528)
+
+- **One rule for answer and stored state:** a refusal at once reads „unzustellbar“ only when it names mailbox or
+  domain; any other 5xx is a failed send („ließ sich nicht verschicken“), as before this card. Reason: the answer
+  and the page contradicted each other on „Relay access denied“.
+- **Advice follows the reason:** „check the spelling“ only for a missing mailbox or domain.
+- **Unsubscribed stays visible:** an unsubscribed address with a returned resubscribe mail is „unzustellbar“, the list
+  adds „abgemeldet“, the page offers no send or change step and says nothing is to do.
+- **Migration number 0097**, since 0096 is taken by `overview_layouts`.
+
+## 2026-12-26 – Recipient status as a coloured symbol (card 30C890BF)
+
+- **Decision (Lino 26.12., draft approved without changes):** the address list shows only a symbol per status
+  (Lucide): subscribed `circle-check` green, unconfirmed `clock` yellow (darker in the light view, replaces the
+  yellow dot), undeliverable `mail-x` red, unsubscribed `circle-minus`, cleaned `ban`, no newsletter `tag` grey.
+  The word shows beside it on hover, tap and keyboard focus and is read as „Status: …“; the status filter and the
+  page of one address show symbol and word. MCP and download keep words. **Reason:** Lino wants an icon with status
+  colours instead of the word; the filter is where the symbols are learned.
+- **Target 44×44 px** with negative margins, so the row keeps its height (changed 27.12.: the first 44×36 failed the
+  touch-target check of the layout suite). Colours only as `--status-*` in `tokens.css`.
+- **Phone card:** the link lies over the whole card instead of wrapping it, so the symbol is its own button.
+
+## 2026-12-27 – Status symbols: merge with main and card AFC6A363 (card 30C890BF, order f-b2a37cec)
+
+- **Decision:** an undeliverable address that also unsubscribed shows both symbols (`mail-x`, `circle-minus`) in the
+  list; the word reads „unzustellbar · abgemeldet“. **Reason:** keeps “Unsubscribed stays visible” (card 82918C5C)
+  without writing a word into the narrow column.
+- **Decision:** `status-marks.ts`, `StatusIcon.svelte` and the tokens `--status-*` are the shared building block card
+  AFC6A363 (status colours on the other pages) builds on; it extends them, it does not add a second set. The rule
+  there fits already: green = fine, yellow = waits, red = failed, grey = ended or not needed; the colour sits on the
+  symbol, the word stays in text colour.
+
 ## 2026-12-25 – Gespeicherte Ansichten der Empfängerliste (Karte 7E4452B8, Konzept 8)
 
 - **Rechte:** Wer Empfänger sehen darf (`kontakte.lesen`), speichert Ansichten, auch für alle. Ändern und löschen darf,
@@ -4333,3 +4444,8 @@ visible scrollbar.
 - **Überschreiben** fragt nach, sagt bei geteilten Ansichten „für alle“ und lässt sich im Fenster zurücknehmen. Grund:
   Sonst ersetzt ein Klick den Filter aller ohne Rückweg.
 - **Liste als Spalte** (`saved_views.list`): Weitere Listen kommen ohne neue Tabelle dazu; bisher nur `recipients`.
+
+## 2026-12-28 – Saved views: migration renumbered (card 7E4452B8)
+
+- **Decision:** `saved_views` is migration 0098. **Reason:** main took 0095 to 0097 (release 1.1.0) in the meantime;
+  whoever merges last renumbers. Additive as before.

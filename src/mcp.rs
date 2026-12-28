@@ -207,6 +207,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         // Calls a paid outside API and uses up the daily limit: only with the right to send.
         "ai_assist"
         | "entwurf_speichern"
+        | "overview_layout"
         | "draft_text_replace"
         | "test_mail_senden"
         | "freigeben"
@@ -298,9 +299,9 @@ fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "campaign_list" | "check_draft" | "media_list" | "media_get" | "draft_read"
         | "draft_versions" | "template_list" => Some("versand.lesen"),
-        "contacts" | "contact" | "overview" | "tags" | "groups" | "interessenten"
-        | "optin_ways" | "saved_views_list" | "saved_view_create" | "saved_view_update"
-        | "saved_view_delete" => Some("kontakte.lesen"),
+        "contacts" | "contact" | "overview" | "overview_layout" | "tags" | "groups"
+        | "interessenten" | "optin_ways" | "saved_views_list" | "saved_view_create"
+        | "saved_view_update" | "saved_view_delete" => Some("kontakte.lesen"),
         "newsletter_link_check"
         | "newsletter_settings"
         | "signup_protection"
@@ -405,6 +406,7 @@ mod mail_servers;
 mod media;
 mod newsletter_groups;
 mod overview;
+mod overview_layout;
 mod people;
 mod saved_views;
 mod senders;
@@ -900,6 +902,7 @@ impl Server {
             "saved_view_update" => s.saved_view_update(args, &u, &z, user).await,
             "saved_view_delete" => s.saved_view_delete(args, &u, &z, user).await,
             "overview" => s.overview(args, &u, &z).await,
+            "overview_layout" => s.overview_layout(args, &z, user).await,
             "contact" => s.contact(args, &u).await,
             "contact_note_save" => s.contact_note_save(args, &z, user).await,
             "contact_delete" => s.contact_delete(args, &u, user).await,
@@ -2160,6 +2163,7 @@ fn werkzeuge() -> Value {
         l.push(contacts::tool());
         l.extend(saved_views::tools());
         l.push(overview::tool());
+        l.push(overview_layout::tool());
         l.extend(contacts::note_tools());
         l.push(contacts::delete_tool());
         l.push(contacts::resubscribe_tool());

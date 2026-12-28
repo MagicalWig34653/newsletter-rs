@@ -350,7 +350,7 @@
         </section>
       {/if}
 
-      <form class="flex flex-col gap-4 rounded-xl border p-5" onsubmit={onSubmit} novalidate>
+      <form class="flex flex-col gap-4 rounded-xl border p-5 [--mail-bar-surface:var(--background)]" onsubmit={onSubmit} novalidate>
         <h2 class="m-0 text-base">Inhalt</h2>
         {#if !isPage}
           <Field id="signup-subject" titel="Betreff" fehler={fieldErrors.subject}>
@@ -377,7 +377,7 @@
           </div>
         {/snippet}
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'} marks={mail.placeholders}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'} marks={mail.placeholders}
             htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}

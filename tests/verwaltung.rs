@@ -206,6 +206,7 @@ impl Env {
     }
 
     async fn sent(&self) -> Vec<Mail> {
+        // Mails leave through a background queue; a loaded runner needs more than a few milliseconds.
         let mut n = usize::MAX;
         for _ in 0..100 {
             let m = self.mail.sent.lock().unwrap().len();
@@ -213,7 +214,7 @@ impl Env {
                 break;
             }
             n = m;
-            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         }
         self.mail.sent.lock().unwrap().clone()
     }
@@ -600,6 +601,9 @@ async fn jede_route_genau_ein_recht() {
     let routen: Vec<(&str, &str, u64, &str, Value, StatusCode)> = vec![
         ("GET", "/admin/api/overview", 0, "kontakte.lesen", leer.clone(), OK),
         ("GET", "/admin/api/overview/series", 0, "kontakte.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/overview/layout", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/overview/layout", 0, "kontakte.lesen", json!({"tiles": []}), OK),
+        ("POST", "/admin/api/overview/layout/reset", 0, "kontakte.lesen", leer.clone(), OK),
         ("GET", "/admin/api/recipients", 0, "kontakte.lesen", leer.clone(), OK),
         ("GET", "/admin/api/recipients/{id}", k, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/admin/api/recipients", 0, "kontakte.anlegen", json!({"email": "neu@example.test"}), OK),
@@ -1083,6 +1087,9 @@ async fn audit_zeilen(e: &Env) -> i64 {
 
 /// POST routes that only look: preview, dry run. They write no audit row.
 const NICHTS_GEAENDERT: &[&str] = &[
+    // The own arrangement of the overview is a personal view, nothing of the newsletter changes.
+    "/admin/api/overview/layout",
+    "/admin/api/overview/layout/reset",
     "/admin/api/campaigns/preview",
     // "Text ändern" only computes; the draft page saves the result like any change (logged there).
     "/admin/api/campaigns/text-edit",
@@ -2025,7 +2032,12 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     assert_eq!(l["versaende"][0]["offen"], 1, "{l}");
     let log = e.get(Some(&w), "/admin/api/audit-log").await.json();
     let z = log["entries"].as_array().unwrap();
-    assert!(z.iter().any(|z| z["action"] == "versand.freigeben"));
+    let released = z
+        .iter()
+        .find(|z| z["action"] == "versand.freigeben")
+        .unwrap();
+    // Exactly one recipient: singular, not "1 Sendungen".
+    assert!(released.to_string().contains("1 Sendung\""), "{released}");
     assert!(z.iter().any(|z| z["action"] == "versand.anhalten"));
 }
 

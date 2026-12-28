@@ -238,10 +238,9 @@
   }
 }
 
-/* Frame: floating sidebar (laptop), top bar (tablet and phone), bottom bar (phone). */
+/* Frame: floating sidebar (laptop), top bar (tablet and phone). */
 .app-sidebar,
-.topbar-card,
-.bottom-bar {
+.topbar-card {
   background: var(--bar);
   box-shadow:
     inset 0 0 0 1px var(--line),
@@ -300,37 +299,6 @@
 }
 .topbar-card {
   border-radius: 18px;
-}
-.bottom-bar {
-  display: none;
-}
-@media (max-width: 639px) {
-  .bottom-bar {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    position: sticky;
-    bottom: 10px;
-    z-index: 20;
-    height: 64px;
-    margin: 0 10px 10px;
-    padding: 4px;
-    border-radius: 20px;
-  }
-  .bottom-bar .area {
-    border-radius: 16px;
-  }
-  /* The editor keeps its floating save button at the bottom. */
-  body:has(.mail-editor) .bottom-bar {
-    display: none;
-  }
-  /* On the root, not on body: its scroll padding below reads the value. */
-  html:has(.bottom-bar):not(:has(.mail-editor)) {
-    --bottom-space: 84px;
-  }
-  html {
-    scroll-padding-bottom: var(--bottom-space, 0px);
-  }
 }
 @media (max-width: 1023px) {
   .app-sidebar {
@@ -394,7 +362,8 @@
   .page-scroll thead th {
     position: sticky;
     top: 0;
-    z-index: 1;
+    /* Above the controls in the rows (status symbols: 10), below the top bar (20). */
+    z-index: 11;
     background: var(--background);
   }
   /* Head of a detail page: back link, then title, state and actions side by side. */

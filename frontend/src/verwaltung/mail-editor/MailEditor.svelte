@@ -50,6 +50,7 @@
     preview,
     textEdit,
     head,
+    headChange = null,
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
@@ -77,6 +78,8 @@
     textEdit?: Snippet<['phone' | 'desktop']>;
     /** Shown on the canvas above the blocks, e.g. a page's title where readers see it. */
     head?: Snippet;
+    /** What was typed into `head` but not saved yet, for the list of changes under "Text ändern". */
+    headChange?: { label: string; from: string; to: string; revert: () => void } | null;
     footerNote?: string;
     htmlError?: string | null;
     /** True while a block is incomplete: the mail program's text then still shows the last complete state. */
@@ -417,8 +420,7 @@
 
   // "+ Baustein" between two blocks opens the list of kinds at that place.
   let adding = $state<number | null>(null);
-  // Pages readers see in the browser are changed in their blocks only.
-  const typeable = $derived(!!textEdit || (target === 'mail' && !!blocks?.length));
+  const typeable = $derived(!!textEdit || !!blocks?.length);
   const modes = $derived<{ id: Mode; label: string }[]>([
     ...(editable ? [{ id: 'design' as Mode, label: 'Gestalten' }] : []),
     ...(editable && typeable ? [{ id: 'text' as Mode, label: 'Text ändern' }] : []),
@@ -577,7 +579,7 @@
   {:else if mode === 'text' && typeable}
     {#if convertible}{@render convertHint()}{/if}
     {#if blocks}
-      <TextEdit {blocks} {text} syncText={textManual} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (textManual) text = t; }} />
+      <TextEdit {blocks} {text} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {headChange} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
     {:else if textEdit}
       {@render textEdit(width)}
     {/if}
@@ -665,8 +667,8 @@
     /* Below the bar at the top of the page (phone and tablet), never behind it. */
     top: 72px;
     z-index: 3;
-    /* The surface of the page: a white box around the controls looked like a mistake (card 13A8087A). */
-    background: var(--desk);
+    /* The surface it lies on (the page, or a card that says its own): a box around the controls looked like a mistake. */
+    background: var(--mail-bar-surface, var(--desk));
     padding: 0.25rem 2px;
   }
   @media (min-width: 1024px) {

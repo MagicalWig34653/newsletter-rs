@@ -68,6 +68,12 @@ const HINTS = {
   'text-edit-link-refused': 'Hier prüfen: Eine falsche Link-Adresse wird abgelehnt; die Meldung am Feld sagt, wie sie aussehen muss.',
   'text-edit-mail': 'Hier prüfen: Die Test-Mail zeigt den getippten Text („jeden Monat“), Gestaltung und Knopf sind unverändert.',
   'page-editor': 'Hier prüfen: Eine Seite im selben Editor, ohne HTML; darunter die Seite so, wie Leser sie im Browser sehen.',
+  'page-text-edit': 'Seite „Anmeldeseite“, Reiter „Text ändern“. Hier prüfen (rosa umrandet): Titel und Texte wurden direkt in der Seite getippt; darunter steht jede Änderung mit „Zurücknehmen“.',
+  'page-text-edit-loading': 'Seite „Anmeldeseite“, Reiter „Text ändern“. Hier prüfen: Solange die Seite geöffnet wird, steht ein Platzhalter da.',
+  'page-text-edit-open-error': 'Seite „Anmeldeseite“, Reiter „Text ändern“. Hier prüfen: Lässt sich die Seite nicht öffnen, steht das da, mit „Erneut versuchen“.',
+  'page-text-edit-refused': 'Seite „Anmeldeseite“, Reiter „Text ändern“. Hier prüfen: Eine ganz gelöschte Stelle wird nicht gespeichert; die Meldung sagt, was zu tun ist.',
+  'page-text-edit-link': 'Seite „Link abgelaufen“, Reiter „Text ändern“. Hier prüfen: Die Adresse des Knopfs setzt das Programm selbst ein; das steht beim Antippen da.',
+  'page-text-edit-published': 'Die Anmeldeseite, wie Leser sie sehen. Hier prüfen: Die unter „Text ändern“ getippten Wörter stehen da.',
   'page-published': 'Hier prüfen: Seite übernommen; Leser sehen ab jetzt diesen Stand.',
   'reader-pending': 'Hier prüfen: Die geänderte Seite „Bitte bestätigen“ direkt nach dem Eintragen.',
   'reader-confirmed': 'Hier prüfen: Die geänderte Seite „Anmeldung bestätigt“ nach dem Klick auf den Bestätigungslink.',
@@ -88,7 +94,8 @@ async function newPage(viewport = DESKTOP) {
   const p = await ctx.newPage();
   // 4xx/500 are produced on purpose in the error cases.
   // The logo of a mail preview is blocked on the plain http of this run (see above); installations run on https.
-  const expected = /status of (4\d\d|500)|Loading the image 'http:\/\/localhost:\d+\/media\//;
+  // "Text ändern" frames the page without scripts on purpose; Chromium says so at each real key press in it.
+  const expected = /status of (4\d\d|500)|Loading the image 'http:\/\/localhost:\d+\/media\/|Blocked script execution in 'http:\/\/localhost:\d+\/admin\/text-edit\//;
   p.on('console', (m) => m.type() === 'error' && !expected.test(m.text()) && errors.push(m.text()));
   p.on('pageerror', (e) => errors.push(String(e)));
   return p;
@@ -738,8 +745,8 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   await frame.evaluate((f) => f.scrollIntoView({ block: 'center' }));
   const at = await frame.evaluate((f) => {
     const link = [...f.contentDocument.querySelectorAll('a[data-edit-link]')].find((a) => a.textContent.includes('Alle Zeiten'));
-    const zoom = Number(f.style.zoom) || 1;
     const [box, spot] = [f.getBoundingClientRect(), link.getBoundingClientRect()];
+    const zoom = box.width / f.offsetWidth; // scaled down when the mail is wider than its column
     return { x: box.left + (spot.left + spot.width / 2) * zoom, y: box.top + (spot.top + spot.height / 2) * zoom };
   });
   await page.mouse.click(at.x, at.y);
@@ -899,6 +906,162 @@ await signup.getByRole('button', { name: 'Jetzt anmelden' }).click();
 await h1(signup, `Fast da ${run}`);
 // Whatever the confirmation mail is called by now: it carries the link.
 link(await mail(later, ''), '/confirm');
+
+// ------------------------------------------- pages: "Text ändern" right in the page, the same tab as for mails (card 106CCA0B)
+const NEW_TITLE = IMAGES ? 'Neues aus der Beispielpraxis' : `Neues aus der Beispielpraxis ${run}`;
+const NEW_BELOW = 'Fragen dazu beantwortet Ihnen gern unser Team am Empfang.';
+const NEW_BUTTON = 'Kostenlos anmelden';
+await h1(p, 'Seite „Anmeldeseite“');
+const signupEditorUrl = p.url();
+const openedUrl = (url) => url.pathname.endsWith('/api/campaigns/text-edit');
+for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet', TABLET]]) {
+  const page = await newPage(size);
+  await page.context().addCookies(await p.context().cookies());
+  const sizes = [[device, size]];
+  const box = page.getByRole('region', { name: 'Text ändern' });
+  const tab = page.getByTestId('mail-editor').getByRole('button', { name: 'Text ändern', exact: true });
+  let release;
+  const held = new Promise((r) => (release = r));
+  await page.route(openedUrl, async (route) => {
+    await held;
+    await route.fulfill({ status: 500, json: {} });
+  });
+  await page.goto(signupEditorUrl);
+  await tab.waitFor({ timeout: 10000 });
+  await tab.click();
+  await box.getByText('Seite wird geöffnet …').first().waitFor({ state: 'attached' });
+  await shoot(page, 'page-text-edit-loading', { sizes, show: box, mark: box });
+  release();
+  const retry = box.getByRole('button', { name: 'Erneut versuchen' });
+  await retry.waitFor();
+  await shoot(page, 'page-text-edit-open-error', { sizes, show: retry, mark: box });
+  await page.unroute(openedUrl);
+  await retry.click();
+  const frame = page.locator('iframe[title="Seite zum Ändern"]');
+  const typing = page.frameLocator('iframe[title="Seite zum Ändern"]');
+  await typing.getByText(BELOW).waitFor();
+  await page.waitForTimeout(500);
+  const cut = await frame.evaluate((f) => ({
+    box: f.parentElement.scrollWidth - f.parentElement.clientWidth,
+    page: f.contentDocument.documentElement.scrollWidth - f.clientWidth,
+  }));
+  assert.ok(cut.box <= 0 && cut.page <= 0, `${device}: the page is cut off on the right: ${JSON.stringify(cut)}`);
+  // Title and content are one white card: no grey band between them.
+  const gap = await frame.evaluate((f) => {
+    const head = f.closest('section').querySelector('[data-testid="text-edit-head"]');
+    const card = f.contentDocument.querySelector('body > table table');
+    return f.getBoundingClientRect().top + card.getBoundingClientRect().top - head.getBoundingClientRect().bottom;
+  });
+  assert.ok(Math.abs(gap) <= 1, `${device}: ${gap} px between the title and the content`);
+  // The fixed parts of the form (box to tick, sentence about unsubscribing) cannot be typed into.
+  assert.equal(await typing.locator('[data-edit-text]').filter({ hasText: /Abmeldung ist jederzeit|☐/ }).count(), 0, 'a fixed part of the form is editable');
+  assert.doesNotMatch(await box.innerText(), /\bMail\b|HTML/, 'a page is called a mail');
+  // The title stands on the page here too.
+  const title = box.getByLabel('Titel der Seite', { exact: true });
+  assert.equal(await title.inputValue(), TITLE);
+  await title.fill(NEW_TITLE);
+  const type = async (from, to) => {
+    const applied = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/campaigns/text-edit/apply'));
+    await typing.locator('[data-edit-text]').filter({ hasText: from }).fill(to);
+    return applied;
+  };
+  const changes = page.getByTestId('text-edit-changes');
+  // The title is a change like the others: listed, and it can be taken back.
+  await changes.filter({ hasText: 'Geändert: Titel' }).waitFor();
+  await changes.getByRole('button', { name: 'Zurücknehmen' }).click();
+  await changes.waitFor({ state: 'detached' });
+  assert.equal(await title.inputValue(), TITLE);
+  await title.fill(NEW_TITLE);
+  // A required place of the form emptied is refused, without sending the person to a way that does not exist.
+  const button = typing.locator('[data-edit-text]').filter({ hasText: 'Jetzt anmelden' });
+  const index = await button.getAttribute('data-edit-text');
+  assert.equal((await type('Jetzt anmelden', '')).status(), 422);
+  const refusal = box.getByRole('alert').filter({ hasText: 'darf nicht leer bleiben' });
+  await refusal.waitFor();
+  assert.doesNotMatch(await refusal.innerText(), /Gestalten/, 'the message names a way that does not exist');
+  await shoot(page, 'page-text-edit-refused', { sizes, show: refusal, mark: box });
+  // The emptied place stays there to tap, and can be filled again.
+  const empty = typing.locator(`[data-edit-text="${index}"]`);
+  const spot = await empty.boundingBox();
+  assert.ok(spot && spot.width >= 20 && spot.height >= 10, `${device}: nothing left to tap: ${JSON.stringify(spot)}`);
+  // A white field of its own: the dashed line must not depend on the colour behind it (the blue button).
+  assert.equal(await empty.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)', `${device}: the empty spot is hard to see`);
+  await title.focus();
+  // With the mouse, not `locator.click`: Playwright's click checks run script in the frame, which forbids it.
+  await empty.scrollIntoViewIfNeeded();
+  const at = await empty.boundingBox();
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  const applied = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/campaigns/text-edit/apply') && r.status() === 200);
+  await page.keyboard.type(NEW_BUTTON);
+  await applied;
+  await refusal.waitFor({ state: 'detached' });
+  // The text below the form: the right place changes.
+  assert.equal((await type('unser Empfang', NEW_BELOW)).status(), 200);
+  await changes.filter({ hasText: 'Geändert: Titel, 2 Texte' }).waitFor();
+  assert.equal(await box.getByText(/Textfassung/).count(), 0, 'a page has no text version');
+  await page.waitForTimeout(500);
+  // Tall enough that the typed page and the list of changes are in one image.
+  const height = await box.evaluate((el) => Math.ceil(el.getBoundingClientRect().height) + 260);
+  await shoot(page, 'page-text-edit', { sizes, show: box, mark: box, height: Math.max(size.height, height) });
+  if (IMAGES) {
+    const [top, bottom] = [await title.boundingBox(), await changes.boundingBox()];
+    await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) });
+    await box.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    for (const part of [title, changes]) await assert.doesNotReject(part.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > window.innerHeight) throw new Error(`outside the image: ${r.top} to ${r.bottom} of ${window.innerHeight}`);
+    }), `${device}: ${JSON.stringify([top, bottom])}`);
+  }
+  await page.context().close();
+}
+await p.reload();
+const pageTab = editor.getByRole('button', { name: 'Text ändern', exact: true });
+await pageTab.click();
+const pageTyping = p.frameLocator('iframe[title="Seite zum Ändern"]');
+await p.getByRole('region', { name: 'Text ändern' }).getByLabel('Titel der Seite', { exact: true }).fill(NEW_TITLE);
+await pageTyping.locator('[data-edit-text]').filter({ hasText: 'Jetzt anmelden' }).fill(NEW_BUTTON);
+await pageTyping.locator('[data-edit-text]').filter({ hasText: 'unser Empfang' }).fill(NEW_BELOW);
+// The preview beside the editor follows what is typed.
+await pageFrame().getByText(NEW_BELOW).waitFor({ timeout: 10000 });
+await pageFrame().getByRole('button', { name: NEW_BUTTON }).waitFor();
+// The notice "Leser sehen Ihren eigenen Text" already stands from the publish before: wait for this answer.
+const published = p.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/publish') && r.status() === 200);
+await publish.click();
+await published;
+const changedSignup = await newPage();
+await changedSignup.goto(`${BASE}/subscribe`);
+await h1(changedSignup, NEW_TITLE);
+assert.ok((await changedSignup.getByTestId('signup-below').innerText()).startsWith(NEW_BELOW), 'the typed text below the form');
+assert.equal(await changedSignup.getByTestId('signup-above').innerText(), INTRO, 'the text above the form changed');
+await changedSignup.getByRole('button', { name: NEW_BUTTON }).waitFor();
+assert.match(await changedSignup.getByTestId('consent').innerText(), /Die Abmeldung ist jederzeit/);
+await shoot(changedSignup, 'page-text-edit-published');
+await changedSignup.context().close();
+// The address of the button on "Link abgelaufen" is filled in by the program.
+await open('Link abgelaufen');
+await h1(p, 'Seite „Link abgelaufen“');
+for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet', TABLET]]) {
+  const page = await newPage(size);
+  await page.context().addCookies(await p.context().cookies());
+  await page.goto(p.url());
+  await page.getByTestId('mail-editor').getByRole('button', { name: 'Text ändern', exact: true }).click();
+  const frame = page.locator('iframe[title="Seite zum Ändern"]');
+  await page.frameLocator('iframe[title="Seite zum Ändern"]').getByText('Zur Anmeldung').waitFor();
+  await page.waitForTimeout(500);
+  await frame.evaluate((f) => f.scrollIntoView({ block: 'center' }));
+  const at = await frame.evaluate((f) => {
+    const link = f.contentDocument.querySelector('a[data-edit-link]');
+    const [box, spot] = [f.getBoundingClientRect(), link.getBoundingClientRect()];
+    const zoom = box.width / f.offsetWidth; // scaled down when the mail is wider than its column
+    return { x: box.left + (spot.left + spot.width / 2) * zoom, y: box.top + (spot.top + spot.height / 2) * zoom };
+  });
+  await page.mouse.click(at.x, at.y);
+  const box = page.getByRole('region', { name: 'Text ändern' });
+  const filled = box.getByText(/setzt das Programm selbst ein/);
+  await filled.waitFor();
+  await shoot(page, 'page-text-edit-link', { sizes: [[device, size]], show: filled, mark: box });
+  await page.context().close();
+}
 
 // Without an own sender name the page says its title once, never „Newsletter von Newsletter“.
 const bare = await newPage();

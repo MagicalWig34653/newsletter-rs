@@ -58,15 +58,17 @@ done
 diff <(echo "$full") <(printf %s "$all" | sort) || fail "the parts together differ from the full run (< full, > parts)"
 if run no-such-part >/dev/null 2>&1; then fail "an unknown part must stop the script"; fi
 echo "ok    the parts $parts together run exactly the full run"
-# A small run sets one switch of one area (scripts/test_level.py): its own browser suite runs, no other one.
+# A small run sets one switch of one area (scripts/test_level.py): its own browser suites run, no other one.
 switches=$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$ROOT/scripts" python3 -c '
 import test_level
 for area in test_level.AREAS.values():
     if area.get("browser"):
-        print(area["browser"], next(p for p in area["paths"] if p.startswith("e2e/")))')
-while read -r switch suite; do
+        print(area["browser"], *(p for p in area["paths"] if p.startswith("e2e/")))')
+while read -r switch suites; do
   one=$(run "" "$switch=1") || exit 1
   ran=$(grep '^node ' <<<"$one" | grep -v claude-mock)
-  [[ $(grep -c . <<<"$ran") == 1 && "$ran" == *"/$suite" ]] || fail "$switch must run only $suite, ran: $one"
+  read -ra expected <<<"$suites"
+  [[ $(grep -c . <<<"$ran") == "${#expected[@]}" ]] || fail "$switch must run only $suites, ran: $one"
+  for suite in "${expected[@]}"; do grep -q "/$suite\$" <<<"$ran" || fail "$switch must run $suite, ran: $one"; done
 done <<<"$switches"
-echo "ok    each switch of a small run runs only its own suite"
+echo "ok    each switch of a small run runs only its own suites"

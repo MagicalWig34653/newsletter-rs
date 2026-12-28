@@ -64,7 +64,8 @@
   }
 
   // Mails are laid out for about 600 px. A narrower frame (phone) shows the whole mail scaled down instead of cutting
-  // its right edge off; the page policy allows setting these styles through the style object.
+  // its right edge off; the page policy allows setting these styles through the style object. Scaled with a transform:
+  // WebKit applies a CSS `zoom` on a frame a second time to the page inside it.
   const MAIL_WIDTH = 640;
   let box = $state({ before: { w: 0, h: 0 }, after: { w: 0, h: 0 } });
   const scale = (which: 'before' | 'after') => (box[which].w && box[which].w < MAIL_WIDTH ? box[which].w / MAIL_WIDTH : 1);
@@ -86,7 +87,8 @@
           class="absolute inset-0 block h-full w-full border-0 bg-white"
           style:width={scale(which) < 1 ? `${MAIL_WIDTH}px` : null}
           style:height={scale(which) < 1 ? `${box[which].h / scale(which)}px` : null}
-          style:zoom={scale(which) < 1 ? `${scale(which)}` : null}
+          style:transform={scale(which) < 1 ? `scale(${scale(which)})` : null}
+          style:transform-origin="top left"
           data-testid="convert-frame"
         ></iframe>
       </div>

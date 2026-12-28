@@ -44,11 +44,14 @@ fi
 # E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
 # E2E_ONLY_FILTERS=1: only the recipient filter bar and its saved views (with FILTER_IMAGES=<folder> or
 # VIEW_IMAGES=<folder> it also writes the images).
+# E2E_ONLY_STATUS=1: only the status symbols of the recipients (with STATUS_IMAGES=<folder> it also writes images).
 # E2E_ONLY_SYMBOL=1: only the symbol of the reader pages (with SYMBOL_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_FORMS=1: only the embed code of forms (with FORM_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_ACCESS=1: only access by role. E2E_ONLY_RESUBSCRIBE=1: only resubscribing unsubscribed addresses.
 # E2E_ONLY_CONTACT_DELETE=1: only deleting recipients. E2E_ONLY_OVERVIEW=1: only the overview charts.
-NUR="${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}"
+# E2E_ONLY_PHONE_MENU=1: only the phone without a bottom bar (with PHONE_MENU_IMAGES=<folder> it also writes the images).
+NUR="${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_STATUS:-}${E2E_ONLY_PHONE_MENU:-}${E2E_ONLY_UNDELIVERABLE:-}"
+# E2E_ONLY_UNDELIVERABLE=1: only the address page after a returned confirmation mail.
 # E2E_PART runs one part of the full run, so the CI can run them side by side: rust, browser-core, browser-admin or
 # browser-content. Empty = everything (scripts/test-e2e-parts.sh: the parts together are exactly the full run).
 PART=${E2E_PART:-}
@@ -226,6 +229,20 @@ ui_fixes_browser() {
     { tail -40 "$TMP/ui-fixes.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_UI_FIXES:-}" ]]; then ui_fixes_browser; echo "E2E (UI fixes only) green."; exit 0; fi
+phone_menu_browser() {
+  echo "Browser E2E: phone without a bottom bar …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_PHONE_MENU:-browser_phone_menu}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/phone-menu.log"
+  PHONE_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  # The browser test gives these two a role with few rights before they use the link.
+  PHONE_CONTACTS=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
+  PHONE_READER=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email noah.neu@example.test --name "Noah Neu")
+  BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$PHONE_ADMIN CONTACTS_LINK=$PHONE_CONTACTS READER_LINK=$PHONE_READER \
+    node "$ROOT/e2e/phone-menu.mjs" ||
+    { tail -40 "$TMP/phone-menu.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_PHONE_MENU:-}" ]]; then phone_menu_browser; echo "E2E (phone menu only) green."; exit 0; fi
 convert_blocks_browser() {
   echo "Browser E2E: pasted mail into blocks …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -343,6 +360,24 @@ filters_browser() {
   BASE=$BASE ADMIN_LINK=$VIEWS_ADMIN MEMBER_LINK=$VIEWS_MEMBER node "$ROOT/e2e/saved-views.mjs"
 }
 if [[ -n "${E2E_ONLY_FILTERS:-}" ]]; then filters_browser; echo "E2E (filters only) green."; exit 0; fi
+status_icons_browser() {
+  echo "Browser E2E: status symbols of the recipients …"
+  app_stopp
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_STATUS:-browser_status}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/status.log"
+  # One recipient per status; „unzustellbar“ is a subscriber whose last delivery failed.
+  docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" "${E2E_BROWSER_DB_STATUS:-browser_status}" -e "
+    INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES
+    ('frieda@example.test','ohne','website',NOW(),UUID()),('emil@example.test','cleaned','website',NOW(),UUID()),
+    ('dora@example.test','unsubscribed','website',NOW(),UUID()),('clara@example.test','subscribed','website',NOW(),UUID()),
+    ('ben@example.test','pending','website',NOW(),UUID()),('anna@example.test','subscribed','website',NOW(),UUID());
+    INSERT INTO campaigns (subject, body_text) VALUES ('Beispiel', 'Beispieltext');
+    INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at)
+      SELECT LAST_INSERT_ID(), id, 'failed', NOW() FROM contacts WHERE email = 'clara@example.test'"
+  STATUS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email admin@example.test --name Anne)
+  BASE=$BASE VERWALTER_LINK=$STATUS_ADMIN node "$ROOT/e2e/status-icons.mjs" || { tail -40 "$TMP/status.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_STATUS:-}" ]]; then status_icons_browser; echo "E2E (status only) green."; exit 0; fi
 templates_browser() {
   echo "Browser E2E: templates …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -365,7 +400,19 @@ overview_browser() {
   BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$OVERVIEW_ADMIN \
     DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_OVERVIEW:-browser_overview} node "$ROOT/e2e/overview.mjs" ||
     { tail -40 "$TMP/overview.log"; exit 1; }
+  # Arranging the overview runs on the data of the charts test, with two people of its own.
+  LAYOUT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email anna@example.test --name "Anna Beispiel" --gruppe Verwaltung)
+  OTHER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email ben@example.test --name "Ben Beispiel" --gruppe Verwaltung)
+  BASE=$BASE LAYOUT_LINK=$LAYOUT_LINK OTHER_LINK=$OTHER_LINK node "$ROOT/e2e/overview-layout.mjs" ||
+    { tail -40 "$TMP/overview.log"; exit 1; }
 }
+undeliverable_browser() {
+  echo "Browser E2E: a returned confirmation mail on the address page …"
+  # The Rust tests send the mails, put the bounces into their own mailbox and start e2e/undeliverable.mjs.
+  UNDELIVERABLE_BROWSER=1 cargo test --features e2e --test e2e -- --test-threads=1 \
+    bn_returned_confirmation_mail bn_refused_confirmation_mail bn_general_refusal
+}
+if [[ -n "${E2E_ONLY_UNDELIVERABLE:-}" ]]; then undeliverable_browser; echo "E2E (undeliverable only) green."; exit 0; fi
 if [[ -n "${E2E_ONLY_OVERVIEW:-}" ]]; then overview_browser; echo "E2E (overview only) green."; exit 0; fi
 drafts_browser() {
   echo "Browser-E2E zu Entwürfen und Versänden …"
@@ -383,6 +430,7 @@ drafts_browser() {
 if [[ -n "${E2E_NUR_ENTWUERFE:-}" ]]; then drafts_browser; echo "E2E (drafts and sends only) green."; exit 0; fi
 if [[ -z "$NUR" ]] && part browser-core; then
 filters_browser
+status_icons_browser
 app_stopp
 echo "Browser-E2E: erste Einrichtung ohne Mailserver …"
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETUP:-browser_setup}"
@@ -567,6 +615,7 @@ media_browser
 settings_browser
 selection_browser
 ui_fixes_browser
+phone_menu_browser
 groups_browser
 symbol_browser
 address_browser
@@ -578,5 +627,6 @@ access_browser
 mail_editor_browser
 ai_assist_browser
 convert_blocks_browser
+undeliverable_browser
 fi
 echo "E2E grün."

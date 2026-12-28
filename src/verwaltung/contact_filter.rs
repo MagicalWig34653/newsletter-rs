@@ -95,7 +95,10 @@ fn status_rule(value: &str) -> Result<(String, &'static str), Response> {
             format!("c.status = 'subscribed' AND NOT ({UNZUSTELLBAR})"),
             "angemeldet",
         ),
-        "pending" | "unbestaetigt" => ("c.status = 'pending'".into(), "unbestätigt"),
+        "pending" | "unbestaetigt" => (
+            format!("c.status = 'pending' AND NOT ({UNZUSTELLBAR})"),
+            "unbestätigt",
+        ),
         "unsubscribed" | "abgemeldet" => ("c.status = 'unsubscribed'".into(), "abgemeldet"),
         "cleaned" | "bereinigt" => ("c.status = 'cleaned'".into(), "dauerhaft ausgeschlossen"),
         "undeliverable" | "unzustellbar" => (UNZUSTELLBAR.into(), "unzustellbar"),

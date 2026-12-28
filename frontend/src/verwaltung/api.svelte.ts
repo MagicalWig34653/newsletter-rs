@@ -484,7 +484,8 @@ export function germanDay(d: Date = new Date(), back = 0): string {
 }
 
 function alsDatum(s: string): Date {
-  return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
+  // A bare day ("2026-11-28") is read as such; with a "Z" behind it WebKit cannot read it.
+  return new Date(/^\d{4}-\d\d-\d\d$|[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
 }
 
 export function zeit(s: string | null | undefined): string {
