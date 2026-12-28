@@ -139,6 +139,11 @@
       min-height: 44px;
     }
   }
+  @media (hover: hover) {
+    .segmented > :is(button, a):hover {
+      color: var(--ink);
+    }
+  }
   .segmented > :is(button, a):active {
     opacity: 0.6;
   }
