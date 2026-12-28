@@ -109,7 +109,7 @@ await gone(content.getByRole('textbox', { name: 'Fassung ohne Gestaltung' }), 't
 await gone(button('Löschen'), 'deleting outside of the menu');
 await gone(button('Als Vorlage speichern'), 'the template outside of the menu');
 await gone(button('Vorschau'), 'the preview outside of the menu');
-await button('+ Baustein').last().waitFor();
+await button('Baustein am Ende einfügen').waitFor();
 
 // The menu holds what left the page; nothing is gone.
 const more = button('Mehr');
@@ -129,7 +129,7 @@ await button('Zurück zur Mail').click();
 await p.getByTestId('mail-canvas').waitFor();
 // The settings of a block open where "Versand" stands, and give the place back.
 await p.getByTestId('mail-block').first().click();
-const settings = p.getByTestId('block-settings');
+const settings = p.getByTestId('block-panel');
 await settings.waitFor();
 await gone(testButton, 'the send column stays beside the settings of a block');
 await button('Fertig').click();
@@ -183,19 +183,22 @@ await p.waitForFunction(() => {
   const mail = document.querySelector('[data-testid="mail-canvas"]');
   return code && mail && code.getBoundingClientRect().top < mail.getBoundingClientRect().top;
 });
+await codeField.fill('123456');
 await onlyPrimary(['An 3 Personen senden'], 'the draft on a phone after the test mail');
 await p.setViewportSize(DESKTOP);
 
 // ---------------------------------------------------------------- Code, a wrong one first, then sent
 await p.reload();
 await codeField.waitFor();
-await onlyPrimary(['An 3 Personen senden'], 'the draft after the test mail');
+assert.ok(await button('An 3 Personen senden').isDisabled(), 'sending without the code is offered');
+await onlyPrimary([], 'the draft after the test mail, without the code');
 await gone(testButton, 'the test mail stays the step after it was sent');
 await button('Erneut senden').waitFor();
 await content.getByText('Sofort').waitFor();
 await content.getByText('Zur Wunschzeit').waitFor();
 const code = (await mail(EDITOR, 'Unsere Sprechzeiten')).match(/\b(\d{6})\b/)[1];
 await codeField.fill(code === '000000' ? '111111' : '000000');
+await onlyPrimary(['An 3 Personen senden'], 'the draft with a code');
 await button('An 3 Personen senden').click();
 await content.getByRole('alert').filter({ hasText: /Code/ }).waitFor();
 await codeField.fill(code);

@@ -11,7 +11,7 @@
   // `iframe` with an empty `sandbox` and its own policy: no script, no forms, clicks stay inside the frame.
   // `mailserverId` belongs here because the sender (From, footer) comes from the chosen mail server.
   // `pfad`: another source with the same answer (e.g. a signup mail); `fussnote` replaces the note below.
-  let { id = null, betreff, text, html, mailserverId = null, tags, blocks = null, textManual = true, pfad, fussnote, ohneHtml, bare = false }: {
+  let { id = null, betreff, text, html, mailserverId = null, tags, blocks = null, textManual = true, pfad, fussnote, ohneHtml, bare = false, wahl = $bindable(null), switchable = true }: {
     id?: number | null; betreff: string; text: string; html: string; mailserverId?: number | null; tags?: Picked;
     pfad?: string; fussnote?: string;
     /** A signup or system mail built from blocks: the server builds it from them, as for test mail and sending. */
@@ -20,13 +20,16 @@
     textManual?: boolean; ohneHtml?: string;
     /** Without its heading, where the place around it already says what this is. */
     bare?: boolean;
+    /** HTML or text; null follows what the mail has. */
+    wahl?: 'html' | 'text' | null;
+    /** False where the page offers the choice in its own menu. */
+    switchable?: boolean;
   } = $props();
 
   type Antwort = { betreff: string; absender: string | null; text: string; hat_html: boolean; url: string | null };
   let v = $state<Antwort | null>(null);
   let fehler = $state<string | null>(null);
   // Without a choice of one's own the preview shows what the mail has: text only, then „Text“.
-  let wahl = $state<'html' | 'text' | null>(null);
   const ansicht = $derived(wahl ?? (html.trim() ? 'html' : 'text'));
   let breite = $state<'handy' | 'rechner'>('handy');
   let zaehler = 0;
@@ -75,10 +78,12 @@
   <div class="flex flex-wrap items-center justify-between gap-3">
     {#if !bare}<h2 id="vorschau-titel" class="m-0 text-base">Vorschau</h2>{/if}
     <div class="flex flex-wrap gap-2">
-      <div class="flex gap-1" role="group" aria-label="Fassung">
-        <button type="button" class={reiter} aria-pressed={ansicht === 'html'} onclick={() => (wahl = 'html')}>HTML</button>
-        <button type="button" class={reiter} aria-pressed={ansicht === 'text'} onclick={() => (wahl = 'text')}>Text</button>
-      </div>
+      {#if switchable}
+        <div class="flex gap-1" role="group" aria-label="Fassung">
+          <button type="button" class={reiter} aria-pressed={ansicht === 'html'} onclick={() => (wahl = 'html')}>HTML</button>
+          <button type="button" class={reiter} aria-pressed={ansicht === 'text'} onclick={() => (wahl = 'text')}>Text</button>
+        </div>
+      {/if}
       <!-- While the preview loads, the group is already there, invisible: otherwise it slips into a second line on the
            phone and the content jumps down. -->
       {#if zeigeHtml || (!v && !fehler && ansicht === 'html')}

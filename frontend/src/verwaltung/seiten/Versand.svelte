@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { AudienceTag } from '../audience';
   import { onMount } from 'svelte';
-  import { ArrowLeft, Copy, Pause, Pencil, Play, Send } from '@lucide/svelte';
+  import { ArrowLeft, ChevronDown, Copy, Pause, Pencil, Play, Send } from '@lucide/svelte';
+  import MoreMenu from '../MoreMenu.svelte';
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, germanMoment, href, zahl, zeit } from '../api.svelte';
   import PlannedSend from '../PlannedSend.svelte';
@@ -9,10 +10,10 @@
   import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
-  import Spalten from '../Spalten.svelte';
   import Vorschau from '../Vorschau.svelte';
 
-  // Report of a released newsletter („Versand“): state, numbers, undeliverable ones, preview next to it.
+  // A released newsletter („Versand“): its state and the one thing to do with it, the numbers that are not zero,
+  // undeliverable ones and the mail below; what is needed seldom stands in "⋯" (card BB05585F).
   let { id }: { id: string } = $props();
 
   type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tags_label: string | null; scheduled_at: string | null };
@@ -25,6 +26,10 @@
   let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string; tooLate?: boolean } | null>(null);
   let laeuft = $state(false);
   let editing = $state(false);
+  // The mail and the single numbers of a send that is not finished are folded.
+  let mailOpen = $state(false);
+  let numbersOpen = $state(false);
+  let form = $state<'html' | 'text' | null>(null);
 
   async function laden() {
     const r = await anfrage<Daten>('GET', `campaigns/${encodeURIComponent(id)}`);
@@ -82,86 +87,117 @@
   }
 
   const fortschritt = $derived(d && d.bericht.total > 0 ? (d.bericht.sent + d.bericht.failed.length + d.bericht.failed_deleted + d.bericht.skipped) / d.bericht.total : 0);
+  const failedCount = $derived(d ? d.bericht.failed.length + d.bericht.failed_deleted : 0);
+  const planned = $derived(!!d?.versand.scheduled_at && d.versand.status === 'approved');
+  const done = $derived(d?.versand.status === 'done');
 </script>
 
 {#snippet back()}
-  <a class="page-back mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/campaigns')}><ArrowLeft size={16} aria-hidden="true" />Alle Versände</a>
+  <a class="page-back mb-3 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground pointer-coarse:min-h-11" href={href('/campaigns')}><ArrowLeft size={16} aria-hidden="true" />Versände</a>
 {/snippet}
 
+{#snippet numbers(b: Daten, all: boolean)}
+  {@const rows = [['Gesamt', b.bericht.total, false], ['Offen', b.bericht.pending, false], ['Übersprungen', b.bericht.skipped, false], ['Gescheitert', failedCount, failedCount > 0]] as const}
+  {@const shown = rows.filter(([name, n]) => all || (name !== 'Gesamt' && n > 0))}
+  {#if shown.length}
+    <dl class="m-0 mt-3 flex flex-wrap gap-x-8 gap-y-3">
+      {#each shown as [name, n, bad] (name)}
+        <div><dt class="text-xs text-muted-foreground">{name}</dt><dd class="figure m-0 mt-1 text-[26px] {bad ? 'text-destructive' : ''}">{zahl(n)}</dd></div>
+      {/each}
+    </dl>
+  {/if}
+{/snippet}
+
+{#snippet fold(label: string, open: boolean, toggle: () => void)}
+  <button type="button" class="flex w-full cursor-pointer items-center justify-between gap-2 border-0 border-t bg-transparent py-2 text-left text-sm underline underline-offset-4 pointer-coarse:min-h-11" aria-expanded={open} onclick={toggle}>{label}<ChevronDown size={16} class="shrink-0 {open ? 'rotate-180' : ''}" aria-hidden="true" /></button>
+{/snippet}
+
+<div class="mx-auto flex w-full max-w-[880px] flex-col">
 {#if fehler && !d}
-  {@render back()}
+  <div>{@render back()}</div>
   <Ladefehler text={fehler} {erneut} endgueltig={nichtDa} />
 {:else if !d}
-  {@render back()}
-  <h1 class="mb-6">Versand</h1>
-  <div class="page-scroll page-columns"><Laden form="formular" /></div>
+  <div>{@render back()}</div>
+  <h1 class="mb-4">Versand</h1>
+  <Laden form="formular" />
 {:else}
   {@const b = d}
   <!-- An outage while reloading: the last state stays; once reloading works again, the note disappears. -->
   {#if fehler}<div class="mb-4"><Ladefehler text="{fehler} Angezeigt wird der letzte Stand." {erneut} /></div>{/if}
-  <div class="page-head mb-6">
-    {@render back()}
-    <h1 class="min-w-0 break-words" title={d.versand.betreff}>{d.versand.betreff}</h1>
-    {#if d.versand.tags.length}<p class="m-0 text-sm">Empfänger: {d.versand.tags_label}</p>{/if}
-    <p class="m-0 text-muted-foreground">{d.versand.scheduled_at && d.versand.status === 'approved' ? 'geplant' : d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
-    {#if d.versand.status === 'done' && (app.darf('versand.bearbeiten') || app.darf('superadmin'))}
-      <div class="mt-3 flex flex-wrap items-start gap-2">
-        {#if app.darf('versand.bearbeiten')}
-          <Button variant="outline" size="sm" class="min-h-9" disabled={laeuft} onclick={copy}><Copy size={16} aria-hidden="true" />Als neuen Entwurf übernehmen</Button>
-        {/if}
+  <div>{@render back()}</div>
+  <div class="mb-4 flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="min-w-0 break-words" title={d.versand.betreff}>{d.versand.betreff}</h1>
+      {#if d.versand.tags.length}<p class="m-0 text-sm">Empfänger: {d.versand.tags_label}</p>{/if}
+    </div>
+    <MoreMenu>
+      <p class="m-0 px-3 py-1.5 text-xs text-muted-foreground" data-testid="send-facts">
+        Freigegeben {zeit(d.versand.freigegeben)}{#if d.versand.mailserver?.bezeichnung}<br />Mailserver: {d.versand.mailserver.bezeichnung}{/if}
+      </p>
+      {#if done}
+        <button type="button" aria-pressed={form === 'text'} onclick={() => (form = form === 'text' ? 'html' : 'text')}>{form === 'text' ? 'Vorschau als HTML' : 'Vorschau als Text'}</button>
         {#if app.darf('superadmin')}<Assign type="campaign" ids={[d.versand.id]} what={`Versand „${d.versand.betreff}“`} ondone={() => geheZu('/campaigns')} />{/if}
-      </div>
-    {/if}
+      {/if}
+    </MoreMenu>
   </div>
 
   <!-- "…are being sent" from the release page is outdated once the campaign is done. -->
   {#if meldung && !(meldung.art === 'ok' && d.versand.status === 'done')}<div class="mb-4"><!-- A late change was answered while it was still going out: once done, there is nothing left to stop. -->
     <Meldung art={meldung.art}>{meldung.tooLate && d.versand.status === 'done' ? 'Der Versand ist schon abgeschlossen. Zeit ändern und Abbrechen gehen nicht mehr.' : meldung.text}</Meldung></div>{/if}
 
-  <Spalten linksTitel="Bericht">
-    {#snippet links()}
-      {#if b.versand.scheduled_at && b.versand.status === 'approved'}
-        <PlannedSend bind:editing id={b.versand.id} at={b.versand.scheduled_at} recipients={b.bericht.total} server={b.versand.mailserver?.bezeichnung ?? null} onchange={(message) => { meldung = message; void laden(); }} />
-      {:else}
-      <section class="rounded-xl border p-5" aria-labelledby="fortschritt">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="fortschritt" class="m-0 text-base">Fortschritt</h2>
-          {#if b.versand.status === 'paused'}
-            {@const edit = href(`/campaigns/${b.versand.id}/edit`)}
-            <div class="flex flex-wrap gap-2">
-              {#if b.bericht.release_pending}
-                <!-- Changed text goes out only after a test mail of exactly this version. -->
-                {#if app.darf('versand.bearbeiten') || app.darf('versand.freigeben')}<Button href={edit}><Send size={16} aria-hidden="true" />Testen und fortsetzen</Button>{/if}
-              {:else}
-                {#if app.darf('versand.bearbeiten')}<Button variant="outline" href={edit}><Pencil size={16} aria-hidden="true" />Text ändern</Button>{/if}
-                {#if app.darf('versand.freigeben')}<Button disabled={laeuft} onclick={() => schalten('resume')}><Play size={16} aria-hidden="true" />Fortsetzen</Button>{/if}
-              {/if}
-            </div>
-          {:else if app.darf('versand.freigeben') && (b.versand.status === 'approved' || b.versand.status === 'sending')}
-            <Button variant="outline" disabled={laeuft} onclick={() => schalten('pause')}><Pause size={16} aria-hidden="true" />Anhalten</Button>
+  <div class="flex flex-col gap-4">
+    {#if planned}
+      <PlannedSend bind:editing id={b.versand.id} at={b.versand.scheduled_at!} recipients={b.bericht.total} onchange={(message) => { meldung = message; void laden(); }} />
+    {:else}
+      <section class="rounded-xl border p-5" aria-label="Fortschritt">
+        <h2 class="figure m-0 text-[28px] leading-tight">
+          {#if done}<span class="text-key" data-testid="delivered-figure">{zahl(b.bericht.sent)}</span> von {zahl(b.bericht.total)} zugestellt
+          {:else}{b.versand.status === 'paused' ? 'Angehalten' : 'Wird gesendet'}: <span class="text-key" data-testid="delivered-figure">{zahl(b.bericht.sent)}</span> von {zahl(b.bericht.total)}{/if}
+        </h2>
+        <p class="m-0 mt-1 text-sm text-muted-foreground">{done ? `fertig gesendet am ${zeit(b.versand.fertig)}` : b.versand.zustand.replace(/^freigegeben, /, '')}</p>
+        {#if !done}
+          <div class="mt-3 h-3.5 overflow-hidden rounded-[7px] bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
+            <div class="h-full rounded-[7px] bg-chart-1 transition-[width]" style:width="{Math.round(fortschritt * 100)}%"></div>
+          </div>
+        {/if}
+        {#if done && app.darf('versand.bearbeiten')}
+          <Button class="mt-3 h-11 max-sm:w-full" disabled={laeuft} onclick={copy}><Copy size={16} aria-hidden="true" />Als neuen Entwurf übernehmen</Button>
+        {:else if b.versand.status === 'paused'}
+          {@const edit = href(`/campaigns/${b.versand.id}/edit`)}
+          <div class="mt-3 flex flex-wrap gap-2">
+            {#if b.bericht.release_pending}
+              <!-- Changed text goes out only after a test mail of exactly this version. -->
+              {#if app.darf('versand.bearbeiten') || app.darf('versand.freigeben')}<Button class="max-lg:h-11" href={edit}><Send size={16} aria-hidden="true" />Testen und fortsetzen</Button>{/if}
+            {:else}
+              {#if app.darf('versand.bearbeiten')}<Button variant="outline" class="max-lg:h-11" href={edit}><Pencil size={16} aria-hidden="true" />Text ändern</Button>{/if}
+              {#if app.darf('versand.freigeben')}<Button class="max-lg:h-11" disabled={laeuft} onclick={() => schalten('resume')}><Play size={16} aria-hidden="true" />Fortsetzen</Button>{/if}
+            {/if}
+          </div>
+        {:else if !done}
+          {#if app.darf('versand.freigeben')}
+            <Button variant="outline" class="mt-3 max-lg:h-11" disabled={laeuft} onclick={() => schalten('pause')}><Pause size={16} aria-hidden="true" />Anhalten</Button>
+          {:else}
+            <p class="m-0 mt-3 text-sm text-muted-foreground">Anhalten darf eine Person mit dem Recht „Versand freigeben“.</p>
           {/if}
-        </div>
-        {#if b.versand.scheduled_at}<p class="m-0 mt-3 text-sm">Geplant {germanMoment(b.versand.scheduled_at)}. Bis „Fortsetzen“ geht nichts raus.</p>{/if}
-        <div class="mt-4 h-3.5 overflow-hidden rounded-[7px] bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
-          <div class="h-full rounded-[7px] bg-chart-1 transition-[width]" style:width="{Math.round(fortschritt * 100)}%"></div>
-        </div>
+        {/if}
+        {#if b.versand.scheduled_at && !done}<p class="m-0 mt-3 text-sm">Geplant {germanMoment(b.versand.scheduled_at)}. Bis „Fortsetzen“ geht nichts raus.</p>{/if}
         {#if b.versand.status === 'paused' && b.bericht.release_pending}<div class="mt-4"><Meldung art="warnung">Der Text wurde geändert. Der Versand läuft erst weiter, wenn eine Test-Mail mit diesem Stand geprüft und ihr Code eingegeben ist.</Meldung></div>{/if}
         {#if b.bericht.changed_at}<p class="m-0 mt-3 text-sm">Text am {zeit(b.bericht.changed_at)} geändert. {b.bericht.sent_before_change === 0 ? 'Bis dahin hatte niemand die Mail bekommen.' : `${zahl(b.bericht.sent_before_change)} ${b.bericht.sent_before_change === 1 ? 'Person hatte' : 'Personen hatten'} die Mail schon in der früheren Fassung.`}</p>{/if}
-        {#if b.versand.mailserver?.bezeichnung}<p class="m-0 mt-3 text-sm text-muted-foreground">Mailserver: {b.versand.mailserver.bezeichnung}</p>{/if}
         {#if b.versand.pause_reason === 'mail_server_changed'}<div class="mt-4"><Meldung art="warnung">Angehalten: Der Betreiber hat den Mailserver umgestellt und die neuen Angaben mit einer Test-Mail geprüft. Mit „Fortsetzen“ geht der Rest darüber hinaus.</Meldung></div>{/if}
         {#if b.bericht.outage && (b.versand.status === 'approved' || b.versand.status === 'sending')}<div class="mt-4"><Meldung art="warnung">Der Versand stockt. {b.bericht.outage} Neue Versuche laufen von selbst.</Meldung></div>{/if}
         {#if b.bericht.wartet}<div class="mt-4"><Meldung art="warnung">Der Versand wartet. {b.bericht.wartet} Danach läuft er von selbst weiter.</Meldung></div>{/if}
-        <dl class="m-0 mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
-          <div><dt class="text-xs text-muted-foreground">Gesamt</dt><dd class="figure m-0 mt-1 text-[26px]">{zahl(b.bericht.total)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="figure m-0 mt-1 text-[26px] text-key" data-testid="delivered-figure">{zahl(b.bericht.sent)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Offen</dt><dd class="figure m-0 mt-1 text-[26px]">{zahl(b.bericht.pending)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Übersprungen</dt><dd class="figure m-0 mt-1 text-[26px]">{zahl(b.bericht.skipped)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Gescheitert</dt><dd class="figure m-0 mt-1 text-[26px] {b.bericht.failed.length + b.bericht.failed_deleted ? 'text-destructive' : ''}">{zahl(b.bericht.failed.length + b.bericht.failed_deleted)}</dd></div>
-        </dl>
+        {#if done}
+          {@render numbers(b, false)}
+        {:else}
+          <div class="mt-3">
+            {@render fold('Einzelzahlen', numbersOpen, () => (numbersOpen = !numbersOpen))}
+            {#if numbersOpen}{@render numbers(b, true)}{/if}
+          </div>
+        {/if}
       </section>
-      {/if}
-      {#if b.bericht.failed.length || b.bericht.failed_deleted}
-        <section class="rounded-xl border p-5" aria-labelledby="fehlschlaege">
+    {/if}
+    {#if b.bericht.failed.length || b.bericht.failed_deleted}
+      <section class="rounded-xl border p-5" aria-labelledby="fehlschlaege">
           <h2 id="fehlschlaege" class="text-base">Nicht zustellbar</h2>
           {#if b.hinweis}<div class="mb-3"><Meldung art="warnung">{b.hinweis}</Meldung></div>{/if}
           <ul class="m-0 flex list-none flex-col divide-y p-0 text-sm">
@@ -181,10 +217,15 @@
             <p class="m-0 pt-2 text-sm text-muted-foreground">{b.bericht.failed_deleted === 1 ? `Eine ${b.bericht.failed.length ? 'weitere ' : ''}nicht erreichbare Adresse wurde inzwischen gelöscht.` : `${zahl(b.bericht.failed_deleted)} ${b.bericht.failed.length ? 'weitere ' : ''}nicht erreichbare Adressen wurden inzwischen gelöscht.`}</p>
           {/if}
         </section>
-      {/if}
-    {/snippet}
-    {#snippet rechts()}
-      <Vorschau id={b.versand.id} betreff={b.versand.betreff} text={b.versand.text} html={b.versand.html ?? ''} mailserverId={b.versand.mailserver?.id ?? null} />
-    {/snippet}
-  </Spalten>
+    {/if}
+    {#if !done}
+      <div>
+        {@render fold('Vorschau der Mail', mailOpen, () => (mailOpen = !mailOpen))}
+      </div>
+    {/if}
+    {#if done || mailOpen}
+      <Vorschau id={b.versand.id} betreff={b.versand.betreff} text={b.versand.text} html={b.versand.html ?? ''} mailserverId={b.versand.mailserver?.id ?? null} bind:wahl={form} switchable={!done} />
+    {/if}
+  </div>
 {/if}
+</div>

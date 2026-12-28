@@ -1,12 +1,12 @@
 <script lang="ts">
   import { segmented } from '../segmented';
   import { MediaQuery } from 'svelte/reactivity';
-  import { CircleCheck, Clock, LogOut, Plus, Send, TriangleAlert, UserRound } from '@lucide/svelte';
+  import { ChevronDown, Clock, LogOut, Plus, Send, TriangleAlert, UserRound } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Button } from '$lib/components/ui/button';
   import { Skeleton } from '$lib/components/ui/skeleton';
-  import { anfrage, app, href, prozent, zahl, zeit } from '../api.svelte';
+  import { anfrage, app, datum, href, prozent, zahl, zeit } from '../api.svelte';
   import Envelope from '../Envelope.svelte';
   import Kopf from '../Kopf.svelte';
   import ConfirmDialog from '../ConfirmDialog.svelte';
@@ -25,6 +25,7 @@
     status: string;
     zustand: string;
     freigegeben: string | null;
+    fertig: string | null;
     gesendet: number;
     offen: number;
     fehlgeschlagen: number;
@@ -49,12 +50,18 @@
     letzter_versand: Letzter | null;
     next_send: Pick<Letzter, 'id' | 'betreff' | 'zustand'> | null;
     hat_entwurf: boolean;
+    open_draft: { id: number; subject: string; saved_at: string } | null;
     drafts: { total: number; ready: number };
     heute_gesendet: number;
     warnungen: Notice[];
     setup_tasks?: SetupTask[];
   };
   let d = $state<Daten | null>(null);
+  // „Zahlen und Verlauf“: the charts and tiles, closed until asked for (card BB05585F).
+  let figures = $state(false);
+  const mayWrite = $derived(app.darf('versand.bearbeiten'));
+  /** „heute, 19:09“ for today, otherwise date and time. */
+  const savedWhen = (at: string) => (datum(at) === datum(new Date().toISOString().slice(0, 19)) ? `heute, ${zeit(at).split(', ')[1]}` : zeit(at));
   let fehler = $state<string | null>(null);
 
   async function laden() {
@@ -182,6 +189,10 @@
     const height = page.scrollHeight - rows.size * (bar + 14) - (hint ? hint.offsetHeight + 12 : 0);
     tooTall = height > window.innerHeight - normalTop - 12 + 4;
   }
+  function toggleFigures() {
+    figures = !figures;
+    if (!figures && editing) edit(false);
+  }
   function edit(on: boolean) {
     if (on && !editing) normalTop = scroller()?.getBoundingClientRect().top ?? normalTop;
     editing = on;
@@ -252,6 +263,7 @@
       status: 'done',
       zustand: 'fertig verschickt',
       freigegeben: '2026-12-14T10:00:00',
+      fertig: '2026-12-14T10:05:00',
       gesendet: 1234,
       offen: 0,
       fehlgeschlagen: 0,
@@ -259,8 +271,9 @@
       abmeldequote: 0.01,
     },
     next_send: null,
-    hat_entwurf: false,
-    drafts: { total: 0, ready: 0 },
+    hat_entwurf: true,
+    open_draft: { id: 0, subject: 'Newsletter der Beispielpraxis', saved_at: '2026-12-14T10:00:00' },
+    drafts: { total: 1, ready: 0 },
     heute_gesendet: 1234,
     warnungen: [],
     setup_tasks: [],
@@ -269,41 +282,26 @@
 
 <svelte:window onresize={measure} />
 
-<Kopf titel="Übersicht" text={editing ? arrangeHelp : 'Wie es um den Newsletter steht.'}>
-  {#snippet aktionen()}
-    {#if editing}
-      <Button variant="outline" class="max-lg:h-11" onclick={() => (adding = true)}><Plus aria-hidden="true" />Kachel hinzufügen</Button>
-      <Button variant="outline" class="max-lg:h-11" disabled={!layout?.customized} onclick={() => (resetting = true)}>Auf Standard zurücksetzen</Button>
-      <Button class="max-lg:h-11" data-testid="customize-done" onclick={() => edit(false)}>Fertig</Button>
-    {:else}
-      {#if hasCharts}
-        <div class="segmented" use:segmented role="group" aria-label="Zeitraum der Diagramme">
-          {#each [['30d', '30 Tage'], ['12m', '12 Monate']] as [r, label] (r)}
-            <button type="button" aria-pressed={range === r} data-testid="range-{r}" onclick={() => setRange(r as Range)}>{label}</button>
-          {/each}
-        </div>
-      {/if}
-      <Button variant="outline" class="max-lg:h-11" disabled={!layout || !d} data-testid="customize" onclick={() => edit(true)}>Anpassen</Button>
-      {#if app.darf('versand.bearbeiten')}
-        <!-- Without a mail server, setting one up is the main action of the page. -->
-        <Button variant={d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1" href={href('/drafts/new')}>Neuer Entwurf</Button>
-      {/if}
-    {/if}
-  {/snippet}
-</Kopf>
+{#snippet writeButton()}
+  <!-- Writing is possible while the numbers load and when they fail. Primary unless a started draft or the missing
+       mail server is the next step. -->
+  {#if mayWrite}
+    <Button variant={d?.open_draft || d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1" href={href('/drafts/new')}>Neuen Newsletter schreiben</Button>
+  {/if}
+{/snippet}
+
+<div class="mx-auto w-full max-w-[880px]">
+  <Kopf titel="Übersicht" aktionen={writeButton} />
+</div>
 
 {#snippet noticeIcon(Icon: typeof Send, tone = 'text-key')}
   <span class="flex size-[38px] shrink-0 items-center justify-center rounded-md bg-muted {tone}"><Icon size={19} aria-hidden="true" /></span>
 {/snippet}
 
-{#snippet noticeLine(list: Notice[], d: Daten | null)}
+{#snippet noticeLine(list: Notice[])}
   <section class="mb-4" aria-label="Warnungen" data-testid="warnings">
     <div class={notice}>
-      {#if !d}
-        <Skeleton class="size-[38px] shrink-0 rounded-md" /><Skeleton class="h-4 w-40" />
-      {:else if list.length === 0}
-        {@render noticeIcon(CircleCheck, 'text-muted-foreground')}<span class="text-muted-foreground">Keine Hinweise</span>
-      {:else if list.length === 1 && list[0].art === 'running'}
+      {#if list.length === 1 && list[0].art === 'running'}
         {@render noticeIcon(Send)}<span class="min-w-0">{list[0].text}</span>
         {#if app.darf('versand.lesen')}<a class="quiet-link ml-auto shrink-0" href={href(`/campaigns/${list[0].versand}`)}>Ansehen</a>{/if}
       {:else}
@@ -311,7 +309,7 @@
         <button type="button" class="quiet-link ml-auto shrink-0" aria-expanded={warningsOpen} onclick={() => (warningsOpen = !warningsOpen)}>{warningsOpen ? 'Schließen' : 'Ansehen'}</button>
       {/if}
     </div>
-    {#if d && list.length && warningsOpen}
+    {#if list.length && warningsOpen}
       <div class="mt-2 flex flex-col gap-2">
         {#each list as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
           <Meldung art={w.art === 'running' ? 'info' : 'warnung'}>
@@ -464,6 +462,82 @@
   {/if}
 {/snippet}
 
+{#snippet cards(d: Daten, mailServerMissing = false)}
+  {@const l = d.letzter_versand}
+  {@const nobody = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0}
+  <div class="flex flex-col gap-4">
+    {#if !mayWrite}
+      <Meldung art="warnung">Einen Newsletter schreiben darf eine Person mit dem Recht „Versand bearbeiten“.</Meldung>
+    {/if}
+    {#if d.open_draft && mayWrite}
+      <section class="{card} px-5 py-4" data-testid="open-draft">
+        <p class="m-0 text-sm text-muted-foreground">Angefangen</p>
+        <h2 class="{subject} break-words"><span class="laden-wert">{d.open_draft.subject}</span></h2>
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <span class="text-sm text-muted-foreground">Gespeichert <span class="laden-wert">{savedWhen(d.open_draft.saved_at)}</span></span>
+          <Button variant={mailServerMissing ? 'outline' : 'default'} class="h-11 max-sm:w-full" href={href(`/drafts/${d.open_draft.id}`)}>Weiterschreiben</Button>
+        </div>
+      </section>
+    {/if}
+    <section class="{card} px-5 py-4" data-testid="last-sent">
+      {#if l}
+        <p class="m-0 text-sm text-muted-foreground">{l.status === 'done' ? `Zuletzt gesendet · ${datum(l.fertig ?? l.freigegeben).replace(/\d{4}$/, '')}` : `Letzter Versand · ${l.zustand}`}</p>
+        <h2 class="{subject} break-words"><span class="laden-wert">{l.betreff}</span></h2>
+        <div class="mt-1 flex flex-wrap items-center justify-between gap-2">
+          <span><span class="laden-wert">{zahl(l.gesendet)} von {zahl(l.gesendet + l.offen + l.fehlgeschlagen)} zugestellt</span></span>
+          {#if app.darf('versand.lesen')}<a class="quiet-link inline-flex min-h-11 items-center" href={href(`/campaigns/${l.id}`)}>Bericht ›</a>{/if}
+        </div>
+      {:else}
+        <h2 class="m-0 text-lg">Noch kein Newsletter gesendet.</h2>
+        {#if mayWrite && !d.hat_entwurf && !mailServerMissing}<p class="m-0 mt-1 text-muted-foreground">Schreiben Sie den ersten. Vor dem Senden bekommen Sie eine Test-Mail.</p>{/if}
+      {/if}
+      {#if d.next_send}
+        <p class="m-0 mt-2 border-t pt-2 text-sm break-words" data-testid="next-send">
+          Nächster Versand: <span class="laden-wert">{d.next_send.zustand}</span> · {#if app.darf('versand.lesen')}<a class="quiet-link" href={href(`/campaigns/${d.next_send.id}`)}>{d.next_send.betreff}</a>{:else}{d.next_send.betreff}{/if}
+        </p>
+      {/if}
+    </section>
+    <section class="{card} px-5 py-4" data-testid="recipients-card">
+      {#if nobody}
+        <h2 class="m-0 text-lg">Noch keine Empfänger.</h2>
+        <p class="m-0 mt-1 text-muted-foreground">Legen Sie ein Anmeldeformular an oder importieren Sie eine vorhandene Liste.</p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          {#if app.darf('kontakte.lesen')}<Button variant="outline" class="max-lg:h-11" href={href('/forms')}>Formular anlegen</Button>{/if}
+          {#if app.darf('import.ausfuehren')}<Button variant="outline" class="max-lg:h-11" href={href('/import')}>Liste importieren</Button>{/if}
+        </div>
+      {:else}
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span><b class="figure mr-1.5 text-[26px]" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></b>{d.angemeldet === 1 ? 'Person bekommt' : 'Personen bekommen'} den Newsletter</span>
+          <a class="quiet-link inline-flex min-h-11 items-center" href={href('/recipients?status=angemeldet')}>Empfänger ›</a>
+        </div>
+      {/if}
+      <div class="mt-2 border-t pt-1">
+        <button type="button" class="quiet-link inline-flex min-h-11 cursor-pointer items-center gap-1.5" aria-expanded={figures} data-testid="figures-toggle" onclick={toggleFigures}>{figures ? 'Zahlen und Verlauf verbergen' : 'Zahlen und Verlauf anzeigen'}<ChevronDown size={16} class={figures ? 'rotate-180' : ''} aria-hidden="true" /></button>
+      </div>
+    </section>
+  </div>
+{/snippet}
+
+{#snippet figureControls()}
+  <div class="mt-4 mb-3 flex flex-wrap items-center justify-end gap-2">
+    {#if editing}
+      <p class="m-0 w-full text-sm text-muted-foreground">{arrangeHelp}</p>
+      <Button variant="outline" class="max-lg:h-11" onclick={() => (adding = true)}><Plus aria-hidden="true" />Kachel hinzufügen</Button>
+      <Button variant="outline" class="max-lg:h-11" disabled={!layout?.customized} onclick={() => (resetting = true)}>Auf Standard zurücksetzen</Button>
+      <Button class="max-lg:h-11" data-testid="customize-done" onclick={() => edit(false)}>Fertig</Button>
+    {:else}
+      {#if hasCharts}
+        <div class="segmented" use:segmented role="group" aria-label="Zeitraum der Diagramme">
+          {#each [['30d', '30 Tage'], ['12m', '12 Monate']] as [r, label] (r)}
+            <button type="button" aria-pressed={range === r} data-testid="range-{r}" onclick={() => setRange(r as Range)}>{label}</button>
+          {/each}
+        </div>
+      {/if}
+      <Button variant="outline" class="max-lg:h-11" disabled={!layout} data-testid="customize" onclick={() => edit(true)}>Anpassen</Button>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet setupChecklist(pendingTasks: SetupTask[], first: boolean)}
   <section class={first ? 'mb-4' : 'mt-4'} aria-labelledby="setup-heading">
     <div class="{notice} flex-wrap gap-x-3">
@@ -472,7 +546,7 @@
       {#if !setupOpen && pendingTasks.includes('mail_server')}
         <Button href={href(setupTasks.mail_server.path)}>{setupTasks.mail_server.label}</Button>
       {/if}
-      <button type="button" class="quiet-link ml-auto shrink-0" aria-expanded={setupOpen} aria-controls="setup-list" onclick={() => (setupOpen = !setupOpen)}>{setupOpen ? 'Zuklappen' : 'Alle anzeigen'}</button>
+      <button type="button" class="quiet-link ml-auto shrink-0" aria-expanded={setupOpen} aria-controls="setup-list" onclick={() => (setupOpen = !setupOpen)}>{setupOpen ? 'Zuklappen' : 'Anzeigen'}</button>
     </div>
     {#if setupOpen}
       <ul id="setup-list" class="m-0 mt-2 list-none divide-y rounded-xl border bg-card px-4 dark:border-transparent sm:px-5">
@@ -500,27 +574,34 @@
 {/if}
 
 {#if fehler}
-  <Ladefehler text={fehler} erneut={laden} />
-{:else if !d || (!layout && !layoutError)}
-  <div class="page-scroll">{@render noticeLine([], null)}<Laden form="kacheln">{@render inhalt(BEISPIEL, false, true)}</Laden></div>
+  <div class="mx-auto w-full max-w-[880px]"><Ladefehler text={fehler} erneut={laden} /></div>
+{:else if !d}
+  <div class="page-scroll mx-auto w-full max-w-[880px]"><Laden form="kacheln">{@render cards(BEISPIEL)}</Laden></div>
 {:else}
   {@const pendingTasks = d.setup_tasks?.filter((task) => Object.hasOwn(setupTasks, task)) ?? []}
   {@const needsMailServer = pendingTasks.includes('mail_server')}
   {@const mailServerMissing = needsMailServer || d.warnungen.some((warning) => warning.art === 'mailserver')}
   {@const list = notices(d, d.warnungen.filter((warning) => warning.art !== 'mailserver' || !needsMailServer))}
-  <!-- One line on top as in the placeholder: the open steps take the place of "Keine Hinweise". -->
-  {@const setupFirst = pendingTasks.length > 0 && (needsMailServer || !list.length)}
-  <div class="page-scroll inhalt-ein">
-    {#if list.length || !setupFirst}{@render noticeLine(list, d)}{/if}
-    {#if layoutError}
-      <div class="mb-3"><Meldung art="warnung">Ihre Anordnung konnte nicht geladen werden; hier steht der Standard. <button type="button" class="quiet-link" onclick={loadLayout}>Erneut versuchen</button></Meldung></div>
+  <!-- Without a mail server nothing can be sent: its setup comes first. -->
+  <div class="page-scroll inhalt-ein mx-auto w-full max-w-[880px]">
+    {#if list.length}{@render noticeLine(list)}{/if}
+    {#if needsMailServer}{@render setupChecklist(pendingTasks, true)}{/if}
+    {@render cards(d, mailServerMissing)}
+    {#if !needsMailServer && pendingTasks.length}{@render setupChecklist(pendingTasks, false)}{/if}
+    {#if figures}
+      {#if !layout && !layoutError}
+        <div class="mt-4"><Laden form="kacheln" /></div>
+      {:else}
+        {@render figureControls()}
+        {#if layoutError}
+          <div class="mb-3"><Meldung art="warnung">Ihre Anordnung konnte nicht geladen werden; hier steht der Standard. <button type="button" class="quiet-link" onclick={loadLayout}>Erneut versuchen</button></Meldung></div>
+        {/if}
+        {#if editing && tooTall}
+          <p class="m-0 mb-3 text-sm text-muted-foreground" data-testid="too-tall">Passt nicht mehr ohne Scrollen auf den Bildschirm. Kleinere Kacheln helfen.</p>
+        {/if}
+        {@render inhalt(d, mailServerMissing)}
+      {/if}
     {/if}
-    {#if editing && tooTall}
-      <p class="m-0 mb-3 text-sm text-muted-foreground" data-testid="too-tall">Passt nicht mehr ohne Scrollen auf den Bildschirm. Kleinere Kacheln helfen.</p>
-    {/if}
-    {#if setupFirst}{@render setupChecklist(pendingTasks, true)}{/if}
-    {@render inhalt(d, mailServerMissing)}
-    {#if !setupFirst && pendingTasks.length}{@render setupChecklist(pendingTasks, false)}{/if}
   </div>
 {/if}
 

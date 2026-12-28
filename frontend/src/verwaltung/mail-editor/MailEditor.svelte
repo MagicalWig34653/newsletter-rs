@@ -21,7 +21,7 @@
 
 <script lang="ts">
   import { onMount, setContext, tick, untrack, type Snippet } from 'svelte';
-  import { ArrowDown, ArrowUp, BookmarkPlus, Check, Copy, History, Lock, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Sparkles, Trash2, Undo2 } from '@lucide/svelte';
+  import { ArrowDown, ArrowLeft, ArrowUp, BookmarkPlus, Check, Copy, History, Lock, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Sparkles, Trash2, Undo2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage } from '../api.svelte';
@@ -33,6 +33,10 @@
   import { markedMailPart } from './mail-part';
   import type { ReportTyped, Typed } from './typed';
   import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
+
+  // `compact` is the draft view (card BB05585F): the mail first. The toolbar keeps undo and redo, the other views and
+  // tools are offered by the page's menu (`menuItems`), the blocks open at "+ Baustein" and the settings of a block
+  // where the page wants them (`settingsTarget`, otherwise a sheet at the bottom).
 
   // One mail editor for every mail and page of the program (drafts, signup mails, system mails, pages): three ways to
   // work on the same content, "Gestalten" (blocks), "Text ändern" (typing in the mail: for blocks here, for pasted
@@ -60,7 +64,27 @@
     full = $bindable(false),
     incomplete = $bindable(false),
     unstored = $bindable(null),
+    compact = false,
+    intro = null,
+    startPrimary = false,
+    emptyExtra,
+    settingsTarget = null,
+    blockOpen = $bindable(false),
+    toolbarSave = true,
   }: {
+    compact?: boolean;
+    /** Asked on the empty canvas of the compact editor. */
+    intro?: string | null;
+    /** "Überschrift und Text" is the next step of the page. */
+    startPrimary?: boolean;
+    /** More ways to begin, beside the own ones of the empty canvas. */
+    emptyExtra?: Snippet;
+    /** Where the settings of a block stand instead of the column of the page. */
+    settingsTarget?: HTMLElement | null;
+    /** A block is chosen and its settings are shown. */
+    blockOpen?: boolean;
+    /** False where the page saves by itself and offers "keep this version" in its menu. */
+    toolbarSave?: boolean;
     blocks: Block[] | null;
     html: string;
     text: string;
@@ -436,46 +460,82 @@
   });
   const tab = 'inline-flex h-8 cursor-pointer items-center whitespace-nowrap rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm max-sm:flex-auto max-sm:justify-center max-sm:px-1.5 max-sm:text-[13px]';
   const iconButton = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted disabled:cursor-default disabled:opacity-40 aria-pressed:border-foreground aria-pressed:bg-muted';
+  // Compact gives way to the full tools in fullscreen: the page's menu cannot be reached there.
+  const small = $derived(compact && !full);
+  // Where this mail is worked on; every other view offers the way back.
+  const home = $derived<Mode>(!editable ? 'preview' : blocks || !html.trim() ? 'design' : textEdit ? 'text' : 'html');
+  $effect(() => {
+    blockOpen = small && mode === 'design' && editable && selected !== null && !!blocks?.[selected];
+  });
+  // Fertige Mail as the only content: the HTML field, then its text view once there is something.
+  function pasteMail() {
+    mode = 'html';
+  }
+  /** Stays in the place the page gives, or in the editor (then it is a sheet). */
+  function portal(node: HTMLElement, target: HTMLElement | null) {
+    target?.appendChild(node);
+    return { destroy: () => node.remove() };
+  }
+  export function menuItems(): { label: string; hint?: string; run: () => void; testid?: string; locked?: boolean }[] {
+    const offered = new Set(modes.map((m) => m.id));
+    return [
+      ...(offered.has('preview') ? [{ label: 'Vorschau', run: () => void switchTo('preview') }] : []),
+      ...(offered.has('text') ? [{ label: 'Text ändern', run: () => void switchTo('text') }] : []),
+      ...(offered.has('html') ? [{ label: 'HTML', run: () => void switchTo('html') }] : []),
+      ...(convertible ? [{ label: 'In Bausteine umwandeln …', run: () => void (converting = true) }] : []),
+      { label: width === 'phone' ? 'Ansicht am Rechner' : 'Ansicht am Handy', run: () => (width = width === 'phone' ? 'desktop' : 'phone') },
+      { label: 'Vollbild', run: () => (full = true) },
+      ...(ai && editable ? [{ label: 'KI-Hilfe', hint: ai.available ? undefined : 'In den Einstellungen einrichten', locked: !ai.available, run: openAi, testid: 'ai-open' }] : []),
+    ];
+  }
+  // Buttons on the white of the mail, also in the dark look.
+  const paperButton = 'border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]';
   const canvasWidth = $derived(width === 'phone' ? 'max-w-[375px]' : 'max-w-[640px]');
 </script>
 
 <svelte:window {onkeydown} />
 
-<div bind:this={root} class="mail-editor flex min-w-0 flex-col gap-3 {full ? 'editor-fullscreen' : ''}" data-testid="mail-editor" style:--mail-bar="{barHeight}px">
+<div bind:this={root} class:compact={small} class="mail-editor flex min-w-0 flex-col gap-3 {full ? 'editor-fullscreen' : ''}" data-testid="mail-editor" style:--mail-bar="{barHeight}px">
   <div bind:clientHeight={barHeight} class="mail-toolbar flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
-    <div class="flex max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
-      {#each modes as m (m.id)}
-        <button type="button" class="{tab} {m.id === 'preview' ? (editable ? 'xl:hidden' : '') : ''}" aria-pressed={mode === m.id} onclick={() => void switchTo(m.id)}>{m.label}</button>
-      {/each}
-    </div>
+    {#if !small}
+      <div class="flex max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
+        {#each modes as m (m.id)}
+          <button type="button" class="{tab} {m.id === 'preview' ? (editable && !compact ? 'xl:hidden' : '') : ''}" aria-pressed={mode === m.id} onclick={() => void switchTo(m.id)}>{m.label}</button>
+        {/each}
+      </div>
+    {:else if mode !== home}
+      <Button type="button" variant="outline" class="max-lg:h-11" onclick={() => void switchTo(home)}><ArrowLeft size={16} aria-hidden="true" />Zurück zur Mail</Button>
+    {/if}
     {#if editable}
       <div class="flex gap-1" role="group" aria-label="Rückgängig">
         <button type="button" class={iconButton} aria-label="Rückgängig" title="Rückgängig (⌘Z)" disabled={!undoStack.length} onclick={undo}><Undo2 size={16} aria-hidden="true" /></button>
         <button type="button" class={iconButton} aria-label="Wiederholen" title="Wiederholen (⇧⌘Z)" disabled={!redoStack.length} onclick={redo}><Redo2 size={16} aria-hidden="true" /></button>
       </div>
     {/if}
-    {#if ai && editable && mode !== 'preview'}
+    {#if !small && ai && editable && mode !== 'preview'}
       <button type="button" class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted {ai.available ? '' : 'text-muted-foreground'}" aria-haspopup="dialog" aria-describedby={ai.available ? undefined : 'ai-locked-hint'} onclick={openAi} data-testid="ai-open" data-locked={ai.available ? undefined : 'true'}>
         {#if ai.available}<Sparkles size={15} aria-hidden="true" />{:else}<Lock size={15} aria-hidden="true" />{/if}
         KI-Hilfe
       </button>
       {#if !ai.available}<span id="ai-locked-hint" class="text-xs text-muted-foreground" data-testid="ai-locked-hint">In den Einstellungen einrichten</span>{/if}
     {/if}
-    {#if mode === 'design' || mode === 'text' || (mode === 'preview' && (!editable || target === 'page'))}
+    {#if !small && (mode === 'design' || mode === 'text' || (mode === 'preview' && (!editable || target === 'page')))}
       <div class="flex gap-1" role="group" aria-label="Breite">
         <button type="button" class={iconButton} aria-pressed={width === 'phone'} aria-label="Handy" title="Handy" onclick={() => (width = 'phone')}><Smartphone size={16} aria-hidden="true" /></button>
         <button type="button" class={iconButton} aria-pressed={width === 'desktop'} aria-label="Rechner" title="Rechner" onclick={() => (width = 'desktop')}><Monitor size={16} aria-hidden="true" /></button>
       </div>
     {/if}
     <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-      {#if shownSave}<span class="text-sm {shownSave.problem ? 'font-medium text-destructive' : 'text-muted-foreground max-2xl:sr-only'}" role="status" data-testid="save-state">{shownSave.status}</span>{/if}
-      {#if onhistory}
+      {#if shownSave && !small}<span class="text-sm {shownSave.problem ? 'font-medium text-destructive' : 'text-muted-foreground max-2xl:sr-only'}" role="status" data-testid="save-state">{shownSave.status}</span>{/if}
+      {#if onhistory && !small}
         <Button type="button" variant="outline" size="sm" title="Frühere Fassungen" onclick={onhistory}><History size={16} aria-hidden="true" /><span>Frühere Fassungen</span></Button>
       {/if}
-      <Button type="button" variant="outline" size="sm" title={full ? 'Vollbild beenden' : 'Vollbild'} onclick={() => (full = !full)}>
-        {#if full}<Minimize2 size={16} aria-hidden="true" /><span>Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span>Vollbild</span>{/if}
-      </Button>
-      {#if shownSave}
+      {#if !small}
+        <Button type="button" variant="outline" size="sm" title={full ? 'Vollbild beenden' : 'Vollbild'} onclick={() => (full = !full)}>
+          {#if full}<Minimize2 size={16} aria-hidden="true" /><span>Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span>Vollbild</span>{/if}
+        </Button>
+      {/if}
+      {#if shownSave && (toolbarSave || !small)}
         <Button type="button" variant={(shownSave.disabled || shownSave.done) && !shownSave.answered ? 'outline' : 'default'} class="mail-save min-w-32 {(shownSave.disabled || shownSave.done) && !shownSave.answered ? 'mail-save-quiet' : ''} {shownSave.done && !shownSave.answered ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={shownSave.disabled} title={shownSave.keeps ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${shownSave.label} (⌘S oder Strg+S)`} onclick={shownSave.onsave}>
           {#if shownSave.keeps}<BookmarkPlus size={16} aria-hidden="true" />{:else if shownSave.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{shownSave.label}
         </Button>
@@ -484,10 +544,11 @@
   </div>
 
   {#if mode === 'design' && editable}
-    <div class="grid min-w-0 gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+    <div class="grid min-w-0 gap-4 {small ? '' : 'lg:grid-cols-[15rem_minmax(0,1fr)]'}">
       <!-- The settings of the chosen block come first, so they are in view right after a click; the list of blocks follows.
            On a computer the column stays beside the mail and scrolls on its own. Below that, with no block chosen, the
            column follows the mail, so that writing comes first. -->
+      {#if !small}
       <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4 {blocks && selected !== null && blocks[selected] ? '' : 'max-lg:order-last'} lg:sticky lg:top-0 lg:max-h-[calc(100dvh-12rem)] lg:self-start lg:overflow-y-auto" aria-label="Bausteine">
         {#if blocks && selected !== null && blocks[selected]}
           <div class="scroll-mt-20 border-b pb-4" bind:this={settingsBox}>
@@ -513,13 +574,30 @@
           </ul>
         </section>
       </aside>
+      {/if}
 
       <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas" bind:this={stage}>
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
         <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'}>
           {#if head}<div role="listitem">{@render head()}</div>{/if}
-          {#if !blocks?.length}
+          {#if !blocks?.length && small}
+            <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg px-2 py-8 text-center {dropAt === 0 ? 'bg-[#eef4fb]' : ''}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
+              {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
+              <p class="m-0 text-base text-[#374151]">{intro ?? 'Noch kein Inhalt. Fügen Sie den ersten Baustein hinzu.'}</p>
+              <Button type="button" variant={startPrimary ? 'default' : 'outline'} class="max-lg:h-11 {startPrimary ? '' : paperButton}" onclick={startWith}>Überschrift und Text</Button>
+              <div class="flex flex-wrap justify-center gap-2">
+                {@render emptyExtra?.()}
+                {#if allowHtml}<Button type="button" variant="outline" class="max-lg:h-11 {paperButton}" onclick={pasteMail}>Fertige Mail einfügen</Button>{/if}
+              </div>
+              {#if allowHtml}<p class="m-0 text-xs text-[#6b7280]">Fertige Mail: aus einem anderen Programm, als HTML.</p>{/if}
+              {#if adding === 0}
+                {@render chooser(0)}
+              {:else}
+                <button type="button" class="add-between visible-always" aria-label="Baustein hinzufügen" onclick={() => (adding = 0)}><Plus size={14} aria-hidden="true" /> Baustein</button>
+              {/if}
+            </div>
+          {:else if !blocks?.length}
             <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-10 text-center {dropAt === 0 ? 'border-[#0054a3] bg-[#eef4fb]' : 'border-[#d1d5db]'}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
               {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
               <p class="m-0 text-base text-[#374151]">{allowHtml ? 'Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.' : 'Ziehen Sie einen Baustein hierher.'}</p>
@@ -534,10 +612,7 @@
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div class="drop-line {dropAt === i ? 'active' : ''}" ondragover={(e) => over(e, i)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, i)}>
                   {#if adding === i}
-                    <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
-                      {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => insert(k.type, i)}>{k.label}</button>{/each}
-                      <button type="button" class="cursor-pointer rounded border-0 bg-transparent px-2 py-1 text-[#6b7280] underline" onclick={() => (adding = null)}>Abbrechen</button>
-                    </div>
+                    {@render chooser(i)}
                   {:else if i > 0}
                     <button type="button" class="add-between" aria-label="Baustein hier einfügen" onclick={() => (adding = i)}><Plus size={14} aria-hidden="true" /> Baustein</button>
                   {/if}
@@ -564,9 +639,7 @@
             {/each}
             <div class="drop-line end {dropAt === blocks.length ? 'active' : ''}" ondragover={(e) => blocks && over(e, blocks.length)} ondragleave={() => (dropAt = null)} ondrop={(e) => blocks && drop(e, blocks.length)} role="listitem">
               {#if adding === blocks.length}
-                <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
-                  {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => blocks && insert(k.type, blocks.length)}>{k.label}</button>{/each}
-                </div>
+                {@render chooser(blocks.length)}
               {:else}
                 <button type="button" class="add-between" aria-label="Baustein am Ende einfügen" onclick={() => (adding = blocks?.length ?? 0)}><Plus size={14} aria-hidden="true" /> Baustein</button>
               {/if}
@@ -576,15 +649,28 @@
         </div>
       </div>
     </div>
+    {#if blockOpen && selected !== null && blocks?.[selected]}
+      {#key !!settingsTarget}
+        <div class="block-panel {settingsTarget ? 'rounded-xl border p-4' : 'block-sheet'}" data-testid="block-panel" bind:this={settingsBox} use:portal={settingsTarget}>
+          <div class="mb-2 flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" class="pointer-coarse:h-11" onclick={() => (adding = (selected ?? 0) + 1)}><Plus size={14} aria-hidden="true" />Darunter einfügen</Button>
+            <Button type="button" variant="outline" size="sm" class="ml-auto pointer-coarse:h-11" onclick={() => (selected = null)}>Fertig</Button>
+          </div>
+          {#key keys[selected]}
+            <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
+          {/key}
+        </div>
+      {/key}
+    {/if}
   {:else if mode === 'text' && typeable}
-    {#if convertible}{@render convertHint()}{/if}
+    {#if convertible && !small}{@render convertHint()}{/if}
     {#if blocks}
       <TextEdit {blocks} {text} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {headChange} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
     {:else if textEdit}
       {@render textEdit(width)}
     {/if}
   {:else if mode === 'html' && editable}
-    {#if convertible && !textEdit}{@render convertHint()}{/if}
+    {#if convertible && !textEdit && !small}{@render convertHint()}{/if}
     <!-- The code takes the whole width; in fullscreen the preview has room beside it. -->
     <div class="grid min-w-0 gap-4 {full ? 'xl:grid-cols-2 xl:items-start' : ''}">
       <div class="flex min-w-0 flex-col gap-2 rounded-xl border p-4">
@@ -612,6 +698,13 @@
 {#if ai}
   <AiAssist bind:open={aiOpen} status={ai} {blocks} {html} {parts} source={aiSource} onapply={applyAi} onused={(used, limit) => ai && (ai = { ...ai, used_today: used, daily_limit: limit })} />
 {/if}
+
+{#snippet chooser(at: number)}
+  <div class="flex flex-wrap justify-center gap-1 rounded-md border bg-white p-2 text-sm shadow-sm" data-testid="block-palette">
+    {#each blockKinds as k (k.type)}<button type="button" title={k.hint} class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6] pointer-coarse:min-h-11" onclick={() => insert(k.type, at)}>{k.label}</button>{/each}
+    <button type="button" class="cursor-pointer rounded border-0 bg-transparent px-2 py-1 text-[#6b7280] underline pointer-coarse:min-h-11" onclick={() => (adding = null)}>Abbrechen</button>
+  </div>
+{/snippet}
 
 {#snippet convertHint()}
   <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted px-4 py-3 text-sm" data-testid="convert-hint">
@@ -728,6 +821,48 @@
   .editor-fullscreen :global(.preview .preview-mail) {
     flex: none;
     height: max(20rem, calc(100dvh - 19rem));
+  }
+  .compact .mail-block {
+    outline: 1px dashed #c4c8d0;
+  }
+  .compact .mail-block:hover {
+    outline: 2px solid #93c5fd;
+  }
+  .compact .mail-block.selected,
+  .compact .mail-block:focus-visible {
+    outline: 2px solid #0054a3;
+  }
+  .compact .mail-block.broken {
+    outline: 2px solid #b91c1c;
+  }
+  .add-between.visible-always {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    /* Between two blocks only after a tap: "Darunter einfügen" in the sheet of the chosen block. */
+    .compact .mail-slot .drop-line:not(.end) .add-between {
+      display: none;
+    }
+    .compact .add-between {
+      min-height: 44px;
+      padding-inline: 16px;
+    }
+  }
+  /* The settings of a block without a column beside the mail: a sheet over the lower edge. */
+  .block-sheet {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 30;
+    max-height: 60dvh;
+    overflow: auto;
+    border-top: 1px solid var(--border);
+    border-radius: 16px 16px 0 0;
+    background: var(--background);
+    padding: 0.75rem 1rem calc(1rem + env(safe-area-inset-bottom));
+    box-shadow: 0 -8px 24px rgb(0 0 0 / 0.18);
+  }
+  :global(body:has(.block-sheet)) {
+    padding-bottom: 60dvh;
   }
   .mail-block {
     position: relative;

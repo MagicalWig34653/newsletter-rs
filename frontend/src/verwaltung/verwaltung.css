@@ -554,12 +554,15 @@
     border-radius: 0 0 var(--radius) var(--radius);
   }
 
-  /* Column "Versand": recipients, sender and spam assessment scroll; test mail, code and release stay in view. */
+  /* Column "Versand": recipients, sender and spam assessment scroll; test mail, code and release stay in view.
+     As high as its content, at most as high as the window. */
   .app-main:has(.page-scroll) .page-columns > .draft-send {
     overflow: hidden;
+    align-self: start;
+    max-height: 100%;
   }
   .page-columns .draft-send-settings {
-    flex: 1 1 0;
+    flex: 0 1 auto;
     min-height: 5rem;
     overflow: auto;
     gap: 0.5rem;
@@ -576,6 +579,46 @@
   }
   .page-columns .draft-release > * {
     flex-shrink: 0;
+  }
+}
+
+/* One column below 1280 px: the mail first and "Versand" after it; after the test mail the code is the next step, so
+   "Versand" moves above the mail (card BB05585F). */
+@media (max-width: 1279px), (max-height: 639px) {
+  .draft-send,
+  .draft-grid > .draft-block {
+    width: 100%;
+    max-width: 30rem;
+    justify-self: center;
+  }
+  .draft-send.tested {
+    order: -1;
+  }
+}
+
+/* On a phone the step before the test mail is a bar at the lower edge. */
+@media (max-width: 1023px) and (min-height: 501px) {
+  .release-bar {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 25;
+    max-height: 60dvh;
+    overflow: auto;
+    gap: 0.5rem;
+    background: var(--background);
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 18px rgb(0 0 0 / 0.1);
+  }
+  .release-bar > * {
+    width: 100%;
+    max-width: 30rem;
+    margin-inline: auto;
+  }
+  body:has(.block-sheet) .release-bar {
+    display: none;
+  }
+  .draft-view.has-bar {
+    padding-bottom: var(--release-bar, 10rem);
   }
 }
 

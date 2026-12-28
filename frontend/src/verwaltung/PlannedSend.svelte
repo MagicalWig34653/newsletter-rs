@@ -8,11 +8,10 @@
   import { fromStored, proposal, sendAt, spoken, usable } from './send-time';
   import WhenFields from './WhenFields.svelte';
 
-  let { id, at, recipients, server, onchange, editing = $bindable(false) }: {
+  let { id, at, recipients, onchange, editing = $bindable(false) }: {
     id: number;
     at: string;
     recipients: number;
-    server: string | null;
     onchange: (message: { art: 'ok' | 'fehler'; text: string; tooLate?: boolean }) => void;
     /** A dialog is open: the page does not reload underneath it. */
     editing?: boolean;
@@ -27,7 +26,7 @@
     editing = open !== null;
   });
 
-  const readers = $derived(recipients === 1 ? '1 Empfänger' : `${zahl(recipients)} Empfänger`);
+  const readers = $derived(recipients === 1 ? '1 Person' : `${zahl(recipients)} Personen`);
 
   function show(what: 'time' | 'cancel') {
     error = null;
@@ -43,7 +42,7 @@
     if (r.status === 200) {
       open = null;
       if (path === 'cancel') {
-        app.meldung = { art: 'ok', text: 'Planung abgebrochen. Nichts wurde verschickt.' };
+        app.meldung = { art: 'ok', text: 'Planung abgebrochen. Nichts wurde gesendet.' };
         geheZu(`/drafts/${id}`, true);
       } else onchange({ art: 'ok', text: r.daten.scheduled_at ? `Zeit geändert. Der Newsletter geht ${germanMoment(r.daten.scheduled_at)} raus.` : `Der Versand an ${readers} beginnt jetzt.` });
     } else if (r.status === 409 && r.fehler?.includes('gehen nicht mehr')) {
@@ -57,7 +56,7 @@
 <section class="rounded-xl border p-5" aria-labelledby="planned" data-testid="planned-send">
   <h2 id="planned" class="m-0 text-base">Geplanter Versand</h2>
   <p class="m-0 mt-3 text-xl font-semibold first-letter:uppercase">{germanMoment(at).replace(/^am /, '')}</p>
-  <p class="m-0 mt-1 text-sm">Geht dann an {readers}. Noch ist nichts verschickt.</p>
+  <p class="m-0 mt-1 text-sm">Geht dann an {readers}. Noch ist nichts gesendet.</p>
   {#if app.darf('versand.freigeben')}
     <div class="mt-4 flex flex-wrap gap-2">
       <Button variant="outline" class="min-h-11 sm:min-h-9" onclick={() => show('time')}>Zeit ändern</Button>
@@ -67,20 +66,19 @@
   {:else}
     <p class="m-0 mt-3 text-sm text-muted-foreground">Zeit ändern oder abbrechen darf eine Person mit dem Recht „Versand freigeben“.</p>
   {/if}
-  {#if server}<p class="m-0 mt-3 text-sm text-muted-foreground">Mailserver: {server}</p>{/if}
 </section>
 
 <Dialog.Root open={open === 'time'} onOpenChange={(o) => !o && (open = null)}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Versandzeit ändern</Dialog.Title>
-      <Dialog.Description>{chosen.when === 'now' ? `Geht sofort an ${readers}, ohne neuen Code. Verschickte Mails lassen sich nicht zurückholen.` : 'Text und Empfänger bleiben. Sie brauchen keinen neuen Code.'}</Dialog.Description>
+      <Dialog.Description>{chosen.when === 'now' ? `Geht sofort an ${readers}, ohne neuen Code. Gesendete Mails lassen sich nicht zurückholen.` : 'Text und Empfänger bleiben. Sie brauchen keinen neuen Code.'}</Dialog.Description>
     </Dialog.Header>
-    <WhenFields bind:value={chosen} nowLabel="Jetzt versenden" />
+    <WhenFields bind:value={chosen} />
     {#if error}<Meldung art="fehler">{error}</Meldung>{/if}
     <Dialog.Footer class="gap-2">
       <Button variant="outline" onclick={() => (open = null)}>Zurück</Button>
-      <Button disabled={busy || !usable(chosen)} title={spoken(chosen)} onclick={() => send('schedule', { send_at: sendAt(chosen) })}>{chosen.when === 'now' ? `Jetzt an ${readers} versenden` : 'Zeit speichern'}</Button>
+      <Button disabled={busy || !usable(chosen)} title={spoken(chosen)} onclick={() => send('schedule', { send_at: sendAt(chosen) })}>{chosen.when === 'now' ? `Jetzt an ${readers} senden` : 'Zeit speichern'}</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
@@ -89,7 +87,7 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Planung abbrechen?</Dialog.Title>
-      <Dialog.Description>Es wird nichts verschickt. Der Newsletter geht zurück in die Entwürfe. Zum erneuten Freigeben brauchen Sie eine neue Test-Mail.</Dialog.Description>
+      <Dialog.Description>Es wird nichts gesendet. Der Newsletter geht zurück in die Entwürfe. Zum Senden brauchen Sie dann eine neue Test-Mail.</Dialog.Description>
     </Dialog.Header>
     {#if error}<Meldung art="fehler">{error}</Meldung>{/if}
     <Dialog.Footer class="gap-2">

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Spam assessment of the saved draft. It only warns: test mail and approval work in every state of this box.
   import { onMount } from 'svelte';
-  import { CircleAlert, CircleX } from '@lucide/svelte';
+  import { ChevronDown, CircleAlert, CircleX } from '@lucide/svelte';
   import { anfrage } from './api.svelte';
   import Laden from './Laden.svelte';
   import Ladefehler from './Ladefehler.svelte';
@@ -16,6 +16,9 @@
   let { id, unsaved, verdict = $bindable('') }: { id: string; unsaved: boolean; verdict?: string } = $props();
   let report = $state<Report | null>(null);
   let failed = $state(false);
+  // The explanation stands behind the result; warnings are shown without a click.
+  let chosen = $state<boolean | null>(null);
+  const open = $derived(chosen ?? !!report?.hints.length);
 
   async function load() {
     failed = false;
@@ -35,7 +38,10 @@
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h3 class="m-0 text-sm font-semibold">Spam-Einschätzung</h3>
     {#if report && !unsaved && !failed}
-      <span class="inline-flex min-h-6 items-center rounded-sm border px-2 text-xs font-medium {badge[report.verdict]}">{report.label}</span>
+      <button type="button" class="inline-flex min-h-8 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 pointer-coarse:min-h-11" aria-expanded={open} onclick={() => (chosen = !open)}>
+        <span class="inline-flex min-h-6 items-center rounded-sm border px-2 text-xs font-medium {badge[report.verdict]}">{report.label}</span>
+        <ChevronDown size={16} class={open ? 'rotate-180' : ''} aria-hidden="true" />
+      </button>
     {/if}
   </div>
   {#if unsaved}
@@ -46,7 +52,7 @@
     <Laden karten={0} text="Wird geprüft …">
       <p class="m-0 text-sm"><span class="laden-wert">Betreff, Absender, Links und Bilder werden geprüft.</span></p>
     </Laden>
-  {:else}
+  {:else if open}
     {#if report.hints.length}
       <ul class="m-0 flex list-none flex-col divide-y border-y p-0">
         {#each report.hints as hint (hint.title)}
