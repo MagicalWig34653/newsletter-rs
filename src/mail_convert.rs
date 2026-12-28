@@ -37,31 +37,14 @@ pub fn convert(html: &str, ctx: &Context) -> Result<Conversion, String> {
     if visible_words(&nodes).is_empty() && !has(&nodes, &|n| n.name() == "img") {
         return Err("Die Mail ist leer; es gibt nichts umzuwandeln.".into());
     }
-    let sheet = Sheet::read(&nodes);
-    let mut w = Walker {
-        src: html,
-        ctx,
-        sheet,
-        page: Ink::default(),
-        width: 600.0,
-        frames: Vec::new(),
-        fresh: Vec::new(),
-        column: None,
-        out: Vec::new(),
-    };
-    w.document(&nodes);
-    let blocks = merge(w.out);
+    let blocks = walk(html, &nodes, ctx);
     let found = count(&blocks);
     let nothing = Found {
         pieces: found.pieces,
         ..Found::default()
     };
     // The whole mail must show the same words and links in the same order; else it stays as it is.
-    let after = parse(&render_html(&blocks, ctx));
-    if found == nothing
-        || visible_words(&after) != visible_words(&nodes)
-        || link_targets(&after) != link_targets(&nodes)
-    {
+    if found == nothing || !same_content(html, &blocks, ctx) {
         return Err(
             "In dieser Mail ist keine Überschrift, kein Text, kein Bild und kein Knopf sicher zu \
                     erkennen. Sie bleibt, wie sie ist."
@@ -74,6 +57,38 @@ pub fn convert(html: &str, ctx: &Context) -> Result<Conversion, String> {
         ));
     }
     Ok(Conversion { blocks, found })
+}
+
+/// The blocks of a mail by fixed rules.
+fn walk(html: &str, nodes: &[Node], ctx: &Context) -> Vec<Block> {
+    let mut w = Walker {
+        src: html,
+        ctx,
+        sheet: Sheet::read(nodes),
+        page: Ink::default(),
+        width: 600.0,
+        frames: Vec::new(),
+        fresh: Vec::new(),
+        column: None,
+        out: Vec::new(),
+    };
+    w.document(nodes);
+    merge(w.out)
+}
+
+/// What the block types cannot express: the pictures of "Medien" and the pieces that stay as they are. A conversion
+/// by Claude may only take them over unchanged.
+pub fn pieces(html: &str, ctx: &Context) -> Vec<Block> {
+    walk(html, &parse(html), ctx)
+        .into_iter()
+        .filter(|b| matches!(b, Block::Image { .. } | Block::Html { .. }))
+        .collect()
+}
+
+/// Whether the mail built from the blocks shows the same words and links, in the same order.
+pub fn same_content(html: &str, blocks: &[Block], ctx: &Context) -> bool {
+    let (before, after) = (parse(html), parse(&render_html(blocks, ctx)));
+    visible_words(&after) == visible_words(&before) && link_targets(&after) == link_targets(&before)
 }
 
 /// Whether a node or one below it matches.
@@ -1441,7 +1456,7 @@ fn merge(blocks: Vec<Block>) -> Vec<Block> {
     out
 }
 
-fn count(blocks: &[Block]) -> Found {
+pub fn count(blocks: &[Block]) -> Found {
     let mut f = Found::default();
     for b in blocks {
         match b {

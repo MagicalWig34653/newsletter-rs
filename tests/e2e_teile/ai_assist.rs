@@ -569,6 +569,11 @@ async fn the_assistant_has_the_same_functions_and_keeps_the_same_rules() {
     assert!(!err, "{text}");
     assert_eq!(data["html"], "<p>ok</p>", "{data}");
 
+    fake.push(answer(&[HEAD, LINE, KEEP]));
+    let (err, text, data) = mcp.werkzeug("ai_assist", convert_mail());
+    assert!(!err, "{text}");
+    assert_eq!(data["blocks"][3]["type"], "html", "{data}");
+
     // Same errors as in the editor, and nothing sent for bad input.
     let before = fake.count();
     let (err, text, _) = mcp.werkzeug("ai_assist", json!({"action": "repair", "html": ""}));
@@ -692,12 +697,24 @@ async fn claude_converts_a_mail_only_when_asked_and_only_into_blocks() {
     assert_eq!(v["kind"], "blocks", "{v}");
     let kept = &v["blocks"][3];
     assert_eq!(kept["type"], "html", "{v}");
-    assert!(kept["html"].as_str().unwrap().contains("bilder.example.test/team.png"), "{v}");
+    assert!(
+        kept["html"]
+            .as_str()
+            .unwrap()
+            .contains("bilder.example.test/team.png"),
+        "{v}"
+    );
     let html = v["html"].as_str().unwrap();
-    assert!(html.contains("#1e3a8a") && html.contains("gern vorbei"), "{v}");
+    assert!(
+        html.contains("#1e3a8a") && html.contains("gern vorbei"),
+        "{v}"
+    );
     assert!(v["text"].as_str().unwrap().starts_with("Erkannt:"), "{v}");
     let prompt = fake.last_body()["messages"][0]["content"].to_string();
-    assert!(prompt.contains("Tag der offenen") && prompt.contains("keep"), "{prompt}");
+    assert!(
+        prompt.contains("Tag der offenen") && prompt.contains("keep"),
+        "{prompt}"
+    );
 }
 
 #[tokio::test]
@@ -707,7 +724,8 @@ async fn an_answer_that_loses_words_or_links_or_brings_html_is_refused() {
     set_key(&app, &w).await;
 
     let no_link = r#"{"type":"text","text":"Kommen Sie gern vorbei."}"#;
-    let other_link = r#"{"type":"text","text":"Kommen Sie [gern vorbei](https://boese.example.test/x)."}"#;
+    let other_link =
+        r#"{"type":"text","text":"Kommen Sie [gern vorbei](https://boese.example.test/x)."}"#;
     let added = r#"{"type":"text","text":"Jetzt neu!"}"#;
     let foreign = r#"{"type":"html","html":"<p>Kommen Sie <a href=\"https://beispielpraxis.example.test/tag\">gern vorbei</a>.</p>"}"#;
     let cases: [&[&str]; 6] = [
