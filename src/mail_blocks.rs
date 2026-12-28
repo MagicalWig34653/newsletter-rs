@@ -609,16 +609,29 @@ pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
     let body = render_group(&shown, ctx, &page, 0, false);
     let width = page.width.unwrap_or(600);
     let (bg, paper, words) = page_css(&page, ctx);
+    // The space around the card: the house one, unless "Aussehen der Mail" says another.
+    let around = page.card.space.map_or_else(
+        || "24px 12px".to_string(),
+        |s| format!("{s}px {}px", s.min(12)),
+    );
+    let (card_class, narrow) = match page.card.narrow {
+        Some(p) => {
+            let class = look::narrow_class(p, [false; 4]);
+            let attr = format!(" class=\"{class}\"");
+            (attr.clone(), look::narrow_css(&format!("{attr}{body}")))
+        }
+        None => (String::new(), look::narrow_css(&body)),
+    };
     format!(
         "<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <meta name=\"color-scheme\" content=\"light\">\n</head>\n\
+         <meta name=\"color-scheme\" content=\"light\">\n{narrow}</head>\n\
          <body style=\"margin:0;padding:0;background:{bg}\">\n\
          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
-         style=\"background:{bg}\"><tr><td align=\"center\" style=\"padding:24px 12px\">\n\
+         style=\"background:{bg}\"><tr><td align=\"center\" style=\"padding:{around}\">\n\
          <table role=\"presentation\" width=\"{width}\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          style=\"width:100%;max-width:{width}px;{paper}\">\
-         <tr><td style=\"{words}\">\n\
+         <tr><td{card_class} style=\"{words}\">\n\
          {body}</td></tr></table>\n</td></tr></table>\n</body>\n</html>\n"
     )
 }

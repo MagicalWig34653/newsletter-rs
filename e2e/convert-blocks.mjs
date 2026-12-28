@@ -76,7 +76,7 @@ await context.route('https://mcusercontent.example.test/**', (route) =>
 const p = await context.newPage();
 p.on('console', (m) => {
   if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
-  if (failing && /status of 503/.test(m.text())) return;
+  if (failing && /status of 50[23]/.test(m.text())) return;
   // The preview loads images over https only; this test serves them over plain http.
   if (/Loading the image 'http:\/\/localhost:\d+\/media\/.*"img-src https:"/.test(m.text())) return;
   if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
@@ -307,7 +307,7 @@ await saved();
 const stored = JSON.parse(sql(`SELECT JSON_EXTRACT(blocks, '$[*].type') FROM campaigns WHERE id = ${id}`) || 'null');
 assert.deepEqual(
   stored,
-  ['html', 'heading', 'text', 'text', 'divider', 'button', 'html', 'text', 'html'],
+  ['page', 'html', 'heading', 'text', 'text', 'divider', 'button', 'html', 'text', 'html'],
   'the draft saved the blocks',
 );
 assert.equal(
@@ -443,6 +443,13 @@ const openInvite = async () => {
   await dialog.getByTestId('convert-summary').waitFor();
 };
 const claude = dialog.getByTestId('convert-claude');
+/** Height of the words from the first to the last, and where the first one starts inside the card. */
+const measure = (card, words) =>
+  card.evaluate((el, selector) => {
+    const all = [...el.querySelectorAll(selector)].filter((e) => !e.closest('.nl-footer') && e.getClientRects().length);
+    const [top, bottom] = [all[0].getBoundingClientRect().top, all.at(-1).getBoundingClientRect().bottom];
+    return { height: bottom - top, start: top - el.getBoundingClientRect().top };
+  }, words);
 await openInvite();
 assert.ok(await claude.isDisabled(), 'without a key the button is locked');
 await dialog.getByText('Dafür fehlt der Schlüssel von Claude: in den Einstellungen unter „Server“ eintragen.').waitFor();
@@ -472,6 +479,22 @@ await dialog.getByTestId('convert-take').click();
 await dialog.waitFor({ state: 'detached' });
 await p.getByTestId('mail-canvas').getByText('Tag der offenen Tür').waitFor();
 
+// While Claude works, everyone can read that it takes a while; when it fails, the dialog says that nothing changed.
+await openInvite();
+await fetch(`${CLAUDE_MOCK}/__next`, { method: 'POST', body: JSON.stringify({ delay: IMAGES ? 20000 : 3000, status: 500 }) });
+failing = true;
+await claude.click();
+const busy = dialog.getByTestId('convert-busy');
+await busy.waitFor();
+assert.equal(await busy.innerText(), 'Claude baut die Mail mit Bausteinen nach. Das kann eine Minute dauern.');
+assert.ok((await busy.boundingBox()).height > 10, 'the note about the time is visible, not only read aloud');
+await image('claude-arbeitet');
+await dialog.getByRole('alert').or(dialog.getByTestId('convert-claude-failed')).first().waitFor({ timeout: 40000 });
+await busy.waitFor({ state: 'detached' });
+await image('claude-fehler');
+failing = false;
+await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+
 // ---------------------------------------------------------------- Ten designed mails: before and after, then in the editor
 const LOOKS = new URL('../tests/fixtures/mail_convert/looks/', import.meta.url);
 // Their (invented) pictures are served by the test too.
@@ -494,10 +517,38 @@ for (const file of readdirSync(LOOKS).filter((f) => f.endsWith('.html')).sort())
   await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
   await dialog.getByTestId('convert-summary').waitFor();
   await shot(`dialog-${name}`);
+  const after = dialog.frameLocator('[data-testid="convert-after"] iframe');
+  // A picture that is still loading would move the words below it.
+  const picturesIn = (body) => body.evaluate((el) => [...el.querySelectorAll('img')].every((i) => i.complete));
+  for (let i = 0; i < 100 && !(await picturesIn(after.locator('body'))); i++) await p.waitForTimeout(100);
+  const inDialog = await measure(after.locator('body > table table').first(), 'h1, h2, p');
+  assert.equal(await dialog.getByTestId('convert-phone-note').count(), name === '08-klassen' ? 1 : 0, `${name}: note about rules for phones`);
+  assert.ok((await dialog.getByTestId('convert-intro').boundingBox()).width <= 720, 'the introduction keeps lines short');
+  if (name === '06-dunkel') {
+    const footer = await after.locator('.nl-footer a').first().evaluate((a) => [getComputedStyle(a).color, getComputedStyle(a.parentElement).backgroundColor]);
+    assert.deepEqual(footer, ['rgb(29, 78, 216)', 'rgb(255, 255, 255)'], 'the unsubscribe link can be read under a dark mail');
+    // Both sides scrolled to the footer, for the picture.
+    for (const side of ['before', 'after'])
+      await dialog.frameLocator(`[data-testid="convert-${side}"] iframe`).locator('.nl-footer').scrollIntoViewIfNeeded();
+    await shot('fusszeile-06-dunkel');
+  }
   await dialog.getByTestId('convert-take').click();
   await dialog.waitFor({ state: 'detached' });
   await canvas.getByTestId('mail-block').first().waitFor();
+  // The blocks are drawn by the server a moment later; until then the canvas shows placeholders.
+  await p.waitForFunction(() => {
+    const blocks = [...document.querySelectorAll('[data-testid="mail-block"]')];
+    return blocks.length > 0 && blocks.every((b) => b.querySelector(':scope > .contents') && [...b.querySelectorAll('img')].every((i) => i.complete));
+  });
+  await p.mouse.move(0, 0);
   await shot(`editor-${name}`);
+  // The editor shows the words as far apart as the mail does, with nothing added above them.
+  // Wide enough for the card to have the width of the mail: else lines wrap earlier.
+  await p.setViewportSize({ width: 1700, height: 900 });
+  const inEditor = await measure(canvas.locator('.mail-card'), '[data-testid="mail-block"] :is(h1, h2, p)');
+  await p.setViewportSize(DESKTOP);
+  for (const key of ['height', 'start'])
+    assert.ok(Math.abs(inEditor[key] - inDialog[key]) <= 6, `${name}: ${key} in the editor ${inEditor[key]}, in the mail ${inDialog[key]}`);
 }
 
 // ---------------------------------------------------------------- The new settings: schedule, look of a block and of the whole mail
@@ -514,6 +565,15 @@ await canvas.getByTestId('mail-block').filter({ hasText: 'Begrüßung und Kaffee
 await p.getByRole('textbox', { name: 'Uhrzeit, Zeile 1' }).fill('08:45 Uhr');
 await canvas.getByText('08:45 Uhr').waitFor();
 await image('einstellungen-zeitplan', { focus: p.getByRole('textbox', { name: 'Uhrzeit, Zeile 1' }) });
+// A link added later can be seen: the link colour of the mail is not the white of its button.
+await canvas.getByRole('button', { name: 'Baustein am Ende einfügen' }).click();
+await canvas.getByRole('button', { name: 'Text', exact: true }).click();
+await p.getByRole('textbox', { name: 'Text', exact: true }).fill('Neu: [Anfahrt](https://beispielpraxis.example.test/anfahrt)');
+const added = canvas.locator('a', { hasText: 'Anfahrt' });
+await added.waitFor();
+assert.notEqual(await added.evaluate((a) => getComputedStyle(a).color), 'rgb(255, 255, 255)');
+await image('neuer-link', { focus: added });
+await canvas.getByTestId('mail-block').filter({ hasText: 'Begrüßung und Kaffee' }).click();
 const look = p.getByTestId('look-settings');
 await look.locator('summary').click();
 await look.getByLabel('Schriftgröße').waitFor();

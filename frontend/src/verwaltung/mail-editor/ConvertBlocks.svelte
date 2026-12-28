@@ -33,6 +33,8 @@
   let claudeFailure = $state<string | null>(null);
   let byClaude = $state(false);
   let round = 0;
+  // Rules of the mail for narrow screens: only their padding can be taken over.
+  const phoneRules = $derived(/@media[^{]*max-width/i.test(html));
 
   // The mail as it goes out (with sender and footer), served by the server into a frame without scripts.
   async function previewUrl(mail: string): Promise<string | null> {
@@ -143,7 +145,7 @@
   <Dialog.Content class="flex {failure ? '' : 'h-[92vh]'} w-[96vw] max-w-[96vw] flex-col gap-4 sm:max-w-[min(96vw,1400px)]" data-testid="convert-dialog">
     <Dialog.Header>
       <Dialog.Title>In Bausteine umwandeln</Dialog.Title>
-      <Dialog.Description data-testid="convert-intro">
+      <Dialog.Description class="max-w-[75ch]" data-testid="convert-intro">
         {#if failure}
           <span class="sr-only">Ergebnis des Umwandelns</span>
         {:else}
@@ -157,10 +159,17 @@
       </Dialog.Description>
     </Dialog.Header>
 
-    {#if claudeFailure}<Meldung art="warnung">{claudeFailure}</Meldung>{/if}
+    {#if phoneRules && !failure}
+      <p class="m-0 max-w-[75ch] text-sm" data-testid="convert-phone-note">
+        Die Mail hat eigene Regeln für Handys. Davon wird nur der Abstand innen übernommen; am Handy kann sie deshalb etwas
+        anders aussehen.
+      </p>
+    {/if}
+    {#if claudeFailure}<div data-testid="convert-claude-failed"><Meldung art="warnung">{claudeFailure}</Meldung></div>{/if}
 
     {#if asking}
-      <div class="min-h-0 flex-1 overflow-hidden"><Laden form="vorschau" text="Claude baut die Mail mit Bausteinen nach. Das kann eine Minute dauern …" /></div>
+      <p class="m-0 text-sm font-medium" role="status" data-testid="convert-busy">Claude baut die Mail mit Bausteinen nach. Das kann eine Minute dauern.</p>
+      <div class="min-h-0 flex-1 overflow-hidden"><Laden form="vorschau" text="Claude arbeitet …" /></div>
     {:else if failure}
       <Meldung art="warnung">{failure}</Meldung>
       {#if retry}

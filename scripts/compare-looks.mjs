@@ -1,4 +1,4 @@
-// Before and after of the ten sample mails side by side (card 1D3EA1A9), one picture per mail and width.
+// Before and after of the sample mails side by side (card 1D3EA1A9), one picture per mail and width.
 // Usage: node scripts/compare-looks.mjs <dir with converted mails> <out dir>
 import { chromium } from './node_modules/playwright/index.mjs';
 import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { deflateSync } from 'node:zlib';
 
 const [after, out] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
-const source = new URL('../tests/fixtures/mail_convert/looks/', import.meta.url);
+const source = `${after}/before`;
 
 // The one foreign picture of the samples, drawn here: a soft red band with three circles.
 function png(width, height, pixel) {
@@ -55,7 +55,7 @@ const esc = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
 for (const file of readdirSync(source).sort()) {
   const name = file.replace('.html', '');
   for (const [device, width] of [['rechner', 640], ['handy', 390]]) {
-    const before = await shot(readFileSync(new URL(file, source), 'utf8'), width);
+    const before = await shot(readFileSync(`${source}/${file}`, 'utf8'), width);
     const now = await shot(readFileSync(`${after}/${file}`, 'utf8'), width);
     const figure = (title, image) =>
       `<figure><figcaption>${title}</figcaption><img width="${width}" src="data:image/png;base64,${image.toString('base64')}"></figure>`;

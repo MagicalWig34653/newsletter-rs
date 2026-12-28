@@ -10,6 +10,8 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
   import Spalten from '../Spalten.svelte';
+  import CampaignStatus from '../CampaignStatus.svelte';
+  import StatusIcon from '../StatusIcon.svelte';
   import Vorschau from '../Vorschau.svelte';
   import StatisticsSwitch from '../StatisticsSwitch.svelte';
   import { count, statistics } from '../statistics.svelte';
@@ -163,6 +165,8 @@
   <div class="page-scroll page-columns">{#if statistics.simple}<div class="max-w-2xl"><Laden form="liste" rows={1} /></div>{:else}<Laden form="formular" />{/if}</div>
 {:else}
   {@const b = d}
+  <!-- From the count: the simple view gets no addresses. -->
+  {@const failed = b.bericht.failed_count}
   <!-- An outage while reloading: the last state stays; once reloading works again, the note disappears. -->
   {#if fehler}<div class="mb-4"><Ladefehler text="{fehler} Angezeigt wird der letzte Stand." {erneut} /></div>{/if}
   <!-- Head of both views. Wide: back link, state and buttons on top, below them the title with the switch at the
@@ -173,7 +177,12 @@
     <div class="switch"><StatisticsSwitch /></div>
     <div class="state">
       {#if d.versand.tags.length}<p class="m-0 text-sm">Empfänger: {d.versand.tags_label}</p>{/if}
-      <p class="m-0 text-muted-foreground">{d.versand.scheduled_at && d.versand.status === 'approved' ? 'geplant' : d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
+      <p class="m-0 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-muted-foreground">
+        <span data-testid="zustand">
+          <CampaignStatus status={b.versand.status} word={b.versand.scheduled_at && b.versand.status === 'approved' ? 'geplant' : b.versand.zustand.replace(/^freigegeben, /, '')} sent={b.bericht.sent} {failed} />
+        </span>
+        <span>· freigegeben {zeit(b.versand.freigegeben)}{b.versand.fertig ? ` · beendet ${zeit(b.versand.fertig)}` : ''}</span>
+      </p>
     </div>
     <div class="buttons">{@render buttons(d.versand)}</div>
   </div>
@@ -206,11 +215,16 @@
           <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="figure m-0 mt-1 text-[26px] text-key" data-testid="delivered-figure">{zahl(b.bericht.sent)}</dd></div>
           <div><dt class="text-xs text-muted-foreground">Offen</dt><dd class="figure m-0 mt-1 text-[26px]">{zahl(b.bericht.pending)}</dd></div>
           <div><dt class="text-xs text-muted-foreground">Übersprungen</dt><dd class="figure m-0 mt-1 text-[26px]">{zahl(b.bericht.skipped)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Gescheitert</dt><dd class="figure m-0 mt-1 text-[26px] {b.bericht.failed.length + b.bericht.failed_deleted ? 'text-destructive' : ''}">{zahl(b.bericht.failed.length + b.bericht.failed_deleted)}</dd></div>
+          <div>
+            <dt class="flex items-center gap-1 text-xs text-muted-foreground">
+              {#if failed}<StatusIcon status="failed" size={14} />{/if}Gescheitert
+            </dt>
+            <dd class="figure m-0 mt-1 text-[26px] {failed ? 'text-destructive' : ''}">{zahl(failed)}</dd>
+          </div>
         </dl>
       </section>
       {/if}
-      {#if b.bericht.failed.length || b.bericht.failed_deleted}
+      {#if failed}
         <section class="rounded-xl border p-5" aria-labelledby="fehlschlaege">
           <h2 id="fehlschlaege" class="text-base">Nicht zustellbar</h2>
           {#if b.hinweis}<div class="mb-3"><Meldung art="warnung">{b.hinweis}</Meldung></div>{/if}

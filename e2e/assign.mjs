@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { foto, setScreenshotColorScheme, useWideFont, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { assertStatus, statusPictures } from './status-appearance.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, ASSIGN_IMAGES: IMAGES } = process.env;
 const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
@@ -154,6 +155,11 @@ const resting = await colour();
 await entry('Rollen').hover();
 assert.notEqual(await colour(), resting, 'no reaction under the pointer');
 await person('Mia Muster').waitFor();
+const personStatus = (name) => p.getByRole('listitem')
+  .filter({ has: p.getByRole('link', { name, exact: true }) }).getByTestId('person-status');
+await assertStatus(p, personStatus('Clara Chef'), 'success', 'aktiv');
+await assertStatus(p, personStatus('Mia Muster'), 'neutral', 'noch nicht eingerichtet');
+await statusPictures(p, 'personen-liste', 'Personen & Rechte: Clara ist aktiv, Mia hat ihren Zugang noch nicht eingerichtet.');
 // A person is changed in one place only: on their page. The list has no other buttons.
 assert.deepEqual(await p.locator('main').getByRole('button', { name: /ändern|sperren|entfernen|Zurücksetzen|zurücksetzen|Einladung per|Weitergeben/ }).allTextContents(), [], 'second way to change a person');
 // One word for one thing: the tab, the button and the text say „Person“.
@@ -185,6 +191,7 @@ for (const name of ['Clara Chef', 'Mia Muster']) {
 await person('Mia Muster').focus();
 await p.keyboard.press('Enter');
 await h1('Mia Muster');
+await assertStatus(p, p.getByTestId('person-status'), 'neutral', 'noch nicht eingerichtet');
 const address = new URL(p.url()).pathname;
 await card('Standard').waitFor();
 await button('Newsletter hinzufügen').click();
@@ -230,6 +237,8 @@ await p.getByText(`Grund: „Entfernen“ beim letzten Newsletter (${NORTH}) spe
 assert.equal(await p.getByText('Letzter Newsletter entfernt').count(), 0, 'stored reason shown');
 // The page reloads the person after the answer: wait until the badge of a never set up person is gone.
 await p.getByText('noch nicht eingerichtet', { exact: true }).waitFor({ state: 'detached' });
+await assertStatus(p, p.getByTestId('person-status'), 'error', 'gesperrt');
+await statusPictures(p, 'person-gesperrt', 'Mia Muster: Der gesperrte Zugang ist als solcher benannt.');
 assert.equal(await p.getByText('noch nicht eingerichtet', { exact: true }).count(), 0, 'extra badge on the blocked page');
 // The customer is still listed with its groups: the card says that it rests, so the reason does not contradict it.
 // Said once above the cards, so that two customers still fit into the window.
@@ -301,6 +310,7 @@ await p.goto(`${BASE}/admin/people`);
 await person('Clara Chef').click();
 await h1('Clara Chef');
 await p.getByText('Das ist Ihr eigener Zugang.', { exact: false }).waitFor();
+await assertStatus(p, p.getByTestId('person-status'), 'success', 'aktiv');
 assert.equal(await p.getByRole('button', { name: /^(Sperren|Name ändern|Von allen Geräten abmelden)$/ }).count(), 0, 'account actions on the own page');
 await fits('own page, set up and signed in');
 await images('person-own');
@@ -506,6 +516,7 @@ await p.goto(`${BASE}/admin/people/person/${paul}`);
 await button('Bei Standard entfernen').click();
 await button('Entfernen', dialog()).click();
 await p.getByText('Paul Pflege ist entfernt und kann sich nicht anmelden. „Entsperren“ gibt den Zugang zurück.').waitFor();
+await assertStatus(p, p.getByTestId('person-status'), 'neutral', 'entfernt');
 await p.getByText('Grund: „Entfernen“ beim letzten Newsletter (Standard) sperrt den Zugang.', { exact: false }).waitFor();
 assert.equal(await p.getByText('Letzter Newsletter entfernt').count(), 0, 'stored reason shown');
 assert.equal(await p.getByText('hat keinen Zugang mehr zu').count(), 0, 'success message contradicts the card below');

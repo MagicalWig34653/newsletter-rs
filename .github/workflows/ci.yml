@@ -31,6 +31,7 @@ jobs:
       areas: ${{ steps.select.outputs.areas }}
       e2e: ${{ steps.select.outputs.e2e }}
       jobs: ${{ steps.select.outputs.jobs }}
+      status-pictures: ${{ steps.status-pictures.outputs.enabled }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,6 +40,14 @@ jobs:
       - run: python3 -B scripts/test-test-level.py
       - id: select
         run: python3 scripts/test_level.py select
+      - id: status-pictures
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null &&
+            ! git diff --quiet "$BASE_SHA" HEAD -- frontend/src/verwaltung/status-marks.ts frontend/src/verwaltung/StatusIcon.svelte frontend/src/verwaltung/StatusLabel.svelte e2e/status-appearance.mjs; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
 
   docs:
     needs: level
@@ -187,9 +196,33 @@ jobs:
           for _ in $(seq 1 50); do curl -fs "$E2E_MAILPIT_API/api/v1/info" >/dev/null && exit 0; sleep 0.2; done
           echo "Mailpit nicht erreichbar"; exit 1
       - name: End-to-end tests
+        env:
+          STATUS_REVIEW_IMAGES: ${{ needs.level.outputs.status-pictures == 'true' && format('{0}/status-review', runner.temp) || '' }}
         run: |
-          if [[ -n "${{ matrix.area }}" ]]; then python3 scripts/test_level.py e2e "${{ matrix.area }}"
-          else scripts/e2e.sh; fi
+          set -o pipefail
+          run_e2e() {
+            if [[ -n "${{ matrix.area }}" ]]; then python3 scripts/test_level.py e2e "${{ matrix.area }}"
+            else scripts/e2e.sh; fi
+          }
+          if [[ -n "$STATUS_REVIEW_IMAGES" && "$E2E_PART" != rust ]]; then
+            run_e2e 2>&1 | tee "$RUNNER_TEMP/status-tests.log"
+          else
+            run_e2e
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always() && needs.level.outputs.status-pictures == 'true' && matrix.part != 'rust'
+        with:
+          name: review-pictures-status-${{ matrix.name }}
+          path: ${{ runner.temp }}/status-review
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        if: always() && needs.level.outputs.status-pictures == 'true' && matrix.part != 'rust'
+        with:
+          name: test-report-status-${{ matrix.name }}
+          path: ${{ runner.temp }}/status-tests.log
+          if-no-files-found: ignore
+          retention-days: 3
       # The measuring rules of the click-through (.github/workflows/ui-check.yml) in all three engines.
       - name: UI check rules in Chromium, Firefox and WebKit
         if: matrix.part == 'browser-core'

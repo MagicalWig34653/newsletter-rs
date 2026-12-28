@@ -3,9 +3,11 @@
   import { onMount } from 'svelte';
   import { anfrage, app, href, shortMoment, zahl, zeit } from '../api.svelte';
   import Envelope from '../Envelope.svelte';
+  import CampaignStatus from '../CampaignStatus.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
 
   type V = { id: number; betreff: string; status: string; zustand: string; freigegeben: string | null; fertig: string | null; empfaenger?: number; zugestellt?: number; gescheitert?: number; offen?: number; tags: AudienceTag[]; tags_label: string | null; scheduled_at: string | null };
   let liste = $state<V[] | null>(null);
@@ -47,14 +49,16 @@
             <Envelope live posted={v.status === 'done'} subject={v.betreff} {sender} stamp={v.id} share={share(v)} />
             <span class="flex flex-col gap-1 px-2 pb-1">
               <span class="flex flex-wrap items-center justify-between gap-2">
-                <span data-testid="zustand" class="inline-flex h-6 items-center rounded-sm border bg-muted px-2 text-xs font-medium whitespace-nowrap">{v.scheduled_at && v.status === 'approved' ? `geplant für ${shortMoment(v.scheduled_at)}` : v.zustand}</span>
+                <span data-testid="zustand" class="min-h-6">
+                  <CampaignStatus status={v.status} word={v.scheduled_at && v.status === 'approved' ? `geplant für ${shortMoment(v.scheduled_at)}` : v.zustand} sent={v.zugestellt} failed={v.gescheitert} />
+                </span>
                 <span class="text-xs text-muted-foreground">Freigegeben {zeit(v.freigegeben)}</span>
               </span>
               {#if v.fertig}<span class="text-xs text-muted-foreground">Fertig {zeit(v.fertig)}</span>{/if}
               <span class="text-sm">
                 {#if v.tags.length}{v.tags_label} ·{' '}{/if}{zahl(v.empfaenger ?? 0)} Empfänger · {zahl(v.zugestellt ?? 0)} zugestellt
                 {#if (v.gescheitert ?? 0) > 0}
-                  · <span class="font-semibold text-destructive">{zahl(v.gescheitert ?? 0)} gescheitert</span>
+                  · <StatusLabel status="failed" word="{zahl(v.gescheitert ?? 0)} gescheitert" class="font-medium" />
                 {/if}
                 {#if v.status === 'paused' && (v.offen ?? 0) > 0}
                   · noch {zahl(v.offen ?? 0)} offen

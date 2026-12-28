@@ -13,6 +13,7 @@
   import Laden from '../Laden.svelte';
   import MailServerCheck from '../MailServerCheck.svelte';
   import Meldung from '../Meldung.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
 
   /**
    * Mail servers belong to the whole installation (card 9BF35111) and are only the access (card CE415332): which
@@ -277,9 +278,9 @@
             <div class="text-sm [overflow-wrap:anywhere] text-muted-foreground">{m.senders.length ? `Absender: ${m.senders.join(', ')}` : 'Noch kein Absender'}</div>
           </div>
           {#if m.passwort_fehlt}
-            <Meldung art="warnung">Passwort fehlt – bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.</Meldung>
+            <Meldung art="fehler">Passwort fehlt – bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.</Meldung>
           {:else if m.passwort_problem}
-            <Meldung art="warnung">{m.passwort_problem}</Meldung>
+            <Meldung art="fehler">{m.passwort_problem}</Meldung>
           {/if}
           <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             {#if operator}
@@ -292,9 +293,11 @@
               <dt class="text-muted-foreground">Genutzt von</dt><dd class="m-0 min-w-0 break-words">{m.assigned_to?.length ? `Newsletter ${newsletterNames(m.assigned_to)}` : 'noch keinem Newsletter'}</dd>
               <dt class="text-muted-foreground">Rückläufer</dt>
               <dd class="m-0 min-w-0 break-words">
-                {#if !m.bounces}Werden nicht abgeholt
-                {:else if m.bounces.error}<span class="text-warn">Abholen gestört: {m.bounces.error}</span>
-                {:else}Aus {m.bounces.username}{m.bounces.checked_at ? `, zuletzt ${zeit(m.bounces.checked_at)}` : ', noch nicht abgeholt'}{/if}
+                {#if !m.bounces}<StatusLabel status="neutral" word="Werden nicht abgeholt" />
+                {:else if m.bounces.error}<StatusLabel status="failed" word="Abholen gestört: {m.bounces.error}" />
+                {:else}
+                  <StatusLabel status={m.bounces.checked_at ? 'ok' : 'unchecked'} word="Aus {m.bounces.username}{m.bounces.checked_at ? `, zuletzt ${zeit(m.bounces.checked_at)}` : ', noch nicht abgeholt'}" />
+                {/if}
                 <button type="button" class="ml-1 cursor-pointer text-brand underline underline-offset-2" onclick={() => (collecting = m)} aria-label="Rückläufer abholen {m.bounces ? 'ändern' : 'einrichten'} ({m.bezeichnung})">{m.bounces ? 'Ändern' : 'Einrichten'}</button>
               </dd>
             {/if}

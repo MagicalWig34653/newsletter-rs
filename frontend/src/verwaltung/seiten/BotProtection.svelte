@@ -14,6 +14,8 @@
   import Ladefehler from '../Ladefehler.svelte';
   import { statistics } from '../statistics.svelte';
   import RejectionBreakdown from '../RejectionBreakdown.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
+  import type { StatusKind } from '../status-marks';
 
   type Protection = 'none' | 'torwache' | 'turnstile';
   type WayKey = 'system' | 'domain' | 'forms' | 'turnstile' | 'unprotected';
@@ -63,9 +65,16 @@
     turnstile: 'Website mit Cloudflare Turnstile',
     unprotected: 'Formulare ohne Schutz',
   };
-  const STATE: Record<Way['state'], string> = { on: 'geschützt', off: 'ohne Schutz', not_set_up: 'noch nicht eingerichtet', unprotected: 'ohne Schutz' };
+  const STATE: Record<Way['state'], { status: StatusKind; word: string }> = {
+    on: { status: 'ok', word: 'geschützt' },
+    off: { status: 'failed', word: 'ohne Schutz' },
+    not_set_up: { status: 'unchecked', word: 'noch nicht eingerichtet' },
+    unprotected: { status: 'failed', word: 'ohne Schutz' },
+  };
   // The form entries say whether any form uses them; "off" there does not mean that something is open.
-  const stateText = (w: Way) => (w.state === 'off' && (w.way === 'forms' || w.way === 'turnstile') ? 'nicht genutzt' : STATE[w.state]);
+  const wayStatus = (w: Way) => w.state === 'off' && (w.way === 'forms' || w.way === 'turnstile')
+    ? { status: 'neutral', word: 'nicht genutzt' }
+    : STATE[w.state];
   const REASONS: Record<string, string> = {
     blocked: 'Von einer gesperrten Adresse',
     bad_signature: 'Ohne gelöste Aufgabe abgeschickt',
@@ -383,7 +392,7 @@
         {#each d.ways as w (w.way)}
           <li class="grid content-start gap-2 rounded-xl border p-4" data-testid="protection-way-{w.way}">
             <span class="text-sm font-medium">{ENTRIES[w.way]}</span>
-            <span class="justify-self-start rounded-full border px-2.5 py-0.5 text-xs {w.state === 'on' ? 'font-medium' : 'text-muted-foreground'}">{stateText(w)}</span>
+            <StatusLabel {...wayStatus(w)} class="min-h-5 justify-self-start text-[13px] font-medium" />
             <span class="text-sm"><strong class="text-lg">{count(w.passed)}</strong> angenommen · <strong class="text-lg">{count(w.rejected)}</strong> abgewiesen</span>
             {#if w.way === 'system' || w.way === 'domain' || w.way === 'forms'}<span class="text-sm text-muted-foreground">Schwerere Aufgabe: <strong class="text-foreground">{count(w.harder)}-mal</strong></span>{/if}
             {#if w.way === 'unprotected'}<button type="button" class="min-h-11 cursor-pointer justify-self-start text-sm underline underline-offset-4 active:opacity-60" onclick={() => open('forms')}>Formulare ansehen</button>{/if}
@@ -463,7 +472,7 @@
                   <div class="text-xs text-muted-foreground">{form.integration === 'php' ? 'PHP-Bibliothek' : 'HTML-Code'} · {form.confirmation_mail ? 'mit' : 'ohne'} Bestätigungs-Mail</div>
                 </div>
                 <div class="flex items-center gap-3">
-                  <span class="rounded-full border px-2.5 py-0.5 text-xs {form.bot_protection === 'none' ? 'text-muted-foreground' : 'font-medium'}">{CHOICE[form.bot_protection]}</span>
+                  <StatusLabel status={form.bot_protection === 'none' ? 'failed' : 'ok'} word={CHOICE[form.bot_protection]} class="text-[13px] font-medium" />
                   {#if hasPermission('newsletter.verwalten')}<a class="inline-flex min-h-11 items-center text-sm underline underline-offset-4 active:opacity-60" href={`${href('/forms')}?protection=${form.id}`} aria-label="Schutz von „{form.name}“ ändern">Ändern</a>{/if}
                 </div>
               </li>

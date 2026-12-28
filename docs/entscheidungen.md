@@ -4470,6 +4470,63 @@ on a phone.
 - **Decision:** Several newsletters: the mail goes to the newsletter the address waits for, also when it is confirmed
   at another one. With two or more waiting ones the page asks which. Unsubscribed and excluded addresses get no button.
 
+## 2026-12-27 – Shared status labels in the administration (card AFC6A363)
+
+- The DNS check stores advisory findings separately so the sender list and the detail show the same status on reload.
+  The existing status fields and words for MCP stay compatible. Older stored checks get the distinction when run again.
+- A completed send is green. When a send has failed deliveries and none succeeded, the list and the report say
+  „gescheitert“ in red. A completed send with successful and failed deliveries still names the failures separately.
+- A ready bot-protection entry is green, an entry explicitly without protection red, and an unused or unconfigured
+  entry grey. Spam advice is yellow because it calls for review. A draft, an archived newsletter and a disabled reader
+  mail are grey.
+
+## 2026-12-28 – Status review on current main (card AFC6A363)
+
+- Sender DNS warnings now use migration 0099. Saved views already use 0098 on main.
+- A missing optional MX record is grey. The row still explains that replies cannot be received and shows the entry to add.
+- On the person page the status by the name carries the colour. The explanation and the effect on roles use ordinary text.
+
+## 2026-12-28 – Converting keeps the look (card 1D3EA1A9)
+
+Replaces the parts of „2026-12-21 – Convert a foreign mail into blocks“ that let the appearance differ and kept
+columns as HTML pieces.
+
+- **Decision:** Blocks carry their look (font, size, colours, boxes with background, border and corners, spacing,
+  columns) as optional values; new blocks `schedule` and `page` (colour around the mail, card, width). Only fixed
+  choices, numbers and `#rrggbb`. A block without a look renders exactly as before. **Reason:** Lino 25.12. (the card);
+  free CSS would bring foreign markup back.
+- **Decision:** Fixed rules convert first. Claude only at the button „Mit Claude nachbauen“, with the note that the
+  content goes to Claude. The answer is taken only as checked blocks: no HTML, no own images, every kept piece exactly
+  once, same visible words and link targets; otherwise it is refused and not counted. **Reason:** the card.
+- **Still an HTML piece:** numbered lists, images that are not from „Medien“, hidden preview text and everything the
+  rules cannot read safely.
+- **Decision (after the acceptance check):** A mail that names no font or surface keeps what a mail program shows: serif
+  words in black, blue links, lines close together, no grey surface and no white card; a mail without a card fills up
+  to 900 px. Every converted mail therefore carries „Aussehen der ganzen Mail“. **Reason:** the house look made these
+  mails visibly different.
+- **Decision:** The link colour of the whole mail comes from the first link in the text that can be read on the card
+  (contrast 3 : 1), never from a button. **Reason:** a link added later must not be white on white.
+- **Decision:** Of the rules for narrow screens only the inner spacing of boxes is carried over (up to 480 px); the
+  dialog says so when the mail has such rules. **Known limit:** other phone rules (such as columns under each other)
+  are not.
+- **Known limit:** Space beside a kept HTML piece that came from `cellspacing` is lost (builder mails of Mailchimp).
+- **Decision:** The footer of every newsletter brings its own white surface and link colour. **Reason:** below a dark
+  mail the unsubscribe link could not be read (WCAG 1.4.3).
+- **Editor:** In a mail with its own look the lines between blocks take no room, so the spacing is that of the mail;
+  „+ Baustein“ floats over the seam (on touch devices above the chosen block only).
+- **Editor:** The canvas draws one block at a time; a box around several columns is drawn once around the row. In the
+  sent mail the box is one element.
+
+## 2026-12-28 – Status symbols as in the approved draft (card 30C890BF, acceptance of f-b2a37cec)
+
+- **Decision:** 20 px symbols, the word in a dark bubble with light text, and on a phone the symbol left of the address
+  in its own column, as in the draft Lino approved without changes. **Reason:** the first build differed in these three
+  places without a decision, and on a phone the second symbol lay on the text beside it.
+- The column is as wide for two symbols as for one. The page of one address shows both symbols too.
+
+The shared icon keeps the approved 20 px default. Compact labels elsewhere pass their size explicitly. The recipient
+detail renders both symbols if the address unsubscribed and is undeliverable.
+
 ## 2026-12-24 – Statistics "simple" or "simple and detailed" per person: server and MCP (card 52DE217A)
 
 - **Decision:** The level belongs to the person (`users.statistics_level`), not to the newsletter. **Reason:** the card
@@ -4497,7 +4554,7 @@ on a phone.
 
 ## 2026-12-28 – Statistics levels merged with main 1.1.0 (card 52DE217A)
 
-- **Decision:** The migration is `0099_statistics_level`. **Reason:** main took 0094 to 0098 in the meantime.
+- **Decision:** The migration was `0099_statistics_level` at that time. **Reason:** main took 0094 to 0098 in the meantime.
 - **Decision:** The customisable overview tiles belong to the detailed view. "Simple" keeps its sentences and has no
   "Anpassen"; the stored arrangement stays untouched. **Reason:** tiles are charts and figures with their own
   arrangement, "simple" is a few numbers in whole sentences.
@@ -4505,30 +4562,4 @@ on a phone.
   person with "simple", on the server and over MCP. **Reason:** websites and forms are "detailed"; review 90B2AF1F.
 - **Decision:** On statistics pages below 1280 px wide the header actions stand under the description. **Reason:** with
   "Anpassen" from main they no longer fit beside heading and switch and wrapped unevenly on a tablet.
-
-## 2026-12-28 – Converting keeps the look (card 1D3EA1A9)
-
-Replaces the parts of „2026-12-21 – Convert a foreign mail into blocks“ that let the appearance differ and kept
-columns as HTML pieces.
-
-- **Decision:** Blocks carry their look (font, size, colours, boxes with background, border and corners, spacing,
-  columns) as optional values; new blocks `schedule` and `page` (colour around the mail, card, width). Only fixed
-  choices, numbers and `#rrggbb`. A block without a look renders exactly as before. **Reason:** Lino 25.12. (the card);
-  free CSS would bring foreign markup back.
-- **Decision:** Fixed rules convert first. Claude only at the button „Mit Claude nachbauen“, with the note that the
-  content goes to Claude. The answer is taken only as checked blocks: no HTML, no own images, every kept piece exactly
-  once, same visible words and link targets; otherwise it is refused and not counted. **Reason:** the card.
-- **Still an HTML piece:** numbered lists, images that are not from „Medien“, hidden preview text and everything the
-  rules cannot read safely.
-- **Known limit:** `@media` rules of the pasted mail are not carried over; on a phone a mail can keep its wider inner
-  spacing (sample mail 08). **Reason:** blocks have one spacing for all widths.
-- **Known limit:** A mail that names no font or background gets the usual look of the newsletter (white card, Arial).
-- **Editor:** The canvas draws one block at a time; a box around several columns is drawn once around the row. In the
-  sent mail the box is one element.
-
-## 2026-12-28 – Status symbols as in the approved draft (card 30C890BF, acceptance of f-b2a37cec)
-
-- **Decision:** 20 px symbols, the word in a dark bubble with light text, and on a phone the symbol left of the address
-  in its own column, as in the draft Lino approved without changes. **Reason:** the first build differed in these three
-  places without a decision, and on a phone the second symbol lay on the text beside it.
-- The column is as wide for two symbols as for one. The page of one address shows both symbols too.
+- **Decision:** After main took 0099 (sender DNS warnings) the statistics migration is `0100_statistics_level`.

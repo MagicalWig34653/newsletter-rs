@@ -1,4 +1,4 @@
-//! Migration 0099 (card 52DE217A): the statistics level per person. Whoever exists at the update keeps what they see
+//! Migration 0100 (card 52DE217A): the statistics level per person. Whoever exists at the update keeps what they see
 //! today, the detailed statistics. Real MariaDB (`TEST_DATABASE_URL`), database at migration 0093 with invented data.
 
 use newsletter::store::{Store, testdb};

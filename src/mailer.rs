@@ -193,8 +193,10 @@ pub fn campaign_mail(
             })
             .collect();
         let fuss = format!(
-            "<hr style=\"max-width:600px;border:none;border-top:1px solid #cccccc;margin:32px auto 16px\">\
-             <p style=\"max-width:600px;margin:0 auto;padding:0 12px 24px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#666666\">{} <a href=\"{}\">{}</a>{legal_html}</p>",
+            // Its own surface and link colour: what is below it is the person's design, maybe a dark one.
+            "<style>.nl-footer a{{color:#1d4ed8}}</style>\
+             <hr style=\"max-width:600px;border:none;border-top:1px solid #cccccc;margin:32px auto 0\">\
+             <p class=\"nl-footer\" style=\"max-width:600px;margin:0 auto;padding:16px 12px 24px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#5f6670\">{} <a href=\"{}\">{}</a>{legal_html}</p>",
             crate::util::html_escape(&reason),
             crate::util::html_escape(&link),
             crate::util::html_escape(&label)
@@ -644,6 +646,25 @@ mod tests {
         assert!(r.contains("Content-Type: text/plain; charset=utf-8"), "{r}");
     }
 
+    /// The footer can be read under a dark mail too: it brings its own surface and link colour.
+    #[test]
+    fn newsletter_footer_brings_its_own_surface_and_link_colour() {
+        let m = campaign_mail(
+            "Beispielpraxis",
+            None,
+            &kampagne(Some(
+                "<html><body style=\"background:#0f172a\"><p>Hallo</p></body></html>",
+            )),
+            &kontakt(),
+            "https://n.example.test",
+            &Legal::default(),
+        );
+        let html = m.html.unwrap();
+        let footer = &html[html.find("class=\"nl-footer\"").expect(&html)..];
+        assert!(footer.contains("background:#ffffff"), "{footer}");
+        assert!(html.contains(".nl-footer a{color:#1d4ed8}"), "{html}");
+    }
+
     /// Imprint and privacy policy stand in the fixed footer of the newsletter too, in text and HTML.
     #[test]
     fn newsletter_footer_names_imprint_and_privacy() {
@@ -816,7 +837,7 @@ mod tests {
         // The footer has the mail's sans-serif type and stands under the 600 px mail, not at the left edge.
         assert!(
             html.contains(
-                "<p style=\"max-width:600px;margin:0 auto;padding:0 12px 24px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#666666\">"
+                "<p class=\"nl-footer\" style=\"max-width:600px;margin:0 auto;padding:16px 12px 24px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#5f6670\">"
             ),
             "{html}"
         );

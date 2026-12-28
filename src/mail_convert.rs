@@ -66,6 +66,7 @@ fn walk(html: &str, nodes: &[Node], ctx: &Context) -> Vec<Block> {
         ctx,
         sheet: Sheet::read(nodes),
         page: Ink::default(),
+        link: BROWSER_LINK.into(),
         width: 600.0,
         frames: Vec::new(),
         fresh: Vec::new(),
@@ -165,6 +166,16 @@ fn only_link(n: &Node) -> Option<&Node> {
     .then_some(a)
 }
 
+/// What browsers and mail programs do when a mail says nothing.
+const BROWSER_INK: &str = "#000000";
+const BROWSER_LINE: u16 = 115;
+const BROWSER_LINK: &str = "#0000ee";
+const BROWSER_MARGIN: u8 = 8;
+/// The space around the card of a mail built from blocks.
+const HOUSE_SPACE: u8 = 24;
+/// The widest card there is: for a mail without one, which fills the window.
+const FULL_WIDTH: u16 = 900;
+
 /// Text values an element inherits from the ones around it.
 #[derive(Debug, Clone, PartialEq)]
 struct Ink {
@@ -182,10 +193,11 @@ struct Ink {
 impl Default for Ink {
     fn default() -> Ink {
         Ink {
-            font: None,
+            // What a mail program shows when the mail says nothing: serif words in black, lines close together.
+            font: Some(mail_blocks::Font::Times),
             size: 16.0,
-            color: None,
-            line: None,
+            color: Some(BROWSER_INK.into()),
+            line: Some(BROWSER_LINE),
             bold: false,
             italic: false,
             upper: false,
@@ -305,11 +317,58 @@ fn padding(n: &Node, s: &Style, ancestors: &[&Node], size: f32) -> [u8; 4] {
         })
         .flatten()
         .unwrap_or(0.0);
-    ["top", "right", "bottom", "left"].map(|side| {
+    let [top, right, bottom, left] = ["top", "right", "bottom", "left"].map(|side| {
         s.get(&format!("padding-{side}"))
             .and_then(|v| css::px(v, size))
             .map_or(byte(cell), byte)
-    })
+    });
+    let [above, around] = spacing(n, ancestors);
+    [
+        top.saturating_add(above),
+        right.saturating_add(around),
+        bottom.saturating_add(around),
+        left.saturating_add(around),
+    ]
+}
+
+/// The space `cellspacing` keeps around the only cell of a row: above it (only in the first row, else the row before
+/// has it below) and on the other sides.
+fn spacing(n: &Node, ancestors: &[&Node]) -> [u8; 2] {
+    let none = [0, 0];
+    if !matches!(n.name(), "td" | "th") {
+        return none;
+    }
+    let cells = |row: &Node| {
+        row.children()
+            .iter()
+            .filter(|c| matches!(c.name(), "td" | "th"))
+            .count()
+    };
+    let Some(row) = ancestors
+        .last()
+        .filter(|r| r.name() == "tr" && cells(r) == 1)
+    else {
+        return none;
+    };
+    let Some(table) = ancestors.iter().rev().find(|a| a.name() == "table") else {
+        return none;
+    };
+    let Some(space) = table
+        .attribute("cellspacing")
+        .and_then(|v| v.parse::<f32>().ok())
+        .map(byte)
+    else {
+        return none;
+    };
+    fn first_row(n: &Node) -> Option<&Node> {
+        n.children().iter().find_map(|c| match c.name() {
+            "tr" => Some(c),
+            "tbody" | "thead" => first_row(c),
+            _ => None,
+        })
+    }
+    let first = first_row(table).is_some_and(|f| std::ptr::eq(f, *row));
+    [if first { space } else { 0 }, space]
 }
 
 /// The box an element draws; `None` when it draws none.
@@ -333,6 +392,7 @@ fn frame_of(n: &Node, s: &Style, ancestors: &[&Node], size: f32) -> Option<Frame
         return None;
     }
     Some(Frame {
+        narrow: None,
         background,
         border,
         radius,
@@ -348,6 +408,8 @@ struct Walker<'a> {
     sheet: Sheet,
     /// The words of the whole mail: the look of the white card.
     page: Ink,
+    /// The link colour of the whole mail.
+    link: String,
     /// Width of the card in pixels.
     width: f32,
     /// Boxes around what is read now.
@@ -371,6 +433,29 @@ impl<'n> At<'n> {
         up.push(n);
         At { up, ink }
     }
+}
+
+/// The contrast of two `#rrggbb` colours (WCAG), 1 for equal ones.
+fn contrast(a: &str, b: &str) -> f32 {
+    fn luminance(c: &str) -> f32 {
+        [(1, 0.2126), (3, 0.7152), (5, 0.0722)]
+            .iter()
+            .map(|(i, weight)| {
+                let v = c
+                    .get(*i..i + 2)
+                    .and_then(|h| u8::from_str_radix(h, 16).ok())
+                    .map_or(0.0, |v| f32::from(v) / 255.0);
+                weight
+                    * if v <= 0.03928 {
+                        v / 12.92
+                    } else {
+                        ((v + 0.055) / 1.055).powf(2.4)
+                    }
+            })
+            .sum()
+    }
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 /// A link styled as a button: own background or padding, a button class, or a coloured cell around it.
@@ -407,58 +492,47 @@ impl Walker<'_> {
             up: Vec::new(),
             ink: Ink::default(),
         };
+        let body = find(nodes, "body");
+        let body_style = body.map(|b| self.sheet.style(b, &[])).unwrap_or_default();
+        // The space browsers keep around a page.
+        let margin = body_style
+            .get("margin-top")
+            .and_then(|v| css::px(v, 16.0))
+            .map_or(BROWSER_MARGIN, byte);
         let mut hidden = Vec::new();
         let Some((card, at, background)) = self.card(nodes, &top, None, &mut hidden) else {
-            // No card to be seen: the blocks stand on the usual one.
-            let mut at = At {
-                up: Vec::new(),
-                ink: Ink::default(),
-            };
-            let body = find(nodes, "body");
-            if let Some(body) = body {
-                let s = self.sheet.style(body, &[]);
-                at = At {
-                    up: vec![body],
-                    ink: inherit(&at.ink, "body", &s),
-                };
-            }
-            self.container(body.map_or(nodes, Node::children), &at);
-            return;
+            return self.bare(nodes, body, &body_style, margin);
         };
         let style = self.sheet.style(card, &at.up);
         let ink = inherit(&at.ink, card.name(), &style);
         let frame = frame_of(card, &style, &at.up, ink.size).unwrap_or_default();
         self.width = card_width(&style).unwrap_or(600.0);
         self.page = ink.clone();
-        let link = find(card.children(), "a").and_then(|a| {
-            let mut way = at.up.clone();
-            let mut down = Vec::new();
-            path(card, a, &mut down);
-            way.extend(down);
-            self.sheet
-                .style(a, &way)
-                .get("color")
-                .and_then(|c| css::color(c))
+        let paper = frame.background.clone().unwrap_or_else(|| "#ffffff".into());
+        let text = ink.color.clone().unwrap_or_else(|| BROWSER_INK.into());
+        self.link = self.page_link(card, &at, &paper, &text);
+        // The space above the card: the body's and that of the cells around it.
+        let around = at.up.iter().enumerate().fold(margin, |sum, (i, n)| {
+            if !matches!(n.name(), "td" | "th" | "div" | "center") {
+                return sum;
+            }
+            let s = self.sheet.style(n, &at.up[..i]);
+            sum.saturating_add(padding(n, &s, &at.up[..i], ink.size)[0])
         });
+        let narrow = self.narrow_padding(card, &style, &at.up, ink.size);
         self.out.push(Block::Page {
             background,
             card: Frame {
                 padding: Some(frame.padding.unwrap_or([0; 4])),
                 radius: Some(frame.radius.unwrap_or(0)),
-                space: None,
+                space: Some(around).filter(|s| *s != HOUSE_SPACE),
                 background: frame.background,
                 border: frame.border,
                 split: false,
+                narrow,
             },
             width: Some(self.width.round() as u16).filter(|w| *w != 600),
-            look: Look {
-                font: ink.font,
-                size: Some(byte(ink.size).clamp(8, 72)).filter(|s| *s != 16),
-                color: ink.color.clone(),
-                link_color: link,
-                line_height: ink.line,
-                ..Look::default()
-            },
+            look: self.page_look(&ink),
         });
         // Text nobody sees next to the card (the preview line of the inbox) stays with the mail.
         for n in hidden {
@@ -466,6 +540,111 @@ impl Walker<'_> {
         }
         let inside = at.below(card, ink);
         self.container(card.children(), &inside);
+    }
+
+    fn page_look(&self, ink: &Ink) -> Look {
+        Look {
+            font: ink.font,
+            size: Some(byte(ink.size).clamp(8, 72)).filter(|s| *s != 16),
+            color: ink.color.clone(),
+            link_color: Some(self.link.clone()),
+            line_height: ink.line,
+            ..Look::default()
+        }
+    }
+
+    /// A mail without a card: its words fill the window on the colour of its body, the way it is shown as it is.
+    fn bare<'n>(&mut self, nodes: &'n [Node], body: Option<&'n Node>, style: &Style, margin: u8) {
+        let mut at = At {
+            up: Vec::new(),
+            ink: Ink::default(),
+        };
+        if let Some(body) = body {
+            at = At {
+                up: vec![body],
+                ink: inherit(&at.ink, "body", style),
+            };
+        }
+        let content = body.map_or(nodes, Node::children);
+        let paper = style
+            .get("background-color")
+            .and_then(|v| css::color(v))
+            .unwrap_or_else(|| "#ffffff".into());
+        let text = at.ink.color.clone().unwrap_or_else(|| BROWSER_INK.into());
+        self.width = f32::from(FULL_WIDTH);
+        self.page = at.ink.clone();
+        self.link = match body {
+            Some(body) => {
+                let top = At {
+                    up: Vec::new(),
+                    ink: Ink::default(),
+                };
+                self.page_link(body, &top, &paper, &text)
+            }
+            None => content
+                .iter()
+                .map(|n| {
+                    let top = At {
+                        up: Vec::new(),
+                        ink: Ink::default(),
+                    };
+                    self.page_link(n, &top, &paper, &text)
+                })
+                .find(|c| c != BROWSER_LINK)
+                .unwrap_or_else(|| BROWSER_LINK.into()),
+        };
+        self.out.push(Block::Page {
+            background: Some(paper.clone()),
+            card: Frame {
+                padding: Some(body.map_or([0; 4], |b| padding(b, style, &[], at.ink.size))),
+                radius: Some(0),
+                space: Some(margin),
+                background: Some(paper),
+                ..Frame::default()
+            },
+            width: Some(FULL_WIDTH),
+            look: self.page_look(&at.ink),
+        });
+        self.container(content, &at);
+    }
+
+    /// The padding of `n` on a narrow screen, when the mail says another one there.
+    fn narrow_padding(&self, n: &Node, s: &Style, up: &[&Node], size: f32) -> Option<[u8; 4]> {
+        let narrow = self.sheet.narrow_style(n, up, s)?;
+        Some(padding(n, &narrow, up, size)).filter(|p| *p != padding(n, s, up, size))
+    }
+
+    /// The link colour of the whole mail, which a link added later gets: that of its first link in the text, never
+    /// one that cannot be read on the card (such as the white words of a button).
+    fn page_link<'n>(&self, card: &'n Node, at: &At<'n>, paper: &str, ink: &str) -> String {
+        fn links<'n>(n: &'n Node, up: Vec<&'n Node>, out: &mut Vec<(&'n Node, Vec<&'n Node>)>) {
+            if n.name() == "a" && n.attribute("href").is_some() {
+                out.push((n, up));
+                return;
+            }
+            for c in n.children() {
+                let mut way = up.clone();
+                way.push(n);
+                links(c, way, out);
+            }
+        }
+        let mut found = Vec::new();
+        links(card, at.up.clone(), &mut found);
+        found
+            .iter()
+            .filter_map(|(a, up)| {
+                let style = self.sheet.style(a, up);
+                let class = a.attribute("class").unwrap_or_default();
+                (!button_look(&style, class, false)).then(|| {
+                    style
+                        .get("color")
+                        .and_then(|c| css::color(c))
+                        .unwrap_or_else(|| BROWSER_LINK.into())
+                })
+            })
+            .chain([BROWSER_LINK.to_string()])
+            .find(|c| contrast(c, paper) >= 3.0)
+            .unwrap_or_else(|| ink.to_string())
     }
 
     /// The first element with a width between 320 and 900 px, and the background seen on the way to it. Only along
@@ -596,7 +775,12 @@ impl Walker<'_> {
                 let ink = inherit(&at.ink, name, &style);
                 let mut link = link;
                 if name == "a" && n.attribute("href").is_some() {
-                    links.push(style.get("color").and_then(|c| css::color(c)));
+                    links.push(Some(
+                        style
+                            .get("color")
+                            .and_then(|c| css::color(c))
+                            .unwrap_or_else(|| BROWSER_LINK.into()),
+                    ));
                     link = true;
                 }
                 let below = at.below(n, ink);
@@ -615,13 +799,15 @@ impl Walker<'_> {
             Some(s) => s,
             None => byte(page.size),
         };
-        let line = ink.line.unwrap_or(160);
-        let usual_line = kind.line.unwrap_or_else(|| page.line.unwrap_or(160));
+        let line = ink.line.unwrap_or(BROWSER_LINE);
+        let usual_line = kind
+            .line
+            .unwrap_or_else(|| page.line.unwrap_or(BROWSER_LINE));
         Look {
             font: ink.font.filter(|f| Some(*f) != page.font),
             size: (size != usual_size).then_some(size),
             color: ink.color.clone().filter(|c| Some(c) != page.color.as_ref()),
-            link_color: link,
+            link_color: link.filter(|c| *c != self.link),
             line_height: (line != usual_line).then_some(line),
             bold: (ink.bold != kind.bold).then_some(ink.bold),
             italic: ink.italic.then_some(true),
@@ -714,7 +900,10 @@ impl Walker<'_> {
         if name == "ul" {
             boxed.remove("padding-left");
         }
-        let framed = frame_of(n, &boxed, &at.up, ink.size);
+        let framed = frame_of(n, &boxed, &at.up, ink.size).map(|mut f| {
+            f.narrow = self.narrow_padding(n, &boxed, &at.up, ink.size);
+            f
+        });
         let before = self.out.len();
         let pushed = match framed {
             Some(mut f) if self.frames.len() < MAX_FRAMES => {
@@ -780,31 +969,60 @@ impl Walker<'_> {
     /// Nothing to read inside: a line drawn with a border, or a gap of a given height.
     fn empty(&mut self, n: &Node, style: &Style, ink: &Ink, at: &At) {
         let mut line = None;
-        fn lines<'n>(w: &Walker, n: &'n Node, up: &mut Vec<&'n Node>, out: &mut Option<String>) {
+        // The colour of the first line found and the space the elements around it keep (top, right, bottom, left).
+        fn lines<'n>(
+            w: &Walker,
+            n: &'n Node,
+            up: &mut Vec<&'n Node>,
+            size: f32,
+            space: [u8; 4],
+            out: &mut Option<(String, [u8; 4])>,
+        ) {
             let s = w.sheet.style(n, up);
+            let own = padding(n, &s, up, size);
+            let space = std::array::from_fn(|i| space[i].saturating_add(own[i]));
             if let Some(b) = css::border(&s)
                 && matches!(
                     b.sides,
                     mail_blocks::Sides::Top | mail_blocks::Sides::Bottom
                 )
             {
-                out.get_or_insert(b.color);
+                out.get_or_insert((b.color, space));
             }
             up.push(n);
             for c in n.children() {
-                lines(w, c, up, out);
+                lines(w, c, up, size, space, out);
             }
             up.pop();
         }
-        lines(self, n, &mut at.up.clone(), &mut line);
-        if let Some(color) = line {
-            self.push(Block::Divider {
-                look: Look {
-                    color: Some(color),
-                    space: Some(byte(length(style, "margin-bottom", ink.size)).max(8)),
-                    ..Look::default()
-                },
+        lines(self, n, &mut at.up.clone(), ink.size, [0; 4], &mut line);
+        let Some((color, [top, right, bottom, left])) = line else {
+            return;
+        };
+        if top > 0 {
+            self.space_before(top);
+        }
+        let below = bottom.saturating_add(byte(length(style, "margin-bottom", ink.size)));
+        // A line does not reach further to the sides than what stood around it: a box with that space.
+        let inset = (right > 0 || left > 0) && self.frames.len() < MAX_FRAMES;
+        if inset {
+            self.fresh.push(self.frames.len());
+            self.frames.push(Frame {
+                padding: Some([0, right, 0, left]),
+                space: Some(0),
+                ..Frame::default()
             });
+        }
+        self.push(Block::Divider {
+            look: Look {
+                color: Some(color),
+                space: Some(below.max(8)),
+                ..Look::default()
+            },
+        });
+        if inset {
+            self.frames.pop();
+            self.fresh.retain(|d| *d < self.frames.len());
         }
     }
 
@@ -1615,6 +1833,18 @@ mod tests {
         c
     }
 
+    /// What was read, without "Aussehen der Mail" which every converted mail starts with.
+    fn read(html: &str, c: &Context) -> Conversion {
+        let mut conv = convert(html, c).unwrap();
+        assert!(
+            matches!(conv.blocks[0], Block::Page { .. }),
+            "{:?}",
+            conv.blocks
+        );
+        conv.blocks.remove(0);
+        conv
+    }
+
     fn kinds(blocks: &[Block]) -> Vec<&'static str> {
         blocks.iter().map(Block::label).collect()
     }
@@ -1648,7 +1878,7 @@ mod tests {
     #[test]
     fn mailchimp_mail_becomes_heading_text_divider_button_and_pieces() {
         let c = ctx();
-        let conv = convert(MAILCHIMP, &c).unwrap();
+        let conv = read(MAILCHIMP, &c);
         assert_eq!(
             kinds(&conv.blocks),
             [
@@ -1739,7 +1969,7 @@ mod tests {
                     <a href=\"https://beispielpraxis.example.test/rundgang\">\
                     <img src=\"https://news.beispielpraxis.example.test/media/bild-vom-wartezimmer.jpg\" alt=\"x\"></a>\
                     </td></tr></table><p>Bis bald!</p></body>";
-        let conv = convert(html, &c).unwrap();
+        let conv = read(html, &c);
         assert_eq!(
             bare(&conv.blocks[0]),
             Block::Image {
@@ -1759,7 +1989,7 @@ mod tests {
     fn text_that_would_read_as_markup_stays_as_it_was() {
         let c = ctx();
         let html = "<p>Rabatt: 5 * 3 *netto* und [Info](https://example.test/x)</p><p>Normal</p>";
-        let conv = convert(html, &c).unwrap();
+        let conv = read(html, &c);
         assert_eq!(kinds(&conv.blocks), ["HTML-Stück", "Text"]);
         same_words_and_links(html, &conv.blocks, &c);
     }
@@ -1769,7 +1999,7 @@ mod tests {
         let c = ctx();
         let html = "<div style=\"text-align: center\"><h2>Hallo</h2><p>Gr&uuml;&szlig;e &ndash; Team</p></div>\
                     <p>Seltsam &foo; bleibt</p>";
-        let conv = convert(html, &c).unwrap();
+        let conv = read(html, &c);
         assert_eq!(
             [bare(&conv.blocks[0]), bare(&conv.blocks[1])],
             [
@@ -1792,11 +2022,10 @@ mod tests {
     fn new_mailchimp_builder_keeps_columns_and_recognises_the_rest() {
         let c = ctx();
         let html = include_str!("../tests/fixtures/mail_convert/mailchimp-new-builder.html");
-        let conv = convert(html, &c).unwrap();
+        let conv = read(html, &c);
         assert_eq!(
             kinds(&conv.blocks),
             [
-                "Aussehen der Mail",
                 "HTML-Stück",
                 "Überschrift",
                 "Text",
@@ -1811,7 +2040,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            bare(&conv.blocks[7]),
+            bare(&conv.blocks[6]),
             Block::Button {
                 label: "Impftermin buchen".into(),
                 url: "https://beispielpraxis.example.test/impfung".into(),
@@ -1822,12 +2051,12 @@ mod tests {
                 look: Default::default(),
             }
         );
-        let columns: Vec<_> = conv.blocks[8..10]
+        let columns: Vec<_> = conv.blocks[7..9]
             .iter()
             .map(|b| b.look().unwrap().column)
             .collect();
         assert_eq!(columns, [Some(1), Some(2)]);
-        let Block::Text { align, .. } = &conv.blocks[11] else {
+        let Block::Text { align, .. } = &conv.blocks[10] else {
             panic!()
         };
         assert_eq!(*align, Align::Center);
