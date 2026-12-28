@@ -631,6 +631,8 @@ async fn waiting_tokens(app: &App, email: &str) -> Vec<(u64, Option<String>)> {
 }
 
 async fn pause_over(app: &App) {
+    // Also past the three seconds in which the same confirmed send counts as a double click.
+    tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
     sqlx::query("DELETE FROM notify_log")
         .execute(app.store.pool())
         .await

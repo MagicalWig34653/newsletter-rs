@@ -235,7 +235,8 @@
     else if (r.daten.grund === 'sperrfrist') aktionsfehler = 'Jetzt geht keine Bestätigungs-Mail raus: Zwischen zwei Versuchen liegen mindestens 15 Minuten, und je Adresse sind höchstens 5 Versuche in 24 Stunden möglich.';
     else if (r.daten.grund === 'versand_fehlgeschlagen') aktionsfehler = 'Die Bestätigungs-Mail ließ sich nicht verschicken. Bitte den Mailserver prüfen.';
     else if (r.daten.grund === 'unzustellbar') aktionsfehler = `Die Bestätigungs-Mail an ${email} wurde wieder sofort abgelehnt.`;
-    else aktionsfehler = 'Es ging keine Mail raus: Die Adresse wartet nicht mehr auf eine Bestätigung.';
+    else if (r.daten.grund === 'angemeldet') aktionsfehler = 'Es ging keine Mail raus: Die Adresse ist inzwischen bestätigt.';
+    else aktionsfehler = 'Es ging keine weitere Mail raus.';
   }
 
   function undeliverableAdvice(c: NonNullable<typeof k>) {
