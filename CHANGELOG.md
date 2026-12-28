@@ -11,6 +11,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Sieht es noch nicht richtig aus, baut „Mit Claude nachbauen“ die Mail neu. Nur dann geht der Inhalt an Claude;
   übernommen werden nur geprüfte Bausteine.
 - Neu im Baukasten: „Aussehen“ bei jedem Baustein, „Aussehen der ganzen Mail“ und der Baustein „Zeitplan“.
+- Auch Mails ohne eigene Schrift oder Fläche sehen danach aus wie vorher; Abstände am Handy bleiben.
+- Die Fußzeile mit dem Abmeldelink ist auch unter dunklen Mails lesbar.
 - Behoben: „Text ändern“ brach ab, wenn ein Textstück mit Ü, Ä, Ö oder „ begann.
 
 ### Adressen: Status-Symbole nachgebessert
