@@ -7,6 +7,7 @@
 // shot on desktop and phone, light and dark. Only addresses under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { statusPictures } from './status-appearance.mjs';
 import { mkdirSync } from 'node:fs';
 import { foto, link, mailJa, passkeyEinrichten, verwaltungsApi, postfach } from '../scripts/browser-hilfen.mjs';
 
@@ -817,6 +818,7 @@ await p.getByText('Gespeichert.').waitFor();
 await nav(p, 'Mails an Leser');
 await row('Willkommens-Mail').getByText('geht gerade nicht raus').waitFor();
 assert.equal(await p.getByText('geht gerade nicht raus').count(), 2, 'both mails marked in the list');
+await statusPictures(p, 'mails-an-leser', 'Die Liste nennt in Grau, welche Mails gerade nicht rausgehen.', row('Willkommens-Mail'));
 await shoot(p, 'list-confirm-off');
 await row('Bestätigungs-Mail').getByRole('link', { name: /Bearbeiten/ }).click();
 const offHint = p.getByRole('status').filter({ hasText: 'Die Bestätigungs-Mail ist in den Einstellungen ausgeschaltet' });

@@ -11,6 +11,7 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
   import MediaUpload from '../MediaUpload.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
 
   type List = { media: ListedMedium[]; used_bytes: number; own_address: boolean; can_edit: boolean };
 
@@ -95,7 +96,7 @@
               <span class="text-xs text-muted-foreground">{isPdf(medium) ? 'PDF' : `${medium.width} × ${medium.height}`} · {size(medium.bytes)}</span>
               <span class="text-xs text-muted-foreground">{medium.uses ? `In ${newsletters(medium.uses)}` : 'Noch nicht verwendet'}</span>
               <span class="text-xs text-muted-foreground">{medium.fetches_total ? `${medium.fetches_total.toLocaleString('de-DE')} ${medium.fetches_total === 1 ? 'Abruf' : 'Abrufe'}` : 'Keine Abrufe'}</span>
-              {#if !medium.alt_text && !isPdf(medium)}<span class="self-start rounded-sm border border-warn/40 bg-warn-soft px-2 py-0.5 text-xs text-warn">Beschreibung fehlt</span>{/if}
+              {#if !medium.alt_text && !isPdf(medium)}<StatusLabel status="failed" word="Beschreibung fehlt" class="self-start text-[13px]" />{/if}
             </a>
           </li>
         {/each}

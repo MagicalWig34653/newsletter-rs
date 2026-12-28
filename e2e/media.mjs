@@ -4,6 +4,7 @@
 // light and dark). All pictures are drawn by this script.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { statusPictures } from './status-appearance.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { foto, link, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
@@ -200,6 +201,7 @@ const tiles = p.getByRole('main').getByRole('listitem');
 assert.equal(await tiles.count(), 2);
 assert.equal(await tiles.filter({ hasText: 'wartezimmer-neu.jpg' }).getByText('Beschreibung fehlt').count(), 0, 'description saved');
 assert.equal(await tiles.filter({ hasText: 'logo-beispielpraxis.png' }).getByText('Beschreibung fehlt').count(), 1);
+await statusPictures(p, 'medien-liste', 'Beim Logo zeigt das rote Symbol die fehlende Beschreibung.', tiles.filter({ hasText: 'logo-beispielpraxis.png' }));
 
 // ---------------------------------------------------------------- one medium: copy the link
 await tiles.filter({ hasText: 'wartezimmer-neu.jpg' }).getByRole('link').click();

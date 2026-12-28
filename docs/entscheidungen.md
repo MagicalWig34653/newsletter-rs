@@ -4470,6 +4470,22 @@ on a phone.
 - **Decision:** Several newsletters: the mail goes to the newsletter the address waits for, also when it is confirmed
   at another one. With two or more waiting ones the page asks which. Unsubscribed and excluded addresses get no button.
 
+## 2026-12-27 – Shared status labels in the administration (card AFC6A363)
+
+- The DNS check stores advisory findings separately so the sender list and the detail show the same status on reload.
+  The existing status fields and words for MCP stay compatible. Older stored checks get the distinction when run again.
+- A completed send is green. When a send has failed deliveries and none succeeded, the list and the report say
+  „gescheitert“ in red. A completed send with successful and failed deliveries still names the failures separately.
+- A ready bot-protection entry is green, an entry explicitly without protection red, and an unused or unconfigured
+  entry grey. Spam advice is yellow because it calls for review. A draft, an archived newsletter and a disabled reader
+  mail are grey.
+
+## 2026-12-28 – Status review on current main (card AFC6A363)
+
+- Sender DNS warnings now use migration 0099. Saved views already use 0098 on main.
+- A missing optional MX record is grey. The row still explains that replies cannot be received and shows the entry to add.
+- On the person page the status by the name carries the colour. The explanation and the effect on roles use ordinary text.
+
 ## 2026-12-28 – Converting keeps the look (card 1D3EA1A9)
 
 Replaces the parts of „2026-12-21 – Convert a foreign mail into blocks“ that let the appearance differ and kept
@@ -4496,3 +4512,6 @@ columns as HTML pieces.
   in its own column, as in the draft Lino approved without changes. **Reason:** the first build differed in these three
   places without a decision, and on a phone the second symbol lay on the text beside it.
 - The column is as wide for two symbols as for one. The page of one address shows both symbols too.
+
+The shared icon keeps the approved 20 px default. Compact labels elsewhere pass their size explicitly. The recipient
+detail renders both symbols if the address unsubscribed and is undeliverable.

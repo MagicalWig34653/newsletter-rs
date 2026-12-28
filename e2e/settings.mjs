@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, useWideFont, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { statusPictures } from './status-appearance.mjs';
 
 const { BASE, ADMIN_LINK, MAILPIT_API, SETTINGS_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && ADMIN_LINK && MAILPIT_API && DB_CONTAINER && DB_NAME, 'environment incomplete');
@@ -312,6 +313,7 @@ await images('admin-picker', 'Der Dialog „Bild wählen“ zeigt die Bilder aus
 await picker().getByRole('button', { name: /logo-hell/ }).click();
 await picker().waitFor({ state: 'detached' });
 await unsaved().waitFor();
+await statusPictures(p, 'darstellung-speicherleiste', 'Die Speicherleiste weist auf ungespeicherte Änderungen hin.', unsaved());
 // An image that does not suit is refused at its field, and nothing is saved.
 await button('Bild wählen', group('Symbol (Tab und App auf dem Handy)')).click();
 await picker().getByRole('button', { name: /logo-hell/ }).click();

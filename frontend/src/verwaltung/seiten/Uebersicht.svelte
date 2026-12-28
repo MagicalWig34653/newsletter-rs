@@ -1,7 +1,7 @@
 <script lang="ts">
   import { segmented } from '../segmented';
   import { MediaQuery } from 'svelte/reactivity';
-  import { CircleCheck, Clock, LogOut, Plus, Send, TriangleAlert, UserRound } from '@lucide/svelte';
+  import { Plus } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Button } from '$lib/components/ui/button';
@@ -18,6 +18,9 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import CampaignStatus from '../CampaignStatus.svelte';
+  import StatusIcon from '../StatusIcon.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
 
   type Letzter = {
     id: number;
@@ -292,8 +295,8 @@
   {/snippet}
 </Kopf>
 
-{#snippet noticeIcon(Icon: typeof Send, tone = 'text-key')}
-  <span class="flex size-[38px] shrink-0 items-center justify-center rounded-md bg-muted {tone}"><Icon size={19} aria-hidden="true" /></span>
+{#snippet noticeIcon(status: string)}
+  <span class="flex size-[38px] shrink-0 items-center justify-center rounded-md bg-muted"><StatusIcon {status} size={19} /></span>
 {/snippet}
 
 {#snippet noticeLine(list: Notice[], d: Daten | null)}
@@ -302,12 +305,12 @@
       {#if !d}
         <Skeleton class="size-[38px] shrink-0 rounded-md" /><Skeleton class="h-4 w-40" />
       {:else if list.length === 0}
-        {@render noticeIcon(CircleCheck, 'text-muted-foreground')}<span class="text-muted-foreground">Keine Hinweise</span>
+        {@render noticeIcon('ok')}<span>Keine Hinweise</span>
       {:else if list.length === 1 && list[0].art === 'running'}
-        {@render noticeIcon(Send)}<span class="min-w-0">{list[0].text}</span>
+        {@render noticeIcon('waiting')}<span class="min-w-0">{list[0].text}</span>
         {#if app.darf('versand.lesen')}<a class="quiet-link ml-auto shrink-0" href={href(`/campaigns/${list[0].versand}`)}>Ansehen</a>{/if}
       {:else}
-        {@render noticeIcon(TriangleAlert)}<span class="min-w-0 sm:truncate"><span class="font-semibold">{list.length} {list.length === 1 ? 'Hinweis' : 'Hinweise'}</span>{#if !warningsOpen}<span class="hidden sm:inline">{': '}</span><span class="line-clamp-1 text-sm text-muted-foreground sm:inline sm:text-[length:inherit] sm:text-inherit">{list.map((w) => warningLabel(w)).join(' · ')}</span>{/if}</span>
+        {@render noticeIcon('warning')}<span class="min-w-0 sm:truncate"><span class="font-semibold">{list.length} {list.length === 1 ? 'Hinweis' : 'Hinweise'}</span>{#if !warningsOpen}<span class="hidden sm:inline">{': '}</span><span class="line-clamp-1 text-sm text-muted-foreground sm:inline sm:text-[length:inherit] sm:text-inherit">{list.map((w) => warningLabel(w)).join(' · ')}</span>{/if}</span>
         <button type="button" class="quiet-link ml-auto shrink-0" aria-expanded={warningsOpen} onclick={() => (warningsOpen = !warningsOpen)}>{warningsOpen ? 'Schließen' : 'Ansehen'}</button>
       {/if}
     </div>
@@ -329,9 +332,9 @@
   </section>
 {/snippet}
 
-{#snippet figureCard(title: string, value: number, text: string, status: string, Icon: typeof Send, main = false, muted = false)}
+{#snippet figureCard(title: string, value: number, text: string, status: string, mark: string, main = false, muted = false)}
   <a class="{card} relative flex flex-col px-[18px] py-[15px] max-[359px]:px-3.5 text-muted-foreground hover:bg-muted" href={href(`/recipients?status=${status}`)}>
-    <Icon size={19} class="absolute top-[13px] right-3 max-[359px]:right-2.5 sm:top-4 sm:right-4 {main ? 'text-key' : ''}" aria-hidden="true" />
+    <StatusIcon status={mark} size={19} class="absolute top-[13px] right-3 max-[359px]:right-2.5 sm:top-4 sm:right-4" />
     <span>{title}</span>
     <b class="figure mt-[3px] mb-1 text-[38px] {muted ? '' : main ? 'text-key' : 'text-foreground'}" data-testid={main ? 'zahl-angemeldet' : undefined}><span class="laden-wert">{zahl(value)}</span></b>
     <span class="text-sm">{text}</span>
@@ -347,7 +350,10 @@
       <div class="grid grid-cols-[minmax(0,1fr)] items-center gap-x-[22px] gap-y-4 {size === 'l' ? 'sm:grid-cols-[190px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(0,1fr)_auto]' : ''}">
         {#if size === 'l'}<Envelope subject={loadingCharts ? '' : l.betreff} {sender} stamp={l.id} />{/if}
         <div class="min-w-0">
-          <h2 id="last-send-title" class="m-0 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">Letzter Versand · <span class="laden-wert">{l.zustand}</span></h2>
+          <h2 id="last-send-title" class="m-0 flex flex-wrap items-center gap-x-1 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">
+            <span>Letzter Versand ·</span>
+            <span class="laden-wert flex"><CampaignStatus status={l.status} word={l.zustand} sent={l.gesendet} failed={l.fehlgeschlagen} /></span>
+          </h2>
           <p class="{subject} truncate"><span class="laden-wert">{l.betreff}</span></p>
           <p class="m-0">Freigegeben am <span class="laden-wert">{zeit(l.freigegeben)}</span></p>
           {#if l.status === 'sending' && l.offen}
@@ -387,7 +393,7 @@
   </section>
   {#if d.next_send}
     <p class="m-0 mt-2.5 px-5 text-sm break-words" data-testid="next-send">
-      Nächster Versand: <span class="laden-wert">{d.next_send.zustand}</span> · {#if app.darf('versand.lesen')}<a class="quiet-link" href={href(`/campaigns/${d.next_send.id}`)}>{d.next_send.betreff}</a>{:else}{d.next_send.betreff}{/if}
+      Nächster Versand: <span class="laden-wert"><StatusLabel status="waiting" word={d.next_send.zustand} /></span> · {#if app.darf('versand.lesen')}<a class="quiet-link" href={href(`/campaigns/${d.next_send.id}`)}>{d.next_send.betreff}</a>{:else}{d.next_send.betreff}{/if}
     </p>
   {/if}
   </div>
@@ -397,13 +403,13 @@
   <!-- No recipients at all yet: the zeros step back, the next step is stated below. -->
   {@const nobody = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0}
   {#if tile.id === 'subscribed'}
-    {@render figureCard('Angemeldet', d.angemeldet, `${d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter`, 'angemeldet', UserRound, true, nobody)}
+    {@render figureCard('Angemeldet', d.angemeldet, `${d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter`, 'angemeldet', 'subscribed', true, nobody)}
   {:else if tile.id === 'pending'}
-    {@render figureCard('Unbestätigt', d.unbestaetigt, `${d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung`, 'unbestaetigt', Clock, false, nobody)}
+    {@render figureCard('Unbestätigt', d.unbestaetigt, `${d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung`, 'unbestaetigt', 'pending', false, nobody)}
   {:else if tile.id === 'unsubscribed'}
-    {@render figureCard('Abgemeldet', d.abgemeldet, `${d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr`, 'abgemeldet', LogOut, false, nobody)}
+    {@render figureCard('Abgemeldet', d.abgemeldet, `${d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr`, 'abgemeldet', 'unsubscribed', false, nobody)}
   {:else if tile.id === 'undeliverable'}
-    {@render figureCard('Unzustellbar', d.unzustellbar, 'letzte Mail kam nicht an', 'unzustellbar', TriangleAlert, false, nobody)}
+    {@render figureCard('Unzustellbar', d.unzustellbar, 'letzte Mail kam nicht an', 'unzustellbar', 'undeliverable', false, nobody)}
   {:else if tile.id === 'subscribers_chart' || tile.id === 'changes_chart' || tile.id === 'sends_chart'}
     {@const which = tile.id === 'subscribers_chart' ? 'subscribers' : tile.id === 'changes_chart' ? 'changes' : 'sends'}
     {#if loadingCharts}

@@ -1,12 +1,14 @@
 <script lang="ts">
   // Upload of several files (concept view M.3): one after the other, each with before/after size; images also with a
   // description. `kind` limits the choice where only a picture or only a PDF fits.
-  import { CircleAlert, CircleCheck, FilePlus, FileText, ImagePlus, LoaderCircle } from '@lucide/svelte';
+  import { FilePlus, FileText, ImagePlus, LoaderCircle } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage } from './api.svelte';
   import { encodeFile, isPdf, MAX_DESCRIPTION, reduction, size, type MediumDetail } from './media';
+  import StatusIcon from './StatusIcon.svelte';
+  import StatusLabel from './StatusLabel.svelte';
 
   let { open = $bindable(false), onclose, kind }: { open: boolean; onclose: () => void; kind?: 'image' | 'pdf' } = $props();
 
@@ -141,7 +143,7 @@
                 {:else if item.medium}
                   <img src={item.medium.preview} alt="" class="size-full object-contain" />
                 {:else if item.state === 'failed'}
-                  <CircleAlert size={20} class="text-destructive" aria-hidden="true" />
+                  <StatusIcon status="failed" size={20} />
                 {:else}
                   <LoaderCircle size={20} class="animate-spin text-muted-foreground" aria-hidden="true" />
                 {/if}
@@ -150,18 +152,18 @@
                 <p class="m-0 truncate font-medium" title={item.name}>{item.name}</p>
                 <p class="m-0 text-xs text-muted-foreground" role="status">
                   {#if item.medium}
-                    <CircleCheck size={12} class="mr-1 inline text-ok-mark" aria-hidden="true" />Hochgeladen: {reduction(item.medium).line}
+                    <StatusLabel status="ok" word="Hochgeladen: {reduction(item.medium).line}" size={14} />
                   {:else if item.state === 'uploading'}
                     Wird hochgeladen … ({size(item.before)})
                   {:else if item.state === 'waiting'}
-                    Wartet ({size(item.before)})
+                    <StatusLabel status="waiting" word="Wartet ({size(item.before)})" size={14} />
                   {:else}
                     Nicht hochgeladen
                   {/if}
                 </p>
                 {#if item.medium}<p class="m-0 text-xs text-muted-foreground">{reduction(item.medium).notes.join(' ')}</p>{/if}
                 {#if item.medium && item.medium.filename !== item.name}<p class="m-0 text-xs text-muted-foreground" data-testid="link-name">Im Link heißt die Datei „{item.medium.filename}“, ohne Leer- und Sonderzeichen.</p>{/if}
-                {#if item.medium?.first_frame_only}<p class="m-0 text-xs text-warn">Die Animation war größer als 1 MB, übernommen ist nur das erste Bild.</p>{/if}
+                {#if item.medium?.first_frame_only}<p class="m-0 text-[13px]"><StatusLabel status="warning" word="Die Animation war größer als 1 MB, übernommen ist nur das erste Bild." /></p>{/if}
                 {#if item.error}<p class="m-0 text-sm text-destructive" role="alert">{item.error}</p>{/if}
               </div>
             </div>
