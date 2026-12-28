@@ -1236,7 +1236,7 @@ assert.equal(await p.getByText('noch nicht eingerichtet').count(), 0, 'Einladung
   assert.equal(await anzahl(rita), 1, 'genau eine Einladung nach dem Doppelklick');
   assert.equal(await p.getByRole('listitem').filter({ hasText: 'Rita Rückfrage' }).count(), 1, 'eine Person');
   // Send link: the same confirmation question with the subject of the link mail, on the person's page.
-  await p.getByRole('link', { name: 'Rita Rückfrage bearbeiten' }).click();
+  await p.locator('main').getByRole('link', { name: 'Rita Rückfrage', exact: true }).click();
   await h1(p, 'Rita Rückfrage');
   // Never set up yet: the button is named after what it does.
   const linkKnopf = p.getByRole('button', { name: 'Einladung per E-Mail schicken' });
@@ -1368,7 +1368,7 @@ await nav(p, 'Personen & Rechte');
 await h1(p, 'Personen & Rechte');
 
 // On one's own page nothing about the access is offered; the sentence at the top says where to change that.
-await p.getByRole('link', { name: 'Chef bearbeiten' }).click();
+await p.locator('main').getByRole('link', { name: 'Chef', exact: true }).click();
 await p.getByText('Das ist Ihr eigener Zugang.', { exact: false }).waitFor();
 assert.equal(await p.getByRole('button', { name: 'Sperren', exact: true }).count(), 0, 'Sperren auf der eigenen Seite');
 await p.getByRole('link', { name: 'Alle Personen' }).click();
