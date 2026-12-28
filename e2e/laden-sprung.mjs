@@ -21,7 +21,7 @@ export const ansichten = ({ versandNr }) => [
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
       ['Überschrift „Letzter Versand“', `${P} #last-send-title`, 'main #last-send-title'],
       ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
-      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
+      ['Zeile „Heute gesendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
     ],
   },
   {
@@ -35,7 +35,7 @@ export const ansichten = ({ versandNr }) => [
       ['Kopf', KOPF, KOPF],
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
       ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
-      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
+      ['Zeile „Heute gesendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
     ],
   },
   ...[
@@ -57,7 +57,7 @@ export const ansichten = ({ versandNr }) => [
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
       ['Überschrift „Letzter Versand“', `${P} #last-send-title`, 'main #last-send-title'],
       ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
-      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
+      ['Zeile „Heute gesendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
     ],
   })),
   {

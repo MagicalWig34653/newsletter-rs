@@ -109,7 +109,7 @@ for (const which of ['subscribers', 'changes']) {
   assert.equal(await tile(which).getByTestId(`chart-open-${which}`).count(), 0, `${which}: nothing to open when empty`);
 }
 assert.match(await tile('subscribers').innerText(), /Noch niemand angemeldet/);
-assert.match(await p.getByTestId('last-send').innerText(), /Noch kein Newsletter verschickt/);
+assert.match(await p.getByTestId('last-send').innerText(), /Noch kein Newsletter gesendet/);
 assert.equal(await p.getByTestId('chart-open-sends').count(), 0, 'nothing to compare before the first send');
 // First start: "Noch offen" is one line (with the first step as a button), so the charts stay in view without scrolling.
 const setupRegion = p.getByRole('region', { name: 'Noch offen' });
@@ -276,7 +276,7 @@ await p.route(/\/admin\/api\/overview(\?|$)/, async (route) => {
   await route.fulfill({ response, json: { ...data, warnungen: [], letzter_versand: { ...data.letzter_versand, status: 'sending', zustand: 'wird verschickt', gesendet: 30, offen: 10, fehlgeschlagen: 0 } } });
 });
 await openOverview();
-await line.getByText(/^„.+“ wird gerade verschickt\.$/).waitFor();
+await line.getByText(/^„.+“ wird gerade gesendet\.$/).waitFor();
 assert.match(await line.getByRole('link', { name: 'Ansehen' }).getAttribute('href'), /\/admin\/campaigns\/\d+$/);
 assert.match(await p.getByTestId('last-send').innerText(), /30 von 40 verschickt/);
 await assertFits('a send on its way');

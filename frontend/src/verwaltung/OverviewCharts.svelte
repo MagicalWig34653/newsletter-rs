@@ -124,9 +124,9 @@
   <div class="flex h-full flex-col items-start justify-center gap-2 text-sm text-muted-foreground" data-testid="chart-empty">
     {#if which === 'sends'}
       {#if sentBefore}
-        <p class="m-0">In {rangeText[series?.range ?? '30d']} wurde kein Newsletter verschickt.</p>
+        <p class="m-0">In {rangeText[series?.range ?? '30d']} wurde kein Newsletter gesendet.</p>
       {:else}
-        <p class="m-0">Noch kein Newsletter verschickt. Nach dem ersten Versand sehen Sie hier, wie viele Mails ankamen.</p>
+        <p class="m-0">Noch kein Newsletter gesendet. Nach dem ersten Versand sehen Sie hier, wie viele Mails ankamen.</p>
       {/if}
     {:else if which === 'subscribers'}
       <p class="m-0">Noch niemand angemeldet. Sobald sich jemand anmeldet, erscheint hier der Verlauf.</p>

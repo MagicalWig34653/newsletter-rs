@@ -81,7 +81,7 @@
     const r = await anfrage<{ id: number }>('POST', `campaigns/${id}/copy`);
     laeuft = false;
     if (r.status === 200) {
-      app.meldung = { art: 'ok', text: 'Als neuer Entwurf übernommen. Der versendete bleibt, wie er war.' };
+      app.meldung = { art: 'ok', text: 'Als neuer Entwurf übernommen. Der gesendete bleibt, wie er war.' };
       geheZu(`/drafts/${r.daten.id}`);
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }

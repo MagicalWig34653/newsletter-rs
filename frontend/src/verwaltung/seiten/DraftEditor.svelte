@@ -580,7 +580,7 @@
               {#if advanced}
                 {@render plain()}
                 <!-- The server is chosen once per newsletter on the page „Mailserver“ (card 9BF35111). -->
-                {#if d?.versand.mailserver}<p class="m-0 text-sm break-words text-muted-foreground">Versendet über „{d.versand.mailserver.bezeichnung}“</p>{/if}
+                {#if d?.versand.mailserver}<p class="m-0 text-sm break-words text-muted-foreground">Gesendet über „{d.versand.mailserver.bezeichnung}“</p>{/if}
               {/if}
             </div>
           </div>

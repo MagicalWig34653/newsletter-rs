@@ -938,7 +938,7 @@ await ohneKontaktLinks(p);
     await route.fulfill({ response: antwort, json: d });
   });
   await p.goto(`${BASE}/admin`);
-  for (const text of ['bekommt den Newsletter', 'wartet auf die Bestätigung', 'bekommt nichts mehr', 'Heute versendet: 1 Mail ·'])
+  for (const text of ['bekommt den Newsletter', 'wartet auf die Bestätigung', 'bekommt nichts mehr', 'Heute gesendet: 1 Mail ·'])
     await p.getByText(text).waitFor({ timeout: 5000 });
   await p.unroute(api('overview'));
 

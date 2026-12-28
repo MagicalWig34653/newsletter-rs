@@ -47,7 +47,7 @@
   {#if unsaved}
     <p class="m-0 text-sm text-muted-foreground">Gilt erst wieder, wenn die letzte Änderung gespeichert ist.</p>
   {:else if failed}
-    <Ladefehler message="Die Einschätzung hat nicht geklappt. Test-Mail und Freigabe gehen trotzdem." retry={load} />
+    <Ladefehler message="Die Einschätzung hat nicht geklappt. Test-Mail und Senden gehen trotzdem." retry={load} />
   {:else if !report}
     <Laden karten={0} text="Wird geprüft …">
       <p class="m-0 text-sm"><span class="laden-wert">Betreff, Absender, Links und Bilder werden geprüft.</span></p>
@@ -69,7 +69,7 @@
       </ul>
     {/if}
     <p class="m-0 text-xs text-muted-foreground">
-      {report.hints.length ? 'Freigeben geht trotzdem. Die Einschätzung ist keine Garantie, dass eine Mail ankommt.' : 'Betreff, Absender, Links und Bilder geprüft. Keine Garantie, dass eine Mail ankommt.'}
+      {report.hints.length ? 'Senden geht trotzdem. Die Einschätzung ist keine Garantie, dass eine Mail ankommt.' : 'Betreff, Absender, Links und Bilder geprüft. Keine Garantie, dass eine Mail ankommt.'}
     </p>
   {/if}
 </div>

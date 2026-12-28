@@ -78,11 +78,11 @@
       </p>
       {#if error}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
     {:else}
-      <p class="m-0 text-muted-foreground">Gerade wird nichts verschickt.</p>
+      <p class="m-0 text-muted-foreground">Gerade wird nichts gesendet.</p>
     {/if}
   {:else if id === 'drafts'}
     <b class="figure text-[38px]">{zahl(drafts.total)}</b>
-    <p class="m-0 text-sm text-muted-foreground">{zahl(drafts.ready)} bereit zur Freigabe</p>
+    <p class="m-0 text-sm text-muted-foreground">{zahl(drafts.ready)} bereit zum Senden</p>
     <a class="quiet-link self-start" href={href('/drafts')}>Zu den Entwürfen</a>
   {:else if id === 'log'}
     {#if !entries}

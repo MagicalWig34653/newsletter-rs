@@ -128,7 +128,7 @@
   function notices(d: Daten, warnings: Notice[]): Notice[] {
     const l = d.letzter_versand;
     if (l?.status !== 'sending' || !l.offen || warnings.some((w) => w.versand === l.id)) return warnings;
-    return [{ art: 'running', text: `„${l.betreff}“ wird gerade verschickt.`, versand: l.id }, ...warnings];
+    return [{ art: 'running', text: `„${l.betreff}“ wird gerade gesendet.`, versand: l.id }, ...warnings];
   }
   // The own arrangement. Every change is saved at once; the view keeps what was arranged also when saving fails.
   let layout = $state<Layout | null>(null);
@@ -261,7 +261,7 @@
       id: 0,
       betreff: 'Newsletter der Beispielpraxis',
       status: 'done',
-      zustand: 'fertig verschickt',
+      zustand: 'fertig gesendet',
       freigegeben: '2026-12-14T10:00:00',
       fertig: '2026-12-14T10:05:00',
       gesendet: 1234,
@@ -371,9 +371,9 @@
         <div class="min-w-0">
           <h2 id="last-send-title" class="m-0 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">Letzter Versand</h2>
           {#if d.next_send}
-            <p class={subject}>Noch kein Newsletter verschickt.</p>
+            <p class={subject}>Noch kein Newsletter gesendet.</p>
           {:else if !d.hat_entwurf}
-            <p class={subject}>Noch kein Newsletter verschickt.</p>
+            <p class={subject}>Noch kein Newsletter gesendet.</p>
             {#if !mailServerMissing}<p class="m-0">Vor dem Versand kommt eine Test-Mail an Sie.</p>{/if}
           {:else}
             <p class={subject}>Noch kein Newsletter freigegeben.</p>
@@ -413,10 +413,10 @@
     {@render lastSend(d, tile.size, loadingCharts, mailServerMissing)}
   {:else if tile.id === 'sending_today'}
     {#if tile.size === 'l'}
-      <p class="m-0 -mt-1.5 px-5 text-sm text-muted-foreground" data-testid="today-line">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'}<span class="hidden sm:inline">{' · '}</span><span class="block sm:inline">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
+      <p class="m-0 -mt-1.5 px-5 text-sm text-muted-foreground" data-testid="today-line">Heute gesendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'}<span class="hidden sm:inline">{' · '}</span><span class="block sm:inline">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
     {:else}
       <section class="{card} flex flex-col px-[18px] py-[15px] text-muted-foreground" data-testid="today-line">
-        <span>Heute versendet</span>
+        <span>Heute gesendet</span>
         <b class="figure mt-[3px] mb-1 text-[38px] text-foreground">{zahl(d.heute_gesendet)}</b>
         <span class="text-sm">Dauerhaft ausgeschlossen: {zahl(d.bereinigt)}</span>
       </section>

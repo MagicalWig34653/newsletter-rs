@@ -134,6 +134,7 @@ await api.post('drafts/delete', { ids: [emptyDraft], confirm: true });
 sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES ${Array.from({ length: 21 }, (_, i) => `('leser${i + 1}@example.test','subscribed','website',NOW(),UUID())`).join(',')}`);
 for (const [name, status] of [['dora', 'unsubscribed'], ['emil', 'pending'], ['finn', 'cleaned']])
   sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES ('${name}@example.test','${status}','website',NOW(),UUID())`);
+sql('UPDATE mailserver SET pro_minute = 0, pro_stunde = 0, pro_tag = 0');
 const sent = await create('Unser Praxisurlaub im Oktober');
 await release(sent);
 for (let i = 0; i < 100 && sql(`SELECT status FROM campaigns WHERE id = ${sent}`) !== 'done'; i++) await warte(200);

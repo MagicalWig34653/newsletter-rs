@@ -122,7 +122,7 @@ await images('catalog', {
 await saved(() => catalog.getByRole('button', { name: 'Entwürfe in Arbeit hinzufügen' }).click());
 await catalog.waitFor({ state: 'detached' });
 assert.equal((await order()).at(-1), 'drafts');
-await p.getByTestId('tile-drafts').getByText(/bereit zur Freigabe/).waitFor();
+await p.getByTestId('tile-drafts').getByText(/bereit zum Senden/).waitFor();
 const mine = await order();
 
 // ---------------------------------------------------------------- Stored per person, also after reloading
@@ -145,7 +145,7 @@ for (const [id, name] of [['sends_chart', 'Letzte Versände'], ['running_send', 
 }
 await p.getByTestId('too-tall').waitFor();
 await button('Fertig').click();
-await p.getByTestId('tile-running_send').getByText('Gerade wird nichts verschickt.').waitFor();
+await p.getByTestId('tile-running_send').getByText('Gerade wird nichts gesendet.').waitFor();
 await p.getByTestId('tile-log').getByRole('listitem').first().waitFor();
 await p.getByTestId('tile-domains').getByRole('link', { name: 'Zu den Absendern' }).waitFor();
 await p.getByTestId('chart-sends').getByTestId('send-bar').first().waitFor();

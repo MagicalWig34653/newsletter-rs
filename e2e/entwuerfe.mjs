@@ -76,13 +76,13 @@ await p.getByRole('heading', { name: 'Passkey eingerichtet' }).click();
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 // ---------------------------------------------------------------- Start page without recipients and without a draft
-await p.getByText('Noch kein Newsletter verschickt.', { exact: true }).waitFor();
+await p.getByText('Noch kein Newsletter gesendet.', { exact: true }).waitFor();
 await p.getByText('Vor dem Versand kommt eine Test-Mail an Sie.', { exact: true }).waitFor();
 assert.equal(await p.locator('main').getByRole('link', { name: 'Neuer Entwurf' }).getAttribute('href'), '/admin/drafts/new');
 const kachelZahl = p.getByTestId('zahl-angemeldet');
 const kachelName = p.getByRole('link', { name: /^Angemeldet/ }).getByText('Angemeldet', { exact: true });
 assert.equal(await stil(kachelZahl, 'color'), await stil(kachelName, 'color'), 'Null ohne Empfänger ist nicht grau');
-const fusszeile = p.getByText(/^Heute versendet:/);
+const fusszeile = p.getByText(/^Heute gesendet:/);
 assert.match(await fusszeile.innerText(), /Dauerhaft ausgeschlossen: 0/);
 assert.ok((await schriftgroesse(fusszeile)) >= 14, 'Fußzeile der Übersicht ist zu klein');
 // The explaining line in the tiles is easy to read on every device.
@@ -102,7 +102,7 @@ const rest = await fusszeile.evaluate((el) => {
 });
 assert.ok(rest < 1.5, `„Dauerhaft ausgeschlossen: N“ ist umgebrochen (${rest} Zeilen)`);
 // On the phone the empty card has the fixed height of the last send; its content is centred in it.
-const karte = p.getByText('Noch kein Newsletter verschickt.', { exact: true }).locator('xpath=../..');
+const karte = p.getByText('Noch kein Newsletter gesendet.', { exact: true }).locator('xpath=../..');
 const [oben, unten] = await karte.evaluate((el) => {
   const k = el.getBoundingClientRect();
   return [el.firstElementChild.getBoundingClientRect().top - k.top, k.bottom - el.lastElementChild.getBoundingClientRect().bottom];

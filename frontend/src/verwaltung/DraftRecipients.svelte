@@ -126,7 +126,7 @@
     if (countFailed) return 'Die Empfänger konnten nicht gezählt werden.';
     if (!selection) return 'Empfänger werden gezählt …';
     const wanted = wantedIds(picked).length;
-    const none = selection.recipients === 0 ? ' Freigeben geht erst, wenn jemand dazu passt.' : '';
+    const none = selection.recipients === 0 ? ' Senden geht erst, wenn jemand dazu passt.' : '';
     if (!wanted) return `Geht an ${people(selection.recipients)}: alle, die den Newsletter abonniert haben, ${selection.sentence}; jede Mail hat einen Link zum Abmelden.${none}`;
     const word = wanted > 1 ? 'diese Tags' : 'diesen Tag';
     return `Geht an ${people(selection.recipients)} ${selection.sentence}. Es zählt, wer den Newsletter abonniert hat und ${word} hat; jede Mail hat einen Link zum Abmelden.${leftOut(selection.without_proof)}${none}`;

@@ -591,9 +591,10 @@
                 {#if allowHtml}<Button type="button" variant="outline" class="max-lg:h-11 {paperButton}" onclick={pasteMail}>Fertige Mail einfügen</Button>{/if}
               </div>
               {#if allowHtml}<p class="m-0 text-xs text-[#6b7280]">Fertige Mail: aus einem anderen Programm, als HTML.</p>{/if}
+              <!-- A new newsletter shows the three beginnings only; the other blocks come with the draft. -->
               {#if adding === 0}
                 {@render chooser(0)}
-              {:else}
+              {:else if !intro}
                 <button type="button" class="add-between visible-always" aria-label="Baustein hinzufügen" onclick={() => (adding = 0)}><Plus size={14} aria-hidden="true" /> Baustein</button>
               {/if}
             </div>
