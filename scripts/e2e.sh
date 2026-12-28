@@ -410,7 +410,7 @@ undeliverable_browser() {
   echo "Browser E2E: a returned confirmation mail on the address page …"
   # The Rust tests send the mails, put the bounces into their own mailbox and start e2e/undeliverable.mjs.
   UNDELIVERABLE_BROWSER=1 cargo test --features e2e --test e2e -- --test-threads=1 \
-    bn_returned_confirmation_mail bn_refused_confirmation_mail bn_general_refusal
+    bn_returned_confirmation_mail bn_refused_confirmation_mail bn_general_refusal bn_resend_to_a_waiting_address
 }
 if [[ -n "${E2E_ONLY_UNDELIVERABLE:-}" ]]; then undeliverable_browser; echo "E2E (undeliverable only) green."; exit 0; fi
 if [[ -n "${E2E_ONLY_OVERVIEW:-}" ]]; then overview_browser; echo "E2E (overview only) green."; exit 0; fi
