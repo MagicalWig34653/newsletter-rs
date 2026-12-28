@@ -18,11 +18,11 @@
 {#snippet intro(cls: string)}<p class="m-0 text-muted-foreground {cls}">{#if details}{@render details()}{:else}{description ?? text}{/if}</p>{/snippet}
 
 {#if switched}
-  <!-- Title row: heading, actions, switch at the right edge; narrow actions wrap in their own column, so the
-       switch keeps its place. Phone: heading, switch, description, actions below each other. -->
+  <!-- Wide: heading, actions and switch in the title row. Below that the actions stand under the description, so the
+       switch keeps its place at the right edge. Phone: heading, switch, description, actions below each other. -->
   <div class="mb-5 flex flex-wrap items-center gap-x-3.5 max-sm:flex-col max-sm:items-stretch max-sm:gap-y-3">
     {@render heading('order-1')}
-    {#if headerActions}<div class="order-2 flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3.5 gap-y-2 max-sm:order-4 max-sm:flex-none max-sm:justify-start">{@render headerActions()}</div>{/if}
+    {#if headerActions}<div class="order-2 flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3.5 gap-y-2 max-xl:order-5 max-xl:w-full max-xl:flex-none max-xl:justify-start sm:max-xl:pt-3">{@render headerActions()}</div>{/if}
     <div class="order-3 ml-auto max-sm:order-2 max-sm:ml-0 max-sm:self-start"><StatisticsSwitch /></div>
     {@render intro('order-4 w-full max-sm:order-3')}
   </div>

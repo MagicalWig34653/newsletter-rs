@@ -4483,3 +4483,5 @@ on a phone.
   arrangement, "simple" is a few numbers in whole sentences.
 - **Decision:** The list behind "Websites ansehen" (where rejections happened: website, form, step) is refused to a
   person with "simple", on the server and over MCP. **Reason:** websites and forms are "detailed"; review 90B2AF1F.
+- **Decision:** On statistics pages below 1280 px wide the header actions stand under the description. **Reason:** with
+  "Anpassen" from main they no longer fit beside heading and switch and wrapped unevenly on a tablet.

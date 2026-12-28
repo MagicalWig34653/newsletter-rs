@@ -386,7 +386,7 @@
 
       <section class="min-w-0 rounded-xl border p-4">
         <fieldset class="m-0 grid gap-2 border-0 p-0" disabled={busy || page.own || !!page.may.account}>
-          <legend class="float-left mb-2 w-full p-0 text-base font-semibold">Statistiken</legend>
+          <legend class="float-left mb-2 w-full p-0 font-heading text-base font-bold">Statistiken</legend>
           {#each [['simple', 'Einfach'], ['detailed', 'Einfach und ausführlich']] as const as [level, label] (level)}
             <label class="clear-both flex min-h-11 items-center gap-2.5 rounded-lg border px-3 py-2 text-sm has-checked:border-key">
               <input type="radio" name="statistics-level" class="size-4 shrink-0 accent-[var(--color-brand)]" checked={person.statistics_level === level} onchange={() => change(people('statistics-level'), { level }, () => 'Gespeichert. Gilt ab sofort.')} />
