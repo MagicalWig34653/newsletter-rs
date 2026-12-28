@@ -488,8 +488,11 @@
           {#if app.darf('versand.lesen')}<a class="quiet-link inline-flex min-h-11 items-center" href={href(`/campaigns/${l.id}`)}>Bericht ›</a>{/if}
         </div>
       {:else}
-        <h2 class="m-0 text-lg">Noch kein Newsletter gesendet.</h2>
-        {#if mayWrite && !d.hat_entwurf && !mailServerMissing}<p class="m-0 mt-1 text-muted-foreground">Schreiben Sie den ersten. Vor dem Senden bekommen Sie eine Test-Mail.</p>{/if}
+        <!-- As high as with a send, so that nothing below moves when the content arrives (card 23B1B90B). -->
+        <div class="min-h-[5.775rem]">
+          <h2 class="m-0 text-lg">Noch kein Newsletter gesendet.</h2>
+          {#if mayWrite && !d.hat_entwurf && !mailServerMissing}<p class="m-0 mt-1 text-muted-foreground">Schreiben Sie den ersten. Vor dem Senden bekommen Sie eine Test-Mail.</p>{/if}
+        </div>
       {/if}
       {#if d.next_send}
         <p class="m-0 mt-2 border-t pt-2 text-sm break-words" data-testid="next-send">
@@ -506,9 +509,10 @@
           {#if app.darf('import.ausfuehren')}<Button variant="outline" class="max-lg:h-11" href={href('/import')}>Liste importieren</Button>{/if}
         </div>
       {:else}
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span><b class="figure mr-1.5 text-[26px]" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></b>{d.angemeldet === 1 ? 'Person bekommt' : 'Personen bekommen'} den Newsletter</span>
-          <a class="quiet-link inline-flex min-h-11 items-center" href={href('/recipients?status=angemeldet')}>Empfänger ›</a>
+        <!-- The link stays beside the text: whether it wraps must not depend on how long the number is. -->
+        <div class="flex items-center justify-between gap-2">
+          <span class="min-w-0"><b class="figure mr-1.5 text-[26px]" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></b>{d.angemeldet === 1 ? 'Person bekommt' : 'Personen bekommen'} den Newsletter</span>
+          <a class="quiet-link inline-flex min-h-11 shrink-0 items-center" href={href('/recipients?status=angemeldet')}>Empfänger ›</a>
         </div>
       {/if}
       <div class="mt-2 border-t pt-1">

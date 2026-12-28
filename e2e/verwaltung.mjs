@@ -818,8 +818,8 @@ await p.getByRole('alert').waitFor();
 await p.getByLabel('Code aus der Test-Mail').fill(code);
 await release.click();
 await p.getByText(/Gestartet\. (1 Mail wird|(?!1 )\d+ Mails werden) nach und nach gesendet\./).waitFor();
-await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
-await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'Text' }).waitFor(); // after the release view only
+const progress = p.getByRole('region', { name: 'Fortschritt' });
+await progress.waitFor();
 // Running send: the page fetches the progress anew every 5 seconds. The preview stays as it is and
 // asks for nothing new as long as the mail does not change (otherwise every request would take a slot on the server).
 {
@@ -842,6 +842,9 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
   };
   p.on('request', zaehlen);
   await p.reload();
+  // While it is being sent, the mail is folded (card BB05585F).
+  await p.getByRole('button', { name: 'Vorschau der Mail' }).click();
+  await vorschau.getByRole('button', { name: 'Text' }).waitFor(); // after the release view only
   await vorschau.getByText('Vorschau wird geladen …').waitFor({ state: 'detached' });
   await warte(11500); // at least two requests 5 seconds apart
   p.off('request', zaehlen);
@@ -850,7 +853,7 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
   abbruchErwartet = true;
   ausfall = true;
   await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).waitFor({ timeout: 8000 });
-  assert.ok(await p.getByRole('heading', { name: 'Fortschritt' }).isVisible(), 'Bericht verschwindet beim kurzen Ausfall');
+  assert.ok(await progress.isVisible(), 'Bericht verschwindet beim kurzen Ausfall');
   await p.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
   ausfall = false;
   await p.getByRole('alert').waitFor({ state: 'detached', timeout: 20000 });

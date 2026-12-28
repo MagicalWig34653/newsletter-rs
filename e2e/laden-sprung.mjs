@@ -25,7 +25,9 @@ export const ansichten = ({ versandNr }) => [
     ...(angepasst ? { angepasst } : {}),
     anker: () => [
       ['Kopf', KOPF, KOPF],
-      ['Karte „Zuletzt gesendet“, Oberkante', `${P} [data-testid="last-sent"] > :first-child`, 'main [data-testid="last-sent"] > :first-child'],
+      ['Karte „Angefangen“', `${P} [data-testid="open-draft"]`, 'main [data-testid="open-draft"]'],
+      ['Karte „Zuletzt gesendet“', `${P} [data-testid="last-sent"]`, 'main [data-testid="last-sent"]'],
+      ['Karte „Empfänger“', `${P} [data-testid="recipients-card"]`, 'main [data-testid="recipients-card"]'],
     ],
   })),
   ...[
