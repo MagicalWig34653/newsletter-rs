@@ -144,6 +144,54 @@ async function general() {
   await images('general-refusal', 'Der eigene Mailserver lehnt ab: Die Meldung sagt das, die Adresse gilt nicht als unzustellbar.');
 }
 
-await { returned, resent, refused, general }[MODE]();
+const RESEND = 'Bestätigungs-Mail erneut senden';
+const resendButtons = () => p.getByRole('button', { name: RESEND });
+
+/** An address added by hand, no mail came back: exactly one button; confirmed and unsubscribed ones have none. */
+async function waiting() {
+  const { WAITING_ID, CONFIRMED_ID, LEFT_ID } = process.env;
+  await open(WAITING_ID);
+  await resendButtons().waitFor();
+  assert.equal(await resendButtons().count(), 1);
+  assert.equal(await box().count(), 0);
+  await images('waiting', 'Unbestätigte Adresse: oben der Knopf „Bestätigungs-Mail erneut senden“.');
+  await resendButtons().click();
+  await p.getByRole('alert').getByText('mindestens 15 Minuten').waitFor();
+  await images('waiting-pause', 'Klick kurz nach der letzten Mail: Die Meldung erklärt die Wartezeit.');
+  for (const id of [CONFIRMED_ID, LEFT_ID]) {
+    await open(id);
+    await p.getByRole('heading', { name: 'Verlauf' }).waitFor();
+    assert.equal(await resendButtons().count(), 0);
+  }
+}
+
+async function waitingSent() {
+  await open(process.env.WAITING_ID);
+  await resendButtons().click();
+  await confirmMail();
+  await p.getByRole('status').getByText('ist noch einmal raus. Angemeldet ist die Adresse erst nach dem Klick').waitFor();
+  assert.equal(await p.getByText('Kommt sie wieder zurück').count(), 0, 'nothing ever came back');
+  await images('waiting-sent', 'Meldung nach dem Klick: Die Mail ist noch einmal raus.');
+}
+
+/** Several newsletters: one button; with two waiting ones the person chooses, else it names the only one. */
+async function waitingSeveral() {
+  await open(process.env.BOTH_ID);
+  await resendButtons().waitFor();
+  assert.equal(await resendButtons().count(), 1);
+  await resendButtons().click();
+  const choice = p.getByRole('dialog').filter({ hasText: 'Für welchen Newsletter?' });
+  await choice.waitFor();
+  await images('waiting-choice', 'Die Person wartet bei zwei Newslettern: Auswahl, für welchen die Mail rausgeht.');
+  await choice.getByRole('button', { name: 'Zweiter Newsletter' }).click();
+  await confirmMail();
+  await p.getByRole('status').getByText('für „Zweiter Newsletter“ ist noch einmal raus').waitFor();
+  await open(process.env.MIXED_ID);
+  await resendButtons().click();
+  await confirmMail();
+  await p.getByRole('status').getByText('für „Zweiter Newsletter“ ist noch einmal raus').waitFor();
+}
+
+await { returned, resent, refused, general, waiting, 'waiting-sent': waitingSent, 'waiting-several': waitingSeveral }[MODE]();
 assert.deepEqual(errors, []);
 await browser.close();

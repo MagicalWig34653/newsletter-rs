@@ -618,6 +618,170 @@ async fn undeliverable_browser(app: &App, staff: &Verwalter, mode: &str, vars: &
     assert!(status.success(), "browser test");
 }
 
+/// The waiting subscriptions of one address with the token of their confirmation link.
+async fn waiting_tokens(app: &App, email: &str) -> Vec<(u64, Option<String>)> {
+    sqlx::query_as(
+        "SELECT a.newsletter_id, a.confirm_token FROM abos a JOIN contacts c ON c.id = a.contact_id \
+         WHERE c.email = ? ORDER BY a.newsletter_id",
+    )
+    .bind(email)
+    .fetch_all(app.store.pool())
+    .await
+    .unwrap()
+}
+
+async fn pause_over(app: &App) {
+    sqlx::query("DELETE FROM notify_log")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+}
+
+/// Card FA47360C: every address that waits for its confirmation can be invited again, also when no mail came back.
+#[tokio::test(flavor = "multi_thread")]
+async fn bn_resend_to_a_waiting_address() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let browser = std::env::var_os("UNDELIVERABLE_BROWSER").is_some();
+    let [waiting, confirmed, left, both, mixed] =
+        ["waiting", "confirmed", "left", "both", "mixed"].map(unique);
+    let (s, r) = app
+        .v_post(&chef, "recipients", json!({"email": waiting}))
+        .await;
+    assert_eq!(s, 200, "{r}");
+    app.kontakt(&confirmed, "subscribed").await;
+    app.kontakt(&left, "unsubscribed").await;
+    let mut ids = vec![];
+    for email in [&waiting, &confirmed, &left] {
+        ids.push(app.contact(email).await.id.to_string());
+    }
+
+    // Right after the first mail the pause holds.
+    if browser {
+        undeliverable_browser(
+            &app,
+            &chef,
+            "waiting",
+            &[
+                ("WAITING_ID", &ids[0]),
+                ("CONFIRMED_ID", &ids[1]),
+                ("LEFT_ID", &ids[2]),
+            ],
+        )
+        .await;
+        assert_eq!(app.mail_count(&waiting).await, 1);
+    }
+    pause_over(&app).await;
+    let before = waiting_tokens(&app, &waiting).await;
+    if browser {
+        undeliverable_browser(&app, &chef, "waiting-sent", &[("WAITING_ID", &ids[0])]).await;
+    } else {
+        let (s, r) = app
+            .v_post(&chef, "recipients", json!({"email": waiting}))
+            .await;
+        assert_eq!((s, &r["bestaetigung_gesendet"]), (200, &json!(true)), "{r}");
+    }
+    assert_eq!(app.mail_count(&waiting).await, 2);
+    assert_ne!(waiting_tokens(&app, &waiting).await, before);
+    let (_, page) = app.v_get(&chef, &format!("recipients/{}", ids[0])).await;
+    assert_eq!(
+        page["kontakt"]["resend_newsletters"]
+            .as_array()
+            .map(Vec::len),
+        Some(1),
+        "{page}"
+    );
+
+    // The assistant does the same with `contact_add`.
+    pause_over(&app).await;
+    let mut mcp = app.mcp(&[]);
+    let (failed, text, d) = mcp.werkzeug("contact_add", json!({"email": waiting}));
+    assert!(!failed && d["confirmation_sent"] == true, "{text}");
+    assert_eq!(app.mail_count(&waiting).await, 3);
+
+    // Several newsletters: the mail goes to the one that waits, and with two the person chooses.
+    let second = sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter', 'Zweiter Newsletter')",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap()
+    .last_insert_id();
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let first: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard = 1")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    for (email, newsletter) in [
+        (&both, first),
+        (&both, second),
+        (&mixed, first),
+        (&mixed, second),
+    ] {
+        let (s, r) = app
+            .v_post(
+                &chef,
+                "recipients",
+                json!({"email": email, "newsletter": newsletter}),
+            )
+            .await;
+        assert_eq!(s, 200, "{r}");
+    }
+    // `mixed` confirmed the first newsletter only.
+    sqlx::query(
+        "UPDATE abos a JOIN contacts c ON c.id = a.contact_id \
+         SET a.status = 'subscribed', a.confirmed_at = UTC_TIMESTAMP(3), a.confirm_token = NULL \
+         WHERE c.email = ? AND a.newsletter_id = ?",
+    )
+    .bind(&mixed)
+    .bind(first)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE contacts SET status = 'subscribed' WHERE email = ?")
+        .bind(&mixed)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    pause_over(&app).await;
+    let both_before = waiting_tokens(&app, &both).await;
+    let mixed_before = waiting_tokens(&app, &mixed).await;
+    let both_id = app.contact(&both).await.id.to_string();
+    let mixed_id = app.contact(&mixed).await.id.to_string();
+    let (_, page) = app.v_get(&chef, &format!("recipients/{mixed_id}")).await;
+    assert_eq!(
+        page["kontakt"]["resend_newsletters"],
+        json!([{"id": second, "name": "Zweiter Newsletter"}]),
+        "{page}"
+    );
+    if browser {
+        undeliverable_browser(
+            &app,
+            &chef,
+            "waiting-several",
+            &[("BOTH_ID", &both_id), ("MIXED_ID", &mixed_id)],
+        )
+        .await;
+    } else {
+        for email in [&both, &mixed] {
+            let (s, r) = app
+                .v_post(
+                    &chef,
+                    "recipients",
+                    json!({"email": email, "newsletter": second}),
+                )
+                .await;
+            assert_eq!((s, &r["bestaetigung_gesendet"]), (200, &json!(true)), "{r}");
+        }
+    }
+    // Only the second newsletter got a new link.
+    for (email, before) in [(&both, both_before), (&mixed, mixed_before)] {
+        let after = waiting_tokens(&app, email).await;
+        assert_eq!(after[0], before[0], "{email}");
+        assert_ne!(after[1], before[1], "{email}");
+    }
+}
+
 // Several threads: the command line blocks its thread while the fake DNS has to answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn bn_return_address_needs_the_matching_dkim_entry() {
