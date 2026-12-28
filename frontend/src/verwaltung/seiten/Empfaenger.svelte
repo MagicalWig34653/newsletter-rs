@@ -6,6 +6,8 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { API, anfrage, app, BASIS, datum, geheZu, href, zahl } from '../api.svelte';
   import ContactFilters from '../ContactFilters.svelte';
+  import SavedViews from '../SavedViews.svelte';
+  import type { ViewFilter } from '../saved-views';
   import NoHits from '../NoHits.svelte';
   import Assign from '../Assign.svelte';
   import Kopf from '../Kopf.svelte';
@@ -34,6 +36,28 @@
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
   let deletedTag = $state(false);
+  // Tags that exist, once the filter bar has read them.
+  let knownTags: string[] | null = null;
+  // Drops tags that are deleted by now and says so, for a link as for a saved view.
+  function dropDeletedTags(next: Values) {
+    for (const key of ['tags_all', 'tags_any', 'tags_none']) {
+      if (!next[key] || !knownTags) continue;
+      const valid = next[key].split(',').filter((id) => knownTags!.includes(id)).join(',');
+      if (valid === next[key]) continue;
+      if (valid) next[key] = valid;
+      else delete next[key];
+      deletedTag = true;
+    }
+  }
+  function applyView(filter: ViewFilter) {
+    const { search, ...rest } = filter;
+    const next: Values = Object.fromEntries(Object.entries(rest).map(([key, value]) => [key, Array.isArray(value) ? value.join(',') : String(value)]));
+    deletedTag = false;
+    dropDeletedTags(next);
+    values = next;
+    suche = typeof search === 'string' ? search : '';
+    seite = 1;
+  }
   let previous = '';
   let revision = 0;
   let refreshing = $state(false);
@@ -333,17 +357,12 @@
     <Search size={16} class="pointer-events-none absolute bottom-3 left-3 text-muted-foreground" aria-hidden="true" />
     <Input id="suche" type="search" class="h-10 pl-9" placeholder="Teil der Adresse" autocomplete="off" bind:value={suche} oninput={() => (seite = 1)} />
   </div>
+  <SavedViews current={filterBody} apply={applyView} />
   <ContactFilters {values} onTags={ids=>{
-    for (const key of ['tags_all','tags_any','tags_none']) {
-      if (!values[key]) continue;
-      const valid=values[key].split(',').filter(id=>ids.includes(id)).join(',');
-      if (valid!==values[key]) {
-        if (valid) values[key]=valid;
-        else delete values[key];
-        deletedTag=true;
-        previous='';
-      }
-    }
+    knownTags = ids;
+    const before = JSON.stringify(values);
+    dropDeletedTags(values);
+    if (JSON.stringify(values) !== before) previous = '';
   }} search={suche.trim()} apply={next=>{values=next;seite=1;}}/>
 </div>
 
@@ -375,8 +394,8 @@
   {:else}
     <!-- Wide: table -->
     <div class="page-scroll hidden overflow-hidden rounded-xl border md:block">
-      <!-- Tighter padding below 1280 px: „Eingetragen am“ is wider than the date, the other columns must not lack that
-           space (else the line wraps). -->
+      <!-- Below 1280 px tighter padding and a shorter date heading: the other columns must not lack that space (else the
+           line wraps or the table is cut off). -->
       <table class="w-full text-sm">
         <thead class="bg-muted/50 text-left text-muted-foreground">
           <tr>
@@ -389,7 +408,7 @@
             <th scope="col" class="w-px px-2 py-2.5 xl:px-4 font-medium">Status</th>
             <th scope="col" class="hidden px-2 py-2.5 xl:table-cell xl:px-4 font-medium">Herkunft</th>
             {#if mitTags}<th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
-            <th scope="col" class="hidden px-2 py-2.5 font-medium whitespace-nowrap lg:table-cell xl:px-4">Eingetragen am</th>
+            <th scope="col" class="hidden px-2 py-2.5 font-medium whitespace-nowrap lg:table-cell xl:px-4">Eingetragen<span class="hidden xl:inline">{' am'}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -398,7 +417,7 @@
               {#if mayAssign}
                 <td class="w-8 py-2.5 pl-3 xl:pl-4"><Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} /></td>
               {/if}
-              <td class="px-2 py-2.5 xl:px-4"><a class="font-semibold hover:underline xl:whitespace-nowrap" href={href(`/recipients/${e.id}`)}>{e.email}</a></td>
+              <td class="px-2 py-2.5 xl:px-4"><a class="font-semibold hover:underline" href={href(`/recipients/${e.id}`)}>{e.email}</a></td>
               <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} unsubscribed={e.status === 'unsubscribed'} /></td>
               <td class="hidden px-2 py-2.5 whitespace-nowrap text-muted-foreground xl:table-cell xl:px-4">{e.herkunft_text}</td>
               {#if mitTags}

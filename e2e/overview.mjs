@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, useWideFont, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { assertStatus, statusPictures } from './status-appearance.mjs';
 
 const { BASE, SMTP_ADDR, ADMIN_LINK, OVERVIEW_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && SMTP_ADDR && ADMIN_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
@@ -261,6 +262,11 @@ assert.match(await warnLine.innerText(), /2 Hinweise/);
 assert.match(await warnLine.innerText(), /2 Hinweise: 2 Empfänger nicht erreichbar/);
 assert.doesNotMatch(await warnLine.innerText(), /\b0 /);
 await assertFits('two warnings, closed');
+const lastSendTitle = p.getByTestId('last-send').getByRole('heading', { name: /Letzter Versand/ });
+await assertStatus(p, warnLine.locator('div').first(), 'warning', '2 Hinweise');
+await assertStatus(p, lastSendTitle, 'success', 'fertig verschickt');
+await statusPictures(p, 'uebersicht-hinweise', 'Die Übersicht nennt oben zwei Hinweise.');
+await statusPictures(p, 'uebersicht-letzter-versand', '„Letzter Versand“ zeigt den Abschluss mit grünem Haken.', lastSendTitle);
 await images('warnings', 'Hier prüfen: Zwei Hinweise stehen in einer Zeile oben; die Diagramme darunter bleiben an ihrem Platz. „Ansehen“ öffnet die Liste.');
 await warnLine.getByRole('button', { name: 'Ansehen' }).click();
 for (const w of WARNINGS) await warnLine.getByText(w.text).waitFor();
@@ -420,6 +426,18 @@ for (const which of ['subscribers', 'changes', 'sends']) {
     return { wider: d.scrollWidth - d.clientWidth, outside, dialog: Math.round(box.width), table: t && Math.round(t.getBoundingClientRect().width), cols: t && [...t.querySelectorAll('th[scope="col"]')].map((e) => Math.round(e.getBoundingClientRect().width)) };
   });
   assert.ok(cut.wider <= 1 && !cut.outside.length, `${which}: the large view is cut off on a phone: ${JSON.stringify(cut)}`);
+  // A long word in a subject stays whole. Put into the page, so the tiles measured above keep their short subjects.
+  const broken = await phoneDialog.getByTestId('chart-table').locator('tbody th').evaluateAll((cells, sends) => cells.flatMap((cell) => {
+    const node = [...cell.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (node && sends) node.textContent = 'Frühlingsfest im April';
+    return node ? [...node.textContent.matchAll(/\p{L}{2,}/gu)].filter((word) => {
+      const range = document.createRange();
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
+    }).map((word) => word[0]) : [];
+  }), which === 'sends');
+  assert.deepEqual(broken, [], `${which}: words broken across lines on a phone`);
   // Every date in the table stays on one line (it used to break into three on a phone): the first column, with the sends the second.
   const dateColumn = which === 'sends' ? 1 : 0;
   const dateHeights = await phoneDialog.getByTestId('chart-table').locator('tbody tr').evaluateAll((rows, i) => rows.map((r) => { const t = document.createRange(); t.selectNodeContents(r.children[i]); return Math.round(t.getBoundingClientRect().height); }), dateColumn);

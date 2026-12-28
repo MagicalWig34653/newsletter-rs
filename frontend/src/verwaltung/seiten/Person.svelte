@@ -333,7 +333,7 @@
     {#if message}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
     {#if person.blocked}
       <div class="mb-3">
-        <Meldung art="warnung">
+        <Meldung art="info">
           <p class="m-0">
             {#if person.removed}
               {person.name} ist entfernt und kann sich nicht anmelden. „Entsperren“ gibt den Zugang zurück.
@@ -445,7 +445,7 @@
       <section class="min-w-0" aria-label="Newsletter und Rollen">
         <h2 class="m-0 mb-2 text-base">{superadmin ? 'Newsletter und Rollen' : 'Rollen'}</h2>
         {#if person.blocked && member.length}
-          <p class="m-0 mb-2 text-xs font-medium text-destructive [overflow-wrap:anywhere]">Ruht: {person.name} kann sich nicht anmelden. Zuordnung und Rollen bleiben gespeichert; Änderungen gelten, sobald der Zugang wieder offen ist.</p>
+          <p class="m-0 mb-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">Ruht: {person.name} kann sich nicht anmelden. Zuordnung und Rollen bleiben gespeichert; Änderungen gelten, sobald der Zugang wieder offen ist.</p>
         {/if}
         {#if !member.length}
           <p class="text-sm text-muted-foreground">Diese Person gehört zu keinem Newsletter.</p>

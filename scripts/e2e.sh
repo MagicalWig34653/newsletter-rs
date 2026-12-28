@@ -42,7 +42,8 @@ fi
 # E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection.
 # E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_ADDRESS=1: only the address of the signup page.
 # E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
-# E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
+# E2E_ONLY_FILTERS=1: only the recipient filter bar and its saved views (with FILTER_IMAGES=<folder> or
+# VIEW_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_STATUS=1: only the status symbols of the recipients (with STATUS_IMAGES=<folder> it also writes images).
 # E2E_ONLY_SYMBOL=1: only the symbol of the reader pages (with SYMBOL_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_FORMS=1: only the embed code of forms (with FORM_IMAGES=<folder> it also writes the images).
@@ -354,6 +355,9 @@ filters_browser() {
       OR (t.kennung='board' AND c.email LIKE 'ben%') OR (t.kennung='alumni' AND c.email LIKE 'clara%');"
   VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email admin@example.test --name Anne)
   BASE=$BASE VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/e2e/browser.mjs" --filters
+  VIEWS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  VIEWS_MEMBER=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster" --gruppe Adresspflege)
+  BASE=$BASE ADMIN_LINK=$VIEWS_ADMIN MEMBER_LINK=$VIEWS_MEMBER node "$ROOT/e2e/saved-views.mjs"
 }
 if [[ -n "${E2E_ONLY_FILTERS:-}" ]]; then filters_browser; echo "E2E (filters only) green."; exit 0; fi
 status_icons_browser() {
@@ -406,7 +410,7 @@ undeliverable_browser() {
   echo "Browser E2E: a returned confirmation mail on the address page …"
   # The Rust tests send the mails, put the bounces into their own mailbox and start e2e/undeliverable.mjs.
   UNDELIVERABLE_BROWSER=1 cargo test --features e2e --test e2e -- --test-threads=1 \
-    bn_returned_confirmation_mail bn_refused_confirmation_mail bn_general_refusal
+    bn_returned_confirmation_mail bn_refused_confirmation_mail bn_general_refusal bn_resend_to_a_waiting_address
 }
 if [[ -n "${E2E_ONLY_UNDELIVERABLE:-}" ]]; then undeliverable_browser; echo "E2E (undeliverable only) green."; exit 0; fi
 if [[ -n "${E2E_ONLY_OVERVIEW:-}" ]]; then overview_browser; echo "E2E (overview only) green."; exit 0; fi

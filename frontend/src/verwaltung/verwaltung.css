@@ -358,7 +358,8 @@
   .page-scroll thead th {
     position: sticky;
     top: 0;
-    z-index: 1;
+    /* Above the controls in the rows (status symbols: 10), below the top bar (20). */
+    z-index: 11;
     background: var(--background);
   }
   /* Head of a detail page: back link, then title, state and actions side by side. */

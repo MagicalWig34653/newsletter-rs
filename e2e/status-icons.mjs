@@ -57,6 +57,22 @@ for (const height of rowHeights) assert.ok(Math.abs(height - placeholderRow) <= 
 const column = await page.getByRole('columnheader', { name: 'Status', exact: true }).evaluate((e) => e.getBoundingClientRect().width);
 assert.ok(column <= 90, `status column is ${column} px wide`);
 
+// A scrolled list: the symbol of a row passes under the column head, not over it.
+const onTop = await page.locator('.page-scroll').evaluate((scroller) => {
+  const before = scroller.getAttribute('style');
+  scroller.style.cssText += ';height:130px;max-height:130px;flex:none;overflow:auto';
+  const head = [...scroller.querySelectorAll('thead th')].find((th) => th.textContent.trim() === 'Status').getBoundingClientRect();
+  const mark = () => scroller.querySelectorAll('tbody tr')[1].querySelector('button[aria-label^="Status"]').getBoundingClientRect();
+  scroller.scrollTop += mark().top + mark().height / 2 - (head.top + head.height / 2);
+  const box = mark();
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  const result = { passed: Math.abs(box.top + box.height / 2 - (head.top + head.height / 2)) < 2, tag: hit.closest('th,td')?.tagName };
+  scroller.scrollTop = 0;
+  if (before === null) scroller.removeAttribute('style'); else scroller.setAttribute('style', before);
+  return result;
+});
+assert.deepEqual(onTop, { passed: true, tag: 'TH' }, 'the column head covers the symbols scrolling under it');
+
 const row = (email) => page.locator('main tbody tr').filter({ hasText: email });
 const card = (email) => page.locator('main ul li').filter({ hasText: email });
 const tip = (scope) => scope.getByTestId('status-word');

@@ -272,10 +272,10 @@
         <li class="list-row flex min-w-0 flex-col gap-3 rounded-xl border p-4">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <strong class="truncate">{m.bezeichnung}</strong>
+              <strong class="min-w-0 [overflow-wrap:anywhere]">{m.bezeichnung}</strong>
               {#if m.used_here && liste.length > 1}<span class="rounded-sm border px-2 text-xs font-medium text-muted-foreground">Versendet diesen Newsletter</span>{/if}
             </div>
-            <div class="truncate text-sm text-muted-foreground">{m.senders.length ? `Absender: ${m.senders.join(', ')}` : 'Noch kein Absender'}</div>
+            <div class="text-sm [overflow-wrap:anywhere] text-muted-foreground">{m.senders.length ? `Absender: ${m.senders.join(', ')}` : 'Noch kein Absender'}</div>
           </div>
           {#if m.passwort_fehlt}
             <Meldung art="fehler">Passwort fehlt – bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.</Meldung>

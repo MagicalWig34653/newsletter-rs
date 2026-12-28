@@ -22,8 +22,8 @@
         ghost:
           'hover:bg-muted hover:text-foreground dark:hover:bg-muted/50 aria-expanded:bg-muted aria-expanded:text-foreground',
         destructive:
-          // Red only on the way: a button that deletes is grey until the pointer is on it.
-          'border-border bg-background hover:bg-destructive hover:text-background focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40',
+          // A button that deletes says so in red, also without a pointer over it (there is none on a phone).
+          'border-border bg-background text-destructive hover:bg-destructive hover:text-background focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40',
         link: 'underline decoration-input underline-offset-4 hover:decoration-current',
       },
       size: {

@@ -34,6 +34,20 @@ const draft = (await post('campaigns', { betreff: 'Einladung zum Herbstfest', te
 await post('campaigns', { betreff: 'Neues aus der Praxis', text: 'Guten Tag, hier sind unsere Neuigkeiten.' });
 const mailKey = JSON.stringify(await get('signup-mails')).match(/"key":"([^"]*confirm)"/)[1];
 await post(`signup-mails/${mailKey}`, { subject: 'Bitte bestätigen', text: 'Guten Tag,\n\n{{confirm_link}}', html: '<p>Guten Tag,</p><p><a href="{{confirm_link}}">Bestätigen</a></p>', blocks: null, text_manual: true, revision: null });
+// Long, invented values: what the measured pages of 1.1.0 did not fit (UI check of card 6623D0B7).
+const LONG_NAME = 'Maximiliane Theodora von Langenfeld-Ostermann';
+const LONG_EMAIL = 'maximiliane-theodora.von-langenfeld-ostermann@beispielverein-am-stadtpark.example.test';
+await post('recipients', { email: LONG_EMAIL });
+for (const name of ['Kartenverkauf', 'Sommerfest', 'Rückenkurs am Dienstagabend']) await post('tags', { name });
+await post('roles', { name: 'Theke', description: 'Pflegt die Empfängerliste', rights: ['kontakte.lesen'] });
+await post('users', { name: LONG_NAME, email: 'maximiliane@example.test', roles: ['Theke'] });
+// One picture that was fetched once: its page then draws the days of the fetches.
+await first.goto(`${BASE}/admin/drafts`);
+const picture = await post('media', { filename: 'logo-beispiel.png', data: (await first.screenshot({ clip: { x: 0, y: 0, width: 120, height: 60 } })).toString('base64'), alt_text: 'Logo Beispielpraxis' });
+const pictureInfo = await get(`media/${picture.id}`);
+assert.equal((await owner.request.get(pictureInfo.url)).status(), 200);
+const tested = (await post('campaigns', { betreff: 'Winterpause', text: 'Guten Tag, wir machen Pause.' })).id;
+await post(`campaigns/${tested}/test`);
 const state = await owner.storageState();
 
 // ---------- the checks ----------
@@ -53,6 +67,34 @@ const surfaces = (locator) => locator.evaluate((el) => {
   while (below && getComputedStyle(below).backgroundColor === 'rgba(0, 0, 0, 0)') below = below.parentElement;
   return { own: getComputedStyle(el).backgroundColor, below: getComputedStyle(below ?? document.body).backgroundColor };
 });
+/** How much of a preview frame's visible width the page inside it really paints (1 = all of it). WebKit scaled the
+ * content of a zoomed frame a second time: the box looked right, the mail filled only its left half. */
+async function painted(p, frame) {
+  await frame.scrollIntoViewIfNeeded();
+  await (await (await frame.elementHandle()).contentFrame()).evaluate(() => {
+    const bar = document.createElement('div');
+    // One property at a time: Firefox holds `cssText` against the page's style policy.
+    Object.assign(bar.style, { position: 'fixed', top: '0', left: '0', width: '100%', height: '40px', background: '#f0f', zIndex: '9999' });
+    document.body.append(bar);
+  });
+  await settle(p);
+  const box = await frame.boundingBox();
+  const clip = { x: box.x, y: box.y + 4, width: Math.min(box.width, p.viewportSize().width - box.x), height: 1 };
+  const png = (await p.screenshot({ clip })).toString('base64');
+  // Counted in an empty page: the administration's policy does not let its own page load a data: URL.
+  const blank = await p.context().newPage();
+  const share = await blank.evaluate(async (data) => {
+    const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const canvas = new OffscreenCanvas(img.width, 1).getContext('2d');
+    canvas.drawImage(img, 0, 0);
+    const pixels = canvas.getImageData(0, 0, img.width, 1).data;
+    let hit = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 180 && pixels[i + 1] < 90 && pixels[i + 2] > 180) hit++;
+    return hit / img.width;
+  }, png);
+  await blank.close();
+  return share;
+}
 /** Contrast ratio of two opaque sRGB colours (WCAG). */
 const contrast = (one, two) => {
   const [hi, lo] = [one, two].map((c) => c.slice(0, 3).map((v) => v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)
@@ -398,6 +440,162 @@ async function walkThrough(engine, browser, device, viewport) {
     await q.close();
   });
 
+  // ----- Found by the UI check before 1.1.0 (card 6623D0B7) -----
+  /** Containers that hold more than they show sideways. */
+  const tooWide = (selector) => p.locator(selector).evaluateAll((all) => all.filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+    .map((el) => `${el.tagName} ${el.scrollWidth}px in ${el.clientWidth}px: ${el.textContent.trim().slice(0, 60)}`));
+  const noSidewaysPage = async () => assert.equal(await p.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)), 0, 'the page is wider than the screen');
+
+  await check(`${tag} delete button is red`, async () => {
+    await open('/drafts');
+    await p.getByRole('checkbox', { name: 'Entwurf „Neues aus der Praxis“ auswählen' }).click();
+    await p.getByTestId('selection-bar').getByRole('button', { name: /löschen/i }).click();
+    const button = p.getByRole('dialog').getByRole('button', { name: 'Endgültig löschen' });
+    await button.waitFor();
+    await p.mouse.move(0, 0);
+    for (const colorScheme of ['light', 'dark']) {
+      await p.emulateMedia({ colorScheme });
+      await settle(p);
+      const [r, g, b] = await rgb(p, await button.evaluate((el) => getComputedStyle(el).color));
+      await shot(`delete-red-${colorScheme}`);
+      assert.ok(r > g + 60 && r > b + 30, `red label without hovering (${colorScheme}), is ${r},${g},${b}`);
+    }
+    await p.emulateMedia({ colorScheme: 'light' });
+  });
+
+  await check(`${tag} long name on the people page`, async () => {
+    await open('/people');
+    await p.getByText(LONG_NAME).first().waitFor();
+    await settle(p);
+    await shot('people-long-name');
+    await noSidewaysPage();
+    assert.deepEqual(await tooWide('.list-row strong'), [], 'the name is cut off');
+  });
+
+  await check(`${tag} tables at 1024 px`, async () => {
+    if (viewport.width !== DESKTOP.width) return;
+    await p.setViewportSize({ width: 1024, height: 768 });
+    try {
+      for (const path of ['/tags', '/recipients']) {
+        await open(path);
+        await p.locator('table').first().waitFor();
+        await settle(p);
+        await shot(`table-1024${path.replace('/', '-')}`);
+        await noSidewaysPage();
+        assert.deepEqual(await p.locator('table').evaluateAll((all) => all.filter((t) => t.getBoundingClientRect().width > t.parentElement.clientWidth + 1)
+          .map((t) => `${Math.round(t.getBoundingClientRect().width)}px in ${t.parentElement.clientWidth}px`)), [], `the table on ${path} is cut off`);
+        // Buttons of one row stand next to each other.
+        if (path === '/tags') assert.deepEqual(await p.locator('tbody tr td:last-child').evaluateAll((all) => all.map((td) => new Set([...td.querySelectorAll('button, a')].map((b) => Math.round(b.getBoundingClientRect().top))).size).filter((rows) => rows > 1)), [], 'row buttons are stacked');
+        if (path === '/tags') assert.deepEqual(await p.locator('tbody tr td:last-child button').evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().height)).filter((h) => h > 44)), [], 'a label breaks inside its button');
+      }
+    } finally {
+      await p.setViewportSize(viewport);
+    }
+  });
+
+  await check(`${tag} toolbar in the reader mail`, async () => {
+    await open('/reader-mails');
+    await p.getByRole('link', { name: /Bestätig/ }).first().click();
+    const toolbar = p.getByRole('toolbar', { name: 'Mail bearbeiten' });
+    await toolbar.waitFor();
+    await settle(p);
+    await shotBoth('reader-mail-toolbar');
+    for (const colorScheme of ['light', 'dark']) {
+      await p.emulateMedia({ colorScheme });
+      await settle(p);
+      const s = await surfaces(toolbar);
+      assert.equal(s.own, s.below, `the toolbar has the colour of its card (${colorScheme})`);
+    }
+    await p.emulateMedia({ colorScheme: 'light' });
+  });
+
+  await check(`${tag} done step is green`, async () => {
+    await open(`/drafts/${tested}`);
+    if (viewport.width < 1280) await p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).click();
+    const tick = p.locator('.draft-release li').first().locator('span[aria-hidden="true"]');
+    await tick.waitFor();
+    const [r, g, b] = await rgb(p, await tick.evaluate((el) => getComputedStyle(el).color));
+    assert.ok(g > r + 40 && g > b + 20, `green tick, is ${r},${g},${b}`);
+  });
+
+  await check(`${tag} days of the fetches`, async () => {
+    const errors = [];
+    const note = (e) => errors.push(e.message);
+    p.on('pageerror', note);
+    try {
+      await open(`/media/${picture.id}`);
+      await p.getByText(/Abrufe? insgesamt/).waitFor();
+      await settle(p);
+      await shot('media-fetches');
+    } finally {
+      p.off('pageerror', note);
+    }
+    assert.deepEqual(errors, []);
+  });
+
+  await check(`${tag} mail preview in the branding`, async () => {
+    const errors = [];
+    const note = (e) => errors.push(e.message.slice(0, 80));
+    p.on('pageerror', note);
+    try {
+      await open('/settings/branding');
+      const tab = p.getByRole('tab', { name: 'Mail' });
+      // On narrow screens the preview is folded away behind its own button.
+      if (!(await tab.isVisible())) await p.getByRole('button', { name: /Vorschau/ }).first().click();
+      await tab.click();
+      await p.getByTestId('preview-mail').locator('iframe').waitFor();
+      await p.waitForTimeout(1200);
+    } finally {
+      p.off('pageerror', note);
+    }
+    assert.deepEqual(errors, []);
+  });
+
+  if (device === 'desktop') {
+    await check(`${tag} tag bucket in the send column`, async () => {
+      await p.setViewportSize({ width: 1440, height: 900 });
+      try {
+        await open(`/drafts/${draft}`);
+        const recipients = p.locator('.draft-release, main').first();
+        await recipients.getByRole('button', { name: 'Ändern', exact: true }).click();
+        const box = p.getByRole('checkbox', { name: /Kartenverkauf/ });
+        await box.check();
+        const select = p.getByLabel('Fach für Tag „Kartenverkauf“');
+        // As wide as its longest entry needs, measured on a copy left to size itself.
+        const [has, needs] = await select.evaluate((el) => {
+          el.value = 'any';
+          // The fonts of a Linux desktop are wider than those of a Mac; Verdana stands in for them.
+          el.style.fontFamily = 'Verdana';
+          const copy = el.cloneNode(true);
+          Object.assign(copy.style, { position: 'absolute', width: 'max-content', margin: '0' });
+          el.after(copy);
+          const widths = [el.getBoundingClientRect().width, copy.getBoundingClientRect().width];
+          copy.remove();
+          return widths;
+        });
+        await shot('send-column-tags');
+        await box.uncheck();
+        await settle(p);
+        assert.ok(has >= needs - 0.5, `the choice is cut off: ${has} of ${needs} px`);
+      } finally {
+        await p.setViewportSize(viewport);
+      }
+    });
+  }
+
+  await check(`${tag} texts are whole`, async () => {
+    if (viewport.width === DESKTOP.width) await p.setViewportSize({ width: 1024, height: 768 });
+    try {
+      for (const [path, selector] of [['/import', '[id^="datei-"][id$="-name"]'], ['/mail-servers', '.text-muted-foreground.text-sm'], ['/senders', '.text-muted-foreground.text-sm']]) {
+        await open(path);
+        await settle(p);
+        assert.deepEqual(await tooWide(selector), [], `cut off on ${path}`);
+      }
+    } finally {
+      await p.setViewportSize(viewport);
+    }
+  });
+
   await ctx.close();
 }
 
@@ -408,6 +606,32 @@ for (const [engine, browser] of engines) {
   await walkThrough(engine, browser, 'tablet', TABLET);
   await walkThrough(engine, browser, 'phone', PHONE);
   console.log(`${engine} walked through`);
+}
+
+// A phone scales a wide mail down in three places; the mail has to fill its frame in each. After the walk: the wide
+// draft would change the lists measured there.
+const wide = (await post('campaigns', { betreff: 'Breite Einladung', text: 'Liebe Familien.', html: '<table width="700"><tr><td><h1>Herbstfest im Garten</h1></td></tr></table>' })).id;
+for (const [engine, browser] of engines) {
+  // Firefox does not paint the bar `painted` puts into a sandboxed frame; the defect was WebKit's.
+  if (engine === 'firefox') { await browser.close(); continue; }
+  const p = await (await browser.newContext({ locale: 'de-DE', viewport: PHONE, storageState: state })).newPage();
+  p.setDefaultTimeout(10_000);
+  const scaled = (name, path, show, frame) => check(`${engine} phone scaled mail ${name}`, async () => {
+    await p.goto(`${BASE}/admin${path}`);
+    await p.locator('h1').first().waitFor();
+    await show();
+    await p.locator(frame).first().waitFor();
+    await p.waitForTimeout(800);
+    if (IMAGES) await p.screenshot({ path: `${IMAGES}/scaled-${name.replace(/\W+/g, '-')}-${engine}.png` });
+    const share = await painted(p, p.locator(frame).first());
+    assert.ok(share > 0.9, `the mail fills ${Math.round(share * 100)} % of its frame`);
+  });
+  await scaled('in the text editing', `/drafts/${wide}`, () => p.frameLocator('iframe[title="Mail zum Ändern"]').getByText('Herbstfest im Garten').waitFor(), 'iframe[title="Mail zum Ändern"]');
+  await scaled('in the reader mail preview', '/reader-mails', async () => {
+    await p.getByRole('link', { name: /Bestätig/ }).first().click();
+    await p.getByRole('button', { name: 'Vorschau', exact: true }).click();
+  }, 'iframe[title="Vorschau der Mail (HTML)"]');
+  await scaled('when converting into blocks', `/drafts/${draft}`, () => p.getByRole('button', { name: 'In Bausteine umwandeln …' }).click(), '[data-testid="convert-after"] iframe');
   await browser.close();
 }
 assert.deepEqual(failures, [], `${failures.length} checks failed:\n${failures.join('\n')}`);

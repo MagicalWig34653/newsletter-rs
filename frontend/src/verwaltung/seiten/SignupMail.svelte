@@ -350,7 +350,7 @@
         </section>
       {/if}
 
-      <form class="flex flex-col gap-4 rounded-xl border p-5" onsubmit={onSubmit} novalidate>
+      <form class="flex flex-col gap-4 rounded-xl border p-5 [--mail-bar-surface:var(--background)]" onsubmit={onSubmit} novalidate>
         <h2 class="m-0 text-base">Inhalt</h2>
         {#if !isPage}
           <Field id="signup-subject" titel="Betreff" fehler={fieldErrors.subject}>

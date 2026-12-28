@@ -4373,6 +4373,13 @@ on a phone.
   animations half-way and checks that the top bar, the selection bar and a dialog stay on top. No View Transitions again
   without that check on an iPhone.
 
+## 2026-12-27 – Findings of the UI check before 1.1.0 (card 6623D0B7)
+
+- **Decision:** buttons that delete have a red label at rest, not only under the pointer; the fill stays for the
+  hover. **Reason:** on a phone there is no pointer, so “Endgültig löschen” looked like any other button.
+- **Decision:** names, senders and addresses in lists wrap instead of ending in “…”. **Reason:** the cut part was
+  the only place that showed it.
+
 ## 2026-12-26 – Returned confirmation mails (card 82918C5C)
 
 - **Own table `confirmation_mails`** (migration 0097): one row per confirmation mail with a random mark, address and
@@ -4419,6 +4426,39 @@ on a phone.
   there fits already: green = fine, yellow = waits, red = failed, grey = ended or not needed; the colour sits on the
   symbol, the word stays in text colour.
 
+## 2026-12-25 – Gespeicherte Ansichten der Empfängerliste (Karte 7E4452B8, Konzept 8)
+
+- **Rechte:** Wer Empfänger sehen darf (`kontakte.lesen`), speichert Ansichten, auch für alle. Ändern und löschen darf,
+  wer sie angelegt hat, bei geteilten auch, wer den Newsletter verwaltet (`kunde.verwalten`). „Nur für mich“ stellt nur
+  die anlegende Person ein, sonst verschwände eine Ansicht bei jemandem, der sie nicht mehr sieht. **Grund:** Konzept 8
+  und Karte („Geteilte Ansichten ändern nur Personen mit dem passenden Recht“).
+- **Eine Regel für Oberfläche und Assistent** (`src/saved_views.rs`). Eine private Ansicht sieht niemand sonst, auch
+  nicht, wer verwaltet. Ins Protokoll kommen nur Änderungen an geteilten Ansichten.
+- **Was eine Ansicht merkt:** Suche und Filter. Die Auswahl aus einem Entwurf nicht: Sie gehört zu diesem Entwurf. Eine
+  Ansicht mit Adressgruppe oder Herkunft sieht nur, wer Empfänger aller Newsletter lesen darf. Gelöschte Tags fallen
+  wie bei einem Link weg, mit Hinweis.
+- **Menü:** „Ansicht: …“ neben „+ Filter“, als Fenster (am Handy von unten). Gespeichert wird nur dort.
+  Die Trefferzahl wird beim Öffnen gezählt, deshalb höchstens 50 Ansichten je Person.
+- **Speichern von der Seite aus:** Ist gefiltert und noch nicht gespeichert, steht neben der Auswahl „Als Ansicht
+  speichern“ (Konzept Bild 8.1, Abnahme 25.12.). Der Link öffnet dasselbe Fenster mit dem Namensfeld.
+- **Überschreiben** fragt nach, sagt bei geteilten Ansichten „für alle“ und lässt sich im Fenster zurücknehmen. Grund:
+  Sonst ersetzt ein Klick den Filter aller ohne Rückweg.
+- **Liste als Spalte** (`saved_views.list`): Weitere Listen kommen ohne neue Tabelle dazu; bisher nur `recipients`.
+
+## 2026-12-28 – Saved views: migration renumbered (card 7E4452B8)
+
+- **Decision:** `saved_views` is migration 0098. **Reason:** main took 0095 to 0097 (release 1.1.0) in the meantime;
+  whoever merges last renumbers. Additive as before.
+
+## 2026-12-28 – Invite an unconfirmed address again (card FA47360C)
+
+- **Decision:** „Bestätigungs-Mail erneut senden“ is on the page of every address that waits for a confirmation, exactly
+  once: in the header, or in the „unzustellbar“ box when a mail came back. It takes the existing way of „Empfänger
+  hinzufügen“ (same right `kontakte.anlegen`, same pause, same question before the mail); MCP does it with `contact_add`.
+  **Reason:** the card; the button existed only after a returned mail, and a second way of sending would need its own limits.
+- **Decision:** Several newsletters: the mail goes to the newsletter the address waits for, also when it is confirmed
+  at another one. With two or more waiting ones the page asks which. Unsubscribed and excluded addresses get no button.
+
 ## 2026-12-27 – Shared status labels in the administration (card AFC6A363)
 
 - The DNS check stores advisory findings separately so the sender list and the detail show the same status on reload.
@@ -4428,3 +4468,9 @@ on a phone.
 - A ready bot-protection entry is green, an entry explicitly without protection red, and an unused or unconfigured
   entry grey. Spam advice is yellow because it calls for review. A draft, an archived newsletter and a disabled reader
   mail are grey.
+
+## 2026-12-28 – Status review on current main (card AFC6A363)
+
+- Sender DNS warnings now use migration 0099. Saved views already use 0098 on main.
+- A missing optional MX record is grey. The row still explains that replies cannot be received and shows the entry to add.
+- On the person page the status by the name carries the colour. The explanation and the effect on roles use ordinary text.

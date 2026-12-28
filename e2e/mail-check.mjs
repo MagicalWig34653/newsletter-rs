@@ -72,6 +72,21 @@ const step = (id) => dialog.getByTestId(`check-step-${id}`);
 const button = (scope, name) => scope.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
 const settled = () => dialog.locator('.appear').evaluateAll((all) => Promise.all(all.flatMap((e) => e.getAnimations().map((a) => a.finished))));
 
+async function sameBaseline(row, titleSelector, name) {
+  const [title, status] = await row.evaluate((element, heading) => {
+    const word = element.querySelector('svg[data-status-tone] + span');
+    return [element.querySelector(heading), word].map((text) => {
+      const marker = document.createElement('span');
+      marker.style.display = 'inline-block';
+      text.append(marker);
+      const baseline = marker.getBoundingClientRect().bottom;
+      marker.remove();
+      return baseline;
+    });
+  }, titleSelector);
+  assert.ok(Math.abs(title - status) < 1, `${name}: title and status baselines differ (${title} / ${status})`);
+}
+
 /** The dialog in four versions, tall enough to show the whole report; nothing may scroll sideways. */
 async function images(name, { tall = true } = {}) {
   for (const [device, width, height] of [['desktop', 1280, tall ? 1750 : 800], ['phone', 390, tall ? 2300 : 844]]) {
@@ -175,6 +190,7 @@ assert.ok(!commands.some((c) => /^(RCPT|DATA)/i.test(c)), 'the check must not se
 await settled();
 const { y: titleAfter } = await stepTitle.boundingBox();
 assert.ok(Math.abs(titleAfter - titleBefore) < 1, `connection check shifts its first title: ${titleBefore} → ${titleAfter}`);
+await sameBaseline(step('resolve'), 'p', 'Servername auflösen');
 await assertStatus(p, step('login'), 'success', 'in Ordnung');
 await images('02-check-connection-ok');
 await button(dialog, 'Schließen').click();
@@ -200,6 +216,7 @@ assert.equal(await dnsRecord('dmarc').getAttribute('data-status'), 'missing');
 await assertStatus(p, dnsRecord('dkim'), 'error', 'fehlt');
 await assertStatus(p, dnsRecord('spf'), 'neutral', 'offen');
 await assertStatus(p, dnsRecord('mx'), 'success', 'in Ordnung');
+await sameBaseline(dnsRecord('mx'), 'p > span:first-child', 'MX');
 await dnsRecord('dmarc').getByText('_dmarc.example.test', { exact: true }).waitFor();
 const dmarcValue = 'v=DMARC1; p=none; rua=mailto:praxis@example.test';
 await dnsRecord('dmarc').getByText(dmarcValue, { exact: true }).waitFor();
@@ -219,13 +236,19 @@ assert.equal(await p.evaluate(() => navigator.clipboard.readText()), dmarcValue)
 
 // A record that forbids every server is wrong, not fine.
 records['TXT example.test'] = ['v=spf1 -all'];
+const mxRecords = records['MX example.test'];
+delete records['MX example.test'];
 await button(p, 'Erneut prüfen').click();
 await p.locator('[data-testid="dns-record-spf"][data-status="failed"]').waitFor({ timeout: 20000 });
 await dnsRecord('spf').getByText('erlaubt keinem Server', { exact: false }).waitFor();
+await assertStatus(p, dnsRecord('mx'), 'neutral', 'fehlt');
+await dnsRecord('mx').getByText('· freiwillig').waitFor();
+await statusPictures(p, 'dns-mx-freiwillig', 'Fehlendes MX ist grau. Darunter steht die Folge für Antworten.', dnsRecord('mx'));
 // The present record has to be changed, not a second one entered.
 await dnsRecord('spf').getByText('Den vorhandenen Eintrag durch diesen Wert ersetzen', { exact: false }).waitFor();
 await images('04-sender-spf-forbids');
 records['TXT example.test'] = ['v=spf1 ip4:127.0.0.1 ~all'];
+records['MX example.test'] = mxRecords;
 
 // The entries are made at the domain: the key of the program, then the DMARC entry.
 records[`TXT ${dkimName}`] = [dkimValue];

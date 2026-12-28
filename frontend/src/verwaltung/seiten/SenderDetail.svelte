@@ -65,7 +65,7 @@
 {#snippet field(label: string, text: string, what: string)}
   <dt class="pt-1 text-muted-foreground">{label}</dt>
   <dd class="m-0 flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:gap-2">
-    <code class="max-w-full min-w-0 rounded bg-muted px-1.5 py-1 break-all sm:flex-1">{text}</code>
+    <code class="max-w-full min-w-0 rounded bg-muted px-1.5 py-1 [overflow-wrap:anywhere] sm:flex-1">{text}</code>
     <Button variant="outline" size="sm" class="h-7 shrink-0 px-2" onclick={() => copy(text)} aria-label="{label} kopieren ({what})">
       {#if copied === text}<Check size={14} aria-hidden="true" />Kopiert{:else}<Copy size={14} aria-hidden="true" />Kopieren{/if}
     </Button>
@@ -110,8 +110,12 @@
           <li class="rounded-xl border p-4" data-testid="dns-record-{record.id}" data-status={record.status}>
             <div class="min-w-0 flex-1">
               <p class="m-0 flex flex-wrap items-baseline gap-x-2 font-medium">
-                {record.title}
-                <StatusLabel status={checkMarks[record.status]} word={notNeeded(record) ? 'nicht nötig' : WORD[record.status]} class="text-[13px] font-normal" />
+                <span>{record.title}</span>
+                <StatusLabel
+                  status={record.optional && record.status === 'missing' ? 'neutral' : checkMarks[record.status]}
+                  word={notNeeded(record) ? 'nicht nötig' : WORD[record.status]}
+                  class="text-[13px] font-normal"
+                />
                 {#if record.optional && !notNeeded(record)}<span class="text-[13px] font-normal text-muted-foreground">· freiwillig</span>{/if}
               </p>
               <p class="m-0 mt-0.5 text-sm break-words">{record.message}</p>

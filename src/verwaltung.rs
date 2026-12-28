@@ -150,6 +150,15 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(empfaenger_liste).post(empfaenger_anlegen),
         )
         .route("/admin/api/recipients.csv", get(empfaenger_csv))
+        .route(
+            "/admin/api/saved-views",
+            get(saved_views::list).post(saved_views::create),
+        )
+        .route("/admin/api/saved-views/{id}", post(saved_views::update))
+        .route(
+            "/admin/api/saved-views/{id}/delete",
+            post(saved_views::delete),
+        )
         .route("/admin/api/tags", get(tags::liste).post(tags::anlegen))
         .route("/admin/api/tags/{id}", post(tags::aendern))
         .route("/admin/api/tags/{id}/delete", post(tags::loeschen))
@@ -860,6 +869,7 @@ mod link_address;
 mod mail_editor;
 mod media;
 mod people;
+mod saved_views;
 mod senders;
 mod signup_mails;
 mod tags;
@@ -2465,7 +2475,8 @@ async fn empfaenger_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> 
     if let Err(r) = kontakt_gate(&a, &s, id, &umfang).await {
         return r;
     }
-    match empfaenger_daten(&a, &a.o.store.fuer(s.mandant), id, &umfang).await {
+    let may_add = s.zugriff.scope("kontakte.anlegen");
+    match empfaenger_daten(&a, &a.o.store.fuer(s.mandant), id, &umfang, &may_add).await {
         Ok(v) => ok(v),
         Err(e) => store_fehler("Read recipient", e),
     }
@@ -2495,6 +2506,7 @@ async fn empfaenger_daten(
     st: &Store,
     id: u64,
     umfang: &Scope,
+    may_add: &Scope,
 ) -> Result<Value, StoreError> {
     let p = st.pool();
     // nl-frei: the caller has passed `kontakt_gate`
@@ -2561,11 +2573,20 @@ async fn empfaenger_daten(
     // With several newsletters each subscription speaks for itself; the entry only mirrors one of them.
     let several = st.newsletter_liste().await?.len() > 1;
     let records = st.subscription_records(id, umfang).await?;
-    // „Bestätigungs-Mail erneut senden“ takes the way of adding a recipient, which needs the newsletter.
-    let resend_newsletter = records
+    // „Bestätigungs-Mail erneut senden“ takes the way of adding a recipient, which needs the newsletter: every one the
+    // address waits for and the person may add to. An address without any subscription row goes to the default one.
+    let status = r.get::<String, _>(1);
+    let mut resend_newsletters: Vec<Value> = records
         .iter()
-        .find(|x| x.current == 1 && x.status == "pending")
-        .map(|x| x.newsletter_id);
+        .filter(|x| x.current == 1 && x.status == "pending" && may_add.includes(x.newsletter_id))
+        .map(|x| json!({"id": x.newsletter_id, "name": x.newsletter}))
+        .collect();
+    if status == "pending" && !records.iter().any(|x| x.current == 1) {
+        resend_newsletters.push(json!({"id": null, "name": null}));
+    }
+    if status == "cleaned" {
+        resend_newsletters.clear();
+    }
     let per_newsletter = several && records.iter().any(|x| x.current == 1);
     if !per_newsletter && let Some(at) = t(6) {
         verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
@@ -2750,7 +2771,7 @@ async fn empfaenger_daten(
             "undeliverable_since": failure.as_ref().map(|f| f.at),
             "undeliverable_address_named": failure.as_ref().map(|f| f.address_named),
             "new_address_failure": new_address_failure,
-            "resend_newsletter": resend_newsletter,
+            "resend_newsletters": resend_newsletters,
             "neue_adresse_abgelaufen": neue_adresse.is_some()
                 && t(13).is_some_and(|e| e < millis((a.o.clock)())),
             "neue_adresse": neue_adresse,
@@ -4474,7 +4495,7 @@ async fn versand_freigeben(
                 &s,
                 "versand.freigeben",
                 ("campaign", Some(id)),
-                &format!("{n} Sendungen"),
+                &format!("{n} {}", if n == 1 { "Sendung" } else { "Sendungen" }),
             )
             .await;
             if let Some(at) = send_at {

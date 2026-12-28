@@ -5,6 +5,21 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Unbestätigte Adressen erneut einladen
+- Auf der Seite jeder Adresse, die noch nicht bestätigt ist, steht „Bestätigungs-Mail erneut senden“, auch wenn nie eine
+  Mail zurückkam. Bei mehreren Newslettern geht die Mail zu dem, auf den die Adresse wartet; sind es mehrere, wird
+  gefragt. Zwischen zwei Mails liegen weiterhin mindestens 15 Minuten.
+
+### Gespeicherte Ansichten auf „Empfänger“
+- Wer die Liste gefiltert hat, speichert den Filter unter einem Namen und ruft ihn über „Ansicht“ wieder auf, mit der
+  aktuellen Zahl der Empfänger. Eine Ansicht gilt nur für die eigene Person oder für alle dieses Newsletters.
+- Umbenennen, neu speichern und löschen: wer die Ansicht angelegt hat; geteilte Ansichten auch, wer den Newsletter
+  verwaltet. Der Assistent kann dasselbe mit denselben Rechten.
+- Ist gefiltert und noch nicht gespeichert, steht neben der Auswahl „Als Ansicht speichern“. Eine Ansicht zu
+  überschreiben fragt vorher nach und lässt sich zurücknehmen.
+
+## [1.1.0] – 2026-12-27
+
 ### Adressen: Status als farbiges Symbol
 - In der Liste steht statt des Worts ein Symbol in Statusfarbe. Das Wort erscheint beim Überfahren, Antippen und mit
   der Tastatur. Dieselben Symbole stehen im Status-Filter und auf der Seite einer Adresse vor dem Wort.
@@ -20,7 +35,17 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Die Seiten unter „Mails an Leser“ haben jetzt wie die Mails den Reiter „Text ändern“: Titel, Texte, Knöpfe und die
   Wörter des Anmeldeformulars lassen sich direkt in der Seite tippen.
 
-## [1.1.0] – 2026-12-27
+### Anzeige und Lesbarkeit
+- Knöpfe, die etwas löschen, sind rot, nicht erst beim Darüberfahren. Erledigte Schritte vor der Freigabe tragen
+  einen grünen Haken.
+- Nichts mehr ist seitlich abgeschnitten: „Personen & Rechte“ am Handy mit langen Namen, die Tabellen unter „Tags“
+  und „Empfänger“ am kleinen Laptop, die Zahlen zu den Schaubildern und die Werkzeugleiste unter „Mails an Leser“
+  (dort ohne grauen Kasten).
+- Lange Namen, Absender und Adressen stehen ganz da statt mit „…“.
+- Safari: Die Seite eines Bildes in „Medien“ mit Abrufen lädt wieder.
+- Das Protokoll schreibt bei genau einem Empfänger „1 Sendung“ statt „1 Sendungen“.
+- Safari und iPhone: Verkleinerte Mails (Vorschau der Leser-Mails, „Text ändern“, „In Bausteine umwandeln“) füllen
+  ihren Rahmen; bisher standen sie dort nur halb so breit.
 
 ### Verwaltung am Handy
 - Die Leiste am unteren Rand ist weg, sie doppelte das „Menü“ oben. Alle Bereiche stehen wie bisher im Menü; die

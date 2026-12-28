@@ -191,6 +191,8 @@ await images(p, '05-sender-dns-own-key');
 // The first sender is the default of all; now a test mail goes out, signed with the own key.
 await mailServers(p);
 await card(p, DEFAULT).getByText('Absender: Beispielpraxis <versand@example.test>').waitFor();
+await assertStatus(p, card(p, DEFAULT), 'neutral', 'Werden nicht abgeholt');
+await statusPictures(p, 'mailserver-liste', 'Der Mailserver zeigt in Grau, dass Rückläufer nicht abgeholt werden.', card(p, DEFAULT));
 await button(card(p, DEFAULT), `Test-Mail an mich (${DEFAULT})`).click();
 await card(p, DEFAULT).getByText('an chef@example.test unterwegs', { exact: false }).waitFor();
 assert.ok(await mail('chef@example.test', 'Test'), 'no test mail');

@@ -126,7 +126,10 @@
           class="preview-mail mx-auto block h-[56rem] border-0 bg-white xl:h-[max(20rem,calc(100vh-25rem))]"
           style:width={breite === 'handy' ? '390px' : '720px'}
           style:max-width={breite === 'handy' && !pfad ? '100%' : 'none'}
-          style:zoom={verkleinerung}
+          style:transform={verkleinerung < 1 ? `scale(${verkleinerung})` : null}
+          style:transform-origin="top left"
+          style:height={verkleinerung < 1 ? `${56 / verkleinerung}rem` : null}
+          style:margin={verkleinerung < 1 ? `0 ${-390 * (1 - verkleinerung)}px ${-56 * (1 / verkleinerung - 1)}rem 0` : null}
           bind:clientWidth={rahmenBreite}
         ></iframe>
       </div>
