@@ -57,6 +57,7 @@ async function returned() {
   await box().getByText(/Die Bestätigungs-Mail kam nicht an \(\d{2}\.\d{2}\.\d{4}/).waitFor();
   await box().getByText('Bitte prüfen Sie die Schreibweise').waitFor();
   assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 1, 'one way to change the address');
+  assert.equal(await resendButtons().count(), 1, 'one way to send the mail again');
   await images('mailbox', 'Seite einer Adresse, deren Postfach es nicht gibt. Ist klar, was los ist und was zu tun ist?');
 
   await box().getByRole('button', { name: 'Adresse ändern' }).click();
@@ -77,6 +78,7 @@ async function returned() {
   await box().getByText('Sie müssen nichts tun').waitFor();
   assert.equal(await box().getByText('Schreibweise').count(), 0, 'no advice without a way to follow it');
   assert.equal(await box().getByRole('button').count(), 0);
+  assert.equal(await resendButtons().count(), 0);
   await images('unsubscribed', 'Abgemeldete Person, deren Mail zur Wiederanmeldung nicht ankam.');
 
   await p.goto(`${BASE}/admin/recipients?statuses=undeliverable`);

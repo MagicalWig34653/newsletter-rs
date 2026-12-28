@@ -712,20 +712,25 @@ async fn bn_resend_to_a_waiting_address() {
         .fetch_one(app.store.pool())
         .await
         .unwrap();
-    for (email, newsletter) in [
-        (&both, first),
-        (&both, second),
-        (&mixed, first),
-        (&mixed, second),
-    ] {
+    for email in [&both, &mixed] {
         let (s, r) = app
             .v_post(
                 &chef,
                 "recipients",
-                json!({"email": email, "newsletter": newsletter}),
+                json!({"email": email, "newsletter": first}),
             )
             .await;
         assert_eq!(s, 200, "{r}");
+        // Signed up for the second one on the website as well, and not confirmed either.
+        sqlx::query(
+            "INSERT INTO abos (contact_id, newsletter_id, status, signup_at) \
+             SELECT id, ?, 'pending', UTC_TIMESTAMP(3) FROM contacts WHERE email = ?",
+        )
+        .bind(second)
+        .bind(email)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
     }
     // `mixed` confirmed the first newsletter only.
     sqlx::query(

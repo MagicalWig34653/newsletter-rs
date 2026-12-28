@@ -693,8 +693,8 @@ pub(super) fn address_tools() -> Vec<Value> {
     vec![
         json!({
             "name":"contact_add","title":"Empfänger hinzufügen",
-            "description":"Trägt eine Adresse ein, wie „Empfänger hinzufügen“ in der Verwaltung: Sie bekommt immer eine Bestätigungs-Mail und ist erst nach dem Klick darauf angemeldet; ohne Bestätigung geht es nicht. Schon Bestätigte bekommen keine Mail. Nur auf ausdrücklichen Wunsch und nur mit einer Adresse, die die Person selbst nennt.",
-            "inputSchema":{"type":"object","properties":{"newsletter":newsletter.clone(),"email":{"type":"string","description":"Neue Adresse"},"unblock":unblock.clone()},"required":["email"]},
+            "description":"Trägt eine Adresse ein, wie „Empfänger hinzufügen“ in der Verwaltung: Sie bekommt immer eine Bestätigungs-Mail und ist erst nach dem Klick darauf angemeldet; ohne Bestätigung geht es nicht. Schon Bestätigte bekommen keine Mail. Wartet eine Adresse noch auf die Bestätigung, schickt derselbe Aufruf die Bestätigungs-Mail erneut (höchstens alle 15 Minuten, 5 in 24 Stunden; bei mehreren Newslettern den nennen, auf den sie wartet). Nur auf ausdrücklichen Wunsch und nur mit einer Adresse, die die Person selbst nennt.",
+            "inputSchema":{"type":"object","properties":{"newsletter":newsletter.clone(),"email":{"type":"string","description":"Neue oder noch nicht bestätigte Adresse"},"unblock":unblock.clone()},"required":["email"]},
             "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}
         }),
         json!({

@@ -20,6 +20,7 @@
 
   let { id }: { id: string } = $props();
 
+  type Waiting = { id: number | null; name: string | null };
   type Kontakt = {
     id: number;
     email: string;
@@ -40,7 +41,8 @@
     undeliverable_reason: string | null;
     undeliverable_since: string | null;
     new_address_failure: { reason: string; at: string } | null;
-    resend_newsletter: number | null;
+    /** Newsletters this address waits to confirm; `id` null: no subscription row, the default newsletter. */
+    resend_newsletters: Waiting[];
     /** Mailbox or domain is missing, so the spelling may be wrong. */
     undeliverable_address_named: boolean | null;
     neue_adresse: string | null;
@@ -202,11 +204,26 @@
     blockedAddress = null;
   }
 
+  let choosing = $state(false);
+  const waiting = $derived(app.darf('kontakte.anlegen') ? (k?.resend_newsletters ?? []) : []);
+
+  /** With several waiting newsletters the person says which one the mail is for. */
+  function askResend() {
+    if (waiting.length > 1) choosing = true;
+    else void resend(waiting[0]);
+  }
+
   /** The same way as „Empfänger hinzufügen“, which sends a new mail to an address that waits for confirmation. */
-  async function resend() {
+  async function resend(target: Waiting) {
+    choosing = false;
     laeuft = true;
     ok = aktionsfehler = null;
-    const r = await anfrage<{ bestaetigung_gesendet: boolean; grund?: string | null }>('POST', 'recipients', { email: k!.email, ...(k!.resend_newsletter ? { newsletter: k!.resend_newsletter } : {}) });
+    const email = k!.email;
+    // Only a mail that came back before can come back „again“.
+    const returned = !!k!.undeliverable_reason;
+    // Only with several newsletters does the page list subscriptions; only then the name says something.
+    const which = subscriptions.length && target.name ? ` für „${target.name}“` : '';
+    const r = await anfrage<{ bestaetigung_gesendet: boolean; grund?: string | null }>('POST', 'recipients', { email, ...(target.id ? { newsletter: target.id } : {}) });
     laeuft = false;
     if (r.abgebrochen) return;
     if (r.status !== 200) {
@@ -214,10 +231,11 @@
       return;
     }
     await laden();
-    if (r.daten.bestaetigung_gesendet) ok = `Die Bestätigungs-Mail an ${k!.email} ist noch einmal raus. Kommt sie wieder zurück, steht das nach ein paar Minuten hier.`;
+    if (r.daten.bestaetigung_gesendet) ok = `Die Bestätigungs-Mail an ${email}${which} ist noch einmal raus. ${returned ? 'Kommt sie wieder zurück, steht das nach ein paar Minuten hier.' : 'Angemeldet ist die Adresse erst nach dem Klick auf den Link darin.'}`;
     else if (r.daten.grund === 'sperrfrist') aktionsfehler = 'Jetzt geht keine Bestätigungs-Mail raus: Zwischen zwei Versuchen liegen mindestens 15 Minuten, und je Adresse sind höchstens 5 Versuche in 24 Stunden möglich.';
     else if (r.daten.grund === 'versand_fehlgeschlagen') aktionsfehler = 'Die Bestätigungs-Mail ließ sich nicht verschicken. Bitte den Mailserver prüfen.';
-    else if (r.daten.grund === 'unzustellbar') aktionsfehler = `Die Bestätigungs-Mail an ${k!.email} wurde wieder sofort abgelehnt.`;
+    else if (r.daten.grund === 'unzustellbar') aktionsfehler = `Die Bestätigungs-Mail an ${email} wurde wieder sofort abgelehnt.`;
+    else aktionsfehler = 'Es ging keine Mail raus: Die Adresse wartet nicht mehr auf eine Bestätigung.';
   }
 
   function undeliverableAdvice(c: NonNullable<typeof k>) {
@@ -271,6 +289,10 @@
       <div class="flex items-center gap-2" data-testid="status-head"><Status status={k.status} unzustellbar={k.unzustellbar} withWord /></div>
     </div>
     <div class="flex flex-wrap gap-2">
+      <!-- With a returned mail the button sits next to the reason below. -->
+      {#if waiting.length && !k.undeliverable_reason}
+        <Button variant="outline" disabled={laeuft} onclick={askResend}>Bestätigungs-Mail erneut senden</Button>
+      {/if}
       <!-- „ohne“: no subscription, so nothing to unsubscribe; the person changes the address by signing up again. -->
       {#if k.status !== 'unsubscribed' && k.status !== 'cleaned' && k.status !== 'ohne'}
         {#if app.darf('kontakte.aendern')}
@@ -303,8 +325,8 @@
           {#if app.darf('kontakte.aendern') && (k.status === 'pending')}
             <Button size="sm" disabled={laeuft} onclick={changeAddress}>Adresse ändern</Button>
           {/if}
-          {#if app.darf('kontakte.anlegen') && k.status === 'pending'}
-            <Button variant="outline" size="sm" disabled={laeuft} onclick={resend}>Bestätigungs-Mail erneut senden</Button>
+          {#if waiting.length}
+            <Button variant="outline" size="sm" disabled={laeuft} onclick={askResend}>Bestätigungs-Mail erneut senden</Button>
           {/if}
         </div>
       </Meldung>
@@ -468,6 +490,23 @@
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (frage = false)}>Abbrechen</Button>
       <Button variant="destructive" disabled={laeuft} onclick={abmelden}>{laeuft ? 'Wird abgemeldet …' : 'Empfänger abmelden'}</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={choosing}>
+  <Dialog.Content class="sm:max-w-md">
+    <Dialog.Header>
+      <Dialog.Title>Für welchen Newsletter?</Dialog.Title>
+      <Dialog.Description class="break-words">{k?.email} hat mehrere Anmeldungen noch nicht bestätigt. Jede Bestätigungs-Mail gilt für einen Newsletter.</Dialog.Description>
+    </Dialog.Header>
+    <div class="grid gap-2">
+      {#each waiting as w (w.id)}
+        <Button variant="outline" class="h-auto min-h-11 whitespace-normal" onclick={() => resend(w)}>{w.name}</Button>
+      {/each}
+    </div>
+    <Dialog.Footer>
+      <Button variant="ghost" onclick={() => (choosing = false)}>Abbrechen</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
