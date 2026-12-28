@@ -112,7 +112,7 @@
   <button type="button" class="flex w-full cursor-pointer items-center justify-between gap-2 border-0 border-t bg-transparent py-2 text-left text-sm underline underline-offset-4 pointer-coarse:min-h-11" aria-expanded={open} onclick={toggle}>{label}<ChevronDown size={16} class="shrink-0 {open ? 'rotate-180' : ''}" aria-hidden="true" /></button>
 {/snippet}
 
-<div class="mx-auto flex w-full max-w-[880px] flex-col">
+<div class="page-scroll mx-auto flex w-full max-w-[880px] flex-col">
 {#if fehler && !d}
   <div>{@render back()}</div>
   <Ladefehler text={fehler} {erneut} endgueltig={nichtDa} />

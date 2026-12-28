@@ -471,10 +471,14 @@
   function pasteMail() {
     mode = 'html';
   }
-  /** Stays in the place the page gives, or in the editor (then it is a sheet). */
+  /** Stays in the place the page gives, or in the editor (then it is a sheet). Moved, never built anew: what is open
+   *  inside (the choice of an image) stays when the window crosses the width where the place changes. */
   function portal(node: HTMLElement, target: HTMLElement | null) {
-    target?.appendChild(node);
-    return { destroy: () => node.remove() };
+    const home = document.createComment('block settings');
+    node.before(home);
+    const place = (to: HTMLElement | null) => (to ? to.appendChild(node) : home.after(node));
+    place(target);
+    return { update: place, destroy: () => (node.remove(), home.remove()) };
   }
   export function menuItems(): { label: string; hint?: string; run: () => void; testid?: string; locked?: boolean }[] {
     const offered = new Set(modes.map((m) => m.id));
@@ -651,7 +655,6 @@
       </div>
     </div>
     {#if blockOpen && selected !== null && blocks?.[selected]}
-      {#key !!settingsTarget}
         <div class="block-panel {settingsTarget ? 'rounded-xl border p-4' : 'block-sheet'}" data-testid="block-panel" bind:this={settingsBox} use:portal={settingsTarget}>
           <div class="mb-2 flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" size="sm" class="pointer-coarse:h-11" onclick={() => (adding = (selected ?? 0) + 1)}><Plus size={14} aria-hidden="true" />Darunter einfügen</Button>
@@ -661,7 +664,6 @@
             <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
           {/key}
         </div>
-      {/key}
     {/if}
   {:else if mode === 'text' && typeable}
     {#if convertible && !small}{@render convertHint()}{/if}
