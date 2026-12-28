@@ -1286,7 +1286,7 @@ assert.equal(await p.getByText('noch nicht eingerichtet').count(), 0, 'Einladung
   await shown.getByRole('button', { name: 'Kopiert' }).waitFor();
   assert.equal(await p.evaluate(() => navigator.clipboard.readText()), first);
   await shown.getByRole('button', { name: 'Fertig' }).click();
-  await p.getByRole('link', { name: 'Otto Ohnepost bearbeiten' }).click();
+  await p.locator('main').getByRole('link', { name: 'Otto Ohnepost', exact: true }).click();
   await h1(p, 'Otto Ohnepost');
   await p.getByRole('button', { name: 'Link zum Weitergeben anzeigen' }).click();
   const again = p.getByRole('dialog', { name: 'Link für Otto Ohnepost' });
@@ -1373,7 +1373,7 @@ await p.getByText('Das ist Ihr eigener Zugang.', { exact: false }).waitFor();
 assert.equal(await p.getByRole('button', { name: 'Sperren', exact: true }).count(), 0, 'Sperren auf der eigenen Seite');
 await p.getByRole('link', { name: 'Alle Personen' }).click();
 // Lock Paula: they are logged out at once.
-await p.getByRole('link', { name: 'Paula Pflege bearbeiten' }).click();
+await p.locator('main').getByRole('link', { name: 'Paula Pflege', exact: true }).click();
 await h1(p, 'Paula Pflege');
 await p.getByRole('button', { name: 'Zugang zurücksetzen' }).waitFor();
 await p.getByRole('button', { name: 'Sperren', exact: true }).click();
