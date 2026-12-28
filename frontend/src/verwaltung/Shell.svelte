@@ -1,12 +1,12 @@
 <script lang="ts">
   import { brand, loadBrand, logoSrc } from './brand.svelte';
   void loadBrand();
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { Tooltip } from 'bits-ui';
   import { ChevronsUpDown, LogOut, Menu, Moon, PanelLeft, Send, UserRound, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { abmelden, app, href, kundeWechseln, teilpfad, type NewsletterShort } from './api.svelte';
-  import { BEREICHE, MENU_GROUPS, bereichZu, sichtbar } from './navigation';
+  import { BEREICHE, MENU_GROUPS, bereichZu, sichtbar, viewsOf } from './navigation';
   import Darstellung from './Darstellung.svelte';
 
   let { titel, children }: { titel: string; children: Snippet } = $props();
@@ -88,15 +88,15 @@
     return () => m.removeEventListener('change', neu);
   });
 
-  // After every page change: drawer closed, focus on the content.
-  let erster = true;
+  // After every page change: drawer closed, focus on the content. A switch between the two views of „Personen &
+  // Rechte“ keeps the focus on the switch.
+  let previous: string | null = null;
   $effect(() => {
     void app.pfad;
     schublade = false;
-    if (erster) {
-      erster = false;
-      return;
-    }
+    const from = previous;
+    previous = untrack(teilpfad);
+    if (from === null || (viewsOf(from) === 'people' && viewsOf(previous) === 'people')) return;
     void tick().then(() => inhalt?.focus({ preventScroll: true }));
   });
 
