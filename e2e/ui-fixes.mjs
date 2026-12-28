@@ -512,10 +512,8 @@ async function walkThrough(engine, browser, device, viewport) {
   await check(`${tag} done step is green`, async () => {
     await open(`/drafts/${tested}`);
     if (viewport.width < 1280) await p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).click();
-    const tick = p.locator('.draft-release li').first().locator('span[aria-hidden="true"]');
-    await tick.waitFor();
-    const [r, g, b] = await rgb(p, await tick.evaluate((el) => getComputedStyle(el).color));
-    assert.ok(g > r + 40 && g > b + 20, `green tick, is ${r},${g},${b}`);
+    const step = p.getByRole('region', { name: 'Test und Freigabe' }).getByRole('listitem').first();
+    await assertStatus(p, step, 'success', /Test-Mail$/);
   });
 
   await check(`${tag} days of the fetches`, async () => {
