@@ -80,38 +80,11 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
         .iter()
         .position(|b| mail_blocks::validate(std::slice::from_ref(b), ctx).is_err());
     // The editor shows each block in the page: an embedded image loads by its link there.
-    let parts: Vec<String> = blocks
+    let parts: Vec<String> = mail_blocks::linked(blocks)
         .iter()
         .map(
             |b| match mail_blocks::validate(std::slice::from_ref(b), ctx) {
-                Ok(()) => match b {
-                    Block::Image {
-                        media, link, align, ..
-                    } => mail_blocks::render_part(
-                        &Block::Image {
-                            media: *media,
-                            embed: false,
-                            link: link.clone(),
-                            align: *align,
-                        },
-                        ctx,
-                    ),
-                    Block::Columns {
-                        media,
-                        text,
-                        image_right,
-                        ..
-                    } => mail_blocks::render_part(
-                        &Block::Columns {
-                            media: *media,
-                            embed: false,
-                            text: text.clone(),
-                            image_right: *image_right,
-                        },
-                        ctx,
-                    ),
-                    _ => mail_blocks::render_part(b, ctx),
-                },
+                Ok(()) => mail_blocks::render_part(b, ctx),
                 Err(_) => String::new(),
             },
         )

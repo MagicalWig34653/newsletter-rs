@@ -84,7 +84,10 @@ fn text_and_links_are_never_lost() {
 fn every_colour_of_the_mail_stays() {
     for (name, html) in LOOKS {
         let (_, after, _) = converted(html);
-        let missing: Vec<_> = colours(html).difference(&colours(&after)).cloned().collect();
+        let missing: Vec<_> = colours(html)
+            .difference(&colours(&after))
+            .cloned()
+            .collect();
         assert!(missing.is_empty(), "{name}: colours lost: {missing:?}");
     }
 }
@@ -92,11 +95,43 @@ fn every_colour_of_the_mail_stays() {
 #[test]
 fn fonts_borders_and_corners_stay() {
     let expected: [(&str, &[&str]); 7] = [
-        ("02-gutschein", &["3px dashed #ea580c", "border-radius:12px", "font-size:40px", "uppercase"]),
-        ("03-brief", &["Georgia", "border-left:4px solid #b45309", "text-align:right", "italic"]),
-        ("04-zwei-karten", &["Verdana", "width=\"50%\"", "border-radius:10px", "1px solid #99f6e4"]),
+        (
+            "02-gutschein",
+            &[
+                "3px dashed #ea580c",
+                "border-radius:12px",
+                "font-size:40px",
+                "uppercase",
+            ],
+        ),
+        (
+            "03-brief",
+            &[
+                "Georgia",
+                "border-left:4px solid #b45309",
+                "text-align:right",
+                "italic",
+            ],
+        ),
+        (
+            "04-zwei-karten",
+            &[
+                "Verdana",
+                "width=\"50%\"",
+                "border-radius:10px",
+                "1px solid #99f6e4",
+            ],
+        ),
         ("06-dunkel", &["border-radius:16px", "font-size:32px"]),
-        ("07-rahmen", &["Trebuchet", "3px solid #a78bfa", "border-radius:20px", "border-radius:30px"]),
+        (
+            "07-rahmen",
+            &[
+                "Trebuchet",
+                "3px solid #a78bfa",
+                "border-radius:20px",
+                "border-radius:30px",
+            ],
+        ),
         ("09-drei-spalten", &["width=\"33%\"", "2px solid #86efac"]),
         ("10-einladung", &["Tahoma", "line-height:1.7"]),
     ];
@@ -131,4 +166,17 @@ fn a_schedule_table_becomes_a_schedule_block() {
         .expect("a schedule block");
     assert_eq!(schedule["rows"].as_array().unwrap().len(), 4);
     assert_eq!(schedule["rows"][1]["time"], "09:30 Uhr");
+}
+
+/// With `LOOKS_OUT=<dir>`: writes each converted mail there, for the pictures (`make convert-images`).
+#[test]
+fn write_the_converted_mails_for_pictures() {
+    let Ok(dir) = std::env::var("LOOKS_OUT") else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, html) in LOOKS {
+        let (_, after, _) = converted(html);
+        std::fs::write(format!("{dir}/{name}.html"), after).unwrap();
+    }
 }

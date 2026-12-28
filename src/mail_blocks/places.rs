@@ -98,7 +98,7 @@ fn block_places(b: &Block, ctx: &Context) -> Places {
     let mut out = Places::default();
     match b {
         Block::Heading { text, .. } => line_places(text, 0, text, false, &mut out),
-        Block::Text { text, .. } | Block::Note { text } => field_places(text, &mut out),
+        Block::Text { text, .. } | Block::Note { text, .. } => field_places(text, &mut out),
         Block::Columns { media, text, .. } if ctx.images.contains_key(media) => {
             field_places(text, &mut out)
         }
@@ -116,6 +116,12 @@ fn block_places(b: &Block, ctx: &Context) -> Places {
             if ctx.images.contains_key(media) && !link.trim().is_empty() =>
         {
             out.links.push(0..link.len())
+        }
+        // Time and entry of each row are fields of their own.
+        Block::Schedule { rows, .. } => {
+            for field in rows.iter().flat_map(|r| [&r.time, &r.text]) {
+                line_places(field, 0, field, false, &mut out);
+            }
         }
         // One place per field that shows; the range is within that field.
         Block::Form {
@@ -177,7 +183,7 @@ fn fields(b: &Block) -> (&str, &str) {
     match b {
         Block::Heading { text, .. }
         | Block::Text { text, .. }
-        | Block::Note { text }
+        | Block::Note { text, .. }
         | Block::Columns { text, .. } => (text, text),
         Block::Button { label, url, .. } => (label, url),
         Block::Image { link, .. } => ("", link),
@@ -246,6 +252,51 @@ fn change_form(b: &Block, ctx: &Context, texts: &[Change]) -> Result<Block, Stri
     Ok(next)
 }
 
+/// A schedule: each time and entry is a field of its own.
+fn change_schedule(
+    b: &Block,
+    ctx: &Context,
+    texts: &[Change],
+    links: &[Change],
+) -> Result<Block, String> {
+    let mut next = b.clone();
+    if let Block::Schedule { rows, .. } = &mut next {
+        let (mut text_at, mut link_at) = (0, 0);
+        for field in rows.iter_mut().flat_map(|r| [&mut r.time, &mut r.text]) {
+            let mut places = Places::default();
+            line_places(field, 0, field, false, &mut places);
+            // A field is changed like a heading: one line of markup.
+            let line = Block::Heading {
+                text: field.clone(),
+                align: Default::default(),
+                look: Default::default(),
+            };
+            let local = |list: &[Change], from: usize, count: usize| -> Vec<Change> {
+                list.iter()
+                    .filter(|c| (from..from + count).contains(&c.index))
+                    .map(|c| Change {
+                        index: c.index - from,
+                        value: c.value.clone(),
+                    })
+                    .collect()
+            };
+            let t = local(texts, text_at, places.texts.len());
+            let l = local(links, link_at, places.links.len());
+            text_at += places.texts.len();
+            link_at += places.links.len();
+            if (!t.is_empty() || !l.is_empty())
+                && let Block::Heading { text, .. } = change_block(&line, ctx, &t, &l)?
+            {
+                *field = text;
+            }
+        }
+        if texts.iter().any(|c| c.index >= text_at) || links.iter().any(|c| c.index >= link_at) {
+            return Err(GONE.to_string());
+        }
+    }
+    Ok(next)
+}
+
 /// Splices the changes of one block into its fields and checks that only the typed places differ.
 fn change_block(
     b: &Block,
@@ -286,7 +337,7 @@ fn change_block(
     match &mut next {
         Block::Heading { text, .. }
         | Block::Text { text, .. }
-        | Block::Note { text }
+        | Block::Note { text, .. }
         | Block::Columns { text, .. } => {
             text_edits.append(&mut link_edits);
             splice(text, text_edits);
@@ -337,10 +388,13 @@ pub fn change_places(
         link_at += links;
         out.push(if here.texts.is_empty() && here.links.is_empty() {
             b.clone()
-        } else if let Block::Html { html } = b {
+        } else if let Block::Html { html, look } = b {
             Block::Html {
                 html: text_edit::apply(html, &here)?,
+                look: look.clone(),
             }
+        } else if let Block::Schedule { .. } = b {
+            change_schedule(b, ctx, &here.texts, &here.links)?
         } else if let Block::Form { .. } = b {
             change_form(b, ctx, &here.texts)?
         } else {
@@ -377,36 +431,29 @@ mod tests {
         let blocks = vec![
             Block::Heading {
                 text: "Grippeimpfnug & mehr".into(),
-                align: Align::Left,
-            },
+                align: Align::Left, look: Default::default(),},
             Block::Text {
                 text: "Hallo,\nimpfen **ohne Termin**, *früh* und nachmitags. **a** **b**\r\n\r\n  \n\n- [Zeiten](https://example.test/z)\n- Impfpass\n\n- kein Punkt\nhier".into(),
-                align: Align::Left,
-            },
+                align: Align::Left, look: Default::default(),},
             Block::Image {
                 media: 7,
                 embed: true,
                 link: "https://example.test/bild".into(),
-                align: Align::Center,
-            },
+                align: Align::Center, width: Default::default(), look: Default::default(),},
             Block::Html {
-                html: "<p>Stück <a href=\"https://example.test/s\">Link</a></p>".into(),
-            },
+                html: "<p>Stück <a href=\"https://example.test/s\">Link</a></p>".into(), look: Default::default(),},
             Block::Columns {
                 media: 7,
                 embed: false,
                 text: "Neben *dem* Bild".into(),
-                image_right: true,
-            },
-            Block::Divider,
+                image_right: true, look: Default::default(),},
+            Block::Divider { look: Default::default() },
             Block::Note {
-                text: "Hinweis".into(),
-            },
+                text: "Hinweis".into(), look: Default::default(),},
             Block::Button {
                 label: " Termin buchem ".into(),
                 url: "{{confirm_link}}".into(),
-                align: Align::Center,
-            },
+                align: Align::Center, fill: Default::default(), radius: Default::default(), padding: Default::default(), look: Default::default(),},
         ];
         (blocks, ctx)
     }
@@ -505,6 +552,7 @@ mod tests {
             Block::Text {
                 text: "Danach".into(),
                 align: Align::Left,
+                look: Default::default(),
             },
         ];
         let old = texts(&blocks, &ctx);
