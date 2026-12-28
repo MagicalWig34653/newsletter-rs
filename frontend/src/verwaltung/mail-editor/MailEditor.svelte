@@ -599,7 +599,7 @@
               {/if}
             </div>
           {/if}
-          <p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>
+          <p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>
         </div>
       </div>
     </div>
@@ -661,7 +661,7 @@
   {#if blocks}
               <div role="listitem" class="mail-slot">
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="drop-line {dropAt === i ? 'active' : ''} {joined(i) ? 'joined' : ''}" ondragover={(e) => over(e, i)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, i)}>
+      <div class="drop-line {dropAt === i ? 'active' : ''} {joined(i) ? 'joined' : canvasPage ? 'flush' : ''}" ondragover={(e) => over(e, i)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, i)}>
         {#if adding === i}
           <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
             {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => insert(k.type, i)}>{k.label}</button>{/each}
@@ -877,6 +877,25 @@
     margin: 2px 0;
     border-radius: 4px;
   }
+  /* A mail with a look of its own: the lines between blocks take no room, so the blocks stand as far apart as in the
+     mail. „+ Baustein“ floats over the seam. */
+  .drop-line.flush {
+    position: relative;
+    z-index: 2;
+    height: 0.75rem;
+    min-height: 0;
+    margin: -0.375rem 0;
+  }
+  .drop-line.flush:has(div) {
+    height: auto;
+    margin: 2px 0;
+  }
+  .drop-line.flush .add-between:not(:focus-visible) {
+    pointer-events: none;
+  }
+  .mail-slot:hover > .drop-line.flush .add-between {
+    pointer-events: auto;
+  }
   /* The bar of the chosen block sits on the right of this line: „+ Baustein“ moves to the left, out from under it. */
   .mail-slot:has(.mail-block.selected) > .drop-line {
     justify-content: flex-start;
@@ -907,6 +926,13 @@
   @media (hover: none) {
     .add-between {
       opacity: 1;
+    }
+    /* Floating over the blocks they would cover the words: only the one above the chosen block shows. */
+    .mail-slot:not(:has(.mail-block.selected)) > .drop-line.flush .add-between:not(:focus-visible) {
+      opacity: 0;
+    }
+    .mail-slot:has(.mail-block.selected) > .drop-line.flush .add-between {
+      pointer-events: auto;
     }
   }
 </style>

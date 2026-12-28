@@ -72,7 +72,8 @@ async fn administration_shows_before_and_after_and_saves_nothing() {
         preview["summary"],
         "Erkannt: 1 Überschrift, 3 Texte, 1 Knopf, 1 Trennlinie. 3 HTML-Stücke bleiben, wie sie waren."
     );
-    assert_eq!(preview["blocks"].as_array().unwrap().len(), 9);
+    // "Aussehen der Mail" and the nine blocks of its content.
+    assert_eq!(preview["blocks"].as_array().unwrap().len(), 10);
     let after = preview["html"].as_str().expect("html");
     assert!(after.contains(">Termin online buchen</a>"), "{after}");
     same_words_and_links(MAILCHIMP, after);
@@ -173,7 +174,7 @@ async fn a_picture_from_media_becomes_an_image_block() {
         .ok_post(&w, "mail-blocks/convert", json!({"html": pasted}))
         .await;
     assert_eq!(preview["found"]["images"], 1, "{preview}");
-    assert_eq!(preview["blocks"][1]["type"], "image", "{preview}");
+    assert_eq!(preview["blocks"][2]["type"], "image", "{preview}");
     assert!(
         preview["html"].as_str().unwrap().contains(link),
         "{preview}"

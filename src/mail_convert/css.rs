@@ -21,9 +21,22 @@ struct Rule {
     declarations: Vec<(String, String)>,
 }
 
+impl Rule {
+    fn matches(&self, n: &Node, ancestors: &[&Node]) -> bool {
+        let mut chain = self.chain.iter().rev();
+        if !chain.next().is_some_and(|c| c.matches(n)) {
+            return false;
+        }
+        let mut up = ancestors.iter().rev();
+        chain.all(|c| up.any(|a| c.matches(a)))
+    }
+}
+
 #[derive(Default)]
 pub struct Sheet {
     rules: Vec<Rule>,
+    /// The rules for narrow screens (`@media (max-width: …)`); only their padding is read.
+    narrow: Vec<Rule>,
 }
 
 fn declarations(text: &str) -> impl Iterator<Item = (String, String)> {
@@ -32,6 +45,59 @@ fn declarations(text: &str) -> impl Iterator<Item = (String, String)> {
         let value = value.replace("!important", "");
         Some((name.trim().to_ascii_lowercase(), value.trim().to_string()))
     })
+}
+
+/// The rules of `css`; what an `@media (max-width: …)` block says goes to `narrow`.
+fn rules(css: &str, out: &mut Vec<Rule>, mut narrow: Option<&mut Vec<Rule>>) {
+    let mut rest = css;
+    while let Some(open) = rest.find('{') {
+        let selectors = rest[..open].rsplit(';').next().unwrap_or_default().trim();
+        // The matching brace: an `@media` block holds rules of its own.
+        let mut depth = 0;
+        let mut close = rest.len();
+        for (i, c) in rest[open..].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = open + i;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let body = &rest[open + 1..close];
+        if selectors.starts_with('@') {
+            if selectors.starts_with("@media")
+                && selectors.contains("max-width")
+                && let Some(narrow) = narrow.take()
+            {
+                rules(body, narrow, None);
+                rules(&rest[(close + 1).min(rest.len())..], out, Some(narrow));
+                return;
+            }
+        } else {
+            for selector in selectors.split(',') {
+                let chain: Option<Vec<_>> = selector.split_whitespace().map(compound).collect();
+                let Some(chain) = chain.filter(|c| !c.is_empty()) else {
+                    continue;
+                };
+                let weight = (
+                    chain.iter().filter(|c| c.id.is_some()).count(),
+                    chain.iter().map(|c| c.classes.len()).sum(),
+                    chain.iter().filter(|c| c.tag.is_some()).count(),
+                );
+                out.push(Rule {
+                    chain,
+                    weight,
+                    declarations: declarations(body).collect(),
+                });
+            }
+        }
+        rest = rest.get(close + 1..).unwrap_or_default();
+    }
 }
 
 /// `tag.class#id`; `None` for anything with pseudo classes, attributes or combinators other than a space.
@@ -75,7 +141,7 @@ impl Compound {
 }
 
 impl Sheet {
-    /// All `<style>` blocks of the mail, without `@media` and the like.
+    /// All `<style>` blocks of the mail; of the `@` rules only those for narrow screens are kept, apart.
     pub fn read(nodes: &[Node]) -> Sheet {
         let mut css = String::new();
         fn collect(nodes: &[Node], out: &mut String) {
@@ -98,49 +164,25 @@ impl Sheet {
             css.replace_range(a..b + 2, " ");
         }
         let mut sheet = Sheet::default();
-        let mut rest = css.as_str();
-        while let Some(open) = rest.find('{') {
-            let selectors = rest[..open].rsplit(';').next().unwrap_or_default().trim();
-            // The matching brace: an `@media` block holds rules of its own.
-            let mut depth = 0;
-            let mut close = rest.len();
-            for (i, c) in rest[open..].char_indices() {
-                match c {
-                    '{' => depth += 1,
-                    '}' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            close = open + i;
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if !selectors.starts_with('@') {
-                let body = &rest[open + 1..close];
-                for selector in selectors.split(',') {
-                    let chain: Option<Vec<_>> = selector.split_whitespace().map(compound).collect();
-                    let Some(chain) = chain.filter(|c| !c.is_empty()) else {
-                        continue;
-                    };
-                    let weight = (
-                        chain.iter().filter(|c| c.id.is_some()).count(),
-                        chain.iter().map(|c| c.classes.len()).sum(),
-                        chain.iter().filter(|c| c.tag.is_some()).count(),
-                    );
-                    sheet.rules.push(Rule {
-                        chain,
-                        weight,
-                        declarations: declarations(body).collect(),
-                    });
-                }
-            }
-            rest = rest.get(close + 1..).unwrap_or_default();
-        }
+        rules(&css, &mut sheet.rules, Some(&mut sheet.narrow));
         // Stable: among equal weights the later rule wins.
         sheet.rules.sort_by_key(|r| r.weight);
+        sheet.narrow.sort_by_key(|r| r.weight);
         sheet
+    }
+
+    /// What applies to `n` on a narrow screen, given its style `s` otherwise; `None` when the mail says nothing for
+    /// narrow screens about it.
+    pub fn narrow_style(&self, n: &Node, ancestors: &[&Node], s: &Style) -> Option<Style> {
+        let mut narrow = s.clone();
+        let mut any = false;
+        for rule in self.narrow.iter().filter(|r| r.matches(n, ancestors)) {
+            for (k, v) in &rule.declarations {
+                apply(&mut narrow, k, v);
+                any = true;
+            }
+        }
+        any.then_some(narrow)
     }
 
     /// What applies to `n` below `ancestors` (outermost first): attributes, then `<style>`, then `style`.
@@ -178,16 +220,9 @@ impl Sheet {
         {
             put("text-align", v.to_ascii_lowercase());
         }
-        for rule in &self.rules {
-            let mut chain = rule.chain.iter().rev();
-            if !chain.next().is_some_and(|c| c.matches(n)) {
-                continue;
-            }
-            let mut up = ancestors.iter().rev();
-            if chain.all(|c| up.any(|a| c.matches(a))) {
-                for (k, v) in &rule.declarations {
-                    apply(&mut s, k, v);
-                }
+        for rule in self.rules.iter().filter(|r| r.matches(n, ancestors)) {
+            for (k, v) in &rule.declarations {
+                apply(&mut s, k, v);
             }
         }
         if let Some(inline) = n.attribute("style") {

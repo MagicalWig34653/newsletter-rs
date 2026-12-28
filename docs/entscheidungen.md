@@ -4500,9 +4500,20 @@ columns as HTML pieces.
   once, same visible words and link targets; otherwise it is refused and not counted. **Reason:** the card.
 - **Still an HTML piece:** numbered lists, images that are not from „Medien“, hidden preview text and everything the
   rules cannot read safely.
-- **Known limit:** `@media` rules of the pasted mail are not carried over; on a phone a mail can keep its wider inner
-  spacing (sample mail 08). **Reason:** blocks have one spacing for all widths.
-- **Known limit:** A mail that names no font or background gets the usual look of the newsletter (white card, Arial).
+- **Decision (after the acceptance check):** A mail that names no font or surface keeps what a mail program shows: serif
+  words in black, blue links, lines close together, no grey surface and no white card; a mail without a card fills up
+  to 900 px. Every converted mail therefore carries „Aussehen der ganzen Mail“. **Reason:** the house look made these
+  mails visibly different.
+- **Decision:** The link colour of the whole mail comes from the first link in the text that can be read on the card
+  (contrast 3 : 1), never from a button. **Reason:** a link added later must not be white on white.
+- **Decision:** Of the rules for narrow screens only the inner spacing of boxes is carried over (up to 480 px); the
+  dialog says so when the mail has such rules. **Known limit:** other phone rules (such as columns under each other)
+  are not.
+- **Known limit:** Space beside a kept HTML piece that came from `cellspacing` is lost (builder mails of Mailchimp).
+- **Decision:** The footer of every newsletter brings its own white surface and link colour. **Reason:** below a dark
+  mail the unsubscribe link could not be read (WCAG 1.4.3).
+- **Editor:** In a mail with its own look the lines between blocks take no room, so the spacing is that of the mail;
+  „+ Baustein“ floats over the seam (on touch devices above the chosen block only).
 - **Editor:** The canvas draws one block at a time; a box around several columns is drawn once around the row. In the
   sent mail the box is one element.
 
