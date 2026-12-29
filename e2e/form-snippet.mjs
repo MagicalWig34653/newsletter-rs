@@ -258,6 +258,9 @@ for (const name of ['php plain', 'php turnstile']) {
   await line.waitFor();
   const answer = (await line.textContent()).trim();
   await oneMessage(page, answer, `${name}, server error`);
+  // The page loads again with what was typed; only an emptied field is an input mistake.
+  assert.equal(await email(page).inputValue(), 'a@b', `${name}: the address stays after a refusal`);
+  await email(page).fill('');
   await send(page);
   await oneMessage(page, EMPTY, `${name}, the input mistake replaces the server's message`);
   // The website's server cannot reach the newsletter.

@@ -6,7 +6,7 @@ the program for the fields, so a change shows there without embedding the code a
 Code: `src/form_html.rs` (check and render), `src/form_templates.rs` (drafts, versions, publishing, preview),
 `src/form_look.rs` (styles of the website for the preview), `src/form_script.js` (browser part),
 `src/verwaltung/form_templates.rs` (administration), `src/mcp/form_templates.rs` (assistant),
-`migrations/0101_form_templates.sql` (storage).
+`migrations/0102_form_templates.sql` (storage).
 
 ## Placeholders
 

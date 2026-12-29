@@ -662,10 +662,12 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         );
         e.post(None, "/api/confirm", json!({"token": t})).await.ok();
         let again = e.post(None, "/api/confirm", json!({"token": t})).await;
-        assert_eq!(
-            again.status,
-            StatusCode::NOT_FOUND,
-            "{x}: a click works once"
+        // a click works once; a second opening only says so (card 8C22F95F)
+        assert_eq!(again.status, StatusCode::OK, "{x}");
+        assert!(
+            again.body.contains("schon-bestaetigt"),
+            "{x}: {}",
+            again.body
         );
         let after = e.st.contact_by_email(&email).await.unwrap();
         assert_eq!(after.status, "subscribed", "{x}");
@@ -2016,7 +2018,8 @@ async fn snippet_has_fixed_classes_placeholder_and_accessible_name() {
         // The consent stays visible text in the label that wraps its box (the script reads it from there).
         assert!(
             snippet.contains(
-                r#"<label class="nl-consent"><input type="checkbox" name="consent" required>"#
+                // no closing bracket: the PHP page appends the kept tick
+                r#"<label class="nl-consent"><input type="checkbox" name="consent" required"#
             ),
             "{name}: {snippet}"
         );
@@ -4916,9 +4919,14 @@ async fn resubscribing_with_several_newsletters_follows_the_newsletter_the_addre
     assert_eq!(list_status(&e, left, second).await, "unsubscribed");
     let mails = e.delivered().await;
     let mail = mails.last().expect("confirmation mail");
-    e.st.confirm_abo(&confirm_token(&mail.body), e.t(), "192.0.2.9")
-        .await
-        .unwrap();
+    e.st.confirm_abo(
+        &confirm_token(&mail.body),
+        e.t(),
+        "192.0.2.9",
+        newsletter::abos::ConfirmedBy::Button,
+    )
+    .await
+    .unwrap();
     assert_eq!(list_status(&e, left, second).await, "subscribed");
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung' AND details LIKE '%Zweiter%'").await,

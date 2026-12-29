@@ -765,6 +765,12 @@ const FIELD_CHECK: &str = r#"  const status = form.querySelector(".nl-status");
   form.noValidate = true;
   let wrong = null;
   let recheck = () => {};
+  const mark = (field) => {
+    wrong = field;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", status.id);
+    field.focus();
+  };
   const unmark = () => {
     wrong?.removeAttribute("aria-invalid");
     wrong?.removeAttribute("aria-describedby");
@@ -774,12 +780,9 @@ const FIELD_CHECK: &str = r#"  const status = form.querySelector(".nl-status");
     unmark();
     const field = [form.elements.email, form.elements.consent].find((f) => !f.checkValidity());
     if (!field) return true;
-    wrong = field;
-    field.setAttribute("aria-invalid", "true");
-    field.setAttribute("aria-describedby", status.id);
     say(field.type === "checkbox" ? "Bitte setzen Sie das Häkchen."
       : field.value ? "Bitte prüfen Sie Ihre E-Mail-Adresse." : "Bitte geben Sie Ihre E-Mail-Adresse ein.", true);
-    field.focus();
+    mark(field);
     return false;
   };
   form.addEventListener("input", () => {
@@ -1083,6 +1086,7 @@ const SUBMIT_TEMPLATE: &str = r#"  form.addEventListener("submit", async (event)
         ? (result.immediate ? "__IMMEDIATE__" : "__PENDING__")
         : (result.message || "__RETRY__"), !response.ok);
       if (response.ok) form.reset();
+      else if (result.field === "email") mark(form.elements.email);
     } catch {
       say("__RETRY__", true);
     } finally {__RESET__
@@ -1229,10 +1233,21 @@ fn php_snippet(
 ) -> String {
     let base_url = public_url.replace('\\', "\\\\").replace('\'', "\\'");
     let form_id = &way.public_id;
+    // After a refusal the page loads again: the address and the tick stay, and the field the answer names is marked.
     let fields = form_fields(
         widget.unwrap_or_default(),
         "<?= htmlspecialchars(CONSENT_TEXT, ENT_QUOTES, 'UTF-8') ?>",
         way,
+    )
+    .replace(
+        r#"name="email""#,
+        &format!(
+            r#"name="email" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>"<?= $wrong === 'email' ? ' aria-invalid="true" aria-describedby="nl-{form_id}-status"' : '' ?>"#
+        ),
+    )
+    .replace(
+        r#"name="consent" required"#,
+        r#"name="consent" required<?= $consented ? ' checked' : '' ?>"#,
     );
     let consent = way
         .consent_sentence()
@@ -1289,6 +1304,9 @@ require __DIR__ . '/../newsletter-sdk/src/autoload.php';
 const CONSENT_TEXT = '{consent}';
 $message = '';
 $failed = false;
+$email = '';
+$consented = false;
+$wrong = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
     $field = static fn(string $name): string => is_string($_POST[$name] ?? null) ? $_POST[$name] : '';
@@ -1306,9 +1324,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
         $message = $result['ok']
             ? ($result['immediate'] ? '{IMMEDIATE_TEXT}' : '{PENDING_TEXT}')
             : $result['message'];
+        $wrong = $failed ? (string) ($result['field'] ?? '') : '';
     }} catch (RuntimeException) {{
         $failed = true;
         $message = '{RETRY_TEXT}';
+    }}
+    if ($failed) {{
+        $email = $field('email');
+        $consented = $field('consent') === 'on';
     }}
 }}
 ?>
@@ -1404,7 +1427,7 @@ mod protection_tests {
         }
         assert_eq!(
             crate::util::hex(&Sha256::digest(all.as_bytes())),
-            "58c3d16bc3704c691ed02ac0e4b4202d681c9acced5e03905aa6982608195802"
+            "cfdd04c26bfaea0c2ced137ad51f00ee62dbf4ac7f2f3d75719450abe7331a2f"
         );
     }
 
