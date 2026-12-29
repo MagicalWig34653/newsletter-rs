@@ -4631,7 +4631,7 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
 - **Import:** the affected rows are listed in the trial run and imported all the same. **Reason:** they are confirmed
   addresses of another system; the card asks to show them, not to drop them. Only rows that would be subscribed.
 - **Where the hint stands:** reader pages and embed codes keep their one message line below the button (762A1AFE); the
-  field is marked and gets the cursor. In the administration it stands under the field. **Open:** the card says
-  „direkt am Feld“; a second message place would contradict 762A1AFE and was not built.
+  field is marked and gets the cursor. In the administration it stands under the field. **Decided 2026-12-29
+  (brain):** 762A1AFE is Lino's literal wish; „direkt am Feld“ in the card is wording, not a quote.
 - **Not covered:** sign-in addresses of people in the administration, test recipients, addresses of senders.
 - **Tests:** the E2E build asks only the fake DNS of `NEWSLETTER_DNS_SERVER` and without it nothing.
