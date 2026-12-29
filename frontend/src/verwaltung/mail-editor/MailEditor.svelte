@@ -358,8 +358,10 @@
   const readerMail = $derived(!!blocks && isWhole(blocks));
   /** A logo at the very top starts at the upper edge of the card. */
   const flushLogo = $derived.by(() => {
-    const first = blocks?.[hasPage ? 1 : 0];
-    return readerMail && first?.type === 'logo' && !first.align;
+    const at = hasPage ? 1 : 0;
+    const first = blocks?.[at];
+    // Without a picture there is only the editor's note, which keeps its inset.
+    return readerMail && first?.type === 'logo' && !first.align && !!parts[at]?.includes('<img');
   });
   let cardWidth = $state(0);
   const kinds = $derived(blocks && isWhole(blocks) ? [...blockKinds, ...frameKinds(blocks)] : blockKinds);
