@@ -37,6 +37,13 @@ export type Look = {
   row_frames?: number;
   split?: boolean;
 };
+export type Part = 'reason' | 'contact' | 'legal' | 'link_fallback';
+export const partLabels: Record<Part, string> = {
+  reason: 'Grund der Mail',
+  contact: 'Kontakt',
+  legal: 'Impressum und Datenschutz',
+  link_fallback: 'Hilfe zum Knopf',
+};
 export type ScheduleRow = { time: string; text: string };
 
 export type Block = { look?: Look } & (
@@ -53,14 +60,36 @@ export type Block = { look?: Look } & (
   | { type: 'html'; html: string }
   | { type: 'schedule'; rows: ScheduleRow[]; time_color?: string; line_color?: string; padding?: [number, number]; time_width?: number }
   /** The look of the whole mail: at most once, at the start. */
-  | { type: 'page'; background?: string; card?: Frame; width?: number }
+  /** `whole`: the blocks are the whole mail; the program adds no frame of its own. */
+  | { type: 'page'; background?: string; card?: Frame; width?: number; whole?: boolean }
+  /** The logo of the confirmation mail; without `media` the one from the settings. */
+  | { type: 'logo'; media?: number; width?: number; align?: Align; link?: string }
+  /** A small line of the confirmation mail; without `text` what the settings say for its `part`. */
+  | { type: 'small'; text?: string; part?: Part }
   /** The signup form: only on the signup page, exactly once; it can be moved, not removed. */
   | { type: 'form'; email_label: string; email_placeholder: string; button_label: string; consent_text: string }
 );
 
 export type BlockType = Block['type'];
 
-export const blockKinds: { type: Exclude<BlockType, 'html' | 'form' | 'page'>; label: string; hint: string }[] = [
+export type Kind = { type: Exclude<BlockType, 'html' | 'form' | 'page'>; label: string; hint: string; part?: Part };
+
+/** Offered in addition where the blocks are the whole mail; a line from the settings only while it is missing. */
+export function frameKinds(blocks: Block[]): Kind[] {
+  const missing = (['reason', 'contact', 'legal'] as const).filter((p) => !blocks.some((b) => b.type === 'small' && b.part === p));
+  return [
+    { type: 'logo', label: 'Logo', hint: 'Das Logo aus den Einstellungen oder ein anderes Bild' },
+    { type: 'small', label: 'Kleine Zeile', hint: 'Unauffälliger Text, z. B. unten in der Mail' },
+    ...missing.map((part) => ({ type: 'small' as const, part, label: partLabels[part], hint: 'Die Zeile aus den Einstellungen wieder einfügen' })),
+  ];
+}
+
+/** Whether the blocks are the whole mail, as the server decides it. */
+export const isWhole = (blocks: Block[] | null) => !!blocks?.some((b) => (b.type === 'page' && b.whole) || b.type === 'logo' || b.type === 'small');
+
+export const blockName = (b: Block) => (b.type === 'small' && b.part ? partLabels[b.part] : blockLabel(b.type));
+
+export const blockKinds: Kind[] = [
   { type: 'heading', label: 'Überschrift', hint: 'Große Zeile oben oder zwischen Abschnitten' },
   { type: 'text', label: 'Text', hint: 'Absätze mit fett, kursiv, Link und Liste' },
   { type: 'image', label: 'Bild', hint: 'Bild aus „Medien“, über Link oder eingebettet' },
@@ -73,9 +102,9 @@ export const blockKinds: { type: Exclude<BlockType, 'html' | 'form' | 'page'>; l
 ];
 
 export const blockLabel = (t: BlockType) =>
-  t === 'page' ? 'Aussehen der ganzen Mail' : t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : (blockKinds.find((k) => k.type === t)?.label ?? t);
+  t === 'page' ? 'Aussehen der ganzen Mail' : t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : t === 'logo' ? 'Logo' : t === 'small' ? 'Kleine Zeile' : (blockKinds.find((k) => k.type === t)?.label ?? t);
 
-export function newBlock(type: BlockType): Block {
+export function newBlock(type: BlockType, part?: Part): Block {
   switch (type) {
     case 'heading':
       return { type, text: 'Neue Überschrift', align: 'left' };
@@ -102,6 +131,10 @@ export function newBlock(type: BlockType): Block {
       return { type, rows: [{ time: '09:00 Uhr', text: 'Begrüßung' }, { time: '10:00 Uhr', text: 'Vortrag' }] };
     case 'page':
       return { type };
+    case 'logo':
+      return { type };
+    case 'small':
+      return part ? { type, part } : { type, text: 'Kleine Zeile' };
   }
 }
 
