@@ -43,8 +43,8 @@ Soll er nur an die Personen eines Tags gehen (z. B. alle, die sich für die Shop
 gib bei entwurf_speichern tags an (Namen zeigt tags), bei mehreren dazu tag_match: \"any\" (oder: mindestens \
  einer) oder \"all\" (und: alle). Für „A und (B oder C), aber nicht D“ nimm statt dessen tags_all [A], tags_any [B, C] \
 und tags_none [D]. Ein Tag ist ein Empfängerfilter: Die Mail bekommt, wer den Newsletter abonniert hat \
-und den Tag trägt (gleich ob importiert, von Hand gesetzt oder selbst eingetragen), dazu wer sich ohne Abo selbst dafür \
-eingetragen hat. Die Antwort nennt die Zahl und wie viele den Tag haben, ohne die Mail zu bekommen. \
+und den Tag trägt (gleich ob importiert, von Hand gesetzt oder selbst eingetragen); ohne Abo bekommt sie niemand. \
+Die Antwort nennt die Zahl und wie viele den Tag haben, ohne die Mail zu bekommen. \
 2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
 Person. Nennt die Antwort eine Spam-Einschätzung mit Hinweisen, gib sie in einfachen Worten weiter; sie sperrt \
 nichts. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
@@ -69,7 +69,8 @@ einmaligen Übernahme aus Mailchimp über import_mailchimp). Schlag keinen ander
 oder Listen, die du nicht aus den Werkzeugen kennst. \
 Tags sind Merkmale an Adressen (z. B. wer sich für etwas vorgemerkt hat): tags zeigt sie, \
 interessenten die Personen dazu, tag_setzen, tag_speichern und tag_loeschen ändern sie nur auf ausdrücklichen \
-Wunsch; ein Tag meldet niemanden für den Newsletter an. \
+Wunsch; einen Tag zu setzen meldet niemanden für den Newsletter an. Ein Formular mit Tag meldet zum Newsletter an \
+und setzt dann den Tag. \
 contact_resubscribe meldet Adressen wieder an, die sich abgemeldet haben, nur auf ausdrücklichen Wunsch: standardmäßig mit \
 Bestätigungs-Mail (erst der Klick meldet an); ohne Bestätigung nur, wenn die Einwilligung der Person vorliegt. \
 contact_delete löscht Empfänger endgültig samt Verlauf und Einwilligungsnachweis, nur auf ausdrücklichen Wunsch: \
@@ -198,6 +199,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "mail_servers"
         | "mail_server_check"
         | "senders"
+        | "domains"
         | "media_list"
         | "media_get"
         | "audit_log"
@@ -276,6 +278,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "mail_server_test"
         | "mail_server_save"
         | "mail_server_delete"
+        | "domain_check"
+        | "domain_add"
+        | "domain_remove"
         | "sender_dns"
         | "sender_test"
         | "sender_signature_check"
@@ -357,7 +362,11 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "sender_dns"
         | "sender_test"
         | "sender_signature_check"
-        | "sender_assign" => Some("mailserver.verwalten"),
+        | "sender_assign"
+        | "domains"
+        | "domain_check"
+        | "domain_add"
+        | "domain_remove" => Some("mailserver.verwalten"),
         _ => None,
     }
 }
@@ -402,6 +411,7 @@ mod audit;
 mod contacts;
 mod convert;
 mod customers;
+mod domains;
 mod groups;
 mod mail_servers;
 mod media;
@@ -642,6 +652,19 @@ impl Server {
             namen.join(", ")
         );
         let mut mehrere = false;
+        // The numbers of the newsletter page, for who manages all newsletters.
+        if self.only_superadmin(user).await.is_ok() {
+            for m in &erlaubt {
+                let (subscribers, people) = crate::newsletter_groups::counts(&self.store, m.id)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                text.push_str(&format!(
+                    " {}: {subscribers} angemeldet, Zugriff: {people} {}.",
+                    m.name,
+                    if people == 1 { "Person" } else { "Personen" }
+                ));
+            }
+        }
         for m in &erlaubt {
             let st = self.store.fuer(m.id);
             let umfang = match user {
@@ -921,6 +944,10 @@ impl Server {
             "newsletter_link_check" => s.newsletter_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
             "mail_server_check" => s.mail_server_check(args, user).await,
+            "domains" => s.domains(user).await,
+            "domain_check" => s.domain_check(args, user).await,
+            "domain_add" => s.domain_add(args, user).await,
+            "domain_remove" => s.domain_remove(args, user).await,
             "senders" => s.senders().await,
             "sender_dns" => s.sender_dns(args, user).await,
             "sender_test" => s.sender_test(args, user).await,
@@ -1766,9 +1793,13 @@ impl Server {
             ziel: Some(ziel),
             tags: import::TagRights::of(z),
         };
-        let b = import::importieren(&self.store, gelesen, &opt, chrono::Utc::now())
+        let (doubts, unchecked) =
+            import::domain_doubts(&self.installation.address_check, &gelesen).await;
+        let mut b = import::importieren(&self.store, gelesen, &opt, chrono::Utc::now())
             .await
             .map_err(|e| e.to_string())?;
+        b.domain_doubts = doubts;
+        b.domains_unchecked = unchecked;
         let mut text = b.text();
         let mut daten = serde_json::to_value(&b).map_err(|e| e.to_string())?;
         if !ausfuehren {
@@ -2024,7 +2055,7 @@ fn werkzeuge() -> Value {
                 "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen. Nicht zusammen mit blocks"},
                 "blocks": {"type": "array", "description": "Optional statt html: Bausteine wie im Baukasten der Verwaltung; das Programm baut daraus dasselbe HTML und die Textfassung. Je Baustein ein Objekt mit type: heading {text, align?}, text {text, align?} (Text mit **fett**, *kursiv*, [Link](https://…), Zeilen mit \"- \" als Liste, Leerzeile = Absatz), button {label, url, align?}, note {text}, divider, spacer {size?: small|medium|large}, image {media (Nummer aus „Medien“), embed? (true = in die Mail einbetten), link?, align?}, columns {media, embed?, text, image_right? (true = Bild rechts)} = zwei Spalten mit Bild und Text. align: left|center", "items": {"type": "object"}},
                 "text_manual": {"type": "boolean", "description": "Nur mit blocks: true = text ist die eigene Textfassung; sonst entsteht sie aus den Bausteinen und text wird nicht gebraucht"},
-                "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional: Namen oder Kennungen von Tags (siehe tags). Dann geht der Newsletter nur an Personen, die sich selbst für diese Tags eingetragen haben. Leere Liste = wieder an alle Abonnenten; weglassen = unverändert"},
+                "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional: Namen oder Kennungen von Tags (siehe tags). Dann geht der Newsletter nur an Abonnenten mit diesen Tags (gleich woher der Tag stammt). Leere Liste = wieder an alle Abonnenten; weglassen = unverändert"},
                 "tag_match": {"type": "string", "enum": ["any", "all"], "description": "Nötig bei mehreren Tags: any = oder (mindestens einer der Tags), all = und (alle Tags). Die Person fragen, nicht raten"},
                 "tags_all": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, die jede Person haben muss (Fach „Muss alle haben“)"},
                 "tags_any": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, von denen jede Person mindestens einen haben muss (Fach „Muss mindestens einen haben“)"},
@@ -2249,6 +2280,7 @@ fn werkzeuge() -> Value {
         l.extend(mail_servers::tools());
         l.extend(admin_branding::tools());
         l.extend(senders::tools());
+        l.extend(domains::tools());
         l.extend(signup_mails::tools());
         l.push(json!({
             "name": "newsletter_link_check",
@@ -2272,6 +2304,13 @@ fn werkzeuge() -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_instructions_tell_the_truth_about_tags() {
+        // A tag is a filter on subscribers, and a signup through a form with a tag is a subscription.
+        assert!(!super::ANLEITUNG.contains("ohne Abo selbst"));
+        assert!(super::ANLEITUNG.contains("Ein Formular mit Tag meldet zum Newsletter an"));
+    }
+
     #[test]
     fn zeit_in_deutscher_zeit_mit_sommer_und_winterzeit() {
         let t = |s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();

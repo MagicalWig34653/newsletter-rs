@@ -208,7 +208,7 @@ pub(super) fn narrow_class(padding: [u8; 4], open: [bool; 4]) -> String {
 }
 
 /// The `<style>` for the narrow-screen classes used in `body`; empty without any.
-pub(super) fn narrow_css(body: &str) -> String {
+pub(crate) fn narrow_css(body: &str) -> String {
     let classes: std::collections::BTreeSet<&str> = body
         .match_indices("class=\"nl-n-")
         .filter_map(|(i, _)| body[i + 7..].split('"').next())

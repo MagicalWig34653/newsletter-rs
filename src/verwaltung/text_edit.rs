@@ -59,13 +59,28 @@ async fn read_blocks(
     Ok((blocks, ctx))
 }
 
+/// Logo and fixed lines of the confirmation mail are changed under "Gestalten"; typing works on the other blocks.
+/// Returns those, and the parts set aside with their positions.
+fn split_frame(blocks: Vec<Block>) -> (Vec<Block>, Vec<(usize, Block)>) {
+    let (mut content, mut frame) = (vec![], vec![]);
+    for (i, b) in blocks.into_iter().enumerate() {
+        match b {
+            Block::Logo { .. } | Block::Small { .. } => frame.push((i, b)),
+            b => content.push(b),
+        }
+    }
+    (content, frame)
+}
+
 pub(super) async fn open(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some(right(&body)));
     let b: Open = koerper!(body);
     let html = match &b.blocks {
         Some(value) => match read_blocks(&a, s.mandant, value).await {
             // An embedded image loads by its link here, as on the canvas.
-            Ok((blocks, ctx)) => mail_blocks::render_html(&mail_blocks::linked(&blocks), &ctx),
+            Ok((blocks, ctx)) => {
+                mail_blocks::render_html(&mail_blocks::linked(&split_frame(blocks).0), &ctx)
+            }
             Err(r) => return r,
         },
         None => b.html,
@@ -135,8 +150,14 @@ pub(super) async fn apply(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 Ok(v) => v,
                 Err(r) => return r,
             };
-            match mail_blocks::change_places(&blocks, &ctx, &b.changes) {
-                Ok(next) => ("blocks", json!(next)),
+            let (content, frame) = split_frame(blocks);
+            match mail_blocks::change_places(&content, &ctx, &b.changes) {
+                Ok(mut next) => {
+                    for (i, part) in frame {
+                        next.insert(i.min(next.len()), part);
+                    }
+                    ("blocks", json!(next))
+                }
                 Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
             }
         }

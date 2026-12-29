@@ -621,17 +621,10 @@ impl Check {
     }
 }
 
-const CONSENT_TEXT: &str = "Ja, ich möchte informiert werden. Ich kann mich jederzeit austragen.";
-const NEWSLETTER_CONSENT_TEXT: &str =
+/// Wording next to the checkbox, also stored as the proof: every form signs up for the newsletter, with a tag or
+/// without, so every form says so.
+const CONSENT_TEXT: &str =
     "Ja, ich möchte den Newsletter erhalten. Ich kann mich jederzeit abmelden.";
-
-/// Wording next to the checkbox: a form without tag asks for the newsletter itself.
-fn consent_text(way: &Way) -> &'static str {
-    match way.tag_id {
-        Some(_) => CONSENT_TEXT,
-        None => NEWSLETTER_CONSENT_TEXT,
-    }
-}
 const IMMEDIATE_TEXT: &str = "Danke, Sie sind eingetragen.";
 const PENDING_TEXT: &str = "Danke! Bitte schauen Sie in Ihr Postfach.";
 /// Room for three lines under the button, so a message never pushes the page (the second value where `lh` is known).
@@ -652,6 +645,12 @@ const FIELD_CHECK: &str = r#"  const status = form.querySelector(".nl-status");
   form.noValidate = true;
   let wrong = null;
   let recheck = () => {};
+  const mark = (field) => {
+    wrong = field;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", status.id);
+    field.focus();
+  };
   const unmark = () => {
     wrong?.removeAttribute("aria-invalid");
     wrong?.removeAttribute("aria-describedby");
@@ -661,12 +660,9 @@ const FIELD_CHECK: &str = r#"  const status = form.querySelector(".nl-status");
     unmark();
     const field = [form.elements.email, form.elements.consent].find((f) => !f.checkValidity());
     if (!field) return true;
-    wrong = field;
-    field.setAttribute("aria-invalid", "true");
-    field.setAttribute("aria-describedby", status.id);
     say(field.type === "checkbox" ? "Bitte setzen Sie das Häkchen."
       : field.value ? "Bitte prüfen Sie Ihre E-Mail-Adresse." : "Bitte geben Sie Ihre E-Mail-Adresse ein.", true);
-    field.focus();
+    mark(field);
     return false;
   };
   form.addEventListener("input", () => {
@@ -890,11 +886,7 @@ fn domain_snippet(
     );
     let action = html_escape(&action);
     let id = format!("nl-{}", way.public_id);
-    let fields = form_fields(
-        widget.unwrap_or_default(),
-        consent_text(way),
-        way.privacy_link(),
-    );
+    let fields = form_fields(widget.unwrap_or_default(), CONSENT_TEXT, way.privacy_link());
     // The answer of the check: `turnstile` with Turnstile, `check` with the protection (the API takes both);
     // without a check there is none.
     let (loader, token, reset) = match check {
@@ -945,6 +937,7 @@ fn domain_snippet(
         ? (result.immediate ? "{IMMEDIATE_TEXT}" : "{PENDING_TEXT}")
         : (result.message || "{RETRY_TEXT}"), !response.ok);
       if (response.ok) form.reset();
+      else if (result.field === "email") mark(form.elements.email);
     }} catch {{
       say("{RETRY_TEXT}", true);
     }} finally {{{reset}
@@ -964,12 +957,23 @@ fn php_snippet(
 ) -> String {
     let base_url = public_url.replace('\\', "\\\\").replace('\'', "\\'");
     let form_id = &way.public_id;
+    // After a refusal the page loads again: the address and the tick stay, and the field the answer names is marked.
     let fields = form_fields(
         widget.unwrap_or_default(),
         "<?= htmlspecialchars(CONSENT_TEXT, ENT_QUOTES, 'UTF-8') ?>",
         way.privacy_link(),
+    )
+    .replace(
+        r#"name="email""#,
+        &format!(
+            r#"name="email" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>"<?= $wrong === 'email' ? ' aria-invalid="true" aria-describedby="nl-{form_id}-status"' : '' ?>"#
+        ),
+    )
+    .replace(
+        r#"name="consent" required"#,
+        r#"name="consent" required<?= $consented ? ' checked' : '' ?>"#,
     );
-    let consent = consent_text(way);
+    let consent = CONSENT_TEXT;
     // The form field of the answer (Turnstile's widget fills its own, the script fills `check` for the protection);
     // without a check the form sends none.
     let answer = check.map_or("''".to_string(), |c| format!("$field('{}')", c.field));
@@ -1021,6 +1025,9 @@ require __DIR__ . '/../newsletter-sdk/src/autoload.php';
 const CONSENT_TEXT = '{consent}';
 $message = '';
 $failed = false;
+$email = '';
+$consented = false;
+$wrong = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
     $field = static fn(string $name): string => is_string($_POST[$name] ?? null) ? $_POST[$name] : '';
@@ -1038,9 +1045,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
         $message = $result['ok']
             ? ($result['immediate'] ? '{IMMEDIATE_TEXT}' : '{PENDING_TEXT}')
             : $result['message'];
+        $wrong = $failed ? (string) ($result['field'] ?? '') : '';
     }} catch (RuntimeException) {{
         $failed = true;
         $message = '{RETRY_TEXT}';
+    }}
+    if ($failed) {{
+        $email = $field('email');
+        $consented = $field('consent') === 'on';
     }}
 }}
 ?>
@@ -1049,6 +1061,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>{title}</title>
 </head>
 <body>
@@ -1131,6 +1144,18 @@ mod protection_tests {
     }
 
     /// Card 58A2A8A5: the embed code and its instructions carry only the parts of the check that is on.
+    #[test]
+    fn the_consent_sentence_of_a_tag_form_names_the_newsletter() {
+        for integration in [Integration::Domain, Integration::Php] {
+            let code = snippet("https://news.example.test", &way(integration, false), None);
+            assert!(
+                code.contains("Ja, ich möchte den Newsletter erhalten."),
+                "{integration:?}: {code}"
+            );
+            assert!(!code.contains("informiert werden"), "{code}");
+        }
+    }
+
     #[test]
     fn embed_code_per_check_state() {
         let url = "https://news.example.test";

@@ -41,7 +41,7 @@ const EMPTY = 'Bitte geben Sie Ihre E-Mail-Adresse ein.';
 const WRONG = 'Bitte prüfen Sie Ihre E-Mail-Adresse.';
 const UNCHECKED = 'Bitte setzen Sie das Häkchen.';
 const RETRY = 'Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.';
-const CONSENT = 'Ja, ich möchte informiert werden. Ich kann mich jederzeit austragen.';
+const CONSENT = 'Ja, ich möchte den Newsletter erhalten. Ich kann mich jederzeit abmelden.';
 const NEWSLETTER_PRIVACY = 'https://www.example.test/datenschutz';
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
@@ -256,6 +256,9 @@ for (const name of ['php plain', 'php turnstile']) {
   await line.waitFor();
   const answer = (await line.textContent()).trim();
   await oneMessage(page, answer, `${name}, server error`);
+  // The page loads again with what was typed; only an emptied field is an input mistake.
+  assert.equal(await email(page).inputValue(), 'a@b', `${name}: the address stays after a refusal`);
+  await email(page).fill('');
   await send(page);
   await oneMessage(page, EMPTY, `${name}, the input mistake replaces the server's message`);
   // The website's server cannot reach the newsletter.

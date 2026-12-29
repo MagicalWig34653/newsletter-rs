@@ -15,7 +15,7 @@
 
   /**
    * Senders (card CE415332): name and address a newsletter is sent with, the mail server it goes out over and how
-   * it is signed (DKIM). The DNS entries of each sender's domain are on its own page.
+   * it is signed (DKIM). The DNS check of each sender's domain is on its own page.
    */
   type Form = { name: string; address: string; reply_to: string; mail_server: string; dkim_mode: 'own' | 'provider'; dkim_selector: string; standard: boolean };
 
@@ -102,7 +102,7 @@
     const id = editing?.id ?? (r.daten as { id?: number } | null)?.id;
     await load();
     if (!editing && id) {
-      // New sender: straight to its DNS entries, that is the next thing to do.
+      // New sender: straight to its DNS check, that is the next thing to do.
       geheZu(`/senders/${id}`);
       return;
     }
@@ -216,7 +216,7 @@
             {/if}
           </dl>
           <div class="mt-auto flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" href={href(`/senders/${s.id}`)} aria-label="DNS-Einträge von {s.domain} ({s.name})">DNS-Einträge</Button>
+            <Button variant="outline" size="sm" href={href(`/senders/${s.id}`)} aria-label="DNS-Prüfung von {s.domain} ({s.name})">DNS-Prüfung</Button>
             {#if operator}
               <Button variant="outline" size="sm" onclick={() => edit(s)} aria-label="{s.name} bearbeiten">Bearbeiten</Button>
               {#if !s.standard}<Button variant="outline" size="sm" disabled={busy} onclick={() => makeDefault(s)} aria-label="{s.name} zum Standard machen">Zum Standard machen</Button>{/if}

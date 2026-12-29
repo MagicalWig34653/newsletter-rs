@@ -16,6 +16,43 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Selten Gebrauchtes (andere Ansichten, Vollbild, KI-Hilfe, Fassungen) steht unter „⋯“, Bausteine unter „+ Baustein“.
 - Entwürfe haken Sie nach „Auswählen“ an. Statt „versenden“ und „freigeben“ heißt es „senden“.
 
+### Domains & Website: DNS-Einträge je Domain
+- Je Domain steht eine Karte mit den nötigen DNS-Einträgen zum Kopieren und dem Stand je Eintrag (gefunden, fehlt,
+  falsch, nicht geprüft). „Jetzt prüfen“ fragt sofort, zusätzlich prüft das System jeden Tag von selbst.
+- Die Liste der Einträge steht nur noch hier. Unter „Absender“ bleiben der Stand (in Ordnung, fehlt, falsch, nicht
+  geprüft) und ein Link direkt zur Karte der Domain.
+- „Domain hinzufügen“ bereitet eine Domain vor. Entfernen geht nur, solange nichts sie nutzt.
+- Fehlt bei einer genutzten Domain ein Eintrag, steht das auch in der Übersicht. Der Assistent kann dasselbe.
+- Gibt der Namensdienst keine verlässliche Antwort, heißt es „nicht geprüft“, nie „in Ordnung“. Das gilt auch für die
+  Prüfung unter „Absender“.
+
+### Der Link in der Mail bestätigt sofort
+- Wer den Bestätigungs-Link antippt, ist ohne zweiten Klick angemeldet. Die Seite prüft dafür unsichtbar mit der
+  Torwache; der Knopf erscheint nur ohne JavaScript oder wenn die Prüfung nicht klappt. Das reine Abrufen der Adresse
+  bestätigt niemanden. Gilt für Newsletter-Anmeldung und Tag-Vormerkung, auch auf eigener Domain.
+- Grenze der Prüfung: Sie hält Programme auf, die Links nur abrufen oder sich als Automat zu erkennen geben. Ein
+  Programm, das sich als Mensch ausgibt oder den Knopf drückt, bestätigt trotzdem.
+- Ein zweites Öffnen zeigt „Sie sind schon angemeldet“ statt „Link nicht mehr gültig“.
+- Der Nachweis der Einwilligung hält fest, ob nach Sicherheitsprüfung oder per Knopf bestätigt wurde.
+- **Eigene Website (PHP):** Damit auch dort ohne Klick bestätigt wird, die PHP-Bibliothek und `newsletter.php` neu
+  hochladen. Ohne Update bleibt der Knopf wie bisher.
+
+### Adressen
+- Vertippte oder nicht existierende Domains werden beim Eintragen und Ändern einer Adresse erkannt (Anmeldeseite,
+  Formulare, Website-Anbindung, Verwaltung, Assistent). Im Zweifel wird die Adresse angenommen. Der Import nennt die
+  betroffenen Zeilen im Probelauf und übernimmt sie trotzdem. Der Server fragt dafür seinen DNS-Resolver.
+
+### Fehler behoben: Eintragung über ein Formular mit Tag
+
+- Wer den Tag schon hatte, aber nicht (mehr) im Newsletter war (zum Beispiel als „falsch zugeordnet“ entfernt),
+  bekam beim erneuten Eintragen keine Mail. Jetzt kommt die Bestätigungs-Mail wie bei jeder Anmeldung.
+- Der Satz am Häkchen eines Formulars mit Tag nennt jetzt den Newsletter. **Schon eingebaute Formulare:** den Code
+  neu auf der Website einsetzen.
+
+### Fehler behoben: Mail-Editor fragt nicht mehr ständig nach
+- Ein offener Entwurf mit Bausteinen wurde etwa viermal pro Sekunde neu aufgebaut, auch wenn niemand tippte. Jetzt nur
+  noch nach einer Änderung. Das entlastet Server und Rechner.
+
 ### Fehler behoben: rote Schilder unter „Mails an Leser“
 - „Änderung noch nicht übernommen“ und „geht gerade nicht raus“ sind wieder rote Schilder mit weißer Schrift. In 1.1.1
   waren sie grau und leicht zu übersehen. „ausgeschaltet“ bleibt grau.
@@ -24,7 +61,14 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Unter „Gestalten“ steht um die Bausteine der feste Rahmen der fertigen Mail: oben das Logo, unten Kontaktdaten,
   Impressum und Datenschutz (bei Mails auch, warum sie kommt), mit denselben Abständen. Das gilt auch für die Seiten.
 - Der Rahmen lässt sich nicht bearbeiten; ein Antippen sagt, wo man Logo und Kontaktdaten ändert. Der graue Satz
-  „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist.
+  „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist. Bei der Bestätigungs-Mail sind Logo
+  und Fuß inzwischen eigene Bausteine (siehe oben).
+
+### Newsletter-Gruppen: wer Zugriff bekommt
+- „Gruppe ändern“ nennt vor dem Speichern, wer dadurch Zugriff auf den Newsletter bekommt oder verliert, mit Rollen.
+  Der KI-Assistent nennt dieselben Personen.
+- Wer alle Newsletter verwaltet, sieht auf der Seite „Newsletter“ je Zeile die Zahl der Angemeldeten und der Personen
+  mit Zugriff.
 
 ### Übersicht „Einfach“ mit Kacheln
 - Statt Sätzen stehen dort sechs Kacheln: Empfänger, Neu dabei, Noch offen, Abgemeldet, Unzustellbar und Alle
@@ -42,6 +86,20 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ### Fehler behoben: Vorlagen im Assistenten bei mehreren Newslettern
 - Wer mehrere Newsletter hat, konnte im Assistenten nicht angeben, für welchen eine Vorlage gilt. Die
   Vorlagen-Werkzeuge nehmen den Newsletter jetzt an; erlaubt ist nur, wofür die Person eine Rolle hat.
+
+### Fehler behoben: Logo und Vorschaubild unter „Medien“
+- Ein Bild, das als Logo, Symbol oder Vorschaubild für geteilte Links gewählt ist, lässt sich unter „Medien“ wieder
+  löschen. Die Nachfrage sagt, wo es verwendet wird und was danach dort steht.
+- Die Medienliste und die Seite des Bildes nennen diese Verwendungen statt „Noch nicht verwendet“.
+
+### Bestätigungs-Mail: alles antippen und ändern
+- Unter „Gestalten“ ist jedes Teil der Bestätigungs-Mail ein eigener Baustein: Logo, Texte, Knopf, „Warum diese Mail“,
+  Kontakt, Impressum und Datenschutz sowie Hintergrund und Breite der Mail. Alles lässt sich ändern, verschieben und
+  löschen. Vorschau, Test-Mail und echte Mail sind gleich; die Textfassung folgt.
+- Vorhandene Mails sehen nach dem Update aus wie vorher. Ohne Bestätigungslink lässt sich nichts übernehmen; fehlen
+  Impressum oder Datenschutz, steht nur ein Hinweis da.
+- Gilt für die Bestätigungs-Mail aus Bausteinen. Eigenes HTML und reine Textfassungen bleiben, wie sie sind; die
+  anderen Mails an Leser folgen später.
 
 ## [1.1.1] – 2026-12-29
 

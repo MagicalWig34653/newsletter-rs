@@ -18,6 +18,8 @@ use turnstile::turnstile_attrappe;
 mod aborted_requests;
 #[path = "e2e_teile/access.rs"]
 mod access;
+#[path = "e2e_teile/address_domain.rs"]
+mod address_domain;
 #[path = "e2e_teile/ai_assist.rs"]
 mod ai_assist;
 #[path = "e2e_teile/anmeldung.rs"]
@@ -31,12 +33,17 @@ mod audit_log;
 #[path = "e2e_teile/bounces.rs"]
 mod bounces;
 
+#[path = "e2e_teile/confirm_link.rs"]
+mod confirm_link;
 #[path = "e2e_teile/contact_delete.rs"]
 mod contact_delete;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
 #[path = "e2e_teile/customer_lifecycle.rs"]
 mod customer_lifecycle;
+#[path = "e2e_teile/domains.rs"]
+mod domains;
+
 #[path = "e2e_teile/draft_delete.rs"]
 mod draft_delete;
 #[path = "e2e_teile/draft_editor.rs"]
@@ -98,6 +105,8 @@ mod signup_page;
 mod statistics_level;
 #[path = "e2e_teile/tag_buckets.rs"]
 mod tag_buckets;
+#[path = "e2e_teile/tag_form_signup.rs"]
+mod tag_form_signup;
 #[path = "e2e_teile/templates.rs"]
 mod templates;
 #[path = "e2e_teile/test_leftovers.rs"]

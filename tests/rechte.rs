@@ -2071,6 +2071,22 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("mailserver.verwalten"),
     ),
     ("senders", "assistent.lesen", Some("mailserver.verwalten")),
+    ("domains", "assistent.lesen", Some("mailserver.verwalten")),
+    (
+        "domain_check",
+        "assistent.versenden",
+        Some("mailserver.verwalten"),
+    ),
+    (
+        "domain_add",
+        "assistent.versenden",
+        Some("mailserver.verwalten"),
+    ),
+    (
+        "domain_remove",
+        "assistent.versenden",
+        Some("mailserver.verwalten"),
+    ),
     (
         "sender_dns",
         "assistent.versenden",

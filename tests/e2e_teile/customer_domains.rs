@@ -54,6 +54,14 @@ impl App {
         (s, r.json().await.unwrap_or(Value::Null))
     }
 
+    async fn zahl_offen(&self, token: &str) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM tag_anmeldungen WHERE token = ? AND offen = 1")
+            .bind(token)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap()
+    }
+
     async fn mail_raw(&self, id: &str) -> String {
         self.http
             .get(format!("{}/api/v1/message/{id}/raw", self.mailpit))
@@ -264,15 +272,47 @@ async fn cd_two_customers_with_own_addresses() {
         .await;
     assert_eq!(r.status(), 404);
     assert_eq!(app.status_von(&patient, 1).await, "pending");
+    let mut mcp = app.mcp(&[]);
+    let (f, t, _) = mcp.werkzeug("tag_speichern", json!({"name": "Kurse"}));
+    assert!(!f, "{t}");
+    // Without JavaScript the button posts to the page: a link counts only on its own customer's address there too.
+    let entry = "praxisEntryWaitingForItsConfirmation01";
+    sqlx::query(
+        "INSERT INTO tag_anmeldungen (mandant_id, tag_id, tag_name, email, offen, token, einwilligung_version, \
+         einwilligung_text, quelle, signup_at, signup_ip, expires_at) \
+         SELECT mandant_id, id, name, 'entry@example.test', 1, ?, '1', 'x', 'e2e', NOW(3), '192.0.2.1', \
+         NOW(3) + INTERVAL 1 DAY FROM tags WHERE mandant_id = 1 LIMIT 1",
+    )
+    .bind(entry)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    for path in [
+        format!("/confirm?token={}", token(&l)),
+        format!("/preregistration/confirm?token={entry}"),
+    ] {
+        let r = app
+            .on_host(VEREIN_HOST, reqwest::Method::POST, &path)
+            .await
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 404, "{path}");
+        let body = r.text().await.unwrap();
+        assert!(
+            body.contains("Dieser Link ist nicht mehr gültig") && body.contains("<h1"),
+            "{path}: {body}"
+        );
+    }
+    assert_eq!(app.contact(&patient).await.status, "pending");
+    assert_eq!(app.zahl_offen(entry).await, 1);
+
     let r = app
         .host_post_json(PRAXIS_HOST, "/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
 
     // Forms: one with its own address for the confirmation link, one with the customer's default.
-    let mut mcp = app.mcp(&[]);
-    let (f, t, _) = mcp.werkzeug("tag_speichern", json!({"name": "Kurse"}));
-    assert!(!f, "{t}");
     let mut forms = Vec::new();
     for name in ["Kursseite", "Startseite"] {
         let (f, t, w) = mcp.werkzeug(
@@ -725,17 +765,31 @@ async fn cd_way_a_links_from_the_mail_on_the_website_page() {
         "{l}"
     );
     without_system_address(&app, &id).await;
-    // Opening shows the button only; the button confirms.
+    // Opening confirms nobody: the page gets the bot protection and keeps the button for whoever cannot run it.
     let page = app.http.get(&l).send().await.unwrap().text().await.unwrap();
     assert!(
         page.contains("Anmeldung bestätigen") && page.contains("method=\"post\""),
         "{page}"
     );
     assert_eq!(app.contact(&reader).await.status, "pending");
+    let check = page
+        .split("data-check=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("check on the website page")
+        .replace("&quot;", "\"");
+    let check: Value = serde_json::from_str(&check).unwrap();
+    // The website runs on this machine under the same host name as the system address.
+    let sitekey = check["sitekey"].as_str().unwrap();
+    let answer = crate::confirm_link::solved(&app, &app.base, sitekey).await;
     let r = app
         .http
         .post(&site.url)
-        .form(&[("action", "confirm"), ("token", &token(&l))])
+        .form(&[
+            ("action", "confirm"),
+            ("token", &token(&l)),
+            ("protection", &answer),
+        ])
         .send()
         .await
         .unwrap();
@@ -747,6 +801,8 @@ async fn cd_way_a_links_from_the_mail_on_the_website_page() {
             .contains("Ihre Anmeldung ist bestätigt")
     );
     assert_eq!(app.contact(&reader).await.status, "subscribed");
+    let again = app.http.get(&l).send().await.unwrap().text().await.unwrap();
+    assert!(again.contains("Sie sind schon angemeldet"), "{again}");
 
     // One-click unsubscribe of the mail programs on the website page.
     let id = app.mail_id(&reader, "Willkommen").await;

@@ -59,6 +59,15 @@ fn bounce_interval() -> std::time::Duration {
     newsletter::bounces::INTERVAL
 }
 
+/// How often domains that are due are looked for; the tests (E2E build only) do not wait ten minutes.
+fn domain_interval() -> std::time::Duration {
+    #[cfg(feature = "e2e")]
+    if let Ok(Ok(ms)) = std::env::var("NEWSLETTER_DOMAIN_POLL_MS").map(|v| v.parse()) {
+        return std::time::Duration::from_millis(ms);
+    }
+    newsletter::domains::INTERVAL
+}
+
 fn versand_settings(cfg: &Config) -> versand::Settings {
     versand::Settings {
         max_attempts: cfg.sending.max_attempts,
@@ -160,6 +169,7 @@ async fn run() -> Result<(), Fehler> {
     installation.interne_ziele_erlauben(cfg.mailserver_intern);
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
     installation.dns_server(cfg.dns_server);
+    installation.address_check.start(cfg.dns_server);
     installation.smtp_test_root(cfg.smtp_test_root.clone());
     installation.claude_api(cfg.claude_api_url.clone(), cfg.claude_timeout_ms);
     if store.schema_aktuell().await? {
@@ -192,6 +202,12 @@ async fn run() -> Result<(), Fehler> {
         mailer.clone(),
         versand_settings(&cfg),
         std::time::Duration::from_millis(cfg.sending.poll_ms),
+    );
+    newsletter::domains::spawn(
+        store.clone(),
+        installation.clone(),
+        cfg.public_url.clone(),
+        domain_interval(),
     );
     newsletter::bounces::spawn(
         store.clone(),
@@ -452,6 +468,7 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
     installation.interne_ziele_erlauben(cfg.mailserver_intern);
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
     installation.dns_server(cfg.dns_server);
+    installation.address_check.start(cfg.dns_server);
     installation.smtp_test_root(cfg.smtp_test_root.clone());
     installation.claude_api(cfg.claude_api_url.clone(), cfg.claude_timeout_ms);
     finish_start(cfg, &store, &installation).await?;
@@ -569,8 +586,13 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         import::check_row_total(&name, &gelesen)?;
     }
     let store = Store::connect(&database_url()?).await?;
+    let check = newsletter::domain_check::DomainCheck::default();
+    check.start(None);
+    let (doubts, unchecked) = import::domain_doubts(&check, &gelesen).await;
     let mut bericht = import::importieren(&store, gelesen, &opt, chrono::Utc::now()).await?;
     bericht.ausgelassen = ausgelassen;
+    bericht.domain_doubts = doubts;
+    bericht.domains_unchecked = unchecked;
     if json {
         println!("{}", serde_json::to_string_pretty(&bericht)?);
     } else {

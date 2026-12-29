@@ -34,7 +34,7 @@
   import ReaderFrame from './ReaderFrame.svelte';
   import type { CanvasFrame } from '../signupMails';
   import type { ReportTyped, Typed } from './typed';
-  import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
+  import { blockKinds, blockName, frameKinds, isWhole, newBlock, starter, type Block, type BlockType, type Part } from './blocks';
 
   // `compact` is the draft view (card BB05585F): the mail first. The toolbar keeps undo and redo, the other views and
   // tools are offered by the page's menu (`menuItems`), the blocks open at "+ Baustein" and the settings of a block
@@ -53,6 +53,8 @@
     editable = true,
     allowHtml = true,
     target = 'mail',
+    mailKey,
+    partDefaults = {},
     preview,
     textEdit,
     head,
@@ -99,6 +101,10 @@
     allowHtml?: boolean;
     /** What is built: a mail, or a page readers see in the browser (wording; pages always load images by link). */
     target?: 'mail' | 'page';
+    /** The mail to readers being edited: its canvas shows the lines from the settings. */
+    mailKey?: string;
+    /** What those lines say, to start from when one is changed. */
+    partDefaults?: Partial<Record<Part, string>>;
     /** The mail as it goes out, with sender and footer (the page's preview). */
     preview: Snippet<[boolean]>;
     /** "Text ändern" for pasted HTML: edit texts right in the mail; gets the chosen width. */
@@ -270,10 +276,10 @@
     blocks = next;
     keys = nextKeys;
   }
-  function insert(type: BlockType, at: number) {
+  function insert(type: BlockType, at: number, part?: Part) {
     const list = blocks ?? [];
     if (hasPage) at = Math.max(at, 1);
-    setBlocks([...list.slice(0, at), newBlock(type), ...list.slice(at)], [...keys.slice(0, at), key(), ...keys.slice(at)]);
+    setBlocks([...list.slice(0, at), newBlock(type, part), ...list.slice(at)], [...keys.slice(0, at), key(), ...keys.slice(at)]);
     selected = at;
     adding = null;
     // The new block comes into view in the mail; its settings stand at the top of the tools.
@@ -282,8 +288,8 @@
       showSettings();
     });
   }
-  function add(type: BlockType) {
-    insert(type, selected === null ? (blocks?.length ?? 0) : selected + 1);
+  function add(type: BlockType, part?: Part) {
+    insert(type, selected === null ? (blocks?.length ?? 0) : selected + 1, part);
   }
   function startWith() {
     const list = starter();
@@ -335,8 +341,8 @@
 
   // Drag and drop: from the palette (new block) or within the mail (move).
   let dropAt = $state<number | null>(null);
-  function dragNew(e: DragEvent, type: BlockType) {
-    e.dataTransfer?.setData('application/x-mail-block', type);
+  function dragNew(e: DragEvent, type: BlockType, part?: Part) {
+    e.dataTransfer?.setData('application/x-mail-block', part ? `${type}:${part}` : type);
     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
   }
   function dragMove(e: DragEvent, i: number) {
@@ -352,8 +358,8 @@
   function drop(e: DragEvent, at: number) {
     e.preventDefault();
     dropAt = null;
-    const type = e.dataTransfer?.getData('application/x-mail-block') as BlockType | '';
-    if (type) return insert(type, at);
+    const [type, part] = (e.dataTransfer?.getData('application/x-mail-block') ?? '').split(':') as [BlockType | '', Part?];
+    if (type) return insert(type, at, part);
     const from = Number(e.dataTransfer?.getData('application/x-mail-block-move'));
     if (Number.isInteger(from)) move(from, at > from ? at - 1 : at);
   }
@@ -372,6 +378,17 @@
     return { update: put };
   };
   const hasPage = $derived(blocks?.[0]?.type === 'page');
+  // A mail made of blocks only is inset like the finished one: up to a card of 456 px (a 480 px window) 24 px.
+  const readerMail = $derived(!!blocks && isWhole(blocks));
+  /** A logo at the very top starts at the upper edge of the card. */
+  const flushLogo = $derived.by(() => {
+    const at = hasPage ? 1 : 0;
+    const first = blocks?.[at];
+    // Without a picture there is only the editor's note, which keeps its inset.
+    return readerMail && first?.type === 'logo' && !first.align && !!parts[at]?.includes('<img');
+  });
+  let cardWidth = $state(0);
+  const kinds = $derived(blocks && isWhole(blocks) ? [...blockKinds, ...frameKinds(blocks)] : blockKinds);
   /** The mail as it stands on the canvas: rows of columns, each column a list of block numbers. */
   const layout = $derived.by(() => {
     const rows: number[][][] = [];
@@ -412,12 +429,13 @@
     const json = blocksJson;
     clearTimeout(timer);
     if (json === null) return;
-    timer = setTimeout(() => void render(json), parts.length ? 250 : 0);
+    // Not a reason to run: `render` fills `parts`, and every answer would ask for the next one.
+    timer = setTimeout(() => void render(json), untrack(() => parts.length) ? 250 : 0);
     return () => clearTimeout(timer);
   });
   async function render(json: string) {
     const mine = ++counter;
-    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; page: CanvasPage | null; rows: string[][]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json) });
+    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; page: CanvasPage | null; rows: string[][]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json), mail: mailKey });
     if (mine !== counter) return;
     if (r.status !== 200) {
       renderFailed = r.fehler ?? 'Die Mail lässt sich gerade nicht aufbauen.';
@@ -546,6 +564,7 @@
       ...(offered.has('text') ? [{ label: 'Text ändern', run: () => void switchTo('text') }] : []),
       ...(offered.has('html') ? [{ label: 'HTML', run: () => void switchTo('html') }] : []),
       ...(convertible ? [{ label: 'In Bausteine umwandeln …', run: () => void (converting = true) }] : []),
+      ...(mode === 'design' && editable && target === 'mail' && !frame && blocks?.length ? [{ label: 'Aussehen der ganzen Mail', run: editPageLook, testid: 'page-look' }] : []),
       { label: width === 'phone' ? 'Ansicht am Rechner' : 'Ansicht am Handy', run: () => (width = width === 'phone' ? 'desktop' : 'phone') },
       { label: 'Vollbild', run: () => (full = true) },
       ...(ai && editable ? [{ label: 'KI-Hilfe', hint: ai.available ? undefined : 'In den Einstellungen einrichten', locked: !ai.available, run: openAi, testid: 'ai-open' }] : []),
@@ -616,7 +635,7 @@
         {#if blocks && selected !== null && blocks[selected]}
           <div class="scroll-mt-20 border-b pb-4" bind:this={settingsBox}>
             {#key keys[selected]}
-              <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
+              <BlockSettings {target} defaults={partDefaults} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
             {/key}
           </div>
         {:else if blocks?.length}
@@ -629,9 +648,9 @@
           <h3 id="palette-title" class="m-0 text-sm font-semibold">Bausteine</h3>
           <p class="m-0 text-xs text-muted-foreground">In die {target === 'page' ? 'Seite' : 'Mail'} ziehen oder antippen.</p>
           <ul class="m-0 grid list-none grid-cols-2 gap-2 p-0 lg:grid-cols-1" data-testid="block-palette">
-            {#each blockKinds as k (k.type)}
+            {#each kinds as k (k.label)}
               <li>
-                <button type="button" draggable="true" ondragstart={(e) => dragNew(e, k.type)} onclick={() => add(k.type)} class="flex w-full cursor-grab flex-col items-start rounded-md border bg-background px-3 py-2 text-left hover:bg-muted" title={k.hint}>
+                <button type="button" draggable="true" ondragstart={(e) => dragNew(e, k.type, k.part)} onclick={() => add(k.type, k.part)} class="flex w-full cursor-grab flex-col items-start rounded-md border bg-background px-3 py-2 text-left hover:bg-muted" title={k.hint}>
                   <span class="text-sm font-medium">{k.label}</span>
                   <span class="hidden text-xs text-muted-foreground lg:block">{target === 'page' && k.type === 'image' ? 'Bild aus „Medien“' : k.hint}</span>
                 </button>
@@ -646,12 +665,12 @@
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
         <!-- With a frame the card is as wide as the finished mail and has no inset of its own: the frame brings them. -->
-        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white text-[#1f2937] {frame ? 'overflow-hidden' : 'px-4 pt-6 pb-2 sm:px-8 sm:pt-8'}" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'} use:styled={frame ? (width === 'desktop' ? 'max-width:600px' : '') : canvasPage ? `${canvasPage.card};${width === 'desktop' ? `max-width:${canvasPage.width}px` : ''}` : ''}>
+        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white text-[#1f2937] {frame ? 'overflow-hidden' : readerMail ? `${cardWidth > 456 ? '' : 'reader-narrow'} ${flushLogo ? 'reader-flush' : ''}` : 'px-4 pt-6 pb-2 sm:px-8 sm:pt-8'}" bind:clientWidth={cardWidth} role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'} use:styled={frame ? (width === 'desktop' ? 'max-width:600px' : '') : canvasPage ? `${canvasPage.card};${width === 'desktop' ? `max-width:${canvasPage.width}px` : ''}` : ''}>
           {#if frame}
             <ReaderFrame {frame} page={target === 'page'}>{@render canvasBody()}</ReaderFrame>
           {:else}
             {@render canvasBody()}
-            <p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>
+            {#if footerNote}<p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>{/if}
           {/if}
         </div>
       </div>
@@ -748,7 +767,7 @@
 
 {#snippet chooser(at: number)}
   <div class="flex flex-wrap justify-center gap-1 rounded-md border bg-white p-2 text-sm shadow-sm" data-testid="block-palette">
-    {#each blockKinds as k (k.type)}<button type="button" title={k.hint} class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6] pointer-coarse:min-h-11" onclick={() => insert(k.type, at)}>{k.label}</button>{/each}
+    {#each kinds as k (k.label)}<button type="button" title={k.hint} class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6] pointer-coarse:min-h-11" onclick={() => insert(k.type, at, k.part)}>{k.label}</button>{/each}
     <button type="button" class="cursor-pointer rounded border-0 bg-transparent px-2 py-1 text-[#6b7280] underline pointer-coarse:min-h-11" onclick={() => (adding = null)}>Abbrechen</button>
   </div>
 {/snippet}
@@ -781,15 +800,15 @@
           <button type="button" class="add-between" aria-label="Baustein hier einfügen" onclick={() => (adding = i)}><Plus size={14} aria-hidden="true" /> Baustein</button>
         {/if}
       </div>
-      <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
+      <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockName(b)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
         {#if parts[i]}
           <div class="contents" use:markedMailPart={{ html: parts[i], marks }}></div>
         {:else}
-          <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
+          <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockName(b)}: noch unvollständig`}</p>
         {/if}
         {#if selected === i}
-          <div class="block-bar" role="toolbar" aria-label="{blockLabel(b.type)} bearbeiten">
-            <span class="px-1 text-xs font-medium">{blockLabel(b.type)}</span>
+          <div class="block-bar" role="toolbar" aria-label="{blockName(b)} bearbeiten">
+            <span class="px-1 text-xs font-medium">{blockName(b)}</span>
             <button type="button" aria-label="Nach oben" title="Nach oben" disabled={i === (hasPage ? 1 : 0)} onclick={(e) => { e.stopPropagation(); move(i, i - 1); }}><ArrowUp size={14} aria-hidden="true" /></button>
             <button type="button" aria-label="Nach unten" title="Nach unten" disabled={i === blocks.length - 1} onclick={(e) => { e.stopPropagation(); move(i, i + 1); }}><ArrowDown size={14} aria-hidden="true" /></button>
             {#if b.type !== 'form'}
@@ -963,6 +982,15 @@
   }
   :global(body:has(.block-sheet)) {
     padding-bottom: 60dvh;
+  }
+  /* Over the card's own padding, like the rule in the mail itself. */
+  .reader-narrow {
+    --reader-side: 24px;
+    padding-left: 24px !important;
+    padding-right: 24px !important;
+  }
+  .reader-flush {
+    padding-top: 0 !important;
   }
   .mail-block {
     position: relative;

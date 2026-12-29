@@ -240,6 +240,9 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Absender des Newsletters gewählt",
     ),
     ("sender.check", Area::MailServers, "DNS-Einträge geprüft"),
+    ("domain.add", Area::Website, "Domain hinzugefügt"),
+    ("domain.check", Area::Website, "Domain geprüft"),
+    ("domain.remove", Area::Website, "Domain entfernt"),
     (
         "sender.test",
         Area::MailServers,

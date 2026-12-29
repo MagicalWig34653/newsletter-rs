@@ -76,6 +76,8 @@
   and new state) into before/after clips (needs ffmpeg and img2webp)
 - `make customer-domain-images` – images of the address in e-mails (settings, form dialog, reader page on the
   customer address), light and dark, phone and computer (`docs/bilder/kundendomain/`)
+- `make domain-images` – domain cards with their DNS entries (empty, adding, entries, not checked), 390 px and desktop,
+  light and dark (`docs/bilder/domains/`), also a browser test
 - `make bilder-mandanten` – images of the customer interface, light and dark (`docs/bilder/mandanten/`)
 - `make bilder-node` – screens for the preferred node (settings.sh selection, setup.sh overview, dry run) light and dark
   to `docs/bilder/deploy/swarm-node-*.png`
@@ -85,6 +87,8 @@
   390 px and desktop, light and dark (`target/page-loading-images/`), also a browser test
 - `make statistics-images` – statistics „Einfach“ and „Einfach und ausführlich“ (overview, send report, bot protection,
   page of a person; fill states), 390 px and desktop, light and dark (`target/statistics-images/`), also a browser test
+- `make domain-check-images` – hint for a mistyped mail domain (signup page, embed form, administration, import preview),
+  390 px and desktop, light and dark (`docs/bilder/domain-check/`), also a browser test
 - `make symbol-images` – symbol of a newsletter on its reader pages (settings card, reader page, tab and home screen) to
   `target/symbol-images/`, also a browser test
 - `make phone-menu-images` – phone without a bottom bar (areas through „Menü“, selection bar at the lower edge, loading),

@@ -12,7 +12,7 @@
   const look = $derived(block.look ?? {});
   const set = (patch: Partial<Look>) => onchange({ ...block, look: { ...look, ...patch } });
   // Without a card of its own the mail stands on the usual white one.
-  const usual: Frame = { background: '#ffffff', radius: 8, padding: [32, 32, 16, 32] };
+  const usual = $derived<Frame>({ background: '#ffffff', radius: 8, padding: block.whole ? [32, 48, 20, 48] : [32, 32, 16, 32] });
   const card = $derived(block.card ?? usual);
 </script>
 

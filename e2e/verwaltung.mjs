@@ -1603,20 +1603,27 @@ await senderAnlegen('Verein am Beispielweg', 'verein@example.test', 'Verein');
   const probe = p.getByTestId('signature-probe');
   await probe.getByRole('button', { name: 'Test-Mail an mich senden' }).waitFor({ timeout: 5000 });
   await probe.getByText(/Original anzeigen.*Nachrichtenquelle/).waitFor({ timeout: 5000 });
-  // The domain's records are there with type, name and value to copy.
-  for (const id of ['spf', 'dkim', 'dmarc', 'mx']) await p.getByTestId(`dns-record-${id}`).waitFor({ timeout: 20000 });
+  // The domain's records are on its card, with type, name and value to copy; the sender links there.
+  assert.equal(await p.locator('[data-testid^="dns-record-"]').count(), 0, 'a second list of DNS entries');
+  await p.getByRole('link', { name: 'DNS-Einträge unter „Domains & Website“' }).click();
+  // This sender is not the newsletter's: the page offers to add its domain.
+  const added = p.getByRole('dialog').getByRole('button', { name: 'DNS-Einträge zeigen' });
+  const domainCard = p.locator('[data-testid="domain-card"][data-domain="example.test"]');
+  const spf = domainCard.getByTestId('domain-entry-spf');
+  await added.or(spf).first().waitFor({ timeout: 20000 });
+  if (await added.isVisible()) await added.click();
+  for (const id of ['spf', 'dkim', 'dmarc', 'mx']) await domainCard.getByTestId(`domain-entry-${id}`).first().waitFor({ timeout: 20000 });
   // An entry that is not needed offers nothing to copy (the program's answer for SPF is faked here).
-  await p.route('**/admin/api/senders/*/check', async (route) => {
+  await p.route('**/admin/api/domains/check', async (route) => {
     const r = await route.fetch();
     const body = await r.json();
-    Object.assign(body.records.find((x) => x.id === 'spf'), { status: 'skipped', optional: true, entry: { type: 'TXT', name: '@', value: 'v=spf1 -all' } });
+    Object.assign(body.domain.entries.find((x) => x.id === 'spf'), { state: 'not_needed', optional: true });
     await route.fulfill({ response: r, json: body });
   });
-  await p.getByRole('button', { name: 'Erneut prüfen' }).click();
-  const spf = p.getByTestId('dns-record-spf');
-  await spf.getByText('nicht nötig').waitFor();
+  await domainCard.getByRole('button', { name: 'Jetzt prüfen' }).click();
+  await spf.getByText('nicht nötig').filter({ visible: true }).first().waitFor();
   assert.equal(await spf.getByRole('button', { name: /kopieren/i }).count(), 0, 'copy buttons on an entry that is not needed');
-  await p.unroute('**/admin/api/senders/*/check');
+  await p.unroute('**/admin/api/domains/check');
 }
 await nav(p, 'Mailserver');
 await h1(p, 'Mailserver');

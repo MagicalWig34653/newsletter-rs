@@ -528,7 +528,7 @@ if (!LAYOUT_REPORT_ONLY) {
 
   // Links that look like buttons are as high as their neighbours.
   await open('senders');
-  check(await height(page.getByRole('link', { name: 'DNS-Einträge' }).first()) >= 44, 'the link button „DNS-Einträge“ is lower than 44 px');
+  check(await height(page.getByRole('link', { name: 'DNS-Prüfung' }).first()) >= 44, 'the link button „DNS-Prüfung“ is lower than 44 px');
 
   await open(`recipients/${firstRecipient}`);
   check(await page.locator('main h1 wbr').count() === 1, 'a long address has no break point before the @');

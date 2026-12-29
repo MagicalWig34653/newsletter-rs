@@ -397,7 +397,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/api/customers/{id}", post(mandant_umbenennen))
         .route(
             "/admin/api/customers/{id}/group",
-            post(newsletter_group_assign),
+            get(newsletter_group_change).post(newsletter_group_assign),
         )
         .route(
             "/admin/api/newsletter-groups",
@@ -453,6 +453,9 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/admin/api/mail-servers/{id}/bounces",
             post(mail_server_bounces),
         )
+        .route("/admin/api/domains", get(domains::list).post(domains::add))
+        .route("/admin/api/domains/check", post(domains::check))
+        .route("/admin/api/domains/remove", post(domains::remove))
         .route(
             "/admin/api/senders",
             get(senders::list).post(senders::create),
@@ -870,6 +873,7 @@ mod assignments;
 mod contact_delete;
 mod contact_groups;
 mod customers;
+mod domains;
 mod link_address;
 mod mail_editor;
 mod media;
@@ -2228,6 +2232,11 @@ async fn uebersicht_daten(
             .await?;
         n as u64
     };
+    if session.zugriff.has("mailserver.verwalten") {
+        for text in crate::domains::warnings(st).await? {
+            warnungen.push(json!({"art": "domain", "text": text}));
+        }
+    }
     if unzustellbar > 0 {
         let ist = if unzustellbar == 1 { "ist" } else { "sind" };
         warnungen.push(json!({"art": "unzustellbar", "text": format!("{unzustellbar} Empfänger {ist} zurzeit nicht erreichbar.")}));
@@ -2517,6 +2526,15 @@ async fn kontakt_gate(a: &App, s: &Sitzung, id: u64, umfang: &Scope) -> Result<(
     }
 }
 
+/// How a subscription was confirmed, as it follows „bestätigt“ (card 8C22F95F).
+pub(crate) fn confirmed_how(method: Option<&str>) -> &'static str {
+    match method {
+        Some("check") => " nach Sicherheitsprüfung",
+        Some("button") => " per Knopf",
+        _ => "",
+    }
+}
+
 /// Like [`kontakt_gate`] for a send.
 async fn versand_gate(a: &App, s: &Sitzung, id: u64, umfang: &Scope) -> Result<(), Response> {
     match crate::permissions::campaign_in_scope(&a.o.store.fuer(s.mandant), id, umfang).await {
@@ -2614,7 +2632,11 @@ async fn empfaenger_daten(
     }
     let per_newsletter = several && records.iter().any(|x| x.current == 1);
     if !per_newsletter && let Some(at) = t(6) {
-        verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
+        let method = records
+            .iter()
+            .find(|x| x.current == 1)
+            .and_then(|x| x.confirm_method.as_deref());
+        verlauf.push((at, json!({"art": "bestaetigung", "text": format!("Anmeldung bestätigt{}", confirmed_how(method)), "ip": r.get::<Option<String>, _>(7)})));
     }
     for x in &records {
         if x.current == 1 && !per_newsletter {
@@ -2625,7 +2647,11 @@ async fn empfaenger_daten(
             false => String::new(),
         };
         if let Some(at) = x.confirmed_at {
-            let text = format!("Anmeldung bestätigt{}", of(" für"));
+            let text = format!(
+                "Anmeldung bestätigt{}{}",
+                of(" für"),
+                confirmed_how(x.confirm_method.as_deref())
+            );
             verlauf.push((
                 at,
                 json!({"art": "bestaetigung", "text": text, "ip": x.confirm_ip}),
@@ -2766,7 +2792,7 @@ async fn empfaenger_daten(
         .map(|x| {
             json!({"newsletter": x.newsletter, "status": x.status, "signed_up_at": x.signed_up_at,
                    "confirmed_at": x.confirmed_at, "unsubscribed_at": x.unsubscribed_at,
-                   "consent_wording": x.consent_wording})
+                   "consent_wording": x.consent_wording, "confirmed_how": confirmed_how(x.confirm_method.as_deref())})
         })
         .collect();
     let verlauf: Vec<Value> = verlauf
@@ -2829,6 +2855,10 @@ async fn empfaenger_anlegen(
         Ok(n) => n,
         Err(e) => return store_fehler("Read newsletter", e),
     };
+    // Before anything about the address is read: the hint says nothing about who is stored.
+    if let Some(r) = domain_refusal(&a, &email, &b.email).await {
+        return r;
+    }
     let now = (a.o.clock)();
     // Never directly active (decision 9): normal flow with confirmation mail, origin „mitarbeiter“.
     let ms = newsletter.absender(&standard_ms!(a, s.mandant));
@@ -2958,6 +2988,15 @@ async fn empfaenger_anlegen(
         "grund": grund,
         "reason": reason,
     }))
+}
+
+/// The answer for an address whose domain cannot take mail, shown at the field (card 103686A2).
+async fn domain_refusal(a: &App, email: &str, typed: &str) -> Option<Response> {
+    let message = a.o.installation.address_check.refusal(email, typed).await?;
+    Some(api(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({"fehler": message, "feld": "email"}),
+    ))
 }
 
 /// The case behind the confirmation mail to a recipient; it determines the text of the prompt.
@@ -3120,6 +3159,14 @@ async fn empfaenger_adresse(
         Ok(f) => f,
         Err(e) => return store_fehler("Change address", e),
     };
+    // Only a new address is asked about: discarding a pending change must work whatever DNS says.
+    if matches!(
+        fall,
+        crate::store::AdressFall::Ersetzen { .. } | crate::store::AdressFall::Wechsel { .. }
+    ) && let Some(r) = domain_refusal(&a, &email, &b.email).await
+    {
+        return r;
+    }
     let best = match fall {
         crate::store::AdressFall::Verwerfen | crate::store::AdressFall::Abgelehnt => None,
         crate::store::AdressFall::Ersetzen { alt } => Some(BestFall::Ersetzen { alt }),
@@ -4736,9 +4783,13 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         ziel: Some(ziel),
         tags: import::TagRights::of(&s.zugriff),
     };
+    let (doubts, unchecked) =
+        import::domain_doubts(&a.o.installation.address_check, &gelesen).await;
     let st = a.o.store.fuer(s.mandant);
     match import::importieren(&st, gelesen, &opt, (a.o.clock)()).await {
         Ok(mut bericht) => {
+            bericht.domain_doubts = doubts;
+            bericht.domains_unchecked = unchecked;
             bericht.ausgelassen = ausgelassen;
             if b.ausfuehren {
                 let neu: u64 = bericht.neu.values().sum();
@@ -5775,6 +5826,16 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 Ok(g) => g,
                 Err(e) => return failure("read newsletter groups", e),
             };
+            // The numbers in each row are for the operator only.
+            let mut numbers = std::collections::HashMap::new();
+            if s.benutzer.superadmin {
+                for m in &l {
+                    match newsletter_groups::counts(&a.o.store, m.id).await {
+                        Ok(n) => numbers.insert(m.id, n),
+                        Err(e) => return failure("count subscribers", e),
+                    };
+                }
+            }
             let former = match customer::former_addresses(&a.o.store).await {
                 Ok(f) => f,
                 Err(e) => return failure("read former addresses", e),
@@ -5788,6 +5849,8 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 "former_addresses": former.get(&m.id).cloned().unwrap_or_default(),
                 "link_mode": m.link_mode,
                 "signup_page": m.signup_page,
+                "subscribers": numbers.get(&m.id).map(|n| n.0),
+                "access_people": numbers.get(&m.id).map(|n| n.1),
                 "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
             })).collect::<Vec<_>>()}),
             )
@@ -5870,6 +5933,22 @@ struct GroupChoice {
     group: Option<u64>,
 }
 
+/// What saving this choice would change for people, before it is saved.
+async fn newsletter_group_change(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    Query(q): Query<GroupChoice>,
+) -> Response {
+    if let Err(r) = superadmin(&a, &h, false).await {
+        return r;
+    }
+    match newsletter_groups::access_change(&a.o.store, id, q.group).await {
+        Ok(c) => ok(json!(c)),
+        Err(e) => store_fehler("read access change", e),
+    }
+}
+
 async fn newsletter_group_assign(
     State(a): St,
     h: HeaderMap,
@@ -5881,6 +5960,10 @@ async fn newsletter_group_assign(
         Err(r) => return r,
     };
     let b: GroupChoice = koerper!(body);
+    let change = match newsletter_groups::access_change(&a.o.store, id, b.group).await {
+        Ok(c) => c,
+        Err(e) => return store_fehler("read access change", e),
+    };
     match newsletter_groups::assign(
         &a.o.store,
         id,
@@ -5891,7 +5974,7 @@ async fn newsletter_group_assign(
     )
     .await
     {
-        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Ok(()) => ok(json!({"ergebnis": "gespeichert", "gain": change.gain, "lose": change.lose})),
         Err(e) => store_fehler("put newsletter into group", e),
     }
 }

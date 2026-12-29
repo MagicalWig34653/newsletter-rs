@@ -168,6 +168,16 @@ await block(1).click();
 await p.locator('#block-text').fill('Liebe Leserinnen und Leser,\n\nab Montag können Sie im **Garten** warten.\n\n- Bänke im Schatten\n- Wasser für Hunde');
 await shows('Bänke im Schatten');
 assert.equal(await canvas.locator('strong', { hasText: 'Garten' }).count(), 1, 'bold text in the mail');
+{
+  // Nobody types: the editor asks for the mail no more, and what stands on the canvas is not replaced.
+  await p.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+  let asked = 0;
+  const count = (r) => r.url().endsWith('/mail-blocks/render') && asked++;
+  p.on('request', count);
+  await p.waitForTimeout(2000);
+  p.off('request', count);
+  assert.equal(asked, 0, 'an open mail is built again and again');
+}
 
 // ---------------------------------------------------------------- A block between heading and text: „+ Baustein“ there
 await closeBlock();

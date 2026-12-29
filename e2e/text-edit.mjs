@@ -627,7 +627,11 @@ async function leaveAtOnce(where, anchor) {
   confirmAnswer = () => true;
   if (p.url() !== url) lost.push(`${where}: left without asking`);
 }
-execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', `UPDATE campaigns SET status = 'paused' WHERE id = ${Number(pasted)}`]);
+// One mail still to go out: the send worker closes a paused send with nothing left, and its editor is gone.
+execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
+  `INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES ('anna@example.test','subscribed','website',NOW(),UUID());
+   INSERT INTO deliveries (campaign_id,contact_id,status,next_attempt_at) VALUES (${Number(pasted)},LAST_INSERT_ID(),'pending',NOW(3));
+   UPDATE campaigns SET status = 'paused' WHERE id = ${Number(pasted)}`]);
 await p.goto(`${BASE}/admin/campaigns/${pasted}/edit`);
 await mode('Text ändern');
 await frame.locator('[data-edit-text]').first().waitFor();

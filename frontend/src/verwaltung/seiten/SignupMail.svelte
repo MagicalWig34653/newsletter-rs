@@ -21,7 +21,7 @@
   import VersionHistory, { type VersionContent } from '../mail-editor/VersionHistory.svelte';
   import TextVersion from '../mail-editor/TextVersion.svelte';
   import TextEdit from '../mail-editor/TextEdit.svelte';
-  import type { Block } from '../mail-editor/blocks';
+  import { isWhole, type Block } from '../mail-editor/blocks';
   import type { MailDetail, Template, Version } from '../signupMails';
 
   let { mailKey }: { mailKey: string } = $props();
@@ -240,8 +240,11 @@
         return 'Geht gleich nach dem Eintragen raus; erst der Klick darin meldet an.';
     }
   });
+  /** The confirmation mail made of blocks only: nothing is added around it. */
+  const whole = $derived(isWhole(blocks));
   /** What the program adds to one's own text version: differs per mail (only the welcome mail has an unsubscribe link). */
   const textNote = $derived.by(() => {
+    if (whole) return 'Für Mailprogramme ohne HTML. Der Bestätigungslink muss darin stehen; die Zeilen unten in der Mail kommen dazu.';
     switch (mail?.kind) {
       case 'welcome':
         return 'Für Mailprogramme ohne HTML. Abmeldelink, Kontaktdaten, Impressum und Datenschutz kommen unten dazu.';
@@ -301,6 +304,9 @@
         Im Fuß der {isPage ? 'Seite' : 'Mail'} fehlt der Link zu{mail.missing_legal.length > 1 ? ' Impressum und Datenschutzerklärung' : mail.missing_legal[0] === 'Impressum' ? 'm Impressum' : 'r Datenschutzerklärung'}, weil in den Einstellungen keiner eingetragen ist.
         {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings/contact')}>Zu den Einstellungen</a>{/if}
       </Alert>
+    {/if}
+    {#if mail.legal_removed && mail.missing_legal.length === 0}
+      <Alert art="warnung">Diese Mail zeigt Impressum oder Datenschutz nicht mehr. Das ist möglich, aber meist nicht gewollt: Der Baustein „Impressum und Datenschutz“ bringt beides zurück.</Alert>
     {/if}
     {#if notice}<Alert art={notice.kind}>{notice.text}</Alert>{/if}
   </div>
@@ -372,7 +378,7 @@
           </div>
         {/snippet}
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} frame={mail.frame} allowHtml={!isPage} target={isPage ? 'page' : 'mail'} marks={mail.placeholders}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} frame={whole ? null : mail.frame} footerNote="" allowHtml={!isPage} target={isPage ? 'page' : 'mail'} mailKey={isPage ? undefined : mailKey} partDefaults={mail.footer_defaults} marks={mail.placeholders}
             htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}

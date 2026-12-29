@@ -440,6 +440,7 @@ const ANGEMELDET: &[(&str, &str)] = &[
 /// Only for the operator (superadmin); no right of a group is enough.
 const SUPERADMIN: &[(&str, &str)] = &[
     ("POST", "/admin/api/customers"),
+    ("GET", "/admin/api/customers/{id}/group"),
     ("POST", "/admin/api/customers/{id}/group"),
     ("GET", "/admin/api/newsletter-groups"),
     ("POST", "/admin/api/newsletter-groups"),
@@ -740,6 +741,10 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/saved-views", 0, "kontakte.lesen", json!({"list": "recipients", "name": "Matrix", "filter": {"search": "a"}}), OK),
         ("POST", "/admin/api/saved-views/{id}", 999_999, "kontakte.lesen", json!({"name": "Neu"}), StatusCode::NOT_FOUND),
         ("POST", "/admin/api/saved-views/{id}/delete", 999_999, "kontakte.lesen", leer.clone(), StatusCode::NOT_FOUND),
+        ("GET", "/admin/api/domains", 0, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/domains", 0, "mailserver.verwalten", json!({"domain": "matrix.example.test", "purposes": ["website"]}), OK),
+        ("POST", "/admin/api/domains/check", 0, "mailserver.verwalten", json!({"domain": "matrix.example.test"}), OK),
+        ("POST", "/admin/api/domains/remove", 0, "mailserver.verwalten", json!({"domain": "matrix.example.test"}), OK),
     ];
 
     // Completeness: every route of the program classified exactly once, no invented one among them.

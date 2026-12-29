@@ -224,6 +224,8 @@ await images('save-error', {
   phone: 'Hier prüfen: Speichern klappt nicht (Handy). Die Meldung bleibt sichtbar.',
 });
 await p.setViewportSize(PHONE);
+// Making a wide window narrow slides the sidebar out for 0.2 s, over the message; a phone never sees that.
+await p.locator('#leiste').waitFor({ state: 'hidden' });
 await toBottom();
 // The side menu still moves out of the way for a moment after the window got narrow.
 for (let i = 0; i < 20 && !(await onScreen('layout-save-error')); i++) await p.waitForTimeout(100);

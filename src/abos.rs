@@ -313,7 +313,7 @@ impl Store {
                      VALUES (?, ?, 'subscribed', 1, ?, ?, ?, ?, ?, ?) \
                      ON DUPLICATE KEY UPDATE status = 'subscribed', ohne_bestaetigung = 1, source = VALUES(source), \
                        consent_text_version = VALUES(consent_text_version), signup_at = VALUES(signup_at), \
-                       signup_ip = VALUES(signup_ip), confirmed_at = NULL, confirm_ip = NULL, confirm_token = NULL, \
+                       signup_ip = VALUES(signup_ip), confirmed_at = NULL, confirm_ip = NULL, confirm_method = NULL, confirm_token = NULL, \
                        confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
                        consent_wording = VALUES(consent_wording), request_consent_wording = NULL, \
                        request_at = NULL, request_ip = NULL, \
@@ -523,6 +523,21 @@ impl Store {
         Ok(abo.map(|a| a.1))
     }
 
+    /// Whether this spent confirmation link belongs to a subscription that still counts.
+    pub async fn already_confirmed(&self, token: &str) -> Result<bool, StoreError> {
+        if token.is_empty() {
+            return Ok(false);
+        }
+        // nl-frei: Öffentlicher Weg: the person's own confirmation link
+        let found: Option<u64> = sqlx::query_scalar(
+            "SELECT id FROM abos WHERE used_confirm_token = ? AND status = 'subscribed' LIMIT 1",
+        )
+        .bind(token)
+        .fetch_optional(self.pool())
+        .await?;
+        Ok(found.is_some())
+    }
+
     /// Confirms exactly the subscription of the link (or the address change). Returns the person with the unsubscribe
     /// link of this subscription, and its newsletter.
     pub async fn confirm_abo(
@@ -530,6 +545,7 @@ impl Store {
         token: &str,
         now: DateTime<Utc>,
         ip: &str,
+        by: ConfirmedBy,
     ) -> Result<(Contact, Option<u64>), StoreError> {
         let mut tx = self.pool().begin().await?;
         let (id, abo) = bestaetigungs_ziel(&mut tx, token, now).await?;
@@ -575,12 +591,14 @@ impl Store {
              consent_wording = IF(request_at IS NULL, consent_wording, request_consent_wording), \
              request_consent_wording = NULL, \
              signup_at = COALESCE(request_at, signup_at), signup_ip = COALESCE(request_ip, signup_ip), \
-             confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
+             confirmed_at = ?, confirm_ip = ?, confirm_method = ?, used_confirm_token = ?, unsubscribed_at = NULL, confirm_token = NULL, \
              confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
              request_at = NULL, request_ip = NULL WHERE id = ?",
         )
         .bind(millis(now))
         .bind(ip)
+        .bind(by.key())
+        .bind(token)
         .bind(abo)
         .execute(&mut *tx)
         .await?;
@@ -588,7 +606,7 @@ impl Store {
         let mut c = contact_by_id(&mut *tx, id).await?;
         c.unsubscribe_token = abo_token(&mut tx, abo).await?;
         // One click for the mailbox: tag requests that waited for this mail are confirmed with it.
-        crate::tags::confirm_open_requests(&mut tx, c.mandant_id, &c.email, now, ip).await?;
+        crate::tags::confirm_open_requests(&mut tx, c.mandant_id, &c.email, now, ip, by).await?;
         tx.commit().await?;
         Ok((c, Some(newsletter)))
     }
@@ -757,7 +775,10 @@ impl Store {
         now: DateTime<Utc>,
         ip: &str,
     ) -> Result<Contact, StoreError> {
-        Ok(self.confirm_abo(token, now, ip).await?.0)
+        Ok(self
+            .confirm_abo(token, now, ip, ConfirmedBy::Button)
+            .await?
+            .0)
     }
 
     /// Unsubscribes from the newsletter of the link; repeated calls do not change the unsubscribe time.
@@ -824,6 +845,8 @@ pub struct SubscriptionRecord {
     pub signed_up_at: Option<NaiveDateTime>,
     pub confirmed_at: Option<NaiveDateTime>,
     pub confirm_ip: Option<String>,
+    /// `check` or `button`; `None` for confirmations without a page behind them.
+    pub confirm_method: Option<String>,
     pub unsubscribed_at: Option<NaiveDateTime>,
     /// The sentence next to the tick box, where the form sent one.
     pub consent_wording: Option<String>,
@@ -841,11 +864,11 @@ impl Store {
         // nl-frei: the caller passed `kontakt_gate`; the rows are cut to its scope below
         let rows: Vec<SubscriptionRecord> = sqlx::query_as(
             "SELECT r.newsletter_id, n.name AS newsletter, r.status, r.signed_up_at, r.confirmed_at, r.confirm_ip, \
-                    r.unsubscribed_at, r.consent_wording, r.current \
+                    r.confirm_method, r.unsubscribed_at, r.consent_wording, r.current \
              FROM (SELECT contact_id, newsletter_id, status, signup_at AS signed_up_at, confirmed_at, confirm_ip, \
-                          unsubscribed_at, consent_wording, 1 AS current FROM abos WHERE contact_id = ? \
+                          confirm_method, unsubscribed_at, consent_wording, 1 AS current FROM abos WHERE contact_id = ? \
                    UNION ALL \
-                   SELECT contact_id, newsletter_id, 'earlier', signup_at, confirmed_at, confirm_ip, unsubscribed_at, \
+                   SELECT contact_id, newsletter_id, 'earlier', signup_at, confirmed_at, confirm_ip, confirm_method, unsubscribed_at, \
                           consent_wording, 0 FROM consent_history WHERE contact_id = ?) r \
              JOIN newsletters n ON n.id = r.newsletter_id AND n.mandant_id = ? \
              ORDER BY n.standard IS NULL, n.id, r.current DESC",
@@ -875,14 +898,32 @@ async fn abo_id(
         .await
 }
 
+/// How a confirmation arrived; part of the proof of consent (card 8C22F95F).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmedBy {
+    /// The confirmation page sent it by itself after the bot protection passed.
+    Check,
+    /// The person pressed the button.
+    Button,
+}
+
+impl ConfirmedBy {
+    pub fn key(self) -> &'static str {
+        match self {
+            ConfirmedBy::Check => "check",
+            ConfirmedBy::Button => "button",
+        }
+    }
+}
+
 /// Keeps a confirmed or left subscription as it is, before a new confirmation replaces its proof.
 pub(crate) async fn keep_proof(conn: &mut MySqlConnection, abo: u64) -> Result<(), sqlx::Error> {
     // nl-frei: Öffentlicher Weg, or staff who passed `kontakt_gate`
     sqlx::query(
         "INSERT INTO consent_history (contact_id, newsletter_id, source, consent_text_version, consent_wording, \
-           signup_at, signup_ip, confirmed_at, confirm_ip, unsubscribed_at) \
+           signup_at, signup_ip, confirmed_at, confirm_ip, confirm_method, unsubscribed_at) \
          SELECT contact_id, newsletter_id, source, consent_text_version, consent_wording, signup_at, signup_ip, \
-           confirmed_at, confirm_ip, unsubscribed_at FROM abos \
+           confirmed_at, confirm_ip, confirm_method, unsubscribed_at FROM abos \
          WHERE id = ? AND (confirmed_at IS NOT NULL OR unsubscribed_at IS NOT NULL)",
     )
     .bind(abo)

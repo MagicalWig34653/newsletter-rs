@@ -349,7 +349,8 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Sie sind angemeldet' }).waitFor();
   assert.ok((await p.locator('main').innerText()).includes(t.angemeldet), 'Satz auf der Seite „Sie sind angemeldet“');
-  assert.equal((await fetch(`${t.base}/api/confirm?token=${tok}`)).status, 404, 'nach Bestätigung verbraucht');
+  // A second opening says so instead of "link invalid" (card 8C22F95F).
+  assert.equal((await (await fetch(`${t.base}/api/confirm?token=${tok}`)).json()).already, true, 'nach Bestätigung verbraucht');
 }
 
 // (a) Signup and confirmation

@@ -4238,8 +4238,6 @@ visible scrollbar.
 - **Open:** the page names AGPLv3 (Lino 23.12./25.12.), `LICENSE`, `Cargo.toml` and README still say MIT until the
   licence change (card FB3851BF) is done. `sdk/php` stays MIT.
 
-
-
 ## 2026-12-26 – Three test levels (card DCDF05FC, order L-c7c1)
 
 - **Decision:** `scripts/test_level.py` picks docs, small or full from the changed files; only the job
@@ -4601,6 +4599,21 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   für die Installation und ihre Namen sind sichtbar (22.12.), das Aussehen der Verwaltung liest jede Anmeldung.
   **Grund:** frühere Entscheidungen; keine Daten eines anderen Newsletters.
 
+## 2026-12-29 – Confirmation mail: every part is a block, no fixed frame (card C8BCAEE4)
+
+Lino: „Ich will einfach nur diese Mail bearbeiten können.“ Step 1 covers only the signup confirmation mail.
+
+- Opened in the editor, the mail shows logo, texts, button and the fixed lines (link fallback, reason, contact, legal)
+  as blocks. There is no choice between "this mail" and "all mails", and the fixed frame of card F5B8A6DB is off for
+  this mail; all other mails and pages keep it.
+- An empty logo or line block takes its content from the settings, so later changes there still arrive. Typing into a
+  block or picking a picture detaches that block; a button puts it back.
+- A mail nobody edited goes out byte for byte as before.
+- A text version that was written by hand stays; reason, contact and legal lines are appended to it, as before,
+  unless it already has its own signature line ("-- ").
+- Impressum and Datenschutz may be removed: the editor warns, it does not block. The confirmation link stays required.
+- Not covered: a confirmation mail with its own HTML or plain text only, and the other reader mails (step 2).
+
 ## 2026-12-29 – Pending change and „geht gerade nicht raus“ are red badges again (card E0F04C3A)
 
 - **Decision:** on „Mails an Leser“, „Änderung noch nicht übernommen“ and „geht gerade nicht raus“ are solid red badges
@@ -4664,6 +4677,126 @@ had to give way:
   view; both keep the next step („Neuen Newsletter schreiben“, „Weiterschreiben“) on top.
 - **Report of a send:** one column as built for BB05585F; „Einfach“ shows the sentences of card 52DE217A there, without
   the preview. Words stay „senden/gesendet“, also on the simple pages.
+
+## 2026-12-27 – Domain cards with their DNS entries (card 3E4351D2)
+
+- **Where uses come from:** the table `domains` holds only what was added by hand (the three purposes) and the last
+  result. Uses follow from the newsletter's sender, the address in mails, forms and earlier addresses in mails, so a
+  used domain appears by itself and disappears again with its use. **Reason:** nothing can drift apart (concept 12).
+- **One check:** the cards call the same DNS check as „Absender“ (`mail_check`, for a sender's domain
+  `senders::check_dns`, which also stores the sender's state). New there: the CNAME for the address in mails, a look
+  whether a website's name exists, and the **counter-check**: a random name under `.test` must come back empty,
+  otherwise every entry counts as „nicht geprüft“. Not `.invalid`: the resolver library answers that without asking.
+- **Right:** the domain cards need `mailserver.verwalten`, address and website connection keep `kunde.verwalten`; the
+  menu item appears with either (concept question 3: each card only with its right).
+- **Daily check in its own task** (every 10 minutes it takes the domains not checked for 24 hours), not inside the send
+  run as the concept says. **Reason:** a silent name server must never hold up sending; same pattern as the bounces.
+- **The DNS list stands only under „Domains & Website“** (Lino, 29.12., replaces 21.12.: „Ja, mach.“). „Absender“ keeps
+  the state (in order, missing, wrong, not checked) and a link to the card of the domain (`?domain=`). A domain without
+  a card (sender of another newsletter) opens „Domain hinzufügen“ already filled in; nothing is added by a link alone.
+- **So the card names everything:** every DKIM name of every sender of the domain; SPF, DMARC and MX once, taken from
+  another sender only when that one still needs something there. An entry that is not needed offers nothing to copy.
+- **No dead link:** the link shows only with `mailserver.verwalten`. „Absender“ itself needs the same right, so today
+  nobody sees the state without the link.
+- **The cards scroll inside the page** (`.page-scroll`, rule of card CF59EC27): with domain cards the page is longer
+  than a laptop screen; title and „Domain hinzufügen“ stay in place. The layout test caught it.
+
+## 2026-12-29 – Signature per sender domain (card E91A311F) and finishing the domain cards
+
+- **E91A311F is built, not rebuilt:** the own signature came with CE415332, the return address with A4F0A6C5. Added
+  is the test `dm_each_sender_domain_is_signed_with_its_own_key`: two sender domains, each added, entered and sent
+  from, each signature with its own `d=` and valid only with its own key.
+- **The key stays with the sender** (decision of 21.12.), not one key per domain. **Reason:** a sender belongs to one
+  domain, so every domain already has its own key; two senders of one domain have two entries (`nl<id>`), which DKIM
+  allows. No second place for keys.
+- **The domain cards use the shared status symbols** („Status überall als Symbol mit Wort“, 1.1.1).
+
+
+## 2026-12-29 – A tag proof only settles a form entry of a subscriber (card C4B59ABC)
+
+- **Decision:** a form with a tag answers without a mail only for a confirmed subscriber. Somebody who holds the tag
+  with its proof but has no subscription (status „ohne“: newsletter removed as set by mistake, or tag moved to another
+  newsletter) signs up again and gets the confirmation mail; a form without confirmation mail enters them at once, like
+  a new address. **Reason:** the entry showed „Danke“ and did nothing, against the decision of 21.12. that a tag form
+  signs up to the newsletter.
+
+- **Wording:** every form, with a tag or without, says „Ja, ich möchte den Newsletter erhalten. Ich kann mich
+  jederzeit abmelden.“ next to the box, and that sentence is the stored proof (acceptance 2026-12-29: the tag
+  form's old sentence did not name the newsletter). Embed codes already on a website keep the old sentence until
+  they are inserted again.
+
+## 2026-12-26 – Domain check of new addresses (card 103686A2)
+
+- **Rule:** MX, otherwise A or AAAA (RFC 5321). Refused only when DNS says so clearly: the domain does not exist, a
+  null MX (RFC 7505), or neither MX nor address. Anything else (timeout after 2 s, server failure, refused) accepts.
+  The mailbox is never asked about. **Reason:** the check must never keep a real signup out.
+- **Reserved names:** `.test` is never asked about. **Reason:** it is never in public DNS (RFC 6761), and the smoke and
+  update runs of the released image sign up `example.test` addresses.
+- **Limits:** answers are remembered per domain (accepted 10 min, refused 1 min, unclear 30 s), at most 16 questions at
+  once; an import uses at most 8 of them and 20 s in total and counts what it could not ask about.
+- **Import:** the affected rows are listed in the trial run and imported all the same. **Reason:** they are confirmed
+  addresses of another system; the card asks to show them, not to drop them. Only rows that would be subscribed.
+- **Where the hint stands:** reader pages and embed codes keep their one message line below the button (762A1AFE); the
+  field is marked and gets the cursor. In the administration it stands under the field. **Decided 2026-12-29
+  (brain):** 762A1AFE is Lino's literal wish; „direkt am Feld“ in the card is wording, not a quote.
+- **Not covered:** sign-in addresses of people in the administration, test recipients, addresses of senders.
+- **Tests:** the E2E build asks only the fake DNS of `NEWSLETTER_DNS_SERVER` and without it nothing.
+
+## 2026-12-29 – The confirmation link confirms by itself (card 8C22F95F)
+
+Decision (Lino): opening the link in the mail confirms. The page runs the signup protection invisibly and then
+submits; the button remains only without JavaScript and when the check does not pass or cannot be reached. The check
+on this page runs for every customer, whatever the switch for the signup forms says. Fetching the address still
+changes nothing. No additional waiting time after sending. The consent proof records `check` or `button`.
+Reason: the second click bothered readers; scanners in company mailboxes open links and must not sign anyone up.
+
+On this page a browser that reports itself as automated is refused (the protection alone only makes the puzzle harder
+for it). Measured with Chromium driven by Playwright (`e2e/confirm-link.mjs`):
+
+| What opens the link | Result |
+| --- | --- |
+| Fetches the address, runs no JavaScript | not confirmed |
+| Headless Chromium as it is | not confirmed, button shown |
+| Driven browser with `navigator.webdriver`, ordinary user agent | not confirmed, button shown |
+| Headless user agent, `navigator.webdriver` hidden | not confirmed, button shown |
+| Driven browser that hides both | **confirmed** |
+| Program that blocks the check and presses the button | **confirmed** |
+| Browser without JavaScript, page only opened | not confirmed, button shown |
+
+So the check stops scanners that only fetch or that run an undisguised automated browser. It does not stop one that
+disguises itself as a person, or one that presses buttons (as with the button before). Not measured: real mail
+security products, and Firefox or Safari engines as the scanner.
+
+**Added 2026-12-29 (acceptance):**
+
+- The cases of the table give the same result in Chromium, WebKit and Firefox (`e2e/confirm-link.mjs` runs all three;
+  the pictures are a CI artifact). Exception: the headless user agent exists only in Chromium.
+- The button also comes when the script of the check never arrives: the ten seconds count from the start, not from the
+  loaded script.
+- On a customer's address the button without JavaScript counts only for that customer's links, like the API.
+- The link that confirms a **changed address** uses the same page, so it confirms by itself too. It belongs to no
+  subscription: no way (`check` or `button`) is recorded and a second opening says the link is no longer valid.
+  Unchanged on purpose until the brain decides otherwise.
+
+## 2026-12-25 – Medien: Verwendung als Logo, Symbol und Vorschaubild zählt wie jede andere (Karte 6E3E358F)
+
+- **Entscheidung:** Liste, Seite und Löschfrage unter „Medien“ nennen neben Entwürfen und Versänden auch Logo, Symbol
+  und Vorschaubild der Link-Vorschau; Löschen bleibt mit Rückfrage möglich. **Grund:** Der Server verlangte die
+  Bestätigung, die Seite schickte sie nur für Entwürfe und Versände, so ließ sich das Bild nicht löschen.
+
+## 2026-12-23 – Aus Kunden werden Newsletter: Nachforderung der Abnahme (Karte 0192E472)
+
+- **„Gruppe ändern“ nennt vor dem Speichern, wer Zugriff bekommt oder verliert** (Konzept Bild 4), mit Rollen; wer alle
+  Newsletter verwaltet, wird nicht genannt. **Grund:** das Hineinlegen ändert, wer Adressen sieht. Der Satz sagt „je nach
+  Rolle auch auf die Adressen“, weil eine Rolle das Lesen von Adressen nicht enthalten muss.
+- **Die Newsletter-Seite zeigt „angemeldet“ und „Zugriff: N Personen“** (Konzept Bild 2), nur für die Verwaltung aller
+  Newsletter; gezählt werden Personen mit einer Rolle, direkt oder über die Gruppe.
+- **Die Knöpfe je Newsletter bleiben** statt eines „Verwalten“ aus dem Konzeptbild. **Grund:** ein Sammelknopf wäre ein
+  zweiter Weg mit einem Klick mehr; jede Aktion gibt es genau einmal.
+- **Die Vorschau beim Verschieben nennt den gewählten Newsletter**, nicht die Liste darin, solange es je Newsletter
+  nur eine gibt. Das Ziel „Newsletter“ beim Zuordnen bleibt wie auf main (ein selbst vergebener Listenname erscheint).
+- **Nicht gebaut:** die Zusammenfassung „Kann Adressen sehen von …“ auf der Seite einer Person (Konzept Bild 3); die
+  Angaben stehen dort bei Newsletter und Gruppe (Abnahme: optional).
 
 ## 2026-12-27 – A draft left while saving fails or hangs is kept and reported (card 484823D1)
 

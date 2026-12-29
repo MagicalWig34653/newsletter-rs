@@ -22,7 +22,9 @@ export const ansichten = ({ versandNr }) => [
     pfad: '',
     api: /\/admin\/api\/overview(\?|$)/,
     platz: `${P}[data-form="kacheln"]`,
-    ...(angepasst ? { angepasst } : {}),
+    // No warnings here: their line is measured on its own below. Whether the installation of this run has one (a
+    // domain with a missing DNS entry) must not decide the result.
+    angepasst: (d) => ({ ...(angepasst ? angepasst(d) : d), warnungen: [] }),
     anker: () => [
       ['Kopf', KOPF, KOPF],
       ['Karte „Angefangen“', `${P} [data-testid="open-draft"]`, 'main [data-testid="open-draft"]'],
