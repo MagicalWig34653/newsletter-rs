@@ -1766,9 +1766,13 @@ impl Server {
             ziel: Some(ziel),
             tags: import::TagRights::of(z),
         };
-        let b = import::importieren(&self.store, gelesen, &opt, chrono::Utc::now())
+        let (doubts, unchecked) =
+            import::domain_doubts(&self.installation.address_check, &gelesen).await;
+        let mut b = import::importieren(&self.store, gelesen, &opt, chrono::Utc::now())
             .await
             .map_err(|e| e.to_string())?;
+        b.domain_doubts = doubts;
+        b.domains_unchecked = unchecked;
         let mut text = b.text();
         let mut daten = serde_json::to_value(&b).map_err(|e| e.to_string())?;
         if !ausfuehren {

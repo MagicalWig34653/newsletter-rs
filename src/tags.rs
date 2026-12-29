@@ -1,6 +1,7 @@
 //! Tags and prospect list (concept `docs/konzept-interessentenliste.md`): attributes on addresses and the
 //! preregistration with its own double opt-in. A preregistration only sets a tag, never a newsletter subscription.
 
+use crate::abos::ConfirmedBy;
 use crate::permissions::Scope;
 use crate::store::{Store, StoreError, confirm_ttl, millis, norm_key};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
@@ -335,7 +336,7 @@ impl Store {
 
     /// Keeps an entry for a tag. Returns `true` when it waits as an open request: the click on the newsletter
     /// confirmation of the address sets the tag and turns the request into the proof. Returns `false` when
-    /// nothing waits: the tag is set at once (the tag needs no confirmation), the address has the tag with proof,
+    /// nothing waits: the tag is set at once (the tag needs no confirmation), a subscriber has the tag with proof,
     /// or it was blocked. No mail is sent from here: a tag never has a confirmation of its own.
     pub async fn keep_request(&self, tag: &Tag, v: &Vormerkung) -> Result<bool, StoreError> {
         let key = norm_key(&v.email);
@@ -360,15 +361,17 @@ impl Store {
         // Whoever left the newsletter or never confirmed comes back only through its confirmation mail; neither an
         // earlier proof nor a form without mail stands in for it.
         // nl-frei: Öffentlicher Weg: an entry of the person, not a view of the administration
-        let returning: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND email_norm = ? \
-             AND status IN ('unsubscribed', 'pending')",
+        let status: Option<String> = sqlx::query_scalar(
+            "SELECT status FROM contacts WHERE mandant_id = ? AND email_norm = ?",
         )
         .bind(self.mandant())
         .bind(&key)
-        .fetch_one(self.pool())
+        .fetch_optional(self.pool())
         .await?;
-        if proven > 0 && returning == 0 {
+        let returning = matches!(status.as_deref(), Some("unsubscribed" | "pending"));
+        // An earlier proof for the tag only settles the entry of a subscriber: somebody who holds the tag without
+        // the newsletter signs up for it again (card C4B59ABC).
+        if proven > 0 && status.as_deref() == Some("subscribed") {
             return Ok(false);
         }
         // Whoever left this tag only returns through the newsletter confirmation, never by a form alone.
@@ -380,7 +383,7 @@ impl Store {
         .bind(&key)
         .fetch_one(self.pool())
         .await?;
-        if withdrawn == 0 && !tag.confirmation_mail && returning == 0 {
+        if withdrawn == 0 && !tag.confirmation_mail && !returning {
             self.vormerken_sofort(tag, v).await?;
             return Ok(false);
         }
@@ -503,6 +506,19 @@ impl Store {
         Ok(())
     }
 
+    /// Whether the request behind this confirm link already counts.
+    pub async fn preregistration_confirmed(&self, token: &str) -> Result<bool, StoreError> {
+        let a: Option<Anfrage> = sqlx::query_as(sqlx::AssertSqlSafe(ANFRAGE.to_string()))
+            .bind(token)
+            .fetch_optional(self.pool())
+            .await?;
+        Ok(a.is_some_and(|a| {
+            a.widerrufen_at.is_none()
+                && a.tag_id.is_some()
+                && (a.confirmed_at.is_some() || a.ohne_bestaetigung)
+        }))
+    }
+
     /// Whether the confirm link is valid; changes nothing.
     /// Returns the name of the tag for the page behind the link.
     pub async fn vormerkung_pruefen(
@@ -537,6 +553,7 @@ impl Store {
         token: &str,
         now: DateTime<Utc>,
         ip: &str,
+        by: ConfirmedBy,
     ) -> Result<(), StoreError> {
         let mut tx = self.pool().begin().await?;
         let a: Anfrage = sqlx::query_as(sqlx::AssertSqlSafe(format!("{ANFRAGE} FOR UPDATE")))
@@ -547,9 +564,9 @@ impl Store {
         let Some(tag) = a.gueltig(now)? else {
             return Ok(()); // already confirmed
         };
-        confirm_request(&mut tx, &a, tag, now, ip).await?;
+        confirm_request(&mut tx, &a, tag, now, ip, by).await?;
         // The same click confirms what else waited for this mailbox.
-        confirm_open_requests(&mut tx, a.mandant_id, &a.email, now, ip).await?;
+        confirm_open_requests(&mut tx, a.mandant_id, &a.email, now, ip, by).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -774,6 +791,7 @@ async fn confirm_request(
     tag: u64,
     now: DateTime<Utc>,
     ip: &str,
+    by: ConfirmedBy,
 ) -> Result<(), sqlx::Error> {
     let new = NewPerson {
         customer: a.mandant_id,
@@ -793,10 +811,11 @@ async fn confirm_request(
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "UPDATE tag_anmeldungen SET confirmed_at = ?, confirm_ip = ?, contact_id = ?, offen = NULL WHERE id = ?",
+        "UPDATE tag_anmeldungen SET confirmed_at = ?, confirm_ip = ?, confirm_method = ?, contact_id = ?, offen = NULL WHERE id = ?",
     )
     .bind(millis(now))
     .bind(ip)
+    .bind(by.key())
     .bind(person)
     .bind(a.id)
     .execute(&mut *tx)
@@ -812,6 +831,7 @@ pub(crate) async fn confirm_open_requests(
     email: &str,
     now: DateTime<Utc>,
     ip: &str,
+    by: ConfirmedBy,
 ) -> Result<(), sqlx::Error> {
     let open: Vec<Anfrage> = sqlx::query_as(
         "SELECT id, mandant_id, tag_id, contact_id, email, quelle, signup_at, signup_ip, expires_at, \
@@ -824,7 +844,7 @@ pub(crate) async fn confirm_open_requests(
     .await?;
     for a in open {
         if let Ok(Some(tag)) = a.gueltig(now) {
-            confirm_request(tx, &a, tag, now, ip).await?;
+            confirm_request(tx, &a, tag, now, ip, by).await?;
         }
     }
     Ok(())
