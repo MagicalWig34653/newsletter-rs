@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { mailJa } from '../scripts/browser-hilfen.mjs';
+import { mailView, plainVersion, mailJa } from '../scripts/browser-hilfen.mjs';
 import { ansichten as sprungAnsichten, messen as sprungMessen, tabelle as sprungTabelle } from './laden-sprung.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -254,7 +254,7 @@ await p.route(overviewApi, async (route) => {
   await route.fulfill({ response, json: overview });
 });
 await p.reload();
-await p.getByRole('heading', { name: 'Auf einen Blick' }).waitFor({ timeout: 5000 });
+await p.getByTestId('figures-toggle').waitFor({ timeout: 5000 });
 assert.equal(await setup.count(), 0);
 await p.unroute(overviewApi);
 await p.reload();
@@ -307,7 +307,7 @@ await chefGeraet.pruefung(true);
 await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 await h1(p, 'Übersicht');
 chefPasskey = await chefGeraet.schluessel();
-await p.getByText('Auf einen Blick').waitFor();
+await p.getByTestId('figures-toggle').waitFor();
 // Top left stands the grey paper plane of the lab glass look (card E8A95BD2), on the laptop and in the phone drawer;
 // the newsletter icon stays in the browser tab, on the home screen and on the sign-in pages.
 {
@@ -729,18 +729,20 @@ await p.locator('table').getByText('zip-anna@example.test').waitFor();
 // ---------------------------------------------------------------- Sending: draft, test mail, release with code
 await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
-await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
-await h1(p, 'Neuer Entwurf');
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
+await h1(p, 'Neuer Newsletter');
 const betreff = `Neuigkeiten ${tag}`;
 await p.getByLabel('Betreff').fill(betreff);
-await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
+await (await plainVersion(p)).fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, betreff);
-assert.ok(await p.getByRole('button', { name: 'Freigeben und versenden' }).isDisabled(), 'ohne Test keine Freigabe');
+const release = p.getByRole('button', { name: /^An .* senden$/ });
+assert.equal(await release.count(), 0, 'ohne Test keine Freigabe');
 // HTML preview: without an HTML version a hint; with unsaved HTML the mail in the frame without scripts.
 const vorschau = p.getByRole('region', { name: 'Vorschau' });
 // The preview stands beside the HTML of the mail editor (card 7B5355B7).
-const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+// In a draft the other views of the mail are in „⋯“ (card BB05585F).
+const art = (name) => ({ click: () => mailView(p, name) });
 await art('HTML').click();
 // Text only: the preview starts on „Text“; under „HTML“ is the hint.
 await vorschau.locator('pre').waitFor();
@@ -806,18 +808,18 @@ await p.unroute('**/admin/api/campaigns/preview', vorschauWeg);
 await p.getByLabel('HTML der Mail', { exact: true }).fill('');
 await vorschau.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
+await p.getByText(`Geschickt an ${CHEF}.`).waitFor();
 const test = await mail(CHEF, betreff);
 const code = test.match(/\b(\d{6})\b/)?.[1];
 assert.ok(code, `kein Code in der Test-Mail:\n${test}`);
 await p.getByLabel('Code aus der Test-Mail').fill('000000' === code ? '111111' : '000000');
-await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
+await release.click();
 await p.getByRole('alert').waitFor();
 await p.getByLabel('Code aus der Test-Mail').fill(code);
-await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
-await p.getByText(/Freigegeben\. (1 Mail wird|(?!1 )\d+ Mails werden) nach und nach verschickt\./).waitFor();
-await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
-await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'Text' }).waitFor(); // after the release view only
+await release.click();
+await p.getByText(/Gestartet\. (1 Mail wird|(?!1 )\d+ Mails werden) nach und nach gesendet\./).waitFor();
+const progress = p.getByRole('region', { name: 'Fortschritt' });
+await progress.waitFor();
 // Running send: the page fetches the progress anew every 5 seconds. The preview stays as it is and
 // asks for nothing new as long as the mail does not change (otherwise every request would take a slot on the server).
 {
@@ -840,6 +842,9 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
   };
   p.on('request', zaehlen);
   await p.reload();
+  // While it is being sent, the mail is folded (card BB05585F).
+  await p.getByRole('button', { name: 'Vorschau der Mail' }).click();
+  await vorschau.getByRole('button', { name: 'Text' }).waitFor(); // after the release view only
   await vorschau.getByText('Vorschau wird geladen …').waitFor({ state: 'detached' });
   await warte(11500); // at least two requests 5 seconds apart
   p.off('request', zaehlen);
@@ -848,7 +853,7 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
   abbruchErwartet = true;
   ausfall = true;
   await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).waitFor({ timeout: 8000 });
-  assert.ok(await p.getByRole('heading', { name: 'Fortschritt' }).isVisible(), 'Bericht verschwindet beim kurzen Ausfall');
+  assert.ok(await progress.isVisible(), 'Bericht verschwindet beim kurzen Ausfall');
   await p.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
   ausfall = false;
   await p.getByRole('alert').waitFor({ state: 'detached', timeout: 20000 });
@@ -862,7 +867,7 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
 }
 // The confirmed reader gets the newsletter (Mailpit), the unsubscribed one does not.
 await mail(annaDoch, betreff);
-await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();
+await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig gesendet')).first().waitFor();
 await ohneKontaktLinks(p);
 
 // -------------------------------------------------------- Loading: placeholder shaped like the content (card 23B1B90B)
@@ -938,8 +943,9 @@ await ohneKontaktLinks(p);
     await route.fulfill({ response: antwort, json: d });
   });
   await p.goto(`${BASE}/admin`);
-  for (const text of ['bekommt den Newsletter', 'wartet auf die Bestätigung', 'bekommt nichts mehr', 'Heute versendet: 1 Mail ·'])
-    await p.getByText(text).waitFor({ timeout: 5000 });
+  await p.getByTestId('figures-toggle').click();
+  for (const text of ['bekommt den Newsletter', 'wartet auf die Bestätigung', 'bekommt nichts mehr', 'Heute gesendet: 1 Mail ·'])
+    await p.getByText(text).first().waitFor({ timeout: 5000 });
   await p.unroute(api('overview'));
 
   // Session and the pages behind links: there too the shape instead of just text.
@@ -1013,10 +1019,10 @@ await ohneKontaktLinks(p);
     const SPRUNG_MAX = 6;
     // A draft with an HTML version, so that the preview shows the mail's frame.
     await nav(p, 'Entwürfe');
-    await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
-    await h1(p, 'Neuer Entwurf');
+    await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
+    await h1(p, 'Neuer Newsletter');
     await p.getByLabel('Betreff').fill(`Sprung ${tag}`);
-    await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nein Entwurf mit HTML.');
+    await (await plainVersion(p)).fill('Guten Tag,\n\nein Entwurf mit HTML.');
     await art('HTML').click();
     await p.getByLabel('HTML der Mail', { exact: true }).fill('<html><body><h1>Sommerfest der Beispielpraxis</h1><p>Wir freuen uns auf Sie.</p></body></html>');
     await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
@@ -1812,13 +1818,13 @@ await h1(p, 'Absender');
 await p.getByLabel('Dieser Newsletter versendet als').selectOption({ label: 'Verein am Beispielweg <verein@example.test>' });
 await p.getByText('Dieser Newsletter versendet jetzt als „Verein am Beispielweg“ <verein@example.test>.', { exact: false }).waitFor();
 await nav(p, 'Entwürfe');
-await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
-await h1(p, 'Neuer Entwurf');
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
+await h1(p, 'Neuer Newsletter');
 const msBetreff = `Vereinsnachrichten ${tag}`;
 await p.getByLabel('Betreff').fill(msBetreff);
-await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nNeues aus dem Verein.');
+await (await plainVersion(p)).fill('Guten Tag,\n\nNeues aus dem Verein.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.getByText('Versendet über „Verein“', { exact: false }).waitFor();
+await p.getByText('Gesendet über „Verein“', { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'zweite Mailserver-Wahl im Entwurf');
 // The preview shows the assigned sender (from and footer).
 const msVorschau = p.getByRole('region', { name: 'Vorschau' });
@@ -1827,7 +1833,7 @@ await msVorschau.getByText('Verein am Beispielweg <verein@example.test>').waitFo
 await msVorschau.getByRole('button', { name: 'Text' }).click();
 await msVorschau.locator('pre').getByText('Newsletter vom Verein am Beispielweg abonniert', { exact: false }).waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
+await p.getByText(`Geschickt an ${CHEF}.`).waitFor();
 await mail(CHEF, msBetreff);
 const vonVerein = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test" subject:"${msBetreff}"`)}`)).json();
 assert.ok(vonVerein.messages?.length >= 1, 'Test-Mail des Newsletters nicht von „Verein am Beispielweg“');

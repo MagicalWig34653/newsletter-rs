@@ -37,14 +37,14 @@
     <Mail size={22} class="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
     <div class="min-w-0 flex-1 basis-3/4 sm:basis-0">
       <p class="m-0 text-sm text-muted-foreground" id="simple-last-send"><span class="laden-wert">Letzter Versand{l?.freigegeben ? `, ${dayAndMonth(l.freigegeben)}` : ''}</span></p>
-      <h2 class="m-0 text-[17px] break-words"><span class="laden-wert">{l ? l.betreff : 'Noch kein Newsletter verschickt'}</span></h2>
+      <h2 class="m-0 text-[17px] break-words"><span class="laden-wert">{l ? l.betreff : 'Noch kein Newsletter gesendet'}</span></h2>
       <p class="m-0 text-sm text-muted-foreground"><span class="laden-wert">
         {#if !l}
           Nach dem ersten Versand steht hier, wie viele ihn bekommen haben.
         {:else if l.status === 'done'}
           Bei {count(l.gesendet)} {l.gesendet === 1 ? 'Person' : 'Personen'} angekommen{l.fehlgeschlagen ? `, bei ${count(l.fehlgeschlagen)} nicht` : ''}. {l.unsubscribed === 0 ? 'Danach hat sich niemand abgemeldet.' : `${count(l.unsubscribed)} ${l.unsubscribed === 1 ? 'hat' : 'haben'} sich danach abgemeldet.`}
         {:else}
-          {l.status === 'paused' ? 'Angehalten.' : 'Wird gerade verschickt.'} {count(l.gesendet)} von {count(l.gesendet + l.offen + l.fehlgeschlagen)} sind verschickt.
+          {l.status === 'paused' ? 'Angehalten.' : 'Wird gerade gesendet.'} {count(l.gesendet)} von {count(l.gesendet + l.offen + l.fehlgeschlagen)} sind gesendet.
         {/if}
       </span></p>
     </div>

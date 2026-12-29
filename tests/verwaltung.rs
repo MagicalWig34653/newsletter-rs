@@ -2078,6 +2078,47 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
     }
 }
 
+/// The overview offers to write on where the person left off: the draft changed last, never a released one, and
+/// only to somebody who may read drafts.
+#[tokio::test]
+async fn overview_names_the_started_draft() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
+    assert_eq!(u["open_draft"], Value::Null, "{u}");
+    let older =
+        e.st.create_campaign("Sprechzeiten", "Text", None, e.t() - Duration::days(9))
+            .await
+            .unwrap();
+    let newer =
+        e.st.create_campaign("Urlaub", "Text", None, e.t() - Duration::days(2))
+            .await
+            .unwrap();
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
+    assert_eq!(u["open_draft"]["id"], newer, "{u}");
+    assert_eq!(u["open_draft"]["subject"], "Urlaub", "{u}");
+    sqlx::query("UPDATE campaigns SET edited_at = ? WHERE id = ?")
+        .bind((e.t() - Duration::hours(1)).naive_utc())
+        .bind(older)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
+    assert_eq!(u["open_draft"]["id"], older, "{u}");
+    assert!(u["open_draft"]["saved_at"].is_string(), "{u}");
+    let (_, reader) = e.mit_rechten("Adressen", &["kontakte.lesen"]).await;
+    let u = e.get(Some(&reader), "/admin/api/overview").await.json();
+    assert_eq!(u["open_draft"], Value::Null, "{u}");
+    sqlx::query("UPDATE campaigns SET status = 'done', approved_at = ? WHERE id = ?")
+        .bind(e.t().naive_utc())
+        .bind(older)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
+    assert_eq!(u["open_draft"]["id"], newer, "{u}");
+}
+
 /// A planned send is not the last one: the card keeps naming what really went out and carries the planned one apart.
 #[tokio::test]
 async fn overview_names_the_planned_send_apart_from_the_last_one() {

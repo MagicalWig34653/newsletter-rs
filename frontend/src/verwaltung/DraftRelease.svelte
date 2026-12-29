@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The bar "Test-Mail → Code → Freigabe" at the foot of the column "Versand"; for a paused send "Fortsetzen".
+  // The next step at the foot of the column "Versand": test mail, then its code and "senden"; only that step is shown.
+  // For a paused send the last step is "Fortsetzen". On a phone the first step is a bar at the lower edge.
   import { Send } from '@lucide/svelte';
   import StatusIcon from './StatusIcon.svelte';
   import { Button } from '$lib/components/ui/button';
@@ -26,7 +27,10 @@
     sendTime = $bindable(),
     ontest,
     onrelease,
+    barHeight = $bindable(0),
   }: {
+    /** Height of this block, so that the page keeps room for it where it is a bar over the lower edge. */
+    barHeight?: number;
     resume: boolean;
     /** The test mail shows the content as it is now. */
     tested: boolean;
@@ -55,13 +59,14 @@
   const steps = $derived([
     { name: 'Test-Mail', done: tested, current: !tested },
     { name: 'Code', done: false, current: tested },
-    { name: resume ? 'Fortsetzen' : 'Freigabe', done: false, current: false },
+    { name: resume ? 'Fortsetzen' : 'Senden', done: false, current: false },
   ]);
+  const mayRelease = $derived(app.darf('versand.freigeben'));
 </script>
 
-<section class="draft-release flex flex-col gap-3 border-t p-4" aria-labelledby="release-title">
-  <h3 id="release-title" class="sr-only">{resume ? 'Test und Fortsetzen' : 'Test und Freigabe'}</h3>
-  <!-- After the test mail its confirmation stands as one line below, so the spam check above stays in view. -->
+<section class="draft-release flex flex-col gap-3 border-t p-4 {tested ? '' : 'release-bar'}" aria-labelledby="release-title" bind:offsetHeight={barHeight}>
+  <h3 id="release-title" class="sr-only">{resume ? 'Test und Fortsetzen' : 'Test und Senden'}</h3>
+  <!-- After the test mail its confirmation stands as one line below the code. -->
   {#if message && !(tested && message.art === 'ok')}<Meldung art={message.art}>{message.text}</Meldung>{/if}
   <ol class="m-0 flex list-none flex-wrap items-center justify-between gap-x-2 gap-y-1 p-0 text-xs">
     {#each steps as step, i (step.name)}
@@ -77,34 +82,42 @@
   </ol>
 
   {#if refusedText}
-    <Meldung art="warnung">Test-Mail und Freigabe gehen erst, wenn die Änderung unter „Text ändern“ berichtigt oder zurückgenommen ist.</Meldung>
+    <Meldung art="warnung">Test-Mail und Senden gehen erst, wenn die Änderung unter „Text ändern“ berichtigt oder zurückgenommen ist.</Meldung>
   {/if}
 
-  {#if tested}
-    <p class="m-0 text-sm text-muted-foreground" role="status">
-      {message?.art === 'ok' ? message.text : 'Test-Mail verschickt.'}
-      <button type="button" class="ml-1 cursor-pointer border-0 bg-transparent p-0 py-1 text-sm font-normal underline underline-offset-4 hover:text-foreground disabled:opacity-50" disabled={busy} onclick={ontest}>Erneut senden</button>
-    </p>
-  {:else}
+  {#if !tested}
     {#if voided}<p class="m-0 text-sm" role="status">Sie haben den Entwurf nach der Test-Mail geändert. Der bisherige Code gilt nicht mehr: Schicken Sie sich eine neue Test-Mail.</p>{/if}
-    <Button variant="outline" disabled={busy || blocked} onclick={ontest}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
-    <p class="m-0 text-xs text-muted-foreground">Geht nur an {app.sitzung?.benutzer.email}. Darin steht der Code für {resume ? 'das Fortsetzen' : 'die Freigabe'}.</p>
-  {/if}
-
-  <!-- An error (e.g. a wrong code) comes first; the warning returns with the next test mail. -->
-  {#if tested && senderWarning && message?.art !== 'fehler'}<Meldung art="warnung">{senderWarning} Senden geht trotzdem.</Meldung>{/if}
-
-  {#if app.darf('versand.freigeben')}
-    <form class="flex flex-col gap-3" onsubmit={onrelease} novalidate>
-      <Feld id="code" titel="Code aus der Test-Mail">
-        <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!tested || blocked} />
-      </Feld>
-      <!-- Offered once there is a code: before that nothing can be released, and the column above stays readable. -->
-      {#if !resume && tested}<WhenFields bind:value={sendTime} />{/if}
-      <Button type="submit" class="h-auto min-h-9 py-1.5 whitespace-normal" disabled={busy || blocked || !tested || (nobody && !resume) || code.trim().length !== 6 || (!resume && !usable(sendTime))}>{resume || sendTime.when === 'now' ? label : pastTime(sendTime) || !usable(sendTime) ? 'Für später planen' : `Für ${spoken(sendTime)} planen`}</Button>
-    </form>
+    <Button class="h-11 w-full" disabled={busy || blocked} onclick={ontest}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
+    <p class="m-0 text-xs text-muted-foreground">
+      {#if blocked}Geht erst, wenn alles gespeichert ist.
+      {:else}Geht an {app.sitzung?.benutzer.email}. Darin steht der Code {resume ? 'zum Fortsetzen' : 'zum Senden'}.
+        {#if nobody && !resume} Senden geht erst, wenn jemand angemeldet ist.{/if}
+      {/if}
+    </p>
+    {#if !mayRelease}<p class="m-0 text-sm text-muted-foreground">{resume ? 'Fortsetzen' : 'Senden'} darf eine Person mit dem Recht „Versand freigeben“.</p>{/if}
   {:else}
-    <p class="m-0 text-sm text-muted-foreground">{resume ? 'Fortsetzen' : 'Freigeben'} darf eine Person mit dem Recht „Versand freigeben“.</p>
+    <!-- An error (e.g. a wrong code) comes first; the warning returns with the next test mail. -->
+    {#if senderWarning && message?.art !== 'fehler'}<Meldung art="warnung">{senderWarning} Senden geht trotzdem.</Meldung>{/if}
+    <form class="flex flex-col gap-3" onsubmit={onrelease} novalidate>
+      {#if mayRelease}
+        <Feld id="code" titel="Code aus der Test-Mail">
+          <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} class="h-11 text-lg tracking-[0.2em]" bind:value={code} disabled={blocked} />
+        </Feld>
+      {/if}
+      <p class="m-0 -mt-1 text-sm text-muted-foreground" role="status">
+        {message?.art === 'ok' ? message.text : `Geschickt an ${app.sitzung?.benutzer.email}.`}
+        <button type="button" class="ml-1 cursor-pointer border-0 bg-transparent p-0 py-1 text-sm font-normal underline underline-offset-4 hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11" disabled={busy} onclick={ontest}>Erneut senden</button>
+      </p>
+      {#if mayRelease}
+        {#if !resume}
+          <WhenFields bind:value={sendTime} />
+          <p class="m-0 text-xs text-muted-foreground">Eine geplante Zeit können Sie bis dahin ändern oder abbrechen.</p>
+        {/if}
+        <Button type="submit" class="h-auto min-h-11 w-full py-1.5 whitespace-normal" disabled={busy || blocked || (nobody && !resume) || code.trim().length !== 6 || (!resume && !usable(sendTime))}>{resume || sendTime.when === 'now' ? label : pastTime(sendTime) || !usable(sendTime) ? 'Für später planen' : `Für ${spoken(sendTime)} planen`}</Button>
+      {:else}
+        <p class="m-0 text-sm text-muted-foreground">{resume ? 'Fortsetzen' : 'Senden'} darf eine Person mit dem Recht „Versand freigeben“.</p>
+      {/if}
+    </form>
   {/if}
-  <p class="m-0 text-xs text-muted-foreground">{after}{!resume && sendTime.when === 'later' ? ' Bis dahin können Sie die Zeit ändern oder die Planung abbrechen.' : ''}</p>
+  {#if after}<p class="m-0 text-xs text-muted-foreground">{after}</p>{/if}
 </section>

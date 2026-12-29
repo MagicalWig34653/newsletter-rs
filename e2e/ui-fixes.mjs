@@ -5,7 +5,7 @@
 import { chromium, firefox, webkit } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsApi, fromMenu } from '../scripts/browser-hilfen.mjs';
 import { assertStatus } from './status-appearance.mjs';
 
 const { BASE, SMTP_ADDR, ADMIN_LINK, UI_FIXES_IMAGES: IMAGES, UI_FIXES_KEEP_GOING: KEEP_GOING } = process.env;
@@ -157,12 +157,12 @@ async function walkThrough(engine, browser, device, viewport) {
     for (const colorScheme of ['light', 'dark']) {
       await p.emulateMedia({ colorScheme });
       await settle(p);
-      const look = await p.getByRole('link', { name: 'Neuer Entwurf' }).evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, ink: getComputedStyle(el).color }));
+      const look = await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, ink: getComputedStyle(el).color }));
       assert.deepEqual((await rgb(p, look.ink)).slice(0, 3), [255, 255, 255], `white label (${colorScheme})`);
       const [r, g, b] = await rgb(p, look.bg);
       assert.ok(Math.abs(r - 207) <= 14 && Math.abs(g - 68) <= 14 && b <= 20, `orange #cf4400 (${colorScheme}), is ${look.bg}`);
       if (colorScheme === 'dark') await shot('orange-button-dark');
-      const button = p.getByRole('link', { name: 'Neuer Entwurf' });
+      const button = p.getByRole('link', { name: 'Neuen Newsletter schreiben' });
       await button.hover();
       await settle(p);
       const hover = await rgb(p, await button.evaluate((el) => getComputedStyle(el).backgroundColor));
@@ -177,6 +177,7 @@ async function walkThrough(engine, browser, device, viewport) {
   // Selection bar: no white box behind it, and air to the cards above.
   await check(`${tag} selection bar`, async () => {
     await open('/drafts');
+    await p.getByRole('button', { name: 'Auswählen', exact: true }).click();
     await p.getByRole('checkbox', { name: 'Entwurf „Einladung zum Herbstfest“ auswählen' }).click();
     const bar = p.getByTestId('selection-bar');
     await bar.waitFor();
@@ -216,8 +217,8 @@ async function walkThrough(engine, browser, device, viewport) {
   // „Liste ansehen“ has a way back to the draft.
   await check(`${tag} back from the recipient list`, async () => {
     await open(`/drafts/${draft}`);
-    // Below 1280 px the send column is folded away.
-    if (viewport.width < 1280) await p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).click();
+    // The list of the recipients is offered under „Ändern“.
+    await p.getByRole('button', { name: 'Ändern', exact: true }).click();
     const list = p.getByRole('button', { name: /^(Liste ansehen|Wer nicht dabei ist, ansehen)$/ }).first();
     await list.click();
     const back = p.getByRole('link', { name: 'Zurück zum Entwurf' });
@@ -434,6 +435,7 @@ async function walkThrough(engine, browser, device, viewport) {
 
   await check(`${tag} delete button is red`, async () => {
     await open('/drafts');
+    await p.getByRole('button', { name: 'Auswählen', exact: true }).click();
     await p.getByRole('checkbox', { name: 'Entwurf „Neues aus der Praxis“ auswählen' }).click();
     await p.getByTestId('selection-bar').getByRole('button', { name: /löschen/i }).click();
     const button = p.getByRole('dialog').getByRole('button', { name: 'Endgültig löschen' });
@@ -497,8 +499,7 @@ async function walkThrough(engine, browser, device, viewport) {
 
   await check(`${tag} done step is green`, async () => {
     await open(`/drafts/${tested}`);
-    if (viewport.width < 1280) await p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).click();
-    const step = p.getByRole('region', { name: 'Test und Freigabe' }).getByRole('listitem').first();
+    const step = p.locator('.draft-release li').first();
     await assertStatus(p, step, 'success', /Test-Mail$/);
   });
 
@@ -678,7 +679,7 @@ for (const [engine, browser] of engines) {
     await p.getByRole('link', { name: /Bestätig/ }).first().click();
     await p.getByRole('button', { name: 'Vorschau', exact: true }).click();
   }, 'iframe[title="Vorschau der Mail (HTML)"]');
-  await scaled('when converting into blocks', `/drafts/${draft}`, () => p.getByRole('button', { name: 'In Bausteine umwandeln …' }).click(), '[data-testid="convert-after"] iframe');
+  await scaled('when converting into blocks', `/drafts/${draft}`, () => fromMenu(p, 'In Bausteine umwandeln …'), '[data-testid="convert-after"] iframe');
   await browser.close();
 }
 assert.deepEqual(failures, [], `${failures.length} checks failed:\n${failures.join('\n')}`);

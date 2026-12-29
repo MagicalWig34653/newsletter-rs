@@ -34,6 +34,8 @@ const p = await page();
 const h1 = (s, text) => s.locator('h1').filter({ hasText: text }).first().waitFor();
 const dialog = () => p.getByRole('dialog');
 const button = (name, scope = p) => scope.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
+// Ticks show only after "Auswählen" (card BB05585F).
+const select = () => p.getByRole('button', { name: 'Auswählen', exact: true }).click();
 const tick = (subject) => p.getByRole('checkbox', { name: `Entwurf „${subject}“ auswählen`, exact: true });
 const bar = () => p.getByTestId('selection-bar');
 const row = (subject) => p.getByRole('link', { name: new RegExp(`^${subject}`) });
@@ -133,6 +135,7 @@ const grey = await p.evaluate(() => {
   probe.remove();
   return colour;
 });
+await select();
 for (const [where, target] of [['the text', row(second)], ['the tick area', tick(second)]]) {
   await target.hover();
   await frames();
@@ -317,7 +320,8 @@ await p.setViewportSize(DESKTOP);
 // ---------------------------------------------------------------- Nothing ticked: no bar
 await p.goto(`${BASE}/admin/drafts`);
 await h1(p, 'Entwürfe');
-await tick(first).waitFor();
+await row(first).waitFor();
+assert.equal(await tick(first).count(), 0, 'ticks before anybody wants to choose');
 assert.equal(await bar().count(), 0, 'selection bar without a tick');
 await images('drafts');
 
@@ -329,6 +333,7 @@ const scrolledBy = () => p.evaluate(() => [...document.querySelectorAll('.page-s
 for (const viewport of [DESKTOP, PHONE]) {
   await p.setViewportSize(viewport);
   await p.evaluate(() => window.scrollTo(0, 0));
+  await select();
   await settled();
   const before = await top(second);
   await tick(first).click();
@@ -344,6 +349,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 await p.setViewportSize(DESKTOP);
 
 // ---------------------------------------------------------------- Three ticks
+await select();
 for (const s of [first, second, third]) await tick(s).click();
 await chosen(3);
 await button('Löschen', bar()).waitFor();
@@ -357,6 +363,7 @@ await p.getByRole('checkbox', { name: 'Alle auswählen' }).click();
 await chosen(subjects.length);
 await button('Auswahl aufheben', bar()).click();
 await bar().waitFor({ state: 'detached' });
+await select();
 for (const s of [first, second, third]) await tick(s).click();
 
 // ---------------------------------------------------------------- The bar stays in sight while scrolling
@@ -377,6 +384,7 @@ if (IMAGES) {
 }
 await p.reload();
 await h1(p, 'Entwürfe');
+await select();
 for (const s of [first, second, third]) await tick(s).click();
 
 // ---------------------------------------------------------------- Asking first, cancelling keeps everything
@@ -416,6 +424,7 @@ assert.notEqual(await p.evaluate(() => document.activeElement?.tagName), 'BODY',
 await images('deleted-one-released');
 
 // ---------------------------------------------------------------- Assign several to another customer
+await select();
 for (const s of [fourth, fifth]) await tick(s).click();
 // The result of the earlier action does not stay beside the next one.
 await p.getByText('2 Entwürfe gelöscht.', { exact: false }).waitFor({ state: 'detached' });
@@ -437,6 +446,7 @@ assert.equal(await p.evaluate(() => document.activeElement?.id), 'inhalt', 'focu
 const remaining = [...subjects].reverse()[5];
 await row(remaining).click();
 await h1(p, remaining);
+await p.getByRole('button', { name: 'Mehr', exact: true }).click();
 await button('Löschen').click();
 await dialog().getByRole('heading', { name: 'Entwurf löschen?' }).waitFor();
 await dialog().getByText(remaining, { exact: true }).waitFor();
@@ -473,6 +483,7 @@ await m.goto(`${BASE}/admin/drafts`);
 await h1(m, 'Entwürfe');
 await m.getByRole('link', { name: new RegExp(`^${[...subjects].reverse()[6]}`) }).waitFor();
 assert.equal(await m.getByRole('checkbox').count(), 0, 'ticks without the right');
+assert.equal(await m.getByRole('button', { name: 'Auswählen', exact: true }).count(), 0, 'choosing without the right');
 assert.equal(await m.getByRole('button', { name: /Löschen|zuweisen/ }).count(), 0);
 await images('no-right', m);
 await m.getByRole('link', { name: new RegExp(`^${[...subjects].reverse()[6]}`) }).click();

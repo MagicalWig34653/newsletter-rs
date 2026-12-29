@@ -198,6 +198,7 @@ await h1('Herbstfest');
 assert.equal(new URL(p.url()).pathname, `/admin/drafts/${draft}`);
 
 // ---------------------------------------------------------------- "Verlauf ansehen" on the draft: the log, already filtered, and back
+await p.getByRole('button', { name: 'Mehr', exact: true }).click();
 const history = p.getByTestId('object-history');
 // On the draft the state of saving already names who changed it last; the head offers only the link to the log.
 await history.getByRole('link', { name: 'Im Protokoll ansehen' }).waitFor();

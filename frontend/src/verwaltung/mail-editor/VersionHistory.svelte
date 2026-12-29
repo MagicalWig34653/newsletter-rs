@@ -16,6 +16,7 @@
   import type { ListedMedium } from '../media';
 
   let {
+    versionName = 'Textfassung',
     open = $bindable(false),
     versions,
     failed = null,
@@ -29,6 +30,8 @@
     restoreNote,
     restore,
   }: {
+    /** What this mail calls its text version. */
+    versionName?: string;
     open: boolean;
     versions: VersionItem[] | null;
     failed?: string | null;
@@ -162,7 +165,7 @@
       ...words(c),
       ...clean(named(c.text))
         .filter((l) => !c.html?.trim() || !mine.every((m) => m.some((h) => h.includes(l) || l.includes(h))))
-        .map((l) => (c.html?.trim() ? `Textfassung: ${l}` : l)),
+        .map((l) => (c.html?.trim() ? `${versionName}: ${l}` : l)),
     ];
     const a = lines(now).slice(0, 600);
     const b = lines(then).slice(0, 600);
@@ -206,7 +209,7 @@
     ].filter(Boolean);
     if (what.length) return what.join(', ');
     if ((older.html ?? '') !== (newer.html ?? '')) return 'Farben oder Aufbau';
-    return differs(textLines(older.text), textLines(newer.text)) ? 'Textfassung' : '';
+    return differs(textLines(older.text), textLines(newer.text)) ? versionName : '';
   }
   /** Per entry: it is what is there now, or what was changed after it. */
   const notes = $derived(

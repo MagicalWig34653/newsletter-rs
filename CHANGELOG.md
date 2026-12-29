@@ -5,6 +5,12 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Schreiben, prüfen, senden: nur der nächste Schritt
+- Die Übersicht führt mit „Weiterschreiben“ oder „Neuen Newsletter schreiben“; Zahlen und Verlauf klappt man auf.
+- Im Entwurf steht zuerst die Mail. Vor der Test-Mail gibt es nur „Test-Mail an mich“, danach Code und „Senden“.
+- Selten Gebrauchtes (andere Ansichten, Vollbild, KI-Hilfe, Fassungen) steht unter „⋯“, Bausteine unter „+ Baustein“.
+- Entwürfe haken Sie nach „Auswählen“ an. Statt „versenden“ und „freigeben“ heißt es „senden“.
+
 ### Domains & Website: DNS-Einträge je Domain
 - Je Domain steht eine Karte mit den nötigen DNS-Einträgen zum Kopieren und dem Stand je Eintrag (gefunden, fehlt,
   falsch, nicht geprüft). „Jetzt prüfen“ fragt sofort, zusätzlich prüft das System jeden Tag von selbst.
@@ -115,7 +121,6 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Auch Mails ohne eigene Schrift oder Fläche sehen danach aus wie vorher; Abstände am Handy bleiben.
 - Die Fußzeile mit dem Abmeldelink ist auch unter dunklen Mails lesbar.
 - Behoben: „Text ändern“ brach ab, wenn ein Textstück mit Ü, Ä, Ö oder „ begann.
-
 ### Adressen: Status-Symbole nachgebessert
 - Am Handy steht das Symbol links vor der Adresse und liegt nicht mehr auf dem Text daneben. Die Symbole sind etwas
   größer, das Wort erscheint dunkel hinterlegt.

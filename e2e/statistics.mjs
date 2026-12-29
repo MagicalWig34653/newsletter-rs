@@ -60,10 +60,14 @@ const switcher = (page) => page.getByRole('group', { name: 'Ansicht der Statisti
 async function switchTopRight(page, name) {
   if (!(await switcher(page).count())) return;
   await settle(page); // the side menu still moves right after a change of the window size
-  const [s, h, m] = await Promise.all([switcher(page), page.locator('main h1'), page.locator('main')].map((l) => l.first().boundingBox()));
+  const [s, h] = await Promise.all([switcher(page), page.locator('main h1')].map((l) => l.first().boundingBox()));
+  // Right edge of the page's content: the narrow column of overview and report, else the whole main area.
+  const right = await page.locator('main').evaluate((main) => {
+    const column = [...main.querySelectorAll('[class*="max-w-[880px]"]')].find((el) => el.offsetParent);
+    return column ? column.getBoundingClientRect().right : main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight);
+  });
   const overlaps = s.y < h.y + h.height && h.y < s.y + s.height;
-  const padding = await page.locator('main').evaluate((el) => parseFloat(getComputedStyle(el).paddingRight));
-  assert.ok(overlaps && s.x > h.x && m.x + m.width - padding - (s.x + s.width) <= 2, `${name}: switch not top right ${JSON.stringify({ s, h, m, padding })}`);
+  assert.ok(overlaps && s.x > h.x && Math.abs(right - (s.x + s.width)) <= 2, `${name}: switch not top right ${JSON.stringify({ s, h, right })}`);
 }
 
 /** Desktop and phone, light and dark, with a line below the picture; also checks that nothing scrolls sideways. */
@@ -108,7 +112,7 @@ assert.match(await text(chef.page), /Die eigenen Statistiken stellt jemand ander
 await open(paula.page, '/');
 const t0 = await tiles(paula.page);
 assert.deepEqual(t0.map((tile) => tile.value), ['0', '0', '0', '0', '0', '0'], 'six tiles also with nobody');
-assert.match(await text(paula.page), /Letzter Versand Noch kein Newsletter verschickt Nach dem ersten Versand steht hier, wie viele ihn bekommen haben\./);
+assert.match(await text(paula.page), /Letzter Versand Noch kein Newsletter gesendet Nach dem ersten Versand steht hier, wie viele ihn bekommen haben\./);
 assert.equal(await paula.page.getByRole('link', { name: 'Code für Ihre Website ansehen' }).count(), 1);
 assert.equal(await switcher(paula.page).count(), 0, 'simple only: no switch');
 await images(paula.page, 'overview-empty', 'Hier prüfen: Noch niemand angemeldet; sechs Kacheln mit 0, „Letzter Versand“ und der nächste Schritt.');
@@ -234,6 +238,8 @@ for (const path of ['/', `/campaigns/${id}`, '/bot-protection']) {
 }
 await chef.page.getByRole('tab', { name: 'Überblick' }).waitFor();
 await open(chef.page, '/');
+// The figures are folded until asked for (card BB05585F).
+await chef.page.getByTestId('figures-toggle').click();
 await chef.page.getByTestId('chart-open-subscribers').waitFor();
 await images(chef.page, 'overview-detailed', 'Hier prüfen: Umschalter oben rechts (Handy: unter der Überschrift), Verläufe wie bisher.');
 await view('Einfach').click();

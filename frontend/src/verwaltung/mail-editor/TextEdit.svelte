@@ -29,6 +29,7 @@
     text,
     syncText = true,
     readerMail = false,
+    onshowtext,
     page = false,
     head,
     headChange = null,
@@ -44,6 +45,8 @@
     syncText?: boolean;
     /** A mail under "Mails an Leser": the server asks for its right instead of the drafts' one. */
     readerMail?: boolean;
+    /** Unfolds the text version where it is folded away, before the focus moves there. */
+    onshowtext?: () => void | Promise<void>;
     /** A page readers see in the browser: named as a page. */
     page?: boolean;
     /** What stands above the content and is not part of it (a page's title). */
@@ -392,8 +395,11 @@
       .filter(Boolean)
       .join(', '),
   );
-  // The text version sits in "Versand" on wide screens and below the mail on narrow ones: go there either way.
-  function toTextVersion() {
+  // The draft calls it "Fassung ohne Gestaltung" (card BB05585F); the mails to readers keep "Textfassung".
+  const version = $derived(readerMail ? 'Textfassung' : 'Fassung ohne Gestaltung');
+  // It sits in "Versand" on wide screens and below the mail on narrow ones, in a draft under "Erweitert".
+  async function toTextVersion() {
+    await onshowtext?.();
     const field = document.getElementById('text');
     field?.scrollIntoView({ block: 'center' });
     field?.focus({ preventScroll: true });
@@ -516,8 +522,8 @@
         {#if textUnchanged.length > 0}
           <Meldung art="info">
             {textUnchanged.length === 1 ? 'Eine geänderte Stelle steht' : `${textUnchanged.length} geänderte Stellen stehen`} so nicht in der
-            Textfassung. Bitte dort selbst anpassen; die Textfassung geht an alle, deren Mailprogramm kein HTML zeigt.
-            <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-4" onclick={toTextVersion}>Zur Textfassung</button>
+            {version}. Bitte dort selbst anpassen; die {version} geht an alle, deren Mailprogramm kein HTML zeigt.
+            <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-4" onclick={toTextVersion}>Zur {version}</button>
           </Meldung>
         {/if}
       </div>
