@@ -32,6 +32,12 @@ const group = (name) => p.getByRole('region', { name: `Gruppe ${name}` });
 const ungrouped = () => p.getByRole('region', { name: 'Newsletter ohne Gruppe' });
 const switcher = () => p.locator('#leiste select').first();
 
+/** What to check, written into the pictures of these states. */
+const CAPTIONS = {
+  'group-assign': 'Newsletter → Gruppe ändern. Hier prüfen: „Gruppe“ ist ein Auswahlfeld; darunter steht, wer Zugriff bekommt.',
+  grouped: 'Newsletter, nach dem Speichern. Hier prüfen: Die Meldung nennt, wer Zugriff bekam; je Zeile stehen die Zahlen.',
+};
+
 /** The current state in four versions; also checks that nothing scrolls sideways. */
 async function images(name) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
@@ -39,10 +45,16 @@ async function images(name) {
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     const open = (await dialog().count()) > 0;
     if (open) assert.ok(await dialog().evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
+    // A select in a dialog is a field, not a line of text: 44 px on the phone, 40 px otherwise.
+    for (const select of await p.getByRole('dialog').locator('select').all()) {
+      // The layout height: the dialog may still be zooming in.
+      const height = await select.evaluate((e) => e.offsetHeight);
+      assert.ok(height >= (device === 'phone' ? 44 : 40), `${name}: select is ${height} px high on ${device}`);
+    }
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await setScreenshotColorScheme(p, mode);
-      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open, handy: device === 'phone' });
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open, handy: device === 'phone', caption: CAPTIONS[name] });
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });
