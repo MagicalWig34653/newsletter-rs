@@ -19,6 +19,11 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ### Verbessert: Formular ohne Skript
 - Lädt das Skript eines Formulars nicht, sehen Leser nach dem Absenden einen verständlichen Text statt technischer Zeichen.
 
+### Übersicht „Einfach“ mit Kacheln
+- Statt Sätzen stehen dort sechs Kacheln: Empfänger, Neu dabei, Noch offen, Abgemeldet, Unzustellbar und Alle
+  Adressen, darunter der letzte Versand. Antippen öffnet die Empfängerliste mit genau dieser Zahl.
+- Die Empfängerliste hat dafür den Status-Filter „Angemeldet, auch unzustellbar“.
+
 ### Fehler behoben: entfernte Personen beim Update
 - Wer schon unter einer älteren Fassung den letzten Zugang verloren hat, erscheint beim Update nicht mehr beim ersten
   Newsletter. Die Fassungen 0.29.0 bis 1.1.1 taten das beim Update noch einmalig.

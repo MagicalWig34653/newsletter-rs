@@ -58,6 +58,8 @@
     drafts: { total: number; ready: number };
     heute_gesendet: number;
     new_subscribers_30d: number;
+    new_since: string;
+    total: number;
     warnungen: Notice[];
     setup_tasks?: SetupTask[];
   };
@@ -278,6 +280,8 @@
     drafts: { total: 0, ready: 0 },
     heute_gesendet: 1234,
     new_subscribers_30d: 123,
+    new_since: '2026-12-01',
+    total: 1234,
     warnungen: [],
     setup_tasks: [],
   };
@@ -347,8 +351,8 @@
   </section>
 {/snippet}
 
-{#snippet figureCard(title: string, value: number, text: string, status: string, mark: string, main = false, muted = false)}
-  <a class="{card} relative flex flex-col px-[18px] py-[15px] max-[359px]:px-3.5 text-muted-foreground hover:bg-muted" href={href(`/recipients?status=${status}`)}>
+{#snippet figureCard(title: string, value: number, text: string, query: string, mark: string, main = false, muted = false)}
+  <a class="{card} relative flex flex-col px-[18px] py-[15px] max-[359px]:px-3.5 text-muted-foreground hover:bg-muted" href={href(`/recipients${query}`)}>
     <StatusIcon status={mark} size={19} class="absolute top-[13px] right-3 max-[359px]:right-2.5 sm:top-4 sm:right-4" />
     <span>{title}</span>
     <b class="figure mt-[3px] mb-1 text-[38px] {muted ? '' : main ? 'text-key' : 'text-foreground'}" data-testid={main ? 'zahl-angemeldet' : undefined}><span class="laden-wert">{zahl(value)}</span></b>
@@ -418,13 +422,13 @@
   <!-- No recipients at all yet: the zeros step back, the next step is stated below. -->
   {@const nobody = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0}
   {#if tile.id === 'subscribed'}
-    {@render figureCard('Angemeldet', d.angemeldet, `${d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter`, 'angemeldet', 'subscribed', true, nobody)}
+    {@render figureCard('Angemeldet', d.angemeldet, `${d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter`, '?status=angemeldet', 'subscribed', true, nobody)}
   {:else if tile.id === 'pending'}
-    {@render figureCard('Unbestätigt', d.unbestaetigt, `${d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung`, 'unbestaetigt', 'pending', false, nobody)}
+    {@render figureCard('Unbestätigt', d.unbestaetigt, `${d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung`, '?status=unbestaetigt', 'pending', false, nobody)}
   {:else if tile.id === 'unsubscribed'}
-    {@render figureCard('Abgemeldet', d.abgemeldet, `${d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr`, 'abgemeldet', 'unsubscribed', false, nobody)}
+    {@render figureCard('Abgemeldet', d.abgemeldet, `${d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr`, '?status=abgemeldet', 'unsubscribed', false, nobody)}
   {:else if tile.id === 'undeliverable'}
-    {@render figureCard('Unzustellbar', d.unzustellbar, 'letzte Mail kam nicht an', 'unzustellbar', 'undeliverable', false, nobody)}
+    {@render figureCard('Unzustellbar', d.unzustellbar, 'letzte Mail kam nicht an', '?status=unzustellbar', 'undeliverable', false, nobody)}
   {:else if tile.id === 'subscribers_chart' || tile.id === 'changes_chart' || tile.id === 'sends_chart'}
     {@const which = tile.id === 'subscribers_chart' ? 'subscribers' : tile.id === 'changes_chart' ? 'changes' : 'sends'}
     {#if loadingCharts}
@@ -525,7 +529,7 @@
 {:else if !d || (!statistics.simple && !layout && !layoutError)}
   <div class="page-scroll">
     {@render noticeLine([], null)}
-    {#if statistics.simple}<SimpleOverview data={null} />{:else}<Laden form="kacheln">{@render inhalt(BEISPIEL, false, true)}</Laden>{/if}
+    {#if statistics.simple}<Laden form="kacheln"><SimpleOverview data={BEISPIEL} tile={figureCard} /></Laden>{:else}<Laden form="kacheln">{@render inhalt(BEISPIEL, false, true)}</Laden>{/if}
   </div>
 {:else}
   {@const pendingTasks = d.setup_tasks?.filter((task) => Object.hasOwn(setupTasks, task)) ?? []}
@@ -543,7 +547,7 @@
       <p class="m-0 mb-3 text-sm text-muted-foreground" data-testid="too-tall">Passt nicht mehr ohne Scrollen auf den Bildschirm. Kleinere Kacheln helfen.</p>
     {/if}
     {#if setupFirst}{@render setupChecklist(pendingTasks, true)}{/if}
-    {#if statistics.simple}<SimpleOverview data={d} />{:else}{@render inhalt(d, mailServerMissing)}{/if}
+    {#if statistics.simple}<SimpleOverview data={d} tile={figureCard} />{:else}{@render inhalt(d, mailServerMissing)}{/if}
     {#if !setupFirst && pendingTasks.length}{@render setupChecklist(pendingTasks, false)}{/if}
   </div>
 {/if}
