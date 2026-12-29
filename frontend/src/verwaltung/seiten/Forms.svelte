@@ -592,7 +592,7 @@
               </select>
             </Field>
             {#if appearance === 'own'}
-              <Button type="button" variant="outline" class="min-h-11 justify-self-start sm:min-h-9" onclick={() => (editor = { target: selected!.id, name: selected!.name })}>{canEditHtml ? 'Eigene Vorlage bearbeiten' : 'Eigene Vorlage ansehen'}</Button>
+              <Button type="button" variant="outline" class="justify-self-start max-lg:!min-h-11" onclick={() => (editor = { target: selected!.id, name: selected!.name })}>{canEditHtml ? 'Eigene Vorlage bearbeiten' : 'Eigene Vorlage ansehen'}</Button>
             {/if}
           {/if}
           {#if step === 'edit' && selected && (fieldSource !== selected.field_source || (fieldSource === 'system' && !selected.embed_seen_at))}

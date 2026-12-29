@@ -270,7 +270,8 @@
     if (mine !== asked) return; // a newer request is on its way
     if (r.status === 200) {
       previewError = '';
-      next = r.data.url;
+      // The same page again has the same address: it is on screen already.
+      next = r.data.url === shown ? null : r.data.url;
     } else if (!r.cancelled) {
       previewError = r.error ?? 'Die Vorschau lässt sich gerade nicht laden.';
     }
@@ -342,7 +343,8 @@
   });
   const chips = ['{{heading}}', '{{button_label}}', '{{consent_text}}', '{{privacy_url}}'];
   const select = 'field-select min-h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm lg:min-h-9 dark:bg-input/30';
-  const action = 'min-h-11 lg:min-h-9';
+  // Important: dialogs give buttons 40 px (verwaltung.css), too little for a finger.
+  const action = 'max-lg:!min-h-11 lg:min-h-9';
 </script>
 
 <Dialog.Root bind:open={() => true, (v) => { if (!v) void close(); }}>
