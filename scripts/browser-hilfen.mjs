@@ -172,7 +172,7 @@ export const menuOf = (page) => page.getByRole('navigation', { name: 'Hauptnavig
   .evaluateAll((groups) => groups.map((g) => [g.getAttribute('aria-label') ?? '', [...g.querySelectorAll('a')].map((a) => a.textContent.trim())]));
 
 /**
- * A DNS server on 127.0.0.1 answering TXT and MX from `records` (`'TXT name': [values]`), read anew for every
+ * A DNS server on 127.0.0.1 answering TXT, MX and A from `records` (`'TXT name': [values]`), read anew for every
  * question; other names do not exist. The program asks it via NEWSLETTER_DNS_SERVER (E2E build only).
  */
 export async function fakeDns(port, records) {
@@ -190,13 +190,15 @@ export async function fakeDns(port, records) {
     }
     const kind = q.readUInt16BE(i + 1);
     const name = labels.join('.');
-    const answers = records[`${kind === TXT ? 'TXT' : kind === MX ? 'MX' : ''} ${name}`] ?? [];
+    const answers = records[`${kind === TXT ? 'TXT' : kind === MX ? 'MX' : kind === 1 ? 'A' : ''} ${name}`] ?? [];
     const exists = Object.keys(records).some((k) => k.endsWith(` ${name}`));
     const body = answers.map((value) => {
       let data;
       if (kind === MX) {
         const [preference, host] = value.split(' ');
         data = Buffer.concat([u16(Number(preference)), wireName(host)]);
+      } else if (kind === 1) {
+        data = Buffer.from(value.split('.').map(Number));
       } else {
         // A TXT string holds at most 255 bytes; long values (DKIM keys) come in pieces, as real DNS servers send them.
         data = Buffer.concat(value.match(/[^]{1,255}/g).map((piece) => Buffer.concat([Buffer.from([piece.length]), Buffer.from(piece)])));

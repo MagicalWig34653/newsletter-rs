@@ -2517,6 +2517,15 @@ async fn kontakt_gate(a: &App, s: &Sitzung, id: u64, umfang: &Scope) -> Result<(
     }
 }
 
+/// How a subscription was confirmed, as it follows „bestätigt“ (card 8C22F95F).
+pub(crate) fn confirmed_how(method: Option<&str>) -> &'static str {
+    match method {
+        Some("check") => " nach Sicherheitsprüfung",
+        Some("button") => " per Knopf",
+        _ => "",
+    }
+}
+
 /// Like [`kontakt_gate`] for a send.
 async fn versand_gate(a: &App, s: &Sitzung, id: u64, umfang: &Scope) -> Result<(), Response> {
     match crate::permissions::campaign_in_scope(&a.o.store.fuer(s.mandant), id, umfang).await {
@@ -2614,7 +2623,11 @@ async fn empfaenger_daten(
     }
     let per_newsletter = several && records.iter().any(|x| x.current == 1);
     if !per_newsletter && let Some(at) = t(6) {
-        verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
+        let method = records
+            .iter()
+            .find(|x| x.current == 1)
+            .and_then(|x| x.confirm_method.as_deref());
+        verlauf.push((at, json!({"art": "bestaetigung", "text": format!("Anmeldung bestätigt{}", confirmed_how(method)), "ip": r.get::<Option<String>, _>(7)})));
     }
     for x in &records {
         if x.current == 1 && !per_newsletter {
@@ -2625,7 +2638,11 @@ async fn empfaenger_daten(
             false => String::new(),
         };
         if let Some(at) = x.confirmed_at {
-            let text = format!("Anmeldung bestätigt{}", of(" für"));
+            let text = format!(
+                "Anmeldung bestätigt{}{}",
+                of(" für"),
+                confirmed_how(x.confirm_method.as_deref())
+            );
             verlauf.push((
                 at,
                 json!({"art": "bestaetigung", "text": text, "ip": x.confirm_ip}),
@@ -2766,7 +2783,7 @@ async fn empfaenger_daten(
         .map(|x| {
             json!({"newsletter": x.newsletter, "status": x.status, "signed_up_at": x.signed_up_at,
                    "confirmed_at": x.confirmed_at, "unsubscribed_at": x.unsubscribed_at,
-                   "consent_wording": x.consent_wording})
+                   "consent_wording": x.consent_wording, "confirmed_how": confirmed_how(x.confirm_method.as_deref())})
         })
         .collect();
     let verlauf: Vec<Value> = verlauf
@@ -2829,6 +2846,10 @@ async fn empfaenger_anlegen(
         Ok(n) => n,
         Err(e) => return store_fehler("Read newsletter", e),
     };
+    // Before anything about the address is read: the hint says nothing about who is stored.
+    if let Some(r) = domain_refusal(&a, &email, &b.email).await {
+        return r;
+    }
     let now = (a.o.clock)();
     // Never directly active (decision 9): normal flow with confirmation mail, origin „mitarbeiter“.
     let ms = newsletter.absender(&standard_ms!(a, s.mandant));
@@ -2958,6 +2979,15 @@ async fn empfaenger_anlegen(
         "grund": grund,
         "reason": reason,
     }))
+}
+
+/// The answer for an address whose domain cannot take mail, shown at the field (card 103686A2).
+async fn domain_refusal(a: &App, email: &str, typed: &str) -> Option<Response> {
+    let message = a.o.installation.address_check.refusal(email, typed).await?;
+    Some(api(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({"fehler": message, "feld": "email"}),
+    ))
 }
 
 /// The case behind the confirmation mail to a recipient; it determines the text of the prompt.
@@ -3120,6 +3150,14 @@ async fn empfaenger_adresse(
         Ok(f) => f,
         Err(e) => return store_fehler("Change address", e),
     };
+    // Only a new address is asked about: discarding a pending change must work whatever DNS says.
+    if matches!(
+        fall,
+        crate::store::AdressFall::Ersetzen { .. } | crate::store::AdressFall::Wechsel { .. }
+    ) && let Some(r) = domain_refusal(&a, &email, &b.email).await
+    {
+        return r;
+    }
     let best = match fall {
         crate::store::AdressFall::Verwerfen | crate::store::AdressFall::Abgelehnt => None,
         crate::store::AdressFall::Ersetzen { alt } => Some(BestFall::Ersetzen { alt }),
@@ -4736,9 +4774,13 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         ziel: Some(ziel),
         tags: import::TagRights::of(&s.zugriff),
     };
+    let (doubts, unchecked) =
+        import::domain_doubts(&a.o.installation.address_check, &gelesen).await;
     let st = a.o.store.fuer(s.mandant);
     match import::importieren(&st, gelesen, &opt, (a.o.clock)()).await {
         Ok(mut bericht) => {
+            bericht.domain_doubts = doubts;
+            bericht.domains_unchecked = unchecked;
             bericht.ausgelassen = ausgelassen;
             if b.ausfuehren {
                 let neu: u64 = bericht.neu.values().sum();

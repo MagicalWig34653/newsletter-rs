@@ -54,7 +54,7 @@ const KOPIE: &str = concat!(
 );
 const AKTUALISIERT: &str = " ON DUPLICATE KEY UPDATE status = VALUES(status), source = VALUES(source), \
        consent_text_version = VALUES(consent_text_version), signup_at = VALUES(signup_at), \
-       signup_ip = VALUES(signup_ip), confirmed_at = VALUES(confirmed_at), confirm_ip = VALUES(confirm_ip), \
+       signup_ip = VALUES(signup_ip), confirmed_at = VALUES(confirmed_at), confirm_ip = VALUES(confirm_ip), confirm_method = NULL, \
        unsubscribed_at = VALUES(unsubscribed_at), confirm_token = VALUES(confirm_token), \
        confirm_expires_at = VALUES(confirm_expires_at), unsubscribe_token = VALUES(unsubscribe_token), \
        request_at = VALUES(request_at), request_ip = VALUES(request_ip), request_source = VALUES(request_source), \
