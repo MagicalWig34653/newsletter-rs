@@ -4470,12 +4470,146 @@ on a phone.
 - **Decision:** Several newsletters: the mail goes to the newsletter the address waits for, also when it is confirmed
   at another one. With two or more waiting ones the page asks which. Unsubscribed and excluded addresses get no button.
 
+## 2026-12-27 – Shared status labels in the administration (card AFC6A363)
+
+- The DNS check stores advisory findings separately so the sender list and the detail show the same status on reload.
+  The existing status fields and words for MCP stay compatible. Older stored checks get the distinction when run again.
+- A completed send is green. When a send has failed deliveries and none succeeded, the list and the report say
+  „gescheitert“ in red. A completed send with successful and failed deliveries still names the failures separately.
+- A ready bot-protection entry is green, an entry explicitly without protection red, and an unused or unconfigured
+  entry grey. Spam advice is yellow because it calls for review. A draft, an archived newsletter and a disabled reader
+  mail are grey.
+
+## 2026-12-28 – Status review on current main (card AFC6A363)
+
+- Sender DNS warnings now use migration 0099. Saved views already use 0098 on main.
+- A missing optional MX record is grey. The row still explains that replies cannot be received and shows the entry to add.
+- On the person page the status by the name carries the colour. The explanation and the effect on roles use ordinary text.
+
+## 2026-12-28 – Converting keeps the look (card 1D3EA1A9)
+
+Replaces the parts of „2026-12-21 – Convert a foreign mail into blocks“ that let the appearance differ and kept
+columns as HTML pieces.
+
+- **Decision:** Blocks carry their look (font, size, colours, boxes with background, border and corners, spacing,
+  columns) as optional values; new blocks `schedule` and `page` (colour around the mail, card, width). Only fixed
+  choices, numbers and `#rrggbb`. A block without a look renders exactly as before. **Reason:** Lino 25.12. (the card);
+  free CSS would bring foreign markup back.
+- **Decision:** Fixed rules convert first. Claude only at the button „Mit Claude nachbauen“, with the note that the
+  content goes to Claude. The answer is taken only as checked blocks: no HTML, no own images, every kept piece exactly
+  once, same visible words and link targets; otherwise it is refused and not counted. **Reason:** the card.
+- **Still an HTML piece:** numbered lists, images that are not from „Medien“, hidden preview text and everything the
+  rules cannot read safely.
+- **Decision (after the acceptance check):** A mail that names no font or surface keeps what a mail program shows: serif
+  words in black, blue links, lines close together, no grey surface and no white card; a mail without a card fills up
+  to 900 px. Every converted mail therefore carries „Aussehen der ganzen Mail“. **Reason:** the house look made these
+  mails visibly different.
+- **Decision:** The link colour of the whole mail comes from the first link in the text that can be read on the card
+  (contrast 3 : 1), never from a button. **Reason:** a link added later must not be white on white.
+- **Decision:** Of the rules for narrow screens only the inner spacing of boxes is carried over (up to 480 px); the
+  dialog says so when the mail has such rules. **Known limit:** other phone rules (such as columns under each other)
+  are not.
+- **Known limit:** Space beside a kept HTML piece that came from `cellspacing` is lost (builder mails of Mailchimp).
+- **Decision:** The footer of every newsletter brings its own white surface and link colour. **Reason:** below a dark
+  mail the unsubscribe link could not be read (WCAG 1.4.3).
+- **Editor:** In a mail with its own look the lines between blocks take no room, so the spacing is that of the mail;
+  „+ Baustein“ floats over the seam (on touch devices above the chosen block only).
+- **Editor:** The canvas draws one block at a time; a box around several columns is drawn once around the row. In the
+  sent mail the box is one element.
+
 ## 2026-12-28 – Status symbols as in the approved draft (card 30C890BF, acceptance of f-b2a37cec)
 
 - **Decision:** 20 px symbols, the word in a dark bubble with light text, and on a phone the symbol left of the address
   in its own column, as in the draft Lino approved without changes. **Reason:** the first build differed in these three
   places without a decision, and on a phone the second symbol lay on the text beside it.
 - The column is as wide for two symbols as for one. The page of one address shows both symbols too.
+
+The shared icon keeps the approved 20 px default. Compact labels elsewhere pass their size explicitly. The recipient
+detail renders both symbols if the address unsubscribed and is undeliverable.
+
+## 2026-12-24 – Statistics "simple" or "simple and detailed" per person: server and MCP (card 52DE217A)
+
+- **Decision:** The level belongs to the person (`users.statistics_level`), not to the newsletter. **Reason:** the card
+  says "per person"; two levels for one person would be hard to explain.
+- **Decision:** Whoever exists at the update has "simple and detailed". People newly added in the administration or by
+  the assistant start with "simple", people created on the command line with "simple and detailed". **Reason:** existing
+  people keep what they see; whoever sets up the installation is not cut back.
+- **Decision:** "Detailed" is courses, reasons, websites and forms: the series of the overview and, for bot protection,
+  single days, reasons and the split by way and form. "Simple" gets: whether protection runs, accepted and rejected in
+  30 days and the warnings. The settings of the page stay over MCP, they are no statistics. **Reason:** card "goal";
+  important warnings apply to both.
+- **Decision:** Whoever may change a person's name may change their level; nobody changes their own.
+
+## 2026-12-25 – Statistics levels: interface after draft B (card 52DE217A)
+
+- **Decision:** "Simple" shows "Bitte prüfen" when attempts from websites that are not allowed came in; it speaks of
+  "Anmeldeversuche". **Reason:** the guard counts a foreign website already when the challenge is fetched.
+- **Decision:** With both levels, "Websites ansehen" switches to "detailed". With "simple" only there is no button, only
+  the sentence to tell the person who looks after the forms. **Reason:** accepted draft (B6).
+- **Decision:** The send report in "simple" names no addresses and reasons, also over server and assistant. Pause,
+  resume, planning and all warnings about a send stay. **Reason:** draft B; a running send must be stoppable.
+- **Decision:** The browser remembers the chosen view; whoever has both starts with "detailed". The server enforces the
+  right itself.
+- **Decision:** On a person's page "Statistiken" is a card of its own; "Verlauf" starts below and may be scrolled.
+
+## 2026-12-28 – Statistics levels merged with main 1.1.0 (card 52DE217A)
+
+- **Decision:** The migration was `0099_statistics_level` at that time. **Reason:** main took 0094 to 0098 in the meantime.
+- **Decision:** The customisable overview tiles belong to the detailed view. "Simple" keeps its sentences and has no
+  "Anpassen"; the stored arrangement stays untouched. **Reason:** tiles are charts and figures with their own
+  arrangement, "simple" is a few numbers in whole sentences.
+- **Decision:** The list behind "Websites ansehen" (where rejections happened: website, form, step) is refused to a
+  person with "simple", on the server and over MCP. **Reason:** websites and forms are "detailed"; review 90B2AF1F.
+- **Decision:** On statistics pages below 1280 px wide the header actions stand under the description. **Reason:** with
+  "Anpassen" from main they no longer fit beside heading and switch and wrapped unevenly on a tablet.
+- **Decision:** After main took 0099 (sender DNS warnings) the statistics migration is `0100_statistics_level`.
+
+## 2026-12-29 – Click-through report of 1.1.1 (card A5655F6A)
+
+- **Decision:** A contact sheet counts as seen when it differs by at most 50 pixels (any channel by more than 32) from
+  the same-named sheet of the reviewed 1.1.0 run or of an earlier attempt of the 1.1.1 run. All other sheets were opened
+  by reviewer agents, checked against their transcripts. The report names both numbers. **Reason:** the rule already
+  used for 1.1.0; most differences between runs are ports and times of day.
+- **Decision:** Findings that match one of the 1.1.0 report keep its assessment. Small layout points without loss of
+  content are accepted as follow-ups and do not hold back the release. **Reason:** the release only contains accepted
+  changes; a fix would need another full click-through run of about two hours.
+- **Decision:** 1.1.1 is released although the search field on "Empfänger" shrinks to about 80 px at 1024 px with a
+  filter set (saved views, new in this release); it is fixed in 1.1.2. **Reason:** search still works and the other
+  widths are fine; a fix before the release would need a new click-through run and a new full CI, about three hours.
+  Reported to the brain before the release.
+
+## 2026-12-24 – Beim Start wird niemand mehr einem Newsletter zugeordnet (Karte 5B6CE6C3)
+
+- **Befund:** Migration 0092 markiert nur Personen mit Zugang. Wer vor dem Update den letzten Zugang verloren hatte,
+  trug derselbe Start noch beim ersten Newsletter ein.
+- **Entscheidung:** Der Nachzug beim Start entfällt; der Start setzt nur noch `users.placed = 1` (für einen Rückweg auf
+  0.29.0). Ersetzt die Einträge vom 16.12. („Mitgliedschaften“) und vom 24.12. (Nachzug bei `placed = 0`).
+- **Grund:** Der Nachzug galt Abbildern vor der Kundentrennung (älter als v0.3.0). Unterstützt ist der Rückweg erst ab
+  v0.12.0, und diese Abbilder legen die Mitgliedschaft selbst an.
+- **Grenze:** Schon wieder Eingetragene sind von gewollten Mitgliedern ohne Rolle nicht zu unterscheiden und bleiben,
+  (aus der Liste nur über einen zweiten Newsletter und „Entfernen“ beim ersten). Ein Rückweg auf 0.28.0 oder älter trägt
+  wie bisher nach.
+
+## 2026-12-25 – Vorlagen-Werkzeuge nehmen `newsletter`; geprüfte Rechte-Fälle (Karte DD214C80)
+
+- **Entscheidung:** `template_save`, `template_list`, `template_rename`, `template_delete` und
+  `draft_create_from_template` führen `newsletter` in ihrem Schema wie die übrigen Werkzeuge eines Newsletters.
+  `tests/rechte.rs` verlangt das für jedes neue Werkzeug; Ausnahmen sind namentlich die Werkzeuge der Installation.
+  **Grund:** Die Ablehnung bat um `newsletter`, das Schema bot es nicht an.
+- **So gewollt, nach der Fehlersuche unverändert:** Mailserver und Absender gehören der Installation (wer
+  `mailserver.verwalten` hat, sieht, prüft und weist zu; Zugangsdaten bleiben verborgen, 20./21.12.), Rollen gelten
+  für die Installation und ihre Namen sind sichtbar (22.12.), das Aussehen der Verwaltung liest jede Anmeldung.
+  **Grund:** frühere Entscheidungen; keine Daten eines anderen Newsletters.
+
+## 2026-12-29 – Simple overview as tiles (card FBC41CA2)
+
+- **Decision:** six tiles from the tile of the detailed overview plus the last send; no charts, no arranging. Approved by
+  Lino on 29.12.; it replaces the sentences of card 52DE217A on the overview only (send report and bot protection stay).
+- **Number equals list:** „Empfänger“ includes subscribers whose last mail did not arrive, so it opens the new status
+  filter `on_list`, not „Angemeldet“ (which leaves them out). „Neu dabei“ opens `joined_from=<day>`, counted by the same
+  rule as the overview (confirmed, else signed up, else created; UTC). „Alle Adressen“ is every contact once.
+- **Detailed overview unchanged:** its tile „Angemeldet“ still counts undeliverable subscribers while its list leaves
+  them out; to be decided separately.
 
 ## 2026-12-28 – Write, check, send: one next step per page (card BB05585F)
 
@@ -4499,3 +4633,11 @@ had to give way:
 - **Warnings on the overview** stand only when there is one; the line „Keine Hinweise“ is gone (concept). This replaces
   its placeholder role of card 23B1B90B: when a warning arrives after loading, the cards move down by that line once.
   `e2e/laden-sprung.mjs` reports this case instead of failing on it.
+
+## 2026-12-29 – Card view and the newer pages of main together (card BB05585F, merge)
+
+- **Overview:** „Einfach“ shows the six tiles of card FBC41CA2 (approved 29.12.), with the started newsletter above them;
+  „Ausführlich“ shows the cards of BB05585F with the figures folded. **Reason:** the newer approval decides the simple
+  view; both keep the next step („Neuen Newsletter schreiben“, „Weiterschreiben“) on top.
+- **Report of a send:** one column as built for BB05585F; „Einfach“ shows the sentences of card 52DE217A there, without
+  the preview. Words stay „senden/gesendet“, also on the simple pages.

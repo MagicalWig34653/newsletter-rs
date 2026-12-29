@@ -6,6 +6,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mailView, plainVersion, foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { assertStatus, statusPictures } from './status-appearance.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, MEMBER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, VERWALTER_LINK, DB_CONTAINER oder DB_NAME fehlt');
@@ -152,6 +153,7 @@ await h1(p, 'Versände');
 assert.match(new URL(p.url()).pathname, /^\/admin\/campaigns$/);
 await p.getByText('Noch kein Newsletter gesendet.').waitFor();
 assert.equal(await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).count(), 0, 'Knopf „Neuer Entwurf“ steht auch unter Versände');
+await statusPictures(p, 'versandliste-leer', 'Die leere Versandliste erklärt, wann hier ein Versand erscheint.');
 
 // ---------------------------------------------------------------- New draft: computer 1280×800
 await nav(p, 'Entwürfe');
@@ -235,6 +237,8 @@ await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
 // Drafts are letters that have not been posted yet: envelopes with an empty window for the stamp.
 await p.locator('main li.list-row').first().getByTestId('envelope').waitFor();
+await assertStatus(p, p.locator('main li.list-row').first(), 'neutral', 'Entwurf');
+await statusPictures(p, 'entwurfsliste', 'Entwürfe sind in der Liste grau gekennzeichnet.');
 await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).first().click();
 await h1(p, 'Neuer Newsletter');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).waitFor();
@@ -295,6 +299,8 @@ assert.ok((await schriftgroesse(erneut)) <= 14 && (await stil(erneut, 'textDecor
 assert.equal(await stil(erneut, 'borderTopWidth'), '0px');
 assert.equal(await p.getByRole('button', { name: 'Test-Mail an mich' }).count(), 0);
 assert.ok((await stil(schritt(2), 'fontWeight')) > (await stil(schritt(3), 'fontWeight')), 'Schritt 2 nicht hervorgehoben');
+await assertStatus(p, schritt(1), 'success', /Test-Mail$/);
+await statusPictures(p, 'freigabe-schritte', 'Die erledigte Test-Mail hat einen Haken. Als Nächstes kommt der Code.', freigabe.getByRole('list'));
 // Changed text needs a new test mail: step 1 with its button again.
 await p.getByLabel('Betreff').fill(`${betreff} geändert`);
 await aktuell(1);
@@ -415,6 +421,7 @@ await p.getByRole('button', { name: 'Fortsetzen' }).waitFor().catch(async (e) =>
 });
 await nav(p, 'Versände');
 await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByText('noch 1 offen').waitFor();
+await assertStatus(p, p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByTestId('zustand'), 'warning', 'angehalten');
 
 // ---------------------------------------------------------------- Spam assessment in „Test und Freigabe“
 // With SPAM_IMAGES=<dir> every state is also written as an image (light/dark, desktop/phone).
@@ -458,10 +465,18 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   await p.waitForURL(/\/admin\/drafts\/\d+$/);
 
   await box.getByText('Bitte ansehen · 4 Hinweise', { exact: true }).waitFor();
+  await assertStatus(p, box.getByTestId('spam-verdict'), 'warning', 'Bitte ansehen · 4 Hinweise');
   await box.getByText('Im Text steht „www.example.test“, der Link führt zu „shop.example.test“.').waitFor();
   await box.getByText('Betreff in Großbuchstaben', { exact: true }).waitFor();
   await box.getByText('Fast nur Bilder, kaum Text', { exact: true }).waitFor();
   await box.getByText(/^Senden geht trotzdem\./).waitFor();
+  await statusPictures(p, 'spam-einschaetzung', 'Entwurf: Die Spam-Einschätzung bittet um Prüfung und nennt die Hinweise.', async (device) => {
+    if (device !== 'Rechner') {
+      const settings = p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).filter({ visible: true });
+      if (await settings.count() && (await settings.getAttribute('aria-expanded')) === 'false') await settings.click();
+    }
+    return box.getByTestId('spam-verdict');
+  });
   await shot('1-hinweise');
   // It only warns: the test mail can be sent as usual.
   assert.ok(await p.getByRole('button', { name: 'Test-Mail an mich' }).isEnabled());
@@ -478,6 +493,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   await p.getByLabel('HTML der Mail', { exact: true }).fill('');
   await p.getByLabel('Betreff').fill('Neue Termine im Januar');
   await box.getByText('Unauffällig', { exact: true }).waitFor();
+  await assertStatus(p, box.getByTestId('spam-verdict'), 'success', 'Unauffällig');
   // The explanation of a clean result stands behind it.
   await box.getByRole('button', { name: 'Unauffällig' }).click();
   await box.getByText(/^Betreff, Absender, Links und Bilder geprüft\./).waitFor();
@@ -634,7 +650,14 @@ await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
   }
   await p.goto(report);
   await list(p).getByRole('link', { name: leserAdresse, exact: true }).waitFor();
+  await assertStatus(p, p.getByTestId('zustand'), 'error', 'gescheitert');
   await images(p, 'with-right', 'Hier prüfen: Im Versandbericht ist jede nicht zustellbare Adresse unterstrichen und führt zum Empfänger.');
+  await statusPictures(p, 'versandbericht-gescheitert', 'Versandbericht: Bei keiner erfolgreichen Zustellung lautet der Gesamtstatus „gescheitert“.');
+  await p.goto(`${BASE}/admin/campaigns`);
+  const failedSend = p.locator(`a[href$="/campaigns/${entwurfNr}"]`).getByTestId('zustand');
+  await failedSend.waitFor();
+  await assertStatus(p, failedSend, 'error', 'gescheitert');
+  await p.goto(report);
   await p.setViewportSize(RECHNER);
   await list(p).getByRole('link', { name: leserAdresse, exact: true }).click();
   await h1(p, leserAdresse);
@@ -663,6 +686,7 @@ await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
     assert.equal(await list(q).getByRole('link').count(), 0, 'link without the right to see recipients');
   }
   await images(q, 'without-right', 'Hier prüfen: Ohne das Recht, Empfänger zu sehen, bleiben die Adressen normaler Text.');
+  await statusPictures(q, 'versandbericht-ohne-empfaengerrecht', 'Der Versandbericht zeigt den Fehlerstatus. Ohne Empfängerrecht lassen sich die Adressen nicht öffnen.', list(q).getByText(leserAdresse, { exact: true }));
   await q.context().close();
 }
 

@@ -50,8 +50,9 @@ fi
 # E2E_ONLY_ACCESS=1: only access by role. E2E_ONLY_RESUBSCRIBE=1: only resubscribing unsubscribed addresses.
 # E2E_ONLY_CONTACT_DELETE=1: only deleting recipients. E2E_ONLY_OVERVIEW=1: only the overview charts.
 # E2E_ONLY_PHONE_MENU=1: only the phone without a bottom bar (with PHONE_MENU_IMAGES=<folder> it also writes the images).
-NUR="${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_STATUS:-}${E2E_ONLY_PHONE_MENU:-}${E2E_ONLY_UNDELIVERABLE:-}${E2E_ONLY_WRITE_SEND:-}"
+NUR="${E2E_ONLY_STATISTICS:-}${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_STATUS:-}${E2E_ONLY_PHONE_MENU:-}${E2E_ONLY_UNDELIVERABLE:-}${E2E_ONLY_WRITE_SEND:-}"
 # E2E_ONLY_WRITE_SEND=1: only the way from a new draft to sending.
+# E2E_ONLY_STATISTICS=1: only the statistics levels.
 # E2E_ONLY_UNDELIVERABLE=1: only the address page after a returned confirmation mail.
 # E2E_PART runs one part of the full run, so the CI can run them side by side: rust, browser-core, browser-admin or
 # browser-content. Empty = everything (scripts/test-e2e-parts.sh: the parts together are exactly the full run).
@@ -257,12 +258,18 @@ if [[ -n "${E2E_ONLY_PHONE_MENU:-}" ]]; then phone_menu_browser; echo "E2E (phon
 convert_blocks_browser() {
   echo "Browser E2E: pasted mail into blocks …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  # The fake Claude API, as for the AI help: the program never talks to the real one here.
+  node "$ROOT/e2e/claude-mock.mjs" "$TMP/convert-claude-port" &
+  CLAUDE_PID=$!
+  for _ in $(seq 1 100); do [[ -s "$TMP/convert-claude-port" ]] && break; sleep 0.1; done
+  CLAUDE_MOCK=http://127.0.0.1:$(cat "$TMP/convert-claude-port")
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_CONVERT:-browser_convert}"
-  app_start "$ROOT/target/debug/newsletter" "$TMP/convert.log"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/convert.log" NEWSLETTER_CLAUDE_API_URL="$CLAUDE_MOCK"
   CONVERT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
-  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$CONVERT_LINK \
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$CONVERT_LINK CLAUDE_MOCK=$CLAUDE_MOCK \
     DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_CONVERT:-browser_convert} node "$ROOT/e2e/convert-blocks.mjs" ||
-    { tail -40 "$TMP/convert.log"; exit 1; }
+    { kill "$CLAUDE_PID" 2>/dev/null || true; tail -40 "$TMP/convert.log"; exit 1; }
+  kill "$CLAUDE_PID" 2>/dev/null || true
 }
 if [[ -n "${E2E_ONLY_CONVERT:-}" ]]; then convert_blocks_browser; echo "E2E (convert blocks only) green."; exit 0; fi
 contact_delete_browser() {
@@ -444,6 +451,18 @@ drafts_browser() {
     { cat "$TMP/entwuerfe.log"; exit 1; }
 }
 if [[ -n "${E2E_NUR_ENTWUERFE:-}" ]]; then drafts_browser; echo "E2E (drafts and sends only) green."; exit 0; fi
+statistics_browser() {
+  echo "Browser E2E: simple and detailed statistics …"
+  servers_stop
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_STATISTICS:-browser_statistics}"
+  APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/statistics.log"
+  STATISTICS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  STATISTICS_SECOND=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email paula@example.test --name "Paula Praxis")
+  BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$STATISTICS_ADMIN SECOND_LINK=$STATISTICS_SECOND \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_STATISTICS:-browser_statistics} node "$ROOT/e2e/statistics.mjs" ||
+    { tail -40 "$TMP/statistics.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_STATISTICS:-}" ]]; then statistics_browser; echo "E2E (statistics only) green."; exit 0; fi
 if [[ -z "$NUR" ]] && part browser-core; then
 filters_browser
 status_icons_browser
@@ -638,6 +657,7 @@ symbol_browser
 address_browser
 templates_browser
 overview_browser
+statistics_browser
 contact_delete_browser
 resubscribe_browser
 access_browser

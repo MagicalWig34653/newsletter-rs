@@ -11,6 +11,48 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Selten Gebrauchtes (andere Ansichten, Vollbild, KI-Hilfe, Fassungen) steht unter „⋯“, Bausteine unter „+ Baustein“.
 - Entwürfe haken Sie nach „Auswählen“ an. Statt „versenden“ und „freigeben“ heißt es „senden“.
 
+### Übersicht „Einfach“ mit Kacheln
+- Statt Sätzen stehen dort sechs Kacheln: Empfänger, Neu dabei, Noch offen, Abgemeldet, Unzustellbar und Alle
+  Adressen, darunter der letzte Versand. Antippen öffnet die Empfängerliste mit genau dieser Zahl.
+- Die Empfängerliste hat dafür den Status-Filter „Angemeldet, auch unzustellbar“.
+
+### Fehler behoben: entfernte Personen beim Update
+- Wer schon unter einer älteren Fassung den letzten Zugang verloren hat, erscheint beim Update nicht mehr beim ersten
+  Newsletter. Die Fassungen 0.29.0 bis 1.1.1 taten das beim Update noch einmalig.
+- Wer dort bereits wieder aufgetaucht ist („Keine Rolle – darf nichts“), bleibt in der Liste. „Entfernen“ beim einzigen
+  Newsletter sperrt nur den Zugang. Aus der Liste nimmt die Person, wer alle Newsletter verwaltet: auf der Personenseite
+  einen anderen Newsletter hinzufügen, dann beim ersten „Entfernen“.
+- Ein Rückweg auf 0.28.0 oder älter kann solche Personen weiterhin eintragen: Diese Fassungen tun das beim Start selbst.
+
+### Fehler behoben: Vorlagen im Assistenten bei mehreren Newslettern
+- Wer mehrere Newsletter hat, konnte im Assistenten nicht angeben, für welchen eine Vorlage gilt. Die
+  Vorlagen-Werkzeuge nehmen den Newsletter jetzt an; erlaubt ist nur, wofür die Person eine Rolle hat.
+
+## [1.1.1] – 2026-12-29
+
+### Status überall als Symbol mit Wort
+- DNS- und Signatur-Prüfung, Mailserver, Spam-Einschätzung, Versände, Personen und Schutz vor Bots zeigen ihren Status
+  mit demselben Symbol und Wort, hell und dunkel. Ein DNS-Hinweis steht auch in der Absender-Liste als Hinweis.
+- Beim Laden von DNS-Prüfung, Verbindungs-Prüfung und Übersicht springt nichts mehr.
+
+### Statistiken „Einfach“ oder „Ausführlich“
+- Auf der Seite einer Person unter „Personen & Rechte“ wählen Sie „Einfach“ oder „Einfach und ausführlich“. Wer beim
+  Update schon da ist, sieht weiter alles; neu angelegte Personen beginnen mit „Einfach“.
+- „Einfach“ zeigt auf Übersicht, Versandbericht und „Schutz vor Bots“ wenige Zahlen in ganzen Sätzen, ohne Diagramme,
+  Adressen und Einstellungs-Reiter. Wichtige Warnungen bleiben.
+- Mit beiden Stufen wechseln Sie oben auf jeder dieser Seiten zwischen „Einfach“ und „Ausführlich“.
+- Die Stufe gilt in allen Newslettern, auch für den KI-Assistenten der Person.
+- Sind Anmeldungen nicht angekommen, weil sie von einer nicht erlaubten Website kamen, steht das unter „Bitte prüfen“.
+
+### Eingefügte Mails sehen als Bausteine aus wie vorher
+- „In Bausteine umwandeln“ übernimmt jetzt Hintergrund, Rahmen, runde Ecken, Abstände, Schrift und Farben, Kästen,
+  Spalten und Zeitpläne. Texte und Links bleiben immer erhalten.
+- Sieht es noch nicht richtig aus, baut „Mit Claude nachbauen“ die Mail neu. Nur dann geht der Inhalt an Claude;
+  übernommen werden nur geprüfte Bausteine.
+- Neu im Baukasten: „Aussehen“ bei jedem Baustein, „Aussehen der ganzen Mail“ und der Baustein „Zeitplan“.
+- Auch Mails ohne eigene Schrift oder Fläche sehen danach aus wie vorher; Abstände am Handy bleiben.
+- Die Fußzeile mit dem Abmeldelink ist auch unter dunklen Mails lesbar.
+- Behoben: „Text ändern“ brach ab, wenn ein Textstück mit Ü, Ä, Ö oder „ begann.
 ### Adressen: Status-Symbole nachgebessert
 - Am Handy steht das Symbol links vor der Adresse und liegt nicht mehr auf dem Text daneben. Die Symbole sind etwas
   größer, das Wort erscheint dunkel hinterlegt.

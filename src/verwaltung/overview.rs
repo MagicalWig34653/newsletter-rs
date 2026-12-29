@@ -70,6 +70,13 @@ pub(crate) struct Series {
     sends: Option<Vec<SendBar>>,
 }
 
+impl Series {
+    /// New signups in the whole window.
+    pub(crate) fn signups(&self) -> i64 {
+        self.changes.iter().map(|c| c.signups).sum()
+    }
+}
+
 /// The numbers of the overview tiles; the last point of the subscriber line is `subscribed`.
 #[derive(Serialize)]
 pub(crate) struct Counts {
@@ -78,6 +85,8 @@ pub(crate) struct Counts {
     pub(crate) unsubscribed: i64,
     pub(crate) cleaned: i64,
     pub(crate) undeliverable: i64,
+    /// Every address once, whatever its state; undeliverable ones are part of their state.
+    pub(crate) total: i64,
 }
 
 pub(crate) async fn counts(store: &Store, scope: &Scope) -> Result<Counts, StoreError> {
@@ -111,15 +120,21 @@ pub(crate) async fn counts(store: &Store, scope: &Scope) -> Result<Counts, Store
         unsubscribed: of("unsubscribed"),
         cleaned: of("cleaned"),
         undeliverable,
+        total: by_status.iter().map(|(_, n)| n).sum(),
     })
 }
 
 /// A person counts from this moment on: confirmation, else sign-up, else creation (older imports).
-const SINCE: &str = "COALESCE(c.confirmed_at, c.signup_at, c.created_at)";
+pub(super) const SINCE: &str = "COALESCE(c.confirmed_at, c.signup_at, c.created_at)";
 /// Ever a subscriber: still subscribed, or confirmed and left later. Removed addresses (`cleaned`) have no date
 /// for leaving and never count; people who never confirmed do not either.
-const EVER: &str = "(c.status = 'subscribed' OR (c.status = 'unsubscribed' AND c.confirmed_at IS NOT NULL \
+pub(super) const EVER: &str = "(c.status = 'subscribed' OR (c.status = 'unsubscribed' AND c.confirmed_at IS NOT NULL \
                     AND c.unsubscribed_at IS NOT NULL))";
+
+/// First day of the last 30 days.
+pub(super) fn new_since(today: NaiveDate) -> NaiveDate {
+    today - Duration::days(29)
+}
 
 fn day_start(date: NaiveDate) -> NaiveDateTime {
     date.and_hms_opt(0, 0, 0).expect("midnight exists")
@@ -155,7 +170,7 @@ pub(crate) async fn series(
     let daily = range == Range::Days30;
     // Where the window nominally starts, and the first day after it.
     let nominal_start = match range {
-        Range::Days30 => today - Duration::days(29),
+        Range::Days30 => new_since(today),
         Range::Months12 => months_back(today, 11),
         Range::All => NaiveDate::from_ymd_opt(1970, 1, 1).expect("valid date"),
     };

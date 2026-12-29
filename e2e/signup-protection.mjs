@@ -12,6 +12,7 @@ import { createServer as createHttpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
+import { assertStatus, statusPictures } from './status-appearance.mjs';
 
 const { BASE, ADMIN_LINK, NEWSLETTER_BIN, MCP_DATABASE_URL, MCP_KEY, PROTECTION_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && ADMIN_LINK && NEWSLETTER_BIN && MCP_DATABASE_URL && MCP_KEY, 'environment incomplete');
@@ -162,7 +163,10 @@ const tab = (name) => admin.getByRole('tab', { name });
 const entry = (way) => admin.getByTestId(`protection-way-${way}`);
 const save = () => admin.getByRole('button', { name: 'Speichern' }).click();
 const saved = () => admin.getByText('Gespeichert. Gilt ab sofort').waitFor();
-await entry('system').getByText('ohne Schutz', { exact: true }).waitFor();
+await assertStatus(admin, entry('system'), 'error', 'ohne Schutz');
+await assertStatus(admin, entry('domain'), 'neutral', 'noch nicht eingerichtet');
+await assertStatus(admin, entry('turnstile'), 'neutral', 'nicht genutzt');
+await statusPictures(admin, 'bot-schutz-aus', 'Die Systemadresse ist ohne Schutz. Bei der eigenen Domain steht, dass sie noch nicht eingerichtet ist.', entry('system'));
 await images(admin, 'overview-off', null);
 // The tabs follow the tab pattern: arrow keys move between them, the panel is named by the open one.
 await tab('Überblick').focus();
@@ -498,6 +502,8 @@ assert.equal(bot.body.feld, 'protection');
 // ---------------------------------------------------------------- The statistics show both, per entry and with the reason
 await admin.goto(`${BASE}/admin/bot-protection`);
 await entry('system').getByText('geschützt').waitFor();
+await assertStatus(admin, entry('system'), 'success', 'geschützt');
+await statusPictures(admin, 'bot-schutz', 'Die Systemadresse ist geschützt. Unter jedem Eingang steht sein eigener Zustand.', entry('system'));
 assert.match(await entry('system').innerText(), /1\s*angenommen\s*·\s*1\s*abgewiesen/);
 await entry('forms').getByText('geschützt').waitFor();
 // The person above got a harder task (card 77D0D146).

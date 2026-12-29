@@ -12,6 +12,7 @@ export type Benutzer = {
   letzte_anmeldung: string | null;
   angelegt: string;
   eingerichtet: boolean;
+  statistics_level?: 'simple' | 'detailed';
   roles: string[];
   group_roles: string[];
   /** In the list of people: may the signed-in person change this one, and remove them here? */
@@ -538,4 +539,11 @@ export function zahl(n: number | null | undefined): string {
 
 export function prozent(q: number | null | undefined): string {
   return q == null ? '–' : `${(q * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %`;
+}
+
+const dayMonth = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', timeZone });
+
+/** „14. Januar“ */
+export function dayAndMonth(s: string): string {
+  return dayMonth.format(alsDatum(s));
 }

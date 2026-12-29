@@ -408,14 +408,14 @@ for (const [part, expected] of [
   for (const words of expected) assert.ok(sent[part].includes(words), `${part} of the test mail has "${words}":\n${sent[part]}`);
 
 // ---------------------------------------------------------------- An HTML piece: its words change in the mail, no code
-// Two columns side by side are no block: converting keeps them as an HTML piece.
-const COLUMNS = `<html><body><table role="presentation" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff"><tr><td style="padding:24px;font-family:Arial,sans-serif;color:#1f2937">
+// A numbered list is no block: converting keeps it as an HTML piece.
+const NUMBERED = `<html><body><table role="presentation" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff"><tr><td style="padding:24px;font-family:Arial,sans-serif;color:#1f2937">
 <h1>Unsere Sprechzeiten</h1>
 <p>Ab Januar gelten in der Beispielpraxis neue Zeiten.</p>
-<table role="presentation" width="100%"><tr>
-<td width="50%" valign="top" style="padding:12px;background:#eef4fb"><p><strong>Vormittags</strong></p><p>Montag bis Freitag, 8 bis 12 Uhr</p></td>
-<td width="50%" valign="top" style="padding:12px;background:#f4f1ea"><p><strong>Nachmittags</strong></p><p>Dienstag, 14 bis 17 Uhr</p></td>
-</tr></table>
+<ol style="padding:12px 12px 12px 32px;background:#eef4fb">
+<li><strong>Vormittags:</strong> Montag bis Freitag, 8 bis 12 Uhr</li>
+<li><strong>Nachmittags:</strong> Dienstag, 14 bis 17 Uhr</li>
+</ol>
 </td></tr></table></body></html>`;
 const POINTER = 'Wörter und Links darin ändern Sie unter „Text ändern“.';
 await p.setViewportSize(DESKTOP);
@@ -425,7 +425,7 @@ await (await plainVersion(p)).fill('Unsere Sprechzeiten');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
 await mode('HTML');
-await p.getByLabel('HTML der Mail').fill(COLUMNS);
+await p.getByLabel('HTML der Mail').fill(NUMBERED);
 await saved();
 await mode('Text ändern');
 await fromMenu(p, 'In Bausteine umwandeln …');

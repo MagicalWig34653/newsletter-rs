@@ -57,7 +57,9 @@ pub fn read(html: &str) -> Places {
     let mut in_head = false;
     while i < html.len() {
         if !tag_starts(&html[i..]) {
-            let end = html[i + 1..].find('<').map_or(html.len(), |e| e + i + 1);
+            // The first character may take several bytes (Ü, „).
+            let next = i + html[i..].chars().next().map_or(1, char::len_utf8);
+            let end = html[next..].find('<').map_or(html.len(), |e| e + next);
             let end = next_tag(html, i, end);
             if !in_head {
                 let run = &html[i..end];
@@ -640,6 +642,14 @@ mod tests {
 
     fn texts(html: &str) -> Vec<String> {
         read(html).texts.iter().map(|r| text_of(html, r)).collect()
+    }
+
+    #[test]
+    fn text_starting_with_an_umlaut_or_a_quote_is_read() {
+        assert_eq!(
+            texts("<p>Über uns</p><p>„Zitat“</p>ä"),
+            ["Über uns", "„Zitat“", "ä"]
+        );
     }
 
     #[test]

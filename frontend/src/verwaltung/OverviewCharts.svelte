@@ -149,7 +149,7 @@
     onpointermove={(e) => chart[which]?.mark(e)}
     onpointerleave={() => (marked[key] = -1)}
   >
-    <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+    <div class="flex flex-wrap items-center justify-between gap-x-3">
       <!-- The coloured words are the legend of the columns. -->
       <h2 id="chart-title-{which}" class="m-0">
         {#if which === 'changes'}<span class="text-key">Neu</span> und <span class="text-chart-2">abgemeldet</span>{:else}{which === 'sends' ? 'Letzte Versände' : titles[which]}{/if}

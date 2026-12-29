@@ -4,8 +4,10 @@ export type DnsState = 'ready' | 'incomplete' | 'unchecked';
 
 export type SenderStatusInfo = {
   state: DnsState;
-  /** Titles of the records still missing or wrong, e.g. „DKIM“. */
+  /** Titles of missing, incorrect or advisory records, e.g. „DKIM“. */
   missing: string[];
+  /** Advisory records among the incomplete entries. */
+  warnings?: string[];
   /** Records present but not confirmed from here (row „offen“); they may still be right. */
   unconfirmed: string[];
   checked_at: string | null;

@@ -11,6 +11,7 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
   import NewsletterRemove from '../NewsletterRemove.svelte';
 
   type Entry = {
@@ -257,7 +258,7 @@
       <div class="flex flex-wrap items-center gap-2">
         <strong>{k.name}</strong>
         {#if k.id === app.sitzung?.mandant.id}<span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">gerade gewählt</span>{/if}
-        {#if k.archived_at}<span class="rounded-md bg-warn-soft px-2 py-0.5 text-xs font-medium text-warn">Stillgelegt</span>{/if}
+        {#if k.archived_at}<StatusLabel status="neutral" word="Stillgelegt" class="text-[13px] font-medium" />{/if}
       </div>
       <div class="text-sm wrap-anywhere text-muted-foreground">Anmeldeseite: {#if k.signup_page}<a href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a>{:else}ausgeschaltet{/if}</div>
     </div>

@@ -4,9 +4,11 @@
   import { anfrage, app, datum, href, shortMoment, zahl } from '../api.svelte';
   import { Button } from '$lib/components/ui/button';
   import Envelope from '../Envelope.svelte';
+  import CampaignStatus from '../CampaignStatus.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
 
   type V = { id: number; betreff: string; status: string; zustand: string; freigegeben: string | null; fertig: string | null; empfaenger?: number; zugestellt?: number; gescheitert?: number; offen?: number; tags: AudienceTag[]; tags_label: string | null; scheduled_at: string | null };
   let liste = $state<V[] | null>(null);
@@ -52,7 +54,9 @@
                 <span class="text-sm">
                   {datum(v.fertig ?? v.freigegeben)} · {zahl(v.zugestellt ?? 0)} von {zahl(v.empfaenger ?? 0)} zugestellt
                 </span>
-                <span data-testid="zustand" class="inline-flex h-6 items-center rounded-sm border bg-muted px-2 text-xs font-medium whitespace-nowrap">{v.scheduled_at && v.status === 'approved' ? `geplant für ${shortMoment(v.scheduled_at)}` : v.zustand}</span>
+                <span data-testid="zustand" class="min-h-6">
+                  <CampaignStatus status={v.status} word={v.scheduled_at && v.status === 'approved' ? `geplant für ${shortMoment(v.scheduled_at)}` : v.zustand} sent={v.zugestellt} failed={v.gescheitert} />
+                </span>
               </span>
               {#if v.tags.length || (v.gescheitert ?? 0) > 0 || (v.status === 'paused' && (v.offen ?? 0) > 0)}
                 <span class="text-sm">

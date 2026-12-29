@@ -75,6 +75,7 @@
       'sources',
       'signed_up_from',
       'signed_up_to',
+      'joined_from',
       'deliverable',
       'campaign',
       'campaign_part',

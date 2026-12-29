@@ -12,6 +12,7 @@
   import Meldung from '../Meldung.svelte';
   import SelectableCard from '../SelectableCard.svelte';
   import SelectionBar from '../SelectionBar.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
   import { Selection } from '../selection.svelte';
 
   type V = { id: number; betreff: string; status: string; angelegt: string; editable?: boolean };
@@ -120,7 +121,10 @@
           <SelectableCard tile column={selecting} selectable={selecting && !!v.editable} checked={selection.has(v.id)} label={`Entwurf „${v.betreff}“ auswählen`} onchange={(on) => toggle(v.id, on)}>
             <a class="flex min-w-0 flex-1 flex-col gap-2 rounded-xl" href={href(`/drafts/${v.id}`)}>
               <Envelope live unposted indent={selecting && !!v.editable} subject={v.betreff} {sender} preview={`/admin/api/campaigns/${v.id}/preview`} />
-              <span class="px-2 pb-1 text-sm text-muted-foreground">Angelegt {datum(v.angelegt)}</span>
+              <span class="flex items-center justify-between gap-2 px-2 pb-1 text-sm text-muted-foreground">
+                <span>Angelegt {datum(v.angelegt)}</span>
+                <StatusLabel status="neutral" word="Entwurf" class="min-h-6 text-[13px] font-medium" />
+              </span>
             </a>
           </SelectableCard>
         {/each}

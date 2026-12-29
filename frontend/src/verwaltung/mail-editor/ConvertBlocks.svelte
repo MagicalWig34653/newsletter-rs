@@ -1,16 +1,25 @@
 <script lang="ts">
+  import { Sparkles } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage } from '../api.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import type { AiStatus } from './AiAssist.svelte';
   import type { Block } from './blocks';
 
-  // "In Bausteine umwandeln": the server recognises headings, texts, images, buttons and lines in pasted HTML
-  // (`mail-blocks/convert`); the rest stays as an HTML piece. Before and after stand side by side (on a phone one
+  // "In Bausteine umwandeln": the server rebuilds pasted HTML from blocks by fixed rules (`mail-blocks/convert`);
+  // what they cannot express stays as an HTML piece. Only when the person presses the button, Claude rebuilds it
+  // instead (`ai-assist`, action `convert`): the mail then goes to Claude, and only checked blocks come back. Before and after stand side by side (on a phone one
   // at a time); nothing changes until "Übernehmen", which hands the blocks to the editor. The editor saves them
   // like any other change, and "Rückgängig" brings the pasted mail back.
-  let { open = $bindable(), html, ontake }: { open: boolean; html: string; ontake: (blocks: Block[]) => void } = $props();
+  let {
+    open = $bindable(),
+    html,
+    ai = null,
+    ontake,
+    onused = () => {},
+  }: { open: boolean; html: string; ai?: AiStatus | null; ontake: (blocks: Block[]) => void; onused?: (used: number, limit: number) => void } = $props();
 
   type Converted = { blocks: Block[]; summary: string; html: string };
   type Preview = { url: string | null };
@@ -20,7 +29,12 @@
   // A refusal from the server (nothing to recognise) does not change on a second try; a lost connection might.
   let retry = $state(false);
   let side = $state<'before' | 'after'>('after');
+  let asking = $state(false);
+  let claudeFailure = $state<string | null>(null);
+  let byClaude = $state(false);
   let round = 0;
+  // Rules of the mail for narrow screens: only their padding can be taken over.
+  const phoneRules = $derived(/@media[^{]*max-width/i.test(html));
 
   // The mail as it goes out (with sender and footer), served by the server into a frame without scripts.
   async function previewUrl(mail: string): Promise<string | null> {
@@ -33,6 +47,9 @@
     result = null;
     urls = null;
     failure = null;
+    claudeFailure = null;
+    asking = false;
+    byClaude = false;
     side = 'after';
     const r = await anfrage<Converted>('POST', 'mail-blocks/convert', { html });
     if (mine !== round) return;
@@ -50,6 +67,34 @@
     }
     result = r.daten;
     urls = { before, after };
+  }
+
+  async function askClaude() {
+    const mine = ++round;
+    asking = true;
+    claudeFailure = null;
+    type Proposal = { blocks: Block[]; text: string; html: string; used: number; limit: number };
+    const r = await anfrage<Proposal>('POST', 'ai-assist', { action: 'convert', html });
+    if (mine !== round) return;
+    if (r.status !== 200) {
+      asking = false;
+      const why = (r.daten as { text?: string } | undefined)?.text;
+      claudeFailure = why ?? 'Claude lässt sich gerade nicht erreichen. Es wurde nichts geändert.';
+      return;
+    }
+    onused(r.daten.used, r.daten.limit);
+    const [before, after] = await Promise.all([previewUrl(html), previewUrl(r.daten.html)]);
+    if (mine !== round) return;
+    asking = false;
+    if (!before || !after) {
+      claudeFailure = 'Der Vergleich lässt sich gerade nicht anzeigen. Es wurde nichts geändert.';
+      return;
+    }
+    result = { blocks: r.daten.blocks, summary: r.daten.text, html: r.daten.html };
+    urls = { before, after };
+    failure = null;
+    byClaude = true;
+    side = 'after';
   }
 
   $effect(() => {
@@ -100,21 +145,32 @@
   <Dialog.Content class="flex {failure ? '' : 'h-[92vh]'} w-[96vw] max-w-[96vw] flex-col gap-4 sm:max-w-[min(96vw,1400px)]" data-testid="convert-dialog">
     <Dialog.Header>
       <Dialog.Title>In Bausteine umwandeln</Dialog.Title>
-      <Dialog.Description data-testid="convert-intro">
+      <Dialog.Description class="max-w-[75ch]" data-testid="convert-intro">
         {#if failure}
           <span class="sr-only">Ergebnis des Umwandelns</span>
         {:else}
           <span class="max-lg:hidden">Links die Mail, wie sie jetzt ist, rechts mit Bausteinen.</span>
           <span class="lg:hidden">Oben zwischen Vorher und Nachher wechseln.</span>
-          Texte und Links bleiben; Schrift und Abstände folgen dem Baukasten. Bilder aus „Medien“ werden zu „Bild“-Bausteinen.
-          Andere Bilder und alles, was das Programm nicht sicher erkennt, bleiben als HTML-Stück, wie sie waren, und sind im
-          Editor zu sehen. Gespeichert wird erst mit „Übernehmen“; zurück geht es danach mit „Rückgängig“ oder unter
+          Texte und Links bleiben, Farben, Schrift, Kästen und Spalten werden übernommen. Bilder aus „Medien“ werden zu
+          „Bild“-Bausteinen. Andere Bilder und alles, was sich nicht sicher als Baustein nachbauen lässt, bleiben als
+          HTML-Stück, wie sie waren. Gespeichert wird erst mit „Übernehmen“; zurück geht es danach mit „Rückgängig“ oder unter
           „Frühere Fassungen“.
         {/if}
       </Dialog.Description>
     </Dialog.Header>
 
-    {#if failure}
+    {#if phoneRules && !failure}
+      <p class="m-0 max-w-[75ch] text-sm" data-testid="convert-phone-note">
+        Die Mail hat eigene Regeln für Handys. Davon wird nur der Abstand innen übernommen; am Handy kann sie deshalb etwas
+        anders aussehen.
+      </p>
+    {/if}
+    {#if claudeFailure}<div data-testid="convert-claude-failed"><Meldung art="warnung">{claudeFailure}</Meldung></div>{/if}
+
+    {#if asking}
+      <p class="m-0 text-sm font-medium" role="status" data-testid="convert-busy">Claude baut die Mail mit Bausteinen nach. Das kann eine Minute dauern.</p>
+      <div class="min-h-0 flex-1 overflow-hidden"><Laden form="vorschau" text="Claude arbeitet …" /></div>
+    {:else if failure}
       <Meldung art="warnung">{failure}</Meldung>
       {#if retry}
         <div class="flex"><Button type="button" variant="outline" onclick={() => void load()}>Erneut versuchen</Button></div>
@@ -122,7 +178,7 @@
     {:else if !result || !urls}
       <div class="min-h-0 flex-1 overflow-hidden"><Laden form="vorschau" text="Die Mail wird umgewandelt …" /></div>
     {:else}
-      <p class="m-0 text-sm" role="status" data-testid="convert-summary">{result.summary}</p>
+      <p class="m-0 text-sm" role="status" data-testid="convert-summary">{byClaude ? 'Von Claude nachgebaut, Wörter und Links geprüft. ' : ''}{result.summary}</p>
       <div class="flex gap-1 rounded-lg bg-muted p-1 lg:hidden" role="group" aria-label="Ansicht">
         <button type="button" class={toggle} aria-pressed={side === 'before'} onclick={() => (side = 'before')}>Vorher</button>
         <button type="button" class={toggle} aria-pressed={side === 'after'} onclick={() => (side = 'after')}>Nachher</button>
@@ -134,9 +190,21 @@
     {/if}
 
     <Dialog.Footer class="gap-2">
+      {#if ai && !byClaude}
+        <div class="flex flex-1 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3">
+          <Button type="button" variant="outline" disabled={!ai.available || asking || (!result && !failure)} onclick={() => void askClaude()} data-testid="convert-claude" aria-describedby="convert-claude-hint">
+            <Sparkles size={15} aria-hidden="true" />Mit Claude nachbauen
+          </Button>
+          <span id="convert-claude-hint" class="text-xs text-muted-foreground" data-testid="convert-claude-hint">
+            {ai.available
+              ? 'Sieht es noch nicht richtig aus? Dabei geht der Inhalt dieser Mail an Claude (Anthropic).'
+              : 'Dafür fehlt der Schlüssel von Claude: in den Einstellungen unter „Server“ eintragen.'}
+          </span>
+        </div>
+      {/if}
       <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
       {#if !failure}
-        <Button type="button" disabled={!result || !urls} onclick={take} data-testid="convert-take">Übernehmen</Button>
+        <Button type="button" disabled={!result || !urls || asking} onclick={take} data-testid="convert-take">Übernehmen</Button>
       {/if}
     </Dialog.Footer>
   </Dialog.Content>

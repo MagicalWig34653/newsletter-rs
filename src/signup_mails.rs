@@ -448,8 +448,7 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
                 Block::Note {
                     text: "Nichts angekommen? Schauen Sie im Spam-Ordner nach. Der Link gilt {{valid_days}}. \
                            Wer schon angemeldet ist, muss nichts weiter tun."
-                        .into(),
-                },
+                        .into(), look: Default::default(),},
             ],
         ),
         Kind::PageConfirmed => page(
@@ -459,8 +458,7 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
                     "Schön, dass Sie dabei sind! Ab jetzt erhalten Sie {what}{topic}."
                 )),
                 Block::Note {
-                    text: "Abmelden geht jederzeit über den Link in jeder E-Mail.".into(),
-                },
+                    text: "Abmelden geht jederzeit über den Link in jeder E-Mail.".into(), look: Default::default(),},
             ],
         ),
         Kind::PageUnsubscribed => page(
@@ -505,6 +503,7 @@ fn heading_block(text: &str) -> Block {
     Block::Heading {
         text: text.into(),
         align: crate::mail_blocks::Align::Left,
+        look: Default::default(),
     }
 }
 
@@ -513,6 +512,10 @@ fn button_block(label: &str, url: &str) -> Block {
         label: label.into(),
         url: url.into(),
         align: crate::mail_blocks::Align::Left,
+        fill: Default::default(),
+        radius: Default::default(),
+        padding: Default::default(),
+        look: Default::default(),
     }
 }
 
@@ -520,6 +523,7 @@ fn text_block(text: &str) -> Block {
     Block::Text {
         text: text.into(),
         align: crate::mail_blocks::Align::Left,
+        look: Default::default(),
     }
 }
 
@@ -546,8 +550,7 @@ pub fn pending_several() -> Template {
                 text: "Keine E-Mail bekommen? Bitte schauen Sie auch im Spam-Ordner nach. Die Links sind \
                        {{valid_days}} gültig. Für Newsletter, für die Sie schon angemeldet sind, müssen Sie \
                        nichts weiter tun."
-                    .into(),
-            },
+                    .into(), look: Default::default(),},
         ],
     )
 }

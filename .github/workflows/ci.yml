@@ -31,6 +31,7 @@ jobs:
       areas: ${{ steps.select.outputs.areas }}
       e2e: ${{ steps.select.outputs.e2e }}
       jobs: ${{ steps.select.outputs.jobs }}
+      status-pictures: ${{ steps.status-pictures.outputs.enabled }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,6 +40,14 @@ jobs:
       - run: python3 -B scripts/test-test-level.py
       - id: select
         run: python3 scripts/test_level.py select
+      - id: status-pictures
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null &&
+            ! git diff --quiet "$BASE_SHA" HEAD -- frontend/src/verwaltung/status-marks.ts frontend/src/verwaltung/StatusIcon.svelte frontend/src/verwaltung/StatusLabel.svelte e2e/status-appearance.mjs; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
 
   docs:
     needs: level
@@ -162,7 +171,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Weitere Datenbanken für die Browser-Tests (Einrichtung, eigene Texte, Entwürfe, Anmeldung mit Passwort, Tags, Abos)
-        run: docker run --rm --network host mariadb:11 mariadb -h127.0.0.1 -uroot -ptestpw -e "CREATE DATABASE IF NOT EXISTS browser_ui_fixes; CREATE DATABASE IF NOT EXISTS browser_phone_menu; CREATE DATABASE IF NOT EXISTS browser_filters; CREATE DATABASE IF NOT EXISTS browser_address; CREATE DATABASE IF NOT EXISTS browser_resubscribe; CREATE DATABASE IF NOT EXISTS browser_access; CREATE DATABASE IF NOT EXISTS browser_page_loading; CREATE DATABASE IF NOT EXISTS browser_convert; CREATE DATABASE IF NOT EXISTS browser_text_edit; CREATE DATABASE IF NOT EXISTS browser_groups; CREATE DATABASE IF NOT EXISTS browser_protection; CREATE DATABASE IF NOT EXISTS browser_setup; CREATE DATABASE IF NOT EXISTS browser_texte; CREATE DATABASE IF NOT EXISTS browser_entwuerfe; CREATE DATABASE IF NOT EXISTS browser_anmeldung; CREATE DATABASE IF NOT EXISTS browser_tags; CREATE DATABASE IF NOT EXISTS browser_abos; CREATE DATABASE IF NOT EXISTS browser_assign; CREATE DATABASE IF NOT EXISTS browser_rights; CREATE DATABASE IF NOT EXISTS browser_mailservers; CREATE DATABASE IF NOT EXISTS browser_mail_check; CREATE DATABASE IF NOT EXISTS browser_layout; CREATE DATABASE IF NOT EXISTS browser_import; CREATE DATABASE IF NOT EXISTS browser_edit; CREATE DATABASE IF NOT EXISTS browser_selection; CREATE DATABASE IF NOT EXISTS browser_remove; CREATE DATABASE IF NOT EXISTS browser_media; CREATE DATABASE IF NOT EXISTS browser_audit; CREATE DATABASE IF NOT EXISTS browser_draft_editor; CREATE DATABASE IF NOT EXISTS browser_signup_mails; CREATE DATABASE IF NOT EXISTS browser_contact_delete; CREATE DATABASE IF NOT EXISTS browser_templates; CREATE DATABASE IF NOT EXISTS browser_mail_editor; CREATE DATABASE IF NOT EXISTS browser_overview; CREATE DATABASE IF NOT EXISTS browser_ai_assist; CREATE DATABASE IF NOT EXISTS browser_forms; CREATE DATABASE IF NOT EXISTS browser_schedule; CREATE DATABASE IF NOT EXISTS browser_settings; CREATE DATABASE IF NOT EXISTS browser_symbol; CREATE DATABASE IF NOT EXISTS browser_status"
+        run: docker run --rm --network host mariadb:11 mariadb -h127.0.0.1 -uroot -ptestpw -e "CREATE DATABASE IF NOT EXISTS browser_ui_fixes; CREATE DATABASE IF NOT EXISTS browser_phone_menu; CREATE DATABASE IF NOT EXISTS browser_filters; CREATE DATABASE IF NOT EXISTS browser_address; CREATE DATABASE IF NOT EXISTS browser_resubscribe; CREATE DATABASE IF NOT EXISTS browser_access; CREATE DATABASE IF NOT EXISTS browser_page_loading; CREATE DATABASE IF NOT EXISTS browser_convert; CREATE DATABASE IF NOT EXISTS browser_text_edit; CREATE DATABASE IF NOT EXISTS browser_groups; CREATE DATABASE IF NOT EXISTS browser_protection; CREATE DATABASE IF NOT EXISTS browser_setup; CREATE DATABASE IF NOT EXISTS browser_texte; CREATE DATABASE IF NOT EXISTS browser_entwuerfe; CREATE DATABASE IF NOT EXISTS browser_anmeldung; CREATE DATABASE IF NOT EXISTS browser_tags; CREATE DATABASE IF NOT EXISTS browser_abos; CREATE DATABASE IF NOT EXISTS browser_assign; CREATE DATABASE IF NOT EXISTS browser_rights; CREATE DATABASE IF NOT EXISTS browser_mailservers; CREATE DATABASE IF NOT EXISTS browser_mail_check; CREATE DATABASE IF NOT EXISTS browser_layout; CREATE DATABASE IF NOT EXISTS browser_import; CREATE DATABASE IF NOT EXISTS browser_edit; CREATE DATABASE IF NOT EXISTS browser_selection; CREATE DATABASE IF NOT EXISTS browser_remove; CREATE DATABASE IF NOT EXISTS browser_media; CREATE DATABASE IF NOT EXISTS browser_audit; CREATE DATABASE IF NOT EXISTS browser_draft_editor; CREATE DATABASE IF NOT EXISTS browser_signup_mails; CREATE DATABASE IF NOT EXISTS browser_contact_delete; CREATE DATABASE IF NOT EXISTS browser_templates; CREATE DATABASE IF NOT EXISTS browser_mail_editor; CREATE DATABASE IF NOT EXISTS browser_overview; CREATE DATABASE IF NOT EXISTS browser_ai_assist; CREATE DATABASE IF NOT EXISTS browser_forms; CREATE DATABASE IF NOT EXISTS browser_schedule; CREATE DATABASE IF NOT EXISTS browser_settings; CREATE DATABASE IF NOT EXISTS browser_symbol; CREATE DATABASE IF NOT EXISTS browser_status; CREATE DATABASE IF NOT EXISTS browser_statistics"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -187,9 +196,33 @@ jobs:
           for _ in $(seq 1 50); do curl -fs "$E2E_MAILPIT_API/api/v1/info" >/dev/null && exit 0; sleep 0.2; done
           echo "Mailpit nicht erreichbar"; exit 1
       - name: End-to-end tests
+        env:
+          STATUS_REVIEW_IMAGES: ${{ needs.level.outputs.status-pictures == 'true' && format('{0}/status-review', runner.temp) || '' }}
         run: |
-          if [[ -n "${{ matrix.area }}" ]]; then python3 scripts/test_level.py e2e "${{ matrix.area }}"
-          else scripts/e2e.sh; fi
+          set -o pipefail
+          run_e2e() {
+            if [[ -n "${{ matrix.area }}" ]]; then python3 scripts/test_level.py e2e "${{ matrix.area }}"
+            else scripts/e2e.sh; fi
+          }
+          if [[ -n "$STATUS_REVIEW_IMAGES" && "$E2E_PART" != rust ]]; then
+            run_e2e 2>&1 | tee "$RUNNER_TEMP/status-tests.log"
+          else
+            run_e2e
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always() && needs.level.outputs.status-pictures == 'true' && matrix.part != 'rust'
+        with:
+          name: review-pictures-status-${{ matrix.name }}
+          path: ${{ runner.temp }}/status-review
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        if: always() && needs.level.outputs.status-pictures == 'true' && matrix.part != 'rust'
+        with:
+          name: test-report-status-${{ matrix.name }}
+          path: ${{ runner.temp }}/status-tests.log
+          if-no-files-found: ignore
+          retention-days: 3
       # The measuring rules of the click-through (.github/workflows/ui-check.yml) in all three engines.
       - name: UI check rules in Chromium, Firefox and WebKit
         if: matrix.part == 'browser-core'

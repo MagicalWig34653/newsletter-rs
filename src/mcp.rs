@@ -13,6 +13,7 @@
 //! - Import only from a registered folder (`NEWSLETTER_MCP_IMPORT_DIR`) and only after a dry run: it is only stored
 //!   with the code of exactly this dry run.
 
+use crate::benutzer::{StatisticsLevel, statistics_level};
 use crate::customer::Customer;
 use crate::german_time::german_time;
 use crate::import::{self, Art, Optionen};
@@ -854,8 +855,8 @@ impl Server {
             "newsletter_settings" => s.newsletter_settings().await,
             "newsletter_settings_save" => s.newsletter_settings_save(args, user).await,
             "link_address_set" => s.link_address_set(args).await,
-            "signup_protection" => s.signup_protection().await,
-            "signup_protection_rejections" => s.signup_protection_rejections(args).await,
+            "signup_protection" => s.signup_protection(user).await,
+            "signup_protection_rejections" => s.signup_protection_rejections(args, user).await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
             "status_line_save" => s.status_line_save(args, user).await,
             "roles" => s.roles().await,
@@ -879,7 +880,7 @@ impl Server {
             "send_cancel" => s.cancel_planned(args, &u).await,
             "anhalten" => s.steuern(args, true, &u).await,
             "fortsetzen" => s.steuern(args, false, &u).await,
-            "bericht" => s.bericht(args, &u).await,
+            "bericht" => s.bericht(args, &u, user).await,
             "check_draft" => s.check_draft(args, &u, &z).await,
             "draft_versions" => s.draft_versions(args, &u).await,
             "draft_version_restore" => s.draft_version_restore(args, &u, user).await,
@@ -901,7 +902,7 @@ impl Server {
             "saved_view_create" => s.saved_view_create(args, &u, &z, user).await,
             "saved_view_update" => s.saved_view_update(args, &u, &z, user).await,
             "saved_view_delete" => s.saved_view_delete(args, &u, &z, user).await,
-            "overview" => s.overview(args, &u, &z).await,
+            "overview" => s.overview(args, &u, &z, user).await,
             "overview_layout" => s.overview_layout(args, &z, user).await,
             "contact" => s.contact(args, &u).await,
             "contact_note_save" => s.contact_note_save(args, &z, user).await,
@@ -1587,12 +1588,23 @@ impl Server {
         Ok((text, json!({"id": id, "angehalten": anhalten})))
     }
 
-    async fn bericht(&self, a: &Value, umfang: &Scope) -> Ergebnis {
+    async fn bericht(&self, a: &Value, umfang: &Scope, user: Option<u64>) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let r = self.store.report(id).await.map_err(|e| meldung(e, id))?;
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
         let now = chrono::Utc::now();
+        let level = statistics_level(&self.store, user)
+            .await
+            .map_err(|e| e.to_string())?;
+        if level == StatisticsLevel::Simple && r.status != "draft" {
+            let unsubscribed = self
+                .store
+                .unsubscribed_after(id)
+                .await
+                .map_err(|e| meldung(e, id))?;
+            return Ok(simple_report(&r, &c, unsubscribed, now));
+        }
         let mut t = format!("Newsletter {id}: {}. {}", c.state_phrase(now), zahlen(&r));
         if r.status == "draft" {
             t.push_str(&format!(
@@ -1863,6 +1875,58 @@ fn zahlen(r: &versand::Report) -> String {
     )
 }
 
+/// The simple statistics: how many the newsletter reached, in sentences; never which addresses failed or why.
+/// Warnings that need someone stay.
+fn simple_report(
+    r: &versand::Report,
+    c: &versand::Campaign,
+    unsubscribed: u64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> (String, Value) {
+    let failed = r.failed_count();
+    let mut t = format!("Newsletter {}: {}.", c.id, c.state_phrase(now));
+    if r.sent == 1 {
+        t.push_str(" 1 Person hat den Newsletter bekommen.");
+    } else {
+        t.push_str(&format!(
+            " {} Personen haben den Newsletter bekommen.",
+            r.sent
+        ));
+    }
+    if r.pending > 0 {
+        t.push_str(&format!(" Noch offen: {}.", r.pending));
+    }
+    if failed > 0 {
+        let noun = if failed == 1 { "Adresse" } else { "Adressen" };
+        t.push_str(&format!(" Bei {failed} {noun} kam er nicht an."));
+    }
+    if unsubscribed == 1 {
+        t.push_str(" 1 Person hat sich danach abgemeldet.");
+    } else if unsubscribed > 1 {
+        t.push_str(&format!(
+            " {unsubscribed} Personen haben sich danach abgemeldet."
+        ));
+    }
+    if let Some(note) = &r.pause_note {
+        t.push_str(&format!(" Angehalten: {note}"));
+    }
+    if let Some(outage) = &r.outage {
+        t.push_str(&format!(" Der Versand stockt. {outage}"));
+    }
+    if let Some(waiting) = &r.wartet {
+        t.push_str(&format!(" Der Versand wartet. {waiting}"));
+    }
+    if r.release_pending {
+        t.push_str(" Zum Fortsetzen erst eine neue Test-Mail senden.");
+    }
+    let data = json!({
+        "level": StatisticsLevel::Simple.key(), "status": r.status, "total": r.total, "sent": r.sent,
+        "pending": r.pending, "skipped": r.skipped, "failed_count": failed, "unsubscribed": unsubscribed,
+        "scheduled_at": c.planned(now), "tags": tag_names(c), "tag_match": tag_match(c),
+    });
+    (t, data)
+}
+
 fn nicht_da(id: u64) -> String {
     format!("Newsletter {id} gibt es nicht. Die vorhandenen zeigt das Werkzeug campaign_list.")
 }
@@ -2091,7 +2155,8 @@ fn werkzeuge() -> Value {
             "name": "bericht",
             "title": "Versandbericht",
             "description": "Stand des Versands: gesendet, wartend, übersprungen und nicht erreichbare Adressen mit Grund; \
-                            bei einem Entwurf die Zahl der Empfänger bei Freigabe.",
+                            bei einem Entwurf die Zahl der Empfänger bei Freigabe. Personen mit den Statistiken „Einfach“ \
+                            bekommen Zahlen in Sätzen, ohne Adressen und Gründe.",
             "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
@@ -2175,7 +2240,10 @@ fn werkzeuge() -> Value {
         l.extend(customers::tools());
         l.extend(convert::tools());
         l.extend(newsletter_groups::tools());
-        l.extend(templates::tools());
+        for mut w in templates::tools() {
+            w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
+            l.push(w);
+        }
         l.extend(ai_assist::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());

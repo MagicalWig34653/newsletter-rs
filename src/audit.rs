@@ -307,6 +307,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Zweite Stufe zum Passwort geändert",
     ),
     ("user.rename", Area::People, "Name geändert"),
+    (
+        "user.statistics_level",
+        Area::People,
+        "Statistiken geändert",
+    ),
     ("user.email", Area::People, "Anmelde-Adresse geändert"),
     (
         "user.sign_out",

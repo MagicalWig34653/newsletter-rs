@@ -13,6 +13,7 @@
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
   import { askBeforeLeaving } from '../leave-guard';
 
   let { id }: { id: string } = $props();
@@ -206,7 +207,7 @@
         {#if !pdf}
         <section class="rounded-xl border p-4" aria-labelledby="description-title">
           <h2 id="description-title" class="mt-0 mb-2 text-base">Beschreibung</h2>
-          {#if !medium.alt_text}<p class="mt-0 mb-2 text-sm text-warn">Beschreibung fehlt.</p>{/if}
+          {#if !medium.alt_text}<p class="mt-0 mb-2 text-sm"><StatusLabel status="failed" word="Beschreibung fehlt." /></p>{/if}
           {#if medium.can_edit}
             <form class="flex flex-col items-start gap-2" onsubmit={saveDescription}>
               <div class="w-full">
@@ -229,7 +230,7 @@
             {pdf ? 'PDF' : `${medium.width} × ${medium.height} Pixel`} · {size(medium.bytes)} · seit {datum(medium.created_at)}
           </p>
           {#if medium.original}<p class="m-0 text-sm text-muted-foreground">Hochgeladen als {medium.original.format}, {medium.original.width} × {medium.original.height} Pixel, {size(medium.original.bytes)}. {reduction(medium).notes.join(' ')}</p>{/if}
-          {#if medium.first_frame_only}<p class="m-0 text-sm text-warn">Die Animation war größer als 1 MB, übernommen ist nur das erste Bild. Eine kleinere Datei bleibt animiert.</p>{/if}
+          {#if medium.first_frame_only}<p class="m-0 text-sm"><StatusLabel status="warning" word="Die Animation war größer als 1 MB, übernommen ist nur das erste Bild. Eine kleinere Datei bleibt animiert." /></p>{/if}
           {#if medium.can_edit && medium.locked}
             <Meldung art="info">Ersetzen und Löschen sind gesperrt: Diese Datei steckt auch in Newslettern, die Sie nicht bearbeiten dürfen. Ändern kann es, wer alle diese Newsletter bearbeiten darf.</Meldung>
           {:else if medium.can_edit}

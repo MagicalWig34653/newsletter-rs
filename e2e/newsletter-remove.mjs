@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { foto, link, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { statusPictures } from './status-appearance.mjs';
 
 const { BASE, SMTP_ADDR, ADMIN_LINK, MAILPIT_API, REMOVE_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && SMTP_ADDR && ADMIN_LINK && MAILPIT_API && DB_CONTAINER && DB_NAME, 'environment incomplete');
@@ -134,6 +135,7 @@ await h1('Newsletter');
 await button(`${NORTH} stilllegen`).click();
 await message(`„${NORTH}“ ist stillgelegt: keine Anmeldung und kein Versand mehr, die Daten bleiben.`);
 await p.getByText('Stillgelegt', { exact: true }).waitFor();
+await statusPictures(p, 'newsletter-liste', 'In der Liste ist der stillgelegte Newsletter grau markiert.', p.getByText('Stillgelegt', { exact: true }));
 assert.equal(await p.getByRole('combobox', { name: 'Newsletter', exact: true }).locator('option', { hasText: NORTH }).count(), 0, 'cannot switch into a deactivated newsletter');
 assert.equal((await get('customers')).mandanten.find((c) => c.id === north.id).archived_at !== null, true);
 // The public sign-up page takes nobody and says so.
