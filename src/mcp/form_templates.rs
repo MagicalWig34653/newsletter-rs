@@ -214,9 +214,13 @@ impl Server {
             self.installation.link_check_target(),
             crate::link_address::CheckTarget::Local(_)
         );
+        let now = chrono::Utc::now();
+        if !self.installation.may_load_look(user, now) {
+            return Err(crate::form_look::TOO_OFTEN.into());
+        }
         let v = self
             .form_templates()
-            .load_look(text(a, "url")?, local, chrono::Utc::now())
+            .load_look(text(a, "url")?, local, now)
             .await
             .map_err(say)?;
         let host = v["host"].as_str().unwrap_or_default();

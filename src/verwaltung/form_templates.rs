@@ -4,6 +4,7 @@
 //! which the MCP tools use too.
 
 use super::{bestaetigt, fehler, koerper, log, ok, stored_html, tor, vorschau_merken};
+use crate::form_look::TOO_OFTEN;
 use crate::form_templates::{CONFLICT, Error, PREVIEW_MARKER, PreviewState, Templates, sentences};
 use crate::web::{App, St, api, failure};
 use axum::body::Bytes;
@@ -246,12 +247,8 @@ pub(super) async fn look(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some(EDIT));
     let b: Body = koerper!(body);
     let now = (a.o.clock)();
-    let key = format!("form-look:{}", s.benutzer.id);
-    if !a.allow_n(&key, 10, chrono::Duration::minutes(1), now) {
-        return fehler(
-            StatusCode::TOO_MANY_REQUESTS,
-            "Das war sehr oft hintereinander. Bitte warten Sie eine Minute.",
-        );
+    if !a.o.installation.may_load_look(Some(s.benutzer.id), now) {
+        return fehler(StatusCode::TOO_MANY_REQUESTS, TOO_OFTEN);
     }
     let store = a.o.store.fuer(s.mandant);
     let templates = Templates { store: &store };

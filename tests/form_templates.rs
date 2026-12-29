@@ -758,3 +758,195 @@ async fn other_forms_are_left_alone() {
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{step}: {}", r.body);
     }
 }
+
+// ---------------------------------------------------------------------- from the independent security review
+
+const TEMPLATE: &str = "/admin/api/form-templates/newsletter";
+
+/// Ten a minute per person, no matter which way.
+#[tokio::test]
+async fn administration_and_assistant_share_the_limit_for_looks() {
+    let e = env().await;
+    let p = e.admin().await;
+    // An address of this machine: refused before anything is connected or looked up.
+    let (err, _, text) = e
+        .tool(
+            &p,
+            "signup_protection_save",
+            json!({"enabled": true, "forms": true, "form_hosts": ["127.0.0.1"]}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    let url = json!({"url": "https://127.0.0.1/"});
+    let mut admin = Vec::new();
+    for _ in 0..12 {
+        admin.push(
+            e.post(&p, "/admin/api/form-look", url.clone())
+                .await
+                .status
+                .as_u16(),
+        );
+    }
+    assert_eq!(admin[9..], [422, 429, 429]);
+    let mut last = String::new();
+    for _ in 0..30 {
+        (_, _, last) = e.tool(&p, "form_template_look", url.clone()).await;
+    }
+    assert!(last.contains("oft hintereinander"), "call 30: {last}");
+}
+
+/// Without the right, without a fresh passkey, without the state seen, from another newsletter or another website.
+#[tokio::test]
+async fn nobody_else_gets_anything_onto_the_website() {
+    let e = env().await;
+    let admin = e.admin().await;
+    let way = e.form(&admin, system_form("Startseite")).await;
+    let public_id = way["public_id"].as_str().unwrap();
+    let before = e.website(public_id).await.body;
+    let state = e
+        .post(&admin, TEMPLATE, json!({"html": html("draft")}))
+        .await
+        .ok();
+    let publish = format!("{TEMPLATE}/publish");
+
+    let all_but: Vec<&str> = RECHTE
+        .iter()
+        .map(|(r, _)| *r)
+        .filter(|r| *r != EDIT_FORM_HTML)
+        .collect();
+    let forms = e.with_rights("Formulare", &all_but).await;
+    let reader = e
+        .with_rights("Leserin", &["kontakte.lesen", "assistent.lesen"])
+        .await;
+    let chat = e
+        .with_rights(
+            "Chat",
+            &["assistent.lesen", "assistent.versenden", "forms.edit_html"],
+        )
+        .await;
+    for p in [&forms, &reader] {
+        for args in [
+            json!({"confirm": true, "revision": state["revision"]}),
+            json!({"confirm": true, "revision": state["revision"], "newsletter": "newsletter"}),
+            json!({"confirm": true, "revision": state["revision"], "way": way["id"].to_string()}),
+        ] {
+            let (err, _, text) = e.tool(p, "form_template_publish", args).await;
+            assert!(err, "{text}");
+        }
+        let r = e
+            .post(p, &publish, json!({"revision": state["revision"]}))
+            .await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    }
+    // The right to edit alone does not show the state (reading is a right of its own).
+    assert_eq!(e.get(&chat, TEMPLATE).await.status, StatusCode::FORBIDDEN);
+    assert!(e.tool(&chat, "form_template", json!({})).await.0);
+
+    // The editor themself: without the state, with an old one, without a fresh passkey.
+    for body in [
+        json!({}),
+        json!({"revision": ""}),
+        json!({"revision": "-.-.1"}),
+        json!({"revision": null}),
+    ] {
+        let r = e.post(&admin, &publish, body.clone()).await;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{body}: {}", r.body);
+        let mut args = body.clone();
+        args["confirm"] = json!(true);
+        assert!(
+            e.tool(&admin, "form_template_publish", args).await.0,
+            "{body}"
+        );
+    }
+    e.later(Duration::minutes(6));
+    let r = e
+        .post(&admin, &publish, json!({"revision": state["revision"]}))
+        .await;
+    assert_eq!(
+        (r.status, r.json()["fehler"].clone()),
+        (StatusCode::FORBIDDEN, json!("bestaetigung"))
+    );
+
+    // Requests of another website, without the token, as a form, for another newsletter.
+    for (header, value, status) in [
+        ("origin", "https://evil.example.test", 403),
+        ("x-csrf-token", "x", 403),
+        ("content-type", "text/plain", 415),
+        ("x-mandant", "2", 403),
+        ("cookie", "nl_verwaltung=x", 401),
+    ] {
+        let mut r = Request::builder()
+            .method("POST")
+            .uri(TEMPLATE)
+            .header("content-type", "application/json")
+            .header("origin", PUBLIC)
+            .header("cookie", format!("nl_verwaltung={}", admin.token))
+            .header("x-csrf-token", &admin.csrf)
+            .body(Body::from(json!({"html": "x"}).to_string()))
+            .unwrap();
+        r.headers_mut().insert(header, value.parse().unwrap());
+        assert_eq!(e.send(r).await.status.as_u16(), status, "{header}");
+    }
+
+    // A preview belongs to the person who asked for it, and carries the policy.
+    let v = e
+        .post(
+            &admin,
+            &format!("{TEMPLATE}/preview"),
+            json!({"html": html("x")}),
+        )
+        .await
+        .ok();
+    let url = v["url"].as_str().unwrap();
+    e.get(&admin, url).await;
+    assert_eq!(e.get(&reader, url).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(e.website(public_id).await.body, before);
+
+    // Who manages forms sets the texts: they stay text.
+    let (err, _, text) = e
+        .tool(&forms, "optin_way_save", json!({"way": "Startseite", "name": "Startseite", "integration": "domain",
+              "heading": "<img src=x onerror=alert(1)>", "button_label": "\"><script>", "privacy_url": "javascript:alert(1)"}))
+        .await;
+    assert!(err, "{text}");
+    let (err, _, text) = e
+        .tool(
+            &forms,
+            "optin_way_save",
+            json!({"way": "Startseite", "name": "Startseite", "integration": "domain",
+              "heading": "<img src=x onerror=alert(1)>", "button_label": "\"><script>"}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    let shown = e.website(public_id).await.ok();
+    let heading = &shown["parts"][0];
+    assert_eq!(
+        (heading[0].clone(), heading[3].clone()),
+        (json!("h3"), json!(["<img src=x onerror=alert(1)>"]))
+    );
+}
+
+/// A draft of the full length, as deep as it gets: stored, shown, refused, and the program is still there.
+#[tokio::test]
+async fn a_deep_draft_is_only_a_mistake() {
+    let e = env().await;
+    let p = e.admin().await;
+    let deep = format!(
+        "<label><input type=checkbox name=consent>{}",
+        "<b>".repeat(6600)
+    );
+    let (err, v, text) = e
+        .tool(&p, "form_template_save", json!({"html": deep}))
+        .await;
+    assert!(
+        !err && !v["problems"].as_array().unwrap().is_empty(),
+        "{text}"
+    );
+    e.get(&p, TEMPLATE).await.ok();
+    e.post(&p, &format!("{TEMPLATE}/preview"), json!({"html": deep}))
+        .await
+        .ok();
+    assert_eq!(
+        e.agree(&p, TEMPLATE, "publish").await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+}

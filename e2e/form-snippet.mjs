@@ -831,6 +831,11 @@ for (const name of ['system plain', 'system check']) {
     const { x, y, width, height } = document.getElementById('outside').getBoundingClientRect();
     return document.elementFromPoint(x + width / 2, y + height / 2)?.id;
   }), 'outside', 'nothing of the form covers the page');
+  assert.ok(await page.locator('form.nl-form label').evaluate((label) => {
+    label.scrollIntoView({ block: 'center' });
+    const { x, y, width, height } = label.getBoundingClientRect();
+    return label.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  }), 'nothing in the form lies over the consent');
   await page.context().close();
   publishForms('form_template_use_newsletter', { way: 'system plain' });
   const inside = await scriptPage('/system-inside', `<form action="/own-form" method="post">${lines('system plain')}</form>`);

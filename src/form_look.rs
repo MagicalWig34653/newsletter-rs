@@ -12,6 +12,9 @@ const MAX_PAGE: usize = 1024 * 1024;
 const MAX_CSS: usize = 1024 * 1024;
 const MAX_SHEETS: usize = 12;
 const MAX_REDIRECTS: usize = 3;
+pub const TOO_OFTEN: &str = "Das war sehr oft hintereinander. Bitte warten Sie eine Minute.";
+/// Longest address that is fetched.
+const MAX_ADDRESS: usize = 2000;
 const TIME_PER_FILE: Duration = Duration::from_secs(6);
 const TIME_IN_ALL: Duration = Duration::from_secs(20);
 
@@ -77,6 +80,9 @@ async fn fetch(
     for _ in 0..=MAX_REDIRECTS {
         if !rules.allows(&u) {
             return Err(Refused::Host);
+        }
+        if u.as_str().len() > MAX_ADDRESS {
+            return Err(Refused::Size);
         }
         let host = u.host_str().unwrap_or_default().to_string();
         let port = u.port_or_known_default().unwrap_or(443);
@@ -262,11 +268,11 @@ async fn load_page(page: &url::Url, host: &str, rules: &Rules<'_>) -> Result<Loo
                 miss(&mut look, shown(&u));
             }
         }
-        let css = absolute(&css, &at);
-        if look.css.len() + css.len() > MAX_CSS {
+        let Some(css) = absolute(&css, &at).filter(|css| look.css.len() + css.len() <= MAX_CSS)
+        else {
             miss(&mut look, shown(&at));
             continue;
-        }
+        };
         if sheet.media.is_empty() {
             look.css.push_str(&css);
         } else {
@@ -409,12 +415,16 @@ fn imports(css: &str) -> Vec<String> {
         .collect()
 }
 
-/// Relative addresses in `url(…)` become whole ones: in the preview they would lead to the newsletter system.
-fn absolute(css: &str, base: &url::Url) -> String {
+/// Relative addresses in `url(…)` become whole ones: in the preview they would lead to the newsletter system. `None`
+/// when the result is too large: the website chooses how long the address in front of each of them is.
+fn absolute(css: &str, base: &url::Url) -> Option<String> {
     let mut out = String::with_capacity(css.len());
     let mut rest = css;
     while let Some(i) = rest.find("url(") {
         out.push_str(&rest[..i + 4]);
+        if out.len() > MAX_CSS {
+            return None;
+        }
         rest = &rest[i + 4..];
         let Some(end) = rest.find(')') else { break };
         let address = rest[..end].trim().trim_matches(['"', '\'']);
@@ -430,7 +440,7 @@ fn absolute(css: &str, base: &url::Url) -> String {
         rest = &rest[end..];
     }
     out.push_str(rest);
-    out
+    (out.len() <= MAX_CSS).then_some(out)
 }
 
 #[cfg(test)]
@@ -796,5 +806,35 @@ mod security_review {
         // For browsers and the server alike the backslash starts the path: this is the website itself.
         let u = page_address("https://www.example.test\\@evil.example/", &rules).unwrap();
         assert_eq!(u.host_str(), Some("www.example.test"));
+    }
+
+    /// Every `url(a)` is written out with the whole address of the style file, which the website chooses.
+    #[test]
+    fn short_addresses_do_not_grow_past_the_limit() {
+        let base = |n: usize| {
+            url::Url::parse(&format!("https://www.example.test/{}/x.css", "a".repeat(n))).unwrap()
+        };
+        assert_eq!(absolute(&"url(a)".repeat(1000), &base(60_000)), None);
+        let whole = absolute("a{background:url(b.png)}", &base(3)).unwrap();
+        assert_eq!(
+            whole,
+            "a{background:url(\"https://www.example.test/aaa/b.png\")}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_overlong_address_is_not_fetched() {
+        let hosts = ["127.0.0.1".to_string()];
+        let rules = Rules {
+            hosts: &hosts,
+            local: true,
+            resolver: None,
+        };
+        let u =
+            url::Url::parse(&format!("http://127.0.0.1:9/{}", "a".repeat(MAX_ADDRESS))).unwrap();
+        assert!(matches!(
+            fetch(&u, &rules, &["text/css"], MAX_CSS).await,
+            Err(Refused::Size)
+        ));
     }
 }

@@ -4677,8 +4677,10 @@ Bericht: `docs/security/form-templates-20261229.md`.
   tief verschachtelte Seite beendete sonst das ganze Programm und kostete viel Zeit. Gilt auch für eingefügte Mails.
 - **Entscheidung:** Das Formular bekommt `contain: paint`. **Grund:** Auch mit erlaubten Stil-Angaben oder Klassen der Website
   ließ sich die Seite mit einem Link überdecken; eine Liste von Stil-Angaben kann das nicht verhindern.
-- **Entscheidung:** Farben und Schriftgröße im Einwilligungstext nur über Klassen im CSS der Website; durchsichtige Schrift und
-  sehr große Abstände nirgends. **Grund:** Der Satz gilt als gelesen. **Grenze:** Das CSS der Website kann ihn weiter verstecken.
+- **Entscheidung:** An der Einwilligung und um sie herum erlaubt `style` nur Rahmen, Abstände (zusammen 240px) und Anordnung
+  untereinander; Farben, Schrift und Breiten nur über Klassen im CSS der Website. Das System legt den Satz über alles andere im
+  Formular; durchsichtige Schrift und sehr große Abstände gibt es nirgends. **Grund:** Der Satz gilt als gelesen.
+  **Grenze:** Das CSS der Website kann ihn weiter verstecken.
 - **Entscheidung:** Veröffentlichen und Zurückstellen verlangen den Stand, den die Person gesehen hat, auch per MCP.
 - **Unverändert:** Die Datenschutz-Adresse des Newsletters darf wie bisher `http://` sein. **Grund:** Der Link steht so auch im
   bisherigen Code; ihn wegzulassen wäre schlechter für Leser.
