@@ -4702,3 +4702,17 @@ Lino: „Ich will einfach nur diese Mail bearbeiten können.“ Step 1 covers on
   unless it already has its own signature line ("-- ").
 - Impressum and Datenschutz may be removed: the editor warns, it does not block. The confirmation link stays required.
 - Not covered: a confirmation mail with its own HTML or plain text only, and the other reader mails (step 2).
+
+## 2026-12-23 – Aus Kunden werden Newsletter: Nachforderung der Abnahme (Karte 0192E472)
+
+- **„Gruppe ändern“ nennt vor dem Speichern, wer Zugriff bekommt oder verliert** (Konzept Bild 4), mit Rollen; wer alle
+  Newsletter verwaltet, wird nicht genannt. **Grund:** das Hineinlegen ändert, wer Adressen sieht. Der Satz sagt „je nach
+  Rolle auch auf die Adressen“, weil eine Rolle das Lesen von Adressen nicht enthalten muss.
+- **Die Newsletter-Seite zeigt „angemeldet“ und „Zugriff: N Personen“** (Konzept Bild 2), nur für die Verwaltung aller
+  Newsletter; gezählt werden Personen mit einer Rolle, direkt oder über die Gruppe.
+- **Die Knöpfe je Newsletter bleiben** statt eines „Verwalten“ aus dem Konzeptbild. **Grund:** ein Sammelknopf wäre ein
+  zweiter Weg mit einem Klick mehr; jede Aktion gibt es genau einmal.
+- **Die Vorschau beim Verschieben nennt den gewählten Newsletter**, nicht die Liste darin, solange es je Newsletter
+  nur eine gibt. Das Ziel „Newsletter“ beim Zuordnen bleibt wie auf main (ein selbst vergebener Listenname erscheint).
+- **Nicht gebaut:** die Zusammenfassung „Kann Adressen sehen von …“ auf der Seite einer Person (Konzept Bild 3); die
+  Angaben stehen dort bei Newsletter und Gruppe (Abnahme: optional).
