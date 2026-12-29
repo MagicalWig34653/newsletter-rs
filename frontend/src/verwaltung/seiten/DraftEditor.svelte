@@ -454,7 +454,14 @@
         // The last run also reports „stored“ when nothing was left to send.
         if (writing) readAfter(Promise.resolve().then(() => typedLeft).then(() => autosave.flush()).then((stored) => stored && autosave.run()));
         // Not stored yet: the next page says so if it stays that way, and leads back here.
-        if ((writing || autosave.state !== 'saved') && owner) leftDrafts.hold(new LeftDraft(id, owner, autosave, held, () => betreff.trim() || 'ohne Betreff', () => failure));
+        if ((writing || autosave.state !== 'saved') && owner) {
+          const entry = new LeftDraft(id, owner, autosave, held, () => betreff.trim() || 'ohne Betreff', () => failure);
+          if (typedLeft) {
+            entry.arriving = true;
+            void typedLeft.finally(() => (entry.arriving = false));
+          }
+          leftDrafts.hold(entry);
+        }
       }
       destroyed = true;
       leave.ask = null;

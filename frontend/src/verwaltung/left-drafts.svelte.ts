@@ -15,6 +15,8 @@ export class LeftDraft<T> {
   /** The person has seen the note, so they are also told once it is stored. */
   told = false;
   end: () => void = () => {};
+  /** Words typed under „Text ändern“ have not reached the content yet: nothing to take over so far. */
+  arriving = false;
 
   constructor(
     readonly id: string,
@@ -69,10 +71,11 @@ class LeftDrafts {
     };
   }
 
-  /** The editor takes over: the old page stops saving. */
+  /** The editor takes over: the old page stops saving. Not while words are still arriving; then the old page finishes
+   *  its save and the editor reads the result. */
   take<T>(id: string): T | null {
     const entry = this.list.find((e) => e.id === id);
-    if (!entry) return null;
+    if (!entry || entry.arriving) return null;
     const content = entry.snapshot() as T;
     this.drop(id);
     return content;
