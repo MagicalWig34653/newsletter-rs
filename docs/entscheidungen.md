@@ -4577,3 +4577,15 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   filter set (saved views, new in this release); it is fixed in 1.1.2. **Reason:** search still works and the other
   widths are fine; a fix before the release would need a new click-through run and a new full CI, about three hours.
   Reported to the brain before the release.
+
+## 2026-12-24 – Beim Start wird niemand mehr einem Newsletter zugeordnet (Karte 5B6CE6C3)
+
+- **Befund:** Migration 0092 markiert nur Personen mit Zugang. Wer vor dem Update den letzten Zugang verloren hatte,
+  trug derselbe Start noch beim ersten Newsletter ein.
+- **Entscheidung:** Der Nachzug beim Start entfällt; der Start setzt nur noch `users.placed = 1` (für einen Rückweg auf
+  0.29.0). Ersetzt die Einträge vom 16.12. („Mitgliedschaften“) und vom 24.12. (Nachzug bei `placed = 0`).
+- **Grund:** Der Nachzug galt Abbildern vor der Kundentrennung (älter als v0.3.0). Unterstützt ist der Rückweg erst ab
+  v0.12.0, und diese Abbilder legen die Mitgliedschaft selbst an.
+- **Grenze:** Schon wieder Eingetragene sind von gewollten Mitgliedern ohne Rolle nicht zu unterscheiden und bleiben,
+  (aus der Liste nur über einen zweiten Newsletter und „Entfernen“ beim ersten). Ein Rückweg auf 0.28.0 oder älter trägt
+  wie bisher nach.
