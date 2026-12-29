@@ -1,5 +1,6 @@
 // Interface to the administration API: session, CSRF token, simple navigation.
 import { tick } from 'svelte';
+import { viewsOf } from './navigation';
 import { withSlide } from './navigation-transition';
 import { confirmDrop, leftDrafts, mayDropLeftDrafts } from './left-drafts.svelte';
 
@@ -395,12 +396,14 @@ export const leave: { ask: (() => boolean) | null; settle: (() => Promise<boolea
  * late, and an older one must not bring its page back over a newer one.
  */
 function showAddress() {
-  if (location.pathname !== app.pfad) {
-    pageReads.abort();
-    pageReads = new AbortController();
-  }
+  const left = app.pfad;
+  const views = viewsOf(teilpfad());
   app.pfad = location.pathname;
   app.suche = location.search;
+  // Another view of the same page (settings, „Personen & Rechte“): the page stays and still needs what it is loading.
+  if (app.pfad === left || (views && views === viewsOf(teilpfad()))) return;
+  pageReads.abort();
+  pageReads = new AbortController();
 }
 
 export function geheZu(p: string, ersetzen = false) {
