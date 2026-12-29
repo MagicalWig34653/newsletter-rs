@@ -32,7 +32,7 @@
   import TextEdit from './TextEdit.svelte';
   import { markedMailPart } from './mail-part';
   import type { ReportTyped, Typed } from './typed';
-  import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
+  import { blockKinds, blockLabel, blockName, frameKinds, isWhole, newBlock, starter, type Block, type BlockType, type Part } from './blocks';
 
   // One mail editor for every mail and page of the program (drafts, signup mails, system mails, pages): three ways to
   // work on the same content, "Gestalten" (blocks), "Text ändern" (typing in the mail: for blocks here, for pasted
@@ -47,6 +47,8 @@
     editable = true,
     allowHtml = true,
     target = 'mail',
+    mailKey,
+    partDefaults = {},
     preview,
     textEdit,
     head,
@@ -72,6 +74,10 @@
     allowHtml?: boolean;
     /** What is built: a mail, or a page readers see in the browser (wording; pages always load images by link). */
     target?: 'mail' | 'page';
+    /** The mail to readers being edited: its canvas shows the lines from the settings. */
+    mailKey?: string;
+    /** What those lines say, to start from when one is changed. */
+    partDefaults?: Partial<Record<Part, string>>;
     /** The mail as it goes out, with sender and footer (the page's preview). */
     preview: Snippet<[boolean]>;
     /** "Text ändern" for pasted HTML: edit texts right in the mail; gets the chosen width. */
@@ -241,10 +247,10 @@
     blocks = next;
     keys = nextKeys;
   }
-  function insert(type: BlockType, at: number) {
+  function insert(type: BlockType, at: number, part?: Part) {
     const list = blocks ?? [];
     if (hasPage) at = Math.max(at, 1);
-    setBlocks([...list.slice(0, at), newBlock(type), ...list.slice(at)], [...keys.slice(0, at), key(), ...keys.slice(at)]);
+    setBlocks([...list.slice(0, at), newBlock(type, part), ...list.slice(at)], [...keys.slice(0, at), key(), ...keys.slice(at)]);
     selected = at;
     adding = null;
     // The new block comes into view in the mail; its settings stand at the top of the tools.
@@ -253,8 +259,8 @@
       showSettings();
     });
   }
-  function add(type: BlockType) {
-    insert(type, selected === null ? (blocks?.length ?? 0) : selected + 1);
+  function add(type: BlockType, part?: Part) {
+    insert(type, selected === null ? (blocks?.length ?? 0) : selected + 1, part);
   }
   function startWith() {
     const list = starter();
@@ -306,8 +312,8 @@
 
   // Drag and drop: from the palette (new block) or within the mail (move).
   let dropAt = $state<number | null>(null);
-  function dragNew(e: DragEvent, type: BlockType) {
-    e.dataTransfer?.setData('application/x-mail-block', type);
+  function dragNew(e: DragEvent, type: BlockType, part?: Part) {
+    e.dataTransfer?.setData('application/x-mail-block', part ? `${type}:${part}` : type);
     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
   }
   function dragMove(e: DragEvent, i: number) {
@@ -323,8 +329,8 @@
   function drop(e: DragEvent, at: number) {
     e.preventDefault();
     dropAt = null;
-    const type = e.dataTransfer?.getData('application/x-mail-block') as BlockType | '';
-    if (type) return insert(type, at);
+    const [type, part] = (e.dataTransfer?.getData('application/x-mail-block') ?? '').split(':') as [BlockType | '', Part?];
+    if (type) return insert(type, at, part);
     const from = Number(e.dataTransfer?.getData('application/x-mail-block-move'));
     if (Number.isInteger(from)) move(from, at > from ? at - 1 : at);
   }
@@ -343,6 +349,7 @@
     return { update: put };
   };
   const hasPage = $derived(blocks?.[0]?.type === 'page');
+  const kinds = $derived(blocks && isWhole(blocks) ? [...blockKinds, ...frameKinds(blocks)] : blockKinds);
   /** The mail as it stands on the canvas: rows of columns, each column a list of block numbers. */
   const layout = $derived.by(() => {
     const rows: number[][][] = [];
@@ -388,7 +395,7 @@
   });
   async function render(json: string) {
     const mine = ++counter;
-    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; page: CanvasPage | null; rows: string[][]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json) });
+    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; page: CanvasPage | null; rows: string[][]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json), mail: mailKey });
     if (mine !== counter) return;
     if (r.status !== 200) {
       renderFailed = r.fehler ?? 'Die Mail lässt sich gerade nicht aufbauen.';
@@ -546,7 +553,7 @@
         {#if blocks && selected !== null && blocks[selected]}
           <div class="scroll-mt-20 border-b pb-4" bind:this={settingsBox}>
             {#key keys[selected]}
-              <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
+              <BlockSettings {target} defaults={partDefaults} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
             {/key}
           </div>
         {:else if blocks?.length}
@@ -559,9 +566,9 @@
           <h3 id="palette-title" class="m-0 text-sm font-semibold">Bausteine</h3>
           <p class="m-0 text-xs text-muted-foreground">In die {target === 'page' ? 'Seite' : 'Mail'} ziehen oder antippen.</p>
           <ul class="m-0 grid list-none grid-cols-2 gap-2 p-0 lg:grid-cols-1" data-testid="block-palette">
-            {#each blockKinds as k (k.type)}
+            {#each kinds as k (k.label)}
               <li>
-                <button type="button" draggable="true" ondragstart={(e) => dragNew(e, k.type)} onclick={() => add(k.type)} class="flex w-full cursor-grab flex-col items-start rounded-md border bg-background px-3 py-2 text-left hover:bg-muted" title={k.hint}>
+                <button type="button" draggable="true" ondragstart={(e) => dragNew(e, k.type, k.part)} onclick={() => add(k.type, k.part)} class="flex w-full cursor-grab flex-col items-start rounded-md border bg-background px-3 py-2 text-left hover:bg-muted" title={k.hint}>
                   <span class="text-sm font-medium">{k.label}</span>
                   <span class="hidden text-xs text-muted-foreground lg:block">{target === 'page' && k.type === 'image' ? 'Bild aus „Medien“' : k.hint}</span>
                 </button>
@@ -592,14 +599,14 @@
             <div class="drop-line end {dropAt === blocks.length ? 'active' : ''}" ondragover={(e) => blocks && over(e, blocks.length)} ondragleave={() => (dropAt = null)} ondrop={(e) => blocks && drop(e, blocks.length)} role="listitem">
               {#if adding === blocks.length}
                 <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
-                  {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => blocks && insert(k.type, blocks.length)}>{k.label}</button>{/each}
+                  {#each kinds as k (k.label)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => blocks && insert(k.type, blocks.length, k.part)}>{k.label}</button>{/each}
                 </div>
               {:else}
                 <button type="button" class="add-between" aria-label="Baustein am Ende einfügen" onclick={() => (adding = blocks?.length ?? 0)}><Plus size={14} aria-hidden="true" /> Baustein</button>
               {/if}
             </div>
           {/if}
-          <p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>
+          {#if footerNote}<p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>{/if}
         </div>
       </div>
     </div>
@@ -664,22 +671,22 @@
       <div class="drop-line {dropAt === i ? 'active' : ''} {joined(i) ? 'joined' : canvasPage ? 'flush' : ''}" ondragover={(e) => over(e, i)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, i)}>
         {#if adding === i}
           <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
-            {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => insert(k.type, i)}>{k.label}</button>{/each}
+            {#each kinds as k (k.label)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => insert(k.type, i, k.part)}>{k.label}</button>{/each}
             <button type="button" class="cursor-pointer rounded border-0 bg-transparent px-2 py-1 text-[#6b7280] underline" onclick={() => (adding = null)}>Abbrechen</button>
           </div>
         {:else if i > (hasPage ? 1 : 0) && !joined(i)}
           <button type="button" class="add-between" aria-label="Baustein hier einfügen" onclick={() => (adding = i)}><Plus size={14} aria-hidden="true" /> Baustein</button>
         {/if}
       </div>
-      <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
+      <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockName(b)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
         {#if parts[i]}
           <div class="contents" use:markedMailPart={{ html: parts[i], marks }}></div>
         {:else}
-          <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
+          <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockName(b)}: noch unvollständig`}</p>
         {/if}
         {#if selected === i}
-          <div class="block-bar" role="toolbar" aria-label="{blockLabel(b.type)} bearbeiten">
-            <span class="px-1 text-xs font-medium">{blockLabel(b.type)}</span>
+          <div class="block-bar" role="toolbar" aria-label="{blockName(b)} bearbeiten">
+            <span class="px-1 text-xs font-medium">{blockName(b)}</span>
             <button type="button" aria-label="Nach oben" title="Nach oben" disabled={i === (hasPage ? 1 : 0)} onclick={(e) => { e.stopPropagation(); move(i, i - 1); }}><ArrowUp size={14} aria-hidden="true" /></button>
             <button type="button" aria-label="Nach unten" title="Nach unten" disabled={i === blocks.length - 1} onclick={(e) => { e.stopPropagation(); move(i, i + 1); }}><ArrowDown size={14} aria-hidden="true" /></button>
             {#if b.type !== 'form'}

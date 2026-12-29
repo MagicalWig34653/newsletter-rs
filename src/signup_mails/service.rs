@@ -5,6 +5,7 @@ use super::*;
 use crate::abos::Newsletter;
 use crate::mailer::Mailer;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 /// Why an action did not happen.
 #[derive(Debug)]
@@ -81,15 +82,23 @@ async fn build(store: &Store, kind: Kind, input: Input, accent: &str) -> Result<
             ));
         }
     }
-    // Pages show images from "Medien"; mails to readers carry none.
+    // Pages show images from "Medien"; mails to readers carry none but the logo of the confirmation mail.
     let mut ctx = match &blocks {
-        Some(b) if kind.is_page() => {
-            let list = serde_json::from_value::<Vec<Block>>(b.clone()).unwrap_or_default();
-            store.mail_context(&list, "").await?
+        Some(b) => {
+            let mut list = serde_json::from_value::<Vec<Block>>(b.clone()).unwrap_or_default();
+            if !kind.is_page() {
+                list.retain(|b| matches!(b, Block::Logo { .. }));
+            }
+            if list.is_empty() {
+                crate::mail_blocks::Context::new(accent)
+            } else {
+                store.mail_context(&list, "").await?
+            }
         }
-        _ => crate::mail_blocks::Context::new(accent),
+        None => crate::mail_blocks::Context::new(accent),
     };
     ctx.allow_form = kind == Kind::PageSignup;
+    ctx.allow_frame = kind == Kind::Confirm;
     let c = crate::mail_blocks::content(
         blocks.as_ref(),
         &input.text,
@@ -141,6 +150,8 @@ struct Target {
     topic: String,
     row: Option<Row>,
     logo: Option<Logo>,
+    /// Images that logo blocks of the draft and the current mail name for themselves.
+    images: HashMap<u64, Logo>,
     /// Off: the newsletter's switch "Bestätigungs-Mail" is off, so neither mail goes out.
     sent: bool,
     versions: Vec<Version>,
@@ -216,7 +227,7 @@ impl Target {
         )
     }
 
-    fn sample_of(&self, t: &Template, public_url: &str, to: &str) -> Mail {
+    fn sample_values(&self, public_url: &str) -> (Values, Footer) {
         let (values, footer) = sample(
             &self.customer,
             self.kind,
@@ -228,9 +239,30 @@ impl Target {
         );
         let footer = Footer {
             logo: self.logo.clone(),
+            images: self.images.clone(),
             ..footer
         };
+        (values, footer)
+    }
+
+    fn sample_of(&self, t: &Template, public_url: &str, to: &str) -> Mail {
+        let (values, footer) = self.sample_values(public_url);
         render(t, &values, &footer, self.customer.color(), to)
+    }
+
+    /// A mail as the editor opens it: the confirmation mail with logo and fixed lines as blocks of their own, its
+    /// automatic text version filled in.
+    fn opened(&self, t: Template, footer: &Footer) -> Template {
+        if self.kind != Kind::Confirm {
+            return t;
+        }
+        let mut t = editable(&t, footer);
+        if let Some(blocks) = t.blocks.as_deref().filter(|b| is_whole(b))
+            && t.text == crate::mail_blocks::render_text(blocks)
+        {
+            t.text = whole_text(blocks, footer);
+        }
+        t
     }
 
     /// `subject` is what readers see now (placeholders filled in).
@@ -256,7 +288,8 @@ impl Target {
         let mut v = self.summary(public_url);
         let preview = self.sample_mail(public_url, "");
         let row = self.row.as_ref();
-        v["current"] = json!(self.current());
+        let (_, footer) = self.sample_values(public_url);
+        v["current"] = json!(self.opened(self.current(), &footer));
         // Whether the text version of what the editor opens is the person's own or follows the blocks.
         let base = self.draft().unwrap_or_else(|| self.current());
         v["text_manual"] = json!(
@@ -264,9 +297,9 @@ impl Target {
                 .as_ref()
                 .is_none_or(|b| base.text != crate::mail_blocks::render_text(b))
         );
-        v["draft"] = json!(self.draft());
+        v["draft"] = json!(self.draft().map(|t| self.opened(t, &footer)));
         v["draft_tested"] = json!(row.is_some_and(Row::draft_tested));
-        v["default"] = json!(self.default());
+        v["default"] = json!(self.opened(self.default(), &footer));
         v["placeholders"] = json!(placeholders(self.kind));
         v["fixed_parts"] = json!(fixed_parts(self.kind));
         v["published_at"] = json!(row.and_then(|r| r.published_at));
@@ -284,6 +317,22 @@ impl Target {
             missing.push("Datenschutzerklärung");
         }
         v["missing_legal"] = json!(missing);
+        if self.kind == Kind::Confirm {
+            // What the lines from the settings say, to start from when one is changed.
+            v["footer_defaults"] = json!({
+                "reason": footer.part_markup(Part::Reason),
+                "contact": footer.part_markup(Part::Contact),
+                "legal": footer.part_markup(Part::Legal),
+            });
+            // Set in the settings but no longer in this mail: a hint, never a lock.
+            let shown = preview.html.as_deref().unwrap_or(&preview.body);
+            v["legal_removed"] = json!(
+                [&legal.imprint, &legal.privacy]
+                    .into_iter()
+                    .flatten()
+                    .any(|url| !shown.contains(url.as_str()))
+            );
+        }
         if self.kind.is_page() {
             let shown = self.draft().unwrap_or_else(|| self.current());
             let page = self.sample_page(store, &shown, public_url).await;
@@ -314,6 +363,14 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
     let sent = ctx.store.signup_mails_sent(newsletter.id).await?;
     let logo = ctx.store.newsletter_logo(&customer).await;
     let versions = ctx.store.signup_mail_versions(newsletter.id, kind).await?;
+    let blocks: Vec<Block> = row
+        .iter()
+        .flat_map(|r| [r.draft(), r.live()])
+        .flatten()
+        .filter_map(|t| t.blocks)
+        .flatten()
+        .collect();
+    let images = ctx.store.block_logos(&customer, &blocks).await;
     Ok(Target {
         kind,
         customer,
@@ -322,6 +379,7 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
         topic,
         row,
         logo,
+        images,
         sent,
         versions,
     })
@@ -357,8 +415,11 @@ pub async fn preview(
     kind: Kind,
     input: Input,
 ) -> Result<(Mail, Option<String>), Error> {
-    let target = target(ctx, newsletter, kind).await?;
+    let mut target = target(ctx, newsletter, kind).await?;
     let t = build(ctx.store, kind, input, target.customer.color()).await?;
+    let unsaved = t.blocks.as_deref().unwrap_or_default();
+    let images = ctx.store.block_logos(&target.customer, unsaved).await;
+    target.images.extend(images);
     let sender = ctx
         .store
         .mailserver_standard(ctx.store.mandant())
@@ -368,6 +429,18 @@ pub async fn preview(
             format!("{} <{}>", ms.absender_name, ms.absender_adresse)
         });
     Ok((target.sample_of(&t, ctx.public_url, ""), sender))
+}
+
+/// What the canvas of the confirmation mail shows besides its blocks: the lines from the settings as HTML pieces,
+/// and the text version with them filled in.
+pub async fn canvas_frame(
+    ctx: &Ctx<'_>,
+    newsletter: u64,
+    blocks: &[Block],
+) -> Result<(FrameValues, String), Error> {
+    let target = target(ctx, newsletter, Kind::Confirm).await?;
+    let (_, footer) = target.sample_values(ctx.public_url);
+    Ok((footer.frame_values(), whole_text(blocks, &footer)))
 }
 
 /// Branding tried out before it is saved; `None` keeps what is stored.

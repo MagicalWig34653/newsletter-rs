@@ -42,6 +42,9 @@ const HINTS = {
   'test-mail': 'Hier prüfen: Die Test-Mail im Postfach, Betreff mit „[Test]“, Fuß mit Grund, Impressum und Datenschutz.',
   'test-page': 'Hier prüfen: Seite hinter den Links einer Test-Mail; niemand wurde angemeldet.',
   published: 'Hier prüfen: Übernommen; neue Anmeldungen bekommen diesen Text.',
+  'parts-logo': 'Bestätigungs-Mail, Gestalten. Hier prüfen (rosa umrandet): Das Logo ist angetippt und lässt sich ändern, verschieben und löschen.',
+  'parts-line': 'Bestätigungs-Mail, Gestalten. Hier prüfen (rosa umrandet): Die Zeile unten in der Mail ist selbst geschrieben.',
+  'parts-test-mail': 'Die Test-Mail im Postfach. Hier prüfen: Logo schmaler und verschoben, eigene Zeile unten, ohne Kontaktdaten.',
   'reader-mail': 'Hier prüfen: Die echte Bestätigungs-Mail der nächsten Anmeldung, genau mit dem übernommenen Text.',
   'reset-ask': 'Hier prüfen: Vor „Zurück auf Standard“ fragt die Seite nach; der eigene Text bleibt unter „Frühere Fassungen“.',
   versions: 'Hier prüfen: Nach „Zurück auf Standard“ steht der eigene Text unter „Frühere Fassungen“, mit Datum, Name und Text.',
@@ -485,6 +488,45 @@ await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
 await publish.click();
 await p.getByText(/Neue Anmeldungen bekommen Ihren eigenen Text/).waitFor();
 await shoot(p, 'published', { show: subjectField });
+
+// -------------------------------------------- every part of the confirmation mail: tap it in the mail and change it
+const part = (name) => canvas.getByRole('button', { name: new RegExp(`^${name}, Baustein`) });
+await part('Logo').click();
+await p.getByLabel('Breite des Logos').fill('120');
+await p.getByLabel('Breite des Logos').blur();
+await canvas.locator('img[data-width="120"]').waitFor();
+await shoot(p, 'parts-logo', { show: part('Logo'), mark: part('Logo') });
+await part('Grund der Mail').click();
+const line = p.locator('#block-small');
+assert.match(await line.inputValue(), /^Sie erhalten diese E-Mail/, 'the line from the settings is there to start from');
+await line.fill('Diese Zeile haben wir selbst geschrieben.');
+await canvas.getByText('Diese Zeile haben wir selbst geschrieben.').waitFor();
+await shoot(p, 'parts-line', { show: part('Grund der Mail'), mark: part('Grund der Mail') });
+const palette = p.getByTestId('block-palette');
+assert.equal(await palette.getByRole('button', { name: /^Kontakt/ }).count(), 0, 'a line that is there is offered again');
+await part('Kontakt').click();
+await canvas.getByRole('toolbar', { name: 'Kontakt bearbeiten' }).getByRole('button', { name: 'Löschen' }).click();
+await part('Kontakt').waitFor({ state: 'detached' });
+await palette.getByRole('button', { name: /^Kontakt/ }).waitFor();
+await part('Logo').click();
+const movedFrom = await part('Logo').getAttribute('aria-label');
+await canvas.getByRole('toolbar', { name: 'Logo bearbeiten' }).getByRole('button', { name: 'Nach unten' }).click();
+assert.notEqual(await part('Logo').getAttribute('aria-label'), movedFrom, 'the logo did not move');
+// "Text ändern" still types into the mail; logo and lines stay.
+await p.getByTestId('mail-editor').getByRole('button', { name: 'Text ändern', exact: true }).click();
+await p.frameLocator('iframe[title="Mail zum Ändern"]').locator('[data-edit-text]').first().waitFor();
+await p.getByTestId('mail-editor').getByRole('button', { name: 'Gestalten', exact: true }).click();
+await part('Logo').waitFor();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor();
+await sendTest.click();
+await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
+const partsText = await mail('chef@example.test', `[Test] ${subject}`);
+assert.match(partsText, /Diese Zeile haben wir selbst geschrieben\./);
+assert.doesNotMatch(partsText, /Sie erhalten diese E-Mail/);
+await shootMail('chef@example.test', `[Test] ${subject}`, 'parts-test-mail');
+await publish.click();
+await p.getByText(/Neue Anmeldungen bekommen Ihren eigenen Text/).waitFor();
 
 // ---------------------------------------------------------------- pages: same editor, no HTML, preview, publish
 const pageFrame = () => p.frameLocator('iframe[title="Vorschau der Seite"]').last();
