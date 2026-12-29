@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 /// Published versions that are kept.
+/// Shown for going back. All of them stay stored until the form is deleted: they prove what people saw when they agreed.
 const VERSIONS: u32 = 30;
 
 /// Why an action did not happen; the sentences are for people.
@@ -264,9 +265,10 @@ impl Templates<'_> {
             Some(r) => {
                 sqlx::query_as(
                     "SELECT id, html, published_at, published_by FROM form_template_versions WHERE template_id = ? \
-                     ORDER BY replaced_at DESC, id DESC",
+                     ORDER BY replaced_at DESC, id DESC LIMIT ?",
                 )
                 .bind(r.id)
+                .bind(VERSIONS)
                 .fetch_all(self.store.pool())
                 .await?
             }
@@ -364,7 +366,7 @@ impl Templates<'_> {
         Ok(())
     }
 
-    /// Keeps what was typed, also while it has mistakes. Returns whether this started a new draft.
+    /// Keeps what was typed, also while it has mistakes. Returns whether this person started or took over the draft.
     pub async fn save_draft(
         &self,
         form: Option<u64>,
@@ -385,7 +387,7 @@ impl Templates<'_> {
         let row = self.locked(&mut tx, form, seen).await?;
         self.write_draft(&mut tx, &row, Some(html), by, now).await?;
         tx.commit().await?;
-        Ok(row.draft_html.is_none())
+        Ok(row.draft_html.is_none() || row.draft_saved_by.as_deref() != Some(by))
     }
 
     pub async fn discard_draft(&self, form: Option<u64>, seen: Option<&str>) -> Result<(), Error> {
@@ -403,11 +405,11 @@ impl Templates<'_> {
         Ok(())
     }
 
-    /// The draft goes to the websites; a form switches to its own HTML with it.
+    /// The draft goes to the websites; a form switches to its own HTML with it. `seen` is the state the person agreed to.
     pub async fn publish(
         &self,
         form: Option<u64>,
-        seen: Option<&str>,
+        seen: &str,
         by: &str,
         now: DateTime<Utc>,
     ) -> Result<(), Error> {
@@ -416,7 +418,7 @@ impl Templates<'_> {
             None => None,
         };
         let mut tx = self.store.pool().begin().await?;
-        let row = self.locked(&mut tx, form, seen).await?;
+        let row = self.locked(&mut tx, form, Some(seen)).await?;
         // Without a draft a form may still go back to the own HTML it had.
         let again = way.is_some() && !row.in_use;
         let html = match (&row.draft_html, &row.html) {
@@ -487,14 +489,10 @@ impl Templates<'_> {
     }
 
     /// The form uses the newsletter's template again; its own HTML stays stored.
-    pub async fn use_newsletter_template(
-        &self,
-        form: u64,
-        seen: Option<&str>,
-    ) -> Result<(), Error> {
+    pub async fn use_newsletter_template(&self, form: u64, seen: &str) -> Result<(), Error> {
         self.way(form).await?;
         let mut tx = self.store.pool().begin().await?;
-        let row = self.locked(&mut tx, Some(form), seen).await?;
+        let row = self.locked(&mut tx, Some(form), Some(seen)).await?;
         if !row.in_use {
             return Err(Error::State(
                 "Dieses Formular nutzt schon die Vorlage des Newsletters.".into(),
@@ -563,6 +561,7 @@ impl Templates<'_> {
         form: Option<u64>,
         html: &str,
         state: PreviewState,
+        look: Option<&Look>,
     ) -> Result<Preview, Error> {
         let values = match form {
             Some(id) => values_of(&self.way(id).await?),
@@ -570,7 +569,7 @@ impl Templates<'_> {
         };
         let checked = form_html::check(html, &values);
         Ok(Preview {
-            document: document(&checked, state, self.look().await?.as_ref()),
+            document: document(&checked, state, look),
             problems: checked.problems,
         })
     }
@@ -601,15 +600,6 @@ async fn keep_version(
     .bind(at)
     .bind(by)
     .bind(crate::store::millis(now))
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query(
-        "DELETE FROM form_template_versions WHERE template_id = ? AND id NOT IN (SELECT id FROM (SELECT id FROM \
-         form_template_versions WHERE template_id = ? ORDER BY replaced_at DESC, id DESC LIMIT ?) AS keep)",
-    )
-    .bind(template)
-    .bind(template)
-    .bind(VERSIONS)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -650,7 +640,12 @@ const AROUND_STYLE: &str = "display:block!important;visibility:visible!important
 fn document(checked: &Checked, state: PreviewState, look: Option<&Look>) -> String {
     let parts = shown_in(checked.parts.clone(), state);
     let mut inner = format!(
-        "<form class=\"nl-form\">{}</form>",
+        "<form class=\"nl-form\" style=\"{}\">{}</form>",
+        form_html::FORM_STYLE
+            .iter()
+            .map(|(k, v)| format!("{k}:{v}"))
+            .collect::<Vec<_>>()
+            .join(";"),
         form_html::with_check(parts, None)
             .iter()
             .map(Part::html)
@@ -795,4 +790,42 @@ pub async fn seen(store: &Store, way: &Way, now: DateTime<Utc>) -> Result<(), St
         .await?;
     }
     Ok(())
+}
+
+/// From the independent security review of card 656D40E8.
+#[cfg(test)]
+mod security_review {
+    use super::*;
+
+    /// Class, id and names of the elements of a foreign page stand in our own origin.
+    #[test]
+    fn elements_of_the_website_cannot_leave_their_attributes() {
+        let hostile = "\"><script>alert(1)</script><a x='";
+        let look = Look {
+            page_url: "https://www.example.test/".into(),
+            css: ".a{color:red}".into(),
+            around: ["html", "body", "footer"]
+                .map(|n| Around {
+                    name: n.into(),
+                    class: hostile.into(),
+                    id: hostile.into(),
+                })
+                .into(),
+            missing: Vec::new(),
+        };
+        let checked = form_html::check(form_html::DEFAULT, &sample_values(None));
+        for state in [PreviewState::Empty, PreviewState::Error, PreviewState::Sent] {
+            let d = document(&checked, state, Some(&look));
+            assert!(!d.contains("<script") && !d.contains("<a x"), "{d}");
+            // The policy stands before the first byte of the website.
+            assert!(
+                d.find("Content-Security-Policy") < d.find(".a{color:red}"),
+                "{d}"
+            );
+            assert!(
+                d.contains("default-src 'none'") && d.contains("form-action 'none'"),
+                "{d}"
+            );
+        }
+    }
 }

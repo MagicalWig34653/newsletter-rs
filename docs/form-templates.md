@@ -26,12 +26,19 @@ sentence and a line number.
 
 - The HTML is stored as typed and checked every time it is previewed, published or delivered. The result of the check is
   a tree of names, attributes and styles; HTML as typed never reaches a page.
+- The script puts the fields into a `<form>` of its own with `contain: paint` (`form_html::FORM_STYLE`): nothing in the form
+  is painted or clickable outside of it, whatever its styles or the classes of the website say.
+- Around and in the label of the consent `style` may only set borders, spacing (240 px in all) and arrangement in a column
+  (`form_html::CONSENT_PROPERTIES`); colours, sizes and widths go through classes. `{{consent_text}}` comes before any
+  other text in its label, and with other text there neither `style` nor `dir` may arrange the label. The system puts the label on top. This makes hiding the sentence harder, it does not prevent
+  it: classes of the website and areas in the colour of the text can still do it.
 - Delivery falls back when the check fails: own HTML of the form, template of the newsletter, shipped template.
 - A form has `field_source`: `website` (as before, the fields stand in the page) or `system` (the page asks for them).
   Existing forms stay on `website`; their code does not change. PHP forms have no HTML here.
 - Looking and previewing need `kontakte.lesen`, changing `forms.edit_html`. Publishing and going back to the newsletter's
-  template ask for the passkey again; over MCP they need `confirm: true`.
-- 30 published versions are kept. Restoring makes a draft.
+  template ask for the passkey again; over MCP they need `confirm: true`. Both need the `revision` the person saw.
+- Every published version stays stored as proof of what people saw, until the form is deleted; the last 30 are offered for
+  going back. Restoring makes a draft.
 
 ## Administration
 
@@ -41,11 +48,11 @@ sentence and a line number.
 |---|---|---|
 | `GET /admin/api/form-templates/{target}` | – | state |
 | `POST /admin/api/form-templates/{target}` | `html`, `revision` | saves the draft, also with mistakes |
-| `POST …/{target}/preview` | `html`, `state` (`empty`, `error`, `sent`) | `{url, problems}`; `url` is a page for a frame, without scripts |
+| `POST …/{target}/preview` | `html`, `state` (`empty`, `error`, `sent`) | `{url, problems}`; `url` is a page for a frame (`sandbox="allow-same-origin"`), without scripts |
 | `POST …/{target}/discard` | `revision` | drops the draft |
-| `POST …/{target}/publish` | `revision` | draft to the websites (asks for the passkey) |
+| `POST …/{target}/publish` | `revision` (required) | draft to the websites (asks for the passkey) |
 | `POST …/{target}/restore` | `version`, `revision` | version becomes the draft |
-| `POST …/{target}/use-newsletter` | `revision` | form uses the newsletter's template again (asks for the passkey) |
+| `POST …/{target}/use-newsletter` | `revision` (required) | form uses the newsletter's template again (asks for the passkey) |
 | `POST /admin/api/form-look` | `url` | reads the styles of a page of the newsletter's website: `{page_url, host, missing}` |
 
 State:
@@ -69,7 +76,7 @@ shipped template. Times are UTC. `effect` says what publishing the newsletter's 
 `not_embedded` (the two lines are not on the website yet), `on_website` (its fields stand there), `own_template`.
 
 Refusals: 422 `{fehler, field: "html", problems}` or `{fehler, field: "url"}`; 409 `{fehler, conflict: true}` when
-someone else changed it since `revision`; 409 `{fehler}` when the step does not fit; 403 without the right.
+someone else changed it since `revision`, or it is missing where required; 409 `{fehler}` when the step does not fit; 403 without the right.
 
 The forms themselves (`/admin/api/ways`) additionally take and return `field_source`, `heading`, `button_label` and
 `consent_text`; they also return `embed_seen_at` and `own_template`.

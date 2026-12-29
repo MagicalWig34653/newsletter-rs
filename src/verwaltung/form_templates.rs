@@ -4,6 +4,7 @@
 //! which the MCP tools use too.
 
 use super::{bestaetigt, fehler, koerper, log, ok, stored_html, tor, vorschau_merken};
+use crate::form_look::TOO_OFTEN;
 use crate::form_templates::{CONFLICT, Error, PREVIEW_MARKER, PreviewState, Templates, sentences};
 use crate::web::{App, St, api, failure};
 use axum::body::Bytes;
@@ -16,10 +17,13 @@ use serde_json::json;
 const READ: &str = "kontakte.lesen";
 const EDIT: &str = crate::benutzer::EDIT_FORM_HTML;
 
-/// Like the mail preview but without `sandbox`, so the page can read how tall the form is. No script, no target;
-/// the document narrows pictures and fonts to the newsletter's website.
+/// Like the mail preview, but of the same origin, so the page can read how tall the form is. No script, no target, and
+/// no link leaves the frame; the document narrows pictures and fonts to the newsletter's website.
 const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data: http: https:; font-src data: http: https:; \
-                   form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
+                   form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-same-origin";
+
+/// The HTML of a form (`form_html::MAX_LEN` characters) as JSON.
+pub(super) const MAX_BODY: usize = 128 * 1024;
 
 fn problem(what: &str, e: Error) -> Response {
     match e {
@@ -70,7 +74,7 @@ fn object(form: Option<u64>, newsletter: u64) -> (&'static str, Option<u64>) {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Body {
-    html: String,
+    html: Option<String>,
     /// What the editor loaded; a newer change by someone else is refused.
     revision: Option<String>,
     version: u64,
@@ -101,12 +105,16 @@ pub(super) async fn save(
     let s = tor!(a, h, true, Some(EDIT));
     let form = target!(key);
     let b: Body = koerper!(body);
+    // Forgotten in the request is not the same as emptied by the person.
+    let Some(html) = b.html else {
+        return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Das HTML fehlt.");
+    };
     let store = a.o.store.fuer(s.mandant);
     let templates = Templates { store: &store };
     match templates
         .save_draft(
             form,
-            &b.html,
+            &html,
             b.revision.as_deref(),
             &s.benutzer.name,
             (a.o.clock)(),
@@ -114,7 +122,7 @@ pub(super) async fn save(
         .await
     {
         Ok(started) => {
-            // It saves by itself while typing: one line per draft, not per pause.
+            // It saves by itself while typing: one line per draft and person, not per pause.
             if started {
                 log(&a, &s, "form_template.draft", object(form, s.mandant), "").await;
             }
@@ -157,7 +165,12 @@ pub(super) async fn publish(
     let store = a.o.store.fuer(s.mandant);
     let templates = Templates { store: &store };
     match templates
-        .publish(form, b.revision.as_deref(), &s.benutzer.name, (a.o.clock)())
+        .publish(
+            form,
+            b.revision.as_deref().unwrap_or_default(),
+            &s.benutzer.name,
+            (a.o.clock)(),
+        )
         .await
     {
         Ok(()) => {
@@ -212,7 +225,7 @@ pub(super) async fn use_newsletter(
     let store = a.o.store.fuer(s.mandant);
     let templates = Templates { store: &store };
     match templates
-        .use_newsletter_template(form, b.revision.as_deref())
+        .use_newsletter_template(form, b.revision.as_deref().unwrap_or_default())
         .await
     {
         Ok(()) => {
@@ -233,9 +246,13 @@ pub(super) async fn use_newsletter(
 pub(super) async fn look(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some(EDIT));
     let b: Body = koerper!(body);
+    let now = (a.o.clock)();
+    if !a.o.installation.may_load_look(Some(s.benutzer.id), now) {
+        return fehler(StatusCode::TOO_MANY_REQUESTS, TOO_OFTEN);
+    }
     let store = a.o.store.fuer(s.mandant);
     let templates = Templates { store: &store };
-    match templates.load_look(&b.url, local(&a), (a.o.clock)()).await {
+    match templates.load_look(&b.url, local(&a), now).await {
         Ok(v) => {
             let host = v["host"].as_str().unwrap_or_default().to_string();
             log(
@@ -272,10 +289,13 @@ pub(super) async fn preview(
     let form = target!(key);
     let b: Body = koerper!(body);
     let store = a.o.store.fuer(s.mandant);
-    let preview = match (Templates { store: &store })
-        .preview(form, &b.html, b.state)
-        .await
-    {
+    let templates = Templates { store: &store };
+    let look = match templates.look().await {
+        Ok(l) => l,
+        Err(e) => return problem("Read website look", e),
+    };
+    let html = b.html.unwrap_or_default();
+    let preview = match templates.preview(form, &html, b.state, look.as_ref()).await {
         Ok(p) => p,
         Err(e) => return problem("Preview form", e),
     };

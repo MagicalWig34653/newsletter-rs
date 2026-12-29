@@ -1,0 +1,64 @@
+# Security review: HTML of the sign-up forms (29.12.2026)
+
+Card 656D40E8, before the merge, by a reviewer who had the order, the concept and the code but not the author's opinion.
+Reviewed: `246ba313..6e9f6d17`. Every finding came with a failing test or a measurement in Chromium; the tests stayed in the
+code (modules `security_review` in `src/form_html.rs`, `src/form_look.rs`, `src/form_templates.rs`).
+
+What the feature must refuse on the server held from the start: scripts, event attributes, `javascript:` addresses, embedded
+pages, foreign form targets and fetching from internal addresses (about 35 smuggling inputs, 4,000 random ones, 22 internal
+addresses in several spellings).
+
+| Rating | Finding | Now |
+|---|---|---|
+| high | A deeply nested page or draft ended the program | the reader keeps at most 256 open elements |
+| high | The fields from the system stood in no form, or in a form of the website | the script creates a form of its own |
+| medium | Allowed styles could cover the website with a link | `contain: paint` on the form, browser test |
+| medium | Reading a hostile page took quadratic time | linear through the limit; ten requests a minute per person |
+| medium | CSS of the website could become markup in the preview | masked last; the frame is sandboxed |
+| low | A field with the class of the bot check, an attribute written twice, the message line in the consent | refused |
+| low | The consent could be made invisible with a style | no transparent text; styles there limited, see second round |
+| low | Four special networks counted as public | internal, also for mail servers |
+| low | Publishing was not tied to what the person saw; a second editor of a draft was not logged | `revision` required; logged |
+| low | Two public routes had no limit | limited per address |
+| info | A comment could hide a foreign placeholder; reserved classes in capitals | refused |
+| info | The assistant read the website's CSS with the preview | left out |
+| info | Long HTML did not fit into a request; a request without HTML emptied the draft | larger limit; refused |
+
+## Second round
+
+The same reviewer checked the fixes (`5e45bc5e`) and tried again as an attacker. Scripts, foreign targets, internal fetches
+and publishing without the right held. Open at that point, and what became of it:
+
+| Rating | Finding | Now |
+|---|---|---|
+| high | `url(a)` was written out with the address of the style file, which the website chooses: kilobytes became gigabytes | stops at the size limit; addresses over 2,000 characters are not fetched |
+| medium | Styles around the consent could hide it, spacing could push it over the edge of the form | harder, not impossible: around and in the consent only borders, spacing (240 px in all) and arrangement in a column; the consent lies on top; see third round |
+| low | The assistant loaded the look of a website without a limit | one limit per person for administration and assistant |
+| low | Allowed widths make the form 2,000 px wide where the website sizes a column by its content | accepted, see below |
+| info | An empty heading or an unused place of the bot check brought two braces side by side | refused |
+| info | Two people with the same name give one line in the audit log when one takes over the draft of the other | accepted |
+
+## Third round
+
+The reviewer checked `6cd68157`. Memory, the limits and the address rules held. Open was the consent: a box as wide as its
+content, a second `flex-direction` and invisible characters before the sentence still pushed it out of the form. Now such
+boxes are refused, the last value counts, and the sentence comes before any other text in its label.
+
+As proof of what people saw, every published version is kept until its form is deleted; the sentence itself stays with each
+sign-up. Pushing the sentence out worked once more in the fourth round (other order on the screen than in the source); since
+then a label with other text besides the sentence takes no arrangement at all. The reviewer's verdict on `b30f94a2`: safe to
+merge, the point below was still open then.
+
+**Accepted by the owner of the project (29.12.2026):** a class of the website (`sr-only`) or an area in the colour of the text
+can still hide the sentence. Rules for styles cannot prevent that. Only people with the right can do it, and whoever looks
+after the website could do it there anyway.
+
+Known and accepted:
+
+- The CSS of the website itself can restyle the form; the HTML can name its classes (hiding the consent: see above).
+- In a flexible column or an absolutely placed box that takes its width from its content, a very wide form grows with it.
+  Changing the HTML needs its own right, a passkey to publish, and is logged.
+- The script comes from the newsletter system and runs on the website (question A5 of the concept).
+- The privacy address of the newsletter may be `http://`, as in the code before.
+- Texts of a form go to the website as text; a website whose own framework evaluates `{{…}}` in its pages would do so here too.
+- Who knows the identifier of a form gets its fields, also while it is in test. It stands on websites anyway.

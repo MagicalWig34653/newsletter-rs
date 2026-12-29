@@ -82,6 +82,8 @@ mod scheduled_send;
 #[path = "e2e_teile/send_findings.rs"]
 mod send_findings;
 
+#[path = "e2e_teile/overview_tiles.rs"]
+mod overview_tiles;
 #[path = "e2e_teile/senders.rs"]
 mod senders;
 #[path = "e2e_teile/severe_fixes.rs"]
@@ -6855,7 +6857,7 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
 #[tokio::test]
 async fn x_form_script_is_served_for_other_websites_and_revalidated() {
     let app = start_with(None, None, &[]).await;
-    let url = format!("{}/forms/v1.js", app.base);
+    let url = format!("{}/embed/v1.js", app.base);
     let first = app.http.get(&url).send().await.unwrap();
     assert_eq!(first.status(), 200);
     let header = |name: &str| first.headers()[name].to_str().unwrap().to_string();

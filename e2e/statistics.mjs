@@ -50,6 +50,10 @@ const open = async (page, path) => {
   await settle(page);
 };
 const text = (page) => page.locator('main').innerText().then((t) => t.replace(/\s+/g, ' '));
+/** The six tiles of the simple overview: title, number, sentence and where the tile stands. */
+const tiles = (page) => page.getByTestId('simple-overview').locator('a.relative').evaluateAll((links) => links.map((a) => ({
+  title: a.querySelector('span').textContent, value: a.querySelector('b').textContent.trim(), ...a.getBoundingClientRect().toJSON(),
+})));
 const switcher = (page) => page.getByRole('group', { name: 'Ansicht der Statistik' });
 
 /** On tablet and desktop the switch stands in the title row at the right edge, in both views (draft B). */
@@ -102,10 +106,12 @@ assert.match(await text(chef.page), /Die eigenen Statistiken stellt jemand ander
 
 // ---------------------------------------------------------------- Empty
 await open(paula.page, '/');
-assert.match(await text(paula.page), /Noch bekommt niemand den Newsletter\. Sobald sich jemand anmeldet, steht hier, wie viele es sind\./);
+const t0 = await tiles(paula.page);
+assert.deepEqual(t0.map((tile) => tile.value), ['0', '0', '0', '0', '0', '0'], 'six tiles also with nobody');
+assert.match(await text(paula.page), /Letzter Versand Noch kein Newsletter verschickt Nach dem ersten Versand steht hier, wie viele ihn bekommen haben\./);
 assert.equal(await paula.page.getByRole('link', { name: 'Code für Ihre Website ansehen' }).count(), 1);
 assert.equal(await switcher(paula.page).count(), 0, 'simple only: no switch');
-await images(paula.page, 'overview-empty', 'Hier prüfen: Noch niemand angemeldet; ein Satz und der nächste Schritt.');
+await images(paula.page, 'overview-empty', 'Hier prüfen: Noch niemand angemeldet; sechs Kacheln mit 0, „Letzter Versand“ und der nächste Schritt.');
 await open(paula.page, '/bot-protection');
 assert.match(await text(paula.page), /Noch keine Anmeldeversuche\. Sobald jemand ein Formular benutzt, stehen hier die Zahlen\./);
 await images(paula.page, 'bots-empty', 'Hier prüfen: Schutz vor Bots ohne Zahlen.');
@@ -137,18 +143,41 @@ sql(`INSERT INTO audit_log (at, user_id, actor, action, object_type, object_id, 
 sql(`INSERT INTO passkeys (user_id, credential_id, public_key, name, created_at)
      SELECT user_id, CONCAT(credential_id, 'x'), public_key, 'Zweites Gerät', created_at FROM passkeys`);
 
-// ---------------------------------------------------------------- Simple: sentences, warnings, no details
+// ---------------------------------------------------------------- Simple: tiles, warnings, no details
 await open(paula.page, '/');
 let t = await text(paula.page);
-assert.match(t, /1\.239 Personen bekommen den Newsletter\./);
-assert.match(t, /In den letzten 30 Tagen sind 69 dazugekommen\./);
-assert.match(t, /17 haben ihre Anmeldung noch nicht bestätigt\. 63 haben sich abgemeldet\./);
+const expected = [
+  ['Empfänger', '1.239', 'Status: angemeldet, auch unzustellbar'],
+  ['Neu dabei', '69', 'Dazugekommen ab '],
+  ['Noch offen', '17', 'Status: unbestätigt'],
+  ['Abgemeldet', '63', 'Status: abgemeldet'],
+  ['Unzustellbar', '4', 'Status: unzustellbar'],
+  ['Alle Adressen', '1.319', null],
+];
+assert.deepEqual((await tiles(paula.page)).map((tile) => [tile.title, tile.value]), expected.map(([title, value]) => [title, value]));
 assert.match(t, /Advent in der Praxis Bei 1\.228 Personen angekommen, bei 4 nicht\. 3 haben sich danach abgemeldet\./);
 assert.match(t, /Hinweise?: Sendungen gescheitert/, 'warnings stay');
-assert.doesNotMatch(t, /Zustellquote|30 Tage\b|12 Monate/);
+assert.doesNotMatch(t, /Zustellquote|12 Monate|Anpassen/);
 assert.equal(await switcher(paula.page).count(), 0);
 assert.equal(await paula.page.locator('main [data-testid^="chart-"]').count(), 0, 'no charts');
-await images(paula.page, 'overview-simple', 'Hier prüfen: Wer nur „Einfach“ hat, liest wenige Zahlen in Sätzen; kein Umschalter, die Warnung oben bleibt.');
+// Three tiles side by side on a computer, two on a phone.
+for (const [viewport, columns] of [[DESKTOP, 3], [PHONE, 2]]) {
+  await paula.page.setViewportSize(viewport);
+  const boxes = await tiles(paula.page);
+  assert.equal(boxes.filter((tile) => Math.abs(tile.y - boxes[0].y) < 2).length, columns, `${viewport.width} px`);
+}
+await paula.page.setViewportSize(DESKTOP);
+// Every tile opens the list that holds exactly its number; a set filter is named.
+for (const [title, value, filter] of expected) {
+  await open(paula.page, '/');
+  await paula.page.getByTestId('simple-overview').getByRole('link', { name: new RegExp(`^${title}`) }).click();
+  await paula.page.getByText(`${value} Empfänger`, { exact: true }).waitFor();
+  if (filter) assert.match(await text(paula.page), new RegExp(filter), title);
+  if (title === 'Neu dabei') await images(paula.page, 'list-new', 'Hier prüfen: Die Liste hinter „Neu dabei“ mit derselben Zahl (69) und dem Filter oben.');
+  if (title === 'Empfänger') await images(paula.page, 'list-recipients', 'Hier prüfen: Die Liste hinter „Empfänger“ mit derselben Zahl (1.239), auch unzustellbare.');
+}
+await open(paula.page, '/');
+await images(paula.page, 'overview-simple', 'Hier prüfen: Übersicht „Einfach“ mit sechs Kacheln und dem letzten Versand; kein Umschalter, der Hinweis oben bleibt.');
 
 await paula.page.getByRole('link', { name: 'Bericht ansehen' }).click();
 await paula.page.getByTestId('simple-report').waitFor();
@@ -208,7 +237,7 @@ await open(chef.page, '/');
 await chef.page.getByTestId('chart-open-subscribers').waitFor();
 await images(chef.page, 'overview-detailed', 'Hier prüfen: Umschalter oben rechts (Handy: unter der Überschrift), Verläufe wie bisher.');
 await view('Einfach').click();
-assert.match(await text(chef.page), /1\.239 Personen bekommen den Newsletter\./);
+assert.deepEqual((await tiles(chef.page)).map((tile) => tile.value), expected.map(([, value]) => value));
 await images(chef.page, 'overview-switch-simple', 'Hier prüfen: dieselbe Person nach dem Umschalten auf „Einfach“.');
 await open(chef.page, `/campaigns/${id}`);
 assert.equal(await view('Einfach').getAttribute('aria-pressed'), 'true', 'the choice stays from page to page');

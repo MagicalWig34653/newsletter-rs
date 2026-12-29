@@ -4603,7 +4603,7 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
 
 ## 2026-12-24 – Formular-Skript vom Newsletter-Server, noch nicht sichtbar (Karte 656D40E8)
 
-- **Entscheidung:** `GET /forms/v1.js` richtet jedes `form.nl-form` ein, dessen `action` auf `…/api/ways/…`
+- **Entscheidung:** `GET /embed/v1.js` (bis zum 29.12. `/forms/v1.js`, nie veröffentlicht) richtet jedes `form.nl-form` ein, dessen `action` auf `…/api/ways/…`
   desselben Servers zeigt, auch nachträglich eingefügte. Die Verwaltung zeigt weiter den bisherigen Schnipsel; er
   ist Byte für Byte unverändert. **Grund:** Linos Ja zum Entwurf fehlt noch; Schnellspur baut nur den unsichtbaren Teil.
 - **Entscheidung:** Skript und Schnipsel entstehen aus denselben Bausteinen (`src/ways.rs`). **Grund:** eine Quelle für
@@ -4639,3 +4639,61 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   kann es nicht beheben, weil der alte Schnipsel dann gar kein Skript mehr abruft. Abhilfe: Schnipsel neu kopieren.
 - **Entscheidung:** „Statuszeile zeigen“ findet das Formular auch über `action`. **Grund:** der kurze Schnipsel hat
   keine `id`.
+
+## 2026-12-29 – Formular-HTML bearbeiten (Karte 656D40E8, Teil 1)
+
+Grundlage: Entwurf A, von Lino am 24.12. angenommen, Fragen A1–A7 nach Vorschlag. Schnittstellen: `docs/form-templates.md`.
+
+- **Entscheidung:** Die Website bekommt zwei Zeilen und fragt bei jedem Aufruf nach den Feldern. **Grund:** Änderungen
+  sollen ohne neues Einfügen erscheinen. Die Antwort ist eine Liste geprüfter Teile, kein HTML; das Skript baut sie
+  einzeln auf. So kann auch ein Fehler in der Prüfung keinen Text als Code auf eine Website bringen.
+- **Entscheidung:** Erlaubt ist nur, was in den Listen von `src/form_html.rs` steht; alles andere wird mit Satz und Zeile
+  abgelehnt statt still entfernt. **Grund:** Wer das HTML schreibt, soll sehen, was nicht geht. Geprüft wird bei jeder
+  Vorschau, beim Veröffentlichen und bei jeder Auslieferung; besteht eine gespeicherte Fassung eine spätere, strengere
+  Prüfung nicht mehr, gilt die nächste (eigenes HTML, Vorlage des Newsletters, mitgelieferte Vorlage).
+- **Entscheidung:** Entwürfe werden gespeichert, wie sie getippt sind, auch mit Fehlern. **Grund:** automatisches
+  Speichern darf beim Tippen nichts verlieren.
+- **Entscheidung:** „Felder auf der Website“ bleibt der ganze Code wie bisher, Zeichen für Zeichen (Test mit der Ausgabe
+  von main). Bestehende Formulare bleiben dabei, bis jemand sie umstellt; Standard der Schnittstelle ist weiter
+  `website`, die Oberfläche schlägt bei neuen Formularen das System vor. PHP-Formulare haben kein HTML im System.
+- **Entscheidung:** Eigenes Recht `forms.edit_html`. Beim Update bekommt es, wer Rollen verwalten darf. **Grund (A4):** Wer
+  Formulare verwaltet, darf nicht automatisch ändern, was auf der Website steht.
+- **Entscheidung:** Für das Aussehen der Vorschau liest der Server nur `https`-Seiten der eingetragenen Websites, nie
+  interne Adressen, auch nicht, wenn interne Mailserver erlaubt sind. **Grund (A2):** Die Adresse trägt eine Person ein,
+  die keinen Zugang zum internen Netz haben muss.
+- **Entscheidung:** Der Zustand „Gesendet“ der Vorschau zeigt, was Leser wirklich sehen: Die Felder bleiben, darunter steht
+  „Danke! …“. Das weicht vom Bild im Entwurf ab, das nur die Zeile zeigt.
+- **Entscheidung:** Der Pfad heißt `/embed/v1.js`. **Grund:** Skript und Felder liegen so unter einem gemeinsamen Pfad.
+- **Grenze:** Schriften der Website können in der Vorschau fehlen; was eine Seite per Skript nachlädt, auch.
+- **Lädt das Skript nicht:** Der Browser schickt ein Formular selbst ab; die Antwort ist jetzt eine Seite mit
+  verständlichem Text und dem Weg zur Anmeldeseite. Gespeichert wird nichts. Der Ersatztext im neuen Code ist ein Link zur
+  Anmeldeseite, sonst ein Satz.
+
+### Aus der unabhängigen Sicherheitsprüfung vor dem Merge
+
+Bericht: `docs/security/form-templates-20261229.md`.
+
+- **Entscheidung:** Der HTML-Leser hält höchstens 256 offene Elemente; tiefere bleiben auf dieser Ebene. **Grund:** Eine sehr
+  tief verschachtelte Seite beendete sonst das ganze Programm und kostete viel Zeit. Gilt auch für eingefügte Mails.
+- **Entscheidung:** Das Formular bekommt `contain: paint`. **Grund:** Auch mit erlaubten Stil-Angaben oder Klassen der Website
+  ließ sich die Seite mit einem Link überdecken; eine Liste von Stil-Angaben kann das nicht verhindern.
+- **Entscheidung:** An der Einwilligung und um sie herum erlaubt `style` nur Rahmen, Abstände (zusammen 240px) und Anordnung
+  untereinander; Farben, Schrift und Breiten nur über Klassen im CSS der Website. Das System legt den Satz über alles andere im
+  Formular; durchsichtige Schrift und sehr große Abstände gibt es nirgends. **Grund:** Der Satz gilt als gelesen.
+  Der Satz steht außerdem vor jedem anderen Text im `<label>`. **Grenze:** Das erschwert das Verstecken, verhindert es aber
+  nicht: Klassen der Website und Flächen in der Farbe der Schrift können es weiter. Von Lino am 29.12. angenommen.
+- **Entscheidung:** Alle veröffentlichten Fassungen bleiben gespeichert, bis das Formular gelöscht wird; die letzten 30
+  stehen zur Auswahl. **Grund:** Nur so ist später belegbar, welches Formular Leser bei ihrer Einwilligung gesehen haben.
+- **Entscheidung:** Veröffentlichen und Zurückstellen verlangen den Stand, den die Person gesehen hat, auch per MCP.
+- **Unverändert:** Die Datenschutz-Adresse des Newsletters darf wie bisher `http://` sein. **Grund:** Der Link steht so auch im
+  bisherigen Code; ihn wegzulassen wäre schlechter für Leser.
+
+## 2026-12-29 – Simple overview as tiles (card FBC41CA2)
+
+- **Decision:** six tiles from the tile of the detailed overview plus the last send; no charts, no arranging. Approved by
+  Lino on 29.12.; it replaces the sentences of card 52DE217A on the overview only (send report and bot protection stay).
+- **Number equals list:** „Empfänger“ includes subscribers whose last mail did not arrive, so it opens the new status
+  filter `on_list`, not „Angemeldet“ (which leaves them out). „Neu dabei“ opens `joined_from=<day>`, counted by the same
+  rule as the overview (confirmed, else signed up, else created; UTC). „Alle Adressen“ is every contact once.
+- **Detailed overview unchanged:** its tile „Angemeldet“ still counts undeliverable subscribers while its list leaves
+  them out; to be decided separately.

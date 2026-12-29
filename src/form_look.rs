@@ -12,6 +12,9 @@ const MAX_PAGE: usize = 1024 * 1024;
 const MAX_CSS: usize = 1024 * 1024;
 const MAX_SHEETS: usize = 12;
 const MAX_REDIRECTS: usize = 3;
+pub const TOO_OFTEN: &str = "Das war sehr oft hintereinander. Bitte warten Sie eine Minute.";
+/// Longest address that is fetched.
+const MAX_ADDRESS: usize = 2000;
 const TIME_PER_FILE: Duration = Duration::from_secs(6);
 const TIME_IN_ALL: Duration = Duration::from_secs(20);
 
@@ -77,6 +80,9 @@ async fn fetch(
     for _ in 0..=MAX_REDIRECTS {
         if !rules.allows(&u) {
             return Err(Refused::Host);
+        }
+        if u.as_str().len() > MAX_ADDRESS {
+            return Err(Refused::Size);
         }
         let host = u.host_str().unwrap_or_default().to_string();
         let port = u.port_or_known_default().unwrap_or(443);
@@ -262,11 +268,11 @@ async fn load_page(page: &url::Url, host: &str, rules: &Rules<'_>) -> Result<Loo
                 miss(&mut look, shown(&u));
             }
         }
-        let css = absolute(&css, &at);
-        if look.css.len() + css.len() > MAX_CSS {
+        let Some(css) = absolute(&css, &at).filter(|css| look.css.len() + css.len() <= MAX_CSS)
+        else {
             miss(&mut look, shown(&at));
             continue;
-        }
+        };
         if sheet.media.is_empty() {
             look.css.push_str(&css);
         } else {
@@ -275,8 +281,9 @@ async fn load_page(page: &url::Url, host: &str, rules: &Rules<'_>) -> Result<Loo
         }
         look.css.push('\n');
     }
-    // Nothing in here may end the `<style>` of the preview; for CSS `<\/` is the same as `</`.
-    look.css = look.css.replace("</", "<\\/").replace("<!--", "");
+    // Nothing in here may end the `<style>` of the preview; for CSS `<\/` is the same as `</`. Masked last: taking
+    // something out afterwards could put a new end tag together.
+    look.css = look.css.replace("<!--", "").replace("</", "<\\/");
     if look.css.trim().is_empty() {
         return Err("Auf dieser Seite ließ sich kein Aussehen (CSS) lesen.".into());
     }
@@ -408,12 +415,16 @@ fn imports(css: &str) -> Vec<String> {
         .collect()
 }
 
-/// Relative addresses in `url(…)` become whole ones: in the preview they would lead to the newsletter system.
-fn absolute(css: &str, base: &url::Url) -> String {
+/// Relative addresses in `url(…)` become whole ones: in the preview they would lead to the newsletter system. `None`
+/// when the result is too large: the website chooses how long the address in front of each of them is.
+fn absolute(css: &str, base: &url::Url) -> Option<String> {
     let mut out = String::with_capacity(css.len());
     let mut rest = css;
     while let Some(i) = rest.find("url(") {
         out.push_str(&rest[..i + 4]);
+        if out.len() > MAX_CSS {
+            return None;
+        }
         rest = &rest[i + 4..];
         let Some(end) = rest.find(')') else { break };
         let address = rest[..end].trim().trim_matches(['"', '\'']);
@@ -429,7 +440,7 @@ fn absolute(css: &str, base: &url::Url) -> String {
         rest = &rest[end..];
     }
     out.push_str(rest);
-    out
+    (out.len() <= MAX_CSS).then_some(out)
 }
 
 #[cfg(test)]
@@ -603,5 +614,227 @@ mod tests {
             let e = load(&format!("{base}{path}"), &rules).await.unwrap_err();
             assert!(e.contains(word), "{path}: {e}");
         }
+    }
+}
+
+/// From the independent security review of card 656D40E8.
+#[cfg(test)]
+mod security_review {
+    use super::*;
+
+    /// A website on this machine that answers `/` with this page; nothing leaves the machine.
+    async fn site(page: String) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                let mut b = [0; 2048];
+                let _ = s.read(&mut b).await;
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nconnection: close\r\ncontent-length: {}\r\n\r\n",
+                    page.len()
+                );
+                let _ = s.write_all(head.as_bytes()).await;
+                let _ = s.write_all(page.as_bytes()).await;
+            }
+        });
+        base
+    }
+
+    async fn look(page: String) -> Result<Look, String> {
+        let base = site(page).await;
+        let hosts = ["127.0.0.1".to_string()];
+        let rules = Rules {
+            hosts: &hosts,
+            local: true,
+            resolver: None,
+        };
+        load(&base, &rules).await
+    }
+
+    /// Taking `<!--` out must not put a new `</style>` together.
+    #[tokio::test]
+    async fn css_of_the_website_never_ends_the_style_element() {
+        let l = look(
+            "<style>.a{color:red}<<!--/style><meta http-equiv=refresh content='0;url=https://evil.example.test/'></style>"
+                .into(),
+        )
+        .await
+        .unwrap();
+        assert!(!l.css.contains("</"), "{}", l.css);
+    }
+
+    /// In a child process: a stack overflow is an abort and would end every test.
+    #[test]
+    fn a_deeply_nested_page_is_only_read() {
+        const CHILD: &str = "NEWSLETTER_REVIEW_DEEP_PAGE";
+        if std::env::var_os(CHILD).is_some() {
+            // Like the program: worker threads with the default stack.
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async {
+                let page = format!("<style>.a{{color:red}}</style>{}", "<b>".repeat(300_000));
+                assert!(page.len() < MAX_PAGE);
+                let _ = tokio::spawn(look(page)).await.unwrap();
+            });
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "form_look::security_review::a_deeply_nested_page_is_only_read",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{:?} {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// End tags without a start are looked for among all open elements; no time limit can interrupt that.
+    #[test]
+    fn reading_a_page_takes_linear_time() {
+        let time = |n: usize| {
+            let page = format!("{}{}", "<b>".repeat(n), "</c>".repeat(n));
+            let t = std::time::Instant::now();
+            html_read::parse(&page);
+            t.elapsed().as_secs_f64()
+        };
+        let (small, large) = (time(1500), time(12_000));
+        // Eight times the input: 8 in linear, 64 in quadratic time.
+        assert!(large / small < 24.0, "{small:.4} s, {large:.4} s");
+    }
+
+    #[tokio::test]
+    async fn special_networks_are_internal() {
+        for ip in [
+            "198.18.0.1",       // 198.18.0.0/15, internal test networks
+            "240.0.0.1",        // 240.0.0.0/4, reserved, used inside some networks
+            "64:ff9b:1::a00:5", // NAT64 with a local prefix, 10.0.0.5
+            "::ffff:0:a00:5",   // IPv4-translated, 10.0.0.5
+        ] {
+            // Only the check, no connection.
+            let r = crate::mailserver::ziel_aufloesen(ip, 443, false, None).await;
+            assert!(r.is_err(), "{ip}");
+        }
+    }
+
+    /// Spellings of internal addresses, also behind a name, before anything is connected.
+    #[tokio::test]
+    async fn other_spellings_of_internal_addresses_are_refused() {
+        for ip in [
+            "127.0.0.1",
+            "127.9.9.9",
+            "0.0.0.0",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "192.0.0.8",
+            "255.255.255.255",
+            "224.0.0.1",
+            "::",
+            "::1",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+            "::127.0.0.1",
+            "64:ff9b::7f00:1",
+            "2002:7f00:1::",
+            "fd00::1",
+            "fe80::1",
+            "fec0::1",
+            "ff02::1",
+        ] {
+            let address: std::net::IpAddr = ip.parse().unwrap();
+            // Also as the second answer after a public one.
+            let answer = move |_: &str, _: u16| vec!["203.0.113.7".parse().unwrap(), address];
+            let hosts = ["www.example.test".to_string()];
+            let rules = Rules {
+                hosts: &hosts,
+                local: false,
+                resolver: Some(&answer),
+            };
+            let e = load("https://www.example.test/", &rules).await.unwrap_err();
+            assert!(e.contains("privaten Netz"), "{ip}: {e}");
+        }
+        let hosts = [
+            "127.0.0.1".to_string(),
+            "[::1]".to_string(),
+            "www.example.test".to_string(),
+        ];
+        let nothing = |_: &str, _: u16| Vec::new();
+        let rules = Rules {
+            hosts: &hosts,
+            local: false,
+            resolver: Some(&nothing),
+        };
+        // The URL reader turns every spelling into the plain address first.
+        for address in [
+            "https://2130706433/",
+            "https://0x7f.1/",
+            "https://0177.0.0.1/",
+            "https://127.1/",
+            "https://[::1]/",
+            "https://\u{ff11}27.0.0.1/",
+            "https://127\u{3002}0\u{3002}0\u{3002}1/",
+        ] {
+            let e = load(address, &rules).await.unwrap_err();
+            assert!(e.contains("privaten Netz"), "{address}: {e}");
+        }
+        for address in [
+            "https://www.example.test:80/",
+            "ftp://www.example.test/",
+            "gopher://www.example.test/",
+            "javascript://www.example.test/",
+            "https://evil.example#www.example.test",
+            "https://www.example.test./",
+            "https://user@www.example.test/",
+            "//evil.example/",
+            "https:/\\evil.example",
+        ] {
+            assert!(page_address(address, &rules).is_err(), "{address}");
+        }
+        // For browsers and the server alike the backslash starts the path: this is the website itself.
+        let u = page_address("https://www.example.test\\@evil.example/", &rules).unwrap();
+        assert_eq!(u.host_str(), Some("www.example.test"));
+    }
+
+    /// Every `url(a)` is written out with the whole address of the style file, which the website chooses.
+    #[test]
+    fn short_addresses_do_not_grow_past_the_limit() {
+        let base = |n: usize| {
+            url::Url::parse(&format!("https://www.example.test/{}/x.css", "a".repeat(n))).unwrap()
+        };
+        assert_eq!(absolute(&"url(a)".repeat(1000), &base(60_000)), None);
+        let whole = absolute("a{background:url(b.png)}", &base(3)).unwrap();
+        assert_eq!(
+            whole,
+            "a{background:url(\"https://www.example.test/aaa/b.png\")}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_overlong_address_is_not_fetched() {
+        let hosts = ["127.0.0.1".to_string()];
+        let rules = Rules {
+            hosts: &hosts,
+            local: true,
+            resolver: None,
+        };
+        let u =
+            url::Url::parse(&format!("http://127.0.0.1:9/{}", "a".repeat(MAX_ADDRESS))).unwrap();
+        assert!(matches!(
+            fetch(&u, &rules, &["text/css"], MAX_CSS).await,
+            Err(Refused::Size)
+        ));
     }
 }

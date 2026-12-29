@@ -440,6 +440,7 @@ Tools:
 | `media_replace` / `media_restore_previous` | Replace the file (the link stays; for sent mails only with `confirm`) and restore the earlier version for 30 days |
 | `media_delete` | Delete an image; for images in use only with `confirm` |
 | `optin_ways` / `optin_way_save` / `optin_way_delete` | List, create or change (with code and place of installation) and delete forms for websites |
+| `form_template` / `form_template_save` / `form_template_discard` / `form_template_publish` / `form_template_restore` / `form_template_use_newsletter` / `form_template_look` | Read the HTML of the forms (template of the newsletter or own HTML of a form), save or drop a draft, publish it, bring back an earlier version, return a form to the template, load the look of the website for the preview; publishing and returning only with `confirm: true` |
 | `optin_way_test` / `optin_way_publish` | Set the test address and, after a successful entry, unlock for everyone |
 | `optin_way_link_address` | Set the address for confirmations per form (default, own domain (DNS), via your website); read: `optin_ways` |
 | `newsletter_aendern` | Change the name (right “Name eines Newsletters ändern”, in the administration on the page “Newsletter”) or identifier (right “Kennung eines Newsletters ändern”) of a newsletter |

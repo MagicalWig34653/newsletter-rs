@@ -47,6 +47,8 @@ pub type Rights = BTreeMap<(u64, u64), BTreeSet<String>>;
 /// The rights as the previous version grants them, straight from its tables: the union over the groups of a member
 /// at that newsletter; a newsletter right only counts if the group covers the newsletter's list. Superadmins: all.
 /// Locked accounts are counted with what they get back when unlocked.
+/// The one addition on purpose: migration 0101 gives the new right for the HTML of forms to those who manage roles, who
+/// could give it to themselves anyway.
 pub async fn rights_before(pool: &MySqlPool) -> Rights {
     let members: Vec<(u64, u64, i64)> = sqlx::query_as(
         "SELECT u.id, m.id, CAST(u.superadmin AS SIGNED) FROM users u CROSS JOIN mandanten m \
@@ -75,6 +77,9 @@ pub async fn rights_before(pool: &MySqlPool) -> Rights {
             .await
             .unwrap();
             for (right, list_covered) in rows {
+                if right == "gruppen.verwalten" {
+                    set.insert("forms.edit_html".to_string());
+                }
                 if list_covered != 0 || !NEWSLETTER_RIGHTS.contains(&right.as_str()) {
                     set.insert(right);
                 }

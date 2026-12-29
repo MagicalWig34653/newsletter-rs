@@ -5,6 +5,25 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Neu: HTML der Anmeldeformulare selbst bearbeiten
+- Unter „Formulare“ ändern Sie die HTML-Vorlage für alle Formulare oder geben einem Formular eigenes HTML. Die Vorschau
+  daneben zeigt es für Handy und Rechner, leer, mit Fehler und gesendet, auf Wunsch mit dem Aussehen Ihrer Website.
+- Was Sie tippen, wird als Entwurf gespeichert. Erst „Veröffentlichen“ ändert die Website, dann sofort und ohne den Code
+  neu einzufügen. Frühere Versionen lassen sich zurückholen.
+- Dafür bekommt die Website einmal den neuen, zweizeiligen Code („Felder aus dem Newslettersystem“). Überschrift, Knopftext
+  und Einwilligungstext tragen Sie dann am Formular ein. Bestehende Formulare und ihr Code bleiben, wie sie sind.
+- Eigenes Recht „Formular-HTML bearbeiten“. Beim Update bekommt es, wer Rollen verwalten darf.
+- Der KI-Assistent kann dasselbe und veröffentlicht nur nach Rückfrage.
+- Skripte, eingebettete Seiten und fremde Ziele lehnt der Server ab.
+
+### Verbessert: Formular ohne Skript
+- Lädt das Skript eines Formulars nicht, sehen Leser nach dem Absenden einen verständlichen Text statt technischer Zeichen.
+
+### Übersicht „Einfach“ mit Kacheln
+- Statt Sätzen stehen dort sechs Kacheln: Empfänger, Neu dabei, Noch offen, Abgemeldet, Unzustellbar und Alle
+  Adressen, darunter der letzte Versand. Antippen öffnet die Empfängerliste mit genau dieser Zahl.
+- Die Empfängerliste hat dafür den Status-Filter „Angemeldet, auch unzustellbar“.
+
 ### Fehler behoben: entfernte Personen beim Update
 - Wer schon unter einer älteren Fassung den letzten Zugang verloren hat, erscheint beim Update nicht mehr beim ersten
   Newsletter. Die Fassungen 0.29.0 bis 1.1.1 taten das beim Update noch einmalig.

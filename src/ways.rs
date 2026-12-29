@@ -1144,9 +1144,18 @@ pub fn form_script() -> String {
     let submit = submit_handler(
         "\n        ...(check && { [check.key]: await check.getToken() }),",
         "\n      await check?.resetToken().catch(() => {});",
+    )
+    // The whole sentence of the label in one line, also when the HTML of the form breaks and nests it.
+    .replace(
+        "consent.parentNode.textContent.trim()",
+        "(consent.closest(\"label\") ?? consent.parentNode).textContent.replace(/\\s+/g, \" \").trim()",
     );
     include_str!("form_script.js")
         .replace("{FIELD_CHECK}", FIELD_CHECK)
+        .replace(
+            "{FORM_STYLE}",
+            &serde_json::json!(crate::form_html::FORM_STYLE).to_string(),
+        )
         .replace("{TURNSTILE_LOADER}", &turnstile)
         .replace("{PROTECTION_LOADER}", &protection)
         .replace("{SUBMIT}", &submit)
@@ -1356,6 +1365,14 @@ mod protection_tests {
             embed_seen_at: None,
             own_template: false,
         }
+    }
+
+    /// Card 656D40E8: fields without a form of their own would send nothing, and inside a form of the website the button
+    /// would post the address there.
+    #[test]
+    fn the_script_puts_the_fields_into_a_form_of_their_own() {
+        let script = form_script();
+        assert!(script.contains("createElement(\"form\")"));
     }
 
     /// Card 656D40E8: the code on existing websites is a copy of this; forms without the new texts get exactly the code

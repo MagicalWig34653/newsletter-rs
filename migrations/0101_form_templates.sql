@@ -20,7 +20,7 @@ CREATE TABLE form_templates (
   CONSTRAINT form_templates_form FOREIGN KEY (form_id) REFERENCES optin_ways (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- What was published before, newest first (the program keeps 30).
+-- What was published before, newest first; the program offers the last 30.
 CREATE TABLE form_template_versions (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   template_id BIGINT UNSIGNED NOT NULL,
