@@ -210,3 +210,72 @@ async fn import_preview_lists_the_rows_and_still_takes_them() {
     }
     assert!(stored(&app, TYPO).await);
 }
+
+#[tokio::test]
+async fn the_php_form_keeps_and_marks_the_address_after_the_refusal() {
+    let dns = fake_net::dns(&[]).await.to_string();
+    let key = "website-schluessel-nur-fuer-tests-0123456789";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_DNS_SERVER", &dns),
+            ("NEWSLETTER_WEBSITE_KEY", key),
+        ],
+    )
+    .await;
+    let chef = app.chef().await;
+    app.ok_post(
+        &chef,
+        "ways",
+        json!({"name": "Kontakt", "integration": "php"}),
+    )
+    .await;
+    sqlx::query("UPDATE optin_ways SET published = TRUE, bot_protection = 'none'")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let (status, ways) = app.v_get(&chef, "ways").await;
+    assert_eq!(status, 200, "{ways}");
+    let way = &ways[0];
+    let temp = testdb::temp_dir().join(format!("newsletter-sdk-{}", unique("domain")));
+    let public = temp.join("public");
+    std::fs::create_dir_all(&public).unwrap();
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/sdk/php"),
+        temp.join("newsletter-sdk"),
+    )
+    .unwrap();
+    let script = public.join("signup.php");
+    std::fs::write(&script, way["snippet"].as_str().unwrap()).unwrap();
+    let result = tokio::process::Command::new("php")
+        .arg("-r")
+        .arg(
+            r#"
+            $_SERVER['REQUEST_METHOD'] = 'POST';
+            $_SERVER['REMOTE_ADDR'] = '198.51.100.71';
+            $_POST = ['email' => $argv[2], 'consent' => 'on'];
+            require $argv[1];
+        "#,
+        )
+        .arg(&script)
+        .arg(TYPO)
+        .env("NEWSLETTER_WEBSITE_KEY", key)
+        .output()
+        .await;
+    std::fs::remove_dir_all(&temp).unwrap();
+    let result = result.unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let markup = String::from_utf8(result.stdout).unwrap();
+    assert!(markup.contains(TYPO_HINT), "{markup}");
+    assert!(
+        markup.contains(&format!("value=\"{TYPO}\"")),
+        "the typed address is gone: {markup}"
+    );
+    assert!(markup.contains("aria-invalid=\"true\""), "{markup}");
+    assert!(markup.contains("name=\"consent\" checked"), "{markup}");
+}
