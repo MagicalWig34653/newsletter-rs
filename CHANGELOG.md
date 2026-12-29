@@ -5,6 +5,15 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Bestätigungs-Mail: alles antippen und ändern
+- Unter „Gestalten“ ist jedes Teil der Bestätigungs-Mail ein eigener Baustein: Logo, Texte, Knopf, „Warum diese Mail“,
+  Kontakt, Impressum und Datenschutz sowie Hintergrund und Breite der Mail. Alles lässt sich ändern, verschieben und
+  löschen. Vorschau, Test-Mail und echte Mail sind gleich; die Textfassung folgt.
+- Vorhandene Mails sehen nach dem Update aus wie vorher. Ohne Bestätigungslink lässt sich nichts übernehmen; fehlen
+  Impressum oder Datenschutz, steht nur ein Hinweis da.
+- Gilt für die Bestätigungs-Mail aus Bausteinen. Eigenes HTML und reine Textfassungen bleiben, wie sie sind; die
+  anderen Mails an Leser folgen später.
+
 ### Fehler behoben: rote Schilder unter „Mails an Leser“
 - „Änderung noch nicht übernommen“ und „geht gerade nicht raus“ sind wieder rote Schilder mit weißer Schrift. In 1.1.1
   waren sie grau und leicht zu übersehen. „ausgeschaltet“ bleibt grau.

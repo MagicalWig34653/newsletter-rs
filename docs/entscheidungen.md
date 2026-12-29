@@ -4633,3 +4633,18 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   rule as the overview (confirmed, else signed up, else created; UTC). „Alle Adressen“ is every contact once.
 - **Detailed overview unchanged:** its tile „Angemeldet“ still counts undeliverable subscribers while its list leaves
   them out; to be decided separately.
+
+## 2026-12-29 – Confirmation mail: every part is a block, no fixed frame (card C8BCAEE4)
+
+Lino: „Ich will einfach nur diese Mail bearbeiten können.“ Step 1 covers only the signup confirmation mail.
+
+- Opened in the editor, the mail shows logo, texts, button and the fixed lines (link fallback, reason, contact, legal)
+  as blocks. There is no choice between "this mail" and "all mails", and the fixed frame of card F5B8A6DB is off for
+  this mail; all other mails and pages keep it.
+- An empty logo or line block takes its content from the settings, so later changes there still arrive. Typing into a
+  block or picking a picture detaches that block; a button puts it back.
+- A mail nobody edited goes out byte for byte as before.
+- A text version that was written by hand stays; reason, contact and legal lines are appended to it, as before,
+  unless it already has its own signature line ("-- ").
+- Impressum and Datenschutz may be removed: the editor warns, it does not block. The confirmation link stays required.
+- Not covered: a confirmation mail with its own HTML or plain text only, and the other reader mails (step 2).
