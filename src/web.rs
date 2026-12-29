@@ -822,6 +822,11 @@ fn already_page() -> Response {
     )
 }
 
+/// A link that is not known here, as the answer to a button pressed without JavaScript.
+pub(crate) fn dead_link_page() -> Response {
+    form_answer(StatusCode::NOT_FOUND, LINK_DEAD.0, LINK_DEAD.1)
+}
+
 fn form_error_page(e: StoreError) -> Response {
     match e {
         StoreError::NotFound => form_answer(StatusCode::NOT_FOUND, LINK_DEAD.0, LINK_DEAD.1),

@@ -429,7 +429,7 @@
               <StatusLabel status={way.status === 'test' ? 'unchecked' : 'ok'} word={way.status === 'test' ? 'Test' : 'Für alle frei'} class="text-[13px] font-medium" />
             </div>
             <span class="mt-1 block text-sm text-muted-foreground">
-              {integrationLabel(way.integration)} · {#if way.tag_id}Setzt den Tag <a class="underline underline-offset-2" href={href(`/recipients?tag=${way.tag_id}`)}>„{way.tag_name}“</a>{:else}Meldet zum Newsletter an, ohne Tag{/if}
+              {integrationLabel(way.integration)} · {#if way.tag_id}Meldet zum Newsletter an und setzt den Tag <a class="underline underline-offset-2" href={href(`/recipients?tag=${way.tag_id}`)}>„{way.tag_name}“</a>{:else}Meldet zum Newsletter an, ohne Tag{/if}
               · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.bot_protection === 'torwache' ? ' · Torwache' : way.bot_protection === 'turnstile' ? ' · Cloudflare Turnstile' : ' · ohne Bot-Schutz'}{way.link_page ? ` · Bestätigung: Über Ihre Website, ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}{way.privacy_link ? '' : ' · ohne Datenschutz-Link'}
             </span>
             {#if htmlState(way)}<span class="mt-1 block text-sm" data-testid="form-html-state">{htmlState(way)}</span>{/if}
@@ -567,7 +567,7 @@
             </select>
           </Field>
         {/if}
-        <Field id="form-tag" label="Tag" hint={tagId ? 'Diesen Tag bekommt, wer sich einträgt.' : 'Wer sich einträgt, wird zum Newsletter angemeldet und bekommt keinen Tag.'} error={fieldErrors.tag_id}>
+        <Field id="form-tag" label="Tag" hint={tagId ? 'Wer sich einträgt, wird zum Newsletter angemeldet und bekommt diesen Tag.' : 'Wer sich einträgt, wird zum Newsletter angemeldet und bekommt keinen Tag.'} error={fieldErrors.tag_id}>
           <select id="form-tag" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={tagId} aria-describedby={fieldErrors.tag_id ? 'form-tag-hinweis form-tag-fehler' : 'form-tag-hinweis'}>
             <option value={0}>Kein Tag – nur zum Newsletter anmelden</option>
             {#each tags as tag (tag.id)}<option value={tag.id}>{tag.name}</option>{/each}

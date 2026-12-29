@@ -42,12 +42,12 @@ $e = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 ?>
 <!doctype html>
 <html lang="de">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex">
 <title><?= $e($page['title']) ?></title></head>
 <body>
 <main>
   <h1><?= $e($page['title']) ?></h1>
-  <p><?= $e($page['text']) ?></p>
+  <p role="status"><?= $e($page['text']) ?></p>
   <?php if ($page['button'] !== null): ?>
   <form method="post">
     <input type="hidden" name="action" value="<?= $e($page['action']) ?>">
@@ -55,7 +55,7 @@ $e = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
     <button type="submit"><?= $e($page['button']) ?></button>
   </form>
   <?php if (isset($page['check'])): ?>
-  <div id="newsletter-check" data-check="<?= $e((string)json_encode($page['check'])) ?>"></div>
+  <div id="newsletter-check" data-check="<?= $e((string)json_encode($page['check'])) ?>" data-waiting="<?= $e($page['action'] === 'preregister-confirm' ? 'Einen Moment, Ihr Eintrag wird bestätigt …' : 'Einen Moment, Ihre Anmeldung wird bestätigt …') ?>"></div>
   <script>
   // The link in the mail confirms by itself: the check of the newsletter system runs unseen, then the form is sent.
   // Without JavaScript, or if the check does not pass or cannot be reached, the button stays.
@@ -63,11 +63,16 @@ $e = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
     const box = document.getElementById('newsletter-check');
     const form = document.querySelector('main form');
     const check = JSON.parse(box.dataset.check);
+    // While the check runs there is nothing to click, so the text does not ask for it (screen readers hear both).
+    const line = document.querySelector('main [role="status"]');
+    const ask = line.textContent;
     let timer;
     const fallBack = () => {
       clearTimeout(timer);
+      line.textContent = ask;
       form.hidden = false;
     };
+    line.textContent = box.dataset.waiting;
     form.hidden = true;
     timer = setTimeout(fallBack, 10000);
     new MutationObserver(() => {

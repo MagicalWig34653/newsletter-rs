@@ -52,9 +52,13 @@ const KOPIE: &str = concat!(
     "FROM contacts c JOIN newsletters n ON n.mandant_id = c.mandant_id AND n.standard = 1 \
      WHERE (SELECT COUNT(*) FROM newsletters x WHERE x.mandant_id = c.mandant_id) = 1"
 );
+// `confirm_method` comes before `confirmed_at`: MariaDB assigns from left to right, and only a new confirmation
+// makes the recorded way of confirming obsolete.
 const AKTUALISIERT: &str = " ON DUPLICATE KEY UPDATE status = VALUES(status), source = VALUES(source), \
        consent_text_version = VALUES(consent_text_version), signup_at = VALUES(signup_at), \
-       signup_ip = VALUES(signup_ip), confirmed_at = VALUES(confirmed_at), confirm_ip = VALUES(confirm_ip), confirm_method = NULL, \
+       signup_ip = VALUES(signup_ip), \
+       confirm_method = IF(abos.confirmed_at <=> VALUES(confirmed_at), abos.confirm_method, NULL), \
+       confirmed_at = VALUES(confirmed_at), confirm_ip = VALUES(confirm_ip), \
        unsubscribed_at = VALUES(unsubscribed_at), confirm_token = VALUES(confirm_token), \
        confirm_expires_at = VALUES(confirm_expires_at), unsubscribe_token = VALUES(unsubscribe_token), \
        request_at = VALUES(request_at), request_ip = VALUES(request_ip), request_source = VALUES(request_source), \

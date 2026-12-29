@@ -125,7 +125,7 @@ fn sample_values(privacy_url: Option<String>) -> Values {
     Values {
         heading: "Ihre Überschrift".into(),
         button_label: crate::ways::BUTTON_TEXT.into(),
-        consent_text: crate::ways::NEWSLETTER_CONSENT_TEXT.into(),
+        consent_text: crate::ways::CONSENT_TEXT.into(),
         privacy_url,
     }
 }

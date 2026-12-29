@@ -151,12 +151,9 @@ impl Way {
         self.button_label.as_deref().unwrap_or(BUTTON_TEXT)
     }
 
-    /// Wording next to the checkbox: the form's own, otherwise a form without tag asks for the newsletter itself.
+    /// Wording next to the checkbox: the form's own or the program's.
     pub fn consent_sentence(&self) -> &str {
-        self.consent_text.as_deref().unwrap_or(match self.tag_id {
-            Some(_) => CONSENT_TEXT,
-            None => NEWSLETTER_CONSENT_TEXT,
-        })
+        self.consent_text.as_deref().unwrap_or(CONSENT_TEXT)
     }
 
     /// Where the privacy link of the embed code leads: the form's own address, else the newsletter's.
@@ -661,9 +658,9 @@ fn trimmed(text: &Option<String>) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
-/// The sentence of the program is not stored: it follows the form when its tag changes.
+/// The sentence of the program is not stored: a later change of it reaches the form.
 fn own_consent(e: &WayInput) -> Option<String> {
-    trimmed(&e.consent_text).filter(|t| t != CONSENT_TEXT && t != NEWSLETTER_CONSENT_TEXT)
+    trimmed(&e.consent_text).filter(|t| t != CONSENT_TEXT)
 }
 
 pub fn install_instructions(way: &Way, protection: bool) -> &'static str {
@@ -740,8 +737,9 @@ impl Check {
     }
 }
 
-const CONSENT_TEXT: &str = "Ja, ich möchte informiert werden. Ich kann mich jederzeit austragen.";
-pub(crate) const NEWSLETTER_CONSENT_TEXT: &str =
+/// Wording next to the checkbox, also stored as the proof: every form signs up for the newsletter, with a tag or
+/// without, so every form says so.
+pub(crate) const CONSENT_TEXT: &str =
     "Ja, ich möchte den Newsletter erhalten. Ich kann mich jederzeit abmelden.";
 pub(crate) const BUTTON_TEXT: &str = "Eintragen";
 pub(crate) const EMPTY_EMAIL_TEXT: &str = "Bitte geben Sie Ihre E-Mail-Adresse ein.";
@@ -1340,6 +1338,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>{title}</title>
 </head>
 <body>
@@ -1427,7 +1426,7 @@ mod protection_tests {
         }
         assert_eq!(
             crate::util::hex(&Sha256::digest(all.as_bytes())),
-            "cfdd04c26bfaea0c2ced137ad51f00ee62dbf4ac7f2f3d75719450abe7331a2f"
+            "cc96b8b9753b402ad5fa8a4f482d539ee7bb031f8f2306a1379ac40f3fec2e97"
         );
     }
 
@@ -1507,6 +1506,18 @@ mod protection_tests {
     }
 
     /// Card 58A2A8A5: the embed code and its instructions carry only the parts of the check that is on.
+    #[test]
+    fn the_consent_sentence_of_a_tag_form_names_the_newsletter() {
+        for integration in [Integration::Domain, Integration::Php] {
+            let code = snippet("https://news.example.test", &way(integration, false), None);
+            assert!(
+                code.contains("Ja, ich möchte den Newsletter erhalten."),
+                "{integration:?}: {code}"
+            );
+            assert!(!code.contains("informiert werden"), "{code}");
+        }
+    }
+
     #[test]
     fn embed_code_per_check_state() {
         let url = "https://news.example.test";

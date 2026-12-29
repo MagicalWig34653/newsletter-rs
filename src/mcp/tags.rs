@@ -590,7 +590,7 @@ impl Server {
                 "Formular „{}“ gespeichert. {}{privacy} {}\n\n{}",
                 w.name,
                 match &w.tag_name {
-                    Some(tag) => format!("Es setzt den Tag „{tag}“."),
+                    Some(tag) => format!("Es meldet zum Newsletter an und setzt den Tag „{tag}“."),
                     None => "Es meldet zum Newsletter an, ohne Tag.".into(),
                 },
                 crate::ways::install_instructions(&w, context.protection.is_some()),
@@ -729,7 +729,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "annotations": lesend}),
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
             "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Ohne tag meldet es zum Newsletter an; \
-                            mit tag bekommt, wer sich darüber einträgt und bestätigt, den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Ihr Text ist fest. \
+                            mit tag meldet es ebenfalls zum Newsletter an, und wer bestätigt, bekommt dazu den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Ihr Text ist fest. \
                             Neue Formulare starten im Test (nur die Testadresse trägt sich ein); mit publish=true sind sie gleich für alle frei.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name des Formulars, das geändert wird (siehe optin_ways)"},
