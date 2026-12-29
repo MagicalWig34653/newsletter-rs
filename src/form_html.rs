@@ -936,7 +936,10 @@ fn border(value: &str) -> Option<f64> {
             widths.push(px(word)?);
         } else if matches!(word, "thin" | "medium" | "thick") {
             widths.push(5.0);
-        } else if !word.starts_with('#') && !word.bytes().all(|b| b.is_ascii_alphabetic()) {
+        } else if matches!(word, "inherit" | "initial" | "unset" | "revert")
+            || (!word.starts_with('#') && !word.bytes().all(|b| b.is_ascii_alphabetic()))
+        {
+            // What stands somewhere else is not known here.
             return None;
         }
     }
@@ -970,32 +973,35 @@ fn room(style: &[(String, String)]) -> Option<f64> {
     let mut sum = 0.0;
     for (property, value) in style {
         let value = value.to_ascii_lowercase();
-        let times = match property.as_str() {
-            "text-align" | "border-color" | "border-radius" => continue,
+        match property.as_str() {
+            "text-align" | "border-color" | "border-radius" => {}
             "max-width" => {
-                if value.ends_with("px") && px(&value)? >= MIN_CONSENT_WIDTH {
-                    continue;
+                if !value.ends_with("px") || px(&value)? < MIN_CONSENT_WIDTH {
+                    return None;
                 }
-                return None;
             }
-            "border" | "border-style" | "border-width" => {
-                sum += 2.0 * border(&value)?;
-                continue;
+            "border" | "border-style" | "border-width" => sum += 2.0 * border(&value)?,
+            "border-left" | "border-right" => sum += border(&value)?,
+            // Up and down takes nothing from the sentence, but it must be known all the same.
+            "border-top" | "border-bottom" => {
+                border(&value)?;
             }
-            "border-top" | "border-right" | "border-bottom" | "border-left" => {
-                sum += border(&value)?;
-                continue;
+            p if p.starts_with("margin") || p.starts_with("padding") => {
+                // No `auto`: where the website makes the form flexible, the element would take its width from its content.
+                let n: Vec<f64> = value
+                    .split_ascii_whitespace()
+                    .map(px)
+                    .collect::<Option<_>>()?;
+                sum += match (p.split_once('-').map(|(_, side)| side), &n[..]) {
+                    (Some("top" | "bottom" | "block"), _) => 0.0,
+                    (Some("left" | "right"), [one]) => *one,
+                    (Some("inline"), [left, right]) | (None, [_, right, _, left]) => left + right,
+                    (Some("inline") | None, [one]) => 2.0 * one,
+                    (None, [_, side] | [_, side, _]) => 2.0 * side,
+                    _ => return None,
+                };
             }
-            // One value for both sides.
-            "margin" | "margin-inline" | "padding" | "padding-inline" => 2.0,
-            "margin-top" | "margin-right" | "margin-bottom" | "margin-left" | "margin-block"
-            | "padding-top" | "padding-right" | "padding-bottom" | "padding-left"
-            | "padding-block" => 1.0,
             _ => return None,
-        };
-        for word in value.split_ascii_whitespace() {
-            // No `auto`: where the website makes the form flexible, the element would take its width from its content.
-            sum += times * px(word)?;
         }
     }
     Some(sum)
@@ -2369,6 +2375,12 @@ mod security_review {
             row("<span style=\"border:solid rgb(0 0 0 / 0) 190px\"></span>"),
             around("padding-left:10px;border-left:solid rgb(0 0 0)", 12),
             around("padding-left:10px;border-left:solid hsl(0 0% 100%)", 12),
+            around("border-left:inherit", 1),
+            around("border:unset", 1),
+            around("border-style:initial", 1),
+            around("border-width:revert", 1),
+            around("padding:0 30px 0 131px", 1),
+            around("padding-inline:80px 81px", 1),
             around("border-left:+200px solid", 1),
             around("border-left:calc(100px + 100px) solid", 1),
             around("border-left:1e3px solid", 1),
@@ -2390,6 +2402,12 @@ mod security_review {
         for html in [
             row("<span class=\"mark\"></span>"),
             around("border:1px solid rgb(0 0 0 / 20%);padding:16px 24px", 1),
+            // Up and down takes nothing from the sentence.
+            around("margin:100px 20px 100px 40px;padding:80px 20px", 1),
+            around(
+                "padding-block:90px;margin-bottom:90px;border-top:20px solid",
+                1,
+            ),
             around(
                 "border:0;border-left:3px solid #0054a3;padding-left:12px",
                 1,
