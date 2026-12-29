@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 /// Published versions that are kept.
+/// Shown for going back. All of them stay stored: they prove what people saw when they agreed.
 const VERSIONS: u32 = 30;
 
 /// Why an action did not happen; the sentences are for people.
@@ -264,9 +265,10 @@ impl Templates<'_> {
             Some(r) => {
                 sqlx::query_as(
                     "SELECT id, html, published_at, published_by FROM form_template_versions WHERE template_id = ? \
-                     ORDER BY replaced_at DESC, id DESC",
+                     ORDER BY replaced_at DESC, id DESC LIMIT ?",
                 )
                 .bind(r.id)
+                .bind(VERSIONS)
                 .fetch_all(self.store.pool())
                 .await?
             }
@@ -598,15 +600,6 @@ async fn keep_version(
     .bind(at)
     .bind(by)
     .bind(crate::store::millis(now))
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query(
-        "DELETE FROM form_template_versions WHERE template_id = ? AND id NOT IN (SELECT id FROM (SELECT id FROM \
-         form_template_versions WHERE template_id = ? ORDER BY replaced_at DESC, id DESC LIMIT ?) AS keep)",
-    )
-    .bind(template)
-    .bind(template)
-    .bind(VERSIONS)
     .execute(&mut **tx)
     .await?;
     Ok(())

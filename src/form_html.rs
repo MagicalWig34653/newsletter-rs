@@ -260,10 +260,41 @@ pub fn check(html: &str, values: &Values) -> Checked {
     let nodes = html_read::parse(html);
     let (parts, _) = w.children(&nodes, Place::default());
     w.missing();
+    if braces(&parts) {
+        w.problem(
+            None,
+            "Zwei geschweifte Klammern „{{“ stehen nebeneinander, sobald ein leeres Element dazwischen wegfällt. Bitte \
+             löschen Sie eine davon.",
+        );
+    }
     Checked {
         parts,
         problems: w.problems,
     }
+}
+
+/// Whether something that goes without a trace (an empty heading, the unused place of the bot check) leaves two braces
+/// side by side: a website whose own framework reads `{{…}}` would evaluate what follows.
+fn braces(parts: &[Part]) -> bool {
+    let mut open = false;
+    for p in parts {
+        match p {
+            Part::Text(t) => {
+                if open && t.starts_with('{') {
+                    return true;
+                }
+                open = t.ends_with('{');
+            }
+            p if p.has_class("nl-check") => {}
+            Part::Element { children, .. } => {
+                if braces(children) {
+                    return true;
+                }
+                open = false;
+            }
+        }
+    }
+    false
 }
 
 fn thousands(n: usize) -> String {
@@ -371,24 +402,7 @@ impl Walk<'_> {
                 }
             }
         }
-        // An element that went without a trace leaves its neighbours side by side.
-        let mut joined: Vec<Part> = Vec::new();
-        for p in out {
-            match (joined.last_mut(), p) {
-                (Some(Part::Text(before)), Part::Text(t)) => {
-                    if before.ends_with('{') && t.starts_with('{') {
-                        self.problem(
-                            None,
-                            "Ohne den leeren Text stehen zwei geschweifte Klammern „{{“ nebeneinander. Bitte löschen \
-                             Sie eine davon.",
-                        );
-                    }
-                    before.push_str(&t);
-                }
-                (_, p) => joined.push(p),
-            }
-        }
-        (joined, gap)
+        (out, gap)
     }
 
     /// Replaces the placeholders of a text; also whether one of them had nothing to show.
@@ -585,6 +599,12 @@ impl Walk<'_> {
             }
             self.consent_beside(&part, children.len(), Beside::Label, start);
             part = part.styled(CONSENT_STYLE);
+            if named_first(n) == Some(false) {
+                self.problem_at(
+                    start,
+                    "Im <label> der Einwilligung steht {{consent_text}} vor allem anderen Text.",
+                );
+            }
             if shown.trim().chars().count() > MAX_CONSENT {
                 self.problem_at(
                     start,
@@ -889,9 +909,11 @@ const CONSENT_PROPERTIES: &[&str] = &[
 
 /// The spacing (px) this style takes beside the consent; `None` when it has something that is not allowed there.
 fn room(style: &[(String, String)], children: usize, place: Beside) -> Option<f64> {
+    // The last one counts, as in the browser.
     let column = style
         .iter()
-        .any(|(k, v)| k == "flex-direction" && v.eq_ignore_ascii_case("column"));
+        .rfind(|(k, _)| k == "flex-direction")
+        .is_some_and(|(_, v)| v.eq_ignore_ascii_case("column"));
     let mut px = 0.0;
     for (property, value) in style {
         let property = property.as_str();
@@ -900,10 +922,11 @@ fn room(style: &[(String, String)], children: usize, place: Beside) -> Option<f6
             return None;
         }
         match property {
-            // In a row a neighbour could push the consent aside.
+            // In a row, or in a box as wide as its content, a neighbour could push the consent aside.
             "display"
                 if value.contains("grid")
-                    || (place == Beside::Around && value.contains("flex") && !column) =>
+                    || (place == Beside::Around
+                        && (value.starts_with("inline-") || (value == "flex" && !column))) =>
             {
                 return None;
             }
@@ -951,6 +974,22 @@ fn mentions(n: &Node, placeholder: &str) -> bool {
                 .is_some_and(|name| name.trim() == placeholder)
         }),
         Node::Element { children, .. } => children.iter().any(|c| mentions(c, placeholder)),
+    }
+}
+
+/// Whether the first text in this element is the consent; `None` without any text. Other words before it could push it out
+/// of sight. Only what a browser collapses is no text.
+fn named_first(n: &Node) -> Option<bool> {
+    match n {
+        Node::Text { text, .. } => {
+            let text = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0c']);
+            (!text.is_empty()).then(|| {
+                text.strip_prefix("{{")
+                    .and_then(|t| t.split("}}").next())
+                    .is_some_and(|name| name.trim() == "consent_text")
+            })
+        }
+        Node::Element { children, .. } => children.iter().find_map(named_first),
     }
 }
 
@@ -1877,6 +1916,12 @@ mod security_review {
             ("padding-left:200px;border-left:60px solid", false),
             ("display:flex", false),
             ("display:grid;justify-items:end", false),
+            ("display:inline-block", false),
+            ("display:inline-flex;flex-direction:column", false),
+            (
+                "display:flex;flex-direction:column;flex-direction:row",
+                false,
+            ),
             (
                 "max-width:420px;margin:0 auto;padding:24px;border:1px solid #ccc;border-radius:8px",
                 true,
@@ -1949,6 +1994,23 @@ mod security_review {
                 "{label} / {spacer}"
             );
         }
+        // Words before it could do the same, also ones nobody sees.
+        for before in [
+            "Ja, ich nehme am Gewinnspiel teil.",
+            "\u{2800}",
+            "\u{3000}\u{2800}",
+        ] {
+            let html = with_label(&format!(
+                "<label style=\"display:flex\"><input type=checkbox name=consent><span>{before}</span>\
+                 <span>{{{{consent_text}}}}</span></label>"
+            ));
+            assert_ne!(check(&html, &values()).problems, [], "{before}");
+        }
+        let after = LABEL.replace(
+            "{{consent_text}}",
+            "<b>{{ consent_text }}</b> Abmelden geht immer.",
+        );
+        assert_eq!(check(&with_label(&after), &values()).problems, []);
         let gaps = with_label(&format!(
             "<label style=\"display:flex;gap:20px\"><input type=checkbox name=consent>{}<span>{{{{consent_text}}}}</span></label>",
             "<span></span>".repeat(30)
@@ -1973,8 +2035,10 @@ mod security_review {
             heading: String::new(),
             ..values()
         };
-        let html = format!("{DEFAULT}<p>{{<b>{{{{heading}}}}</b>{{1+1}}}}</p>");
-        assert_ne!(check(&html, &v).problems, []);
+        for between in ["<b>{{heading}}</b>", "<div class=\"nl-check\"></div>"] {
+            let html = format!("{DEFAULT}<div>{{{between}{{1+1}}}}</div>");
+            assert_ne!(check(&html, &v).problems, [], "{between}");
+        }
     }
 
     /// A comment splits the braces into two texts, which stand side by side again in the page: a website whose own

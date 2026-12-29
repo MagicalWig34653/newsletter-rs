@@ -32,15 +32,26 @@ and publishing without the right held. Open at that point, and what became of it
 | Rating | Finding | Now |
 |---|---|---|
 | high | `url(a)` was written out with the address of the style file, which the website chooses: kilobytes became gigabytes | stops at the size limit; addresses over 2,000 characters are not fetched |
-| medium | Styles around the consent could hide it, spacing could push it over the edge of the form | around and in the consent only borders, spacing (240 px in all) and arrangement in a column; the consent lies on top |
+| medium | Styles around the consent could hide it, spacing could push it over the edge of the form | harder, not impossible: around and in the consent only borders, spacing (240 px in all) and arrangement in a column; the consent lies on top; see third round |
 | low | The assistant loaded the look of a website without a limit | one limit per person for administration and assistant |
 | low | Allowed widths make the form 2,000 px wide where the website sizes a column by its content | accepted, see below |
-| info | An empty heading brought two braces side by side | refused |
+| info | An empty heading or an unused place of the bot check brought two braces side by side | refused |
 | info | Two people with the same name give one line in the audit log when one takes over the draft of the other | accepted |
+
+## Third round
+
+The reviewer checked `6cd68157`. Memory, the limits and the address rules held. Open was the consent: a box as wide as its
+content, a second `flex-direction` and invisible characters before the sentence still pushed it out of the form. Now such
+boxes are refused, the last value counts, and the sentence comes before any other text in its label.
+
+As proof of what people saw, every published version is kept for good.
+
+**Open, waits for the owner's answer (not accepted yet):** a class of the website (`sr-only`) or an area in the colour of the
+text can still hide the sentence. Rules for styles cannot prevent that. No installation before the answer.
 
 Known and accepted:
 
-- The CSS of the website itself can hide the consent or restyle the form; the HTML can name its classes.
+- The CSS of the website itself can restyle the form; the HTML can name its classes (hiding the consent: open, see above).
 - In a flexible column or an absolutely placed box that takes its width from its content, a very wide form grows with it.
   Changing the HTML needs its own right, a passkey to publish, and is logged.
 - The script comes from the newsletter system and runs on the website (question A5 of the concept).

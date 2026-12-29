@@ -4680,7 +4680,10 @@ Bericht: `docs/security/form-templates-20261229.md`.
 - **Entscheidung:** An der Einwilligung und um sie herum erlaubt `style` nur Rahmen, Abstände (zusammen 240px) und Anordnung
   untereinander; Farben, Schrift und Breiten nur über Klassen im CSS der Website. Das System legt den Satz über alles andere im
   Formular; durchsichtige Schrift und sehr große Abstände gibt es nirgends. **Grund:** Der Satz gilt als gelesen.
-  **Grenze:** Das CSS der Website kann ihn weiter verstecken.
+  Der Satz steht außerdem vor jedem anderen Text im `<label>`. **Grenze:** Das erschwert das Verstecken, verhindert es aber
+  nicht: Klassen der Website und Flächen in der Farbe der Schrift können es weiter. Offen, wartet auf Linos Antwort.
+- **Entscheidung:** Alle veröffentlichten Fassungen bleiben gespeichert, die letzten 30 stehen zur Auswahl. **Grund:** Nur so
+  ist später belegbar, welches Formular Leser bei ihrer Einwilligung gesehen haben.
 - **Entscheidung:** Veröffentlichen und Zurückstellen verlangen den Stand, den die Person gesehen hat, auch per MCP.
 - **Unverändert:** Die Datenschutz-Adresse des Newsletters darf wie bisher `http://` sein. **Grund:** Der Link steht so auch im
   bisherigen Code; ihn wegzulassen wäre schlechter für Leser.

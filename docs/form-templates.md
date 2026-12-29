@@ -29,13 +29,16 @@ sentence and a line number.
 - The script puts the fields into a `<form>` of its own with `contain: paint` (`form_html::FORM_STYLE`): nothing in the form
   is painted or clickable outside of it, whatever its styles or the classes of the website say.
 - Around and in the label of the consent `style` may only set borders, spacing (240 px in all) and arrangement in a column
-  (`form_html::CONSENT_PROPERTIES`); colours, sizes and widths go through classes. The system puts the label on top.
+  (`form_html::CONSENT_PROPERTIES`); colours, sizes and widths go through classes. `{{consent_text}}` comes before any
+  other text in its label. The system puts the label on top. This makes hiding the sentence harder, it does not prevent
+  it: classes of the website and areas in the colour of the text can still do it.
 - Delivery falls back when the check fails: own HTML of the form, template of the newsletter, shipped template.
 - A form has `field_source`: `website` (as before, the fields stand in the page) or `system` (the page asks for them).
   Existing forms stay on `website`; their code does not change. PHP forms have no HTML here.
 - Looking and previewing need `kontakte.lesen`, changing `forms.edit_html`. Publishing and going back to the newsletter's
   template ask for the passkey again; over MCP they need `confirm: true`. Both need the `revision` the person saw.
-- 30 published versions are kept. Restoring makes a draft.
+- Every published version stays stored as proof of what people saw; the last 30 are offered for going back. Restoring
+  makes a draft.
 
 ## Administration
 
