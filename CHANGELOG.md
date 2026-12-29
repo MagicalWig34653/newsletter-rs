@@ -13,6 +13,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   einen anderen Newsletter hinzufügen, dann beim ersten „Entfernen“.
 - Ein Rückweg auf 0.28.0 oder älter kann solche Personen weiterhin eintragen: Diese Fassungen tun das beim Start selbst.
 
+### Fehler behoben: Vorlagen im Assistenten bei mehreren Newslettern
+- Wer mehrere Newsletter hat, konnte im Assistenten nicht angeben, für welchen eine Vorlage gilt. Die
+  Vorlagen-Werkzeuge nehmen den Newsletter jetzt an; erlaubt ist nur, wofür die Person eine Rolle hat.
+
 ## [1.1.1] – 2026-12-29
 
 ### Status überall als Symbol mit Wort

@@ -310,6 +310,27 @@ async fn assistant_saves_a_template_and_starts_a_draft_with_the_same_test_mail()
     app.pruefadressen(&format!("{tester}, {tester_two}")).await;
     let mut mcp = app.mcp(&[]);
 
+    // Whoever has several newsletters names one; a client only sends what the tool declares.
+    let tools = mcp.anfrage("tools/list", json!({}));
+    for name in [
+        "template_save",
+        "template_list",
+        "template_rename",
+        "template_delete",
+        "draft_create_from_template",
+    ] {
+        let tool = tools["result"]["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(
+            tool["inputSchema"]["properties"]["newsletter"]["type"], "string",
+            "{tool}"
+        );
+    }
+
     let (err, text, data) = mcp.werkzeug(
         "entwurf_speichern",
         json!({"betreff": "Monatsbrief KI", "blocks": sample_blocks()}),
