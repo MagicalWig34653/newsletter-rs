@@ -22,7 +22,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Unter „Gestalten“ steht um die Bausteine der feste Rahmen der fertigen Mail: oben das Logo, unten Kontaktdaten,
   Impressum und Datenschutz (bei Mails auch, warum sie kommt), mit denselben Abständen. Das gilt auch für die Seiten.
 - Der Rahmen lässt sich nicht bearbeiten; ein Antippen sagt, wo man Logo und Kontaktdaten ändert. Der graue Satz
-  „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist.
+  „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist. Bei der Bestätigungs-Mail sind Logo
+  und Fuß inzwischen eigene Bausteine (siehe oben).
 
 ### Übersicht „Einfach“ mit Kacheln
 - Statt Sätzen stehen dort sechs Kacheln: Empfänger, Neu dabei, Noch offen, Abgemeldet, Unzustellbar und Alle
@@ -40,6 +41,11 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ### Fehler behoben: Vorlagen im Assistenten bei mehreren Newslettern
 - Wer mehrere Newsletter hat, konnte im Assistenten nicht angeben, für welchen eine Vorlage gilt. Die
   Vorlagen-Werkzeuge nehmen den Newsletter jetzt an; erlaubt ist nur, wofür die Person eine Rolle hat.
+
+### Fehler behoben: Logo und Vorschaubild unter „Medien“
+- Ein Bild, das als Logo, Symbol oder Vorschaubild für geteilte Links gewählt ist, lässt sich unter „Medien“ wieder
+  löschen. Die Nachfrage sagt, wo es verwendet wird und was danach dort steht.
+- Die Medienliste und die Seite des Bildes nennen diese Verwendungen statt „Noch nicht verwendet“.
 
 ## [1.1.1] – 2026-12-29
 
