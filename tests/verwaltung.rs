@@ -660,7 +660,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/campaigns/{id}/preview", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/versions", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/versions/{version}", c, "versand.lesen", leer.clone(), StatusCode::NOT_FOUND),
-        ("POST", "/admin/api/campaigns/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), ZUSTAND),
+        ("POST", "/admin/api/campaigns/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
         ("POST", "/admin/api/campaigns", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/admin/api/campaigns/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/admin/api/campaigns/{id}/test", c, "versand.bearbeiten", leer.clone(), OK),

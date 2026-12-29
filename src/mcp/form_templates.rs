@@ -309,7 +309,7 @@ pub(super) fn tools() -> Vec<Value> {
         json!({"type": "boolean", "description": "Erst nach Zustimmung der Person: true"});
     let read = json!({"readOnlyHint": true, "openWorldHint": false});
     let change = |destructive: bool| json!({"readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": true, "openWorldHint": false});
-    vec![
+    let mut tools = vec![
         json!({"name": "form_template", "title": "Formular-HTML lesen",
             "description": "Die HTML-Vorlage der Anmeldeformulare eines Newsletters oder das eigene HTML eines Formulars: \
                             Entwurf oder gültige Fassung, was am Veröffentlichen hindert, welche Formulare sich ändern, \
@@ -353,5 +353,10 @@ pub(super) fn tools() -> Vec<Value> {
                             Websites, die für den Newsletter eingetragen sind (signup_protection_save, form_hosts).",
             "inputSchema": {"type": "object", "properties": {"url": {"type": "string", "description": "Adresse der Seite, z. B. https://www.ihre-praxis.de/newsletter"}}, "required": ["url"]},
             "annotations": change(false)}),
-    ]
+    ];
+    for tool in &mut tools {
+        tool["inputSchema"]["properties"]["newsletter"] = json!({"type": "string",
+            "description": "Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"});
+    }
+    tools
 }
