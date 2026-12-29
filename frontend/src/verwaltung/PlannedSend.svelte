@@ -4,6 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, geheZu, germanMoment, zahl } from './api.svelte';
+  import CampaignStatus from './CampaignStatus.svelte';
   import Meldung from './Meldung.svelte';
   import { fromStored, proposal, sendAt, spoken, usable } from './send-time';
   import WhenFields from './WhenFields.svelte';
@@ -54,7 +55,10 @@
 </script>
 
 <section class="rounded-xl border p-5" aria-labelledby="planned" data-testid="planned-send">
-  <h2 id="planned" class="m-0 text-base">Geplanter Versand</h2>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 id="planned" class="m-0 text-base">Geplanter Versand</h2>
+    <span data-testid="zustand"><CampaignStatus status="approved" word="geplant" /></span>
+  </div>
   <p class="m-0 mt-3 text-xl font-semibold first-letter:uppercase">{germanMoment(at).replace(/^am /, '')}</p>
   <p class="m-0 mt-1 text-sm">Geht dann an {readers}. Noch ist nichts gesendet.</p>
   {#if app.darf('versand.freigeben')}
