@@ -31,6 +31,8 @@
   import ConvertBlocks from './ConvertBlocks.svelte';
   import TextEdit from './TextEdit.svelte';
   import { markedMailPart } from './mail-part';
+  import ReaderFrame from './ReaderFrame.svelte';
+  import type { CanvasFrame } from '../signupMails';
   import type { ReportTyped, Typed } from './typed';
   import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
 
@@ -52,6 +54,7 @@
     head,
     headChange = null,
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
+    frame = null,
     htmlError = null,
     emptyNote = null,
     marks = [],
@@ -81,6 +84,8 @@
     /** What was typed into `head` but not saved yet, for the list of changes under "Text ändern". */
     headChange?: { label: string; from: string; to: string; revert: () => void } | null;
     footerNote?: string;
+    /** Logo and footer of a mail or page to readers, shown around the blocks on the canvas instead of `footerNote`. */
+    frame?: CanvasFrame | null;
     htmlError?: string | null;
     /** True while a block is incomplete: the mail program's text then still shows the last complete state. */
     incomplete?: boolean;
@@ -552,7 +557,7 @@
         {:else if blocks?.length}
           <p class="m-0 border-b pb-4 text-sm text-muted-foreground">Einen Baustein in der {target === 'page' ? 'Seite' : 'Mail'} anklicken, um ihn einzustellen.</p>
         {/if}
-        {#if target === 'mail'}
+        {#if target === 'mail' && !frame}
           <Button type="button" variant="outline" size="sm" class="h-auto min-h-9 shrink-0 py-1 whitespace-normal" aria-pressed={hasPage && selected === 0} onclick={editPageLook} data-testid="page-look">Aussehen der ganzen Mail</Button>
         {/if}
         <section class="flex flex-col gap-2" aria-labelledby="palette-title">
@@ -571,35 +576,17 @@
         </section>
       </aside>
 
-      <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas" bind:this={stage} use:styled={canvasPage?.background ?? ''}>
+      <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas" bind:this={stage} use:styled={frame ? '' : (canvasPage?.background ?? '')}>
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
-        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'} use:styled={canvasPage ? `${canvasPage.card};${width === 'desktop' ? `max-width:${canvasPage.width}px` : ''}` : ''}>
-          {#if head}<div role="listitem">{@render head()}</div>{/if}
-          {#if !blocks?.length || (hasPage && blocks.length === 1)}
-            <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-10 text-center {dropAt === 0 ? 'border-[#0054a3] bg-[#eef4fb]' : 'border-[#d1d5db]'}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
-              {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
-              <p class="m-0 text-base text-[#374151]">{allowHtml ? 'Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.' : 'Ziehen Sie einen Baustein hierher.'}</p>
-              <div class="flex flex-wrap justify-center gap-2">
-                <Button type="button" variant="outline" class="border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]" onclick={startWith}>Überschrift und Text</Button>
-                {#if allowHtml}<Button type="button" variant="outline" class="border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>{/if}
-              </div>
-            </div>
+        <!-- With a frame the card is as wide as the finished mail and has no inset of its own: the frame brings them. -->
+        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white text-[#1f2937] {frame ? 'overflow-hidden' : 'px-4 pt-6 pb-2 sm:px-8 sm:pt-8'}" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'} use:styled={frame ? (width === 'desktop' ? 'max-width:600px' : '') : canvasPage ? `${canvasPage.card};${width === 'desktop' ? `max-width:${canvasPage.width}px` : ''}` : ''}>
+          {#if frame}
+            <ReaderFrame {frame} page={target === 'page'}>{@render canvasBody()}</ReaderFrame>
           {:else}
-            {#each layout as row (keys[row[0][0]])}
-              {@render boxed(rowBoxes[row[0][0]] ?? [], row)}
-            {/each}
-            <div class="drop-line end {dropAt === blocks.length ? 'active' : ''}" ondragover={(e) => blocks && over(e, blocks.length)} ondragleave={() => (dropAt = null)} ondrop={(e) => blocks && drop(e, blocks.length)} role="listitem">
-              {#if adding === blocks.length}
-                <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
-                  {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => blocks && insert(k.type, blocks.length)}>{k.label}</button>{/each}
-                </div>
-              {:else}
-                <button type="button" class="add-between" aria-label="Baustein am Ende einfügen" onclick={() => (adding = blocks?.length ?? 0)}><Plus size={14} aria-hidden="true" /> Baustein</button>
-              {/if}
-            </div>
+            {@render canvasBody()}
+            <p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>
           {/if}
-          <p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>
         </div>
       </div>
     </div>
@@ -640,6 +627,33 @@
   <AiAssist bind:open={aiOpen} status={ai} {blocks} {html} {parts} source={aiSource} onapply={applyAi} onused={(used, limit) => ai && (ai = { ...ai, used_today: used, daily_limit: limit })} />
 {/if}
 
+{#snippet canvasBody()}
+          {#if head}<div role="listitem">{@render head()}</div>{/if}
+          {#if !blocks?.length || (hasPage && blocks.length === 1)}
+            <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-10 text-center {dropAt === 0 ? 'border-[#0054a3] bg-[#eef4fb]' : 'border-[#d1d5db]'}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
+              {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
+              <p class="m-0 text-base text-[#374151]">{allowHtml ? 'Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.' : 'Ziehen Sie einen Baustein hierher.'}</p>
+              <div class="flex flex-wrap justify-center gap-2">
+                <Button type="button" variant="outline" class="border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]" onclick={startWith}>Überschrift und Text</Button>
+                {#if allowHtml}<Button type="button" variant="outline" class="border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>{/if}
+              </div>
+            </div>
+          {:else}
+            {#each layout as row (keys[row[0][0]])}
+              {@render boxed(rowBoxes[row[0][0]] ?? [], row)}
+            {/each}
+            <div class="drop-line end {dropAt === blocks.length ? 'active' : ''}" ondragover={(e) => blocks && over(e, blocks.length)} ondragleave={() => (dropAt = null)} ondrop={(e) => blocks && drop(e, blocks.length)} role="listitem">
+              {#if adding === blocks.length}
+                <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
+                  {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => blocks && insert(k.type, blocks.length)}>{k.label}</button>{/each}
+                </div>
+              {:else}
+                <button type="button" class="add-between" aria-label="Baustein am Ende einfügen" onclick={() => (adding = blocks?.length ?? 0)}><Plus size={14} aria-hidden="true" /> Baustein</button>
+              {/if}
+            </div>
+          {/if}
+{/snippet}
+
 <!-- The boxes around a whole row of columns, one inside the other, then the columns. -->
 {#snippet boxed(boxes: string[], row: number[][])}
   {#if boxes.length}
@@ -661,7 +675,7 @@
   {#if blocks}
               <div role="listitem" class="mail-slot">
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="drop-line {dropAt === i ? 'active' : ''} {joined(i) ? 'joined' : canvasPage ? 'flush' : ''}" ondragover={(e) => over(e, i)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, i)}>
+      <div class="drop-line {dropAt === i ? 'active' : ''} {joined(i) ? 'joined' : canvasPage || frame ? 'flush' : ''}" ondragover={(e) => over(e, i)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, i)}>
         {#if adding === i}
           <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
             {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => insert(k.type, i)}>{k.label}</button>{/each}
@@ -722,6 +736,9 @@
   }
   .mail-card :global(a) {
     pointer-events: none;
+  }
+  .mail-card :global(a.frame-link) {
+    pointer-events: auto;
   }
   .mail-card :global(.placeholder-mark) {
     display: inline-block;
