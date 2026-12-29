@@ -828,8 +828,8 @@
     "webkit 768px light",
     "webkit 768px dark"
    ],
-   "status": "accepted",
-   "reason": "Decided in card AFC6A363 (docs/entscheidungen.md, 2026-12-27): a draft is grey, with a symbol."
+   "status": "fixed",
+   "reason": "Not intended: a defect, wrongly accepted here (Lino, 2026-12-29). The grey was meant for newsletter drafts only. Red again with card E0F04C3A."
   },
   {
    "id": "F018",
@@ -878,8 +878,8 @@
     "webkit 768px light",
     "webkit 768px dark"
    ],
-   "status": "accepted",
-   "reason": "Decided in card AFC6A363 (docs/entscheidungen.md, 2026-12-27): a draft is grey, with a symbol."
+   "status": "fixed",
+   "reason": "Not intended: a defect, wrongly accepted here (Lino, 2026-12-29). The grey was meant for newsletter drafts only. Red again with card E0F04C3A."
   },
   {
    "id": "F019",

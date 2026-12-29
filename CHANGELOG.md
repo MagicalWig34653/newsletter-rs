@@ -15,6 +15,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Gibt der Namensdienst keine verlässliche Antwort, heißt es „nicht geprüft“, nie „in Ordnung“. Das gilt auch für die
   Prüfung unter „Absender“.
 
+### Fehler behoben: rote Schilder unter „Mails an Leser“
+- „Änderung noch nicht übernommen“ und „geht gerade nicht raus“ sind wieder rote Schilder mit weißer Schrift. In 1.1.1
+  waren sie grau und leicht zu übersehen. „ausgeschaltet“ bleibt grau.
+
 ### Mails an Leser: „Gestalten“ zeigt Logo und Fuß
 - Unter „Gestalten“ steht um die Bausteine der feste Rahmen der fertigen Mail: oben das Logo, unten Kontaktdaten,
   Impressum und Datenschutz (bei Mails auch, warum sie kommt), mit denselben Abständen. Das gilt auch für die Seiten.
