@@ -5,14 +5,15 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
-### Bestätigungs-Mail: alles antippen und ändern
-- Unter „Gestalten“ ist jedes Teil der Bestätigungs-Mail ein eigener Baustein: Logo, Texte, Knopf, „Warum diese Mail“,
-  Kontakt, Impressum und Datenschutz sowie Hintergrund und Breite der Mail. Alles lässt sich ändern, verschieben und
-  löschen. Vorschau, Test-Mail und echte Mail sind gleich; die Textfassung folgt.
-- Vorhandene Mails sehen nach dem Update aus wie vorher. Ohne Bestätigungslink lässt sich nichts übernehmen; fehlen
-  Impressum oder Datenschutz, steht nur ein Hinweis da.
-- Gilt für die Bestätigungs-Mail aus Bausteinen. Eigenes HTML und reine Textfassungen bleiben, wie sie sind; die
-  anderen Mails an Leser folgen später.
+### Domains & Website: DNS-Einträge je Domain
+- Je Domain steht eine Karte mit den nötigen DNS-Einträgen zum Kopieren und dem Stand je Eintrag (gefunden, fehlt,
+  falsch, nicht geprüft). „Jetzt prüfen“ fragt sofort, zusätzlich prüft das System jeden Tag von selbst.
+- Die Liste der Einträge steht nur noch hier. Unter „Absender“ bleiben der Stand (in Ordnung, fehlt, falsch, nicht
+  geprüft) und ein Link direkt zur Karte der Domain.
+- „Domain hinzufügen“ bereitet eine Domain vor. Entfernen geht nur, solange nichts sie nutzt.
+- Fehlt bei einer genutzten Domain ein Eintrag, steht das auch in der Übersicht. Der Assistent kann dasselbe.
+- Gibt der Namensdienst keine verlässliche Antwort, heißt es „nicht geprüft“, nie „in Ordnung“. Das gilt auch für die
+  Prüfung unter „Absender“.
 
 ### Der Link in der Mail bestätigt sofort
 - Wer den Bestätigungs-Link antippt, ist ohne zweiten Klick angemeldet. Die Seite prüft dafür unsichtbar mit der
@@ -71,6 +72,15 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Ein Bild, das als Logo, Symbol oder Vorschaubild für geteilte Links gewählt ist, lässt sich unter „Medien“ wieder
   löschen. Die Nachfrage sagt, wo es verwendet wird und was danach dort steht.
 - Die Medienliste und die Seite des Bildes nennen diese Verwendungen statt „Noch nicht verwendet“.
+
+### Bestätigungs-Mail: alles antippen und ändern
+- Unter „Gestalten“ ist jedes Teil der Bestätigungs-Mail ein eigener Baustein: Logo, Texte, Knopf, „Warum diese Mail“,
+  Kontakt, Impressum und Datenschutz sowie Hintergrund und Breite der Mail. Alles lässt sich ändern, verschieben und
+  löschen. Vorschau, Test-Mail und echte Mail sind gleich; die Textfassung folgt.
+- Vorhandene Mails sehen nach dem Update aus wie vorher. Ohne Bestätigungslink lässt sich nichts übernehmen; fehlen
+  Impressum oder Datenschutz, steht nur ein Hinweis da.
+- Gilt für die Bestätigungs-Mail aus Bausteinen. Eigenes HTML und reine Textfassungen bleiben, wie sie sind; die
+  anderen Mails an Leser folgen später.
 
 ## [1.1.1] – 2026-12-29
 
