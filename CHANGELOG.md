@@ -52,12 +52,17 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - „Änderung noch nicht übernommen“ und „geht gerade nicht raus“ sind wieder rote Schilder mit weißer Schrift. In 1.1.1
   waren sie grau und leicht zu übersehen. „ausgeschaltet“ bleibt grau.
 
+### Fehler behoben: Einstellungen luden nicht zu Ende
+- Wer unter „Einstellungen“ einen Bereich antippte, während die Seite noch lud, sah dauerhaft nur Platzhalter. Jetzt
+  erscheint der Bereich, sobald die Einstellungen da sind.
+
 ### Mails an Leser: „Gestalten“ zeigt Logo und Fuß
 - Unter „Gestalten“ steht um die Bausteine der feste Rahmen der fertigen Mail: oben das Logo, unten Kontaktdaten,
   Impressum und Datenschutz (bei Mails auch, warum sie kommt), mit denselben Abständen. Das gilt auch für die Seiten.
 - Der Rahmen lässt sich nicht bearbeiten; ein Antippen sagt, wo man Logo und Kontaktdaten ändert. Der graue Satz
   „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist. Bei der Bestätigungs-Mail sind Logo
   und Fuß inzwischen eigene Bausteine (siehe oben).
+- Der Hinweis nach dem Antippen rückt immer ins Bild, auch wenn der Fuß am Handy unter dem Bildrand endet.
 
 ### Newsletter-Gruppen: wer Zugriff bekommt
 - „Gruppe ändern“ nennt vor dem Speichern, wer dadurch Zugriff auf den Newsletter bekommt oder verliert, mit Rollen.
