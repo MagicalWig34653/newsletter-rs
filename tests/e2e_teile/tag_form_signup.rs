@@ -61,6 +61,11 @@ async fn tag_form_signup_subscribes_a_person_who_only_kept_the_tag() {
     );
     assert!(!err, "{text}");
     assert_eq!(app.contact(&email).await.status, "ohne");
+    // One confirmation mail per address in 15 minutes: the first one is long ago.
+    sqlx::query("DELETE FROM notify_log")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
 
     sign_up_and_confirm().await;
     assert_eq!(app.contact(&email).await.status, "subscribed");
