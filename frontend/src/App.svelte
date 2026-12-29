@@ -733,6 +733,32 @@
           <Button type="submit" class={knopf} disabled={sendet}>Anmeldung bestätigen</Button>
         </form>
       {/if}
+    {:else if ansicht === 'abmelden'}
+      <p class={absatz}>
+        Möchten Sie {newsletter ? `den Newsletter „${newsletter}“` : newsletterVon} nicht mehr erhalten? Dann klicken Sie bitte auf den Knopf.
+      </p>
+      <!-- Without JavaScript the button sends the form straight to the unsubscribe link (handled by the program). -->
+      <form method="post" action={`${basis}/unsubscribe?token=${encodeURIComponent(token)}`} class="mt-7" onsubmit={abmelden}>
+        <Button type="submit" class={knopf} disabled={sendet}>Abmelden</Button>
+      </form>
+    {:else if ansicht === 'abgemeldet'}
+      {@render pageContent()}
+      {#if alleAbgemeldet}
+        <p class={absatz}>Sie sind jetzt auch von allen anderen Newslettern abgemeldet.</p>
+      {/if}
+      {#if weitere.length}
+        <div class="mb-5 rounded-lg border border-border p-4">
+          <p class="mb-2 font-semibold">Sie erhalten noch:</p>
+          <ul class="mb-4 text-muted-foreground">
+            {#each weitere as name, i (i)}<li class="break-words">{name}</li>{/each}
+          </ul>
+          <form method="post" onsubmit={(e) => abmelden(e, true)}>
+            <Button type="submit" class={knopf} disabled={sendet}>Auch von allen anderen Newslettern abmelden</Button>
+          </form>
+        </div>
+      {/if}
+    {:else if ansicht === 'geschlossen'}
+      <p class={absatz}>Hier ist gerade keine Anmeldung möglich.</p>
     {:else if ansicht === 'vormerkung-bestaetigen' || ansicht === 'vormerkung-austragen'}
       {#if tag}<p class={absatz}>{tag}</p>{/if}
       {#if ansicht === 'vormerkung-austragen'}
