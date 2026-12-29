@@ -4689,6 +4689,11 @@ Lino: „Ich will einfach nur diese Mail bearbeiten können.“ Step 1 covers on
   a new address. **Reason:** the entry showed „Danke“ and did nothing, against the decision of 21.12. that a tag form
   signs up to the newsletter.
 
+- **Wording:** every form, with a tag or without, says „Ja, ich möchte den Newsletter erhalten. Ich kann mich
+  jederzeit abmelden.“ next to the box, and that sentence is the stored proof (acceptance 2026-12-29: the tag
+  form's old sentence did not name the newsletter). Embed codes already on a website keep the old sentence until
+  they are inserted again.
+
 ## 2026-12-26 – Domain check of new addresses (card 103686A2)
 
 - **Rule:** MX, otherwise A or AAAA (RFC 5321). Refused only when DNS says so clearly: the domain does not exist, a
@@ -4730,6 +4735,17 @@ for it). Measured with Chromium driven by Playwright (`e2e/confirm-link.mjs`):
 So the check stops scanners that only fetch or that run an undisguised automated browser. It does not stop one that
 disguises itself as a person, or one that presses buttons (as with the button before). Not measured: real mail
 security products, and Firefox or Safari engines as the scanner.
+
+**Added 2026-12-29 (acceptance):**
+
+- The cases of the table give the same result in Chromium, WebKit and Firefox (`e2e/confirm-link.mjs` runs all three;
+  the pictures are a CI artifact). Exception: the headless user agent exists only in Chromium.
+- The button also comes when the script of the check never arrives: the ten seconds count from the start, not from the
+  loaded script.
+- On a customer's address the button without JavaScript counts only for that customer's links, like the API.
+- The link that confirms a **changed address** uses the same page, so it confirms by itself too. It belongs to no
+  subscription: no way (`check` or `button`) is recorded and a second opening says the link is no longer valid.
+  Unchanged on purpose until the brain decides otherwise.
 
 ## 2026-12-25 – Medien: Verwendung als Logo, Symbol und Vorschaubild zählt wie jede andere (Karte 6E3E358F)
 

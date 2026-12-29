@@ -198,6 +198,7 @@ jobs:
       - name: End-to-end tests
         env:
           STATUS_REVIEW_IMAGES: ${{ needs.level.outputs.status-pictures == 'true' && format('{0}/status-review', runner.temp) || '' }}
+          CONFIRM_IMAGES: ${{ matrix.part == 'browser-core' && format('{0}/confirm-images', runner.temp) || '' }}
         run: |
           set -o pipefail
           run_e2e() {
@@ -223,6 +224,14 @@ jobs:
           path: ${{ runner.temp }}/status-tests.log
           if-no-files-found: ignore
           retention-days: 3
+      # The pages behind a confirmation link in Chromium, WebKit and Firefox, as readers see them.
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.part == 'browser-core'
+        with:
+          name: confirm-link-pictures
+          path: ${{ runner.temp }}/confirm-images
+          if-no-files-found: ignore
+          retention-days: 7
       # The measuring rules of the click-through (.github/workflows/ui-check.yml) in all three engines.
       - name: UI check rules in Chromium, Firefox and WebKit
         if: matrix.part == 'browser-core'

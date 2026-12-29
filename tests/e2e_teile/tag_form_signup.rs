@@ -14,6 +14,19 @@ async fn tag_form_signup_subscribes_a_person_who_only_kept_the_tag() {
         json!({"name": "Shop", "tag": "Shop", "integration": "domain"}),
     );
     assert!(!err, "{text}");
+    assert!(
+        text.contains("Es meldet zum Newsletter an und setzt den Tag"),
+        "{text}"
+    );
+    // The sentence next to the box, as the script of the embed code sends it along.
+    let sentence = way["snippet"]
+        .as_str()
+        .unwrap()
+        .split(r#"name="consent" required> "#)
+        .nth(1)
+        .and_then(|rest| rest.split("</label>").next())
+        .unwrap()
+        .to_string();
     let action = format!(
         "{}/api/ways/{}",
         app.base,
@@ -29,7 +42,7 @@ async fn tag_form_signup_subscribes_a_person_who_only_kept_the_tag() {
             .http
             .post(&action)
             .header("content-type", "text/plain")
-            .body(json!({"email": email, "consent": true}).to_string())
+            .body(json!({"email": email, "consent": true, "consent_text": sentence}).to_string())
             .send()
             .await
             .unwrap();
@@ -63,6 +76,23 @@ async fn tag_form_signup_subscribes_a_person_who_only_kept_the_tag() {
     };
     sign_up_and_confirm().await;
     assert_eq!(app.contact(&email).await.status, "subscribed");
+    let proof: String = sqlx::query_scalar(
+        "SELECT a.consent_wording FROM abos a JOIN contacts c ON c.id = a.contact_id WHERE c.email = ?",
+    )
+    .bind(&email)
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    assert!(proof.contains("Newsletter"), "{proof}");
+    // The tag request confirmed by the same click must not wipe how the subscription was confirmed.
+    let method: Option<String> = sqlx::query_scalar(
+        "SELECT a.confirm_method FROM abos a JOIN contacts c ON c.id = a.contact_id WHERE c.email = ?",
+    )
+    .bind(&email)
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(method.as_deref(), Some("check"));
 
     // Staff take the newsletter away as set by mistake: the tag and its proof stay.
     let (err, text, _) = mcp.werkzeug(
