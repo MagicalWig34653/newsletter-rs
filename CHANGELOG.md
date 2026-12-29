@@ -19,6 +19,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Wer den Bestätigungs-Link antippt, ist ohne zweiten Klick angemeldet. Die Seite prüft dafür unsichtbar mit der
   Torwache; der Knopf erscheint nur ohne JavaScript oder wenn die Prüfung nicht klappt. Das reine Abrufen der Adresse
   bestätigt niemanden. Gilt für Newsletter-Anmeldung und Tag-Vormerkung, auch auf eigener Domain.
+- Grenze der Prüfung: Sie hält Programme auf, die Links nur abrufen oder sich als Automat zu erkennen geben. Ein
+  Programm, das sich als Mensch ausgibt oder den Knopf drückt, bestätigt trotzdem.
 - Ein zweites Öffnen zeigt „Sie sind schon angemeldet“ statt „Link nicht mehr gültig“.
 - Der Nachweis der Einwilligung hält fest, ob nach Sicherheitsprüfung oder per Knopf bestätigt wurde.
 - **Eigene Website (PHP):** Damit auch dort ohne Klick bestätigt wird, die PHP-Bibliothek und `newsletter.php` neu
@@ -33,6 +35,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 - Wer den Tag schon hatte, aber nicht (mehr) im Newsletter war (zum Beispiel als „falsch zugeordnet“ entfernt),
   bekam beim erneuten Eintragen keine Mail. Jetzt kommt die Bestätigungs-Mail wie bei jeder Anmeldung.
+- Der Satz am Häkchen eines Formulars mit Tag nennt jetzt den Newsletter. **Schon eingebaute Formulare:** den Code
+  neu auf der Website einsetzen.
 
 ### Fehler behoben: Mail-Editor fragt nicht mehr ständig nach
 - Ein offener Entwurf mit Bausteinen wurde etwa viermal pro Sekunde neu aufgebaut, auch wenn niemand tippte. Jetzt nur
