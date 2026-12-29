@@ -78,13 +78,23 @@ A fourth reviewer checked that list (`5fe44235`). The styles held, the elements 
 | high | Border and spacing a `<fieldset>` has without any style did not count | counts as 48 px each |
 | low | `flex:1` on the text was refused; the documentation claimed more than the code did | allowed; corrected |
 
-Found along the way and closed: borders whose width is a name or left out (`thick solid`), a fieldset with
-`display:inline`, `em` in a heading.
+A fifth reviewer (`4df666ea`) found the borders:
 
-Templates put together at random and accepted by the check were laid out in the browsers, and every second letter of the
-sentence was looked up. In the last set of 12000 (nested up to twelve levels, with lines, boxes and long words) none cut
-it off: 6000 in Chromium at 300 and 390 px, 4000 each in Firefox and WebKit at 300 px. This is a sample, no proof, and
-without the CSS of a website.
+| Rating | Finding | Now |
+|---|---|---|
+| high | A border with a colour like `rgb(0 0 0)` counted as no width; with many empty elements in a row the sentence was outside of the form | borders are read word by word and refused when a part is not known; at most one empty element in the label |
+| medium | The same around the label left one letter per line | same, and spacing and borders take 160 px in all instead of 240 |
+| medium | Hundreds of `<br>` or empty elements put the sentence far below its box | at most five `<br>` and one empty element |
+| info | `<h6>` around the label makes the sentence small | the label stands in no heading |
+
+Found along the way and closed: a fieldset with `display:inline`, `em` in a heading, `box-sizing` with a small `max-width`,
+percentages in `vertical-align`, lengths with a plus sign.
+
+Templates put together at random and accepted by the check were laid out in the browsers: every second letter of the
+sentence inside the form, at least three letters in a line, the sentence at most 350 px from its box. In the last set of
+12000 (up to twelve levels, with lines, boxes, long words, empty elements and odd ways to write a border) all of them
+passed: 6000 in Chromium at 300 and 390 px, 4000 each in Firefox and WebKit at 300 px. The same measurement recognises the
+five templates of the fifth reviewer. This is a sample, no proof, and without the CSS of a website.
 
 **Accepted by the owner of the project (29.12.2026):** a class of the website (`sr-only`) or an area in the colour of the text
 can still hide the sentence. Rules for styles cannot prevent that. Only people with the right can do it, and whoever looks

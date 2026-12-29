@@ -32,7 +32,7 @@ const CONSENT_STYLE: &[(&str, &str)] = &[
     ("overflow-wrap", "anywhere"),
 ];
 /// Spacing (px) around and in the consent, all together: more could push the sentence over the edge of a phone.
-const MAX_CONSENT_ROOM: f64 = 240.0;
+const MAX_CONSENT_ROOM: f64 = 160.0;
 
 /// What a newsletter starts with. No look of its own: the classes are styled by the website.
 pub const DEFAULT: &str = r#"<h3 class="nl-heading">{{heading}}</h3>
@@ -220,6 +220,9 @@ struct Walk<'a> {
     checks: usize,
     /// Spacing around and in the consent, in px.
     consent_room: f64,
+    /// Elements without text, and line breaks, in the label of the consent.
+    consent_empty: usize,
+    consent_breaks: usize,
 }
 
 /// Position in the tree that some elements depend on.
@@ -261,6 +264,8 @@ pub fn check(html: &str, values: &Values) -> Checked {
         privacy: 0,
         checks: 0,
         consent_room: 0.0,
+        consent_empty: 0,
+        consent_breaks: 0,
     };
     let nodes = html_read::parse(html);
     let (parts, _) = w.children(&nodes, Place::default());
@@ -634,6 +639,12 @@ impl Walk<'_> {
                     "Die Einwilligung steht bitte nicht in der <legend>, sondern darunter.",
                 );
             }
+            if matches!(name, "h2" | "h3" | "h4" | "h5" | "h6") {
+                self.problem_at(
+                    start,
+                    "Die Einwilligung steht bitte nicht in einer Überschrift.",
+                );
+            }
             // It would grow with its widest content, and the consent with it.
             if name == "fieldset" {
                 part = part.styled(&[("min-width", "0")]);
@@ -744,11 +755,24 @@ impl Walk<'_> {
                      <i>, <u>, <small>, <br>).",
                 );
             }
-            let place = if p.text().is_empty() {
-                Beside::Empty
-            } else {
-                Beside::Text
-            };
+            let empty = p.text().trim().is_empty();
+            // Many of them would push the sentence aside or far away from its box.
+            if *name == "br" {
+                self.consent_breaks += 1;
+            } else if empty && *name != "input" {
+                self.consent_empty += 1;
+            }
+            if (*name == "br" && self.consent_breaks == MAX_CONSENT_BREAKS + 1)
+                || (*name != "br" && empty && self.consent_empty == 2)
+            {
+                self.problem_at(
+                    start,
+                    format!(
+                        "Im <label> der Einwilligung stehen höchstens ein leeres Element und {MAX_CONSENT_BREAKS} <br>."
+                    ),
+                );
+            }
+            let place = if empty { Beside::Empty } else { Beside::Text };
             self.consent_beside(p, children.len(), place, start);
             for c in children {
                 self.consent_inside(c, start);
@@ -907,7 +931,6 @@ const CONSENT_PROPERTIES: &[&str] = &[
     "border-style",
     "border-top",
     "border-width",
-    "box-sizing",
     "column-gap",
     "display",
     "flex-direction",
@@ -936,17 +959,42 @@ const CONSENT_PROPERTIES: &[&str] = &[
     "vertical-align",
 ];
 /// Elements for text in the label of the consent; HTML allows no boxes there anyway.
+const MAX_CONSENT_BREAKS: usize = 5;
 const CONSENT_TEXT: &[&str] = &["span", "strong", "b", "em", "i", "u", "small", "br"];
 /// Narrower (px) than this, nobody could read the sentence.
 const MIN_CONSENT_WIDTH: f64 = 200.0;
 
-const BORDERS: &[&str] = &[
-    "border",
-    "border-left",
-    "border-right",
-    "border-style",
-    "border-width",
-];
+/// The width (px) this border has on one side, or the widths together; `None` when it is written in a way not known here.
+fn border(value: &str) -> Option<f64> {
+    if matches!(value, "none" | "0") {
+        return Some(0.0);
+    }
+    let mut rest = value.to_string();
+    while let Some(open) = rest.find('(') {
+        let name = rest[..open].rfind(' ').map_or(0, |i| i + 1);
+        if !matches!(&rest[name..open], "rgb" | "rgba" | "hsl" | "hsla") {
+            return None;
+        }
+        let close = open + rest[open..].find(')')?;
+        rest.replace_range(name..=close, " ");
+    }
+    let mut widths = Vec::new();
+    for word in rest.split_ascii_whitespace() {
+        if word.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
+            widths.push(px(word)?);
+        } else if matches!(word, "thin" | "medium" | "thick") {
+            widths.push(5.0);
+        } else if !word.starts_with('#') && !word.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return None;
+        }
+    }
+    // `solid` alone has the usual width.
+    Some(if widths.is_empty() {
+        5.0
+    } else {
+        widths.iter().sum()
+    })
+}
 
 /// A length in px, generously rounded up; `None` for everything else.
 fn px(word: &str) -> Option<f64> {
@@ -1008,49 +1056,37 @@ fn room(style: &[(String, String)], children: usize, place: Beside) -> Option<f6
             // The text takes what is left.
             "flex" if value == "1" && place == Beside::Text => continue,
             "flex" => return None,
-            "flex-shrink" => continue,
+            "flex-shrink" | "border-color" | "border-radius" => continue,
+            "border" | "border-style" | "border-width" => {
+                sum += 2.0 * border(&value)?;
+                continue;
+            }
+            "border-top" | "border-right" | "border-bottom" | "border-left" => {
+                sum += border(&value)?;
+                continue;
+            }
+            "vertical-align" if value.contains(|c: char| c.is_ascii_digit()) => return None,
             _ => {}
         }
-        let spacing = property.starts_with("margin") || property.starts_with("padding");
-        let times = if property.ends_with("gap") {
+        let gap = property.ends_with("gap");
+        let spacing = gap || property.starts_with("margin") || property.starts_with("padding");
+        if !spacing && property != "width" {
+            continue;
+        }
+        let times = if gap {
             children as f64
         // One value for the left and the right side.
         } else if matches!(
             property,
-            "margin"
-                | "margin-inline"
-                | "padding"
-                | "padding-inline"
-                | "border"
-                | "border-style"
-                | "border-width"
+            "margin" | "margin-inline" | "padding" | "padding-inline"
         ) {
             2.0
         } else {
             1.0
         };
-        // `solid` alone has the usual width, and a width may be a name.
-        if BORDERS.contains(&property) && value != "none" {
-            let named = ["thin", "medium", "thick"];
-            let words = value.split_ascii_whitespace();
-            let names = words.clone().filter(|w| named.contains(w)).count();
-            let numbers = words
-                .filter(|w| w.starts_with(|c: char| c.is_ascii_digit() || c == '.'))
-                .count();
-            sum += times * 5.0 * names.max(usize::from(numbers == 0)) as f64;
-        }
-        for word in value.split([' ', ',', '(', ')', '/']) {
-            if word.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
-                // The numbers of a colour or a weight take no room.
-                if spacing
-                    || property == "width"
-                    || property.ends_with("gap")
-                    || word.ends_with(char::is_alphabetic)
-                {
-                    sum += times * px(word)?;
-                }
-            } else if property == "width" || (spacing && !matches!(word, "" | "auto")) {
-                return None;
+        for word in value.split_ascii_whitespace() {
+            if !(spacing && word == "auto") {
+                sum += times * px(word)?;
             }
         }
     }
@@ -2416,6 +2452,62 @@ mod security_review {
             deep(2, label),
             format!("<div style=\"border:1px solid;padding:16px 24px\">{label}</div>"),
             "<label><input type=checkbox name=consent> <span><strong>{{consent_text}}</strong><br><small>Jederzeit kündbar.</small></span></label>".to_string(),
+        ] {
+            assert_eq!(check(&with_label(&html), &values()).problems, [], "{html}");
+        }
+    }
+
+    /// Whatever a border is written like, it takes room; and the sentence stands next to its box.
+    #[test]
+    fn the_sentence_stays_next_to_its_box_and_wide_enough() {
+        let label = "<label><input type=checkbox name=consent>{{consent_text}}</label>";
+        let around = |style: &str, n: usize| {
+            format!(
+                "{}{label}{}",
+                format!("<div style=\"{style}\">").repeat(n),
+                "</div>".repeat(n)
+            )
+        };
+        let row = |between: &str| {
+            format!(
+                "<label style=\"display:flex\"><input type=checkbox name=consent>{between}<span style=\"flex:1\">{{{{consent_text}}}}</span></label>"
+            )
+        };
+        let mut accepted = Vec::new();
+        for html in [
+            row(&"<span style=\"border:solid rgb(255 255 255)\"></span>".repeat(170)),
+            row(&"<span></span>".repeat(20)),
+            row(&"<b> </b>".repeat(20)),
+            row("<span style=\"border:solid rgb(0 0 0 / 0) 190px\"></span>"),
+            around("padding-left:10px;border-left:solid rgb(0 0 0)", 12),
+            around("padding-left:10px;border-left:solid hsl(0 0% 100%)", 12),
+            around("border-left:+200px solid", 1),
+            around("border-left:calc(100px + 100px) solid", 1),
+            around("border-left:1e3px solid", 1),
+            around("border-left:min(500px,900px) solid", 1),
+            around("box-sizing:border-box;max-width:200px;padding:0 60px", 1),
+            around("padding:0 100px", 1),
+            format!(
+                "<label><input type=checkbox name=consent>{}{{{{consent_text}}}}</label>",
+                "<br>".repeat(30)
+            ),
+            format!("<h6>{label}</h6>"),
+            format!("<h2><div>{label}</div></h2>"),
+        ] {
+            if check(&with_label(&html), &values()).problems.is_empty() {
+                accepted.push(html);
+            }
+        }
+        assert_eq!(accepted, [""; 0]);
+        for html in [
+            row("<span class=\"mark\"></span>"),
+            around("border:1px solid rgb(0 0 0 / 20%);padding:16px 24px", 1),
+            around(
+                "border:0;border-left:3px solid #0054a3;padding-left:12px",
+                1,
+            ),
+            "<label><input type=checkbox name=consent><br>{{consent_text}}<br>Jederzeit.</label>"
+                .to_string(),
         ] {
             assert_eq!(check(&with_label(&html), &values()).problems, [], "{html}");
         }
