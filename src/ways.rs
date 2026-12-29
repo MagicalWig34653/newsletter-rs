@@ -1,5 +1,6 @@
 //! Website opt-in forms. Both integrations share the existing interest list and confirmation template.
 
+use crate::form_html::Part;
 use crate::store::{Store, StoreError};
 use crate::util::html_escape;
 use chrono::{DateTime, Utc};
@@ -69,6 +70,38 @@ impl TryFrom<String> for BotProtection {
     }
 }
 
+/// Where the fields of an HTML form come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldSource {
+    /// They stand in the page of the website; a change needs the code set again.
+    #[default]
+    Website,
+    /// The page asks for them (`form_templates`); a change shows at once.
+    System,
+}
+
+impl FieldSource {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Website => "website",
+            Self::System => "system",
+        }
+    }
+}
+
+impl TryFrom<String> for FieldSource {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "website" => Ok(Self::Website),
+            "system" => Ok(Self::System),
+            _ => Err("Invalid field source"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Way {
     pub id: u64,
@@ -100,9 +133,32 @@ pub struct Way {
     /// The newsletter's privacy address, read along for [`Way::privacy_link`].
     #[serde(skip)]
     pub newsletter_privacy_url: Option<String>,
+    #[sqlx(try_from = "String")]
+    pub field_source: FieldSource,
+    pub heading: Option<String>,
+    /// `None`: [`BUTTON_TEXT`].
+    pub button_label: Option<String>,
+    /// `None`: the sentence of the program.
+    pub consent_text: Option<String>,
+    /// When a website first asked for the fields (`FieldSource::System`).
+    pub embed_seen_at: Option<chrono::NaiveDateTime>,
+    /// The form has its own HTML instead of the newsletter's template.
+    pub own_template: bool,
 }
 
 impl Way {
+    pub fn button_text(&self) -> &str {
+        self.button_label.as_deref().unwrap_or(BUTTON_TEXT)
+    }
+
+    /// Wording next to the checkbox: the form's own, otherwise a form without tag asks for the newsletter itself.
+    pub fn consent_sentence(&self) -> &str {
+        self.consent_text.as_deref().unwrap_or(match self.tag_id {
+            Some(_) => CONSENT_TEXT,
+            None => NEWSLETTER_CONSENT_TEXT,
+        })
+    }
+
     /// Where the privacy link of the embed code leads: the form's own address, else the newsletter's.
     pub fn privacy_link(&self) -> Option<&str> {
         self.privacy_url
@@ -140,10 +196,16 @@ pub struct WayInput {
     pub confirmation_mail: Option<bool>,
     /// New privacy address; empty removes it, `None` keeps the saved one.
     pub privacy_url: Option<String>,
+    /// `None` keeps it (a new form: fields on the website).
+    pub field_source: Option<FieldSource>,
+    /// Texts of the form; empty goes back to the program's, `None` keeps the saved one.
+    pub heading: Option<String>,
+    pub button_label: Option<String>,
+    pub consent_text: Option<String>,
 }
 
 /// A whole https address, or an anchor on the page of the form (`#name`): the link never runs a script.
-fn privacy_address(a: &str) -> bool {
+pub(crate) fn privacy_address(a: &str) -> bool {
     match a.strip_prefix('#') {
         Some(name) => {
             !name.is_empty()
@@ -227,6 +289,33 @@ pub fn check(e: &WayInput) -> Result<(), FieldError> {
             "Bitte geben Sie eine ganze Adresse mit https:// ein oder einen Anker auf derselben Seite, zum Beispiel #datenschutz.",
         ));
     }
+    let too_long = |t: &Option<String>, max: usize| {
+        t.as_deref().is_some_and(|t| t.trim().chars().count() > max)
+    };
+    if too_long(&e.heading, 200) {
+        return Err((
+            "heading",
+            "Die Überschrift darf höchstens 200 Zeichen lang sein.",
+        ));
+    }
+    if too_long(&e.button_label, 80) {
+        return Err((
+            "button_label",
+            "Der Knopftext darf höchstens 80 Zeichen lang sein.",
+        ));
+    }
+    if too_long(&e.consent_text, 600) {
+        return Err((
+            "consent_text",
+            "Der Einwilligungstext darf höchstens 600 Zeichen lang sein.",
+        ));
+    }
+    if e.integration == Some(Integration::Php) && e.field_source == Some(FieldSource::System) {
+        return Err((
+            "field_source",
+            "Mit der PHP-Bibliothek stehen die Felder immer auf der Website.",
+        ));
+    }
     Ok(())
 }
 
@@ -250,7 +339,10 @@ const COLUMNS: &str = "w.id, w.public_id, w.name, w.tag_id, t.name AS tag_name, 
                        w.turnstile_site_key, w.turnstile_secret AS turnstile_secret_enc, \
                        (w.turnstile_secret IS NOT NULL AND w.turnstile_secret <> '') AS turnstile_secret_set, COALESCE(w.confirmation_mail, TRUE) AS confirmation_mail, \
                        w.integration, w.published, w.test_email, w.link_host, w.link_page, w.privacy_url, \
-                       (SELECT m.datenschutz_url FROM mandanten m WHERE m.id = w.mandant_id) AS newsletter_privacy_url";
+                       (SELECT m.datenschutz_url FROM mandanten m WHERE m.id = w.mandant_id) AS newsletter_privacy_url, \
+                       w.field_source, w.heading, w.button_label, w.consent_text, w.embed_seen_at, \
+                       EXISTS (SELECT 1 FROM form_templates own WHERE own.form_id = w.id AND own.in_use \
+                               AND own.html IS NOT NULL) AS own_template";
 
 fn conflict(e: sqlx::Error) -> StoreError {
     match e.as_database_error() {
@@ -391,8 +483,9 @@ impl Store {
         }
         let r = sqlx::query(
             "INSERT INTO optin_ways
-             (mandant_id, public_id, name, tag_id, turnstile, bot_protection, turnstile_site_key, turnstile_secret, integration, confirmation_mail, privacy_url, published)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE)",
+             (mandant_id, public_id, name, tag_id, turnstile, bot_protection, turnstile_site_key, turnstile_secret, integration, confirmation_mail, privacy_url,
+              field_source, heading, button_label, consent_text, published)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE)",
         )
         .bind(self.mandant())
         .bind(new_public_id())
@@ -404,7 +497,11 @@ impl Store {
         .bind(&e.turnstile_secret)
         .bind(e.integration.unwrap_or_default().as_str())
         .bind(e.confirmation_mail.unwrap_or(true))
-        .bind(privacy(e))
+        .bind(trimmed(&e.privacy_url))
+        .bind(e.field_source.unwrap_or_default().as_str())
+        .bind(trimmed(&e.heading))
+        .bind(trimmed(&e.button_label))
+        .bind(own_consent(e))
         .execute(self.pool())
         .await
         .map_err(conflict)?;
@@ -415,6 +512,11 @@ impl Store {
     pub async fn way_update(&self, id: u64, e: &WayInput) -> Result<(), StoreError> {
         self.own_tag(e.tag_id).await?;
         let existing = self.way_by_id(id).await?;
+        if existing.integration == Integration::Php && e.field_source == Some(FieldSource::System) {
+            return Err(StoreError::State(
+                "Mit der PHP-Bibliothek stehen die Felder immer auf der Website.".into(),
+            ));
+        }
         if e.integration
             .is_some_and(|integration| integration != existing.integration)
         {
@@ -446,7 +548,11 @@ impl Store {
                  name = ?, tag_id = ?, turnstile = ?, bot_protection = ?, turnstile_site_key = ?,
                  turnstile_secret = COALESCE(?, turnstile_secret),
                  confirmation_mail = COALESCE(?, confirmation_mail),
-                 privacy_url = IF(?, ?, privacy_url)
+                 privacy_url = IF(?, ?, privacy_url),
+                 field_source = COALESCE(?, field_source),
+                 heading = IF(?, ?, heading),
+                 button_label = IF(?, ?, button_label),
+                 consent_text = IF(?, ?, consent_text)
              WHERE id = ? AND mandant_id = ?",
         )
         .bind(e.tag_id)
@@ -462,7 +568,14 @@ impl Store {
         .bind(&e.turnstile_secret)
         .bind(e.confirmation_mail)
         .bind(e.privacy_url.is_some())
-        .bind(privacy(e))
+        .bind(trimmed(&e.privacy_url))
+        .bind(e.field_source.map(FieldSource::as_str))
+        .bind(e.heading.is_some())
+        .bind(trimmed(&e.heading))
+        .bind(e.button_label.is_some())
+        .bind(trimmed(&e.button_label))
+        .bind(e.consent_text.is_some())
+        .bind(own_consent(e))
         .bind(id)
         .bind(self.mandant())
         .execute(self.pool())
@@ -542,15 +655,21 @@ fn site_key(e: &WayInput) -> Option<String> {
         .map(String::from)
 }
 
-fn privacy(e: &WayInput) -> Option<String> {
-    e.privacy_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|a| !a.is_empty())
-        .map(String::from)
+fn trimmed(text: &Option<String>) -> Option<String> {
+    text.as_deref()
+        .map(|t| crate::html_read::collapse(t.trim()).trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
+/// The sentence of the program is not stored: it follows the form when its tag changes.
+fn own_consent(e: &WayInput) -> Option<String> {
+    trimmed(&e.consent_text).filter(|t| t != CONSENT_TEXT && t != NEWSLETTER_CONSENT_TEXT)
 }
 
 pub fn install_instructions(way: &Way, protection: bool) -> &'static str {
+    if way.field_source == FieldSource::System {
+        return "Öffnen Sie die Zielseite im Website-Editor. Fügen Sie im Seiteninhalt an der gewünschten Stelle einen HTML-Codeblock ein und kopieren Sie die Zeilen hinein, nur dieses eine Mal: Änderungen an Vorlage und Texten erscheinen danach von selbst. Bei mehreren Formularen auf einer Seite reicht die Skriptzeile einmal. Sperrt Ihre Website fremde Skripte, muss die Adresse des Newslettersystems dort freigegeben werden (Skripte und Verbindungen).";
+    }
     match (way.integration, Check::of(way, protection)) {
         (Integration::Domain, Check::Off) => concat!(domain_steps!(), classes!("")),
         (Integration::Domain, Check::Turnstile) => concat!(
@@ -622,18 +741,12 @@ impl Check {
 }
 
 const CONSENT_TEXT: &str = "Ja, ich möchte informiert werden. Ich kann mich jederzeit austragen.";
-const NEWSLETTER_CONSENT_TEXT: &str =
+pub(crate) const NEWSLETTER_CONSENT_TEXT: &str =
     "Ja, ich möchte den Newsletter erhalten. Ich kann mich jederzeit abmelden.";
-
-/// Wording next to the checkbox: a form without tag asks for the newsletter itself.
-fn consent_text(way: &Way) -> &'static str {
-    match way.tag_id {
-        Some(_) => CONSENT_TEXT,
-        None => NEWSLETTER_CONSENT_TEXT,
-    }
-}
+pub(crate) const BUTTON_TEXT: &str = "Eintragen";
+pub(crate) const EMPTY_EMAIL_TEXT: &str = "Bitte geben Sie Ihre E-Mail-Adresse ein.";
 const IMMEDIATE_TEXT: &str = "Danke, Sie sind eingetragen.";
-const PENDING_TEXT: &str = "Danke! Bitte schauen Sie in Ihr Postfach.";
+pub(crate) const PENDING_TEXT: &str = "Danke! Bitte schauen Sie in Ihr Postfach.";
 /// Room for three lines under the button, so a message never pushes the page (the second value where `lh` is known).
 /// The box of the protection's widget shows nothing, from the first moment on: nothing moves when it starts.
 const HIDDEN_STYLE: &str = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
@@ -693,15 +806,16 @@ fn privacy_line(address: Option<&str>) -> String {
     })
 }
 
-fn form_fields(widget: &str, consent_text: &str, privacy: Option<&str>) -> String {
-    let privacy = privacy_line(privacy);
+fn form_fields(widget: &str, consent_text: &str, way: &Way) -> String {
+    let privacy = privacy_line(way.privacy_link());
+    let button = html_escape(way.button_text());
     // The e-mail field has no visible label text: a placeholder shows it and `aria-label` names it for screen readers.
     // The consent text stays visible next to its box; the script reads it through the label around the box.
     format!(
         r#"  <input class="nl-email" type="email" name="email" placeholder="Ihre E-Mail" aria-label="E-Mail-Adresse" required autocomplete="email">
   <label class="nl-consent"><input type="checkbox" name="consent" required> {consent_text}</label>{privacy}
   <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" hidden style="display:none">{widget}
-  <button class="nl-submit" type="submit">Eintragen</button>"#
+  <button class="nl-submit" type="submit">{button}</button>"#
     )
 }
 
@@ -814,6 +928,77 @@ impl CheckScript {
     }
 }
 
+/// The box of the bot check for fields that come from the newsletter system; the served script starts it.
+pub(crate) fn check_box(way: &Way, protection: Option<&str>) -> Option<Part> {
+    match (Check::of(way, protection.is_some()), protection) {
+        (Check::Protection, Some(key)) => Some(
+            Part::element(
+                "div",
+                &[
+                    ("class", "nl-check"),
+                    ("data-sitekey", key),
+                    ("data-form", &way.public_id),
+                    ("data-action", crate::signup_guard::ACTION),
+                ],
+                vec![],
+            )
+            .styled(
+                &HIDDEN_STYLE
+                    .split(';')
+                    .filter_map(|d| d.split_once(':'))
+                    .collect::<Vec<_>>(),
+            ),
+        ),
+        (Check::Turnstile, _) => way.turnstile_site_key.as_deref().map(|key| {
+            Part::element(
+                "div",
+                &[("class", "nl-turnstile"), ("data-sitekey", key)],
+                vec![],
+            )
+        }),
+        _ => None,
+    }
+}
+
+/// The field no person sees or fills.
+pub(crate) fn honeypot() -> Part {
+    Part::element(
+        "input",
+        &[
+            ("type", "text"),
+            ("name", "website"),
+            ("tabindex", "-1"),
+            ("autocomplete", "off"),
+            ("aria-hidden", "true"),
+            ("hidden", ""),
+        ],
+        vec![],
+    )
+    .styled(&[("display", "none")])
+}
+
+/// Embed code of a form whose fields come from the newsletter system: a place that keeps its height, with a way to
+/// sign up in it for readers without the script, and the script line. It never changes again.
+/// `signup`: address of the signup page; `None` when it is switched off.
+pub fn system_snippet(public_url: &str, way: &Way, signup: Option<&str>) -> String {
+    let base = html_escape(public_url.trim_end_matches('/'));
+    let inside = match signup {
+        Some(url) => format!(
+            "<a href=\"{}\">Zum Newsletter anmelden</a>",
+            html_escape(url)
+        ),
+        None => {
+            "Das Anmeldeformular wird geladen. Erscheint es nicht, laden Sie die Seite bitte neu."
+                .into()
+        }
+    };
+    format!(
+        "<div data-newsletter-form=\"{}\" style=\"min-height:22rem\">\n  {inside}</div>\n\
+         <script src=\"{base}{FORM_SCRIPT_PATH}\" async></script>",
+        html_escape(&way.public_id)
+    )
+}
+
 /// `protection`: sitekey of the signup protection for forms; it replaces Cloudflare Turnstile in the embed code.
 pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String {
     let base = public_url.trim_end_matches('/');
@@ -918,7 +1103,7 @@ fn submit_handler(token: &str, reset: &str) -> String {
 
 /// Path of the served form script. It carries the contract with the markup of the forms: a change that old markup
 /// cannot live with gets a new path, this one stays.
-pub const FORM_SCRIPT_PATH: &str = "/forms/v1.js";
+pub const FORM_SCRIPT_PATH: &str = "/embed/v1.js";
 
 const TURNSTILE_SCRIPT: &str =
     "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
@@ -992,8 +1177,8 @@ fn domain_snippet(
     let id = format!("nl-{}", way.public_id);
     let fields = form_fields(
         widget.unwrap_or_default(),
-        consent_text(way),
-        way.privacy_link(),
+        &html_escape(way.consent_sentence()),
+        way,
     );
     // The answer of the check: `turnstile` with Turnstile, `check` with the protection (the API takes both);
     // without a check there is none.
@@ -1038,9 +1223,12 @@ fn php_snippet(
     let fields = form_fields(
         widget.unwrap_or_default(),
         "<?= htmlspecialchars(CONSENT_TEXT, ENT_QUOTES, 'UTF-8') ?>",
-        way.privacy_link(),
+        way,
     );
-    let consent = consent_text(way);
+    let consent = way
+        .consent_sentence()
+        .replace('\\', "\\\\")
+        .replace('\'', "\\'");
     // The form field of the answer (Turnstile's widget fills its own, the script fills `check` for the protection);
     // without a check the form sends none.
     let answer = check.map_or("''".to_string(), |c| format!("$field('{}')", c.field));
@@ -1161,7 +1349,84 @@ mod protection_tests {
             link_page: None,
             privacy_url: None,
             newsletter_privacy_url: None,
+            field_source: FieldSource::Website,
+            heading: None,
+            button_label: None,
+            consent_text: None,
+            embed_seen_at: None,
+            own_template: false,
         }
+    }
+
+    /// Card 656D40E8: the code on existing websites is a copy of this; forms without the new texts get exactly the code
+    /// they got before.
+    #[test]
+    fn embed_code_of_existing_forms_is_unchanged_to_the_letter() {
+        use sha2::{Digest, Sha256};
+        let url = "https://news.example.test";
+        let mut all = String::new();
+        for integration in [Integration::Domain, Integration::Php] {
+            for tag in [Some(1), None] {
+                for privacy in [
+                    None,
+                    Some("https://www.example.test/datenschutz"),
+                    Some("#datenschutz"),
+                ] {
+                    for (mut w, key) in [
+                        (way(integration, false), None),
+                        (way(integration, true), None),
+                        (torwache(integration), Some("c1-forms")),
+                    ] {
+                        w.tag_id = tag;
+                        w.privacy_url = privacy.map(String::from);
+                        all.push_str(&snippet(url, &w, key));
+                        all.push_str(install_instructions(&w, key.is_some()));
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            crate::util::hex(&Sha256::digest(all.as_bytes())),
+            "58c3d16bc3704c691ed02ac0e4b4202d681c9acced5e03905aa6982608195802"
+        );
+    }
+
+    #[test]
+    fn own_texts_stand_in_the_embed_code_as_text() {
+        let url = "https://news.example.test";
+        let mut w = way(Integration::Domain, false);
+        w.consent_text = Some("Ja, <b>gern</b> & \"jetzt\"".into());
+        w.button_label = Some("Los <i>".into());
+        let code = snippet(url, &w, None);
+        assert!(
+            code.contains("Ja, &lt;b&gt;gern&lt;/b&gt; &amp; &quot;jetzt&quot;</label>"),
+            "{code}"
+        );
+        assert!(code.contains(">Los &lt;i&gt;</button>"), "{code}");
+        w.integration = Integration::Php;
+        w.consent_text = Some("Ja, geht's \\ los'; system('x');".into());
+        let php = snippet(url, &w, None);
+        assert!(
+            php.contains(r"const CONSENT_TEXT = 'Ja, geht\'s \\ los\'; system(\'x\');';"),
+            "{php}"
+        );
+    }
+
+    #[test]
+    fn code_for_fields_from_the_system_holds_no_field_and_no_script() {
+        let w = way(Integration::Domain, false);
+        let code = system_snippet(
+            "https://news.example.test/",
+            &w,
+            Some("https://news.example.test/c/praxis/subscribe"),
+        );
+        assert_eq!(
+            code,
+            "<div data-newsletter-form=\"abcdefghijklmnopqrstuv\" style=\"min-height:22rem\">\n  \
+             <a href=\"https://news.example.test/c/praxis/subscribe\">Zum Newsletter anmelden</a></div>\n\
+             <script src=\"https://news.example.test/embed/v1.js\" async></script>"
+        );
+        assert!(!system_snippet("https://news.example.test", &w, None).contains("<a "));
     }
 
     fn torwache(integration: Integration) -> Way {

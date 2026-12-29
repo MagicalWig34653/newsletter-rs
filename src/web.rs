@@ -436,6 +436,8 @@ pub fn router(o: Options) -> Router {
         .route("/api/ways/{public_id}", post(way_signup))
         // One script line for all opt-in forms of a website (card 656D40E8).
         .route(crate::ways::FORM_SCRIPT_PATH, get(form_script))
+        // The published fields of a form, asked for by that script.
+        .route("/embed/forms/{public_id}", get(form_parts))
         // Signup protection: the widget and its two requests, also from a customer's website (CORS).
         .route(crate::signup_guard::SCRIPT_PATH, get(protection_script))
         .route("/protection/v1/status-line", get(protection_status_line))
@@ -1505,6 +1507,39 @@ async fn form_script(headers: HeaderMap) -> Response {
     r
 }
 
+/// The fields of a form for its place on a website (card 656D40E8): checked parts as JSON, never markup. The browser
+/// asks on every view, so a published change shows at once.
+async fn form_parts(State(a): St, headers: HeaderMap, Path(public_id): Path<String>) -> Response {
+    let mut r = match read_form_parts(&a, &headers, &public_id).await {
+        Ok(parts) => api(StatusCode::OK, json!({"parts": parts})),
+        Err(StoreError::NotFound) => form_not_found(),
+        Err(e) => failure("Read form template", e),
+    };
+    r.headers_mut().insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    r
+}
+
+async fn read_form_parts(
+    a: &App,
+    headers: &HeaderMap,
+    public_id: &str,
+) -> Result<Vec<serde_json::Value>, StoreError> {
+    let (customer, way) = a.o.store.way_public(public_id).await?;
+    if way.integration != crate::ways::Integration::Domain {
+        return Err(StoreError::NotFound);
+    }
+    let store = a.o.store.fuer(customer);
+    let parts = crate::form_templates::published(&store, &a.o.public_url, &way).await?;
+    // A browser names the website it asks for; without that it is nobody's embed code.
+    if headers.contains_key(header::ORIGIN) {
+        crate::form_templates::seen(&store, &way, (a.o.clock)()).await?;
+    }
+    Ok(parts.iter().map(crate::form_html::Part::json).collect())
+}
+
 async fn protection_script() -> Response {
     // The core's widget offers `window.turnstile`; the embed code of forms reads the same object under our own name.
     static SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -2447,10 +2482,75 @@ async fn way_signup(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    if native_post(&headers) {
+        return form_without_script(&a, &public_id).await;
+    }
     let mut r = way_signup_inner(&a, peer, &public_id, &headers, &body).await;
     r.headers_mut()
         .insert("access-control-allow-origin", HeaderValue::from_static("*"));
     r
+}
+
+/// Whether the browser itself sent the form: the script did not load, and what comes back is shown as a page. The
+/// script always sends `text/plain`.
+fn native_post(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|m| {
+            ["application/x-www-form-urlencoded", "multipart/form-data"]
+                .iter()
+                .any(|form| m.trim().eq_ignore_ascii_case(form))
+        })
+}
+
+/// Nothing is stored here: without the script there is no bot check, and the sentence next to the box is unknown.
+async fn form_without_script(a: &App, public_id: &str) -> Response {
+    let customer_id = match a.o.store.way_public(public_id).await {
+        Ok((id, _)) => id,
+        Err(StoreError::NotFound) => {
+            return plain_page(
+                StatusCode::NOT_FOUND,
+                "Dieses Formular gibt es nicht mehr",
+                "Ihre Anmeldung ist nicht angekommen, es wurde nichts gespeichert.",
+                "",
+            );
+        }
+        Err(e) => {
+            tracing::error!("Read opt-in form: {e}");
+            return plain_page(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Das hat gerade nicht geklappt",
+                "Ihre Anmeldung ist nicht angekommen, es wurde nichts gespeichert. Bitte versuchen Sie es später \
+                 noch einmal.",
+                "",
+            );
+        }
+    };
+    let signup = match customer::list_all(&a.o.store).await {
+        Ok(l) => l
+            .into_iter()
+            .find(|c| c.id == customer_id && c.signup_page && c.archived_at.is_none())
+            .map(|c| c.signup_url(&a.o.public_url)),
+        Err(e) => {
+            tracing::error!("Read form customer: {e}");
+            None
+        }
+    };
+    let more = signup.map_or_else(String::new, |url| {
+        format!(
+            "<p>Oder melden Sie sich hier zum Newsletter an: <a href=\"{}\">Zur Anmeldeseite</a></p>",
+            crate::util::html_escape(&url)
+        )
+    });
+    plain_page(
+        StatusCode::BAD_REQUEST,
+        "Ihre Anmeldung ist noch nicht angekommen",
+        "Ein Teil des Formulars konnte nicht geladen werden, deshalb wurde nichts gespeichert. Bitte gehen Sie zurück, \
+         laden Sie die Seite neu und versuchen Sie es noch einmal.",
+        &more,
+    )
 }
 
 async fn way_signup_inner(

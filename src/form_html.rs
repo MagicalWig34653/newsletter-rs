@@ -1,0 +1,1490 @@
+//! The HTML of sign-up forms as people write it (card 656D40E8). It runs on foreign websites, so only what is on the
+//! fixed lists below ever leaves the server: elements, attributes and style properties. The result is a tree, not
+//! text; the script of the website builds it node by node, so nothing is ever read as markup a second time.
+//! Everything that is refused becomes a [`Problem`] with its line; a draft with problems is shown without the refused
+//! parts and cannot be published.
+
+use crate::html_read::{self, Node};
+use crate::util::html_escape;
+use serde::Serialize;
+use serde_json::{Value, json};
+
+/// Longest HTML of a form, in characters.
+pub const MAX_LEN: usize = 20_000;
+/// Longest consent sentence sent with a signup (`web::consent_sentence` refuses more).
+const MAX_CONSENT: usize = 1000;
+const MAX_DEPTH: usize = 20;
+const MAX_NODES: usize = 400;
+const MAX_PROBLEMS: usize = 12;
+
+/// Room for three lines under the button, so a message never pushes the page.
+pub const LINE_STYLE: &[(&str, &str)] = &[("min-height", "4.5em"), ("min-height", "3lh")];
+
+/// What a newsletter starts with. No look of its own: the classes are styled by the website.
+pub const DEFAULT: &str = r#"<h3 class="nl-heading">{{heading}}</h3>
+<input class="nl-email" type="email" name="email" placeholder="Ihre E-Mail">
+<label class="nl-consent">
+  <input type="checkbox" name="consent">
+  {{consent_text}}
+</label>
+<a class="nl-privacy" href="{{privacy_url}}">Datenschutzerklärung</a>
+<button class="nl-submit">{{button_label}}</button>
+<div class="nl-status"></div>
+"#;
+
+/// The texts of one form; always plain text.
+#[derive(Debug, Clone, Default)]
+pub struct Values {
+    pub heading: String,
+    pub button_label: String,
+    pub consent_text: String,
+    /// `None`: no privacy address, the link is left out.
+    pub privacy_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Problem {
+    /// Line in the HTML; `None` when something is missing.
+    pub line: Option<usize>,
+    pub text: String,
+}
+
+/// One node that may be shown on a website.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Part {
+    Text(String),
+    Element {
+        name: &'static str,
+        attributes: Vec<(String, String)>,
+        style: Vec<(String, String)>,
+        children: Vec<Part>,
+    },
+}
+
+impl Part {
+    pub fn element(name: &'static str, attributes: &[(&str, &str)], children: Vec<Part>) -> Part {
+        Part::Element {
+            name,
+            attributes: attributes
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            style: Vec::new(),
+            children,
+        }
+    }
+
+    pub fn styled(mut self, declarations: &[(&str, &str)]) -> Part {
+        if let Part::Element { style, .. } = &mut self {
+            style.extend(
+                declarations
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string())),
+            );
+        }
+        self
+    }
+
+    pub fn attribute(&self, wanted: &str) -> Option<&str> {
+        match self {
+            Part::Element { attributes, .. } => attributes
+                .iter()
+                .find(|(k, _)| k == wanted)
+                .map(|(_, v)| v.as_str()),
+            Part::Text(_) => None,
+        }
+    }
+
+    fn set(&mut self, key: &str, value: &str) {
+        if let Part::Element { attributes, .. } = self {
+            attributes.retain(|(k, _)| k != key);
+            attributes.push((key.to_string(), value.to_string()));
+        }
+    }
+
+    fn has_class(&self, class: &str) -> bool {
+        self.attribute("class")
+            .is_some_and(|c| c.split_whitespace().any(|x| x == class))
+    }
+
+    /// For the script: text as a string, an element as `[name, attributes, style, children]`.
+    pub fn json(&self) -> Value {
+        match self {
+            Part::Text(t) => json!(t),
+            Part::Element {
+                name,
+                attributes,
+                style,
+                children,
+            } => json!([
+                name,
+                attributes,
+                style,
+                children.iter().map(Part::json).collect::<Vec<_>>()
+            ]),
+        }
+    }
+
+    /// As HTML text, for the preview of the administration.
+    pub fn html(&self) -> String {
+        match self {
+            Part::Text(t) => html_escape(t),
+            Part::Element {
+                name,
+                attributes,
+                style,
+                children,
+            } => {
+                let mut out = format!("<{name}");
+                for (k, v) in attributes {
+                    out.push_str(&format!(" {k}=\"{}\"", html_escape(v)));
+                }
+                if !style.is_empty() {
+                    let css: Vec<String> = style.iter().map(|(k, v)| format!("{k}:{v}")).collect();
+                    out.push_str(&format!(" style=\"{}\"", html_escape(&css.join(";"))));
+                }
+                out.push('>');
+                if !matches!(*name, "input" | "br" | "hr") {
+                    for c in children {
+                        out.push_str(&c.html());
+                    }
+                    out.push_str(&format!("</{name}>"));
+                }
+                out
+            }
+        }
+    }
+
+    fn text(&self) -> String {
+        match self {
+            Part::Text(t) => t.clone(),
+            Part::Element { children, .. } => children.iter().map(Part::text).collect(),
+        }
+    }
+}
+
+/// The checked HTML of one form.
+#[derive(Debug, Clone, Default)]
+pub struct Checked {
+    pub parts: Vec<Part>,
+    pub problems: Vec<Problem>,
+}
+
+impl Checked {
+    pub fn html(&self) -> String {
+        self.parts.iter().map(Part::html).collect()
+    }
+}
+
+/// Elements people may use; the output only ever carries these names.
+const ELEMENTS: &[&str] = &[
+    "div", "section", "fieldset", "legend", "p", "span", "h2", "h3", "h4", "h5", "h6", "strong",
+    "b", "em", "i", "u", "small", "br", "hr", "ul", "ol", "li", "label", "input", "button", "a",
+];
+
+/// Elements that go with everything in them; all other unknown ones only lose their own tag in the preview.
+const DROPPED: &[&str] = &[
+    "script", "style", "iframe", "frame", "frameset", "object", "embed", "applet", "svg", "math",
+    "template", "noscript", "title", "textarea", "select", "option", "video", "audio", "canvas",
+    "portal", "head", "link", "meta", "base", "img", "picture", "source",
+];
+
+const PLACEHOLDERS: &[&str] = &["heading", "button_label", "consent_text", "privacy_url"];
+
+struct Walk<'a> {
+    html: &'a str,
+    values: &'a Values,
+    problems: Vec<Problem>,
+    nodes: usize,
+    emails: usize,
+    consents: usize,
+    /// The box stands in a label that shows the consent text.
+    consent_named: bool,
+    buttons: usize,
+    lines: usize,
+    privacy: usize,
+    checks: usize,
+}
+
+/// Position in the tree that some elements depend on.
+#[derive(Clone, Copy, Default)]
+struct Place {
+    depth: usize,
+    /// Directly in a label.
+    in_label: bool,
+    /// Somewhere in a link, button or label: no other control fits in there.
+    in_control: bool,
+}
+
+/// Checks the HTML and fills in the texts of the form.
+pub fn check(html: &str, values: &Values) -> Checked {
+    if html.chars().count() > MAX_LEN {
+        return Checked {
+            parts: Vec::new(),
+            problems: vec![Problem {
+                line: None,
+                text: format!(
+                    "Das HTML ist zu lang. Erlaubt sind höchstens {} Zeichen.",
+                    thousands(MAX_LEN)
+                ),
+            }],
+        };
+    }
+    let mut w = Walk {
+        html,
+        values,
+        problems: Vec::new(),
+        nodes: 0,
+        emails: 0,
+        consents: 0,
+        consent_named: false,
+        buttons: 0,
+        lines: 0,
+        privacy: 0,
+        checks: 0,
+    };
+    let nodes = html_read::parse(html);
+    let (parts, _) = w.children(&nodes, Place::default());
+    w.missing();
+    Checked {
+        parts,
+        problems: w.problems,
+    }
+}
+
+fn thousands(n: usize) -> String {
+    format!("{}.{:03}", n / 1000, n % 1000)
+}
+
+impl Walk<'_> {
+    fn problem_at(&mut self, start: usize, text: impl Into<String>) {
+        let line = self.html[..start].matches('\n').count() + 1;
+        self.problem(Some(line), text);
+    }
+
+    fn problem(&mut self, line: Option<usize>, text: impl Into<String>) {
+        let p = Problem {
+            line,
+            text: text.into(),
+        };
+        if self.problems.len() < MAX_PROBLEMS && !self.problems.contains(&p) {
+            self.problems.push(p);
+        }
+    }
+
+    /// What a form cannot do without.
+    fn missing(&mut self) {
+        let one = |n: usize, none: &str, many: &str| match n {
+            0 => Some(none.to_string()),
+            1 => None,
+            _ => Some(many.to_string()),
+        };
+        let found = [
+            one(
+                self.emails,
+                "Es fehlt das E-Mail-Feld: <input type=\"email\" name=\"email\">.",
+                "Das E-Mail-Feld (name=\"email\") darf nur einmal vorkommen.",
+            ),
+            one(
+                self.consents,
+                "Es fehlt die Einwilligung: <label><input type=\"checkbox\" name=\"consent\"> {{consent_text}}</label>.",
+                "Das Kästchen der Einwilligung (name=\"consent\") darf nur einmal vorkommen.",
+            ),
+            (self.consents == 1 && !self.consent_named).then(|| {
+                "Das Kästchen der Einwilligung muss direkt in einem <label> stehen, das auch {{consent_text}} enthält."
+                    .to_string()
+            }),
+            one(
+                self.buttons,
+                "Es fehlt der Knopf: <button class=\"nl-submit\">{{button_label}}</button>.",
+                "Der Knopf (<button>) darf nur einmal vorkommen.",
+            ),
+            one(
+                self.lines,
+                "Es fehlt die Meldezeile: <div class=\"nl-status\"></div>.",
+                "Die Meldezeile (class=\"nl-status\") darf nur einmal vorkommen.",
+            ),
+            (self.privacy == 0 && self.values.privacy_url.is_some()).then(|| {
+                "Es fehlt der Datenschutz-Link: <a href=\"{{privacy_url}}\">Datenschutzerklärung</a>."
+                    .to_string()
+            }),
+            (self.checks > 1).then(|| {
+                "Der Platz der Sicherheitsprüfung (class=\"nl-check\") darf nur einmal vorkommen."
+                    .to_string()
+            }),
+        ];
+        for text in found.into_iter().flatten() {
+            self.problem(None, text);
+        }
+    }
+
+    /// The parts of these nodes, and whether an empty placeholder left a gap: an element that only held that goes too.
+    fn children(&mut self, nodes: &[Node], place: Place) -> (Vec<Part>, bool) {
+        let mut out = Vec::new();
+        let mut gap = false;
+        for n in nodes {
+            self.nodes += 1;
+            if self.nodes > MAX_NODES {
+                if self.nodes == MAX_NODES + 1 {
+                    self.problem_at(
+                        n.span().0,
+                        "Das HTML hat zu viele Teile. Bitte vereinfachen Sie es.",
+                    );
+                }
+                break;
+            }
+            match n {
+                Node::Text { text, start, .. } => {
+                    let (t, empty) = self.fill(text, *start);
+                    gap |= empty;
+                    let t = html_read::collapse(&t);
+                    if !t.is_empty() {
+                        out.push(Part::Text(t));
+                    }
+                }
+                Node::Element { .. } => {
+                    let (parts, empty) = self.element(n, place);
+                    gap |= empty;
+                    out.extend(parts);
+                }
+            }
+        }
+        (out, gap)
+    }
+
+    /// Replaces the placeholders of a text; also whether one of them had nothing to show.
+    fn fill(&mut self, text: &str, start: usize) -> (String, bool) {
+        let mut out = String::new();
+        let mut empty = false;
+        let mut rest = text;
+        while let Some(i) = rest.find("{{") {
+            out.push_str(&rest[..i]);
+            let after = &rest[i + 2..];
+            let Some(end) = after.find("}}") else {
+                self.problem_at(
+                    start,
+                    "Ein Platzhalter ist nicht geschlossen: Es fehlt „}}“.",
+                );
+                return (out, empty);
+            };
+            let name = after[..end].trim();
+            let value = match name {
+                "heading" => &self.values.heading,
+                "button_label" => &self.values.button_label,
+                "consent_text" => &self.values.consent_text,
+                "privacy_url" => {
+                    self.problem_at(
+                        start,
+                        "{{privacy_url}} gehört in einen Link: <a href=\"{{privacy_url}}\">.",
+                    );
+                    ""
+                }
+                other => {
+                    let known: Vec<String> = PLACEHOLDERS
+                        .iter()
+                        .map(|p| format!("{{{{{p}}}}}"))
+                        .collect();
+                    self.problem_at(
+                        start,
+                        format!(
+                            "Den Platzhalter {{{{{}}}}} gibt es nicht. Es gibt {}.",
+                            short(other),
+                            known.join(", ")
+                        ),
+                    );
+                    ""
+                }
+            };
+            empty |= value.trim().is_empty();
+            out.push_str(value);
+            rest = &after[end + 2..];
+        }
+        out.push_str(rest);
+        (out, empty)
+    }
+
+    fn element(&mut self, n: &Node, place: Place) -> (Vec<Part>, bool) {
+        let start = n.span().0;
+        let inner = Place {
+            depth: place.depth + 1,
+            in_label: false,
+            in_control: place.in_control,
+        };
+        if place.depth >= MAX_DEPTH {
+            self.problem_at(
+                start,
+                "Das HTML ist zu tief verschachtelt. Bitte vereinfachen Sie es.",
+            );
+            return (Vec::new(), false);
+        }
+        let Some(name) = ELEMENTS.iter().copied().find(|e| *e == n.name()) else {
+            self.problem_at(start, refused(n.name()));
+            if DROPPED.contains(&n.name()) {
+                return (Vec::new(), false);
+            }
+            return self.children(n.children(), inner);
+        };
+        let (attributes, style, mut gap) = self.attributes(n, name);
+        let mut part = Part::Element {
+            name,
+            attributes,
+            style,
+            children: Vec::new(),
+        };
+        match name {
+            "input" => return (self.input(n, part, place).into_iter().collect(), false),
+            "br" | "hr" => return (vec![part], false),
+            _ => {}
+        }
+        if part.has_class("nl-check") {
+            // Where the bot check goes; the system fills it (`with_check`).
+            if n.children()
+                .iter()
+                .any(|c| matches!(c, Node::Element { .. }) || !blank(c))
+            {
+                self.problem_at(
+                    start,
+                    "Der Platz der Sicherheitsprüfung (class=\"nl-check\") muss leer sein.",
+                );
+            }
+            self.checks += 1;
+            return (
+                vec![Part::element("div", &[("class", "nl-check")], vec![])],
+                false,
+            );
+        }
+        if part.has_class("nl-status") {
+            return (vec![self.message_line(n, part)], false);
+        }
+        let control = matches!(name, "a" | "button" | "label");
+        if control && place.in_control {
+            self.problem_at(
+                start,
+                format!("<{name}> darf nicht in einem anderen Bedienelement stehen."),
+            );
+            return self.children(n.children(), inner);
+        }
+        match name {
+            "a" => {
+                if part.attribute("href").is_none() {
+                    if !gap {
+                        self.problem_at(
+                            start,
+                            "Ein Link (<a>) braucht eine Adresse: href=\"https://…\".",
+                        );
+                    }
+                    return (Vec::new(), gap);
+                }
+                if part.attribute("href").is_some_and(|h| h.starts_with('#')) {
+                    if let Part::Element { attributes, .. } = &mut part {
+                        attributes.retain(|(k, _)| k != "target");
+                    }
+                } else {
+                    part.set("target", "_blank");
+                    part.set("rel", "noopener");
+                }
+            }
+            "button" => {
+                self.buttons += 1;
+                part.set("type", "submit");
+                if !part.has_class("nl-submit") {
+                    let class = part.attribute("class").unwrap_or_default();
+                    let class = format!("{class} nl-submit").trim().to_string();
+                    part.set("class", &class);
+                }
+            }
+            _ => {}
+        }
+        let (consents, named) = (self.consents, self.consent_named);
+        let (children, empty) = self.children(
+            n.children(),
+            Place {
+                in_label: name == "label",
+                in_control: place.in_control || control,
+                ..inner
+            },
+        );
+        gap |= empty;
+        let shown: String = children.iter().map(Part::text).collect();
+        if name == "label" && self.consents > consents {
+            self.consent_named = named || mentions(n, "consent_text");
+            if shown.trim().chars().count() > MAX_CONSENT {
+                self.problem_at(
+                    start,
+                    format!(
+                        "Der Text der Einwilligung ist zu lang (höchstens {MAX_CONSENT} Zeichen)."
+                    ),
+                );
+            }
+        }
+        if name == "button" && shown.trim().is_empty() {
+            self.problem_at(start, "Der Knopf braucht eine Beschriftung.");
+        }
+        let nothing = children
+            .iter()
+            .all(|c| matches!(c, Part::Text(t) if t.trim().is_empty()));
+        if gap && nothing {
+            return (Vec::new(), true);
+        }
+        if let Part::Element { children: c, .. } = &mut part {
+            *c = children;
+        }
+        (vec![part], false)
+    }
+
+    fn input(&mut self, n: &Node, mut part: Part, place: Place) -> Option<Part> {
+        let start = n.span().0;
+        let kind = n
+            .attribute("type")
+            .unwrap_or("text")
+            .trim()
+            .to_ascii_lowercase();
+        match (
+            n.attribute("name").unwrap_or_default().trim(),
+            kind.as_str(),
+        ) {
+            ("email", "email" | "text") => {
+                self.emails += 1;
+                part.set("type", "email");
+                part.set("name", "email");
+                part.set("required", "");
+                part.set("autocomplete", "email");
+                if part.attribute("aria-label").is_none() && !place.in_control {
+                    part.set("aria-label", "E-Mail-Adresse");
+                }
+                Some(part)
+            }
+            ("consent", "checkbox") => {
+                self.consents += 1;
+                if !place.in_label {
+                    self.problem_at(
+                        start,
+                        "Das Kästchen der Einwilligung muss direkt in einem <label> stehen, das auch {{consent_text}} enthält.",
+                    );
+                }
+                part.set("type", "checkbox");
+                part.set("name", "consent");
+                part.set("required", "");
+                Some(part)
+            }
+            ("website" | "check", _) | (_, "hidden") => {
+                self.problem_at(
+                    start,
+                    "Versteckte Felder und die Spamfalle setzt das System selbst. Bitte löschen Sie dieses Feld.",
+                );
+                None
+            }
+            (_, "submit" | "button" | "image") => {
+                self.problem_at(start, "Der Knopf ist ein <button>, kein <input>.");
+                None
+            }
+            _ => {
+                self.problem_at(
+                    start,
+                    "Es gibt nur zwei Felder: name=\"email\" (type=\"email\") und name=\"consent\" (type=\"checkbox\").",
+                );
+                None
+            }
+        }
+    }
+
+    /// The one place for messages. The script fills it, so it starts empty.
+    fn message_line(&mut self, n: &Node, mut part: Part) -> Part {
+        if n.children().iter().any(|c| !blank(c)) {
+            self.problem_at(
+                n.span().0,
+                "Die Meldezeile (class=\"nl-status\") muss leer sein; das System füllt sie.",
+            );
+        }
+        self.lines += 1;
+        part.set("role", "status");
+        if let Part::Element { style, .. } = &part
+            && !style.iter().any(|(k, _)| k == "min-height")
+        {
+            part = part.styled(LINE_STYLE);
+        }
+        part
+    }
+
+    /// The allowed attributes and style of an element, and whether its privacy link has no address.
+    #[allow(clippy::type_complexity)]
+    fn attributes(
+        &mut self,
+        n: &Node,
+        name: &'static str,
+    ) -> (Vec<(String, String)>, Vec<(String, String)>, bool) {
+        let start = n.span().0;
+        let Node::Element { attributes, .. } = n else {
+            return (Vec::new(), Vec::new(), false);
+        };
+        let (mut out, mut style, mut gap) = (Vec::new(), Vec::new(), false);
+        for (key, value) in attributes {
+            let kept = match key.as_str() {
+                "class" => match class(value) {
+                    Ok(c) => Some(c),
+                    Err(e) => {
+                        self.problem_at(start, e);
+                        None
+                    }
+                },
+                "style" => {
+                    for r in declarations(value) {
+                        match r {
+                            Ok(d) => style.push(d),
+                            Err(e) => self.problem_at(start, e),
+                        }
+                    }
+                    None
+                }
+                "title" | "aria-label" => Some(self.fill(value, start).0),
+                "placeholder" if name == "input" => Some(self.fill(value, start).0),
+                "lang"
+                    if value.len() <= 20
+                        && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') =>
+                {
+                    Some(value.clone())
+                }
+                "dir" if matches!(value.as_str(), "ltr" | "rtl" | "auto") => Some(value.clone()),
+                "aria-live" if matches!(value.as_str(), "polite" | "assertive" | "off") => {
+                    Some(value.clone())
+                }
+                "role" if matches!(value.as_str(), "status" | "group") => Some(value.clone()),
+                "href" if name == "a" => match self.address(value, start) {
+                    Some(a) if a.is_empty() => {
+                        gap = true;
+                        None
+                    }
+                    other => other,
+                },
+                // The system sets these itself; written out they change nothing.
+                "target" | "rel" if name == "a" => None,
+                "type" if name == "button" => {
+                    if !value.trim().eq_ignore_ascii_case("submit") {
+                        self.problem_at(
+                            start,
+                            "Der Knopf schickt das Formular ab: type=\"submit\" oder ohne type.",
+                        );
+                    }
+                    None
+                }
+                "type" | "name" | "required" | "autocomplete" if name == "input" => None,
+                _ => {
+                    self.problem_at(start, refused_attribute(name, key));
+                    None
+                }
+            };
+            if let Some(v) = kept {
+                out.push((key.clone(), v));
+            }
+        }
+        (out, style, gap)
+    }
+
+    /// A link target: the privacy address, a whole https address or an anchor. Empty: no privacy address entered.
+    fn address(&mut self, value: &str, start: usize) -> Option<String> {
+        let v = value.trim();
+        if v.strip_prefix("{{")
+            .and_then(|r| r.strip_suffix("}}"))
+            .is_some_and(|p| p.trim() == "privacy_url")
+        {
+            self.privacy += 1;
+            return Some(self.values.privacy_url.clone().unwrap_or_default());
+        }
+        let own_login =
+            url::Url::parse(v).is_ok_and(|u| !u.username().is_empty() || u.password().is_some());
+        if crate::ways::privacy_address(v) && !own_login {
+            return Some(v.to_string());
+        }
+        self.problem_at(
+            start,
+            format!(
+                "Die Adresse „{}“ ist nicht erlaubt. Links beginnen mit https:// oder #, oder sie sind {{{{privacy_url}}}}.",
+                short(v)
+            ),
+        );
+        None
+    }
+}
+
+fn blank(n: &Node) -> bool {
+    matches!(n, Node::Text { text, .. } if text.trim().is_empty())
+}
+
+/// Whether the text in this element carries the placeholder.
+fn mentions(n: &Node, placeholder: &str) -> bool {
+    match n {
+        Node::Text { text, .. } => text.split("{{").skip(1).any(|p| {
+            p.split("}}")
+                .next()
+                .is_some_and(|name| name.trim() == placeholder)
+        }),
+        Node::Element { children, .. } => children.iter().any(|c| mentions(c, placeholder)),
+    }
+}
+
+/// A piece of the input for a message.
+fn short(s: &str) -> String {
+    let mut out: String = s.chars().filter(|c| !c.is_control()).take(40).collect();
+    if s.chars().count() > 40 {
+        out.push('…');
+    }
+    out
+}
+
+fn refused(name: &str) -> String {
+    match name {
+        "script" | "noscript" => "Skripte sind nicht erlaubt.".into(),
+        "style" | "link" => {
+            "<style> und <link> sind nicht erlaubt. Gestalten Sie die Klassen im CSS Ihrer Website.".into()
+        }
+        "iframe" | "frame" | "frameset" | "object" | "embed" | "applet" | "portal" => {
+            format!("Eingebettete Seiten (<{name}>) sind nicht erlaubt.")
+        }
+        "form" => "<form> setzt das System selbst. Bitte nur den Inhalt des Formulars eintragen.".into(),
+        "img" | "picture" | "svg" | "video" | "audio" | "canvas" => {
+            format!("Bilder und Medien (<{name}>) sind im Formular nicht erlaubt.")
+        }
+        "textarea" | "select" | "option" => {
+            "Es gibt nur zwei Felder: name=\"email\" (type=\"email\") und name=\"consent\" (type=\"checkbox\").".into()
+        }
+        _ => format!("<{}> ist nicht erlaubt.", short(name)),
+    }
+}
+
+fn refused_attribute(element: &str, key: &str) -> String {
+    let k = short(key);
+    if key.starts_with("on") {
+        return format!("Ereignisse wie „{k}“ sind nicht erlaubt.");
+    }
+    match key {
+        "action" | "formaction" | "formmethod" | "formtarget" | "formenctype" | "form"
+        | "method" => {
+            format!("Das Ziel des Formulars setzt das System selbst („{k}“ ist nicht erlaubt).")
+        }
+        "id" | "for" => format!(
+            "„{k}“ ist nicht erlaubt: Ein Formular kann mehrmals auf einer Seite stehen. Bitte nehmen Sie eine Klasse."
+        ),
+        _ if key.starts_with("data-") => {
+            format!(
+                "„{k}“ ist nicht erlaubt. Angaben zur Sicherheitsprüfung setzt das System selbst."
+            )
+        }
+        _ => format!("„{k}“ ist bei <{element}> nicht erlaubt."),
+    }
+}
+
+/// Class names; those the system uses for itself are taken.
+fn class(value: &str) -> Result<String, String> {
+    let names: Vec<&str> = value.split_whitespace().collect();
+    if let Some(taken) = names
+        .iter()
+        .find(|n| matches!(**n, "nl-form" | "nl-turnstile"))
+    {
+        return Err(format!("Die Klasse „{taken}“ setzt das System selbst."));
+    }
+    let plain = |n: &&str| {
+        n.len() <= 100
+            && n.chars()
+                .all(|c| c.is_alphanumeric() || "-_:/.%[]()#,&!@+*=".contains(c))
+    };
+    if names.len() > 40 || !names.iter().all(plain) {
+        return Err(format!("Die Klasse „{}“ ist nicht erlaubt.", short(value)));
+    }
+    Ok(names.join(" "))
+}
+
+/// Style properties people may use: colours, type, spacing, borders, width and arrangement. Nothing that lifts the
+/// form out of its place, covers the page or loads something.
+const PROPERTIES: &[&str] = &[
+    "color",
+    "background",
+    "background-color",
+    "accent-color",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-weight",
+    "line-height",
+    "letter-spacing",
+    "word-spacing",
+    "text-align",
+    "text-decoration",
+    "text-transform",
+    "overflow-wrap",
+    "hyphens",
+    "list-style-type",
+    "margin",
+    "margin-top",
+    "margin-right",
+    "margin-bottom",
+    "margin-left",
+    "margin-inline",
+    "margin-block",
+    "padding",
+    "padding-top",
+    "padding-right",
+    "padding-bottom",
+    "padding-left",
+    "padding-inline",
+    "padding-block",
+    "border",
+    "border-top",
+    "border-right",
+    "border-bottom",
+    "border-left",
+    "border-color",
+    "border-style",
+    "border-width",
+    "border-radius",
+    "width",
+    "min-width",
+    "max-width",
+    "min-height",
+    "box-sizing",
+    "display",
+    "flex",
+    "flex-direction",
+    "flex-wrap",
+    "flex-flow",
+    "flex-grow",
+    "flex-shrink",
+    "flex-basis",
+    "gap",
+    "row-gap",
+    "column-gap",
+    "align-items",
+    "align-self",
+    "align-content",
+    "justify-content",
+    "justify-items",
+    "justify-self",
+    "order",
+    "vertical-align",
+    "grid-template-columns",
+    "grid-column",
+];
+
+const DISPLAY: &[&str] = &[
+    "block",
+    "inline",
+    "inline-block",
+    "flex",
+    "inline-flex",
+    "grid",
+    "inline-grid",
+    "list-item",
+];
+
+/// Largest number per unit: enough for every form, too little to push the page away.
+const UNITS: &[(&str, f64)] = &[
+    ("", 1000.0),
+    ("px", 2000.0),
+    ("em", 100.0),
+    ("rem", 100.0),
+    ("lh", 40.0),
+    ("rlh", 40.0),
+    ("ch", 200.0),
+    ("ex", 200.0),
+    ("pt", 1500.0),
+    ("%", 100.0),
+    ("vw", 100.0),
+    ("vh", 100.0),
+    ("dvh", 100.0),
+    ("svh", 100.0),
+    ("fr", 100.0),
+    ("deg", 360.0),
+];
+
+fn declarations(style: &str) -> Vec<Result<(String, String), String>> {
+    if style.contains(['\\', '{', '}', '<', '>', '@']) || style.contains("/*") {
+        return vec![Err(
+            "Diese Stil-Angabe enthält nicht erlaubte Zeichen.".into()
+        )];
+    }
+    style
+        .split(';')
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .map(declaration)
+        .collect()
+}
+
+fn declaration(d: &str) -> Result<(String, String), String> {
+    let refused = |why: &str| {
+        Err(format!(
+            "Die Stil-Angabe „{}“ ist nicht erlaubt{why}. Bitte gestalten Sie das im CSS Ihrer Website.",
+            short(d)
+        ))
+    };
+    let Some((property, value)) = d.split_once(':') else {
+        return refused("");
+    };
+    let property = property.trim().to_ascii_lowercase();
+    let value = html_read::collapse(value.trim()).trim().to_string();
+    if !PROPERTIES.contains(&property.as_str()) || value.is_empty() || value.len() > 200 {
+        return refused("");
+    }
+    let lower = value.to_ascii_lowercase();
+    if property == "display" && !DISPLAY.contains(&lower.as_str()) {
+        return refused("");
+    }
+    let quotes = property == "font-family";
+    if !lower.chars().all(|c| {
+        c.is_alphanumeric() || " .,#%()/-_".contains(c) || (quotes && (c == '"' || c == '\''))
+    }) {
+        return refused("");
+    }
+    if quotes {
+        // Names only, in closed quotes.
+        let closed = ['"', '\'']
+            .iter()
+            .all(|q| lower.matches(*q).count() % 2 == 0);
+        return if closed && !lower.contains('(') {
+            Ok((property, value))
+        } else {
+            refused("")
+        };
+    }
+    // Functions: colours, and the two of a grid. No url(), calc() or var(): their result is not known here.
+    let colour =
+        property.contains("color") || property.starts_with("border") || property == "background";
+    for (i, _) in lower.match_indices('(') {
+        let name = lower[..i]
+            .rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .next()
+            .unwrap_or_default();
+        let known = match name {
+            "rgb" | "rgba" | "hsl" | "hsla" => colour,
+            "repeat" | "minmax" => property == "grid-template-columns",
+            _ => false,
+        };
+        if !known {
+            return refused("");
+        }
+    }
+    for token in lower
+        .split([' ', ',', '(', ')', '/'])
+        .filter(|t| !t.is_empty())
+    {
+        if token.starts_with('#') {
+            continue;
+        }
+        let negative = token.starts_with('-');
+        let number = token.trim_start_matches('-');
+        if !number.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
+            if negative {
+                return refused("");
+            }
+            continue;
+        }
+        if negative {
+            return refused(" (keine negativen Werte)");
+        }
+        let end = number
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(number.len());
+        let unit = &number[end..];
+        let Ok(n) = number[..end].parse::<f64>() else {
+            return refused("");
+        };
+        let Some((_, max)) = UNITS.iter().find(|(u, _)| *u == unit) else {
+            return refused("");
+        };
+        let fits = match property.as_str() {
+            // Lines must not run into each other or into what follows.
+            "line-height" => match unit {
+                "" | "em" | "rem" => (0.8..=10.0).contains(&n),
+                "%" => (80.0..=1000.0).contains(&n),
+                "px" | "pt" => (8.0..=300.0).contains(&n),
+                _ => false,
+            },
+            "font-size" => match unit {
+                "px" | "pt" => (6.0..=200.0).contains(&n),
+                "em" | "rem" => (0.4..=12.0).contains(&n),
+                "%" => (40.0..=1000.0).contains(&n),
+                "vw" => n <= 20.0,
+                _ => false,
+            },
+            _ => n <= *max,
+        };
+        if !fits {
+            return refused(" (der Wert ist zu groß oder zu klein)");
+        }
+    }
+    Ok((property, value))
+}
+
+/// Puts the box of the bot check at its place (`class="nl-check"`), otherwise right before the button; `None` removes
+/// an unused place.
+pub fn with_check(parts: Vec<Part>, mut check: Option<Part>) -> Vec<Part> {
+    fn place(parts: Vec<Part>, check: &mut Option<Part>) -> Vec<Part> {
+        parts
+            .into_iter()
+            .filter_map(|p| match p {
+                p if p.has_class("nl-check") => check.take(),
+                Part::Element {
+                    name,
+                    attributes,
+                    style,
+                    children,
+                } => Some(Part::Element {
+                    name,
+                    attributes,
+                    style,
+                    children: place(children, check),
+                }),
+                text => Some(text),
+            })
+            .collect()
+    }
+    fn before_button(parts: Vec<Part>, check: &mut Option<Part>) -> Vec<Part> {
+        let mut out = Vec::new();
+        for p in parts {
+            match p {
+                Part::Element { name: "button", .. } => {
+                    out.extend(check.take());
+                    out.push(p);
+                }
+                Part::Element {
+                    name,
+                    attributes,
+                    style,
+                    children,
+                } => out.push(Part::Element {
+                    name,
+                    attributes,
+                    style,
+                    children: before_button(children, check),
+                }),
+                text => out.push(text),
+            }
+        }
+        out
+    }
+    let parts = place(parts, &mut check);
+    before_button(parts, &mut check)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn values() -> Values {
+        Values {
+            heading: "Neues aus der Praxis".into(),
+            button_label: "Eintragen".into(),
+            consent_text: "Ja, ich möchte den Newsletter erhalten.".into(),
+            privacy_url: Some("https://www.example.test/datenschutz".into()),
+        }
+    }
+
+    fn problems(html: &str) -> Vec<Problem> {
+        check(html, &values()).problems
+    }
+
+    /// The problems of `extra` in an otherwise complete form.
+    fn refused_for(extra: &str) -> Vec<String> {
+        let c = check(&format!("{DEFAULT}{extra}"), &values());
+        c.problems.into_iter().map(|p| p.text).collect()
+    }
+
+    #[test]
+    fn the_default_is_complete_and_filled_in() {
+        let c = check(DEFAULT, &values());
+        assert_eq!(c.problems, []);
+        let html = c.html();
+        assert!(
+            html.contains("<h3 class=\"nl-heading\">Neues aus der Praxis</h3>"),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                "href=\"https://www.example.test/datenschutz\" target=\"_blank\" rel=\"noopener\""
+            ),
+            "{html}"
+        );
+        // The system completes what the fields need.
+        assert!(html.contains("type=\"email\" name=\"email\" required=\"\" autocomplete=\"email\" aria-label=\"E-Mail-Adresse\""), "{html}");
+        assert!(
+            html.contains("type=\"submit\">Eintragen</button>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("role=\"status\" style=\"min-height:4.5em;min-height:3lh\"></div>"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn empty_texts_leave_no_empty_element() {
+        let v = Values {
+            heading: String::new(),
+            privacy_url: None,
+            ..values()
+        };
+        let html = check(
+            "<div class=\"top\"><h3>{{heading}}</h3></div>\
+             <div class=\"nl-privacy\"><a href=\"{{privacy_url}}\">Datenschutz</a></div><p></p>",
+            &v,
+        )
+        .html();
+        assert_eq!(html, "<p></p>");
+    }
+
+    #[test]
+    fn texts_of_the_form_are_never_markup() {
+        let v = Values {
+            heading: "<script>alert(1)</script>".into(),
+            consent_text: "\"><img src=x onerror=alert(1)> {{heading}}".into(),
+            ..values()
+        };
+        let c = check(DEFAULT, &v);
+        assert_eq!(c.problems, []);
+        let html = c.html();
+        assert!(html.contains("&lt;script&gt;alert(1)"), "{html}");
+        assert!(
+            !html.contains("<img") && !html.contains("<script"),
+            "{html}"
+        );
+        // A placeholder in a text stays text.
+        assert!(html.contains("{{heading}}"), "{html}");
+    }
+
+    /// Structure of a real page: a class on a part of the sentence, a fixed second sentence, the check below the button.
+    #[test]
+    fn a_consent_with_its_own_markup_and_a_place_for_the_check_stays_as_written() {
+        let html = "<input class=\"nl-email\" type=\"email\" name=\"email\" placeholder=\"Ihre E-Mail\" aria-label=\"E-Mail-Adresse\" required autocomplete=\"email\">\n\
+            <label class=\"nl-consent\"><input type=\"checkbox\" name=\"consent\" required><span class=\"strong\">{{consent_text}}</span>Abmelden geht immer.</label>\n\
+            <a href=\"{{privacy_url}}\">Datenschutz</a>\n\
+            <button type=\"submit\" class=\"nl-submit\">Eintragen</button>\n\
+            <div class=\"nl-check\"></div>\n\
+            <p class=\"nl-status\" role=\"status\" aria-live=\"polite\" style=\"min-height:4.5em;min-height:3lh\"></p>";
+        let c = check(html, &values());
+        assert_eq!(c.problems, []);
+        let shown = c.html();
+        assert!(shown.contains("<span class=\"strong\">Ja, ich möchte den Newsletter erhalten.</span>Abmelden geht immer.</label>"), "{shown}");
+        assert!(
+            shown.contains("style=\"min-height:4.5em;min-height:3lh\"></p>"),
+            "{shown}"
+        );
+        let check_box = || {
+            Part::element(
+                "div",
+                &[("class", "nl-check"), ("data-sitekey", "k")],
+                vec![],
+            )
+        };
+        let with = |parts| {
+            with_check(parts, Some(check_box()))
+                .iter()
+                .map(Part::html)
+                .collect::<String>()
+        };
+        let at_its_place = with(c.parts);
+        assert!(
+            at_its_place.find("</button>") < at_its_place.find("data-sitekey"),
+            "{at_its_place}"
+        );
+        // Without a place of its own it goes before the button, and without a check no box stays.
+        let default = check(DEFAULT, &values()).parts;
+        let before = with(default);
+        assert!(
+            before.find("data-sitekey") < before.find("<button"),
+            "{before}"
+        );
+        let none = with_check(check(html, &values()).parts, None);
+        assert!(!none.iter().any(|p| p.html().contains("nl-check")));
+    }
+
+    #[test]
+    fn everything_that_could_run_load_or_leave_the_form_is_refused() {
+        for (extra, word) in [
+            ("<script>alert(1)</script>", "Skripte"),
+            ("<SCRIPT SRC=//evil.example.test/x.js></SCRIPT>", "Skripte"),
+            ("<scr<script>ipt>alert(1)</script>", "nicht erlaubt"),
+            ("<style>*{display:none}</style>", "<style>"),
+            (
+                "<link rel=stylesheet href=//evil.example.test/x.css>",
+                "<link>",
+            ),
+            (
+                "<iframe src=\"https://evil.example.test\"></iframe>",
+                "Eingebettete Seiten",
+            ),
+            ("<object data=\"x\"></object>", "Eingebettete Seiten"),
+            ("<embed src=\"x\">", "Eingebettete Seiten"),
+            (
+                "<svg onload=alert(1)><a href=\"javascript:alert(1)\"></a></svg>",
+                "<svg>",
+            ),
+            (
+                "<math><mtext><img src=x onerror=alert(1)></mtext></math>",
+                "<math>",
+            ),
+            ("<img src=\"https://evil.example.test/pixel.gif\">", "<img>"),
+            (
+                "<form action=\"https://evil.example.test\"></form>",
+                "<form>",
+            ),
+            ("<base href=\"https://evil.example.test\">", "<base>"),
+            ("<meta http-equiv=refresh content=0>", "<meta>"),
+            ("<template><b>x</b></template>", "<template>"),
+            ("<p onclick=\"alert(1)\">x</p>", "onclick"),
+            ("<p ONMOUSEOVER=alert(1)>x</p>", "onmouseover"),
+            ("<p/onclick=alert(1)>x</p>", "onclick"),
+            ("<a href=\"javascript:alert(1)\">x</a>", "javascript:"),
+            (
+                "<a href=\" JaVaScRiPt&#58;alert(1)\">x</a>",
+                "ist nicht erlaubt",
+            ),
+            (
+                "<a href=\"java\tscript:alert(1)\">x</a>",
+                "ist nicht erlaubt",
+            ),
+            ("<a href=\"data:text/html,x\">x</a>", "data:"),
+            ("<a href=\"http://www.example.test\">x</a>", "http:"),
+            ("<a href=\"//evil.example.test\">x</a>", "//evil"),
+            (
+                "<a href=\"https://u:p@evil.example.test\">x</a>",
+                "ist nicht erlaubt",
+            ),
+            ("<a href=\"{{heading}}\">x</a>", "ist nicht erlaubt"),
+            (
+                "<button formaction=\"https://evil.example.test\">x</button>",
+                "formaction",
+            ),
+            (
+                "<input type=\"password\" name=\"password\">",
+                "nur zwei Felder",
+            ),
+            (
+                "<input type=\"hidden\" name=\"website\">",
+                "Versteckte Felder",
+            ),
+            ("<input type=\"text\" name=\"action\">", "nur zwei Felder"),
+            ("<p id=\"location\">x</p>", "„id“"),
+            ("<p data-hx-get=\"/x\">x</p>", "data-hx-get"),
+            ("<p hidden>x</p>", "hidden"),
+            ("<p contenteditable>x</p>", "contenteditable"),
+            ("<div class=\"nl-form\">x</div>", "nl-form"),
+            ("<div class=\"nl-turnstile\"></div>", "nl-turnstile"),
+            ("{{password}}", "{{password}}"),
+            ("{{heading", "nicht geschlossen"),
+        ] {
+            let c = check(&format!("{DEFAULT}{extra}"), &values());
+            let texts: Vec<&str> = c.problems.iter().map(|p| p.text.as_str()).collect();
+            assert!(texts.iter().any(|t| t.contains(word)), "{extra}: {texts:?}");
+            let html = c.html().to_lowercase();
+            for never in [
+                "<script",
+                "<style",
+                "<link",
+                "<iframe",
+                "<object",
+                "<embed",
+                "<svg",
+                "<img",
+                "<form",
+                "<base",
+                "<meta",
+                "<template",
+                " on",
+                "javascript:",
+                "data:",
+                "//evil",
+                "formaction",
+                " id=",
+                "data-",
+                "password\"",
+                "hidden",
+                "contenteditable",
+                "nl-form",
+                "nl-turnstile",
+            ] {
+                assert!(!html.contains(never), "{extra}: {never} in {html}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_styles_from_the_list() {
+        for ok in [
+            "color:#0054a3",
+            "background: rgb(0 84 163 / 50%)",
+            "border:1px solid rgba(0,0,0,.2)",
+            "font-family:\"Source Serif\", serif",
+            "display:flex;gap:.5rem",
+            "margin:0 auto",
+            "width:100%",
+            "grid-template-columns:repeat(2, minmax(0, 1fr))",
+            "min-height:3lh",
+            "line-height:1.4",
+        ] {
+            let c = check(&format!("{DEFAULT}<p style='{ok}'>x</p>"), &values());
+            assert_eq!(c.problems, [], "{ok}");
+        }
+        for bad in [
+            "position:fixed",
+            "position:absolute;width:1px",
+            "z-index:9",
+            "transform:scale(9)",
+            "inset:0",
+            "top:0",
+            "background:url(https://evil.example.test/x)",
+            "background-image:url(x)",
+            "margin:-10px",
+            "margin:0 -1em",
+            "margin:calc(0px - 100px)",
+            "color:var(--x)",
+            "width:9999px",
+            "width:300%",
+            "width:1e9px",
+            "box-shadow:0 0 0 9999px red",
+            "outline:9999px solid red",
+            "opacity:0",
+            "display:none",
+            "display:contents",
+            "height:0",
+            "overflow:hidden",
+            "float:left",
+            "white-space:nowrap",
+            "line-height:0",
+            "font-size:900px",
+            "font:12px/0 serif",
+            "color:red!important",
+            "color:\\72 ed",
+            "color:red/**/",
+            "content:'x'",
+            "behavior:url(x)",
+            "color",
+            "clip-path:inset(50%)",
+            "background:expression(alert(1))",
+            "animation:x 1s",
+            "font-family:'x",
+            "color:red}*{color:blue",
+        ] {
+            let html = format!("{DEFAULT}<p style=\"{bad}\">x</p>");
+            let c = check(&html, &values());
+            assert!(
+                c.problems.iter().any(|p| p.text.contains("Stil-Angabe")),
+                "{bad}"
+            );
+            let shown = c.html();
+            let p = &shown[shown.rfind("<p").unwrap()..];
+            let first = bad.split(':').next().unwrap();
+            if !bad.starts_with("position:absolute") {
+                assert_eq!(p, "<p>x</p>", "{bad}");
+            }
+            assert!(!p.contains(&format!("{first}:")), "{bad}: {p}");
+        }
+    }
+
+    #[test]
+    fn the_message_names_the_line_and_what_is_missing() {
+        let p = problems("<p>eins</p>\n\n<p onclick=x>drei</p>\n");
+        assert_eq!(p[0].line, Some(3));
+        let missing: Vec<&str> = p
+            .iter()
+            .filter(|p| p.line.is_none())
+            .map(|p| p.text.as_str())
+            .collect();
+        for word in [
+            "E-Mail-Feld",
+            "Einwilligung",
+            "Knopf",
+            "Meldezeile",
+            "Datenschutz-Link",
+        ] {
+            assert!(
+                missing.iter().any(|t| t.contains(word)),
+                "{word}: {missing:?}"
+            );
+        }
+        // Without a privacy address no link is asked for.
+        let v = Values {
+            privacy_url: None,
+            ..values()
+        };
+        assert!(
+            !check("<p>x</p>", &v)
+                .problems
+                .iter()
+                .any(|p| p.text.contains("Datenschutz"))
+        );
+    }
+
+    #[test]
+    fn the_consent_stands_with_its_sentence_in_one_label() {
+        for wrong in [
+            "<input type=\"checkbox\" name=\"consent\"> {{consent_text}}",
+            "<label><span><input type=\"checkbox\" name=\"consent\"></span> {{consent_text}}</label>",
+            "<label><input type=\"checkbox\" name=\"consent\"> Ja</label>",
+        ] {
+            let html = format!(
+                "<input type=email name=email>{wrong}<a href=\"{{{{privacy_url}}}}\">D</a><button>ok</button><p class=nl-status></p>"
+            );
+            let p = problems(&html);
+            assert!(
+                p.iter().any(|p| p.text.contains("in einem <label>")),
+                "{wrong}: {p:?}"
+            );
+        }
+        let long = Values {
+            consent_text: "x".repeat(1001),
+            ..values()
+        };
+        assert!(
+            check(DEFAULT, &long)
+                .problems
+                .iter()
+                .any(|p| p.text.contains("zu lang"))
+        );
+        assert!(
+            refused_for("<button>noch einer</button>")
+                .iter()
+                .any(|t| t.contains("nur einmal"))
+        );
+        assert!(
+            refused_for("<div class=\"nl-status\">Hallo</div>")
+                .iter()
+                .any(|t| t.contains("leer"))
+        );
+    }
+
+    #[test]
+    fn size_and_depth_are_limited() {
+        assert!(
+            problems(&"x".repeat(MAX_LEN + 1))[0]
+                .text
+                .contains("zu lang")
+        );
+        assert!(
+            problems(&"<b>".repeat(6000))
+                .iter()
+                .any(|p| p.text.contains("verschachtelt"))
+        );
+        assert!(
+            problems(&"<br>".repeat(4000))
+                .iter()
+                .any(|p| p.text.contains("zu viele Teile"))
+        );
+        assert!(problems(&"<script></script>".repeat(1000)).len() <= MAX_PROBLEMS);
+    }
+
+    #[test]
+    fn the_tree_for_the_script_holds_names_attributes_style_and_children() {
+        let c = check(
+            "<p class=\"a\" style=\"color:red\">x <b>y</b></p>",
+            &values(),
+        );
+        assert_eq!(
+            c.parts[0].json(),
+            json!([
+                "p",
+                [["class", "a"]],
+                [["color", "red"]],
+                ["x ", ["b", [], [], ["y"]]]
+            ])
+        );
+    }
+}
