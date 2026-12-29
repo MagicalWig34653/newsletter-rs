@@ -676,7 +676,7 @@ await oleTile.scrollIntoViewIfNeeded();
 const tileBox = await oleTile.boundingBox();
 await pp.touchscreen.tap(tileBox.x + tileBox.width - 12, tileBox.y + tileBox.height - 12);
 await pp.locator('h1').filter({ hasText: OLE }).waitFor();
-assert.match(new URL(pp.url()).pathname, /^\/admin\/people\/\d+$/);
+assert.match(new URL(pp.url()).pathname, /^\/admin\/people\/person\/\d+$/);
 await phone.close();
 await p.goto(`${BASE}${new URL(pp.url()).pathname}`);
 await h1(OLE);
