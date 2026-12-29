@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 mod look;
 mod places;
+pub(crate) use look::narrow_css;
 pub use look::{Border, Font, Frame, LineStyle, Look, MAX_COLUMNS, MAX_FRAMES, Sides};
 pub use places::{change_places, place_counts};
 
@@ -39,6 +40,28 @@ pub enum SpacerSize {
     #[default]
     Medium,
     Large,
+}
+
+/// What a `Small` line stands for. Without own words it is taken from the settings of the newsletter; a removed block
+/// is gone from the mail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    /// Why the mail comes.
+    Reason,
+    /// Sender address, phone, e-mail and website.
+    Contact,
+    /// Imprint and privacy policy.
+    Legal,
+    /// "Falls der Knopf nicht geht: …" with the address of the button above.
+    LinkFallback,
+}
+
+impl Part {
+    /// The lines at the end of the mail, below the content.
+    pub fn is_footer(self) -> bool {
+        matches!(self, Part::Reason | Part::Contact | Part::Legal)
+    }
 }
 
 /// One block of a mail. `text` fields take a small markup: `**bold**`, `*italic*`, `[label](https://…)`, lines
@@ -153,6 +176,34 @@ pub enum Block {
         width: Option<u16>,
         #[serde(default, skip_serializing_if = "Look::is_plain")]
         look: Look,
+        /// The blocks are the whole mail: the program adds no logo and no footer of its own (card C8BCAEE4).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        whole: bool,
+    },
+    /// The logo at the top of the confirmation mail. Without a `media` it is the newsletter's logo from the settings.
+    Logo {
+        #[serde(default)]
+        media: u64,
+        /// Shown width in pixels; the usual logo size without one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<u16>,
+        /// Without one the logo stands flush at the top edge, as mails always had it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        align: Option<Align>,
+        #[serde(default)]
+        link: String,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
+    },
+    /// A small grey line: the footer lines of the confirmation mail and own ones beside them.
+    Small {
+        /// Own words (the small markup); empty: from the settings of the newsletter, see `part`.
+        #[serde(default)]
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<Part>,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
     },
     /// The signup form (card E2A85267): only on the signup page, exactly once. It can be moved, not removed; its
     /// words are the person's, the unsubscribe hint behind the consent is fixed (`CONSENT_HINT`).
@@ -205,6 +256,19 @@ pub struct Context {
     pub images: std::collections::HashMap<u64, ImageRef>,
     /// Set for the signup page only: everywhere else a `Block::Form` is refused.
     pub allow_form: bool,
+    /// Set for the confirmation mail only: everywhere else `Block::Logo` and `Block::Small` are refused.
+    pub allow_frame: bool,
+    /// What the settings put into `Logo` and `Small` blocks without own words, for showing them one by one.
+    pub frame: Option<FrameValues>,
+}
+
+/// The logo and the footer lines of a newsletter as ready HTML.
+#[derive(Debug, Clone, Default)]
+pub struct FrameValues {
+    pub logo: String,
+    pub reason: String,
+    pub contact: String,
+    pub legal: String,
 }
 
 impl Context {
@@ -214,6 +278,8 @@ impl Context {
             font: None,
             images: Default::default(),
             allow_form: false,
+            allow_frame: false,
+            frame: None,
         }
     }
 
@@ -235,6 +301,7 @@ pub fn media_ids(blocks: &[Block]) -> Vec<u64> {
         .iter()
         .filter_map(|b| match b {
             Block::Image { media, .. } | Block::Columns { media, .. } => Some(*media),
+            Block::Logo { media, .. } if *media != 0 => Some(*media),
             _ => None,
         })
         .collect();
@@ -319,6 +386,14 @@ impl Block {
             Block::Schedule { .. } => "Zeitplan",
             Block::Page { .. } => "Aussehen der Mail",
             Block::Form { .. } => "Anmeldeformular",
+            Block::Logo { .. } => "Logo",
+            Block::Small { part, .. } => match part {
+                Some(Part::Reason) => "Grund der Mail",
+                Some(Part::Contact) => "Kontakt",
+                Some(Part::Legal) => "Impressum und Datenschutz",
+                Some(Part::LinkFallback) => "Hilfe zum Knopf",
+                None => "Kleine Zeile",
+            },
         }
     }
 
@@ -334,7 +409,9 @@ impl Block {
             | Block::Columns { look, .. }
             | Block::Html { look, .. }
             | Block::Schedule { look, .. }
-            | Block::Page { look, .. } => Some(look),
+            | Block::Page { look, .. }
+            | Block::Logo { look, .. }
+            | Block::Small { look, .. } => Some(look),
             Block::Form { .. } => None,
         }
     }
@@ -351,7 +428,9 @@ impl Block {
             | Block::Columns { look, .. }
             | Block::Html { look, .. }
             | Block::Schedule { look, .. }
-            | Block::Page { look, .. } => Some(look),
+            | Block::Page { look, .. }
+            | Block::Logo { look, .. }
+            | Block::Small { look, .. } => Some(look),
             Block::Form { .. } => None,
         }
     }
@@ -503,6 +582,42 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 }
             }
             Block::Divider { .. } | Block::Spacer { .. } => {}
+            Block::Logo {
+                media, width, link, ..
+            } => {
+                if !ctx.allow_frame {
+                    return fail("Das Logo als Baustein gibt es nur in der Bestätigungs-Mail.");
+                }
+                if *media != 0 && !ctx.images.contains_key(media) {
+                    return fail(
+                        "Dieses Bild gibt es unter „Medien“ nicht (mehr). Bitte ein Bild wählen.",
+                    );
+                }
+                if width.is_some_and(|w| !(16..=600).contains(&w)) {
+                    return fail("Das Logo ist 16 bis 600 Pixel breit.");
+                }
+                if !link.trim().is_empty() && !link_ok(link.trim()) {
+                    return fail("Der Link muss mit https://, http:// oder mailto: beginnen.");
+                }
+            }
+            Block::Small { text, part, .. } => {
+                if !ctx.allow_frame {
+                    return fail("Kleine Zeilen gibt es nur in der Bestätigungs-Mail.");
+                }
+                if part.is_none() && text.trim().is_empty() {
+                    return fail("Bitte einen Text eintragen.");
+                }
+                if text.chars().count() > MAX_SHORT {
+                    return fail(&format!("Höchstens {MAX_SHORT} Zeichen."));
+                }
+                for (_, url) in links(text) {
+                    if !link_ok(&url) {
+                        return fail(&format!(
+                            "Der Link „{url}“ muss mit https://, http:// oder mailto: beginnen."
+                        ));
+                    }
+                }
+            }
             Block::Form {
                 email_label,
                 email_placeholder,
@@ -563,6 +678,8 @@ fn link_ok(url: &str) -> bool {
     placeholder
         || ((lower.starts_with("https://") || lower.starts_with("http://")) && url.len() > 8)
         || (lower.starts_with("mailto:") && url.len() > 7)
+        // Phone numbers of the contact lines.
+        || (lower.starts_with("tel:") && url.len() > 4)
 }
 
 /// Font stack of every mail.
@@ -577,6 +694,7 @@ struct Page<'a> {
     card: Frame,
     width: Option<u16>,
     look: Look,
+    whole: bool,
 }
 
 fn page_of(blocks: &[Block]) -> Page<'_> {
@@ -588,11 +706,13 @@ fn page_of(blocks: &[Block]) -> Page<'_> {
                 card,
                 width,
                 look,
+                whole,
             } => Some(Page {
                 background: background.as_deref(),
                 card: card.clone(),
                 width: *width,
                 look: look.clone(),
+                whole: *whole,
             }),
             _ => None,
         })
@@ -618,9 +738,9 @@ pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
         Some(p) => {
             let class = look::narrow_class(p, [false; 4]);
             let attr = format!(" class=\"{class}\"");
-            (attr.clone(), look::narrow_css(&format!("{attr}{body}")))
+            (attr.clone(), narrow_css(&format!("{attr}{body}")))
         }
-        None => (String::new(), look::narrow_css(&body)),
+        None => (String::new(), narrow_css(&body)),
     };
     format!(
         "<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n\
@@ -779,6 +899,12 @@ pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
             let next = blocks.get(i + 1).and_then(Block::look);
             let around = look.column.map_or(0, |_| usize::from(look.row_frames));
             let mut html = block_html(b, ctx, &page);
+            // A logo at the very top stands where the sent mail has it: flush, half its width from the left.
+            if matches!(b, Block::Logo { align: None, .. })
+                && blocks[..i].iter().all(|x| matches!(x, Block::Page { .. }))
+            {
+                html = flush_logo(&html, blocks);
+            }
             for (depth, frame) in look.frames.iter().enumerate().skip(around).rev() {
                 let open = [
                     prev.is_some_and(|p| share_box(p, look, depth)),
@@ -791,6 +917,30 @@ pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
             html
         })
         .collect()
+}
+
+/// The canvas form of the logo row of a finished mail: out of the card's side padding (the editor drops the top one). `--reader-side` is the inset the
+/// editor gives a narrow card, as the mail does on a phone.
+fn flush_logo(html: &str, blocks: &[Block]) -> String {
+    let width = html
+        .split_once(" width=\"")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .and_then(|(w, _)| w.parse::<u32>().ok());
+    let (Some(width), Some(start)) = (width, html.find("<img ")) else {
+        return html.to_string();
+    };
+    let Some(image) = html[start..].strip_suffix("</p>\n") else {
+        return html.to_string();
+    };
+    let page = page_of(blocks);
+    let [t, r, _, l] = page.card.padding.unwrap_or([32, 48, 20, 48]);
+    let margin = format!(
+        "0 calc(-1 * var(--reader-side, {r}px)) {t}px calc(-1 * var(--reader-side, {l}px))"
+    );
+    format!(
+        "<p style=\"margin:{margin};padding-left:{}px;font-size:0;line-height:0\">{image}</p>\n",
+        width / 2
+    )
 }
 
 /// For the first block of each row of columns: the CSS of the boxes around the whole row, outermost first. Empty for
@@ -834,6 +984,23 @@ pub fn canvas_rows(blocks: &[Block]) -> Vec<Vec<String>> {
     rows
 }
 
+/// A hint on the canvas for a line that has nothing to show yet; it never goes into a mail.
+fn empty_note(text: &str) -> String {
+    format!(
+        "<span style=\"color:#9ca3af\">{}</span>",
+        crate::util::html_escape(text)
+    )
+}
+
+/// The words of a `Small` block: its lines below each other, with the small markup.
+pub(crate) fn small_lines(text: &str, accent: &str) -> String {
+    text.trim()
+        .lines()
+        .map(|l| inline_html(l, accent))
+        .collect::<Vec<_>>()
+        .join("<br>")
+}
+
 /// The look of the whole mail for the canvas of the editor: the colour around the card, the style of the card and
 /// its width. `None` without a "Aussehen der Mail" block: the canvas then shows its usual white card.
 pub fn canvas_page(blocks: &[Block], ctx: &Context) -> Option<serde_json::Value> {
@@ -858,7 +1025,11 @@ fn page_css(page: &Page, ctx: &Context) -> (String, String, String) {
     let edge = card.border.as_ref().map_or_else(String::new, |b| {
         format!(";{};border-collapse:separate", b.css())
     });
-    let [top, right, bottom, left] = card.padding.unwrap_or([32, 32, 16, 32]);
+    let [top, right, bottom, left] = card.padding.unwrap_or(if page.whole {
+        [32, 48, 20, 48]
+    } else {
+        [32, 32, 16, 32]
+    });
     let padding = if right == left {
         format!("{top}px {right}px {bottom}px")
     } else {
@@ -1033,6 +1204,63 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
         }
         // The look of the whole mail is built by `render_html`.
         Block::Page { .. } => String::new(),
+        Block::Logo {
+            media,
+            width,
+            align,
+            ..
+        } => {
+            let align = align_css(align.unwrap_or_default());
+            let inner = match ctx.images.get(media) {
+                Some(r) => {
+                    let w = width.map_or(r.width.clamp(1, 180), u32::from);
+                    format!(
+                        "<img src=\"{}\" alt=\"{}\" width=\"{w}\" style=\"max-width:100%;height:auto;border:0\">",
+                        crate::util::html_escape(&r.link),
+                        crate::util::html_escape(&r.alt)
+                    )
+                }
+                None => ctx
+                    .frame
+                    .as_ref()
+                    .map(|f| f.logo.clone())
+                    .unwrap_or_default(),
+            };
+            let inner = match (inner.is_empty(), width) {
+                (true, _) => empty_note("Logo: noch keines in den Einstellungen"),
+                // The newsletter's logo in the chosen width.
+                (false, Some(w)) if *media == 0 => inner.replacen(
+                    "<img ",
+                    &format!("<img data-width=\"{w}\" style=\"width:{w}px;height:auto\" "),
+                    1,
+                ),
+                (false, _) => inner,
+            };
+            format!("<p style=\"margin:0 0 {space}px;text-align:{align}\">{inner}</p>\n")
+        }
+        Block::Small { text, part, .. } => {
+            let inner = if text.trim().is_empty() {
+                let frame = ctx.frame.as_ref();
+                let value = match part {
+                    Some(Part::Reason) => frame.map(|f| f.reason.clone()),
+                    Some(Part::Contact) => frame.map(|f| f.contact.clone()),
+                    Some(Part::Legal) => frame.map(|f| f.legal.clone()),
+                    Some(Part::LinkFallback) => {
+                        Some("Falls der Knopf nicht geht: {{confirm_link}}".into())
+                    }
+                    None => None,
+                };
+                value.filter(|v| !v.is_empty()).unwrap_or_else(|| {
+                    empty_note(&format!("{}: noch nichts eingetragen", b.label()))
+                })
+            } else {
+                small_lines(text, "inherit")
+            };
+            format!(
+                "<p style=\"margin:0 0 {space}px;font-size:13px;color:#5f6670{}\">{inner}</p>\n",
+                look.words_css()
+            )
+        }
         Block::Image {
             media,
             embed,
@@ -1316,7 +1544,8 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
             // The reader app builds the real form at this place.
             Block::Form { .. } => continue,
             Block::Divider { .. } => "<hr class=\"page-divider\">\n".to_string(),
-            Block::Page { .. } => continue,
+            // The confirmation mail only.
+            Block::Page { .. } | Block::Logo { .. } | Block::Small { .. } => continue,
             Block::Schedule { rows, .. } => rows
                 .iter()
                 .map(|r| {
@@ -1440,9 +1669,56 @@ fn page_inline(line: &str) -> String {
 
 /// The plain text version of the blocks, for mail programs without HTML.
 pub fn render_text(blocks: &[Block]) -> String {
-    let parts: Vec<String> = blocks
+    render_text_with(blocks, &|_| None)
+}
+
+/// Number of footer lines at the end of the blocks: they stand below the content, after the usual "-- " line.
+pub fn footer_run(blocks: &[Block]) -> usize {
+    blocks
+        .iter()
+        .rev()
+        .take_while(|b| matches!(b, Block::Small { part: Some(p), .. } if p.is_footer()))
+        .count()
+}
+
+/// Like `render_text`, with `from_settings` giving the words of a `Small` block without own words.
+pub fn render_text_with(
+    blocks: &[Block],
+    from_settings: &dyn Fn(Part) -> Option<String>,
+) -> String {
+    let (body, footer) = blocks.split_at(blocks.len() - footer_run(blocks));
+    let mut text = text_parts(body, from_settings).join("\n\n");
+    let footer = text_parts(footer, from_settings);
+    if !footer.is_empty() {
+        text = format!("{}\n\n-- \n{}", text.trim_end(), footer.join("\n"));
+    }
+    text.push('\n');
+    text
+}
+
+fn text_parts(blocks: &[Block], from_settings: &dyn Fn(Part) -> Option<String>) -> Vec<String> {
+    blocks
         .iter()
         .filter_map(|b| match b {
+            Block::Logo { link, .. } if !link.trim().is_empty() => {
+                Some(format!("[Logo]: {}", link.trim()))
+            }
+            Block::Logo { .. } => None,
+            // The text version names the button's address itself.
+            Block::Small {
+                part: Some(Part::LinkFallback),
+                ..
+            } => None,
+            Block::Small { text, part, .. } if text.trim().is_empty() => {
+                part.and_then(from_settings).filter(|t| !t.is_empty())
+            }
+            Block::Small { text, .. } => Some(
+                text.trim()
+                    .lines()
+                    .map(inline_text)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
             Block::Heading { text, .. } => Some(inline_text(text.trim())),
             Block::Text { text, .. } | Block::Note { text, .. } | Block::Columns { text, .. } => {
                 Some(
@@ -1487,10 +1763,7 @@ pub fn render_text(blocks: &[Block]) -> String {
                 button_label.trim()
             )),
         })
-        .collect();
-    let mut text = parts.join("\n\n");
-    text.push('\n');
-    text
+        .collect()
 }
 
 /// Content of a mail as it is saved: the HTML and text that go out, and the blocks they came from.

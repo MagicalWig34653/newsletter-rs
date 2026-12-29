@@ -56,7 +56,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Unter „Gestalten“ steht um die Bausteine der feste Rahmen der fertigen Mail: oben das Logo, unten Kontaktdaten,
   Impressum und Datenschutz (bei Mails auch, warum sie kommt), mit denselben Abständen. Das gilt auch für die Seiten.
 - Der Rahmen lässt sich nicht bearbeiten; ein Antippen sagt, wo man Logo und Kontaktdaten ändert. Der graue Satz
-  „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist.
+  „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist. Bei der Bestätigungs-Mail sind Logo
+  und Fuß inzwischen eigene Bausteine (siehe oben).
 
 ### Newsletter-Gruppen: wer Zugriff bekommt
 - „Gruppe ändern“ nennt vor dem Speichern, wer dadurch Zugriff auf den Newsletter bekommt oder verliert, mit Rollen.
@@ -85,6 +86,15 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Ein Bild, das als Logo, Symbol oder Vorschaubild für geteilte Links gewählt ist, lässt sich unter „Medien“ wieder
   löschen. Die Nachfrage sagt, wo es verwendet wird und was danach dort steht.
 - Die Medienliste und die Seite des Bildes nennen diese Verwendungen statt „Noch nicht verwendet“.
+
+### Bestätigungs-Mail: alles antippen und ändern
+- Unter „Gestalten“ ist jedes Teil der Bestätigungs-Mail ein eigener Baustein: Logo, Texte, Knopf, „Warum diese Mail“,
+  Kontakt, Impressum und Datenschutz sowie Hintergrund und Breite der Mail. Alles lässt sich ändern, verschieben und
+  löschen. Vorschau, Test-Mail und echte Mail sind gleich; die Textfassung folgt.
+- Vorhandene Mails sehen nach dem Update aus wie vorher. Ohne Bestätigungslink lässt sich nichts übernehmen; fehlen
+  Impressum oder Datenschutz, steht nur ein Hinweis da.
+- Gilt für die Bestätigungs-Mail aus Bausteinen. Eigenes HTML und reine Textfassungen bleiben, wie sie sind; die
+  anderen Mails an Leser folgen später.
 
 ## [1.1.1] – 2026-12-29
 

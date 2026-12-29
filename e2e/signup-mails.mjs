@@ -20,7 +20,6 @@ const run = Date.now().toString(36);
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const HINTS = {
-  'frame-confirm': 'Unter „Gestalten“, Bestätigungs-Mail. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
   'frame-welcome': 'Unter „Gestalten“, Willkommens-Mail. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
   'frame-unsubscribe-link': 'Unter „Gestalten“, Mail mit neuem Abmelde-Link. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
   'frame-already-subscribed': 'Unter „Gestalten“, Mail „Schon eingetragen“. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
@@ -51,6 +50,10 @@ const HINTS = {
   'test-mail': 'Hier prüfen: Die Test-Mail im Postfach, Betreff mit „[Test]“, Fuß mit Grund, Impressum und Datenschutz.',
   'test-page': 'Hier prüfen: Seite hinter den Links einer Test-Mail; niemand wurde angemeldet.',
   published: 'Hier prüfen: Übernommen; neue Anmeldungen bekommen diesen Text.',
+  'parts-logo': 'Bestätigungs-Mail, Gestalten. Hier prüfen (rosa umrandet): Das Logo ist angetippt und lässt sich ändern, verschieben und löschen.',
+  'parts-no-link': 'Bestätigungs-Mail ohne Knopf und Link. Hier prüfen: Die Warnung oben sagt, was fehlt; „Übernehmen“ ist gesperrt.',
+  'parts-line': 'Bestätigungs-Mail, Gestalten. Hier prüfen (rosa umrandet): Die Zeile unten in der Mail ist selbst geschrieben.',
+  'parts-test-mail': 'Die Test-Mail im Postfach. Hier prüfen: Logo schmaler und verschoben, eigene Zeile unten, ohne Kontaktdaten.',
   'reader-mail': 'Hier prüfen: Die echte Bestätigungs-Mail der nächsten Anmeldung, genau mit dem übernommenen Text.',
   'reset-ask': 'Hier prüfen: Vor „Zurück auf Standard“ fragt die Seite nach; der eigene Text bleibt unter „Frühere Fassungen“.',
   versions: 'Hier prüfen: Nach „Zurück auf Standard“ steht der eigene Text unter „Frühere Fassungen“, mit Datum, Name und Text.',
@@ -371,6 +374,22 @@ const geometry = (card, logo, words) =>
     wordsLeft: Math.round(w.x - c.x),
   }));
 const confirmKey = new URL(p.url()).pathname.split('/').pop();
+// The confirmation mail has no frame around it: its logo and footer are blocks of the mail (card C8BCAEE4).
+assert.equal(await p.getByTestId('mail-canvas').getByTestId('frame-logo').count(), 0, 'a fixed frame around the confirmation mail');
+assert.equal(await p.getByTestId('mail-canvas').getByTestId('frame-foot').count(), 0, 'a fixed footer around the confirmation mail');
+{
+  // Its logo still stands where the sent mail has it: flush at the top, half its width from the left, words inset.
+  const card = p.getByTestId('mail-canvas').getByRole('list', { name: 'Mail' });
+  const logo = card.locator('img').first();
+  await logo.waitFor();
+  const shown = await geometry(card, logo, card.getByRole('heading').first());
+  assert.equal(shown.logoTop, 0, 'the logo is flush at the top edge');
+  assert.equal(shown.logoLeft, Math.round(shown.logoWidth / 2), 'the logo stands half its width from the left edge');
+  const { width: cardWidth } = await card.boundingBox();
+  assert.equal(shown.wordsLeft, cardWidth > 456 ? 48 : 24, 'the words are inset as in the finished mail');
+}
+const welcomeKey = confirmKey.replace(/confirm$/, 'welcome');
+await p.goto(`${BASE}/admin/reader-mails/${welcomeKey}`);
 {
   const canvas = p.getByTestId('mail-canvas');
   const logo = canvas.getByTestId('frame-logo').getByRole('img', { name: 'Logo Beispielpraxis' });
@@ -394,9 +413,9 @@ const confirmKey = new URL(p.url()).pathname.split('/').pop();
   await canvas.getByRole('button', { name: 'Kontaktdaten: wo ändern?' }).click();
   await p.getByText('Kontaktdaten, Impressum und Datenschutz ändern Sie unter „Einstellungen“ → „Kontakt und Rechtliches“.').waitFor();
   assert.equal(await p.getByText('Das Logo ändern Sie unter').count(), 0, 'only one hint at a time');
-  assert.equal(new URL(p.url()).pathname.split('/').pop(), confirmKey, 'a tap on the footer does not follow its links');
+  assert.equal(new URL(p.url()).pathname.split('/').pop(), welcomeKey, 'a tap on the footer does not follow its links');
 }
-for (const [kind, image] of [['confirm', 'frame-confirm'], ['welcome', 'frame-welcome'], ['unsubscribe_link', 'frame-unsubscribe-link'], ['already_subscribed', 'frame-already-subscribed'], ['page_signup', 'frame-page-signup'], ['page_pending', 'frame-page-pending'], ['page_confirmed', 'frame-page-confirmed'], ['page_unsubscribed', 'frame-page-unsubscribed'], ['page_link_expired', 'frame-page-link-expired']]) {
+for (const [kind, image] of [['welcome', 'frame-welcome'], ['unsubscribe_link', 'frame-unsubscribe-link'], ['already_subscribed', 'frame-already-subscribed'], ['page_signup', 'frame-page-signup'], ['page_pending', 'frame-page-pending'], ['page_confirmed', 'frame-page-confirmed'], ['page_unsubscribed', 'frame-page-unsubscribed'], ['page_link_expired', 'frame-page-link-expired']]) {
   await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, kind)}`);
   const canvas = p.getByTestId('mail-canvas');
   await canvas.getByTestId('frame-logo').getByRole('img', { name: 'Logo Beispielpraxis' }).waitFor();
@@ -537,6 +556,58 @@ await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
 await publish.click();
 await p.getByText(/Neue Anmeldungen bekommen Ihren eigenen Text/).waitFor();
 await shoot(p, 'published', { show: subjectField });
+
+// -------------------------------------------- every part of the confirmation mail: tap it in the mail and change it
+const part = (name) => canvas.getByRole('button', { name: new RegExp(`^${name}, Baustein`) });
+await part('Logo').click();
+await p.getByLabel('Breite des Logos').fill('120');
+await p.getByLabel('Breite des Logos').blur();
+await canvas.locator('img[data-width="120"]').waitFor();
+await shoot(p, 'parts-logo', { show: part('Logo'), mark: part('Logo') });
+await part('Grund der Mail').click();
+const line = p.locator('#block-small');
+assert.match(await line.inputValue(), /^Sie erhalten diese E-Mail/, 'the line from the settings is there to start from');
+await line.fill('Diese Zeile haben wir selbst geschrieben.');
+await canvas.getByText('Diese Zeile haben wir selbst geschrieben.').waitFor();
+await shoot(p, 'parts-line', { show: part('Grund der Mail'), mark: part('Grund der Mail') });
+// Without any confirmation link the editor says so before anything can be taken over.
+for (const [name, toolbar] of [['Knopf', 'Knopf bearbeiten'], ['Hilfe zum Knopf', 'Hilfe zum Knopf bearbeiten']]) {
+  await part(name).click();
+  await canvas.getByRole('toolbar', { name: toolbar }).getByRole('button', { name: 'Löschen' }).click();
+}
+const noLink = p.getByText(/Der Bestätigungslink fehlt/);
+await noLink.waitFor();
+assert.ok(await publish.isDisabled(), 'a mail without a confirmation link can be taken over');
+await shoot(p, 'parts-no-link', { show: noLink, mark: noLink });
+const undo = p.getByRole('button', { name: 'Rückgängig', exact: true });
+await undo.click();
+await undo.click();
+await noLink.waitFor({ state: 'detached' });
+const palette = p.getByTestId('block-palette');
+assert.equal(await palette.getByRole('button', { name: /^Kontakt/ }).count(), 0, 'a line that is there is offered again');
+await part('Kontakt').click();
+await canvas.getByRole('toolbar', { name: 'Kontakt bearbeiten' }).getByRole('button', { name: 'Löschen' }).click();
+await part('Kontakt').waitFor({ state: 'detached' });
+await palette.getByRole('button', { name: /^Kontakt/ }).waitFor();
+await part('Logo').click();
+const movedFrom = await part('Logo').getAttribute('aria-label');
+await canvas.getByRole('toolbar', { name: 'Logo bearbeiten' }).getByRole('button', { name: 'Nach unten' }).click();
+assert.notEqual(await part('Logo').getAttribute('aria-label'), movedFrom, 'the logo did not move');
+// "Text ändern" still types into the mail; logo and lines stay.
+await p.getByTestId('mail-editor').getByRole('button', { name: 'Text ändern', exact: true }).click();
+await p.frameLocator('iframe[title="Mail zum Ändern"]').locator('[data-edit-text]').first().waitFor();
+await p.getByTestId('mail-editor').getByRole('button', { name: 'Gestalten', exact: true }).click();
+await part('Logo').waitFor();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor();
+await sendTest.click();
+await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
+const partsText = await mail('chef@example.test', `[Test] ${subject}`);
+assert.match(partsText, /Diese Zeile haben wir selbst geschrieben\./);
+assert.doesNotMatch(partsText, /Sie erhalten diese E-Mail/);
+await shootMail('chef@example.test', `[Test] ${subject}`, 'parts-test-mail');
+await publish.click();
+await p.getByText(/Neue Anmeldungen bekommen Ihren eigenen Text/).waitFor();
 
 // ---------------------------------------------------------------- pages: same editor, no HTML, preview, publish
 const pageFrame = () => p.frameLocator('iframe[title="Vorschau der Seite"]').last();
@@ -681,7 +752,8 @@ await h1(reader, 'Dieser Link ist nicht mehr gültig');
 await open('Bestätigungs-Mail');
 await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
 const versions = p.getByTestId('version-history');
-const version = versions.getByRole('button', { name: /^Fassung / }).filter({ hasText: subject });
+// Two entries carry this subject since the parts were published; the older one is meant.
+const version = versions.getByRole('button', { name: /^Fassung / }).filter({ hasText: subject }).last();
 await version.getByText(/ein Klick fehlt noch für den Newsletter von/).waitFor();
 assert.match(await version.innerText(), /Übernommen .* von .*, ersetzt /);
 await version.click();

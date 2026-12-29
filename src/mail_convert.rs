@@ -533,6 +533,7 @@ impl Walker<'_> {
             },
             width: Some(self.width.round() as u16).filter(|w| *w != 600),
             look: self.page_look(&ink),
+            whole: false,
         });
         // Text nobody sees next to the card (the preview line of the inbox) stays with the mail.
         for n in hidden {
@@ -604,6 +605,7 @@ impl Walker<'_> {
             },
             width: Some(FULL_WIDTH),
             look: self.page_look(&at.ink),
+            whole: false,
         });
         self.container(content, &at);
     }
@@ -1684,7 +1686,11 @@ pub fn count(blocks: &[Block]) -> Found {
             Block::Button { .. } => f.buttons += 1,
             Block::Divider { .. } => f.dividers += 1,
             Block::Html { .. } => f.pieces += 1,
-            Block::Spacer { .. } | Block::Form { .. } | Block::Page { .. } => {}
+            Block::Spacer { .. }
+            | Block::Form { .. }
+            | Block::Page { .. }
+            | Block::Logo { .. }
+            | Block::Small { .. } => {}
         }
     }
     f

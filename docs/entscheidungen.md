@@ -4675,16 +4675,32 @@ Bericht: `docs/security/form-templates-20261229.md`.
   tief verschachtelte Seite beendete sonst das ganze Programm und kostete viel Zeit. Gilt auch für eingefügte Mails.
 - **Entscheidung:** Das Formular bekommt `contain: paint`. **Grund:** Auch mit erlaubten Stil-Angaben oder Klassen der Website
   ließ sich die Seite mit einem Link überdecken; eine Liste von Stil-Angaben kann das nicht verhindern.
-- **Entscheidung:** An der Einwilligung und um sie herum erlaubt `style` nur Rahmen, Abstände (zusammen 240px) und Anordnung
-  untereinander; Farben, Schrift und Breiten nur über Klassen im CSS der Website. Das System legt den Satz über alles andere im
-  Formular; durchsichtige Schrift und sehr große Abstände gibt es nirgends. **Grund:** Der Satz gilt als gelesen.
-  Der Satz steht außerdem vor jedem anderen Text im `<label>`. **Grenze:** Das erschwert das Verstecken, verhindert es aber
-  nicht: Klassen der Website und Flächen in der Farbe der Schrift können es weiter. Von Lino am 29.12. angenommen.
+- **Entscheidung:** Der Einwilligungssatz trägt selbst kein `style`: im `<label>` stehen nur Kästchen und Satz, direkt
+  nebeneinander, dazu einfache Auszeichnungen wie `<strong>`. Um ihn herum erlaubt `style` nur Rahmen, Textausrichtung, eine Breite ab 320px und
+  Abstände (links und rechts zusammen höchstens 160px). Alles Weitere geht nur über Klassen im CSS der Website. Das System
+  legt den Satz über alles andere im Formular. **Grund:** Der Satz gilt als gelesen; eine längere Liste erlaubter Angaben
+  ließ sich in der Prüfung mehrmals umgehen. **Grenze:** Das erschwert das Verstecken, verhindert es aber nicht: Klassen
+  der Website und Flächen in der Farbe der Schrift können es weiter. Von Lino am 29.12. angenommen.
 - **Entscheidung:** Alle veröffentlichten Fassungen bleiben gespeichert, bis das Formular gelöscht wird; die letzten 30
   stehen zur Auswahl. **Grund:** Nur so ist später belegbar, welches Formular Leser bei ihrer Einwilligung gesehen haben.
 - **Entscheidung:** Veröffentlichen und Zurückstellen verlangen den Stand, den die Person gesehen hat, auch per MCP.
 - **Unverändert:** Die Datenschutz-Adresse des Newsletters darf wie bisher `http://` sein. **Grund:** Der Link steht so auch im
   bisherigen Code; ihn wegzulassen wäre schlechter für Leser.
+
+## 2026-12-29 – Confirmation mail: every part is a block, no fixed frame (card C8BCAEE4)
+
+Lino: „Ich will einfach nur diese Mail bearbeiten können.“ Step 1 covers only the signup confirmation mail.
+
+- Opened in the editor, the mail shows logo, texts, button and the fixed lines (link fallback, reason, contact, legal)
+  as blocks. There is no choice between "this mail" and "all mails", and the fixed frame of card F5B8A6DB is off for
+  this mail; all other mails and pages keep it.
+- An empty logo or line block takes its content from the settings, so later changes there still arrive. Typing into a
+  block or picking a picture detaches that block; a button puts it back.
+- A mail nobody edited goes out byte for byte as before.
+- A text version that was written by hand stays; reason, contact and legal lines are appended to it, as before,
+  unless it already has its own signature line ("-- ").
+- Impressum and Datenschutz may be removed: the editor warns, it does not block. The confirmation link stays required.
+- Not covered: a confirmation mail with its own HTML or plain text only, and the other reader mails (step 2).
 
 ## 2026-12-29 – Pending change and „geht gerade nicht raus“ are red badges again (card E0F04C3A)
 

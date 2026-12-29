@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 const RIGHT: &str = "newsletter.verwalten";
 
-async fn newsletters(a: &App, s: &Sitzung) -> Result<Vec<u64>, Response> {
+pub(super) async fn newsletters(a: &App, s: &Sitzung) -> Result<Vec<u64>, Response> {
     crate::permissions::newsletters_in_scope(&a.o.store.fuer(s.mandant), &s.zugriff.scope(RIGHT))
         .await
         .map(|l| l.into_iter().map(|(id, _, _)| id).collect())
