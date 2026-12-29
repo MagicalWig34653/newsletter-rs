@@ -48,6 +48,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Wer den Tag schon hatte, aber nicht (mehr) im Newsletter war (zum Beispiel als „falsch zugeordnet“ entfernt),
   bekam beim erneuten Eintragen keine Mail. Jetzt kommt die Bestätigungs-Mail wie bei jeder Anmeldung.
 
+### Fehler behoben: Mail-Editor fragt nicht mehr ständig nach
+- Ein offener Entwurf mit Bausteinen wurde etwa viermal pro Sekunde neu aufgebaut, auch wenn niemand tippte. Jetzt nur
+  noch nach einer Änderung. Das entlastet Server und Rechner.
+
 ### Fehler behoben: rote Schilder unter „Mails an Leser“
 - „Änderung noch nicht übernommen“ und „geht gerade nicht raus“ sind wieder rote Schilder mit weißer Schrift. In 1.1.1
   waren sie grau und leicht zu übersehen. „ausgeschaltet“ bleibt grau.
