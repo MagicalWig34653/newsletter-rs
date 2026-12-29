@@ -30,8 +30,11 @@ const CONSENT_STYLE: &[(&str, &str)] = &[
     ("position", "relative"),
     ("z-index", "1"),
     ("overflow-wrap", "anywhere"),
+    ("unicode-bidi", "isolate"),
 ];
-/// Spacing (px) around and in the consent, all together: more could push the sentence over the edge of a phone.
+/// Around the label: whatever stands before or after it, the sentence starts on a line of its own.
+const CONSENT_LINE: &[(&str, &str)] = &[("display", "block")];
+/// Spacing (px) on both sides of the consent, all together: more would leave a phone no room for the sentence.
 const MAX_CONSENT_ROOM: f64 = 160.0;
 
 /// What a newsletter starts with. No look of its own: the classes are styled by the website.
@@ -604,22 +607,22 @@ impl Walk<'_> {
         let shown: String = children.iter().map(Part::text).collect();
         if name == "label" && self.consents > consents {
             self.consent_named = named || mentions(n, "consent_text");
+            if arranged(&part) || children.iter().any(arranged) {
+                self.problem_at(
+                    start,
+                    "Am <label> der Einwilligung und darin stehen bitte kein style und kein dir. Das Aussehen legen Sie \
+                     mit einer Klasse im CSS Ihrer Website fest.",
+                );
+            }
             for c in &children {
                 self.consent_inside(c, start);
             }
-            self.consent_beside(&part, children.len(), Beside::Label, start);
             part = part.styled(CONSENT_STYLE);
-            if says_more(n) && (arranged(&part) || children.iter().any(arranged)) {
+            if !box_beside_sentence(n) {
                 self.problem_at(
                     start,
-                    "Steht im <label> der Einwilligung noch anderer Text, legen Sie seine Anordnung bitte mit einer \
-                     Klasse im CSS Ihrer Website fest, nicht mit style oder dir.",
-                );
-            }
-            if named_first(n) == Some(false) {
-                self.problem_at(
-                    start,
-                    "Im <label> der Einwilligung steht {{consent_text}} vor allem anderen Text.",
+                    "Im <label> der Einwilligung stehen das Kästchen und {{consent_text}} direkt nebeneinander, vor allem \
+                     anderen Text.",
                 );
             }
             if shown.trim().chars().count() > MAX_CONSENT {
@@ -632,7 +635,7 @@ impl Walk<'_> {
             }
         }
         if name != "label" && self.consents > consents {
-            self.consent_beside(&part, children.len(), Beside::Around, start);
+            self.consent_around(&part, start);
             if name == "legend" {
                 self.problem_at(
                     start,
@@ -661,6 +664,9 @@ impl Walk<'_> {
         }
         if let Part::Element { children: c, .. } = &mut part {
             *c = children;
+        }
+        if name == "label" && self.consents > consents {
+            part = Part::element("span", &[], vec![part]).styled(CONSENT_LINE);
         }
         (vec![part], false)
     }
@@ -721,7 +727,7 @@ impl Walk<'_> {
         }
     }
 
-    fn consent_beside(&mut self, p: &Part, children: usize, place: Beside, start: usize) {
+    fn consent_around(&mut self, p: &Part, start: usize) {
         let Part::Element { name, style, .. } = p else {
             return;
         };
@@ -731,15 +737,15 @@ impl Walk<'_> {
             "fieldset" => 48.0,
             _ => 0.0,
         };
-        let px = room(style, children, place);
-        self.consent_room += own + px.unwrap_or(0.0);
-        if px.is_none() || self.consent_room > MAX_CONSENT_ROOM {
+        let taken = room(style);
+        self.consent_room += own + taken.unwrap_or(0.0);
+        if taken.is_none() || p.attribute("dir").is_some() || self.consent_room > MAX_CONSENT_ROOM {
             self.problem_at(
                 start,
                 format!(
-                    "An der Einwilligung und um sie herum sind mit style nur Rahmen, Abstände (zusammen höchstens \
-                     {MAX_CONSENT_ROOM}px) und Anordnung untereinander erlaubt. Farben, Schrift und Breiten legen Sie \
-                     bitte mit einer Klasse im CSS Ihrer Website fest."
+                    "Um die Einwilligung herum sind mit style nur Rahmen, Abstände (links und rechts zusammen höchstens \
+                     {MAX_CONSENT_ROOM}px), text-align und max-width ab {MIN_CONSENT_WIDTH}px erlaubt, und kein dir. Alles \
+                     andere legen Sie bitte mit einer Klasse im CSS Ihrer Website fest."
                 ),
             );
         }
@@ -772,8 +778,6 @@ impl Walk<'_> {
                     ),
                 );
             }
-            let place = if empty { Beside::Empty } else { Beside::Text };
-            self.consent_beside(p, children.len(), place, start);
             for c in children {
                 self.consent_inside(c, start);
             }
@@ -906,63 +910,11 @@ impl Walk<'_> {
     }
 }
 
-/// Where an element stands to the consent.
-#[derive(Clone, Copy, PartialEq)]
-enum Beside {
-    Around,
-    Label,
-    /// In the label, with text.
-    Text,
-    /// In the label, without text: the box itself.
-    Empty,
-}
-
-/// Styles allowed on what carries the sentence: the label, what is around it and the texts in it. All of it takes its
-/// width from the form. Colours, sizes, widths and alignments could hide the sentence that is stored as what the person
-/// read. The website's own CSS can still do that; it is the customer's.
-const CONSENT_PROPERTIES: &[&str] = &[
-    "accent-color",
-    "border",
-    "border-bottom",
-    "border-color",
-    "border-left",
-    "border-radius",
-    "border-right",
-    "border-style",
-    "border-top",
-    "border-width",
-    "column-gap",
-    "display",
-    "flex-direction",
-    "font-style",
-    "font-weight",
-    "gap",
-    "hyphens",
-    "list-style-type",
-    "margin",
-    "margin-block",
-    "margin-bottom",
-    "margin-inline",
-    "margin-left",
-    "margin-right",
-    "margin-top",
-    "max-width",
-    "padding",
-    "padding-block",
-    "padding-bottom",
-    "padding-inline",
-    "padding-left",
-    "padding-right",
-    "padding-top",
-    "row-gap",
-    "text-align",
-    "vertical-align",
-];
-/// Elements for text in the label of the consent; HTML allows no boxes there anyway.
 const MAX_CONSENT_BREAKS: usize = 5;
+/// Elements for text in the label of the consent; HTML allows no boxes there anyway.
 const CONSENT_TEXT: &[&str] = &["span", "strong", "b", "em", "i", "u", "small", "br"];
-/// Narrower (px) than this, nobody could read the sentence.
-const MIN_CONSENT_WIDTH: f64 = 200.0;
+/// `max-width` (px) around the consent; the spacing goes off it.
+const MIN_CONSENT_WIDTH: f64 = 320.0;
 
 /// The width (px) this border has on one side, or the widths together; `None` when it is written in a way not known here.
 fn border(value: &str) -> Option<f64> {
@@ -1012,51 +964,20 @@ fn px(word: &str) -> Option<f64> {
     }
 }
 
-/// The spacing (px) this style takes beside the consent; `None` when it has something that is not allowed there.
-fn room(style: &[(String, String)], children: usize, place: Beside) -> Option<f64> {
-    // The last one counts, as in the browser.
-    let column = style
-        .iter()
-        .rfind(|(k, _)| k == "flex-direction")
-        .is_some_and(|(_, v)| v.eq_ignore_ascii_case("column"));
+/// What this style around the consent takes on the left and the right together, in px; `None` when it has something that is
+/// not allowed there. Only what a plain block needs: it is as wide as the form lets it be, whatever stands in it.
+fn room(style: &[(String, String)]) -> Option<f64> {
     let mut sum = 0.0;
     for (property, value) in style {
-        let property = property.as_str();
         let value = value.to_ascii_lowercase();
-        let own = match place {
-            // In the label, up and down only: the texts in it break.
-            Beside::Label => property == "align-items",
-            // The box, or an empty element beside the sentence.
-            Beside::Empty => matches!(property, "width" | "flex" | "flex-shrink" | "align-self"),
-            Beside::Text => property == "flex",
-            Beside::Around => false,
-        };
-        if !own && !CONSENT_PROPERTIES.contains(&property) {
-            return None;
-        }
-        match property {
-            // In a row a neighbour could push the consent aside. A box as wide as its content is never allowed.
-            "display" => match value.as_str() {
-                "block" | "list-item" => continue,
-                // A box in a line, such as a fieldset, grows with its widest content.
-                "inline" if place != Beside::Around => continue,
-                "flex" if column || place != Beside::Around => continue,
-                _ => return None,
-            },
-            "flex-direction" if matches!(value.as_str(), "row" | "column") => continue,
-            "flex-direction" => return None,
+        let times = match property.as_str() {
+            "text-align" | "border-color" | "border-radius" => continue,
             "max-width" => {
-                if value == "100%" || px(&value).is_some_and(|n| n >= MIN_CONSENT_WIDTH) {
+                if value.ends_with("px") && px(&value)? >= MIN_CONSENT_WIDTH {
                     continue;
                 }
                 return None;
             }
-            // Its own width is the basis of `flex`.
-            "flex" if value == "none" && place == Beside::Empty => continue,
-            // The text takes what is left.
-            "flex" if value == "1" && place == Beside::Text => continue,
-            "flex" => return None,
-            "flex-shrink" | "border-color" | "border-radius" => continue,
             "border" | "border-style" | "border-width" => {
                 sum += 2.0 * border(&value)?;
                 continue;
@@ -1065,29 +986,16 @@ fn room(style: &[(String, String)], children: usize, place: Beside) -> Option<f6
                 sum += border(&value)?;
                 continue;
             }
-            "vertical-align" if value.contains(|c: char| c.is_ascii_digit()) => return None,
-            _ => {}
-        }
-        let gap = property.ends_with("gap");
-        let spacing = gap || property.starts_with("margin") || property.starts_with("padding");
-        if !spacing && property != "width" {
-            continue;
-        }
-        let times = if gap {
-            children as f64
-        // One value for the left and the right side.
-        } else if matches!(
-            property,
-            "margin" | "margin-inline" | "padding" | "padding-inline"
-        ) {
-            2.0
-        } else {
-            1.0
+            // One value for both sides.
+            "margin" | "margin-inline" | "padding" | "padding-inline" => 2.0,
+            "margin-top" | "margin-right" | "margin-bottom" | "margin-left" | "margin-block"
+            | "padding-top" | "padding-right" | "padding-bottom" | "padding-left"
+            | "padding-block" => 1.0,
+            _ => return None,
         };
         for word in value.split_ascii_whitespace() {
-            if !(spacing && word == "auto") {
-                sum += times * px(word)?;
-            }
+            // No `auto`: where the website makes the form flexible, the element would take its width from its content.
+            sum += times * px(word)?;
         }
     }
     Some(sum)
@@ -1109,56 +1017,47 @@ fn mentions(n: &Node, placeholder: &str) -> bool {
     }
 }
 
-/// Whether the first text in this element is the consent; `None` without any text. Other words before it could push it out
-/// of sight. Only what a browser collapses is no text.
-fn named_first(n: &Node) -> Option<bool> {
-    match n {
-        Node::Text { text, .. } => {
-            let text = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0c']);
-            (!text.is_empty()).then(|| {
-                text.strip_prefix("{{")
-                    .and_then(|t| t.split("}}").next())
-                    .is_some_and(|name| name.trim() == "consent_text")
-            })
-        }
-        Node::Element { children, .. } => children.iter().find_map(named_first),
-    }
-}
-
-/// Whether this element has text besides the consent.
-fn says_more(n: &Node) -> bool {
-    fn texts(n: &Node, out: &mut String) {
+/// Whether the box and the sentence are neighbours in this label and come before any other text: words, or signs nobody
+/// sees, could push one away from the other. Only what a browser collapses is no text.
+fn box_beside_sentence(label: &Node) -> bool {
+    fn walk<'a>(n: &'a Node, out: &mut Vec<&'a str>) {
+        const COLLAPSED: [char; 5] = [' ', '\t', '\n', '\r', '\x0c'];
         match n {
-            Node::Text { text, .. } => out.push_str(text),
-            Node::Element { children, .. } => children.iter().for_each(|c| texts(c, out)),
+            Node::Text { text, .. } => {
+                let mut rest = text.trim_matches(COLLAPSED);
+                while let Some(i) = rest.find("{{") {
+                    if i > 0 {
+                        out.push("");
+                    }
+                    let Some((name, after)) = rest[i + 2..].split_once("}}") else {
+                        break;
+                    };
+                    out.push(name.trim());
+                    rest = after.trim_start_matches(COLLAPSED);
+                }
+                if !rest.is_empty() {
+                    out.push("");
+                }
+            }
+            n if n.name() == "input" => out.push("box"),
+            Node::Element { children, .. } => children.iter().for_each(|c| walk(c, out)),
         }
     }
-    let mut all = String::new();
-    texts(n, &mut all);
-    let all = all.trim_matches([' ', '\t', '\n', '\r', '\x0c']);
-    all.strip_prefix("{{")
-        .and_then(|t| t.strip_suffix("}}"))
-        .is_none_or(|name| name.trim() != "consent_text")
+    let mut found = Vec::new();
+    walk(label, &mut found);
+    matches!(
+        found[..],
+        ["box", "consent_text", ..] | ["consent_text", "box", ..]
+    )
 }
 
-/// Whether something here puts texts in another order or at another edge than in the source: with a long text beside it
-/// the consent would leave the form.
+/// Whether a style or `dir` arranges this element or something in it.
 fn arranged(p: &Part) -> bool {
     match p {
         Part::Text(_) => false,
         Part::Element {
             style, children, ..
-        } => {
-            p.attribute("dir").is_some()
-                || style.iter().any(|(k, _)| {
-                    k == "display"
-                        || k == "text-align"
-                        || k.starts_with("align-")
-                        || k.starts_with("flex")
-                        || k.starts_with("justify")
-                })
-                || children.iter().any(arranged)
-        }
+        } => p.attribute("dir").is_some() || !style.is_empty() || children.iter().any(arranged),
     }
 }
 
@@ -2092,10 +1991,10 @@ mod security_review {
                 false,
             ),
             (
-                "max-width:420px;margin:0 auto;padding:24px;border:1px solid #ccc;border-radius:8px",
+                "max-width:420px;margin:16px 0;padding:24px;border:1px solid #ccc;border-radius:8px",
                 true,
             ),
-            ("display:flex;flex-direction:column;gap:12px", true),
+            ("display:flex;flex-direction:column;gap:12px", false),
         ] {
             let html = with_label(&format!("<div style=\"{style}\">{LABEL}</div>"));
             assert_eq!(
@@ -2128,37 +2027,30 @@ mod security_review {
     /// Pushed over the edge of the form the sentence is cut off; another one could stand there instead.
     #[test]
     fn nothing_in_the_consent_pushes_the_sentence_aside() {
-        for (label, spacer, allowed) in [
-            ("display:flex", "flex:none;width:2000px", false),
-            ("display:flex", "flex:none;width:100%", false),
-            ("display:flex", "flex:0 0 2000px", false),
-            ("display:flex", "margin-right:2000px", false),
+        for (label, spacer) in [
+            ("display:flex", "flex:none;width:2000px"),
+            ("display:flex", "flex:none;width:100%"),
+            ("display:flex", "flex:0 0 2000px"),
+            ("display:flex", "margin-right:2000px"),
             (
                 "display:flex",
                 "flex-grow:900;padding-left:10em;padding-right:10em",
-                false,
             ),
-            ("display:flex;gap:2000px", "font-weight:700", false),
+            ("display:flex;gap:2000px", "font-weight:700"),
             (
                 "display:grid;grid-template-columns:2000px 1fr",
                 "font-weight:700",
-                false,
             ),
             (
                 "display:flex;gap:8px;align-items:flex-start",
                 "flex:none;width:20px",
-                true,
             ),
         ] {
             let html = with_label(&format!(
                 "<label style=\"{label}\"><input type=checkbox name=consent><span style=\"{spacer}\"></span>\
                  <span>{{{{consent_text}}}}</span></label>"
             ));
-            assert_eq!(
-                check(&html, &values()).problems.is_empty(),
-                allowed,
-                "{label} / {spacer}"
-            );
+            assert_ne!(check(&html, &values()).problems, [], "{label} / {spacer}");
         }
         // Words before it could do the same, also ones nobody sees.
         for before in [
@@ -2167,7 +2059,7 @@ mod security_review {
             "\u{3000}\u{2800}",
         ] {
             let html = with_label(&format!(
-                "<label style=\"display:flex\"><input type=checkbox name=consent><span>{before}</span>\
+                "<label class=row><input type=checkbox name=consent><span>{before}</span>\
                  <span>{{{{consent_text}}}}</span></label>"
             ));
             assert_ne!(check(&html, &values()).problems, [], "{before}");
@@ -2178,7 +2070,7 @@ mod security_review {
         );
         assert_eq!(check(&with_label(&after), &values()).problems, []);
         let gaps = with_label(&format!(
-            "<label style=\"display:flex;gap:20px\"><input type=checkbox name=consent>{}<span>{{{{consent_text}}}}</span></label>",
+            "<label class=row><input type=checkbox name=consent>{}<span>{{{{consent_text}}}}</span></label>",
             "<span></span>".repeat(30)
         ));
         assert_ne!(check(&gaps, &values()).problems, []);
@@ -2224,9 +2116,6 @@ mod security_review {
         for (name, label) in out_of_order() {
             assert_ne!(check(&with_label(&label), &values()).problems, [], "{name}");
         }
-        // The same arrangement is fine when the sentence is alone.
-        let alone = "<label style=\"display:flex;gap:8px\"><input type=checkbox name=consent><span>{{consent_text}}</span></label>";
-        assert_eq!(check(&with_label(alone), &values()).problems, []);
     }
 
     /// A box that is centred or set to the right in a column sticks out to the left when a neighbour makes it too wide.
@@ -2358,9 +2247,8 @@ mod security_review {
         );
         // What people really write stays possible.
         for html in [
-            format!("<div style=\"max-width:420px;margin:0 auto;padding:16px 24px;text-align:center\">{label}</div>"),
-            format!("<div style=\"display:flex;flex-direction:column;gap:12px\">{label}</div>"),
-            "<label style=\"display:flex;gap:8px;align-items:flex-start\"><input type=checkbox name=consent style=\"width:20px;flex:none;margin:4px\"><span style=\"font-weight:700\">{{consent_text}}</span></label>".to_string(),
+            format!("<div style=\"max-width:420px;margin:16px 0;padding:16px 24px;text-align:center\">{label}</div>"),
+            "<label class=row><input type=checkbox name=consent><span class=text>{{consent_text}}</span></label>".to_string(),
         ] {
             assert_eq!(check(&with_label(&html), &values()).problems, [], "{html}");
         }
@@ -2380,7 +2268,7 @@ mod security_review {
         };
         let row = |before: &str| {
             format!(
-                "<label style=\"display:flex\"><input type=checkbox name=consent>{before}<span>{{{{consent_text}}}}</span></label>"
+                "<label class=row><input type=checkbox name=consent>{before}<span>{{{{consent_text}}}}</span></label>"
             )
         };
         let mut accepted = Vec::new();
@@ -2395,7 +2283,7 @@ mod security_review {
             (
                 "a row inside",
                 format!(
-                    "<label><input type=checkbox name=consent><span style=\"display:flex\">{}<span>{{{{consent_text}}}}</span></span></label>",
+                    "<label><input type=checkbox name=consent><span class=row>{}<span>{{{{consent_text}}}}</span></span></label>",
                     many("<hr>", 200)
                 ),
             ),
@@ -2470,7 +2358,7 @@ mod security_review {
         };
         let row = |between: &str| {
             format!(
-                "<label style=\"display:flex\"><input type=checkbox name=consent>{between}<span style=\"flex:1\">{{{{consent_text}}}}</span></label>"
+                "<label class=row><input type=checkbox name=consent>{between}<span>{{{{consent_text}}}}</span></label>"
             )
         };
         let mut accepted = Vec::new();
@@ -2513,12 +2401,69 @@ mod security_review {
         }
     }
 
+    /// The label of the consent carries no style at all, and what is around it is a plain block.
+    #[test]
+    fn nothing_arranges_the_consent() {
+        const LONG: &str = "<p style=\"width:2000px\">x</p>";
+        let label = "<label><input type=checkbox name=consent>{{consent_text}}</label>";
+        let mut accepted = Vec::new();
+        for html in [
+            format!("<div style=\"display:flex;flex-direction:column\"><div style=\"margin:0 auto\">{LONG}{label}</div></div>"),
+            "<label style=\"max-width:8.4em\"><input type=checkbox name=consent>{{consent_text}}</label>".to_string(),
+            "<label style=\"display:flex\"><input type=checkbox name=consent>{{consent_text}}</label>".to_string(),
+            "<label><input type=checkbox name=consent style=\"margin-right:auto\">{{consent_text}}</label>".to_string(),
+            "<label><input type=checkbox name=consent><span style=\"padding:1px\">{{consent_text}}</span></label>".to_string(),
+            "<label dir=rtl><input type=checkbox name=consent>{{consent_text}}</label>".to_string(),
+            "<label><input type=checkbox name=consent><b dir=rtl>{{consent_text}}</b></label>".to_string(),
+            format!("<div dir=rtl>{label}</div>"),
+            format!("<div style=\"max-width:300px\">{label}</div>"),
+            format!("<div style=\"max-width:420px;margin:0 auto\">{label}</div>"),
+            format!("<div style=\"max-width:20em\">{label}</div>"),
+            format!("<label>{{{{consent_text}}}}{}<input type=checkbox name=consent></label>", "\u{2800}".repeat(900)),
+            "<label>{{consent_text}} Mehr dazu. <input type=checkbox name=consent></label>".to_string(),
+            "<label><input type=checkbox name=consent>&#x202e;{{consent_text}}</label>".to_string(),
+        ] {
+            if check(&with_label(&html), &values()).problems.is_empty() {
+                accepted.push(html);
+            }
+        }
+        assert_eq!(accepted, [""; 0]);
+        for html in [
+            format!("<div style=\"max-width:420px;margin:16px 0;padding:16px 24px;border:1px solid #ccc;text-align:center\">{label}</div>"),
+            "<label class=\"nl-consent\">{{consent_text}} <input type=checkbox name=consent></label>".to_string(),
+            "<label><input type=checkbox name=consent><span class=\"mark\"></span> <span>{{consent_text}}</span> <small>Mehr dazu.</small></label>".to_string(),
+        ] {
+            assert_eq!(check(&with_label(&html), &values()).problems, [], "{html}");
+        }
+    }
+
+    /// Whatever stands before or after it: the sentence starts on a line of its own, in its own direction.
+    #[test]
+    fn the_consent_has_its_own_line() {
+        for (before, after) in [
+            (
+                "<span style=\"display:inline-block;min-height:2000px\"></span>",
+                "",
+            ),
+            ("<span>&#x202e;</span>", "<b>x</b>"),
+            ("", ""),
+        ] {
+            let html = check(
+                &with_label(&format!("<p>{before}{LABEL}{after}</p>")),
+                &values(),
+            )
+            .html();
+            assert!(html.contains("<span style=\"display:block\"><label class=\"nl-consent\" style=\"position:relative;z-index:1;overflow-wrap:anywhere;unicode-bidi:isolate\">"), "{html}");
+            assert!(html.contains("</label></span>"), "{html}");
+        }
+    }
+
     /// Nothing in the form can be laid over the sentence: the system puts the consent on top.
     #[test]
     fn the_consent_lies_on_top() {
         let html = check(DEFAULT, &values()).html();
         assert!(
-            html.contains("<label class=\"nl-consent\" style=\"position:relative;z-index:1;overflow-wrap:anywhere\">"),
+            html.contains("<label class=\"nl-consent\" style=\"position:relative;z-index:1;overflow-wrap:anywhere;unicode-bidi:isolate\">"),
             "{html}"
         );
     }

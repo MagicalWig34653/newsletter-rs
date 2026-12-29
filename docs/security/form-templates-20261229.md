@@ -87,14 +87,25 @@ A fifth reviewer (`4df666ea`) found the borders:
 | medium | Hundreds of `<br>` or empty elements put the sentence far below its box | at most five `<br>` and one empty element |
 | info | `<h6>` around the label makes the sentence small | the label stands in no heading |
 
-Found along the way and closed: a fieldset with `display:inline`, `em` in a heading, `box-sizing` with a small `max-width`,
-percentages in `vertical-align`, lengths with a plus sign.
+A sixth reviewer (`e33d1e90`) found more of the same kind:
 
-Templates put together at random and accepted by the check were laid out in the browsers: every second letter of the
-sentence inside the form, at least three letters in a line, the sentence at most 350 px from its box. In the last set of
-12000 (up to twelve levels, with lines, boxes, long words, empty elements and odd ways to write a border) all of them
-passed: 6000 in Chromium at 300 and 390 px, 4000 each in Firefox and WebKit at 300 px. The same measurement recognises the
-five templates of the fifth reviewer. This is a sample, no proof, and without the CSS of a website.
+| Rating | Finding | Now |
+|---|---|---|
+| high | A sign that turns the direction of the text, before the label, reversed the sentence | the label has a text direction of its own |
+| high | `margin:auto` in a flexible column made the wrapper as wide as its widest content | no `auto` and no `display` around the label |
+| high | `max-width:8.4em`, or 200 px with spacing, left one letter per line | only px, from 320 |
+| high | A tall element on the same line split the sentence | the label has a line of its own |
+| medium | Signs nobody sees between the sentence and the box | the two are neighbours |
+| low | `margin-right:auto` on the box; `dir` around or on the label | no `style` and no `dir` on the label and in it, no `dir` around it |
+
+Every style allowed at the consent had opened another way. So the principle changed: **the label and what stands in it carry
+no style at all**, around it stands a plain block, and the system sets the rest.
+
+Templates put together at random and accepted by the check were then laid out: every second letter of the sentence inside
+the form, in order, without a gap, at most 25 lines, at most 200 px from its box. Of 12000 templates 6000 were laid out in
+Chromium at 300 px; 3000 in Chromium and WebKit and 3000 in Firefox where the website makes the form a flexible column, at
+300 px, the latter also without that at 1000 px. All passed. Without the new rule the same measurement recognises the reviewers' templates.
+This is a sample, no proof.
 
 **Accepted by the owner of the project (29.12.2026):** a class of the website (`sr-only`) or an area in the colour of the text
 can still hide the sentence. Rules for styles cannot prevent that. Only people with the right can do it, and whoever looks
@@ -103,7 +114,9 @@ after the website could do it there anyway.
 Known and accepted:
 
 - The CSS of the website itself can restyle the form; the HTML can name its classes (hiding the consent: see above).
-- In a flexible column or an absolutely placed box that takes its width from its content, a very wide form grows with it.
+- Where the website places the form in a grid, or in a flexible column or an absolutely placed box that takes its width from
+  its content, a very wide element in the form makes all of it wider, and the consent with it. Where the website makes the
+  label flexible, more text in it takes room from the sentence.
   Changing the HTML needs its own right, a passkey to publish, and is logged.
 - The script comes from the newsletter system and runs on the website (question A5 of the concept).
 - The privacy address of the newsletter may be `http://`, as in the code before.

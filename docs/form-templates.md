@@ -28,16 +28,14 @@ sentence and a line number.
   a tree of names, attributes and styles; HTML as typed never reaches a page.
 - The script puts the fields into a `<form>` of its own with `contain: paint` (`form_html::FORM_STYLE`): nothing in the form
   is painted or clickable outside of it, whatever its styles or the classes of the website say.
-- In the label of the consent stand only the box and elements for text (`form_html::CONSENT_TEXT`), at most one of them
-  empty (for a drawn box), and at most five `<br>`. The label stands in no heading and no `<legend>`.
-- Around and in this label only a short list of styles is allowed (`form_html::CONSENT_PROPERTIES`, `room`): borders, spacing,
-  weight, slant and alignment of the text, `max-width` from 200 px, `display` block or a flexible column. In the label
-  also a flexible row, `align-items`, `flex:1` on the text, and a width for the box or an empty element. Spacing and borders
-  take 160 px in all, up, down, left and right together; lists (40 px) and a `<fieldset>` (48 px) count without any style.
-  Lengths are in px, pt, em or rem; a value not known here is refused. Around the label nothing takes its width from its
-  content: no `width`, no box in a line; a `<fieldset>` gets `min-width:0`. Colours, sizes and widths go through classes.
-- `{{consent_text}}` comes before any other text in its label, and with other text there neither `style` nor `dir` may
-  arrange the label. The system puts the label on top and lets long words in it break.
+- The label of the consent and what stands in it carry no `style` and no `dir`; a class and the CSS of the website arrange
+  them. In it stand only the box and elements for text (`form_html::CONSENT_TEXT`), at most one of them empty (for a drawn
+  box) and at most five `<br>`. The box and `{{consent_text}}` are neighbours and come before any other text.
+- Around the label `style` may only set what a plain block needs (`form_html::room`): borders and spacing, on the left and
+  the right 160 px in all, `text-align`, and `max-width` from 320 px. No `auto`, no `display`, no `dir`. Lists (40 px) and a
+  `<fieldset>` (48 px) count without any style. The label stands in no heading and no `<legend>`.
+- The system puts the label on a line of its own (`<span style="display:block">` around it), on top of everything else and
+  in its own text direction, and lets long words in it break. A `<fieldset>` around it gets `min-width:0`.
 - All of this makes hiding the sentence harder, it does not prevent it: classes of the website and areas in the colour of
   the text can still do it.
 - Delivery falls back when the check fails: own HTML of the form, template of the newsletter, shipped template.
