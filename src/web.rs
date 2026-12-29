@@ -1509,11 +1509,26 @@ async fn form_script(headers: HeaderMap) -> Response {
 
 /// The fields of a form for its place on a website (card 656D40E8): checked parts as JSON, never markup. The browser
 /// asks on every view, so a published change shows at once.
-async fn form_parts(State(a): St, headers: HeaderMap, Path(public_id): Path<String>) -> Response {
-    let mut r = match read_form_parts(&a, &headers, &public_id).await {
-        Ok(parts) => api(StatusCode::OK, json!({"parts": parts})),
-        Err(StoreError::NotFound) => form_not_found(),
-        Err(e) => failure("Read form template", e),
+async fn form_parts(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(public_id): Path<String>,
+) -> Response {
+    // Every view of a page asks, and many readers may share one address: only a flood is turned away.
+    let ip = client_ip(&headers, peer, &a.o.installation.proxys());
+    let key = format!("form-parts:{}", limit_key(&ip));
+    let mut r = if a.allow_n(&key, 600, chrono::Duration::minutes(1), (a.o.clock)()) {
+        match read_form_parts(&a, &headers, &public_id).await {
+            Ok(parts) => api(StatusCode::OK, json!({"parts": parts})),
+            Err(StoreError::NotFound) => form_not_found(),
+            Err(e) => failure("Read form template", e),
+        }
+    } else {
+        api(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"fehler": "Zu viele Anfragen. Bitte warten Sie kurz."}),
+        )
     };
     r.headers_mut().insert(
         header::ACCESS_CONTROL_ALLOW_ORIGIN,
@@ -2483,7 +2498,7 @@ async fn way_signup(
     body: Bytes,
 ) -> Response {
     if native_post(&headers) {
-        return form_without_script(&a, &public_id).await;
+        return form_without_script(&a, peer, &headers, &public_id).await;
     }
     let mut r = way_signup_inner(&a, peer, &public_id, &headers, &body).await;
     r.headers_mut()
@@ -2506,7 +2521,21 @@ fn native_post(headers: &HeaderMap) -> bool {
 }
 
 /// Nothing is stored here: without the script there is no bot check, and the sentence next to the box is unknown.
-async fn form_without_script(a: &App, public_id: &str) -> Response {
+async fn form_without_script(
+    a: &App,
+    peer: SocketAddr,
+    headers: &HeaderMap,
+    public_id: &str,
+) -> Response {
+    let ip = client_ip(headers, peer, &a.o.installation.proxys());
+    if !a.allow(&limit_key(&ip), (a.o.clock)()) {
+        return plain_page(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Das waren zu viele Versuche",
+            "Ihre Anmeldung ist nicht angekommen, es wurde nichts gespeichert. Bitte warten Sie kurz.",
+            "",
+        );
+    }
     let customer_id = match a.o.store.way_public(public_id).await {
         Ok((id, _)) => id,
         Err(StoreError::NotFound) => {
@@ -2528,11 +2557,8 @@ async fn form_without_script(a: &App, public_id: &str) -> Response {
             );
         }
     };
-    let signup = match customer::list_all(&a.o.store).await {
-        Ok(l) => l
-            .into_iter()
-            .find(|c| c.id == customer_id && c.signup_page && c.archived_at.is_none())
-            .map(|c| c.signup_url(&a.o.public_url)),
+    let signup = match a.o.store.fuer(customer_id).customer().await {
+        Ok(c) => (c.signup_page && c.archived_at.is_none()).then(|| c.signup_url(&a.o.public_url)),
         Err(e) => {
             tracing::error!("Read form customer: {e}");
             None

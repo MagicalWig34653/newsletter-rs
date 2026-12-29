@@ -231,11 +231,13 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/api/form-look", post(form_templates::look))
         .route(
             "/admin/api/form-templates/{target}",
-            get(form_templates::read).post(form_templates::save),
+            get(form_templates::read)
+                .post(form_templates::save)
+                .layer(DefaultBodyLimit::max(form_templates::MAX_BODY)),
         )
         .route(
             "/admin/api/form-templates/{target}/preview",
-            post(form_templates::preview),
+            post(form_templates::preview).layer(DefaultBodyLimit::max(form_templates::MAX_BODY)),
         )
         .route(
             "/admin/api/form-templates/{target}/discard",

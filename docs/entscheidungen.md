@@ -4668,3 +4668,17 @@ Grundlage: Entwurf A, von Lino am 24.12. angenommen, Fragen A1–A7 nach Vorschl
 - **Lädt das Skript nicht:** Der Browser schickt ein Formular selbst ab; die Antwort ist jetzt eine Seite mit
   verständlichem Text und dem Weg zur Anmeldeseite. Gespeichert wird nichts. Der Ersatztext im neuen Code ist ein Link zur
   Anmeldeseite, sonst ein Satz.
+
+### Aus der unabhängigen Sicherheitsprüfung vor dem Merge
+
+Bericht: `docs/security/form-templates-20261229.md`.
+
+- **Entscheidung:** Der HTML-Leser hält höchstens 256 offene Elemente; tiefere bleiben auf dieser Ebene. **Grund:** Eine sehr
+  tief verschachtelte Seite beendete sonst das ganze Programm und kostete viel Zeit. Gilt auch für eingefügte Mails.
+- **Entscheidung:** Das Formular bekommt `contain: paint`. **Grund:** Auch mit erlaubten Stil-Angaben oder Klassen der Website
+  ließ sich die Seite mit einem Link überdecken; eine Liste von Stil-Angaben kann das nicht verhindern.
+- **Entscheidung:** Farben und Schriftgröße im Einwilligungstext nur über Klassen im CSS der Website; durchsichtige Schrift und
+  sehr große Abstände nirgends. **Grund:** Der Satz gilt als gelesen. **Grenze:** Das CSS der Website kann ihn weiter verstecken.
+- **Entscheidung:** Veröffentlichen und Zurückstellen verlangen den Stand, den die Person gesehen hat, auch per MCP.
+- **Unverändert:** Die Datenschutz-Adresse des Newsletters darf wie bisher `http://` sein. **Grund:** Der Link steht so auch im
+  bisherigen Code; ihn wegzulassen wäre schlechter für Leser.

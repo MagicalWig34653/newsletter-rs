@@ -117,6 +117,28 @@ impl Env {
         self.send(b.body(Body::empty()).unwrap()).await
     }
 
+    /// Publishing and going back name the state the person saw, as the editor does.
+    async fn agree(&self, p: &Person, url: &str, step: &str) -> Resp {
+        let seen = self.get(p, url).await.ok()["revision"].clone();
+        self.post(p, &format!("{url}/{step}"), json!({"revision": seen}))
+            .await
+    }
+
+    /// The same for the assistant: first the question, then the answer with its revision.
+    async fn agree_in_chat(
+        &self,
+        p: &Person,
+        tool: &str,
+        mut args: Value,
+    ) -> (bool, Value, String) {
+        let (_, state, _) = self
+            .tool(p, "form_template", json!({"way": args["way"]}))
+            .await;
+        args["confirm"] = json!(true);
+        args["revision"] = state["revision"].clone();
+        self.tool(p, tool, args).await
+    }
+
     async fn session(&self, id: u64) -> Person {
         let (token, csrf) = benutzer::sitzung_anlegen(&self.st, id, "192.0.2.1", self.t())
             .await
@@ -242,19 +264,29 @@ async fn a_published_template_reaches_the_website_without_a_new_code() {
         "the website asked once: {state}"
     );
 
+    let r = e
+        .post(&p, "/admin/api/form-templates/newsletter", json!({}))
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    // As long as the rules allow, more than an ordinary request.
+    let long = format!("{}{}", html("long"), "ä".repeat(19_000));
+    e.post(
+        &p,
+        "/admin/api/form-templates/newsletter",
+        json!({"html": long}),
+    )
+    .await
+    .ok();
+
     // A draft, also one with mistakes, changes nothing outside; it cannot be published.
     let url = "/admin/api/form-templates/newsletter";
     let v = e
-        .post(
-            &p,
-            url,
-            json!({"html": "<p onclick=\"x()\">halb", "revision": state["revision"]}),
-        )
+        .post(&p, url, json!({"html": "<p onclick=\"x()\">halb"}))
         .await
         .ok();
     assert_eq!(v["has_draft"], true);
     assert_eq!(v["html"], "<p onclick=\"x()\">halb", "kept as typed");
-    let r = e.post(&p, &format!("{url}/publish"), json!({})).await;
+    let r = e.agree(&p, url, "publish").await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     assert_eq!(r.json()["field"], "html");
     assert!(!r.json()["problems"].as_array().unwrap().is_empty());
@@ -295,7 +327,7 @@ async fn a_published_template_reaches_the_website_without_a_new_code() {
     let v = e.get(&p, &own).await.ok();
     assert_eq!(v["html"], html("one"), "it starts with the template");
     e.post(&p, &own, json!({"html": html("two")})).await.ok();
-    let v = e.post(&p, &format!("{own}/publish"), json!({})).await.ok();
+    let v = e.agree(&p, &own, "publish").await.ok();
     assert_eq!(v["own_in_use"], true);
     assert!(e.website(public_id).await.body.contains("row two"));
     assert!(
@@ -304,10 +336,7 @@ async fn a_published_template_reaches_the_website_without_a_new_code() {
             .body
             .contains("row one")
     );
-    let v = e
-        .post(&p, &format!("{own}/use-newsletter"), json!({}))
-        .await
-        .ok();
+    let v = e.agree(&p, &own, "use-newsletter").await.ok();
     assert_eq!(v["own_in_use"], false);
     assert!(e.website(public_id).await.body.contains("row one"));
 
@@ -334,7 +363,7 @@ async fn form_template_versions_come_back_as_a_draft_and_drafts_can_be_dropped()
     for mark in ["one", "two"] {
         e.later(Duration::minutes(1));
         e.post(&p, url, json!({"html": html(mark)})).await.ok();
-        e.post(&p, &format!("{url}/publish"), json!({})).await.ok();
+        e.agree(&p, url, "publish").await.ok();
     }
     let v = e.get(&p, url).await.ok();
     let versions = v["versions"].as_array().unwrap();
@@ -419,7 +448,7 @@ async fn hostile_form_html_is_refused_by_the_server_everywhere() {
     ] {
         let whole = format!("{}{bad}", html("bad"));
         e.post(&p, url, json!({"html": whole})).await.ok();
-        let r = e.post(&p, &format!("{url}/publish"), json!({})).await;
+        let r = e.agree(&p, url, "publish").await;
         assert_eq!(
             r.status,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -427,7 +456,7 @@ async fn hostile_form_html_is_refused_by_the_server_everywhere() {
             r.body
         );
         let (err, _, text) = e
-            .tool(&p, "form_template_publish", json!({"confirm": true}))
+            .agree_in_chat(&p, "form_template_publish", json!({}))
             .await;
         assert!(
             err && text.starts_with("Nicht veröffentlichbar"),
@@ -483,6 +512,8 @@ async fn website_look_is_never_read_from_internal_or_foreign_addresses() {
         "https://www.example.test:8443/",
         "file:///etc/passwd",
     ] {
+        // Not the limit of requests per minute is meant here.
+        e.later(Duration::minutes(1));
         let r = e
             .post(&p, "/admin/api/form-look", json!({"url": url}))
             .await;
@@ -589,7 +620,7 @@ async fn the_assistant_publishes_form_html_only_after_asking() {
     );
     assert!(!e.website(public_id).await.body.contains("row chat"));
     let (err, _, text) = e
-        .tool(&p, "form_template_publish", json!({"confirm": true}))
+        .agree_in_chat(&p, "form_template_publish", json!({}))
         .await;
     assert!(!err, "{text}");
     assert!(e.website(public_id).await.body.contains("row chat"));
@@ -601,11 +632,7 @@ async fn the_assistant_publishes_form_html_only_after_asking() {
     )
     .await;
     let (err, _, text) = e
-        .tool(
-            &p,
-            "form_template_publish",
-            json!({"way": "Startseite", "confirm": true}),
-        )
+        .agree_in_chat(&p, "form_template_publish", json!({"way": "Startseite"}))
         .await;
     assert!(!err, "{text}");
     assert!(e.website(public_id).await.body.contains("row own"));
@@ -619,10 +646,10 @@ async fn the_assistant_publishes_form_html_only_after_asking() {
     assert!(err && text.contains("confirm=true"), "{text}");
     assert!(e.website(public_id).await.body.contains("row own"));
     let (err, _, text) = e
-        .tool(
+        .agree_in_chat(
             &p,
             "form_template_use_newsletter",
-            json!({"way": "Startseite", "confirm": true}),
+            json!({"way": "Startseite"}),
         )
         .await;
     assert!(!err, "{text}");
@@ -631,7 +658,37 @@ async fn the_assistant_publishes_form_html_only_after_asking() {
         .fetch_all(e.st.pool())
         .await
         .unwrap();
-    assert_eq!(by, ["Assistent"]);
+    assert_eq!(by, ["Chef (Assistent)"]);
+
+    // The person agreed to what they saw: nobody else's change goes out with it.
+    let (_, v, _) = e
+        .tool(&p, "form_template_save", json!({"html": html("agreed")}))
+        .await;
+    let other = e
+        .with_rights("Kollegin", &["kontakte.lesen", EDIT_FORM_HTML])
+        .await;
+    e.later(Duration::minutes(1));
+    e.post(
+        &other,
+        "/admin/api/form-templates/newsletter",
+        json!({"html": html("changed")}),
+    )
+    .await
+    .ok();
+    for args in [
+        json!({"confirm": true}),
+        json!({"confirm": true, "revision": v["revision"]}),
+    ] {
+        let (err, _, text) = e.tool(&p, "form_template_publish", args).await;
+        assert!(err, "{text}");
+    }
+    assert!(!e.website(public_id).await.body.contains("row changed"));
+    let drafts = e.log().await;
+    assert_eq!(
+        drafts[drafts.len() - 2..],
+        ["form_template.draft", "form_template.draft"],
+        "whoever takes a draft over is named too"
+    );
 }
 
 /// Forms from before keep their fields on the website and their code; forms of another newsletter are out of reach.
@@ -658,13 +715,9 @@ async fn other_forms_are_left_alone() {
     )
     .await
     .ok();
-    e.post(
-        &p,
-        "/admin/api/form-templates/newsletter/publish",
-        json!({}),
-    )
-    .await
-    .ok();
+    e.agree(&p, "/admin/api/form-templates/newsletter", "publish")
+        .await
+        .ok();
     let now = e.get(&p, "/admin/api/ways").await.ok();
     for (before, now) in [&old, &php].iter().zip(now.as_array().unwrap()) {
         assert_eq!(before["snippet"], now["snippet"]);

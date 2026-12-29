@@ -756,6 +756,11 @@ const lines = (name) => {
   assert.ok(code.split('\n').length <= 3 && !code.includes('<input'), code);
   return code;
 };
+/** Publishing takes the state the person saw. */
+const publishForms = (tool, args = {}) => {
+  const { revision } = assistant('form_template', args).structuredContent;
+  return assistant(tool, { ...args, confirm: true, revision });
+};
 const fieldsOf = (page) => page.locator('[data-newsletter-form] form.nl-form');
 const visitAndSignUp = async (page) => {
   const sent = page.waitForRequest((r) => r.url().includes('/api/ways/') && r.method() === 'POST');
@@ -791,7 +796,7 @@ for (const name of ['system plain', 'system check']) {
   await page.reload();
   await fieldsOf(page).waitFor();
   assert.equal(await page.locator('.fresh').count(), 0, 'a draft stays inside');
-  assistant('form_template_publish', { confirm: true });
+  publishForms('form_template_publish');
   await page.reload();
   await page.locator('h2.fresh', { hasText: 'Neue Termine' }).waitFor();
   assert.equal(pages['/system-live'], code, 'nothing on the website changed');
@@ -800,16 +805,41 @@ for (const name of ['system plain', 'system check']) {
   assert.equal((await visitAndSignUp(page)).consent_text, SENTENCE, 'one line, also when the HTML breaks it');
   // The own HTML of a form changes this form only, and goes back.
   assistant('form_template_save', { way: 'system plain', html: formHtml('own') });
-  assistant('form_template_publish', { way: 'system plain', confirm: true });
+  publishForms('form_template_publish', { way: 'system plain' });
   await page.reload();
   await page.locator('h2.own').waitFor();
   const other = await scriptPage('/system-other', lines('system check'));
   await other.page.locator('h2.fresh').waitFor();
   await other.page.context().close();
-  assistant('form_template_use_newsletter', { way: 'system plain', confirm: true });
+  publishForms('form_template_use_newsletter', { way: 'system plain' });
   await page.reload();
   await page.locator('h2.fresh').waitFor();
   await page.context().close();
+}
+
+// Allowed styles and classes of the website reach over the edge of the form, but nothing outside of it is covered. Inside
+// a form of the website the fields still go to the newsletter.
+{
+  const cover = `<div style="display:flex;flex-direction:column"><div style="flex:0 0 0px;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center"><a class="lifted" href="https://other.example.test/" style="display:block;flex:none;min-width:2000px;min-height:2000px;background:#fff">Bitte neu anmelden</a></div></div>`;
+  assistant('form_template_save', { way: 'system plain', html: `${formHtml('own')}${cover}` });
+  publishForms('form_template_publish', { way: 'system plain' });
+  const { page, posts } = await scriptPage('/system-cover',
+    `<style>.lifted{position:fixed;inset:0}</style><p><button id="outside">Termine ansehen</button></p>
+<form action="/own-form" method="post">${lines('system plain')}</form>`);
+  await fieldsOf(page).waitFor();
+  assert.equal(await page.evaluate(() => {
+    const { x, y, width, height } = document.getElementById('outside').getBoundingClientRect();
+    return document.elementFromPoint(x + width / 2, y + height / 2)?.id;
+  }), 'outside', 'nothing of the form covers the page');
+  await page.context().close();
+  publishForms('form_template_use_newsletter', { way: 'system plain' });
+  const inside = await scriptPage('/system-inside', `<form action="/own-form" method="post">${lines('system plain')}</form>`);
+  await fieldsOf(inside.page).waitFor();
+  await visitAndSignUp(inside.page);
+  assert.equal(inside.posts.length, 1);
+  assert.ok(inside.page.url().endsWith('/system-inside'), 'the form of the website is not sent');
+  await inside.page.context().close();
+  assert.equal(posts.length, 0);
 }
 
 // Several places and a copy of a filled one, next to an old embed code: each is its own form, asked for once.

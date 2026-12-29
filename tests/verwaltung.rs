@@ -625,8 +625,8 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/form-templates/{target}", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/admin/api/form-templates/{target}", 0, "forms.edit_html", json!({"html": FORM_HTML}), OK),
         ("POST", "/admin/api/form-templates/{target}/preview", 0, "kontakte.lesen", json!({"html": FORM_HTML}), OK),
-        ("POST", "/admin/api/form-templates/{target}/publish", 0, "forms.edit_html", leer.clone(), OK),
-        ("POST", "/admin/api/form-templates/{target}/discard", 0, "forms.edit_html", leer.clone(), ZUSTAND),
+        ("POST", "/admin/api/form-templates/{target}/publish", 0, "forms.edit_html", leer.clone(), ZUSTAND),
+        ("POST", "/admin/api/form-templates/{target}/discard", 0, "forms.edit_html", leer.clone(), OK),
         ("POST", "/admin/api/form-templates/{target}/restore", 0, "forms.edit_html", json!({"version": 999_999}), ZUSTAND),
         ("POST", "/admin/api/form-templates/{target}/use-newsletter", weg, "forms.edit_html", leer.clone(), ZUSTAND),
         ("POST", "/admin/api/form-look", 0, "forms.edit_html", json!({"url": "https://127.0.0.1/"}), StatusCode::UNPROCESSABLE_ENTITY),
@@ -1131,12 +1131,13 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
     (
-        "/admin/api/form-templates/{target}/discard",
-        "form_template_versions_come_back_as_a_draft_and_drafts_can_be_dropped",
-    ),
-    (
         "/admin/api/form-templates/{target}/restore",
         "form_template_versions_come_back_as_a_draft_and_drafts_can_be_dropped",
+    ),
+    // Without the state the person saw nothing is published.
+    (
+        "/admin/api/form-templates/{target}/publish",
+        "a_published_template_reaches_the_website_without_a_new_code",
     ),
     (
         "/admin/api/form-templates/{target}/use-newsletter",

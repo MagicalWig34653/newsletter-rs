@@ -27,6 +27,16 @@ impl Server {
         }
     }
 
+    /// Who works through the assistant, as the versions and drafts name them.
+    async fn form_editor(&self, user: Option<u64>) -> String {
+        let name: Option<String> = sqlx::query_scalar("SELECT name FROM users WHERE id = ?")
+            .bind(user)
+            .fetch_optional(self.store.pool())
+            .await
+            .unwrap_or_default();
+        name.map_or("Assistent".into(), |n| format!("{n} (Assistent)"))
+    }
+
     async fn form_log(&self, user: Option<u64>, action: &str, form: Option<u64>) {
         let object = match form {
             Some(id) => ("form", id),
@@ -42,7 +52,8 @@ impl Server {
         let html = v["html"].as_str().unwrap_or_default().to_string();
         let preview = self
             .form_templates()
-            .preview(form, &html, PreviewState::Empty)
+            // Without the styles of the website: they are foreign text, and an assistant reads this.
+            .preview(form, &html, PreviewState::Empty, None)
             .await
             .map_err(say)?;
         v["preview_html"] = json!(preview.document);
@@ -63,7 +74,7 @@ impl Server {
                 form,
                 text(a, "html")?,
                 a["revision"].as_str(),
-                "Assistent",
+                &self.form_editor(user).await,
                 chrono::Utc::now(),
             )
             .await
@@ -110,15 +121,16 @@ impl Server {
             let v = self.form_templates().read(form).await.map_err(say)?;
             return Err(format!(
                 "Noch nichts veröffentlicht. {} Zeigen Sie der Person, was sich ändert, und wiederholen Sie den \
-                 Aufruf erst nach ihrer Zustimmung mit confirm=true.",
-                describe(&v)
+                 Aufruf erst nach ihrer Zustimmung mit confirm=true und revision=\"{}\".",
+                describe(&v),
+                v["revision"].as_str().unwrap_or_default()
             ));
         }
         self.form_templates()
             .publish(
                 form,
-                a["revision"].as_str(),
-                "Assistent",
+                agreed(a)?,
+                &self.form_editor(user).await,
                 chrono::Utc::now(),
             )
             .await
@@ -144,7 +156,7 @@ impl Server {
                 form,
                 version,
                 a["revision"].as_str(),
-                "Assistent",
+                &self.form_editor(user).await,
                 chrono::Utc::now(),
             )
             .await
@@ -171,14 +183,15 @@ impl Server {
             .await?
             .ok_or("way fehlt (Name des Formulars, siehe optin_ways)")?;
         if a["confirm"] != true {
-            return Err(
+            let v = self.form_templates().read(Some(form)).await.map_err(say)?;
+            return Err(format!(
                 "Danach zeigt das Formular auf der Website sofort wieder die Vorlage des Newsletters; das eigene HTML \
-                 bleibt gespeichert. Erst nach Zustimmung der Person mit confirm=true wiederholen."
-                    .into(),
-            );
+                 bleibt gespeichert. Erst nach Zustimmung der Person mit confirm=true und revision=\"{}\" wiederholen.",
+                v["revision"].as_str().unwrap_or_default()
+            ));
         }
         self.form_templates()
-            .use_newsletter_template(form, a["revision"].as_str())
+            .use_newsletter_template(form, agreed(a)?)
             .await
             .map_err(say)?;
         self.form_log(user, "form_template.use_newsletter", Some(form))
@@ -230,6 +243,14 @@ impl Server {
             v,
         ))
     }
+}
+
+/// The state the person agreed to: what somebody else changed since then is not published.
+fn agreed(a: &Value) -> Result<&str, String> {
+    a["revision"].as_str().ok_or_else(|| {
+        "revision fehlt: Rufen Sie das Werkzeug zuerst ohne confirm auf und nennen Sie die revision aus der Antwort."
+            .into()
+    })
 }
 
 fn say(e: Error) -> String {
@@ -304,7 +325,7 @@ fn effects(v: &Value) -> String {
 
 pub(super) fn tools() -> Vec<Value> {
     let way = json!({"type": "string", "description": "Name oder Nummer eines Formulars (siehe optin_ways); ohne Angabe die Vorlage des Newsletters"});
-    let revision = json!({"type": "string", "description": "Optional: revision aus form_template; hat inzwischen jemand anderes geändert, wird nichts überschrieben"});
+    let revision = json!({"type": "string", "description": "revision aus form_template; hat inzwischen jemand anderes geändert, wird nichts überschrieben. Nötig zusammen mit confirm=true"});
     let confirm =
         json!({"type": "boolean", "description": "Erst nach Zustimmung der Person: true"});
     let read = json!({"readOnlyHint": true, "openWorldHint": false});

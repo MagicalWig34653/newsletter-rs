@@ -73,7 +73,15 @@
   // What stands in the page is kept until the fields are there, and for good when they do not come.
   const fill = async (place) => {
     try {
-      place.replaceChildren(...(await partsOf(place.dataset.newsletterForm)).map(build));
+      const id = place.dataset.newsletterForm;
+      const parts = await partsOf(id);
+      const form = document.createElement("form");
+      form.className = "nl-form";
+      form.method = "post";
+      form.action = ways + encodeURIComponent(id);
+      for (const [key, value] of {FORM_STYLE}) form.style.setProperty(key, value);
+      form.append(...parts.map(build));
+      place.replaceChildren(form);
       place.style.minHeight = "";
       scan();
     } catch {}
