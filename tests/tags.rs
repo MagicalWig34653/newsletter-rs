@@ -664,7 +664,11 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         let again = e.post(None, "/api/confirm", json!({"token": t})).await;
         // a click works once; a second opening only says so (card 8C22F95F)
         assert_eq!(again.status, StatusCode::OK, "{x}");
-        assert!(again.body.contains("schon-bestaetigt"), "{x}: {}", again.body);
+        assert!(
+            again.body.contains("schon-bestaetigt"),
+            "{x}: {}",
+            again.body
+        );
         let after = e.st.contact_by_email(&email).await.unwrap();
         assert_eq!(after.status, "subscribed", "{x}");
         assert!(after.unsubscribe_token.is_some(), "leaving must work");
