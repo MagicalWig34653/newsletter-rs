@@ -354,6 +354,14 @@
     return { update: put };
   };
   const hasPage = $derived(blocks?.[0]?.type === 'page');
+  // A mail made of blocks only is inset like the finished one: up to a card of 456 px (a 480 px window) 24 px.
+  const readerMail = $derived(!!blocks && isWhole(blocks));
+  /** A logo at the very top starts at the upper edge of the card. */
+  const flushLogo = $derived.by(() => {
+    const first = blocks?.[hasPage ? 1 : 0];
+    return readerMail && first?.type === 'logo' && !first.align;
+  });
+  let cardWidth = $state(0);
   const kinds = $derived(blocks && isWhole(blocks) ? [...blockKinds, ...frameKinds(blocks)] : blockKinds);
   /** The mail as it stands on the canvas: rows of columns, each column a list of block numbers. */
   const layout = $derived.by(() => {
@@ -587,7 +595,7 @@
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
         <!-- With a frame the card is as wide as the finished mail and has no inset of its own: the frame brings them. -->
-        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white text-[#1f2937] {frame ? 'overflow-hidden' : 'px-4 pt-6 pb-2 sm:px-8 sm:pt-8'}" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'} use:styled={frame ? (width === 'desktop' ? 'max-width:600px' : '') : canvasPage ? `${canvasPage.card};${width === 'desktop' ? `max-width:${canvasPage.width}px` : ''}` : ''}>
+        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white text-[#1f2937] {frame ? 'overflow-hidden' : readerMail ? `${cardWidth > 456 ? '' : 'reader-narrow'} ${flushLogo ? 'reader-flush' : ''}` : 'px-4 pt-6 pb-2 sm:px-8 sm:pt-8'}" bind:clientWidth={cardWidth} role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'} use:styled={frame ? (width === 'desktop' ? 'max-width:600px' : '') : canvasPage ? `${canvasPage.card};${width === 'desktop' ? `max-width:${canvasPage.width}px` : ''}` : ''}>
           {#if frame}
             <ReaderFrame {frame} page={target === 'page'}>{@render canvasBody()}</ReaderFrame>
           {:else}
@@ -832,6 +840,15 @@
   .editor-fullscreen :global(.preview .preview-mail) {
     flex: none;
     height: max(20rem, calc(100dvh - 19rem));
+  }
+  /* Over the card's own padding, like the rule in the mail itself. */
+  .reader-narrow {
+    --reader-side: 24px;
+    padding-left: 24px !important;
+    padding-right: 24px !important;
+  }
+  .reader-flush {
+    padding-top: 0 !important;
   }
   .mail-block {
     position: relative;

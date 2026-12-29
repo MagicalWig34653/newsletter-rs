@@ -376,6 +376,17 @@ const confirmKey = new URL(p.url()).pathname.split('/').pop();
 // The confirmation mail has no frame around it: its logo and footer are blocks of the mail (card C8BCAEE4).
 assert.equal(await p.getByTestId('mail-canvas').getByTestId('frame-logo').count(), 0, 'a fixed frame around the confirmation mail');
 assert.equal(await p.getByTestId('mail-canvas').getByTestId('frame-foot').count(), 0, 'a fixed footer around the confirmation mail');
+{
+  // Its logo still stands where the sent mail has it: flush at the top, half its width from the left, words inset.
+  const card = p.getByTestId('mail-canvas').getByRole('list', { name: 'Mail' });
+  const logo = card.locator('img').first();
+  await logo.waitFor();
+  const shown = await geometry(card, logo, card.getByRole('heading').first());
+  assert.equal(shown.logoTop, 0, 'the logo is flush at the top edge');
+  assert.equal(shown.logoLeft, Math.round(shown.logoWidth / 2), 'the logo stands half its width from the left edge');
+  const { width: cardWidth } = await card.boundingBox();
+  assert.equal(shown.wordsLeft, cardWidth > 456 ? 48 : 24, 'the words are inset as in the finished mail');
+}
 const welcomeKey = confirmKey.replace(/confirm$/, 'welcome');
 await p.goto(`${BASE}/admin/reader-mails/${welcomeKey}`);
 {

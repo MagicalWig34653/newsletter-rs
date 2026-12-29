@@ -899,6 +899,12 @@ pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
             let next = blocks.get(i + 1).and_then(Block::look);
             let around = look.column.map_or(0, |_| usize::from(look.row_frames));
             let mut html = block_html(b, ctx, &page);
+            // A logo at the very top stands where the sent mail has it: flush, half its width from the left.
+            if matches!(b, Block::Logo { align: None, .. })
+                && blocks[..i].iter().all(|x| matches!(x, Block::Page { .. }))
+            {
+                html = flush_logo(&html, blocks);
+            }
             for (depth, frame) in look.frames.iter().enumerate().skip(around).rev() {
                 let open = [
                     prev.is_some_and(|p| share_box(p, look, depth)),
@@ -911,6 +917,30 @@ pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
             html
         })
         .collect()
+}
+
+/// The canvas form of the logo row of a finished mail: out of the card's side padding (the editor drops the top one). `--reader-side` is the inset the
+/// editor gives a narrow card, as the mail does on a phone.
+fn flush_logo(html: &str, blocks: &[Block]) -> String {
+    let width = html
+        .split_once(" width=\"")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .and_then(|(w, _)| w.parse::<u32>().ok());
+    let (Some(width), Some(start)) = (width, html.find("<img ")) else {
+        return html.to_string();
+    };
+    let Some(image) = html[start..].strip_suffix("</p>\n") else {
+        return html.to_string();
+    };
+    let page = page_of(blocks);
+    let [t, r, _, l] = page.card.padding.unwrap_or([32, 48, 20, 48]);
+    let margin = format!(
+        "0 calc(-1 * var(--reader-side, {r}px)) {t}px calc(-1 * var(--reader-side, {l}px))"
+    );
+    format!(
+        "<p style=\"margin:{margin};padding-left:{}px;font-size:0;line-height:0\">{image}</p>\n",
+        width / 2
+    )
 }
 
 /// For the first block of each row of columns: the CSS of the boxes around the whole row, outermost first. Empty for
