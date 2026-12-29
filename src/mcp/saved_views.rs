@@ -155,7 +155,7 @@ pub(super) fn tools() -> Vec<Value> {
         "description":"Dieselben Felder wie bei contacts; mindestens eines",
         "properties": {
             "search": {"type":"string"},
-            "statuses": {"type":"array","items":{"type":"string","enum":["subscribed","pending","unsubscribed","cleaned","none","undeliverable"]}},
+            "statuses": {"type":"array","items":{"type":"string","enum":["on_list","subscribed","pending","unsubscribed","cleaned","none","undeliverable"]}},
             "tags_all": {"type":"array","items":{"type":"integer"}},
             "tags_any": {"type":"array","items":{"type":"integer"}},
             "tags_none": {"type":"array","items":{"type":"integer"}},
@@ -163,6 +163,7 @@ pub(super) fn tools() -> Vec<Value> {
             "sources": {"type":"array","items":{"type":"string","enum":["form","staff","import"]}},
             "signed_up_from": {"type":"string","description":"JJJJ-MM-TT"},
             "signed_up_to": {"type":"string","description":"JJJJ-MM-TT"},
+            "joined_from": {"type":"string","description":"JJJJ-MM-TT"},
             "deliverable": {"type":"boolean"}
         }
     });

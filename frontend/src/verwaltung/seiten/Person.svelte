@@ -394,7 +394,7 @@
           {/each}
         </fieldset>
         <p class="m-0 mt-2 text-xs text-muted-foreground">
-          {#if page.own}Die eigenen Statistiken stellt jemand anderes für Sie um.{:else}Einfach: die wichtigsten Zahlen in Sätzen, ohne Umschalter. Einfach und ausführlich: oben auf jeder Statistik-Seite umschalten. Gilt in allen Newslettern, auch für den Assistenten dieser Person.{/if}
+          {#if page.own}Die eigenen Statistiken stellt jemand anderes für Sie um.{:else}Einfach: die wichtigsten Zahlen, ohne Diagramme und Umschalter. Einfach und ausführlich: oben auf jeder Statistik-Seite umschalten. Gilt in allen Newslettern, auch für den Assistenten dieser Person.{/if}
         </p>
       </section>
 

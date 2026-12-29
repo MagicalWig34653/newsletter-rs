@@ -2224,6 +2224,8 @@ async fn uebersicht_daten(
         "unzustellbar": unzustellbar,
         "letzter_versand": letzter,
         "new_subscribers_30d": month.signups(),
+        "new_since": overview::new_since((a.o.clock)().date_naive()),
+        "total": n.total,
         "next_send": next_send,
         "hat_entwurf": hat_entwurf,
         "drafts": {"total": drafts, "ready": drafts_ready},

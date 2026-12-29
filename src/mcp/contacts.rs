@@ -665,9 +665,9 @@ pub(super) fn tool() -> Value {
             "newsletter":{"type":"string","description":"Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"},
             "search":{"type":"string"},"campaign":{"type":"integer","minimum":1,"description":"Nummer eines Entwurfs: nur wer ihn bekommt (campaign_part included) oder nicht dabei ist (excluded)"},"campaign_part":{"type":"string","enum":["included","excluded"]},"page":{"type":"integer","minimum":1},
             "tags_all":ids,"tags_any":ids,"tags_none":ids,"groups":ids,
-            "statuses":{"type":"array","items":{"type":"string","enum":["subscribed","pending","unsubscribed","cleaned","none","undeliverable"]}},
+            "statuses":{"type":"array","items":{"type":"string","enum":["on_list","subscribed","pending","unsubscribed","cleaned","none","undeliverable"]}},
             "sources":{"type":"array","items":{"type":"string","enum":["form","staff","import"]}},
-            "signed_up_from":date,"signed_up_to":date,"deliverable":{"type":"boolean"}
+            "signed_up_from":date,"signed_up_to":date,"joined_from":date,"deliverable":{"type":"boolean"}
         }},
         "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
     })
