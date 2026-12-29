@@ -58,6 +58,8 @@ export async function seed({ context, base, mailApi, smtpHost, smtpPort }) {
     for (const [name, tag] of [['Website', tags[0]], ['Anmeldung zum Sommerfest mit Kinderprogramm', tags[1]]]) {
       await post('ways', { name, tag_id: tag, integration: 'php', confirmation_mail: false });
     }
+    // A form with HTML code, so the template of the forms and its dialogs are part of the click-through.
+    await post('ways', { name: 'Startseite', tag_id: tags[0], integration: 'domain', confirmation_mail: true });
   });
   const body = Array.from({ length: 6 }, (_, i) => `Absatz ${i + 1}: Neues aus der Beispielpraxis, mit Terminen und Hinweisen.`).join('\n\n');
   const html = `<div style="background:#8a2f38;color:#fff;padding:32px;text-align:center"><h1>Weihnachtsfeier ${MARKER}</h1></div><p style="padding:0 24px">Liebe Familien, die Lichter funkeln.</p>`;

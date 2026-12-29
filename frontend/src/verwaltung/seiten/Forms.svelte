@@ -284,7 +284,13 @@
 
   /** Choosing the newsletter's template again for a form with its own HTML, asked for with the passkey. */
   async function useNewsletterTemplate(id: number) {
-    const r = await request<{ conflict?: boolean }>('POST', `form-templates/${id}/use-newsletter`, {});
+    // The server takes the step only for the state it was asked about.
+    const state = await request<{ revision: string }>('GET', `form-templates/${id}`);
+    if (state.status !== 200) {
+      dialogError = state.error ?? 'Bitte versuchen Sie es noch einmal.';
+      return false;
+    }
+    const r = await request<{ conflict?: boolean }>('POST', `form-templates/${id}/use-newsletter`, { revision: state.data.revision });
     if (r.status === 200) return true;
     dialogError = r.cancelled || r.status === 403 ? 'Das Aussehen wurde nicht geändert, weil Sie nicht bestätigt haben.' : (r.error ?? 'Bitte versuchen Sie es noch einmal.');
     return false;

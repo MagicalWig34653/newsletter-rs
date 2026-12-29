@@ -144,6 +144,11 @@ class Interface(unittest.TestCase):
             self.assertEqual(set(re.findall(self.ACTION, (ROOT / path).read_text())), set(expected), name)
             self.assertLessEqual(set(expected.values()), set(areas.split()), name)
 
+    def test_the_editor_of_the_form_html_runs_its_suite(self):
+        for path in ('FormTemplateEditor.svelte', 'form-template.ts'):
+            self.small([self.UI + path], ['form-template'])
+        self.small(['e2e/form-template.mjs'], ['form-template'])
+
     def test_shared_parts_run_the_suites_of_their_pages(self):
         for path, area in (('seiten/DraftEditor.svelte', 'editability'),  # resume a paused send
                            ('seiten/DraftEditor.svelte', 'text-edit'),

@@ -21,6 +21,8 @@
     form: { id: number; name: string; effect: Effect } | null;
     html: string;
     has_draft: boolean;
+    draft_saved_at: string | null;
+    draft_saved_by: string | null;
     published: boolean;
     own_in_use: boolean;
     revision: string;
@@ -68,6 +70,13 @@
   function apply(next: State) {
     data = next;
   }
+  // A draft that was already there when the text was loaded may be someone else's.
+  let found = $state(false);
+  const waiting = $derived(
+    found && data?.has_draft && data.draft_saved_by
+      ? `Gespeicherter Entwurf von ${data.draft_saved_by}${data.draft_saved_at ? ` vom ${zeit(data.draft_saved_at)}` : ''}.`
+      : '',
+  );
   /** Shows the server's text, after loading and after every step that changes it there. */
   function show(next: State) {
     apply(next);
@@ -82,6 +91,7 @@
     const r = await request<State & Refusal>('POST', address, { html: sent, revision: data!.revision });
     if (r.status === 200) {
       apply(r.data);
+      found = false;
       saved = sent;
       saveError = '';
       return 'saved';
@@ -100,8 +110,10 @@
       return;
     }
     show(r.data);
+    found = r.data.has_draft;
     lookUrl = r.data.look?.page_url ?? '';
-    if (!isForm) previewForm = (r.data.forms.find((f) => f.effect === 'changes') ?? r.data.forms[0])?.id ?? null;
+    // Shown first: a form that takes its fields from here, on the website or about to.
+    if (!isForm) previewForm = (['changes', 'not_embedded'].flatMap((e) => r.data.forms.filter((f) => f.effect === e))[0] ?? r.data.forms[0])?.id ?? null;
   }
 
   askBeforeLeaving(dirty);
@@ -225,9 +237,13 @@
 
   async function loadNewState() {
     prompt = null;
-    autosave.reset();
-    data = null;
-    await load();
+    busy = true;
+    actionError = '';
+    const r = await request<State>('GET', address);
+    busy = false;
+    // Without an answer the typed text stays, and so does the offer.
+    if (r.status === 200) show(r.data);
+    else if (!r.cancelled) actionError = r.error ?? 'Der neue Stand ließ sich nicht laden. Bitte versuchen Sie es noch einmal.';
   }
 
   // ---------------------------------------------------------------------------------------------------- Preview
@@ -350,7 +366,7 @@
     {:else}
       {#if conflict}
         <Alert art="warnung">
-          <p class="m-0">{saveError || 'Jemand anderes hat die Vorlage inzwischen geändert.'} Ihr Text bleibt hier stehen. Wenn Sie den neuen Stand laden, geht er verloren.</p>
+          <p class="m-0">{saveError || 'Jemand anderes hat die Vorlage inzwischen geändert.'} Wenn Sie den neuen Stand laden, geht Ihr Text verloren.</p>
           <Button variant="outline" class="mt-2 {action}" onclick={loadNewState}>Neuen Stand laden</Button>
         </Alert>
       {/if}
@@ -540,6 +556,8 @@
           {:else if autosave.state === 'failed'}
             <span class="text-destructive">{saveError || 'Der Entwurf ließ sich nicht speichern.'} Ihr Text bleibt hier stehen.</span>
             <Button variant="outline" class="ml-2 {action}" onclick={() => void autosave.run()}>Erneut speichern</Button>
+          {:else if waiting}
+            {waiting} Auf der Website gilt er erst nach „Veröffentlichen“.
           {:else}
             {data.has_draft ? 'Entwurf automatisch gespeichert.' : 'Änderungen werden automatisch als Entwurf gespeichert.'} Auf der Website gilt er erst nach „Veröffentlichen“.
           {/if}
