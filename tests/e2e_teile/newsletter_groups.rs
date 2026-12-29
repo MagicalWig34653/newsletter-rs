@@ -88,10 +88,10 @@ async fn joining_a_group_names_who_gets_access() {
         .fetch_one(pool)
         .await
         .unwrap();
-    let south = newsletter::mandanten::anlegen(&app.store, "Verein Süd", None, chrono::Utc::now())
+    let south = newsletter::customer::create(&app.store, "Verein Süd", None, chrono::Utc::now())
         .await
         .unwrap();
-    newsletter::mandanten::anlegen(&app.store, "Hofladen", None, chrono::Utc::now())
+    newsletter::customer::create(&app.store, "Hofladen", None, chrono::Utc::now())
         .await
         .unwrap();
     newsletter::newsletter::abgleichen(&app.store)
