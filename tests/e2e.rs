@@ -82,6 +82,8 @@ mod scheduled_send;
 #[path = "e2e_teile/send_findings.rs"]
 mod send_findings;
 
+#[path = "e2e_teile/overview_tiles.rs"]
+mod overview_tiles;
 #[path = "e2e_teile/senders.rs"]
 mod senders;
 #[path = "e2e_teile/severe_fixes.rs"]
@@ -92,8 +94,6 @@ mod signup_address;
 mod signup_mails;
 #[path = "e2e_teile/signup_page.rs"]
 mod signup_page;
-#[path = "e2e_teile/overview_tiles.rs"]
-mod overview_tiles;
 #[path = "e2e_teile/statistics_level.rs"]
 mod statistics_level;
 #[path = "e2e_teile/tag_buckets.rs"]
