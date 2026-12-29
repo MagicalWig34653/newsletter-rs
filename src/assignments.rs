@@ -214,8 +214,9 @@ impl Store {
                 .fetch_all(self.pool())
                 .await?;
         Ok(match all.as_slice() {
-            // With one list inside, its name is internal; nobody gets to see it.
-            [(id, _)] => Some((*id, "Newsletter".into())),
+            // „Newsletter 1“ is the internal default name; with one newsletter nobody gets to see it.
+            [(id, name)] if name == "Newsletter 1" => Some((*id, "Newsletter".into())),
+            [one] => Some(one.clone()),
             _ => None,
         })
     }
