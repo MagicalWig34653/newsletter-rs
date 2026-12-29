@@ -4634,6 +4634,12 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
 - **Detailed overview unchanged:** its tile „Angemeldet“ still counts undeliverable subscribers while its list leaves
   them out; to be decided separately.
 
+## 2026-12-25 – Medien: Verwendung als Logo, Symbol und Vorschaubild zählt wie jede andere (Karte 6E3E358F)
+
+- **Entscheidung:** Liste, Seite und Löschfrage unter „Medien“ nennen neben Entwürfen und Versänden auch Logo, Symbol
+  und Vorschaubild der Link-Vorschau; Löschen bleibt mit Rückfrage möglich. **Grund:** Der Server verlangte die
+  Bestätigung, die Seite schickte sie nur für Entwürfe und Versände, so ließ sich das Bild nicht löschen.
+
 ## 2026-12-23 – Aus Kunden werden Newsletter: Nachforderung der Abnahme (Karte 0192E472)
 
 - **„Gruppe ändern“ nennt vor dem Speichern, wer Zugriff bekommt oder verliert** (Konzept Bild 4), mit Rollen; wer alle
@@ -4643,7 +4649,7 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   Newsletter; gezählt werden Personen mit einer Rolle, direkt oder über die Gruppe.
 - **Die Knöpfe je Newsletter bleiben** statt eines „Verwalten“ aus dem Konzeptbild. **Grund:** ein Sammelknopf wäre ein
   zweiter Weg mit einem Klick mehr; jede Aktion gibt es genau einmal.
-- **Die innere Liste zeigt nie ihren eigenen Namen**, solange es je Newsletter nur eine gibt: in der Vorschau beim
-  Verschieben steht der Newsletter, als Marke „Newsletter“.
+- **Die Vorschau beim Verschieben nennt den gewählten Newsletter**, nicht die Liste darin, solange es je Newsletter
+  nur eine gibt. Das Ziel „Newsletter“ beim Zuordnen bleibt wie auf main (ein selbst vergebener Listenname erscheint).
 - **Nicht gebaut:** die Zusammenfassung „Kann Adressen sehen von …“ auf der Seite einer Person (Konzept Bild 3); die
   Angaben stehen dort bei Newsletter und Gruppe (Abnahme: optional).
