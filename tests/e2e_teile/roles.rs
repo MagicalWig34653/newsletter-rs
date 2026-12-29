@@ -285,7 +285,7 @@ async fn y_a_group_role_covers_every_newsletter_of_the_group() {
 }
 
 /// Removed from a newsletter and then from the group too: the person stays gone after the program's next start, which
-/// runs `migrate` (card 5B6CE6C3).
+/// runs `migrate`, also when that start is the update from an older version (card 5B6CE6C3).
 #[tokio::test]
 async fn y_a_person_without_access_stays_removed_after_a_restart() {
     let url = testdb::fresh_url().await;
@@ -320,6 +320,13 @@ async fn y_a_person_without_access_stays_removed_after_a_restart() {
     ok(&path, through_group(&["Adresspflege"])).await;
     ok(&path, json!({"action": "remove", "customer": 1})).await;
     ok(&path, through_group(&[])).await;
+
+    // As after an update from a version without the marker (migration 0092 leaves 0 for people without access).
+    sqlx::query("UPDATE users SET placed = 0 WHERE id = ?")
+        .bind(id)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
 
     let access = async || app.v_get(&chef, &format!("people/{id}")).await.1["customers"].clone();
     let before = access().await;
