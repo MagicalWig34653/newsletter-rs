@@ -4797,3 +4797,18 @@ security products, and Firefox or Safari engines as the scanner.
   nur eine gibt. Das Ziel „Newsletter“ beim Zuordnen bleibt wie auf main (ein selbst vergebener Listenname erscheint).
 - **Nicht gebaut:** die Zusammenfassung „Kann Adressen sehen von …“ auf der Seite einer Person (Konzept Bild 3); die
   Angaben stehen dort bei Newsletter und Gruppe (Abnahme: optional).
+
+## 2026-12-27 – A draft left while saving fails or hangs is kept and reported (card 484823D1)
+
+- **Decision:** the page that is left hands its content to `left-drafts.svelte.ts`. Every other page shows a note with
+  „Zurück zum Entwurf“ (at once when saving failed, after three seconds while it has no answer), and the editor takes
+  the content over again. The questions on leaving (3200D68D) stay as they are.
+- **Decision:** kept in memory only, for this tab. **Reason:** the text survives every page change and an expired
+  session without being written to the browser's storage; closing, reloading, sign-out and newsletter switch ask.
+- **Decision:** if a save was stored but its answer got lost, the editor recognises its own version and carries on;
+  only a different version still shows „inzwischen geändert“. **Reason:** otherwise the person is told that somebody
+  else changed the draft.
+- **Not covered:** a new draft that was never created and a paused send (both are saved on a button only and ask).
+- **Decision:** „Abmelden“ from the draft first finishes the running save and asks only if that takes longer than three
+  seconds. **Reason:** after sign-out the save has no session, so the text typed a moment ago was lost even on a
+  working server.
