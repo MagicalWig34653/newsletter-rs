@@ -161,9 +161,9 @@ async function createSender(name, address, server, own, selector = '', shoot = t
   if (shoot) await images(p, own ? '04-sender-dialog-own' : '07-sender-dialog-provider');
   await button(dialog, 'Anlegen').click();
   await dialog.waitFor({ state: 'detached' });
-  // Straight to its DNS entries: that is the next thing to do.
+  // Straight to its DNS check: that is the next thing to do.
   await h1(p, name);
-  await p.getByTestId('dns-record-dkim').waitFor();
+  await p.getByRole('button', { name: 'Erneut prüfen' }).waitFor();
 }
 
 await addServer(DEFAULT);
@@ -182,11 +182,18 @@ await images(p, '04a-sender-form-error');
 await button(dialog, 'Abbrechen').click();
 await dialog.waitFor({ state: 'detached' });
 await createSender('Beispielpraxis', 'versand@example.test', DEFAULT, true);
-const dkim = p.getByTestId('dns-record-dkim');
+const toCard = () => p.getByRole('link', { name: 'DNS-Einträge unter „Domains & Website“' });
+const senderPage = p.url();
+await toCard().click();
+const dkim = p.getByTestId('domain-entry-dkim');
+await dkim.locator('code').first().waitFor({ timeout: 20000 });
 const ownName = await dkim.locator('code').first().textContent();
+const ownValue = await dkim.locator('code').nth(1).textContent();
 assert.match(ownName, /^nl\d+\._domainkey\.example\.test$/);
-assert.match(await dkim.locator('code').nth(1).textContent(), /^v=DKIM1; k=rsa; p=MII/);
-await p.getByTestId('dns-record-dmarc').getByText('v=DMARC1; p=none; rua=mailto:versand@example.test').waitFor();
+assert.match(ownValue, /^v=DKIM1; k=rsa; p=MII/);
+await p.getByTestId('domain-entry-dmarc').getByText('v=DMARC1; p=none; rua=mailto:versand@example.test').waitFor();
+await p.goto(senderPage);
+await p.getByRole('button', { name: 'Erneut prüfen' }).and(p.locator(':enabled')).waitFor();
 await images(p, '05-sender-dns-own-key');
 // The first sender is the default of all; now a test mail goes out, signed with the own key.
 await mailServers(p);
@@ -205,11 +212,9 @@ assert.equal(await p.getByLabel('Dieser Newsletter versendet als').count(), 0, '
 await images(p, '06-operator-first-sender');
 
 // ---------------------------------------------------------------- Does the own signature arrive intact? (card F3B00450)
-await p.getByRole('link', { name: /DNS-Einträge von example\.test \(Beispielpraxis\)/ }).click();
+await p.getByRole('link', { name: /DNS-Prüfung von example\.test \(Beispielpraxis\)/ }).click();
 const probe = p.getByTestId('signature-probe');
 const verdict = p.getByTestId('signature-verdict');
-await p.getByTestId('dns-record-dkim').waitFor();
-const ownValue = await p.getByTestId('dns-record-dkim').locator('code').nth(1).textContent();
 /** The section on screen, under the name of the sender (the head of the page does not scroll). */
 async function probeImages(name) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
@@ -308,8 +313,11 @@ assert.equal(await verdict.getByText('verändert', { exact: false }).count(), 0,
 // ---------------------------------------------------------------- A second sender with the provider's key, for one newsletter
 await addServer(OTHER);
 await createSender('Beispielverein', 'nord@example.test', OTHER, false, 's1');
-await p.getByTestId('dns-record-dkim').locator('code').getByText('s1._domainkey.example.test', { exact: true }).waitFor();
 await images(p, '08-sender-dns-provider-key');
+// One domain, two senders: the card names the key of each.
+await toCard().click();
+for (const host of [ownName, 's1._domainkey.example.test'])
+  await p.getByTestId('domain-entry-dkim').getByText(host, { exact: true }).waitFor({ timeout: 20000 });
 await senders(p);
 await card(p, 'Beispielverein').getByText('noch keinem Newsletter').waitFor();
 const choice = p.getByLabel('Dieser Newsletter versendet als');

@@ -557,7 +557,8 @@ await p.getByText('Das konnte nicht geladen werden.').waitFor();
 await images('domains-failure', 'Lässt sich die Seite nicht laden, steht das da, mit „Erneut versuchen“.');
 await p.unroute(linkApi);
 
-// Menu entry and cards only with the right: without `kunde.verwalten` there is neither, only a sentence.
+// Menu entry and cards only with a right: without `kunde.verwalten` and `mailserver.verwalten` there is neither, only a
+// sentence.
 const sessionApi = (url) => url.pathname === '/admin/api/session';
 const withRights = async (change) => {
   await p.unrouteAll({ behavior: 'ignoreErrors' });
@@ -569,10 +570,10 @@ const withRights = async (change) => {
     await route.fulfill({ response, json: session });
   });
 };
-await withRights((rights) => rights.filter((r) => !['kunde.verwalten', 'superadmin'].includes(r)));
+await withRights((rights) => rights.filter((r) => !['kunde.verwalten', 'mailserver.verwalten', 'superadmin'].includes(r)));
 await p.goto(`${BASE}/admin/domains-and-website`);
 await p.getByText('Für diese Seite fehlt Ihnen die Berechtigung.', { exact: false }).waitFor();
-assert.equal(await menuEntry().count(), 0, 'menu entry without the right (mail servers alone have no card yet)');
+assert.equal(await menuEntry().count(), 0, 'menu entry without either right');
 assert.equal(await addressCard().count(), 0);
 await images('domains-no-right', 'Ohne das Recht: kein Menüpunkt und keine Karten, nur der Hinweis.');
 await p.goto(`${BASE}/admin/settings/signup`);
@@ -584,6 +585,14 @@ await withRights(() => ['kunde.verwalten']);
 await p.goto(`${BASE}/admin/domains-and-website`);
 await way(/^Adresse des Newsletter-Systems/).waitFor();
 await menuEntry().waitFor();
+// The right for the mail servers alone shows the domain cards, without the address and the website.
+await withRights(() => ['mailserver.verwalten']);
+await p.goto(`${BASE}/admin/domains-and-website`);
+await button('Domain hinzufügen').first().waitFor();
+await p.locator('[data-testid="domain-card"], [data-testid="domains-empty"]').first().waitFor();
+await menuEntry().waitFor();
+assert.equal(await addressCard().count(), 0, 'address card without the right to manage the newsletter');
+assert.equal(await p.locator('#website').count(), 0, 'website card without the right to manage the newsletter');
 await p.unrouteAll({ behavior: 'ignoreErrors' });
 
 // ---------------------------------------------------------------- A refused value, loading, failure, without the right

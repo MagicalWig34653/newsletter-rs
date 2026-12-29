@@ -170,7 +170,7 @@ async fn sd_umlaut_domain_sender_signature_is_valid() {
 }
 
 /// The bytes Mailpit received over SMTP.
-async fn raw_mail(app: &App, id: &str) -> Vec<u8> {
+pub(super) async fn raw_mail(app: &App, id: &str) -> Vec<u8> {
     let r = app
         .http
         .get(format!("{}/api/v1/message/{id}/raw", app.mailpit))

@@ -1,19 +1,17 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ArrowLeft, Check, Copy, LoaderCircle, RefreshCw } from '@lucide/svelte';
+  import { ArrowLeft, ArrowRight, LoaderCircle, RefreshCw } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { anfrage, href } from '../api.svelte';
+  import { anfrage, app, href } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import SenderStatus from '../SenderStatus.svelte';
   import SignatureProbe from '../SignatureProbe.svelte';
-  import StatusLabel from '../StatusLabel.svelte';
-  import { checkMarks } from '../status-marks';
-  import type { DnsReport, RecordStatus, Sender } from '../senders';
+  import type { DnsReport, Sender } from '../senders';
 
-  /** The DNS entries of one sender's domain to copy, each checked live (card CE415332). */
+  /** One sender: whether the DNS entries of its domain are in place. The entries are on the domain's card. */
   let { id }: { id: string } = $props();
 
   let sender = $state<Sender | null>(null);
@@ -21,12 +19,9 @@
   let report = $state<DnsReport | null>(null);
   let checking = $state(false);
   let checkError = $state('');
-  let copied = $state('');
 
-  const WORD: Record<RecordStatus, string> = { ok: 'in Ordnung', warning: 'bitte prüfen', failed: 'falsch', missing: 'fehlt', unknown: 'offen', skipped: 'nicht geprüft' };
-
-  /** An entry the program says it can do without (not one that just was not checked). */
-  const notNeeded = (r: { status: RecordStatus; optional: boolean }) => r.optional && r.status === 'skipped';
+  /** Entries that are there but wrong; only the live check tells them from missing ones. */
+  const wrong = $derived(report?.records.filter((r) => r.status === 'failed').map((r) => r.id.toUpperCase()) ?? []);
 
   async function load() {
     loadError = null;
@@ -51,26 +46,7 @@
       if (sender) sender.status = r.daten.status;
     } else checkError = r.fehler ?? 'Die Prüfung hat nicht geklappt.';
   }
-
-  async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      copied = text;
-    } catch {
-      copied = '';
-    }
-  }
 </script>
-
-{#snippet field(label: string, text: string, what: string)}
-  <dt class="pt-1 text-muted-foreground">{label}</dt>
-  <dd class="m-0 flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:gap-2">
-    <code class="max-w-full min-w-0 rounded bg-muted px-1.5 py-1 [overflow-wrap:anywhere] sm:flex-1">{text}</code>
-    <Button variant="outline" size="sm" class="h-7 shrink-0 px-2" onclick={() => copy(text)} aria-label="{label} kopieren ({what})">
-      {#if copied === text}<Check size={14} aria-hidden="true" />Kopiert{:else}<Copy size={14} aria-hidden="true" />Kopieren{/if}
-    </Button>
-  </dd>
-{/snippet}
 
 <p class="m-0 mb-2 text-sm"><a href={href('/senders')} class="inline-flex items-center gap-1"><ArrowLeft size={14} aria-hidden="true" />Alle Absender</a></p>
 
@@ -90,50 +66,19 @@
   <div class="page-scroll grid content-start gap-4">
     <section class="grid gap-2 rounded-xl border bg-card p-4">
       <h2 class="m-0 text-base font-semibold">DNS-Prüfung</h2>
-      <SenderStatus status={sender.status} domain={sender.domain} />
-      <!-- How to enter the records only while something is still to do (acceptance f-ad93cfa7 N1). -->
-      {#if sender.status.state !== 'ready'}
-        <p class="m-0 text-sm text-muted-foreground" data-testid="dns-howto">
-          Diese Einträge setzen Sie beim Anbieter der Domain {sender.domain} (dort, wo die Domain gebucht ist, meist unter „DNS“).
-          Bis eine Änderung sichtbar ist, können einige Stunden vergehen. „Erneut prüfen“ fragt die Domain sofort ab.
+      <SenderStatus status={sender.status} domain={sender.domain} {wrong} />
+      <!-- The entries themselves are on the domain's card only; that page needs its own right. -->
+      {#if app.darf('mailserver.verwalten')}
+        <p class="m-0 text-sm">
+          <a class="inline-flex min-h-6 items-center gap-1 text-brand underline underline-offset-2 max-lg:min-h-11" href={href(`/domains-and-website?domain=${encodeURIComponent(sender.domain)}`)}>
+            DNS-Einträge unter „Domains &amp; Website“<ArrowRight size={14} aria-hidden="true" />
+          </a>
         </p>
       {/if}
     </section>
 
     {#if checkError}<Meldung art="fehler">{checkError}</Meldung>{/if}
 
-    {#if !report && checking}
-      <Laden />
-    {:else if report}
-      <ul class="m-0 grid list-none gap-3 p-0" aria-busy={checking} aria-live="polite">
-        {#each report.records as record (record.id)}
-          <li class="rounded-xl border p-4" data-testid="dns-record-{record.id}" data-status={record.status}>
-            <div class="min-w-0 flex-1">
-              <p class="m-0 flex flex-wrap items-baseline gap-x-2 font-medium">
-                <span>{record.title}</span>
-                <StatusLabel
-                  status={record.optional && record.status === 'missing' ? 'neutral' : checkMarks[record.status]}
-                  word={notNeeded(record) ? 'nicht nötig' : WORD[record.status]}
-                  class="text-[13px] font-normal"
-                />
-                {#if record.optional && !notNeeded(record)}<span class="text-[13px] font-normal text-muted-foreground">· freiwillig</span>{/if}
-              </p>
-              <p class="m-0 mt-0.5 text-sm break-words">{record.message}</p>
-              {#if record.entry && !notNeeded(record)}
-                <dl class="m-0 mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 text-[13px]">
-                  <dt class="text-muted-foreground">Typ</dt><dd class="m-0 font-medium">{record.entry.type}</dd>
-                  {@render field('Name', record.entry.name, record.id.toUpperCase())}
-                  {#if record.entry.value}{@render field('Wert', record.entry.value, record.id.toUpperCase())}
-                  {:else}<dt class="text-muted-foreground">Wert</dt><dd class="m-0">siehe Hinweis darunter</dd>{/if}
-                </dl>
-                {#if record.entry.hint}<p class="m-0 mt-2 text-xs text-muted-foreground">{record.entry.hint}</p>{/if}
-              {/if}
-              {#each record.found.filter((f) => f !== record.entry?.value) as found (found)}<p class="m-0 mt-2 text-xs break-all text-muted-foreground">Jetzt bei der Domain: <code>{found}</code></p>{/each}
-            </div>
-          </li>
-        {/each}
-      </ul>
-    {/if}
     {#if report || checkError}
       {#if sender.dkim_mode === 'own'}
         <SignatureProbe id={sender.id} />

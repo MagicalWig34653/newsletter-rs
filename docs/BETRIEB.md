@@ -149,6 +149,13 @@ docker config rm <STACK>_deployment-lock
   alias of `/ready`. The health check in the stack calls `newsletter healthcheck` (checks `/ready`).
 - `/.well-known/newsletter-link-check`: response for “Prüfen und speichern” of the address in e-mails; on every address.
 
+## Domains and their DNS entries
+
+**Domains & Website** lists every domain a newsletter uses (sender, address in e-mails, forms) or has added, with the
+DNS entries to set at the provider. The program checks each domain once a day with the server's name server (also
+ahead of a check it asks for a name that cannot exist; a name server that invents answers gives “nicht geprüft”).
+Nothing is changed at the provider.
+
 ## Address in e-mails (customer subdomain)
 
 For each customer, the administration sets under **Domains & Website → Adresse in E-Mails** which address the links in

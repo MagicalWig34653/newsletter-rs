@@ -7,6 +7,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, UdpSocket};
 
 const A: u16 = 1;
+const CNAME: u16 = 5;
 const AAAA: u16 = 28;
 const TXT: u16 = 16;
 const MX: u16 = 15;
@@ -24,8 +25,10 @@ fn wire_name(name: &str) -> Vec<u8> {
 /// The entries of a fake DNS; a test may change them while the server runs.
 pub type Table = Arc<Mutex<HashMap<String, Vec<String>>>>;
 
-/// Answers `TXT <name>`, `MX <name>`, `A <name>` and `AAAA <name>` from the table; names that are not listed do not exist.
-/// A `SILENT <name>` entry gets no answer at all, a `FAIL <name>` entry a server failure.
+/// Answers `TXT <name>`, `MX <name>`, `A <name>`, `AAAA <name>` and `CNAME <name>` from the table; names that are not
+/// listed do not exist. A `SILENT <name>` entry gets no answer at all, a `FAIL <name>` entry a server failure. Two extra
+/// keys stand for a broken name service: `DOWN` answers every question with a server failure, `LIE` answers every
+/// address question for an unknown name with its value (a name service that invents answers).
 pub async fn dns(table: &[(&str, &[&str])]) -> SocketAddr {
     let table: HashMap<String, Vec<String>> = table
         .iter()
@@ -70,18 +73,28 @@ pub async fn dns_from(table: Table) -> SocketAddr {
                 TXT => "TXT",
                 MX => "MX",
                 A => "A",
+                CNAME => "CNAME",
                 AAAA => "AAAA",
                 _ => "",
             };
-            let (answers, exists) = {
+            let (answers, exists, down) = {
                 let table = table.lock().expect("table");
+                let exists = table.keys().any(|k| k.ends_with(&format!(" {name}")));
+                let answers = table.get(&format!("{prefix} {name}")).cloned();
+                let lie = table.get("LIE").filter(|_| !exists && kind == A).cloned();
                 (
-                    table.get(&format!("{prefix} {name}")).cloned(),
-                    table.keys().any(|k| k.ends_with(&format!(" {name}"))),
+                    answers.or(lie.clone()),
+                    exists || lie.is_some(),
+                    table.contains_key("DOWN"),
                 )
             };
+            let answers = answers.filter(|_| !down);
             let mut out = q[..2].to_vec();
-            out.extend_from_slice(if exists { &[0x81, 0x80] } else { &[0x81, 0x83] });
+            out.extend_from_slice(match (down, exists) {
+                (true, _) => &[0x81, 0x82],
+                (false, true) => &[0x81, 0x80],
+                (false, false) => &[0x81, 0x83],
+            });
             out.extend_from_slice(&[0, 1]);
             out.extend_from_slice(&(answers.as_ref().map_or(0, Vec::len) as u16).to_be_bytes());
             out.extend_from_slice(&[0, 0, 0, 0]);
@@ -96,6 +109,8 @@ pub async fn dns_from(table: Table) -> SocketAddr {
                         .to_vec();
                     d.extend(wire_name(host));
                     d
+                } else if kind == CNAME {
+                    wire_name(&value)
                 } else if kind == A {
                     value
                         .parse::<std::net::Ipv4Addr>()

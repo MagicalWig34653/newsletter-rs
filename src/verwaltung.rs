@@ -453,6 +453,9 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/admin/api/mail-servers/{id}/bounces",
             post(mail_server_bounces),
         )
+        .route("/admin/api/domains", get(domains::list).post(domains::add))
+        .route("/admin/api/domains/check", post(domains::check))
+        .route("/admin/api/domains/remove", post(domains::remove))
         .route(
             "/admin/api/senders",
             get(senders::list).post(senders::create),
@@ -870,6 +873,7 @@ mod assignments;
 mod contact_delete;
 mod contact_groups;
 mod customers;
+mod domains;
 mod link_address;
 mod mail_editor;
 mod media;
@@ -2228,6 +2232,11 @@ async fn uebersicht_daten(
             .await?;
         n as u64
     };
+    if session.zugriff.has("mailserver.verwalten") {
+        for text in crate::domains::warnings(st).await? {
+            warnungen.push(json!({"art": "domain", "text": text}));
+        }
+    }
     if unzustellbar > 0 {
         let ist = if unzustellbar == 1 { "ist" } else { "sind" };
         warnungen.push(json!({"art": "unzustellbar", "text": format!("{unzustellbar} Empfänger {ist} zurzeit nicht erreichbar.")}));

@@ -124,6 +124,7 @@
     outage: 'Versand stockt',
     mailserver: 'Mailserver fehlt',
     absendername: 'Absendername prüfen',
+    domain: 'Domain prüfen',
     grenze: 'Mengengrenze erreicht',
     running: 'Versand läuft',
   };
@@ -334,6 +335,9 @@
         {#each list as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
           <Meldung art={w.art === 'running' ? 'info' : 'warnung'}>
             {w.text}
+            {#if w.art === 'domain' && app.darf('mailserver.verwalten')}
+              <a class="quiet-link ml-1" href={href('/domains-and-website')}>Zu Domains & Website</a>
+            {/if}
             {#if w.art === 'absendername' && app.darf('mailserver.verwalten')}
               <a class="quiet-link ml-1" href={href('/senders')}>Zu den Absendern</a>
             {/if}
