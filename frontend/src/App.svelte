@@ -14,6 +14,7 @@
     | 'angemeldet'
     | 'bestaetigen'
     | 'bestaetigt'
+    | 'schon-bestaetigt'
     | 'abmelden'
     | 'abgemeldet'
     | 'abmeldelink'
@@ -49,6 +50,7 @@
     angemeldet: 'Vielen Dank!',
     bestaetigen: 'Anmeldung bestätigen',
     bestaetigt: 'Sie sind angemeldet',
+    'schon-bestaetigt': 'Sie sind schon angemeldet',
     abmelden: 'Vom Newsletter abmelden',
     abgemeldet: 'Sie sind abgemeldet',
     abmeldelink: 'Vom Newsletter abmelden',
@@ -127,7 +129,7 @@
   let schutzWartet: (() => void) | null = null;
   // Set when the check's script did not load: the next attempt to send loads it again.
   let loadCheckAgain: (() => void) | null = null;
-  type Widget = { render: (el: HTMLElement, o: Record<string, unknown>) => string; reset: (el: HTMLElement) => void };
+  type Widget = { render: (el: HTMLElement, o: Record<string, unknown>) => string; remove: (el: HTMLElement) => void; reset: (el: HTMLElement) => void };
   const widget = () => (window as unknown as { turnstile?: Widget }).turnstile;
   let errorText = $state('');
   // What the security check says when it does not work (it shows nothing while all is well).
@@ -220,7 +222,11 @@
     if (vormerkung) {
       const [r] = await Promise.all([api('GET', `${vormerkungApi}?token=${encodeURIComponent(token)}`), einst]);
       if (typeof r.daten.tag === 'string') tag = r.daten.tag;
-      if (r.status === 200) zeige(vormerkung === 'bestaetigen' ? 'vormerkung-bestaetigen' : 'vormerkung-austragen');
+      if (r.status === 200 && r.daten.already === true) zeige('schon-bestaetigt');
+      else if (r.status === 200) {
+        if (vormerkung === 'bestaetigen') takeCheck(r.daten);
+        zeige(vormerkung === 'bestaetigen' ? 'vormerkung-bestaetigen' : 'vormerkung-austragen');
+      }
       else vormerkFehler(r.status);
     } else if (pfad === '/subscribe' || seite) {
       const r = await einst;
@@ -235,8 +241,11 @@
       const kundeParam = kunde ? `&kunde=${encodeURIComponent(kunde)}` : '';
       const [r] = await Promise.all([api('GET', `/api/${a === 'bestaetigen' ? 'confirm' : 'unsubscribe'}?token=${encodeURIComponent(token)}${kundeParam}`), einst]);
       if (typeof r.daten.newsletter === 'string') newsletter = r.daten.newsletter;
-      if (r.status === 200) zeige(a);
-      else linkFehler(r.status, a, r.daten);
+      if (r.status === 200 && r.daten.already === true) zeige('schon-bestaetigt');
+      else if (r.status === 200) {
+        if (a === 'bestaetigen') takeCheck(r.daten);
+        zeige(a);
+      } else linkFehler(r.status, a, r.daten);
     } else {
       await einst;
       zeige('unbekannt');
@@ -379,7 +388,8 @@
     errorText = String(daten.fehler ?? 'Bitte versuchen Sie es noch einmal.');
     errorField = String(daten.feld ?? 'email');
     await tick();
-    document.getElementById('error')?.focus();
+    // A wrong address is corrected right there; the field is marked and described by the message.
+    document.getElementById(errorField === 'email' ? 'email' : 'error')?.focus();
   }
 
   async function linkAnfordern(e: SubmitEvent) {
@@ -398,15 +408,88 @@
     else zeige('stoerung');
   }
 
-  async function bestaetigen(e: SubmitEvent) {
-    e.preventDefault();
-    if (sendet) return;
+  // The link in the mail confirms by itself (card 8C22F95F): the page runs the bot protection unseen and sends the
+  // confirmation once it passed. Opening the page alone changes nothing, and whoever the check does not let through,
+  // or who cannot reach it, gets the button.
+  type Check = { sitekey: string; action: string; script: string; api: string };
+  let check = $state<Check | null>(null);
+  let checkBox = $state<HTMLElement | null>(null);
+  let manual = $state(false);
+  function takeCheck(daten: Record<string, unknown>) {
+    const c = daten.check as Check | undefined;
+    if (c && typeof c.sitekey === 'string') check = c;
+    else manual = true;
+  }
+  // Not a delay after the mail: only how long a page waits for a check that neither passes nor fails.
+  const CHECK_PATIENCE_MS = 10_000;
+  $effect(() => {
+    const el = checkBox;
+    const c = check;
+    if (!el || !c) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const fallBack = () => {
+      clearTimeout(timer);
+      observer.disconnect();
+      widget()?.remove(el);
+      manual = true;
+    };
+    const observer = new MutationObserver(() => {
+      const state = el.querySelector<HTMLElement>('.torwache-status')?.dataset.state;
+      if (state === 'retry' || state === 'unavailable') fallBack();
+    });
+    observer.observe(el, { subtree: true, childList: true, attributes: true });
+    const start = () => {
+      // The clock starts when somebody can see the page: the check waits for that too.
+      const arm = () => {
+        if (document.visibilityState === 'visible') timer = setTimeout(fallBack, CHECK_PATIENCE_MS);
+        else document.addEventListener('visibilitychange', arm, { once: true });
+      };
+      arm();
+      widget()?.render(el, {
+        sitekey: c.sitekey,
+        action: c.action,
+        status: 'screen-reader',
+        callback: (t: string) => {
+          clearTimeout(timer);
+          observer.disconnect();
+          if (ansicht === 'vormerkung-bestaetigen') vormerkenWith(t);
+          else confirm(t);
+        },
+      });
+    };
+    if (widget()) start();
+    else {
+      const tag = document.createElement('script');
+      tag.src = `${c.script}?render=explicit`;
+      tag.dataset.apiBase = c.api;
+      tag.onload = start;
+      tag.onerror = fallBack;
+      document.head.append(tag);
+    }
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  });
+
+  /** `answer` of the bot protection; empty when the button was pressed. */
+  async function confirm(answer: string) {
+    if (sendet || ansicht !== 'bestaetigen') return;
     sendet = true;
-    const r = await api('POST', '/api/confirm', { token, kunde });
+    const r = await api('POST', '/api/confirm', { token, kunde, protection: answer });
     sendet = false;
-    if (r.status !== 200) return linkFehler(r.status, 'bestaetigen', r.daten);
-    takePage(r.daten);
-    zeige('bestaetigt');
+    if (r.status === 422 && answer) manual = true;
+    else if (r.status !== 200) linkFehler(r.status, 'bestaetigen', r.daten);
+    else if (r.daten.ergebnis === 'schon-bestaetigt') zeige('schon-bestaetigt');
+    else {
+      takePage(r.daten);
+      zeige('bestaetigt');
+    }
+  }
+
+  function bestaetigen(e: SubmitEvent) {
+    e.preventDefault();
+    confirm('');
   }
 
   async function abmelden(e: SubmitEvent, alle = false) {
@@ -424,12 +507,21 @@
     if (alle) ueberschrift?.focus();
   }
 
-  async function vormerken(e: SubmitEvent) {
+  function vormerken(e: SubmitEvent) {
     e.preventDefault();
+    vormerkenWith('');
+  }
+
+  async function vormerkenWith(answer: string) {
     if (sendet || !vormerkung) return;
     sendet = true;
-    const r = await api('POST', vormerkungApi, { token });
+    const r = await api('POST', vormerkungApi, { token, protection: answer });
     sendet = false;
+    if (r.status === 422 && answer) {
+      manual = true;
+      return;
+    }
+    if (r.status === 200 && r.daten.ergebnis === 'schon-bestaetigt') return zeige('schon-bestaetigt');
     if (r.status === 200) zeige(vormerkung === 'bestaetigen' ? 'vormerkung-bestaetigt' : 'vormerkung-ausgetragen');
     else vormerkFehler(r.status);
   }
@@ -617,6 +709,8 @@
       {#if signup.below}<div class="reader-page mt-7" data-testid="signup-below">{@html signup.below}</div>{/if}
     {:else if ansicht === 'danke' || ansicht === 'bestaetigt'}
       {@render pageContent()}
+    {:else if ansicht === 'schon-bestaetigt'}
+      <p class={absatz}>Alles ist bereits bestätigt. Sie müssen nichts weiter tun.</p>
     {:else if ansicht === 'angemeldet'}
       <p class={absatz}>
         Ihre Anmeldung ist eingegangen. Ab jetzt erhalten Sie unseren Newsletter{topic ? ' mit ' : ''}{@render ungetrennt(topic)}.
@@ -627,13 +721,18 @@
       </p>
     {:else if ansicht === 'bestaetigen'}
       <p class={absatz}>
-        Bitte bestätigen Sie mit einem Klick, dass Sie {newsletter ? `den Newsletter „${newsletter}“` : 'unseren Newsletter'} per <span
-          class="whitespace-nowrap">E-Mail</span
-        > erhalten möchten.
+        {#if manual}
+          Bitte bestätigen Sie Ihre Anmeldung {newsletter ? `für den Newsletter „${newsletter}“ ` : ''}mit dem Knopf.
+        {:else}
+          Einen Moment, Ihre Anmeldung {newsletter ? `für den Newsletter „${newsletter}“ ` : ''}wird bestätigt …
+        {/if}
       </p>
-      <form method="post" class="mt-7" onsubmit={bestaetigen}>
-        <Button type="submit" class={knopf} disabled={sendet}>Anmeldung bestätigen</Button>
-      </form>
+      <div bind:this={checkBox}></div>
+      {#if manual}
+        <form method="post" class="mt-7" onsubmit={bestaetigen}>
+          <Button type="submit" class={knopf} disabled={sendet}>Anmeldung bestätigen</Button>
+        </form>
+      {/if}
     {:else if ansicht === 'abmelden'}
       <p class={absatz}>
         Möchten Sie {newsletter ? `den Newsletter „${newsletter}“` : newsletterVon} nicht mehr erhalten? Dann klicken Sie bitte auf den Knopf.
@@ -665,9 +764,14 @@
       {#if ansicht === 'vormerkung-austragen'}
         <p class={absatz}>Nach dem Austragen bekommen Sie dazu keine Mails mehr. Ein Newsletter-Abo bleibt bestehen.</p>
       {/if}
-      <form method="post" class="mt-7" onsubmit={vormerken}>
-        <Button type="submit" class={knopf} disabled={sendet}>{ansicht === 'vormerkung-bestaetigen' ? 'Bestätigen' : 'Austragen'}</Button>
-      </form>
+      {#if ansicht === 'vormerkung-bestaetigen' && !manual}
+        <p class={absatz}>Einen Moment, Ihr Eintrag wird bestätigt …</p>
+        <div bind:this={checkBox}></div>
+      {:else}
+        <form method="post" class="mt-7" onsubmit={vormerken}>
+          <Button type="submit" class={knopf} disabled={sendet}>{ansicht === 'vormerkung-bestaetigen' ? 'Bestätigen' : 'Austragen'}</Button>
+        </form>
+      {/if}
     {:else if ansicht === 'vormerkung-bestaetigt' || ansicht === 'vormerkung-ausgetragen'}
       <p class={leise}>Sie können diese Seite schließen.</p>
     {:else if ansicht === 'vormerkung-ungueltig'}

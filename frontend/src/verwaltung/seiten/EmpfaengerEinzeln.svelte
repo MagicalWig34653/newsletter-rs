@@ -71,6 +71,7 @@
     newsletter: string;
     status: string;
     signed_up_at: string | null;
+    confirmed_how?: string;
     confirmed_at: string | null;
     unsubscribed_at: string | null;
     consent_wording: string | null;
@@ -430,7 +431,7 @@
           {#each subscriptions as x (x.newsletter)}
             <li class="[overflow-wrap:anywhere]">
               <p class="m-0 flex flex-wrap items-center gap-2"><strong>{x.newsletter}</strong> <Status status={x.status} withWord /></p>
-              <p class="m-0 mt-1 text-muted-foreground">Eingetragen {zeit(x.signed_up_at)}{x.confirmed_at ? ` · bestätigt ${zeit(x.confirmed_at)}` : ''}{x.unsubscribed_at ? ` · abgemeldet ${zeit(x.unsubscribed_at)}` : ''}</p>
+              <p class="m-0 mt-1 text-muted-foreground">Eingetragen {zeit(x.signed_up_at)}{x.confirmed_at ? ` · bestätigt ${zeit(x.confirmed_at)}${x.confirmed_how ?? ''}` : ''}{x.unsubscribed_at ? ` · abgemeldet ${zeit(x.unsubscribed_at)}` : ''}</p>
               {#if x.consent_wording}<p class="m-0 text-muted-foreground">Zugestimmt zu: „{x.consent_wording}“</p>{/if}
             </li>
           {/each}

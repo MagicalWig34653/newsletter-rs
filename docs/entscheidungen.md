@@ -4238,8 +4238,6 @@ visible scrollbar.
 - **Open:** the page names AGPLv3 (Lino 23.12./25.12.), `LICENSE`, `Cargo.toml` and README still say MIT until the
   licence change (card FB3851BF) is done. `sdk/php` stays MIT.
 
-
-
 ## 2026-12-26 – Three test levels (card DCDF05FC, order L-c7c1)
 
 - **Decision:** `scripts/test_level.py` picks docs, small or full from the changed files; only the job
@@ -4633,6 +4631,56 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   rule as the overview (confirmed, else signed up, else created; UTC). „Alle Adressen“ is every contact once.
 - **Detailed overview unchanged:** its tile „Angemeldet“ still counts undeliverable subscribers while its list leaves
   them out; to be decided separately.
+
+## 2026-12-29 – A tag proof only settles a form entry of a subscriber (card C4B59ABC)
+
+- **Decision:** a form with a tag answers without a mail only for a confirmed subscriber. Somebody who holds the tag
+  with its proof but has no subscription (status „ohne“: newsletter removed as set by mistake, or tag moved to another
+  newsletter) signs up again and gets the confirmation mail; a form without confirmation mail enters them at once, like
+  a new address. **Reason:** the entry showed „Danke“ and did nothing, against the decision of 21.12. that a tag form
+  signs up to the newsletter.
+
+## 2026-12-26 – Domain check of new addresses (card 103686A2)
+
+- **Rule:** MX, otherwise A or AAAA (RFC 5321). Refused only when DNS says so clearly: the domain does not exist, a
+  null MX (RFC 7505), or neither MX nor address. Anything else (timeout after 2 s, server failure, refused) accepts.
+  The mailbox is never asked about. **Reason:** the check must never keep a real signup out.
+- **Reserved names:** `.test` is never asked about. **Reason:** it is never in public DNS (RFC 6761), and the smoke and
+  update runs of the released image sign up `example.test` addresses.
+- **Limits:** answers are remembered per domain (accepted 10 min, refused 1 min, unclear 30 s), at most 16 questions at
+  once; an import uses at most 8 of them and 20 s in total and counts what it could not ask about.
+- **Import:** the affected rows are listed in the trial run and imported all the same. **Reason:** they are confirmed
+  addresses of another system; the card asks to show them, not to drop them. Only rows that would be subscribed.
+- **Where the hint stands:** reader pages and embed codes keep their one message line below the button (762A1AFE); the
+  field is marked and gets the cursor. In the administration it stands under the field. **Decided 2026-12-29
+  (brain):** 762A1AFE is Lino's literal wish; „direkt am Feld“ in the card is wording, not a quote.
+- **Not covered:** sign-in addresses of people in the administration, test recipients, addresses of senders.
+- **Tests:** the E2E build asks only the fake DNS of `NEWSLETTER_DNS_SERVER` and without it nothing.
+
+## 2026-12-29 – The confirmation link confirms by itself (card 8C22F95F)
+
+Decision (Lino): opening the link in the mail confirms. The page runs the signup protection invisibly and then
+submits; the button remains only without JavaScript and when the check does not pass or cannot be reached. The check
+on this page runs for every customer, whatever the switch for the signup forms says. Fetching the address still
+changes nothing. No additional waiting time after sending. The consent proof records `check` or `button`.
+Reason: the second click bothered readers; scanners in company mailboxes open links and must not sign anyone up.
+
+On this page a browser that reports itself as automated is refused (the protection alone only makes the puzzle harder
+for it). Measured with Chromium driven by Playwright (`e2e/confirm-link.mjs`):
+
+| What opens the link | Result |
+| --- | --- |
+| Fetches the address, runs no JavaScript | not confirmed |
+| Headless Chromium as it is | not confirmed, button shown |
+| Driven browser with `navigator.webdriver`, ordinary user agent | not confirmed, button shown |
+| Headless user agent, `navigator.webdriver` hidden | not confirmed, button shown |
+| Driven browser that hides both | **confirmed** |
+| Program that blocks the check and presses the button | **confirmed** |
+| Browser without JavaScript, page only opened | not confirmed, button shown |
+
+So the check stops scanners that only fetch or that run an undisguised automated browser. It does not stop one that
+disguises itself as a person, or one that presses buttons (as with the button before). Not measured: real mail
+security products, and Firefox or Safari engines as the scanner.
 
 ## 2026-12-25 – Medien: Verwendung als Logo, Symbol und Vorschaubild zählt wie jede andere (Karte 6E3E358F)
 

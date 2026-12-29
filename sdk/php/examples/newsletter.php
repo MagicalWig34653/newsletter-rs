@@ -54,6 +54,48 @@ $e = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
     <input type="hidden" name="token" value="<?= $e($page['token']) ?>">
     <button type="submit"><?= $e($page['button']) ?></button>
   </form>
+  <?php if (isset($page['check'])): ?>
+  <div id="newsletter-check" data-check="<?= $e((string)json_encode($page['check'])) ?>"></div>
+  <script>
+  // The link in the mail confirms by itself: the check of the newsletter system runs unseen, then the form is sent.
+  // Without JavaScript, or if the check does not pass or cannot be reached, the button stays.
+  (() => {
+    const box = document.getElementById('newsletter-check');
+    const form = document.querySelector('main form');
+    const check = JSON.parse(box.dataset.check);
+    let timer;
+    const fallBack = () => {
+      clearTimeout(timer);
+      form.hidden = false;
+    };
+    form.hidden = true;
+    timer = setTimeout(fallBack, 10000);
+    new MutationObserver(() => {
+      const state = box.querySelector('.torwache-status')?.dataset.state;
+      if (state === 'retry' || state === 'unavailable') fallBack();
+    }).observe(box, { subtree: true, childList: true, attributes: true });
+    const script = document.createElement('script');
+    script.src = check.script + '?render=explicit';
+    script.dataset.apiBase = check.api;
+    script.onerror = fallBack;
+    script.onload = () => window.turnstile.render(box, {
+      sitekey: check.sitekey,
+      action: check.action,
+      status: 'screen-reader',
+      callback: (token) => {
+        clearTimeout(timer);
+        const field = document.createElement('input');
+        field.type = 'hidden';
+        field.name = 'protection';
+        field.value = token;
+        form.append(field);
+        form.requestSubmit();
+      },
+    });
+    document.head.append(script);
+  })();
+  </script>
+  <?php endif; ?>
   <?php endif; ?>
 </main>
 </body>

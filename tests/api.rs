@@ -653,9 +653,12 @@ async fn bestaetigen_post() {
         w.body
     );
 
+    // A second opening says so instead of "Link abgelaufen" and confirms nothing again (card 8C22F95F).
+    let mails = e.sent().await.len();
     let again = e.post_json("/api/confirm", json!({"token": tok})).await;
-    assert_eq!(again.status, 404);
-    expired_page(&again.json());
+    assert_eq!(again.status, 200, "{}", again.body);
+    assert_eq!(again.json()["ergebnis"], "schon-bestaetigt");
+    assert_eq!(e.sent().await.len(), mails);
 }
 
 #[tokio::test]
