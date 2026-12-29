@@ -4478,7 +4478,7 @@ on a phone.
   „gescheitert“ in red. A completed send with successful and failed deliveries still names the failures separately.
 - A ready bot-protection entry is green, an entry explicitly without protection red, and an unused or unconfigured
   entry grey. Spam advice is yellow because it calls for review. A draft, an archived newsletter and a disabled reader
-  mail are grey.
+  mail are grey. („A draft“ means a newsletter draft. Corrected on 29.12.: see the entry of card E0F04C3A at the end.)
 
 ## 2026-12-28 – Status review on current main (card AFC6A363)
 
@@ -4600,6 +4600,18 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   `mailserver.verwalten` hat, sieht, prüft und weist zu; Zugangsdaten bleiben verborgen, 20./21.12.), Rollen gelten
   für die Installation und ihre Namen sind sichtbar (22.12.), das Aussehen der Verwaltung liest jede Anmeldung.
   **Grund:** frühere Entscheidungen; keine Daten eines anderen Newsletters.
+
+## 2026-12-29 – Pending change and „geht gerade nicht raus“ are red badges again (card E0F04C3A)
+
+- **Decision:** on „Mails an Leser“, „Änderung noch nicht übernommen“ and „geht gerade nicht raus“ are solid red badges
+  with white text (`--alert`), as in 1.1.0. „ausgeschaltet“ and newsletter drafts stay grey with their symbol.
+  **Reason:** Lino, 29.12.: „Warum hat das wieder Farbe verloren?“ Card AFC6A363 had read „a draft is grey“ as covering
+  a reader mail with an unapplied change too; it was meant for newsletter drafts only. This replaces that part of
+  „Shared status labels in the administration“.
+- **Decision:** a test that secures a visible requirement of Lino is not rewritten to a new state; a conflict is asked
+  about. A `critical-not-red` finding of the UI check is dismissed only with a decision of Lino (`lino_decision`,
+  enforced by `scripts/release-gate.mjs`). **Reason:** both the test and the finding were changed to fit the grey, so
+  nothing stopped it before the release.
 
 ## 2026-12-29 – „Gestalten“ zeigt den Rahmen der fertigen Mail (Karte F5B8A6DB)
 

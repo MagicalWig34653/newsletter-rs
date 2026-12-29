@@ -5,17 +5,21 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
-### Newsletter-Gruppen: wer Zugriff bekommt
-- „Gruppe ändern“ nennt vor dem Speichern, wer dadurch Zugriff auf den Newsletter bekommt oder verliert, mit Rollen.
-  Der KI-Assistent nennt dieselben Personen.
-- Wer alle Newsletter verwaltet, sieht auf der Seite „Newsletter“ je Zeile die Zahl der Angemeldeten und der Personen
-  mit Zugriff.
+### Fehler behoben: rote Schilder unter „Mails an Leser“
+- „Änderung noch nicht übernommen“ und „geht gerade nicht raus“ sind wieder rote Schilder mit weißer Schrift. In 1.1.1
+  waren sie grau und leicht zu übersehen. „ausgeschaltet“ bleibt grau.
 
 ### Mails an Leser: „Gestalten“ zeigt Logo und Fuß
 - Unter „Gestalten“ steht um die Bausteine der feste Rahmen der fertigen Mail: oben das Logo, unten Kontaktdaten,
   Impressum und Datenschutz (bei Mails auch, warum sie kommt), mit denselben Abständen. Das gilt auch für die Seiten.
 - Der Rahmen lässt sich nicht bearbeiten; ein Antippen sagt, wo man Logo und Kontaktdaten ändert. Der graue Satz
   „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist.
+
+### Newsletter-Gruppen: wer Zugriff bekommt
+- „Gruppe ändern“ nennt vor dem Speichern, wer dadurch Zugriff auf den Newsletter bekommt oder verliert, mit Rollen.
+  Der KI-Assistent nennt dieselben Personen.
+- Wer alle Newsletter verwaltet, sieht auf der Seite „Newsletter“ je Zeile die Zahl der Angemeldeten und der Personen
+  mit Zugriff.
 
 ### Übersicht „Einfach“ mit Kacheln
 - Statt Sätzen stehen dort sechs Kacheln: Empfänger, Neu dabei, Noch offen, Abgemeldet, Unzustellbar und Alle
