@@ -10,6 +10,9 @@ export class Autosave {
   state = $state<SaveState>('saved');
   #timer: ReturnType<typeof setTimeout> | undefined;
   #running: Promise<unknown> | null = null;
+  #stopped = false;
+  /** Told once everything is stored; also works after the page is gone, where no effect can be set up. */
+  onsaved: (() => void) | null = null;
   #dirty: () => boolean;
   #save: () => Promise<SaveResult>;
 
@@ -20,11 +23,12 @@ export class Autosave {
 
   /** Call after every change of the content. */
   changed() {
+    if (this.#stopped) return;
     // A conflict waits for the person; a failed save keeps its message and its own retry.
     if (this.state === 'conflict' || (this.state === 'failed' && this.#dirty())) return;
     clearTimeout(this.#timer);
     if (!this.#dirty()) {
-      if (!this.#running) this.state = 'saved';
+      if (!this.#running) this.#stored();
       return;
     }
     this.state = 'pending';
@@ -35,9 +39,9 @@ export class Autosave {
   async run(force = false): Promise<boolean> {
     clearTimeout(this.#timer);
     while (this.#running) await this.#running;
-    if (this.state === 'conflict') return false;
+    if (this.#stopped || this.state === 'conflict') return false;
     if (!force && !this.#dirty()) {
-      this.state = 'saved';
+      this.#stored();
       return true;
     }
     if (this.state !== 'failed') this.state = 'saving';
@@ -45,10 +49,12 @@ export class Autosave {
     this.#running = request;
     const result = await request;
     this.#running = null;
+    if (this.#stopped) return false;
     if (result === 'saved') {
       this.state = 'saved';
       // Typed on while the request was under way.
-      this.changed();
+      if (this.#dirty()) this.changed();
+      else this.#stored();
     } else {
       this.state = result;
       clearTimeout(this.#timer);
@@ -57,10 +63,25 @@ export class Autosave {
     return result === 'saved';
   }
 
+  #stored() {
+    this.state = 'saved';
+    this.onsaved?.();
+  }
+
   /** Everything typed so far is stored before an action that depends on it. */
   async flush(): Promise<boolean> {
     while (this.#dirty()) if (!(await this.run())) return false;
     return true;
+  }
+
+  get stopped() {
+    return this.#stopped;
+  }
+
+  /** Another instance has taken over: no further attempts. */
+  stop() {
+    clearTimeout(this.#timer);
+    this.#stopped = true;
   }
 
   /** The content on screen is the stored one again (loaded anew). */
