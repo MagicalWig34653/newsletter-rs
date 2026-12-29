@@ -552,7 +552,7 @@ pub async fn check(
         .unwrap_or_default();
     let succeeded = card.succeeded_at;
     for e in entries.iter_mut().filter(|e| e.state == State::Unchecked) {
-        if let Some(old) = before.iter().find(|o| o.id == e.id) {
+        if let Some(old) = before.iter().find(|o| o.id == e.id && o.host == e.host) {
             (e.last_state, e.last_at) = match old.state {
                 State::Unchecked => (old.last_state, old.last_at),
                 s => (Some(s), succeeded.or(card.checked_at)),
@@ -601,16 +601,18 @@ async fn sender_entries(
         None => st.senders().await?.into_iter().find(same),
     };
     let records = match &sender {
-        Some(sender) => {
-            let server = st.installation_server(sender.mail_server_id).await?;
-            let term = mail_check::spf_term(&server.host);
-            let (report, _) =
-                crate::senders::check_dns(st, cx.installation, sender, now, true).await?;
-            return Ok(report
-                .records
-                .into_iter()
-                .map(|r| entry_of_sender(r, &term, domain))
-                .collect());
+        Some(first) => {
+            let mut entries = checked_entries(st, cx, first, domain, now).await?;
+            // The card is the only list of DNS entries: it also names what another sender of this domain needs,
+            // above all the key that one signs with.
+            for other in st.senders().await? {
+                if same(&other) && other.id != first.id {
+                    for e in checked_entries(st, cx, &other, domain, now).await? {
+                        add_other_sender_entry(&mut entries, e, &other.address);
+                    }
+                }
+            }
+            return Ok(entries);
         }
         None => match own {
             Some(s) => {
@@ -651,6 +653,46 @@ async fn sender_entries(
         .into_iter()
         .map(|r| entry_of_sender(r, "include:", domain))
         .collect())
+}
+
+async fn checked_entries(
+    st: &Store,
+    cx: &Context<'_>,
+    sender: &Sender,
+    domain: &str,
+    now: DateTime<Utc>,
+) -> Result<Vec<Entry>, StoreError> {
+    let server = st.installation_server(sender.mail_server_id).await?;
+    let term = mail_check::spf_term(&server.host);
+    let (report, _) = crate::senders::check_dns(st, cx.installation, sender, now, true).await?;
+    Ok(report
+        .records
+        .into_iter()
+        .map(|r| entry_of_sender(r, &term, domain))
+        .collect())
+}
+
+/// Every DKIM name gets its own line. There is one SPF, DMARC and MX line per domain: another sender's replaces it
+/// only when that sender still needs something there.
+fn add_other_sender_entry(entries: &mut Vec<Entry>, mut entry: Entry, address: &str) {
+    let open = |e: &Entry| {
+        !e.optional && matches!(e.state, State::Missing | State::Wrong | State::Warning)
+    };
+    if entry.id == "dkim" {
+        if !entries
+            .iter()
+            .any(|e| e.id == "dkim" && e.host == entry.host)
+        {
+            entry.title = format!("{} für {address}", entry.title);
+            let after = entries.iter().rposition(|e| e.id == "dkim");
+            entries.insert(after.map_or(entries.len(), |i| i + 1), entry);
+        }
+    } else if let Some(listed) = entries.iter_mut().find(|e| e.id == entry.id)
+        && !open(listed)
+        && open(&entry)
+    {
+        *listed = entry;
+    }
 }
 
 fn entry_of_sender(mut record: Record, spf_term: &str, domain: &str) -> Entry {

@@ -1,13 +1,13 @@
 <script lang="ts">
   // One card per domain with the DNS entries to copy and their state (card 3E4351D2). The page adds them; the
   // table turns into one block per entry where the card is narrow.
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { Check, Copy, LoaderCircle, RefreshCw } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
-  import { anfrage, zeit } from './api.svelte';
+  import { anfrage, app, zeit } from './api.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { cardState, PURPOSES, STATE_WORD, type Domain, type DomainEntry, type Purpose } from './domains';
   import Feld from './Feld.svelte';
@@ -40,10 +40,31 @@
       return;
     }
     domains = r.daten.domains;
+    const wanted = await showWanted();
     // A domain that appeared by being used has no entries yet: ask for them right away, one after the other.
-    for (const d of r.daten.domains.filter((d) => !d.checked_at || d.stale)) await check(d.name);
+    // The one somebody came for is checked too: „Absender“ has just checked, the card must not show an older result.
+    for (const d of r.daten.domains.filter((d) => !d.checked_at || d.stale || d.name === wanted)) await check(d.name);
   }
   onMount(load);
+
+  async function show(domain: string) {
+    await tick();
+    // The heading carries the id; the whole card goes to the top.
+    document.getElementById(`domain-${domain}`)?.closest('section')?.scrollIntoView({ block: 'start' });
+  }
+
+  /** „Absender“ links to one domain (`?domain=`): show its card, or offer to add exactly that one. */
+  async function showWanted() {
+    const wanted = new URLSearchParams(app.suche).get('domain')?.toLowerCase();
+    if (!wanted) return null;
+    if (domains?.some((d) => d.name === wanted)) await show(wanted);
+    else {
+      name = wanted;
+      chosen.sender = true;
+      adding = true;
+    }
+    return wanted;
+  }
 
   function replace(d: Domain) {
     domains = domains?.some((x) => x.name === d.name) ? domains.map((x) => (x.name === d.name ? d : x)) : [...(domains ?? []), d];
@@ -80,7 +101,7 @@
     }
     replace(r.daten.domain);
     adding = false;
-    queueMicrotask(() => document.getElementById(`domain-${r.daten.domain.name}`)?.scrollIntoView({ block: 'start' }));
+    void show(r.daten.domain.name);
   }
 
   async function remove(d: Domain) {
@@ -138,7 +159,7 @@
 {#snippet card(d: Domain)}
   {@const state = cardState(d)}
   {@const running = checking.includes(d.name)}
-  <section class="@container grid gap-3 rounded-xl border bg-card p-4" aria-labelledby="domain-{d.name}" data-testid="domain-card" data-domain={d.name} data-state={d.state}>
+  <section class="@container grid scroll-mt-4 gap-3 rounded-xl border bg-card p-4" aria-labelledby="domain-{d.name}" data-testid="domain-card" data-domain={d.name} data-state={d.state}>
     <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
       <div class="min-w-0">
         <h2 id="domain-{d.name}" class="m-0 text-[17px] font-semibold wrap-anywhere"><span class="laden-wert">{d.name}</span></h2>
@@ -172,7 +193,7 @@
         <div role="row" class="hidden gap-3 border-b pb-1.5 text-[13px] text-muted-foreground @2xl:grid @2xl:grid-cols-[3.5rem_minmax(0,1.3fr)_minmax(0,1.3fr)_8rem]">
           <span role="columnheader">Art</span><span role="columnheader">Name</span><span role="columnheader">Wert</span><span role="columnheader">Stand</span>
         </div>
-        {#each d.entries as e (e.id)}
+        {#each d.entries as e (e.id + e.host)}
           <div role="row" data-testid="domain-entry-{e.id}" data-state={e.state} class="grid gap-2 border-b py-3 last:border-b-0 @max-2xl:rounded-lg @max-2xl:border @max-2xl:p-3 @max-2xl:not-first:mt-2 @max-2xl:last:border-b @2xl:grid-cols-[3.5rem_minmax(0,1.3fr)_minmax(0,1.3fr)_8rem] @2xl:items-start @2xl:gap-3">
             <span role="cell" class="flex items-center justify-between gap-2 pt-1 font-semibold">
               <span>{e.type}</span>
@@ -181,12 +202,14 @@
             <span role="cell" class="grid min-w-0 gap-1">
               <span class="text-[13px] text-muted-foreground @2xl:hidden">Name</span>
               <!-- Without the provider's selector there is no name to copy yet. -->
-              {#if e.host.startsWith('<')}<span class="pt-1 text-muted-foreground">nennt Ihr Anbieter</span>
-              {:else}{@render copyable(`${d.name}-${e.id}-host`, `Name (${e.title})`, e.host)}{/if}
+              {#if e.state === 'not_needed'}<span class="pt-1 text-muted-foreground">nichts einzutragen</span>
+              {:else if e.host.startsWith('<')}<span class="pt-1 text-muted-foreground">nennt Ihr Anbieter</span>
+              {:else}{@render copyable(`${d.name}-${e.id}-${e.host}-host`, `Name (${e.title})`, e.host)}{/if}
             </span>
             <span role="cell" class="grid min-w-0 gap-1">
               <span class="text-[13px] text-muted-foreground @2xl:hidden">Wert</span>
-              {#if e.value}{@render copyable(`${d.name}-${e.id}-value`, `Wert (${e.title})`, e.value)}
+              {#if e.state === 'not_needed'}<span class="pt-1 text-muted-foreground">nichts einzutragen</span>
+              {:else if e.value}{@render copyable(`${d.name}-${e.id}-${e.host}-value`, `Wert (${e.title})`, e.value)}
               {:else}<span class="pt-1 text-muted-foreground">nennt Ihr Anbieter</span>{/if}
             </span>
             <span role="cell" class="hidden gap-1 pt-0.5 @2xl:grid">

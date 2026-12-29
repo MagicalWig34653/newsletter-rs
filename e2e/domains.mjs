@@ -50,7 +50,7 @@ async function webp(png) {
 }
 
 /** Picture in six versions; nothing may scroll sideways. */
-async function images(name, what, { whole = true } = {}) {
+async function images(name, what, { whole = true, page = 'Domains & Website' } = {}) {
   for (const [device, viewport, label] of [['desktop', DESKTOP, 'Rechner'], ['tablet', { width: 820, height: 1180 }, 'Tablet'], ['phone', PHONE, 'Handy']]) {
     await p.setViewportSize(viewport);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
@@ -62,7 +62,7 @@ async function images(name, what, { whole = true } = {}) {
       await p.setViewportSize({ width: viewport.width, height: Math.max(viewport.height, height) });
       await p.evaluate(() => window.scrollTo(0, 0));
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, {
-        voll: false, handy: device === 'phone', caption: `„Domains & Website“ (${label}, ${scheme}). Hier prüfen: ${what}`,
+        voll: false, handy: device === 'phone', caption: `„${page}“ (${label}, ${scheme}). Hier prüfen: ${what}`,
       });
       await webp(`${IMAGES}/${name}-${device}-${mode}.png`);
       await p.setViewportSize(viewport);
@@ -175,6 +175,46 @@ assert.equal(await card(USED).getByText('eingerichtet', { exact: true }).count()
 await images('12-2-not-checked', 'Ist klar, dass „nicht geprüft“ nicht „fehlt“ heißt?');
 delete records.DOWN;
 
+// ---------------------------------------------------------------- „Absender“: the state and the way to the card
+// The list of entries is on the domain's card only (decision of 29.12.).
+const toCard = p.getByRole('link', { name: 'DNS-Einträge unter „Domains & Website“' });
+const openSender = async (id) => {
+  await p.goto(`${BASE}/admin/senders/${id}`);
+  await p.getByRole('button', { name: 'Erneut prüfen' }).and(p.locator(':enabled')).waitFor();
+};
+/** The card of the domain is what the person sees after following the link. */
+const cardInView = async (domain) => {
+  await card(domain).waitFor();
+  await p.waitForFunction((d) => {
+    const box = document.querySelector(`[data-testid="domain-card"][data-domain="${d}"]`)?.getBoundingClientRect();
+    return box && box.top >= 0 && box.top < window.innerHeight / 2;
+  }, domain, { timeout: 10000 });
+};
+await openSender(sender.id);
+await p.getByTestId('sender-state').getByText('DKIM', { exact: false }).waitFor();
+assert.equal(await p.locator('[data-testid^="dns-record-"]').count(), 0, 'no second list of DNS entries');
+assert.equal(await p.getByRole('button', { name: /kopieren/ }).count(), 0, 'nothing to copy here');
+await images('13-sender', 'Steht nur noch der Stand da, mit einem Link zur Karte der Domain?', { page: 'Absender' });
+// On the phone, further cards stand above: the page has to scroll to the right one.
+await p.setViewportSize(PHONE);
+await toCard.click();
+await p.waitForURL(`**/domains-and-website?domain=${USED}`);
+await cardInView(USED);
+await p.setViewportSize(DESKTOP);
+
+// A sender this newsletter does not use has no card yet: the link offers to add exactly that one.
+const other = await post('senders', { name: 'Zweite Praxis', address: 'post@zweite.example.test', mail_server: server.id, dkim_mode: 'own' });
+assert.ok(other.id, JSON.stringify(other));
+await openSender(other.id);
+await toCard.click();
+await dialog.waitFor();
+assert.equal(await dialog.getByRole('textbox', { name: 'Domain' }).inputValue(), 'zweite.example.test');
+assert.equal(await dialog.getByRole('checkbox', { name: /Absender/ }).isChecked(), true);
+await dialog.getByRole('button', { name: 'DNS-Einträge zeigen' }).click();
+await dialog.waitFor({ state: 'detached' });
+await cardInView('zweite.example.test');
+await is(entry('zweite.example.test', 'dkim'), 'missing');
+
 // ---------------------------------------------------------------- Remove an unused one
 await card(DOMAIN).getByRole('button', { name: 'Entfernen' }).click();
 await p.getByTestId('confirm').getByRole('button', { name: 'Entfernen' }).click();
@@ -183,4 +223,4 @@ await card(DOMAIN).waitFor({ state: 'detached' });
 assert.deepEqual(errors, [], errors.join('\n'));
 await browser.close();
 dns.close();
-console.log('  Domain cards: add, copy, check, not checked, remove: ok');
+console.log('  Domain cards: add, copy, check, not checked, from „Absender“, remove: ok');

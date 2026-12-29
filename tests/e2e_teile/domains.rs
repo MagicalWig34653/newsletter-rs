@@ -547,3 +547,45 @@ async fn dm_the_system_checks_every_day_and_warns_in_the_overview() {
     assert!(warnings.contains("Domain example.test "), "{o}");
     assert!(!warnings.contains(domain), "{o}");
 }
+
+/// Two senders of one domain sign with a key each: the card is the only list of DNS entries, so it names both.
+#[tokio::test]
+async fn dm_the_card_names_the_key_of_every_sender_of_the_domain() {
+    let w = world(&[]).await;
+    let (s, server) = w
+        .post(
+            "mail-servers",
+            json!({"bezeichnung": "Postausgang", "host": "203.0.113.7", "port": 587, "tls": "required"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{server}");
+    let domain = "beispielpraxis.example.test";
+    let mut ids = Vec::new();
+    for local in ["news", "termine"] {
+        let (s, sender) = w
+            .post(
+                "senders",
+                json!({"name": "Beispielpraxis", "address": format!("{local}@{domain}"),
+                    "mail_server": server["id"], "dkim_mode": "own"}),
+            )
+            .await;
+        assert_eq!(s, 200, "{sender}");
+        ids.push(sender["id"].as_u64().unwrap());
+    }
+    let (s, r) = w
+        .post("senders/assignment", json!({"sender": ids[0]}))
+        .await;
+    assert_eq!(s, 200, "{r}");
+
+    let card = w.check(domain).await;
+    let hosts: Vec<&str> = card["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["host"].as_str())
+        .collect();
+    for id in ids {
+        let host = format!("nl{id}._domainkey.{domain}");
+        assert!(hosts.contains(&host.as_str()), "{host}: {card}");
+    }
+}

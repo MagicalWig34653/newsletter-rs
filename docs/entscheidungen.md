@@ -4624,8 +4624,13 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   menu item appears with either (concept question 3: each card only with its right).
 - **Daily check in its own task** (every 10 minutes it takes the domains not checked for 24 hours), not inside the send
   run as the concept says. **Reason:** a silent name server must never hold up sending; same pattern as the bounces.
-- **The page „Absender“ keeps its DNS list** (decision of 21.12.). Both show the same result of the same check.
-  Whether the list there should give way to a link to the domain card is open for Lino.
+- **The DNS list stands only under „Domains & Website“** (Lino, 29.12., replaces 21.12.: „Ja, mach.“). „Absender“ keeps
+  the state (in order, missing, wrong, not checked) and a link to the card of the domain (`?domain=`). A domain without
+  a card (sender of another newsletter) opens „Domain hinzufügen“ already filled in; nothing is added by a link alone.
+- **So the card names everything:** every DKIM name of every sender of the domain; SPF, DMARC and MX once, taken from
+  another sender only when that one still needs something there. An entry that is not needed offers nothing to copy.
+- **No dead link:** the link shows only with `mailserver.verwalten`. „Absender“ itself needs the same right, so today
+  nobody sees the state without the link.
 - **The cards scroll inside the page** (`.page-scroll`, rule of card CF59EC27): with domain cards the page is longer
   than a laptop screen; title and „Domain hinzufügen“ stay in place. The layout test caught it.
 

@@ -180,11 +180,11 @@ impl Sender {
                         self.dns_unconfirmed.join(", ")
                     ));
                 }
-                parts.push("Die Einträge stehen unter „Absender“.".into());
+                parts.push("Die Einträge stehen unter „Domains & Website“.".into());
                 Some(parts.join(" "))
             }
             DnsState::Unchecked => Some(format!(
-                "Die DNS-Einträge von {} sind noch nicht geprüft. Unter „Absender“ steht, was einzutragen ist.",
+                "Die DNS-Einträge von {} sind noch nicht geprüft. Unter „Domains & Website“ steht, was einzutragen ist.",
                 self.domain()
             )),
         }

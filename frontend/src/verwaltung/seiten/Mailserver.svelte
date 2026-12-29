@@ -240,7 +240,7 @@
 </script>
 
 <Kopf titel="Mailserver">
-  {#snippet details()}Über welchen Postausgang Mails hinausgehen. Name, Adresse und DNS-Einträge stehen unter <a class="text-brand underline underline-offset-2" href={href('/senders')}>„Absender“</a>.{/snippet}
+  {#snippet details()}Über welchen Postausgang Mails hinausgehen. Name und Adresse stehen unter <a class="text-brand underline underline-offset-2" href={href('/senders')}>„Absender“</a>.{/snippet}
   {#snippet aktionen()}
     {#if operator && liste && liste.length}<Button onclick={neu}><Plus size={16} aria-hidden="true" />Mailserver anlegen</Button>{/if}
   {/snippet}

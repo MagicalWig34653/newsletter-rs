@@ -8,6 +8,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ### Domains & Website: DNS-Einträge je Domain
 - Je Domain steht eine Karte mit den nötigen DNS-Einträgen zum Kopieren und dem Stand je Eintrag (gefunden, fehlt,
   falsch, nicht geprüft). „Jetzt prüfen“ fragt sofort, zusätzlich prüft das System jeden Tag von selbst.
+- Die Liste der Einträge steht nur noch hier. Unter „Absender“ bleiben der Stand (in Ordnung, fehlt, falsch, nicht
+  geprüft) und ein Link direkt zur Karte der Domain.
 - „Domain hinzufügen“ bereitet eine Domain vor. Entfernen geht nur, solange nichts sie nutzt.
 - Fehlt bei einer genutzten Domain ein Eintrag, steht das auch in der Übersicht. Der Assistent kann dasselbe.
 - Gibt der Namensdienst keine verlässliche Antwort, heißt es „nicht geprüft“, nie „in Ordnung“. Das gilt auch für die

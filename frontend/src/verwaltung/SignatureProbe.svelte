@@ -88,7 +88,7 @@
 <section class="grid gap-3 rounded-xl border bg-card p-4" aria-labelledby="probe-heading" data-testid="signature-probe">
   <div>
     <h2 id="probe-heading" class="m-0 text-base font-semibold">Kommt die Unterschrift gültig an?</h2>
-    <p class="m-0 mt-1 text-sm text-muted-foreground">Schicken Sie sich eine Test-Mail und geben Sie die angekommene Mail hier zurück. Setzen Sie vorher die Einträge oben bei der Domain.</p>
+    <p class="m-0 mt-1 text-sm text-muted-foreground">Schicken Sie sich eine Test-Mail und geben Sie die angekommene Mail hier zurück. Setzen Sie vorher die DNS-Einträge beim Anbieter Ihrer Domain.</p>
   </div>
 
   <div class="grid justify-items-start gap-2">

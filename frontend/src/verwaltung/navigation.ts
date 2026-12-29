@@ -26,7 +26,7 @@ export const BEREICHE: Bereich[] = [
   { id: 'vorlagen', pfad: '/templates', titel: 'Vorlagen', beschreibung: 'Fertige Entwürfe zum Wiederverwenden', group: 'E-Mails', recht: 'versand.lesen', icon: LayoutTemplate },
   { id: 'media', pfad: '/media', titel: 'Medien', beschreibung: 'Bilder für Mails, jedes mit festem Link', group: 'E-Mails', recht: 'versand.lesen', icon: Image },
   { id: 'signup-mails', pfad: '/reader-mails', titel: 'Mails an Leser', beschreibung: 'Anmelde-Mails, Systemmail und Bestätigungsseiten je Newsletter', group: 'E-Mails', recht: 'newsletter.verwalten', icon: MailCheck },
-  { id: 'senders', pfad: '/senders', titel: 'Absender', beschreibung: 'Name, Adresse und DNS-Einträge der Domain', group: 'Verwaltung', recht: 'mailserver.verwalten', icon: AtSign },
+  { id: 'senders', pfad: '/senders', titel: 'Absender', beschreibung: 'Name, Adresse und DNS-Prüfung der Domain', group: 'Verwaltung', recht: 'mailserver.verwalten', icon: AtSign },
   { id: 'personen', pfad: '/people', titel: 'Personen & Rechte', beschreibung: 'Wer die Verwaltung nutzt und was er darf', group: 'Verwaltung', recht: 'benutzer.verwalten', icon: UsersRound },
   { id: 'mailserver', pfad: '/mail-servers', titel: 'Mailserver', beschreibung: 'Postausgang: Server, Zugang, Grenzen', group: 'Verwaltung', recht: 'mailserver.verwalten', icon: Server },
   { id: 'domains', pfad: '/domains-and-website', titel: 'Domains & Website', beschreibung: 'Domains mit DNS-Einträgen, Adresse in E-Mails, Website', group: 'Verwaltung', recht: 'kunde.verwalten', icon: Globe },
