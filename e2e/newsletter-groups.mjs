@@ -83,11 +83,35 @@ await images('group-duplicate');
 await button('Abbrechen', dialog()).click();
 
 // ---------------------------------------------------------------- Put a newsletter into the group
+// Somebody holds a role for the group: saving gives them the newsletter's addresses, which the dialog says first.
+await p.evaluate(async () => {
+  const get = async (path) => (await fetch(`/admin/api/${path}`)).json();
+  const { csrf } = await get('session');
+  const person = (await get('users')).benutzer.find((x) => x.email === 'mia.muster@example.test');
+  const group = (await get('newsletter-groups')).groups[0];
+  const role = { action: 'group_roles', group: group.id, roles: ['Adresspflege'] };
+  const r = await fetch(`/admin/api/people/${person.id}/customers`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify(role) });
+  if (!r.ok) throw new Error(`group role: ${r.status} ${await r.text()}`);
+});
+const gains = `1 Person bekommt dadurch Zugriff auf „${NORTH}“, je nach Rolle auch auf die Adressen: Mia Muster (Adresspflege).`;
+// Without that answer nothing can be saved: nobody would learn who gets the addresses.
+await p.route('**/admin/api/customers/*/group*', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"Testfehler beim Laden."}' }));
 await button(`Gruppe von ${NORTH} ändern`).click();
 await dialog().getByLabel('Gruppe').selectOption({ label: 'Vereine' });
+await dialog().getByText('Testfehler beim Laden.').waitFor();
+assert.equal(await button('Speichern', dialog()).isDisabled(), true, 'saving without knowing who gets access');
+await button('Abbrechen', dialog()).click();
+await p.unroute('**/admin/api/customers/*/group*');
+// The injected 500 answers are the only console errors expected so far.
+assert.ok(errors.every((e) => /status of 500/.test(e)), errors.join('\n'));
+errors.length = 0;
+await button(`Gruppe von ${NORTH} ändern`).click();
+await dialog().getByLabel('Gruppe').selectOption({ label: 'Vereine' });
+await dialog().getByText(gains, { exact: true }).waitFor();
 await images('group-assign');
 await button('Speichern', dialog()).click();
-await message(`${NORTH} ist jetzt in der Gruppe Vereine.`);
+await message(`${NORTH} ist jetzt in der Gruppe Vereine. ${gains}`);
+await group('Vereine').getByText('0 angemeldet · Zugriff: 1 Person', { exact: true }).waitFor();
 await group('Vereine').getByText(NORTH, { exact: true }).waitFor();
 assert.equal(await ungrouped().getByText(NORTH, { exact: true }).count(), 0, 'newsletter listed twice');
 await ungrouped().getByText(SOUTH, { exact: true }).waitFor();
