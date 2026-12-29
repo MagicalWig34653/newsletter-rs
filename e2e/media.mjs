@@ -393,8 +393,8 @@ await shoot('media-tiles-branding', {
 });
 await branded.getByRole('link').click();
 await p.getByRole('button', { name: 'Löschen', exact: true }).click();
-const question = await dialog.innerText();
-assert.ok(question.includes('Logo in den E-Mails') && question.includes('Vorschaubild beim Teilen von Links'), question);
+const brandingQuestion = await dialog.innerText();
+assert.ok(brandingQuestion.includes('Logo in den E-Mails') && brandingQuestion.includes('Vorschaubild beim Teilen von Links'), brandingQuestion);
 await shoot('media-delete-branding', {
   caption: 'Medien → Löschen. Hier prüfen: Die Nachfrage nennt Logo und Vorschaubild; „Trotzdem löschen“ löscht.',
 });
