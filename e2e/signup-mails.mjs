@@ -51,6 +51,7 @@ const HINTS = {
   'test-page': 'Hier prüfen: Seite hinter den Links einer Test-Mail; niemand wurde angemeldet.',
   published: 'Hier prüfen: Übernommen; neue Anmeldungen bekommen diesen Text.',
   'parts-logo': 'Bestätigungs-Mail, Gestalten. Hier prüfen (rosa umrandet): Das Logo ist angetippt und lässt sich ändern, verschieben und löschen.',
+  'parts-no-link': 'Bestätigungs-Mail ohne Knopf und Link. Hier prüfen: Die Warnung oben sagt, was fehlt; „Übernehmen“ ist gesperrt.',
   'parts-line': 'Bestätigungs-Mail, Gestalten. Hier prüfen (rosa umrandet): Die Zeile unten in der Mail ist selbst geschrieben.',
   'parts-test-mail': 'Die Test-Mail im Postfach. Hier prüfen: Logo schmaler und verschoben, eigene Zeile unten, ohne Kontaktdaten.',
   'reader-mail': 'Hier prüfen: Die echte Bestätigungs-Mail der nächsten Anmeldung, genau mit dem übernommenen Text.',
@@ -569,6 +570,19 @@ assert.match(await line.inputValue(), /^Sie erhalten diese E-Mail/, 'the line fr
 await line.fill('Diese Zeile haben wir selbst geschrieben.');
 await canvas.getByText('Diese Zeile haben wir selbst geschrieben.').waitFor();
 await shoot(p, 'parts-line', { show: part('Grund der Mail'), mark: part('Grund der Mail') });
+// Without any confirmation link the editor says so before anything can be taken over.
+for (const [name, toolbar] of [['Knopf', 'Knopf bearbeiten'], ['Hilfe zum Knopf', 'Hilfe zum Knopf bearbeiten']]) {
+  await part(name).click();
+  await canvas.getByRole('toolbar', { name: toolbar }).getByRole('button', { name: 'Löschen' }).click();
+}
+const noLink = p.getByText(/Der Bestätigungslink fehlt/);
+await noLink.waitFor();
+assert.ok(await publish.isDisabled(), 'a mail without a confirmation link can be taken over');
+await shoot(p, 'parts-no-link', { show: noLink, mark: noLink });
+const undo = p.getByRole('button', { name: 'Rückgängig', exact: true });
+await undo.click();
+await undo.click();
+await noLink.waitFor({ state: 'detached' });
 const palette = p.getByTestId('block-palette');
 assert.equal(await palette.getByRole('button', { name: /^Kontakt/ }).count(), 0, 'a line that is there is offered again');
 await part('Kontakt').click();
