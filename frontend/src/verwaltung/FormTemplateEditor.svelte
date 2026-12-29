@@ -203,6 +203,10 @@
   async function discard() {
     // Without a draft on the server only the text on screen is dropped.
     await stored();
+    if (conflict) {
+      prompt = null;
+      return;
+    }
     if (!data!.has_draft) {
       prompt = null;
       show(data!);

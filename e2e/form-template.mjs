@@ -325,6 +325,19 @@ await dialog(chef).getByText('Entwurf verworfen.').waitFor();
 assert.match(await source(chef).inputValue(), /Höchstens einmal im Monat/);
 
 // ---------------------------------------------------------------- Someone else was faster: the typed text stays
+// Also when it turns out while the question about the draft is open: nothing stale on screen, no publishing.
+state = await template('newsletter');
+await post('form-templates/newsletter', { html: `${state.html}\n<p>Dazwischen.</p>`, revision: state.revision });
+const between = `${state.html}\n<p>Noch getippt.</p>`;
+tolerate = true;
+await source(chef).fill(between);
+await button(chef, 'Entwurf verwerfen').click();
+await prompt.getByRole('button', { name: 'Entwurf verwerfen' }).click();
+await button(chef, 'Neuen Stand laden').waitFor();
+assert.equal(await source(chef).inputValue(), between);
+tolerate = false;
+await button(chef, 'Neuen Stand laden').click();
+await until(async () => /Dazwischen/.test(await source(chef).inputValue()), 'the state in between is loaded');
 state = await template('newsletter');
 await post('form-templates/newsletter', { html: `${state.html}\n<p>Von anderer Stelle.</p>`, revision: state.revision });
 const mine = `${state.html}\n<p>Meine Fassung.</p>`;
