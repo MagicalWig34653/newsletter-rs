@@ -64,9 +64,9 @@
                       <div class="flex min-w-0 flex-1 flex-col gap-1">
                         <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
                           <span class="font-medium text-foreground">{m.label}</span>
-                          {#if m.state === 'draft'}<StatusLabel status="neutral" word={stateLabel(m.state)} class="text-[13px] font-medium" />
-                          {:else}<span class="rounded-sm border px-2 py-0.5 text-xs text-muted-foreground">{stateLabel(m.state)}</span>{/if}
-                          {#if !m.sent}<StatusLabel status="neutral" word="geht gerade nicht raus" class="text-[13px] font-medium" />
+                          <!-- Solid red on purpose (card E0F04C3A): these two need action; grey was too easy to miss. -->
+                          <span class="rounded-sm border px-2 py-0.5 text-xs {m.state === 'draft' ? 'border-transparent bg-(--alert) font-semibold text-white' : 'text-muted-foreground'}">{stateLabel(m.state)}</span>
+                          {#if !m.sent}<span class="rounded-sm bg-(--alert) px-2 py-0.5 text-xs font-semibold text-white">geht gerade nicht raus</span>
                           {:else if !m.enabled}<StatusLabel status="neutral" word="ausgeschaltet" class="text-[13px]" />{/if}
                         </span>
                         <span class="text-sm break-words text-muted-foreground">{m.is_page ? 'Titel' : 'Betreff'}: {m.subject}</span>

@@ -15,6 +15,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Wer den Tag schon hatte, aber nicht (mehr) im Newsletter war (zum Beispiel als „falsch zugeordnet“ entfernt),
   bekam beim erneuten Eintragen keine Mail. Jetzt kommt die Bestätigungs-Mail wie bei jeder Anmeldung.
 
+### Fehler behoben: rote Schilder unter „Mails an Leser“
+- „Änderung noch nicht übernommen“ und „geht gerade nicht raus“ sind wieder rote Schilder mit weißer Schrift. In 1.1.1
+  waren sie grau und leicht zu übersehen. „ausgeschaltet“ bleibt grau.
+
 ### Mails an Leser: „Gestalten“ zeigt Logo und Fuß
 - Unter „Gestalten“ steht um die Bausteine der feste Rahmen der fertigen Mail: oben das Logo, unten Kontaktdaten,
   Impressum und Datenschutz (bei Mails auch, warum sie kommt), mit denselben Abständen. Das gilt auch für die Seiten.
