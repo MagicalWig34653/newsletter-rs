@@ -434,6 +434,8 @@ pub fn router(o: Options) -> Router {
         // Server to server with a signature, therefore without the origin check of the browser API.
         // Opt-in ways: posted from any website by the embed code, open to every origin (no cookies involved).
         .route("/api/ways/{public_id}", post(way_signup))
+        // One script line for all opt-in forms of a website (card 656D40E8).
+        .route(crate::ways::FORM_SCRIPT_PATH, get(form_script))
         // Signup protection: the widget and its two requests, also from a customer's website (CORS).
         .route(crate::signup_guard::SCRIPT_PATH, get(protection_script))
         .route("/protection/v1/status-line", get(protection_status_line))
@@ -1460,16 +1462,62 @@ async fn protection_check(
     }
 }
 
+/// The script of the opt-in forms. A few minutes in the browser's cache, then asked again: a correction reaches every
+/// website soon, and an unchanged script costs one empty answer.
+async fn form_script(headers: HeaderMap) -> Response {
+    static SCRIPT: std::sync::LazyLock<(String, HeaderValue)> = std::sync::LazyLock::new(|| {
+        use sha2::{Digest, Sha256};
+        let script = crate::ways::form_script();
+        let hash: String = Sha256::digest(script.as_bytes())[..12]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let etag = HeaderValue::from_str(&format!("\"{hash}\"")).expect("hex is a header value");
+        (script, etag)
+    });
+    let (script, etag) = &*SCRIPT;
+    // A proxy that compresses turns the tag into a weak one (`W/"…"`): the part in quotes still names the content.
+    let known = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .zip(etag.to_str().ok())
+        .is_some_and(|(sent, own)| sent.contains(own));
+    let mut r = if known {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        script.as_str().into_response()
+    };
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/javascript; charset=utf-8"),
+    );
+    h.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=300"),
+    );
+    // Public and the same for everyone: a website may load it with `crossorigin`.
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    h.insert(header::ETAG, etag.clone());
+    r
+}
+
 async fn protection_script() -> Response {
     // The core's widget offers `window.turnstile`; the embed code of forms reads the same object under our own name.
     static SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         // The core's widget runs inside the console output's wrapper, which hands it its own `fetch` and `Worker`.
+        // The name `window.turnstile` is only borrowed: the two wrappers and older embed codes read it. A page with
+        // Turnstile forms gets it back after a moment, so those forms load and use Cloudflare's widget (card 656D40E8).
         format!(
-            "{}(function (fetch, Worker) {{\n{}\n}});\n{} = window.turnstile;\n{}",
+            "((before) => {{\n{}(function (fetch, Worker) {{\n{}\n}});\n{} = window.turnstile;\n{}\n{}}})(window.turnstile);\n",
             include_str!("debug_console.js"),
             verification::WIDGET,
             crate::signup_guard::SCRIPT_GLOBAL,
-            include_str!("status_line.js")
+            include_str!("status_line.js"),
+            include_str!("turnstile_name.js")
         )
     });
     let mut r = (

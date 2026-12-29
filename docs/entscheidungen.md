@@ -4600,3 +4600,42 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   `mailserver.verwalten` hat, sieht, prüft und weist zu; Zugangsdaten bleiben verborgen, 20./21.12.), Rollen gelten
   für die Installation und ihre Namen sind sichtbar (22.12.), das Aussehen der Verwaltung liest jede Anmeldung.
   **Grund:** frühere Entscheidungen; keine Daten eines anderen Newsletters.
+
+## 2026-12-24 – Formular-Skript vom Newsletter-Server, noch nicht sichtbar (Karte 656D40E8)
+
+- **Entscheidung:** `GET /forms/v1.js` richtet jedes `form.nl-form` ein, dessen `action` auf `…/api/ways/…`
+  desselben Servers zeigt, auch nachträglich eingefügte. Die Verwaltung zeigt weiter den bisherigen Schnipsel; er
+  ist Byte für Byte unverändert. **Grund:** Linos Ja zum Entwurf fehlt noch; Schnellspur baut nur den unsichtbaren Teil.
+- **Entscheidung:** Skript und Schnipsel entstehen aus denselben Bausteinen (`src/ways.rs`). **Grund:** eine Quelle für
+  Prüfungen, Meldungen und Bot-Prüfung.
+- **Entscheidung:** Ein Formular mit `id="nl-<Kennung>"` und eigenem Skript (alter Schnipsel) fasst das Server-Skript
+  nicht an. **Grund:** sonst ginge jede Anmeldung zweimal raus.
+- **Versionswechsel:** Der Pfad trägt den Vertrag mit dem Formular-Markup. Korrekturen ändern `v1.js`; was altes
+  Markup nicht vertragen kann, bekommt einen neuen Pfad, `v1.js` bleibt.
+- **Zwischenspeicher:** `Cache-Control: public, max-age=300` mit `ETag`. **Grund:** Korrekturen wirken nach Minuten,
+  ein unverändertes Skript kostet danach nur eine leere `304`-Antwort. Kein `integrity`-Attribut im Schnipsel, sonst
+  bräche jede Korrektur das Skript.
+- **Content-Security-Policy der Website:** `script-src` und `connect-src` mit der Newsletter-Adresse; für die
+  Stil-Attribute des Formulars wie bisher `style-src 'unsafe-inline'`. `'unsafe-inline'` für Skripte braucht der neue
+  Weg nicht (Browser-Test). Mit Turnstile zusätzlich die Adressen von Cloudflare.
+- **Ladefehler (offen für den Entwurf):** Lädt das Skript nicht, schickt der Browser das Formular selbst an den
+  Server, und der antwortet heute mit einer technischen Fehlermeldung (JSON); gespeichert wird nichts. Was Leser dann
+  sehen sollen, ist sichtbar und wird mit dem Entwurf entschieden.
+- **PHP-Variante:** bleibt unverändert; ihre Kennung steht im PHP-Code und hat kein `action`. Ob sie das Server-Skript
+  bekommt, gehört in den Entwurf.
+
+## 2026-12-24 – Turnstile und eigene Prüfung auf einer Seite (Karte 656D40E8, Abnahme)
+
+- **Entscheidung:** Ohne Turnstile-Formular und ohne Cloudflares Skript behält das Schutz-Skript den Namen
+  `window.turnstile`. Mit Turnstile auf der Seite verleiht es ihn für 200 ms und entfernt dann sein `<script>`-Element;
+  das Server-Skript nimmt nie den eigenen Schutz als Turnstile. **Grund:** Turnstile-Formulare brauchen den Namen
+  frei, sonst schicken sie die Antwort der falschen Prüfung. Schnipsel mit eigenem Schutz von vor dem 21.12. (bis
+  v0.21) lesen ihn direkt nach dem Laden des Skripts (oder alle 50 ms, während es lädt); ein später benutzter lädt
+  das Skript selbst noch einmal und bekommt den Namen wieder. Test mit der Ausgabe des damaligen Generators
+  (`e2e/fixtures/old-check-embed.html`).
+- **Grenze:** Benutzt ein Leser auf derselben Seite zuerst das Turnstile-Formular und danach einen Schnipsel von vor
+  dem 21.12., bekommt dieser Cloudflares Prüfung und meldet nicht an; erst neu laden und ihn zuerst benutzen hilft.
+  Zwischen zwei alten Schnipseln war das schon vor dieser Änderung so (beide teilen `window.nlCheck`); der Server
+  kann es nicht beheben, weil der alte Schnipsel dann gar kein Skript mehr abruft. Abhilfe: Schnipsel neu kopieren.
+- **Entscheidung:** „Statuszeile zeigen“ findet das Formular auch über `action`. **Grund:** der kurze Schnipsel hat
+  keine `id`.
