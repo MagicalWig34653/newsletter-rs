@@ -2500,6 +2500,15 @@ async fn kontakt_gate(a: &App, s: &Sitzung, id: u64, umfang: &Scope) -> Result<(
     }
 }
 
+/// How a subscription was confirmed, as it follows „bestätigt“ (card 8C22F95F).
+pub(crate) fn confirmed_how(method: Option<&str>) -> &'static str {
+    match method {
+        Some("check") => " nach Sicherheitsprüfung",
+        Some("button") => " per Knopf",
+        _ => "",
+    }
+}
+
 /// Like [`kontakt_gate`] for a send.
 async fn versand_gate(a: &App, s: &Sitzung, id: u64, umfang: &Scope) -> Result<(), Response> {
     match crate::permissions::campaign_in_scope(&a.o.store.fuer(s.mandant), id, umfang).await {
@@ -2597,7 +2606,11 @@ async fn empfaenger_daten(
     }
     let per_newsletter = several && records.iter().any(|x| x.current == 1);
     if !per_newsletter && let Some(at) = t(6) {
-        verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
+        let method = records
+            .iter()
+            .find(|x| x.current == 1)
+            .and_then(|x| x.confirm_method.as_deref());
+        verlauf.push((at, json!({"art": "bestaetigung", "text": format!("Anmeldung bestätigt{}", confirmed_how(method)), "ip": r.get::<Option<String>, _>(7)})));
     }
     for x in &records {
         if x.current == 1 && !per_newsletter {
@@ -2608,7 +2621,11 @@ async fn empfaenger_daten(
             false => String::new(),
         };
         if let Some(at) = x.confirmed_at {
-            let text = format!("Anmeldung bestätigt{}", of(" für"));
+            let text = format!(
+                "Anmeldung bestätigt{}{}",
+                of(" für"),
+                confirmed_how(x.confirm_method.as_deref())
+            );
             verlauf.push((
                 at,
                 json!({"art": "bestaetigung", "text": text, "ip": x.confirm_ip}),
@@ -2749,7 +2766,7 @@ async fn empfaenger_daten(
         .map(|x| {
             json!({"newsletter": x.newsletter, "status": x.status, "signed_up_at": x.signed_up_at,
                    "confirmed_at": x.confirmed_at, "unsubscribed_at": x.unsubscribed_at,
-                   "consent_wording": x.consent_wording})
+                   "consent_wording": x.consent_wording, "confirmed_how": confirmed_how(x.confirm_method.as_deref())})
         })
         .collect();
     let verlauf: Vec<Value> = verlauf

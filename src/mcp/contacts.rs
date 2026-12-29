@@ -117,7 +117,7 @@ impl Server {
             .iter()
             .map(|x| {
                 json!({"newsletter": x.newsletter, "status": x.status, "signed_up_at": x.signed_up_at,
-                       "confirmed_at": x.confirmed_at, "unsubscribed_at": x.unsubscribed_at,
+                       "confirmed_at": x.confirmed_at, "confirmed_by": x.confirm_method, "unsubscribed_at": x.unsubscribed_at,
                        "consent_wording": x.consent_wording})
             })
             .collect();

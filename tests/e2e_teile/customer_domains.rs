@@ -725,17 +725,31 @@ async fn cd_way_a_links_from_the_mail_on_the_website_page() {
         "{l}"
     );
     without_system_address(&app, &id).await;
-    // Opening shows the button only; the button confirms.
+    // Opening confirms nobody: the page gets the bot protection and keeps the button for whoever cannot run it.
     let page = app.http.get(&l).send().await.unwrap().text().await.unwrap();
     assert!(
         page.contains("Anmeldung bestätigen") && page.contains("method=\"post\""),
         "{page}"
     );
     assert_eq!(app.contact(&reader).await.status, "pending");
+    let check = page
+        .split("data-check=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("check on the website page")
+        .replace("&quot;", "\"");
+    let check: Value = serde_json::from_str(&check).unwrap();
+    // The website runs on this machine under the same host name as the system address.
+    let sitekey = check["sitekey"].as_str().unwrap();
+    let answer = crate::confirm_link::solved(&app, &app.base, sitekey).await;
     let r = app
         .http
         .post(&site.url)
-        .form(&[("action", "confirm"), ("token", &token(&l))])
+        .form(&[
+            ("action", "confirm"),
+            ("token", &token(&l)),
+            ("protection", &answer),
+        ])
         .send()
         .await
         .unwrap();
@@ -747,6 +761,8 @@ async fn cd_way_a_links_from_the_mail_on_the_website_page() {
             .contains("Ihre Anmeldung ist bestätigt")
     );
     assert_eq!(app.contact(&reader).await.status, "subscribed");
+    let again = app.http.get(&l).send().await.unwrap().text().await.unwrap();
+    assert!(again.contains("Sie sind schon angemeldet"), "{again}");
 
     // One-click unsubscribe of the mail programs on the website page.
     let id = app.mail_id(&reader, "Willkommen").await;

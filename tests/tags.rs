@@ -4916,9 +4916,14 @@ async fn resubscribing_with_several_newsletters_follows_the_newsletter_the_addre
     assert_eq!(list_status(&e, left, second).await, "unsubscribed");
     let mails = e.delivered().await;
     let mail = mails.last().expect("confirmation mail");
-    e.st.confirm_abo(&confirm_token(&mail.body), e.t(), "192.0.2.9")
-        .await
-        .unwrap();
+    e.st.confirm_abo(
+        &confirm_token(&mail.body),
+        e.t(),
+        "192.0.2.9",
+        newsletter::abos::ConfirmedBy::Button,
+    )
+    .await
+    .unwrap();
     assert_eq!(list_status(&e, left, second).await, "subscribed");
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung' AND details LIKE '%Zweiter%'").await,

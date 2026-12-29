@@ -991,7 +991,7 @@ pub async fn importieren(
             // count as „fremd“
             sqlx::query(
                 "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = 0, source = ?, consent_text_version = ?, signup_at = ?, \
-                 signup_ip = ?, confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
+                 signup_ip = ?, confirmed_at = ?, confirm_ip = ?, confirm_method = NULL, unsubscribed_at = NULL, confirm_token = NULL, \
                  confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
                  request_at = NULL, request_ip = NULL, request_email = NULL, unsubscribe_token = COALESCE(unsubscribe_token, ?) \
                  WHERE id = ?",

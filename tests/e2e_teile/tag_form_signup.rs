@@ -46,8 +46,18 @@ async fn tag_form_signup_subscribes_a_person_who_only_kept_the_tag() {
         );
         let id = app.mail_id(&email, subject).await;
         let l = link(&app.mail_text(&id).await, "/confirm");
+        // As the page behind the link does it: it runs the bot protection and sends the confirmation itself.
+        let tok = token(&l);
+        let page: Value = app
+            .get(&format!("/api/confirm?token={tok}"))
+            .await
+            .json()
+            .await
+            .unwrap();
+        let sitekey = page["check"]["sitekey"].as_str().unwrap();
+        let answer = crate::confirm_link::solved(&app, &app.base, sitekey).await;
         let r = app
-            .post_json("/api/confirm", json!({"token": token(&l)}))
+            .post_json("/api/confirm", json!({"token": tok, "protection": answer}))
             .await;
         assert_eq!(r.status(), 200);
     };
