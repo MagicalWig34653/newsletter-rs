@@ -70,6 +70,13 @@ pub(crate) struct Series {
     sends: Option<Vec<SendBar>>,
 }
 
+impl Series {
+    /// New signups in the whole window.
+    pub(crate) fn signups(&self) -> i64 {
+        self.changes.iter().map(|c| c.signups).sum()
+    }
+}
+
 /// The numbers of the overview tiles; the last point of the subscriber line is `subscribed`.
 #[derive(Serialize)]
 pub(crate) struct Counts {
@@ -96,8 +103,9 @@ pub(crate) async fn counts(store: &Store, scope: &Scope) -> Result<Counts, Store
             .map_or(0, |(_, n)| *n)
     };
     // nl-frei: `Scope::contacts_sql`
-    let undeliverable: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COUNT(*) FROM contacts c WHERE c.mandant_id = ? AND {UNZUSTELLBAR} AND {}",
+    let (undeliverable, never_confirmed): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*), CAST(COALESCE(SUM(c.status = 'pending'), 0) AS SIGNED) FROM contacts c \
+         WHERE c.mandant_id = ? AND {UNZUSTELLBAR} AND {}",
         scope.contacts_sql("c")
     )))
     .bind(store.mandant())
@@ -105,7 +113,8 @@ pub(crate) async fn counts(store: &Store, scope: &Scope) -> Result<Counts, Store
     .await?;
     Ok(Counts {
         subscribed: of("subscribed"),
-        pending: of("pending"),
+        // Like the filter „unbestätigt“: an undeliverable address does not wait for a click.
+        pending: of("pending") - never_confirmed,
         unsubscribed: of("unsubscribed"),
         cleaned: of("cleaned"),
         undeliverable,

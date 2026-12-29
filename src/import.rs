@@ -1,5 +1,5 @@
-//! Import des CSV-Exports aus Mailchimp (Audience → Export): angemeldete, abgemeldete und bereinigte
-//! Kontakte samt Einwilligungsnachweis. Der Import verschickt nie Mails.
+//! Import of the CSV export from Mailchimp (Audience → Export): subscribed, unsubscribed and cleaned contacts with
+//! proof of consent. The import never sends mails.
 
 use crate::store::{STATUS_CLEANED, STATUS_SUBSCRIBED, STATUS_UNSUBSCRIBED, Store, StoreError};
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 use zip::{CompressionMethod, ZipArchive};
 
-/// Herkunft importierter Kontakte.
+/// Origin of imported contacts.
 pub const SOURCE: &str = "mailchimp-import";
 /// Origin of a tag assignment made by the import.
 pub const ORIGIN: &str = "import";
@@ -20,7 +20,7 @@ pub const ORIGIN: &str = "import";
 const NO_MAIL_NOTICE: &str = "Beim Import werden keine Mails verschickt. Schon freigegebene Newsletter gehen \
                               nicht an die neuen Kontakte.";
 
-/// Welche der drei Export-Dateien.
+/// Which of the three export files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Art {
     Angemeldet,
@@ -29,7 +29,7 @@ pub enum Art {
 }
 
 impl Art {
-    /// Zielstatus der Kontakte dieser Datei.
+    /// Target status of the contacts in this file.
     pub fn status(self) -> &'static str {
         match self {
             Art::Angemeldet => STATUS_SUBSCRIBED,
@@ -46,41 +46,41 @@ impl Art {
     }
 }
 
-/// Eine gültige Zeile des Exports; Zeitpunkte in UTC.
+/// A valid line of the export; times in UTC.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Zeile {
     pub art: Art,
     pub datei: String,
-    /// Zeilennummer in der Datei (Kopfzeile = 1).
+    /// Line number in the file (header = 1).
     pub zeile: u64,
-    /// Adresse ohne Leerzeichen am Rand.
+    /// Address without surrounding spaces.
     pub email: String,
     pub optin_at: Option<NaiveDateTime>,
     pub optin_ip: Option<String>,
     pub confirm_at: Option<NaiveDateTime>,
     pub confirm_ip: Option<String>,
-    /// UNSUB_TIME bzw. CLEAN_TIME.
+    /// UNSUB_TIME or CLEAN_TIME.
     pub inaktiv_at: Option<NaiveDateTime>,
     /// Names from the TAGS cell.
     pub tags: Vec<String>,
 }
 
-/// Eine Zeile, die übersprungen wurde oder bei der eine Angabe leer bleibt.
+/// A line that was skipped or where a detail stays empty.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Hinweis {
     pub datei: String,
     pub zeile: u64,
-    /// Gekürzte Adresse, z. B. `a…@example.test`.
+    /// Shortened address, e.g. `a…@example.test`.
     pub adresse: String,
     pub grund: String,
 }
 
-/// Ergebnis des Lesens einer Datei.
+/// Result of reading a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gelesen {
     pub art: Art,
     pub datei: String,
-    /// Gelesene Datenzeilen (ohne Kopfzeile).
+    /// Data lines read (without header).
     pub gelesen: u64,
     pub zeilen: Vec<Zeile>,
     pub uebersprungen: Vec<Hinweis>,
@@ -89,11 +89,11 @@ pub struct Gelesen {
     pub ignored_columns: Vec<String>,
 }
 
-/// Der Inhalt eines Export-ZIPs.
+/// The content of an export ZIP.
 #[derive(Debug)]
 pub struct Export {
     pub dateien: Vec<Gelesen>,
-    /// Dateien im ZIP, die nicht übernommen werden, mit Grund.
+    /// Files in the ZIP that are not taken over, with the reason.
     pub ausgelassen: Vec<String>,
 }
 
@@ -118,9 +118,9 @@ pub fn check_row_total(name: &str, files: &[Gelesen]) -> Result<(), String> {
     Ok(())
 }
 
-/// Liest das ZIP aus Mailchimp („Export audience“) ohne Entpacken. Der Dateiname sagt, welche
-/// Kontakte darin stehen (`subscribed_email_audience_export_….csv` usw.); ein CSV mit anderem
-/// Namen bricht ab, damit nichts unbemerkt fehlt.
+/// Reads the ZIP from Mailchimp („Export audience“) without unpacking. The file name says which contacts it holds
+/// (`subscribed_email_audience_export_….csv` etc.); a CSV with another name aborts, so that nothing goes missing
+/// unnoticed.
 pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
     let mut e = Export {
         dateien: vec![],
@@ -145,7 +145,7 @@ pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
     for (i, path) in paths.iter().enumerate() {
         let pfad = path.to_lowercase();
         let datei = pfad.rsplit('/').next().unwrap_or("");
-        // Ordner, macOS-Beiwerk und alles, was kein CSV ist.
+        // Folders, macOS clutter and everything that is not a CSV.
         if !datei.ends_with(".csv") || datei.starts_with("._") || pfad.starts_with("__macosx/") {
             continue;
         }
@@ -224,8 +224,8 @@ fn unpack(
     Ok(content)
 }
 
-/// Liest eine Export-Datei. Spalten werden über ihren Namen gefunden (Groß-/Kleinschreibung egal);
-/// nur „Email Address“ ist Pflicht. Ein Fehler im CSV-Aufbau bricht ab.
+/// Reads an export file. Columns are found by their name (case-insensitive); only „Email Address“ is required. An error
+/// in the CSV structure aborts.
 pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, String> {
     let mut r = csv::ReaderBuilder::new().from_reader(daten);
     let kopf = r
@@ -243,7 +243,7 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
         .into_iter()
         .find_map(spalte)
     else {
-        // Gefundene Namen zeigen; ohne Kopfzeile stünde hier eine Adresse, die wird nicht gezeigt.
+        // Show the names found; without a header line this would be an address, which is not shown.
         let gefunden: Vec<String> = kopf
             .iter()
             .take(8)
@@ -258,7 +258,7 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
             gefunden.join(", ")
         ));
     };
-    // Abgemeldete im Feld der Angemeldeten würden wieder angeschrieben.
+    // Unsubscribed ones in the field of the subscribed would be mailed again.
     if art == Art::Angemeldet
         && let Some(s) = ["UNSUB_TIME", "CLEAN_TIME"]
             .into_iter()
@@ -305,12 +305,12 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
         uebersprungen: vec![],
         leer_gelassen: vec![],
     };
-    // Zeilennummer aus dem Byte-Versatz (dessen Zeilenzählung stimmt bei CRLF nicht).
+    // Line number from the byte offset (its line count is wrong with CRLF).
     // Positions only move forward, so line breaks are counted once, not from the start for every record.
     let (mut counted, mut line_breaks) = (0, 0u64);
     let mut zeile_bei = |p: Option<&csv::Position>| {
         let mut b = p.map_or(0, |p| p.byte() as usize).min(daten.len());
-        // Bei CRLF zeigt der Versatz noch auf den Zeilenumbruch davor.
+        // With CRLF the offset still points at the line break before.
         while b < daten.len() && matches!(daten[b], b'\r' | b'\n') {
             b += 1;
         }
@@ -337,7 +337,7 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
             adresse: maskieren(email),
             grund,
         };
-        // Gespeichert wird die Normalform (Domain nach IDNA), wie bei der Anmeldung über die Seite.
+        // The normal form is stored (domain per IDNA), as with signup via the page.
         let Some(email_n) = crate::web::normalize_email(email) else {
             let grund = if email.is_empty() {
                 "leere Adresse"
@@ -411,14 +411,14 @@ fn split_tags(cell: &str) -> Vec<String> {
         .collect()
 }
 
-/// Liest „YYYY-MM-DD HH:MM:SS“ in der Zeitzone `tz` und liefert UTC.
+/// Reads „YYYY-MM-DD HH:MM:SS“ in the time zone `tz` and returns UTC.
 fn zeit(v: &str, tz: Tz) -> Option<NaiveDateTime> {
     let lokal = NaiveDateTime::parse_from_str(v, "%Y-%m-%d %H:%M:%S").ok()?;
     let t = lokal.and_local_timezone(tz).earliest()?;
     Some(t.naive_utc())
 }
 
-/// Kürzt eine Adresse für den Bericht: erstes Zeichen, „…“, Domain.
+/// Shortens an address for the report: first character, „…“, domain.
 pub fn maskieren(email: &str) -> String {
     let Some(erstes) = email.chars().next() else {
         return "(leer)".into();
@@ -429,9 +429,9 @@ pub fn maskieren(email: &str) -> String {
     }
 }
 
-/// Führt doppelte Adressen zusammen (ohne Groß-/Kleinschreibung): inaktiv gewinnt (bereinigt vor
-/// abgemeldet vor angemeldet), bei gleichem Status der früheste Anmeldezeitpunkt. Liefert die
-/// eindeutigen Zeilen in Reihenfolge ihres ersten Auftretens und die Zahl der zusammengeführten.
+/// Merges duplicate addresses (case-insensitive): inactive wins (cleaned before unsubscribed before subscribed), with
+/// equal status the earliest signup time. Returns the unique lines in order of their first appearance and the number of
+/// merged ones.
 pub fn zusammenfuehren(zeilen: Vec<Zeile>) -> (Vec<Zeile>, u64) {
     let n = zeilen.len() as u64;
     let mut reihe: Vec<Zeile> = vec![];
@@ -457,7 +457,7 @@ pub fn zusammenfuehren(zeilen: Vec<Zeile>) -> (Vec<Zeile>, u64) {
     (reihe, d)
 }
 
-/// Rangfolge beim Zusammenführen: inaktiver Status zuerst, dann frühere Anmeldung (ohne Zeit zuletzt).
+/// Ranking when merging: inactive status first, then the earlier signup (without a time last).
 fn vorrang(z: &Zeile) -> (Art, std::cmp::Reverse<NaiveDateTime>) {
     (
         z.art,
@@ -465,19 +465,19 @@ fn vorrang(z: &Zeile) -> (Art, std::cmp::Reverse<NaiveDateTime>) {
     )
 }
 
-/// Einstellungen eines Imports.
+/// Settings of an import.
 #[derive(Debug, Clone)]
 pub struct Optionen {
-    /// Wird als Version des Einwilligungstexts gespeichert.
+    /// Stored as the version of the consent text.
     pub einwilligung_version: String,
-    /// Angemeldete ohne Bestätigungszeit nicht übernehmen.
+    /// Do not take over subscribed ones without a confirmation time.
     pub ohne_bestaetigung_ueberspringen: bool,
-    /// Ohne: Trockenlauf, nichts wird gespeichert.
+    /// Without: dry run, nothing is stored.
     pub ausfuehren: bool,
-    /// Für welche Newsletter die Person importieren darf: Personen außerhalb bleiben unberührt.
+    /// For which newsletters the person may import: people outside stay untouched.
     pub umfang: crate::permissions::Scope,
-    /// Der gewählte Newsletter: nur Personen mit Abo darin werden angefasst, neue Adressen bekommen ihr Abo dort.
-    /// `None` (Kommandozeile): der ganze Kunde.
+    /// The chosen newsletter: only people with a subscription in it are touched, new addresses get their subscription
+    /// there. `None` (command line): the whole customer.
     pub ziel: Option<u64>,
     /// What the person may do with tags (they belong to the whole customer).
     pub tags: TagRights,
@@ -529,7 +529,7 @@ pub struct FieldCount {
     pub people: u64,
 }
 
-/// Gelesene Zeilen einer Datei.
+/// Lines of a file that were read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DateiZahl {
     pub art: &'static str,
@@ -537,25 +537,25 @@ pub struct DateiZahl {
     pub zeilen: u64,
 }
 
-/// Bericht eines Imports; Trockenlauf und echter Lauf liefern dieselben Zahlen.
+/// Report of an import; dry run and real run give the same numbers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 pub struct Bericht {
     pub gespeichert: bool,
     pub dateien: Vec<DateiZahl>,
-    /// Neu angelegt je Status (subscribed, unsubscribed, cleaned).
+    /// Newly created per status (subscribed, unsubscribed, cleaned).
     pub neu: BTreeMap<String, u64>,
-    /// Geändert je Art der Änderung, z. B. `pending -> subscribed`.
+    /// Changed per kind of change, e.g. `pending -> subscribed`.
     pub geaendert: BTreeMap<String, u64>,
     pub unveraendert: u64,
     pub doppelte: u64,
     pub ohne_bestaetigungszeit: u64,
-    /// In Mailchimp abgemeldet/bereinigt, danach hier neu bestätigt: bleibt aktiv (zählt auch als unverändert).
+    /// Unsubscribed/cleaned in Mailchimp, then confirmed here again: stays active (also counts as unchanged).
     pub aktiv_geblieben: u64,
     pub uebersprungen: Vec<Hinweis>,
     pub leer_gelassen: Vec<Hinweis>,
-    /// Dateien aus dem ZIP, die nicht übernommen wurden, mit Grund.
+    /// Files from the ZIP that were not taken over, with the reason.
     pub ausgelassen: Vec<String>,
-    /// Adressen, die schon zu einem Newsletter außerhalb der Rechte der Person gehören: nicht angefasst.
+    /// Addresses that already belong to a newsletter outside the person's rights: not touched.
     pub fremd: u64,
     pub tags: Vec<TagCount>,
     pub fields: Vec<FieldCount>,
@@ -565,7 +565,7 @@ pub struct Bericht {
 }
 
 impl Bericht {
-    /// Bericht als deutscher Text.
+    /// Report as German text.
     pub fn text(&self) -> String {
         use std::fmt::Write;
         let status = |s: &str| {
@@ -688,7 +688,7 @@ const TAG_NOTE: &str = "Importierte Tags zählen beim Versand: Ein Versand an ei
 const NO_SET: &str = "nicht übernommen: Dafür fehlt das Recht, Adressen aller Newsletter zu ändern";
 const NO_CREATE: &str = "nicht übernommen: Neue Tags anlegen darf nur, wer Newsletter verwaltet";
 
-/// Stand eines Kontakts in der Datenbank, soweit für den Abgleich nötig.
+/// State of a contact in the database, as far as needed for the comparison.
 #[derive(sqlx::FromRow)]
 struct Bestand {
     id: u64,
@@ -701,8 +701,8 @@ struct Bestand {
     unsubscribed_at: Option<NaiveDateTime>,
 }
 
-/// Gleicht die gelesenen Dateien in EINER Transaktion mit der Datenbank ab. Ohne
-/// `ausfuehren` wird nichts geschrieben. Verschickt keine Mails.
+/// Reconciles the read files with the database in ONE transaction. Without `ausfuehren` nothing is written. Sends no
+/// mails.
 pub async fn importieren(
     store: &Store,
     dateien: Vec<Gelesen>,
@@ -757,7 +757,8 @@ pub async fn importieren(
                 continue;
             }
         }
-        // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
+        // nl-frei: the caller has checked the target newsletter (`ziel_pruefen`, `newsletter_waehlen`),
+        // others count as „fremd“
         let bestand: Option<Bestand> = sqlx::query_as(
             "SELECT id, status, source, signup_at, signup_ip, confirmed_at, confirm_ip, unsubscribed_at \
              FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
@@ -809,7 +810,8 @@ pub async fn importieren(
             *b.neu.entry(ziel.into()).or_default() += 1;
             let mut new_id = None;
             if opt.ausfuehren {
-                // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
+                // nl-frei: the caller has checked the target newsletter (`ziel_pruefen`, `newsletter_waehlen`),
+                // others count as „fremd“
                 sqlx::query(
                     "INSERT INTO contacts (mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, \
                      confirmed_at, confirm_ip, unsubscribed_at, unsubscribe_token, created_at) \
@@ -854,7 +856,7 @@ pub async fn importieren(
         };
         let inaktiv = |s: &str| s == STATUS_UNSUBSCRIBED || s == STATUS_CLEANED;
         let aenderung = if inaktiv(&c.status) {
-            // Ein inaktiver Kontakt wird nie aktiv; abgemeldet kann noch bereinigt werden.
+            // An inactive contact never becomes active; unsubscribed can still be cleaned.
             (c.status == STATUS_UNSUBSCRIBED && ziel == STATUS_CLEANED).then_some(ziel)
         } else if inaktiv(ziel) {
             match (c.confirmed_at, z.inaktiv_at) {
@@ -886,7 +888,8 @@ pub async fn importieren(
                     || (c.unsubscribed_at.is_none() && left.is_some()));
             b.supplemented += u64::from(added || fills);
             if fills && opt.ausfuehren {
-                // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
+                // nl-frei: the caller has checked the target newsletter (`ziel_pruefen`, `newsletter_waehlen`),
+                // others count as „fremd“
                 sqlx::query(
                     "UPDATE contacts SET signup_at = COALESCE(signup_at, ?), signup_ip = COALESCE(signup_ip, ?), \
                      confirmed_at = COALESCE(confirmed_at, ?), confirm_ip = COALESCE(confirm_ip, ?), \
@@ -910,8 +913,9 @@ pub async fn importieren(
             continue;
         }
         if nach == STATUS_SUBSCRIBED {
-            // Wartend → angemeldet: die Einwilligung stammt aus Mailchimp, also auch der Nachweis.
-            // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
+            // Pending → subscribed: the consent comes from Mailchimp, so the proof does, too.
+            // nl-frei: the caller has checked the target newsletter (`ziel_pruefen`, `newsletter_waehlen`), others
+            // count as „fremd“
             sqlx::query(
                 "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = 0, source = ?, consent_text_version = ?, signup_at = ?, \
                  signup_ip = ?, confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
@@ -930,7 +934,8 @@ pub async fn importieren(
             .execute(&mut *tx)
             .await?;
         } else {
-            // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
+            // nl-frei: the caller has checked the target newsletter (`ziel_pruefen`, `newsletter_waehlen`),
+            // others count as „fremd“
             sqlx::query(
                 "UPDATE contacts SET status = ?, unsubscribed_at = COALESCE(unsubscribed_at, ?), \
                  confirm_token = NULL, confirm_expires_at = NULL, request_email = NULL, \
@@ -1157,7 +1162,7 @@ LATITUDE,LONGITUDE,GMTOFF,DSTOFF,TIMEZONE,CC,REGION,LAST_CHANGED,LEID,EUID,NOTES
         let csv = "Email Address,CLEAN_TIME\nd@example.test,2024-05-06 07:08:09\n";
         let g = lesen(Art::Bereinigt, "c.csv", csv.as_bytes(), Tz::UTC).unwrap();
         assert_eq!(g.zeilen[0].inaktiv_at, ts("2024-05-06 07:08:09"));
-        // CLEAN_TIME gilt nicht für die Abgemeldeten-Datei
+        // CLEAN_TIME does not apply to the unsubscribed file
         let g = lesen(Art::Abgemeldet, "u.csv", csv.as_bytes(), Tz::UTC).unwrap();
         assert_eq!(g.zeilen[0].inaktiv_at, None);
     }

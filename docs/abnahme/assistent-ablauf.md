@@ -1,8 +1,8 @@
-# Ablauf mit dem Assistenten (Mitschnitt)
+# Flow with the assistant (recording)
 
-Erzeugt mit `scripts/bilder-assistent.sh` gegen eine eigene MariaDB und Mailpit, nur Testadressen.
-Die Sätze der Person sind Beispiele; die Antworten sind wörtlich die des Programms (`newsletter mcp`),
-der Assistent gibt sie in eigenen Worten weiter.
+Generated with `scripts/bilder-assistent.sh` against its own MariaDB and Mailpit, test addresses only.
+The person's sentences are examples; the answers are verbatim those of the program (`newsletter mcp`),
+the assistant passes them on in its own words. Sentences and answers stay in German.
 
 **Person:** „Mach daraus einen Newsletter.“
 
@@ -12,13 +12,13 @@ der Assistent gibt sie in eigenen Worten weiter.
 
 **Person:** „Schick mir eine Test-Mail.“
 
-Noch ohne Kontakte:
+Still without contacts:
 
 `test_mail_senden`:
 
 > Test-Mail „[Test] Neuigkeiten aus der Beispielpraxis“ an pruefer@example.test verschickt. Achtung: Es gibt noch keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt. Oben in der Test-Mail steht der Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an alle ausdrücklich verlangt und dir den Code nennt.
 
-*(Dazwischen: Kontakte aus den erfundenen Testdateien importiert.)*
+*(In between: contacts imported from the invented test files.)*
 
 `test_mail_senden`:
 
@@ -32,7 +32,7 @@ Noch ohne Kontakte:
 
 **Person:** „An alle senden, Code 232750.“
 
-`freigeben` (abgelehnt):
+`freigeben` (rejected):
 
 > Die aktuelle Fassung wurde noch nicht als Test-Mail verschickt. Erst eine Test-Mail senden; der Freigabe-Code steht in der Test-Mail.
 
@@ -42,7 +42,7 @@ Noch ohne Kontakte:
 
 **Person:** „Passt. An alle senden, Code 000000.“
 
-`freigeben` (abgelehnt):
+`freigeben` (rejected):
 
 > Der Freigabe-Code passt nicht. Er steht oben in der letzten Test-Mail. Noch 4 Versuche möglich.
 
@@ -68,7 +68,7 @@ Noch ohne Kontakte:
 
 > Versand von Newsletter 1 läuft weiter.
 
-*(Nach dem Versand kommt von selbst diese Mail:)*
+*(After the send this mail arrives by itself:)*
 
 > Guten Tag,
 > 
@@ -100,15 +100,15 @@ Noch ohne Kontakte:
 
 **Person:** „Hier ist ein Foto von unserem neuen Wartebereich (Foto im Chat). Mach bitte einen Newsletter damit und schick mir eine Test-Mail.“
 
-*(Das Foto liegt als Anhang im Chat; der Assistent gibt den Download-Link des Anhangs weiter.)*
+*(The photo is an attachment in the chat; the assistant passes on the download link of the attachment.)*
 
 `foto_uebernehmen`:
 
 > Foto übernommen (1200 × 675 Pixel, ohne Aufnahmeort und Gerätedaten). Setz dieses html an die passende Stelle im HTML-Teil und speichere mit entwurf_speichern; danach eine neue Test-Mail: <img src="http://127.0.0.1:50927/fotos/86rJ8v3FKMXrdIG97yEDH8iPab8a3_vM-7QQZRCeODI.jpg" alt="Der neue Wartebereich mit gepolsterten Stühlen und Bildern an der Wand" width="600" height="337" style="display:block;width:100%;max-width:600px;height:auto;border:0">
 
-*(Fehlerfall zum Vergleich: ein Link, der inzwischen abgelaufen ist.)*
+*(Error case for comparison: a link that has expired in the meantime.)*
 
-`foto_uebernehmen` (abgelehnt):
+`foto_uebernehmen` (rejected):
 
 > Der Link zum Foto ist abgelaufen oder ungültig. Hol dir aus dem Chat einen neuen Link zum Anhang und versuch es noch einmal.
 

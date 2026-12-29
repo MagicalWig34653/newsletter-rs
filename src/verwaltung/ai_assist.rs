@@ -30,9 +30,10 @@ pub(super) async fn status(State(a): St, h: HeaderMap) -> Response {
 
 pub(super) async fn suggest(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
-    let request: ai_assist::Request = koerper!(body);
+    let mut request: ai_assist::Request = koerper!(body);
+    request.public_url = a.o.public_url.clone();
     match ai_assist::suggest(
-        &a.o.store,
+        &a.o.store.fuer(s.mandant),
         &a.o.schluessel,
         &a.o.installation.claude_endpoint(),
         s.benutzer.id,

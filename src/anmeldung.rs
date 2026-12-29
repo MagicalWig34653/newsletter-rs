@@ -1,5 +1,5 @@
-//! Anmeldung mit E-Mail und Passwort (Karte CE6D8F74): Passwortregeln, Argon2id, Codes aus der
-//! Authenticator-App (RFC 6238), Mail-Code und gemerkte Geräte. Sperre und Mails liegen in `verwaltung`.
+//! Sign-in with e-mail and password (card CE6D8F74): password rules, Argon2id, codes from the authenticator app (RFC
+//! 6238), mail code and remembered devices. Lockout and mails are in `verwaltung`.
 
 use crate::encryption::EncryptionKey;
 use crate::store::{Store, StoreError, millis};
@@ -13,15 +13,15 @@ use std::sync::LazyLock;
 
 pub const PASSWORT_MIN: usize = 12;
 const PASSWORT_MAX: usize = 128;
-/// So lange gilt ein Mail-Code bzw. der zweite Schritt, mit höchstens so vielen Versuchen.
+/// How long a mail code or the second step is valid, with at most this many attempts.
 pub const VORGANG_MIN: i64 = 10;
 const VORGANG_VERSUCHE: u32 = 5;
 pub const GERAET_TAGE: i64 = 90;
 const WIEDERHERSTELLUNG: usize = 10;
 
-// ------------------------------------------------------------------------------------- Passwortregeln
+// ------------------------------------------------------------------------------------- Password rules
 
-/// Häufige Wörter; ein Passwort, das nur aus ihnen (plus Ziffern und Zeichen) besteht, wird abgewiesen.
+/// Common words; a password made only of them (plus digits and symbols) is rejected.
 const HAEUFIG: &str = "passwort password kennwort hallo willkommen welcome sommer winter herbst fruehling \
     praxis zahnarzt arzt doktor team buero computer internet newsletter verwaltung admin administrator \
     geheim sicher test testtest letmein monkey dragon master login user iloveyou ichliebedich liebe \
@@ -30,7 +30,7 @@ const HAEUFIG: &str = "passwort password kennwort hallo willkommen welcome somme
     sonntag mein meine dein der die das und neu alt qwertz qwerty qwertzuiop asdfghjkl yxcvbnm abc abcd \
     abcdef aaa xxx";
 
-/// Häufige Passwörter ab 12 Zeichen, die die Wortliste nicht fängt.
+/// Common passwords of 12 characters or more that the word list does not catch.
 const BEKANNT: &str = "1q2w3e4r5t6z 1q2w3e4r5t6y q1w2e3r4t5z6 q1w2e3r4t5y6 1qaz2wsx3edc qazwsxedcrfv \
     1a2b3c4d5e6f 123qweasdyxc 123qwe123qwe zaq12wsxcde3 147258369147 112233445566 121212121212 \
     123123123123 654321654321 passw0rd1234 p@ssw0rd1234 p4ssw0rd1234";
@@ -49,7 +49,7 @@ fn einfach(s: &str) -> String {
         .replace('ß', "ss")
 }
 
-/// Lässt sich `s` vollständig aus häufigen Wörtern zusammensetzen?
+/// Can `s` be composed entirely of common words?
 fn nur_haeufige_woerter(s: &str) -> bool {
     let mut geht = vec![false; s.len() + 1];
     geht[0] = true;
@@ -65,7 +65,7 @@ fn nur_haeufige_woerter(s: &str) -> bool {
     geht[s.len()]
 }
 
-/// Prüft ein neues Passwort. `kontext`: Name, Adresse, Kundenname (nichts davon darf darin vorkommen).
+/// Checks a new password. `kontext`: name, address, customer name (none of them may appear in it).
 pub fn passwort_pruefen(passwort: &str, kontext: &[&str]) -> Result<(), &'static str> {
     let n = passwort.chars().count();
     if n < PASSWORT_MIN {
@@ -103,10 +103,10 @@ pub fn passwort_pruefen(passwort: &str, kontext: &[&str]) -> Result<(), &'static
     Ok(())
 }
 
-/// Wörter für „Passwort vorschlagen“ (ohne Umlaute, damit sie auf jeder Tastatur gehen).
+/// Words for „Passwort vorschlagen“ (without umlauts, so they work on every keyboard).
 const WOERTER: &str = include_str!("woerter.txt");
 
-/// Vier zufällige Wörter mit Bindestrich.
+/// Four random words joined with hyphens.
 pub fn vorschlag() -> String {
     let liste: Vec<&str> = WOERTER.split_whitespace().collect();
     loop {
@@ -120,7 +120,7 @@ pub fn vorschlag() -> String {
     }
 }
 
-/// Höchstens vier Argon2-Rechnungen zugleich (je 19 MiB), damit viele Anfragen den Speicher nicht füllen.
+/// At most four Argon2 computations at once (19 MiB each), so that many requests do not fill up memory.
 static RECHNEN: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
 pub async fn hashen(passwort: &str) -> Result<String, StoreError> {
@@ -138,7 +138,7 @@ pub async fn hashen(passwort: &str) -> Result<String, StoreError> {
     .map_err(|e| StoreError::State(e.to_string()))?
 }
 
-/// Vergleichswert für unbekannte Adressen: dieselbe Rechenzeit wie bei einem echten Konto.
+/// Comparison value for unknown addresses: the same computing time as for a real account.
 static ATTRAPPE: LazyLock<String> = LazyLock::new(|| {
     let salz = SaltString::encode_b64(&rand::random::<[u8; 16]>()).expect("Salz");
     Argon2::default()
@@ -164,7 +164,7 @@ pub async fn stimmt(passwort: &str, hash: Option<String>) -> bool {
     .unwrap_or(false)
 }
 
-// ------------------------------------------------------------------------------------- Authenticator-App
+// ------------------------------------------------------------------------------------- Authenticator app
 
 const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -210,7 +210,7 @@ fn totp_code(schluessel: &[u8], schritt: i64) -> String {
     format!("{:06}", z % 1_000_000)
 }
 
-/// Zeitschritt, zu dem `code` passt (ein Schritt vor oder nach jetzt, nie ein schon benutzter).
+/// Time step that `code` matches (one step before or after now, never one already used).
 fn totp_passt(
     geheimnis: &str,
     code: &str,
@@ -239,7 +239,7 @@ pub fn otpauth_uri(wer: &str, email: &str, geheimnis: &str) -> String {
     )
 }
 
-/// QR-Code zum Scannen mit der Authenticator-App (immer dunkel auf weiß, so liest ihn jede Kamera).
+/// QR code to scan with the authenticator app (always dark on white, so every camera reads it).
 pub fn qr_svg(text: &str) -> Result<String, StoreError> {
     let code = qrcode::QrCode::new(text).map_err(|e| StoreError::State(e.to_string()))?;
     Ok(code
@@ -248,7 +248,7 @@ pub fn qr_svg(text: &str) -> Result<String, StoreError> {
         .build())
 }
 
-// ------------------------------------------------------------------------------------- Konto
+// ------------------------------------------------------------------------------------- Account
 
 #[derive(sqlx::FromRow)]
 pub struct Zugang {
@@ -306,7 +306,7 @@ pub async fn replace_access(
     Ok(())
 }
 
-/// Neues Passwort: alle Sitzungen außer `behalten`, alle Geräte und offenen Anmeldungen fallen weg.
+/// New password: all sessions except `behalten`, all devices and open sign-ins are dropped.
 pub async fn passwort_speichern(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     user_id: u64,
@@ -324,7 +324,7 @@ pub async fn passwort_speichern(
     alles_vergessen(tx, user_id).await
 }
 
-/// Ein vorgemerkter Adresswechsel und unbenutzte Einrichtungslinks wären sonst ein Rückweg ins Konto.
+/// A pending address change and unused setup links would otherwise be a way back into the account.
 pub async fn offene_wege_schliessen(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     user_id: u64,
@@ -340,7 +340,7 @@ pub async fn offene_wege_schliessen(
     Ok(())
 }
 
-/// Trennt verbundene Assistenten: Wer vorher Zugang hatte, soll nichts behalten.
+/// Disconnects connected assistants: whoever had access before is to keep nothing.
 pub async fn assistenten_trennen(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     user_id: u64,
@@ -373,7 +373,7 @@ pub async fn alles_vergessen(
     Ok(())
 }
 
-/// Löst einen Einrichtungslink mit einem Passwort ein (wie [`crate::benutzer::einrichten`] mit Passkey).
+/// Redeems a setup link with a password (like [`crate::benutzer::einrichten`] with a passkey).
 pub async fn passwort_per_link(
     st: &Store,
     link_id: u64,
@@ -413,9 +413,9 @@ pub async fn passwort_per_link(
     Ok(())
 }
 
-// ------------------------------------------------------------------------------------- Zweite Stufe
+// ------------------------------------------------------------------------------------- Second factor
 
-/// Legt ein neues (noch nicht aktives) Geheimnis an. `None`, wenn die zweite Stufe schon aktiv ist.
+/// Creates a new (not yet active) secret. `None` if the second factor is already active.
 pub async fn zweite_stufe_beginnen(
     st: &Store,
     s: &EncryptionKey,
@@ -450,7 +450,7 @@ async fn geheimnis(
     Ok(Some((g, schritt, seit.is_some())))
 }
 
-/// Merkt sich den Zeitschritt, nur wenn er neuer ist (zwei Anfragen zugleich: eine gewinnt).
+/// Remembers the time step only if it is newer (two requests at once: one wins).
 async fn schritt_verbrauchen(st: &Store, user_id: u64, schritt: i64) -> Result<bool, StoreError> {
     Ok(sqlx::query(
         "UPDATE users SET totp_schritt = ? WHERE id = ? AND (totp_schritt IS NULL OR totp_schritt < ?)",
@@ -464,7 +464,7 @@ async fn schritt_verbrauchen(st: &Store, user_id: u64, schritt: i64) -> Result<b
         == 1)
 }
 
-/// Aktiviert die zweite Stufe mit dem ersten Code der App; liefert die Wiederherstellungscodes (nur jetzt sichtbar).
+/// Activates the second factor with the first code of the app; returns the recovery codes (visible only now).
 pub async fn zweite_stufe_aktivieren(
     st: &Store,
     s: &EncryptionKey,
@@ -508,7 +508,7 @@ pub async fn zweite_stufe_aktivieren(
     Ok(Some(codes))
 }
 
-/// Ziffern und Buchstaben ohne Leerzeichen und Striche (Apps zeigen „123 456“).
+/// Digits and letters without spaces and dashes (apps show „123 456“).
 fn code_bereinigt(code: &str) -> String {
     code.chars()
         .filter(|c| !c.is_whitespace() && *c != '-')
@@ -516,7 +516,7 @@ fn code_bereinigt(code: &str) -> String {
         .to_uppercase()
 }
 
-/// Prüft einen Code der App oder einen Wiederherstellungscode und verbraucht ihn.
+/// Checks a code of the app or a recovery code and consumes it.
 pub async fn zweite_stufe_pruefen(
     st: &Store,
     s: &EncryptionKey,
@@ -560,7 +560,7 @@ pub async fn zweite_stufe_aus(st: &Store, user_id: u64) -> Result<(), StoreError
     Ok(())
 }
 
-/// Gemerkte Geräte bleiben bekannt (keine Hinweis-Mail), brauchen aber wieder den Code.
+/// Remembered devices stay known (no notice mail), but need the code again.
 pub async fn geraete_vergessen_merken(st: &Store, user_id: u64) -> Result<(), StoreError> {
     sqlx::query("UPDATE geraete SET merken = 0 WHERE user_id = ?")
         .bind(user_id)
@@ -578,10 +578,10 @@ pub async fn codes_uebrig(st: &Store, user_id: u64) -> Result<i64, StoreError> {
     )
 }
 
-// ------------------------------------------------------------------------------------- Zweiter Schritt
+// ------------------------------------------------------------------------------------- Second step
 
-/// Beginnt den zweiten Schritt. `mail`: liefert zusätzlich den Code für die Mail.
-/// Ergebnis: (Kennung dieser Anmeldung, Mail-Code).
+/// Starts the second step. `mail`: additionally returns the code for the mail.
+/// Result: (identifier of this sign-in, mail code).
 pub async fn vorgang_anlegen(
     st: &Store,
     user_id: u64,
@@ -599,7 +599,7 @@ pub async fn vorgang_anlegen(
     )
     .bind(sha256_hex(token.as_bytes()))
     .bind(user_id)
-    // Mit der Kennung zusammen: aus der Datenbank allein lässt sich der Code nicht durchprobieren.
+    // Together with the identifier: the code cannot be brute-forced from the database alone.
     .bind(code.as_ref().map(|c| sha256_hex(format!("{token}{c}").as_bytes())))
     .bind(millis(now + Duration::minutes(VORGANG_MIN)))
     .execute(st.pool())
@@ -607,7 +607,7 @@ pub async fn vorgang_anlegen(
     Ok((token, code))
 }
 
-/// Offener zweiter Schritt: (ID, Benutzer, Hash des Mail-Codes).
+/// Open second step: (ID, user, hash of the mail code).
 pub async fn vorgang(
     st: &Store,
     token: &str,
@@ -625,7 +625,7 @@ pub async fn vorgang(
     .await?)
 }
 
-/// Zählt einen Versuch, bevor der Code geprüft wird; `false`, wenn keiner mehr frei ist.
+/// Counts an attempt before the code is checked; `false` if none is left.
 pub async fn versuch_zaehlen(st: &Store, id: u64) -> Result<bool, StoreError> {
     Ok(sqlx::query(
         "UPDATE anmelde_vorgaenge SET fehlversuche = fehlversuche + 1 \
@@ -643,7 +643,7 @@ pub fn mail_code_passt(token: &str, code: &str, hash: &str) -> bool {
     sha256_hex(format!("{token}{}", code_bereinigt(code)).as_bytes()) == hash
 }
 
-/// Verbraucht den Vorgang; `false`, wenn ihn schon jemand eingelöst hat.
+/// Consumes the process; `false` if someone has already redeemed it.
 pub async fn vorgang_einloesen(
     st: &Store,
     id: u64,
@@ -660,9 +660,9 @@ pub async fn vorgang_einloesen(
     )
 }
 
-// ------------------------------------------------------------------------------------- Geräte
+// ------------------------------------------------------------------------------------- Devices
 
-/// Ist eines der vorgezeigten Geräte bekannt? `Some(true)`: gemerkt, kein Mail-Code nötig.
+/// Is one of the presented devices known? `Some(true)`: remembered, no mail code needed.
 pub async fn geraet_bekannt(
     st: &Store,
     user_id: u64,
@@ -691,7 +691,7 @@ pub async fn geraet_bekannt(
     Ok(bekannt)
 }
 
-/// Neues Gerät; liefert den Wert für sein Cookie.
+/// New device; returns the value for its cookie.
 pub async fn geraet_anlegen(
     st: &Store,
     user_id: u64,
@@ -730,7 +730,7 @@ pub struct Geraet {
     pub dieses: bool,
 }
 
-/// Die gemerkten Geräte der Person; `tokens`: was der fragende Browser vorzeigt.
+/// The person's remembered devices; `tokens`: what the asking browser presents.
 pub async fn geraete(
     st: &Store,
     user_id: u64,
@@ -768,7 +768,7 @@ mod tests {
 
     #[test]
     fn totp_wie_rfc_6238() {
-        // Anhang B, SHA-1, auf sechs Stellen gekürzt.
+        // Appendix B, SHA-1, truncated to six digits.
         let key = b"12345678901234567890";
         for (zeit, code) in [
             (59, "287082"),

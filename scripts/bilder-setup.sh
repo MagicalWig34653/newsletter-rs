@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Frische Compose-Installation wie beim Betreiber, Maske für Maske als Bild (hell und dunkel) nach docs/bilder/deploy/.
-# Ablauf: leerer Projektordner (nur die Dateien des Branches deploy) -> setup.sh in einem tmux-Fenster -> jede Maske wird
-# als Text mit Farben gelesen und als PNG gerendert -> Anmeldung und Test-Mail mit e2e/verwaltung.mjs gegen die frische
-# Instanz (Mailpit, erfundene Adressen) -> update.sh (Was ist neu, eine Bestätigung) -> settings.sh -> healthcheck,
-# Sicherung, Rückweg, Zurückspielen -> alles wieder entfernen. Der Swarm wird in scripts/bilder-swarm.sh echt aufgenommen.
-# Nur eigene Container und Projekte mit Präfix newsletter-rs-. Voraussetzung: tmux, whiptail, Docker, ABBILD (lokal gebaut).
+# Fresh Compose installation as at the operator's, screen by screen as pictures (light and dark) to docs/bilder/deploy/.
+# Flow: empty project folder (only the files of the branch deploy) -> setup.sh in a tmux window -> every screen is read
+# as colored text and rendered as PNG -> sign-in and test mail with e2e/verwaltung.mjs against the fresh instance
+# (Mailpit, made-up addresses) -> update.sh (what's new, one confirmation) -> settings.sh -> healthcheck,
+# backup, way back, restore -> remove everything again. The swarm is recorded for real in scripts/bilder-swarm.sh.
+# Own containers and projects with prefix newsletter-rs- only. Requires: tmux, whiptail, Docker, ABBILD (built locally).
 #   ABBILD=newsletter-rs-lokal:abnahme scripts/bilder-setup.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 ABBILD=${ABBILD:-newsletter-rs-lokal:abnahme}
-IMG=ghcr.io/magicalwig34653/newsletter-rs  # fest im Stack; das lokale Abbild wird darunter getaggt
+IMG=ghcr.io/magicalwig34653/newsletter-rs  # fixed in the stack; the local image is tagged under it
 PROJEKT=newsletter-rs-abnahme
 SESSION=newsletter-rs-bild
 PORT=${PORT:-18080} UI_PORT=${UI_PORT:-18025}
@@ -31,18 +31,18 @@ aufraeumen() {
 }
 trap aufraeumen EXIT
 
-# Projektordner wie der Branch deploy
+# Project folder like the branch deploy
 deploy/branch/export.sh "$P"
-# lokal gebautes Abbild statt ghcr.io, eigene Ports und Projektname
-# Zeilen, die nicht (mehr) in der Vorlage stehen, hängt das Skript an.
+# locally built image instead of ghcr.io, own ports and project name
+# The script appends lines that are not (or no longer) in the template.
 {
   printf 'COMPOSE_PROJECT_NAME=%s\nMAILPIT_UI_PORT=%s\n' "$PROJEKT" "$UI_PORT"
-  # das lokal gebaute Abbild hat nur die Architektur dieses Rechners (das veröffentlichte hat beide)
+  # the locally built image only has this machine's architecture (the published one has both)
   printf 'NEWSLETTER_PLATFORM=linux/%s\n' "$(docker version --format '{{.Server.Arch}}')"
 } >> "$P/.env.example"
 sed -i.bak "s#^NEWSLETTER_PORT=.*#NEWSLETTER_PORT=$PORT#" "$P/.env.example"
 rm -f "$P/.env.example.bak"
-# zwei Stände aus demselben Programm: alt (0.1.0) und neu (0.2.0 mit Breaking-Eintrag in der Änderungsliste)
+# two states from the same program: old (0.1.0) and new (0.2.0 with a Breaking entry in the change list)
 abbilder_bauen "$ABBILD" "$IMG"
 
 echo "== Compose: setup.sh (zwei Themen)"
@@ -52,13 +52,13 @@ warte "Zwei kurze Fragen"; schuss compose-01-willkommen "deploy/compose/setup.sh
 warte "1 von 2"; schuss compose-02-adresse "deploy/compose/setup.sh"; tippe "http://localhost:$PORT"; taste Enter
 warte "2 von 2"; schuss compose-03-verwalter "deploy/compose/setup.sh"; tippe chef@example.test; taste Enter
 warte "Noch ist nichts angelegt"; schuss compose-03b-uebersicht "deploy/compose/setup.sh"
-taste Up; sleep 0.2; taste Enter   # Trockenlauf
+taste Up; sleep 0.2; taste Enter   # dry run
 warte "nichts wird angelegt" 120; schuss compose-03c-trockenlauf "deploy/compose/setup.sh"; taste Tab; sleep 0.3; taste Enter
 warte "Noch ist nichts angelegt"; taste Enter
 warte "Anlegen"; schuss compose-04-bestaetigung "deploy/compose/setup.sh"; taste Enter
 warte "Prüfen:" 300
 sleep 2
-# Ende der Ausgabe samt Einrichtungslink und Proxy-Hinweis (die letzten 45 Zeilen, nicht nur das 24-Zeilen-Fenster)
+# End of the output with setup link and proxy hint (the last 45 lines, not just the 24-line window)
 schuss compose-05-fertig "deploy/compose/setup.sh" 45
 tmux capture-pane -p -J -S - -t "$SESSION" > "$TMP/setup.txt"
 LINK=$(grep -Eo 'http://localhost:[0-9]+/[^ ]*token=[A-Za-z0-9_%-]+' "$TMP/setup.txt" | head -1)
@@ -70,12 +70,13 @@ fenster 16
 taste 'deploy/compose/healthcheck.sh' Enter; warte "ready"; schuss compose-06-healthcheck "deploy/compose/healthcheck.sh"
 
 echo "== Anmeldung und Test-Mail (Browser-E2E gegen die frische Instanz)"
-# Den Mailserver trägt sonst die Verwaltung unter „Mailserver“ ein; hier direkt in der Datenbank (Mailpit ohne Anmeldung).
+# The mail server is normally entered in the administration under "Mailserver"; here directly in the database (no
+# sign-in).
 docker compose -p "$PROJEKT" --env-file "$P/.env" -f "$P/deploy/compose/compose.yaml" exec -T db \
   sh -c 'mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE" -e "$1"' sh \
   "INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) VALUES ('Testmailserver', 'mailpit', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1); INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
 playwright_bereit
-# Der E2E lässt Sitzungen in der Datenbank altern: Container, Name und Root-Passwort der frischen Installation.
+# The E2E ages sessions in the database: container, name and root password of the fresh installation.
 db() { docker compose -p "$PROJEKT" --env-file "$P/.env" -f "$P/deploy/compose/compose.yaml" "$@"; }
 DB_CONTAINER="$(db ps -q db)" DB_NAME="$(db exec -T db printenv MARIADB_DATABASE)" \
 DB_ROOT_PW="$(sed -n 's/^MARIADB_ROOT_PASSWORD=//p' "$P/.env")" \
@@ -95,7 +96,7 @@ fenster 24
 taste 'deploy/compose/update.sh --tag sha-bbbbbbb' Enter
 warte "<Ja>" 60
 schuss compose-09-update-dialog "deploy/compose/update.sh"
-taste Tab; sleep 0.3; taste Enter   # Ja (Tab springt von der Liste auf die Knöpfe)
+taste Tab; sleep 0.3; taste Enter   # yes (Tab jumps from the list to the buttons)
 warte "fertig: sha-bbbbbbb" 300; sleep 1
 schuss compose-10-update-fertig "deploy/compose/update.sh" 30
 
@@ -118,17 +119,17 @@ fenster 24
 DATEI=$(find "$P/backups" -mindepth 1 -maxdepth 1 -type d | head -1)
 taste "deploy/compose/restore.sh $DATEI" Enter
 warte "<Nein>" 60
-schuss compose-15-restore-frage "deploy/compose/restore.sh"   # Standard ist Nein (--defaultno)
+schuss compose-15-restore-frage "deploy/compose/restore.sh"   # the default is No (--defaultno)
 taste Enter; warte "abgebrochen" 30; sleep 1
 schuss compose-16-restore-abgebrochen "deploy/compose/restore.sh" 20
 taste 'deploy/compose/restore.sh '"$DATEI" Enter
 warte "<Nein>" 60
-taste Left; taste Enter   # Ja
+taste Left; taste Enter   # yes
 warte "zurückgespielt" 300; sleep 1
 schuss compose-17-restore-fertig "deploy/compose/restore.sh" 30
 
 echo "== Bilder rendern"
 rendern
-# Einrichtungs-Token nicht ins Repo (gitleaks), auch wenn die Instanz weg ist
+# Keep the setup token out of the repo (gitleaks), even if the instance is gone
 sed -E 's/token=[A-Za-z0-9_%-]+/token=…/g' "$TMP/setup.txt" > "$OUT/setup-compose-mitschnitt.txt"
 echo "fertig: $OUT"

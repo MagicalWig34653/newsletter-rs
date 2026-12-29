@@ -49,6 +49,7 @@ const HIDDEN: [&str; 7] = [
 ];
 
 /// Reads the editable places. Never fails: broken markup stays as it is and is simply not editable.
+/// An element with `data-text-fixed` holds words of the program (in the signup form): not editable either.
 pub fn read(html: &str) -> Places {
     let mut places = Places::default();
     let bytes = html.as_bytes();
@@ -56,7 +57,9 @@ pub fn read(html: &str) -> Places {
     let mut in_head = false;
     while i < html.len() {
         if !tag_starts(&html[i..]) {
-            let end = html[i + 1..].find('<').map_or(html.len(), |e| e + i + 1);
+            // The first character may take several bytes (Ü, „).
+            let next = i + html[i..].chars().next().map_or(1, char::len_utf8);
+            let end = html[next..].find('<').map_or(html.len(), |e| e + next);
             let end = next_tag(html, i, end);
             if !in_head {
                 let run = &html[i..end];
@@ -93,7 +96,7 @@ pub fn read(html: &str) -> Places {
                     });
                 }
             }
-            name if HIDDEN.contains(&name) && !tag.self_closing => {
+            name if (tag.fixed || HIDDEN.contains(&name)) && !tag.self_closing => {
                 let close = format!("</{name}");
                 i = find_ignore_case(html, i, &close).unwrap_or(html.len());
             }
@@ -132,6 +135,8 @@ struct Tag {
     name_end: usize,
     href: Option<(Range<usize>, Option<char>)>,
     self_closing: bool,
+    /// Has `data-text-fixed`.
+    fixed: bool,
     /// Just after the `>`.
     end: usize,
 }
@@ -148,6 +153,7 @@ fn read_tag(html: &str, start: usize) -> Tag {
         name_end: start + name_len,
         href: None,
         self_closing: false,
+        fixed: false,
         end: html.len(),
     };
     let mut at = start + name_len;
@@ -179,6 +185,7 @@ fn read_tag(html: &str, start: usize) -> Tag {
             .map_or(rest.len(), |e| e + first);
         let key = rest[..key_len].to_ascii_lowercase();
         at += key_len;
+        tag.fixed |= key == "data-text-fixed";
         let rest = &html[at..];
         let ws = rest.len() - rest.trim_start().len();
         if !html[at + ws..].starts_with('=') {
@@ -635,6 +642,14 @@ mod tests {
 
     fn texts(html: &str) -> Vec<String> {
         read(html).texts.iter().map(|r| text_of(html, r)).collect()
+    }
+
+    #[test]
+    fn text_starting_with_an_umlaut_or_a_quote_is_read() {
+        assert_eq!(
+            texts("<p>Über uns</p><p>„Zitat“</p>ä"),
+            ["Über uns", "„Zitat“", "ä"]
+        );
     }
 
     #[test]

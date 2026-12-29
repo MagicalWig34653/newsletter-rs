@@ -1,6 +1,7 @@
 <script lang="ts">
   // The bar "Test-Mail → Code → Freigabe" at the foot of the column "Versand"; for a paused send "Fortsetzen".
-  import { Check, Send } from '@lucide/svelte';
+  import { Send } from '@lucide/svelte';
+  import StatusIcon from './StatusIcon.svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { app } from './api.svelte';
@@ -65,9 +66,11 @@
   <ol class="m-0 flex list-none flex-wrap items-center justify-between gap-x-2 gap-y-1 p-0 text-xs">
     {#each steps as step, i (step.name)}
       <li class="flex items-center gap-1.5 {step.current ? 'font-semibold' : 'text-muted-foreground'}" aria-current={step.current ? 'step' : undefined}>
-        <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-full border font-semibold {step.done ? 'border-ok/40 text-ok' : step.current ? 'border-primary bg-primary text-primary-foreground' : ''}">
-          {#if step.done}<Check size={12} />{:else}{i + 1}{/if}
-        </span>
+        {#if step.done}
+          <span class="flex size-5 shrink-0 items-center justify-center"><StatusIcon status="ok" size={16} /></span>
+        {:else}
+          <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-full border font-semibold {step.current ? 'border-on bg-on text-background' : ''}">{i + 1}</span>
+        {/if}
         <span>{#if step.done}<span class="sr-only">Erledigt: </span>{/if}{step.name}</span>
       </li>
     {/each}

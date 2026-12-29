@@ -7,6 +7,7 @@
 // shot on desktop and phone, light and dark. Only addresses under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { statusPictures } from './status-appearance.mjs';
 import { mkdirSync } from 'node:fs';
 import { foto, link, mailJa, passkeyEinrichten, verwaltungsApi, postfach } from '../scripts/browser-hilfen.mjs';
 
@@ -14,6 +15,7 @@ const { BASE, MAILPIT_API: API, ADMIN_LINK, SIGNUP_MAIL_IMAGES: IMAGES } = proce
 assert.ok(BASE && API && ADMIN_LINK, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
+const TABLET = { width: 820, height: 1180 };
 const run = Date.now().toString(36);
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
@@ -61,9 +63,18 @@ const HINTS = {
   'welcome-off': 'Hier prüfen: Willkommens-Mail ausgeschaltet; der Hinweis sagt, was das für neue Leser heißt.',
   'page-confirmed-editor': 'Hier prüfen: „Anmeldung bestätigt“ von oben: Titel der Seite auf der Fläche, eine Leiste mit einem Umschalter Handy/Rechner, darunter die Vorschau so hoch wie die Seite.',
   'system-text': 'Hier prüfen: Unter „Textfassung“ steht, dass der Abmeldelink darin stehen muss; kein „wird automatisch angehängt“.',
-  'text-edit-html': 'Hier prüfen: „Mails an Leser“, eine eingefügte Mail. Unter „Text ändern“ wurde „jeden Monat“ direkt in die Mail getippt; darunter steht die Änderung zum Zurücknehmen.',
+  'text-edit-html': 'Hier prüfen: „jeden Monat“ wurde direkt in die eingefügte Mail getippt; darunter steht die Änderung mit „Zurücknehmen“.',
+  'text-edit-loading': 'Hier prüfen: Solange „Text ändern“ die Mail öffnet, steht ein Platzhalter da.',
+  'text-edit-open-error': 'Hier prüfen: Lässt sich „Text ändern“ nicht öffnen, steht das da, mit „Erneut versuchen“.',
+  'text-edit-link-refused': 'Hier prüfen: Eine falsche Link-Adresse wird abgelehnt; die Meldung am Feld sagt, wie sie aussehen muss.',
   'text-edit-mail': 'Hier prüfen: Die Test-Mail zeigt den getippten Text („jeden Monat“), Gestaltung und Knopf sind unverändert.',
   'page-editor': 'Hier prüfen: Eine Seite im selben Editor, ohne HTML; darunter die Seite so, wie Leser sie im Browser sehen.',
+  'page-text-edit': 'Seite „Anmeldeseite“, Reiter „Text ändern“. Hier prüfen (rosa umrandet): Titel und Texte wurden direkt in der Seite getippt; darunter steht jede Änderung mit „Zurücknehmen“.',
+  'page-text-edit-loading': 'Seite „Anmeldeseite“, Reiter „Text ändern“. Hier prüfen: Solange die Seite geöffnet wird, steht ein Platzhalter da.',
+  'page-text-edit-open-error': 'Seite „Anmeldeseite“, Reiter „Text ändern“. Hier prüfen: Lässt sich die Seite nicht öffnen, steht das da, mit „Erneut versuchen“.',
+  'page-text-edit-refused': 'Seite „Anmeldeseite“, Reiter „Text ändern“. Hier prüfen: Eine ganz gelöschte Stelle wird nicht gespeichert; die Meldung sagt, was zu tun ist.',
+  'page-text-edit-link': 'Seite „Link abgelaufen“, Reiter „Text ändern“. Hier prüfen: Die Adresse des Knopfs setzt das Programm selbst ein; das steht beim Antippen da.',
+  'page-text-edit-published': 'Die Anmeldeseite, wie Leser sie sehen. Hier prüfen: Die unter „Text ändern“ getippten Wörter stehen da.',
   'page-published': 'Hier prüfen: Seite übernommen; Leser sehen ab jetzt diesen Stand.',
   'reader-pending': 'Hier prüfen: Die geänderte Seite „Bitte bestätigen“ direkt nach dem Eintragen.',
   'reader-confirmed': 'Hier prüfen: Die geänderte Seite „Anmeldung bestätigt“ nach dem Klick auf den Bestätigungslink.',
@@ -78,13 +89,14 @@ const browser = await chromium.launch();
 mailJa(browser);
 const { mail, bekannte: knownMessages } = postfach(API);
 const errors = [];
-async function newPage() {
+async function newPage(viewport = DESKTOP) {
   // The mail preview allows pictures over https only; this run serves plain http, so images are shot without that rule.
-  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP, bypassCSP: Boolean(IMAGES) });
+  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport, bypassCSP: Boolean(IMAGES) });
   const p = await ctx.newPage();
   // 4xx/500 are produced on purpose in the error cases.
   // The logo of a mail preview is blocked on the plain http of this run (see above); installations run on https.
-  const expected = /status of (4\d\d|500)|Loading the image 'http:\/\/localhost:\d+\/media\//;
+  // "Text ändern" frames the page without scripts on purpose; Chromium says so at each real key press in it.
+  const expected = /status of (4\d\d|500)|Loading the image 'http:\/\/localhost:\d+\/media\/|Blocked script execution in 'http:\/\/localhost:\d+\/admin\/text-edit\//;
   p.on('console', (m) => m.type() === 'error' && !expected.test(m.text()) && errors.push(m.text()));
   p.on('pageerror', (e) => errors.push(String(e)));
   return p;
@@ -99,10 +111,10 @@ async function nav(p, name) {
 
 /** Current state in four versions (desktop/phone, light/dark); checks that nothing overflows on the phone. */
 // `mark`: frame that element and cut the image to the window around it, so the place to check is found at once.
-async function shoot(p, name, { foreign = false, show = null, mark = null, prepare = null, height = 0 } = {}) {
+async function shoot(p, name, { foreign = false, show = null, mark = null, prepare = null, height = 0, sizes = [['rechner', DESKTOP], ['handy', PHONE]] } = {}) {
   // Every picture says what to check, also in runs without pictures.
   assert.ok(HINTS[name], `${name} has no caption in HINTS`);
-  for (const [device, base] of [['rechner', DESKTOP], ['handy', PHONE]]) {
+  for (const [device, base] of sizes) {
     const vp = { width: base.width, height: height || base.height };
     await p.setViewportSize(vp);
     // The editor column scrolls by itself: bring what the image is about into view.
@@ -139,7 +151,8 @@ async function shoot(p, name, { foreign = false, show = null, mark = null, prepa
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });
-  await p.setViewportSize(DESKTOP);
+  // A page opened at one size keeps it: what is checked next must be what a person on that device sees.
+  if (sizes.length > 1) await p.setViewportSize(DESKTOP);
 }
 
 /** The delivered mail as Mailpit shows it (only when images are made). */
@@ -428,6 +441,13 @@ assert.doesNotMatch(await p.locator('#placeholders-hint').innerText(), /\{\{/, '
 assert.equal(await textField.getAttribute('aria-invalid'), 'true');
 await shoot(p, 'field-error', { show: fieldError });
 
+// Leaving with unsaved input asks first; declining stays on the page with the input.
+let question = '';
+p.once('dialog', (d) => { question = d.message(); void d.dismiss(); });
+await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Übersicht', exact: true }).click();
+assert.match(question, /noch nicht gespeichert/);
+assert.equal(await textField.inputValue(), 'Hallo, bitte bestätigen.');
+
 // ---------------------------------------------------------------- draft, test mail, publish
 // Images show a plain subject; other runs keep it unique.
 const subject = IMAGES ? 'Fast geschafft' : `Fast geschafft ${run}`;
@@ -552,7 +572,7 @@ await p.getByText(/Neue Anfragen bekommen Ihren eigenen Text/).waitFor();
 await open('Schon angemeldet');
 await h1(p, 'Schon angemeldet');
 assert.match(await textField.inputValue(), /Sie sind bereits angemeldet/);
-await p.getByText(/Geht raus, wenn sich jemand über ein Formular einträgt/).waitFor();
+await p.getByText(/Geht raus, wenn sich jemand erneut einträgt.*je Adresse in 24 Stunden/).waitFor();
 const knownSubject = `Schon dabei ${run}`;
 await subjectField.fill(knownSubject);
 await sendTest.click();
@@ -664,21 +684,81 @@ await colleague.context().close();
 await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
 await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
 await p.getByText(/Neue Anmeldungen bekommen den Standardtext/).waitFor();
-// Converting blocks to HTML names only the ways this page offers ("Text ändern" is not one of them here).
+// Converting blocks to HTML names both ways a pasted mail can be changed afterwards.
 const editor = p.getByTestId('mail-editor');
 await editor.getByRole('button', { name: 'HTML', exact: true }).click();
 await editor.getByRole('button', { name: 'HTML bearbeiten …' }).click();
-assert.doesNotMatch(await dialog(p).innerText(), /Text ändern/);
+assert.match(await dialog(p).innerText(), /Text ändern.*oder im HTML/);
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 
-// ---------------------------------------------------------------- pasted HTML: "Text ändern" right in the mail (card 106CCA0B)
+// -------------------------------------------------------- pasted HTML: "Text ändern" right in the mail (card 106CCA0B)
 const readerKey = new URL(p.url()).pathname.split('/').pop();
-const PASTED = '<!DOCTYPE html><html><body style="margin:0;background:#f4f1ea"><table role="presentation" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff"><tr><td style="padding:32px;font-family:Georgia,serif;color:#1f2937"><h1 style="margin:0 0 16px;color:#0054a3">Nur noch ein Klick</h1><p style="line-height:1.6">Schön, dass Sie Neues aus der Beispielpraxis lesen möchten.</p><p><a href="{{confirm_link}}" style="display:inline-block;padding:10px 18px;background:#0054a3;color:#ffffff;text-decoration:none;border-radius:4px">Anmeldung bestätigen</a></p></td></tr></table></body></html>';
+const PASTED = '<!DOCTYPE html><html><body style="margin:0;background:#f4f1ea"><table role="presentation" width="600" style="margin:0 auto;background:#ffffff"><tr><td colspan="2" style="padding:32px;font-family:Georgia,serif;color:#1f2937"><h1 style="margin:0 0 16px;color:#0054a3">Nur noch ein Klick</h1><p style="line-height:1.6">Schön, dass Sie Neues aus der Beispielpraxis lesen möchten.</p><p><a href="{{confirm_link}}" style="display:inline-block;padding:10px 18px;background:#0054a3;color:#ffffff;text-decoration:none;border-radius:4px">Anmeldung bestätigen</a></p></td></tr><tr><td width="300" style="padding:0 16px 32px 32px;vertical-align:top"><strong>Sprechzeiten</strong><br><a href="https://praxis.example.test/sprechzeiten">Alle Zeiten ansehen</a></td><td width="300" style="padding:0 32px 32px 16px;vertical-align:top"><strong>Kontakt</strong><br>empfang@example.test</td></tr></table></body></html>';
 const pastedSubject = IMAGES ? 'Bitte bestätigen' : `Bitte bestätigen ${run}`;
 const before = 'Schön, dass Sie Neues aus der Beispielpraxis lesen möchten.';
 const after = 'Schön, dass Sie jeden Monat Neues aus der Beispielpraxis lesen möchten.';
 await adminPost(`signup-mails/${readerKey}`, { subject: pastedSubject, text: `${before}\n\n{{confirm_link}}`, html: PASTED, blocks: null, text_manual: true, revision: null });
+// Every size opens the page fresh, as a person on that device does (card 106CCA0B).
+const textEditUrl = (url) => url.pathname.endsWith('/api/campaigns/text-edit');
+for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet', TABLET]]) {
+  const page = await newPage(size);
+  await page.context().addCookies(await p.context().cookies());
+  const sizes = [[device, size]];
+  const box = page.getByRole('region', { name: 'Text ändern' });
+  let release;
+  const held = new Promise((r) => (release = r));
+  await page.route(textEditUrl, async (route) => {
+    await held;
+    await route.fulfill({ status: 500, json: {} });
+  });
+  await page.goto(p.url());
+  await box.getByText('Mail wird geöffnet …').first().waitFor({ state: 'attached' });
+  await shoot(page, 'text-edit-loading', { sizes, show: box, mark: box });
+  release();
+  const retry = box.getByRole('button', { name: 'Erneut versuchen' });
+  await retry.waitFor();
+  await shoot(page, 'text-edit-open-error', { sizes, show: retry, mark: box });
+  await page.unroute(textEditUrl);
+  await retry.click();
+  const frame = page.locator('iframe[title="Mail zum Ändern"]');
+  const typing = page.frameLocator('iframe[title="Mail zum Ändern"]');
+  await typing.getByText('Alle Zeiten ansehen').waitFor();
+  await page.waitForTimeout(500);
+  if (device === 'handy') {
+    const pressed = await page.getByTestId('mail-editor').getByRole('button', { name: 'Handy' }).getAttribute('aria-pressed');
+    assert.equal(pressed, 'true', 'a phone does not start at phone width');
+  }
+  const cut = await frame.evaluate((f) => ({
+    box: f.parentElement.scrollWidth - f.parentElement.clientWidth,
+    mail: f.contentDocument.documentElement.scrollWidth - f.clientWidth,
+  }));
+  assert.ok(cut.box <= 0 && cut.mail <= 0, `${device}: the mail is cut off on the right: ${JSON.stringify(cut)}`);
+  // Typing is applied after a short pause; the page settles once that answer is in.
+  const applied = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/campaigns/text-edit/apply'));
+  await typing.locator('[data-edit-text]').filter({ hasText: 'lesen möchten' }).fill(after);
+  const changes = page.getByTestId('text-edit-changes');
+  await changes.filter({ hasText: 'jeden Monat' }).waitFor();
+  assert.equal((await applied).status(), 200);
+  await page.waitForTimeout(500);
+  await shoot(page, 'text-edit-html', { sizes, show: changes, mark: box });
+  // A real tap where the link stands on screen: on a phone the mail is scaled down, which `locator.click` cannot aim at.
+  await frame.evaluate((f) => f.scrollIntoView({ block: 'center' }));
+  const at = await frame.evaluate((f) => {
+    const link = [...f.contentDocument.querySelectorAll('a[data-edit-link]')].find((a) => a.textContent.includes('Alle Zeiten'));
+    const [box, spot] = [f.getBoundingClientRect(), link.getBoundingClientRect()];
+    const zoom = box.width / f.offsetWidth; // scaled down when the mail is wider than its column
+    return { x: box.left + (spot.left + spot.width / 2) * zoom, y: box.top + (spot.top + spot.height / 2) * zoom };
+  });
+  await page.mouse.click(at.x, at.y);
+  const address = box.getByLabel(/^Link-Adresse von/);
+  await address.fill('sprechzeiten');
+  const refusal = box.getByRole('alert').filter({ hasText: 'keine Link-Adresse' });
+  await refusal.waitFor();
+  await shoot(page, 'text-edit-link-refused', { sizes, show: refusal, mark: box });
+  await page.context().close();
+}
+
 await p.reload();
 const editTab = editor.getByRole('button', { name: 'Text ändern', exact: true });
 await editTab.waitFor({ timeout: 10000 });
@@ -689,7 +769,6 @@ const changes = p.getByTestId('text-edit-changes');
 await changes.filter({ hasText: 'jeden Monat' }).waitFor();
 // The preview beside the editor follows what is typed, before anything is saved.
 await preview.frameLocator('iframe[title="Vorschau der Mail (HTML)"]').getByText(after).waitFor({ timeout: 10000 });
-await shoot(p, 'text-edit-html', { mark: p.getByRole('region', { name: 'Text ändern' }) });
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor();
 await typing.locator('[data-edit-text]').filter({ hasText: 'jeden Monat' }).waitFor();
@@ -739,6 +818,7 @@ await p.getByText('Gespeichert.').waitFor();
 await nav(p, 'Mails an Leser');
 await row('Willkommens-Mail').getByText('geht gerade nicht raus').waitFor();
 assert.equal(await p.getByText('geht gerade nicht raus').count(), 2, 'both mails marked in the list');
+await statusPictures(p, 'mails-an-leser', 'Die Liste nennt in Grau, welche Mails gerade nicht rausgehen.', row('Willkommens-Mail'));
 await shoot(p, 'list-confirm-off');
 await row('Bestätigungs-Mail').getByRole('link', { name: /Bearbeiten/ }).click();
 const offHint = p.getByRole('status').filter({ hasText: 'Die Bestätigungs-Mail ist in den Einstellungen ausgeschaltet' });
@@ -828,6 +908,162 @@ await signup.getByRole('button', { name: 'Jetzt anmelden' }).click();
 await h1(signup, `Fast da ${run}`);
 // Whatever the confirmation mail is called by now: it carries the link.
 link(await mail(later, ''), '/confirm');
+
+// ------------------------------------------- pages: "Text ändern" right in the page, the same tab as for mails (card 106CCA0B)
+const NEW_TITLE = IMAGES ? 'Neues aus der Beispielpraxis' : `Neues aus der Beispielpraxis ${run}`;
+const NEW_BELOW = 'Fragen dazu beantwortet Ihnen gern unser Team am Empfang.';
+const NEW_BUTTON = 'Kostenlos anmelden';
+await h1(p, 'Seite „Anmeldeseite“');
+const signupEditorUrl = p.url();
+const openedUrl = (url) => url.pathname.endsWith('/api/campaigns/text-edit');
+for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet', TABLET]]) {
+  const page = await newPage(size);
+  await page.context().addCookies(await p.context().cookies());
+  const sizes = [[device, size]];
+  const box = page.getByRole('region', { name: 'Text ändern' });
+  const tab = page.getByTestId('mail-editor').getByRole('button', { name: 'Text ändern', exact: true });
+  let release;
+  const held = new Promise((r) => (release = r));
+  await page.route(openedUrl, async (route) => {
+    await held;
+    await route.fulfill({ status: 500, json: {} });
+  });
+  await page.goto(signupEditorUrl);
+  await tab.waitFor({ timeout: 10000 });
+  await tab.click();
+  await box.getByText('Seite wird geöffnet …').first().waitFor({ state: 'attached' });
+  await shoot(page, 'page-text-edit-loading', { sizes, show: box, mark: box });
+  release();
+  const retry = box.getByRole('button', { name: 'Erneut versuchen' });
+  await retry.waitFor();
+  await shoot(page, 'page-text-edit-open-error', { sizes, show: retry, mark: box });
+  await page.unroute(openedUrl);
+  await retry.click();
+  const frame = page.locator('iframe[title="Seite zum Ändern"]');
+  const typing = page.frameLocator('iframe[title="Seite zum Ändern"]');
+  await typing.getByText(BELOW).waitFor();
+  await page.waitForTimeout(500);
+  const cut = await frame.evaluate((f) => ({
+    box: f.parentElement.scrollWidth - f.parentElement.clientWidth,
+    page: f.contentDocument.documentElement.scrollWidth - f.clientWidth,
+  }));
+  assert.ok(cut.box <= 0 && cut.page <= 0, `${device}: the page is cut off on the right: ${JSON.stringify(cut)}`);
+  // Title and content are one white card: no grey band between them.
+  const gap = await frame.evaluate((f) => {
+    const head = f.closest('section').querySelector('[data-testid="text-edit-head"]');
+    const card = f.contentDocument.querySelector('body > table table');
+    return f.getBoundingClientRect().top + card.getBoundingClientRect().top - head.getBoundingClientRect().bottom;
+  });
+  assert.ok(Math.abs(gap) <= 1, `${device}: ${gap} px between the title and the content`);
+  // The fixed parts of the form (box to tick, sentence about unsubscribing) cannot be typed into.
+  assert.equal(await typing.locator('[data-edit-text]').filter({ hasText: /Abmeldung ist jederzeit|☐/ }).count(), 0, 'a fixed part of the form is editable');
+  assert.doesNotMatch(await box.innerText(), /\bMail\b|HTML/, 'a page is called a mail');
+  // The title stands on the page here too.
+  const title = box.getByLabel('Titel der Seite', { exact: true });
+  assert.equal(await title.inputValue(), TITLE);
+  await title.fill(NEW_TITLE);
+  const type = async (from, to) => {
+    const applied = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/campaigns/text-edit/apply'));
+    await typing.locator('[data-edit-text]').filter({ hasText: from }).fill(to);
+    return applied;
+  };
+  const changes = page.getByTestId('text-edit-changes');
+  // The title is a change like the others: listed, and it can be taken back.
+  await changes.filter({ hasText: 'Geändert: Titel' }).waitFor();
+  await changes.getByRole('button', { name: 'Zurücknehmen' }).click();
+  await changes.waitFor({ state: 'detached' });
+  assert.equal(await title.inputValue(), TITLE);
+  await title.fill(NEW_TITLE);
+  // A required place of the form emptied is refused, without sending the person to a way that does not exist.
+  const button = typing.locator('[data-edit-text]').filter({ hasText: 'Jetzt anmelden' });
+  const index = await button.getAttribute('data-edit-text');
+  assert.equal((await type('Jetzt anmelden', '')).status(), 422);
+  const refusal = box.getByRole('alert').filter({ hasText: 'darf nicht leer bleiben' });
+  await refusal.waitFor();
+  assert.doesNotMatch(await refusal.innerText(), /Gestalten/, 'the message names a way that does not exist');
+  await shoot(page, 'page-text-edit-refused', { sizes, show: refusal, mark: box });
+  // The emptied place stays there to tap, and can be filled again.
+  const empty = typing.locator(`[data-edit-text="${index}"]`);
+  const spot = await empty.boundingBox();
+  assert.ok(spot && spot.width >= 20 && spot.height >= 10, `${device}: nothing left to tap: ${JSON.stringify(spot)}`);
+  // A white field of its own: the dashed line must not depend on the colour behind it (the blue button).
+  assert.equal(await empty.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)', `${device}: the empty spot is hard to see`);
+  await title.focus();
+  // With the mouse, not `locator.click`: Playwright's click checks run script in the frame, which forbids it.
+  await empty.scrollIntoViewIfNeeded();
+  const at = await empty.boundingBox();
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  const applied = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/campaigns/text-edit/apply') && r.status() === 200);
+  await page.keyboard.type(NEW_BUTTON);
+  await applied;
+  await refusal.waitFor({ state: 'detached' });
+  // The text below the form: the right place changes.
+  assert.equal((await type('unser Empfang', NEW_BELOW)).status(), 200);
+  await changes.filter({ hasText: 'Geändert: Titel, 2 Texte' }).waitFor();
+  assert.equal(await box.getByText(/Textfassung/).count(), 0, 'a page has no text version');
+  await page.waitForTimeout(500);
+  // Tall enough that the typed page and the list of changes are in one image.
+  const height = await box.evaluate((el) => Math.ceil(el.getBoundingClientRect().height) + 260);
+  await shoot(page, 'page-text-edit', { sizes, show: box, mark: box, height: Math.max(size.height, height) });
+  if (IMAGES) {
+    const [top, bottom] = [await title.boundingBox(), await changes.boundingBox()];
+    await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) });
+    await box.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    for (const part of [title, changes]) await assert.doesNotReject(part.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > window.innerHeight) throw new Error(`outside the image: ${r.top} to ${r.bottom} of ${window.innerHeight}`);
+    }), `${device}: ${JSON.stringify([top, bottom])}`);
+  }
+  await page.context().close();
+}
+await p.reload();
+const pageTab = editor.getByRole('button', { name: 'Text ändern', exact: true });
+await pageTab.click();
+const pageTyping = p.frameLocator('iframe[title="Seite zum Ändern"]');
+await p.getByRole('region', { name: 'Text ändern' }).getByLabel('Titel der Seite', { exact: true }).fill(NEW_TITLE);
+await pageTyping.locator('[data-edit-text]').filter({ hasText: 'Jetzt anmelden' }).fill(NEW_BUTTON);
+await pageTyping.locator('[data-edit-text]').filter({ hasText: 'unser Empfang' }).fill(NEW_BELOW);
+// The preview beside the editor follows what is typed.
+await pageFrame().getByText(NEW_BELOW).waitFor({ timeout: 10000 });
+await pageFrame().getByRole('button', { name: NEW_BUTTON }).waitFor();
+// The notice "Leser sehen Ihren eigenen Text" already stands from the publish before: wait for this answer.
+const published = p.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/publish') && r.status() === 200);
+await publish.click();
+await published;
+const changedSignup = await newPage();
+await changedSignup.goto(`${BASE}/subscribe`);
+await h1(changedSignup, NEW_TITLE);
+assert.ok((await changedSignup.getByTestId('signup-below').innerText()).startsWith(NEW_BELOW), 'the typed text below the form');
+assert.equal(await changedSignup.getByTestId('signup-above').innerText(), INTRO, 'the text above the form changed');
+await changedSignup.getByRole('button', { name: NEW_BUTTON }).waitFor();
+assert.match(await changedSignup.getByTestId('consent').innerText(), /Die Abmeldung ist jederzeit/);
+await shoot(changedSignup, 'page-text-edit-published');
+await changedSignup.context().close();
+// The address of the button on "Link abgelaufen" is filled in by the program.
+await open('Link abgelaufen');
+await h1(p, 'Seite „Link abgelaufen“');
+for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet', TABLET]]) {
+  const page = await newPage(size);
+  await page.context().addCookies(await p.context().cookies());
+  await page.goto(p.url());
+  await page.getByTestId('mail-editor').getByRole('button', { name: 'Text ändern', exact: true }).click();
+  const frame = page.locator('iframe[title="Seite zum Ändern"]');
+  await page.frameLocator('iframe[title="Seite zum Ändern"]').getByText('Zur Anmeldung').waitFor();
+  await page.waitForTimeout(500);
+  await frame.evaluate((f) => f.scrollIntoView({ block: 'center' }));
+  const at = await frame.evaluate((f) => {
+    const link = f.contentDocument.querySelector('a[data-edit-link]');
+    const [box, spot] = [f.getBoundingClientRect(), link.getBoundingClientRect()];
+    const zoom = box.width / f.offsetWidth; // scaled down when the mail is wider than its column
+    return { x: box.left + (spot.left + spot.width / 2) * zoom, y: box.top + (spot.top + spot.height / 2) * zoom };
+  });
+  await page.mouse.click(at.x, at.y);
+  const box = page.getByRole('region', { name: 'Text ändern' });
+  const filled = box.getByText(/setzt das Programm selbst ein/);
+  await filled.waitFor();
+  await shoot(page, 'page-text-edit-link', { sizes: [[device, size]], show: filled, mark: box });
+  await page.context().close();
+}
 
 // Without an own sender name the page says its title once, never „Newsletter von Newsletter“.
 const bare = await newPage();

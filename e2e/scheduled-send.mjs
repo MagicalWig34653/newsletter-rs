@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, warte } from '../scripts/browser-hilfen.mjs';
+import { assertStatus, statusPictures } from './status-appearance.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', SCHEDULE_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK, 'BASE, MAILPIT_API or VERWALTER_LINK missing');
@@ -103,14 +104,19 @@ await releaseBar.getByRole('button', { name: /^Für .*08:00 Uhr planen$/ }).clic
 await p.waitForURL(new RegExp(`/admin/campaigns/${id}$`));
 await p.getByText(/^Geplant\. Der Newsletter geht am .* um 08:00 Uhr an 3 Empfänger\.$/).waitFor();
 await planned.getByText('Noch ist nichts verschickt.').waitFor();
+await assertStatus(p, p.getByTestId('zustand'), 'warning', 'geplant');
 await image('geplant', 'Seite des Versands: Wann er rausgeht; Zeit ändern oder abbrechen.');
 
 await p.goto(`${BASE}/admin/campaigns`);
-await p.getByTestId('zustand').filter({ hasText: /^geplant für / }).waitFor();
+await assertStatus(p, p.getByTestId('zustand'), 'warning', /^geplant für /);
+await statusPictures(p, 'versandliste-geplant', 'Versände: Die Uhr markiert den geplanten Versand, daneben steht der Termin.');
 await image('liste', 'Liste „Versände“: Marke „geplant für …“.');
 await p.goto(`${BASE}/admin/`);
-await p.getByText(/geplant für /).first().waitFor();
-await image('uebersicht', 'Übersicht: „Letzter Versand“ nennt die geplante Zeit.', { target: () => p.getByText(/geplant für /).first() });
+const nextSend = p.getByTestId('next-send');
+await nextSend.getByText(/^geplant für /).waitFor();
+assert.match(await nextSend.innerText(), /^Nächster Versand:/);
+assert.equal(await p.locator('#last-send-title').filter({ hasText: 'geplant' }).count(), 0, 'a planned send is called the last one');
+await image('uebersicht', 'Übersicht: Der geplante Versand steht als „Nächster Versand“.', { target: () => nextSend });
 await p.goto(`${BASE}/admin/campaigns/${id}`);
 
 await planned.getByRole('button', { name: 'Zeit ändern' }).click();
@@ -156,6 +162,8 @@ await dialog.getByRole('button', { name: 'Zeit speichern' }).click();
 await p.getByText('Der Versand hat schon begonnen.').waitFor();
 // One mail per minute: it is still going out, and the rest can be stopped.
 await p.getByRole('button', { name: 'Anhalten' }).waitFor();
+await p.getByTestId('zustand').getByText('im Versand', { exact: true }).waitFor();
+await assertStatus(p, p.getByTestId('zustand'), 'warning', 'im Versand');
 await image('zu-spaet', 'Wer zu spät ändert, erfährt: Mit „Anhalten“ stoppt der Rest.');
 
 // Without a reload the page moves on: once everything is out, the message no longer names a rest or a button.
@@ -167,6 +175,8 @@ assert.ok(Date.now() >= due.getTime(), 'finished before the time');
 // A fresh page: without the message from the late attempt above.
 await p.reload();
 await p.getByText('fertig').first().waitFor();
+await assertStatus(p, p.getByTestId('zustand'), 'success', 'fertig verschickt');
+await statusPictures(p, 'versandbericht-fertig', 'Versandbericht: Der Haken steht für den fertig verschickten Newsletter.');
 await image('verschickt', `Von selbst verschickt um ${dueTime} Uhr, ohne weiteren Klick.`);
 
 assert.deepEqual(errors, []);

@@ -18,15 +18,23 @@
   let description = $state('');
   let saved = $state('');
   let saveError = $state<string | null>(null);
+  /** The chosen image was deleted in „Medien“: another one can be chosen right here. */
+  let missing = $state(false);
 
   $effect(() => {
     const id = block.media;
+    missing = false;
     if (!id) {
       medium = null;
       return;
     }
     void anfrage<MediumDetail>('GET', `media/${id}`).then((r) => {
-      if (r.status !== 200 || block.media !== id) return;
+      if (block.media !== id) return;
+      if (r.status === 404) {
+        medium = null;
+        missing = true;
+      }
+      if (r.status !== 200) return;
       medium = r.daten;
       description = saved = r.daten.alt_text;
     });
@@ -61,11 +69,15 @@
     <Feld id="image-description" titel="Beschreibung" hinweis="Für Bildschirmleser und wenn Bilder nicht geladen werden. Gilt für das Bild in „Medien“." fehler={saveError ?? (!saved.trim() ? 'Die Test-Mail geht erst raus, wenn das Bild eine Beschreibung hat.' : null)}>
       <Input id="image-description" maxlength={MAX_DESCRIPTION} placeholder="z. B. Das Team vor der Praxis" bind:value={description} onblur={() => void describe()} onkeydown={(e) => e.key === 'Enter' && void describe()} aria-invalid={!saved.trim() ? 'true' : undefined} />
     </Feld>
-  {:else if !block.media}
-    <p class="m-0 text-sm text-muted-foreground">Noch kein Bild gewählt.</p>
+  {:else if !block.media || missing}
+    {#if missing}
+      <p class="m-0 text-sm text-destructive" role="alert">Dieses Bild gibt es unter „Medien“ nicht mehr.</p>
+    {:else}
+      <p class="m-0 text-sm text-muted-foreground">Noch kein Bild gewählt.</p>
+    {/if}
     <Button type="button" onclick={() => (picking = true)}>Bild wählen</Button>
   {/if}
-  {#if error && block.media}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
+  {#if error && block.media && !missing}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
 
   <!-- A page in the browser always loads its images by link; only a mail can carry them inside. -->
   {#if target === 'mail'}

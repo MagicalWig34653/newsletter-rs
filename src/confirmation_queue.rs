@@ -21,6 +21,7 @@ struct Row {
 /// A public confirmation mail that is queued if it cannot be sent at once.
 pub(crate) struct Later {
     pub(crate) store: Store,
+    pub(crate) contact: u64,
     /// The link of the open request.
     pub(crate) token: String,
     /// Confirm address of the form the request came from.
@@ -157,7 +158,9 @@ pub(crate) async fn pass(
         .execute(pool)
         .await?;
         let attempt = row.attempts + 1;
-        let result = mailer.send(&server, mail).await;
+        let result =
+            crate::confirmation_mails::send(store, mailer, &server, mail, row.contact_id, now)
+                .await;
         let now = clock.now();
         match result {
             Ok(()) => {

@@ -31,7 +31,7 @@
   let entfernenFrage = $state<Passkey | null>(null);
   const moeglich = passkeysMoeglich();
   let anmeldestand = $state<Anmeldestand | null>(null);
-  // Mit Passwort darf auch der letzte Passkey weg (bei Rechten über alle Kunden nur mit zweiter Stufe).
+  // With a password the last passkey may go too (with rights over all customers only with a second factor).
   const passwortTraegt = $derived(!!anmeldestand && anmeldestand.passwort && (anmeldestand.zweistufig || !anmeldestand.nur_mit_zweiter_stufe));
 
   async function laden() {
@@ -45,7 +45,7 @@
     geraeteLaden();
   });
 
-  // ---- Profil: der Name gilt sofort, die Anmelde-Adresse erst nach dem Klick in der Mail.
+  // ---- Profile: the name applies at once, the sign-in address only after the click in the mail.
   let profil = $state<Meldetext | null>(null);
   let aendern = $state<'name' | 'adresse' | null>(null);
   let eingabe = $state('');
@@ -82,7 +82,7 @@
     if (name) await sitzungLaden();
   }
 
-  // ---- Angemeldete Geräte
+  // ---- Signed-in devices
   let geraete = $state<Angemeldet[] | null>(null);
   let geraeteFehler = $state<string | null>(null);
   let geraeteMeldung = $state<Meldetext | null>(null);
@@ -180,7 +180,7 @@
       <div>
         <dt class="text-muted-foreground">Rollen</dt>
         <dd class="m-0 mt-1 flex flex-wrap gap-1.5">
-          {#each [...s.benutzer.roles, ...s.benutzer.group_roles] as g (g)}<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">{g}</span>{:else}keine{/each}
+          {#each [...s.benutzer.roles, ...s.benutzer.group_roles] as g (g)}<span class="rounded-sm bg-muted px-2.5 py-0.5 text-xs font-medium">{g}</span>{:else}keine{/each}
         </dd>
       </div>
       <div><dt class="text-muted-foreground">Angelegt</dt><dd class="m-0">{datum(s.benutzer.angelegt)}</dd></div>
@@ -227,7 +227,7 @@
         {/each}
       </ul>
     {/if}
-    <Button class="mt-3 h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" disabled={!moeglich} onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Passkey hinzufügen</Button>
+    <Button class="mt-3 h-11 w-full" disabled={!moeglich} onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Passkey hinzufügen</Button>
   </section>
   <KontoAnmeldung passkeys={passkeys?.length ?? 0} bind:stand={anmeldestand} geaendert={geraeteLaden} />
   <section class="rounded-xl border p-5" aria-labelledby="geraete">

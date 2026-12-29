@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Switch } from 'bits-ui';
 
-  // Schalter „Bestätigungs-Mail“ (Anmeldeseite und je Formular). Der Hilfetext sagt, was der gewählte Stand bedeutet.
+  // Switch „Bestätigungs-Mail“ (signup page and per form). The help text says what the chosen state means.
   let { id, title = 'Bestätigungs-Mail', enabled = $bindable(), enabledHint, disabledHint, an = $bindable(true), wenn_an, wenn_aus }: {
     id: string; title?: string; enabled?: boolean; enabledHint?: string; disabledHint?: string;
     an?: boolean; wenn_an?: string; wenn_aus?: string;
@@ -22,7 +22,7 @@
         }}
         aria-labelledby="{id}-titel"
         aria-describedby="{id}-hinweis"
-        class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
+        class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-on"
       >
         <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
       </Switch.Root>

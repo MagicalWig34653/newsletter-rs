@@ -1,0 +1,92 @@
+/* Design tokens of the administration (lab glass look, card E8A95BD2). Every colour of the administration comes from
+   here. The rule: orange only for the main button, the icon of the current area, charts and progress, and the most
+   important figure of a view. Petrol only for the second data series (unsubscribes). Red only for what failed. The
+   status colours belong to symbols (--status-*, at least 3:1 on the surfaces). The accent colour of the settings
+   is for the pages and mails of the readers, not for the administration. */
+:root {
+  --ink: #1b282b;
+  --paper: #fcfdfd;
+  --desk: #eceff0;
+  --tint: #f2f4f5;
+  --bar: #fafbfb;
+  --line: #1b282b1a;
+  --mute: #566468;
+  --field-line: #b9c3c5;
+  --wash: #1b282b0d;
+  /* Switched on or ticked: grey, not orange. */
+  --on: #46585d;
+  --danger: #ad0f3f;
+  /* A badge that must not be missed: solid red with white text. */
+  --alert: #a30f22;
+  /* Green only as a small mark (the tick of a passed step), never as a surface: orange leads. */
+  --ok-mark: #17834a;
+  /* Status symbols: in order, waiting or warning, failed or missing, open or ended. */
+  --status-subscribed: var(--ok-mark);
+  --status-pending: #946800;
+  --status-undeliverable: var(--danger);
+  --status-inactive: var(--mute);
+  /* The main button and its label. The defaults stay readable where an own colour has taken their place. */
+  --action-default: #cf4400;
+  --action-default-ink: #ffffff;
+  /* Hovered: darker, so the white label gains contrast instead of losing it. */
+  --action-hover-default: #b03a00;
+  --action-hover: var(--action-hover-default);
+  --action: var(--action-default);
+  --action-ink: var(--action-default-ink);
+  /* Icon of the current area; key figure; its small print. */
+  --area: #a03f00;
+  --key: #d95f0a;
+  --key-small: #b84c00;
+  /* First and second data series. */
+  --series-1: #ec7014;
+  --series-2: #24757f;
+  /* The envelope and its window. */
+  --envelope: #e1e6e7;
+  --envelope-line: #a3b0b3;
+  --window: #ffffff;
+  --glint-1: #1b282b0a;
+  --glint-2: #1b282b07;
+  --card-shadow: 0 10px 22px -18px #12292d66;
+  --float-shadow: 0 12px 28px -16px #12292d55;
+}
+
+.dark {
+  --ink: #e9eff0;
+  --paper: #151b1d;
+  --desk: #0e1213;
+  --tint: #1d2527;
+  --bar: #181e20;
+  --line: #ffffff1a;
+  --mute: #a3b0b3;
+  --field-line: #59686b;
+  --wash: #ffffff10;
+  --on: #8fa3a8;
+  --danger: #ff93ab;
+  --alert: #d4213a;
+  --ok-mark: #33b06c;
+  --status-pending: #e0b400;
+  --area: #ffb07a;
+  --key: #ff9a4f;
+  --key-small: #ff9a4f;
+  --series-1: #ff9a4f;
+  --series-2: #66bcc4;
+  --envelope: #252d30;
+  --envelope-line: #5a686b;
+  --window: #121718;
+  --glint-1: #ffffff0a;
+  --glint-2: #ffffff08;
+  --card-shadow: 0 0 #0000;
+}
+
+/* Screens with the wider colour range: the same colours, a little fuller. */
+@media (color-gamut: p3) {
+  :root {
+    --action-default: color(display-p3 0.8 0.27 0);
+    --action-hover-default: color(display-p3 0.69 0.23 0);
+  }
+  /* Light view only: this block comes after .dark and would otherwise replace the brighter values there. */
+  :root:not(.dark) {
+    --alert: color(display-p3 0.64 0.03 0.12);
+    --ok-mark: color(display-p3 0.11 0.51 0.28);
+  }
+}

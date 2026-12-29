@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Bilder der Anmeldung mit Passwort nach docs/bilder/anmeldung/ (hell/dunkel, Desktop/Handy): Der Browser-Test
-# e2e/anmeldung.mjs läuft gegen eigene Container und legt dabei jeden Zustand ab. Nur Testdaten unter example.test.
+# Pictures of the sign-in with password to docs/bilder/anmeldung/ (light/dark, desktop/phone): the browser test
+# e2e/anmeldung.mjs runs against its own containers and saves every state. Test data under example.test only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -10,7 +10,7 @@ bilder_rahmen newsletter-rs-bilder-anm
 
 bilder_dienste
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" -- --mcp-http
-# Die erste Person vom Server hat Rechte über alle Kunden; die zweite ist eine normale Mitarbeiterin.
+# The first person from the server has rights over all customers; the second is an ordinary staff member.
 app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef >/dev/null
 EINLADUNG=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
 EINLADUNG2=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email tom.muster@example.test --name "Tom Muster")

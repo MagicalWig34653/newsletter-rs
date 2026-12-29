@@ -59,7 +59,7 @@ async fn open_campaign(app: &App, customer: u64, email: &str) -> u64 {
     let pool = app.store.pool();
     let id = sqlx::query(
         "INSERT INTO campaigns (mandant_id, subject, body_text, status, approved_at) \
-         VALUES (?, 'Herbstfest', 'Hallo', 'approved', CURRENT_TIMESTAMP(3))",
+         VALUES (?, 'Herbstfest', 'Hallo', 'draft', CURRENT_TIMESTAMP(3))",
     )
     .bind(customer)
     .execute(pool)
@@ -76,6 +76,12 @@ async fn open_campaign(app: &App, customer: u64, email: &str) -> u64 {
     .execute(pool)
     .await
     .unwrap();
+    // Approve only now: the worker closes an approved campaign that has no open delivery yet.
+    sqlx::query("UPDATE campaigns SET status = 'approved' WHERE id = ?")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
     id
 }
 

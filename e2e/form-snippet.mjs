@@ -7,6 +7,7 @@
 // Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { statusPictures } from './status-appearance.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
@@ -296,6 +297,7 @@ async function images(page, name, at, caption, publicPage = false) {
 await admin.goto(`${BASE}/admin/forms`);
 const row = admin.getByRole('listitem').filter({ hasText: 'domain plain' });
 await row.getByText('ohne Datenschutz-Link').waitFor();
+await statusPictures(admin, 'formulare-liste', 'Die Formularliste zeigt, ob ein Formular schon freigegeben ist.', row);
 await images(admin, 'admin-forms-no-address', null, 'Verwaltung, Formulare. Hier prüfen: Die Liste zeigt „ohne Datenschutz-Link“, solange keine Adresse eingetragen ist.');
 await row.getByRole('button', { name: /Code/ }).click();
 const dialog = admin.getByRole('dialog');

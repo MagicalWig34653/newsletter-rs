@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Gemeinsame Bausteine der Betriebsskripte (Swarm und Compose): Farben, Meldungen, Terminal-Oberfläche und die
-# Schritte, die setup.sh, settings.sh und update.sh beider Wege teilen. Nur mit `source` laden, nie ausführen.
+# Shared building blocks of the operating scripts (swarm and Compose): colors, messages, terminal interface and the
+# steps that setup.sh, settings.sh and update.sh of both paths share. Load with `source` only, never execute.
 #
-# Terminal-Oberfläche (ui_*): mit Terminal und whiptail (oder dialog) als Dialog, sonst als Zeilenabfrage. Für CI und
-# Skripte: --yes (alle Rückfragen mit „ja“, Pflichtangaben als Optionen), --no-tui (nur Zeilenabfrage), --no-color
-# oder NO_COLOR=1 (keine Farben). Umgebung: NEWSLETTER_UI=tui|zeile|auto, NEWSLETTER_FARBE=an|aus|auto.
-# Ohne Terminal und ohne --yes bricht jede Rückfrage mit einer klaren Meldung ab, statt zu hängen.
-# shellcheck disable=SC2034,SC1111  # German quotes in user texts; Variablen werden von den ladenden Skripten gelesen
+# Terminal interface (ui_*): with a terminal and whiptail (or dialog) as a dialog, otherwise as a line prompt. For CI
+# and
+# scripts: --yes (answer every question with yes, required values as options), --no-tui (line prompts only), --no-color
+# or NO_COLOR=1 (no colors). Environment: NEWSLETTER_UI=tui|zeile|auto, NEWSLETTER_FARBE=an|aus|auto.
+# Without a terminal and without --yes every question aborts with a clear message instead of hanging.
+# shellcheck disable=SC2034,SC1111  # German quotes in user texts; the variables are read by the loading scripts
 
-# ---------------------------------------------------------------- Farben und Meldungen
+# ---------------------------------------------------------------- colors and messages
 C_ROT="" C_GRUEN="" C_GELB="" C_FETT="" C_BLASS="" C_AUS=""
 lib_farben() {
   C_ROT="" C_GRUEN="" C_GELB="" C_FETT="" C_BLASS="" C_AUS=""
@@ -68,11 +69,11 @@ offer_cleanup() { # ENV_FILE SETTINGS_SH
   fi
 }
 
-# ---------------------------------------------------------------- Terminal-Oberfläche
+# ---------------------------------------------------------------- terminal interface
 UI_MODE="" UI_TOOL="" UI_OUT="" UI_HE=12 UI_H=22 UI_W=76 UI_LH=12
 ui_backtitle() { echo "Newsletter"; }
 
-ui_mode() { # setzt UI_MODE auf tui oder zeile (einmal je Lauf)
+ui_mode() { # sets UI_MODE to tui or zeile (once per run)
   [ -z "$UI_MODE" ] || return 0
   UI_MODE=zeile
   [ "${NO_TUI:-0}" != 1 ] && [ "${YES:-0}" != 1 ] && [ "${NEWSLETTER_UI:-auto}" != zeile ] || return 0
@@ -81,7 +82,7 @@ ui_mode() { # setzt UI_MODE auf tui oder zeile (einmal je Lauf)
   else return 0; fi
   if [ "${NEWSLETTER_UI:-auto}" = tui ] || { [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; }; then UI_MODE=tui; else UI_TOOL=""; fi
 }
-ui_init() { # Menü verlangt einen Dialog (settings.sh ohne Aktion)
+ui_init() { # the menu requires a dialog (settings.sh without an action)
   if command -v whiptail >/dev/null 2>&1; then UI_TOOL=whiptail
   elif command -v dialog >/dev/null 2>&1; then UI_TOOL=dialog
   else
@@ -99,34 +100,34 @@ ui_size() {
   UI_W=$((cols - 4)); [ "$UI_W" -le 100 ] || UI_W=100; [ "$UI_W" -ge 50 ] || UI_W=50
   UI_LH=$((UI_H - 8))
 }
-wt() { # Dialog-Aufruf; Auswahl in UI_OUT, Rückgabe = Exit-Code
+wt() { # dialog call; selection in UI_OUT, return value = exit code
   local rc=0
   ui_size
   UI_OUT="$("$UI_TOOL" --backtitle "$(ui_backtitle)" "$@" 3>&1 1>&2 2>&3)" || rc=$?
   return "$rc"
 }
-ui_hoehe() { # TEXT EXTRA -> UI_HE: Höhe passend zum Text (umbrochen auf die Dialogbreite), höchstens UI_H
+ui_hoehe() { # TEXT EXTRA -> UI_HE: height fitting the text (wrapped to the dialog width), at most UI_H
   local n
   ui_size
   n="$(printf '%s\n' "$1" | fold -s -w $((UI_W - 6)) | wc -l | tr -d ' ')"
   UI_HE=$((n + $2)); UI_LANG=""; [ "$UI_HE" -ge 8 ] || UI_HE=8
   if [ "$UI_HE" -gt "$UI_H" ]; then UI_HE=$UI_H; UI_LANG=1; fi
 }
-zeile_lesen() { # Antwort in REPLY; ohne Eingabemöglichkeit klare Meldung statt Hängen
+zeile_lesen() { # answer in REPLY; without a way to enter it, a clear message instead of hanging
   IFS= read -r REPLY || fail "keine Eingabe möglich (ohne Terminal: --yes und alle Angaben als Optionen)"
 }
 
-ui_msg() { # TITEL TEXT
+ui_msg() { # TITLE TEXT
   ui_mode
   if [ "$UI_MODE" = tui ]; then ui_hoehe "$2" 8; wt --title "$1" ${UI_LANG:+--scrolltext} --msgbox "$2" "$UI_HE" "$UI_W" || true
   else printf '%s%s%s\n%s\n' "$C_FETT" "$1" "$C_AUS" "$2"; fi
 }
-ui_yesno() { # TITEL TEXT [--defaultno|--defaultyes]; Rückgabe 0 = ja. Mit YES=1 ohne Rückfrage ja.
+ui_yesno() { # TITLE TEXT [--defaultno|--defaultyes]; returns 0 = yes. With YES=1 yes without asking.
   [ "${YES:-0}" != 1 ] || return 0
   ui_mode
   if [ "$UI_MODE" = tui ]; then
     local text="$2" farben="" rc=0
-    if [ -n "$NEU_PLAIN" ]; then # die Änderungsliste steht im selben Dialog: eine Bestätigung, Liste blätterbar
+    if [ -n "$NEU_PLAIN" ]; then # the change list is in the same dialog: one confirmation, list scrollable
       text="$2"$'\n\n'"Was ist neu:"$'\n'"$NEU_PLAIN"
       case "$NEU_STUFE" in
         B) farben='window=white,red;border=white,red;title=white,red;textbox=white,red;acttextbox=white,red' ;;
@@ -134,7 +135,7 @@ ui_yesno() { # TITEL TEXT [--defaultno|--defaultyes]; Rückgabe 0 = ja. Mit YES=
       esac
     fi
     ui_hoehe "$text" 8
-    local vorgabe_nein=""; [ "${3:-}" != --defaultno ] || vorgabe_nein=1 # whiptail steht ohne Angabe auf Ja
+    local vorgabe_nein=""; [ "${3:-}" != --defaultno ] || vorgabe_nein=1 # whiptail defaults to yes
     if [ -n "$NEU_PLAIN" ] && [ -n "${UI_LANG:-}" ]; then text="$2"$'\n'"(Liste: Pfeiltasten blättern, Tab wechselt zu Ja/Nein)"$'\n\n'"Was ist neu:"$'\n'"$NEU_PLAIN"; fi
     NEU_PLAIN=""
     NEWT_COLORS="${farben:-${NEWT_COLORS:-}}" wt --title "$1" --yes-button Ja --no-button Nein ${UI_LANG:+--scrolltext} ${vorgabe_nein:+--defaultno} --yesno "$text" "$UI_HE" "$UI_W" || rc=$?
@@ -145,14 +146,14 @@ ui_yesno() { # TITEL TEXT [--defaultno|--defaultyes]; Rückgabe 0 = ja. Mit YES=
   zeile_lesen
   [[ $REPLY == [jJ]* || ( -z $REPLY && $wahl == J/n ) ]]
 }
-ui_input() { # TITEL FRAGE [VORGABE] -> UI_OUT (leere Eingabe = Vorgabe)
+ui_input() { # TITLE QUESTION [DEFAULT] -> UI_OUT (empty input = default)
   ui_mode
   if [ "$UI_MODE" = tui ]; then ui_hoehe "$2" 9; wt --title "$1" --cancel-button Abbrechen --inputbox "$2" "$UI_HE" "$UI_W" "${3:-}" || return 1; return 0; fi
   printf '%s%s%s%s: ' "$C_FETT" "$2" "$C_AUS" "${3:+ [$3]}" >&2
   zeile_lesen
   UI_OUT="${REPLY:-${3:-}}"
 }
-ui_password() { # TITEL FRAGE -> UI_OUT (nie im Klartext angezeigt)
+ui_password() { # TITLE QUESTION -> UI_OUT (never shown in clear text)
   ui_mode
   if [ "$UI_MODE" = tui ]; then ui_hoehe "$2" 9; wt --title "$1" --cancel-button Abbrechen --passwordbox "$2" "$UI_HE" "$UI_W" || return 1; return 0; fi
   printf '%s%s%s: ' "$C_FETT" "$2" "$C_AUS" >&2
@@ -160,19 +161,19 @@ ui_password() { # TITEL FRAGE -> UI_OUT (nie im Klartext angezeigt)
   else IFS= read -r UI_OUT || fail "keine Eingabe möglich (ohne Terminal: Passwort per Datei, z. B. --db-password-file)"; fi
 }
 
-# ---------------------------------------------------------------- Swarm: Nodes und Verwalter
-nodes_liste() { # Namen der Nodes des Swarms, einer je Zeile; Rückgabe 1, wenn dieser Rechner sie nicht lesen kann (kein Manager)
+# ---------------------------------------------------------------- swarm: nodes and administrators
+nodes_liste() { # names of the swarm nodes, one per line; returns 1 if this machine cannot read them (no manager)
   command -v docker >/dev/null 2>&1 || return 1
   [ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null)" = true ] || return 1
   docker node ls --format '{{.Hostname}}|{{.Status}}|{{.ManagerStatus}}' 2>/dev/null | cut -d'|' -f1 | grep . || return 1
 }
-node_status() { # NAME -> Status des Nodes laut docker node ls (Ready, Down, …); leer, wenn nicht lesbar
+node_status() { # NAME -> status of the node per docker node ls (Ready, Down, …); empty if not readable
   docker node ls --format '{{.Hostname}}|{{.Status}}' 2>/dev/null | awk -F'|' -v n="$1" '$1 == n { print $2; exit }'
 }
-node_proxy_hinweis() { # Satz für Dialoge und Hilfe: was der Proxy mit einem bevorzugten Node tun muss
+node_proxy_hinweis() { # sentence for dialogs and help: what the proxy has to do with a preferred node
   printf '%s' "Auf dem gewählten Node läuft ein eigener Dienst mit eigenem Port (Standard 38091); der allgemeine Dienst bleibt auf den übrigen Nodes als Ersatz. Im TLS-Proxy: bevorzugter Port zuerst, allgemeiner Port nur als Ersatz (backup), dazu das Ratelimit für die Anmeldung (deploy/proxy/nginx.conf.example). Der Swarm braucht dafür mindestens zwei Nodes."
 }
-node_waehlen() { # TITEL AKTUELL -> UI_OUT (Name oder leer = keiner); Rückgabe 1 = abgebrochen, 2 = Liste nicht lesbar (Eingabefeld nutzen)
+node_waehlen() { # TITLE CURRENT -> UI_OUT (name, or empty = none); returns 1 = cancelled, 2 = list unreadable (use input box)
   local titel="$1" aktuell="${2:-}" n st liste=() eintraege=() text
   ui_mode
   [ "$UI_MODE" = tui ] || return 2
@@ -192,9 +193,9 @@ node_waehlen() { # TITEL AKTUELL -> UI_OUT (Name oder leer = keiner); Rückgabe 
   return 0
 }
 
-# Verwalter anlegen, gleich auf welchem Node die App läuft. Läuft hier eine Instanz, geht es per docker exec. Sonst startet
-# ein Einmal-Dienst mit Abbild, Umgebung und Secrets der App (der Swarm setzt ihn auf einen passenden Node); sein Log
-# enthält den Einrichtungslink.
+# Create an administrator, whichever node the app runs on. If an instance runs here, this goes through docker exec.
+# Otherwise a one-off service starts with image, environment and secrets of the app (the swarm places it on a suitable
+# node); its log contains the setup link.
 verwalter_im_swarm() { # STACK E-MAIL NAME
   local stack="$1" email="$2" name="$3" id="" d job zustand="" log="" abbild z
   local args=()
@@ -231,29 +232,29 @@ verwalter_im_swarm() { # STACK E-MAIL NAME
   fail "Verwalter nicht angelegt (${zustand:-keine Antwort}); Meldung des Programms oben"
 }
 
-# ---------------------------------------------------------------- Werte aus .env
-# Ein Wert aus der .env, ohne sie einzulesen: der letzte Eintrag gilt, wie beim Einlesen mit Bash. Leer, wenn die
-# Datei oder der Eintrag fehlt.
-env_wert() { # SCHLÜSSEL [DATEI]
+# ---------------------------------------------------------------- values from .env
+# A value from .env without sourcing it: the last entry wins, as when Bash reads it. Empty if the file or the
+# entry is missing.
+env_wert() { # KEY [FILE]
   local datei="${2:-$ENV_FILE}"
   [ -f "$datei" ] || return 0
   sed -n "s/^$1=//p" "$datei" | tail -n 1 | tr -d "'\""
 }
-# MariaDB-Client für Einrichtung, Sicherung und Rückspielen: eine Fassung an einer Stelle.
+# MariaDB client for setup, backup and restore: one version in one place.
 DB_CLIENT_IMAGE=mariadb:12.3
-IMAGE="ghcr.io/magicalwig34653/newsletter-rs"  # fest: das Abbild ist das Produkt
+IMAGE="ghcr.io/magicalwig34653/newsletter-rs"  # fixed: the image is the product
 
-# ---------------------------------------------------------------- Tags und .env (update.sh beider Wege)
-# Wandernde Tags taugen nicht als Ziel: latest, edge und Semver ohne Patch (1.2 folgt dem neuesten 1.2.x).
+# ---------------------------------------------------------------- tags and .env (update.sh of both paths)
+# Moving tags do not work as a target: latest, edge and semver without a patch (1.2 follows the newest 1.2.x).
 fest() { [[ -n "$1" && "$1" != latest && "$1" != edge && ! "$1" =~ ^v?[0-9]+(\.[0-9]+)?$ ]]; }
 
-set_env() { # SCHLÜSSEL WERT: Zeile in ENV_FILE ersetzen oder anhängen (DRY=1: nur zeigen)
+set_env() { # KEY VALUE: replace or append the line in ENV_FILE (DRY=1: only show)
   if [ "${DRY:-0}" = 1 ]; then trocken "$ENV_FILE: $1=$2"; return; fi
   if grep -q "^$1=" "$ENV_FILE"; then sed -i.bak "s|^$1=.*|$1=$2|" "$ENV_FILE" && rm -f "$ENV_FILE.bak"
   else echo "$1=$2" >> "$ENV_FILE"; fi
 }
 
-neuester_tag() { # IMAGE -> TAG (sha-<kurz> des Builds hinter :latest)
+neuester_tag() { # IMAGE -> TAG (sha-<short> of the build behind :latest)
   local rev
   docker pull -q "$1:latest" >/dev/null
   rev="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1:latest")"
@@ -261,23 +262,23 @@ neuester_tag() { # IMAGE -> TAG (sha-<kurz> des Builds hinter :latest)
   echo "sha-${rev:0:7}"
 }
 
-tag_schema() { # TAG: Abbilder heißen :sha-<kurz>; ein nackter SHA wäre ein Tag, den es nicht gibt
+tag_schema() { # TAG: images are called :sha-<short>; a bare SHA would be a tag that does not exist
   [[ ! "$1" =~ ^[0-9a-f]{7,40}$ ]] || fail "Tag $1 gibt es nicht: Abbilder heißen sha-<kurzer SHA>, also --tag sha-${1:0:7}"
 }
 
-# ---------------------------------------------------------------- Stand beim Update (update.sh beider Wege)
-# NEWSLETTER_IMAGE_TAG und …_PREVIOUS in .env nennen nur, was wirklich ausgerollt ist: docker bekommt den neuen Stand
-# über die Umgebung (sie geht der .env vor), stand_merken schreibt ihn erst danach. Nach einem Abbruch holt derselbe
-# Befehl das Update nach.
-rueckweg_ziel() { # -> PREV aus --tag oder dem gemerkten Vorgänger (liest TAG)
+# ---------------------------------------------------------------- state during an update (update.sh of both paths)
+# NEWSLETTER_IMAGE_TAG and …_PREVIOUS in .env name only what is really rolled out: docker gets the new state through
+# the environment (it takes precedence over .env), stand_merken writes it only afterwards. After an abort the same
+# command catches up on the update.
+rueckweg_ziel() { # -> PREV from --tag or the remembered predecessor (reads TAG)
   PREV="${TAG:-${NEWSLETTER_IMAGE_TAG_PREVIOUS:-}}"
   [ -n "$PREV" ] || fail "kein NEWSLETTER_IMAGE_TAG_PREVIOUS in $ENV_FILE (noch kein Update mit festem Tag): Rückweg nur mit --rollback --tag sha-<alter SHA>"
   fest "$PREV" || fail "Rücksprungziel $PREV wandert (latest/edge/1.2): Rückweg nur mit --rollback --tag sha-<alter SHA> oder 1.2.3"
 }
-# ---------------------------------------------------------------- Release-Kanal (NEWSLETTER_RELEASE_CHANNEL)
+# ---------------------------------------------------------------- release channel (NEWSLETTER_RELEASE_CHANNEL)
 # Without a line: stable on a first install, rolling on an existing one. NEWSLETTER_RELEASE_KANAL is the former name.
-# rolling: der Build hinter latest, also der letzte Stand von main.
-# stable: das neueste GitHub-Release (Entwürfe und Vorabversionen zählen nicht), Abbild-Tag 1.2.3.
+# rolling: the build behind latest, i.e. the newest state of main.
+# stable: the newest GitHub release (drafts and pre-releases do not count), image tag 1.2.3.
 GITHUB_REPO_API="https://api.github.com/repos/MagicalWig34653/newsletter-rs"
 kanal() {
   local default=stable
@@ -286,7 +287,7 @@ kanal() {
 }
 github() { curl -fsSL --max-time 20 -H 'Accept: application/vnd.github+json' "$GITHUB_REPO_API/$1"; }
 nicht_aelter() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; } # Version $1 >= $2
-stable_ziel() { # -> TAG (liest CUR); nie still auf einen älteren Stand, denn die Datenbank ist evtl. schon weiter
+stable_ziel() { # -> TAG (reads CUR); never silently to an older state, the database may already be further
   local rel stand=""
   rel="$(github releases/latest | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | sed -n 1p)" || rel=""
   [ -n "$rel" ] || fail "Kanal stable: neuestes Release bei GitHub nicht abrufbar; später erneut oder gezielt --tag 1.2.3"
@@ -305,8 +306,8 @@ stable_ziel() { # -> TAG (liest CUR); nie still auf einen älteren Stand, denn d
   TAG="$CUR"
   hinweis "Kanal stable: Release $rel enthält den laufenden Stand $CUR noch nicht; nichts geändert, das nächste Release abwarten."
 }
-# Skripte und Stack-Datei gehören zum Kanal: rolling folgt dem Branch deploy, stable dem Stand deploy-<Version>, den
-# deploy-branch.yml je Release anlegt. All git work lives in scripts/pull-deploy.sh.
+# Scripts and stack file belong to the channel: rolling follows the branch deploy, stable the state deploy-<version>,
+# which deploy-branch.yml creates per release. All git work lives in scripts/pull-deploy.sh.
 # Returns 10 when the operating files changed (the caller restarts itself). An empty TAG in stable only shrinks.
 sync_operating_files() { # TAG
   local args=(--dir "$ROOT" --report-change) rc=0
@@ -333,7 +334,7 @@ release_image_ready() { # VERSION
   esac
 }
 
-ziel_tag() { # -> TAG aus --tag, sonst je Kanal; fest, sonst Abbruch
+ziel_tag() { # -> TAG from --tag, else per channel; fixed, else abort
   if [ -z "$TAG" ] && [ "$(kanal)" = stable ]; then
     step "Tag bestimmen: neuestes GitHub-Release (Kanal stable)"
     if [ "${DRY:-0}" != 1 ]; then stable_ziel
@@ -360,15 +361,15 @@ release_before_setup() { # CHANNEL from the answers, may be empty
   local CUR="" TAG="" NEWSLETTER_RELEASE_CHANNEL="${1:-${NEWSLETTER_RELEASE_CHANNEL:-}}"
   [ "$(kanal)" != stable ] || ziel_tag
 }
-vorgaenger_bei_update() { # NEU (liest CUR) -> VORGAENGER, RUECKWEG
-  if [ "$1" = "$CUR" ]; then # der Vorgänger bleibt das Rücksprungziel
+vorgaenger_bei_update() { # NEW (reads CUR) -> VORGAENGER, RUECKWEG
+  if [ "$1" = "$CUR" ]; then # the predecessor stays the way-back target
     VORGAENGER="${NEWSLETTER_IMAGE_TAG_PREVIOUS:-}" RUECKWEG="gleicher Stand erneut ausgerollt"
   elif fest "$CUR"; then VORGAENGER="$CUR" RUECKWEG="Rückweg auf $CUR: $0 --rollback"
   elif [ -z "$CUR" ]; then VORGAENGER="" RUECKWEG="Installation"
   else VORGAENGER="" RUECKWEG="Rückweg erst nach dem nächsten Update, bisher $CUR"
   fi
 }
-stand_merken() { # TAG VORGAENGER: erst aufrufen, wenn TAG wirklich ausgerollt ist
+stand_merken() { # TAG PREDECESSOR: call only once TAG is really rolled out
   # Persist the first-install default, which is no longer derivable once a tag is stored.
   [ "$(kanal)" != stable ] || [ -n "$(env_wert NEWSLETTER_RELEASE_CHANNEL)$(env_wert NEWSLETTER_RELEASE_KANAL)" ] ||
     set_env NEWSLETTER_RELEASE_CHANNEL stable
@@ -377,7 +378,7 @@ stand_merken() { # TAG VORGAENGER: erst aufrufen, wenn TAG wirklich ausgerollt i
 }
 
 # ---------------------------------------------------------------- Compose (deploy/compose/*.sh)
-# compose_init liest die .env im Projektordner (zwei Ebenen über deploy/compose) und setzt ROOT, ENV_FILE, COMPOSE_FILE.
+# compose_init reads .env in the project folder (two levels above deploy/compose) and sets ROOT, ENV_FILE, COMPOSE_FILE.
 # What an image can do is read from its program, so it also works for images already published.
 image_contains() { # IMAGE TEXT -> 0: yes, 1: no, 2: cannot tell
   local cid tmp rc=0
@@ -407,7 +408,7 @@ preflight_ref() { # -> PREFLIGHT_REF, empty = nothing to check (reads CUR, TAG, 
   esac
 }
 # The report without Docker's progress lines and the program's own error line (the script says that itself).
-preflight_text() { grep -v -e '^Error:' -e 'Abbruch:' -e '^ *Container ' <<<"$PREFLIGHT_LOG" || true; }
+preflight_text() { grep -v -e '^Error:' -e 'Abbruch:' -e 'Aborted:' -e '^ *Container ' <<<"$PREFLIGHT_LOG" || true; }
 # The findings for the operator. Published images print them in their own words, which name things the administration
 # does not show, so they are said again here (the two sentences come from src/access_preflight.rs).
 preflight_findings() {
@@ -450,29 +451,29 @@ Nächster Schritt: denselben Befehl erneut ausführen."
   fail "$reason. $same Nächster Schritt: $next."
 }
 
-# Rückweg-Sperre: Abbilder vor der Kundentrennung kennen die Tabelle mandant_mitglieder nicht (am Programm selbst
-# geprüft, damit es auch für schon veröffentlichte Abbilder gilt) und schickten jeden Newsletter an alle Kunden.
-trennt_kunden() { # ABBILD -> 0: trennt, 1: trennt nicht; nicht prüfbar: Abbruch
+# Way-back block: images from before the customer separation do not know the table mandant_mitglieder (checked on the
+# program itself, so it also applies to images already published) and would send every newsletter to all customers.
+trennt_kunden() { # IMAGE -> 0: separates, 1: does not; cannot be checked: abort
   local rc=0
   image_contains "$1" mandant_mitglieder || rc=$?
   [ "$rc" != 2 ] || fail "Rückweg abgebrochen: Abbild $1 nicht prüfbar (Meldung von Docker oben)"
   return "$rc"
 }
-# Zählen nur, wenn der Rückweg die Trennung wirklich aufheben würde.
-trennung_entfaellt() { # ZIEL LAUFEND
+# Count only if the way back would really remove the separation.
+trennung_entfaellt() { # TARGET RUNNING
   ! trennt_kunden "$1" && trennt_kunden "$2"
 }
-# Die Kundenzahl steht in der Ausgabe von „newsletter migrate“ (auch schon veröffentlichter Abbilder).
+# The number of customers is in the output of "newsletter migrate" (also of images already published).
 kunden_aus_bericht() { sed -n 's/.*Vor der Migration: \([0-9][0-9]*\) Kunden.*/\1/p' | tail -n 1; }
-kunden_sperre() { # KUNDENZAHL ZIEL
+kunden_sperre() { # CUSTOMER_COUNT TARGET
   [ -n "$1" ] || fail "Rückweg abgebrochen: Zahl der Kunden nicht feststellbar (läuft die Datenbank?). $2 trennt keine \
 Kunden, darum geht es ohne die Zahl nicht zurück."
   [ "$1" -le 1 ] || fail "Rückweg abgebrochen: Die Datenbank hat $1 Kunden, das Abbild $2 trennt keine Kunden. Ein \
 Newsletter ginge dort an die Empfänger aller Kunden. Stattdessen mit update.sh --tag auf ein korrigiertes Abbild \
-gehen (docs/deploy-anleitung.md, Abschnitt Rückweg)."
+gehen (docs/deploy-anleitung.md, Abschnitt Rollback)."
 }
 
-compose_init() { # DEPLOY_DIR (Ordner des aufrufenden Skripts)
+compose_init() { # DEPLOY_DIR (folder of the calling script)
   ROOT="$(cd "$1/../.." && pwd)"
   COMPOSE_FILE="$ROOT/deploy/compose/compose.yaml"
   : "${ENV_FILE:=$ROOT/.env}"
@@ -485,10 +486,10 @@ compose_init() { # DEPLOY_DIR (Ordner des aufrufenden Skripts)
   set +a
 }
 C() { docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
-compose_exec() { # immer -T: ohne Pseudo-Terminal bleiben Dumps und Ausgaben unverfälscht
+compose_exec() { # always -T: without a pseudo terminal dumps and output stay unaltered
   C exec -T "$@"
 }
-compose_bereit() { # wartet, bis der App-Container gesund meldet (Healthcheck prüft /ready), höchstens 5 Minuten
+compose_bereit() { # waits until the app container reports healthy (healthcheck checks /ready), at most 5 minutes
   [ "${DRY:-0}" != 1 ] || { trocken "warten, bis app gesund meldet"; return 0; }
   local id st
   for _ in $(seq 1 60); do
@@ -501,22 +502,23 @@ compose_bereit() { # wartet, bis der App-Container gesund meldet (Healthcheck pr
   fail "app nicht bereit nach 5 Minuten (docker compose logs app)"
 }
 
-# ---------------------------------------------------------------- Einrichtung (setup.sh beider Wege): zwei bzw. drei Fragen
-# Gefragt wird nur die Technik: Adresse, Datenbank (nur Swarm), erste Person mit Zugang (Compose zwei Themen, Swarm drei;
-# die Datenbank hat zwei Eingaben, der Dialogtitel nennt den Teil, „2 von 3 · Passwort“). Alles andere hat einen
-# Standard; Postausgang und Absender richtet man nach der Anmeldung in der Verwaltung unter „Mailserver“ ein.
-# Die Funktionen brauchen WERT[], validate(), T_DEF[] und mailbox_ok() aus settings.sh.
+# ---------------------------------------------------------------- setup (setup.sh of both paths): two or three
+# questions
+# Only the technical part is asked: address, database (swarm only), first person with access (Compose two topics, swarm
+# three; the database has two inputs, the dialog title names the part, "2 von 3 · Passwort"). Everything else has a
+# default; outgoing server and sender are set up after sign-in in the administration under "Mailserver".
+# The functions need WERT[], validate(), T_DEF[] and mailbox_ok() from settings.sh.
 EINR_SCHRITT=0 EINR_VON=3 EINR_TITEL="Einrichtung"
 einr_schritt() { EINR_SCHRITT=$((EINR_SCHRITT + 1)); EINR_TITEL="Einrichtung ($EINR_SCHRITT von $EINR_VON)"; }
-einr_unter() { # TEIL: Dialogtitel „Einrichtung (2 von 3) · Teil“ – ein Thema kann mehrere Eingaben haben
+einr_unter() { # PART: dialog title "Einrichtung (2 von 3) · Part"; one topic can have several inputs
   EINR_TITEL="Einrichtung ($EINR_SCHRITT von $EINR_VON) · $1"
 }
-frage() { # VORGABE Frage [verdeckt] -> REPLY
+frage() { # DEFAULT Question [verdeckt] -> REPLY
   if [ "${3:-}" = verdeckt ]; then ui_password "$EINR_TITEL" "$2" || abbruch
   else ui_input "$EINR_TITEL" "$2" "$1" || abbruch; fi
   REPLY="$UI_OUT"
 }
-passwort_fragen() { # TEXT -> PW_NEU (einmal, verdeckt: ein vorhandenes Passwort, kein neu erdachtes)
+passwort_fragen() { # TEXT -> PW_NEU (once, hidden: an existing password, not a newly invented one)
   while :; do
     frage "" "$1" verdeckt; PW_NEU="$REPLY"
     [ -z "$PW_NEU" ] || return 0
@@ -526,12 +528,12 @@ passwort_fragen() { # TEXT -> PW_NEU (einmal, verdeckt: ein vorhandenes Passwort
 url_normal() { local v="$1"; [[ $v == http://* || $v == https://* ]] || v="https://$v"; printf '%s' "${v%/}"; }
 
 adresse_text() { printf '%s\n%s' "Unter welcher Adresse ist der Newsletter erreichbar?" "(z. B. newsletter.example.test; TLS macht der Proxy des Servers)"; }
-adresse_setzen() { # EINGABE: gültig -> WERT, sonst Meldung und Rückgabe 1
+adresse_setzen() { # INPUT: valid -> WERT, else message and return 1
   local u; u="$(url_normal "$1")"
   if [ -n "$1" ] && validate NEWSLETTER_PUBLIC_URL "$u"; then WERT[NEWSLETTER_PUBLIC_URL]="$u"; return 0; fi
   ui_msg "Ungültige Adresse" "${V_ERR:-Die Adresse ist eine Pflichtangabe.}"; return 1
 }
-einr_adresse() { # Schritt: öffentliche Adresse (--public-url oder --domain)
+einr_adresse() { # step: public address (--public-url or --domain)
   einr_schritt
   local u
   if [ -n "${WERT[NEWSLETTER_PUBLIC_URL]+x}" ]; then
@@ -547,11 +549,11 @@ einr_adresse() { # Schritt: öffentliche Adresse (--public-url oder --domain)
 }
 
 verwalter_text() { printf '%s\n%s' "E-Mail-Adresse der ersten Person mit Zugang" "Sie bekommt einen Einrichtungslink für den Passkey. Leer lassen = später."; }
-verwalter_name() { # Anzeigename aus der E-Mail, wenn kein --admin-name kam
+verwalter_name() { # display name from the e-mail address if no --admin-name was given
   [ -z "$ADMIN_NAME_OPTION" ] || { ADMIN_NAME="$ADMIN_NAME_OPTION"; return 0; }
   ADMIN_NAME="${ADMIN_EMAIL%@*}"; ADMIN_NAME="${ADMIN_NAME^}"
 }
-einr_verwalter() { # Schritt: erste Person mit Zugang (E-Mail); leer = später
+einr_verwalter() { # step: first person with access (e-mail); empty = later
   einr_schritt
   ADMIN_NAME_OPTION="$ADMIN_NAME"
   if [ -z "$ADMIN_EMAIL" ] && [ "$YES" = 0 ]; then
@@ -567,9 +569,10 @@ einr_verwalter() { # Schritt: erste Person mit Zugang (E-Mail); leer = später
   verwalter_name
 }
 
-# Übersicht wie das Setup-Menü im Formular-Backend: nur im Dialog, vor dem Anlegen; Auswahl ändert ein Feld,
-# „Abbrechen“ im Feld behält den Wert. Felder der Datenbank beantwortet setup.sh im Swarm (db_anzeige, db_aendern).
-einr_anzeige() { # FELD -> Wert für die Übersicht
+# Overview like the setup menu in the form backend: dialog only, before anything is created; a selection changes one
+# field, "Abbrechen" in the field keeps the value. Database fields are answered by setup.sh in the swarm (db_anzeige,
+# db_aendern).
+einr_anzeige() { # FIELD -> value for the overview
   case "$1" in
     Adresse) printf '%s' "${WERT[NEWSLETTER_PUBLIC_URL]}" ;;
     Zugang) printf '%s' "${ADMIN_EMAIL:-später anlegen}" ;;
@@ -581,7 +584,7 @@ einr_anzeige() { # FELD -> Wert für die Übersicht
     *) db_anzeige "$1" ;;
   esac
 }
-einr_aendern() { # FELD
+einr_aendern() { # FIELD
   case "$1" in
     Adresse)
       while ui_input "Übersicht · Adresse" "$(adresse_text)" "${WERT[NEWSLETTER_PUBLIC_URL]}"; do
@@ -597,7 +600,7 @@ einr_aendern() { # FELD
       node_waehlen "Übersicht · Node" "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" || rc=$?
       if [ "$rc" = 0 ]; then
         if [ -n "$UI_OUT" ]; then WERT[NEWSLETTER_BEVORZUGTER_NODE]="$UI_OUT"; else unset 'WERT[NEWSLETTER_BEVORZUGTER_NODE]'; fi
-      elif [ "$rc" = 2 ]; then # Liste nicht lesbar: Name eintippen
+      elif [ "$rc" = 2 ]; then # list unreadable: type the name
         while ui_input "Übersicht · Node" "Name des bevorzugten Nodes (docker node ls); leer = keiner."$'\n\n'"$(node_proxy_hinweis)" "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}"; do
           if [ -z "$UI_OUT" ]; then unset 'WERT[NEWSLETTER_BEVORZUGTER_NODE]'; break; fi
           if validate NEWSLETTER_BEVORZUGTER_NODE "$UI_OUT"; then WERT[NEWSLETTER_BEVORZUGTER_NODE]="$UI_OUT"; break; fi
@@ -647,13 +650,13 @@ offer_daily_backup() { # ROOT ENV_FILE COMPOSE(0|1); DAILY_BACKUP=1 (option) ins
   fi
 }
 
-abbruch() { printf '%s\n' "Abgebrochen, nichts angelegt." >&2; exit 1; } # gewollt, also kein „Fehler“
-# Trockenlauf wie im Menü des Formular-Backends: dasselbe Skript mit --dry-run und den Angaben aus der Übersicht.
-einr_trockenlauf() { # setup.sh füllt TL (trockenlauf_optionen): Skript und Optionen
+abbruch() { printf '%s\n' "Abgebrochen, nichts angelegt." >&2; exit 1; } # intended, so not an "error"
+# Dry run as in the form backend's menu: the same script with --dry-run and the values from the overview.
+einr_trockenlauf() { # setup.sh fills TL (trockenlauf_optionen): script and options
   local aus; aus="$(mktemp)"
   trockenlauf_optionen
   ui_size
-  { # nur das, was angelegt wird: ohne update.sh (dessen Trockenlauf meint ein vorhandenes System) und ohne Prüfschritt
+  { # only what gets created: without update.sh (its dry run means an existing system) and without check step
     printf '%s\n\n' '(Pfeiltasten blättern, Tab wechselt zu „Zurück“)'
     NO_COLOR=1 "$BASH" "${TL[@]}" --dry-run --yes --no-color --no-deploy </dev/null 2>&1 |
       grep -vE '^==> (Verbindungsprüfung|fertig)|übersprungen \(Trockenlauf\)' || true
@@ -662,7 +665,7 @@ einr_trockenlauf() { # setup.sh füllt TL (trockenlauf_optionen): Skript und Opt
   wt --title "Trockenlauf (nichts wird angelegt)" --ok-button Zurück --scrolltext --textbox "$aus" "$UI_H" "$UI_W" || true
   rm -f "$aus"
 }
-einr_uebersicht() { # FELD...
+einr_uebersicht() { # FIELD...
   ui_mode
   [ "$UI_MODE" = tui ] || return 0
   local f hoehe liste
@@ -684,7 +687,7 @@ einr_uebersicht() { # FELD...
   done
 }
 
-# Entfallene Optionen (nur noch Verwaltung): alte Aufrufe laufen weiter, der Wert landet nicht in der .env.
+# Removed options (administration only now): old invocations keep working, the value does not end up in .env.
 option_entfallen() { # OPTION
   local wo
   case "$1" in
@@ -694,7 +697,7 @@ option_entfallen() { # OPTION
   esac
   warn "$1 entfällt, der Wert wird ignoriert: nach der Anmeldung in der Verwaltung unter $wo eintragen."
 }
-einr_flags_pruefen() { # Werte aus Optionen prüfen; Meldung nennt die Option
+einr_flags_pruefen() { # check values from options; the message names the option
   local p k opt
   for p in NEWSLETTER_SWARM_PORT:--port NEWSLETTER_PORT:--port NEWSLETTER_BACKUP_COMMAND:--backup-command \
            NEWSLETTER_BEVORZUGTER_NODE:--preferred-node NEWSLETTER_REPLICAS:--replicas \
@@ -705,19 +708,20 @@ einr_flags_pruefen() { # Werte aus Optionen prüfen; Meldung nennt die Option
   done
 }
 
-# ---------------------------------------------------------------- Änderungsliste und Geheimnisse (eigene Dateien, wie Todolino)
-# Einmal-Dienst auf diesem Manager: nur dort sind Secret-Inhalt und eigene Ordner erreichbar (update.sh, backup-db.sh,
-# restore-db.sh). Danach DIENST_STAND (letzter Zustand) und DIENST_LOG; das Skript im Dienst meldet FERTIG oder FEHLER.
-# Rückgabe 1 = nicht gestartet. EINMAL_VERSUCHE: höchstens so viele Abfragen im Abstand von 2 Sekunden.
-dienst_aktiv() { # NAME: gibt es den Einmal-Dienst und ist sein Auftrag noch nicht beendet?
+# ---------------------------------------------------------------- change list and secrets (own files, as in Todolino)
+# One-off service on this manager: only there are secret contents and own folders reachable (update.sh, backup-db.sh,
+# restore-db.sh). Afterwards DIENST_STAND (last state) and DIENST_LOG; the script in the service reports FERTIG or
+# FEHLER.
+# Returns 1 = not started. EINMAL_VERSUCHE: at most that many polls, 2 seconds apart.
+dienst_aktiv() { # NAME: does the one-off service exist with its job not yet finished?
   docker service inspect "$1" >/dev/null 2>&1 || return 1
   case "$(docker service ps --format '{{.CurrentState}}' "$1" 2>/dev/null | sed -n 1p)" in Complete*|Failed*|Rejected*|Shutdown*) return 1 ;; esac
 }
-einmal_dienst() { # NAME Argumente für „docker service create“ samt Abbild und Befehl
+einmal_dienst() { # NAME, arguments for "docker service create" including image and command
   local name="$1" knoten; shift
   DIENST_STAND="" DIENST_LOG=""
   knoten="$(docker info --format '{{.Swarm.NodeID}}')"
-  if dienst_aktiv "$name"; then # ein laufender Auftrag wird nie abgebrochen, sein Protokoll nie für den neuen gehalten
+  if dienst_aktiv "$name"; then # a running job is never cancelled, its log never taken for the new one
     printf '%s läuft noch (docker service ps %s). Hängt er: docker service rm %s\n' "$name" "$name" "$name" >&2
     return 1
   fi
@@ -729,10 +733,10 @@ einmal_dienst() { # NAME Argumente für „docker service create“ samt Abbild 
     case "$DIENST_STAND" in Complete*|Failed*|Rejected*) break ;; esac
     sleep 2
   done
-  case "$DIENST_STAND" in # ohne Protokoll ist das der einzige Hinweis (z. B. Ordner auf dem Node nicht da)
+  case "$DIENST_STAND" in # without a log this is the only hint (e.g. folder missing on the node)
     Failed*|Rejected*) DIENST_STAND+=": $(docker service ps --no-trunc --format '{{.Error}}' "$name" 2>/dev/null | sed -n 1p)" ;;
   esac
-  for _ in $(seq 1 15); do # das Protokoll kommt mit etwas Verzug an
+  for _ in $(seq 1 15); do # the log arrives with some delay
     DIENST_LOG="$(docker service logs --raw "$name" 2>&1 || true)"
     grep -Eq "${EINMAL_LOG_PATTERN:-^(FERTIG|FEHLER)}" <<<"$DIENST_LOG" && break
     sleep 1

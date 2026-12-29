@@ -189,6 +189,11 @@ pub(super) async fn move_contacts(
             .bind(id)
             .execute(&mut *c)
             .await?;
+        sqlx::query("UPDATE confirmation_mails SET contact_id = ? WHERE contact_id = ?")
+            .bind(person)
+            .bind(id)
+            .execute(&mut *c)
+            .await?;
         sqlx::query(
             "UPDATE IGNORE confirmation_queue SET contact_id = ?, mandant_id = ? WHERE contact_id = ?",
         )

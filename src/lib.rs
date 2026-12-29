@@ -1,4 +1,4 @@
-//! Newsletter-System: Anmeldung mit Bestätigungs-Mail (Double-Opt-in) und Abmeldung.
+//! Newsletter system: signup with confirmation mail (double opt-in) and unsubscribe.
 
 pub mod abos;
 pub mod access_conversion;
@@ -13,6 +13,7 @@ pub mod audit;
 pub mod benutzer;
 pub mod bounces;
 pub mod config;
+pub mod confirmation_mails;
 pub mod confirmation_queue;
 pub mod contact_groups;
 pub mod customer;
@@ -45,17 +46,20 @@ pub mod media;
 pub mod newsletter;
 pub mod newsletter_groups;
 pub mod oauth;
+pub mod overview_layout;
 pub mod passkey;
 pub mod people;
 pub mod permissions;
 pub mod proxy;
 pub mod reader_symbol;
 pub mod removal;
+pub mod saved_views;
 pub mod senders;
 pub mod signature_check;
 pub mod signup_guard;
 pub mod signup_lists;
 pub mod signup_mails;
+pub mod signup_rejections;
 pub mod spam_check;
 pub mod status_line;
 pub mod store;

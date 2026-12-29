@@ -24,6 +24,7 @@ export type Data = {
     name: string;
     anmeldeseite: string;
     signup_page: boolean;
+    already_subscribed_mail: boolean;
     akzentfarbe: string;
     datenschutz_url: string | null;
     impressum_url: string | null;
@@ -53,7 +54,7 @@ export const EXAMPLE: Data = {
   texte: { thema: '' },
   versuche: 4,
   rueckmeldung_an: 0,
-  kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', signup_page: true, akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, contact: {}, website: false },
+  kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', signup_page: true, already_subscribed_mail: true, akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, contact: {}, website: false },
   link_preview: { title: 'Beispielpraxis', default_title: 'Beispielpraxis', description: null, image: null, domain: 'newsletter.beispielpraxis.example.test' },
   link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [], website_url: null, website_key: false },
 };
@@ -85,6 +86,7 @@ export const SETTINGS: [CategoryId, string, string, string][] = [
   ['branding', 'share', 'Vorschau beim Teilen von Links', 'opengraph titel beschreibung bild messenger soziale netze'],
   ['signup', 'signup-page', 'Anmeldeseite an oder aus', 'adresse seite'],
   ['signup', 'bestaetigungsmail', 'Bestätigungs-Mail', 'double opt-in bestätigen'],
+  ['signup', 'already-subscribed-mail', 'Mail „Sie sind bereits angemeldet“', 'schon angemeldet erneut doppelt eintragen'],
   ['signup', 'signup-editor', 'Anmeldeseite bearbeiten', 'überschrift einleitung knopf beschriftung einwilligung text bilder'],
   ['signup', 'thema', 'Thema', 'willkommen'],
   ['signup', 'link-address', 'Adresse in E-Mails', 'domain eigene adresse website sdk schlüssel'],

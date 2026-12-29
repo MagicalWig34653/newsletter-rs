@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Erzeugt die Bilddateien des Newsletter-Icons (siehe icons.mjs). Nach jeder Änderung an frontend/icon/*.svg ausführen.
+# Creates the image files of the newsletter icon (see icons.mjs). Run after every change to frontend/icon/*.svg.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)

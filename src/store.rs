@@ -1,4 +1,4 @@
-//! Datenbank (MariaDB/MySQL): Kontakte und ihre Zustandswechsel.
+//! Database (MariaDB/MySQL): contacts and their state changes.
 
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
@@ -7,7 +7,8 @@ macro_rules! select_contact {
     ($where:literal) => {
         concat!(
             "SELECT id, mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, confirmed_at, confirm_ip, ",
-            // nl-frei: Öffentlicher Weg: Anmeldung, Bestätigung, Abmeldung, Spiegel von Stufe B und die Suche nach der Adresse beim Anlegen (`ziel_pruefen`)
+            // nl-frei: Öffentlicher Weg: signup, confirmation, unsubscribe,
+            // stage B mirror and address lookup on creation (`ziel_pruefen`)
             "unsubscribed_at, confirm_expires_at, unsubscribe_token FROM contacts WHERE ",
             $where
         )
@@ -17,30 +18,30 @@ macro_rules! select_contact {
 pub const STATUS_PENDING: &str = "pending";
 pub const STATUS_SUBSCRIBED: &str = "subscribed";
 pub const STATUS_UNSUBSCRIBED: &str = "unsubscribed";
-/// Dauerhaft unzustellbar (z. B. aus einem Import); bekommt wie abgemeldet nie eine Mail.
+/// Permanently undeliverable (e.g. from an import); like unsubscribed, never gets a mail.
 pub const STATUS_CLEANED: &str = "cleaned";
-/// Nur vorgemerkt (Tag), kein Newsletter; bekommt nie einen Versand.
+/// Only preregistered (tag), no newsletter; never gets a send.
 pub const STATUS_OHNE: &str = "ohne";
 
-/// Mindestabstand zweier Bestätigungs- bzw. Abmelde-Link-Mails an denselben Empfänger.
+/// Minimum interval between two confirmation or unsubscribe-link mails to the same recipient.
 pub fn notify_gap() -> Duration {
     Duration::minutes(15)
 }
 
-/// Höchstzahl solcher Mails je Empfänger und Art in 24 Stunden.
+/// Maximum number of such mails per recipient and kind in 24 hours.
 pub const NOTIFY_PER_DAY: i64 = 5;
 
-/// Gültigkeit eines Bestätigungslinks.
+/// Validity of a confirmation link.
 pub fn confirm_ttl() -> Duration {
     Duration::days(7)
 }
 
-/// Fehler der Datenbankschicht.
+/// Error of the database layer.
 #[derive(Debug)]
 pub enum StoreError {
     NotFound,
     Expired,
-    /// Aktion im aktuellen Zustand nicht möglich (z. B. Newsletter schon freigegeben).
+    /// Action not possible in the current state (e.g. newsletter already approved).
     State(String),
     /// The acting person may not do this (limits of `crate::rechte`).
     Forbidden(String),
@@ -66,43 +67,43 @@ impl From<sqlx::Error> for StoreError {
     }
 }
 
-/// Ein Kontakt, wie er in der Datenbank steht.
+/// A contact as stored in the database.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Contact {
     pub id: u64,
-    /// Kunde, dem dieser Kontakt gehört.
+    /// Customer this contact belongs to.
     pub mandant_id: u64,
     pub email: String,
     pub status: String,
     pub source: String,
     pub consent_text_version: Option<String>,
     pub signup_at: Option<NaiveDateTime>,
-    /// IP-Adresse bei der Anmeldung (Einwilligungsnachweis).
+    /// IP address at signup (proof of consent).
     pub signup_ip: Option<String>,
     pub confirmed_at: Option<NaiveDateTime>,
-    /// IP-Adresse bei der Bestätigung (Einwilligungsnachweis).
+    /// IP address at confirmation (proof of consent).
     pub confirm_ip: Option<String>,
     pub unsubscribed_at: Option<NaiveDateTime>,
     pub confirm_expires_at: Option<NaiveDateTime>,
     pub unsubscribe_token: Option<String>,
 }
 
-/// Eingaben einer Anmeldung.
+/// Inputs of a signup.
 #[derive(Debug, Clone)]
 pub struct SignupInput {
     pub email: String,
     pub source: String,
     pub consent_version: String,
-    /// IP-Adresse des Aufrufers.
+    /// IP address of the caller.
     pub ip: String,
     pub now: DateTime<Utc>,
 }
 
-/// Zugriff auf die Datenbank.
+/// Access to the database.
 #[derive(Clone)]
 pub struct Store {
     pool: MySqlPool,
-    /// Der Kunde, in dessen Daten Listen, Suchen und Anlegen arbeiten (siehe [`Store::fuer`]).
+    /// The customer in whose data lists, searches and creation work (see [`Store::fuer`]).
     mandant: u64,
     /// The signup protection of this installation, shared by everything that holds this store.
     signup_guard:
@@ -110,15 +111,15 @@ pub struct Store {
 }
 
 impl Store {
-    /// Verbindet sich und spielt die Migrationen ein.
+    /// Connects and applies the migrations.
     pub async fn connect(url: &str) -> Result<Self, StoreError> {
         let s = Self::connect_ohne_migration(url).await?;
         s.migrate().await?;
         Ok(s)
     }
 
-    /// Verbindet sich, ohne Migrationen einzuspielen (Swarm: das erledigt der Einmal-Job
-    /// `newsletter migrate`; bis dahin meldet `/ready` 503).
+    /// Connects without applying migrations (Swarm: the one-off job `newsletter migrate` does that; until then `/ready`
+    /// reports 503).
     pub async fn connect_ohne_migration(url: &str) -> Result<Self, StoreError> {
         let pool = MySqlPoolOptions::new()
             .max_connections(10)
@@ -132,7 +133,7 @@ impl Store {
         })
     }
 
-    /// Derselbe Zugriff, auf die Daten eines Kunden beschränkt. Ohne Aufruf: der erste Kunde.
+    /// The same access, restricted to the data of one customer. Without a call: the first customer.
     pub fn fuer(&self, mandant: u64) -> Store {
         Store {
             pool: self.pool.clone(),
@@ -151,8 +152,8 @@ impl Store {
         self.mandant
     }
 
-    /// Sind alle Migrationen dieses Programms eingespielt? Neuere aus einer späteren Version stören
-    /// nicht (expand/contract): so läuft auch der Rückweg auf das vorige Abbild.
+    /// Are all migrations of this program applied? Newer ones from a later version do not matter (expand/contract):
+    /// this way rolling back to the previous image works, too.
     pub async fn schema_aktuell(&self) -> Result<bool, StoreError> {
         let da: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM information_schema.tables \
@@ -175,8 +176,8 @@ impl Store {
         Ok(migrated && crate::access_conversion::done(&self.pool).await?)
     }
 
-    /// Spielt die Migrationen unter einer benannten Sperre ein, damit mehrere gleichzeitig startende
-    /// Instanzen nicht kollidieren (die Sperre von sqlx wartet unter MariaDB nicht zuverlässig).
+    /// Applies the migrations under a named lock, so that instances starting at the same time do not collide (the lock
+    /// of sqlx does not wait reliably under MariaDB).
     pub async fn migrate(&self) -> Result<(), StoreError> {
         let mut conn = self.pool.acquire().await?;
         let got: Option<i64> =
@@ -188,7 +189,7 @@ impl Store {
                 "Sperre für die Migration nicht erhalten".into(),
             )));
         }
-        // Die Sperre hält diese Verbindung (bis nach der Prüfung); die Migration läuft über eine zweite aus dem Pool.
+        // This connection holds the lock (until after the check); the migration runs over a second one from the pool.
         let res = self.migrieren_und_pruefen().await;
         sqlx::query("DO RELEASE_LOCK(CONCAT('migration:', DATABASE()))")
             .execute(&mut *conn)
@@ -197,20 +198,20 @@ impl Store {
     }
 
     async fn migrieren_und_pruefen(&self) -> Result<(), StoreError> {
-        // Bericht vor der Migration (Konzept Mehrfach-Newsletter 3, Schritt 1): Kontakte je Status.
+        // Report before the migration (concept Mehrfach-Newsletter 3, step 1): contacts per status.
         let da: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'contacts'",
         )
         .fetch_one(&self.pool)
         .await?;
         if da > 0 {
-            // nl-frei: Systemlauf: Bericht vor der Migration, Kontakte je Status
+            // nl-frei: Systemlauf: report before the migration, contacts per status
             let je: Vec<(String, i64)> = sqlx::query_as(
                 "SELECT status, COUNT(*) FROM contacts GROUP BY status ORDER BY status",
             )
             .fetch_all(&self.pool)
             .await?;
-            // Vor 0014 gibt es noch keine Kunden: dann zählt nur die Installation selbst als einer.
+            // Before 0014 there are no customers yet: then only the installation itself counts as one.
             let kunden: i64 = sqlx::query_scalar(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'mandanten'",
             )
@@ -223,7 +224,7 @@ impl Store {
             } else {
                 1
             };
-            // „Vor der Migration: N Kunden“ liest die Rückweg-Sperre von update.sh (kunden_aus_bericht).
+            // The rollback guard of update.sh (kunden_aus_bericht) reads „Vor der Migration: N Kunden“.
             let text: Vec<String> = je.iter().map(|(s, n)| format!("{s} {n}")).collect();
             tracing::info!(
                 "Vor der Migration: {kunden} Kunden, Kontakte je Status: {}", // old-wording: update.sh reads this line
@@ -252,9 +253,9 @@ impl Store {
         // Photos of the table `fotos` (also those stored by the previous image after a way back) become media.
         self.adopt_photos().await?;
         self.repair_media_sizes().await?;
-        // Newsletter 1 je Kunde, Abos aus contacts, Ausgaben zuordnen. Im Swarm laufen beim Update noch alte
-        // Repliken, die `contacts` ohne `abos` schreiben: eine Abweichung wird darum erst nach erneutem Abgleich
-        // gemeldet (drei Versuche).
+        // Newsletter 1 per customer, subscriptions from contacts, assign issues. In Swarm old replicas still run during
+        // an update and write `contacts` without `abos`: a deviation is therefore only reported after reconciling again
+        // (three attempts).
         let mut p = crate::newsletter::Pruefung::default();
         for versuch in 0..3 {
             if versuch > 0 {
@@ -289,9 +290,9 @@ impl Store {
         Ok(())
     }
 
-    /// Was `adresse_aendern` mit dieser Adresse täte, ohne etwas zu ändern (für die Rückfrage vor der Mail).
+    /// What `adresse_aendern` would do with this address without changing anything (for the prompt before the mail).
     pub async fn adresse_fall(&self, id: u64, email: &str) -> Result<AdressFall, StoreError> {
-        // nl-frei: Aufrufer hat `kontakt_gate` bestanden (Rückfrage vor der Mail)
+        // nl-frei: the caller has passed `kontakt_gate` (prompt before the mail)
         let (status, alt, offen): (String, String, Option<String>) = sqlx::query_as(
             "SELECT status, email, request_email FROM contacts WHERE id = ? AND mandant_id = ?",
         )
@@ -311,7 +312,7 @@ impl Store {
                 AdressFall::Abgelehnt
             });
         }
-        // nl-frei: Aufrufer hat `kontakt_gate` bestanden: nur die Zahl, ob die Adresse beim Kunden schon belegt ist
+        // nl-frei: the caller has passed `kontakt_gate`: only the number, whether the customer already has the address
         let belegt: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND email_norm = ?",
         )
@@ -328,10 +329,9 @@ impl Store {
         })
     }
 
-    /// Neue Adresse durch Mitarbeiter, sie braucht die Bestätigung. Bei Angemeldeten bleibt bis dahin die
-    /// alte; eine nie bestätigte Adresse wird sofort ersetzt. Anmeldung und Einwilligung bleiben stehen.
-    /// Liefert das Bestätigungs-Token oder `None`, wenn mit der bisherigen Adresse ein offener Wechsel
-    /// verworfen wurde.
+    /// New address entered by staff, it needs confirmation. For subscribed ones the old one stays until then; a never
+    /// confirmed address is replaced immediately. Signup and consent stay. Returns the confirmation token, or `None` if
+    /// an open change was discarded with the previous address.
     pub async fn adresse_aendern(
         &self,
         id: u64,
@@ -339,7 +339,7 @@ impl Store {
         now: DateTime<Utc>,
     ) -> Result<Option<String>, StoreError> {
         let mut tx = self.pool.begin().await?;
-        // nl-frei: Aufrufer hat `kontakt_gate` bestanden
+        // nl-frei: the caller has passed `kontakt_gate`
         let (status, alt, offen): (String, String, Option<String>) = sqlx::query_as(
             "SELECT status, email, request_email FROM contacts WHERE id = ? AND mandant_id = ? FOR UPDATE",
         )
@@ -364,7 +364,7 @@ impl Store {
             if offen.is_none() {
                 return abgelehnt("Das ist schon die Adresse dieses Empfängers.");
             }
-            // nl-frei: Aufrufer hat `kontakt_gate` bestanden
+            // nl-frei: the caller has passed `kontakt_gate`
             sqlx::query(
                 "UPDATE contacts SET request_email = NULL, confirm_token = NULL, \
                  confirm_expires_at = NULL WHERE id = ?",
@@ -376,7 +376,7 @@ impl Store {
             tx.commit().await?;
             return Ok(None);
         }
-        // nl-frei: Aufrufer hat `kontakt_gate` bestanden
+        // nl-frei: the caller has passed `kontakt_gate`
         let belegt: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND email_norm = ?",
         )
@@ -388,13 +388,13 @@ impl Store {
             return abgelehnt("Diese Adresse steht schon in der Liste.");
         }
         let token = crate::links::new_token();
-        // Nie bestätigt (Tippfehler beim Eintragen): nichts, was weiter gelten müsste.
+        // Never confirmed (typo when entering): nothing that would have to stay valid.
         let q = if status == STATUS_PENDING {
             adresse_notieren(&mut tx, id, &alt, email, None, now).await?;
-            // nl-frei: Aufrufer hat `kontakt_gate` bestanden
+            // nl-frei: the caller has passed `kontakt_gate`
             "UPDATE contacts SET email = ?, confirm_token = ?, confirm_expires_at = ? WHERE id = ?"
         } else {
-            // nl-frei: Aufrufer hat `kontakt_gate` bestanden
+            // nl-frei: the caller has passed `kontakt_gate`
             "UPDATE contacts SET request_email = ?, confirm_token = ?, confirm_expires_at = ? WHERE id = ?"
         };
         sqlx::query(q)
@@ -406,15 +406,15 @@ impl Store {
             .await?;
         crate::newsletter::abo_abgleichen(&mut tx, id).await?;
         if status == STATUS_PENDING {
-            // Der Link an die alte (falsche) Adresse gilt nicht mehr; der neue gehört zu einem wartenden Abo.
-            // nl-frei: Aufrufer hat `kontakt_gate` bestanden
+            // The link to the old (wrong) address no longer counts; the new one belongs to a pending subscription.
+            // nl-frei: the caller has passed `kontakt_gate`
             sqlx::query(
                 "UPDATE abos SET confirm_token = NULL, confirm_expires_at = NULL WHERE contact_id = ?",
             )
             .bind(id)
             .execute(&mut *tx)
             .await?;
-            // nl-frei: Aufrufer hat `kontakt_gate` bestanden
+            // nl-frei: the caller has passed `kontakt_gate`
             sqlx::query(
                 "UPDATE abos SET confirm_token = ?, confirm_expires_at = ? WHERE contact_id = ? \
                  AND status = 'pending' ORDER BY id LIMIT 1",
@@ -429,8 +429,8 @@ impl Store {
         Ok(Some(token))
     }
 
-    /// Kontakt einer angemeldeten Adresse für eine Mail mit neuem Abmelde-Link. `NotFound`, wenn die
-    /// Adresse nicht angemeldet ist oder die Grenze je Empfänger erreicht ist (dann keine Mail).
+    /// Contact of a subscribed address for a mail with a new unsubscribe link. `NotFound` if the address is not
+    /// subscribed or the limit per recipient is reached (then no mail).
     pub async fn unsubscribe_link_contact(
         &self,
         email: &str,
@@ -462,8 +462,8 @@ impl Store {
     }
 }
 
-/// Was eine neue Adresse für einen Empfänger bedeutet: nichts zu fragen (`Verwerfen`, `Abgelehnt`: es geht keine
-/// Mail raus), die nie bestätigte Adresse wird sofort ersetzt, oder die alte gilt bis zur Bestätigung weiter.
+/// What a new address means for a recipient: nothing to ask (`Verwerfen`, `Abgelehnt`: no mail goes out), the never
+/// confirmed address is replaced immediately, or the old one stays valid until confirmation.
 #[derive(Debug, PartialEq, Eq)]
 pub enum AdressFall {
     Verwerfen,
@@ -493,22 +493,22 @@ pub(crate) async fn adresse_notieren(
     Ok(())
 }
 
-/// Vergleichsschlüssel einer (normalisierten) Adresse, wie die Spalte `email_norm` ihn für ASCII bildet.
-/// Der Vergleich ist exakt (utf8mb4_bin): Zeichen außerhalb von ASCII werden nicht auf ASCII abgebildet.
+/// Comparison key of a (normalised) address, as the column `email_norm` forms it for ASCII. The comparison is exact
+/// (utf8mb4_bin): characters outside ASCII are not mapped to ASCII.
 pub fn norm_key(email: &str) -> String {
     email.to_ascii_lowercase()
 }
 
-/// Zeitpunkt in UTC, auf Millisekunden gekürzt (Genauigkeit der Spalten).
+/// Time in UTC, truncated to milliseconds (precision of the columns).
 pub(crate) fn millis(t: DateTime<Utc>) -> NaiveDateTime {
     let n = t.naive_utc();
     n - Duration::nanoseconds(i64::from(n.and_utc().timestamp_subsec_nanos() % 1_000_000))
 }
 
-/// Grenze je Empfänger und Mailart: höchstens eine Mail je [`notify_gap`] und [`NOTIFY_PER_DAY`] in
-/// 24 Stunden. Liefert `true` und vermerkt die Mail, wenn sie raus darf. Erwartet die Zeile des Kontakts
-/// gesperrt (`FOR UPDATE`), damit gleichzeitige Anfragen nacheinander zählen.
-/// Ob für diesen Empfänger gerade keine Mail dieser Art mehr rausgehen darf (Mindestabstand oder Tageshöchstzahl).
+/// Limit per recipient and kind of mail: at most one mail per [`notify_gap`] and [`NOTIFY_PER_DAY`] in 24 hours.
+/// Returns `true` and records the mail if it may go out. Expects the contact's row locked (`FOR UPDATE`), so that
+/// concurrent requests count one after another. Whether no further mail of this kind may go out to this recipient right
+/// now (minimum interval or daily maximum).
 pub(crate) async fn notify_gesperrt<'e, E: sqlx::MySqlExecutor<'e>>(
     ex: E,
     contact_id: u64,
@@ -539,7 +539,7 @@ pub(crate) async fn notify(
         .bind(millis(now - Duration::days(2)))
         .execute(&mut **tx)
         .await?;
-    // nl-frei: Öffentlicher Weg: Anmeldung, Bestätigung, Abmeldung und Spiegel von Stufe B, keine Sicht der Verwaltung
+    // nl-frei: Öffentlicher Weg: signup, confirmation, unsubscribe and stage B mirror, not a view of the administration
     sqlx::query("INSERT INTO notify_log (contact_id, kind, sent_at) VALUES (?, ?, ?)")
         .bind(contact_id)
         .bind(kind)
@@ -557,7 +557,7 @@ pub(crate) async fn notify_daily(
     kind: &str,
     now: DateTime<Utc>,
 ) -> Result<bool, StoreError> {
-    // nl-frei: Öffentlicher Weg: Eintragung über ein Formular; die Nummer stammt aus der Suche nach der Adresse des Kunden
+    // nl-frei: Öffentlicher Weg: entry via a form; the number comes from the lookup of the customer's address
     sqlx::query("SELECT id FROM contacts WHERE id = ? FOR UPDATE")
         .bind(contact_id)
         .fetch_optional(&mut **tx)
@@ -573,7 +573,7 @@ pub(crate) async fn notify_daily(
     if recent > 0 {
         return Ok(false);
     }
-    // nl-frei: Öffentlicher Weg: Eintragung über ein Formular, keine Sicht der Verwaltung
+    // nl-frei: Öffentlicher Weg: entry via a form, not a view of the administration
     sqlx::query("INSERT INTO notify_log (contact_id, kind, sent_at) VALUES (?, ?, ?)")
         .bind(contact_id)
         .bind(kind)
@@ -640,14 +640,14 @@ pub mod testdb {
         crate::links::new_token().replace(['-', '_'], "x")[..len].to_lowercase()
     }
 
-    /// Erwartet `TEST_DATABASE_URL` (Server-Adresse mit Rechten zum Anlegen von Datenbanken).
+    /// Expects `TEST_DATABASE_URL` (server address with rights to create databases).
     pub async fn fresh() -> Store {
         Store::connect(&fresh_url().await)
             .await
             .expect("Store öffnen")
     }
 
-    /// Legt eine leere Datenbank an und liefert ihre Adresse.
+    /// Creates an empty database and returns its address.
     pub async fn fresh_url() -> String {
         let base = server_url();
         let name = format!("t_{}_{}", current_run().id, random(8));
@@ -1164,7 +1164,7 @@ mod tests {
             .unwrap()
             .expect("Token")
             .0;
-        // Bis zur Bestätigung bleibt die Abmeldung samt Nachweis stehen (Audit F2).
+        // Until confirmation the unsubscribe stays, including its proof (audit F2).
         let c = s.contact_by_email("zurueck@example.test").await.unwrap();
         assert_eq!(c.status, STATUS_UNSUBSCRIBED);
         assert_eq!(c.source, "website");
@@ -1211,7 +1211,7 @@ mod tests {
         assert_eq!(c.status, STATUS_SUBSCRIBED);
     }
 
-    /// Status und Einwilligungsnachweis eines Kontakts.
+    /// Status and proof of consent of a contact.
     fn nachweis(c: &Contact) -> impl PartialEq + std::fmt::Debug + use<> {
         (
             c.status.clone(),
@@ -1225,8 +1225,8 @@ mod tests {
         )
     }
 
-    /// F2 (Audit 03.12.): Eine Neuanmeldung ohne Bestätigung ändert weder Status noch Nachweis eines
-    /// abgemeldeten, bereinigten oder wartenden Kontakts. Erst die Bestätigung übernimmt die neue Anmeldung.
+    /// F2 (audit 03.12.): a new signup without confirmation changes neither status nor proof of an unsubscribed,
+    /// cleaned or pending contact. Only the confirmation takes over the new signup.
     #[tokio::test]
     async fn fremde_neuanmeldung_aendert_abmeldung_und_nachweis_nicht() {
         let s = testdb::fresh().await;
@@ -1256,7 +1256,7 @@ mod tests {
         assert_eq!(nachher.status, STATUS_UNSUBSCRIBED);
         assert_eq!(nachher.unsubscribed_at, ts("2026-12-03 11:00:00"));
         assert_eq!(nachher.confirm_ip.as_deref(), Some("192.0.2.20"));
-        // Erst die Bestätigung (Nachweis des Postfachs) übernimmt die neue Anmeldung.
+        // Only the confirmation (proof of the mailbox) takes over the new signup.
         let c = s
             .confirm(&t2, t0() + Duration::hours(3), "198.51.100.67")
             .await
@@ -1271,7 +1271,7 @@ mod tests {
         assert_eq!(c.unsubscribed_at, None);
         assert_eq!(c.unsubscribe_token, c0.unsubscribe_token);
 
-        // Bereinigt: ebenso.
+        // Cleaned: likewise.
         sqlx::query(
             "INSERT INTO contacts (email, status, source, unsubscribe_token, unsubscribed_at) VALUES (?, ?, 'import', ?, ?)",
         )
@@ -1293,7 +1293,7 @@ mod tests {
             STATUS_SUBSCRIBED
         );
 
-        // Wartend: die erste Anmeldung bleibt Nachweis, bis eine bestätigt wird.
+        // Pending: the first signup stays the proof until one is confirmed.
         signup(&s, "warte@example.test", t0()).await;
         let vorher = s.contact_by_email("warte@example.test").await.unwrap();
         let t4 = s
