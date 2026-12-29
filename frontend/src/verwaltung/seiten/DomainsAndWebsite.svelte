@@ -1,10 +1,12 @@
 <script lang="ts">
-  // "Domains & Website" (card 5F17216F): the address the links in mails use and the connection of the own website.
-  // Both left "Einstellungen"; the domain cards with their DNS entries follow with their own card.
+  // "Domains & Website": one card per domain with its DNS entries (card 3E4351D2), then the address the links in
+  // mails use and the connection of the own website (card 5F17216F). Each part only with its right.
   import { onMount } from 'svelte';
+  import { Plus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app } from '../api.svelte';
   import ConfirmDialog from '../ConfirmDialog.svelte';
+  import DomainCards from '../DomainCards.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
@@ -26,6 +28,9 @@
   let value = $state<LinkAddress | null>(null);
   let failure = $state<string | null>(null);
   let asking = $state(false);
+  let adding = $state(false);
+  const domainRight = $derived(app.darf('mailserver.verwalten'));
+  const addressRight = $derived(app.darf('kunde.verwalten'));
   let running = $state(false);
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
 
@@ -35,7 +40,9 @@
     if (r.status !== 200) failure = r.fehler;
     else value = r.daten;
   }
-  onMount(load);
+  onMount(() => {
+    if (addressRight) void load();
+  });
 
   async function removeConnection() {
     running = true;
@@ -52,7 +59,7 @@
 </script>
 
 {#snippet cards(address: LinkAddress)}
-  <div class="grid max-w-3xl gap-4">
+  <div class="grid gap-4">
     <LinkAddressCard value={address} editable saved={load} />
     <section class="grid gap-3 rounded-xl border p-4" aria-labelledby="website">
       <div>
@@ -74,15 +81,26 @@
   {#snippet details()}
     <span class="block truncate" title={app.sitzung?.mandant.name}>Für den Newsletter „{app.sitzung?.mandant.name}“</span>
   {/snippet}
+  {#snippet actions()}
+    {#if domainRight}
+      <Button class="max-lg:h-11 max-sm:flex-1" onclick={() => (adding = true)}><Plus size={16} aria-hidden="true" />Domain hinzufügen</Button>
+    {/if}
+  {/snippet}
 </Kopf>
 
-{#if failure}
-  <Ladefehler text={failure} erneut={load} />
-{:else if !value}
-  <Laden form="formular">{@render cards(EXAMPLE)}</Laden>
-{:else}
-  <div class="inhalt-ein">{@render cards(value)}</div>
-{/if}
+<!-- The cards scroll, the head with "Domain hinzufügen" stays (card CF59EC27). -->
+<div class="page-scroll grid max-w-4xl content-start gap-4">
+  {#if domainRight}<DomainCards bind:adding />{/if}
+  {#if addressRight}
+    {#if failure}
+      <Ladefehler text={failure} erneut={load} />
+    {:else if !value}
+      <Laden form="formular">{@render cards(EXAMPLE)}</Laden>
+    {:else}
+      <div class="inhalt-ein">{@render cards(value)}</div>
+    {/if}
+  {/if}
+</div>
 
 <ConfirmDialog bind:open={asking} title="Anbindung der Website entfernen?" action="Anbindung entfernen" text="Der Schlüssel der Website gilt dann nicht mehr. Anmeldungen über die Website werden abgewiesen, bis eine neue Schlüsseldatei eingerichtet ist."
   onconfirm={() => void removeConnection()} />

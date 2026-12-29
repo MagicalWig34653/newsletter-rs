@@ -73,6 +73,8 @@
   and new state) into before/after clips (needs ffmpeg and img2webp)
 - `make customer-domain-images` – images of the address in e-mails (settings, form dialog, reader page on the
   customer address), light and dark, phone and computer (`docs/bilder/kundendomain/`)
+- `make domain-images` – domain cards with their DNS entries (empty, adding, entries, not checked), 390 px and desktop,
+  light and dark (`docs/bilder/domains/`), also a browser test
 - `make bilder-mandanten` – images of the customer interface, light and dark (`docs/bilder/mandanten/`)
 - `make bilder-node` – screens for the preferred node (settings.sh selection, setup.sh overview, dry run) light and dark
   to `docs/bilder/deploy/swarm-node-*.png`

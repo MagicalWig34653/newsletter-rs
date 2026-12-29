@@ -37,6 +37,9 @@ mod contact_delete;
 mod customer_domains;
 #[path = "e2e_teile/customer_lifecycle.rs"]
 mod customer_lifecycle;
+#[path = "e2e_teile/domains.rs"]
+mod domains;
+
 #[path = "e2e_teile/draft_delete.rs"]
 mod draft_delete;
 #[path = "e2e_teile/draft_editor.rs"]
