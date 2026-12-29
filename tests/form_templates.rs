@@ -1,0 +1,707 @@
+//! HTML of the sign-up forms (card 656D40E8) against a real MariaDB: template of a newsletter and own HTML of a form
+//! from the draft to the website, versions, the own right, the assistant, and what is refused.
+
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+use aufbau::{MemMailer, datenbank, options, rp};
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode};
+use chrono::{DateTime, Duration, TimeZone, Utc};
+use http_body_util::BodyExt;
+use newsletter::benutzer::{self, EDIT_FORM_HTML, RECHTE};
+use newsletter::installation::Installation;
+use newsletter::passkey::testgeraet;
+use newsletter::proxy::TrustedProxies;
+use newsletter::store::Store;
+use newsletter::web::{Options, router};
+use serde_json::{Value, json};
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use tower::ServiceExt;
+
+const PUBLIC: &str = "http://news.example.test";
+const DENIED: &str = "Dafür fehlt dir das Recht.";
+
+struct Env {
+    app: Router,
+    st: Store,
+    now: Arc<Mutex<DateTime<Utc>>>,
+    mcp: Arc<newsletter::mcp::Server>,
+}
+
+struct Resp {
+    status: StatusCode,
+    body: String,
+}
+
+impl Resp {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap_or_else(|e| panic!("no JSON ({e}): {}", self.body))
+    }
+    fn ok(&self) -> Value {
+        assert_eq!(self.status, StatusCode::OK, "{}", self.body);
+        self.json()
+    }
+}
+
+struct Person {
+    id: u64,
+    token: String,
+    csrf: String,
+}
+
+async fn env() -> Env {
+    let st = datenbank("newsletter@example.test").await;
+    let now = Arc::new(Mutex::new(
+        Utc.with_ymd_and_hms(2026, 12, 29, 10, 0, 0).unwrap(),
+    ));
+    let n = now.clone();
+    let installation = Installation::neu(false, vec![], TrustedProxies::default());
+    let o = options(&st, Arc::new(MemMailer::default()), PUBLIC, installation);
+    let mcp = o.mcp.clone();
+    let app = router(Options {
+        clock: Arc::new(move || *n.lock().unwrap()),
+        passkey: Some(rp(PUBLIC)),
+        ..o
+    });
+    Env { app, st, now, mcp }
+}
+
+impl Env {
+    fn t(&self) -> DateTime<Utc> {
+        *self.now.lock().unwrap()
+    }
+
+    fn later(&self, d: Duration) {
+        *self.now.lock().unwrap() += d;
+    }
+
+    async fn send(&self, mut r: Request<Body>) -> Resp {
+        r.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 1], 40000))));
+        let res = self.app.clone().oneshot(r).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        Resp {
+            status,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        }
+    }
+
+    async fn get(&self, p: &Person, uri: &str) -> Resp {
+        let b = Request::builder()
+            .uri(uri)
+            .header("cookie", format!("nl_verwaltung={}", p.token));
+        self.send(b.body(Body::empty()).unwrap()).await
+    }
+
+    async fn post(&self, p: &Person, uri: &str, v: Value) -> Resp {
+        let b = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("origin", PUBLIC)
+            .header("cookie", format!("nl_verwaltung={}", p.token))
+            .header("x-csrf-token", &p.csrf);
+        self.send(b.body(Body::from(v.to_string())).unwrap()).await
+    }
+
+    /// What a website gets for a form; `origin` like a browser on another website sends it.
+    async fn website(&self, public_id: &str) -> Resp {
+        let b = Request::builder()
+            .uri(format!("/embed/forms/{public_id}"))
+            .header("origin", "https://www.example.test");
+        self.send(b.body(Body::empty()).unwrap()).await
+    }
+
+    async fn session(&self, id: u64) -> Person {
+        let (token, csrf) = benutzer::sitzung_anlegen(&self.st, id, "192.0.2.1", self.t())
+            .await
+            .unwrap();
+        Person { id, token, csrf }
+    }
+
+    async fn admin(&self) -> Person {
+        let (id, _) = testgeraet::person(
+            &self.st,
+            &rp(PUBLIC),
+            "chef@example.test",
+            "Chef",
+            &["Verwaltung"],
+            self.t(),
+        )
+        .await;
+        self.session(id).await
+    }
+
+    async fn with_rights(&self, name: &str, rights: &[&str]) -> Person {
+        benutzer::create_role(&self.st, name, "", rights, "web", None, self.t())
+            .await
+            .unwrap();
+        let (id, _) = benutzer::anlegen(
+            &self.st,
+            &format!("{}@example.test", name.to_lowercase()),
+            name,
+            &[name],
+            None,
+            benutzer::link_ttl(),
+            self.t(),
+        )
+        .await
+        .unwrap();
+        self.session(id).await
+    }
+
+    async fn form(&self, p: &Person, v: Value) -> Value {
+        self.post(p, "/admin/api/ways", v).await.ok();
+        let all = self.get(p, "/admin/api/ways").await.ok();
+        all.as_array()
+            .unwrap()
+            .iter()
+            .max_by_key(|w| w["id"].as_u64())
+            .unwrap()
+            .clone()
+    }
+
+    async fn tool(&self, p: &Person, tool: &str, args: Value) -> (bool, Value, String) {
+        let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                         "params": {"name": tool, "arguments": args}});
+        let a = self
+            .mcp
+            .handle_fuer(&msg.to_string(), Some(p.id))
+            .await
+            .unwrap();
+        let r = &a["result"];
+        (
+            r["isError"] == json!(true),
+            r["structuredContent"].clone(),
+            r["content"][0]["text"].as_str().unwrap_or_default().into(),
+        )
+    }
+
+    async fn log(&self) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT action FROM audit_log WHERE action LIKE 'form_template.%' ORDER BY id",
+        )
+        .fetch_all(self.st.pool())
+        .await
+        .unwrap()
+    }
+}
+
+/// A complete form with its own markup in the consent; `mark` is a class to recognise it by.
+fn html(mark: &str) -> String {
+    format!(
+        "<h3>{{{{heading}}}}</h3>\n<div class=\"row {mark}\">\n  <label class=\"nl-field\">E-Mail-Adresse\n    \
+         <input type=\"email\" name=\"email\" class=\"nl-email\"></label>\n</div>\n\
+         <label class=\"nl-consent\"><input type=\"checkbox\" name=\"consent\"><span class=\"box\"></span>\n  \
+         <span class=\"text\">{{{{consent_text}}}}</span></label>\n\
+         <p><a href=\"{{{{privacy_url}}}}\">Datenschutz</a></p>\n\
+         <button type=\"submit\" class=\"nl-submit\">{{{{button_label}}}}</button>\n<p class=\"nl-status\"></p>"
+    )
+}
+
+fn system_form(name: &str) -> Value {
+    json!({"name": name, "integration": "domain", "field_source": "system", "heading": "Neues aus der Praxis",
+           "button_label": "Dabei sein", "consent_text": "Ja, schickt mir <Post>.",
+           "privacy_url": "https://www.example.test/datenschutz"})
+}
+
+/// The whole way: the draft stays inside, publishing changes the website, and nothing on the website is touched.
+#[tokio::test]
+async fn a_published_template_reaches_the_website_without_a_new_code() {
+    let e = env().await;
+    let p = e.admin().await;
+    let way = e.form(&p, system_form("Startseite")).await;
+    let id = way["id"].as_u64().unwrap();
+    let public_id = way["public_id"].as_str().unwrap();
+    let code = way["snippet"].as_str().unwrap().to_string();
+    assert!(
+        code.contains("/embed/v1.js") && !code.contains("<input"),
+        "{code}"
+    );
+    assert_eq!(way["embed_seen_at"], Value::Null);
+
+    // The template the program brings along, with the texts of the form as text.
+    let shipped = e.website(public_id).await.ok()["parts"].to_string();
+    for part in [
+        "Neues aus der Praxis",
+        "Dabei sein",
+        "Ja, schickt mir <Post>.",
+        "https://www.example.test/datenschutz",
+    ] {
+        assert!(shipped.contains(part), "{part}: {shipped}");
+    }
+    let state = e.get(&p, "/admin/api/form-templates/newsletter").await.ok();
+    assert_eq!(state["published"], false);
+    assert_eq!(
+        state["forms"][0]["effect"], "changes",
+        "the website asked once: {state}"
+    );
+
+    // A draft, also one with mistakes, changes nothing outside; it cannot be published.
+    let url = "/admin/api/form-templates/newsletter";
+    let v = e
+        .post(
+            &p,
+            url,
+            json!({"html": "<p onclick=\"x()\">halb", "revision": state["revision"]}),
+        )
+        .await
+        .ok();
+    assert_eq!(v["has_draft"], true);
+    assert_eq!(v["html"], "<p onclick=\"x()\">halb", "kept as typed");
+    let r = e.post(&p, &format!("{url}/publish"), json!({})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(r.json()["field"], "html");
+    assert!(!r.json()["problems"].as_array().unwrap().is_empty());
+    assert_eq!(
+        e.website(public_id).await.ok()["parts"].to_string(),
+        shipped
+    );
+
+    e.later(Duration::minutes(1));
+    let v = e.post(&p, url, json!({"html": html("one")})).await.ok();
+    assert_eq!(v["problems"], json!([]), "{v}");
+    assert_eq!(
+        e.website(public_id).await.ok()["parts"].to_string(),
+        shipped
+    );
+    e.post(
+        &p,
+        &format!("{url}/publish"),
+        json!({"revision": v["revision"]}),
+    )
+    .await
+    .ok();
+    let first = e.website(public_id).await.ok()["parts"].to_string();
+    assert!(
+        first.contains("row one") && first.contains("Dabei sein"),
+        "{first}"
+    );
+    let again = e.get(&p, "/admin/api/ways").await.ok();
+    assert_eq!(
+        again[0]["snippet"],
+        code.as_str(),
+        "the code on the website stays the same"
+    );
+
+    // The own HTML of a form: only this form changes, then it goes back.
+    let other = e.form(&p, system_form("Fußzeile")).await;
+    let own = format!("/admin/api/form-templates/{id}");
+    let v = e.get(&p, &own).await.ok();
+    assert_eq!(v["html"], html("one"), "it starts with the template");
+    e.post(&p, &own, json!({"html": html("two")})).await.ok();
+    let v = e.post(&p, &format!("{own}/publish"), json!({})).await.ok();
+    assert_eq!(v["own_in_use"], true);
+    assert!(e.website(public_id).await.body.contains("row two"));
+    assert!(
+        e.website(other["public_id"].as_str().unwrap())
+            .await
+            .body
+            .contains("row one")
+    );
+    let v = e
+        .post(&p, &format!("{own}/use-newsletter"), json!({}))
+        .await
+        .ok();
+    assert_eq!(v["own_in_use"], false);
+    assert!(e.website(public_id).await.body.contains("row one"));
+
+    assert_eq!(
+        e.log().await,
+        [
+            "form_template.draft",
+            "form_template.publish",
+            "form_template.draft",
+            "form_template.publish",
+            "form_template.use_newsletter"
+        ],
+        "one line per step, not per pause while typing"
+    );
+}
+
+#[tokio::test]
+async fn form_template_versions_come_back_as_a_draft_and_drafts_can_be_dropped() {
+    let e = env().await;
+    let p = e.admin().await;
+    let way = e.form(&p, system_form("Startseite")).await;
+    let public_id = way["public_id"].as_str().unwrap();
+    let url = "/admin/api/form-templates/newsletter";
+    for mark in ["one", "two"] {
+        e.later(Duration::minutes(1));
+        e.post(&p, url, json!({"html": html(mark)})).await.ok();
+        e.post(&p, &format!("{url}/publish"), json!({})).await.ok();
+    }
+    let v = e.get(&p, url).await.ok();
+    let versions = v["versions"].as_array().unwrap();
+    assert_eq!(versions.len(), 2, "{v}");
+    assert_eq!(versions[0]["published_by"], "Chef");
+    assert_eq!(
+        versions[1]["published_at"],
+        Value::Null,
+        "the shipped template"
+    );
+    e.later(Duration::minutes(1));
+    let v = e
+        .post(
+            &p,
+            &format!("{url}/restore"),
+            json!({"version": versions[0]["id"]}),
+        )
+        .await
+        .ok();
+    assert_eq!(v["html"], html("one"));
+    assert!(
+        e.website(public_id).await.body.contains("row two"),
+        "still what was published"
+    );
+    let v = e.post(&p, &format!("{url}/discard"), json!({})).await.ok();
+    assert_eq!(
+        (&v["has_draft"], &v["html"]),
+        (&json!(false), &json!(html("two")))
+    );
+    let r = e.post(&p, &format!("{url}/discard"), json!({})).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let r = e
+        .post(&p, &format!("{url}/restore"), json!({"version": 999_999}))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let log = e.log().await;
+    assert_eq!(
+        log[log.len() - 2..],
+        ["form_template.restore", "form_template.discard"]
+    );
+
+    // Two people at once: the second one is told instead of overwriting the first.
+    let seen = e.get(&p, url).await.ok()["revision"].clone();
+    e.later(Duration::minutes(1));
+    e.post(&p, url, json!({"html": html("mine"), "revision": seen}))
+        .await
+        .ok();
+    for (step, body) in [
+        ("", json!({"html": html("yours"), "revision": seen})),
+        ("/publish", json!({"revision": seen})),
+        ("/discard", json!({"revision": seen})),
+    ] {
+        let r = e.post(&p, &format!("{url}{step}"), body).await;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{step} {}", r.body);
+        assert_eq!(r.json()["conflict"], true, "{step}");
+    }
+    assert_eq!(e.get(&p, url).await.ok()["html"], html("mine"));
+}
+
+/// Everything that could run, load or lead away is refused by the server, whoever asks, and never reaches a website.
+#[tokio::test]
+async fn hostile_form_html_is_refused_by_the_server_everywhere() {
+    let e = env().await;
+    let p = e.admin().await;
+    let way = e.form(&p, system_form("Startseite")).await;
+    let public_id = way["public_id"].as_str().unwrap();
+    let before = e.website(public_id).await.body;
+    let url = "/admin/api/form-templates/newsletter";
+    for bad in [
+        "<script>alert(1)</script>",
+        "<img src=\"x\" onerror=\"alert(1)\">",
+        "<p onclick=\"alert(1)\">x</p>",
+        "<a href=\"javascript:alert(1)\">x</a>",
+        "<a href=\"&#106;avascript:alert(1)\">x</a>",
+        "<iframe src=\"https://other.example.test\"></iframe>",
+        "<object data=\"https://other.example.test\"></object>",
+        "<form action=\"https://other.example.test\"></form>",
+        "<button formaction=\"https://other.example.test\">x</button>",
+        "<style>@import 'https://other.example.test'</style>",
+        "<p style=\"background:url(http://169.254.169.254/)\">x</p>",
+        "<svg><script>alert(1)</script></svg>",
+    ] {
+        let whole = format!("{}{bad}", html("bad"));
+        e.post(&p, url, json!({"html": whole})).await.ok();
+        let r = e.post(&p, &format!("{url}/publish"), json!({})).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {}",
+            r.body
+        );
+        let (err, _, text) = e
+            .tool(&p, "form_template_publish", json!({"confirm": true}))
+            .await;
+        assert!(
+            err && text.starts_with("Nicht veröffentlichbar"),
+            "{bad}: {text}"
+        );
+        // Not even straight into the table: delivery checks again and shows the next one that is fine.
+        sqlx::query("UPDATE form_templates SET html = draft_html, published_at = NOW(3)")
+            .execute(e.st.pool())
+            .await
+            .unwrap();
+        assert_eq!(e.website(public_id).await.body, before, "{bad}");
+        sqlx::query("UPDATE form_templates SET html = NULL, published_at = NULL")
+            .execute(e.st.pool())
+            .await
+            .unwrap();
+        // The preview shows what is allowed of it, as a page without scripts.
+        let v = e
+            .post(&p, &format!("{url}/preview"), json!({"html": whole}))
+            .await
+            .ok();
+        assert!(!v["problems"].as_array().unwrap().is_empty(), "{bad}");
+        let page = e.get(&p, v["url"].as_str().unwrap()).await;
+        assert_eq!(page.status, StatusCode::OK);
+        for word in ["<script", "alert(1)", "other.example.test", "169.254"] {
+            assert!(!page.body.contains(word), "{bad}: {word} in {}", page.body);
+        }
+    }
+}
+
+#[tokio::test]
+async fn website_look_is_never_read_from_internal_or_foreign_addresses() {
+    let e = env().await;
+    let p = e.admin().await;
+    let (err, _, text) = e
+        .tool(
+            &p,
+            "signup_protection_save",
+            json!({"enabled": true, "forms": true, "form_hosts": ["www.example.test"]}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    for url in [
+        "",
+        "http://127.0.0.1/",
+        "https://127.0.0.1/",
+        "https://[::1]/",
+        "https://localhost/",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://192.168.1.1/",
+        "https://other.example.test/",
+        "http://www.example.test/",
+        "https://user:pw@www.example.test/",
+        "https://www.example.test:8443/",
+        "file:///etc/passwd",
+    ] {
+        let r = e
+            .post(&p, "/admin/api/form-look", json!({"url": url}))
+            .await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{url}: {}",
+            r.body
+        );
+        assert_eq!(r.json()["field"], "url", "{url}");
+        let (err, _, _) = e.tool(&p, "form_template_look", json!({"url": url})).await;
+        assert!(err, "{url}");
+    }
+    assert!(e.log().await.is_empty());
+    let v = e.get(&p, "/admin/api/form-templates/newsletter").await.ok();
+    assert_eq!(v["look"], Value::Null);
+}
+
+/// Who manages forms but does not have the right for the HTML can look and preview, and change nothing: neither in
+/// the administration nor through the assistant.
+#[tokio::test]
+async fn changing_form_html_needs_its_own_right() {
+    let e = env().await;
+    let admin = e.admin().await;
+    let way = e.form(&admin, system_form("Startseite")).await;
+    let id = way["id"].as_u64().unwrap();
+    let all_but: Vec<&str> = RECHTE
+        .iter()
+        .map(|(r, _)| *r)
+        .filter(|r| *r != EDIT_FORM_HTML)
+        .collect();
+    let p = e.with_rights("Redaktion", &all_but).await;
+    for target in ["newsletter".to_string(), id.to_string()] {
+        let url = format!("/admin/api/form-templates/{target}");
+        e.get(&p, &url).await.ok();
+        e.post(&p, &format!("{url}/preview"), json!({"html": html("x")}))
+            .await
+            .ok();
+        for step in ["", "/publish", "/discard", "/restore", "/use-newsletter"] {
+            let r = e
+                .post(
+                    &p,
+                    &format!("{url}{step}"),
+                    json!({"html": html("x"), "version": 1}),
+                )
+                .await;
+            assert_eq!(r.status, StatusCode::FORBIDDEN, "{url}{step}: {}", r.body);
+            assert_eq!(r.json()["recht"], EDIT_FORM_HTML);
+        }
+    }
+    let r = e
+        .post(
+            &p,
+            "/admin/api/form-look",
+            json!({"url": "https://www.example.test/"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let (err, _, text) = e.tool(&p, "form_template", json!({})).await;
+    assert!(!err, "{text}");
+    for (tool, args) in [
+        ("form_template_save", json!({"html": html("x")})),
+        ("form_template_discard", json!({})),
+        ("form_template_publish", json!({"confirm": true})),
+        ("form_template_restore", json!({"version": 1})),
+        (
+            "form_template_use_newsletter",
+            json!({"way": "Startseite", "confirm": true}),
+        ),
+        (
+            "form_template_look",
+            json!({"url": "https://www.example.test/"}),
+        ),
+    ] {
+        let (err, _, text) = e.tool(&p, tool, args).await;
+        assert!(err && text == DENIED, "{tool}: {text}");
+    }
+    assert!(e.log().await.is_empty());
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM form_templates WHERE html IS NOT NULL OR draft_html IS NOT NULL",
+    )
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(kept, 0);
+}
+
+/// The assistant does the same steps; what reaches websites only after the person agreed.
+#[tokio::test]
+async fn the_assistant_publishes_form_html_only_after_asking() {
+    let e = env().await;
+    let p = e.admin().await;
+    let way = e.form(&p, system_form("Startseite")).await;
+    let public_id = way["public_id"].as_str().unwrap();
+    e.website(public_id).await.ok();
+    let (err, v, text) = e
+        .tool(&p, "form_template_save", json!({"html": html("chat")}))
+        .await;
+    assert!(!err && v["has_draft"] == true, "{text}");
+    let (err, _, text) = e.tool(&p, "form_template_publish", json!({})).await;
+    assert!(
+        err && text.contains("Noch nichts veröffentlicht") && text.contains("„Startseite“"),
+        "{text}"
+    );
+    assert!(!e.website(public_id).await.body.contains("row chat"));
+    let (err, _, text) = e
+        .tool(&p, "form_template_publish", json!({"confirm": true}))
+        .await;
+    assert!(!err, "{text}");
+    assert!(e.website(public_id).await.body.contains("row chat"));
+
+    e.tool(
+        &p,
+        "form_template_save",
+        json!({"way": "Startseite", "html": html("own")}),
+    )
+    .await;
+    let (err, _, text) = e
+        .tool(
+            &p,
+            "form_template_publish",
+            json!({"way": "Startseite", "confirm": true}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert!(e.website(public_id).await.body.contains("row own"));
+    let (err, _, text) = e
+        .tool(
+            &p,
+            "form_template_use_newsletter",
+            json!({"way": "Startseite"}),
+        )
+        .await;
+    assert!(err && text.contains("confirm=true"), "{text}");
+    assert!(e.website(public_id).await.body.contains("row own"));
+    let (err, _, text) = e
+        .tool(
+            &p,
+            "form_template_use_newsletter",
+            json!({"way": "Startseite", "confirm": true}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert!(e.website(public_id).await.body.contains("row chat"));
+    let by: Vec<String> = sqlx::query_scalar("SELECT DISTINCT published_by FROM form_templates")
+        .fetch_all(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(by, ["Assistent"]);
+}
+
+/// Forms from before keep their fields on the website and their code; forms of another newsletter are out of reach.
+#[tokio::test]
+async fn other_forms_are_left_alone() {
+    let e = env().await;
+    let p = e.admin().await;
+    let old = e
+        .form(&p, json!({"name": "Alt", "integration": "domain"}))
+        .await;
+    let php = e
+        .form(&p, json!({"name": "PHP", "integration": "php"}))
+        .await;
+    assert_eq!(old["field_source"], "website");
+    let code = old["snippet"].as_str().unwrap();
+    assert!(
+        code.contains("<input") && !code.contains("/embed/"),
+        "{code}"
+    );
+    e.post(
+        &p,
+        "/admin/api/form-templates/newsletter",
+        json!({"html": html("new")}),
+    )
+    .await
+    .ok();
+    e.post(
+        &p,
+        "/admin/api/form-templates/newsletter/publish",
+        json!({}),
+    )
+    .await
+    .ok();
+    let now = e.get(&p, "/admin/api/ways").await.ok();
+    for (before, now) in [&old, &php].iter().zip(now.as_array().unwrap()) {
+        assert_eq!(before["snippet"], now["snippet"]);
+    }
+    let r = e
+        .get(&p, &format!("/admin/api/form-templates/{}", php["id"]))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    for id in [php["public_id"].as_str().unwrap(), "gibt-es-nicht"] {
+        let r = e.website(id).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{id}: {}", r.body);
+        assert!(!r.body.contains("<input"));
+    }
+
+    // The form belongs to another newsletter now: not to be read or changed from here.
+    sqlx::query("INSERT INTO mandanten (id, kennung, name) VALUES (2, 'zweite', 'Zweite Praxis')")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE optin_ways SET mandant_id = 2 WHERE id = ?")
+        .bind(old["id"].as_u64())
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let url = format!("/admin/api/form-templates/{}", old["id"]);
+    assert_eq!(e.get(&p, &url).await.status, StatusCode::NOT_FOUND);
+    for step in [
+        "",
+        "/preview",
+        "/publish",
+        "/discard",
+        "/restore",
+        "/use-newsletter",
+    ] {
+        let r = e
+            .post(&p, &format!("{url}{step}"), json!({"html": html("x")}))
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{step}: {}", r.body);
+    }
+}

@@ -1,12 +1,13 @@
-// Sign-up forms of this newsletter: one `<script src=".../forms/v1.js" defer>` per page sets up every form whose
-// `action` points here, wherever it stands and whenever it appears. The form's identifier is only in `action`.
+// Sign-up forms of this newsletter: one `<script src=".../embed/v1.js" async>` per page fills every
+// `[data-newsletter-form]` with its fields and sets up every form whose `action` points here, wherever it stands and
+// whenever it appears.
 // The path carries the contract with the markup: an incompatible change gets a new path, v1 stays.
 (() => {
   const self = document.currentScript;
   // A real script element only: `<img name="currentScript">` in a page's content would otherwise choose the address
   // everything else is loaded from (DOM clobbering).
   if (self?.tagName !== "SCRIPT" || !self.src) return;
-  const base = self.src.split(/[?#]/)[0].replace(/\/forms\/v1\.js$/, "");
+  const base = self.src.split(/[?#]/)[0].replace(/\/embed\/v1\.js$/, "");
   const ways = `${base}/api/ways/`;
   // The line may stand on a page several times: the first copy does the work.
   const registry = (window.nlForms ??= {});
@@ -50,7 +51,40 @@
     form.querySelector(".nl-status") && form.querySelector(".nl-submit") &&
     form.elements.email && form.elements.consent;
 
+  // The fields come as a list of names, attributes, styles and texts, built one by one: nothing in it is read as HTML.
+  const build = (part) => {
+    if (typeof part === "string") return document.createTextNode(part);
+    const [name, attributes, styles, children] = part;
+    const element = document.createElement(name);
+    for (const [key, value] of attributes) element.setAttribute(key, value);
+    for (const [key, value] of styles) element.style.setProperty(key, value);
+    element.append(...children.map(build));
+    return element;
+  };
+  const answers = new Map();
+  const partsOf = (id) => {
+    if (!answers.has(id)) {
+      answers.set(id, fetch(`${base}/embed/forms/${encodeURIComponent(id)}`, { credentials: "omit" })
+        .then((answer) => (answer.ok ? answer.json() : Promise.reject(answer.status)))
+        .then((answer) => answer.parts));
+    }
+    return answers.get(id);
+  };
+  // What stands in the page is kept until the fields are there, and for good when they do not come.
+  const fill = async (place) => {
+    try {
+      place.replaceChildren(...(await partsOf(place.dataset.newsletterForm)).map(build));
+      place.style.minHeight = "";
+      scan();
+    } catch {}
+  };
+
   const scan = () => {
+    for (const place of document.querySelectorAll("[data-newsletter-form]")) {
+      if (ready.has(place)) continue;
+      ready.add(place);
+      fill(place);
+    }
     for (const form of document.querySelectorAll("form.nl-form")) {
       if (ready.has(form) || !ours(form) || !whole(form) || hasOwnScript(form)) continue;
       ready.add(form);

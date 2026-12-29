@@ -2021,6 +2021,37 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.versenden",
         Some("newsletter.verwalten"),
     ),
+    ("form_template", "assistent.lesen", Some("kontakte.lesen")),
+    (
+        "form_template_save",
+        "assistent.versenden",
+        Some("forms.edit_html"),
+    ),
+    (
+        "form_template_discard",
+        "assistent.versenden",
+        Some("forms.edit_html"),
+    ),
+    (
+        "form_template_publish",
+        "assistent.versenden",
+        Some("forms.edit_html"),
+    ),
+    (
+        "form_template_restore",
+        "assistent.versenden",
+        Some("forms.edit_html"),
+    ),
+    (
+        "form_template_use_newsletter",
+        "assistent.versenden",
+        Some("forms.edit_html"),
+    ),
+    (
+        "form_template_look",
+        "assistent.versenden",
+        Some("forms.edit_html"),
+    ),
     ("contacts", "assistent.lesen", Some("kontakte.lesen")),
     ("overview", "assistent.lesen", Some("kontakte.lesen")),
     (

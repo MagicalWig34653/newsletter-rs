@@ -1144,6 +1144,11 @@ pub fn form_script() -> String {
     let submit = submit_handler(
         "\n        ...(check && { [check.key]: await check.getToken() }),",
         "\n      await check?.resetToken().catch(() => {});",
+    )
+    // The whole sentence of the label in one line, also when the HTML of the form breaks and nests it.
+    .replace(
+        "consent.parentNode.textContent.trim()",
+        "(consent.closest(\"label\") ?? consent.parentNode).textContent.replace(/\\s+/g, \" \").trim()",
     );
     include_str!("form_script.js")
         .replace("{FIELD_CHECK}", FIELD_CHECK)

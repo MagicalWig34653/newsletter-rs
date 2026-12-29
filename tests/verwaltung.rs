@@ -397,6 +397,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/admin/preview/{token}"),
     ("GET", "/admin/text-edit/{token}"),
     ("GET", "/admin/page-preview/{token}"),
+    ("GET", "/admin/form-preview/{token}"),
     ("POST", "/admin/api/passkey/options"),
     ("POST", "/admin/api/sign-in"),
     ("POST", "/admin/api/sign-in/password"),
@@ -621,6 +622,14 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/ways/{id}", weg, "newsletter.verwalten", json!({"name": "Anders", "tag_id": tag}), OK),
         ("POST", "/admin/api/ways/{id}/test", weg, "newsletter.verwalten", json!({"email": "test@example.test"}), OK),
         ("POST", "/admin/api/ways/{id}/publish", weg, "newsletter.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/form-templates/{target}", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/form-templates/{target}", 0, "forms.edit_html", json!({"html": FORM_HTML}), OK),
+        ("POST", "/admin/api/form-templates/{target}/preview", 0, "kontakte.lesen", json!({"html": FORM_HTML}), OK),
+        ("POST", "/admin/api/form-templates/{target}/publish", 0, "forms.edit_html", leer.clone(), OK),
+        ("POST", "/admin/api/form-templates/{target}/discard", 0, "forms.edit_html", leer.clone(), ZUSTAND),
+        ("POST", "/admin/api/form-templates/{target}/restore", 0, "forms.edit_html", json!({"version": 999_999}), ZUSTAND),
+        ("POST", "/admin/api/form-templates/{target}/use-newsletter", weg, "forms.edit_html", leer.clone(), ZUSTAND),
+        ("POST", "/admin/api/form-look", 0, "forms.edit_html", json!({"url": "https://127.0.0.1/"}), StatusCode::UNPROCESSABLE_ENTITY),
         ("POST", "/admin/api/ways/{id}/link-address", weg, "kunde.verwalten", json!({"mode": "default"}), OK),
         ("POST", "/admin/api/ways/{id}/delete", weg2, "newsletter.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/recipients/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": false}), OK),
@@ -651,7 +660,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/campaigns/{id}/preview", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/versions", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/versions/{version}", c, "versand.lesen", leer.clone(), StatusCode::NOT_FOUND),
-        ("POST", "/admin/api/campaigns/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
+        ("POST", "/admin/api/campaigns/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), ZUSTAND),
         ("POST", "/admin/api/campaigns", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/admin/api/campaigns/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/admin/api/campaigns/{id}/test", c, "versand.bearbeiten", leer.clone(), OK),
@@ -816,6 +825,14 @@ async fn jede_route_genau_ein_recht() {
         let pfad = p
             .replace("{id}", &id.to_string())
             .replace("{version}", "999999")
+            .replace(
+                "{target}",
+                &if id == 0 {
+                    "newsletter".into()
+                } else {
+                    id.to_string()
+                },
+            )
             .replace("{key}", &format!("newsletter-{id}-{kind}"));
         // The list of saved views says which list it is about.
         let pfad = if (m, p) == ("GET", "/admin/api/saved-views") {
@@ -1087,7 +1104,13 @@ async fn audit_zeilen(e: &Env) -> i64 {
 }
 
 /// POST routes that only look: preview, dry run. They write no audit row.
+/// A form that can be published.
+const FORM_HTML: &str = "<label>E-Mail-Adresse <input type=\"email\" name=\"email\"></label>\
+    <label><input type=\"checkbox\" name=\"consent\"> {{consent_text}}</label>\
+    <a href=\"{{privacy_url}}\">Datenschutz</a><button>{{button_label}}</button><p class=\"nl-status\"></p>";
+
 const NICHTS_GEAENDERT: &[&str] = &[
+    "/admin/api/form-templates/{target}/preview",
     // The own arrangement of the overview is a personal view, nothing of the newsletter changes.
     "/admin/api/overview/layout",
     "/admin/api/overview/layout/reset",
@@ -1107,6 +1130,22 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    (
+        "/admin/api/form-templates/{target}/discard",
+        "form_template_versions_come_back_as_a_draft_and_drafts_can_be_dropped",
+    ),
+    (
+        "/admin/api/form-templates/{target}/restore",
+        "form_template_versions_come_back_as_a_draft_and_drafts_can_be_dropped",
+    ),
+    (
+        "/admin/api/form-templates/{target}/use-newsletter",
+        "a_published_template_reaches_the_website_without_a_new_code",
+    ),
+    (
+        "/admin/api/form-look",
+        "website_look_is_never_read_from_internal_or_foreign_addresses",
+    ),
     // Only shared views are logged; the matrix user has no right to share.
     (
         "/admin/api/saved-views",
@@ -2506,6 +2545,11 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/admin/api/branding".into()),
         ("POST", "/admin/api/customers".into()),
         ("POST", "/admin/api/customers/1".into()),
+        (
+            "POST",
+            "/admin/api/form-templates/newsletter/publish".into(),
+        ),
+        ("POST", "/admin/api/form-templates/1/use-newsletter".into()),
         ("POST", "/admin/api/account/passkeys/options".into()),
         ("POST", "/admin/api/account/passkeys".into()),
         ("POST", "/admin/api/account/passkeys/1/remove".into()),
