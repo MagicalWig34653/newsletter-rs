@@ -981,8 +981,8 @@ fn php_snippet(
         ),
     )
     .replace(
-        r#"name="consent""#,
-        r#"name="consent"<?= $consented ? ' checked' : '' ?>"#,
+        r#"name="consent" required"#,
+        r#"name="consent" required<?= $consented ? ' checked' : '' ?>"#,
     );
     let consent = consent_text(way);
     // The form field of the answer (Turnstile's widget fills its own, the script fills `check` for the protection);
