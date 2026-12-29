@@ -544,6 +544,16 @@ async fn assistant_changes_templates_only_in_the_newsletters_a_person_holds() {
             .await;
         assert!(!err, "{text}");
         let template = data["id"].as_u64().expect("template id");
+        // Looking is allowed at Verein Ost and not at Verein Süd.
+        let (err, text, data) = app
+            .tool(&token, "template_list", json!({"newsletter": name}))
+            .await;
+        if newsletter == east {
+            assert!(!err, "list in {name}: {text}");
+            assert_eq!(data["templates"][0]["id"], template, "{data}");
+        } else {
+            assert!(err, "list in {name}: {text}");
+        }
 
         for (tool, args) in [
             ("template_save", json!({"id": id, "name": "Falsch"})),
@@ -559,8 +569,9 @@ async fn assistant_changes_templates_only_in_the_newsletters_a_person_holds() {
                 let (err, text, _) = app.tool(&token, tool, args).await;
                 assert!(err, "{tool} in {name}, named {named:?}: {text}");
                 if named == Some(name) {
+                    // The answer offers only the newsletters where the person may do this.
                     assert!(
-                        text.starts_with("Diesen Newsletter gibt es für dich nicht."),
+                        text.ends_with("Zur Wahl: Standard, Verein Nord."),
                         "{tool}: {text}"
                     );
                 }
