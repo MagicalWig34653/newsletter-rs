@@ -108,9 +108,13 @@ A seventh reviewer (`c9a028a5`) confirmed that and found one hole in what is lef
 | high | `border:inherit`, nested, took the width of the parent each time but counted 5 px; the sentence was outside of the form or had one letter per line | `inherit`, `initial`, `unset` and `revert` are refused in a border |
 | low | Spacing up and down counted although the message speaks of left and right | only left and right count |
 
+An eighth reviewer (`67ef1a2a`) found no spelling left where the check counts less than the browser takes, and rated the
+state safe to merge. One finding, rated low: thick borders with a large `border-radius` reached into the box and covered up to
+20 of 69 letters. `border-radius` is refused around the label now.
+
 Templates put together at random and accepted by the check were then laid out: every second letter of the sentence inside
 the form, in order, without a gap, at most 25 lines, at most 200 px from its box, and the line of the consent no more than
-165 px narrower than the form (or 320 px). Of 12000 templates (nested up to 16 levels) 6000 were laid out in Chromium at
+165 px narrower than the form, or than a `max-width` of 320 px. Of 12000 templates (nested up to 16 levels) 6000 were laid out in Chromium at
 300 px, 3000 in WebKit at 300 px and Chromium at 390 px, 3000 in Firefox at 300 and 1000 px, partly where the website makes
 the form a flexible column. All passed; the reviewers' templates, laid out under the old rules, did not. This is a sample,
 no proof.

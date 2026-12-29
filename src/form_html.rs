@@ -974,7 +974,7 @@ fn room(style: &[(String, String)]) -> Option<f64> {
     for (property, value) in style {
         let value = value.to_ascii_lowercase();
         match property.as_str() {
-            "text-align" | "border-color" | "border-radius" => {}
+            "text-align" | "border-color" => {}
             "max-width" => {
                 if !value.ends_with("px") || px(&value)? < MIN_CONSENT_WIDTH {
                     return None;
@@ -1997,7 +1997,7 @@ mod security_review {
                 false,
             ),
             (
-                "max-width:420px;margin:16px 0;padding:24px;border:1px solid #ccc;border-radius:8px",
+                "max-width:420px;margin:16px 0;padding:24px;border:1px solid #ccc",
                 true,
             ),
             ("display:flex;flex-direction:column;gap:12px", false),
@@ -2375,6 +2375,12 @@ mod security_review {
             row("<span style=\"border:solid rgb(0 0 0 / 0) 190px\"></span>"),
             around("padding-left:10px;border-left:solid rgb(0 0 0)", 12),
             around("padding-left:10px;border-left:solid hsl(0 0% 100%)", 12),
+            // A thick border with a large radius reaches into the box.
+            around(
+                "border:solid;border-width:0 80px;border-radius:0 0 2000px 2000px",
+                1,
+            ),
+            around("border-radius:2000px", 1),
             around("border-left:inherit", 1),
             around("border:unset", 1),
             around("border-style:initial", 1),

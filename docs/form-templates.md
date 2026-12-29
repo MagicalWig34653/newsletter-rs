@@ -32,7 +32,8 @@ sentence and a line number.
   them. In it stand only the box and elements for text (`form_html::CONSENT_TEXT`), at most one of them empty (for a drawn
   box) and at most five `<br>`. The box and `{{consent_text}}` are neighbours and come before any other text.
 - Around the label `style` may only set what a plain block needs (`form_html::room`): borders and spacing, on the left and
-  the right 160 px in all, `text-align`, and `max-width` from 320 px. No `auto`, no `inherit`, no `display`, no `dir`. Lists (40 px) and a
+  the right 160 px in all, `text-align`, and `max-width` from 320 px. No `auto`, no `inherit`, no `border-radius`, no `display`,
+  no `dir`; spacing in it comes off the `max-width`. Lists (40 px) and a
   `<fieldset>` (48 px) count without any style. The label stands in no heading and no `<legend>`.
 - The system puts the label on a line of its own (`<span style="display:block">` around it), on top of everything else and
   in its own text direction, and lets long words in it break. A `<fieldset>` around it gets `min-width:0`.
