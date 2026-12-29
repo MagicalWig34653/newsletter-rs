@@ -121,7 +121,7 @@
 {#snippet controls(b: Daten)}
   {#if b.versand.status === 'done'}
     {#if app.darf('versand.bearbeiten')}
-      <Button class="mt-3 h-11 max-sm:w-full" disabled={laeuft} onclick={copy}><Copy size={16} aria-hidden="true" />Als neuen Entwurf übernehmen</Button>
+      <Button class="mt-3 h-auto min-h-11 whitespace-normal py-2 max-sm:w-full" disabled={laeuft} onclick={copy}><Copy size={16} aria-hidden="true" />Als neuen Entwurf übernehmen</Button>
     {/if}
   {:else if b.versand.status === 'paused'}
     {@const edit = href(`/campaigns/${b.versand.id}/edit`)}
@@ -152,7 +152,7 @@
 
 <!-- "Einfach": the report in whole sentences; warnings and the way out of a stopped send stay. -->
 {#snippet simple(b: Daten)}
-  <div class="grid content-start gap-4" data-testid="simple-report">
+  <div class="grid grid-cols-1 content-start gap-4" data-testid="simple-report">
     {#if planned}
       <PlannedSend bind:editing id={b.versand.id} at={b.versand.scheduled_at!} recipients={b.bericht.total} onchange={(message) => { meldung = message; void laden(); }} />
     {:else if !done && b.versand.status !== 'paused' && b.bericht.sent === 0 && b.bericht.failed_count === 0}
