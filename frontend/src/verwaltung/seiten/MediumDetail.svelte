@@ -295,7 +295,7 @@
         <section class="rounded-xl border p-4" aria-labelledby="uses-title">
           <h2 id="uses-title" class="mt-0 mb-2 text-base">Verwendet in</h2>
           {#if medium.link_preview}<p class="mt-0 mb-2 text-sm">Bild der Vorschau beim Teilen von Links. <a class="underline" href={href('/settings/branding')}>Ändern</a></p>{/if}
-          {#if medium.logo}<p class="mt-0 mb-2 text-sm">Logo in den E-Mails zum Anmelden und auf den Seiten dazu. <a class="underline" href={href('/settings/branding')}>Ändern</a></p>{/if}
+          {#if medium.logo}<p class="mt-0 mb-2 text-sm">Logo in den E-Mails und auf den Seiten für Leser. <a class="underline" href={href('/settings/branding')}>Ändern</a></p>{/if}
           {#if medium.symbol}<p class="mt-0 mb-2 text-sm">Symbol der Seiten für Leser. <a class="underline" href={href('/settings/branding')}>Ändern</a></p>{/if}
           {#if !medium.used_in.length && !medium.hidden}
             {#if !medium.logo && !medium.symbol && !medium.link_preview}<p class="m-0 text-sm text-muted-foreground">Noch in keinem Newsletter.</p>{/if}
@@ -352,7 +352,7 @@
         {#if hidden}<li class="text-muted-foreground">{hiddenText(hidden)}</li>{/if}
         {#if appearance.logo}<li>Logo in den E-Mails und auf den Seiten für Leser</li>{/if}
         {#if appearance.symbol}<li>Symbol der Seiten für Leser <span class="text-muted-foreground">(danach wieder der Anfangsbuchstabe)</span></li>{/if}
-        {#if appearance.link_preview}<li>Vorschaubild beim Teilen von Links <span class="text-muted-foreground">(danach wieder das Logo, falls gewählt)</span></li>{/if}
+        {#if appearance.link_preview}<li>Vorschaubild beim Teilen von Links {#if !appearance.logo} <span class="text-muted-foreground">(danach wieder das Logo, falls gewählt)</span>{/if}</li>{/if}
       </ul>
     {/if}
     {#if question === 'replace'}

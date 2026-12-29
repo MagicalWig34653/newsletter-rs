@@ -378,6 +378,8 @@ await dialog.getByRole('button', { name: 'Behalten' }).click();
 await p.reload();
 const uses = p.getByRole('region', { name: 'Verwendet in' });
 await uses.getByText('Bild der Vorschau beim Teilen von Links.', { exact: false }).waitFor();
+// One use, one wording: the same as in the delete question.
+await uses.getByText('Logo in den E-Mails und auf den Seiten für Leser.', { exact: false }).waitFor();
 assert.equal(await uses.getByText('keinem Newsletter', { exact: false }).count(), 0, 'named as unused');
 await shoot('media-detail-branding', {
   target: uses,
@@ -395,6 +397,8 @@ await branded.getByRole('link').click();
 await p.getByRole('button', { name: 'Löschen', exact: true }).click();
 const brandingQuestion = await dialog.innerText();
 assert.ok(brandingQuestion.includes('Logo in den E-Mails') && brandingQuestion.includes('Vorschaubild beim Teilen von Links'), brandingQuestion);
+// The logo goes with this image, so the link preview cannot fall back to it.
+assert.ok(!brandingQuestion.includes('wieder das Logo'), brandingQuestion);
 await shoot('media-delete-branding', {
   caption: 'Medien → Löschen. Hier prüfen: Die Nachfrage nennt Logo und Vorschaubild; „Trotzdem löschen“ löscht.',
 });
