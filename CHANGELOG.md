@@ -5,6 +5,12 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Mails an Leser: „Gestalten“ zeigt Logo und Fuß
+- Unter „Gestalten“ steht um die Bausteine der feste Rahmen der fertigen Mail: oben das Logo, unten Kontaktdaten,
+  Impressum und Datenschutz (bei Mails auch, warum sie kommt), mit denselben Abständen. Das gilt auch für die Seiten.
+- Der Rahmen lässt sich nicht bearbeiten; ein Antippen sagt, wo man Logo und Kontaktdaten ändert. Der graue Satz
+  „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist.
+
 ### Fehler behoben: entfernte Personen beim Update
 - Wer schon unter einer älteren Fassung den letzten Zugang verloren hat, erscheint beim Update nicht mehr beim ersten
   Newsletter. Die Fassungen 0.29.0 bis 1.1.1 taten das beim Update noch einmalig.

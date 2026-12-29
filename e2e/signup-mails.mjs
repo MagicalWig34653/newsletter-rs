@@ -381,6 +381,7 @@ const confirmKey = new URL(p.url()).pathname.split('/').pop();
     assert.ok(words.includes(part), `the footer on the canvas lacks „${part}“: ${words}`);
   }
   assert.equal(await canvas.getByTestId('footer-note').count(), 0, 'the grey sentence instead of the footer');
+  assert.equal(await p.getByTestId('page-look').count(), 0, 'a look of the whole mail that the sent mail ignores');
   const shown = await geometry(canvas.getByRole('list', { name: 'Mail' }), logo, foot.getByText('Sie erhalten diese E-Mail'));
   assert.equal(shown.logoTop, 0, 'the logo is flush at the top edge');
   assert.equal(shown.logoLeft, Math.round(shown.logoWidth / 2), 'the logo stands half its width from the left edge');
