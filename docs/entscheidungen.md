@@ -4564,6 +4564,20 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   "Anpassen" from main they no longer fit beside heading and switch and wrapped unevenly on a tablet.
 - **Decision:** After main took 0099 (sender DNS warnings) the statistics migration is `0100_statistics_level`.
 
+## 2026-12-29 – Click-through report of 1.1.1 (card A5655F6A)
+
+- **Decision:** A contact sheet counts as seen when it differs by at most 50 pixels (any channel by more than 32) from
+  the same-named sheet of the reviewed 1.1.0 run or of an earlier attempt of the 1.1.1 run. All other sheets were opened
+  by reviewer agents, checked against their transcripts. The report names both numbers. **Reason:** the rule already
+  used for 1.1.0; most differences between runs are ports and times of day.
+- **Decision:** Findings that match one of the 1.1.0 report keep its assessment. Small layout points without loss of
+  content are accepted as follow-ups and do not hold back the release. **Reason:** the release only contains accepted
+  changes; a fix would need another full click-through run of about two hours.
+- **Decision:** 1.1.1 is released although the search field on "Empfänger" shrinks to about 80 px at 1024 px with a
+  filter set (saved views, new in this release); it is fixed in 1.1.2. **Reason:** search still works and the other
+  widths are fine; a fix before the release would need a new click-through run and a new full CI, about three hours.
+  Reported to the brain before the release.
+
 ## 2026-12-24 – Beim Start wird niemand mehr einem Newsletter zugeordnet (Karte 5B6CE6C3)
 
 - **Befund:** Migration 0092 markiert nur Personen mit Zugang. Wer vor dem Update den letzten Zugang verloren hatte,
