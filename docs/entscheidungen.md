@@ -4667,3 +4667,9 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   allows. No second place for keys.
 - **The domain cards use the shared status symbols** („Status überall als Symbol mit Wort“, 1.1.1).
 
+
+## 2026-12-25 – Medien: Verwendung als Logo, Symbol und Vorschaubild zählt wie jede andere (Karte 6E3E358F)
+
+- **Entscheidung:** Liste, Seite und Löschfrage unter „Medien“ nennen neben Entwürfen und Versänden auch Logo, Symbol
+  und Vorschaubild der Link-Vorschau; Löschen bleibt mit Rückfrage möglich. **Grund:** Der Server verlangte die
+  Bestätigung, die Seite schickte sie nur für Entwürfe und Versände, so ließ sich das Bild nicht löschen.

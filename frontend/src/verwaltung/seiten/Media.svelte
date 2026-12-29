@@ -5,7 +5,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Skeleton } from '$lib/components/ui/skeleton';
   import { anfrage, app, href, zahl } from '../api.svelte';
-  import { isPdf, newsletters, size, type ListedMedium } from '../media';
+  import { isPdf, size, usedFor, type ListedMedium } from '../media';
   import Kopf from '../Kopf.svelte';
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -94,7 +94,7 @@
               </span>
               <span class="truncate text-sm font-medium" title={medium.filename}>{medium.filename}</span>
               <span class="text-xs text-muted-foreground">{isPdf(medium) ? 'PDF' : `${medium.width} × ${medium.height}`} · {size(medium.bytes)}</span>
-              <span class="text-xs text-muted-foreground">{medium.uses ? `In ${newsletters(medium.uses)}` : 'Noch nicht verwendet'}</span>
+              <span class="text-xs text-muted-foreground">{usedFor(medium)}</span>
               <span class="text-xs text-muted-foreground">{medium.fetches_total ? `${medium.fetches_total.toLocaleString('de-DE')} ${medium.fetches_total === 1 ? 'Abruf' : 'Abrufe'}` : 'Keine Abrufe'}</span>
               {#if !medium.alt_text && !isPdf(medium)}<StatusLabel status="failed" word="Beschreibung fehlt" class="self-start text-[13px]" />{/if}
             </a>
