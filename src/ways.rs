@@ -968,10 +968,21 @@ fn php_snippet(
 ) -> String {
     let base_url = public_url.replace('\\', "\\\\").replace('\'', "\\'");
     let form_id = &way.public_id;
+    // After a refusal the page loads again: the address and the tick stay, and the field the answer names is marked.
     let fields = form_fields(
         widget.unwrap_or_default(),
         "<?= htmlspecialchars(CONSENT_TEXT, ENT_QUOTES, 'UTF-8') ?>",
         way.privacy_link(),
+    )
+    .replace(
+        r#"name="email""#,
+        &format!(
+            r#"name="email" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>"<?= $wrong === 'email' ? ' aria-invalid="true" aria-describedby="nl-{form_id}-status"' : '' ?>"#
+        ),
+    )
+    .replace(
+        r#"name="consent""#,
+        r#"name="consent"<?= $consented ? ' checked' : '' ?>"#,
     );
     let consent = consent_text(way);
     // The form field of the answer (Turnstile's widget fills its own, the script fills `check` for the protection);
@@ -1025,6 +1036,9 @@ require __DIR__ . '/../newsletter-sdk/src/autoload.php';
 const CONSENT_TEXT = '{consent}';
 $message = '';
 $failed = false;
+$email = '';
+$consented = false;
+$wrong = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
     $field = static fn(string $name): string => is_string($_POST[$name] ?? null) ? $_POST[$name] : '';
@@ -1042,9 +1056,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
         $message = $result['ok']
             ? ($result['immediate'] ? '{IMMEDIATE_TEXT}' : '{PENDING_TEXT}')
             : $result['message'];
+        $wrong = $failed ? (string) ($result['field'] ?? '') : '';
     }} catch (RuntimeException) {{
         $failed = true;
         $message = '{RETRY_TEXT}';
+    }}
+    if ($failed) {{
+        $email = $field('email');
+        $consented = $field('consent') === 'on';
     }}
 }}
 ?>
