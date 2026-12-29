@@ -48,11 +48,12 @@ fi
 # E2E_ONLY_SYMBOL=1: only the symbol of the reader pages (with SYMBOL_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_FORMS=1: only the embed code of forms (with FORM_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_ACCESS=1: only access by role. E2E_ONLY_RESUBSCRIBE=1: only resubscribing unsubscribed addresses.
+# E2E_ONLY_DOMAIN=1: only the domain check of new addresses (DOMAIN_IMAGES=<folder> also writes the images).
 # E2E_ONLY_CONTACT_DELETE=1: only deleting recipients. E2E_ONLY_OVERVIEW=1: only the overview charts.
 # E2E_ONLY_PHONE_MENU=1: only the phone without a bottom bar (with PHONE_MENU_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_STATISTICS=1: only the statistics levels.
 # E2E_ONLY_UNDELIVERABLE=1: only the address page after a returned confirmation mail.
-NUR="${E2E_ONLY_STATISTICS:-}${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_STATUS:-}${E2E_ONLY_PHONE_MENU:-}${E2E_ONLY_UNDELIVERABLE:-}"
+NUR="${E2E_ONLY_STATISTICS:-}${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_STATUS:-}${E2E_ONLY_PHONE_MENU:-}${E2E_ONLY_UNDELIVERABLE:-}${E2E_ONLY_DOMAIN:-}"
 # E2E_PART runs one part of the full run, so the CI can run them side by side: rust, browser-core, browser-admin or
 # browser-content. Empty = everything (scripts/test-e2e-parts.sh: the parts together are exactly the full run).
 PART=${E2E_PART:-}
@@ -141,6 +142,19 @@ form_snippet_browser() {
 }
 if [[ -n "${E2E_ONLY_FORMS:-}" ]]; then form_snippet_browser; echo "E2E (embed code of forms only) green."; exit 0; fi
 if [[ -z "$NUR" ]] && part browser-core; then form_snippet_browser; fi
+domain_check_browser() {
+  echo "Browser E2E: domain check of new addresses …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_DOMAIN:-browser_domain}"
+  local port
+  port=$(node -e 'const s=require("dgram").createSocket("udp4");s.bind(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+  app_start "$ROOT/target/debug/newsletter" "$TMP/domain.log" NEWSLETTER_DNS_SERVER="127.0.0.1:$port"
+  DOMAIN_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  BASE=$BASE ADMIN_LINK=$DOMAIN_ADMIN DNS_PORT=$port node "$ROOT/e2e/domain-check.mjs" ||
+    { tail -40 "$TMP/domain.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_DOMAIN:-}" ]]; then domain_check_browser; echo "E2E (domain check only) green."; exit 0; fi
+if [[ -z "$NUR" ]] && part browser-core; then domain_check_browser; fi
 draft_editor_browser() {
   echo "Browser E2E: draft view …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi

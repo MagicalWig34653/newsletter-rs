@@ -652,6 +652,12 @@ const FIELD_CHECK: &str = r#"  const status = form.querySelector(".nl-status");
   form.noValidate = true;
   let wrong = null;
   let recheck = () => {};
+  const mark = (field) => {
+    wrong = field;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", status.id);
+    field.focus();
+  };
   const unmark = () => {
     wrong?.removeAttribute("aria-invalid");
     wrong?.removeAttribute("aria-describedby");
@@ -661,12 +667,9 @@ const FIELD_CHECK: &str = r#"  const status = form.querySelector(".nl-status");
     unmark();
     const field = [form.elements.email, form.elements.consent].find((f) => !f.checkValidity());
     if (!field) return true;
-    wrong = field;
-    field.setAttribute("aria-invalid", "true");
-    field.setAttribute("aria-describedby", status.id);
     say(field.type === "checkbox" ? "Bitte setzen Sie das Häkchen."
       : field.value ? "Bitte prüfen Sie Ihre E-Mail-Adresse." : "Bitte geben Sie Ihre E-Mail-Adresse ein.", true);
-    field.focus();
+    mark(field);
     return false;
   };
   form.addEventListener("input", () => {
@@ -945,6 +948,7 @@ fn domain_snippet(
         ? (result.immediate ? "{IMMEDIATE_TEXT}" : "{PENDING_TEXT}")
         : (result.message || "{RETRY_TEXT}"), !response.ok);
       if (response.ok) form.reset();
+      else if (result.field === "email") mark(form.elements.email);
     }} catch {{
       say("{RETRY_TEXT}", true);
     }} finally {{{reset}

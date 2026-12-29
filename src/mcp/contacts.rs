@@ -356,6 +356,7 @@ impl Server {
         user: Option<u64>,
     ) -> Ergebnis {
         let email = valid_address(args, "email")?;
+        self.domain_takes_mail(&email, &args["email"]).await?;
         let list = self.newsletter_waehlen(scope, args).await?;
         let newsletter = self.store.newsletter(list).await.map_err(tag_error)?;
         let ms = newsletter.absender(&self.standard_mail_server().await?);
@@ -444,6 +445,10 @@ impl Server {
             .await
             .map_err(tag_error)?
             .email;
+        // Naming the current address discards a pending change; that works whatever DNS says.
+        if crate::store::norm_key(&new) != crate::store::norm_key(&old) {
+            self.domain_takes_mail(&new, &args["new_email"]).await?;
+        }
         let ms = self.standard_mail_server().await?;
         let may_lift = crate::permissions::contact_in_scope(&self.store, id, &may_delete(z))
             .await
@@ -490,6 +495,14 @@ impl Server {
             format!("Bestätigungs-Mail an {new} verschickt. {note}"),
             json!({"id": id, "confirmation_sent": true}),
         ))
+    }
+
+    async fn domain_takes_mail(&self, email: &str, typed: &Value) -> Result<(), String> {
+        let typed = typed.as_str().unwrap_or(email);
+        match self.installation.address_check.refusal(email, typed).await {
+            Some(message) => Err(message),
+            None => Ok(()),
+        }
     }
 
     async fn standard_mail_server(&self) -> Result<Mailserver, String> {

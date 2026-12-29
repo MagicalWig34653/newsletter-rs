@@ -1402,6 +1402,9 @@ async fn signup(
     {
         return r;
     }
+    if let Some(r) = domain_refusal(&a, &email, &b.email).await {
+        return r;
+    }
     let input = SignupInput {
         email,
         source,
@@ -1410,6 +1413,16 @@ async fn signup(
         now,
     };
     store_signup(&a, &kunde, wahl, input, immediate, wording.as_deref()).await
+}
+
+/// The answer if the domain of a new address cannot take mail (card 103686A2). Only after bot protection and the
+/// limit per sender; it depends on the domain alone, so it tells nothing about who is stored.
+async fn domain_refusal(a: &App, email: &str, typed: &str) -> Option<Response> {
+    let message = a.o.installation.address_check.refusal(email, typed).await?;
+    Some(api(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({"fehler": message, "feld": "email"}),
+    ))
 }
 
 const PROTECTION_FAILED: &str = "Die Sicherheitsprüfung hat nicht geklappt. Bitte laden Sie die Seite neu und versuchen Sie es noch einmal.";
@@ -2175,6 +2188,9 @@ async fn website_signup(
     {
         return r;
     }
+    if let Some(r) = domain_refusal(&a, &email, &b.email).await {
+        return r;
+    }
     let immediate = match signup_immediate(&a, kunde.id).await {
         Ok(mode) => mode,
         Err(response) => return response,
@@ -2248,6 +2264,9 @@ async fn website_preregister(
     )
     .await
     {
+        return r;
+    }
+    if let Some(r) = domain_refusal(&a, &email, &b.email).await {
         return r;
     }
     let st = a.o.store.fuer(kunde.id);
@@ -2626,6 +2645,14 @@ async fn submit_way(
                 }
             }
         }
+    }
+    if let Some(message) =
+        a.o.installation
+            .address_check
+            .refusal(&email, &entry.email)
+            .await
+    {
+        return form_field_error("email", &message);
     }
     let store = a.o.store.fuer(customer.id);
     let Some(tag_id) = way.tag_id else {

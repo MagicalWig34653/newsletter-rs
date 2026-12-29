@@ -2812,6 +2812,10 @@ async fn empfaenger_anlegen(
         Ok(n) => n,
         Err(e) => return store_fehler("Read newsletter", e),
     };
+    // Before anything about the address is read: the hint says nothing about who is stored.
+    if let Some(r) = domain_refusal(&a, &email, &b.email).await {
+        return r;
+    }
     let now = (a.o.clock)();
     // Never directly active (decision 9): normal flow with confirmation mail, origin „mitarbeiter“.
     let ms = newsletter.absender(&standard_ms!(a, s.mandant));
@@ -2941,6 +2945,15 @@ async fn empfaenger_anlegen(
         "grund": grund,
         "reason": reason,
     }))
+}
+
+/// The answer for an address whose domain cannot take mail, shown at the field (card 103686A2).
+async fn domain_refusal(a: &App, email: &str, typed: &str) -> Option<Response> {
+    let message = a.o.installation.address_check.refusal(email, typed).await?;
+    Some(api(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({"fehler": message, "feld": "email"}),
+    ))
 }
 
 /// The case behind the confirmation mail to a recipient; it determines the text of the prompt.
@@ -3103,6 +3116,14 @@ async fn empfaenger_adresse(
         Ok(f) => f,
         Err(e) => return store_fehler("Change address", e),
     };
+    // Only a new address is asked about: discarding a pending change must work whatever DNS says.
+    if matches!(
+        fall,
+        crate::store::AdressFall::Ersetzen { .. } | crate::store::AdressFall::Wechsel { .. }
+    ) && let Some(r) = domain_refusal(&a, &email, &b.email).await
+    {
+        return r;
+    }
     let best = match fall {
         crate::store::AdressFall::Verwerfen | crate::store::AdressFall::Abgelehnt => None,
         crate::store::AdressFall::Ersetzen { alt } => Some(BestFall::Ersetzen { alt }),
@@ -4719,9 +4740,13 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         ziel: Some(ziel),
         tags: import::TagRights::of(&s.zugriff),
     };
+    let (doubts, unchecked) =
+        import::domain_doubts(&a.o.installation.address_check, &gelesen).await;
     let st = a.o.store.fuer(s.mandant);
     match import::importieren(&st, gelesen, &opt, (a.o.clock)()).await {
         Ok(mut bericht) => {
+            bericht.domain_doubts = doubts;
+            bericht.domains_unchecked = unchecked;
             bericht.ausgelassen = ausgelassen;
             if b.ausfuehren {
                 let neu: u64 = bericht.neu.values().sum();

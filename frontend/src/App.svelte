@@ -379,7 +379,8 @@
     errorText = String(daten.fehler ?? 'Bitte versuchen Sie es noch einmal.');
     errorField = String(daten.feld ?? 'email');
     await tick();
-    document.getElementById('error')?.focus();
+    // A wrong address is corrected right there; the field is marked and described by the message.
+    document.getElementById(errorField === 'email' ? 'email' : 'error')?.focus();
   }
 
   async function linkAnfordern(e: SubmitEvent) {
