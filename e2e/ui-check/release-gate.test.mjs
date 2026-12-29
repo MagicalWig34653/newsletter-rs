@@ -71,3 +71,12 @@ test('a part that did not run is refused', () => refused(run((s) => ({ ...comple
 test('a run without any mail is refused', () => refused(run((s) => ({ ...complete(s), counts: { ...complete(s).counts, mails: 0 } })), /mails/));
 test('a step that could not run is refused', () => refused(run((s) => ({ ...complete(s), failed: ['webkit 390px flow "drafts-selected": Timeout'] })), /could not run/));
 test('every contact sheet has to be looked at', () => refused(run((s) => ({ ...complete(s), reviewer: { name: 'r', builder: 'b', sheetsViewed: 1 } })), /1 of 300/));
+// Card E0F04C3A: a critical notice without red was once dismissed as intended, and the colour Lino had asked for was lost.
+const notRed = { id: 'F017', rule: 'critical-not-red', status: 'accepted', reason: 'a draft is grey' };
+test('a critical notice without red cannot be dismissed by the reviewer', () => {
+  for (const status of ['accepted', 'false_alarm']) refused(run((s) => ({ ...complete(s), findings: [{ ...notRed, status }] })), /F017.*Lino/s);
+});
+test('a critical notice without red passes with a decision of Lino', () => {
+  const result = run((s) => ({ ...complete(s), findings: [{ ...notRed, lino_decision: '2027-01-04: grey is fine here' }] }));
+  assert.equal(result.status, 0, result.stderr);
+});
