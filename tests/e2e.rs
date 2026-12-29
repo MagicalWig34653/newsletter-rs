@@ -82,6 +82,8 @@ mod scheduled_send;
 #[path = "e2e_teile/send_findings.rs"]
 mod send_findings;
 
+#[path = "e2e_teile/overview_tiles.rs"]
+mod overview_tiles;
 #[path = "e2e_teile/senders.rs"]
 mod senders;
 #[path = "e2e_teile/severe_fixes.rs"]
