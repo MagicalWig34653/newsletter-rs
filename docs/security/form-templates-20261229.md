@@ -69,11 +69,22 @@ A third reviewer checked these fixes (`a3840049`). The three about the editor an
 | medium | A fieldset, `max-content`, `flex-wrap`, `flex-basis` or `width:100%` with a margin made the box of the consent wider than the form, so a part of the sentence was cut off | the list of refused styles is now a list of allowed ones; nothing around the consent may take its width from its content |
 | medium | Spacing for both sides (`margin-inline`, one value for `padding`) counted once | counts for both sides |
 
-After that, templates put together at random and accepted by the check were laid out in Chromium, Firefox and WebKit, 300 to
-1000 px wide, and every second letter of the sentence was looked up. The first set showed two more ways (a fieldset with
-`display:inline`; `em` in a heading), both closed. In a new set of 12000 templates (Chromium 6000, each at 300 and
-320 px; Firefox and WebKit 4000 at 300 px) the sentence was inside the form every time. This covers styles without the
-CSS of a website.
+A fourth reviewer checked that list (`5fe44235`). The styles held, the elements did not:
+
+| Rating | Finding | Now |
+|---|---|---|
+| high | `<hr>` and empty `<fieldset>` in a flexible row in the label took the whole width; the sentence was outside of the form | only the box and elements for text in the label |
+| high | A `<fieldset>` in the label around the sentence grew with its content | same |
+| high | Border and spacing a `<fieldset>` has without any style did not count | counts as 48 px each |
+| low | `flex:1` on the text was refused; the documentation claimed more than the code did | allowed; corrected |
+
+Found along the way and closed: borders whose width is a name or left out (`thick solid`), a fieldset with
+`display:inline`, `em` in a heading.
+
+Templates put together at random and accepted by the check were laid out in the browsers, and every second letter of the
+sentence was looked up. In the last set of 12000 (nested up to twelve levels, with lines, boxes and long words) none cut
+it off: 6000 in Chromium at 300 and 390 px, 4000 each in Firefox and WebKit at 300 px. This is a sample, no proof, and
+without the CSS of a website.
 
 **Accepted by the owner of the project (29.12.2026):** a class of the website (`sr-only`) or an area in the colour of the text
 can still hide the sentence. Rules for styles cannot prevent that. Only people with the right can do it, and whoever looks
