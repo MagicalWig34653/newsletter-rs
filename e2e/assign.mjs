@@ -643,6 +643,47 @@ await button('„Kartenverkauf“ bearbeiten').click();
 await dialog().getByRole('button', { name: 'Speichern', exact: true }).waitFor();
 assert.equal(await dialog().getByRole('button', { name: /zuweisen/ }).count(), 0, 'second way to assign on the desktop');
 
+// The whole way in one go (cards A47DE3A2 and C95EBAF9): add a person without an invitation mail, hand over the link,
+// then open them by tapping their tile on a phone.
+const OLE = 'Ole Beispiel';
+const OLE_MAIL = 'ole.beispiel@example.test';
+const mailsToOle = async () => ((await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${OLE_MAIL}"`)}`)).json()).messages ?? []).length;
+await p.goto(`${BASE}/admin/people`);
+await h1('Personen & Rechte');
+await button('Person anlegen').click();
+await dialog().getByLabel('Name').fill(OLE);
+await dialog().getByLabel('E-Mail-Adresse').fill(OLE_MAIL);
+if (await button('Anlegen und einladen', dialog()).isDisabled()) await dialog().getByRole('checkbox', { name: /^Adresspflege/ }).check();
+await dialog().getByLabel('Per E-Mail schicken').uncheck();
+await images('without-mail-form');
+await button('Anlegen ohne E-Mail', dialog()).click();
+const handOver = p.getByRole('dialog', { name: `${OLE} ist angelegt` });
+assert.match(await handOver.getByLabel('Link').inputValue(), /\/admin\/setup\?token=/);
+await images('without-mail-link');
+await button('Fertig', handOver).click();
+await handOver.waitFor({ state: 'detached' });
+await person(OLE).waitFor();
+await images('without-mail-list');
+const phone = await browser.newContext({
+  locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: PHONE, isMobile: true, hasTouch: true, storageState: await ctx.storageState(),
+});
+const pp = await phone.newPage();
+pp.on('pageerror', (e) => errors.push(String(e)));
+await pp.goto(`${BASE}/admin/people`);
+// Tap the lower right corner of the tile, far from the name.
+const oleTile = pp.locator('main li').filter({ hasText: OLE_MAIL });
+await oleTile.scrollIntoViewIfNeeded();
+const tileBox = await oleTile.boundingBox();
+await pp.touchscreen.tap(tileBox.x + tileBox.width - 12, tileBox.y + tileBox.height - 12);
+await pp.locator('h1').filter({ hasText: OLE }).waitFor();
+assert.match(new URL(pp.url()).pathname, /^\/admin\/people\/person\/\d+$/);
+await phone.close();
+await p.goto(`${BASE}${new URL(pp.url()).pathname}`);
+await h1(OLE);
+await button('Link zum Weitergeben anzeigen').waitFor();
+await images('without-mail-person');
+assert.equal(await mailsToOle(), 0, 'a mail went out without the invitation');
+
 assert.deepEqual(errors, [], `console errors: ${errors.join(' | ')}`);
 await browser.close();
 console.log('Assign: green.');
