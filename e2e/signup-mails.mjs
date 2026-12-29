@@ -21,6 +21,8 @@ if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const HINTS = {
   'frame-welcome': 'Unter „Gestalten“, Willkommens-Mail. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
+  'frame-hint-welcome': 'Unter „Gestalten“, Willkommens-Mail. Der Fuß wurde angetippt, während sein Ende unter dem Bildrand lag. Hier prüfen: Der blaue Hinweis ist ganz zu lesen.',
+  'frame-hint-page-confirmed': 'Unter „Gestalten“, Seite „Bestätigt“. Der Fuß wurde angetippt, während sein Ende unter dem Bildrand lag. Hier prüfen: Der blaue Hinweis ist ganz zu lesen.',
   'frame-unsubscribe-link': 'Unter „Gestalten“, Mail mit neuem Abmelde-Link. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
   'frame-already-subscribed': 'Unter „Gestalten“, Mail „Schon eingetragen“. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
   'frame-page-signup': 'Unter „Gestalten“, Anmeldeseite. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
@@ -422,6 +424,49 @@ for (const [kind, image] of [['welcome', 'frame-welcome'], ['unsubscribe_link', 
   const words = (await canvas.getByTestId('frame-foot').innerText()).replace(/\s+/g, ' ');
   for (const part of ['Beispielpraxis am Markt', 'Impressum', 'Datenschutz']) assert.ok(words.includes(part), `${kind}: the footer lacks „${part}“`);
   await shoot(p, image, { show: canvas });
+}
+// The hint stands below the footer. Tapped while the footer ends below the edge of the screen, it must still be readable:
+// inside the window and not behind the bar at the bottom.
+for (const [kind, image] of [['welcome', 'frame-hint-welcome'], ['page_confirmed', 'frame-hint-page-confirmed']]) {
+  for (const [device, viewport] of [['handy', PHONE], ['rechner', DESKTOP]]) {
+    await p.setViewportSize(viewport);
+    await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, kind)}`);
+    const foot = p.getByTestId('mail-canvas').getByTestId('frame-foot');
+    await foot.waitFor();
+    await foot.getByText('Beispielpraxis am Markt').waitFor();
+    const placed = () =>
+      foot.evaluate((el) => {
+        let box = el.parentElement;
+        while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+        (box ?? document.scrollingElement).scrollBy({ top: el.getBoundingClientRect().bottom - (window.innerHeight + 20), behavior: 'instant' });
+        const { left, top, bottom } = el.getBoundingClientRect();
+        return { x: left + 40, y: top + 30, bottom, height: window.innerHeight };
+      });
+    let at = await placed();
+    // Pictures and the preview may still move the page.
+    for (let n = 0; n < 20 && Math.abs(at.bottom - at.height - 20) > 2; n++) {
+      await p.waitForTimeout(100);
+      at = await placed();
+    }
+    assert.ok(at.bottom > at.height, `${kind} ${device}: the footer does not end below the screen (${JSON.stringify(at)})`);
+    await p.mouse.click(at.x, at.y);
+    const hint = p.getByRole('status').filter({ hasText: 'Kontaktdaten, Impressum und Datenschutz ändern Sie unter' });
+    await hint.waitFor();
+    const readable = () =>
+      hint.evaluate((el) => {
+        const { left, top, right, bottom } = el.getBoundingClientRect();
+        const x = (left + right) / 2;
+        const free = [top + 3, (top + bottom) / 2, bottom - 3].every((y) => y > 0 && y < window.innerHeight && el.contains(document.elementFromPoint(x, y)));
+        return { free, top: Math.round(top), bottom: Math.round(bottom), height: window.innerHeight };
+      });
+    let seenHint = await readable();
+    for (let n = 0; n < 30 && !seenHint.free; n++) {
+      await p.waitForTimeout(100);
+      seenHint = await readable();
+    }
+    assert.ok(seenHint.free, `${kind} ${device}: the hint below the footer cannot be read after the tap (${JSON.stringify(seenHint)})`);
+    if (device === 'handy') await shoot(p, image, { sizes: [['handy', PHONE]] });
+  }
 }
 await p.goto(`${BASE}/admin/`);
 await h1(p, 'Übersicht');

@@ -20,6 +20,11 @@
     unreachable();
     return { update: (next: string) => (part.update(next), unreachable()) };
   };
+  /** The hint stands below the tapped part, which may end below the screen: bring it into view. */
+  const reveal = (node: HTMLElement) => {
+    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    node.scrollIntoView({ block: 'nearest', behavior });
+  };
   const tap = 'absolute inset-0 cursor-help rounded-md border-0 bg-transparent p-0 focus-visible:ring-3 focus-visible:ring-[#0054a3] focus-visible:ring-inset active:bg-black/5';
   const hints = $derived({
     logo: { text: 'Das Logo ändern Sie unter „Einstellungen“ → „Branding“.', to: '/settings/branding' },
@@ -30,7 +35,8 @@
 
 {#snippet note(part: 'logo' | 'foot')}
   {#if hint === part}
-    <p class="m-0 border-y border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-sm text-[#1e3a8a]" role="status">
+    <!-- The margin keeps it clear of the bar with "Übernehmen" at the lower edge of a phone. -->
+    <p use:reveal class="m-0 scroll-mb-28 border-y border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-sm text-[#1e3a8a]" role="status">
       {hints[part].text}
       {#if app.darf('einstellungen.lesen')}<a class="frame-link inline-flex min-h-7 items-center underline underline-offset-2" href={href(hints[part].to)}>Zu den Einstellungen</a>{/if}
     </p>
