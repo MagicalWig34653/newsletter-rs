@@ -385,7 +385,9 @@ const confirmKey = new URL(p.url()).pathname.split('/').pop();
   const shown = await geometry(canvas.getByRole('list', { name: 'Mail' }), logo, foot.getByText('Sie erhalten diese E-Mail'));
   assert.equal(shown.logoTop, 0, 'the logo is flush at the top edge');
   assert.equal(shown.logoLeft, Math.round(shown.logoWidth / 2), 'the logo stands half its width from the left edge');
-  assert.equal(shown.wordsLeft, 48, 'the footer is inset as in the finished mail');
+  // The mail's own rule: 48 px, on a card of up to 456 px (a 480 px window) 24 px.
+  const { width: cardWidth } = await canvas.getByRole('list', { name: 'Mail' }).boundingBox();
+  assert.equal(shown.wordsLeft, cardWidth > 456 ? 48 : 24, 'the footer is inset as in the finished mail');
   // Fixed: a tap changes nothing and says where to change it.
   await canvas.getByRole('button', { name: 'Logo: wo ändern?' }).click();
   await p.getByText('Das Logo ändern Sie unter „Einstellungen“ → „Branding“.').waitFor();

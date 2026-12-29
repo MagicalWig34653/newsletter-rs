@@ -7,10 +7,12 @@
   import { mailPart } from './mail-part';
   import type { CanvasFrame } from '../signupMails';
 
-  let { frame, page, phone, children }: { frame: CanvasFrame; page: boolean; phone: boolean; children: Snippet } = $props();
+  let { frame, page, children }: { frame: CanvasFrame; page: boolean; children: Snippet } = $props();
 
   let hint = $state<'logo' | 'foot' | null>(null);
-  const side = $derived(phone ? 24 : 48);
+  // The mail's own rule: up to a 480 px window (a card of 456 px) the insets shrink from 48 to 24 px.
+  let cardWidth = $state(0);
+  const side = $derived(cardWidth > 456 ? 48 : 24);
   const hints = {
     logo: { text: 'Das Logo ändern Sie unter „Einstellungen“ → „Branding“.', to: '/settings/branding' },
     foot: { text: 'Kontaktdaten, Impressum und Datenschutz ändern Sie unter „Einstellungen“ → „Kontakt und Rechtliches“.', to: '/settings/contact' },
@@ -26,26 +28,28 @@
   {/if}
 {/snippet}
 
-{#if frame.logo}
-  <div role="listitem">
-    <div class="relative flex" style:padding-left="{frame.logo.width / 2}px" data-testid="frame-logo">
-      <img class="block" src={frame.logo.src} alt={frame.logo.alt} width={frame.logo.width} height={frame.logo.height} />
-      <button type="button" class="absolute inset-0 cursor-help border-0 bg-transparent p-0" aria-label="Logo: wo ändern?" onclick={() => (hint = hint === 'logo' ? null : 'logo')}></button>
+<div role="presentation" bind:clientWidth={cardWidth}>
+  {#if frame.logo}
+    <div role="listitem">
+      <div class="relative flex" style:padding-left="{frame.logo.width / 2}px" data-testid="frame-logo">
+        <img class="block" src={frame.logo.src} alt={frame.logo.alt} width={frame.logo.width} height={frame.logo.height} />
+        <button type="button" class="absolute inset-0 cursor-help border-0 bg-transparent p-0" aria-label="Logo: wo ändern?" onclick={() => (hint = hint === 'logo' ? null : 'logo')}></button>
+      </div>
+      {@render note('logo')}
     </div>
-    {@render note('logo')}
-  </div>
-{:else if page}
-  <div role="listitem"><p class="m-0 text-lg font-bold text-[#0054a3]" style:padding="24px {side}px 0">{frame.sender}</p></div>
-{/if}
+  {:else if page}
+    <div role="listitem"><p class="m-0 text-lg font-bold text-[#0054a3]" style:padding="24px {side}px 0">{frame.sender}</p></div>
+  {/if}
 
-<div role="presentation" class="text-base leading-[1.6]" style:padding="{page ? 28 : 32}px {side}px 8px" style:font-family={frame.font}>
-  {@render children()}
-</div>
-
-<div role="listitem">
-  <div class="relative text-[13px] leading-[1.6] text-[#5f6670]" style:padding="{page ? 24 : 8}px {side}px {page ? side : 20}px" style:font-family={frame.font} data-testid="frame-foot">
-    <div inert use:mailPart={frame.footer}></div>
-    <button type="button" class="absolute inset-0 cursor-help border-0 bg-transparent p-0" aria-label="Kontaktdaten: wo ändern?" onclick={() => (hint = hint === 'foot' ? null : 'foot')}></button>
+  <div role="presentation" class="text-base leading-[1.6]" style:padding="{page ? 28 : 32}px {side}px 8px" style:font-family={frame.font}>
+    {@render children()}
   </div>
-  {@render note('foot')}
+
+  <div role="listitem">
+    <div class="relative text-[13px] leading-[1.6] text-[#5f6670]" style:padding="{page ? 24 : 8}px {side}px {page ? side : 20}px" style:font-family={frame.font} data-testid="frame-foot">
+      <div inert use:mailPart={frame.footer}></div>
+      <button type="button" class="absolute inset-0 cursor-help border-0 bg-transparent p-0" aria-label="Kontaktdaten: wo ändern?" onclick={() => (hint = hint === 'foot' ? null : 'foot')}></button>
+    </div>
+    {@render note('foot')}
+  </div>
 </div>
