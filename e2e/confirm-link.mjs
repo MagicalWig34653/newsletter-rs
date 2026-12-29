@@ -71,10 +71,16 @@ const patient = (page) => page.addInitScript(() => {
   window.setTimeout = (fn, ms, ...rest) => set(fn, ms === 10_000 ? 600_000 : ms, ...rest);
 });
 
-async function images(page, name, caption) {
+async function images(page, name, caption, focus) {
   for (const [device, width, height] of [['desktop', 1280, 800], ['tablet', 820, 1180], ['phone', 390, 844]]) {
     await page.setViewportSize({ width, height });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    // Every size wraps differently: what the caption names is brought into view again, and has to be in it.
+    if (focus) {
+      await focus.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      const box = await focus.boundingBox();
+      assert.ok(box && box.y >= 0 && box.y + box.height <= height, `${name}: the named line is out of view on ${device}`);
+    }
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       // Reader pages and foreign websites follow the system alone; only the administration has its own theme class.
@@ -299,6 +305,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit], ['fire
   await images(form, 'tag-form', 'Tag-Formular: Der Satz am Häkchen nennt den Newsletter');
   await form.locator('.nl-submit').click();
   await form.locator('.nl-status').filter({ hasText: 'Postfach' }).waitFor();
+  await images(form, 'tag-sent', 'Tag-Formular nach dem Absenden: Hinweis auf das Postfach');
   const link = await mailLink(email);
   await form.goto(link.url);
   await heading(form, 'Sie sind angemeldet');
@@ -309,8 +316,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit], ['fire
   const person = list.empfaenger.find((e) => e.email === email);
   await admin.goto(`${BASE}/admin/recipients/${person.id}`);
   const proof = admin.getByText(/bestätigt.*nach Sicherheitsprüfung/).filter({ visible: true }).first();
-  await proof.scrollIntoViewIfNeeded();
-  await images(admin, 'admin-proof', 'Nachweis beim Empfänger: „nach Sicherheitsprüfung“ und der Satz mit dem Newsletter');
+  await images(admin, 'admin-proof', 'Nachweis beim Empfänger: „nach Sicherheitsprüfung“ und der Satz mit dem Newsletter', proof);
   await admin.goto(`${BASE}/admin/forms`);
   await admin.getByRole('listitem').filter({ hasText: 'Meldet zum Newsletter an und setzt den Tag' }).waitFor();
   await images(admin, 'admin-forms', 'Formularliste: Ein Tag-Formular meldet zum Newsletter an und setzt den Tag');
