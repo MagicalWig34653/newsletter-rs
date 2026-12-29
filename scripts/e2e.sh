@@ -149,8 +149,8 @@ domain_check_browser() {
   local port
   port=$(node -e 'const s=require("dgram").createSocket("udp4");s.bind(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
   local key=website-key-for-the-domain-check-tests-only-0123
-  app_start "$ROOT/target/debug/newsletter" "$TMP/domain.log" NEWSLETTER_DNS_SERVER="127.0.0.1:$port" \
-    NEWSLETTER_WEBSITE_KEY="$key"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/domain.log" NEWSLETTER_DNS_SERVER="127.0.0.1:$port" -- \
+    --website-key "$key"
   DOMAIN_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
   BASE=$BASE ADMIN_LINK=$DOMAIN_ADMIN DNS_PORT=$port WEBSITE_KEY=$key node "$ROOT/e2e/domain-check.mjs" ||
     { tail -40 "$TMP/domain.log"; exit 1; }

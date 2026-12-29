@@ -119,8 +119,10 @@ const root = mkdtempSync(join(tmpdir(), 'newsletter-php-'));
 mkdirSync(join(root, 'public'));
 symlinkSync(resolve(import.meta.dirname, '../sdk/php'), join(root, 'newsletter-sdk'));
 writeFileSync(join(root, 'public', 'signup.php'), phpCode);
+// A reader of its own: on loopback all pages of this script share one address and its limit per sender.
+writeFileSync(join(root, 'public', 'router.php'), "<?php $_SERVER['REMOTE_ADDR'] = '198.51.100.80'; require __DIR__ . '/signup.php';");
 const phpPort = Number(DNS_PORT) + 1;
-const php = spawn('php', ['-S', `127.0.0.1:${phpPort}`, '-t', join(root, 'public')], {
+const php = spawn('php', ['-S', `127.0.0.1:${phpPort}`, '-t', join(root, 'public'), join(root, 'public', 'router.php')], {
   env: { ...process.env, NEWSLETTER_WEBSITE_KEY: WEBSITE_KEY }, stdio: 'ignore',
 });
 try {
@@ -133,7 +135,8 @@ try {
   await address.fill(TYPO);
   await form.locator('input[name=consent]').check();
   await form.locator('.nl-submit').click();
-  await form.locator('.nl-status').filter({ hasText: HINT }).waitFor({ timeout: 30000 });
+  await form.waitForLoadState();
+  assert.equal(await form.locator('.nl-status').innerText(), HINT);
   assert.equal(await address.inputValue(), TYPO, 'the address stays after the page loaded again');
   assert.equal(await address.getAttribute('aria-invalid'), 'true');
   assert.ok(await form.locator('input[name=consent]').isChecked(), 'the tick stays');
