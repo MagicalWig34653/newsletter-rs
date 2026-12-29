@@ -439,9 +439,9 @@ const openInvite = async () => {
   await p.goto(`${BASE}/admin/drafts/new`);
   await editor.waitFor();
   await p.getByRole('textbox', { name: 'Betreff' }).fill('Tag der offenen Tür');
-  await mode('HTML').click();
+  await mode('HTML');
   await p.locator('#mail-html').fill(INVITE);
-  await mode('Text ändern').click();
+  await mode('Text ändern');
   await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
   await dialog.getByTestId('convert-summary').waitFor();
 };
@@ -514,9 +514,9 @@ for (const file of readdirSync(LOOKS).filter((f) => f.endsWith('.html')).sort())
   await p.goto(`${BASE}/admin/drafts/new`);
   await editor.waitFor();
   await p.getByRole('textbox', { name: 'Betreff' }).fill(`Beispiel ${name}`);
-  await mode('HTML').click();
+  await mode('HTML');
   await p.locator('#mail-html').fill(readFileSync(new URL(file, LOOKS), 'utf8'));
-  await mode('Text ändern').click();
+  await mode('Text ändern');
   await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
   await dialog.getByTestId('convert-summary').waitFor();
   await shot(`dialog-${name}`);
@@ -559,9 +559,9 @@ for (const file of readdirSync(LOOKS).filter((f) => f.endsWith('.html')).sort())
 await p.goto(`${BASE}/admin/drafts/new`);
 await editor.waitFor();
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Zeitplan ändern');
-await mode('HTML').click();
+await mode('HTML');
 await p.locator('#mail-html').fill(readFileSync(new URL('05-zeitplan.html', LOOKS), 'utf8'));
-await mode('Text ändern').click();
+await mode('Text ändern');
 await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
 await dialog.getByTestId('convert-take').click();
 await dialog.waitFor({ state: 'detached' });
