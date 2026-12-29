@@ -44,7 +44,10 @@ The reviewer checked `6cd68157`. Memory, the limits and the address rules held. 
 content, a second `flex-direction` and invisible characters before the sentence still pushed it out of the form. Now such
 boxes are refused, the last value counts, and the sentence comes before any other text in its label.
 
-As proof of what people saw, every published version is kept for good.
+As proof of what people saw, every published version is kept until its form is deleted; the sentence itself stays with each
+sign-up. Pushing the sentence out worked once more in the fourth round (other order on the screen than in the source); since
+then a label with other text besides the sentence takes no arrangement at all. The reviewer's verdict on `b30f94a2`: safe to
+merge, no installation before the open point below is answered.
 
 **Open, waits for the owner's answer (not accepted yet):** a class of the website (`sr-only`) or an area in the colour of the
 text can still hide the sentence. Rules for styles cannot prevent that. No installation before the answer.

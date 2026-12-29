@@ -1216,6 +1216,7 @@ const KUNDENRECHTE: &[&str] = &[
     "einstellungen.lesen",
     "kunde.verwalten",
     "contacts.resubscribe_unconfirmed",
+    "forms.edit_html",
 ];
 
 #[test]

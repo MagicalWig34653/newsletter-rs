@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 /// Published versions that are kept.
-/// Shown for going back. All of them stay stored: they prove what people saw when they agreed.
+/// Shown for going back. All of them stay stored until the form is deleted: they prove what people saw when they agreed.
 const VERSIONS: u32 = 30;
 
 /// Why an action did not happen; the sentences are for people.

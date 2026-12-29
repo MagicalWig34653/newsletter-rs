@@ -599,6 +599,13 @@ impl Walk<'_> {
             }
             self.consent_beside(&part, children.len(), Beside::Label, start);
             part = part.styled(CONSENT_STYLE);
+            if says_more(n) && (arranged(&part) || children.iter().any(arranged)) {
+                self.problem_at(
+                    start,
+                    "Steht im <label> der Einwilligung noch anderer Text, legen Sie seine Anordnung bitte mit einer \
+                     Klasse im CSS Ihrer Website fest, nicht mit style oder dir.",
+                );
+            }
             if named_first(n) == Some(false) {
                 self.problem_at(
                     start,
@@ -990,6 +997,42 @@ fn named_first(n: &Node) -> Option<bool> {
             })
         }
         Node::Element { children, .. } => children.iter().find_map(named_first),
+    }
+}
+
+/// Whether this element has text besides the consent.
+fn says_more(n: &Node) -> bool {
+    fn texts(n: &Node, out: &mut String) {
+        match n {
+            Node::Text { text, .. } => out.push_str(text),
+            Node::Element { children, .. } => children.iter().for_each(|c| texts(c, out)),
+        }
+    }
+    let mut all = String::new();
+    texts(n, &mut all);
+    let all = all.trim_matches([' ', '\t', '\n', '\r', '\x0c']);
+    all.strip_prefix("{{")
+        .and_then(|t| t.strip_suffix("}}"))
+        .is_none_or(|name| name.trim() != "consent_text")
+}
+
+/// Whether something here puts texts in another order or at another edge than in the source: with a long text beside it
+/// the consent would leave the form.
+fn arranged(p: &Part) -> bool {
+    match p {
+        Part::Text(_) => false,
+        Part::Element {
+            style, children, ..
+        } => {
+            p.attribute("dir").is_some()
+                || style.iter().any(|(k, _)| {
+                    k == "display"
+                        || k == "text-align"
+                        || k.starts_with("flex")
+                        || k.starts_with("justify")
+                })
+                || children.iter().any(arranged)
+        }
     }
 }
 
@@ -2016,6 +2059,51 @@ mod security_review {
             "<span></span>".repeat(30)
         ));
         assert_ne!(check(&gaps, &values()).problems, []);
+    }
+
+    const OTHER: &str = "Ja, ich nehme am Gewinnspiel teil.";
+
+    /// The sentence comes first in the source, but not on the screen.
+    fn out_of_order() -> Vec<(&'static str, String)> {
+        let long = format!("{OTHER}{}", "\u{2800}".repeat(300));
+        let before = format!("{}{OTHER}", "\u{2800}".repeat(300));
+        let input = "<input type=checkbox name=consent>";
+        vec![
+            (
+                "reverse",
+                format!(
+                    "<label style=\"display:flex;flex-direction:row-reverse;justify-content:flex-end\"><span>{{{{consent_text}}}}</span><span>{long}</span>{input}</label>"
+                ),
+            ),
+            (
+                "rtl",
+                format!(
+                    "<label dir=rtl style=\"display:flex;justify-content:flex-end\"><span>{{{{consent_text}}}}</span><span dir=ltr>{long}</span>{input}</label>"
+                ),
+            ),
+            (
+                "endpack",
+                format!(
+                    "<label style=\"display:flex;justify-content:flex-end\"><span>{{{{consent_text}}}}</span><span>{before}</span>{input}</label>"
+                ),
+            ),
+            (
+                "inlineblock",
+                format!(
+                    "<label style=\"display:inline-block;text-align:right\"><input type=checkbox name=consent style=\"display:block\">{{{{consent_text}}}}<span style=\"display:block;text-align:left\">{long}</span></label>"
+                ),
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_sentence_stays_where_it_is_in_the_source() {
+        for (name, label) in out_of_order() {
+            assert_ne!(check(&with_label(&label), &values()).problems, [], "{name}");
+        }
+        // The same arrangement is fine when the sentence is alone.
+        let alone = "<label style=\"display:flex;gap:8px\"><input type=checkbox name=consent><span>{{consent_text}}</span></label>";
+        assert_eq!(check(&with_label(alone), &values()).problems, []);
     }
 
     /// Nothing in the form can be laid over the sentence: the system puts the consent on top.

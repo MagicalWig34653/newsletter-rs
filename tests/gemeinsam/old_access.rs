@@ -77,7 +77,7 @@ pub async fn rights_before(pool: &MySqlPool) -> Rights {
             .await
             .unwrap();
             for (right, list_covered) in rows {
-                if right == "gruppen.verwalten" && list_covered != 0 {
+                if right == "gruppen.verwalten" {
                     set.insert("forms.edit_html".to_string());
                 }
                 if list_covered != 0 || !NEWSLETTER_RIGHTS.contains(&right.as_str()) {
