@@ -2,8 +2,10 @@
 // newsletter a month goes from the overview over the draft to the test mail and to sending; every page shows only
 // the next step and at most one primary button. Computer and phone, rights, empty, loading and error.
 // Run through scripts/e2e.sh (fresh database, own instance; sets BASE, MAILPIT_API, VERWALTER_LINK, DB_*).
+// With WRITE_SEND_IMAGES=<folder> it also writes the images (phone, tablet and computer, light and dark).
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { mailJa, passkeyEinrichten, postfach, warte } from '../scripts/browser-hilfen.mjs';
 
@@ -18,6 +20,9 @@ const SUBJECT = 'Unsere Sprechzeiten zwischen den Jahren';
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 
+const IMAGES = process.env.WRITE_SEND_IMAGES;
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+
 const browser = await chromium.launch();
 mailJa(browser);
 const context = await browser.newContext({ locale: 'de-DE', viewport: DESKTOP });
@@ -30,6 +35,21 @@ const content = p.locator('#inhalt');
 const heading = (name) => p.getByRole('heading', { level: 1, name, exact: true });
 await heading('Übersicht').waitFor();
 
+/** The current page at all sizes, light and dark; leaves size and colour scheme as they were. */
+async function shot(name) {
+  if (!IMAGES) return;
+  const before = p.viewportSize();
+  for (const [device, size] of [['computer', DESKTOP], ['tablet', { width: 820, height: 1180 }], ['phone', PHONE]]) {
+    await p.setViewportSize(size);
+    for (const scheme of ['light', 'dark']) {
+      await p.emulateMedia({ colorScheme: scheme });
+      await warte(400);
+      await p.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme}.png`, animations: 'disabled' });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(before);
+}
 /** The visible, usable primary buttons of the page content. */
 const primaries = () =>
   p.evaluate(() => {
@@ -65,6 +85,7 @@ await link('Liste importieren').waitFor();
 await gone(content.getByText('Keine Hinweise'), 'a line that says there is nothing');
 await gone(p.getByTestId('tiles'), 'the figures are open before anybody asked');
 await link('Neuen Newsletter schreiben').waitFor();
+await shot('overview-empty');
 
 for (const name of ['anna', 'ben', 'clara'])
   sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES ('${name}@example.test','subscribed','website',NOW(),UUID())`);
@@ -87,6 +108,7 @@ await onlyPrimary(['Überschrift und Text'], 'the new draft before a beginning i
 await gone(button('Test-Mail an mich'), 'a test mail before there is a draft');
 await gone(p.getByTestId('block-palette'), 'the eight blocks before anybody asked');
 await gone(button('KI-Hilfe'), 'the AI help outside of the menu');
+await shot('new-draft');
 await button('Überschrift und Text').click();
 await p.getByRole('textbox', { name: 'Betreff' }).fill(SUBJECT);
 await onlyPrimary(['Entwurf anlegen'], 'the new draft with a beginning');
@@ -110,6 +132,7 @@ await gone(button('Löschen'), 'deleting outside of the menu');
 await gone(button('Als Vorlage speichern'), 'the template outside of the menu');
 await gone(button('Vorschau'), 'the preview outside of the menu');
 await button('Baustein am Ende einfügen').waitFor();
+await shot('draft-before-test');
 
 // The menu holds what left the page; nothing is gone.
 const more = button('Mehr');
@@ -149,6 +172,7 @@ await p.getByRole('link', { name: 'Übersicht', exact: true }).click();
 await content.getByText('Angefangen').waitFor();
 await content.getByRole('heading', { name: SUBJECT }).waitFor();
 await onlyPrimary(['Weiterschreiben'], 'the overview with a started draft');
+await shot('overview-started');
 await write().waitFor();
 await p.getByRole('link', { name: 'Entwürfe', exact: true }).first().click();
 await write().waitFor();
@@ -156,6 +180,7 @@ await onlyPrimary(['Neuen Newsletter schreiben'], 'the drafts');
 await content.getByText('Gesendete Newsletter stehen unter').waitFor();
 await gone(content.getByRole('checkbox'), 'ticks before anybody wants to select');
 await gone(button('Aus Vorlage'), '"Aus Vorlage" belongs to the new draft');
+await shot('drafts');
 await button('Auswählen').click();
 await content.getByRole('checkbox', { name: 'Alle auswählen' }).check();
 await button('Löschen').waitFor();
@@ -196,6 +221,7 @@ await gone(testButton, 'the test mail stays the step after it was sent');
 await button('Erneut senden').waitFor();
 await content.getByText('Sofort').waitFor();
 await content.getByText('Zur Wunschzeit').waitFor();
+await shot('draft-after-test');
 const code = (await mail(EDITOR, 'Unsere Sprechzeiten')).match(/\b(\d{6})\b/)[1];
 await codeField.fill(code === '000000' ? '111111' : '000000');
 await onlyPrimary(['An 3 Personen senden'], 'the draft with a code');
@@ -219,6 +245,7 @@ const withRights = async (keep) => {
 };
 await withRights(['kontakte.lesen', 'versand.lesen']);
 await content.getByText('Sie können diesen Entwurf ansehen.', { exact: false }).waitFor();
+await shot('draft-no-rights');
 await onlyPrimary([], 'the draft without the right to edit');
 await p.goto(`${BASE}/admin/`);
 await content.getByText('Einen Newsletter schreiben darf eine Person mit dem Recht „Versand bearbeiten“.').waitFor();
@@ -239,10 +266,15 @@ await p.route(overview, () => {});
 await p.goto(`${BASE}/admin/`);
 await write().waitFor();
 await onlyPrimary(['Neuen Newsletter schreiben'], 'the loading overview');
+await p.getByTestId('last-sent').waitFor();
+// The placeholder is built from sample values: none of them may be readable, the date included.
+assert.equal(await p.getByTestId('last-sent').locator('.laden-wert', { hasText: '14.12.' }).count(), 1, 'the loading overview shows a sample date');
+await shot('overview-loading');
 await p.unroute(overview);
 await p.route(overview, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"Gerade nicht erreichbar."}' }));
 await p.goto(`${BASE}/admin/`);
 await button('Erneut versuchen').waitFor();
+await shot('overview-error');
 await write().waitFor();
 await p.unroute(overview);
 
@@ -255,6 +287,7 @@ await p.waitForURL(new RegExp(`/campaigns/${id}$`));
 for (const to of ['anna', 'ben', 'clara']) await mail(`${to}@example.test`, 'Unsere Sprechzeiten');
 await content.getByText('3 von 3 zugestellt').waitFor({ timeout: 20000 });
 await onlyPrimary(['Als neuen Entwurf übernehmen'], 'the report');
+await shot('report');
 await gone(content.getByText('Gescheitert'), 'a figure that is zero');
 await more.click();
 await menu.getByRole('button', { name: 'Anderem Newsletter zuweisen' }).waitFor();
