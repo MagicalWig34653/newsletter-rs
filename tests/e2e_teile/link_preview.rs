@@ -200,11 +200,33 @@ async fn link_preview_on_public_and_personal_pages() {
         assert!(s == 409 || s == 422, "{s} {v}");
     }
 
-    // Deleting the chosen image asks first.
+    // Deleting the chosen image asks first and says what uses it; the page „Medien“ names the use.
     let (s, v) = app
         .k_post(&chef, verein, &format!("media/{picture}/delete"), json!({}))
         .await;
     assert_eq!(s, 409, "{v}");
+    assert_eq!(v["link_preview"], true, "{v}");
+    let (s, v) = app
+        .customer_get(&chef, verein, &format!("media/{picture}"))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["link_preview"], true, "{v}");
+    let (s, v) = app.customer_get(&chef, verein, "media").await;
+    assert_eq!(s, 200, "{v}");
+    let listed = |id: u64| {
+        v["media"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == id)
+            .unwrap_or_else(|| panic!("{v}"))
+            .clone()
+    };
+    assert_eq!(listed(picture)["link_preview"], true, "{v}");
+    assert_eq!(listed(picture)["logo"], false, "{v}");
+    assert_eq!(listed(logo)["logo"], true, "{v}");
+    assert_eq!(listed(logo)["link_preview"], false, "{v}");
+    assert_eq!(listed(logo)["symbol"], false, "{v}");
 
     // The assistant reads and changes the same values.
     let mut mcp = app.mcp(&[]);

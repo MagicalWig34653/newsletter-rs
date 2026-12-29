@@ -4238,8 +4238,6 @@ visible scrollbar.
 - **Open:** the page names AGPLv3 (Lino 23.12./25.12.), `LICENSE`, `Cargo.toml` and README still say MIT until the
   licence change (card FB3851BF) is done. `sdk/php` stays MIT.
 
-
-
 ## 2026-12-26 – Three test levels (card DCDF05FC, order L-c7c1)
 
 - **Decision:** `scripts/test_level.py` picks docs, small or full from the changed files; only the job
@@ -4658,3 +4656,10 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   (brain):** 762A1AFE is Lino's literal wish; „direkt am Feld“ in the card is wording, not a quote.
 - **Not covered:** sign-in addresses of people in the administration, test recipients, addresses of senders.
 - **Tests:** the E2E build asks only the fake DNS of `NEWSLETTER_DNS_SERVER` and without it nothing.
+
+## 2026-12-25 – Medien: Verwendung als Logo, Symbol und Vorschaubild zählt wie jede andere (Karte 6E3E358F)
+
+- **Entscheidung:** Liste, Seite und Löschfrage unter „Medien“ nennen neben Entwürfen und Versänden auch Logo, Symbol
+  und Vorschaubild der Link-Vorschau; Löschen bleibt mit Rückfrage möglich. **Grund:** Der Server verlangte die
+  Bestätigung, die Seite schickte sie nur für Entwürfe und Versände, so ließ sich das Bild nicht löschen.
+
