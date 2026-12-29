@@ -10,6 +10,9 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/repo/scripts" "$WORK/bin"
 cp "$ROOT/scripts/e2e.sh" "$WORK/repo/scripts/e2e.sh"
+# The confirmation suite copies the PHP page of the SDK into the stand-in website.
+mkdir -p "$WORK/repo/sdk/php/examples"
+: >"$WORK/repo/sdk/php/examples/newsletter.php"
 
 cat >"$WORK/repo/scripts/dienste.sh" <<'EOF'
 DB_ROOT_PW=testpw TEST_SCHLUESSEL=key

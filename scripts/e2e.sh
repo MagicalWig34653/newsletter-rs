@@ -178,9 +178,24 @@ confirm_link_browser() {
   echo "Browser E2E: confirmation link …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_CONFIRM:-browser_confirm}"
-  app_start "$ROOT/target/debug/newsletter" "$TMP/confirm.log" -- --proxies 127.0.0.1
-  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/confirm-link.mjs" ||
-    { tail -40 "$TMP/confirm.log"; exit 1; }
+  # The page on the customer's own website (PHP example of the SDK), on the same host name as the program.
+  local key=website-key-for-the-confirmation-tests-only-0123 port site="$TMP/website" host
+  port=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+  mkdir -p "$site/public"
+  cp "$ROOT/sdk/php/examples/newsletter.php" "$site/public/"
+  ln -sfn "$ROOT/sdk/php" "$site/public/newsletter-sdk"
+  (umask 077 && printf %s "$key" >"$site/newsletter-key.txt")
+  app_start "$ROOT/target/debug/newsletter" "$TMP/confirm.log" -- --proxies 127.0.0.1 --website-key "$key"
+  CONFIRM_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  host=${BASE#http://}
+  host=${host%%:*}
+  NEWSLETTER_SYSTEM_URL=$BASE NEWSLETTER_KEY_FILE="$site/newsletter-key.txt" \
+    php -S "$host:$port" -t "$site/public" >"$TMP/website.log" 2>&1 &
+  local php_pid=$! status=0
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$CONFIRM_ADMIN PHP_PAGE="http://$host:$port/newsletter.php" \
+    node "$ROOT/e2e/confirm-link.mjs" || status=$?
+  kill "$php_pid" 2>/dev/null || true
+  [[ $status -eq 0 ]] || { tail -40 "$TMP/confirm.log" "$TMP/website.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_CONFIRM:-}" ]]; then confirm_link_browser; echo "E2E (confirmation link only) green."; exit 0; fi
 if [[ -z "$NUR" ]] && part browser-core; then confirm_link_browser; fi

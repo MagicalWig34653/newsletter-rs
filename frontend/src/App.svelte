@@ -427,7 +427,9 @@
     const c = check;
     if (!el || !c) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let over = false;
     const fallBack = () => {
+      over = true;
       clearTimeout(timer);
       observer.disconnect();
       widget()?.remove(el);
@@ -438,13 +440,15 @@
       if (state === 'retry' || state === 'unavailable') fallBack();
     });
     observer.observe(el, { subtree: true, childList: true, attributes: true });
+    // The clock starts when somebody can see the page (the check waits for that too), and before its script is
+    // loaded: a script that never arrives must not leave the page without the button.
+    const arm = () => {
+      if (document.visibilityState === 'visible') timer = setTimeout(fallBack, CHECK_PATIENCE_MS);
+      else document.addEventListener('visibilitychange', arm, { once: true });
+    };
+    arm();
     const start = () => {
-      // The clock starts when somebody can see the page: the check waits for that too.
-      const arm = () => {
-        if (document.visibilityState === 'visible') timer = setTimeout(fallBack, CHECK_PATIENCE_MS);
-        else document.addEventListener('visibilitychange', arm, { once: true });
-      };
-      arm();
+      if (over) return;
       widget()?.render(el, {
         sitekey: c.sitekey,
         action: c.action,
@@ -467,6 +471,8 @@
       document.head.append(tag);
     }
     return () => {
+      over = true;
+      document.removeEventListener('visibilitychange', arm);
       clearTimeout(timer);
       observer.disconnect();
     };
@@ -720,7 +726,8 @@
         Abmelden können Sie sich jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>.
       </p>
     {:else if ansicht === 'bestaetigen'}
-      <p class={absatz}>
+      <!-- A live region: the change from waiting to the button is read out (the heading keeps the focus). -->
+      <p class={absatz} role="status">
         {#if manual}
           Bitte bestätigen Sie Ihre Anmeldung {newsletter ? `für den Newsletter „${newsletter}“ ` : ''}mit dem Knopf.
         {:else}
@@ -764,8 +771,10 @@
       {#if ansicht === 'vormerkung-austragen'}
         <p class={absatz}>Nach dem Austragen bekommen Sie dazu keine Mails mehr. Ein Newsletter-Abo bleibt bestehen.</p>
       {/if}
+      {#if ansicht === 'vormerkung-bestaetigen'}
+        <p class={absatz} role="status">{manual ? 'Bitte bestätigen Sie Ihren Eintrag mit dem Knopf.' : 'Einen Moment, Ihr Eintrag wird bestätigt …'}</p>
+      {/if}
       {#if ansicht === 'vormerkung-bestaetigen' && !manual}
-        <p class={absatz}>Einen Moment, Ihr Eintrag wird bestätigt …</p>
         <div bind:this={checkBox}></div>
       {:else}
         <form method="post" class="mt-7" onsubmit={vormerken}>

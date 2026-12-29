@@ -175,3 +175,34 @@ async fn confirm_link_on_the_customers_own_domain_runs_the_check_there() {
     assert_eq!(r.status(), 200);
     assert_eq!(method(&app, &email).await.as_deref(), Some("check"));
 }
+
+/// A changed address uses the same page behind its link: it confirms by itself too. It has no subscription of its
+/// own, so no way is recorded and a second opening calls the link invalid.
+#[tokio::test]
+async fn confirm_link_of_a_changed_address_confirms_by_itself_too() {
+    let app = start().await;
+    let old = unique("before");
+    let new = unique("after");
+    let first = token(&app.signup_link(&old).await);
+    let r = app.post_json("/api/confirm", json!({"token": first})).await;
+    assert_eq!(r.status(), 200);
+    let mut mcp = app.mcp(&[]);
+    let (err, text, _) = mcp.werkzeug(
+        "contact_change_address",
+        json!({"email": old, "new_email": new}),
+    );
+    assert!(!err, "{text}");
+    let id = app.mail_id(&new, "Bitte bestätigen").await;
+    let tok = token(&link(&app.mail_text(&id).await, "/confirm"));
+    let page = opened(&app, &tok).await;
+    let answer = solved(&app, &app.base, &sitekey(&page)).await;
+    let r = app
+        .post_json("/api/confirm", json!({"token": tok, "protection": answer}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.contact(&new).await.status, "subscribed");
+    assert_eq!(
+        app.get(&format!("/api/confirm?token={tok}")).await.status(),
+        404
+    );
+}
