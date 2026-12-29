@@ -4681,7 +4681,7 @@ Bericht: `docs/security/form-templates-20261229.md`.
   untereinander; Farben, Schrift und Breiten nur über Klassen im CSS der Website. Das System legt den Satz über alles andere im
   Formular; durchsichtige Schrift und sehr große Abstände gibt es nirgends. **Grund:** Der Satz gilt als gelesen.
   Der Satz steht außerdem vor jedem anderen Text im `<label>`. **Grenze:** Das erschwert das Verstecken, verhindert es aber
-  nicht: Klassen der Website und Flächen in der Farbe der Schrift können es weiter. Offen, wartet auf Linos Antwort.
+  nicht: Klassen der Website und Flächen in der Farbe der Schrift können es weiter. Von Lino am 29.12. angenommen.
 - **Entscheidung:** Alle veröffentlichten Fassungen bleiben gespeichert, bis das Formular gelöscht wird; die letzten 30
   stehen zur Auswahl. **Grund:** Nur so ist später belegbar, welches Formular Leser bei ihrer Einwilligung gesehen haben.
 - **Entscheidung:** Veröffentlichen und Zurückstellen verlangen den Stand, den die Person gesehen hat, auch per MCP.

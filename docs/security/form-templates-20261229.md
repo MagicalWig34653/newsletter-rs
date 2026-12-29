@@ -47,14 +47,15 @@ boxes are refused, the last value counts, and the sentence comes before any othe
 As proof of what people saw, every published version is kept until its form is deleted; the sentence itself stays with each
 sign-up. Pushing the sentence out worked once more in the fourth round (other order on the screen than in the source); since
 then a label with other text besides the sentence takes no arrangement at all. The reviewer's verdict on `b30f94a2`: safe to
-merge, no installation before the open point below is answered.
+merge, the point below was still open then.
 
-**Open, waits for the owner's answer (not accepted yet):** a class of the website (`sr-only`) or an area in the colour of the
-text can still hide the sentence. Rules for styles cannot prevent that. No installation before the answer.
+**Accepted by the owner of the project (29.12.2026):** a class of the website (`sr-only`) or an area in the colour of the text
+can still hide the sentence. Rules for styles cannot prevent that. Only people with the right can do it, and whoever looks
+after the website could do it there anyway.
 
 Known and accepted:
 
-- The CSS of the website itself can restyle the form; the HTML can name its classes (hiding the consent: open, see above).
+- The CSS of the website itself can restyle the form; the HTML can name its classes (hiding the consent: see above).
 - In a flexible column or an absolutely placed box that takes its width from its content, a very wide form grows with it.
   Changing the HTML needs its own right, a passkey to publish, and is logged.
 - The script comes from the newsletter system and runs on the website (question A5 of the concept).
