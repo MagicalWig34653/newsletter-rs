@@ -48,6 +48,12 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Der Rahmen lässt sich nicht bearbeiten; ein Antippen sagt, wo man Logo und Kontaktdaten ändert. Der graue Satz
   „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist.
 
+### Newsletter-Gruppen: wer Zugriff bekommt
+- „Gruppe ändern“ nennt vor dem Speichern, wer dadurch Zugriff auf den Newsletter bekommt oder verliert, mit Rollen.
+  Der KI-Assistent nennt dieselben Personen.
+- Wer alle Newsletter verwaltet, sieht auf der Seite „Newsletter“ je Zeile die Zahl der Angemeldeten und der Personen
+  mit Zugriff.
+
 ### Übersicht „Einfach“ mit Kacheln
 - Statt Sätzen stehen dort sechs Kacheln: Empfänger, Neu dabei, Noch offen, Abgemeldet, Unzustellbar und Alle
   Adressen, darunter der letzte Versand. Antippen öffnet die Empfängerliste mit genau dieser Zahl.
