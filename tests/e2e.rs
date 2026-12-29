@@ -33,6 +33,8 @@ mod audit_log;
 #[path = "e2e_teile/bounces.rs"]
 mod bounces;
 
+#[path = "e2e_teile/confirm_link.rs"]
+mod confirm_link;
 #[path = "e2e_teile/contact_delete.rs"]
 mod contact_delete;
 #[path = "e2e_teile/customer_domains.rs"]
