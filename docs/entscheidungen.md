@@ -4664,3 +4664,9 @@ had to give way:
   view; both keep the next step („Neuen Newsletter schreiben“, „Weiterschreiben“) on top.
 - **Report of a send:** one column as built for BB05585F; „Einfach“ shows the sentences of card 52DE217A there, without
   the preview. Words stay „senden/gesendet“, also on the simple pages.
+
+## 2026-12-25 – Medien: Verwendung als Logo, Symbol und Vorschaubild zählt wie jede andere (Karte 6E3E358F)
+
+- **Entscheidung:** Liste, Seite und Löschfrage unter „Medien“ nennen neben Entwürfen und Versänden auch Logo, Symbol
+  und Vorschaubild der Link-Vorschau; Löschen bleibt mit Rückfrage möglich. **Grund:** Der Server verlangte die
+  Bestätigung, die Seite schickte sie nur für Entwürfe und Versände, so ließ sich das Bild nicht löschen.
