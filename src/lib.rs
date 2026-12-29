@@ -19,6 +19,7 @@ pub mod contact_groups;
 pub mod customer;
 pub mod customer_lifecycle;
 pub mod domain_check;
+pub mod domains;
 pub mod draft_versions;
 #[cfg(feature = "e2e")]
 pub mod e2e_seed;

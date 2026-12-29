@@ -199,6 +199,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "mail_servers"
         | "mail_server_check"
         | "senders"
+        | "domains"
         | "media_list"
         | "media_get"
         | "audit_log"
@@ -283,6 +284,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "mail_server_test"
         | "mail_server_save"
         | "mail_server_delete"
+        | "domain_check"
+        | "domain_add"
+        | "domain_remove"
         | "sender_dns"
         | "sender_test"
         | "sender_signature_check"
@@ -365,7 +369,11 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "sender_dns"
         | "sender_test"
         | "sender_signature_check"
-        | "sender_assign" => Some("mailserver.verwalten"),
+        | "sender_assign"
+        | "domains"
+        | "domain_check"
+        | "domain_add"
+        | "domain_remove" => Some("mailserver.verwalten"),
         _ => None,
     }
 }
@@ -410,6 +418,7 @@ mod audit;
 mod contacts;
 mod convert;
 mod customers;
+mod domains;
 mod form_templates;
 mod groups;
 mod mail_servers;
@@ -943,6 +952,10 @@ impl Server {
             "newsletter_link_check" => s.newsletter_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
             "mail_server_check" => s.mail_server_check(args, user).await,
+            "domains" => s.domains(user).await,
+            "domain_check" => s.domain_check(args, user).await,
+            "domain_add" => s.domain_add(args, user).await,
+            "domain_remove" => s.domain_remove(args, user).await,
             "senders" => s.senders().await,
             "sender_dns" => s.sender_dns(args, user).await,
             "sender_test" => s.sender_test(args, user).await,
@@ -2282,6 +2295,7 @@ fn werkzeuge() -> Value {
         l.extend(mail_servers::tools());
         l.extend(admin_branding::tools());
         l.extend(senders::tools());
+        l.extend(domains::tools());
         l.extend(signup_mails::tools());
         l.extend(form_templates::tools());
         l.push(json!({
