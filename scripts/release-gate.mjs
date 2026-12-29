@@ -37,6 +37,9 @@ if (!Array.isArray(report.notChecked)) problems.push('notChecked (what was left 
 if (!Array.isArray(report.findings)) problems.push('findings are missing');
 const open = (report.findings ?? []).filter((f) => !['false_alarm', 'accepted'].includes(f.status) || !f.reason?.trim());
 if (open.length) problems.push(`${open.length} finding(s) open or dismissed without a reason: ${open.slice(0, 10).map((f) => f.id).join(', ')}`);
+// Only Lino may dismiss a critical notice without red (card E0F04C3A): `lino_decision` names the date and what was said.
+const unred = (report.findings ?? []).filter((f) => f.rule === 'critical-not-red' && ['false_alarm', 'accepted'].includes(f.status) && !f.lino_decision?.trim());
+if (unred.length) problems.push(`critical notice without red, dismissed without a decision of Lino (lino_decision): ${unred.map((f) => f.id).join(', ')}`);
 const reviewer = report.reviewer;
 if (!reviewer?.name || !(reviewer.sheetsViewed > 0)) problems.push('no reviewer looked at the pictures');
 else if (reviewer.sheetsViewed < report.counts?.sheets) problems.push(`the reviewer saw ${reviewer.sheetsViewed} of ${report.counts.sheets} contact sheets`);

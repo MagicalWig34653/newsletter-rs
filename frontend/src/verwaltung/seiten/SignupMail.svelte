@@ -240,14 +240,8 @@
         return 'Geht gleich nach dem Eintragen raus; erst der Klick darin meldet an.';
     }
   });
-  /** The confirmation mail made of blocks only: nothing is added to it. */
+  /** The confirmation mail made of blocks only: nothing is added around it. */
   const whole = $derived(isWhole(blocks));
-  const footerNote = $derived.by(() => {
-    if (whole) return '';
-    if (isPage) return 'Rahmen mit Logo, Absender und Farben, die Kontaktdaten und die Links zu Impressum und Datenschutz setzt das Programm selbst.';
-    if (mail?.kind === 'welcome' || mail?.kind === 'already_subscribed') return 'Unten kommen immer dazu: warum die Mail kommt, der Abmeldelink, die Kontaktdaten, Impressum und Datenschutz.';
-    return 'Unten kommen immer dazu: warum die Mail kommt, die Kontaktdaten, Impressum und Datenschutz.';
-  });
   /** What the program adds to one's own text version: differs per mail (only the welcome mail has an unsubscribe link). */
   const textNote = $derived.by(() => {
     if (whole) return 'Für Mailprogramme ohne HTML. Der Bestätigungslink muss darin stehen; die Zeilen unten in der Mail kommen dazu.';
@@ -384,7 +378,7 @@
           </div>
         {/snippet}
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'} mailKey={isPage ? undefined : mailKey} partDefaults={mail.footer_defaults} marks={mail.placeholders}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} frame={whole ? null : mail.frame} footerNote="" allowHtml={!isPage} target={isPage ? 'page' : 'mail'} mailKey={isPage ? undefined : mailKey} partDefaults={mail.footer_defaults} marks={mail.placeholders}
             htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}

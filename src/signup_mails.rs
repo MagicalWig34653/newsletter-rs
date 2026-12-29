@@ -942,6 +942,18 @@ impl Footer {
     }
 }
 
+/// The fixed frame around one's own blocks, so that the canvas of the editor shows what goes out.
+#[derive(Debug, Clone, Serialize)]
+pub struct CanvasFrame {
+    pub logo: Option<PageLogo>,
+    /// The footer's paragraphs, as under the finished mail.
+    pub footer: String,
+    /// Font stack of the newsletter.
+    pub font: &'static str,
+    /// Stands at the top of a page without a logo.
+    pub sender: String,
+}
+
 /// Values for the placeholders.
 #[derive(Debug, Clone, Default)]
 pub struct Values {
@@ -1180,7 +1192,7 @@ pub fn is_whole(blocks: &[Block]) -> bool {
 /// The confirmation mail as the editor opens it: the logo and every fixed line stand as blocks of their own, so
 /// that each can be changed, moved and removed. It goes out exactly as before. Mails with their own HTML or plain
 /// text only stay as they are.
-pub fn editable(t: &Template, footer: &Footer) -> Template {
+pub fn editable(t: &Template) -> Template {
     let Some(blocks) = &t.blocks else {
         return t.clone();
     };
@@ -2529,7 +2541,7 @@ mod tests {
         let mut own = default_template(Kind::Confirm, true, false);
         own.text = "Mein eigener Text: {{confirm_link}}\n".into();
         for t in [default_template(Kind::Confirm, false, false), own] {
-            let open = editable(&t, &footer);
+            let open = editable(&t);
             let blocks = open.blocks.as_ref().expect("blocks");
             assert!(
                 matches!(blocks[0], Block::Page { whole: true, .. }),
@@ -2549,14 +2561,14 @@ mod tests {
             assert_eq!(after.body, before.body);
             assert_eq!(after.inline.len(), before.inline.len());
             // Opening it twice changes nothing.
-            assert_eq!(editable(&open, &footer), open);
+            assert_eq!(editable(&open), open);
         }
     }
 
     #[test]
     fn every_frame_part_of_the_confirmation_mail_can_be_changed_moved_and_removed() {
         let footer = full_footer();
-        let open = editable(&default_template(Kind::Confirm, false, false), &footer);
+        let open = editable(&default_template(Kind::Confirm, false, false));
         let with = |change: &dyn Fn(&mut Vec<Block>)| {
             let mut blocks = open.blocks.clone().expect("blocks");
             change(&mut blocks);

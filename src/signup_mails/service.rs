@@ -256,13 +256,36 @@ impl Target {
         if self.kind != Kind::Confirm {
             return t;
         }
-        let mut t = editable(&t, footer);
+        let mut t = editable(&t);
         if let Some(blocks) = t.blocks.as_deref().filter(|b| is_whole(b))
             && t.text == crate::mail_blocks::render_text(blocks)
         {
             t.text = whole_text(blocks, footer);
         }
         t
+    }
+
+    /// The frame around the blocks: for mails the footer of the sent mail, for pages contact and legal links.
+    async fn canvas_frame(&self, store: &Store, public_url: &str) -> CanvasFrame {
+        let footer = if self.kind.is_page() {
+            Footer::for_customer(&self.customer)
+        } else {
+            sample(
+                &self.customer,
+                self.kind,
+                &self.sender,
+                &self.newsletter,
+                &self.topic,
+                public_url,
+            )
+            .1
+        };
+        CanvasFrame {
+            logo: store.newsletter_page_logo(&self.customer).await,
+            footer: footer.html_lines(),
+            font: crate::theme::mail_font(footer.font.as_deref()),
+            sender: self.page_values(public_url).customer,
+        }
     }
 
     /// `subject` is what readers see now (placeholders filled in).
@@ -306,6 +329,7 @@ impl Target {
         v["published_by"] = json!(row.and_then(|r| r.published_by.clone()));
         v["preview"] =
             json!({"subject": preview.subject, "text": preview.body, "html": preview.html});
+        v["frame"] = json!(self.canvas_frame(store, public_url).await);
         v["revision"] = json!(row.map(Row::revision).unwrap_or_default());
         v["versions"] = json!(self.versions);
         let legal = crate::mailer::Legal::of(&self.customer);

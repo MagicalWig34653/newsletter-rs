@@ -47,8 +47,18 @@ export type Version = {
 
 export type Template = { subject: string; text: string; html: string | null; blocks: Block[] | null };
 
+export interface CanvasFrame {
+  logo: { src: string; alt: string; width: number; height: number } | null;
+  /** Footer paragraphs as HTML, built by the server like under the sent mail. */
+  footer: string;
+  font: string;
+  sender: string;
+}
+
 export type MailDetail = MailSummary & {
   current: Template;
+  /** The fixed frame around the blocks on the canvas. */
+  frame: CanvasFrame;
   draft: Template | null;
   draft_tested: boolean;
   default: Template;
