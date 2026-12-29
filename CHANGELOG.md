@@ -5,10 +5,9 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
-### Fehler behoben: Logo und Vorschaubild unter „Medien“
-- Ein Bild, das als Logo, Symbol oder Vorschaubild für geteilte Links gewählt ist, lässt sich unter „Medien“ wieder
-  löschen. Die Nachfrage sagt, wo es verwendet wird und was danach dort steht.
-- Die Medienliste und die Seite des Bildes nennen diese Verwendungen statt „Noch nicht verwendet“.
+### Fehler behoben: rote Schilder unter „Mails an Leser“
+- „Änderung noch nicht übernommen“ und „geht gerade nicht raus“ sind wieder rote Schilder mit weißer Schrift. In 1.1.1
+  waren sie grau und leicht zu übersehen. „ausgeschaltet“ bleibt grau.
 
 ### Mails an Leser: „Gestalten“ zeigt Logo und Fuß
 - Unter „Gestalten“ steht um die Bausteine der feste Rahmen der fertigen Mail: oben das Logo, unten Kontaktdaten,
@@ -32,6 +31,11 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ### Fehler behoben: Vorlagen im Assistenten bei mehreren Newslettern
 - Wer mehrere Newsletter hat, konnte im Assistenten nicht angeben, für welchen eine Vorlage gilt. Die
   Vorlagen-Werkzeuge nehmen den Newsletter jetzt an; erlaubt ist nur, wofür die Person eine Rolle hat.
+
+### Fehler behoben: Logo und Vorschaubild unter „Medien“
+- Ein Bild, das als Logo, Symbol oder Vorschaubild für geteilte Links gewählt ist, lässt sich unter „Medien“ wieder
+  löschen. Die Nachfrage sagt, wo es verwendet wird und was danach dort steht.
+- Die Medienliste und die Seite des Bildes nennen diese Verwendungen statt „Noch nicht verwendet“.
 
 ## [1.1.1] – 2026-12-29
 
