@@ -207,7 +207,7 @@
         {#if app.darf('superadmin')}<Assign type="campaign" ids={[d.versand.id]} what={`Versand „${d.versand.betreff}“`} ondone={() => geheZu('/campaigns')} />{/if}
       {/if}
     </MoreMenu>
-    {#if statistics.mayDetail}<div class="w-full"><StatisticsSwitch /></div>{/if}
+    {#if statistics.mayDetail}<div class="max-sm:w-full"><StatisticsSwitch /></div>{/if}
   </div>
 
   <!-- "…are being sent" from the release page is outdated once the campaign is done. -->

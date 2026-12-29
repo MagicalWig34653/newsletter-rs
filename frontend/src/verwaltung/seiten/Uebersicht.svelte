@@ -508,7 +508,7 @@
     {@render openDraft(d, mailServerMissing)}
     <section class="{card} px-5 py-4" data-testid="last-sent">
       {#if l}
-        <p class="m-0 text-sm text-muted-foreground">{l.status === 'done' ? `Zuletzt gesendet · ${datum(l.fertig ?? l.freigegeben).replace(/\d{4}$/, '')}` : `Letzter Versand · ${l.zustand}`}</p>
+        <p class="m-0 text-sm text-muted-foreground">{l.status === 'done' ? 'Zuletzt gesendet' : 'Letzter Versand'} · <span class="laden-wert">{l.status === 'done' ? datum(l.fertig ?? l.freigegeben).replace(/\d{4}$/, '') : l.zustand}</span></p>
         <h2 class="{subject} break-words"><span class="laden-wert">{l.betreff}</span></h2>
         <div class="mt-1 flex flex-wrap items-center justify-between gap-2">
           <span><span class="laden-wert">{zahl(l.gesendet)} von {zahl(l.gesendet + l.offen + l.fehlgeschlagen)} zugestellt</span></span>
