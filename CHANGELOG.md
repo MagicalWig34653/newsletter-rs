@@ -9,6 +9,13 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Wer mehrere Newsletter hat, konnte im Assistenten nicht angeben, für welchen eine Vorlage gilt. Die
   Vorlagen-Werkzeuge nehmen den Newsletter jetzt an; erlaubt ist nur, wofür die Person eine Rolle hat.
 
+## [1.1.1] – 2026-12-29
+
+### Status überall als Symbol mit Wort
+- DNS- und Signatur-Prüfung, Mailserver, Spam-Einschätzung, Versände, Personen und Schutz vor Bots zeigen ihren Status
+  mit demselben Symbol und Wort, hell und dunkel. Ein DNS-Hinweis steht auch in der Absender-Liste als Hinweis.
+- Beim Laden von DNS-Prüfung, Verbindungs-Prüfung und Übersicht springt nichts mehr.
+
 ### Statistiken „Einfach“ oder „Ausführlich“
 - Auf der Seite einer Person unter „Personen & Rechte“ wählen Sie „Einfach“ oder „Einfach und ausführlich“. Wer beim
   Update schon da ist, sieht weiter alles; neu angelegte Personen beginnen mit „Einfach“.
