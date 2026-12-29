@@ -26,10 +26,10 @@ export const BEREICHE: Bereich[] = [
   { id: 'vorlagen', pfad: '/templates', titel: 'Vorlagen', beschreibung: 'Fertige Entwürfe zum Wiederverwenden', group: 'E-Mails', recht: 'versand.lesen', icon: LayoutTemplate },
   { id: 'media', pfad: '/media', titel: 'Medien', beschreibung: 'Bilder für Mails, jedes mit festem Link', group: 'E-Mails', recht: 'versand.lesen', icon: Image },
   { id: 'signup-mails', pfad: '/reader-mails', titel: 'Mails an Leser', beschreibung: 'Anmelde-Mails, Systemmail und Bestätigungsseiten je Newsletter', group: 'E-Mails', recht: 'newsletter.verwalten', icon: MailCheck },
-  { id: 'senders', pfad: '/senders', titel: 'Absender', beschreibung: 'Name, Adresse und DNS-Einträge der Domain', group: 'Verwaltung', recht: 'mailserver.verwalten', icon: AtSign },
+  { id: 'senders', pfad: '/senders', titel: 'Absender', beschreibung: 'Name, Adresse und DNS-Prüfung der Domain', group: 'Verwaltung', recht: 'mailserver.verwalten', icon: AtSign },
   { id: 'personen', pfad: '/people', titel: 'Personen & Rechte', beschreibung: 'Wer die Verwaltung nutzt und was er darf', group: 'Verwaltung', recht: 'benutzer.verwalten', icon: UsersRound },
   { id: 'mailserver', pfad: '/mail-servers', titel: 'Mailserver', beschreibung: 'Postausgang: Server, Zugang, Grenzen', group: 'Verwaltung', recht: 'mailserver.verwalten', icon: Server },
-  { id: 'domains', pfad: '/domains-and-website', titel: 'Domains & Website', beschreibung: 'Adresse in E-Mails und Anbindung Ihrer Website', group: 'Verwaltung', recht: 'kunde.verwalten', icon: Globe },
+  { id: 'domains', pfad: '/domains-and-website', titel: 'Domains & Website', beschreibung: 'Domains mit DNS-Einträgen, Adresse in E-Mails, Website', group: 'Verwaltung', recht: 'kunde.verwalten', icon: Globe },
   { id: 'newsletter', pfad: '/newsletter', titel: 'Newsletter', beschreibung: 'Namen, Anlegen und Stilllegen', group: 'Verwaltung', recht: 'newsletter.bearbeiten', icon: Building2 },
   { id: 'server', pfad: '/server', titel: 'Server', beschreibung: 'Assistenten-Zugang, Foto-Quellen, Proxys', group: 'Verwaltung', recht: 'superadmin', icon: ServerCog },
   { id: 'protokoll', pfad: '/audit-log', titel: 'Protokoll', beschreibung: 'Wer wann was getan hat', group: 'Verwaltung', recht: 'benutzer.verwalten', icon: History },
@@ -45,6 +45,8 @@ export function bereichZu(teil: string): Bereich | undefined {
 /** Personen & Rechte is also reachable with only `gruppen.verwalten`. */
 export function sichtbar(b: Bereich, darf: (r: string) => boolean): boolean {
   if (b.id === 'personen') return darf('benutzer.verwalten') || darf('gruppen.verwalten');
+  // The domain cards need `mailserver.verwalten`, address and website `kunde.verwalten`: either shows the page.
+  if (b.id === 'domains') return darf('kunde.verwalten') || darf('mailserver.verwalten');
   return darf(b.recht);
 }
 

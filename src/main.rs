@@ -59,6 +59,15 @@ fn bounce_interval() -> std::time::Duration {
     newsletter::bounces::INTERVAL
 }
 
+/// How often domains that are due are looked for; the tests (E2E build only) do not wait ten minutes.
+fn domain_interval() -> std::time::Duration {
+    #[cfg(feature = "e2e")]
+    if let Ok(Ok(ms)) = std::env::var("NEWSLETTER_DOMAIN_POLL_MS").map(|v| v.parse()) {
+        return std::time::Duration::from_millis(ms);
+    }
+    newsletter::domains::INTERVAL
+}
+
 fn versand_settings(cfg: &Config) -> versand::Settings {
     versand::Settings {
         max_attempts: cfg.sending.max_attempts,
@@ -193,6 +202,12 @@ async fn run() -> Result<(), Fehler> {
         mailer.clone(),
         versand_settings(&cfg),
         std::time::Duration::from_millis(cfg.sending.poll_ms),
+    );
+    newsletter::domains::spawn(
+        store.clone(),
+        installation.clone(),
+        cfg.public_url.clone(),
+        domain_interval(),
     );
     newsletter::bounces::spawn(
         store.clone(),

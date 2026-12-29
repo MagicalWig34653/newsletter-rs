@@ -4632,6 +4632,40 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
 - **Detailed overview unchanged:** its tile „Angemeldet“ still counts undeliverable subscribers while its list leaves
   them out; to be decided separately.
 
+## 2026-12-27 – Domain cards with their DNS entries (card 3E4351D2)
+
+- **Where uses come from:** the table `domains` holds only what was added by hand (the three purposes) and the last
+  result. Uses follow from the newsletter's sender, the address in mails, forms and earlier addresses in mails, so a
+  used domain appears by itself and disappears again with its use. **Reason:** nothing can drift apart (concept 12).
+- **One check:** the cards call the same DNS check as „Absender“ (`mail_check`, for a sender's domain
+  `senders::check_dns`, which also stores the sender's state). New there: the CNAME for the address in mails, a look
+  whether a website's name exists, and the **counter-check**: a random name under `.test` must come back empty,
+  otherwise every entry counts as „nicht geprüft“. Not `.invalid`: the resolver library answers that without asking.
+- **Right:** the domain cards need `mailserver.verwalten`, address and website connection keep `kunde.verwalten`; the
+  menu item appears with either (concept question 3: each card only with its right).
+- **Daily check in its own task** (every 10 minutes it takes the domains not checked for 24 hours), not inside the send
+  run as the concept says. **Reason:** a silent name server must never hold up sending; same pattern as the bounces.
+- **The DNS list stands only under „Domains & Website“** (Lino, 29.12., replaces 21.12.: „Ja, mach.“). „Absender“ keeps
+  the state (in order, missing, wrong, not checked) and a link to the card of the domain (`?domain=`). A domain without
+  a card (sender of another newsletter) opens „Domain hinzufügen“ already filled in; nothing is added by a link alone.
+- **So the card names everything:** every DKIM name of every sender of the domain; SPF, DMARC and MX once, taken from
+  another sender only when that one still needs something there. An entry that is not needed offers nothing to copy.
+- **No dead link:** the link shows only with `mailserver.verwalten`. „Absender“ itself needs the same right, so today
+  nobody sees the state without the link.
+- **The cards scroll inside the page** (`.page-scroll`, rule of card CF59EC27): with domain cards the page is longer
+  than a laptop screen; title and „Domain hinzufügen“ stay in place. The layout test caught it.
+
+## 2026-12-29 – Signature per sender domain (card E91A311F) and finishing the domain cards
+
+- **E91A311F is built, not rebuilt:** the own signature came with CE415332, the return address with A4F0A6C5. Added
+  is the test `dm_each_sender_domain_is_signed_with_its_own_key`: two sender domains, each added, entered and sent
+  from, each signature with its own `d=` and valid only with its own key.
+- **The key stays with the sender** (decision of 21.12.), not one key per domain. **Reason:** a sender belongs to one
+  domain, so every domain already has its own key; two senders of one domain have two entries (`nl<id>`), which DKIM
+  allows. No second place for keys.
+- **The domain cards use the shared status symbols** („Status überall als Symbol mit Wort“, 1.1.1).
+
+
 ## 2026-12-29 – A tag proof only settles a form entry of a subscriber (card C4B59ABC)
 
 - **Decision:** a form with a tag answers without a mail only for a confirmed subscriber. Somebody who holds the tag

@@ -721,7 +721,7 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
     assert!(
         r["sender_warning"]
             .as_str()
-            .is_some_and(|w| w.contains("example.test") && w.contains("Absender")),
+            .is_some_and(|w| w.contains("example.test") && w.contains("Domains & Website")),
         "{r}"
     );
     let (_, test) = e.mail_an("chef@example.test").await;
