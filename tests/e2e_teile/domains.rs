@@ -2,7 +2,7 @@
 //! service and invented domains: every entry to copy, found / missing / wrong / not checked per entry, adding,
 //! refusing to remove a used domain, the daily check, and the same for the assistant.
 
-use super::senders::fake_net;
+use super::senders::{dkim_check, fake_net, raw_mail};
 use super::*;
 
 const SPF: &str = "v=spf1 ip4:127.0.0.1 ~all";
@@ -234,6 +234,78 @@ async fn dm_a_name_service_that_fails_or_invents_answers_is_never_ok() {
     let card = w.check(domain).await;
     for e in card["entries"].as_array().unwrap() {
         assert_eq!(e["state"], "unchecked", "{card}");
+    }
+}
+
+/// The whole way, for two sender domains (card E91A311F): add the domain, see what is missing, set the entries at
+/// the provider, send — signed with `d=` and the key of exactly that domain.
+#[tokio::test(flavor = "multi_thread")]
+async fn dm_each_sender_domain_is_signed_with_its_own_key() {
+    let w = world(&[]).await;
+    let smtp = env("E2E_SMTP_ADDR");
+    let (host, port) = smtp.rsplit_once(':').unwrap();
+    let (s, server) = w
+        .post(
+            "mail-servers",
+            json!({"bezeichnung": "Postausgang", "host": host,
+                "port": port.parse::<u16>().unwrap(), "tls": "none"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{server}");
+
+    let mut records: Vec<String> = Vec::new();
+    for domain in ["erste.example.test", "zweite.example.test"] {
+        let (s, r) = w
+            .post("domains", json!({"domain": domain, "purposes": ["sender"]}))
+            .await;
+        assert_eq!(s, 200, "{r}");
+        assert_eq!(state(&r["domain"], "spf"), "missing", "{r}");
+        assert_eq!(state(&r["domain"], "dmarc"), "missing", "{r}");
+
+        let (s, sender) = w
+            .post(
+                "senders",
+                json!({"name": "Beispielpraxis", "address": format!("post@{domain}"),
+                    "mail_server": server["id"], "dkim_mode": "own"}),
+            )
+            .await;
+        assert_eq!(s, 200, "{sender}");
+        let id = sender["id"].as_u64().unwrap();
+        let (s, r) = w.post("senders/assignment", json!({"sender": id})).await;
+        assert_eq!(s, 200, "{r}");
+
+        // The card names the key of this domain; it is missing until it is entered at the provider.
+        let card = w.check(domain).await;
+        let dkim = entry(&card, "dkim");
+        assert_eq!(dkim["state"], "missing", "{card}");
+        assert_eq!(
+            dkim["host"],
+            format!("nl{id}._domainkey.{domain}"),
+            "{card}"
+        );
+        let record = dkim["value"].as_str().unwrap().to_string();
+        w.publish(&format!("TXT nl{id}._domainkey.{domain}"), &record);
+        assert_eq!(state(&w.check(domain).await, "dkim"), "found");
+
+        let welcome = w.app.subscribe(&unique("signed")).await;
+        let raw = raw_mail(&w.app, &welcome).await;
+        let text = String::from_utf8_lossy(&raw)
+            .replace("\r\n\t", " ")
+            .replace("\r\n ", " ");
+        let signature = text
+            .lines()
+            .find(|l| l.to_ascii_lowercase().starts_with("dkim-signature:"))
+            .unwrap_or_else(|| panic!("no DKIM-Signature: {text}"));
+        assert!(signature.contains(&format!("d={domain}")), "{signature}");
+        assert!(signature.contains(&format!("s=nl{id}")), "{signature}");
+        dkim_check::verify(&raw, &record)
+            .await
+            .unwrap_or_else(|e| panic!("{e}\n{text}"));
+        for other in &records {
+            assert_ne!(other, &record, "both domains use the same key");
+            assert!(dkim_check::verify(&raw, other).await.is_err(), "{text}");
+        }
+        records.push(record);
     }
 }
 

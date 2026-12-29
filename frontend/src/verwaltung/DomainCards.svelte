@@ -2,18 +2,19 @@
   // One card per domain with the DNS entries to copy and their state (card 3E4351D2). The page adds them; the
   // table turns into one block per entry where the card is narrow.
   import { onMount } from 'svelte';
-  import { Check, CircleHelp, Copy, LoaderCircle, Plus, RefreshCw, TriangleAlert, X } from '@lucide/svelte';
+  import { Check, Copy, LoaderCircle, Plus, RefreshCw } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
   import { anfrage, zeit } from './api.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { cardState, PURPOSES, STATE_WORD, type Domain, type EntryState, type Purpose } from './domains';
+  import { cardState, PURPOSES, STATE_WORD, type Domain, type Purpose } from './domains';
   import Feld from './Feld.svelte';
   import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
+  import StatusLabel from './StatusLabel.svelte';
 
   let { adding = $bindable(false) }: { adding?: boolean } = $props();
 
@@ -100,8 +101,8 @@
     }
   }
 
-  const TONE = { ok: 'border-border bg-muted text-ok-mark', bad: 'border-warn/50 bg-warn-soft text-warn', open: 'border-border bg-muted text-muted-foreground' };
-  const toneOf = (s: EntryState) => (s === 'found' || s === 'not_needed' ? 'ok' : s === 'missing' || s === 'wrong' || s === 'warning' ? 'bad' : 'open');
+  const CARD_MARK = { ok: 'ok', bad: 'failed', open: 'unchecked' } as const;
+  const ENTRY_MARK = { found: 'ok', missing: 'failed', wrong: 'failed', warning: 'warning', open: 'unchecked', unchecked: 'unchecked', not_needed: 'neutral' } as const;
 
   /** Placeholder while loading: only the length counts. */
   const EXAMPLE: Domain = {
@@ -117,13 +118,6 @@
     entries: ['spf', 'dmarc'].map((id) => ({ id, title: 'SPF: wer für die Domain senden darf', type: 'TXT', host: 'beispielpraxis.example.test', value: 'v=spf1 include:mail.example.test ~all', hint: null, message: '', found: [], optional: false, state: 'found' as const, last_state: null, last_at: null })),
   };
 </script>
-
-{#snippet badge(tone: 'ok' | 'bad' | 'open', word: string)}
-  <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[13px] {TONE[tone]}">
-    {#if tone === 'ok'}<Check size={14} aria-hidden="true" />{:else if tone === 'bad'}<TriangleAlert size={14} aria-hidden="true" />{:else}<CircleHelp size={14} aria-hidden="true" />{/if}
-    <span class="text-foreground">{word}</span>
-  </span>
-{/snippet}
 
 {#snippet copyable(key: string, label: string, text: string)}
   <!-- A long key is cut off after four lines; the button copies all of it. -->
@@ -150,7 +144,7 @@
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2 max-sm:w-full">
-        <span role="status">{@render badge(state.tone, state.word)}</span>
+        <span role="status"><StatusLabel status={CARD_MARK[state.tone]} word={state.word} /></span>
         <Button variant="outline" class="min-h-9 max-lg:min-h-11" disabled={running} onclick={() => check(d.name)}>
           {#if running}<LoaderCircle size={16} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />Prüfung läuft …{:else}<RefreshCw size={16} aria-hidden="true" />Jetzt prüfen{/if}
         </Button>
@@ -179,7 +173,7 @@
           <div role="row" data-testid="domain-entry-{e.id}" data-state={e.state} class="grid gap-2 border-b py-3 last:border-b-0 @max-2xl:rounded-lg @max-2xl:border @max-2xl:p-3 @max-2xl:not-first:mt-2 @max-2xl:last:border-b @2xl:grid-cols-[3.5rem_minmax(0,1.3fr)_minmax(0,1.3fr)_8rem] @2xl:items-start @2xl:gap-3">
             <span role="cell" class="flex items-center justify-between gap-2 pt-1 font-semibold">
               <span>{e.type}</span>
-              <span class="@2xl:hidden">{@render badge(toneOf(e.state), STATE_WORD[e.state])}</span>
+              <span class="@2xl:hidden"><StatusLabel status={ENTRY_MARK[e.state]} word={STATE_WORD[e.state]} /></span>
             </span>
             <span role="cell" class="grid min-w-0 gap-1">
               <span class="text-[13px] text-muted-foreground @2xl:hidden">Name</span>
@@ -193,7 +187,7 @@
               {:else}<span class="pt-1 text-muted-foreground">nennt Ihr Anbieter</span>{/if}
             </span>
             <span role="cell" class="hidden gap-1 pt-0.5 @2xl:grid">
-              <span>{@render badge(toneOf(e.state), STATE_WORD[e.state])}</span>
+              <span><StatusLabel status={ENTRY_MARK[e.state]} word={STATE_WORD[e.state]} /></span>
               {#if e.optional}<span class="text-xs text-muted-foreground">freiwillig</span>{/if}
               {#if e.state === 'unchecked' && e.last_state}<span class="text-xs text-muted-foreground">zuletzt {STATE_WORD[e.last_state]}{e.last_at ? `, ${zeit(e.last_at)}` : ''}</span>{/if}
             </span>

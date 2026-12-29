@@ -4628,3 +4628,14 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   Whether the list there should give way to a link to the domain card is open for Lino.
 - **The cards scroll inside the page** (`.page-scroll`, rule of card CF59EC27): with domain cards the page is longer
   than a laptop screen; title and „Domain hinzufügen“ stay in place. The layout test caught it.
+
+## 2026-12-29 – Signature per sender domain (card E91A311F) and finishing the domain cards
+
+- **E91A311F is built, not rebuilt:** the own signature came with CE415332, the return address with A4F0A6C5. Added
+  is the test `dm_each_sender_domain_is_signed_with_its_own_key`: two sender domains, each added, entered and sent
+  from, each signature with its own `d=` and valid only with its own key.
+- **The key stays with the sender** (decision of 21.12.), not one key per domain. **Reason:** a sender belongs to one
+  domain, so every domain already has its own key; two senders of one domain have two entries (`nl<id>`), which DKIM
+  allows. No second place for keys.
+- **The domain cards use the shared status symbols** („Status überall als Symbol mit Wort“, 1.1.1).
+
