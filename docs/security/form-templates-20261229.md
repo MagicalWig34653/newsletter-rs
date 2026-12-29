@@ -49,6 +49,19 @@ sign-up. Pushing the sentence out worked once more in the fourth round (other or
 then a label with other text besides the sentence takes no arrangement at all. The reviewer's verdict on `b30f94a2`: safe to
 merge, the point below was still open then.
 
+## Administration and last fix
+
+A second reviewer, who had built none of it, checked the editor in the administration and the last fix (`7dce9c9c`). The
+frame of the preview, the rights, the stale state and the typed text held. Found, and what became of it:
+
+| Rating | Finding | Now |
+|---|---|---|
+| medium | `align-items`, `align-content` around the consent or `align-self` on it, next to a very long word, pushed the sentence over the left edge | refused there; long words in the consent break, also where the website centres its fields (measured in Chromium, Firefox and WebKit) |
+| low | Two saves within the same moment: the editor could take over the state of the other person and publish their text | counts as a conflict; nothing can be published until the new state is loaded |
+| low | Going back to the newsletter's template in the form dialog took effect although the form itself was refused | only after the form is stored |
+| info | An editor left by the browser's back button kept trying to save | one last try |
+| info | “Eigene Vorlage” said nothing about having to publish it | the hint says so |
+
 **Accepted by the owner of the project (29.12.2026):** a class of the website (`sr-only`) or an area in the colour of the text
 can still hide the sentence. Rules for styles cannot prevent that. Only people with the right can do it, and whoever looks
 after the website could do it there anyway.

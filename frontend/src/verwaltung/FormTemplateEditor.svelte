@@ -90,6 +90,11 @@
     const sent = html;
     const r = await request<State & Refusal>('POST', address, { html: sent, revision: data!.revision });
     if (r.status === 200) {
+      // Somebody stored right after this: their text must not count as the one on screen.
+      if (r.data.html !== sent) {
+        saveError = '';
+        return 'conflict';
+      }
       apply(r.data);
       found = false;
       saved = sent;
@@ -120,7 +125,7 @@
   onMount(() => void load());
   onDestroy(() => {
     // Left by the browser's back button: what is typed is still stored.
-    if (dirty() && autosave.state !== 'conflict') readAfter(autosave.run());
+    if (dirty() && autosave.state !== 'conflict') readAfter(autosave.run().finally(() => autosave.reset())); // no retry for a dialog that is gone
     else autosave.reset();
     clearTimeout(previewTimer);
   });

@@ -24,8 +24,13 @@ pub const LINE_STYLE: &[(&str, &str)] = &[("min-height", "4.5em"), ("min-height"
 /// outside of it, whatever its styles and the classes of the website say. The margin leaves room for a focus ring.
 pub const FORM_STYLE: &[(&str, &str)] = &[("contain", "paint"), ("overflow-clip-margin", "8px")];
 
-/// The consent lies above everything else in the form: nothing beside it covers the sentence.
-const CONSENT_STYLE: &[(&str, &str)] = &[("position", "relative"), ("z-index", "1")];
+/// The consent lies above everything else in the form: nothing beside it covers the sentence. Long words in it break, so
+/// it never gets wider than the form, also where the website centres its fields.
+const CONSENT_STYLE: &[(&str, &str)] = &[
+    ("position", "relative"),
+    ("z-index", "1"),
+    ("overflow-wrap", "anywhere"),
+];
 /// Spacing (px) around and in the consent, all together: more could push the sentence over the edge of a phone.
 const MAX_CONSENT_ROOM: f64 = 240.0;
 
@@ -937,6 +942,9 @@ fn room(style: &[(String, String)], children: usize, place: Beside) -> Option<f6
             {
                 return None;
             }
+            // Beside something too wide, a box set to the middle or the right leaves the form on the left.
+            "align-self" if place != Beside::Inside => return None,
+            "align-items" | "align-content" if place == Beside::Around => return None,
             // Never wider than what is around it.
             "max-width" => continue,
             _ => {}
@@ -1028,6 +1036,7 @@ fn arranged(p: &Part) -> bool {
                 || style.iter().any(|(k, _)| {
                     k == "display"
                         || k == "text-align"
+                        || k.starts_with("align-")
                         || k.starts_with("flex")
                         || k.starts_with("justify")
                 })
@@ -2106,12 +2115,54 @@ mod security_review {
         assert_eq!(check(&with_label(alone), &values()).problems, []);
     }
 
+    /// A box that is centred or set to the right in a column sticks out to the left when a neighbour makes it too wide.
+    #[test]
+    fn no_alignment_moves_the_sentence_out_of_the_form() {
+        let long = "\u{2800}".repeat(300);
+        let input = "<input type=checkbox name=consent>";
+        let label = format!("<label>{input} {{{{consent_text}}}} <span>{long}</span></label>");
+        for style in [
+            "align-items:flex-end",
+            "align-items:center",
+            "align-content:flex-end",
+        ] {
+            let around =
+                format!("<div style=\"display:flex;flex-direction:column;{style}\">{label}</div>");
+            assert_ne!(
+                check(&with_label(&around), &values()).problems,
+                [],
+                "{style}"
+            );
+            let outer = format!(
+                "<div style=\"display:flex;flex-direction:column;{style}\"><div>{label}<p>{long}</p></div></div>"
+            );
+            assert_ne!(
+                check(&with_label(&outer), &values()).problems,
+                [],
+                "{style}, one more level"
+            );
+        }
+        let itself = label.replace("<label>", "<label style=\"align-self:flex-end\">");
+        let column = format!("<div style=\"display:flex;flex-direction:column\">{itself}</div>");
+        assert_ne!(
+            check(&with_label(&column), &values()).problems,
+            [],
+            "align-self"
+        );
+        // The website may centre the form with its own classes: long words break instead of widening the label.
+        assert!(
+            check(DEFAULT, &values())
+                .html()
+                .contains("overflow-wrap:anywhere")
+        );
+    }
+
     /// Nothing in the form can be laid over the sentence: the system puts the consent on top.
     #[test]
     fn the_consent_lies_on_top() {
         let html = check(DEFAULT, &values()).html();
         assert!(
-            html.contains("<label class=\"nl-consent\" style=\"position:relative;z-index:1\">"),
+            html.contains("<label class=\"nl-consent\" style=\"position:relative;z-index:1;overflow-wrap:anywhere\">"),
             "{html}"
         );
     }

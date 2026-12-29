@@ -1,7 +1,7 @@
 // Browser E2E: editing the HTML of the sign-up forms in the administration (card 656D40E8). Template of the newsletter
 // and own HTML of a form: draft saves by itself, preview with the look of the website in three states on phone and
 // desktop, mistakes block publishing, publish, versions and restore, conflict, load failure, and a person who may only
-// look. Started by scripts/e2e.sh (own instance with NEWSLETTER_LINK_CHECK_LOCAL=on, so the look can be read from a
+// look. A website with the code pasted once shows every published change without being touched again. Started by scripts/e2e.sh (own instance with NEWSLETTER_LINK_CHECK_LOCAL=on, so the look can be read from a
 // stand-in website on localhost; sets BASE, ADMIN_LINK, MEMBER_LINK). With FORM_TEMPLATE_IMAGES=<dir> it also writes
 // the images (390 px and desktop, light and dark). Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
@@ -33,9 +33,18 @@ function assistant(name, args) {
 }
 
 // ---------------------------------------------------------------- A stand-in website whose look the preview takes
+let siteCode = ''; // pasted once from the administration, never touched again
 const site = createServer((req, res) => {
   if (req.url === '/style.css') {
-    res.writeHead(200, { 'content-type': 'text/css' }).end('.nl-submit{background:#0054a3;color:#fff;border:0;padding:10px 18px}');
+    res.writeHead(200, { 'content-type': 'text/css' }).end(`body{font:16px/1.5 Arial,sans-serif;color:#1f2937;margin:24px}
+.nl-heading{font-size:22px;margin:0 0 12px;color:#0054a3}.nl-email{display:block;box-sizing:border-box;width:100%;max-width:420px;padding:10px;border:1px solid #9ca3af;border-radius:6px;font:inherit}
+.nl-consent{display:block;margin:12px 0}.nl-submit{background:#0054a3;color:#fff;border:0;border-radius:6px;padding:10px 18px;font:inherit}.nl-status{margin:12px 0}.nl-note{color:#4b5563}`);
+    return;
+  }
+  if (req.url === '/start') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(
+      `<!doctype html><html lang="de"><meta name="viewport" content="width=device-width"><title>Beispielpraxis</title><link rel="stylesheet" href="/style.css"><h1>Beispielpraxis am Markt</h1><p>Willkommen auf unserer Website.</p>${siteCode}<footer><p>Musterstraße 12, 12345 Musterstadt</p></footer>`,
+    );
     return;
   }
   if (req.url !== '/newsletter') return void res.writeHead(404).end();
@@ -66,13 +75,15 @@ const { post, get } = await verwaltungsApi(chef.context(), BASE);
 await post('signup-protection', { enabled: true, system: true, domain: false, forms: true, form_hosts: ['localhost'] });
 
 /** The state in four versions, only when images are wanted; a phone gets its own emulated page width. */
-async function images(name, p) {
+async function images(name, p, { preview = false } = {}) {
   const overflow = () => p.evaluate(() => {
     const d = document.querySelector('[role=dialog]');
     return document.documentElement.scrollWidth > window.innerWidth || (!!d && d.scrollWidth > d.clientWidth + 1);
   });
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await p.setViewportSize(viewport);
+    // On a phone the preview has a tab of its own.
+    if (preview && device === 'phone') await button(p, 'Vorschau').click();
     await p.waitForTimeout(250);
     assert.ok(!(await overflow()), `${name} scrolls sideways on ${device}`);
     if (!IMAGES) continue;
@@ -83,6 +94,7 @@ async function images(name, p) {
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });
+  if (preview) await button(p, 'HTML').click();
   await p.setViewportSize(DESKTOP);
 }
 
@@ -125,10 +137,12 @@ await form.getByRole('radio', { name: /^Felder aus dem Newslettersystem/ }).wait
 assert.equal(await form.getByRole('radio', { name: /^Felder aus dem Newslettersystem/ }).isChecked(), true);
 await form.getByLabel('Überschrift').fill('Neues aus der Praxis');
 await form.getByLabel('Knopftext').fill('Jetzt eintragen');
+await form.getByLabel('Datenschutz-Adresse').fill('https://www.example.test/datenschutz');
 await images('form-new', chef);
 await form.getByRole('button', { name: 'Anlegen', exact: true }).click();
 await form.getByLabel('Code für die Website').waitFor();
-assert.match(await form.getByLabel('Code für die Website').inputValue(), /data-newsletter-form=/);
+siteCode = await form.getByLabel('Code für die Website').inputValue();
+assert.match(siteCode, /data-newsletter-form=/);
 await images('form-code', chef);
 await chef.keyboard.press('Escape');
 await form.waitFor({ state: 'detached' });
@@ -154,6 +168,28 @@ await form.getByText('Ist der alte Code noch auf Ihrer Website', { exact: false 
 await images('form-switch', chef);
 await chef.keyboard.press('Escape');
 await form.waitFor({ state: 'detached' });
+
+// ---------------------------------------------------------------- The website with the code pasted once
+const visitor = await page();
+/** Pictures of the website itself, which has one look only. */
+const websiteImages = async (name) => {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    if (!IMAGES) return;
+    await visitor.setViewportSize(viewport);
+    await visitor.screenshot({ path: `${IMAGES}/${name}-${device}.png` });
+  }
+};
+/** A visitor opens the website anew. */
+const visit = async () => {
+  await visitor.goto(PAGE.replace('/newsletter', '/start'));
+  await visitor.locator('.nl-submit').waitFor();
+};
+await visit();
+await visitor.getByText('Neues aus der Praxis').waitFor();
+assert.equal(await visitor.getByText('Höchstens einmal im Monat.').count(), 0);
+await websiteImages('website-before');
+await chef.reload();
+await row('Startseite').getByTestId('form-html-state').getByText('Nutzt die Vorlage · Neuer Code eingebaut').waitFor();
 
 // ---------------------------------------------------------------- Loading fails, and works on the second try
 tolerate = true;
@@ -189,17 +225,17 @@ await button(chef, 'Rechner').click();
 await until(async () => (await width()) > narrow, 'desktop width is wider');
 assert.equal(await button(chef, 'Rechner').getAttribute('aria-pressed'), 'true');
 const before = await preview(chef).locator('.nl-status').textContent();
-await images('template-empty', chef);
+await images('template-empty', chef, { preview: true });
 await button(chef, 'Fehler').click();
 await until(async () => (await preview(chef).locator('.nl-status').textContent()) !== before, 'error state has a message');
 const failure = await preview(chef).locator('.nl-status').textContent();
-await images('template-error', chef);
+await images('template-error', chef, { preview: true });
 await button(chef, 'Gesendet').click();
 await until(async () => {
   const text = await preview(chef).locator('.nl-status').textContent();
   return !!text && text !== failure;
 }, 'sent state has its line');
-await images('template-sent', chef);
+await images('template-sent', chef, { preview: true });
 await button(chef, 'Leer').click();
 
 // A preview that does not come says so and can be asked again.
@@ -207,7 +243,7 @@ tolerate = true;
 await chef.route('**/preview', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"Die Vorschau lässt sich gerade nicht laden."}' }));
 await button(chef, 'Fehler').click();
 await dialog(chef).getByText('Die Vorschau lässt sich gerade nicht laden.').waitFor();
-await images('preview-failed', chef);
+await images('preview-failed', chef, { preview: true });
 await chef.unroute('**/preview');
 tolerate = false;
 await dialog(chef).getByRole('button', { name: 'Erneut versuchen' }).click();
@@ -220,7 +256,7 @@ tolerate = true;
 await chef.getByLabel('Aussehen Ihrer Website: Adresse der Seite').fill('https://fremd.example.test/');
 await button(chef, 'Aussehen laden').click();
 await dialog(chef).getByText('fremd.example.test ist für diesen Newsletter nicht eingetragen.', { exact: false }).waitFor();
-await images('look-refused', chef);
+await images('look-refused', chef, { preview: true });
 tolerate = false;
 await chef.getByLabel('Aussehen Ihrer Website: Adresse der Seite').fill(PAGE);
 await button(chef, 'Aussehen laden').click();
@@ -228,7 +264,7 @@ await chef.getByTestId('form-look-status').getByText('Gestaltet mit dem CSS von 
 await chef.getByTestId('form-look-status').getByText('fehlt.css', { exact: false }).waitFor();
 const color = () => preview(chef).locator('.nl-submit').evaluate((e) => getComputedStyle(e).backgroundColor);
 await until(async () => (await color()) === 'rgb(0, 84, 163)', 'the button takes the colour of the website');
-await images('template-with-look', chef);
+await images('template-with-look', chef, { preview: true });
 
 // ---------------------------------------------------------------- A mistake blocks publishing
 tolerate = true;
@@ -259,6 +295,17 @@ assert.equal(state.published, true);
 assert.equal(state.has_draft, false);
 assert.match(state.html, /Höchstens einmal im Monat/);
 await images('published', chef);
+// The website shows it, and signing up works there.
+await visit();
+await visitor.getByText('Höchstens einmal im Monat.').waitFor();
+await websiteImages('website-after');
+await visitor.locator('.nl-email').fill('leser@example.test');
+await visitor.locator('.nl-consent input').check();
+await visitor.locator('.nl-submit').click();
+await until(() => /leser@example\.test/.test(assistant('contacts', { search: 'leser@example.test' }).content[0].text), 'the signup from the website arrives');
+await visitor.waitForFunction(() => document.querySelector('.nl-email')?.value === '' || !document.querySelector('.nl-email'));
+assert.equal(await visitor.locator('.nl-status[role=alert]').count(), 0, await visitor.locator('.nl-status').textContent());
+await websiteImages('website-signed-up');
 
 // ---------------------------------------------------------------- Versions and restore
 await button(chef, 'Vorherige Version').click();
@@ -291,6 +338,21 @@ tolerate = false;
 await dialog(chef).getByRole('button', { name: 'Neuen Stand laden' }).click();
 await until(async () => /Von anderer Stelle/.test(await source(chef).inputValue()), 'the new state is loaded');
 
+// The answer to a save already holds the text of somebody else: no publishing of what is not on screen.
+await chef.route('**/admin/api/form-templates/newsletter', async (r) => {
+  if (r.request().method() !== 'POST') return r.fallback();
+  const answer = await r.fetch();
+  await r.fulfill({ response: answer, json: { ...(await answer.json()), html: '<p>Von jemand anderem.</p>' } });
+});
+const typed = `${await source(chef).inputValue()}\n<p>Gleichzeitig.</p>`;
+await source(chef).fill(typed);
+await button(chef, 'Neuen Stand laden').waitFor();
+assert.equal(await button(chef, 'Veröffentlichen').isDisabled(), true);
+assert.equal(await source(chef).inputValue(), typed, 'the typed text stays');
+await chef.unroute('**/admin/api/form-templates/newsletter');
+await button(chef, 'Neuen Stand laden').click();
+await button(chef, 'Neuen Stand laden').waitFor({ state: 'detached' });
+
 // Closing right after typing stores the draft first.
 await source(chef).fill(`${await source(chef).inputValue()}\n<p>Kurz vor dem Schließen.</p>`);
 await close(chef).click();
@@ -319,6 +381,9 @@ await button(chef, 'Jetzt veröffentlichen').click();
 await dialog(chef).getByText('Veröffentlicht.', { exact: true }).waitFor();
 assert.equal((await template(start)).own_in_use, true);
 assert.doesNotMatch((await template('newsletter')).html, /Nur auf der Startseite/);
+await visit();
+await visitor.getByText('Nur auf der Startseite.').waitFor();
+assert.equal(await visitor.getByText('Höchstens einmal im Monat.').count(), 0, 'its own HTML instead of the template');
 await button(chef, 'Wieder die Vorlage verwenden').waitFor();
 await images('own-published', chef);
 await close(chef).click();
@@ -337,6 +402,35 @@ await images('use-template-question', chef);
 await button(chef, 'Vorlage verwenden').click();
 await chef.getByText('„Startseite“ nutzt wieder die Vorlage.').waitFor();
 await chef.getByRole('dialog').waitFor({ state: 'detached' });
+assert.equal((await template(start)).own_in_use, false);
+await visit();
+await visitor.getByText('Höchstens einmal im Monat.').waitFor();
+assert.equal(await visitor.getByText('Nur auf der Startseite.').count(), 0, 'back to the template');
+
+// Its own HTML was kept. Going back in the form itself takes effect only when the form can be stored.
+await button(chef, '„Startseite“ bearbeiten').click();
+form = chef.getByRole('dialog');
+await form.getByLabel('Aussehen', { exact: true }).selectOption('own');
+await form.getByText('Sie gilt, sobald Sie sie unter „Eigene Vorlage bearbeiten“ veröffentlichen.', { exact: false }).waitFor();
+await form.getByRole('button', { name: 'Eigene Vorlage bearbeiten' }).click();
+await source(chef).waitFor();
+assert.match(await source(chef).inputValue(), /Nur auf der Startseite/);
+await button(chef, 'Veröffentlichen').click();
+await button(chef, 'Jetzt veröffentlichen').click();
+await dialog(chef).getByText('Veröffentlicht.', { exact: true }).waitFor();
+await close(chef).click();
+await closed(chef);
+form = chef.getByRole('dialog');
+await form.getByLabel('Aussehen', { exact: true }).selectOption('template');
+tolerate = true;
+await form.getByLabel('Datenschutz-Adresse').fill('javascript:alert(1)');
+await form.getByRole('button', { name: 'Speichern', exact: true }).click();
+await form.getByLabel('Datenschutz-Adresse').and(chef.locator('[aria-invalid=true]')).waitFor();
+assert.equal((await template(start)).own_in_use, true, 'a refused form changes nothing on the website');
+tolerate = false;
+await form.getByLabel('Datenschutz-Adresse').fill('');
+await form.getByRole('button', { name: 'Speichern', exact: true }).click();
+await form.waitFor({ state: 'detached' });
 assert.equal((await template(start)).own_in_use, false);
 await row('Startseite').getByTestId('form-html-state').getByText('Nutzt die Vorlage', { exact: false }).waitFor();
 

@@ -203,7 +203,7 @@
     open = true;
   }
 
-  async function submit(path: string, payload?: unknown, afterSave?: (id: number) => Promise<Problem>) {
+  async function submit(path: string, payload?: unknown, afterSave?: (id: number) => Promise<Problem>, toTemplate = false) {
     busy = true;
     fieldErrors = {};
     dialogError = '';
@@ -226,6 +226,8 @@
 
     // A new form gets its own address right after it exists; if that fails the form stays and the dialog says why.
     const addressProblem = afterSave && response.data.id ? await afterSave(response.data.id) : null;
+    // Only once the form is stored: a refused field must not have changed the website already.
+    const lookKept = toTemplate && !(await useNewsletterTemplate(current!.id));
     const loaded = await load();
     busy = false;
     if (!loaded) {
@@ -233,6 +235,13 @@
       return;
     }
     const updated = ways?.find((way) => way.id === (response.data.id ?? current?.id));
+    if (lookKept && updated) {
+      const why = dialogError;
+      show(updated, 'edit');
+      appearance = 'template';
+      dialogError = `Das Formular ist gespeichert. ${why}`;
+      return;
+    }
     if (addressProblem && updated) {
       const entered = { addressMode, linkHost, linkPage };
       show(updated, 'edit');
@@ -326,14 +335,8 @@
         return;
       }
     }
-    if (selected?.own_template && appearance === 'template' && integration !== 'php' && fieldSource === 'system') {
-      busy = true;
-      dialogError = '';
-      const done = await useNewsletterTemplate(selected.id);
-      busy = false;
-      if (!done) return;
-    }
-    void submit(`ways/${selected!.id}`, payload);
+    const toTemplate = !!selected?.own_template && appearance === 'template' && integration !== 'php' && fieldSource === 'system';
+    void submit(`ways/${selected!.id}`, payload, undefined, toTemplate);
   }
 
   async function checkTest() {
@@ -585,7 +588,7 @@
             {#if fieldErrors.field_source}<p class="m-0 text-sm text-destructive" role="alert">{fieldErrors.field_source}</p>{/if}
           </fieldset>
           {#if step === 'edit' && selected && fieldSource === 'system'}
-            <Field id="form-appearance" label="Aussehen" hint={appearance === 'own' ? 'Dieses Formular bekommt eine Kopie der Vorlage, die Sie getrennt ändern.' : 'Änderungen an der Vorlage gelten auch hier.'}>
+            <Field id="form-appearance" label="Aussehen" hint={appearance === 'own' ? (selected.own_template ? 'Dieses Formular hat eigenes HTML, das Sie getrennt ändern.' : 'Dieses Formular bekommt eine Kopie der Vorlage. Sie gilt, sobald Sie sie unter „Eigene Vorlage bearbeiten“ veröffentlichen.') : 'Änderungen an der Vorlage gelten auch hier.'}>
               <select id="form-appearance" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={appearance} disabled={selected.own_template && !canEditHtml} aria-describedby="form-appearance-hinweis">
                 <option value="template">Vorlage des Newsletters</option>
                 <option value="own">Eigene Vorlage für dieses Formular</option>
