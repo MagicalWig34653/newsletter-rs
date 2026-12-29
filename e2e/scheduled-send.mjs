@@ -175,7 +175,7 @@ assert.ok(Date.now() >= due.getTime(), 'finished before the time');
 // A fresh page: without the message from the late attempt above.
 await p.reload();
 await p.getByText('fertig').first().waitFor();
-await assertStatus(p, p.getByTestId('zustand'), 'success', 'fertig verschickt');
+await assertStatus(p, p.getByTestId('zustand'), 'success', /^fertig gesendet am /);
 await statusPictures(p, 'versandbericht-fertig', 'Versandbericht: Der Haken steht für den fertig verschickten Newsletter.');
 await image('verschickt', `Von selbst verschickt um ${dueTime} Uhr, ohne weiteren Klick.`);
 
