@@ -79,6 +79,9 @@ await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 // ---------------------------------------------------------------- No domain yet
 await p.goto(`${BASE}/admin/domains-and-website`);
 await p.getByTestId('domains-empty').waitFor();
+// Every feature once: the button stands at the page title only, not a second time in the empty box.
+const addButtons = await p.getByRole('button', { name: 'Domain hinzufügen' }).count();
+if (addButtons !== 1) throw new Error(`"Domain hinzufügen" shown ${addButtons} times on the empty page`);
 await images('00-empty', 'Ohne Domain steht da, was das bedeutet und was man tun kann.');
 
 // The outgoing server and the sender of the installation, as the administration stores them.
