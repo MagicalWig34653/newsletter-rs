@@ -5,6 +5,11 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Fehler behoben: Eintragung über ein Formular mit Tag
+
+- Wer den Tag schon hatte, aber nicht (mehr) im Newsletter war (zum Beispiel als „falsch zugeordnet“ entfernt),
+  bekam beim erneuten Eintragen keine Mail. Jetzt kommt die Bestätigungs-Mail wie bei jeder Anmeldung.
+
 ### Übersicht „Einfach“ mit Kacheln
 - Statt Sätzen stehen dort sechs Kacheln: Empfänger, Neu dabei, Noch offen, Abgemeldet, Unzustellbar und Alle
   Adressen, darunter der letzte Versand. Antippen öffnet die Empfängerliste mit genau dieser Zahl.

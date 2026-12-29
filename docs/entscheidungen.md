@@ -4610,3 +4610,11 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   rule as the overview (confirmed, else signed up, else created; UTC). „Alle Adressen“ is every contact once.
 - **Detailed overview unchanged:** its tile „Angemeldet“ still counts undeliverable subscribers while its list leaves
   them out; to be decided separately.
+
+## 2026-12-29 – A tag proof only settles a form entry of a subscriber (card C4B59ABC)
+
+- **Decision:** a form with a tag answers without a mail only for a confirmed subscriber. Somebody who holds the tag
+  with its proof but has no subscription (status „ohne“: newsletter removed as set by mistake, or tag moved to another
+  newsletter) signs up again and gets the confirmation mail; a form without confirmation mail enters them at once, like
+  a new address. **Reason:** the entry showed „Danke“ and did nothing, against the decision of 21.12. that a tag form
+  signs up to the newsletter.

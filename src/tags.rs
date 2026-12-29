@@ -335,7 +335,7 @@ impl Store {
 
     /// Keeps an entry for a tag. Returns `true` when it waits as an open request: the click on the newsletter
     /// confirmation of the address sets the tag and turns the request into the proof. Returns `false` when
-    /// nothing waits: the tag is set at once (the tag needs no confirmation), the address has the tag with proof,
+    /// nothing waits: the tag is set at once (the tag needs no confirmation), a subscriber has the tag with proof,
     /// or it was blocked. No mail is sent from here: a tag never has a confirmation of its own.
     pub async fn keep_request(&self, tag: &Tag, v: &Vormerkung) -> Result<bool, StoreError> {
         let key = norm_key(&v.email);
@@ -360,15 +360,17 @@ impl Store {
         // Whoever left the newsletter or never confirmed comes back only through its confirmation mail; neither an
         // earlier proof nor a form without mail stands in for it.
         // nl-frei: Öffentlicher Weg: an entry of the person, not a view of the administration
-        let returning: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND email_norm = ? \
-             AND status IN ('unsubscribed', 'pending')",
+        let status: Option<String> = sqlx::query_scalar(
+            "SELECT status FROM contacts WHERE mandant_id = ? AND email_norm = ?",
         )
         .bind(self.mandant())
         .bind(&key)
-        .fetch_one(self.pool())
+        .fetch_optional(self.pool())
         .await?;
-        if proven > 0 && returning == 0 {
+        let returning = matches!(status.as_deref(), Some("unsubscribed" | "pending"));
+        // An earlier proof for the tag only settles the entry of a subscriber: somebody who holds the tag without
+        // the newsletter signs up for it again (card C4B59ABC).
+        if proven > 0 && status.as_deref() == Some("subscribed") {
             return Ok(false);
         }
         // Whoever left this tag only returns through the newsletter confirmation, never by a form alone.
@@ -380,7 +382,7 @@ impl Store {
         .bind(&key)
         .fetch_one(self.pool())
         .await?;
-        if withdrawn == 0 && !tag.confirmation_mail && returning == 0 {
+        if withdrawn == 0 && !tag.confirmation_mail && !returning {
             self.vormerken_sofort(tag, v).await?;
             return Ok(false);
         }
