@@ -311,7 +311,7 @@
             <p class="m-0 mt-1 text-sm">
               Mails an diese Adressen kommen vermutlich nicht an. Sie {bericht.gespeichert ? 'wurden trotzdem übernommen' : 'werden trotzdem übernommen'}.
             </p>
-            <ul class="m-0 mt-2 pl-5 text-sm [overflow-wrap:anywhere]">
+            <ul class="m-0 mt-2 list-disc pl-5 text-sm [overflow-wrap:anywhere] [&>li+li]:mt-2">
               {#each bericht.domain_doubts.slice(0, 50) as h, i (i)}<li>{h.datei}, Zeile {h.zeile}: {h.adresse} – {h.grund}</li>{/each}
             </ul>
             {#if bericht.domain_doubts.length > 50}<p class="m-0 mt-1 text-sm">Und {zahl(bericht.domain_doubts.length - 50)} weitere.</p>{/if}

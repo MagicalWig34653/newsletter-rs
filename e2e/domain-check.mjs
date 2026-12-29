@@ -4,12 +4,15 @@
 // DOMAIN_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark).
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fakeDns, foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, ADMIN_LINK, DNS_PORT, DOMAIN_IMAGES: IMAGES } = process.env;
-assert.ok(BASE && ADMIN_LINK && DNS_PORT, 'environment incomplete');
+const { BASE, ADMIN_LINK, DNS_PORT, WEBSITE_KEY, DOMAIN_IMAGES: IMAGES } = process.env;
+assert.ok(BASE && ADMIN_LINK && DNS_PORT && WEBSITE_KEY, 'environment incomplete');
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const dns = await fakeDns(DNS_PORT, {
@@ -31,9 +34,11 @@ const open = async (options = {}) => {
   return page;
 };
 
-/** Desktop and phone, light and dark; nothing may scroll sideways. */
+const DEVICES = [['desktop', 1280, 800], ['tablet', 820, 1180], ['phone', 390, 844]];
+
+/** Desktop, tablet and phone, light and dark; nothing may scroll sideways. */
 async function images(page, name, caption) {
-  for (const [device, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
+  for (const [device, width, height] of DEVICES) {
     await page.setViewportSize({ width, height });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     if (!IMAGES) continue;
@@ -64,13 +69,20 @@ await page.goto(`${BASE}/subscribe`);
 const email = page.locator('#email');
 await email.fill(TYPO);
 await page.locator('#einwilligung').click();
+let release;
+const held = new Promise((done) => { release = done; });
+await page.route('**/api/subscribe', async (route) => { await held; await route.continue(); });
 await page.locator('form button[type=submit]').click();
+await page.locator('form button[type=submit]:disabled').waitFor();
+await images(page, 'signup-waiting', 'Während der Prüfung (höchstens 2 Sekunden) ist der Knopf gesperrt.');
+release();
 await page.locator('#error p').filter({ hasText: HINT }).waitFor({ timeout: 30000 });
 assert.equal(await email.getAttribute('aria-invalid'), 'true', 'the field is marked');
 assert.equal(await email.getAttribute('aria-describedby'), 'error');
 assert.equal(await focusedId(page), 'email', 'the cursor is back in the field');
 assert.equal(await email.inputValue(), TYPO, 'the input stays for correcting');
-await images(page, 'signup-page', 'Tippfehler in der Domain – Feld rot, Hinweis darunter, die Eingabe bleibt stehen.');
+await images(page, 'signup-page', 'Tippfehler in der Domain – Feld rot, Hinweis unter dem Knopf, die Eingabe bleibt stehen.');
+await page.unroute('**/api/subscribe');
 await email.fill('mia@nomail.example');
 await page.locator('form button[type=submit]').click();
 await page.locator('#error p').filter({ hasText: NO_MAIL }).waitFor({ timeout: 30000 });
@@ -83,7 +95,8 @@ const site = createServer((_request, response) => {
   response.setHeader('content-type', 'text/html; charset=utf-8');
   response.end(`<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Beispielpraxis</title>
 <style>:root{color-scheme:light dark}body{font:17px system-ui,sans-serif;max-width:26rem;margin:2rem auto;padding:0 1rem}.nl-email,.nl-submit{font:inherit;width:100%;padding:.6rem;box-sizing:border-box;margin:.4rem 0}
-[aria-invalid=true]{border:2px solid #c0262d}.nl-status[role=alert]{color:#c0262d;font-weight:600}</style></head><body><h1>Beispielpraxis</h1>${snippet}</body></html>`);
+[aria-invalid=true]{border:2px solid #c0262d}.nl-status[role=alert]{color:#c0262d;font-weight:600}
+@media (prefers-color-scheme:dark){[aria-invalid=true]{border-color:#ff8a8f}.nl-status[role=alert]{color:#ff8a8f}}</style></head><body><h1>Beispielpraxis</h1>${snippet}</body></html>`);
 });
 await new Promise((done) => site.listen(0, '127.0.0.1', done));
 const embed = await open();
@@ -95,9 +108,40 @@ await embed.locator('.nl-submit').click();
 await embed.locator('.nl-status').filter({ hasText: HINT }).waitFor({ timeout: 30000 });
 assert.equal(await field.getAttribute('aria-invalid'), 'true');
 assert.ok(await field.evaluate((e) => e === document.activeElement), 'the cursor is back in the field');
-await images(embed, 'embed-form', 'Eingebautes Formular auf einer fremden Website: Feld rot, Hinweis darunter.');
+await images(embed, 'embed-form', 'Eingebautes Formular auf einer fremden Website: Feld rot, Hinweis unter dem Knopf.');
 await field.fill('mia@praxis.example');
 assert.equal(await field.getAttribute('aria-invalid'), null, 'the mark goes once the person types');
+
+// ---------------------------------------------------------------- PHP form on a website with its own server
+await api.post('ways', { name: 'Kontaktseite', integration: 'php', bot_protection: 'none', publish: true });
+const phpCode = (await api.get('ways')).find((w) => w.name === 'Kontaktseite').snippet;
+const root = mkdtempSync(join(tmpdir(), 'newsletter-php-'));
+mkdirSync(join(root, 'public'));
+symlinkSync(resolve(import.meta.dirname, '../sdk/php'), join(root, 'newsletter-sdk'));
+writeFileSync(join(root, 'public', 'signup.php'), phpCode);
+const phpPort = Number(DNS_PORT) + 1;
+const php = spawn('php', ['-S', `127.0.0.1:${phpPort}`, '-t', join(root, 'public')], {
+  env: { ...process.env, NEWSLETTER_WEBSITE_KEY: WEBSITE_KEY }, stdio: 'ignore',
+});
+try {
+  const form = await open();
+  for (let i = 0; i < 50; i += 1) {
+    if (await form.goto(`http://127.0.0.1:${phpPort}/signup.php`).catch(() => null)) break;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  const address = form.locator('.nl-email');
+  await address.fill(TYPO);
+  await form.locator('input[name=consent]').check();
+  await form.locator('.nl-submit').click();
+  await form.locator('.nl-status').filter({ hasText: HINT }).waitFor({ timeout: 30000 });
+  assert.equal(await address.inputValue(), TYPO, 'the address stays after the page loaded again');
+  assert.equal(await address.getAttribute('aria-invalid'), 'true');
+  assert.ok(await form.locator('input[name=consent]').isChecked(), 'the tick stays');
+  await images(form, 'php-form', 'PHP-Formular nach dem Hinweis: Adresse und Häkchen bleiben stehen.');
+} finally {
+  php.kill();
+  rmSync(root, { recursive: true, force: true });
+}
 
 // ---------------------------------------------------------------- Administration: add and change
 await admin.goto(`${BASE}/admin/recipients`);
@@ -130,7 +174,7 @@ await admin.getByRole('button', { name: 'Probelauf', exact: true }).click();
 const doubts = admin.getByTestId('import-domains');
 await doubts.getByText('Schreibweise prüfen (2)').waitFor({ timeout: 30000 });
 await doubts.getByText('Die Domain praxsi.example gibt es nicht.', { exact: false }).waitFor();
-for (const [device, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
+for (const [device, width, height] of DEVICES) {
   await admin.setViewportSize({ width, height });
   assert.ok(await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `import scrolls sideways on ${device}`);
   if (!IMAGES) continue;
