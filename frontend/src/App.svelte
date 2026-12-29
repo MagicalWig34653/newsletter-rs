@@ -709,6 +709,8 @@
       {#if signup.below}<div class="reader-page mt-7" data-testid="signup-below">{@html signup.below}</div>{/if}
     {:else if ansicht === 'danke' || ansicht === 'bestaetigt'}
       {@render pageContent()}
+    {:else if ansicht === 'schon-bestaetigt'}
+      <p class={absatz}>Alles ist bereits bestätigt. Sie müssen nichts weiter tun.</p>
     {:else if ansicht === 'angemeldet'}
       <p class={absatz}>
         Ihre Anmeldung ist eingegangen. Ab jetzt erhalten Sie unseren Newsletter{topic ? ' mit ' : ''}{@render ungetrennt(topic)}.

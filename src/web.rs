@@ -747,12 +747,13 @@ async fn page_with_preview(
     let Some(f) = Assets::get("index.html") else {
         return spa().await;
     };
-    let html = button_without_script(path, adapt(String::from_utf8_lossy(&f.data)));
+    let html = adapt(String::from_utf8_lossy(&f.data));
     let below = path
         .strip_prefix("/subscribe")
         .filter(|p| p.is_empty() || p.starts_with('/'));
     let st = a.o.store.fuer(m.id);
     let sender = a.absender_name(m.id).await;
+    let html = button_without_script(path, &sender, html);
     let public = &a.o.public_url;
     let preview = crate::link_preview::of(&st, m, public, &sender, below.is_none()).await;
     let url = below.map(|p| format!("{}{p}", m.signup_url(public)));
@@ -778,17 +779,20 @@ async fn customer_signup_spa(
 
 /// Without JavaScript the app shows nothing; the confirmation pages then offer their button as a plain form that posts
 /// to the address of the page (card 8C22F95F). The classes are those of the app's own page and button.
-fn button_without_script(path: &str, html: String) -> String {
+fn button_without_script(path: &str, sender: &str, html: String) -> String {
     let (title, button) = match path {
         "/confirm" => ("Anmeldung bestätigen", "Anmeldung bestätigen"),
         "/preregistration/confirm" => ("Eintrag bestätigen", "Bestätigen"),
         _ => return html,
     };
+    let sender = crate::util::html_escape(sender);
     html.replace(
         "</body>",
         &format!(
             "<noscript><main class=\"flex min-h-screen justify-center px-4 py-[clamp(16px,6vh,72px)]\">\
-             <div class=\"w-full max-w-md\"><h1 class=\"mb-5 text-2xl font-semibold\">{title}</h1>\
+             <div class=\"h-fit w-full max-w-xl rounded-xl border border-border bg-card p-[clamp(24px,6vw,48px)] shadow-(--schatten)\">\
+             <p class=\"mb-7 text-lg font-bold text-primary\">{sender}</p>\
+             <h1 class=\"mb-5 text-2xl font-semibold\">{title}</h1>\
              <form method=\"post\"><button type=\"submit\" class=\"min-h-[54px] w-full cursor-pointer rounded-md \
              bg-primary px-6 py-3 text-[1.0625rem] font-semibold text-primary-foreground\">{button}</button></form>\
              </div></main></noscript></body>"

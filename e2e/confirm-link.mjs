@@ -129,6 +129,7 @@ let used;
   const page = await open();
   await page.goto(used.url);
   await heading(page, 'Sie sind schon angemeldet');
+  await page.getByText('Sie müssen nichts weiter tun.').waitFor();
   await images(page, 'already', 'Link ein zweites Mal geöffnet');
   await page.context().close();
 }
@@ -139,6 +140,8 @@ let used;
   const page = await open({ javaScriptEnabled: false, hidden: false });
   await page.goto(link.url);
   await button(page).waitFor();
+  // Playwright's text search skips <noscript>, so the sender is read from the element.
+  assert.match(await page.locator('main').textContent(), /Beispielpraxis/);
   assert.equal(await note('no JavaScript, page opened', link), 'not confirmed');
   await images(page, 'noscript', 'Ohne JavaScript: Knopf statt leerer Seite');
   await button(page).click();
