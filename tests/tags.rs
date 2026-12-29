@@ -2014,7 +2014,8 @@ async fn snippet_has_fixed_classes_placeholder_and_accessible_name() {
         // The consent stays visible text in the label that wraps its box (the script reads it from there).
         assert!(
             snippet.contains(
-                r#"<label class="nl-consent"><input type="checkbox" name="consent" required>"#
+                // no closing bracket: the PHP page appends the kept tick
+                r#"<label class="nl-consent"><input type="checkbox" name="consent" required"#
             ),
             "{name}: {snippet}"
         );
