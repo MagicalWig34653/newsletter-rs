@@ -92,6 +92,8 @@ mod signup_address;
 mod signup_mails;
 #[path = "e2e_teile/signup_page.rs"]
 mod signup_page;
+#[path = "e2e_teile/overview_tiles.rs"]
+mod overview_tiles;
 #[path = "e2e_teile/statistics_level.rs"]
 mod statistics_level;
 #[path = "e2e_teile/tag_buckets.rs"]
