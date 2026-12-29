@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Screenshots der Mailserver-Seite nach docs/bilder/mailserver/ (hell/dunkel, 1280 und 390 Pixel breit):
-# leer, Liste, Bearbeiten (oben und unten), Test-Mail ok und fehlgeschlagen, Löschen-Rückfrage, Standard gewechselt,
-# ohne Recht, Wahl im Newsletter, Passwort fehlt, Passwort nicht lesbar (Neustart mit anderem Schlüssel), Ziel geändert
-# (Passwort neu verlangen, Fehler, Erfolg), der Schalter „Mailserver im eigenen Netz“ auf der Seite „Server“, die
-# Ablehnung eines internen Ziels, ein Newsletter, der auf die Freigabe wartet (Versandseite, Übersicht), und die
-# Test-Mail eines Entwurfs bei gesperrtem Ziel und der Versand nach der Freigabe (läuft, Sendungen noch offen).
-# Startet das Programm ohne Übernahme aus der Umgebung (leere Liste), mit eigener MariaDB und eigenem Mailpit
-# (nur Testdaten unter example.test) und räumt danach nur diese Container ab. make bilder-mailserver baut vorher die Oberfläche.
+# Screenshots of the mail server page to docs/bilder/mailserver/ (light/dark, 1280 and 390 pixels wide):
+# empty, list, editing (top and bottom), test mail ok and failed, delete confirmation, default switched,
+# without the right, choice in the newsletter, password missing, password unreadable (restart with another key), target
+# changed (asks for the password again, error, success), the switch "Mailserver im eigenen Netz" on the page "Server",
+# the rejection of an internal target, a newsletter waiting for the permission (sending page, overview), and the
+# test mail of a draft with a blocked target and the sending after the permission (running, deliveries still open).
+# Starts the program without taking over from the environment (empty list), with its own MariaDB and its own Mailpit
+# (test data under example.test only) and afterwards removes only these containers. make bilder-mailserver builds the UI
+# first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -22,9 +23,9 @@ echo "Screenshots nach $OUT …"
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK \
   node "$ROOT/scripts/bilder-mailserver.mjs" || { tail -40 "$TMP/app.log"; exit 1; }
 
-# Dienst ohne Freigabe für Mailserver im eigenen Netz (wie nach dem Update): ein freigegebener Newsletter wartet,
-# und ein internes Ziel wird abgelehnt. Die Befehlszeile hat den Testhaken (Freigabe über die Test-Mail wie im
-# Betrieb), der Dienst nicht.
+# Service without permission for mail servers in the own network (as after the update): an approved newsletter waits,
+# and an internal target is rejected. The command line has the test hook (approval via the test mail as in
+# production), the service does not.
 app_stopp
 APP_INTERN=aus app_start "$ROOT/target/debug/newsletter" "$TMP/app-gesperrt.log"
 echo "Guten Tag,
@@ -41,18 +42,18 @@ for _ in $(seq 1 100); do
 done
 [[ -n "$CODE" ]] || { echo "Freigabe-Code fehlt" >&2; exit 1; }
 app_befehl "$ROOT/target/debug/newsletter" campaign approve "$VERSAND" "$CODE" >/dev/null
-# Ein Entwurf für die Test-Mail bei gesperrtem Ziel.
+# A draft for the test mail with a blocked target.
 echo "Guten Tag,
 
 der Förderverein lädt zum Sommerfest ein." >"$TMP/text2.txt"
 ENTWURF=$(app_befehl "$ROOT/target/debug/newsletter" campaign create --subject "Entwurf zur Test-Mail" --text "$TMP/text2.txt" | grep -Eo '[0-9]+' | head -1)
 VERWALTER_LINK=$(verwalter_link chef3@example.test)
-# Die Freigabe am Ende dieser Phase braucht die Rechte des Betreibers (Seite „Server“).
+# The permission at the end of this phase needs the operator's rights (page "Server").
 docker exec "$DB_NAME" mariadb -uroot -p"$DB_ROOT_PW" bilder -e "UPDATE users SET superadmin = 1 WHERE email = 'chef3@example.test'"
 PHASE=gesperrt VERSAND=$VERSAND ENTWURF=$ENTWURF BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK \
   node "$ROOT/scripts/bilder-mailserver.mjs" || { tail -40 "$TMP/app-gesperrt.log"; exit 1; }
 
-# Neustart mit einem anderen Schlüssel: die gespeicherten Passwörter lassen sich nicht mehr lesen.
+# Restart with a different key: the stored passwords can no longer be read.
 app_stopp
 TEST_SCHLUESSEL=$(printf '%s' 'fedcba9876543210fedcba9876543210' | base64)
 app_start "$ROOT/target/debug/newsletter" "$TMP/app2.log"
@@ -60,7 +61,7 @@ VERWALTER_LINK=$(verwalter_link chef2@example.test)
 PHASE=unlesbar BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK \
   node "$ROOT/scripts/bilder-mailserver.mjs" || { tail -40 "$TMP/app2.log"; exit 1; }
 
-# Prüfliste: jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein.
+# Checklist: every expected picture must have been written anew in this run.
 for n in leer liste bearbeiten bearbeiten-unten test-erfolg test-fehler loeschen-rueckfrage standard-gewechselt \
   ohne-recht newsletter-wahl passwort-fehlt passwort-unlesbar passwort-unlesbar-bearbeiten ziel-geaendert ziel-fehler \
   ziel-erfolg server-schalter-aus server-schalter-an ziel-abgelehnt versand-wartet uebersicht-wartet test-mail-gesperrt; do

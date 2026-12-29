@@ -3,7 +3,7 @@
 use super::assign::message;
 use super::{Ergebnis, Server, nummer, text};
 use crate::mail_templates::Template;
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::StoreError;
 use serde_json::{Value, json};
 
@@ -21,7 +21,7 @@ fn template_json(t: &Template) -> Value {
 
 impl Server {
     /// Reads a draft or send with its blocks.
-    pub(super) async fn draft_read(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    pub(super) async fn draft_read(&self, a: &Value, umfang: &Scope) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let c = self.store.campaign(id).await.map_err(message)?;
@@ -57,7 +57,7 @@ impl Server {
     pub(super) async fn template_save(
         &self,
         a: &Value,
-        umfang: &Umfang,
+        umfang: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let id = nummer(a, "id")?;
@@ -80,7 +80,7 @@ impl Server {
         ))
     }
 
-    pub(super) async fn template_list(&self, umfang: &Umfang) -> Ergebnis {
+    pub(super) async fn template_list(&self, umfang: &Scope) -> Ergebnis {
         let list = self
             .store
             .templates(umfang)
@@ -103,7 +103,7 @@ impl Server {
     pub(super) async fn template_rename(
         &self,
         a: &Value,
-        umfang: &Umfang,
+        umfang: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let id = nummer(a, "id")?;
@@ -123,7 +123,7 @@ impl Server {
     pub(super) async fn template_delete(
         &self,
         a: &Value,
-        umfang: &Umfang,
+        umfang: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let id = nummer(a, "id")?;
@@ -156,7 +156,7 @@ impl Server {
     pub(super) async fn draft_create_from_template(
         &self,
         a: &Value,
-        umfang: &Umfang,
+        umfang: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let id = nummer(a, "id")?;

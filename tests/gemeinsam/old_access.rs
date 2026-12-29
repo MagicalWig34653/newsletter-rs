@@ -2,7 +2,7 @@
 //! and the end-to-end test.
 
 use newsletter::benutzer::RECHTE;
-use newsletter::rechte::NEWSLETTER_RECHTE;
+use newsletter::permissions::NEWSLETTER_RIGHTS;
 use sqlx::mysql::MySqlPool;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -75,7 +75,7 @@ pub async fn rights_before(pool: &MySqlPool) -> Rights {
             .await
             .unwrap();
             for (right, list_covered) in rows {
-                if list_covered != 0 || !NEWSLETTER_RECHTE.contains(&right.as_str()) {
+                if list_covered != 0 || !NEWSLETTER_RIGHTS.contains(&right.as_str()) {
                     set.insert(right);
                 }
             }

@@ -1,7 +1,7 @@
 //! Website opt-in forms. Both integrations share the existing interest list and confirmation template.
 
-use crate::hilfe::html_escape;
 use crate::store::{Store, StoreError};
+use crate::util::html_escape;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -152,16 +152,16 @@ fn privacy_address(a: &str) -> bool {
                     .chars()
                     .any(|c| c.is_whitespace() || c.is_control() || "#\"'<>".contains(c))
         }
-        None => a.to_ascii_lowercase().starts_with("https://") && crate::mandanten::webadresse(a),
+        None => a.to_ascii_lowercase().starts_with("https://") && crate::customer::is_web_url(a),
     }
 }
 
 /// Encrypts a pasted secret key for storing; empty input means "unchanged".
-pub fn seal_secret(key: &crate::schluessel::Schluessel, plain: Option<&str>) -> Option<String> {
+pub fn seal_secret(key: &crate::encryption::EncryptionKey, plain: Option<&str>) -> Option<String> {
     plain
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| key.verschluesseln(s))
+        .map(|s| key.encrypt(s))
 }
 
 /// Shown when Turnstile is on and no secret key is saved.
@@ -580,7 +580,7 @@ use domain_steps;
 
 macro_rules! php_steps {
     () => {
-        "Legen Sie im öffentlichen Webordner Ihrer Website die Datei signup.php an. Kopieren Sie den ganzen Ausschnitt ab der ersten Zeile hinein. Legen Sie die PHP-Bibliothek als newsletter-sdk/src neben den Webordner und hinterlegen Sie den Inhalt der Schlüsseldatei als NEWSLETTER_WEBSITE_KEY in der Serverumgebung. Die Datei erzeugen Sie unter „Einstellungen“ bei „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“; gibt es schon eine, verwenden Sie diese. Verlinken Sie signup.php von der gewünschten Seite. "
+        "Legen Sie im öffentlichen Webordner Ihrer Website die Datei signup.php an. Kopieren Sie den ganzen Ausschnitt ab der ersten Zeile hinein. Legen Sie die PHP-Bibliothek als newsletter-sdk/src neben den Webordner und hinterlegen Sie den Inhalt der Schlüsseldatei als NEWSLETTER_WEBSITE_KEY in der Serverumgebung. Die Datei erzeugen Sie unter „Domains & Website“ bei „Adresse in E-Mails“, Weg „Über Ihre Website“; gibt es schon eine, verwenden Sie diese. Verlinken Sie signup.php von der gewünschten Seite. "
     };
 }
 use php_steps;
@@ -851,8 +851,12 @@ pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String 
     let widget = check.as_ref().map(|(key, action, script)| {
         // The protection's widget shows nothing but errors until the served script learns otherwise from the setting
         // (no data-status here: one set by the website wins over the setting). Turnstile has its own look.
+        // `data-form` names the form in the breakdown of rejections (card 3D2D4F65).
         let action = action.map_or(String::new(), |a| {
-            format!(" data-action=\"{a}\" style=\"{HIDDEN_STYLE}\"")
+            format!(
+                " data-form=\"{}\" data-action=\"{a}\" style=\"{HIDDEN_STYLE}\"",
+                html_escape(&way.public_id)
+            )
         });
         // Turnstile's widget adds its own hidden field to the form; the protection's answer goes in a field of ours.
         let field = if way.integration == Integration::Php && script.field == "check" {

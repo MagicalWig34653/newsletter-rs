@@ -135,7 +135,7 @@ pub fn parse_key(s: &str) -> Option<(u64, Kind)> {
 /// A mail with everything needed to show and render it.
 struct Target {
     kind: Kind,
-    customer: Mandant,
+    customer: Customer,
     newsletter: Newsletter,
     sender: String,
     topic: String,
@@ -180,13 +180,13 @@ impl Target {
 
     /// The draft (or the current page) as readers would see it, with sample values.
     async fn sample_page(&self, store: &Store, t: &Template, public_url: &str) -> Page {
-        let ctx = page_context(store, t, self.customer.farbe()).await;
+        let ctx = page_context(store, t, self.customer.color()).await;
         render_page(t, &self.page_values(public_url), &ctx)
     }
 
     /// The signup page as readers would see it.
     async fn sample_signup(&self, store: &Store, t: &Template, public_url: &str) -> SignupForm {
-        let ctx = page_context(store, t, self.customer.farbe()).await;
+        let ctx = page_context(store, t, self.customer.color()).await;
         render_signup(t, &self.page_values(public_url), &ctx)
     }
 
@@ -230,7 +230,7 @@ impl Target {
             logo: self.logo.clone(),
             ..footer
         };
-        render(t, &values, &footer, self.customer.farbe(), to)
+        render(t, &values, &footer, self.customer.color(), to)
     }
 
     /// `subject` is what readers see now (placeholders filled in).
@@ -304,7 +304,7 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
         .into_iter()
         .find(|n| n.id == newsletter)
         .ok_or(Error::NotFound)?;
-    let customer = ctx.store.kunde().await?;
+    let customer = ctx.store.customer().await?;
     let sender = match ctx.store.mailserver_standard(ctx.store.mandant()).await? {
         Some(ms) => newsletter.absender(&ms).absender_name,
         None => customer.name.clone(),
@@ -358,7 +358,7 @@ pub async fn preview(
     input: Input,
 ) -> Result<(Mail, Option<String>), Error> {
     let target = target(ctx, newsletter, kind).await?;
-    let t = build(ctx.store, kind, input, target.customer.farbe()).await?;
+    let t = build(ctx.store, kind, input, target.customer.color()).await?;
     let sender = ctx
         .store
         .mailserver_standard(ctx.store.mandant())
@@ -427,7 +427,7 @@ pub async fn page_preview(
     if !kind.is_page() {
         return Err(Error::NotFound);
     }
-    let t = build(ctx.store, kind, input, target.customer.farbe()).await?;
+    let t = build(ctx.store, kind, input, target.customer.color()).await?;
     validate(kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
     Ok(page_of(ctx, &target, &t).await)
 }
@@ -502,7 +502,7 @@ pub async fn save(
             if kind.is_page() { "Seite" } else { "Mail" }
         )));
     }
-    let t = build(ctx.store, kind, input, target.customer.farbe()).await?;
+    let t = build(ctx.store, kind, input, target.customer.color()).await?;
     validate(kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
     ctx.store
         .signup_mail_save(newsletter, kind, &t, by, now)

@@ -2,20 +2,20 @@ use super::tags::{fehler as tag_error, umfang};
 use super::{Ergebnis, Server, zeit_de};
 use crate::{
     abos::{AddPlan, Newsletter, NoMail},
+    customer::Customer,
     entries::NOTE_MAX_CHARS,
     mailserver::Mailserver,
-    mandanten::Mandant,
-    rechte::{Umfang, Zugriff},
+    permissions::{Access, Scope},
     removal::{self, ContactRef, DeleteContacts},
     verwaltung::{ContactFilter, contact_page},
-    web::{ADD_MAIL_FAILED, CHANGE_MAIL_FAILED, MailRecord},
+    web::{ADD_MAIL_FAILED, CHANGE_MAIL_FAILED, MailRecord, NotSent},
 };
 use serde_json::{Value, json};
 
 /// Lifting the block of a deleted address needs the chat right and the right to delete recipients.
-fn may_delete(z: &Zugriff) -> Umfang {
-    z.umfang("assistent.versenden")
-        .schnitt(&z.umfang("kontakte.loeschen"))
+fn may_delete(z: &Access) -> Scope {
+    z.scope("assistent.versenden")
+        .intersect(&z.scope("kontakte.loeschen"))
 }
 
 fn valid_address(args: &Value, field: &str) -> Result<String, String> {
@@ -29,7 +29,7 @@ fn valid_address(args: &Value, field: &str) -> Result<String, String> {
 
 impl Server {
     /// One address with its note, its tags and every way it came in.
-    pub(super) async fn contact(&self, args: &Value, scope: &Umfang) -> Ergebnis {
+    pub(super) async fn contact(&self, args: &Value, scope: &Scope) -> Ergebnis {
         let (ids, _) = self.address_ids(args, scope).await?;
         let id = ids[0];
         let person = crate::store::contact_by_id(self.store.pool(), id)
@@ -55,6 +55,30 @@ impl Server {
         } else {
             format!("Notiz: {note}")
         });
+        let failure = crate::confirmation_mails::of_person(&self.store, id)
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Some(f) = &failure {
+            lines.push(format!("unzustellbar: {} ({})", f.reason, zeit_de(f.at)));
+        }
+        // nl-frei: `address_ids` found the person within `kontakte.lesen`
+        let new_address: Option<String> = sqlx::query_scalar(
+            "SELECT request_email FROM contacts WHERE id = ? AND mandant_id = ?",
+        )
+        .bind(id)
+        .bind(self.store.mandant())
+        .fetch_one(self.store.pool())
+        .await
+        .map_err(|e| e.to_string())?;
+        let new_address_failure = match &new_address {
+            Some(new) => crate::confirmation_mails::failure(&self.store, id, new)
+                .await
+                .map_err(|e| e.to_string())?,
+            None => None,
+        };
+        if let (Some(new), Some(f)) = (&new_address, &new_address_failure) {
+            lines.push(format!("Neue Adresse {new} unzustellbar: {}", f.reason));
+        }
         let several = self
             .store
             .newsletter_liste()
@@ -108,7 +132,8 @@ impl Server {
             .collect();
         Ok((
             lines.join("\n"),
-            json!({"id": id, "email": person.email, "status": person.status, "tags": tag_names, "note": note, "entries": history, "subscriptions": subscriptions, "consent_wording": wording}),
+            json!({"id": id, "email": person.email, "status": person.status, "tags": tag_names, "note": note, "entries": history, "subscriptions": subscriptions, "consent_wording": wording,
+                "undeliverable_reason": failure.map(|f| f.reason), "new_address_failure": new_address_failure}),
         ))
     }
 
@@ -116,7 +141,7 @@ impl Server {
     pub(super) async fn contact_note_save(
         &self,
         args: &Value,
-        z: &Zugriff,
+        z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         let scope = umfang(z, "assistent.versenden", "kontakte.aendern")?;
@@ -148,7 +173,7 @@ impl Server {
     pub(super) async fn contact_delete(
         &self,
         args: &Value,
-        scope: &Umfang,
+        scope: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let mut ids: Vec<u64> = args["ids"]
@@ -260,7 +285,7 @@ impl Server {
     pub(super) async fn contact_resubscribe(
         &self,
         args: &Value,
-        z: &crate::rechte::Zugriff,
+        z: &crate::permissions::Access,
         user: Option<u64>,
     ) -> Ergebnis {
         use crate::assignments::{Actor, Confirmation};
@@ -275,17 +300,17 @@ impl Server {
         };
         let mut scope = super::tags::umfang(z, "assistent.versenden", "kontakte.aendern")?;
         if confirmation == Confirmation::None {
-            if !z.hat(crate::benutzer::RESUBSCRIBE_UNCONFIRMED) {
+            if !z.has(crate::benutzer::RESUBSCRIBE_UNCONFIRMED) {
                 return Err("Ohne Bestätigung anmelden darf diese Person nicht. Nimm die Bestätigungs-Mail.".into());
             }
-            scope = scope.schnitt(&z.umfang("assistent.versenden"));
+            scope = scope.intersect(&z.scope("assistent.versenden"));
         }
         let lists = self
             .store
             .newsletter_liste()
             .await
             .map_err(|e| e.to_string())?;
-        if !lists.iter().any(|l| scope.enthaelt(l.id)) {
+        if !lists.iter().any(|l| scope.includes(l.id)) {
             return Err("Dafür fehlt dir das Recht für diesen Newsletter.".into());
         }
         let (ids, unknown) = self.address_ids(args, &scope).await?;
@@ -326,8 +351,8 @@ impl Server {
     pub(super) async fn contact_add(
         &self,
         args: &Value,
-        scope: &Umfang,
-        z: &Zugriff,
+        scope: &Scope,
+        z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         let email = valid_address(args, "email")?;
@@ -335,7 +360,7 @@ impl Server {
         let newsletter = self.store.newsletter(list).await.map_err(tag_error)?;
         let ms = newsletter.absender(&self.standard_mail_server().await?);
         let lift = self
-            .block_check(&email, args, may_delete(z).enthaelt(list))
+            .block_check(&email, args, may_delete(z).includes(list))
             .await?;
         let now = chrono::Utc::now();
         let (status, no_mail) = match self
@@ -358,7 +383,7 @@ impl Server {
             self.lift_block(&email, user).await?;
         }
         // Read before the change: nothing is left without a mail if this fails.
-        let customer = self.store.kunde().await.map_err(tag_error)?;
+        let customer = self.store.customer().await.map_err(tag_error)?;
         // No visitor address: the assistant is not the reader.
         let added = self
             .store
@@ -399,8 +424,8 @@ impl Server {
     pub(super) async fn contact_change_address(
         &self,
         args: &Value,
-        scope: &Umfang,
-        z: &Zugriff,
+        scope: &Scope,
+        z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
         let new = valid_address(args, "new_email")?;
@@ -420,11 +445,11 @@ impl Server {
             .map_err(tag_error)?
             .email;
         let ms = self.standard_mail_server().await?;
-        let may_lift = crate::rechte::kontakt_im_umfang(&self.store, id, &may_delete(z))
+        let may_lift = crate::permissions::contact_in_scope(&self.store, id, &may_delete(z))
             .await
             .map_err(tag_error)?;
         let lift = self.block_check(&new, args, may_lift).await?;
-        let customer = self.store.kunde().await.map_err(tag_error)?;
+        let customer = self.store.customer().await.map_err(tag_error)?;
         // A changed address belongs to no newsletter; the standard newsletter's confirmation mail applies.
         let standard = self
             .store
@@ -530,13 +555,13 @@ impl Server {
     async fn send_confirmation(
         &self,
         record: MailRecord,
-        customer: &Mandant,
+        customer: &Customer,
         newsletter: &Newsletter,
         ms: Mailserver,
         email: &str,
         token: &str,
     ) -> Result<(), String> {
-        let link = crate::links::confirm_link(&customer.basis(&self.settings.public_url), token);
+        let link = crate::links::confirm_link(&customer.base_url(&self.settings.public_url), token);
         let mail = crate::signup_mails::newsletter_confirm(
             &self.store,
             customer,
@@ -546,22 +571,27 @@ impl Server {
             &link,
         )
         .await;
-        if record.send(self.mailer.clone(), ms, mail).await {
-            Ok(())
-        } else {
-            Err(
+        match record.send(self.mailer.clone(), ms, mail).await {
+            Ok(()) => Ok(()),
+            Err(NotSent {
+                reason: Some(reason),
+            }) => Err(format!(
+                "Die Adresse ist gespeichert, aber unzustellbar: {reason}. Bitte mit der Person die Adresse klären \
+                 und mit contact_change_address ändern."
+            )),
+            Err(_) => Err(
                 "Die Adresse ist gespeichert, aber die Bestätigungs-Mail ließ sich nicht verschicken. Versuch es in \
                  15 Minuten noch einmal."
                     .to_string(),
-            )
+            ),
         }
     }
 
     pub(super) async fn contacts(
         &self,
         args: &Value,
-        scope: &Umfang,
-        draft_scope: &Umfang,
+        scope: &Scope,
+        draft_scope: &Scope,
     ) -> Ergebnis {
         let filter: ContactFilter = serde_json::from_value(args.clone())
             .map_err(|_| "Bitte die Filterwerte prüfen.".to_string())?;
@@ -612,7 +642,7 @@ pub(super) fn note_tools() -> Vec<Value> {
     vec![
         json!({
             "name":"contact","title":"Eine Adresse ansehen",
-            "description":"Zeigt eine Adresse mit Status, Tags, Notiz und allen Wegen, auf denen sie eingetragen wurde (Formular, Anmeldeseite, Import, von Hand).",
+            "description":"Zeigt eine Adresse mit Status, Tags, Notiz und allen Wegen, auf denen sie eingetragen wurde (Formular, Anmeldeseite, Import, von Hand), und den Grund, wenn ihre Bestätigungs-Mail nicht ankam (unzustellbar).",
             "inputSchema":{"type":"object","properties":{"newsletter":customer.clone(),"email":email.clone()},"required":["email"]},
             "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
         }),
@@ -663,8 +693,8 @@ pub(super) fn address_tools() -> Vec<Value> {
     vec![
         json!({
             "name":"contact_add","title":"Empfänger hinzufügen",
-            "description":"Trägt eine Adresse ein, wie „Empfänger hinzufügen“ in der Verwaltung: Sie bekommt immer eine Bestätigungs-Mail und ist erst nach dem Klick darauf angemeldet; ohne Bestätigung geht es nicht. Schon Bestätigte bekommen keine Mail. Nur auf ausdrücklichen Wunsch und nur mit einer Adresse, die die Person selbst nennt.",
-            "inputSchema":{"type":"object","properties":{"newsletter":newsletter.clone(),"email":{"type":"string","description":"Neue Adresse"},"unblock":unblock.clone()},"required":["email"]},
+            "description":"Trägt eine Adresse ein, wie „Empfänger hinzufügen“ in der Verwaltung: Sie bekommt immer eine Bestätigungs-Mail und ist erst nach dem Klick darauf angemeldet; ohne Bestätigung geht es nicht. Schon Bestätigte bekommen keine Mail. Wartet eine Adresse noch auf die Bestätigung, schickt derselbe Aufruf die Bestätigungs-Mail erneut (höchstens alle 15 Minuten, 5 in 24 Stunden; bei mehreren Newslettern den nennen, auf den sie wartet). Nur auf ausdrücklichen Wunsch und nur mit einer Adresse, die die Person selbst nennt.",
+            "inputSchema":{"type":"object","properties":{"newsletter":newsletter.clone(),"email":{"type":"string","description":"Neue oder noch nicht bestätigte Adresse"},"unblock":unblock.clone()},"required":["email"]},
             "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}
         }),
         json!({

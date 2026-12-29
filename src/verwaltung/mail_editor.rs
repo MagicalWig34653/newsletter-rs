@@ -80,51 +80,28 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
         .iter()
         .position(|b| mail_blocks::validate(std::slice::from_ref(b), ctx).is_err());
     // The editor shows each block in the page: an embedded image loads by its link there.
-    let parts: Vec<String> = blocks
-        .iter()
+    let parts: Vec<String> = mail_blocks::canvas_parts(&mail_blocks::linked(blocks), ctx)
+        .into_iter()
+        .zip(blocks)
         .map(
-            |b| match mail_blocks::validate(std::slice::from_ref(b), ctx) {
-                Ok(()) => match b {
-                    Block::Image {
-                        media, link, align, ..
-                    } => mail_blocks::render_part(
-                        &Block::Image {
-                            media: *media,
-                            embed: false,
-                            link: link.clone(),
-                            align: *align,
-                        },
-                        ctx,
-                    ),
-                    Block::Columns {
-                        media,
-                        text,
-                        image_right,
-                        ..
-                    } => mail_blocks::render_part(
-                        &Block::Columns {
-                            media: *media,
-                            embed: false,
-                            text: text.clone(),
-                            image_right: *image_right,
-                        },
-                        ctx,
-                    ),
-                    _ => mail_blocks::render_part(b, ctx),
-                },
+            |(part, b)| match mail_blocks::validate(std::slice::from_ref(b), ctx) {
+                Ok(()) => part,
                 Err(_) => String::new(),
             },
         )
         .collect();
+    let page = mail_blocks::canvas_page(blocks, ctx);
+    let rows = mail_blocks::canvas_rows(blocks);
     match mail_blocks::validate(blocks, ctx) {
         Ok(()) => json!({
             "html": mail_blocks::render_html(blocks, ctx),
             "text": mail_blocks::render_text(blocks),
             "parts": parts,
+            "page": page, "rows": rows,
             "error": null,
         }),
         // Nothing to send while a block is broken: no HTML that could carry its link.
-        Err(text) => json!({"html": null, "text": null, "parts": parts,
+        Err(text) => json!({"html": null, "text": null, "parts": parts, "page": page, "rows": rows,
                             "error": {"index": broken, "text": text}}),
     }
 }
@@ -143,7 +120,7 @@ pub(super) async fn convert(State(a): St, h: HeaderMap, body: Bytes) -> Response
     let st = a.o.store.fuer(s.mandant);
     let ctx = match st.convert_context(&b.html, &a.o.public_url).await {
         Ok(c) => c,
-        Err(e) => return store_fehler("Newsletter lesen", e),
+        Err(e) => return store_fehler("Read newsletter", e),
     };
     match crate::mail_convert::convert(&b.html, &ctx) {
         Ok(c) => ok(crate::mail_convert::answer(&c, &ctx)),

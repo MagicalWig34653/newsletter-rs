@@ -26,7 +26,16 @@ impl Server {
         self.only_superadmin(user).await?;
         let change: Change = serde_json::from_value(a.clone())
             .map_err(|_| "Die Angaben für admin_appearance_save sind ungültig.".to_string())?;
-        admin_branding::save(&self.store, &change, "mcp", user, chrono::Utc::now())
+        // An image from "Medien" comes from one newsletter; the look itself belongs to none.
+        let chosen = if change.logo_media_id.is_some() || change.symbol_media_id.is_some() {
+            let newsletter = a["newsletter"].as_str();
+            Some(self.fuer_kunden(user, "media_list", newsletter).await?.0)
+        } else {
+            None
+        };
+        let media = chosen.as_ref().map_or(&self.store, |s| &s.store);
+        let now = chrono::Utc::now();
+        admin_branding::save(&self.store, media, &change, "mcp", user, now)
             .await
             .map_err(|e| e.to_string())?;
         self.admin_appearance(user).await
@@ -48,6 +57,9 @@ pub(super) fn tools() -> Vec<Value> {
                 "color": {"type": "string", "description": "Akzentfarbe, z. B. #7a2e6b"},
                 "logo": {"type": "string", "description": "Bilddatei als Base64"},
                 "symbol": {"type": "string", "description": "Quadratische Bilddatei ab 180 Pixel als Base64"},
+                "logo_media_id": {"type": "integer", "description": "Statt logo: Nummer eines Bildes aus media_list; gespeichert wird eine Kopie"},
+                "symbol_media_id": {"type": "integer", "description": "Statt symbol: Nummer eines quadratischen Bildes ab 180 Pixel aus media_list; gespeichert wird eine Kopie"},
+                "newsletter": {"type": "string", "description": "Name des Newsletters, aus dessen „Medien“ das Bild stammt; nur nötig, wenn es mehrere gibt (siehe newsletters)"},
                 "reset": {"type": "boolean", "description": "true: alles zurück auf die Vorgabe des Programms"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}}),

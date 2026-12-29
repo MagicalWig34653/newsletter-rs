@@ -1,5 +1,5 @@
 <script lang="ts">
-  // „1 Anmelden – 2 Bestätigen“ wie bei der Fleet-Anmeldung; hier immer auf Schritt 2, weil Schritt 1 schon erledigt ist.
+  // „1 Anmelden – 2 Bestätigen“ as in the Fleet sign-in; always on step 2 here, because step 1 is already done.
   import { Check } from '@lucide/svelte';
 </script>
 
@@ -38,12 +38,12 @@
     color: var(--foreground);
   }
   .aktiv .nummer {
-    border-color: color-mix(in oklab, var(--marke, var(--akzent, #0054a3)) 40%, var(--border));
-    background: color-mix(in oklab, var(--marke, var(--akzent, #0054a3)) 14%, var(--background));
+    border-color: color-mix(in oklab, var(--marke, var(--area)) 40%, var(--border));
+    background: color-mix(in oklab, var(--marke, var(--area)) 14%, var(--background));
     font-weight: 650;
   }
   .erledigt .nummer {
-    color: var(--marke, var(--akzent, #0054a3));
+    color: var(--marke, var(--area));
   }
   .linie {
     width: 31px;

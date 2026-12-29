@@ -1,8 +1,9 @@
 <script lang="ts">
   // Page "Schutz vor Bots" (cards 93BCF6BA, 91DB21BA): what protects each entry, what was turned away and why, the switches of the
   // signup pages and the website, sensitivity, address lists and status line of the built-in check.
-  import { onMount, tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { Switch } from 'bits-ui';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
@@ -10,6 +11,11 @@
   import PageHeader from '../Kopf.svelte';
   import Field from '../Feld.svelte';
   import Alert from '../Meldung.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
+  import { statistics } from '../statistics.svelte';
+  import RejectionBreakdown from '../RejectionBreakdown.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
+  import type { StatusKind } from '../status-marks';
 
   type Protection = 'none' | 'torwache' | 'turnstile';
   type WayKey = 'system' | 'domain' | 'forms' | 'turnstile' | 'unprotected';
@@ -34,6 +40,9 @@
     own_turnstile_key: boolean;
     status_line: StatusLine;
     ways: Way[];
+    totals: { passed: number; rejected: number; foreign_website: number };
+    protected: boolean;
+    unprotected_forms: number;
   };
   type Line = 'default' | 'visible' | 'hidden';
   type StatusLine = {
@@ -56,9 +65,16 @@
     turnstile: 'Website mit Cloudflare Turnstile',
     unprotected: 'Formulare ohne Schutz',
   };
-  const STATE: Record<Way['state'], string> = { on: 'geschützt', off: 'ohne Schutz', not_set_up: 'noch nicht eingerichtet', unprotected: 'ohne Schutz' };
+  const STATE: Record<Way['state'], { status: StatusKind; word: string }> = {
+    on: { status: 'ok', word: 'geschützt' },
+    off: { status: 'failed', word: 'ohne Schutz' },
+    not_set_up: { status: 'unchecked', word: 'noch nicht eingerichtet' },
+    unprotected: { status: 'failed', word: 'ohne Schutz' },
+  };
   // The form entries say whether any form uses them; "off" there does not mean that something is open.
-  const stateText = (w: Way) => (w.state === 'off' && (w.way === 'forms' || w.way === 'turnstile') ? 'nicht genutzt' : STATE[w.state]);
+  const wayStatus = (w: Way) => w.state === 'off' && (w.way === 'forms' || w.way === 'turnstile')
+    ? { status: 'neutral', word: 'nicht genutzt' }
+    : STATE[w.state];
   const REASONS: Record<string, string> = {
     blocked: 'Von einer gesperrten Adresse',
     bad_signature: 'Ohne gelöste Aufgabe abgeschickt',
@@ -103,6 +119,8 @@
   let filter = $state<'all' | WayKey>('all');
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let busy = $state(false);
+  // The reason whose breakdown is open.
+  let opened = $state<string | null>(null);
   // Edited values; taken from the server after loading and saving.
   let system = $state(false);
   let domain = $state(false);
@@ -145,7 +163,11 @@
     }
     take(r.data);
   }
-  onMount(() => void load());
+  // The simple statistics come without the entries and their reasons: fetch again on switching.
+  $effect(() => {
+    statistics.view;
+    untrack(() => void load());
+  });
 
   function open(key: (typeof TABS)[number][0]) {
     tab = key;
@@ -236,6 +258,17 @@
     }
   }
 
+  /** Allows one more website from the breakdown, on top of the saved switches. */
+  async function allowHost(hostname: string): Promise<string | null> {
+    const failure = 'Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.';
+    if (!d) return failure;
+    const { enabled, system, domain, forms, form_hosts } = d;
+    const r = await request<Data>('POST', 'signup-protection', { enabled, system, domain, forms, form_hosts: [...form_hosts, hostname] });
+    if (r.status !== 200) return r.error ?? failure;
+    take(r.data);
+    return null;
+  }
+
   const shown = $derived.by(() => {
     const ways = d ? d.ways.filter((w) => filter === 'all' || w.way === filter) : [];
     const days = (ways[0]?.days ?? []).map((x, i) => {
@@ -289,8 +322,51 @@
   {#if editable}<div><Button type="submit" disabled={busy}>{busy ? 'Speichert …' : 'Speichern'}</Button></div>{/if}
 {/snippet}
 
-<PageHeader title="Schutz vor Bots" description="Programme, die massenhaft Adressen eintragen, werden abgewiesen. Menschen merken davon kaum etwas." />
+<!-- "Einfach": two sentences and, if signups got lost, what to do. The settings behind the tabs belong to "Ausführlich". -->
+{#snippet simple()}
+  <div class="grid max-w-2xl content-start gap-4" data-testid="simple-protection">
+    {#if failed}
+      <Ladefehler text="Die Zahlen konnten nicht geladen werden. Der Schutz arbeitet weiter." erneut={load} />
+    {:else if !d?.totals}
+      <div class="grid gap-4" aria-busy="true" aria-label="Wird geladen">
+        <div class="h-32 animate-pulse rounded-xl bg-muted"></div>
+      </div>
+    {:else}
+      {@const t = d.totals}
+      <section class="grid gap-3 rounded-xl border p-5">
+        <h2 class="m-0 text-sm font-semibold">Letzte 30 Tage</h2>
+        {#if t.passed + t.rejected === 0}
+          <p class="m-0 text-sm">Noch keine Anmeldeversuche. Sobald jemand ein Formular benutzt, stehen hier die Zahlen.</p>
+          {#if hasPermission('newsletter.verwalten')}<div><Button href={href('/forms')}>Formulare ansehen</Button></div>{/if}
+        {:else}
+          <p class="m-0 text-lg">In den letzten 30 Tagen {t.passed === 1 ? 'wurde' : 'wurden'} <strong>{count(t.passed)}</strong> {t.passed === 1 ? 'Anmeldung' : 'Anmeldungen'} angenommen. <strong>{count(t.rejected)}</strong> {t.rejected === 1 ? 'Versuch' : 'Versuche'} hat der Schutz abgewiesen.</p>
+        {/if}
+        <p class="m-0 text-sm">
+          Der Schutz ist {d.protected ? 'an' : 'aus'}.{d.protected && !t.foreign_website && !d.unprotected_forms && t.passed + t.rejected > 0 ? ' Sie müssen nichts tun.' : ''}
+          {#if d.unprotected_forms}<strong>Achtung: Mindestens ein Formular läuft ohne Schutz.</strong>{/if}
+        </p>
+      </section>
+      {#if t.foreign_website}
+        <section class="grid gap-3 rounded-xl border p-5" data-testid="please-check">
+          <h2 class="m-0 text-sm font-semibold">Bitte prüfen</h2>
+          <p class="m-0 text-sm">Von Websites, die Sie nicht erlaubt haben, {t.foreign_website === 1 ? 'kam' : 'kamen'} {count(t.foreign_website)} {t.foreign_website === 1 ? 'Anmeldeversuch. Er ist' : 'Anmeldeversuche. Sie sind'} <strong>nicht angekommen</strong>.</p>
+          {#if statistics.mayDetail}
+            <p class="m-0 text-sm">Gehört eine der Websites Ihnen?</p>
+            <div><Button onclick={() => { statistics.set('detailed'); open('overview'); }}>Websites ansehen</Button></div>
+          {:else}
+            <p class="m-0 text-sm">Bitte geben Sie der Person Bescheid, die Ihre Formulare betreut.</p>
+          {/if}
+        </section>
+      {/if}
+    {/if}
+  </div>
+{/snippet}
 
+<PageHeader title="Schutz vor Bots" description="Programme, die massenhaft Adressen eintragen, werden abgewiesen. Menschen merken davon kaum etwas." statistics />
+
+{#if statistics.simple}
+  {@render simple()}
+{:else}
 <div class="mb-5 flex flex-wrap gap-1 border-b" role="tablist" aria-label="Bereiche">
   {#each TABS as [key, label] (key)}
     <button type="button" role="tab" id="bot-tab-{key}" aria-controls="bot-panel" aria-selected={tab === key} tabindex={tab === key ? 0 : -1} class="min-h-11 shrink-0 cursor-pointer border-b-2 px-3 text-sm active:opacity-60 {tab === key ? 'border-primary font-medium' : 'border-transparent text-muted-foreground'}" onclick={() => open(key)} onkeydown={arrows}>{label}</button>
@@ -301,7 +377,7 @@
 
 {#if failed}
   <Alert art="fehler">Die Seite lässt sich gerade nicht laden. <button type="button" class="-my-2 inline-block cursor-pointer py-2 underline underline-offset-4 active:opacity-60" onclick={load}>Erneut versuchen</button></Alert>
-{:else if !d}
+{:else if !d || !d.ways.length}
   <div class="grid gap-4 lg:grid-cols-3" aria-busy="true" aria-label="Wird geladen">
     <div class="h-80 animate-pulse rounded-xl bg-muted lg:col-span-2"></div>
     <div class="h-80 animate-pulse rounded-xl bg-muted"></div>
@@ -316,7 +392,7 @@
         {#each d.ways as w (w.way)}
           <li class="grid content-start gap-2 rounded-xl border p-4" data-testid="protection-way-{w.way}">
             <span class="text-sm font-medium">{ENTRIES[w.way]}</span>
-            <span class="justify-self-start rounded-full border px-2.5 py-0.5 text-xs {w.state === 'on' ? 'font-medium' : 'text-muted-foreground'}">{stateText(w)}</span>
+            <StatusLabel {...wayStatus(w)} class="min-h-5 justify-self-start text-[13px] font-medium" />
             <span class="text-sm"><strong class="text-lg">{count(w.passed)}</strong> angenommen · <strong class="text-lg">{count(w.rejected)}</strong> abgewiesen</span>
             {#if w.way === 'system' || w.way === 'domain' || w.way === 'forms'}<span class="text-sm text-muted-foreground">Schwerere Aufgabe: <strong class="text-foreground">{count(w.harder)}-mal</strong></span>{/if}
             {#if w.way === 'unprotected'}<button type="button" class="min-h-11 cursor-pointer justify-self-start text-sm underline underline-offset-4 active:opacity-60" onclick={() => open('forms')}>Formulare ansehen</button>{/if}
@@ -370,14 +446,14 @@
           <section class="grid content-start gap-3 rounded-xl border p-5" data-testid="reasons">
             <h3 class="m-0 text-sm font-semibold">Warum abgewiesen</h3>
             {#each shown.reasons as [key, n] (key)}
-              <div class="grid gap-1">
-                <div class="flex justify-between gap-3 text-sm"><span>{REASONS[key] ?? 'Anderer Grund'}</span><strong>{count(n)}</strong></div>
-                <div class="h-1.5 rounded-full bg-muted" aria-hidden="true"><div class="rejected-bg h-1.5 rounded-full" style="width: {(n / shown.reasons[0][1]) * 100}%"></div></div>
-              </div>
+              <button type="button" class="-mx-2 grid min-h-11 cursor-pointer content-center gap-1 rounded-lg px-2 py-1 text-left hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none active:opacity-60" aria-haspopup="dialog" onclick={() => (opened = key)}>
+                <span class="flex justify-between gap-3 text-sm"><span>{REASONS[key] ?? 'Anderer Grund'}</span><span class="flex shrink-0 items-center gap-1"><strong>{count(n)}</strong><ChevronRight size={16} class="text-muted-foreground" aria-hidden="true" /></span></span>
+                <span class="block h-1.5 rounded-full bg-muted" aria-hidden="true"><span class="rejected-bg block h-1.5 rounded-full" style="width: {(n / shown.reasons[0][1]) * 100}%"></span></span>
+              </button>
             {:else}
               <p class="m-0 text-sm text-muted-foreground">Bisher wurde nichts abgewiesen.</p>
             {/each}
-            <p class="m-0 text-xs text-muted-foreground">Gezählt werden nur Zahlen, keine Mail- oder IP-Adressen.</p>
+            <p class="m-0 text-xs text-muted-foreground">{shown.reasons.length > 0 ? 'Antippen zeigt, von welcher Website und bei welchem Formular. ' : ''}Gezählt werden nur Zahlen, keine Mail- oder IP-Adressen.</p>
           </section>
         </div>
       {/if}
@@ -396,7 +472,7 @@
                   <div class="text-xs text-muted-foreground">{form.integration === 'php' ? 'PHP-Bibliothek' : 'HTML-Code'} · {form.confirmation_mail ? 'mit' : 'ohne'} Bestätigungs-Mail</div>
                 </div>
                 <div class="flex items-center gap-3">
-                  <span class="rounded-full border px-2.5 py-0.5 text-xs {form.bot_protection === 'none' ? 'text-muted-foreground' : 'font-medium'}">{CHOICE[form.bot_protection]}</span>
+                  <StatusLabel status={form.bot_protection === 'none' ? 'failed' : 'ok'} word={CHOICE[form.bot_protection]} class="text-[13px] font-medium" />
                   {#if hasPermission('newsletter.verwalten')}<a class="inline-flex min-h-11 items-center text-sm underline underline-offset-4 active:opacity-60" href={`${href('/forms')}?protection=${form.id}`} aria-label="Schutz von „{form.name}“ ändern">Ändern</a>{/if}
                 </div>
               </li>
@@ -421,7 +497,7 @@
         <section class="grid content-start gap-4 rounded-xl border p-5">
           <h2 class="text-base">Anmeldeseiten</h2>
           {@render toggle('system', 'Anmeldeseite unter der Systemadresse', `Die Anmeldeseite dieses Programms. Schutz durch die Torwache. ${location.origin}/subscribe`, system, !editable, '', (v) => (system = v))}
-          {@render toggle('domain', 'Anmeldeseite unter Ihrer Domain', d.has_domain ? 'Dieselbe Seite unter Ihrer eigenen Adresse. Schutz durch die Torwache.' : 'Sie haben noch keine eigene Domain. Einrichten unter Einstellungen, „Adresse in E-Mails“.', d.has_domain && domain, !editable || !d.has_domain, d.has_domain ? '' : 'Noch nicht eingerichtet', (v) => (domain = v))}
+          {@render toggle('domain', 'Anmeldeseite unter Ihrer Domain', d.has_domain ? 'Dieselbe Seite unter Ihrer eigenen Adresse. Schutz durch die Torwache.' : 'Sie haben noch keine eigene Domain. Einrichten unter „Domains & Website“.', d.has_domain && domain, !editable || !d.has_domain, d.has_domain ? '' : 'Noch nicht eingerichtet', (v) => (domain = v))}
         </section>
       </div>
       {@render saveRow()}
@@ -501,6 +577,11 @@
   {/if}
 {/if}
 </div>
+{/if}
+
+{#if opened && d}
+  <RejectionBreakdown reason={opened} title={REASONS[opened] ?? 'Anderer Grund'} total={shown.reasons.find((r) => r[0] === opened)?.[1] ?? 0} way={filter} today={d.ways[0].days.at(-1)?.day ?? ''} {editable} allow={allowHost} onclose={() => (opened = null)} />
+{/if}
 
 <style>
   :global(:root) {

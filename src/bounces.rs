@@ -1,6 +1,6 @@
 //! Bounces (card A4F0A6C5): a mailbox per mail server is read over IMAP, only ever reading (EXAMINE, BODY.PEEK).
-//! A delivery status notification (RFC 3464) that carries the mark of one of our deliveries marks that delivery as
-//! not delivered. Other mail in the mailbox is looked at by its headers only and never stored.
+//! A delivery status notification (RFC 3464) that carries the mark of one of our deliveries or confirmation mails
+//! (see [`crate::confirmation_mails`]) marks it as not delivered. Other mail in the mailbox is looked at by its headers only and never stored.
 
 use std::{sync::Arc, time::Duration};
 
@@ -14,11 +14,11 @@ use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::{ClientConfig, RootCertStore, pki_types};
 
 use crate::config::SmtpTls;
+use crate::encryption::EncryptionKey;
 use crate::installation::Installation;
-use crate::schluessel::Schluessel;
 use crate::store::{Store, StoreError, millis};
 
-/// The header that carries the mark of a delivery; the Message-ID carries it too.
+/// The header that carries the mark of a delivery or confirmation mail; the Message-ID carries it too.
 pub const MARK_HEADER: &str = "X-Newsletter-Delivery";
 
 /// How often the mailboxes are read.
@@ -115,7 +115,7 @@ pub async fn settings(store: &Store, server: u64) -> Result<Option<Settings>, St
 pub async fn save(
     store: &Store,
     installation: &Installation,
-    key: &Schluessel,
+    key: &EncryptionKey,
     server: u64,
     input: &Input,
 ) -> Result<(), StoreError> {
@@ -167,7 +167,7 @@ pub async fn save(
             })
             .map(|o| o.password)
             .ok_or_else(|| invalid("Bitte das Passwort des Postfachs eingeben."))?;
-        key.entschluesseln(&kept).map_err(|_| {
+        key.decrypt(&kept).map_err(|_| {
             invalid("Das gespeicherte Passwort lässt sich nicht lesen. Bitte neu eingeben.")
         })?
     } else {
@@ -192,7 +192,7 @@ pub async fn save(
     .bind(port)
     .bind(input.tls.trim().to_ascii_lowercase())
     .bind(username)
-    .bind(key.verschluesseln(&target.password))
+    .bind(key.encrypt(&target.password))
     .bind(server)
     .execute(&mut *tx)
     .await?;
@@ -438,11 +438,14 @@ async fn read(
                         )
                         .bind(millis(now))
                         .bind(&detail)
-                        .bind(mark)
+                        .bind(&mark)
                         .bind(server)
                         .execute(store.pool())
                         .await
                         .map_err(db)?;
+                        crate::confirmation_mails::failed(store, &mark, server, &detail, now)
+                            .await
+                            .map_err(db)?;
                     }
                 }
             }
@@ -467,7 +470,7 @@ async fn read(
 pub async fn run_once(
     store: &Store,
     installation: &Installation,
-    key: &Schluessel,
+    key: &EncryptionKey,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
     let mut lock = store.pool().acquire().await?;
@@ -487,7 +490,7 @@ pub async fn run_once(
             continue;
         };
         let result = match (
-            key.entschluesseln(&s.password),
+            key.decrypt(&s.password),
             crate::mailserver::tls_lesen(&s.tls),
         ) {
             (Ok(password), Some(tls)) => {
@@ -529,7 +532,12 @@ pub async fn run_once(
 }
 
 /// Reads the mailboxes in the background, on its own so that a slow mailbox never holds up sending.
-pub fn spawn(store: Store, installation: Arc<Installation>, key: Schluessel, interval: Duration) {
+pub fn spawn(
+    store: Store,
+    installation: Arc<Installation>,
+    key: EncryptionKey,
+    interval: Duration,
+) {
     tokio::spawn(async move {
         loop {
             if let Err(e) = run_once(&store, &installation, &key, Utc::now()).await {

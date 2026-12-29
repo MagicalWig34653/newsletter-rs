@@ -5,11 +5,11 @@
 //! the pages call, not through environment variables of the program.
 
 use crate::config::Config;
+use crate::customer::{self, CustomerSettings};
+use crate::encryption::EncryptionKey;
 use crate::installation::{Aenderung, Installation};
 use crate::mail_blocks::Block;
 use crate::mailserver::{Eingabe, MANDANT};
-use crate::mandanten::{self, Angaben};
-use crate::schluessel::Schluessel;
 use crate::signup_mails::{Kind, default_template};
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, Utc};
@@ -89,7 +89,7 @@ impl Seed {
         Ok(seed)
     }
 
-    fn customer_details(&self) -> Option<Angaben> {
+    fn customer_details(&self) -> Option<CustomerSettings> {
         let any = [
             &self.topic,
             &self.accent,
@@ -100,7 +100,7 @@ impl Seed {
         ]
         .iter()
         .any(|v| v.is_some());
-        any.then(|| Angaben {
+        any.then(|| CustomerSettings {
             thema: self.topic.clone(),
             akzentfarbe: self.accent.clone(),
             rueckmeldung_an: self.report_to.clone(),
@@ -125,7 +125,7 @@ impl Seed {
 /// Sets the installation up as the seed says. The database is migrated (the store connects the normal way).
 pub async fn apply(
     store: &Store,
-    key: &Schluessel,
+    key: &EncryptionKey,
     public_url: &str,
     seed: &Seed,
 ) -> Result<(), String> {
@@ -182,22 +182,22 @@ async fn signup_page(store: &Store, seed: &Seed, now: DateTime<Utc>) -> Result<(
 
 async fn apply_changes(
     store: &Store,
-    key: &Schluessel,
+    key: &EncryptionKey,
     public_url: &str,
     seed: &Seed,
 ) -> Result<(), String> {
     let now = Utc::now();
     let fail = |what: &str, e: &dyn std::fmt::Display| format!("{what}: {e}");
     if let Some(details) = seed.customer_details() {
-        let details = details.pruefen()?;
-        mandanten::angaben_setzen(store, &details, key, None, now)
+        let details = details.validate()?;
+        customer::save_settings(store, &details, key, None, now)
             .await
             .map_err(|e| fail("customer details", &e))?;
         // The customer-wide Turnstile secret of the earlier setup is no longer editable in the administration; the
         // forms have their own. Tests that still need the old value set it straight in the table.
         if let Some(secret) = &seed.turnstile_secret {
             sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = ?")
-                .bind(key.verschluesseln(secret))
+                .bind(key.encrypt(secret))
                 .bind(MANDANT)
                 .execute(store.pool())
                 .await

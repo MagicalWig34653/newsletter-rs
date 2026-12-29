@@ -1,4 +1,4 @@
-// Fotografiert HTML-Dateien (Terminal-Ansichten) als PNG: node scripts/html-zu-png.mjs EIN.html AUS.png [EIN2.html AUS2.png …]
+// Photographs HTML files (terminal views) as PNG: node scripts/html-zu-png.mjs IN.html OUT.png [IN2.html OUT2.png …]
 import { createRequire } from 'node:module';
 const require = createRequire(new URL('./node_modules/', import.meta.url).pathname);
 const { chromium } = require('playwright');

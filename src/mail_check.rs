@@ -3,9 +3,9 @@
 //! the assistant show the same reports.
 
 use crate::config::SmtpTls;
+use crate::encryption::EncryptionKey;
 use crate::installation::Installation;
 use crate::mailserver::{Mailserver, ziel_aufloesen};
-use crate::schluessel::Schluessel;
 use futures_util::future::BoxFuture;
 use hickory_resolver::config::{ConnectionConfig, NameServerConfig, ResolverConfig};
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
@@ -128,7 +128,7 @@ pub fn selector(input: &str) -> Result<Option<String>, &'static str> {
 /// stay hidden.
 pub async fn check(
     server: &Mailserver,
-    key: &Schluessel,
+    key: &EncryptionKey,
     installation: &Installation,
     show_access: bool,
 ) -> Report {
@@ -228,7 +228,7 @@ const OPERATOR_ADVICE: &str =
 
 async fn connection(
     server: &Mailserver,
-    key: &Schluessel,
+    key: &EncryptionKey,
     installation: &Installation,
     show_access: bool,
 ) -> Vec<Step> {
@@ -312,10 +312,7 @@ async fn connection(
     if server.benutzer.is_empty() {
         run.skip("Ohne Anmeldung eingetragen.");
     } else {
-        let password = server
-            .passwort
-            .as_ref()
-            .and_then(|p| key.entschluesseln(p).ok());
+        let password = server.passwort.as_ref().and_then(|p| key.decrypt(p).ok());
         let Some(password) = password else {
             return run.fail(
                 "Für diesen Mailserver ist kein lesbares Passwort gespeichert.",

@@ -1,5 +1,5 @@
-// Erzeugt Screenshots aller Seitenzustände (hell/dunkel, Desktop/Handy).
-// Aufruf nur über scripts/bilder.sh (setzt BASE, MAILPIT_API, OUT).
+// Creates screenshots of all page states (light/dark, desktop/phone).
+// Run only via scripts/bilder.sh (sets BASE, MAILPIT_API, OUT).
 import { chromium } from './node_modules/playwright/index.mjs';
 import { link, mailJa, postfach } from './browser-hilfen.mjs';
 import { mkdirSync } from 'node:fs';
@@ -49,13 +49,13 @@ async function bestaetigungsLink(page) {
   return { email, url: link(await mail(email, 'Bitte bestätigen Sie'), '/confirm') };
 }
 
-// Unbekannte Seite, Drosselung (Anmeldung und Abmelde-Link) und Störung; jede Serie mit eigener Absender-IP.
+// Unknown page, throttling (signup and unsubscribe link) and outage; each series with its own sender IP.
 async function sonderfaelle(scheme, viewport, suffix) {
   const u = await neueSeite(scheme, viewport);
   await u.goto(`${BASE}/gibtsnicht`);
   await bild(u, `seite-unbekannt-${suffix}`, 'Seite nicht gefunden');
 
-  // Zu viele Versuche: die Grenze von dieser Absender-IP aus ausschöpfen, dann über die Seite anmelden.
+  // Too many attempts: use up the limit from this sender IP, then sign up through the page.
   const d = await neueSeite(scheme, viewport);
   for (let i = 0; i < 5; i++) {
     await d.request.post(`${BASE}/api/subscribe`, { data: { email: addr('viel'), einwilligung: true } });
@@ -66,7 +66,7 @@ async function sonderfaelle(scheme, viewport, suffix) {
   await d.click('button[type=submit]');
   await bild(d, `drosselung-${suffix}`, 'Einen Moment bitte');
 
-  // Zu viele Anfragen nach einem neuen Abmelde-Link (eigener Zähler).
+  // Too many requests for a new unsubscribe link (own counter).
   const da = await neueSeite(scheme, viewport);
   for (let i = 0; i < 5; i++) {
     await da.request.post(`${BASE}/api/unsubscribe-link`, { data: { email: addr('viel') } });
@@ -76,8 +76,8 @@ async function sonderfaelle(scheme, viewport, suffix) {
   await da.click('button[type=submit]');
   await bild(da, `abmeldelink-drosselung-${suffix}`, 'Einen Moment bitte');
 
-  // Störung (z. B. Datenbank weg): Ein Versandfehler zeigt sie nicht mehr (die Mail geht im Hintergrund
-  // raus), daher liefert hier der Browser selbst die Antwort des Programms bei einem Datenbankfehler.
+  // Outage (e.g. database gone): a send failure no longer shows it (the mail goes out in the background),
+  // so here the browser itself provides the program's answer for a database error.
   const s = await neueSeite(scheme, viewport);
   await s.route('**/api/subscribe', (r) =>
     r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ fehler: 'stoerung' }) }),

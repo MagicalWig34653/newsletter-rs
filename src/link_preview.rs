@@ -1,9 +1,9 @@
 //! What messengers and social networks show for a shared link (OpenGraph, card 6E3E358F). Public pages carry the
 //! newsletter's title, description and image; pages reached by a personal link carry name and logo only.
 
-use crate::hilfe::html_escape;
-use crate::mandanten::Mandant;
+use crate::customer::Customer;
 use crate::store::Store;
+use crate::util::html_escape;
 
 pub const MAX_TITLE: usize = 100;
 pub const MAX_DESCRIPTION: usize = 200;
@@ -33,7 +33,7 @@ pub struct Preview {
 
 /// The newsletter's name as readers know it. The first one starts with the internal name „Standard“, which is never
 /// shown: its sender stands in.
-fn public_name(m: &Mandant, sender: &str) -> String {
+fn public_name(m: &Customer, sender: &str) -> String {
     let named = m.kennung.is_some() || m.name != "Standard";
     match (named, sender) {
         (true, _) => m.name.clone(),
@@ -54,7 +54,7 @@ async fn image(st: &Store, id: Option<u64>, own: bool) -> Option<Image> {
 
 /// Where the newsletter's public files are: its own address, otherwise that of the system (a website connected by
 /// the PHP library serves no files).
-fn origin<'a>(m: &'a Mandant, public_url: &'a str) -> &'a str {
+fn origin<'a>(m: &'a Customer, public_url: &'a str) -> &'a str {
     match &m.link_url {
         Some(url) if m.link_mode != "website" => url,
         _ => public_url,
@@ -65,7 +65,7 @@ fn origin<'a>(m: &'a Mandant, public_url: &'a str) -> &'a str {
 /// `personal`: the neutral preview of pages reached by a personal link. `st` is scoped to the newsletter `m`.
 pub async fn of(
     st: &Store,
-    m: &Mandant,
+    m: &Customer,
     public_url: &str,
     sender: &str,
     personal: bool,
@@ -91,7 +91,13 @@ pub async fn of(
 }
 
 /// The page with the preview's meta tags in its head; `url` is the page's address without anything personal.
-pub fn inject(html: &str, p: &Preview, m: &Mandant, public_url: &str, url: Option<&str>) -> String {
+pub fn inject(
+    html: &str,
+    p: &Preview,
+    m: &Customer,
+    public_url: &str,
+    url: Option<&str>,
+) -> String {
     let mut tags = String::new();
     let mut tag = |attribute: &str, key: &str, value: &str| {
         tags.push_str(&format!(

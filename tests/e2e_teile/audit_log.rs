@@ -203,7 +203,7 @@ async fn audit_log_shows_actions_in_words_filters_and_separates_customers() {
 
     // Another customer sees none of it.
     let other =
-        newsletter::mandanten::anlegen(&app.store, "Beispielverein", None, chrono::Utc::now())
+        newsletter::customer::create(&app.store, "Beispielverein", None, chrono::Utc::now())
             .await
             .unwrap();
     let admin = app.verwalter(&["Verwaltung"]).await;

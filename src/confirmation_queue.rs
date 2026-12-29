@@ -21,6 +21,7 @@ struct Row {
 /// A public confirmation mail that is queued if it cannot be sent at once.
 pub(crate) struct Later {
     pub(crate) store: Store,
+    pub(crate) contact: u64,
     /// The link of the open request.
     pub(crate) token: String,
     /// Confirm address of the form the request came from.
@@ -64,7 +65,7 @@ pub struct Failed {
 impl Store {
     /// Failed confirmation mails of this customer; `scope` is the SQL filter of the caller for `contacts c`.
     pub async fn failed_confirmations(&self, scope: &str) -> Result<Vec<Failed>, StoreError> {
-        // nl-frei: `scope` is `Umfang::kontakte` of the caller
+        // nl-frei: `scope` is `Scope::contacts_sql` of the caller
         let q = format!(
             "SELECT q.contact_id, c.email, q.tag_id, t.name, q.last_error AS error FROM confirmation_queue q \
              JOIN contacts c ON c.id = q.contact_id LEFT JOIN tags t ON t.id = q.tag_id \
@@ -157,7 +158,9 @@ pub(crate) async fn pass(
         .execute(pool)
         .await?;
         let attempt = row.attempts + 1;
-        let result = mailer.send(&server, mail).await;
+        let result =
+            crate::confirmation_mails::send(store, mailer, &server, mail, row.contact_id, now)
+                .await;
         let now = clock.now();
         match result {
             Ok(()) => {
@@ -313,14 +316,14 @@ async fn build(
             .await?;
         return Ok(None);
     }
-    let Some(customer) = crate::mandanten::liste(store)
+    let Some(customer) = crate::customer::list_all(store)
         .await?
         .into_iter()
         .find(|m| m.id == row.mandant_id)
     else {
         return Ok(None);
     };
-    let base = customer.basis(&s.public_url);
+    let base = customer.base_url(&s.public_url);
     let valid_until = millis(now + confirm_ttl());
     if row.tag_id == 0 {
         let Some(id) = requested_newsletter(store, row).await? else {
@@ -345,7 +348,7 @@ async fn build(
                 .await?;
         }
         let link = crate::links::confirm_link(
-            &customer.confirm_basis(&s.public_url, row.confirm_base.as_deref()),
+            &customer.confirm_base_url(&s.public_url, row.confirm_base.as_deref()),
             &row.token,
         );
         let n = store.newsletter(id).await?;
@@ -367,7 +370,7 @@ async fn build(
     }
     let tag = store.tag(row.tag_id).await?;
     let links = crate::links::preregistration_links(
-        &customer.confirm_basis(&s.public_url, None),
+        &customer.confirm_base_url(&s.public_url, None),
         &base,
         &row.token,
     );

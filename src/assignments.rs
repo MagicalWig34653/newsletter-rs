@@ -4,7 +4,7 @@
 //! and proof work exactly as for an entry the person made. Nothing here lifts an unsubscribe.
 
 use crate::german_time::german_time;
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::{Store, StoreError, confirm_ttl, millis, norm_key};
 use crate::tags::Tag;
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -183,7 +183,7 @@ async fn subscribe_again(
     crate::abos::keep_proof(tx, left.id).await?;
     // nl-frei: the newsletter was chosen within the caller's scope
     sqlx::query(
-        // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
+        // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`)
         "UPDATE abos SET status = 'subscribed', ohne_bestaetigung = IF(confirmed_at IS NULL, 1, ohne_bestaetigung), \
          source = IF(confirmed_at IS NULL, ?, source), signup_at = COALESCE(signup_at, ?), unsubscribed_at = NULL, \
          confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, request_ip = NULL, \
@@ -200,7 +200,7 @@ async fn subscribe_again(
     Ok(())
 }
 
-// nl-frei: every caller passes ids already filtered by its scope (`Umfang::kontakte`)
+// nl-frei: every caller passes ids already filtered by its scope (`Scope::contacts_sql`)
 const PERSON: &str = "SELECT id, email, status, confirmed_at, ohne_bestaetigung, confirm_token, \
      confirm_expires_at, request_email FROM contacts WHERE id = ? AND mandant_id = ? FOR UPDATE";
 
@@ -265,7 +265,7 @@ impl Store {
         ids.dedup();
         for id in ids {
             let mut tx = self.pool().begin().await?;
-            // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`), same customer checked here
+            // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`), same customer checked here
             let person: Option<Person> = sqlx::query_as(PERSON)
                 .bind(id)
                 .bind(self.mandant())
@@ -330,7 +330,7 @@ impl Store {
         &self,
         confirmation: Confirmation,
         contacts: &[u64],
-        scope: &Umfang,
+        scope: &Scope,
         actor: Actor,
         dry_run: bool,
         now: DateTime<Utc>,
@@ -348,7 +348,7 @@ impl Store {
         ids.dedup();
         for id in ids {
             let mut tx = self.pool().begin().await?;
-            // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`), same customer checked here
+            // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`), same customer checked here
             let person: Option<Person> = sqlx::query_as(PERSON)
                 .bind(id)
                 .bind(self.mandant())
@@ -363,14 +363,14 @@ impl Store {
             crate::newsletter::abo_abgleichen(&mut tx, person.id).await?;
             // nl-frei: the newsletters outside the caller's scope are dropped right below
             let left: Vec<Left> = sqlx::query_as(
-                // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
+                // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`)
                 "SELECT id, newsletter_id, confirm_token, confirm_expires_at, unsubscribed_at FROM abos \
                  WHERE contact_id = ? AND status = 'unsubscribed' ORDER BY unsubscribed_at DESC, id FOR UPDATE",
             )
             .bind(person.id)
             .fetch_all(&mut *tx)
             .await?;
-            let Some(left) = left.into_iter().find(|l| scope.enthaelt(l.newsletter_id)) else {
+            let Some(left) = left.into_iter().find(|l| scope.includes(l.newsletter_id)) else {
                 outcome.skipped.count(Skip::NotUnsubscribed);
                 continue;
             };
@@ -466,14 +466,14 @@ impl Store {
         // nl-frei: the newsletter was chosen within the caller's scope
         for (query, id) in [
             (
-                // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
+                // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`)
                 "UPDATE abos SET request_source = ?, request_consent_version = ?, request_at = ?, request_ip = NULL, \
                  request_consent_wording = NULL, confirm_token = ?, confirm_expires_at = ?, unsubscribe_token = COALESCE(unsubscribe_token, ?) \
                  WHERE id = ?",
                 left.id,
             ),
             (
-                // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
+                // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`)
                 "UPDATE contacts SET request_source = ?, request_consent_version = ?, request_at = ?, \
                  request_ip = NULL, request_email = NULL, confirm_token = ?, confirm_expires_at = ?, \
                  unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
@@ -588,7 +588,7 @@ impl Store {
     ) -> Result<(), StoreError> {
         let at = millis(now);
         let Some(tag) = tag else {
-            // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
+            // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`)
             sqlx::query(
                 "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = IF(confirmed_at IS NULL, 1, ohne_bestaetigung), \
                  source = IF(confirmed_at IS NULL, ?, source), \
@@ -644,9 +644,9 @@ impl Store {
     ) -> Result<(), StoreError> {
         let token = crate::links::new_token();
         let version = crate::newsletter::einwilligung_version(self).await?;
-        // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
+        // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`)
         sqlx::query(
-            // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
+            // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`)
             "UPDATE contacts SET request_source = ?, request_consent_version = ?, request_at = ?, \
              request_ip = NULL, request_email = NULL, confirm_token = ?, confirm_expires_at = ?, \
              unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
@@ -710,7 +710,7 @@ impl Store {
                     }
                     Some(_) => {}
                 }
-                self.abmelden_im_umfang(contact_id, &crate::rechte::Umfang::Alle, now)
+                self.abmelden_im_umfang(contact_id, &crate::permissions::Scope::All, now)
                     .await?;
                 if all {
                     self.withdraw_all_tags(contact_id, now).await?;
@@ -743,7 +743,7 @@ impl Store {
             return Ok(vec![]);
         }
         let list = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
-        // nl-frei: `scope` is `Umfang::kontakte` of the caller
+        // nl-frei: `scope` is `Scope::contacts_sql` of the caller
         let q = format!(
             "SELECT c.id FROM contacts c WHERE c.mandant_id = ? AND c.id IN ({list}) AND {scope}"
         );
@@ -870,7 +870,7 @@ impl Store {
             .collect::<Vec<_>>()
             .join(",");
         if let Some((_, name)) = self.newsletter_target().await? {
-            // nl-frei: the ids come from a query filtered by scope (`Umfang::kontakte`)
+            // nl-frei: the ids come from a query filtered by scope (`Scope::contacts_sql`)
             let q = format!(
                 "SELECT id, email, status, confirmed_at, ohne_bestaetigung, confirm_token, confirm_expires_at, \
                  request_email FROM contacts WHERE mandant_id = ? AND id IN ({ids})"
@@ -901,7 +901,7 @@ impl Store {
                 json!({"id": t["id"], "newsletter": false, "name": t["name"], "state": "active"})
             }));
         }
-        // nl-frei: only the ids of a list already filtered by scope (`Umfang::kontakte`)
+        // nl-frei: only the ids of a list already filtered by scope (`Scope::contacts_sql`)
         let q = format!(
             "SELECT c.id, t.id, t.name FROM contacts c \
              JOIN tag_anmeldungen a ON a.mandant_id = c.mandant_id AND a.email_norm = c.email_norm AND a.offen = 1 \
@@ -910,7 +910,7 @@ impl Store {
              AND NOT EXISTS (SELECT 1 FROM contact_tags ct WHERE ct.contact_id = c.id AND ct.tag_id = t.id) \
              ORDER BY t.name"
         );
-        // nl-frei: the ids come from a query filtered by scope (`Umfang::kontakte`)
+        // nl-frei: the ids come from a query filtered by scope (`Scope::contacts_sql`)
         let waiting: Vec<(u64, u64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(q))
             .bind(self.mandant())
             .bind(millis(now))

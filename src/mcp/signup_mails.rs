@@ -3,14 +3,14 @@
 //! customer's test addresses.
 
 use super::{Ergebnis, Server, text, zeit_de};
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::signup_mails::Kind;
 use crate::signup_mails::service::{self, Ctx, Input};
 use serde_json::{Value, json};
 
 impl Server {
-    async fn signup_newsletters(&self, u: &Umfang) -> Result<Vec<u64>, String> {
-        Ok(crate::rechte::newsletter_im_umfang(&self.store, u)
+    async fn signup_newsletters(&self, u: &Scope) -> Result<Vec<u64>, String> {
+        Ok(crate::permissions::newsletters_in_scope(&self.store, u)
             .await
             .map_err(|e| e.to_string())?
             .into_iter()
@@ -19,7 +19,7 @@ impl Server {
     }
 
     /// Which mail: `newsletter` (or the only/standard one) and `kind` confirm or welcome. Tags have none.
-    async fn signup_target(&self, a: &Value, u: &Umfang) -> Result<(u64, Kind), String> {
+    async fn signup_target(&self, a: &Value, u: &Scope) -> Result<(u64, Kind), String> {
         if !a["tag"].is_null() {
             return Err(
                 "Tags haben keine eigenen Anmelde-Mails; es gibt sie nur je Newsletter (newsletter, kind)."
@@ -35,7 +35,7 @@ impl Server {
         Ok((self.newsletter_waehlen(u, a).await?, kind))
     }
 
-    pub(super) async fn signup_mails(&self, a: &Value, u: &Umfang) -> Ergebnis {
+    pub(super) async fn signup_mails(&self, a: &Value, u: &Scope) -> Ergebnis {
         let n = self.signup_newsletters(u).await?;
         let ctx = self.signup_ctx(&n);
         let mut l = service::list(&ctx).await.map_err(|e| e.to_string())?;
@@ -81,7 +81,7 @@ impl Server {
         }
     }
 
-    pub(super) async fn signup_mail_read(&self, a: &Value, u: &Umfang) -> Ergebnis {
+    pub(super) async fn signup_mail_read(&self, a: &Value, u: &Scope) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
         let n = self.signup_newsletters(u).await?;
         let v = service::read(&self.signup_ctx(&n), newsletter, kind)
@@ -148,7 +148,7 @@ impl Server {
     pub(super) async fn signup_mail_save(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
@@ -190,7 +190,7 @@ impl Server {
     pub(super) async fn signup_mail_test(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
@@ -260,7 +260,7 @@ impl Server {
     pub(super) async fn signup_mail_publish(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
@@ -295,7 +295,7 @@ impl Server {
     pub(super) async fn signup_mail_reset(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
@@ -323,7 +323,7 @@ impl Server {
     pub(super) async fn signup_mail_restore(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
@@ -361,7 +361,7 @@ impl Server {
     pub(super) async fn signup_mail_welcome(
         &self,
         a: &Value,
-        u: &Umfang,
+        u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
         let Some(on) = a["enabled"].as_bool() else {
@@ -409,7 +409,7 @@ fn state_text(v: &Value) -> &'static str {
 
 pub(super) fn tools() -> Vec<Value> {
     let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletters); ohne Angabe der einzige oder der Standard-Newsletter"});
-    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“, already_subscribed = Systemmail „Schon angemeldet“ (wer den Newsletter schon abonniert hat und sich über ein Formular erneut einträgt; {{topic}} = Name des neuen Tags); Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“"});
+    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“, already_subscribed = Systemmail „Schon angemeldet“ (wer den Newsletter schon abonniert hat und sich erneut einträgt: Formular mit Tag immer, sonst je nach already_subscribed_mail in den Einstellungen; {{topic}} = Name des neuen Tags); Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“"});
     let target = json!({"newsletter": newsletter, "kind": kind});
     let with = |extra: Value| {
         let mut p = target.clone();

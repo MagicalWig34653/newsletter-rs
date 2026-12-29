@@ -4,7 +4,7 @@
 
 use chrono::Utc;
 use newsletter::media::storage::{MediaStorage, Slot};
-use newsletter::rechte::Umfang;
+use newsletter::permissions::Scope;
 use newsletter::store::{Store, testdb};
 
 /// A small picture with the given color, as PNG with a transparent corner (so it stays PNG).
@@ -49,7 +49,7 @@ async fn bytes_go_through_the_storage_layer() {
 
     // Replace: the old bytes are the previous version, the new ones the current.
     let r = st
-        .replace_medium(m.id, picture(200), true, &Umfang::Alle, now)
+        .replace_medium(m.id, picture(200), true, &Scope::All, now)
         .await
         .unwrap();
     let replaced = storage
@@ -70,7 +70,7 @@ async fn bytes_go_through_the_storage_layer() {
     );
 
     // Way back: both swap.
-    let back = st.restore_medium(m.id, &Umfang::Alle, now).await.unwrap();
+    let back = st.restore_medium(m.id, &Scope::All, now).await.unwrap();
     assert_eq!(
         storage.read(&mut conn, m.id, Slot::Current).await.unwrap(),
         Some(current.clone())
@@ -99,7 +99,7 @@ async fn bytes_go_through_the_storage_layer() {
     assert_eq!(st.medium(m.id).await.unwrap().previous_bytes, None);
 
     // Delete: nothing is left to read.
-    st.delete_medium(m.id, true, &Umfang::Alle).await.unwrap();
+    st.delete_medium(m.id, true, &Scope::All).await.unwrap();
     assert_eq!(
         storage.read(&mut conn, m.id, Slot::Current).await.unwrap(),
         None
@@ -146,7 +146,7 @@ async fn versions(st: &Store, id: u64) -> [Option<u32>; 2] {
 async fn replaced_once(st: &Store) -> u64 {
     let now = Utc::now();
     let m = st.add_medium("one.png", wide(30), "", now).await.unwrap();
-    st.replace_medium(m.id, wide(40), true, &Umfang::Alle, now)
+    st.replace_medium(m.id, wide(40), true, &Scope::All, now)
         .await
         .unwrap();
     m.id
@@ -171,7 +171,7 @@ async fn aborted_replace_keeps_the_old_state() {
     break_the_last_write(&st).await;
     let later = Utc::now() + chrono::Duration::seconds(5);
     assert!(
-        st.replace_medium(id, wide(50), true, &Umfang::Alle, later)
+        st.replace_medium(id, wide(50), true, &Scope::All, later)
             .await
             .is_err()
     );
@@ -184,7 +184,7 @@ async fn aborted_restore_keeps_the_old_state() {
     let id = replaced_once(&st).await;
     break_the_last_write(&st).await;
     let later = Utc::now() + chrono::Duration::seconds(5);
-    assert!(st.restore_medium(id, &Umfang::Alle, later).await.is_err());
+    assert!(st.restore_medium(id, &Scope::All, later).await.is_err());
     assert_eq!(versions(&st, id).await, [Some(40), Some(30)]);
 }
 
@@ -197,8 +197,8 @@ async fn concurrent_replace_and_restore_never_lose_a_version() {
         // Two ways back at once swap twice: everything is as before.
         let before = versions(&st, id).await;
         let (a, b) = tokio::join!(
-            st.restore_medium(id, &Umfang::Alle, now),
-            st.restore_medium(id, &Umfang::Alle, now)
+            st.restore_medium(id, &Scope::All, now),
+            st.restore_medium(id, &Scope::All, now)
         );
         a.unwrap();
         b.unwrap();
@@ -206,8 +206,8 @@ async fn concurrent_replace_and_restore_never_lose_a_version() {
         // Two new files at once: one is current, the other the previous version.
         let (x, y) = (100 + 2 * round, 101 + 2 * round);
         let (a, b) = tokio::join!(
-            st.replace_medium(id, wide(x), true, &Umfang::Alle, now),
-            st.replace_medium(id, wide(y), true, &Umfang::Alle, now)
+            st.replace_medium(id, wide(x), true, &Scope::All, now),
+            st.replace_medium(id, wide(y), true, &Scope::All, now)
         );
         a.unwrap();
         b.unwrap();

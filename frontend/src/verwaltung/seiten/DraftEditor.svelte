@@ -2,11 +2,11 @@
   // One draft: subject as the title, content, preview and the column "Versand". A draft saves by itself; creating it
   // and correcting a paused send stay deliberate clicks. `resume`: the same editor for a paused campaign, with test
   // and resume instead of test and release.
-  import { onMount, untrack } from 'svelte';
+  import { onMount, setContext, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { ArrowLeft, ChevronDown } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { anfrage, app, geheZu, href, leave, zahl, zeit, germanMoment } from '../api.svelte';
+  import { anfrage, app, geheZu, href, leave, zahl, zeit, germanMoment, readAfter } from '../api.svelte';
   import { allIds, fromServer, noTags, pickedKey, type AudienceTag, type Bucket, type Excluded, type Picked, type TagChoice } from '../audience';
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
   import Assign from '../Assign.svelte';
@@ -28,15 +28,18 @@
   import TextEdit from '../mail-editor/TextEdit.svelte';
   import DraftVersions from '../mail-editor/DraftVersions.svelte';
   import type { Block } from '../mail-editor/blocks';
+  import type { ReportLeft } from '../mail-editor/typed';
 
-  let { id, resume = false }: { id: string; resume?: boolean } = $props();
+  let { id: routeId, resume = false }: { id: string; resume?: boolean } = $props();
+  // The address changes before this page is torn down. What is saved while leaving still belongs to the draft shown here.
+  let id = $state(untrack(() => routeId));
+  $effect.pre(() => {
+    if (routeId) id = routeId;
+  });
   let settings = $state<HTMLElement>();
   let spamBox = $state<HTMLElement>();
   let spamVerdict = $state('');
   const neu = $derived(id === 'new');
-  $effect(() => {
-    if (neu) app.detail = 'Neuer Entwurf';
-  });
 
   type MailServer = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
   type Saved = { at: string; by: string | null } | null;
@@ -58,6 +61,8 @@
   let blocksIncomplete = $state(false);
   // Typed under „Text ändern“ and not in the mail yet: counts as not stored for test mail, release and leaving.
   let unstored = $state<'typing' | 'failed' | null>(null);
+  let typedLeft: Promise<boolean> | undefined;
+  setContext<ReportLeft>('mail-typed-left', (stored) => (typedLeft = stored));
   let textManual = $state(false);
   let versionsOpen = $state(false);
   let picked = $state<Picked>(noTags());
@@ -113,7 +118,7 @@
     // The state of the save is not a reason to run again: only a change of the content is.
     if (automatic && d) untrack(() => autosave.changed());
   });
-  const unsaved = $derived(unstored === 'failed' || (resume ? dirty() : autosave.state === 'failed' || autosave.state === 'invalid' || autosave.state === 'conflict'));
+  const unsaved = $derived(unstored === 'failed' || (resume ? dirty() || !!unstored : autosave.state === 'failed' || autosave.state === 'invalid' || autosave.state === 'conflict'));
   const pending = $derived(!!unstored || dirty() || autosave.state !== 'saved');
   const tested = $derived(!!d?.versand.getestet && !pending);
   // A change after a test mail voids it: the bar goes back to "Test-Mail", and the person is told why.
@@ -134,7 +139,7 @@
   const saveText = $derived.by(() => {
     if (unsaved && !resume) return 'Nicht gespeichert';
     if (autosave.state === 'saving' || (resume && busy)) return 'Wird gespeichert …';
-    if (autosave.state === 'pending' || (resume && dirty())) return 'Noch nicht gespeichert';
+    if (autosave.state === 'pending' || unstored === 'typing' || (resume && dirty())) return 'Noch nicht gespeichert';
     if (!saved) return 'Alles gespeichert';
     return `Zuletzt gespeichert ${ago(saved.at)}${saved.by ? ` von ${saved.by}` : ''}`;
   });
@@ -152,7 +157,7 @@
       status: resume && refused ? 'Nicht gespeichert' : answered ? 'Als Fassung gesichert, zu finden unter „Frühere Fassungen“.' : saveText,
       // Also when saved already: pressing keeps this state as an earlier version (`pressed`).
       disabled: busy || autosave.state === 'saving' || (resume && !open),
-      done: !open && autosave.state === 'saved',
+      done: !open && autosave.state === 'saved' && !unstored,
       answered,
       problem: resume ? refused : unsaved,
       onsave: () => {
@@ -181,7 +186,6 @@
     if (v.status !== (resume ? 'paused' : 'draft')) return geheZu(v.status === 'draft' ? `/drafts/${id}` : `/campaigns/${id}`, true);
     const first = !d;
     d = r.daten;
-    app.detail = base.betreff && !fresh ? betreff : v.betreff;
     if (first || fresh) {
       base = content(v);
       betreff = base.betreff;
@@ -265,7 +269,7 @@
     }
     failure = r.fehler ?? 'Keine Verbindung zum Server.';
     // Released or removed in the meantime: show where it went.
-    if (r.status === 409 || r.status === 404) void laden();
+    if (!destroyed && (r.status === 409 || r.status === 404)) void laden();
     return 'failed';
   }
 
@@ -369,8 +373,10 @@
       return (leaving = confirm(neu ? 'Der neue Entwurf ist noch nicht angelegt, die Eingaben gehen verloren. Trotzdem verlassen?' : 'Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?'));
     };
     return () => {
-      // Leaving within the pause after typing still saves.
-      if (automatic && d && autosave.state === 'pending') void autosave.flush();
+      // Leaving within the pause after typing still saves, and the next page reads what was saved. Words typed under
+      // „Text ändern“ reach the draft first: the editor reports them on its way out, hence the wait of one step.
+      if (automatic && d && (unstored || typedLeft || autosave.state === 'pending' || autosave.state === 'saving'))
+        readAfter(Promise.resolve().then(() => typedLeft).then(() => autosave.flush()));
       destroyed = true;
       leave.ask = null;
       clearInterval(clock);
@@ -505,12 +511,11 @@
           <ColumnCue target={settings} up watch={spamBox} label={spamVerdict ? `Spam-Einschätzung oben: ${spamVerdict}` : 'Spam-Einschätzung oben'} />
           <div class="draft-send-settings flex flex-col gap-4 p-4" bind:this={settings}>
             <h2 id="send-title" class="m-0 text-base">Versand</h2>
-            {#if !neu}
-              <button type="button" class="flex cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left text-sm underline underline-offset-4 xl:hidden" aria-expanded={detailsOpen} onclick={() => (detailsOpen = !detailsOpen)}>
-                Empfänger, Absender und Spam-Einschätzung<ChevronDown size={16} class="shrink-0 {detailsOpen ? 'rotate-180' : ''}" aria-hidden="true" />
-              </button>
-            {/if}
-            <div class="flex flex-col gap-3 {neu || detailsOpen ? '' : 'max-xl:hidden'}">
+            <!-- Below 1280 px the column stands above the mail: folded away, so that writing comes first (card 43D0909A). -->
+            <button type="button" class="flex cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left text-sm underline underline-offset-4 xl:hidden" aria-expanded={detailsOpen} onclick={() => (detailsOpen = !detailsOpen)}>
+              {neu ? 'Empfänger wählen' : 'Empfänger, Absender und Spam-Einschätzung'}<ChevronDown size={16} class="shrink-0 {detailsOpen ? 'rotate-180' : ''}" aria-hidden="true" />
+            </button>
+            <div class="flex flex-col gap-3 {detailsOpen ? '' : 'max-xl:hidden'}">
               {#if d}
                 <!-- First in the column: it is what a person looks at before the release, so it must not sit below the
                      edge of the window (card 6EB41730). A new stored state is assessed anew. -->

@@ -1,9 +1,11 @@
-//! AI help in the mail editor (card C9C4F5F2): proposals from the Claude API for three jobs, one function for the
+//! AI help in the mail editor (card C9C4F5F2): proposals from the Claude API for four jobs, one function for the
 //! administration and the assistant (MCP).
 //!
 //! - `generate`: a new mail (blocks) from a description; a given mail is changed as described.
 //! - `rewrite`: a selected piece (block text or a piece of HTML) rewritten, shortened or improved.
 //! - `repair`: HTML made mail-proof (tables, inline CSS, closed tags).
+//! - `convert` (card 1D3EA1A9): a pasted mail rebuilt from blocks. The answer is checked blocks only: no HTML of its
+//!   own, and the same words and links as the mail.
 //!
 //! The result is always a proposal: this module never saves anything, a person applies it. Only the content of the
 //! draft goes to the API, never recipients, names or addresses (`Request` has no such fields). The API key lives
@@ -11,8 +13,9 @@
 //! The Messages API is called with plain HTTP over the `reqwest` the program already uses: the official Rust SDK is a
 //! beta with its own HTTP and TLS stack, which the multi-arch build should not take on for one request.
 
+use crate::encryption::EncryptionKey;
 use crate::mail_blocks::{self, Block, Context};
-use crate::schluessel::Schluessel;
+use crate::mail_convert;
 use crate::store::{Store, millis};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -31,6 +34,8 @@ pub const DEFAULT_API_URL: &str = "https://api.anthropic.com";
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 const API_VERSION: &str = "2026-10-21";
 const MAX_TOKENS: u32 = 8000;
+/// A whole mail written out as blocks with their looks is longer than one proposal.
+const CONVERT_MAX_TOKENS: u32 = 16_000;
 const MAX_INPUT: usize = 200_000;
 const MAX_INSTRUCTION: usize = 4000;
 
@@ -168,11 +173,11 @@ async fn read_settings(st: &Store) -> Result<(Option<String>, String, u32), sqlx
     Ok((get(KEY), model, limit))
 }
 
-async fn read_stored(st: &Store, key: &Schluessel) -> Result<Stored, AiError> {
+async fn read_stored(st: &Store, key: &EncryptionKey) -> Result<Stored, AiError> {
     let (encrypted, model, daily_limit) = read_settings(st).await?;
     let key = match encrypted {
         None => None,
-        Some(e) => Some(key.entschluesseln(&e).map_err(|_| AiError::KeyUnreadable)?),
+        Some(e) => Some(key.decrypt(&e).map_err(|_| AiError::KeyUnreadable)?),
     };
     Ok(Stored {
         key,
@@ -252,7 +257,7 @@ impl SettingsChange {
 /// Checks and saves; the log row names what changed, never the key. Plain-words error, nothing changes on error.
 pub async fn save_settings(
     st: &Store,
-    secret: &Schluessel,
+    secret: &EncryptionKey,
     c: &SettingsChange,
     by: Option<u64>,
     now: DateTime<Utc>,
@@ -268,7 +273,7 @@ pub async fn save_settings(
         {
             return Err("Der Schlüssel von Claude sieht nicht richtig aus. Bitte genau so einfügen, wie er in der Claude-Konsole steht.".into());
         }
-        writes.push((KEY, secret.verschluesseln(k)));
+        writes.push((KEY, secret.encrypt(k)));
         changed.push("Claude-Schlüssel");
     }
     if c.claude_key_remove == Some(true) {
@@ -339,7 +344,7 @@ pub async fn save_settings(
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Request {
-    /// `generate`, `rewrite` or `repair`.
+    /// `generate`, `rewrite`, `repair` or `convert`.
     pub action: String,
     /// `generate`: the description; `rewrite`: an optional wish ("friendlier").
     pub instruction: String,
@@ -351,14 +356,24 @@ pub struct Request {
     pub format: String,
     /// `generate`: the mail as it is now (blocks), if the description is a change.
     pub blocks: Option<Value>,
-    /// `generate`: the mail as it is now (HTML); `repair`: the HTML to repair.
+    /// `generate`: the mail as it is now (HTML); `repair`: the HTML to repair; `convert`: the pasted mail.
     pub html: String,
+    /// `convert`: the address of this installation, set by the program, to find pictures of "Medien".
+    #[serde(skip)]
+    pub public_url: String,
+}
+
+/// What `convert` works with besides the mail: what exists here and what Claude may only take over.
+struct Material {
+    ctx: Context,
+    pieces: Vec<Block>,
 }
 
 enum Job {
     Generate,
     Rewrite { style: &'static str, html: bool },
     Repair,
+    Convert,
 }
 
 impl Request {
@@ -401,7 +416,13 @@ impl Request {
                 }
                 Ok(Job::Repair)
             }
-            _ => bad("Mögliche Aktionen: generate, rewrite, repair."),
+            "convert" => {
+                if self.html.trim().is_empty() {
+                    return bad("Es gibt kein HTML zum Umwandeln.");
+                }
+                Ok(Job::Convert)
+            }
+            _ => bad("Mögliche Aktionen: generate, rewrite, repair, convert."),
         }
     }
 }
@@ -415,9 +436,20 @@ Rules:\n\
 - Keep the language of the material. Write new mails in German unless the description asks for another language.\n\
 - Answer with the result only, wrapped in <result></result>. No explanation outside the tags.";
 
+const LOOK_HELP: &str = "Every block may carry \"look\": {\"font\":\"arial|helvetica|verdana|tahoma|trebuchet|georgia|\
+times|courier\",\"size\":px,\"color\":\"#rrggbb\",\"link_color\":\"#rrggbb\",\"line_height\":percent,\"bold\":bool,\
+\"italic\":bool,\"uppercase\":bool,\"space\":px below,\"frames\":[up to 3 boxes, outermost first: {\"background\":\
+\"#rrggbb\",\"border\":{\"width\":px,\"style\":\"solid|dashed|dotted\",\"color\":\"#rrggbb\",\"sides\":\
+\"all|left|top|bottom\"},\"radius\":px,\"padding\":[top,right,bottom,left]}],\"column\":1-4,\"column_width\":percent}. \
+Neighbouring blocks with the same box share it; neighbouring blocks with column numbers stand side by side.\n\
+- {\"type\":\"schedule\",\"rows\":[{\"time\":\"09:00 Uhr\",\"text\":\"...\"}],\"time_color\":\"#rrggbb\",\"line_color\":\"#rrggbb\"}\n\
+- {\"type\":\"page\",\"background\":\"#rrggbb\",\"card\":{box as above},\"width\":px,\"look\":{words of the whole \
+mail}}  at most one, the first block\n\
+A button may also carry \"fill\":\"#rrggbb\", \"radius\":px and \"padding\":[top and bottom, left and right].";
+
 const BLOCKS_HELP: &str = "A mail is a JSON array of blocks. Block types:\n\
-- {\"type\":\"heading\",\"text\":\"...\",\"align\":\"left|center\"}  one line\n\
-- {\"type\":\"text\",\"text\":\"...\",\"align\":\"left|center\"}  paragraphs separated by an empty line; markup: **bold**, *italic*, [label](https://...) links, lines starting with \"- \" form a list\n\
+- {\"type\":\"heading\",\"text\":\"...\",\"align\":\"left|center|right\"}  one line\n\
+- {\"type\":\"text\",\"text\":\"...\",\"align\":\"left|center|right\"}  paragraphs separated by an empty line; markup: **bold**, *italic*, [label](https://...) links, lines starting with \"- \" form a list\n\
 - {\"type\":\"button\",\"label\":\"...\",\"url\":\"https://...\",\"align\":\"left|center\"}  only https addresses\n\
 - {\"type\":\"note\",\"text\":\"...\"}  a highlighted short paragraph\n\
 - {\"type\":\"divider\"}\n\
@@ -428,8 +460,36 @@ const HTML_RULES: &str = "Mail HTML rules: tables for layout, all styling as inl
 mail programs drop, absolute https links, alt text on images, closed tags, a maximum width of 600 px, no scripts, no forms, \
 no external stylesheets.";
 
-fn prompt(job: &Job, r: &Request) -> (String, &'static str) {
+fn prompt(job: &Job, r: &Request, material: Option<&Material>) -> (String, &'static str) {
     match job {
+        Job::Convert => {
+            let keep: String = material
+                .map(|m| {
+                    m.pieces
+                        .iter()
+                        .enumerate()
+                        .map(|(i, b)| {
+                            format!(
+                                "<keep id=\"{}\">{}</keep>\n",
+                                i + 1,
+                                mail_blocks::render_part(b, &m.ctx)
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            (
+                format!(
+                    "Rebuild this mail from blocks so that it looks the same: colours, fonts, sizes, boxes, \
+                     columns and spacing.\n<html>{}</html>\n{BLOCKS_HELP}\n{LOOK_HELP}\nUse every word and every \
+                     link of the mail exactly once, in the same order; add and change no words. The pieces below \
+                     cannot be written as blocks: put each exactly once where it belongs, as \
+                     {{\"type\":\"keep\",\"id\":1}}.\n{keep}Answer with the JSON array only, inside <result></result>.",
+                    r.html
+                ),
+                "medium",
+            )
+        }
         Job::Generate => {
             let current = match (&r.blocks, r.html.trim()) {
                 (Some(b), _) if !b.is_null() => {
@@ -597,12 +657,68 @@ fn unusable(why: &str) -> AiError {
 /// What a usable answer holds: its kind (`blocks`, `text` or `html`) and the matching content.
 type Finished = (&'static str, Option<Value>, Option<String>, Option<String>);
 
-fn finish(job: &Job, answer: &str) -> Result<Finished, AiError> {
+/// The blocks of a conversion: Claude's blocks with the kept pieces put in, refused unless the mail built from them
+/// says and links what the pasted one does.
+fn finish_convert(body: &str, source: &str, m: &Material) -> Result<Finished, AiError> {
+    let unreadable = || unusable("das ist keine Mail aus Bausteinen");
+    let mut items = match serde_json::from_str(body).map_err(|_| unreadable())? {
+        Value::Array(a) => a,
+        _ => return Err(unreadable()),
+    };
+    let mut used = vec![false; m.pieces.len()];
+    for item in &mut items {
+        match item["type"].as_str() {
+            Some("keep") => {
+                let i = item["id"]
+                    .as_u64()
+                    .and_then(|id| usize::try_from(id).ok()?.checked_sub(1))
+                    .filter(|i| used.get(*i) == Some(&false))
+                    .ok_or_else(|| unusable("ein Teil der Mail ist doppelt oder unbekannt"))?;
+                used[i] = true;
+                let mut piece = m.pieces[i].clone();
+                if let (Some(look), Some(own)) = (item.get("look"), piece.look_mut()) {
+                    *own = serde_json::from_value(look.clone()).map_err(|_| unreadable())?;
+                }
+                *item = serde_json::to_value(piece).map_err(|_| unreadable())?;
+            }
+            Some("html" | "image" | "columns" | "form") => {
+                return Err(unusable("er bringt eigenes HTML oder eigene Bilder mit"));
+            }
+            _ => {}
+        }
+    }
+    let blocks = mail_blocks::parse(&Value::Array(items).to_string())
+        .map_err(|_| unusable("die Bausteine sind nicht lesbar"))?;
+    mail_blocks::validate(&blocks, &m.ctx).map_err(|e| unusable(&e))?;
+    if used.contains(&false) || !mail_convert::same_content(source, &blocks, &m.ctx) {
+        return Err(unusable(
+            "Text oder Links der Mail würden verloren gehen oder sich ändern",
+        ));
+    }
+    let found = mail_convert::count(&blocks);
+    Ok((
+        "blocks",
+        Some(serde_json::to_value(&blocks).map_err(|_| unreadable())?),
+        Some(mail_convert::summary(&found)),
+        Some(mail_blocks::render_html(&blocks, &m.ctx)),
+    ))
+}
+
+fn finish(
+    job: &Job,
+    r: &Request,
+    material: Option<&Material>,
+    answer: &str,
+) -> Result<Finished, AiError> {
     let body = extract(answer);
     if body.is_empty() {
         return Err(unusable("die Antwort ist leer"));
     }
     match job {
+        Job::Convert => {
+            let material = material.ok_or_else(|| unusable("die Mail fehlt"))?;
+            finish_convert(&body, &r.html, material)
+        }
         Job::Generate => {
             let value: Value = serde_json::from_str(&body)
                 .map_err(|_| unusable("das ist keine Mail aus Bausteinen"))?;
@@ -663,10 +779,11 @@ async fn call(
     model: &str,
     prompt: &str,
     effort: &str,
+    max_tokens: u32,
 ) -> Result<String, AiError> {
     let mut body = json!({
         "model": model,
-        "max_tokens": MAX_TOKENS,
+        "max_tokens": max_tokens,
         "system": SYSTEM,
         "messages": [{"role": "user", "content": prompt}],
         "output_config": {"effort": effort},
@@ -775,7 +892,7 @@ async fn refund(st: &Store, user: u64, now: DateTime<Utc>) {
 /// known, e.g. the local test assistant). A failed or unusable answer does not count.
 pub async fn suggest(
     st: &Store,
-    secret: &Schluessel,
+    secret: &EncryptionKey,
     ep: &Endpoint,
     user: u64,
     now: DateTime<Utc>,
@@ -784,11 +901,25 @@ pub async fn suggest(
     let job = r.job()?;
     let stored = read_stored(st, secret).await?;
     let key = stored.key.ok_or(AiError::NotConfigured)?;
+    let (material, max_tokens) = match job {
+        Job::Convert => {
+            let ctx = st
+                .convert_context(&r.html, &r.public_url)
+                .await
+                .map_err(|e| {
+                    tracing::error!("AI help: read newsletter: {e}");
+                    AiError::Database
+                })?;
+            let pieces = mail_convert::pieces(&r.html, &ctx);
+            (Some(Material { ctx, pieces }), CONVERT_MAX_TOKENS)
+        }
+        _ => (None, MAX_TOKENS),
+    };
     let used = reserve(st, user, now, stored.daily_limit).await?;
-    let (prompt, effort) = prompt(&job, r);
+    let (prompt, effort) = prompt(&job, r, material.as_ref());
     let outcome = async {
-        let answer = call(ep, &key, &stored.model, &prompt, effort).await?;
-        finish(&job, &answer)
+        let answer = call(ep, &key, &stored.model, &prompt, effort, max_tokens).await?;
+        finish(&job, r, material.as_ref(), &answer)
     }
     .await;
     match outcome {
@@ -853,7 +984,7 @@ mod tests {
             "action": "generate", "instruction": "x", "email": "leser@example.test", "contact": 7
         }))
         .unwrap();
-        let (p, _) = prompt(&r.job().ok().unwrap(), &r);
+        let (p, _) = prompt(&r.job().ok().unwrap(), &r, None);
         assert!(!p.contains("leser@example.test"));
     }
 }

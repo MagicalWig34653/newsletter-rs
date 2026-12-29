@@ -1,10 +1,11 @@
 <script lang="ts">
   // Spam assessment of the saved draft. It only warns: test mail and approval work in every state of this box.
   import { onMount } from 'svelte';
-  import { CircleAlert, CircleX } from '@lucide/svelte';
   import { anfrage } from './api.svelte';
   import Laden from './Laden.svelte';
   import Ladefehler from './Ladefehler.svelte';
+  import StatusIcon from './StatusIcon.svelte';
+  import StatusLabel from './StatusLabel.svelte';
 
   type Report = {
     verdict: 'clean' | 'hints' | 'review';
@@ -27,15 +28,13 @@
   $effect(() => {
     verdict = unsaved || failed ? '' : (report?.label ?? '');
   });
-
-  const badge = { clean: 'border-ok/40 text-ok', hints: 'border-warn/40 bg-warn-soft text-warn', review: 'border-destructive/40 text-destructive' };
 </script>
 
 <div class="flex flex-col gap-2" data-testid="spam-check">
-  <div class="flex flex-wrap items-center justify-between gap-2">
+  <div class="flex min-h-5 flex-wrap items-center justify-between gap-x-2 gap-y-1" data-testid="spam-verdict">
     <h3 class="m-0 text-sm font-semibold">Spam-Einschätzung</h3>
     {#if report && !unsaved && !failed}
-      <span class="inline-flex min-h-6 items-center rounded-full border px-2 text-xs font-medium {badge[report.verdict]}">{report.label}</span>
+      <StatusLabel status={report.verdict === 'clean' ? 'ok' : 'warning'} word={report.label} class="text-[13px] font-medium" />
     {/if}
   </div>
   {#if unsaved}
@@ -51,8 +50,7 @@
       <ul class="m-0 flex list-none flex-col divide-y border-y p-0">
         {#each report.hints as hint (hint.title)}
           <li class="flex gap-2.5 py-2 text-sm">
-            {#if hint.level === 'review'}<CircleX size={16} class="mt-0.5 shrink-0 text-destructive" aria-hidden="true" />
-            {:else}<CircleAlert size={16} class="mt-0.5 shrink-0 text-warn" aria-hidden="true" />{/if}
+            <StatusIcon status="warning" size={16} class="mt-0.5" />
             <div class="min-w-0 [overflow-wrap:anywhere]">
               <!-- The icon's colour is not the only sign of a serious hint. -->
               <p class="m-0 font-medium">{#if hint.level === 'review'}<span class="sr-only">Bitte ansehen: </span>{/if}{hint.title}</p>

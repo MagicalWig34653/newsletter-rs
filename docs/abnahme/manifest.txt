@@ -1,10 +1,10 @@
-# Multi-Arch-Abbild newsletter-rs:abnahme (lokal gebaut, nicht gepusht)
-# Stand: Quelltext 5bde06a (main b855f2d + Abgleich Compose/Swarm/README); main danach bf9d88c nur mit Doku-Änderungen
-# Gebaut 2026-12-05 03:11 CET über scripts/image-lokal.sh (bau.log: Vorlauf vom 3.12.)
+# Multi-arch image newsletter-rs:abnahme (built locally, not pushed)
+# State: source 5bde06a (main b855f2d + alignment Compose/Swarm/README); main afterwards bf9d88c with doc changes only
+# Built 2026-12-05 03:11 CET via scripts/image-lokal.sh (bau.log: trial run of 3.12.)
 
 Index-Digest: sha256:5a51f7ae264ba04a7e4b4e4c8ad2e5fe181f5feae80e159e94049a9ab0b31a76
-linux/amd64:  sha256:bb65493ccbdbcd7cc84421b589e0a3697ba9e92800f9932d02b0602de2f149c0  (14,7 MB komprimiert)
-linux/arm64:  sha256:7401e6db81dee821a67e0adc9a6e897bd95dc68579ea33661a7965e5b53370f8  (14,3 MB komprimiert)
+linux/amd64:  sha256:bb65493ccbdbcd7cc84421b589e0a3697ba9e92800f9932d02b0602de2f149c0  (14,7 MB compressed)
+linux/arm64:  sha256:7401e6db81dee821a67e0adc9a6e897bd95dc68579ea33661a7965e5b53370f8  (14,3 MB compressed)
 
-Smoke: smoke-amd64.log (SMOKE GRÜN, 04:35), smoke-arm64.log (SMOKE GRÜN, 06:15) – Start, /healthz,
-Anmeldung, Bestätigungs-Mail, Willkommens-Mail über Mailpit.
+Smoke: smoke-amd64.log (SMOKE GRÜN, 04:35), smoke-arm64.log (SMOKE GRÜN, 06:15) – start, /healthz,
+signup, confirmation mail, welcome mail via Mailpit.

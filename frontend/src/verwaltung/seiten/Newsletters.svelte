@@ -6,10 +6,12 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, sitzungLaden } from '../api.svelte';
   import Feld from '../Feld.svelte';
+  import BreakableAddress from '../BreakableAddress.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
   import NewsletterRemove from '../NewsletterRemove.svelte';
 
   type Entry = {
@@ -256,9 +258,9 @@
       <div class="flex flex-wrap items-center gap-2">
         <strong>{k.name}</strong>
         {#if k.id === app.sitzung?.mandant.id}<span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">gerade gewählt</span>{/if}
-        {#if k.archived_at}<span class="rounded-md bg-warn-soft px-2 py-0.5 text-xs font-medium text-warn">Stillgelegt</span>{/if}
+        {#if k.archived_at}<StatusLabel status="neutral" word="Stillgelegt" class="text-[13px] font-medium" />{/if}
       </div>
-      <div class="text-sm break-all text-muted-foreground">Anmeldeseite: {#if k.signup_page}<a href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a>{:else}ausgeschaltet{/if}</div>
+      <div class="text-sm wrap-anywhere text-muted-foreground">Anmeldeseite: {#if k.signup_page}<a href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a>{:else}ausgeschaltet{/if}</div>
     </div>
     <div class="flex flex-wrap gap-2">
       <Button variant="outline" size="sm" onclick={() => oeffnen(k)} aria-label="{k.name} {admin ? 'bearbeiten' : 'umbenennen'}">{admin ? 'Bearbeiten' : 'Umbenennen'}</Button>
@@ -325,9 +327,9 @@
 {#snippet ownDomainHint(k: Entry)}
   <p class="m-0 text-sm text-muted-foreground">
     {#if k.id === app.sitzung?.mandant.id}
-      Eine eigene Domain wie news.ihre-praxis.de richten Sie in den Einstellungen unter „Adresse in E-Mails“ ein.
+      Eine eigene Domain wie news.ihre-praxis.de richten Sie unter „Domains & Website“ ein.
     {:else}
-      Für eine eigene Domain wie news.ihre-praxis.de wechseln Sie in der Seitenleiste zuerst zu „{k.name}“ und öffnen dann in den Einstellungen „Adresse in E-Mails“.
+      Für eine eigene Domain wie news.ihre-praxis.de wechseln Sie in der Seitenleiste zuerst zu „{k.name}“ und öffnen dann „Domains & Website“.
     {/if}
   </p>
 {/snippet}
@@ -366,11 +368,12 @@
           <div class="grid gap-1 rounded-lg bg-muted p-3 text-sm">
             <strong>{current || addressTouched ? 'So lautet die Anmeldeseite' : 'Vorschlag für die Anmeldeseite'}</strong>
             {#if current?.link_mode === 'subdomain'}
-              <span class="break-all">{current.anmeldeseite}</span>
+              <BreakableAddress url={current.anmeldeseite} />
               <span class="text-muted-foreground">Dieser Newsletter hat eine eigene Domain, der Kurzname steht dort nicht drin. Er wirkt nur auf der Adresse des Newsletter-Systems:</span>
-              <span class="break-all text-muted-foreground">{pageUrl(shownAddress)}</span>
+              <span class="text-muted-foreground"><BreakableAddress url={pageUrl(shownAddress)} /></span>
             {:else}
-              <span class="break-all">{systemUrl}/c/<strong>{shownAddress}</strong>/subscribe</span>
+              <!-- Wraps only after a slash, like BreakableAddress; the short name stays highlighted. -->
+              <span class="wrap-break-word">{systemUrl}/<wbr />c/<wbr /><strong>{shownAddress}</strong>/<wbr />subscribe</span>
               {#if current?.link_mode === 'website'}
                 <span class="text-muted-foreground">Links in E-Mails führen auf die Seite auf der Website. Daran ändert der Kurzname nichts.</span>
               {/if}
@@ -382,7 +385,7 @@
         {:else if !changesAddress && current?.former_addresses.length}
           <div class="grid gap-1 text-sm text-muted-foreground">
             <strong>Frühere Adressen, führen weiter hierher</strong>
-            {#each current.former_addresses as former (former)}<span class="break-all">{pageUrl(former)}</span>{/each}
+            {#each current.former_addresses as former (former)}<BreakableAddress url={pageUrl(former)} />{/each}
           </div>
         {/if}
         {#if current && current.link_mode !== 'subdomain'}{@render ownDomainHint(current)}{/if}
@@ -390,7 +393,7 @@
         <p class="m-0 text-sm text-muted-foreground">
           {current.link_mode === 'subdomain'
             ? 'Der erste Newsletter hat eine eigene Domain. Seine Anmeldeseite: '
-            : 'Der erste Newsletter nutzt die Hauptadresse ohne Zusatz: '}<span class="break-all">{current.anmeldeseite}</span>
+            : 'Der erste Newsletter nutzt die Hauptadresse ohne Zusatz: '}<span class="block"><BreakableAddress url={current.anmeldeseite} /></span>
         </p>
         {#if current.link_mode !== 'subdomain'}{@render ownDomainHint(current)}{/if}
       {/if}

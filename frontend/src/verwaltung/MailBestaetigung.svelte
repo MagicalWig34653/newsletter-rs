@@ -1,13 +1,13 @@
 <script lang="ts">
-  // Gemeinsame Rückfrage vor jeder Mail, die eine Aktion der Verwaltung auslöst (Server: 428 „mail_bestaetigung“,
-  // siehe api.svelte.ts). Sie nennt immer, an wen und was verschickt wird; „Zurück“ lässt alle Eingaben stehen.
+  // Shared question before every mail that an action of the administration triggers (server: 428 „mail_bestaetigung“,
+  // see api.svelte.ts). It always says to whom and what is sent; „Zurück“ leaves all input as it is.
   import { Mail } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { mailfrage } from './api.svelte';
 
   const m = $derived(mailfrage.angaben);
-  // Ein Doppelklick auf den Knopf zählt einmal (der Server fängt das zusätzlich ab).
+  // A double click on the button counts once (the server also catches this).
   let abgeschickt = false;
 
   function senden() {
@@ -32,7 +32,7 @@
         {#if m.gueltig}<div><dt class="text-xs text-muted-foreground">Link gültig</dt><dd class="m-0">{m.gueltig}, nur einmal verwendbar</dd></div>{/if}
       </dl>
       {#if m.hinweis}<p class="m-0 text-sm text-muted-foreground">{m.hinweis}</p>{/if}
-      <Button class="h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" onclick={senden}>{m.knopf}</Button>
+      <Button class="h-11 w-full" onclick={senden}>{m.knopf}</Button>
       <Button variant="outline" class="h-11 w-full" onclick={() => mailfrage.beenden(false)}>Zurück</Button>
     {/if}
   </Dialog.Content>

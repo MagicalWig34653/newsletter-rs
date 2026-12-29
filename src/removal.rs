@@ -113,7 +113,7 @@ pub struct ContactDeletion {
 /// Who deletes which recipients, and how.
 pub struct DeleteContacts<'a> {
     pub ids: &'a [u64],
-    pub scope: &'a crate::rechte::Umfang,
+    pub scope: &'a crate::permissions::Scope,
     /// Keep a hash of each address so it cannot be imported or entered again.
     pub block: bool,
     /// Without it nothing changes: the result says what would go.
@@ -125,7 +125,7 @@ pub struct DeleteContacts<'a> {
 
 /// The only form in which a blocked address is kept: SHA-256 of "<customer>:<address in lower case>".
 fn address_hash(customer: u64, email: &str) -> String {
-    crate::hilfe::sha256_hex(
+    crate::util::sha256_hex(
         format!("{customer}:{}", crate::store::norm_key(email.trim())).as_bytes(),
     )
 }
@@ -147,18 +147,18 @@ pub async fn delete_contacts(
     }
     let mut tx = st.pool().begin().await?;
     let list = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
-    // nl-frei: the scope is the condition of this query (`Umfang::kontakte`)
+    // nl-frei: the scope is the condition of this query (`Scope::contacts_sql`)
     let found: Vec<ContactRef> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT c.id, c.email FROM contacts c WHERE c.mandant_id = ? AND c.id IN ({list}) AND {} \
          ORDER BY c.email_norm FOR UPDATE",
-        req.scope.kontakte("c")
+        req.scope.contacts_sql("c")
     )))
     .bind(st.mandant())
     .fetch_all(&mut *tx)
     .await?;
     d.missing = ids.len() - found.len();
     for c in found {
-        if let crate::rechte::Umfang::Auswahl(mine) = req.scope {
+        if let crate::permissions::Scope::Only(mine) = req.scope {
             // nl-frei: counts the newsletters outside the scope of `kontakte.loeschen`
             let others: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COUNT(*) FROM abos WHERE contact_id = ? AND newsletter_id NOT IN ({})",

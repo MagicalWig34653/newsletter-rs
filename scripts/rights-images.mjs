@@ -48,12 +48,12 @@ for (const modus of ['hell', 'dunkel']) {
     };
 
     await p.goto(`${BASE}/admin/people`);
-    const paulsLink = p.getByRole('link', { name: 'Paul Pflege bearbeiten' });
+    const paulsLink = p.locator('main').getByRole('link', { name: 'Paul Pflege', exact: true });
     await paulsLink.waitFor();
-    await shot('people', 'Hier prüfen: Jede Karte hat nur „Bearbeiten“, keine weiteren Knöpfe.');
+    await shot('people', 'Hier prüfen: Keine Knöpfe auf den Karten, die ganze Karte öffnet die Person.');
 
     // Who may do more than oneself: the page says so and offers no change to the access.
-    await p.getByRole('link', { name: 'Vera Verwaltung bearbeiten' }).click();
+    await p.locator('main').getByRole('link', { name: 'Vera Verwaltung', exact: true }).click();
     await p.getByText('Diese Person darf mehr als Sie.', { exact: false }).waitFor();
     assert.equal(await p.getByRole('button', { name: 'Sperren', exact: true }).isDisabled(), true);
     assert.equal(await p.getByRole('button', { name: 'Name ändern' }).count(), 0);
@@ -85,6 +85,8 @@ for (const modus of ['hell', 'dunkel']) {
     await p.getByRole('link', { name: 'Alle Personen' }).click();
     const card = p.getByRole('listitem').filter({ hasText: 'paul@example.test' });
     await card.getByText('entfernt', { exact: true }).waitFor();
+    // The page fades in while it slides: measure once it stands.
+    await p.locator('#inhalt').evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
     assert.equal(await card.getByText('noch nicht eingerichtet').count(), 0, 'no open invitation for a removed person');
     // Text on the card of a removed person stays readable (WCAG 1.4.3), including any fading of the card.
     const contrast = (locator) =>

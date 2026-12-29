@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Lade- oder Netzfehler: die Meldung mit „Erneut versuchen“. `endgueltig`: Was es nicht gibt, kommt auch beim
-  // zweiten Versuch nicht.
+  // Loading or network error: the message with „Erneut versuchen“. `endgueltig`: what does not exist will not
+  // appear on a second try either.
   import { RotateCw } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import Meldung from './Meldung.svelte';
@@ -13,7 +13,7 @@
   const shown = $derived((message ?? text)?.replace(' Bitte später noch einmal versuchen.', '').replace('Das hat nicht geklappt.', 'Das konnte nicht geladen werden.'));
 
   function klick() {
-    // Der Knopf verschwindet gleich; der Fokus bleibt beim Inhalt.
+    // The button disappears right away; the focus stays with the content.
     document.getElementById('inhalt')?.focus({ preventScroll: true });
     void (retry ?? erneut)?.();
   }
