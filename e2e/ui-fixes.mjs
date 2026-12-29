@@ -385,17 +385,46 @@ async function walkThrough(engine, browser, device, viewport) {
     }
   });
 
-  // An unapplied reader-mail draft uses the neutral status symbol and a visible label.
+  // Lino 29.12. (card E0F04C3A): a change that is not applied yet, and a mail that cannot go out, are solid red
+  // badges with white text, in both themes. Do not weaken this to the grey status symbol. „ausgeschaltet“ stays grey.
+  const assertRedBadges = async (badges, count, name) => {
+    await badges.first().waitFor({ timeout: 10000 });
+    assert.equal(await badges.count(), count, name);
+    for (const colorScheme of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, colorScheme);
+      await settle(p);
+      await shot(`${name}-${colorScheme}`);
+      for (const badge of await badges.all()) {
+        const look = await badge.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, ink: getComputedStyle(el).color }));
+        const [r, g, b, a] = await rgb(p, look.bg);
+        assert.ok(a === 255 && r > 130 && g < 60 && b < 90, `red badge "${name}" (${colorScheme}), is ${look.bg}`);
+        assert.deepEqual((await rgb(p, look.ink)).slice(0, 3), [255, 255, 255], `white text "${name}" (${colorScheme})`);
+      }
+    }
+    await setScreenshotColorScheme(p, 'light');
+  };
   await check(`${tag} pending change`, async () => {
     await open('/reader-mails');
-    const word = 'Änderung noch nicht übernommen';
-    const status = p.getByRole('link', { name: new RegExp(word) });
-    await assertStatus(p, status, 'neutral', word);
-    await shot('pending-change');
-    if (IMAGES) {
-      await setScreenshotColorScheme(p, 'dark');
-      await shot('pending-change-dark');
-      await setScreenshotColorScheme(p, 'light');
+    await assertRedBadges(p.getByText('Änderung noch nicht übernommen', { exact: true }), 1, 'pending-change');
+  });
+  await check(`${tag} mail that cannot go out`, async () => {
+    await post('settings', { bestaetigungsmail: false });
+    try {
+      await open('/reader-mails');
+      await assertRedBadges(p.getByText('geht gerade nicht raus', { exact: true }), 2, 'not-sent');
+    } finally {
+      await post('settings', { bestaetigungsmail: true });
+    }
+  });
+  await check(`${tag} switched-off mail stays grey`, async () => {
+    const welcomeKey = mailKey.replace(/confirm$/, 'welcome');
+    await post(`signup-mails/${welcomeKey}/enabled`, { enabled: false });
+    try {
+      await open('/reader-mails');
+      await assertStatus(p, p.getByRole('link', { name: /^Willkommens-Mail/ }), 'neutral', 'ausgeschaltet');
+      await shot('switched-off');
+    } finally {
+      await post(`signup-mails/${welcomeKey}/enabled`, { enabled: true });
     }
   });
 
