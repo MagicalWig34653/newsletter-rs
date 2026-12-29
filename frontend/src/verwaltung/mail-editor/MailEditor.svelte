@@ -405,7 +405,8 @@
     const json = blocksJson;
     clearTimeout(timer);
     if (json === null) return;
-    timer = setTimeout(() => void render(json), parts.length ? 250 : 0);
+    // Not a reason to run: `render` fills `parts`, and every answer would ask for the next one.
+    timer = setTimeout(() => void render(json), untrack(() => parts.length) ? 250 : 0);
     return () => clearTimeout(timer);
   });
   async function render(json: string) {
