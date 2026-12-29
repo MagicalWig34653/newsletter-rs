@@ -399,3 +399,180 @@ async fn assistant_saves_a_template_and_starts_a_draft_with_the_same_test_mail()
     let (err, text, _) = mcp.werkzeug("draft_create_from_template", json!({"id": template}));
     assert!(err, "{text}");
 }
+
+/// A person with several newsletters: the assistant saves, renames and deletes templates in the newsletter named,
+/// and refuses the same where the person may only look or has no role at all (card DD214C80).
+#[tokio::test]
+async fn assistant_changes_templates_only_in_the_newsletters_a_person_holds() {
+    let app = start_with(None, None, &[("NEWSLETTER_MCP_HTTP", "an")]).await;
+    let pool = app.store.pool();
+    let chef = app.chef().await;
+    let mut ids = vec![1];
+    for name in ["Verein Nord", "Verein Ost", "Verein Süd"] {
+        let created = app.ok_post(&chef, "customers", json!({"name": name})).await;
+        ids.push(created["id"].as_u64().expect("newsletter id"));
+    }
+    let [standard, north, east, south] = ids[..] else {
+        panic!("{ids:?}")
+    };
+
+    // The person: every right at Standard and Verein Nord; at Verein Ost the chat and reading, but no changing of
+    // drafts; nothing at Verein Süd.
+    newsletter::benutzer::create_role(
+        &app.store,
+        "Nur ansehen",
+        "",
+        &["assistent.lesen", "assistent.versenden", "versand.lesen"],
+        "web",
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    let person = app.verwalter(&["Verwaltung"]).await;
+    sqlx::query("UPDATE users SET superadmin = 0 WHERE email = ?")
+        .bind(&person.email)
+        .execute(pool)
+        .await
+        .unwrap();
+    let user: u64 = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+        .bind(&person.email)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    for (newsletter, role) in [(north, "Verwaltung"), (east, "Nur ansehen")] {
+        app.ok_post(
+            &chef,
+            &format!("people/{user}/customers"),
+            json!({"action": "add", "customer": newsletter, "roles": [role]}),
+        )
+        .await;
+    }
+    let token = app.assistant_token(&person.email).await;
+    let chef_token = app.assistant_token(&chef.email).await;
+
+    let draft = async |newsletter: u64| -> u64 {
+        let (s, v) = app
+            .k_post(
+                &chef,
+                newsletter,
+                "campaigns",
+                json!({"betreff": "Monatsbrief", "text": "Hallo"}),
+            )
+            .await;
+        assert_eq!(s, 200, "{v}");
+        v["id"].as_u64().expect("draft id")
+    };
+    // Newsletter and name of a template, `None` once it is gone.
+    let stored = async |template: u64| -> Option<(u64, String)> {
+        sqlx::query_as("SELECT mandant_id, name FROM mail_templates WHERE id = ?")
+            .bind(template)
+            .fetch_optional(pool)
+            .await
+            .unwrap()
+    };
+
+    for (newsletter, name, other) in [
+        (standard, "Standard", "Verein Nord"),
+        (north, "Verein Nord", "Standard"),
+    ] {
+        let id = draft(newsletter).await;
+        let (err, text, data) = app
+            .tool(
+                &token,
+                "template_save",
+                json!({"id": id, "name": "Brief", "newsletter": name}),
+            )
+            .await;
+        assert!(!err, "save in {name}: {text}");
+        let template = data["id"].as_u64().expect("template id");
+        assert_eq!(stored(template).await, Some((newsletter, "Brief".into())));
+        let (err, text, data) = app
+            .tool(&token, "template_list", json!({"newsletter": name}))
+            .await;
+        assert!(!err, "list in {name}: {text}");
+        assert_eq!(data["templates"][0]["id"], template, "{data}");
+        assert_eq!(data["templates"].as_array().unwrap().len(), 1, "{data}");
+
+        // Under the name of the person's other newsletter the template does not exist.
+        for (tool, args) in [
+            (
+                "template_rename",
+                json!({"id": template, "name": "Falsch", "newsletter": other}),
+            ),
+            (
+                "template_delete",
+                json!({"id": template, "confirm": true, "newsletter": other}),
+            ),
+        ] {
+            let (err, text, _) = app.tool(&token, tool, args).await;
+            assert!(err, "{tool} of {name} named {other}: {text}");
+        }
+        assert_eq!(stored(template).await, Some((newsletter, "Brief".into())));
+
+        let (err, text, _) = app
+            .tool(
+                &token,
+                "template_rename",
+                json!({"id": template, "name": "Monatsbrief", "newsletter": name}),
+            )
+            .await;
+        assert!(!err, "rename in {name}: {text}");
+        assert_eq!(
+            stored(template).await,
+            Some((newsletter, "Monatsbrief".into()))
+        );
+        let (err, text, data) = app
+            .tool(
+                &token,
+                "template_delete",
+                json!({"id": template, "confirm": true, "newsletter": name}),
+            )
+            .await;
+        assert!(!err && data["deleted"] == true, "delete in {name}: {text}");
+        assert_eq!(stored(template).await, None);
+    }
+
+    for (newsletter, name) in [(east, "Verein Ost"), (south, "Verein Süd")] {
+        let id = draft(newsletter).await;
+        let (err, text, data) = app
+            .tool(
+                &chef_token,
+                "template_save",
+                json!({"id": id, "name": "Brief", "newsletter": name}),
+            )
+            .await;
+        assert!(!err, "{text}");
+        let template = data["id"].as_u64().expect("template id");
+
+        for (tool, args) in [
+            ("template_save", json!({"id": id, "name": "Falsch"})),
+            ("template_rename", json!({"id": template, "name": "Falsch"})),
+            ("template_delete", json!({"id": template, "confirm": true})),
+        ] {
+            // Naming the refused newsletter, an own one, or none at all: nothing happens.
+            for named in [Some(name), Some("Standard"), Some("Verein Nord"), None] {
+                let mut args = args.clone();
+                if let Some(n) = named {
+                    args["newsletter"] = json!(n);
+                }
+                let (err, text, _) = app.tool(&token, tool, args).await;
+                assert!(err, "{tool} in {name}, named {named:?}: {text}");
+                if named == Some(name) {
+                    assert!(
+                        text.starts_with("Diesen Newsletter gibt es für dich nicht."),
+                        "{tool}: {text}"
+                    );
+                }
+            }
+        }
+        assert_eq!(stored(template).await, Some((newsletter, "Brief".into())));
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM mail_templates WHERE mandant_id = ?")
+                .bind(newsletter)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(count, 1, "nothing added in {name}");
+    }
+}
