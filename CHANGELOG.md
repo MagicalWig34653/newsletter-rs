@@ -5,6 +5,18 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Fehler behoben: entfernte Personen beim Update
+- Wer schon unter einer älteren Fassung den letzten Zugang verloren hat, erscheint beim Update nicht mehr beim ersten
+  Newsletter. Die Fassungen 0.29.0 bis 1.1.1 taten das beim Update noch einmalig.
+- Wer dort bereits wieder aufgetaucht ist („Keine Rolle – darf nichts“), bleibt in der Liste. „Entfernen“ beim einzigen
+  Newsletter sperrt nur den Zugang. Aus der Liste nimmt die Person, wer alle Newsletter verwaltet: auf der Personenseite
+  einen anderen Newsletter hinzufügen, dann beim ersten „Entfernen“.
+- Ein Rückweg auf 0.28.0 oder älter kann solche Personen weiterhin eintragen: Diese Fassungen tun das beim Start selbst.
+
+### Fehler behoben: Vorlagen im Assistenten bei mehreren Newslettern
+- Wer mehrere Newsletter hat, konnte im Assistenten nicht angeben, für welchen eine Vorlage gilt. Die
+  Vorlagen-Werkzeuge nehmen den Newsletter jetzt an; erlaubt ist nur, wofür die Person eine Rolle hat.
+
 ## [1.1.1] – 2026-12-29
 
 ### Status überall als Symbol mit Wort
