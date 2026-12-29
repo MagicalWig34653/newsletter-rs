@@ -9,6 +9,11 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - „Änderung noch nicht übernommen“ und „geht gerade nicht raus“ sind wieder rote Schilder mit weißer Schrift. In 1.1.1
   waren sie grau und leicht zu übersehen. „ausgeschaltet“ bleibt grau.
 
+### Übersicht „Einfach“ mit Kacheln
+- Statt Sätzen stehen dort sechs Kacheln: Empfänger, Neu dabei, Noch offen, Abgemeldet, Unzustellbar und Alle
+  Adressen, darunter der letzte Versand. Antippen öffnet die Empfängerliste mit genau dieser Zahl.
+- Die Empfängerliste hat dafür den Status-Filter „Angemeldet, auch unzustellbar“.
+
 ### Fehler behoben: entfernte Personen beim Update
 - Wer schon unter einer älteren Fassung den letzten Zugang verloren hat, erscheint beim Update nicht mehr beim ersten
   Newsletter. Die Fassungen 0.29.0 bis 1.1.1 taten das beim Update noch einmalig.

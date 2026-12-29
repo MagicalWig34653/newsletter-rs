@@ -1,5 +1,5 @@
 // Administration status symbols. The shapes differ, so the status is readable without colour.
-import { Ban, CircleCheck, CircleHelp, CircleMinus, CircleX, Clock, MailX, Tag, TriangleAlert } from '@lucide/svelte';
+import { ArrowUp, Ban, CircleCheck, CircleHelp, CircleMinus, CircleX, Clock, MailX, Tag, TriangleAlert, Users } from '@lucide/svelte';
 
 export const statusColors = {
   success: 'text-(--status-subscribed)',
@@ -37,6 +37,9 @@ export const statusMarks: Record<string, Mark & { word: string }> = {
   undeliverable: { word: 'unzustellbar', icon: MailX, tone: 'error' },
   unsubscribed: { word: 'abgemeldet', ...commonMarks.neutral },
   cleaned: { word: 'dauerhaft ausgeschlossen', icon: Ban, tone: 'neutral' },
+  on_list: { word: 'angemeldet, auch unzustellbar', ...commonMarks.ok },
+  joined: { word: 'neu dabei', icon: ArrowUp, tone: 'neutral' },
+  everyone: { word: 'alle Adressen', icon: Users, tone: 'neutral' },
   ohne: none,
   none,
 };
