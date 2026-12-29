@@ -233,7 +233,8 @@ assert.match(await shown(), /logo-hell/);
 assert.match(await style(reader.getByRole('button', { name: /anmelden|Abonnieren/i }).first(), 'fontFamily'), /Georgia/);
 await images('signup-page', 'Die Anmeldeseite trägt Logo, Farbe und Schrift des Newsletters.', reader);
 await reader.emulateMedia({ colorScheme: 'dark' });
-await reader.waitForTimeout(200);
+// The other picture source loads after the switch; until then the image has no current source.
+await reader.waitForFunction(() => [...document.images].some((i) => i.currentSrc.includes('logo-dunkel')), null, { timeout: 15000 }).catch(() => {});
 assert.match(await shown(), /logo-dunkel/, 'dark logo not used on a dark device');
 await reader.emulateMedia({ colorScheme: 'light' });
 

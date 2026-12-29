@@ -42,6 +42,8 @@ impl Aenderung {
 /// State of the settings in the memory of the running process.
 #[derive(Debug, Default)]
 pub struct Installation {
+    /// Whether the domain of a new address can take mail (card 103686A2); off until a start turns it on.
+    pub address_check: crate::domain_check::DomainCheck,
     mcp_http: AtomicBool,
     /// The operator's approval (page „Server“): mail server targets on the own machine and in private networks.
     interne_ziele: AtomicBool,
@@ -66,6 +68,7 @@ impl Installation {
     /// For tests and for startup without database values.
     pub fn neu(mcp_http: bool, foto_quellen: Vec<String>, zusatz: TrustedProxies) -> Arc<Self> {
         Arc::new(Installation {
+            address_check: Default::default(),
             mcp_http: AtomicBool::new(mcp_http),
             interne_ziele: AtomicBool::new(false),
             interne_ziele_test: AtomicBool::new(false),

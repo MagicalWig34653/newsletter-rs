@@ -12,7 +12,9 @@ use Newsletter\Exception\TransportException;
  * the tag confirmation run over the website's own address. The page shows title, text and a button; the website puts
  * them into its own layout (see `examples/newsletter.php`).
  *
- * Opening a link only checks it (mail scanners open links in advance); the button carries it out. The one-click
+ * Opening a link only checks it (mail scanners open links in advance); the button carries it out. On confirm pages
+ * the result also has `check`: the bot protection of the newsletter system, after which the page sends the
+ * confirmation by itself (see `examples/newsletter.php`; without it the button does everything). The one-click
  * unsubscribe of mail programs (POST with `List-Unsubscribe=One-Click`) is carried out directly.
  */
 final class LinkPage
@@ -25,6 +27,7 @@ final class LinkPage
     ];
     private const DONE = [
         'confirmed' => ['Vielen Dank', 'Ihre Anmeldung ist bestätigt.'],
+        'already' => ['Sie sind schon angemeldet', 'Ihre Anmeldung ist bereits bestätigt.'],
         'unsubscribed' => ['Sie sind abgemeldet', 'Sie erhalten ab jetzt keinen Newsletter mehr von uns.'],
         'removed' => ['Eintrag gelöscht', 'Ihr Eintrag ist gelöscht.'],
     ];
@@ -91,13 +94,26 @@ final class LinkPage
         $run = strtoupper((string)($server['REQUEST_METHOD'] ?? 'GET')) === 'POST';
         $ip = ReaderIp::detect($server, $this->trustedProxies, $this->proxyHeader) ?? '';
         try {
-            [$status, $data] = $this->call(['action' => $action, 'token' => $token, 'reader_ip' => $ip, 'run' => $run]);
+            $request = ['action' => $action, 'token' => $token, 'reader_ip' => $ip, 'run' => $run];
+            // The answer of the bot protection: the page sent the confirmation by itself.
+            if ($run && is_string($post['protection'] ?? null) && $post['protection'] !== '') {
+                $request['protection'] = $post['protection'];
+            }
+            [$status, $data] = $this->call($request);
         } catch (TransportException) {
             return $this->result(503, 'error', 'Das hat leider nicht geklappt', 'Bitte versuchen Sie es später noch einmal.', null, $action, $token);
         }
         $outcome = is_string($data['result'] ?? null) ? $data['result'] : '';
         [$title, $text, $button] = self::ACTIONS[$action];
         if ($status === 200 && $outcome === 'valid') {
+            $page = $this->result(200, 'ask', $title, $text, $button, $action, $token);
+            if (is_array($data['check'] ?? null)) {
+                $page['check'] = $data['check'];
+            }
+            return $page;
+        }
+        // The check refused the automatic confirmation: the button stays.
+        if ($status === 422 && isset($request['protection'])) {
             return $this->result(200, 'ask', $title, $text, $button, $action, $token);
         }
         if ($status === 200 && isset(self::DONE[$outcome])) {

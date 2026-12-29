@@ -36,8 +36,11 @@ A lean, open-source newsletter system in Rust: people sign up on a web page, con
   Whoever reaches the limit gets a notice. The response never reveals whether the address is known.
   Without a confirmation mail, the hosted signup page requires a passed gatekeeper (“Torwache”) check. This also
   applies to embedded HTML forms. With the PHP connection, Cloudflare Turnstile can take over the check.
-- **Confirmation** via the link from the mail (`/confirm?token=…`, valid for 7 days). Only the click on the
-  button confirms; merely opening the link (e.g. by link scanners) changes nothing. Afterwards a
+- **Confirmation** via the link from the mail (`/confirm?token=…`, valid for 7 days). The page confirms by itself once
+  the gatekeeper check passed (always on for these pages, independent of the switch for the signup ways); the button
+  appears only without JavaScript or if the check does not pass or cannot be reached. Merely fetching the address
+  changes nothing. A second opening says “already signed up”. The proof keeps `confirm_method` (`check` or `button`).
+  Afterwards a
   welcome mail follows with an unsubscribe link and the headers `List-Unsubscribe` and
   `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
 - **Unsubscribe** at `/unsubscribe?token=…` with a button, repeatable as often as you like. Mail programs unsubscribe
@@ -88,6 +91,7 @@ For each address the program stores in the table `contacts`:
 | IP address at signup | `signup_ip` |
 | Time of confirmation | `confirmed_at` |
 | IP address at confirmation | `confirm_ip` |
+| Confirmed by the check or the button | `confirm_method` |
 | Source of the signup (`?quelle=…`, otherwise `website`) | `source` |
 | Version of the consent text | `consent_text_version` |
 

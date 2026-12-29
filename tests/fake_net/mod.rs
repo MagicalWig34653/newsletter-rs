@@ -8,6 +8,7 @@ use tokio::net::{TcpListener, UdpSocket};
 
 const A: u16 = 1;
 const CNAME: u16 = 5;
+const AAAA: u16 = 28;
 const TXT: u16 = 16;
 const MX: u16 = 15;
 
@@ -24,9 +25,10 @@ fn wire_name(name: &str) -> Vec<u8> {
 /// The entries of a fake DNS; a test may change them while the server runs.
 pub type Table = Arc<Mutex<HashMap<String, Vec<String>>>>;
 
-/// Answers `TXT <name>`, `MX <name>`, `A <name>` and `CNAME <name>` from the table; names that are not listed do not
-/// exist. Two extra keys stand for a broken name service: `DOWN` answers every question with a server failure, `LIE`
-/// answers every address question for an unknown name with its value (a name service that invents answers).
+/// Answers `TXT <name>`, `MX <name>`, `A <name>`, `AAAA <name>` and `CNAME <name>` from the table; names that are not
+/// listed do not exist. A `SILENT <name>` entry gets no answer at all, a `FAIL <name>` entry a server failure. Two extra
+/// keys stand for a broken name service: `DOWN` answers every question with a server failure, `LIE` answers every
+/// address question for an unknown name with its value (a name service that invents answers).
 pub async fn dns(table: &[(&str, &[&str])]) -> SocketAddr {
     let table: HashMap<String, Vec<String>> = table
         .iter()
@@ -53,11 +55,26 @@ pub async fn dns_from(table: Table) -> SocketAddr {
             let kind = u16::from_be_bytes([q[i + 1], q[i + 2]]);
             let question = &q[12..i + 5];
             let name = labels.join(".");
+            let listed = |mark: &str| {
+                let table = table.lock().expect("table");
+                table.contains_key(&format!("{mark} {name}"))
+            };
+            if listed("SILENT") {
+                continue;
+            }
+            if listed("FAIL") {
+                let mut out = q[..2].to_vec();
+                out.extend_from_slice(&[0x81, 0x82, 0, 1, 0, 0, 0, 0, 0, 0]);
+                out.extend_from_slice(question);
+                let _ = socket.send_to(&out, peer).await;
+                continue;
+            }
             let prefix = match kind {
                 TXT => "TXT",
                 MX => "MX",
                 A => "A",
                 CNAME => "CNAME",
+                AAAA => "AAAA",
                 _ => "",
             };
             let (answers, exists, down) = {
@@ -98,6 +115,12 @@ pub async fn dns_from(table: Table) -> SocketAddr {
                     value
                         .parse::<std::net::Ipv4Addr>()
                         .expect("A value")
+                        .octets()
+                        .to_vec()
+                } else if kind == AAAA {
+                    value
+                        .parse::<std::net::Ipv6Addr>()
+                        .expect("AAAA value")
                         .octets()
                         .to_vec()
                 } else {

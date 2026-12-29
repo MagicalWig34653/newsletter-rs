@@ -93,7 +93,7 @@ final class Client
 
     /**
      * @param string $turnstile answer of the form's check (Turnstile or the signup protection); empty without one
-     * @return array{ok: bool, immediate: bool, message: string}
+     * @return array{ok: bool, immediate: bool, message: string, field: ?string}
      */
     public function submitForm(
         string $formId,
@@ -111,7 +111,12 @@ final class Client
             'consent_text' => $consentText,
             'website' => $honeypot,
         ], $turnstile, $readerIp);
-        return ['ok' => $result->ok, 'immediate' => $result->immediate, 'message' => $result->message];
+        return [
+            'ok' => $result->ok,
+            'immediate' => $result->immediate,
+            'message' => $result->message,
+            'field' => $result->field,
+        ];
     }
 
     /** @param array<string, string|bool> $data */
