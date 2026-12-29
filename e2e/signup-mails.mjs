@@ -818,7 +818,7 @@ await p.getByText('Gespeichert.').waitFor();
 await nav(p, 'Mails an Leser');
 await row('Willkommens-Mail').getByText('geht gerade nicht raus').waitFor();
 assert.equal(await p.getByText('geht gerade nicht raus').count(), 2, 'both mails marked in the list');
-await statusPictures(p, 'mails-an-leser', 'Die Liste nennt in Grau, welche Mails gerade nicht rausgehen.', row('Willkommens-Mail'));
+await statusPictures(p, 'mails-an-leser', 'Die Liste markiert rot, welche Mails gerade nicht rausgehen.', row('Willkommens-Mail'));
 await shoot(p, 'list-confirm-off');
 await row('Bestätigungs-Mail').getByRole('link', { name: /Bearbeiten/ }).click();
 const offHint = p.getByRole('status').filter({ hasText: 'Die Bestätigungs-Mail ist in den Einstellungen ausgeschaltet' });

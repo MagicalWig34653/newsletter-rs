@@ -385,49 +385,6 @@ async function walkThrough(engine, browser, device, viewport) {
     }
   });
 
-  // Lino 29.12. (card E0F04C3A): a change that is not applied yet, and a mail that cannot go out, are solid red
-  // badges with white text, in both themes. Do not weaken this to the grey status symbol. „ausgeschaltet“ stays grey.
-  const assertRedBadges = async (badges, count, name) => {
-    await badges.first().waitFor({ timeout: 10000 });
-    assert.equal(await badges.count(), count, name);
-    for (const colorScheme of ['light', 'dark']) {
-      await setScreenshotColorScheme(p, colorScheme);
-      await settle(p);
-      await shot(`${name}-${colorScheme}`);
-      for (const badge of await badges.all()) {
-        const look = await badge.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, ink: getComputedStyle(el).color }));
-        const [r, g, b, a] = await rgb(p, look.bg);
-        assert.ok(a === 255 && r > 130 && g < 60 && b < 90, `red badge "${name}" (${colorScheme}), is ${look.bg}`);
-        assert.deepEqual((await rgb(p, look.ink)).slice(0, 3), [255, 255, 255], `white text "${name}" (${colorScheme})`);
-      }
-    }
-    await setScreenshotColorScheme(p, 'light');
-  };
-  await check(`${tag} pending change`, async () => {
-    await open('/reader-mails');
-    await assertRedBadges(p.getByText('Änderung noch nicht übernommen', { exact: true }), 1, 'pending-change');
-  });
-  await check(`${tag} mail that cannot go out`, async () => {
-    await post('settings', { bestaetigungsmail: false });
-    try {
-      await open('/reader-mails');
-      await assertRedBadges(p.getByText('geht gerade nicht raus', { exact: true }), 2, 'not-sent');
-    } finally {
-      await post('settings', { bestaetigungsmail: true });
-    }
-  });
-  await check(`${tag} switched-off mail stays grey`, async () => {
-    const welcomeKey = mailKey.replace(/confirm$/, 'welcome');
-    await post(`signup-mails/${welcomeKey}/enabled`, { enabled: false });
-    try {
-      await open('/reader-mails');
-      await assertStatus(p, p.getByRole('link', { name: /^Willkommens-Mail/ }), 'neutral', 'ausgeschaltet');
-      await shot('switched-off');
-    } finally {
-      await post(`signup-mails/${welcomeKey}/enabled`, { enabled: true });
-    }
-  });
-
   // Screens with the wider colour range keep the lighter red and green in the dark view (only Chromium can emulate one).
   if (engine === 'chromium') {
     await check(`${tag} dark view on a wide-gamut screen`, async () => {
@@ -626,9 +583,72 @@ async function walkThrough(engine, browser, device, viewport) {
   await ctx.close();
 }
 
+// Lino 29.12. (card E0F04C3A): a change that is not applied yet, and a mail that cannot go out, are solid red badges
+// with white text, in both themes. Do not weaken this to the grey status symbol. „ausgeschaltet“ stays grey.
+// Before the walk: changing the settings needs a freshly confirmed sign-in, which lasts only a few minutes.
+async function readerMailBadges(engine, browser, device, viewport) {
+  const ctx = await browser.newContext({ locale: 'de-DE', viewport, storageState: state });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(10_000);
+  const tag = `${engine} ${device}`;
+  const open = async () => {
+    await p.goto(`${BASE}/admin/reader-mails`);
+    await p.locator('h1').first().waitFor();
+    await settle(p);
+  };
+  const shot = async (name) => {
+    if (IMAGES) await p.screenshot({ path: `${IMAGES}/${name}-${engine}-${device}.png` });
+  };
+  const assertRedBadges = async (word, count, name) => {
+    const badges = p.getByText(word, { exact: true });
+    await badges.first().waitFor();
+    assert.equal(await badges.count(), count, name);
+    for (const colorScheme of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, colorScheme);
+      await settle(p);
+      await shot(`${name}-${colorScheme}`);
+      for (const badge of await badges.all()) {
+        const look = await badge.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, ink: getComputedStyle(el).color }));
+        const [r, g, b, a] = await rgb(p, look.bg);
+        assert.ok(a === 255 && r > 130 && g < 60 && b < 90, `red badge "${name}" (${colorScheme}), is ${look.bg}`);
+        assert.deepEqual((await rgb(p, look.ink)).slice(0, 3), [255, 255, 255], `white text "${name}" (${colorScheme})`);
+      }
+    }
+    await setScreenshotColorScheme(p, 'light');
+  };
+  await check(`${tag} pending change`, async () => {
+    await open();
+    await assertRedBadges('Änderung noch nicht übernommen', 1, 'pending-change');
+  });
+  await check(`${tag} mail that cannot go out`, async () => {
+    await post('settings', { bestaetigungsmail: false });
+    try {
+      await open();
+      await assertRedBadges('geht gerade nicht raus', 2, 'not-sent');
+    } finally {
+      await post('settings', { bestaetigungsmail: true });
+    }
+  });
+  await check(`${tag} switched-off mail stays grey`, async () => {
+    const welcomeKey = mailKey.replace(/confirm$/, 'welcome');
+    await post(`signup-mails/${welcomeKey}/enabled`, { enabled: false });
+    try {
+      await open();
+      await assertStatus(p, p.getByRole('link', { name: /^Willkommens-Mail/ }), 'neutral', 'ausgeschaltet');
+      await shot('switched-off');
+    } finally {
+      await post(`signup-mails/${welcomeKey}/enabled`, { enabled: true });
+    }
+  });
+  await ctx.close();
+}
+
 const engines = [['chromium', chrome], ['firefox', await firefox.launch()], ['webkit', await webkit.launch()]];
 for (const [engine, browser] of engines) {
   if (engine !== 'chromium') mailJa(browser);
+  for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) await readerMailBadges(engine, browser, device, viewport);
+}
+for (const [engine, browser] of engines) {
   await walkThrough(engine, browser, 'desktop', DESKTOP);
   await walkThrough(engine, browser, 'tablet', TABLET);
   await walkThrough(engine, browser, 'phone', PHONE);

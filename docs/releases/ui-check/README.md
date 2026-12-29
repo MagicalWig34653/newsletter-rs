@@ -8,7 +8,8 @@ A release tag only builds with `vX.Y.Z.json` in this folder (`scripts/release-ga
    Sheets keep every picture at its own width: phone and tablet of a state share one, each desktop width has its own,
    full pages and movements one per browser. A sheet identical to an earlier one is left out.
    It sets every finding in `report.json` to `false_alarm` or `accepted`, each with a `reason`, or the defect is
-   fixed and the run repeated. Pictures taken during a page transition are only faithful in Chromium (Firefox and
+   fixed and the run repeated. A `critical-not-red` finding can only be dismissed with a decision of Lino, written
+   into `lino_decision` (date and what was said); neither the reviewer nor another session decides that. Pictures taken during a page transition are only faithful in Chromium (Firefox and
    WebKit screenshots show just the old or the new page). New defects the rules missed become new findings and, in `e2e/ui-check/`, new rules.
 3. It fills in `"reviewer": { "name": "…", "builder": "…", "sheetsViewed": 0 }` (all of `counts.sheets`) and adds to `notChecked` what it
    left out. Commit the file as `docs/releases/ui-check/vX.Y.Z.json` (`make release-gate TAG=vX.Y.Z` checks it).

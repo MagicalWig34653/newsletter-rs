@@ -74,7 +74,7 @@ test('every contact sheet has to be looked at', () => refused(run((s) => ({ ...c
 // Card E0F04C3A: a critical notice without red was once dismissed as intended, and the colour Lino had asked for was lost.
 const notRed = { id: 'F017', rule: 'critical-not-red', status: 'accepted', reason: 'a draft is grey' };
 test('a critical notice without red cannot be dismissed by the reviewer', () => {
-  for (const status of ['accepted', 'false_alarm']) refused(run((s) => ({ ...complete(s), findings: [{ ...notRed, status }] })), /F017.*Lino/s);
+  for (const status of ['accepted', 'false_alarm']) refused(run((s) => ({ ...complete(s), findings: [{ ...notRed, status }] })), /Lino.*F017/s);
 });
 test('a critical notice without red passes with a decision of Lino', () => {
   const result = run((s) => ({ ...complete(s), findings: [{ ...notRed, lino_decision: '2027-01-04: grey is fine here' }] }));
