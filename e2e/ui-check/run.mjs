@@ -282,6 +282,8 @@ async function flows(page, where) {
   });
   await flow('drafts-selected', async (at) => {
     await openPage(page, 'drafts');
+    // Ticks show only after „Auswählen“ (card BB05585F).
+    await page.getByRole('button', { name: 'Auswählen', exact: true }).click({ timeout: 4000 });
     await page.locator('main input[type="checkbox"], main [role="checkbox"]').nth(1).click({ timeout: 4000 });
     await settle(page);
     await record(page, at);
