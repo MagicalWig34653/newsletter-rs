@@ -442,7 +442,7 @@ const openInvite = async () => {
   await mode('HTML');
   await p.locator('#mail-html').fill(INVITE);
   await mode('Text ändern');
-  await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+  await convert();
   await dialog.getByTestId('convert-summary').waitFor();
 };
 const claude = dialog.getByTestId('convert-claude');
@@ -517,7 +517,7 @@ for (const file of readdirSync(LOOKS).filter((f) => f.endsWith('.html')).sort())
   await mode('HTML');
   await p.locator('#mail-html').fill(readFileSync(new URL(file, LOOKS), 'utf8'));
   await mode('Text ändern');
-  await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+  await convert();
   await dialog.getByTestId('convert-summary').waitFor();
   await shot(`dialog-${name}`);
   const after = dialog.frameLocator('[data-testid="convert-after"] iframe');
@@ -562,7 +562,7 @@ await p.getByRole('textbox', { name: 'Betreff' }).fill('Zeitplan ändern');
 await mode('HTML');
 await p.locator('#mail-html').fill(readFileSync(new URL('05-zeitplan.html', LOOKS), 'utf8'));
 await mode('Text ändern');
-await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await convert();
 await dialog.getByTestId('convert-take').click();
 await dialog.waitFor({ state: 'detached' });
 await canvas.getByTestId('mail-block').filter({ hasText: 'Begrüßung und Kaffee' }).click();
