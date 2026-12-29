@@ -727,7 +727,8 @@ await h1(reader, 'Dieser Link ist nicht mehr gültig');
 await open('Bestätigungs-Mail');
 await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
 const versions = p.getByTestId('version-history');
-const version = versions.getByRole('button', { name: /^Fassung / }).filter({ hasText: subject });
+// Two entries carry this subject since the parts were published; the older one is meant.
+const version = versions.getByRole('button', { name: /^Fassung / }).filter({ hasText: subject }).last();
 await version.getByText(/ein Klick fehlt noch für den Newsletter von/).waitFor();
 assert.match(await version.innerText(), /Übernommen .* von .*, ersetzt /);
 await version.click();
