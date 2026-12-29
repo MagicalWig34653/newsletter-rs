@@ -7,7 +7,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { mailJa, warte } from '../scripts/browser-hilfen.mjs';
+import { blockPalette, fromMenu, mailJa, mailView, mailWidth, menuEntries, plainVersion, warte } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', TEXT_EDIT_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK, 'BASE, MAILPIT_API or VERWALTER_LINK missing');
@@ -55,7 +55,7 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 
 const state = p.getByTestId('save-state');
-const saved = () => state.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
 const editRegion = p.getByRole('region', { name: 'Text ändern' });
 const frame = p.frameLocator('iframe[title="Mail zum Ändern"]');
 const place = (text) => frame.locator('[data-edit-text]').filter({ hasText: text }).first();
@@ -66,7 +66,7 @@ async function image(name, sizes = [['rechner', DESKTOP], ['handy', PHONE]], sho
   const before = p.viewportSize();
   for (const [device, size] of sizes) {
     await p.setViewportSize(size);
-    await p.getByTestId('mail-editor').getByRole('button', { name: device === 'handy' ? 'Handy' : 'Rechner' }).click();
+    await mailWidth(p, device === 'handy' ? 'Handy' : 'Rechner');
     await frame.locator('[data-edit-text]').first().waitFor();
     // The part the picture is about in the middle of the screen.
     if (show) await show.evaluate((e, block) => e.scrollIntoView({ block }), block);
@@ -78,23 +78,23 @@ async function image(name, sizes = [['rechner', DESKTOP], ['handy', PHONE]], sho
   }
   await p.emulateMedia({ colorScheme: 'light' });
   await p.setViewportSize(before);
-  await p.getByTestId('mail-editor').getByRole('button', { name: 'Rechner' }).click();
+  await mailWidth(p, 'Rechner');
 }
 
 // ---------------------------------------------------------------- A draft with HTML from another program
 await p.goto(`${BASE}/admin/drafts/new`);
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Neue Sprechzeiten im Winter');
-await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Liebe Patientinnen und Patienten,\n\nab Montag gelten neue Zeiten: vormittags 8 bis 12 Uhr.\n\nIhr Team der Beispielpraxis');
+await (await plainVersion(p)).fill('Liebe Patientinnen und Patienten,\n\nab Montag gelten neue Zeiten: vormittags 8 bis 12 Uhr.\n\nIhr Team der Beispielpraxis');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
-const mode = (name) => p.getByTestId('mail-editor').getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
-assert.equal(await mode('Text ändern').count(), 0, 'no "Text ändern" before the mail has HTML');
-await mode('HTML').click();
+const mode = (name) => mailView(p, name);
+assert.ok(!(await menuEntries(p)).includes('Text ändern'), 'no "Text ändern" before the mail has HTML');
+await mode('HTML');
 await p.getByLabel('HTML der Mail').fill(FOREIGN);
 await saved();
 
 // ------------------------------------------------------------ Switch to "Text ändern": only texts and links are marked
-await mode('Text ändern').click();
+await mode('Text ändern');
 await editRegion.waitFor();
 // Lino 21.12.: no bold or italics here; the page says where they are before anyone looks for them.
 await editRegion.getByText('Fett und Kursiv gehen unter „HTML“.').waitFor();
@@ -106,8 +106,6 @@ assert.equal(await place('ab Montag gelten').evaluate((e) => getComputedStyle(e)
 assert.notEqual(await frame.locator('html').evaluate((d) => d.ownerDocument.title), 'script ran', 'the mail script never runs');
 // The picture starts at the hint above the mail, so the mail itself is in view on the phone too.
 await image('text-aendern-offen', undefined, editRegion, 'start');
-// The mode switch on the phone: every label on one line.
-await image('text-aendern-umschalter', [['handy', PHONE]], p.getByRole('toolbar', { name: 'Mail bearbeiten' }));
 
 // ---------------------------------------------------------------- Type into a text; markup typed in stays text
 const paragraph = place('ab Montag gelten');
@@ -126,7 +124,7 @@ assert.equal(await frame.locator('[data-edit-text] :is(br, div, b, strong, span)
 await changes.getByText('Geändert: 1 Text').waitFor();
 await saved();
 // The text version does not have this passage word for word: the page says so.
-await editRegion.getByText('so nicht in der Textfassung').waitFor();
+await editRegion.getByText('so nicht in der Fassung ohne Gestaltung').waitFor();
 await image('text-aendern-gesperrt', undefined, editRegion, 'start');
 if (IMAGES) await place('ab Dienstag gelten').click();
 // Typing again clears the reason for the blocked key.
@@ -134,8 +132,8 @@ await p.keyboard.type(' ');
 await p.keyboard.press('Backspace');
 await p.waitForFunction(() => document.querySelector('[data-testid="text-edit-blocked"]')?.textContent === '');
 // The hint leads to the field it names.
-assert.equal(await editRegion.getByText('Feld „Text“').count(), 0, 'the field is called "Textfassung"');
-await editRegion.getByRole('button', { name: 'Zur Textfassung' }).click();
+assert.equal(await editRegion.getByText('Feld „Text“').count(), 0, 'the field is called "Fassung ohne Gestaltung"');
+await editRegion.getByRole('button', { name: 'Zur Fassung ohne Gestaltung' }).click();
 assert.equal(await p.evaluate(() => document.activeElement?.id), 'text', 'the text version has the focus');
 
 // ---------------------------------------------------------------- Change a heading and take it back
@@ -167,18 +165,18 @@ assert.equal(
   'normal',
 );
 // The list with its whole hint about the text version in view.
-await image('text-aendern-geaendert', undefined, editRegion.getByRole('button', { name: 'Zur Textfassung' }));
+await image('text-aendern-geaendert', undefined, editRegion.getByRole('button', { name: 'Zur Fassung ohne Gestaltung' }));
 await p.getByRole('button', { name: 'Fertig' }).click();
 
 // ---------------------------------------------------------------- The test mail shows the new text, the rest unchanged
-await mode('HTML').click();
+await mode('HTML');
 const html = await p.getByLabel('HTML der Mail').inputValue();
 const expected = FOREIGN.replace(
   'Liebe Patientinnen &amp; Patienten,\n    ab Montag gelten neue Zeiten: vormittags 8 bis 12 Uhr.',
   'Liebe Patientinnen &amp; Patienten, ab Dienstag gelten &lt;b&gt;neue&lt;/b&gt; Zeiten: vormittags 8 bis 12 Uhr.',
 ).replace('https://example.test/zeiten?jahr=2027&amp;ort=1', 'https://example.test/winter');
 assert.equal(html, expected, 'only the typed text and the link changed');
-await mode('Text ändern').click();
+await mode('Text ändern');
 await place('ab Dienstag gelten').waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 let mailHtml = '';
@@ -194,8 +192,7 @@ assert.ok(mailHtml.includes(body), `test mail has the changed mail byte for byte
 
 // ---------------------------------------------------------------- Phone: the same mode, the mail at phone width
 await p.setViewportSize(PHONE);
-await mode('Text ändern').scrollIntoViewIfNeeded();
-await p.getByTestId('mail-editor').getByRole('button', { name: 'Handy' }).click();
+await mailWidth(p, 'Handy');
 await place('ab Dienstag gelten').waitFor();
 // The frame is as tall as the mail: nothing to scroll inside it.
 const scrollsInside = () =>
@@ -210,19 +207,19 @@ assert.ok(overflow <= 0, `the page is wider than the phone by ${overflow} px`);
 // Typing far down in the mail: the reason for a blocked key shows where one looks, not above the mail out of sight.
 await p.goto(`${BASE}/admin/drafts/new`);
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Jahresrückblick der Beispielpraxis');
-await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Unser Jahr in vielen Absätzen.');
+await (await plainVersion(p)).fill('Unser Jahr in vielen Absätzen.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
-await mode('HTML').click();
+await mode('HTML');
 const paragraphs = Array.from({ length: 24 }, (_, i) => `<p style="margin:0 0 16px">Absatz ${i + 1}: Neues aus der Praxis, Sprechzeiten, Team und Termine im Überblick.</p>`).join('\n');
 await p.getByLabel('HTML der Mail').fill(`<html><body><table role="presentation" width="100%"><tr><td style="padding:24px;font-family:Georgia,serif">\n<h1>Unser Jahr</h1>\n${paragraphs}\n</td></tr></table></body></html>`);
 await saved();
-await mode('Text ändern').click();
+await mode('Text ändern');
 const lastParagraph = place('Absatz 24:');
 await lastParagraph.waitFor();
 for (const [device, size] of [['handy', PHONE], ['rechner', DESKTOP]]) {
   await p.setViewportSize(size);
-  await p.getByTestId('mail-editor').getByRole('button', { name: device === 'handy' ? 'Handy' : 'Rechner' }).click();
+  await mailWidth(p, device === 'handy' ? 'Handy' : 'Rechner');
   const reason = p.getByTestId('text-edit-blocked').filter({ hasText: 'Ein Text bleibt ein Absatz' });
   // In the middle of the mail the line below it is far out of view: the reason stays at the bottom of the window.
   const middle = place('Absatz 12:');
@@ -272,14 +269,14 @@ await settings.getByRole('textbox', { name: 'Überschrift' }).fill('Grippeimpfnu
 await blocks.nth(1).click();
 const MARKUP = 'Liebe Patientinnen und Patienten,\nab Montag impfen wir **ohne Termin**, *vormittags* und nachmitags.\n\n- [Alle Zeiten](https://example.test/zeiten)\n- Impfpass mitbringen';
 await settings.getByRole('textbox', { name: 'Text' }).fill(MARKUP);
-await p.getByTestId('block-palette').getByRole('button', { name: /^Knopf/ }).click();
+await (await blockPalette(p)).getByRole('button', { name: /^Knopf/ }).click();
 await settings.getByLabel('Beschriftung').fill('Termin buchem');
 await settings.getByLabel('Link', { exact: true }).fill('https://example.test/termin');
 await canvas.getByRole('link', { name: 'Termin buchem' }).waitFor();
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
 await blocks.nth(2).waitFor();
-await mode('Text ändern').click();
+await mode('Text ändern');
 await place('Grippeimpfnug').waitFor();
 await editRegion.getByText('Fett, Kursiv, Links und Listen bleiben erhalten.').waitFor();
 await image('bausteine-vorher', undefined, editRegion, 'start');
@@ -347,24 +344,22 @@ const release = p.locator('.draft-release');
 const testButton = release.getByRole('button', { name: 'Test-Mail an mich' });
 await testButton.waitFor({ timeout: 3000 });
 assert.ok(await testButton.isDisabled(), 'no test mail while a change is not stored');
-assert.ok(await p.getByLabel('Code aus der Test-Mail').isDisabled(), 'no release while a change is not stored');
+assert.equal(await p.getByLabel('Code aus der Test-Mail').count(), 0, 'no release while a change is not stored');
 await release.getByText('unter „Text ändern“').waitFor({ timeout: 3000 });
 await state.filter({ hasText: 'Nicht gespeichert' }).waitFor({ timeout: 3000 });
-// The save bar of a phone covers what scrolls behind it.
+// On a phone the state stays in the head of the page.
 await p.setViewportSize(PHONE);
-await warte(600); // the button fades between its looks
-assert.equal(await p.getByTestId('mail-editor').getByRole('button', { name: 'Nicht gespeichert' }).evaluate((b) => getComputedStyle(b).opacity), '1');
+await state.filter({ hasText: 'Nicht gespeichert' }).waitFor({ state: 'visible' });
 await p.setViewportSize(DESKTOP);
-assert.ok(await p.getByTestId('mail-editor').getByRole('button', { name: 'Nicht gespeichert' }).isDisabled());
 await image('bausteine-abgelehnt', undefined, editRegion, 'start');
 if (IMAGES) await image('bausteine-abgelehnt-versand', [['handy', PHONE]], release);
 // Another way of working would drop what is not stored: the page asks first, and "no" keeps everything.
 let asked = '';
 confirmAnswer = (message) => ((asked = message), false);
-await mode('Gestalten').click();
+await mode('Gestalten');
 await warte(300);
 assert.match(asked, /noch nicht gespeichert/, 'asked before the typed words are dropped');
-assert.equal(await mode('Text ändern').getAttribute('aria-pressed'), 'true');
+assert.ok(await editRegion.isVisible(), 'still in "Text ändern"');
 await place('**Liebe**').waitFor({ timeout: 3000 });
 confirmAnswer = () => true;
 await changes.getByRole('listitem').filter({ hasText: 'Liebe Patientinnen' }).getByRole('button', { name: 'Zurücknehmen' }).click();
@@ -372,18 +367,18 @@ await editRegion.getByText('würde die Formatierung verändern').waitFor({ state
 
 // Typing and switching the way of working at once: what was typed is not lost.
 await fix('Grippeimpfung', 'Herbst', 'Oktober');
-await mode('Gestalten').click();
+await mode('Gestalten');
 await canvas.getByRole('heading', { name: 'Grippeimpfung im Oktober' }).waitFor({ timeout: 5000 });
-await mode('Text ändern').click();
+await mode('Text ändern');
 await fix('Grippeimpfung', 'Oktober', 'Herbst');
-await mode('Gestalten').click();
+await mode('Gestalten');
 await canvas.getByRole('heading', { name: 'Grippeimpfung im Herbst' }).waitFor({ timeout: 5000 });
 await saved();
-await mode('Text ändern').click();
+await mode('Text ändern');
 
 // The blocks are still blocks, with the formatting of before.
 const FIXED = MARKUP.replace('nachmitags', 'nachmittags').replace('ohne Termin', 'ohne Anmeldung').replace('mitbringen', 'nicht vergessen');
-await mode('Gestalten').click();
+await mode('Gestalten');
 await p.reload();
 await blocks.nth(2).waitFor();
 assert.equal(await blocks.count(), 3, 'still three blocks');
@@ -395,6 +390,8 @@ await blocks.nth(2).click();
 assert.equal(await settings.getByLabel('Beschriftung').inputValue(), 'Termin buchen');
 assert.equal(await settings.getByLabel('Link', { exact: true }).inputValue(), 'https://example.test/termine');
 
+// An open block takes the place of the send card; "Fertig" brings it back.
+await p.getByTestId('block-panel').getByRole('button', { name: 'Fertig' }).click();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 let sent = null;
 for (let i = 0; i < 200 && !sent; i++) {
@@ -424,14 +421,14 @@ const POINTER = 'Wörter und Links darin ändern Sie unter „Text ändern“.';
 await p.setViewportSize(DESKTOP);
 await p.goto(`${BASE}/admin/drafts/new`);
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Neue Zeiten ab Januar');
-await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Unsere Sprechzeiten');
+await (await plainVersion(p)).fill('Unsere Sprechzeiten');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
-await mode('HTML').click();
+await mode('HTML');
 await p.getByLabel('HTML der Mail').fill(NUMBERED);
 await saved();
-await mode('Text ändern').click();
-await p.getByTestId('convert-hint').getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await mode('Text ändern');
+await fromMenu(p, 'In Bausteine umwandeln …');
 await p.getByTestId('convert-take').click();
 const piece = blocks.filter({ hasText: 'Dienstag, 14 bis 17 Uhr' });
 await piece.click();
@@ -458,13 +455,13 @@ async function shots(name, desktop, prepare) {
 }
 await shots('stueck-angeklickt', DESKTOP, () => settings.getByText(POINTER).evaluate((e) => e.closest('section').scrollIntoView({ block: 'center' })));
 
-await mode('Text ändern').click();
+await mode('Text ändern');
 await place('Dienstag, 14 bis 17 Uhr').waitFor();
 await fix('Dienstag, 14 bis 17 Uhr', '14 bis 17', '15 bis 18');
 await changes.getByText('Geändert: 1 Text').waitFor();
 await saved();
 await shots('stueck-getippt', DESKTOP, async (device) => {
-  await p.getByTestId('mail-editor').getByRole('button', { name: device === 'handy' ? 'Handy' : 'Rechner' }).click();
+  await mailWidth(p, device === 'handy' ? 'Handy' : 'Rechner');
   await place('Dienstag, 15 bis 18 Uhr').waitFor();
   await warte(400);
   await place('Dienstag, 15 bis 18 Uhr').evaluate((e) => e.scrollIntoView({ block: 'center' }));
@@ -473,7 +470,7 @@ await shots('stueck-getippt', DESKTOP, async (device) => {
 // The preview shows the new words. Its tab is there below 1280 px.
 const NARROWER = { width: 1200, height: 800 };
 await p.setViewportSize(NARROWER);
-await mode('Vorschau').click();
+await mode('Vorschau');
 const previewFrame = p.frameLocator('iframe[title="Vorschau der Mail (HTML)"]');
 await previewFrame.getByText('Dienstag, 15 bis 18 Uhr').waitFor();
 await shots('stueck-vorschau', NARROWER, async () => {
@@ -482,7 +479,7 @@ await shots('stueck-vorschau', NARROWER, async () => {
 });
 
 // Only the words changed in the piece, its markup stayed.
-await mode('Gestalten').click();
+await mode('Gestalten');
 await piece.first().waitFor({ state: 'detached' });
 await blocks.filter({ hasText: 'Dienstag, 15 bis 18 Uhr' }).click();
 assert.equal(await code.inputValue(), before.replace('14 bis 17', '15 bis 18'), 'only the typed words changed');
@@ -491,7 +488,7 @@ await saved();
 // A mail to readers ("Mails an Leser") is made of blocks too: the same way of typing in it.
 await p.goto(`${BASE}/admin/reader-mails`);
 await p.getByRole('listitem').filter({ hasText: 'Bestätigungs-Mail' }).getByRole('link', { name: /Bearbeiten/ }).click();
-await mode('Text ändern').click();
+await mode('Text ändern');
 await frame.locator('[data-edit-text]').first().waitFor();
 // Placeholders stand there by name, as in "Gestalten", and typing around them keeps them.
 const mailBody = frame.locator('body');
@@ -513,13 +510,13 @@ assert.doesNotMatch(await changes.innerText(), /\{\{/, 'no raw codes in the list
 assert.deepEqual(await marked.locator('.placeholder-mark').allInnerTexts(), names);
 await p.getByTestId('mail-editor').getByRole('button', { name: 'Speichern' }).click();
 await p.getByTestId('mail-editor').getByRole('button', { name: 'Gespeichert' }).waitFor();
-await mode('Gestalten').click();
-await mode('Text ändern').click();
+await mode('Gestalten');
+await mode('Text ändern');
 await frame.locator('[data-edit-text]').filter({ hasText: 'Danke.' }).locator('.placeholder-mark').first().waitFor();
 // The whole mail is in view, nothing cut off on the right.
 for (const size of [DESKTOP, PHONE]) {
   await p.setViewportSize(size);
-  await p.getByTestId('mail-editor').getByRole('button', { name: size === PHONE ? 'Handy' : 'Rechner' }).click();
+  await mailWidth(p, size === PHONE ? 'Handy' : 'Rechner');
   await warte(400);
   const box = await p.locator('iframe[title="Mail zum Ändern"]').evaluate((f) => f.parentElement.scrollWidth - f.parentElement.clientWidth);
   assert.ok(box <= 1, `the mail is ${box}px wider than its box at ${size.width}px`);
@@ -541,8 +538,8 @@ async function newDraft(subject, fill) {
   return p.url().match(/drafts\/(\d+)$/)[1];
 }
 const pasted = await newDraft('Sofort gewechselt: eingefügte Mail', async () => {
-  await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Neue Zeiten: vormittags 8 bis 12 Uhr.');
-  await mode('HTML').click();
+  await (await plainVersion(p)).fill('Neue Zeiten: vormittags 8 bis 12 Uhr.');
+  await mode('HTML');
   await p.getByLabel('HTML der Mail').fill(FOREIGN);
 });
 const built = await newDraft('Sofort gewechselt: Bausteine', async () => {
@@ -566,7 +563,7 @@ async function typeAtEnd(text, words) {
 }
 async function openTextEdit(href) {
   await p.locator(`a[href$="${href}"]`).first().click();
-  await mode('Text ändern').click();
+  await mode('Text ändern');
   await frame.locator('[data-edit-text]').first().waitFor();
 }
 async function bothSchemes(name) {
@@ -591,7 +588,7 @@ for (const [id, anchor, kind] of [[pasted, 'vormittags', 'eingefügte Mail'], [b
     // Never "saved" while the words are still on their way.
     await state.filter({ hasText: 'Noch nicht gespeichert' }).waitFor({ timeout: 1000 }).catch(() => lost.push(`${kind}, ${way}: claims to be saved`));
     if (IMAGES && way === 'Link' && id === pasted) await bothSchemes('sofort-getippt-rechner');
-    if (way === 'Link') await p.getByRole('link', { name: 'Alle Entwürfe' }).click();
+    if (way === 'Link') await p.getByRole('main').getByRole('link', { name: 'Entwürfe', exact: true }).click();
     if (way === 'Menü') await main.getByRole('link', { name: 'Medien', exact: true }).click();
     if (way === 'Zurück') {
       await p.goBack();
@@ -600,7 +597,7 @@ for (const [id, anchor, kind] of [[pasted, 'vormittags', 'eingefügte Mail'], [b
       if (way === 'Menü') await main.getByRole('link', { name: 'Entwürfe' }).click();
       await p.locator(`a[href$="/admin/drafts/${id}"]`).first().click();
     }
-    await mode('Text ändern').click();
+    await mode('Text ändern');
     await frame.locator('[data-edit-text]').first().waitFor();
     await warte(2500);
     if (IMAGES && way === 'Link' && id === pasted) await bothSchemes('sofort-zurueck-rechner');
@@ -612,7 +609,7 @@ await p.goto(`${BASE}/admin/drafts`);
 await openTextEdit(`/admin/drafts/${pasted}`);
 await frame.getByRole('link', { name: 'Alle Zeiten ansehen' }).click();
 await p.getByLabel('Link-Adresse von „Alle Zeiten ansehen“').fill('https://example.test/sofort');
-await p.getByRole('link', { name: 'Alle Entwürfe' }).click();
+await p.getByRole('main').getByRole('link', { name: 'Entwürfe', exact: true }).click();
 await openTextEdit(`/admin/drafts/${pasted}`);
 await warte(2500);
 if ((await frame.getByRole('link', { name: 'Alle Zeiten ansehen' }).getAttribute('href')) !== 'https://example.test/sofort') lost.push('link address lost');
@@ -636,12 +633,12 @@ execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_
    INSERT INTO deliveries (campaign_id,contact_id,status,next_attempt_at) VALUES (${Number(pasted)},LAST_INSERT_ID(),'pending',NOW(3));
    UPDATE campaigns SET status = 'paused' WHERE id = ${Number(pasted)}`]);
 await p.goto(`${BASE}/admin/campaigns/${pasted}/edit`);
-await mode('Text ändern').click();
+await mode('Text ändern');
 await frame.locator('[data-edit-text]').first().waitFor();
 await leaveAtOnce('paused send', 'vormittags');
 await p.goto(`${BASE}/admin/reader-mails`);
 await p.getByRole('listitem').filter({ hasText: 'Bestätigungs-Mail' }).getByRole('link', { name: /Bearbeiten/ }).click();
-await mode('Text ändern').click();
+await mode('Text ändern');
 await frame.locator('[data-edit-text]').first().waitFor();
 // A placeholder is one piece: the caret goes to the end of the place.
 await leaveAtOnce('mail to readers', /\S/);

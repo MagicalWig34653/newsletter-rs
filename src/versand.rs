@@ -1858,7 +1858,7 @@ pub fn zustand(status: &str) -> &str {
         "approved" => "freigegeben, Versand beginnt",
         "sending" => "im Versand",
         "paused" => "angehalten",
-        "done" => "fertig verschickt",
+        "done" => "fertig gesendet",
         x => x,
     }
 }

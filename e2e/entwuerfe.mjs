@@ -5,7 +5,7 @@ import { setStatus } from './contact-filters.mjs';
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { mailView, plainVersion, foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 import { assertStatus, statusPictures } from './status-appearance.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, MEMBER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
@@ -77,13 +77,17 @@ await p.getByRole('heading', { name: 'Passkey eingerichtet' }).click();
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 // ---------------------------------------------------------------- Start page without recipients and without a draft
-await p.getByText('Noch kein Newsletter verschickt.', { exact: true }).waitFor();
-await p.getByText('Vor dem Versand kommt eine Test-Mail an Sie.', { exact: true }).waitFor();
-assert.equal(await p.locator('main').getByRole('link', { name: 'Neuer Entwurf' }).getAttribute('href'), '/admin/drafts/new');
-const kachelZahl = p.getByTestId('zahl-angemeldet');
+await p.getByTestId('last-sent').getByText('Noch kein Newsletter gesendet.', { exact: true }).waitFor();
+await p.getByText('Schreiben Sie den ersten. Vor dem Senden bekommen Sie eine Test-Mail.', { exact: true }).waitFor();
+await p.getByText('Noch keine Empfänger.', { exact: true }).waitFor();
+// The figures are one click away (card BB05585F).
+const figures = () => p.getByTestId('figures-toggle').click();
+await figures();
+assert.equal(await p.locator('main').getByRole('link', { name: 'Neuen Newsletter schreiben' }).getAttribute('href'), '/admin/drafts/new');
+const kachelZahl = p.getByTestId('tiles').getByTestId('zahl-angemeldet');
 const kachelName = p.getByRole('link', { name: /^Angemeldet/ }).getByText('Angemeldet', { exact: true });
 assert.equal(await stil(kachelZahl, 'color'), await stil(kachelName, 'color'), 'Null ohne Empfänger ist nicht grau');
-const fusszeile = p.getByText(/^Heute versendet:/);
+const fusszeile = p.getByText(/^Heute gesendet:/);
 assert.match(await fusszeile.innerText(), /Dauerhaft ausgeschlossen: 0/);
 assert.ok((await schriftgroesse(fusszeile)) >= 14, 'Fußzeile der Übersicht ist zu klein');
 // The explaining line in the tiles is easy to read on every device.
@@ -103,7 +107,7 @@ const rest = await fusszeile.evaluate((el) => {
 });
 assert.ok(rest < 1.5, `„Dauerhaft ausgeschlossen: N“ ist umgebrochen (${rest} Zeilen)`);
 // On the phone the empty card has the fixed height of the last send; its content is centred in it.
-const karte = p.getByText('Noch kein Newsletter verschickt.', { exact: true }).locator('xpath=../..');
+const karte = p.getByTestId('tiles').getByText('Noch kein Newsletter gesendet.', { exact: true }).locator('xpath=../..');
 const [oben, unten] = await karte.evaluate((el) => {
   const k = el.getBoundingClientRect();
   return [el.firstElementChild.getBoundingClientRect().top - k.top, k.bottom - el.lastElementChild.getBoundingClientRect().bottom];
@@ -126,7 +130,9 @@ await h1(leser, 'Sie sind angemeldet');
 await leser.context().close();
 // With a recipient the number is black (or white) again, grey is only for the empty start page.
 await nav(p, 'Übersicht');
-await p.getByTestId('zahl-angemeldet').getByText('1', { exact: true }).waitFor();
+await p.getByTestId('recipients-card').getByTestId('zahl-angemeldet').getByText('1', { exact: true }).waitFor();
+await figures();
+await kachelZahl.getByText('1', { exact: true }).waitFor();
 assert.notEqual(await stil(kachelZahl, 'color'), await stil(kachelName, 'color'), 'Zahl mit Empfängern ist grau');
 
 // ---------------------------------------------------------------- Two items in the bar, empty lists
@@ -137,58 +143,58 @@ assert.equal(await leiste.getByRole('link', { name: 'Versände', exact: true }).
 await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
 assert.match(new URL(p.url()).pathname, /^\/admin\/drafts$/);
-await p.getByText('Noch keine Entwürfe.').waitFor();
-// Sentences with a space between them (no „Entwürfe.Mit“).
-assert.match(await p.getByText('Noch keine Entwürfe.').innerText(), /Entwürfe\. Mit „Neuer Entwurf“ beginnt der nächste Newsletter\. Schon/);
-await p.getByRole('link', { name: 'Neuer Entwurf' }).first().waitFor();
+await p.getByText(/^Noch kein Entwurf\./).waitFor();
+// Sentences with a space between them (no „Entwurf.Legen“).
+assert.match(await p.getByText(/^Noch kein Entwurf\./).innerText(), /Entwurf\. Legen Sie oben Ihren ersten an\. Schon/);
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).first().waitFor();
 
 await nav(p, 'Versände');
 await h1(p, 'Versände');
 assert.match(new URL(p.url()).pathname, /^\/admin\/campaigns$/);
-await p.getByText('Noch nichts verschickt.').waitFor();
-assert.equal(await p.getByRole('link', { name: 'Neuer Entwurf' }).count(), 0, 'Knopf „Neuer Entwurf“ steht auch unter Versände');
+await p.getByText('Noch kein Newsletter gesendet.').waitFor();
+assert.equal(await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).count(), 0, 'Knopf „Neuer Entwurf“ steht auch unter Versände');
 await statusPictures(p, 'versandliste-leer', 'Die leere Versandliste erklärt, wann hier ein Versand erscheint.');
 
 // ---------------------------------------------------------------- New draft: computer 1280×800
 await nav(p, 'Entwürfe');
-await p.getByRole('link', { name: 'Neuer Entwurf' }).first().click();
-await h1(p, 'Neuer Entwurf');
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).first().click();
+await h1(p, 'Neuer Newsletter');
 const vorschau = p.getByRole('region', { name: 'Vorschau' });
 // The mail is edited on the canvas; without blocks the text is written in „Textfassung“ (card 7B5355B7).
-const textfeld = p.getByRole('textbox', { name: 'Textfassung', exact: true });
+const textfeld = p.getByRole('textbox', { name: 'Fassung ohne Gestaltung', exact: true });
 const leinwand = p.getByTestId('mail-canvas');
-const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+const art = (name) => mailView(p, name);
+const paste = () => p.getByRole('button', { name: 'Fertige Mail einfügen' }).click();
 await leinwand.waitFor();
 {
+  // A new draft: the mail first, the recipients below it, one way on (card BB05585F).
   const l = await leinwand.boundingBox();
-  const s = await p.getByRole('region', { name: 'Versand', exact: true }).boundingBox();
-  assert.ok(s.x >= l.x + l.width - 1, `Versand steht nicht rechts neben der Mail (Mail ${JSON.stringify(l)}, Versand ${JSON.stringify(s)})`);
+  const s = await p.getByRole('heading', { name: 'Empfänger', exact: true }).boundingBox();
+  assert.ok(s.y >= l.y + 100, `recipients are not below the mail (mail ${JSON.stringify(l)}, recipients ${JSON.stringify(s)})`);
   assert.ok(l.y >= 0 && l.y < RECHNER.height / 2, `Mail beginnt nicht oben (y=${l.y})`);
 }
-// On the computer the canvas is the mail as it looks: no second view „Vorschau“ beside it.
-assert.equal(await art('Vorschau').isVisible(), false, 'Umschalter „Vorschau“ auf dem Rechner sichtbar');
+assert.equal(await p.getByRole('group', { name: 'Art' }).count(), 0, 'the views of the mail stand above a new draft');
 
 const betreff = `Neuigkeiten ${tag}`;
 await p.getByLabel('Betreff').fill(betreff);
-await textfeld.fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
+await (await plainVersion(p)).fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
 // An image that mail programs would not show is refused at the HTML field; the editor goes back to it.
-await art('HTML').click();
+await paste();
 const htmlField = p.getByLabel('HTML der Mail', { exact: true });
 await htmlField.fill('<img src="data:image/png;base64,AAAA">');
-await art('Gestalten').click();
+await art('Gestalten');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.getByRole('alert').filter({ hasText: 'https://' }).waitFor();
 assert.ok(await htmlField.isVisible(), 'the editor does not show the faulty HTML field');
 await htmlField.fill('');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await h1(p, betreff);
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const entwurfNr = p.url().match(/drafts\/(\d+)$/)[1];
-await p.getByRole('link', { name: 'Alle Entwürfe' }).waitFor();
+await p.locator('main').getByRole('link', { name: 'Entwürfe', exact: true }).waitFor();
 
 // Text only: the preview beside the HTML is on „Text“; with HTML on „HTML“, without it back on „Text“.
 {
-  await art('HTML').click();
+  await art('HTML');
   const fassung = (name) => vorschau.getByRole('button', { name, exact: true }).getAttribute('aria-pressed');
   await vorschau.locator('pre').waitFor();
   assert.equal(await fassung('Text'), 'true', 'Entwurf nur mit Text: Vorschau steht nicht auf „Text“');
@@ -198,63 +204,50 @@ await p.getByRole('link', { name: 'Alle Entwürfe' }).waitFor();
   await htmlField.fill('');
   await vorschau.locator('pre').waitFor();
   assert.equal(await fassung('Text'), 'true');
-  await art('Gestalten').click();
+  await art('Gestalten');
 }
 
-// The page does not scroll: mail and "Test und Freigabe" stand side by side at 1280×800.
+// The page does not scroll: mail and "Test und Senden" stand side by side at 1280×800.
 {
   await leinwand.waitFor();
   const hoehe = await p.evaluate(() => document.documentElement.scrollHeight);
   assert.ok(hoehe <= RECHNER.height, `draft page needs scrolling (${hoehe})`);
   const l = await leinwand.boundingBox();
   assert.ok(l.y >= 60 && l.y < RECHNER.height - 200, `mail not on screen (y=${l.y})`);
-  const release = await p.getByRole('region', { name: 'Test und Freigabe' }).boundingBox();
+  const release = await p.getByRole('region', { name: 'Test und Senden' }).boundingBox();
   assert.ok(release.x >= l.x + l.width, 'test and release is not right of the mail');
   await p.getByRole('button', { name: 'Test-Mail an mich' }).waitFor();
 }
 
-// ---------------------------------------------------------------- Phone 390×844: switch at the top
+// ---------------------------------------------------------------- Phone 390×844: the preview out of "⋯" and back
 await p.setViewportSize(HANDY);
 {
-  const gestalten = art('Gestalten');
-  const vorschauTab = art('Vorschau');
-  await gestalten.waitFor();
-  assert.equal(await gestalten.getAttribute('aria-pressed'), 'true');
-  assert.equal(await vorschau.isVisible(), false, 'Vorschau steht unter „Gestalten“ schon da');
-  // Below the column „Versand“, but on the first screen; the text version has moved below the mail by then.
-  await p.getByRole('region', { name: 'Versand', exact: true }).getByRole('textbox', { name: 'Textfassung', exact: true }).waitFor({ state: 'detached' });
-  const tabBox = await vorschauTab.boundingBox();
-  assert.ok(tabBox.y + tabBox.height <= HANDY.height, `Umschalter nicht auf dem ersten Bildschirm (y=${tabBox.y})`);
-  await vorschauTab.click();
+  await art('Vorschau');
   await vorschau.waitFor();
   await vorschau.scrollIntoViewIfNeeded();
   const v = await vorschau.boundingBox();
-  assert.ok(v.y < HANDY.height - 100, `Vorschau nach einem Tipp nicht im Bild (y=${v.y})`);
+  assert.ok(v.y < HANDY.height - 100, `Vorschau nicht im Bild (y=${v.y})`);
   assert.equal(await leinwand.isVisible(), false, 'Bausteine bleiben unter „Vorschau“ stehen');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), 'Seite läuft auf dem Handy quer');
-  await gestalten.click();
+  await art('Gestalten');
   await leinwand.waitFor();
 }
-// Also with „Neuer Entwurf“ on the phone.
+// Also a new draft on the phone.
 await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
 // Drafts are letters that have not been posted yet: envelopes with an empty window for the stamp.
 await p.locator('main li.list-row').first().getByTestId('envelope').waitFor();
 await assertStatus(p, p.locator('main li.list-row').first(), 'neutral', 'Entwurf');
 await statusPictures(p, 'entwurfsliste', 'Entwürfe sind in der Liste grau gekennzeichnet.');
-await p.getByRole('link', { name: 'Neuer Entwurf' }).first().click();
-await h1(p, 'Neuer Entwurf');
-await art('Vorschau').click();
-await vorschau.waitFor();
-await vorschau.scrollIntoViewIfNeeded();
-assert.ok((await vorschau.boundingBox()).y < HANDY.height - 100, 'Vorschau bei „Neuer Entwurf“ nicht mit einem Tipp erreichbar');
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).first().click();
+await h1(p, 'Neuer Newsletter');
+await p.getByRole('button', { name: 'Entwurf anlegen' }).waitFor();
+assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), 'Seite läuft auf dem Handy quer');
 await p.setViewportSize(RECHNER);
-// From 1280 px on the text version stands in „Versand“ again, below it follows the mail.
-await p.getByRole('region', { name: 'Versand', exact: true }).getByRole('textbox', { name: 'Textfassung', exact: true }).waitFor();
 
 // A second draft stays a draft (for the redirects below).
 await p.getByLabel('Betreff').fill(`Zweiter Entwurf ${tag}`);
-await textfeld.fill('Noch nicht fertig.');
+await (await plainVersion(p)).fill('Noch nicht fertig.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const zweiterNr = p.url().match(/drafts\/(\d+)$/)[1];
@@ -265,7 +258,7 @@ await h1(p, 'Entwürfe');
 await p.getByRole('link', { name: betreff }).waitFor();
 await nav(p, 'Versände');
 await h1(p, 'Versände');
-await p.getByText('Noch nichts verschickt.').waitFor();
+await p.getByText('Noch kein Newsletter gesendet.').waitFor();
 assert.equal(await p.getByText(betreff).count(), 0, 'Entwurf steht unter Versände');
 
 // An old link to a draft leads to the drafts.
@@ -276,10 +269,10 @@ await h1(p, betreff);
 await p.goto(`${BASE}/admin/campaigns/${zweiterNr}`);
 await p.waitForURL(new RegExp(`/admin/drafts/${zweiterNr}$`));
 
-// With a draft but no send.
+// With a draft but no send: the overview leads on with it.
 await nav(p, 'Übersicht');
-await p.getByText('Noch kein Newsletter freigegeben.', { exact: true }).waitFor();
-await p.getByText(/Geschrieben und freigegeben wird unter Entwürfe\./).waitFor();
+await p.getByTestId('last-sent').getByText('Noch kein Newsletter gesendet.', { exact: true }).waitFor();
+await p.getByTestId('open-draft').getByRole('link', { name: 'Weiterschreiben' }).waitFor();
 
 // ---------------------------------------------------------------- Test mail and release, then under sends
 // Like the person: through the list into the draft, so that the history is right (list → draft).
@@ -287,7 +280,7 @@ await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: new RegExp(betreff) }).first().click();
 await p.waitForURL(new RegExp(`/admin/drafts/${entwurfNr}$`));
 await h1(p, betreff);
-const freigabe = p.getByRole('region', { name: 'Test und Freigabe' });
+const freigabe = p.getByRole('region', { name: 'Test und Senden' });
 const schritt = (n) => freigabe.getByRole('listitem').nth(n - 1);
 const aktuell = async (n) => {
   await freigabe.locator(`li[aria-current="step"]:nth-child(${n})`).waitFor();
@@ -295,12 +288,12 @@ const aktuell = async (n) => {
 };
 await aktuell(1);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-await p.getByText(`Test-Mail an ${REDAKTION} verschickt.`).waitFor();
+await p.getByText(`Geschickt an ${REDAKTION}.`).waitFor();
 // After the test mail: step 1 ticked off, step 2 highlighted, „Erneut senden“ only as a small link.
 await aktuell(2);
 assert.match(await schritt(1).innerText(), /Erledigt/i);
 // Exactly one subscriber: singular.
-await freigabe.getByText('Danach geht der Newsletter an 1 angemeldeten Empfänger.').waitFor({ timeout: 5000 });
+await p.getByRole('heading', { name: 'An 1 Person', exact: true }).waitFor({ timeout: 5000 });
 const erneut = freigabe.getByRole('button', { name: 'Erneut senden' });
 assert.ok((await schriftgroesse(erneut)) <= 14 && (await stil(erneut, 'textDecorationLine')) === 'underline', '„Erneut senden“ ist kein kleiner Link');
 assert.equal(await stil(erneut, 'borderTopWidth'), '0px');
@@ -314,7 +307,7 @@ await aktuell(1);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).waitFor();
 assert.equal(await erneut.count(), 0);
 // Saved by itself; back to the tested text the test mail counts again, also after a reload.
-const gespeichert = p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ });
+const gespeichert = p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ });
 await gespeichert.waitFor();
 await p.getByLabel('Betreff').fill(betreff);
 await gespeichert.waitFor();
@@ -324,35 +317,29 @@ await aktuell(2);
 const code = (await mail(REDAKTION, betreff)).match(/\b(\d{6})\b/)?.[1];
 assert.ok(code, 'kein Code in der Test-Mail');
 await p.getByLabel('Code aus der Test-Mail').fill(code);
-await p.getByRole('button', { name: /Freigeben und versenden|freigeben und versenden/ }).click();
+await p.getByRole('button', { name: /^An .* senden$/ }).click();
 // The person lands on the sends and sees the progress.
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
-await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
-await p.getByText(/Freigegeben\. 1 Mail wird nach und nach verschickt\./).waitFor();
-await p.getByRole('link', { name: 'Alle Versände' }).waitFor();
+await p.getByRole('region', { name: 'Fortschritt' }).waitFor();
+await p.getByText(/Gestartet\. 1 Mail wird nach und nach gesendet\./).waitFor();
+await p.locator('main').getByRole('link', { name: 'Versände', exact: true }).waitFor();
 // One step back leads to the list, not to the draft, which would forward to the send again at once.
 await p.goBack();
 await p.waitForURL(/\/admin\/drafts$/);
 await h1(p, 'Entwürfe');
 await p.goForward();
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
-await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
-// The state stands only once under the title (not „freigegeben, … · freigegeben …“).
-assert.doesNotMatch(await p.locator('main .report-head .state p').last().innerText(), /freigegeben.*freigegeben/);
-assert.doesNotMatch(await p.locator('main .report-head .state p').last().innerText(), /fertig.*fertig/, '„fertig“ steht doppelt unter dem Titel');
-await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();
-// Computer: preview beside the report.
-{
+await p.getByRole('region', { name: 'Fortschritt' }).waitFor();
+// The state stands only once (not „fertig gesendet · fertig …“).
+await p.getByText(/^fertig gesendet am/).waitFor();
+assert.doesNotMatch(await p.getByRole('region', { name: 'Fortschritt' }).innerText(), /fertig.*fertig/s, '„fertig“ steht doppelt');
+// One column: the report, then the mail; on the phone without a switch.
+for (const size of [RECHNER, HANDY]) {
+  await p.setViewportSize(size);
   const v = await p.getByRole('region', { name: 'Vorschau' }).boundingBox();
   const b = await p.getByRole('region', { name: 'Fortschritt' }).boundingBox();
-  assert.ok(v.x >= b.x + b.width - 1, 'Vorschau steht beim Versand nicht neben dem Bericht');
+  assert.ok(v.y >= b.y + b.height - 1, 'the preview does not stand below the report');
 }
-// Phone: switch report/preview.
-await p.setViewportSize(HANDY);
-await umschalter(p, 'Bericht').waitFor();
-await umschalter(p, 'Vorschau').click();
-await p.getByRole('region', { name: 'Vorschau' }).waitFor();
-assert.ok((await p.getByRole('region', { name: 'Vorschau' }).boundingBox()).y < HANDY.height - 100, 'Vorschau beim Versand nicht mit einem Tipp erreichbar');
 await p.setViewportSize(RECHNER);
 
 // ---------------------------------------------------------------- Released: only under sends now
@@ -365,13 +352,13 @@ await h1(p, 'Versände');
 const zeile = p.getByRole('link', { name: new RegExp(betreff) });
 await zeile.waitFor();
 const zeilenText = await zeile.innerText();
-assert.match(zeilenText, /1 Empfänger/, zeilenText);
+assert.match(zeilenText, /1 von 1 zugestellt/, zeilenText);
 // A sent newsletter is a letter: the envelope shows the subject in its window.
 assert.equal((await zeile.getByTestId('envelope').getByText(betreff, { exact: true }).count()), 1, 'subject in the envelope window');
 assert.match(zeilenText, /zugestellt/, zeilenText);
 assert.doesNotMatch(zeilenText, /gescheitert|offen/, zeilenText);
 assert.equal(await p.getByRole('link', { name: `Zweiter Entwurf ${tag}` }).count(), 0, 'Entwurf steht unter Versände');
-assert.equal(await p.getByRole('link', { name: 'Neuer Entwurf' }).count(), 0, 'Knopf „Neuer Entwurf“ steht unter Versände');
+assert.equal(await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).count(), 0, 'Knopf „Neuer Entwurf“ steht unter Versände');
 // On the phone the state stands under the envelope, inside the same card.
 await p.setViewportSize(HANDY);
 {
@@ -382,18 +369,18 @@ await p.setViewportSize(HANDY);
 await p.setViewportSize(RECHNER);
 // The overview points to the new path, not the old one.
 await nav(p, 'Übersicht');
-assert.equal(await p.getByRole('link', { name: 'Bericht ansehen' }).getAttribute('href'), `/admin/campaigns/${entwurfNr}`);
+assert.equal(await p.getByTestId('last-sent').getByRole('link', { name: 'Bericht ›' }).getAttribute('href'), `/admin/campaigns/${entwurfNr}`);
 await nav(p, 'Versände');
 await zeile.click();
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
-await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
+await p.getByRole('region', { name: 'Fortschritt' }).waitFor();
 // The figure that matters in a report is orange.
 assert.equal(await stil(p.getByTestId('delivered-figure'), 'color'), 'rgb(217, 95, 10)', 'delivered figure');
 
 // Old links: /versaende/<id> goes to the report for the released send, /versaende to the list.
 await p.goto(`${BASE}/admin/campaigns/${entwurfNr}`);
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
-await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
+await p.getByRole('region', { name: 'Fortschritt' }).waitFor();
 await p.goto(`${BASE}/admin/campaigns`);
 await p.waitForURL(/\/admin\/campaigns$/);
 await h1(p, 'Versände');
@@ -421,7 +408,7 @@ await p.goto(`${BASE}/admin/drafts/${zweiterNr}`);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 const code2 = (await mail(REDAKTION, `Zweiter Entwurf ${tag}`)).match(/\b(\d{6})\b/)?.[1];
 await p.getByLabel('Code aus der Test-Mail').fill(code2);
-await p.getByRole('button', { name: /freigeben und versenden/i }).click();
+await p.getByRole('button', { name: /^An .* senden$/ }).click();
 await p.waitForURL(new RegExp(`/admin/campaigns/${zweiterNr}$`));
 await p.getByRole('button', { name: 'Anhalten' }).click();
 // If this ever times out, say what the page, the send and the database look like.
@@ -446,9 +433,6 @@ await assertStatus(p, p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${
       await p.setViewportSize(size);
       for (const scheme of ['light', 'dark']) {
         await p.emulateMedia({ colorScheme: scheme });
-        // On the phone the assessment is folded away in the column „Versand“.
-        const fold = p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' });
-        if (device === 'handy' && (await fold.getAttribute('aria-expanded')) === 'false') await fold.click();
         await assert_?.();
         assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name}: Seite läuft quer (${device})`);
         // The box starts a little below the sticky header, with the sender line above it.
@@ -473,8 +457,8 @@ await assertStatus(p, p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${
   }));
   await p.goto(`${BASE}/admin/drafts/new`);
   await p.getByLabel('Betreff').fill('JETZT TERMINE SICHERN!!!');
-  await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Die neuen Termine sind da.');
-  await art('HTML').click();
+  await (await plainVersion(p)).fill('Die neuen Termine sind da.');
+  await paste();
   const html = '<p><a href="https://shop.example.test/termine">www.example.test</a></p><img src="https://bilder.example.test/termine.svg" alt="Termine 2027" width="600" style="max-width:100%;height:auto">';
   await p.getByLabel('HTML der Mail', { exact: true }).fill(html);
   await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
@@ -485,7 +469,7 @@ await assertStatus(p, p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${
   await box.getByText('Im Text steht „www.example.test“, der Link führt zu „shop.example.test“.').waitFor();
   await box.getByText('Betreff in Großbuchstaben', { exact: true }).waitFor();
   await box.getByText('Fast nur Bilder, kaum Text', { exact: true }).waitFor();
-  await box.getByText(/^Freigeben geht trotzdem\./).waitFor();
+  await box.getByText(/^Senden geht trotzdem\./).waitFor();
   await statusPictures(p, 'spam-einschaetzung', 'Entwurf: Die Spam-Einschätzung bittet um Prüfung und nennt die Hinweise.', async (device) => {
     if (device !== 'Rechner') {
       const settings = p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' }).filter({ visible: true });
@@ -503,13 +487,15 @@ await assertStatus(p, p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${
   assert.equal(await box.getByText('Bitte ansehen').count(), 0);
   await shot('2-nicht-gespeichert');
 
-  await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\ndie neuen Termine stehen auf https://www.example.test/termine.');
+  await (await plainVersion(p)).fill('Guten Tag,\n\ndie neuen Termine stehen auf https://www.example.test/termine.');
   // After the reload of the saved draft the editor shows the mail again, not its HTML.
-  if (!(await p.getByLabel('HTML der Mail', { exact: true }).isVisible())) await art('HTML').click();
+  if (!(await p.getByLabel('HTML der Mail', { exact: true }).isVisible())) await art('HTML');
   await p.getByLabel('HTML der Mail', { exact: true }).fill('');
   await p.getByLabel('Betreff').fill('Neue Termine im Januar');
   await box.getByText('Unauffällig', { exact: true }).waitFor();
   await assertStatus(p, box.getByTestId('spam-verdict'), 'success', 'Unauffällig');
+  // The explanation of a clean result stands behind it.
+  await box.getByRole('button', { name: 'Unauffällig' }).click();
   await box.getByText(/^Betreff, Absender, Links und Bilder geprüft\./).waitFor();
   await shot('3-unauffaellig');
 
@@ -522,7 +508,7 @@ await assertStatus(p, p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${
   await box.getByTestId('platzhalter').waitFor();
   await shot('4-wird-geprueft');
   release();
-  await box.getByText('Die Einschätzung hat nicht geklappt. Test-Mail und Freigabe gehen trotzdem.').waitFor();
+  await box.getByText('Die Einschätzung hat nicht geklappt. Test-Mail und Senden gehen trotzdem.').waitFor();
   await shot('5-fehlgeschlagen');
   assert.ok(await p.getByRole('button', { name: 'Test-Mail an mich' }).isEnabled());
   await p.unroute(url);
@@ -553,8 +539,8 @@ await assertStatus(p, p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${
   const subject = 'Frühling in der Beispielpraxis';
   await p.goto(`${BASE}/admin/drafts/new`);
   await p.getByLabel('Betreff').fill(subject);
-  await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nunser Kräutergarten ist eröffnet. Schauen Sie beim nächsten Besuch gern vorbei.');
-  await art('HTML').click();
+  await (await plainVersion(p)).fill('Guten Tag,\n\nunser Kräutergarten ist eröffnet. Schauen Sie beim nächsten Besuch gern vorbei.');
+  await paste();
   await p.getByLabel('HTML der Mail', { exact: true }).fill(
     `<h2>Unser Kräutergarten ist eröffnet</h2><img alt="Drei Töpfe mit Kräutern" srcset="${source} 2x" src="${source}" width="600" style="max-width:100%;height:auto"><p>Seit dieser Woche wachsen hinter der Praxis Salbei, Minze und Thymian. In der Sprechstunde zeigen wir Ihnen gern, wofür sich die Kräuter in der Küche eignen.</p><p>Schauen Sie beim nächsten Besuch gern vorbei. Wir freuen uns auf Sie.</p>`,
   );
@@ -570,7 +556,7 @@ await assertStatus(p, p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${
       await p.reload();
       await h1(p, subject);
       // The preview of pasted HTML stands beside the HTML on the computer and under „Vorschau“ on the phone.
-      await art(device === 'handy' ? 'Vorschau' : 'HTML').click();
+      await art(device === 'handy' ? 'Vorschau' : 'HTML');
       await picture.waitFor();
       let width = 0;
       for (let i = 0; i < 100 && !width; i++) {
@@ -582,7 +568,7 @@ await assertStatus(p, p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `page scrolls sideways (${device})`);
       if (!dir) continue;
       // The preview sits below the header on the phone: bring its picture into view.
-      if (device === 'handy') await p.getByRole('group', { name: 'Art' }).evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 68, behavior: 'instant' }));
+      if (device === 'handy') await p.getByTestId('mail-editor').evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 68, behavior: 'instant' }));
       await p.evaluate((text) => {
         const note = document.createElement('div');
         note.id = 'shot-caption';
@@ -614,6 +600,7 @@ await nav(p, 'Empfänger');
 await setStatus(p, 'Dauerhaft ausgeschlossen');
 await p.getByRole('row', { name: new RegExp(leserAdresse) }).getByRole('button', { name: 'Status: dauerhaft ausgeschlossen', exact: true }).waitFor();
 await nav(p, 'Übersicht');
+await p.getByTestId('figures-toggle').click();
 await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
 
 // ---------------------------------------------------------------- Report: an undeliverable address leads to its recipient

@@ -6,7 +6,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { mailJa, postfach, useWideFont } from '../scripts/browser-hilfen.mjs';
+import { fromMenu, menuEntries, plainVersion, mailJa, postfach, useWideFont } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', DRAFT_EDITOR_IMAGES: IMAGES } =
   process.env;
@@ -55,20 +55,20 @@ for (const [name, status] of [['dora', 'unsubscribed'], ['emil', 'pending'], ['f
   sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES ('${name}@example.test','${status}','website',NOW(),UUID())`);
 
 const subject = p.getByRole('textbox', { name: 'Betreff' });
-// Without blocks the text is written in „Textfassung“; the mail itself is edited on the canvas (card 7B5355B7).
-const body = p.getByRole('textbox', { name: 'Textfassung', exact: true });
+// Without blocks the text is written in „Fassung ohne Gestaltung“ (under „Erweitert“, open for a mail that is text
+// only); the mail itself is edited on the canvas (card 7B5355B7).
+const body = p.getByRole('textbox', { name: 'Fassung ohne Gestaltung', exact: true });
+const people = (n) => send.getByRole('heading', { name: `An ${n} Personen`, exact: true });
 const preview = p.getByRole('region', { name: 'Vorschau' });
 const canvas = p.getByTestId('mail-canvas');
 const send = p.getByRole('region', { name: 'Versand', exact: true });
-const release = p.getByRole('region', { name: 'Test und Freigabe' });
+const release = p.getByRole('region', { name: 'Test und Senden' });
 const state = p.getByTestId('save-state');
 const testButton = p.getByRole('button', { name: 'Test-Mail an mich' });
 const codeField = p.getByLabel('Code aus der Test-Mail');
-const releaseButton = release.getByRole('button', { name: /freigeben und versenden/i });
-const fullscreen = p.getByRole('button', { name: 'Vollbild', exact: true });
+const releaseButton = release.getByRole('button', { name: /^An .* senden$/ });
 const leaveFullscreen = p.getByRole('button', { name: 'Vollbild beenden' });
-const tab = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
-const saved = () => state.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
 const currentStep = async (n) => {
   await release.locator(`li[aria-current="step"]:nth-child(${n})`).waitFor();
   assert.equal(await release.locator('li[aria-current="step"]').count(), 1);
@@ -150,15 +150,6 @@ await canvas.waitFor();
 await onScreen(p.getByRole('button', { name: 'Entwurf anlegen' }), 'create button');
 await image('entwurf-leer');
 
-// A new draft has no spam assessment yet: an overflowing column only says that it goes on below (card 6EB41730).
-// The field inside the column: right after the phone pictures it still stands below the mail for a moment.
-const columnText = send.getByRole('textbox', { name: 'Textfassung', exact: true });
-await columnText.evaluate((el) => (el.style.height = '600px'));
-await send.getByRole('button', { name: 'Mehr darunter' }).waitFor();
-assert.equal(await send.getByRole('button', { name: /^Spam-Einschätzung/ }).count(), 0, 'a new draft names an assessment above');
-await image('entwurf-neu-spalte-voll', { phone: false });
-await columnText.evaluate((el) => (el.style.height = ''));
-
 // Leaving a new draft asks only once something was typed (card 3200D68D).
 const asked = [];
 const stay = async (d) => {
@@ -191,7 +182,7 @@ assert.equal(await closingAsks(), false, 'closing an emptied new draft asks');
 // The other ways out: the browser's back button, signing out, the newsletter switcher.
 const openNewDraft = async () => {
   await p.getByRole('link', { name: 'Entwürfe', exact: true }).first().click();
-  await p.getByRole('link', { name: 'Neuer Entwurf', exact: true }).click();
+  await p.getByRole('link', { name: 'Neuen Newsletter schreiben', exact: true }).click();
   await subject.waitFor();
 };
 // One way out: it has to ask once. The question blocks the page, so what follows it has run once the page answers.
@@ -243,12 +234,12 @@ const go = async (d) => {
 };
 p.on('dialog', go);
 await p.goBack();
-await p.getByRole('link', { name: 'Neuer Entwurf', exact: true }).waitFor();
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben', exact: true }).waitFor();
 assert.equal(accepted, 1, 'leaving with the back button does not ask exactly once');
 p.off('dialog', go);
 await openNewDraft();
 await subject.fill('Unsere Sprechzeiten zwischen den Jahren');
-await body.fill('Guten Tag,\n\nvom 27. bis 30. Dezember sind wir vormittags für Sie da.\n\nIhr Praxisteam');
+await (await plainVersion(p)).fill('Guten Tag,\n\nvom 27. bis 30. Dezember sind wir vormittags für Sie da.\n\nIhr Praxisteam');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const id = p.url().match(/drafts\/(\d+)$/)[1];
@@ -257,15 +248,16 @@ const id = p.url().match(/drafts\/(\d+)$/)[1];
 for (const size of DESKTOP) {
   await p.setViewportSize(size);
   await saved();
-  assert.match(await state.innerText(), /von Redaktion/, 'the state does not say who saved');
+  assert.match(await p.getByTestId('saved-by').textContent(), /von Redaktion/, 'the menu does not say who saved');
   assert.equal(await p.getByRole('button', { name: 'Speichern', exact: true }).count(), 0, 'a draft saves by itself');
   await onScreen(subject, 'subject');
   await startsOnScreen(canvas, 'mail canvas');
   await onScreen(send, 'column "Versand"');
   await onScreen(testButton, 'test mail button');
-  await onScreen(codeField, 'code field');
-  await onScreen(releaseButton, 'release button');
-  await send.getByText('3 Personen', { exact: true }).waitFor();
+  // Only the next step: no code and no send button before the test mail.
+  assert.equal(await codeField.count(), 0, 'a code is asked for before the test mail');
+  assert.equal(await releaseButton.count(), 0, 'sending is offered before the test mail');
+  await people(3).waitFor();
   await currentStep(1);
   const s = await send.boundingBox();
   const c = await canvas.boundingBox();
@@ -285,11 +277,15 @@ await image('entwurf');
   // Writing the text version further down has scrolled the assessment out of the column: without a reload the column
   // says that it stands above, with its verdict, and one click brings it back.
   const above = send.getByRole('button', { name: /^Spam-Einschätzung/ });
+  // In a low window the column does not hold everything; at its end the assessment is above.
+  await p.setViewportSize({ width: 1280, height: 660 });
+  await send.locator('.draft-send-settings').evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
   await above.filter({ hasText: '2 Hinweise' }).waitFor();
   await onScreen(above, 'note that the assessment stands above');
   await image('entwurf-spam-nach-textaenderung', { phone: false });
   await above.click();
   await above.waitFor({ state: 'hidden' });
+  await p.setViewportSize(DESKTOP[1]);
   for (const warning of await p.getByTestId('spam-check').getByRole('listitem').all()) await wholly(warning, 'warning after going up');
   // As somebody sees it who opens the draft to check it.
   await p.reload();
@@ -344,7 +340,7 @@ await image('entwurf');
 // ---------------------------------------------------------------- "Versand": who is left out and why, the list, the way back
 const reasonList = send.getByRole('list', { name: 'Nicht dabei' });
 assert.equal(await reasonList.count(), 0, 'the reasons are open before anybody asked');
-await send.getByRole('button', { name: 'Nicht dabei: 3' }).click();
+await send.getByRole('button', { name: '3 nicht dabei' }).click();
 await reasonList.waitFor();
 for (const reason of ['Abgemeldet', 'Anmeldung noch nicht bestätigt', 'Adresse dauerhaft unzustellbar']) await reasonList.getByText(reason).waitFor();
 // The settings part of the column scrolls on its own (the release stays in view); with the reasons open the link may
@@ -353,6 +349,7 @@ const leftOutLink = send.getByRole('button', { name: 'Wer nicht dabei ist, anseh
 await leftOutLink.scrollIntoViewIfNeeded();
 await onScreen(leftOutLink, 'link to the people left out');
 await image('entwurf-nicht-dabei', { details: true });
+await send.getByRole('button', { name: 'Ändern', exact: true }).click();
 await send.getByRole('button', { name: 'Liste ansehen' }).click();
 await p.waitForURL(new RegExp(`/admin/recipients\\?.*campaign=${id}`));
 await p.getByText(`Bekommt Entwurf ${id}`).waitFor();
@@ -374,16 +371,16 @@ await saved();
 sql("UPDATE contacts SET status = 'pending' WHERE email IN ('anna@example.test','ben@example.test','clara@example.test')");
 await p.reload();
 await saved();
-await send.getByText('0 Personen', { exact: true }).waitFor();
+await people(0).waitFor();
 await reasonList.getByText('Anmeldung noch nicht bestätigt').waitFor();
 await image('entwurf-niemand-dabei', { details: true });
 sql("UPDATE contacts SET status = 'subscribed' WHERE email IN ('anna@example.test','ben@example.test','clara@example.test')");
 await p.reload();
 await saved();
-await send.getByText('3 Personen', { exact: true }).waitFor();
+await people(3).waitFor();
 
 await testButton.click();
-await p.getByText(`Test-Mail an ${EDITOR} verschickt.`).waitFor();
+await p.getByText(`Geschickt an ${EDITOR}.`).waitFor();
 await currentStep(2);
 const code = (await mail(EDITOR, 'Unsere Sprechzeiten')).match(/\b(\d{6})\b/)[1];
 await codeField.fill(code);
@@ -396,7 +393,7 @@ await body.fill('Guten Tag,\n\nwir sind auch am 2. Januar für Sie da.\n\nIhr Pr
 await currentStep(1);
 await saved();
 await testButton.waitFor();
-assert.ok(await releaseButton.isDisabled(), 'release stays possible after a change');
+assert.equal(await releaseButton.count(), 0, 'release stays possible after a change');
 // The person is told why the bar went back: the test mail showed the old text, its code is void.
 const voided = release.getByText('Sie haben den Entwurf nach der Test-Mail geändert. Der bisherige Code gilt nicht mehr: Schicken Sie sich eine neue Test-Mail.');
 await voided.waitFor();
@@ -444,12 +441,12 @@ assert.match(await body.inputValue(), /ohne Verbindung/);
 // ---------------------------------------------------------------- Somebody else changed it: nothing is overwritten
 const q = await newPage();
 await q.goto(`${BASE}/admin/drafts/${id}`);
-const otherBody = q.getByRole('textbox', { name: 'Textfassung', exact: true });
+const otherBody = q.getByRole('textbox', { name: 'Fassung ohne Gestaltung', exact: true });
 const otherState = q.getByTestId('save-state');
-await otherState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await otherState.filter({ hasText: /^Gespeichert/ }).waitFor();
 const changedElsewhere = async (text) => {
   await q.reload();
-  await otherState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+  await otherState.filter({ hasText: /^Gespeichert/ }).waitFor();
   const answered = q.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/campaigns/${id}`));
   await otherBody.fill(text);
   assert.equal((await answered).status(), 200);
@@ -473,7 +470,7 @@ await q.close();
 
 // ---------------------------------------------------------------- Fullscreen: only the editor fills the window
 const narrow = (await canvas.boundingBox()).width;
-await fullscreen.click();
+await fromMenu(p, 'Vollbild');
 await leaveFullscreen.waitFor();
 assert.ok(await send.evaluate((el) => el.closest('[inert]') !== null), '"Versand" can be used behind the fullscreen editor');
 await startsOnScreen(canvas, 'mail in fullscreen');
@@ -481,29 +478,22 @@ assert.ok((await canvas.boundingBox()).width > narrow, 'mail is not wider in ful
 await uncovered(leaveFullscreen, 'leave fullscreen');
 await image('entwurf-vollbild', { phone: false });
 await p.keyboard.press('Escape');
-await fullscreen.waitFor();
-assert.equal(await leaveFullscreen.count(), 0);
+await leaveFullscreen.waitFor({ state: 'detached' });
 assert.equal(await send.evaluate((el) => el.closest('[inert]')), null);
 
-// ---------------------------------------------------------------- Phone: "Versand" on top, then "Gestalten | Vorschau"
+// ---------------------------------------------------------------- Phone: the mail first, the next step at the lower edge
 await p.setViewportSize(PHONE);
 await p.reload();
 await saved();
 await uncovered(subject, 'subject');
 await onScreen(testButton, 'test mail button on the phone');
 await currentStep(1);
-await tab('Gestalten').waitFor();
-assert.equal(await tab('Gestalten').getAttribute('aria-pressed'), 'true');
-assert.ok((await tab('Gestalten').boundingBox()).y > (await release.boundingBox()).y, '"Versand" is not above the tabs');
+await people(3).waitFor();
+assert.ok((await send.boundingBox()).y > (await canvas.boundingBox()).y, '"Versand" is not below the mail');
 assert.equal(await preview.isVisible(), false);
-assert.equal(await send.getByText('3 Personen', { exact: true }).isVisible(), false, 'details of "Versand" are open');
-const details = p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' });
-await details.click();
-await send.getByText('3 Personen', { exact: true }).waitFor();
-await details.click();
 await body.scrollIntoViewIfNeeded();
 await uncovered(body, 'text field on the phone');
-await tab('Vorschau').click();
+await fromMenu(p, 'Vorschau');
 await preview.waitFor();
 await preview.scrollIntoViewIfNeeded();
 assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), 'the page scrolls sideways on the phone');
@@ -519,14 +509,14 @@ await p.route(session, async (route) => {
   await route.fulfill({ response, json: s });
 });
 await p.reload();
-await p.getByText('Sie können diesen Entwurf ansehen. Ändern, testen und freigeben darf eine Person mit dem Recht „Versand bearbeiten“.').waitFor();
+await p.getByText('Sie können diesen Entwurf ansehen. Ändern, testen und senden darf eine Person mit dem Recht „Versand bearbeiten“.').waitFor();
 await preview.waitFor();
 assert.equal(await subject.count(), 0);
 assert.equal(await body.count(), 0);
 assert.equal(await testButton.count(), 0);
 await onScreen(preview, 'preview without the right');
 assert.equal(await p.getByText('bleibt Pflicht').count(), 0, 'the duty to test is told to somebody who may not test');
-assert.equal(await fullscreen.count(), 0, 'without the right there is no editor to enlarge');
+assert.ok(!(await menuEntries(p)).includes('Vollbild'), 'without the right there is no editor to enlarge');
 await image('entwurf-ohne-recht');
 await p.unroute(session);
 
@@ -539,7 +529,7 @@ await p.route(session, async (route) => {
 });
 await p.reload();
 await saved();
-await send.getByRole('button', { name: 'Nicht dabei: 3' }).click();
+await send.getByRole('button', { name: '3 nicht dabei' }).click();
 await send.getByText('Die Liste der Personen sehen nur, wem die Verwaltung das Lesen der Empfänger erlaubt hat.').waitFor();
 assert.equal(await send.getByRole('button', { name: 'Liste ansehen' }).count(), 0, 'the list is offered without the right');
 await image('entwurf-ohne-empfaengerrecht', { details: true });

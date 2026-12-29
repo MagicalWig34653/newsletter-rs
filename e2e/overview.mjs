@@ -42,15 +42,24 @@ const settle = async (page = p) => {
   await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]') &&
     !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
 };
+/** Figures and charts are one click away on the overview (card BB05585F). */
+const figures = async (page, open) => {
+  const toggle = page.getByTestId('figures-toggle');
+  await toggle.waitFor();
+  if ((await toggle.getAttribute('aria-expanded')) !== String(open)) await toggle.click();
+  await settle(page);
+};
 const openOverview = async (page = p) => {
   await page.goto(`${BASE}/admin/`);
   await settle(page);
+  await figures(page, true);
 };
 
 const misfits = [];
 /** The standard overview needs no scrolling: neither the page nor the long part inside it. */
-async function assertFits(name, { setupOpen = false, chartsOnly = false } = {}) {
+async function assertFits(name, { setupOpen = false } = {}) {
   await p.setViewportSize(DESKTOP);
+  await figures(p, false);
   for (const wide of [false, true]) {
     if (wide) await useWideFont(p);
     const m = await p.evaluate(() => {
@@ -65,16 +74,10 @@ async function assertFits(name, { setupOpen = false, chartsOnly = false } = {}) 
     if (m.inner < 0) misfits.push(`${name}: the page part is missing`);
     if (m.page > 0) misfits.push(`${name}: the page scrolls by ${m.page} px${wide ? ' (wide font)' : ''}`);
     // With the list "Noch offen" opened, the part below the head may scroll inside; the page itself never scrolls.
-    // First start with the steps closed: the charts must be fully in view; only the bottom line of the empty
-    // "Letzter Versand" tile may need a little scrolling inside.
-    if (chartsOnly) {
-      const chartsBottom = await p.evaluate(() => Math.max(...['subscribers', 'changes'].map((k) => document.querySelector(`[data-testid="chart-${k}"]`)?.getBoundingClientRect().bottom ?? Infinity)));
-      const height = await p.evaluate(() => window.innerHeight);
-      if (!(chartsBottom <= height)) misfits.push(`${name}: the charts end at ${Math.round(chartsBottom)} px of ${height}${wide ? ' (wide font)' : ''}`);
-      if (m.inner > 60) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
-    } else if (m.inner > 1 && !setupOpen) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
+    if (m.inner > 1 && !setupOpen) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
     if (m.side > 0) misfits.push(`${name}: scrolls sideways${wide ? ' (wide font)' : ''}`);
   }
+  await figures(p, true);
 }
 
 /** The current state in four versions (desktop and phone, light and dark), with a line below the picture. */
@@ -110,7 +113,7 @@ for (const which of ['subscribers', 'changes']) {
   assert.equal(await tile(which).getByTestId(`chart-open-${which}`).count(), 0, `${which}: nothing to open when empty`);
 }
 assert.match(await tile('subscribers').innerText(), /Noch niemand angemeldet/);
-assert.match(await p.getByTestId('last-send').innerText(), /Noch kein Newsletter verschickt/);
+assert.match(await p.getByTestId('last-send').innerText(), /Noch kein Newsletter gesendet/);
 assert.equal(await p.getByTestId('chart-open-sends').count(), 0, 'nothing to compare before the first send');
 // First start: "Noch offen" is one line (with the first step as a button), so the charts stay in view without scrolling.
 const setupRegion = p.getByRole('region', { name: 'Noch offen' });
@@ -187,7 +190,7 @@ assert.equal(await p.getByRole('region', { name: 'Noch offen' }).count(), 0, 'no
 await assertFits('with data');
 
 // The tiles show the same numbers as the endpoint.
-assert.equal((await p.getByTestId('zahl-angemeldet').innerText()).trim(), de(subscribed));
+assert.equal((await p.getByTestId('tiles').getByTestId('zahl-angemeldet').innerText()).trim(), de(subscribed));
 for (const which of ['subscribers', 'changes']) {
   await tile(which).locator('svg').first().waitFor();
   assert.ok((await p.locator(`#chart-text-${which}`).innerText()).length > 40, `${which}: the text for screen readers is missing`);
@@ -226,14 +229,15 @@ assert.match(await p.locator('#chart-text-subscribers').innerText(), new RegExp(
 // Warnings are one line on top; the failed deliveries show up in it.
 const warnings = (await get('overview')).warnungen.filter((w) => w.art !== 'mailserver');
 const line = p.getByTestId('warnings');
-assert.ok((await line.locator('div').first().boundingBox()).height < 64, 'the warnings are one line');
 if (warnings.length) {
+  assert.ok((await line.locator('div').first().boundingBox()).height < 64, 'the warnings are one line');
   assert.match(await line.innerText(), new RegExp(`${warnings.length} ${warnings.length === 1 ? 'Hinweis' : 'Hinweise'}`));
   await line.getByRole('button', { name: 'Ansehen' }).click();
   await line.getByText(warnings[0].text).waitFor();
   await line.getByRole('button', { name: 'Schließen' }).click();
 } else {
-  assert.match(await line.innerText(), /Keine Hinweise/);
+  // Nothing to warn about: nothing stands there (card BB05585F).
+  assert.equal(await line.count(), 0);
 }
 await images('overview', 'Hier prüfen: Warnungen in einer Zeile oben, darunter die Zahlen von heute und die zwei Diagramme; alles ohne Scrollen auf dem Rechner. Orange: Hauptknopf, wichtigste Zahl, Diagramme. Petrol: Abmeldungen.');
 
@@ -264,7 +268,7 @@ assert.doesNotMatch(await warnLine.innerText(), /\b0 /);
 await assertFits('two warnings, closed');
 const lastSendTitle = p.getByTestId('last-send').getByRole('heading', { name: /Letzter Versand/ });
 await assertStatus(p, warnLine.locator('div').first(), 'warning', '2 Hinweise');
-await assertStatus(p, lastSendTitle, 'success', 'fertig verschickt');
+await assertStatus(p, lastSendTitle, 'success', 'fertig gesendet');
 await statusPictures(p, 'uebersicht-hinweise', 'Die Übersicht nennt oben zwei Hinweise.');
 await statusPictures(p, 'uebersicht-letzter-versand', '„Letzter Versand“ zeigt den Abschluss mit grünem Haken.', lastSendTitle);
 await images('warnings', 'Hier prüfen: Zwei Hinweise stehen in einer Zeile oben; die Diagramme darunter bleiben an ihrem Platz. „Ansehen“ öffnet die Liste.');
@@ -282,9 +286,9 @@ await p.route(/\/admin\/api\/overview(\?|$)/, async (route) => {
   await route.fulfill({ response, json: { ...data, warnungen: [], letzter_versand: { ...data.letzter_versand, status: 'sending', zustand: 'wird verschickt', gesendet: 30, offen: 10, fehlgeschlagen: 0 } } });
 });
 await openOverview();
-await line.getByText(/^„.+“ wird gerade verschickt\.$/).waitFor();
+await line.getByText(/^„.+“ wird gerade gesendet\.$/).waitFor();
 assert.match(await line.getByRole('link', { name: 'Ansehen' }).getAttribute('href'), /\/admin\/campaigns\/\d+$/);
-assert.match(await p.getByTestId('last-send').innerText(), /30 von 40 verschickt/);
+assert.match(await p.getByTestId('last-send').innerText(), /30 von 40 gesendet/);
 await assertFits('a send on its way');
 await images('sending', 'Hier prüfen: Ein Newsletter ist unterwegs. Die Zeile oben nennt ihn, „Letzter Versand“ zeigt den Fortschritt in Orange.');
 await p.unroute(/\/admin\/api\/overview(\?|$)/);
@@ -380,13 +384,16 @@ const BOTH = /\/admin\/api\/(overview\/series|uebersicht)/;
 const SERIES = /\/admin\/api\/overview\/series/;
 await p.route(BOTH, async (route) => { await hold; await route.continue().catch(() => {}); });
 await p.goto(`${BASE}/admin/`);
-await p.getByTestId('chart-subscribers').waitFor({ state: 'attached' }).catch(() => {});
+// Open the figures while their numbers are still on the way (the toggle stands in the placeholder too).
+await p.getByTestId('figures-toggle').click();
+await p.getByTestId('chart-subscribers').waitFor({ state: 'attached', timeout: 3000 }).catch(() => {});
 await p.waitForTimeout(400);
 await p.locator('.laden-wert').first().waitFor();
 const loadingPlace = await place();
 if (loadingPlace.length) samePlace(loadingPlace, 'the tiles jump when the numbers arrive');
 await images('loading', 'Hier prüfen: Platzhalter in der Form des fertigen Inhalts; Kacheln und Diagramme liegen schon an ihrem Platz.', { voll: false });
 release();
+await figures(p, true);
 await p.getByTestId('chart-open-subscribers').waitFor();
 await settle();
 await p.unroute(BOTH);
@@ -398,7 +405,7 @@ await openOverview();
 await tile('subscribers').getByRole('alert').waitFor();
 assert.match(await tile('subscribers').innerText(), /Die Zahlen konnten nicht geladen werden/);
 // The numbers of the page itself stay; only the charts say they failed.
-assert.equal((await p.getByTestId('zahl-angemeldet').innerText()).trim(), de(subscribed));
+assert.equal((await p.getByTestId('tiles').getByTestId('zahl-angemeldet').innerText()).trim(), de(subscribed));
 samePlace(await place(), 'the tiles change their size on an error');
 await assertFits('error');
 await images('error', 'Hier prüfen: Nur die Diagramme melden den Fehler in einfachen Worten, mit „Erneut versuchen“. Die Zahlen darüber und die Seite bleiben benutzbar.');

@@ -2126,6 +2126,22 @@ async fn uebersicht_daten(
     .bind(st.mandant())
     .fetch_one(st.pool())
     .await?;
+    // The draft changed last: the overview offers to write on there. Only for people who may read drafts.
+    let open_draft: Option<(u64, String, NaiveDateTime)> = if session.zugriff.has("versand.lesen") {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT k.id, k.subject, COALESCE(k.edited_at, k.created_at) FROM campaigns k \
+             WHERE k.mandant_id = ? AND k.status = 'draft' AND {} \
+             ORDER BY 3 DESC, k.id DESC LIMIT 1",
+            session.zugriff.scope("versand.lesen").campaigns_sql("k")
+        )))
+        .bind(st.mandant())
+        .fetch_optional(st.pool())
+        .await?
+    } else {
+        None
+    };
+    let open_draft = open_draft
+        .map(|(id, subject, saved_at)| json!({"id": id, "subject": subject, "saved_at": saved_at}));
     let letzter = match letzter {
         Some((id, betreff, status, freigabe, fertig, scheduled_at)) => {
             let planned = versand::Campaign {
@@ -2266,6 +2282,7 @@ async fn uebersicht_daten(
         "total": n.total,
         "next_send": next_send,
         "hat_entwurf": hat_entwurf,
+        "open_draft": open_draft,
         "drafts": {"total": drafts, "ready": drafts_ready},
         "heute_gesendet": heute,
         "warnungen": warnungen,

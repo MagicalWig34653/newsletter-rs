@@ -3,6 +3,8 @@
 // the position of related blocks is measured in the placeholder, then the answer is let through and the same blocks
 // are measured in the finished content. The jump of a block is the larger of the offset of its top and bottom edge
 // (in pixels, only the visible part of the window). Measured after the fly-in (0.3 s), so the animation does not count.
+import { mailView } from '../scripts/browser-hilfen.mjs';
+
 const P = '[data-testid="platzhalter"]';
 const KOPF = 'main h1 >> xpath=../..';
 const WARNUNG_UNZUSTELLBAR = { art: 'unzustellbar', text: '2 Empfänger sind zurzeit nicht erreichbar.' };
@@ -10,55 +12,39 @@ const WARNUNG_WARTET = { art: 'wartet', text: 'Der Versand „Newsletter Dezembe
 
 /** Blocks per view: [name, selector in the placeholder, selector in the content]. `breit`: computer (true) or phone. */
 export const ansichten = ({ versandNr }) => [
-  {
-    name: 'Übersicht',
+  // The overview is a column of cards (card BB05585F); the figures are closed and load on request.
+  ...[
+    ['', null],
+    // Without a released newsletter the card keeps its place.
+    [' ohne Versand', (d) => ({ ...d, letzter_versand: null })],
+  ].map(([titel, angepasst]) => ({
+    name: `Übersicht${titel}`,
     pfad: '',
     api: /\/admin\/api\/overview(\?|$)/,
     platz: `${P}[data-form="kacheln"]`,
+    // No warnings here: their line is measured on its own below. Whether the installation of this run has one (a
+    // domain with a missing DNS entry) must not decide the result.
+    angepasst: (d) => ({ ...(angepasst ? angepasst(d) : d), warnungen: [] }),
     anker: () => [
       ['Kopf', KOPF, KOPF],
-      ['Überschrift „Auf einen Blick“', `${P} h2:text-is("Auf einen Blick")`, 'main h2:text-is("Auf einen Blick")'],
-      ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
-      ['Überschrift „Letzter Versand“', `${P} #last-send-title`, 'main #last-send-title'],
-      ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
-      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
+      ['Karte „Angefangen“', `${P} [data-testid="open-draft"]`, 'main [data-testid="open-draft"]'],
+      ['Karte „Zuletzt gesendet“', `${P} [data-testid="last-sent"]`, 'main [data-testid="last-sent"]'],
+      ['Karte „Empfänger“', `${P} [data-testid="recipients-card"]`, 'main [data-testid="recipients-card"]'],
     ],
-  },
-  {
-    // Without a released newsletter: the card keeps its height, the line below stays still.
-    name: 'Übersicht ohne Versand',
-    pfad: '',
-    api: /\/admin\/api\/overview(\?|$)/,
-    platz: `${P}[data-form="kacheln"]`,
-    angepasst: (d) => ({ ...d, letzter_versand: null }),
-    anker: () => [
-      ['Kopf', KOPF, KOPF],
-      ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
-      ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
-      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
-    ],
-  },
+  })),
   ...[
     ['einer Warnung', [WARNUNG_UNZUSTELLBAR]],
     ['zwei Warnungen', [WARNUNG_UNZUSTELLBAR, WARNUNG_WARTET]],
   ].map(([titel, warnungen]) => ({
-    // Warnings are the normal case in live operation (a single undeliverable recipient already raises one). The
-    // placeholder
-    // does not know of them beforehand: they stand as one line at the top, which the placeholder already has as well
-    // („Keine Hinweise“): nothing moves.
+    // The line of warnings stands only when there is one (concept of card BB05585F: „Keine Hinweise“ is gone), so it
+    // pushes the cards down once when it arrives. Measured and reported, not asserted.
     name: `Übersicht mit ${titel}`,
+    nurMelden: true,
     pfad: '',
     api: /\/admin\/api\/overview(\?|$)/,
     platz: `${P}[data-form="kacheln"]`,
     angepasst: (d) => ({ ...d, warnungen }),
-    anker: () => [
-      ['Kopf', KOPF, KOPF],
-      ['Überschrift „Auf einen Blick“', `${P} h2:text-is("Auf einen Blick")`, 'main h2:text-is("Auf einen Blick")'],
-      ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
-      ['Überschrift „Letzter Versand“', `${P} #last-send-title`, 'main #last-send-title'],
-      ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
-      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
-    ],
+    anker: () => [['Kopf', KOPF, KOPF]],
   })),
   {
     name: 'Empfänger',
@@ -157,10 +143,7 @@ export const ansichten = ({ versandNr }) => [
       api: /\/admin\/api\/campaigns\/preview(\?|$)/,
       platz: `${P}[data-form="vorschau"]`,
       // In the editor the preview is under „Vorschau“ (below 1280 px) or beside the HTML (from 1280 px).
-      oeffnen: async (p) => {
-        const art = p.getByRole('group', { name: 'Art' });
-        await art.getByRole('button', { name: p.viewportSize().width < 1280 ? 'Vorschau' : 'HTML', exact: true }).click();
-      },
+      oeffnen: (p) => mailView(p, p.viewportSize().width < 1280 ? 'Vorschau' : 'HTML'),
       // Below that the preview is under the form (scroll so that it is visible); from 1280 px it stands beside it and
       // sticks.
       scroll: (breite) => (breite < 1280 ? '#vorschau-titel' : null),

@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
-import { mailJa, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
+import { plainVersion, mailJa, setScreenshotColorScheme, blockPalette, fromMenu, mailView } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', MAIL_EDITOR_IMAGES: IMAGES } =
   process.env;
@@ -98,11 +98,23 @@ const editor = p.getByTestId('mail-editor');
 const canvas = p.getByTestId('mail-canvas');
 const blocks = canvas.getByTestId('mail-block');
 const palette = p.getByTestId('block-palette');
-const kind = (label) => palette.getByRole('button', { name: new RegExp(`^${label}`) });
-const mode = (name) => editor.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+/** Adds a block of the kind at the end of the mail, out of the choice behind "+ Baustein" (card BB05585F). */
+const addKind = async (label) => {
+  await closeBlock();
+  await (await blockPalette(p)).getByRole('button', { name: new RegExp(`^${label}`) }).click();
+};
+/** An open block takes the place of the send card (on a phone it is a sheet); "Fertig" closes it. */
+const closeBlock = async () => {
+  const done = p.getByTestId('block-panel').getByRole('button', { name: 'Fertig' });
+  if (await done.isVisible()) await done.click();
+};
+const mode = (name) => mailView(p, name);
+/** Keeps or saves the draft with the entry in "⋯". */
+const press = () => fromMenu(p, /^(Speichern|Fassung festhalten|Fassung gesichert)$/);
+const keptShown = (options) => p.getByTestId('save-state').filter({ hasText: /Als Fassung gesichert/ }).waitFor(options);
 const settings = p.getByTestId('block-settings');
 const state = p.getByTestId('save-state');
-const saved = () => state.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
 const block = (n) => blocks.nth(n);
 /** Waits until the mail in the editor shows `text` (it is rebuilt by the program after a short pause). */
 const shows = (text) => canvas.getByText(text).first().waitFor();
@@ -131,7 +143,7 @@ async function image(name, focus = editor) {
 // ---------------------------------------------------------------- Empty mail: two ways to start
 await p.goto(`${BASE}/admin/drafts/new`);
 await p.getByTestId('mail-empty').waitFor();
-assert.equal(await mode('Gestalten').getAttribute('aria-pressed'), 'true', 'a new draft starts in „Gestalten“');
+assert.equal(await p.getByRole('button', { name: 'Zurück zur Mail' }).count(), 0, 'a new draft starts on the canvas');
 await image('leer');
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Neues aus der Beispielpraxis');
 await p.getByRole('button', { name: 'Überschrift und Text' }).click();
@@ -141,7 +153,7 @@ assert.equal(await blocks.count(), 2);
 async function settingsInView(where, panel = settings) {
   const box = await panel.boundingBox();
   const view = p.viewportSize();
-  assert.ok(box && box.y >= 0 && box.y < view.height - 120, `${where}: settings out of view ${JSON.stringify(box)}`);
+  assert.ok(box && box.y >= 0 && (box.y < view.height - 120 || box.y + box.height <= view.height), `${where}: settings out of view ${JSON.stringify(box)}`);
 }
 
 // ---------------------------------------------------------------- Change a block: the mail follows
@@ -167,29 +179,23 @@ assert.equal(await canvas.locator('strong', { hasText: 'Garten' }).count(), 1, '
   assert.equal(asked, 0, 'an open mail is built again and again');
 }
 
-// ---------------------------------------------------------------- Drag a block in, between heading and text
-// HTML drag and drop with one shared DataTransfer, as the browser does it (a mouse drag in a scrolled page is flaky).
-async function drag(source, target) {
-  const data = await p.evaluateHandle(() => new DataTransfer());
-  await source.dispatchEvent('dragstart', { dataTransfer: data });
-  await target.dispatchEvent('dragenter', { dataTransfer: data });
-  await target.dispatchEvent('dragover', { dataTransfer: data });
-  await target.dispatchEvent('drop', { dataTransfer: data });
-  await source.dispatchEvent('dragend', { dataTransfer: data });
-}
-await drag(kind('Knopf'), canvas.locator('.drop-line').nth(1));
+// ---------------------------------------------------------------- A block between heading and text: „+ Baustein“ there
+await closeBlock();
+await canvas.getByRole('button', { name: 'Baustein hier einfügen' }).first().click();
+await palette.getByRole('button', { name: /^Knopf/ }).click();
 await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 3);
 assert.match(await block(1).getAttribute('aria-label'), /^Knopf, Baustein 2 von 3/);
 await p.getByLabel('Beschriftung').fill('Termin buchen');
 await p.getByLabel('Link', { exact: true }).fill('javascript:alert(1)');
 await p.getByText('Baustein 2 (Knopf)').first().waitFor();
 // The text version waits for the block and says so, instead of showing an old state.
-await p.getByTestId('text-version').getByText('Die Textfassung folgt der Mail, sobald alle Bausteine vollständig sind.').waitFor();
+await plainVersion(p);
+await p.getByTestId('text-version').getByText('Sie folgt der Mail, sobald alle Bausteine vollständig sind.').waitFor();
 await image('fehler-link', canvas);
 await p.getByLabel('Link', { exact: true }).fill('https://example.test/termine');
 await shows('Termin buchen');
 assert.equal(await canvas.locator('.broken').count(), 0, 'the block is fine again');
-assert.equal(await p.getByText('Die Textfassung folgt der Mail, sobald alle Bausteine vollständig sind.').count(), 0, 'the text version follows again');
+assert.equal(await p.getByText('Sie folgt der Mail, sobald alle Bausteine vollständig sind.').count(), 0, 'the text version follows again');
 // The mail's own styles hold in the editor although the page forbids style attributes.
 assert.equal(await canvas.getByText('Termin buchen').evaluate((a) => getComputedStyle(a).color), 'rgb(255, 255, 255)');
 
@@ -208,33 +214,25 @@ assert.equal(await blocks.count(), 3);
 
 // ---------------------------------------------------------------- HTML of a mail from blocks: read-only, beside the preview
 // The image is taken before images join the mail: the preview loads images over https only, this test serves http.
-await mode('HTML').click();
+await mode('HTML');
 await p.locator('#mail-html').waitFor();
 await image('html-mit-bausteinen', p.getByRole('region', { name: 'Vorschau' }));
-await mode('Gestalten').click();
+await mode('Gestalten');
 
 // ---------------------------------------------------------------- Image from „Medien“, by link
-// The list of blocks is below the settings: after tapping an entry there, the new block's settings show from the top.
+// A new block's settings show with their button on screen, also in a low window.
 await p.setViewportSize({ width: 1280, height: 800 });
-await kind('Zwei Spalten').scrollIntoViewIfNeeded();
-await kind('Zwei Spalten').click();
+await addKind('Zwei Spalten');
 const choose = p.getByTestId('image-settings').getByRole('button', { name: 'Bild wählen' });
 await choose.waitFor();
 await p.waitForTimeout(500);
-const chooseShown = () => choose.evaluate((button) => {
-  const own = button.getBoundingClientRect(), tools = button.closest('aside').getBoundingClientRect();
-  return own.top >= Math.max(tools.top, 0) && own.bottom <= Math.min(tools.bottom, innerHeight);
-});
-assert.ok(await chooseShown(), 'two columns: „Bild wählen“ is on screen');
-// The toolbar stays on top of the scrolled column: the settings must not start underneath it.
-assert.ok(await choose.evaluate((button) => {
-  const settingsBox = button.closest('aside').firstElementChild;
-  const box = settingsBox.getBoundingClientRect();
-  return settingsBox.contains(document.elementFromPoint(box.left + box.width / 2, box.top + 6));
-}), 'two columns: the top of the settings is not covered');
+{
+  const own = await choose.boundingBox();
+  assert.ok(own.y >= 0 && own.y + own.height <= 800, `two columns: „Bild wählen“ is not on screen: ${JSON.stringify(own)}`);
+}
 await editor.getByRole('button', { name: 'Rückgängig' }).click();
 await p.setViewportSize(DESKTOP);
-await kind('Bild').click();
+await addKind('Bild');
 assert.equal(await blocks.count(), 4);
 const imageSettings = p.getByTestId('image-settings');
 await imageSettings.getByText('Noch kein Bild gewählt.').waitFor();
@@ -271,8 +269,9 @@ const id = p.url().match(/drafts\/(\d+)$/)[1];
 await saved();
 
 // ---------------------------------------------------------------- Test mail: the blocks, the image by its link
+await closeBlock();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-await p.getByText(/Test-Mail an .* verschickt/).waitFor();
+await p.getByText(/Geschickt an .*\./).waitFor();
 const sent = await (async () => {
   for (let i = 0; i < 100; i++) {
     const r = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${EDITOR}"`)}`)).json();
@@ -296,10 +295,12 @@ await imageSettings.getByText('Die Test-Mail geht erst raus, wenn das Bild eine 
 // Embedded in the mail, but the editor shows it by its link: a page has no mail parts.
 await canvas.locator(`img[src*="/media/${bareToken}/"]`).waitFor();
 await saved();
+await closeBlock();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 // The refusal comes as a message; the spam assessment names the same image as a hint.
 await p.getByRole('alert').filter({ hasText: /Das Bild in Baustein 4 hat noch keine Beschreibung/ }).waitFor();
 // The settings are long; while they scroll, the mail stays in view, so the block being set stays visible.
+await block(3).click();
 await imageSettings.getByLabel('In die Mail einbetten').scrollIntoViewIfNeeded();
 {
   const box = await block(3).boundingBox();
@@ -311,8 +312,9 @@ await p.getByLabel('Beschreibung', { exact: true }).press('Enter');
 await imageSettings.getByText('Die Test-Mail geht erst raus, wenn das Bild eine Beschreibung hat.').waitFor({ state: 'detached' });
 await canvas.locator('img[alt="Der neue Garten"]').waitFor();
 assert.equal(sql(`SELECT alt_text FROM media WHERE token = '${bareToken}'`), 'Der neue Garten');
+await closeBlock();
 await p.getByRole('button', { name: /Erneut senden|Test-Mail an mich/ }).click();
-await p.getByText(/Test-Mail an .* verschickt/).waitFor();
+await p.getByText(/Geschickt an .*\./).waitFor();
 const html = sql(`SELECT body_html FROM campaigns WHERE id = ${id}`);
 assert.ok(html.includes(`cid:media-${bareToken}@newsletter`) && html.includes('Der neue Garten'), html);
 
@@ -340,7 +342,7 @@ if (IMAGES) {
 await inbox.close();
 
 // ---------------------------------------------------------------- HTML: for experts, after asking
-await mode('HTML').click();
+await mode('HTML');
 const code = p.locator('#mail-html');
 await code.waitFor();
 assert.equal(await code.getAttribute('readonly'), '', 'blocks keep the HTML read-only');
@@ -348,15 +350,17 @@ await p.getByRole('button', { name: 'HTML bearbeiten …' }).click();
 await p.getByRole('dialog', { name: 'In HTML umwandeln?' }).waitFor();
 await image('html-umwandeln-fragen');
 await p.getByRole('button', { name: 'Abbrechen' }).click();
-await mode('Gestalten').click();
+await mode('Gestalten');
 assert.equal(await blocks.count(), 4, 'nothing changed after „Abbrechen“');
 
 // ---------------------------------------------------------------- Phone: tapping adds a block, settings below the mail
 await p.setViewportSize(PHONE);
-await kind('Trennlinie').click();
+await addKind('Trennlinie');
 assert.equal(await blocks.count(), 5);
 // A long mail on the phone: the settings of the last block come into view.
+await closeBlock();
 await block(0).click();
+await closeBlock();
 await block(4).click();
 await settingsInView('phone, last block');
 await image('bausteine', canvas);
@@ -364,7 +368,9 @@ await image('bausteine', canvas);
 for (const [device, size] of [['1280', { width: 1280, height: 800 }], ['handy', PHONE]]) {
   await p.setViewportSize(size);
   await p.evaluate(() => window.scrollTo(0, 0));
+  await closeBlock();
   await block(4).click();
+  await closeBlock();
   await block(1).click();
   await settingsInView(`chosen block, ${device}`);
   {
@@ -383,7 +389,7 @@ for (const [device, size] of [['1280', { width: 1280, height: 800 }], ['handy', 
   await setScreenshotColorScheme(p, 'light');
 }
 await p.setViewportSize(PHONE);
-await block(4).click(); // the last block chosen again: what is added later comes after it
+await closeBlock();
 // Saved by itself: the stored blocks follow.
 let stored = [];
 for (let i = 0; i < 100 && stored.length !== 5; i++) {
@@ -400,7 +406,7 @@ await p.setViewportSize(DESKTOP);
   const abroad = await browser.newContext({ locale: 'de-DE', timezoneId: 'America/New_York', viewport: DESKTOP, storageState: await context.storageState() });
   const q = await abroad.newPage();
   await q.goto(p.url());
-  await q.getByRole('button', { name: 'Frühere Fassungen' }).click();
+  await fromMenu(q, 'Frühere Fassungen');
   const list = q.getByTestId('version-history');
   await list.getByRole('button', { name: /^Fassung / }).first().waitFor();
   assert.match(await list.innerText(), /16\.01\.2026, 00:30/, 'German time in a browser set to New York');
@@ -408,7 +414,7 @@ await p.setViewportSize(DESKTOP);
 }
 
 // ---------------------------------------------------------------- Earlier versions: the draft as it was created comes back
-await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await fromMenu(p, 'Frühere Fassungen');
 const versions = p.getByTestId('version-history');
 await versions.getByRole('button', { name: /^Fassung / }).first().waitFor();
 await image('fruehere-fassungen', null);
@@ -423,14 +429,14 @@ await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-bloc
 stored = JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`) || '[]');
 assert.deepEqual(stored.map((b) => b.type), ['heading', 'text', 'button', 'image'], 'the draft as created, without the divider');
 // What was there before the restore is an earlier version now.
-await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await fromMenu(p, 'Frühere Fassungen');
 await versions.getByRole('button', { name: /^Fassung / }).first().waitFor();
 assert.ok((await versions.getByRole('button', { name: /^Fassung / }).count()) > count);
 await p.keyboard.press('Escape');
 await versions.waitFor({ state: 'detached' });
 
 // ---------------------------------------------------------------- Two columns: image from „Medien“ beside a text
-await kind('Zwei Spalten').click();
+await addKind('Zwei Spalten');
 await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 5);
 await imageSettings.getByRole('heading', { name: 'Zwei Spalten einstellen' }).waitFor().catch(async (e) => {
   await p.screenshot({ path: `${process.env.TMPDIR ?? '/tmp'}/mail-editor-failed.png`, fullPage: true });
@@ -472,10 +478,6 @@ assert.equal(stored[4].type, 'columns');
 assert.equal(stored[4].image_right, true);
 
 // ---------------------------------------------------------------- Workspace (card 8F14B715): save button, width, fullscreen, versions
-const saveButton = editor.getByRole('button', { name: 'Speichern', exact: true });
-// A saved draft: the button names what pressing it does now, and says afterwards that it did.
-const savedButton = editor.getByRole('button', { name: 'Fassung festhalten', exact: true });
-const keptButton = editor.getByRole('button', { name: 'Fassung gesichert', exact: true });
 const saveState = p.getByTestId('save-state');
 const storedSubject = () => sql(`SELECT subject FROM campaigns WHERE id = ${id}`);
 const isStored = async (subject) => {
@@ -483,33 +485,27 @@ const isStored = async (subject) => {
   assert.equal(storedSubject(), subject);
 };
 const subjectField = p.getByRole('textbox', { name: 'Betreff' });
-await mode('Gestalten').click();
-await savedButton.waitFor();
-assert.ok(!(await savedButton.isDisabled()), 'a saved draft can still be pressed: it keeps this state as a version');
+await closeBlock();
+await mode('Gestalten');
+await p.getByRole('button', { name: 'Mehr', exact: true }).click();
+assert.ok(await p.getByTestId('more-menu').getByRole('button', { name: 'Fassung festhalten' }).isEnabled(), 'a saved draft can still be pressed: it keeps this state as a version');
+await p.keyboard.press('Escape');
 // Ctrl/Cmd+S saves at once, without waiting for the pause after typing.
-// The picture of the unsaved state has to be taken before the pause after typing is over: one shot, not all four.
-if (IMAGES) {
-  await subjectField.fill('Sprechzeiten im Januar');
-  await p.waitForTimeout(250); // the button's colour fades in
-  await p.screenshot({ path: `${IMAGES}/speichern-offen-rechner-hell.png` });
-  await savedButton.waitFor();
-}
 await subjectField.fill('Sprechzeiten ab Januar');
-await saveButton.waitFor();
 await saveState.filter({ hasText: 'Noch nicht gespeichert' }).waitFor();
 await Promise.all([
   p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${id}`), { timeout: 600 }),
   p.keyboard.press('ControlOrMeta+s'),
 ]);
 await isStored('Sprechzeiten ab Januar');
-await savedButton.waitFor();
+await saved();
 await image('speichern-gespeichert', null);
 await subjectField.fill('Sprechzeiten ab Februar');
-await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${id}`), { timeout: 600 }), saveButton.click()]);
+await press();
 await isStored('Sprechzeiten ab Februar');
 
 // The HTML field takes the whole width of the editor.
-await mode('HTML').click();
+await mode('HTML');
 const htmlField = p.locator('#mail-html');
 await htmlField.waitFor();
 const widths = async () => ({ field: (await htmlField.boundingBox()).width, editor: (await editor.boundingBox()).width });
@@ -518,7 +514,7 @@ assert.ok(w.field > w.editor * 0.9, `HTML field uses ${w.field} of ${w.editor} p
 await image('html-breite', htmlField);
 
 // Fullscreen: only the editor, over the whole window, Escape leads back.
-await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+await fromMenu(p, 'Vollbild');
 let box = await editor.boundingBox();
 assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, DESKTOP.width, DESKTOP.height], 'the editor fills the window');
 assert.ok(await p.locator('#leiste').evaluate((el) => el.closest('[inert]') !== null), 'navigation behind the editor is inert');
@@ -527,21 +523,22 @@ w = await widths();
 const shown = await editor.getByRole('region', { name: 'Vorschau' }).boundingBox();
 assert.ok(w.field > DESKTOP.width * 0.4 && shown.x > (await htmlField.boundingBox()).x + w.field, 'code and preview side by side');
 await p.keyboard.press('Escape');
-await editor.getByRole('button', { name: 'Vollbild', exact: true }).waitFor();
+await editor.getByRole('button', { name: 'Vollbild beenden' }).waitFor({ state: 'detached' });
 assert.equal(await p.locator('[inert] #betreff').count(), 0);
-await mode('Gestalten').click();
-await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+await mode('Gestalten');
+await fromMenu(p, 'Vollbild');
 await image('vollbild-gestalten', null);
 await editor.getByRole('button', { name: 'Vollbild beenden' }).click();
 assert.ok((await editor.boundingBox()).width < DESKTOP.width);
 
 // Card 7A0B5C05: pressing the button confirms visibly, then offers the same again.
-await savedButton.click();
-await keptButton.waitFor();
+await saved();
+await press();
+await keptShown();
 await image('fassung-festgehalten', null);
-await savedButton.waitFor({ timeout: 8000 });
+await saved();
 // The newest entry is what is there now: marked so, and nothing to bring back.
-const history = () => editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+const history = () => fromMenu(p, 'Frühere Fassungen');
 const entries = versions.getByRole('button', { name: /^Fassung / });
 const restoreAsk = versions.getByRole('button', { name: 'Wiederherstellen …' });
 await history();
@@ -556,9 +553,10 @@ await versions.waitFor({ state: 'detached' });
 await blocks.nth(3).click();
 const embed = imageSettings.getByLabel('In die Mail einbetten');
 await embed.click();
-await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
-await savedButton.click();
-await keptButton.waitFor();
+await saveState.filter({ hasText: /^Gespeichert/ }).waitFor();
+await press();
+await keptShown();
+await closeBlock();
 await history();
 await entries.nth(1).click();
 await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
@@ -572,8 +570,9 @@ await versions.waitFor({ state: 'detached' });
 // Version history: preview of an older version, comparison with what is there now, restore.
 await blocks.first().click();
 await p.getByLabel('Überschrift', { exact: true }).fill('Neue Sprechzeiten');
-await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
-await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await saveState.filter({ hasText: /^Gespeichert/ }).waitFor();
+await closeBlock();
+await fromMenu(p, 'Frühere Fassungen');
 await versions.getByRole('button', { name: /^Fassung / }).last().click();
 await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
 await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
@@ -591,33 +590,19 @@ await versions.waitFor({ state: 'detached' });
 await p.waitForFunction(() => !document.querySelector('[data-testid="mail-canvas"]')?.textContent.includes('Neue Sprechzeiten'));
 assert.notDeepEqual(JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`)), before);
 
-// Phone: save button and fullscreen are there too, nothing is wider than the screen.
+// Phone: keeping a version, fullscreen and the history are there too, nothing is wider than the screen.
 await p.setViewportSize(PHONE);
-await savedButton.waitFor();
-const floating = await savedButton.boundingBox();
-assert.ok(floating.y + floating.height <= PHONE.height && floating.y > PHONE.height - 80, 'the save button is at the bottom of the phone screen');
-// Scrolled to the end, nothing of the page stays under the button.
-await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-await p.waitForTimeout(300);
-const lowest = await p.evaluate(() => Math.max(...[...document.querySelectorAll('main *')].filter((e) => !e.closest('.mail-save') && e.getClientRects().length && getComputedStyle(e).position !== 'fixed').map((e) => e.getBoundingClientRect().bottom)));
-assert.ok(lowest <= floating.y, `content under the button: ${lowest} > ${floating.y}`);
-await image('knopf-unten-handy', null);
-await savedButton.click();
-await keptButton.waitFor();
-// The bar covers what scrolls behind it, in dark mode too.
+await press();
+await keptShown();
 await setScreenshotColorScheme(p, 'dark');
-await p.waitForTimeout(300);
-const fill = await keptButton.evaluate((el) => getComputedStyle(el).backgroundColor);
-assert.doesNotMatch(fill, /transparent|\/ 0?\.\d+\)|rgba\(.*, 0(\.\d+)?\)/, `the phone bar is see-through: ${fill}`);
 await setScreenshotColorScheme(p, 'light');
 await image('fassung-festgehalten-handy', null);
-await savedButton.waitFor({ timeout: 8000 });
-await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+await fromMenu(p, 'Vollbild');
 box = await editor.boundingBox();
 assert.deepEqual([box.x, box.y, box.width], [0, 0, PHONE.width]);
 await image('vollbild-handy', null);
 await editor.getByRole('button', { name: 'Vollbild beenden' }).click();
-await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await fromMenu(p, 'Frühere Fassungen');
 await versions.getByRole('button', { name: /^Fassung / }).first().click();
 await versions.getByRole('region', { name: 'Diese Fassung' }).waitFor();
 assert.ok(await versions.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the history fits the phone');
@@ -629,7 +614,7 @@ await p.setViewportSize(DESKTOP);
 await p.setViewportSize({ width: 1280, height: 800 });
 await p.goto(`${BASE}/admin/drafts/new`);
 await subjectField.fill('Wortlaut im HTML');
-await mode('HTML').click();
+await mode('HTML');
 await p.locator('#mail-html').fill('<p>Erster Wortlaut</p>');
 // Texts stay on the buttons at laptop width, not only icons.
 for (const name of ['Vollbild', 'Speichern', 'Entwurf anlegen']) {
@@ -637,26 +622,26 @@ for (const name of ['Vollbild', 'Speichern', 'Entwurf anlegen']) {
   if (await named.count()) assert.match(await named.innerText(), new RegExp(name), `${name} has its text at 1280 px`);
 }
 // Refused in fullscreen (no text version yet): fullscreen ends, the reason is on the page.
-await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+await fromMenu(p, 'Vollbild');
 await editor.getByRole('button', { name: 'Vollbild beenden' }).waitFor();
 await editor.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await editor.getByRole('button', { name: 'Vollbild', exact: true }).waitFor();
+await editor.getByRole('button', { name: 'Vollbild beenden' }).waitFor({ state: 'detached' });
 assert.equal(await editor.getByRole('button', { name: 'Vollbild beenden' }).count(), 0, 'fullscreen is left when the draft is not created');
 await p.getByText('Bitte einen Text eingeben.').first().waitFor();
 assert.equal(await p.locator('[inert] #betreff, [inert] #leiste, #leiste[inert]').count(), 0, 'nothing stays locked behind the editor');
 await image('vollbild-anlegen-fehler', null);
-await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Erster Wortlaut');
-await editor.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await (await plainVersion(p)).fill('Erster Wortlaut');
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const htmlId = p.url().match(/drafts\/(\d+)$/)[1];
-await mode('HTML').click();
+await mode('HTML');
 // Saving with the button keeps the saved state as a version, also within two minutes and after the draft saved itself.
 const pressSave = async (text) => {
   await p.locator('#mail-html').fill(text);
-  await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${htmlId}`), { timeout: 3000 }), editor.getByRole('button', { name: 'Speichern', exact: true }).click()]);
+  await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${htmlId}`), { timeout: 3000 }), press()]);
   for (let i = 0; i < 100 && !sql(`SELECT body_html FROM campaigns WHERE id = ${htmlId}`).includes(text); i++) await new Promise((d) => setTimeout(d, 100));
 };
-await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+await fromMenu(p, 'Vollbild');
 await editor.getByRole('region', { name: 'Vorschau' }).locator('iframe').waitFor();
 await image('vollbild-html', null);
 await p.keyboard.press('Escape');
@@ -666,7 +651,7 @@ const versionCount = () => Number(sql(`SELECT COUNT(*) FROM campaign_versions WH
 // The version is written after the draft itself: wait for it.
 for (let i = 0; i < 100 && versionCount() < 3; i++) await new Promise((d) => setTimeout(d, 100));
 assert.equal(versionCount(), 3, 'the draft as created and both pressed states');
-await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await fromMenu(p, 'Frühere Fassungen');
 const first = versions.getByRole('button', { name: /^Fassung / }).last();
 await first.waitFor();
 assert.match(await versions.getByRole('list', { name: 'Fassungen' }).innerText(), /Fassung 1[\s\S]*Fassung 2|Fassung 2[\s\S]*Fassung 1/, 'versions are numbered');
@@ -684,16 +669,16 @@ await p.keyboard.press('Escape');
 await versions.waitFor({ state: 'detached' });
 // The draft saved itself, a few seconds pass, then „Speichern“: this state is in the history all the same.
 await p.locator('#mail-html').fill('<p>Vierter Wortlaut</p>');
-await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await saveState.filter({ hasText: /^Gespeichert/ }).waitFor();
 await p.waitForTimeout(3000);
-await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${htmlId}`), { timeout: 3000 }), savedButton.click()]);
+await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${htmlId}`), { timeout: 3000 }), press()]);
 for (let i = 0; i < 100 && versionCount() < 4; i++) await new Promise((d) => setTimeout(d, 100));
 assert.equal(versionCount(), 4, 'pressing save after the automatic save keeps this state');
 assert.match(sql(`SELECT body_html FROM campaign_versions WHERE campaign_id = ${htmlId} ORDER BY id DESC LIMIT 1`), /Vierter Wortlaut/);
 // Only a link changed: the comparison finds it.
 await pressSave('<p><a href="https://example.test/alt">Termin</a></p>');
 await pressSave('<p><a href="https://example.test/neu">Termin</a></p>');
-await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await fromMenu(p, 'Frühere Fassungen');
 await versions.getByRole('button', { name: /^Fassung / }).nth(1).click();
 await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
 await htmlDiff.locator('ins').filter({ hasText: 'example.test/alt' }).first().waitFor();
@@ -710,53 +695,44 @@ const secondToken = medium('praxis-eingang.png', 'Eingang der Praxis');
 await p.goto(`${BASE}/admin/drafts/new`);
 await subjectField.fill('Bilder im Vergleich');
 const chooseImage = async (filename) => {
-  await kind('Bild').click();
+  await addKind('Bild');
   await p.getByTestId('image-settings').getByRole('button', { name: 'Bild wählen' }).click();
   await p.getByTestId('media-picker').getByRole('button', { name: filename }).click();
 };
-await kind('Überschrift').click();
+// A new mail starts with one of three ways; more blocks come with "+ Baustein" after that.
+await p.getByRole('button', { name: 'Überschrift und Text' }).click();
+await block(1).click();
+await block(1).getByRole('button', { name: 'Löschen' }).click();
+await block(0).click();
 await p.getByLabel('Überschrift', { exact: true }).fill('Unsere Räume');
 await chooseImage(/praxis-garten\.png/);
 await chooseImage(/praxis-eingang\.png/);
 await canvas.locator(`img[src*="/media/${secondToken}/"]`).waitFor();
-await editor.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const imagesId = p.url().match(/drafts\/(\d+)$/)[1];
 const imageVersions = () => Number(sql(`SELECT COUNT(*) FROM campaign_versions WHERE campaign_id = ${imagesId}`));
 // The draft is saved: pressing says on the button that this state is kept, and then it goes back.
-await savedButton.click();
-await keptButton.waitFor({ timeout: 3000 });
-assert.match(await saveState.innerText(), /Als Fassung gesichert/);
+await closeBlock();
+await saved();
+await press();
+await keptShown({ timeout: 3000 });
 for (let i = 0; i < 100 && imageVersions() < 1; i++) await new Promise((d) => setTimeout(d, 100));
 assert.equal(imageVersions(), 1);
-if (IMAGES) {
-  // The answer lasts a few seconds: pressed again for each picture.
-  for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE]]) {
-    await p.setViewportSize(size);
-    for (const scheme of ['light', 'dark']) {
-      await setScreenshotColorScheme(p, scheme);
-      await savedButton.or(keptButton).click();
-      await keptButton.waitFor();
-      await p.waitForTimeout(400);
-      await p.screenshot({ path: `${IMAGES}/fassung-gesichert-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
-    }
-  }
-  await setScreenshotColorScheme(p, 'light');
-  await p.setViewportSize(DESKTOP);
-}
-await savedButton.waitFor({ timeout: 8000 });
+await saved();
 // A change takes the answer back at once.
-await savedButton.click();
-await keptButton.waitFor({ timeout: 3000 });
+await press();
+await keptShown({ timeout: 3000 });
 await canvas.locator(`img[src*="/media/${describedToken}/"]`).click();
 await p.getByTestId('image-settings').getByLabel('In die Mail einbetten').check();
-assert.equal(await keptButton.count(), 0, 'changed content is not called kept');
-await savedButton.waitFor();
-await savedButton.click();
-await keptButton.waitFor({ timeout: 3000 });
+assert.equal(await saveState.filter({ hasText: /Als Fassung gesichert/ }).count(), 0, 'changed content is not called kept');
+await closeBlock();
+await saved();
+await press();
+await keptShown({ timeout: 3000 });
 for (let i = 0; i < 100 && imageVersions() < 2; i++) await new Promise((d) => setTimeout(d, 100));
 assert.equal(imageVersions(), 2);
-await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await fromMenu(p, 'Frühere Fassungen');
 await versions.getByRole('button', { name: /^Fassung / }).last().click();
 await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
 const imageDiff = versions.getByTestId('version-diff');
@@ -770,14 +746,14 @@ await image('fassung-vergleich-bilder', imageDiff);
 await p.keyboard.press('Escape');
 await versions.waitFor({ state: 'detached' });
 await p.goto(`${BASE}/admin/drafts/${htmlId}`);
-await mode('HTML').click();
+await mode('HTML');
 await p.locator('#mail-html').waitFor();
 // Phone: scrolled down, the toolbar stays right under the bar at the top, never behind it.
 await p.setViewportSize(PHONE);
 await editor.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY + 250));
 await p.waitForTimeout(300);
 const bar = await p.locator('.app-topbar').boundingBox();
-const tabs = await mode('HTML').boundingBox();
+const tabs = await editor.getByRole('button', { name: 'Zurück zur Mail' }).boundingBox();
 assert.ok(tabs.y <= bar.y + bar.height + 16, `the switch between design and HTML sticks under the bar (${tabs.y})`);
 assert.ok(tabs.y >= bar.y + bar.height - 1, `the switch between design and HTML is below the bar (${tabs.y} vs ${bar.y + bar.height})`);
 if (IMAGES) {
@@ -801,10 +777,10 @@ await p.route(slowSave, async (route) => {
 await p.goto(`${BASE}/admin/drafts/${htmlId}`);
 const subject = p.getByRole('textbox', { name: 'Betreff' });
 await subject.waitFor();
-await state.filter({ hasText: 'Zuletzt gespeichert' }).waitFor();
+await saved();
 await subject.fill('Kurz vor dem Gehen getippt');
 const lateSave = p.waitForResponse((r) => r.request().method() === 'POST' && /\/admin\/api\/campaigns\/(\d+|undefined)$/.test(r.url()));
-await p.getByRole('link', { name: 'Alle Entwürfe' }).click();
+await p.getByRole('main').getByRole('link', { name: 'Entwürfe', exact: true }).click();
 const answer = await lateSave;
 assert.ok(answer.url().endsWith(`/admin/api/campaigns/${htmlId}`), `saved to ${answer.url()}`);
 assert.equal(answer.status(), 200);
@@ -819,9 +795,9 @@ await p.route(slowSave, async (route) => {
 });
 await p.goto(`${BASE}/admin/drafts/${htmlId}`);
 await subject.waitFor();
-await state.filter({ hasText: 'Zuletzt gespeichert' }).waitFor();
+await saved();
 await subject.fill('Das Speichern hängt');
-await p.getByRole('link', { name: 'Alle Entwürfe' }).click();
+await p.getByRole('main').getByRole('link', { name: 'Entwürfe', exact: true }).click();
 await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Medien', exact: true }).click();
 await p.getByText('praxis-garten.png').first().waitFor({ timeout: 25_000 });
 assert.equal(held.length, 1, 'the save is still unanswered');
@@ -832,7 +808,7 @@ await p.unrouteAll({ behavior: 'wait' });
 await p.goto(`${BASE}/admin/drafts/new`);
 await subject.fill('Mit Bild aus „Medien“');
 await p.getByRole('button', { name: 'Überschrift und Text' }).click();
-await kind('Bild').click();
+await addKind('Bild');
 await imageSettings.getByRole('button', { name: 'Bild wählen' }).click();
 await picker.getByRole('button', { name: /praxis-garten\.png/ }).click();
 await p.getByLabel('Beschreibung', { exact: true }).waitFor();

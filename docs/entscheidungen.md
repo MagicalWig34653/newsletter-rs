@@ -4735,6 +4735,37 @@ Lino: „Ich will einfach nur diese Mail bearbeiten können.“ Step 1 covers on
 - **Detailed overview unchanged:** its tile „Angemeldet“ still counts undeliverable subscribers while its list leaves
   them out; to be decided separately.
 
+## 2026-12-28 – Write, check, send: one next step per page (card BB05585F)
+
+Built as in `docs/konzept/write-send-simplify.md` (accepted 25.12., review B16BEA0E). Where the concept was silent or
+had to give way:
+
+- **Send column:** before the test mail it offers only „Test-Mail an mich“; code, time and „Senden“ appear afterwards.
+  **Reason:** the concept, one next step.
+- **Phone:** before the test mail its button stays at the lower edge. It is the action of this page, not a navigation bar
+  (those stay gone, card 6623D0B7).
+- **Below 1280 px** the draft shows the mail first and the send steps below it. This replaces „Versand at the top“
+  (19.12.) and the order of card 43D0909A. **Reason:** the concept, first the mail.
+- **Compact editor in drafts only:** blocks are added with „+ Baustein“; dragging from the list of blocks is gone
+  there. A new draft offers three starts first. Mails to readers keep the old editor. **Reason:** fewer controls.
+- **„⋯“** holds what is needed seldom (other views of the mail, width, full screen, AI help, keeping a version, history,
+  converting a pasted mail). Nothing was removed. „Gespeichert“ stands in the head, who saved and when in „⋯“.
+- **„Zahlen und Verlauf anzeigen“** on the overview is closed on every visit; the choice is not remembered.
+- **Words:** „senden/gesendet“ instead of „versenden/verschickt/freigeben“ on the way to a sent newsletter; the pages
+  keep the name „Versände“. A finished send reads „fertig gesendet“.
+- **Report of a send:** one column that scrolls inside itself, the preview of the mail folded until the send is done.
+- **Warnings on the overview** stand only when there is one; the line „Keine Hinweise“ is gone (concept). This replaces
+  its placeholder role of card 23B1B90B: when a warning arrives after loading, the cards move down by that line once.
+  `e2e/laden-sprung.mjs` reports this case instead of failing on it.
+
+## 2026-12-29 – Card view and the newer pages of main together (card BB05585F, merge)
+
+- **Overview:** „Einfach“ shows the six tiles of card FBC41CA2 (approved 29.12.), with the started newsletter above them;
+  „Ausführlich“ shows the cards of BB05585F with the figures folded. **Reason:** the newer approval decides the simple
+  view; both keep the next step („Neuen Newsletter schreiben“, „Weiterschreiben“) on top.
+- **Report of a send:** one column as built for BB05585F; „Einfach“ shows the sentences of card 52DE217A there, without
+  the preview. Words stay „senden/gesendet“, also on the simple pages.
+
 ## 2026-12-27 – Domain cards with their DNS entries (card 3E4351D2)
 
 - **Where uses come from:** the table `domains` holds only what was added by hand (the three purposes) and the last

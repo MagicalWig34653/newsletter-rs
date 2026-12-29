@@ -465,9 +465,12 @@ await picker.getByRole('button', { name: /flyer-sommerfest\.pdf/ }).click();
 assert.equal(await field.inputValue(), `Alle Infos stehen [im Flyer](${pdfAddress}).`);
 await shoot('pdf-text-block', { target: blockSettings });
 // The image block offers no PDF.
-await p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ }).waitFor();
+// An open block hides the send column on the computer.
+const panelDone = p.getByTestId('block-panel').getByRole('button', { name: 'Fertig' });
+if (await panelDone.isVisible()) await panelDone.click();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-await p.getByText(/Test-Mail an .* verschickt/).waitFor();
+await p.getByText(/Geschickt an .*\./).waitFor();
 const mail = await (async () => {
   for (let i = 0; i < 100; i++) {
     const r = await (await fetch(`${MAILPIT_API}/api/v1/search?query=${encodeURIComponent('subject:"Einladung zum Sommerfest"')}`)).json();

@@ -69,7 +69,7 @@
       <p class="m-0 font-semibold [overflow-wrap:anywhere]">{running.betreff}</p>
       <p class="m-0 text-sm text-muted-foreground">
         <CampaignStatus status={running.status} word={running.status === 'paused' ? 'angehalten' : running.status === 'sending' ? 'im Versand' : 'Versand beginnt'} /> ·
-        <span class="font-bold text-key-small">{zahl(running.gesendet + running.fehlgeschlagen)}</span> von {zahl(total)} verschickt
+        <span class="font-bold text-key-small">{zahl(running.gesendet + running.fehlgeschlagen)}</span> von {zahl(total)} gesendet
         <span class="progress mt-1" style:--share="{((running.gesendet + running.fehlgeschlagen) / total) * 100}%"></span>
       </p>
       <p class="m-0 mt-1 flex flex-wrap items-center gap-3">
@@ -80,11 +80,11 @@
       </p>
       {#if error}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
     {:else}
-      <p class="m-0 text-muted-foreground">Gerade wird nichts verschickt.</p>
+      <p class="m-0 text-muted-foreground">Gerade wird nichts gesendet.</p>
     {/if}
   {:else if id === 'drafts'}
     <b class="figure text-[38px]">{zahl(drafts.total)}</b>
-    <p class="m-0 text-sm text-muted-foreground">{zahl(drafts.ready)} bereit zur Freigabe</p>
+    <p class="m-0 text-sm text-muted-foreground">{zahl(drafts.ready)} bereit zum Senden</p>
     <a class="quiet-link self-start" href={href('/drafts')}>Zu den Entwürfen</a>
   {:else if id === 'log'}
     {#if !entries}

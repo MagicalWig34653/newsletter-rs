@@ -8,6 +8,7 @@
     editable = true,
     error = null,
     behind = false,
+    title = 'Textfassung',
     note = 'Für Mailprogramme ohne HTML. Der Abmeldelink wird automatisch angehängt.',
   }: {
     text: string;
@@ -17,6 +18,7 @@
     error?: string | null;
     /** A block of the mail is incomplete; the text follows once it is complete. */
     behind?: boolean;
+    title?: string;
     /** What happens to one's own text on the way out (each kind of mail adds a different footer). */
     note?: string;
   } = $props();
@@ -25,7 +27,7 @@
 
 <section class="flex flex-col gap-2" aria-labelledby="text-version-title" data-testid="text-version">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h3 id="text-version-title" class="m-0 text-sm font-semibold">Textfassung</h3>
+    <h3 id="text-version-title" class="m-0 text-sm font-semibold">{title}</h3>
     {#if auto && editable}
       <label class="flex cursor-pointer items-center gap-2 text-sm">
         <input type="checkbox" class="size-4" checked={textManual} onchange={(e) => (textManual = e.currentTarget.checked)} />
@@ -38,7 +40,7 @@
     {:else if textManual}Ihr eigener Text. Er ändert sich nicht mehr mit der Mail.
     {:else}Entsteht automatisch aus der Mail, für Mailprogramme ohne HTML.{/if}
   </p>
-  {#if behind && auto && !textManual}<p class="m-0 text-xs text-amber-800 dark:text-amber-400" role="status">Die Textfassung folgt der Mail, sobald alle Bausteine vollständig sind.</p>{/if}
+  {#if behind && auto && !textManual}<p class="m-0 text-xs text-amber-800 dark:text-amber-400" role="status">Sie folgt der Mail, sobald alle Bausteine vollständig sind.</p>{/if}
   <textarea id="text" aria-labelledby="text-version-title" rows="8" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm {own ? '' : 'text-muted-foreground'}" readonly={!own || !editable} bind:value={text} aria-describedby="text-version-hinweis{error ? ' text-fehler' : ''}" aria-invalid={error ? 'true' : undefined}></textarea>
   {#if error}<p id="text-fehler" class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
 </section>

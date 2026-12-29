@@ -28,7 +28,13 @@ async function person(link, options = {}) {
 }
 const { ctx, page: p } = await person(LAYOUT_LINK);
 
+/** Figures and charts open out of the card of the recipients (card BB05585F). */
+const figures = async (page = p) => {
+  const toggle = page.getByTestId('figures-toggle');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+};
 const ready = async (page = p) => {
+  await figures(page);
   await page.locator('[data-testid="tiles"], [data-testid="overview-empty"]').first().waitFor();
   await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]'));
 };
@@ -122,7 +128,7 @@ await images('catalog', {
 await saved(() => catalog.getByRole('button', { name: 'Entwürfe in Arbeit hinzufügen' }).click());
 await catalog.waitFor({ state: 'detached' });
 assert.equal((await order()).at(-1), 'drafts');
-await p.getByTestId('tile-drafts').getByText(/bereit zur Freigabe/).waitFor();
+await p.getByTestId('tile-drafts').getByText(/bereit zum Senden/).waitFor();
 const mine = await order();
 
 // ---------------------------------------------------------------- Stored per person, also after reloading
@@ -145,7 +151,7 @@ for (const [id, name] of [['sends_chart', 'Letzte Versände'], ['running_send', 
 }
 await p.getByTestId('too-tall').waitFor();
 await button('Fertig').click();
-await p.getByTestId('tile-running_send').getByText('Gerade wird nichts verschickt.').waitFor();
+await p.getByTestId('tile-running_send').getByText('Gerade wird nichts gesendet.').waitFor();
 await p.getByTestId('tile-log').getByRole('listitem').first().waitFor();
 await p.getByTestId('tile-domains').getByRole('link', { name: 'Zu den Absendern' }).waitFor();
 await p.getByTestId('chart-sends').getByTestId('send-bar').first().waitFor();
@@ -221,6 +227,8 @@ await p.setViewportSize(PHONE);
 // Making a wide window narrow slides the sidebar out for 0.2 s, over the message; a phone never sees that.
 await p.locator('#leiste').waitFor({ state: 'hidden' });
 await toBottom();
+// The side menu still moves out of the way for a moment after the window got narrow.
+for (let i = 0; i < 20 && !(await onScreen('layout-save-error')); i++) await p.waitForTimeout(100);
 assert.ok(await onScreen('layout-save-error'), 'phone, scrolled down: the failure is on screen');
 await p.setViewportSize(DESKTOP);
 await p.unroute(layoutWrite);
@@ -253,12 +261,12 @@ await button('Anpassen').click();
 // ---------------------------------------------------------------- Everything removed, then back to the standard
 for (const id of await order()) await saved(() => p.locator(`[data-tile="${id}"] [data-control="remove"]`).click());
 await p.getByTestId('overview-empty').waitFor();
-assert.ok(await p.getByTestId('warnings').or(p.getByRole('region', { name: 'Noch offen' })).count(), 'the line of warnings stays');
+assert.ok(await p.getByTestId('recipients-card').isVisible(), 'the cards above stay');
 await button('Fertig').click();
 await open();
 await p.getByTestId('overview-empty').waitFor();
 assert.notEqual(await p.getByTestId('overview-empty').getByRole('button', { name: 'Kachel hinzufügen' }).evaluate((el) => getComputedStyle(el).backgroundColor),
-  await p.getByRole('link', { name: 'Neuer Entwurf' }).or(button('Neuer Entwurf')).evaluate((el) => getComputedStyle(el).backgroundColor), 'one main action only');
+  await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).or(button('Neuer Entwurf')).evaluate((el) => getComputedStyle(el).backgroundColor), 'one main action only');
 await images('empty', {
   desktop: 'Hier prüfen: Alle Kacheln entfernt. Zwei Wege zurück, Hinweise stehen weiter oben.',
   phone: 'Hier prüfen: Alle Kacheln entfernt (Handy).',
@@ -280,6 +288,7 @@ assert.deepEqual(await order(), STANDARD);
 // ---------------------------------------------------------------- Own arrangement cannot be read: standard, no arranging
 await p.route(layoutWrite, (route) => route.fulfill({ status: 500, json: { fehler: 'Nein' } }));
 await p.goto(`${BASE}/admin/`);
+await figures();
 await p.getByText('Ihre Anordnung konnte nicht geladen werden').waitFor();
 assert.ok(await button('Anpassen').isDisabled());
 await p.unroute(layoutWrite);
@@ -294,6 +303,7 @@ let release;
 const held = new Promise((r) => (release = r));
 await p.route(layoutWrite, async (route) => (await held, route.continue()));
 await p.goto(`${BASE}/admin/`);
+await figures();
 await p.locator('[data-testid="platzhalter"]').first().waitFor();
 await images('loading', {
   desktop: 'Hier prüfen: Die eigene Anordnung lädt noch. Platzhalter statt leerer Seite.',

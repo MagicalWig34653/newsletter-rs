@@ -10,7 +10,7 @@ import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { foto, link, mailJa, passkeyEinrichten, postfach } from '../scripts/browser-hilfen.mjs';
+import { mailView, plainVersion, foto, link, mailJa, passkeyEinrichten, postfach } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, WEBSITE_KEY, TURNSTILE_PORT, TAGS_BILDER: BILDER } = process.env;
 const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
@@ -1051,92 +1051,93 @@ const rightsSentence = /Rechten für alle Newsletter/;
 const loadError = /Die Empfängerauswahl konnte nicht geladen werden/;
 // A new draft never goes to everybody just because the tag list failed: say so, offer a retry, block creating.
 await p.route(audienceTags, (route) => route.fulfill({ status: 500, json: {} }));
-await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
 await p.getByText(loadError).waitFor({ timeout: 10000 });
 assert.ok(await p.getByRole('button', { name: 'Entwurf anlegen' }).isDisabled());
 await bilder(p, 'send-load-error-new');
 await p.unroute(audienceTags);
 await p.getByRole('button', { name: 'Erneut versuchen' }).click();
-await p.getByRole('group', { name: 'Empfänger' }).waitFor();
+await p.getByRole('button', { name: 'Ändern', exact: true }).waitFor();
 assert.ok(await p.getByRole('button', { name: 'Entwurf anlegen' }).isEnabled());
 await nav(p, 'Entwürfe');
-await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
-await h1(p, 'Neuer Entwurf');
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
+await h1(p, 'Neuer Newsletter');
 await p.getByLabel('Betreff').fill(SUBJECT);
-await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nab heute ist unser Shop geöffnet.\n\nViele Grüße\nBeispielpraxis');
+await (await plainVersion(p)).fill('Guten Tag,\n\nab heute ist unser Shop geöffnet.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });
 const box = (tag) => audience.getByRole('checkbox', { name: new RegExp(`Tag „${tag}“`) });
-/** The mail's text version: the preview sits beside „HTML“ on the computer and behind „Vorschau“ below 1280 px. */
+/** The mail's text version, in the preview of a saved draft. */
 async function showText() {
   const text = p.getByRole('button', { name: 'Text', exact: true });
-  if (!(await text.isVisible())) {
-    const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
-    await art('Vorschau').or(art('HTML')).first().waitFor();
-    await ((await art('Vorschau').isVisible()) ? art('Vorschau') : art('HTML')).click();
-  }
+  if (!(await text.isVisible())) await mailView(p, 'Vorschau');
   await text.click();
 }
-/** A saved draft keeps the tag choice closed until "Ändern"; a new one shows it at once. */
+/** Who the saved draft goes to: the number as the title, in one line who that is (card BB05585F). */
+async function audienceIs(count, phrase, timeout) {
+  await p.getByRole('heading', { name: `An ${count}`, exact: true }).waitFor({ timeout });
+  await p.getByText(phrase ? `Personen ${phrase}` : 'Alle Angemeldeten', { exact: true }).waitFor({ timeout });
+}
+/** The tag choice stays closed until "Ändern". */
 async function openChoice() {
   const change = p.getByRole('button', { name: 'Ändern', exact: true });
   const close = p.getByRole('button', { name: 'Fertig', exact: true });
-  await change.or(close).or(audience.getByRole('checkbox').first()).waitFor();
+  await change.or(close).or(audience.getByRole('checkbox').first()).first().waitFor();
   if (await change.isVisible()) await change.click();
 }
 await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (3 Personen)' }).check();
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, SUBJECT);
-await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
+await audienceIs('3 Personen', 'mit dem Tag „Shop-Eröffnung“');
 await showText();
 await p.getByText(/Sie sich bei .* für „Shop-Eröffnung“ eingetragen haben/).waitFor();
 await bilder(p, 'send-draft');
 // Changing the audience saves by itself; the number of the old choice does not stay.
 await openChoice();
 await box('Shop-Eröffnung').uncheck();
-await p.getByText(/Danach geht der Newsletter an [\d.]+ angemeldete/).waitFor({ timeout: 10000 });
-assert.equal(await p.getByText('mit dem Tag „Shop-Eröffnung“.', { exact: false }).count(), 0);
+await p.getByText('Alle Angemeldeten', { exact: true }).waitFor({ timeout: 10000 });
+assert.equal(await p.getByText('Personen mit dem Tag „Shop-Eröffnung“', { exact: true }).count(), 0);
 await bilder(p, 'send-audience-changed');
 await box('Shop-Eröffnung').check();
-await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor({ timeout: 10000 });
+await audienceIs('3 Personen', 'mit dem Tag „Shop-Eröffnung“', 10000);
 await p.reload();
 await h1(p, SUBJECT);
-await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
+await audienceIs('3 Personen', 'mit dem Tag „Shop-Eröffnung“');
 await showText();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
+await p.getByText('Geschickt an chef@example.test.').waitFor();
 const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
 assert.match(testMail, /an 3 Personen mit dem Tag „Shop-Eröffnung“/);
 await p.getByLabel('Code aus der Test-Mail').fill(testMail.match(/Freigabe-Code: (\d{6})/)[1]);
 await bilder(p, 'send-release');
-await p.getByRole('button', { name: 'An 3 Empfänger freigeben und versenden' }).click();
+await p.getByRole('button', { name: 'An 3 Personen senden' }).click();
 await h1(p, SUBJECT);
 await p.getByText('Empfänger: Tag „Shop-Eröffnung“').waitFor();
 const shopMail = await mail('tags-anna@example.test', SUBJECT);
 await mail('tags-ben@example.test', SUBJECT);
-await p.getByText(/fertig verschickt/).first().waitFor({ timeout: 20000 });
+await p.getByText(/fertig gesendet/).first().waitFor({ timeout: 20000 });
 await mail('tags-cem@example.test', SUBJECT); // assigned without confirmation
 assert.match(shopMail, /für „Shop-Eröffnung“ eingetragen haben/);
 await bilder(p, 'send-report');
 await nav(p, 'Versände');
-await p.getByText('Tag „Shop-Eröffnung“ · 3 Empfänger').waitFor();
+await p.getByRole('link', { name: new RegExp(SUBJECT) }).filter({ hasText: '3 von 3 zugestellt' }).getByText('Tag „Shop-Eröffnung“').waitFor();
 await bilder(p, 'send-list');
 await leser.goto(link(shopMail, '/preregistration/unsubscribe'));
 await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
 await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
 await nav(p, 'Entwürfe');
-await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
 await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (2 Personen)' }).waitFor();
 // Nobody has entered this tag yet; later the tag is deleted while the draft still names it.
-await h1(p, 'Neuer Entwurf');
+await h1(p, 'Neuer Newsletter');
 await p.getByLabel('Betreff').fill('Herbstfest');
-await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nbis Samstag.');
+await (await plainVersion(p)).fill('Guten Tag,\n\nbis Samstag.');
 await audience.getByRole('checkbox', { name: 'Tag „Herbstfest“ (0 Personen)' }).check();
-await p.getByText('Freigeben geht erst, wenn jemand dazu passt.').waitFor();
+await p.getByText('Senden geht erst, wenn jemand dazu passt.').waitFor();
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, 'Herbstfest');
-await p.getByText('Danach geht der Newsletter an 0 Personen mit dem Tag „Herbstfest“.').waitFor();
+await audienceIs('0 Personen', 'mit dem Tag „Herbstfest“');
 await bilder(p, 'send-nobody');
 const draftUrl = p.url();
 // While the tag list loads or after it failed, nobody is told they lack rights.
@@ -1161,7 +1162,7 @@ await audience.waitFor();
 await p.route(audienceTags, (route) => route.fulfill({ json: { allowed: false, tags: [] } }));
 await p.reload();
 await p.getByText(/Dieser Entwurf geht nur an Personen mit dem Tag „Herbstfest“/).waitFor({ timeout: 10000 });
-assert.equal(await p.getByRole('button', { name: /Speichern|Test-Mail|freigeben und versenden/ }).count(), 0);
+assert.equal(await p.getByRole('button', { name: /Speichern|Test-Mail|senden$/ }).count(), 0);
 await bilder(p, 'send-no-rights');
 await p.unroute(audienceTags);
 await p.goto(draftUrl);
@@ -1173,7 +1174,7 @@ await dialog(p).waitFor({ state: 'hidden' });
 await p.goto(draftUrl);
 await p.getByText('Ein gewählter Tag wurde gelöscht. Bitte den Haken entfernen und neu wählen.').waitFor();
 await audience.getByRole('checkbox', { name: 'Gelöschter Tag' }).waitFor();
-await p.getByText('Freigeben geht erst, wenn neue Empfänger gewählt sind.').waitFor();
+await p.getByText('Senden geht erst, wenn neue Empfänger gewählt sind.').waitFor();
 await bilder(p, 'send-tag-deleted');
 await nav(p, 'Tags');
 await h1(p, 'Tags');
@@ -1204,10 +1205,10 @@ for (const [email, tag, name] of [
 /** New draft to both tags, test mail, release; returns the subject. */
 async function sendToBoth(word, subject, people, phrase) {
   await nav(p, 'Entwürfe');
-  await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
-  await h1(p, 'Neuer Entwurf');
+  await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
+  await h1(p, 'Neuer Newsletter');
   await p.getByLabel('Betreff').fill(subject);
-  await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nam Samstag gibt es einen neuen Kurs.\n\nViele Grüße\nBeispielpraxis');
+  await (await plainVersion(p)).fill('Guten Tag,\n\nam Samstag gibt es einen neuen Kurs.\n\nViele Grüße\nBeispielpraxis');
   await openChoice();
   await box('Stammkunden').check();
   await box('Workshops').check();
@@ -1217,12 +1218,12 @@ async function sendToBoth(word, subject, people, phrase) {
   await p.getByText('Geht an 3 Personen mit dem Tag „Stammkunden“ oder „Workshops“.', { exact: false }).waitFor();
   if (word === 'and') for (const tag of ['Stammkunden', 'Workshops']) await bucketOf(tag).selectOption('all');
   await p.getByText(`Geht an ${people} ${phrase}.`, { exact: false }).waitFor();
+  await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+  await h1(p, subject);
+  await audienceIs(people, phrase);
   await showText();
   await p.getByText(/Sie sich bei .* für „Stammkunden“ (und|oder) „Workshops“ eingetragen haben/).waitFor();
   await bilder(p, `send-several-${word}`);
-  await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-  await h1(p, subject);
-  await p.getByText(`Danach geht der Newsletter an ${people} ${phrase}.`).waitFor();
   // The saved choice comes back after a reload.
   await p.reload();
   await h1(p, subject);
@@ -1230,16 +1231,16 @@ async function sendToBoth(word, subject, people, phrase) {
   assert.ok(await box('Stammkunden').isChecked() && await box('Workshops').isChecked());
   assert.equal(await audience.getByRole('combobox', { name: 'Fach für Tag „Workshops“' }).inputValue(), word === 'and' ? 'all' : 'any');
   await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-  await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
+  await p.getByText('Geschickt an chef@example.test.').waitFor();
   const test = await mail('chef@example.test', `[Test] ${subject}`);
   assert.ok(test.includes(`an ${people} ${phrase}.`), test);
   await p.getByLabel('Code aus der Test-Mail').fill(test.match(/Freigabe-Code: (\d{6})/)[1]);
   if (word === 'or') await bilder(p, 'send-several-release');
-  await p.getByRole('button', { name: /freigeben und versenden/ }).click();
+  await p.getByRole('button', { name: /^An .* senden$/ }).click();
   await h1(p, subject);
-  await p.getByText(/fertig verschickt/).first().waitFor({ timeout: 20000 });
+  await p.getByText(/fertig gesendet/).first().waitFor({ timeout: 20000 });
   // Once everything is out, no notice still says the mails are being sent.
-  await p.getByText('nach und nach verschickt', { exact: false }).waitFor({ state: 'detached', timeout: 5000 });
+  await p.getByText('nach und nach gesendet', { exact: false }).waitFor({ state: 'detached', timeout: 5000 });
 }
 
 await sendToBoth('or', 'Neuer Kurs am Samstag', '3 Personen', 'mit dem Tag „Stammkunden“ oder „Workshops“');
@@ -1253,16 +1254,16 @@ for (const email of [EMIL, FRIDA]) {
   assert.equal((await knownMessages(email, 'Vorab für Stammkunden')).size, 0, `"and" reached ${email}`);
 }
 await nav(p, 'Versände');
-await p.getByText('Tags „Stammkunden“ und „Workshops“ · 1 Empfänger').waitFor();
-await p.getByText('Tag „Stammkunden“ oder „Workshops“ · 3 Empfänger').waitFor();
+await p.getByRole('link', { name: /Vorab für Stammkunden/ }).filter({ hasText: '1 von 1 zugestellt' }).getByText('Tags „Stammkunden“ und „Workshops“').waitFor();
+await p.getByRole('link', { name: /Neuer Kurs am Samstag/ }).filter({ hasText: '3 von 3 zugestellt' }).getByText('Tag „Stammkunden“ oder „Workshops“').waitFor();
 await bilder(p, 'send-several-list');
 
 // Three buckets per tag (card 120147AB): must have all, must have at least one, must have none.
 await nav(p, 'Entwürfe');
-await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
-await h1(p, 'Neuer Entwurf');
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
+await h1(p, 'Neuer Newsletter');
 await p.getByLabel('Betreff').fill('Nur Stammkunden ohne Workshop');
-await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nein Hinweis nur für Stammkunden.\n\nViele Grüße\nBeispielpraxis');
+await (await plainVersion(p)).fill('Guten Tag,\n\nein Hinweis nur für Stammkunden.\n\nViele Grüße\nBeispielpraxis');
 await openChoice();
 await box('Stammkunden').check();
 await box('Workshops').check();
@@ -1281,7 +1282,7 @@ await bucketSelect('Workshops').selectOption('none');
 await p.getByText('Geht an 1 Person mit dem Tag „Stammkunden“, ohne den Tag „Workshops“.', { exact: false }).waitFor();
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, 'Nur Stammkunden ohne Workshop');
-await p.getByText('Danach geht der Newsletter an 1 Person mit dem Tag „Stammkunden“, ohne den Tag „Workshops“.').waitFor();
+await audienceIs('1 Person', 'mit dem Tag „Stammkunden“, ohne den Tag „Workshops“');
 // The saved buckets come back after a reload.
 await p.reload();
 await h1(p, 'Nur Stammkunden ohne Workshop');
@@ -1293,7 +1294,7 @@ await bilder(p, 'send-buckets-saved');
 // The count of an unsaved choice fails: say so and offer a retry instead of counting for ever.
 const counting = '**/admin/api/campaigns/tags?*';
 await nav(p, 'Entwürfe');
-await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
 await p.route(counting, (route) => route.fulfill({ status: 500, json: {} }));
 await openChoice();
 await box('Stammkunden').check();
@@ -1318,16 +1319,16 @@ p.once('dialog', (d) => {
 });
 await nav(p, 'Entwürfe');
 assert.match(question, /noch nicht angelegt/);
-await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
 await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Stammkunden“ (1 Person)' }).waitFor();
 await audience.getByRole('checkbox', { name: 'Tag „Workshops“ (1 Person)' }).waitFor();
 // Two tags in a saved draft: without rights, and after one of them was deleted.
 await nav(p, 'Entwürfe');
-await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
-await h1(p, 'Neuer Entwurf');
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
+await h1(p, 'Neuer Newsletter');
 await p.getByLabel('Betreff').fill('Kurse im Frühjahr');
-await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nbis bald.');
+await (await plainVersion(p)).fill('Guten Tag,\n\nbis bald.');
 await openChoice();
 await box('Stammkunden').check();
 await box('Workshops').check();
