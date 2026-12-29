@@ -6891,6 +6891,92 @@ async fn x_form_script_is_served_for_other_websites_and_revalidated() {
     }
 }
 
+/// Card 656D40E8: without the script a browser posts the form itself and shows the answer as a page. The reader gets a
+/// sentence and a way on instead of JSON, and nothing is stored. The script's own requests keep their JSON.
+#[tokio::test]
+async fn x_form_without_the_script_answers_with_a_readable_page() {
+    let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
+    let mut mcp = app.mcp(&[]);
+    let (err, text, way) = mcp.werkzeug(
+        "optin_way_save",
+        json!({"name": "Ohne Skript", "integration": "domain", "publish": true}),
+    );
+    assert!(!err, "{text}");
+    let url = format!(
+        "{}/api/ways/{}",
+        app.base,
+        way["public_id"].as_str().unwrap()
+    );
+    let email = unique("noscript");
+    let native = |url: String| {
+        app.http
+            .post(url)
+            .header("origin", "https://www.example.test")
+            .form(&[
+                ("email", email.as_str()),
+                ("consent", "on"),
+                ("website", ""),
+            ])
+            .send()
+    };
+    let answer = native(url.clone()).await.unwrap();
+    assert_eq!(answer.status(), 400);
+    let kind = answer.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(kind.starts_with("text/html"), "{kind}");
+    let page = answer.text().await.unwrap();
+    assert!(
+        page.contains("nicht angekommen") && page.contains("nichts gespeichert"),
+        "{page}"
+    );
+    assert!(
+        page.contains(&format!("href=\"{}/subscribe\"", app.base)),
+        "{page}"
+    );
+    assert!(!page.contains("{\"") && !page.contains("<script"), "{page}");
+    // The other way a browser sends a form, and a form that is gone: a page as well.
+    let multipart = app
+        .http
+        .post(&url)
+        .header("content-type", "multipart/form-data; boundary=x")
+        .body(format!(
+            "--x\r\nContent-Disposition: form-data; name=\"email\"\r\n\r\n{email}\r\n--x--\r\n"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert!(multipart.text().await.unwrap().contains("nicht angekommen"));
+    let gone = native(format!("{}/api/ways/gibt-es-nicht", app.base))
+        .await
+        .unwrap();
+    assert_eq!(gone.status(), 404);
+    assert!(
+        gone.text()
+            .await
+            .unwrap()
+            .contains("Dieses Formular gibt es nicht mehr")
+    );
+    app.wait_for_outbox().await;
+    assert!(app.mails_an(&email).await.is_empty(), "nothing may be sent");
+    // Unchanged for the script and older embed codes.
+    let broken = app
+        .http
+        .post(&url)
+        .header("content-type", "text/plain")
+        .body("kaputt")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(broken.status(), 400);
+    let v: serde_json::Value = broken.json().await.unwrap();
+    assert!(
+        v["message"].is_string() && v["fehler"] == v["message"],
+        "{v}"
+    );
+}
+
 /// Card B21060E7: second opt-in way per customer. Create the way (MCP), take the embed code, sign up from a foreign
 /// origin like the browser does (`text/plain`, no preflight), confirm from the Mailpit mail, tag is set. Turnstile
 /// per way is optional.
