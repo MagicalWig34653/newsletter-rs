@@ -4613,6 +4613,17 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   enforced by `scripts/release-gate.mjs`). **Reason:** both the test and the finding were changed to fit the grey, so
   nothing stopped it before the release.
 
+## 2026-12-29 – „Gestalten“ zeigt den Rahmen der fertigen Mail (Karte F5B8A6DB)
+
+- **Entscheidung:** Der Server liefert zu jeder Mail und Seite an Leser `frame` (Logo, Fuß-Absätze, Schrift) aus
+  denselben Funktionen, die Versand und Leserseite nutzen; die Arbeitsfläche zeigt ihn fest um die Bausteine.
+  **Grund:** eine zweite Nachbildung im Frontend würde von der fertigen Mail abweichen.
+- **Auch die Seiten** (Anmeldeseite bis „Link abgelaufen“) bekamen den Rahmen. **Grund:** dort fehlte dasselbe.
+- **Die Arbeitsfläche bleibt in der dunklen Verwaltung hell,** wie bisher; die dunkle Fassung zeigt die Vorschau.
+  **Grund:** Die Bausteine werden seit jeher hell gezeichnet; nur den Rahmen dunkel zu färben, passte nicht dazu.
+- **„Aussehen der ganzen Mail“ gibt es bei Mails an Leser nicht mehr,** die Fläche färbt nichts davon ein.
+  **Grund:** Die versendete Mail übernahm dieses Aussehen nie; die Fläche zeigt, was rausgeht.
+
 ## 2026-12-29 – Simple overview as tiles (card FBC41CA2)
 
 - **Decision:** six tiles from the tile of the detailed overview plus the last send; no charts, no arranging. Approved by
