@@ -125,7 +125,7 @@
 {#snippet copyable(key: string, label: string, text: string)}
   <!-- A long key is cut off after four lines; the button copies all of it. -->
   <span class="flex min-w-0 items-start gap-1.5">
-    <code class="min-w-0 flex-1 rounded bg-muted px-1.5 py-1 text-[13px] break-all" title={text}><span class="line-clamp-4">{text}</span></code>
+    <code class="min-w-0 flex-1 rounded bg-muted px-1.5 py-1 text-[13px] break-all" title={text}><span class="laden-wert line-clamp-4">{text}</span></code>
     <span class="relative shrink-0">
       <Button variant="outline" size="sm" class="size-8 p-0 max-lg:size-11" onclick={() => copy(key, text)} aria-label="{label} kopieren" title="Kopieren">
         {#if copied === key}<Check size={15} aria-hidden="true" />{:else}<Copy size={15} aria-hidden="true" />{/if}
@@ -141,13 +141,13 @@
   <section class="@container grid gap-3 rounded-xl border bg-card p-4" aria-labelledby="domain-{d.name}" data-testid="domain-card" data-domain={d.name} data-state={d.state}>
     <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
       <div class="min-w-0">
-        <h2 id="domain-{d.name}" class="m-0 text-[17px] font-semibold wrap-anywhere">{d.name}</h2>
+        <h2 id="domain-{d.name}" class="m-0 text-[17px] font-semibold wrap-anywhere"><span class="laden-wert">{d.name}</span></h2>
         <p class="m-0 mt-1 flex flex-wrap gap-1.5 text-[13px]">
-          {#each d.uses as use (use)}<span class="rounded-full border px-2.5 py-0.5 wrap-anywhere">{use}</span>{:else}<span class="text-muted-foreground">Wird noch nicht genutzt.</span>{/each}
+          {#each d.uses as use (use)}<span class="laden-wert rounded-full border px-2.5 py-0.5 wrap-anywhere">{use}</span>{:else}<span class="text-muted-foreground">Wird noch nicht genutzt.</span>{/each}
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2 max-sm:w-full">
-        <span role="status"><StatusLabel status={CARD_MARK[state.tone]} word={state.word} /></span>
+        <span role="status" class="laden-wert"><StatusLabel status={CARD_MARK[state.tone]} word={state.word} /></span>
         <Button variant="outline" class="min-h-9 max-lg:min-h-11" disabled={running} onclick={() => check(d.name)}>
           {#if running}<LoaderCircle size={16} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />Prüfung läuft …{:else}<RefreshCw size={16} aria-hidden="true" />Jetzt prüfen{/if}
         </Button>
@@ -176,7 +176,7 @@
           <div role="row" data-testid="domain-entry-{e.id}" data-state={e.state} class="grid gap-2 border-b py-3 last:border-b-0 @max-2xl:rounded-lg @max-2xl:border @max-2xl:p-3 @max-2xl:not-first:mt-2 @max-2xl:last:border-b @2xl:grid-cols-[3.5rem_minmax(0,1.3fr)_minmax(0,1.3fr)_8rem] @2xl:items-start @2xl:gap-3">
             <span role="cell" class="flex items-center justify-between gap-2 pt-1 font-semibold">
               <span>{e.type}</span>
-              <span class="@2xl:hidden"><StatusLabel status={entryMark(e)} word={STATE_WORD[e.state]} /></span>
+              <span class="@2xl:hidden"><span class="laden-wert"><StatusLabel status={entryMark(e)} word={STATE_WORD[e.state]} /></span></span>
             </span>
             <span role="cell" class="grid min-w-0 gap-1">
               <span class="text-[13px] text-muted-foreground @2xl:hidden">Name</span>
@@ -190,7 +190,7 @@
               {:else}<span class="pt-1 text-muted-foreground">nennt Ihr Anbieter</span>{/if}
             </span>
             <span role="cell" class="hidden gap-1 pt-0.5 @2xl:grid">
-              <span><StatusLabel status={entryMark(e)} word={STATE_WORD[e.state]} /></span>
+              <span><span class="laden-wert"><StatusLabel status={entryMark(e)} word={STATE_WORD[e.state]} /></span></span>
               {#if e.optional}<span class="text-xs text-muted-foreground">freiwillig</span>{/if}
               {#if e.state === 'unchecked' && e.last_state}<span class="text-xs text-muted-foreground">zuletzt {STATE_WORD[e.last_state]}{e.last_at ? `, ${zeit(e.last_at)}` : ''}</span>{/if}
             </span>
@@ -213,7 +213,7 @@
     {/if}
 
     {#if !d.removable}
-      <p id="domain-{d.name}-locked" class="m-0 text-[13px] wrap-anywhere text-muted-foreground">Entfernen geht erst, wenn nichts mehr diese Domain nutzt: {d.uses.join(', ')}.</p>
+      <p id="domain-{d.name}-locked" class="m-0 text-[13px] wrap-anywhere text-muted-foreground">Entfernen geht erst, wenn nichts mehr diese Domain nutzt: <span class="laden-wert">{d.uses.join(', ')}.</span></p>
     {/if}
   </section>
 {/snippet}

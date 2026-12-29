@@ -49,9 +49,9 @@ async function webp(png) {
   unlinkSync(png);
 }
 
-/** Picture in four versions; nothing may scroll sideways. */
+/** Picture in six versions; nothing may scroll sideways. */
 async function images(name, what, { whole = true } = {}) {
-  for (const [device, viewport, label] of [['desktop', DESKTOP, 'Rechner'], ['phone', PHONE, 'Handy']]) {
+  for (const [device, viewport, label] of [['desktop', DESKTOP, 'Rechner'], ['tablet', { width: 820, height: 1180 }, 'Tablet'], ['phone', PHONE, 'Handy']]) {
     await p.setViewportSize(viewport);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     if (!IMAGES) continue;
@@ -77,8 +77,22 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 
 // ---------------------------------------------------------------- No domain yet
+// While the list is on its way, the page shows placeholders in the shape of a card.
+let release;
+const held = new Promise((resolve) => (release = resolve));
+await p.route('**/admin/api/domains', async (route) => {
+  await held;
+  await route.continue();
+});
 await p.goto(`${BASE}/admin/domains-and-website`);
+await p.getByTestId('platzhalter').first().waitFor();
+// The example values of the placeholder are bars: nothing on it reads like a real domain or state.
+for (const text of ['beispielpraxis.example.test', 'eingerichtet', 'gefunden'])
+  assert.equal(await p.getByTestId('platzhalter').getByText(text, { exact: true }).first().evaluate((e) => getComputedStyle(e).color), 'rgba(0, 0, 0, 0)', `placeholder shows "${text}"`);
+await images('00-loading', 'Steht beim Laden schon ein Platzhalter in Kartenform da?', { whole: false });
+release();
 await p.getByTestId('domains-empty').waitFor();
+await p.unroute('**/admin/api/domains');
 // Every feature once: the button stands at the page title only, not a second time in the empty box.
 const addButtons = await p.getByRole('button', { name: 'Domain hinzufügen' }).count();
 if (addButtons !== 1) throw new Error(`"Domain hinzufügen" shown ${addButtons} times on the empty page`);
