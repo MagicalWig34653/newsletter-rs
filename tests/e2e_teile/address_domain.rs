@@ -277,5 +277,5 @@ async fn the_php_form_keeps_and_marks_the_address_after_the_refusal() {
         "the typed address is gone: {markup}"
     );
     assert!(markup.contains("aria-invalid=\"true\""), "{markup}");
-    assert!(markup.contains("name=\"consent\" checked"), "{markup}");
+    assert!(markup.contains("name=\"consent\" required checked"), "{markup}");
 }
