@@ -26,6 +26,8 @@
     { name: 'Herkunft', hint: 'Anmeldeseite, Verwaltung oder Import', icon: MapPin },
     { name: 'Status', hint: 'Zum Beispiel angemeldet, unbestätigt oder unzustellbar', icon: CircleCheck },
     { name: 'Zeitraum', hint: 'Datum der Eintragung', icon: CalendarDays },
+    // Set by the tile „Neu dabei“ of the overview: a chip that can only be removed.
+    { name: 'Dazugekommen', hint: '', icon: CalendarDays, fixed: true },
     // Set by the draft's send column: a chip that can only be removed.
     { name: 'Entwurf', hint: '', icon: PencilLine, fixed: true },
     // Only reachable through old links: "Unzustellbar" is chosen under Status.

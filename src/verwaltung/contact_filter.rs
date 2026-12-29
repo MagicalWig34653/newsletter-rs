@@ -1,4 +1,5 @@
 //! Shared recipient selection for HTTP, MCP, CSV and bulk actions.
+use super::overview::{EVER, SINCE};
 use super::{UNZUSTELLBAR, fehler, store_fehler};
 use crate::{permissions::Scope, store::Store};
 use axum::{http::StatusCode, response::Response};
@@ -76,6 +77,8 @@ pub(crate) struct ContactFilter {
     sources: Vec<String>,
     signed_up_from: Option<NaiveDate>,
     signed_up_to: Option<NaiveDate>,
+    /// First day (UTC) of "new since", counted like the overview does.
+    joined_from: Option<NaiveDate>,
     deliverable: Option<bool>,
     #[serde(alias = "seite")]
     pub(super) page: u32,
@@ -91,6 +94,11 @@ fn invalid() -> Response {
 
 fn status_rule(value: &str) -> Result<(String, &'static str), Response> {
     Ok(match value {
+        // Like the overview tile: also those whose last mail did not arrive.
+        "on_list" => (
+            "c.status = 'subscribed'".into(),
+            "angemeldet, auch unzustellbar",
+        ),
         "subscribed" | "angemeldet" => (
             format!("c.status = 'subscribed' AND NOT ({UNZUSTELLBAR})"),
             "angemeldet",
@@ -122,7 +130,7 @@ fn numbers(ids: &[u64]) -> String {
 }
 
 /// What a saved view may remember. Not the draft of the send column: that belongs to one draft, not to the list.
-const VIEW_KEYS: [&str; 10] = [
+const VIEW_KEYS: [&str; 11] = [
     "search",
     "statuses",
     "tags_all",
@@ -132,6 +140,7 @@ const VIEW_KEYS: [&str; 10] = [
     "sources",
     "signed_up_from",
     "signed_up_to",
+    "joined_from",
     "deliverable",
 ];
 
@@ -165,6 +174,7 @@ impl ContactFilter {
             ("sources", set(&self.sources)),
             ("signed_up_from", json!(self.signed_up_from)),
             ("signed_up_to", json!(self.signed_up_to)),
+            ("joined_from", json!(self.joined_from)),
             ("deliverable", json!(self.deliverable)),
         ];
         Value::Object(
@@ -345,6 +355,9 @@ impl ContactFilter {
                 parts.push(format!("eingetragen {prefix} {}", date.format("%d.%m.%Y")));
             }
         }
+        if let Some(date) = self.joined_from {
+            parts.push(format!("dazugekommen ab {}", date.format("%d.%m.%Y")));
+        }
         if let Some(yes) = self.deliverable {
             parts.push(
                 if yes {
@@ -395,6 +408,12 @@ pub(crate) fn filter_sql(
     }
     if let Some(yes) = f.deliverable {
         clauses.push(format!("{}({UNZUSTELLBAR})", if yes { "NOT " } else { "" }));
+    }
+    if let Some(day) = f.joined_from {
+        clauses.push(format!(
+            "{EVER} AND {SINCE} >= '{} 00:00:00'",
+            day.format("%Y-%m-%d")
+        ));
     }
     if matches!((f.signed_up_from,f.signed_up_to),(Some(a),Some(b)) if a>b) {
         return Err(invalid());

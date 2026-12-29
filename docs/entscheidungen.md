@@ -4600,3 +4600,13 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   `mailserver.verwalten` hat, sieht, prüft und weist zu; Zugangsdaten bleiben verborgen, 20./21.12.), Rollen gelten
   für die Installation und ihre Namen sind sichtbar (22.12.), das Aussehen der Verwaltung liest jede Anmeldung.
   **Grund:** frühere Entscheidungen; keine Daten eines anderen Newsletters.
+
+## 2026-12-29 – Simple overview as tiles (card FBC41CA2)
+
+- **Decision:** six tiles from the tile of the detailed overview plus the last send; no charts, no arranging. Approved by
+  Lino on 29.12.; it replaces the sentences of card 52DE217A on the overview only (send report and bot protection stay).
+- **Number equals list:** „Empfänger“ includes subscribers whose last mail did not arrive, so it opens the new status
+  filter `on_list`, not „Angemeldet“ (which leaves them out). „Neu dabei“ opens `joined_from=<day>`, counted by the same
+  rule as the overview (confirmed, else signed up, else created; UTC). „Alle Adressen“ is every contact once.
+- **Detailed overview unchanged:** its tile „Angemeldet“ still counts undeliverable subscribers while its list leaves
+  them out; to be decided separately.
