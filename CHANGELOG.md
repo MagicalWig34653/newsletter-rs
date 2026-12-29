@@ -51,6 +51,11 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Wer mehrere Newsletter hat, konnte im Assistenten nicht angeben, für welchen eine Vorlage gilt. Die
   Vorlagen-Werkzeuge nehmen den Newsletter jetzt an; erlaubt ist nur, wofür die Person eine Rolle hat.
 
+### Fehler behoben: Logo und Vorschaubild unter „Medien“
+- Ein Bild, das als Logo, Symbol oder Vorschaubild für geteilte Links gewählt ist, lässt sich unter „Medien“ wieder
+  löschen. Die Nachfrage sagt, wo es verwendet wird und was danach dort steht.
+- Die Medienliste und die Seite des Bildes nennen diese Verwendungen statt „Noch nicht verwendet“.
+
 ## [1.1.1] – 2026-12-29
 
 ### Status überall als Symbol mit Wort
