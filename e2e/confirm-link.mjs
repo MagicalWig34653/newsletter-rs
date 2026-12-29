@@ -12,11 +12,13 @@ assert.ok(BASE && MAILPIT_API, 'environment incomplete');
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const run = Date.now().toString(36);
+// One sender address per signup, so that the limit per address and minute stays out of the way.
+let sender = 0;
 async function signupLink(name) {
   const email = `${name}-${run}@example.test`;
   const r = await fetch(`${BASE}/api/subscribe`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': `203.0.113.${++sender}` },
     body: JSON.stringify({ email, einwilligung: true, quelle: 'e2e' }),
   });
   assert.equal(r.status, 200, await r.text());

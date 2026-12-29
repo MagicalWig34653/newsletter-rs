@@ -4635,3 +4635,28 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   (brain):** 762A1AFE is Lino's literal wish; „direkt am Feld“ in the card is wording, not a quote.
 - **Not covered:** sign-in addresses of people in the administration, test recipients, addresses of senders.
 - **Tests:** the E2E build asks only the fake DNS of `NEWSLETTER_DNS_SERVER` and without it nothing.
+
+## 2026-12-29 – The confirmation link confirms by itself (card 8C22F95F)
+
+Decision (Lino): opening the link in the mail confirms. The page runs the signup protection invisibly and then
+submits; the button remains only without JavaScript and when the check does not pass or cannot be reached. The check
+on this page runs for every customer, whatever the switch for the signup forms says. Fetching the address still
+changes nothing. No additional waiting time after sending. The consent proof records `check` or `button`.
+Reason: the second click bothered readers; scanners in company mailboxes open links and must not sign anyone up.
+
+On this page a browser that reports itself as automated is refused (the protection alone only makes the puzzle harder
+for it). Measured with Chromium driven by Playwright (`e2e/confirm-link.mjs`):
+
+| What opens the link | Result |
+| --- | --- |
+| Fetches the address, runs no JavaScript | not confirmed |
+| Headless Chromium as it is | not confirmed, button shown |
+| Driven browser with `navigator.webdriver`, ordinary user agent | not confirmed, button shown |
+| Headless user agent, `navigator.webdriver` hidden | not confirmed, button shown |
+| Driven browser that hides both | **confirmed** |
+| Program that blocks the check and presses the button | **confirmed** |
+| Browser without JavaScript, page only opened | not confirmed, button shown |
+
+So the check stops scanners that only fetch or that run an undisguised automated browser. It does not stop one that
+disguises itself as a person, or one that presses buttons (as with the button before). Not measured: real mail
+security products, and Firefox or Safari engines as the scanner.

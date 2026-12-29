@@ -162,7 +162,7 @@ confirm_link_browser() {
   echo "Browser E2E: confirmation link …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_CONFIRM:-browser_confirm}"
-  app_start "$ROOT/target/debug/newsletter" "$TMP/confirm.log"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/confirm.log" -- --proxies 127.0.0.1
   BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/confirm-link.mjs" ||
     { tail -40 "$TMP/confirm.log"; exit 1; }
 }
