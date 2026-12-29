@@ -115,9 +115,12 @@ the form, in order, without a gap, at most 25 lines, at most 200 px from its box
 the form a flexible column. All passed; the reviewers' templates, laid out under the old rules, did not. This is a sample,
 no proof.
 
-**Accepted by the owner of the project (29.12.2026):** a class of the website (`sr-only`) or an area (or characters) in the colour of the text
+**Accepted by the owner of the project (29.12.2026):** a class of the website (`sr-only`) or an area in the colour of the text
 can still hide the sentence. Rules for styles cannot prevent that. Only people with the right can do it, and whoever looks
 after the website could do it there anyway.
+
+Found after that decision and not part of it (info): many stacked accents on characters below the label reach up over the
+sentence. It was striped but readable in Chromium and WebKit.
 
 Known and accepted:
 
