@@ -563,6 +563,7 @@
       ...(offered.has('text') ? [{ label: 'Text ändern', run: () => void switchTo('text') }] : []),
       ...(offered.has('html') ? [{ label: 'HTML', run: () => void switchTo('html') }] : []),
       ...(convertible ? [{ label: 'In Bausteine umwandeln …', run: () => void (converting = true) }] : []),
+      ...(mode === 'design' && editable && target === 'mail' && !frame && blocks?.length ? [{ label: 'Aussehen der ganzen Mail', run: editPageLook, testid: 'page-look' }] : []),
       { label: width === 'phone' ? 'Ansicht am Rechner' : 'Ansicht am Handy', run: () => (width = width === 'phone' ? 'desktop' : 'phone') },
       { label: 'Vollbild', run: () => (full = true) },
       ...(ai && editable ? [{ label: 'KI-Hilfe', hint: ai.available ? undefined : 'In den Einstellungen einrichten', locked: !ai.available, run: openAi, testid: 'ai-open' }] : []),

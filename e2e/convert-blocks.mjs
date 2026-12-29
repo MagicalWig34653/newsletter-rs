@@ -582,7 +582,7 @@ const look = p.getByTestId('look-settings');
 await look.locator('summary').click();
 await look.getByLabel('Schriftgröße').waitFor();
 await image('einstellungen-aussehen', { focus: look });
-await p.getByTestId('page-look').click();
+await fromMenu(p, 'Aussehen der ganzen Mail');
 await p.locator('#page-background').fill('#fef3c7');
 await image('einstellungen-ganze-mail', { focus: p.locator('#page-background') });
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
