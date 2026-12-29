@@ -268,7 +268,7 @@ assert.doesNotMatch(await warnLine.innerText(), /\b0 /);
 await assertFits('two warnings, closed');
 const lastSendTitle = p.getByTestId('last-send').getByRole('heading', { name: /Letzter Versand/ });
 await assertStatus(p, warnLine.locator('div').first(), 'warning', '2 Hinweise');
-await assertStatus(p, lastSendTitle, 'success', 'fertig verschickt');
+await assertStatus(p, lastSendTitle, 'success', 'fertig gesendet');
 await statusPictures(p, 'uebersicht-hinweise', 'Die Übersicht nennt oben zwei Hinweise.');
 await statusPictures(p, 'uebersicht-letzter-versand', '„Letzter Versand“ zeigt den Abschluss mit grünem Haken.', lastSendTitle);
 await images('warnings', 'Hier prüfen: Zwei Hinweise stehen in einer Zeile oben; die Diagramme darunter bleiben an ihrem Platz. „Ansehen“ öffnet die Liste.');

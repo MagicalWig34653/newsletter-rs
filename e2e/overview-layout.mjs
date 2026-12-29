@@ -225,6 +225,8 @@ await images('save-error', {
 });
 await p.setViewportSize(PHONE);
 await toBottom();
+// The side menu still moves out of the way for a moment after the window got narrow.
+for (let i = 0; i < 20 && !(await onScreen('layout-save-error')); i++) await p.waitForTimeout(100);
 assert.ok(await onScreen('layout-save-error'), 'phone, scrolled down: the failure is on screen');
 await p.setViewportSize(DESKTOP);
 await p.unroute(layoutWrite);
