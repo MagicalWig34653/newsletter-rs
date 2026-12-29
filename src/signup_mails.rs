@@ -856,6 +856,18 @@ impl Footer {
     }
 }
 
+/// The fixed frame around one's own blocks, so that the canvas of the editor shows what goes out.
+#[derive(Debug, Clone, Serialize)]
+pub struct CanvasFrame {
+    pub logo: Option<PageLogo>,
+    /// The footer's paragraphs, as under the finished mail.
+    pub footer: String,
+    /// Font stack of the newsletter.
+    pub font: &'static str,
+    /// Stands at the top of a page without a logo.
+    pub sender: String,
+}
+
 /// Values for the placeholders.
 #[derive(Debug, Clone, Default)]
 pub struct Values {

@@ -233,6 +233,29 @@ impl Target {
         render(t, &values, &footer, self.customer.color(), to)
     }
 
+    /// The frame around the blocks: for mails the footer of the sent mail, for pages contact and legal links.
+    async fn canvas_frame(&self, store: &Store, public_url: &str) -> CanvasFrame {
+        let footer = if self.kind.is_page() {
+            Footer::for_customer(&self.customer)
+        } else {
+            sample(
+                &self.customer,
+                self.kind,
+                &self.sender,
+                &self.newsletter,
+                &self.topic,
+                public_url,
+            )
+            .1
+        };
+        CanvasFrame {
+            logo: store.newsletter_page_logo(&self.customer).await,
+            footer: footer.html_lines(),
+            font: crate::theme::mail_font(footer.font.as_deref()),
+            sender: self.page_values(public_url).customer,
+        }
+    }
+
     /// `subject` is what readers see now (placeholders filled in).
     fn summary(&self, public_url: &str) -> Value {
         json!({
@@ -273,6 +296,7 @@ impl Target {
         v["published_by"] = json!(row.and_then(|r| r.published_by.clone()));
         v["preview"] =
             json!({"subject": preview.subject, "text": preview.body, "html": preview.html});
+        v["frame"] = json!(self.canvas_frame(store, public_url).await);
         v["revision"] = json!(row.map(Row::revision).unwrap_or_default());
         v["versions"] = json!(self.versions);
         let legal = crate::mailer::Legal::of(&self.customer);
