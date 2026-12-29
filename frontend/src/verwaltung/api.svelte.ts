@@ -2,6 +2,7 @@
 import { tick } from 'svelte';
 import { viewsOf } from './navigation';
 import { withSlide } from './navigation-transition';
+import { confirmDrop, leftDrafts, mayDropLeftDrafts } from './left-drafts.svelte';
 
 export type Benutzer = {
   id: number;
@@ -179,7 +180,8 @@ function kundeMerken(id: number | null) {
 /** Choose another customer: reload the page, so nothing of the previous one stays. */
 export function kundeWechseln(id: number): boolean {
   // Ask before the choice is remembered: a person who stays keeps working in this newsletter.
-  if (leave.ask && !leave.ask()) return false;
+  // The page's own input and a draft left unstored are two things to lose: each is asked about.
+  if ((leave.ask && !leave.ask()) || !mayDropLeftDrafts()) return false;
   leave.agreed = true; // the reload below must not ask a second time
   kundeMerken(id);
   location.assign(BASIS);
@@ -343,6 +345,7 @@ export async function sitzungLaden() {
  */
 export async function angemeldet(s: Sitzung) {
   app.hinweis = null;
+  leftDrafts.keepOnly(s.benutzer.id);
   const gemerkt = chosenNewsletter();
   if (gemerkt !== String(s.mandant?.id) && s.mandanten.some((m) => String(m.id) === gemerkt)) return sitzungLaden();
   kundeMerken(s.mandant?.id ?? null);
@@ -361,12 +364,18 @@ export async function adminRequest<T>(method: 'GET' | 'POST', path: string, payl
 export async function abmelden() {
   // Ask while still signed in; afterwards the page is gone anyway.
   if (leave.ask && !leave.ask()) return;
+  // What the open page is still saving needs the session: finish it first, or ask.
+  if (leave.settle && !(await leave.settle()) && !confirmDrop()) return;
+  if (!mayDropLeftDrafts()) return;
   leave.ask = null;
   await anfrage('POST', 'sign-out');
   kundeMerken(null);
   app.sitzung = null;
   app.hinweis = 'Sie sind abgemeldet.';
   geheZu('/');
+  // The editor, if it was open, hands over while it goes; after that nothing is kept.
+  await tick();
+  leftDrafts.keepOnly(null);
 }
 
 /** Path inside the administration, without `/admin` and without a trailing slash. */
@@ -380,7 +389,7 @@ export function href(p: string): string {
 }
 
 /** A page with unsaved content sets `ask`; `false` keeps the person on it. Redirects (`ersetzen`) do not ask. */
-export const leave: { ask: (() => boolean) | null; agreed: boolean } = { ask: null, agreed: false };
+export const leave: { ask: (() => boolean) | null; settle: (() => Promise<boolean>) | null; agreed: boolean } = { ask: null, settle: null, agreed: false };
 
 /**
  * Shows the page of the current address. It reads the address only when it runs: with page transitions a change can run

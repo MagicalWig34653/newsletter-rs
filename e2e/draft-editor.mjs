@@ -29,7 +29,7 @@ async function newPage() {
   const p = await context.newPage();
   p.on('console', (m) => {
     // 4xx answers and the offline and conflict steps below are expected.
-    if (m.type() !== 'error' || /status of 4\d\d|ERR_INTERNET_DISCONNECTED/.test(m.text())) return;
+    if (m.type() !== 'error' || /status of 4\d\d|ERR_INTERNET_DISCONNECTED|ERR_FAILED|ERR_ABORTED/.test(m.text())) return;
     if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
     errors.push(m.text());
   });
@@ -119,7 +119,7 @@ async function uncovered(target, name) {
   assert.ok(free, `${name} is covered at ${JSON.stringify(p.viewportSize())}`);
 }
 
-async function image(name, { details = false, phone = true } = {}) {
+async function image(name, { details = false, phone = true, show } = {}) {
   if (!IMAGES) return;
   const before = p.viewportSize();
   const toggle = p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' });
@@ -135,6 +135,7 @@ async function image(name, { details = false, phone = true } = {}) {
     for (const scheme of ['light', 'dark']) {
       await p.emulateMedia({ colorScheme: scheme });
       await p.waitForTimeout(700); // the preview is rebuilt after a short pause
+      if (show) await show.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await p.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
     }
     if (opened) await toggle.click();
@@ -467,6 +468,212 @@ await p.reload();
 await saved();
 assert.equal(await body.inputValue(), 'Meine Fassung gilt.');
 await q.close();
+
+// ---------------------------------------------------------------- Left while saving fails or hangs: told, one click back
+{
+  await p.setViewportSize(DESKTOP[1]);
+  const before = { subject: await subject.inputValue(), body: await body.inputValue() };
+  const note = p.getByTestId('left-draft');
+  const back = note.getByRole('link', { name: 'Zurück zum Entwurf' });
+  const toList = async () => {
+    await p.getByRole('link', { name: 'Entwürfe', exact: true }).first().click();
+    await p.waitForURL(/\/admin\/drafts$/);
+  };
+  const saveUrl = (url) => url.pathname === `/admin/api/campaigns/${id}`;
+  const typed = async (what) => {
+    assert.equal(await subject.inputValue(), what.subject, 'the typed subject is gone');
+    assert.equal(await body.inputValue(), what.body, 'the typed text is gone');
+  };
+  const storedAfterReload = async (what) => {
+    await saved();
+    await p.reload();
+    await saved();
+    await typed(what);
+  };
+  const type = async (what) => {
+    await subject.fill(what.subject);
+    await body.fill(what.body);
+  };
+  const warnsOnClose = () => p.evaluate(() => {
+    const e = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+
+  // Saving that works says nothing on the next page.
+  await type({ subject: 'Sprechzeiten: ohne Störung', body: 'Alles in Ordnung.' });
+  await toList();
+  await p.getByText('Sprechzeiten: ohne Störung').first().waitFor();
+  await p.waitForTimeout(4000);
+  assert.equal(await note.count(), 0, 'a save that worked is reported');
+  await p.getByText('Sprechzeiten: ohne Störung').first().click();
+  await saved();
+
+  // Failed: the save is refused by the connection, the person leaves anyway.
+  const failed = { subject: 'Sprechzeiten: Speichern gescheitert', body: 'Diese Zeile kam nicht beim Server an.' };
+  await p.route(saveUrl, (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()));
+  await type(failed);
+  await alert.waitFor();
+  p.once('dialog', (d) => d.accept());
+  await toList();
+  await note.filter({ hasText: failed.subject }).filter({ hasText: 'nicht gespeichert' }).waitFor();
+  assert.match(await note.innerText(), /Keine Verbindung/);
+  assert.doesNotMatch(await note.innerText(), /später noch einmal/, 'the note contradicts its own retry');
+  await onScreen(back, 'way back to the draft');
+  assert.ok(await warnsOnClose(), 'closing the tab drops the kept text without a question');
+  // Signing out would drop the text: it asks, and who stays keeps it.
+  let asked = '';
+  p.once('dialog', (d) => ((asked = d.message()), d.dismiss()));
+  await p.getByRole('button', { name: 'Abmelden' }).click();
+  assert.match(asked, /nicht gespeichert/, 'sign-out drops the kept text without a question');
+  await image('entwurf-verlassen-gescheitert');
+  // The same from a page that has a question of its own for leaving.
+  await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).first().click();
+  await subject.waitFor();
+  asked = '';
+  p.once('dialog', (d) => ((asked = d.message()), d.dismiss()));
+  await p.getByRole('button', { name: 'Abmelden' }).click();
+  assert.match(asked, /nicht gespeichert/, 'sign-out from another editor drops the kept text without a question');
+  await toList();
+  await back.click();
+  await p.waitForURL(new RegExp(`/admin/drafts/${id}$`));
+  await typed(failed);
+  assert.equal(await note.count(), 0, 'the draft itself repeats the note of the other pages');
+  await alert.waitFor();
+  await image('entwurf-verlassen-zurueck', { show: body });
+  await p.unroute(saveUrl);
+  await storedAfterReload(failed);
+
+  // Offline: not even the next page loads, the text is still there on the way back.
+  const offline = { subject: 'Sprechzeiten: ohne Verbindung verlassen', body: 'Getippt ohne Netz.' };
+  await context.setOffline(true);
+  await type(offline);
+  await alert.waitFor();
+  p.once('dialog', (d) => d.accept());
+  await toList();
+  await note.filter({ hasText: offline.subject }).waitFor();
+  await back.click();
+  await subject.waitFor();
+  await typed(offline);
+  await context.setOffline(false);
+  await storedAfterReload(offline);
+
+  // The session ran out: after signing in again the typed text is still there.
+  const expired = { subject: 'Sprechzeiten: Sitzung abgelaufen', body: 'Getippt kurz vor dem Ablauf.' };
+  // Once: the sign-in page may offer the passkey by itself and be through at once.
+  let ran = false;
+  await p.route(saveUrl, (route) => {
+    if (route.request().method() !== 'POST' || ran) return route.continue();
+    ran = true;
+    return route.fulfill({ status: 401, json: { fehler: 'sitzung' } });
+  });
+  const signedInAgain = p.waitForResponse((r) => /\/api\/(sign-in|passkey)/.test(r.url()) && r.request().method() === 'POST' && r.status() === 200, { timeout: 5000 }).catch(() => null);
+  await type(expired);
+  await p.waitForResponse((r) => saveUrl(new URL(r.url())) && r.status() === 401);
+  const signIn = p.getByRole('button', { name: 'Mit Passkey anmelden' });
+  if (!(await signedInAgain) && (await signIn.isVisible())) await signIn.click().catch(() => {});
+  await subject.waitFor();
+  await p.unroute(saveUrl);
+  await typed(expired);
+  await storedAfterReload(expired);
+
+  // Hangs: left right after typing, the request gets no answer. No question is asked, the next page says it.
+  const hanging = { subject: 'Sprechzeiten: Server antwortet nicht', body: 'Diese Zeile wartet auf den Server.' };
+  let held = [];
+  const holdFirst = (route) => {
+    if (route.request().method() !== 'POST' || held.length) return route.continue();
+    held.push(route);
+  };
+  await p.route(saveUrl, holdFirst);
+  await type(hanging);
+  await toList();
+  await note.filter({ hasText: hanging.subject }).filter({ hasText: 'antwortet gerade nicht' }).waitFor();
+  await onScreen(back, 'way back while the save hangs');
+  // The list waits for the hanging save as long as for any answer, then it shows what the server has.
+  await p.locator('#inhalt').getByText(expired.subject, { exact: true }).first().waitFor();
+  await image('entwurf-verlassen-haengt');
+  await back.click();
+  await subject.waitFor();
+  await typed(hanging);
+  await storedAfterReload(hanging);
+  await held[0].abort().catch(() => {});
+  await p.unroute(saveUrl);
+
+  // The server stored it, only the answer is missing: back in the draft nobody else is blamed for the change.
+  const unanswered = { subject: 'Sprechzeiten: Antwort verloren', body: 'Gespeichert, aber ohne Antwort.' };
+  held = [];
+  await p.route(saveUrl, async (route) => {
+    if (route.request().method() !== 'POST' || held.length) return route.continue();
+    held.push(route);
+    await route.fetch();
+  });
+  await type(unanswered);
+  await toList();
+  await note.filter({ hasText: unanswered.subject }).waitFor();
+  await back.click();
+  await subject.waitFor();
+  await typed(unanswered);
+  await saved();
+  assert.equal(await conflict.count(), 0, 'the own save is reported as somebody else’s change');
+  await held[0].abort().catch(() => {});
+  await p.unroute(saveUrl);
+  await storedAfterReload(unanswered);
+
+  // The answer comes late: the note turns into "saved", and the list shows the new subject.
+  const late = { subject: 'Sprechzeiten: doch noch gespeichert', body: 'Kam spät an.' };
+  held = [];
+  await p.route(saveUrl, holdFirst);
+  await type(late);
+  await toList();
+  await note.filter({ hasText: 'antwortet gerade nicht' }).waitFor();
+  await held[0].continue();
+  await p.getByTestId('left-draft-saved').filter({ hasText: late.subject }).waitFor();
+  assert.equal(await note.count(), 0);
+  await p.locator('#inhalt').getByText(late.subject, { exact: true }).first().waitFor();
+  assert.equal(await warnsOnClose(), false);
+  await image('entwurf-verlassen-gespeichert');
+  await p.unroute(saveUrl);
+  await p.goto(`${BASE}/admin/drafts/${id}`);
+  await saved();
+  // Signing out from the draft itself. A save that works is finished first: nothing is lost, nothing is asked.
+  const signOut = p.getByRole('button', { name: 'Abmelden' });
+  const signOutUrl = (url) => url.pathname === '/admin/api/sign-out';
+  const order = [];
+  const record = (r) => {
+    if (r.method() === 'POST' && (saveUrl(new URL(r.url())) || signOutUrl(new URL(r.url())))) order.push(new URL(r.url()).pathname);
+  };
+  // Answered here, so the session on the server stays for the rest of the test.
+  await p.route(signOutUrl, (route) => route.fulfill({ status: 200, json: {} }));
+  p.on('request', record);
+  const atOnce = { subject: 'Sprechzeiten: gleich abgemeldet', body: 'Direkt nach dem Tippen abgemeldet.' };
+  await type(atOnce);
+  await signOut.click();
+  await p.getByText('Sie sind abgemeldet.').waitFor();
+  p.off('request', record);
+  assert.deepEqual(order, [`/admin/api/campaigns/${id}`, '/admin/api/sign-out'], 'signed out before the text was saved');
+  await p.goto(`${BASE}/admin/drafts/${id}`);
+  await saved();
+  await typed(atOnce);
+
+  // A save that hangs: asked before the text goes, and who stays keeps it.
+  held = [];
+  await p.route(saveUrl, holdFirst);
+  const kept = { subject: 'Sprechzeiten: beim Abmelden gefragt', body: 'Noch unterwegs zum Server.' };
+  await type(kept);
+  const question = p.waitForEvent('dialog', { timeout: 10000 }).catch(() => null);
+  await signOut.click();
+  const dialog = await question;
+  assert.ok(dialog, 'signing out while the save hangs drops the text without a question');
+  assert.match(dialog.message(), /nicht gespeichert/);
+  await dialog.dismiss();
+  await typed(kept);
+  await held[0].continue();
+  await storedAfterReload(kept);
+  await p.unroute(saveUrl);
+  await p.unroute(signOutUrl);
+  await type(before);
+  await saved();
+}
 
 // ---------------------------------------------------------------- Fullscreen: only the editor fills the window
 const narrow = (await canvas.boundingBox()).width;
