@@ -15,7 +15,7 @@
   let zustand = $state<'pruefen' | 'gueltig' | 'ungueltig' | 'ausfall' | 'fertig'>('pruefen');
   let grund = $state('');
   let person = $state({ name: '', email: '', eingerichtet: false, passkeys: true, absender: '', noch_minuten: 0, zweistufig: false, passwort_erlaubt: false, hat_passwort: false, replaces_access: false });
-  // Passwort oder Passkey: Die Person wählt; ohne Passwort-Erlaubnis bleibt nur der Passkey.
+  // Password or passkey: the person chooses; without permission for a password only the passkey remains.
   let wahl = $state<'passwort' | 'passkey' | null>(null);
   let fertigMit = $state<'passwort' | 'passkey'>('passkey');
   let passwort = $state('');
@@ -65,7 +65,7 @@
     zustand = 'fertig';
   }
 
-  /** Fehler zur zweiten Stufe (falscher Code, Sperre) gehören ans Codefeld. */
+  /** Errors of the second factor (wrong code, lock) belong at the code field. */
   function melden(r: { status: number; daten: unknown; fehler?: string | null }) {
     const amCode = person.zweistufig && (r.status === 429 || (r.daten as { feld?: string }).feld === 'code');
     if (amCode) codeFehler = r.fehler ?? null;
@@ -135,7 +135,7 @@
           : 'Sie sind angemeldet. Künftig melden Sie sich mit diesem Passkey an. Weitere Geräte fügen Sie unter „Mein Konto“ hinzu.'}
       </Meldung>
     </div>
-    <Button class="knopf knopf-marke" onclick={() => geheZu('/', true)}>Weiter zur Verwaltung</Button>
+    <Button class="knopf" onclick={() => geheZu('/', true)}>Weiter zur Verwaltung</Button>
   {:else}
     <span class="symbol" aria-hidden="true">
       {#if wahl === 'passwort'}<RectangleEllipsis size={22} />{:else}<KeyRound size={22} />{/if}
@@ -172,7 +172,7 @@
         <input type="email" name="email" autocomplete="username" value={person.email} readonly hidden />
         <NeuesPasswort bind:wert={passwort} bind:fehler />
         {@render codefeld()}
-        <Button type="submit" class="knopf knopf-marke" disabled={laeuft}>{laeuft ? 'Wird gespeichert …' : 'Passwort speichern'}</Button>
+        <Button type="submit" class="knopf" disabled={laeuft}>{laeuft ? 'Wird gespeichert …' : 'Passwort speichern'}</Button>
       </form>
       <p class="hinweis">Der Link gilt noch {restzeit}.</p>
     {:else}
@@ -183,7 +183,7 @@
       {/if}
       <div class="flex flex-col gap-3">
         {@render codefeld()}
-        <Button class="knopf knopf-marke" disabled={laeuft || !moeglich || !person.passkeys} onclick={einrichten}>
+        <Button class="knopf" disabled={laeuft || !moeglich || !person.passkeys} onclick={einrichten}>
           <KeyRound size={17} aria-hidden="true" />
           {laeuft ? 'Warte auf den Passkey …' : 'Passkey einrichten'}
         </Button>
@@ -214,7 +214,7 @@
     cursor: pointer;
   }
   .wahl:hover:not(:disabled) {
-    border-color: var(--akzent, #0054a3);
+    border-color: var(--on);
     background: var(--muted);
   }
   .wahl:disabled {

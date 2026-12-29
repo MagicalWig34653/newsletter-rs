@@ -3,19 +3,15 @@
 
 use super::*;
 
-#[tokio::test]
-async fn removed_variables_create_nothing() {
-    let db = testdb::fresh_url().await;
+/// The program with every former takeover variable set; also used by the test that kills its test run.
+pub(super) fn start_with_former_variables(db: &str, port: u16, base: &str) -> Proc {
     let smtp = env("E2E_SMTP_ADDR");
     let (smtp_host, smtp_port) = smtp.rsplit_once(':').unwrap();
-    let port = free_port();
-    let base = format!("http://127.0.0.1:{port}");
-    let _child = Proc(
-        Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
-            .env("DATABASE_URL", &db)
+    Proc(
+        program_command()
+            .env("DATABASE_URL", db)
             .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("NEWSLETTER_PUBLIC_URL", &base)
+            .env("NEWSLETTER_PUBLIC_URL", base)
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
             .env("RUST_LOG", "warn")
             .env("SMTP_HOST", smtp_host)
@@ -35,7 +31,15 @@ async fn removed_variables_create_nothing() {
             .stdout(Stdio::null())
             .spawn()
             .expect("start program"),
-    );
+    )
+}
+
+#[tokio::test]
+async fn removed_variables_create_nothing() {
+    let db = testdb::fresh_url().await;
+    let port = free_port();
+    let base = format!("http://127.0.0.1:{port}");
+    let _child = start_with_former_variables(&db, port, &base);
     let http = reqwest::Client::new();
     let mut up = false;
     for _ in 0..1200 {

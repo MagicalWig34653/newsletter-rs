@@ -4,7 +4,7 @@
 use chrono::Utc;
 use chrono_tz::Tz;
 use newsletter::import::{self, Art, Optionen, TagRights};
-use newsletter::rechte::Umfang;
+use newsletter::permissions::Scope;
 use newsletter::removal::{self, ContactDeletion, ContactRef, DeleteContacts};
 use newsletter::store::{SignupInput, Store, testdb};
 
@@ -45,7 +45,7 @@ async fn signed_up(st: &Store, email: &str) -> u64 {
 async fn delete(
     st: &Store,
     ids: &[u64],
-    scope: &Umfang,
+    scope: &Scope,
     block: bool,
     confirm: bool,
 ) -> ContactDeletion {
@@ -188,7 +188,7 @@ async fn deleting_a_recipient_leaves_no_personal_trace_and_reports_keep_their_nu
     assert!(!traces(&st, gone, "anna.gone@example.test").await.is_empty());
 
     // Without confirmation nothing changes; the answer names who would go.
-    let d = delete(&st, &[gone], &Umfang::Alle, false, false).await;
+    let d = delete(&st, &[gone], &Scope::All, false, false).await;
     assert_eq!(
         d.deleted,
         vec![ContactRef {
@@ -198,7 +198,7 @@ async fn deleting_a_recipient_leaves_no_personal_trace_and_reports_keep_their_nu
     );
     assert!(st.contact_by_email("Anna.Gone@example.test").await.is_ok());
 
-    let d = delete(&st, &[gone, gone, 999_999], &Umfang::Alle, false, true).await;
+    let d = delete(&st, &[gone, gone, 999_999], &Scope::All, false, true).await;
     assert_eq!(d.deleted.len(), 1, "{d:?}");
     assert_eq!(d.missing, 1, "{d:?}");
     assert_eq!(d.blocked, 0);
@@ -247,9 +247,9 @@ async fn a_blocked_address_comes_back_neither_by_signup_nor_import_nor_preregist
     let id = signed_up(&st, "carla@example.test").await;
     let free = signed_up(&st, "dirk@example.test").await;
 
-    let d = delete(&st, &[id], &Umfang::Alle, true, true).await;
+    let d = delete(&st, &[id], &Scope::All, true, true).await;
     assert_eq!(d.blocked, 1);
-    delete(&st, &[free], &Umfang::Alle, false, true).await;
+    delete(&st, &[free], &Scope::All, false, true).await;
     let hashes: Vec<String> = sqlx::query_scalar("SELECT address_hash FROM blocked_addresses")
         .fetch_all(st.pool())
         .await
@@ -302,7 +302,7 @@ async fn a_blocked_address_comes_back_neither_by_signup_nor_import_nor_preregist
         einwilligung_version: "import".into(),
         ohne_bestaetigung_ueberspringen: false,
         ausfuehren: true,
-        umfang: Umfang::Alle,
+        umfang: Scope::All,
         ziel: None,
         tags: TagRights::ALL,
     };
@@ -385,7 +385,7 @@ async fn a_recipient_of_a_newsletter_without_the_right_stays() {
     )
     .await;
     let only = signed_up(&st, "only@example.test").await;
-    let mine = Umfang::Auswahl([standard].into());
+    let mine = Scope::Only([standard].into());
 
     let d = delete(&st, &[both, only], &mine, false, true).await;
     assert_eq!(
@@ -399,7 +399,7 @@ async fn a_recipient_of_a_newsletter_without_the_right_stays() {
     assert!(st.contact_by_email("both@example.test").await.is_ok());
 
     // Another customer's recipient is out of reach.
-    let d = delete(&st.fuer(2), &[both], &Umfang::Alle, false, true).await;
+    let d = delete(&st.fuer(2), &[both], &Scope::All, false, true).await;
     assert_eq!(d.missing, 1);
     assert!(st.contact_by_email("both@example.test").await.is_ok());
 
@@ -418,7 +418,7 @@ async fn a_recipient_of_a_newsletter_without_the_right_stays() {
         &[campaign, both],
     )
     .await;
-    let d = delete(&st, &[both], &Umfang::Alle, false, true).await;
+    let d = delete(&st, &[both], &Scope::All, false, true).await;
     assert_eq!(
         d.in_flight.iter().map(|c| c.id).collect::<Vec<_>>(),
         vec![both]
@@ -444,7 +444,7 @@ async fn pending_deliveries_of_a_deleted_recipient_go_with_them() {
         &[campaign, id],
     )
     .await;
-    delete(&st, &[id], &Umfang::Alle, false, true).await;
+    delete(&st, &[id], &Scope::All, false, true).await;
     let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM deliveries WHERE campaign_id = ?")
         .bind(campaign)
         .fetch_one(st.pool())
@@ -476,9 +476,7 @@ async fn an_address_change_is_not_confirmed_when_the_new_address_was_blocked_mea
         .expect("confirmation token for the new address");
     let other = signed_up(&st, "frida@example.test").await;
     assert_eq!(
-        delete(&st, &[other], &Umfang::Alle, true, true)
-            .await
-            .blocked,
+        delete(&st, &[other], &Scope::All, true, true).await.blocked,
         1
     );
     // The link no longer brings the blocked address in.

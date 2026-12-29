@@ -19,7 +19,7 @@ impl App {
     }
 
     /// A connected assistant of the person (the OAuth flow itself has its own test).
-    async fn assistant_token(&self, email: &str) -> String {
+    pub(super) async fn assistant_token(&self, email: &str) -> String {
         let token = newsletter::links::new_token();
         sqlx::query(
             "INSERT IGNORE INTO oauth_clients (id, name, redirect_uris, created_at) \
@@ -43,7 +43,7 @@ impl App {
     }
 
     /// Tool call over HTTP: (is error, text, structured data).
-    async fn tool(&self, token: &str, name: &str, args: Value) -> (bool, String, Value) {
+    pub(super) async fn tool(&self, token: &str, name: &str, args: Value) -> (bool, String, Value) {
         let r = self
             .http
             .post(format!("{}/mcp", self.base))
@@ -203,7 +203,7 @@ async fn audit_log_shows_actions_in_words_filters_and_separates_customers() {
 
     // Another customer sees none of it.
     let other =
-        newsletter::mandanten::anlegen(&app.store, "Beispielverein", None, chrono::Utc::now())
+        newsletter::customer::create(&app.store, "Beispielverein", None, chrono::Utc::now())
             .await
             .unwrap();
     let admin = app.verwalter(&["Verwaltung"]).await;

@@ -266,6 +266,15 @@ pub async fn delete(
         .execute(&mut *tx)
         .await?;
     }
+    // Former addresses stay blocked like the current one; their rows go with the customer.
+    sqlx::query(
+        "INSERT IGNORE INTO deleted_customers (customer_key, deleted_at) \
+         SELECT slug, ? FROM former_customer_slugs WHERE mandant_id = ?",
+    )
+    .bind(millis(now))
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     crate::removal::wipe_customer(&mut tx, id, &persons).await?;
     protokollieren(
         &mut *tx,
@@ -308,7 +317,7 @@ pub async fn consent_proofs_csv(st: &Store, id: u64) -> Result<String, StoreErro
     // nl-frei: only who manages all customers (`superadmin_gate`); consent proofs of exactly this customer
     let rows: Vec<Proof> = sqlx::query_as(
         "SELECT c.email, n.name AS list, a.status, a.source, a.signup_at, a.signup_ip, a.confirmed_at, \
-                a.confirm_ip, a.consent_text_version AS version, CAST(NULL AS CHAR) AS wording, \
+                a.confirm_ip, a.consent_text_version AS version, a.consent_wording AS wording, \
                 a.unsubscribed_at \
          FROM abos a JOIN contacts c ON c.id = a.contact_id JOIN newsletters n ON n.id = a.newsletter_id \
          WHERE c.mandant_id = ? \
@@ -322,8 +331,14 @@ pub async fn consent_proofs_csv(st: &Store, id: u64) -> Result<String, StoreErro
          SELECT c.email, CONCAT('zusammengeführt aus ', m.from_customer), '', '', NULL, NULL, m.merged_at, NULL, \
                 NULL, m.record, NULL \
          FROM merged_consents m JOIN contacts c ON c.id = m.contact_id WHERE c.mandant_id = ? \
+         UNION ALL \
+         SELECT c.email, n.name, 'earlier', h.source, h.signup_at, h.signup_ip, h.confirmed_at, h.confirm_ip, \
+                h.consent_text_version, h.consent_wording, h.unsubscribed_at \
+         FROM consent_history h JOIN contacts c ON c.id = h.contact_id JOIN newsletters n ON n.id = h.newsletter_id \
+         WHERE c.mandant_id = ? \
          ORDER BY 1, 2",
     )
+    .bind(id)
     .bind(id)
     .bind(id)
     .bind(id)
@@ -343,6 +358,7 @@ pub async fn consent_proofs_csv(st: &Store, id: u64) -> Result<String, StoreErro
             "unsubscribed" => "abgemeldet",
             "pending" => "noch nicht bestätigt",
             "ohne" => "nicht angemeldet",
+            "earlier" => "früherer Stand",
             other => other,
         };
         let line = [
@@ -365,7 +381,7 @@ pub async fn consent_proofs_csv(st: &Store, id: u64) -> Result<String, StoreErro
 }
 
 fn hash(id: u64, code: &str) -> String {
-    crate::hilfe::sha256_hex(format!("customer-delete:{id}:{code}").as_bytes())
+    crate::util::sha256_hex(format!("customer-delete:{id}:{code}").as_bytes())
 }
 
 /// A new code for deleting the customer through the assistant; it replaces an earlier one and is only sent by email.

@@ -1,9 +1,437 @@
-# Änderungen
+# Changelog
 
-Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). `deploy/swarm/update.sh` zeigt diese Liste
-vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`.
+Format follows [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). `deploy/swarm/update.sh` shows this list
+before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
+
+### Übersicht „Einfach“ mit Kacheln
+- Statt Sätzen stehen dort sechs Kacheln: Empfänger, Neu dabei, Noch offen, Abgemeldet, Unzustellbar und Alle
+  Adressen, darunter der letzte Versand. Antippen öffnet die Empfängerliste mit genau dieser Zahl.
+- Die Empfängerliste hat dafür den Status-Filter „Angemeldet, auch unzustellbar“.
+
+### Fehler behoben: entfernte Personen beim Update
+- Wer schon unter einer älteren Fassung den letzten Zugang verloren hat, erscheint beim Update nicht mehr beim ersten
+  Newsletter. Die Fassungen 0.29.0 bis 1.1.1 taten das beim Update noch einmalig.
+- Wer dort bereits wieder aufgetaucht ist („Keine Rolle – darf nichts“), bleibt in der Liste. „Entfernen“ beim einzigen
+  Newsletter sperrt nur den Zugang. Aus der Liste nimmt die Person, wer alle Newsletter verwaltet: auf der Personenseite
+  einen anderen Newsletter hinzufügen, dann beim ersten „Entfernen“.
+- Ein Rückweg auf 0.28.0 oder älter kann solche Personen weiterhin eintragen: Diese Fassungen tun das beim Start selbst.
+
+### Fehler behoben: Vorlagen im Assistenten bei mehreren Newslettern
+- Wer mehrere Newsletter hat, konnte im Assistenten nicht angeben, für welchen eine Vorlage gilt. Die
+  Vorlagen-Werkzeuge nehmen den Newsletter jetzt an; erlaubt ist nur, wofür die Person eine Rolle hat.
+
+## [1.1.1] – 2026-12-29
+
+### Status überall als Symbol mit Wort
+- DNS- und Signatur-Prüfung, Mailserver, Spam-Einschätzung, Versände, Personen und Schutz vor Bots zeigen ihren Status
+  mit demselben Symbol und Wort, hell und dunkel. Ein DNS-Hinweis steht auch in der Absender-Liste als Hinweis.
+- Beim Laden von DNS-Prüfung, Verbindungs-Prüfung und Übersicht springt nichts mehr.
+
+### Statistiken „Einfach“ oder „Ausführlich“
+- Auf der Seite einer Person unter „Personen & Rechte“ wählen Sie „Einfach“ oder „Einfach und ausführlich“. Wer beim
+  Update schon da ist, sieht weiter alles; neu angelegte Personen beginnen mit „Einfach“.
+- „Einfach“ zeigt auf Übersicht, Versandbericht und „Schutz vor Bots“ wenige Zahlen in ganzen Sätzen, ohne Diagramme,
+  Adressen und Einstellungs-Reiter. Wichtige Warnungen bleiben.
+- Mit beiden Stufen wechseln Sie oben auf jeder dieser Seiten zwischen „Einfach“ und „Ausführlich“.
+- Die Stufe gilt in allen Newslettern, auch für den KI-Assistenten der Person.
+- Sind Anmeldungen nicht angekommen, weil sie von einer nicht erlaubten Website kamen, steht das unter „Bitte prüfen“.
+
+### Eingefügte Mails sehen als Bausteine aus wie vorher
+- „In Bausteine umwandeln“ übernimmt jetzt Hintergrund, Rahmen, runde Ecken, Abstände, Schrift und Farben, Kästen,
+  Spalten und Zeitpläne. Texte und Links bleiben immer erhalten.
+- Sieht es noch nicht richtig aus, baut „Mit Claude nachbauen“ die Mail neu. Nur dann geht der Inhalt an Claude;
+  übernommen werden nur geprüfte Bausteine.
+- Neu im Baukasten: „Aussehen“ bei jedem Baustein, „Aussehen der ganzen Mail“ und der Baustein „Zeitplan“.
+- Auch Mails ohne eigene Schrift oder Fläche sehen danach aus wie vorher; Abstände am Handy bleiben.
+- Die Fußzeile mit dem Abmeldelink ist auch unter dunklen Mails lesbar.
+- Behoben: „Text ändern“ brach ab, wenn ein Textstück mit Ü, Ä, Ö oder „ begann.
+
+### Adressen: Status-Symbole nachgebessert
+- Am Handy steht das Symbol links vor der Adresse und liegt nicht mehr auf dem Text daneben. Die Symbole sind etwas
+  größer, das Wort erscheint dunkel hinterlegt.
+
+### Personen & Rechte
+- Eine Person öffnet man jetzt mit einem Klick (oder mit der Tastatur) auf ihre Kachel; den Knopf „Bearbeiten“ gibt
+  es nicht mehr.
+- Der Umschalter Personen/Rollen ist nur noch so breit wie seine Einträge. Beim Wechsel gleitet die Markierung zum
+  neuen Eintrag, die Seite bleibt stehen.
+
+### Unbestätigte Adressen erneut einladen
+- Auf der Seite jeder Adresse, die noch nicht bestätigt ist, steht „Bestätigungs-Mail erneut senden“, auch wenn nie eine
+  Mail zurückkam. Bei mehreren Newslettern geht die Mail zu dem, auf den die Adresse wartet; sind es mehrere, wird
+  gefragt. Zwischen zwei Mails liegen weiterhin mindestens 15 Minuten.
+
+### Gespeicherte Ansichten auf „Empfänger“
+- Wer die Liste gefiltert hat, speichert den Filter unter einem Namen und ruft ihn über „Ansicht“ wieder auf, mit der
+  aktuellen Zahl der Empfänger. Eine Ansicht gilt nur für die eigene Person oder für alle dieses Newsletters.
+- Umbenennen, neu speichern und löschen: wer die Ansicht angelegt hat; geteilte Ansichten auch, wer den Newsletter
+  verwaltet. Der Assistent kann dasselbe mit denselben Rechten.
+- Ist gefiltert und noch nicht gespeichert, steht neben der Auswahl „Als Ansicht speichern“. Eine Ansicht zu
+  überschreiben fragt vorher nach und lässt sich zurücknehmen.
+
+## [1.1.0] – 2026-12-27
+
+### Adressen: Status als farbiges Symbol
+- In der Liste steht statt des Worts ein Symbol in Statusfarbe. Das Wort erscheint beim Überfahren, Antippen und mit
+  der Tastatur. Dieselben Symbole stehen im Status-Filter und auf der Seite einer Adresse vor dem Wort.
+
+### Bestätigungs-Mails, die nicht ankommen
+- Kommt eine Bestätigungs-Mail zurück oder lehnt der Mailserver sie sofort ab, steht die Adresse auf „unzustellbar“,
+  mit dem Grund in einfachen Worten und dem nächsten Schritt auf ihrer Seite. Liste, Übersicht und KI-Assistent zeigen
+  dasselbe. An solche Adressen geht kein Newsletter; gelöscht wird nichts.
+- Das gilt für Mails, die nach dem Update verschickt werden. Wartet eine ältere Adresse vergeblich, tragen Sie sie
+  unter „Empfänger hinzufügen“ noch einmal ein.
+
+### Seiten: „Text ändern“ direkt in der Seite
+- Die Seiten unter „Mails an Leser“ haben jetzt wie die Mails den Reiter „Text ändern“: Titel, Texte, Knöpfe und die
+  Wörter des Anmeldeformulars lassen sich direkt in der Seite tippen.
+
+### Anzeige und Lesbarkeit
+- Knöpfe, die etwas löschen, sind rot, nicht erst beim Darüberfahren. Erledigte Schritte vor der Freigabe tragen
+  einen grünen Haken.
+- Nichts mehr ist seitlich abgeschnitten: „Personen & Rechte“ am Handy mit langen Namen, die Tabellen unter „Tags“
+  und „Empfänger“ am kleinen Laptop, die Zahlen zu den Schaubildern und die Werkzeugleiste unter „Mails an Leser“
+  (dort ohne grauen Kasten).
+- Lange Namen, Absender und Adressen stehen ganz da statt mit „…“.
+- Safari: Die Seite eines Bildes in „Medien“ mit Abrufen lädt wieder.
+- Das Protokoll schreibt bei genau einem Empfänger „1 Sendung“ statt „1 Sendungen“.
+- Safari und iPhone: Verkleinerte Mails (Vorschau der Leser-Mails, „Text ändern“, „In Bausteine umwandeln“) füllen
+  ihren Rahmen; bisher standen sie dort nur halb so breit.
+
+### Verwaltung am Handy
+- Die Leiste am unteren Rand ist weg, sie doppelte das „Menü“ oben. Alle Bereiche stehen wie bisher im Menü; die
+  Auswahlleiste sitzt jetzt ganz unten. Am Tablet bleiben die vier Knöpfe oben.
+
+### Neue Lizenz
+- Ab dieser Version steht das Newslettersystem unter der AGPLv3 statt MIT. Für Ihren Betrieb ändert sich
+  nichts. Wer eine geänderte Fassung anderen anbietet, auch nur über das Netz, muss deren Quelltext mitgeben. Die
+  PHP-Bibliothek für Ihre Website bleibt unter MIT.
+
+### PDFs in „Medien“
+- Unter „Medien“ laden Sie auch PDFs hoch (Flyer, Aushänge, höchstens 15 MB). Sie bleiben, wie sie sind, und haben
+  einen festen Link über Ihre Adresse für E-Mails.
+- Im Entwurf verlinken Sie ein PDF im Text- oder Knopf-Baustein. Es hängt nie an der Mail. Dasselbe geht über den
+  KI-Assistenten.
+- Wer die PHP-Bibliothek auf der eigenen Website nutzt, lädt `newsletter.php` neu, damit PDFs beim Speichern einen
+  passenden Dateinamen haben.
+
+### Übersicht anpassen
+- Übersicht „Anpassen“: Jede Person verschiebt, vergrößert, entfernt und ergänzt ihre Kacheln selbst, je Newsletter;
+  auch über den Assistenten.
+
+### Editor
+- Auch unter „Text ändern“ Getipptes bleibt erhalten, wenn man sofort die Seite wechselt. Bisher ging es ohne
+  Hinweis verloren; beim angehaltenen Versand und unter „Mails an Leser“ kommt jetzt eine Rückfrage.
+- Beim Anlegen oder Anklicken eines Bausteins stehen seine Einstellungen wieder von oben da; bisher war am Rechner
+  unter Umständen „Bild wählen“ weggerollt.
+- Wer direkt nach dem Tippen die Seite wechselt, verliert die letzte Eingabe nicht mehr, und „Entwürfe“ zeigt gleich den neuen Stand.
+- Ist ein gewähltes Bild unter „Medien“ gelöscht worden, lässt sich beim Baustein wieder ein anderes wählen.
+- Unter „Mails an Leser“ und bei der Bildbeschreibung in „Medien“ kommt vor dem Verlassen eine Rückfrage,
+  wenn Änderungen noch nicht gespeichert sind. Bisher gingen sie ohne Hinweis verloren.
+- Beim Wechsel des Newsletters mit ungespeicherten Änderungen kommt nur noch eine Rückfrage statt zwei
+  nacheinander.
+
+### Verwaltung: Fehler aus 1.0.0 behoben
+- Beim Seitenwechsel liegen alte und neue Seite nicht mehr übereinander, und nichts wird mehr verzerrt. In den
+  Einstellungen wechselt nur noch die rechte Spalte.
+- Entwürfe zeigen auf dem Umschlag die Mail selbst, auch bei eingefügtem HTML.
+- Von „Liste ansehen“ geht es mit „Zurück zum Entwurf“ zurück.
+- Werkzeugleiste und Auswahlleiste stehen ohne weißen Kasten da; Kopf der Seitenleiste, schmale Seitenleiste und die
+  Adresse in „Newsletter bearbeiten“ sind aufgeräumt.
+- Haupttasten: weiße Schrift auf dunklerem Orange. Bestandene Prüfschritte haben einen grünen Haken,
+  „Änderung noch nicht übernommen“ ist deutlich rot.
+
+### HTML-Stück: Text ändern ohne Code
+- Ein Klick auf ein HTML-Stück unter „Gestalten“ sagt jetzt, dass sich Wörter und Links darin unter „Text ändern“
+  direkt in der Mail ändern lassen. Die Gestaltung des Stücks bleibt, wie sie war.
+
+### Schutz vor Bots: sehen, woher die Abweisungen kommen
+- Tippen Sie unter „Warum abgewiesen“ auf einen Grund: Sie sehen Website, Formular und Schritt. Eine als fremd
+  abgewiesene Website können Sie dort nach einer Rückfrage erlauben. Auch der KI-Assistent kann die Zahlen lesen.
+- Gezählt wird erst ab diesem Update; ältere Abweisungen gibt es nur als Summe. Gespeichert werden nur der Name der
+  Website, das Formular, der Grund und die Zahl je Tag, keine IP-Adressen.
+- Damit neue Anmeldungen ihrem Formular zugeordnet werden, kopieren Sie den Code eines Formulars neu auf Ihre Website.
+  Alter Code funktioniert weiter und steht als „Formular nicht bekannt“ da.
+
+### Erneut eingetragen: Mail „Sie sind bereits angemeldet“
+- Wer schon angemeldet ist und sich über die Anmeldeseite, die eigene Website oder ein Formular ohne Tag erneut
+  einträgt, bekommt jetzt die Mail „Sie sind bereits angemeldet“ (höchstens eine je Adresse und 24 Stunden). Die
+  Meldung im Formular bleibt für alle gleich.
+- Je Newsletter abschaltbar: „Einstellungen“ → „Anmeldung“, im Assistenten `already_subscribed_mail`. Vorgabe an,
+  auch für bestehende Newsletter. Formulare mit Tag schicken die Mail wie bisher immer.
+
+### „Text ändern“ unter „Mails an Leser“ am Handy
+- Am Handy öffnet „Mails an Leser“ jetzt in Handy-Breite, wie bei Entwürfen: eine eingefügte Mail mit festen Spalten steht
+  ganz da und ist rechts nicht mehr abgeschnitten.
+
+### „Text ändern“ zeigt breite Mails ganz
+- Eine eingefügte Mail, die breiter ist als der Platz im Editor, wird jetzt auch am Rechner als Ganzes verkleinert
+  gezeigt, bei Entwürfen und unter „Mails an Leser“. Bisher war sie rechts abgeschnitten.
+
+## [1.0.0] – 2026-12-25
+
+### Neues Aussehen der ganzen Verwaltung
+- Jede Seite sieht neu aus, hell und dunkel, vom Handy bis zum großen Bildschirm: helle Karten auf Grau, eine eigene
+  Schrift für Überschriften, Orange nur noch für das Wichtigste. Alle Funktionen sind geblieben.
+- Die Übersicht beginnt mit „Neuer Entwurf“. Zwei Diagramme zeigen Empfänger sowie An- und Abmeldungen, die Versände
+  vergleichen Sie beim letzten Versand. Läuft gerade ein Versand, steht er oben.
+- „Entwürfe“ und „Versände“ zeigen Briefumschläge mit dem ganzen Betreff im Fenster: Ein Entwurf hat noch keine Marke,
+  ein verschickter trägt Marke und Poststempel, ein laufender oder angehaltener zeigt den Fortschritt.
+- Im Versandbericht und im Entwurf stehen die wichtigsten Zahlen groß.
+- Auch die Anmelde- und Einrichtungsseiten der Verwaltung und „Assistent verbinden“ sehen so aus.
+- Haben Sie unter „Aussehen der Verwaltung“ eine eigene Farbe oder ein eigenes Logo gewählt, gelten sie weiter. Die
+  Akzentfarbe eines Newsletters färbt die Seiten und Mails seiner Leser, nicht die Verwaltung.
+- Logo und Symbol unter „Aussehen der Verwaltung“ wählen Sie wie überall aus „Medien“ oder laden sie dort im Dialog
+  hoch. Gespeichert wird eine eigene Kopie: Sie bleibt, wenn das Bild unter „Medien“ gelöscht wird. Auch der
+  KI-Assistent kann ein Bild aus „Medien“ angeben.
+- Leere Kästchen zum Ankreuzen sind deutlicher umrandet, gesperrte Auswahlknöpfe schrumpfen nicht mehr auf einen Punkt.
+- Am Handy und am Tablet beginnt „Neuer Entwurf“ mit dem Schreiben; die Empfänger öffnen Sie über „Empfänger wählen“.
+
+### Behoben
+- Auf der Übersicht steht ein geplanter Versand als „Nächster Versand“. „Letzter Versand“ nennt, was wirklich
+  hinausgegangen ist oder gerade hinausgeht.
+- Im Protokoll steht bei einem vorhandenen Bild sein Dateiname statt „Bild (gelöscht)“.
+- Die Vorschau unter „Aussehen der Verwaltung“ zeigt die Anmeldung so, wie sie aussieht.
+- Ein breites eigenes Logo der Verwaltung wird auf der Anmeldeseite und im Menü nicht mehr gestaucht.
+
+### Update von älteren Ständen
+- Das Update von 0.22.0 oder älter bricht nicht mehr ab, wenn sich die Namen zweier Rechtegruppen verschiedener
+  Newsletter nur in Akzenten, „ß“/„ss“ oder einem Leerzeichen am Ende unterscheiden („Büro“ und „Buro“). Die Rechte
+  bleiben je Person gleich.
+- Das Update von 0.20.0 oder älter wird nicht mehr wegen Personen abgelehnt, die sich über ein Formular mit Tag
+  angemeldet und bestätigt haben. Die Vorprüfung nannte sie „nur vorgemerkt“ und riet, sie zu löschen; das Update
+  macht sie zu Abonnenten.
+
+### „Text ändern“ auch für eingefügtes HTML unter „Mails an Leser“
+- Eine eingefügte Mail an Leser lässt sich jetzt wie ein Entwurf direkt in der Mail ändern: in den Text klicken und
+  tippen. Die Textfassung zieht mit, Gestaltung und Knöpfe bleiben.
+
+### Domains & Website
+- Neuer Menüpunkt „Domains & Website“: Hier stehen „Adresse in E-Mails“ und „Anmeldung über die eigene Website“.
+  Beides ist aus „Einstellungen“ → „Anmeldung“ umgezogen; dort bleibt ein Satz mit Link. Sichtbar für Personen, die
+  den Newsletter verwalten.
+- Assistent: Die Adresse in E-Mails ändert jetzt das Werkzeug `link_address_set`; `newsletter_settings_save` nimmt
+  `link_mode`, `link_host` und `link_url` nicht mehr an und sagt das.
+- Das Menü zeigt die markierte Seite auch in kleinen Fenstern, und eine feine Linie zeigt, dass es weitergeht.
+
+### Assistent: klare Antwort beim Abmelden
+- Nach dem Abmelden sagt der Assistent, wer von welchem Newsletter abgemeldet wurde und dass die Person ihn nicht mehr
+  bekommt. Vorher stand dort nur der Name des Newsletters.
+- Wird der Newsletter als „falsch zugeordnet“ entfernt, sagt die Antwort auch das.
+- Fehlt der Grund fürs Entfernen, sagt er das auch dann, wenn jemand nur abmelden darf (vorher: „Dafür fehlt dir das
+  Recht.“). Die Rechte selbst sind unverändert.
+
+### Die Nummer 1.0.0
+- Mit diesem Release trägt das Newslettersystem die Nummer 1.0.0. Formulare, Links, Mails und Einstellungen laufen nach dem Update
+  unverändert weiter; `newsletter --version` und die Statusabfrage nennen die neue Nummer.
+
+## [0.29.0] – 2026-12-24
+
+### Hinweis-Kasten und Meldungen der Anmeldeseite
+- Der „Hinweis-Kasten“ ist auf den Seiten für Leser jetzt ein Kasten mit farbigem Rand, wie im Editor.
+- Fehlt beim Anmeldeformular ein Pflichttext, steht die Meldung in richtigem Deutsch direkt am markierten Feld.
+
+### Schutz vor Bots: schwerere Aufgaben und Konsolen-Ausgabe
+- Im Überblick steht je Eingang mit Torwache, wie oft in den letzten 30 Tagen jemand eine schwerere Aufgabe bekam.
+  Gezählt wird ab dem Update.
+- Neuer Schalter „Schritte in der Browser-Konsole zeigen“ (Reiter „Formulare und Seiten“, „Fehlersuche“) und
+  `debug_console` im Assistenten: solange er an ist, steht jeder Schritt der Torwache in der Konsole der Seite, sonst
+  nichts.
+
+### Fehler behoben: entfernte Personen und SPF-Eintrag
+- Wer den letzten Zugang verliert (Gruppenrolle entzogen, Gruppe gelöscht, oder aus dem einzigen Newsletter entfernt),
+  erscheint nach einem Neustart nicht mehr beim ersten Newsletter. Wer dort schon wieder aufgetaucht ist, bleibt dort.
+- Ein SPF-Eintrag mit „+ALL“ in Großschreibung gilt nicht mehr als in Ordnung; der Wert zum Kopieren ersetzt ihn.
+
+### Einstellungen in Kategorien und eigenes Branding
+- „Einstellungen“ ist in Kategorien gegliedert: Branding, Anmeldung, Versand, Kontakt und Rechtliches, Zuweisen. Links
+  die Liste, rechts nur die gewählte; auf dem Handy eine Liste mit Unterseiten. Ein Suchfeld findet jede Einstellung,
+  jede Kategorie speichert für sich und sagt, wenn etwas noch nicht gespeichert ist. Alte Links funktionieren weiter.
+- Je Newsletter: eigenes Logo für dunklen Hintergrund und die Schrift (Standard, Georgia, Verdana), zusätzlich zu Logo
+  und Akzentfarbe, mit Vorschau von Anmeldeseite und Mail vor dem Speichern und „Auf Standard zurücksetzen“.
+- Für die ganze Installation (nur Verwaltung aller Newsletter): Name, Logo, Symbol und Farbe der Verwaltung samt
+  Anmeldeseite und App-Symbol. Alles auch über den Assistenten-Zugang.
+- Bilder werden direkt am Feld gewählt oder hochgeladen, auch das Symbol; es wird mit „Speichern“ übernommen.
+  Entfernen und Zurücksetzen fragen vorher nach, und vor dem Neuladen wird an Ungespeichertes erinnert.
+- In der Bildauswahl („Bild wählen“) sind auch breite Bilder wie Logos ganz zu sehen statt abgeschnitten.
+- Bestehende Einstellungen bleiben beim Update, wie sie sind.
+
+### Anmeldeseite wie die anderen Leserseiten bearbeiten
+- Die Anmeldeseite steht unter „Mails an Leser“ im selben Editor: Entwurf, Vorschau, Veröffentlichen, frühere Fassungen
+  und Zurück auf Standard, auch über den Assistenten.
+- Texte, Bilder und Bausteine über und unter dem Formular. Das Formular ist ein fester Baustein: verschiebbar, nicht
+  löschbar; Beschriftung, Platzhalter, Knopf und der Satz neben dem Häkchen sind änderbar. Der Hinweis zur Abmeldung
+  bleibt. Der Nachweis speichert den Satz, den die Person gesehen hat.
+- Die Textfelder in den Einstellungen entfallen; vorhandene Überschrift, Einleitung und Knopfbeschriftung werden beim
+  Update übernommen.
+- Ohne eigenen Absendernamen steht kein „Newsletter von Newsletter“ und keine doppelte Überschrift mehr da.
+- Bilder aus „Medien“ werden jetzt auch auf den Leserseiten angezeigt.
+
+### Eigenes Symbol je Newsletter auf den Seiten für Leser
+- **Einstellungen → „Symbol“**: Bild hochladen oder aus den Medien wählen; es erscheint im Browser-Tab und auf dem
+  Home-Bildschirm, auf jeder eigenen Domain auch unter `/favicon.ico`. Auch der Assistent kann es setzen
+  (`symbol_media_id`).
+- Ohne eigenes Bild steht dort der Anfangsbuchstabe des Absendernamens auf der Akzentfarbe, nie das Zeichen der
+  Verwaltung.
+
+## [0.28.0] – 2026-12-24
+
+### Vorschau beim Teilen von Links
+- Unter „Einstellungen“ lassen sich Titel, Beschreibung und Bild festlegen, die Messenger und soziale Netze zeigen, wenn
+  jemand die Anmeldeseite verschickt, mit Vorschau. Auch über den Assistenten.
+- Ohne eigene Angaben erscheinen Name und Logo des Newsletters. Seiten hinter persönlichen Links zeigen nur diese.
+
+### Anmeldung, Abmeldung und Nachweis
+- Die Empfängerseite und der Assistent zeigen bei mehreren Newslettern jede Anmeldung einzeln, mit Status, Verlauf und
+  dem Text, dem die Person zugestimmt hat.
+- Wer sich nach einer Abmeldung neu anmeldet, behält den früheren Nachweis: Er steht weiter im Verlauf und in der
+  Nachweis-Datei.
+- Der gespeicherte Einwilligungstext ist der, der beim Anmelden gezeigt wurde, auch wenn er danach geändert wird.
+- Eine Bestätigungs-Mail, die nicht rausging, wird später noch einmal versucht.
+- Für stillgelegte Kunden bestätigt auch der Link über die Website nichts mehr.
+- Gesperrte Adressen werden bei einer erneuten Anmeldung nicht wieder gespeichert.
+
+### Rechte
+- Wer in der Verwaltung abmelden darf, darf das jetzt auch über den Assistenten.
+- Wird das Speichern einer Rolle abgelehnt, bleiben auch ihre Rechte unverändert.
+
+### Update und Rückweg
+- Ein alter Mailserver lässt sich nach dem Update löschen, sobald kein Absender mehr darüber sendet.
+- Nach einem Rückweg auf eine ältere Version wirkt die dort getroffene Wahl des Mailservers.
+- Wer aus einem Newsletter entfernt wurde und nur über eine Newsletter-Gruppe Zugang hat, taucht nach einem Neustart
+  nicht mehr beim ersten Newsletter auf.
+
+### Rückfrage, bevor Text verloren geht
+- Die Rückfrage kommt jetzt auch bei der Zurück- und Vorwärts-Taste des Browsers, bei „Abmelden“ und beim Wechsel des
+  Newsletters im Menü.
+
+### Versand und Absender: kleinere Fehler behoben
+- Jede Mail wird mit der Uhrzeit festgehalten, zu der sie rausging (nicht mit dem Beginn des Durchgangs). Die Grenzen je
+  Minute und Stunde halten damit auch bei langen Durchgängen.
+- Wer während der letzten Mail anhält, findet den Versand trotzdem abgeschlossen, mit Rückmeldung.
+- Gescheiterte Adressen, die danach gelöscht wurden, zählen im Bericht weiter mit; die Seite nennt ihre Zahl.
+- Ein geänderter DKIM-Selector oder Server-Name setzt die DNS-Anzeige auf „noch nicht geprüft“.
+- Der vorgeschlagene SPF-Eintrag endet auf „~all“, auch wenn der vorhandene jedem das Senden erlaubt.
+- Wird das Anlegen eines Mailservers wegen des Absenders abgelehnt, bleibt kein halber Server zurück.
+- Wird der ausgewählte Absender zum Standard, zeigt die Auswahl „Standard“ statt nichts, und der Newsletter folgt ihm.
+
+### Absender mit Umlaut-Domain werden gültig unterschrieben
+- Bei Absendern wie `post@prüfung.example.test` war die eigene Unterschrift bisher bei keinem Empfänger gültig. Jetzt
+  geht die Domain in ihrer technischen Schreibweise (`xn--…`) raus; in der Verwaltung bleibt sie wie eingegeben.
+
+### Verlauf eines Empfängers
+- Lässt sich die Bestätigungs-Mail beim Hinzufügen oder Ändern einer Adresse nicht verschicken, sagt das die
+  Verwaltung, und im Verlauf steht nicht mehr „Bestätigungs-Mail verschickt“.
+- Greift die Sperrfrist, sprechen Verlauf und Meldung von Versuchen statt von verschickten Mails. Nach „Adresse ändern“
+  bei einer unbestätigten Adresse nennt die Fehlermeldung die mögliche Wartezeit von 15 Minuten.
+
+### Newsletter zur Wunschzeit versenden
+- **„Jetzt“ oder „Am … um … Uhr“** beim Freigeben. Der geplante Newsletter geht zur gewählten Zeit (deutsche Zeit) von
+  selbst raus; bis dahin lassen sich auf seiner Seite die Zeit ändern oder die Planung abbrechen (dann liegt er wieder in
+  den Entwürfen). War der Server zur Wunschzeit aus, geht er raus, sobald der Server wieder läuft.
+- **Im Assistenten:** `freigeben` mit `send_at`, dazu `send_reschedule` und `send_cancel`.
+- **Rückweg:** Eine ältere Version verschickt Geplantes weiter zur gewählten Zeit, zeigt die Zeit aber nicht an.
+
+### Turnstile
+- README, Deploy-Anleitung und die Hilfe im Einrichtungsskript nennen Site Key und Secret Key wie Cloudflare und
+  verweisen auf das Formular statt auf die Einstellungen.
+
+### Schutz vor Bots
+
+- Eine öffentliche Liste, die sich nicht laden lässt, sagt das auf der Seite; „kein Schutz“ heißt überall „ohne Schutz“;
+  ohne Änderungsrecht sehen die Auswahlfelder gesperrt aus.
+- Neue Seite „Schutz vor Bots“: je Eingang, wie er geschützt ist, was angenommen und warum abgewiesen wurde. Die Karte
+  dazu in den Einstellungen entfällt.
+- Jedes Formular hat genau einen Schutz (keinen, Torwache oder Cloudflare Turnstile). Die bisherige Wahl wird beim
+  Update übernommen.
+- Empfindlichkeit je Eingang und Ausnahmen für IP-Adressen.
+- Eigene Sperrliste für IP-Adressen und öffentliche Listen (Tor, Spamhaus DROP, Rechenzentren; in der Vorgabe aus, sie
+  machen nur die Aufgabe schwerer und werden täglich geladen).
+- Die Meldung „Sicherheitsprüfung abgeschlossen.“ lässt sich jetzt auch auf der Seite ein- und ausblenden.
+- Fehlermeldungen stehen direkt am Feld.
+- Anmeldungen über Formulare ohne Schutz stehen als eigener Eingang „Formulare ohne Schutz“ in der Übersicht.
+- **Rückweg:** Eine ältere Version schützt Formulare wieder nach den alten Schaltern; Empfindlichkeit, Ausnahmen,
+  Sperrliste und öffentliche Listen gelten dort nicht.
+
+### Anmeldeschutz weist niemanden mehr wegen der Menge ab
+- Kommen viele Anmeldungen von derselben Adresse (Mobilfunk, Büro), wird die Prüfung im Browser nur aufwendiger;
+  bisher wurde ab 128 Aufgaben in 5 Minuten abgewiesen.
+
+### Geändert
+- Den Newsletter wechseln Sie nur noch über die Auswahl in der Seitenleiste. Der Knopf „Wechseln“ auf der Seite
+  „Newsletter“ entfällt; „gerade gewählt“ zeigt weiter, wo Sie sind.
+
+### Behoben
+- Ein neues Release erscheint erst, wenn sein Abbild fertig ist. Fehlt es trotzdem, sagt `update.sh`
+  „Version X wird noch gebaut, bitte später erneut“ und ändert nichts. Bei der Erstinstallation prüft
+  `setup.sh` das, bevor es etwas anlegt; später denselben Befehl erneut ausführen.
+
+## [0.27.0] – 2026-12-23
+
+### Formular-Code: Datenschutz-Link und Fehlermeldungen an einer Stelle
+- **Wichtig: Den Code einmal neu einsetzen.** Schon eingebaute Formulare bleiben, wie sie sind, bis Sie unter
+  „Formulare“ den Code neu kopieren und auf Ihrer Website ersetzen.
+- Unter der Einwilligung steht jetzt ein Link „Datenschutzerklärung“. Jedes Formular kann eine eigene Adresse haben
+  (ganze Adresse mit `https://` oder ein Anker auf derselben Seite wie `#datenschutz`); ohne eigene gilt die aus den
+  Einstellungen. Ist nirgends eine eingetragen, hat der Code keinen Link; Verwaltung und Assistent weisen darauf hin.
+- Bei Fehlern steht genau eine deutsche Meldung unter dem Knopf, nicht mehr zusätzlich eine Sprechblase des Browsers.
+  Das gilt auch für die eigene Anmelde- und Abmeldeseite.
+- Lädt die Sicherheitsprüfung nicht, steht statt „Einen Moment …“ eine verständliche Meldung da.
+- **Vor dem Update wissen:** Neue Spalte in der Datenbank (Migration 0081).
+
+### Verbindungstest ohne Absender
+- „Verbindung testen“ an einem Mailserver, den noch kein Absender nutzt, meldet keine abgelehnte Absenderadresse mehr:
+  Die Verbindung gilt als in Ordnung, der letzte Schritt verweist auf „Absender“ (Oberfläche und Assistent).
+- Beim Absender steht die Anleitung zum Eintragen der DNS-Einträge nur noch, solange etwas fehlt.
+
+### Rückläufer in der Verwaltung
+- Unter „Mailserver“ lässt sich das Postfach eintragen, in dem Unzustellbar-Meldungen ankommen („Rückläufer abholen“,
+  IMAP). Es wird nur gelesen. Betroffene Empfänger stehen im Bericht des Versands unter „Nicht zustellbar“, mit Grund.
+- **Fremde Absender-Domain:** Steht der DKIM-Schlüssel des Programms bei der Domain, geht die Rückadresse an das
+  Postfach des Mailservers, und ein SPF-Eintrag ist nicht nötig. Die Absenderadresse, die Leser sehen, bleibt.
+- **Rückweg:** Eine ältere Version liest keine Rückläufer und zeigt die so gemeldeten Empfänger wieder als zugestellt.
+
+### Entwurf: Spam-Einschätzung bleibt auffindbar
+- Wer weiter unten in der Spalte „Versand“ die Textfassung ändert, sieht oben eine Zeile „Spam-Einschätzung oben“ samt
+  Ergebnis; ein Klick blättert hin.
+
+### Menü in Gruppen
+- Die Einträge stehen jetzt unter „Adressen“ (Empfänger, Tags, Formulare, Import), „E-Mails“ (Entwürfe, Versände,
+  Vorlagen, Medien, Mails an Leser) und „Verwaltung“; „Übersicht“ steht allein oben. Einige Einträge haben dadurch einen
+  neuen Platz. Wer in einer Gruppe nichts sehen darf, sieht auch deren Überschrift nicht.
+
+### Entwurf: Spam-Einschätzung ganz zu sehen
+- Die Spam-Einschätzung steht in der Spalte „Versand“ jetzt ganz oben, ihre Warnungen sind auch am Laptop ohne Scrollen
+  zu lesen. Geht die Spalte weiter unten weiter, steht dort „Mehr darunter“; ein Klick blättert hin.
+
+### Adresse der Anmeldeseite ändern
+- **Kurzname selbst festlegen.** Auf der Seite „Newsletter“ heißt „Umbenennen“ für Personen, die alles verwalten dürfen,
+  jetzt „Bearbeiten“: Name und Kurzname in der Adresse (`/c/<kurzname>/subscribe`), auch beim Anlegen. Im Assistenten
+  `newsletter_address_set`.
+- **Frühere Adressen gelten weiter**, auch in verschickten Mails und für die Ein-Klick-Abmeldung. Kein anderer Newsletter
+  kann sie bekommen.
+- **Behoben:** Bei Anbindung über die eigene Website zeigte „Anmeldeseite“ auf eine Seite, die es dort nicht gibt.
+- **Rückweg:** Eine ältere Version kennt frühere Kurznamen nicht; wurde ein Kurzname geändert, gehen Links mit dem alten
+  nach einem Rückweg ins Leere.
+
+### Versandbericht: von der Adresse direkt zum Empfänger
+- Unter „Nicht zustellbar“ führt jede Adresse auf die Seite dieses Empfängers. Wer keine Empfänger sehen darf, sieht sie
+  wie bisher als Text.
+
+### Der Assistent trägt Adressen ein und ändert sie
+- **„Trag bitte … ein“ und „… hat eine neue Adresse“** gehen jetzt im Chat (`contact_add`, `contact_change_address`),
+  mit denselben Rechten wie in der Verwaltung und immer mit Bestätigungs-Mail.
+
+### Prüfen, ob die eigene Unterschrift ankommt
+- **Test-Mail und Probe unter „Absender“:** Bei Absendern, für die das Newslettersystem selbst unterschreibt, schickt die
+  Seite eine Test-Mail an Sie. Geben Sie die angekommene Mail („Original anzeigen“) zurück, und Sie sehen in einfachen
+  Worten, ob die Unterschrift gültig ist. Für den Assistenten: `sender_test` und `sender_signature_check`.
+
+### Unterschrift mit eigenem DKIM-Schlüssel
+- Behoben: Mails mit eigenem DKIM-Schlüssel hatten beim Empfänger eine ungültige Unterschrift („body hash did not
+  verify“), sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).
 
 ### Kürzere `.env`-Vorlage
 - `NEWSLETTER_BACKUP_KEEP` steht nicht mehr in `.env.example`. Es bleiben weiter 14 Sicherungen, vorhandene Einträge in
@@ -39,6 +467,43 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Schnelles Hin und Zurück zwischen zwei Seiten zeigt immer die Seite, deren Adresse oben steht.
 - „Mails an Leser“: Der Reiter „Text“ der Vorschau zeigt wieder die selbst geschriebene Textfassung, so wie sie rausgeht.
 
+### Entwicklung
+- Testläufe lassen keine Test-Datenbanken, Testserver und Arbeitsordner mehr zurück, auch nicht nach einem Abbruch.
+  Am Programm im Betrieb ändert sich nichts.
+
+## [0.26.3] – 2026-12-23
+
+### Behoben
+- **Assistent, Absender ändern:** Wer nur den Namen änderte, verlor die eigene Unterschrift samt Schlüssel und die
+  Antwort-Adresse. Jetzt bleibt alles, was nicht genannt wird. War das schon passiert: den Absender öffnen, wieder
+  „Newslettersystem signiert selbst“ wählen und den neuen DNS-Eintrag beim Domain-Anbieter eintragen.
+- **Freigegebene Versände** gehen mit der Unterschrift ihres Absenders raus, auch wenn danach der Absender gewechselt
+  oder auf einen anderen Mailserver gezogen wird.
+- **Neuer Standard-Absender:** Entwürfe, die ihm folgen, brauchen eine neue Test-Mail.
+- **Mailserver antwortet nicht:** Der Versand bleibt nicht mehr stehen. Nach zwei Minuten ohne Antwort gilt die eine
+  Mail als „unklar“ (nicht noch einmal geschickt), die übrigen über diesen Mailserver warten 15 Minuten; andere
+  Mailserver senden weiter.
+- **Falsches Passwort beim Mailserver:** Der Versand wartet, statt alle Empfänger als gescheitert zu führen. Nach dem
+  Eintragen des richtigen Passworts läuft er weiter.
+- **Assistent, genannter Newsletter:** Gibt es ihn für die Person nicht, wird abgelehnt. Vorher wurde still im einzigen
+  erlaubten Newsletter gelöscht oder geändert.
+- **Wechsel des Verschlüsselungsschlüssels** erfasst jetzt auch die Schlüssel der Absender und den Claude-Schlüssel.
+  War er schon gewechselt: Claude-Schlüssel neu eintragen und bei Absendern mit eigener Unterschrift den Absender
+  einmal auf „Mail-Anbieter“ und zurück stellen (neuer DNS-Eintrag).
+- **Formular mit Tag ohne Bestätigungs-Mail:** Abgemeldete und noch nicht Bestätigte bekommen jetzt die
+  Bestätigungs-Mail, statt nur „Danke“ zu lesen.
+
+### Vor dem Update wissen
+- Keine neue Migration, die Datenbank wird nicht umgestellt.
+
+## [0.26.2] – 2026-12-23
+
+### Aufräumen alter `.env`-Zeilen: Texte
+- Die Prüfansicht sagt je Zeile richtig, ob sie auskommentiert oder gelöscht wird.
+- Wo kein Ausrollen nötig ist (alte Zeilen, Release-Kanal), verlangt das Menü keines mehr.
+- Nach dem Beenden des Menüs stehen keine `unbound variable`-Meldungen mehr im Terminal.
+- Die Frage in `update.sh` nennt vorher, dass Zeilen mit Passwörtern oder Schlüsseln gelöscht werden.
+
 ## [0.26.1] – 2026-12-23
 
 ### Neu
@@ -52,18 +517,22 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).
 - **Eigener DKIM-Schlüssel:** Wurde ein Absender geändert (Name, Adresse oder Antwortadresse), gingen seine Mails
   danach ohne Unterschrift raus, obwohl die DNS-Prüfung grün blieb. Das Update repariert betroffene Absender selbst;
-  am DNS ist nichts zu ändern. Fehlt einer Unterschrift etwas, geht jetzt keine Mail mehr unbemerkt ohne sie raus,
-  sondern sie wartet und die Verwaltung sagt, was zu tun ist.
+  am DNS ist nichts zu ändern. Fehlt einer Unterschrift etwas,
+  geht keine Mail mehr ohne sie raus: Newsletter warten, und die Test-Mail nennt den Grund. Mails, die direkt auf eine
+  Anmeldung im öffentlichen Formular folgen (zum Beispiel die Bestätigungs-Mail), werden dann nicht verschickt und auch
+  nicht nachgeholt; das steht nur im Protokoll des Servers. Nach der Reparatur muss sich die Person erneut anmelden.
 - **`git pull` im Release-Stand** brach mit „divergent branches“ ab. Er bleibt unnötig.
 
 ## [0.26.0] – 2026-12-22
 
 ### Bedienbarkeit (HIG-Prüfung)
-- Auf Handy und Tablet sind Knöpfe, Felder und Reiter mindestens 44 Pixel hoch (Editor und Seitenmenü ausgenommen).
+- Auf Handy und Tablet sind Knöpfe, Felder und Reiter auf den Seiten mindestens 44 Pixel hoch (Editor, Seitenmenü und
+  Dialoge ausgenommen).
+- Auf dem Tablet stehen unter „Formulare“ die Knöpfe unter dem Text, „Tags“ zeigt Karten statt Tabelle.
 - Scheitert das Laden, steht das jetzt da („Das konnte nicht geladen werden.“); unter „Mein Konto“ bleiben dann keine
   leeren Kästen stehen.
-- Ohne Empfänger steht „Noch keine Empfänger.“; lange Adressen brechen vor dem @ um, Betreffs in der Entwurfsliste
-  werden auf dem Handy ganz gezeigt, das Protokoll zeigt keine Kürzel wie „S(“ mehr.
+- Ohne Empfänger steht „Noch keine Empfänger.“; lange Adressen brechen vor dem @ um, Betreffs in der Entwurfsliste und auf den Vorlagen
+  werden auf dem Handy ganz gezeigt (Vorlagen auch am Tablet und Rechner), das Protokoll zeigt keine Kürzel wie „S(“ mehr.
 
 ### Gestaltete Verwaltungsmails (Anfang)
 - **Einladung und Versandbericht** kommen als gestaltete Mail mit Knopf, zusätzlich wie bisher als Text. Der Bericht
@@ -580,13 +1049,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   ohne Eintrag erscheint dort nichts. Neue Datenbank-Migration `0026`; vor dem Update wie gewohnt sichern.
 - Betrieb: `update.sh --rollback` auf ein Abbild von vor der Kundentrennung bricht ab, sobald es mehr als einen Kunden
   gibt. Wer nach einem Rückweg im alten Abbild angelegt wurde, gehört nach dem erneuten Update zum ersten Kunden
-  ([Rückweg bei mehreren Kunden](docs/deploy-anleitung.md#rückweg-bei-mehreren-kunden)).
+  ([Rückweg bei mehreren Kunden](docs/deploy-anleitung.md#rollback-with-several-customers)).
 - Einrichtung: `setup.sh` setzt Empfänger der Versandberichte, Prüfadressen und zusätzliche Proxys nicht mehr
   (`--report-to`, `--test-addresses`, `--trusted-proxies` werden mit Hinweis ignoriert). Gepflegt werden sie nur in der
   Verwaltung („Einstellungen“ und „Server“). Vorhandene Einträge in `.env` bleiben und gelten wie bisher.
 - Betrieb: `update.sh` und `settings.sh` laufen im Swarm nie gleichzeitig (Sperre `<STACK>_deployment-lock`); ein zweiter
   Lauf bricht ab und nennt, wer die Sperre hält. Ist Docker nicht erreichbar, ändern beide nichts
-  ([Betrieb](docs/BETRIEB.md#deploy-sperre-swarm)).
+  ([Betrieb](docs/BETRIEB.md#deployment-lock-swarm)).
 - Anmelden geht auch mit E-Mail-Adresse und Passwort; der Passkey bleibt gleichwertig. Auf einem neuen Gerät kommt
   dabei ein Code per E-Mail, das Gerät lässt sich 90 Tage merken. Freiwillig: zweite Stufe mit Authenticator-App und
   Wiederherstellungscodes (Pflicht für ein Passwort mit Rechten über alle Kunden). „Passwort vergessen“ per Link,

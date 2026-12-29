@@ -1,6 +1,6 @@
-//! Tags und Interessentenliste (Konzept `docs/konzept-interessentenliste.md`) gegen eine echte MariaDB, Mails im
-//! Speicher: Migration, Verwaltungs-Schnittstelle, Vormerkung über das SDK, Double-Opt-in, Fälle mit Status `ohne`,
-//! Rechte, Kundentrennung, CSV und MCP.
+//! Tags and interest list (concept `docs/konzept-interessentenliste.md`) against a real MariaDB, mails in
+//! memory: migration, administration interface, pre-registration through the SDK, double opt-in, cases with state
+//! `ohne`, rights, customer separation, CSV and MCP.
 
 #[path = "gemeinsam/aufbau.rs"]
 mod aufbau;
@@ -72,13 +72,13 @@ async fn env() -> Env {
     ));
     let n = now.clone();
     let (turnstile_url, _) = turnstile_attrappe().await;
-    newsletter::mandanten::angaben_setzen(
+    newsletter::customer::save_settings(
         &st,
-        &newsletter::mandanten::Angaben {
+        &newsletter::customer::CustomerSettings {
             website_schluessel: Some(KEY.into()),
             ..Default::default()
         },
-        &newsletter::schluessel::test_schluessel(),
+        &newsletter::encryption::test_key(),
         None,
         Utc::now(),
     )
@@ -86,7 +86,7 @@ async fn env() -> Env {
     .unwrap();
     // The customer-wide Turnstile secret of the earlier setup is not editable any more; set it straight in the table.
     sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = 1")
-        .bind(newsletter::schluessel::test_schluessel().verschluesseln("turnstile-geheim"))
+        .bind(newsletter::encryption::test_key().encrypt("turnstile-geheim"))
         .execute(st.pool())
         .await
         .unwrap();
@@ -152,11 +152,11 @@ impl Env {
         self.send(b.body(Body::from(v.to_string())).unwrap()).await
     }
 
-    /// Signierte Anfrage wie die PHP-Bibliothek.
+    /// Signed request like the PHP library.
     async fn signiert(&self, pfad: &str, v: Value) -> Resp {
         let body = v.to_string();
         let zeit = self.t().timestamp();
-        let sig = newsletter::website::signatur(KEY, zeit, body.as_bytes());
+        let sig = newsletter::website::signature(KEY, zeit, body.as_bytes());
         let r = Request::builder()
             .method("POST")
             .uri(pfad)
@@ -174,6 +174,7 @@ impl Env {
     }
 
     async fn sent(&self) -> Vec<Mail> {
+        // Mails leave through a background queue; a loaded runner needs more than a few milliseconds.
         let mut n = usize::MAX;
         for _ in 0..100 {
             let m = self.mail.sent.lock().unwrap().len();
@@ -181,7 +182,7 @@ impl Env {
                 break;
             }
             n = m;
-            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         }
         self.mail.sent.lock().unwrap().clone()
     }
@@ -211,7 +212,7 @@ impl Env {
         Wer { id, token, csrf }
     }
 
-    /// Verwalter mit frisch bestätigtem Passkey (für den Export).
+    /// Administrator with a freshly confirmed passkey (for the export).
     async fn verwalter(&self) -> Wer {
         let (id, _) = testgeraet::person(
             &self.st,
@@ -329,7 +330,7 @@ fn confirm_token(body: &str) -> String {
     rest.chars().take(43).collect()
 }
 
-/// Token aus dem Link `…/preregistration/<art>?token=…` der Mail.
+/// Token from the link `…/preregistration/<art>?token=…` of the mail.
 fn token(body: &str, art: &str) -> String {
     let marke = format!("/preregistration/{art}?token=");
     let rest = body
@@ -384,7 +385,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         )
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
-    // Gleiche abgeleitete Kennung bekommt eine Nummer.
+    // The same derived slug gets a number.
     e.tag(&w, "Kartenverkauf fuer Oeffnung").await;
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM tags WHERE kennung = 'kartenverkauf-fuer-oeffnung-2'")
@@ -486,7 +487,7 @@ async fn schnittstelle_prueft_tag_version_und_trennt_von_der_anmeldung() {
         let r = e.signiert("/api/website/interesse", f).await;
         assert_eq!(r.status.as_u16(), status, "{feld}: {}", r.body);
     }
-    // Die Meldung kann beim Leser landen: kein Entwickler-Satz, und vom Vormerken statt von der Anmeldung.
+    // The message can end up with the reader: no developer sentence, and about pre-registering instead of signing up.
     let spaeter =
         "Das Vormerken ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
     for (feld, wert, status) in [
@@ -516,7 +517,7 @@ async fn schnittstelle_prueft_tag_version_und_trennt_von_der_anmeldung() {
         "ohne Signatur: {}",
         r.body
     );
-    // Eine signierte Vormerkung wird nie als Newsletter-Anmeldung eingespielt.
+    // A signed pre-registration is never replayed as a newsletter signup.
     let r = e
         .signiert(
             "/api/website/anmelden",
@@ -591,7 +592,7 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         let st = e.st.clone();
         async move { st.contact_by_email(email).await.unwrap() }
     };
-    // subscribed, pending, unsubscribed, cleaned anlegen
+    // create subscribed, pending, unsubscribed, cleaned
     for x in ["sub", "weg", "kaputt"] {
         let t = e.anmeldung(&format!("{x}@example.test")).await;
         e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
@@ -687,7 +688,8 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         0,
         "ein Tag-Formular meldet beim Newsletter an"
     );
-    // Wer den Tag schon nachweislich hat, bekommt keine Bestätigung mehr, nur die Info, dass er schon angemeldet ist.
+    // Whoever already has the tag with proof gets no confirmation any more, only the info that they are already signed
+    // up.
     let n = e.sent().await.len();
     e.weiter(Duration::minutes(16));
     e.vormerken("neu@example.test", "kartenverkauf").await.ok();
@@ -707,7 +709,7 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
             .contains("/preregistration/confirm")
     );
 
-    // Abgelaufen: 410, und die offene Zeile verschwindet 30 Tage danach.
+    // Expired: 410, and the open row disappears 30 days later.
     e.vormerken("spaet@example.test", "kartenverkauf")
         .await
         .ok();
@@ -742,8 +744,8 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
     assert_eq!(d["tags"][0]["herkunft"], "verwaltung");
     assert_eq!(d["tags"][0]["name"], "Kartenverkauf");
     assert_eq!(d["vormerkungen"], json!([]));
-    // Von Hand gesetzt, kein Nachweis: Die Adresse ist angemeldet, also braucht der Eintrag keine Bestätigung; das
-    // Formular schreibt den Nachweis, und eine Info-Mail sagt, dass sie schon angemeldet ist.
+    // Set by hand, no proof: the address is subscribed, so the entry needs no confirmation; the
+    // form writes the proof, and an info mail says that they are already signed up.
     e.weiter(Duration::minutes(16));
     e.vormerken("sub@example.test", "kartenverkauf").await.ok();
     let sent = e.sent().await;
@@ -774,7 +776,7 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
     );
     assert_eq!(v["ohne_bestaetigung"], json!(true));
 
-    // Widerruf ändert den Newsletter-Status nicht.
+    // Withdrawal does not change the newsletter state.
     let vorher = e.st.contact_by_email("sub@example.test").await.unwrap();
     assert_eq!(
         e.get(
@@ -807,7 +809,7 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
         e.st.contact_by_email("sub@example.test").await.unwrap(),
         vorher
     );
-    // Der alte Bestätigen-Link setzt den Tag nicht wieder.
+    // The old confirm link does not set the tag again.
     let r = e
         .post(
             None,
@@ -825,7 +827,7 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
         )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
-    // Austragen vor dem Bestätigen nimmt die offene Anfrage zurück.
+    // Opting out before confirming takes back the open request.
     e.weiter(Duration::minutes(16));
     e.vormerken("offen@example.test", "kartenverkauf")
         .await
@@ -861,13 +863,13 @@ async fn status_ohne_im_bestand() {
     let c = e.st.contact_by_email("nur@example.test").await.unwrap();
     assert_eq!(c.status, "ohne");
 
-    // Versand: nur Angemeldete.
+    // Sending: subscribers only.
     let v =
         e.st.create_campaign("Betreff", "Text", None, e.t())
             .await
             .unwrap();
     assert_eq!(e.st.count_empfaenger(v).await.unwrap(), 0);
-    // Abmeldelink: keine Mail.
+    // Unsubscribe link: no mail.
     let n = e.sent().await.len();
     e.post(
         None,
@@ -877,7 +879,7 @@ async fn status_ohne_im_bestand() {
     .await
     .ok();
     assert_eq!(e.sent().await.len(), n);
-    // Adresse ändern: abgelehnt mit eigenem Satz.
+    // Change address: rejected with its own sentence.
     let r = e
         .post(
             Some(&w),
@@ -890,7 +892,7 @@ async fn status_ohne_im_bestand() {
         r.json()["fehler"],
         "Diese Adresse ist nur vorgemerkt. Die Person kann sich mit der neuen Adresse selbst vormerken."
     );
-    // „Abmelden“ durch Mitarbeiter: es gibt kein Abo.
+    // „Abmelden“ by staff: there is no subscription.
     let r = e
         .post(
             Some(&w),
@@ -899,7 +901,7 @@ async fn status_ohne_im_bestand() {
         )
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
-    // Empfänger hinzufügen: Bestätigungs-Mail, keine zweite Zeile.
+    // Add a recipient: confirmation mail, no second row.
     e.weiter(Duration::minutes(16));
     let r = e
         .post(
@@ -911,7 +913,7 @@ async fn status_ohne_im_bestand() {
         .ok();
     assert_eq!(r["bestaetigung_gesendet"], true);
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 1);
-    // Newsletter-Anmeldung: normaler Double-Opt-in, Tags bleiben.
+    // Newsletter signup: normal double opt-in, tags stay.
     e.weiter(Duration::minutes(16));
     let t = e.anmeldung("nur@example.test").await;
     let c = e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
@@ -932,7 +934,7 @@ async fn import_behandelt_ohne_wie_noch_nicht_angemeldet() {
         json!({"art": art, "name": name, "inhalt": format!(
             "Email Address,OPTIN_TIME,OPTIN_IP,CONFIRM_TIME,CONFIRM_IP\n{email},2024-01-02 03:04:05,192.0.2.1,2024-01-02 03:10:00,192.0.2.2\n")})
     };
-    let w = e.sitzung(w.id).await; // der Import verlangt eine frische Bestätigung
+    let w = e.sitzung(w.id).await; // the import demands a fresh confirmation
     let r = e
         .post(
             Some(&w),
@@ -1000,7 +1002,7 @@ async fn liste_filtert_nach_tag_und_status_und_export_hat_spalten() {
         "{l}"
     );
 
-    let w = e.sitzung(w.id).await; // der Export verlangt eine frische Bestätigung
+    let w = e.sitzung(w.id).await; // the export demands a fresh confirmation
     let csv = e.get(Some(&w), "/admin/api/recipients.csv").await;
     assert_eq!(csv.status, StatusCode::OK, "{}", csv.body);
     let mut z = csv.body.lines();
@@ -1071,8 +1073,8 @@ async fn rechte_und_kundentrennung_mit_gegenprobe() {
         .await;
     e.post(Some(&pflege), &setzen, an.clone()).await.ok();
 
-    // Anderer Kunde: sieht den Tag nicht und kann ihn weder ändern noch setzen.
-    let zwei = newsletter::mandanten::anlegen(&e.st, "Zweitpraxis", None, e.t())
+    // Other customer: does not see the tag and can neither change nor set it.
+    let zwei = newsletter::customer::create(&e.st, "Zweitpraxis", None, e.t())
         .await
         .unwrap();
     let st2 = e.st.fuer(zwei);
@@ -1129,7 +1131,7 @@ async fn mcp_werkzeuge_mit_rechten() {
         .await;
     assert!(!err, "{text}");
     assert_eq!(d["kennung"], "kartenverkauf");
-    // Ein Ding, ein Wort: die Kennung heißt nie „Name“ (Abnahme f-b4957a03, Befund 1).
+    // One thing, one word: the slug is never called „Name“ (acceptance f-b4957a03, finding 1).
     assert_eq!(
         text,
         "Tag „Kartenverkauf“ gespeichert. Kennung: kartenverkauf."
@@ -1205,7 +1207,7 @@ async fn mcp_werkzeuge_mit_rechten() {
         "{d}"
     );
 
-    // Rechte: lesen allein reicht weder zum Ändern noch zum Export.
+    // Rights: reading alone is enough neither for changing nor for the export.
     let leser = e
         .mit_rechten("Assi", &["assistent.lesen", "kontakte.lesen"])
         .await;
@@ -1269,7 +1271,7 @@ async fn seiten_der_mail_links_gibt_es_je_kunde() {
     assert_eq!(r.status, StatusCode::NOT_FOUND);
 }
 
-// ---------------------------------------------------------------- Bestätigungs-Mail abschaltbar (Karte 07198739)
+// --------------------------------------------------------------- Confirmation mail can be switched off (card 07198739)
 
 async fn mail_aus_newsletter(e: &Env, w: &Wer) {
     e.post(
@@ -1295,8 +1297,8 @@ async fn bestaetigungsmail_ist_vorgabe_an_und_bleibt_gespeichert() {
     assert_eq!(lesen().await, json!(true));
     mail_aus_newsletter(&e, &w).await;
     assert_eq!(lesen().await, json!(false));
-    // Ein Speichern ohne das Feld lässt den Schalter stehen.
-    e.post(Some(&w), "/admin/api/settings", json!({"knopf": "Los"}))
+    // A save without the field leaves the switch as it is.
+    e.post(Some(&w), "/admin/api/settings", json!({"thema": "Termine"}))
         .await
         .ok();
     assert_eq!(lesen().await, json!(false));
@@ -1386,7 +1388,7 @@ async fn a_form_without_own_switch_keeps_what_its_tag_said() {
 async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     let e = env().await;
     let w = e.verwalter().await;
-    // Vorgabe: Mail geht raus, die Antwort sagt es (samt Seite „Bitte bestätigen“).
+    // Default: the mail goes out, the answer says so (with the page „Bitte bestätigen“).
     let v = e
         .signiert("/api/website/anmelden", anmeldeform("vor@example.test"))
         .await
@@ -1397,7 +1399,7 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     assert_eq!(e.sent().await.len(), 1);
 
     mail_aus_newsletter(&e, &w).await;
-    // Neu, noch unbestätigt und nur vorgemerkt: alle sofort angemeldet, keine Mail.
+    // New, still unconfirmed and only pre-registered: all subscribed at once, no mail.
     for adresse in ["neu@example.test", "vor@example.test"] {
         e.weiter(Duration::minutes(16));
         assert_eq!(
@@ -1442,13 +1444,13 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     ));
     assert_eq!(e.sent().await.len(), 1);
 
-    // Wer sich abgemeldet hat, kommt nur per Klick zurück: sonst hebt jeder die Abmeldung eines anderen auf.
+    // Whoever has unsubscribed comes back only by click: otherwise anyone undoes another person's unsubscribe.
     let c = e.st.contact_by_email("neu@example.test").await.unwrap();
     e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.t())
         .await
         .unwrap();
     e.weiter(Duration::minutes(16));
-    // Die Antwort verrät nicht, was bei dieser Adresse gespeichert ist.
+    // The answer does not reveal what is stored for this address.
     assert_eq!(
         e.signiert("/api/website/anmelden", anmeldeform("neu@example.test"))
             .await
@@ -1465,7 +1467,7 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     assert_eq!(e.sent().await.len(), 2);
 }
 
-/// Ohne Mail gibt es keinen Link; für den Widerruf im Test das gespeicherte Token.
+/// Without a mail there is no link; for the withdrawal in the test the stored token.
 async fn token_aus_austragen(e: &Env, kennung: &str) -> String {
     let tag = e.st.tag_finden(kennung).await.unwrap().id;
     sqlx::query_scalar("SELECT token FROM tag_anmeldungen WHERE tag_id = ? ORDER BY id LIMIT 1")
@@ -1504,7 +1506,7 @@ async fn bestaetigungsmail_im_mcp_einstellbar() {
         )
         .await;
     assert!(err, "{text}");
-    // Ohne das Recht, Newsletter zu verwalten, bleibt der Schalter.
+    // Without the right to manage newsletters the switch stays.
     let w = e
         .mit_rechten(
             "Schreiber",
@@ -2090,7 +2092,7 @@ async fn embed_code_has_no_turnstile_once_it_is_switched_off() {
     let l = e.get(Some(&w), "/admin/api/ways").await.ok();
     assert_eq!(l.as_array().unwrap().len(), 2);
     for way in l.as_array().unwrap() {
-        assert_eq!(way["turnstile"], json!(false), "{way}");
+        assert_eq!(way["bot_protection"], json!("none"), "{way}");
         no_turnstile("UI code", way["snippet"].as_str().unwrap());
         no_turnstile(
             "UI instructions",
@@ -3435,7 +3437,7 @@ async fn mixed(e: &Env) -> Vec<u64> {
     let _ = fresh;
     let never = e.id("never@example.test").await;
     let left = e.subscriber("left@example.test").await;
-    e.st.abmelden_im_umfang(left, &newsletter::rechte::Umfang::Alle, e.t())
+    e.st.abmelden_im_umfang(left, &newsletter::permissions::Scope::All, e.t())
         .await
         .unwrap();
     let dead = e.subscriber("dead@example.test").await;
@@ -3595,7 +3597,7 @@ async fn newsletter_tag_is_the_subscription_itself() {
     // A person who is only noted with a tag, without the newsletter.
     let interested = e.noted_only("interested@example.test", "shop").await;
     let left = e.subscriber("left@example.test").await;
-    e.st.abmelden_im_umfang(left, &newsletter::rechte::Umfang::Alle, e.t())
+    e.st.abmelden_im_umfang(left, &newsletter::permissions::Scope::All, e.t())
         .await
         .unwrap();
     let _ = shop;
@@ -3871,6 +3873,10 @@ async fn assistant_sets_tags_and_groups_with_the_same_rules() {
         .await;
     assert!(!err, "{text}");
     assert_eq!(
+        text,
+        "ok@example.test wurde als falsch zugeordnet vom Newsletter entfernt und bekommt ihn nicht."
+    );
+    assert_eq!(
         e.st.contact_by_email("ok@example.test")
             .await
             .unwrap()
@@ -3920,7 +3926,7 @@ async fn import_tagged(e: &Env, addresses: &[&str], tag: &str) {
         einwilligung_version: "mailchimp-import".into(),
         ohne_bestaetigung_ueberspringen: false,
         ausfuehren: true,
-        umfang: newsletter::rechte::Umfang::Alle,
+        umfang: newsletter::permissions::Scope::All,
         ziel: None,
         tags: import::TagRights::ALL,
     };
@@ -4517,6 +4523,138 @@ async fn others_are_still_asked_to_confirm() {
     );
 }
 
+/// A subscriber with a confirmed newsletter signup, and the mails sent to the address so far.
+async fn subscriber_with_mails(e: &Env, email: &str) -> usize {
+    let t = e.anmeldung(email).await;
+    e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
+    mails_to(e, email).await.len()
+}
+
+/// Card E81257AE: whoever subscribes already and enters the signup page or a form without tag again gets the info
+/// mail, once per address in 24 hours. The answer is the same as for a new address.
+#[tokio::test]
+async fn a_subscriber_signing_up_again_without_a_tag_gets_the_info_mail() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    mail_aus_newsletter(&e, &w).await;
+    sqlx::query("UPDATE newsletters SET bestaetigungsmail = 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let (_, form) = new_way(&e, &w, json!({"name": "Footer"})).await;
+    sqlx::query("UPDATE optin_ways SET published = 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let before = subscriber_with_mails(&e, "a@example.test").await;
+
+    // Signup page.
+    let known = e
+        .post(None, "/api/subscribe", anmeldeform("a@example.test"))
+        .await;
+    let unknown = e
+        .post(None, "/api/subscribe", anmeldeform("new@example.test"))
+        .await;
+    assert_eq!(known.status, unknown.status);
+    assert_eq!(known.json(), unknown.json(), "the answer must not tell");
+    let mails = mails_to(&e, "a@example.test").await;
+    assert_eq!(mails.len(), before + 1, "{mails:#?}");
+    let body = &mails.last().unwrap().body;
+    assert!(body.contains("Sie sind bereits angemeldet"), "{body}");
+    assert!(!body.contains("/confirm?token="), "{body}");
+
+    // A form without tag within 24 hours: the throttle holds it back.
+    let entry = |email: &str| json!({"email": email, "consent": true});
+    let (known, _) = way_post(&e, &form, entry("a@example.test")).await;
+    let (unknown, _) = way_post(&e, &form, entry("other@example.test")).await;
+    assert_eq!(known.json(), unknown.json(), "the answer must not tell");
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 1);
+
+    // After 24 hours the form without tag sends it.
+    e.weiter(Duration::hours(25));
+    way_post(&e, &form, entry("a@example.test")).await.0.ok();
+    let mails = mails_to(&e, "a@example.test").await;
+    assert_eq!(mails.len(), before + 2, "{mails:#?}");
+    assert!(
+        mails
+            .last()
+            .unwrap()
+            .body
+            .contains("Sie sind bereits angemeldet"),
+        "{}",
+        mails.last().unwrap().body
+    );
+
+    // The website of the customer passes signups on in the same way.
+    e.weiter(Duration::hours(25));
+    e.signiert("/api/website/anmelden", anmeldeform("a@example.test"))
+        .await
+        .ok();
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 3);
+}
+
+/// Card E81257AE: the mail can be switched off per newsletter, in the administration and by the assistant. It is on
+/// by default, also for newsletters that existed before. Forms with a tag keep their info mail.
+#[tokio::test]
+async fn the_info_mail_for_signups_without_a_tag_can_be_switched_off() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Kurs").await;
+    let settings = e.get(Some(&w), "/admin/api/settings").await.ok();
+    assert_eq!(
+        settings["kunde"]["already_subscribed_mail"],
+        json!(true),
+        "on by default: {settings}"
+    );
+    let before = subscriber_with_mails(&e, "a@example.test").await;
+
+    e.post(
+        Some(&w),
+        "/admin/api/settings",
+        json!({"already_subscribed_mail": false}),
+    )
+    .await
+    .ok();
+    let settings = e.get(Some(&w), "/admin/api/settings").await.ok();
+    assert_eq!(settings["kunde"]["already_subscribed_mail"], json!(false));
+    let known = e
+        .post(None, "/api/subscribe", anmeldeform("a@example.test"))
+        .await;
+    let unknown = e
+        .post(None, "/api/subscribe", anmeldeform("new@example.test"))
+        .await;
+    assert_eq!(known.json(), unknown.json(), "the answer must not tell");
+    assert_eq!(
+        mails_to(&e, "a@example.test").await.len(),
+        before,
+        "switched off"
+    );
+
+    // A form with a tag is not affected, and the switched off signup above has not used up the daily mail.
+    e.vormerken("a@example.test", "kurs").await.ok();
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 1);
+
+    // The assistant reads and switches it.
+    let (failed, read, text) = e
+        .mcp(None, "newsletter_settings", json!({"customer": "Standard"}))
+        .await;
+    assert!(!failed, "{text}");
+    assert_eq!(read["already_subscribed_mail"], json!(false), "{read}");
+    let (failed, _, text) = e
+        .mcp(
+            None,
+            "newsletter_settings_save",
+            json!({"customer": "Standard", "already_subscribed_mail": true}),
+        )
+        .await;
+    assert!(!failed, "{text}");
+    e.weiter(Duration::hours(25));
+    e.post(None, "/api/subscribe", anmeldeform("a@example.test"))
+        .await
+        .ok();
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 2);
+}
+
 #[tokio::test]
 async fn assistant_asks_before_switching_off_the_confirmation_mail() {
     let e = env().await;
@@ -4558,7 +4696,7 @@ async fn resubscribing_asks_by_mail_and_only_the_click_subscribes() {
     let w = e.verwalter().await;
     let ids = mixed(&e).await; // ok, never, left, dead
     let left2 = e.subscriber("left2@example.test").await;
-    e.st.abmelden_im_umfang(left2, &newsletter::rechte::Umfang::Alle, e.t())
+    e.st.abmelden_im_umfang(left2, &newsletter::permissions::Scope::All, e.t())
         .await
         .unwrap();
     let left = e.id("left@example.test").await;
@@ -4720,7 +4858,7 @@ async fn pending_resubscribe_shows_as_waiting_mark() {
     )
     .await;
     let marks =
-        e.st.tag_marks(&[left], chrono::Utc::now() + Duration::minutes(17))
+        e.st.tag_marks(&[left], e.t() + Duration::minutes(17))
             .await
             .unwrap();
     assert_eq!(marks[&left][0]["state"], "waiting", "{marks:?}");
@@ -4809,7 +4947,7 @@ async fn resubscribing_without_confirmation_with_several_newsletters() {
 async fn resubscribing_works_in_every_newsletter_of_the_installation() {
     let e = env().await;
     let w = e.verwalter().await;
-    let zwei = newsletter::mandanten::anlegen(&e.st, "Zweitpraxis", None, e.t())
+    let zwei = newsletter::customer::create(&e.st, "Zweitpraxis", None, e.t())
         .await
         .unwrap();
     sqlx::query(
@@ -4844,4 +4982,1087 @@ async fn resubscribing_works_in_every_newsletter_of_the_installation() {
     .await
     .unwrap();
     assert_eq!(logged, 1);
+}
+
+/// Card 83A29B69: the whole privacy markup of a snippet, or `None`.
+fn privacy_markup(snippet: &str) -> Option<&str> {
+    let start = snippet.find(r#"<div class="nl-privacy">"#)?;
+    let rest = &snippet[start..];
+    Some(&rest[..rest.find("</div>")? + "</div>".len()])
+}
+
+/// The forms of the newsletter as the admin UI and MCP read them; both must agree.
+async fn forms_in_ui_and_mcp(e: &Env, w: &Wer) -> (Vec<Value>, String) {
+    let ui = e.get(Some(w), "/admin/api/ways").await.ok();
+    let (err, d, text) = e.mcp(Some(w.id), "optin_ways", json!({})).await;
+    assert!(!err, "{text}");
+    let ui = ui.as_array().unwrap().clone();
+    for (a, b) in ui.iter().zip(d["ways"].as_array().unwrap()) {
+        for key in ["snippet", "privacy_url", "privacy_link"] {
+            assert_eq!(a[key], b[key], "{key}");
+        }
+    }
+    (ui, text)
+}
+
+/// Card 83A29B69: under the consent every embed code links the privacy page, the form's own address first, else the
+/// newsletter's. The consent sentence that is sent as proof stays as it was.
+#[tokio::test]
+async fn embed_code_links_the_privacy_page_under_the_consent() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    for (name, integration, turnstile) in [
+        ("A domain", "domain", false),
+        ("B domain check", "domain", true),
+        ("C php", "php", false),
+        ("D php check", "php", true),
+    ] {
+        e.post(
+            Some(&w),
+            "/admin/api/ways",
+            json!({"name": name, "tag_id": tag, "integration": integration, "turnstile": turnstile,
+                   "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
+        )
+        .await
+        .ok();
+    }
+
+    // No address anywhere: no link, and both the UI data and MCP say so.
+    let (forms, text) = forms_in_ui_and_mcp(&e, &w).await;
+    assert_eq!(forms.len(), 4);
+    for way in &forms {
+        assert_eq!(
+            privacy_markup(way["snippet"].as_str().unwrap()),
+            None,
+            "{way}"
+        );
+        assert_eq!(way["privacy_link"], Value::Null, "{way}");
+    }
+    assert!(text.contains("ohne Datenschutz-Link"), "{text}");
+
+    // The newsletter's address: every variant links it, in a new tab, right under the consent.
+    sqlx::query("UPDATE mandanten SET datenschutz_url = 'https://www.example.test/privacy?a=1&b=2' WHERE id = 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let newsletter_link = "<div class=\"nl-privacy\"><a href=\"https://www.example.test/privacy?a=1&amp;b=2\" \
+                           target=\"_blank\" rel=\"noopener\">Datenschutzerklärung</a></div>";
+    let check = |forms: &[Value]| {
+        for way in forms {
+            let code = way["snippet"].as_str().unwrap();
+            assert_eq!(privacy_markup(code), Some(newsletter_link), "{way}");
+            let consent = code.split_once("<label class=\"nl-consent\">").unwrap().1;
+            let (label, after) = consent.split_once("</label>").unwrap();
+            assert!(
+                after.trim_start().starts_with("<div class=\"nl-privacy\">"),
+                "{code}"
+            );
+            // The script sends the label's text: nothing of the link is in it.
+            assert!(
+                !label.contains("<a ") && !label.contains("Datenschutz"),
+                "{label}"
+            );
+            assert_eq!(
+                way["privacy_link"],
+                "https://www.example.test/privacy?a=1&b=2"
+            );
+        }
+    };
+    let (forms, text) = forms_in_ui_and_mcp(&e, &w).await;
+    check(&forms);
+    assert!(!text.contains("ohne Datenschutz-Link"), "{text}");
+
+    // The signup protection replaces Turnstile; the link stays.
+    let (err, _, text) = e
+        .mcp(
+            Some(w.id),
+            "signup_protection_save",
+            json!({"enabled": true, "forms": true, "form_hosts": ["www.example.test"]}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    e.post(
+        Some(&w),
+        &format!("/admin/api/ways/{}", forms[0]["id"]),
+        json!({"name": "A domain", "tag_id": tag, "bot_protection": "torwache"}),
+    )
+    .await
+    .ok();
+    let (forms, _) = forms_in_ui_and_mcp(&e, &w).await;
+    assert!(forms[0]["snippet"].as_str().unwrap().contains("nl-check"));
+    check(&forms);
+}
+
+/// Card 83A29B69: a form may name its own privacy address: a whole `https://` address (new tab) or an anchor on the
+/// page of the form (same tab, exactly `href="#name"`). Empty goes back to the newsletter's.
+#[tokio::test]
+async fn a_form_has_its_own_privacy_address() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    sqlx::query(
+        "UPDATE mandanten SET datenschutz_url = 'https://www.example.test/privacy' WHERE id = 1",
+    )
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    let newsletter_link = "<div class=\"nl-privacy\"><a href=\"https://www.example.test/privacy\" target=\"_blank\" \
+                           rel=\"noopener\">Datenschutzerklärung</a></div>";
+    let anchor =
+        "<div class=\"nl-privacy\"><a href=\"#datenschutz_text\">Datenschutzerklärung</a></div>";
+
+    for integration in ["domain", "php"] {
+        let (id, _) = new_way(
+            &e,
+            &w,
+            json!({"name": integration, "integration": integration, "privacy_url": " #datenschutz_text "}),
+        )
+        .await;
+        let way = async |e: &Env, w: &Wer| {
+            let (forms, _) = forms_in_ui_and_mcp(e, w).await;
+            forms.into_iter().find(|f| f["id"] == json!(id)).unwrap()
+        };
+        let saved = way(&e, &w).await;
+        assert_eq!(saved["privacy_url"], "#datenschutz_text");
+        assert_eq!(
+            privacy_markup(saved["snippet"].as_str().unwrap()),
+            Some(anchor)
+        );
+
+        // Saving without the field keeps it, in the UI's request as in MCP.
+        e.post(
+            Some(&w),
+            &format!("/admin/api/ways/{id}"),
+            json!({"name": integration}),
+        )
+        .await
+        .ok();
+        let (err, _, text) = e
+            .mcp(
+                Some(w.id),
+                "optin_way_save",
+                json!({"way": integration, "name": integration}),
+            )
+            .await;
+        assert!(!err, "{text}");
+        assert_eq!(way(&e, &w).await["privacy_url"], "#datenschutz_text");
+
+        // A whole address, through MCP.
+        let (err, d, text) = e
+            .mcp(
+                Some(w.id),
+                "optin_way_save",
+                json!({"way": integration, "name": integration, "privacy_url": "https://shop.example.test/datenschutz"}),
+            )
+            .await;
+        assert!(!err, "{text}");
+        assert_eq!(
+            privacy_markup(d["snippet"].as_str().unwrap()),
+            Some(
+                "<div class=\"nl-privacy\"><a href=\"https://shop.example.test/datenschutz\" target=\"_blank\" rel=\"noopener\">Datenschutzerklärung</a></div>"
+            )
+        );
+
+        // Invalid values are refused by both, and nothing changes.
+        for bad in [
+            "javascript:alert(1)",
+            "http://shop.example.test/datenschutz",
+            "datenschutz.html",
+            "/datenschutz",
+            "#",
+            "##",
+            "https://",
+            "https://shop.example.test/daten schutz",
+            "#daten schutz",
+            "#a\"><script>",
+            "data:text/html,x",
+        ] {
+            let r = e
+                .post(
+                    Some(&w),
+                    &format!("/admin/api/ways/{id}"),
+                    json!({"name": integration, "privacy_url": bad}),
+                )
+                .await;
+            assert_eq!(
+                r.status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{bad}: {}",
+                r.body
+            );
+            assert_eq!(r.json()["field"], "privacy_url", "{bad}");
+            let (err, _, text) = e
+                .mcp(
+                    Some(w.id),
+                    "optin_way_save",
+                    json!({"way": integration, "name": integration, "privacy_url": bad}),
+                )
+                .await;
+            assert!(
+                err && text.contains("https://") && text.contains('#'),
+                "{bad}: {text}"
+            );
+        }
+        assert_eq!(
+            way(&e, &w).await["privacy_url"],
+            "https://shop.example.test/datenschutz"
+        );
+
+        // Empty: the newsletter's address again.
+        e.post(
+            Some(&w),
+            &format!("/admin/api/ways/{id}"),
+            json!({"name": integration, "privacy_url": "  "}),
+        )
+        .await
+        .ok();
+        let empty = way(&e, &w).await;
+        assert_eq!(empty["privacy_url"], Value::Null);
+        assert_eq!(
+            privacy_markup(empty["snippet"].as_str().unwrap()),
+            Some(newsletter_link)
+        );
+    }
+
+    // The forms page shows the newsletter's address as the placeholder, also before there is a form.
+    let address = e.get(Some(&w), "/admin/api/link-address").await.ok();
+    assert_eq!(address["privacy_url"], "https://www.example.test/privacy");
+}
+
+// ---------------------------------------------------------------- Bot protection per form (card 93BCF6BA)
+
+const SITE: &str = "https://shop.example.test";
+const PROTECTION: &str = "/admin/api/signup-protection";
+
+/// One call of the widget on the customer's website, from the same reader address as `way_post`.
+async fn widget(e: &Env, path: &str, v: Value) -> Resp {
+    widget_from(e, [198, 51, 100, 8], path, v).await
+}
+
+async fn widget_from(e: &Env, ip: [u8; 4], path: &str, v: Value) -> Resp {
+    let mut r = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header("content-type", "application/json")
+        .header("origin", SITE)
+        .body(Body::from(v.to_string()))
+        .unwrap();
+    r.extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from((ip, 40000))));
+    let res = e.app.clone().oneshot(r).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    Resp {
+        status,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+    }
+}
+
+async fn solved_task(e: &Env, sitekey: &str) -> String {
+    let task = widget(
+        e,
+        "/protection/v1/challenge",
+        json!({"sitekey": sitekey, "action": "signup"}),
+    )
+    .await
+    .ok();
+    let challenge = task["challenge"].as_str().unwrap().to_string();
+    let bits = task["bits"].as_u64().unwrap() as u32;
+    let nonce = (0..)
+        .find(|&n| verification::leading_zero_bits(&challenge, n) >= bits)
+        .unwrap();
+    e.weiter(Duration::seconds(4));
+    let solved = widget(
+        e,
+        "/protection/v1/solve",
+        json!({"challenge": challenge, "nonce": nonce}),
+    )
+    .await
+    .ok();
+    solved["token"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn each_form_has_exactly_one_bot_protection() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    let torwache =
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "torwache", "publish": true});
+
+    // Torwache needs to know the website the form is on.
+    let r = e.post(Some(&w), "/admin/api/ways", torwache.clone()).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(r.json()["field"], "bot_protection");
+    assert!(r.json()["fehler"].as_str().unwrap().contains("Website"));
+    e.post(
+        Some(&w),
+        PROTECTION,
+        json!({"form_hosts": ["shop.example.test"]}),
+    )
+    .await
+    .ok();
+    let id = e.post(Some(&w), "/admin/api/ways", torwache).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("/admin/api/ways/{id}");
+    let way = e.get(Some(&w), "/admin/api/ways").await.ok()[0].clone();
+    assert_eq!(way["bot_protection"], "torwache", "{way}");
+    let public = way["public_id"].as_str().unwrap().to_string();
+    let code = way["snippet"].as_str().unwrap();
+    assert!(
+        code.contains("window.nlProtection") && !code.contains("cloudflare"),
+        "{code}"
+    );
+    let entry =
+        |email: &str, answer: &str| json!({"email": email, "consent": true, "turnstile": answer});
+    let (r, _) = way_post(&e, &public, entry("a@example.test", "gut")).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let token = solved_task(&e, "c1-forms").await;
+    way_post(&e, &public, entry("b@example.test", &token))
+        .await
+        .0
+        .ok();
+
+    // Turnstile instead: only its answer counts, a solved Torwache task does not.
+    e.post(
+        Some(&w),
+        &path,
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "turnstile",
+               "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
+    )
+    .await
+    .ok();
+    let way = e.get(Some(&w), "/admin/api/ways").await.ok()[0].clone();
+    assert_eq!(way["bot_protection"], "turnstile", "{way}");
+    let code = way["snippet"].as_str().unwrap();
+    assert!(
+        code.contains("challenges.cloudflare.com") && !code.contains("nlProtection"),
+        "{code}"
+    );
+    e.weiter(Duration::minutes(16));
+    let (r, _) = way_post(&e, &public, entry("c@example.test", "")).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    way_post(&e, &public, entry("c@example.test", "gut"))
+        .await
+        .0
+        .ok();
+
+    // None: nothing is asked for and the code carries no check.
+    e.post(
+        Some(&w),
+        &path,
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "none"}),
+    )
+    .await
+    .ok();
+    let way = e.get(Some(&w), "/admin/api/ways").await.ok()[0].clone();
+    assert_eq!(way["bot_protection"], "none", "{way}");
+    let code = way["snippet"].as_str().unwrap();
+    assert!(
+        !code.contains("cloudflare") && !code.contains("nlProtection"),
+        "{code}"
+    );
+    e.weiter(Duration::minutes(16));
+    way_post(&e, &public, entry("d@example.test", ""))
+        .await
+        .0
+        .ok();
+
+    // Without a confirmation mail a check is required; on an HTML form Turnstile is not enough.
+    for choice in ["none", "turnstile"] {
+        let r = e
+            .post(
+                Some(&w),
+                &path,
+                json!({"name": "Shop", "tag_id": tag, "confirmation_mail": false, "bot_protection": choice,
+                       "turnstile_site_key": "0x4AAAA-beispiel"}),
+            )
+            .await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{choice}: {}",
+            r.body
+        );
+        assert_eq!(r.json()["field"], "bot_protection");
+    }
+    let r = e
+        .post(
+            Some(&w),
+            &path,
+            json!({"name": "Shop", "tag_id": tag, "bot_protection": "both"}),
+        )
+        .await;
+    assert!(r.status.is_client_error(), "{}", r.body);
+
+    // The website cannot be removed while a form needs it.
+    e.post(
+        Some(&w),
+        &path,
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "torwache"}),
+    )
+    .await
+    .ok();
+    let r = e
+        .post(Some(&w), PROTECTION, json!({"form_hosts": []}))
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    // The assistant sets the same field.
+    let (err, d, text) = e
+        .mcp(
+            Some(w.id),
+            "optin_way_save",
+            json!({"way": "Shop", "name": "Shop", "tag": "Shop", "integration": "domain", "bot_protection": "none"}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["bot_protection"], "none", "{d}");
+}
+
+#[tokio::test]
+async fn protection_numbers_per_entry_and_reason_include_turnstile() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    e.post(
+        Some(&w),
+        PROTECTION,
+        json!({"form_hosts": ["shop.example.test"]}),
+    )
+    .await
+    .ok();
+    for body in [
+        json!({"name": "Mit Torwache", "tag_id": tag, "bot_protection": "torwache", "publish": true}),
+        json!({"name": "Mit Turnstile", "tag_id": tag, "bot_protection": "turnstile", "publish": true,
+               "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
+    ] {
+        e.post(Some(&w), "/admin/api/ways", body).await.ok();
+    }
+    let ways = e.get(Some(&w), "/admin/api/ways").await.ok();
+    let public = |name: &str| {
+        ways.as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["name"] == name)
+            .unwrap()["public_id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    for (form, answer) in [
+        ("Mit Torwache", ""),
+        ("Mit Turnstile", ""),
+        ("Mit Turnstile", "gut"),
+    ] {
+        way_post(
+            &e,
+            &public(form),
+            json!({"email": "a@example.test", "consent": true, "turnstile": answer}),
+        )
+        .await;
+    }
+    // The numbers of the core reach the database every few seconds; reading them includes what is pending.
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    let ways = shown["ways"].as_array().unwrap();
+    let keys: Vec<&str> = ways.iter().map(|w| w["way"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["system", "domain", "forms", "turnstile"]);
+    let (torwache, turnstile) = (&ways[2], &ways[3]);
+    assert_eq!(torwache["state"], "on", "{torwache}");
+    assert_eq!(torwache["rejected"], 1, "{torwache}");
+    assert_eq!(
+        torwache["reasons"],
+        json!([{"reason": "bad_signature", "count": 1}]),
+        "{torwache}"
+    );
+    assert_eq!(turnstile["state"], "on", "{turnstile}");
+    assert_eq!(
+        (&turnstile["passed"], &turnstile["rejected"]),
+        (&json!(1), &json!(1)),
+        "{turnstile}"
+    );
+    assert_eq!(
+        turnstile["reasons"],
+        json!([{"reason": "turnstile", "count": 1}])
+    );
+    let today = turnstile["days"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(today["top_reason"], "turnstile", "{today}");
+}
+
+#[tokio::test]
+async fn sensitivity_and_exempt_addresses_reach_the_protection() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let task = || json!({"sitekey": "c1-forms", "action": "signup"});
+    let tight = json!({"level": "custom", "bits": 10, "seconds": 1.0, "raise_at": 1, "slow_at": 2});
+    e.post(
+        Some(&w),
+        PROTECTION,
+        json!({"enabled": true, "forms": true, "form_hosts": ["shop.example.test"], "sensitivity": {"forms": tight}}),
+    )
+    .await
+    .ok();
+    let bits = async || {
+        widget(&e, "/protection/v1/challenge", task()).await.ok()["bits"]
+            .as_u64()
+            .unwrap()
+    };
+    // Nobody is refused for the number of attempts; the task only gets harder.
+    let first = bits().await;
+    for _ in 0..3 {
+        bits().await;
+    }
+    assert!(bits().await > first, "the own limit makes the task harder");
+    // Saving the switches alone keeps the sensitivity.
+    e.post(
+        Some(&w),
+        PROTECTION,
+        json!({"enabled": true, "forms": true, "form_hosts": ["shop.example.test"], "exempt_ips": ["198.51.100.0/24"]}),
+    )
+    .await
+    .ok();
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["sensitivity"]["forms"], tight, "{shown}");
+    assert_eq!(shown["sensitivity"]["system"]["level"], "normal", "{shown}");
+    assert_eq!(shown["exempt_ips"], json!(["198.51.100.0/24"]));
+    let exempted = widget(&e, "/protection/v1/challenge", task()).await.ok();
+    assert_eq!(
+        exempted["bits"], 10,
+        "an exempt address is never slowed down"
+    );
+    for wrong in [
+        json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 2.0, "raise_at": 9, "slow_at": 3}}}),
+        json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 9.0, "raise_at": 1, "slow_at": 3}}}),
+        json!({"sensitivity": {"forms": {"level": "gentle"}}}),
+        json!({"exempt_ips": ["not an address"]}),
+    ] {
+        let r = e.post(Some(&w), PROTECTION, wrong.clone()).await;
+        assert!(r.status.is_client_error(), "{wrong}: {}", r.body);
+    }
+    let (err, d, text) = e
+        .mcp(
+            Some(w.id),
+            "signup_protection_save",
+            json!({"sensitivity": {"system": {"level": "strict"}}, "exempt_ips": []}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["sensitivity"]["system"]["level"], "strict", "{d}");
+    assert_eq!(d["sensitivity"]["forms"], tight, "{d}");
+    assert_eq!(d["exempt_ips"], json!([]), "{d}");
+}
+
+/// Card 91DB21BA: the own block list and the field a refusal belongs to.
+#[tokio::test]
+async fn a_blocked_address_is_turned_away_and_counted() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    let on = json!({"enabled": true, "forms": true, "form_hosts": ["shop.example.test"]});
+    e.post(Some(&w), PROTECTION, on.clone()).await.ok();
+    e.post(
+        Some(&w),
+        "/admin/api/ways",
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "torwache", "publish": true}),
+    )
+    .await
+    .ok();
+    let ways = e.get(Some(&w), "/admin/api/ways").await.ok();
+    let form = ways[0]["public_id"].as_str().unwrap().to_string();
+    // The test client sends the form from 198.51.100.8.
+    let mut blocked = on.clone();
+    blocked["blocked_ips"] = json!(["198.51.100.0/24"]);
+    e.post(Some(&w), PROTECTION, blocked).await.ok();
+    let token = solved_task(&e, "c1-forms").await;
+    let entry = json!({"email": "blocked@example.test", "consent": true, "turnstile": token});
+    way_post(&e, &form, entry).await;
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["blocked_ips"], json!(["198.51.100.0/24"]), "{shown}");
+    let forms = shown["ways"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["way"] == "forms")
+        .unwrap();
+    assert_eq!(forms["rejected"], 1, "{forms}");
+    assert_eq!(forms["passed"], 0, "{forms}");
+    assert_eq!(
+        forms["reasons"],
+        json!([{"reason": "blocked", "count": 1}]),
+        "{forms}"
+    );
+    // Saving something else keeps the list.
+    e.post(Some(&w), PROTECTION, on.clone()).await.ok();
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["blocked_ips"], json!(["198.51.100.0/24"]), "{shown}");
+
+    for (wrong, field) in [
+        (json!({"blocked_ips": ["nonsense"]}), "blocked_ips"),
+        (json!({"exempt_ips": ["nonsense"]}), "exempt_ips"),
+        (json!({"form_hosts": []}), "form_hosts"),
+        (
+            json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 2.0, "raise_at": 9, "slow_at": 3}}}),
+            "sensitivity.forms.slow_at",
+        ),
+        (json!({"public_lists": ["everything"]}), "public_lists"),
+    ] {
+        let mut body = on.clone();
+        for (key, value) in wrong.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        let r = e.post(Some(&w), PROTECTION, body).await;
+        assert_eq!(r.json()["field"], field, "{}", r.body);
+    }
+    let (err, d, text) = e
+        .mcp(
+            Some(w.id),
+            "signup_protection_save",
+            json!({"blocked_ips": [], "public_lists": ["tor"]}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["blocked_ips"], json!([]), "{d}");
+    assert_eq!(d["public_lists"], json!(["tor"]), "{d}");
+}
+
+/// Card 91DB21BA: an address on a public list that is switched on gets a harder task and is not refused.
+#[tokio::test]
+async fn a_public_list_makes_the_task_harder_only_while_switched_on() {
+    use verification::settings::IpList;
+    let e = env().await;
+    let w = e.verwalter().await;
+    let on = json!({"enabled": true, "forms": true, "form_hosts": ["shop.example.test"]});
+    e.post(Some(&w), PROTECTION, on.clone()).await.ok();
+    let module = newsletter::signup_guard::Module::of(&e.st, PUBLIC)
+        .await
+        .unwrap();
+    // 200 public addresses, the smallest Tor list the core takes over.
+    let list: Vec<String> = (1..=200).map(|n| format!("8.8.8.{n}")).collect();
+    let now = e.now.lock().unwrap().timestamp_millis() as u64;
+    module
+        .take_list(IpList::Tor, &[list.join("\n")], now)
+        .unwrap();
+    let bits = async || {
+        widget_from(
+            &e,
+            [8, 8, 8, 8],
+            "/protection/v1/challenge",
+            json!({"sitekey": "c1-forms", "action": "signup"}),
+        )
+        .await
+        .ok()["bits"]
+            .as_u64()
+            .unwrap()
+    };
+    let plain = bits().await;
+    let mut listed = on.clone();
+    listed["public_lists"] = json!(["tor"]);
+    e.post(Some(&w), PROTECTION, listed).await.ok();
+    assert!(bits().await > plain, "the list is switched on");
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["lists_loaded"], json!(["tor"]), "{shown}");
+    assert_eq!(shown["lists_failed"], json!([]), "{shown}");
+    // A list that cannot be taken over is named; an older copy that still works is not.
+    for list in [IpList::Datacenter, IpList::Tor] {
+        assert!(module.take_list(list, &["nonsense".into()], now).is_err());
+    }
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["lists_failed"], json!(["datacenter"]), "{shown}");
+}
+
+/// The migration's data rules (the columns already exist here, so only its UPDATE statements run again).
+#[tokio::test]
+async fn migration_keeps_what_protected_each_form() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    for name in ["Cloudflare", "Ohne"] {
+        e.post(
+            Some(&w),
+            "/admin/api/ways",
+            json!({"name": name, "tag_id": tag}),
+        )
+        .await
+        .ok();
+    }
+    let run = async || {
+        let file = std::fs::read_to_string("migrations/0082_bot_protection.sql").unwrap();
+        for statement in file.split(';') {
+            let statement: String = statement
+                .lines()
+                .filter(|l| !l.starts_with("--"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if statement.trim_start().starts_with("UPDATE") {
+                sqlx::query(sqlx::AssertSqlSafe(statement))
+                    .execute(e.st.pool())
+                    .await
+                    .unwrap();
+            }
+        }
+    };
+    let chosen = async || -> Vec<(String, String)> {
+        sqlx::query_as("SELECT name, bot_protection FROM optin_ways ORDER BY name")
+            .fetch_all(e.st.pool())
+            .await
+            .unwrap()
+    };
+    let both = |a: &str, b: &str| {
+        vec![
+            ("Cloudflare".to_string(), a.to_string()),
+            ("Ohne".to_string(), b.to_string()),
+        ]
+    };
+    sqlx::query("UPDATE optin_ways SET turnstile = (name = 'Cloudflare'), bot_protection = 'none'")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    run().await;
+    assert_eq!(chosen().await, both("turnstile", "none"));
+    sqlx::query("INSERT INTO signup_guard_settings (mandant_id, enabled, forms_on, form_hosts) VALUES (1, 1, 1, 'shop.example.test')")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    run().await;
+    assert_eq!(chosen().await, both("torwache", "torwache"));
+}
+
+/// Entries without any check show as their own entry, so the sum of all entries is complete (card 93BCF6BA).
+#[tokio::test]
+async fn forms_without_protection_show_and_count_as_their_own_entry() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    // Nothing set up yet: the own domain says so from the start, and there is no entry for unprotected forms.
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["ways"][1]["state"], "not_set_up", "{shown}");
+    assert_eq!(shown["ways"].as_array().unwrap().len(), 4, "{shown}");
+
+    e.post(
+        Some(&w),
+        "/admin/api/ways",
+        json!({"name": "Offen", "tag_id": tag, "bot_protection": "none", "publish": true}),
+    )
+    .await
+    .ok();
+    let public = e.get(Some(&w), "/admin/api/ways").await.ok()[0]["public_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    way_post(
+        &e,
+        &public,
+        json!({"email": "a@example.test", "consent": true}),
+    )
+    .await
+    .0
+    .ok();
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    let open = &shown["ways"][4];
+    assert_eq!(
+        (&open["way"], &open["state"]),
+        (&json!("unprotected"), &json!("unprotected")),
+        "{shown}"
+    );
+    assert_eq!(
+        (&open["passed"], &open["rejected"]),
+        (&json!(1), &json!(0)),
+        "{open}"
+    );
+    let (err, _, text) = e.mcp(Some(w.id), "signup_protection", json!({})).await;
+    assert!(!err && text.contains("Formulare ohne Schutz"), "{text}");
+}
+
+/// A deactivated customer takes nothing in, also not through the link page of the customer's website.
+#[tokio::test]
+async fn website_link_confirms_nothing_for_a_deactivated_customer() {
+    let e = env().await;
+    let t = e.anmeldung("late@example.test").await;
+    let noted = "n".repeat(43);
+    sqlx::query(
+        "INSERT INTO tag_anmeldungen (mandant_id, contact_id, email, tag_name, token, offen, \
+         einwilligung_version, quelle, signup_at, expires_at) \
+         SELECT mandant_id, id, email, 'Kurs', ?, 1, 'v', 'x', ?, ? FROM contacts",
+    )
+    .bind(&noted)
+    .bind(e.t().naive_utc())
+    .bind((e.t() + Duration::days(7)).naive_utc())
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE mandanten SET archived_at = ?")
+        .bind(e.t().naive_utc())
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    for (action, token) in [("confirm", &t), ("preregister-confirm", &noted)] {
+        for run in [false, true] {
+            let r = e
+                .signiert(
+                    "/api/website/link",
+                    json!({"action": action, "token": token, "reader_ip": "198.51.100.7", "run": run}),
+                )
+                .await;
+            assert_eq!(
+                r.status,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{action} run={run}: {}",
+                r.body
+            );
+        }
+    }
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM contacts WHERE status = 'pending' AND confirmed_at IS NULL")
+            .await,
+        1
+    );
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE confirmed_at IS NULL")
+            .await,
+        1
+    );
+}
+
+/// The sentence next to the tick box of a form without a tag is part of the consent proof.
+#[tokio::test]
+async fn form_without_tag_keeps_the_agreed_wording() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let (id, public_id) = new_way(&e, &w, json!({"name": "Footer"})).await;
+    e.post(
+        Some(&w),
+        &format!("/admin/api/ways/{id}/test"),
+        json!({"email": "reader@example.test"}),
+    )
+    .await
+    .ok();
+    way_post(
+        &e,
+        &public_id,
+        json!({"email": "reader@example.test", "consent": true, "consent_text": "AGREED_SENTENCE"}),
+    )
+    .await
+    .0
+    .ok();
+    let proofs = || async {
+        newsletter::customer_lifecycle::consent_proofs_csv(&e.st, 1)
+            .await
+            .unwrap()
+    };
+    let t = confirm_token(&e.sent().await.last().unwrap().body);
+    e.post(None, "/api/confirm", json!({"token": t})).await.ok();
+    let csv = proofs().await;
+    assert!(csv.contains("AGREED_SENTENCE"), "{csv}");
+    // Signing up again on the signup page: its published sentence replaces the form's wording.
+    e.weiter(Duration::days(1));
+    leave(&e, "reader@example.test").await;
+    join(&e, "reader@example.test").await;
+    let kept: Option<String> = sqlx::query_scalar("SELECT consent_wording FROM abos")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        kept.as_deref(),
+        Some(
+            "Ich möchte den Newsletter von der Beispielpraxis per E-Mail erhalten. \
+             Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich."
+        )
+    );
+}
+
+async fn join(e: &Env, email: &str) {
+    e.post(
+        None,
+        "/api/subscribe",
+        json!({"email": email, "einwilligung": true, "website": "", "quelle": ""}),
+    )
+    .await
+    .ok();
+    let t = confirm_token(&e.sent().await.last().unwrap().body);
+    e.post(None, "/api/confirm", json!({"token": t})).await.ok();
+}
+
+async fn leave(e: &Env, email: &str) {
+    let c = e.st.contact_by_email(email).await.unwrap();
+    e.post(
+        None,
+        "/api/unsubscribe",
+        json!({"token": c.unsubscribe_token.unwrap()}),
+    )
+    .await
+    .ok();
+}
+
+/// Leaving and coming back keeps the first confirmation and the unsubscribe in history and proofs.
+#[tokio::test]
+async fn resubscribing_keeps_the_earlier_proof_and_the_unsubscribe() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    join(&e, "back@example.test").await;
+    e.weiter(Duration::days(30));
+    leave(&e, "back@example.test").await;
+    e.weiter(Duration::days(30));
+    join(&e, "back@example.test").await;
+    let c = e.st.contact_by_email("back@example.test").await.unwrap();
+    let page = e
+        .get(
+            Some(&e.sitzung(w.id).await),
+            &format!("/admin/api/recipients/{}", c.id),
+        )
+        .await
+        .ok();
+    let history = page["verlauf"].as_array().unwrap();
+    let of = |art: &str| history.iter().filter(|h| h["art"] == art).count();
+    assert_eq!(of("bestaetigung"), 2, "{history:?}");
+    assert_eq!(of("abmeldung"), 1, "{history:?}");
+    let csv = newsletter::customer_lifecycle::consent_proofs_csv(&e.st, 1)
+        .await
+        .unwrap();
+    assert!(csv.contains("17.12.2026"), "{csv}");
+    assert!(csv.contains("16.01.2027"), "{csv}");
+}
+
+/// With several newsletters the recipient page and the assistant show every subscription of its own.
+#[tokio::test]
+async fn second_newsletter_shows_on_the_recipient_page_and_in_the_assistant() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    sqlx::query("INSERT INTO newsletters (mandant_id, kennung, name, oeffentlich) VALUES (1, 'second', 'Zweiter', 1)")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    e.post(
+        None,
+        "/api/subscribe",
+        json!({"email": "two@example.test", "einwilligung": true, "website": "", "quelle": "",
+               "newsletters": ["newsletter-1", "second"]}),
+    )
+    .await
+    .ok();
+    for m in &e.sent().await {
+        e.post(
+            None,
+            "/api/confirm",
+            json!({"token": confirm_token(&m.body)}),
+        )
+        .await
+        .ok();
+    }
+    let second: String = sqlx::query_scalar(
+        "SELECT a.unsubscribe_token FROM abos a JOIN newsletters n ON n.id = a.newsletter_id WHERE n.kennung = 'second'",
+    )
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    e.weiter(Duration::days(1));
+    e.post(None, "/api/unsubscribe", json!({"token": second}))
+        .await
+        .ok();
+    let c = e.st.contact_by_email("two@example.test").await.unwrap();
+    let page = e
+        .get(
+            Some(&e.sitzung(w.id).await),
+            &format!("/admin/api/recipients/{}", c.id),
+        )
+        .await
+        .ok();
+    let subs = &page["subscriptions"];
+    assert_eq!(subs[1]["newsletter"], "Zweiter", "{page}");
+    assert_eq!(subs[1]["status"], "unsubscribed", "{page}");
+    assert_eq!(subs[0]["status"], "subscribed", "{page}");
+    assert!(
+        page["verlauf"]
+            .to_string()
+            .contains("Abgemeldet von „Zweiter“"),
+        "{page}"
+    );
+    let (err, d, text) = e
+        .mcp(None, "contact", json!({"email": "two@example.test"}))
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["subscriptions"][1]["status"], "unsubscribed", "{d}");
+    assert!(text.contains("Zweiter: abgemeldet"), "{text}");
+}
+
+/// A confirmation mail that could not be sent is tried again, and one that never left uses up no limit.
+#[tokio::test]
+async fn failed_confirmation_mail_is_sent_again_later() {
+    let e = env().await;
+    let signup = |email: &'static str| {
+        e.post(
+            None,
+            "/api/subscribe",
+            json!({"email": email, "einwilligung": true, "website": "", "quelle": ""}),
+        )
+    };
+    let run = || async {
+        newsletter::versand::run_once(&e.st, &*e.mail, &aufbau::settings(PUBLIC), e.t())
+            .await
+            .unwrap();
+    };
+    *e.mail.fail.lock().unwrap() = true;
+    signup("x@example.test").await.ok();
+    assert_eq!(e.sent().await.len(), 0);
+    *e.mail.fail.lock().unwrap() = false;
+    e.weiter(Duration::hours(1));
+    run().await;
+    let mails = e.sent().await;
+    assert_eq!(mails.len(), 1, "no second attempt");
+    let t = confirm_token(&mails[0].body);
+    e.post(None, "/api/confirm", json!({"token": t})).await.ok();
+
+    // Refused for good: it is listed for the staff and counts for no limit.
+    e.mail.refuse("y@example.test");
+    signup("y@example.test").await.ok();
+    e.sent().await;
+    e.weiter(Duration::hours(1));
+    run().await;
+    let failed = e.st.fuer(1).failed_confirmations("1 = 1").await.unwrap();
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert_eq!(failed[0].email, "y@example.test");
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM notify_log n JOIN contacts c ON c.id = n.contact_id WHERE c.email = 'y@example.test'")
+            .await,
+        0
+    );
+}
+
+/// A deleted and blocked address is not stored again when it signs up.
+#[tokio::test]
+async fn blocked_address_is_not_stored_again() {
+    let e = env().await;
+    join(&e, "gone@example.test").await;
+    let c = e.st.contact_by_email("gone@example.test").await.unwrap();
+    newsletter::removal::delete_contacts(
+        &e.st,
+        newsletter::removal::DeleteContacts {
+            ids: &[c.id],
+            scope: &newsletter::permissions::Scope::All,
+            block: true,
+            confirm: true,
+            actor: (None, "web"),
+            now: e.t(),
+        },
+    )
+    .await
+    .unwrap();
+    e.weiter(Duration::days(2));
+    e.post(
+        None,
+        "/api/subscribe",
+        json!({"email": "gone@example.test", "einwilligung": true, "website": "", "quelle": ""}),
+    )
+    .await
+    .ok();
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM contact_entries WHERE email_norm = 'gone@example.test'")
+            .await,
+        0
+    );
 }

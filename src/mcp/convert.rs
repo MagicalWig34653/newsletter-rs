@@ -2,11 +2,11 @@
 
 use super::{Ergebnis, Server, meldung, nummer};
 use crate::mail_convert::{ConvertError, answer, summary};
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use serde_json::{Value, json};
 
 impl Server {
-    pub(super) async fn draft_convert_blocks(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    pub(super) async fn draft_convert_blocks(&self, a: &Value, umfang: &Scope) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let execute = a["execute"].as_bool().unwrap_or(false);

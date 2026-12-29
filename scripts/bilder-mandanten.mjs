@@ -1,5 +1,5 @@
-// Screenshots der Seiten für mehrere Kunden (hell/dunkel, Desktop/Handy) mit Testdaten.
-// Aufruf nur über scripts/bilder-mandanten.sh (setzt BASE, MAILPIT_API, SMTP, OUT, VERWALTER_LINK).
+// Screenshots of the pages for several customers (light/dark, desktop/phone) with test data.
+// Run only via scripts/bilder-mandanten.sh (sets BASE, MAILPIT_API, SMTP, OUT, VERWALTER_LINK).
 import { chromium } from './node_modules/playwright/index.mjs';
 import { link, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from './browser-hilfen.mjs';
 import { mkdirSync } from 'node:fs';
@@ -9,7 +9,7 @@ mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ args: ['--lang=de-DE'] });
 mailJa(browser);
 
-// Chef richtet den Passkey ein; danach genügt dessen Sitzung (Cookie) für alle Bilder.
+// The boss sets up the passkey; afterwards that session (cookie) is enough for all pictures.
 const erst = await browser.newContext({ locale: 'de-DE' });
 const p = await erst.newPage();
 await passkeyEinrichten(p, VERWALTER_LINK);
@@ -30,8 +30,7 @@ const { id: vereinServer } = await post('mail-servers', {
 const vereinSender = (await api.get('senders')).senders.find((x) => x.mail_server.id === vereinServer).id;
 await post('senders/assignment', { sender: vereinSender }, verein);
 await post('settings', {
-  akzentfarbe: '#2e7d32', ueberschrift: 'Neues vom Verein', einleitung: 'Termine und Berichte per E-Mail.',
-  knopf: 'Dabei sein', thema: 'Neuigkeiten aus dem Verein', rueckmeldung_an: 'vorstand@example.test',
+  akzentfarbe: '#2e7d32', thema: 'Neuigkeiten aus dem Verein', rueckmeldung_an: 'vorstand@example.test',
   pruefadressen: 'vorstand@example.test', website_schluessel: 'nur-ein-testschluessel-0123456789abcdef', turnstile_secret: 'nur-ein-test',
 }, verein);
 await post('users', { name: 'Vera Vorstand', email: 'vera.vorstand@example.test', roles: ['Verwaltung'] }, verein);
@@ -41,14 +40,14 @@ for (const n of ['anna', 'bernd', 'carla']) {
 await rq.post(`${BASE}/api/subscribe`, { data: { email: 'paula.patientin@example.test', einwilligung: true }, headers: { Origin: BASE } });
 const zustand = await erst.storageState();
 
-// Die eingeladene Person richtet ihren Passkey über den Link aus der Einladungs-Mail ein.
+// The invited person sets up a passkey through the link from the invitation mail.
 const { mail } = postfach(API);
 const veraKontext = await browser.newContext({ locale: 'de-DE' });
 const v = await veraKontext.newPage();
 await passkeyEinrichten(v, link(await mail('vera.vorstand@example.test', 'Zugang'), '/admin/setup'));
 const veraZustand = await veraKontext.storageState();
 
-// Roter Rahmen um das Geprüfte, unten ein Satz dazu (nur im Bild, nicht in der App).
+// Red frame around what is being checked, a sentence about it below (only in the picture, not in the app).
 async function markiere(seite, ziel, satz) {
   await ziel.evaluate((e) => Object.assign(e.style, { outline: '3px solid #e11d48', outlineOffset: '2px' }));
   await seite.evaluate((s) => {
@@ -75,30 +74,30 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await seite('/admin/newsletter', 'Musterwerkstatt');
     await bild('newsletter');
     await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
-    await s.getByRole('dialog').getByLabel('Name').fill('Beispielbäckerei');
+    await s.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Beispielbäckerei');
     await bild('dialog-neuer-kunde');
     await s.keyboard.press('Escape');
-    await s.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
-    await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
+    await s.getByRole('button', { name: 'Beispielverein bearbeiten' }).click();
+    await s.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Beispielverein Nord');
     await bild('dialog-umbenennen');
     await s.keyboard.press('Escape');
     await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
-    await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
+    await s.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Beispielverein');
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
     await s.getByRole('dialog').getByRole('alert').waitFor();
     await bild('fehler-name-vergeben');
     await s.keyboard.press('Escape');
     await seite('/admin/recipients', 'anna.mitglied@example.test');
     await bild('empfaenger-zweiter-kunde');
-    await seite('/admin/settings', 'Anmeldeseite ändern');
+    await seite('/admin/settings', 'Branding');
     await bild('einstellungen');
     await s.getByLabel('Akzentfarbe').fill('gruen');
     await s.getByRole('button', { name: 'Speichern' }).click();
     await s.locator('#farbe-fehler').waitFor();
-    await s.getByRole('heading', { name: 'Anmeldeseite ändern' }).evaluate((e) => e.scrollIntoView());
+    await s.getByRole('heading', { name: 'Branding', exact: true }).evaluate((e) => e.scrollIntoView());
     await s.evaluate(() => window.scrollBy(0, -80));
     await bild('fehler-farbe');
-    await seite('/admin/settings', 'Anmeldeseite ändern');
+    await seite('/admin/settings', 'Branding');
     const anbindung = s.locator('section[aria-labelledby="website"]');
     await anbindung.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await markiere(s, anbindung, 'Website-Schlüssel und Turnstile gelten nur für Beispielverein.');
@@ -121,7 +120,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await bild('anmeldeseite-erster-kunde');
     await ctx.close();
 
-    // Derselbe Chef beim ersten Kunden: andere Empfänger.
+    // The same boss at the first customer: other recipients.
     const eins = await browser.newContext({ locale: 'de-DE', colorScheme, viewport, storageState: zustand });
     const e = await eins.newPage();
     await e.goto(`${BASE}/admin/recipients`);
@@ -129,7 +128,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await e.screenshot({ path: `${OUT}/empfaenger-erster-kunde-${modus}${endung}.png`, fullPage: true });
     await eins.close();
 
-    // Die nur für den Verein eingeladene Person: kein Umschalter, kein Menüpunkt „Newsletter“.
+    // The person invited only for the club: no switcher, no menu item "Newsletter".
     const vera = await browser.newContext({ locale: 'de-DE', colorScheme, viewport, storageState: veraZustand });
     const w = await vera.newPage();
     await w.goto(`${BASE}/admin`);
@@ -142,7 +141,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
   }
 }
 
-// Wechseln und Anlegen: eigene Sitzung ohne vorgewählten Kunden (beginnt beim ersten).
+// Switching and creating: own session without a preselected customer (starts at the first one).
 const NEUE = ['Beispielbäckerei', 'Beispielgarten', 'Beispielchor', 'Beispielladen'];
 for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
   for (const [endung, viewport] of Object.entries(GROESSEN)) {
@@ -153,7 +152,8 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
       await s.screenshot({ path: `${OUT}/${name}-${modus}${endung}.png`, fullPage: name === 'kunde-angelegt' });
     };
     const wechseln = async (name) => {
-      await s.getByRole('button', { name: `Zu ${name} wechseln` }).click();
+      if (await s.getByRole('button', { name: 'Navigation öffnen' }).isVisible()) await s.getByRole('button', { name: 'Navigation öffnen' }).click();
+      await s.getByRole('combobox', { name: 'Newsletter', exact: true }).selectOption({ label: name });
       await s.locator('main').getByText('Auf einen Blick').waitFor();
     };
     await s.goto(`${BASE}/admin/newsletter`);
@@ -162,7 +162,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.goto(`${BASE}/admin/newsletter`);
     const neu = NEUE.shift();
     await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
-    await s.getByRole('dialog').getByLabel('Name').fill(neu);
+    await s.getByRole('dialog').getByLabel('Name', { exact: true }).fill(neu);
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
     await s.getByText(`${neu} ist angelegt und versendet mit dem Standard-Absender.`).waitFor();
     await bild('kunde-angelegt');

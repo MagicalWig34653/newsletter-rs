@@ -1,6 +1,6 @@
 <script lang="ts">
-  // A plain SVG chart without a library: one line, or stacked columns (two series on top of each other) per position. In the large view
-  // (`interactive`) pointing at or arrowing to a position shows the exact numbers next to it. The picture itself is
+  // A plain SVG chart without a library: one line, or columns with the second series below the base line (so the two
+  // stay apart without colour vision). In the large view (`interactive`) pointing at or arrowing to a position shows the exact numbers next to it. The picture itself is
   // hidden from screen readers; the sentence and the table next to it say the same.
   import { zahl } from './api.svelte';
   import { niceTicks, type Point } from './overview-chart';
@@ -12,6 +12,7 @@
     height = 150,
     interactive = false,
     label = '',
+    marked = $bindable(-1),
   }: {
     kind: 'line' | 'columns';
     points: Point[];
@@ -20,42 +21,46 @@
     height?: number;
     interactive?: boolean;
     label?: string;
+    /** Position under the pointer in a tile; the tile shows its numbers in its head. */
+    marked?: number;
   } = $props();
 
   let width = $state(0);
   let active = $state(-1);
 
-  const pad = $derived({ l: kind === 'line' ? 44 : 32, r: kind === 'line' ? 46 : 10, t: 10, b: 24 });
+  const pad = $derived({ l: interactive ? 48 : 36, r: 10, t: 12, b: 24 });
   const plotW = $derived(Math.max(1, width - pad.l - pad.r));
   const plotH = $derived(Math.max(1, height - pad.t - pad.b));
-  // Columns stack their series, so the axis must reach the sum of a position.
-  const all = $derived(kind === 'line' ? points.flatMap((p) => p.values) : points.map((p) => p.values.reduce((a, b) => a + b, 0)));
+  const top = $derived(Math.max(1, ...points.map((p) => p.values[0])));
+  const bottom = $derived(kind === 'line' ? Math.min(...points.map((p) => p.values[0])) : Math.max(0, ...points.map((p) => p.values[1] ?? 0)));
   // A line may leave out the zero (the axis would flatten it); columns always start at zero, else they lie about size.
-  const ticks = $derived(
-    kind === 'line'
-      ? niceTicks(Math.min(...all), Math.max(...all), 3)
-      : niceTicks(0, Math.max(1, ...all), 3),
-  );
+  // Both directions of the columns have the same scale.
+  const ticks = $derived(kind === 'line' ? niceTicks(bottom, top, 3) : [...(bottom ? [-bottom] : []), 0, top]);
   const lo = $derived(ticks[0]);
   const hi = $derived(ticks[ticks.length - 1]);
   const y = (v: number) => pad.t + (1 - (v - lo) / (hi - lo || 1)) * plotH;
   const band = $derived(plotW / Math.max(1, kind === 'line' ? points.length - 1 : points.length));
   const x = (i: number) => (kind === 'line' ? pad.l + (points.length === 1 ? plotW / 2 : i * band) : pad.l + (i + 0.5) * band);
   // About one label per 54 px, always including the last position.
-  const every = $derived(Math.max(1, Math.ceil(points.length / Math.max(1, Math.floor(plotW / 54)))));
+  const every = $derived(Math.max(1, Math.ceil(points.length / Math.max(1, Math.floor(plotW / 72)))));
   const showLabel = (i: number) => (points.length - 1 - i) % every === 0;
-  const barW = $derived(Math.max(4, Math.min(24, band * 0.86)));
-  // The second series of the columns is hatched: it stays tellable from the first without colour vision.
-  const uid = `hatch-${Math.random().toString(36).slice(2, 8)}`;
+  const barW = $derived(Math.max(6, Math.min(24, band * 0.56)));
   const path = $derived(points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.values[0]).toFixed(1)}`).join(''));
+  const area = $derived(`${path}L${x(points.length - 1).toFixed(1)},${pad.t + plotH}L${x(0).toFixed(1)},${pad.t + plotH}z`);
   const fmt = (v: number) => zahl(v);
 
-  function pick(event: PointerEvent) {
-    if (!interactive || !points.length) return;
-    const box = (event.currentTarget as SVGElement).getBoundingClientRect();
-    const rel = event.clientX - box.left - pad.l;
+  let drawing = $state<SVGSVGElement | null>(null);
+  function at(clientX: number): number {
+    const rel = clientX - (drawing?.getBoundingClientRect().left ?? 0) - pad.l;
     const i = kind === 'line' ? Math.round(rel / (band || 1)) : Math.floor(rel / (band || 1));
-    active = Math.min(points.length - 1, Math.max(0, i));
+    return Math.min(points.length - 1, Math.max(0, i));
+  }
+  function pick(event: PointerEvent) {
+    if (interactive && points.length) active = at(event.clientX);
+  }
+  /** For a tile, whose button lies over the chart: marks the position under the pointer. */
+  export function mark(event: PointerEvent) {
+    if (points.length) marked = at(event.clientX);
   }
 
   function key(event: KeyboardEvent) {
@@ -86,6 +91,7 @@
   {#if width > 0 && points.length}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
     <svg
+      bind:this={drawing}
       {width}
       {height}
       role={interactive ? 'group' : undefined}
@@ -100,36 +106,32 @@
       onblur={() => (active = -1)}
       onkeydown={key}
     >
-      <defs>
-        <pattern id={uid} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <rect width="4" height="4" fill="var(--background)" />
-          <rect width="2" height="4" fill="var(--chart-2)" />
-        </pattern>
-      </defs>
       {#each ticks as t (t)}
-        <line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} stroke="var(--border)" stroke-width="1" />
-        <text x={pad.l - 6} y={y(t) + 4} text-anchor="end" class="fill-muted-foreground text-[11px]">{fmt(t)}</text>
+        {#if kind === 'line'}<line x1={pad.l} x2={width} y1={y(t)} y2={y(t)} stroke="var(--border)" stroke-width="1.5" />{/if}
+        {#if t >= 0 || y(t) - y(0) > 14}<text x="0" y={y(t) + 4} class="fill-muted-foreground text-[13px]">{fmt(Math.abs(t))}</text>{/if}
       {/each}
       {#if kind === 'line'}
-        <path d={path} fill="none" stroke="var(--chart-1)" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round" />
         {@const last = points.length - 1}
-        <circle cx={x(last)} cy={y(points[last].values[0])} r="4" fill="var(--chart-1)" stroke="var(--background)" stroke-width="2" />
-        {#if active < 0}
-          <text x={x(last) + 8} y={y(points[last].values[0]) + 4} class="fill-foreground text-xs font-bold">{fmt(points[last].values[0])}</text>
-        {/if}
+        <path d={area} fill="var(--chart-1)" opacity="0.13" />
+        <path d={path} fill="none" stroke="var(--chart-1)" stroke-width="2.5" stroke-linejoin="round" />
+        <circle cx={x(last)} cy={y(points[last].values[0])} r="5" fill="var(--chart-1)" />
       {:else}
         {#each points as p, i (p.key)}
           {#each p.values as v, s (s)}
-            {@const below = p.values.slice(0, s).reduce((a, b) => a + b, 0)}
             {#if v > 0}
-              <rect x={x(i) - barW / 2} y={y(below + v)} width={barW} height={Math.max(1, y(below) - y(below + v))} rx="1.5" fill={s === 1 ? `url(#${uid})` : `var(--chart-${s + 1})`} stroke={s === 1 ? 'var(--chart-2)' : 'none'} stroke-width="1" opacity={active < 0 || active === i ? 1 : 0.45} />
+              <rect x={x(i) - barW / 2} y={s ? y(0) + 2 : y(v)} width={barW} height={Math.max(1, Math.abs(y(v) - y(0)) - (s ? 2 : 0))} rx="1" fill="var(--chart-{s + 1})" opacity={active < 0 || active === i ? 1 : 0.45} />
             {/if}
           {/each}
         {/each}
+        <line x1={pad.l} x2={width} y1={y(0)} y2={y(0)} stroke="var(--foreground)" stroke-width="1.5" />
+      {/if}
+      {#if marked >= 0 && points[marked]}
+        <line x1={x(marked)} x2={x(marked)} y1={pad.t} y2={height - pad.b} stroke="var(--muted-foreground)" stroke-width="1.5" />
       {/if}
       {#each points as p, i (p.key)}
         {#if showLabel(i)}
-          <text x={x(i)} y={height - 7} text-anchor="middle" class="fill-muted-foreground text-[11px] {i === active ? 'font-bold' : ''}">{p.axis}</text>
+          {@const edge = x(i) + 28 > width}
+          <text x={edge ? width : x(i)} y={height - 4} text-anchor={edge ? 'end' : 'middle'} class="fill-muted-foreground text-[13px] {i === active ? 'font-bold' : ''}">{p.axis}</text>
         {/if}
       {/each}
       {#if tip}

@@ -1,11 +1,14 @@
 <script lang="ts">
   // The bar "Test-Mail → Code → Freigabe" at the foot of the column "Versand"; for a paused send "Fortsetzen".
-  import { Check, Send } from '@lucide/svelte';
+  import { Send } from '@lucide/svelte';
+  import StatusIcon from './StatusIcon.svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { app } from './api.svelte';
   import Feld from './Feld.svelte';
   import Meldung from './Meldung.svelte';
+  import WhenFields from './WhenFields.svelte';
+  import { pastTime, spoken, usable, type SendTime } from './send-time';
 
   let {
     resume,
@@ -20,6 +23,7 @@
     label,
     nobody,
     code = $bindable(),
+    sendTime = $bindable(),
     ontest,
     onrelease,
   }: {
@@ -42,6 +46,8 @@
     label: string;
     nobody: boolean;
     code: string;
+    /** Now or later; not offered when a paused send is resumed. */
+    sendTime: SendTime;
     ontest: () => void;
     onrelease: (e: SubmitEvent) => void;
   } = $props();
@@ -60,9 +66,11 @@
   <ol class="m-0 flex list-none flex-wrap items-center justify-between gap-x-2 gap-y-1 p-0 text-xs">
     {#each steps as step, i (step.name)}
       <li class="flex items-center gap-1.5 {step.current ? 'font-semibold' : 'text-muted-foreground'}" aria-current={step.current ? 'step' : undefined}>
-        <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-full border font-semibold {step.done ? 'border-ok/40 text-ok' : step.current ? 'border-primary bg-primary text-primary-foreground' : ''}">
-          {#if step.done}<Check size={12} />{:else}{i + 1}{/if}
-        </span>
+        {#if step.done}
+          <span class="flex size-5 shrink-0 items-center justify-center"><StatusIcon status="ok" size={16} /></span>
+        {:else}
+          <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-full border font-semibold {step.current ? 'border-on bg-on text-background' : ''}">{i + 1}</span>
+        {/if}
         <span>{#if step.done}<span class="sr-only">Erledigt: </span>{/if}{step.name}</span>
       </li>
     {/each}
@@ -91,10 +99,12 @@
       <Feld id="code" titel="Code aus der Test-Mail">
         <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!tested || blocked} />
       </Feld>
-      <Button type="submit" class="h-auto min-h-9 py-1.5 whitespace-normal" disabled={busy || blocked || !tested || (nobody && !resume) || code.trim().length !== 6}>{label}</Button>
+      <!-- Offered once there is a code: before that nothing can be released, and the column above stays readable. -->
+      {#if !resume && tested}<WhenFields bind:value={sendTime} />{/if}
+      <Button type="submit" class="h-auto min-h-9 py-1.5 whitespace-normal" disabled={busy || blocked || !tested || (nobody && !resume) || code.trim().length !== 6 || (!resume && !usable(sendTime))}>{resume || sendTime.when === 'now' ? label : pastTime(sendTime) || !usable(sendTime) ? 'Für später planen' : `Für ${spoken(sendTime)} planen`}</Button>
     </form>
   {:else}
     <p class="m-0 text-sm text-muted-foreground">{resume ? 'Fortsetzen' : 'Freigeben'} darf eine Person mit dem Recht „Versand freigeben“.</p>
   {/if}
-  <p class="m-0 text-xs text-muted-foreground">{after}</p>
+  <p class="m-0 text-xs text-muted-foreground">{after}{!resume && sendTime.when === 'later' ? ' Bis dahin können Sie die Zeit ändern oder die Planung abbrechen.' : ''}</p>
 </section>

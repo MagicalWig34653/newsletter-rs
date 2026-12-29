@@ -18,7 +18,7 @@ DB_NAME	Datenbank	text:dbident?	newsletter			64		rollout	0	Name der Datenbank.
 DB_USER	Datenbank	text:dbuser?	newsletter			80		rollout	0	Datenbank-Benutzer; das Passwort liegt im Swarm-Secret.
 DB_PASSWORD	Geheimnisse	secret						rollout	1	Passwort des Datenbank-Benutzers; nur als Swarm-Secret (settings.sh --secret-file).
 DB_PASSWORD_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem DB-Passwort (leer: <STACK>_db_password).
-ENCRYPTION_KEY_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem Schlüssel der Mailserver-Passwörter.
+ENCRYPTION_KEY_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem Schlüssel für die Geheimnisse in der Datenbank.
 ENCRYPTION_KEY_OLD_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Nur während eines Schlüsselwechsels: Secret des bisherigen Schlüssels; setzt settings.sh, leert update.sh.
 COMPOSE_PROJECT_NAME	Nur für Sonderfälle	text:stackname	newsletter			31		compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Projektname für Docker Compose.
 NEWSLETTER_PLATFORM	Nur für Sonderfälle	choice	linux/amd64				linux/amd64|linux/arm64	compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Plattform des Abbilds unter Compose.

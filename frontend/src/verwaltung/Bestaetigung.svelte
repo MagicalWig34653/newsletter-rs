@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Vor sensiblen Änderungen noch einmal Passkey oder Passwort (Server: 403 „bestaetigung“, siehe api.svelte.ts).
+  // Passkey or password once more before sensitive changes (server: 403 „bestaetigung“, see api.svelte.ts).
   import { KeyRound, Lock } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -13,7 +13,7 @@
 
   let fehler = $state<string | null>(null);
   let laeuft = $state(false);
-  // Welche Wege diese Person hat; bis die Antwort da ist, wird keiner angeboten.
+  // Which ways this person has; until the answer is there, none is offered.
   let wege = $state<{ passkey: boolean; passwort: boolean; zweistufig: boolean } | null>(null);
   let passwort = $state('');
   let code = $state('');
@@ -87,11 +87,11 @@
           {#if wege.zweistufig}
             <Codefeld id="bestaetigen-code" titel="Code aus der App" bind:wert={code} wiederherstellung />
           {/if}
-          <Button type="submit" class="h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" disabled={laeuft}>Mit Passwort bestätigen</Button>
+          <Button type="submit" class="h-11 w-full" disabled={laeuft}>Mit Passwort bestätigen</Button>
         </form>
       {/if}
       {#if wege.passkey}
-        <Button variant={wege.passwort ? 'outline' : 'default'} class="h-11 w-full {wege.passwort ? '' : 'bg-brand text-brand-foreground hover:bg-brand/90'}" disabled={laeuft} onclick={bestaetigen}>
+        <Button variant={wege.passwort ? 'outline' : 'default'} class="h-11 w-full" disabled={laeuft} onclick={bestaetigen}>
           <KeyRound size={17} aria-hidden="true" />{laeuft && !wege.passwort ? 'Warte auf den Passkey …' : 'Mit Passkey bestätigen'}
         </Button>
       {/if}

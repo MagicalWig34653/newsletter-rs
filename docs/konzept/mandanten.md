@@ -1,128 +1,128 @@
-# Konzept: Mandanten, Mailserver und Absender
+# Concept: tenants, mail servers and senders
 
-Stand 5.12.2026 · Karte „Mandanten, Mailserver und Absender in der PWA verwalten“
+As of 5.12.2026 · card „Mandanten, Mailserver und Absender in der PWA verwalten“
 
-**Auftrag (Lino, 5.12.):** „Die Mandantenverwaltung soll in der PWA einstellbar sein. Beim Setup wurde ich nach
+**Assignment (Lino, 5.12., quoted as said, in German):** „Die Mandantenverwaltung soll in der PWA einstellbar sein. Beim Setup wurde ich nach
 dem Absendernamen gefragt. Das soll man alles je Mailserver einstellen können. Es soll nicht nur einen
 Mailserver geben. Theoretisch soll das System viele Kunden, Mailserver, Newsletter usw. verwalten können.“
 
-**Kurz:** Absender und Postausgang wandern aus der Server-Konfiguration in die Verwaltung. Es gibt beliebig viele
-Mailserver, jeder mit eigenem Absender und eigener Versandgrenze; ein Newsletter wählt seinen Mailserver.
-Alle Daten hängen ab sofort an einem *Mandanten* (einem Kunden), damit später mehrere Kunden auf einem System
-laufen können, ohne dass Tabellen umgebaut werden. Die Einrichtung des Servers fragt nur noch Technik ab.
+**In short:** sender and outgoing mail server move from the server configuration into the administration. There are any number of
+mail servers, each with its own sender and its own sending limit; a newsletter chooses its mail server.
+From now on all data belongs to a *tenant* (a customer), so that later several customers can run on one system
+without tables having to be restructured. Setting up the server only asks for technical things.
 
-## 1. Datenmodell
+## 1. Data model
 
 ```
-Mandant (Kunde)
- ├── Mailserver (1 … n, genau einer ist Standard)
- │     Bezeichnung · Server · Port · Verschlüsselung · Benutzer · Passwort (verschlüsselt)
- │     Absendername · Absenderadresse · Antwort an · Grenzen je Minute/Stunde/Tag
- ├── Newsletter (Versände) ── wählt einen Mailserver (Vorgabe: Standard)
- │     └── Sendungen je Kontakt
- ├── Kontakte (Empfänger)
- ├── Gruppen mit Rechten ── Benutzer (Mitgliedschaft macht jemanden zum Verwalter dieses Mandanten)
- ├── Fotos, Protokoll
- └── (Stufe 2) Website-Schlüssel und Turnstile, Texte der Anmeldeseite, Akzentfarbe
+Tenant (customer)
+ ├── Mail server (1 … n, exactly one is the default)
+ │     Label · Server · Port · Encryption · User · Password (encrypted)
+ │     Sender name · Sender address · Reply to · Limits per minute/hour/day
+ ├── Newsletters (sends) ── chooses a mail server (preset: default)
+ │     └── Deliveries per contact
+ ├── Contacts (recipients)
+ ├── Groups with rights ── Users (membership makes someone an administrator of this tenant)
+ ├── Photos, audit log
+ └── (Stage 2) Website key and Turnstile, texts of the signup page, accent colour
 ```
 
-| Tabelle | Neu | Bemerkung |
+| Table | New | Remark |
 |---|---|---|
-| `mandanten` | ja | `id`, `name`, `angelegt`, `env_uebernommen` (Zeitpunkt der einmaligen Übernahme, siehe 4) |
-| `mailserver` | ja | Felder wie oben, `mandant_id`, `standard` (höchstens einer je Mandant), `geaendert` |
-| `contacts` | `mandant_id` | Eindeutigkeit der Adresse **je Mandant** (dieselbe Adresse darf bei zwei Kunden stehen) |
-| `campaigns` | `mandant_id`, `mailserver_id` | Mailserver beim Anlegen = Standard; änderbar, solange Entwurf |
-| `user_groups` | `mandant_id` | Gruppenname eindeutig je Mandant; Rechte gelten im Mandanten der Gruppe |
+| `mandanten` | yes | `id`, `name`, `angelegt`, `env_uebernommen` (time of the one-time takeover, see 4) |
+| `mailserver` | yes | fields as above, `mandant_id`, `standard` (at most one per tenant), `geaendert` |
+| `contacts` | `mandant_id` | uniqueness of the address **per tenant** (the same address may exist at two customers) |
+| `campaigns` | `mandant_id`, `mailserver_id` | mail server on creation = default; changeable while a draft |
+| `user_groups` | `mandant_id` | group name unique per tenant; rights apply in the group's tenant |
 | `fotos`, `audit_log` | `mandant_id` | |
-| Sendungen, Sitzungen, Passkeys, OAuth | – | hängen an Newsletter bzw. Benutzer und erben den Mandanten |
+| deliveries, sessions, passkeys, OAuth | – | attached to newsletter or user and inherit the tenant |
 
-Die Migration legt den Mandanten 1 an (Name „Standard“) und setzt bei allen vorhandenen Zeilen
-`mandant_id = 1`. Vorhandene Daten bleiben gültig, nichts geht verloren.
+The migration creates tenant 1 (name „Standard“) and sets `mandant_id = 1`
+on all existing rows. Existing data stays valid, nothing is lost.
 
-**Was die Seiten zeigen:** Die Anmeldeseite zeigt den Absendernamen des Standard-Mailservers, die Seitenleiste der
-Verwaltung den Namen des aktiven Kunden. Bestätigungs-, Willkommens- und Abmelde-Mails gehen über den
-Standard-Mailserver, ein Newsletter und seine Rückmeldung über den Mailserver des Newsletters.
+**What the pages show:** the login page shows the sender name of the default mail server, the sidebar of the
+administration the name of the active customer. Confirmation, welcome and unsubscribe mails go through the
+default mail server, a newsletter and its feedback through the newsletter's mail server.
 
-## 2. Rechte
+## 2. Rights
 
-- **Neues Recht „Mailserver und Absender einrichten“** (`mailserver.verwalten`): Mailserver ansehen, anlegen,
-  ändern, löschen, Test-Mail schicken. Die Gruppe „Verwaltung“ bekommt es mit der Migration.
-- Wer Newsletter schreibt (`versand.bearbeiten`), sieht nur Bezeichnung und Absender der Mailserver, um einen
-  auszuwählen – keine Server, Benutzer oder Grenzen.
-- Das Passwort verlässt den Server nie wieder: Die Oberfläche bekommt nur „Passwort gespeichert: ja/nein“.
-  Leer lassen beim Bearbeiten heißt „unverändert“.
-- **Verwalter je Mandant:** Mitglied einer Gruppe dieses Mandanten. **Superadmin** (Stufe 2): darf alle Mandanten
-  sehen, anlegen und umschalten; der erste Benutzer aus der Einrichtung wird Superadmin.
+- **New right „Mailserver und Absender einrichten“** (`mailserver.verwalten`): view, create,
+  change, delete mail servers, send a test mail. The group „Verwaltung“ gets it with the migration.
+- Whoever writes newsletters (`versand.bearbeiten`) only sees label and sender of the mail servers, to
+  choose one – no servers, users or limits.
+- The password never leaves the server again: the UI only gets „password stored: yes/no“.
+  Leaving it empty when editing means „unchanged“.
+- **Administrators per tenant:** member of a group of this tenant. **Superadmin** (stage 2): may see, create and switch
+  between all tenants; the first user from the setup becomes superadmin.
 
-## 3. Mailserver: Regeln
+## 3. Mail servers: rules
 
-- Mehrere Mailserver je Mandant; genau einer ist Standard (der erste angelegte automatisch).
-- **Löschen geht nicht**, wenn es der letzte ist, wenn er Standard ist (erst einen anderen zum Standard machen)
-  oder wenn ein nicht fertig verschickter Newsletter ihn nutzt. Fertige Newsletter verlieren nur den Verweis.
-- **Test-Mail je Mailserver** an die angemeldete Person: sofortige Antwort „angekommen beim Mailserver“ oder der
-  Grund in einfacher Sprache (Server nicht erreichbar, Anmeldung abgelehnt, Verschlüsselung passt nicht).
-- **Grenzen je Mailserver** (Mails je Minute, Stunde, Tag): Der Versand zählt je Mailserver. Zwei Newsletter
-  über zwei Mailserver bremsen sich nicht gegenseitig.
-- Verschlüsselung wie bisher: STARTTLS (Standard), TLS ab Verbindungsbeginn (Port 465) oder ohne – ohne
-  Verschlüsselung nur ohne Benutzer und Passwort (Testserver).
-- Prüfungen beim Speichern: gültige Absenderadresse, Absendername ohne Zeilenumbruch, ohne `<`, `>` und ohne
-  E-Mail-Adresse, Port 1–65535. Die Prüfung gilt auch für die einmalige Übernahme.
+- Several mail servers per tenant; exactly one is the default (the first one created automatically).
+- **Deleting is not possible** if it is the last one, if it is the default (make another one the default first)
+  or if a newsletter not yet fully sent uses it. Finished newsletters only lose the reference.
+- **Test mail per mail server** to the signed-in person: immediate answer „arrived at the mail server“ or the
+  reason in plain language (server not reachable, login rejected, encryption does not fit).
+- **Limits per mail server** (mails per minute, hour, day): sending counts per mail server. Two newsletters
+  over two mail servers do not slow each other down.
+- Encryption as before: STARTTLS (default), TLS from the start of the connection (port 465) or none – without
+  encryption only without user and password (test server).
+- Checks on saving: valid sender address, sender name without line break, without `<`, `>` and without
+  e-mail address, port 1–65535. The check also applies to the one-time takeover.
 
-## 4. Einmalige Übernahme der bisherigen Werte
+## 4. One-time takeover of the previous values
 
-Beim **ersten Start** nach dem Update (genauer: solange beim Mandanten 1 `env_uebernommen` leer ist):
+On the **first start** after the update (more precisely: as long as `env_uebernommen` is empty for tenant 1):
 
-1. Stehen `SMTP_FROM` und `SMTP_HOST` in der Umgebung, legt das Programm daraus den ersten Mailserver an:
-   Server, Port, Verschlüsselung, Benutzer, Passwort (`SMTP_PASS` bzw. `SMTP_PASS_FILE`, verschlüsselt),
-   Absenderadresse, Absendername (`NEWSLETTER_SENDER_NAME`), Grenzen (`NEWSLETTER_SEND_PER_*`). Er wird Standard.
-2. Danach wird `env_uebernommen` gesetzt – auch wenn nichts in der Umgebung stand. Das geschieht in einer
-   Transaktion mit Zeilensperre, sodass zwei gleichzeitig startende Instanzen nichts doppelt anlegen.
+1. If `SMTP_FROM` and `SMTP_HOST` are in the environment, the program creates the first mail server from them:
+   server, port, encryption, user, password (`SMTP_PASS` or `SMTP_PASS_FILE`, encrypted),
+   sender address, sender name (`NEWSLETTER_SENDER_NAME`), limits (`NEWSLETTER_SEND_PER_*`). It becomes the default.
+2. Afterwards `env_uebernommen` is set – even if there was nothing in the environment. This happens in one
+   transaction with a row lock, so that two instances starting at the same time create nothing twice.
 
-**Passwort im Swarm:** Solange das alte Secret `<STACK>_smtp_pass` existiert, bindet `update.sh` es ein
-(`stack.smtp-pass.yaml`), sodass der erste Start das Passwort mit übernimmt. Unter Compose kommt es aus `SMTP_PASS`.
+**Password in Swarm:** as long as the old secret `<STACK>_smtp_pass` exists, `update.sh` mounts it
+(`stack.smtp-pass.yaml`), so that the first start takes over the password as well. Under Compose it comes from `SMTP_PASS`.
 
-**Zweiter Start:** nichts passiert, es gilt die Verwaltung.
-**Weichen die Werte später ab** (alte `.env` liegt noch da): Sie werden nicht mehr gelesen. Das Programm schreibt
-beim Start einen Hinweis ins Log („SMTP_* steht noch in der Umgebung, gilt aber nicht mehr – Mailserver in der
-Verwaltung ändern“). Es gibt keinen zweiten Weg, der still die Verwaltung überschreibt.
-**Frische Installation ohne diese Werte:** Es gibt zunächst keinen Mailserver. Die Übersicht und die Seite
-„Mailserver“ sagen das deutlich; Anmeldungen werden gespeichert, Bestätigungs-Mails gehen erst, wenn ein
-Mailserver angelegt ist (das Log nennt den Grund).
+**Second start:** nothing happens, the administration applies.
+**If the values differ later** (old `.env` still lying around): they are no longer read. The program writes a
+notice to the log at startup (meaning: „SMTP_* is still in the environment but no longer applies – change the mail server in the
+administration“). There is no second path that silently overwrites the administration.
+**Fresh installation without these values:** there is no mail server at first. The overview and the page
+„Mailserver“ say so clearly; signups are stored, confirmation mails only go out once a
+mail server has been created (the log names the reason).
 
-## 5. Schlüssel zum Verschlüsseln der Passwörter
+## 5. Key for encrypting the passwords
 
-- **Woher:** `NEWSLETTER_ENCRYPTION_KEY` (32 Byte, Base64), im Swarm immer als Secret `<STACK>_encryption_key`
-  (`NEWSLETTER_ENCRYPTION_KEY_FILE`). `setup.sh` erzeugt ihn selbst (`openssl rand -base64 32`); niemand muss ihn
-  abtippen. Wer ihn außerhalb des Swarm aufbewahren will (Umzug, Wiederherstellung), erzeugt ihn vorher selbst und
-  übergibt ihn mit `--encryption-key-file`; dann gehört die Datei in die Datensicherung *getrennt* von der
-  Datenbank. Beim Update vom alten Stand legt `update.sh` das fehlende Secret einmal an; ein vorhandenes ersetzt
-  es nie.
-- **Verfahren:** AES-256-GCM, je Passwort eine neue Zufallszahl (Nonce). Gespeichert wird
-  `v1:<Kennung des Schlüssels>:<Nonce>:<Geheimtext>`; die Kennung sind die ersten 8 Zeichen des SHA-256 des
-  Schlüssels. So erkennt das Programm einen falschen Schlüssel, statt Unsinn zu entschlüsseln.
-- **Fehlt der Schlüssel** oder ist er kein 32-Byte-Wert: Das Programm startet nicht und sagt, was fehlt.
-- **Falscher Schlüssel** (Kennung passt nicht): Das Programm startet, der Mailserver zeigt „Passwort lässt sich
-  nicht lesen – bitte neu eingeben“, Mails über ihn schlagen mit diesem Grund fehl.
-- **Wechsel (Rotation, Stufe 2):** neuer Schlüssel in `NEWSLETTER_ENCRYPTION_KEY`, der alte zusätzlich in
-  `NEWSLETTER_ENCRYPTION_KEY_OLD`; beim Start werden alle Passwörter mit dem neuen verschlüsselt, danach kann der
-  alte weg. Das Format mit Kennung ist dafür in Stufe 1 schon da.
+- **Where from:** `NEWSLETTER_ENCRYPTION_KEY` (32 bytes, Base64), in Swarm always as secret `<STACK>_encryption_key`
+  (`NEWSLETTER_ENCRYPTION_KEY_FILE`). `setup.sh` generates it itself (`openssl rand -base64 32`); nobody has to
+  type it. Whoever wants to keep it outside the Swarm (move, restore) generates it beforehand and
+  passes it with `--encryption-key-file`; the file then belongs in the backup *separate* from the
+  database. On an update from the old state `update.sh` creates the missing secret once; it never replaces an
+  existing one.
+- **Method:** AES-256-GCM, a new random number (nonce) per password. Stored is
+  `v1:<key identifier>:<nonce>:<ciphertext>`; the identifier is the first 8 characters of the SHA-256 of the
+  key. This way the program recognises a wrong key instead of decrypting nonsense.
+- **If the key is missing** or is not a 32-byte value: the program does not start and says what is missing.
+- **Wrong key** (identifier does not match): the program starts, the mail server shows „Passwort lässt sich
+  nicht lesen – bitte neu eingeben“, mails through it fail with this reason.
+- **Change (rotation, stage 2):** new key in `NEWSLETTER_ENCRYPTION_KEY`, the old one additionally in
+  `NEWSLETTER_ENCRYPTION_KEY_OLD`; at startup all passwords are encrypted with the new one, then the
+  old one can go. The format with identifier is already there for this in stage 1.
 
-## 6. Einrichtung des Servers (setup.sh, settings.sh)
+## 6. Setting up the server (setup.sh, settings.sh)
 
-`setup.sh` fragt nur noch: Stackname, öffentliche Adresse, Port, Datenbank (Server, Name, Benutzer, Passwort,
-TLS), Website-Anbindung (wie bisher, optional) und den ersten Verwalter (Adresse, Name). Den Schlüssel zum
-Verschlüsseln erzeugt es selbst als Secret. **Keine Fragen mehr** nach Absendername, Absenderadresse, Server,
-Port, Verschlüsselung, Benutzer oder Passwort des Postausgangs. Das Secret `<STACK>_smtp_pass` entfällt bei neuen Installationen.
-In `.env.example` und der Tabelle von `settings.sh` stehen die alten Postausgangs-Werte nur noch leer in der Gruppe
-„Übernahme vom alten Stand“: Eine alte `.env` bleibt damit gültig und liefert beim ersten Start die Übernahme;
-bei einer neuen Installation bleiben sie leer. Nach dem ersten Anmelden legt der Verwalter unter
-„Mailserver“ den Postausgang an und schickt eine Test-Mail.
+`setup.sh` now only asks: stack name, public address, port, database (server, name, user, password,
+TLS), website connection (as before, optional) and the first administrator (address, name). It generates the
+encryption key itself as a secret. **No more questions** about sender name, sender address, server,
+port, encryption, user or password of the outgoing server. The secret `<STACK>_smtp_pass` is dropped for new installations.
+In `.env.example` and the table of `settings.sh` the old outgoing server values remain only empty in the group
+„Übernahme vom alten Stand“: an old `.env` thus stays valid and provides the takeover on the first start;
+for a new installation they stay empty. After the first login the administrator creates the outgoing server under
+„Mailserver“ and sends a test mail.
 
-## 7. Seiten der Verwaltung (Stufe 1)
+## 7. Administration pages (stage 1)
 
-Neuer Eintrag **„Mailserver“** im Bereich Verwaltung (nur mit dem neuen Recht).
+New entry **„Mailserver“** in the administration area (only with the new right).
 
-**Liste** (390 px: Karten untereinander; Desktop: zwei Spalten)
+**List** (390 px: cards below each other; desktop: two columns)
 
 ```
 Mailserver                                              [ + Mailserver anlegen ]
@@ -138,10 +138,10 @@ Mailserver                                              [ + Mailserver anlegen ]
 └──────────────────────────────────────────────┘
 ```
 
-Leer: „Noch kein Mailserver eingerichtet. Ohne Mailserver gehen keine Bestätigungs-Mails und keine Newsletter
-hinaus.“ mit dem Knopf „Ersten Mailserver anlegen“.
+Empty: „Noch kein Mailserver eingerichtet. Ohne Mailserver gehen keine Bestätigungs-Mails und keine Newsletter
+hinaus.“ with the button „Ersten Mailserver anlegen“.
 
-**Bearbeiten / Anlegen**
+**Edit / create**
 
 ```
 Absender                              Postausgang
@@ -155,40 +155,40 @@ Versandgrenzen   je Minute [10]  je Stunde [60]  je Tag [500]   (0 = keine Grenz
                                                    [Abbrechen]  [Speichern]
 ```
 
-**Test-Mail:** Ergebnis direkt an der Karte – grün „Test-Mail an a@example.test ist beim Mailserver
-angekommen. Bitte im Postfach nachsehen.“ oder rot mit Grund, z. B. „Der Mailserver hat die Anmeldung
+**Test mail:** result directly on the card – green „Test-Mail an a@example.test ist beim Mailserver
+angekommen. Bitte im Postfach nachsehen.“ or red with a reason, e.g. „Der Mailserver hat die Anmeldung
 abgelehnt. Bitte Benutzer und Passwort prüfen.“
 
-**Ohne Recht:** Hinweisseite „Nicht freigegeben“ wie bei den anderen Seiten.
+**Without the right:** notice page „Nicht freigegeben“ as on the other pages.
 
-**Newsletter:** Im Entwurf eine Auswahl „Versenden über“ mit den Mailservern (Vorgabe: Standard); in der
-Ansicht eines freigegebenen Newsletters steht der gewählte Absender. Die Seite **Einstellungen** zeigt
-Absender und Grenzen nicht mehr, sondern verweist auf „Mailserver“.
+**Newsletter:** in the draft a selection „Versenden über“ with the mail servers (preset: default); in the
+view of an approved newsletter the chosen sender is shown. The page **Einstellungen** no longer shows
+sender and limits, but refers to „Mailserver“.
 
-## 8. Stufen
+## 8. Stages
 
-**Stufe 1 (jetzt, auf eigenem Branch, nach dem ersten Versand zusammenführen):**
-Tabellen `mandanten` und `mailserver`, `mandant_id` überall (Abschnitt 1), Mailserver-Seite mit Anlegen,
-Bearbeiten, Löschen, Standard und Test-Mail, Passwort verschlüsselt, neues Recht, Auswahl je Newsletter,
-Grenzen je Mailserver, einmalige Übernahme aus der Umgebung, `setup.sh`/`settings.sh` nur noch Technik.
-Getestet mit E2E-Tests gegen MariaDB und Mailpit (Rust und Browser).
+**Stage 1 (now, on its own branch, merge after the first send):**
+tables `mandanten` and `mailserver`, `mandant_id` everywhere (section 1), mail server page with create,
+edit, delete, default and test mail, encrypted password, new right, choice per newsletter,
+limits per mail server, one-time takeover from the environment, `setup.sh`/`settings.sh` only technical things.
+Tested with E2E tests against MariaDB and Mailpit (Rust and browser).
 
-**Stufe 2 (eigene Karte):** Mandanten in der Verwaltung anlegen und umbenennen, Verwalter je Mandant einladen,
-Umschalter oben für Superadmins, Website-Schlüssel und Turnstile je Mandant (statt Secrets), Texte der
-Anmeldeseite und Akzentfarbe je Mandant, Assistent (MCP) mandantenfähig, Schlüsselwechsel (Abschnitt 5),
-Anmeldeseite je Mandant (eigene Adresse oder Pfad).
+**Stage 2 (own card):** create and rename tenants in the administration, invite administrators per tenant,
+switcher at the top for superadmins, website key and Turnstile per tenant (instead of secrets), texts of the
+signup page and accent colour per tenant, assistant (MCP) tenant-capable, key change (section 5),
+signup page per tenant (own address or path).
 
-Stand 7.12.: Stufe 2 ist umgesetzt. Anmeldeseite je Mandant als Pfad `/k/<kennung>/`; Einzelheiten und die
-Schutzregeln zwischen den Kunden stehen in `docs/entscheidungen.md` (7.12.).
+As of 7.12.: stage 2 is implemented. Signup page per tenant as path `/k/<kennung>/`; details and the
+protection rules between the customers are in `docs/entscheidungen.md` (7.12.).
 
-**Nicht Teil:** Empfangen von Rückläufern (Bounces) über IMAP, eigene Mailserver-Software.
+**Not part of this:** receiving bounces via IMAP, own mail server software.
 
-## 9. Was sich für den Betrieb ändert
+## 9. What changes for operations
 
-| Bisher | Neu |
+| Before | New |
 |---|---|
-| `NEWSLETTER_SENDER_NAME`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, `SMTP_FROM`, `NEWSLETTER_SEND_PER_*` in `.env` | nur noch als einmalige Quelle für die Übernahme (Gruppe „Übernahme vom alten Stand“, leer bei neuen Installationen); `setup.sh` fragt sie nicht mehr ab |
-| Secret `<STACK>_smtp_pass` | entfällt bei neuen Installationen; beim Update vom alten Stand bleibt es für die Übernahme eingebunden und wird nach dem ersten Versand gelöscht |
-| – | Secret `<STACK>_encryption_key`, Pflicht; `setup.sh` erzeugt es, beim Update vom alten Stand `update.sh` |
-| Rückweg mit `update.sh --rollback` | geht mit dem neuen deploy-Checkout; `<STACK>_smtp_pass` und `SMTP_*` bis nach dem ersten Versand stehen lassen |
-| Postausgang ändern per `settings.sh` + Redeploy | in der Verwaltung, wirkt sofort |
+| `NEWSLETTER_SENDER_NAME`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, `SMTP_FROM`, `NEWSLETTER_SEND_PER_*` in `.env` | only as a one-time source for the takeover (group „Übernahme vom alten Stand“, empty for new installations); `setup.sh` no longer asks for them |
+| Secret `<STACK>_smtp_pass` | dropped for new installations; on an update from the old state it stays mounted for the takeover and is deleted after the first send |
+| – | Secret `<STACK>_encryption_key`, mandatory; `setup.sh` creates it, on an update from the old state `update.sh` |
+| Rollback with `update.sh --rollback` | works with the new deploy checkout; keep `<STACK>_smtp_pass` and `SMTP_*` until after the first send |
+| Change outgoing server via `settings.sh` + redeploy | in the administration, takes effect immediately |

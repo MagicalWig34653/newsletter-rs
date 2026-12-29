@@ -3,9 +3,9 @@
 //! the assistant show the same reports.
 
 use crate::config::SmtpTls;
+use crate::encryption::EncryptionKey;
 use crate::installation::Installation;
 use crate::mailserver::{Mailserver, ziel_aufloesen};
-use crate::schluessel::Schluessel;
 use futures_util::future::BoxFuture;
 use hickory_resolver::config::{ConnectionConfig, NameServerConfig, ResolverConfig};
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
@@ -128,7 +128,7 @@ pub fn selector(input: &str) -> Result<Option<String>, &'static str> {
 /// stay hidden.
 pub async fn check(
     server: &Mailserver,
-    key: &Schluessel,
+    key: &EncryptionKey,
     installation: &Installation,
     show_access: bool,
 ) -> Report {
@@ -228,7 +228,7 @@ const OPERATOR_ADVICE: &str =
 
 async fn connection(
     server: &Mailserver,
-    key: &Schluessel,
+    key: &EncryptionKey,
     installation: &Installation,
     show_access: bool,
 ) -> Vec<Step> {
@@ -312,10 +312,7 @@ async fn connection(
     if server.benutzer.is_empty() {
         run.skip("Ohne Anmeldung eingetragen.");
     } else {
-        let password = server
-            .passwort
-            .as_ref()
-            .and_then(|p| key.entschluesseln(p).ok());
+        let password = server.passwort.as_ref().and_then(|p| key.decrypt(p).ok());
         let Some(password) = password else {
             return run.fail(
                 "Für diesen Mailserver ist kein lesbares Passwort gespeichert.",
@@ -339,6 +336,15 @@ async fn connection(
         });
     }
 
+    // A new server has no sender yet: nothing to announce, and the connection itself is fine.
+    if server.absender_adresse.trim().is_empty() {
+        run.skip(
+            "Noch kein Absender nutzt diesen Mailserver. Unter „Absender“ einen anlegen, dann prüft der Test auch \
+             dessen Adresse.",
+        );
+        let _ = within(smtp.quit()).await;
+        return run.steps;
+    }
     // Only the sender is announced and taken back: no recipient, no content, nothing is sent.
     let sender = server.absender_adresse.parse().ok();
     let accepted = sender.is_some()
@@ -425,6 +431,11 @@ impl Lookup {
     }
 }
 
+/// The TXT entries under a name, asked like the DNS check asks; `None` means "could not ask".
+pub async fn txt_records(server: Option<SocketAddr>, name: &str) -> Option<Vec<String>> {
+    Lookup::new(server).ask(name, RecordType::TXT).await.ok()
+}
+
 fn record(
     id: &'static str,
     title: &'static str,
@@ -495,12 +506,26 @@ pub fn spf_term(host: &str) -> String {
         .map_or_else(|| format!("a:{host}"), |(_, term)| (*term).to_string())
 }
 
+/// SPF terms are case-insensitive, and `all` without a qualifier means `+all`.
+fn lets_everybody_send(term: &str) -> bool {
+    term.eq_ignore_ascii_case("+all") || term.eq_ignore_ascii_case("all")
+}
+
 /// The SPF record to enter: the present one with the term added before its end, or a new one.
 pub fn spf_value(present: Option<&str>, term: &str) -> String {
     let Some(present) = present else {
         return format!("v=spf1 {term} ~all");
     };
     let words: Vec<&str> = present.split_whitespace().collect();
+    // „+all“ lets everybody send: the offered value ends with „~all“ instead. What follows it never applied.
+    if let Some(at) = words.iter().position(|w| lets_everybody_send(w)) {
+        let mut out = words[..at].to_vec();
+        if !out.iter().any(|w| w.eq_ignore_ascii_case(term)) {
+            out.push(term);
+        }
+        out.push("~all");
+        return out.join(" ");
+    }
     if words.iter().any(|w| w.eq_ignore_ascii_case(term)) {
         return present.to_string();
     }
@@ -818,7 +843,7 @@ async fn spf(dns: &Lookup, domain: &str, outgoing: &[IpAddr]) -> Record {
             "Kein SPF-Eintrag. Empfänger können nicht prüfen, ob der Mailserver für diese Domain senden darf.",
             Some(entry(NEW)),
         ),
-        [one] if one.split_whitespace().any(|w| w == "+all" || w == "all") => (
+        [one] if one.split_whitespace().any(lets_everybody_send) => (
             Status::Warning,
             "Der Eintrag erlaubt jedem Server, für diese Domain zu senden. Am Ende „+all“ durch „~all“ ersetzen.",
             Some(entry(EXTEND)),
@@ -1045,8 +1070,16 @@ impl Domain {
             out.push_str(&format!(
                 "- {}: {}{}. {}",
                 r.title,
-                word(r.status),
-                if r.optional { " (freiwillig)" } else { "" },
+                if r.optional && r.status == Status::Skipped {
+                    "nicht nötig"
+                } else {
+                    word(r.status)
+                },
+                if r.optional && r.status != Status::Skipped {
+                    " (freiwillig)"
+                } else {
+                    ""
+                },
                 r.message
             ));
             for f in &r.found {
@@ -1103,6 +1136,24 @@ impl Report {
 #[cfg(test)]
 mod spf_tests {
     use super::{spf_term, spf_value};
+
+    #[test]
+    fn the_offered_spf_value_never_lets_everybody_send() {
+        for present in ["v=spf1 +all", "v=spf1 all", "v=spf1 +ALL mx"] {
+            assert_eq!(
+                spf_value(Some(present), "a:mail.example.test"),
+                "v=spf1 a:mail.example.test ~all",
+                "{present}"
+            );
+        }
+        assert_eq!(
+            spf_value(
+                Some("v=spf1 a:mail.example.test +all"),
+                "a:mail.example.test"
+            ),
+            "v=spf1 a:mail.example.test ~all"
+        );
+    }
 
     #[test]
     fn known_providers_get_their_include_others_the_host() {

@@ -2,11 +2,11 @@
 
 use super::{Ergebnis, Server, zeit_de};
 use crate::audit::{Area, Query};
-use crate::rechte::Zugriff;
+use crate::permissions::Access;
 use serde_json::{Value, json};
 
 impl Server {
-    pub(super) async fn audit_log(&self, args: &Value, z: &Zugriff) -> Ergebnis {
+    pub(super) async fn audit_log(&self, args: &Value, z: &Access) -> Ergebnis {
         let failed = |e: crate::store::StoreError| {
             tracing::error!("audit log: {e}");
             "Das Protokoll konnte nicht geladen werden.".to_string()
@@ -25,7 +25,7 @@ impl Server {
                     )?,
             );
         }
-        let page = crate::audit::list(&self.store, &filter, |right| z.hat(right))
+        let page = crate::audit::list(&self.store, &filter, |right| z.has(right))
             .await
             .map_err(failed)?;
         let next_before = page

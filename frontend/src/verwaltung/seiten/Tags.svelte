@@ -15,7 +15,7 @@
 
   type Tag = { id: number; kennung: string; name: string; anzahl: number };
 
-  // Der neutrale Vorschlag des Programms, wenn die Felder leer bleiben.
+  // The program's neutral suggestion when the fields are left empty.
 
   let tags = $state<Tag[] | null>(null);
   let fehler = $state<string | null>(null);
@@ -31,7 +31,7 @@
 
   const personen = (n: number) => `${zahl(n)} ${n === 1 ? 'Person' : 'Personen'}`;
 
-  // Ein Dialog für „Neuer Tag“, „Tag bearbeiten“ und die Rückfrage vor dem Löschen.
+  // One dialog for „Neuer Tag“, „Tag bearbeiten“ and the question before deleting.
   let offen = $state(false);
   let schritt = $state<'neu' | 'bearbeiten' | 'loeschen'>('neu');
   let gewaehlt = $state<Tag | null>(null);
@@ -70,7 +70,7 @@
 
 <Kopf titel="Tags" text="Merkmale an Adressen, zum Beispiel wer sich für den Kartenverkauf eingetragen hat.">
   {#snippet aktionen()}
-    <!-- Ohne Tags steht der Knopf unten bei der Erklärung. -->
+    <!-- Without tags the button stands below at the explanation. -->
     {#if darf && tags?.length}
       <Button onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Tag</Button>
     {/if}
@@ -85,6 +85,10 @@
   {:else}
     <a class="{classes} underline underline-offset-2" href={href(`/recipients?tag=${tag.id}`)}>{personen(tag.anzahl)}</a>
   {/if}
+{/snippet}
+
+{#snippet assign(tag: Tag, ondone: () => unknown)}
+  <Assign type="tag" ids={[tag.id]} what={`Tag „${tag.name}“`} ariaLabel={`Tag „${tag.name}“ einem anderen Newsletter zuweisen`} {ondone} />
 {/snippet}
 
 <div class="page-scroll">
@@ -102,13 +106,13 @@
     </div>
   {:else}
     <div class="inhalt-ein max-w-[55rem]">
-      <div class="hidden overflow-hidden rounded-xl border md:block">
+      <div class="hidden overflow-hidden rounded-xl border lg:block">
         <table class="w-full text-sm">
           <thead class="bg-muted/50 text-left text-muted-foreground">
             <tr>
-              <th scope="col" class="w-80 px-4 py-2.5 font-medium">Name</th>
-              <th scope="col" class="px-4 py-2.5 font-medium {darf ? 'w-40' : ''}">Personen</th>
-              {#if darf}<th scope="col" class="w-40 px-4 py-2.5 lg:w-96"><span class="sr-only">Aktionen</span></th>{/if}
+              <th scope="col" class="px-4 py-2.5 font-medium xl:w-80">Name</th>
+              <th scope="col" class="px-4 py-2.5 font-medium {darf ? 'xl:w-40' : ''}">Personen</th>
+              {#if darf}<th scope="col" class="w-px px-4 py-2.5"><span class="sr-only">Aktionen</span></th>{/if}
             </tr>
           </thead>
           <tbody>
@@ -117,9 +121,9 @@
                 <td class="px-4 py-2.5 font-medium [overflow-wrap:anywhere]">{t.name}</td>
                 <td class="px-4 py-2.5">{@render people(t, '')}</td>
                 {#if darf}
-                  <td class="px-4 py-2">
-                    <div class="flex flex-wrap justify-end gap-2">
-                      <Assign type="tag" ids={[t.id]} what={`Tag „${t.name}“`} ariaLabel={`Tag „${t.name}“ einem anderen Newsletter zuweisen`} ondone={laden} />
+                  <td class="px-4 py-2 whitespace-nowrap">
+                    <div class="flex justify-end gap-2 [&_button]:whitespace-nowrap">
+                      {@render assign(t, laden)}
                       <Button variant="outline" size="sm" class="min-h-9" aria-label={`„${t.name}“ bearbeiten`} onclick={() => oeffnen(t)}>Bearbeiten</Button>
                     </div>
                   </td>
@@ -129,7 +133,7 @@
           </tbody>
         </table>
       </div>
-      <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
+      <ul class="m-0 flex list-none flex-col gap-2 p-0 lg:hidden">
         {#each tags as t (t.id)}
           <li class="list-row flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
             <div class="min-w-0">
@@ -138,7 +142,7 @@
             </div>
             {#if darf}
               <Button variant="outline" class="min-h-11 shrink-0" aria-label={`„${t.name}“ bearbeiten`} onclick={() => oeffnen(t)}>Bearbeiten</Button>
-              <div class="basis-full"><Assign type="tag" ids={[t.id]} what={`Tag „${t.name}“`} ariaLabel={`Tag „${t.name}“ einem anderen Newsletter zuweisen`} ondone={laden} /></div>
+              <div class="basis-full max-sm:hidden">{@render assign(t, laden)}</div>
             {/if}
           </li>
         {/each}
@@ -171,6 +175,11 @@
           <Input id="tag-name" class="h-10" maxlength={100} autocomplete="off" required bind:value={name} aria-invalid={nameFehler ? 'true' : undefined} aria-describedby={nameFehler ? 'tag-name-fehler' : undefined} />
         </Feld>
         {#if dialogFehler}<Meldung>{dialogFehler}</Meldung>{/if}
+        {#if schritt === 'bearbeiten' && gewaehlt}
+          <!-- On the phone the rows have no room for it: the tag has left this newsletter afterwards. Hidden by CSS,
+               not removed, so turning the phone does not close an open assign window. -->
+          <div class="sm:hidden">{@render assign(gewaehlt, () => { offen = false; return laden(); })}</div>
+        {/if}
         <Dialog.Footer class={schritt === 'bearbeiten' ? 'sm:justify-between' : ''}>
           {#if schritt === 'bearbeiten'}
             <Button type="button" variant="destructive" onclick={() => { dialogFehler = null; schritt = 'loeschen'; }}>Löschen</Button>

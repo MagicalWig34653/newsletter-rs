@@ -20,12 +20,20 @@ fn wire_name(name: &str) -> Vec<u8> {
     out
 }
 
+/// The entries of a fake DNS; a test may change them while the server runs.
+pub type Table = Arc<Mutex<HashMap<String, Vec<String>>>>;
+
 /// Answers `TXT <name>`, `MX <name>` and `A <name>` from the table; names that are not listed do not exist.
 pub async fn dns(table: &[(&str, &[&str])]) -> SocketAddr {
     let table: HashMap<String, Vec<String>> = table
         .iter()
         .map(|(k, v)| (k.to_string(), v.iter().map(|s| s.to_string()).collect()))
         .collect();
+    dns_from(Arc::new(Mutex::new(table))).await
+}
+
+/// Like [`dns`], reading the table anew for every question.
+pub async fn dns_from(table: Table) -> SocketAddr {
     let socket = UdpSocket::bind("127.0.0.1:0").await.expect("DNS socket");
     let address = socket.local_addr().expect("DNS address");
     tokio::spawn(async move {
@@ -48,12 +56,17 @@ pub async fn dns(table: &[(&str, &[&str])]) -> SocketAddr {
                 A => "A",
                 _ => "",
             };
-            let answers = table.get(&format!("{prefix} {name}"));
-            let exists = table.keys().any(|k| k.ends_with(&format!(" {name}")));
+            let (answers, exists) = {
+                let table = table.lock().expect("table");
+                (
+                    table.get(&format!("{prefix} {name}")).cloned(),
+                    table.keys().any(|k| k.ends_with(&format!(" {name}"))),
+                )
+            };
             let mut out = q[..2].to_vec();
             out.extend_from_slice(if exists { &[0x81, 0x80] } else { &[0x81, 0x83] });
             out.extend_from_slice(&[0, 1]);
-            out.extend_from_slice(&(answers.map_or(0, Vec::len) as u16).to_be_bytes());
+            out.extend_from_slice(&(answers.as_ref().map_or(0, Vec::len) as u16).to_be_bytes());
             out.extend_from_slice(&[0, 0, 0, 0]);
             out.extend_from_slice(question);
             for value in answers.into_iter().flatten() {

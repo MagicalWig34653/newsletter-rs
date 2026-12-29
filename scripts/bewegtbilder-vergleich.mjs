@@ -1,9 +1,10 @@
-// Vorher/Nachher nebeneinander: setzt die Einzelbilder zweier Aufnahmen von scripts/bewegtbilder-laden.sh (FRAMES=…)
-// zu einem animierten WebP zusammen. Links der alte Stand, rechts der neue, darüber je ein beschrifteter Streifen.
-// Beim Eintreffen der Inhalte zeigt links ein Bild den Sprung, rechts blendet der Inhalt ein.
-// Aufruf: VORHER=<Ordner> NACHHER=<Ordner> OUT=<Ordner> TMP=<Ordner> [BESCHRIFTUNG_VORHER=… BESCHRIFTUNG_NACHHER=…] node scripts/bewegtbilder-vergleich.mjs
-// Die Beschriftungen müssen zum Bild passen: nur nennen, was die Aufnahme zeigt.
-// Braucht ffmpeg und img2webp; die Streifen zeichnet Playwright. Nur Testdaten unter example.test.
+// Before/after side by side: combines the single frames of two recordings of scripts/bewegtbilder-laden.sh (FRAMES=…)
+// into one animated WebP. Old state on the left, new one on the right, each with a labelled strip above.
+// When the content arrives, one frame on the left shows the jump, on the right the content fades in.
+// Usage: VORHER=<folder> NACHHER=<folder> OUT=<folder> TMP=<folder> [BESCHRIFTUNG_VORHER=… BESCHRIFTUNG_NACHHER=…] node
+// scripts/bewegtbilder-vergleich.mjs
+// The labels have to match the picture: name only what the recording shows.
+// Needs ffmpeg and img2webp; Playwright draws the strips. Test data under example.test only.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';

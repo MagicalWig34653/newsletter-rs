@@ -197,7 +197,7 @@ pub fn check(subject: &str, text: &str, html: Option<&str>, sender: Option<&str>
     if let Some(first) = hidden.first() {
         add(
             Level::Review,
-            "Ein Kurz-Link oder eine Zahlen-Adresse statt eines Namens",
+            "Kurz-Link oder Zahlen-Adresse",
             format!(
                 "Ein Link führt über „{first}“. Wohin er geht, sieht niemand; \
                  Spamfilter sind hier streng.{}",
@@ -570,7 +570,7 @@ mod tests {
 
     #[test]
     fn short_link_services_and_bare_ip_addresses_in_text_and_html() {
-        let t = "Ein Kurz-Link oder eine Zahlen-Adresse statt eines Namens";
+        let t = "Kurz-Link oder Zahlen-Adresse";
         assert_eq!(
             titles("Neues", "Termine: https://bit.ly/abc123.", None),
             [t]

@@ -2,7 +2,7 @@
 //! the blocks (or pasted HTML) and the text version, no recipients. A new draft made from it starts with the
 //! same content and stays editable.
 
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, NaiveDateTime, Utc};
 
@@ -76,11 +76,11 @@ impl Store {
     }
 
     /// The templates of this customer within the scope, newest change first.
-    pub async fn templates(&self, umfang: &Umfang) -> Result<Vec<Template>, StoreError> {
+    pub async fn templates(&self, umfang: &Scope) -> Result<Vec<Template>, StoreError> {
         let q = format!(
             "SELECT {COLUMNS} FROM mail_templates t WHERE t.mandant_id = ? AND {} \
              ORDER BY t.updated_at DESC, t.id DESC",
-            umfang.versaende("t")
+            umfang.campaigns_sql("t")
         );
         Ok(sqlx::query_as(sqlx::AssertSqlSafe(q))
             .bind(self.mandant())
@@ -88,10 +88,10 @@ impl Store {
             .await?)
     }
 
-    pub async fn template(&self, id: u64, umfang: &Umfang) -> Result<Template, StoreError> {
+    pub async fn template(&self, id: u64, umfang: &Scope) -> Result<Template, StoreError> {
         let q = format!(
             "SELECT {COLUMNS} FROM mail_templates t WHERE t.id = ? AND t.mandant_id = ? AND {}",
-            umfang.versaende("t")
+            umfang.campaigns_sql("t")
         );
         sqlx::query_as(sqlx::AssertSqlSafe(q))
             .bind(id)
@@ -105,12 +105,12 @@ impl Store {
         &self,
         id: u64,
         name: &str,
-        umfang: &Umfang,
+        umfang: &Scope,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         let name = clean_name(name)?;
         let t = self.template(id, umfang).await?;
-        // nl-frei: `Umfang::versaende` in `Store::template` checked the template
+        // nl-frei: `Scope::campaigns_sql` in `Store::template` checked the template
         sqlx::query(
             "UPDATE mail_templates SET name = ?, updated_at = ? WHERE id = ? AND mandant_id = ?",
         )
@@ -124,9 +124,9 @@ impl Store {
         Ok(())
     }
 
-    pub async fn template_delete(&self, id: u64, umfang: &Umfang) -> Result<Template, StoreError> {
+    pub async fn template_delete(&self, id: u64, umfang: &Scope) -> Result<Template, StoreError> {
         let t = self.template(id, umfang).await?;
-        // nl-frei: `Umfang::versaende` in `Store::template` checked the template
+        // nl-frei: `Scope::campaigns_sql` in `Store::template` checked the template
         sqlx::query("DELETE FROM mail_templates WHERE id = ? AND mandant_id = ?")
             .bind(t.id)
             .bind(self.mandant())
@@ -141,7 +141,7 @@ impl Store {
         &self,
         id: u64,
         subject: Option<&str>,
-        umfang: &Umfang,
+        umfang: &Scope,
         now: DateTime<Utc>,
     ) -> Result<u64, StoreError> {
         let t = self.template(id, umfang).await?;

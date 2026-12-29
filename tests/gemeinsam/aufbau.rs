@@ -1,28 +1,28 @@
-//! Der Aufbau der Anwendung für die HTTP-Tests, an einer Stelle: ein neues Feld in `Options` steht nur hier.
-//! Abweichungen setzt der Test per `Options { feld, ..options(…) }`.
+//! The setup of the application for the HTTP tests, in one place: a new field in `Options` is only listed here.
+//! A test sets deviations through `Options { feld, ..options(…) }`.
 
-// Jede Testdatei nutzt nur einen Teil davon.
+// Every test file uses only a part of it.
 #![allow(dead_code)]
 
 use chrono::Utc;
+use newsletter::encryption::test_key;
 use newsletter::installation::Installation;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::mailserver::{Mailserver, test_eingabe};
 use newsletter::passkey::Rp;
-use newsletter::schluessel::test_schluessel;
 use newsletter::store::{self, Store};
 use newsletter::versand::Settings;
 use newsletter::web::Options;
 use std::sync::{Arc, Mutex};
 
-/// Mails im Speicher; auf Wunsch langsam oder kaputt.
+/// Mails in memory; slow or broken on request.
 #[derive(Default)]
 pub struct MemMailer {
     pub sent: Mutex<Vec<Mail>>,
     pub fail: Mutex<bool>,
     /// Address whose mails fail for good.
     pub refused: Mutex<String>,
-    /// Antwortzeit des Mailservers in Millisekunden.
+    /// Response time of the mail server in milliseconds.
     pub delay_ms: Mutex<u64>,
 }
 
@@ -49,12 +49,12 @@ impl Mailer for MemMailer {
     }
 }
 
-/// Frische Test-Datenbank mit dem Mailserver des ersten Kunden.
+/// Fresh test database with the first customer's mail server.
 pub async fn datenbank(absender: &str) -> Store {
     let st = store::testdb::fresh().await;
     st.mailserver_anlegen(
         &test_eingabe("Praxis", "127.0.0.1", 1025, absender),
-        &test_schluessel(),
+        &test_key(),
         Utc::now(),
     )
     .await
@@ -62,7 +62,7 @@ pub async fn datenbank(absender: &str) -> Store {
     st
 }
 
-/// Passkey-Gegenstelle zur öffentlichen Adresse des Tests.
+/// Passkey counterpart for the public address of the test.
 pub fn rp(origin: &str) -> Rp {
     Rp {
         id: "news.example.test".into(),
@@ -78,7 +78,7 @@ pub fn settings(public_url: &str) -> Settings {
     }
 }
 
-/// Grundaufbau: großzügige Grenzen, echte Uhr, Assistent ohne eigene Adressen, ohne Passkey und Turnstile.
+/// Base setup: generous limits, real clock, assistant without own addresses, without passkey and Turnstile.
 pub fn options(
     st: &Store,
     mail: Arc<dyn Mailer>,
@@ -89,7 +89,7 @@ pub fn options(
         store: st.clone(),
         mailer: mail.clone(),
         public_url: public_url.into(),
-        schluessel: test_schluessel(),
+        schluessel: test_key(),
         installation: installation.clone(),
         signup_limit: 1000,
         mail_limit_per_hour: 1000,

@@ -246,10 +246,10 @@
         <ul class="m-0 flex list-none flex-col gap-2 p-0 {picked === null ? '' : 'max-md:hidden'}" aria-label="Fassungen">
           {#each versions as v, n (v.id)}
             <li>
-              <button type="button" class="flex w-full cursor-pointer flex-col gap-0.5 rounded-lg border bg-background p-3 text-left hover:bg-muted aria-pressed:border-primary aria-pressed:bg-muted" aria-pressed={picked === v.id} aria-label="Fassung {v.when}: {v.subject}{notes[v.id] ? `, ${notes[v.id]}` : ''}" onclick={() => void pick(v.id)}>
+              <button type="button" class="flex w-full cursor-pointer flex-col gap-0.5 rounded-lg border bg-background p-3 text-left hover:bg-muted aria-pressed:border-on aria-pressed:bg-muted" aria-pressed={picked === v.id} aria-label="Fassung {v.when}: {v.subject}{notes[v.id] ? `, ${notes[v.id]}` : ''}" onclick={() => void pick(v.id)}>
                 <span class="text-xs text-muted-foreground"><span class="font-semibold text-foreground">Fassung {versions.length - n}</span> · {v.when}</span>
                 <span class="w-full truncate text-sm font-medium">{v.subject}</span>
-                {#if notes[v.id]}<span class="text-xs {notes[v.id] === 'Jetziger Stand' ? 'w-fit rounded bg-primary px-1.5 py-0.5 font-semibold text-primary-foreground' : 'font-medium'}">{notes[v.id]}</span>{/if}
+                {#if notes[v.id]}<span class="text-xs {notes[v.id] === 'Jetziger Stand' ? 'w-fit rounded bg-on px-1.5 py-0.5 font-semibold text-background' : 'font-medium'}">{notes[v.id]}</span>{/if}
                 {#if v.excerpt}<span class="line-clamp-2 text-xs text-muted-foreground">{v.excerpt}</span>{/if}
               </button>
             </li>

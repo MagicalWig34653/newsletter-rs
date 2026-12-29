@@ -158,6 +158,22 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Drafts,
         "Versand als Entwurf übernommen",
     ),
+    // Only shared views are logged: a private one is nobody else's business.
+    (
+        "saved_view.create",
+        Area::Recipients,
+        "Ansicht für alle gespeichert",
+    ),
+    (
+        "saved_view.update",
+        Area::Recipients,
+        "Geteilte Ansicht geändert",
+    ),
+    (
+        "saved_view.delete",
+        Area::Recipients,
+        "Geteilte Ansicht gelöscht",
+    ),
     ("template.save", Area::Drafts, "Vorlage gespeichert"),
     ("template.rename", Area::Drafts, "Vorlage umbenannt"),
     ("template.delete", Area::Drafts, "Vorlage gelöscht"),
@@ -170,6 +186,9 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ("versand.test", Area::Drafts, "Test-Mail verschickt"),
     ("versand.freigeben", Area::Drafts, "Versand freigegeben"),
     ("versand.anhalten", Area::Drafts, "Versand angehalten"),
+    ("campaign.schedule", Area::Drafts, "Versand geplant"),
+    ("campaign.reschedule", Area::Drafts, "Versandzeit geändert"),
+    ("campaign.cancel", Area::Drafts, "Planung abgebrochen"),
     ("versand.fortsetzen", Area::Drafts, "Versand fortgesetzt"),
     (
         "mailserver.anlegen",
@@ -198,6 +217,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ),
     ("mailserver.check", Area::MailServers, "Verbindung geprüft"),
     (
+        "mailserver.bounces",
+        Area::MailServers,
+        "Abholen der Rückläufer geändert",
+    ),
+    (
         "mailserver.test",
         Area::MailServers,
         "Test-Mail über den Mailserver",
@@ -216,6 +240,16 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Absender des Newsletters gewählt",
     ),
     ("sender.check", Area::MailServers, "DNS-Einträge geprüft"),
+    (
+        "sender.test",
+        Area::MailServers,
+        "Test-Mail eines Absenders verschickt",
+    ),
+    (
+        "sender.signature_check",
+        Area::MailServers,
+        "Unterschrift einer angekommenen Mail geprüft",
+    ),
     (
         "adresse_in_mails",
         Area::Website,
@@ -273,6 +307,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Zweite Stufe zum Passwort geändert",
     ),
     ("user.rename", Area::People, "Name geändert"),
+    (
+        "user.statistics_level",
+        Area::People,
+        "Statistiken geändert",
+    ),
     ("user.email", Area::People, "Anmelde-Adresse geändert"),
     (
         "user.sign_out",
@@ -350,14 +389,14 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Settings,
         "Willkommens-Mail geschaltet",
     ),
-    ("media.upload", Area::Drafts, "Bild hochgeladen"),
-    ("media.replace", Area::Drafts, "Bild ersetzt"),
+    ("media.upload", Area::Drafts, "Datei hochgeladen"),
+    ("media.replace", Area::Drafts, "Datei ersetzt"),
     (
         "media.restore",
         Area::Drafts,
         "Frühere Fassung zurückgeholt",
     ),
-    ("media.delete", Area::Drafts, "Bild gelöscht"),
+    ("media.delete", Area::Drafts, "Datei gelöscht"),
     ("media.alt_text", Area::Drafts, "Bildbeschreibung geändert"),
     ("customer.archive", Area::Settings, "Newsletter stillgelegt"),
     (
@@ -400,6 +439,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ),
     ("kunde.anlegen", Area::Customers, "Newsletter angelegt"),
     ("kunde.umbenennen", Area::Customers, "Newsletter umbenannt"),
+    (
+        "newsletter.address",
+        Area::Customers,
+        "Adresse der Anmeldeseite geändert",
+    ),
     (
         "newsletter_group.create",
         Area::Customers,
@@ -605,6 +649,7 @@ const LABEL: &str = "CASE a.object_type \
     WHEN 'mailserver' THEN (SELECT label FROM customer_mailservers WHERE id = a.object_id AND customer_id = a.mandant_id) \
     WHEN 'sender' THEN (SELECT name FROM customer_senders WHERE id = a.object_id AND customer_id = a.mandant_id) \
     WHEN 'template' THEN (SELECT name FROM mail_templates WHERE id = a.object_id AND mandant_id = a.mandant_id) \
+    WHEN 'media' THEN (SELECT filename FROM media WHERE id = a.object_id AND customer_id = a.mandant_id) \
     WHEN 'newsletter' THEN (SELECT name FROM newsletters WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'mandant' THEN (SELECT name FROM mandanten WHERE id = a.object_id AND id = a.mandant_id) \
     END";

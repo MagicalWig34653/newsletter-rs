@@ -124,7 +124,7 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
     let now = Utc::now();
     // Somebody who manages all customers comes first, like after setting up the server.
     let chef = person(&st, 1, "chef@example.test").await;
-    let other = newsletter::mandanten::anlegen(&st, "Beispielverein", None, now)
+    let other = newsletter::customer::create(&st, "Beispielverein", None, now)
         .await
         .unwrap();
     let first_nl = standard_newsletter(&st, 1).await;

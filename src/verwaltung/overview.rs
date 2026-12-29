@@ -2,7 +2,7 @@
 //! One function for the HTTP endpoint and the MCP tool, so both always show the same numbers. Everything is
 //! computed in SQL from `contacts` and `deliveries`; there is no counter table. Days and months are UTC.
 use super::UNZUSTELLBAR;
-use crate::rechte::Umfang;
+use crate::permissions::Scope;
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, Utc};
 use serde::Serialize;
@@ -70,6 +70,13 @@ pub(crate) struct Series {
     sends: Option<Vec<SendBar>>,
 }
 
+impl Series {
+    /// New signups in the whole window.
+    pub(crate) fn signups(&self) -> i64 {
+        self.changes.iter().map(|c| c.signups).sum()
+    }
+}
+
 /// The numbers of the overview tiles; the last point of the subscriber line is `subscribed`.
 #[derive(Serialize)]
 pub(crate) struct Counts {
@@ -78,13 +85,15 @@ pub(crate) struct Counts {
     pub(crate) unsubscribed: i64,
     pub(crate) cleaned: i64,
     pub(crate) undeliverable: i64,
+    /// Every address once, whatever its state; undeliverable ones are part of their state.
+    pub(crate) total: i64,
 }
 
-pub(crate) async fn counts(store: &Store, scope: &Umfang) -> Result<Counts, StoreError> {
-    // nl-frei: `Umfang::kontakte`
+pub(crate) async fn counts(store: &Store, scope: &Scope) -> Result<Counts, StoreError> {
+    // nl-frei: `Scope::contacts_sql`
     let by_status: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT c.status, COUNT(*) FROM contacts c WHERE c.mandant_id = ? AND {} GROUP BY c.status",
-        scope.kontakte("c")
+        scope.contacts_sql("c")
     )))
     .bind(store.mandant())
     .fetch_all(store.pool())
@@ -95,29 +104,37 @@ pub(crate) async fn counts(store: &Store, scope: &Umfang) -> Result<Counts, Stor
             .find(|(s, _)| s == status)
             .map_or(0, |(_, n)| *n)
     };
-    // nl-frei: `Umfang::kontakte`
-    let undeliverable: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COUNT(*) FROM contacts c WHERE c.mandant_id = ? AND {UNZUSTELLBAR} AND {}",
-        scope.kontakte("c")
+    // nl-frei: `Scope::contacts_sql`
+    let (undeliverable, never_confirmed): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*), CAST(COALESCE(SUM(c.status = 'pending'), 0) AS SIGNED) FROM contacts c \
+         WHERE c.mandant_id = ? AND {UNZUSTELLBAR} AND {}",
+        scope.contacts_sql("c")
     )))
     .bind(store.mandant())
     .fetch_one(store.pool())
     .await?;
     Ok(Counts {
         subscribed: of("subscribed"),
-        pending: of("pending"),
+        // Like the filter „unbestätigt“: an undeliverable address does not wait for a click.
+        pending: of("pending") - never_confirmed,
         unsubscribed: of("unsubscribed"),
         cleaned: of("cleaned"),
         undeliverable,
+        total: by_status.iter().map(|(_, n)| n).sum(),
     })
 }
 
 /// A person counts from this moment on: confirmation, else sign-up, else creation (older imports).
-const SINCE: &str = "COALESCE(c.confirmed_at, c.signup_at, c.created_at)";
+pub(super) const SINCE: &str = "COALESCE(c.confirmed_at, c.signup_at, c.created_at)";
 /// Ever a subscriber: still subscribed, or confirmed and left later. Removed addresses (`cleaned`) have no date
 /// for leaving and never count; people who never confirmed do not either.
-const EVER: &str = "(c.status = 'subscribed' OR (c.status = 'unsubscribed' AND c.confirmed_at IS NOT NULL \
+pub(super) const EVER: &str = "(c.status = 'subscribed' OR (c.status = 'unsubscribed' AND c.confirmed_at IS NOT NULL \
                     AND c.unsubscribed_at IS NOT NULL))";
+
+/// First day of the last 30 days.
+pub(super) fn new_since(today: NaiveDate) -> NaiveDate {
+    today - Duration::days(29)
+}
 
 fn day_start(date: NaiveDate) -> NaiveDateTime {
     date.and_hms_opt(0, 0, 0).expect("midnight exists")
@@ -144,8 +161,8 @@ fn months_back(date: NaiveDate, months: u32) -> NaiveDate {
 
 pub(crate) async fn series(
     store: &Store,
-    contacts_scope: &Umfang,
-    sends_scope: Option<&Umfang>,
+    contacts_scope: &Scope,
+    sends_scope: Option<&Scope>,
     range: Range,
     now: DateTime<Utc>,
 ) -> Result<Series, StoreError> {
@@ -153,7 +170,7 @@ pub(crate) async fn series(
     let daily = range == Range::Days30;
     // Where the window nominally starts, and the first day after it.
     let nominal_start = match range {
-        Range::Days30 => today - Duration::days(29),
+        Range::Days30 => new_since(today),
         Range::Months12 => months_back(today, 11),
         Range::All => NaiveDate::from_ymd_opt(1970, 1, 1).expect("valid date"),
     };
@@ -163,10 +180,10 @@ pub(crate) async fn series(
         next_month(today)
     };
     // The first person who ever counted. Nothing is drawn before that: no invented zeros.
-    // nl-frei: `Umfang::kontakte` filters the people here and in every query below
+    // nl-frei: `Scope::contacts_sql` filters the people here and in every query below
     let first: Option<NaiveDateTime> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT MIN({SINCE}) FROM contacts c WHERE c.mandant_id = ? AND {EVER} AND {}",
-        contacts_scope.kontakte("c")
+        contacts_scope.contacts_sql("c")
     )))
     .bind(store.mandant())
     .fetch_one(store.pool())
@@ -199,34 +216,34 @@ pub(crate) async fn series(
     let key = if daily { "%Y-%m-%d" } else { "%Y-%m" };
     let (start_at, end_at) = (day_start(start), day_start(end));
     // Who counted when the window opens.
-    // nl-frei: `Umfang::kontakte`
+    // nl-frei: `Scope::contacts_sql`
     let base: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM contacts c WHERE c.mandant_id = ? AND {EVER} AND {SINCE} < ? \
          AND (c.status = 'subscribed' OR c.unsubscribed_at >= ?) AND {}",
-        contacts_scope.kontakte("c")
+        contacts_scope.contacts_sql("c")
     )))
     .bind(store.mandant())
     .bind(start_at)
     .bind(start_at)
     .fetch_one(store.pool())
     .await?;
-    // nl-frei: `Umfang::kontakte`
+    // nl-frei: `Scope::contacts_sql`
     let signups: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT DATE_FORMAT({SINCE}, '{key}'), COUNT(*) FROM contacts c WHERE c.mandant_id = ? AND {EVER} \
          AND {SINCE} >= ? AND {SINCE} < ? AND {} GROUP BY 1",
-        contacts_scope.kontakte("c")
+        contacts_scope.contacts_sql("c")
     )))
     .bind(store.mandant())
     .bind(start_at)
     .bind(end_at)
     .fetch_all(store.pool())
     .await?;
-    // nl-frei: `Umfang::kontakte`
+    // nl-frei: `Scope::contacts_sql`
     let left: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT DATE_FORMAT(c.unsubscribed_at, '{key}'), COUNT(*) FROM contacts c WHERE c.mandant_id = ? \
          AND c.status = 'unsubscribed' AND c.confirmed_at IS NOT NULL AND c.unsubscribed_at >= ? \
          AND c.unsubscribed_at < ? AND {} GROUP BY 1",
-        contacts_scope.kontakte("c")
+        contacts_scope.contacts_sql("c")
     )))
     .bind(store.mandant())
     .bind(start_at)
@@ -277,22 +294,22 @@ pub(crate) async fn series(
 /// The latest sends approved in the window, oldest first.
 async fn send_bars(
     store: &Store,
-    scope: &Umfang,
+    scope: &Scope,
     nominal_start: NaiveDate,
     _range: Range,
 ) -> Result<Vec<SendBar>, StoreError> {
     // `nominal_start` is 1970 for "all".
     let from = day_start(nominal_start);
-    // nl-frei: `Umfang::versaende`
+    // nl-frei: `Scope::campaigns_sql`
     let rows: Vec<(u64, String, NaiveDateTime, i64, i64)> =
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT k.id, k.subject, k.approved_at, \
-             CAST(COALESCE(SUM(d.status = 'sent'), 0) AS SIGNED), \
-             CAST(COALESCE(SUM(d.status = 'failed'), 0) AS SIGNED) \
+             CAST(COALESCE(SUM(d.status = 'sent' AND d.bounced_at IS NULL), 0) AS SIGNED), \
+             CAST(COALESCE(SUM(d.status = 'failed' OR d.bounced_at IS NOT NULL), 0) AS SIGNED) \
              FROM campaigns k LEFT JOIN deliveries d ON d.campaign_id = k.id \
              WHERE k.mandant_id = ? AND k.approved_at IS NOT NULL AND k.approved_at >= ? AND {} \
              GROUP BY k.id, k.subject, k.approved_at ORDER BY k.approved_at DESC, k.id DESC LIMIT {MAX_SENDS}",
-            scope.versaende("k")
+            scope.campaigns_sql("k")
         )))
         .bind(store.mandant())
         .bind(from)

@@ -116,7 +116,7 @@ pub(crate) async fn gate(State(a): St, req: Request, next: Next) -> Response {
         Ok(HostMatch::Unknown) => not_found(),
         Ok(HostMatch::Customer(c)) => customer(&a, c, req, next).await,
         Err(e) => {
-            tracing::error!("Host zuordnen: {e}");
+            tracing::error!("Assign host: {e}");
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
     }
@@ -128,7 +128,9 @@ async fn customer(a: &App, mut c: CustomerHost, mut req: Request, next: Next) ->
         return Redirect::to("/subscribe").into_response();
     }
     // Every newsletter has its own signup page below `/subscribe/`; unknown ones are rejected by its route.
-    let page = PAGES.contains(&path.as_str()) || path.starts_with("/subscribe/");
+    let page = PAGES.contains(&path.as_str())
+        || crate::reader_symbol::FILES.contains(&path.as_str())
+        || path.starts_with("/subscribe/");
     let open = page
         || API.contains(&path.as_str())
         || path.starts_with("/assets/")
@@ -191,7 +193,7 @@ async fn token_of_this_customer(
                 .into_response())
         }
         Err(e) => {
-            tracing::error!("Link zuordnen: {e}");
+            tracing::error!("Assign link: {e}");
             Err(StatusCode::SERVICE_UNAVAILABLE.into_response())
         }
     }
@@ -212,7 +214,7 @@ async fn owner_for_address(
     if !link_address::same_link_group(&a.o.store, owner, c.mandant).await? {
         return Ok(false);
     }
-    c.kennung = a.o.store.fuer(owner).kunde().await?.kennung;
+    c.kennung = a.o.store.fuer(owner).customer().await?.kennung;
     c.mandant = owner;
     Ok(true)
 }

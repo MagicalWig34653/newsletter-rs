@@ -1,4 +1,7 @@
 <script lang="ts" module>
+  /** Width the editor opens in. A phone starts at phone width: the computer width would cut the mail off on the right. */
+  export const startWidth = (): 'phone' | 'desktop' => (window.matchMedia('(max-width: 639px)').matches ? 'phone' : 'desktop');
+
   export type EditorSave = {
     label: string;
     /** The press was just carried out: the button stands out and says so. */
@@ -40,14 +43,14 @@
     html = $bindable(),
     text = $bindable(),
     textManual = $bindable(),
-    // A phone starts at phone width: the computer width would cut the mail off on the right.
-    width = $bindable(window.matchMedia('(max-width: 639px)').matches ? 'phone' : 'desktop'),
+    width = $bindable(startWidth()),
     editable = true,
     allowHtml = true,
     target = 'mail',
     preview,
     textEdit,
     head,
+    headChange = null,
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
@@ -75,6 +78,8 @@
     textEdit?: Snippet<['phone' | 'desktop']>;
     /** Shown on the canvas above the blocks, e.g. a page's title where readers see it. */
     head?: Snippet;
+    /** What was typed into `head` but not saved yet, for the list of changes under "Text ändern". */
+    headChange?: { label: string; from: string; to: string; revert: () => void } | null;
     footerNote?: string;
     htmlError?: string | null;
     /** True while a block is incomplete: the mail program's text then still shows the last complete state. */
@@ -118,12 +123,19 @@
   let mode = $state<Mode>(untrack(() => (blocks ? 'design' : html.trim() ? (textEdit ? 'text' : 'html') : 'design')));
   let selected = $state<number | null>(null);
   let settingsBox = $state<HTMLElement | null>(null);
+  /** Height of the toolbar that stays on top: on a computer the column of tools sticks below it. */
+  let barHeight = $state(0);
   let stage = $state<HTMLElement | null>(null);
+  /** The settings stand first in the tools; on a computer that column scrolls on its own and goes back to its top. */
+  function showSettings() {
+    settingsBox?.parentElement?.scrollTo({ top: 0 });
+    settingsBox?.scrollIntoView({ block: 'nearest' });
+  }
   /** Chooses a block and brings its settings into view: beside the mail on a computer, above it on a phone. */
   async function pick(i: number) {
     selected = i;
     await tick();
-    settingsBox?.scrollIntoView({ block: 'nearest' });
+    showSettings();
   }
   let keys = $state<number[]>([]);
   let nextKey = 0;
@@ -231,13 +243,14 @@
   }
   function insert(type: BlockType, at: number) {
     const list = blocks ?? [];
+    if (hasPage) at = Math.max(at, 1);
     setBlocks([...list.slice(0, at), newBlock(type), ...list.slice(at)], [...keys.slice(0, at), key(), ...keys.slice(at)]);
     selected = at;
     adding = null;
     // The new block comes into view in the mail; its settings stand at the top of the tools.
     void tick().then(() => {
       stage?.querySelectorAll('[data-testid="mail-block"]')[at]?.scrollIntoView({ block: 'center' });
-      settingsBox?.scrollIntoView({ block: 'nearest' });
+      showSettings();
     });
   }
   function add(type: BlockType) {
@@ -249,7 +262,7 @@
     selected = 0;
   }
   function move(from: number, to: number) {
-    if (!blocks || to < 0 || to >= blocks.length || from === to) return;
+    if (!blocks || to < (hasPage ? 1 : 0) || to >= blocks.length || from === to) return;
     const list = [...blocks];
     const k = [...keys];
     const [b] = list.splice(from, 1);
@@ -272,6 +285,20 @@
   function change(i: number, b: Block) {
     if (!blocks) return;
     const list = [...blocks];
+    // A box shared with the neighbours changes (or goes) for all of them.
+    const [before, after] = [list[i].look?.frames ?? [], b.look?.frames ?? []];
+    const same = (f: unknown, g: unknown) => JSON.stringify(f) === JSON.stringify(g);
+    for (let depth = 0; depth < before.length; depth++) {
+      if (same(before[depth], after[depth])) continue;
+      for (const step of [-1, 1]) {
+        for (let j = i + step; list[j]?.look?.frames?.[depth]; j += step) {
+          const frames = list[j].look!.frames!;
+          if (!same({ ...frames[depth], split: false }, { ...before[depth], split: false })) break;
+          const next = after[depth] ? frames.map((f, d) => (d === depth ? { ...after[depth], split: f.split } : f)) : frames.filter((_, d) => d !== depth);
+          list[j] = { ...list[j], look: { ...list[j].look, frames: next } };
+        }
+      }
+    }
     list[i] = b;
     remember(`edit-${keys[i]}`);
     blocks = list;
@@ -304,6 +331,43 @@
 
   // The server's HTML for the blocks: whole mail (for saving and the preview) and one piece per block (canvas).
   let parts = $state<string[]>([]);
+  /** The look of the whole mail, for the canvas. */
+  type CanvasPage = { background: string; card: string; width: number };
+  let canvasPage = $state<CanvasPage | null>(null);
+  // The boxes around a row of columns, by the number of its first block.
+  let rowBoxes = $state<string[][]>([]);
+  const styled = (node: HTMLElement, css: string) => {
+    const before = node.style.cssText;
+    const put = (c: string) => (node.style.cssText = `${before};${c}`);
+    put(css);
+    return { update: put };
+  };
+  const hasPage = $derived(blocks?.[0]?.type === 'page');
+  /** The mail as it stands on the canvas: rows of columns, each column a list of block numbers. */
+  const layout = $derived.by(() => {
+    const rows: number[][][] = [];
+    let last: Block | null = null;
+    (blocks ?? []).forEach((b, i) => {
+      if (b.type === 'page') return;
+      const column = b.look?.column;
+      const goesOn = column && last?.look?.column && column >= last.look.column && !b.look?.split;
+      if (!goesOn) rows.push([[i]]);
+      else if (column === last!.look!.column) rows.at(-1)!.at(-1)!.push(i);
+      else rows.at(-1)!.push([i]);
+      last = b;
+    });
+    return rows;
+  });
+  /** Whether a block stands in the same box as the one above: no gap between them then. */
+  function joined(i: number) {
+    const [a, b] = [blocks?.[i - 1]?.look, blocks?.[i]?.look];
+    const box = (f: object) => JSON.stringify({ ...f, split: false });
+    return !!a?.frames?.length && !!b?.frames?.length && !b.frames[0].split && box(a.frames[0]) === box(b.frames[0]) && a.column === b.column;
+  }
+  function editPageLook() {
+    if (!hasPage) setBlocks([newBlock('page'), ...(blocks ?? [])], [key(), ...keys]);
+    void pick(0);
+  }
   let blockError = $state<{ index: number | null; text: string } | null>(null);
   $effect(() => {
     incomplete = blockError !== null;
@@ -324,7 +388,7 @@
   });
   async function render(json: string) {
     const mine = ++counter;
-    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json) });
+    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; page: CanvasPage | null; rows: string[][]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json) });
     if (mine !== counter) return;
     if (r.status !== 200) {
       renderFailed = r.fehler ?? 'Die Mail lässt sich gerade nicht aufbauen.';
@@ -332,6 +396,8 @@
     }
     renderFailed = null;
     parts = r.daten.parts;
+    canvasPage = r.daten.page;
+    rowBoxes = r.daten.rows;
     blockError = r.daten.error;
     if (r.daten.html !== null && blocks) {
       html = r.daten.html;
@@ -408,8 +474,7 @@
 
   // "+ Baustein" between two blocks opens the list of kinds at that place.
   let adding = $state<number | null>(null);
-  // Pages readers see in the browser are changed in their blocks only.
-  const typeable = $derived(!!textEdit || (target === 'mail' && !!blocks?.length));
+  const typeable = $derived(!!textEdit || !!blocks?.length);
   const modes = $derived<{ id: Mode; label: string }[]>([
     ...(editable ? [{ id: 'design' as Mode, label: 'Gestalten' }] : []),
     ...(editable && typeable ? [{ id: 'text' as Mode, label: 'Text ändern' }] : []),
@@ -430,8 +495,8 @@
 
 <svelte:window {onkeydown} />
 
-<div bind:this={root} class="mail-editor flex min-w-0 flex-col gap-3 {full ? 'editor-fullscreen' : ''}" data-testid="mail-editor">
-  <div class="mail-toolbar flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
+<div bind:this={root} class="mail-editor flex min-w-0 flex-col gap-3 {full ? 'editor-fullscreen' : ''}" data-testid="mail-editor" style:--mail-bar="{barHeight}px">
+  <div bind:clientHeight={barHeight} class="mail-toolbar flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
     <div class="flex max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
       {#each modes as m (m.id)}
         <button type="button" class="{tab} {m.id === 'preview' ? (editable ? 'xl:hidden' : '') : ''}" aria-pressed={mode === m.id} onclick={() => void switchTo(m.id)}>{m.label}</button>
@@ -475,16 +540,20 @@
   {#if mode === 'design' && editable}
     <div class="grid min-w-0 gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
       <!-- The settings of the chosen block come first, so they are in view right after a click; the list of blocks follows.
-           On a computer the column stays beside the mail and scrolls on its own. -->
-      <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-12rem)] lg:self-start lg:overflow-y-auto" aria-label="Bausteine">
+           On a computer the column stays beside the mail and scrolls on its own. Below that, with no block chosen, the
+           column follows the mail, so that writing comes first. -->
+      <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4 {blocks && selected !== null && blocks[selected] ? '' : 'max-lg:order-last'} lg:sticky lg:top-0 lg:max-h-[calc(100dvh-12rem)] lg:self-start lg:overflow-y-auto" aria-label="Bausteine">
         {#if blocks && selected !== null && blocks[selected]}
           <div class="scroll-mt-20 border-b pb-4" bind:this={settingsBox}>
             {#key keys[selected]}
-              <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
+              <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
             {/key}
           </div>
         {:else if blocks?.length}
-          <p class="m-0 border-b pb-4 text-sm text-muted-foreground">Einen Baustein in der {target === 'page' ? 'Seite' : 'Mail'} anklicken, um ihn hier einzustellen.</p>
+          <p class="m-0 border-b pb-4 text-sm text-muted-foreground">Einen Baustein in der {target === 'page' ? 'Seite' : 'Mail'} anklicken, um ihn einzustellen.</p>
+        {/if}
+        {#if target === 'mail'}
+          <Button type="button" variant="outline" size="sm" class="h-auto min-h-9 shrink-0 py-1 whitespace-normal" aria-pressed={hasPage && selected === 0} onclick={editPageLook} data-testid="page-look">Aussehen der ganzen Mail</Button>
         {/if}
         <section class="flex flex-col gap-2" aria-labelledby="palette-title">
           <h3 id="palette-title" class="m-0 text-sm font-semibold">Bausteine</h3>
@@ -502,51 +571,23 @@
         </section>
       </aside>
 
-      <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas" bind:this={stage}>
+      <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas" bind:this={stage} use:styled={canvasPage?.background ?? ''}>
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
-        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'}>
+        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'} use:styled={canvasPage ? `${canvasPage.card};${width === 'desktop' ? `max-width:${canvasPage.width}px` : ''}` : ''}>
           {#if head}<div role="listitem">{@render head()}</div>{/if}
-          {#if !blocks?.length}
+          {#if !blocks?.length || (hasPage && blocks.length === 1)}
             <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-10 text-center {dropAt === 0 ? 'border-[#0054a3] bg-[#eef4fb]' : 'border-[#d1d5db]'}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
               {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
               <p class="m-0 text-base text-[#374151]">{allowHtml ? 'Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.' : 'Ziehen Sie einen Baustein hierher.'}</p>
               <div class="flex flex-wrap justify-center gap-2">
-                <Button type="button" onclick={startWith}>Überschrift und Text</Button>
-                {#if allowHtml}<Button type="button" variant="outline" class="bg-white text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>{/if}
+                <Button type="button" variant="outline" class="border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]" onclick={startWith}>Überschrift und Text</Button>
+                {#if allowHtml}<Button type="button" variant="outline" class="border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>{/if}
               </div>
             </div>
           {:else}
-            {#each blocks as b, i (keys[i])}
-              <div role="listitem" class="mail-slot">
-                <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <div class="drop-line {dropAt === i ? 'active' : ''}" ondragover={(e) => over(e, i)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, i)}>
-                  {#if adding === i}
-                    <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
-                      {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => insert(k.type, i)}>{k.label}</button>{/each}
-                      <button type="button" class="cursor-pointer rounded border-0 bg-transparent px-2 py-1 text-[#6b7280] underline" onclick={() => (adding = null)}>Abbrechen</button>
-                    </div>
-                  {:else if i > 0}
-                    <button type="button" class="add-between" aria-label="Baustein hier einfügen" onclick={() => (adding = i)}><Plus size={14} aria-hidden="true" /> Baustein</button>
-                  {/if}
-                </div>
-                <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
-                  {#if parts[i]}
-                    <div class="contents" use:markedMailPart={{ html: parts[i], marks }}></div>
-                  {:else}
-                    <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
-                  {/if}
-                  {#if selected === i}
-                    <div class="block-bar" role="toolbar" aria-label="{blockLabel(b.type)} bearbeiten">
-                      <span class="px-1 text-xs font-medium">{blockLabel(b.type)}</span>
-                      <button type="button" aria-label="Nach oben" title="Nach oben" disabled={i === 0} onclick={(e) => { e.stopPropagation(); move(i, i - 1); }}><ArrowUp size={14} aria-hidden="true" /></button>
-                      <button type="button" aria-label="Nach unten" title="Nach unten" disabled={i === blocks.length - 1} onclick={(e) => { e.stopPropagation(); move(i, i + 1); }}><ArrowDown size={14} aria-hidden="true" /></button>
-                      <button type="button" aria-label="Kopieren" title="Kopieren" onclick={(e) => { e.stopPropagation(); copy(i); }}><Copy size={14} aria-hidden="true" /></button>
-                      <button type="button" aria-label="Löschen" title="Löschen" onclick={(e) => { e.stopPropagation(); remove(i); }}><Trash2 size={14} aria-hidden="true" /></button>
-                    </div>
-                  {/if}
-                </div>
-              </div>
+            {#each layout as row (keys[row[0][0]])}
+              {@render boxed(rowBoxes[row[0][0]] ?? [], row)}
             {/each}
             <div class="drop-line end {dropAt === blocks.length ? 'active' : ''}" ondragover={(e) => blocks && over(e, blocks.length)} ondragleave={() => (dropAt = null)} ondrop={(e) => blocks && drop(e, blocks.length)} role="listitem">
               {#if adding === blocks.length}
@@ -558,14 +599,14 @@
               {/if}
             </div>
           {/if}
-          <p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>
+          <p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>
         </div>
       </div>
     </div>
   {:else if mode === 'text' && typeable}
     {#if convertible}{@render convertHint()}{/if}
     {#if blocks}
-      <TextEdit {blocks} {text} syncText={textManual} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (textManual) text = t; }} />
+      <TextEdit {blocks} {text} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {headChange} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
     {:else if textEdit}
       {@render textEdit(width)}
     {/if}
@@ -599,6 +640,59 @@
   <AiAssist bind:open={aiOpen} status={ai} {blocks} {html} {parts} source={aiSource} onapply={applyAi} onused={(used, limit) => ai && (ai = { ...ai, used_today: used, daily_limit: limit })} />
 {/if}
 
+<!-- The boxes around a whole row of columns, one inside the other, then the columns. -->
+{#snippet boxed(boxes: string[], row: number[][])}
+  {#if boxes.length}
+    <div role="presentation" use:styled={boxes[0]}>{@render boxed(boxes.slice(1), row)}</div>
+  {:else if blocks}
+    <div class={row.length > 1 ? 'flex items-stretch' : 'contents'} role="presentation">
+      {#each row as column (keys[column[0]])}
+        <div class={row.length > 1 ? 'min-w-0' : 'contents'} role="presentation" use:styled={row.length > 1 ? `flex:${blocks[column[0]].look?.column_width ?? 100 / row.length} 1 0;padding:0 ${blocks[column[0]].look?.gap ?? 8}px` : ''}>
+          {#each column as i (keys[i])}
+            {@render slot(blocks[i], i)}
+          {/each}
+        </div>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet slot(b: Block, i: number)}
+  {#if blocks}
+              <div role="listitem" class="mail-slot">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="drop-line {dropAt === i ? 'active' : ''} {joined(i) ? 'joined' : canvasPage ? 'flush' : ''}" ondragover={(e) => over(e, i)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, i)}>
+        {#if adding === i}
+          <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
+            {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => insert(k.type, i)}>{k.label}</button>{/each}
+            <button type="button" class="cursor-pointer rounded border-0 bg-transparent px-2 py-1 text-[#6b7280] underline" onclick={() => (adding = null)}>Abbrechen</button>
+          </div>
+        {:else if i > (hasPage ? 1 : 0) && !joined(i)}
+          <button type="button" class="add-between" aria-label="Baustein hier einfügen" onclick={() => (adding = i)}><Plus size={14} aria-hidden="true" /> Baustein</button>
+        {/if}
+      </div>
+      <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
+        {#if parts[i]}
+          <div class="contents" use:markedMailPart={{ html: parts[i], marks }}></div>
+        {:else}
+          <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
+        {/if}
+        {#if selected === i}
+          <div class="block-bar" role="toolbar" aria-label="{blockLabel(b.type)} bearbeiten">
+            <span class="px-1 text-xs font-medium">{blockLabel(b.type)}</span>
+            <button type="button" aria-label="Nach oben" title="Nach oben" disabled={i === (hasPage ? 1 : 0)} onclick={(e) => { e.stopPropagation(); move(i, i - 1); }}><ArrowUp size={14} aria-hidden="true" /></button>
+            <button type="button" aria-label="Nach unten" title="Nach unten" disabled={i === blocks.length - 1} onclick={(e) => { e.stopPropagation(); move(i, i + 1); }}><ArrowDown size={14} aria-hidden="true" /></button>
+            {#if b.type !== 'form'}
+              <button type="button" aria-label="Kopieren" title="Kopieren" onclick={(e) => { e.stopPropagation(); copy(i); }}><Copy size={14} aria-hidden="true" /></button>
+              <button type="button" aria-label="Löschen" title="Löschen" onclick={(e) => { e.stopPropagation(); remove(i); }}><Trash2 size={14} aria-hidden="true" /></button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet convertHint()}
   <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted px-4 py-3 text-sm" data-testid="convert-hint">
     <span>Diese Mail ist eingefügtes HTML. Mit Bausteinen lässt sie sich im Baukasten weiter gestalten.</span>
@@ -606,13 +700,13 @@
   </div>
 {/snippet}
 
-{#if convertible}<ConvertBlocks bind:open={converting} {html} ontake={takeConverted} />{/if}
+{#if convertible}<ConvertBlocks bind:open={converting} {html} {ai} ontake={takeConverted} onused={(used, limit) => ai && (ai = { ...ai, used_today: used, daily_limit: limit })} />{/if}
 
 <Dialog.Root bind:open={askConvert}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>In HTML umwandeln?</Dialog.Title>
-      <Dialog.Description>Die Mail bleibt genau so, wie sie ist. Danach ändern Sie sie im HTML{textEdit ? ' oder mit „Text ändern“' : ''}; Bausteine gibt es für diese Mail nicht mehr. „Rückgängig“ holt sie zurück.</Dialog.Description>
+      <Dialog.Description>Die Mail bleibt genau so, wie sie ist. Danach ändern Sie sie mit „Text ändern“ oder im HTML; Bausteine gibt es für diese Mail nicht mehr. „Rückgängig“ holt sie zurück.</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button type="button" variant="outline" onclick={() => (askConvert = false)}>Abbrechen</Button>
@@ -650,11 +744,17 @@
   /* The toolbar with the save button stays in view while the mail scrolls. */
   .mail-toolbar {
     position: sticky;
-    /* Below the bar at the top of the page (60 px), never behind it. */
-    top: 60px;
+    /* Below the bar at the top of the page (phone and tablet), never behind it. */
+    top: 72px;
     z-index: 3;
-    background: var(--background);
-    padding-block: 0.25rem;
+    /* The surface it lies on (the page, or a card that says its own): a box around the controls looked like a mistake. */
+    background: var(--mail-bar-surface, var(--desk));
+    padding: 0.25rem 2px;
+  }
+  @media (min-width: 1024px) {
+    .mail-toolbar {
+      top: 0;
+    }
   }
   .editor-fullscreen {
     position: fixed;
@@ -760,6 +860,15 @@
     opacity: 0.4;
     cursor: default;
   }
+  /* Two blocks of one box: they touch, and the line between them only shows while something is dragged over it. */
+  .drop-line.joined:not(.active) {
+    position: relative;
+    z-index: 1;
+    height: 0.5rem;
+    min-height: 0;
+    margin: -0.25rem 0;
+    opacity: 0;
+  }
   .drop-line {
     display: flex;
     min-height: 1.75rem;
@@ -767,6 +876,28 @@
     justify-content: center;
     margin: 2px 0;
     border-radius: 4px;
+  }
+  /* A mail with a look of its own: the lines between blocks take no room, so the blocks stand as far apart as in the
+     mail. „+ Baustein“ floats over the seam. */
+  .drop-line.flush {
+    position: relative;
+    z-index: 2;
+    top: -0.375rem;
+    height: 0.75rem;
+    min-height: 0;
+    /* No negative margin above: on the first block it would fall out of the card and leave a strip over the mail. */
+    margin: 0 0 -0.75rem;
+  }
+  .drop-line.flush:has(div) {
+    top: 0;
+    height: auto;
+    margin: 2px 0;
+  }
+  .drop-line.flush .add-between:not(:focus-visible) {
+    pointer-events: none;
+  }
+  .mail-slot:hover > .drop-line.flush .add-between {
+    pointer-events: auto;
   }
   /* The bar of the chosen block sits on the right of this line: „+ Baustein“ moves to the left, out from under it. */
   .mail-slot:has(.mail-block.selected) > .drop-line {
@@ -798,6 +929,13 @@
   @media (hover: none) {
     .add-between {
       opacity: 1;
+    }
+    /* Floating over the blocks they would cover the words: only the one above the chosen block shows. */
+    .mail-slot:not(:has(.mail-block.selected)) > .drop-line.flush .add-between:not(:focus-visible) {
+      opacity: 0;
+    }
+    .mail-slot:has(.mail-block.selected) > .drop-line.flush .add-between {
+      pointer-events: auto;
     }
   }
 </style>

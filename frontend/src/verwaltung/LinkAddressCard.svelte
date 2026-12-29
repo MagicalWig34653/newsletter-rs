@@ -85,14 +85,14 @@
   }
 </script>
 
-<section class="grid gap-4 rounded-xl border p-5 lg:col-span-2" aria-labelledby="link-address">
+<section class="grid gap-4 rounded-xl border p-4" aria-labelledby="link-address">
   <div>
     <h2 id="link-address" class="text-base">Adresse in E-Mails</h2>
     <p class="m-0 text-sm text-muted-foreground">Über diese Adresse laufen die Links zum Bestätigen und Abmelden in allen Mails an Ihre Leser. Ein Formular kann für seinen Bestätigungslink eine eigene Adresse haben (unter „Formulare“).</p>
   </div>
   <dl class="m-0 grid gap-1 text-sm sm:grid-cols-[12rem_1fr]">
     <dt class="text-muted-foreground">Gilt gerade</dt>
-    <dd class="m-0 [overflow-wrap:anywhere]">{value.url}</dd>
+    <dd class="laden-wert m-0 [overflow-wrap:anywhere]">{value.url}</dd>
   </dl>
   {#if editable}
     <form class="grid gap-4" onsubmit={save} novalidate>
@@ -100,7 +100,7 @@
         <legend class="mb-1 text-sm font-medium">Weg</legend>
         <label class="flex items-start gap-2 text-sm">
           <input type="radio" name="link-mode" value="system" bind:group={mode} onchange={reset} class="mt-1" />
-          <span>Adresse des Newsletter-Systems<span class="block text-xs text-muted-foreground">Wie bisher, ohne Einrichtung: {value.system_url}</span></span>
+          <span>Adresse des Newsletter-Systems<span class="block text-xs text-muted-foreground">Wie bisher, ohne Einrichtung: <span class="laden-wert">{value.system_url}</span></span></span>
         </label>
         <label class="flex items-start gap-2 text-sm">
           <input type="radio" name="link-mode" value="subdomain" bind:group={mode} onchange={reset} class="mt-1" />
@@ -108,7 +108,7 @@
         </label>
         <label class="flex items-start gap-2 text-sm">
           <input type="radio" name="link-mode" value="website" bind:group={mode} onchange={reset} class="mt-1" />
-          <span>Über Ihre Website (SDK)<span class="block text-xs text-muted-foreground">Zum Beispiel www.ihre-praxis.de/newsletter.php. Die Seite sieht aus wie Ihre Website; sie braucht PHP.</span></span>
+          <span>Über Ihre Website<span class="block text-xs text-muted-foreground">Zum Beispiel www.ihre-praxis.de/newsletter.php. Die Seite sieht aus wie Ihre Website; sie braucht PHP.</span></span>
         </label>
       </fieldset>
       {#if mode === 'subdomain'}
@@ -116,8 +116,8 @@
           <Input id="link-host" bind:value={host} oninput={reset} aria-invalid={errorFor('link_host') ? 'true' : undefined} aria-describedby={errorFor('link_host') ? 'link-host-hinweis link-host-fehler' : 'link-host-hinweis'} placeholder="news.ihre-praxis.de" autocomplete="off" spellcheck={false} />
         </Feld>
         <ol class="m-0 grid list-decimal gap-2 pl-5 text-sm">
-          <li>Beim Anbieter Ihrer Domain einen DNS-Eintrag anlegen: <strong>{host.trim() || 'news.ihre-praxis.de'}</strong> als CNAME auf <strong>{value.system_host}</strong>.</li>
-          <li>Der Betreiber des Servers trägt die Adresse im Reverse-Proxy ein (mit Zertifikat).</li>
+          <li>Beim Anbieter Ihrer Domain einen DNS-Eintrag anlegen: <strong>{(!errorFor('link_host') && host.trim()) || 'news.ihre-praxis.de'}</strong> als CNAME (Verweis auf eine andere Adresse) auf <strong>{value.system_host}</strong>.</li>
+          <li>Der Betreiber des Servers trägt die Adresse im Reverse-Proxy (dem Eingang des Servers) ein, mit Zertifikat.</li>
           <li>Hier „Prüfen und speichern“ drücken. Erst nach bestandener Prüfung verwenden neue Mails die Adresse.</li>
         </ol>
       {/if}
@@ -125,7 +125,7 @@
         <ol class="m-0 grid list-decimal gap-3 pl-5 text-sm">
           <li>
             Die Dateien herunterladen, entpacken und auf Ihre Website laden: die Datei newsletter.php und den Ordner newsletter-sdk (PHP-Bibliothek des Newsletter-Systems), beide in denselben Ordner.
-            <span class="mt-2 flex"><a class="inline-flex min-h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-accent" href={href('/api/website-files')} download="newsletter-website.zip"><Download size={16} aria-hidden="true" />Dateien herunterladen (ZIP)</a></span>
+            <span class="mt-2 flex"><a class="inline-flex min-h-9 items-center pointer-coarse:min-h-11 gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-accent" href={href('/api/website-files')} download="newsletter-website.zip"><Download size={16} aria-hidden="true" />Dateien herunterladen (ZIP)</a></span>
           </li>
           <li>
             Die Schlüsseldatei außerhalb des Web-Ordners ablegen und ihren Pfad in newsletter.php eintragen.
@@ -150,7 +150,6 @@
       {/if}
       {#if message}<Meldung art={message.art === 'error' ? 'fehler' : 'ok'}>{message.text}</Meldung>{/if}
       <div><Button type="submit" disabled={running}>{running ? 'Wird geprüft …' : mode === 'system' ? 'Übernehmen' : 'Prüfen und speichern'}</Button></div>
-      <p class="m-0 text-xs text-muted-foreground">Dieser Knopf speichert nur diese Karte. Die Felder oberhalb haben einen eigenen Speichern-Knopf.</p>
     </form>
     {#if value.earlier_hosts.length}
       <div class="grid gap-2 text-sm">

@@ -1,10 +1,10 @@
 //! Address in mails per customer (card 9BE7E000, concept `docs/konzept/kundendomain.md`).
 //!
-//! Every reader link is built from [`crate::mandanten::Mandant::basis`]; this module stores which address that is
+//! Every reader link is built from [`crate::customer::Mandant::basis`]; this module stores which address that is
 //! and maps incoming hosts to customers. Ways: `system` (address of the newsletter system, as before),
 //! `subdomain` (own subdomain of the customer, way B), `website` (PHP page on the customer's website, way A).
 
-use crate::mandanten::Mandant;
+use crate::customer::Customer;
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, Utc};
 
@@ -143,7 +143,7 @@ pub fn website_check_answer(website_key: &str, challenge: &str) -> String {
         .expect("HMAC takes any key length");
     m.update(b"link-check\n");
     m.update(challenge.as_bytes());
-    crate::hilfe::hex(&m.finalize().into_bytes())
+    crate::util::hex(&m.finalize().into_bytes())
 }
 
 /// Calls the page on the customer's website and checks that it answers with the customer's website key.
@@ -297,7 +297,7 @@ impl From<StoreError> for AddressError {
 /// What a check of an entered address needs.
 pub struct Checker<'a> {
     pub store: &'a Store,
-    pub key: &'a crate::schluessel::Schluessel,
+    pub key: &'a crate::encryption::EncryptionKey,
     pub target: CheckTarget,
     pub public_url: &'a str,
 }
@@ -333,11 +333,11 @@ impl Checker<'_> {
         };
         let local = matches!(self.target, CheckTarget::Local(_));
         let url = normalize_page_url(input, local).map_err(wrong)?;
-        let k = self.store.fuer(customer).kunde().await?;
+        let k = self.store.fuer(customer).customer().await?;
         let Some(key) = k
             .website_schluessel
             .as_deref()
-            .and_then(|v| self.key.entschluesseln(v).ok())
+            .and_then(|v| self.key.decrypt(v).ok())
         else {
             return Err(wrong(
                 "Es gibt noch keinen Schlüssel für die Website. Bitte zuerst die Schlüsseldatei erzeugen.".into(),
@@ -351,7 +351,7 @@ impl Checker<'_> {
 
     /// Checks the customer's saved address the way it was set up (`link_mode`), with the same answer as when it
     /// was saved in the administration. The system address needs no check.
-    pub async fn saved(&self, customer: &Mandant) -> Result<(), AddressError> {
+    pub async fn saved(&self, customer: &Customer) -> Result<(), AddressError> {
         let url = customer.link_url.as_deref().unwrap_or_default();
         match customer.link_mode.as_str() {
             MODE_WEBSITE => self.page(customer.id, url).await?,
@@ -505,7 +505,7 @@ pub async fn same_link_group(st: &Store, a: u64, b: u64) -> Result<bool, StoreEr
 }
 
 /// Answer of this installation to a check challenge (HMAC with the encryption key).
-pub fn check_answer(key: &crate::schluessel::Schluessel, challenge: &str) -> String {
+pub fn check_answer(key: &crate::encryption::EncryptionKey, challenge: &str) -> String {
     key.mac("link-check", challenge)
 }
 
@@ -531,7 +531,7 @@ fn client(resolve: Option<(&str, std::net::SocketAddr)>) -> reqwest::Client {
 /// Calls the entered subdomain and checks that this installation answers there. Error texts in plain words.
 pub async fn check_subdomain(
     host: &str,
-    key: &crate::schluessel::Schluessel,
+    key: &crate::encryption::EncryptionKey,
     target: &CheckTarget,
 ) -> Result<(), String> {
     let challenge = crate::links::new_token();

@@ -2,7 +2,7 @@
 
 use super::tags::fehler as tag_error;
 use super::{Ergebnis, Server, text};
-use crate::rechte::{Umfang, Zugriff};
+use crate::permissions::{Access, Scope};
 use crate::store::StoreError;
 use serde_json::{Value, json};
 
@@ -13,9 +13,9 @@ fn fehler(e: StoreError) -> String {
     }
 }
 
-fn all_newsletters(z: &Zugriff) -> Result<(), String> {
+fn all_newsletters(z: &Access) -> Result<(), String> {
     let u = super::tags::umfang(z, "assistent.versenden", "kontakte.aendern")?;
-    if u == Umfang::Alle {
+    if u == Scope::All {
         Ok(())
     } else {
         Err("Adressgruppen gelten für alle Newsletter. Dafür fehlt das Recht.".into())
@@ -23,11 +23,11 @@ fn all_newsletters(z: &Zugriff) -> Result<(), String> {
 }
 
 impl Server {
-    pub(super) async fn groups(&self, z: &Zugriff) -> Ergebnis {
+    pub(super) async fn groups(&self, z: &Access) -> Ergebnis {
         let u = super::tags::umfang(z, "assistent.lesen", "kontakte.lesen")?;
         let list = self
             .store
-            .contact_groups(&u.kontakte("c"))
+            .contact_groups(&u.contacts_sql("c"))
             .await
             .map_err(fehler)?;
         let lines: Vec<String> = list
@@ -42,7 +42,7 @@ impl Server {
         Ok((message, json!({"groups": list})))
     }
 
-    pub(super) async fn group_save(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn group_save(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         all_newsletters(z)?;
         let name = text(a, "name")?;
         let (id, action) = match a["group"].as_str() {
@@ -70,7 +70,7 @@ impl Server {
         ))
     }
 
-    pub(super) async fn group_delete(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn group_delete(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         all_newsletters(z)?;
         let (id, name) = self
             .store
@@ -86,12 +86,7 @@ impl Server {
         ))
     }
 
-    pub(super) async fn group_members(
-        &self,
-        a: &Value,
-        z: &Zugriff,
-        user: Option<u64>,
-    ) -> Ergebnis {
+    pub(super) async fn group_members(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         all_newsletters(z)?;
         let (id, name) = self
             .store

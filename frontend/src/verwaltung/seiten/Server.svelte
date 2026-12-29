@@ -131,7 +131,7 @@
         </div>
         <label class="flex items-start gap-3 text-sm">
           <input type="checkbox" class="mt-0.5 size-4 shrink-0" bind:checked={assistent} />
-          <span><strong>Öffentlichen Zugang einschalten</strong><span class="block break-all text-muted-foreground">Adresse für den Assistenten: {d.assistent_adresse}</span></span>
+          <span><strong>Öffentlichen Zugang einschalten</strong><span class="block text-muted-foreground">Adresse für den Assistenten:</span><span class="block [overflow-wrap:anywhere] text-muted-foreground">{d.assistent_adresse}</span></span>
         </label>
       </section>
 

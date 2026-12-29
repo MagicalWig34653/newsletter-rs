@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app, geheZu, mailfrage, nachfrage, sitzungLaden, teilpfad, verweiseAbfangen } from './api.svelte';
-  import { bereichZu, sichtbar } from './navigation';
+  import { bereichZu, sichtbar, viewsOf } from './navigation';
   import Anmelden from './Anmelden.svelte';
   import NoAccess from './NoAccess.svelte';
   import Einrichten from './Einrichten.svelte';
@@ -30,8 +30,10 @@
   import Import from './seiten/Import.svelte';
   import Personen from './seiten/Personen.svelte';
   import Person from './seiten/Person.svelte';
+  import BotProtection from './seiten/BotProtection.svelte';
   import Einstellungen from './seiten/Einstellungen.svelte';
   import Mailserver from './seiten/Mailserver.svelte';
+  import DomainsAndWebsite from './seiten/DomainsAndWebsite.svelte';
   import Senders from './seiten/Senders.svelte';
   import SenderDetail from './seiten/SenderDetail.svelte';
   import Konto from './seiten/Konto.svelte';
@@ -75,7 +77,8 @@
   <NoAccess />
 {:else}
   <Shell {titel}>
-    {#key app.pfad}
+    <!-- The settings and „Personen & Rechte“ keep their page while the view changes; only the content is swapped. -->
+    {#key viewsOf(teil) ?? app.pfad}
       {#if teil === '/account'}
         <Konto />
       {:else if !bereich}
@@ -113,10 +116,14 @@
         <Mailserver />
       {:else if bereich.id === 'senders'}
         {#if teile[1]}<SenderDetail id={teile[1]} />{:else}<Senders />{/if}
+      {:else if bereich.id === 'domains'}
+        <DomainsAndWebsite />
       {:else if bereich.id === 'newsletter'}
         <Newsletters />
       {:else if bereich.id === 'server'}
         <ServerSeite />
+      {:else if bereich.id === 'bot-protection'}
+        <BotProtection />
       {:else if bereich.id === 'einstellungen'}
         <Einstellungen />
       {/if}
@@ -124,6 +131,6 @@
   </Shell>
 {/if}
 
-<!-- Erst bei Bedarf eingehängt: So liegt die Rückfrage über einem schon offenen Dialog. -->
+<!-- Mounted only when needed: that way the question lies above an already open dialog. -->
 {#if nachfrage.text !== null}<Bestaetigung />{/if}
 {#if mailfrage.angaben !== null}<MailBestaetigung />{/if}

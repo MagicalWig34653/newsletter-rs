@@ -2,8 +2,8 @@
 //! how they are signed (DKIM). A newsletter chooses a sender; one is the default of all. The DNS entries of a
 //! sender's domain come with a live check per entry ([`crate::mail_check::sender_records`]).
 
+use crate::encryption::EncryptionKey;
 use crate::mailserver::{Mailserver, adresse_ok, name_mit_adresse};
-use crate::schluessel::Schluessel;
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -60,10 +60,12 @@ pub struct Sender {
     pub dkim_public_key: Option<String>,
     pub is_default: bool,
     pub dns_state: DnsState,
-    /// Records that are really absent or wrong.
+    /// Records that are absent, wrong, or need review (the existing status for other clients).
     pub dns_missing: Vec<String>,
     /// Records that are present but could not be confirmed from here (row „offen“): may still be right.
     pub dns_unconfirmed: Vec<String>,
+    /// Advisory findings among dns_missing, for the administration.
+    pub(crate) dns_warnings: Vec<String>,
     pub dns_checked_at: Option<NaiveDateTime>,
 }
 
@@ -86,6 +88,23 @@ pub fn domain_of(address: &str) -> String {
         .rsplit_once('@')
         .map(|(_, d)| d.trim_end_matches('.').to_ascii_lowercase())
         .unwrap_or_default()
+}
+
+/// An internationalized domain in its ASCII form (`xn--…`), as mail headers, DKIM and DNS need it; anything else
+/// stays as it is. Stored and shown is what the person typed.
+pub fn ascii_domain(domain: &str) -> String {
+    match url::Host::parse(domain) {
+        Ok(url::Host::Domain(d)) if !domain.is_ascii() => d,
+        _ => domain.to_string(),
+    }
+}
+
+/// The address with its domain in ASCII form (see [`ascii_domain`]).
+pub fn ascii_address(address: &str) -> String {
+    match address.rsplit_once('@') {
+        Some((local, domain)) => format!("{local}@{}", ascii_domain(domain)),
+        None => address.to_string(),
+    }
 }
 
 /// The selector of the program's own key: `nl<number of the sender>`.
@@ -295,18 +314,18 @@ const INCOMPLETE: &str = "Die Unterschrift dieses Absenders ist unvollständig. 
 
 /// Signs a message when the sender signs itself; a key that cannot be read is an error (the mail would go out
 /// unsigned without anybody noticing).
-pub fn sign(msg: &mut lettre::Message, ms: &Mailserver, key: &Schluessel) -> Result<(), String> {
+pub fn sign(msg: &mut lettre::Message, ms: &Mailserver, key: &EncryptionKey) -> Result<(), String> {
     let Some(s) = &ms.dkim else { return Ok(()) };
     if s.selector.is_empty() || s.encrypted_key.is_empty() {
         return Err(INCOMPLETE.into());
     }
     let pem = key
-        .entschluesseln(&s.encrypted_key)
+        .decrypt(&s.encrypted_key)
         .map_err(|e| format!("DKIM-Schlüssel: {e}"))?;
     let value = dkim::signature(
         &msg.formatted(),
         &pem,
-        &s.domain,
+        &ascii_domain(&s.domain),
         &s.selector,
         chrono::Utc::now().timestamp(),
     )?;
@@ -456,6 +475,93 @@ mod dkim {
     }
 }
 
+/// The mailbox of the mail server that may take over as return address (card A4F0A6C5): the account of the bounce
+/// mailbox, else the sending account, if it is an address of another domain than the sender's. Only for a sender
+/// that signs itself; whether its entry is published is checked separately ([`key_published`]).
+pub fn return_address(ms: &Mailserver) -> Option<lettre::Address> {
+    ms.dkim.as_ref()?;
+    let account = [ms.bounce_username.as_deref(), Some(ms.benutzer.as_str())]
+        .into_iter()
+        .flatten()
+        .find_map(|a| {
+            a.trim()
+                .parse::<lettre::Address>()
+                .ok()
+                .filter(|a| a.domain().contains('.'))
+        })?;
+    (!account
+        .domain()
+        .eq_ignore_ascii_case(&ascii_domain(&domain_of(&ms.absender_adresse))))
+    .then_some(account)
+}
+
+/// Whether the DNS entry of the signature is published with exactly the key that signs. Only then does the mail
+/// pass DMARC without the sender domain being the envelope domain. An unreadable key or silent DNS: no.
+pub async fn key_published(
+    dns_server: Option<std::net::SocketAddr>,
+    signing: &Signing,
+    key: &EncryptionKey,
+) -> bool {
+    use base64::Engine;
+    use rsa::pkcs1::DecodeRsaPrivateKey;
+    use rsa::pkcs8::EncodePublicKey;
+    let Some(public) = key
+        .decrypt(&signing.encrypted_key)
+        .ok()
+        .and_then(|pem| rsa::PrivateKey::from_pkcs1_pem(&pem).ok())
+        .and_then(|k| k.to_public_key().to_public_key_der().ok())
+        .map(|der| base64::engine::general_purpose::STANDARD.encode(der.as_bytes()))
+    else {
+        return false;
+    };
+    let name = format!("{}._domainkey.{}", signing.selector, signing.domain);
+    crate::mail_check::txt_records(dns_server, &name)
+        .await
+        .is_some_and(|records| {
+            records.iter().any(|r| {
+                r.split(';').any(|tag| {
+                    tag.trim()
+                        .strip_prefix("p=")
+                        .is_some_and(|p| p.split_whitespace().collect::<String>() == public)
+                })
+            })
+        })
+}
+
+/// The server a sender goes out over, sending as exactly this sender (not the server's first one).
+pub fn outgoing(mut server: Mailserver, sender: &Sender) -> Mailserver {
+    server.absender_name = sender.name.clone();
+    server.absender_adresse = sender.address.clone();
+    server.antwort_an = sender.reply_to.clone();
+    server.dkim = match (&sender.dkim_mode, &sender.dkim_private_key) {
+        (DkimMode::Own, Some(key)) => Some(Signing {
+            selector: own_selector(sender.id),
+            domain: sender.domain(),
+            encrypted_key: key.clone(),
+        }),
+        _ => None,
+    };
+    server
+}
+
+/// The test mail of the page „Absender“: its original is handed back to check the signature.
+pub fn probe_mail(sender: &Sender, to: &str) -> crate::mailer::Mail {
+    crate::mailer::Mail {
+        to: to.to_string(),
+        subject: format!("Test-Mail von „{}“", sender.name),
+        body: format!(
+            "Guten Tag,\n\ndiese Test-Mail prüft die Unterschrift des Absenders {} <{}>.\n\n\
+             So geht es weiter: Wählen Sie bei dieser Mail „Original anzeigen“ (heißt auch „Nachrichtenquelle“ \
+             oder „Original herunterladen“) und speichern Sie sie als Datei oder kopieren Sie den ganzen Text. Geben Sie ihn in der Verwaltung unter „Absender“ zur Prüfung \
+             zurück.\n",
+            sender.name, sender.address
+        ),
+        headers: vec![],
+        html: None,
+        inline: vec![],
+    }
+}
+
 /// The DNS check of a sender: the records and the resulting state, stored for lists and the send warning.
 pub async fn check_dns(
     store: &Store,
@@ -482,7 +588,7 @@ pub async fn check_dns(
     } else {
         &sender.reply_to
     };
-    let records = crate::mail_check::sender_records(
+    let mut records = crate::mail_check::sender_records(
         installation,
         &server,
         &domain,
@@ -491,6 +597,30 @@ pub async fn check_dns(
         show_access,
     )
     .await;
+    let outgoing = outgoing(server.clone(), sender);
+    if let Some(account) = return_address(&outgoing) {
+        let signed = records
+            .iter()
+            .any(|r| r.id == "dkim" && r.status == crate::mail_check::Status::Ok);
+        for r in &mut records {
+            match r.id {
+                "spf" if signed => {
+                    r.optional = true;
+                    if r.status != crate::mail_check::Status::Ok {
+                        r.status = crate::mail_check::Status::Skipped;
+                    }
+                    r.message = format!(
+                        "Nicht nötig: Rückläufer gehen an das Postfach des Mailservers ({account}), die \
+                         Unterschrift genügt."
+                    );
+                }
+                "dkim" if !signed => r.message.push_str(&format!(
+                    " Erst wenn er stimmt, gehen Rückläufer an das Postfach des Mailservers ({account})."
+                )),
+                _ => {}
+            }
+        }
+    }
     let open = |unknown: bool| -> Vec<String> {
         records
             .iter()
@@ -500,13 +630,18 @@ pub async fn check_dns(
             .collect()
     };
     let (missing, unconfirmed) = (open(false), open(true));
+    let warnings: Vec<_> = records
+        .iter()
+        .filter(|r| !r.optional && r.status == crate::mail_check::Status::Warning)
+        .map(|r| r.id.to_ascii_uppercase())
+        .collect();
     let state = if missing.is_empty() && unconfirmed.is_empty() {
         DnsState::Ready
     } else {
         DnsState::Incomplete
     };
     store
-        .save_dns_state(sender.id, state, &missing, &unconfirmed, now)
+        .save_dns_result(sender.id, state, &missing, &unconfirmed, &warnings, now)
         .await?;
     let sender = store.sender(sender.id).await?;
     Ok((crate::mail_check::Domain { domain, records }, sender))
@@ -514,11 +649,12 @@ pub async fn check_dns(
 
 const SELECT: &str = "SELECT s.id, s.name, s.address, s.reply_to, s.mail_server_id, m.bezeichnung AS label, \
      s.dkim_mode, s.dkim_selector, s.dkim_private_key, s.dkim_public_key, s.is_default, s.dns_state, \
-     s.dns_missing, s.dns_checked_at FROM senders s JOIN mailserver m ON m.id = s.mail_server_id";
+     s.dns_missing, s.dns_warnings, s.dns_checked_at FROM senders s JOIN mailserver m ON m.id = s.mail_server_id";
 
 fn row(r: &sqlx::mysql::MySqlRow) -> Result<Sender, StoreError> {
     let state: String = r.try_get("dns_state")?;
     let missing: String = r.try_get("dns_missing")?;
+    let warnings: String = r.try_get("dns_warnings")?;
     Ok(Sender {
         id: r.try_get("id")?,
         name: r.try_get("name")?,
@@ -545,6 +681,11 @@ fn row(r: &sqlx::mysql::MySqlRow) -> Result<Sender, StoreError> {
         dns_unconfirmed: missing
             .split(", ")
             .filter_map(|s| s.strip_prefix('?'))
+            .map(str::to_string)
+            .collect(),
+        dns_warnings: warnings
+            .split(", ")
+            .filter(|s| !s.is_empty())
             .map(str::to_string)
             .collect(),
         dns_checked_at: r.try_get("dns_checked_at")?,
@@ -613,15 +754,31 @@ impl Store {
         }
     }
 
+    /// Takes over a mail server chosen with the previous version after a rollback (see migration 0085), so that
+    /// `sender_id` again names what really sends. Runs at every `migrate`.
+    pub(crate) async fn adopt_previous_server_choice(&self) -> Result<(), StoreError> {
+        // nl-frei: Systemlauf: every newsletter's choice
+        sqlx::query(
+            "UPDATE mandanten k SET \
+             k.sender_id = (SELECT MIN(x.id) FROM senders x WHERE x.mail_server_id = k.default_global_mailserver_id), \
+             k.server_choice_seen = k.default_global_mailserver_id \
+             WHERE NOT (k.default_global_mailserver_id <=> k.server_choice_seen)",
+        )
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
     /// The customer's own choice; `None` = it follows the default of all.
     pub async fn sender_assignment(&self, customer: u64) -> Result<Option<u64>, StoreError> {
-        Ok(
-            sqlx::query_scalar("SELECT sender_id FROM mandanten WHERE id = ?")
-                .bind(customer)
-                .fetch_optional(self.pool())
-                .await?
-                .flatten(),
+        Ok(sqlx::query_scalar(
+            "SELECT IF(s.is_default = 1, NULL, m.sender_id) FROM mandanten m \
+                 LEFT JOIN senders s ON s.id = m.sender_id WHERE m.id = ?",
         )
+        .bind(customer)
+        .fetch_optional(self.pool())
+        .await?
+        .flatten())
     }
 
     /// The newsletters that chose this sender, by name.
@@ -636,7 +793,7 @@ impl Store {
 
     /// Unfinished sends that go out with this sender: those of the newsletters it is the sender of.
     pub async fn sender_in_use(&self, id: u64) -> Result<u64, StoreError> {
-        // nl-frei: Kundenebene (`mailserver.verwalten`, operator): counts sends per sender
+        // nl-frei: customer level (`mailserver.verwalten`, operator): counts sends per sender
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM campaigns c JOIN customer_senders s ON s.customer_id = c.mandant_id \
              WHERE s.id = ? AND c.status NOT IN ('done', 'draft') AND c.mailserver_id = s.mail_server_id",
@@ -647,12 +804,36 @@ impl Store {
         Ok(n as u64)
     }
 
+    /// The signature of the sender with this address, preferably on this mail server: for sends approved before
+    /// the signature was kept with them.
+    pub(crate) async fn signature_of_address(
+        &self,
+        address: &str,
+        mail_server: u64,
+    ) -> Result<Option<crate::mailserver::FrozenSignature>, StoreError> {
+        let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT dkim_mode, dkim_selector, dkim_private_key FROM senders WHERE address = ? \
+             ORDER BY mail_server_id = ? DESC, id LIMIT 1",
+        )
+        .bind(address)
+        .bind(mail_server)
+        .fetch_optional(self.pool())
+        .await?;
+        Ok(
+            row.map(|(mode, selector, key)| crate::mailserver::FrozenSignature {
+                own: mode == "own",
+                selector: selector.unwrap_or_default(),
+                encrypted_key: key.unwrap_or_default(),
+            }),
+        )
+    }
+
     /// Creates a sender; the first one, or one created with `standard`, is the default of all. With
     /// [`DkimMode::Own`] a key is made and stored encrypted.
     pub async fn sender_create(
         &self,
         input: &Input,
-        key: &Schluessel,
+        key: &EncryptionKey,
         now: DateTime<Utc>,
     ) -> Result<u64, StoreError> {
         let e = input.check()?;
@@ -692,6 +873,7 @@ impl Store {
         tx.commit().await?;
         if e.standard && default.is_some() {
             self.drafts_follow(None).await?;
+            self.default_drafts_need_test().await?;
         }
         Ok(id)
     }
@@ -702,7 +884,7 @@ impl Store {
         &self,
         id: u64,
         input: &Input,
-        key: &Schluessel,
+        key: &EncryptionKey,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         let e = input.check()?;
@@ -712,11 +894,13 @@ impl Store {
         let recheck = domain_of(&e.address) != old.domain()
             || e.mail_server != old.mail_server_id
             || e.dkim_mode != old.dkim_mode
+            || (e.dkim_mode == DkimMode::Provider
+                && e.dkim_selector != old.dkim_selector.clone().unwrap_or_default())
             || (e.dkim_mode == DkimMode::Own && old.dkim_private_key.is_none());
         sqlx::query(
             "UPDATE senders SET name = ?, address = ?, reply_to = ?, mail_server_id = ?, dkim_mode = ?, \
              dkim_selector = ?, updated_at = ?, dns_state = IF(?, 'unchecked', dns_state), \
-             dns_missing = IF(?, '', dns_missing) WHERE id = ?",
+             dns_missing = IF(?, '', dns_missing), dns_warnings = IF(?, '', dns_warnings) WHERE id = ?",
         )
         .bind(&e.name)
         .bind(&e.address)
@@ -729,6 +913,7 @@ impl Store {
             DkimMode::Provider => Some(e.dkim_selector.clone()).filter(|s| !s.is_empty()),
         })
         .bind(time(now))
+        .bind(recheck)
         .bind(recheck)
         .bind(recheck)
         .bind(id)
@@ -747,6 +932,16 @@ impl Store {
             }
             _ => {}
         }
+        // Newsletters on this sender move with it, also in the column the previous version reads.
+        sqlx::query(
+            "UPDATE mandanten SET default_global_mailserver_id = ?, server_choice_seen = ? \
+             WHERE sender_id = ? AND default_global_mailserver_id <=> server_choice_seen",
+        )
+        .bind(e.mail_server)
+        .bind(e.mail_server)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         if e.mail_server != old.mail_server_id {
             self.drafts_follow(Some(id)).await?;
@@ -770,6 +965,16 @@ impl Store {
     pub async fn sender_make_default(&self, id: u64) -> Result<Sender, StoreError> {
         let s = self.sender(id).await?;
         let mut tx = self.pool().begin().await?;
+        // Choosing the default means following it: no newsletter keeps a choice that points at the default,
+        // neither the former one (stored by older versions) nor the new one.
+        sqlx::query(
+            "UPDATE mandanten m JOIN senders s ON s.id = m.sender_id SET m.sender_id = NULL, \
+             m.default_global_mailserver_id = NULL, m.server_choice_seen = NULL \
+             WHERE s.is_default = 1 OR s.id = ?",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("UPDATE senders SET is_default = NULL WHERE is_default = 1")
             .execute(&mut *tx)
             .await?;
@@ -779,6 +984,9 @@ impl Store {
             .await?;
         tx.commit().await?;
         self.drafts_follow(None).await?;
+        if !s.is_default {
+            self.default_drafts_need_test().await?;
+        }
         Ok(s)
     }
 
@@ -794,8 +1002,18 @@ impl Store {
             None => None,
         };
         let choice = chosen.as_ref().filter(|s| !s.is_default).map(|s| s.id);
-        let n = sqlx::query("UPDATE mandanten SET sender_id = ? WHERE id = ?")
+        // The server too, for a rollback to the previous version (see migration 0085).
+        let server = chosen
+            .as_ref()
+            .filter(|s| !s.is_default)
+            .map(|s| s.mail_server_id);
+        let n = sqlx::query(
+            "UPDATE mandanten SET sender_id = ?, default_global_mailserver_id = ?, server_choice_seen = ? \
+             WHERE id = ?",
+        )
             .bind(choice)
+            .bind(server)
+            .bind(server)
             .bind(customer)
             .execute(self.pool())
             .await?
@@ -850,13 +1068,26 @@ impl Store {
         unconfirmed: &[String],
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
+        self.save_dns_result(id, state, missing, unconfirmed, &[], now)
+            .await
+    }
+
+    async fn save_dns_result(
+        &self,
+        id: u64,
+        state: DnsState,
+        missing: &[String],
+        unconfirmed: &[String],
+        warnings: &[String],
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
         let state = match state {
             DnsState::Ready => "ready",
             DnsState::Incomplete => "incomplete",
             DnsState::Unchecked => "unchecked",
         };
         sqlx::query(
-            "UPDATE senders SET dns_state = ?, dns_missing = ?, dns_checked_at = ? WHERE id = ?",
+            "UPDATE senders SET dns_state = ?, dns_missing = ?, dns_warnings = ?, dns_checked_at = ? WHERE id = ?",
         )
         .bind(state)
         .bind(
@@ -867,6 +1098,7 @@ impl Store {
                 .collect::<Vec<_>>()
                 .join(", "),
         )
+        .bind(warnings.join(", "))
         .bind(time(now))
         .bind(id)
         .execute(self.pool())
@@ -889,8 +1121,21 @@ impl Store {
         Ok(())
     }
 
+    /// Another default sender: drafts of newsletters without an own choice now go out as somebody else, so their
+    /// test mail proves nothing any more.
+    async fn default_drafts_need_test(&self) -> Result<(), StoreError> {
+        // nl-frei: Systemlauf: the default sender changed
+        sqlx::query(
+            "UPDATE campaigns c JOIN mandanten k ON k.id = c.mandant_id SET c.tested_hash = NULL \
+             WHERE c.status = 'draft' AND k.sender_id IS NULL",
+        )
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
     async fn customer_drafts_follow(&self, customer: u64) -> Result<(), StoreError> {
-        // nl-frei: Kundenebene (`mailserver.verwalten`): the customer's drafts follow its sender
+        // nl-frei: customer level (`mailserver.verwalten`): the customer's drafts follow its sender
         sqlx::query(
             "UPDATE campaigns c JOIN customer_senders s ON s.customer_id = c.mandant_id \
              SET c.mailserver_id = s.mail_server_id, c.tested_hash = NULL \
@@ -906,11 +1151,11 @@ impl Store {
 async fn store_new_key(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     id: u64,
-    key: &Schluessel,
+    key: &EncryptionKey,
 ) -> Result<(), StoreError> {
     let (pem, public) = generate_key()?;
     sqlx::query("UPDATE senders SET dkim_private_key = ?, dkim_public_key = ?, dkim_selector = ? WHERE id = ?")
-        .bind(key.verschluesseln(&pem))
+        .bind(key.encrypt(&pem))
         .bind(public)
         .bind(own_selector(id))
         .bind(id)
@@ -979,6 +1224,7 @@ mod tests {
             dns_state: DnsState::Incomplete,
             dns_missing: missing.iter().map(|s| (*s).to_string()).collect(),
             dns_unconfirmed: unconfirmed.iter().map(|s| (*s).to_string()).collect(),
+            dns_warnings: vec![],
             dns_checked_at: None,
         }
     }
@@ -1004,14 +1250,23 @@ mod tests {
         html: Option<&str>,
         inline: Vec<crate::mailer::InlineImage>,
     ) -> (String, String) {
+        signed_as("post@verein.example.test", body, html, inline)
+    }
+
+    fn signed_as(
+        address: &str,
+        body: &str,
+        html: Option<&str>,
+        inline: Vec<crate::mailer::InlineImage>,
+    ) -> (String, String) {
         let (pem, public) = generate_key().expect("key");
-        let k = crate::schluessel::test_schluessel();
+        let k = crate::encryption::test_key();
         let mut ms = crate::mailserver::test_mailserver();
-        ms.absender_adresse = "post@verein.example.test".into();
+        ms.absender_adresse = address.into();
         ms.dkim = Some(Signing {
             selector: "nl7".into(),
-            domain: "verein.example.test".into(),
-            encrypted_key: k.verschluesseln(&pem),
+            domain: domain_of(address),
+            encrypted_key: k.encrypt(&pem),
         });
         let (from, _) = crate::mailer::absender(&ms).expect("from");
         let mail = crate::mailer::Mail {
@@ -1050,6 +1305,19 @@ mod tests {
             "{raw}"
         );
         assert!(record.starts_with("v=DKIM1; k=rsa; p=MII"));
+        check(&raw, &record).await;
+    }
+
+    #[tokio::test]
+    async fn an_umlaut_domain_gets_a_valid_own_signature() {
+        let (raw, record) = signed_as("post@Prüfung.example.test", "Hallo\r\n", None, vec![]);
+        let unfolded = raw.replace("\r\n ", " ");
+        assert!(unfolded.contains("d=xn--prfung-4ya.example.test;"), "{raw}");
+        assert!(
+            unfolded.contains("post@xn--prfung-4ya.example.test"),
+            "{raw}"
+        );
+        assert!(raw.is_ascii(), "{raw}");
         check(&raw, &record).await;
     }
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden: je Hauptansicht Rechner hell und Handy dunkel.
-# Startet das Programm mit eigener MariaDB und eigenem Mailpit (nur Testdaten unter example.test) und räumt danach
-# nur diese Container ab. Braucht Docker, Rust, Node und img2webp (libwebp). Ausgabe: OUT (Standard target/bewegtbilder-laden,
-# nicht im Repository).
+# Short animations (animated WebP) of the loading placeholders: per main view desktop light and phone dark.
+# Starts the program with its own MariaDB and its own Mailpit (test data under example.test only) and afterwards removes
+# only these containers. Needs Docker, Rust, Node and img2webp (libwebp). Output: OUT (default
+# target/bewegtbilder-laden,
+# not in the repository).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -10,11 +11,11 @@ source scripts/dienste.sh
 DB_NAME=${BEWEGT_DB_NAME:-${CONTAINER_PRAEFIX:-newsletter-rs-bewegt}-mariadb}
 MP_NAME=${BEWEGT_MP_NAME:-${CONTAINER_PRAEFIX:-newsletter-rs-bewegt}-mailpit}
 OUT=${OUT:-$ROOT/target/bewegtbilder-laden}
-TMP=$(mktemp -d)
+run_tmp
 APP_PID=""
 
 aufraeumen() {
-  if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; fi
+  servers_stop
   container_weg "$DB_NAME" "$MP_NAME"
   rm -rf "$TMP"
 }

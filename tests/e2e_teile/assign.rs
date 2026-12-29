@@ -8,7 +8,7 @@ async fn as_assign_recipient_and_person_web_and_assistant() {
     let app = start().await;
     let chef = app.verwalter(&["Verwaltung"]).await;
     let now = chrono::Utc::now();
-    let north = newsletter::mandanten::anlegen(&app.store, "Beispielverein Nord", None, now)
+    let north = newsletter::customer::create(&app.store, "Beispielverein Nord", None, now)
         .await
         .unwrap();
     newsletter::newsletter::abgleichen(&app.store)

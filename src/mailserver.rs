@@ -1,17 +1,17 @@
-//! Mail servers and senders of the installation (card 9BF35111): exactly one is the default of all, a customer may
-//! be assigned another one. Passwort verschlüsselt ([`crate::schluessel`]), Versandgrenzen je Mailserver.
+//! Mail servers and senders of the installation (card 9BF35111): exactly one is the default of all, a customer may be
+//! assigned another one. Password encrypted ([`crate::schluessel`]), send limits per mail server.
 
 use crate::config::SmtpTls;
-use crate::schluessel::Schluessel;
+use crate::encryption::EncryptionKey;
 use crate::store::{Store, StoreError, millis};
 use crate::versand::Limits;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use sqlx::Row;
 
-/// Stufe 1 kennt nur den Mandanten 1 (Konzept, Abschnitt 8).
+/// Stage 1 only knows tenant 1 (concept, section 8).
 pub const MANDANT: u64 = 1;
 
-/// Ein Mailserver, wie er in der Datenbank steht. `passwort` ist verschlüsselt.
+/// A mail server as stored in the database. `passwort` is encrypted.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Mailserver {
     pub id: u64,
@@ -33,10 +33,12 @@ pub struct Mailserver {
     pub updated_at: NaiveDateTime,
     /// The sender signs itself (card CE415332): its key, selector and domain.
     pub dkim: Option<crate::senders::Signing>,
+    /// The account of the mailbox bounces are read from (card A4F0A6C5).
+    pub bounce_username: Option<String>,
 }
 
 impl std::fmt::Debug for Mailserver {
-    // Auch das verschlüsselte Passwort gehört nicht ins Log.
+    // Even the encrypted password does not belong in the log.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Mailserver")
             .field("id", &self.id)
@@ -52,19 +54,19 @@ impl std::fmt::Debug for Mailserver {
 }
 
 impl Mailserver {
-    /// Braucht der Server ein Passwort, das noch fehlt? (z. B. nach der Übernahme ohne `SMTP_PASS`)
+    /// Does the server need a password that is still missing? (e.g. after the takeover without `SMTP_PASS`)
     pub fn passwort_fehlt(&self) -> bool {
         !self.benutzer.is_empty() && self.passwort.is_none()
     }
 
-    /// Ob der gespeicherte Absendername die heutige Prüfung nicht bestünde.
+    /// Whether the stored sender name would fail today's check.
     pub fn absender_mit_adresse(&self) -> bool {
         name_mit_adresse(&self.absender_name)
     }
 
     /// For the UI: everything but the password for whoever manages all servers; for everybody else only name,
     /// sender and limits, never where it connects to or with which account.
-    pub fn json(&self, s: &Schluessel, in_use: u64, operator: bool) -> serde_json::Value {
+    pub fn json(&self, s: &EncryptionKey, in_use: u64, operator: bool) -> serde_json::Value {
         if operator {
             self.full_json(s, in_use)
         } else {
@@ -90,11 +92,11 @@ impl Mailserver {
     }
 
     /// Everything but the password; only for whoever manages all servers.
-    pub fn full_json(&self, s: &Schluessel, in_benutzung: u64) -> serde_json::Value {
+    pub fn full_json(&self, s: &EncryptionKey, in_benutzung: u64) -> serde_json::Value {
         let lesbar = self
             .passwort
             .as_deref()
-            .map(|p| s.entschluesseln(p).err().map(|e| e.to_string()));
+            .map(|p| s.decrypt(p).err().map(|e| e.to_string()));
         serde_json::json!({
             "id": self.id,
             "bezeichnung": self.bezeichnung,
@@ -105,7 +107,7 @@ impl Mailserver {
             "passwort_gespeichert": self.passwort.is_some(),
             "passwort_fehlt": self.passwort_fehlt(),
             "passwort_problem": lesbar.clone().flatten(),
-            // Eine Wahrheit für Karte und Dialog: gespeichert, fehlt oder nicht lesbar (leer ohne Anmeldung).
+            // One truth for card and dialog: stored, missing or unreadable (empty without authentication).
             "passwort_status": match (&lesbar, self.passwort_fehlt()) {
                 (Some(Some(_)), _) => "nicht lesbar",
                 (Some(None), _) => "gespeichert",
@@ -113,7 +115,7 @@ impl Mailserver {
                 (None, false) => "",
             },
             "absender_name": self.absender_name,
-            // Früher gespeicherte Namen werden nicht geändert, nur benannt.
+            // Previously stored names are not changed, only named.
             "absender_hinweis": self.absender_mit_adresse().then_some(
                 "Der Absendername enthält eine E-Mail-Adresse oder die Zeichen < >. In Postfächern wirkt das wie \
                  eine Fälschung. Bitte über „Bearbeiten“ nur den Namen eintragen, zum Beispiel „Praxis Muster“.",
@@ -147,7 +149,7 @@ pub fn tls_lesen(t: &str) -> Option<SmtpTls> {
     }
 }
 
-/// Eingabe zum Anlegen oder Ändern. `passwort`: `None` oder leer = unverändert lassen.
+/// Input for creating or changing. `passwort`: `None` or empty = leave unchanged.
 #[derive(Clone, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(default)]
 pub struct Eingabe {
@@ -180,7 +182,7 @@ impl std::fmt::Debug for Eingabe {
     }
 }
 
-/// Liegt die Adresse im eigenen Rechner oder in einem nicht öffentlichen Netz?
+/// Is the address on the own machine or in a non-public network?
 fn ist_intern(ip: std::net::IpAddr) -> bool {
     use std::net::{IpAddr, Ipv4Addr};
     match ip {
@@ -212,9 +214,9 @@ fn ist_intern(ip: std::net::IpAddr) -> bool {
             a.is_loopback()
                 || a.is_unspecified()
                 || a.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00 // eindeutig lokal fc00::/7
+                || (s[0] & 0xfe00) == 0xfc00 // unique local fc00::/7
                 || (s[0] & 0xffc0) == 0xfe80 // Link-Local
-                || (s[0] & 0xffc0) == 0xfec0 // Site-Local (veraltet)
+                || (s[0] & 0xffc0) == 0xfec0 // Site-Local (deprecated)
                 || s[..6] == [0; 6] // IPv4-kompatibel ::a.b.c.d (veraltet)
                 || (s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && eingebettet(s[6], s[7])) // NAT64
                 || (s[0] == 0x2002 && eingebettet(s[1], s[2])) // 6to4
@@ -222,10 +224,10 @@ fn ist_intern(ip: std::net::IpAddr) -> bool {
     }
 }
 
-/// Auflösung von Name und Port zu Adressen (in Tests ersetzbar).
+/// Resolution of name and port to addresses (replaceable in tests).
 pub type AufloeserFn = dyn Fn(&str, u16) -> Vec<std::net::IpAddr> + Send + Sync;
 
-/// Warum ein Ziel nicht benutzt wird.
+/// Why a target is not used.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZielFehler {
     NichtGefunden,
@@ -247,11 +249,11 @@ impl std::fmt::Display for ZielFehler {
     }
 }
 
-/// Löst das Ziel eines Mailservers einmal auf und prüft das Ergebnis. Ohne Freigabe des Betreibers (Seite „Server“;
-/// in Tests der Testhaken) sind Adressen im eigenen Rechner, in privaten und in Link-Local-Netzen nicht erlaubt, auch
-/// nicht über einen Namen, der dorthin auflöst; sonst ließe sich über Test-Mail und Versand das Netz des Betreibers
-/// abtasten. Wer verbindet, nimmt die zurückgegebene Adresse (IPv4 zuerst) und löst nicht noch einmal auf: ein zweites
-/// Auflösen könnte eine andere, innere Adresse liefern (DNS-Rebinding). `aufloeser` ersetzt in Tests das System-DNS.
+/// Resolves the target of a mail server once and checks the result. Without the operator's approval (page „Server“; in
+/// tests the test hook) addresses on the own machine, in private and link-local networks are not allowed, not even via
+/// a name that resolves there; otherwise the operator's network could be probed through test mail and sending. Whoever
+/// connects takes the returned address (IPv4 first) and does not resolve again: a second resolution could yield
+/// another, internal address (DNS rebinding). `aufloeser` replaces the system DNS in tests.
 pub async fn ziel_aufloesen(
     host: &str,
     port: u16,
@@ -279,13 +281,13 @@ pub async fn ziel_aufloesen(
     Ok(adressen)
 }
 
-/// Prüft das Ziel beim Anlegen, Ändern und vor der Test-Mail (Fehlertext für die Oberfläche).
+/// Checks the target when creating, changing and before the test mail (error text for the UI).
 pub async fn ziel_pruefen(host: &str, port: u32, intern_erlaubt: bool) -> Result<(), StoreError> {
     if intern_erlaubt || host.trim().is_empty() {
         return Ok(());
     }
     let Ok(port) = u16::try_from(port) else {
-        return Ok(()); // die übrigen Prüfungen lehnen den Port ab
+        return Ok(()); // the other checks reject the port
     };
     ziel_aufloesen(host, port, false, None)
         .await
@@ -293,15 +295,15 @@ pub async fn ziel_pruefen(host: &str, port: u32, intern_erlaubt: bool) -> Result
         .map_err(|e| ungueltig(&e.to_string()))
 }
 
-/// Höchstwert einer Versandgrenze.
+/// Maximum value of a send limit.
 const MAX_GRENZE: u32 = 1_000_000;
 
 fn ungueltig(t: &str) -> StoreError {
     StoreError::State(t.to_string())
 }
 
-/// Steht im Absendernamen eine E-Mail-Adresse oder eine spitze Klammer? Postfächer zeigen dann „Name <a@b>“ vor der
-/// eigentlichen Adresse, was wie eine Fälschung wirkt. Ein „@“ ohne Adresse dahinter („Praxis @ Muster“) ist ein Name.
+/// Does the sender name contain an e-mail address or an angle bracket? Mailboxes then show „Name <a@b>“ before the
+/// actual address, which looks like a forgery. An „@“ without an address behind it („Praxis @ Muster“) is a name.
 pub(crate) fn name_mit_adresse(name: &str) -> bool {
     name.contains(['<', '>'])
         || name
@@ -337,7 +339,7 @@ impl Eingabe {
         }
     }
 
-    /// Prüft und bereinigt die Eingabe; Fehlertexte in einfacher Sprache.
+    /// Checks and cleans the input; error texts in plain language.
     pub fn pruefen(&self) -> Result<(Eingabe, SmtpTls), StoreError> {
         let mut e = self.clone();
         for f in [
@@ -431,7 +433,7 @@ const SELECT: &str = "SELECT customer_id AS mandant_id, id, label, host, port, t
                       sender_name, sender_address, reply_to, per_minute, per_hour, per_day, updated_at, \
                       CAST(is_default AS SIGNED) AS is_default, \
                       CAST(is_installation_default AS SIGNED) AS is_installation_default, \
-                      dkim_mode, dkim_selector, dkim_private_key \
+                      dkim_mode, dkim_selector, dkim_private_key, bounce_username \
                       FROM customer_mailservers";
 
 /// One server regardless of any customer (`mandant_id` 0, used by nobody in particular).
@@ -445,7 +447,7 @@ const SELECT_SERVER: &str = "SELECT CAST(0 AS UNSIGNED) AS mandant_id, m.id, m.b
                              CAST(0 AS SIGNED) AS is_default, \
                              CAST(EXISTS (SELECT 1 FROM senders d WHERE d.is_default = 1 AND d.mail_server_id = m.id) \
                                   AS SIGNED) AS is_installation_default, \
-                             p.dkim_mode, p.dkim_selector, p.dkim_private_key \
+                             p.dkim_mode, p.dkim_selector, p.dkim_private_key, m.bounce_username \
                              FROM mailserver m \
                              LEFT JOIN senders p ON p.id = (SELECT MIN(x.id) FROM senders x WHERE x.mail_server_id = m.id) \
                              WHERE m.id = ?";
@@ -473,6 +475,7 @@ fn aus_zeile(r: &sqlx::mysql::MySqlRow) -> Result<Mailserver, StoreError> {
         default_for_all: r.try_get::<i64, _>("is_installation_default")? != 0,
         updated_at: r.try_get("updated_at")?,
         dkim: signing(r)?,
+        bounce_username: r.try_get("bounce_username")?,
     })
 }
 
@@ -516,6 +519,7 @@ pub fn test_mailserver() -> Mailserver {
         default_for_all: true,
         updated_at: NaiveDateTime::default(),
         dkim: None,
+        bounce_username: None,
     }
 }
 
@@ -575,7 +579,7 @@ impl Store {
         }
     }
 
-    /// Der Mailserver eines Versands: der eingetragene, sonst der des Kunden.
+    /// The mail server of a send: the recorded one, otherwise the customer's.
     pub async fn mailserver_fuer(
         &self,
         gewaehlt: Option<u64>,
@@ -592,7 +596,7 @@ impl Store {
 
     /// Unfinished sends of the customer `m.mandant_id` over this server.
     pub async fn mailserver_in_benutzung(&self, m: &Mailserver) -> Result<u64, StoreError> {
-        // nl-frei: Kundenebene (`mailserver.verwalten`): zählt Versände je Mailserver
+        // nl-frei: customer level (`mailserver.verwalten`): counts sends per mail server
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM campaigns WHERE mandant_id = ? AND status <> 'done' \
              AND (mailserver_id = ? OR (mailserver_id IS NULL AND ?))",
@@ -621,7 +625,7 @@ impl Store {
     pub async fn mailserver_anlegen(
         &self,
         e: &Eingabe,
-        s: &Schluessel,
+        s: &EncryptionKey,
         now: DateTime<Utc>,
     ) -> Result<u64, StoreError> {
         let (e, _) = e.pruefen()?;
@@ -629,7 +633,7 @@ impl Store {
             .passwort
             .as_deref()
             .filter(|p| !p.is_empty() && !e.benutzer.is_empty())
-            .map(|p| s.verschluesseln(p));
+            .map(|p| s.encrypt(p));
         let id = sqlx::query(
             "INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, benutzer, passwort, absender_name, \
              absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, created_at, updated_at) \
@@ -661,7 +665,14 @@ impl Store {
                 standard: e.standard,
                 ..Default::default()
             };
-            self.sender_create(&sender, s, now).await?;
+            if let Err(refused) = self.sender_create(&sender, s, now).await {
+                // Nothing of a refused creation stays behind.
+                sqlx::query("DELETE FROM mailserver WHERE id = ?")
+                    .bind(id)
+                    .execute(self.pool())
+                    .await?;
+                return Err(refused);
+            }
         }
         Ok(id)
     }
@@ -672,7 +683,7 @@ impl Store {
         &self,
         id: u64,
         e: &Eingabe,
-        s: &Schluessel,
+        s: &EncryptionKey,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         let (checked, tls) = e.pruefen()?;
@@ -700,6 +711,15 @@ impl Store {
         .bind(id)
         .execute(self.pool())
         .await?;
+        if !old.host.eq_ignore_ascii_case(&checked.host) {
+            // SPF was checked for the former host.
+            sqlx::query(
+                "UPDATE senders SET dns_state = 'unchecked', dns_missing = '', dns_warnings = '' WHERE mail_server_id = ?",
+            )
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        }
         self.hold_sends(&old).await
     }
 
@@ -725,13 +745,12 @@ impl Store {
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
-        // nl-frei: Kundenebene (`mailserver.verwalten`, operator): only customer names
+        // nl-frei: customer level (`mailserver.verwalten`, operator): only customer names
         let used: Vec<String> = sqlx::query_scalar(
-            "SELECT k.name FROM mandanten k WHERE k.default_global_mailserver_id = ? \
-             OR EXISTS (SELECT 1 FROM campaigns c WHERE c.mandant_id = k.id AND c.mailserver_id = ? \
-                        AND c.status <> 'done') ORDER BY k.name, k.id",
+            "SELECT k.name FROM mandanten k \
+             WHERE EXISTS (SELECT 1 FROM campaigns c WHERE c.mandant_id = k.id AND c.mailserver_id = ? \
+                           AND c.status <> 'done') ORDER BY k.name, k.id",
         )
-        .bind(id)
         .bind(id)
         .fetch_all(&mut *tx)
         .await?;
@@ -750,13 +769,13 @@ impl Store {
         Ok(m)
     }
 
-    /// Gesendete und gerade in Arbeit befindliche Mails der letzten Minute, Stunde und 24 Stunden je
-    /// Mailserver (Newsletter ohne gewählten Mailserver zählen beim Standard). Grundlage der Drosselung.
+    /// Mails sent and currently in progress in the last minute, hour and 24 hours per mail server (newsletters without
+    /// a chosen mail server count towards the default). Basis of the throttling.
     pub async fn send_counts_je_mailserver(
         &self,
         now: DateTime<Utc>,
     ) -> Result<std::collections::HashMap<u64, crate::versand::SendCounts>, StoreError> {
-        // nl-frei: Kundenebene (`mailserver.verwalten`): Mengengrenzen je Mailserver, nur Zahlen
+        // nl-frei: customer level (`mailserver.verwalten`): volume limits per mail server, numbers only
         let zeilen: Vec<(Option<u64>, i64, i64, i64)> = sqlx::query_as(
             "SELECT COALESCE(c.mailserver_id, s.id) AS ms, \
                CAST(COALESCE(SUM(d.status = 'sending' OR d.sent_at > ?), 0) AS SIGNED), \
@@ -811,9 +830,9 @@ impl Store {
     }
 }
 
-/// Ein gespeichertes Passwort gilt nur für das Ziel, für das es eingegeben wurde: Wechselt Server, Port oder
-/// Benutzer (oder fällt die Verschlüsselung weg), muss es neu eingegeben werden.
-fn kept_password(alt: &Mailserver, e: &Eingabe, tls: SmtpTls, s: &Schluessel) -> Option<String> {
+/// A stored password only applies to the target it was entered for: if server, port or user change (or encryption is
+/// dropped), it must be entered again.
+fn kept_password(alt: &Mailserver, e: &Eingabe, tls: SmtpTls, s: &EncryptionKey) -> Option<String> {
     let ziel_gleich = alt.host.eq_ignore_ascii_case(&e.host)
         && u32::from(alt.port) == e.port
         && alt.benutzer == e.benutzer
@@ -822,7 +841,7 @@ fn kept_password(alt: &Mailserver, e: &Eingabe, tls: SmtpTls, s: &Schluessel) ->
         return None;
     }
     match e.passwort.as_deref().filter(|p| !p.is_empty()) {
-        Some(p) => Some(s.verschluesseln(p)),
+        Some(p) => Some(s.encrypt(p)),
         None if ziel_gleich => alt.passwort.clone(),
         None => None,
     }
@@ -838,6 +857,19 @@ pub struct SendConfig {
     pub sender_name: String,
     pub sender_address: String,
     pub reply_to: String,
+    /// How that sender signed when the send was approved; absent in sends approved before 0.26.3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<FrozenSignature>,
+}
+
+/// The signature way kept with an approved send, so that later changes of senders cannot mix it up.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FrozenSignature {
+    /// Whether the program signs with the sender's own key.
+    pub own: bool,
+    pub selector: String,
+    /// Encrypted like in `senders`; the key rotation re-encrypts it.
+    pub encrypted_key: String,
 }
 
 impl SendConfig {
@@ -850,6 +882,7 @@ impl SendConfig {
             sender_name: m.absender_name.clone(),
             sender_address: m.absender_adresse.clone(),
             reply_to: m.antwort_an.clone(),
+            signature: None,
         }
     }
 
@@ -863,6 +896,13 @@ impl SendConfig {
         m.absender_name.clone_from(&self.sender_name);
         m.absender_adresse.clone_from(&self.sender_address);
         m.antwort_an.clone_from(&self.reply_to);
+        if let Some(s) = &self.signature {
+            m.dkim = s.own.then(|| crate::senders::Signing {
+                selector: s.selector.clone(),
+                domain: crate::senders::domain_of(&self.sender_address),
+                encrypted_key: s.encrypted_key.clone(),
+            });
+        }
     }
 }
 
@@ -873,10 +913,10 @@ impl Store {
         &self,
         id: u64,
         e: &Eingabe,
-        s: &Schluessel,
+        s: &EncryptionKey,
     ) -> Result<Vec<Mailserver>, StoreError> {
         let old = self.installation_server(id).await?;
-        // nl-frei: Kundenebene (`mailserver.verwalten`, operator): only whether anybody uses it
+        // nl-frei: customer level (`mailserver.verwalten`, operator): only whether anybody uses it
         let used: bool = sqlx::query_scalar(
             "SELECT ? OR EXISTS (SELECT 1 FROM customer_senders WHERE mail_server_id = ?) \
              OR EXISTS (SELECT 1 FROM campaigns WHERE mailserver_id = ? AND status <> 'done')",
@@ -957,7 +997,7 @@ pub fn no_sender(label: &str) -> String {
     )
 }
 
-/// Test-Mail eines Mailservers an die angemeldete Person.
+/// Test mail of a mail server to the signed-in person.
 pub fn test_mail(m: &Mailserver, an: &str) -> crate::mailer::Mail {
     crate::mailer::Mail {
         to: an.to_string(),
@@ -974,7 +1014,7 @@ pub fn test_mail(m: &Mailserver, an: &str) -> crate::mailer::Mail {
     }
 }
 
-/// Eingabe für Tests: Mailserver ohne Anmeldung und Verschlüsselung, Grenzen großzügig (nie im Betrieb).
+/// Input for tests: mail server without authentication and encryption, generous limits (never in production).
 #[cfg(any(test, feature = "testhilfen"))]
 pub fn test_eingabe(bezeichnung: &str, host: &str, port: u16, absender_adresse: &str) -> Eingabe {
     Eingabe {
@@ -994,12 +1034,12 @@ pub fn test_eingabe(bezeichnung: &str, host: &str, port: u16, absender_adresse: 
     }
 }
 
-/// Grund eines gescheiterten Versands über einen Mailserver in einfacher Sprache (für die Test-Mail).
+/// Reason of a failed send over a mail server in plain language (for the test mail).
 pub fn fehler_einfach(roh: &str) -> String {
     let r = roh.to_ascii_lowercase();
     let hat = |w: &[&str]| w.iter().any(|x| r.contains(x));
     if r.contains("passwort") {
-        // Eigene Meldungen (Passwort fehlt oder lässt sich nicht lesen) sind schon in einfacher Sprache.
+        // Own messages (password missing or unreadable) are already in plain language.
         return roh.trim_start_matches("SMTP: ").to_string();
     }
     if hat(&[
@@ -1016,6 +1056,7 @@ pub fn fehler_einfach(roh: &str) -> String {
          (üblich: STARTTLS mit Port 587 oder TLS mit Port 465)."
             .into()
     } else if hat(&[
+        "keine antwort",
         "connection",
         "network",
         "timed out",
@@ -1037,7 +1078,7 @@ pub fn fehler_einfach(roh: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Interne Bereiche, auch über die selteneren IPv6-Schreibweisen (Verpacken einer IPv4-Adresse).
+    /// Internal ranges, also via the rarer IPv6 notations (wrapping an IPv4 address).
     #[test]
     fn interne_adressen_auch_in_ipv6_sonderbereichen() {
         for intern in [
@@ -1048,8 +1089,8 @@ mod tests {
             "fd00::1",
             "fe80::1",
             "fec0::1",         // Site-Local
-            "::ffff:10.0.0.1", // IPv4-abgebildet
-            "::10.0.0.1",      // IPv4-kompatibel
+            "::ffff:10.0.0.1", // IPv4-mapped
+            "::10.0.0.1",      // IPv4-compatible
             "64:ff9b::a00:1",  // NAT64 -> 10.0.0.1
             "64:ff9b::7f00:1", // NAT64 -> 127.0.0.1
             "2002:a00:1::1",   // 6to4 -> 10.0.0.1
@@ -1127,7 +1168,7 @@ mod tests {
         assert!(falsch(&|e| e.tls = "none".into()).contains("Verschlüsselung"));
         assert!(falsch(&|e| e.tls = "quatsch".into()).contains("Verschlüsselung"));
         assert!(falsch(&|e| e.antwort_an = "x".into()).contains("Antworten"));
-        // Ohne Benutzer ist „ohne Verschlüsselung“ erlaubt (Testserver).
+        // Without a user „ohne Verschlüsselung“ is allowed (test server).
         let mut e = eingabe();
         e.tls = "none".into();
         e.benutzer.clear();

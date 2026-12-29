@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# The CI runs scripts/e2e.sh in parts (E2E_PART). No test may drop out on the way: all parts together run exactly
+# what the full run does, each test once, and a full run of ci.yml starts every part (PARTS in
+# scripts/test_level.py). Runs the real e2e.sh with stand-ins for
+# cargo, node, docker and the services, so it needs neither Docker nor a build.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT=$(pwd)
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$WORK/repo/scripts" "$WORK/bin"
+cp "$ROOT/scripts/e2e.sh" "$WORK/repo/scripts/e2e.sh"
+
+cat >"$WORK/repo/scripts/dienste.sh" <<'EOF'
+DB_ROOT_PW=testpw TEST_SCHLUESSEL=key
+run_tmp() { TMP=$(mktemp -d); }
+neue_db() { :; }
+app_start() { APP_PID=""; BASE=http://127.0.0.1:1 APP_DB_URL=mysql://stand-in; }
+app_befehl() { echo link; }
+app_stopp() { :; }
+servers_stop() { :; }
+playwright_bereit() { :; }
+EOF
+for tool in cargo node; do
+  cat >"$WORK/bin/$tool" <<EOF
+#!/usr/bin/env bash
+case "$tool \$*" in
+  "node -e"*) echo 1 ;;
+  "cargo build"*) ;;
+  "node "*claude-mock.mjs*) echo 1 >"\$2" ;;
+  *) args="\$*"; echo "$tool \${args//$WORK\/repo\//}" >>"\$CALLS" ;;
+esac
+EOF
+done
+for tool in docker openssl; do printf '#!/bin/sh\nexit 0\n' >"$WORK/bin/$tool"; done
+chmod +x "$WORK"/bin/*
+
+run() { # PART: prints the tests it runs, one per line, sorted
+  : >"$WORK/calls"
+  env -i PATH="$WORK/bin:/usr/bin:/bin" HOME="$HOME" TMPDIR="$WORK" CALLS="$WORK/calls" E2E_PART="$1" E2E_EXTERN=1 ${2:+"$2"} \
+    TEST_DATABASE_URL=x E2E_SMTP_ADDR=x E2E_MAILPIT_API=x "$BASH" "$WORK/repo/scripts/e2e.sh" >"$WORK/out" 2>&1 ||
+    { cat "$WORK/out" >&2; echo "FAIL e2e.sh with E2E_PART='$1'" >&2; return 1; }
+  sort "$WORK/calls"
+}
+fail() { echo "FAIL $*" >&2; exit 1; }
+
+full=$(run "")
+[[ $(grep -c . <<<"$full") -gt 30 ]] || fail "the full run lists too little: $full"
+parts=$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$ROOT/scripts" python3 -c 'import test_level; print(*test_level.PARTS)')
+[[ -n "$parts" ]] || fail "test_level.py names no parts"
+all=""
+for part in $parts; do
+  one=$(run "$part")
+  [[ -n "$one" ]] || fail "part $part runs nothing"
+  echo "$part: $(grep -c . <<<"$one") test runs"
+  all+="$one"$'\n'
+done
+diff <(echo "$full") <(printf %s "$all" | sort) || fail "the parts together differ from the full run (< full, > parts)"
+if run no-such-part >/dev/null 2>&1; then fail "an unknown part must stop the script"; fi
+echo "ok    the parts $parts together run exactly the full run"
+# A small run sets one switch of one area (scripts/test_level.py): its own browser suites run, no other one.
+switches=$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$ROOT/scripts" python3 -c '
+import test_level
+for area in test_level.AREAS.values():
+    if area.get("browser"):
+        print(area["browser"], *(p for p in area["paths"] if p.startswith("e2e/")))')
+while read -r switch suites; do
+  one=$(run "" "$switch=1") || exit 1
+  ran=$(grep '^node ' <<<"$one" | grep -v claude-mock)
+  read -ra expected <<<"$suites"
+  [[ $(grep -c . <<<"$ran") == "${#expected[@]}" ]] || fail "$switch must run only $suites, ran: $one"
+  for suite in "${expected[@]}"; do grep -q "/$suite\$" <<<"$ran" || fail "$switch must run $suite, ran: $one"; done
+done <<<"$switches"
+echo "ok    each switch of a small run runs only its own suites"

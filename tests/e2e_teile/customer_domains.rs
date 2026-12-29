@@ -430,7 +430,7 @@ impl App {
             .header("x-newsletter-zeit", time.to_string())
             .header(
                 "x-newsletter-signatur",
-                newsletter::website::signatur(key, time, body.as_bytes()),
+                newsletter::website::signature(key, time, body.as_bytes()),
             )
             .body(body)
             .send()
@@ -528,12 +528,7 @@ async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable(
     assert_eq!(s, 200, "{a}");
     let key = a["key"].as_str().unwrap().to_string();
     let (s, a) = app
-        .k_post(
-            &chef,
-            1,
-            "settings",
-            json!({"ueberschrift": "Neue Überschrift"}),
-        )
+        .k_post(&chef, 1, "settings", json!({"thema": "Neues Thema"}))
         .await;
     assert_eq!(s, 200, "{a}");
 
@@ -585,13 +580,15 @@ async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable(
 
 /// The example page of the SDK served by PHP's built-in server, as on the customer's website.
 struct PhpSite {
+    /// Declared first: it ends before the server it watches.
+    _watcher: Proc,
     _child: Proc,
     url: String,
     _dir: std::path::PathBuf,
 }
 
 async fn php_site(system_url: &str, key: &str) -> PhpSite {
-    let dir = std::env::temp_dir().join(unique("website-a"));
+    let dir = testdb::temp_dir().join(unique("website-a"));
     let public = dir.join("public");
     std::fs::create_dir_all(&public).unwrap();
     std::fs::copy(
@@ -623,6 +620,19 @@ async fn php_site(system_url: &str, key: &str) -> PhpSite {
             .spawn()
             .expect("php -S"),
     );
+    // PHP knows nothing about this process: a watcher ends it when the test run is killed.
+    let watcher = Proc(
+        Command::new("sh")
+            .args([
+                "-c",
+                "while kill -0 $2 2>/dev/null; do kill -0 $1 2>/dev/null || kill $2; sleep 1; done",
+                "sh",
+                &std::process::id().to_string(),
+                &child.0.id().to_string(),
+            ])
+            .spawn()
+            .expect("watcher for php -S"),
+    );
     let url = format!("http://127.0.0.1:{port}/newsletter.php");
     for _ in 0..100 {
         if reqwest::get(format!("{url}?action=check&c=x"))
@@ -634,6 +644,7 @@ async fn php_site(system_url: &str, key: &str) -> PhpSite {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     PhpSite {
+        _watcher: watcher,
         _child: child,
         url,
         _dir: dir,
@@ -976,6 +987,26 @@ async fn cd_way_a_page_serves_photos_of_its_customer() {
             .unwrap();
         assert_eq!(r.status(), 404, "{id}");
     }
+    // A PDF arrives as a document with a name of its own, byte for byte.
+    let pdf = example_pdf("Flyer");
+    sqlx::query("UPDATE media SET mime = 'application/pdf', data = ? WHERE token = ?")
+        .bind(&pdf)
+        .bind(&token)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let r = app
+        .http
+        .get(format!("{}?action=photo&id={token}", site.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.headers()["content-type"], "application/pdf");
+    assert_eq!(
+        r.headers()["content-disposition"],
+        "inline; filename=\"document.pdf\""
+    );
+    assert_eq!(r.bytes().await.unwrap().to_vec(), pdf);
     // Other file types keep their content type, under `photo` (mails) and `media`.
     sqlx::query("UPDATE media SET mime = 'image/png', data = ? WHERE token = ?")
         .bind(b"\x89PNG\r\n\x1a\n not a real image".to_vec())
@@ -1021,6 +1052,7 @@ async fn cd_website_files_can_be_downloaded_in_the_administration() {
         "newsletter.php",
         "newsletter-sdk/src/autoload.php",
         "newsletter-sdk/src/LinkPage.php",
+        "newsletter-sdk/LICENSE",
     ] {
         assert!(names.iter().any(|n| n == wanted), "{wanted} in {names:?}");
     }
@@ -1187,6 +1219,59 @@ async fn cd_mcp_reads_and_sets_form_address() {
     assert!(d["link_page"].is_null() && d["link_host"].is_null(), "{d}");
 }
 
+/// The address in mails of a newsletter has one tool, `link_address_set` (card 5F17216F): the choice moved out of
+/// the settings in the administration and for the assistant alike, and works on the links in mails as before.
+#[tokio::test]
+async fn cd_mcp_link_address_set_changes_links_in_mails() {
+    let app = start_with(None, None, &[("NEWSLETTER_LINK_CHECK_LOCAL", "on")]).await;
+    let listen = app.base.trim_start_matches("http://").to_string();
+    let mut mcp = app.mcp(&[
+        ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ("NEWSLETTER_LISTEN", listen.as_str()),
+    ]);
+    let set = "link_address_set";
+
+    // The settings tool no longer changes the address and says where it went.
+    let (f, t, _) = mcp.werkzeug("newsletter_settings_save", json!({"link_mode": "system"}));
+    assert!(f && t.contains(set), "{t}");
+
+    // Only after the person's yes.
+    let mut args = json!({"mode": "subdomain", "host": PRAXIS_HOST});
+    let (f, t, d) = mcp.werkzeug(set, args.clone());
+    assert!(!f && d["changed"] == false, "{t}");
+    args["confirmation_code"] = d["confirmation_code"].clone();
+    let (f, t, d) = mcp.werkzeug(set, args);
+    assert!(!f && d["changed"] == true, "{t}");
+    assert_eq!(d["url"], format!("https://{PRAXIS_HOST}"), "{d}");
+
+    let member = unique("adresse");
+    let r = app
+        .post_json(
+            "/api/subscribe",
+            json!({"email": member, "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let id = app.mail_id(&member, "Bitte bestätigen Sie").await;
+    let l = link(&app.mail_text(&id).await, "/confirm");
+    assert!(l.starts_with(&format!("https://{PRAXIS_HOST}/")), "{l}");
+
+    // A failed check says why and changes nothing.
+    let mut bad = json!({"mode": "website", "url": "https://www.example.test/seite"});
+    let (_, _, d) = mcp.werkzeug(set, bad.clone());
+    bad["confirmation_code"] = d["confirmation_code"].clone();
+    let (f, t, _) = mcp.werkzeug(set, bad);
+    assert!(f && t.contains(".php"), "{t}");
+    let (f, t, d) = mcp.werkzeug("newsletter_settings", json!({}));
+    assert!(!f && d["link_mode"] == "subdomain", "{t} {d}");
+
+    let mut back = json!({"mode": "system"});
+    let (_, _, d) = mcp.werkzeug(set, back.clone());
+    back["confirmation_code"] = d["confirmation_code"].clone();
+    let (f, t, d) = mcp.werkzeug(set, back);
+    assert!(!f && d["changed"] == true, "{t}");
+}
+
 impl App {
     /// Signed call as a freshly downloaded page sends it: English header names.
     pub(crate) async fn website_call(&self, path: &str, key: &str, body: Value) -> (u16, Value) {
@@ -1199,7 +1284,7 @@ impl App {
             .header("x-newsletter-time", time.to_string())
             .header(
                 "x-newsletter-signature",
-                newsletter::website::signatur(key, time, body.as_bytes()),
+                newsletter::website::signature(key, time, body.as_bytes()),
             )
             .body(body)
             .send()

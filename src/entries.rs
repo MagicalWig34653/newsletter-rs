@@ -59,6 +59,12 @@ impl Store {
     }
 
     async fn try_record_entry(&self, e: &Entry<'_>) -> Result<(), StoreError> {
+        // A deleted and blocked address is not stored again, only its check value stays.
+        let mut conn = self.pool().acquire().await?;
+        if crate::removal::is_blocked(&mut conn, self.mandant(), e.email).await? {
+            return Ok(());
+        }
+        drop(conn);
         let key = norm_key(e.email);
         let label: String = e.label.chars().take(190).collect();
         let tag: Option<String> = e.tag_name.map(|t| t.chars().take(100).collect());
@@ -105,7 +111,7 @@ impl Store {
     /// Saves the note of an address (empty removes it). The caller has checked the right and the length.
     pub async fn set_note(&self, contact_id: u64, note: &str) -> Result<(), StoreError> {
         let note = note.trim();
-        // nl-frei: Aufrufer hat `kontakt_gate` bestanden
+        // nl-frei: the caller has passed `kontakt_gate`
         sqlx::query("UPDATE contacts SET note = ? WHERE id = ? AND mandant_id = ?")
             .bind((!note.is_empty()).then_some(note))
             .bind(contact_id)
@@ -117,7 +123,7 @@ impl Store {
 
     /// The note of an address; empty if there is none.
     pub async fn note_of(&self, contact_id: u64) -> Result<String, StoreError> {
-        // nl-frei: Aufrufer hat `kontakt_gate` bestanden
+        // nl-frei: the caller has passed `kontakt_gate`
         let note: Option<String> =
             sqlx::query_scalar("SELECT note FROM contacts WHERE id = ? AND mandant_id = ?")
                 .bind(contact_id)

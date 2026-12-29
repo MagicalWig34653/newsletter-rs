@@ -4,7 +4,8 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, href, zahl } from '../api.svelte';
+  import { anfrage, href, zahl, zeit } from '../api.svelte';
+  import BounceMailbox, { type Bounces } from '../BounceMailbox.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import ObjectHistory from '../ObjectHistory.svelte';
@@ -12,6 +13,7 @@
   import Laden from '../Laden.svelte';
   import MailServerCheck from '../MailServerCheck.svelte';
   import Meldung from '../Meldung.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
 
   /**
    * Mail servers belong to the whole installation (card 9BF35111) and are only the access (card CE415332): which
@@ -42,6 +44,8 @@
     assigned_to?: string[];
     /** The senders going out over it („Name <Adresse>“). */
     senders: string[];
+    /** Operator only: where returned mail is collected from. */
+    bounces?: Bounces | null;
   };
 
   type Formular = {
@@ -65,11 +69,12 @@
   let liste = $state<Mailserver[] | null>(null);
   let operator = $state(false);
   let fehler = $state<string | null>(null);
-  /** Rückmeldung; mit `bei` steht sie an der Karte dieses Mailservers, sonst über der Liste. */
+  /** Feedback; with `bei` it stands at the card of that mail server, otherwise above the list. */
   let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string; bei?: number } | null>(null);
   let laeuft = $state(false);
   let testLaeuft = $state<number | null>(null);
   let checking = $state<Mailserver | null>(null);
+  let collecting = $state<Mailserver | null>(null);
 
   let offen = $state(false);
   let bearbeitet = $state<Mailserver | null>(null);
@@ -116,7 +121,7 @@
 
   const ganz = (t: string) => (/^\d+$/.test(t.trim()) ? Number(t.trim()) : -1);
 
-  // Die Ablehnung steht ganz unten im Dialog, hinter dem festen Fußbereich: in die Mitte holen.
+  // The refusal is at the very bottom of the dialog, behind the fixed footer: bring it to the middle.
   function zeigen(el: HTMLElement) {
     el.scrollIntoView({ block: 'center' });
   }
@@ -160,7 +165,7 @@
       const altId = bearbeitet?.id;
       const testSentTo = (r.daten as { test_sent_to?: string | null } | null)?.test_sent_to;
       await laden();
-      // Kein Erfolgssignal, wenn danach doch etwas fehlt (Passwort weg, weil das Ziel gewechselt hat).
+      // No success signal if something is still missing afterwards (password gone because the target changed).
       const jetzt = (liste ?? []).find((m) => m.id === (altId ?? neuId));
       meldung = jetzt?.passwort_fehlt
         ? { art: 'warnung', text: `„${name}“ ist gespeichert, aber das Passwort fehlt: Bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.` }
@@ -192,7 +197,7 @@
 
   const newsletterNames = (names: string[]) => names.map((n) => `„${n}“`).join(', ');
 
-  /** Warum ein Mailserver nicht gelöscht werden kann, oder null. */
+  /** Why a mail server cannot be deleted, or null. */
   function loeschSperre(m: Mailserver): string | null {
     if (m.senders.length) return `Absender versenden darüber: ${m.senders.join(', ')}. Wählen Sie dort unter „Absender“ zuerst einen anderen Mailserver.`;
     if (m.in_benutzung > 0) return `Er ist für ${m.in_benutzung === 1 ? 'einen Versand' : `${zahl(m.in_benutzung)} Versände`} eingeplant, der noch nicht fertig ist.`;
@@ -200,9 +205,9 @@
   }
 
   /**
-   * Das gespeicherte Passwort gilt nur für das Ziel, für das es eingegeben wurde (wie im Programm: Server ohne
-   * Groß-/Kleinschreibung, Port, Benutzer, und keine Verschlüsselung statt einer vorhandenen). Ändert sich eines
-   * davon, geht es beim Speichern verloren und muss neu eingegeben werden.
+   * The stored password applies only to the target it was entered for (as in the program: server ignoring
+   * case, port, user, and no encryption instead of an existing one). If one of these changes,
+   * it is lost on saving and has to be entered again.
    */
   const zielGeaendert = $derived(
     !!bearbeitet &&
@@ -215,7 +220,7 @@
   );
   const passwortNeuNoetig = $derived(zielGeaendert && f.passwort === '');
 
-  /** Hinweis unter dem Passwortfeld; passt zum Stand an der Karte (gespeichert, fehlt, nicht lesbar). */
+  /** Note below the password field; matches the state on the card (stored, missing, unreadable). */
   const passwortHinweis = $derived(
     zielGeaendert
       ? 'Sie haben Server, Port, Benutzer oder Verschlüsselung geändert. Das gespeicherte Passwort gilt nur für das bisherige Ziel; bitte geben Sie es neu ein.'
@@ -267,15 +272,15 @@
         <li class="list-row flex min-w-0 flex-col gap-3 rounded-xl border p-4">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <strong class="truncate">{m.bezeichnung}</strong>
-              {#if m.used_here && liste.length > 1}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">Versendet diesen Newsletter</span>{/if}
+              <strong class="min-w-0 [overflow-wrap:anywhere]">{m.bezeichnung}</strong>
+              {#if m.used_here && liste.length > 1}<span class="rounded-sm border px-2 text-xs font-medium text-muted-foreground">Versendet diesen Newsletter</span>{/if}
             </div>
-            <div class="truncate text-sm text-muted-foreground">{m.senders.length ? `Absender: ${m.senders.join(', ')}` : 'Noch kein Absender'}</div>
+            <div class="text-sm [overflow-wrap:anywhere] text-muted-foreground">{m.senders.length ? `Absender: ${m.senders.join(', ')}` : 'Noch kein Absender'}</div>
           </div>
           {#if m.passwort_fehlt}
-            <Meldung art="warnung">Passwort fehlt – bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.</Meldung>
+            <Meldung art="fehler">Passwort fehlt – bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.</Meldung>
           {:else if m.passwort_problem}
-            <Meldung art="warnung">{m.passwort_problem}</Meldung>
+            <Meldung art="fehler">{m.passwort_problem}</Meldung>
           {/if}
           <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             {#if operator}
@@ -286,6 +291,15 @@
             <dt class="text-muted-foreground">Höchstens</dt><dd class="m-0">{grenze(m.pro_minute)} pro Minute, {grenze(m.pro_stunde)} pro Stunde, {grenze(m.pro_tag)} pro Tag</dd>
             {#if operator}
               <dt class="text-muted-foreground">Genutzt von</dt><dd class="m-0 min-w-0 break-words">{m.assigned_to?.length ? `Newsletter ${newsletterNames(m.assigned_to)}` : 'noch keinem Newsletter'}</dd>
+              <dt class="text-muted-foreground">Rückläufer</dt>
+              <dd class="m-0 min-w-0 break-words">
+                {#if !m.bounces}<StatusLabel status="neutral" word="Werden nicht abgeholt" />
+                {:else if m.bounces.error}<StatusLabel status="failed" word="Abholen gestört: {m.bounces.error}" />
+                {:else}
+                  <StatusLabel status={m.bounces.checked_at ? 'ok' : 'unchecked'} word="Aus {m.bounces.username}{m.bounces.checked_at ? `, zuletzt ${zeit(m.bounces.checked_at)}` : ', noch nicht abgeholt'}" />
+                {/if}
+                <button type="button" class="ml-1 cursor-pointer text-brand underline underline-offset-2" onclick={() => (collecting = m)} aria-label="Rückläufer abholen {m.bounces ? 'ändern' : 'einrichten'} ({m.bezeichnung})">{m.bounces ? 'Ändern' : 'Einrichten'}</button>
+              </dd>
             {/if}
           </dl>
           <div class="mt-auto flex flex-wrap gap-2">
@@ -305,7 +319,7 @@
             {/if}
           </div>
           {#if !m.senders.length}<p id="ohne-absender-{m.id}" class="m-0 text-xs text-muted-foreground">Eine Test-Mail geht, sobald unter „Absender“ ein Absender diesen Mailserver nutzt. „Verbindung testen“ geht schon jetzt.</p>{/if}
-          <!-- Ergebnis der Test-Mail direkt unter den Knöpfen (Konzept §7). -->
+          <!-- Result of the test mail right below the buttons (concept §7). -->
           {#if meldung && meldung.bei === m.id}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
           {#if sperre && operator}<p id="loesch-grund-{m.id}" class="m-0 text-xs text-muted-foreground">Löschen nicht möglich: {sperre}</p>{/if}
         </li>
@@ -315,6 +329,8 @@
 </div>
 
 <MailServerCheck bind:server={checking} />
+
+<BounceMailbox bind:server={collecting} saved={async (id, text) => { await laden(); meldung = { art: 'ok', bei: id, text }; }} />
 
 <Dialog.Root bind:open={offen}>
   <Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-lg">
@@ -362,7 +378,7 @@
         <Meldung art="warnung">Dieser Mailserver ist in Benutzung. Ändern Sie Postausgang oder Passwort, geht beim Speichern zuerst eine Test-Mail mit den neuen Angaben an Sie. Nur wenn sie rausgeht, wird umgestellt. Ändern sich Server, Port, Verschlüsselung oder Benutzer, werden freigegebene Versände angehalten, bis sie jemand fortsetzt.</Meldung>
       {/if}
       {#if formFehler}<div use:zeigen><Meldung>{formFehler}</Meldung></div>{/if}
-      <!-- Bleibt beim Scrollen unten sichtbar, damit „Speichern“ auch auf kleinen Bildschirmen erreichbar ist. -->
+      <!-- Stays visible at the bottom while scrolling, so that „Speichern“ is reachable on small screens too. -->
       <Dialog.Footer class="sticky -bottom-4 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
         <Button type="button" variant="outline" onclick={() => (offen = false)}>Abbrechen</Button>
         <Button type="submit" disabled={laeuft}>{bearbeitet ? 'Speichern' : 'Anlegen'}</Button>
