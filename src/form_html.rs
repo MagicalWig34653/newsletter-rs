@@ -628,6 +628,16 @@ impl Walk<'_> {
         }
         if name != "label" && self.consents > consents {
             self.consent_beside(&part, children.len(), Beside::Around, start);
+            if name == "legend" {
+                self.problem_at(
+                    start,
+                    "Die Einwilligung steht bitte nicht in der <legend>, sondern darunter.",
+                );
+            }
+            // It would grow with its widest content, and the consent with it.
+            if name == "fieldset" {
+                part = part.styled(&[("min-width", "0")]);
+            }
         }
         if name == "button" && shown.trim().is_empty() {
             self.problem_at(start, "Der Knopf braucht eine Beschriftung.");
@@ -726,7 +736,12 @@ impl Walk<'_> {
 
     fn consent_inside(&mut self, p: &Part, start: usize) {
         if let Part::Element { children, .. } = p {
-            self.consent_beside(p, children.len(), Beside::Inside, start);
+            let place = if p.text().is_empty() {
+                Beside::Empty
+            } else {
+                Beside::Text
+            };
+            self.consent_beside(p, children.len(), place, start);
             for c in children {
                 self.consent_inside(c, start);
             }
@@ -864,16 +879,17 @@ impl Walk<'_> {
 enum Beside {
     Around,
     Label,
-    Inside,
+    /// In the label, with text.
+    Text,
+    /// In the label, without text: the box itself.
+    Empty,
 }
 
-/// Styles allowed on the consent, in it and on the elements around it. The rest (colours, sizes, widths) could hide the
-/// sentence that is stored as what the person read. The website's own CSS can still do that; it is the customer's.
+/// Styles allowed on what carries the sentence: the label, what is around it and the texts in it. All of it takes its
+/// width from the form. Colours, sizes, widths and alignments could hide the sentence that is stored as what the person
+/// read. The website's own CSS can still do that; it is the customer's.
 const CONSENT_PROPERTIES: &[&str] = &[
     "accent-color",
-    "align-content",
-    "align-items",
-    "align-self",
     "border",
     "border-bottom",
     "border-color",
@@ -886,17 +902,11 @@ const CONSENT_PROPERTIES: &[&str] = &[
     "box-sizing",
     "column-gap",
     "display",
-    "flex",
-    "flex-basis",
     "flex-direction",
-    "flex-grow",
-    "flex-shrink",
-    "flex-wrap",
     "font-style",
     "font-weight",
     "gap",
     "hyphens",
-    "justify-content",
     "list-style-type",
     "margin",
     "margin-block",
@@ -916,8 +926,25 @@ const CONSENT_PROPERTIES: &[&str] = &[
     "row-gap",
     "text-align",
     "vertical-align",
-    "width",
 ];
+/// Narrower (px) than this, nobody could read the sentence.
+const MIN_CONSENT_WIDTH: f64 = 200.0;
+
+/// A length in px, generously rounded up; `None` for everything else.
+fn px(word: &str) -> Option<f64> {
+    let end = word
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(word.len());
+    let n: f64 = word[..end].parse().ok()?;
+    match &word[end..] {
+        "" if n == 0.0 => Some(0.0),
+        "px" => Some(n),
+        "pt" => Some(n * 1.34),
+        // As large as in the largest heading.
+        "em" | "rem" => Some(n * 24.0),
+        _ => None,
+    }
+}
 
 /// The spacing (px) this style takes beside the consent; `None` when it has something that is not allowed there.
 fn room(style: &[(String, String)], children: usize, place: Beside) -> Option<f64> {
@@ -926,54 +953,71 @@ fn room(style: &[(String, String)], children: usize, place: Beside) -> Option<f6
         .iter()
         .rfind(|(k, _)| k == "flex-direction")
         .is_some_and(|(_, v)| v.eq_ignore_ascii_case("column"));
-    let mut px = 0.0;
+    let mut sum = 0.0;
     for (property, value) in style {
         let property = property.as_str();
         let value = value.to_ascii_lowercase();
-        if !CONSENT_PROPERTIES.contains(&property) {
+        let own = match place {
+            // In the label, up and down only: the texts in it break.
+            Beside::Label => property == "align-items",
+            // The box, or an empty element beside the sentence.
+            Beside::Empty => matches!(property, "width" | "flex" | "flex-shrink" | "align-self"),
+            Beside::Around | Beside::Text => false,
+        };
+        if !own && !CONSENT_PROPERTIES.contains(&property) {
             return None;
         }
         match property {
-            // In a row, or in a box as wide as its content, a neighbour could push the consent aside.
-            "display"
-                if value.contains("grid")
-                    || (place == Beside::Around
-                        && (value.starts_with("inline-") || (value == "flex" && !column))) =>
-            {
+            // In a row a neighbour could push the consent aside. A box as wide as its content is never allowed.
+            "display" => match value.as_str() {
+                "block" | "list-item" => continue,
+                // A box in a line, such as a fieldset, grows with its widest content.
+                "inline" if place != Beside::Around => continue,
+                "flex" if column || place != Beside::Around => continue,
+                _ => return None,
+            },
+            "flex-direction" if matches!(value.as_str(), "row" | "column") => continue,
+            "flex-direction" => return None,
+            "max-width" => {
+                if value == "100%" || px(&value).is_some_and(|n| n >= MIN_CONSENT_WIDTH) {
+                    continue;
+                }
                 return None;
             }
-            // Beside something too wide, a box set to the middle or the right leaves the form on the left.
-            "align-self" if place != Beside::Inside => return None,
-            "align-items" | "align-content" if place == Beside::Around => return None,
-            // Never wider than what is around it.
-            "max-width" => continue,
+            // Its own width is the basis of `flex`.
+            "flex" if value == "none" => continue,
+            "flex" => return None,
+            "flex-shrink" => continue,
             _ => {}
         }
+        let spacing = property.starts_with("margin") || property.starts_with("padding");
         let times = if property.ends_with("gap") {
             children as f64
+        // One value for the left and the right side.
+        } else if matches!(
+            property,
+            "margin" | "margin-inline" | "padding" | "padding-inline" | "border" | "border-width"
+        ) {
+            2.0
         } else {
             1.0
         };
         for word in value.split([' ', ',', '(', ')', '/']) {
-            if !word.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
-                continue;
+            if word.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
+                // The numbers of a colour or a weight take no room.
+                if spacing
+                    || property == "width"
+                    || property.ends_with("gap")
+                    || word.ends_with(char::is_alphabetic)
+                {
+                    sum += times * px(word)?;
+                }
+            } else if property == "width" || (spacing && !matches!(word, "" | "auto")) {
+                return None;
             }
-            let end = word
-                .find(|c: char| !(c.is_ascii_digit() || c == '.'))
-                .unwrap_or(word.len());
-            let n: f64 = word[..end].parse().ok()?;
-            px += times
-                * match &word[end..] {
-                    "" => 0.0,
-                    "px" => n,
-                    "pt" => n * 1.34,
-                    "em" | "rem" => n * 20.0,
-                    "%" if property == "width" && place != Beside::Inside => 0.0,
-                    _ => return None,
-                };
         }
     }
-    Some(px)
+    Some(sum)
 }
 
 fn blank(n: &Node) -> bool {
@@ -1978,10 +2022,7 @@ mod security_review {
                 "max-width:420px;margin:0 auto;padding:24px;border:1px solid #ccc;border-radius:8px",
                 true,
             ),
-            (
-                "display:flex;flex-direction:column;gap:12px;width:100%",
-                true,
-            ),
+            ("display:flex;flex-direction:column;gap:12px", true),
         ] {
             let html = with_label(&format!("<div style=\"{style}\">{LABEL}</div>"));
             assert_eq!(
@@ -2155,6 +2196,101 @@ mod security_review {
                 .html()
                 .contains("overflow-wrap:anywhere")
         );
+    }
+
+    /// What carries the sentence takes its width from the form, never from its content or from a neighbour.
+    #[test]
+    fn nothing_that_carries_the_sentence_gets_wider_than_the_form() {
+        let label = "<label><input type=checkbox name=consent> {{consent_text}}</label>";
+        let wide = "<p style=\"width:2000px\">x</p>";
+        let styled = |style: &str| label.replace("<label>", &format!("<label style=\"{style}\">"));
+        let span = |style: &str| {
+            label.replace(
+                "{{consent_text}}",
+                &format!("<span style=\"{style}\">{{{{consent_text}}}}</span>"),
+            )
+        };
+        for (name, html) in [
+            (
+                "content width around",
+                format!("<div style=\"width:max-content;text-align:right\">{label}{wide}</div>"),
+            ),
+            ("content width", styled("display:block;width:max-content")),
+            ("fit content", styled("display:block;width:fit-content")),
+            (
+                "wrapping column",
+                format!(
+                    "<div style=\"display:flex;flex-direction:column;flex-wrap:wrap\">{label}{wide}</div>"
+                ),
+            ),
+            (
+                "full width and margin",
+                format!("<div style=\"width:100%;margin-left:240px\">{label}</div>"),
+            ),
+            (
+                "content width inside",
+                span("display:block;width:max-content"),
+            ),
+            ("basis inside", span("flex:0 0 max-content")),
+            ("growing inside", span("flex:none")),
+            ("inline block", styled("display:inline-block")),
+            (
+                "both sides",
+                format!("<div style=\"margin-inline:120px;padding-inline:120px\">{label}</div>"),
+            ),
+            (
+                "both sides, short",
+                format!("<div style=\"padding:0 130px\">{label}</div>"),
+            ),
+            (
+                "no width at all",
+                format!("<div style=\"max-width:0\">{label}</div>"),
+            ),
+            (
+                "one percent",
+                format!("<div style=\"max-width:1%\">{label}</div>"),
+            ),
+            (
+                "legend",
+                format!("<fieldset><legend>{label}{wide}</legend></fieldset>"),
+            ),
+            (
+                "em of a heading, in a list",
+                format!("<h2 style=\"padding-right:10em\"><ol>{label}</ol></h2>"),
+            ),
+            (
+                "full width",
+                format!("<div style=\"width:100%\">{label}</div>"),
+            ),
+            (
+                "fieldset in a line",
+                format!("<fieldset style=\"display:inline\">{label}{wide}</fieldset>"),
+            ),
+        ] {
+            assert_ne!(check(&with_label(&html), &values()).problems, [], "{name}");
+        }
+        // A fieldset is as wide as its widest content, unless told otherwise.
+        let c = check(
+            &with_label(&format!(
+                "<fieldset class=\"box\"><div>{label}</div>{wide}</fieldset>"
+            )),
+            &values(),
+        );
+        assert_eq!(c.problems, []);
+        assert!(
+            c.html()
+                .contains("<fieldset class=\"box\" style=\"min-width:0\">"),
+            "{}",
+            c.html()
+        );
+        // What people really write stays possible.
+        for html in [
+            format!("<div style=\"max-width:420px;margin:0 auto;padding:16px 24px;text-align:center\">{label}</div>"),
+            format!("<div style=\"display:flex;flex-direction:column;gap:12px\">{label}</div>"),
+            "<label style=\"display:flex;gap:8px;align-items:flex-start\"><input type=checkbox name=consent style=\"width:20px;flex:none;margin:4px\"><span style=\"font-weight:700\">{{consent_text}}</span></label>".to_string(),
+        ] {
+            assert_eq!(check(&with_label(&html), &values()).problems, [], "{html}");
+        }
     }
 
     /// Nothing in the form can be laid over the sentence: the system puts the consent on top.

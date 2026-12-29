@@ -56,11 +56,24 @@ frame of the preview, the rights, the stale state and the typed text held. Found
 
 | Rating | Finding | Now |
 |---|---|---|
-| medium | `align-items`, `align-content` around the consent or `align-self` on it, next to a very long word, pushed the sentence over the left edge | refused there; long words in the consent break, also where the website centres its fields (measured in Chromium, Firefox and WebKit) |
+| medium | `align-items`, `align-content` around the consent or `align-self` on it, next to a very long word, pushed the sentence over the left edge | refused there; long words in the consent break (not enough, see below) |
 | low | Two saves within the same moment: the editor could take over the state of the other person and publish their text | counts as a conflict; nothing can be published until the new state is loaded |
 | low | Going back to the newsletter's template in the form dialog took effect although the form itself was refused | only after the form is stored |
 | info | An editor left by the browser's back button kept trying to save | one last try |
 | info | “Eigene Vorlage” said nothing about having to publish it | the hint says so |
+
+A third reviewer checked these fixes (`a3840049`). The three about the editor and the form dialog held. The first did not:
+
+| Rating | Finding | Now |
+|---|---|---|
+| medium | A fieldset, `max-content`, `flex-wrap`, `flex-basis` or `width:100%` with a margin made the box of the consent wider than the form, so a part of the sentence was cut off | the list of refused styles is now a list of allowed ones; nothing around the consent may take its width from its content |
+| medium | Spacing for both sides (`margin-inline`, one value for `padding`) counted once | counts for both sides |
+
+After that, templates put together at random and accepted by the check were laid out in Chromium, Firefox and WebKit, 300 to
+1000 px wide, and every second letter of the sentence was looked up. The first set showed two more ways (a fieldset with
+`display:inline`; `em` in a heading), both closed. In a new set of 12000 templates (Chromium 6000, each at 300 and
+320 px; Firefox and WebKit 4000 at 300 px) the sentence was inside the form every time. This covers styles without the
+CSS of a website.
 
 **Accepted by the owner of the project (29.12.2026):** a class of the website (`sr-only`) or an area in the colour of the text
 can still hide the sentence. Rules for styles cannot prevent that. Only people with the right can do it, and whoever looks
