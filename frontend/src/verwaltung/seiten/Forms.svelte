@@ -16,6 +16,7 @@
   import MailSwitch from '../MailSchalter.svelte';
   import Alert from '../Meldung.svelte';
   import StatusLabel from '../StatusLabel.svelte';
+  import FormTemplateEditor from '../FormTemplateEditor.svelte';
 
   type Integration = 'domain' | 'php';
   type AddressMode = 'default' | 'subdomain' | 'website';
@@ -54,7 +55,18 @@
     privacy_url: string | null;
     /** Where the privacy link of the embed code leads; null: the code has none. */
     privacy_link: string | null;
+    /** `system`: the website asks for the fields; `website`: they stand in its page. */
+    field_source: FieldSource;
+    heading: string | null;
+    /** As they stand now, also where nothing is entered. */
+    button_label: string;
+    consent_text: string;
+    /** It uses its own HTML instead of the newsletter's template. */
+    own_template: boolean;
+    /** When the website asked for the fields for the first time. */
+    embed_seen_at: string | null;
   };
+  type FieldSource = 'system' | 'website';
   type Tag = { id: number; name: string };
 
   let ways = $state<Way[] | null>(null);
@@ -64,6 +76,28 @@
   let notice = $state('');
   const canEdit = $derived(hasPermission('newsletter.verwalten'));
   const canSetAddress = $derived(hasPermission('kunde.verwalten'));
+  const canEditHtml = $derived(hasPermission('forms.edit_html'));
+  /** The HTML of PHP forms stands in the PHP page of the website. */
+  const hasTemplate = $derived(!!ways && (!ways.length || ways.some((w) => w.integration === 'domain')));
+  /** Where the fields of a form stand, and whose HTML they have. */
+  const htmlState = (way: Way) => {
+    if (way.integration === 'php') return '';
+    if (way.field_source === 'website') return 'Felder auf der Website';
+    const look = way.own_template ? 'Eigene Vorlage' : 'Nutzt die Vorlage';
+    return `${look} · ${way.embed_seen_at ? 'Neuer Code eingebaut' : 'Neuer Code noch nicht auf der Website'}`;
+  };
+  let editor = $state<{ target: 'newsletter' | number; name: string } | null>(null);
+  async function htmlChanged() {
+    await load();
+    // The open form dialog keeps what was typed; only what it knows about the form is renewed.
+    if (open && selected) {
+      const fresh = ways?.find((w) => w.id === selected!.id);
+      if (fresh) {
+        if (selected.own_template !== fresh.own_template) appearance = fresh.own_template ? 'own' : 'template';
+        selected = fresh;
+      }
+    }
+  }
   const integrationLabel = (value: Integration) => value === 'php' ? 'PHP-Bibliothek' : 'HTML-Code';
   const modeOf = (way: Way | null): AddressMode => way?.link_page ? 'website' : way?.link_host ? 'subdomain' : 'default';
   const bare = (url: string) => url.replace(/^https?:\/\//, '');
@@ -121,6 +155,11 @@
   let linkHost = $state('');
   let linkPage = $state('');
   let privacyUrl = $state('');
+  let fieldSource = $state<FieldSource>('system');
+  let appearance = $state<'template' | 'own'>('template');
+  let heading = $state('');
+  let buttonLabel = $state('');
+  let consentText = $state('');
   let fieldErrors = $state<Record<string, string>>({});
   let dialogError = $state('');
   let busy = $state(false);
@@ -153,6 +192,11 @@
     linkHost = way?.link_host ?? '';
     linkPage = way?.link_page ?? '';
     privacyUrl = way?.privacy_url ?? '';
+    fieldSource = way?.field_source ?? 'system';
+    appearance = way?.own_template ? 'own' : 'template';
+    heading = way?.heading ?? '';
+    buttonLabel = way?.button_label ?? '';
+    consentText = way?.consent_text ?? '';
     fieldErrors = {};
     dialogError = '';
     copied = false;
@@ -204,7 +248,7 @@
     else {
       open = false;
       // The embed code on the website is a copy: a new privacy address shows there only once the code is set again.
-      if (operation === 'edit' && updated && updated.privacy_link !== current?.privacy_link) notice = `„${updated.name}“ gespeichert. Setzen Sie den Code neu auf Ihrer Website ein, damit dort der neue Datenschutz-Link steht.`;
+      if (operation === 'edit' && updated && updated.field_source === 'website' && updated.privacy_link !== current?.privacy_link) notice = `„${updated.name}“ gespeichert. Setzen Sie den Code neu auf Ihrer Website ein, damit dort der neue Datenschutz-Link steht.`;
       if (updated?.status === 'published' && (operation === 'test' || operation === 'publish')) notice = `„${updated.name}“ ist für alle frei.`;
     }
   }
@@ -226,6 +270,26 @@
     return { field: r.data?.field ?? 'link_address', text: r.error ?? 'Bitte versuchen Sie es noch einmal.' };
   }
 
+  /** The fields about the HTML. A text is sent only when it was changed: what stands there may be the program's own. */
+  function htmlFields() {
+    if (integration === 'php') return {};
+    const changed = (value: string, before: string) => (value.trim() === before ? undefined : value.trim());
+    return {
+      field_source: fieldSource,
+      heading: changed(heading, selected?.heading ?? ''),
+      button_label: changed(buttonLabel, selected?.button_label ?? ''),
+      consent_text: changed(consentText, selected?.consent_text ?? ''),
+    };
+  }
+
+  /** Choosing the newsletter's template again for a form with its own HTML, asked for with the passkey. */
+  async function useNewsletterTemplate(id: number) {
+    const r = await request<{ conflict?: boolean }>('POST', `form-templates/${id}/use-newsletter`, {});
+    if (r.status === 200) return true;
+    dialogError = r.cancelled || r.status === 403 ? 'Das Aussehen wurde nicht geändert, weil Sie nicht bestätigt haben.' : (r.error ?? 'Bitte versuchen Sie es noch einmal.');
+    return false;
+  }
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
     const turnstile = protection === 'turnstile';
@@ -235,6 +299,7 @@
       turnstile_secret_key: turnstile ? secretKey.trim() || null : null,
       privacy_url: privacyUrl.trim(),
       ...(step === 'create' ? { publish: publishNow } : {}),
+      ...htmlFields(),
     };
     const withAddress = canSetAddress && confirmationMail;
     if (step === 'create') {
@@ -254,6 +319,13 @@
         fieldErrors = { [problem.field]: problem.text };
         return;
       }
+    }
+    if (selected?.own_template && appearance === 'template' && integration !== 'php' && fieldSource === 'system') {
+      busy = true;
+      dialogError = '';
+      const done = await useNewsletterTemplate(selected.id);
+      busy = false;
+      if (!done) return;
     }
     void submit(`ways/${selected!.id}`, payload);
   }
@@ -290,6 +362,11 @@
     }
   }
 
+  const sources: { value: FieldSource; label: string; hint: string }[] = [
+    { value: 'system', label: 'Felder aus dem Newslettersystem (empfohlen)', hint: 'Die Website bekommt nur zwei Zeilen. Änderungen erscheinen sofort.' },
+    { value: 'website', label: 'Felder auf der Website', hint: 'Wie heute: Sie setzen den ganzen Code ein, und nach jeder Änderung neu.' },
+  ];
+
   const addressHints: Record<AddressMode, string> = {
     default: 'Der Link in der Bestätigungs-Mail führt zur Adresse, die Sie in den Einstellungen gewählt haben. Abmeldelinks laufen immer über diese Adresse.',
     subdomain: 'Nur der Link in der Bestätigungs-Mail dieses Formulars führt auf eine eigene Adresse. Abmeldelinks laufen weiter über den Standard des Newsletters.',
@@ -312,6 +389,15 @@
 {/snippet}
 
 <div class="page-scroll">
+  {#if hasTemplate && !loadError}
+    <section class="content-enter mb-2 flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between" aria-labelledby="form-template-card" data-testid="form-template-card">
+      <div class="min-w-0">
+        <h2 id="form-template-card" class="m-0 text-sm font-medium">HTML-Vorlage für alle Formulare</h2>
+        <p class="mt-1 mb-0 text-sm text-muted-foreground">Einmal gestalten, gilt für jedes Formular dieses Newsletters. Ein Formular kann eine eigene Vorlage bekommen.</p>
+      </div>
+      <Button variant="outline" class="min-h-11 shrink-0 self-start sm:min-h-9 sm:self-auto" onclick={() => (editor = { target: 'newsletter', name: '' })}>{canEditHtml ? 'Vorlage bearbeiten' : 'Vorlage ansehen'}</Button>
+    </section>
+  {/if}
   {#if loadError}
     <LoadError message="Die Formulare konnten nicht geladen werden." retry={load} />
   {:else if !ways}
@@ -337,6 +423,7 @@
               {integrationLabel(way.integration)} · {#if way.tag_id}Setzt den Tag <a class="underline underline-offset-2" href={href(`/recipients?tag=${way.tag_id}`)}>„{way.tag_name}“</a>{:else}Meldet zum Newsletter an, ohne Tag{/if}
               · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.bot_protection === 'torwache' ? ' · Torwache' : way.bot_protection === 'turnstile' ? ' · Cloudflare Turnstile' : ' · ohne Bot-Schutz'}{way.link_page ? ` · Bestätigung: Über Ihre Website, ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}{way.privacy_link ? '' : ' · ohne Datenschutz-Link'}
             </span>
+            {#if htmlState(way)}<span class="mt-1 block text-sm" data-testid="form-html-state">{htmlState(way)}</span>{/if}
           </div>
           <div class="flex shrink-0 flex-wrap gap-2">
             {#if way.status === 'test' && canEdit}
@@ -347,6 +434,10 @@
             {/if}
             {#if canEdit}
               <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`„${way.name}“ bearbeiten`} onclick={() => show(way, 'edit')}>Bearbeiten</Button>
+            {/if}
+            <!-- Whoever may edit the form reaches its HTML in „Bearbeiten“; for everyone else it is here. -->
+            {#if !canEdit && way.integration === 'domain' && (canEditHtml || way.own_template)}
+              <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`Eigenes HTML für „${way.name}“ ${canEditHtml ? 'bearbeiten' : 'ansehen'}`} onclick={() => (editor = { target: way.id, name: way.name })}>Eigenes HTML {canEditHtml ? 'bearbeiten' : 'ansehen'}</Button>
             {/if}
             <div class="contents max-sm:hidden">{@render assign(way, load)}</div>
           </div>
@@ -364,12 +455,15 @@
         <Dialog.Description>{selected.install_instructions}</Dialog.Description>
       </Dialog.Header>
       {#if !selected.privacy_link}
-        <Alert art="warnung">Dieser Code hat keinen Datenschutz-Link. Tragen Sie beim Formular (Bearbeiten) oder in den Einstellungen eine Datenschutz-Adresse ein und setzen Sie den Code danach neu ein.</Alert>
+        <Alert art="warnung">{selected.field_source === 'system' ? 'Dieses Formular hat keinen Datenschutz-Link. Tragen Sie beim Formular (Bearbeiten) oder in den Einstellungen eine Datenschutz-Adresse ein.' : 'Dieser Code hat keinen Datenschutz-Link. Tragen Sie beim Formular (Bearbeiten) oder in den Einstellungen eine Datenschutz-Adresse ein und setzen Sie den Code danach neu ein.'}</Alert>
       {/if}
       <div class="grid gap-2">
         <Button class="justify-self-start" variant="outline" onclick={copy}>{copied ? 'Kopiert' : 'Code kopieren'}</Button>
         <Textarea id="form-code" class="h-52 font-mono text-xs [field-sizing:fixed]" readonly value={selected.snippet} aria-label="Code für die Website" />
       </div>
+      {#if selected.field_source === 'system'}
+        <p class="m-0 text-xs text-muted-foreground">Der Platz für das Formular ist reserviert, die Seite springt nicht. Ohne JavaScript oder ohne Verbindung zum Newslettersystem steht dort ein Hinweis. Bereits eingebaute alte Codes funktionieren weiter.</p>
+      {/if}
       {#if canEdit && selected.status === 'test'}
         <Dialog.Footer>
           <Button onclick={() => show(selected, 'test')}>Test vorbereiten</Button>
@@ -473,6 +567,43 @@
         <Field id="form-privacy" label="Datenschutz-Adresse" hint={`Freiwillig. ${customerAddress?.privacy_url ? 'Leer gilt die Adresse aus den Einstellungen.' : 'Ohne Adresse hier oder in den Einstellungen hat der Code keinen Datenschutz-Link.'} Steht die Datenschutzerklärung auf derselben Seite, tragen Sie hier z. B. #datenschutz ein.`} error={fieldErrors.privacy_url}>
           <Input id="form-privacy" class="h-10" inputmode="url" maxlength={500} autocomplete="off" spellcheck={false} placeholder={customerAddress?.privacy_url ?? 'https://www.ihre-praxis.de/datenschutz'} bind:value={privacyUrl} aria-invalid={fieldErrors.privacy_url ? 'true' : undefined} aria-describedby={fieldErrors.privacy_url ? 'form-privacy-hinweis form-privacy-fehler' : 'form-privacy-hinweis'} />
         </Field>
+        {#if integration === 'domain'}
+          <fieldset class="m-0 grid min-w-0 gap-2 border-0 p-0">
+            <legend class="mb-2 text-sm font-medium">Wo steht das Formular?</legend>
+            {#each sources as choice (choice.value)}
+              <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3 {fieldSource === choice.value ? 'border-primary' : ''}">
+                <input type="radio" class="mt-1 accent-primary" name="field-source" value={choice.value} bind:group={fieldSource} />
+                <span class="grid min-w-0"><span class="text-sm font-medium">{choice.label}</span><span class="text-xs text-muted-foreground">{choice.hint}</span></span>
+              </label>
+            {/each}
+            {#if fieldErrors.field_source}<p class="m-0 text-sm text-destructive" role="alert">{fieldErrors.field_source}</p>{/if}
+          </fieldset>
+          {#if step === 'edit' && selected && fieldSource === 'system'}
+            <Field id="form-appearance" label="Aussehen" hint={appearance === 'own' ? 'Dieses Formular bekommt eine Kopie der Vorlage, die Sie getrennt ändern.' : 'Änderungen an der Vorlage gelten auch hier.'}>
+              <select id="form-appearance" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={appearance} disabled={selected.own_template && !canEditHtml} aria-describedby="form-appearance-hinweis">
+                <option value="template">Vorlage des Newsletters</option>
+                <option value="own">Eigene Vorlage für dieses Formular</option>
+              </select>
+            </Field>
+            {#if appearance === 'own'}
+              <Button type="button" variant="outline" class="min-h-11 justify-self-start sm:min-h-9" onclick={() => (editor = { target: selected!.id, name: selected!.name })}>{canEditHtml ? 'Eigene Vorlage bearbeiten' : 'Eigene Vorlage ansehen'}</Button>
+            {/if}
+          {/if}
+          {#if step === 'edit' && selected && (fieldSource !== selected.field_source || (fieldSource === 'system' && !selected.embed_seen_at))}
+            <p class="m-0 text-xs text-muted-foreground">Ist der alte Code noch auf Ihrer Website, gilt das erst, wenn Sie den neuen Code einmal eingefügt haben.</p>
+          {/if}
+          <div class="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
+            <Field id="form-heading" label="Überschrift" hint={'Ersetzt {{heading}}.'} error={fieldErrors.heading}>
+              <Input id="form-heading" class="h-10" maxlength={200} autocomplete="off" bind:value={heading} aria-invalid={fieldErrors.heading ? 'true' : undefined} aria-describedby={fieldErrors.heading ? 'form-heading-hinweis form-heading-fehler' : 'form-heading-hinweis'} />
+            </Field>
+            <Field id="form-button" label="Knopftext" hint={'Ersetzt {{button_label}}.'} error={fieldErrors.button_label}>
+              <Input id="form-button" class="h-10" maxlength={80} autocomplete="off" placeholder="Anmelden" bind:value={buttonLabel} aria-invalid={fieldErrors.button_label ? 'true' : undefined} aria-describedby={fieldErrors.button_label ? 'form-button-hinweis form-button-fehler' : 'form-button-hinweis'} />
+            </Field>
+          </div>
+          <Field id="form-consent" label="Einwilligungstext" hint={`Ersetzt {{consent_text}}. Wird mit jeder Anmeldung gespeichert.${step === 'create' ? ' Leer gilt der übliche Satz.' : ''}`} error={fieldErrors.consent_text}>
+            <Textarea id="form-consent" class="min-h-20" maxlength={600} bind:value={consentText} aria-invalid={fieldErrors.consent_text ? 'true' : undefined} aria-describedby={fieldErrors.consent_text ? 'form-consent-hinweis form-consent-fehler' : 'form-consent-hinweis'} />
+          </Field>
+        {/if}
         <MailSwitch
           id="form-mail"
           bind:enabled={confirmationMail}
@@ -538,3 +669,18 @@
     {/if}
   </Dialog.Content>
 </Dialog.Root>
+
+{#if editor}
+  <FormTemplateEditor
+    target={editor.target}
+    name={editor.name}
+    onchanged={htmlChanged}
+    onclose={(message) => {
+      editor = null;
+      if (message) {
+        open = false;
+        notice = message;
+      }
+    }}
+  />
+{/if}
