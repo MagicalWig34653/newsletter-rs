@@ -5,10 +5,26 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+## [1.2.0] – 2026-12-30
+
+### Neu: HTML der Anmeldeformulare selbst bearbeiten
+- Unter „Formulare“ ändern Sie die HTML-Vorlage für alle Formulare oder geben einem Formular eigenes HTML. Die Vorschau
+  daneben zeigt es für Handy und Rechner, leer, mit Fehler und gesendet, auf Wunsch mit dem Aussehen Ihrer Website.
+- Was Sie tippen, wird als Entwurf gespeichert. Erst „Veröffentlichen“ ändert die Website, dann sofort und ohne den Code
+  neu einzufügen. Frühere Versionen lassen sich zurückholen.
+- Dafür bekommt die Website einmal den neuen, zweizeiligen Code („Felder aus dem Newslettersystem“). Überschrift, Knopftext
+  und Einwilligungstext tragen Sie dann am Formular ein. Bestehende Formulare und ihr Code bleiben, wie sie sind.
+- Eigenes Recht „Formular-HTML bearbeiten“. Beim Update bekommt es, wer Rollen verwalten darf.
+- Der KI-Assistent kann dasselbe und veröffentlicht nur nach Rückfrage.
+- Skripte, eingebettete Seiten und fremde Ziele lehnt der Server ab.
+
+### Verbessert: Formular ohne Skript
+- Lädt das Skript eines Formulars nicht, sehen Leser nach dem Absenden einen verständlichen Text statt technischer Zeichen.
+
 ### Fehler behoben: Entwurf verlassen, während das Speichern scheitert
 - Wer einen Entwurf verlässt, während das Speichern scheitert oder hängt, erfährt es auf der nächsten Seite und kommt
-  mit „Zurück zum Entwurf“ zum eingegebenen Text zurück. „Abmelden“ speichert vorher zu Ende. Vor Abmelden, Newsletter-Wechsel und dem Schließen des Tabs
-  kommt dann eine Rückfrage.
+  mit „Zurück zum Entwurf“ zum eingegebenen Text zurück. „Abmelden“ speichert vorher zu Ende. Vor Abmelden,
+  Newsletter-Wechsel und dem Schließen des Tabs kommt dann eine Rückfrage.
 
 ### Schreiben, prüfen, senden: nur der nächste Schritt
 - Die Übersicht führt mit „Weiterschreiben“ oder „Neuen Newsletter schreiben“; Zahlen und Verlauf klappt man auf.
@@ -66,7 +82,7 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   Impressum und Datenschutz (bei Mails auch, warum sie kommt), mit denselben Abständen. Das gilt auch für die Seiten.
 - Der Rahmen lässt sich nicht bearbeiten; ein Antippen sagt, wo man Logo und Kontaktdaten ändert. Der graue Satz
   „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist. Bei der Bestätigungs-Mail sind Logo
-  und Fuß inzwischen eigene Bausteine (siehe oben).
+  und Fuß eigene Bausteine (siehe unten).
 - Der Hinweis nach dem Antippen rückt immer ins Bild, auch wenn der Fuß am Handy unter dem Bildrand endet.
 
 ### Newsletter-Gruppen: wer Zugriff bekommt
@@ -106,20 +122,6 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   Impressum oder Datenschutz, steht nur ein Hinweis da.
 - Gilt für die Bestätigungs-Mail aus Bausteinen. Eigenes HTML und reine Textfassungen bleiben, wie sie sind; die
   anderen Mails an Leser folgen später.
-
-### Neu: HTML der Anmeldeformulare selbst bearbeiten
-- Unter „Formulare“ ändern Sie die HTML-Vorlage für alle Formulare oder geben einem Formular eigenes HTML. Die Vorschau
-  daneben zeigt es für Handy und Rechner, leer, mit Fehler und gesendet, auf Wunsch mit dem Aussehen Ihrer Website.
-- Was Sie tippen, wird als Entwurf gespeichert. Erst „Veröffentlichen“ ändert die Website, dann sofort und ohne den Code
-  neu einzufügen. Frühere Versionen lassen sich zurückholen.
-- Dafür bekommt die Website einmal den neuen, zweizeiligen Code („Felder aus dem Newslettersystem“). Überschrift, Knopftext
-  und Einwilligungstext tragen Sie dann am Formular ein. Bestehende Formulare und ihr Code bleiben, wie sie sind.
-- Eigenes Recht „Formular-HTML bearbeiten“. Beim Update bekommt es, wer Rollen verwalten darf.
-- Der KI-Assistent kann dasselbe und veröffentlicht nur nach Rückfrage.
-- Skripte, eingebettete Seiten und fremde Ziele lehnt der Server ab.
-
-### Verbessert: Formular ohne Skript
-- Lädt das Skript eines Formulars nicht, sehen Leser nach dem Absenden einen verständlichen Text statt technischer Zeichen.
 
 ## [1.1.1] – 2026-12-29
 
