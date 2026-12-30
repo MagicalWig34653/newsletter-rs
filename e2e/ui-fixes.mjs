@@ -126,6 +126,13 @@ async function walkThrough(engine, browser, device, viewport) {
     await p.locator('h1').first().waitFor();
     await settle(p);
   };
+  const switcher = p.getByRole('combobox', { name: 'Newsletter' });
+  // Choosing a newsletter loads the page anew. Without waiting for it the next goto meets that load and is aborted.
+  const chooseNewsletter = async (option) => {
+    await Promise.all([p.waitForEvent('load'), switcher.selectOption(option)]);
+    await p.locator('h1').first().waitFor();
+    await settle(p);
+  };
   const shot = async (name, target) => {
     if (!IMAGES) return;
     await (target ?? p).screenshot({ path: `${IMAGES}/${name}-${engine}-${device}.png` });
@@ -315,8 +322,7 @@ async function walkThrough(engine, browser, device, viewport) {
     await check(`${tag} narrow sidebar`, async () => {
       await open('/drafts');
       for (const [name, shown] of [['Nord', 'Nord'], ['Beispielpraxis', 'BE']]) {
-        await p.getByRole('combobox', { name: 'Newsletter' }).selectOption({ label: name });
-        await p.waitForTimeout(400);
+        await chooseNewsletter({ label: name });
         for (const key of ['Meta+b', 'Control+b']) if ((await p.locator('#leiste').getAttribute('data-state')) !== 'collapsed') await p.keyboard.press(key);
         const sign = p.getByRole('button', { name: `Newsletter wechseln: ${name}` }).locator('span');
         await sign.waitFor();
@@ -339,8 +345,7 @@ async function walkThrough(engine, browser, device, viewport) {
       }
     });
     // Back to the first newsletter for the following pages.
-    const select = p.getByRole('combobox', { name: 'Newsletter' });
-    if (await select.count()) await select.selectOption({ index: 0 }).catch(() => {});
+    if (await switcher.count()) await chooseNewsletter({ index: 0 });
   }
 
   // „Newsletter bearbeiten“: the address does not break inside a word.
