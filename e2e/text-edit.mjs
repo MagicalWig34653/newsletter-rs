@@ -613,6 +613,7 @@ await p.getByRole('main').getByRole('link', { name: 'Entwürfe', exact: true }).
 await openTextEdit(`/admin/drafts/${pasted}`);
 await warte(2500);
 if ((await frame.getByRole('link', { name: 'Alle Zeiten ansehen' }).getAttribute('href')) !== 'https://example.test/sofort') lost.push('link address lost');
+await p.unrouteAll({ behavior: 'wait' });
 // The newsletter switcher reloads the page: the words are stored first. A second newsletter only so that the switcher
 // shows; after the switch it does not exist, so the page comes back with the first one.
 await p.route('**/admin/api/session', async (route) => {
@@ -621,15 +622,22 @@ await p.route('**/admin/api/session', async (route) => {
   session.mandanten?.push({ id: 999999, name: 'Zweiter Newsletter', gruppe: null });
   await route.fulfill({ response, json: session });
 });
+await p.goto(`${BASE}/admin/drafts`);
+await openTextEdit(`/admin/drafts/${pasted}`);
 await p.reload();
 await mode('Text ändern');
 await typeAtEnd('vormittags', ' Vor dem Wechsel.');
 const writingUrl = p.url();
 let sessions = 0;
+const atSwitch = [];
+const answer = confirmAnswer;
+confirmAnswer = (message) => (atSwitch.push(message), true);
 await Promise.all([
   p.waitForResponse((r) => r.url().endsWith('/admin/api/session') && ++sessions === 2),
   p.getByRole('combobox', { name: 'Newsletter' }).selectOption('999999'),
 ]);
+confirmAnswer = answer;
+if (atSwitch.length) lost.push('newsletter switch: asked although storing works');
 await p.evaluate(() => sessionStorage.clear());
 await p.goto(writingUrl);
 await mode('Text ändern');
