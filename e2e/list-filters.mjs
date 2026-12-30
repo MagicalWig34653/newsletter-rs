@@ -1,7 +1,7 @@
 // The filter bar of „Versände“, „Personen“, „Tags“ and „Formulare“ (card CCB3DE14): search, „+ Filter“, chips,
 // sentence, number of hits, saved views and the way out of an empty result. Run through scripts/e2e.sh
-// (E2E_ONLY_LIST_FILTERS=1). With LIST_FILTER_IMAGES=<folder> the states are written as pictures (desktop and phone,
-// light and dark).
+// (E2E_ONLY_LIST_FILTERS=1). With LIST_FILTER_IMAGES=<folder> the states are written as pictures (desktop, tablet and
+// phone, light and dark).
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -43,7 +43,7 @@ execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_
 
 async function capture(state) {
   if (!IMAGES) return;
-  for (const [device, width, height] of [['desktop', 1280, 850], ['phone', 390, 844]])
+  for (const [device, width, height] of [['desktop', 1280, 850], ['tablet', 820, 1180], ['phone', 390, 844]])
     for (const scheme of ['light', 'dark']) {
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -111,6 +111,27 @@ await capture('sends-3-no-hits');
 await noHits.getByRole('button', { name: /^Filter „Tag“ entfernen: 1 Treffer$/ }).click();
 await hasSentence('1 von 3 angezeigt: Betreff enthält „Herbst“');
 assert.equal(await bar.getByRole('searchbox').inputValue(), 'Herbst');
+
+// A filtered address shows placeholders while the answer is on its way, and offers a new try without one. The chips stay.
+const filteredSends = '**/admin/api/list-filter/sends?search=*';
+let release;
+const held = new Promise((resolve) => (release = resolve));
+await page.route(filteredSends, async (route) => {
+  await held;
+  await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+});
+await page.goto(BASE + '/admin/campaigns?search=Chor');
+await bar.getByRole('searchbox').waitFor();
+await page.waitForTimeout(600);
+assert.equal(await sends.count(), 0, 'unfiltered entries must not show while the filter is loading');
+await capture('sends-4-loading');
+release();
+await page.getByText('Die Versände konnten nicht geladen werden.').waitFor();
+assert.equal(await bar.getByRole('searchbox').inputValue(), 'Chor');
+await capture('sends-5-error');
+await page.unroute(filteredSends);
+await button('Erneut versuchen').click();
+await hasSentence('1 von 3 angezeigt: Betreff enthält „Chor“');
 
 // Personen: role and state.
 const people = page.locator('li.list-row');
