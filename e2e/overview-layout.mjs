@@ -92,6 +92,30 @@ await images('detailed', {
   phone: 'Hier prüfen: Übersicht „Ausführlich“ (Handy). Alles offen, ohne Aufklappen.',
 });
 
+// The whole page at once, with a send and without one (for the picture only: the overview is answered without it).
+if (IMAGES) {
+  const overviewData = /\/admin\/api\/overview(\?|$)/;
+  for (const [name, sent] of [['whole-with-send', true], ['whole-without-send', false]]) {
+    if (!sent) await p.route(overviewData, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), letzter_versand: null, warnungen: [] } });
+    });
+    for (const [device, viewport] of [['desktop', { width: 1280, height: 1150 }], ['phone', { width: 390, height: 1900 }]]) {
+      await p.setViewportSize(viewport);
+      await open();
+      await p.getByTestId('chart-open-subscribers').waitFor();
+      for (const mode of ['light', 'dark']) {
+        await setScreenshotColorScheme(p, mode);
+        await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone', caption: `Hier prüfen: ganze Übersicht „Ausführlich“ ${sent ? 'nach einem Versand' : 'vor dem ersten Versand'}, ${device === 'phone' ? 'Handy' : 'Rechner'}. Nichts muss aufgeklappt werden.` });
+      }
+    }
+    await p.unrouteAll({ behavior: 'wait' });
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+  await open();
+}
+
 // ---------------------------------------------------------------- Arrange: drag, keys, size, remove, add
 await button('Anpassen').click();
 await button('Fertig').waitFor();
