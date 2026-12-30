@@ -6,7 +6,8 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, warte } from '../scripts/browser-hilfen.mjs';
+import { plainVersion, foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, warte } from '../scripts/browser-hilfen.mjs';
+import { assertStatus, statusPictures } from './status-appearance.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', SCHEDULE_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK, 'BASE, MAILPIT_API or VERWALTER_LINK missing');
@@ -56,8 +57,8 @@ async function image(name, check, { full = false, devices = ['rechner', 'handy']
   await p.setViewportSize(DESKTOP);
 }
 
-const releaseBar = p.getByRole('region', { name: 'Test und Freigabe' });
-const later = p.getByRole('radio', { name: 'Am … um … Uhr' });
+const releaseBar = p.getByRole('region', { name: 'Test und Senden' });
+const later = p.getByRole('radio', { name: 'Zur Wunschzeit' });
 const day = p.getByLabel('Tag', { exact: true });
 const time = p.getByLabel('Uhrzeit', { exact: true });
 const planned = p.getByTestId('planned-send');
@@ -72,7 +73,7 @@ async function testAndCode() {
 
 await p.goto(`${BASE}/admin/drafts/new`);
 await p.getByRole('textbox', { name: 'Betreff' }).fill(SUBJECT);
-await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nzwischen den Jahren sind wir vormittags für Sie da.\n\nIhre Beispielpraxis');
+await (await plainVersion(p)).fill('Guten Tag,\n\nzwischen den Jahren sind wir vormittags für Sie da.\n\nIhre Beispielpraxis');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const id = p.url().match(/drafts\/(\d+)$/)[1];
@@ -80,7 +81,7 @@ await testAndCode();
 
 // "Now" is preselected; a time in the past locks the button.
 await image('freigeben-jetzt', '„Wann versenden?“ mit „Jetzt“ vorausgewählt, unter dem Code.', { target: () => releaseBar });
-assert.equal(await p.getByRole('radio', { name: 'Jetzt', exact: true }).isChecked(), true);
+assert.equal(await p.getByRole('radio', { name: 'Sofort', exact: true }).isChecked(), true);
 await later.check();
 await day.fill(germanParts(new Date(Date.now() - 86_400_000))[0]);
 await releaseBar.getByText('Diese Zeit ist schon vorbei').waitFor();
@@ -91,7 +92,7 @@ await day.fill(nextDay);
 await time.fill('08:00');
 // At 1280×800 the whole choice and its button are usable without scrolling the page.
 await p.setViewportSize({ width: 1280, height: 800 });
-for (const [what, part] of [['question', releaseBar.getByText('Wann versenden?')], ['now', releaseBar.getByRole('radio', { name: 'Jetzt', exact: true })], ['day', day], ['time', time], ['button', releaseBar.getByRole('button', { name: /planen$/ })]]) {
+for (const [what, part] of [['question', releaseBar.getByText('Wann senden?')], ['now', releaseBar.getByRole('radio', { name: 'Sofort', exact: true })], ['day', day], ['time', time], ['button', releaseBar.getByRole('button', { name: /planen$/ })]]) {
   assert.ok(await part.evaluate((el) => {
     const r = el.getBoundingClientRect();
     return r.bottom <= window.innerHeight && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
@@ -102,15 +103,18 @@ await releaseBar.getByRole('button', { name: /^Für .*08:00 Uhr planen$/ }).clic
 
 await p.waitForURL(new RegExp(`/admin/campaigns/${id}$`));
 await p.getByText(/^Geplant\. Der Newsletter geht am .* um 08:00 Uhr an 3 Empfänger\.$/).waitFor();
-await planned.getByText('Noch ist nichts verschickt.').waitFor();
+await planned.getByText('Noch ist nichts gesendet.').waitFor();
+await assertStatus(p, p.getByTestId('zustand'), 'warning', 'geplant');
 await image('geplant', 'Seite des Versands: Wann er rausgeht; Zeit ändern oder abbrechen.');
 
 await p.goto(`${BASE}/admin/campaigns`);
-await p.getByTestId('zustand').filter({ hasText: /^geplant für / }).waitFor();
+await assertStatus(p, p.getByTestId('zustand'), 'warning', /^geplant für /);
+await statusPictures(p, 'versandliste-geplant', 'Versände: Die Uhr markiert den geplanten Versand, daneben steht der Termin.');
 await image('liste', 'Liste „Versände“: Marke „geplant für …“.');
 await p.goto(`${BASE}/admin/`);
-const nextSend = p.getByTestId('next-send').filter({ hasText: /Nächster Versand: geplant für / });
-await nextSend.waitFor();
+const nextSend = p.getByTestId('next-send');
+await nextSend.getByText(/^geplant für /).waitFor();
+assert.match(await nextSend.innerText(), /^Nächster Versand:/);
 assert.equal(await p.locator('#last-send-title').filter({ hasText: 'geplant' }).count(), 0, 'a planned send is called the last one');
 await image('uebersicht', 'Übersicht: Der geplante Versand steht als „Nächster Versand“.', { target: () => nextSend });
 await p.goto(`${BASE}/admin/campaigns/${id}`);
@@ -118,10 +122,10 @@ await p.goto(`${BASE}/admin/campaigns/${id}`);
 await planned.getByRole('button', { name: 'Zeit ändern' }).click();
 const dialog = p.getByRole('dialog');
 assert.equal(await dialog.getByLabel('Uhrzeit').inputValue(), '08:00');
-await dialog.getByRole('radio', { name: 'Jetzt versenden' }).check();
-await dialog.getByRole('button', { name: 'Jetzt an 3 Empfänger versenden' }).waitFor();
+await dialog.getByRole('radio', { name: 'Sofort' }).check();
+await dialog.getByRole('button', { name: 'Jetzt an 3 Personen senden' }).waitFor();
 await image('jetzt-versenden', 'Der Dialog sagt vorher, dass sofort an alle verschickt wird.');
-await dialog.getByRole('radio', { name: 'Am … um … Uhr' }).check();
+await dialog.getByRole('radio', { name: 'Zur Wunschzeit' }).check();
 await dialog.getByLabel('Uhrzeit').fill('10:30');
 await image('zeit-aendern', 'Zeit ändern braucht keinen neuen Code.');
 await dialog.getByRole('button', { name: 'Zeit speichern' }).click();
@@ -131,7 +135,7 @@ await planned.getByRole('button', { name: 'Planung abbrechen' }).click();
 await image('abbrechen', 'Rückfrage vor dem Abbrechen.');
 await dialog.getByRole('button', { name: 'Planung abbrechen' }).click();
 await p.waitForURL(new RegExp(`/admin/drafts/${id}$`));
-await p.getByText('Planung abgebrochen. Nichts wurde verschickt.').waitFor();
+await p.getByText('Planung abgebrochen. Nichts wurde gesendet.').waitFor();
 await image('abgebrochen', 'Wieder ein Entwurf, nichts verschickt.');
 
 // One mail per minute from here on, so that the send can be seen while it is still going out.
@@ -158,6 +162,8 @@ await dialog.getByRole('button', { name: 'Zeit speichern' }).click();
 await p.getByText('Der Versand hat schon begonnen.').waitFor();
 // One mail per minute: it is still going out, and the rest can be stopped.
 await p.getByRole('button', { name: 'Anhalten' }).waitFor();
+await p.getByTestId('zustand').getByText('im Versand', { exact: true }).waitFor();
+await assertStatus(p, p.getByTestId('zustand'), 'warning', 'im Versand');
 await image('zu-spaet', 'Wer zu spät ändert, erfährt: Mit „Anhalten“ stoppt der Rest.');
 
 // Without a reload the page moves on: once everything is out, the message no longer names a rest or a button.
@@ -169,6 +175,8 @@ assert.ok(Date.now() >= due.getTime(), 'finished before the time');
 // A fresh page: without the message from the late attempt above.
 await p.reload();
 await p.getByText('fertig').first().waitFor();
+await assertStatus(p, p.getByTestId('zustand'), 'success', /^fertig gesendet am /);
+await statusPictures(p, 'versandbericht-fertig', 'Versandbericht: Der Haken steht für den fertig verschickten Newsletter.');
 await image('verschickt', `Von selbst verschickt um ${dueTime} Uhr, ohne weiteren Klick.`);
 
 assert.deepEqual(errors, []);

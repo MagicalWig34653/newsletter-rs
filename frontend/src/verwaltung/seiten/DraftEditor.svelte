@@ -1,14 +1,18 @@
 <script lang="ts">
-  // One draft: subject as the title, content, preview and the column "Versand". A draft saves by itself; creating it
+  // One draft: subject as the title, the mail, and the column "Versand" with only the next step; what is needed
+  // seldom stands in "⋯" or under "Erweitert" (card BB05585F). A draft saves by itself; creating it
   // and correcting a paused send stay deliberate clicks. `resume`: the same editor for a paused campaign, with test
   // and resume instead of test and release.
-  import { onMount, untrack } from 'svelte';
+  import { onMount, setContext, untrack, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { ArrowLeft, ChevronDown } from '@lucide/svelte';
+  import { ArrowLeft, BookmarkPlus, Check, ChevronDown, History } from '@lucide/svelte';
+  import MoreMenu from '../MoreMenu.svelte';
+  import PickTemplate from '../PickTemplate.svelte';
   import { Button } from '$lib/components/ui/button';
-  import { anfrage, app, geheZu, href, leave, zahl, zeit, germanMoment } from '../api.svelte';
+  import { anfrage, app, geheZu, href, leave, zahl, zeit, germanMoment, readAfter } from '../api.svelte';
   import { allIds, fromServer, noTags, pickedKey, type AudienceTag, type Bucket, type Excluded, type Picked, type TagChoice } from '../audience';
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
+  import { GRACE_MS, LeftDraft, leftDrafts } from '../left-drafts.svelte';
   import Assign from '../Assign.svelte';
   import ObjectHistory from '../ObjectHistory.svelte';
   import ColumnCue from '../ColumnCue.svelte';
@@ -28,8 +32,14 @@
   import TextEdit from '../mail-editor/TextEdit.svelte';
   import DraftVersions from '../mail-editor/DraftVersions.svelte';
   import type { Block } from '../mail-editor/blocks';
+  import type { ReportLeft } from '../mail-editor/typed';
 
-  let { id, resume = false }: { id: string; resume?: boolean } = $props();
+  let { id: routeId, resume = false }: { id: string; resume?: boolean } = $props();
+  // The address changes before this page is torn down. What is saved while leaving still belongs to the draft shown here.
+  let id = $state(untrack(() => routeId));
+  $effect.pre(() => {
+    if (routeId) id = routeId;
+  });
   let settings = $state<HTMLElement>();
   let spamBox = $state<HTMLElement>();
   let spamVerdict = $state('');
@@ -55,6 +65,8 @@
   let blocksIncomplete = $state(false);
   // Typed under „Text ändern“ and not in the mail yet: counts as not stored for test mail, release and leaving.
   let unstored = $state<'typing' | 'failed' | null>(null);
+  let typedLeft: Promise<boolean> | undefined;
+  setContext<ReportLeft>('mail-typed-left', (stored) => (typedLeft = stored));
   let textManual = $state(false);
   let versionsOpen = $state(false);
   let picked = $state<Picked>(noTags());
@@ -63,6 +75,8 @@
   let choices = $state<TagChoice[]>([]);
   let feldFehler = $state<Record<string, string>>({});
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+  /** A refused code of the test mail, shown at its field. */
+  let codeError = $state<string | null>(null);
   let senderWarning = $state<string | null>(null);
   let busy = $state(false);
   let code = $state('');
@@ -74,7 +88,12 @@
   let saved = $state<Saved>(null);
   let failure = $state('');
   let conflict = $state<Saved>(null);
-  let detailsOpen = $state(false);
+  // "Erweitert": the text version and the mail server. Null until the person or the mail decides.
+  let advancedOpen = $state<boolean | null>(null);
+  let editor = $state<ReturnType<typeof MailEditor>>();
+  let blockOpen = $state(false);
+  let blockSlot = $state<HTMLElement>();
+  let barHeight = $state(0);
   let now = $state(Date.now());
   let destroyed = false;
 
@@ -93,14 +112,16 @@
     geheZu('/drafts');
   }
   function templateSaved(name: string) {
-    note = `Als Vorlage „${name}“ gespeichert. Unter „Entwürfe“ legt „Aus Vorlage“ daraus neue Entwürfe an.`;
+    note = `Als Vorlage „${name}“ gespeichert. Beim nächsten neuen Newsletter legt „Aus Vorlage“ daraus einen Entwurf an.`;
   }
-  const audienceChanged = $derived(!resume && !!mayChoose && pickedKey(picked) !== pickedKey(base.tags));
+  // A function too: a page that was left still saves, and a derived value of it would no longer follow.
+  const audienceDiffers = () => !resume && !!mayChoose && pickedKey(picked) !== pickedKey(base.tags);
+  const audienceChanged = $derived(audienceDiffers());
   const nobody = $derived(savedTags.length > 0 && d?.empfaenger_bei_freigabe === 0);
   const htmlContent = () => (html.trim() ? html : null);
   const blocksJson = () => (blocks ? JSON.stringify(blocks) : null);
   const dirty = () =>
-    betreff !== base.betreff || text !== base.text || blocksJson() !== base.blocks || textManual !== base.textManual || (!blocks && htmlContent() !== base.html) || audienceChanged;
+    betreff !== base.betreff || text !== base.text || blocksJson() !== base.blocks || textManual !== base.textManual || (!blocks && htmlContent() !== base.html) || audienceDiffers();
 
   const autosave = new Autosave(dirty, save);
   // A draft saves by itself; a paused send only on the button, each of its versions stops it until a new test mail.
@@ -110,7 +131,7 @@
     // The state of the save is not a reason to run again: only a change of the content is.
     if (automatic && d) untrack(() => autosave.changed());
   });
-  const unsaved = $derived(unstored === 'failed' || (resume ? dirty() : autosave.state === 'failed' || autosave.state === 'invalid' || autosave.state === 'conflict'));
+  const unsaved = $derived(unstored === 'failed' || (resume ? dirty() || !!unstored : autosave.state === 'failed' || autosave.state === 'invalid' || autosave.state === 'conflict'));
   const pending = $derived(!!unstored || dirty() || autosave.state !== 'saved');
   const tested = $derived(!!d?.versand.getestet && !pending);
   // A change after a test mail voids it: the bar goes back to "Test-Mail", and the person is told why.
@@ -131,7 +152,7 @@
   const saveText = $derived.by(() => {
     if (unsaved && !resume) return 'Nicht gespeichert';
     if (autosave.state === 'saving' || (resume && busy)) return 'Wird gespeichert …';
-    if (autosave.state === 'pending' || (resume && dirty())) return 'Noch nicht gespeichert';
+    if (autosave.state === 'pending' || unstored === 'typing' || (resume && dirty())) return 'Noch nicht gespeichert';
     if (!saved) return 'Alles gespeichert';
     return `Zuletzt gespeichert ${ago(saved.at)}${saved.by ? ` von ${saved.by}` : ''}`;
   });
@@ -149,7 +170,7 @@
       status: resume && refused ? 'Nicht gespeichert' : answered ? 'Als Fassung gesichert, zu finden unter „Frühere Fassungen“.' : saveText,
       // Also when saved already: pressing keeps this state as an earlier version (`pressed`).
       disabled: busy || autosave.state === 'saving' || (resume && !open),
-      done: !open && autosave.state === 'saved',
+      done: !open && autosave.state === 'saved' && !unstored,
       answered,
       problem: resume ? refused : unsaved,
       onsave: () => {
@@ -169,6 +190,8 @@
     const r = await anfrage<Daten>('GET', `campaigns/${encodeURIComponent(id)}`);
     if (destroyed) return;
     if (r.status !== 200) {
+      // Only the surroundings were to be refreshed: what is in the editor stays on the screen.
+      if (d && !fresh && (r.status === 0 || r.status >= 500)) return;
       nichtDa = r.status === 404;
       fehler = nichtDa ? 'Diesen Entwurf gibt es nicht.' : r.fehler;
       return;
@@ -217,6 +240,10 @@
   const payload = () => ({ betreff, text, html: blocks ? null : htmlContent(), blocks, text_manual: textManual });
   const audience = () => ({ tags_all: picked.all, tags_any: picked.any, tags_none: picked.none });
 
+  // Sent and not answered with success: under way now, and earlier ones without a usable answer.
+  let sending: Content | null = null;
+  let unanswered: Content[] = [];
+
   // Set by the save button and Ctrl/Cmd+S: that save keeps the earlier state as a version (`draft_versions`).
   let pressed = false;
   // Said on the button for a moment after it kept this state, until the content changes.
@@ -232,10 +259,16 @@
     pressed = false;
     const sent: Content = { betreff, text, html: blocks ? base.html : htmlContent(), blocks: blocksJson(), textManual, tags: structuredClone($state.snapshot(picked)) };
     // The audience goes along only when it was changed: a deleted tag in it must not block saving the text.
-    const tags = audienceChanged ? audience() : {};
+    const audienceSent = audienceDiffers();
+    const tags = audienceSent ? audience() : {};
+    sending = sent;
     const r = await anfrage<State & { conflict?: Saved; feld?: string }>('POST', `campaigns/${id}`, { ...payload(), ...tags, base: resume ? undefined : revision, pressed: wasPressed });
+    sending = null;
+    // No usable answer: the server may have stored it all the same.
+    if (r.status === 0 || r.status >= 500) unanswered = [...unanswered, sent];
     if (r.status === 200) {
-      base = audienceChanged ? sent : { ...sent, tags: base.tags };
+      unanswered = [];
+      base = audienceSent ? sent : { ...sent, tags: base.tags };
       revision = r.daten.revision;
       saved = r.daten.saved;
       now = Date.now();
@@ -252,6 +285,12 @@
       return 'saved';
     }
     if (r.status === 409 && r.daten.conflict !== undefined) {
+      // Somebody else, or an own request whose answer never came.
+      // Not once another editor of this draft has taken over: then nothing may be sent from here any more.
+      if (!autosave.stopped && (await ownVersionStored())) {
+        pressed = byButton;
+        return save();
+      }
       conflict = r.daten.conflict;
       return 'conflict';
     }
@@ -261,8 +300,23 @@
     }
     failure = r.fehler ?? 'Keine Verbindung zum Server.';
     // Released or removed in the meantime: show where it went.
-    if (r.status === 409 || r.status === 404) void laden();
+    if (!destroyed && (r.status === 409 || r.status === 404)) void laden();
     return 'failed';
+  }
+
+  /** The server holds what this page sent before: from then on that version is the one to save onto. */
+  async function ownVersionStored(): Promise<boolean> {
+    if (!unanswered.length) return false;
+    const r = await anfrage<Daten>('GET', `campaigns/${encodeURIComponent(id)}`);
+    if (r.status !== 200) return false;
+    const now = content(r.daten.versand);
+    const key = (c: Content) => JSON.stringify([c.betreff, c.textManual, c.blocks, !c.blocks || c.textManual ? c.text : null, c.blocks ? null : c.html]);
+    const own = unanswered.find((c) => key(c) === key(now) && pickedKey(c.tags) === pickedKey(now.tags));
+    if (!own) return false;
+    unanswered = [];
+    base = now;
+    revision = r.daten.versand.revision;
+    return true;
   }
 
   /** Writes this page's content over the newer version, after the person chose to. */
@@ -309,16 +363,17 @@
       if (dirty() && (await save()) !== 'saved') return void (busy = false);
     } else if (!(await autosave.flush())) return void (busy = false);
     message = null;
+    codeError = null;
     const r = await anfrage<{ an?: string; doppelt?: boolean; sender_warning?: string | null }>('POST', `campaigns/${id}/test`);
     busy = false;
     if (r.abgebrochen) return;
     if (r.status === 200) {
       senderWarning = r.daten.sender_warning ?? null;
-      const what = resume ? 'zum Fortsetzen' : 'für die Freigabe';
+      const what = resume ? 'zum Fortsetzen' : 'zum Senden';
       message = r.daten.doppelt
         ? { art: 'ok', text: `Die Test-Mail ist schon unterwegs. Darin steht der Code ${what}.` }
         // Before a release the code field below already says where the code is; the column has no line to spare.
-        : { art: 'ok', text: `Test-Mail an ${r.daten.an} verschickt.${resume ? ` Darin steht der Code ${what}.` : ''}` };
+        : { art: 'ok', text: `Geschickt an ${r.daten.an}.${resume ? ` Darin steht der Code ${what}.` : ''}` };
       code = '';
       await laden(false, true);
     } else message = { art: 'fehler', text: r.fehler ?? '' };
@@ -330,17 +385,41 @@
     e.preventDefault();
     busy = true;
     message = null;
+    codeError = null;
     const later = resume ? null : sendAt(sendTime);
     const r = await anfrage<{ sendungen: number; scheduled_at?: string | null }>('POST', `campaigns/${id}/${resume ? 'resume' : 'release'}`, { code: code.trim(), ...(later ? { send_at: later } : {}) });
     busy = false;
     if (r.status === 200) {
       code = '';
       // Released means: from now on a send. The person sees its progress there.
-      const released = `Freigegeben. ${r.daten.sendungen === 1 ? '1 Mail wird' : `${zahl(r.daten.sendungen)} Mails werden`} nach und nach verschickt.`;
+      const released = `Gestartet. ${r.daten.sendungen === 1 ? '1 Mail wird' : `${zahl(r.daten.sendungen)} Mails werden`} nach und nach gesendet.`;
       const planned = r.daten.scheduled_at ? `Geplant. Der Newsletter geht ${germanMoment(r.daten.scheduled_at)} an ${r.daten.sendungen === 1 ? '1 Empfänger' : `${zahl(r.daten.sendungen)} Empfänger`}.` : null;
       app.meldung = { art: 'ok', text: resume ? 'Der Versand läuft mit der neuen Fassung weiter.' : (planned ?? released) };
       geheZu(`/campaigns/${id}`, true);
-    } else message = { art: 'fehler', text: r.fehler ?? '' };
+    } else if (r.fehler?.includes('Code')) codeError = r.fehler;
+    else message = { art: 'fehler', text: r.fehler ?? '' };
+  }
+
+  /** What a page left with unstored changes holds, so the next editor of this draft carries on from it. */
+  function held() {
+    return $state.snapshot({ d, base, betreff, text, html, blocks, textManual, picked, mayChoose, choices, saved, revision, unanswered: sending ? [...unanswered, sending] : unanswered });
+  }
+  // The draft was left while saving failed or hung: it comes back as it was, saved or not.
+  const left = untrack(() => (routeId !== 'new' && !resume ? leftDrafts.take<ReturnType<typeof held>>(routeId) : null));
+  if (left) {
+    d = left.d;
+    base = left.base;
+    betreff = left.betreff;
+    text = left.text;
+    html = left.html;
+    blocks = left.blocks;
+    textManual = left.textManual;
+    picked = left.picked;
+    mayChoose = left.mayChoose;
+    choices = left.choices;
+    saved = left.saved;
+    revision = left.revision;
+    unanswered = left.unanswered;
   }
 
   onMount(() => {
@@ -350,46 +429,88 @@
     }
     if (app.darf('versand.bearbeiten')) void loadTags();
     if (!neu) {
-      void laden(true);
+      void laden(!left);
     }
+    // Kept for the hand-over: at that point the session may be gone already.
+    const owner = app.sitzung?.mandant ? { user: app.sitzung.benutzer.id, newsletter: app.sitzung.mandant.id } : null;
     const clock = setInterval(() => (now = Date.now()), 30000);
     // Set once the person agreed to leave: the reload of the newsletter switcher must not ask a second time.
     let leaving = false;
     // Closing or reloading the tab with something unsaved asks first.
     const beforeUnload = (e: BeforeUnloadEvent) => {
-      if (!leaving && editable && (neu ? dirty() || !!unstored : d && pending)) e.preventDefault();
+      // `agreed`: the newsletter switcher asked already, its reload must not ask a second time.
+      if (!leaving && !leave.agreed && editable && (neu ? dirty() || !!unstored : d && pending)) e.preventDefault();
     };
     window.addEventListener('beforeunload', beforeUnload);
     leave.ask = () => {
       if (!(editable && (neu ? dirty() || !!unstored : unsaved))) return true;
       return (leaving = confirm(neu ? 'Der neue Entwurf ist noch nicht angelegt, die Eingaben gehen verloren. Trotzdem verlassen?' : 'Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?'));
     };
+    // Before sign-out and newsletter switch: false if the typed text is not stored within a moment.
+    leave.settle = async () => {
+      // A failed save was asked about already.
+      if (!automatic || !d || unsaved || !pending) return true;
+      // Words under „Text ändern“ reach the mail first, then everything is saved.
+      const store = async () => (await editor?.storeTyped()) !== false && (await autosave.flush()) && autosave.run();
+      return Promise.race([store(), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), GRACE_MS))]);
+    };
     return () => {
-      // Leaving within the pause after typing still saves.
-      if (automatic && d && autosave.state === 'pending') void autosave.flush();
+      // Leaving within the pause after typing still saves, and the next page reads what was saved. Words typed under
+      // „Text ändern“ reach the draft first: the editor reports them on its way out, hence the wait of one step.
+      if (automatic && d) {
+        const writing = !!(unstored || typedLeft) || autosave.state === 'pending' || autosave.state === 'saving';
+        // The last run also reports „stored“ when nothing was left to send.
+        if (writing) readAfter(Promise.resolve().then(() => typedLeft).then(() => autosave.flush()).then((stored) => stored && autosave.run()));
+        // Not stored yet: the next page says so if it stays that way, and leads back here.
+        if ((writing || autosave.state !== 'saved') && owner) {
+          const entry = new LeftDraft(id, owner, autosave, held, () => betreff.trim() || 'ohne Betreff', () => failure);
+          if (typedLeft) {
+            entry.arriving = true;
+            void typedLeft.finally(() => (entry.arriving = false));
+          }
+          leftDrafts.hold(entry);
+        }
+      }
       destroyed = true;
       leave.ask = null;
+      leave.settle = null;
       clearInterval(clock);
       window.removeEventListener('beforeunload', beforeUnload);
     };
   });
 
   const people = (n: number) => (n === 1 ? '1 Person' : `${zahl(n)} Personen`);
-  const subscribers = (n: number) => `${zahl(n)} ${n === 1 ? 'angemeldeten' : 'angemeldete'} Empfänger`;
+  // Only what the column does not say already.
   const after = $derived.by(() => {
     if (resume) return 'Danach läuft der Versand mit der neuen Fassung weiter.';
     if (audienceChanged) return 'Danach geht der Newsletter an die neu gewählten Empfänger.';
-    if (savedGone) return 'Freigeben geht erst, wenn neue Empfänger gewählt sind.';
-    const n = d?.empfaenger_bei_freigabe ?? 0;
-    return savedLabel ? `Danach geht der Newsletter an ${people(n)} ${savedLabel}.` : `Danach geht der Newsletter an ${subscribers(n)}.`;
+    if (savedGone) return 'Senden geht erst, wenn neue Empfänger gewählt sind.';
+    return '';
   });
   const releaseLabel = $derived(
-    resume ? `Fortsetzen an ${zahl(d?.bericht.pending ?? 0)} offene Empfänger` : audienceChanged ? 'Freigeben und versenden' : `An ${zahl(d?.empfaenger_bei_freigabe ?? 0)} Empfänger freigeben und versenden`,
+    resume ? `Fortsetzen an ${zahl(d?.bericht.pending ?? 0)} offene Empfänger` : audienceChanged ? 'Senden' : `An ${people(d?.empfaenger_bei_freigabe ?? 0)} senden`,
   );
+  const hasContent = $derived(!!blocks?.length || !!html.trim() || !!text.trim());
+  // A mail that is text only: the text version is the mail, so it stands open.
+  const textOnly = $derived(!blocks && !html.trim() && !!text.trim());
+  // Once open it stays, also while the text is emptied and typed anew.
+  $effect(() => {
+    if (textOnly && advancedOpen === null) advancedOpen = true;
+  });
+  const advanced = $derived(!!feldFehler.text || (advancedOpen ?? false));
+  async function showPlain() {
+    advancedOpen = true;
+    await tick();
+  }
+  const headStatus = $derived(kept ? 'Als Fassung gesichert, zu finden unter „Frühere Fassungen“.' : /^(Alles|Zuletzt) gespeichert/.test(saveText) ? 'Gespeichert' : saveText);
 </script>
 
 {#snippet back()}
-  <a class="page-back inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href(resume ? `/campaigns/${id}` : '/drafts')}><ArrowLeft size={16} aria-hidden="true" />{resume ? 'Zurück zum Versand' : 'Alle Entwürfe'}</a>
+  <a class="page-back inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground pointer-coarse:min-h-11" href={href(resume ? `/campaigns/${id}` : '/drafts')}><ArrowLeft size={16} aria-hidden="true" />{resume ? 'Zurück zum Versand' : 'Entwürfe'}</a>
+{/snippet}
+
+{#snippet fromTemplate()}
+  <PickTemplate paper />
 {/snippet}
 
 {#if fehler}
@@ -402,42 +523,58 @@
   <div class="page-scroll page-columns page-wide"><Laden form="formular" /></div>
 {:else if neu && !bearbeitbar}
   <div class="mb-4">{@render back()}</div>
-  <h1 class="mb-6">Neuer Entwurf</h1>
-  <Meldung art="warnung">Neue Entwürfe schreiben darf eine Person mit dem Recht „Versand bearbeiten“.</Meldung>
+  <h1 class="mb-6">Neuer Newsletter</h1>
+  <Meldung art="warnung">Einen Newsletter schreiben darf eine Person mit dem Recht „Versand bearbeiten“.</Meldung>
 {:else}
-  <div class="draft-view">
+  <div class="draft-view" class:has-bar={!!d && !tested} style:--release-bar="{barHeight}px">
     <header class="draft-head mb-3 flex flex-col gap-1">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <div class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         {@render back()}
-        {#if neu}
-          <span class="text-muted-foreground">Neuer Entwurf, noch nicht angelegt</span>
-        {:else if !editable && d}
-          <span class="text-muted-foreground">Entwurf · angelegt {zeit(d.versand.angelegt)}</span>
+        <span class="ml-auto"></span>
+        {#if !neu && d && editable}
+          <span class="flex items-center gap-1 {unsaved ? 'font-medium text-destructive' : 'text-muted-foreground'}" role="status" data-testid="save-state" title={saveText}>
+            {#if autosave.state === 'saved' && !unstored && !unsaved}<Check size={15} aria-hidden="true" />{/if}{headStatus}
+          </span>
+        {:else if !neu && d && !editable}
+          <span class="text-muted-foreground">Nur ansehen · angelegt {zeit(d.versand.angelegt)}</span>
         {/if}
-        {#if !neu && d && !editable}
-          <button type="button" class="cursor-pointer border-0 bg-transparent p-0 text-muted-foreground underline underline-offset-4 hover:text-foreground" onclick={() => (versionsOpen = true)}>Frühere Fassungen</button>
-        {/if}
-        {#if d && !neu}<ObjectHistory linkOnly={editable} type="campaign" id={d.versand.id} back={`/drafts/${d.versand.id}`} backLabel={resume ? 'zum Versand' : 'zum Entwurf'} />{/if}
-        {#if d && !neu && !resume && editable}
-          <span class="ml-auto"><SaveTemplate campaign={d.versand.id} suggestion={d.versand.betreff} disabled={pending} ondone={templateSaved} /></span>
+        {#if !neu && d}
+          <MoreMenu>
+            {#if editable}
+              <p class="m-0 px-3 py-1.5 text-xs text-muted-foreground" data-testid="saved-by">{saveText}</p>
+              {#if !resume}
+                <button type="button" disabled={editorSave.disabled} title="Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)" onclick={editorSave.onsave}><BookmarkPlus size={16} aria-hidden="true" />{editorSave.label}</button>
+                <SaveTemplate campaign={d.versand.id} suggestion={d.versand.betreff} disabled={pending} ondone={templateSaved} />
+                {#if app.darf('superadmin')}<Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} />{/if}
+              {/if}
+            {/if}
+            <button type="button" onclick={() => (versionsOpen = true)}><History size={16} aria-hidden="true" />Frühere Fassungen</button>
+            <ObjectHistory linkOnly type="campaign" id={d.versand.id} back={`/drafts/${d.versand.id}`} backLabel={resume ? 'zum Versand' : 'zum Entwurf'} />
+            {#if editable}
+              {#if !resume}<DeleteDrafts size="sm" choice={[{ id: d.versand.id, subject: d.versand.betreff }]} ondone={deleted} />{/if}
+              <hr />
+              {#each editor?.menuItems() ?? [] as item (item.label)}
+                <button type="button" data-testid={item.testid} data-locked={item.locked ? 'true' : undefined} onclick={item.run}>{item.label}{#if item.hint}<span class="ml-auto text-xs text-muted-foreground">{item.hint}</span>{/if}</button>
+              {/each}
+            {/if}
+          </MoreMenu>
+        {:else if neu && editable}
+          <span class="text-muted-foreground">Noch nicht angelegt</span>
+          <MoreMenu>
+            {#each editor?.menuItems() ?? [] as item (item.label)}
+              <button type="button" data-testid={item.testid} data-locked={item.locked ? 'true' : undefined} onclick={item.run}>{item.label}{#if item.hint}<span class="ml-auto text-xs text-muted-foreground">{item.hint}</span>{/if}</button>
+            {/each}
+          </MoreMenu>
         {/if}
       </div>
-      <h1 class="sr-only">{neu ? 'Neuer Entwurf' : betreff}</h1>
-      <div class="flex flex-wrap items-end gap-3">
-        <div class="min-w-0 flex-1 basis-64">
-          {#if editable}
-            <label for="betreff" class="block text-xs font-medium text-muted-foreground">Betreff</label>
-            <textarea id="betreff" rows="1" maxlength="255" placeholder="Worum geht es?" class="draft-subject w-full" value={betreff} oninput={(e) => (betreff = e.currentTarget.value.replace(/\n/g, ' '))} onkeydown={(e) => e.key === 'Enter' && e.preventDefault()} aria-invalid={feldFehler.betreff ? 'true' : undefined} aria-describedby={feldFehler.betreff ? 'betreff-fehler' : undefined}></textarea>
-            {#if feldFehler.betreff}<p id="betreff-fehler" class="m-0 text-sm text-destructive" role="alert">{feldFehler.betreff}</p>{/if}
-          {:else}
-            <p class="m-0 text-2xl font-semibold break-words" aria-hidden="true">{betreff}</p>
-          {/if}
-        </div>
-        {#if d && !neu && !resume}
-          {#if app.darf('superadmin')}<Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} />{/if}
-          {#if editable}<DeleteDrafts size="sm" choice={[{ id: d.versand.id, subject: d.versand.betreff }]} ondone={deleted} />{/if}
-        {/if}
-      </div>
+      <h1 class="sr-only">{neu ? 'Neuer Newsletter' : betreff}</h1>
+      {#if editable}
+        <label for="betreff" class="sr-only">Betreff</label>
+        <textarea id="betreff" rows="1" maxlength="255" placeholder="Worum geht es?" class="draft-subject w-full" value={betreff} oninput={(e) => (betreff = e.currentTarget.value.replace(/\n/g, ' '))} onkeydown={(e) => e.key === 'Enter' && e.preventDefault()} aria-invalid={feldFehler.betreff ? 'true' : undefined} aria-describedby={feldFehler.betreff ? 'betreff-fehler' : undefined}></textarea>
+        {#if feldFehler.betreff}<p id="betreff-fehler" class="m-0 text-sm text-destructive" role="alert">{feldFehler.betreff}</p>{/if}
+      {:else}
+        <p class="m-0 text-2xl font-semibold break-words" aria-hidden="true">{betreff}</p>
+      {/if}
       {#if resume && d}
         <p class="m-0 text-sm font-medium">{d.bericht.sent === 0 ? 'Noch hat niemand die Mail bekommen.' : `${people(d.bericht.sent)} ${d.bericht.sent === 1 ? 'hat' : 'haben'} die Mail schon.`} {d.bericht.pending === 1 ? 'Änderungen bekommt nur die eine noch offene Person.' : `Änderungen bekommen nur die ${zahl(d.bericht.pending)} noch offenen Empfänger.`}</p>
       {/if}
@@ -447,8 +584,8 @@
     {#if !editable && !neu}
       <div class="mb-3">
         <Meldung art="warnung">
-          {#if locked}Dieser Entwurf geht nur an Personen {savedLabel}. Bearbeiten, testen und freigeben darf eine Person mit Rechten für alle Newsletter.
-          {:else}Sie können diesen Entwurf ansehen. Ändern, testen und freigeben darf eine Person mit dem Recht „Versand bearbeiten“.{/if}
+          {#if locked}Dieser Entwurf geht nur an Personen {savedLabel}. Bearbeiten, testen und senden darf eine Person mit Rechten für alle Newsletter.
+          {:else}Sie können diesen Entwurf ansehen. Ändern, testen und senden darf eine Person mit dem Recht „Versand bearbeiten“.{/if}
         </Meldung>
       </div>
     {/if}
@@ -456,7 +593,7 @@
       <div class="mb-3">
         <Meldung>
           <strong>Ihre letzte Änderung ist noch nicht gespeichert:</strong> {failure} Die Änderung bleibt hier erhalten; das
-          Speichern wird alle 10 Sekunden erneut versucht. Test-Mail und Freigabe gehen erst wieder, wenn gespeichert ist.
+          Speichern wird alle 10 Sekunden erneut versucht. Test-Mail und Senden gehen erst wieder, wenn gespeichert ist.
           <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-4" onclick={() => void autosave.run()}>Jetzt erneut speichern</button>
         </Meldung>
       </div>
@@ -476,65 +613,79 @@
     {/if}
     {#if message && (neu || !editable)}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
 
-    <div class="draft-grid page-scroll page-columns page-wide grid content-start gap-4 xl:items-start {editable ? 'xl:grid-cols-[minmax(0,1fr)_19rem]' : ''}">
+    <div class="draft-grid page-scroll page-columns page-wide grid content-start gap-4 xl:items-start {editable && !neu ? 'xl:grid-cols-[minmax(0,1fr)_20rem]' : ''}">
       <!-- "Text ändern" for pasted HTML; the mail editor brings its own for a mail from blocks. -->
       {#snippet textEdit(width: 'phone' | 'desktop')}
-        <TextEdit {html} {text} {width} onchange={(h, t) => ((html = h), (text = t))} />
+        <TextEdit {html} {text} {width} onshowtext={showPlain} onchange={(h, t) => ((html = h), (text = t))} />
       {/snippet}
       {#snippet preview()}
         {#if neu || d}
           <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tags={editable && mayChoose ? picked : undefined} mailserverId={d?.versand.mailserver?.id ?? null} fussnote={editable ? undefined : 'Mailprogramme stellen manches anders dar. Der Link am Ende ist in der Vorschau nur ein Platzhalter.'} />
         {/if}
       {/snippet}
+      {#snippet plain()}
+        <TextVersion bind:text bind:textManual auto={!!blocks} behind={blocksIncomplete} error={feldFehler.text ?? null} title="Fassung ohne Gestaltung" />
+      {/snippet}
+      {#snippet recipients()}
+        <DraftRecipients bind:picked {choices} {mayChoose} failed={tagsFailed} retry={loadTags} saved={savedTags} savedSentence={savedLabel} savedCount={d ? (resume ? d.bericht.pending : d.empfaenger_bei_freigabe) : null} savedExcluded={d && !resume ? d.excluded : []} beforeList={() => autosave.flush()} changed={audienceChanged} editable={!resume} isNew={neu} draftId={neu ? null : id} {busy} />
+      {/snippet}
       {#if editable}
         <!-- Focus coming back from a dialog may scroll the column sideways by a few pixels; it never should. -->
-        <div class="draft-edit order-2 flex min-w-0 flex-col gap-3 xl:order-1" onscroll={(e) => { if (e.currentTarget.scrollLeft) e.currentTarget.scrollLeft = 0; }}>
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:incomplete={blocksIncomplete} bind:unstored {preview} save={editorSave} onhistory={neu ? undefined : () => (versionsOpen = true)} textEdit={!blocks && html.trim() ? textEdit : undefined} htmlError={feldFehler.html ?? null} footerNote={allIds(picked).length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
+        <div class="draft-edit flex min-w-0 flex-col gap-3 {neu ? 'mx-auto w-full max-w-[880px]' : ''}" onscroll={(e) => { if (e.currentTarget.scrollLeft) e.currentTarget.scrollLeft = 0; }}>
+          <MailEditor bind:this={editor} bind:blocks bind:html bind:text bind:textManual bind:incomplete={blocksIncomplete} bind:unstored bind:blockOpen compact toolbarSave={resume} settingsTarget={wide.current && !neu ? blockSlot : null} intro={neu ? 'Womit möchten Sie beginnen?' : null} startPrimary={neu && !hasContent} emptyExtra={neu ? fromTemplate : undefined} {preview} save={editorSave} onhistory={neu ? undefined : () => (versionsOpen = true)} textEdit={!blocks && html.trim() ? textEdit : undefined} htmlError={feldFehler.html ?? null} footerNote={allIds(picked).length ? 'Der Link zum Austragen kommt beim Senden automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Senden automatisch dazu.'} emptyNote={textOnly ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Erweitert“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
           {#if feldFehler.blocks}<Meldung>{feldFehler.blocks}</Meldung>{/if}
-          <!-- Below 1280 px „Versand“ stands above the mail: the text version follows the mail there, so the modes stay on the first screen. -->
-          {#if !wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} behind={blocksIncomplete} error={feldFehler.text ?? null} />{/if}
+          {#if neu}
+            <div class="draft-new-foot flex flex-col gap-3">
+              <div class="rounded-xl border p-4">{@render recipients()}</div>
+              <button type="button" class="flex cursor-pointer items-center gap-1.5 self-start border-0 bg-transparent p-0 text-sm underline underline-offset-4 pointer-coarse:min-h-11" aria-expanded={advanced} onclick={() => (advancedOpen = !advanced)}>Erweitert: Fassung ohne Gestaltung<ChevronDown size={16} class={advanced ? 'rotate-180' : ''} aria-hidden="true" /></button>
+              {#if advanced}{@render plain()}{/if}
+              <Button type="button" variant={hasContent ? 'default' : 'outline'} class="h-11 self-stretch sm:self-end" disabled={busy || mayChoose === null} onclick={() => void submit()}>Entwurf anlegen</Button>
+              <p class="m-0 text-sm text-muted-foreground sm:text-right">Test-Mail und Senden kommen, sobald der Entwurf angelegt ist.</p>
+            </div>
+          {/if}
         </div>
       {:else}
         <div class="min-w-0">{@render preview()}</div>
       {/if}
-      {#if editable}
-        <section class="draft-send order-1 flex min-w-0 flex-col rounded-xl border xl:order-3" aria-labelledby="send-title">
+      {#if editable && !neu}
+        <!-- The settings of the chosen block take the place of "Versand". -->
+        <div class="draft-block min-w-0 {blockOpen && wide.current ? '' : 'hidden'}" bind:this={blockSlot}></div>
+        <section class="draft-send flex min-w-0 flex-col rounded-xl border {tested ? 'tested' : ''} {blockOpen && wide.current ? 'hidden' : ''}" aria-label="Versand">
           <ColumnCue target={settings} up watch={spamBox} label={spamVerdict ? `Spam-Einschätzung oben: ${spamVerdict}` : 'Spam-Einschätzung oben'} />
-          <div class="draft-send-settings flex flex-col gap-4 p-4" bind:this={settings}>
-            <h2 id="send-title" class="m-0 text-base">Versand</h2>
-            <!-- Below 1280 px the column stands above the mail: folded away, so that writing comes first (card 43D0909A). -->
-            <button type="button" class="flex cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left text-sm underline underline-offset-4 xl:hidden" aria-expanded={detailsOpen} onclick={() => (detailsOpen = !detailsOpen)}>
-              {neu ? 'Empfänger wählen' : 'Empfänger, Absender und Spam-Einschätzung'}<ChevronDown size={16} class="shrink-0 {detailsOpen ? 'rotate-180' : ''}" aria-hidden="true" />
-            </button>
-            <div class="flex flex-col gap-3 {detailsOpen ? '' : 'max-xl:hidden'}">
-              {#if d}
-                <!-- First in the column: it is what a person looks at before the release, so it must not sit below the
-                     edge of the window (card 6EB41730). A new stored state is assessed anew. -->
-                <div class="draft-spam" bind:this={spamBox}>
-                  {#key JSON.stringify([d.versand.betreff, d.versand.text, d.versand.html, d.versand.mailserver?.absender_adresse])}
-                    <SpamCheck {id} {unsaved} bind:verdict={spamVerdict} />
-                  {/key}
-                </div>
+          <div class="draft-send-settings flex flex-col gap-3 p-4" bind:this={settings}>
+            {@render recipients()}
+            {#if d && !resume}
+              {#if d.versand.mailserver}
+                <p class="m-0 text-sm break-words text-muted-foreground">Von: {d.versand.mailserver.absender_name} &lt;{d.versand.mailserver.absender_adresse}&gt;</p>
+              {:else}
+                <Meldung art="warnung">Es ist noch kein Mailserver eingerichtet. Ohne ihn geht keine Test-Mail hinaus.</Meldung>
               {/if}
-              <DraftRecipients bind:picked {choices} {mayChoose} failed={tagsFailed} retry={loadTags} saved={savedTags} savedSentence={savedLabel} savedCount={d ? (resume ? d.bericht.pending : d.empfaenger_bei_freigabe) : null} savedExcluded={d && !resume ? d.excluded : []} beforeList={() => autosave.flush()} changed={audienceChanged} editable={!resume} isNew={neu} draftId={neu ? null : id} {busy} />
-              {#if d && !resume}
-                {#if d.versand.mailserver}
-                  <!-- The server is chosen once per newsletter on the page „Mailserver“ (card 9BF35111). -->
-                  <p class="m-0 text-sm break-words text-muted-foreground">Versendet über „{d.versand.mailserver.bezeichnung}“, Absender: {d.versand.mailserver.absender_name} &lt;{d.versand.mailserver.absender_adresse}&gt;</p>
-                {:else}
-                  <Meldung art="warnung">Es ist noch kein Mailserver eingerichtet. Ohne ihn geht keine Test-Mail hinaus.</Meldung>
-                {/if}
+            {/if}
+            {#if d}
+              <!-- A new stored state is assessed anew. -->
+              <div class="draft-spam border-t pt-3" bind:this={spamBox}>
+                {#key JSON.stringify([d.versand.betreff, d.versand.text, d.versand.html, d.versand.mailserver?.absender_adresse])}
+                  <SpamCheck {id} {unsaved} bind:verdict={spamVerdict} />
+                {/key}
+              </div>
+            {/if}
+            <div class="flex flex-col gap-3 border-t pt-2">
+              <button type="button" class="flex cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 py-1 text-left text-sm underline underline-offset-4 pointer-coarse:min-h-11" aria-expanded={advanced} onclick={() => (advancedOpen = !advanced)}>
+                Erweitert: Fassung ohne Gestaltung{d?.versand.mailserver ? ', Mailserver' : ''}<ChevronDown size={16} class="shrink-0 {advanced ? 'rotate-180' : ''}" aria-hidden="true" />
+              </button>
+              {#if advanced}
+                {@render plain()}
+                <!-- The server is chosen once per newsletter on the page „Mailserver“ (card 9BF35111). -->
+                {#if d?.versand.mailserver}<p class="m-0 text-sm break-words text-muted-foreground">Gesendet über „{d.versand.mailserver.bezeichnung}“</p>{/if}
               {/if}
             </div>
-            {#if wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} behind={blocksIncomplete} error={feldFehler.text ?? null} />{/if}
-            {#if neu}<p class="m-0 text-sm text-muted-foreground">Test-Mail und Freigabe kommen, sobald der Entwurf angelegt ist.</p>{/if}
           </div>
           <ColumnCue target={settings} />
           {#if d}
             {#if resume && !d.bericht.release_pending && !dirty()}
               <p class="draft-release m-0 border-t p-4 text-sm text-muted-foreground">Noch nichts geändert. Ohne Änderung läuft der Versand auf seiner Seite mit „Fortsetzen“ weiter.</p>
             {:else}
-              <DraftRelease {resume} {tested} voided={voidedByChange && !resume} blocked={unsaved || !!unstored} refusedText={unstored === 'failed'} {busy} {message} {senderWarning} {after} label={releaseLabel} {nobody} bind:code bind:sendTime ontest={test} onrelease={release} />
+              <DraftRelease bind:barHeight {resume} {tested} voided={voidedByChange && !resume} blocked={unsaved || !!unstored} refusedText={unstored === 'failed'} {busy} {message} bind:codeError {senderWarning} {after} label={releaseLabel} {nobody} bind:code bind:sendTime ontest={test} onrelease={release} />
             {/if}
           {/if}
         </section>

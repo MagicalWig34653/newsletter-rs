@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Plus } from '@lucide/svelte';
+  import { ChevronRight, Plus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -10,10 +10,11 @@
   import Laden from '../Laden.svelte';
   import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
+  import PersonStatus from '../PersonStatus.svelte';
 
-  // Wer mehrere Newsletter hat, muss sehen, für welchen er anlegt.
+  // Whoever has several newsletters must see for which one they are creating.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
-  // Beispiele für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text.
+  // Samples for the placeholder (Laden.svelte): only the length counts, they never appear as text.
   const BEISPIELE: Benutzer[] = [0, 1, 2, 3].map((i) => ({
     id: -i - 1,
     email: 'person@example.test',
@@ -116,17 +117,20 @@
 {#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
 {#snippet karte(b: Benutzer)}
-      <li class="list-row flex flex-col gap-3 rounded-xl border p-4">
+      <!-- The whole tile opens the person, where every change happens: the link of the name covers it. -->
+      <li class="list-row relative flex flex-col gap-3 rounded-xl border p-4 has-[a:active]:bg-muted has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-ring">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <strong class="truncate"><span class="laden-wert">{b.name}</span></strong>
+              <strong class="min-w-0 [overflow-wrap:anywhere]">
+                <a class="outline-none after:absolute after:inset-0 after:rounded-xl" href={href(`/people/person/${b.id}`)}><span class="laden-wert">{b.name}</span></a>
+              </strong>
               {#if b.id === ich}<span class="rounded-sm bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
-              {#if b.gesperrt}<span class="rounded-sm border border-destructive/40 px-2 text-xs font-medium text-destructive">{b.removed ? 'entfernt' : 'gesperrt'}</span>{/if}
-              {#if !b.eingerichtet && !b.gesperrt}<span class="rounded-sm border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">noch nicht eingerichtet</span>{/if}
+              <span class="laden-wert"><PersonStatus removed={b.removed} blocked={b.gesperrt} setUp={b.eingerichtet} /></span>
             </div>
-            <div class="truncate text-sm text-muted-foreground"><span class="laden-wert">{b.email}</span></div>
+            <div class="text-sm [overflow-wrap:anywhere] text-muted-foreground"><span class="laden-wert">{b.email}</span></div>
           </div>
+          <ChevronRight size={18} aria-hidden="true" class="mt-0.5 shrink-0 text-muted-foreground" />
         </div>
         <div class="text-xs text-muted-foreground">Angelegt <span class="laden-wert">{datum(b.angelegt)}</span> · Letzte Anmeldung <span class="laden-wert">{b.letzte_anmeldung ? datum(b.letzte_anmeldung) : 'noch nie'}</span></div>
         <div class="flex flex-wrap items-center gap-1.5 text-sm">
@@ -134,10 +138,6 @@
           {#each b.roles as g (g)}<span class="laden-wert rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">{g}</span>{/each}
           {#each b.group_roles as g (g)}<span class="laden-wert rounded-md border px-2 py-0.5 text-xs font-medium">{g}</span>{/each}
           {#if !b.roles.length && !b.group_roles.length}<span class="text-xs text-muted-foreground">Keine Rolle – darf nichts</span>{/if}
-        </div>
-        <!-- Every change happens on the person's page: the only way to edit. -->
-        <div class="mt-auto">
-          <Button variant="outline" size="sm" href={href(`/people/person/${b.id}`)} aria-label="{b.name} bearbeiten">Bearbeiten</Button>
         </div>
       </li>
 {/snippet}

@@ -96,6 +96,14 @@ async fn sd_provider_key_is_only_checked_never_signed() {
     let mut mcp = app.mcp(&[]);
     let (err, text, data) = mcp.werkzeug("sender_dns", json!({"id": id}));
     assert!(!err, "{text}");
+    let status = data["status"].as_object().unwrap();
+    assert_eq!(status.len(), 4, "MCP status fields");
+    for field in ["checked_at", "missing", "state", "unconfirmed"] {
+        assert!(
+            status.contains_key(field),
+            "Missing MCP status field {field}"
+        );
+    }
     let dkim = data["records"]
         .as_array()
         .unwrap()
@@ -162,7 +170,7 @@ async fn sd_umlaut_domain_sender_signature_is_valid() {
 }
 
 /// The bytes Mailpit received over SMTP.
-async fn raw_mail(app: &App, id: &str) -> Vec<u8> {
+pub(super) async fn raw_mail(app: &App, id: &str) -> Vec<u8> {
     let r = app
         .http
         .get(format!("{}/api/v1/message/{id}/raw", app.mailpit))

@@ -6,7 +6,7 @@
   import Meldung from '../Meldung.svelte';
 
   type Art = 'zip' | 'angemeldet' | 'abgemeldet' | 'bereinigt';
-  // Mailchimp benennt die Dateien englisch; der Hinweis sagt, welche Datei wohin gehört.
+  // Mailchimp names the files in English; the hint says which file belongs where.
   const ARTEN: { id: Art; titel: string; hinweis: string }[] = [
     { id: 'zip', titel: 'ZIP-Datei aus Mailchimp', hinweis: 'So wählen, wie sie heruntergeladen wurde (nicht entpacken). Enthält alle Kontakte.' },
     { id: 'angemeldet', titel: 'Angemeldete', hinweis: 'Im Mailchimp-Export die Datei, deren Name mit „subscribed“ beginnt.' },
@@ -37,6 +37,8 @@
     fields: { column: string; people: number }[];
     ignored_columns: string[];
     supplemented: number;
+    domain_doubts: Hinweis[];
+    domains_unchecked: number;
     text: string;
   };
 
@@ -57,7 +59,7 @@
     bericht = null;
   }
 
-  // Das ZIP ist binär: als Base64 schicken, in Stücken wegen der Argumentgrenze von fromCharCode.
+  // The ZIP is binary: send as Base64, in pieces because of the argument limit of fromCharCode.
   async function base64(f: File) {
     const b = new Uint8Array(await f.arrayBuffer());
     let s = '';
@@ -89,7 +91,7 @@
   const STATUS: Record<string, string> = { pending: 'wartend', subscribed: 'angemeldet', unsubscribed: 'abgemeldet', cleaned: 'dauerhaft ausgeschlossen' };
   const wechsel = (k: string) => k.split(' -> ').map((s) => STATUS[s] ?? s).join(' → ');
   const gelesen = $derived(bericht ? bericht.dateien.reduce((a, d) => a + d.zeilen, 0) : 0);
-  // Jede gelesene Zeile landet in genau einem Posten; die Summe ergibt „gelesen“.
+  // Every line read ends up in exactly one item; the sum gives „gelesen“.
   const posten = $derived<[string, number, string][]>(
     bericht
       ? [
@@ -107,7 +109,7 @@
     { art: 'abgemeldet', status: 'unsubscribed', titel: 'Abgemeldet' },
     { art: 'bereinigt', status: 'cleaned', titel: 'Nicht mehr erreichbar' },
   ];
-  // Spaltennamen aus Mailchimp in Alltagssprache.
+  // Column names from Mailchimp in everyday language.
   const ANGABEN: Record<string, string> = {
     OPTIN_TIME: 'Zeitpunkt der Anmeldung',
     OPTIN_IP: 'IP-Adresse bei der Anmeldung',
@@ -136,7 +138,7 @@
     {#snippet feld(a: (typeof ARTEN)[number])}
       <div class="flex flex-col gap-1.5">
         <span id="datei-{a.id}-titel" class="text-sm font-medium">{a.titel}</span>
-        <!-- Eigene Schaltfläche statt der Browser-Beschriftung („Choose File“): immer deutsch. -->
+        <!-- Own button instead of the browser's label („Choose File“): always German. -->
         <div class="flex min-w-0 items-center gap-3 rounded-full border border-input p-1 pr-3">
           <input
             id="datei-{a.id}"
@@ -152,7 +154,7 @@
             class="{buttonVariants({ variant: a.id === 'zip' && !etwas ? 'default' : 'outline' })} shrink-0 cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
             >Datei wählen</label
           >
-          <span id="datei-{a.id}-name" class="min-w-0 truncate text-sm {dateien[a.id] ? '' : 'text-muted-foreground'}">{dateien[a.id]?.name ?? 'Keine Datei gewählt'}</span>
+          <span id="datei-{a.id}-name" class="min-w-0 text-sm {dateien[a.id] ? '' : 'text-muted-foreground'}">{dateien[a.id]?.name ?? 'Keine Datei gewählt'}</span>
         </div>
         <p id="datei-{a.id}-hinweis" class="m-0 text-xs text-muted-foreground">{a.hinweis}</p>
       </div>
@@ -301,6 +303,23 @@
         <ul class="m-0 mt-1 pl-5 text-sm [overflow-wrap:anywhere]">
           {#each bericht.ausgelassen as d (d)}<li>{d}</li>{/each}
         </ul>
+      {/if}
+      {#if bericht.domain_doubts.length}
+        <div class="mt-5" data-testid="import-domains">
+          <Meldung art="warnung">
+            <h3 class="m-0 text-sm font-semibold">Schreibweise prüfen ({zahl(bericht.domain_doubts.length)})</h3>
+            <p class="m-0 mt-1 text-sm">
+              Mails an diese Adressen kommen vermutlich nicht an. Sie {bericht.gespeichert ? 'wurden trotzdem übernommen' : 'werden trotzdem übernommen'}.
+            </p>
+            <ul class="m-0 mt-2 list-disc pl-5 text-sm [overflow-wrap:anywhere] [&>li+li]:mt-2">
+              {#each bericht.domain_doubts.slice(0, 50) as h, i (i)}<li>{h.datei}, Zeile {h.zeile}: {h.adresse} – {h.grund}</li>{/each}
+            </ul>
+            {#if bericht.domain_doubts.length > 50}<p class="m-0 mt-1 text-sm">Und {zahl(bericht.domain_doubts.length - 50)} weitere.</p>{/if}
+          </Meldung>
+        </div>
+      {/if}
+      {#if bericht.domains_unchecked}
+        <p class="mt-3 mb-0 text-sm">Für {zahl(bericht.domains_unchecked)} {bericht.domains_unchecked === 1 ? 'Domain' : 'Domains'} reichte die Zeit zum Prüfen nicht.</p>
       {/if}
       {#if bericht.uebersprungen.length}
         <h3 class="mt-5 text-sm">Übersprungene Zeilen ({bericht.uebersprungen.length})</h3>

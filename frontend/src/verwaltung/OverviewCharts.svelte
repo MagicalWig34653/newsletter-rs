@@ -3,6 +3,7 @@
   // last sends, exists only in the large view; the card "Letzter Versand" opens it (`show`). Whatever is shown here
   // comes from the one series endpoint; the tile row never changes its height between loading, empty, error and chart,
   // so nothing jumps when the numbers arrive.
+  import { segmented } from './segmented';
   import { innerHeight } from 'svelte/reactivity/window';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -25,6 +26,8 @@
   type Which = 'subscribers' | 'changes' | 'sends';
 
   let {
+    tile,
+    onopen,
     series,
     error = null,
     retry,
@@ -32,6 +35,9 @@
     loading = false,
     sentBefore = false,
   }: {
+    /** Render this one tile; without it the component is the large view only. */
+    tile?: Which;
+    onopen?: (which: Which) => void;
     series: Series | null;
     error?: string | null;
     retry?: () => unknown;
@@ -53,8 +59,6 @@
   const rangeShort: Record<Range, string> = { '30d': 'in 30 Tagen', '12m': 'in 12 Monaten', all: 'seit dem Start' };
   const ranges: [Range, string][] = [['30d', '30 Tage'], ['12m', '12 Monate'], ['all', 'Alles']];
 
-  const tiles: Which[] = ['subscribers', 'changes'];
-
   function delta(s: Series): string {
     const p = s.subscribers;
     if (p.length < 2) return '';
@@ -65,7 +69,7 @@
     return s.changes.reduce((n, c) => n + c[key], 0);
   }
   /** Head of a tile: the position under the pointer, else the sum of the range. */
-  let marked = $state({ subscribers: -1, changes: -1 });
+  let marked = $state({ subscribers: -1, changes: -1, sends: -1 });
   const chart: Partial<Record<Which, OverviewChart>> = $state({});
   function readout(which: 'subscribers' | 'changes', s: Series): string {
     const point = pointsFor(which, s)[marked[which]];
@@ -120,9 +124,9 @@
   <div class="flex h-full flex-col items-start justify-center gap-2 text-sm text-muted-foreground" data-testid="chart-empty">
     {#if which === 'sends'}
       {#if sentBefore}
-        <p class="m-0">In {rangeText[series?.range ?? '30d']} wurde kein Newsletter verschickt.</p>
+        <p class="m-0">In {rangeText[series?.range ?? '30d']} wurde kein Newsletter gesendet.</p>
       {:else}
-        <p class="m-0">Noch kein Newsletter verschickt. Nach dem ersten Versand sehen Sie hier, wie viele Mails ankamen.</p>
+        <p class="m-0">Noch kein Newsletter gesendet. Nach dem ersten Versand sehen Sie hier, wie viele Mails ankamen.</p>
       {/if}
     {:else if which === 'subscribers'}
       <p class="m-0">Noch niemand angemeldet. Sobald sich jemand anmeldet, erscheint hier der Verlauf.</p>
@@ -133,9 +137,9 @@
   </div>
 {/snippet}
 
-<!-- The tile row has the same height in every state. -->
-<div class="col-span-2 grid gap-4 sm:grid-cols-2 lg:col-span-4">
-{#each tiles as which (which)}
+<!-- A chart tile has the same height in every state. -->
+{#if tile}
+  {@const which = tile}
   {@const key = which as 'subscribers' | 'changes'}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <section
@@ -145,15 +149,16 @@
     onpointermove={(e) => chart[which]?.mark(e)}
     onpointerleave={() => (marked[key] = -1)}
   >
-    <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+    <!-- The numbers always stand under the title: beside it they wrapped only once they had arrived, and the tile grew. -->
+    <div>
       <!-- The coloured words are the legend of the columns. -->
       <h2 id="chart-title-{which}" class="m-0">
-        {#if which === 'changes'}<span class="text-key">Neu</span> und <span class="text-chart-2">abgemeldet</span>{:else}{titles[which]}{/if}
+        {#if which === 'changes'}<span class="text-key">Neu</span> und <span class="text-chart-2">abgemeldet</span>{:else}{which === 'sends' ? 'Letzte Versände' : titles[which]}{/if}
       </h2>
       <div class="min-h-[22px] text-[15px] font-semibold text-muted-foreground" data-testid="chart-readout">
         {#if loading}
           <span class="laden-wert">+12 in 30 Tagen</span>
-        {:else if series && !isEmpty(which, series)}{readout(key, series)}{/if}
+        {:else if which !== 'sends' && series && !isEmpty(which, series)}{readout(key, series)}{/if}
       </div>
     </div>
     <!-- A chart takes its new width one frame after the window changed; until then it must not widen the page. -->
@@ -167,6 +172,9 @@
         </div>
       {:else if isEmpty(which, series)}
         {@render empty(which)}
+      {:else if which === 'sends'}
+        <SendBars sends={(series.sends ?? []).slice(-5)} />
+        <p class="sr-only" id="chart-text-{which}">{srText(which, series)}</p>
       {:else}
         <OverviewChart
           bind:this={chart[which]}
@@ -187,14 +195,13 @@
         aria-describedby="chart-text-{which}"
         title="Genaue Zahlen ansehen"
         data-testid="chart-open-{which}"
-        onclick={() => show(which)}
+        onclick={() => onopen?.(which)}
       >
         <span class="sr-only">{titles[which]}: Großansicht mit genauen Zahlen und Tabelle öffnen</span>
       </button>
     {/if}
   </section>
-{/each}
-</div>
+{:else}
 
 <Dialog.Root open={open !== null} onOpenChange={(o) => !o && (open = null)}>
   <Dialog.Content class="p-4 sm:p-6 max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] gap-3 overflow-x-hidden overflow-y-auto sm:max-w-3xl [&>*]:min-w-0" data-testid="chart-dialog">
@@ -209,7 +216,7 @@
         </Dialog.Description>
       </Dialog.Header>
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="segmented" role="group" aria-label="Zeitraum">
+        <div class="segmented" use:segmented role="group" aria-label="Zeitraum">
           {#each ranges as [r, text] (r)}
             <button
               type="button"
@@ -254,24 +261,24 @@
             <caption class="sr-only">{titles[which]} als Tabelle</caption>
             <thead class="sticky top-0 bg-background text-left text-xs text-muted-foreground">
               <tr>
-                {#if which === 'subscribers'}
-                  <th class="px-2 sm:px-3 py-2 font-medium" scope="col">{big.unit === 'day' ? 'Tag' : 'Monat'}</th>
-                  <th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Angemeldet</th>
-                  <th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Neu</th><th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Abgemeldet</th>
+{#if which === 'subscribers'}
+                  <th class="px-1.5 sm:px-3 py-2 font-medium" scope="col">{big.unit === 'day' ? 'Tag' : 'Monat'}</th>
+                  <th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Angemeldet</th>
+                  <th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Neu</th><th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Abgemeldet</th>
                 {:else}
-                  <th class="px-2 sm:px-3 py-2 font-medium" scope="col">{big.unit === 'day' ? 'Tag' : 'Monat'}</th>
-                  <th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Anmeldungen</th><th class="px-2 sm:px-3 py-2 text-right font-medium" scope="col">Abmeldungen</th>
+                  <th class="px-1.5 sm:px-3 py-2 font-medium" scope="col">{big.unit === 'day' ? 'Tag' : 'Monat'}</th>
+                  <th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Anmeldungen</th><th class="px-1.5 sm:px-3 py-2 text-right font-medium" scope="col">Abmeldungen</th>
                 {/if}
               </tr>
             </thead>
             <tbody>
               {#if which === 'subscribers'}
                 {#each subscriberPoints(big) as p, i (p.key)}
-                  <tr class="border-t"><th class="px-2 sm:px-3 py-1.5 text-left font-normal whitespace-nowrap" scope="row">{p.row}</th><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(p.values[0])}</td><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(big.changes[i]?.signups ?? 0)}</td><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(big.changes[i]?.unsubscribes ?? 0)}</td></tr>
+                  <tr class="border-t"><th class="px-1.5 sm:px-3 py-1.5 text-left font-normal whitespace-nowrap" scope="row">{p.row}</th><td class="px-1.5 sm:px-3 py-1.5 text-right">{zahl(p.values[0])}</td><td class="px-1.5 sm:px-3 py-1.5 text-right">{zahl(big.changes[i]?.signups ?? 0)}</td><td class="px-1.5 sm:px-3 py-1.5 text-right">{zahl(big.changes[i]?.unsubscribes ?? 0)}</td></tr>
                 {/each}
               {:else}
                 {#each changePoints(big) as p (p.key)}
-                  <tr class="border-t"><th class="px-2 sm:px-3 py-1.5 text-left font-normal whitespace-nowrap" scope="row">{p.row}</th><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(p.values[0])}</td><td class="px-2 sm:px-3 py-1.5 text-right">{zahl(p.values[1])}</td></tr>
+                  <tr class="border-t"><th class="px-1.5 sm:px-3 py-1.5 text-left font-normal whitespace-nowrap" scope="row">{p.row}</th><td class="px-1.5 sm:px-3 py-1.5 text-right">{zahl(p.values[0])}</td><td class="px-1.5 sm:px-3 py-1.5 text-right">{zahl(p.values[1])}</td></tr>
                 {/each}
               {/if}
             </tbody>
@@ -282,3 +289,4 @@
     {/if}
   </Dialog.Content>
 </Dialog.Root>
+{/if}

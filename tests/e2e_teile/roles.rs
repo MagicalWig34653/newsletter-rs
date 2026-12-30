@@ -285,7 +285,7 @@ async fn y_a_group_role_covers_every_newsletter_of_the_group() {
 }
 
 /// Removed from a newsletter and then from the group too: the person stays gone after the program's next start, which
-/// runs `migrate` (card 5B6CE6C3).
+/// runs `migrate`, also when that start is the update from an older version (card 5B6CE6C3).
 #[tokio::test]
 async fn y_a_person_without_access_stays_removed_after_a_restart() {
     let url = testdb::fresh_url().await;
@@ -321,6 +321,13 @@ async fn y_a_person_without_access_stays_removed_after_a_restart() {
     ok(&path, json!({"action": "remove", "customer": 1})).await;
     ok(&path, through_group(&[])).await;
 
+    // As after an update from a version without the marker (migration 0092 leaves 0 for people without access).
+    sqlx::query("UPDATE users SET placed = 0 WHERE id = ?")
+        .bind(id)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+
     let access = async || app.v_get(&chef, &format!("people/{id}")).await.1["customers"].clone();
     let before = access().await;
     let out = program(&url, "http://127.0.0.1")
@@ -333,4 +340,128 @@ async fn y_a_person_without_access_stays_removed_after_a_restart() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(access().await, before);
+}
+
+/// A person with a role at one newsletter only, against the running program: the administration and the assistant
+/// show and change that newsletter and nothing of the other one (card DD214C80).
+#[tokio::test]
+async fn a_role_at_one_newsletter_sees_and_changes_only_it_in_administration_and_assistant() {
+    let app = start_with(None, None, &[("NEWSLETTER_MCP_HTTP", "an")]).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let other = app
+        .ok_post(&chef, "customers", json!({"name": "Verein Nord"}))
+        .await["id"]
+        .as_u64()
+        .expect("id");
+    let theirs = unique("othernewsletter");
+    let (s, v) = app
+        .k_post(&chef, other, "recipients", json!({"email": theirs}))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let (s, v) = app
+        .k_post(
+            &chef,
+            other,
+            "campaigns",
+            json!({"betreff": "Nordbrief", "text": "Nur Nord"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let draft = v["id"].as_u64().expect("draft");
+
+    let staff = app.verwalter(&["Verwaltung"]).await;
+    sqlx::query("UPDATE users SET superadmin = 0 WHERE email = ?")
+        .bind(&staff.email)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let token = app.assistant_token(&staff.email).await;
+    let own = unique("ownnewsletter");
+
+    // Administration: only the own newsletter is offered, the other one answers as if it did not exist.
+    let (s, v) = get_at(&app, &staff, 1, "session").await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(
+        v["mandanten"].as_array().expect("mandanten").len(),
+        1,
+        "{v}"
+    );
+    for path in ["recipients", "campaigns"] {
+        let (s, _) = get_at(&app, &staff, other, path).await;
+        assert_eq!(s, 403, "{path}");
+        let (s, v) = get_at(&app, &staff, 1, path).await;
+        assert_eq!(s, 200, "{path}: {v}");
+        let shown = v.to_string();
+        assert!(
+            !shown.contains(&theirs) && !shown.contains("Nordbrief"),
+            "{shown}"
+        );
+    }
+    let (s, _) = get_at(&app, &staff, 1, &format!("campaigns/{draft}")).await;
+    assert_eq!(s, 404);
+    let change = json!({"betreff": "Changed", "text": "x"});
+    let (s, _) = app
+        .k_post(&staff, 1, &format!("campaigns/{draft}"), change.clone())
+        .await;
+    assert_eq!(s, 404);
+    let (s, _) = app
+        .k_post(&staff, other, &format!("campaigns/{draft}"), change)
+        .await;
+    assert_eq!(s, 403);
+    let (s, v) = app
+        .k_post(&staff, 1, "recipients", json!({"email": own}))
+        .await;
+    assert_eq!(s, 200, "{v}");
+
+    // Assistant: the same borders.
+    let (err, text, _) = app.tool(&token, "newsletters", json!({})).await;
+    assert!(!err && !text.contains("Verein Nord"), "{text}");
+    for (name, args) in [
+        ("draft_read", json!({"id": draft})),
+        (
+            "draft_read",
+            json!({"id": draft, "newsletter": "Verein Nord"}),
+        ),
+        (
+            "entwurf_speichern",
+            json!({"id": draft, "betreff": "Changed", "text": "x"}),
+        ),
+        ("contact", json!({"email": theirs})),
+        ("contacts", json!({"newsletter": "Verein Nord"})),
+    ] {
+        let (err, text, data) = app.tool(&token, name, args).await;
+        assert!(err, "{name}: {text} {data}");
+    }
+    let (err, text, data) = app.tool(&token, "campaign_list", json!({})).await;
+    assert!(
+        !err && !format!("{text}{data}").contains("Nordbrief"),
+        "{text}"
+    );
+    let (err, text, _) = app
+        .tool(
+            &token,
+            "contact_note_save",
+            json!({"email": own, "note": "Hallo"}),
+        )
+        .await;
+    assert!(!err, "{text}");
+
+    let unchanged: (String,) = sqlx::query_as("SELECT subject FROM campaigns WHERE id = ?")
+        .bind(draft)
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(unchanged.0, "Nordbrief");
+}
+
+async fn get_at(app: &App, w: &Verwalter, newsletter: u64, path: &str) -> (u16, Value) {
+    let r = app
+        .http
+        .get(format!("{}/admin/api/{path}", app.base))
+        .header("cookie", format!("nl_verwaltung={}", w.token))
+        .header("x-mandant", newsletter.to_string())
+        .send()
+        .await
+        .unwrap();
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
 }

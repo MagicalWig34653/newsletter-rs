@@ -7,7 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 
+mod look;
 mod places;
+pub(crate) use look::narrow_css;
+pub use look::{Border, Font, Frame, LineStyle, Look, MAX_COLUMNS, MAX_FRAMES, Sides};
 pub use places::{change_places, place_counts};
 
 /// Most blocks one mail may have.
@@ -18,6 +21,8 @@ pub const MAX_TEXT: usize = 20_000;
 const MAX_SHORT: usize = 2_000;
 /// Longest HTML piece, in bytes (a whole pasted mail fits).
 pub const MAX_HTML: usize = 500_000;
+/// Most rows of one schedule.
+pub const MAX_ROWS: usize = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -25,6 +30,7 @@ pub enum Align {
     #[default]
     Left,
     Center,
+    Right,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -36,6 +42,28 @@ pub enum SpacerSize {
     Large,
 }
 
+/// What a `Small` line stands for. Without own words it is taken from the settings of the newsletter; a removed block
+/// is gone from the mail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    /// Why the mail comes.
+    Reason,
+    /// Sender address, phone, e-mail and website.
+    Contact,
+    /// Imprint and privacy policy.
+    Legal,
+    /// "Falls der Knopf nicht geht: …" with the address of the button above.
+    LinkFallback,
+}
+
+impl Part {
+    /// The lines at the end of the mail, below the content.
+    pub fn is_footer(self) -> bool {
+        matches!(self, Part::Reason | Part::Contact | Part::Legal)
+    }
+}
+
 /// One block of a mail. `text` fields take a small markup: `**bold**`, `*italic*`, `[label](https://…)`, lines
 /// starting with `- ` form a list, an empty line starts a new paragraph.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,25 +73,46 @@ pub enum Block {
         text: String,
         #[serde(default)]
         align: Align,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
     },
     Text {
         text: String,
         #[serde(default)]
         align: Align,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
     },
     Button {
         label: String,
         url: String,
         #[serde(default)]
         align: Align,
+        /// Colour of the button; the accent colour without one. `look.color` colours its words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fill: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        radius: Option<u8>,
+        /// Space inside the button: top and bottom, left and right.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        padding: Option<[u8; 2]>,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
     },
     Note {
         text: String,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
     },
-    Divider,
+    Divider {
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
+    },
     Spacer {
         #[serde(default)]
         size: SpacerSize,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
     },
     /// An image from "Medien": loaded over its link (default) or sent inside the mail (`embed`).
     Image {
@@ -75,6 +124,11 @@ pub enum Block {
         link: String,
         #[serde(default)]
         align: Align,
+        /// Shown width in pixels; as wide as the mail allows without one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<u16>,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
     },
     /// "Zwei Spalten": an image from "Medien" beside a text; the image is on the left unless `image_right`.
     Columns {
@@ -84,10 +138,72 @@ pub enum Block {
         text: String,
         #[serde(default)]
         image_right: bool,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
     },
     /// A part of a pasted mail kept as it was, because converting found no block for it for sure.
     Html {
         html: String,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
+    },
+    /// "Zeitplan": one line per time.
+    Schedule {
+        rows: Vec<Row>,
+        /// Colour of the times; the text colour without one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        time_color: Option<String>,
+        /// Colour of the lines between the rows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_color: Option<String>,
+        /// Space inside each cell: top and bottom, left and right.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        padding: Option<[u8; 2]>,
+        /// Width of the column with the times in pixels.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        time_width: Option<u16>,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
+    },
+    /// "Aussehen der Mail": background, the white card and the words of the whole mail; at most one, first.
+    Page {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        background: Option<String>,
+        #[serde(default)]
+        card: Frame,
+        /// Width of the card in pixels; 600 without a value.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<u16>,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
+        /// The blocks are the whole mail: the program adds no logo and no footer of its own (card C8BCAEE4).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        whole: bool,
+    },
+    /// The logo at the top of the confirmation mail. Without a `media` it is the newsletter's logo from the settings.
+    Logo {
+        #[serde(default)]
+        media: u64,
+        /// Shown width in pixels; the usual logo size without one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<u16>,
+        /// Without one the logo stands flush at the top edge, as mails always had it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        align: Option<Align>,
+        #[serde(default)]
+        link: String,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
+    },
+    /// A small grey line: the footer lines of the confirmation mail and own ones beside them.
+    Small {
+        /// Own words (the small markup); empty: from the settings of the newsletter, see `part`.
+        #[serde(default)]
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<Part>,
+        #[serde(default, skip_serializing_if = "Look::is_plain")]
+        look: Look,
     },
     /// The signup form (card E2A85267): only on the signup page, exactly once. It can be moved, not removed; its
     /// words are the person's, the unsubscribe hint behind the consent is fixed (`CONSENT_HINT`).
@@ -98,6 +214,14 @@ pub enum Block {
         button_label: String,
         consent_text: String,
     },
+}
+
+/// One line of a schedule. `text` takes the small markup of a text line.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Row {
+    #[serde(default)]
+    pub time: String,
+    pub text: String,
 }
 
 /// Always shown behind the consent sentence and part of the recorded wording: without it no consent.
@@ -132,6 +256,19 @@ pub struct Context {
     pub images: std::collections::HashMap<u64, ImageRef>,
     /// Set for the signup page only: everywhere else a `Block::Form` is refused.
     pub allow_form: bool,
+    /// Set for the confirmation mail only: everywhere else `Block::Logo` and `Block::Small` are refused.
+    pub allow_frame: bool,
+    /// What the settings put into `Logo` and `Small` blocks without own words, for showing them one by one.
+    pub frame: Option<FrameValues>,
+}
+
+/// The logo and the footer lines of a newsletter as ready HTML.
+#[derive(Debug, Clone, Default)]
+pub struct FrameValues {
+    pub logo: String,
+    pub reason: String,
+    pub contact: String,
+    pub legal: String,
 }
 
 impl Context {
@@ -141,6 +278,8 @@ impl Context {
             font: None,
             images: Default::default(),
             allow_form: false,
+            allow_frame: false,
+            frame: None,
         }
     }
 
@@ -162,6 +301,7 @@ pub fn media_ids(blocks: &[Block]) -> Vec<u64> {
         .iter()
         .filter_map(|b| match b {
             Block::Image { media, .. } | Block::Columns { media, .. } => Some(*media),
+            Block::Logo { media, .. } if *media != 0 => Some(*media),
             _ => None,
         })
         .collect();
@@ -238,12 +378,60 @@ impl Block {
             Block::Text { .. } => "Text",
             Block::Button { .. } => "Knopf",
             Block::Note { .. } => "Hinweis-Kasten",
-            Block::Divider => "Trennlinie",
+            Block::Divider { .. } => "Trennlinie",
             Block::Spacer { .. } => "Abstand",
             Block::Image { .. } => "Bild",
             Block::Columns { .. } => "Zwei Spalten",
             Block::Html { .. } => "HTML-Stück",
+            Block::Schedule { .. } => "Zeitplan",
+            Block::Page { .. } => "Aussehen der Mail",
             Block::Form { .. } => "Anmeldeformular",
+            Block::Logo { .. } => "Logo",
+            Block::Small { part, .. } => match part {
+                Some(Part::Reason) => "Grund der Mail",
+                Some(Part::Contact) => "Kontakt",
+                Some(Part::Legal) => "Impressum und Datenschutz",
+                Some(Part::LinkFallback) => "Hilfe zum Knopf",
+                None => "Kleine Zeile",
+            },
+        }
+    }
+
+    pub fn look(&self) -> Option<&Look> {
+        match self {
+            Block::Heading { look, .. }
+            | Block::Text { look, .. }
+            | Block::Button { look, .. }
+            | Block::Note { look, .. }
+            | Block::Divider { look }
+            | Block::Spacer { look, .. }
+            | Block::Image { look, .. }
+            | Block::Columns { look, .. }
+            | Block::Html { look, .. }
+            | Block::Schedule { look, .. }
+            | Block::Page { look, .. }
+            | Block::Logo { look, .. }
+            | Block::Small { look, .. } => Some(look),
+            Block::Form { .. } => None,
+        }
+    }
+
+    pub fn look_mut(&mut self) -> Option<&mut Look> {
+        match self {
+            Block::Heading { look, .. }
+            | Block::Text { look, .. }
+            | Block::Button { look, .. }
+            | Block::Note { look, .. }
+            | Block::Divider { look }
+            | Block::Spacer { look, .. }
+            | Block::Image { look, .. }
+            | Block::Columns { look, .. }
+            | Block::Html { look, .. }
+            | Block::Schedule { look, .. }
+            | Block::Page { look, .. }
+            | Block::Logo { look, .. }
+            | Block::Small { look, .. } => Some(look),
+            Block::Form { .. } => None,
         }
     }
 }
@@ -260,8 +448,65 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
     }
     for (i, b) in blocks.iter().enumerate() {
         let fail = |msg: &str| Err(format!("Baustein {} ({}): {msg}", i + 1, b.label()));
+        if let Some(Err(e)) = b.look().map(Look::check) {
+            return fail(&e);
+        }
         match b {
-            Block::Heading { text, .. } | Block::Text { text, .. } | Block::Note { text } => {
+            Block::Schedule {
+                rows,
+                time_color,
+                line_color,
+                time_width,
+                ..
+            } => {
+                for c in [time_color, line_color].into_iter().flatten() {
+                    if let Err(e) = look::check_color(c) {
+                        return fail(&e);
+                    }
+                }
+                if time_width.is_some_and(|w| !(40..=400).contains(&w)) {
+                    return fail("Die Zeitspalte ist 40 bis 400 Pixel breit.");
+                }
+                if rows.is_empty() || rows.len() > MAX_ROWS {
+                    return fail(&format!("Ein Zeitplan hat 1 bis {MAX_ROWS} Zeilen."));
+                }
+                for row in rows {
+                    if row.text.trim().is_empty() {
+                        return fail("Bitte in jeder Zeile etwas eintragen.");
+                    }
+                    if row.text.chars().count() > MAX_SHORT || row.time.chars().count() > MAX_SHORT
+                    {
+                        return fail(&format!("Höchstens {MAX_SHORT} Zeichen je Zeile."));
+                    }
+                    for (_, url) in links(&row.time).into_iter().chain(links(&row.text)) {
+                        if !link_ok(&url) {
+                            return fail(&format!(
+                                "Der Link „{url}“ muss mit https://, http:// oder mailto: beginnen."
+                            ));
+                        }
+                    }
+                }
+            }
+            Block::Page {
+                background,
+                card,
+                width,
+                ..
+            } => {
+                if i != 0 {
+                    return fail("„Aussehen der Mail“ gibt es nur einmal, ganz oben.");
+                }
+                if let Some(Err(e)) = background.as_deref().map(look::check_color) {
+                    return fail(&e);
+                }
+                if let Err(e) = look::check_frame(card) {
+                    return fail(&e);
+                }
+                if width.is_some_and(|w| !(320..=900).contains(&w)) {
+                    return fail("Die Breite muss zwischen 320 und 900 Pixel liegen.");
+                }
+            }
+            Block::Heading { text, .. } | Block::Text { text, .. } | Block::Note { text, .. } => {
                 if text.trim().is_empty() {
                     return fail("Bitte einen Text eintragen.");
                 }
@@ -276,7 +521,12 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                     }
                 }
             }
-            Block::Button { label, url, .. } => {
+            Block::Button {
+                label, url, fill, ..
+            } => {
+                if let Some(Err(e)) = fill.as_deref().map(look::check_color) {
+                    return fail(&e);
+                }
                 if label.trim().is_empty() {
                     return fail("Bitte eine Beschriftung eintragen.");
                 }
@@ -323,7 +573,7 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                     }
                 }
             }
-            Block::Html { html } => {
+            Block::Html { html, .. } => {
                 if html.trim().is_empty() {
                     return fail("Das HTML-Stück ist leer.");
                 }
@@ -331,7 +581,43 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                     return fail(&format!("Höchstens {} KB HTML.", MAX_HTML / 1000));
                 }
             }
-            Block::Divider | Block::Spacer { .. } => {}
+            Block::Divider { .. } | Block::Spacer { .. } => {}
+            Block::Logo {
+                media, width, link, ..
+            } => {
+                if !ctx.allow_frame {
+                    return fail("Das Logo als Baustein gibt es nur in der Bestätigungs-Mail.");
+                }
+                if *media != 0 && !ctx.images.contains_key(media) {
+                    return fail(
+                        "Dieses Bild gibt es unter „Medien“ nicht (mehr). Bitte ein Bild wählen.",
+                    );
+                }
+                if width.is_some_and(|w| !(16..=600).contains(&w)) {
+                    return fail("Das Logo ist 16 bis 600 Pixel breit.");
+                }
+                if !link.trim().is_empty() && !link_ok(link.trim()) {
+                    return fail("Der Link muss mit https://, http:// oder mailto: beginnen.");
+                }
+            }
+            Block::Small { text, part, .. } => {
+                if !ctx.allow_frame {
+                    return fail("Kleine Zeilen gibt es nur in der Bestätigungs-Mail.");
+                }
+                if part.is_none() && text.trim().is_empty() {
+                    return fail("Bitte einen Text eintragen.");
+                }
+                if text.chars().count() > MAX_SHORT {
+                    return fail(&format!("Höchstens {MAX_SHORT} Zeichen."));
+                }
+                for (_, url) in links(text) {
+                    if !link_ok(&url) {
+                        return fail(&format!(
+                            "Der Link „{url}“ muss mit https://, http:// oder mailto: beginnen."
+                        ));
+                    }
+                }
+            }
             Block::Form {
                 email_label,
                 email_placeholder,
@@ -392,6 +678,8 @@ fn link_ok(url: &str) -> bool {
     placeholder
         || ((lower.starts_with("https://") || lower.starts_with("http://")) && url.len() > 8)
         || (lower.starts_with("mailto:") && url.len() > 7)
+        // Phone numbers of the contact lines.
+        || (lower.starts_with("tel:") && url.len() > 4)
 }
 
 /// Font stack of every mail.
@@ -399,24 +687,167 @@ pub(crate) const FONT: &str = "Arial,Helvetica,sans-serif";
 /// Text colour on the white card.
 pub(crate) const INK: &str = "#1f2937";
 
+/// What "Aussehen der Mail" says; the values mails always had without it.
+#[derive(Default)]
+struct Page<'a> {
+    background: Option<&'a str>,
+    card: Frame,
+    width: Option<u16>,
+    look: Look,
+    whole: bool,
+}
+
+fn page_of(blocks: &[Block]) -> Page<'_> {
+    blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::Page {
+                background,
+                card,
+                width,
+                look,
+                whole,
+            } => Some(Page {
+                background: background.as_deref(),
+                card: card.clone(),
+                width: *width,
+                look: look.clone(),
+                whole: *whole,
+            }),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
 /// Builds the mail HTML: a whole document with the blocks on a white card, colours from the accent colour.
 pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
-    let mut body = String::new();
-    for b in blocks {
-        body.push_str(&block_html(b, ctx));
-    }
+    let page = page_of(blocks);
+    let shown: Vec<&Block> = blocks
+        .iter()
+        .filter(|b| !matches!(b, Block::Page { .. }))
+        .collect();
+    let body = render_group(&shown, ctx, &page, 0, false);
+    let width = page.width.unwrap_or(600);
+    let (bg, paper, words) = page_css(&page, ctx);
+    // The space around the card: the house one, unless "Aussehen der Mail" says another.
+    let around = page.card.space.map_or_else(
+        || "24px 12px".to_string(),
+        |s| format!("{s}px {}px", s.min(12)),
+    );
+    let (card_class, narrow) = match page.card.narrow {
+        Some(p) => {
+            let class = look::narrow_class(p, [false; 4]);
+            let attr = format!(" class=\"{class}\"");
+            (attr.clone(), narrow_css(&format!("{attr}{body}")))
+        }
+        None => (String::new(), narrow_css(&body)),
+    };
     format!(
         "<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <meta name=\"color-scheme\" content=\"light\">\n</head>\n\
-         <body style=\"margin:0;padding:0;background:#f4f4f5\">\n\
+         <meta name=\"color-scheme\" content=\"light\">\n{narrow}</head>\n\
+         <body style=\"margin:0;padding:0;background:{bg}\">\n\
          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
-         style=\"background:#f4f4f5\"><tr><td align=\"center\" style=\"padding:24px 12px\">\n\
-         <table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
-         style=\"width:100%;max-width:600px;background:#ffffff;border-radius:8px\">\
-         <tr><td style=\"padding:32px 32px 16px;font-family:{font};font-size:16px;line-height:1.6;color:{INK}\">\n\
-         {body}</td></tr></table>\n</td></tr></table>\n</body>\n</html>\n",
-        font = ctx.font()
+         style=\"background:{bg}\"><tr><td align=\"center\" style=\"padding:{around}\">\n\
+         <table role=\"presentation\" width=\"{width}\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+         style=\"width:100%;max-width:{width}px;{paper}\">\
+         <tr><td{card_class} style=\"{words}\">\n\
+         {body}</td></tr></table>\n</td></tr></table>\n</body>\n</html>\n"
+    )
+}
+
+fn look_of(b: &Block) -> Option<&Look> {
+    b.look()
+}
+
+/// Blocks at one level of boxes: neighbours with the same box share it, neighbours with a column number stand side
+/// by side. The order of the words is always the order of the blocks.
+fn render_group(
+    blocks: &[&Block],
+    ctx: &Context,
+    page: &Page,
+    depth: usize,
+    in_column: bool,
+) -> String {
+    let plain = Look::default();
+    let look = |i: usize| look_of(blocks[i]).unwrap_or(&plain);
+    // Whether the box at this depth of a block is one around rows, not inside one column.
+    let outer = |l: &Look| l.column.is_none() || in_column || depth < usize::from(l.row_frames);
+    let mut out = String::new();
+    let mut i = 0;
+    while i < blocks.len() {
+        let l = look(i);
+        let mut j = i + 1;
+        if let Some(frame) = l.frames.get(depth).filter(|_| outer(l)) {
+            while j < blocks.len()
+                && look(j)
+                    .frames
+                    .get(depth)
+                    .is_some_and(|f| !f.split && f.same_as(frame))
+                && outer(look(j))
+            {
+                j += 1;
+            }
+            out.push_str(&frame.around(&render_group(
+                &blocks[i..j],
+                ctx,
+                page,
+                depth + 1,
+                in_column,
+            )));
+        } else if l.column.is_some() && !in_column {
+            let around = usize::from(l.row_frames).min(l.frames.len());
+            while j < blocks.len() {
+                let next = look(j);
+                if next.split
+                    || next.column.is_none()
+                    || next.column < look(j - 1).column
+                    || next.row_frames != l.row_frames
+                    || next.frames.len() < around
+                    || !next.frames[..around]
+                        .iter()
+                        .zip(&l.frames[..around])
+                        .all(|(a, b)| !a.split && a.same_as(b))
+                {
+                    break;
+                }
+                j += 1;
+            }
+            out.push_str(&row_html(&blocks[i..j], ctx, page, depth));
+        } else {
+            out.push_str(&block_html(blocks[i], ctx, page));
+        }
+        i = j;
+    }
+    out
+}
+
+/// One row of columns.
+fn row_html(blocks: &[&Block], ctx: &Context, page: &Page, depth: usize) -> String {
+    let plain = Look::default();
+    let look = |b: &Block| b.look().cloned().unwrap_or_else(|| plain.clone());
+    let mut cells: Vec<&[&Block]> = Vec::new();
+    let mut start = 0;
+    for i in 1..=blocks.len() {
+        if i == blocks.len() || look(blocks[i]).column != look(blocks[start]).column {
+            cells.push(&blocks[start..i]);
+            start = i;
+        }
+    }
+    let gap = look(blocks[0]).gap.unwrap_or(8);
+    let equal = 100 / cells.len().max(1);
+    let tds: String = cells
+        .iter()
+        .map(|cell| {
+            let width = look(cell[0]).column_width.map_or(equal, usize::from);
+            format!(
+                "<td width=\"{width}%\" valign=\"top\" style=\"padding:0 {gap}px\">\n{}</td>",
+                render_group(cell, ctx, page, depth, true)
+            )
+        })
+        .collect();
+    format!(
+        "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\"><tr>{tds}</tr></table>\n"
     )
 }
 
@@ -431,53 +862,334 @@ pub fn linked(blocks: &[Block]) -> Vec<Block> {
     out
 }
 
-/// The HTML of one block, as it stands in the mail.
+/// The HTML of one block, as it stands in the mail, with its boxes.
 pub fn render_part(b: &Block, ctx: &Context) -> String {
-    block_html(b, ctx)
+    let frames = b.look().map(|l| l.frames.as_slice()).unwrap_or_default();
+    frames
+        .iter()
+        .rev()
+        .fold(block_html(b, ctx, &Page::default()), |inner, f| {
+            f.around(&inner)
+        })
+}
+
+/// Whether two neighbouring blocks stand in the same box at this depth.
+fn share_box(a: &Look, b: &Look, depth: usize) -> bool {
+    let same = (0..=depth).all(|d| {
+        a.frames
+            .get(d)
+            .zip(b.frames.get(d))
+            .is_some_and(|(x, y)| x.same_as(y))
+    });
+    let around = usize::from(a.row_frames.max(b.row_frames));
+    same && !b.frames[depth].split && (depth < around || a.column == b.column)
+}
+
+/// The address "Falls der Knopf nicht geht" names for the line `line`: that of the button above it, else of the
+/// first button of the mail; `None` if the mail has no button.
+pub fn fallback_url<'a>(blocks: &'a [Block], line: &Block) -> Option<&'a str> {
+    let at = blocks.iter().position(|b| std::ptr::eq(b, line))?;
+    let url = |b: &'a Block| match b {
+        Block::Button { url, .. } => Some(url.trim()).filter(|u| !u.is_empty()),
+        _ => None,
+    };
+    blocks[..at]
+        .iter()
+        .rev()
+        .find_map(url)
+        .or_else(|| blocks[at..].iter().find_map(url))
+}
+
+/// Each block for the canvas of the editor: in its boxes, without the edges where a neighbour shares the box, so
+/// that one box looks like one box. Boxes around a row of columns are left to the row (`canvas_rows`).
+pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
+    let page = page_of(blocks);
+    let plain = Look::default();
+    blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let look = b.look().unwrap_or(&plain);
+            let prev = i.checked_sub(1).and_then(|p| blocks[p].look());
+            let next = blocks.get(i + 1).and_then(Block::look);
+            let around = look.column.map_or(0, |_| usize::from(look.row_frames));
+            let mut html = block_html(b, ctx, &page);
+            // The help line names the address the sent mail names, or says why it will not be sent.
+            if let Block::Small {
+                text,
+                part: Some(Part::LinkFallback),
+                ..
+            } = b
+                && text.trim().is_empty()
+            {
+                match fallback_url(blocks, b) {
+                    None => {
+                        html = empty_note(
+                            "Hilfe zum Knopf: erscheint nur, wenn die Mail einen Knopf hat",
+                        )
+                    }
+                    Some("{{confirm_link}}") => {}
+                    Some(url) => {
+                        html = html.replace("{{confirm_link}}", &crate::util::html_escape(url))
+                    }
+                }
+            }
+            // A logo at the very top stands where the sent mail has it: flush, half its width from the left.
+            if matches!(b, Block::Logo { align: None, .. })
+                && blocks[..i].iter().all(|x| matches!(x, Block::Page { .. }))
+            {
+                html = flush_logo(&html, blocks);
+            }
+            for (depth, frame) in look.frames.iter().enumerate().skip(around).rev() {
+                let open = [
+                    prev.is_some_and(|p| share_box(p, look, depth)),
+                    false,
+                    next.is_some_and(|n| share_box(look, n, depth)),
+                    false,
+                ];
+                html = frame.around_open(&html, open);
+            }
+            html
+        })
+        .collect()
+}
+
+/// The canvas form of the logo row of a finished mail: out of the card's side padding (the editor drops the top one). `--reader-side` is the inset the
+/// editor gives a narrow card, as the mail does on a phone.
+fn flush_logo(html: &str, blocks: &[Block]) -> String {
+    let width = html
+        .split_once(" width=\"")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .and_then(|(w, _)| w.parse::<u32>().ok());
+    let (Some(width), Some(start)) = (width, html.find("<img ")) else {
+        return html.to_string();
+    };
+    let Some(image) = html[start..].strip_suffix("</p>\n") else {
+        return html.to_string();
+    };
+    let page = page_of(blocks);
+    let [t, r, _, l] = page.card.padding.unwrap_or([32, 48, 20, 48]);
+    let margin = format!(
+        "0 calc(-1 * var(--reader-side, {r}px)) {t}px calc(-1 * var(--reader-side, {l}px))"
+    );
+    format!(
+        "<p style=\"margin:{margin};padding-left:{}px;font-size:0;line-height:0\">{image}</p>\n",
+        width / 2
+    )
+}
+
+/// For the first block of each row of columns: the CSS of the boxes around the whole row, outermost first. Empty for
+/// every other block. A row is what the canvas of the editor shows side by side.
+pub fn canvas_rows(blocks: &[Block]) -> Vec<Vec<String>> {
+    let mut rows = vec![Vec::new(); blocks.len()];
+    let column = |i: usize| blocks.get(i).and_then(Block::look).and_then(|l| l.column);
+    let mut i = 0;
+    while i < blocks.len() {
+        let Some((first, mut last_column)) = blocks[i].look().and_then(|l| Some((l, l.column?)))
+        else {
+            i += 1;
+            continue;
+        };
+        let mut j = i + 1;
+        while column(j).is_some_and(|c| c >= last_column)
+            && !blocks[j].look().is_some_and(|l| l.split)
+        {
+            last_column = column(j).unwrap_or(last_column);
+            j += 1;
+        }
+        let prev = i.checked_sub(1).and_then(|p| blocks[p].look());
+        let last = blocks[j - 1].look().unwrap_or(first);
+        let next = blocks.get(j).and_then(Block::look);
+        rows[i] = first
+            .frames
+            .iter()
+            .enumerate()
+            .take(usize::from(first.row_frames))
+            .map(|(depth, frame)| {
+                frame.canvas_css([
+                    prev.is_some_and(|p| share_box(p, first, depth)),
+                    false,
+                    next.is_some_and(|n| share_box(last, n, depth)),
+                    false,
+                ])
+            })
+            .collect();
+        i = j;
+    }
+    rows
+}
+
+/// A hint on the canvas for a line that has nothing to show yet; it never goes into a mail.
+fn empty_note(text: &str) -> String {
+    format!(
+        "<span style=\"color:#6b7280\">{}</span>",
+        crate::util::html_escape(text)
+    )
+}
+
+/// The words of a `Small` block: its lines below each other, with the small markup.
+pub(crate) fn small_lines(text: &str, accent: &str) -> String {
+    text.trim()
+        .lines()
+        .map(|l| inline_html(l, accent))
+        .collect::<Vec<_>>()
+        .join("<br>")
+}
+
+/// The look of the whole mail for the canvas of the editor: the colour around the card, the style of the card and
+/// its width. `None` without a "Aussehen der Mail" block: the canvas then shows its usual white card.
+pub fn canvas_page(blocks: &[Block], ctx: &Context) -> Option<serde_json::Value> {
+    blocks
+        .iter()
+        .any(|b| matches!(b, Block::Page { .. }))
+        .then(|| {
+            let page = page_of(blocks);
+            let (background, paper, words) = page_css(&page, ctx);
+            serde_json::json!({
+                "background": format!("background:{background}"),
+                "card": format!("{paper};{words}"),
+                "width": page.width.unwrap_or(600),
+            })
+        })
+}
+
+/// The CSS of the whole mail: the colour around the card, the card, and the cell with the words.
+fn page_css(page: &Page, ctx: &Context) -> (String, String, String) {
+    let card = &page.card;
+    let paper = card.background.as_deref().unwrap_or("#ffffff");
+    let edge = card.border.as_ref().map_or_else(String::new, |b| {
+        format!(";{};border-collapse:separate", b.css())
+    });
+    let [top, right, bottom, left] = card.padding.unwrap_or(if page.whole {
+        [32, 48, 20, 48]
+    } else {
+        [32, 32, 16, 32]
+    });
+    let padding = if right == left {
+        format!("{top}px {right}px {bottom}px")
+    } else {
+        format!("{top}px {right}px {bottom}px {left}px")
+    };
+    let font = page.look.font.map_or_else(|| ctx.font(), Font::stack);
+    let size = page.look.size.unwrap_or(16);
+    let line = f64::from(page.look.line_height.unwrap_or(160)) / 100.0;
+    let ink = page.look.color.as_deref().unwrap_or(INK);
+    (
+        page.background.unwrap_or("#f4f4f5").to_string(),
+        format!(
+            "background:{paper}{edge};border-radius:{}px",
+            card.radius.unwrap_or(8)
+        ),
+        format!(
+            "padding:{padding};font-family:{font};font-size:{size}px;line-height:{line};color:{ink}"
+        ),
+    )
 }
 
 fn align_css(a: Align) -> &'static str {
     match a {
         Align::Left => "left",
         Align::Center => "center",
+        Align::Right => "right",
     }
 }
 
-fn block_html(b: &Block, ctx: &Context) -> String {
-    let accent = &ctx.color();
-    let font = ctx.font();
+fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
+    let plain = Look::default();
+    let look = b.look().unwrap_or(&plain);
+    let accent = &look
+        .link_color
+        .clone()
+        .or_else(|| page.look.link_color.clone())
+        .unwrap_or_else(|| ctx.color());
+    let font = look
+        .font
+        .or(page.look.font)
+        .map_or_else(|| ctx.font(), Font::stack);
+    let ink = look
+        .color
+        .as_deref()
+        .or(page.look.color.as_deref())
+        .unwrap_or(INK);
+    let space = look.space.unwrap_or(16);
     match b {
-        Block::Heading { text, align } => format!(
-            "<h1 style=\"margin:0 0 16px;font-family:{font};font-size:26px;line-height:1.3;color:{INK};\
-             text-align:{}\">{}</h1>\n",
-            align_css(*align),
-            inline_html(text, accent)
-        ),
-        Block::Text { text, align } => {
-            paragraphs_html(text, accent, &format!("text-align:{}", align_css(*align)))
+        Block::Heading { text, align, .. } => {
+            let mut extra = String::new();
+            if let Some(b) = look.bold {
+                extra.push_str(if b { "" } else { ";font-weight:normal" });
+            }
+            if look.italic == Some(true) {
+                extra.push_str(";font-style:italic");
+            }
+            if look.uppercase == Some(true) {
+                extra.push_str(";text-transform:uppercase");
+            }
+            format!(
+                "<h1 style=\"margin:0 0 {space}px;font-family:{font};font-size:{}px;line-height:{};color:{ink};\
+                 text-align:{}{extra}\">{}</h1>\n",
+                look.size.unwrap_or(26),
+                f64::from(look.line_height.unwrap_or(130)) / 100.0,
+                align_css(*align),
+                inline_html(text, accent)
+            )
         }
-        Block::Button { label, url, align } => format!(
-            "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
-             style=\"margin:0 0 16px\"><tr><td align=\"{a}\">\
-             <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>\
-             <td bgcolor=\"{accent}\" style=\"border-radius:6px;background:{accent}\">\
-             <a href=\"{}\" style=\"display:inline-block;padding:12px 24px;font-family:{font};font-size:16px;\
-             font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px\">{}</a>\
-             </td></tr></table></td></tr></table>\n",
-            crate::util::html_escape(url.trim()),
-            crate::util::html_escape(label.trim()),
-            a = align_css(*align),
+        Block::Text { text, align, .. } => paragraphs_html(
+            text,
+            accent,
+            &format!("text-align:{}{}", align_css(*align), look.words_css()),
+            space,
         ),
-        Block::Note { text } => format!(
-            "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
-             style=\"margin:0 0 16px\"><tr><td style=\"padding:16px 20px 0;background:#f3f4f6;\
-             border-left:4px solid {accent};border-radius:4px\">\n{}</td></tr></table>\n",
-            paragraphs_html(text, accent, "")
-        ),
-        Block::Divider => {
-            "<hr style=\"border:none;border-top:1px solid #d1d5db;margin:24px 0\">\n".to_string()
+        Block::Button {
+            label,
+            url,
+            align,
+            fill,
+            radius,
+            padding,
+            ..
+        } => {
+            let paint = fill.clone().unwrap_or_else(|| ctx.color());
+            let radius = radius.unwrap_or(6);
+            let [y, x] = padding.unwrap_or([12, 24]);
+            let weight = if look.bold == Some(false) {
+                "normal"
+            } else {
+                "bold"
+            };
+            let upper = if look.uppercase == Some(true) {
+                ";text-transform:uppercase"
+            } else {
+                ""
+            };
+            format!(
+                "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
+                 style=\"margin:0 0 {space}px\"><tr><td align=\"{a}\">\
+                 <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>\
+                 <td bgcolor=\"{paint}\" style=\"border-radius:{radius}px;background:{paint}\">\
+                 <a href=\"{}\" style=\"display:inline-block;padding:{y}px {x}px;font-family:{font};font-size:{}px;\
+                 font-weight:{weight};color:{};text-decoration:none;border-radius:{radius}px{upper}\">{}</a>\
+                 </td></tr></table></td></tr></table>\n",
+                crate::util::html_escape(url.trim()),
+                look.size.unwrap_or(16),
+                look.color.as_deref().unwrap_or("#ffffff"),
+                crate::util::html_escape(label.trim()),
+                a = align_css(*align),
+            )
         }
-        Block::Spacer { size } => {
+        Block::Note { text, .. } => format!(
+            "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
+             style=\"margin:0 0 {space}px\"><tr><td style=\"padding:16px 20px 0;background:#f3f4f6;\
+             border-left:4px solid {accent};border-radius:4px{}\">\n{}</td></tr></table>\n",
+            look.words_css(),
+            paragraphs_html(text, accent, "", 16)
+        ),
+        Block::Divider { .. } => format!(
+            "<hr style=\"border:none;border-top:1px solid {};margin:{m}px 0 {}px\">\n",
+            look.color.as_deref().unwrap_or("#d1d5db"),
+            look.space.unwrap_or(24),
+            m = if look.space.is_some() { 0 } else { 24 },
+        ),
+        Block::Spacer { size, .. } => {
             let px = match size {
                 SpacerSize::Small => 8,
                 SpacerSize::Medium => 24,
@@ -485,11 +1197,114 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             };
             format!("<div style=\"height:{px}px;line-height:{px}px;font-size:1px\">&#8203;</div>\n")
         }
+        Block::Schedule {
+            rows,
+            time_color,
+            line_color,
+            padding,
+            time_width,
+            ..
+        } => {
+            let [first, second] = match padding {
+                Some([y, x]) => [format!("{y}px {x}px"), format!("{y}px {x}px")],
+                None => ["8px 12px 8px 0".into(), "8px 0".into()],
+            };
+            let width = time_width.unwrap_or(130);
+            let line = line_color.as_deref().unwrap_or("#e5e7eb");
+            let words = look.words_css();
+            let time = time_color
+                .as_ref()
+                .map_or_else(String::new, |c| format!(";color:{c}"));
+            let weight = if look.bold == Some(false) {
+                "normal"
+            } else {
+                "bold"
+            };
+            let trs: String = rows
+                .iter()
+                .map(|r| {
+                    format!(
+                        "<tr><td width=\"{width}\" style=\"padding:{first};border-bottom:1px solid \
+                         {line}{words};font-weight:{weight}{time}\">{}</td><td style=\"padding:{second};\
+                         border-bottom:1px solid {line}{words}\">{}</td></tr>\n",
+                        inline_html(&r.time, accent),
+                        inline_html(&r.text, accent)
+                    )
+                })
+                .collect();
+            format!(
+                "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
+                 style=\"margin:0 0 {space}px\">\n{trs}</table>\n"
+            )
+        }
+        // The look of the whole mail is built by `render_html`.
+        Block::Page { .. } => String::new(),
+        Block::Logo {
+            media,
+            width,
+            align,
+            ..
+        } => {
+            let align = align_css(align.unwrap_or_default());
+            let inner = match ctx.images.get(media) {
+                Some(r) => {
+                    let w = width.map_or(r.width.clamp(1, 180), u32::from);
+                    format!(
+                        "<img src=\"{}\" alt=\"{}\" width=\"{w}\" style=\"max-width:100%;height:auto;border:0\">",
+                        crate::util::html_escape(&r.link),
+                        crate::util::html_escape(&r.alt)
+                    )
+                }
+                None => ctx
+                    .frame
+                    .as_ref()
+                    .map(|f| f.logo.clone())
+                    .unwrap_or_default(),
+            };
+            let inner = match (inner.is_empty(), width) {
+                (true, _) => empty_note("Logo: noch keines in den Einstellungen"),
+                // The newsletter's logo in the chosen width.
+                (false, Some(w)) if *media == 0 => inner.replacen(
+                    "<img ",
+                    &format!("<img data-width=\"{w}\" style=\"width:{w}px;height:auto\" "),
+                    1,
+                ),
+                (false, _) => inner,
+            };
+            format!(
+                "<p class=\"nl-logo\" style=\"margin:0 0 {space}px;text-align:{align}\">{inner}</p>\n"
+            )
+        }
+        Block::Small { text, part, .. } => {
+            let inner = if text.trim().is_empty() {
+                let frame = ctx.frame.as_ref();
+                let value = match part {
+                    Some(Part::Reason) => frame.map(|f| f.reason.clone()),
+                    Some(Part::Contact) => frame.map(|f| f.contact.clone()),
+                    Some(Part::Legal) => frame.map(|f| f.legal.clone()),
+                    Some(Part::LinkFallback) => {
+                        Some("Falls der Knopf nicht geht: {{confirm_link}}".into())
+                    }
+                    None => None,
+                };
+                value.filter(|v| !v.is_empty()).unwrap_or_else(|| {
+                    empty_note(&format!("{}: noch nichts eingetragen", b.label()))
+                })
+            } else {
+                small_lines(text, "inherit")
+            };
+            format!(
+                "<p style=\"margin:0 0 {space}px;font-size:13px;color:#5f6670{}\">{inner}</p>\n",
+                look.words_css()
+            )
+        }
         Block::Image {
             media,
             embed,
             link,
             align,
+            width,
+            ..
         } => {
             let Some(r) = ctx.images.get(media) else {
                 return String::new();
@@ -500,7 +1315,7 @@ fn block_html(b: &Block, ctx: &Context) -> String {
                 crate::util::html_escape(&r.link)
             };
             // At most the inner width of the mail; on a phone as wide as the screen.
-            let w = r.width.clamp(1, 536);
+            let w = width.map_or(r.width.clamp(1, 536), |w| u32::from(w).clamp(1, 900));
             let h = (u64::from(r.height) * u64::from(w) / u64::from(r.width.max(1))) as u32;
             let img = format!(
                 "<img src=\"{src}\" alt=\"{}\" width=\"{w}\" height=\"{h}\" \
@@ -513,7 +1328,7 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             };
             format!(
                 "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
-                 style=\"margin:0 0 16px\"><tr><td align=\"{}\">{inner}</td></tr></table>\n",
+                 style=\"margin:0 0 {space}px\"><tr><td align=\"{}\">{inner}</td></tr></table>\n",
                 align_css(*align)
             )
         }
@@ -522,6 +1337,7 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             embed,
             text,
             image_right,
+            ..
         } => {
             let Some(r) = ctx.images.get(media) else {
                 return String::new();
@@ -542,7 +1358,7 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             );
             let words = format!(
                 "<td width=\"50%\" valign=\"top\" style=\"padding:0 0 0 12px\">\n{}</td>",
-                paragraphs_html(text, accent, "")
+                paragraphs_html(text, accent, look.words_css().trim_start_matches(';'), 16)
             );
             let (first, second) = if *image_right {
                 (words, image)
@@ -551,10 +1367,10 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             };
             format!(
                 "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
-                 style=\"margin:0 0 16px\"><tr>{first}{second}</tr></table>\n"
+                 style=\"margin:0 0 {space}px\"><tr>{first}{second}</tr></table>\n"
             )
         }
-        Block::Html { html } => format!("{}\n", html.trim()),
+        Block::Html { html, .. } => format!("{}\n", html.trim()),
         // Never in a mail (`validate` refuses it): this is the form as the editor shows it.
         Block::Form {
             email_label,
@@ -567,8 +1383,9 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             format!(
                 "<div style=\"margin:0 0 16px\"><p style=\"{text};font-weight:bold\">{}</p>\
                  <p style=\"margin:0 0 12px;padding:10px 12px;border:1px solid #9ca3af;border-radius:6px;\
-                 font-family:{FONT};font-size:15px;color:#6b7280\">{}&#8203;</p>\
-                 <p style=\"{text}\">&#9744; {} {CONSENT_HINT}</p>\
+                 font-family:{FONT};font-size:15px;color:#6b7280\">{}<span>&#8203;</span></p>\
+                 <p style=\"{text}\"><span data-text-fixed>&#9744;</span> {} \
+                 <span data-text-fixed>{CONSENT_HINT}</span></p>\
                  <p style=\"margin:12px 0 0\"><span style=\"display:inline-block;padding:12px 24px;\
                  border-radius:6px;background:{accent};font-family:{FONT};font-size:16px;font-weight:bold;\
                  color:#ffffff\">{}</span></p></div>\n",
@@ -581,15 +1398,17 @@ fn block_html(b: &Block, ctx: &Context) -> String {
     }
 }
 
-/// Paragraphs and lists of a text field.
-fn paragraphs_html(text: &str, accent: &str, extra: &str) -> String {
+/// Paragraphs and lists of a text field; `space` is the space below the last one.
+fn paragraphs_html(text: &str, accent: &str, extra: &str, space: u8) -> String {
     let mut out = String::new();
     let sep = if extra.is_empty() { "" } else { ";" };
-    for para in split_paragraphs(text) {
+    let paragraphs = split_paragraphs(text);
+    for (i, para) in paragraphs.iter().enumerate() {
+        let below = if i + 1 == paragraphs.len() { space } else { 16 };
         let lines: Vec<&str> = para.lines().collect();
         if lines.iter().all(|l| l.trim_start().starts_with("- ")) {
             out.push_str(&format!(
-                "<ul style=\"margin:0 0 16px;padding-left:24px{sep}{extra}\">\n"
+                "<ul style=\"margin:0 0 {below}px;padding-left:24px{sep}{extra}\">\n"
             ));
             for l in lines {
                 out.push_str(&format!(
@@ -601,7 +1420,7 @@ fn paragraphs_html(text: &str, accent: &str, extra: &str) -> String {
         } else {
             let html: Vec<String> = lines.iter().map(|l| inline_html(l, accent)).collect();
             out.push_str(&format!(
-                "<p style=\"margin:0 0 16px{sep}{extra}\">{}</p>\n",
+                "<p style=\"margin:0 0 {below}px{sep}{extra}\">{}</p>\n",
                 html.join("<br>\n")
             ));
         }
@@ -736,30 +1555,45 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
     let center = |a: Align| match a {
         Align::Left => "",
         Align::Center => " page-center",
+        Align::Right => " page-center",
     };
     let mut out = String::new();
     for b in blocks {
         let part = match b {
-            Block::Heading { text, align } => format!(
+            Block::Heading { text, align, .. } => format!(
                 "<h2 class=\"page-heading{}\">{}</h2>\n",
                 center(*align),
                 page_inline(text)
             ),
-            Block::Text { text, align } => page_paragraphs(text, center(*align)),
-            Block::Button { label, url, align } => format!(
+            Block::Text { text, align, .. } => page_paragraphs(text, center(*align)),
+            Block::Button {
+                label, url, align, ..
+            } => format!(
                 "<p class=\"page-actions{}\"><a class=\"page-button\" href=\"{}\">{}</a></p>\n",
                 center(*align),
                 esc(url.trim()),
                 esc(label.trim())
             ),
-            Block::Note { text } => format!(
+            Block::Note { text, .. } => format!(
                 "<div class=\"page-note\">{}</div>\n",
                 page_paragraphs(text, "").trim_end()
             ),
             // The reader app builds the real form at this place.
             Block::Form { .. } => continue,
-            Block::Divider => "<hr class=\"page-divider\">\n".to_string(),
-            Block::Spacer { size } => {
+            Block::Divider { .. } => "<hr class=\"page-divider\">\n".to_string(),
+            // The confirmation mail only.
+            Block::Page { .. } | Block::Logo { .. } | Block::Small { .. } => continue,
+            Block::Schedule { rows, .. } => rows
+                .iter()
+                .map(|r| {
+                    format!(
+                        "<p class=\"page-text\"><strong>{}</strong> {}</p>\n",
+                        page_inline(&r.time),
+                        page_inline(&r.text)
+                    )
+                })
+                .collect(),
+            Block::Spacer { size, .. } => {
                 let size = match size {
                     SpacerSize::Small => "small",
                     SpacerSize::Medium => "medium",
@@ -813,15 +1647,17 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
             }
             // A piece of a pasted mail: on a page only its visible words, never its markup (the page allows no
             // inline styles, and a public page takes no foreign HTML).
-            Block::Html { html } => crate::html_read::plain_text(&crate::html_read::parse(html))
-                .split("\n\n")
-                .map(str::trim)
-                .filter(|p| !p.is_empty())
-                .map(|p| {
-                    let lines: Vec<String> = p.lines().map(|l| esc(l.trim())).collect();
-                    format!("<p class=\"page-text\">{}</p>\n", lines.join("<br>\n"))
-                })
-                .collect(),
+            Block::Html { html, .. } => {
+                crate::html_read::plain_text(&crate::html_read::parse(html))
+                    .split("\n\n")
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+                    .map(|p| {
+                        let lines: Vec<String> = p.lines().map(|l| esc(l.trim())).collect();
+                        format!("<p class=\"page-text\">{}</p>\n", lines.join("<br>\n"))
+                    })
+                    .collect()
+            }
         };
         out.push_str(&part);
     }
@@ -870,25 +1706,85 @@ fn page_inline(line: &str) -> String {
 
 /// The plain text version of the blocks, for mail programs without HTML.
 pub fn render_text(blocks: &[Block]) -> String {
-    let parts: Vec<String> = blocks
+    render_text_with(blocks, &|_| None)
+}
+
+/// Number of footer lines at the end of the blocks: they stand below the content, after the usual "-- " line.
+pub fn footer_run(blocks: &[Block]) -> usize {
+    blocks
+        .iter()
+        .rev()
+        .take_while(|b| matches!(b, Block::Small { part: Some(p), .. } if p.is_footer()))
+        .count()
+}
+
+/// Like `render_text`, with `from_settings` giving the words of a `Small` block without own words.
+pub fn render_text_with(
+    blocks: &[Block],
+    from_settings: &dyn Fn(Part) -> Option<String>,
+) -> String {
+    let (body, footer) = blocks.split_at(blocks.len() - footer_run(blocks));
+    let mut text = text_parts(body, from_settings).join("\n\n");
+    let footer = text_parts(footer, from_settings);
+    if !footer.is_empty() {
+        text = format!("{}\n\n-- \n{}", text.trim_end(), footer.join("\n"));
+    }
+    text.push('\n');
+    text
+}
+
+fn text_parts(blocks: &[Block], from_settings: &dyn Fn(Part) -> Option<String>) -> Vec<String> {
+    blocks
         .iter()
         .filter_map(|b| match b {
-            Block::Heading { text, .. } => Some(inline_text(text.trim())),
-            Block::Text { text, .. } | Block::Note { text } | Block::Columns { text, .. } => Some(
-                split_paragraphs(text)
-                    .iter()
-                    .map(|p| p.lines().map(inline_text).collect::<Vec<_>>().join("\n"))
+            Block::Logo { link, .. } if !link.trim().is_empty() => {
+                Some(format!("[Logo]: {}", link.trim()))
+            }
+            Block::Logo { .. } => None,
+            // The text version names the button's address itself.
+            Block::Small {
+                part: Some(Part::LinkFallback),
+                ..
+            } => None,
+            Block::Small { text, part, .. } if text.trim().is_empty() => {
+                part.and_then(from_settings).filter(|t| !t.is_empty())
+            }
+            Block::Small { text, .. } => Some(
+                text.trim()
+                    .lines()
+                    .map(inline_text)
                     .collect::<Vec<_>>()
-                    .join("\n\n"),
+                    .join("\n"),
             ),
+            Block::Heading { text, .. } => Some(inline_text(text.trim())),
+            Block::Text { text, .. } | Block::Note { text, .. } | Block::Columns { text, .. } => {
+                Some(
+                    split_paragraphs(text)
+                        .iter()
+                        .map(|p| p.lines().map(inline_text).collect::<Vec<_>>().join("\n"))
+                        .collect::<Vec<_>>()
+                        .join("\n\n"),
+                )
+            }
             Block::Button { label, url, .. } => Some(format!("{}: {}", label.trim(), url.trim())),
-            Block::Divider => Some("----------".to_string()),
+            Block::Divider { .. } => Some("----------".to_string()),
+            Block::Page { .. } => None,
+            Block::Schedule { rows, .. } => Some(
+                rows.iter()
+                    .map(|r| {
+                        format!("{} {}", inline_text(&r.time), inline_text(&r.text))
+                            .trim()
+                            .to_string()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
             Block::Spacer { .. } => None,
             Block::Image { link, .. } if !link.trim().is_empty() => {
                 Some(format!("[Bild]: {}", link.trim()))
             }
             Block::Image { .. } => None,
-            Block::Html { html } => {
+            Block::Html { html, .. } => {
                 Some(crate::html_read::plain_text(&crate::html_read::parse(html)))
                     .filter(|t| !t.is_empty())
             }
@@ -904,10 +1800,7 @@ pub fn render_text(blocks: &[Block]) -> String {
                 button_label.trim()
             )),
         })
-        .collect();
-    let mut text = parts.join("\n\n");
-    text.push('\n');
-    text
+        .collect()
 }
 
 /// Content of a mail as it is saved: the HTML and text that go out, and the blocks they came from.
@@ -1024,6 +1917,10 @@ pub async fn inline_images(
                 .fetch_optional(&mut *conn)
                 .await?;
         let Some((id, mime)) = row else { continue };
+        // Only pictures travel inside a mail; a PDF is never attached.
+        if !mime.starts_with("image/") {
+            continue;
+        }
         // The bytes come from the storage of "Medien", wherever it keeps them.
         if let Some(data) = DatabaseStorage.read(&mut conn, id, Slot::Current).await? {
             out.push(crate::mailer::InlineImage {
@@ -1051,6 +1948,10 @@ impl crate::store::Store {
             let Ok(m) = self.medium(id).await else {
                 continue;
             };
+            // A PDF is linked, never shown or embedded.
+            if m.mime == crate::media::PDF {
+                continue;
+            }
             ctx.images.insert(
                 id,
                 ImageRef {
@@ -1142,6 +2043,38 @@ mod tests {
     }
 
     #[test]
+    fn looks_take_only_colours_and_bounded_values() {
+        let c = Context::new("#0054a3");
+        let check = |json: &str| {
+            let blocks: Vec<Block> = serde_json::from_str(json).unwrap();
+            validate(&blocks, &c)
+        };
+        let text = |look: &str| format!(r#"[{{"type":"text","text":"a","look":{look}}}]"#);
+        assert!(
+            check(&text(
+                r##"{"color":"#123456","frames":[{"background":"#ffffff"}],"column":1}"##
+            ))
+            .is_ok()
+        );
+        // Nothing that could leave the style attribute.
+        assert!(check(&text(r##"{"color":"red\" onclick=\"x"}"##)).is_err());
+        assert!(
+            check(&text(
+                r##"{"frames":[{"background":"url(https://example.test/x)"}]}"##
+            ))
+            .is_err()
+        );
+        assert!(check(&text(r#"{"column":5}"#)).is_err());
+        assert!(check(&text(r#"{"frames":[{},{},{},{}]}"#)).is_err());
+        let row =
+            r#"{"type":"schedule","rows":[{"time":"9 Uhr","text":"Start"}],"time_width":900}"#;
+        assert!(check(&format!("[{row}]")).is_err());
+        // The look of the whole mail stands once, at the start.
+        assert!(check(r#"[{"type":"page"},{"type":"text","text":"a"}]"#).is_ok());
+        assert!(check(r#"[{"type":"text","text":"a"},{"type":"page"}]"#).is_err());
+    }
+
+    #[test]
     fn signup_form_errors_are_correct_german() {
         let ctx = Context {
             allow_form: true,
@@ -1179,13 +2112,15 @@ mod tests {
             b[0],
             Block::Heading {
                 text: "Neues aus der Beispielpraxis".into(),
-                align: Align::Left
+                align: Align::Left,
+                look: Default::default(),
             }
         );
         assert_eq!(
             b[5],
             Block::Spacer {
-                size: SpacerSize::Large
+                size: SpacerSize::Large,
+                look: Default::default(),
             }
         );
         assert!(parse(r#"[{"type":"video"}]"#).is_err());
@@ -1197,6 +2132,7 @@ mod tests {
         b.push(Block::Text {
             text: "<script>alert('x')</script> & co".into(),
             align: Align::Center,
+            look: Default::default(),
         });
         let html = render_html(&b, &Context::new("#0054a3"));
         assert!(html.starts_with("<!DOCTYPE html>"));
@@ -1218,18 +2154,29 @@ mod tests {
     fn html_piece_goes_out_as_it_was_and_gives_its_text() {
         let piece = Block::Html {
             html: "<table><tr><td>Unser <b>Team</b></td><td><a href=\"https://example.test/t\">Seite</a></td></tr></table>"
-                .into(),
-        };
+                .into(), look: Default::default(),};
         let html = render_html(std::slice::from_ref(&piece), &Context::default());
         assert!(html.contains(
             "<td>Unser <b>Team</b></td><td><a href=\"https://example.test/t\">Seite</a></td>"
         ));
         assert_eq!(
-            render_text(&[piece.clone(), Block::Divider]),
+            render_text(&[
+                piece.clone(),
+                Block::Divider {
+                    look: Default::default()
+                }
+            ]),
             "Unser Team\nSeite (https://example.test/t)\n\n----------\n"
         );
         assert!(validate(&[piece], &Context::default()).is_ok());
-        let e = validate(&[Block::Html { html: " ".into() }], &Context::default()).unwrap_err();
+        let e = validate(
+            &[Block::Html {
+                html: " ".into(),
+                look: Default::default(),
+            }],
+            &Context::default(),
+        )
+        .unwrap_err();
         assert_eq!(e, "Baustein 1 (HTML-Stück): Das HTML-Stück ist leer.");
         assert!(parse(r#"[{"type":"html","html":"<p>x</p>"}]"#).is_ok());
     }
@@ -1266,6 +2213,10 @@ mod tests {
                 label: "Los".into(),
                 url: "javascript:alert(1)".into(),
                 align: Align::Left,
+                fill: Default::default(),
+                radius: Default::default(),
+                padding: Default::default(),
+                look: Default::default(),
             }],
             &Context::default(),
         )
@@ -1273,10 +2224,13 @@ mod tests {
         assert!(e.starts_with("Baustein 1 (Knopf):"), "{e}");
         let e = validate(
             &[
-                Block::Divider,
+                Block::Divider {
+                    look: Default::default(),
+                },
                 Block::Text {
                     text: "[hier](javascript:x)".into(),
                     align: Align::Left,
+                    look: Default::default(),
                 },
             ],
             &Context::default(),
@@ -1287,7 +2241,8 @@ mod tests {
             validate(
                 &[Block::Heading {
                     text: "  ".into(),
-                    align: Align::Left
+                    align: Align::Left,
+                    look: Default::default(),
                 }],
                 &Context::default()
             )
@@ -1298,7 +2253,11 @@ mod tests {
                 &[Block::Button {
                     label: "Bestätigen".into(),
                     url: "{{confirm_link}}".into(),
-                    align: Align::Center
+                    align: Align::Center,
+                    fill: Default::default(),
+                    radius: Default::default(),
+                    padding: Default::default(),
+                    look: Default::default(),
                 }],
                 &Context::default()
             )
@@ -1452,8 +2411,7 @@ mod tests {
     fn page_shows_an_html_piece_as_its_text_only() {
         let blocks = vec![Block::Html {
             html: "<table><tr><td style=\"color:red\">Hallo <b>Welt</b> &amp; Co</td></tr></table><script>alert(1)</script>"
-                .into(),
-        }];
+                .into(), look: Default::default(),}];
         let html = render_page(&blocks, &Context::new("#0054a3"));
         assert!(
             html.contains("<p class=\"page-text\">Hallo Welt &amp; Co</p>"),

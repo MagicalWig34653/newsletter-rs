@@ -15,7 +15,7 @@
   let zustand = $state<'pruefen' | 'gueltig' | 'ungueltig' | 'ausfall' | 'fertig'>('pruefen');
   let grund = $state('');
   let person = $state({ name: '', email: '', eingerichtet: false, passkeys: true, absender: '', noch_minuten: 0, zweistufig: false, passwort_erlaubt: false, hat_passwort: false, replaces_access: false });
-  // Passwort oder Passkey: Die Person wählt; ohne Passwort-Erlaubnis bleibt nur der Passkey.
+  // Password or passkey: the person chooses; without permission for a password only the passkey remains.
   let wahl = $state<'passwort' | 'passkey' | null>(null);
   let fertigMit = $state<'passwort' | 'passkey'>('passkey');
   let passwort = $state('');
@@ -65,7 +65,7 @@
     zustand = 'fertig';
   }
 
-  /** Fehler zur zweiten Stufe (falscher Code, Sperre) gehören ans Codefeld. */
+  /** Errors of the second factor (wrong code, lock) belong at the code field. */
   function melden(r: { status: number; daten: unknown; fehler?: string | null }) {
     const amCode = person.zweistufig && (r.status === 429 || (r.daten as { feld?: string }).feld === 'code');
     if (amCode) codeFehler = r.fehler ?? null;

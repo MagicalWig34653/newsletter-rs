@@ -13,6 +13,7 @@
   import Laden from '../Laden.svelte';
   import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
+  import PersonStatus from '../PersonStatus.svelte';
   import ObjectHistory from '../ObjectHistory.svelte';
 
   let { id }: { id: string } = $props();
@@ -28,6 +29,7 @@
       removed: boolean;
       set_up: boolean;
       manages_all: boolean;
+      statistics_level: 'simple' | 'detailed';
       created_at: string;
       last_login_at: string | null;
       block: { reason: string; by: string | null; at: string } | null;
@@ -144,13 +146,13 @@
   function setRole(k: Access, role: string, on: boolean) {
     const roles = on ? [...k.selected, role] : k.selected.filter((g) => g !== role);
     const done = () => `Rollen bei ${k.name} gespeichert.`;
-    if (superadmin) void change(people('customers'), { action: 'roles', customer: k.id, roles }, done);
-    else void change(`users/${person!.id}/roles`, { roles }, done);
+    if (superadmin) return change(people('customers'), { action: 'roles', customer: k.id, roles }, done);
+    return change(`users/${person!.id}/roles`, { roles }, done);
   }
 
   function setGroupRole(g: GroupAccess, role: string, on: boolean) {
     const roles = on ? [...g.selected, role] : g.selected.filter((r) => r !== role);
-    void change(people('customers'), { action: 'group_roles', group: g.id, roles }, () => `Rollen für die Gruppe ${g.name} gespeichert.`);
+    return change(people('customers'), { action: 'group_roles', group: g.id, roles }, () => `Rollen für die Gruppe ${g.name} gespeichert.`);
   }
 
   function askRemove(k: Access) {
@@ -232,11 +234,12 @@
   }
 </script>
 
-{#snippet boxes(roles: string[], selected: string[], locked: Record<string, string>, set: (role: string, on: boolean) => void)}
+{#snippet boxes(roles: string[], selected: string[], locked: Record<string, string>, set: (role: string, on: boolean) => unknown)}
+  <!-- Not saved: the box goes back to what is stored. -->
   <div class="flex flex-wrap gap-x-4">
     {#each roles as g (g)}
       <label class="flex min-h-8 items-center gap-2 text-sm {locked[g] ? 'text-muted-foreground' : ''}">
-        <input type="checkbox" class="size-4 accent-[var(--color-brand)]" disabled={busy || !!locked[g]} checked={selected.includes(g)} onchange={(e) => set(g, e.currentTarget.checked)} />{g}
+        <input type="checkbox" class="size-4 accent-[var(--color-brand)]" disabled={busy || !!locked[g]} checked={selected.includes(g)} onchange={async (e) => { const box = e.currentTarget; await set(g, box.checked); box.checked = selected.includes(g); }} />{g}
       </label>
     {/each}
   </div>
@@ -288,6 +291,10 @@
         </dl>
       </section>
     {/each}
+    <section class="min-w-0 rounded-xl border p-4">
+      <h2 class="m-0 mb-2 text-base">Statistiken</h2>
+      <div class="grid gap-2 text-sm"><span class="laden-wert min-h-11">Einfach</span><span class="laden-wert min-h-11">Einfach und ausführlich</span></div>
+    </section>
     <section class="min-w-0">
       <h2 class="m-0 mb-2 text-base">Newsletter und Rollen</h2>
       <div class="grid gap-2 rounded-xl border p-3 text-sm">
@@ -326,16 +333,14 @@
     <div class="mb-4 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       <h1 class="m-0 break-words">{person.name}</h1>
       {#if page.own}<span class="rounded-sm bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
-      {#if person.blocked}<span class="rounded-sm border border-destructive/40 px-2 text-xs font-medium text-destructive">{person.removed ? 'entfernt' : 'gesperrt'}</span>
-      {:else if !person.set_up}<span class="rounded-sm border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">noch nicht eingerichtet</span>
-      {:else}<span class="rounded-sm border border-ok/40 px-2 text-xs font-medium text-ok">aktiv</span>{/if}
+      <PersonStatus removed={person.removed} blocked={person.blocked} setUp={person.set_up} />
       {#if person.manages_all}<span class="rounded-sm border px-2 text-xs font-medium text-muted-foreground">verwaltet alle Newsletter</span>{/if}
     </div>
 
     {#if message}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
     {#if person.blocked}
       <div class="mb-3">
-        <Meldung art="warnung">
+        <Meldung art="info">
           <p class="m-0">
             {#if person.removed}
               {person.name} ist entfernt und kann sich nicht anmelden. „Entsperren“ gibt den Zugang zurück.
@@ -378,6 +383,21 @@
             <span>Verwaltet alle Newsletter<span class="block text-xs text-muted-foreground">Darf bei jedem Newsletter alles, auch ohne Rolle.</span></span>
           </label>
         {/if}
+      </section>
+
+      <section class="min-w-0 rounded-xl border p-4">
+        <fieldset class="m-0 grid gap-2 border-0 p-0" disabled={busy || page.own || !!page.may.account}>
+          <legend class="float-left mb-2 w-full p-0 font-heading text-base font-bold">Statistiken</legend>
+          {#each [['simple', 'Einfach'], ['detailed', 'Einfach und ausführlich']] as const as [level, label] (level)}
+            <label class="clear-both flex min-h-11 items-center gap-2.5 rounded-lg border px-3 py-2 text-sm has-checked:border-key">
+              <input type="radio" name="statistics-level" class="size-4 shrink-0 accent-[var(--color-brand)]" checked={person.statistics_level === level} onchange={() => change(people('statistics-level'), { level }, () => 'Gespeichert. Gilt ab sofort.')} />
+              <span>{label}</span>
+            </label>
+          {/each}
+        </fieldset>
+        <p class="m-0 mt-2 text-xs text-muted-foreground">
+          {#if page.own}Die eigenen Statistiken stellt jemand anderes für Sie um.{:else}Einfach: die wichtigsten Zahlen, ohne Diagramme und Umschalter. Einfach und ausführlich: oben auf jeder Statistik-Seite umschalten. Gilt in allen Newslettern, auch für den Assistenten dieser Person.{/if}
+        </p>
       </section>
 
       <section class="min-w-0 rounded-xl border p-4" aria-label="Anmeldung und Geräte">
@@ -447,7 +467,7 @@
       <section class="min-w-0" aria-label="Newsletter und Rollen">
         <h2 class="m-0 mb-2 text-base">{superadmin ? 'Newsletter und Rollen' : 'Rollen'}</h2>
         {#if person.blocked && member.length}
-          <p class="m-0 mb-2 text-xs font-medium text-destructive [overflow-wrap:anywhere]">Ruht: {person.name} kann sich nicht anmelden. Zuordnung und Rollen bleiben gespeichert; Änderungen gelten, sobald der Zugang wieder offen ist.</p>
+          <p class="m-0 mb-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">Ruht: {person.name} kann sich nicht anmelden. Zuordnung und Rollen bleiben gespeichert; Änderungen gelten, sobald der Zugang wieder offen ist.</p>
         {/if}
         {#if !member.length}
           <p class="text-sm text-muted-foreground">Diese Person gehört zu keinem Newsletter.</p>

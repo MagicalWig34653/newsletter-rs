@@ -1,14 +1,16 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
-  import { anfrage, leave } from '../api.svelte';
+  import { anfrage } from '../api.svelte';
   import { brand, loadBrand, logoSrc, refreshBrandAssets } from '../brand.svelte';
   import ConfirmDialog from '../ConfirmDialog.svelte';
+  import { askBeforeLeaving } from '../leave-guard';
   import Feld from '../Feld.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import type { ListedMedium } from '../media';
   import Meldung from '../Meldung.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
   import ImageField from './ImageField.svelte';
   import { readable } from './model';
 
@@ -45,18 +47,9 @@
     chosen = { logo: undefined, symbol: undefined };
   }
   const dirty = $derived(name !== (brand.name ?? '') || color !== (brand.color ?? '') || chosen.logo !== undefined || chosen.symbol !== undefined);
-  const question = () => !dirty || confirm('Ihre Änderungen sind noch nicht gespeichert. Trotzdem verlassen?');
-  const unload = (e: BeforeUnloadEvent) => {
-    if (dirty) e.preventDefault();
-  };
+  askBeforeLeaving(() => dirty);
   onMount(() => {
-    leave.ask = question;
-    window.addEventListener('beforeunload', unload);
     void load();
-  });
-  onDestroy(() => {
-    if (leave.ask === question) leave.ask = null;
-    window.removeEventListener('beforeunload', unload);
   });
 
   async function send(body: Record<string, string | number | boolean | undefined>) {
@@ -134,8 +127,8 @@
       <p class="m-0 text-xs text-muted-foreground">Beim Speichern entsteht eine eigene Kopie: Sie bleibt, auch wenn das Bild unter „Medien“ gelöscht wird.</p>
       <Feld id="admin-color" titel="Akzentfarbe" hinweis="Leer: Orange, die Farbe des Programms." fehler={error('Farbe')}>
         <div class="flex items-center gap-2">
-          <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={own ?? '#f4822f'} oninput={(e) => (color = e.currentTarget.value)} />
-          <Input id="admin-color" autocomplete="off" placeholder="#f4822f" bind:value={color} />
+          <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={own ?? '#cf4400'} oninput={(e) => (color = e.currentTarget.value)} />
+          <Input id="admin-color" autocomplete="off" placeholder="#cf4400" bind:value={color} />
         </div>
       </Feld>
     </fieldset>
@@ -144,7 +137,7 @@
     <div class="flex flex-wrap items-center gap-3">
       <Button type="submit" disabled={running || !loaded}>Speichern</Button>
       <Button type="button" variant="outline" disabled={running || !loaded} onclick={() => (asking = 'reset')}>Auf Standard zurücksetzen</Button>
-      {#if dirty}<span class="text-sm font-medium text-warn" role="status">Ungespeicherte Änderungen</span>{/if}
+      {#if dirty}<span class="text-sm font-medium" role="status"><StatusLabel status="warning" word="Ungespeicherte Änderungen" /></span>{/if}
     </div>
     <p class="m-0 text-xs text-muted-foreground">Zurücksetzen: wieder Name, Logo, Symbol und Farbe des Programms.</p>
   </form>

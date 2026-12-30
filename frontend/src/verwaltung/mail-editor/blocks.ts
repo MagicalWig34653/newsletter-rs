@@ -1,13 +1,55 @@
 // Blocks of the mail builder, as the server reads them (`src/mail_blocks.rs`). The server builds the HTML; this
 // file only knows the shapes, the names people see and the defaults of a new block.
 
-export type Align = 'left' | 'center';
+export type Align = 'left' | 'center' | 'right';
 export type SpacerSize = 'small' | 'medium' | 'large';
 
-export type Block =
+export const fonts = [
+  ['arial', 'Arial'],
+  ['helvetica', 'Helvetica'],
+  ['verdana', 'Verdana'],
+  ['tahoma', 'Tahoma'],
+  ['trebuchet', 'Trebuchet'],
+  ['georgia', 'Georgia'],
+  ['times', 'Times'],
+  ['courier', 'Courier'],
+] as const;
+export type Font = (typeof fonts)[number][0];
+
+export type Border = { width: number; style?: 'solid' | 'dashed' | 'dotted'; color: string; sides?: 'all' | 'left' | 'top' | 'bottom' };
+/** A box around blocks; neighbours with the same box share it. */
+export type Frame = { background?: string; border?: Border; radius?: number; padding?: [number, number, number, number]; split?: boolean; space?: number };
+/** How a block looks; without a value it looks as mails always did. */
+export type Look = {
+  font?: Font;
+  size?: number;
+  color?: string;
+  link_color?: string;
+  line_height?: number;
+  bold?: boolean;
+  italic?: boolean;
+  uppercase?: boolean;
+  space?: number;
+  frames?: Frame[];
+  column?: number;
+  column_width?: number;
+  gap?: number;
+  row_frames?: number;
+  split?: boolean;
+};
+export type Part = 'reason' | 'contact' | 'legal' | 'link_fallback';
+export const partLabels: Record<Part, string> = {
+  reason: 'Grund der Mail',
+  contact: 'Kontakt',
+  legal: 'Impressum und Datenschutz',
+  link_fallback: 'Hilfe zum Knopf',
+};
+export type ScheduleRow = { time: string; text: string };
+
+export type Block = { look?: Look } & (
   | { type: 'heading'; text: string; align?: Align }
   | { type: 'text'; text: string; align?: Align }
-  | { type: 'button'; label: string; url: string; align?: Align }
+  | { type: 'button'; label: string; url: string; align?: Align; fill?: string; radius?: number; padding?: [number, number] }
   | { type: 'note'; text: string }
   | { type: 'divider' }
   | { type: 'spacer'; size?: SpacerSize }
@@ -16,26 +58,53 @@ export type Block =
   | { type: 'columns'; media: number; embed?: boolean; text: string; image_right?: boolean }
   /** A part of a pasted mail kept as it was; only converting a mail makes one. */
   | { type: 'html'; html: string }
+  | { type: 'schedule'; rows: ScheduleRow[]; time_color?: string; line_color?: string; padding?: [number, number]; time_width?: number }
+  /** The look of the whole mail: at most once, at the start. */
+  /** `whole`: the blocks are the whole mail; the program adds no frame of its own. */
+  | { type: 'page'; background?: string; card?: Frame; width?: number; whole?: boolean }
+  /** The logo of the confirmation mail; without `media` the one from the settings. */
+  | { type: 'logo'; media?: number; width?: number; align?: Align; link?: string }
+  /** A small line of the confirmation mail; without `text` what the settings say for its `part`. */
+  | { type: 'small'; text?: string; part?: Part }
   /** The signup form: only on the signup page, exactly once; it can be moved, not removed. */
-  | { type: 'form'; email_label: string; email_placeholder: string; button_label: string; consent_text: string };
+  | { type: 'form'; email_label: string; email_placeholder: string; button_label: string; consent_text: string }
+);
 
 export type BlockType = Block['type'];
 
-export const blockKinds: { type: Exclude<BlockType, 'html' | 'form'>; label: string; hint: string }[] = [
+export type Kind = { type: Exclude<BlockType, 'html' | 'form' | 'page'>; label: string; hint: string; part?: Part };
+
+/** Offered in addition where the blocks are the whole mail; a line from the settings only while it is missing. */
+export function frameKinds(blocks: Block[]): Kind[] {
+  const missing = (['reason', 'contact', 'legal'] as const).filter((p) => !blocks.some((b) => b.type === 'small' && b.part === p));
+  return [
+    { type: 'logo', label: 'Logo', hint: 'Das Logo aus den Einstellungen oder ein anderes Bild' },
+    { type: 'small', label: 'Kleine Zeile', hint: 'Unauffälliger Text, z. B. unten in der Mail' },
+    ...missing.map((part) => ({ type: 'small' as const, part, label: partLabels[part], hint: 'Die Zeile aus den Einstellungen wieder einfügen' })),
+  ];
+}
+
+/** Whether the blocks are the whole mail, as the server decides it. */
+export const isWhole = (blocks: Block[] | null) => !!blocks?.some((b) => (b.type === 'page' && b.whole) || b.type === 'logo' || b.type === 'small');
+
+export const blockName = (b: Block) => (b.type === 'small' && b.part ? partLabels[b.part] : blockLabel(b.type));
+
+export const blockKinds: Kind[] = [
   { type: 'heading', label: 'Überschrift', hint: 'Große Zeile oben oder zwischen Abschnitten' },
   { type: 'text', label: 'Text', hint: 'Absätze mit fett, kursiv, Link und Liste' },
   { type: 'image', label: 'Bild', hint: 'Bild aus „Medien“, über Link oder eingebettet' },
   { type: 'columns', label: 'Zwei Spalten', hint: 'Bild und Text nebeneinander' },
   { type: 'button', label: 'Knopf', hint: 'Auffälliger Link, z. B. „Termin buchen“' },
   { type: 'note', label: 'Hinweis-Kasten', hint: 'Hervorgehobener Absatz mit farbigem Rand' },
+  { type: 'schedule', label: 'Zeitplan', hint: 'Uhrzeiten mit dem, was dann ist' },
   { type: 'divider', label: 'Trennlinie', hint: 'Feine Linie zwischen Abschnitten' },
   { type: 'spacer', label: 'Abstand', hint: 'Leerer Raum, klein, mittel oder groß' },
 ];
 
 export const blockLabel = (t: BlockType) =>
-  t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : (blockKinds.find((k) => k.type === t)?.label ?? t);
+  t === 'page' ? 'Aussehen der ganzen Mail' : t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : t === 'logo' ? 'Logo' : t === 'small' ? 'Kleine Zeile' : (blockKinds.find((k) => k.type === t)?.label ?? t);
 
-export function newBlock(type: BlockType): Block {
+export function newBlock(type: BlockType, part?: Part): Block {
   switch (type) {
     case 'heading':
       return { type, text: 'Neue Überschrift', align: 'left' };
@@ -58,6 +127,14 @@ export function newBlock(type: BlockType): Block {
       return { type, media: 0, embed: false, text: 'Text neben dem Bild.', image_right: false };
     case 'html':
       return { type, html: '' };
+    case 'schedule':
+      return { type, rows: [{ time: '09:00 Uhr', text: 'Begrüßung' }, { time: '10:00 Uhr', text: 'Vortrag' }] };
+    case 'page':
+      return { type };
+    case 'logo':
+      return { type };
+    case 'small':
+      return part ? { type, part } : { type, text: 'Kleine Zeile' };
   }
 }
 

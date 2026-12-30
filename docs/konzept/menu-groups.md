@@ -1,98 +1,98 @@
-# Konzept: Menüeinträge gruppieren (Karte 9F055689)
+# Concept: grouping menu entries (card 9F055689)
 
-Stand 22.12.2026. **Gebaut ist A (feste Gruppen)**, von Lino am 22.12. angenommen. B wurde nicht gebaut; die
-Varianten und Bilder unten sind der Stand des Vorschlags.
+As of 22.12.2026. **A (fixed groups) is what was built**, accepted by Lino on 22.12. B was not built; the
+variants and images below are the state of the proposal.
 
-## Ausgangslage
+## Starting point
 
-Das Menü hat 16 Einträge unter zwei Überschriften („Newsletter“ mit 10, „Verwaltung“ mit 6). Schon auf einem
-Laptop (1280 × 800) passt es nicht: 716 px Menü in 609 px Platz, die letzten drei Einträge (Server, Protokoll, Einstellungen) sieht man erst nach Scrollen.
+The menu has 16 entries under two headings („Newsletter“ with 10, „Verwaltung“ with 6). Already on a
+laptop (1280 × 800) it does not fit: 716 px of menu in 609 px of space, the last three entries (Server, Protokoll, Einstellungen) are only visible after scrolling.
 
-## Gruppen (in beiden Varianten gleich)
+## Groups (the same in both variants)
 
-| Gruppe | Einträge |
+| Group | Entries |
 |---|---|
-| (ohne Überschrift) | Übersicht |
+| (without heading) | Übersicht |
 | Adressen | Empfänger, Tags, Formulare, Import |
 | E-Mails | Entwürfe, Versände, Vorlagen, Medien, Mails an Leser |
 | Verwaltung | Personen & Rechte, Mailserver, Newsletter, Server, Protokoll, Einstellungen |
 
-- Jede Gruppe hat mindestens drei Einträge, die zusammengehören. „Übersicht“ steht allein oben.
-- Die Überschrift „Newsletter“ entfällt: Sie wiederholt nur den Namen oben links.
-- Seiten, Adressen und Rechte bleiben unverändert. Jeder Eintrag steht weiterhin genau einmal im Menü.
-- Wer wegen seiner Rechte in einer Gruppe nichts sieht, sieht auch die Überschrift nicht (wie heute). Bleiben nur
-  ein oder zwei Einträge, steht die Überschrift trotzdem darüber.
+- Every group has at least three entries that belong together. „Übersicht“ stands alone at the top.
+- The heading „Newsletter“ is dropped: it only repeats the name at the top left.
+- Pages, addresses and rights stay unchanged. Every entry still appears exactly once in the menu.
+- Whoever sees nothing in a group because of their rights does not see the heading either (as today). If only
+  one or two entries remain, the heading is still above them.
 
-## Varianten
+## Variants
 
-**A: feste Gruppen.** Nur neue Überschriften, nichts zum Klicken. Alles ist immer da; am Laptop muss man weiter
-scrollen (754 px in 609 px).
+**A: fixed groups.** Only new headings, nothing to click. Everything is always there; on the laptop you still have to
+scroll (754 px in 609 px).
 
-**B: einklappbare Gruppen.** Die Überschrift ist ein Knopf mit Pfeil.
+**B: collapsible groups.** The heading is a button with an arrow.
 
-- Beim ersten Besuch ist alles offen, nichts ist versteckt.
-- Die Wahl merkt sich der Browser (wie bei der eingeklappten Seitenleiste).
-- Wird eine Seite aus einer zugeklappten Gruppe geöffnet (Link, Lesezeichen), geht die Gruppe auf.
-- Bedienbar mit Maus, Finger und Tastatur; am Handy sind die Überschriften so hoch wie die Einträge (40 px).
-- Klappt man die Gruppe der gerade offenen Seite zu, bleibt ihre Überschrift hervorgehoben (wie sonst der offene
-  Eintrag), damit man weiß, wo man ist. Die Seite selbst bleibt offen.
-- Ist die Seitenleiste auf den Symbolstreifen eingeklappt, zeigt sie immer alle 16 Symbole mit Trennstrichen, auch
-  wenn Gruppen zugeklappt sind. Klappt man die Leiste wieder auf, sind die Gruppen so zu wie vorher.
-- Mit „Adressen“ und „Verwaltung“ zugeklappt passt das Menü am Laptop ohne Scrollen (609 px in 609 px).
+- On the first visit everything is open, nothing is hidden.
+- The browser remembers the choice (as with the collapsed sidebar).
+- If a page from a collapsed group is opened (link, bookmark), the group opens.
+- Operable with mouse, finger and keyboard; on the phone the headings are as tall as the entries (40 px).
+- If you collapse the group of the currently open page, its heading stays highlighted (as otherwise the open
+  entry), so that you know where you are. The page itself stays open.
+- If the sidebar is collapsed to the icon strip, it always shows all 16 icons with separators, even
+  when groups are collapsed. Expanding the bar again, the groups are collapsed as before.
+- With „Adressen“ and „Verwaltung“ collapsed, the menu fits on the laptop without scrolling (609 px in 609 px).
 
-**Nachteile von B:**
+**Drawbacks of B:**
 
-- Ein zugeklappter Eintrag kostet einen Klick mehr.
-- Beim ersten Besuch ist alles offen und das Menü mit 760 px sogar etwas höher als bei A (754 px): Am Laptop muss
-  man scrollen oder selbst zuklappen. Wer nie zuklappt, hat nur einen Knopf mehr pro Überschrift.
-- Die Wahl gilt je Browser, nicht je Person: Auf einem zweiten Gerät ist wieder alles offen.
+- A collapsed entry costs one more click.
+- On the first visit everything is open and the menu, at 760 px, is even slightly taller than with A (754 px): on the laptop you have to
+  scroll or collapse yourself. Whoever never collapses just has one more button per heading.
+- The choice applies per browser, not per person: on a second device everything is open again.
 
-**Empfehlung: B.** Wer nur Mails schreibt, klappt den Rest zu; wer alles sehen will, merkt keinen Unterschied zu A.
+**Recommendation: B.** Whoever only writes mails collapses the rest; whoever wants to see everything notices no difference from A.
 
-## Bilder
+## Images
 
-Echte Oberfläche mit erfundenen Daten; das neue Menü ist darin ein Prototyp im Browser, kein Produktcode.
+Real UI with invented data; the new menu in it is a prototype in the browser, not product code.
 
-### Rechner
+### Desktop
 
-![Rechner hell: Heute und A](../bilder/menu-groups-concept/desktop-hell-1.webp)
+![Desktop light: today and A](../bilder/menu-groups-concept/desktop-hell-1.webp)
 
-![Rechner hell: B offen und B zugeklappt](../bilder/menu-groups-concept/desktop-hell-2.webp)
+![Desktop light: B open and B collapsed](../bilder/menu-groups-concept/desktop-hell-2.webp)
 
-![Rechner dunkel: Heute und A](../bilder/menu-groups-concept/desktop-dunkel-1.webp)
+![Desktop dark: today and A](../bilder/menu-groups-concept/desktop-dunkel-1.webp)
 
-![Rechner dunkel: B offen und B zugeklappt](../bilder/menu-groups-concept/desktop-dunkel-2.webp)
+![Desktop dark: B open and B collapsed](../bilder/menu-groups-concept/desktop-dunkel-2.webp)
 
-### Handy
+### Phone
 
-![Handy hell: Heute und A](../bilder/menu-groups-concept/phone-hell-1.webp)
+![Phone light: today and A](../bilder/menu-groups-concept/phone-hell-1.webp)
 
-![Handy hell: B offen und B zugeklappt](../bilder/menu-groups-concept/phone-hell-2.webp)
+![Phone light: B open and B collapsed](../bilder/menu-groups-concept/phone-hell-2.webp)
 
-![Handy dunkel: Heute und A](../bilder/menu-groups-concept/phone-dunkel-1.webp)
+![Phone dark: today and A](../bilder/menu-groups-concept/phone-dunkel-1.webp)
 
-![Handy dunkel: B offen und B zugeklappt](../bilder/menu-groups-concept/phone-dunkel-2.webp)
+![Phone dark: B open and B collapsed](../bilder/menu-groups-concept/phone-dunkel-2.webp)
 
-### Ganzes Fenster mit B
+### Whole window with B
 
-![Fenster hell](../bilder/menu-groups-concept/window-hell.webp)
+![Window light](../bilder/menu-groups-concept/window-hell.webp)
 
-![Fenster dunkel](../bilder/menu-groups-concept/window-dunkel.webp)
+![Window dark](../bilder/menu-groups-concept/window-dunkel.webp)
 
-### Symbolstreifen
+### Icon strip
 
-![Streifen hell](../bilder/menu-groups-concept/strip-hell.webp)
-![Streifen dunkel](../bilder/menu-groups-concept/strip-dunkel.webp)
+![Strip light](../bilder/menu-groups-concept/strip-hell.webp)
+![Strip dark](../bilder/menu-groups-concept/strip-dunkel.webp)
 
-### Gruppe der offenen Seite zugeklappt
+### Group of the open page collapsed
 
-![Rechner und Handy, hell und dunkel](../bilder/menu-groups-concept/current-group.webp)
+![Desktop and phone, light and dark](../bilder/menu-groups-concept/current-group.webp)
 
-Neu erzeugen: `npm run build` in `frontend/`, dann `docs/konzept/menu-groups-mockups.sh`. Das Skript klickt B vorher
-durch (zuklappen, neu laden, Tastatur, Gruppe der offenen Seite, Symbolstreifen, Seite in zugeklappter Gruppe öffnen) und bricht bei Abweichungen ab.
+To regenerate: `npm run build` in `frontend/`, then `docs/konzept/menu-groups-mockups.sh`. The script first clicks through B
+(collapse, reload, keyboard, group of the open page, icon strip, open a page in a collapsed group) and aborts on deviations.
 
-## Umsetzung
+## Implementation
 
-`navigation.ts` (Gruppen und Reihenfolge) und `Shell.svelte` (Überschriften), Browser-Test in `e2e/layout.mjs` und
-`e2e/access.mjs`. Keine Server- oder Datenbankänderung. Die Skripte, die Konzeptbilder mit eigenem Menü zeichnen
-(`mockup-lib.mjs`), werden nicht nachgezogen: Sie zeigen den Stand ihres Konzepts.
+`navigation.ts` (groups and order) and `Shell.svelte` (headings), browser test in `e2e/layout.mjs` and
+`e2e/access.mjs`. No server or database change. The scripts that draw concept images with their own menu
+(`mockup-lib.mjs`) are not updated: they show the state of their concept.

@@ -1,5 +1,5 @@
-// Screenshots der Mailserver-Seite (hell/dunkel, 1280 und 390 Pixel). Aufruf nur über scripts/bilder-mailserver.sh
-// (setzt BASE, MAILPIT_API, SMTP_ADDR, OUT, VERWALTER_LINK). Das Programm startet ohne Mailserver.
+// Screenshots of the mail server page (light/dark, 1280 and 390 pixels). Run only via scripts/bilder-mailserver.sh
+// (sets BASE, MAILPIT_API, SMTP_ADDR, OUT, VERWALTER_LINK). The program starts without a mail server.
 import { chromium } from './node_modules/playwright/index.mjs';
 import { darstellung, foto, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from './browser-hilfen.mjs';
 import { mkdirSync } from 'node:fs';
@@ -16,7 +16,7 @@ mailJa(browser);
 
 const { mail } = postfach(API);
 
-/** Passkey über einen Einrichtungslink anlegen; liefert den angemeldeten Zustand. */
+/** Create a passkey through a setup link; returns the signed-in state. */
 async function einrichten(url) {
   const ctx = await browser.newContext();
   const s = await ctx.newPage();
@@ -30,7 +30,7 @@ const { rq, post } = await verwaltungsApi(chef, BASE);
 
 const kontext = (modus, geraet, angemeldet) => darstellung(browser, modus, geraet, geraete[geraet], angemeldet);
 
-/** Bild der ganzen Seite (voll) oder nur des Fensters (Dialoge). */
+/** Picture of the whole page (voll) or only of the window (dialogs). */
 async function bild(p, name, modus, geraet, voll = true) {
   await p.getByText('Wird geladen …').waitFor({ state: 'detached' });
   await p.waitForTimeout(200);
@@ -45,13 +45,13 @@ const geh = async (p, pfad, titel) => {
 };
 const alle = modi.flatMap((modus) => Object.keys(geraete).map((geraet) => [modus, geraet]));
 
-// Zweite Phase (nach Neustart mit einem anderen Schlüssel): gespeicherte Passwörter lassen sich nicht mehr lesen.
+// Second phase (after a restart with a different key): stored passwords can no longer be read.
 if (PHASE === 'unlesbar') {
   for (const [modus, geraet] of alle) {
     const p = await kontext(modus, geraet, zustand);
     await geh(p, '/mail-servers', 'Mailserver');
     await p.getByText('Altes Postfach').first().waitFor();
-    // Hinweis und Zeile „Anmeldung“ sagen dasselbe, auch im Dialog.
+    // The hint and the line "Anmeldung" say the same, also in the dialog.
     const karte = p.locator('li').filter({ hasText: 'Altes Postfach' }).first();
     await karte.getByText('Passwort nicht lesbar').waitFor();
     if (await karte.getByText('Passwort gespeichert').count()) throw new Error('Karte widerspricht dem Hinweis: „Passwort gespeichert“');
@@ -68,9 +68,9 @@ if (PHASE === 'unlesbar') {
   process.exit(0);
 }
 
-// Dritte Phase (Dienst ohne Freigabe für Mailserver im eigenen Netz): Ablehnung eines internen Ziels, dazu ein
-// Newsletter, der auf die Freigabe wartet (Versandseite und Übersicht). Der Newsletter ist schon freigegeben
-// (scripts/bilder-mailserver.sh, Umgebungsvariable VERSAND).
+// Third phase (service without permission for mail servers in the own network): rejection of an internal target, plus a
+// newsletter waiting for the permission (sending page and overview). The newsletter is already approved
+// (scripts/bilder-mailserver.sh, environment variable VERSAND).
 if (PHASE === 'gesperrt') {
   for (const [modus, geraet] of alle) {
     const p = await kontext(modus, geraet, zustand);
@@ -95,7 +95,7 @@ if (PHASE === 'gesperrt') {
     await geh(p, '', 'Übersicht');
     await p.getByText(/Der Versand „Einladung zum Sommerfest“ wartet\. /).first().waitFor();
     await bild(p, 'uebersicht-wartet', modus, geraet);
-    // Test-Mail eines Entwurfs bei gesperrtem Ziel: Grund und Weg, kein Versprechen, dass etwas weiterläuft.
+    // Test mail of a draft with a blocked target: reason and way out, no promise that something keeps running.
     await geh(p, `/drafts/${process.env.ENTWURF}`, 'Entwurf zur Test-Mail');
     await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
     await p.getByText('Die Test-Mail ist nicht rausgegangen.').first().waitFor();
@@ -107,9 +107,9 @@ if (PHASE === 'gesperrt') {
     await p.context().close();
   }
 
-  // Freigabe durch den Betreiber: Der Versand läuft weiter, die Sendungen sind aber noch offen (sie gehen erst
-  // nach der kurzen Weckfrist von 3 Sekunden hinaus). Die Warnung „wartet“ darf dann nicht mehr stehen. Beide Seiten
-  // sind vorher geladen, damit die Bilder innerhalb dieser Frist entstehen.
+  // Permission by the operator: the sending continues, but the deliveries are still open (they only go out after the
+  // short wake-up period of 3 seconds). The warning "wartet" must no longer show by then. Both pages are loaded
+  // beforehand so that the pictures are taken within this period.
   const versandSeite = await kontext('hell', 'desktop', zustand);
   const uebersichtSeite = await kontext('dunkel', 'handy', zustand);
   const serverSeite = await kontext('hell', 'desktop', zustand);
@@ -139,7 +139,7 @@ if (PHASE === 'gesperrt') {
   process.exit(0);
 }
 
-// 1) Noch kein Mailserver.
+// 1) No mail server yet.
 for (const [modus, geraet] of alle) {
   const p = await kontext(modus, geraet, zustand);
   await geh(p, '/mail-servers', 'Mailserver');
@@ -148,9 +148,9 @@ for (const [modus, geraet] of alle) {
   await p.context().close();
 }
 
-// 2) Zwei Mailserver: das Praxis-Postfach (Mailpit) und ein altes Postfach, das nicht antwortet. Jeder bekommt über die
-// Schnittstelle gleich seinen ersten Absender (der des Praxis-Postfachs ist der Standard); Name und Adresse stehen
-// auf der Seite „Absender“, nicht im Dialog des Mailservers.
+// 2) Two mail servers: the practice mailbox (Mailpit) and an old mailbox that does not answer. Each gets its first
+// sender through the API right away (that of the practice mailbox is the default); name and address are on the page
+// "Absender", not in the mail server dialog.
 const [host, port] = [SMTP_ADDR.replace(/:\d+$/, ''), Number(SMTP_ADDR.replace(/^.*:/, ''))];
 const eingabe = (e) => ({ tls: 'none', benutzer: '', passwort: null, antwort_an: '', pro_minute: 10, pro_stunde: 60, pro_tag: 500, standard: false, ...e });
 await post('mail-servers', eingabe({ bezeichnung: 'Praxis-Postfach', host, port, absender_name: 'Praxis am Beispielweg', absender_adresse: 'newsletter@example.test', antwort_an: 'empfang@example.test', standard: true }));
@@ -158,11 +158,11 @@ await post('mail-servers', eingabe({
   bezeichnung: 'Altes Postfach', host: 'smtp.example.test', port: 587, tls: 'required', benutzer: 'alt@example.test', passwort: 'nur-ein-beispiel',
   absender_name: 'Förderverein Beispielweg', absender_adresse: 'verein@example.test', pro_minute: 5, pro_stunde: 30, pro_tag: 200,
 }));
-// Paula (Adresspflege) hat das Recht nicht.
+// Paula (address maintenance) does not have the right.
 await post('users', { name: 'Paula Pflege', email: PAULA, roles: ['Adresspflege'] });
 const einladung = (await mail(PAULA, 'Zugang')).match(/https?:\/\/\S+\/admin\/setup\?token=[A-Za-z0-9_%-]+/)[0];
 const zustandPaula = await (await einrichten(einladung)).storageState();
-// Drei bestätigte Empfänger, damit der Newsletter nicht „an 0“ geht.
+// Three confirmed recipients so that the newsletter does not go "to 0".
 const link = (text) => text.match(/https?:\/\/\S+\/confirm\?token=[A-Za-z0-9_%-]+/)[0];
 for (const [i, email] of ['anna.beispiel@example.test', 'bernd.beispiel@example.test', 'carla.beispiel@example.test'].entries()) {
   const kopf = { 'X-Forwarded-For': `198.51.100.${i + 10}`, Origin: BASE };
@@ -181,7 +181,7 @@ for (const [modus, geraet] of alle) {
   await p.getByRole('button', { name: 'Altes Postfach bearbeiten' }).click();
   await p.getByRole('dialog').waitFor();
   await bild(p, 'bearbeiten', modus, geraet, false);
-  // Untere Hälfte: Passwort gespeichert, Grenzen und die Knopfleiste.
+  // Lower half: password stored, limits and the button bar.
   await p.locator('[data-slot="dialog-content"]').evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await p.getByText('Leer lassen, um es zu behalten.').waitFor();
   await bild(p, 'bearbeiten-unten', modus, geraet, false);
@@ -198,7 +198,7 @@ for (const [modus, geraet] of alle) {
   await bild(p, 'loeschen-rueckfrage', modus, geraet, false);
   await p.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click();
   await p.getByRole('dialog').waitFor({ state: 'detached' });
-  // Der Standard wechselt beim Absender, nicht mehr beim Mailserver (Seite „Absender“).
+  // The default changes at the sender, no longer at the mail server (page "Absender").
   await geh(p, '/senders', 'Absender');
   await p.getByRole('button', { name: 'Förderverein Beispielweg zum Standard machen' }).click();
   await p.getByText('„Förderverein Beispielweg“ ist jetzt der Standard.').waitFor();
@@ -208,8 +208,8 @@ for (const [modus, geraet] of alle) {
   await geh(p, '/mailserver', 'Mailserver');
   await p.getByText('Praxis-Postfach').first().waitFor();
 
-  // Ziel geändert (hier: anderer Benutzer): das gespeicherte Passwort gilt nur für das alte Ziel. Die Maske sagt
-  // „bitte neu eingeben“ (nicht „Leer lassen“, kein „gespeichert“ im Feld), Speichern ohne Passwort bleibt aus.
+  // Target changed (here: another user): the stored password only applies to the old target. The form says
+  // "bitte neu eingeben" (not "Leer lassen", no "gespeichert" in the field), saving without a password stays disabled.
   await p.getByRole('button', { name: 'Altes Postfach bearbeiten' }).click();
   await p.getByRole('dialog').waitFor();
   await p.getByLabel('Benutzername').fill('alt-neu@example.test');
@@ -222,14 +222,14 @@ for (const [modus, geraet] of alle) {
   await p.getByRole('dialog').getByRole('alert').filter({ hasText: 'Bitte geben Sie das Passwort neu ein' }).waitFor();
   await kasten.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await bild(p, 'ziel-fehler', modus, geraet, false);
-  // Mit neuem Passwort geht es durch; die Karte nennt Benutzer und „Passwort gespeichert“.
+  // With a new password it goes through; the card names the user and "Passwort gespeichert".
   await p.getByLabel('Passwort', { exact: true }).fill('nur-ein-anderes-beispiel');
   await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
   await p.getByRole('dialog').waitFor({ state: 'detached' });
   await p.getByText('„Altes Postfach“ ist gespeichert.').waitFor();
   await p.getByText('alt-neu@example.test, Passwort gespeichert').waitFor();
   await bild(p, 'ziel-erfolg', modus, geraet);
-  // Zurück auf den alten Stand für die nächsten Bilder.
+  // Back to the old state for the next pictures.
   await p.getByRole('button', { name: 'Altes Postfach bearbeiten' }).click();
   await p.getByRole('dialog').waitFor();
   await p.getByLabel('Benutzername').fill('alt@example.test');
@@ -250,7 +250,7 @@ for (const [modus, geraet] of alle) {
   await pp.context().close();
 }
 
-// Ein dritter Mailserver mit Benutzername, aber noch ohne Passwort.
+// A third mail server with a user name but no password yet.
 await post('mail-servers', eingabe({
   bezeichnung: 'Neues Postfach', host: 'smtp.example.test', port: 587, tls: 'required', benutzer: 'neu@example.test',
   absender_name: 'Praxis am Beispielweg', absender_adresse: 'neu@example.test',
@@ -263,7 +263,7 @@ for (const [modus, geraet] of alle) {
   await p.context().close();
 }
 
-// Der Betreiber (Superadmin) gibt Mailserver im eigenen Netz auf der Seite „Server“ frei.
+// The operator (superadmin) allows mail servers in the own network on the page "Server".
 for (const [modus, geraet] of alle) {
   const p = await kontext(modus, geraet, zustand);
   await geh(p, '/server', 'Server');

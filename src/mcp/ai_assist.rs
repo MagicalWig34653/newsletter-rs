@@ -7,8 +7,9 @@ use serde_json::{Value, json};
 
 impl Server {
     pub(super) async fn ai_assist(&self, a: &Value, user: Option<u64>) -> Ergebnis {
-        let request: Request = serde_json::from_value(a.clone())
+        let mut request: Request = serde_json::from_value(a.clone())
             .map_err(|_| "Die Angaben für ai_assist sind ungültig.".to_string())?;
+        request.public_url = self.settings.public_url.clone();
         let s: Suggestion = suggest(
             &self.store,
             &self.key,
@@ -43,17 +44,19 @@ pub(super) fn tools() -> Vec<Value> {
             \"generate\": Bausteine aus einer Beschreibung (instruction; optional blocks oder html als aktueller \
             Stand). action \"rewrite\": einen Ausschnitt umschreiben (style: rewrite, shorten oder improve; \
             input: der Ausschnitt; format: text oder html; instruction: optionaler Wunsch). action \"repair\": \
-            HTML mailtauglich machen (html). Geht nur der Inhalt des Entwurfs an Claude, nie Empfänger. Ohne \
+            HTML mailtauglich machen (html). action \"convert\": eine eingefügte Mail (html) in Bausteine umwandeln, \
+            die gleich aussehen; die Antwort sind geprüfte Bausteine mit denselben Wörtern und Links, nie neues \
+            HTML. Nur wenn die Person das verlangt: der Inhalt der Mail geht dabei an Claude. Geht nur der Inhalt des Entwurfs an Claude, nie Empfänger. Ohne \
             Schlüssel in den Einstellungen („Server“) gibt es eine Fehlermeldung; pro Person und Tag gibt es ein \
             Limit.",
         "inputSchema": {"type": "object", "properties": {
-            "action": {"type": "string", "enum": ["generate", "rewrite", "repair"]},
+            "action": {"type": "string", "enum": ["generate", "rewrite", "repair", "convert"]},
             "instruction": {"type": "string", "description": "generate: was die Mail sagen soll; rewrite: optionaler Wunsch"},
             "style": {"type": "string", "enum": ["rewrite", "shorten", "improve"], "description": "nur rewrite"},
             "input": {"type": "string", "description": "nur rewrite: der Ausschnitt"},
             "format": {"type": "string", "enum": ["text", "html"], "description": "nur rewrite: Art des Ausschnitts"},
             "blocks": {"type": "array", "description": "nur generate: die Bausteine der Mail, wie sie jetzt sind", "items": {"type": "object"}},
-            "html": {"type": "string", "description": "generate: aktuelles HTML; repair: das HTML"},
+            "html": {"type": "string", "description": "generate: aktuelles HTML; repair: das HTML; convert: die eingefügte Mail"},
             "newsletter": {"type": "string", "description": "Name of the newsletter (only if there are several)"}
         }, "required": ["action"]},
         "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": true}}),

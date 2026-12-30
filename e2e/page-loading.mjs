@@ -85,6 +85,7 @@ const PAGES = [
   ['/newsletter', 'customers'],
   ['/server', 'installation'],
   ['/settings', 'settings'],
+  ['/domains-and-website', 'link-address/manage'],
   ['/account', 'account/sessions'],
 ];
 /** What a page says of its own accord instead of the general sentence. */
@@ -227,6 +228,28 @@ for (const engine of [browser, await webkit.launch()]) {
   await s.context().close();
 }
 console.log('  pages and addresses belong together after quick changes');
+
+// ---------------------------------------------------------------- Choosing a view while its page still loads
+// Settings and „Personen & Rechte“ keep their page while the view changes: the page still needs its data then.
+for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  const s = await signedIn();
+  await s.setViewportSize(viewport);
+  let release;
+  const held = new Promise((ready) => (release = ready));
+  await s.route(api('settings'), async (route) => {
+    await held;
+    await route.continue().catch(() => {}); // given up in the meantime
+  });
+  await s.goto(`${BASE}/admin/settings`);
+  await s.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: /^Branding/ }).click();
+  await s.waitForURL('**/admin/settings/branding');
+  await s.waitForTimeout(300);
+  release();
+  await s.locator('#logo-image').getByRole('button', { name: 'Bild wählen' }).waitFor({ timeout: 10_000 }).catch(() => assert.fail(`${device}: a category chosen while the settings load never shows its content`));
+  assert.deepEqual(s.failures, []);
+  await s.context().close();
+}
+console.log('  a view chosen while its page loads shows its content');
 
 // ---------------------------------------------------------------- Images
 if (IMAGES) {

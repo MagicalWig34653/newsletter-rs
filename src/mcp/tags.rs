@@ -1,5 +1,5 @@
-//! Werkzeuge zu Tags und Interessentenliste (Konzept Interessentenliste §8). Zusätzlich zum Recht des
-//! Assistenten braucht jedes dasselbe Recht wie in der Verwaltung.
+//! Tools for tags and prospect list (concept Interessentenliste §8). In addition to the assistant's right, each needs
+//! the same right as in the administration.
 
 use super::{Ergebnis, Server, text};
 use crate::assignments::{Actor, Confirmation, Reason, Target};
@@ -14,7 +14,10 @@ const SEITE: u32 = 100;
 
 const KEIN_RECHT: &str = "Dafür fehlt dir das Recht.";
 
-/// Der Umfang, in dem die Person beides darf: das Recht des Assistenten und das der Verwaltung.
+const REASON_MISSING: &str = "Der Grund fehlt: Will die Person den Newsletter nicht mehr (reason: unwanted), \
+                              oder wurde er falsch zugeordnet (reason: wrong)?";
+
+/// The scope in which the person may do both: the assistant's right and that of the administration.
 pub(super) fn umfang(z: &Access, assistent: &str, recht: &str) -> Result<Scope, String> {
     if z.has(assistent) && z.has(recht) {
         Ok(z.scope(assistent).intersect(&z.scope(recht)))
@@ -31,11 +34,56 @@ pub(super) fn unsubscribes(a: &Value) -> bool {
         && a["all"].as_bool() != Some(true)
 }
 
+/// A `tag_setzen` call that removes the newsletter without saying why: which right it needs is still open.
+pub(super) fn lacks_reason(a: &Value) -> bool {
+    a["newsletter_tag"].as_bool() == Some(true)
+        && a["aktiv"].as_bool() == Some(false)
+        && !matches!(a["reason"].as_str(), Some("wrong" | "unwanted"))
+}
+
 pub(super) fn fehler(e: StoreError) -> String {
     match e {
         StoreError::NotFound => "Diesen Tag gibt es nicht (siehe tags).".into(),
         e => e.to_string(),
     }
+}
+
+/// What the assistant says after removing the newsletter: who, which newsletter and what follows from it.
+fn newsletter_removed_answer(
+    emails: &[String],
+    name: &str,
+    reason: Reason,
+    all: bool,
+    unknown: &[String],
+) -> String {
+    let (was, gets) = if emails.len() == 1 {
+        ("wurde", "bekommt")
+    } else {
+        ("wurden", "bekommen")
+    };
+    // „Newsletter“ stands for the only list that has no name of its own.
+    let newsletter = if name == "Newsletter" {
+        "Newsletter".to_string()
+    } else {
+        format!("Newsletter „{name}“")
+    };
+    let emails = emails.join(", ");
+    let mut answer = match reason {
+        Reason::Unwanted => {
+            format!("{emails} {was} vom {newsletter} abgemeldet und {gets} ihn nicht mehr.")
+        }
+        Reason::Wrong => format!(
+            "{emails} {was} als falsch zugeordnet vom {newsletter} entfernt und {gets} ihn nicht."
+        ),
+    };
+    // Only an unsubscribe ends the other tags.
+    if all && reason == Reason::Unwanted {
+        answer.push_str(" Auch alle anderen Tags sind entfernt.");
+    }
+    if !unknown.is_empty() {
+        answer = format!("{answer}\nNicht in der Liste: {}", unknown.join(", "));
+    }
+    answer
 }
 
 fn personen(n: i64) -> String {
@@ -62,11 +110,11 @@ impl Server {
         )
         .await
         {
-            tracing::error!("Protokoll schreiben: {e}");
+            tracing::error!("Write audit log: {e}");
         }
     }
 
-    /// Der Tag zum Argument `tag` (Kennung oder Name) mit der Zahl der Personen im Umfang.
+    /// The tag for the argument `tag` (identifier or name) with the number of people in scope.
     pub(super) async fn tag_wahl(&self, a: &Value, u: &Scope) -> Result<Tag, String> {
         let gesucht = self
             .store
@@ -152,6 +200,12 @@ impl Server {
     }
 
     pub(super) async fn tag_setzen(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
+        // Whoever may unsubscribe or change hears that the reason is missing, not that a right is.
+        if lacks_reason(a) {
+            umfang(z, "assistent.versenden", "kontakte.abmelden")
+                .or_else(|_| umfang(z, "assistent.versenden", "kontakte.aendern"))?;
+            return Err(REASON_MISSING.into());
+        }
         // Unsubscribing alone needs only the right to unsubscribe, as in the administration.
         let right = if unsubscribes(a) {
             "kontakte.abmelden"
@@ -175,19 +229,15 @@ impl Server {
             channel: "assistent",
         };
         let now = chrono::Utc::now();
-        let mut data = json!({"tag": key, "aktiv": aktiv, "unknown": unknown});
+        let mut data = json!({"tag": key, "aktiv": aktiv, "unknown": &unknown});
 
         if !aktiv {
-            let reason =
-                match a["reason"].as_str() {
-                    Some("wrong") => Reason::Wrong,
-                    Some("unwanted") => Reason::Unwanted,
-                    None if target != Target::Newsletter => Reason::Wrong,
-                    _ => return Err(
-                        "reason fehlt: wrong (falsch gesetzt) oder unwanted (will es nicht mehr)"
-                            .into(),
-                    ),
-                };
+            let reason = match a["reason"].as_str() {
+                Some("wrong") => Reason::Wrong,
+                Some("unwanted") => Reason::Unwanted,
+                None if target != Target::Newsletter => Reason::Wrong,
+                _ => return Err(REASON_MISSING.into()),
+            };
             if target == Target::Newsletter && reason == Reason::Unwanted {
                 let may = umfang(z, "assistent.versenden", "kontakte.abmelden")?;
                 self.target_allowed(target, &may).await?;
@@ -204,6 +254,23 @@ impl Server {
             }
             data["removed"] = json!(ids.len());
             data["executed"] = json!(true);
+            if target == Target::Newsletter {
+                let mut emails = Vec::new();
+                for id in &ids {
+                    // nl-frei: `address_ids` kept only ids in scope of `kontakte.abmelden` or `kontakte.aendern`
+                    let email: String = sqlx::query_scalar(
+                        "SELECT email FROM contacts WHERE id = ? AND mandant_id = ?",
+                    )
+                    .bind(id)
+                    .bind(self.store.mandant())
+                    .fetch_one(self.store.pool())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                    emails.push(email);
+                }
+                let answer = newsletter_removed_answer(&emails, &lines[0], reason, all, &unknown);
+                return Ok((answer, data));
+            }
             return Ok((lines.join("\n"), data));
         }
 
@@ -380,9 +447,9 @@ impl Server {
     pub(super) async fn optin_ways(&self, z: &Access) -> Ergebnis {
         umfang(z, "assistent.lesen", "kontakte.lesen")?;
         let l = self.store.ways().await.map_err(|e| e.to_string())?;
-        let url = &self.settings.public_url;
-        let protection =
-            crate::signup_guard::forms_sitekey(&self.store, url, self.store.mandant()).await;
+        let context = crate::verwaltung::code_context(&self.store, &self.settings.public_url)
+            .await
+            .map_err(|e| e.to_string())?;
         let lines: Vec<String> = l
             .iter()
             .map(|w| {
@@ -398,7 +465,7 @@ impl Server {
                 };
                 let address = match (&w.link_host, &w.link_page) {
                     (Some(host), _) => format!("Eigene Domain (DNS): {host}"),
-                    (None, Some(page)) => format!("Über Ihre Website (SDK): {page}"),
+                    (None, Some(page)) => format!("Über Ihre Website: {page}"),
                     (None, None) => "Standard des Newsletters".into(),
                 };
                 let effect = match &w.tag_name {
@@ -417,7 +484,7 @@ impl Server {
             .collect();
         let data: Vec<Value> = l
             .iter()
-            .map(|w| crate::verwaltung::way_with_snippet(url, w, protection.as_deref()))
+            .map(|w| crate::verwaltung::way_with_snippet(&context, w))
             .collect();
         let msg = if lines.is_empty() {
             "Noch keine Formulare.".into()
@@ -471,6 +538,15 @@ impl Server {
                 a["turnstile_secret_key"].as_str(),
             ),
             privacy_url: a["privacy_url"].as_str().map(String::from),
+            field_source: match a.get("field_source") {
+                Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| {
+                    "Bitte wählen Sie für `field_source` `system` oder `website`.".to_string()
+                })?),
+                None => None,
+            },
+            heading: a["heading"].as_str().map(String::from),
+            button_label: a["button_label"].as_str().map(String::from),
+            consent_text: a["consent_text"].as_str().map(String::from),
         };
         crate::ways::check(&e).map_err(|(_, t)| t.to_string())?;
         let (id, action) = match &old {
@@ -500,17 +576,10 @@ impl Server {
             .into_iter()
             .find(|w| w.id == id)
             .ok_or("Formular nicht gefunden")?;
-        let protection = crate::signup_guard::forms_sitekey(
-            &self.store,
-            &self.settings.public_url,
-            self.store.mandant(),
-        )
-        .await;
-        let data = crate::verwaltung::way_with_snippet(
-            &self.settings.public_url,
-            &w,
-            protection.as_deref(),
-        );
+        let context = crate::verwaltung::code_context(&self.store, &self.settings.public_url)
+            .await
+            .map_err(|e| e.to_string())?;
+        let data = crate::verwaltung::way_with_snippet(&context, &w);
         let privacy = if w.privacy_link().is_some() {
             ""
         } else {
@@ -521,10 +590,10 @@ impl Server {
                 "Formular „{}“ gespeichert. {}{privacy} {}\n\n{}",
                 w.name,
                 match &w.tag_name {
-                    Some(tag) => format!("Es setzt den Tag „{tag}“."),
+                    Some(tag) => format!("Es meldet zum Newsletter an und setzt den Tag „{tag}“."),
                     None => "Es meldet zum Newsletter an, ohne Tag.".into(),
                 },
-                crate::ways::install_instructions(&w, protection.is_some()),
+                crate::ways::install_instructions(&w, context.protection.is_some()),
                 data["snippet"].as_str().unwrap_or_default()
             ),
             data,
@@ -660,7 +729,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "annotations": lesend}),
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
             "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Ohne tag meldet es zum Newsletter an; \
-                            mit tag bekommt, wer sich darüber einträgt und bestätigt, den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Ihr Text ist fest. \
+                            mit tag meldet es ebenfalls zum Newsletter an, und wer bestätigt, bekommt dazu den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Ihr Text ist fest. \
                             Neue Formulare starten im Test (nur die Testadresse trägt sich ein); mit publish=true sind sie gleich für alle frei.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name des Formulars, das geändert wird (siehe optin_ways)"},
@@ -672,7 +741,11 @@ pub(super) fn werkzeuge() -> Vec<Value> {
                 "bot_protection": {"type": "string", "enum": ["none", "torwache", "turnstile"], "description": "Genau ein Schutz vor Bots für dieses Formular: keiner, die eingebaute Torwache oder Cloudflare Turnstile. Weggelassen = unverändert. Für torwache braucht es die Adresse der Website (signup_protection_save, form_hosts)"},
                 "turnstile_site_key": {"type": "string", "description": "Site Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Site Key); nötig bei bot_protection turnstile"},
                 "turnstile_secret_key": {"type": "string", "description": "Secret Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Secret Key); gehört zu diesem Formular, wird verschlüsselt gespeichert und nie angezeigt. Leer oder weggelassen = unverändert; nötig bei bot_protection turnstile, wenn noch keiner gespeichert ist"},
-                "privacy_url": {"type": "string", "description": "Datenschutz-Adresse dieses Formulars: https://… oder ein Anker auf der Seite des Formulars wie #datenschutz. Leer = Adresse aus den Einstellungen des Newsletters; weggelassen = unverändert. Nach einer Änderung den Code neu auf der Website einsetzen."}
+                "privacy_url": {"type": "string", "description": "Datenschutz-Adresse dieses Formulars: https://… oder ein Anker auf der Seite des Formulars wie #datenschutz. Leer = Adresse aus den Einstellungen des Newsletters; weggelassen = unverändert. Nach einer Änderung den Code neu auf der Website einsetzen (bei field_source system nicht nötig)."},
+                "field_source": {"type": "string", "enum": ["system", "website"], "description": "Nur bei domain. system: Die Website bekommt einmal zwei Zeilen Code; Felder, HTML-Vorlage (form_template) und Texte kommen vom Newslettersystem, Änderungen erscheinen sofort. website (Vorgabe): Der ganze Code steht auf der Website und muss nach jeder Änderung neu eingesetzt werden. Ein Wechsel wirkt erst, wenn der neue Code eingesetzt ist; der alte läuft bis dahin weiter."},
+                "heading": {"type": "string", "description": "Überschrift, ersetzt {{heading}} (höchstens 200 Zeichen; leer = keine)"},
+                "button_label": {"type": "string", "description": "Knopftext, ersetzt {{button_label}} (höchstens 80 Zeichen; leer = „Eintragen“)"},
+                "consent_text": {"type": "string", "description": "Einwilligungstext, ersetzt {{consent_text}} und wird mit jeder Anmeldung gespeichert (höchstens 600 Zeichen; leer = Standardsatz)"}
             }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "optin_way_test", "title": "Testadresse fürs Formular zulassen",
@@ -692,7 +765,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name oder Nummer des Formulars"},
                 "mode": {"type": "string", "enum": ["default", "subdomain", "website"],
-                    "description": "default: Adresse des Newsletters; subdomain: Eigene Domain (DNS), braucht host; website: Über Ihre Website (SDK), braucht url"},
+                    "description": "default: Adresse des Newsletters; subdomain: Eigene Domain (DNS), braucht host; website: Über Ihre Website, braucht url"},
                 "host": {"type": "string", "description": "Eigene Domain, z. B. news.ihre-praxis.de"},
                 "url": {"type": "string", "description": "Seite auf der Website, z. B. https://www.ihre-praxis.de/newsletter.php"}
             }, "required": ["way", "mode"]},

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Bilder zum bevorzugten Node (Karte 538EB068): die echten Masken von settings.sh und setup.sh (whiptail im tmux-Fenster,
-# hell und dunkel) nach docs/bilder/deploy/swarm-node-*.png. Ein Swarm mit mehreren Nodes ist hier nur eine Docker-Attrappe
-# (drei erfundene Nodes); das echte Verhalten mit zwei Nodes prüft scripts/swarm-smoke.sh (Schritt 8).
+# Pictures of the preferred node (card 538EB068): the real screens of settings.sh and setup.sh (whiptail in a tmux
+# window, light and dark) to docs/bilder/deploy/swarm-node-*.png. A swarm with several nodes is only a Docker fake here
+# (three made-up nodes); the real behaviour with two nodes is checked by scripts/swarm-smoke.sh (step 8).
 #   scripts/bilder-node.sh
-# Nur eigene Dateien im Wegwerf-Ordner; kein Docker, kein Netz. Voraussetzung: tmux, whiptail, Node.js, Playwright.
+# Own files in the throwaway folder only; no Docker, no network. Requires: tmux, whiptail, Node.js, Playwright.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
@@ -41,7 +41,7 @@ playwright_bereit
 
 fenster 30 "export PATH=$TMP/bin:\$PATH NEWSLETTER_UI=tui"
 
-# 1. settings.sh: Menü mit der Auswahl der vorhandenen Nodes
+# 1. settings.sh: menu with the selection of the existing nodes
 taste "deploy/swarm/settings.sh" Enter
 warte "Gruppe wählen"; taste Enter
 warte "NEWSLETTER_BEVORZUGTER_NODE"; schuss swarm-node-01-einstellungen "deploy/swarm/settings.sh"
@@ -51,7 +51,7 @@ taste Down; sleep 0.2; taste Down; sleep 0.2; taste Enter   # knoten-2
 warte "NEWSLETTER_BEVORZUGTER_NODE"; sleep 0.5; schuss swarm-node-03-gewaehlt "deploy/swarm/settings.sh"
 fenster 30 "export PATH=$TMP/bin:\$PATH NEWSLETTER_UI=tui"
 
-# 2. setup.sh: Übersicht mit Node und Replikas, dann der Trockenlauf mit dem Hinweis für den Proxy (frischer Ordner ohne .env)
+# 2. setup.sh: overview with node and replicas, then the dry run with the hint for the proxy (fresh folder without .env)
 rm -f "$P/.env"
 taste "deploy/swarm/setup.sh --dry-run --tag sha-aaaaaaa --preferred-node knoten-2 --db-password-file db-passwort" Enter
 warte "Drei kurze Fragen" 15; taste Enter
@@ -62,7 +62,7 @@ for teil in Port Datenbank Benutzer Secret; do
 done
 warte "3 von 3"; tippe "chef@example.test"; taste Enter
 warte "Noch ist nichts angelegt"; schuss swarm-node-04-uebersicht "deploy/swarm/setup.sh"
-taste Up; sleep 0.2; taste Enter   # Trockenlauf
+taste Up; sleep 0.2; taste Enter   # dry run
 warte "nichts wird angelegt" 60; schuss swarm-node-05-trockenlauf "deploy/swarm/setup.sh" 60
 rendern
 ls "$OUT"/swarm-node-*.png

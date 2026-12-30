@@ -1,20 +1,19 @@
-//! Bedienung durch den Assistenten: ein MCP-Server (Model Context Protocol).
+//! Operation by the assistant: an MCP server (Model Context Protocol).
 //!
-//! Im Betrieb erreicht der Assistent ihn öffentlich unter `/mcp` (Streamable HTTP, geschützt mit OAuth,
-//! siehe `crate::oauth`). `newsletter mcp` spricht dieselben Werkzeuge über stdio (JSON-RPC 2.0, eine
-//! Nachricht je Zeile) und ist nur noch für lokale Tests gedacht: Zugang hat dort, wer das Programm mit
-//! den Zugangsdaten der Datenbank starten darf. Schutz vor ungewolltem Versand:
-//! - Test-Mails nur an eingetragene Prüfadressen (`NEWSLETTER_MCP_TEST_ADDRESSES`).
-//! - Freigabe nur mit dem zufälligen Code, der allein in der letzten Test-Mail steht (der Assistent
-//!   bekommt ihn nicht), und nur, wenn sich der Inhalt seitdem nicht geändert hat; eine zweite
-//!   Freigabe ist ein Fehler, ein leerer Verteiler auch. Nach fünf falschen Codes gilt der Code nicht
-//!   mehr; erst eine neue Test-Mail bringt einen neuen.
-//! - Fotos nur als https-Link im HTML (keine eingebetteten Bilder). Fotos aus dem Chat übernimmt
-//!   `media_upload` (Alias `foto_uebernehmen`) nur von eingetragenen Quellen (Einstellung „Erlaubte Quellen“, siehe
-//!   `crate::media`).
-//! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
-//!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
+//! In production the assistant reaches it publicly under `/mcp` (Streamable HTTP, protected with OAuth, see
+//! `crate::oauth`). `newsletter mcp` speaks the same tools over stdio (JSON-RPC 2.0, one message per line) and is only
+//! meant for local tests now: whoever may start the program with the database credentials has access there. Protection
+//! against unwanted sending:
+//! - Test mails only to registered check addresses (`NEWSLETTER_MCP_TEST_ADDRESSES`).
+//! - Approval only with the random code that is only in the last test mail (the assistant does not get it), and only if
+//!   the content has not changed since; a second approval is an error, so is an empty list. After five wrong codes the
+//!   code no longer counts; only a new test mail brings a new one.
+//! - Photos only as an https link in the HTML (no embedded images). Photos from the chat are taken by `media_upload`
+//!   (alias `foto_uebernehmen`) only from registered sources (setting „Erlaubte Quellen“, see `crate::media`).
+//! - Import only from a registered folder (`NEWSLETTER_MCP_IMPORT_DIR`) and only after a dry run: it is only stored
+//!   with the code of exactly this dry run.
 
+use crate::benutzer::{StatisticsLevel, statistics_level};
 use crate::customer::Customer;
 use crate::german_time::german_time;
 use crate::import::{self, Art, Optionen};
@@ -28,7 +27,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Protokollversionen, die dieser Server versteht; die erste ist die bevorzugte.
+/// Protocol versions this server understands; the first is the preferred one.
 const VERSIONEN: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const ANLEITUNG: &str = "Newsletter verschicken: \
@@ -44,13 +43,13 @@ Soll er nur an die Personen eines Tags gehen (z. B. alle, die sich für die Shop
 gib bei entwurf_speichern tags an (Namen zeigt tags), bei mehreren dazu tag_match: \"any\" (oder: mindestens \
  einer) oder \"all\" (und: alle). Für „A und (B oder C), aber nicht D“ nimm statt dessen tags_all [A], tags_any [B, C] \
 und tags_none [D]. Ein Tag ist ein Empfängerfilter: Die Mail bekommt, wer den Newsletter abonniert hat \
-und den Tag trägt (gleich ob importiert, von Hand gesetzt oder selbst eingetragen), dazu wer sich ohne Abo selbst dafür \
-eingetragen hat. Die Antwort nennt die Zahl und wie viele den Tag haben, ohne die Mail zu bekommen. \
+und den Tag trägt (gleich ob importiert, von Hand gesetzt oder selbst eingetragen); ohne Abo bekommt sie niemand. \
+Die Antwort nennt die Zahl und wie viele den Tag haben, ohne die Mail zu bekommen. \
 2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
 Person. Nennt die Antwort eine Spam-Einschätzung mit Hinweisen, gib sie in einfachen Worten weiter; sie sperrt \
-nichts. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
+nichts. Oben in der Test-Mail steht ein Code, den nur die Person sieht. \
 3. freigeben erst, wenn die Person die Test-Mail gesehen hat, ausdrücklich den Versand an alle genannten Empfänger verlangt \
-und dir den Freigabe-Code aus der Test-Mail nennt. Jede Änderung braucht eine neue Test-Mail und damit \
+und dir den Code aus der Test-Mail nennt. Jede Änderung braucht eine neue Test-Mail und damit \
 einen neuen Code. \
 Nennt die Person eine Wunschzeit, gib sie bei freigeben als send_at an (deutsche Zeit); send_reschedule ändert sie, \
 send_cancel bricht die Planung ab. \
@@ -70,7 +69,8 @@ einmaligen Übernahme aus Mailchimp über import_mailchimp). Schlag keinen ander
 oder Listen, die du nicht aus den Werkzeugen kennst. \
 Tags sind Merkmale an Adressen (z. B. wer sich für etwas vorgemerkt hat): tags zeigt sie, \
 interessenten die Personen dazu, tag_setzen, tag_speichern und tag_loeschen ändern sie nur auf ausdrücklichen \
-Wunsch; ein Tag meldet niemanden für den Newsletter an. \
+Wunsch; einen Tag zu setzen meldet niemanden für den Newsletter an. Ein Formular mit Tag meldet zum Newsletter an \
+und setzt dann den Tag. \
 contact_resubscribe meldet Adressen wieder an, die sich abgemeldet haben, nur auf ausdrücklichen Wunsch: standardmäßig mit \
 Bestätigungs-Mail (erst der Klick meldet an); ohne Bestätigung nur, wenn die Einwilligung der Person vorliegt. \
 contact_delete löscht Empfänger endgültig samt Verlauf und Einwilligungsnachweis, nur auf ausdrücklichen Wunsch: \
@@ -79,7 +79,7 @@ Mails mehr bekommen soll, wird besser abgemeldet (Verwaltung oder Abmelde-Link):
 Import aus Mailchimp: erst import_mailchimp ohne ausfuehren_code (Probelauf), Ergebnis der Person \
 zeigen, nach ihrer Zustimmung mit dem ausfuehren_code des Probelaufs wiederholen.";
 
-/// Der MCP-Server mit allem, was die Werkzeuge brauchen.
+/// The MCP server with everything the tools need.
 pub struct Server {
     pub store: Store,
     pub mailer: Arc<dyn Mailer>,
@@ -88,16 +88,16 @@ pub struct Server {
     pub pruefadressen: Vec<String>,
     /// Recipients of the feedback after a send (the newsletter's); `fuer` sets them.
     pub rueckmeldung: Vec<String>,
-    /// Ordner, aus dem importiert werden darf.
+    /// Folder that may be imported from.
     pub import_dir: Option<PathBuf>,
-    /// Foto-Quellen der Installation (Verwaltung, ohne Neustart; leer = aus).
+    /// Photo sources of the installation (administration, without restart; empty = off).
     pub installation: Arc<crate::installation::Installation>,
     /// Encryption key of the installation; proves the answer when checking a customer address.
     pub key: crate::encryption::EncryptionKey,
 }
 
 impl Server {
-    /// Ein Server ohne eigene Adressen und Ordner, für Tests der HTTP-Wege.
+    /// A server without own addresses and folder, for tests of the HTTP ways.
     #[cfg(any(test, feature = "testhilfen"))]
     pub fn fuer_test(
         store: Store,
@@ -171,7 +171,7 @@ fn current_args(tool: &str, args: &Value) -> Value {
     args
 }
 
-/// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
+/// OAuth scope a tool needs at the HTTP endpoint (`None` = unknown tool).
 pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match current_tool(werkzeug) {
         "bericht"
@@ -183,6 +183,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "tags"
         | "groups"
         | "contacts"
+        | "saved_views_list"
         | "overview"
         | "contact"
         | "people"
@@ -190,13 +191,16 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_settings"
         | "admin_appearance"
         | "signup_protection"
+        | "signup_protection_rejections"
         | "roles"
         | "interessenten"
         | "optin_ways"
+        | "form_template"
         | "newsletter_link_check"
         | "mail_servers"
         | "mail_server_check"
         | "senders"
+        | "domains"
         | "media_list"
         | "media_get"
         | "audit_log"
@@ -207,6 +211,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         // Calls a paid outside API and uses up the daily limit: only with the right to send.
         "ai_assist"
         | "entwurf_speichern"
+        | "overview_layout"
         | "draft_text_replace"
         | "test_mail_senden"
         | "freigeben"
@@ -234,6 +239,12 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "optin_way_test"
         | "optin_way_publish"
         | "optin_way_link_address"
+        | "form_template_save"
+        | "form_template_discard"
+        | "form_template_publish"
+        | "form_template_restore"
+        | "form_template_use_newsletter"
+        | "form_template_look"
         | "person_newsletters"
         | "person_edit"
         | "person_access"
@@ -250,11 +261,15 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_group_assign"
         | "newsletter_group_delete"
         | "newsletter_settings_save"
+        | "link_address_set"
         | "admin_appearance_save"
         | "signup_protection_save"
         | "status_line_save"
         | "role_save"
         | "role_delete"
+        | "saved_view_create"
+        | "saved_view_update"
+        | "saved_view_delete"
         | "draft_copy"
         | "draft_version_restore"
         | "draft_convert_blocks"
@@ -270,6 +285,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "mail_server_test"
         | "mail_server_save"
         | "mail_server_delete"
+        | "domain_check"
+        | "domain_add"
+        | "domain_remove"
         | "sender_dns"
         | "sender_test"
         | "sender_signature_check"
@@ -294,11 +312,13 @@ fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "campaign_list" | "check_draft" | "media_list" | "media_get" | "draft_read"
         | "draft_versions" | "template_list" => Some("versand.lesen"),
-        "contacts" | "contact" | "overview" | "tags" | "groups" | "interessenten"
-        | "optin_ways" => Some("kontakte.lesen"),
-        "newsletter_link_check" | "newsletter_settings" | "signup_protection" => {
-            Some("einstellungen.lesen")
-        }
+        "contacts" | "contact" | "overview" | "overview_layout" | "tags" | "groups"
+        | "interessenten" | "optin_ways" | "form_template" | "saved_views_list"
+        | "saved_view_create" | "saved_view_update" | "saved_view_delete" => Some("kontakte.lesen"),
+        "newsletter_link_check"
+        | "newsletter_settings"
+        | "signup_protection"
+        | "signup_protection_rejections" => Some("einstellungen.lesen"),
         "entwurf_speichern"
         | "draft_text_replace"
         | "test_mail_senden"
@@ -319,9 +339,10 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "ai_assist" => Some("versand.bearbeiten"),
         "roles" | "role_save" | "role_delete" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
-        "newsletter_settings_save" | "signup_protection_save" | "status_line_save" => {
-            Some("kunde.verwalten")
-        }
+        "newsletter_settings_save"
+        | "link_address_set"
+        | "signup_protection_save"
+        | "status_line_save" => Some("kunde.verwalten"),
         "freigeben" | "send_reschedule" | "send_cancel" | "anhalten" | "fortsetzen" => {
             Some("versand.freigeben")
         }
@@ -340,6 +361,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
+        t if t.starts_with("form_template_") => Some(crate::benutzer::EDIT_FORM_HTML),
         "optin_way_link_address" => Some("kunde.verwalten"),
         "mail_servers"
         | "mail_server_check"
@@ -348,7 +370,11 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "sender_dns"
         | "sender_test"
         | "sender_signature_check"
-        | "sender_assign" => Some("mailserver.verwalten"),
+        | "sender_assign"
+        | "domains"
+        | "domain_check"
+        | "domain_add"
+        | "domain_remove" => Some("mailserver.verwalten"),
         _ => None,
     }
 }
@@ -377,7 +403,7 @@ fn right_name<'a>(tool: &'a str, args: &Value) -> &'a str {
     }
 }
 
-/// Liest eine Liste von Adressen (durch Komma getrennt), klein geschrieben.
+/// Reads a list of addresses (comma separated), lower-cased.
 pub fn adressliste(liste: &str) -> Vec<String> {
     liste
         .split(',')
@@ -393,12 +419,16 @@ mod audit;
 mod contacts;
 mod convert;
 mod customers;
+mod domains;
+mod form_templates;
 mod groups;
 mod mail_servers;
 mod media;
 mod newsletter_groups;
 mod overview;
+mod overview_layout;
 mod people;
+mod saved_views;
 mod senders;
 mod signup_mails;
 mod signup_protection;
@@ -422,7 +452,7 @@ const MAIL_OFF_WARNING: &str = "Bestätigungs-Mail abschalten: Anmeldungen gelte
      Ohne bestandene Prüfung werden Anmeldungen abgewiesen.";
 
 impl Server {
-    /// Liest JSON-RPC-Zeilen von `ein` und schreibt die Antworten nach `aus`, bis `ein` endet.
+    /// Reads JSON-RPC lines from `ein` and writes the answers to `aus` until `ein` ends.
     pub async fn run<R, W>(&self, ein: R, mut aus: W) -> std::io::Result<()>
     where
         R: tokio::io::AsyncBufRead + Unpin,
@@ -443,7 +473,7 @@ impl Server {
         Ok(())
     }
 
-    /// Bearbeitet eine Nachricht über stdio (ohne angemeldete Person).
+    /// Handles a message over stdio (without a signed-in person).
     pub async fn handle(&self, zeile: &str) -> Option<Value> {
         self.handle_fuer(zeile, None).await
     }
@@ -536,8 +566,8 @@ impl Server {
         Ok((server, zugriff))
     }
 
-    /// Der Newsletter, für den ein Werkzeug arbeitet: der genannte (Kennung, Name oder Nummer), sonst der Standard
-    /// oder der einzige erlaubte. Ein Newsletter außerhalb des Umfangs gibt es für die Person nicht.
+    /// The newsletter a tool works for: the named one (identifier, name or number), otherwise the standard one or the
+    /// only allowed one. A newsletter outside the scope does not exist for the person.
     async fn newsletter_waehlen(&self, umfang: &Scope, a: &Value) -> Result<u64, String> {
         let db = |e: crate::store::StoreError| e.to_string();
         let erlaubt = crate::permissions::newsletters_in_scope(&self.store, umfang)
@@ -588,8 +618,8 @@ impl Server {
             })
     }
 
-    /// Der Versand `id` gehört in den Umfang, sonst gibt es ihn für die Person nicht. Nennt der Aufruf zusätzlich
-    /// `newsletter`, muss der Versand zu genau diesem Newsletter gehören; ein fremder Newsletter wird abgelehnt.
+    /// The send `id` belongs in the scope, otherwise it does not exist for the person. If the call additionally names
+    /// `newsletter`, the send must belong to exactly this newsletter; a foreign newsletter is rejected.
     async fn versand_pruefen(&self, id: u64, a: &Value, umfang: &Scope) -> Result<(), String> {
         match crate::permissions::campaign_in_scope(&self.store, id, umfang).await {
             Ok(true) => {}
@@ -603,7 +633,7 @@ impl Server {
         };
         if genannt {
             let wunsch = self.newsletter_waehlen(umfang, a).await?;
-            // nl-frei: oben gegen `Scope::campaigns_sql` geprüft, gelesen wird nur der Newsletter des Versands
+            // nl-frei: checked above against `Scope::campaigns_sql`, only the newsletter of the send is read
             let tatsaechlich: Option<u64> = sqlx::query_scalar(
                 "SELECT newsletter_id FROM campaigns WHERE id = ? AND mandant_id = ?",
             )
@@ -631,6 +661,19 @@ impl Server {
             namen.join(", ")
         );
         let mut mehrere = false;
+        // The numbers of the newsletter page, for who manages all newsletters.
+        if self.only_superadmin(user).await.is_ok() {
+            for m in &erlaubt {
+                let (subscribers, people) = crate::newsletter_groups::counts(&self.store, m.id)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                text.push_str(&format!(
+                    " {}: {subscribers} angemeldet, Zugriff: {people} {}.",
+                    m.name,
+                    if people == 1 { "Person" } else { "Personen" }
+                ));
+            }
+        }
         for m in &erlaubt {
             let st = self.store.fuer(m.id);
             let umfang = match user {
@@ -687,8 +730,7 @@ impl Server {
         ))
     }
 
-    /// Checks whether the address in mails of the customer works (changing it is only possible in the admin UI,
-    /// it needs a passkey confirmation).
+    /// Checks whether the address in mails of the customer works; `link_address_set` changes it.
     async fn newsletter_link_check(&self) -> Ergebnis {
         let m = self.store.customer().await.map_err(|e| e.to_string())?;
         let url = m.base_url(&self.settings.public_url);
@@ -697,7 +739,7 @@ impl Server {
             return Ok((
                 format!(
                     "{} verschickt Links über die Adresse des Newsletter-Systems ({url}). Eine eigene Adresse \
-                     richtet man in der Verwaltung unter Einstellungen → Adresse in E-Mails ein.",
+                     richtet link_address_set ein (in der Verwaltung: „Domains & Website“).",
                     m.name
                 ),
                 json!({"mode": mode, "url": url, "ok": true}),
@@ -768,7 +810,14 @@ impl Server {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
         // Whose right the call needs: unsubscribing needs what the button in the administration needs.
-        let right = right_name(name, args);
+        let mut right = right_name(name, args);
+        // A removal without a reason from someone who may only unsubscribe: let it through to hear what is missing.
+        if name == "tag_setzen"
+            && tags::lacks_reason(args)
+            && self.erlaubte(user, name).await?.is_empty()
+        {
+            right = "contact_unsubscribe";
+        }
         // Which newsletter the tool works for: `newsletter` names it (the earlier `kunde` and `customer` still do).
         let mut args = args.clone();
         let mut named = args["kunde"]
@@ -831,13 +880,15 @@ impl Server {
         if !may_use(&z, right) {
             return Err("Dafür fehlt dir das Recht.".into());
         }
-        // Für welche Newsletter das Werkzeug für diese Person gilt.
+        // For which newsletters the tool applies for this person.
         let u = tool_scope(&z, right);
         match name {
             "audit_log" => s.audit_log(args, &z).await,
             "newsletter_settings" => s.newsletter_settings().await,
             "newsletter_settings_save" => s.newsletter_settings_save(args, user).await,
-            "signup_protection" => s.signup_protection().await,
+            "link_address_set" => s.link_address_set(args).await,
+            "signup_protection" => s.signup_protection(user).await,
+            "signup_protection_rejections" => s.signup_protection_rejections(args, user).await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
             "status_line_save" => s.status_line_save(args, user).await,
             "roles" => s.roles().await,
@@ -861,7 +912,7 @@ impl Server {
             "send_cancel" => s.cancel_planned(args, &u).await,
             "anhalten" => s.steuern(args, true, &u).await,
             "fortsetzen" => s.steuern(args, false, &u).await,
-            "bericht" => s.bericht(args, &u).await,
+            "bericht" => s.bericht(args, &u, user).await,
             "check_draft" => s.check_draft(args, &u, &z).await,
             "draft_versions" => s.draft_versions(args, &u).await,
             "draft_version_restore" => s.draft_version_restore(args, &u, user).await,
@@ -879,7 +930,12 @@ impl Server {
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
             "contacts" => s.contacts(args, &u, &tool_scope(&z, "check_draft")).await,
-            "overview" => s.overview(args, &u, &z).await,
+            "saved_views_list" => s.saved_views_list(args, &u, &z, user).await,
+            "saved_view_create" => s.saved_view_create(args, &u, &z, user).await,
+            "saved_view_update" => s.saved_view_update(args, &u, &z, user).await,
+            "saved_view_delete" => s.saved_view_delete(args, &u, &z, user).await,
+            "overview" => s.overview(args, &u, &z, user).await,
+            "overview_layout" => s.overview_layout(args, &z, user).await,
             "contact" => s.contact(args, &u).await,
             "contact_note_save" => s.contact_note_save(args, &z, user).await,
             "contact_delete" => s.contact_delete(args, &u, user).await,
@@ -897,6 +953,10 @@ impl Server {
             "newsletter_link_check" => s.newsletter_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
             "mail_server_check" => s.mail_server_check(args, user).await,
+            "domains" => s.domains(user).await,
+            "domain_check" => s.domain_check(args, user).await,
+            "domain_add" => s.domain_add(args, user).await,
+            "domain_remove" => s.domain_remove(args, user).await,
             "senders" => s.senders().await,
             "sender_dns" => s.sender_dns(args, user).await,
             "sender_test" => s.sender_test(args, user).await,
@@ -908,6 +968,13 @@ impl Server {
             "optin_way_test" => s.optin_way_test(args, &z, user).await,
             "optin_way_publish" => s.optin_way_publish(args, &z, user).await,
             "optin_way_link_address" => s.optin_way_link_address(args, &z, user).await,
+            "form_template" => s.form_template(args, &z).await,
+            "form_template_save" => s.form_template_save(args, &z, user).await,
+            "form_template_discard" => s.form_template_discard(args, &z, user).await,
+            "form_template_publish" => s.form_template_publish(args, &z, user).await,
+            "form_template_restore" => s.form_template_restore(args, &z, user).await,
+            "form_template_use_newsletter" => s.form_template_use_newsletter(args, &z, user).await,
+            "form_template_look" => s.form_template_look(args, &z, user).await,
             "signup_mails" => s.signup_mails(args, &u).await,
             "signup_mail_read" => s.signup_mail_read(args, &u).await,
             "signup_mail_save" => s.signup_mail_save(args, &u, user).await,
@@ -920,7 +987,7 @@ impl Server {
         }
     }
 
-    /// Bearbeitet eine Nachricht der Person `user`; Benachrichtigungen (ohne `id`) bekommen keine Antwort.
+    /// Handles a message of the person `user`; notifications (without `id`) get no answer.
     pub async fn handle_fuer(&self, zeile: &str, user: Option<u64>) -> Option<Value> {
         let msg: Value = match serde_json::from_str(zeile) {
             Ok(v) => v,
@@ -951,8 +1018,8 @@ impl Server {
                 let r = self.werkzeug(user, name, &args).await;
                 antwort(match r {
                     Ok((text, mut daten)) => {
-                        // Manche Clients geben dem Modell nur die strukturierte Antwort weiter; die
-                        // Meldung mit dem nächsten Schritt gehört deshalb auch dort hinein.
+                        // Some clients pass only the structured answer on to the model; the message with the next step
+                        // therefore belongs there, too.
                         german_stamps(&mut daten);
                         if let Some(o) = daten.as_object_mut() {
                             o.insert("meldung".into(), json!(text));
@@ -969,8 +1036,8 @@ impl Server {
         })
     }
 
-    /// Name (`newsletter.bearbeiten`) und Kennung (`newsletter.verwalten`) eines Newsletters. Der Assistent
-    /// braucht dazu wie beim Versand sein Recht `assistent.versenden` für diesen Newsletter.
+    /// Name (`newsletter.bearbeiten`) and identifier (`newsletter.verwalten`) of a newsletter. As for sending, the
+    /// assistant also needs its right `assistent.versenden` for this newsletter.
     async fn aendern(&self, a: &Value, z: &Access, user: Option<u64>) -> Ergebnis {
         let feld = |f: &str| match &a[f] {
             Value::Null => Ok(None),
@@ -1176,7 +1243,7 @@ impl Server {
         let message = if paused {
             format!(
                 "Angehaltener Newsletter {id} geändert. Vor dem Fortsetzen eine Test-Mail senden; fortsetzen braucht \
-                 ihren Freigabe-Code."
+                 ihren Code."
             )
         } else {
             format!("Entwurf {id} gespeichert.{audience} Als Nächstes eine Test-Mail senden.")
@@ -1284,8 +1351,8 @@ impl Server {
                 "Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).".into(),
             );
         }
-        // Ohne Angabe die erste eingetragene Prüfadresse: Der Assistent kennt sie nicht und soll die
-        // Person nicht danach fragen müssen.
+        // Without a value the first registered check address: the assistant does not know it and should not have to ask
+        // the person for it.
         let adresse = match a.get("adresse").and_then(Value::as_str).map(str::trim) {
             Some(x) if !x.is_empty() => x,
             _ => self.pruefadressen[0].as_str(),
@@ -1338,7 +1405,7 @@ impl Server {
         Ok((
             format!(
                 "Test-Mail „[Test] {}“ an {adresse} verschickt. {folge} Oben in der Test-Mail steht der \
-                 Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an \
+                 Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an \
                  alle ausdrücklich verlangt und dir den Code nennt.{hints}{sender}",
                 c.subject
             ),
@@ -1564,12 +1631,23 @@ impl Server {
         Ok((text, json!({"id": id, "angehalten": anhalten})))
     }
 
-    async fn bericht(&self, a: &Value, umfang: &Scope) -> Ergebnis {
+    async fn bericht(&self, a: &Value, umfang: &Scope, user: Option<u64>) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let r = self.store.report(id).await.map_err(|e| meldung(e, id))?;
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
         let now = chrono::Utc::now();
+        let level = statistics_level(&self.store, user)
+            .await
+            .map_err(|e| e.to_string())?;
+        if level == StatisticsLevel::Simple && r.status != "draft" {
+            let unsubscribed = self
+                .store
+                .unsubscribed_after(id)
+                .await
+                .map_err(|e| meldung(e, id))?;
+            return Ok(simple_report(&r, &c, unsubscribed, now));
+        }
         let mut t = format!("Newsletter {id}: {}. {}", c.state_phrase(now), zahlen(&r));
         if r.status == "draft" {
             t.push_str(&format!(
@@ -1586,7 +1664,7 @@ impl Server {
                 r.sent_before_change
             ));
             if r.release_pending {
-                t.push_str(" Zum Fortsetzen erst eine neue Test-Mail senden; fortsetzen braucht ihren Freigabe-Code (release_code).");
+                t.push_str(" Zum Fortsetzen erst eine neue Test-Mail senden; fortsetzen braucht ihren Code (release_code).");
             }
         }
         for f in &r.failed {
@@ -1602,11 +1680,11 @@ impl Server {
                 crate::versand::deleted_note(r.failed_deleted, r.failed.len())
             ));
         }
-        // Was die Person mit Adressen tun kann: derselbe Hinweis wie in der Rückmeldungs-Mail.
+        // What the person can do with addresses: the same hint as in the report mail.
         if let Some(h) = crate::versand::hinweis_adressen(&r.failed) {
             t.push_str(&format!("\n{h}"));
         }
-        // Dem Assistenten nur den einfachen Grund geben, nie den Rohtext des Mailservers.
+        // Give the assistant only the simple reason, never the raw text of the mail server.
         let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;
         v["scheduled_at"] = json!(c.planned(now));
         v["tags"] = tag_names(&c);
@@ -1620,7 +1698,7 @@ impl Server {
     }
 
     async fn liste(&self, a: &Value, umfang: &Scope) -> Ergebnis {
-        // Mit Angabe `newsletter` nur dessen Ausgaben, sonst alle, die die Person sehen darf.
+        // With `newsletter` only its issues, otherwise all the person may see.
         let eng = if a["newsletter"].is_null() {
             umfang.clone()
         } else {
@@ -1658,7 +1736,7 @@ impl Server {
     }
 
     async fn import(&self, a: &Value, umfang: &Scope, z: &Access) -> Ergebnis {
-        // Wohin importiert wird, muss die Person dürfen; Adressen anderer Newsletter bleiben unberührt.
+        // The person must be allowed to import into the target; addresses of other newsletters stay untouched.
         let ziel = self.newsletter_waehlen(umfang, a).await?;
         // The folder is on the server and belongs to the first newsletter.
         if self.store.mandant() != MANDANT {
@@ -1731,9 +1809,13 @@ impl Server {
             ziel: Some(ziel),
             tags: import::TagRights::of(z),
         };
-        let b = import::importieren(&self.store, gelesen, &opt, chrono::Utc::now())
+        let (doubts, unchecked) =
+            import::domain_doubts(&self.installation.address_check, &gelesen).await;
+        let mut b = import::importieren(&self.store, gelesen, &opt, chrono::Utc::now())
             .await
             .map_err(|e| e.to_string())?;
+        b.domain_doubts = doubts;
+        b.domains_unchecked = unchecked;
         let mut text = b.text();
         let mut daten = serde_json::to_value(&b).map_err(|e| e.to_string())?;
         if !ausfuehren {
@@ -1746,7 +1828,7 @@ impl Server {
     }
 }
 
-/// Pfad einer Datei, die sicher im Ordner liegt (keine absoluten Pfade, kein `..` hinaus).
+/// Path of a file that is safely inside the folder (no absolute paths, no `..` out of it).
 fn im_ordner(ordner: &Path, name: &str) -> Result<PathBuf, String> {
     let basis = ordner
         .canonicalize()
@@ -1761,7 +1843,7 @@ fn im_ordner(ordner: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(pfad)
 }
 
-/// Zeitpunkt aus der Datenbank (UTC) in deutscher Zeit, wie ihn die Person erwartet.
+/// Time from the database (UTC) in German time, as the person expects it.
 fn zeit_de(utc: chrono::NaiveDateTime) -> String {
     german_time(utc.and_utc())
         .format("%d.%m.%Y, %H:%M Uhr")
@@ -1821,7 +1903,7 @@ fn utc_stamp(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
         .map(|at| at.and_utc())
 }
 
-/// Zahlen eines Berichts in einem Satz.
+/// Numbers of a report in one sentence.
 fn zahlen(r: &versand::Report) -> String {
     let pause = r
         .pause_note
@@ -1840,11 +1922,63 @@ fn zahlen(r: &versand::Report) -> String {
     )
 }
 
+/// The simple statistics: how many the newsletter reached, in sentences; never which addresses failed or why.
+/// Warnings that need someone stay.
+fn simple_report(
+    r: &versand::Report,
+    c: &versand::Campaign,
+    unsubscribed: u64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> (String, Value) {
+    let failed = r.failed_count();
+    let mut t = format!("Newsletter {}: {}.", c.id, c.state_phrase(now));
+    if r.sent == 1 {
+        t.push_str(" 1 Person hat den Newsletter bekommen.");
+    } else {
+        t.push_str(&format!(
+            " {} Personen haben den Newsletter bekommen.",
+            r.sent
+        ));
+    }
+    if r.pending > 0 {
+        t.push_str(&format!(" Noch offen: {}.", r.pending));
+    }
+    if failed > 0 {
+        let noun = if failed == 1 { "Adresse" } else { "Adressen" };
+        t.push_str(&format!(" Bei {failed} {noun} kam er nicht an."));
+    }
+    if unsubscribed == 1 {
+        t.push_str(" 1 Person hat sich danach abgemeldet.");
+    } else if unsubscribed > 1 {
+        t.push_str(&format!(
+            " {unsubscribed} Personen haben sich danach abgemeldet."
+        ));
+    }
+    if let Some(note) = &r.pause_note {
+        t.push_str(&format!(" Angehalten: {note}"));
+    }
+    if let Some(outage) = &r.outage {
+        t.push_str(&format!(" Der Versand stockt. {outage}"));
+    }
+    if let Some(waiting) = &r.wartet {
+        t.push_str(&format!(" Der Versand wartet. {waiting}"));
+    }
+    if r.release_pending {
+        t.push_str(" Zum Fortsetzen erst eine neue Test-Mail senden.");
+    }
+    let data = json!({
+        "level": StatisticsLevel::Simple.key(), "status": r.status, "total": r.total, "sent": r.sent,
+        "pending": r.pending, "skipped": r.skipped, "failed_count": failed, "unsubscribed": unsubscribed,
+        "scheduled_at": c.planned(now), "tags": tag_names(c), "tag_match": tag_match(c),
+    });
+    (t, data)
+}
+
 fn nicht_da(id: u64) -> String {
     format!("Newsletter {id} gibt es nicht. Die vorhandenen zeigt das Werkzeug campaign_list.")
 }
 
-/// Fehlertext der Datenbankschicht mit verständlichem „nicht gefunden“.
+/// Error text of the database layer with an understandable „nicht gefunden“.
 fn meldung(e: crate::store::StoreError, id: u64) -> String {
     match e {
         crate::store::StoreError::NotFound => nicht_da(id),
@@ -1937,7 +2071,7 @@ fn werkzeuge() -> Value {
                 "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen. Nicht zusammen mit blocks"},
                 "blocks": {"type": "array", "description": "Optional statt html: Bausteine wie im Baukasten der Verwaltung; das Programm baut daraus dasselbe HTML und die Textfassung. Je Baustein ein Objekt mit type: heading {text, align?}, text {text, align?} (Text mit **fett**, *kursiv*, [Link](https://…), Zeilen mit \"- \" als Liste, Leerzeile = Absatz), button {label, url, align?}, note {text}, divider, spacer {size?: small|medium|large}, image {media (Nummer aus „Medien“), embed? (true = in die Mail einbetten), link?, align?}, columns {media, embed?, text, image_right? (true = Bild rechts)} = zwei Spalten mit Bild und Text. align: left|center", "items": {"type": "object"}},
                 "text_manual": {"type": "boolean", "description": "Nur mit blocks: true = text ist die eigene Textfassung; sonst entsteht sie aus den Bausteinen und text wird nicht gebraucht"},
-                "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional: Namen oder Kennungen von Tags (siehe tags). Dann geht der Newsletter nur an Personen, die sich selbst für diese Tags eingetragen haben. Leere Liste = wieder an alle Abonnenten; weglassen = unverändert"},
+                "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional: Namen oder Kennungen von Tags (siehe tags). Dann geht der Newsletter nur an Abonnenten mit diesen Tags (gleich woher der Tag stammt). Leere Liste = wieder an alle Abonnenten; weglassen = unverändert"},
                 "tag_match": {"type": "string", "enum": ["any", "all"], "description": "Nötig bei mehreren Tags: any = oder (mindestens einer der Tags), all = und (alle Tags). Die Person fragen, nicht raten"},
                 "tags_all": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, die jede Person haben muss (Fach „Muss alle haben“)"},
                 "tags_any": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, von denen jede Person mindestens einen haben muss (Fach „Muss mindestens einen haben“)"},
@@ -1997,7 +2131,7 @@ fn werkzeuge() -> Value {
             "name": "test_mail_senden",
             "title": "Test-Mail senden",
             "description": "Schickt den Entwurf oder den angehaltenen Versand als Test-Mail an eine eingetragene Prüfadresse und nennt die Zahl \
-                            der Empfänger bei Freigabe. Oben in der Test-Mail steht der Freigabe-Code dieser Fassung \
+                            der Empfänger bei Freigabe. Oben in der Test-Mail steht der Code dieser Fassung \
                             (nur dort). Geht nie an Abonnenten.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
@@ -2012,7 +2146,7 @@ fn werkzeuge() -> Value {
                             Tag gewählt ist, nur dessen Personen), in Portionen im Hintergrund. \
                             Bereits verschickte Mails lassen sich nicht zurückholen; den Rest kann anhalten stoppen. \
                             Nur aufrufen, wenn die Person die Test-Mail gesehen, den Versand an alle ausdrücklich \
-                            verlangt und den Freigabe-Code aus der Test-Mail genannt hat.",
+                            verlangt und den Code aus der Test-Mail genannt hat.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
                 "freigabe_code": {"type": "string", "description": "Code, den die Person aus der letzten Test-Mail nennt"},
@@ -2050,7 +2184,7 @@ fn werkzeuge() -> Value {
             "title": "Versand fortsetzen",
             "description": "Setzt einen angehaltenen Versand fort; es gehen dann wieder Mails an die übrigen Empfänger. Wurde \
                             der Text während der Pause geändert, ist vorher eine neue Test-Mail nötig und hier der \
-                            Freigabe-Code aus dieser Mail; nur die Person nennt ihn.",
+                            Code aus dieser Mail; nur die Person nennt ihn.",
             "inputSchema": {"type": "object", "properties": {"id": id,
                 "release_code": {"type": "string", "description": "Code aus der Test-Mail, nur nach einer Textänderung während der Pause"}
             }, "required": ["id"]},
@@ -2068,7 +2202,8 @@ fn werkzeuge() -> Value {
             "name": "bericht",
             "title": "Versandbericht",
             "description": "Stand des Versands: gesendet, wartend, übersprungen und nicht erreichbare Adressen mit Grund; \
-                            bei einem Entwurf die Zahl der Empfänger bei Freigabe.",
+                            bei einem Entwurf die Zahl der Empfänger bei Freigabe. Personen mit den Statistiken „Einfach“ \
+                            bekommen Zahlen in Sätzen, ohne Adressen und Gründe.",
             "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
@@ -2138,7 +2273,9 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.push(contacts::tool());
+        l.extend(saved_views::tools());
         l.push(overview::tool());
+        l.push(overview_layout::tool());
         l.extend(contacts::note_tools());
         l.push(contacts::delete_tool());
         l.push(contacts::resubscribe_tool());
@@ -2150,17 +2287,22 @@ fn werkzeuge() -> Value {
         l.extend(customers::tools());
         l.extend(convert::tools());
         l.extend(newsletter_groups::tools());
-        l.extend(templates::tools());
+        for mut w in templates::tools() {
+            w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
+            l.push(w);
+        }
         l.extend(ai_assist::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
         l.extend(admin_branding::tools());
         l.extend(senders::tools());
+        l.extend(domains::tools());
         l.extend(signup_mails::tools());
+        l.extend(form_templates::tools());
         l.push(json!({
             "name": "newsletter_link_check",
             "title": "Adresse in E-Mails prüfen",
-            "description": "Prüft, ob die Adresse, über die die Links in den Mails eines Newsletters laufen, gerade funktioniert. Die Adresse eines Formulars ändert optin_way_link_address, die des Newsletters newsletter_settings_save.",
+            "description": "Prüft, ob die Adresse, über die die Links in den Mails eines Newsletters laufen, gerade funktioniert. Die Adresse eines Formulars ändert optin_way_link_address, die des Newsletters link_address_set.",
             "inputSchema": {"type": "object", "properties": {
                 "newsletter": newsletter
             }},
@@ -2179,6 +2321,13 @@ fn werkzeuge() -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_instructions_tell_the_truth_about_tags() {
+        // A tag is a filter on subscribers, and a signup through a form with a tag is a subscription.
+        assert!(!super::ANLEITUNG.contains("ohne Abo selbst"));
+        assert!(super::ANLEITUNG.contains("Ein Formular mit Tag meldet zum Newsletter an"));
+    }
+
     #[test]
     fn zeit_in_deutscher_zeit_mit_sommer_und_winterzeit() {
         let t = |s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();

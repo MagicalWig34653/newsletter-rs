@@ -3,6 +3,7 @@
 
 use super::{koerper, ok, store_fehler, tor};
 use crate::mail_blocks::{self, Block, Context};
+use crate::signup_mails::{Kind, service};
 use crate::web::{St, api};
 use axum::body::Bytes;
 use axum::extract::State;
@@ -15,6 +16,8 @@ use serde_json::{Value, json};
 #[serde(default)]
 struct Body {
     blocks: Value,
+    /// Key of the mail to readers being edited; its canvas also shows the lines from the settings.
+    mail: Option<String>,
 }
 
 /// HTML and text of the whole mail (none while a block is broken), one HTML piece per block for the canvas, and the first broken block. A broken
@@ -26,16 +29,40 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
         Ok(v) => v,
         Err(e) => return api(StatusCode::UNPROCESSABLE_ENTITY, json!({"fehler": e})),
     };
-    match a
-        .o
-        .store
-        .fuer(s.mandant)
-        .mail_context(&blocks, &a.o.public_url)
-        .await
-    {
-        Ok(ctx) => ok(rendered(&blocks, &ctx)),
-        Err(e) => store_fehler("read newsletter", e),
+    let store = a.o.store.fuer(s.mandant);
+    let mut ctx = match store.mail_context(&blocks, &a.o.public_url).await {
+        Ok(ctx) => ctx,
+        Err(e) => return store_fehler("read newsletter", e),
+    };
+    let confirm = b
+        .mail
+        .as_deref()
+        .and_then(service::parse_key)
+        .filter(|(_, kind)| *kind == Kind::Confirm);
+    let mut text = None;
+    if let Some((newsletter, _)) = confirm {
+        let own = match super::signup_mails::newsletters(&a, &s).await {
+            Ok(v) => v,
+            Err(r) => return r,
+        };
+        let service_ctx = service::Ctx {
+            store: &store,
+            public_url: &a.o.public_url,
+            newsletters: &own,
+        };
+        // Contact and legal lines are what every reader of this newsletter gets; an unknown one shows none.
+        if let Ok((frame, whole)) = service::canvas_frame(&service_ctx, newsletter, &blocks).await {
+            ctx.frame = Some(frame);
+            text = Some(whole);
+        }
     }
+    let mut v = rendered(&blocks, &ctx);
+    if let Some(text) = text
+        && !v["text"].is_null()
+    {
+        v["text"] = json!(text);
+    }
+    ok(v)
 }
 
 /// Blocks sent with a draft: HTML and text come from `mail_blocks` and replace what was sent; returns the blocks to
@@ -74,57 +101,35 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
     // Showing is not saving: whether a form belongs here is checked when the page or mail is saved.
     let ctx = &Context {
         allow_form: true,
+        allow_frame: true,
         ..ctx.clone()
     };
     let broken = blocks
         .iter()
         .position(|b| mail_blocks::validate(std::slice::from_ref(b), ctx).is_err());
     // The editor shows each block in the page: an embedded image loads by its link there.
-    let parts: Vec<String> = blocks
-        .iter()
+    let parts: Vec<String> = mail_blocks::canvas_parts(&mail_blocks::linked(blocks), ctx)
+        .into_iter()
+        .zip(blocks)
         .map(
-            |b| match mail_blocks::validate(std::slice::from_ref(b), ctx) {
-                Ok(()) => match b {
-                    Block::Image {
-                        media, link, align, ..
-                    } => mail_blocks::render_part(
-                        &Block::Image {
-                            media: *media,
-                            embed: false,
-                            link: link.clone(),
-                            align: *align,
-                        },
-                        ctx,
-                    ),
-                    Block::Columns {
-                        media,
-                        text,
-                        image_right,
-                        ..
-                    } => mail_blocks::render_part(
-                        &Block::Columns {
-                            media: *media,
-                            embed: false,
-                            text: text.clone(),
-                            image_right: *image_right,
-                        },
-                        ctx,
-                    ),
-                    _ => mail_blocks::render_part(b, ctx),
-                },
+            |(part, b)| match mail_blocks::validate(std::slice::from_ref(b), ctx) {
+                Ok(()) => part,
                 Err(_) => String::new(),
             },
         )
         .collect();
+    let page = mail_blocks::canvas_page(blocks, ctx);
+    let rows = mail_blocks::canvas_rows(blocks);
     match mail_blocks::validate(blocks, ctx) {
         Ok(()) => json!({
             "html": mail_blocks::render_html(blocks, ctx),
             "text": mail_blocks::render_text(blocks),
             "parts": parts,
+            "page": page, "rows": rows,
             "error": null,
         }),
         // Nothing to send while a block is broken: no HTML that could carry its link.
-        Err(text) => json!({"html": null, "text": null, "parts": parts,
+        Err(text) => json!({"html": null, "text": null, "parts": parts, "page": page, "rows": rows,
                             "error": {"index": broken, "text": text}}),
     }
 }
@@ -143,7 +148,7 @@ pub(super) async fn convert(State(a): St, h: HeaderMap, body: Bytes) -> Response
     let st = a.o.store.fuer(s.mandant);
     let ctx = match st.convert_context(&b.html, &a.o.public_url).await {
         Ok(c) => c,
-        Err(e) => return store_fehler("Newsletter lesen", e),
+        Err(e) => return store_fehler("Read newsletter", e),
     };
     match crate::mail_convert::convert(&b.html, &ctx) {
         Ok(c) => ok(crate::mail_convert::answer(&c, &ctx)),

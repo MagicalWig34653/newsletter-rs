@@ -36,9 +36,6 @@
   --color-on: var(--on);
   --color-key: var(--key);
   --color-key-small: var(--key-small);
-  --color-warn: var(--ink);
-  --color-warn-soft: var(--tint);
-  --color-ok: var(--ink);
   --color-chart-1: var(--series-1);
   --color-chart-2: var(--series-2);
   --color-popover: var(--paper);
@@ -105,14 +102,27 @@
   :where(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select) {
     background-color: var(--paper);
   }
-  /* Choice between two or three views. */
+  /* Choice between two or three views, only as wide as its entries (also inside a flex column). The marker under the
+     chosen one is placed by `segmented.ts`; until then the entry carries the same colour itself. */
   .segmented {
+    position: relative;
+    isolation: isolate;
     display: inline-flex;
+    width: fit-content;
+    max-width: 100%;
     padding: 3px;
     border-radius: 23px;
     background: var(--wash);
+    --marker: var(--paper);
   }
-  .segmented > button {
+  /* In the dark view paper is darker than the track: the chosen one is filled like a switch that is on. */
+  .dark .segmented {
+    --marker: var(--on);
+  }
+  .segmented > :is(button, a) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-height: 34px;
     padding-inline: 14px;
     border-radius: 18px;
@@ -121,18 +131,48 @@
     font-weight: 600;
   }
   @media (max-width: 1023px) {
-    .segmented > button {
+    .segmented > :is(button, a) {
       min-height: 40px;
     }
+    /* The switch between views of a page is a full touch target. */
+    .segmented > a {
+      min-height: 44px;
+    }
   }
-  .segmented > button[aria-pressed='true'] {
-    background: var(--paper);
+  @media (hover: hover) {
+    .segmented > :is(button, a):hover {
+      color: var(--ink);
+    }
+  }
+  .segmented > :is(button, a):active {
+    opacity: 0.6;
+  }
+  .segmented > :is([aria-pressed='true'], [aria-current='page']) {
+    background: var(--marker);
     color: var(--ink);
   }
-  /* In the dark view paper is darker than the track: the chosen one is filled like a switch that is on. */
-  .dark .segmented > button[aria-pressed='true'] {
-    background: var(--on);
+  .dark .segmented > :is([aria-pressed='true'], [aria-current='page']) {
     color: var(--desk);
+  }
+  .segmented.has-marker > :is([aria-pressed='true'], [aria-current='page']) {
+    background: transparent;
+  }
+  .segmented.has-marker::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: -1;
+    width: var(--marker-width);
+    height: var(--marker-height);
+    border-radius: 18px;
+    background: var(--marker);
+    transform: translate(var(--marker-x), var(--marker-y));
+  }
+  .segmented.marker-glides::before {
+    transition:
+      transform 0.22s ease,
+      width 0.22s ease;
   }
   /* A link in the text: grey like the text, underlined. */
   .quiet-link {
@@ -237,10 +277,9 @@
   }
 }
 
-/* Frame: floating sidebar (laptop), top bar (tablet and phone), bottom bar (phone). */
+/* Frame: floating sidebar (laptop), top bar (tablet and phone). */
 .app-sidebar,
-.topbar-card,
-.bottom-bar {
+.topbar-card {
   background: var(--bar);
   box-shadow:
     inset 0 0 0 1px var(--line),
@@ -299,37 +338,6 @@
 }
 .topbar-card {
   border-radius: 18px;
-}
-.bottom-bar {
-  display: none;
-}
-@media (max-width: 639px) {
-  .bottom-bar {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    position: sticky;
-    bottom: 10px;
-    z-index: 20;
-    height: 64px;
-    margin: 0 10px 10px;
-    padding: 4px;
-    border-radius: 20px;
-  }
-  .bottom-bar .area {
-    border-radius: 16px;
-  }
-  /* The editor keeps its floating save button at the bottom. */
-  body:has(.mail-editor) .bottom-bar {
-    display: none;
-  }
-  /* On the root, not on body: its scroll padding below reads the value. */
-  html:has(.bottom-bar):not(:has(.mail-editor)) {
-    --bottom-space: 84px;
-  }
-  html {
-    scroll-padding-bottom: var(--bottom-space, 0px);
-  }
 }
 @media (max-width: 1023px) {
   .app-sidebar {
@@ -393,7 +401,8 @@
   .page-scroll thead th {
     position: sticky;
     top: 0;
-    z-index: 1;
+    /* Above the controls in the rows (status symbols: 10), below the top bar (20). */
+    z-index: 11;
     background: var(--background);
   }
   /* Head of a detail page: back link, then title, state and actions side by side. */
@@ -478,6 +487,10 @@
     gap: 0.75rem;
     padding: 1rem;
   }
+  /* Below the tool bar of the mail editor the column has no height of its own to fill: the window's, less what stands above. */
+  .page-columns .draft-edit .preview:not(.editor-fullscreen *) {
+    height: calc(100dvh - 13rem);
+  }
   .page-columns .preview [aria-pressed] {
     height: 2rem;
     padding-inline: 0.6rem;
@@ -541,13 +554,17 @@
     border-radius: 0 0 var(--radius) var(--radius);
   }
 
-  /* Column "Versand": recipients, sender and spam assessment scroll; test mail, code and release stay in view. */
+  /* Column "Versand": recipients, sender and spam assessment scroll; test mail, code and release stay in view.
+     As high as its content, at most as high as the window. */
   .app-main:has(.page-scroll) .page-columns > .draft-send {
     overflow: hidden;
+    align-self: start;
+    max-height: 100%;
   }
+  /* The settings give way first, so the next step and its button stay in view (card BB05585F). */
   .page-columns .draft-send-settings {
-    flex: 1 1 0;
-    min-height: 5rem;
+    flex: 0 10000 auto;
+    min-height: 3rem;
     overflow: auto;
     gap: 0.5rem;
     padding-top: 0.75rem;
@@ -563,6 +580,46 @@
   }
   .page-columns .draft-release > * {
     flex-shrink: 0;
+  }
+}
+
+/* One column below 1280 px: the mail first and "Versand" after it; after the test mail the code is the next step, so
+   "Versand" moves above the mail (card BB05585F). */
+@media (max-width: 1279px), (max-height: 639px) {
+  .draft-send,
+  .draft-grid > .draft-block {
+    width: 100%;
+    max-width: 30rem;
+    justify-self: center;
+  }
+  .draft-send.tested {
+    order: -1;
+  }
+}
+
+/* On a phone the step before the test mail is a bar at the lower edge. */
+@media (max-width: 1023px) and (min-height: 501px) {
+  .release-bar {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 25;
+    max-height: 60dvh;
+    overflow: auto;
+    gap: 0.5rem;
+    background: var(--background);
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 18px rgb(0 0 0 / 0.1);
+  }
+  .release-bar > * {
+    width: 100%;
+    max-width: 30rem;
+    margin-inline: auto;
+  }
+  body:has(.block-sheet) .release-bar {
+    display: none;
+  }
+  .draft-view.has-bar {
+    padding-bottom: var(--release-bar, 10rem);
   }
 }
 
@@ -610,8 +667,8 @@
   }
 }
 
-/* Platzhalter beim Laden (Laden.svelte): fliegen dezent ein, die Balken pulsieren leise und etwas versetzt.
-   Bei „Bewegung reduzieren“ steht alles still (Regel unten). */
+/* Placeholders while loading (Laden.svelte): fade in discreetly, the bars pulse softly and slightly offset.
+   With "reduce motion" everything stands still (rule below). */
 @keyframes platz-ein {
   from {
     opacity: 0;
@@ -622,8 +679,8 @@
     transform: none;
   }
 }
-/* Die Füllung wechselt zwischen zwei Graustufen (7 % und 17 % der Textfarbe). Über die Deckkraft wäre der Unterschied
-   auf dem hellen Grund nur etwa 10 von 255 Stufen und kaum zu sehen. */
+/* The fill alternates between two shades of grey (7 % and 17 % of the text colour). Through opacity the difference
+   on the light background would be only about 10 of 255 steps and hardly visible. */
 @keyframes platz-puls {
   0%,
   100% {
@@ -636,8 +693,8 @@
 .platz-ein {
   animation: platz-ein 0.3s ease-out both;
 }
-/* Der fertige Inhalt blendet kurz ein (nur Deckkraft, keine Bewegung, keine Größenänderung), damit der Wechsel vom
-   Platzhalter nicht hart ist. */
+/* The finished content fades in briefly (opacity only, no movement, no size change), so the change from the
+   placeholder is not abrupt. */
 @keyframes inhalt-ein {
   from {
     opacity: 0.3;
@@ -653,8 +710,8 @@
 .platz-puls {
   animation: platz-puls 2.4s ease-in-out infinite;
 }
-/* Platzhalter, die aus dem echten Aufbau bestehen (Laden.svelte mit Inhalt): Beschriftungen bleiben stehen, Werte
-   (`laden-wert`) und Knöpfe werden zu Balken in Textgröße. So brechen Zeilen bei jeder Breite wie im fertigen Inhalt um. */
+/* Placeholders made of the real structure (Laden.svelte with content): labels stay, values
+   (`laden-wert`) and buttons become bars in text size. So lines wrap at every width as in the finished content. */
 .laden-text .laden-wert {
   border-radius: 0.25rem;
   /* Resting fill: stays visible when the pulse is off (reduced motion, screenshots without animations). */
@@ -703,37 +760,6 @@
   }
 }
 
-/* Page transitions (see navigation-transition.ts): only the content slides, a few pixels and quickly. The old page is
-   not drawn at all (card 2B88EEE3): cross-fading it lays two pages over each other and scales it to the new width. */
-html[data-slide] .app-main {
-  view-transition-name: page;
-}
-::view-transition-group(page) {
-  animation: none;
-}
-::view-transition-group(root),
-::view-transition-new(root) {
-  animation: none;
-}
-::view-transition {
-  pointer-events: none;
-}
-::view-transition-old(root),
-::view-transition-old(page) {
-  display: none;
-}
-::view-transition-new(page) {
-  animation: 200ms ease-out both page-in-forward;
-}
-html[data-slide='back']::view-transition-new(page) {
-  animation-name: page-in-back;
-}
-@keyframes page-in-forward {
-  from { opacity: 0; transform: translateX(28px); }
-}
-@keyframes page-in-back {
-  from { opacity: 0; transform: translateX(-28px); }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -743,7 +769,7 @@ html[data-slide='back']::view-transition-new(page) {
     scroll-behavior: auto !important;
   }
 }
-/* Native Auswahlfelder im Stil der Eingabefelder. */
+/* Native select fields in the style of the input fields. */
 .feld-auswahl,
 .field-select {
   appearance: none;
@@ -761,6 +787,7 @@ html[data-slide='back']::view-transition-new(page) {
 :root[data-own-color] {
   --action: var(--akzent);
   --action-ink: var(--auf-akzent);
+  --action-hover: var(--akzent-hover);
 }
 
 /* A locked box must not look like a free one, also in the dark view: dashed and filled. */

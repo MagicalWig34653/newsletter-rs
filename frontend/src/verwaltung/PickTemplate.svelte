@@ -11,6 +11,9 @@
   import TemplateThumb from './TemplateThumb.svelte';
   import type { TemplateInfo } from './templates';
 
+  // `paper`: on the white of the mail canvas, also in the dark look.
+  let { paper = false }: { paper?: boolean } = $props();
+
   let open = $state(false);
   let list = $state<TemplateInfo[] | null>(null);
   let loadError = $state<string | null>(null);
@@ -40,7 +43,7 @@
   }
 </script>
 
-<Button type="button" variant="outline" onclick={() => { error = null; open = true; }}><LayoutTemplate size={16} aria-hidden="true" />Aus Vorlage</Button>
+<Button type="button" variant="outline" class="max-lg:h-11 {paper ? 'border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]' : ''}" onclick={() => { error = null; open = true; }}><LayoutTemplate size={16} aria-hidden="true" />Aus Vorlage</Button>
 
 <Dialog.Root bind:open>
   <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">

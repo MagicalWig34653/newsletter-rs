@@ -2,6 +2,7 @@
 //! [`crate::people`].
 
 use super::*;
+use crate::benutzer::StatisticsLevel;
 use crate::people::{self, Action};
 
 /// Hint mail to a person who now belongs to `customer`; without a mail server there, none goes out.
@@ -12,10 +13,10 @@ pub(super) async fn hint(a: &App, customer: u64, id: u64) {
     match a.o.store.mailserver_standard(customer).await {
         Ok(Some(ms)) if !person.gesperrt => {
             let mail = zugang_mail(&ms.absender_name, &person.email, &a.o.public_url);
-            a.outbox.send("Einladung", ms, mail);
+            a.outbox.send("Invitation", ms, mail);
         }
         Ok(_) => {}
-        Err(e) => tracing::error!("Mailserver lesen: {e}"),
+        Err(e) => tracing::error!("Read mail server: {e}"),
     }
 }
 
@@ -24,7 +25,7 @@ pub(super) async fn person(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> R
     let st = a.o.store.fuer(s.mandant);
     match people::page(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(p) => ok(json!(p)),
-        Err(e) => store_fehler("Person lesen", e),
+        Err(e) => store_fehler("Read person", e),
     }
 }
 
@@ -42,7 +43,7 @@ pub(super) async fn name(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
     let by = Some(s.benutzer.id);
     match people::rename(&st, id, &w.name, by, "web", (a.o.clock)()).await {
         Ok(()) => ok(json!({"result": "saved"})),
-        Err(e) => store_fehler("Name der Person ändern", e),
+        Err(e) => store_fehler("Change name of person", e),
     }
 }
 
@@ -75,7 +76,7 @@ pub(super) async fn email(
             {
                 return r;
             }
-            return store_fehler("Anmelde-Adresse ändern", e);
+            return store_fehler("Change sign-in address", e);
         }
     };
     let mut mail = None;
@@ -108,11 +109,37 @@ pub(super) async fn email(
             if let Some((click, ms)) = mail {
                 click.done();
                 let m = address_changed_mail(&ms.absender_name, &before.email, &new);
-                a.outbox.send("Hinweis an die alte Anmelde-Adresse", ms, m);
+                a.outbox.send("Notice to the old sign-in address", ms, m);
             }
             ok(json!({"result": "saved", "mail": sent}))
         }
-        Err(e) => store_fehler("Anmelde-Adresse ändern", e),
+        Err(e) => store_fehler("Change sign-in address", e),
+    }
+}
+
+#[derive(Deserialize)]
+struct Level {
+    level: StatisticsLevel,
+}
+
+pub(super) async fn statistics_level(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    let Ok(w) = serde_json::from_slice::<Level>(&body) else {
+        return fehler(
+            StatusCode::BAD_REQUEST,
+            "Bitte „Einfach“ oder „Einfach und ausführlich“ wählen.",
+        );
+    };
+    let st = a.o.store.fuer(s.mandant);
+    let by = Some(s.benutzer.id);
+    match people::set_statistics_level(&st, id, w.level, by, "web", (a.o.clock)()).await {
+        Ok(()) => ok(json!({"result": "saved"})),
+        Err(e) => store_fehler("save the statistics level", e),
     }
 }
 
@@ -122,7 +149,7 @@ pub(super) async fn sign_out(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
     let st = a.o.store.fuer(s.mandant);
     match people::sign_out(&st, id, Some(s.benutzer.id), "web", (a.o.clock)()).await {
         Ok(()) => ok(json!({"result": "signed_out"})),
-        Err(e) => store_fehler("Person abmelden", e),
+        Err(e) => store_fehler("Unsubscribe person", e),
     }
 }
 
@@ -198,7 +225,7 @@ pub(super) async fn person_change(
     if let Action::Add { customer, .. } = &action {
         let p = match people::overview(&a.o.store, id).await {
             Ok(p) => p,
-            Err(e) => return store_fehler("Person lesen", e),
+            Err(e) => return store_fehler("Read person", e),
         };
         let target = format!("{id}:{customer}");
         let new = p
@@ -209,7 +236,7 @@ pub(super) async fn person_change(
             Some(k) => {
                 let ms = match a.o.store.mailserver_standard(k.id).await {
                     Ok(ms) => ms,
-                    Err(e) => return failure("Mailserver lesen", e),
+                    Err(e) => return failure("Read mail server", e),
                 };
                 if let Some(ms) = ms {
                     let click = mail_prompt!(
@@ -260,7 +287,7 @@ pub(super) async fn person_change(
             let sent = mail.is_some();
             if let Some((click, ms, m)) = mail {
                 click.done();
-                a.outbox.send("Einladung", ms, m);
+                a.outbox.send("Invitation", ms, m);
             }
             ok(json!({"result": "saved", "mail": sent}))
         }

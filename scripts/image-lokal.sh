@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Abbild für linux/amd64 und linux/arm64 lokal bauen und in den lokalen Docker laden – ohne Push.
-#   scripts/image-lokal.sh bauen        Plattformen nacheinander bauen, dann ein Multi-Arch-Abbild
-#                                       (ein Manifest) als newsletter-rs:abnahme laden
-#   scripts/image-lokal.sh aufraeumen   nur die eigenen Reste entfernen: Abbilder newsletter-rs:abnahme*
-#                                       und den eigenen Builder newsletter-rs-bau samt Build-Cache
-# Gebaut wird mit einem eigenen Builder (docker-container), damit sich sein Cache ohne prune entfernen
-# lässt. Die Plattformen laufen nacheinander, weil kleine Docker-VMs sonst überlastet sind; der
-# abschließende Multi-Arch-Lauf kommt dann vollständig aus dem Cache. Voraussetzung: Docker mit
-# containerd-Abbildspeicher (Multi-Arch-Abbilder lokal) und Emulation für die fremde Architektur.
+# Build the image for linux/amd64 and linux/arm64 locally and load it into the local Docker, without push.
+#   scripts/image-lokal.sh bauen        build the platforms one after the other, then load one multi-arch image
+#                                       (one manifest) as newsletter-rs:abnahme
+#   scripts/image-lokal.sh aufraeumen   remove only its own leftovers: images newsletter-rs:abnahme*
+#                                       and the own builder newsletter-rs-bau including its build cache
+# It builds with its own builder (docker-container) so that its cache can be removed without prune.
+# The platforms run one after the other because small Docker VMs are overloaded otherwise; the final
+# multi-arch run then comes entirely from the cache. Requires: Docker with the containerd image store
+# (multi-arch images locally) and emulation for the foreign architecture.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -25,7 +25,7 @@ case "${1:-}" in
     fi
     docker buildx inspect "$BUILDER" >/dev/null 2>&1 ||
       docker buildx create --name "$BUILDER" --driver docker-container >/dev/null
-    # Der erste Start des Builders scheitert gelegentlich („lease does not exist“); ein zweiter Versuch reicht.
+    # The builder's first start occasionally fails ("lease does not exist"); a second attempt is enough.
     docker buildx inspect "$BUILDER" --bootstrap >/dev/null 2>&1 ||
       docker buildx inspect "$BUILDER" --bootstrap >/dev/null
     log "Builder $BUILDER, Plattformen: $PLATTFORMEN"

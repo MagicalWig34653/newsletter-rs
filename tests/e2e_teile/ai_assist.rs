@@ -569,6 +569,11 @@ async fn the_assistant_has_the_same_functions_and_keeps_the_same_rules() {
     assert!(!err, "{text}");
     assert_eq!(data["html"], "<p>ok</p>", "{data}");
 
+    fake.push(answer(&[HEAD, LINE, KEEP]));
+    let (err, text, data) = mcp.werkzeug("ai_assist", convert_mail());
+    assert!(!err, "{text}");
+    assert_eq!(data["blocks"][3]["type"], "html", "{data}");
+
     // Same errors as in the editor, and nothing sent for bad input.
     let before = fake.count();
     let (err, text, _) = mcp.werkzeug("ai_assist", json!({"action": "repair", "html": ""}));
@@ -652,4 +657,92 @@ async fn a_stored_predecessor_model_moves_on_to_its_successor() {
         assert_eq!(s, 200, "{v}");
         assert_eq!(fake.last_body()["model"], new);
     }
+}
+
+// --- converting a pasted mail with Claude (card 1D3EA1A9)
+
+const PASTED: &str = "<body style=\"background-color:#eef2ff\"><h1 style=\"color:#1e3a8a\">Tag der offenen Tür</h1>\
+<p>Kommen Sie <a href=\"https://beispielpraxis.example.test/tag\">gern vorbei</a>.</p>\
+<img src=\"https://bilder.example.test/team.png\" alt=\"Team\"></body>";
+
+const HEAD: &str = r##"{"type":"page","background":"#eef2ff"},{"type":"heading","text":"Tag der offenen Tür","look":{"color":"#1e3a8a"}}"##;
+const LINE: &str = r#"{"type":"text","text":"Kommen Sie [gern vorbei](https://beispielpraxis.example.test/tag)."}"#;
+const KEEP: &str = r#"{"type":"keep","id":1}"#;
+
+fn answer(items: &[&str]) -> Reply {
+    Reply::Text(format!("<result>[{}]</result>", items.join(",")))
+}
+
+fn convert_mail() -> Value {
+    json!({"action": "convert", "html": PASTED})
+}
+
+#[tokio::test]
+async fn claude_converts_a_mail_only_when_asked_and_only_into_blocks() {
+    let (app, fake) = start_ai().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    set_key(&app, &w).await;
+
+    // The conversion by fixed rules never talks to Claude.
+    let (s, v) = app
+        .v_post(&w, "mail-blocks/convert", json!({"html": PASTED}))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(fake.count(), 0);
+
+    fake.push(answer(&[HEAD, LINE, KEEP]));
+    let (s, v) = suggest(&app, &w, convert_mail()).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(fake.count(), 1);
+    assert_eq!(v["kind"], "blocks", "{v}");
+    let kept = &v["blocks"][3];
+    assert_eq!(kept["type"], "html", "{v}");
+    assert!(
+        kept["html"]
+            .as_str()
+            .unwrap()
+            .contains("bilder.example.test/team.png"),
+        "{v}"
+    );
+    let html = v["html"].as_str().unwrap();
+    assert!(
+        html.contains("#1e3a8a") && html.contains("gern vorbei"),
+        "{v}"
+    );
+    assert!(v["text"].as_str().unwrap().starts_with("Erkannt:"), "{v}");
+    let prompt = fake.last_body()["messages"][0]["content"].to_string();
+    assert!(
+        prompt.contains("Tag der offenen") && prompt.contains("keep"),
+        "{prompt}"
+    );
+}
+
+#[tokio::test]
+async fn an_answer_that_loses_words_or_links_or_brings_html_is_refused() {
+    let (app, fake) = start_ai().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    set_key(&app, &w).await;
+
+    let no_link = r#"{"type":"text","text":"Kommen Sie gern vorbei."}"#;
+    let other_link =
+        r#"{"type":"text","text":"Kommen Sie [gern vorbei](https://boese.example.test/x)."}"#;
+    let added = r#"{"type":"text","text":"Jetzt neu!"}"#;
+    let foreign = r#"{"type":"html","html":"<p>Kommen Sie <a href=\"https://beispielpraxis.example.test/tag\">gern vorbei</a>.</p>"}"#;
+    let cases: [&[&str]; 6] = [
+        &[HEAD, no_link, KEEP],
+        &[HEAD, other_link, KEEP],
+        &[HEAD, LINE, added, KEEP],
+        &[HEAD, foreign, KEEP],
+        &[HEAD, LINE],
+        &[HEAD, LINE, KEEP, KEEP],
+    ];
+    for items in cases {
+        fake.push(answer(items));
+        let (s, v) = suggest(&app, &w, convert_mail()).await;
+        assert_eq!(s, 422, "{items:?}: {v}");
+        assert!(v.get("blocks").is_none(), "{v}");
+    }
+    // A refused answer does not count against the daily limit.
+    let (_, v) = app.v_get(&w, "ai-assist/status").await;
+    assert_eq!(v["used_today"], 0, "{v}");
 }

@@ -47,12 +47,13 @@ fn refusal(r: Refusal) -> Response {
         Refusal::Confirm(uses) => api(
             StatusCode::CONFLICT,
             json!({
-                "fehler": "Das Bild wird verwendet.",
+                "fehler": "Die Datei wird verwendet.",
                 "confirm_needed": true,
                 "used_in": uses.used_in,
                 "hidden": uses.hidden,
                 "logo": uses.logo,
                 "symbol": uses.symbol,
+                "link_preview": uses.link_preview,
             }),
         ),
         Refusal::Locked => fehler(StatusCode::FORBIDDEN, crate::media::LOCKED_MESSAGE),
@@ -73,16 +74,17 @@ fn one(a: &App, basis: &str, m: &Medium) -> Value {
 }
 
 pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
-    // nl-frei: Kundenrecht `versand.lesen`, media belong to the customer and not to one newsletter
+    // nl-frei: customer right `versand.lesen`, media belong to the customer and not to one newsletter
     let s = tor!(a, h, false, Some("versand.lesen"));
     let (st, basis, own_address) = match customer(&a, &s).await {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let (media, used_bytes, uses, fetches) = match tokio::try_join!(
+    let (media, used_bytes, uses, appearance, fetches) = match tokio::try_join!(
         st.media(),
         st.media_bytes(),
         st.media_use_counts(),
+        st.media_appearance_uses(),
         st.media_fetch_totals()
     ) {
         Ok(v) => v,
@@ -95,6 +97,11 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
                 let mut v = one(&a, &basis, m);
                 v["uses"] = json!(uses.get(&m.id).copied().unwrap_or(0));
                 v["fetches_total"] = json!(fetches.get(&m.id).copied().unwrap_or(0));
+                let (logo, symbol, link_preview) =
+                    appearance.get(&m.id).copied().unwrap_or_default();
+                v["logo"] = json!(logo);
+                v["symbol"] = json!(symbol);
+                v["link_preview"] = json!(link_preview);
                 v
             })
             .collect::<Vec<_>>(),
@@ -117,6 +124,7 @@ async fn with_uses(a: &App, s: &Sitzung, id: u64) -> Result<Value, Response> {
     v["hidden"] = json!(uses.hidden);
     v["logo"] = json!(uses.logo);
     v["symbol"] = json!(uses.symbol);
+    v["link_preview"] = json!(uses.link_preview);
     v["in_sent"] = json!(uses.in_sent);
     v["own_address"] = json!(own_address);
     v["can_edit"] = json!(s.zugriff.has("versand.bearbeiten"));
@@ -134,7 +142,7 @@ async fn with_uses(a: &App, s: &Sitzung, id: u64) -> Result<Value, Response> {
 }
 
 pub(super) async fn detail(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
-    // nl-frei: Kundenrecht `versand.lesen`; `with_uses` filters the newsletter names by scope
+    // nl-frei: customer right `versand.lesen`; `with_uses` filters the newsletter names by scope
     let s = tor!(a, h, false, Some("versand.lesen"));
     with_uses(&a, &s, id).await.map_or_else(|r| r, ok)
 }
@@ -146,7 +154,7 @@ async fn done(a: &App, s: &Sitzung, action: &str, m: &Medium) -> Response {
 }
 
 pub(super) async fn upload(State(a): St, h: HeaderMap, body: Bytes) -> Response {
-    // nl-frei: Kundenrecht `versand.bearbeiten`, a new medium is in no newsletter yet
+    // nl-frei: customer right `versand.bearbeiten`, a new medium is in no newsletter yet
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
     let f: File = koerper!(body);
     let data = match f.bytes() {
@@ -169,7 +177,7 @@ pub(super) async fn describe(
     Path(id): Path<u64>,
     body: Bytes,
 ) -> Response {
-    // nl-frei: Kundenrecht `versand.bearbeiten`, the description changes no written newsletter
+    // nl-frei: customer right `versand.bearbeiten`, the description changes no written newsletter
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
     let f: File = koerper!(body);
     match a

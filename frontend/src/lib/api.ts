@@ -1,4 +1,4 @@
-// Kleine JSON-Schnittstelle zum Programm.
+// Small JSON interface to the program.
 
 export type Antwort = { status: number; daten: Record<string, unknown> };
 
@@ -14,7 +14,7 @@ export async function api(methode: 'GET' | 'POST', pfad: string, inhalt?: unknow
     try {
       daten = await r.json();
     } catch {
-      /* keine JSON-Antwort */
+      /* no JSON answer */
     }
     return { status: r.status, daten };
   } catch {

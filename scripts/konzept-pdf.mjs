@@ -1,5 +1,5 @@
-// Konzept als A4-PDF: Markdown → HTML (marked) → PDF (Chromium über Playwright), Bilder eingebettet.
-// Aufruf über scripts/konzept-pdf.sh EINGABE.md AUSGABE.pdf
+// Concept as A4 PDF: Markdown → HTML (marked) → PDF (Chromium via Playwright), images embedded.
+// Run via scripts/konzept-pdf.sh INPUT.md OUTPUT.pdf
 import { chromium } from './node_modules/playwright/index.mjs';
 import { marked } from './node_modules/marked/lib/marked.esm.js';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -45,7 +45,7 @@ writeFileSync(datei, html);
 const browser = await chromium.launch();
 const seite = await browser.newPage({ locale: 'de-DE' });
 await seite.goto(pathToFileURL(datei).href, { waitUntil: 'load' });
-// Alle Bilder müssen geladen sein (sonst fehlen sie im PDF).
+// All images have to be loaded (otherwise they are missing in the PDF).
 const kaputt = await seite.evaluate(() => [...document.images].filter((i) => !i.complete || i.naturalWidth === 0).map((i) => i.src));
 if (kaputt.length) throw new Error(`Bilder nicht gefunden:\n${kaputt.join('\n')}`);
 await seite.pdf({ path: aus, format: 'A4', printBackground: true, displayHeaderFooter: true,

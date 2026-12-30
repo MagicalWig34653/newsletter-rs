@@ -5,7 +5,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { foto, link, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { foto, link, mailView, plainVersion, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, ADMIN_LINK, MAILPIT_API, IMPORT_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && ADMIN_LINK && MAILPIT_API, 'environment incomplete');
@@ -41,7 +41,7 @@ const openImport = async (p = owner) => {
   // With nothing chosen yet, picking the file is the main action and looks like it (orange).
   const pick = p.locator('label[for="datei-zip"]');
   await pick.waitFor();
-  assert.equal(await pick.evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(244, 130, 47)', 'file button is not the main button');
+  assert.equal(await pick.evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(207, 68, 0)', 'file button is not the main button');
   await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
   await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(FILE);
   await p.getByRole('button', { name: 'Probelauf' }).click();
@@ -168,29 +168,29 @@ assert.equal(await importedMails(), mailsBefore, 'the import sends no mail');
 // The tag is a recipient filter: all three imported subscribers carry „Kurse“ and get the mail.
 const SUBJECT = 'Neue Kurse im Januar';
 await p.goto(`${BASE}/admin/drafts`);
-await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
 await p.getByLabel('Betreff').fill(SUBJECT);
-await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nim Januar beginnen die neuen Kurse.\n\nViele Grüße\nBeispielpraxis');
+await (await plainVersion(p)).fill('Guten Tag,\n\nim Januar beginnen die neuen Kurse.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });
+await p.getByRole('button', { name: 'Ändern', exact: true }).click();
 await audience.getByRole('checkbox', { name: 'Tag „Kurse“ (3 Personen)' }).check();
 await p.getByText('Geht an 3 Personen mit dem Tag „Kurse“. Es zählt, wer den Newsletter abonniert', { exact: false }).waitFor();
-// The preview has loaded: the footer is the newsletter's. The mail editor shows the preview beside „HTML“ on the
-// computer and behind „Vorschau“ below 1280 px; its text view carries the footer as page text.
-const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
-await art('Vorschau').or(art('HTML')).first().waitFor();
-await ((await art('Vorschau').isVisible()) ? art('Vorschau') : art('HTML')).click();
+// The preview has loaded: the footer is the newsletter's. It comes with „HTML“, which is in „⋯“; its text view
+// carries the footer as page text.
+await mailView(p, 'HTML');
 await p.getByRole('button', { name: 'Text', exact: true }).click();
 await p.getByText('weil Sie den Newsletter', { exact: false }).waitFor();
 await shoot('send-choose-tag', audience);
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Kurse“.').waitFor();
+await p.getByRole('heading', { name: 'An 3 Personen' }).waitFor();
+await p.getByText('Personen mit dem Tag „Kurse“', { exact: true }).waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
+await p.getByText(/Geschickt an chef@example.test\./).waitFor();
 const { mail } = postfach(MAILPIT_API);
 const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
 assert.match(testMail, /an 3 Personen mit dem Tag „Kurse“/);
-await p.getByLabel('Code aus der Test-Mail').fill(testMail.match(/Freigabe-Code: (\d{6})/)[1]);
-const releaseButton = p.getByRole('button', { name: 'An 3 Empfänger freigeben und versenden' });
+await p.getByLabel('Code aus der Test-Mail').fill(testMail.match(/Code: (\d{6})/)[1]);
+const releaseButton = p.getByRole('button', { name: 'An 3 Personen senden' });
 await shoot('send-release', releaseButton);
 await releaseButton.click();
 await p.getByText('Empfänger: Tag „Kurse“').waitFor();
@@ -201,7 +201,7 @@ for (const who of ['anna', 'bert', 'clara']) {
   link(text, '/unsubscribe');
   assert.doesNotMatch(text, /eingetragen|preregistration/);
 }
-await p.getByText(/fertig verschickt/).first().waitFor({ timeout: 20000 });
+await p.getByText(/fertig gesendet/).first().waitFor({ timeout: 20000 });
 await shoot('send-done', p.getByRole('heading', { level: 1 }));
 assert.deepEqual(errors, []);
 await browser.close();

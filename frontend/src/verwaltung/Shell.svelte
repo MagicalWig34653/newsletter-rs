@@ -1,13 +1,14 @@
 <script lang="ts">
   import { brand, loadBrand, logoSrc } from './brand.svelte';
   void loadBrand();
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { Tooltip } from 'bits-ui';
   import { ChevronsUpDown, LogOut, Menu, Moon, PanelLeft, Send, UserRound, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { abmelden, app, href, kundeWechseln, teilpfad, type NewsletterShort } from './api.svelte';
-  import { BEREICHE, MENU_GROUPS, bereichZu, sichtbar } from './navigation';
+  import { BEREICHE, MENU_GROUPS, bereichZu, sichtbar, viewsOf } from './navigation';
   import Darstellung from './Darstellung.svelte';
+  import LeftDraftNotes from './LeftDraftNotes.svelte';
 
   let { titel, children }: { titel: string; children: Snippet } = $props();
 
@@ -58,21 +59,21 @@
   const teil = $derived(teilpfad());
   const aktiv = $derived(teil === '/account' ? null : bereichZu(teil));
   const eintraege = $derived(BEREICHE.filter((b) => sichtbar(b, (r) => app.darf(r))));
-  // Kopf der Seitenleiste: der aktive Newsletter. Der erste heißt ab Werk „Standard“; allein und nicht umbenannt ist das
-  // kein Name, dann steht dort nur „Newsletter“.
+  // Head of the sidebar: the active newsletter. The first one is called „Standard“ out of the box; alone and not
+  // renamed that is not a name, then it only says „Newsletter“.
   const name = $derived.by(() => {
     const s = app.sitzung;
     if (!s || (s.mandanten.length < 2 && s.mandant.name === 'Standard')) return brand.name ?? 'Newsletter';
     return s.mandant.name;
   });
-  // Der Umschalter sortiert nach den Gruppen, die der Betreiber angelegt hat; ohne Gruppe stehen sie oben.
+  // The switcher sorts by the groups the operator created; those without a group are at the top.
   const ohneGruppe = $derived((app.sitzung?.mandanten ?? []).filter((m) => !m.group));
   const gruppen = $derived.by(() => {
     const nach = new Map<string, NewsletterShort[]>();
     for (const m of app.sitzung?.mandanten ?? []) if (m.group) nach.set(m.group, [...(nach.get(m.group) ?? []), m]);
     return [...nach].map(([name, newsletters]) => ({ name, newsletters }));
   });
-  // The four everyday areas: in the top bar on a tablet, in the bottom bar on a phone.
+  // The four everyday areas: in the top bar on a tablet. A phone has them in „Menü“ only.
   const mainAreas = $derived(['uebersicht', 'empfaenger', 'entwuerfe', 'versaende'].flatMap((id) => eintraege.filter((b) => b.id === id)));
   // Nur wer mehrere Newsletter hat, kann sie verwechseln.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
@@ -88,19 +89,33 @@
     return () => m.removeEventListener('change', neu);
   });
 
-  // Nach jedem Seitenwechsel: Schublade zu, Fokus auf den Inhalt.
-  let erster = true;
+  // After every page change: drawer closed, focus on the content. A switch between the two views of „Personen &
+  // Rechte“ keeps the focus on the switch.
+  let previous: string | null = null;
   $effect(() => {
     void app.pfad;
     schublade = false;
-    if (erster) {
-      erster = false;
-      return;
-    }
+    const from = previous;
+    previous = untrack(teilpfad);
+    if (from === null || (viewsOf(from) === 'people' && viewsOf(previous) === 'people')) return;
     void tick().then(() => inhalt?.focus({ preventScroll: true }));
   });
 
-  // Fokus beim Öffnen in die Schublade, beim Schließen zurück auf den Auslöser.
+  // The marked entry is on the screen, also when the menu is longer than the window (or the drawer just opened).
+  $effect(() => {
+    void [aktiv?.id, eintraege.length, handy, schublade];
+    // Scrolls the menu itself: scrollIntoView would also move where Tab starts, past the link "Zum Inhalt".
+    void tick().then(() => {
+      const menu = leiste?.querySelector('nav');
+      const marked = menu?.querySelector('[aria-current="page"]');
+      if (!menu || !marked) return;
+      const m = menu.getBoundingClientRect();
+      const e = marked.getBoundingClientRect();
+      menu.scrollTop += Math.min(0, e.top - m.top) + Math.max(0, e.bottom - m.bottom);
+    });
+  });
+
+  // Focus into the drawer on opening, back to the trigger on closing.
   let war = false;
   $effect(() => {
     const offen = schublade;
@@ -119,6 +134,21 @@
   $effect(() => {
     document.title = `${titel} · ${brand.name ?? 'Newsletter-Verwaltung'}`;
   });
+
+  /** The strip is narrow: a name that does not fit is replaced by its initials, never cut off ("Ku…"). */
+  function wholeOrSign(node: HTMLElement, name: string) {
+    const fit = () => {
+      node.textContent = name;
+      if (node.scrollWidth <= node.clientWidth) return;
+      const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+      const sign = words.length > 1 ? words.slice(0, 3).map((w) => w[0]).join('') : (words[0] ?? name).slice(0, 2);
+      node.textContent = sign.toLocaleUpperCase('de-DE');
+    };
+    // The strip is still narrowing when the name appears: measure again whenever its width changes.
+    const watch = new ResizeObserver(fit);
+    watch.observe(node);
+    return { destroy: () => watch.disconnect() };
+  }
 
   function taste(e: KeyboardEvent) {
     if (e.key === 'Escape' && schublade) schublade = false;
@@ -154,14 +184,6 @@
 
 <svelte:window onkeydown={taste} />
 
-{#snippet areas()}
-  {#each mainAreas as b (b.id)}
-    <a class="area" href={href(b.pfad)} aria-current={aktiv?.id === b.id ? 'page' : undefined}>
-      <b.icon size={19} aria-hidden="true" /><span>{b.titel}</span>
-    </a>
-  {/each}
-{/snippet}
-
 <a
   href="#inhalt"
   class="fixed top-[-100px] left-0 z-[100] bg-background p-3 focus:top-0"
@@ -183,7 +205,7 @@
     aria-label="Seitenleiste"
   >
     {#if handy}
-      <!-- Sichtbares Schließen in der Schublade (Handy); die Kopfleiste liegt währenddessen unter der grauen Fläche. -->
+      <!-- Visible close in the drawer (phone); the top bar lies under the grey surface meanwhile. -->
       <div class="mb-1 flex justify-end">
         <Button variant="ghost" size="sm" onclick={() => (schublade = false)}><X size={18} aria-hidden="true" />Schließen</Button>
       </div>
@@ -204,7 +226,7 @@
       </span>
     {/snippet}
     {#snippet home(props: Record<string, unknown>)}
-      <a {...props} class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] {collapsed ? 'justify-center' : 'px-2'}" href={href('/')}>{@render tile()}{@render names()}</a>
+      <a {...props} class="-mt-1.5 mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] p-1.5 {collapsed ? 'justify-center' : ''}" href={href('/')}>{@render tile()}{@render names()}</a>
     {/snippet}
 
     {#if !kunde}
@@ -212,25 +234,26 @@
     {:else if collapsed}
       {@render tip(name, home)}
       {#snippet customer(props: Record<string, unknown>)}
-        <button {...props} type="button" class="{link} w-full flex-col !gap-0.5" aria-label="Newsletter wechseln: {kunde}" onclick={chooseCustomer}>
+        <button {...props} type="button" class="{link} w-full flex-col !gap-0.5 !px-0" aria-label="Newsletter wechseln: {kunde}" onclick={chooseCustomer}>
           <ChevronsUpDown size={18} class="shrink-0" aria-hidden="true" />
           <!-- Which newsletter is open stays visible in the icon strip. -->
-          <span class="w-full truncate text-center text-[11px] leading-tight">{kunde}</span>
+          {#key kunde}<span class="-mx-2 self-stretch overflow-hidden text-center text-[11px] leading-tight whitespace-nowrap" use:wholeOrSign={kunde}></span>{/key}
         </button>
       {/snippet}
       {@render tip(`Newsletter: ${kunde}`, customer)}
     {:else}
       <!-- With several newsletters the head is the switch: the choice of the browser lies invisibly over it, so it opens
            with a tap, a click and the keyboard. -->
-      <label class="relative mb-3 flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] px-2 hover:bg-accent has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-ring">
+      <label class="relative -mt-1.5 mb-1.5 flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] p-1.5 hover:bg-accent has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-ring">
         {@render tile()}
         {@render names()}
         <ChevronsUpDown size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />
         <select
           class="feld-auswahl absolute inset-0 size-full cursor-pointer text-base text-foreground opacity-0"
           aria-label="Newsletter"
-          onchange={(e) => {
-              if (!kundeWechseln(Number(e.currentTarget.value))) e.currentTarget.value = String(app.sitzung?.mandant.id);
+          onchange={async (e) => {
+              const select = e.currentTarget;
+              if (!(await kundeWechseln(Number(select.value)))) select.value = String(app.sitzung?.mandant.id);
             }}
         >
           {#each ohneGruppe as m (m.id)}
@@ -316,7 +339,7 @@
   <button type="button" class="fixed inset-0 z-30 bg-black/40 lg:hidden" aria-label="Navigation schließen" tabindex="-1" onclick={() => (schublade = false)}></button>
 {/if}
 
-<div class="flex min-h-dvh flex-col lg:transition-[margin] {collapsed ? 'lg:ml-[76px]' : 'lg:ml-[250px]'}" inert={handy && schublade}>
+<div class="flex min-h-dvh flex-col lg:transition-[margin] lg:ml-(--page-left) {collapsed ? 'lg:[--page-left:76px]' : 'lg:[--page-left:250px]'}" inert={handy && schublade}>
   <!-- Tablet and phone only; a laptop has the sidebar. -->
   <header class="app-topbar sticky top-0 z-20 h-[72px] shrink-0 px-2.5 pt-2.5 pb-1.5 lg:hidden">
     <div class="topbar-card flex h-14 items-center gap-0.5 px-2.5">
@@ -332,20 +355,19 @@
       <!-- The choice is out of sight here; the active newsletter must still show. -->
       {#if kunde}<strong class="ml-auto min-w-0 truncate pr-2 text-sm font-semibold sm:ml-2"><span class="sr-only">Newsletter: </span>{kunde}</strong>{/if}
       <nav class="ml-auto hidden shrink-0 gap-0.5 sm:flex [&_.area]:flex [&_.area]:h-11 [&_.area]:items-center [&_.area]:gap-2 [&_.area]:px-3 [&_.area_svg]:hidden md:[&_.area_svg]:block" aria-label="Hauptbereiche">
-        {@render areas()}
+        {#each mainAreas as b (b.id)}
+          <a class="area" href={href(b.pfad)} aria-current={aktiv?.id === b.id ? 'page' : undefined}>
+            <b.icon size={19} aria-hidden="true" /><span>{b.titel}</span>
+          </a>
+        {/each}
       </nav>
     </div>
   </header>
 
   <main id="inhalt" bind:this={inhalt} tabindex="-1" class="app-main mx-auto w-full max-w-6xl flex-1 px-4 pt-3 pb-6 outline-none sm:px-[22px] lg:px-8 lg:pt-[26px] lg:pb-10">
+    <LeftDraftNotes />
     {@render children()}
   </main>
-
-  {#if mainAreas.length}
-    <nav class="bottom-bar [&_.area]:flex [&_.area]:flex-col [&_.area]:items-center [&_.area]:justify-center [&_.area]:gap-[3px] [&_.area]:text-[13px]" aria-label="Hauptbereiche">
-      {@render areas()}
-    </nav>
-  {/if}
 </div>
 
 <Darstellung bind:open={darstellung} />

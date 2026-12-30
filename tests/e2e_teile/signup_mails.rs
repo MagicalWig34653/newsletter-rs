@@ -821,7 +821,7 @@ async fn signup_mails_system_mails_share_logo_frame_and_contact_footer() {
             .contains("Abmelden</a>")
     );
 
-    // "Already subscribed" only goes out for a tag form; its test mail is the same frame and wording.
+    // "Already subscribed": its test mail is the same frame and wording.
     let key = newsletter_key(&app, &chef, "already_subscribed").await;
     let (status, v) = app
         .v_post(&chef, &format!("signup-mails/{key}/test"), json!({}))
@@ -870,4 +870,251 @@ async fn signup_mails_system_mails_share_logo_frame_and_contact_footer() {
         .await
         .unwrap();
     assert!(!shown.contains("cid:media-"), "{shown}");
+}
+
+/// Card E81257AE, the whole way with program, database and mail server: a subscriber who enters the signup page or a
+/// form without tag again gets "Sie sind bereits angemeldet" once a day, and none while the switch is off.
+#[tokio::test]
+async fn signup_mails_known_subscriber_without_a_tag_gets_the_info_mail_unless_switched_off() {
+    // Every request comes from a reader of its own, so the limit of requests per address stays out of the way.
+    let app = start_with(None, None, &[("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1")]).await;
+    let readers = std::sync::atomic::AtomicU8::new(1);
+    let post = |path: String, body: Value| {
+        let n = readers.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let request = app
+            .http
+            .post(format!("{}{path}", app.base))
+            .header("x-forwarded-for", format!("198.51.100.{n}"))
+            .json(&body);
+        async move {
+            let r = request.send().await.unwrap();
+            assert_eq!(r.status(), 200);
+            r.json::<Value>().await.unwrap()
+        }
+    };
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let email = unique("known");
+    app.subscribe(&email).await;
+    let answer = |email: String| {
+        post(
+            "/api/subscribe".into(),
+            json!({"email": email, "einwilligung": true}),
+        )
+    };
+    let new_day = || async {
+        sqlx::query("DELETE FROM notify_log")
+            .execute(app.store.pool())
+            .await
+            .unwrap();
+    };
+
+    let before = app.mails_an(&email).await.len();
+    assert_eq!(answer(email.clone()).await, answer(unique("new")).await);
+    let id = app.mail_id(&email, "Sie sind bereits angemeldet").await;
+    let text = app.mail_text(&id).await;
+    assert!(text.contains("Sie sind bereits angemeldet"), "{text}");
+    assert!(!text.contains("/confirm?token="), "{text}");
+
+    // The same from a form without tag, a day later.
+    let (status, way) = app.v_post(&chef, "ways", json!({"name": "Footer"})).await;
+    assert_eq!(status, 200, "{way}");
+    sqlx::query("UPDATE optin_ways SET published = 1")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let public_id: String = sqlx::query_scalar("SELECT public_id FROM optin_ways LIMIT 1")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    let through_form = |email: String| {
+        post(
+            format!("/api/ways/{public_id}"),
+            json!({"email": email, "consent": true}),
+        )
+    };
+    new_day().await;
+    assert_eq!(
+        through_form(email.clone()).await,
+        through_form(unique("new-form")).await
+    );
+    // Sent in the background: wait for the second info mail.
+    for _ in 0..600 {
+        if app.mails_an(&email).await.len() == before + 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(app.mails_an(&email).await.len(), before + 2);
+
+    // Switched off in the administration: the same answer, no mail.
+    let (status, v) = app
+        .v_post(&chef, "settings", json!({"already_subscribed_mail": false}))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let (_, settings) = app.v_get(&chef, "settings").await;
+    assert_eq!(settings["kunde"]["already_subscribed_mail"], false);
+    new_day().await;
+    let other = unique("after");
+    assert_eq!(answer(email.clone()).await, answer(other.clone()).await);
+    through_form(email.clone()).await;
+    // Once the mail to the other address is there, the outbox has passed this point.
+    app.mail_id(&other, "Bitte bestätigen Sie").await;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert_eq!(app.mails_an(&email).await.len(), before + 2);
+}
+
+/// A mail with its personal link blanked: the confirmation link, or in a test mail the page "Das war eine
+/// Test-Mail".
+fn without_link(html: &str) -> String {
+    let html = html.replace("/test-mail?token=", "/confirm?token=");
+    let mut parts = html.split("/confirm?token=");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for p in parts {
+        out.push_str("/confirm?token=");
+        out.push_str(
+            p.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || "-_.".contains(c)),
+        );
+    }
+    out
+}
+
+#[tokio::test]
+async fn signup_mails_every_part_of_the_confirmation_mail_is_changed_and_goes_out_as_shown() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let key = newsletter_key(&app, &chef, "confirm").await;
+    let settings_logo = upload_logo(&app, &chef).await;
+    app.ok_post(
+        &chef,
+        "settings",
+        json!({"logo_media_id": settings_logo.to_string()}),
+    )
+    .await;
+
+    // The editor opens the mail with the logo and every fixed line as blocks of their own.
+    let (status, detail) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    assert_eq!(status, 200, "{detail}");
+    let blocks = detail["current"]["blocks"].as_array().unwrap().clone();
+    assert_eq!(blocks[0]["whole"], true, "{detail}");
+    assert_eq!(blocks[1]["type"], "logo", "{detail}");
+    let parts: Vec<&str> = blocks.iter().filter_map(|b| b["part"].as_str()).collect();
+    assert_eq!(
+        parts,
+        ["link_fallback", "reason", "contact", "legal"],
+        "{detail}"
+    );
+    let reason = detail["footer_defaults"]["reason"].as_str().unwrap();
+    assert!(reason.starts_with("Sie erhalten diese E-Mail"), "{detail}");
+
+    // One's own text version does not excuse a mail whose HTML has lost the confirmation link (assistant).
+    let without_button: Vec<&Value> = blocks.iter().filter(|b| b["type"] != "button").collect();
+    let mut mcp = app.mcp(&[]);
+    let (err, text, _) = mcp.werkzeug(
+        "signup_mail_save",
+        json!({"kind": "confirm", "subject": "Ohne Knopf", "text": "{{confirm_link}}", "blocks": without_button}),
+    );
+    assert!(err && text.contains("fehlt in der Mail"), "{text}");
+
+    // "Text ändern" types in the body; logo and fixed lines stay where they are.
+    let (status, opened) = app
+        .v_post(&chef, "campaigns/text-edit", json!({"blocks": blocks}))
+        .await;
+    assert_eq!(status, 200, "{opened}");
+    let typed = format!("{} Bis gleich.", opened["texts"][1].as_str().unwrap());
+    let (status, applied) = app
+        .v_post(
+            &chef,
+            "campaigns/text-edit/apply",
+            json!({"blocks": blocks, "text": "", "texts": [{"index": 1, "value": typed}]}),
+        )
+        .await;
+    assert_eq!(status, 200, "{applied}");
+    let after = applied["blocks"].as_array().unwrap();
+    assert_eq!(after.len(), blocks.len(), "{applied}");
+    assert_eq!(after[1]["type"], "logo", "{applied}");
+    assert!(
+        applied["blocks"].to_string().contains("Bis gleich."),
+        "{applied}"
+    );
+
+    // Own image as logo, moved below the salutation; the reason rewritten; the contact line removed.
+    let other = upload_logo(&app, &chef).await;
+    let mut changed = blocks.clone();
+    let mut logo = changed.remove(1);
+    logo["media"] = json!(other);
+    logo["width"] = json!(120);
+    logo["align"] = json!("center");
+    changed.insert(2, logo);
+    for b in &mut changed {
+        if b["part"] == "reason" {
+            b["text"] = json!("Diese Zeile haben wir selbst geschrieben.");
+        }
+    }
+    changed.retain(|b| b["part"] != "contact");
+    let subject = format!("Alles neu {}", &unique("s")[..8]);
+
+    // The canvas of the editor shows the lines from the settings.
+    let (status, canvas) = app
+        .v_post(
+            &chef,
+            "mail-blocks/render",
+            json!({"blocks": blocks, "mail": key}),
+        )
+        .await;
+    assert_eq!(status, 200, "{canvas}");
+    assert_eq!(canvas["error"], Value::Null, "{canvas}");
+    assert!(
+        canvas["parts"]
+            .to_string()
+            .contains("Sie erhalten diese E-Mail"),
+        "{canvas}"
+    );
+
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}"),
+            json!({"subject": subject, "text": "", "blocks": changed}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let shown = v["preview"]["html"].as_str().unwrap().to_string();
+    assert!(
+        shown.contains("Diese Zeile haben wir selbst geschrieben."),
+        "{shown}"
+    );
+    assert!(!shown.contains("Sie erhalten diese E-Mail"), "{shown}");
+    app.ok_post(&chef, &format!("signup-mails/{key}/test"), json!({}))
+        .await;
+    let id = app.mail_id(&chef.email, &format!("[Test] {subject}")).await;
+    let test = app.mail_html(&id).await;
+    assert!(
+        test.contains("Diese Zeile haben wir selbst geschrieben."),
+        "{test}"
+    );
+    assert!(test.contains("width=\"120\""), "{test}");
+    assert!(!test.contains("Sie erhalten diese E-Mail"), "{test}");
+    app.ok_post(&chef, &format!("signup-mails/{key}/publish"), json!({}))
+        .await;
+
+    // The next signup gets exactly the mail that was tested, apart from its own link.
+    let reader = unique("parts");
+    app.post_json(
+        "/api/subscribe",
+        json!({"email": reader, "einwilligung": true}),
+    )
+    .await;
+    let id = app.mail_id(&reader, &subject).await;
+    let sent = app.mail_html(&id).await;
+    assert_eq!(without_link(&sent), without_link(&test));
+    assert!(
+        sent.contains("Diese Zeile haben wir selbst geschrieben."),
+        "{sent}"
+    );
+    let text = app.mail_text(&id).await.replace("\r\n", "\n");
+    assert!(
+        text.contains("\n-- \nDiese Zeile haben wir selbst geschrieben."),
+        "{text}"
+    );
+    assert!(text.contains("/confirm?token="), "{text}");
 }

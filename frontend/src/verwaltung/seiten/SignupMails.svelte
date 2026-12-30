@@ -7,6 +7,7 @@
   import PageHeader from '../Kopf.svelte';
   import LoadError from '../Ladefehler.svelte';
   import Loading from '../Laden.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
   import { sections, stateLabel, type MailSummary } from '../signupMails';
 
   let mails = $state<MailSummary[] | null>(null);
@@ -63,9 +64,10 @@
                       <div class="flex min-w-0 flex-1 flex-col gap-1">
                         <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
                           <span class="font-medium text-foreground">{m.label}</span>
-                          <span class="rounded-sm border px-2 py-0.5 text-xs {m.state === 'draft' ? 'border-warn/40 bg-warn-soft text-warn' : 'text-muted-foreground'}">{stateLabel(m.state)}</span>
-                          {#if !m.sent}<span class="rounded-sm border border-warn/40 bg-warn-soft px-2 py-0.5 text-xs text-warn">geht gerade nicht raus</span>
-                          {:else if !m.enabled}<span class="rounded-sm border px-2 py-0.5 text-xs text-muted-foreground">ausgeschaltet</span>{/if}
+                          <!-- Solid red on purpose (card E0F04C3A): these two need action; grey was too easy to miss. -->
+                          <span class="rounded-sm border px-2 py-0.5 text-xs {m.state === 'draft' ? 'border-transparent bg-(--alert) font-semibold text-white' : 'text-muted-foreground'}">{stateLabel(m.state)}</span>
+                          {#if !m.sent}<span class="rounded-sm bg-(--alert) px-2 py-0.5 text-xs font-semibold text-white">geht gerade nicht raus</span>
+                          {:else if !m.enabled}<StatusLabel status="neutral" word="ausgeschaltet" class="text-[13px]" />{/if}
                         </span>
                         <span class="text-sm break-words text-muted-foreground">{m.is_page ? 'Titel' : 'Betreff'}: {m.subject}</span>
                       </div>

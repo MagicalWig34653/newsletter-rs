@@ -12,9 +12,9 @@
   --rand: #1b282b1a;
   --text: #1b282b;
   --leise: #566468;
-  --haupt: #f4822f;
-  --haupt-text: #241003;
-  --haupt-hover: #f5914a;
+  --haupt: #cf4400;
+  --haupt-text: #ffffff;
+  --haupt-hover: #b03a00;
   --zweit-hover: #f2f4f5;
   --fehler: #ad0f3f;
   --fehler-rand: #ad0f3f66;
@@ -27,9 +27,9 @@
     --rand: #ffffff1a;
     --text: #e9eff0;
     --leise: #a3b0b3;
-    --haupt: #ff9a4f;
-    --haupt-text: #241003;
-    --haupt-hover: #ffa866;
+    --haupt: #cf4400;
+    --haupt-text: #ffffff;
+    --haupt-hover: #b03a00;
     --zweit-hover: #1d2527;
     --fehler: #ff93ab;
     --fehler-rand: #ff93ab66;
@@ -63,7 +63,7 @@ p { margin: 0 0 12px; }
 ul { margin: 0 0 12px; padding-left: 20px; }
 li { margin-bottom: 4px; }
 .hinweis { color: var(--leise); font-size: 14px; }
-/* Wie die Meldungen der Verwaltung: Kasten mit Rand, Warnsymbol links, Text daneben. */
+/* Like the messages of the administration: box with border, warning symbol on the left, text next to it. */
 .fehler {
   display: flex;
   align-items: flex-start;
@@ -98,7 +98,7 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .zweitrangig { border: 1px solid var(--rand); background: transparent; color: var(--text); }
 .zweitrangig:hover { background: var(--zweit-hover); }
 .textlink { border: 0; background: transparent; color: var(--leise); text-decoration: underline; }
-/* Anmeldung mit E-Mail und Passwort bzw. Code. */
+/* Sign-in with e-mail and password or code. */
 .oder { margin: 16px 0 8px; color: var(--leise); font-size: 14px; text-align: center; }
 label { display: block; margin: 10px 0 4px; font-size: 14px; font-weight: 500; }
 input[type="email"], input[type="password"], input:not([type]) {
@@ -115,8 +115,8 @@ input:focus-visible { outline: 2px solid var(--fokus); outline-offset: 2px; }
 .haken { display: flex; align-items: center; gap: 8px; min-height: 32px; font-weight: 400; }
 .haken input { width: 18px; height: 18px; margin: 0; }
 
-/* Codeeingabe wie bei der Fleet-Anmeldung: sechs Kästchen über dem echten Eingabefeld (oauth/code.js).
-   Ohne Skript bleibt es ein gewöhnliches Eingabefeld. */
+/* Code entry as in the Fleet sign-in: six boxes over the real input field (oauth/code.js).
+   Without the script it stays an ordinary input field. */
 .schritte { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; font-size: 13px; color: var(--leise); }
 .schritt { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .nummer { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--rand); border-radius: 50%; font-size: 11px; }
@@ -147,4 +147,10 @@ input:focus-visible { outline: 2px solid var(--fokus); outline-offset: 2px; }
   .code-box { border-color: #59686b; background: #181e20; box-shadow: none; }
   .code-box:empty::before { background: #59686b; }
   .code-box.filled { border-color: var(--fokus); background: color-mix(in oklab, var(--fokus) 14%, #181e20); }
+}
+
+@media (color-gamut: p3) {
+  :root {
+    --haupt: color(display-p3 0.8 0.27 0);
+  }
 }

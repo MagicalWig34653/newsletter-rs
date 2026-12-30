@@ -9,12 +9,13 @@
 
 use crate::abos::Newsletter;
 use crate::customer::{Contact, Customer};
-use crate::mail_blocks::{Block, INK};
+use crate::mail_blocks::{Block, FrameValues, INK, Part};
 use crate::mailer::Mail;
 use crate::store::{Store, StoreError, confirm_ttl};
 use crate::util::html_escape;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
+use std::collections::HashMap;
 
 pub mod service;
 
@@ -26,7 +27,7 @@ pub enum Kind {
     Welcome,
     /// "Neuer Abmelde-Link": the mail a reader asks for on the unsubscribe page.
     UnsubscribeLink,
-    /// "Schon angemeldet": a confirmed subscriber enters a form again, maybe with a new tag.
+    /// "Schon angemeldet": a confirmed subscriber signs up again, maybe with a new tag.
     AlreadySubscribed,
     /// The signup page itself (card E2A85267): blocks above and below the form, which is a block of its own.
     PageSignup,
@@ -186,9 +187,7 @@ pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
 /// The fixed parts in words, for the administration and the assistant.
 pub fn fixed_parts(kind: Kind) -> &'static str {
     match kind {
-        Kind::Confirm => {
-            "Bestätigungslink (Platzhalter Pflicht), Kontaktdaten, Impressum und Datenschutz im Fuß"
-        }
+        Kind::Confirm => "Bestätigungslink (Platzhalter Pflicht)",
         Kind::Welcome => "Abmeldelink, Kontaktdaten, Impressum und Datenschutz im Fuß",
         Kind::UnsubscribeLink => {
             "Abmeldelink (Platzhalter Pflicht), Kontaktdaten, Impressum und Datenschutz im Fuß"
@@ -328,6 +327,26 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
             ));
         }
     }
+    // A mail of blocks only goes out as built from them: the link has to be in that, whatever the text version says.
+    if let Some(blocks) = t.blocks.as_deref().filter(|b| is_whole(b)) {
+        for p in known.iter().filter(|p| p.required) {
+            let v = Values {
+                confirm_link: p.code.into(),
+                ..Default::default()
+            };
+            let (html, _) = whole_html(blocks, &v, &Footer::default(), "#000000");
+            if !html.contains(p.code) {
+                return Err((
+                    "blocks",
+                    format!(
+                        "Der {} fehlt in der Mail. Ohne ihn kann niemand bestätigen. Fügen Sie ihn als Link \
+                         eines Knopfs ein.",
+                        p.label
+                    ),
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -448,8 +467,7 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
                 Block::Note {
                     text: "Nichts angekommen? Schauen Sie im Spam-Ordner nach. Der Link gilt {{valid_days}}. \
                            Wer schon angemeldet ist, muss nichts weiter tun."
-                        .into(),
-                },
+                        .into(), look: Default::default(),},
             ],
         ),
         Kind::PageConfirmed => page(
@@ -459,8 +477,7 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
                     "Schön, dass Sie dabei sind! Ab jetzt erhalten Sie {what}{topic}."
                 )),
                 Block::Note {
-                    text: "Abmelden geht jederzeit über den Link in jeder E-Mail.".into(),
-                },
+                    text: "Abmelden geht jederzeit über den Link in jeder E-Mail.".into(), look: Default::default(),},
             ],
         ),
         Kind::PageUnsubscribed => page(
@@ -505,6 +522,7 @@ fn heading_block(text: &str) -> Block {
     Block::Heading {
         text: text.into(),
         align: crate::mail_blocks::Align::Left,
+        look: Default::default(),
     }
 }
 
@@ -513,6 +531,10 @@ fn button_block(label: &str, url: &str) -> Block {
         label: label.into(),
         url: url.into(),
         align: crate::mail_blocks::Align::Left,
+        fill: Default::default(),
+        radius: Default::default(),
+        padding: Default::default(),
+        look: Default::default(),
     }
 }
 
@@ -520,6 +542,7 @@ fn text_block(text: &str) -> Block {
     Block::Text {
         text: text.into(),
         align: crate::mail_blocks::Align::Left,
+        look: Default::default(),
     }
 }
 
@@ -546,8 +569,7 @@ pub fn pending_several() -> Template {
                 text: "Keine E-Mail bekommen? Bitte schauen Sie auch im Spam-Ordner nach. Die Links sind \
                        {{valid_days}} gültig. Für Newsletter, für die Sie schon angemeldet sind, müssen Sie \
                        nichts weiter tun."
-                    .into(),
-            },
+                    .into(), look: Default::default(),},
         ],
     )
 }
@@ -630,6 +652,8 @@ fn tag_template() -> Template {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Logo {
     pub token: String,
+    /// Public path of the image, for showing it in the administration.
+    pub path: String,
     pub mime: String,
     pub alt: String,
     pub data: Vec<u8>,
@@ -767,6 +791,8 @@ pub struct Footer {
     pub logo: Option<Logo>,
     /// Font choice of the newsletter.
     pub font: Option<String>,
+    /// Images "Medien" holds for `Logo` blocks with a picture of their own.
+    pub images: std::collections::HashMap<u64, Logo>,
     pub headers: Vec<(String, String)>,
 }
 
@@ -790,21 +816,68 @@ impl Footer {
     }
 
     fn text(&self) -> String {
-        let c = &self.contact;
         let mut lines = vec![self.reason.clone()];
         if let Some((label, url)) = &self.link {
             lines.push(format!("{label}: {url}"));
         }
-        lines.extend([&c.name, &c.street, &c.city].into_iter().flatten().cloned());
-        lines.extend(c.phone.iter().map(|p| format!("Telefon: {p}")));
-        lines.extend(c.email.iter().map(|e| format!("E-Mail: {e}")));
-        lines.extend(c.website.iter().cloned());
-        lines.extend(self.legal().map(|(l, u)| format!("{l}: {u}")));
+        lines.extend(self.part_text(Part::Contact));
+        lines.extend(self.part_text(Part::Legal));
         format!("\n\n-- \n{}\n", lines.join("\n"))
     }
 
-    /// The footer's lines as HTML paragraphs, without a frame.
-    fn html_lines(&self) -> String {
+    /// The plain words of a footer part, `None` if the settings hold nothing for it.
+    fn part_text(&self, part: Part) -> Option<String> {
+        let c = &self.contact;
+        let lines: Vec<String> = match part {
+            Part::Reason => vec![self.reason.clone()],
+            Part::Contact => [&c.name, &c.street, &c.city]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .chain(c.phone.iter().map(|p| format!("Telefon: {p}")))
+                .chain(c.email.iter().map(|e| format!("E-Mail: {e}")))
+                .chain(c.website.iter().cloned())
+                .collect(),
+            Part::Legal => self.legal().map(|(l, u)| format!("{l}: {u}")).collect(),
+            Part::LinkFallback => vec![],
+        };
+        Some(lines.join("\n")).filter(|t| !t.is_empty())
+    }
+
+    /// The same words as markup, as the editor offers them for changing.
+    pub fn part_markup(&self, part: Part) -> String {
+        let c = &self.contact;
+        match part {
+            Part::Reason => self.reason.clone(),
+            Part::Contact => [&c.name, &c.street, &c.city]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .chain(
+                    c.phone
+                        .iter()
+                        .map(|p| format!("Telefon: [{p}]({})", dial(p))),
+                )
+                .chain(c.email.iter().map(|e| format!("E-Mail: [{e}](mailto:{e})")))
+                .chain(c.website.iter().map(|w| {
+                    format!(
+                        "[{}]({w})",
+                        w.trim_start_matches("https://").trim_end_matches('/')
+                    )
+                }))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Part::Legal => self
+                .legal()
+                .map(|(l, u)| format!("[{l}]({u})"))
+                .collect::<Vec<_>>()
+                .join(" · "),
+            Part::LinkFallback => String::new(),
+        }
+    }
+
+    /// A footer part as HTML, empty if the settings hold nothing for it.
+    fn part_html(&self, part: Part) -> String {
         let a = |href: &str, label: &str| {
             format!(
                 "<a href=\"{}\" style=\"color:inherit;text-decoration:underline\">{}</a>",
@@ -813,30 +886,66 @@ impl Footer {
             )
         };
         let c = &self.contact;
-        let mut reason = html_escape(&self.reason);
-        if let Some((label, url)) = &self.link {
-            reason = format!("{reason} {}", a(url, label));
+        match part {
+            Part::Reason => {
+                let reason = html_escape(&self.reason);
+                match &self.link {
+                    Some((label, url)) => format!("{reason} {}", a(url, label)),
+                    None => reason,
+                }
+            }
+            Part::Contact => {
+                let mut address: Vec<String> = [&c.name, &c.street, &c.city]
+                    .into_iter()
+                    .flatten()
+                    .map(|l| html_escape(l))
+                    .collect();
+                if let Some(p) = &c.phone {
+                    address.push(format!("Telefon: {}", a(&dial(p), p)));
+                }
+                if let Some(e) = &c.email {
+                    address.push(format!("E-Mail: {}", a(&format!("mailto:{e}"), e)));
+                }
+                if let Some(w) = &c.website {
+                    address.push(a(w, w.trim_start_matches("https://").trim_end_matches('/')));
+                }
+                address.join("<br>")
+            }
+            Part::Legal => self
+                .legal()
+                .map(|(l, u)| a(u, l))
+                .collect::<Vec<_>>()
+                .join(" · "),
+            Part::LinkFallback => String::new(),
         }
-        let mut address: Vec<String> = [&c.name, &c.street, &c.city]
+    }
+
+    /// The footer's lines as HTML paragraphs, without a frame.
+    fn html_lines(&self) -> String {
+        [Part::Reason, Part::Contact, Part::Legal]
             .into_iter()
-            .flatten()
-            .map(|l| html_escape(l))
-            .collect();
-        if let Some(p) = &c.phone {
-            address.push(format!("Telefon: {}", a(&dial(p), p)));
-        }
-        if let Some(e) = &c.email {
-            address.push(format!("E-Mail: {}", a(&format!("mailto:{e}"), e)));
-        }
-        if let Some(w) = &c.website {
-            address.push(a(w, w.trim_start_matches("https://").trim_end_matches('/')));
-        }
-        let legal: Vec<String> = self.legal().map(|(l, u)| a(u, l)).collect();
-        [reason, address.join("<br>"), legal.join(" · ")]
-            .into_iter()
+            .map(|p| self.part_html(p))
             .filter(|p| !p.is_empty())
             .map(|p| format!("<p style=\"margin:0 0 12px\">{p}</p>"))
             .collect()
+    }
+
+    /// The logo and the footer lines for showing blocks one by one in the editor.
+    pub fn frame_values(&self) -> FrameValues {
+        let logo = self.logo.as_ref().map_or_else(String::new, |l| {
+            format!(
+                "<img src=\"{}\" alt=\"{}\" width=\"{}\" style=\"max-width:100%;height:auto;border:0\">",
+                html_escape(&l.path),
+                html_escape(&l.alt),
+                l.width
+            )
+        });
+        FrameValues {
+            logo,
+            reason: self.part_html(Part::Reason),
+            contact: self.part_html(Part::Contact),
+            legal: self.part_html(Part::Legal),
+        }
     }
 
     /// The footer under a mail that brings its own HTML. It brings its own background, light and dark: the
@@ -851,6 +960,18 @@ impl Footer {
             font = crate::theme::mail_font(self.font.as_deref()),
         )
     }
+}
+
+/// The fixed frame around one's own blocks, so that the canvas of the editor shows what goes out.
+#[derive(Debug, Clone, Serialize)]
+pub struct CanvasFrame {
+    pub logo: Option<PageLogo>,
+    /// The footer's paragraphs, as under the finished mail.
+    pub footer: String,
+    /// Font stack of the newsletter.
+    pub font: &'static str,
+    /// Stands at the top of a page without a logo.
+    pub sender: String,
 }
 
 /// Values for the placeholders.
@@ -949,59 +1070,336 @@ fn system_body(blocks: &[Block], v: &Values, accent: &str, font: Option<&str>) -
 /// left, the blocks, then the footer. Text and footer are inset like on the reader pages (48 px, on a phone
 /// 24 px). One font family, no rule lines.
 pub(crate) fn system_frame(body: &str, footer: &Footer, accent: &str) -> String {
-    let dark = crate::theme::palette(accent).dark;
+    let logo = footer.logo.as_ref().map_or(String::new(), |l| {
+        logo_row(l.width, &logo_images(l, None, "display:block"))
+    });
+    frame(
+        &logo,
+        body,
+        &footer.html_lines(),
+        footer,
+        accent,
+        &Paper::default(),
+    )
+}
+
+/// The images of a logo, `width` pixels wide instead of its usual size.
+fn logo_images(l: &Logo, width: Option<u16>, display: &str) -> String {
+    let (w, h) = match width {
+        Some(w) => (
+            u32::from(w),
+            (u64::from(l.height) * u64::from(w) / u64::from(l.width.max(1))) as u32,
+        ),
+        None => (l.width, l.height),
+    };
     let img = |l: &Logo, class: &str, style: &str| {
         format!(
             "<img class=\"{class}\" src=\"cid:media-{}@newsletter\" alt=\"{}\" width=\"{w}\" height=\"{h}\" \
              style=\"{style};width:{w}px;height:{h}px;border:0\">",
             l.token,
             html_escape(&l.alt),
-            w = l.width,
-            h = l.height,
         )
     };
-    let logo = footer.logo.as_ref().map_or(String::new(), |l| {
-        // With a logo of its own for dark, a mail program that knows dark mode swaps the two; others keep the first.
-        let images = match &l.dark {
-            Some(d) => format!(
-                "{}{}",
-                img(l, "nl-logo-light", "display:block"),
-                img(d, "nl-logo-dark", "display:none;mso-hide:all")
-            ),
-            None => img(l, "nl-logo", "display:block"),
-        };
-        format!(
-            "<tr><td style=\"padding:0 0 0 {left}px;font-size:0;line-height:0\">{images}</td></tr>",
-            left = l.width / 2,
-        )
+    // With a logo of its own for dark, a mail program that knows dark mode swaps the two; others keep the first.
+    match &l.dark {
+        Some(d) => format!(
+            "{}{}",
+            img(l, "nl-logo-light", display),
+            img(d, "nl-logo-dark", "display:none;mso-hide:all")
+        ),
+        None => img(l, "nl-logo", display),
+    }
+}
+
+/// The usual place of a logo: the first row of the card, half its width from the left.
+fn logo_row(width: u32, images: &str) -> String {
+    format!(
+        "<tr><td style=\"padding:0 0 0 {left}px;font-size:0;line-height:0\">{images}</td></tr>",
+        left = width / 2,
+    )
+}
+
+/// How the card looks; without a value as system mails always did.
+#[derive(Default)]
+struct Paper {
+    background: Option<String>,
+    card: crate::mail_blocks::Frame,
+    width: Option<u16>,
+    look: crate::mail_blocks::Look,
+}
+
+fn frame(
+    logo: &str,
+    body: &str,
+    foot: &str,
+    footer: &Footer,
+    accent: &str,
+    paper: &Paper,
+) -> String {
+    let dark = crate::theme::palette(accent).dark;
+    let font = paper.look.font.map_or_else(
+        || crate::theme::mail_font(footer.font.as_deref()),
+        crate::mail_blocks::Font::stack,
+    );
+    let around_dark = if paper.background.is_some() {
+        ""
+    } else {
+        ".nl-page{background:#12171c!important}"
+    };
+    // A card or words of an own colour keep it where the reader's program is dark.
+    let card_dark = if paper.card.background.is_some() || paper.look.color.is_some() {
+        ""
+    } else {
+        ".nl-card{background:#1d242b!important}.nl-text,.nl-text h1{color:#e9ecf0!important}\
+         .nl-small{color:#b6bec8!important}"
+    };
+    let background = paper.background.as_deref().unwrap_or("#f4f4f5");
+    let card = paper.card.background.as_deref().unwrap_or("#ffffff");
+    let edge = paper.card.border.as_ref().map_or_else(String::new, |b| {
+        format!(";{};border-collapse:separate", b.css())
     });
-    let font = crate::theme::mail_font(footer.font.as_deref());
+    let radius = paper.card.radius.unwrap_or(8);
+    let width = paper.width.unwrap_or(600);
+    let around = paper.card.space.map_or_else(
+        || "24px 12px".to_string(),
+        |s| format!("{s}px {}px", s.min(12)),
+    );
+    let (text_padding, foot_padding) = match paper.card.padding {
+        Some([t, r, b, l]) => (
+            format!("{t}px {r}px 8px {l}px"),
+            format!("8px {r}px {b}px {l}px"),
+        ),
+        None => ("32px 48px 8px".into(), "8px 48px 20px".into()),
+    };
+    let size = paper.look.size.unwrap_or(16);
+    let line = f64::from(paper.look.line_height.unwrap_or(160)) / 100.0;
+    let ink = paper.look.color.as_deref().unwrap_or(INK);
     format!(
         "<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <meta name=\"color-scheme\" content=\"light dark\">\n\
          <meta name=\"supported-color-schemes\" content=\"light dark\">\n\
-         <style>@media (prefers-color-scheme: dark){{.nl-page{{background:#12171c!important}}\
-         .nl-card{{background:#1d242b!important}}.nl-text,.nl-text h1{{color:#e9ecf0!important}}\
-         .nl-small{{color:#b6bec8!important}}.nl-text a{{color:{link}!important}}\
+         <style>@media (prefers-color-scheme: dark){{{around_dark}{card_dark}.nl-text a{{color:{link}!important}}\
          .nl-text .nl-small a,.nl-footer a{{color:inherit!important}}\
          .nl-text td[bgcolor]{{background:{link}!important}}.nl-text td[bgcolor] a{{color:{on}!important}}\
          .nl-logo{{background:#ffffff}}.nl-logo-light{{display:none!important}}.nl-logo-dark{{display:block!important}}}}\
          @media (max-width:480px){{.nl-text,.nl-footer{{padding-left:24px!important;padding-right:24px!important}}}}</style>\n</head>\n\
-         <body class=\"nl-page\" style=\"margin:0;padding:0;background:#f4f4f5\">\n\
+         <body class=\"nl-page\" style=\"margin:0;padding:0;background:{background}\">\n\
          <table class=\"nl-page\" role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
-         style=\"background:#f4f4f5\"><tr><td align=\"center\" style=\"padding:24px 12px\">\n\
-         <table class=\"nl-card\" role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
-         style=\"width:100%;max-width:600px;background:#ffffff;border-radius:8px\">{logo}\
-         <tr><td class=\"nl-text\" style=\"padding:32px 48px 8px;font-family:{font};font-size:16px;line-height:1.6;\
-         color:{INK};text-align:left\">\n{body}</td></tr>\
-         <tr><td class=\"nl-small nl-footer\" style=\"padding:8px 48px 20px;font-family:{font};font-size:13px;\
+         style=\"background:{background}\"><tr><td align=\"center\" style=\"padding:{around}\">\n\
+         <table class=\"nl-card\" role=\"presentation\" width=\"{width}\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+         style=\"width:100%;max-width:{width}px;background:{card}{edge};border-radius:{radius}px\">{logo}\
+         <tr><td class=\"nl-text\" style=\"padding:{text_padding};font-family:{font};font-size:{size}px;line-height:{line};\
+         color:{ink};text-align:left\">\n{body}</td></tr>\
+         <tr><td class=\"nl-small nl-footer\" style=\"padding:{foot_padding};font-family:{font};font-size:13px;\
          line-height:1.6;color:#5f6670;text-align:left\">{foot}</td></tr></table>\n\
          </td></tr></table>\n</body>\n</html>\n",
         link = dark[0],
         on = dark[2],
-        foot = footer.html_lines(),
     )
+}
+
+/// Whether the blocks are the whole mail, so that the program adds neither logo nor footer (card C8BCAEE4).
+pub fn is_whole(blocks: &[Block]) -> bool {
+    blocks.iter().any(|b| {
+        matches!(
+            b,
+            Block::Page { whole: true, .. } | Block::Logo { .. } | Block::Small { .. }
+        )
+    })
+}
+
+/// The confirmation mail as the editor opens it: the logo and every fixed line stand as blocks of their own, so
+/// that each can be changed, moved and removed. It goes out exactly as before. Mails with their own HTML or plain
+/// text only stay as they are.
+pub fn editable(t: &Template) -> Template {
+    let Some(blocks) = &t.blocks else {
+        return t.clone();
+    };
+    if is_whole(blocks) {
+        return t.clone();
+    }
+    let small = |part| Block::Small {
+        text: String::new(),
+        part: Some(part),
+        look: Default::default(),
+    };
+    let mut out = vec![
+        Block::Page {
+            background: None,
+            card: Default::default(),
+            width: None,
+            look: Default::default(),
+            whole: true,
+        },
+        Block::Logo {
+            media: 0,
+            width: None,
+            align: None,
+            link: String::new(),
+            look: Default::default(),
+        },
+    ];
+    // An earlier "Aussehen der Mail" never reached this mail; it stays without effect.
+    for b in blocks.iter().filter(|b| !matches!(b, Block::Page { .. })) {
+        out.push(b.clone());
+        if matches!(b, Block::Button { .. }) {
+            out.push(small(Part::LinkFallback));
+        }
+    }
+    out.extend([Part::Reason, Part::Contact, Part::Legal].map(small));
+    let text = if t.text == crate::mail_blocks::render_text(blocks) {
+        crate::mail_blocks::render_text(&out)
+    } else {
+        t.text.clone()
+    };
+    Template {
+        subject: t.subject.clone(),
+        text,
+        html: Some(crate::mail_blocks::render_html(
+            &out,
+            &crate::mail_blocks::Context::new(crate::customer::DEFAULT_COLOR),
+        )),
+        blocks: Some(out),
+    }
+}
+
+/// The text version of a whole mail as the program writes it, with the lines from the settings filled in.
+pub fn whole_text(blocks: &[Block], footer: &Footer) -> String {
+    crate::mail_blocks::render_text_with(blocks, &|p| footer.part_text(p))
+}
+
+/// HTML and inline images of a mail whose blocks are the whole of it: the same frame, built from the blocks.
+fn whole_html(
+    blocks: &[Block],
+    v: &Values,
+    footer: &Footer,
+    accent: &str,
+) -> (String, Vec<crate::mailer::InlineImage>) {
+    let mut paper = Paper::default();
+    if let Some(Block::Page {
+        background,
+        card,
+        width,
+        look,
+        ..
+    }) = blocks.first()
+    {
+        paper = Paper {
+            background: background.clone(),
+            card: card.clone(),
+            width: *width,
+            look: look.clone(),
+        };
+    }
+    let mut ctx = crate::mail_blocks::Context::new(accent);
+    ctx.font = footer.font.clone();
+    let shown: Vec<&Block> = blocks
+        .iter()
+        .filter(|b| !matches!(b, Block::Page { .. }))
+        .collect();
+    let footer_from = shown.len() - crate::mail_blocks::footer_run(blocks).min(shown.len());
+    let mut inline: Vec<crate::mailer::InlineImage> = vec![];
+    let (mut top, mut body, mut foot) = (String::new(), String::new(), String::new());
+    for (i, b) in shown.iter().enumerate() {
+        match b {
+            Block::Logo {
+                media,
+                width,
+                align,
+                link,
+                look,
+            } => {
+                let logo = match media {
+                    0 => footer.logo.as_ref(),
+                    id => footer.images.get(id),
+                };
+                let Some(l) = logo else { continue };
+                for image in std::iter::once(l).chain(l.dark.as_deref()) {
+                    let cid = format!("media-{}@newsletter", image.token);
+                    if inline.iter().all(|x| x.cid != cid) {
+                        inline.push(crate::mailer::InlineImage {
+                            cid,
+                            mime: image.mime.clone(),
+                            data: image.data.clone(),
+                        });
+                    }
+                }
+                let flush = i == 0 && align.is_none();
+                let mut images = logo_images(
+                    l,
+                    *width,
+                    if flush {
+                        "display:block"
+                    } else {
+                        "display:inline-block"
+                    },
+                );
+                if !link.trim().is_empty() {
+                    images = format!("<a href=\"{}\">{images}</a>", html_escape(link.trim()));
+                }
+                if flush {
+                    top = logo_row(width.map_or(l.width, u32::from), &images);
+                } else {
+                    let a = match align.unwrap_or_default() {
+                        crate::mail_blocks::Align::Left => "left",
+                        crate::mail_blocks::Align::Center => "center",
+                        crate::mail_blocks::Align::Right => "right",
+                    };
+                    let space = look.space.unwrap_or(16);
+                    body.push_str(&format!(
+                        "<p style=\"margin:0 0 {space}px;text-align:{a};font-size:0;line-height:0\">{images}</p>\n"
+                    ));
+                }
+            }
+            Block::Small { text, part, look } => {
+                let button = crate::mail_blocks::fallback_url(blocks, b);
+                let inner = match (text.trim(), part) {
+                    ("", Some(Part::LinkFallback)) if button.is_some() => {
+                        let url = button.unwrap_or_default();
+                        let url = if url.starts_with("{{") {
+                            url.to_string()
+                        } else {
+                            html_escape(url)
+                        };
+                        format!(
+                            "Falls der Knopf nicht geht: <a class=\"nl-link\" href=\"{url}\" style=\"color:inherit\">{url}</a>"
+                        )
+                    }
+                    ("", Some(p)) => footer.part_html(*p),
+                    ("", None) => String::new(),
+                    (t, _) => crate::mail_blocks::small_lines(t, "inherit"),
+                };
+                if inner.is_empty() {
+                    continue;
+                }
+                let words = look.words_css();
+                if i >= footer_from {
+                    let style = look.space.unwrap_or(12);
+                    foot.push_str(&format!(
+                        "<p style=\"margin:0 0 {style}px{words}\">{inner}</p>"
+                    ));
+                } else {
+                    let space = look.space.unwrap_or(16);
+                    body.push_str(&format!(
+                        "<p class=\"nl-small\" style=\"margin:0 0 {space}px;font-size:13px;color:#5f6670;\
+                         word-break:break-all{words}\">{inner}</p>\n"
+                    ));
+                }
+            }
+            b => {
+                body.push_str(&crate::mail_blocks::render_part(b, &ctx));
+            }
+        }
+    }
+    let body = fill(&body, v, true);
+    let foot = fill(&foot, v, true);
+    let mut html = frame(&top, &body, &foot, footer, accent, &paper);
+    let narrow = crate::mail_blocks::narrow_css(&body);
+    if !narrow.is_empty() {
+        html = html.replacen("</head>", &format!("{narrow}</head>"), 1);
+    }
+    (fill(&html, v, true), inline)
 }
 
 /// The mail as it goes out: placeholders filled, the fixed footer under text and HTML. A mail built from blocks
@@ -1009,9 +1407,35 @@ pub(crate) fn system_frame(body: &str, footer: &Footer, accent: &str) -> String 
 pub fn render(t: &Template, v: &Values, footer: &Footer, accent: &str, to: &str) -> Mail {
     let mut v = v.clone();
     v.customer = sender_name(&v.customer, &footer.contact);
-    let body = format!("{}{}", fill(&t.text, &v, false).trim_end(), footer.text());
+    let whole = t.blocks.as_deref().filter(|b| is_whole(b));
+    let body = match whole {
+        // The person's own text version stays as written; otherwise the settings fill in the lines.
+        Some(b) if t.text == crate::mail_blocks::render_text(b) => {
+            fill(&whole_text(b, footer), &v, false)
+        }
+        // Own text: the lines at the foot of the mail come below it, unless it brings its own.
+        Some(b) => {
+            let own = fill(&t.text, &v, false);
+            let foot = &b[b.len() - crate::mail_blocks::footer_run(b)..];
+            if foot.is_empty() || own.contains("\n-- \n") {
+                own
+            } else {
+                format!(
+                    "{}{}",
+                    own.trim_end(),
+                    fill(&whole_text(foot, footer), &v, false)
+                )
+            }
+        }
+        None => format!("{}{}", fill(&t.text, &v, false).trim_end(), footer.text()),
+    };
     let mut inline = vec![];
     let html = match (&t.blocks, &t.html) {
+        _ if whole.is_some() => {
+            let (html, images) = whole_html(whole.unwrap_or_default(), &v, footer, accent);
+            inline = images;
+            Some(html)
+        }
         (Some(blocks), _) => {
             let body = fill(
                 &system_body(blocks, &v, accent, footer.font.as_deref()),
@@ -1203,6 +1627,20 @@ impl Store {
         Some(logo)
     }
 
+    /// The images that logo blocks name for themselves; one that is gone is left out.
+    pub async fn block_logos(&self, customer: &Customer, blocks: &[Block]) -> HashMap<u64, Logo> {
+        let mut out = HashMap::new();
+        for b in blocks {
+            if let Block::Logo { media, .. } = b
+                && *media != 0
+                && let Some(logo) = self.logo_of(customer, *media).await
+            {
+                out.insert(*media, logo);
+            }
+        }
+        out
+    }
+
     async fn logo_of(&self, customer: &Customer, id: u64) -> Option<Logo> {
         let medium = self.medium(id).await.ok()?;
         match self.public_medium(&medium.token).await {
@@ -1213,6 +1651,7 @@ impl Store {
                     alt => alt.to_string(),
                 };
                 Some(Logo {
+                    path: crate::media::path(&medium.token, &medium.filename),
                     token: medium.token,
                     mime,
                     alt,
@@ -1468,7 +1907,7 @@ impl Store {
             Ok(None) => Some(default()),
             // The reader is waiting for the mail: rather the default than none.
             Err(e) => {
-                tracing::error!("Anmelde-Mail lesen: {e}");
+                tracing::error!("Read signup mail: {e}");
                 Some(default())
             }
         }
@@ -1569,6 +2008,9 @@ pub async fn newsletter_confirm(
     };
     let footer = Footer {
         logo: store.newsletter_logo(customer).await,
+        images: store
+            .block_logos(customer, t.blocks.as_deref().unwrap_or_default())
+            .await,
         ..confirm_footer(customer, sender, None)
     };
     render(&t, &values, &footer, customer.color(), to)
@@ -1664,7 +2106,7 @@ fn welcome_footer(
     }
 }
 
-/// The info mail to a confirmed subscriber who entered a form again; `tag` is the display name when the form
+/// The info mail to a confirmed subscriber who signed up again; `tag` is the display name when the form
 /// brought a new one.
 pub async fn already_subscribed(
     store: &Store,
@@ -2009,6 +2451,38 @@ mod tests {
         );
     }
 
+    /// Card 13A8087A: no rule under the logo in any of the four system mails as they are shipped.
+    #[test]
+    fn default_system_mails_draw_no_line_under_the_logo() {
+        let footer = Footer {
+            logo: Some(Logo {
+                token: "t".into(),
+                path: String::new(),
+                mime: "image/png".into(),
+                data: Vec::new(),
+                alt: "Beispielpraxis".into(),
+                width: 72,
+                height: 72,
+                dark: None,
+            }),
+            ..Footer::default()
+        };
+        for kind in [
+            Kind::Confirm,
+            Kind::Welcome,
+            Kind::UnsubscribeLink,
+            Kind::AlreadySubscribed,
+        ] {
+            let t = default_template(kind, false, true);
+            let html = render(&t, &values(), &footer, "#0054a3", "a@example.test")
+                .html
+                .expect("html mail");
+            for rule in ["<hr", "border-top", "border-bottom"] {
+                assert!(!html.contains(rule), "{kind:?} draws {rule}: {html}");
+            }
+        }
+    }
+
     #[test]
     fn required_link_and_unknown_placeholders_are_refused() {
         let t = |text: &str, html: Option<&str>| Template {
@@ -2041,6 +2515,194 @@ mod tests {
         assert!(validate(Kind::Welcome, &t("Hallo {{topic}}", None)).is_ok());
         assert!(validate(Kind::Welcome, &t("{{confirm_link}}", None)).is_err());
         assert!(validate(Kind::Confirm, &t("{{topic}} {{confirm_link}}", None)).is_err());
+    }
+
+    /// Card C8BCAEE4: everything the frame adds to the confirmation mail becomes blocks of the mail.
+    fn full_footer() -> Footer {
+        let logo = |token: &str| Logo {
+            token: token.into(),
+            path: String::new(),
+            mime: "image/png".into(),
+            data: vec![1],
+            alt: "Beispielpraxis".into(),
+            width: 120,
+            height: 40,
+            dark: None,
+        };
+        Footer {
+            reason: "Sie erhalten diese E-Mail, weil diese Adresse eingetragen wurde.".into(),
+            imprint: Some("https://praxis.example.test/impressum".into()),
+            privacy: Some("https://praxis.example.test/datenschutz".into()),
+            contact: Contact {
+                name: Some("Beispielpraxis".into()),
+                street: Some("Musterweg 1".into()),
+                city: Some("12345 Musterstadt".into()),
+                phone: Some("+49 (0)30 1234567".into()),
+                email: Some("info@praxis.example.test".into()),
+                website: Some("https://praxis.example.test/".into()),
+            },
+            logo: Some(Logo {
+                dark: Some(Box::new(logo("dark"))),
+                ..logo("light")
+            }),
+            ..Footer::default()
+        }
+    }
+
+    fn sent(t: &Template, footer: &Footer) -> Mail {
+        render(t, &values(), footer, "#0054a3", "a@example.test")
+    }
+
+    #[test]
+    fn the_editable_confirmation_mail_goes_out_exactly_as_before() {
+        let footer = full_footer();
+        let mut own = default_template(Kind::Confirm, true, false);
+        own.text = "Mein eigener Text: {{confirm_link}}\n".into();
+        for t in [default_template(Kind::Confirm, false, false), own] {
+            let open = editable(&t);
+            let blocks = open.blocks.as_ref().expect("blocks");
+            assert!(
+                matches!(blocks[0], Block::Page { whole: true, .. }),
+                "{blocks:?}"
+            );
+            assert!(matches!(blocks[1], Block::Logo { .. }), "{blocks:?}");
+            for part in [Part::LinkFallback, Part::Reason, Part::Contact, Part::Legal] {
+                assert!(
+                    blocks
+                        .iter()
+                        .any(|b| matches!(b, Block::Small { part: Some(p), .. } if *p == part)),
+                    "{part:?} missing: {blocks:?}"
+                );
+            }
+            let (before, after) = (sent(&t, &footer), sent(&open, &footer));
+            assert_eq!(after.html, before.html);
+            assert_eq!(after.body, before.body);
+            assert_eq!(after.inline.len(), before.inline.len());
+            // Opening it twice changes nothing.
+            assert_eq!(editable(&open), open);
+        }
+    }
+
+    #[test]
+    fn every_frame_part_of_the_confirmation_mail_can_be_changed_moved_and_removed() {
+        let footer = full_footer();
+        let open = editable(&default_template(Kind::Confirm, false, false));
+        let with = |change: &dyn Fn(&mut Vec<Block>)| {
+            let mut blocks = open.blocks.clone().expect("blocks");
+            change(&mut blocks);
+            let mut t = open.clone();
+            t.text = crate::mail_blocks::render_text(&blocks);
+            t.blocks = Some(blocks);
+            sent(&t, &footer)
+        };
+        let is = |part: Part| move |b: &Block| matches!(b, Block::Small { part: Some(p), .. } if *p == part);
+
+        let no_logo = with(&|b| b.retain(|b| !matches!(b, Block::Logo { .. })));
+        assert!(!no_logo.html.as_ref().unwrap().contains("<img"));
+        assert!(no_logo.inline.is_empty());
+
+        // The legal line removed: gone in HTML and text.
+        let no_legal = with(&|b| b.retain(|b| !is(Part::Legal)(b)));
+        assert!(!no_legal.html.as_ref().unwrap().contains("impressum"));
+        assert!(!no_legal.body.contains("impressum"), "{}", no_legal.body);
+        assert!(no_legal.body.contains("Musterweg 1"), "{}", no_legal.body);
+
+        // Own words instead of the settings, in both versions.
+        let own = with(&|b| {
+            for x in b.iter_mut() {
+                if let Block::Small {
+                    part: Some(Part::Contact),
+                    text,
+                    ..
+                } = x
+                {
+                    *text = "Praxis am Park".into();
+                }
+            }
+        });
+        assert!(own.html.as_ref().unwrap().contains("Praxis am Park"));
+        assert!(!own.html.as_ref().unwrap().contains("Musterweg"));
+        assert!(own.body.contains("Praxis am Park") && !own.body.contains("Musterweg"));
+
+        // Moved above the button: it stands there.
+        let moved = with(&|b| {
+            let at = b.iter().position(is(Part::Reason)).unwrap();
+            let reason = b.remove(at);
+            b.insert(2, reason);
+        });
+        let html = moved.html.unwrap();
+        assert!(html.find("weil diese Adresse").unwrap() < html.find("Fast geschafft").unwrap());
+
+        // Background, card colour and width.
+        let painted = with(&|b| {
+            b[0] = Block::Page {
+                background: Some("#112233".into()),
+                card: crate::mail_blocks::Frame {
+                    background: Some("#fff4d6".into()),
+                    ..Default::default()
+                },
+                width: Some(480),
+                look: Default::default(),
+                whole: true,
+            };
+        });
+        let html = painted.html.unwrap();
+        assert!(html.contains("background:#112233"), "{html}");
+        assert!(html.contains("background:#fff4d6"), "{html}");
+        assert!(html.contains("max-width:480px"), "{html}");
+    }
+
+    #[test]
+    fn the_help_line_goes_out_wherever_it_stands_as_long_as_there_is_a_button() {
+        let footer = full_footer();
+        let open = editable(&default_template(Kind::Confirm, false, false));
+        let mut blocks = open.blocks.clone().expect("blocks");
+        let at = blocks
+            .iter()
+            .position(|b| {
+                matches!(
+                    b,
+                    Block::Small {
+                        part: Some(Part::LinkFallback),
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        let line = blocks.remove(at);
+        blocks.insert(1, line);
+        let mut t = open.clone();
+        t.text = crate::mail_blocks::render_text(&blocks);
+        t.blocks = Some(blocks.clone());
+        let html = sent(&t, &footer).html.unwrap();
+        assert!(html.contains("Falls der Knopf nicht geht"), "{html}");
+
+        // Without any button there is nothing to help with: not sent, and the editor says so.
+        blocks.retain(|b| !matches!(b, Block::Button { .. }));
+        let parts =
+            crate::mail_blocks::canvas_parts(&blocks, &crate::mail_blocks::Context::new("#0054a3"));
+        assert!(
+            parts[1].contains("nur, wenn die Mail einen Knopf hat"),
+            "{}",
+            parts[1]
+        );
+    }
+
+    #[test]
+    fn own_text_does_not_save_a_confirmation_mail_whose_html_lost_the_link() {
+        let open = editable(&default_template(Kind::Confirm, false, false));
+        assert!(validate(Kind::Confirm, &open).is_ok());
+        let mut t = open.clone();
+        t.text = "Selbst geschrieben: {{confirm_link}}".into();
+        assert!(validate(Kind::Confirm, &t).is_ok());
+        t.blocks
+            .as_mut()
+            .unwrap()
+            .retain(|b| !matches!(b, Block::Button { .. }));
+        t.html = None;
+        let (field, message) = validate(Kind::Confirm, &t).unwrap_err();
+        assert_eq!(field, "blocks", "{message}");
+        assert!(message.contains("Bestätigungslink"), "{message}");
     }
 
     #[test]

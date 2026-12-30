@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import Meldung from '../Meldung.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
   import type { CategoryForm } from './form.svelte';
 
   let {
@@ -25,6 +26,6 @@
   <div class="flex flex-wrap items-center gap-3">
     <Button type="submit" form={formId} disabled={form.running}>Speichern</Button>
     {@render children?.()}
-    {#if form.dirty}<span class="text-sm font-medium text-warn" role="status">Ungespeicherte Änderungen</span>{/if}
+    {#if form.dirty}<span class="text-sm font-medium" role="status"><StatusLabel status="warning" word="Ungespeicherte Änderungen" /></span>{/if}
   </div>
 </div>

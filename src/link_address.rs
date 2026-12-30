@@ -475,9 +475,11 @@ pub async fn token_customer(st: &Store, token: &str) -> Result<Option<u64>, Stor
          UNION ALL SELECT c.mandant_id FROM abos a JOIN contacts c ON c.id = a.contact_id \
            WHERE a.confirm_token = ? OR a.unsubscribe_token = ? \
          UNION ALL SELECT mandant_id FROM tag_anmeldungen WHERE token = ? \
+         UNION ALL SELECT c.mandant_id FROM abos a JOIN contacts c ON c.id = a.contact_id WHERE a.used_confirm_token = ? \
          UNION ALL SELECT c.mandant_id FROM former_link_tokens f JOIN contacts c ON c.id = f.contact_id \
            WHERE f.token = ? LIMIT 1",
     )
+    .bind(token)
     .bind(token)
     .bind(token)
     .bind(token)

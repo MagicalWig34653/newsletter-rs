@@ -46,7 +46,7 @@ else
   ORDNER="$(cd "$(dirname "$QUELLE")" && pwd)"
   DATEI=("DATEI=$(basename "$QUELLE")")
 fi
-# Erst prüfen, dann anhalten: eine beschädigte Sicherung fällt hier auf (und noch einmal im Container).
+# Check first, then stop: a damaged backup is noticed here (and once more in the container).
 if [[ ${#DATEI[@]} == 0 ]]; then
   (cd "$ORDNER" && if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi) >/dev/null 2>&1 ||
     fail "$QUELLE: Prüfsummen stimmen nicht, nichts geändert"
@@ -55,7 +55,7 @@ fi
 db_zugang
 
 einspielen() {
-  # shellcheck disable=SC2016  # die Variablen löst die Shell im Container auf
+  # shellcheck disable=SC2016  # the variables are resolved by the shell in the container
   DB_JOB=zurueckspielen db_client "$ORDNER" 'if [ -n "${DATEI:-}" ]; then lesen() { gzip -dc "$DATEI"; }
 else sha256sum -c SHA256SUMS >/dev/null || { echo "FEHLER Prüfsummen stimmen nicht, nichts geändert"; exit 1; }; lesen() { cat database.sql; }; fi
 ziel=${ZIEL_DB:-$DB_N}
@@ -96,7 +96,7 @@ else
   for d in app app-bevorzugt; do
     dienst_da "${STACK}_$d" || continue
     ANHALTEN+=("${STACK}_$d=0")
-    # Zahl aus .env, nicht die laufende: nach einem gescheiterten Versuch steht die App auf 0
+    # Number from .env, not the running one: after a failed attempt the app is at 0
     n="${NEWSLETTER_REPLICAS:-1}"; [[ $d == app ]] || n="${NEWSLETTER_BEVORZUGT_REPLICAS:-1}"
     STARTEN+=("${STACK}_$d=$n")
     DIENSTE_DA+=("$d")
@@ -104,7 +104,7 @@ else
   [[ ${#ANHALTEN[@]} == 0 ]] || { step "App anhalten"; wiederholt docker service scale "${ANHALTEN[@]}" >/dev/null || fail "App nicht angehalten, nichts geändert"; }
   step "Datenbank leeren und Sicherung einspielen"
   einspielen || fail "Einspielen fehlgeschlagen. Die App bleibt angehalten, bis die Datenbank stimmt; dann: docker service scale ${STARTEN[*]}"
-  # Stammt die Sicherung von vor einem Update, hebt die Migration das Schema auf den laufenden Stand.
+  # If the backup is from before an update, the migration lifts the schema to the running state.
   if fest "${NEWSLETTER_IMAGE_TAG:-}" && dienst_da "${STACK}_migrate"; then
     (migrieren "$NEWSLETTER_IMAGE_TAG") ||
       fail "Die Daten sind eingespielt, die Migration nicht. Die App bleibt angehalten; nach dem Beheben: docker service scale ${STARTEN[*]}"

@@ -1,33 +1,33 @@
-//! Einstellungen der ganzen Installation (nur Superadmin): öffentlicher Assistenten-Zugang (`/mcp`), erlaubte
-//! Foto-Quellen und zusätzliche Proxys. Sie gelten nur in der Verwaltung (Seite „Server“). Eine Änderung wirkt ohne
-//! Neustart: in der Replik, die sie speichert, sofort, in weiteren Repliken nach höchstens `NACHLESEN`
-//! (`laufend_lesen`).
+//! Settings of the whole installation (superadmin only): public assistant access (`/mcp`), allowed photo sources and
+//! additional proxies. They exist only in the administration (page „Server“). A change takes effect without a restart:
+//! immediately in the replica that stores it, in other replicas after at most `NACHLESEN` (`laufend_lesen`).
 
 use crate::benutzer::protokollieren;
 use crate::mailserver::MANDANT;
 use crate::proxy::TrustedProxies;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 const MCP_HTTP: &str = "mcp_http";
 const FOTO_QUELLEN: &str = "foto_quellen";
 const PROXYS: &str = "proxys_zusatz";
 const INTERNE_MAILSERVER: &str = "interne_mailserver";
-/// Abstand, in dem jede Replik die Einstellungen neu liest.
+/// Interval at which every replica rereads the settings.
 const NACHLESEN: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Änderung aus der Verwaltung. `None`: bleibt; leerer Text: Liste leeren.
+/// Change from the administration. `None`: stays; empty text: clear the list.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct Aenderung {
-    /// In der Oberfläche „Assistenten-Zugang“.
+    /// In the UI „Assistenten-Zugang“.
     #[serde(alias = "assistent_http")]
     pub mcp_http: Option<bool>,
     pub foto_quellen: Option<String>,
     pub proxys: Option<String>,
-    /// In der Oberfläche „Mailserver im eigenen Netz“: erlaubt Mailserver-Ziele im eigenen Rechner und in privaten
-    /// Netzen (eigenes Relay des Betreibers).
+    /// In the UI „Mailserver im eigenen Netz“: allows mail server targets on the own machine and in private networks
+    /// (the operator's own relay).
     pub interne_mailserver: Option<bool>,
 }
 
@@ -40,13 +40,15 @@ impl Aenderung {
     }
 }
 
-/// Stand der Einstellungen im Speicher des laufenden Prozesses.
+/// State of the settings in the memory of the running process.
 #[derive(Debug, Default)]
 pub struct Installation {
+    /// Whether the domain of a new address can take mail (card 103686A2); off until a start turns it on.
+    pub address_check: crate::domain_check::DomainCheck,
     mcp_http: AtomicBool,
-    /// Freigabe des Betreibers (Seite „Server“): Mailserver-Ziele im eigenen Rechner und in privaten Netzen.
+    /// The operator's approval (page „Server“): mail server targets on the own machine and in private networks.
     interne_ziele: AtomicBool,
-    /// Testhaken des E2E-Baus (`NEWSLETTER_MAILSERVER_INTERN`), unabhängig von der Datenbank.
+    /// Test hook of the E2E build (`NEWSLETTER_MAILSERVER_INTERN`), independent of the database.
     interne_ziele_test: AtomicBool,
     /// Test hook of the E2E build (`NEWSLETTER_LINK_CHECK_LOCAL`): the check of a customer address connects to
     /// this listening address instead of the entered one.
@@ -59,14 +61,20 @@ pub struct Installation {
     /// `NEWSLETTER_CLAUDE_TIMEOUT_MS`) change it.
     claude_api: RwLock<crate::ai_assist::Endpoint>,
     foto_quellen: RwLock<Vec<String>>,
-    /// Zusätze zu den automatisch erkannten privaten Netzen.
+    /// Additions to the automatically detected private networks.
     zusatz: RwLock<TrustedProxies>,
+    /// How often each person (0: the assistant on this machine) loaded the look of a website since when.
+    look_requests: Mutex<HashMap<u64, (DateTime<Utc>, u32)>>,
 }
 
+/// Requests for the look of a website per person and minute, administration and assistant together.
+const LOOKS_PER_MINUTE: u32 = 10;
+
 impl Installation {
-    /// Für Tests und den Start ohne Datenbankwerte.
+    /// For tests and for startup without database values.
     pub fn neu(mcp_http: bool, foto_quellen: Vec<String>, zusatz: TrustedProxies) -> Arc<Self> {
         Arc::new(Installation {
+            address_check: Default::default(),
             mcp_http: AtomicBool::new(mcp_http),
             interne_ziele: AtomicBool::new(false),
             interne_ziele_test: AtomicBool::new(false),
@@ -76,7 +84,17 @@ impl Installation {
             claude_api: RwLock::new(crate::ai_assist::Endpoint::default()),
             foto_quellen: RwLock::new(foto_quellen),
             zusatz: RwLock::new(zusatz),
+            look_requests: Mutex::default(),
         })
+    }
+
+    /// Counts a request for the look of a website; false when this person asked too often.
+    pub fn may_load_look(&self, person: Option<u64>, now: DateTime<Utc>) -> bool {
+        let mut seen = self.look_requests.lock().unwrap_or_else(|e| e.into_inner());
+        seen.retain(|_, (start, _)| (now - *start).abs() < chrono::Duration::minutes(1));
+        let (_, n) = seen.entry(person.unwrap_or(0)).or_insert((now, 0));
+        *n += 1;
+        *n <= LOOKS_PER_MINUTE
     }
 
     pub async fn laden(st: &Store) -> Result<Arc<Self>, StoreError> {
@@ -85,13 +103,13 @@ impl Installation {
         Ok(i)
     }
 
-    /// Liest den Stand aus der Datenbank (nach dem Start, im Swarm sobald das Schema steht).
+    /// Reads the state from the database (after startup, in Swarm as soon as the schema exists).
     pub async fn neu_lesen(&self, st: &Store) -> Result<(), StoreError> {
         let rows: Vec<(String, String)> = sqlx::query_as("SELECT name, wert FROM einstellungen")
             .fetch_all(st.pool())
             .await?;
         let wert = |n: &str| rows.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
-        // Was in der Datenbank steht, wurde beim Speichern geprüft; ein kaputter Wert schaltet nur ab.
+        // What is in the database was checked when stored; a broken value only switches off.
         let quellen = crate::media::sources(wert(FOTO_QUELLEN).unwrap_or("")).unwrap_or_default();
         let zusatz = TrustedProxies::parse(wert(PROXYS).unwrap_or("")).unwrap_or_default();
         self.mcp_http
@@ -103,8 +121,8 @@ impl Installation {
         Ok(())
     }
 
-    /// Liest den Stand laufend neu, damit Änderungen aus anderen Repliken ankommen. Ein Fehler (Datenbank weg,
-    /// Schema noch nicht da) wird einmal gemeldet; bis dahin gilt der letzte Stand.
+    /// Rereads the state continuously, so that changes from other replicas arrive. An error (database gone, schema not
+    /// there yet) is reported once; until then the last state applies.
     pub fn laufend_lesen(self: Arc<Self>, st: Store) {
         tokio::spawn(async move {
             let mut gemeldet = false;
@@ -113,7 +131,7 @@ impl Installation {
                 match self.neu_lesen(&st).await {
                     Ok(()) => gemeldet = false,
                     Err(e) if !gemeldet => {
-                        tracing::warn!("Einstellungen der Installation nachlesen: {e}");
+                        tracing::warn!("Reload installation settings: {e}");
                         gemeldet = true;
                     }
                     Err(_) => {}
@@ -122,7 +140,7 @@ impl Installation {
         });
     }
 
-    /// Testhaken: schaltet interne Mailserver-Ziele frei (`NEWSLETTER_MAILSERVER_INTERN=an`, nur im E2E-Bau).
+    /// Test hook: enables internal mail server targets (`NEWSLETTER_MAILSERVER_INTERN=an`, E2E build only).
     pub fn interne_ziele_erlauben(&self, an: bool) {
         self.interne_ziele_test.store(an, Ordering::Relaxed);
     }
@@ -175,13 +193,13 @@ impl Installation {
         }
     }
 
-    /// Sind Mailserver-Ziele im eigenen Rechner und in privaten Netzen erlaubt? Nur nach Freigabe des Betreibers.
+    /// Are mail server targets on the own machine and in private networks allowed? Only after the operator's approval.
     pub fn interne_ziele(&self) -> bool {
         self.interne_ziele.load(Ordering::Relaxed)
             || self.interne_ziele_test.load(Ordering::Relaxed)
     }
 
-    /// Die Freigabe des Betreibers allein (ohne Testhaken), wie sie die Seite „Server“ zeigt.
+    /// The operator's approval alone (without the test hook), as the page „Server“ shows it.
     pub fn interne_ziele_freigegeben(&self) -> bool {
         self.interne_ziele.load(Ordering::Relaxed)
     }
@@ -194,12 +212,12 @@ impl Installation {
         self.foto_quellen.read().expect("Sperre").clone()
     }
 
-    /// Proxys, deren `X-Forwarded-For` zählt: private Netze und die Zusätze.
+    /// Proxies whose `X-Forwarded-For` counts: private networks and the additions.
     pub fn proxys(&self) -> TrustedProxies {
         TrustedProxies::automatic(self.zusatz.read().expect("Sperre").clone())
     }
 
-    /// Die Zusätze als Text, wie sie in der Verwaltung stehen.
+    /// The additions as text, as they appear in the administration.
     pub fn proxys_zusatz_text(&self) -> String {
         self.zusatz
             .read()
@@ -211,9 +229,9 @@ impl Installation {
             .join(", ")
     }
 
-    /// Prüft und speichert die Änderung und übernimmt sie sofort im Speicher. Fehlertext in Alltagssprache;
-    /// bei einem Fehler ändert sich nichts. `public_url` ist die Adresse der Installation (der öffentliche
-    /// Zugang geht über Tokens und Passwörter und braucht deshalb https).
+    /// Checks and stores the change and applies it in memory immediately. Error text in everyday language; on error
+    /// nothing changes. `public_url` is the address of the installation (public access works with tokens and passwords
+    /// and therefore needs https).
     pub async fn setzen(
         &self,
         st: &Store,
@@ -307,7 +325,7 @@ impl Installation {
     }
 }
 
-/// Der öffentliche Zugang braucht eine https-Adresse (lokal reicht http) ohne Pfad.
+/// Public access needs an https address (http is enough locally) without a path.
 pub fn mcp_adresse_pruefen(public_url: &str) -> Result<(), String> {
     let u = url::Url::parse(public_url).map_err(|_| format!("Adresse ungültig: {public_url:?}"))?;
     let lokal = matches!(

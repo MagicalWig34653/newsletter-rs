@@ -10,7 +10,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, link, useWideFont, menuOf } from '../scripts/browser-hilfen.mjs';
+import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, link, useWideFont, menuOf, mailView } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, LAYOUT_IMAGES: IMAGES, LAYOUT_REPORT_ONLY, RELEASE_IMAGES } = process.env;
 assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK, 'environment incomplete');
@@ -132,7 +132,7 @@ const MENU = [
   ['', ['Übersicht']],
   ['Adressen', ['Empfänger', 'Tags', 'Formulare', 'Import']],
   ['E-Mails', ['Entwürfe', 'Versände', 'Vorlagen', 'Medien', 'Mails an Leser']],
-  ['Verwaltung', ['Absender', 'Personen & Rechte', 'Mailserver', 'Newsletter', 'Server', 'Protokoll', 'Schutz vor Bots', 'Einstellungen']],
+  ['Verwaltung', ['Absender', 'Personen & Rechte', 'Mailserver', 'Domains & Website', 'Newsletter', 'Server', 'Protokoll', 'Schutz vor Bots', 'Einstellungen']],
 ];
 {
   const nav = p.getByRole('navigation', { name: 'Hauptnavigation' });
@@ -194,6 +194,7 @@ const ROUTES = [
   ['newsletters', 'newsletter'],
   ['server', 'server'],
   ['settings', 'settings'],
+  ['domains', 'domains-and-website'],
   ['account', 'account'],
 ];
 
@@ -701,11 +702,12 @@ if (!LAYOUT_REPORT_ONLY) {
     const at = `at ${size.width}x${size.height}${wide ? ' in a wide font' : ''}`;
     // This draft has pasted HTML: the mail editor opens on „Text ändern“ (card 51A9F673) with the mail on screen,
     // and its HTML has the whole width (card 8F14B715).
-    await onScreen(p.getByRole('group', { name: 'Art' }), `editor modes ${at}`);
+    // The other views of the mail are in „⋯“ (card BB05585F).
+    await onScreen(p.getByRole('button', { name: 'Mehr', exact: true }), `editor modes ${at}`);
     const wanted = size.height >= 900 ? 298 : 260;
     const mail = await p.getByRole('region', { name: 'Text ändern' }).locator('iframe').boundingBox();
     assert.ok(Math.min(mail.y + mail.height, size.height) - mail.y >= wanted, `mail to change not ${wanted} px in view ${at}`);
-    await p.getByRole('group', { name: 'Art' }).getByRole('button', { name: 'HTML', exact: true }).click();
+    await mailView(p, 'HTML');
     // The code takes the whole width, the preview follows below it (card 8F14B715; beside it only in fullscreen).
     for (const [what, part] of [['HTML field', p.getByLabel('HTML der Mail', { exact: true })]]) {
       const box = await part.boundingBox();
@@ -713,13 +715,12 @@ if (!LAYOUT_REPORT_ONLY) {
       assert.ok(shown >= wanted, `${what} only ${shown} px in view ${at}, wanted ${wanted}`);
     }
     await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
-    await onScreen(p.locator('.mail-save'), `save button ${at}`);
     await onScreen(p.getByRole('button', { name: /Test-Mail an mich|Erneut senden/ }), `test mail ${at}`);
     await onScreen(p.getByLabel('Code aus der Test-Mail'), `code field ${at}`);
-    await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
+    await onScreen(p.getByRole('button', { name: /^An .* senden$/ }), `release ${at}`);
     // Who gets it is said in the column; the tags to choose from open on request, without the page scrolling.
     const send = p.getByRole('region', { name: 'Versand', exact: true });
-    await onScreen(send.getByText('Alle, die den Newsletter abonniert haben.'), `audience ${at}`);
+    await onScreen(send.getByText('Alle Angemeldeten', { exact: true }), `audience ${at}`);
     const tag = send.getByRole('checkbox', { name: /Sommerfest/ });
     assert.equal(await tag.isVisible(), false, `tag choice open before it was asked for ${at}`);
     await send.getByRole('button', { name: 'Ändern', exact: true }).click();
@@ -730,7 +731,7 @@ if (!LAYOUT_REPORT_ONLY) {
     await send.getByRole('button', { name: 'Fertig', exact: true }).click();
     await tag.waitFor({ state: 'hidden' });
     // Test mail, code and release stay in view with the tag choice closed again.
-    await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release after the tag choice ${at}`);
+    await onScreen(p.getByRole('button', { name: /^An .* senden$/ }), `release after the tag choice ${at}`);
   }
   // A long list scrolls in its own area: the last row is reachable and the page stays where it is.
   await p.setViewportSize(SIZES[1]);
@@ -789,8 +790,7 @@ if (!LAYOUT_REPORT_ONLY) {
       const at = `at ${size.width}x${size.height} with the sidebar ${sidebarWidth} px`;
       assert.equal(await widthOf(p.locator('main')), size.width - sidebarWidth - 12, `draft does not use the whole width ${at}`);
       assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth), `page scrolls ${at}`);
-      await onScreen(p.locator('.mail-save'), `save button ${at}`);
-      await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
+      await onScreen(p.getByRole('button', { name: /^An .* senden$/ }), `release ${at}`);
       await p.keyboard.press('ControlOrMeta+b');
     }
   }
@@ -836,7 +836,7 @@ if (!LAYOUT_REPORT_ONLY) {
 
   // Links that look like buttons are as high as their neighbours.
   await open('senders');
-  check(await height(page.getByRole('link', { name: 'DNS-Einträge' }).first()) >= 44, 'the link button „DNS-Einträge“ is lower than 44 px');
+  check(await height(page.getByRole('link', { name: 'DNS-Prüfung' }).first()) >= 44, 'the link button „DNS-Prüfung“ is lower than 44 px');
 
   await open(`recipients/${firstRecipient}`);
   check(await page.locator('main h1 wbr').count() === 1, 'a long address has no break point before the @');
@@ -871,6 +871,8 @@ if (!LAYOUT_REPORT_ONLY) {
   for (const scheme of ['light', 'dark']) {
     await setScreenshotColorScheme(page, scheme);
     await open('drafts');
+    // Ticking starts with „Auswählen“ (card BB05585F).
+    await page.getByRole('button', { name: 'Auswählen', exact: true }).click();
     const box = page.locator('main [data-slot="checkbox"]').first();
     await box.waitFor();
     const contrasts = await box.evaluate((e) => {
@@ -1000,29 +1002,27 @@ if (!LAYOUT_REPORT_ONLY) {
   assert.equal(await p.locator('.app-topbar').isVisible(), false, 'top bar on the laptop');
   const side = p.getByRole('complementary', { name: 'Seitenleiste' });
   for (const name of ['Darstellung ändern', 'Seitenleiste einklappen', 'Abmelden']) assert.ok(await side.getByRole('button', { name }).isVisible(), `${name} in the sidebar`);
-  assert.equal(await p.locator('.bottom-bar').isVisible(), false, 'bottom bar on the laptop');
   // Orange belongs to the administration and not to the accent colour of the settings: main button, icon of the
   // current area, most important figure. Every other icon and entry is grey.
   const accent = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--akzent').trim());
   assert.ok(accent, 'the accent colour of the settings is still delivered');
-  assert.equal(await colour(p.locator('main').getByRole('link', { name: 'Neuer Entwurf' }), 'backgroundColor'), 'rgb(244, 130, 47)', 'main button');
+  assert.equal(await colour(p.locator('main').getByRole('link', { name: 'Weiterschreiben' }), 'backgroundColor'), 'rgb(207, 68, 0)', 'main button');
   assert.equal(await colour(side.locator('[aria-current="page"] svg'), 'color'), 'rgb(160, 63, 0)', 'icon of the current area');
   assert.equal(await colour(side.getByRole('link', { name: 'Tags' }).locator('svg'), 'color'), 'rgb(86, 100, 104)', 'other icons');
-  // Phone: the four main areas at the bottom; tablet: the same four in the top bar.
-  for (const [size, bar] of [[{ width: 390, height: 844 }, 'nav.bottom-bar[aria-label="Hauptbereiche"]'], [{ width: 800, height: 900 }, '.app-topbar nav[aria-label="Hauptbereiche"]']]) {
+  // Phone: only „Menü“, nothing with the areas; tablet: the four main areas in the top bar (card 6623D0B7).
+  for (const [size, areas] of [[{ width: 390, height: 844 }, []], [{ width: 800, height: 900 }, ['Übersicht', 'Empfänger', 'Entwürfe', 'Versände']]]) {
     await p.setViewportSize(size);
     await p.goto(`${BASE}/admin/`);
     await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
-    const links = p.locator(`${bar} a`);
-    assert.deepEqual((await links.allInnerTexts()).map((t) => t.trim()), ['Übersicht', 'Empfänger', 'Entwürfe', 'Versände'], bar);
-    assert.ok(await links.first().isVisible(), `${bar} hidden at ${size.width}`);
+    const links = p.getByRole('navigation', { name: 'Hauptbereiche' }).filter({ visible: true }).locator('a');
+    assert.deepEqual((await links.allInnerTexts()).map((t) => t.trim()), areas, `main areas at ${size.width}`);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `sideways scrolling at ${size.width}`);
   }
 }
 
 // ---------------------------------------------------------------- One main button, writing first, true preview (card 43D0909A)
 {
-  const ORANGE = 'rgb(244, 130, 47)';
+  const ORANGE = 'rgb(207, 68, 0)';
   const background = (locator) => locator.evaluate((e) => getComputedStyle(e).backgroundColor);
   await p.setViewportSize(SIZES[0]);
   await setScreenshotColorScheme(p, 'light');
@@ -1058,7 +1058,7 @@ if (!LAYOUT_REPORT_ONLY) {
   await canvas.waitFor();
   const top = (await canvas.boundingBox()).y;
   assert.ok(top < 600, `the mail of a new draft starts at ${Math.round(top)} px on the phone`);
-  const choose = p.getByRole('button', { name: 'Empfänger wählen' });
+  const choose = p.getByRole('button', { name: 'Ändern', exact: true });
   assert.equal(await choose.getAttribute('aria-expanded'), 'false');
   await choose.click();
   await p.getByRole('checkbox', { name: /Sommerfest/ }).first().waitFor();
@@ -1068,7 +1068,7 @@ if (!LAYOUT_REPORT_ONLY) {
     // Contrast of two stacks of colours, each painted over one another.
     const contrast = (locator, below, above) => locator.evaluate((e, [below, above]) => {
       const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-      const value = (name) => name === 'edge' ? getComputedStyle(e).borderTopColor : name === 'fill' ? getComputedStyle(e).backgroundColor
+      const value = (name) => name === 'edge' ? getComputedStyle(e).borderTopColor : name === 'fill' ? getComputedStyle(e).backgroundColor : name === 'marker' ? getComputedStyle(e, '::before').backgroundColor
         : name.startsWith('--') ? getComputedStyle(e).getPropertyValue(name) : name;
       const [one, two] = [below, above].map((colors) => {
         for (const color of colors) { canvas.fillStyle = value(color); canvas.fillRect(0, 0, 1, 1); }
@@ -1081,13 +1081,17 @@ if (!LAYOUT_REPORT_ONLY) {
     await setScreenshotColorScheme(p, 'dark');
     await p.goto(`${BASE}/admin/drafts/new`);
     await settle();
-    for (const name of ['Überschrift und Text', 'HTML einfügen']) {
-      const edge = await contrast(p.getByRole('button', { name }), ['#ffffff'], ['#ffffff', 'edge']);
+    // The first way is the main button and stands out by its fill; the other one needs its edge.
+    for (const [name, what] of [['Überschrift und Text', 'fill'], ['Fertige Mail einfügen', 'edge']]) {
+      const edge = await contrast(p.getByRole('button', { name }), ['#ffffff'], ['#ffffff', what]);
       assert.ok(edge >= 1.15, `dark: „${name}“ on the empty mail has no visible edge (${edge.toFixed(2)}:1)`);
     }
     await p.goto(`${BASE}/admin/`);
     await settle();
-    const chosen = await contrast(p.getByRole('button', { name: '30 Tage', exact: true }), ['--desk', '--wash'], ['--desk', '--wash', 'fill']);
+    // The chosen entry is marked by the surface that glides under it (`segmented.ts`).
+    await p.getByTestId('figures-toggle').click();
+    const periods = p.getByRole('group', { name: 'Zeitraum der Diagramme' });
+    const chosen = await contrast(periods, ['--desk', '--wash'], ['--desk', '--wash', 'marker']);
     assert.ok(chosen >= 3, `dark: the chosen period stands out by ${chosen.toFixed(2)}:1 only`);
     await setScreenshotColorScheme(p, 'light');
     await p.setViewportSize({ width: 390, height: 844 });
