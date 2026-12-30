@@ -326,15 +326,8 @@ assert.match(state.html, /Höchstens einmal im Monat/);
 assert.equal(await dialog(chef).getByText('gilt er erst nach', { exact: false }).count(), 0, 'nothing waits any more');
 await images('published', chef);
 const live = button(chef, 'Auf der echten Seite ansehen');
-// On a phone the button stands below everything, and what it opens above everything: the dialog goes there.
-await chef.setViewportSize(PHONE);
 await live.click();
 await prompt.getByText('Es gibt keinen Entwurf.', { exact: false }).waitFor();
-await until(() => prompt.evaluate((e) => e.getBoundingClientRect().top >= 0 && e.contains(document.activeElement)), 'what the button opened is in view and has the focus');
-await dialog(chef).getByRole('heading', { name: 'HTML-Vorlage für alle Formulare' }).evaluate((e) => {
-  if (e.getBoundingClientRect().top < 0) throw new Error('the title of the dialog is out of view');
-});
-await chef.setViewportSize(DESKTOP);
 await button(chef, 'Zurück').click();
 // The website shows it, and signing up works there.
 await visit();
@@ -357,6 +350,9 @@ await live.click();
 const linkField = chef.getByLabel('Link zur Vorschau auf Ihrer Seite');
 await linkField.waitFor();
 assert.ok((await linkField.inputValue()).startsWith(`${PAGE}?nl-preview=`));
+// What the button opened stands at the top of the dialog, and nothing above it has scrolled away.
+const top = await dialog(chef).evaluate((d) => ({ scrolled: d.scrollTop, focus: d.querySelector('[data-testid=form-template-prompt]').contains(document.activeElement) }));
+assert.deepEqual(top, { scrolled: 0, focus: true });
 await button(chef, 'Andere Seite').click();
 const liveAddress = chef.getByLabel('Adresse der Seite, auf der „Startseite“ steht');
 tolerate = true;

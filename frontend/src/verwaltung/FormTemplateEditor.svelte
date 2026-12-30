@@ -358,7 +358,8 @@
   });
 
   const frameElements: Record<string, HTMLIFrameElement> = {};
-  /** What a button opens stands at the top, the buttons at the bottom: go there, and take the focus of the button along. */
+  /** The button that opened this is gone. Without a focus of its own the dialog would jump to the first field in here
+   *  and push its title out of view. */
   function arrive(node: HTMLElement) {
     node.focus({ preventScroll: true });
     node.closest('[data-slot=dialog-content]')?.scrollTo(0, 0);
