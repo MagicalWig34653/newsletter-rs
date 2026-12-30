@@ -1083,7 +1083,11 @@ fn system_body(
 /// 24 px). One font family, no rule lines.
 pub(crate) fn system_frame(body: &str, footer: &Footer, accent: &str) -> String {
     let logo = footer.logo.as_ref().map_or(String::new(), |l| {
-        logo_row(l.width, &logo_images(l, None, "display:block"))
+        logo_row(
+            l.width,
+            crate::mail_blocks::Align::Left,
+            &logo_images(l, None, "display:block"),
+        )
     });
     frame(
         &logo,
@@ -1123,12 +1127,17 @@ fn logo_images(l: &Logo, width: Option<u16>, display: &str) -> String {
     }
 }
 
-/// The usual place of a logo: the first row of the card, half its width from the left.
-fn logo_row(width: u32, images: &str) -> String {
-    format!(
-        "<tr><td style=\"padding:0 0 0 {left}px;font-size:0;line-height:0\">{images}</td></tr>",
-        left = width / 2,
-    )
+/// The place of a logo at the top: the first row of the card, flush at its upper edge; on the left or right half its
+/// width from that edge.
+fn logo_row(width: u32, align: crate::mail_blocks::Align, images: &str) -> String {
+    use crate::mail_blocks::Align;
+    let half = width / 2;
+    let cell = match align {
+        Align::Left => format!("<td style=\"padding:0 0 0 {half}px;"),
+        Align::Center => "<td align=\"center\" style=\"padding:0;".to_string(),
+        Align::Right => format!("<td align=\"right\" style=\"padding:0 {half}px 0 0;"),
+    };
+    format!("<tr>{cell}font-size:0;line-height:0\">{images}</td></tr>")
 }
 
 /// How the card looks; without a value as system mails always did.
@@ -1338,26 +1347,34 @@ fn whole_html(
                         });
                     }
                 }
-                let flush = i == 0 && align.is_none();
+                use crate::mail_blocks::Align;
+                // At the top it always stands in the bleed; the alignment only moves it sideways (card EC0B2887).
+                let flush = i == 0;
                 let mut images = logo_images(
                     l,
                     *width,
-                    if flush {
-                        "display:block"
-                    } else {
-                        "display:inline-block"
+                    match (flush, align.unwrap_or_default()) {
+                        (false, _) => "display:inline-block",
+                        // Margins, not `text-align`: the logo for dark is shown as a block too.
+                        (true, Align::Left) => "display:block",
+                        (true, Align::Center) => "display:block;margin:0 auto",
+                        (true, Align::Right) => "display:block;margin:0 0 0 auto",
                     },
                 );
                 if !link.trim().is_empty() {
                     images = format!("<a href=\"{}\">{images}</a>", html_escape(link.trim()));
                 }
                 if flush {
-                    top = logo_row(width.map_or(l.width, u32::from), &images);
+                    top = logo_row(
+                        width.map_or(l.width, u32::from),
+                        align.unwrap_or_default(),
+                        &images,
+                    );
                 } else {
                     let a = match align.unwrap_or_default() {
-                        crate::mail_blocks::Align::Left => "left",
-                        crate::mail_blocks::Align::Center => "center",
-                        crate::mail_blocks::Align::Right => "right",
+                        Align::Left => "left",
+                        Align::Center => "center",
+                        Align::Right => "right",
                     };
                     let space = look.space.unwrap_or(16);
                     body.push_str(&format!(

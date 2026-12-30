@@ -398,12 +398,12 @@
   const hasPage = $derived(blocks?.[0]?.type === 'page');
   // A mail made of blocks only is inset like the finished one: up to a card of 456 px (a 480 px window) 24 px.
   const readerMail = $derived(!!blocks && isWhole(blocks));
-  /** A logo at the very top starts at the upper edge of the card. */
+  /** A logo at the very top starts at the upper edge of the card, however it is aligned. */
   const flushLogo = $derived.by(() => {
     const at = hasPage ? 1 : 0;
     const first = blocks?.[at];
     // Without a picture there is only the editor's note, which keeps its inset.
-    return readerMail && first?.type === 'logo' && !first.align && !!parts[at]?.includes('<img');
+    return readerMail && first?.type === 'logo' && !!parts[at]?.includes('<img');
   });
   let cardWidth = $state(0);
   const kinds = $derived(blocks && isWhole(blocks) ? [...blockKinds, ...frameKinds(blocks)] : blockKinds);
@@ -668,7 +668,7 @@
         {:else if blocks && selected !== null && blocks[selected]}
           <div class="scroll-mt-20 border-b pb-4" bind:this={settingsBox}>
             {#key keys[selected]}
-              <BlockSettings {target} defaults={partDefaults} flush={flushLogo && selected === (hasPage ? 1 : 0)} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
+              <BlockSettings {target} defaults={partDefaults} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
             {/key}
           </div>
         {:else if blocks?.length}
@@ -715,7 +715,7 @@
             <Button type="button" variant="outline" size="sm" class="ml-auto pointer-coarse:h-11" onclick={() => (selected = null)}>Fertig</Button>
           </div>
           {#key keys[selected]}
-            <BlockSettings {target} defaults={partDefaults} flush={flushLogo && selected === (hasPage ? 1 : 0)} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
+            <BlockSettings {target} defaults={partDefaults} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
           {/key}
         </div>
     {/if}
