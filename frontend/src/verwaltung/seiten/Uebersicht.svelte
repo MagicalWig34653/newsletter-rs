@@ -292,7 +292,8 @@
     },
     next_send: null,
     hat_entwurf: true,
-    open_draft: { id: 0, subject: 'Newsletter der Beispielpraxis', saved_at: '2026-12-14T10:00:00' },
+    // Short, and saved today: the usual line, so the placeholder does not wrap where the content will not.
+    open_draft: { id: 0, subject: 'Unser Newsletter', saved_at: new Date().toISOString().slice(0, 19) },
     drafts: { total: 1, ready: 0 },
     heute_gesendet: 1234,
     new_subscribers_30d: 123,
