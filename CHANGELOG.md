@@ -42,6 +42,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Die Liste der Einträge steht nur noch hier. Unter „Absender“ bleiben der Stand (in Ordnung, fehlt, falsch, nicht
   geprüft) und ein Link direkt zur Karte der Domain.
 - „Domain hinzufügen“ bereitet eine Domain vor. Entfernen geht nur, solange nichts sie nutzt.
+- Auf der Karte einer neuen Domain steht der nächste Schritt („Absender anlegen“) mit Knopf.
+- „Einträge kopieren“ gibt die offenen DNS-Einträge als fertigen Text zum Weitergeben aus. Jede Zeile nennt ihren Zweck
+  (SPF, DKIM, DMARC, MX). Ohne Antwort des Namensdienstes wird kein Wert angeboten, der einen vorhandenen Eintrag
+  ersetzen könnte.
 - Fehlt bei einer genutzten Domain ein Eintrag, steht das mit ihrem Namen auch in der Übersicht. Der Assistent kann dasselbe.
 - Gibt der Namensdienst keine verlässliche Antwort, heißt es „nicht geprüft“, nie „in Ordnung“. Das gilt auch für die
   Prüfung unter „Absender“.
