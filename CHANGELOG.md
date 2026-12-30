@@ -5,6 +5,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### HTML-Vorlage: Adresse der Website wird vorgeschlagen
+- Das Feld „Aussehen Ihrer Website: Adresse der Seite“ schlägt alle eingetragenen Websites vor; bei genau einer steht
+  sie schon darin. Unterseiten lassen sich weiter eintippen. Geladen wird erst mit „Aussehen laden“.
+
 ### Entwürfe als Kacheln oder Liste
 - Unter „Entwürfe“ wählen Sie „Kacheln“ oder „Liste“; jeder Entwurf zeigt eine kleine Vorschau seiner Mail. Die Wahl
   merkt sich der Browser. Dazu stehen Empfänger, Stand der Test-Mail und „Geändert von“ da, auch für den KI-Assistenten.

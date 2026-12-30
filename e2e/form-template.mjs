@@ -126,7 +126,7 @@ const NEUTRAL = 'https://www.ihre-praxis.de/';
 const WEBSITE_CASES = [
   { name: 'none', hosts: [], value: '', placeholder: NEUTRAL },
   { name: 'one', hosts: ['www.example.test'], value: 'https://www.example.test/', placeholder: NEUTRAL },
-  { name: 'several', hosts: ['www.example.test', 'shop.example.test'], value: '', placeholder: 'Website wählen oder Adresse eintippen' },
+  { name: 'several', hosts: ['www.example.test', 'shop.example.test'], value: '', placeholder: 'Wählen oder eintippen' },
 ];
 /** The field with no, one and several registered websites; typing stays free and nothing loads by itself. */
 async function addressField(p, engine) {
