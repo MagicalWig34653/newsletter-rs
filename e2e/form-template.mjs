@@ -127,7 +127,7 @@ const address = (p) => p.getByLabel('Aussehen Ihrer Website: Adresse der Seite')
 const lookHint = (p) => p.getByTestId('form-look-status').textContent();
 // The hint names the next step: typing an address while the field is empty, loading it once it stands there.
 const ENTER = /Tragen Sie die Adresse einer Ihrer erlaubten Seiten ein/;
-const LOAD = /Klicken Sie auf „Aussehen laden“/;
+const LOAD = /Laden Sie es mit „Aussehen laden“/;
 const suggestions = (p) => address(p).evaluate((e) => [...(e.list?.options ?? [])].map((o) => o.value));
 const NEUTRAL = 'https://www.ihre-praxis.de/';
 const WEBSITE_CASES = [
