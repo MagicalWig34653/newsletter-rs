@@ -467,7 +467,12 @@ async fn text_edit_shows_reader_mails_with_their_logo_and_footer() {
             .to_string()
     };
 
-    for kind in ["confirm", "welcome", "unsubscribe_link", "already_subscribed"] {
+    for kind in [
+        "confirm",
+        "welcome",
+        "unsubscribe_link",
+        "already_subscribed",
+    ] {
         let key = key(kind);
         let (_, detail) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
         let blocks = detail["current"]["blocks"].clone();
@@ -493,7 +498,10 @@ async fn text_edit_shows_reader_mails_with_their_logo_and_footer() {
             blocks.as_array().unwrap().len(),
             "{kind}: {applied}"
         );
-        assert!(!applied.to_string().contains("Musterweg 1") || kind == "confirm", "{kind}: {applied}");
+        assert!(
+            !applied.to_string().contains("Musterweg 1") || kind == "confirm",
+            "{kind}: {applied}"
+        );
         let subject = format!("{kind} {}", unique("s"));
         app.ok_post(
             &chef,
@@ -507,7 +515,12 @@ async fn text_edit_shows_reader_mails_with_their_logo_and_footer() {
         assert_eq!(sent.matches("<img ").count(), 1, "{kind}: {sent}");
         assert_eq!(sent.matches("Musterweg 1").count(), 1, "{kind}: {sent}");
         // Logo and footer in "Text ändern" are those of the sent mail, up to where the image comes from.
-        let (doc, _) = framed(&app, &chef, json!({"blocks": applied["blocks"], "mail": key})).await;
+        let (doc, _) = framed(
+            &app,
+            &chef,
+            json!({"blocks": applied["blocks"], "mail": key}),
+        )
+        .await;
         let without_token = |s: String| s.replace("/test-mail?token=test", "/x");
         let (a, b) = logo_and_footer(&doc);
         let (c, d) = logo_and_footer(&sent);
@@ -531,7 +544,10 @@ async fn text_edit_shows_reader_mails_with_their_logo_and_footer() {
                    "texts": [{"index": 0, "value": "Sprechstunde im Sommer"}]}),
         )
         .await;
-    assert!(!applied["html"].as_str().unwrap().contains("Musterweg"), "{applied}");
+    assert!(
+        !applied["html"].as_str().unwrap().contains("Musterweg"),
+        "{applied}"
+    );
     let subject = format!("eigen {}", unique("s"));
     app.ok_post(
         &chef,
@@ -556,13 +572,25 @@ async fn text_edit_shows_reader_mails_with_their_logo_and_footer() {
         .to_string();
     let (_, detail) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
     assert!(detail["frame"]["logo"].is_object(), "{detail}");
-    let (doc, _) = framed(&app, &chef, json!({"blocks": detail["current"]["blocks"], "mail": key})).await;
-    assert!(!doc.contains("<table role=\"presentation\" width=\"100%\""), "{doc}");
+    let (doc, _) = framed(
+        &app,
+        &chef,
+        json!({"blocks": detail["current"]["blocks"], "mail": key}),
+    )
+    .await;
+    assert!(
+        !doc.contains("<table role=\"presentation\" width=\"100%\""),
+        "{doc}"
+    );
     assert!(doc.contains("data-edit-text=\"0\""), "{doc}");
 
     // Another newsletter's mail is not shown.
     let (status, _) = app
-        .v_post(&chef, "campaigns/text-edit", json!({"blocks": [], "mail": "newsletter-999999-welcome"}))
+        .v_post(
+            &chef,
+            "campaigns/text-edit",
+            json!({"blocks": [], "mail": "newsletter-999999-welcome"}),
+        )
         .await;
     assert_eq!(status, 404);
 }

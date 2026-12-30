@@ -54,6 +54,7 @@
     allowHtml = true,
     target = 'mail',
     mailKey,
+    textMail,
     partDefaults = {},
     preview,
     textEdit,
@@ -103,6 +104,8 @@
     target?: 'mail' | 'page';
     /** The mail to readers being edited: its canvas shows the lines from the settings. */
     mailKey?: string;
+    /** Key of the reader mail or page, for "Text ändern" (pages have no `mailKey`). */
+    textMail?: string;
     /** What those lines say, to start from when one is changed. */
     partDefaults?: Partial<Record<Part, string>>;
     /** The mail as it goes out, with sender and footer (the page's preview). */
@@ -719,7 +722,7 @@
   {:else if mode === 'text' && typeable}
     {#if convertible && !small}{@render convertHint()}{/if}
     {#if blocks}
-      <TextEdit {blocks} {text} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {headChange} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
+      <TextEdit {blocks} {text} mail={textMail} frame={target === 'page' ? frame : null} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {headChange} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
     {:else if textEdit}
       {@render textEdit(width)}
     {/if}

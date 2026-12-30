@@ -106,6 +106,15 @@ const HINTS = {
   'page-text-edit-refused': 'Seite „Anmeldeseite“, Reiter „Text ändern“. Hier prüfen: Eine ganz gelöschte Stelle wird nicht gespeichert; die Meldung sagt, was zu tun ist.',
   'page-text-edit-link': 'Seite „Link abgelaufen“, Reiter „Text ändern“. Hier prüfen: Die Adresse des Knopfs setzt das Programm selbst ein; das steht beim Antippen da.',
   'page-text-edit-published': 'Die Anmeldeseite, wie Leser sie sehen. Hier prüfen: Die unter „Text ändern“ getippten Wörter stehen da.',
+  'typing-confirm': 'Bestätigungs-Mail, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-welcome': 'Willkommens-Mail, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-unsubscribe-link': 'Mail „Abmelde-Link“, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-already-subscribed': 'Mail „Bereits angemeldet“, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-page-signup': 'Anmeldeseite, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-page-pending': 'Seite „Bitte bestätigen“, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-page-confirmed': 'Seite „Anmeldung bestätigt“, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-page-unsubscribed': 'Seite „Abgemeldet“, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-page-link-expired': 'Seite „Link abgelaufen“, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
   'page-published': 'Hier prüfen: Seite übernommen; Leser sehen ab jetzt diesen Stand.',
   'reader-pending': 'Hier prüfen: Die geänderte Seite „Bitte bestätigen“ direkt nach dem Eintragen.',
   'reader-confirmed': 'Hier prüfen: Die geänderte Seite „Anmeldung bestätigt“ nach dem Klick auf den Bestätigungslink.',
@@ -443,6 +452,34 @@ for (const [kind, image] of [['welcome', 'frame-welcome'], ['unsubscribe_link', 
   const words = (await canvas.getByTestId('frame-foot').innerText()).replace(/\s+/g, ' ');
   for (const part of ['Beispielpraxis am Markt', 'Impressum', 'Datenschutz']) assert.ok(words.includes(part), `${kind}: the footer lacks „${part}“`);
   await shoot(p, image, { show: canvas });
+}
+// "Text ändern" shows every mail and page with the logo and footer of "Gestalten" (card F029C01E); those of
+// "Gestalten" are the sent mail's (tests/e2e_teile/text_edit.rs compares "Text ändern" with the sent mail).
+const words = async (node) => (await node.innerText()).replace(/\s+/g, ' ').trim();
+for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribed', 'page_signup', 'page_pending', 'page_confirmed', 'page_unsubscribed', 'page_link_expired']) {
+  const isPage = kind.startsWith('page_');
+  await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, kind)}`);
+  const canvas = p.getByTestId('mail-canvas');
+  const canvasLogo = canvas.locator('img').first();
+  await canvasLogo.waitFor();
+  const source = await canvasLogo.getAttribute('src');
+  const footer = kind === 'confirm' ? null : await words(canvas.getByTestId('frame-foot'));
+  await p.getByTestId('mail-editor').getByRole('button', { name: 'Text ändern', exact: true }).click();
+  const typing = p.frameLocator(`iframe[title="${isPage ? 'Seite' : 'Mail'} zum Ändern"]`);
+  await typing.locator('[data-edit-text]').first().waitFor();
+  if (isPage) {
+    const shown = p.getByTestId('text-edit-page');
+    assert.equal(await shown.getByTestId('frame-logo').locator('img').getAttribute('src'), source, `${kind}: another logo`);
+    assert.equal(await words(shown.getByTestId('frame-foot')), footer, `${kind}: another footer`);
+  } else {
+    assert.equal(await typing.locator('img').count(), 1, `${kind}: not exactly one logo`);
+    assert.equal(await typing.locator('img').getAttribute('src'), source, `${kind}: another logo`);
+    const foot = await words(typing.locator('td.nl-footer'));
+    if (footer) assert.equal(foot, footer, `${kind}: another footer`);
+    for (const part of ['Beispielpraxis am Markt', 'Impressum', 'Datenschutz']) assert.ok(foot.includes(part), `${kind}: the footer lacks „${part}“: ${foot}`);
+    assert.equal(await typing.locator('td.nl-footer [data-edit-text]').count(), 0, `${kind}: the footer can be typed into`);
+  }
+  await shoot(p, `typing-${kind.replaceAll('_', '-')}`, { show: p.getByRole('region', { name: 'Text ändern' }) });
 }
 // The hint stands below the footer. Tapped while the footer ends below the edge of the screen, it must still be readable:
 // inside the window and not behind the bar at the bottom.
@@ -1288,13 +1325,13 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   // Title and content are one white card: no grey band between them.
   const gap = await frame.evaluate((f) => {
     const head = f.closest('section').querySelector('[data-testid="text-edit-head"]');
-    const card = f.contentDocument.querySelector('body > table table');
-    return f.getBoundingClientRect().top + card.getBoundingClientRect().top - head.getBoundingClientRect().bottom;
+    return f.getBoundingClientRect().top - head.getBoundingClientRect().bottom;
   });
   assert.ok(Math.abs(gap) <= 1, `${device}: ${gap} px between the title and the content`);
   // The fixed parts of the form (box to tick, sentence about unsubscribing) cannot be typed into.
   assert.equal(await typing.locator('[data-edit-text]').filter({ hasText: /Abmeldung ist jederzeit|☐/ }).count(), 0, 'a fixed part of the form is editable');
-  assert.doesNotMatch(await box.innerText(), /\bMail\b|HTML/, 'a page is called a mail');
+  // The frame's footer names an e-mail address; the page itself is never called a mail.
+  assert.doesNotMatch(await box.innerText(), /(?<!E-)\bMail\b|HTML/, 'a page is called a mail');
   // The title stands on the page here too.
   const title = box.getByLabel('Titel der Seite', { exact: true });
   assert.equal(await title.inputValue(), TITLE);
