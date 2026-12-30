@@ -338,7 +338,7 @@
   <button type="button" class="fixed inset-0 z-30 bg-black/40 lg:hidden" aria-label="Navigation schließen" tabindex="-1" onclick={() => (schublade = false)}></button>
 {/if}
 
-<div class="flex min-h-dvh flex-col lg:transition-[margin] {collapsed ? 'lg:ml-[76px]' : 'lg:ml-[250px]'}" inert={handy && schublade}>
+<div class="flex min-h-dvh flex-col lg:transition-[margin] lg:ml-(--page-left) {collapsed ? 'lg:[--page-left:76px]' : 'lg:[--page-left:250px]'}" inert={handy && schublade}>
   <!-- Tablet and phone only; a laptop has the sidebar. -->
   <header class="app-topbar sticky top-0 z-20 h-[72px] shrink-0 px-2.5 pt-2.5 pb-1.5 lg:hidden">
     <div class="topbar-card flex h-14 items-center gap-0.5 px-2.5">

@@ -19,6 +19,10 @@ const CASES = [
   ['covered-control',
     '<div style="position:relative;width:200px"><button>Los</button><div style="position:absolute;inset:0;background:#fff">Decke</div></div>',
     '<div><button>Los</button></div>'],
+  // The settings of a block at the lower edge lay under the sidebar (1.2.0).
+  ['covered-control',
+    '<aside style="position:fixed;z-index:2;left:0;top:0;bottom:0;width:240px;background:#fff">Menü</aside><section style="position:fixed;left:0;right:0;bottom:0;height:120px;background:#fff"><button>Darunter einfügen</button></section>',
+    '<aside style="position:fixed;z-index:2;left:0;top:0;bottom:0;width:240px;background:#fff">Menü</aside><section style="position:fixed;left:250px;right:0;bottom:0;height:120px;background:#fff"><button>Darunter einfügen</button></section>'],
   ['low-contrast',
     '<p style="color:#999;background:#fff">kaum lesbar</p>',
     '<p style="color:#222;background:#fff">gut lesbar</p>'],
@@ -61,6 +65,8 @@ const QUIET = [
   // The name of a reader page is a label, not a notice.
   ['critical-not-red', '<h3 style="color:#111">Link abgelaufen</h3>'],
   ['covered-control', '<div style="height:40px;overflow:auto"><div style="height:60px"></div><button>weiter unten</button></div><div style="height:60px;margin-top:0">danach</div>'],
+  // An open dialog lies over the sidebar on purpose.
+  ['covered-control', '<aside style="position:fixed;left:0;top:0;bottom:0;width:240px;background:#fff"><button>Übersicht</button></aside><div style="position:fixed;inset:0;background:#0006"></div><div role="dialog" style="position:fixed;left:0;top:0;width:400px;height:200px;background:#fff">Darstellung</div>'],
   ['uneven-tile-inset', '<div style="background:#ddd;width:600px;height:48px;display:flex;justify-content:flex-end;align-items:center"><button style="background:#fff;width:32px;height:32px"><svg width="16" height="16"></svg></button></div>'],
   ['mid-word-break', '<p style="width:60px;word-break:break-all">[a](bbbbbbbbbbbbbbbbbbbbbbbb)</p>'],
 ];
