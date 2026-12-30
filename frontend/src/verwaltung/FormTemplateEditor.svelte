@@ -674,7 +674,7 @@
             {#if data.look}
               <p class="m-0 text-xs text-muted-foreground wrap-anywhere">Gestaltet mit dem CSS von {data.look.host}.{data.look.missing.length ? ` Nicht geladen und deshalb nicht zu sehen: ${data.look.missing.join(', ')}.` : ''}</p>
             {:else if !lookError}
-              <Alert art="warnung">Ohne das Aussehen Ihrer Website. {canEdit ? 'Tragen Sie die Adresse einer Ihrer erlaubten Seiten ein, sonst sieht das Formular dort anders aus.' : 'Das Formular sieht dort anders aus.'}</Alert>
+              <Alert art="warnung">Ohne das Aussehen Ihrer Website. {!canEdit ? 'Das Formular sieht dort anders aus.' : `${lookUrl.trim() ? 'Laden Sie es mit „Aussehen laden“' : 'Tragen Sie die Adresse einer Ihrer erlaubten Seiten ein'}, sonst sieht das Formular dort anders aus.`}</Alert>
             {/if}
           </div>
 

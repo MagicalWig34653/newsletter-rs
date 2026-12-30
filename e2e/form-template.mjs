@@ -124,6 +124,10 @@ const template = (target) => get(`form-templates/${target}`);
 
 // ---------------------------------------------------------------- The address of the website is suggested
 const address = (p) => p.getByLabel('Aussehen Ihrer Website: Adresse der Seite');
+const lookHint = (p) => p.getByTestId('form-look-status').textContent();
+// The hint names the next step: typing an address while the field is empty, loading it once it stands there.
+const ENTER = /Tragen Sie die Adresse einer Ihrer erlaubten Seiten ein/;
+const LOAD = /Laden Sie es mit „Aussehen laden“/;
 const suggestions = (p) => address(p).evaluate((e) => [...(e.list?.options ?? [])].map((o) => o.value));
 const NEUTRAL = 'https://www.ihre-praxis.de/';
 const WEBSITE_CASES = [
@@ -149,7 +153,9 @@ async function addressField(p, engine) {
     assert.deepEqual(await suggestions(p), c.hosts.map((h) => `https://${h}/`), what);
     assert.equal(await address(p).getAttribute('placeholder'), c.placeholder, what);
     assert.equal(await button(p, 'Aussehen laden').isDisabled(), c.value === '', what);
+    assert.match(await lookHint(p), c.value ? LOAD : ENTER, what);
     await address(p).fill('https://www.example.test/newsletter');
+    assert.match(await lookHint(p), LOAD, `${what}: typed`);
     assert.equal(await address(p).inputValue(), 'https://www.example.test/newsletter', `${what}: a page below stays`);
     await address(p).fill(c.value);
     if (engine === 'chromium') await images(`address-${c.name}`, p, { preview: true });
