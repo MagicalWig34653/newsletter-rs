@@ -5,6 +5,13 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Domain-Karten: der Weg bis zum unterschriebenen Versand
+- Bei einer neuen Domain steht auf der Karte der nächste Schritt („Absender anlegen“) mit Knopf, statt auf den
+  Mail-Anbieter zu verweisen.
+- „Einträge kopieren“ gibt die offenen DNS-Einträge als fertigen Text zum Weitergeben aus.
+- Jede Zeile nennt ihren Zweck (SPF, DKIM, DMARC, MX). Ohne Antwort des Namensdienstes wird kein Wert angeboten, der
+  einen vorhandenen Eintrag ersetzen könnte.
+
 ### Fehler behoben: Entwurf verlassen, während das Speichern scheitert
 - Wer einen Entwurf verlässt, während das Speichern scheitert oder hängt, erfährt es auf der nächsten Seite und kommt
   mit „Zurück zum Entwurf“ zum eingegebenen Text zurück. „Abmelden“ speichert vorher zu Ende. Vor Abmelden, Newsletter-Wechsel und dem Schließen des Tabs
