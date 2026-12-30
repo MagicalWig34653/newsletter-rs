@@ -266,6 +266,19 @@ assert.match(await warnLine.innerText(), /2 Hinweise/);
 assert.match(await warnLine.innerText(), /2 Hinweise: 2 Empfänger nicht erreichbar/);
 assert.doesNotMatch(await warnLine.innerText(), /\b0 /);
 await assertFits('two warnings, closed');
+// Two domains to check are named, not the same words twice.
+const usual = WARNINGS.splice(
+  0,
+  2,
+  { art: 'domain', text: 'Bei der Domain praxis.example.test fehlt ein DNS-Eintrag oder er ist falsch.' },
+  { art: 'domain', text: 'Bei der Domain kurse.example.test fehlen 2 DNS-Einträge oder sind falsch.' },
+);
+await openOverview();
+await warnLine.getByText('2 Hinweise').waitFor();
+assert.match(await warnLine.innerText(), /2 Hinweise: praxis\.example\.test prüfen · kurse\.example\.test prüfen/);
+WARNINGS.splice(0, 2, ...usual);
+await openOverview();
+await warnLine.getByText('2 Empfänger nicht erreichbar').waitFor();
 const lastSendTitle = p.getByTestId('last-send').getByRole('heading', { name: /Letzter Versand/ });
 await assertStatus(p, warnLine.locator('div').first(), 'warning', '2 Hinweise');
 await assertStatus(p, lastSendTitle, 'success', 'fertig gesendet');
