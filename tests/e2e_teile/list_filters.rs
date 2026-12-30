@@ -55,6 +55,20 @@ async fn send(app: &App, subject: &str, status: &str, day: &str, tag: Option<u64
     .execute(app.store.pool())
     .await
     .unwrap();
+    // Without an open delivery the send worker would finish a paused send.
+    if status != "done" {
+        let email = format!("open-{id}@example.test");
+        app.kontakt(&email, "subscribed").await;
+        let contact = app.contact(&email).await.id;
+        sqlx::query(
+            "INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) VALUES (?, ?, 'pending', NOW())",
+        )
+        .bind(id)
+        .bind(contact)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    }
     if let Some(tag) = tag {
         sqlx::query("INSERT INTO campaign_tags (campaign_id, tag_id, bucket) VALUES (?, ?, 'any')")
             .bind(id)
@@ -78,18 +92,42 @@ async fn campaigns_filter_by_period_tag_state_and_subject_the_same_way_over_http
     let mut m = app.mcp(&[]);
 
     for (query, args, expected) in [
-        ("from=2026-11-01&to=2026-11-30", json!({"sent_from": "2026-11-01", "sent_to": "2026-11-30"}), vec![tagged, paused]),
-        (&*format!("tags={choir}"), json!({"tags": ["Chor"]}), vec![tagged]),
-        ("states=done", json!({"states": ["done"]}), vec![old, tagged]),
+        (
+            "from=2026-11-01&to=2026-11-30",
+            json!({"sent_from": "2026-11-01", "sent_to": "2026-11-30"}),
+            vec![tagged, paused],
+        ),
+        (
+            &*format!("tags={choir}"),
+            json!({"tags": ["Chor"]}),
+            vec![tagged],
+        ),
+        (
+            "states=done",
+            json!({"states": ["done"]}),
+            vec![old, tagged],
+        ),
         ("search=winter", json!({"search": "winter"}), vec![paused]),
-        ("states=done&from=2026-11-01", json!({"states": ["done"], "sent_from": "2026-11-01"}), vec![tagged]),
+        (
+            "states=done&from=2026-11-01",
+            json!({"states": ["done"], "sent_from": "2026-11-01"}),
+            vec![tagged],
+        ),
     ] {
         let http = matching(&app, &w, "sends", query).await;
-        assert_eq!(sorted(ids(&http, "ids")), sorted(expected.clone()), "{query}: {http}");
+        assert_eq!(
+            sorted(ids(&http, "ids")),
+            sorted(expected.clone()),
+            "{query}: {http}"
+        );
         assert_eq!(http["total"], expected.len(), "{http}");
         assert_eq!(http["all"], 3, "{http}");
         let found = call(&mut m, "campaign_list", args.clone());
-        assert_eq!(sorted(ids(&found, "newsletter")), sorted(expected), "{args}: {found}");
+        assert_eq!(
+            sorted(ids(&found, "newsletter")),
+            sorted(expected),
+            "{args}: {found}"
+        );
         assert_eq!(found["sentence"], http["sentence"], "{args}");
     }
 
@@ -133,14 +171,18 @@ async fn people_filter_by_role_state_and_name_the_same_way_over_http_and_mcp() {
         .iter()
         .find(|r| r["name"] == "Adresspflege")
         .unwrap()["id"]
-        .as_u64()
+        .as_str()
+        .and_then(|id| id.parse::<u64>().ok())
         .unwrap();
     let mut m = app.mcp(&[]);
 
     for (query, args) in [
         (format!("roles={role}"), json!({"roles": ["Adresspflege"]})),
         ("search=muster".to_string(), json!({"search": "muster"})),
-        (format!("states=active&roles={role}"), json!({"states": ["active"], "roles": ["Adresspflege"]})),
+        (
+            format!("states=active&roles={role}"),
+            json!({"states": ["active"], "roles": ["Adresspflege"]}),
+        ),
     ] {
         let http = matching(&app, &w, "people", &query).await;
         assert_eq!(ids(&http, "ids"), vec![mia], "{query}: {http}");
@@ -149,8 +191,14 @@ async fn people_filter_by_role_state_and_name_the_same_way_over_http_and_mcp() {
         assert_eq!(found["sentence"], http["sentence"], "{args}");
     }
     let http = matching(&app, &w, "people", "states=blocked").await;
-    assert_eq!((http["ids"].clone(), http["sentence"].clone()), (json!([]), json!("Zustand „Gesperrt“")));
-    assert_eq!(call(&mut m, "people", json!({"states": ["blocked"]}))["people"], json!([]));
+    assert_eq!(
+        (http["ids"].clone(), http["sentence"].clone()),
+        (json!([]), json!("Zustand „Gesperrt“"))
+    );
+    assert_eq!(
+        call(&mut m, "people", json!({"states": ["blocked"]}))["people"],
+        json!([])
+    );
 }
 
 #[tokio::test]
@@ -162,7 +210,10 @@ async fn tags_filter_by_name_the_same_way_over_http_and_mcp() {
     let mut m = app.mcp(&[]);
     let http = matching(&app, &w, "tags", "search=CH").await;
     assert_eq!(ids(&http, "ids"), vec![choir], "{http}");
-    assert_eq!((http["all"].clone(), http["sentence"].clone()), (json!(2), json!("Name enthält „CH“")));
+    assert_eq!(
+        (http["all"].clone(), http["sentence"].clone()),
+        (json!(2), json!("Name enthält „CH“"))
+    );
     let found = call(&mut m, "tags", json!({"search": "CH"}));
     assert_eq!(ids(&found, "tags"), vec![choir], "{found}");
     assert_eq!(found["sentence"], http["sentence"]);
@@ -181,8 +232,16 @@ async fn forms_filter_by_confirmation_mail_and_name_the_same_way_over_http_and_m
         assert!(!failed, "{text}");
     }
     for (query, args, name) in [
-        ("confirmation=yes", json!({"confirmation_mail": true}), "Fusszeile"),
-        ("confirmation=no", json!({"confirmation_mail": false}), "Messestand"),
+        (
+            "confirmation=yes",
+            json!({"confirmation_mail": true}),
+            "Fusszeile",
+        ),
+        (
+            "confirmation=no",
+            json!({"confirmation_mail": false}),
+            "Messestand",
+        ),
         ("search=messe", json!({"search": "messe"}), "Messestand"),
     ] {
         let http = matching(&app, &w, "forms", query).await;
@@ -210,7 +269,11 @@ async fn saved_views_work_on_every_list_over_http_and_mcp() {
         ("forms", json!({"confirmation": ["yes"]}), 0, 0),
     ] {
         let (s, v) = app
-            .v_post(&w, "saved-views", json!({"list": list, "name": "Meine", "filter": filter}))
+            .v_post(
+                &w,
+                "saved-views",
+                json!({"list": list, "name": "Meine", "filter": filter}),
+            )
             .await;
         assert_eq!(s, 200, "{list}: {v}");
         let (s, v) = app.v_get(&w, &format!("saved-views?list={list}")).await;
@@ -220,14 +283,25 @@ async fn saved_views_work_on_every_list_over_http_and_mcp() {
         assert_eq!(v["views"][0]["filter"], filter, "{list}: {v}");
 
         let found = call(&mut m, "saved_views_list", json!({"list": list}));
-        assert!(found["views"].as_array().unwrap().is_empty(), "the view is private: {found}");
-        let made = call(&mut m, "saved_view_create", json!({"list": list, "name": "Assistent", "filter": filter, "shared": true}));
+        assert!(
+            found["views"].as_array().unwrap().is_empty(),
+            "the view is private: {found}"
+        );
+        let made = call(
+            &mut m,
+            "saved_view_create",
+            json!({"list": list, "name": "Assistent", "filter": filter, "shared": true}),
+        );
         let (_, v) = app.v_get(&w, &format!("saved-views?list={list}")).await;
         assert_eq!(v["views"].as_array().unwrap().len(), 2, "{v}");
         call(&mut m, "saved_view_delete", json!({"id": made["id"]}));
     }
     let (s, v) = app
-        .v_post(&w, "saved-views", json!({"list": "tags", "name": "Falsch", "filter": {"states": ["done"]}}))
+        .v_post(
+            &w,
+            "saved-views",
+            json!({"list": "tags", "name": "Falsch", "filter": {"states": ["done"]}}),
+        )
         .await;
     assert_eq!(s, 400, "a filter of another list is refused: {v}");
 }
@@ -235,15 +309,28 @@ async fn saved_views_work_on_every_list_over_http_and_mcp() {
 #[tokio::test]
 async fn filtering_needs_the_right_of_the_list() {
     let app = start().await;
-    newsletter::benutzer::create_role(&app.store, "OnlySends", "", &["versand.lesen"], "web", None, chrono::Utc::now())
-        .await
-        .unwrap();
+    newsletter::benutzer::create_role(
+        &app.store,
+        "OnlySends",
+        "",
+        &["versand.lesen"],
+        "web",
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
     let w = app.verwalter(&["OnlySends"]).await;
     let (s, v) = app.v_get(&w, "list-filter/sends").await;
     assert_eq!(s, 200, "{v}");
     let (s, v) = app.v_get(&w, "saved-views?list=sends").await;
     assert_eq!(s, 200, "{v}");
-    for path in ["list-filter/tags", "list-filter/forms", "list-filter/people", "saved-views?list=tags"] {
+    for path in [
+        "list-filter/tags",
+        "list-filter/forms",
+        "list-filter/people",
+        "saved-views?list=tags",
+    ] {
         let (s, v) = app.v_get(&w, path).await;
         assert_eq!(s, 403, "{path}: {v}");
     }

@@ -4,6 +4,7 @@
 use super::{Ergebnis, Server, text};
 use crate::assignments::{Actor, Confirmation, Reason, Target};
 use crate::link_address::AddressError;
+use crate::list_filter::List;
 use crate::permissions::{Access, Scope};
 use crate::store::StoreError;
 use crate::tags::Tag;
@@ -127,9 +128,13 @@ impl Server {
             .ok_or_else(|| fehler(StoreError::NotFound))
     }
 
-    pub(super) async fn tags_liste(&self, z: &Access) -> Ergebnis {
+    pub(super) async fn tags_liste(&self, a: &Value, z: &Access) -> Ergebnis {
         let u = umfang(z, "assistent.lesen", "kontakte.lesen")?;
-        let l = self.store.tags(&u).await.map_err(fehler)?;
+        let data = super::list_filter::load(&self.store, List::Tags, &u).await?;
+        let filter = super::list_filter::filter(List::Tags, &data, a, &[("search", "search")])?;
+        let wanted = filter.ids(&data);
+        let mut l = self.store.tags(&u).await.map_err(fehler)?;
+        l.retain(|t| wanted.contains(&t.id));
         let zeilen: Vec<String> = l
             .iter()
             .map(|t| format!("{} ({}): {}", t.name, t.kennung, personen(t.anzahl)))
@@ -143,7 +148,8 @@ impl Server {
         } else {
             zeilen.join("\n")
         };
-        Ok((meldung, json!({"tags": daten})))
+        let sentence = filter.sentence(List::Tags, &data);
+        Ok((meldung, json!({"tags": daten, "sentence": sentence})))
     }
 
     /// The addresses named by `email` or `addresses` that are visible in the scope, and the ones that are not.
@@ -444,9 +450,18 @@ impl Server {
 
 /// Opt-in ways (card B21060E7): same rights as tags.
 impl Server {
-    pub(super) async fn optin_ways(&self, z: &Access) -> Ergebnis {
-        umfang(z, "assistent.lesen", "kontakte.lesen")?;
-        let l = self.store.ways().await.map_err(|e| e.to_string())?;
+    pub(super) async fn optin_ways(&self, a: &Value, z: &Access) -> Ergebnis {
+        let u = umfang(z, "assistent.lesen", "kontakte.lesen")?;
+        let data_for_filter = super::list_filter::load(&self.store, List::Forms, &u).await?;
+        let mut args = a.clone();
+        if let Some(mail) = a["confirmation_mail"].as_bool() {
+            args["confirmation_mail"] = json!([if mail { "yes" } else { "no" }]);
+        }
+        let fields = [("search", "search"), ("confirmation_mail", "confirmation")];
+        let filter = super::list_filter::filter(List::Forms, &data_for_filter, &args, &fields)?;
+        let wanted = filter.ids(&data_for_filter);
+        let mut l = self.store.ways().await.map_err(|e| e.to_string())?;
+        l.retain(|w| wanted.contains(&w.id));
         let context = crate::verwaltung::code_context(&self.store, &self.settings.public_url)
             .await
             .map_err(|e| e.to_string())?;
@@ -491,7 +506,8 @@ impl Server {
         } else {
             lines.join("\n")
         };
-        Ok((msg, json!({"ways": data})))
+        let sentence = filter.sentence(List::Forms, &data_for_filter);
+        Ok((msg, json!({"ways": data, "sentence": sentence})))
     }
 
     pub(super) async fn optin_way_save(
@@ -724,8 +740,11 @@ pub(super) fn werkzeuge() -> Vec<Value> {
     let aendernd = |weg: bool| json!({"readOnlyHint": false, "destructiveHint": weg, "idempotentHint": true, "openWorldHint": false});
     vec![
         json!({"name": "optin_ways", "title": "Formulare auflisten",
-            "description": "Die Anmeldeformulare für Websites (Opt-in-Wege) mit Tag, Turnstile, Datenschutz-Link und dem Code zum Einbauen.",
-            "inputSchema": {"type": "object", "properties": {}},
+            "description": "Die Anmeldeformulare für Websites (Opt-in-Wege) mit Tag, Turnstile, Datenschutz-Link und dem Code zum Einbauen. Filter wie in der Liste „Formulare“; sentence nennt ihn in Worten.",
+            "inputSchema": {"type": "object", "properties": {
+                "search": {"type": "string", "description": "Teil des Namens"},
+                "confirmation_mail": {"type": "boolean", "description": "true: nur mit Bestätigungs-Mail, false: nur ohne"}
+            }},
             "annotations": lesend}),
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
             "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Ohne tag meldet es zum Newsletter an; \
@@ -778,7 +797,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "annotations": aendernd(true)}),
         json!({"name": "tags", "title": "Tags auflisten",
             "description": "Die Tags (Merkmale an Adressen) mit Name, Kennung (für die Website) und Zahl der Personen.",
-            "inputSchema": {"type": "object", "properties": {}},
+            "inputSchema": {"type": "object", "properties": {"search": {"type": "string", "description": "Teil des Namens"}}},
             "annotations": lesend}),
         json!({"name": "tag_setzen", "title": "Tag zuordnen oder entfernen",
             "description": "Ordnet vorhandenen Adressen einen Tag oder den Newsletter zu (aktiv=true) oder entfernt ihn. \

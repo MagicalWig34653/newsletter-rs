@@ -1,4 +1,4 @@
-//! Saved views in the administration: whoever may see recipients has them.
+//! Saved views in the administration: whoever may see a list has its views.
 
 use super::{failure, fehler, koerper, log, ok, tor};
 use crate::benutzer::Sitzung;
@@ -10,8 +10,6 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{Value, json};
-
-const RIGHT: &str = "kontakte.lesen";
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -28,10 +26,10 @@ struct Body {
     shared: Option<bool>,
 }
 
-fn actor(s: &Sitzung) -> Actor {
+fn actor(s: &Sitzung, list: &str) -> Actor {
     Actor {
         user: Some(s.benutzer.id),
-        scope: s.zugriff.scope(RIGHT),
+        scope: s.zugriff.scope(views::right_of(list)),
         manages: s.zugriff.has("kunde.verwalten"),
     }
 }
@@ -51,21 +49,28 @@ fn refused(e: Error) -> Response {
 }
 
 pub(super) async fn list(State(a): St, h: HeaderMap, Query(q): Query<Which>) -> Response {
-    let s = tor!(a, h, false, Some(RIGHT));
-    match views::list(&a.o.store.fuer(s.mandant), &actor(&s), &q.list).await {
+    let s = tor!(a, h, false, Some(views::right_of(&q.list)));
+    let store = a.o.store.fuer(s.mandant);
+    match views::list(&store, &actor(&s, &q.list), &q.list, (a.o.clock)()).await {
         Ok(found) => ok(json!(found)),
         Err(e) => refused(e),
     }
 }
 
 pub(super) async fn create(State(a): St, h: HeaderMap, body: Bytes) -> Response {
-    let s = tor!(a, h, true, Some(RIGHT));
-    let b: Body = koerper!(body);
+    // The right depends on the list the body names.
+    let b: Result<Body, _> = super::koerper(&body);
+    let list = b.as_ref().map_or("", |b| b.list.as_str());
+    let s = tor!(a, h, true, Some(views::right_of(list)));
+    let b = match b {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
     let name = b.name.unwrap_or_default();
     let shared = b.shared.unwrap_or_default();
     match views::create(
         &a.o.store.fuer(s.mandant),
-        &actor(&s),
+        &actor(&s, &b.list),
         &b.list,
         &name,
         &b.filter.unwrap_or_default(),
@@ -103,7 +108,11 @@ pub(super) async fn update(
     Path(id): Path<u64>,
     body: Bytes,
 ) -> Response {
-    let s = tor!(a, h, true, Some(RIGHT));
+    let list = match views::list_of(&a.o.store, id).await {
+        Ok(list) => list,
+        Err(e) => return failure("saved views", e),
+    };
+    let s = tor!(a, h, true, Some(views::right_of(&list)));
     let b: Body = koerper!(body);
     let change = Change {
         name: b.name.as_deref(),
@@ -112,7 +121,7 @@ pub(super) async fn update(
     };
     match views::update(
         &a.o.store.fuer(s.mandant),
-        &actor(&s),
+        &actor(&s, &list),
         id,
         change,
         (a.o.clock)(),
@@ -128,8 +137,12 @@ pub(super) async fn update(
 }
 
 pub(super) async fn delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
-    let s = tor!(a, h, true, Some(RIGHT));
-    match views::delete(&a.o.store.fuer(s.mandant), &actor(&s), id).await {
+    let list = match views::list_of(&a.o.store, id).await {
+        Ok(list) => list,
+        Err(e) => return failure("saved views", e),
+    };
+    let s = tor!(a, h, true, Some(views::right_of(&list)));
+    match views::delete(&a.o.store.fuer(s.mandant), &actor(&s, &list), id).await {
         Ok(done) => {
             record(&a, &s, "saved_view.delete", id, done).await;
             ok(json!({"ok": true}))

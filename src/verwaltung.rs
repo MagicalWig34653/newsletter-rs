@@ -256,6 +256,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(form_templates::use_newsletter),
         )
         .route("/admin/form-preview/{token}", get(form_templates::page))
+        .route("/admin/api/list-filter/{list}", get(list_filter::show))
         .route("/admin/api/ways", get(ways::list).post(ways::create))
         .route("/admin/api/ways/{id}", post(ways::update))
         .route("/admin/api/ways/{id}/delete", post(ways::delete))
@@ -904,6 +905,7 @@ mod customers;
 mod domains;
 mod form_templates;
 mod link_address;
+mod list_filter;
 mod mail_editor;
 mod media;
 mod people;

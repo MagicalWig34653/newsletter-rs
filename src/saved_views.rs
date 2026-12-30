@@ -2,6 +2,7 @@
 //! and the assistant both come through here, so who sees and who may change a view is decided in one place.
 
 use crate::{
+    list_filter::{Data, Filter, List, WRONG},
     permissions::Scope,
     store::Store,
     verwaltung::{ContactFilter, filter_sql},
@@ -11,8 +12,8 @@ use serde::Serialize;
 use serde_json::Value;
 use sqlx::Row;
 
-/// The lists that offer views so far.
-const RECIPIENTS: &str = "recipients";
+/// The recipient list; the other lists with views are those of `crate::list_filter`.
+pub(crate) const RECIPIENTS: &str = "recipients";
 const NAME_MAX_CHARS: usize = 80;
 /// Per person: every view is counted each time the menu opens.
 const OWN_VIEWS_MAX: i64 = 50;
@@ -74,12 +75,35 @@ pub(crate) struct Views {
     pub total: i64,
 }
 
-fn check_list(list: &str) -> Result<(), Error> {
+/// `None`: the recipient list.
+fn check_list(list: &str) -> Result<Option<List>, Error> {
     if list == RECIPIENTS {
-        Ok(())
+        Ok(None)
     } else {
-        Err(Error::Invalid("Für diese Liste gibt es keine Ansichten."))
+        List::parse(list)
+            .map(Some)
+            .ok_or(Error::Invalid("Für diese Liste gibt es keine Ansichten."))
     }
+}
+
+/// The right that shows the list, and with it its views.
+pub(crate) fn right_of(list: &str) -> &'static str {
+    List::parse(list).map_or("kontakte.lesen", List::right)
+}
+
+/// The list of a view, only to choose the right a change needs; `changeable` checks who sees it.
+pub(crate) async fn list_of(store: &Store, id: u64) -> Result<String, sqlx::Error> {
+    let list = sqlx::query_scalar("SELECT `list` FROM saved_views WHERE id = ?")
+        .bind(id)
+        .fetch_optional(store.pool())
+        .await?;
+    Ok(list.unwrap_or_else(|| RECIPIENTS.to_string()))
+}
+
+async fn load(store: &Store, actor: &Actor, list: List, now: DateTime<Utc>) -> Result<Data, Error> {
+    crate::list_filter::load(store, list, &actor.scope, now)
+        .await
+        .map_err(|e| Error::Db(sqlx::Error::Protocol(e.to_string())))
 }
 
 fn check_name(name: &str) -> Result<&str, Error> {
@@ -92,17 +116,23 @@ fn check_name(name: &str) -> Result<&str, Error> {
     Ok(name)
 }
 
+const EMPTY: &str = "Bitte zuerst einen Filter setzen oder etwas suchen.";
+
 /// The stored form of a filter the person may use.
-fn check_filter(store: &Store, actor: &Actor, input: &Value) -> Result<String, Error> {
-    const WRONG: &str = "Bitte prüfen Sie die Filterwerte und den Zeitraum.";
+fn check_filter(store: &Store, actor: &Actor, list: &str, input: &Value) -> Result<String, Error> {
+    if let Some(list) = check_list(list)? {
+        let filter = Filter::from_json(list, input).ok_or(Error::Invalid(WRONG))?;
+        if filter.is_empty() {
+            return Err(Error::Invalid(EMPTY));
+        }
+        return Ok(filter.to_json().to_string());
+    }
     let filter = ContactFilter::from_view(input).ok_or(Error::Invalid(
         "Diese Auswahl lässt sich nicht als Ansicht speichern.",
     ))?;
     let view = filter.to_view();
     if view.as_object().is_none_or(serde_json::Map::is_empty) {
-        return Err(Error::Invalid(
-            "Bitte zuerst einen Filter setzen oder etwas suchen.",
-        ));
+        return Err(Error::Invalid(EMPTY));
     }
     filter_sql(&filter, store.mandant(), &actor.scope).map_err(|response| {
         if response.status() == axum::http::StatusCode::FORBIDDEN {
@@ -134,8 +164,13 @@ async fn count(store: &Store, actor: &Actor, filter: &ContactFilter) -> Result<O
     Ok(Some(query.fetch_one(store.pool()).await?))
 }
 
-pub(crate) async fn list(store: &Store, actor: &Actor, list: &str) -> Result<Views, Error> {
-    check_list(list)?;
+pub(crate) async fn list(
+    store: &Store,
+    actor: &Actor,
+    list: &str,
+    now: DateTime<Utc>,
+) -> Result<Views, Error> {
+    let kind = check_list(list)?;
     let rows = sqlx::query(
         "SELECT id, name, `filter`, owner_id, shared FROM saved_views \
          WHERE customer_id = ? AND `list` = ? AND (shared OR owner_id <=> ?) ORDER BY name, id",
@@ -145,6 +180,10 @@ pub(crate) async fn list(store: &Store, actor: &Actor, list: &str) -> Result<Vie
     .bind(actor.user)
     .fetch_all(store.pool())
     .await?;
+    let data = match kind {
+        Some(kind) => Some((kind, load(store, actor, kind, now).await?)),
+        None => None,
+    };
     let tags: Vec<u64> = sqlx::query_scalar("SELECT id FROM tags WHERE mandant_id = ?")
         .bind(store.mandant())
         .fetch_all(store.pool())
@@ -154,12 +193,24 @@ pub(crate) async fn list(store: &Store, actor: &Actor, list: &str) -> Result<Vie
         let Ok(filter) = serde_json::from_str::<Value>(row.get("filter")) else {
             continue;
         };
-        let Some(mut counted) = ContactFilter::from_view(&filter) else {
-            continue;
-        };
-        counted.keep_tags(&tags);
-        let Some(count) = count(store, actor, &counted).await? else {
-            continue;
+        let count = match &data {
+            Some((kind, data)) => {
+                let Some(mut counted) = Filter::from_json(*kind, &filter) else {
+                    continue;
+                };
+                counted.drop_gone(data);
+                counted.ids(data).len() as i64
+            }
+            None => {
+                let Some(mut counted) = ContactFilter::from_view(&filter) else {
+                    continue;
+                };
+                counted.keep_tags(&tags);
+                let Some(count) = count(store, actor, &counted).await? else {
+                    continue;
+                };
+                count
+            }
         };
         let mine = row.get::<Option<u64>, _>("owner_id") == actor.user;
         views.push(View {
@@ -172,11 +223,13 @@ pub(crate) async fn list(store: &Store, actor: &Actor, list: &str) -> Result<Vie
             count,
         });
     }
-    let all = count(store, actor, &ContactFilter::default()).await?;
-    Ok(Views {
-        views,
-        total: all.unwrap_or_default(),
-    })
+    let total = match &data {
+        Some((_, data)) => data.rows.len() as i64,
+        None => count(store, actor, &ContactFilter::default())
+            .await?
+            .unwrap_or_default(),
+    };
+    Ok(Views { views, total })
 }
 
 /// A name is taken once among the views a person sees, so that the menu never shows it twice.
@@ -216,7 +269,7 @@ pub(crate) async fn create(
 ) -> Result<u64, Error> {
     check_list(list)?;
     let name = check_name(name)?;
-    let filter = check_filter(store, actor, filter)?;
+    let filter = check_filter(store, actor, list, filter)?;
     name_free(store, actor, list, name, 0).await?;
     let own: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM saved_views WHERE customer_id = ? AND owner_id <=> ?",
@@ -313,7 +366,7 @@ pub(crate) async fn update(
         None => old.name,
     };
     let filter = match change.filter {
-        Some(filter) => check_filter(store, actor, filter)?,
+        Some(filter) => check_filter(store, actor, &old.list, filter)?,
         None => old.filter,
     };
     let shared = change.shared.unwrap_or(old.shared);

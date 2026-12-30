@@ -1,4 +1,4 @@
-//! Saved views of the recipient list for the assistant, with the rights of the administration (`crate::saved_views`).
+//! Saved views of the lists for the assistant, with the rights of the administration (`crate::saved_views`).
 
 use super::{Ergebnis, Server, nummer, text};
 use crate::permissions::{Access, Scope};
@@ -18,6 +18,11 @@ fn refused(e: Error) -> String {
         tracing::error!("saved views: {e}");
     }
     e.text().to_string()
+}
+
+/// The list the call names; without one the recipient list.
+fn list_of(a: &Value) -> &str {
+    a["list"].as_str().unwrap_or(views::RECIPIENTS)
 }
 
 fn only(a: &Value, allowed: &[&str]) -> Result<(), String> {
@@ -40,11 +45,22 @@ impl Server {
         z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
-        only(a, &[])?;
-        let found = views::list(&self.store, &actor(scope, z, user), "recipients")
-            .await
-            .map_err(refused)?;
-        let mut lines = vec![format!("Alle Empfänger: {}", found.total)];
+        only(a, &["list"])?;
+        let list = list_of(a);
+        let found = views::list(
+            &self.store,
+            &actor(scope, z, user),
+            list,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(refused)?;
+        let all = if list == views::RECIPIENTS {
+            "Alle Empfänger"
+        } else {
+            "Alle Einträge"
+        };
+        let mut lines = vec![format!("{all}: {}", found.total)];
         lines.extend(found.views.iter().map(|v| {
             let whom = if v.shared {
                 "für alle"
@@ -63,13 +79,13 @@ impl Server {
         z: &Access,
         user: Option<u64>,
     ) -> Ergebnis {
-        only(a, &["name", "filter", "shared"])?;
+        only(a, &["list", "name", "filter", "shared"])?;
         let name = text(a, "name")?;
         let shared = a["shared"].as_bool().unwrap_or_default();
         let id = views::create(
             &self.store,
             &actor(scope, z, user),
-            "recipients",
+            list_of(a),
             name,
             &a["filter"],
             shared,
@@ -138,7 +154,7 @@ impl Server {
             .map_err(refused)?;
         self.record_view(user, "saved_view.delete", id, &done).await;
         Ok((
-            format!("Ansicht „{}“ gelöscht. Die Empfänger bleiben.", done.name),
+            format!("Ansicht „{}“ gelöscht. Die Einträge bleiben.", done.name),
             json!({"id": id}),
         ))
     }
@@ -150,9 +166,11 @@ pub(super) fn tools() -> Vec<Value> {
     let id = json!({"type":"integer","description":"Nummer der Ansicht (siehe saved_views_list)"});
     let name = json!({"type":"string","description":"Name der Ansicht, höchstens 80 Zeichen"});
     let shared = json!({"type":"boolean","description":"true: für alle dieses Newsletters, sonst nur für dich"});
+    let list = json!({"type":"string","enum":["recipients","sends","people","tags","forms"],
+        "description":"Liste: Empfänger (Vorgabe), Versände, Personen, Tags oder Formulare"});
     let filter = json!({
         "type":"object",
-        "description":"Dieselben Felder wie bei contacts; mindestens eines",
+        "description":"Mindestens ein Feld. recipients: wie bei contacts. sends: search, states (scheduled, running, paused, done), tags (Nummern), from, to. people: search, states (active, blocked, removed), roles (Nummern). tags: search. forms: search, confirmation (yes, no).",
         "properties": {
             "search": {"type":"string"},
             "statuses": {"type":"array","items":{"type":"string","enum":["on_list","subscribed","pending","unsubscribed","cleaned","none","undeliverable"]}},
@@ -164,6 +182,12 @@ pub(super) fn tools() -> Vec<Value> {
             "signed_up_from": {"type":"string","description":"JJJJ-MM-TT"},
             "signed_up_to": {"type":"string","description":"JJJJ-MM-TT"},
             "joined_from": {"type":"string","description":"JJJJ-MM-TT"},
+            "states": {"type":"array","items":{"type":"string"}},
+            "tags": {"type":"array","items":{"type":"integer"}},
+            "roles": {"type":"array","items":{"type":"integer"}},
+            "confirmation": {"type":"array","items":{"type":"string","enum":["yes","no"]}},
+            "from": {"type":"string","description":"JJJJ-MM-TT"},
+            "to": {"type":"string","description":"JJJJ-MM-TT"},
             "deliverable": {"type":"boolean"}
         }
     });
@@ -171,14 +195,14 @@ pub(super) fn tools() -> Vec<Value> {
     vec![
         json!({
             "name":"saved_views_list","title":"Gespeicherte Ansichten auflisten",
-            "description":"Die gespeicherten Ansichten der Empfängerliste, die du siehst (deine und die für alle), mit Filter und aktueller Trefferzahl.",
-            "inputSchema":{"type":"object","properties":{"newsletter":newsletter.clone()}},
+            "description":"Die gespeicherten Ansichten einer Liste, die du siehst (deine und die für alle), mit Filter und aktueller Trefferzahl.",
+            "inputSchema":{"type":"object","properties":{"newsletter":newsletter.clone(),"list":list.clone()}},
             "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
         }),
         json!({
             "name":"saved_view_create","title":"Ansicht speichern",
-            "description":"Speichert einen Filter der Empfängerliste unter einem Namen.",
-            "inputSchema":{"type":"object","properties":{"newsletter":newsletter.clone(),"name":name.clone(),"filter":filter.clone(),"shared":shared.clone()},"required":["name","filter"]},
+            "description":"Speichert einen Filter einer Liste unter einem Namen.",
+            "inputSchema":{"type":"object","properties":{"newsletter":newsletter.clone(),"list":list,"name":name.clone(),"filter":filter.clone(),"shared":shared.clone()},"required":["name","filter"]},
             "annotations":write(false)
         }),
         json!({
@@ -189,7 +213,7 @@ pub(super) fn tools() -> Vec<Value> {
         }),
         json!({
             "name":"saved_view_delete","title":"Ansicht löschen",
-            "description":"Löscht eine gespeicherte Ansicht; die Empfänger bleiben. Vorher die Person fragen.",
+            "description":"Löscht eine gespeicherte Ansicht; die Einträge bleiben. Vorher die Person fragen.",
             "inputSchema":{"type":"object","properties":{"newsletter":newsletter,"id":id},"required":["id"]},
             "annotations":write(true)
         }),

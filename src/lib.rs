@@ -38,6 +38,7 @@ mod legacy_paths;
 pub mod link_address;
 pub mod link_preview;
 pub mod links;
+pub mod list_filter;
 pub mod lockout;
 pub mod mail_blocks;
 pub mod mail_check;
