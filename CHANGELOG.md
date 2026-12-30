@@ -5,6 +5,13 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Behoben: Logo und Fuß in „Text ändern“, Logo bleibt oben
+- „Text ändern“ unter „Mails an Leser“ zeigt jede Mail und Seite mit Logo und Fuß, so wie sie bei den Lesern ankommt.
+  Bei einer eigenen HTML-Mail steht der Fuß darunter, den der Versand anhängt.
+- Ein Logo oben in der Bestätigungs-Mail bleibt bündig an der Oberkante, was Sie auch ändern (Bild, Breite,
+  Ausrichtung, Link). „Links“ hält die halbe Logobreite Abstand, „Mittig“ und „Rechts“ verschieben es nur zur Seite.
+  Mails, in denen beim Logo oben schon eine Ausrichtung gewählt war, sitzen nach dem Update wieder oben.
+
 ### Entwürfe als Kacheln oder Liste
 - Unter „Entwürfe“ wählen Sie „Kacheln“ oder „Liste“; jeder Entwurf zeigt eine kleine Vorschau seiner Mail. Die Wahl
   merkt sich der Browser. Dazu stehen Empfänger, Stand der Test-Mail und „Geändert von“ da, auch für den KI-Assistenten.
