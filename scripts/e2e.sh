@@ -97,7 +97,7 @@ domains_browser() {
   APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/domains.log" \
     NEWSLETTER_DNS_SERVER="127.0.0.1:$dns_port" NEWSLETTER_LINK_CHECK_LOCAL=on
   DOMAINS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
-  BASE=$BASE ADMIN_LINK=$DOMAINS_ADMIN DNS_PORT=$dns_port node "$ROOT/e2e/domains.mjs" ||
+  BASE=$BASE ADMIN_LINK=$DOMAINS_ADMIN DNS_PORT=$dns_port MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR node "$ROOT/e2e/domains.mjs" ||
     { tail -40 "$TMP/domains.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_DOMAINS:-}" ]]; then domains_browser; echo "E2E (domain cards only) green."; exit 0; fi

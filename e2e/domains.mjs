@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fakeDns, foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, ADMIN_LINK, DNS_PORT, DOMAIN_IMAGES: IMAGES } = process.env;
-assert.ok(BASE && ADMIN_LINK && DNS_PORT, 'environment incomplete');
+const { BASE, ADMIN_LINK, DNS_PORT, MAILPIT_API, SMTP_ADDR, DOMAIN_IMAGES: IMAGES } = process.env;
+assert.ok(BASE && ADMIN_LINK && DNS_PORT && MAILPIT_API && SMTP_ADDR, 'environment incomplete');
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
@@ -72,6 +72,17 @@ async function images(name, what, { whole = true, page = 'Domains & Website' } =
   await p.setViewportSize(DESKTOP);
 }
 
+/** Pictures of one card: the other sections of the page are left out. */
+async function cardImages(domain, name, what) {
+  // Set on the elements: the page's content security policy refuses an added style sheet.
+  const hide = (on) => p.evaluate(([d, off]) => {
+    for (const s of document.querySelectorAll('.app-main section')) if (s.dataset.domain !== d) s.style.display = off ? 'none' : '';
+  }, [domain, on]);
+  await hide(true);
+  await images(name, what);
+  await hide(false);
+}
+
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
@@ -93,6 +104,16 @@ await images('00-loading', 'Steht beim Laden schon ein Platzhalter in Kartenform
 release();
 await p.getByTestId('domains-empty').waitFor();
 await p.unroute('**/admin/api/domains');
+await p.route('**/admin/api/domains', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+errors.length = 0;
+await p.reload();
+await p.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
+await images('00-load-error', 'Steht da, dass das Laden nicht geklappt hat, und was man tun kann?', { whole: false });
+await p.unroute('**/admin/api/domains');
+await p.getByRole('button', { name: 'Erneut versuchen' }).click();
+await p.getByTestId('domains-empty').waitFor();
+// The failed request above logs itself.
+errors.length = 0;
 // Every feature once: the button stands at the page title only, not a second time in the empty box.
 const addButtons = await p.getByRole('button', { name: 'Domain hinzufügen' }).count();
 if (addButtons !== 1) throw new Error(`"Domain hinzufügen" shown ${addButtons} times on the empty page`);
@@ -172,7 +193,10 @@ await is(card(USED), 'unchecked');
 for (const id of ['spf', 'dkim', 'dmarc']) await is(entry(USED, id), 'unchecked');
 await card(USED).getByText('Das heißt nicht, dass Einträge fehlen', { exact: false }).waitFor();
 assert.equal(await card(USED).getByText('eingerichtet', { exact: true }).count(), 0, 'never in order after a failure');
-await images('12-2-not-checked', 'Ist klar, dass „nicht geprüft“ nicht „fehlt“ heißt?');
+for (const id of ['spf', 'dmarc'])
+  assert.equal(await entry(USED, id).getByRole('button', { name: /^Wert .*kopieren$/ }).count(), 0, `no ${id} value without an answer`);
+assert.equal(await card(USED).getByRole('button', { name: 'Einträge kopieren' }).count(), 0, 'nothing to hand over without an answer');
+await cardImages(USED, '12-2-not-checked', 'Ist klar, dass „nicht geprüft“ nicht „fehlt“ heißt?');
 delete records.DOWN;
 
 // ---------------------------------------------------------------- „Absender“: the state and the way to the card
@@ -214,6 +238,77 @@ await dialog.getByRole('button', { name: 'DNS-Einträge zeigen' }).click();
 await dialog.waitFor({ state: 'detached' });
 await cardInView('zweite.example.test');
 await is(entry('zweite.example.test', 'dkim'), 'missing');
+
+// ---------------------------------------------------------------- From a new domain to a signed mail, all in the pages
+// A wrong entry first: what is there, what has to be there.
+records['TXT beispielpraxis.example.test'] = ['v=spf1 -all'];
+await p.goto(`${BASE}/admin/domains-and-website`);
+await checkNow(USED);
+await is(entry(USED, 'spf'), 'wrong');
+await cardImages(USED, '14-wrong', 'Ist beim falschen Eintrag klar, was dort steht und was hin muss?');
+records['TXT beispielpraxis.example.test'] = ['v=spf1 ip4:203.0.113.7 ~all'];
+
+const [smtpHost, smtpPort] = SMTP_ADDR.split(':');
+const testServer = await post('mail-servers', { bezeichnung: 'Testausgang', host: smtpHost, port: Number(smtpPort), tls: 'none' });
+assert.ok(testServer.id, JSON.stringify(testServer));
+const NEW = 'neu.example.test';
+await p.getByRole('button', { name: 'Domain hinzufügen' }).click();
+await dialog.getByRole('textbox', { name: 'Domain' }).fill(NEW);
+await dialog.getByRole('checkbox', { name: /Absender/ }).click();
+await dialog.getByRole('button', { name: 'DNS-Einträge zeigen' }).click();
+await dialog.waitFor({ state: 'detached' });
+await is(entry(NEW, 'dkim'), 'open');
+await entry(NEW, 'dkim').getByText('entsteht mit dem Absender').first().waitFor({ timeout: 5000 });
+assert.equal(await entry(NEW, 'dkim').getByText('nennt Ihr Anbieter').count(), 0, 'the provider cannot name a key the newsletter makes');
+for (const title of ['SPF:', 'DKIM:', 'DMARC:', 'MX:']) await card(NEW).getByText(title, { exact: false }).first().waitFor({ timeout: 5000 });
+await card(NEW).getByRole('button', { name: 'Einträge kopieren' }).click();
+let handover = await p.evaluate(() => navigator.clipboard.readText());
+assert.ok(handover.includes(`Name: _dmarc.${NEW}`) && handover.includes('Wert: v=spf1') && handover.includes('folgt später'), handover);
+await cardImages(NEW, '15-added', 'Ist klar, was als Nächstes zu tun ist (Absender anlegen)?');
+
+await card(NEW).getByRole('link', { name: 'Absender anlegen' }).click();
+await dialog.waitFor();
+assert.equal(await dialog.getByRole('textbox', { name: 'E-Mail-Adresse' }).inputValue(), `news@${NEW}`);
+await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Neue Praxis');
+await dialog.getByRole('combobox', { name: 'Mailserver' }).selectOption(String(testServer.id));
+await dialog.getByRole('checkbox', { name: /Standard/ }).check();
+// The newsletter had chosen a sender itself above: back to the default, which the new one now is.
+await dialog.getByRole('button', { name: /Anlegen|Speichern/ }).click();
+await p.waitForURL('**/senders/*');
+await p.goto(`${BASE}/admin/senders`);
+await p.getByRole('combobox', { name: /Newsletter/ }).selectOption('standard');
+await p.getByText('versendet jetzt als „Neue Praxis“', { exact: false }).waitFor();
+await p.goto(`${BASE}/admin/domains-and-website`);
+// The card asks again by itself: the sender exists now.
+await is(entry(NEW, 'dkim'), 'missing');
+await card(NEW).getByTestId('domain-next-step').waitFor({ state: 'detached' });
+await card(NEW).getByRole('button', { name: 'Einträge kopieren' }).click();
+handover = await p.evaluate(() => navigator.clipboard.readText());
+assert.ok(handover.includes('_domainkey.' + NEW) && handover.includes('v=DKIM1'), handover);
+await cardImages(NEW, '16-sender-added', 'Steht jetzt der Eintrag für die Unterschrift da, zum Kopieren?');
+for (const id of ['spf', 'dkim', 'dmarc']) {
+  await entry(NEW, id).getByRole('button', { name: /^Name .*kopieren$/ }).click();
+  const host = await p.evaluate(() => navigator.clipboard.readText());
+  await entry(NEW, id).getByRole('button', { name: /^Wert .*kopieren$/ }).click();
+  records[`TXT ${host}`] = [await p.evaluate(() => navigator.clipboard.readText())];
+}
+records[`MX ${NEW}`] = ['10 mail.example.test'];
+await checkNow(NEW);
+await is(card(NEW), 'ok');
+
+await card(NEW).getByText('Absender news@neu.example.test', { exact: true }).waitFor();
+await p.goto(`${BASE}/admin/senders`);
+await p.getByRole('link', { name: `DNS-Prüfung von ${NEW} (Neue Praxis)` }).click();
+await p.getByRole('button', { name: 'Test-Mail an mich senden' }).click();
+let mail;
+for (let i = 0; i < 100 && !mail; i++) {
+  mail = (await (await fetch(`${MAILPIT_API}/api/v1/search?query=${encodeURIComponent(`from:news@${NEW}`)}`)).json()).messages?.[0];
+  if (!mail) await p.waitForTimeout(200);
+}
+assert.ok(mail, 'no test mail arrived');
+const raw = await (await fetch(`${MAILPIT_API}/api/v1/message/${mail.ID}/raw`)).text();
+assert.match(raw.replace(/\r?\n[ \t]+/g, ' '), new RegExp(`DKIM-Signature:[^\\n]*\\bd=${NEW.replaceAll('.', '\\.')};`), 'signed in the name of the new domain');
+await p.goto(`${BASE}/admin/domains-and-website`);
 
 // ---------------------------------------------------------------- Remove an unused one
 await card(DOMAIN).getByRole('button', { name: 'Entfernen' }).click();

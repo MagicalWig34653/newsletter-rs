@@ -70,6 +70,9 @@ pub struct Entry {
     pub host: String,
     /// `None` if only the provider knows the value (or only the operator may see it).
     pub value: Option<String>,
+    /// The signature entry does not exist yet: the key is made when a sender of this domain is added.
+    #[serde(default)]
+    pub needs_sender: bool,
     pub hint: Option<String>,
     pub message: String,
     pub found: Vec<String>,
@@ -641,6 +644,7 @@ async fn sender_entries(
                         }
                         entry_of_sender(r, &term, domain)
                     })
+                    .map(without_sender)
                     .collect());
             }
             None => {
@@ -651,8 +655,20 @@ async fn sender_entries(
     };
     Ok(records
         .into_iter()
-        .map(|r| entry_of_sender(r, "include:", domain))
+        .map(|r| without_sender(entry_of_sender(r, "include:", domain)))
         .collect())
+}
+
+/// No sender uses the domain yet: a missing key is not something the mail provider can name.
+fn without_sender(mut e: Entry) -> Entry {
+    if e.id == "dkim" && e.value.is_none() && !matches!(e.state, State::Found | State::Unchecked) {
+        e.needs_sender = true;
+        e.message = "Den Unterschrift-Eintrag erzeugt der Newsletter, sobald ein Absender mit dieser Domain \
+                     angelegt ist. Signiert stattdessen Ihr Mail-Anbieter, wählen Sie das beim Absender; dann \
+                     nennt der Anbieter Namen und Wert."
+            .into();
+    }
+    e
 }
 
 async fn checked_entries(
@@ -753,6 +769,13 @@ fn entry(record: Record, host: &str) -> Entry {
         ),
         None => (kind.to_string(), host.to_string(), None, None),
     };
+    // Without an answer nothing is known about what is there: a value made without it could replace a good entry.
+    let (value, hint) = if state == State::Unchecked && matches!(record.id, "spf" | "dmarc" | "mx")
+    {
+        (None, None)
+    } else {
+        (value, hint)
+    };
     // What is already right needs no value to copy that differs from what is there.
     let value = value.or_else(|| (state == State::Found).then(|| record.found.first().cloned())?);
     Entry {
@@ -761,6 +784,7 @@ fn entry(record: Record, host: &str) -> Entry {
         kind,
         host,
         value,
+        needs_sender: false,
         hint,
         message: record.message,
         found: record.found,

@@ -120,6 +120,15 @@ async fn dm_adding_a_domain_shows_the_entries_and_each_state() {
     }
     assert_eq!(state(&card, "mx"), "missing");
     assert_eq!(card["state"], "missing", "{card}");
+    // No sender yet: the newsletter makes the key when one is added, the provider cannot name it.
+    assert_eq!(entry(&card, "dkim")["needs_sender"], true, "{card}");
+    assert!(
+        entry(&card, "dkim")["message"]
+            .as_str()
+            .unwrap()
+            .contains("sobald ein Absender"),
+        "{card}"
+    );
 
     // The entries are set at the provider: the next check finds them; a different value is called wrong.
     w.publish(&format!("TXT {domain}"), SPF);
@@ -214,6 +223,10 @@ async fn dm_a_name_service_that_fails_or_invents_answers_is_never_ok() {
     }
     assert_eq!(card["state"], "unchecked", "{card}");
     assert_eq!(card["succeeded_at"], Value::Null, "{card}");
+    // Without knowing what is there, no value is offered that could replace an existing entry.
+    for id in ["spf", "dmarc", "mx"] {
+        assert_eq!(entry(&card, id)["value"], Value::Null, "{id}: {card}");
+    }
 
     w.unpublish("DOWN");
     let good = w.check(domain).await;
