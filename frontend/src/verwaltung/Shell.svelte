@@ -251,8 +251,9 @@
         <select
           class="feld-auswahl absolute inset-0 size-full cursor-pointer text-base text-foreground opacity-0"
           aria-label="Newsletter"
-          onchange={(e) => {
-              if (!kundeWechseln(Number(e.currentTarget.value))) e.currentTarget.value = String(app.sitzung?.mandant.id);
+          onchange={async (e) => {
+              const select = e.currentTarget;
+              if (!(await kundeWechseln(Number(select.value)))) select.value = String(app.sitzung?.mandant.id);
             }}
         >
           {#each ohneGruppe as m (m.id)}

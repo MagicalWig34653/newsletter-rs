@@ -209,6 +209,10 @@
     typed = next;
     unstored = next?.state ?? null;
   });
+  /** Stores what was typed under "Text ändern" before the tab is left; false when it was refused. */
+  export async function storeTyped(): Promise<boolean> {
+    return !typed || typed.flush();
+  }
   /** Before "Text ändern" gives way (another tab, undo): stores what was typed, or asks before it is dropped. */
   async function keepTyped(): Promise<boolean> {
     if (!typed || (await typed.flush())) return true;
