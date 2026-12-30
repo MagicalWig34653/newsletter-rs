@@ -5,6 +5,12 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Verbessert: „Domains & Website“ und Felder der Verwaltung
+- Die Ränder von Eingabe- und Auswahlfeldern sind in der ganzen Verwaltung deutlicher zu sehen.
+- Auf „Domains & Website“ gibt es nur noch einen hervorgehobenen Knopf, „Domain hinzufügen“.
+- „CNAME“ und „Reverse-Proxy“ sind erklärt; statt „Namensdienst“ steht da, was nicht geklappt hat.
+- Vor dem ersten Absender steht bei der Unterschrift „folgt später“ statt „nicht bestätigt“.
+
 ### Neu: Entwurf eines Formulars auf der echten Seite ansehen
 - „Auf der echten Seite ansehen“ gibt Ihnen einen Link zu einer Seite Ihrer Website. Dort steht eine Stunde lang der
   Entwurf, nur für den, der den Link öffnet; alle anderen sehen das veröffentlichte Formular.

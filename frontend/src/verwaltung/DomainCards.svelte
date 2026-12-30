@@ -9,7 +9,7 @@
   import { Input } from '$lib/components/ui/input';
   import { anfrage, app, href, zeit } from './api.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { cardState, entriesText, PURPOSES, STATE_WORD, type Domain, type DomainEntry, type Purpose } from './domains';
+  import { cardState, entriesText, entryWord, PURPOSES, STATE_WORD, type Domain, type DomainEntry, type Purpose } from './domains';
   import Feld from './Feld.svelte';
   import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
@@ -130,7 +130,7 @@
   const ENTRY_MARK = { found: 'ok', missing: 'failed', wrong: 'failed', warning: 'warning', open: 'unchecked', unchecked: 'unchecked', not_needed: 'neutral' } as const;
 
   // A voluntary entry that is not there is a notice, not an error: the card does not count it either.
-  const entryMark = (e: DomainEntry) => (e.optional && ENTRY_MARK[e.state] === 'failed' ? 'warning' : ENTRY_MARK[e.state]);
+  const entryMark = (e: DomainEntry) => (e.needs_sender ? 'neutral' : e.optional && ENTRY_MARK[e.state] === 'failed' ? 'warning' : ENTRY_MARK[e.state]);
 
   /** Placeholder while loading: only the length counts. */
   const EXAMPLE: Domain = {
@@ -185,7 +185,7 @@
     {#if failures[d.name]}<Meldung>{failures[d.name]}</Meldung>{/if}
     {#if d.state === 'unchecked' && d.checked_at && !d.stale && !running}
       <Meldung art="warnung">
-        Die Prüfung hat nicht geklappt: Der Namensdienst hat nicht geantwortet. Das heißt nicht, dass Einträge fehlen.
+        Die Prüfung hat nicht geklappt: Auf die Frage, welche Einträge Ihre Domain hat, kam keine Antwort. Das heißt nicht, dass Einträge fehlen.
         {d.succeeded_at ? `Letzte vollständige Prüfung: ${zeit(d.succeeded_at)}.` : 'Bisher gibt es keine vollständige Prüfung.'}
       </Meldung>
     {:else if d.state !== 'ok' && d.entries.length}
@@ -228,7 +228,7 @@
             <span role="cell" class="font-semibold wrap-anywhere @2xl:col-span-full"><span class="laden-wert">{e.title}</span></span>
             <span role="cell" class="flex items-center justify-between gap-2 pt-1 font-semibold">
               <span>{e.type}</span>
-              <span class="@2xl:hidden"><span class="laden-wert"><StatusLabel status={entryMark(e)} word={STATE_WORD[e.state]} /></span></span>
+              <span class="@2xl:hidden"><span class="laden-wert"><StatusLabel status={entryMark(e)} word={entryWord(e)} /></span></span>
             </span>
             <span role="cell" class="grid min-w-0 gap-1">
               <span class="text-[13px] text-muted-foreground @2xl:hidden">Name</span>
@@ -247,10 +247,13 @@
               {:else}<span class="pt-1 text-muted-foreground">nennt Ihr Anbieter</span>{/if}
             </span>
             <span role="cell" class="hidden gap-1 pt-0.5 @2xl:grid">
-              <span><span class="laden-wert"><StatusLabel status={entryMark(e)} word={STATE_WORD[e.state]} /></span></span>
+              <span><span class="laden-wert"><StatusLabel status={entryMark(e)} word={entryWord(e)} /></span></span>
               {#if e.optional}<span class="text-xs text-muted-foreground">freiwillig</span>{/if}
               {#if e.state === 'unchecked' && e.last_state}<span class="text-xs text-muted-foreground">zuletzt {STATE_WORD[e.last_state]}{e.last_at ? `, ${zeit(e.last_at)}` : ''}</span>{/if}
             </span>
+            {#if e.type === 'CNAME'}
+              <span role="cell" class="text-[13px] text-muted-foreground @2xl:col-start-2 @2xl:col-end-5">CNAME heißt: Diese Adresse zeigt auf eine andere. So wählen Sie die Art beim Anbieter aus.</span>
+            {/if}
             {#if (e.state !== 'found' && e.state !== 'unchecked' && e.state !== 'not_needed') || (e.state === 'unchecked' && e.last_state) || e.optional}
               <span role="cell" class="grid gap-1 text-[13px] text-muted-foreground @2xl:col-start-2 @2xl:col-end-5" class:@2xl:hidden={e.state === 'found' || e.state === 'unchecked'}>
                 {#if e.optional}<span class="@2xl:hidden">Freiwillig.</span>{/if}
