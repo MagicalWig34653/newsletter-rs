@@ -179,9 +179,9 @@
           <Dialog.Footer><Button variant="outline" onclick={() => (filterOpen = false)}>Abbrechen</Button></Dialog.Footer>
         {/if}
       </FilterBar>
-      <!-- In this row and not in the head: it arrives with the drafts and must not push them down on a phone. -->
-      {#if editable.length}
-        <Button variant="ghost" class="order-2 max-lg:-my-0.5 max-lg:h-11" aria-pressed={selecting} onclick={() => (selecting ? stop() : (selecting = true))}>{selecting ? 'Fertig' : 'Auswählen'}</Button>
+      <!-- Holds its place while the drafts load: with a wide font it wraps and would push them down on a phone. -->
+      {#if liste ? liste.some((v) => v.editable) : app.darf('versand.bearbeiten')}
+        <Button variant="ghost" class="order-2 max-lg:-my-0.5 max-lg:h-11 {liste ? '' : 'invisible'}" aria-pressed={selecting} onclick={() => (selecting ? stop() : (selecting = true))}>{selecting ? 'Fertig' : 'Auswählen'}</Button>
       {/if}
     </div>
     <!-- Filters already stand while the drafts load, so that nothing moves when they arrive. -->
