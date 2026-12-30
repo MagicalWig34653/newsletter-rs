@@ -4203,6 +4203,21 @@ Secrets:
 - **Only if everything chosen is already subscribed:** if something new is added, the usual way applies without an info
   mail.
 
+## 2026-12-25 – Entwürfe als Kacheln oder Liste (Karte CB582188)
+
+- **Entschieden (Lino, 20.12., Konzept `konzept/draft-gallery.md`, Branch `brain/124ce641-concepts`):** Umschalter
+  Kacheln/Liste, die Wahl merkt sich der Browser; Kacheln nur für Entwürfe.
+- **Die kleine Vorschau lädt gar nichts nach,** auch keine eigenen Bilder der Installation: Bilder stehen als graue Fläche
+  mit Bild-Zeichen da, in der Größe des Bildes (26.12.: der Server ersetzt die Bildquelle, ein Ersatz per
+  Stylesheet verzerrte Bilder mit `height:auto` und verdeckte die Mail; 25.12., Abnahme: kein Symbol für ein kaputtes Bild und keine Beschreibung). Grund: Wortlaut der Karte („ohne nachgeladene Inhalte“); wer die Liste ansieht, soll keinem
+  fremden Server etwas verraten.
+- **„Geändert von“** kommt aus dem, was am Entwurf schon steht (`edited_at`, `edited_by`). Ohne Person (älterer Entwurf,
+  Befehlszeile) steht nur „Geändert“ mit dem Zeitpunkt.
+- **Filter** nach Betreff, Stand und „Geändert von“; eine neue Suche beendet die Auswahl, damit nichts Unsichtbares
+  gelöscht wird. Höchstens 24 Vorschauen auf einmal, dann „Mehr laden“.
+
+## 2026-12-26 – „Text ändern“ zeigt eine breite Mail auch am Rechner ganz (Karte 106CCA0B)
+
 ## 2026-12-26 – „Text ändern“ shows a wide mail completely on the computer too (card 106CCA0B)
 
 Decision: if an inserted mail is wider than the space in the editor (fixed columns), it is also shrunk as a whole in
@@ -4951,8 +4966,13 @@ one question come. The choice of the newsletter is remembered only after that.
 **Reason:** acceptance f-6e4d8e54: within the pause after typing only the browser's question came, after the new choice
 was already remembered; who stayed lost the draft from view and the last input, who left lost the input.
 
-- **Grund:** Der eigene Nachbau im Test hatte denselben Fehler wie die Unterschrift (Leerzeichen am Zeilenanfang
-  entfernt, RFC 6376 §3.4.4 verlangt eines) und war deshalb grün.
+## 2026-12-26 – Draft previews exist once: the tiles replace the envelope preview (card CB582188)
+
+- **Decision:** on „Entwürfe“ the preview of card CB582188 (tiles or list, `/admin/thumbnail/{id}`) applies. The
+  envelope preview for drafts from card 13A8087A (`GET /admin/api/campaigns/{id}/preview`) is removed; this replaces
+  “Draft envelopes show the saved mail” above. Sends keep their envelopes.
+- **Reason:** Lino accepted the tiles (review on 26.12.), and every function exists exactly once. What the fix asked
+  for stays: a draft shows its own mail, also with pasted HTML (`e2e/ui-fixes.mjs`).
 
 ## 2026-12-22 – `git pull` im Release-Stand holt den eigenen Tag (Karte CA9FF6D9)
 
@@ -5033,7 +5053,6 @@ was already remembered; who stayed lost the draft from view and the last input, 
 - **Offen (23.12., Abnahme B2):** Das Konzept sah zwei Updates vor (Frage 5). Ob das eine reicht, ist als Rückfrage
   gemeldet; bis zur Antwort gilt ein Update. **Grund:** Bei zwei müsste ein Release ohne die Änderungsfunktion vorangehen.
 
-
 ## 2026-12-23 – Entwurf: Spam-Einschätzung steht in „Versand“ oben (Karte 6EB41730)
 
 - **Entscheidung:** In der Spalte „Versand“ steht die Spam-Einschätzung als Erstes, darunter Empfänger, Absender und
@@ -5059,7 +5078,6 @@ was already remembered; who stayed lost the draft from view and the last input, 
 - **Entscheidung:** Abgelehnte Anmeldung (530, 534, 535, 538) ist „wartet“, wie ein fehlendes Passwort.
 - **Offen:** Ein beim Anhalten auf einen anderen Server umgezogener Absender: „Fortsetzen“ friert weiter den ersten
   Absender des alten Servers ein (Absenderadresse kann wechseln, Unterschrift passt dazu). Nicht Teil der acht Funde.
-
 
 ## 2026-12-23 – Versand zur Wunschzeit (Karte 5DF8E4E1)
 
@@ -5095,7 +5113,6 @@ was already remembered; who stayed lost the draft from view and the last input, 
 - **Entscheidung:** Rust-Caches speichert nur `main`. **Grund:** 10,7 GB belegt bei 10 GB Grenze, jeder PR und
   Probezweig legte 400 bis 800 MB an und verdrängte die Caches von `main`.
 - **Stand:** arm64 lief schon nativ (`ubuntu-24.04-arm`, ohne QEMU); daran war nichts zu kürzen.
-
 
 ## 2026-12-23 – Rückläufer: Rückadresse, Abholen, Anzeige (Karte A4F0A6C5)
 
