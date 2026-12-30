@@ -3,7 +3,7 @@
 // desktop, mistakes block publishing, publish, versions and restore, conflict, load failure, and a person who may only
 // look. A website with the code pasted once shows every published change without being touched again. Started by scripts/e2e.sh (own instance with NEWSLETTER_LINK_CHECK_LOCAL=on, so the look can be read from a
 // stand-in website on localhost; sets BASE, ADMIN_LINK, MEMBER_LINK). With FORM_TEMPLATE_IMAGES=<dir> it also writes
-// the images (390 px and desktop, light and dark). Addresses only under example.test.
+// the images (phone, tablet and desktop, light and dark). Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -14,6 +14,7 @@ import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsA
 const { BASE, ADMIN_LINK, MEMBER_LINK, NEWSLETTER_BIN, MCP_DATABASE_URL, MCP_KEY, FORM_TEMPLATE_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && ADMIN_LINK && MEMBER_LINK && NEWSLETTER_BIN && MCP_DATABASE_URL && MCP_KEY, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
+const TABLET = { width: 820, height: 1180 };
 const PHONE = { width: 390, height: 844 };
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
@@ -75,13 +76,13 @@ await chef.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 const { post, get } = await verwaltungsApi(chef.context(), BASE);
 await post('signup-protection', { enabled: true, system: true, domain: false, forms: true, form_hosts: ['localhost'] });
 
-/** The state in four versions, only when images are wanted; a phone gets its own emulated page width. */
+/** The state on three devices, light and dark, only when images are wanted; a phone gets its own emulated page width. */
 async function images(name, p, { preview = false } = {}) {
   const overflow = () => p.evaluate(() => {
     const d = document.querySelector('[role=dialog]');
     return document.documentElement.scrollWidth > window.innerWidth || (!!d && d.scrollWidth > d.clientWidth + 1);
   });
-  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
     await p.setViewportSize(viewport);
     // On a phone the preview has a tab of its own.
     if (preview && device === 'phone') await button(p, 'Vorschau').click();
