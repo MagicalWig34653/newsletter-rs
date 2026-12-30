@@ -4924,4 +4924,5 @@ security products, and Firefox or Safari engines as the scanner.
 - **Accepted as follow-ups, no loss of content:** „1 neue Anmeldungen“ and „30 Anmeldung noch nicht bestätigt“ (number
   and word do not match), long e-mail addresses breaking inside a word at 390 px, the sender select cutting the address,
   the placeholder „Standard“ cut in Firefox, the settings of a block over the lower part of the block menu at 390 px,
-  a form listed „ohne Bot-Schutz“ that opens with the Torwache preselected.
+  a form listed „ohne Bot-Schutz“ that opens with the Torwache preselected, the sentence about the axis when it does start at 0,
+  „Kopiert“ over the text below it for a moment. The report lists them all (R01 to R14).
