@@ -5,6 +5,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Behoben
+- „Mails an Leser“ am Rechner: Beim Rollen der Seite verdeckt die Werkzeugleiste die Einstellungen eines Bausteins nicht
+  mehr.
+
 ## [1.2.0] – 2026-12-30
 
 ### Neu: HTML der Anmeldeformulare selbst bearbeiten
