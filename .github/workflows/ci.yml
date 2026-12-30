@@ -199,6 +199,7 @@ jobs:
         env:
           STATUS_REVIEW_IMAGES: ${{ needs.level.outputs.status-pictures == 'true' && format('{0}/status-review', runner.temp) || '' }}
           CONFIRM_IMAGES: ${{ matrix.part == 'browser-core' && format('{0}/confirm-images', runner.temp) || '' }}
+          LIST_FILTER_IMAGES: ${{ matrix.part == 'browser-core' && format('{0}/list-filter-images', runner.temp) || '' }}
         run: |
           set -o pipefail
           run_e2e() {
@@ -230,6 +231,14 @@ jobs:
         with:
           name: confirm-link-pictures
           path: ${{ runner.temp }}/confirm-images
+          if-no-files-found: ignore
+          retention-days: 7
+      # The filter bar of sends, people, tags and forms: phone, tablet and computer, light and dark.
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.part == 'browser-core'
+        with:
+          name: review-pictures-list-filters
+          path: ${{ runner.temp }}/list-filter-images
           if-no-files-found: ignore
           retention-days: 7
       # The measuring rules of the click-through (.github/workflows/ui-check.yml) in all three engines.
