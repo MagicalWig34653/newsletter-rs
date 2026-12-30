@@ -1400,7 +1400,8 @@ mod protection_tests {
     }
 
     /// Card 656D40E8: the code on existing websites is a copy of this; forms without the new texts get exactly the code
-    /// they got before.
+    /// they got before. The hash also covers the instructions; it changed once when their wording became numbered
+    /// steps (card 84A94CEE), the code itself did not.
     #[test]
     fn embed_code_of_existing_forms_is_unchanged_to_the_letter() {
         use sha2::{Digest, Sha256};
@@ -1428,7 +1429,7 @@ mod protection_tests {
         }
         assert_eq!(
             crate::util::hex(&Sha256::digest(all.as_bytes())),
-            "cc96b8b9753b402ad5fa8a4f482d539ee7bb031f8f2306a1379ac40f3fec2e97"
+            "cdc4234cb5f33099761a50349215bc180cc6b0dfa754c4c82ecc1fbad0730114"
         );
     }
 
