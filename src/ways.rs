@@ -144,6 +144,9 @@ pub struct Way {
     pub embed_seen_at: Option<chrono::NaiveDateTime>,
     /// The form has its own HTML instead of the newsletter's template.
     pub own_template: bool,
+    /// Page of the website where a draft was looked at last.
+    #[serde(skip)]
+    pub preview_page: Option<String>,
 }
 
 impl Way {
@@ -337,7 +340,7 @@ const COLUMNS: &str = "w.id, w.public_id, w.name, w.tag_id, t.name AS tag_name, 
                        (w.turnstile_secret IS NOT NULL AND w.turnstile_secret <> '') AS turnstile_secret_set, COALESCE(w.confirmation_mail, TRUE) AS confirmation_mail, \
                        w.integration, w.published, w.test_email, w.link_host, w.link_page, w.privacy_url, \
                        (SELECT m.datenschutz_url FROM mandanten m WHERE m.id = w.mandant_id) AS newsletter_privacy_url, \
-                       w.field_source, w.heading, w.button_label, w.consent_text, w.embed_seen_at, \
+                       w.field_source, w.heading, w.button_label, w.consent_text, w.embed_seen_at, w.preview_page, \
                        EXISTS (SELECT 1 FROM form_templates own WHERE own.form_id = w.id AND own.in_use \
                                AND own.html IS NOT NULL) AS own_template";
 
@@ -663,55 +666,46 @@ fn own_consent(e: &WayInput) -> Option<String> {
     trimmed(&e.consent_text).filter(|t| t != CONSENT_TEXT)
 }
 
-pub fn install_instructions(way: &Way, protection: bool) -> &'static str {
-    if way.field_source == FieldSource::System {
-        return "Öffnen Sie die Zielseite im Website-Editor. Fügen Sie im Seiteninhalt an der gewünschten Stelle einen HTML-Codeblock ein und kopieren Sie die Zeilen hinein, nur dieses eine Mal: Änderungen an Vorlage und Texten erscheinen danach von selbst. Bei mehreren Formularen auf einer Seite reicht die Skriptzeile einmal. Sperrt Ihre Website fremde Skripte, muss die Adresse des Newslettersystems dort freigegeben werden (Skripte und Verbindungen).";
-    }
-    match (way.integration, Check::of(way, protection)) {
-        (Integration::Domain, Check::Off) => concat!(domain_steps!(), classes!("")),
-        (Integration::Domain, Check::Turnstile) => concat!(
-            domain_steps!(),
-            classes!("nl-turnstile (Sicherheitsprüfung), ")
-        ),
-        (Integration::Domain, Check::Protection) => {
-            concat!(domain_steps!(), classes!("nl-check (Sicherheitsprüfung), "))
+/// What to do with the embed code, shown above it.
+pub fn install_instructions(way: &Way) -> &'static str {
+    match (way.integration, way.field_source) {
+        (Integration::Php, _) => {
+            "Legen Sie im öffentlichen Webordner Ihrer Website die Datei signup.php an. Kopieren Sie den ganzen Ausschnitt ab der ersten Zeile hinein. Legen Sie die PHP-Bibliothek als newsletter-sdk/src neben den Webordner und hinterlegen Sie den Inhalt der Schlüsseldatei als NEWSLETTER_WEBSITE_KEY in der Serverumgebung. Die Datei erzeugen Sie unter „Domains & Website“ bei „Adresse in E-Mails“, Weg „Über Ihre Website“; gibt es schon eine, verwenden Sie diese. Verlinken Sie signup.php von der gewünschten Seite."
         }
-        (Integration::Php, Check::Off) => concat!(php_steps!(), classes!("")),
-        (Integration::Php, Check::Turnstile) => concat!(
-            php_steps!(),
-            classes!("nl-turnstile (Sicherheitsprüfung), ")
-        ),
-        (Integration::Php, Check::Protection) => {
-            concat!(php_steps!(), classes!("nl-check (Sicherheitsprüfung), "))
+        (Integration::Domain, FieldSource::System) => {
+            "Öffnen Sie die Zielseite im Website-Editor. Fügen Sie im Seiteninhalt an der gewünschten Stelle einen HTML-Codeblock ein und kopieren Sie die Zeilen hinein, nur dieses eine Mal: Änderungen an Vorlage und Texten erscheinen danach von selbst."
+        }
+        (Integration::Domain, FieldSource::Website) => {
+            "Fügen Sie diesen Code dort ein, wo das Formular erscheinen soll, zum Beispiel als HTML-Codeblock im Website-Editor. Er steht fest auf Ihrer Website: Nach jeder Änderung bitte neu einfügen."
         }
     }
 }
 
-macro_rules! domain_steps {
-    () => {
-        "Öffnen Sie die Zielseite im Website-Editor. Fügen Sie im Seiteninhalt an der gewünschten Stelle einen HTML-Codeblock ein und kopieren Sie den ganzen Ausschnitt hinein. Bei einer HTML-Datei kommt der Ausschnitt innerhalb von <body> direkt an die Stelle für das Formular. "
+/// What else is good to know, shown below the code.
+pub fn install_note(public_url: &str, way: &Way, protection: bool) -> String {
+    let host = url::Url::parse(public_url)
+        .ok()
+        .and_then(|u| u.host_str().map(String::from))
+        .unwrap_or_default();
+    let script = format!(
+        "Bei mehreren Formularen auf einer Seite reicht die Skriptzeile einmal. Sperrt Ihre Website fremde Skripte, muss {host} dort einmal freigegeben werden (Skripte und Verbindungen). Bereits eingebaute alte Codes funktionieren weiter."
+    );
+    let check = match Check::of(way, protection) {
+        Check::Off => "",
+        Check::Turnstile => "nl-turnstile (Sicherheitsprüfung), ",
+        Check::Protection => "nl-check (Sicherheitsprüfung), ",
     };
+    let classes = format!(
+        "Zum Gestalten tragen die Teile feste Klassen: nl-form (Formular), nl-email (E-Mail-Feld), nl-consent (Einwilligung), {check}nl-submit (Knopf), nl-privacy (Datenschutz-Link, wenn eine Adresse eingetragen ist) und nl-status (Meldung). Fehlermeldungen gestalten Sie über .nl-status[role=alert]. Es wird kein CSS mitgeliefert."
+    );
+    match (way.integration, way.field_source) {
+        (Integration::Php, _) => classes,
+        (Integration::Domain, FieldSource::Website) => format!("{script} {classes}"),
+        (Integration::Domain, FieldSource::System) => format!(
+            "Der Platz für das Formular ist reserviert, die Seite springt nicht. Ohne JavaScript oder ohne Verbindung zum Newslettersystem steht dort ein Hinweis. {script}"
+        ),
+    }
 }
-use domain_steps;
-
-macro_rules! php_steps {
-    () => {
-        "Legen Sie im öffentlichen Webordner Ihrer Website die Datei signup.php an. Kopieren Sie den ganzen Ausschnitt ab der ersten Zeile hinein. Legen Sie die PHP-Bibliothek als newsletter-sdk/src neben den Webordner und hinterlegen Sie den Inhalt der Schlüsseldatei als NEWSLETTER_WEBSITE_KEY in der Serverumgebung. Die Datei erzeugen Sie unter „Domains & Website“ bei „Adresse in E-Mails“, Weg „Über Ihre Website“; gibt es schon eine, verwenden Sie diese. Verlinken Sie signup.php von der gewünschten Seite. "
-    };
-}
-use php_steps;
-
-/// The class list names the class of the check only when the form has one.
-macro_rules! classes {
-    ($check:literal) => {
-        concat!(
-            "Zum Gestalten tragen die Teile feste Klassen: nl-form (Formular), nl-email (E-Mail-Feld), nl-consent (Einwilligung), ",
-            $check,
-            "nl-submit (Knopf), nl-privacy (Datenschutz-Link, wenn eine Adresse eingetragen ist) und nl-status (Meldung). Fehlermeldungen gestalten Sie über .nl-status[role=alert]. Es wird kein CSS mitgeliefert."
-        )
-    };
-}
-use classes;
 
 /// Which check a form's embed code carries: none, Cloudflare Turnstile, or the signup protection of this installation
 /// (`protection`: it is running for this newsletter's forms). Embed code and instructions follow the same answer.
@@ -978,10 +972,19 @@ pub(crate) fn honeypot() -> Part {
     .styled(&[("display", "none")])
 }
 
+/// A height in `rem`, in halves.
+pub type Rem = f64;
+
 /// Embed code of a form whose fields come from the newsletter system: a place that keeps its height, with a way to
 /// sign up in it for readers without the script, and the script line. It never changes again.
-/// `signup`: address of the signup page; `None` when it is switched off.
-pub fn system_snippet(public_url: &str, way: &Way, signup: Option<&str>) -> String {
+/// `signup`: address of the signup page; `None` when it is switched off. `room`: height of the published fields on
+/// narrow and on wide screens.
+pub fn system_snippet(
+    public_url: &str,
+    way: &Way,
+    signup: Option<&str>,
+    (narrow, wide): (Rem, Rem),
+) -> String {
     let base = html_escape(public_url.trim_end_matches('/'));
     let inside = match signup {
         Some(url) => format!(
@@ -993,8 +996,18 @@ pub fn system_snippet(public_url: &str, way: &Way, signup: Option<&str>) -> Stri
                 .into()
         }
     };
+    // One declaration for both: below 640 px of page width the middle value is huge, above it is negative.
+    let height = if narrow == wide {
+        format!("{wide}rem")
+    } else {
+        format!(
+            "clamp({}rem,(640px - 100vw)*999,{}rem)",
+            wide.min(narrow),
+            wide.max(narrow)
+        )
+    };
     format!(
-        "<div data-newsletter-form=\"{}\" style=\"min-height:22rem\">\n  {inside}</div>\n\
+        "<div data-newsletter-form=\"{}\" style=\"min-height:{height}\">\n  {inside}</div>\n\
          <script src=\"{base}{FORM_SCRIPT_PATH}\" async></script>",
         html_escape(&way.public_id)
     )
@@ -1033,12 +1046,14 @@ pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String 
     let widget = check.as_ref().map(|(key, action, script)| {
         // The protection's widget shows nothing but errors until the served script learns otherwise from the setting
         // (no data-status here: one set by the website wins over the setting). Turnstile has its own look.
-        // `data-form` names the form in the breakdown of rejections (card 3D2D4F65).
+        // `data-form` names the form in the breakdown of rejections (card 3D2D4F65); in the HTML code the served script
+        // sets it from `action`, so the identifier stands there once.
+        let form = match way.integration {
+            Integration::Php => " data-form=\"<?= FORM_ID ?>\"",
+            Integration::Domain => "",
+        };
         let action = action.map_or(String::new(), |a| {
-            format!(
-                " data-form=\"{}\" data-action=\"{a}\" style=\"{HIDDEN_STYLE}\"",
-                html_escape(&way.public_id)
-            )
+            format!("{form} data-action=\"{a}\" style=\"{HIDDEN_STYLE}\"")
         });
         // Turnstile's widget adds its own hidden field to the form; the protection's answer goes in a field of ours.
         let field = if way.integration == Integration::Php && script.field == "check" {
@@ -1054,7 +1069,7 @@ pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String 
     });
     let check = check.map(|(_, _, script)| script);
     match way.integration {
-        Integration::Domain => domain_snippet(public_url, way, widget.as_deref(), check.as_ref()),
+        Integration::Domain => domain_snippet(public_url, way, widget.as_deref()),
         Integration::Php => php_snippet(public_url, way, widget.as_deref(), check.as_ref()),
     }
 }
@@ -1173,53 +1188,22 @@ fn loader_code(src_base: &str, src: &str, api_base: &str, class: &str, global: &
         .replace("__GLOBAL__", global)
 }
 
-fn domain_snippet(
-    public_url: &str,
-    way: &Way,
-    widget: Option<&str>,
-    check: Option<&CheckScript>,
-) -> String {
-    let action = format!(
-        "{}/api/ways/{}",
-        public_url.trim_end_matches('/'),
-        way.public_id
-    );
-    let action = html_escape(&action);
-    let id = format!("nl-{}", way.public_id);
+/// The fields stand on the website, the script comes from here. The identifier is only in `action`: the script finds its
+/// forms itself and gives the message line its id.
+fn domain_snippet(public_url: &str, way: &Way, widget: Option<&str>) -> String {
+    let base = html_escape(public_url.trim_end_matches('/'));
     let fields = form_fields(
         widget.unwrap_or_default(),
         &html_escape(way.consent_sentence()),
         way,
     );
-    // The answer of the check: `turnstile` with Turnstile, `check` with the protection (the API takes both);
-    // without a check there is none.
-    let (loader, token, reset) = match check {
-        Some(check) => (
-            check.loader(),
-            format!(
-                "\n        {}: await getToken(),",
-                if check.field == "check" {
-                    "check"
-                } else {
-                    "turnstile"
-                }
-            ),
-            "\n      await resetToken().catch(() => {});",
-        ),
-        None => (String::new(), String::new(), ""),
-    };
-    let handler = submit_handler(&token, reset);
     format!(
-        r#"<form class="nl-form" id="{id}" action="{action}" method="post">
+        r#"<form class="nl-form" method="post" action="{base}/api/ways/{}">
 {fields}
-  <div class="nl-status" id="{id}-status" role="status" style="{LINE_STYLE}"></div>
+  <div class="nl-status" role="status" style="{LINE_STYLE}"></div>
 </form>
-<script>
-(() => {{
-  const form = document.getElementById("{id}");
-{FIELD_CHECK}  const submit = form.querySelector("button");
-{loader}{handler}}})();
-</script>"#
+<script src="{base}{FORM_SCRIPT_PATH}" async></script>"#,
+        html_escape(&way.public_id)
     )
 }
 
@@ -1239,9 +1223,7 @@ fn php_snippet(
     )
     .replace(
         r#"name="email""#,
-        &format!(
-            r#"name="email" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>"<?= $wrong === 'email' ? ' aria-invalid="true" aria-describedby="nl-{form_id}-status"' : '' ?>"#
-        ),
+        r#"name="email" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>"<?= $wrong === 'email' ? ' aria-invalid="true" aria-describedby="nl-' . FORM_ID . '-status"' : '' ?>"#,
     )
     .replace(
         r#"name="consent" required"#,
@@ -1286,7 +1268,7 @@ fn php_snippet(
         ),
     };
     let script = format!(
-        "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n{FIELD_CHECK}{loader}{handler}\n}})();\n</script>"
+        "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-<?= FORM_ID ?>\");\n{FIELD_CHECK}{loader}{handler}\n}})();\n</script>"
     );
     let title = if way.tag_id.is_some() {
         "Vormerken"
@@ -1299,6 +1281,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../newsletter-sdk/src/autoload.php';
 
+const FORM_ID = '{form_id}';
 const CONSENT_TEXT = '{consent}';
 $message = '';
 $failed = false;
@@ -1311,7 +1294,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
     try {{
         $client = Newsletter\Client::forWebsite('{base_url}', getenv('NEWSLETTER_WEBSITE_KEY') ?: '');
         $result = $client->submitForm(
-            '{form_id}',
+            FORM_ID,
             $field('email'),
             $field('consent') === 'on',
             CONSENT_TEXT,
@@ -1343,9 +1326,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
 </head>
 <body>
 <h1>{title}</h1>
-<form class="nl-form" id="nl-{form_id}" method="post">
+<form class="nl-form" id="nl-<?= FORM_ID ?>" method="post">
 {fields}
-  <div class="nl-status" id="nl-{form_id}-status" role="<?= $failed ? 'alert' : 'status' ?>" style="{LINE_STYLE}"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div>
+  <div class="nl-status" id="nl-<?= FORM_ID ?>-status" role="<?= $failed ? 'alert' : 'status' ?>" style="{LINE_STYLE}"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div>
 </form>{script}
 </body>
 </html>"#
@@ -1386,6 +1369,7 @@ mod protection_tests {
             consent_text: None,
             embed_seen_at: None,
             own_template: false,
+            preview_page: None,
         }
     }
 
@@ -1397,36 +1381,67 @@ mod protection_tests {
         assert!(script.contains("createElement(\"form\")"));
     }
 
-    /// Card 656D40E8: the code on existing websites is a copy of this; forms without the new texts get exactly the code
-    /// they got before.
+    /// Card 656D40E8, draft A: the identifier stands in one place. The codes of 1.2.0 on websites keep working
+    /// (`e2e/fixtures/embed-1.2.0-*`, run in `e2e/form-snippet.mjs`).
     #[test]
-    fn embed_code_of_existing_forms_is_unchanged_to_the_letter() {
-        use sha2::{Digest, Sha256};
-        let url = "https://news.example.test";
-        let mut all = String::new();
+    fn the_identifier_stands_once_in_every_code() {
+        let url = "https://news.example.test/";
         for integration in [Integration::Domain, Integration::Php] {
-            for tag in [Some(1), None] {
-                for privacy in [
-                    None,
-                    Some("https://www.example.test/datenschutz"),
-                    Some("#datenschutz"),
-                ] {
-                    for (mut w, key) in [
-                        (way(integration, false), None),
-                        (way(integration, true), None),
-                        (torwache(integration), Some("c1-forms")),
-                    ] {
-                        w.tag_id = tag;
-                        w.privacy_url = privacy.map(String::from);
-                        all.push_str(&snippet(url, &w, key));
-                        all.push_str(install_instructions(&w, key.is_some()));
-                    }
-                }
+            for (w, key) in [
+                (way(integration, false), None),
+                (way(integration, true), None),
+                (torwache(integration), Some("c1-forms")),
+            ] {
+                let code = snippet(url, &w, key);
+                assert_eq!(code.matches(&w.public_id).count(), 1, "{code}");
             }
         }
-        assert_eq!(
-            crate::util::hex(&Sha256::digest(all.as_bytes())),
-            "cc96b8b9753b402ad5fa8a4f482d539ee7bb031f8f2306a1379ac40f3fec2e97"
+        let code = snippet(url, &way(Integration::Domain, false), None);
+        assert!(
+            code.starts_with(
+                "<form class=\"nl-form\" method=\"post\" action=\"https://news.example.test/api/ways/abcdefghijklmnopqrstuv\">"
+            ),
+            "{code}"
+        );
+        assert!(
+            code.ends_with(
+                "</form>\n<script src=\"https://news.example.test/embed/v1.js\" async></script>"
+            ),
+            "{code}"
+        );
+        assert!(!code.contains(" id=") && !code.contains("fetch("), "{code}");
+        let php = snippet(url, &way(Integration::Php, false), None);
+        assert!(
+            php.contains("\nconst FORM_ID = 'abcdefghijklmnopqrstuv';\n"),
+            "{php}"
+        );
+    }
+
+    /// The code is a copy: what changes later needs a new one. A strict website must let the script in.
+    #[test]
+    fn instructions_say_what_to_do_on_the_website() {
+        let url = "https://news.example.test/";
+        let mut w = way(Integration::Domain, false);
+        assert!(install_instructions(&w).contains("Nach jeder Änderung bitte neu einfügen"));
+        for part in [
+            "muss news.example.test dort einmal freigegeben werden",
+            "Bereits eingebaute alte Codes funktionieren weiter",
+            "nl-form (Formular)",
+        ] {
+            let text = install_note(url, &w, false);
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        w.field_source = FieldSource::System;
+        assert!(install_instructions(&w).contains("nur dieses eine Mal"));
+        let text = install_note(url, &w, false);
+        assert!(
+            text.contains("news.example.test") && !text.contains("nl-form"),
+            "{text}"
+        );
+        let text = install_note(url, &way(Integration::Php, false), false);
+        assert!(
+            text.contains("nl-form") && !text.contains("Skriptzeile"),
+            "{text}"
         );
     }
 
@@ -1458,14 +1473,19 @@ mod protection_tests {
             "https://news.example.test/",
             &w,
             Some("https://news.example.test/c/praxis/subscribe"),
+            (24.0, 20.5),
         );
         assert_eq!(
             code,
-            "<div data-newsletter-form=\"abcdefghijklmnopqrstuv\" style=\"min-height:22rem\">\n  \
+            "<div data-newsletter-form=\"abcdefghijklmnopqrstuv\" style=\"min-height:clamp(20.5rem,(640px - 100vw)*999,24rem)\">\n  \
              <a href=\"https://news.example.test/c/praxis/subscribe\">Zum Newsletter anmelden</a></div>\n\
              <script src=\"https://news.example.test/embed/v1.js\" async></script>"
         );
-        assert!(!system_snippet("https://news.example.test", &w, None).contains("<a "));
+        let code = system_snippet("https://news.example.test", &w, None, (22.0, 22.0));
+        assert!(
+            !code.contains("<a ") && code.contains("min-height:22rem\""),
+            "{code}"
+        );
     }
 
     fn torwache(integration: Integration) -> Way {
@@ -1482,11 +1502,8 @@ mod protection_tests {
             protected.contains("data-sitekey=\"c1-forms\""),
             "{protected}"
         );
-        // one shared loader per page brings the script of the protection, not a script tag of its own
-        assert!(
-            protected.contains("\"https://news.example.test/protection/api.js?render=explicit\"")
-        );
-        assert!(protected.contains("\"https://news.example.test/protection/v1/\""));
+        // the served script brings the script of the protection, not a script tag of its own
+        assert!(!protected.contains("/protection/"), "{protected}");
         assert!(protected.contains("data-action=\"signup\""), "{protected}");
         assert!(
             !protected.contains("challenges.cloudflare.com"),
@@ -1494,12 +1511,14 @@ mod protection_tests {
         );
         // without the protection Turnstile stays as configured
         let plain = snippet(url, &way(Integration::Domain, true), None);
-        assert!(plain.contains("challenges.cloudflare.com") && !plain.contains("/protection/"));
+        assert!(plain.contains("nl-turnstile") && !plain.contains("nl-check"));
         // the PHP page runs in the reader's browser too; the website's server only hands the answer on
         let php = snippet(url, &torwache(Integration::Php), Some("c1-forms"));
         assert!(php.contains("data-sitekey=\"c1-forms\""), "{php}");
         assert!(
-            php.contains("/protection/api.js") && !php.contains("challenges.cloudflare.com"),
+            php.contains("\"https://news.example.test/protection/api.js?render=explicit\"")
+                && php.contains("\"https://news.example.test/protection/v1/\"")
+                && !php.contains("challenges.cloudflare.com"),
             "{php}"
         );
         assert!(php.contains("$field('check')"), "{php}");
@@ -1526,8 +1545,8 @@ mod protection_tests {
             let mut off = way(integration, false);
             off.turnstile_site_key = Some("cf-key-left-over".into());
             let code = snippet(url, &off, None);
-            let text = install_instructions(&off, false);
-            for part in [code.as_str(), text] {
+            let text = install_note(url, &off, false);
+            for part in [code.as_str(), &text] {
                 let lower = part.to_lowercase();
                 assert!(
                     !lower.contains("turnstile") && !lower.contains("cloudflare"),
@@ -1540,8 +1559,10 @@ mod protection_tests {
             // Turnstile on: Cloudflare's script, the widget with the site key and its class.
             let on = way(integration, true);
             let code = snippet(url, &on, None);
-            assert!(
+            // The HTML code leaves loading to the served script.
+            assert_eq!(
                 code.contains("challenges.cloudflare.com/turnstile/v0/api.js"),
+                integration == Integration::Php,
                 "{code}"
             );
             assert!(
@@ -1550,7 +1571,7 @@ mod protection_tests {
             );
             assert!(!code.contains("/protection/") && !code.contains("nl-check"));
             assert!(!code.contains("data-status"), "{code}");
-            assert!(install_instructions(&on, false).contains("nl-turnstile (Sicherheitsprüfung)"));
+            assert!(install_note(url, &on, false).contains("nl-turnstile (Sicherheitsprüfung)"));
 
             // Signup protection: only its parts, nothing named after Turnstile or Cloudflare (Lino: "mit Torwache nur
             // Torwache-Teile"), no Cloudflare site key.
@@ -1558,7 +1579,7 @@ mod protection_tests {
                 let mut w = way(integration, turnstile);
                 w.bot_protection = BotProtection::Torwache;
                 let code = snippet(url, &w, Some("c1-forms"));
-                let text = install_instructions(&w, true);
+                let text = install_note(url, &w, true);
                 assert!(
                     code.contains(r#"<div class="nl-check" data-sitekey="c1-forms""#),
                     "{code}"
@@ -1569,19 +1590,15 @@ mod protection_tests {
                 assert!(code.contains(r#"<div class="nl-status""#), "{code}");
                 assert!(!code.contains("<p class=\"nl-status\""), "{code}");
                 assert!(code.contains("min-height:"), "{code}");
-                assert!(code.contains("/protection/api.js"), "{code}");
-                assert!(code.contains("window.nlProtection"), "{code}");
                 match integration {
-                    Integration::Domain => {
-                        assert!(code.contains("check: await getToken()"), "{code}")
-                    }
+                    Integration::Domain => assert!(!code.contains("<script>"), "{code}"),
                     Integration::Php => assert!(
                         code.contains(r#"<input type="hidden" name="check">"#)
                             && code.contains("$field('check')"),
                         "{code}"
                     ),
                 }
-                for part in [code.as_str(), text] {
+                for part in [code.as_str(), &text] {
                     let lower = part.to_lowercase();
                     assert!(
                         !lower.contains("turnstile")

@@ -6,11 +6,17 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage } from '../api.svelte';
   import Laden from '../Laden.svelte';
-  import Meldung from '../Meldung.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import MediaUpload from '../MediaUpload.svelte';
   import { isPdf, size, type ListedMedium } from '../media';
 
-  let { open = $bindable(false), onpick, kind = 'image' }: { open: boolean; onpick: (m: ListedMedium) => void; kind?: 'image' | 'pdf' } = $props();
+  let { open = $bindable(false), onpick, kind = 'image', flagMissingDescription = true }: {
+    open: boolean;
+    onpick: (m: ListedMedium) => void;
+    kind?: 'image' | 'pdf';
+    /** Off where the description plays no part, e.g. the logo of the administration. */
+    flagMissingDescription?: boolean;
+  } = $props();
   const pdf = $derived(kind === 'pdf');
 
   let list = $state<ListedMedium[] | null>(null);
@@ -54,7 +60,7 @@
       <Button type="button" variant="outline" onclick={upload}>{#if pdf}<FilePlus size={16} aria-hidden="true" />{:else}<ImagePlus size={16} aria-hidden="true" />{/if} Hochladen</Button>
     </div>
     {#if failed}
-      <Meldung>{failed} <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline" onclick={() => void load()}>Erneut versuchen</button></Meldung>
+      <Ladefehler message={failed} retry={load} />
     {:else if !list}
       <Laden text={pdf ? 'PDFs werden geladen …' : 'Bilder werden geladen …'} />
     {:else if !list.length}
@@ -71,7 +77,7 @@
               {/if}
               <span class="text-sm font-medium [overflow-wrap:anywhere]">{m.filename}</span>
               <span class="text-xs text-muted-foreground">{pdf ? 'PDF' : `${m.width} × ${m.height}`} · {size(m.bytes)}</span>
-              {#if !pdf && !m.alt_text.trim()}<span class="text-xs font-medium text-destructive">Beschreibung fehlt</span>{/if}
+              {#if !pdf && flagMissingDescription && !m.alt_text.trim()}<span class="text-xs font-medium text-destructive">Beschreibung fehlt</span>{/if}
             </button>
           </li>
         {/each}

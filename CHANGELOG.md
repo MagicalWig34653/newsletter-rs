@@ -9,6 +9,17 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Das Feld „Aussehen Ihrer Website: Adresse der Seite“ schlägt alle eingetragenen Websites vor; bei genau einer steht
   sie schon darin. Unterseiten lassen sich weiter eintippen. Geladen wird erst mit „Aussehen laden“.
 
+### Neu: Entwurf eines Formulars auf der echten Seite ansehen
+- „Auf der echten Seite ansehen“ gibt Ihnen einen Link zu einer Seite Ihrer Website. Dort steht eine Stunde lang der
+  Entwurf, nur für den, der den Link öffnet; alle anderen sehen das veröffentlichte Formular.
+- Absenden verschickt dort nichts und trägt niemanden ein. Eine Zeile oben auf der Seite sagt, was Sie sehen und bis wann.
+- Der KI-Assistent kann den Link ebenfalls geben.
+
+### Verbessert: Code für die Website
+- Der Code für „Felder auf der Website“ ist kürzer. Bereits eingebaute Codes funktionieren unverändert weiter.
+- Bei „Felder aus dem Newslettersystem“ ist der Platz für das Formular reserviert, die Seite springt beim Laden nicht.
+- Im Editor bleiben die Knöpfe am unteren Rand sichtbar, und überholte Meldungen verschwinden von selbst.
+
 ### Entwürfe als Kacheln oder Liste
 - Unter „Entwürfe“ wählen Sie „Kacheln“ oder „Liste“; jeder Entwurf zeigt eine kleine Vorschau seiner Mail. Die Wahl
   merkt sich der Browser. Dazu stehen Empfänger, Stand der Test-Mail und „Geändert von“ da, auch für den KI-Assistenten.
