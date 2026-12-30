@@ -343,7 +343,7 @@
         {/if}
         <p class="m-0 text-sm">
           Der Schutz ist {d.protected ? 'an' : 'aus'}.{d.protected && !t.foreign_website && !d.unprotected_forms && t.passed + t.rejected > 0 ? ' Sie müssen nichts tun.' : ''}
-          {#if d.unprotected_forms}<strong>Achtung: Mindestens ein Formular läuft ohne Schutz.</strong>{/if}
+          {#if d.unprotected_forms}<strong class="text-destructive">Achtung: Mindestens ein Formular läuft ohne Schutz.</strong>{/if}
         </p>
       </section>
       {#if t.foreign_website}

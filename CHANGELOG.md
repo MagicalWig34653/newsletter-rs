@@ -79,9 +79,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Ein offener Entwurf mit Bausteinen wurde etwa viermal pro Sekunde neu aufgebaut, auch wenn niemand tippte. Jetzt nur
   noch nach einer Änderung. Das entlastet Server und Rechner.
 
-### Fehler behoben: rote Schilder unter „Mails an Leser“
+### Fehler behoben: Warnungen wieder rot
 - „Änderung noch nicht übernommen“ und „geht gerade nicht raus“ sind wieder rote Schilder mit weißer Schrift. In 1.1.1
   waren sie grau und leicht zu übersehen. „ausgeschaltet“ bleibt grau.
+- „Achtung: Mindestens ein Formular läuft ohne Schutz“ unter „Schutz vor Bots“ ist auch in der einfachen Ansicht rot.
 
 ### Fehler behoben: Einstellungen luden nicht zu Ende
 - Wer unter „Einstellungen“ einen Bereich antippte, während die Seite noch lud, sah dauerhaft nur Platzhalter. Jetzt

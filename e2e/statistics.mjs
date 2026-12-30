@@ -220,6 +220,20 @@ assert.match(t, /In den letzten 30 Tagen wurden 412 Anmeldungen angenommen\. 132
 assert.match(t, /Der Schutz ist an\. Sie müssen nichts tun\./);
 assert.equal(await paula.page.getByRole('tab').count(), 0, 'no tabs in the simple view');
 await images(paula.page, 'bots-simple-ok', 'Hier prüfen: Alles in Ordnung, zwei Zahlen in einem Satz.');
+// A form without protection is a warning, and warnings are red.
+sql(`UPDATE optin_ways SET bot_protection = 'none'`);
+await open(paula.page, '/bot-protection');
+const unprotected = paula.page.getByText('Achtung: Mindestens ein Formular läuft ohne Schutz.');
+await unprotected.waitFor();
+const [red, green] = await unprotected.evaluate((el) => {
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.fillStyle = getComputedStyle(el).color;
+  ctx.fillRect(0, 0, 1, 1);
+  return ctx.getImageData(0, 0, 1, 1).data;
+});
+assert.ok(red > 120 && red > green * 2, `the warning is not red (${red}, ${green})`);
+await images(paula.page, 'bots-simple-unprotected', 'Hier prüfen: Ein Formular ohne Schutz; der Warnsatz ist rot.');
+sql(`UPDATE optin_ways SET bot_protection = 'turnstile'`);
 count('turnstile', 'bad_origin', 13);
 await open(paula.page, '/bot-protection');
 t = await text(paula.page);
