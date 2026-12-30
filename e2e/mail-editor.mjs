@@ -230,6 +230,11 @@ await p.waitForTimeout(500);
   const own = await choose.boundingBox();
   assert.ok(own.y >= 0 && own.y + own.height <= 800, `two columns: „Bild wählen“ is not on screen: ${JSON.stringify(own)}`);
 }
+// Nothing lies over the settings: their top is what a click there hits.
+assert.ok(await p.getByTestId('block-panel').evaluate((panel) => {
+  const box = panel.getBoundingClientRect();
+  return box.top >= 0 && panel.contains(document.elementFromPoint(box.left + box.width / 2, box.top + 6));
+}), 'two columns: the top of the settings is covered');
 await editor.getByRole('button', { name: 'Rückgängig' }).click();
 await p.setViewportSize(DESKTOP);
 await addKind('Bild');
@@ -793,12 +798,22 @@ const subject = p.getByRole('textbox', { name: 'Betreff' });
 await subject.waitFor();
 await saved();
 await subject.fill('Kurz vor dem Gehen getippt');
+// Not even for a moment may the list be read before the save is answered: it would show the former subject.
+let answered = false;
+const tooEarly = [];
+const watchRead = (r) => { if (!answered && r.method() === 'GET' && /\/admin\/api\/campaigns(\?|$)/.test(r.url())) tooEarly.push(r.url()); };
+const watchSave = (r) => { if (r.request().method() === 'POST' && r.url().endsWith(`/admin/api/campaigns/${htmlId}`)) answered = true; };
+p.on('request', watchRead);
+p.on('response', watchSave);
 const lateSave = p.waitForResponse((r) => r.request().method() === 'POST' && /\/admin\/api\/campaigns\/(\d+|undefined)$/.test(r.url()));
 await p.getByRole('main').getByRole('link', { name: 'Entwürfe', exact: true }).click();
 const answer = await lateSave;
 assert.ok(answer.url().endsWith(`/admin/api/campaigns/${htmlId}`), `saved to ${answer.url()}`);
 assert.equal(answer.status(), 200);
 await p.getByText('Kurz vor dem Gehen getippt').waitFor();
+assert.deepEqual(tooEarly, [], 'the draft list was read before the save was answered');
+p.off('request', watchRead);
+p.off('response', watchSave);
 await p.unrouteAll({ behavior: 'wait' });
 
 // ---------------------------------------------------------------- A save that gets no answer does not hold up other pages

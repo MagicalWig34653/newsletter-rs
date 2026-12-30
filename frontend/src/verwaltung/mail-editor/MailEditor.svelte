@@ -651,10 +651,10 @@
   {#if mode === 'design' && editable}
     <div class="grid min-w-0 gap-4 {small ? '' : 'lg:grid-cols-[15rem_minmax(0,1fr)]'}">
       <!-- The settings of the chosen block come first, so they are in view right after a click; the list of blocks follows.
-           On a computer the column stays beside the mail and scrolls on its own. Below that, with no block chosen, the
+           On a computer the column stays beside the mail, sticks below the toolbar and scrolls on its own. Below that, with no block chosen, the
            column follows the mail, so that writing comes first. -->
       {#if !small}
-      <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4 {!sheet && blocks && selected !== null && blocks[selected] ? '' : 'max-lg:order-last'} lg:sticky lg:top-0 lg:max-h-[calc(100dvh-12rem)] lg:self-start lg:overflow-y-auto" aria-label="Bausteine">
+      <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4 {!sheet && blocks && selected !== null && blocks[selected] ? '' : 'max-lg:order-last'} lg:sticky lg:top-(--mail-bar) lg:max-h-[calc(100dvh-12rem-var(--mail-bar))] lg:self-start lg:overflow-y-auto" aria-label="Bausteine">
         {#if sheet}
           <!-- The settings are in the sheet at the bottom. -->
         {:else if blocks && selected !== null && blocks[selected]}
