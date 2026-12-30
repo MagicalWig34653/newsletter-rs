@@ -12,6 +12,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Verwaltung, Test-Mail und Meldungen sagen durchgehend „Senden“ und „Code“.
 
 ### Behoben
+- Newsletter wechseln direkt nach dem Tippen in einem Entwurf: Der Text wird erst gespeichert. Gelingt das nicht, fragt
+  die Seite einmal, und wer bleibt, behält Entwurf, Eingabe und Newsletter.
 - „Mails an Leser“ am Rechner: Beim Rollen der Seite verdeckt die Werkzeugleiste die Einstellungen eines Bausteins nicht
   mehr.
 

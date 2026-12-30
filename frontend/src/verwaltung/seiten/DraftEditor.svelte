@@ -438,18 +438,21 @@
     let leaving = false;
     // Closing or reloading the tab with something unsaved asks first.
     const beforeUnload = (e: BeforeUnloadEvent) => {
-      if (!leaving && editable && (neu ? dirty() || !!unstored : d && pending)) e.preventDefault();
+      // `agreed`: the newsletter switcher asked already, its reload must not ask a second time.
+      if (!leaving && !leave.agreed && editable && (neu ? dirty() || !!unstored : d && pending)) e.preventDefault();
     };
     window.addEventListener('beforeunload', beforeUnload);
     leave.ask = () => {
       if (!(editable && (neu ? dirty() || !!unstored : unsaved))) return true;
       return (leaving = confirm(neu ? 'Der neue Entwurf ist noch nicht angelegt, die Eingaben gehen verloren. Trotzdem verlassen?' : 'Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?'));
     };
-    // Before sign-out: false if the typed text is not stored within a moment.
+    // Before sign-out and newsletter switch: false if the typed text is not stored within a moment.
     leave.settle = async () => {
       // A failed save was asked about already.
-      if (!automatic || !d || unsaved || (autosave.state === 'saved' && !dirty())) return true;
-      return Promise.race([autosave.run(), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), GRACE_MS))]);
+      if (!automatic || !d || unsaved || !pending) return true;
+      // Words under „Text ändern“ reach the mail first, then everything is saved.
+      const store = async () => (await editor?.storeTyped()) !== false && (await autosave.flush()) && autosave.run();
+      return Promise.race([store(), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), GRACE_MS))]);
     };
     return () => {
       // Leaving within the pause after typing still saves, and the next page reads what was saved. Words typed under
