@@ -10,6 +10,7 @@
   import PageHeader from '../Kopf.svelte';
   import ObjectHistory from '../ObjectHistory.svelte';
   import Field from '../Feld.svelte';
+  import ListFilter from '../ListFilter.svelte';
   import Assign from '../Assign.svelte';
   import LoadError from '../Ladefehler.svelte';
   import Loading from '../Laden.svelte';
@@ -420,8 +421,10 @@
       {/if}
     </div>
   {:else}
+    <ListFilter list="forms" data={ways}>
+      {#snippet children(keep)}
     <ul class="content-enter m-0 flex list-none flex-col gap-2 p-0">
-      {#each ways as way (way.id)}
+      {#each ways!.filter((w) => keep(w.id)) as way (way.id)}
         <li class="list-row flex flex-col gap-3 rounded-xl border p-4 xl:flex-row xl:items-center xl:justify-between">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -453,6 +456,8 @@
         </li>
       {/each}
     </ul>
+      {/snippet}
+    </ListFilter>
   {/if}
 </div>
 

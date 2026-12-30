@@ -8,6 +8,7 @@
   import Feld from '../Feld.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import ListFilter from '../ListFilter.svelte';
   import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
   import PersonStatus from '../PersonStatus.svelte';
@@ -152,11 +153,15 @@
       </ul>
     </Laden>
   {:else}
-    <ul class="m-0 grid list-none items-start gap-3 p-0 md:grid-cols-2">
-      {#each benutzer as b (b.id)}
-        {@render karte(b)}
-      {/each}
-    </ul>
+    <ListFilter list="people" data={benutzer}>
+      {#snippet children(keep)}
+        <ul class="m-0 grid list-none items-start gap-3 p-0 md:grid-cols-2">
+          {#each benutzer!.filter((b) => keep(b.id)) as b (b.id)}
+            {@render karte(b)}
+          {/each}
+        </ul>
+      {/snippet}
+    </ListFilter>
   {/if}
 </div>
 
