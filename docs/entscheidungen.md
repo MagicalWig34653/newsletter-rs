@@ -5009,6 +5009,14 @@ was already remembered; who stayed lost the draft from view and the last input, 
 - **Entscheidung:** Beim Aussuchen von Logo und Symbol der Verwaltung entfällt „Beschreibung fehlt“. **Grund:** Die
   Bildbeschreibung spielt dort keine Rolle (Abnahme f-46645ce2, Befund B).
 
+## 2026-12-30 – Website address of the form template: native `<datalist>` (card 1C427D36)
+
+- **Decision (Lino, 30.12.):** the field suggests every registered website as `https://…/` through `<datalist>`;
+  with exactly one it is filled in, with several it stays empty. A loaded address stays. Typing stays free (pages
+  below), nothing loads before „Aussehen laden“. No own dropdown component.
+- **Reason:** the grey placeholder had to be typed off. The browser draws the list itself, so it differs between
+  browsers and needs no code of ours.
+
 ## 2026-12-30 – One filter rule for sends, people, tags and forms (card CCB3DE14)
 
 **Decision:** `src/list_filter.rs` decides what matches and words the sentence; the administration asks
