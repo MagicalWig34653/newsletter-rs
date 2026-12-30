@@ -4599,6 +4599,94 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   für die Installation und ihre Namen sind sichtbar (22.12.), das Aussehen der Verwaltung liest jede Anmeldung.
   **Grund:** frühere Entscheidungen; keine Daten eines anderen Newsletters.
 
+## 2026-12-24 – Formular-Skript vom Newsletter-Server, noch nicht sichtbar (Karte 656D40E8)
+
+- **Entscheidung:** `GET /embed/v1.js` (bis zum 29.12. `/forms/v1.js`, nie veröffentlicht) richtet jedes `form.nl-form` ein, dessen `action` auf `…/api/ways/…`
+  desselben Servers zeigt, auch nachträglich eingefügte. Die Verwaltung zeigt weiter den bisherigen Schnipsel; er
+  ist Byte für Byte unverändert. **Grund:** Linos Ja zum Entwurf fehlt noch; Schnellspur baut nur den unsichtbaren Teil.
+- **Entscheidung:** Skript und Schnipsel entstehen aus denselben Bausteinen (`src/ways.rs`). **Grund:** eine Quelle für
+  Prüfungen, Meldungen und Bot-Prüfung.
+- **Entscheidung:** Ein Formular mit `id="nl-<Kennung>"` und eigenem Skript (alter Schnipsel) fasst das Server-Skript
+  nicht an. **Grund:** sonst ginge jede Anmeldung zweimal raus.
+- **Versionswechsel:** Der Pfad trägt den Vertrag mit dem Formular-Markup. Korrekturen ändern `v1.js`; was altes
+  Markup nicht vertragen kann, bekommt einen neuen Pfad, `v1.js` bleibt.
+- **Zwischenspeicher:** `Cache-Control: public, max-age=300` mit `ETag`. **Grund:** Korrekturen wirken nach Minuten,
+  ein unverändertes Skript kostet danach nur eine leere `304`-Antwort. Kein `integrity`-Attribut im Schnipsel, sonst
+  bräche jede Korrektur das Skript.
+- **Content-Security-Policy der Website:** `script-src` und `connect-src` mit der Newsletter-Adresse; für die
+  Stil-Attribute des Formulars wie bisher `style-src 'unsafe-inline'`. `'unsafe-inline'` für Skripte braucht der neue
+  Weg nicht (Browser-Test). Mit Turnstile zusätzlich die Adressen von Cloudflare.
+- **Ladefehler (offen für den Entwurf):** Lädt das Skript nicht, schickt der Browser das Formular selbst an den
+  Server, und der antwortet heute mit einer technischen Fehlermeldung (JSON); gespeichert wird nichts. Was Leser dann
+  sehen sollen, ist sichtbar und wird mit dem Entwurf entschieden.
+- **PHP-Variante:** bleibt unverändert; ihre Kennung steht im PHP-Code und hat kein `action`. Ob sie das Server-Skript
+  bekommt, gehört in den Entwurf.
+
+## 2026-12-24 – Turnstile und eigene Prüfung auf einer Seite (Karte 656D40E8, Abnahme)
+
+- **Entscheidung:** Ohne Turnstile-Formular und ohne Cloudflares Skript behält das Schutz-Skript den Namen
+  `window.turnstile`. Mit Turnstile auf der Seite verleiht es ihn für 200 ms und entfernt dann sein `<script>`-Element;
+  das Server-Skript nimmt nie den eigenen Schutz als Turnstile. **Grund:** Turnstile-Formulare brauchen den Namen
+  frei, sonst schicken sie die Antwort der falschen Prüfung. Schnipsel mit eigenem Schutz von vor dem 21.12. (bis
+  v0.21) lesen ihn direkt nach dem Laden des Skripts (oder alle 50 ms, während es lädt); ein später benutzter lädt
+  das Skript selbst noch einmal und bekommt den Namen wieder. Test mit der Ausgabe des damaligen Generators
+  (`e2e/fixtures/old-check-embed.html`).
+- **Grenze:** Benutzt ein Leser auf derselben Seite zuerst das Turnstile-Formular und danach einen Schnipsel von vor
+  dem 21.12., bekommt dieser Cloudflares Prüfung und meldet nicht an; erst neu laden und ihn zuerst benutzen hilft.
+  Zwischen zwei alten Schnipseln war das schon vor dieser Änderung so (beide teilen `window.nlCheck`); der Server
+  kann es nicht beheben, weil der alte Schnipsel dann gar kein Skript mehr abruft. Abhilfe: Schnipsel neu kopieren.
+- **Entscheidung:** „Statuszeile zeigen“ findet das Formular auch über `action`. **Grund:** der kurze Schnipsel hat
+  keine `id`.
+
+## 2026-12-29 – Formular-HTML bearbeiten (Karte 656D40E8, Teil 1)
+
+Grundlage: Entwurf A, von Lino am 24.12. angenommen, Fragen A1–A7 nach Vorschlag. Schnittstellen: `docs/form-templates.md`.
+
+- **Entscheidung:** Die Website bekommt zwei Zeilen und fragt bei jedem Aufruf nach den Feldern. **Grund:** Änderungen
+  sollen ohne neues Einfügen erscheinen. Die Antwort ist eine Liste geprüfter Teile, kein HTML; das Skript baut sie
+  einzeln auf. So kann auch ein Fehler in der Prüfung keinen Text als Code auf eine Website bringen.
+- **Entscheidung:** Erlaubt ist nur, was in den Listen von `src/form_html.rs` steht; alles andere wird mit Satz und Zeile
+  abgelehnt statt still entfernt. **Grund:** Wer das HTML schreibt, soll sehen, was nicht geht. Geprüft wird bei jeder
+  Vorschau, beim Veröffentlichen und bei jeder Auslieferung; besteht eine gespeicherte Fassung eine spätere, strengere
+  Prüfung nicht mehr, gilt die nächste (eigenes HTML, Vorlage des Newsletters, mitgelieferte Vorlage).
+- **Entscheidung:** Entwürfe werden gespeichert, wie sie getippt sind, auch mit Fehlern. **Grund:** automatisches
+  Speichern darf beim Tippen nichts verlieren.
+- **Entscheidung:** „Felder auf der Website“ bleibt der ganze Code wie bisher, Zeichen für Zeichen (Test mit der Ausgabe
+  von main). Bestehende Formulare bleiben dabei, bis jemand sie umstellt; Standard der Schnittstelle ist weiter
+  `website`, die Oberfläche schlägt bei neuen Formularen das System vor. PHP-Formulare haben kein HTML im System.
+- **Entscheidung:** Eigenes Recht `forms.edit_html`. Beim Update bekommt es, wer Rollen verwalten darf. **Grund (A4):** Wer
+  Formulare verwaltet, darf nicht automatisch ändern, was auf der Website steht.
+- **Entscheidung:** Für das Aussehen der Vorschau liest der Server nur `https`-Seiten der eingetragenen Websites, nie
+  interne Adressen, auch nicht, wenn interne Mailserver erlaubt sind. **Grund (A2):** Die Adresse trägt eine Person ein,
+  die keinen Zugang zum internen Netz haben muss.
+- **Entscheidung:** Der Zustand „Gesendet“ der Vorschau zeigt, was Leser wirklich sehen: Die Felder bleiben, darunter steht
+  „Danke! …“. Das weicht vom Bild im Entwurf ab, das nur die Zeile zeigt.
+- **Entscheidung:** Der Pfad heißt `/embed/v1.js`. **Grund:** Skript und Felder liegen so unter einem gemeinsamen Pfad.
+- **Grenze:** Schriften der Website können in der Vorschau fehlen; was eine Seite per Skript nachlädt, auch.
+- **Lädt das Skript nicht:** Der Browser schickt ein Formular selbst ab; die Antwort ist jetzt eine Seite mit
+  verständlichem Text und dem Weg zur Anmeldeseite. Gespeichert wird nichts. Der Ersatztext im neuen Code ist ein Link zur
+  Anmeldeseite, sonst ein Satz.
+
+### Aus der unabhängigen Sicherheitsprüfung vor dem Merge
+
+Bericht: `docs/security/form-templates-20261229.md`.
+
+- **Entscheidung:** Der HTML-Leser hält höchstens 256 offene Elemente; tiefere bleiben auf dieser Ebene. **Grund:** Eine sehr
+  tief verschachtelte Seite beendete sonst das ganze Programm und kostete viel Zeit. Gilt auch für eingefügte Mails.
+- **Entscheidung:** Das Formular bekommt `contain: paint`. **Grund:** Auch mit erlaubten Stil-Angaben oder Klassen der Website
+  ließ sich die Seite mit einem Link überdecken; eine Liste von Stil-Angaben kann das nicht verhindern.
+- **Entscheidung:** Der Einwilligungssatz trägt selbst kein `style`: im `<label>` stehen nur Kästchen und Satz, direkt
+  nebeneinander, dazu einfache Auszeichnungen wie `<strong>`. Um ihn herum erlaubt `style` nur Rahmen, Textausrichtung, eine Breite ab 320px und
+  Abstände (links und rechts zusammen höchstens 160px). Alles Weitere geht nur über Klassen im CSS der Website. Das System
+  legt den Satz über alles andere im Formular. **Grund:** Der Satz gilt als gelesen; eine längere Liste erlaubter Angaben
+  ließ sich in der Prüfung mehrmals umgehen. **Grenze:** Das erschwert das Verstecken, verhindert es aber nicht: Klassen
+  der Website und Flächen in der Farbe der Schrift können es weiter. Von Lino am 29.12. angenommen.
+- **Entscheidung:** Alle veröffentlichten Fassungen bleiben gespeichert, bis das Formular gelöscht wird; die letzten 30
+  stehen zur Auswahl. **Grund:** Nur so ist später belegbar, welches Formular Leser bei ihrer Einwilligung gesehen haben.
+- **Entscheidung:** Veröffentlichen und Zurückstellen verlangen den Stand, den die Person gesehen hat, auch per MCP.
+- **Unverändert:** Die Datenschutz-Adresse des Newsletters darf wie bisher `http://` sein. **Grund:** Der Link steht so auch im
+  bisherigen Code; ihn wegzulassen wäre schlechter für Leser.
+
 ## 2026-12-29 – Confirmation mail: every part is a block, no fixed frame (card C8BCAEE4)
 
 Lino: „Ich will einfach nur diese Mail bearbeiten können.“ Step 1 covers only the signup confirmation mail.

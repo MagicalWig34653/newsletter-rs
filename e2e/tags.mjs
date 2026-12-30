@@ -583,6 +583,8 @@ const fillForm = async (name, integration, { immediate = false } = {}) => {
   await p.getByRole('button', { name: 'Neues Formular' }).click();
   await editor.getByLabel('Name', { exact: true }).fill(name);
   await editor.getByLabel('Einbau auf Ihrer Website').selectOption(integration);
+  // The code with all fields in it; the short one for fields from here is in form-template.mjs.
+  if (integration === 'domain') await editor.getByRole('radio', { name: /^Felder auf der Website/ }).check();
   await editor.getByLabel('Tag', { exact: true }).selectOption({ label: 'Kartenverkauf' });
   const publishSwitch = editor.getByRole('switch', { name: 'Sofort für alle freischalten' });
   assert.equal(await publishSwitch.getAttribute('aria-checked'), 'true', 'new forms go live at once by default');
@@ -758,6 +760,7 @@ try {
   assert.equal(await editor.getByLabel('Tag', { exact: true }).inputValue(), '0', 'a new form starts without tag');
   await editor.getByText('Wer sich einträgt, wird zum Newsletter angemeldet und bekommt keinen Tag.').waitFor();
   await bilder(p, 'forms-no-tag-setup');
+  await editor.getByRole('radio', { name: /^Felder auf der Website/ }).check();
   // This flow runs the test first.
   await editor.getByRole('switch', { name: 'Sofort für alle freischalten' }).click();
   await editor.getByRole('button', { name: 'Anlegen' }).click();

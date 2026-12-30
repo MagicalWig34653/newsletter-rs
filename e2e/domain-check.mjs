@@ -62,6 +62,10 @@ await admin.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 const api = await verwaltungsApi(admin.context(), BASE);
 await api.post('ways', { name: 'Fuß der Website', integration: 'domain', bot_protection: 'none', publish: true });
 const snippet = (await api.get('ways'))[0].snippet;
+// The two-line code: the same hint, from the script the program serves.
+await api.post('ways', { name: 'Seitenleiste', integration: 'domain', bot_protection: 'none', publish: true, field_source: 'system' });
+const served = (await api.get('ways')).find((w) => w.name === 'Seitenleiste').snippet;
+assert.ok(served.includes('data-newsletter-form'), served);
 
 // ---------------------------------------------------------------- Signup page
 const page = await open();
@@ -91,26 +95,28 @@ await page.locator('form button[type=submit]').click();
 await email.waitFor({ state: 'detached', timeout: 30000 });
 
 // ---------------------------------------------------------------- Embed form on a foreign website
-const site = createServer((_request, response) => {
+const site = createServer((request, response) => {
   response.setHeader('content-type', 'text/html; charset=utf-8');
   response.end(`<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Beispielpraxis</title>
 <style>:root{color-scheme:light dark}body{font:17px system-ui,sans-serif;max-width:26rem;margin:2rem auto;padding:0 1rem}.nl-email,.nl-submit{font:inherit;width:100%;padding:.6rem;box-sizing:border-box;margin:.4rem 0}
 [aria-invalid=true]{border:2px solid #c0262d}.nl-status[role=alert]{color:#c0262d;font-weight:600}
-@media (prefers-color-scheme:dark){[aria-invalid=true]{border-color:#ff8a8f}.nl-status[role=alert]{color:#ff8a8f}}</style></head><body><h1>Beispielpraxis</h1>${snippet}</body></html>`);
+@media (prefers-color-scheme:dark){[aria-invalid=true]{border-color:#ff8a8f}.nl-status[role=alert]{color:#ff8a8f}}</style></head><body><h1>Beispielpraxis</h1>${request.url === '/served' ? served : snippet}</body></html>`);
 });
 await new Promise((done) => site.listen(0, '127.0.0.1', done));
-const embed = await open();
-await embed.goto(`http://localhost:${site.address().port}/`);
-const field = embed.locator('.nl-email');
-await field.fill(TYPO);
-await embed.locator('input[name=consent]').check();
-await embed.locator('.nl-submit').click();
-await embed.locator('.nl-status').filter({ hasText: HINT }).waitFor({ timeout: 30000 });
-assert.equal(await field.getAttribute('aria-invalid'), 'true');
-assert.ok(await field.evaluate((e) => e === document.activeElement), 'the cursor is back in the field');
-await images(embed, 'embed-form', 'Eingebautes Formular auf einer fremden Website: Feld rot, Hinweis unter dem Knopf.');
-await field.fill('mia@praxis.example');
-assert.equal(await field.getAttribute('aria-invalid'), null, 'the mark goes once the person types');
+for (const path of ['', 'served']) {
+  const embed = await open();
+  await embed.goto(`http://localhost:${site.address().port}/${path}`);
+  const field = embed.locator('.nl-email');
+  await field.fill(TYPO);
+  await embed.locator('input[name=consent]').check();
+  await embed.locator('.nl-submit').click();
+  await embed.locator('.nl-status').filter({ hasText: HINT }).waitFor({ timeout: 30000 });
+  assert.equal(await field.getAttribute('aria-invalid'), 'true', `marked (${path || 'embed code'})`);
+  assert.ok(await field.evaluate((e) => e === document.activeElement), 'the cursor is back in the field');
+  if (!path) await images(embed, 'embed-form', 'Eingebautes Formular auf einer fremden Website: Feld rot, Hinweis unter dem Knopf.');
+  await field.fill('mia@praxis.example');
+  assert.equal(await field.getAttribute('aria-invalid'), null, 'the mark goes once the person types');
+}
 
 // ---------------------------------------------------------------- PHP form on a website with its own server
 await api.post('ways', { name: 'Kontaktseite', integration: 'php', bot_protection: 'none', publish: true });

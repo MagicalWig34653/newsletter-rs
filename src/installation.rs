@@ -7,8 +7,9 @@ use crate::mailserver::MANDANT;
 use crate::proxy::TrustedProxies;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 const MCP_HTTP: &str = "mcp_http";
 const FOTO_QUELLEN: &str = "foto_quellen";
@@ -62,7 +63,12 @@ pub struct Installation {
     foto_quellen: RwLock<Vec<String>>,
     /// Additions to the automatically detected private networks.
     zusatz: RwLock<TrustedProxies>,
+    /// How often each person (0: the assistant on this machine) loaded the look of a website since when.
+    look_requests: Mutex<HashMap<u64, (DateTime<Utc>, u32)>>,
 }
+
+/// Requests for the look of a website per person and minute, administration and assistant together.
+const LOOKS_PER_MINUTE: u32 = 10;
 
 impl Installation {
     /// For tests and for startup without database values.
@@ -78,7 +84,17 @@ impl Installation {
             claude_api: RwLock::new(crate::ai_assist::Endpoint::default()),
             foto_quellen: RwLock::new(foto_quellen),
             zusatz: RwLock::new(zusatz),
+            look_requests: Mutex::default(),
         })
+    }
+
+    /// Counts a request for the look of a website; false when this person asked too often.
+    pub fn may_load_look(&self, person: Option<u64>, now: DateTime<Utc>) -> bool {
+        let mut seen = self.look_requests.lock().unwrap_or_else(|e| e.into_inner());
+        seen.retain(|_, (start, _)| (now - *start).abs() < chrono::Duration::minutes(1));
+        let (_, n) = seen.entry(person.unwrap_or(0)).or_insert((now, 0));
+        *n += 1;
+        *n <= LOOKS_PER_MINUTE
     }
 
     pub async fn laden(st: &Store) -> Result<Arc<Self>, StoreError> {

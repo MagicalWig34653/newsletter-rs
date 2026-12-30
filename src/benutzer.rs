@@ -16,6 +16,8 @@ use sqlx::Row;
 /// and „Gruppen und Rechte“ read them from the server).
 /// Right to subscribe unsubscribed addresses again without a confirmation mail.
 pub const RESUBSCRIBE_UNCONFIRMED: &str = "contacts.resubscribe_unconfirmed";
+/// Right to change the HTML of the sign-up forms: it runs on the newsletter's website.
+pub const EDIT_FORM_HTML: &str = "forms.edit_html";
 
 pub const RECHTE: &[(&str, &str)] = &[
     ("kontakte.lesen", "Empfänger und Übersicht ansehen"),
@@ -48,6 +50,10 @@ pub const RECHTE: &[(&str, &str)] = &[
     (
         "newsletter.verwalten",
         "Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
+    ),
+    (
+        "forms.edit_html",
+        "Formular-HTML bearbeiten (Vorlage und eigenes HTML der Anmeldeformulare auf Ihrer Website)",
     ),
     ("versand.lesen", "Newsletter und Berichte ansehen"),
     (
@@ -2080,7 +2086,7 @@ pub const BEREICHE: &[&str] = &["Empfänger", "Newsletter", "Assistent im Chat",
 pub fn bereich(recht: &str) -> &'static str {
     match recht.split('.').next().unwrap_or_default() {
         "kontakte" | "contacts" | "import" => "Empfänger",
-        "versand" | "newsletter" => "Newsletter",
+        "versand" | "newsletter" | "forms" => "Newsletter",
         "assistent" => "Assistent im Chat",
         _ => "Verwaltung",
     }

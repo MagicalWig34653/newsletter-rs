@@ -228,6 +228,34 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/admin/api/signup-mails/{key}/enabled",
             post(signup_mails::enabled),
         )
+        .route("/admin/api/form-look", post(form_templates::look))
+        .route(
+            "/admin/api/form-templates/{target}",
+            get(form_templates::read)
+                .post(form_templates::save)
+                .layer(DefaultBodyLimit::max(form_templates::MAX_BODY)),
+        )
+        .route(
+            "/admin/api/form-templates/{target}/preview",
+            post(form_templates::preview).layer(DefaultBodyLimit::max(form_templates::MAX_BODY)),
+        )
+        .route(
+            "/admin/api/form-templates/{target}/discard",
+            post(form_templates::discard),
+        )
+        .route(
+            "/admin/api/form-templates/{target}/publish",
+            post(form_templates::publish),
+        )
+        .route(
+            "/admin/api/form-templates/{target}/restore",
+            post(form_templates::restore),
+        )
+        .route(
+            "/admin/api/form-templates/{target}/use-newsletter",
+            post(form_templates::use_newsletter),
+        )
+        .route("/admin/form-preview/{token}", get(form_templates::page))
         .route("/admin/api/ways", get(ways::list).post(ways::create))
         .route("/admin/api/ways/{id}", post(ways::update))
         .route("/admin/api/ways/{id}/delete", post(ways::delete))
@@ -874,6 +902,7 @@ mod contact_delete;
 mod contact_groups;
 mod customers;
 mod domains;
+mod form_templates;
 mod link_address;
 mod mail_editor;
 mod media;
@@ -885,7 +914,7 @@ mod tags;
 mod templates;
 mod text_edit;
 mod ways;
-pub(crate) use ways::way_with_snippet;
+pub(crate) use ways::{code_context, way_with_snippet};
 
 /// Error of the database layer as a response.
 fn store_fehler(was: &str, e: StoreError) -> Response {

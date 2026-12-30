@@ -245,6 +245,38 @@ Evidence: Rust tests `website_anmeldung_*` (`tests/api.rs`), PHP tests `sdk/php/
 `p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an` (PHP library as a process against the
 program, Turnstile as a fake, mail in Mailpit).
 
+### HTML of the sign-up forms
+
+The fields of a form can come from the newsletter system: the website holds two lines of code, and a change shows there
+without setting the code again. Choose „Felder aus dem Newslettersystem“ in the form (the default for new forms);
+„Felder auf der Website“ keeps the complete code in the page. An existing form changes only after the new code is on the
+website. PHP forms have no HTML here.
+
+On the page „Formulare“, „Vorlage bearbeiten“ opens the HTML that all forms of the newsletter share. A form gets HTML of
+its own through „Bearbeiten“ → „Aussehen“ → „Eigene Vorlage für dieses Formular“; „Wieder die Vorlage verwenden“ goes
+back and keeps the own HTML for later. Heading, button text and consent sentence are set per form.
+
+| Placeholder | Filled with |
+|---|---|
+| `{{heading}}` | the heading of the form |
+| `{{button_label}}` | the button text, else „Anmelden“ |
+| `{{consent_text}}` | the consent sentence of the form; stored with every sign-up |
+| `{{privacy_url}}` | the privacy address, only as the whole `href` of a link |
+
+The classes starting with `nl-` are styled by the CSS of the website. Scripts are not allowed; a line that is refused is
+named under the field, and nothing can be published until it is fixed.
+
+- **Draft:** typing is saved by itself. The websites change only with „Veröffentlichen“.
+- **Preview:** shows phone or computer and the states „Leer“, „Fehler“ and „Gesendet“. „Aussehen laden“ takes the styles
+  of a page of the newsletter's website (the website must be entered under „Schutz vor Bots“). The preview sends nothing
+  and is not counted.
+- **Going back:** „Vorherige Version“ lists the earlier publications, down to the shipped template.
+  „Als Entwurf wiederherstellen“ brings one back as a draft, which then has to be published.
+- **Right:** changing needs „Formular-HTML bearbeiten“; whoever may see recipients can look. Publishing asks for the
+  passkey again.
+
+The assistant does the same with the `form_template` tools ([`form-templates.md`](form-templates.md)).
+
 ## Sending
 
 A campaign is created as a draft, can go as a test mail to a single address and is then
@@ -412,6 +444,7 @@ Tools:
 | `media_replace` / `media_restore_previous` | Replace the file (the link stays; for sent mails only with `confirm`) and restore the earlier version for 30 days |
 | `media_delete` | Delete an image; for images in use only with `confirm` |
 | `optin_ways` / `optin_way_save` / `optin_way_delete` | List, create or change (with code and place of installation) and delete forms for websites |
+| `form_template` / `form_template_save` / `form_template_discard` / `form_template_publish` / `form_template_restore` / `form_template_use_newsletter` / `form_template_look` | Read the HTML of the forms (template of the newsletter or own HTML of a form), save or drop a draft, publish it, bring back an earlier version, return a form to the template, load the look of the website for the preview; publishing and returning only with `confirm: true` |
 | `optin_way_test` / `optin_way_publish` | Set the test address and, after a successful entry, unlock for everyone |
 | `optin_way_link_address` | Set the address for confirmations per form (default, own domain (DNS), via your website); read: `optin_ways` |
 | `newsletter_aendern` | Change the name (right “Name eines Newsletters ändern”, in the administration on the page “Newsletter”) or identifier (right “Kennung eines Newsletters ändern”) of a newsletter |

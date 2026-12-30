@@ -210,6 +210,8 @@ await admin.goto(`${BASE}/admin/forms`);
 await admin.getByRole('button', { name: 'Neues Formular' }).click();
 const editor = admin.getByRole('dialog');
 await editor.getByLabel('Name', { exact: true }).fill('Fußzeile');
+// The code with all fields in it; the short one for fields from here is in form-template.mjs.
+await editor.getByRole('radio', { name: /^Felder auf der Website/ }).check();
 // Exactly one protection per form; the newsletter's default is preselected.
 const choice = editor.getByRole('group', { name: 'Schutz vor Bots' });
 assert.ok(await choice.getByRole('radio', { name: /^Torwache/ }).isChecked());
@@ -652,6 +654,7 @@ await images(admin, 'statistics-way-off', null);
 await admin.goto(`${BASE}/admin/forms`);
 await admin.getByRole('button', { name: 'Neues Formular' }).click();
 await editor.getByLabel('Name', { exact: true }).fill('Seitenleiste');
+await editor.getByRole('radio', { name: /^Felder auf der Website/ }).check();
 await choice.getByRole('radio', { name: /^Kein Bot-Schutz/ }).check();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Code für „Seitenleiste“').waitFor();

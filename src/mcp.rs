@@ -195,6 +195,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "roles"
         | "interessenten"
         | "optin_ways"
+        | "form_template"
         | "newsletter_link_check"
         | "mail_servers"
         | "mail_server_check"
@@ -238,6 +239,12 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "optin_way_test"
         | "optin_way_publish"
         | "optin_way_link_address"
+        | "form_template_save"
+        | "form_template_discard"
+        | "form_template_publish"
+        | "form_template_restore"
+        | "form_template_use_newsletter"
+        | "form_template_look"
         | "person_newsletters"
         | "person_edit"
         | "person_access"
@@ -306,8 +313,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "bericht" | "campaign_list" | "check_draft" | "media_list" | "media_get" | "draft_read"
         | "draft_versions" | "template_list" => Some("versand.lesen"),
         "contacts" | "contact" | "overview" | "overview_layout" | "tags" | "groups"
-        | "interessenten" | "optin_ways" | "saved_views_list" | "saved_view_create"
-        | "saved_view_update" | "saved_view_delete" => Some("kontakte.lesen"),
+        | "interessenten" | "optin_ways" | "form_template" | "saved_views_list"
+        | "saved_view_create" | "saved_view_update" | "saved_view_delete" => Some("kontakte.lesen"),
         "newsletter_link_check"
         | "newsletter_settings"
         | "signup_protection"
@@ -354,6 +361,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
+        t if t.starts_with("form_template_") => Some(crate::benutzer::EDIT_FORM_HTML),
         "optin_way_link_address" => Some("kunde.verwalten"),
         "mail_servers"
         | "mail_server_check"
@@ -412,6 +420,7 @@ mod contacts;
 mod convert;
 mod customers;
 mod domains;
+mod form_templates;
 mod groups;
 mod mail_servers;
 mod media;
@@ -959,6 +968,13 @@ impl Server {
             "optin_way_test" => s.optin_way_test(args, &z, user).await,
             "optin_way_publish" => s.optin_way_publish(args, &z, user).await,
             "optin_way_link_address" => s.optin_way_link_address(args, &z, user).await,
+            "form_template" => s.form_template(args, &z).await,
+            "form_template_save" => s.form_template_save(args, &z, user).await,
+            "form_template_discard" => s.form_template_discard(args, &z, user).await,
+            "form_template_publish" => s.form_template_publish(args, &z, user).await,
+            "form_template_restore" => s.form_template_restore(args, &z, user).await,
+            "form_template_use_newsletter" => s.form_template_use_newsletter(args, &z, user).await,
+            "form_template_look" => s.form_template_look(args, &z, user).await,
             "signup_mails" => s.signup_mails(args, &u).await,
             "signup_mail_read" => s.signup_mail_read(args, &u).await,
             "signup_mail_save" => s.signup_mail_save(args, &u, user).await,
@@ -2282,6 +2298,7 @@ fn werkzeuge() -> Value {
         l.extend(senders::tools());
         l.extend(domains::tools());
         l.extend(signup_mails::tools());
+        l.extend(form_templates::tools());
         l.push(json!({
             "name": "newsletter_link_check",
             "title": "Adresse in E-Mails prüfen",

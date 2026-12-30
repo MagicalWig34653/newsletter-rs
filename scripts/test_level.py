@@ -58,6 +58,7 @@ AREAS = dict([
     _suite('ai-assist', 'E2E_ONLY_AI_ASSIST', 'ai-assist'),
     _suite('tags', 'E2E_NUR_TAGS', 'tags'),
     _suite('forms', 'E2E_ONLY_FORMS', 'form-snippet'),
+    _suite('form-template', 'E2E_ONLY_FORM_TEMPLATE', 'form-template'),
     _suite('protection', 'E2E_ONLY_PROTECTION', 'signup-protection'),
     _suite('audit', 'E2E_NUR_AUDIT', 'audit-log'),
     _suite('import', 'E2E_NUR_IMPORT', 'import'),
@@ -121,7 +122,9 @@ _INTERFACE = {
     'settings/model.ts': 'settings',
     'leave-guard.ts': 'media signup-mails settings',
     'MailSchalter.svelte': 'forms settings',
-    'seiten/Forms.svelte': 'forms tags assign',  # tags.mjs publishes and deletes forms
+    'seiten/Forms.svelte': 'forms form-template tags assign',  # tags.mjs publishes and deletes forms
+    'FormTemplateEditor.svelte': 'form-template',
+    'form-template.ts': 'form-template',
     'seiten/SenderDetail.svelte': 'mail-servers mail-check',
     'SenderStatus.svelte': 'mail-servers mail-check',
     'senders.ts': 'mail-servers mail-check',

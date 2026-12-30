@@ -145,6 +145,36 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ("form.test", Area::Forms, "Formular getestet"),
     ("form.publish", Area::Forms, "Formular veröffentlicht"),
     ("form.delete", Area::Forms, "Formular gelöscht"),
+    (
+        "form_template.draft",
+        Area::Forms,
+        "Formular-HTML: Entwurf begonnen",
+    ),
+    (
+        "form_template.discard",
+        Area::Forms,
+        "Formular-HTML: Entwurf verworfen",
+    ),
+    (
+        "form_template.publish",
+        Area::Forms,
+        "Formular-HTML veröffentlicht",
+    ),
+    (
+        "form_template.restore",
+        Area::Forms,
+        "Formular-HTML: frühere Version als Entwurf geholt",
+    ),
+    (
+        "form_template.use_newsletter",
+        Area::Forms,
+        "Formular nutzt wieder die Vorlage",
+    ),
+    (
+        "form_template.look",
+        Area::Forms,
+        "Aussehen der Website für die Vorschau geladen",
+    ),
     ("versand.anlegen", Area::Drafts, "Entwurf angelegt"),
     ("campaign.delete", Area::Drafts, "Entwurf gelöscht"),
     ("versand.aendern", Area::Drafts, "Entwurf geändert"),

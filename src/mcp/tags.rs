@@ -447,9 +447,9 @@ impl Server {
     pub(super) async fn optin_ways(&self, z: &Access) -> Ergebnis {
         umfang(z, "assistent.lesen", "kontakte.lesen")?;
         let l = self.store.ways().await.map_err(|e| e.to_string())?;
-        let url = &self.settings.public_url;
-        let protection =
-            crate::signup_guard::forms_sitekey(&self.store, url, self.store.mandant()).await;
+        let context = crate::verwaltung::code_context(&self.store, &self.settings.public_url)
+            .await
+            .map_err(|e| e.to_string())?;
         let lines: Vec<String> = l
             .iter()
             .map(|w| {
@@ -484,7 +484,7 @@ impl Server {
             .collect();
         let data: Vec<Value> = l
             .iter()
-            .map(|w| crate::verwaltung::way_with_snippet(url, w, protection.as_deref()))
+            .map(|w| crate::verwaltung::way_with_snippet(&context, w))
             .collect();
         let msg = if lines.is_empty() {
             "Noch keine Formulare.".into()
@@ -538,6 +538,15 @@ impl Server {
                 a["turnstile_secret_key"].as_str(),
             ),
             privacy_url: a["privacy_url"].as_str().map(String::from),
+            field_source: match a.get("field_source") {
+                Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| {
+                    "Bitte wählen Sie für `field_source` `system` oder `website`.".to_string()
+                })?),
+                None => None,
+            },
+            heading: a["heading"].as_str().map(String::from),
+            button_label: a["button_label"].as_str().map(String::from),
+            consent_text: a["consent_text"].as_str().map(String::from),
         };
         crate::ways::check(&e).map_err(|(_, t)| t.to_string())?;
         let (id, action) = match &old {
@@ -567,17 +576,10 @@ impl Server {
             .into_iter()
             .find(|w| w.id == id)
             .ok_or("Formular nicht gefunden")?;
-        let protection = crate::signup_guard::forms_sitekey(
-            &self.store,
-            &self.settings.public_url,
-            self.store.mandant(),
-        )
-        .await;
-        let data = crate::verwaltung::way_with_snippet(
-            &self.settings.public_url,
-            &w,
-            protection.as_deref(),
-        );
+        let context = crate::verwaltung::code_context(&self.store, &self.settings.public_url)
+            .await
+            .map_err(|e| e.to_string())?;
+        let data = crate::verwaltung::way_with_snippet(&context, &w);
         let privacy = if w.privacy_link().is_some() {
             ""
         } else {
@@ -591,7 +593,7 @@ impl Server {
                     Some(tag) => format!("Es meldet zum Newsletter an und setzt den Tag „{tag}“."),
                     None => "Es meldet zum Newsletter an, ohne Tag.".into(),
                 },
-                crate::ways::install_instructions(&w, protection.is_some()),
+                crate::ways::install_instructions(&w, context.protection.is_some()),
                 data["snippet"].as_str().unwrap_or_default()
             ),
             data,
@@ -739,7 +741,11 @@ pub(super) fn werkzeuge() -> Vec<Value> {
                 "bot_protection": {"type": "string", "enum": ["none", "torwache", "turnstile"], "description": "Genau ein Schutz vor Bots für dieses Formular: keiner, die eingebaute Torwache oder Cloudflare Turnstile. Weggelassen = unverändert. Für torwache braucht es die Adresse der Website (signup_protection_save, form_hosts)"},
                 "turnstile_site_key": {"type": "string", "description": "Site Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Site Key); nötig bei bot_protection turnstile"},
                 "turnstile_secret_key": {"type": "string", "description": "Secret Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Secret Key); gehört zu diesem Formular, wird verschlüsselt gespeichert und nie angezeigt. Leer oder weggelassen = unverändert; nötig bei bot_protection turnstile, wenn noch keiner gespeichert ist"},
-                "privacy_url": {"type": "string", "description": "Datenschutz-Adresse dieses Formulars: https://… oder ein Anker auf der Seite des Formulars wie #datenschutz. Leer = Adresse aus den Einstellungen des Newsletters; weggelassen = unverändert. Nach einer Änderung den Code neu auf der Website einsetzen."}
+                "privacy_url": {"type": "string", "description": "Datenschutz-Adresse dieses Formulars: https://… oder ein Anker auf der Seite des Formulars wie #datenschutz. Leer = Adresse aus den Einstellungen des Newsletters; weggelassen = unverändert. Nach einer Änderung den Code neu auf der Website einsetzen (bei field_source system nicht nötig)."},
+                "field_source": {"type": "string", "enum": ["system", "website"], "description": "Nur bei domain. system: Die Website bekommt einmal zwei Zeilen Code; Felder, HTML-Vorlage (form_template) und Texte kommen vom Newslettersystem, Änderungen erscheinen sofort. website (Vorgabe): Der ganze Code steht auf der Website und muss nach jeder Änderung neu eingesetzt werden. Ein Wechsel wirkt erst, wenn der neue Code eingesetzt ist; der alte läuft bis dahin weiter."},
+                "heading": {"type": "string", "description": "Überschrift, ersetzt {{heading}} (höchstens 200 Zeichen; leer = keine)"},
+                "button_label": {"type": "string", "description": "Knopftext, ersetzt {{button_label}} (höchstens 80 Zeichen; leer = „Eintragen“)"},
+                "consent_text": {"type": "string", "description": "Einwilligungstext, ersetzt {{consent_text}} und wird mit jeder Anmeldung gespeichert (höchstens 600 Zeichen; leer = Standardsatz)"}
             }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "optin_way_test", "title": "Testadresse fürs Formular zulassen",

@@ -85,8 +85,9 @@ for (let i = 0; ; i++) {
 // A plain website around the embed code: enough style to look like a page, none that hides a mistake of the form.
 const STYLE = `<style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui,sans-serif;margin:0;padding:24px;max-width:34rem}
 .nl-form{display:flex;flex-direction:column;gap:12px}.nl-email,.nl-submit{font:inherit;padding:10px 14px}
-.nl-email[aria-invalid=true]{outline:2px solid #c0262d}.nl-status[role=alert]{color:#c0262d;font-weight:600}</style>`;
+.nl-email[aria-invalid=true]{outline:2px solid #c0262d}@media (prefers-color-scheme:dark){.nl-email::placeholder{color:#b4b4b4}}.nl-status[role=alert]{color:#c0262d;font-weight:600}</style>`;
 const pages = {}; // path -> HTML, filled per case
+const headers = {}; // path -> extra response headers of the website
 const server = createHttpsServer({ key: readFileSync(join(site, 'key.pem')), cert: readFileSync(join(site, 'cert.pem')) }, (req, res) => {
   const path = new URL(req.url, 'https://www.example.test').pathname;
   if (path.endsWith('.php')) {
@@ -97,7 +98,8 @@ const server = createHttpsServer({ key: readFileSync(join(site, 'key.pem')), cer
     req.pipe(forward);
     return;
   }
-  res.writeHead(pages[path] ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' }).end(pages[path] ?? '');
+  const type = path.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8';
+  res.writeHead(path in pages ? 200 : 404, { 'content-type': type, ...headers[path] }).end(pages[path] ?? '');
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const SITE = `https://www.example.test:${server.address().port}`;
@@ -130,7 +132,7 @@ async function newPage({ turnstileScript = 'works' } = {}) {
   await ctx.route('https://challenges.cloudflare.com/**', (route) => turnstileScript === 'works'
     ? route.fulfill({ contentType: 'text/javascript',
       // Like Cloudflare's widget it puts its answer into a field of the form.
-      body: `window.turnstile={render(box,o){box.insertAdjacentHTML('beforeend','<input type="hidden" name="cf-turnstile-response" value="passed">');setTimeout(()=>o.callback('passed'),50);return 1},reset(){}};` })
+      body: `window.turnstile??={render(box,o){box.insertAdjacentHTML('beforeend','<input type="hidden" name="cf-turnstile-response" value="passed">');setTimeout(()=>o.callback('passed'),50);return 1},reset(){}};` })
     : route.abort());
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -472,6 +474,444 @@ for (const viewport of [DESKTOP, PHONE]) {
   await page.unroute('**/protection/api.js*');
   await page.click('button[type=submit]');
   await page.locator('h1').filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor({ timeout: 40000 });
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------- The script served by the newsletter (card 656D40E8)
+// The short code is today's embed code without its inline script and without ids: the form's identifier stays only in
+// `action`. One script line per page is enough. The administration still shows the long code.
+const SCRIPT_LINE = `<script src="${BASE}/embed/v1.js" defer></script>`;
+const markup = (name) => snippet(name).replace(/\n<script>[\s\S]*<\/script>$/, '').replace(/ id="nl-[^"]*"/g, '');
+for (const n of [1, 2, 3, 4]) {
+  assistant('optin_way_save', { name: `script plain ${n}`, tag: 'Veranstaltungen', integration: 'domain', bot_protection: 'none', publish: true });
+  form(`script turnstile ${n}`, 'domain', true);
+  assistant('optin_way_save', { name: `script check ${n}`, tag: 'Veranstaltungen', integration: 'domain', bot_protection: 'torwache', publish: true });
+}
+await warte(11000);
+
+function website(path, body, head = '') {
+  pages[path] = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veranstaltungen</title>${headers[path] ? '<link rel="stylesheet" href="/style.css">' : STYLE}${head}</head><body><h1>Veranstaltungen der Beispielpraxis</h1>
+${body}</body></html>`;
+  return `${SITE}${path}`;
+}
+
+/** Fills and sends the n-th form; returns what was sent to the newsletter. */
+async function signUp(page, n, posts) {
+  const f = page.locator('form.nl-form').nth(n);
+  const before = posts.length;
+  await f.getByRole('button').click();
+  await f.locator('.nl-status[role=alert]').filter({ hasText: EMPTY }).waitFor({ timeout: 5000 });
+  await f.getByLabel('E-Mail-Adresse').fill(`besuch${++visitor}@example.test`);
+  await f.getByRole('checkbox').check();
+  await f.getByRole('button').click();
+  await f.locator('.nl-status').filter({ hasText: 'Danke!' }).waitFor({ timeout: 40000 });
+  await warte(300);
+  assert.equal(posts.length, before + 1, 'exactly one request per sending');
+  return posts.at(-1);
+}
+
+/** Every form is set up once: one status id each, one message line each, one screen reader region per check. */
+async function setUpOnce(page, count, where) {
+  await page.waitForFunction((count) => [...document.querySelectorAll('form.nl-form')].filter((f) => f.noValidate).length === count, count);
+  const seen = await page.evaluate(() => [...document.querySelectorAll('form.nl-form')].map((f) => ({
+    id: f.querySelector('.nl-status').id,
+    regions: f.querySelectorAll('.nl-check > [role=status]:not(.torwache-status), .nl-turnstile > [role=status]').length,
+    check: !!f.querySelector('.nl-check, .nl-turnstile'),
+  })));
+  assert.equal(new Set(seen.map((s) => s.id).filter(Boolean)).size, count, `${where}: own id for every message line`);
+  for (const s of seen) assert.equal(s.regions, s.check ? 1 : 0, `${where}: set up once ${JSON.stringify(seen)}`);
+}
+
+async function scriptPage(path, body, { head, options } = {}) {
+  const page = await newPage(options);
+  const posts = [];
+  const loads = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().includes('/api/ways/')) posts.push(r.url());
+    if (/\/protection\/api\.js|turnstile\/v0\/api\.js/.test(r.url())) loads.push(r.url());
+  });
+  await page.goto(website(path, body, head));
+  return { page, posts, loads };
+}
+
+for (const kind of ['plain', 'turnstile', 'check']) {
+  // One form; the script line stands before the form, in the head, without `defer`.
+  const one = await scriptPage(`/one-${kind}`, markup(`script ${kind} 1`), { head: `<script src="${BASE}/embed/v1.js"></script>` });
+  assert.ok(!markup(`script ${kind} 1`).includes(' id='), 'the identifier is only in action');
+  await setUpOnce(one.page, 1, `one ${kind}`);
+  assert.equal(one.loads.length, 0, 'the check is not loaded before the form is used');
+  await signUp(one.page, 0, one.posts);
+  assert.equal(one.loads.length, kind === 'plain' ? 0 : 1, `one ${kind}: check loaded once`);
+  await one.page.context().close();
+
+  // Three forms and exactly one script line, then a fourth form inserted later.
+  const forms = [1, 2, 3].map((n) => markup(`script ${kind} ${n}`));
+  const many = await scriptPage(`/three-${kind}`, `${forms.join('\n')}\n${SCRIPT_LINE}`);
+  await setUpOnce(many.page, 3, `three ${kind}`);
+  for (const n of [0, 1, 2]) {
+    const url = await signUp(many.page, n, many.posts);
+    assert.ok(markup(`script ${kind} ${n + 1}`).includes(`action="${url}"`), 'each form signs up with its own identifier');
+  }
+  await many.page.evaluate(([html, src]) => {
+    document.body.insertAdjacentHTML('beforeend', `<div>${html}</div>`);
+  }, [markup(`script ${kind} 4`)]);
+  await setUpOnce(many.page, 4, `inserted ${kind}`);
+  await signUp(many.page, 3, many.posts);
+  assert.equal(await many.page.locator('script[src$="/embed/v1.js"]').count(), 1, 'one script line on the page');
+  assert.equal(many.loads.length, kind === 'plain' ? 0 : 1, `four ${kind}: check loaded once, saw ${many.loads}`);
+  // The whole page with every form, so one sees where one is and that each of them signed up.
+  if (kind === 'plain' && IMAGES) {
+    for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+      await many.page.setViewportSize(viewport);
+      for (const mode of ['light', 'dark']) {
+        await many.page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
+        await foto(many.page, `${IMAGES}/website-script-line-forms-${device}-${mode}.png`, { voll: true, handy: device === 'phone',
+          caption: 'Website, eine Skriptzeile, drei Formulare und ein nachträglich eingefügtes. Hier prüfen: Unter jedem Button steht „Danke!“.' });
+      }
+    }
+  }
+  await many.page.context().close();
+
+  // The script line several times (between the forms, at the end, added later): every form is still set up once.
+  const thrice = await scriptPage(`/thrice-${kind}`, forms.map((f) => `${f}\n${SCRIPT_LINE}`).join('\n'));
+  await setUpOnce(thrice.page, 3, `script line three times ${kind}`);
+  await thrice.page.evaluate((src) => document.body.append(Object.assign(document.createElement('script'), { src })), `${BASE}/embed/v1.js`);
+  await warte(500);
+  await setUpOnce(thrice.page, 3, `script line added later ${kind}`);
+  await signUp(thrice.page, 1, thrice.posts);
+  await thrice.page.context().close();
+}
+
+// Turnstile and the newsletter's own check on one page: each form sends the answer of its own check, whichever is used
+// first, with the short code and next to older embed codes.
+const answerOf = async (page, n) => {
+  const sent = page.waitForRequest((r) => r.url().includes('/api/ways/') && r.method() === 'POST');
+  const f = page.locator('form.nl-form').nth(n);
+  await f.getByLabel('E-Mail-Adresse').fill(`besuch${++visitor}@example.test`);
+  await f.getByRole('checkbox').check();
+  await f.getByRole('button').click();
+  const body = (await sent).postDataJSON();
+  await f.locator('.nl-status').filter({ hasText: 'Danke!' }).waitFor({ timeout: 40000 });
+  return body;
+};
+for (const [label, own, turnstile] of [
+  ['short codes', markup('script check 1'), markup('script turnstile 1')],
+  ['old turnstile code', markup('script check 2'), snippet('script turnstile 2')],
+  ['old check code', snippet('script check 3'), markup('script turnstile 3')],
+]) {
+  for (const order of [['check', 'turnstile'], ['turnstile', 'check']]) {
+    const where = `${label}, ${order[0]} first`;
+    const { page } = await scriptPage(`/both-${label.replaceAll(' ', '-')}-${order[0]}`, `${own}\n${turnstile}\n${SCRIPT_LINE}`);
+    for (const kind of order) {
+      const body = await answerOf(page, kind === 'check' ? 0 : 1);
+      if (kind === 'turnstile') assert.equal(body.turnstile, 'passed', `${where}: Cloudflare's answer`);
+      else assert.ok(body.check && body.check !== 'passed', `${where}: the own answer, saw ${body.check}`);
+    }
+    await page.context().close();
+  }
+}
+// A Turnstile form that appears after the own check has loaded gets Cloudflare's check all the same.
+{
+  const { page } = await scriptPage('/both-later', `${markup('script check 4')}\n${SCRIPT_LINE}`);
+  assert.ok((await answerOf(page, 0)).check);
+  await page.evaluate((html) => document.body.insertAdjacentHTML('beforeend', html), markup('script turnstile 4'));
+  await page.waitForFunction(() => [...document.querySelectorAll('form.nl-form')].every((f) => f.noValidate));
+  assert.equal((await answerOf(page, 1)).turnstile, 'passed', 'turnstile form inserted later');
+  await page.context().close();
+}
+
+// The embed code of the own check from before 21.12. (up to v0.21, the generator's real output in the fixture) reads
+// `window.turnstile`, the name Turnstile forms need. It keeps signing up next to them.
+const oldCheck = (name) => {
+  const code = snippet(name);
+  return readFileSync('e2e/fixtures/old-check-embed.html', 'utf8')
+    .replaceAll('https://newsletter.example.test', BASE)
+    .replaceAll('__WAY__', code.match(/\/api\/ways\/([^"]+)/)[1])
+    .replaceAll('__SITEKEY__', code.match(/data-sitekey="([^"]+)"/)[1]);
+};
+const ownAnswer = async (page, n, where) => {
+  const { turnstile, check } = await answerOf(page, n);
+  const answer = check ?? turnstile; // the old code sends it as `turnstile`
+  assert.ok(answer && answer !== 'passed', `${where}: the own answer, saw ${answer}`);
+};
+{ // Next to an embed code with Turnstile and its own script.
+  const { page } = await scriptPage('/old-check-old-turnstile', `${oldCheck('script check 1')}\n${snippet('script turnstile 1')}`);
+  await ownAnswer(page, 0, 'old check code next to an old turnstile code');
+  await page.context().close();
+}
+{ // Next to a Turnstile form of the short code.
+  const { page } = await scriptPage('/old-check-short', `${oldCheck('script check 2')}\n${markup('script turnstile 2')}\n${SCRIPT_LINE}`);
+  await ownAnswer(page, 0, 'old check code next to the short code');
+  await warte(500);
+  assert.equal((await answerOf(page, 1)).turnstile, 'passed', 'turnstile after the old check code');
+  await page.context().close();
+}
+// After, and while, a form of the short code loads the own check.
+for (const when of ['after', 'while']) {
+  const { page } = await scriptPage(`/old-check-${when}`,
+    `${markup('script check 3')}\n${oldCheck('script check 4')}\n${markup('script turnstile 3')}\n${SCRIPT_LINE}`);
+  if (when === 'after') {
+    await ownAnswer(page, 0, 'short code first');
+    await warte(500);
+  } else {
+    await page.route('**/protection/api.js*', async (route) => { await warte(1500); await route.continue(); });
+    await page.locator('form.nl-form').nth(0).getByLabel('E-Mail-Adresse').click();
+    await warte(200);
+  }
+  await ownAnswer(page, 1, `old check code ${when} the short code loads the check`);
+  await warte(500);
+  assert.equal((await answerOf(page, 2)).turnstile, 'passed', `turnstile, old check code ${when}`);
+  await page.context().close();
+}
+
+// "Statuszeile zeigen" reaches the short code too: it names its form only in `action`.
+{
+  assistant('status_line_save', { value: 'visible' });
+  const { page } = await scriptPage('/status-line', `${markup('script check 1')}\n${SCRIPT_LINE}`);
+  await email(page).click();
+  await page.locator('.nl-status').filter({ hasText: 'Sicherheitsprüfung abgeschlossen.' }).waitFor({ timeout: 40000 });
+  await page.context().close();
+  assistant('status_line_save', { value: 'hidden' });
+}
+
+// Old code and the script line on one page: the old forms stay with their own script, nothing is sent twice.
+for (const kind of ['plain', 'turnstile', 'check']) {
+  const mixed = await scriptPage(`/mixed-${kind}`, `${SCRIPT_LINE}\n${snippet(`script ${kind} 1`)}\n${markup(`script ${kind} 2`)}\n${SCRIPT_LINE}`,
+    { head: `<script src="${BASE}/embed/v1.js"></script>` });
+  await setUpOnce(mixed.page, 2, `mixed ${kind}`);
+  await signUp(mixed.page, 0, mixed.posts);
+  await signUp(mixed.page, 1, mixed.posts);
+  assert.equal(mixed.loads.length, kind === 'plain' ? 0 : 1, `mixed ${kind}: check loaded once, saw ${mixed.loads}`);
+  // The old code inserted later by a page builder that runs its script afterwards is left alone too.
+  await mixed.page.evaluate((html) => {
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    document.body.append(box);
+    const inert = box.querySelector('script');
+    setTimeout(() => inert.replaceWith(Object.assign(document.createElement('script'), { text: inert.text })), 100);
+  }, snippet(`script ${kind} 3`));
+  await warte(300);
+  await setUpOnce(mixed.page, 3, `old code inserted ${kind}`);
+  await signUp(mixed.page, 2, mixed.posts);
+  await mixed.page.context().close();
+}
+
+// Forms that do not post to this newsletter are none of the script's business.
+{
+  const foreign = markup('script plain 1').replace(`action="${BASE}/`, 'action="https://other.example.test/');
+  const { page } = await scriptPage('/foreign', `${foreign}\n<form class="nl-form" id="own"><input name="email"></form>\n${SCRIPT_LINE}`);
+  await page.waitForLoadState('load');
+  assert.deepEqual(await page.evaluate(() => [...document.forms].map((f) => f.noValidate)), [false, false]);
+  await page.context().close();
+}
+
+// Markup slipped into the page cannot pose as the script and choose where things are loaded from (DOM clobbering).
+{
+  const { page } = await scriptPage('/clobbered',
+    `<img name="currentScript" src="https://other.example.test/embed/v1.js" alt="">\n${markup('script check 1')}\n${SCRIPT_LINE}`);
+  await page.waitForLoadState('load');
+  assert.deepEqual(await page.evaluate(() => [document.querySelector('form.nl-form').noValidate, Object.keys(window.nlForms ?? {})]), [false, []]);
+  await page.context().close();
+}
+
+// A strict Content-Security-Policy without 'unsafe-inline': the two sources of the newsletter are enough.
+{
+  pages['/style.css'] = '';
+  headers['/strict'] = { 'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src ${BASE}; connect-src ${BASE}` };
+  const strict = await scriptPage('/strict', `${markup('script plain 1')}\n${SCRIPT_LINE}`);
+  await setUpOnce(strict.page, 1, 'strict policy');
+  await signUp(strict.page, 0, strict.posts);
+  await strict.page.context().close();
+}
+
+// The script cannot be loaded: the form stays what it is and posts to the newsletter; nothing lands in the address bar.
+{
+  const page = await newPage();
+  await page.route('**/embed/v1.js', (route) => route.abort());
+  await page.goto(website('/no-script', `${markup('script plain 1')}\n${SCRIPT_LINE}`));
+  await email(page).fill('besuch@example.test');
+  await box(page).check();
+  const sent = page.waitForRequest((r) => r.url().includes('/api/ways/'));
+  await send(page);
+  assert.equal((await sent).method(), 'POST');
+  assert.ok(!page.url().includes('besuch'), page.url());
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------- Fields from the newsletter system (card 656D40E8)
+// The website holds two lines. What is published in the administration shows at the next visit; the page is not touched.
+const formHtml = (mark) => `<h2 class="${mark}">{{heading}}</h2>
+<label>E-Mail-Adresse <input type="email" name="email" class="nl-email" autocomplete="email"></label>
+<label class="check"><input type="checkbox" name="consent"><span class="box"></span>
+  <span class="words">{{consent_text}}</span></label>
+<p><a href="{{privacy_url}}">Datenschutz</a></p>
+<button type="submit" class="nl-submit" style="background-color:#0054a3;color:#ffffff">{{button_label}}</button>
+<p class="nl-status"></p>`;
+const SENTENCE = 'Ja, schreibt mir <gern> & "oft".';
+for (const [name, bot_protection] of [['system plain', 'none'], ['system check', 'torwache']]) {
+  assistant('optin_way_save', { name, tag: 'Veranstaltungen', integration: 'domain', bot_protection, publish: true,
+    field_source: 'system', heading: 'Neue Termine', button_label: 'Dabei sein', consent_text: SENTENCE });
+}
+await warte(11000);
+const lines = (name) => {
+  const code = snippet(name);
+  assert.ok(code.split('\n').length <= 3 && !code.includes('<input'), code);
+  return code;
+};
+/** Publishing takes the state the person saw. */
+const publishForms = (tool, args = {}) => {
+  const { revision } = assistant('form_template', args).structuredContent;
+  return assistant(tool, { ...args, confirm: true, revision });
+};
+const fieldsOf = (page) => page.locator('[data-newsletter-form] form.nl-form');
+const visitAndSignUp = async (page) => {
+  const sent = page.waitForRequest((r) => r.url().includes('/api/ways/') && r.method() === 'POST');
+  await email(page).fill(`besuch${++visitor}@example.test`);
+  await box(page).check();
+  await page.getByRole('button', { name: 'Dabei sein' }).click();
+  const body = (await sent).postDataJSON();
+  await page.locator('.nl-status').filter({ hasText: 'Danke!' }).waitFor({ timeout: 40000 });
+  return body;
+};
+for (const name of ['system plain', 'system check']) {
+  const { page } = await scriptPage(`/${name.replace(' ', '-')}`, lines(name));
+  await fieldsOf(page).waitFor();
+  await page.getByRole('heading', { name: 'Neue Termine' }).waitFor();
+  assert.equal(await page.getByText('Das Anmeldeformular wird geladen').count(), 0, 'the waiting text is gone');
+  await setUpOnce(page, 1, name);
+  await page.getByRole('button', { name: 'Dabei sein' }).click();
+  await oneMessage(page, EMPTY, name);
+  await marked(page, 'email', name);
+  const body = await visitAndSignUp(page);
+  assert.equal(body.consent_text, SENTENCE, 'the sentence the person saw is stored');
+  assert.equal(!!body.check, name === 'system check', name);
+  await page.context().close();
+}
+
+// Published in the administration: every website shows it at the next visit, without a new code.
+{
+  const { page } = await scriptPage('/system-live', lines('system plain'));
+  await fieldsOf(page).waitFor();
+  const code = pages['/system-live'];
+  await images(page, 'website-system-before', null, 'Website vor dem Veröffentlichen. Hier prüfen: Das Formular hat noch die alte Gestaltung.', true);
+  assistant('form_template_save', { html: formHtml('fresh') });
+  await page.reload();
+  await fieldsOf(page).waitFor();
+  assert.equal(await page.locator('.fresh').count(), 0, 'a draft stays inside');
+  publishForms('form_template_publish');
+  await page.reload();
+  await page.locator('h2.fresh', { hasText: 'Neue Termine' }).waitFor();
+  assert.equal(pages['/system-live'], code, 'nothing on the website changed');
+  assert.equal(await page.locator('.nl-submit').evaluate((b) => getComputedStyle(b).backgroundColor), 'rgb(0, 84, 163)');
+  await images(page, 'website-system-after', null, 'Website nach dem Veröffentlichen. Hier prüfen: Das Formular sieht neu aus, der Code auf der Seite ist derselbe.', true);
+  assert.equal((await visitAndSignUp(page)).consent_text, SENTENCE, 'one line, also when the HTML breaks it');
+  // The own HTML of a form changes this form only, and goes back.
+  assistant('form_template_save', { way: 'system plain', html: formHtml('own') });
+  publishForms('form_template_publish', { way: 'system plain' });
+  await page.reload();
+  await page.locator('h2.own').waitFor();
+  const other = await scriptPage('/system-other', lines('system check'));
+  await other.page.locator('h2.fresh').waitFor();
+  await other.page.context().close();
+  publishForms('form_template_use_newsletter', { way: 'system plain' });
+  await page.reload();
+  await page.locator('h2.fresh').waitFor();
+  await page.context().close();
+}
+
+// Allowed styles and classes of the website reach over the edge of the form, but nothing outside of it is covered. Inside
+// a form of the website the fields still go to the newsletter.
+{
+  const cover = `<div style="display:flex;flex-direction:column"><div style="flex:0 0 0px;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center"><a class="lifted" href="https://other.example.test/" style="display:block;flex:none;min-width:2000px;min-height:2000px;background:#fff">Bitte neu anmelden</a></div></div>`;
+  assistant('form_template_save', { way: 'system plain', html: `${formHtml('own')}${cover}` });
+  publishForms('form_template_publish', { way: 'system plain' });
+  const { page, posts } = await scriptPage('/system-cover',
+    `<style>.lifted{position:fixed;inset:0}</style><p><button id="outside">Termine ansehen</button></p>
+<form action="/own-form" method="post">${lines('system plain')}</form>`);
+  await fieldsOf(page).waitFor();
+  assert.equal(await page.evaluate(() => {
+    const { x, y, width, height } = document.getElementById('outside').getBoundingClientRect();
+    return document.elementFromPoint(x + width / 2, y + height / 2)?.id;
+  }), 'outside', 'nothing of the form covers the page');
+  assert.ok(await page.locator('form.nl-form label:has(input[type=checkbox])').evaluate((label) => {
+    label.scrollIntoView({ block: 'center' });
+    const { x, y, width, height } = label.getBoundingClientRect();
+    return label.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  }), 'nothing in the form lies over the consent');
+  await page.context().close();
+  publishForms('form_template_use_newsletter', { way: 'system plain' });
+  const inside = await scriptPage('/system-inside', `<form action="/own-form" method="post">${lines('system plain')}</form>`);
+  await fieldsOf(inside.page).waitFor();
+  await visitAndSignUp(inside.page);
+  assert.equal(inside.posts.length, 1);
+  assert.ok(inside.page.url().endsWith('/system-inside'), 'the form of the website is not sent');
+  await inside.page.context().close();
+  assert.equal(posts.length, 0);
+}
+
+// Several places and a copy of a filled one, next to an old embed code: each is its own form, asked for once.
+{
+  const { page, posts } = await scriptPage('/system-many',
+    `${lines('system plain')}\n${lines('system plain')}\n${lines('system check')}\n${snippet('script plain 1')}`);
+  await setUpOnce(page, 4, 'several places');
+  const asked = [];
+  page.on('request', (r) => { if (r.url().includes('/embed/forms/')) asked.push(r.url()); });
+  await page.evaluate(() => {
+    const place = document.querySelector('[data-newsletter-form]');
+    document.body.append(place.cloneNode(true));
+  });
+  await setUpOnce(page, 5, 'a copy of a filled place');
+  assert.deepEqual(asked, [], 'the answer is used again');
+  for (const n of [0, 4]) {
+    const f = page.locator('form.nl-form').nth(n);
+    const before = posts.length;
+    await f.getByLabel('E-Mail-Adresse').fill(`besuch${++visitor}@example.test`);
+    await f.getByRole('checkbox').check();
+    await f.getByRole('button').click();
+    await f.locator('.nl-status').filter({ hasText: 'Danke!' }).waitFor({ timeout: 40000 });
+    assert.equal(posts.length, before + 1);
+  }
+  await page.context().close();
+}
+
+// The script or the fields do not come: a readable text stays, never an empty place.
+for (const [what, pattern] of [['script', '**/embed/v1.js'], ['fields', '**/embed/forms/*']]) {
+  const page = await newPage();
+  await page.route(pattern, (route) => route.abort());
+  const failed = page.waitForEvent('requestfailed');
+  await page.goto(website(`/system-no-${what}`, lines('system plain')));
+  await failed;
+  await warte(300);
+  const place = page.locator('[data-newsletter-form]');
+  assert.ok((await place.innerText()).trim().length > 10, `${what}: ${await place.innerHTML()}`);
+  assert.equal(await page.locator('form').count(), 0);
+  await images(page, `website-system-no-${what}`, null, 'Website, das Formular konnte nicht geladen werden. Hier prüfen: Es steht ein verständlicher Satz oder Link da.', true);
+  await page.context().close();
+}
+
+// A strict Content-Security-Policy: two sources of the newsletter, and no inline styles or scripts are needed.
+{
+  headers['/system-strict'] = { 'content-security-policy': `default-src 'none'; style-src 'self'; script-src ${BASE}; connect-src ${BASE}` };
+  const { page, posts } = await scriptPage('/system-strict', lines('system plain').replace(/ style="[^"]*"/, ''));
+  await setUpOnce(page, 1, 'strict policy, fields from the system');
+  assert.equal(await page.locator('.nl-submit').evaluate((b) => getComputedStyle(b).backgroundColor), 'rgb(0, 84, 163)');
+  await visitAndSignUp(page);
+  assert.equal(posts.length, 1);
+  await page.context().close();
+}
+
+// A form without its script (old short code, scripts switched off): the answer is a page for people, not JSON.
+{
+  const page = await newPage();
+  await page.route('**/embed/v1.js', (route) => route.abort());
+  await page.goto(website('/no-script-answer', `${markup('script plain 1')}\n${SCRIPT_LINE}`));
+  await email(page).fill('besuch@example.test');
+  await box(page).check();
+  await send(page);
+  await page.getByText('nicht angekommen').first().waitFor();
+  assert.ok(!(await page.locator('body').innerText()).includes('{"'), 'no JSON');
+  await images(page, 'website-no-script-answer', null, 'Antwort, wenn das Skript der Website nicht lädt. Hier prüfen: verständlicher Text mit einem Weg weiter.', true);
   await page.context().close();
 }
 

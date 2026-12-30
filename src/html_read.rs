@@ -303,6 +303,10 @@ const VOID: &[&str] = &[
 /// Elements whose content is not markup.
 const RAW: &[&str] = &["script", "style", "title", "textarea"];
 
+/// Open elements at most: deeper start tags stay on this level. Everything that walks the tree is recursive, and each
+/// end tag is looked for among the open elements, so foreign input without a limit could end the program.
+const MAX_OPEN: usize = 256;
+
 /// Reads HTML into a tree. Comments (also Outlook's conditional comments) are left out, end tags without a start
 /// are ignored, and what is still open at the end closes there.
 pub fn parse(html: &str) -> Vec<Node> {
@@ -429,6 +433,9 @@ pub fn parse(html: &str) -> Vec<Node> {
             );
             pos = end;
             continue;
+        }
+        if stack.len() >= MAX_OPEN {
+            close(&mut stack, &mut root, pos);
         }
         stack.push(Open {
             name,
