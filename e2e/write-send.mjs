@@ -328,8 +328,10 @@ await more.click();
 await menu.getByRole('button', { name: 'Anderem Newsletter zuweisen' }).waitFor();
 await p.keyboard.press('Escape');
 await p.getByRole('link', { name: 'Übersicht', exact: true }).click();
-await content.getByText('3 von 3 zugestellt').waitFor();
-await link('Bericht ›').waitFor();
+const lastSend = p.getByTestId('last-send');
+await lastSend.getByText('Zugestellt', { exact: true }).waitFor();
+assert.match(await lastSend.locator('dl > div', { hasText: 'Zugestellt' }).locator('dd').innerText(), /^3$/, 'the last send on the overview shows the arrival');
+await link('Bericht ansehen').waitFor();
 await onlyPrimary(['Neuen Newsletter schreiben'], 'the overview after sending');
 
 assert.deepEqual(errors, []);

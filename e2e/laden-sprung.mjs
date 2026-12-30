@@ -22,9 +22,9 @@ export const ansichten = ({ versandNr }) => [
     pfad: '',
     api: /\/admin\/api\/overview(\?|$)/,
     platz: `${P}[data-form="kacheln"]`,
-    // No warnings here: their line is measured on its own below. Whether the installation of this run has one (a
-    // domain with a missing DNS entry) must not decide the result.
-    angepasst: (d) => ({ ...(angepasst ? angepasst(d) : d), warnungen: [] }),
+    // No warnings and no open setup steps here: their lines only exist when there is something to say. Whether the installation
+    // of this run has one (a domain with a missing DNS entry, a second passkey) must not decide the result.
+    angepasst: (d) => ({ ...(angepasst ? angepasst(d) : d), warnungen: [], setup_tasks: [] }),
     anker: () => [
       ['Kopf', KOPF, KOPF],
       ['Karte „Angefangen“', `${P} [data-testid="open-draft"]`, 'main [data-testid="open-draft"]'],
