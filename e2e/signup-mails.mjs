@@ -187,7 +187,7 @@ async function shoot(p, name, { foreign = false, show = null, mark = null, prepa
 }
 
 /** The delivered mail as Mailpit shows it (only when images are made). */
-async function shootMail(to, subject, name, { textPart = false } = {}) {
+async function shootMail(to, subject, name, { textPart = false, sizes } = {}) {
   if (!IMAGES) return;
   const [id] = await knownMessages(to, subject);
   const mailbox = await browser.newContext();
@@ -196,7 +196,7 @@ async function shootMail(to, subject, name, { textPart = false } = {}) {
   await view.getByText(subject, { exact: true }).filter({ visible: true }).first().waitFor();
   if (textPart) await view.getByRole('button', { name: 'Text', exact: true }).or(view.getByRole('tab', { name: 'Text', exact: true })).first().click();
   // Mailpit scrolls the mail inside its own window: tall enough, so the footer is in the image.
-  await shoot(view, name, { foreign: true, height: 1500 });
+  await shoot(view, name, { foreign: true, height: 1500, sizes });
   await mailbox.close();
 }
 
@@ -285,7 +285,7 @@ await p.goto(`${BASE}/admin/reader-mails`);
 await p.getByRole('listitem').filter({ hasText: 'Bestätigungs-Mail' }).getByRole('link', { name: /Bearbeiten/ }).click();
 const legalHint = p.getByRole('status').filter({ hasText: 'Im Fuß der Mail fehlt der Link zu Impressum und Datenschutzerklärung' });
 await legalHint.waitFor();
-await shoot(p, 'imprint-missing', { show: legalHint });
+await shoot(p, 'imprint-missing', { show: legalHint, sizes: EVERY });
 
 // Imprint and privacy policy of the customer: the fixed footer of every reader mail names them.
 await legalHint.getByRole('link', { name: 'Zu den Einstellungen' }).click();
@@ -557,7 +557,7 @@ const writeOwnText = () => p.getByTestId('text-version').getByLabel('Selbst schr
 const canvas = p.getByTestId('mail-canvas');
 await canvas.locator('.placeholder-mark').filter({ hasText: 'Absender' }).first().waitFor({ timeout: 10000 });
 assert.doesNotMatch(await canvas.innerText(), /\{\{/, 'codes on the canvas');
-await shoot(p, 'editor');
+await shoot(p, 'editor', { sizes: EVERY });
 {
   // On a computer the column of block settings sticks while the mail scrolls: below the toolbar, not underneath it.
   await p.getByTestId('mail-block').nth(1).click();
@@ -803,7 +803,7 @@ await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
 const partsText = await mail('chef@example.test', `[Test] ${subject}`);
 assert.match(partsText, /Diese Zeile haben wir selbst geschrieben\./);
 assert.doesNotMatch(partsText, /Sie erhalten diese E-Mail/);
-await shootMail('chef@example.test', `[Test] ${subject}`, 'parts-test-mail');
+await shootMail('chef@example.test', `[Test] ${subject}`, 'parts-test-mail', { sizes: EVERY });
 await publish.click();
 await p.getByText(/Neue Anmeldungen bekommen Ihren eigenen Text/).waitFor();
 
