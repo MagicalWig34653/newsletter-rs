@@ -4939,3 +4939,18 @@ security products, and Firefox or Safari engines as the scanner.
   stand below the code now. Codes given out by 1.2.0 and earlier are kept as fixtures and must keep signing people up.
 - **Decision:** the room for the form is an estimate from its parts, one value for a phone and one for a computer.
   **Reason:** the exact height depends on the CSS of the website; a little too much or too little jumps less than nothing.
+
+## 2026-12-30 – A test mail that does not go out leaves the tested state as it was
+
+Decision: When sending the test mail fails, the tested version, the code and the count of wrong entries go back to
+what they were. The person reads "Code" and "Senden" everywhere, not "Freigabe"; the right keeps its name „Versand
+freigeben“.
+Reason: After a reload the draft showed "Geschickt an …" although no mail had arrived. The code of an earlier mail
+that did arrive stays usable.
+
+## 2026-12-30 – The column of block settings sticks below the editor toolbar on every page (card A387E635)
+
+**Decision:** The column of the mail editor keeps below the toolbar through its own classes; the rule that did so only
+where the editor's column scrolls by itself (`.page-scroll`) is gone.
+**Reason:** On „Mails an Leser“ the window scrolls, the toolbar sticks there too and covered the top of the settings.
+The browser tests check what a click at the top of the settings hits.

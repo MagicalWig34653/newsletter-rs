@@ -1104,7 +1104,7 @@ await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText('Geschickt an chef@example.test.').waitFor();
 const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
 assert.match(testMail, /an 3 Personen mit dem Tag „Shop-Eröffnung“/);
-await p.getByLabel('Code aus der Test-Mail').fill(testMail.match(/Freigabe-Code: (\d{6})/)[1]);
+await p.getByLabel('Code aus der Test-Mail').fill(testMail.match(/Code: (\d{6})/)[1]);
 await bilder(p, 'send-release');
 await p.getByRole('button', { name: 'An 3 Personen senden' }).click();
 await h1(p, SUBJECT);
@@ -1230,7 +1230,7 @@ async function sendToBoth(word, subject, people, phrase) {
   await p.getByText('Geschickt an chef@example.test.').waitFor();
   const test = await mail('chef@example.test', `[Test] ${subject}`);
   assert.ok(test.includes(`an ${people} ${phrase}.`), test);
-  await p.getByLabel('Code aus der Test-Mail').fill(test.match(/Freigabe-Code: (\d{6})/)[1]);
+  await p.getByLabel('Code aus der Test-Mail').fill(test.match(/Code: (\d{6})/)[1]);
   if (word === 'or') await bilder(p, 'send-several-release');
   await p.getByRole('button', { name: /^An .* senden$/ }).click();
   await h1(p, subject);

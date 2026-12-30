@@ -2637,7 +2637,7 @@ async fn test_and_code(e: &Env, w: &Wer, id: u64) -> (String, Mail) {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     let m = e.sent().await.last().unwrap().clone();
-    let code = m.body.split_once("Freigabe-Code: ").unwrap().1[..6].to_string();
+    let code = m.body.split_once("Code: ").unwrap().1[..6].to_string();
     (code, m)
 }
 

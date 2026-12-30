@@ -138,7 +138,7 @@
     if (r.abgebrochen) return;
     const now = (list ?? []).find((s) => s.used_here);
     message = r.status === 200
-      ? { art: 'ok', text: `Dieser Newsletter versendet jetzt als „${now?.name ?? ''}“ <${now?.address ?? ''}>. Offene Entwürfe brauchen vor der Freigabe eine neue Test-Mail.` }
+      ? { art: 'ok', text: `Dieser Newsletter versendet jetzt als „${now?.name ?? ''}“ <${now?.address ?? ''}>. Offene Entwürfe brauchen vor dem Senden eine neue Test-Mail.` }
       : { art: 'fehler', text: r.fehler ?? '' };
   }
 

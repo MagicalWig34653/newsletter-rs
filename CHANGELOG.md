@@ -16,6 +16,16 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Bei „Felder aus dem Newslettersystem“ ist der Platz für das Formular reserviert, die Seite springt beim Laden nicht.
 - Im Editor bleiben die Knöpfe am unteren Rand sichtbar, und überholte Meldungen verschwinden von selbst.
 
+### Behoben: Senden
+- Ging eine Test-Mail nicht raus, zeigt der Entwurf beim Wiederkommen nicht mehr „Geschickt an …“. Der Code einer früher
+  angekommenen Test-Mail gilt weiter.
+- Ein falscher Code wird direkt am Feld gemeldet.
+- Verwaltung, Test-Mail und Meldungen sagen durchgehend „Senden“ und „Code“.
+
+### Behoben
+- „Mails an Leser“ am Rechner: Beim Rollen der Seite verdeckt die Werkzeugleiste die Einstellungen eines Bausteins nicht
+  mehr.
+
 ## [1.2.0] – 2026-12-30
 
 ### Neu: HTML der Anmeldeformulare selbst bearbeiten

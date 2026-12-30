@@ -4501,7 +4501,7 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
             format!("{id}:{}", versand::fingerprint(&c)),
             MailPrompt {
                 kind: "Test-Mail",
-                content: "Der Entwurf zur Ansicht, mit dem Code für die Freigabe. Sie geht nur an Sie.".into(),
+                content: "Der Entwurf zur Ansicht, mit dem Code zum Senden. Sie geht nur an Sie.".into(),
                 to: an.clone(),
                 subject: format!("[Test] {}", c.subject),
                 sender: MailPrompt::sender_of(&ms),
@@ -4510,7 +4510,7 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
                     if c.status == "paused" {
                         "Nichts geht an Empfänger. Erst „Fortsetzen“ mit dem Code aus dieser Mail schickt den Rest."
                     } else {
-                        "Nichts geht an Empfänger. Erst die Freigabe mit dem Code aus dieser Mail schickt den \
+                        "Nichts geht an Empfänger. Erst „Senden“ mit dem Code aus dieser Mail schickt den \
                          Newsletter."
                     }
                     .into(),
