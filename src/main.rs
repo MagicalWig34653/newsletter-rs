@@ -259,7 +259,7 @@ const HILFE: &str = "Aufruf:
   newsletter access preflight            Vorprüfung der Umstellung auf Rollen, ändert nichts
   newsletter campaign create --subject BETREFF --text DATEI [--html DATEI]   Entwurf anlegen, gibt die ID aus
   newsletter campaign update ID --subject BETREFF --text DATEI [--html DATEI] Entwurf ändern
-  newsletter campaign test ID ADRESSE    Test-Mail an genau diese Adresse; oben darin steht der Freigabe-Code
+  newsletter campaign test ID ADRESSE    Test-Mail an genau diese Adresse; oben darin steht der Code
   newsletter campaign approve ID CODE    Freigeben mit dem Code der letzten Test-Mail, gibt die Zahl der Sendungen aus
   newsletter campaign pause ID           Versand anhalten
   newsletter campaign resume ID [CODE]   Versand fortsetzen (CODE nur nach einer Textänderung)
@@ -325,11 +325,11 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
                 to,
             )
             .await?;
-            eprintln!("Test-Mail verschickt; der Freigabe-Code steht oben in der Test-Mail.");
+            eprintln!("Test-Mail verschickt; der Code steht oben in der Test-Mail.");
         }
         Some("approve") => {
             let code = args.get(2).ok_or(format!(
-                "Freigabe-Code fehlt: er steht oben in der letzten Test-Mail\n{HILFE}"
+                "Code fehlt: er steht oben in der letzten Test-Mail\n{HILFE}"
             ))?;
             println!(
                 "{}",

@@ -189,7 +189,7 @@ await p.getByText(/Geschickt an chef@example.test\./).waitFor();
 const { mail } = postfach(MAILPIT_API);
 const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
 assert.match(testMail, /an 3 Personen mit dem Tag „Kurse“/);
-await p.getByLabel('Code aus der Test-Mail').fill(testMail.match(/Freigabe-Code: (\d{6})/)[1]);
+await p.getByLabel('Code aus der Test-Mail').fill(testMail.match(/Code: (\d{6})/)[1]);
 const releaseButton = p.getByRole('button', { name: 'An 3 Personen senden' });
 await shoot('send-release', releaseButton);
 await releaseButton.click();

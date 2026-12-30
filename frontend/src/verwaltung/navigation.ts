@@ -21,7 +21,7 @@ export const BEREICHE: Bereich[] = [
   { id: 'tags', pfad: '/tags', titel: 'Tags', beschreibung: 'Merkmale an Adressen, zum Beispiel für den Kartenverkauf', group: 'Adressen', recht: 'kontakte.lesen', icon: Tag },
   { id: 'forms', pfad: '/forms', titel: 'Formulare', beschreibung: 'Anmeldeformulare für die Website, je mit eigenem Tag', group: 'Adressen', recht: 'kontakte.lesen', icon: FileCode },
   { id: 'import', pfad: '/import', titel: 'Import', beschreibung: 'Adressen aus Mailchimp übernehmen', group: 'Adressen', recht: 'import.ausfuehren', icon: Upload },
-  { id: 'entwuerfe', pfad: '/drafts', titel: 'Entwürfe', beschreibung: 'Schreiben, Vorschau, Test-Mail und Freigabe', group: 'E-Mails', recht: 'versand.lesen', icon: PencilLine },
+  { id: 'entwuerfe', pfad: '/drafts', titel: 'Entwürfe', beschreibung: 'Schreiben, Vorschau, Test-Mail und Senden', group: 'E-Mails', recht: 'versand.lesen', icon: PencilLine },
   { id: 'versaende', pfad: '/campaigns', titel: 'Versände', beschreibung: 'Was gesendet wurde: Stand und Berichte', group: 'E-Mails', recht: 'versand.lesen', icon: Send },
   { id: 'vorlagen', pfad: '/templates', titel: 'Vorlagen', beschreibung: 'Fertige Entwürfe zum Wiederverwenden', group: 'E-Mails', recht: 'versand.lesen', icon: LayoutTemplate },
   { id: 'media', pfad: '/media', titel: 'Medien', beschreibung: 'Bilder für Mails, jedes mit festem Link', group: 'E-Mails', recht: 'versand.lesen', icon: Image },

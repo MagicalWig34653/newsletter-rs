@@ -380,11 +380,34 @@ await p.reload();
 await saved();
 await people(3).waitFor();
 
+// A test mail that does not go out leaves step 1, also after a reload.
+const port = sql('SELECT port FROM mailserver ORDER BY id LIMIT 1').toString().trim().split('\n').pop();
+sql('UPDATE mailserver SET port = 1');
+await testButton.click();
+await release.getByText('Die Test-Mail ist nicht rausgegangen.').waitFor();
+sql(`UPDATE mailserver SET port = ${port}`);
+await image('entwurf-testmail-gescheitert');
+await p.reload();
+await saved();
+await testButton.waitFor();
+await currentStep(1);
+assert.equal(await p.getByText('Geschickt an').count(), 0, 'a failed test mail shows as sent');
+
 await testButton.click();
 await p.getByText(`Geschickt an ${EDITOR}.`).waitFor();
 await currentStep(2);
 const code = (await mail(EDITOR, 'Unsere Sprechzeiten')).match(/\b(\d{6})\b/)[1];
+// A wrong code is reported at the field itself.
+await codeField.fill(code === '000000' ? '000001' : '000000');
+await releaseButton.click();
+const refused = release.locator('#code-fehler').filter({ hasText: 'Der Code passt nicht.' });
+await refused.waitFor();
+assert.equal(await codeField.getAttribute('aria-invalid'), 'true');
+assert.equal(await codeField.getAttribute('aria-describedby'), 'code-fehler');
+await onScreen(refused, 'refused code at its field');
+await image('entwurf-code-falsch');
 await codeField.fill(code);
+assert.equal(await refused.count(), 0, 'the message outlives the new input');
 await onScreen(codeField, 'code field with the message above it');
 await onScreen(releaseButton, 'release button with the message above it');
 await image('entwurf-code');

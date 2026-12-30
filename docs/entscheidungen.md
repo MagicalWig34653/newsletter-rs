@@ -4926,3 +4926,11 @@ security products, and Firefox or Safari engines as the scanner.
   the placeholder „Standard“ cut in Firefox, the settings of a block over the lower part of the block menu at 390 px,
   a form listed „ohne Bot-Schutz“ that opens with the Torwache preselected, the sentence about the axis when it does start at 0,
   „Kopiert“ over the text below it for a moment. The report lists them all (R01 to R14).
+
+## 2026-12-30 – A test mail that does not go out leaves the tested state as it was
+
+Decision: When sending the test mail fails, the tested version, the code and the count of wrong entries go back to
+what they were. The person reads "Code" and "Senden" everywhere, not "Freigabe"; the right keeps its name „Versand
+freigeben“.
+Reason: After a reload the draft showed "Geschickt an …" although no mail had arrived. The code of an earlier mail
+that did arrive stays usable.
