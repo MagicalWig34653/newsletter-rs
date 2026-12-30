@@ -708,7 +708,7 @@
 
     {#if !prompt}
       <!-- Stays in view while the rest scrolls; on a phone the stacked buttons would cover the text. -->
-      <Dialog.Footer class="sm:sticky sm:-bottom-4 sm:z-10 sm:justify-between sm:bg-[color-mix(in_oklab,var(--muted)_50%,var(--popover))]">
+      <Dialog.Footer class="sm:sticky sm:-bottom-4 sm:z-10 sm:justify-between sm:bg-popover">
         <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           {#if data}
             <Button variant="ghost" class={action} onclick={() => open('versions')}>Vorherige Version</Button>

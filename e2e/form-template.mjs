@@ -291,9 +291,16 @@ assert.equal(await button(chef, 'Veröffentlichen').isDisabled(), true);
 await images('template-mistake', chef);
 // The buttons stay at the lower edge of the dialog, also in a low window with more text than fits.
 await chef.setViewportSize({ width: 1280, height: 560 });
-const [box, buttons] = [await dialog(chef).boundingBox(), await dialog(chef).locator('[data-slot=dialog-footer]').boundingBox()];
-assert.ok(Math.abs(box.y + box.height - buttons.y - buttons.height) <= 1, `footer ends at ${buttons.y + buttons.height}, dialog at ${box.y + box.height}`);
-assert.ok(await dialog(chef).evaluate((d) => d.scrollHeight > d.clientHeight), 'the low window needs scrolling');
+const sizes = () => dialog(chef).evaluate((d) => {
+  const [box, buttons] = [d, d.querySelector('[data-slot=dialog-footer]')].map((e) => e.getBoundingClientRect());
+  return { window: innerHeight, dialog: box.bottom, footer: buttons.bottom, seen: d.clientHeight, all: d.scrollHeight,
+    background: getComputedStyle(d.querySelector('[data-slot=dialog-footer]')).backgroundColor };
+});
+let size;
+await until(async () => (size = await sizes()).window === 560 && size.all > size.seen + 40, 'the low window needs scrolling')
+  .catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(size)}`); });
+assert.ok(Math.abs(size.dialog - size.footer) <= 1, `the buttons are not at the lower edge: ${JSON.stringify(size)}`);
+assert.doesNotMatch(size.background, /transparent|rgba|\//, 'nothing shines through behind the buttons');
 if (IMAGES) await chef.screenshot({ path: `${IMAGES}/low-window.png` });
 await chef.setViewportSize(DESKTOP);
 tolerate = false;
