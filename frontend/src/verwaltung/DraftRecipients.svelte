@@ -176,7 +176,7 @@
   {#if open}
     <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" disabled={busy} aria-describedby="audience-hinweis">
       <legend class="sr-only">Empfänger</legend>
-      <p class="m-0 text-sm text-muted-foreground">Ohne Haken geht der Newsletter an alle Abonnenten. Mit Haken nur an Personen mit diesen Tags; im Fach legen Sie fest, ob sie alle, mindestens einen oder keinen davon haben müssen.</p>
+      <p class="m-0 text-sm text-muted-foreground">Ohne Haken geht der Newsletter an alle Angemeldeten. Mit Haken nur an Personen mit diesen Tags; im Fach legen Sie fest, ob sie alle, mindestens einen oder keinen davon haben müssen.</p>
       <div class="flex flex-col gap-2">
         {#each choices as t (t.id)}
           {@const bucket = bucketOf(t.id)}

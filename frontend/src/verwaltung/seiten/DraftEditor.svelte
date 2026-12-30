@@ -75,6 +75,8 @@
   let choices = $state<TagChoice[]>([]);
   let feldFehler = $state<Record<string, string>>({});
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+  /** A refused code of the test mail, shown at its field. */
+  let codeError = $state<string | null>(null);
   let senderWarning = $state<string | null>(null);
   let busy = $state(false);
   let code = $state('');
@@ -361,6 +363,7 @@
       if (dirty() && (await save()) !== 'saved') return void (busy = false);
     } else if (!(await autosave.flush())) return void (busy = false);
     message = null;
+    codeError = null;
     const r = await anfrage<{ an?: string; doppelt?: boolean; sender_warning?: string | null }>('POST', `campaigns/${id}/test`);
     busy = false;
     if (r.abgebrochen) return;
@@ -382,6 +385,7 @@
     e.preventDefault();
     busy = true;
     message = null;
+    codeError = null;
     const later = resume ? null : sendAt(sendTime);
     const r = await anfrage<{ sendungen: number; scheduled_at?: string | null }>('POST', `campaigns/${id}/${resume ? 'resume' : 'release'}`, { code: code.trim(), ...(later ? { send_at: later } : {}) });
     busy = false;
@@ -392,7 +396,8 @@
       const planned = r.daten.scheduled_at ? `Geplant. Der Newsletter geht ${germanMoment(r.daten.scheduled_at)} an ${r.daten.sendungen === 1 ? '1 Empfänger' : `${zahl(r.daten.sendungen)} Empfänger`}.` : null;
       app.meldung = { art: 'ok', text: resume ? 'Der Versand läuft mit der neuen Fassung weiter.' : (planned ?? released) };
       geheZu(`/campaigns/${id}`, true);
-    } else message = { art: 'fehler', text: r.fehler ?? '' };
+    } else if (r.fehler?.includes('Code')) codeError = r.fehler;
+    else message = { art: 'fehler', text: r.fehler ?? '' };
   }
 
   /** What a page left with unstored changes holds, so the next editor of this draft carries on from it. */
@@ -676,7 +681,7 @@
             {#if resume && !d.bericht.release_pending && !dirty()}
               <p class="draft-release m-0 border-t p-4 text-sm text-muted-foreground">Noch nichts geändert. Ohne Änderung läuft der Versand auf seiner Seite mit „Fortsetzen“ weiter.</p>
             {:else}
-              <DraftRelease bind:barHeight {resume} {tested} voided={voidedByChange && !resume} blocked={unsaved || !!unstored} refusedText={unstored === 'failed'} {busy} {message} {senderWarning} {after} label={releaseLabel} {nobody} bind:code bind:sendTime ontest={test} onrelease={release} />
+              <DraftRelease bind:barHeight {resume} {tested} voided={voidedByChange && !resume} blocked={unsaved || !!unstored} refusedText={unstored === 'failed'} {busy} {message} bind:codeError {senderWarning} {after} label={releaseLabel} {nobody} bind:code bind:sendTime ontest={test} onrelease={release} />
             {/if}
           {/if}
         </section>

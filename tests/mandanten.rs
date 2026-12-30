@@ -727,7 +727,7 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
     let (_, test) = e.mail_an("chef@example.test").await;
     let code: String = test
         .body
-        .split("Freigabe-Code: ")
+        .split("Code: ")
         .nth(1)
         .unwrap()
         .chars()
@@ -2442,7 +2442,7 @@ async fn used_server(e: &Env, chef: &Wer) -> (u64, Wer, Value) {
     let (_, test) = e.mail_an("chef@example.test").await;
     let code: String = test
         .body
-        .split("Freigabe-Code: ")
+        .split("Code: ")
         .nth(1)
         .unwrap()
         .chars()
