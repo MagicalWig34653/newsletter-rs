@@ -4908,3 +4908,20 @@ security products, and Firefox or Safari engines as the scanner.
 - **„Einträge kopieren“** hands over only what is still to do, as plain text.
 - **Unchecked means no SPF, DMARC or MX value:** without an answer the present record is unknown, and a fresh value
   could shut out other mail servers. DKIM and CNAME do not depend on it and stay.
+
+## 2026-12-30 – Click-through report of 1.2.0 (card 2E274AA8)
+
+- **Decision:** the click-through also presses what a button unfolds (⋯ menus, figures on the overview, the editor of a
+  new draft). **Reason:** the shorter pages of 1.2.0 hid these states from it.
+- **Decision:** the rule for viewed sheets stays the one of 1.1.0 and 1.1.1 (at most 50 differing pixels against a
+  reviewed run; everything else opened by reviewers, checked against their transcripts). New: every list of a reviewer
+  contains one sheet with a known serious defect. **Reason:** a first quick review had missed the settings of a block
+  under the sidebar; with the sheet in the list it shows whether a reviewer looks closely.
+- **Decision:** four findings of the second review were fixed before the release instead of being accepted: the preview
+  of a draft (a strip of 130 px on a computer), the search field on „Empfänger“ beside a filter, the footer of
+  „In Bausteine umwandeln“ on a tablet, and the warning about a form without protection, which was not red in the
+  simple view. **Reason:** time for one more run was left; a critical notice without red needs a decision of Lino.
+- **Accepted as follow-ups, no loss of content:** „1 neue Anmeldungen“ and „30 Anmeldung noch nicht bestätigt“ (number
+  and word do not match), long e-mail addresses breaking inside a word at 390 px, the sender select cutting the address,
+  the placeholder „Standard“ cut in Firefox, the settings of a block over the lower part of the block menu at 390 px,
+  a form listed „ohne Bot-Schutz“ that opens with the Torwache preselected.
