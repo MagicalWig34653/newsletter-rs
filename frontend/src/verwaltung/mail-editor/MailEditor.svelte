@@ -623,13 +623,14 @@
     {#if !small && ai && editable && mode !== 'preview'}
       <button type="button" class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted {ai.available ? '' : 'text-muted-foreground'}" aria-haspopup="dialog" aria-describedby={ai.available ? undefined : 'ai-locked-hint'} onclick={openAi} data-testid="ai-open" data-locked={ai.available ? undefined : 'true'}>
         {#if ai.available}<Sparkles size={15} aria-hidden="true" />{:else}<Lock size={15} aria-hidden="true" />{/if}
-        <span class="max-sm:sr-only">KI-Hilfe</span>
+        <span>KI-Hilfe</span>
       </button>
       <!-- Read out with the button; the dialog it opens says the same, so no loose words stand in the bar. -->
       {#if !ai.available}<span id="ai-locked-hint" class="sr-only" data-testid="ai-locked-hint">In den Einstellungen einrichten</span>{/if}
     {/if}
     {#if !small && (mode === 'design' || mode === 'text' || (mode === 'preview' && (!editable || target === 'page')))}
-      <div class="flex gap-1" role="group" aria-label="Breite">
+      <!-- On a phone both widths draw the same canvas; the room goes to "KI-Hilfe". -->
+      <div class="flex gap-1 {mode === 'design' ? 'max-sm:hidden' : ''}" role="group" aria-label="Breite">
         <button type="button" class={iconButton} aria-pressed={width === 'phone'} aria-label="Handy" title="Handy" onclick={() => (width = 'phone')}><Smartphone size={16} aria-hidden="true" /></button>
         <button type="button" class={iconButton} aria-pressed={width === 'desktop'} aria-label="Rechner" title="Rechner" onclick={() => (width = 'desktop')}><Monitor size={16} aria-hidden="true" /></button>
       </div>

@@ -692,6 +692,14 @@ assert.ok((await card.boundingBox()).width >= 560, `the mail on the canvas is on
 assert.doesNotMatch(await p.getByRole('list', { name: 'Platzhalter' }).innerText(), /\{\{/, 'codes in the placeholder list');
 const lockedHint = p.getByTestId('ai-locked-hint');
 if (await lockedHint.count()) assert.ok((await lockedHint.boundingBox()).width <= 1, 'the locked AI help has loose words in the toolbar');
+// On a phone the locked AI help still says what it is, and the toolbar stays within two rows.
+await p.setViewportSize(PHONE);
+const aiWord = p.getByTestId('ai-open').getByText('KI-Hilfe');
+await aiWord.waitFor();
+assert.ok((await aiWord.boundingBox()).width > 30, 'the locked AI help on a phone is a lock without a word');
+const phoneToolbar = await p.getByRole('toolbar', { name: 'Mail bearbeiten' }).boundingBox();
+assert.ok(phoneToolbar.height <= 100, `the toolbar takes ${phoneToolbar.height} px on a phone`);
+await p.setViewportSize(DESKTOP);
 // A logo at the top stands inset as in the standard, so no alignment button claims it; each choice shows in the canvas.
 await part('Logo').click();
 const alignment = p.getByRole('group', { name: 'Ausrichtung' }).first();
