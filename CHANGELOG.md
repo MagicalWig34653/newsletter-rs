@@ -12,6 +12,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   Ausrichtung, Link). „Links“ hält die halbe Logobreite Abstand, „Mittig“ und „Rechts“ verschieben es nur zur Seite.
   Mails, in denen beim Logo oben schon eine Ausrichtung gewählt war, sitzen nach dem Update wieder oben.
 
+### HTML-Vorlage: Adresse der Website wird vorgeschlagen
+- Das Feld „Aussehen Ihrer Website: Adresse der Seite“ schlägt alle eingetragenen Websites vor; bei genau einer steht
+  sie schon darin. Unterseiten lassen sich weiter eintippen. Geladen wird erst mit „Aussehen laden“.
+
 ### Neu: Entwurf eines Formulars auf der echten Seite ansehen
 - „Auf der echten Seite ansehen“ gibt Ihnen einen Link zu einer Seite Ihrer Website. Dort steht eine Stunde lang der
   Entwurf, nur für den, der den Link öffnet; alle anderen sehen das veröffentlichte Formular.

@@ -121,7 +121,8 @@
     }
     show(r.data);
     found = r.data.has_draft;
-    lookUrl = r.data.look?.page_url ?? '';
+    // Nothing loads by itself: the only registered website is just typed in already.
+    lookUrl = r.data.look?.page_url ?? (r.data.hosts.length === 1 ? `https://${r.data.hosts[0]}/` : '');
     // Shown first: a form that takes its fields from here, on the website or about to.
     if (!isForm) previewForm = (['changes', 'not_embedded'].flatMap((e) => r.data.forms.filter((f) => f.effect === e))[0] ?? r.data.forms[0])?.id ?? null;
   }
@@ -645,13 +646,17 @@
                   id="form-look-url"
                   class="min-h-11 min-w-0 flex-1 basis-56 lg:min-h-9"
                   inputmode="url"
+                  list="form-look-hosts"
                   autocomplete="off"
                   spellcheck={false}
-                  placeholder={data.hosts[0] ? `https://${data.hosts[0]}/` : 'https://www.ihre-praxis.de/'}
+                  placeholder={data.hosts.length > 1 ? 'Wählen oder eintippen' : 'https://www.ihre-praxis.de/'}
                   bind:value={lookUrl}
                   aria-invalid={lookError ? 'true' : undefined}
                   aria-describedby={lookError ? 'form-look-error' : 'form-look-status'}
                 />
+                <datalist id="form-look-hosts">
+                  {#each data.hosts as host (host)}<option value="https://{host}/"></option>{/each}
+                </datalist>
                 <Button type="submit" variant="outline" class={action} disabled={lookBusy || !lookUrl.trim()}>{lookBusy ? 'Wird geladen …' : 'Aussehen laden'}</Button>
               </div>
             </form>
