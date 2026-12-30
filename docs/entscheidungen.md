@@ -4950,3 +4950,13 @@ The browser tests check what a click at the top of the settings hits.
 one question come. The choice of the newsletter is remembered only after that.
 **Reason:** acceptance f-6e4d8e54: within the pause after typing only the browser's question came, after the new choice
 was already remembered; who stayed lost the draft from view and the last input, who left lost the input.
+
+## 2026-12-30 – One filter rule for sends, people, tags and forms (card CCB3DE14)
+
+**Decision:** `src/list_filter.rs` decides what matches and words the sentence; the administration asks
+`GET /admin/api/list-filter/{sends|people|tags|forms}` for the hits, the list tools of the assistant take the same
+filters. The lists are short, so the rule runs in memory over the entries of the list (sends: the newest 200). Saved
+views of these lists need the right of the list, not the right to see recipients. The tag filter of the sends offers all
+tags of the newsletter, also to someone who may see sends only (names, no people). With a filter, `campaign_list` shows
+only released sends, as the list „Versände“ does.
+**Reason:** One place for the rule and the wording, so page, saved view and assistant cannot drift apart.

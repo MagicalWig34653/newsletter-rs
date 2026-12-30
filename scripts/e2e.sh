@@ -44,6 +44,8 @@ fi
 # E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
 # E2E_ONLY_FILTERS=1: only the recipient filter bar and its saved views (with FILTER_IMAGES=<folder> or
 # VIEW_IMAGES=<folder> it also writes the images).
+# E2E_ONLY_LIST_FILTERS=1: only the filter bar of sends, people, tags and forms (with LIST_FILTER_IMAGES=<folder> it
+# also writes the images).
 # E2E_ONLY_STATUS=1: only the status symbols of the recipients (with STATUS_IMAGES=<folder> it also writes images).
 # E2E_ONLY_DOMAINS=1: only the domain cards (with DOMAIN_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_SYMBOL=1: only the symbol of the reader pages (with SYMBOL_IMAGES=<folder> it also writes the images).
@@ -57,7 +59,7 @@ fi
 # E2E_ONLY_STATISTICS=1: only the statistics levels.
 # E2E_ONLY_UNDELIVERABLE=1: only the address page after a returned confirmation mail.
 # E2E_ONLY_CONFIRM=1: only the confirmation link that confirms by itself (CONFIRM_IMAGES=<folder> writes the images).
-NUR="${E2E_ONLY_STATISTICS:-}${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_FORM_TEMPLATE:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_STATUS:-}${E2E_ONLY_PHONE_MENU:-}${E2E_ONLY_UNDELIVERABLE:-}${E2E_ONLY_DOMAIN:-}${E2E_ONLY_CONFIRM:-}${E2E_ONLY_WRITE_SEND:-}${E2E_ONLY_DOMAINS:-}"
+NUR="${E2E_ONLY_STATISTICS:-}${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_LIST_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_FORM_TEMPLATE:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_STATUS:-}${E2E_ONLY_PHONE_MENU:-}${E2E_ONLY_UNDELIVERABLE:-}${E2E_ONLY_DOMAIN:-}${E2E_ONLY_CONFIRM:-}${E2E_ONLY_WRITE_SEND:-}${E2E_ONLY_DOMAINS:-}"
 # E2E_PART runs one part of the full run, so the CI can run them side by side: rust, browser-core, browser-admin or
 # browser-content. Empty = everything (scripts/test-e2e-parts.sh: the parts together are exactly the full run).
 PART=${E2E_PART:-}
@@ -451,6 +453,35 @@ filters_browser() {
   BASE=$BASE ADMIN_LINK=$VIEWS_ADMIN MEMBER_LINK=$VIEWS_MEMBER node "$ROOT/e2e/saved-views.mjs"
 }
 if [[ -n "${E2E_ONLY_FILTERS:-}" ]]; then filters_browser; echo "E2E (filters only) green."; exit 0; fi
+list_filters_browser() {
+  echo "Browser E2E: filter bar of sends, people, tags and forms …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" browser_list_filters
+  app_start "$ROOT/target/debug/newsletter" "$TMP/list-filters.log"
+  local admin subject
+  admin=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster" --gruppe Adresspflege >/dev/null
+  app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email tom.muster@example.test --name "Tom Muster" >/dev/null
+  printf 'Guten Tag,\n\nhier sind unsere Neuigkeiten.\n' >"$TMP/list-filters.txt"
+  for subject in Herbstbrief Chorprobe Winterbrief; do
+    app_befehl "$ROOT/target/debug/newsletter" campaign create --subject "$subject" --text "$TMP/list-filters.txt" >/dev/null
+  done
+  # The paused send keeps one open delivery, otherwise the send worker finishes it.
+  docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" browser_list_filters -e "
+    INSERT INTO tags (mandant_id,kennung,name) VALUES (1,'choir','Chor'),(1,'board','Vorstand');
+    INSERT INTO contacts (email,status,source,unsubscribe_token) VALUES ('anna@example.test','subscribed','website',UUID());
+    UPDATE campaigns SET status='done', approved_at='2026-10-05 10:00:00', finished_at='2026-10-05 11:00:00' WHERE subject='Herbstbrief';
+    UPDATE campaigns SET status='done', approved_at='2026-11-20 10:00:00', finished_at='2026-11-20 11:00:00' WHERE subject='Chorprobe';
+    INSERT INTO campaign_tags (campaign_id,tag_id,bucket) SELECT c.id,t.id,'any' FROM campaigns c JOIN tags t ON t.kennung='choir' WHERE c.subject='Chorprobe';
+    UPDATE campaigns SET tag_id=(SELECT id FROM tags WHERE kennung='choir') WHERE subject='Chorprobe';
+    UPDATE campaigns SET status='paused', approved_at='2026-11-25 10:00:00' WHERE subject='Winterbrief';
+    INSERT INTO deliveries (campaign_id,contact_id,status,next_attempt_at)
+      SELECT c.id,k.id,'pending',NOW() FROM campaigns c CROSS JOIN contacts k WHERE c.subject='Winterbrief';
+    INSERT INTO deliveries (campaign_id,contact_id,status,next_attempt_at,sent_at)
+      SELECT c.id,k.id,'sent',c.finished_at,c.finished_at FROM campaigns c CROSS JOIN contacts k WHERE c.status='done';"
+  BASE=$BASE ADMIN_LINK=$admin DB_CONTAINER=$SQL_CONTAINER DB_ROOT_PW=$DB_ROOT_PW node "$ROOT/e2e/list-filters.mjs" || { tail -40 "$TMP/list-filters.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_LIST_FILTERS:-}" ]]; then list_filters_browser; echo "E2E (list filters only) green."; exit 0; fi
 status_icons_browser() {
   echo "Browser E2E: status symbols of the recipients …"
   app_stopp
@@ -538,6 +569,7 @@ statistics_browser() {
 if [[ -n "${E2E_ONLY_STATISTICS:-}" ]]; then statistics_browser; echo "E2E (statistics only) green."; exit 0; fi
 if [[ -z "$NUR" ]] && part browser-core; then
 filters_browser
+list_filters_browser
 status_icons_browser
 app_stopp
 echo "Browser-E2E: erste Einrichtung ohne Mailserver …"

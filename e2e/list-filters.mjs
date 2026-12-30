@@ -1,0 +1,173 @@
+// The filter bar of „Versände“, „Personen“, „Tags“ and „Formulare“ (card CCB3DE14): search, „+ Filter“, chips,
+// sentence, number of hits, saved views and the way out of an empty result. Run through scripts/e2e.sh
+// (E2E_ONLY_LIST_FILTERS=1). With LIST_FILTER_IMAGES=<folder> the states are written as pictures (desktop and phone,
+// light and dark).
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { passkeyEinrichten, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, ADMIN_LINK, DB_CONTAINER, DB_ROOT_PW, LIST_FILTER_IMAGES: IMAGES } = process.env;
+assert.ok(BASE && ADMIN_LINK && DB_CONTAINER && DB_ROOT_PW, 'environment incomplete');
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+
+const browser = await chromium.launch();
+const errors = [];
+const context = await browser.newContext({ locale: 'de-DE', viewport: { width: 1280, height: 850 } });
+const page = await context.newPage();
+page.setDefaultTimeout(8000);
+page.on('pageerror', (e) => errors.push(e.message));
+await passkeyEinrichten(page, ADMIN_LINK);
+await page.getByRole('button', { name: 'Weiter zur Verwaltung', exact: true }).click();
+await page.locator('h1').first().waitFor();
+
+// Forms are made as the page „Formulare“ makes them.
+const made = await page.evaluate(async () => {
+  const { csrf } = await (await fetch('/admin/api/session')).json();
+  const results = [];
+  for (const name of ['Website Startseite', 'Messestand']) {
+    const answer = await fetch('/admin/api/ways', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({ name, integration: 'domain', confirmation_mail: true, bot_protection: 'none', privacy_url: '' }),
+    });
+    results.push(answer.ok ? answer.status : await answer.text());
+  }
+  return results;
+});
+assert.deepEqual(made, [200, 200]);
+// A form without the mail would need the whole bot protection set up first; the filter only reads the switch.
+execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, 'browser_list_filters', '-e',
+  "UPDATE optin_ways SET confirmation_mail=FALSE, bot_protection='torwache' WHERE name='Messestand'"]);
+
+async function capture(state) {
+  if (!IMAGES) return;
+  for (const [device, width, height] of [['desktop', 1280, 850], ['phone', 390, 844]])
+    for (const scheme of ['light', 'dark']) {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await setScreenshotColorScheme(page, scheme);
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForTimeout(250);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${state}: too wide`);
+      await page.screenshot({ path: `${IMAGES}/${state}-${device}-${scheme}.png`, animations: 'disabled' });
+    }
+  await setScreenshotColorScheme(page, 'light');
+  await page.setViewportSize({ width: 1280, height: 850 });
+}
+
+const button = (name) => page.getByRole('button', { name, exact: true });
+const dialog = page.getByRole('dialog');
+const bar = page.getByTestId('list-filter');
+const sentence = page.getByTestId('filter-sentence');
+const noHits = page.getByTestId('no-hits');
+const hasSentence = (text) => sentence.filter({ hasText: text }).waitFor();
+const open = async (path, heading) => {
+  await page.goto(BASE + '/admin' + path);
+  await page.getByRole('heading', { name: heading }).first().waitFor();
+  await bar.waitFor();
+};
+const apply = () => dialog.getByRole('button', { name: /Treffer anzeigen$/ }).click();
+async function saveAndApplyView(noun, name) {
+  const before = page.url();
+  await page.getByRole('button', { name: /^Ansicht:/ }).click();
+  await dialog.getByLabel('Aktuelle Filter als Ansicht speichern').fill(name);
+  await dialog.getByRole('button', { name: 'Ansicht speichern', exact: true }).click();
+  await dialog.getByRole('button', { name: new RegExp('^' + name) }).waitFor();
+  await dialog.getByRole('button', { name: new RegExp(`^Alle ${noun}`) }).click();
+  await sentence.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: /^Ansicht:/ }).click();
+  await dialog.getByRole('button', { name: new RegExp('^' + name) }).click();
+  await page.waitForURL(before);
+}
+
+// Versände: period and tag, the most important view.
+const sends = page.locator('li.list-row');
+await open('/campaigns', 'Versände');
+await sends.nth(2).waitFor();
+await button('Filter').click();
+await dialog.getByRole('button', { name: 'Zeitraum', exact: true }).click();
+await dialog.getByLabel('Von').fill('2026-11-01');
+await apply();
+await hasSentence('2 von 3 angezeigt: Ab 01.11.2026');
+await button('Filter').click();
+await dialog.getByRole('button', { name: 'Tag', exact: true }).click();
+await dialog.getByLabel('Chor').check();
+await capture('sends-1-dialog');
+await apply();
+await hasSentence('1 von 3 angezeigt: Ab 01.11.2026, Tag „Chor“');
+assert.equal(await sends.count(), 1);
+await sends.first().getByText('Chorprobe').first().waitFor();
+await capture('sends-2-filtered');
+await page.reload();
+await hasSentence('Ab 01.11.2026, Tag „Chor“');
+await saveAndApplyView('Versände', 'Chor seit November');
+await button('Zeitraum entfernen').click();
+await hasSentence('1 von 3 angezeigt: Tag „Chor“');
+await bar.getByRole('searchbox').fill('Herbst');
+await noHits.waitFor();
+await capture('sends-3-no-hits');
+await noHits.getByRole('button', { name: /^Filter „Tag“ entfernen: 1 Treffer$/ }).click();
+await hasSentence('1 von 3 angezeigt: Betreff enthält „Herbst“');
+assert.equal(await bar.getByRole('searchbox').inputValue(), 'Herbst');
+
+// Personen: role and state.
+const people = page.locator('li.list-row');
+await open('/people', 'Personen & Rechte');
+await people.nth(2).waitFor();
+await button('Filter').click();
+await dialog.getByRole('button', { name: 'Rolle', exact: true }).click();
+await dialog.getByLabel('Adresspflege').check();
+await apply();
+await hasSentence('Rolle „Adresspflege“');
+await people.getByText('Mia Muster').waitFor();
+assert.equal(await people.count(), 1);
+await capture('people-1-filtered');
+await saveAndApplyView('Personen', 'Adresspflege');
+await button('Filter').click();
+await dialog.getByRole('button', { name: 'Zustand', exact: true }).click();
+await dialog.getByLabel('Gesperrt').check();
+await apply();
+await noHits.waitFor();
+await capture('people-2-no-hits');
+await noHits.getByRole('button', { name: /^Filter „Zustand“ entfernen/ }).click();
+await people.getByText('Mia Muster').waitFor();
+
+// Tags: search only.
+await open('/tags', 'Tags');
+await assert.doesNotReject(page.locator('tbody tr').nth(1).waitFor());
+assert.equal(await button('Filter').count(), 0);
+await bar.getByRole('searchbox').fill('cho');
+await hasSentence('1 von 2 angezeigt: Name enthält „cho“');
+assert.equal(await page.locator('tbody tr').count(), 1);
+await capture('tags-1-filtered');
+await saveAndApplyView('Tags', 'Chor suchen');
+await bar.getByRole('searchbox').fill('gibt es nicht');
+await noHits.waitFor();
+await capture('tags-2-no-hits');
+await noHits.getByRole('button', { name: /^Suche entfernen/ }).click();
+await page.locator('tbody tr').nth(1).waitFor();
+
+// Formulare: with or without the confirmation mail.
+const forms = page.locator('li.list-row');
+await open('/forms', 'Formulare');
+await forms.nth(1).waitFor();
+await button('Filter').click();
+await dialog.getByRole('button', { name: 'Bestätigungs-Mail', exact: true }).click();
+await dialog.getByLabel('Ohne Bestätigungs-Mail').check();
+await apply();
+await hasSentence('1 von 2 angezeigt: Ohne Bestätigungs-Mail');
+await forms.getByText('Messestand').waitFor();
+assert.equal(await forms.count(), 1);
+await capture('forms-1-filtered');
+await saveAndApplyView('Formulare', 'Ohne Mail');
+await bar.getByRole('searchbox').fill('Startseite');
+await noHits.waitFor();
+await capture('forms-2-no-hits');
+await noHits.getByRole('button', { name: 'Suche und Filter zurücksetzen', exact: true }).click();
+await forms.nth(1).waitFor();
+
+assert.deepEqual(errors, []);
+await browser.close();
+console.log('list filters: ok');

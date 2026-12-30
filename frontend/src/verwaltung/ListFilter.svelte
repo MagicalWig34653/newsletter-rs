@@ -231,7 +231,7 @@
     {#if cause}<p class="mt-1 mb-0">{cause}</p>{/if}
     <div class="mt-3 flex flex-col items-center gap-2">
       {#each current.ways as way, i (way.kind)}
-        <Button variant={i === 0 ? 'default' : 'outline'} class="h-auto min-h-11 whitespace-normal" onclick={() => without(wayKeys(way))}>{wayName(way)} entfernen: {zahl(way.count)} Treffer</Button>
+        <Button variant={i === 0 ? 'default' : 'outline'} class="h-auto min-h-11 whitespace-normal py-2" onclick={() => without(wayKeys(way))}>{wayName(way)} entfernen: {zahl(way.count)} Treffer</Button>
       {/each}
       {#if !current.ways.length || Object.keys(values).length > 1}
         <Button variant={current.ways.length ? 'link' : 'default'} class="min-h-11" onclick={() => go({})}>{values.search ? 'Suche und Filter zurücksetzen' : 'Alle Filter zurücksetzen'}</Button>

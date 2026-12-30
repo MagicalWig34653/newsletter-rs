@@ -5,6 +5,13 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Filtern in „Versände“, „Personen“, „Tags“ und „Formulare“
+- Oben in jeder dieser Listen: Suchfeld, „+ Filter“, Chips, ein Satz mit der Trefferzahl und gespeicherte Ansichten,
+  wie unter „Empfänger“. „Versände“ nach Zeitraum, Zustand und Tag, „Personen“ nach Rolle und Zustand, „Formulare“ nach
+  Bestätigungs-Mail, „Tags“ nach Name.
+- Passt nichts, sagt die Liste, woran es liegt, und bietet den nächsten Schritt an.
+- Der Assistent nimmt in diesen Listen dieselben Filter an.
+
 ### Fehler behoben: Bestätigungs-Mail steht im Editor so, wie sie ankommt
 - „Mittig“ und „Rechts“ beim Logo sind jetzt auch beim Gestalten zu sehen, und beim Logo oben ist keine Ausrichtung
   mehr gedrückt, die es gar nicht hat.
