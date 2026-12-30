@@ -481,7 +481,7 @@
       </div>
       <p class="m-0 text-xs text-muted-foreground">{selected.install_note}</p>
       {#if canEdit && selected.status === 'test'}
-        <Dialog.Footer>
+        <Dialog.Footer class="sticky -bottom-4 z-10 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
           <Button onclick={() => show(selected, 'test')}>Test vorbereiten</Button>
         </Dialog.Footer>
       {/if}
@@ -672,9 +672,9 @@
                not removed, so turning the phone does not close an open assign window. -->
           <div class="sm:hidden">{@render assign(selected, () => { open = false; return load(); })}</div>
         {/if}
-        <Dialog.Footer class={step === 'edit' ? 'sm:justify-between' : ''}>
+        <Dialog.Footer class="sticky -bottom-4 z-10 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)] {step === 'edit' ? 'sm:justify-between' : ''}">
           {#if step === 'edit'}
-            <Button type="button" variant="destructive" onclick={() => show(selected, 'delete')}>Löschen</Button>
+            <Button type="button" variant="destructive" class="max-sm:mt-4" onclick={() => show(selected, 'delete')}>Löschen</Button>
           {/if}
           <div class="flex flex-col-reverse gap-2 sm:flex-row">
             <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
