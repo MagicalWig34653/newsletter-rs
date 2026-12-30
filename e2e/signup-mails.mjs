@@ -1317,26 +1317,22 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   assert.equal(await empty.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)', `${device}: the empty spot is hard to see`);
   await title.focus();
   // With the mouse, not `locator.click`: Playwright's click checks run script in the frame, which forbids it.
-  await empty.scrollIntoViewIfNeeded();
-  let at = await empty.boundingBox();
-  // A click at coordinates does not wait by itself: the typed page may still be moving after the scroll.
-  for (let n = 0; n < 20; n++) {
+  // To the middle of the window, then click only once the typed page is what lies under the pointer: in CI the spot
+  // near the lower edge belonged to the section below the editor.
+  let at;
+  let under;
+  for (let n = 0; n < 30 && under !== 'IFRAME'; n++) {
+    await empty.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await frame.evaluate((f) => f.scrollIntoView({ block: 'nearest' }));
     await page.waitForTimeout(150);
-    const next = await empty.boundingBox();
-    if (next.x === at.x && next.y === at.y) break;
-    at = next;
+    at = await empty.boundingBox();
+    under = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x: at.x + at.width / 2, y: at.y + at.height / 2 });
   }
+  assert.equal(under, 'IFRAME', `${device}: the emptied place is covered: ${JSON.stringify({ at, frame: await frame.boundingBox() })}`);
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
-  const answers = [];
-  page.on('response', (r) => r.url().includes('/text-edit/') && answers.push(`${r.status()} ${new URL(r.url()).pathname.split('/').pop()}`));
   const applied = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/campaigns/text-edit/apply') && r.status() === 200);
   await page.keyboard.type(NEW_BUTTON);
-  await applied.catch(async (error) => {
-    const outer = await page.evaluate(({ x, y }) => [document.elementFromPoint(x, y)?.outerHTML.slice(0, 160), document.activeElement?.outerHTML.slice(0, 160)], { x: at.x + at.width / 2, y: at.y + at.height / 2 });
-    const inner = await empty.evaluate((el) => [el.outerHTML.slice(0, 200), el.ownerDocument.activeElement?.outerHTML.slice(0, 160)]).catch(String);
-    console.log(`DIAG ${device} at=${JSON.stringify(at)} now=${JSON.stringify(await empty.boundingBox())} outer=${JSON.stringify(outer)} inner=${JSON.stringify(inner)} answers=${answers}`);
-    throw error;
-  });
+  await applied;
   await refusal.waitFor({ state: 'detached' });
   // The text below the form: the right place changes.
   assert.equal((await type('unser Empfang', NEW_BELOW)).status(), 200);
