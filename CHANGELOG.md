@@ -15,6 +15,12 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Platzhalter stehen mit Namen statt mit Codes da.
 - Ein Klick auf eine einzeilige Zeile wählt sie aus, statt „Baustein einfügen“ zu öffnen.
 
+### Behoben: Senden
+- Ging eine Test-Mail nicht raus, zeigt der Entwurf beim Wiederkommen nicht mehr „Geschickt an …“. Der Code einer früher
+  angekommenen Test-Mail gilt weiter.
+- Ein falscher Code wird direkt am Feld gemeldet.
+- Verwaltung, Test-Mail und Meldungen sagen durchgehend „Senden“ und „Code“.
+
 ## [1.2.0] – 2026-12-30
 
 ### Neu: HTML der Anmeldeformulare selbst bearbeiten

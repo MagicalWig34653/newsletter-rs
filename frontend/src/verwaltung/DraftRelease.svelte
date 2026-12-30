@@ -19,6 +19,7 @@
     refusedText = false,
     busy,
     message,
+    codeError = $bindable(null),
     senderWarning = null,
     after,
     label,
@@ -42,6 +43,8 @@
     refusedText?: boolean;
     busy: boolean;
     message: { art: 'ok' | 'fehler'; text: string } | null;
+    /** Why the entered code was refused. */
+    codeError?: string | null;
     /** What is still missing at the sender's domain, from the last test mail; sending still works. */
     senderWarning?: string | null;
     /** What happens after the release, in one sentence. */
@@ -97,11 +100,11 @@
     {#if !mayRelease}<p class="m-0 text-sm text-muted-foreground">{resume ? 'Fortsetzen' : 'Senden'} darf eine Person mit dem Recht „Versand freigeben“.</p>{/if}
   {:else}
     <!-- An error (e.g. a wrong code) comes first; the warning returns with the next test mail. -->
-    {#if senderWarning && message?.art !== 'fehler'}<Meldung art="warnung">{senderWarning} Senden geht trotzdem.</Meldung>{/if}
+    {#if senderWarning && !codeError && message?.art !== 'fehler'}<Meldung art="warnung">{senderWarning} Senden geht trotzdem.</Meldung>{/if}
     <form class="flex flex-col gap-3" onsubmit={onrelease} novalidate>
       {#if mayRelease}
-        <Feld id="code" titel="Code aus der Test-Mail">
-          <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} class="h-11 text-lg tracking-[0.2em]" bind:value={code} disabled={blocked} />
+        <Feld id="code" titel="Code aus der Test-Mail" fehler={codeError}>
+          <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} class="h-11 text-lg tracking-[0.2em]" bind:value={code} disabled={blocked} aria-invalid={!!codeError} aria-describedby={codeError ? 'code-fehler' : undefined} oninput={() => (codeError = null)} />
         </Feld>
       {/if}
       <p class="m-0 -mt-1 text-sm text-muted-foreground" role="status">

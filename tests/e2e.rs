@@ -434,9 +434,9 @@ impl App {
 /// Release code from the text of a test mail.
 fn code_aus(text: &str) -> String {
     let i = text
-        .find("Freigabe-Code: ")
+        .find("Code: ")
         .unwrap_or_else(|| panic!("kein Freigabe-Code in\n{text}"))
-        + "Freigabe-Code: ".len();
+        + "Code: ".len();
     text[i..].chars().take_while(char::is_ascii_digit).collect()
 }
 
@@ -1011,9 +1011,9 @@ async fn k_test_mail_nur_an_eine_adresse() {
     );
     // No release through the command line either without the code of the test mail.
     let (ok, _, err) = app.cli_roh(&["approve", &id]);
-    assert!(!ok && err.contains("Freigabe-Code"), "{err}");
+    assert!(!ok && err.contains("Code"), "{err}");
     let (ok, _, err) = app.cli_roh(&["approve", &id, "000000"]);
-    assert!(!ok && err.contains("Freigabe-Code"), "{err}");
+    assert!(!ok && err.contains("Code"), "{err}");
     let code = code_aus(&app.mail_text(&mid).await);
     assert_eq!(app.cli(&["approve", &id, &code]), "1");
 }
@@ -1833,7 +1833,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     assert!(!err, "{text}");
     // Only whoever has read the test mail knows the code; the assistant does not get it.
     assert!(d.get("freigabe_code").is_none(), "{d}");
-    assert!(!text.contains("Freigabe-Code:"), "{text}");
+    assert!(!text.contains("Code:"), "{text}");
     assert!(text.contains("2 angemeldete Empfänger"), "{text}");
     let mid = app
         .mail_id(&pruefer, &format!("[Test] {betreff} (Entwurf)"))
@@ -3399,7 +3399,7 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     let id = d["id"].as_u64().expect("ID");
     let (err, text, _) = werkzeug("test_mail_senden", json!({"id": id})).await;
     assert!(!err, "{text}");
-    assert!(!text.contains("Freigabe-Code:"), "{text}");
+    assert!(!text.contains("Code:"), "{text}");
     let mid = app.mail_id(&pruefer, &format!("[Test] {betreff}")).await;
     let code = code_aus(&app.mail_text(&mid).await);
     let (err, text, _) = werkzeug("freigeben", json!({"id": id, "freigabe_code": "000000"})).await;

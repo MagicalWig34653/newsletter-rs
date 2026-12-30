@@ -428,7 +428,7 @@ const testMail = await mail('chef@example.test', 'Vereinsnachricht');
 const fromAssigned = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent('from:"nord@example.test" subject:"Vereinsnachricht"')}`)).json();
 assert.ok(fromAssigned.messages?.length >= 1, 'the test mail did not go out with the assigned sender');
 await new Promise((done) => forwarder.close(done) && connections.forEach((s) => s.destroy()));
-await inNorth(`campaigns/${campaign}/release`, { code: /Freigabe-Code: (\d{6})/.exec(testMail)[1] });
+await inNorth(`campaigns/${campaign}/release`, { code: /Code: (\d{6})/.exec(testMail)[1] });
 for (let i = 0; !(await inNorth(`campaigns/${campaign}`)).bericht.outage; i++) {
   assert.ok(i < 60, 'no outage reported');
   await p.waitForTimeout(500);

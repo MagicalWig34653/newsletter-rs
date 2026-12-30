@@ -122,7 +122,7 @@ const CATALOG: &[Kind] = &[
     kind(
         "drafts",
         "Entwürfe in Arbeit",
-        "Wie viele es sind und wie viele zur Freigabe bereit sind.",
+        "Wie viele es sind und wie viele zum Senden bereit sind.",
         READ_SENDS,
         SMALL,
     ),

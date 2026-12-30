@@ -156,7 +156,7 @@ try {
   writeFileSync(altCsv, [vorlage[0], ...['carla', 'dirk'].map((n) => vorlage[1].replace('import-anna@example.test', `${n}@alt.example.test`))].join('\n') + '\n');
   execFileSync(BIN, ['import', 'mailchimp', '--angemeldet', altCsv, '--ausfuehren'], { env, stdio: 'ignore' });
   protokoll.push('', '*(In between: contacts imported from the invented test files.)*');
-  const code = async () => (await mail(PRUEFER, `[Test] ${betreff}`)).Text.match(/Freigabe-Code: (\d{6})/)[1];
+  const code = async () => (await mail(PRUEFER, `[Test] ${betreff}`)).Text.match(/Code: (\d{6})/)[1];
   await werkzeug('test_mail_senden', { id, adresse: PRUEFER });
   const alt = await code();
 
