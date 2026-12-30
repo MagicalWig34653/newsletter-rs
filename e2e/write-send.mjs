@@ -227,6 +227,20 @@ await p.waitForFunction(() => {
 });
 await codeField.fill('123456');
 await onlyPrimary(['An 3 Personen senden'], 'the draft on a phone after the test mail');
+// "Versand" stands above the mail now: a view chosen under "⋯" has to come into sight (card 2E274AA8).
+for (const [name, target] of [['Vorschau', p.getByRole('region', { name: 'Vorschau' })], ['HTML', p.getByLabel('HTML der Mail')]]) {
+  await p.evaluate(() => scrollTo(0, 0));
+  await more.click();
+  await menu.getByRole('button', { name, exact: true }).click();
+  await target.waitFor();
+  const seen = await p.getByTestId('mail-editor').evaluate((e) => new Promise((done) => {
+    const started = Date.now();
+    const look = () => (e.getBoundingClientRect().top < innerHeight * 0.4 ? done(true) : Date.now() - started > 3000 ? done(false) : setTimeout(look, 50));
+    look();
+  }));
+  assert.ok(seen, `"${name}" changes the page out of sight on a phone`);
+  await button('Zurück zur Mail').click();
+}
 await p.setViewportSize(DESKTOP);
 
 // ---------------------------------------------------------------- Code, a wrong one first, then sent

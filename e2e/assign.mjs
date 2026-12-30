@@ -268,6 +268,15 @@ await button('Hinzufügen', dialog()).click();
 await message('Mia Sommer gehört jetzt zu Beispielwerkstatt Süd. Es ging keine E-Mail raus.');
 await card('Beispielwerkstatt Süd').getByLabel('Verwaltung').check();
 await message('Rollen bei Beispielwerkstatt Süd gespeichert.');
+// Nothing saved, so the box must not show a role that was never taken away or given (card 2E274AA8).
+const roleBox = card('Beispielwerkstatt Süd').getByLabel('Verwaltung');
+await p.route('**/customers', (route) => route.fulfill({ status: 403, json: { error: 'bestaetigung', text: 'Bitte bestätigen.' } }));
+await roleBox.click();
+await dialog().getByRole('button', { name: 'Abbrechen' }).click();
+await p.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.').waitFor();
+await p.unroute('**/customers');
+await p.waitForFunction((e) => !e.disabled, await roleBox.elementHandle());
+assert.equal(await roleBox.isChecked(), true, 'the box shows a change that was not saved');
 await button('Von allen Geräten abmelden').click();
 await images('person-sign-out-question');
 await button('Von allen Geräten abmelden', dialog()).click();

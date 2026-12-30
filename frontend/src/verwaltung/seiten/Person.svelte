@@ -146,13 +146,13 @@
   function setRole(k: Access, role: string, on: boolean) {
     const roles = on ? [...k.selected, role] : k.selected.filter((g) => g !== role);
     const done = () => `Rollen bei ${k.name} gespeichert.`;
-    if (superadmin) void change(people('customers'), { action: 'roles', customer: k.id, roles }, done);
-    else void change(`users/${person!.id}/roles`, { roles }, done);
+    if (superadmin) return change(people('customers'), { action: 'roles', customer: k.id, roles }, done);
+    return change(`users/${person!.id}/roles`, { roles }, done);
   }
 
   function setGroupRole(g: GroupAccess, role: string, on: boolean) {
     const roles = on ? [...g.selected, role] : g.selected.filter((r) => r !== role);
-    void change(people('customers'), { action: 'group_roles', group: g.id, roles }, () => `Rollen für die Gruppe ${g.name} gespeichert.`);
+    return change(people('customers'), { action: 'group_roles', group: g.id, roles }, () => `Rollen für die Gruppe ${g.name} gespeichert.`);
   }
 
   function askRemove(k: Access) {
@@ -234,11 +234,12 @@
   }
 </script>
 
-{#snippet boxes(roles: string[], selected: string[], locked: Record<string, string>, set: (role: string, on: boolean) => void)}
+{#snippet boxes(roles: string[], selected: string[], locked: Record<string, string>, set: (role: string, on: boolean) => unknown)}
+  <!-- Not saved: the box goes back to what is stored. -->
   <div class="flex flex-wrap gap-x-4">
     {#each roles as g (g)}
       <label class="flex min-h-8 items-center gap-2 text-sm {locked[g] ? 'text-muted-foreground' : ''}">
-        <input type="checkbox" class="size-4 accent-[var(--color-brand)]" disabled={busy || !!locked[g]} checked={selected.includes(g)} onchange={(e) => set(g, e.currentTarget.checked)} />{g}
+        <input type="checkbox" class="size-4 accent-[var(--color-brand)]" disabled={busy || !!locked[g]} checked={selected.includes(g)} onchange={async (e) => { const box = e.currentTarget; await set(g, box.checked); box.checked = selected.includes(g); }} />{g}
       </label>
     {/each}
   </div>

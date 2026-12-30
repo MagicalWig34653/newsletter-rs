@@ -543,6 +543,20 @@ const entries = versions.getByRole('button', { name: /^Fassung / });
 const restoreAsk = versions.getByRole('button', { name: 'Wiederherstellen …' });
 await history();
 await entries.first().filter({ hasText: 'Jetziger Stand' }).waitFor();
+{
+  // A long subject ends with "…" in the list and does not push it over the edge of a phone (card 2E274AA8).
+  const before = p.viewportSize();
+  await p.setViewportSize({ width: 390, height: 844 });
+  const all = versions.getByRole('button', { name: 'Alle Fassungen' });
+  if (await all.isVisible()) await all.click();
+  const cut = await entries.first().evaluate((e) => {
+    e.querySelector('.truncate').textContent = 'Ein sehr langer Betreff, der auf keinem Handy in eine Zeile passt und deshalb gekürzt wird';
+    const box = e.closest('[data-testid="version-history"]');
+    return box.scrollWidth - box.clientWidth;
+  });
+  assert.equal(cut, 0, 'the list of versions is cut off on a phone');
+  await p.setViewportSize(before);
+}
 await entries.first().click();
 await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
 assert.equal(await restoreAsk.count(), 0, 'the current state cannot be restored onto itself');
