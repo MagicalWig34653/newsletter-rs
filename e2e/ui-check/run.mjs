@@ -65,7 +65,7 @@ const PAGES = [
 const findings = new Map();
 const counts = { pages: new Set(), dialogs: new Set(), states: 0, clicks: 0, images: 0, movements: 0, frames: 0, mails: 0 };
 const notChecked = new Set([
-  'dialogs and menus: their buttons are pressed one level deep; what a dialog inside a dialog offers is only photographed',
+  'dialogs, menus and unfolded parts: their buttons are pressed one level deep (a dialog opened from a menu too); what lies deeper is only photographed',
   'movements: page changes, opening a draft, menu and dialog are filmed; hover, toasts, folding sections and dropdowns are not',
   'slow network and server errors: only while a page loads, not after pressing a button',
   'few rights: one role (read recipients), loaded pages only',
@@ -146,10 +146,11 @@ async function openPage(page, path) {
   await settle(page);
 }
 
-/** Opens `path` and clicks the button `outer` there (found by its key, which survives a reload). */
-async function openDialog(page, path, outer) {
+/** Opens `path` and clicks the buttons of `trail` one after another (found by their keys, which survive a reload). A
+ *  button that is gone was one that stays open once pressed. */
+async function follow(page, path, trail) {
   await openPage(page, path);
-  await clickByKey(page, outer.key);
+  for (const step of trail) await clickByKey(page, step.key);
 }
 
 async function clickByKey(page, key) {
@@ -161,10 +162,11 @@ async function clickByKey(page, key) {
   return true;
 }
 
-async function pressInDialog(page, { where, path, outer, inner }) {
+async function pressInDialog(page, { where, path, trail, inner }) {
+  const outer = trail.at(-1);
   const state = `dialog ${outer.label.slice(0, 20)} then ${inner.label}`;
   try {
-    await openDialog(page, path, outer);
+    await follow(page, path, trail);
     const before = await page.evaluate(snapshot);
     if (!(await clickByKey(page, inner.key))) return;
     counts.clicks++;
@@ -179,20 +181,27 @@ async function pressInDialog(page, { where, path, outer, inner }) {
   }
 }
 
-async function clickThrough(page, where, path) {
-  await openPage(page, path);
+/** Presses everything on the page. What a press unfolds ("⋯", "Zahlen und Verlauf anzeigen") or puts in place of the
+ *  first question of a new draft is pressed as well: `opened` is that press, `known` what was seen on this page before. */
+async function clickThrough(page, where, path, opened = null, known = new Set()) {
+  const trail = opened ? [opened] : [];
+  await follow(page, path, trail);
   const list = await page.evaluate(candidates);
-  for (const [index, item] of list.entries()) {
+  const todo = [...list.entries()].filter(([, item]) => !known.has(item.key));
+  for (const [, item] of todo) known.add(item.key);
+  for (const [place, item] of todo) {
+    const index = opened ? `${opened.index}${String(place).padStart(3, '0')}` : place;
     if (item.external) { notChecked.add(`${where.page}: "${item.label}" leaves the program (link or download)`); continue; }
     if (/seitenleiste/i.test(item.label)) continue;
     if (SKIP.test(item.label)) { notChecked.add(`${where.page}: "${item.label}" (would end the session or needs a device or file)`); continue; }
     try {
-      await openPage(page, path);
+      await follow(page, path, trail);
       const again = await page.evaluate(candidates);
       const at = again.findIndex((c) => c.key === item.key);
       if (at < 0) continue;
       const before = await page.evaluate(snapshot);
       const target = page.locator(`[data-ui-check="${at}"]`).first();
+      const unfolds = where.page === 'draft-new' || await target.getAttribute('aria-expanded') !== null;
       // The skip link only appears with the keyboard, so it is used with the keyboard.
       if (/^zum inhalt$/i.test(item.label)) { await target.focus(); await page.keyboard.press('Enter'); } else await target.click({ timeout: 2500 });
       counts.clicks++;
@@ -208,12 +217,12 @@ async function clickThrough(page, where, path) {
         for (const inner of await page.evaluate(candidates)) {
           if (inner.external) { notChecked.add(`${where.page}: "${inner.label}" leaves the program (link or download)`); continue; }
           if (SKIP.test(inner.label)) { notChecked.add(`${where.page}: "${inner.label}" (would end the session or needs a device or file)`); continue; }
-          const press = { where, path, outer: item, inner };
+          const press = { where, path, trail: [...trail, item], inner };
           if (DESTRUCTIVE.test(inner.label)) destructive.push(press);
           else await pressInDialog(page, press);
         }
         // The presses above reloaded the page: open the dialog again before closing it with the keyboard.
-        await openDialog(page, path, item);
+        await follow(page, path, [...trail, item]);
         await page.keyboard.press('Escape');
         await settle(page);
         if ((await page.evaluate(snapshot)).dialog === after.dialog) add({ rule: 'dialog-stays-open', what: `Escape does not close "${after.dialog}"`, text: item.label }, { ...where, state, scheme: SCHEMES[0], image: `${where.browser}/${where.width}/${where.page}--${slug(state)}--${SCHEMES[0]}.jpg` });
@@ -232,6 +241,7 @@ async function clickThrough(page, where, path) {
             .or(page.getByRole('link', { name: /zurück/i })).or(page.locator(`[data-ui-check="${at}"][aria-expanded], [data-ui-check="${at}"][aria-pressed], [data-ui-check="${at}"][role="tab"]`)).count();
           if (!wayBack) add({ rule: 'no-way-back', what: `"${item.label}" replaces the view and nothing leads back`, text: after.title }, { ...where, state, scheme: SCHEMES[0], image: `${where.browser}/${where.width}/${where.page}--${slug(state)}--${SCHEMES[0]}.jpg` });
         }
+        if (unfolds && !opened) await clickThrough(page, where, path, { ...item, index }, known);
       }
     } catch (e) {
       notChecked.add(`${where.browser} ${where.width}px ${where.page}: "${item.label}" could not be clicked (${String(e.message).split('\n')[0].slice(0, 100)})`);

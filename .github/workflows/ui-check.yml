@@ -97,7 +97,7 @@ jobs:
           name: ui-check-program
           path: .
       - name: Click through ${{ matrix.browser }} at ${{ matrix.width }}px
-        timeout-minutes: 45
+        timeout-minutes: 60
         env:
           BROWSERS: ${{ matrix.browser }}
           WIDTHS: ${{ matrix.width }}
