@@ -1,0 +1,104 @@
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/../newsletter-sdk/src/autoload.php';
+
+const CONSENT_TEXT = 'Ja, ich möchte den Newsletter erhalten. Ich kann mich jederzeit abmelden.';
+$message = '';
+$failed = false;
+$email = '';
+$consented = false;
+$wrong = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $field = static fn(string $name): string => is_string($_POST[$name] ?? null) ? $_POST[$name] : '';
+    try {
+        $client = Newsletter\Client::forWebsite('https://newsletter.example.test', getenv('NEWSLETTER_WEBSITE_KEY') ?: '');
+        $result = $client->submitForm(
+            '__WAY__',
+            $field('email'),
+            $field('consent') === 'on',
+            CONSENT_TEXT,
+            '',
+            $field('website'),
+        );
+        $failed = !$result['ok'];
+        $message = $result['ok']
+            ? ($result['immediate'] ? 'Danke, Sie sind eingetragen.' : 'Danke! Bitte schauen Sie in Ihr Postfach.')
+            : $result['message'];
+        $wrong = $failed ? (string) ($result['field'] ?? '') : '';
+    } catch (RuntimeException) {
+        $failed = true;
+        $message = 'Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.';
+    }
+    if ($failed) {
+        $email = $field('email');
+        $consented = $field('consent') === 'on';
+    }
+}
+?>
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Vormerken</title>
+</head>
+<body>
+<h1>Vormerken</h1>
+<form class="nl-form" id="nl-__WAY__" method="post">
+  <input class="nl-email" type="email" name="email" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>"<?= $wrong === 'email' ? ' aria-invalid="true" aria-describedby="nl-__WAY__-status"' : '' ?> placeholder="Ihre E-Mail" aria-label="E-Mail-Adresse" required autocomplete="email">
+  <label class="nl-consent"><input type="checkbox" name="consent" required<?= $consented ? ' checked' : '' ?>> <?= htmlspecialchars(CONSENT_TEXT, ENT_QUOTES, 'UTF-8') ?></label>
+  <div class="nl-privacy"><a href="https://www.example.test/datenschutz" target="_blank" rel="noopener">Datenschutzerklärung</a></div>
+  <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" hidden style="display:none">
+  <button class="nl-submit" type="submit">Eintragen</button>
+  <div class="nl-status" id="nl-__WAY__-status" role="<?= $failed ? 'alert' : 'status' ?>" style="min-height:4.5em;min-height:3lh"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div>
+</form>
+<script>
+(() => {
+  const form = document.getElementById("nl-__WAY__");
+  const status = form.querySelector(".nl-status");
+  // One line for every message: an error is an alert, all else a status.
+  const say = (text, failed) => {
+    status.setAttribute("role", failed ? "alert" : "status");
+    status.textContent = text;
+  };
+  // The script checks the fields itself, so the browser shows no bubble of its own: one message, under the button.
+  // Without the script `required` in the HTML keeps working.
+  form.noValidate = true;
+  let wrong = null;
+  let recheck = () => {};
+  const mark = (field) => {
+    wrong = field;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", status.id);
+    field.focus();
+  };
+  const unmark = () => {
+    wrong?.removeAttribute("aria-invalid");
+    wrong?.removeAttribute("aria-describedby");
+    wrong = null;
+  };
+  const complete = () => {
+    unmark();
+    const field = [form.elements.email, form.elements.consent].find((f) => !f.checkValidity());
+    if (!field) return true;
+    say(field.type === "checkbox" ? "Bitte setzen Sie das Häkchen."
+      : field.value ? "Bitte prüfen Sie Ihre E-Mail-Adresse." : "Bitte geben Sie Ihre E-Mail-Adresse ein.", true);
+    mark(field);
+    return false;
+  };
+  form.addEventListener("input", () => {
+    if (!wrong?.checkValidity()) return;
+    unmark();
+    say("", false);
+    recheck();
+  });
+  form.addEventListener("submit", (event) => {
+    if (!complete()) event.preventDefault();
+  });
+})();
+</script>
+</body>
+</html>

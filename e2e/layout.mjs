@@ -341,12 +341,6 @@ if (RELEASE_IMAGES) {
       await page.getByRole('dialog').waitFor();
       await quiet(page);
     }],
-    [true, 'forms-code-developer', async (page) => {
-      await dialog('forms', { name: /^Einbau und Test für/ })(page);
-      await page.getByRole('dialog').getByText('Für die Webentwicklung', { exact: true }).click();
-      await page.getByRole('dialog').getByText('Für die Webentwicklung', { exact: true }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
-      await quiet(page);
-    }],
     // The menu of phone and tablet; a laptop has the side bar in every picture.
     [true, 'menu', async (page) => {
       await open('')(page);

@@ -2,23 +2,23 @@
   // HTML of the sign-up forms (card 656D40E8): the template of the newsletter, or the own HTML of one form. The draft
   // saves by itself and reaches the websites only with „Veröffentlichen“. The preview is built by the server and runs
   // in a frame without scripts. API: docs/form-templates.md.
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack, tick } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { adminRequest as request, hasPermission, readAfter, zeit } from './api.svelte';
+  import { adminRequest as request, hasPermission, href, readAfter, zeit } from './api.svelte';
   import { Autosave, type SaveResult } from './draft-autosave.svelte';
   import { askBeforeLeaving } from './leave-guard';
   import { segmented } from './segmented';
   import LoadError from './Ladefehler.svelte';
   import Alert from './Meldung.svelte';
-  import { effectSummary, ownSummary, publishQuestion, type Effect, type FormEffect } from './form-template';
+  import { SWITCH, effectSummary, ownSummary, publishQuestion, type FormEffect } from './form-template';
 
   type Problem = { line: number | null; text: string };
   type Look = { page_url: string; host: string; missing: string[] };
   type State = {
-    form: { id: number; name: string; effect: Effect } | null;
+    form: FormEffect | null;
     html: string;
     has_draft: boolean;
     draft_saved_at: string | null;
@@ -34,13 +34,14 @@
   };
   type Refusal = { field?: string; conflict?: boolean; problems?: Problem[] };
   type PreviewState = 'empty' | 'error' | 'sent';
-  type Prompt = 'publish' | 'discard' | 'newsletter' | 'versions' | null;
+  type Prompt = 'publish' | 'discard' | 'newsletter' | 'versions' | 'live' | null;
 
   let {
     target,
     name = '',
     onclose,
     onchanged,
+    oncode,
   }: {
     /** `newsletter` or the number of a form. */
     target: 'newsletter' | number;
@@ -48,6 +49,8 @@
     onclose: (notice?: string) => void;
     /** Something reached the websites or changed which HTML a form uses. */
     onchanged: () => unknown;
+    /** Shows the embed code of a form in place of this dialog; missing where that would drop what was typed. */
+    oncode?: (form: number) => void;
   } = $props();
 
   const canEdit = hasPermission('forms.edit_html');
@@ -99,6 +102,8 @@
       found = false;
       saved = sent;
       saveError = '';
+      // The connection is back: the message at the preview is over too.
+      if (previewError) void preview();
       return 'saved';
     }
     saveError = r.error ?? '';
@@ -189,6 +194,66 @@
     actionError = '';
     if (next === 'publish' && (!(await stored()) || problems.length)) return;
     prompt = next;
+  }
+
+  // ------------------------------------------------------------------------------------ Draft on the real page
+  let link = $state('');
+  let linkPage = $state('');
+  let linkError = $state('');
+  let linkBusy = $state(false);
+  let linkCopied = $state(false);
+  const looked = $derived(data?.form ?? data?.forms.find((f) => f.id === previewForm) ?? null);
+  /** Why the chosen form cannot show the draft on its page. */
+  const liveBlock = $derived.by((): { title: string; text: string; code?: boolean } | null => {
+    if (!data) return null;
+    if (!looked) return { title: 'Noch kein Formular.', text: 'Legen Sie zuerst ein Formular an und fügen Sie seinen Code auf Ihrer Seite ein.' };
+    const other = isForm ? '' : ' Oder wählen Sie unten ein anderes Formular.';
+    if (!isForm && looked.effect === 'own_template') return { title: `„${looked.name}“ hat eine eigene Vorlage.`, text: 'Dieser Entwurf kommt dort nicht an. Wählen Sie unten ein anderes Formular.' };
+    if (looked.effect === 'on_website') return { title: `„${looked.name}“ geht erst mit dem neuen Code.`, text: `Die Felder stehen fest auf Ihrer Seite. ${SWITCH}${other}` };
+    if (!looked.embedded) return { title: `„${looked.name}“ geht erst mit dem neuen Code.`, text: `Auf Ihrer Seite steht noch der alte, er kann keinen Entwurf zeigen. Fügen Sie den neuen Code einmal ein und öffnen Sie die Seite.${other}`, code: true };
+    if (!data.has_draft) return { title: 'Es gibt keinen Entwurf.', text: 'Ihre Seite zeigt schon die veröffentlichte Fassung.' };
+    if (problems.length) return { title: 'Der Entwurf hat noch Fehler.', text: 'Beheben Sie sie zuerst, dann lässt er sich auf Ihrer Seite ansehen.' };
+    return null;
+  });
+
+  async function openLive() {
+    notice = '';
+    actionError = '';
+    link = '';
+    linkError = '';
+    linkCopied = false;
+    if (canEdit && !(await stored())) return;
+    prompt = 'live';
+    linkPage = looked?.page ?? data!.look?.page_url ?? '';
+    if (!liveBlock && linkPage) await createLink();
+  }
+  // Another form in the preview while the panel is open: the link belongs to that one.
+  $effect(() => {
+    void previewForm;
+    if (untrack(() => prompt) === 'live') untrack(() => void openLive());
+  });
+
+  async function createLink() {
+    linkBusy = true;
+    linkError = '';
+    const r = await request<{ url: string }>('POST', `${address}/preview-link`, { form: looked!.id, url: linkPage.trim() });
+    linkBusy = false;
+    if (r.status === 200) {
+      link = r.data.url;
+      looked!.page = linkPage.trim();
+    } else if (!r.cancelled) {
+      linkError = r.error ?? 'Bitte versuchen Sie es noch einmal.';
+      await tick();
+      document.getElementById('form-live-page')?.focus({ preventScroll: true });
+    }
+  }
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(link);
+      linkCopied = true;
+    } catch {
+      document.querySelector<HTMLInputElement>('#form-live-link')?.select();
+    }
   }
 
   async function publish() {
@@ -295,6 +360,18 @@
   });
 
   const frameElements: Record<string, HTMLIFrameElement> = {};
+  /** The button that opened this is gone. Without a focus of its own the dialog would jump to the first field in here
+   *  and push its title out of view. */
+  let promptBox = $state<HTMLElement>();
+  function arrive(node: HTMLElement) {
+    node.focus({ preventScroll: true });
+    node.closest('[data-slot=dialog-content]')?.scrollTo(0, 0);
+  }
+  // The same between the address and the link: each takes the place of the other, with the button that was pressed.
+  $effect(() => {
+    void link;
+    if (promptBox && document.activeElement === document.body) arrive(promptBox);
+  });
   function frame(node: HTMLIFrameElement, url: string) {
     frameElements[url] = node;
     return { destroy: () => void delete frameElements[url] };
@@ -335,6 +412,14 @@
     }
   }
 
+  /** Leaves for the code of the form that is looked at; what was typed is stored already. */
+  function showCode() {
+    const form = looked!.id;
+    saved = html;
+    autosave.reset();
+    oncode!(form);
+  }
+
   const title = $derived(isForm ? `Eigene Vorlage: „${data?.form?.name ?? name}“` : 'HTML-Vorlage für alle Formulare');
   const description = $derived.by(() => {
     if (!data) return '';
@@ -355,6 +440,14 @@
   // Important: dialogs give buttons 40 px (verwaltung.css), too little for a finger.
   const action = 'max-lg:!min-h-11 lg:min-h-9';
 </script>
+
+<svelte:window ononline={() => previewError && void preview()} />
+
+{#snippet websites(problem: string)}
+  {#if problem.includes('„Schutz vor Bots“') && hasPermission('einstellungen.lesen')}
+    <a class="whitespace-nowrap underline underline-offset-2" href={href('/bot-protection')}>„Schutz vor Bots“ öffnen</a>
+  {/if}
+{/snippet}
 
 <Dialog.Root bind:open={() => true, (v) => { if (!v) void close(); }}>
   <Dialog.Content
@@ -384,7 +477,7 @@
 
       {#if prompt}
         <!-- A question stands at the top and takes the place of the other buttons. -->
-        <div class="rounded-lg border bg-card p-3" role="group" aria-labelledby="form-template-question" data-testid="form-template-prompt">
+        <div class="rounded-lg border bg-card p-3 outline-none" role="group" tabindex="-1" bind:this={promptBox} use:arrive aria-labelledby="form-template-question" data-testid="form-template-prompt">
           {#if prompt === 'versions'}
             <h3 id="form-template-question" class="m-0 text-sm font-semibold">Vorherige Versionen</h3>
             {#if !data.versions.length}
@@ -407,6 +500,49 @@
               </ul>
             {/if}
             <Button variant="outline" class="mt-2 {action}" onclick={() => (prompt = null)}>Zurück</Button>
+          {:else if prompt === 'live'}
+            <p id="form-template-question" class="m-0 text-sm wrap-anywhere">
+              {#if liveBlock}
+                <strong>{liveBlock.title}</strong> {liveBlock.text}{liveBlock.code && !oncode ? ' Sie finden ihn in der Liste der Formulare unter „Code anzeigen“.' : ''}
+              {:else}
+                <strong>Auf Ihrer Seite ansehen.</strong> Der Link zeigt den Entwurf nur dem, der ihn öffnet, und gilt 1&nbsp;Stunde. Besucher sehen weiter die veröffentlichte Fassung.
+              {/if}
+            </p>
+            {#if liveBlock}
+              <div class="mt-3 flex flex-wrap gap-2">
+                {#if liveBlock.code && oncode}<Button class={action} onclick={showCode}>Code anzeigen</Button>{/if}
+                <Button variant="ghost" class={action} onclick={() => (prompt = null)}>Zurück</Button>
+              </div>
+            {:else if link}
+              <Input id="form-live-link" class="mt-3 min-h-11 font-mono text-xs lg:min-h-9" readonly value={link} aria-label="Link zur Vorschau auf Ihrer Seite" onfocus={(e) => e.currentTarget.select()} />
+              <p class="mt-2 mb-0 text-xs text-muted-foreground">Steht oben auf der Seite kein Hinweis „Entwurf“? Dann ist dieses Formular dort nicht mit dem neuen Code eingebaut.</p>
+              <div class="mt-3 flex flex-wrap gap-2">
+                <Button class={action} href={link} target="_blank" rel="noopener noreferrer">Seite öffnen</Button>
+                <Button variant="outline" class={action} onclick={copyLink}>{linkCopied ? 'Kopiert' : 'Link kopieren'}</Button>
+                <Button variant="ghost" class={action} onclick={() => (link = '')}>Andere Seite</Button>
+                <Button variant="ghost" class={action} onclick={() => (prompt = null)}>Zurück</Button>
+              </div>
+            {:else}
+              <form class="mt-3 flex flex-col gap-1" onsubmit={(event) => { event.preventDefault(); void createLink(); }}>
+                <label class="text-xs text-muted-foreground" for="form-live-page">Adresse der Seite, auf der „{looked?.name}“ steht</label>
+                <Input
+                  id="form-live-page"
+                  class="min-h-11 lg:min-h-9"
+                  inputmode="url"
+                  autocomplete="off"
+                  spellcheck={false}
+                  placeholder={data.hosts[0] ? `https://${data.hosts[0]}/` : 'https://www.ihre-praxis.de/'}
+                  bind:value={linkPage}
+                  aria-invalid={linkError ? 'true' : undefined}
+                  aria-describedby={linkError ? 'form-live-error' : undefined}
+                />
+                {#if linkError}<p id="form-live-error" class="m-0 text-sm text-destructive wrap-anywhere" role="alert">{linkError} {@render websites(linkError)}</p>{/if}
+                <div class="mt-2 flex flex-wrap gap-2">
+                  <Button type="submit" class={action} disabled={linkBusy || !linkPage.trim()}>{linkBusy ? 'Wird erstellt …' : 'Link erstellen'}</Button>
+                  <Button type="button" variant="ghost" class={action} onclick={() => (prompt = null)}>Zurück</Button>
+                </div>
+              </form>
+            {/if}
           {:else}
             <p id="form-template-question" class="m-0 text-sm wrap-anywhere">
               {#if prompt === 'publish'}
@@ -518,16 +654,24 @@
                 />
                 <Button type="submit" variant="outline" class={action} disabled={lookBusy || !lookUrl.trim()}>{lookBusy ? 'Wird geladen …' : 'Aussehen laden'}</Button>
               </div>
-              {#if lookError}<p id="form-look-error" class="m-0 text-sm text-destructive" role="alert">{lookError}</p>{/if}
             </form>
           {/if}
-          <p id="form-look-status" class="m-0 text-xs text-muted-foreground wrap-anywhere" data-testid="form-look-status">
+          {#if lookError}
+            <div id="form-look-error" data-testid="form-look-error">
+              <Alert art="warnung">
+                Das Aussehen Ihrer Website ließ sich nicht laden. {lookError}
+                {data.look ? `Die Vorschau zeigt weiter das Aussehen von ${data.look.host}.` : 'Die Vorschau zeigt das Formular ohne Gestaltung und sieht auf Ihrer Seite anders aus.'}
+                {@render websites(lookError)}
+              </Alert>
+            </div>
+          {/if}
+          <div id="form-look-status" data-testid="form-look-status">
             {#if data.look}
-              Gestaltet mit dem CSS von {data.look.host}.{data.look.missing.length ? ` Nicht geladen und deshalb nicht zu sehen: ${data.look.missing.join(', ')}.` : ''}
-            {:else}
-              Noch ohne das Aussehen Ihrer Website: Die Vorschau sieht dort anders aus.
+              <p class="m-0 text-xs text-muted-foreground wrap-anywhere">Gestaltet mit dem CSS von {data.look.host}.{data.look.missing.length ? ` Nicht geladen und deshalb nicht zu sehen: ${data.look.missing.join(', ')}.` : ''}</p>
+            {:else if !lookError}
+              <Alert art="warnung">Ohne das Aussehen Ihrer Website. {canEdit ? 'Tragen Sie die Adresse einer Ihrer erlaubten Seiten ein, sonst sieht das Formular dort anders aus.' : 'Das Formular sieht dort anders aus.'}</Alert>
             {/if}
-          </p>
+          </div>
 
           {#if previewError}
             <Alert>
@@ -567,17 +711,18 @@
           {:else if autosave.state === 'failed'}
             <span class="text-destructive">{saveError || 'Der Entwurf ließ sich nicht speichern.'} Ihr Text bleibt hier stehen.</span>
             <Button variant="outline" class="ml-2 {action}" onclick={() => void autosave.run()}>Erneut speichern</Button>
-          {:else if waiting}
-            {waiting} Auf der Website gilt er erst nach „Veröffentlichen“.
+          {:else if data.has_draft}
+            {waiting || 'Entwurf automatisch gespeichert.'} Auf der Website gilt er erst nach „Veröffentlichen“.
           {:else}
-            {data.has_draft ? 'Entwurf automatisch gespeichert.' : 'Änderungen werden automatisch als Entwurf gespeichert.'} Auf der Website gilt er erst nach „Veröffentlichen“.
+            Änderungen werden automatisch als Entwurf gespeichert.
           {/if}
         </p>
       {/if}
     {/if}
 
     {#if !prompt}
-      <Dialog.Footer class="sm:justify-between">
+      <!-- Stays in view while the rest scrolls; on a phone the stacked buttons would cover the text. -->
+      <Dialog.Footer class="sm:sticky sm:-bottom-4 sm:z-10 sm:justify-between sm:bg-popover">
         <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           {#if data}
             <Button variant="ghost" class={action} onclick={() => open('versions')}>Vorherige Version</Button>
@@ -591,6 +736,9 @@
         </div>
         <div class="flex flex-col-reverse gap-2 sm:flex-row">
           <Button variant="outline" class={action} disabled={busy} onclick={close}>Schließen</Button>
+          {#if data}
+            <Button variant="outline" class={action} disabled={busy || conflict} onclick={() => void openLive()}>Auf der echten Seite ansehen</Button>
+          {/if}
           {#if data && canEdit}
             <Button class={action} disabled={publishBlocked} onclick={() => open('publish')}>Veröffentlichen</Button>
           {/if}

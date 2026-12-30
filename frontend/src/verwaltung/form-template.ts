@@ -2,7 +2,18 @@
 // editor.
 
 export type Effect = 'changes' | 'not_embedded' | 'on_website' | 'own_template';
-export type FormEffect = { id: number; name: string; effect: Effect };
+export type FormEffect = {
+  id: number;
+  name: string;
+  effect: Effect;
+  /** The code on the website asks for the fields, so it can show a draft. */
+  embedded: boolean;
+  /** Where the last preview link led. */
+  page: string | null;
+};
+
+/** The way from fields on the website to fields from here. */
+export const SWITCH = 'Umstellen können Sie das beim Formular unter „Bearbeiten“, „Wo steht das Formular?“.';
 
 const names = (forms: FormEffect[]) => {
   const quoted = forms.map((f) => `„${f.name}“`);
@@ -27,7 +38,9 @@ export function effectSummary(forms: FormEffect[]): string {
     const verb = i && c.who.length > 1 === clauses[i - 1].who.length > 1 ? '' : c.who.length > 1 ? 'haben ' : 'hat ';
     return `${names(c.who)} ${verb}${c.what}`;
   });
-  return `${first} ${rest.join(', ')}.`;
+  // Nothing changes anywhere: say where that can be changed.
+  const way = !changes.length && of(forms, 'on_website').length ? ` ${SWITCH}` : '';
+  return `${first} ${rest.join(', ')}.${way}`;
 }
 
 /** The question before publishing the newsletter's template. */
@@ -48,7 +61,7 @@ export function ownSummary(effect: Effect, inUse: boolean): string {
   const start = inUse
     ? 'Gilt nur für dieses Formular. Änderungen an der Vorlage des Newsletters kommen hier nicht mehr an.'
     : 'Gilt nur für dieses Formular, sobald Sie veröffentlichen. Änderungen an der Vorlage des Newsletters kommen dann hier nicht mehr an.';
-  if (effect === 'on_website') return `${start} Die Felder stehen auf Ihrer Website: Diese Vorlage wirkt erst, wenn die Felder aus dem Newslettersystem kommen.`;
+  if (effect === 'on_website') return `${start} Die Felder stehen auf Ihrer Website: Diese Vorlage wirkt erst, wenn die Felder aus dem Newslettersystem kommen. ${SWITCH}`;
   if (effect === 'not_embedded') return `${start} Auf der Website ist noch der alte Code: Diese Vorlage wirkt erst mit dem neuen.`;
   return start;
 }

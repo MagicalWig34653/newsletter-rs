@@ -236,16 +236,16 @@ await mail.click();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Code für „Fußzeile“').waitFor();
 const protectedCode = await editor.getByLabel('Code für die Website').inputValue();
-assert.match(protectedCode, /<div class="nl-check" data-sitekey="[^"]+" data-form="[^"]+" data-action="signup" style="[^"]+"><\/div>/, 'the widget of the protection');
+assert.match(protectedCode, /<div class="nl-check" data-sitekey="[^"]+" data-action="signup" style="[^"]+"><\/div>/, 'the widget of the protection');
 // No data-status of our own: the newsletter's setting decides, an own attribute of the website wins (card 4E74AE45).
 assert.doesNotMatch(protectedCode, /data-status/);
-assert.ok(protectedCode.includes(`${BASE}/protection/api.js`), 'the script of the protection');
+assert.ok(protectedCode.includes(`<script src="${BASE}/embed/v1.js" async></script>`), 'the script that brings the protection along');
 // Lino: "mit Torwache nur Torwache-Teile" – nothing named after Turnstile or Cloudflare.
 assert.doesNotMatch(protectedCode, /turnstile|cloudflare/i, 'nothing of Cloudflare Turnstile');
-assert.match(protectedCode, /window\.nlProtection/);
-assert.match(protectedCode, /check: await getToken\(\)/);
-// All of the dialog, also the part folded away for web developers.
-const instructions = await editor.textContent();
+// The protection counts by form: the identifier stands once, in the address (card 656D40E8).
+const formId = protectedCode.match(/\/api\/ways\/([^"]+)"/)[1];
+assert.equal(protectedCode.split(formId).length, 2);
+const instructions = await editor.innerText();
 assert.match(instructions, /nl-check \(Sicherheitsprüfung\)/);
 assert.doesNotMatch(instructions, /turnstile|cloudflare/i);
 // The picture shows the lines of the widget, where Turnstile used to be.
@@ -278,12 +278,18 @@ await editor.waitFor({ state: 'hidden' });
   const dir = mkdtempSync(join(tmpdir(), 'newsletter-rs-site-'));
   execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
     '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'), '-days', '1', '-subj', '/CN=www.example.test'], { stdio: 'ignore' });
-  const page = `<!doctype html><html lang="de"><title>Beispielpraxis</title><body>${protectedCode}</body></html>`;
+  const pageWith = (code) => `<!doctype html><html lang="de"><title>Beispielpraxis</title><body>${code}</body></html>`;
+  // The code as 1.2.0 gave it out, with its own script: it stands on websites and follows the settings all the same.
+  const code120 = readFileSync('e2e/fixtures/embed-1.2.0-domain-check.html', 'utf8')
+    .replaceAll('https://newsletter.example.test', BASE)
+    .replaceAll('__WAY__', formId)
+    .replaceAll('__SITEKEY__', protectedCode.match(/data-sitekey="([^"]+)"/)[1]);
   // `?own=<value>`: the website sets data-status itself.
   const server = createHttpsServer({ key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) },
     (req, res) => {
       const query = new URL(req.url, 'https://www.example.test').searchParams;
       const own = query.get('own');
+      const page = pageWith(query.has('old') ? code120 : protectedCode);
       let html = own ? page.replace('class="nl-check"', `class="nl-check" data-status="${own}"`) : page;
       // `?old`: a code from before 0.22: the box of the check in plain sight and no announcement of its own.
       if (query.has('old')) {
@@ -673,7 +679,6 @@ await images(admin, 'forms-list', null);
 
 // ---------------------------------------------------------------- A reason opens into website, form and step (card 3D2D4F65)
 const sitekey = protectedCode.match(/data-sitekey="([^"]+)"/)[1];
-const formId = protectedCode.match(/data-form="([^"]+)"/)[1];
 const task = (origin) => admin.request.post(`${BASE}/protection/v1/challenge`, { data: { sitekey, action: 'signup', form: formId }, headers: { Origin: origin } });
 const LONG_HOST = 'eine-abgeschriebene-seite-mit-einem-sehr-langen-namen.kopie.example.test';
 for (const origin of ['https://kopie.example.test', 'https://kopie.example.test', 'https://kopie.example.test', `https://${LONG_HOST}`, 'null']) {

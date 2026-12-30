@@ -270,6 +270,9 @@ named under the field, and nothing can be published until it is fixed.
 - **Preview:** shows phone or computer and the states „Leer“, „Fehler“ and „Gesendet“. „Aussehen laden“ takes the styles
   of a page of the newsletter's website (the website must be entered under „Schutz vor Bots“). The preview sends nothing
   and is not counted.
+- **On the real page:** „Auf der echten Seite ansehen“ gives a link to a page of your website that shows the draft for an
+  hour, only to whoever opens the link. Nothing is sent there. The form must be embedded with „Felder aus dem
+  Newslettersystem“ and the page opened once.
 - **Going back:** „Vorherige Version“ lists the earlier publications, down to the shipped template.
   „Als Entwurf wiederherstellen“ brings one back as a draft, which then has to be published.
 - **Right:** changing needs „Formular-HTML bearbeiten“; whoever may see recipients can look. Publishing asks for the
@@ -444,7 +447,7 @@ Tools:
 | `media_replace` / `media_restore_previous` | Replace the file (the link stays; for sent mails only with `confirm`) and restore the earlier version for 30 days |
 | `media_delete` | Delete an image; for images in use only with `confirm` |
 | `optin_ways` / `optin_way_save` / `optin_way_delete` | List, create or change (with code and place of installation) and delete forms for websites |
-| `form_template` / `form_template_save` / `form_template_discard` / `form_template_publish` / `form_template_restore` / `form_template_use_newsletter` / `form_template_look` | Read the HTML of the forms (template of the newsletter or own HTML of a form), save or drop a draft, publish it, bring back an earlier version, return a form to the template, load the look of the website for the preview; publishing and returning only with `confirm: true` |
+| `form_template` / `form_template_save` / `form_template_discard` / `form_template_publish` / `form_template_restore` / `form_template_use_newsletter` / `form_template_look` / `form_template_preview_link` | Read the HTML of the forms (template of the newsletter or own HTML of a form), save or drop a draft, publish it, bring back an earlier version, return a form to the template, load the look of the website for the preview, get a link that shows the draft on the real page for an hour; publishing and returning only with `confirm: true` |
 | `optin_way_test` / `optin_way_publish` | Set the test address and, after a successful entry, unlock for everyone |
 | `optin_way_link_address` | Set the address for confirmations per form (default, own domain (DNS), via your website); read: `optin_ways` |
 | `newsletter_aendern` | Change the name (right “Name eines Newsletters ändern”, in the administration on the page “Newsletter”) or identifier (right “Kennung eines Newsletters ändern”) of a newsletter |

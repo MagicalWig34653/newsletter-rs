@@ -626,6 +626,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/form-templates/{target}", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/admin/api/form-templates/{target}", 0, "forms.edit_html", json!({"html": FORM_HTML}), OK),
         ("POST", "/admin/api/form-templates/{target}/preview", 0, "kontakte.lesen", json!({"html": FORM_HTML}), OK),
+        ("POST", "/admin/api/form-templates/{target}/preview-link", 0, "kontakte.lesen", leer.clone(), ZUSTAND),
         ("POST", "/admin/api/form-templates/{target}/publish", 0, "forms.edit_html", leer.clone(), ZUSTAND),
         ("POST", "/admin/api/form-templates/{target}/discard", 0, "forms.edit_html", leer.clone(), OK),
         ("POST", "/admin/api/form-templates/{target}/restore", 0, "forms.edit_html", json!({"version": 999_999}), ZUSTAND),
@@ -1138,6 +1139,11 @@ const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
     (
         "/admin/api/form-templates/{target}/restore",
         "form_template_versions_come_back_as_a_draft_and_drafts_can_be_dropped",
+    ),
+    // No form shows the fields from here yet.
+    (
+        "/admin/api/form-templates/{target}/preview-link",
+        "a_preview_link_shows_the_draft_only_to_whoever_opens_it_and_expires",
     ),
     // Without the state the person saw nothing is published.
     (
