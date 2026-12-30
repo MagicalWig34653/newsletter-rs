@@ -134,6 +134,9 @@
       const n = w.text.match(/^\d+/)?.[0];
       return n ? `${n} Empfänger nicht erreichbar` : 'Empfänger nicht erreichbar';
     }
+    // Two domains with a gap would otherwise read as the same words twice.
+    const domain = w.art === 'domain' && w.text.match(/^Bei der Domain (\S+) /)?.[1];
+    if (domain) return `${domain} prüfen`;
     return warningLabels[w.art] ?? 'Hinweis';
   }
   /** A send that is on its way right now stands in the same line as the warnings, before them. */

@@ -987,7 +987,7 @@ pub fn canvas_rows(blocks: &[Block]) -> Vec<Vec<String>> {
 /// A hint on the canvas for a line that has nothing to show yet; it never goes into a mail.
 fn empty_note(text: &str) -> String {
     format!(
-        "<span style=\"color:#9ca3af\">{}</span>",
+        "<span style=\"color:#6b7280\">{}</span>",
         crate::util::html_escape(text)
     )
 }
