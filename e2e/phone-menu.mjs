@@ -158,8 +158,8 @@ for (const [engine, browser] of [['chromium', chrome], ['webkit', safari]]) {
           fixed,
           variable: html.getPropertyValue('--bottom-space').trim(),
           scrollPadding: html.scrollPaddingBottom,
-          // „+ 0“: the rounding may give -0, which is not the same as 0 for the comparison.
-          below: Math.round(document.documentElement.scrollHeight - (document.getElementById('inhalt').getBoundingClientRect().bottom + scrollY)) + 0,
+          // Room kept for a bar is tens of pixels; 1 px is rounding (scrollHeight is whole, the draft tiles are not).
+          below: ((gap) => (Math.abs(gap) <= 1 ? 0 : Math.round(gap)))(document.documentElement.scrollHeight - (document.getElementById('inhalt').getBoundingClientRect().bottom + scrollY)),
         };
       });
       assert.deepEqual(room, { fixed: [], variable: '', scrollPadding: 'auto', below: 0 }, `${engine}, ${who}, ${title}: the lower edge`);
