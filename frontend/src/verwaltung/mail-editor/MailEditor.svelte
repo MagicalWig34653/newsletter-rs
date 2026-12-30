@@ -1122,7 +1122,8 @@
   .drop-line.flush .add-between:not(:focus-visible) {
     pointer-events: none;
   }
-  .mail-slot:hover > .drop-line.flush .add-between {
+  /* Only on the seam itself: across the whole slot it would take the clicks meant for a block of one line. */
+  .drop-line.flush:hover .add-between {
     pointer-events: auto;
   }
   /* The bar of the chosen block sits on the right of this line: „+ Baustein“ moves to the left, out from under it. */

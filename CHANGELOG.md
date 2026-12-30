@@ -13,6 +13,7 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Am Handy bleibt das angetippte Teil über den Einstellungen sichtbar. Am Rechner ist die Mail breiter.
 - Ein neu hochgeladenes Bild ist gleich ausgewählt, ohne zweites Fenster.
 - Platzhalter stehen mit Namen statt mit Codes da.
+- Ein Klick auf eine einzeilige Zeile wählt sie aus, statt „Baustein einfügen“ zu öffnen.
 
 ## [1.2.0] – 2026-12-30
 
