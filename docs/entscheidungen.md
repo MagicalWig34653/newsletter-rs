@@ -4203,6 +4203,21 @@ Secrets:
 - **Only if everything chosen is already subscribed:** if something new is added, the usual way applies without an info
   mail.
 
+## 2026-12-25 – Entwürfe als Kacheln oder Liste (Karte CB582188)
+
+- **Entschieden (Lino, 20.12., Konzept `konzept/draft-gallery.md`, Branch `brain/124ce641-concepts`):** Umschalter
+  Kacheln/Liste, die Wahl merkt sich der Browser; Kacheln nur für Entwürfe.
+- **Die kleine Vorschau lädt gar nichts nach,** auch keine eigenen Bilder der Installation: Bilder stehen als graue Fläche
+  mit Bild-Zeichen da, in der Größe des Bildes (26.12.: der Server ersetzt die Bildquelle, ein Ersatz per
+  Stylesheet verzerrte Bilder mit `height:auto` und verdeckte die Mail; 25.12., Abnahme: kein Symbol für ein kaputtes Bild und keine Beschreibung). Grund: Wortlaut der Karte („ohne nachgeladene Inhalte“); wer die Liste ansieht, soll keinem
+  fremden Server etwas verraten.
+- **„Geändert von“** kommt aus dem, was am Entwurf schon steht (`edited_at`, `edited_by`). Ohne Person (älterer Entwurf,
+  Befehlszeile) steht nur „Geändert“ mit dem Zeitpunkt.
+- **Filter** nach Betreff, Stand und „Geändert von“; eine neue Suche beendet die Auswahl, damit nichts Unsichtbares
+  gelöscht wird. Höchstens 24 Vorschauen auf einmal, dann „Mehr laden“.
+
+## 2026-12-26 – „Text ändern“ zeigt eine breite Mail auch am Rechner ganz (Karte 106CCA0B)
+
 ## 2026-12-26 – „Text ändern“ shows a wide mail completely on the computer too (card 106CCA0B)
 
 Decision: if an inserted mail is wider than the space in the editor (fixed columns), it is also shrunk as a whole in
@@ -4950,6 +4965,14 @@ The browser tests check what a click at the top of the settings hits.
 one question come. The choice of the newsletter is remembered only after that.
 **Reason:** acceptance f-6e4d8e54: within the pause after typing only the browser's question came, after the new choice
 was already remembered; who stayed lost the draft from view and the last input, who left lost the input.
+
+## 2026-12-26 – Draft previews exist once: the tiles replace the envelope preview (card CB582188)
+
+- **Decision:** on „Entwürfe“ the preview of card CB582188 (tiles or list, `/admin/thumbnail/{id}`) applies. The
+  envelope preview for drafts from card 13A8087A (`GET /admin/api/campaigns/{id}/preview`) is removed; this replaces
+  “Draft envelopes show the saved mail” above. Sends keep their envelopes.
+- **Reason:** Lino accepted the tiles (review on 26.12.), and every function exists exactly once. What the fix asked
+  for stays: a draft shows its own mail, also with pasted HTML (`e2e/ui-fixes.mjs`).
 
 ## 2026-12-30 – One filter rule for sends, people, tags and forms (card CCB3DE14)
 

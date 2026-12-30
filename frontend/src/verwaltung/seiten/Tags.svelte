@@ -95,9 +95,7 @@
 <div class="page-scroll">
   {#if fehler}
     <Ladefehler text="Die Tags konnten nicht geladen werden." erneut={laden} />
-  {:else if !tags}
-    <Laden form="liste" zeilen={3} />
-  {:else if tags.length === 0}
+  {:else if tags?.length === 0}
     <div class="inhalt-ein rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Tags.</p>
       {#if darf}
@@ -108,7 +106,10 @@
   {:else}
     <ListFilter list="tags" data={tags}>
       {#snippet children(keep)}
-    {@const visible = tags!.filter((t) => keep(t.id))}
+    {#if !tags}
+    <Laden form="liste" zeilen={3} />
+    {:else}
+    {@const visible = tags.filter((t) => keep(t.id))}
     <div class="inhalt-ein max-w-[55rem]">
       <div class="hidden overflow-hidden rounded-xl border lg:block">
         <table class="w-full text-sm">
@@ -152,6 +153,7 @@
         {/each}
       </ul>
     </div>
+    {/if}
       {/snippet}
     </ListFilter>
   {/if}

@@ -5,6 +5,11 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Entwürfe als Kacheln oder Liste
+- Unter „Entwürfe“ wählen Sie „Kacheln“ oder „Liste“; jeder Entwurf zeigt eine kleine Vorschau seiner Mail. Die Wahl
+  merkt sich der Browser. Dazu stehen Empfänger, Stand der Test-Mail und „Geändert von“ da, auch für den KI-Assistenten.
+- Die kleine Vorschau lädt nichts nach: Bilder erscheinen als graue Fläche in ihrer Größe.
+
 ### Filtern in „Versände“, „Personen“, „Tags“ und „Formulare“
 - Oben in jeder dieser Listen: Suchfeld, „+ Filter“, Chips, ein Satz mit der Trefferzahl und gespeicherte Ansichten,
   wie unter „Empfänger“. „Versände“ nach Zeitraum, Zustand und Tag, „Personen“ nach Rolle und Zustand, „Formulare“ nach
@@ -277,7 +282,6 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ### Verwaltung: Fehler aus 1.0.0 behoben
 - Beim Seitenwechsel liegen alte und neue Seite nicht mehr übereinander, und nichts wird mehr verzerrt. In den
   Einstellungen wechselt nur noch die rechte Spalte.
-- Entwürfe zeigen auf dem Umschlag die Mail selbst, auch bei eingefügtem HTML.
 - Von „Liste ansehen“ geht es mit „Zurück zum Entwurf“ zurück.
 - Werkzeugleiste und Auswahlleiste stehen ohne weißen Kasten da; Kopf der Seitenleiste, schmale Seitenleiste und die
   Adresse in „Newsletter bearbeiten“ sind aufgeräumt.

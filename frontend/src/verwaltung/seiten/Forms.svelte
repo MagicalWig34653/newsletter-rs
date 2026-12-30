@@ -410,9 +410,7 @@
   {/if}
   {#if loadError}
     <LoadError message="Die Formulare konnten nicht geladen werden." retry={load} />
-  {:else if !ways}
-    <Loading rows={2} />
-  {:else if ways.length === 0}
+  {:else if ways?.length === 0}
     <div class="content-enter rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Formulare.</p>
       {#if canEdit}
@@ -423,6 +421,9 @@
   {:else}
     <ListFilter list="forms" data={ways}>
       {#snippet children(keep)}
+    {#if !ways}
+    <Loading rows={2} />
+    {:else}
     <ul class="content-enter m-0 flex list-none flex-col gap-2 p-0">
       {#each ways!.filter((w) => keep(w.id)) as way (way.id)}
         <li class="list-row flex flex-col gap-3 rounded-xl border p-4 xl:flex-row xl:items-center xl:justify-between">
@@ -456,6 +457,7 @@
         </li>
       {/each}
     </ul>
+    {/if}
       {/snippet}
     </ListFilter>
   {/if}

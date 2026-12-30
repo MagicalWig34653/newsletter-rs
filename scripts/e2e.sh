@@ -42,6 +42,8 @@ fi
 # E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection.
 # E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_ADDRESS=1: only the address of the signup page.
 # E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
+# E2E_ONLY_GALLERY=1: only drafts as tiles or list (with GALLERY_IMAGES=<folder> it also writes the images).
+# E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_FILTERS=1: only the recipient filter bar and its saved views (with FILTER_IMAGES=<folder> or
 # VIEW_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_LIST_FILTERS=1: only the filter bar of sends, people, tags and forms (with LIST_FILTER_IMAGES=<folder> it
@@ -59,7 +61,7 @@ fi
 # E2E_ONLY_STATISTICS=1: only the statistics levels.
 # E2E_ONLY_UNDELIVERABLE=1: only the address page after a returned confirmation mail.
 # E2E_ONLY_CONFIRM=1: only the confirmation link that confirms by itself (CONFIRM_IMAGES=<folder> writes the images).
-NUR="${E2E_ONLY_STATISTICS:-}${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_LIST_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_FORM_TEMPLATE:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_STATUS:-}${E2E_ONLY_PHONE_MENU:-}${E2E_ONLY_UNDELIVERABLE:-}${E2E_ONLY_DOMAIN:-}${E2E_ONLY_CONFIRM:-}${E2E_ONLY_WRITE_SEND:-}${E2E_ONLY_DOMAINS:-}"
+NUR="${E2E_ONLY_LIST_FILTERS:-}${E2E_ONLY_GALLERY:-}${E2E_ONLY_STATISTICS:-}${E2E_ONLY_UI_FIXES:-}${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_FORM_TEMPLATE:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}${E2E_ONLY_STATUS:-}${E2E_ONLY_PHONE_MENU:-}${E2E_ONLY_UNDELIVERABLE:-}${E2E_ONLY_DOMAIN:-}${E2E_ONLY_CONFIRM:-}${E2E_ONLY_WRITE_SEND:-}${E2E_ONLY_DOMAINS:-}"
 # E2E_PART runs one part of the full run, so the CI can run them side by side: rust, browser-core, browser-admin or
 # browser-content. Empty = everything (scripts/test-e2e-parts.sh: the parts together are exactly the full run).
 PART=${E2E_PART:-}
@@ -316,6 +318,16 @@ ui_fixes_browser() {
     { tail -40 "$TMP/ui-fixes.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_UI_FIXES:-}" ]]; then ui_fixes_browser; echo "E2E (UI fixes only) green."; exit 0; fi
+gallery_browser() {
+  echo "Browser E2E: drafts as tiles or list …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_GALLERY:-browser_gallery}"
+  APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/gallery.log"
+  GALLERY_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$GALLERY_ADMIN node "$ROOT/e2e/draft-gallery.mjs" ||
+    { tail -40 "$TMP/gallery.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_GALLERY:-}" ]]; then gallery_browser; echo "E2E (draft gallery only) green."; exit 0; fi
 phone_menu_browser() {
   echo "Browser E2E: phone without a bottom bar …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -756,6 +768,7 @@ media_browser
 settings_browser
 selection_browser
 ui_fixes_browser
+gallery_browser
 phone_menu_browser
 groups_browser
 symbol_browser

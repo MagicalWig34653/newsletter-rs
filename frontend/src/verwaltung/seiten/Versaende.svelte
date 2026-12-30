@@ -37,9 +37,7 @@
 <div class="page-scroll">
   {#if fehler}
     <Ladefehler text={fehler} erneut={laden} />
-  {:else if !liste}
-    <Laden form="envelopes" />
-  {:else if liste.length === 0}
+  {:else if liste?.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0">Noch kein Newsletter gesendet. Gesendet wird aus einem Entwurf.</p>
       <Button class="mt-3 max-lg:h-11" href={href('/drafts')}>Zu den Entwürfen</Button>
@@ -47,6 +45,9 @@
   {:else}
     <ListFilter list="sends" data={liste} placeholder="envelopes">
       {#snippet children(keep)}
+    {#if !liste}
+    <Laden form="envelopes" />
+    {:else}
     <ul class="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
       {#each liste!.filter((v) => keep(v.id)) as v (v.id)}
         <li class="list-row flex rounded-xl border p-2">
@@ -77,6 +78,7 @@
         </li>
       {/each}
     </ul>
+    {/if}
       {/snippet}
     </ListFilter>
   {/if}
