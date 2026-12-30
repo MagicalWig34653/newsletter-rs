@@ -26,6 +26,22 @@
   $effect(() => {
     if (open) void load();
   });
+  // One window at a time: the upload takes the place of the list, and a single new file is chosen by itself.
+  function upload() {
+    open = false;
+    uploading = true;
+  }
+  async function afterUpload(ids: number[]) {
+    // Nothing uploaded: the list is back at once, not after a reload that could open it over the next click.
+    if (!ids.length) {
+      open = true;
+      return;
+    }
+    await load();
+    const made = ids.length === 1 ? list?.find((m) => m.id === ids[0]) : undefined;
+    if (made) onpick(made);
+    else open = true;
+  }
 </script>
 
 <Dialog.Root bind:open>
@@ -35,7 +51,7 @@
       <Dialog.Description>{pdf ? 'PDFs aus „Medien“. In der Mail steht der Link, die Datei hängt nicht an.' : 'Bilder aus „Medien“. Ein neues Bild landet beim Hochladen dort und steht danach hier.'}</Dialog.Description>
     </Dialog.Header>
     <div class="flex">
-      <Button type="button" variant="outline" onclick={() => (uploading = true)}>{#if pdf}<FilePlus size={16} aria-hidden="true" />{:else}<ImagePlus size={16} aria-hidden="true" />{/if} Hochladen</Button>
+      <Button type="button" variant="outline" onclick={upload}>{#if pdf}<FilePlus size={16} aria-hidden="true" />{:else}<ImagePlus size={16} aria-hidden="true" />{/if} Hochladen</Button>
     </div>
     {#if failed}
       <Meldung>{failed} <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline" onclick={() => void load()}>Erneut versuchen</button></Meldung>
@@ -64,4 +80,4 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<MediaUpload bind:open={uploading} {kind} onclose={() => void load()} />
+<MediaUpload bind:open={uploading} {kind} onclose={(ids) => void afterUpload(ids)} />

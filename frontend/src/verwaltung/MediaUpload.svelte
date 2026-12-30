@@ -10,7 +10,7 @@
   import StatusIcon from './StatusIcon.svelte';
   import StatusLabel from './StatusLabel.svelte';
 
-  let { open = $bindable(false), onclose, kind }: { open: boolean; onclose: () => void; kind?: 'image' | 'pdf' } = $props();
+  let { open = $bindable(false), onclose, kind }: { open: boolean; onclose: (uploaded: number[]) => void; kind?: 'image' | 'pdf' } = $props();
 
   const words = $derived(
     {
@@ -104,8 +104,9 @@
     await uploads;
     items.forEach(save);
     await saves;
+    const uploaded = items.flatMap((i) => (i.medium ? [i.medium.id] : []));
     items = [];
-    onclose();
+    onclose(uploaded);
   }
 </script>
 

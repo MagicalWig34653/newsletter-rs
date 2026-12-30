@@ -16,6 +16,8 @@ assert.ok(BASE && API && ADMIN_LINK, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 const TABLET = { width: 820, height: 1180 };
+// Tablet in the middle: shoot() resets the viewport only when more than one size was used.
+const EVERY = [['handy', PHONE], ['tablet', TABLET], ['rechner', DESKTOP]];
 const run = Date.now().toString(36);
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
@@ -39,6 +41,19 @@ const HINTS = {
   'signup-error-button': 'Hier prüfen: Fehlt die Beschriftung des Knopfs, ist das Feld rot markiert und die Meldung darunter sagt, was einzutragen ist.',
   loading: 'Hier prüfen: Beim Laden stehen Platzhalter in der Form der Liste.',
   'load-error': 'Hier prüfen: Lädt die Liste nicht, steht das da, mit „Erneut versuchen“.',
+  'editor-loading': 'Bestätigungs-Mail wird geladen. Hier prüfen: Überschrift „Mails an Leser“ und Platzhalter in der Form eines Formulars.',
+  'editor-load-error': 'Bestätigungs-Mail lädt nicht. Hier prüfen: Die Meldung sagt das und bietet „Erneut versuchen“ an.',
+  'look-whole-mail': 'Bestätigungs-Mail, „Aussehen der ganzen Mail“ geöffnet. Hier prüfen: Farben, Breite und Schrift der Mail lassen sich einstellen.',
+  'logo-centre': 'Editor, Logo „Mittig“. Hier prüfen (rosa umrandet): Das Logo steht in der Mitte, wie in der Test-Mail daneben.',
+  'logo-centre-mail': 'Test-Mail zu „Mittig“. Hier prüfen: Das Logo steht in der Mitte, wie im Editor.',
+  'logo-right': 'Editor, Logo „Rechts“. Hier prüfen (rosa umrandet): Das Logo steht rechts, wie in der Test-Mail daneben.',
+  'logo-right-mail': 'Test-Mail zu „Rechts“. Hier prüfen: Das Logo steht rechts, wie im Editor.',
+  'logo-left': 'Editor, Logo „Links“. Hier prüfen (rosa umrandet): Das Logo steht am linken Textrand, wie in der Test-Mail daneben.',
+  'logo-left-mail': 'Test-Mail zu „Links“. Hier prüfen: Das Logo steht am linken Textrand, wie im Editor.',
+  'line-above': 'Editor, „Hilfe zum Knopf“ über den Knopf verschoben. Hier prüfen (rosa umrandet): Die Zeile nennt die Adresse des Knopfs.',
+  'line-above-mail': 'Test-Mail dazu. Hier prüfen: Die Zeile mit der Adresse steht über dem Knopf, wie im Editor.',
+  'line-without-button': 'Editor, Knopf gelöscht. Hier prüfen (rosa umrandet): Die Zeile sagt, dass sie nur mit Knopf in der Mail erscheint.',
+  'parts-no-link-own-text': 'Selbst geschriebene Textfassung mit Link, Knopf gelöscht. Hier prüfen: Die Warnung bleibt, „Übernehmen“ ist gesperrt.',
   empty: 'Hier prüfen: Ohne Newsletter erklärt die Seite, warum sie leer ist.',
   list: 'Hier prüfen: Drei Abschnitte (Anmeldung, Systemmails, Seiten), je Eintrag Stand und Betreff oder Titel.',
   editor: 'Hier prüfen: Der Mail-Editor mit Bausteinen; Platzhalter stehen als blaue Marken in der Mail.',
@@ -53,6 +68,7 @@ const HINTS = {
   'test-mail': 'Hier prüfen: Die Test-Mail im Postfach, Betreff mit „[Test]“, Fuß mit Grund, Impressum und Datenschutz.',
   'test-page': 'Hier prüfen: Seite hinter den Links einer Test-Mail; niemand wurde angemeldet.',
   published: 'Hier prüfen: Übernommen; neue Anmeldungen bekommen diesen Text.',
+  'parts-logo-phone': 'Bestätigungs-Mail am Handy. Hier prüfen: Das angetippte Logo bleibt über den Einstellungen sichtbar.',
   'parts-logo': 'Bestätigungs-Mail, Gestalten. Hier prüfen (rosa umrandet): Das Logo ist angetippt und lässt sich ändern, verschieben und löschen.',
   'parts-no-link': 'Bestätigungs-Mail ohne Knopf und Link. Hier prüfen: Die Warnung oben sagt, was fehlt; „Übernehmen“ ist gesperrt.',
   'parts-line': 'Bestätigungs-Mail, Gestalten. Hier prüfen (rosa umrandet): Die Zeile unten in der Mail ist selbst geschrieben.',
@@ -126,7 +142,7 @@ async function nav(p, name) {
 
 /** Current state in four versions (desktop/phone, light/dark); checks that nothing overflows on the phone. */
 // `mark`: frame that element and cut the image to the window around it, so the place to check is found at once.
-async function shoot(p, name, { foreign = false, show = null, mark = null, prepare = null, height = 0, sizes = [['rechner', DESKTOP], ['handy', PHONE]] } = {}) {
+async function shoot(p, name, { foreign = false, show = null, mark = null, prepare = null, height = 0, full = true, sizes = [['rechner', DESKTOP], ['handy', PHONE]] } = {}) {
   // Every picture says what to check, also in runs without pictures.
   assert.ok(HINTS[name], `${name} has no caption in HINTS`);
   for (const [device, base] of sizes) {
@@ -161,17 +177,19 @@ async function shoot(p, name, { foreign = false, show = null, mark = null, prepa
       }).catch(() => {});
       const open = await dialog(p).isVisible();
       if (mark) await mark.evaluate((el) => Object.assign(el.style, { outline: '4px solid #e6007a', outlineOffset: '4px' }));
-      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open && !mark, handy: device === 'handy', caption: HINTS[name] });
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: full && !open && !mark, handy: device === 'handy', caption: HINTS[name] });
       if (mark) await mark.evaluate((el) => Object.assign(el.style, { outline: '', outlineOffset: '' }));
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });
   // A page opened at one size keeps it: what is checked next must be what a person on that device sees.
   if (sizes.length > 1) await p.setViewportSize(DESKTOP);
+  // On a phone the settings of a chosen block are a sheet; typing while it moves back into the column goes nowhere.
+  if (!foreign && sizes.length > 1) await p.locator('.block-sheet').waitFor({ state: 'detached' });
 }
 
 /** The delivered mail as Mailpit shows it (only when images are made). */
-async function shootMail(to, subject, name, { textPart = false } = {}) {
+async function shootMail(to, subject, name, { textPart = false, sizes } = {}) {
   if (!IMAGES) return;
   const [id] = await knownMessages(to, subject);
   const mailbox = await browser.newContext();
@@ -180,7 +198,7 @@ async function shootMail(to, subject, name, { textPart = false } = {}) {
   await view.getByText(subject, { exact: true }).filter({ visible: true }).first().waitFor();
   if (textPart) await view.getByRole('button', { name: 'Text', exact: true }).or(view.getByRole('tab', { name: 'Text', exact: true })).first().click();
   // Mailpit scrolls the mail inside its own window: tall enough, so the footer is in the image.
-  await shoot(view, name, { foreign: true, height: 1500 });
+  await shoot(view, name, { foreign: true, height: 1500, sizes });
   await mailbox.close();
 }
 
@@ -269,7 +287,7 @@ await p.goto(`${BASE}/admin/reader-mails`);
 await p.getByRole('listitem').filter({ hasText: 'Bestätigungs-Mail' }).getByRole('link', { name: /Bearbeiten/ }).click();
 const legalHint = p.getByRole('status').filter({ hasText: 'Im Fuß der Mail fehlt der Link zu Impressum und Datenschutzerklärung' });
 await legalHint.waitFor();
-await shoot(p, 'imprint-missing', { show: legalHint });
+await shoot(p, 'imprint-missing', { show: legalHint, sizes: EVERY });
 
 // Imprint and privacy policy of the customer: the fixed footer of every reader mail names them.
 await legalHint.getByRole('link', { name: 'Zu den Einstellungen' }).click();
@@ -439,18 +457,21 @@ for (const [kind, image] of [['welcome', 'frame-hint-welcome'], ['page_confirmed
       foot.evaluate((el) => {
         let box = el.parentElement;
         while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
-        (box ?? document.scrollingElement).scrollBy({ top: el.getBoundingClientRect().bottom - (window.innerHeight + 20), behavior: 'instant' });
+        const before = el.getBoundingClientRect().bottom;
+        (box ?? document.scrollingElement).scrollBy({ top: before - (window.innerHeight + 20), behavior: 'instant' });
         const { left, top, bottom } = el.getBoundingClientRect();
-        return { x: left + 40, y: top + 30, bottom, height: window.innerHeight };
+        return { x: left + 40, y: top + 30, moved: Math.abs(before - bottom), bottom, height: window.innerHeight };
       });
     let at = await placed();
-    // Pictures and the preview may still move the page.
-    for (let n = 0; n < 20 && Math.abs(at.bottom - at.height - 20) > 2; n++) {
-      await p.waitForTimeout(100);
+    // Pictures and the preview may still move the page: click only once it has stood still for a moment.
+    for (let n = 0; n < 40; n++) {
+      await p.waitForTimeout(150);
       at = await placed();
+      if (at.moved <= 2) break;
     }
     assert.ok(at.bottom > at.height, `${kind} ${device}: the footer does not end below the screen (${JSON.stringify(at)})`);
-    await p.mouse.click(at.x, at.y);
+    // Through the button, not raw coordinates: the click then waits until nothing moves the page any more.
+    await foot.getByRole('button', { name: 'Kontaktdaten: wo ändern?' }).click({ position: { x: 40, y: 30 } });
     const hint = p.getByRole('status').filter({ hasText: 'Kontaktdaten, Impressum und Datenschutz ändern Sie unter' });
     await hint.waitFor();
     const readable = () =>
@@ -525,7 +546,8 @@ await h1(p, 'Bestätigungs-Mail');
 const subjectField = p.getByLabel('Betreff', { exact: true });
 const textField = p.locator('#text');
 assert.equal(await subjectField.inputValue(), 'Bitte bestätigen Sie Ihre Newsletter-Anmeldung');
-assert.match(await textField.inputValue(), /\{\{confirm_link\}\}/);
+assert.match(await textField.inputValue(), /\[Bestätigungslink\]/);
+assert.doesNotMatch(await textField.inputValue(), /\{\{/, 'codes in the automatic text version');
 await p.getByTestId('mail-editor').waitFor();
 assert.equal(await p.getByTestId('mail-editor').getByRole('button', { name: 'HTML', exact: true }).count(), 1, 'mails keep their HTML mode');
 const preview = p.getByRole('region', { name: 'Vorschau' }).last();
@@ -540,7 +562,7 @@ const writeOwnText = () => p.getByTestId('text-version').getByLabel('Selbst schr
 const canvas = p.getByTestId('mail-canvas');
 await canvas.locator('.placeholder-mark').filter({ hasText: 'Absender' }).first().waitFor({ timeout: 10000 });
 assert.doesNotMatch(await canvas.innerText(), /\{\{/, 'codes on the canvas');
-await shoot(p, 'editor');
+await shoot(p, 'editor', { sizes: EVERY });
 {
   // On a computer the column of block settings sticks while the mail scrolls: below the toolbar, not underneath it.
   await p.getByTestId('mail-block').nth(1).click();
@@ -657,17 +679,81 @@ await shoot(p, 'published', { show: subjectField });
 
 // -------------------------------------------- every part of the confirmation mail: tap it in the mail and change it
 const part = (name) => canvas.getByRole('button', { name: new RegExp(`^${name}, Baustein`) });
+const newLogo = (await (async () => {
+  const q = await newPage({ width: 200, height: 80 });
+  await q.setContent('<body style="margin:0;background:#0054a3;color:#fff;font:700 24px Arial;display:grid;place-items:center;height:80px">Neu</body>');
+  const png = (await q.screenshot()).toString('base64');
+  await q.context().close();
+  return png;
+})());
+// The canvas is as wide as the finished mail on a computer; no codes and no loose words around the editor.
+const card = canvas.getByRole('list', { name: 'Mail', exact: true });
+assert.ok((await card.boundingBox()).width >= 560, `the mail on the canvas is only ${(await card.boundingBox()).width} px wide`);
+assert.doesNotMatch(await p.getByRole('list', { name: 'Platzhalter' }).innerText(), /\{\{/, 'codes in the placeholder list');
+const lockedHint = p.getByTestId('ai-locked-hint');
+if (await lockedHint.count()) assert.ok((await lockedHint.boundingBox()).width <= 1, 'the locked AI help has loose words in the toolbar');
+// On a phone the locked AI help still says what it is, and the toolbar stays within two rows.
+await p.setViewportSize(PHONE);
+const aiWord = p.getByTestId('ai-open').getByText('KI-Hilfe');
+await aiWord.waitFor();
+assert.ok((await aiWord.boundingBox()).width > 30, 'the locked AI help on a phone is a lock without a word');
+const phoneToolbar = await p.getByRole('toolbar', { name: 'Mail bearbeiten' }).boundingBox();
+assert.ok(phoneToolbar.height <= 100, `the toolbar takes ${phoneToolbar.height} px on a phone`);
+await p.setViewportSize(DESKTOP);
+// A logo at the top stands inset as in the standard, so no alignment button claims it; each choice shows in the canvas.
+await part('Logo').click();
+const alignment = p.getByRole('group', { name: 'Ausrichtung' }).first();
+assert.equal(await alignment.locator('[aria-pressed="true"]').count(), 0, 'an alignment is pressed that the logo does not have');
+const offCentre = async () => {
+  const [c, i] = [await card.boundingBox(), await canvas.locator('[data-testid="mail-block"] img').first().boundingBox()];
+  return { left: i.x - c.x, right: c.x + c.width - (i.x + i.width) };
+};
+await alignment.getByRole('button', { name: 'Mittig' }).click();
+await p.waitForFunction(() => document.querySelector('[data-testid="mail-canvas"] .nl-logo')?.style.textAlign === 'center');
+let at = await offCentre();
+assert.ok(Math.abs(at.left - at.right) <= 2, `centred logo stands ${at.left} left, ${at.right} right`);
+await alignment.getByRole('button', { name: 'Rechts' }).click();
+await p.waitForFunction(() => document.querySelector('[data-testid="mail-canvas"] .nl-logo')?.style.textAlign === 'right');
+at = await offCentre();
+assert.ok(at.right < at.left, `right-aligned logo stands ${at.left} left, ${at.right} right`);
+const undoAlign = p.getByRole('button', { name: 'Rückgängig', exact: true });
+while (await alignment.locator('[aria-pressed="true"]').count()) await undoAlign.click();
+// On a phone the tapped part stays in view while it is changed.
+await p.setViewportSize(PHONE);
+await p.reload();
+await part('Logo').click();
+const sheet = p.getByTestId('block-panel');
+await sheet.getByLabel('Breite des Logos').waitFor();
+await p.waitForTimeout(600);
+const [sheetBox, logoBox] = [await sheet.boundingBox(), await canvas.locator('[data-testid="mail-block"] img').first().boundingBox()];
+assert.ok(logoBox.y >= 0 && logoBox.y + logoBox.height <= sheetBox.y, `the logo (${logoBox.y}) is not visible above the settings (${sheetBox.y})`);
+await shoot(p, 'parts-logo-phone', { full: false, sizes: [['handy', PHONE]] });
+await p.setViewportSize(PHONE);
+const back = p.getByRole('link', { name: 'Alle Mails und Seiten' });
+assert.ok((await back.boundingBox()).height >= 44, 'the way back is too small to tap');
+await p.setViewportSize(DESKTOP);
+await p.reload();
 await part('Logo').click();
 await p.getByLabel('Breite des Logos').fill('120');
 await p.getByLabel('Breite des Logos').blur();
 await canvas.locator('img[data-width="120"]').waitFor();
-await shoot(p, 'parts-logo', { show: part('Logo'), mark: part('Logo') });
+// After a change of size the settings move (column or sheet): scroll only once that is done.
+const atTop = (locator) => async () => {
+  await p.waitForTimeout(600);
+  // On a phone, tap the part again: the picture shows where the page itself puts it above the settings.
+  if (p.viewportSize().width < 640) {
+    await p.getByRole('button', { name: 'Fertig', exact: true }).click();
+    await locator.click();
+    await p.waitForTimeout(800);
+  } else await locator.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+};
+await shoot(p, 'parts-logo', { show: part('Logo'), mark: part('Logo'), sizes: EVERY.slice(1) });
 await part('Grund der Mail').click();
 const line = p.locator('#block-small');
 assert.match(await line.inputValue(), /^Sie erhalten diese E-Mail/, 'the line from the settings is there to start from');
 await line.fill('Diese Zeile haben wir selbst geschrieben.');
 await canvas.getByText('Diese Zeile haben wir selbst geschrieben.').waitFor();
-await shoot(p, 'parts-line', { show: part('Grund der Mail'), mark: part('Grund der Mail') });
+await shoot(p, 'parts-line', { prepare: atTop(part('Grund der Mail')), mark: part('Grund der Mail'), sizes: EVERY });
 // Without any confirmation link the editor says so before anything can be taken over.
 for (const [name, toolbar] of [['Knopf', 'Knopf bearbeiten'], ['Hilfe zum Knopf', 'Hilfe zum Knopf bearbeiten']]) {
   await part(name).click();
@@ -676,7 +762,21 @@ for (const [name, toolbar] of [['Knopf', 'Knopf bearbeiten'], ['Hilfe zum Knopf'
 const noLink = p.getByText(/Der Bestätigungslink fehlt/);
 await noLink.waitFor();
 assert.ok(await publish.isDisabled(), 'a mail without a confirmation link can be taken over');
-await shoot(p, 'parts-no-link', { show: noLink, mark: noLink });
+await shoot(p, 'parts-no-link', { show: noLink, mark: noLink, sizes: EVERY });
+// The same with a text version of one's own that still carries the link.
+const ownText = await textField.inputValue();
+await textField.fill('Selbst geschrieben: {{confirm_link}}');
+await noLink.waitFor();
+assert.ok(await publish.isDisabled(), 'own text excuses a mail whose HTML lost the link');
+assert.ok(await sendTest.isDisabled());
+// Tall window: the warning, the own text and the locked „Übernehmen“ in one picture.
+const done = p.getByRole('button', { name: 'Fertig', exact: true });
+await shoot(p, 'parts-no-link-own-text', { height: 2200, full: false, sizes: EVERY, prepare: async () => {
+  await p.waitForTimeout(600);
+  if (await done.isVisible()) await done.click();
+  await noLink.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+} });
+await textField.fill(ownText);
 const undo = p.getByRole('button', { name: 'Rückgängig', exact: true });
 await undo.click();
 await undo.click();
@@ -687,6 +787,19 @@ await part('Kontakt').click();
 await canvas.getByRole('toolbar', { name: 'Kontakt bearbeiten' }).getByRole('button', { name: 'Löschen' }).click();
 await part('Kontakt').waitFor({ state: 'detached' });
 await palette.getByRole('button', { name: /^Kontakt/ }).waitFor();
+// A new picture: one window at a time, and what was just uploaded is chosen.
+await part('Logo').click();
+await p.getByRole('button', { name: 'Anderes Bild wählen' }).click();
+await p.getByTestId('media-picker').getByRole('button', { name: 'Hochladen' }).click();
+await p.getByLabel('Bilder auswählen').setInputFiles({ name: 'logo-neu.png', mimeType: 'image/png', buffer: Buffer.from(newLogo, 'base64') });
+// The list closes (with its short fade) and only the upload stays.
+await p.getByTestId('media-picker').waitFor({ state: 'detached' });
+assert.equal(await p.getByRole('dialog').count(), 1, 'two windows on top of each other');
+await p.getByText(/Hochgeladen:/).waitFor();
+await p.getByRole('button', { name: 'Fertig' }).click();
+await p.getByRole('dialog').waitFor({ state: 'detached' });
+await p.getByText('Hier steht ein eigenes Bild aus „Medien“.').waitFor();
+await p.getByRole('button', { name: 'Rückgängig', exact: true }).click();
 await part('Logo').click();
 const movedFrom = await part('Logo').getAttribute('aria-label');
 await canvas.getByRole('toolbar', { name: 'Logo bearbeiten' }).getByRole('button', { name: 'Nach unten' }).click();
@@ -703,7 +816,7 @@ await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
 const partsText = await mail('chef@example.test', `[Test] ${subject}`);
 assert.match(partsText, /Diese Zeile haben wir selbst geschrieben\./);
 assert.doesNotMatch(partsText, /Sie erhalten diese E-Mail/);
-await shootMail('chef@example.test', `[Test] ${subject}`, 'parts-test-mail');
+await shootMail('chef@example.test', `[Test] ${subject}`, 'parts-test-mail', { sizes: EVERY });
 await publish.click();
 await p.getByText(/Neue Anmeldungen bekommen Ihren eigenen Text/).waitFor();
 
@@ -768,9 +881,11 @@ await shoot(reader, 'reader-confirmed');
 // ---------------------------------------------------------------- system mail "Neuer Abmelde-Link": lock, test, publish
 await open('Neuer Abmelde-Link');
 await h1(p, 'Neuer Abmelde-Link');
-assert.match(await textField.inputValue(), /\{\{unsubscribe_link\}\}/);
-const systemText = await textField.inputValue();
+assert.match(await textField.inputValue(), /\[Abmeldelink\]/);
 await writeOwnText();
+// One's own text is typed with the codes.
+const systemText = await textField.inputValue();
+assert.match(systemText, /\{\{unsubscribe_link\}\}/);
 await textField.fill(systemText.replaceAll('{{unsubscribe_link}}', ''));
 await p.getByText(/Der Abmeldelink fehlt/).waitFor();
 await p.getByText(/kann sich niemand abmelden/).waitFor();
@@ -1212,8 +1327,18 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   assert.equal(await empty.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)', `${device}: the empty spot is hard to see`);
   await title.focus();
   // With the mouse, not `locator.click`: Playwright's click checks run script in the frame, which forbids it.
-  await empty.scrollIntoViewIfNeeded();
-  const at = await empty.boundingBox();
+  // To the middle of the window, then click only once the typed page is what lies under the pointer: in CI the spot
+  // near the lower edge belonged to the section below the editor.
+  let at;
+  let under;
+  for (let n = 0; n < 30 && under !== 'IFRAME'; n++) {
+    await empty.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await frame.evaluate((f) => f.scrollIntoView({ block: 'nearest' }));
+    await page.waitForTimeout(150);
+    at = await empty.boundingBox();
+    under = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x: at.x + at.width / 2, y: at.y + at.height / 2 });
+  }
+  assert.equal(under, 'IFRAME', `${device}: the emptied place is covered: ${JSON.stringify({ at, frame: await frame.boundingBox() })}`);
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
   const applied = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/campaigns/text-edit/apply') && r.status() === 200);
   await page.keyboard.type(NEW_BUTTON);
@@ -1317,6 +1442,73 @@ await limited.goto(`${BASE}/admin/reader-mails`);
 await h1(limited, 'Nicht freigegeben');
 await limited.getByText(/Für diese Seite fehlt Ihnen die Berechtigung/).waitFor();
 await shoot(limited, 'no-right');
+
+// ---------------------------------------------------------------- editor and test mail side by side
+await p.setViewportSize(DESKTOP);
+const editorUrl = (url) => /\/api\/signup-mails\/[^/]+$/.test(url.pathname);
+let answer;
+const waiting = new Promise((r) => (answer = r));
+await p.route(editorUrl, async (route) => {
+  if (route.request().method() !== 'GET') return route.continue();
+  await waiting;
+  await route.fulfill({ status: 500, json: {} });
+});
+await open('Bestätigungs-Mail');
+await p.getByTestId('platzhalter').first().waitFor();
+await shoot(p, 'editor-loading', { sizes: EVERY });
+answer();
+await p.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
+await shoot(p, 'editor-load-error', { sizes: EVERY });
+await p.unroute(editorUrl);
+await p.getByRole('button', { name: 'Erneut versuchen' }).click();
+await part('Logo').waitFor();
+await p.getByTestId('page-look').first().click();
+const usual = p.getByRole('button', { name: 'Zurück zum üblichen Aussehen' }).filter({ visible: true }).first();
+await shoot(p, 'look-whole-mail', { full: false, show: usual, sizes: EVERY });
+await p.reload();
+
+const sideSubject = await subjectField.inputValue();
+const testTo = 'chef@example.test';
+const sendSaved = async () => {
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor();
+  const before = await knownMessages(testTo, `[Test] ${sideSubject}`);
+  await sendTest.click();
+  let id;
+  for (let i = 0; !id; i++) {
+    assert.ok(i < 100, 'no new test mail');
+    await p.waitForTimeout(200);
+    id = [...(await knownMessages(testTo, `[Test] ${sideSubject}`))].find((x) => !before.has(x));
+  }
+  return (await (await fetch(`${API}/api/v1/message/${id}`)).json()).HTML;
+};
+for (const [label, value, name] of [['Mittig', 'center', 'logo-centre'], ['Rechts', 'right', 'logo-right'], ['Links', 'left', 'logo-left']]) {
+  await part('Logo').click();
+  await p.getByRole('group', { name: 'Ausrichtung' }).first().getByRole('button', { name: label }).click();
+  await p.waitForFunction((v) => document.querySelector('[data-testid="mail-canvas"] .nl-logo')?.style.textAlign === v, value);
+  await shoot(p, name, { prepare: atTop(part('Logo')), mark: part('Logo'), sizes: EVERY });
+  const html = await sendSaved();
+  assert.match(html, new RegExp(`<p style="[^"]*text-align:${value}[^"]*"><img class="nl-logo"`), `${label} is not what the test mail shows`);
+  await shootMail(testTo, `[Test] ${sideSubject}`, `${name}-mail`);
+}
+await part('Hilfe zum Knopf').click();
+await canvas.getByRole('toolbar', { name: 'Hilfe zum Knopf bearbeiten' }).getByRole('button', { name: 'Nach oben' }).click();
+const place = async (name) => Number((await part(name).getAttribute('aria-label')).match(/Baustein (\d+) von/)[1]);
+for (let i = 0; (await place('Hilfe zum Knopf')) > (await place('Knopf')); i++) {
+  assert.ok(i < 50, `the help line did not move above the button: ${await canvas.locator('[data-testid="mail-block"]').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))}`);
+  await p.waitForTimeout(100);
+}
+await shoot(p, 'line-above', { prepare: atTop(part('Hilfe zum Knopf')), mark: part('Hilfe zum Knopf'), sizes: EVERY });
+assert.match(await sendSaved(), /Falls der Knopf/, 'the help line above the button is missing in the test mail');
+await shootMail(testTo, `[Test] ${sideSubject}`, 'line-above-mail');
+await part('Knopf').click();
+await canvas.getByRole('toolbar', { name: 'Knopf bearbeiten' }).getByRole('button', { name: 'Löschen' }).click();
+await canvas.getByText(/erscheint nur, wenn die Mail einen Knopf hat/).waitFor();
+await part('Hilfe zum Knopf').click();
+await shoot(p, 'line-without-button', { prepare: atTop(part('Hilfe zum Knopf')), mark: part('Hilfe zum Knopf'), sizes: EVERY });
+await p.getByRole('button', { name: 'Rückgängig', exact: true }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor();
 
 assert.deepEqual(errors, [], `browser errors: ${errors.join('\n')}`);
 await browser.close();

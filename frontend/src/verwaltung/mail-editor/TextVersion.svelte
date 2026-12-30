@@ -9,6 +9,7 @@
     error = null,
     behind = false,
     title = 'Textfassung',
+    marks = [],
     note = 'Für Mailprogramme ohne HTML. Der Abmeldelink wird automatisch angehängt.',
   }: {
     text: string;
@@ -19,10 +20,13 @@
     /** A block of the mail is incomplete; the text follows once it is complete. */
     behind?: boolean;
     title?: string;
+    /** Placeholders shown by name while the text writes itself; one's own text keeps the codes to type with. */
+    marks?: { code: string; label: string }[];
     /** What happens to one's own text on the way out (each kind of mail adds a different footer). */
     note?: string;
   } = $props();
   const own = $derived(!auto || textManual);
+  const shown = $derived(own ? text : marks.reduce((t, m) => t.replaceAll(m.code, `[${m.label}]`), text));
 </script>
 
 <section class="flex flex-col gap-2" aria-labelledby="text-version-title" data-testid="text-version">
@@ -41,6 +45,6 @@
     {:else}Entsteht automatisch aus der Mail, für Mailprogramme ohne HTML.{/if}
   </p>
   {#if behind && auto && !textManual}<p class="m-0 text-xs text-amber-800 dark:text-amber-400" role="status">Sie folgt der Mail, sobald alle Bausteine vollständig sind.</p>{/if}
-  <textarea id="text" aria-labelledby="text-version-title" rows="8" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm {own ? '' : 'text-muted-foreground'}" readonly={!own || !editable} bind:value={text} aria-describedby="text-version-hinweis{error ? ' text-fehler' : ''}" aria-invalid={error ? 'true' : undefined}></textarea>
+  <textarea id="text" aria-labelledby="text-version-title" rows="8" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm {own ? '' : 'text-muted-foreground'}" readonly={!own || !editable} value={shown} oninput={(e) => (text = e.currentTarget.value)} aria-describedby="text-version-hinweis{error ? ' text-fehler' : ''}" aria-invalid={error ? 'true' : undefined}></textarea>
   {#if error}<p id="text-fehler" class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
 </section>

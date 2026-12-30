@@ -329,8 +329,8 @@ await picker().getByRole('button', { name: 'Hochladen' }).click();
 await p.getByLabel('Bilder auswählen').setInputFiles(symbol);
 await p.getByText(/Hochgeladen:/).waitFor();
 await images('admin-upload', 'Hochladen geht direkt im Dialog; das Bild liegt danach unter „Medien“.', p, p.getByText(/Hochgeladen:/));
+// A single new picture is chosen by itself.
 await button('Fertig').click();
-await picker().getByRole('button', { name: /symbol/ }).click();
 await picker().waitFor({ state: 'detached' });
 assert.equal((await get('branding')).has_symbol, false, 'saved before „Speichern“');
 await button('Speichern').click();

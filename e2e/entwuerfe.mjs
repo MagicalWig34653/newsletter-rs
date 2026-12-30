@@ -235,8 +235,8 @@ await p.setViewportSize(HANDY);
 // Also a new draft on the phone.
 await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
-// Drafts are letters that have not been posted yet: envelopes with an empty window for the stamp.
-await p.locator('main li.list-row').first().getByTestId('envelope').waitFor();
+// Every draft shows its own mail in small.
+await p.locator('main li.list-row').first().locator('iframe[title^="Vorschau: "]').waitFor();
 await assertStatus(p, p.locator('main li.list-row').first(), 'neutral', 'Entwurf');
 await statusPictures(p, 'entwurfsliste', 'Entwürfe sind in der Liste grau gekennzeichnet.');
 await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).first().click();

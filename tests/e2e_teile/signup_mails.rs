@@ -1006,6 +1006,15 @@ async fn signup_mails_every_part_of_the_confirmation_mail_is_changed_and_goes_ou
     let reason = detail["footer_defaults"]["reason"].as_str().unwrap();
     assert!(reason.starts_with("Sie erhalten diese E-Mail"), "{detail}");
 
+    // One's own text version does not excuse a mail whose HTML has lost the confirmation link (assistant).
+    let without_button: Vec<&Value> = blocks.iter().filter(|b| b["type"] != "button").collect();
+    let mut mcp = app.mcp(&[]);
+    let (err, text, _) = mcp.werkzeug(
+        "signup_mail_save",
+        json!({"kind": "confirm", "subject": "Ohne Knopf", "text": "{{confirm_link}}", "blocks": without_button}),
+    );
+    assert!(err && text.contains("fehlt in der Mail"), "{text}");
+
     // "Text ändern" types in the body; logo and fixed lines stay where they are.
     let (status, opened) = app
         .v_post(&chef, "campaigns/text-edit", json!({"blocks": blocks}))

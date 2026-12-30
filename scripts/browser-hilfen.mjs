@@ -55,7 +55,7 @@ export function link(text, path) {
 /** Virtual authenticator (CDP WebAuthn) for a page, like a device with a fingerprint reader. */
 export async function authenticator(p, schluessel = [], geprueft = true) {
   // The virtual authenticator would pick an offered passkey at once, so these scripts use the button.
-  await p.addInitScript(() => (window.PublicKeyCredential.isConditionalMediationAvailable = async () => false));
+  await p.addInitScript(() => (window.PublicKeyCredential && (window.PublicKeyCredential.isConditionalMediationAvailable = async () => false)));
   const cdp = await p.context().newCDPSession(p);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
