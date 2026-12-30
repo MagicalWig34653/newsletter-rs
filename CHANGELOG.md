@@ -5,22 +5,37 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
-### Domain-Karten: der Weg bis zum unterschriebenen Versand
-- Bei einer neuen Domain steht auf der Karte der nächste Schritt („Absender anlegen“) mit Knopf, statt auf den
-  Mail-Anbieter zu verweisen.
-- „Einträge kopieren“ gibt die offenen DNS-Einträge als fertigen Text zum Weitergeben aus.
-- Jede Zeile nennt ihren Zweck (SPF, DKIM, DMARC, MX). Ohne Antwort des Namensdienstes wird kein Wert angeboten, der
-  einen vorhandenen Eintrag ersetzen könnte.
+## [1.2.0] – 2026-12-30
+
+### Neu: HTML der Anmeldeformulare selbst bearbeiten
+- Unter „Formulare“ ändern Sie die HTML-Vorlage für alle Formulare oder geben einem Formular eigenes HTML. Die Vorschau
+  daneben zeigt es für Handy und Rechner, leer, mit Fehler und gesendet, auf Wunsch mit dem Aussehen Ihrer Website.
+- Was Sie tippen, wird als Entwurf gespeichert. Erst „Veröffentlichen“ ändert die Website, dann sofort und ohne den Code
+  neu einzufügen. Frühere Versionen lassen sich zurückholen.
+- Dafür bekommt die Website einmal den neuen, zweizeiligen Code („Felder aus dem Newslettersystem“). Überschrift, Knopftext
+  und Einwilligungstext tragen Sie dann am Formular ein. Bestehende Formulare und ihr Code bleiben, wie sie sind.
+- Eigenes Recht „Formular-HTML bearbeiten“. Beim Update bekommt es, wer Rollen verwalten darf.
+- Der KI-Assistent kann dasselbe und veröffentlicht nur nach Rückfrage.
+- Skripte, eingebettete Seiten und fremde Ziele lehnt der Server ab.
+
+### Verbessert: Formular ohne Skript
+- Lädt das Skript eines Formulars nicht, sehen Leser nach dem Absenden einen verständlichen Text statt technischer Zeichen.
 
 ### Fehler behoben: Entwurf verlassen, während das Speichern scheitert
 - Wer einen Entwurf verlässt, während das Speichern scheitert oder hängt, erfährt es auf der nächsten Seite und kommt
-  mit „Zurück zum Entwurf“ zum eingegebenen Text zurück. „Abmelden“ speichert vorher zu Ende. Vor Abmelden, Newsletter-Wechsel und dem Schließen des Tabs
-  kommt dann eine Rückfrage.
+  mit „Zurück zum Entwurf“ zum eingegebenen Text zurück. „Abmelden“ speichert vorher zu Ende. Vor Abmelden,
+  Newsletter-Wechsel und dem Schließen des Tabs kommt dann eine Rückfrage.
+
+### Fehler behoben: Häkchen, Fassungen und Suchfeld
+- Das Suchfeld unter „Empfänger“ bleibt auch mit gesetztem Filter breit genug für eine Adresse.
+- Brechen Sie die Bestätigung beim Ändern einer Rolle ab, zeigt das Häkchen wieder, was gespeichert ist.
+- Lange Betreffe unter „Frühere Fassungen“ sind auf dem Handy nicht mehr am Rand abgeschnitten.
 
 ### Schreiben, prüfen, senden: nur der nächste Schritt
 - Die Übersicht führt mit „Weiterschreiben“ oder „Neuen Newsletter schreiben“; Zahlen und Verlauf klappt man auf.
 - Im Entwurf steht zuerst die Mail. Vor der Test-Mail gibt es nur „Test-Mail an mich“, danach Code und „Senden“.
 - Selten Gebrauchtes (andere Ansichten, Vollbild, KI-Hilfe, Fassungen) steht unter „⋯“, Bausteine unter „+ Baustein“.
+- Die Vorschau im Entwurf nutzt am Rechner die ganze Höhe des Fensters.
 - Entwürfe haken Sie nach „Auswählen“ an. Statt „versenden“ und „freigeben“ heißt es „senden“.
 
 ### Domains & Website: DNS-Einträge je Domain
@@ -29,6 +44,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Die Liste der Einträge steht nur noch hier. Unter „Absender“ bleiben der Stand (in Ordnung, fehlt, falsch, nicht
   geprüft) und ein Link direkt zur Karte der Domain.
 - „Domain hinzufügen“ bereitet eine Domain vor. Entfernen geht nur, solange nichts sie nutzt.
+- Auf der Karte einer neuen Domain steht der nächste Schritt („Absender anlegen“) mit Knopf.
+- „Einträge kopieren“ gibt die offenen DNS-Einträge als fertigen Text zum Weitergeben aus. Jede Zeile nennt ihren Zweck
+  (SPF, DKIM, DMARC, MX). Ohne Antwort des Namensdienstes wird kein Wert angeboten, der einen vorhandenen Eintrag
+  ersetzen könnte.
 - Fehlt bei einer genutzten Domain ein Eintrag, steht das mit ihrem Namen auch in der Übersicht. Der Assistent kann dasselbe.
 - Gibt der Namensdienst keine verlässliche Antwort, heißt es „nicht geprüft“, nie „in Ordnung“. Das gilt auch für die
   Prüfung unter „Absender“.
@@ -60,9 +79,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Ein offener Entwurf mit Bausteinen wurde etwa viermal pro Sekunde neu aufgebaut, auch wenn niemand tippte. Jetzt nur
   noch nach einer Änderung. Das entlastet Server und Rechner.
 
-### Fehler behoben: rote Schilder unter „Mails an Leser“
+### Fehler behoben: Warnungen wieder rot
 - „Änderung noch nicht übernommen“ und „geht gerade nicht raus“ sind wieder rote Schilder mit weißer Schrift. In 1.1.1
   waren sie grau und leicht zu übersehen. „ausgeschaltet“ bleibt grau.
+- „Achtung: Mindestens ein Formular läuft ohne Schutz“ unter „Schutz vor Bots“ ist auch in der einfachen Ansicht rot.
 
 ### Fehler behoben: Einstellungen luden nicht zu Ende
 - Wer unter „Einstellungen“ einen Bereich antippte, während die Seite noch lud, sah dauerhaft nur Platzhalter. Jetzt
@@ -73,7 +93,7 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   Impressum und Datenschutz (bei Mails auch, warum sie kommt), mit denselben Abständen. Das gilt auch für die Seiten.
 - Der Rahmen lässt sich nicht bearbeiten; ein Antippen sagt, wo man Logo und Kontaktdaten ändert. Der graue Satz
   „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist. Bei der Bestätigungs-Mail sind Logo
-  und Fuß inzwischen eigene Bausteine (siehe oben).
+  und Fuß eigene Bausteine (siehe unten).
 - Der Hinweis nach dem Antippen rückt immer ins Bild, auch wenn der Fuß am Handy unter dem Bildrand endet.
 
 ### Newsletter-Gruppen: wer Zugriff bekommt
@@ -113,24 +133,6 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   Impressum oder Datenschutz, steht nur ein Hinweis da.
 - Gilt für die Bestätigungs-Mail aus Bausteinen. Eigenes HTML und reine Textfassungen bleiben, wie sie sind; die
   anderen Mails an Leser folgen später.
-
-### Neu: HTML der Anmeldeformulare selbst bearbeiten
-- Unter „Formulare“ ändern Sie die HTML-Vorlage für alle Formulare oder geben einem Formular eigenes HTML. Die Vorschau
-  daneben zeigt es für Handy und Rechner, leer, mit Fehler und gesendet, auf Wunsch mit dem Aussehen Ihrer Website.
-- Was Sie tippen, wird als Entwurf gespeichert. Erst „Veröffentlichen“ ändert die Website, dann sofort und ohne den Code
-  neu einzufügen. Frühere Versionen lassen sich zurückholen.
-- Dafür bekommt die Website einmal den neuen, zweizeiligen Code („Felder aus dem Newslettersystem“). Überschrift, Knopftext
-  und Einwilligungstext tragen Sie dann am Formular ein. Bestehende Formulare und ihr Code bleiben, wie sie sind.
-- Eigenes Recht „Formular-HTML bearbeiten“. Beim Update bekommt es, wer Rollen verwalten darf.
-- Der KI-Assistent kann dasselbe und veröffentlicht nur nach Rückfrage.
-- Skripte, eingebettete Seiten und fremde Ziele lehnt der Server ab.
-
-### Fehler behoben: Häkchen und Fassungen
-- Brechen Sie die Bestätigung beim Ändern einer Rolle ab, zeigt das Häkchen wieder, was gespeichert ist.
-- Lange Betreffe unter „Frühere Fassungen“ sind auf dem Handy nicht mehr am Rand abgeschnitten.
-
-### Verbessert: Formular ohne Skript
-- Lädt das Skript eines Formulars nicht, sehen Leser nach dem Absenden einen verständlichen Text statt technischer Zeichen.
 
 ## [1.1.1] – 2026-12-29
 
