@@ -1319,9 +1319,16 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   await empty.scrollIntoViewIfNeeded();
   const at = await empty.boundingBox();
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  const answers = [];
+  page.on('response', (r) => r.url().includes('/text-edit/') && answers.push(`${r.status()} ${new URL(r.url()).pathname.split('/').pop()}`));
   const applied = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/campaigns/text-edit/apply') && r.status() === 200);
   await page.keyboard.type(NEW_BUTTON);
-  await applied;
+  await applied.catch(async (error) => {
+    const outer = await page.evaluate(({ x, y }) => [document.elementFromPoint(x, y)?.outerHTML.slice(0, 160), document.activeElement?.outerHTML.slice(0, 160)], { x: at.x + at.width / 2, y: at.y + at.height / 2 });
+    const inner = await empty.evaluate((el) => [el.outerHTML.slice(0, 200), el.ownerDocument.activeElement?.outerHTML.slice(0, 160)]).catch(String);
+    console.log(`DIAG ${device} at=${JSON.stringify(at)} now=${JSON.stringify(await empty.boundingBox())} outer=${JSON.stringify(outer)} inner=${JSON.stringify(inner)} answers=${answers}`);
+    throw error;
+  });
   await refusal.waitFor({ state: 'detached' });
   // The text below the form: the right place changes.
   assert.equal((await type('unser Empfang', NEW_BELOW)).status(), 200);
