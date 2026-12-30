@@ -439,15 +439,17 @@ for (const [kind, image] of [['welcome', 'frame-hint-welcome'], ['page_confirmed
       foot.evaluate((el) => {
         let box = el.parentElement;
         while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
-        (box ?? document.scrollingElement).scrollBy({ top: el.getBoundingClientRect().bottom - (window.innerHeight + 20), behavior: 'instant' });
+        const before = el.getBoundingClientRect().bottom;
+        (box ?? document.scrollingElement).scrollBy({ top: before - (window.innerHeight + 20), behavior: 'instant' });
         const { left, top, bottom } = el.getBoundingClientRect();
-        return { x: left + 40, y: top + 30, bottom, height: window.innerHeight };
+        return { x: left + 40, y: top + 30, moved: Math.abs(before - bottom), bottom, height: window.innerHeight };
       });
     let at = await placed();
-    // Pictures and the preview may still move the page.
-    for (let n = 0; n < 20 && Math.abs(at.bottom - at.height - 20) > 2; n++) {
-      await p.waitForTimeout(100);
+    // Pictures and the preview may still move the page: click only once it has stood still for a moment.
+    for (let n = 0; n < 40; n++) {
+      await p.waitForTimeout(150);
       at = await placed();
+      if (at.moved <= 2) break;
     }
     assert.ok(at.bottom > at.height, `${kind} ${device}: the footer does not end below the screen (${JSON.stringify(at)})`);
     await p.mouse.click(at.x, at.y);
