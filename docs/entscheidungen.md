@@ -4765,7 +4765,7 @@ had to give way:
   there. A new draft offers three starts first. Mails to readers keep the old editor. **Reason:** fewer controls.
 - **„⋯“** holds what is needed seldom (other views of the mail, width, full screen, AI help, keeping a version, history,
   converting a pasted mail). Nothing was removed. „Gespeichert“ stands in the head, who saved and when in „⋯“.
-- **„Zahlen und Verlauf anzeigen“** on the overview is closed on every visit; the choice is not remembered.
+- **Folded figures on the overview:** replaced by the entry of 30.12. „Detailed overview: everything open“.
 - **Words:** „senden/gesendet“ instead of „versenden/verschickt/freigeben“ on the way to a sent newsletter; the pages
   keep the name „Versände“. A finished send reads „fertig gesendet“.
 - **Report of a send:** one column that scrolls inside itself, the preview of the mail folded until the send is done.
@@ -4775,9 +4775,8 @@ had to give way:
 
 ## 2026-12-29 – Card view and the newer pages of main together (card BB05585F, merge)
 
-- **Overview:** „Einfach“ shows the six tiles of card FBC41CA2 (approved 29.12.), with the started newsletter above them;
-  „Ausführlich“ shows the cards of BB05585F with the figures folded. **Reason:** the newer approval decides the simple
-  view; both keep the next step („Neuen Newsletter schreiben“, „Weiterschreiben“) on top.
+- **Overview:** „Einfach“ shows the six tiles of card FBC41CA2 (approved 29.12.), with the started newsletter above them.
+  **Reason:** the newer approval decides the simple view. (The folded „Ausführlich“ of that day is replaced, see 30.12.)
 - **Report of a send:** one column as built for BB05585F; „Einfach“ shows the sentences of card 52DE217A there, without
   the preview. Words stay „senden/gesendet“, also on the simple pages.
 
@@ -4973,3 +4972,20 @@ was already remembered; who stayed lost the draft from view and the last input, 
   “Draft envelopes show the saved mail” above. Sends keep their envelopes.
 - **Reason:** Lino accepted the tiles (review on 26.12.), and every function exists exactly once. What the fix asked
   for stays: a draft shows its own mail, also with pasted HTML (`e2e/ui-fixes.mjs`).
+
+## 2026-12-30 – Detailed overview: everything open, one grid (card BA80B97A)
+
+- **Decision (Lino 30.12.: „die ausführliche blendet jetzt sinloserweise die wichtigen Sachen aus“):** „Ausführlich“
+  shows figures, courses and last send at once; „Zahlen und Verlauf anzeigen“ is gone, range and „Anpassen“ stand above
+  the tiles. This replaces the folded figures of card BB05585F (28./29.12.). **Reason:** with the simple tiles of
+  FBC41CA2 „Ausführlich“ showed less than „Einfach“.
+- **„Angefangen“ with „Weiterschreiben“ is a tile** (`started_draft`, on top by default, M or L, right
+  `versand.bearbeiten`). Without a started draft it takes no room; while arranging it says so. Migration 0104 puts it on
+  top of every saved arrangement once; whoever removes it keeps it removed.
+- **The fixed cards „Zuletzt gesendet“ and „N Personen bekommen den Newsletter“ are gone,** both exist as tiles. Above
+  the tiles stay what is no tile: warnings, „Noch offen“, the missing right to write, „Nächster Versand“ (also without
+  the tile „Letzter Versand“) and the two ways for an empty list.
+- **Scrolling:** with something on top (warnings, a send on its way, empty start, a started draft) the detailed overview
+  may scroll inside on a 1280×800 laptop; the page itself never does. This narrows card CF59EC27 for this view only.
+  The hint „Passt nicht mehr ohne Scrollen“ appears only for an own arrangement, not on the untouched standard.
+- **„Einfach“ is unchanged.**

@@ -52,7 +52,7 @@ const openOverview = async (page = p) => {
 
 const misfits = [];
 /** The standard overview needs no scrolling: neither the page nor the long part inside it. */
-async function assertFits(name, { setupOpen = false } = {}) {
+async function assertFits(name, { mayScroll = false } = {}) {
   await p.setViewportSize(DESKTOP);
   for (const wide of [false, true]) {
     if (wide) await useWideFont(p);
@@ -67,8 +67,9 @@ async function assertFits(name, { setupOpen = false } = {}) {
     console.log(`  fit ${name}${wide ? ' (wide font)' : ''}: page ${m.page}, inside ${m.inner}, sideways ${m.side}`);
     if (m.inner < 0) misfits.push(`${name}: the page part is missing`);
     if (m.page > 0) misfits.push(`${name}: the page scrolls by ${m.page} px${wide ? ' (wide font)' : ''}`);
-    // With the list "Noch offen" opened, the part below the head may scroll inside; the page itself never scrolls.
-    if (m.inner > 1 && !setupOpen) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
+    // Something on top of the tiles (help for the empty start, opened list, warnings) may make the part below the
+    // head scroll inside since everything is open (card BA80B97A); the page itself never scrolls.
+    if (m.inner > 1 && !mayScroll) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
     if (m.side > 0) misfits.push(`${name}: scrolls sideways${wide ? ' (wide font)' : ''}`);
   }
 }
@@ -115,14 +116,16 @@ const setupToggle = setupRegion.getByRole('button', { name: 'Alle anzeigen' });
 assert.equal(await setupToggle.getAttribute('aria-expanded'), 'false', 'the open steps start closed');
 assert.equal(await setupRegion.getByRole('link', { name: 'Mailserver einrichten' }).count(), 1, 'the first step stays reachable in the closed line');
 assert.equal(await setupRegion.getByRole('listitem').count(), 0, 'closed: no single steps are listed');
-await assertFits('empty (first start, steps closed)', { chartsOnly: true });
-await images('empty', 'Hier prüfen: Leere Übersicht. „Noch offen“ ist eine Zeile mit dem ersten Schritt, darunter bleiben Zahlen und Diagramme ohne Scrollen sichtbar.');
+// The help for the empty start stands above the tiles (card BA80B97A), so this one state may scroll inside.
+await p.getByTestId('no-recipients').waitFor();
+await assertFits('empty (first start, steps closed)', { mayScroll: true });
+await images('empty', 'Hier prüfen: Leere Übersicht. „Noch offen“ ist eine Zeile mit dem ersten Schritt, darunter die Hilfe für den Anfang, Zahlen und Diagramme.');
 // Opening shows every step with its action; closing returns to the single line.
 await setupToggle.click();
 await setupRegion.getByRole('button', { name: 'Zuklappen' }).waitFor();
 assert.equal(await setupRegion.getByRole('listitem').count(), 4, 'opened: all four steps are listed');
 assert.equal(await setupRegion.getByRole('link', { name: 'Mailserver einrichten' }).count(), 1, 'the first step appears once when opened');
-await assertFits('empty (first start, steps open)', { setupOpen: true });
+await assertFits('empty (first start, steps open)', { mayScroll: true });
 await images('setup-open', 'Hier prüfen: „Noch offen“ aufgeklappt, jeder Schritt mit seinem Knopf. „Zuklappen“ macht wieder eine Zeile daraus.');
 await setupRegion.getByRole('button', { name: 'Zuklappen' }).click();
 await setupRegion.getByRole('button', { name: 'Alle anzeigen' }).waitFor();
@@ -258,7 +261,7 @@ assert.match(await warnLine.innerText(), /2 Hinweise/);
 // The closed line says the same number as the opened list (both come from the warning), never "0".
 assert.match(await warnLine.innerText(), /2 Hinweise: 2 Empfänger nicht erreichbar/);
 assert.doesNotMatch(await warnLine.innerText(), /\b0 /);
-await assertFits('two warnings, closed');
+await assertFits('two warnings, closed', { mayScroll: true });
 // Two domains to check are named, not the same words twice.
 const usual = WARNINGS.splice(
   0,
@@ -295,7 +298,7 @@ await openOverview();
 await line.getByText(/^„.+“ wird gerade gesendet\.$/).waitFor();
 assert.match(await line.getByRole('link', { name: 'Ansehen' }).getAttribute('href'), /\/admin\/campaigns\/\d+$/);
 assert.match(await p.getByTestId('last-send').innerText(), /30 von 40 gesendet/);
-await assertFits('a send on its way');
+await assertFits('a send on its way', { mayScroll: true });
 await images('sending', 'Hier prüfen: Ein Newsletter ist unterwegs. Die Zeile oben nennt ihn, „Letzter Versand“ zeigt den Fortschritt in Orange.');
 await p.unroute(/\/admin\/api\/overview(\?|$)/);
 await openOverview();

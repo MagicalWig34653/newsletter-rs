@@ -538,10 +538,12 @@
     </p>
   {/if}
   {#if d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0}
-    <section class="{card} mb-3 px-5 py-4" data-testid="no-recipients">
-      <h2 class="m-0 text-lg">Noch keine Empfänger.</h2>
-      <p class="m-0 mt-1 text-muted-foreground">Legen Sie ein Anmeldeformular an oder importieren Sie eine vorhandene Liste.</p>
-      <div class="mt-3 flex flex-wrap gap-2">
+    <section class="{card} mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3" data-testid="no-recipients">
+      <div class="min-w-0 flex-1 basis-72">
+        <h2 class="m-0 text-lg">Noch keine Empfänger.</h2>
+        <p class="m-0 text-sm text-muted-foreground">Legen Sie ein Anmeldeformular an oder importieren Sie eine vorhandene Liste.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
         {#if app.darf('kontakte.lesen')}<Button variant="outline" class="max-lg:h-11" href={href('/forms')}>Formular anlegen</Button>{/if}
         {#if app.darf('import.ausfuehren')}<Button variant="outline" class="max-lg:h-11" href={href('/import')}>Liste importieren</Button>{/if}
       </div>
@@ -647,7 +649,8 @@
         {#if layoutError}
           <div class="mb-3"><Meldung art="warnung">Ihre Anordnung konnte nicht geladen werden; hier steht der Standard. <button type="button" class="quiet-link" onclick={loadLayout}>Erneut versuchen</button></Meldung></div>
         {/if}
-        {#if arranging && tooTall}
+        <!-- Not on the untouched standard: with a started draft that one is taller than a small laptop by itself. -->
+        {#if arranging && tooTall && layout?.customized}
           <p class="m-0 mb-3 text-sm text-muted-foreground" data-testid="too-tall">Passt nicht mehr ohne Scrollen auf den Bildschirm. Kleinere Kacheln helfen.</p>
         {/if}
         {@render inhalt(d, mailServerMissing)}

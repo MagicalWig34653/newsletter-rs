@@ -98,7 +98,7 @@ await button('Fertig').waitFor();
 // Warnings are not a tile: they stay on top and have nothing to move or remove.
 assert.equal(await p.getByTestId('warnings').getByRole('button', { name: /entfernen|verschieben/ }).count(), 0);
 assert.equal(await p.getByTestId('tiles').getByTestId('warnings').count(), 0);
-assert.equal(await p.getByTestId('too-tall').count(), 0, 'the standard fits, also while arranging');
+assert.equal(await p.getByTestId('too-tall').count(), 0, 'no hint on the untouched standard');
 await images('arrange', {
   desktop: 'Hier prüfen: Übersicht, „Anpassen“ (Rechner). Jede Kachel hat oben Griff, Größe und ×. Hinweise bleiben oben.',
   phone: 'Hier prüfen: Übersicht, „Anpassen“ (Handy). Verschieben mit ↑ ↓, daneben Größe und ×.',
