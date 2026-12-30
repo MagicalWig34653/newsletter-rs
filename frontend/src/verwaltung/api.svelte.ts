@@ -177,11 +177,18 @@ function kundeMerken(id: number | null) {
   }
 }
 
+/** Before the tab drops what it holds: what saves by itself is stored first (it needs the session and the newsletter it
+ *  was typed in), and each thing that would be lost (the page's own input, a draft left unstored) is asked about. */
+async function mayLeave(): Promise<boolean> {
+  if (leave.ask && !leave.ask()) return false;
+  if (leave.settle && !(await leave.settle()) && !confirmDrop()) return false;
+  return mayDropLeftDrafts();
+}
+
 /** Choose another customer: reload the page, so nothing of the previous one stays. */
-export function kundeWechseln(id: number): boolean {
-  // Ask before the choice is remembered: a person who stays keeps working in this newsletter.
-  // The page's own input and a draft left unstored are two things to lose: each is asked about.
-  if ((leave.ask && !leave.ask()) || !mayDropLeftDrafts()) return false;
+export async function kundeWechseln(id: number): Promise<boolean> {
+  // Before the choice is remembered: a person who stays keeps working in this newsletter.
+  if (!(await mayLeave())) return false;
   leave.agreed = true; // the reload below must not ask a second time
   kundeMerken(id);
   location.assign(BASIS);
@@ -363,10 +370,7 @@ export async function adminRequest<T>(method: 'GET' | 'POST', path: string, payl
 
 export async function abmelden() {
   // Ask while still signed in; afterwards the page is gone anyway.
-  if (leave.ask && !leave.ask()) return;
-  // What the open page is still saving needs the session: finish it first, or ask.
-  if (leave.settle && !(await leave.settle()) && !confirmDrop()) return;
-  if (!mayDropLeftDrafts()) return;
+  if (!(await mayLeave())) return;
   leave.ask = null;
   await anfrage('POST', 'sign-out');
   kundeMerken(null);
