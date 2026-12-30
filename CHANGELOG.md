@@ -5,6 +5,16 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Fehler behoben: Bestätigungs-Mail steht im Editor so, wie sie ankommt
+- „Mittig“ und „Rechts“ beim Logo sind jetzt auch beim Gestalten zu sehen, und beim Logo oben ist keine Ausrichtung
+  mehr gedrückt, die es gar nicht hat.
+- „Falls der Knopf nicht geht“ kommt in der Mail an, egal wo die Zeile steht. Ohne Knopf sagt der Editor, dass sie fehlt.
+- Fehlt der Bestätigungslink in der Mail, lässt sie sich auch mit selbst geschriebener Textfassung nicht übernehmen.
+- Am Handy bleibt das angetippte Teil über den Einstellungen sichtbar. Am Rechner ist die Mail breiter.
+- Ein neu hochgeladenes Bild ist gleich ausgewählt, ohne zweites Fenster.
+- Platzhalter stehen mit Namen statt mit Codes da.
+- Ein Klick auf eine einzeilige Zeile wählt sie aus, statt „Baustein einfügen“ zu öffnen.
+
 ### Behoben: Senden
 - Ging eine Test-Mail nicht raus, zeigt der Entwurf beim Wiederkommen nicht mehr „Geschickt an …“. Der Code einer früher
   angekommenen Test-Mail gilt weiter.

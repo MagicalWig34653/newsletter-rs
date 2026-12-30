@@ -61,7 +61,7 @@
   askBeforeLeaving(() => dirty || !!unstored);
   /** Required placeholders that are missing (the confirmation or unsubscribe link): they block test and publish. */
   const missingRequired = $derived(
-    (mail?.placeholders ?? []).filter((p) => p.required && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)))),
+    (mail?.placeholders ?? []).filter((p) => p.required && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)) || (isWhole(blocks) && !JSON.stringify(blocks).includes(p.code)))),
   );
   const locked = $derived(missingRequired.length > 0);
   const canPublish = $derived(
@@ -261,7 +261,7 @@
   const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
-<a class="mb-3 inline-flex items-center gap-1 text-sm" href={href('/reader-mails')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>
+<a class="mb-3 inline-flex items-center gap-1 text-sm max-lg:min-h-11" href={href('/reader-mails')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>
 
 {#if missing}
   <PageHeader title="Mails an Leser" description="" />
@@ -322,8 +322,8 @@
       <Preview pfad="signup-mails/{mailKey}/preview" betreff={subject} {text} {html} {blocks} {textManual} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand." />
     {/if}
   {/snippet}
-  <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
-    <div class="flex min-w-0 flex-col gap-6">
+  <div class="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:items-start">
+    <div class="flex min-w-0 flex-col gap-6 2xl:col-start-1">
       {#if mail!.kind === 'welcome'}
         <section class="flex flex-col gap-1.5 rounded-xl border p-5">
           <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -383,7 +383,7 @@
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}
         {#if !isPage}
-          <TextVersion bind:text bind:textManual auto={!!blocks} error={fieldErrors.text ?? null} note={textNote} />
+          <TextVersion bind:text bind:textManual auto={!!blocks} marks={mail!.placeholders} error={fieldErrors.text ?? null} note={textNote} />
         {/if}
         <div class="flex flex-col gap-2">
           <span id="placeholders-title" class="text-sm font-medium">Platzhalter</span>
@@ -391,9 +391,8 @@
           <ul class="m-0 flex list-none flex-wrap gap-2 p-0" aria-labelledby="placeholders-title">
             {#each mail!.placeholders as ph (ph.code)}
               <li>
-                <button type="button" class="inline-flex min-h-9 flex-wrap items-center gap-x-2 rounded-md border px-2.5 py-1 text-left text-sm hover:bg-muted" onclick={() => void copy(ph.code)}>
+                <button type="button" class="inline-flex min-h-9 flex-wrap items-center gap-x-2 rounded-md border px-2.5 py-1 text-left text-sm hover:bg-muted" title="{ph.label} kopieren" onclick={() => void copy(ph.code)}>
                   <span>{ph.label}</span>
-                  <code class="text-xs text-muted-foreground">{ph.code}</code>
                   {#if ph.required}<span class="text-xs font-medium">Pflicht</span>{/if}
                   <Copy size={14} aria-hidden="true" class="text-muted-foreground" />
                 </button>
@@ -402,10 +401,8 @@
           </ul>
         </div>
       </form>
-
-      {#if wide}{@render editorPreview()}{/if}
     </div>
-    <div class="flex min-w-0 flex-col gap-6 xl:sticky xl:top-[76px]">
+    <div class="flex min-w-0 flex-col gap-6 2xl:sticky 2xl:top-[76px] 2xl:col-start-2 2xl:row-span-2 2xl:row-start-1">
       <section class="flex flex-col gap-3 rounded-xl border p-5" aria-labelledby="steps-title">
         <h2 id="steps-title" class="m-0 text-base">Prüfen und übernehmen</h2>
         {#if isPage}
@@ -431,6 +428,8 @@
         {/if}
       </section>
     </div>
+    <!-- Under the editor: from 1536 px the actions stand beside both, below that between editor and preview. -->
+    {#if wide}<div class="min-w-0 2xl:col-start-1">{@render editorPreview()}</div>{/if}
   </div>
 
   <Dialog.Root bind:open={resetOpen}>

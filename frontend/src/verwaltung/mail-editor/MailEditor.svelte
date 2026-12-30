@@ -166,11 +166,22 @@
     settingsBox?.parentElement?.scrollTo({ top: 0 });
     settingsBox?.scrollIntoView({ block: 'nearest' });
   }
-  /** Chooses a block and brings its settings into view: beside the mail on a computer, above it on a phone. */
+  /** On a phone the settings are a sheet over the lower edge, so the chosen part stays in view above it. */
+  let phone = $state(false);
+  onMount(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    phone = mq.matches;
+    const on = (e: MediaQueryListEvent) => (phone = e.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  });
+  const blockElement = (i: number) => stage?.querySelectorAll('[data-testid="mail-block"]')[i];
+  /** Chooses a block and brings its settings into view: beside the mail on a computer, under it on a phone. */
   async function pick(i: number) {
     selected = i;
     await tick();
-    showSettings();
+    if (phone) blockElement(i)?.scrollIntoView({ block: 'start' });
+    else showSettings();
   }
   let keys = $state<number[]>([]);
   let nextKey = 0;
@@ -288,8 +299,8 @@
     adding = null;
     // The new block comes into view in the mail; its settings stand at the top of the tools.
     void tick().then(() => {
-      stage?.querySelectorAll('[data-testid="mail-block"]')[at]?.scrollIntoView({ block: 'center' });
-      showSettings();
+      blockElement(at)?.scrollIntoView({ block: phone ? 'start' : 'center' });
+      if (!phone) showSettings();
     });
   }
   function add(type: BlockType, part?: Part) {
@@ -543,6 +554,7 @@
   const iconButton = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted disabled:cursor-default disabled:opacity-40 aria-pressed:border-foreground aria-pressed:bg-muted';
   // Compact gives way to the full tools in fullscreen: the page's menu cannot be reached there.
   const small = $derived(compact && !full);
+  const sheet = $derived((small || phone) && mode === 'design' && editable && selected !== null && !!blocks?.[selected]);
   // Where this mail is worked on; every other view offers the way back.
   const home = $derived<Mode>(!editable ? 'preview' : blocks || !html.trim() ? 'design' : textEdit ? 'text' : 'html');
   $effect(() => {
@@ -611,9 +623,10 @@
     {#if !small && ai && editable && mode !== 'preview'}
       <button type="button" class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted {ai.available ? '' : 'text-muted-foreground'}" aria-haspopup="dialog" aria-describedby={ai.available ? undefined : 'ai-locked-hint'} onclick={openAi} data-testid="ai-open" data-locked={ai.available ? undefined : 'true'}>
         {#if ai.available}<Sparkles size={15} aria-hidden="true" />{:else}<Lock size={15} aria-hidden="true" />{/if}
-        KI-Hilfe
+        <span class="max-sm:sr-only">KI-Hilfe</span>
       </button>
-      {#if !ai.available}<span id="ai-locked-hint" class="text-xs text-muted-foreground" data-testid="ai-locked-hint">In den Einstellungen einrichten</span>{/if}
+      <!-- Read out with the button; the dialog it opens says the same, so no loose words stand in the bar. -->
+      {#if !ai.available}<span id="ai-locked-hint" class="sr-only" data-testid="ai-locked-hint">In den Einstellungen einrichten</span>{/if}
     {/if}
     {#if !small && (mode === 'design' || mode === 'text' || (mode === 'preview' && (!editable || target === 'page')))}
       <div class="flex gap-1" role="group" aria-label="Breite">
@@ -624,11 +637,11 @@
     <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
       {#if shownSave && !small}<span class="text-sm {shownSave.problem ? 'font-medium text-destructive' : 'text-muted-foreground max-2xl:sr-only'}" role="status" data-testid="save-state">{shownSave.status}</span>{/if}
       {#if onhistory && !small}
-        <Button type="button" variant="outline" size="sm" title="Frühere Fassungen" onclick={onhistory}><History size={16} aria-hidden="true" /><span>Frühere Fassungen</span></Button>
+        <Button type="button" variant="outline" size="sm" title="Frühere Fassungen" onclick={onhistory}><History size={16} aria-hidden="true" /><span class="max-sm:sr-only">Frühere Fassungen</span></Button>
       {/if}
       {#if !small}
         <Button type="button" variant="outline" size="sm" title={full ? 'Vollbild beenden' : 'Vollbild'} onclick={() => (full = !full)}>
-          {#if full}<Minimize2 size={16} aria-hidden="true" /><span>Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span>Vollbild</span>{/if}
+          {#if full}<Minimize2 size={16} aria-hidden="true" /><span class="max-sm:sr-only">Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span class="max-sm:sr-only">Vollbild</span>{/if}
         </Button>
       {/if}
       {#if shownSave && (toolbarSave || !small)}
@@ -645,11 +658,13 @@
            On a computer the column stays beside the mail, sticks below the toolbar and scrolls on its own. Below that, with no block chosen, the
            column follows the mail, so that writing comes first. -->
       {#if !small}
-      <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4 {blocks && selected !== null && blocks[selected] ? '' : 'max-lg:order-last'} lg:sticky lg:top-(--mail-bar) lg:max-h-[calc(100dvh-12rem-var(--mail-bar))] lg:self-start lg:overflow-y-auto" aria-label="Bausteine">
-        {#if blocks && selected !== null && blocks[selected]}
+      <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4 {!sheet && blocks && selected !== null && blocks[selected] ? '' : 'max-lg:order-last'} lg:sticky lg:top-(--mail-bar) lg:max-h-[calc(100dvh-12rem-var(--mail-bar))] lg:self-start lg:overflow-y-auto" aria-label="Bausteine">
+        {#if sheet}
+          <!-- The settings are in the sheet at the bottom. -->
+        {:else if blocks && selected !== null && blocks[selected]}
           <div class="scroll-mt-20 border-b pb-4" bind:this={settingsBox}>
             {#key keys[selected]}
-              <BlockSettings {target} defaults={partDefaults} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
+              <BlockSettings {target} defaults={partDefaults} flush={flushLogo && selected === (hasPage ? 1 : 0)} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
             {/key}
           </div>
         {:else if blocks?.length}
@@ -689,14 +704,14 @@
         </div>
       </div>
     </div>
-    {#if blockOpen && selected !== null && blocks?.[selected]}
-        <div class="block-panel {settingsTarget ? 'rounded-xl border p-4' : 'block-sheet'}" data-testid="block-panel" bind:this={settingsBox} use:portal={settingsTarget}>
+    {#if sheet && selected !== null && blocks?.[selected]}
+        <div class="block-panel {small && settingsTarget ? 'rounded-xl border p-4' : 'block-sheet'}" data-testid="block-panel" bind:this={settingsBox} use:portal={small ? settingsTarget : null}>
           <div class="mb-2 flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" size="sm" class="pointer-coarse:h-11" onclick={() => (adding = (selected ?? 0) + 1)}><Plus size={14} aria-hidden="true" />Darunter einfügen</Button>
             <Button type="button" variant="outline" size="sm" class="ml-auto pointer-coarse:h-11" onclick={() => (selected = null)}>Fertig</Button>
           </div>
           {#key keys[selected]}
-            <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
+            <BlockSettings {target} defaults={partDefaults} flush={flushLogo && selected === (hasPage ? 1 : 0)} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
           {/key}
         </div>
     {/if}
@@ -955,6 +970,22 @@
     flex: none;
     height: max(20rem, calc(100dvh - 19rem));
   }
+  /* The logo of the confirmation mail follows its alignment on the canvas too. */
+  .mail-card :global(.nl-logo img) {
+    display: inline-block;
+  }
+  /* A part brought into view on a phone stands below the bar and its own buttons. */
+  @media (max-width: 639px) {
+    .mail-stage :global([data-testid='mail-block']) {
+      scroll-margin-top: calc(72px + var(--mail-bar, 0px) + 48px);
+    }
+    .block-sheet {
+      max-height: 50dvh !important;
+    }
+    :global(body:has(.block-sheet) .mail-toolbar .mail-save) {
+      display: none;
+    }
+  }
   .compact .mail-block {
     outline: 1px dashed #c4c8d0;
   }
@@ -1095,7 +1126,8 @@
   .drop-line.flush .add-between:not(:focus-visible) {
     pointer-events: none;
   }
-  .mail-slot:hover > .drop-line.flush .add-between {
+  /* Only on the seam itself: across the whole slot it would take the clicks meant for a block of one line. */
+  .drop-line.flush:hover .add-between {
     pointer-events: auto;
   }
   /* The bar of the chosen block sits on the right of this line: „+ Baustein“ moves to the left, out from under it. */
