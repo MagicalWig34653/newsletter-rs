@@ -110,6 +110,23 @@ await gone(p.getByTestId('block-palette'), 'the eight blocks before anybody aske
 await gone(button('KI-Hilfe'), 'the AI help outside of the menu');
 await shot('new-draft');
 await button('Überschrift und Text').click();
+// The settings of the block lie beside the sidebar, never under it (card 2E274AA8).
+for (const size of [DESKTOP, { width: 1024, height: 768 }]) {
+  await p.setViewportSize(size);
+  const covered = await p.getByTestId('block-panel').evaluate((panel) => {
+    return [...panel.querySelectorAll('button, label, input, textarea, select, summary')]
+      .filter((e) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 1)
+      .filter((e) => {
+        e.scrollIntoView({ block: 'nearest' });
+        const r = e.getBoundingClientRect();
+        return !panel.contains(document.elementFromPoint(r.left + 2, r.top + r.height / 2));
+      })
+      .map((e) => e.textContent.trim().slice(0, 30) || e.tagName);
+  });
+  assert.deepEqual(covered, [], `settings of a block under something else at ${size.width} px`);
+}
+await p.setViewportSize(DESKTOP);
+await shot('new-draft-block');
 await p.getByRole('textbox', { name: 'Betreff' }).fill(SUBJECT);
 await onlyPrimary(['Entwurf anlegen'], 'the new draft with a beginning');
 await button('Entwurf anlegen').click();
@@ -210,6 +227,20 @@ await p.waitForFunction(() => {
 });
 await codeField.fill('123456');
 await onlyPrimary(['An 3 Personen senden'], 'the draft on a phone after the test mail');
+// "Versand" stands above the mail now: a view chosen under "⋯" has to come into sight (card 2E274AA8).
+for (const [name, target] of [['Vorschau', p.getByRole('region', { name: 'Vorschau' })], ['HTML', p.getByLabel('HTML der Mail')]]) {
+  await p.evaluate(() => scrollTo(0, 0));
+  await more.click();
+  await menu.getByRole('button', { name, exact: true }).click();
+  await target.waitFor();
+  const seen = await p.getByTestId('mail-editor').evaluate((e) => new Promise((done) => {
+    const started = Date.now();
+    const look = () => (e.getBoundingClientRect().top < innerHeight * 0.4 ? done(true) : Date.now() - started > 3000 ? done(false) : setTimeout(look, 50));
+    look();
+  }));
+  assert.ok(seen, `"${name}" changes the page out of sight on a phone`);
+  await button('Zurück zur Mail').click();
+}
 await p.setViewportSize(DESKTOP);
 
 // ---------------------------------------------------------------- Code, a wrong one first, then sent
