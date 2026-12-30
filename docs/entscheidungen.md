@@ -4941,6 +4941,19 @@ security products, and Firefox or Safari engines as the scanner.
   a form listed „ohne Bot-Schutz“ that opens with the Torwache preselected, the sentence about the axis when it does start at 0,
   „Kopiert“ over the text below it for a moment. The report lists them all (R01 to R14).
 
+## 2026-12-30 – Draft on the real page, short code (card 656D40E8, part 2)
+
+- **Decision:** a link with a random token shows the draft on the website for an hour, instead of a sign-in there.
+  **Reason:** the website knows nobody of the administration, and the link also works on a phone or for a colleague. Who
+  opens it sees a draft, nothing more; the form there sends nothing.
+- **Decision:** the link follows the draft instead of freezing it. **Reason:** correct, reload the page, look again.
+- **Decision:** the page of the link must belong to a website entered under „Schutz vor Bots“. **Reason:** the token goes to
+  the website in the address; it must not reach a foreign one.
+- **Decision:** the code for „Felder auf der Website“ lost its explanations and the second copy of the identifier; they
+  stand below the code now. Codes given out by 1.2.0 and earlier are kept as fixtures and must keep signing people up.
+- **Decision:** the room for the form is an estimate from its parts, one value for a phone and one for a computer.
+  **Reason:** the exact height depends on the CSS of the website; a little too much or too little jumps less than nothing.
+
 ## 2026-12-30 – A test mail that does not go out leaves the tested state as it was
 
 Decision: When sending the test mail fails, the tested version, the code and the count of wrong entries go back to
@@ -4980,7 +4993,7 @@ was already remembered; who stayed lost the draft from view and the last input, 
   the tiles. This replaces the folded figures of card BB05585F (28./29.12.). **Reason:** with the simple tiles of
   FBC41CA2 „Ausführlich“ showed less than „Einfach“.
 - **„Angefangen“ with „Weiterschreiben“ is a tile** (`started_draft`, on top by default, M or L, right
-  `versand.bearbeiten`). Without a started draft it takes no room; while arranging it says so. Migration 0104 puts it on
+  `versand.bearbeiten`). Without a started draft it takes no room; while arranging it says so. Migration 0105 puts it on
   top of every saved arrangement once; whoever removes it keeps it removed.
 - **The fixed cards „Zuletzt gesendet“ and „N Personen bekommen den Newsletter“ are gone,** both exist as tiles. Above
   the tiles stay what is no tile: warnings, „Noch offen“, the missing right to write, „Nächster Versand“ (also without
@@ -4989,3 +5002,25 @@ was already remembered; who stayed lost the draft from view and the last input, 
   may scroll inside on a 1280×800 laptop; the page itself never does. This narrows card CF59EC27 for this view only.
   The hint „Passt nicht mehr ohne Scrollen“ appears only for an own arrangement, not on the untouched standard.
 - **„Einfach“ is unchanged.**
+
+## 2026-12-24 – HIG-Prüfung der Laborglas-Seiten (Karte 84A94CEE)
+
+- **Entscheidung:** Je Seite höchstens ein orangefarbener Hauptknopf; Knöpfe in Listenzeilen („Einbau und Test“,
+  „DNS-Einträge“) und „Überschrift und Text“ im leeren Editor sind ruhig. **Grund:** Farbregel von Laborglas und HIG
+  (eine hervorgehobene Aktion je Ansicht); ein Browsertest in `e2e/layout.mjs` hält das fest.
+- **Entscheidung:** Editor-Werkzeugleiste (32 px) und Seitenmenü (40 px) bleiben unter 44 px. **Grund:** Sie haben
+  eigene Karten (7A0B5C05, BDCDE5EA, BB05585F); die Prüfung nennt sie nur.
+- **Entscheidung:** „Versände vergleichen“ zeigt nur die Balken mit Datum, Betreff und Zahlen, keine Tabelle mehr.
+  **Grund:** Sie wiederholte jede Zahl und brach am Handy Wörter auseinander (24.12.2026, Abnahme).
+- **Entscheidung:** Die Einbau-Anleitung eines Formulars hat zwei Teile: Schritte für alle, darunter zugeklappt „Für die
+  Webentwicklung“ (Klassen, Schlüssel). Über MCP kommt beides als ein Text. **Grund:** Laien verstanden den Block nicht.
+  **Abgelöst (30.12.2026):** Karte 656D40E8 hat die Anleitung neu gefasst (kurzer Satz oben, Hinweis unter dem Code,
+  kurzer Code); die zwei Teile entfallen.
+
+## 2026-12-25 – Ladefehler in jeder Ansicht im Bild (Karte 84A94CEE, Nacharbeit)
+
+- **Entscheidung:** `make release-images` nimmt den Ladefehler jeder Ansicht und jedes Dialogs auf, der selbst etwas lädt.
+  Eine Ansicht, die dabei nicht wie beschrieben erscheint, bricht den Lauf am Ende ab. **Grund:** Abnahme f-46645ce2,
+  Befund A: Die Doku nannte mehr, als die Bilder zeigten.
+- **Entscheidung:** Beim Aussuchen von Logo und Symbol der Verwaltung entfällt „Beschreibung fehlt“. **Grund:** Die
+  Bildbeschreibung spielt dort keine Rolle (Abnahme f-46645ce2, Befund B).

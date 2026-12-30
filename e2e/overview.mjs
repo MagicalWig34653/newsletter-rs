@@ -360,12 +360,15 @@ await dialog.waitFor({ state: 'detached' });
 
 // The sends: one row each, delivered and failed as in the endpoint.
 await p.getByTestId('chart-open-sends').click();
-await dialog.getByTestId('chart-table').waitFor();
+await dialog.getByTestId('send-bar').first().waitFor();
 assert.equal(await dialog.getByTestId('send-bar').count(), 4);
 assert.ok((await dialog.getByTestId('send-bar').filter({ hasText: 'Herbstprogramm' }).innerText()).includes(nightlyDay),
   `the night send shows the German day ${nightlyDay}`);
-rows = await table('sends');
-assert.deepEqual(rows.map((r) => [r[0], r[2], r[3]]), s30.sends.map((x) => [x.subject, de(x.delivered), de(x.failed)]));
+const bars = await dialog.getByTestId('send-bar').allInnerTexts();
+s30.sends.forEach((x, i) => {
+  for (const part of [x.subject, `${de(x.delivered)} zugestellt`, `${de(x.failed)} gescheitert`]) assert.ok(bars[i].includes(part), `bar ${i} misses ${part}: ${bars[i]}`);
+});
+assert.equal(await dialog.getByTestId('chart-table').count(), 0, 'the sends stand once');
 await p.keyboard.press('Escape');
 await dialog.waitFor({ state: 'detached' });
 
@@ -430,6 +433,28 @@ assert.ok(ys[0][1] < ys[1][1], 'the charts stand below each other on a phone');
 for (const which of ['subscribers', 'changes', 'sends']) {
   await p.getByTestId(`chart-open-${which}`).click();
   const phoneDialog = p.getByTestId('chart-dialog');
+  // The sends stand once, as bars with their whole names (card 84A94CEE).
+  if (which === 'sends') {
+    await phoneDialog.getByTestId('send-bar').first().waitFor();
+    assert.equal(await phoneDialog.getByTestId('chart-table').count(), 0, 'the phone repeats the sends as a table');
+    const short = await phoneDialog.getByTestId('send-bar').evaluateAll((rows) => rows.flatMap((r) => [...r.querySelectorAll('[title]')]).filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+    assert.deepEqual(short, [], 'send names are cut off on a phone');
+    // A long word in a subject stays whole. Put into the page, so the tiles measured above keep their short subjects.
+    const broken = await phoneDialog.getByTestId('send-bar').locator('span[title]').evaluateAll((cells) => cells.flatMap((cell) => {
+      cell.textContent = 'Frühlingsfest im April';
+      const node = cell.firstChild;
+      return [...node.textContent.matchAll(/\p{L}{2,}/gu)].filter((word) => {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
+      }).map((word) => word[0]);
+    }));
+    assert.deepEqual(broken, [], 'words broken across lines on a phone');
+    await p.keyboard.press('Escape');
+    await phoneDialog.waitFor({ state: 'detached' });
+    continue;
+  }
   await phoneDialog.getByTestId('chart-table').waitFor();
   const cut = await phoneDialog.evaluate((d) => {
     const box = d.getBoundingClientRect();
@@ -440,20 +465,18 @@ for (const which of ['subscribers', 'changes', 'sends']) {
   });
   assert.ok(cut.wider <= 1 && !cut.outside.length, `${which}: the large view is cut off on a phone: ${JSON.stringify(cut)}`);
   // A long word in a subject stays whole. Put into the page, so the tiles measured above keep their short subjects.
-  const broken = await phoneDialog.getByTestId('chart-table').locator('tbody th').evaluateAll((cells, sends) => cells.flatMap((cell) => {
+  const broken = await phoneDialog.getByTestId('chart-table').locator('tbody th').evaluateAll((cells) => cells.flatMap((cell) => {
     const node = [...cell.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
-    if (node && sends) node.textContent = 'Frühlingsfest im April';
     return node ? [...node.textContent.matchAll(/\p{L}{2,}/gu)].filter((word) => {
       const range = document.createRange();
       range.setStart(node, word.index);
       range.setEnd(node, word.index + word[0].length);
       return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
     }).map((word) => word[0]) : [];
-  }), which === 'sends');
+  }));
   assert.deepEqual(broken, [], `${which}: words broken across lines on a phone`);
-  // Every date in the table stays on one line (it used to break into three on a phone): the first column, with the sends the second.
-  const dateColumn = which === 'sends' ? 1 : 0;
-  const dateHeights = await phoneDialog.getByTestId('chart-table').locator('tbody tr').evaluateAll((rows, i) => rows.map((r) => { const t = document.createRange(); t.selectNodeContents(r.children[i]); return Math.round(t.getBoundingClientRect().height); }), dateColumn);
+  // Every date in the table stays on one line (it used to break into three on a phone).
+  const dateHeights = await phoneDialog.getByTestId('chart-table').locator('tbody tr').evaluateAll((rows) => rows.map((r) => { const t = document.createRange(); t.selectNodeContents(r.children[0]); return Math.round(t.getBoundingClientRect().height); }));
   assert.ok(dateHeights.length > 0 && Math.max(...dateHeights) <= 24, `${which}: a date breaks into several lines on a phone: ${dateHeights}`);
   await p.keyboard.press('Escape');
   await phoneDialog.waitFor({ state: 'detached' });

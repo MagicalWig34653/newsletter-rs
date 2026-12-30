@@ -69,7 +69,7 @@
 - `make schedule-images` – scheduled send (plan, change, cancel, goes out by itself), 390 px and desktop, light and
   dark (`target/scheduled-send-images/`), also a browser test
 - `make form-template-images` – HTML of the sign-up forms (editor, preview in three states, publishing, versions, own
-  HTML of a form), 390 px and desktop, light and dark (`target/form-template-images/`), also a browser test
+  HTML of a form), phone, tablet and desktop, light and dark (`target/form-template-images/`), also a browser test
 - `make rights-images` – images of the limits when granting and removing rights (`docs/bilder/rights/`)
 - `make signup-mail-images` – images of the page “Mails an Leser” (mails and pages to readers) including states (`docs/bilder/signup-mails/`), also a browser test
 - `make system-mail-images` – the four system mails and reader pages as readers get them, phone and desktop, light and

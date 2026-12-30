@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { anfrage } from './api.svelte';
+  import Ladefehler from './Ladefehler.svelte';
   import Meldung from './Meldung.svelte';
   import Laden from './Laden.svelte';
   import { Button } from '$lib/components/ui/button';
@@ -143,8 +144,7 @@
 
 {#if body}
   {#if fehler}
-    <Meldung>{fehler} Ihre Eingaben sind nicht verloren.</Meldung>
-    <div><Button type="button" variant="outline" onclick={() => void laden()}>Erneut versuchen</Button></div>
+    <Ladefehler message={`${fehler} Ihre Eingaben sind nicht verloren.`} retry={laden} />
   {:else if !url}
     <Laden form="vorschau" text="Vorschau wird geladen …" />
   {:else}
@@ -155,8 +155,7 @@
   <h2 id="vorschau-titel" class="m-0 text-base">Vorschau</h2>
 
   {#if fehler}
-    <Meldung>{fehler} Ihre Eingaben sind nicht verloren.</Meldung>
-    <div><Button type="button" variant="outline" onclick={() => void laden()}>Erneut versuchen</Button></div>
+    <Ladefehler message={`${fehler} Ihre Eingaben sind nicht verloren.`} retry={laden} />
   {:else if !url}
     <Laden form="vorschau" text="Vorschau wird geladen …" />
   {:else}

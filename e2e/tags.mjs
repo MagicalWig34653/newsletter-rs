@@ -641,7 +641,7 @@ await bilder(p, 'forms-turnstile-error');
 await protectionChoice(/^(Ohne|Kein)/).check();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText(`Code für „${domainName}“`).waitFor();
-await editor.getByText(/innerhalb von <body>/).waitFor();
+await editor.getByText(/wo das Formular erscheinen soll.*Nach jeder Änderung bitte neu einfügen/).waitFor();
 const code = await editor.getByLabel('Code für die Website').inputValue();
 assert.ok(code.includes(`${BASE}/api/ways/`));
 await noTurnstile('Turnstile switched off again', code);
@@ -876,17 +876,13 @@ await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText(`Code für „${secured}“`).waitFor();
 const securedCode = await editor.getByLabel('Code für die Website').inputValue();
 if (process.env.SNIPPET_OUT) writeFileSync(process.env.SNIPPET_OUT, securedCode);
-assert.doesNotMatch(securedCode, /<script[^>]*\ssrc=/, 'the snippet has no script tag that loads api.js on its own');
+assert.deepEqual([...securedCode.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]), [`${BASE}/embed/v1.js`], 'one script line, none that loads api.js on its own');
 assert.doesNotMatch(securedCode, /class="cf-turnstile"/, 'no implicit widget');
 assert.match(securedCode, /<div class="nl-turnstile" data-sitekey="0x4AAAA-e2e"><\/div>/, 'Turnstile on: its widget');
-assert.match(securedCode, /challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/, 'Turnstile on: its script');
 assert.match(await editor.innerText(), /nl-turnstile \(Sicherheitsprüfung\)/, 'Turnstile on: the instructions name its class');
 await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
 {
-  // Three forms of the page; ids made unique so one page can hold them.
-  const publicId = securedCode.match(/id="nl-([^"]+)"/)[1];
-  const copy = (n) => securedCode.replaceAll(`nl-${publicId}`, `nl-${publicId}-${n}`);
   const stub = (counts) => `window.__ts = ${counts}; window.turnstile = { render(el, o) { window.__ts.renders++; setTimeout(() => o.callback('gut'), 5); return 'w' + window.__ts.renders; }, reset() { window.__ts.resets++; } };`;
   const run = async (name, html, implicitStub) => {
     const guest = await neueSeite();
@@ -914,9 +910,9 @@ await editor.waitFor({ state: 'hidden' });
   const before = await run('before', [1, 2, 3].map(oldForm).join('\n'));
   await before.guest.context().close();
   // After: the new snippet three times.
-  const after = await run('after', [1, 2, 3].map(copy).join('\n'));
+  const after = await run('after', Array(3).fill(securedCode).join('\n'));
   assert.deepEqual(after.atLoad, { apiRequests: 0, renders: 0 }, 'nothing is loaded or started while the page loads');
-  const forms = [1, 2, 3].map((n) => after.guest.locator(`#nl-${publicId}-${n}`));
+  const forms = [0, 1, 2].map((n) => after.guest.locator('form.nl-form').nth(n));
   await forms[0].getByLabel('E-Mail-Adresse').focus();
   await after.guest.waitForFunction(() => window.__ts?.renders === 1);
   assert.equal(after.count(), 1, 'api.js comes once');

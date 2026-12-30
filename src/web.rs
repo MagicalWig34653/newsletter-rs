@@ -1657,13 +1657,15 @@ async fn form_parts(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(public_id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> Response {
     // Every view of a page asks, and many readers may share one address: only a flood is turned away.
     let ip = client_ip(&headers, peer, &a.o.installation.proxys());
     let key = format!("form-parts:{}", limit_key(&ip));
     let mut r = if a.allow_n(&key, 600, chrono::Duration::minutes(1), (a.o.clock)()) {
-        match read_form_parts(&a, &headers, &public_id).await {
-            Ok(parts) => api(StatusCode::OK, json!({"parts": parts})),
+        let link = q.get("preview").map(String::as_str);
+        match read_form_parts(&a, &headers, &public_id, link).await {
+            Ok(answer) => api(StatusCode::OK, answer),
             Err(StoreError::NotFound) => form_not_found(),
             Err(e) => failure("Read form template", e),
         }
@@ -1684,18 +1686,34 @@ async fn read_form_parts(
     a: &App,
     headers: &HeaderMap,
     public_id: &str,
-) -> Result<Vec<serde_json::Value>, StoreError> {
+    link: Option<&str>,
+) -> Result<serde_json::Value, StoreError> {
     let (customer, way) = a.o.store.way_public(public_id).await?;
     if way.integration != crate::ways::Integration::Domain {
         return Err(StoreError::NotFound);
     }
     let store = a.o.store.fuer(customer);
-    let parts = crate::form_templates::published(&store, &a.o.public_url, &way).await?;
+    let (parts, preview) = match link {
+        Some(token) => {
+            let now = (a.o.clock)();
+            let (parts, preview) =
+                crate::form_templates::linked(&store, &a.o.public_url, &way, token, now).await?;
+            (parts, Some(preview))
+        }
+        None => {
+            let parts = crate::form_templates::published(&store, &a.o.public_url, &way).await?;
+            (parts, None)
+        }
+    };
     // A browser names the website it asks for; without that it is nobody's embed code.
     if headers.contains_key(header::ORIGIN) {
         crate::form_templates::seen(&store, &way, (a.o.clock)()).await?;
     }
-    Ok(parts.iter().map(crate::form_html::Part::json).collect())
+    let parts: Vec<_> = parts.iter().map(crate::form_html::Part::json).collect();
+    Ok(match preview {
+        Some(preview) => json!({"parts": parts, "preview": preview}),
+        None => json!({"parts": parts}),
+    })
 }
 
 async fn protection_script() -> Response {

@@ -150,8 +150,12 @@ async fn overview_layout_belongs_to_one_person_and_newsletter() {
         .await;
     assert_eq!(layout(&app, &anna).await["tiles"], tiles(&removed));
     let back_again = [("subscribed", "s"), ("started_draft", "m")];
-    app.ok_post(&anna, "overview/layout", json!({"tiles": tiles(&back_again)}))
-        .await;
+    app.ok_post(
+        &anna,
+        "overview/layout",
+        json!({"tiles": tiles(&back_again)}),
+    )
+    .await;
     assert_eq!(layout(&app, &anna).await["tiles"], tiles(&back_again));
     app.ok_post(&anna, "overview/layout", json!({"tiles": tiles(&mine)}))
         .await;
@@ -173,7 +177,11 @@ async fn overview_layout_belongs_to_one_person_and_newsletter() {
             .any(|e| e["id"] == "started_draft" && e["name"] == "Angefangen"),
         "{read}"
     );
-    let bens = [("last_send", "l"), ("started_draft", "l"), ("subscribed", "s")];
+    let bens = [
+        ("last_send", "l"),
+        ("started_draft", "l"),
+        ("subscribed", "s"),
+    ];
     let set = for_ben
         .layout(json!({"newsletter": first, "tiles": tiles(&bens)}))
         .await;
@@ -260,7 +268,7 @@ async fn overview_layout_gets_the_started_draft_tile_once_on_top() {
         app.ok_post(who, "overview/layout", json!({"tiles": stored}))
             .await;
     }
-    let migration = include_str!("../../migrations/0104_started_draft_tile.sql");
+    let migration = include_str!("../../migrations/0105_started_draft_tile.sql");
     for _ in 0..2 {
         sqlx::raw_sql(migration).execute(pool).await.unwrap();
     }
@@ -280,5 +288,8 @@ async fn overview_layout_gets_the_started_draft_tile_once_on_top() {
     app.ok_post(&anna, "overview/layout", json!({"tiles": []}))
         .await;
     sqlx::raw_sql(migration).execute(pool).await.unwrap();
-    assert_eq!(layout(&app, &anna).await["tiles"], tiles(&[("started_draft", "l")]));
+    assert_eq!(
+        layout(&app, &anna).await["tiles"],
+        tiles(&[("started_draft", "l")])
+    );
 }

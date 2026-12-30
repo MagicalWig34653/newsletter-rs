@@ -1,0 +1,156 @@
+<form class="nl-form" id="nl-__WAY__" action="https://newsletter.example.test/api/ways/__WAY__" method="post">
+  <input class="nl-email" type="email" name="email" placeholder="Ihre E-Mail" aria-label="E-Mail-Adresse" required autocomplete="email">
+  <label class="nl-consent"><input type="checkbox" name="consent" required> Ja, ich möchte den Newsletter erhalten. Ich kann mich jederzeit abmelden.</label>
+  <div class="nl-privacy"><a href="https://www.example.test/datenschutz" target="_blank" rel="noopener">Datenschutzerklärung</a></div>
+  <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" hidden style="display:none">
+  <div class="nl-check" data-sitekey="__SITEKEY__" data-form="__WAY__" data-action="signup" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap"></div>
+  <button class="nl-submit" type="submit">Eintragen</button>
+  <div class="nl-status" id="nl-__WAY__-status" role="status" style="min-height:4.5em;min-height:3lh"></div>
+</form>
+<script>
+(() => {
+  const form = document.getElementById("nl-__WAY__");
+  const status = form.querySelector(".nl-status");
+  // One line for every message: an error is an alert, all else a status.
+  const say = (text, failed) => {
+    status.setAttribute("role", failed ? "alert" : "status");
+    status.textContent = text;
+  };
+  // The script checks the fields itself, so the browser shows no bubble of its own: one message, under the button.
+  // Without the script `required` in the HTML keeps working.
+  form.noValidate = true;
+  let wrong = null;
+  let recheck = () => {};
+  const mark = (field) => {
+    wrong = field;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", status.id);
+    field.focus();
+  };
+  const unmark = () => {
+    wrong?.removeAttribute("aria-invalid");
+    wrong?.removeAttribute("aria-describedby");
+    wrong = null;
+  };
+  const complete = () => {
+    unmark();
+    const field = [form.elements.email, form.elements.consent].find((f) => !f.checkValidity());
+    if (!field) return true;
+    say(field.type === "checkbox" ? "Bitte setzen Sie das Häkchen."
+      : field.value ? "Bitte prüfen Sie Ihre E-Mail-Adresse." : "Bitte geben Sie Ihre E-Mail-Adresse ein.", true);
+    mark(field);
+    return false;
+  };
+  form.addEventListener("input", () => {
+    if (!wrong?.checkValidity()) return;
+    unmark();
+    say("", false);
+    recheck();
+  });
+  const submit = form.querySelector("button");
+  const loadCheck = () => (window.nlCheck ??= new Promise((resolve, reject) => {
+    let tries = 0;
+    const done = () => {
+      if (window.nlProtection) return resolve(window.nlProtection);
+      if (++tries > 200) { window.nlCheck = null; return reject(new Error("check")); }
+      setTimeout(done, 50);
+    };
+    if (window.nlProtection || [...document.scripts].some((s) => s.src.startsWith("https://newsletter.example.test/protection/api.js"))) return done();
+    const script = document.createElement("script");
+    script.src = "https://newsletter.example.test/protection/api.js?render=explicit";
+    if ("https://newsletter.example.test/protection/v1/") script.dataset.apiBase = "https://newsletter.example.test/protection/v1/";
+    script.async = true;
+    script.onload = done;
+    // A failed script leaves the document: the next attempt loads it again instead of waiting for it.
+    script.onerror = () => { script.remove(); window.nlCheck = null; reject(new Error("check")); };
+    document.head.appendChild(script);
+  }));
+  const box = form.querySelector(".nl-check");
+  let widget = null;
+  let token = "";
+  let waiting = null;
+  const start = () => (widget ??= loadCheck().then((ts) => ({
+    ts,
+    id: ts.render(box, {
+      sitekey: box.dataset.sitekey,
+      action: box.dataset.action,
+      appearance: "interaction-only",
+      callback: (value) => { token = value; waiting?.(); },
+      "expired-callback": () => { token = ""; },
+      "error-callback": () => waiting?.(),
+    }),
+  })).catch((error) => { widget = null; throw error; }));
+  form.addEventListener("focusin", () => start().catch(() => {}), { once: true });
+  const getToken = async () => {
+    await start();
+    if (!token) await new Promise((resolve) => { waiting = resolve; setTimeout(resolve, 20000); });
+    return token;
+  };
+  const resetToken = async () => {
+    token = "";
+    if (widget) { const { ts, id } = await widget; ts.reset(id); }
+  };
+  // The own check shows nothing while all is well (screen readers hear it). Its errors go into the one message line
+  // under the button, so the page has a single place for messages and the form keeps its height.
+  // Screen readers hear one thing from the check: that it is done. Its own live region is silenced (it also says
+  // "not sent yet" and "please send again", though the form sends by itself), a region of ours announces the success.
+  const checkLine = form.querySelector(".nl-status");
+  const checkDone = document.createElement("span");
+  checkDone.setAttribute("role", "status");
+  box.append(checkDone);
+  let mirrored = "";
+  const mirrorCheck = () => {
+    const note = box.querySelector(".torwache-status");
+    if (!note || !checkLine) return;
+    const failed = ["retry", "unavailable"].includes(note.dataset.state);
+    if (note.getAttribute("aria-live") !== "off") note.setAttribute("aria-live", "off");
+    const done = note.dataset.state === "done" ? note.textContent : "";
+    if (checkDone.textContent !== done) checkDone.textContent = done;
+    // A mistake in a field comes first and keeps the line: never two messages.
+    if (wrong) return;
+    if (failed && checkLine.textContent !== note.textContent) {
+      mirrored = note.textContent;
+      checkLine.setAttribute("role", "alert");
+      checkLine.textContent = mirrored;
+    } else if (!failed && mirrored && checkLine.textContent === mirrored) {
+      checkLine.textContent = "";
+      mirrored = "";
+    }
+  };
+  recheck = mirrorCheck;
+  new MutationObserver(mirrorCheck).observe(box, { subtree: true, childList: true, characterData: true, attributes: true });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!complete()) return;
+    const data = new FormData(form);
+    const consent = form.querySelector("[name=consent]");
+    say("Einen Moment …", false);
+    submit.disabled = true;
+    try {
+      const entry = {
+        email: data.get("email"),
+        consent: consent.checked,
+        consent_text: consent.parentNode.textContent.trim(),
+        website: data.get("website") || "",
+        check: await getToken(),
+      };
+      const response = await fetch(form.action, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify(entry),
+      });
+      const result = await response.json();
+      say(response.ok
+        ? (result.immediate ? "Danke, Sie sind eingetragen." : "Danke! Bitte schauen Sie in Ihr Postfach.")
+        : (result.message || "Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal."), !response.ok);
+      if (response.ok) form.reset();
+      else if (result.field === "email") mark(form.elements.email);
+    } catch {
+      say("Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.", true);
+    } finally {
+      await resetToken().catch(() => {});
+      submit.disabled = false;
+    }
+  });
+})();
+</script>
