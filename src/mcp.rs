@@ -47,9 +47,9 @@ und den Tag trägt (gleich ob importiert, von Hand gesetzt oder selbst eingetrag
 Die Antwort nennt die Zahl und wie viele den Tag haben, ohne die Mail zu bekommen. \
 2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
 Person. Nennt die Antwort eine Spam-Einschätzung mit Hinweisen, gib sie in einfachen Worten weiter; sie sperrt \
-nichts. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
+nichts. Oben in der Test-Mail steht ein Code, den nur die Person sieht. \
 3. freigeben erst, wenn die Person die Test-Mail gesehen hat, ausdrücklich den Versand an alle genannten Empfänger verlangt \
-und dir den Freigabe-Code aus der Test-Mail nennt. Jede Änderung braucht eine neue Test-Mail und damit \
+und dir den Code aus der Test-Mail nennt. Jede Änderung braucht eine neue Test-Mail und damit \
 einen neuen Code. \
 Nennt die Person eine Wunschzeit, gib sie bei freigeben als send_at an (deutsche Zeit); send_reschedule ändert sie, \
 send_cancel bricht die Planung ab. \
@@ -1243,7 +1243,7 @@ impl Server {
         let message = if paused {
             format!(
                 "Angehaltener Newsletter {id} geändert. Vor dem Fortsetzen eine Test-Mail senden; fortsetzen braucht \
-                 ihren Freigabe-Code."
+                 ihren Code."
             )
         } else {
             format!("Entwurf {id} gespeichert.{audience} Als Nächstes eine Test-Mail senden.")
@@ -1405,7 +1405,7 @@ impl Server {
         Ok((
             format!(
                 "Test-Mail „[Test] {}“ an {adresse} verschickt. {folge} Oben in der Test-Mail steht der \
-                 Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an \
+                 Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an \
                  alle ausdrücklich verlangt und dir den Code nennt.{hints}{sender}",
                 c.subject
             ),
@@ -1664,7 +1664,7 @@ impl Server {
                 r.sent_before_change
             ));
             if r.release_pending {
-                t.push_str(" Zum Fortsetzen erst eine neue Test-Mail senden; fortsetzen braucht ihren Freigabe-Code (release_code).");
+                t.push_str(" Zum Fortsetzen erst eine neue Test-Mail senden; fortsetzen braucht ihren Code (release_code).");
             }
         }
         for f in &r.failed {
@@ -2131,7 +2131,7 @@ fn werkzeuge() -> Value {
             "name": "test_mail_senden",
             "title": "Test-Mail senden",
             "description": "Schickt den Entwurf oder den angehaltenen Versand als Test-Mail an eine eingetragene Prüfadresse und nennt die Zahl \
-                            der Empfänger bei Freigabe. Oben in der Test-Mail steht der Freigabe-Code dieser Fassung \
+                            der Empfänger bei Freigabe. Oben in der Test-Mail steht der Code dieser Fassung \
                             (nur dort). Geht nie an Abonnenten.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
@@ -2146,7 +2146,7 @@ fn werkzeuge() -> Value {
                             Tag gewählt ist, nur dessen Personen), in Portionen im Hintergrund. \
                             Bereits verschickte Mails lassen sich nicht zurückholen; den Rest kann anhalten stoppen. \
                             Nur aufrufen, wenn die Person die Test-Mail gesehen, den Versand an alle ausdrücklich \
-                            verlangt und den Freigabe-Code aus der Test-Mail genannt hat.",
+                            verlangt und den Code aus der Test-Mail genannt hat.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
                 "freigabe_code": {"type": "string", "description": "Code, den die Person aus der letzten Test-Mail nennt"},
@@ -2184,7 +2184,7 @@ fn werkzeuge() -> Value {
             "title": "Versand fortsetzen",
             "description": "Setzt einen angehaltenen Versand fort; es gehen dann wieder Mails an die übrigen Empfänger. Wurde \
                             der Text während der Pause geändert, ist vorher eine neue Test-Mail nötig und hier der \
-                            Freigabe-Code aus dieser Mail; nur die Person nennt ihn.",
+                            Code aus dieser Mail; nur die Person nennt ihn.",
             "inputSchema": {"type": "object", "properties": {"id": id,
                 "release_code": {"type": "string", "description": "Code aus der Test-Mail, nur nach einer Textänderung während der Pause"}
             }, "required": ["id"]},

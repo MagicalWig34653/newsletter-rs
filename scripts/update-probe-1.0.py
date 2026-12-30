@@ -203,7 +203,7 @@ def session():
 
 def release(campaign, subject, send_at=None):
     admin(f"campaigns/{campaign}/test", {})
-    code = re.search(r"Freigabe-Code: (\S+)", message("pruefer@example.test", subject)["Text"]).group(1)
+    code = re.search(r"Code: (\S+)", message("pruefer@example.test", subject)["Text"]).group(1)
     admin(f"campaigns/{campaign}/release", {"code": code} | ({"send_at": send_at} if send_at else {}))
 
 

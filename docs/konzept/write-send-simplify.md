@@ -153,3 +153,36 @@ sonst aus und sagt das unten mit dem Weg zum Import.
 ![Zustände: übrige Seiten](../bilder/write-send-concept/states-other.webp)
 
 ![Zustände: übrige Seiten, Teil 2](../bilder/write-send-concept/states-other-2.webp)
+
+## Zählung des gebauten Stands (30.12.2026)
+
+Gezählt am 30.12.2026 in der echten App mit erfundenen Daten: sichtbare Knöpfe, Links und Felder im Seiteninhalt am Rechner (1280×800), ohne das Menü links (scripts/write-send-images.mjs). „–“: damals nicht gezählt; diese Seiten waren nicht Teil des Vorschlags und wurden nicht umgebaut.
+
+| Seite | heute (25.12.) | Vorschlag | gebaut | hervorgehobener Knopf |
+|---|---|---|---|---|
+| Übersicht (mit Entwurf) | 11 | 6 | 9 | Weiterschreiben |
+| Übersicht (leer) | – | – | 8 | Neuen Newsletter schreiben |
+| Entwürfe | 5 | 3 | 3 | Neuen Newsletter schreiben |
+| Neuer Newsletter | 22 | 7 | 10 | Überschrift und Text |
+| Entwurf | 37 | 13 | 13 | Test-Mail an mich |
+| Entwurf nach Test-Mail | 39 | 18 | 18 | An 21 Personen senden (nach Eingabe des Codes) |
+| Versand läuft | 6 | 4 | 7 | keiner |
+| Geplanter Versand | 5 | 5 | 7 | keiner |
+| Versände | 2 | 2 | 3 | keiner |
+| Versandbericht | 5 | 3 | 7 | Als neuen Entwurf übernehmen |
+| Empfänger (Zeilen einmal) | – | – | 9 | Empfänger hinzufügen |
+| Tags | – | – | 1 | Neuer Tag |
+| Formulare | – | – | 2 | Neues Formular |
+| Import | – | – | 4 | keiner vor der Dateiwahl |
+| Vorlagen (leer) | – | – | 1 | keiner |
+| Medien (leer) | – | – | 2 | Hochladen |
+| Mails an Leser | – | – | 9 | keiner |
+| Absender | – | – | 5 | Absender anlegen |
+| Personen & Rechte | – | – | 4 | Person anlegen |
+| Mailserver | – | – | 7 | Mailserver anlegen |
+| Domains & Website | – | – | 13 | zwei: Domain hinzufügen, Übernehmen |
+| Newsletter | – | – | 4 | Neuer Newsletter |
+| Server | – | – | 6 | keiner |
+| Protokoll | – | – | 37 | keiner (Liste mit Filtern) |
+| Schutz vor Bots | – | – | 8 | keiner |
+| Einstellungen | – | – | 23 | Speichern |

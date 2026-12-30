@@ -627,11 +627,54 @@ async fn test_mail_fehlschlag_sagt_was_passiert_ist_und_was_zu_tun_ist() {
     for teil in [
         "Test-Mail ist nicht rausgegangen",
         "Connection refused",
-        "nichts an Abonnenten",
+        "nichts an Empfänger",
         "erneut versuchen",
     ] {
         assert!(e.contains(teil), "{teil} fehlt: {e}");
     }
+}
+
+#[tokio::test]
+async fn failed_test_mail_leaves_the_tested_state_as_it_was() {
+    let st = frisch().await;
+    kontakte(&st, 1).await;
+    let id = neuer_newsletter(&st).await;
+    let m = MemMailer::default();
+    let s = settings();
+    let send = || {
+        versand::send_test(
+            versand::CodeEntry::Chat,
+            &st,
+            &m,
+            &s,
+            id,
+            "pruefer@example.test",
+        )
+    };
+    let fail =
+        || *m.antwort.lock().unwrap() = Some(|_| Err(SendError::Temporary("refused.".into())));
+    // Nothing went out: the draft does not count as tested.
+    fail();
+    let e = send().await.unwrap_err();
+    assert!(!e.contains(".."), "{e}");
+    let e = st
+        .approve_tested_campaign(id, "000000", t0(), None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("noch nicht als Test-Mail verschickt"), "{e}");
+    // The code of a mail that did arrive stays valid when a later attempt fails.
+    *m.antwort.lock().unwrap() = None;
+    send().await.unwrap();
+    let code = code_aus(&m.sent.lock().unwrap().last().unwrap().body);
+    fail();
+    send().await.unwrap_err();
+    assert_eq!(
+        st.approve_tested_campaign(id, &code, t0(), None)
+            .await
+            .unwrap(),
+        1
+    );
 }
 
 #[tokio::test]
@@ -674,7 +717,7 @@ async fn freigabe_ohne_angemeldete_wird_abgelehnt_und_bleibt_entwurf() {
 
 /// Release code from the text of a test mail.
 fn code_aus(text: &str) -> String {
-    let i = text.find("Freigabe-Code: ").expect("kein Freigabe-Code") + "Freigabe-Code: ".len();
+    let i = text.find("Code: ").expect("no code in the test mail") + "Code: ".len();
     text[i..].chars().take_while(char::is_ascii_digit).collect()
 }
 
@@ -716,7 +759,7 @@ async fn test_mail_traegt_code_empfaengerzahl_und_keinen_toten_abmeldelink() {
         .await
         .unwrap_err()
         .to_string();
-    assert!(e.contains("Freigabe-Code"), "{e}");
+    assert!(e.contains("Der Code passt nicht"), "{e}");
     assert_eq!(
         st.approve_tested_campaign(id, &code, t0(), None)
             .await
@@ -1144,7 +1187,7 @@ async fn test_mail_bei_wartegrund_verspricht_kein_weiterlaufen() {
         "Test-Mail ist nicht rausgegangen",
         "privaten Netz",
         "„Server“",
-        "nichts an Abonnenten",
+        "nichts an Empfänger",
         "Test-Mail erneut senden",
     ] {
         assert!(e.contains(teil), "{teil} fehlt: {e}");

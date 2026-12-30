@@ -629,7 +629,10 @@ const SELECT_CAMPAIGN: &str = "SELECT id, mandant_id, subject, body_text, body_h
 
 /// After this many wrong approval codes the code no longer counts.
 pub const MAX_CODE_FEHLVERSUCHE: u32 = 5;
-const CODE_VERBRAUCHT: &str = "Der Freigabe-Code wurde zu oft falsch eingegeben und gilt nicht mehr. \
+/// Tested version, code and wrong entries of the last test mail of a send.
+type TestedState = (Option<String>, Option<String>, u32);
+
+const CODE_VERBRAUCHT: &str = "Der Code wurde zu oft falsch eingegeben und gilt nicht mehr. \
      Bitte eine neue Test-Mail senden; sie enthält einen neuen Code.";
 
 fn short(e: &str) -> String {
@@ -1038,6 +1041,40 @@ impl Store {
         .execute(self.pool())
         .await?;
         Ok(code)
+    }
+
+    /// What [`Store::mark_tested`] overwrites: the last test mail that went out.
+    async fn tested_state(&self, id: u64) -> Result<TestedState, StoreError> {
+        // nl-frei: send level: the caller checked the send against the scope (`versand_gate`, `versand_pruefen`)
+        Ok(sqlx::query_as(
+            "SELECT tested_hash, test_code, test_code_fails FROM campaigns WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_one(self.pool())
+        .await?)
+    }
+
+    /// The test mail with `code` did not go out: the state before it applies again. Not if a later test mail has
+    /// replaced the code meanwhile.
+    async fn restore_tested(
+        &self,
+        id: u64,
+        code: &str,
+        (hash, old_code, fails): TestedState,
+    ) -> Result<(), StoreError> {
+        // nl-frei: send level: the caller checked the send against the scope (`versand_gate`, `versand_pruefen`)
+        sqlx::query(
+            "UPDATE campaigns SET tested_hash = ?, test_code = ?, test_code_fails = ? \
+             WHERE id = ? AND test_code = ?",
+        )
+        .bind(hash)
+        .bind(old_code)
+        .bind(fails)
+        .bind(id)
+        .bind(code)
+        .execute(self.pool())
+        .await?;
+        Ok(())
     }
 
     /// Approval only for exactly the last tested version: `freigabe_code` must be the code from the last test mail, and
@@ -1520,7 +1557,7 @@ async fn check_release_code(
     if tested.as_deref() != Some(fingerprint(c).as_str()) {
         return Err(StoreError::State(
             "Die aktuelle Fassung wurde noch nicht als Test-Mail verschickt. Erst eine Test-Mail senden; \
-             der Freigabe-Code steht in der Test-Mail."
+             der Code steht in der Test-Mail."
                 .into(),
         ));
     }
@@ -1530,7 +1567,7 @@ async fn check_release_code(
     };
     if eingabe.is_empty() {
         return Err(StoreError::State(
-            "Bitte den Freigabe-Code aus der letzten Test-Mail angeben.".into(),
+            "Bitte den Code aus der letzten Test-Mail angeben.".into(),
         ));
     }
     if test_code != eingabe {
@@ -1547,7 +1584,7 @@ async fn check_release_code(
             CODE_VERBRAUCHT.into()
         } else {
             format!(
-                "Der Freigabe-Code passt nicht. Er steht oben in der letzten Test-Mail. \
+                "Der Code passt nicht. Er steht oben in der letzten Test-Mail. \
                  Noch {noch} {} möglich.",
                 if noch == 1 { "Versuch" } else { "Versuche" }
             )
@@ -1980,6 +2017,7 @@ pub async fn send_test(
         crate::mail_blocks::inline_images(store.pool(), c.mandant_id, c.body_html.as_deref())
             .await
             .map_err(|e| e.to_string())?;
+    let before = store.tested_state(c.id).await.map_err(|e| e.to_string())?;
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
     let folge = match (empfaenger, c.tag_id) {
@@ -1987,15 +2025,15 @@ pub async fn send_test(
             format!("Beim Fortsetzen geht diese Fassung an die noch offenen Empfänger ({n}).")
         }
         (0, None) => {
-            "Zurzeit gibt es keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
+            "Zurzeit gibt es keine angemeldeten Kontakte; senden geht erst, wenn es welche gibt."
                 .to_string()
         }
         (0, Some(_)) => format!(
-            "Zurzeit hat niemand {} den Newsletter abonniert; freigeben geht erst, wenn es jemanden gibt.",
+            "Zurzeit hat niemand {} den Newsletter abonniert; senden geht erst, wenn es jemanden gibt.",
             c.with_tags()
         ),
         (n, _) => format!(
-            "Bei Freigabe geht dieser Newsletter an {}.",
+            "Beim Senden geht dieser Newsletter an {}.",
             audience_phrase(&c, n)
         ),
     };
@@ -2010,7 +2048,7 @@ pub async fn send_test(
     };
     let hinweis = format!(
         "TEST-MAIL – nur zur Prüfung, noch nicht verschickt.\n{folge}\n\
-         Freigabe-Code: {code} – zum {} {enter}. Er gilt nur für \
+         Code: {code} – zum {} {enter}. Er gilt nur für \
          genau diese Fassung.\n\
          Der {} unten steht nur im echten Newsletter.",
         if paused {
@@ -2052,18 +2090,26 @@ pub async fn send_test(
         }
     });
     m.headers.clear();
-    mailer.send(&ms, m).await.map_err(|e| match e {
+    let sent = mailer.send(&ms, m).await.map_err(|e| match e {
         // A test mail waits for nothing: name reason and remedy, then send again.
         SendError::Wartet(grund) => format!(
-            "Die Test-Mail ist nicht rausgegangen. {grund} Es wurde nichts an Abonnenten geschickt. \
+            "Die Test-Mail ist nicht rausgegangen. {grund} Es wurde nichts an Empfänger geschickt. \
              Sobald das erledigt ist, die Test-Mail erneut senden."
         ),
         e => format!(
-            "Die Test-Mail ist nicht rausgegangen. Der Postausgang meldet: {e}. Es wurde nichts an \
-             Abonnenten geschickt. In ein paar Minuten erneut versuchen; bleibt es dabei, die \
-             Mailserver unter „Mailserver“ prüfen (dort gibt es eine eigene Test-Mail)."
+            "Die Test-Mail ist nicht rausgegangen. Der Postausgang meldet: {}. Es wurde nichts an \
+             Empfänger geschickt. In ein paar Minuten erneut versuchen; bleibt es dabei, die \
+             Mailserver unter „Mailserver“ prüfen (dort gibt es eine eigene Test-Mail).",
+            e.to_string().trim_end_matches('.')
         ),
-    })?;
+    });
+    if let Err(message) = sent {
+        store
+            .restore_tested(c.id, &code, before)
+            .await
+            .map_err(|e| e.to_string())?;
+        return Err(message);
+    }
     Ok((c, empfaenger))
 }
 

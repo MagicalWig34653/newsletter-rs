@@ -516,7 +516,7 @@ async fn ganzer_ablauf_bis_zum_werkzeug() {
     let sent = e.mail.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].to, "pruefung@example.test");
-    assert!(!r.body.contains("Freigabe-Code:"), "{}", r.body);
+    assert!(!r.body.contains("Code:"), "{}", r.body);
 }
 
 #[tokio::test]

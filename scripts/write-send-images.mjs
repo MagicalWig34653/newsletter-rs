@@ -15,10 +15,10 @@ const sql = (statement) =>
   execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-N', '-e', statement]).toString().trim();
 const { mail, bekannte } = postfach(API);
 const EDITOR = 'redaktion@example.test';
-const SIZES = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };
+const SIZES = { desktop: { width: 1280, height: 800 }, tablet: { width: 820, height: 1180 }, phone: { width: 390, height: 844 } };
 
 const browser = await chromium.launch({ args: ['--lang=de-DE'] });
-mailJa(browser);
+const prompt = mailJa(browser);
 const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: SIZES.desktop, reducedMotion: 'reduce' });
 const p = await context.newPage();
 const errors = [];
@@ -72,7 +72,7 @@ async function state(name, path, { open = async () => {}, routes = [], settle = 
     await p.waitForTimeout(500);
     const c = await count();
     if (device === 'desktop') counts[name] = c;
-    else counts[name].phoneHeight = c.height;
+    else counts[name][`${device}Height`] = c.height;
     for (const scheme of ['light', 'dark']) {
       await setScreenshotColorScheme(p, scheme);
       await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
@@ -164,6 +164,28 @@ await state('draft-unsaved', `/drafts/${draft}`, {
 await state('draft-norights', `/drafts/${draft}`, { settle: 1500, routes: [rights(READ)] });
 await state('draft-norelease', `/drafts/${draft}`, { settle: 1500, routes: [rights([...READ, 'versand.bearbeiten'])] });
 
+// The question before the test mail, then a test mail that does not go out, and the same page opened again.
+prompt.zeigen = true;
+await state('draft-testmail-question', `/drafts/${draft}`, {
+  settle: 1500,
+  open: async () => {
+    await testButton().click();
+    await p.getByRole('button', { name: 'Test-Mail senden' }).waitFor();
+  },
+});
+prompt.zeigen = false;
+const port = sql('SELECT port FROM mailserver ORDER BY id LIMIT 1');
+sql('UPDATE mailserver SET port = 1');
+await state('draft-testmail-failed', `/drafts/${draft}`, {
+  settle: 1500,
+  open: async () => {
+    await testButton().click();
+    await p.getByText('Die Test-Mail ist nicht rausgegangen.').waitFor();
+  },
+});
+sql(`UPDATE mailserver SET port = ${port}`);
+await state('draft-testmail-failed-reloaded', `/drafts/${draft}`, { settle: 1500, open: () => testButton().waitFor() });
+
 // After the test mail: the next step is the code.
 let tested = false;
 const afterTest = async () => {
@@ -206,6 +228,10 @@ await state('report-full', `/campaigns/${sent}`, { settle: 1500 });
 await state('report-loading', `/campaigns/${sent}`, { routes: [hold(api_(`campaigns/${sent}`))] });
 await state('report-error', `/campaigns/${sent}`, { routes: [fail(api_(`campaigns/${sent}`))] });
 await state('report-norights', `/campaigns/${sent}`, { settle: 1500, routes: [rights(READ)] });
+
+// Every other page of the menu, for the count of what each one shows.
+for (const page of ['recipients', 'tags', 'forms', 'import', 'templates', 'media', 'reader-mails', 'senders', 'people', 'mail-servers', 'domains-and-website', 'newsletter', 'server', 'audit-log', 'bot-protection', 'settings'])
+  await state(`page-${page}`, `/${page}`, { settle: 1500 });
 
 writeFileSync(`${OUT}/counts.json`, JSON.stringify(counts, null, 1));
 assert.deepEqual(errors, []);

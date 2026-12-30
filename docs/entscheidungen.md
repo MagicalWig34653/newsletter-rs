@@ -4927,6 +4927,14 @@ security products, and Firefox or Safari engines as the scanner.
   a form listed „ohne Bot-Schutz“ that opens with the Torwache preselected, the sentence about the axis when it does start at 0,
   „Kopiert“ over the text below it for a moment. The report lists them all (R01 to R14).
 
+## 2026-12-30 – A test mail that does not go out leaves the tested state as it was
+
+Decision: When sending the test mail fails, the tested version, the code and the count of wrong entries go back to
+what they were. The person reads "Code" and "Senden" everywhere, not "Freigabe"; the right keeps its name „Versand
+freigeben“.
+Reason: After a reload the draft showed "Geschickt an …" although no mail had arrived. The code of an earlier mail
+that did arrive stays usable.
+
 ## 2026-12-30 – The column of block settings sticks below the editor toolbar on every page (card A387E635)
 
 **Decision:** The column of the mail editor keeps below the toolbar through its own classes; the rule that did so only
