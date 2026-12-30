@@ -14,6 +14,8 @@
   if (registry[base]) return;
   const ready = (registry[base] = new WeakSet());
   let ids = 0;
+  // Opened with a preview link of the administration: the forms show the draft and send nothing.
+  const link = new URLSearchParams(location.search).get("nl-preview");
 
   const setup = (form) => {
 {FIELD_CHECK}  const submit = form.querySelector(".nl-submit");
@@ -22,6 +24,8 @@
   const own = form.querySelector(".nl-check");
   // A copy of a set-up form (sliders, popups) brings the old widget along: start empty.
   (turnstile ?? own)?.replaceChildren();
+  // The protection counts by form. The code of the website names it once, in `action`.
+  if (own && !own.dataset.form) own.dataset.form = form.action.split("/").pop();
   if (turnstile) {
 {TURNSTILE_LOADER}  check = { key: "turnstile", getToken, resetToken };
   } else if (own) {
@@ -29,10 +33,18 @@
   }
   // The person may be in the form already when the script arrives.
   if (check && form.contains(document.activeElement)) start().catch(() => {});
+  if ("nlPreview" in form.dataset) {
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (complete()) say("Das ist eine Vorschau: Es wurde nichts verschickt und niemand eingetragen.", false);
+    });
+    return;
+  }
 {SUBMIT}  };
 
   /** Whether the form posts to this newsletter. */
   const ours = (form) => {
+    if ("nlPreview" in form.dataset) return true;
     const action = form.getAttribute("action");
     if (!action) return false;
     try {
@@ -43,7 +55,7 @@
   };
   // Older embed codes name their form `nl-<identifier>` and bring their own script: that one keeps the form.
   const hasOwnScript = (form) =>
-    form.id === `nl-${form.getAttribute("action").split("/").pop()}` &&
+    form.id === `nl-${form.getAttribute("action")?.split("/").pop()}` &&
     (form.noValidate ||
       [...document.scripts].some((s) => !s.src && s.text.includes(`getElementById("${form.id}")`)));
   // Complete only: a form that is still being built is taken at the next change.
@@ -64,26 +76,70 @@
   const answers = new Map();
   const partsOf = (id) => {
     if (!answers.has(id)) {
-      answers.set(id, fetch(`${base}/embed/forms/${encodeURIComponent(id)}`, { credentials: "omit" })
-        .then((answer) => (answer.ok ? answer.json() : Promise.reject(answer.status)))
-        .then((answer) => answer.parts));
+      const query = link === null ? "" : `?preview=${encodeURIComponent(link)}`;
+      answers.set(id, fetch(`${base}/embed/forms/${encodeURIComponent(id)}${query}`, { credentials: "omit" })
+        .then((answer) => (answer.ok ? answer.json() : Promise.reject(answer.status))));
     }
     return answers.get(id);
+  };
+
+  // Above everything on the page: what whoever opened a preview link is looking at. One line for all forms; one that
+  // shows the draft says so.
+  let banner = null;
+  let shown = false;
+  const sentence = ({ state, until }) => {
+    if (state === "draft") {
+      const end = new Date(until);
+      const day = end.toDateString() === new Date().toDateString() ? "heute" : "morgen";
+      const time = end.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+      return `Entwurf: nur Sie sehen diese Fassung, bis ${day} ${time} Uhr. Besucher sehen die veröffentlichte.`;
+    }
+    return ({
+      no_draft: "Es gibt keinen Entwurf mehr.",
+      invalid: "Der Entwurf hat noch Fehler und lässt sich nicht zeigen.",
+      other: "Dieser Vorschau-Link gehört zu einem anderen Formular.",
+    }[state] ?? "Dieser Vorschau-Link gilt nicht mehr. Einen neuen bekommen Sie beim Bearbeiten der Vorlage.")
+      + " Sie sehen die veröffentlichte Fassung.";
+  };
+  const announce = (preview) => {
+    if (banner?.dataset.state === "draft") return;
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.setAttribute("role", "status");
+      for (const [key, value] of [["position", "sticky"], ["top", "0"], ["z-index", "2147483647"], ["margin", "0"],
+        ["padding", "10px 16px"], ["background", "#fdf0c4"], ["color", "#3d2f00"], ["border-bottom", "1px solid #e0c874"],
+        ["font", "14px/1.45 system-ui, sans-serif"], ["text-align", "center"]]) banner.style.setProperty(key, value);
+      document.body.prepend(banner);
+    }
+    banner.dataset.state = preview.state;
+    banner.textContent = sentence(preview);
   };
   // What stands in the page is kept until the fields are there, and for good when they do not come.
   const fill = async (place) => {
     try {
       const id = place.dataset.newsletterForm;
-      const parts = await partsOf(id);
+      const { parts, preview } = await partsOf(id);
+      const draft = preview?.state === "draft";
       const form = document.createElement("form");
       form.className = "nl-form";
-      form.method = "post";
-      form.action = ways + encodeURIComponent(id);
+      if (draft) {
+        // No target, and `dialog` sends nothing, whatever happens to the script or to a copy of the form.
+        form.method = "dialog";
+        form.dataset.nlPreview = "";
+      } else {
+        form.method = "post";
+        form.action = ways + encodeURIComponent(id);
+      }
       for (const [key, value] of {FORM_STYLE}) form.style.setProperty(key, value);
       form.append(...parts.map(build));
       place.replaceChildren(form);
       place.style.minHeight = "";
+      if (preview) announce(preview);
       scan();
+      if (draft && banner && !shown) {
+        shown = true;
+        form.scrollIntoView({ block: "nearest" });
+      }
     } catch {}
   };
 

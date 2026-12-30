@@ -2029,10 +2029,7 @@ async fn snippet_has_fixed_classes_placeholder_and_accessible_name() {
             "{name}: {snippet}"
         );
         assert!(
-            way["install_instructions"]
-                .as_str()
-                .unwrap()
-                .contains("nl-email"),
+            way["install_note"].as_str().unwrap().contains("nl-email"),
             "{name}: the instructions name the classes"
         );
         // Turnstile: no script tag of its own, no implicit widget class of Cloudflare.
@@ -2097,19 +2094,13 @@ async fn embed_code_has_no_turnstile_once_it_is_switched_off() {
     for way in l.as_array().unwrap() {
         assert_eq!(way["bot_protection"], json!("none"), "{way}");
         no_turnstile("UI code", way["snippet"].as_str().unwrap());
-        no_turnstile(
-            "UI instructions",
-            way["install_instructions"].as_str().unwrap(),
-        );
+        no_turnstile("UI instructions", way["install_note"].as_str().unwrap());
     }
     let (err, d, text) = e.mcp(Some(w.id), "optin_ways", json!({})).await;
     assert!(!err, "{text}");
     for way in d["ways"].as_array().unwrap() {
         no_turnstile("MCP code", way["snippet"].as_str().unwrap());
-        no_turnstile(
-            "MCP instructions",
-            way["install_instructions"].as_str().unwrap(),
-        );
+        no_turnstile("MCP instructions", way["install_note"].as_str().unwrap());
     }
     let (err, d, text) = e
         .mcp(
@@ -5319,7 +5310,7 @@ async fn each_form_has_exactly_one_bot_protection() {
     let public = way["public_id"].as_str().unwrap().to_string();
     let code = way["snippet"].as_str().unwrap();
     assert!(
-        code.contains("window.nlProtection") && !code.contains("cloudflare"),
+        code.contains("nl-check") && !code.contains("turnstile"),
         "{code}"
     );
     let entry =
@@ -5345,7 +5336,7 @@ async fn each_form_has_exactly_one_bot_protection() {
     assert_eq!(way["bot_protection"], "turnstile", "{way}");
     let code = way["snippet"].as_str().unwrap();
     assert!(
-        code.contains("challenges.cloudflare.com") && !code.contains("nlProtection"),
+        code.contains("nl-turnstile") && !code.contains("nl-check"),
         "{code}"
     );
     e.weiter(Duration::minutes(16));
@@ -5368,7 +5359,7 @@ async fn each_form_has_exactly_one_bot_protection() {
     assert_eq!(way["bot_protection"], "none", "{way}");
     let code = way["snippet"].as_str().unwrap();
     assert!(
-        !code.contains("cloudflare") && !code.contains("nlProtection"),
+        !code.contains("nl-turnstile") && !code.contains("nl-check"),
         "{code}"
     );
     e.weiter(Duration::minutes(16));

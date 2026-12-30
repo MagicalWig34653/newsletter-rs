@@ -255,6 +255,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/admin/api/form-templates/{target}/use-newsletter",
             post(form_templates::use_newsletter),
         )
+        .route(
+            "/admin/api/form-templates/{target}/preview-link",
+            post(form_templates::preview_link),
+        )
         .route("/admin/form-preview/{token}", get(form_templates::page))
         .route("/admin/api/ways", get(ways::list).post(ways::create))
         .route("/admin/api/ways/{id}", post(ways::update))

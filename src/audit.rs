@@ -171,6 +171,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Formular nutzt wieder die Vorlage",
     ),
     (
+        "form_template.link",
+        Area::Forms,
+        "Formular-HTML: Vorschau-Link für die Website erstellt",
+    ),
+    (
         "form_template.look",
         Area::Forms,
         "Aussehen der Website für die Vorschau geladen",

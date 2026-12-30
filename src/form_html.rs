@@ -1384,6 +1384,123 @@ fn declaration(d: &str) -> Result<(String, String), String> {
     Ok((property, value))
 }
 
+// ------------------------------------------------------------------------------------------- height for the placeholder
+
+/// Widths the height is estimated for: the text column of a phone and of a computer.
+const NARROW: f64 = 340.0;
+const WIDE: f64 = 640.0;
+const LINE: f64 = 24.0;
+/// A character of ordinary text.
+const LETTER: f64 = 7.6;
+/// A field or a button with its padding, and the distance most websites keep between the parts of a form.
+const CONTROL: f64 = 46.0;
+const GAP: f64 = 12.0;
+/// The distance browsers put around headings and paragraphs, a little less because some websites take it away.
+const MARGIN: f64 = 24.0;
+
+/// How tall the form will be, roughly, in `rem` on narrow and on wide screens: the website keeps that much room free
+/// until the fields are there. The look comes from the website, so this can only be an estimate of an ordinary one.
+pub fn height(parts: &[Part]) -> (f64, f64) {
+    let rem = |width| (stacked(parts, width) / 16.0 * 2.0).round() / 2.0;
+    (rem(NARROW), rem(WIDE))
+}
+
+/// Parts below each other: texts run on in lines, everything else takes a row of its own.
+fn stacked(parts: &[Part], width: f64) -> f64 {
+    let mut rows = Vec::new();
+    let mut text = 0.0;
+    let flush = |text: &mut f64, rows: &mut Vec<f64>| {
+        if *text > 0.0 {
+            rows.push((*text / width).ceil() * LINE);
+        }
+        *text = 0.0;
+    };
+    for p in parts {
+        match p {
+            Part::Text(t) => text += t.trim().chars().count() as f64 * LETTER,
+            Part::Element { name, children, .. } => match *name {
+                "span" | "strong" | "b" | "em" | "i" | "u" | "small" if !has_control(children) => {
+                    text += p.text().trim().chars().count() as f64 * LETTER;
+                }
+                // Next to its sentence, not above it.
+                "input" if p.attribute("type") == Some("checkbox") => text += 24.0,
+                "br" => flush(&mut text, &mut rows),
+                _ => {
+                    flush(&mut text, &mut rows);
+                    let h = row(p, width);
+                    if h > 0.0 {
+                        rows.push(h);
+                    }
+                }
+            },
+        }
+    }
+    flush(&mut text, &mut rows);
+    let gaps = rows.len().saturating_sub(1) as f64 * GAP;
+    rows.iter().sum::<f64>() + gaps
+}
+
+fn has_control(parts: &[Part]) -> bool {
+    parts.iter().any(|p| {
+        matches!(p, Part::Element { name, children, .. }
+            if matches!(*name, "input" | "button") || has_control(children))
+    })
+}
+
+fn row(p: &Part, width: f64) -> f64 {
+    let Part::Element {
+        name,
+        style,
+        children,
+        ..
+    } = p
+    else {
+        return 0.0;
+    };
+    let is = |key: &str, wanted: &[&str]| {
+        style
+            .iter()
+            .any(|(k, v)| k == key && wanted.iter().any(|w| v.starts_with(w)))
+    };
+    if is("display", &["none"]) || is("position", &["absolute"]) || p.has_class("nl-check") {
+        return 0.0;
+    }
+    if p.has_class("nl-status") {
+        return 3.0 * LINE + if *name == "p" { MARGIN } else { 0.0 };
+    }
+    let heading = |letter: f64, line: f64| {
+        (p.text().chars().count() as f64 * letter / width).ceil() * line + MARGIN
+    };
+    match *name {
+        "input" | "button" => CONTROL,
+        "hr" => 1.0,
+        "h2" => heading(12.0, 36.0),
+        "h3" => heading(10.0, 30.0),
+        "p" | "ul" | "ol" | "h4" | "h5" | "h6" if !children.is_empty() => {
+            stacked(children, width) + MARGIN
+        }
+        _ => {
+            let beside = is("display", &["flex", "inline-flex"])
+                && !is("flex-direction", &["column"])
+                && !(width <= NARROW && is("flex-wrap", &["wrap"]))
+                || is("display", &["grid"]) && width > NARROW && is("grid-template-columns", &[""]);
+            if beside {
+                let n = children
+                    .iter()
+                    .filter(|c| !matches!(c, Part::Text(_)))
+                    .count();
+                let each = width / n.max(1) as f64;
+                children
+                    .iter()
+                    .map(|c| stacked(std::slice::from_ref(c), each))
+                    .fold(0.0, f64::max)
+            } else {
+                stacked(children, width)
+            }
+        }
+    }
+}
+
 /// Puts the box of the bot check at its place (`class="nl-check"`), otherwise right before the button; `None` removes
 /// an unused place.
 pub fn with_check(parts: Vec<Part>, mut check: Option<Part>) -> Vec<Part> {
@@ -1438,6 +1555,39 @@ pub fn with_check(parts: Vec<Part>, mut check: Option<Part>) -> Vec<Part> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The website keeps room for the form before it is there; what the browser really needs is measured in
+    /// `e2e/form-snippet.mjs`.
+    #[test]
+    fn the_estimated_height_follows_the_fields_and_the_width() {
+        let values = Values {
+            heading: "Neues aus der Praxis".into(),
+            button_label: "Eintragen".into(),
+            consent_text: crate::ways::CONSENT_TEXT.into(),
+            privacy_url: Some("https://www.example.test/datenschutz".into()),
+        };
+        let of = |html: &str| height(&check(html, &values).parts);
+        let (narrow, wide) = of(DEFAULT);
+        assert!(
+            narrow > wide && (17.0..24.0).contains(&wide),
+            "{narrow} {wide}"
+        );
+        // More fields need more room, fields beside each other only on narrow screens.
+        let more = DEFAULT.replace(
+            "<div class=\"nl-status",
+            "<p>Kurz</p><div class=\"nl-status",
+        );
+        assert!(of(&more).0 > narrow && of(&more).1 > wide);
+        let row = |style: &str| {
+            of(&format!(
+                "<div style=\"{style}\"><p>Eins</p><p>Zwei</p><p>Drei</p></div>"
+            ))
+        };
+        let (narrow, wide) = row("display:flex;flex-wrap:wrap");
+        assert!(narrow > 2.0 * wide, "{narrow} {wide}");
+        assert_eq!(row("display:flex").0, row("display:flex").1);
+        assert_eq!(height(&[]), (0.0, 0.0));
+    }
 
     fn values() -> Values {
         Values {

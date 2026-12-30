@@ -79,6 +79,8 @@ struct Body {
     revision: Option<String>,
     version: u64,
     url: String,
+    /// The form in which the newsletter's template is looked at.
+    form: Option<u64>,
     state: PreviewState,
 }
 
@@ -305,6 +307,30 @@ pub(super) async fn preview(
             "problems": preview.problems,
         })),
         Err(e) => failure("Save preview", e),
+    }
+}
+
+/// A link that shows the draft on the page of the website for an hour.
+pub(super) async fn preview_link(
+    State(a): St,
+    h: HeaderMap,
+    Path(key): Path<String>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some(READ));
+    let form = target!(key);
+    let b: Body = koerper!(body);
+    let store = a.o.store.fuer(s.mandant);
+    let user = Some(s.benutzer.id);
+    match (Templates { store: &store })
+        .preview_link(form, b.form, Some(&b.url), local(&a), user, (a.o.clock)())
+        .await
+    {
+        Ok(link) => {
+            log(&a, &s, "form_template.link", object(form, s.mandant), "").await;
+            ok(json!(link))
+        }
+        Err(e) => problem("Create form preview link", e),
     }
 }
 

@@ -35,19 +35,20 @@ function assistant(name, args) {
 // ---------------------------------------------------------------- A stand-in website whose look the preview takes
 let siteCode = ''; // pasted once from the administration, never touched again
 const site = createServer((req, res) => {
-  if (req.url === '/style.css') {
+  const { pathname } = new URL(req.url, 'http://localhost');
+  if (pathname === '/style.css') {
     res.writeHead(200, { 'content-type': 'text/css' }).end(`body{font:16px/1.5 Arial,sans-serif;color:#1f2937;margin:24px}
 .nl-heading{font-size:22px;margin:0 0 12px;color:#0054a3}.nl-email{display:block;box-sizing:border-box;width:100%;max-width:420px;padding:10px;border:1px solid #9ca3af;border-radius:6px;font:inherit}
 .nl-consent{display:block;margin:12px 0}.nl-submit{background:#0054a3;color:#fff;border:0;border-radius:6px;padding:10px 18px;font:inherit}.nl-status{margin:12px 0}.nl-note{color:#4b5563}`);
     return;
   }
-  if (req.url === '/start') {
+  if (pathname === '/start') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(
       `<!doctype html><html lang="de"><meta name="viewport" content="width=device-width"><title>Beispielpraxis</title><link rel="stylesheet" href="/style.css"><h1>Beispielpraxis am Markt</h1><p>Willkommen auf unserer Website.</p>${siteCode}<footer><p>Musterstraße 12, 12345 Musterstadt</p></footer>`,
     );
     return;
   }
-  if (req.url !== '/newsletter') return void res.writeHead(404).end();
+  if (pathname !== '/newsletter') return void res.writeHead(404).end();
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(
     '<!doctype html><title>Beispielpraxis</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/fehlt.css"><main><h1>Beispielpraxis</h1></main>',
   );
@@ -250,12 +251,25 @@ await dialog(chef).getByRole('button', { name: 'Erneut versuchen' }).click();
 await dialog(chef).getByText('Die Vorschau lässt sich gerade nicht laden.').waitFor({ state: 'detached' });
 await button(chef, 'Leer').click();
 
+// The connection was away and comes back: the message at the preview goes by itself.
+tolerate = true;
+await chef.route('**/admin/api/form-templates/**', (r) => r.abort());
+await source(chef).fill(`${changed}\n`);
+const previewAlert = dialog(chef).getByRole('group', { name: 'Vorschau' }).getByRole('alert');
+await previewAlert.waitFor();
+await chef.unroute('**/admin/api/form-templates/**');
+await previewAlert.waitFor({ state: 'detached', timeout: 60000 });
+await saved(chef);
+tolerate = false;
+
 // ---------------------------------------------------------------- The look of the website
-await dialog(chef).getByText('Noch ohne das Aussehen Ihrer Website', { exact: false }).waitFor();
+await chef.getByTestId('form-look-status').getByText('Ohne das Aussehen Ihrer Website.', { exact: false }).waitFor();
 tolerate = true;
 await chef.getByLabel('Aussehen Ihrer Website: Adresse der Seite').fill('https://fremd.example.test/');
 await button(chef, 'Aussehen laden').click();
-await dialog(chef).getByText('fremd.example.test ist für diesen Newsletter nicht eingetragen.', { exact: false }).waitFor();
+await chef.getByTestId('form-look-error').getByText('fremd.example.test ist für diesen Newsletter nicht eingetragen.', { exact: false }).waitFor();
+await chef.getByTestId('form-look-error').getByText('Die Vorschau zeigt das Formular ohne Gestaltung', { exact: false }).waitFor();
+assert.match(await dialog(chef).getByRole('link', { name: '„Schutz vor Bots“ öffnen' }).getAttribute('href'), /\/bot-protection$/, 'the way to the allowed websites');
 await images('look-refused', chef, { preview: true });
 tolerate = false;
 await chef.getByLabel('Aussehen Ihrer Website: Adresse der Seite').fill(PAGE);
@@ -294,7 +308,12 @@ state = await template('newsletter');
 assert.equal(state.published, true);
 assert.equal(state.has_draft, false);
 assert.match(state.html, /Höchstens einmal im Monat/);
+assert.equal(await dialog(chef).getByText('gilt er erst nach', { exact: false }).count(), 0, 'nothing waits any more');
 await images('published', chef);
+const live = button(chef, 'Auf der echten Seite ansehen');
+await live.click();
+await prompt.getByText('Es gibt keinen Entwurf.', { exact: false }).waitFor();
+await button(chef, 'Zurück').click();
 // The website shows it, and signing up works there.
 await visit();
 await visitor.getByText('Höchstens einmal im Monat.').waitFor();
@@ -306,6 +325,120 @@ await until(() => /leser@example\.test/.test(assistant('contacts', { search: 'le
 await visitor.waitForFunction(() => document.querySelector('.nl-email')?.value === '' || !document.querySelector('.nl-email'));
 assert.equal(await visitor.locator('.nl-status[role=alert]').count(), 0, await visitor.locator('.nl-status').textContent());
 await websiteImages('website-signed-up');
+
+// ---------------------------------------------------------------- The draft on the real page, by a link
+const chosen = dialog(chef).getByRole('combobox', { name: /^Formular/ });
+const START = PAGE.replace('/newsletter', '/start');
+await source(chef).fill(`${changed}\n<p class="nl-note">Erst einmal nur zum Ansehen.</p>`);
+await live.click();
+// The page of the look is offered first; the form stands on another one.
+const linkField = chef.getByLabel('Link zur Vorschau auf Ihrer Seite');
+await linkField.waitFor();
+assert.ok((await linkField.inputValue()).startsWith(`${PAGE}?nl-preview=`));
+await button(chef, 'Andere Seite').click();
+const liveAddress = chef.getByLabel('Adresse der Seite, auf der „Startseite“ steht');
+tolerate = true;
+await liveAddress.fill('https://fremd.example.test/');
+await button(chef, 'Link erstellen').click();
+await prompt.getByRole('alert').getByText('fremd.example.test ist für diesen Newsletter nicht eingetragen.', { exact: false }).waitFor();
+tolerate = false;
+await images('live-address', chef);
+await liveAddress.fill(START);
+await button(chef, 'Link erstellen').click();
+await linkField.waitFor();
+const link = await linkField.inputValue();
+assert.match(link, /\/start\?nl-preview=[\w-]{43}$/);
+await prompt.getByText('Der Link zeigt den Entwurf nur dem, der ihn öffnet, und gilt 1 Stunde.', { exact: false }).waitFor();
+await images('live-link', chef);
+const opened = chef.context().waitForEvent('page');
+await prompt.getByRole('link', { name: 'Seite öffnen' }).click();
+const seen = await opened;
+const banner = (p) => p.locator('body > [role=status]').first();
+await seen.getByText('Erst einmal nur zum Ansehen.').waitFor();
+assert.match(await banner(seen).textContent(), /^Entwurf: nur Sie sehen diese Fassung, bis (heute|morgen) \d\d:\d\d Uhr\. Besucher sehen die veröffentlichte\.$/);
+assert.equal(await seen.evaluate(() => window.opener), null, 'the website gets no hold on the administration');
+await seen.close();
+await visit();
+assert.equal(await visitor.getByText('Erst einmal nur zum Ansehen.').count(), 0, 'visitors keep what is published');
+assert.equal(await banner(visitor).count(), 0);
+
+// Whoever has the link, without an account; the draft sends nothing, a copy of the form neither.
+const guest = await page();
+const sent = [];
+guest.on('request', (r) => r.method() === 'POST' && sent.push(r.url()));
+await guest.goto(link);
+await guest.getByText('Erst einmal nur zum Ansehen.').waitFor();
+await guest.locator('.nl-submit').click();
+await guest.locator('.nl-status[role=alert]').getByText('Bitte geben Sie Ihre E-Mail-Adresse ein.').waitFor();
+await guest.locator('.nl-email').fill('vorschau@example.test');
+await guest.locator('.nl-consent input').check();
+await guest.locator('.nl-submit').click();
+await guest.locator('.nl-status').getByText('Das ist eine Vorschau: Es wurde nichts verschickt und niemand eingetragen.').waitFor();
+await guest.evaluate(() => document.body.append(document.querySelector('form.nl-form').cloneNode(true)));
+await guest.locator('.nl-email').nth(1).fill('vorschau@example.test');
+await guest.locator('.nl-submit').nth(1).click();
+await warte(500);
+assert.deepEqual(sent, []);
+assert.equal(guest.url(), link, 'nothing of the form lands in the address');
+assert.match(assistant('contacts', { search: 'vorschau@example.test' }).content[0].text, /^0 Treffer/);
+/** Pictures of the page a link leads to; the website has one look only. */
+const guestImages = async (name) => {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await guest.setViewportSize(viewport);
+    assert.ok(await guest.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (IMAGES) await guest.screenshot({ path: `${IMAGES}/${name}-${device}.png` });
+  }
+  await guest.setViewportSize(DESKTOP);
+};
+await guest.goto(link);
+await guest.getByText('Erst einmal nur zum Ansehen.').waitFor();
+await guestImages('website-draft');
+await guest.goto(link.slice(0, -6));
+await banner(guest).getByText('Dieser Vorschau-Link gilt nicht mehr.', { exact: false }).waitFor();
+assert.equal(await guest.getByText('Erst einmal nur zum Ansehen.').count(), 0);
+await guest.locator('.nl-submit').waitFor();
+await guestImages('website-expired');
+
+// Forms that cannot show it say why, also when another one is chosen while the panel is open.
+await chosen.selectOption('Seitenleiste');
+await prompt.getByText('„Seitenleiste“ geht erst mit dem neuen Code.', { exact: false }).waitFor();
+await prompt.getByText('„Wo steht das Formular?“', { exact: false }).waitFor();
+await chosen.selectOption('Startseite');
+await linkField.waitFor();
+assert.ok((await linkField.inputValue()).startsWith(`${START}?nl-preview=`), 'the page is remembered');
+await button(chef, 'Zurück').click();
+assistant('optin_way_save', { name: 'Fußzeile', tag: 'Veranstaltungen', integration: 'domain', publish: true, field_source: 'system' });
+await close(chef).click();
+await closed(chef);
+await chef.reload();
+await button(chef, 'Vorlage bearbeiten').click();
+await chosen.selectOption('Fußzeile');
+await live.click();
+await prompt.getByText('„Fußzeile“ geht erst mit dem neuen Code.', { exact: false }).waitFor();
+await images('live-old-code', chef);
+await button(chef, 'Code anzeigen').click();
+await closed(chef);
+await chef.getByRole('dialog').getByRole('heading', { name: 'Code für „Fußzeile“' }).waitFor();
+assert.match(await chef.getByLabel('Code für die Website').inputValue(), /data-newsletter-form=/);
+await chef.keyboard.press('Escape');
+await chef.getByRole('dialog').waitFor({ state: 'detached' });
+
+// The code with the fields on the website: short, the identifier only in `action`.
+await button(chef, 'Code für „Seitenleiste“ anzeigen').click();
+const fixed = await chef.getByLabel('Code für die Website').inputValue();
+assert.equal(fixed.split(ways.find((w) => w.name === 'Seitenleiste').public_id).length, 2);
+await chef.getByRole('dialog').getByText('Nach jeder Änderung bitte neu einfügen.', { exact: false }).waitFor();
+await chef.getByRole('dialog').getByText('Bereits eingebaute alte Codes funktionieren weiter.', { exact: false }).waitFor();
+await images('form-code-website', chef);
+await chef.keyboard.press('Escape');
+await chef.getByRole('dialog').waitFor({ state: 'detached' });
+await button(chef, 'Vorlage bearbeiten').click();
+await button(chef, 'Entwurf verwerfen').click();
+await prompt.getByRole('button', { name: 'Entwurf verwerfen' }).click();
+await dialog(chef).getByText('Entwurf verworfen.').waitFor();
+await guest.goto(link);
+await banner(guest).getByText('Es gibt keinen Entwurf mehr. Sie sehen die veröffentlichte Fassung.').waitFor();
+await guest.context().close();
 
 // ---------------------------------------------------------------- Versions and restore
 await button(chef, 'Vorherige Version').click();
@@ -479,6 +612,10 @@ await dialog(member).getByText('Sie können die Vorlage ansehen. Ändern darf, w
 await preview(member).locator('input[type=email]').waitFor();
 for (const name of ['Veröffentlichen', 'Entwurf verwerfen', 'Aussehen laden']) assert.equal(await button(member, name).count(), 0, name);
 await images('read-only', member);
+// Looking on the real page changes nothing for anybody: this is open to them too.
+await button(member, 'Auf der echten Seite ansehen').click();
+assert.ok((await member.getByLabel('Link zur Vorschau auf Ihrer Seite').inputValue()).startsWith(`${START}?nl-preview=`));
+await button(member, 'Zurück').click();
 await button(member, 'Vorherige Version').click();
 await member.getByTestId('form-template-prompt').getByText('Mitgelieferte Vorlage').waitFor();
 assert.equal(await button(member, 'Als Entwurf wiederherstellen').count(), 0);

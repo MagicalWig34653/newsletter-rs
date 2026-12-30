@@ -2053,6 +2053,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.versenden",
         Some("forms.edit_html"),
     ),
+    (
+        "form_template_preview_link",
+        "assistent.versenden",
+        Some("kontakte.lesen"),
+    ),
     ("contacts", "assistent.lesen", Some("kontakte.lesen")),
     ("overview", "assistent.lesen", Some("kontakte.lesen")),
     (
