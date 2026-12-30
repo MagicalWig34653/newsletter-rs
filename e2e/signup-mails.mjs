@@ -20,6 +20,7 @@ const run = Date.now().toString(36);
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const HINTS = {
+  'editor-settings-scrolled': '„Mails an Leser“ am Rechner, ein Baustein gewählt, Seite gerollt. Hier prüfen: Die Einstellungen beginnen unter der Werkzeugleiste, nichts ist verdeckt.',
   'frame-welcome': 'Unter „Gestalten“, Willkommens-Mail. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
   'frame-hint-welcome': 'Unter „Gestalten“, Willkommens-Mail. Der Fuß wurde angetippt, während sein Ende unter dem Bildrand lag. Hier prüfen: Der blaue Hinweis ist ganz zu lesen.',
   'frame-hint-page-confirmed': 'Unter „Gestalten“, Seite „Bestätigt“. Der Fuß wurde angetippt, während sein Ende unter dem Bildrand lag. Hier prüfen: Der blaue Hinweis ist ganz zu lesen.',
@@ -540,6 +541,19 @@ const canvas = p.getByTestId('mail-canvas');
 await canvas.locator('.placeholder-mark').filter({ hasText: 'Absender' }).first().waitFor({ timeout: 10000 });
 assert.doesNotMatch(await canvas.innerText(), /\{\{/, 'codes on the canvas');
 await shoot(p, 'editor');
+{
+  // On a computer the column of block settings sticks while the mail scrolls: below the toolbar, not underneath it.
+  await p.getByTestId('mail-block').nth(1).click();
+  const tools = p.locator('aside.mail-tools');
+  await tools.evaluate((aside) => window.scrollTo(0, aside.getBoundingClientRect().top + window.scrollY - 20));
+  await p.waitForTimeout(300);
+  assert.ok(await tools.evaluate((aside) => {
+    const settings = aside.firstElementChild.getBoundingClientRect();
+    return aside.contains(document.elementFromPoint(settings.left + settings.width / 2, settings.top + 6));
+  }), 'the toolbar covers the top of the block settings');
+  await shoot(p, 'editor-settings-scrolled', { mark: tools, sizes: [['rechner', DESKTOP]] });
+  await p.evaluate(() => window.scrollTo(0, 0));
+}
 
 const sendTest = p.getByRole('button', { name: 'Test-Mail an mich' });
 const publish = p.getByRole('button', { name: 'Übernehmen' });
@@ -563,6 +577,45 @@ p.once('dialog', (d) => { question = d.message(); void d.dismiss(); });
 await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Übersicht', exact: true }).click();
 assert.match(question, /noch nicht gespeichert/);
 assert.equal(await textField.inputValue(), 'Hallo, bitte bestätigen.');
+// The newsletter switcher reloads the page: one question, the browser does not ask a second time. A second newsletter
+// only so that the switcher shows; after the switch it does not exist, so the page comes back with the first one.
+await p.route('**/admin/api/session', async (route) => {
+  const response = await route.fetch();
+  const session = await response.json();
+  session.mandanten?.push({ id: 999999, name: 'Zweiter Newsletter', gruppe: null });
+  await route.fulfill({ response, json: session });
+});
+const mailPage = p.url();
+await p.reload({ waitUntil: 'networkidle' });
+await writeOwnText();
+await textField.fill('Hallo, noch nicht gespeichert.');
+const switcher = p.getByRole('combobox', { name: 'Newsletter' });
+const questions = [];
+const stay = (d) => { questions.push(d.type()); void d.dismiss(); };
+p.on('dialog', stay);
+await switcher.selectOption('999999');
+await p.waitForTimeout(500);
+assert.deepEqual(questions, ['confirm'], 'switching the newsletter does not ask exactly once');
+assert.equal(await textField.inputValue(), 'Hallo, noch nicht gespeichert.', 'who stays keeps the input');
+assert.notEqual(await switcher.inputValue(), '999999', 'who stays keeps the newsletter');
+p.off('dialog', stay);
+questions.length = 0;
+const go = (d) => { questions.push(d.type()); void d.accept(); };
+p.on('dialog', go);
+// The switch loads the page, the unknown newsletter makes it load once more: wait for the session of that second load.
+await Promise.all([
+  p.waitForResponse((r) => r.url().endsWith('/admin/api/session') && r.status() === 200),
+  switcher.selectOption('999999'),
+]);
+await p.waitForLoadState('networkidle');
+assert.deepEqual(questions, ['confirm'], 'agreeing to the switch once is not enough');
+p.off('dialog', go);
+await p.unrouteAll({ behavior: 'wait' });
+await p.evaluate(() => sessionStorage.clear());
+await p.goto(mailPage);
+await h1(p, 'Bestätigungs-Mail');
+await writeOwnText();
+await textField.fill('Hallo, bitte bestätigen.');
 
 // ---------------------------------------------------------------- draft, test mail, publish
 // Images show a plain subject; other runs keep it unique.

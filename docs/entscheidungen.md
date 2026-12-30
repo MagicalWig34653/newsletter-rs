@@ -4934,3 +4934,11 @@ what they were. The person reads "Code" and "Senden" everywhere, not "Freigabe";
 freigeben“.
 Reason: After a reload the draft showed "Geschickt an …" although no mail had arrived. The code of an earlier mail
 that did arrive stays usable.
+
+## 2026-12-30 – The column of block settings sticks below the editor toolbar on every page (card A387E635)
+
+**Decision:** The column of the mail editor keeps below the toolbar through its own classes; the rule that did so only
+where the editor's column scrolls by itself (`.page-scroll`) is gone.
+**Reason:** On „Mails an Leser“ the window scrolls, the toolbar sticks there too and covered the top of the settings.
+The browser tests check what a click at the top of the settings hits.
+
