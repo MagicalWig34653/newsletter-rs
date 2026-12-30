@@ -89,7 +89,6 @@ async function returned() {
   await images('list', 'Liste mit Filter „unzustellbar“; die abgemeldete Adresse ist als solche erkennbar.');
 
   await p.goto(`${BASE}/admin/`);
-  await p.getByTestId('figures-toggle').click();
   await p.getByText('letzte Mail kam nicht an').waitFor();
   await images('overview', 'Übersicht, Kachel „Unzustellbar“.');
 

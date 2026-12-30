@@ -12,7 +12,7 @@ const WARNUNG_WARTET = { art: 'wartet', text: 'Der Versand „Newsletter Dezembe
 
 /** Blocks per view: [name, selector in the placeholder, selector in the content]. `breit`: computer (true) or phone. */
 export const ansichten = ({ versandNr }) => [
-  // The overview is a column of cards (card BB05585F); the figures are closed and load on request.
+  // The overview "Ausführlich" is a grid of tiles, all open (card BA80B97A).
   ...[
     ['', null],
     // Without a released newsletter the card keeps its place.
@@ -28,8 +28,8 @@ export const ansichten = ({ versandNr }) => [
     anker: () => [
       ['Kopf', KOPF, KOPF],
       ['Karte „Angefangen“', `${P} [data-testid="open-draft"]`, 'main [data-testid="open-draft"]'],
-      ['Karte „Zuletzt gesendet“', `${P} [data-testid="last-sent"]`, 'main [data-testid="last-sent"]'],
-      ['Karte „Empfänger“', `${P} [data-testid="recipients-card"]`, 'main [data-testid="recipients-card"]'],
+      ['Kachel „Angemeldet“', `${P} [data-tile="subscribed"]`, 'main [data-testid="tiles"] [data-tile="subscribed"]'],
+      ['Kachel „Letzter Versand“', `${P} [data-tile="last_send"]`, 'main [data-testid="tiles"] [data-tile="last_send"]'],
     ],
   })),
   ...[

@@ -42,24 +42,18 @@ const settle = async (page = p) => {
   await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]') &&
     !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
 };
-/** Figures and charts are one click away on the overview (card BB05585F). */
-const figures = async (page, open) => {
-  const toggle = page.getByTestId('figures-toggle');
-  await toggle.waitFor();
-  if ((await toggle.getAttribute('aria-expanded')) !== String(open)) await toggle.click();
-  await settle(page);
-};
 const openOverview = async (page = p) => {
   await page.goto(`${BASE}/admin/`);
   await settle(page);
-  await figures(page, true);
+  // Everything is open on arrival (card BA80B97A).
+  await page.getByTestId('tiles').waitFor();
+  await settle(page);
 };
 
 const misfits = [];
 /** The standard overview needs no scrolling: neither the page nor the long part inside it. */
 async function assertFits(name, { setupOpen = false } = {}) {
   await p.setViewportSize(DESKTOP);
-  await figures(p, false);
   for (const wide of [false, true]) {
     if (wide) await useWideFont(p);
     const m = await p.evaluate(() => {
@@ -77,7 +71,6 @@ async function assertFits(name, { setupOpen = false } = {}) {
     if (m.inner > 1 && !setupOpen) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
     if (m.side > 0) misfits.push(`${name}: scrolls sideways${wide ? ' (wide font)' : ''}`);
   }
-  await figures(p, true);
 }
 
 /** The current state in four versions (desktop and phone, light and dark), with a line below the picture. */
@@ -397,8 +390,6 @@ const BOTH = /\/admin\/api\/(overview\/series|uebersicht)/;
 const SERIES = /\/admin\/api\/overview\/series/;
 await p.route(BOTH, async (route) => { await hold; await route.continue().catch(() => {}); });
 await p.goto(`${BASE}/admin/`);
-// Open the figures while their numbers are still on the way (the toggle stands in the placeholder too).
-await p.getByTestId('figures-toggle').click();
 await p.getByTestId('chart-subscribers').waitFor({ state: 'attached', timeout: 3000 }).catch(() => {});
 await p.waitForTimeout(400);
 await p.locator('.laden-wert').first().waitFor();
@@ -406,7 +397,6 @@ const loadingPlace = await place();
 if (loadingPlace.length) samePlace(loadingPlace, 'the tiles jump when the numbers arrive');
 await images('loading', 'Hier prüfen: Platzhalter in der Form des fertigen Inhalts; Kacheln und Diagramme liegen schon an ihrem Platz.', { voll: false });
 release();
-await figures(p, true);
 await p.getByTestId('chart-open-subscribers').waitFor();
 await settle();
 await p.unroute(BOTH);

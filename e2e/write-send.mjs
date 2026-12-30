@@ -83,7 +83,7 @@ await content.getByText('Noch keine Empfänger.').waitFor();
 await link('Formular anlegen').waitFor();
 await link('Liste importieren').waitFor();
 await gone(content.getByText('Keine Hinweise'), 'a line that says there is nothing');
-await gone(p.getByTestId('tiles'), 'the figures are open before anybody asked');
+await p.getByTestId('tiles').waitFor();
 await link('Neuen Newsletter schreiben').waitFor();
 await shot('overview-empty');
 
@@ -94,11 +94,9 @@ for (const name of ['anna', 'ben', 'clara'])
 await p.reload();
 await content.getByText('bekommen den Newsletter').waitFor();
 await onlyPrimary(['Neuen Newsletter schreiben'], 'the overview without a started draft');
-await button('Zahlen und Verlauf anzeigen').click();
 await p.getByTestId('tiles').waitFor();
 await p.getByTestId('customize').waitFor();
-await button('Zahlen und Verlauf verbergen').click();
-await gone(p.getByTestId('tiles'), 'the figures do not close again');
+await gone(button('Zahlen und Verlauf anzeigen'), 'the figures are folded');
 await write().click();
 await p.waitForURL(/\/drafts\/new$/);
 await content.getByText('Womit möchten Sie beginnen?').waitFor();
@@ -303,9 +301,9 @@ await p.route(overview, () => {});
 await p.goto(`${BASE}/admin/`);
 await write().waitFor();
 await onlyPrimary(['Neuen Newsletter schreiben'], 'the loading overview');
-await p.getByTestId('last-sent').waitFor();
+await p.getByTestId('last-send').waitFor();
 // The placeholder is built from sample values: none of them may be readable, the date included.
-assert.equal(await p.getByTestId('last-sent').locator('.laden-wert', { hasText: '14.12.' }).count(), 1, 'the loading overview shows a sample date');
+assert.equal(await p.getByTestId('last-send').locator('.laden-wert', { hasText: '14.12.' }).count(), 1, 'the loading overview shows a sample date');
 await shot('overview-loading');
 await p.unroute(overview);
 await p.route(overview, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"Gerade nicht erreichbar."}' }));

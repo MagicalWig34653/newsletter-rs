@@ -768,7 +768,6 @@ if (!LAYOUT_REPORT_ONLY) {
     await p.goto(`${BASE}/admin/`);
     await settle();
     // The chosen entry is marked by the surface that glides under it (`segmented.ts`).
-    await p.getByTestId('figures-toggle').click();
     const periods = p.getByRole('group', { name: 'Zeitraum der Diagramme' });
     const chosen = await contrast(periods, ['--desk', '--wash'], ['--desk', '--wash', 'marker']);
     assert.ok(chosen >= 3, `dark: the chosen period stands out by ${chosen.toFixed(2)}:1 only`);

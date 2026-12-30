@@ -7,6 +7,7 @@ export type Layout = { tiles: Tile[]; customized: boolean; catalog: CatalogEntry
 
 /** Shown while the own arrangement loads; the server sends the same list to everyone who has not changed it. */
 export const STANDARD: Tile[] = [
+  { id: 'started_draft', size: 'l' },
   { id: 'subscribed', size: 's' },
   { id: 'pending', size: 's' },
   { id: 'unsubscribed', size: 's' },

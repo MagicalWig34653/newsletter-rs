@@ -77,12 +77,9 @@ await p.getByRole('heading', { name: 'Passkey eingerichtet' }).click();
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 // ---------------------------------------------------------------- Start page without recipients and without a draft
-await p.getByTestId('last-sent').getByText('Noch kein Newsletter gesendet.', { exact: true }).waitFor();
-await p.getByText('Schreiben Sie den ersten. Vor dem Senden bekommen Sie eine Test-Mail.', { exact: true }).waitFor();
+await p.getByTestId('last-send').getByText('Noch kein Newsletter gesendet.', { exact: true }).waitFor();
+await p.getByTestId('last-send').getByText('Vor dem Versand kommt eine Test-Mail an Sie.', { exact: true }).waitFor();
 await p.getByText('Noch keine Empfänger.', { exact: true }).waitFor();
-// The figures are one click away (card BB05585F).
-const figures = () => p.getByTestId('figures-toggle').click();
-await figures();
 assert.equal(await p.locator('main').getByRole('link', { name: 'Neuen Newsletter schreiben' }).getAttribute('href'), '/admin/drafts/new');
 const kachelZahl = p.getByTestId('tiles').getByTestId('zahl-angemeldet');
 const kachelName = p.getByRole('link', { name: /^Angemeldet/ }).getByText('Angemeldet', { exact: true });
@@ -130,8 +127,6 @@ await h1(leser, 'Sie sind angemeldet');
 await leser.context().close();
 // With a recipient the number is black (or white) again, grey is only for the empty start page.
 await nav(p, 'Übersicht');
-await p.getByTestId('recipients-card').getByTestId('zahl-angemeldet').getByText('1', { exact: true }).waitFor();
-await figures();
 await kachelZahl.getByText('1', { exact: true }).waitFor();
 assert.notEqual(await stil(kachelZahl, 'color'), await stil(kachelName, 'color'), 'Zahl mit Empfängern ist grau');
 
@@ -271,7 +266,7 @@ await p.waitForURL(new RegExp(`/admin/drafts/${zweiterNr}$`));
 
 // With a draft but no send: the overview leads on with it.
 await nav(p, 'Übersicht');
-await p.getByTestId('last-sent').getByText('Noch kein Newsletter gesendet.', { exact: true }).waitFor();
+await p.getByTestId('last-send').getByText('Noch kein Newsletter gesendet.', { exact: true }).waitFor();
 await p.getByTestId('open-draft').getByRole('link', { name: 'Weiterschreiben' }).waitFor();
 
 // ---------------------------------------------------------------- Test mail and release, then under sends
@@ -369,7 +364,7 @@ await p.setViewportSize(HANDY);
 await p.setViewportSize(RECHNER);
 // The overview points to the new path, not the old one.
 await nav(p, 'Übersicht');
-assert.equal(await p.getByTestId('last-sent').getByRole('link', { name: 'Bericht ›' }).getAttribute('href'), `/admin/campaigns/${entwurfNr}`);
+assert.equal(await p.getByTestId('last-send').getByRole('link', { name: 'Bericht ansehen' }).getAttribute('href'), `/admin/campaigns/${entwurfNr}`);
 await nav(p, 'Versände');
 await zeile.click();
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
@@ -600,7 +595,6 @@ await nav(p, 'Empfänger');
 await setStatus(p, 'Dauerhaft ausgeschlossen');
 await p.getByRole('row', { name: new RegExp(leserAdresse) }).getByRole('button', { name: 'Status: dauerhaft ausgeschlossen', exact: true }).waitFor();
 await nav(p, 'Übersicht');
-await p.getByTestId('figures-toggle').click();
 await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
 
 // ---------------------------------------------------------------- Report: an undeliverable address leads to its recipient
