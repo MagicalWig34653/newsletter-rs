@@ -334,7 +334,7 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
                 confirm_link: p.code.into(),
                 ..Default::default()
             };
-            let (html, _) = whole_html(blocks, &v, &Footer::default(), "#000000");
+            let (html, _) = whole_html(blocks, &v, &Footer::default(), "#000000", &mut as_sent);
             if !html.contains(p.code) {
                 return Err((
                     "blocks",
@@ -1028,12 +1028,24 @@ fn fill(s: &str, v: &Values, escape: bool) -> String {
         .replace(SIGNUP_LINK.code, &e(&v.signup_link))
 }
 
+/// How a content block stands in a mail: rendered when it goes out, left as a slot for "Text ändern".
+type PartHtml<'a> = dyn FnMut(&Block, &crate::mail_blocks::Context) -> String + 'a;
+
+fn as_sent(b: &Block, ctx: &crate::mail_blocks::Context) -> String {
+    crate::mail_blocks::render_part(b, ctx)
+}
+
 /// The blocks of a system mail; every button is followed by its address for programs that show no button.
-fn system_body(blocks: &[Block], v: &Values, accent: &str, font: Option<&str>) -> String {
-    use crate::mail_blocks::render_part;
+fn system_body(
+    blocks: &[Block],
+    v: &Values,
+    accent: &str,
+    font: Option<&str>,
+    part: &mut PartHtml,
+) -> String {
     let mut ctx = crate::mail_blocks::Context::new(accent);
     ctx.font = font.map(String::from);
-    let button = |b: &Block, url: &str| {
+    let button = |shown: String, url: &str| {
         let url = if url.starts_with("{{") {
             url.to_string()
         } else {
@@ -1042,7 +1054,7 @@ fn system_body(blocks: &[Block], v: &Values, accent: &str, font: Option<&str>) -
         format!(
             "{}<p class=\"nl-small\" style=\"margin:0 0 16px;font-size:13px;color:#5f6670;word-break:break-all\">\
              Falls der Knopf nicht geht: <a class=\"nl-link\" href=\"{url}\" style=\"color:inherit\">{url}</a></p>\n",
-            render_part(b, &ctx)
+            shown
         )
     };
     blocks
@@ -1054,12 +1066,12 @@ fn system_body(blocks: &[Block], v: &Values, accent: &str, font: Option<&str>) -
             if several {
                 v.unsubscribe_links
                     .iter()
-                    .map(|(label, url)| button(&button_block(label, url), url))
+                    .map(|(label, url)| button(part(&button_block(label, url), &ctx), url))
                     .collect()
             } else {
                 match b {
-                    Block::Button { url, .. } => button(b, url.trim()),
-                    _ => render_part(b, &ctx),
+                    Block::Button { url, .. } => button(part(b, &ctx), url.trim()),
+                    _ => part(b, &ctx),
                 }
             }
         })
@@ -1275,6 +1287,7 @@ fn whole_html(
     v: &Values,
     footer: &Footer,
     accent: &str,
+    part: &mut PartHtml,
 ) -> (String, Vec<crate::mailer::InlineImage>) {
     let mut paper = Paper::default();
     if let Some(Block::Page {
@@ -1388,7 +1401,7 @@ fn whole_html(
                 }
             }
             b => {
-                body.push_str(&crate::mail_blocks::render_part(b, &ctx));
+                body.push_str(&part(b, &ctx));
             }
         }
     }
@@ -1432,13 +1445,14 @@ pub fn render(t: &Template, v: &Values, footer: &Footer, accent: &str, to: &str)
     let mut inline = vec![];
     let html = match (&t.blocks, &t.html) {
         _ if whole.is_some() => {
-            let (html, images) = whole_html(whole.unwrap_or_default(), &v, footer, accent);
+            let (html, images) =
+                whole_html(whole.unwrap_or_default(), &v, footer, accent, &mut as_sent);
             inline = images;
             Some(html)
         }
         (Some(blocks), _) => {
             let body = fill(
-                &system_body(blocks, &v, accent, footer.font.as_deref()),
+                &system_body(blocks, &v, accent, footer.font.as_deref(), &mut as_sent),
                 &v,
                 true,
             );
@@ -1456,14 +1470,7 @@ pub fn render(t: &Template, v: &Values, footer: &Footer, accent: &str, to: &str)
             );
             Some(system_frame(&body, footer, accent))
         }
-        (None, Some(h)) => {
-            let h = fill(h, &v, true);
-            let foot = footer.html();
-            Some(match h.to_ascii_lowercase().rfind("</body>") {
-                Some(i) => format!("{}{foot}{}", &h[..i], &h[i..]),
-                None => format!("{h}{foot}"),
-            })
-        }
+        (None, Some(h)) => Some(with_footer(&fill(h, &v, true), &footer.html())),
         (None, None) => None,
     };
     Mail {
@@ -1474,6 +1481,65 @@ pub fn render(t: &Template, v: &Values, footer: &Footer, accent: &str, to: &str)
         html,
         inline,
     }
+}
+
+/// One's own HTML with the footer the sending puts below it.
+fn with_footer(html: &str, foot: &str) -> String {
+    match html.to_ascii_lowercase().rfind("</body>") {
+        Some(i) => format!("{}{foot}{}", &html[..i], &html[i..]),
+        None => format!("{html}{foot}"),
+    }
+}
+
+/// The editor stays light in a dark browser, like the canvas of "Gestalten".
+fn keep_light(html: &str) -> String {
+    html.replace("@media (prefers-color-scheme: dark)", "@media not all")
+}
+
+/// Logo and footer load by their link: a page has no mail parts.
+fn linked_logos(mut html: String, footer: &Footer) -> String {
+    let logos = footer.logo.iter().chain(footer.images.values());
+    for l in logos.flat_map(|l| std::iter::once(l).chain(l.dark.as_deref())) {
+        html = html.replace(&format!("cid:media-{}@newsletter", l.token), &l.path);
+    }
+    html
+}
+
+/// The mail for "Text ändern" (card F029C01E), built by the functions that build the one that goes out, so logo and
+/// footer are the ones that arrive. `content` marks the blocks one types into; logo and footer are not among them.
+pub fn render_for_typing(
+    blocks: &[Block],
+    v: &Values,
+    footer: &Footer,
+    accent: &str,
+    content: &mut dyn FnMut(&Block) -> String,
+) -> String {
+    let mut v = v.clone();
+    v.customer = sender_name(&v.customer, &footer.contact);
+    // Slots first: the placeholders of the typed texts stay as they are, those around them are filled.
+    let mut typed = vec![];
+    let mut slot = |b: &Block, _: &crate::mail_blocks::Context| {
+        typed.push(content(b));
+        format!("<!--typed-{}-->", typed.len() - 1)
+    };
+    let mut html = if is_whole(blocks) {
+        whole_html(blocks, &v, footer, accent, &mut slot).0
+    } else {
+        let body = system_body(blocks, &v, accent, footer.font.as_deref(), &mut slot);
+        system_frame(&fill(&body, &v, true), footer, accent)
+    };
+    html = linked_logos(keep_light(&html), footer);
+    let narrow = crate::mail_blocks::narrow_css(&typed.concat());
+    html = html.replacen("</head>", &format!("{narrow}</head>"), 1);
+    for (i, t) in typed.iter().enumerate() {
+        html = html.replacen(&format!("<!--typed-{i}-->"), t, 1);
+    }
+    html
+}
+
+/// One's own HTML for "Text ändern": `marked` with the footer below it, which is not part of the stored HTML.
+pub fn own_html_for_typing(marked: &str, footer: &Footer) -> String {
+    with_footer(marked, &keep_light(&footer.html()))
 }
 
 /// Name of a newsletter in a mail: with only one, the internal default name „Newsletter 1“ never shows.
