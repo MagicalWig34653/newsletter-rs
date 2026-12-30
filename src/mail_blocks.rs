@@ -1271,7 +1271,9 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
                 ),
                 (false, _) => inner,
             };
-            format!("<p class=\"nl-logo\" style=\"margin:0 0 {space}px;text-align:{align}\">{inner}</p>\n")
+            format!(
+                "<p class=\"nl-logo\" style=\"margin:0 0 {space}px;text-align:{align}\">{inner}</p>\n"
+            )
         }
         Block::Small { text, part, .. } => {
             let inner = if text.trim().is_empty() {
