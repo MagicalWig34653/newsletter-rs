@@ -7,9 +7,9 @@
   import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
-  import { anfrage, app, zeit } from './api.svelte';
+  import { anfrage, app, href, zeit } from './api.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { cardState, PURPOSES, STATE_WORD, type Domain, type DomainEntry, type Purpose } from './domains';
+  import { cardState, entriesText, PURPOSES, STATE_WORD, type Domain, type DomainEntry, type Purpose } from './domains';
   import Feld from './Feld.svelte';
   import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
@@ -24,6 +24,8 @@
   let failures = $state<Record<string, string>>({});
   let copied = $state('');
   let removing = $state<Domain | null>(null);
+  /** Only who manages all newsletters can add a sender. */
+  let operator = $state(false);
   let asking = $state(false);
 
   let name = $state('');
@@ -40,10 +42,12 @@
       return;
     }
     domains = r.daten.domains;
+    if (app.darf('mailserver.verwalten')) void anfrage<{ operator: boolean }>('GET', 'senders').then((s) => (operator = s.status === 200 && s.daten.operator));
     const wanted = await showWanted();
     // A domain that appeared by being used has no entries yet: ask for them right away, one after the other.
     // The one somebody came for is checked too: „Absender“ has just checked, the card must not show an older result.
-    for (const d of r.daten.domains.filter((d) => !d.checked_at || d.stale || d.name === wanted)) await check(d.name);
+    // So is one still waiting for its sender: the sender may exist by now.
+    for (const d of r.daten.domains.filter((d) => !d.checked_at || d.stale || d.name === wanted || d.entries.some((e) => e.needs_sender))) await check(d.name);
   }
   onMount(load);
 
@@ -159,6 +163,8 @@
 {#snippet card(d: Domain)}
   {@const state = cardState(d)}
   {@const running = checking.includes(d.name)}
+  {@const handover = entriesText(d)}
+  {@const waiting = d.entries.some((e) => e.needs_sender)}
   <section class="@container grid scroll-mt-4 gap-3 rounded-xl border bg-card p-4" aria-labelledby="domain-{d.name}" data-testid="domain-card" data-domain={d.name} data-state={d.state}>
     <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
       <div class="min-w-0">
@@ -188,6 +194,30 @@
       </p>
     {/if}
 
+    <!-- The way to signed sending: first the sender, then its choice for this newsletter. -->
+    {#if waiting || (d.purposes.includes('sender') && !d.uses.some((u) => u.startsWith('Absender ')) && d.entries.some((e) => e.id === 'dkim' && e.state !== 'unchecked'))}
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-3 text-sm" data-testid="domain-next-step">
+        <p class="m-0 min-w-0 flex-1 basis-64">
+          {#if waiting}<strong class="font-medium">Nächster Schritt: Absender anlegen.</strong> Erst dann steht hier der Eintrag für die Unterschrift.
+          {:else}<strong class="font-medium">Nächster Schritt:</strong> Damit dieser Newsletter von dieser Domain sendet, wählen Sie unter „Absender“ einen Absender mit ihr aus.{/if}
+        </p>
+        {#if waiting ? operator : app.darf('mailserver.verwalten')}
+          <Button variant="outline" class="min-h-9 max-lg:min-h-11" href={href(waiting ? `/senders?new=${encodeURIComponent(d.name)}` : '/senders')}>{waiting ? 'Absender anlegen' : 'Zu „Absender“'}</Button>
+        {:else}
+          <p class="m-0 text-muted-foreground">{waiting ? 'Einen Absender legt an, wer alle Newsletter verwaltet.' : 'Das kann eine Person mit dem Recht für Absender.'}</p>
+        {/if}
+      </div>
+    {/if}
+
+    {#if handover}
+      <div class="flex flex-wrap items-center gap-2">
+        <Button variant="outline" class="min-h-9 max-lg:min-h-11" onclick={() => copy(`${d.name}-all`, handover)}>
+          {#if copied === `${d.name}-all`}<Check size={16} aria-hidden="true" />{:else}<Copy size={16} aria-hidden="true" />{/if}Einträge kopieren
+        </Button>
+        <span role="status" class="text-[13px] text-muted-foreground">{copied === `${d.name}-all` ? 'Kopiert. Zum Weitergeben an die Person, die Ihre Domain verwaltet.' : ''}</span>
+      </div>
+    {/if}
+
     {#if d.entries.length}
       <div role="table" aria-label="DNS-Einträge von {d.name}" class="text-sm">
         <div role="row" class="hidden gap-3 border-b pb-1.5 text-[13px] text-muted-foreground @2xl:grid @2xl:grid-cols-[3.5rem_minmax(0,1.3fr)_minmax(0,1.3fr)_8rem]">
@@ -195,6 +225,7 @@
         </div>
         {#each d.entries as e (e.id + e.host)}
           <div role="row" data-testid="domain-entry-{e.id}" data-state={e.state} class="grid gap-2 border-b py-3 last:border-b-0 @max-2xl:rounded-lg @max-2xl:border @max-2xl:p-3 @max-2xl:not-first:mt-2 @max-2xl:last:border-b @2xl:grid-cols-[3.5rem_minmax(0,1.3fr)_minmax(0,1.3fr)_8rem] @2xl:items-start @2xl:gap-3">
+            <span role="cell" class="font-semibold wrap-anywhere @2xl:col-span-full"><span class="laden-wert">{e.title}</span></span>
             <span role="cell" class="flex items-center justify-between gap-2 pt-1 font-semibold">
               <span>{e.type}</span>
               <span class="@2xl:hidden"><span class="laden-wert"><StatusLabel status={entryMark(e)} word={STATE_WORD[e.state]} /></span></span>
@@ -203,6 +234,7 @@
               <span class="text-[13px] text-muted-foreground @2xl:hidden">Name</span>
               <!-- Without the provider's selector there is no name to copy yet. -->
               {#if e.state === 'not_needed'}<span class="pt-1 text-muted-foreground">nichts einzutragen</span>
+              {:else if e.needs_sender}<span class="pt-1 text-muted-foreground">entsteht mit dem Absender</span>
               {:else if e.host.startsWith('<')}<span class="pt-1 text-muted-foreground">nennt Ihr Anbieter</span>
               {:else}{@render copyable(`${d.name}-${e.id}-${e.host}-host`, `Name (${e.title})`, e.host)}{/if}
             </span>
@@ -210,6 +242,8 @@
               <span class="text-[13px] text-muted-foreground @2xl:hidden">Wert</span>
               {#if e.state === 'not_needed'}<span class="pt-1 text-muted-foreground">nichts einzutragen</span>
               {:else if e.value}{@render copyable(`${d.name}-${e.id}-${e.host}-value`, `Wert (${e.title})`, e.value)}
+              {:else if e.needs_sender}<span class="pt-1 text-muted-foreground">entsteht mit dem Absender</span>
+              {:else if e.state === 'unchecked'}<span class="pt-1 text-muted-foreground">erst nach der Prüfung</span>
               {:else}<span class="pt-1 text-muted-foreground">nennt Ihr Anbieter</span>{/if}
             </span>
             <span role="cell" class="hidden gap-1 pt-0.5 @2xl:grid">

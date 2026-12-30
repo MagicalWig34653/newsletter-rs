@@ -4900,3 +4900,11 @@ security products, and Firefox or Safari engines as the scanner.
 - **Decision:** „Abmelden“ from the draft first finishes the running save and asks only if that takes longer than three
   seconds. **Reason:** after sign-out the save has no session, so the text typed a moment ago was lost even on a
   working server.
+
+## 2026-12-30 – Domain cards: next step, copying all entries, unchecked values (cards 3E4351D2, E91A311F)
+
+- **The key belongs to a sender**, so a domain without one shows „Absender anlegen“ instead of „nennt Ihr Anbieter“.
+  The button shows only to who may add senders (operator). No key is made for a domain alone.
+- **„Einträge kopieren“** hands over only what is still to do, as plain text.
+- **Unchecked means no SPF, DMARC or MX value:** without an answer the present record is unknown, and a fresh value
+  could shut out other mail servers. DKIM and CNAME do not depend on it and stay.

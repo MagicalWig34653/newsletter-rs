@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, geheZu, href } from '../api.svelte';
+  import { anfrage, app, geheZu, href } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -56,7 +56,15 @@
     servers = r.daten.mail_servers;
     list = r.daten.senders;
   }
-  onMount(load);
+  onMount(async () => {
+    await load();
+    // A domain card links here (`?new=<domain>`): the form opens with an address of that domain.
+    const wanted = new URLSearchParams(app.suche).get('new');
+    if (wanted && list && operator) {
+      create();
+      f.address = `news@${wanted}`;
+    }
+  });
 
   function create() {
     editing = null;

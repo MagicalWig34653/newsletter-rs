@@ -10,6 +10,7 @@ export type DomainEntry = {
   type: string;
   host: string;
   value: string | null;
+  needs_sender?: boolean;
   hint: string | null;
   message: string;
   found: string[];
@@ -47,6 +48,19 @@ export const PURPOSES: { id: Purpose; title: string; text: string }[] = [
   { id: 'links', title: 'Adresse in E-Mails', text: 'Links und Bilder laufen über diese Domain' },
   { id: 'website', title: 'Website', text: 'Anmeldeformulare auf dieser Website' },
 ];
+
+const concrete = (e: DomainEntry) => !e.host.startsWith('<');
+
+/** The entries still to do, as text for the person who manages the domain; empty if there is nothing to hand over. */
+export function entriesText(d: Domain): string {
+  const open = d.entries.filter((e) => e.value && concrete(e) && !['found', 'not_needed', 'unchecked'].includes(e.state));
+  if (!open.length) return '';
+  const blocks = open.map((e) =>
+    [`${e.title}${e.optional ? ' (freiwillig)' : ''}`, `Art: ${e.type}`, `Name: ${e.host}`, `Wert: ${e.value}`, e.hint].filter(Boolean).join('\n'),
+  );
+  const later = d.entries.some((e) => e.needs_sender) ? ['Der Eintrag für die Unterschrift (DKIM) folgt später.'] : [];
+  return [`Bitte diese DNS-Einträge für ${d.name} anlegen:`, ...blocks, ...later].join('\n\n') + '\n';
+}
 
 export function cardState(d: Domain): { tone: 'ok' | 'bad' | 'open'; word: string } {
   if (d.state === 'ok') return { tone: 'ok', word: 'eingerichtet' };

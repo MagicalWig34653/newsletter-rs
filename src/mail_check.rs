@@ -836,7 +836,7 @@ async fn own_dkim(dns: &Lookup, domain: &str, selector: &str, public_key: &str) 
             TITLE,
             Status::Missing,
             format!(
-                "Unter {name} steht noch kein Schlüssel. Ohne ihn kommen Mails unsigniert an und landen öfter im Spam."
+                "Unter {name} steht noch kein Schlüssel. Ohne ihn kann kein Empfänger die Unterschrift prüfen, und Mails landen öfter im Spam."
             ),
             vec![],
             Some(entry),
