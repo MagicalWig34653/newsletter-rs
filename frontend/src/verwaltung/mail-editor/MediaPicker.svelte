@@ -32,6 +32,11 @@
     uploading = true;
   }
   async function afterUpload(ids: number[]) {
+    // Nothing uploaded: the list is back at once, not after a reload that could open it over the next click.
+    if (!ids.length) {
+      open = true;
+      return;
+    }
     await load();
     const made = ids.length === 1 ? list?.find((m) => m.id === ids[0]) : undefined;
     if (made) onpick(made);
