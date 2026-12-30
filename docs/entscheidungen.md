@@ -4954,3 +4954,12 @@ that did arrive stays usable.
 where the editor's column scrolls by itself (`.page-scroll`) is gone.
 **Reason:** On „Mails an Leser“ the window scrolls, the toolbar sticks there too and covered the top of the settings.
 The browser tests check what a click at the top of the settings hits.
+
+
+## 2026-12-30 – Newsletter switch stores first, like sign-out (card 6CB24D04)
+
+**Decision:** switching the newsletter runs the same checks as „Abmelden“: a draft that saves by itself is stored first
+(including words still on their way under „Text ändern“), and only if that fails or takes longer than three seconds does
+one question come. The choice of the newsletter is remembered only after that.
+**Reason:** acceptance f-6e4d8e54: within the pause after typing only the browser's question came, after the new choice
+was already remembered; who stayed lost the draft from view and the last input, who left lost the input.

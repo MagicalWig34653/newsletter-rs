@@ -694,6 +694,85 @@ await q.close();
   await storedAfterReload(kept);
   await p.unroute(saveUrl);
   await p.unroute(signOutUrl);
+
+  // The newsletter switcher right after typing: saved first like any way out, asked only if that does not work, and
+  // who stays keeps draft, text and newsletter. A second newsletter only so that the switcher shows; after the switch it
+  // does not exist, so the page comes back with the first one.
+  const sessionUrl = '**/admin/api/session';
+  await p.route(sessionUrl, async (route) => {
+    const response = await route.fetch();
+    const s = await response.json();
+    s.mandanten?.push({ id: 999999, name: 'Zweiter Newsletter', gruppe: null });
+    await route.fulfill({ response, json: s });
+  });
+  await p.reload();
+  await saved();
+  const switcher = p.getByRole('combobox', { name: 'Newsletter' });
+  const chosen = () => p.evaluate(() => Object.entries(sessionStorage).join());
+  const questions = [];
+  let agree = true;
+  const answer = (d) => {
+    questions.push(d.type());
+    void (agree ? d.accept() : d.dismiss());
+  };
+  p.on('dialog', answer);
+  // The switch loads the page, the unknown newsletter makes it load once more: wait for the session of that second load.
+  const switchAway = async () => {
+    let sessions = 0;
+    await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith('/admin/api/session') && ++sessions === 2),
+      switcher.selectOption('999999'),
+    ]);
+  };
+  const openAgain = async () => {
+    await p.evaluate(() => sessionStorage.clear());
+    await p.goto(`${BASE}/admin/drafts/${id}`);
+    await saved();
+    return { subject: await subject.inputValue(), body: await body.inputValue() };
+  };
+
+  // A save that works: finished before the page reloads.
+  const switched = { subject: 'Sprechzeiten: gleich gewechselt', body: 'Direkt nach dem Tippen gewechselt.' };
+  await type(switched);
+  await switchAway();
+  assert.deepEqual({ questions, stored: await openAgain() }, { questions: [], stored: switched }, 'switching right after typing');
+
+  // A save that hangs: one question, and who stays keeps everything.
+  held = [];
+  await p.route(saveUrl, holdFirst);
+  const stayed = { subject: 'Sprechzeiten: beim Wechsel geblieben', body: 'Bleibt stehen.' };
+  const [shown, stored] = [await switcher.inputValue(), await chosen()];
+  questions.length = 0;
+  agree = false;
+  await type(stayed);
+  const asks = p.waitForEvent('dialog', { timeout: 10000 });
+  await switcher.selectOption('999999');
+  await asks;
+  await p.waitForTimeout(500);
+  assert.deepEqual(
+    { questions, subject: await subject.inputValue(), shown: await switcher.inputValue(), stored: await chosen() },
+    { questions: ['confirm'], subject: stayed.subject, shown, stored },
+    'staying after switching while the save hangs',
+  );
+  await typed(stayed);
+  await held[0].continue();
+  await storedAfterReload(stayed);
+  await p.unroute(saveUrl);
+
+  // And who agrees to lose it is not asked a second time by the browser.
+  held = [];
+  await p.route(saveUrl, holdFirst);
+  questions.length = 0;
+  agree = true;
+  await type({ subject: 'Sprechzeiten: trotzdem gewechselt', body: 'Geht verloren.' });
+  await switchAway();
+  assert.deepEqual(questions, ['confirm'], 'agreeing to the switch once is not enough');
+  await held[0].abort().catch(() => {});
+  await p.unroute(saveUrl);
+  p.off('dialog', answer);
+  await p.unroute(sessionUrl);
+  await openAgain();
+
   await type(before);
   await saved();
 }
