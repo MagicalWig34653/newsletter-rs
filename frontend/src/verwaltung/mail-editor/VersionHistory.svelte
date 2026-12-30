@@ -245,7 +245,7 @@
     {:else if !versions.length}
       <p class="m-0 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{empty}</p>
     {:else}
-      <div class="grid min-w-0 gap-4 md:grid-cols-[17rem_minmax(0,1fr)] md:items-start">
+      <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[17rem_minmax(0,1fr)] md:items-start">
         <ul class="m-0 flex list-none flex-col gap-2 p-0 {picked === null ? '' : 'max-md:hidden'}" aria-label="Fassungen">
           {#each versions as v, n (v.id)}
             <li>

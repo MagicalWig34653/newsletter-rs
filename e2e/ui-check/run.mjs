@@ -114,7 +114,7 @@ function candidates() {
   const sel = 'button, [role="button"], [role="menuitem"], [role="option"], [role="tab"], [role="switch"], [role="checkbox"], input[type="checkbox"], input[type="radio"], summary, a[href], [aria-haspopup]';
   for (const el of (dialog ?? document.body).querySelectorAll(sel)) {
     const r = el.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2 || getComputedStyle(el).visibility === 'hidden') continue;
+    if (r.width < 2 || r.height < 2 || !el.checkVisibility({ checkVisibilityCSS: true })) continue; // also inside a closed <details>
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
     if (el.closest('nav[aria-label="Hauptnavigation"]')) continue; // walked separately
     const label = (el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || el.type || '').replace(/\s+/g, ' ').trim();

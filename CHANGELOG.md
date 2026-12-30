@@ -26,6 +26,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   mit „Zurück zum Entwurf“ zum eingegebenen Text zurück. „Abmelden“ speichert vorher zu Ende. Vor Abmelden,
   Newsletter-Wechsel und dem Schließen des Tabs kommt dann eine Rückfrage.
 
+### Fehler behoben: Häkchen und Fassungen
+- Brechen Sie die Bestätigung beim Ändern einer Rolle ab, zeigt das Häkchen wieder, was gespeichert ist.
+- Lange Betreffe unter „Frühere Fassungen“ sind auf dem Handy nicht mehr am Rand abgeschnitten.
+
 ### Schreiben, prüfen, senden: nur der nächste Schritt
 - Die Übersicht führt mit „Weiterschreiben“ oder „Neuen Newsletter schreiben“; Zahlen und Verlauf klappt man auf.
 - Im Entwurf steht zuerst die Mail. Vor der Test-Mail gibt es nur „Test-Mail an mich“, danach Code und „Senden“.
