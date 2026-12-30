@@ -184,6 +184,8 @@ async function shoot(p, name, { foreign = false, show = null, mark = null, prepa
   await p.emulateMedia({ colorScheme: 'light' });
   // A page opened at one size keeps it: what is checked next must be what a person on that device sees.
   if (sizes.length > 1) await p.setViewportSize(DESKTOP);
+  // On a phone the settings of a chosen block are a sheet; typing while it moves back into the column goes nowhere.
+  if (!foreign && sizes.length > 1) await p.locator('.block-sheet').waitFor({ state: 'detached' });
 }
 
 /** The delivered mail as Mailpit shows it (only when images are made). */
