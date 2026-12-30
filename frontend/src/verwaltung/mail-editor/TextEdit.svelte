@@ -5,6 +5,7 @@
   import { Input } from '$lib/components/ui/input';
   import { anfrage } from '../api.svelte';
   import Laden from '../Laden.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
   import type { CanvasFrame } from '../signupMails';
   import type { Block } from './blocks';
@@ -423,8 +424,7 @@
   </p>
 
   {#if failure}
-    <Meldung>{failure}</Meldung>
-    <div><Button type="button" variant="outline" onclick={() => void open()}>Erneut versuchen</Button></div>
+    <Ladefehler message={failure} retry={open} />
   {:else if !opened}
     <Laden form="vorschau" text="{thing} wird geöffnet …" />
   {:else}

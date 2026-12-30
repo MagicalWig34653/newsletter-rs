@@ -390,6 +390,7 @@
     <div data-testid="no-hits" class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <!-- If it is only because of the tag, the sentence says so. -->
       <p class="m-0">{values.tags_all && !values.tags_all.includes(',') && Object.keys(values).length===1 && !suche.trim() ? 'Niemand hat diesen Tag.' : Object.keys(values).length || suche.trim() ? 'Keine Empfänger für diese Auswahl.' : 'Noch keine Empfänger.'}</p>
+      {#if app.darf('kontakte.anlegen') && !Object.keys(values).length && !suche.trim()}<p class="mt-1 mb-0">Mit „Empfänger hinzufügen“ kommen die ersten dazu.</p>{/if}
       <NoHits {values} search={suche.trim()} apply={(next) => { values = next; seite = 1; }} clearSearch={() => { suche = ''; seite = 1; }} reset={zuruecksetzen} />
     </div>
   {:else}

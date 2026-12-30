@@ -4,9 +4,10 @@ One HTML template per newsletter; a form may have its own HTML instead. The webs
 the program for the fields, so a change shows there without embedding the code again (card 656D40E8).
 
 Code: `src/form_html.rs` (check and render), `src/form_templates.rs` (drafts, versions, publishing, preview),
-`src/form_look.rs` (styles of the website for the preview), `src/form_script.js` (browser part),
+`src/form_templates/preview_link.rs` (draft on the real page), `src/form_look.rs` (styles of the website for the
+preview), `src/form_script.js` (browser part),
 `src/verwaltung/form_templates.rs` (administration), `src/mcp/form_templates.rs` (assistant),
-`migrations/0103_form_templates.sql` (storage).
+`migrations/0103_form_templates.sql` and `0104_form_preview_links.sql` (storage).
 
 ## Placeholders
 
@@ -60,19 +61,20 @@ sentence and a line number.
 | `POST …/{target}/publish` | `revision` (required) | draft to the websites (asks for the passkey) |
 | `POST …/{target}/restore` | `version`, `revision` | version becomes the draft |
 | `POST …/{target}/use-newsletter` | `revision` (required) | form uses the newsletter's template again (asks for the passkey) |
+| `POST …/{target}/preview-link` | `form` (which form, for the newsletter's template), `url` (without it the last page) | `{url, expires_at}`: the draft on the real page |
 | `POST /admin/api/form-look` | `url` | reads the styles of a page of the newsletter's website: `{page_url, host, missing}` |
 
 State:
 
 ```json
 {
-  "form": {"id": 7, "name": "Startseite", "effect": "changes"},
+  "form": {"id": 7, "name": "Startseite", "effect": "changes", "embedded": true, "page": "https://www.example.test/"},
   "html": "…", "has_draft": true, "draft_saved_at": "2026-12-29T14:00:00", "draft_saved_by": "…",
   "published": true, "published_at": "…", "published_by": "…", "own_in_use": true,
   "revision": "…",
   "problems": [{"line": 3, "text": "…"}],
   "versions": [{"id": 1, "published_at": null, "published_by": null}],
-  "forms": [{"id": 7, "name": "Startseite", "effect": "own_template"}],
+  "forms": [{"id": 7, "name": "Startseite", "effect": "own_template", "embedded": true, "page": null}],
   "look": {"page_url": "https://www.example.test/", "host": "www.example.test", "missing": []},
   "hosts": ["www.example.test"]
 }
@@ -80,13 +82,32 @@ State:
 
 `form` is `null` for the newsletter's template, `look` until one was loaded. `published_at: null` in a version is the
 shipped template. Times are UTC. `effect` says what publishing the newsletter's template means for a form: `changes`,
-`not_embedded` (the two lines are not on the website yet), `on_website` (its fields stand there), `own_template`.
+`not_embedded` (the two lines are not on the website yet), `on_website` (its fields stand there), `own_template`. `embedded`: a page with the two lines has asked for the fields, so a
+preview link works; `page` is the address of the last preview link.
 
 Refusals: 422 `{fehler, field: "html", problems}` or `{fehler, field: "url"}`; 409 `{fehler, conflict: true}` when
 someone else changed it since `revision`, or it is missing where required; 409 `{fehler}` when the step does not fit; 403 without the right.
 
 The forms themselves (`/admin/api/ways`) additionally take and return `field_source`, `heading`, `button_label` and
 `consent_text`; they also return `embed_seen_at` and `own_template`.
+
+## The draft on the real page
+
+`preview-link` returns the address of a page of the newsletter's website with `nl-preview={token}`. For an hour that page
+shows the draft to whoever opens the link; every other visitor sees what is published.
+
+- The link needs `kontakte.lesen`, a page on a website entered under “Schutz vor Bots”, a form whose two lines have been seen
+  on a website, and a draft without mistakes. It always shows the draft as it is when the page loads.
+- Only the hash of the token is stored. Expired links are deleted with the next new one; a person has at most ten open
+  links per newsletter, a further one ends the oldest. A link also ends when its maker is locked or may no longer look.
+- `page` is remembered only from people with `forms.edit_html`. The audit log names form and page, never the token.
+- The token stands in the address of the page, so the website's own logs and statistics see it. It shows one draft for an
+  hour at most and changes nothing.
+- The script passes the token on as `GET /embed/forms/{public id}?preview={token}`. The answer then also has
+  `preview: {"state": …}`: `draft` (with `until`), `no_draft`, `invalid`, `other` (the link belongs to another form) or
+  `expired`. In every state but `draft` the parts are the published ones, and the form works as usual.
+- In state `draft` the form has no address to send to and no bot check. The button only says that nothing was sent.
+  A line above the page says what is shown and until when, and that another form on the page is a real one.
 
 ## Websites
 
@@ -95,8 +116,14 @@ The forms themselves (`/admin/api/ways`) additionally take and return `field_sou
 - `GET /embed/forms/{public id}` → `{"parts": […]}`, readable from every website. A part is a text or
   `[name, [[attribute, value], …], [[style, value], …], [parts]]`. The script builds the elements one by one; nothing is
   interpreted as HTML. The first request from a website sets `embed_seen_at`.
+- The `div` keeps the room the form will need, for a phone and for a computer (`form_html::height`, an estimate, at most 80 rem), so the page
+  does not jump.
+- “Felder auf der Website” (`field_source: website`): the fields stand in the page, the script line sends them. The
+  identifier stands once in the code, in `action`. Codes of earlier versions keep working; `e2e/fixtures/embed-1.2.0-*`
+  holds them as 1.2.0 gave them out, and `e2e/form-snippet.mjs` signs up with them.
+- `install_instructions` says where the code goes, `install_note` what else is good to know (releasing the script, classes).
 
 ## Assistant (MCP)
 
 `form_template`, `form_template_save`, `form_template_discard`, `form_template_publish`, `form_template_restore`,
-`form_template_use_newsletter`, `form_template_look`; `optin_way_save` takes the four fields of the form.
+`form_template_use_newsletter`, `form_template_look`, `form_template_preview_link`; `optin_way_save` takes the four fields of the form.

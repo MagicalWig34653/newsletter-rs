@@ -181,7 +181,7 @@ pub fn page_address(input: &str, rules: &Rules<'_>) -> Result<url::Url, String> 
     };
     let mut u = url::Url::parse(&full)
         .ok()
-        .filter(|u| u.host_str().is_some() && full.len() <= 500)
+        .filter(|u| u.host_str().is_some() && u.as_str().len() <= 500)
         .ok_or("Das ist keine gültige Adresse. Beispiel: https://www.ihre-praxis.de/newsletter.")?;
     u.set_fragment(None);
     if u.scheme() != "https" && !rules.local {

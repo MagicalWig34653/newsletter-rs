@@ -1,0 +1,82 @@
+<form class="nl-form" id="nl-__WAY__" action="https://newsletter.example.test/api/ways/__WAY__" method="post">
+  <input class="nl-email" type="email" name="email" placeholder="Ihre E-Mail" aria-label="E-Mail-Adresse" required autocomplete="email">
+  <label class="nl-consent"><input type="checkbox" name="consent" required> Ja, ich möchte den Newsletter erhalten. Ich kann mich jederzeit abmelden.</label>
+  <div class="nl-privacy"><a href="https://www.example.test/datenschutz" target="_blank" rel="noopener">Datenschutzerklärung</a></div>
+  <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" hidden style="display:none">
+  <button class="nl-submit" type="submit">Eintragen</button>
+  <div class="nl-status" id="nl-__WAY__-status" role="status" style="min-height:4.5em;min-height:3lh"></div>
+</form>
+<script>
+(() => {
+  const form = document.getElementById("nl-__WAY__");
+  const status = form.querySelector(".nl-status");
+  // One line for every message: an error is an alert, all else a status.
+  const say = (text, failed) => {
+    status.setAttribute("role", failed ? "alert" : "status");
+    status.textContent = text;
+  };
+  // The script checks the fields itself, so the browser shows no bubble of its own: one message, under the button.
+  // Without the script `required` in the HTML keeps working.
+  form.noValidate = true;
+  let wrong = null;
+  let recheck = () => {};
+  const mark = (field) => {
+    wrong = field;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", status.id);
+    field.focus();
+  };
+  const unmark = () => {
+    wrong?.removeAttribute("aria-invalid");
+    wrong?.removeAttribute("aria-describedby");
+    wrong = null;
+  };
+  const complete = () => {
+    unmark();
+    const field = [form.elements.email, form.elements.consent].find((f) => !f.checkValidity());
+    if (!field) return true;
+    say(field.type === "checkbox" ? "Bitte setzen Sie das Häkchen."
+      : field.value ? "Bitte prüfen Sie Ihre E-Mail-Adresse." : "Bitte geben Sie Ihre E-Mail-Adresse ein.", true);
+    mark(field);
+    return false;
+  };
+  form.addEventListener("input", () => {
+    if (!wrong?.checkValidity()) return;
+    unmark();
+    say("", false);
+    recheck();
+  });
+  const submit = form.querySelector("button");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!complete()) return;
+    const data = new FormData(form);
+    const consent = form.querySelector("[name=consent]");
+    say("Einen Moment …", false);
+    submit.disabled = true;
+    try {
+      const entry = {
+        email: data.get("email"),
+        consent: consent.checked,
+        consent_text: consent.parentNode.textContent.trim(),
+        website: data.get("website") || "",
+      };
+      const response = await fetch(form.action, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify(entry),
+      });
+      const result = await response.json();
+      say(response.ok
+        ? (result.immediate ? "Danke, Sie sind eingetragen." : "Danke! Bitte schauen Sie in Ihr Postfach.")
+        : (result.message || "Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal."), !response.ok);
+      if (response.ok) form.reset();
+      else if (result.field === "email") mark(form.elements.email);
+    } catch {
+      say("Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.", true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+})();
+</script>

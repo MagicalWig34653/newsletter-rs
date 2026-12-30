@@ -44,6 +44,8 @@
     confirmation_mail: boolean;
     snippet: string;
     install_instructions: string;
+    /** More about the code, shown below it. */
+    install_note: string;
     status: 'test' | 'published';
     test_email: string | null;
     tested: boolean;
@@ -373,7 +375,7 @@
 
   const sources: { value: FieldSource; label: string; hint: string }[] = [
     { value: 'system', label: 'Felder aus dem Newslettersystem (empfohlen)', hint: 'Die Website bekommt nur zwei Zeilen. Änderungen erscheinen sofort.' },
-    { value: 'website', label: 'Felder auf der Website', hint: 'Wie heute: Sie setzen den ganzen Code ein, und nach jeder Änderung neu.' },
+    { value: 'website', label: 'Felder auf der Website', hint: 'Das Formular steht fest in Ihrer Seite: Nach jeder Änderung setzen Sie den Code neu ein.' },
   ];
 
   const addressHints: Record<AddressMode, string> = {
@@ -470,11 +472,9 @@
         <Button class="justify-self-start" variant="outline" onclick={copy}>{copied ? 'Kopiert' : 'Code kopieren'}</Button>
         <Textarea id="form-code" class="h-52 font-mono text-xs [field-sizing:fixed]" readonly value={selected.snippet} aria-label="Code für die Website" />
       </div>
-      {#if selected.field_source === 'system'}
-        <p class="m-0 text-xs text-muted-foreground">Der Platz für das Formular ist reserviert, die Seite springt nicht. Ohne JavaScript oder ohne Verbindung zum Newslettersystem steht dort ein Hinweis. Bereits eingebaute alte Codes funktionieren weiter.</p>
-      {/if}
+      <p class="m-0 text-xs text-muted-foreground">{selected.install_note}</p>
       {#if canEdit && selected.status === 'test'}
-        <Dialog.Footer>
+        <Dialog.Footer class="sticky -bottom-4 z-10 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
           <Button onclick={() => show(selected, 'test')}>Test vorbereiten</Button>
         </Dialog.Footer>
       {/if}
@@ -665,9 +665,9 @@
                not removed, so turning the phone does not close an open assign window. -->
           <div class="sm:hidden">{@render assign(selected, () => { open = false; return load(); })}</div>
         {/if}
-        <Dialog.Footer class={step === 'edit' ? 'sm:justify-between' : ''}>
+        <Dialog.Footer class="sticky -bottom-4 z-10 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)] {step === 'edit' ? 'sm:justify-between' : ''}">
           {#if step === 'edit'}
-            <Button type="button" variant="destructive" onclick={() => show(selected, 'delete')}>Löschen</Button>
+            <Button type="button" variant="destructive" class="max-sm:mt-4" onclick={() => show(selected, 'delete')}>Löschen</Button>
           {/if}
           <div class="flex flex-col-reverse gap-2 sm:flex-row">
             <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
@@ -684,6 +684,10 @@
     target={editor.target}
     name={editor.name}
     onchanged={htmlChanged}
+    oncode={open ? undefined : (form) => {
+      editor = null;
+      show(ways?.find((w) => w.id === form) ?? null, 'code');
+    }}
     onclose={(message) => {
       editor = null;
       if (message) {

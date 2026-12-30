@@ -289,7 +289,7 @@
         {#if k.archived_at}<StatusLabel status="neutral" word="Stillgelegt" class="text-[13px] font-medium" />{/if}
         {#if k.subscribers !== null}<span class="text-sm text-muted-foreground">{k.subscribers.toLocaleString('de-DE')} angemeldet · Zugriff: {persons(k.access_people ?? 0)}</span>{/if}
       </div>
-      <div class="text-sm wrap-anywhere text-muted-foreground">Anmeldeseite: {#if k.signup_page}<a href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a>{:else}ausgeschaltet{/if}</div>
+      <div class="text-sm wrap-anywhere text-muted-foreground">Anmeldeseite: {#if k.signup_page}<a class="inline-block py-1.5" href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a>{:else}ausgeschaltet{/if}</div>
     </div>
     <div class="flex flex-wrap gap-2">
       <Button variant="outline" size="sm" onclick={() => oeffnen(k)} aria-label="{k.name} {admin ? 'bearbeiten' : 'umbenennen'}">{admin ? 'Bearbeiten' : 'Umbenennen'}</Button>
