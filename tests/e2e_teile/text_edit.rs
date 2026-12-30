@@ -380,3 +380,189 @@ async fn assistant_changes_one_of_two_equal_places_by_its_name() {
         "{html}"
     );
 }
+
+/// The logo row and the footer cell of a system mail, image sources blanked (a mail embeds, the browser links).
+fn logo_and_footer(html: &str) -> (String, String) {
+    let cut = |from: &str, to: &str| {
+        let a = html.find(from).unwrap_or_else(|| panic!("{from}: {html}"));
+        let b = a + html[a..].find(to).unwrap_or_else(|| panic!("{to}: {html}")) + to.len();
+        let mut out = String::new();
+        let mut rest = &html[a..b];
+        while let Some(i) = rest.find("src=\"") {
+            out.push_str(&rest[..i + 5]);
+            rest = &rest[i + 5..];
+            rest = &rest[rest.find('"').unwrap()..];
+        }
+        out + rest
+    };
+    (
+        cut("<tr><td style=\"padding:0 0 0 ", "</td></tr>"),
+        cut("<td class=\"nl-small nl-footer\"", "</td></tr></table>"),
+    )
+}
+
+/// The document "Text ändern" frames, and what it offers to type into.
+async fn framed(app: &App, w: &Verwalter, body: Value) -> (String, Value) {
+    let opened = app.ok_post(w, "campaigns/text-edit", body).await;
+    let r = app
+        .http
+        .get(format!("{}{}", app.base, opened["url"].as_str().unwrap()))
+        .header("cookie", format!("nl_verwaltung={}", w.token))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    // What a browser gets has no Windows line ends; the mail transport adds them.
+    (r.text().await.unwrap(), opened)
+}
+
+async fn test_mail(app: &App, w: &Verwalter, key: &str, subject: &str) -> String {
+    let (status, v) = app
+        .v_post(w, &format!("signup-mails/{key}/test"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    mail_html(app, &w.email, &format!("[Test] {subject}")).await
+}
+
+/// Card F029C01E: "Text ändern" shows each reader mail with the logo and footer it arrives with, and typing and
+/// saving put neither into the mail a second time.
+#[tokio::test]
+async fn text_edit_shows_reader_mails_with_their_logo_and_footer() {
+    use base64::Engine;
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(160, 64, image::Rgba([0, 84, 163, 255]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let data = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
+    let logo = app
+        .ok_post(
+            &chef,
+            "media",
+            json!({"filename": "logo.png", "data": data, "alt_text": "Logo Beispielpraxis"}),
+        )
+        .await;
+    let logo = logo["medium"]["id"]
+        .as_u64()
+        .or_else(|| logo["id"].as_u64())
+        .unwrap();
+    app.ok_post(
+        &chef,
+        "settings",
+        json!({"logo_media_id": logo.to_string(), "contact_name": "Beispielpraxis am Markt",
+               "contact_street": "Musterweg 1", "impressum_url": "https://praxis.example.test/impressum"}),
+    )
+    .await;
+    let (_, list) = app.v_get(&chef, "signup-mails").await;
+    let key = |kind: &str| {
+        list["mails"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["kind"] == kind)
+            .unwrap_or_else(|| panic!("{kind}: {list}"))["key"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+
+    for kind in ["confirm", "welcome", "unsubscribe_link", "already_subscribed"] {
+        let key = key(kind);
+        let (_, detail) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+        let blocks = detail["current"]["blocks"].clone();
+        let (doc, opened) = framed(&app, &chef, json!({"blocks": blocks, "mail": key})).await;
+        assert_eq!(doc.matches("<img ").count(), 1, "{kind}: {doc}");
+        assert!(!doc.contains("cid:"), "{kind}: {doc}");
+        assert!(doc.contains("src=\"/media/"), "{kind}: {doc}");
+        assert_eq!(doc.matches("Musterweg 1").count(), 1, "{kind}: {doc}");
+        assert!(!doc.contains("prefers-color-scheme: dark"), "{kind}: {doc}");
+
+        // Typing into the heading and saving: the blocks stay as many as they were.
+        let typed = format!("{} Bis bald.", opened["texts"][0].as_str().unwrap());
+        let applied = app
+            .ok_post(
+                &chef,
+                "campaigns/text-edit/apply",
+                json!({"blocks": blocks, "text": detail["current"]["text"], "mail": key,
+                       "texts": [{"index": 0, "value": typed}]}),
+            )
+            .await;
+        assert_eq!(
+            applied["blocks"].as_array().unwrap().len(),
+            blocks.as_array().unwrap().len(),
+            "{kind}: {applied}"
+        );
+        assert!(!applied.to_string().contains("Musterweg 1") || kind == "confirm", "{kind}: {applied}");
+        let subject = format!("{kind} {}", unique("s"));
+        app.ok_post(
+            &chef,
+            &format!("signup-mails/{key}"),
+            json!({"subject": subject, "text": applied["text"], "html": null, "blocks": applied["blocks"],
+                   "text_manual": false, "revision": detail["revision"]}),
+        )
+        .await;
+        let sent = test_mail(&app, &chef, &key, &subject).await;
+        assert!(sent.contains("Bis bald."), "{kind}: {sent}");
+        assert_eq!(sent.matches("<img ").count(), 1, "{kind}: {sent}");
+        assert_eq!(sent.matches("Musterweg 1").count(), 1, "{kind}: {sent}");
+        // Logo and footer in "Text ändern" are those of the sent mail, up to where the image comes from.
+        let (doc, _) = framed(&app, &chef, json!({"blocks": applied["blocks"], "mail": key})).await;
+        let without_token = |s: String| s.replace("/test-mail?token=test", "/x");
+        let (a, b) = logo_and_footer(&doc);
+        let (c, d) = logo_and_footer(&sent);
+        assert_eq!(a, c, "{kind} logo");
+        assert_eq!(without_token(b), without_token(d), "{kind} footer");
+    }
+
+    // One's own HTML brings no logo; the footer the sending puts below it shows, and stays out of the stored HTML.
+    let key = key("welcome");
+    let (_, detail) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    let body = json!({"html": FOREIGN, "reader_mail": true, "mail": key});
+    let (doc, opened) = framed(&app, &chef, body).await;
+    assert_eq!(doc.matches("Musterweg 1").count(), 1, "{doc}");
+    assert_eq!(doc.matches("<img ").count(), 0, "{doc}");
+    assert_eq!(opened["texts"].as_array().unwrap().len(), 3, "{opened}");
+    let applied = app
+        .ok_post(
+            &chef,
+            "campaigns/text-edit/apply",
+            json!({"html": FOREIGN, "reader_mail": true, "mail": key, "text": "Neue Zeiten.",
+                   "texts": [{"index": 0, "value": "Sprechstunde im Sommer"}]}),
+        )
+        .await;
+    assert!(!applied["html"].as_str().unwrap().contains("Musterweg"), "{applied}");
+    let subject = format!("eigen {}", unique("s"));
+    app.ok_post(
+        &chef,
+        &format!("signup-mails/{key}"),
+        json!({"subject": subject, "text": "Neue Zeiten.", "html": applied["html"], "blocks": null,
+               "text_manual": true, "revision": detail["revision"]}),
+    )
+    .await;
+    let sent = test_mail(&app, &chef, &key, &subject).await;
+    assert!(sent.contains("Sprechstunde im Sommer"), "{sent}");
+    assert_eq!(sent.matches("Musterweg 1").count(), 1, "{sent}");
+
+    // A page: its content only, the frame around it is the one of "Gestalten" (checked in the browser).
+    let key = list["mails"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["kind"] == "page_signup")
+        .unwrap()["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, detail) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    assert!(detail["frame"]["logo"].is_object(), "{detail}");
+    let (doc, _) = framed(&app, &chef, json!({"blocks": detail["current"]["blocks"], "mail": key})).await;
+    assert!(!doc.contains("<table role=\"presentation\" width=\"100%\""), "{doc}");
+    assert!(doc.contains("data-edit-text=\"0\""), "{doc}");
+
+    // Another newsletter's mail is not shown.
+    let (status, _) = app
+        .v_post(&chef, "campaigns/text-edit", json!({"blocks": [], "mail": "newsletter-999999-welcome"}))
+        .await;
+    assert_eq!(status, 404);
+}
