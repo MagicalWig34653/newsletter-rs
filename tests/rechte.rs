@@ -1216,6 +1216,7 @@ const KUNDENRECHTE: &[&str] = &[
     "einstellungen.lesen",
     "kunde.verwalten",
     "contacts.resubscribe_unconfirmed",
+    "forms.edit_html",
 ];
 
 #[test]
@@ -2021,8 +2022,44 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.versenden",
         Some("newsletter.verwalten"),
     ),
+    ("form_template", "assistent.lesen", Some("kontakte.lesen")),
+    (
+        "form_template_save",
+        "assistent.versenden",
+        Some("forms.edit_html"),
+    ),
+    (
+        "form_template_discard",
+        "assistent.versenden",
+        Some("forms.edit_html"),
+    ),
+    (
+        "form_template_publish",
+        "assistent.versenden",
+        Some("forms.edit_html"),
+    ),
+    (
+        "form_template_restore",
+        "assistent.versenden",
+        Some("forms.edit_html"),
+    ),
+    (
+        "form_template_use_newsletter",
+        "assistent.versenden",
+        Some("forms.edit_html"),
+    ),
+    (
+        "form_template_look",
+        "assistent.versenden",
+        Some("forms.edit_html"),
+    ),
     ("contacts", "assistent.lesen", Some("kontakte.lesen")),
     ("overview", "assistent.lesen", Some("kontakte.lesen")),
+    (
+        "overview_layout",
+        "assistent.versenden",
+        Some("kontakte.lesen"),
+    ),
     ("contact", "assistent.lesen", Some("kontakte.lesen")),
     (
         "contact_note_save",
@@ -2066,6 +2103,22 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("mailserver.verwalten"),
     ),
     ("senders", "assistent.lesen", Some("mailserver.verwalten")),
+    ("domains", "assistent.lesen", Some("mailserver.verwalten")),
+    (
+        "domain_check",
+        "assistent.versenden",
+        Some("mailserver.verwalten"),
+    ),
+    (
+        "domain_add",
+        "assistent.versenden",
+        Some("mailserver.verwalten"),
+    ),
+    (
+        "domain_remove",
+        "assistent.versenden",
+        Some("mailserver.verwalten"),
+    ),
     (
         "sender_dns",
         "assistent.versenden",
@@ -2289,6 +2342,26 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.versenden",
         Some("versand.bearbeiten"),
     ),
+    (
+        "saved_views_list",
+        "assistent.lesen",
+        Some("kontakte.lesen"),
+    ),
+    (
+        "saved_view_create",
+        "assistent.versenden",
+        Some("kontakte.lesen"),
+    ),
+    (
+        "saved_view_update",
+        "assistent.versenden",
+        Some("kontakte.lesen"),
+    ),
+    (
+        "saved_view_delete",
+        "assistent.versenden",
+        Some("kontakte.lesen"),
+    ),
 ];
 
 #[tokio::test]
@@ -2332,6 +2405,50 @@ async fn matrix_every_tool_needs_the_right_of_the_administration() {
             assert_eq!(text == DENIED, !may, "{tool} {label} {ui}: {failed} {text}");
         }
     }
+}
+
+/// Whoever works for more than one newsletter has to say which one: every tool that works on a single newsletter
+/// takes `newsletter`, as the refusal „Für welchen Newsletter?“ asks for it.
+#[tokio::test]
+async fn every_tool_of_a_newsletter_takes_newsletter() {
+    /// Tools of the installation, of people and of roles: none of them works on one chosen newsletter.
+    const WITHOUT_NEWSLETTER: &[&str] = &[
+        "admin_appearance",
+        "admin_appearance_save",
+        "mail_server_delete",
+        "mail_server_save",
+        "newsletter_create",
+        "newsletter_group_delete",
+        "newsletter_group_save",
+        "newsletter_groups",
+        "newsletters",
+        "people",
+        "person",
+        "person_access",
+        "person_edit",
+        "role_delete",
+        "role_save",
+        "roles",
+        "sender_default",
+        "sender_delete",
+        "sender_save",
+        "assign_to_newsletter",
+    ];
+    let e = Env::neu().await;
+    let r = e
+        .mcp
+        .handle_fuer(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, None)
+        .await
+        .unwrap();
+    let missing: Vec<&str> = r["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["inputSchema"]["properties"]["newsletter"].is_null())
+        .map(|t| t["name"].as_str().unwrap())
+        .filter(|name| !WITHOUT_NEWSLETTER.contains(name))
+        .collect();
+    assert_eq!(missing, Vec::<&str>::new());
 }
 
 #[test]

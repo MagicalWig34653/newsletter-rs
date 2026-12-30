@@ -197,6 +197,8 @@ fn ist_intern(ip: std::net::IpAddr) -> bool {
                 || (o[0] == 100 && (64..128).contains(&o[1]))
                 || (o[0] == 192 && o[1] == 0 && o[2] == 0)
                 || o[0] == 0
+                || (o[0] == 198 && (o[1] & 0xfe) == 18) // networks for tests, 198.18.0.0/15
+                || o[0] >= 240 // reserved
         }
         IpAddr::V6(a) => {
             if let Some(v4) = a.to_ipv4_mapped() {
@@ -219,6 +221,8 @@ fn ist_intern(ip: std::net::IpAddr) -> bool {
                 || (s[0] & 0xffc0) == 0xfec0 // Site-Local (deprecated)
                 || s[..6] == [0; 6] // IPv4-kompatibel ::a.b.c.d (veraltet)
                 || (s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && eingebettet(s[6], s[7])) // NAT64
+                || s[..3] == [0x64, 0xff9b, 1] // NAT64 with a prefix of the own network
+                || (s[..6] == [0, 0, 0, 0, 0xffff, 0] && eingebettet(s[6], s[7])) // translated IPv4
                 || (s[0] == 0x2002 && eingebettet(s[1], s[2])) // 6to4
         }
     }
@@ -714,7 +718,7 @@ impl Store {
         if !old.host.eq_ignore_ascii_case(&checked.host) {
             // SPF was checked for the former host.
             sqlx::query(
-                "UPDATE senders SET dns_state = 'unchecked', dns_missing = '' WHERE mail_server_id = ?",
+                "UPDATE senders SET dns_state = 'unchecked', dns_missing = '', dns_warnings = '' WHERE mail_server_id = ?",
             )
             .bind(id)
             .execute(self.pool())

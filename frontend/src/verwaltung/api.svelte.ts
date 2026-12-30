@@ -1,6 +1,8 @@
 // Interface to the administration API: session, CSRF token, simple navigation.
 import { tick } from 'svelte';
+import { viewsOf } from './navigation';
 import { withSlide } from './navigation-transition';
+import { confirmDrop, leftDrafts, mayDropLeftDrafts } from './left-drafts.svelte';
 
 export type Benutzer = {
   id: number;
@@ -12,6 +14,7 @@ export type Benutzer = {
   letzte_anmeldung: string | null;
   angelegt: string;
   eingerichtet: boolean;
+  statistics_level?: 'simple' | 'detailed';
   roles: string[];
   group_roles: string[];
   /** In the list of people: may the signed-in person change this one, and remove them here? */
@@ -174,10 +177,18 @@ function kundeMerken(id: number | null) {
   }
 }
 
-/** Choose another customer: reload the page, so nothing of the previous one stays. */
-export function kundeWechseln(id: number): boolean {
-  // Ask before the choice is remembered: a person who stays keeps working in this newsletter.
+/** Before the tab drops what it holds: what saves by itself is stored first (it needs the session and the newsletter it
+ *  was typed in), and each thing that would be lost (the page's own input, a draft left unstored) is asked about. */
+async function mayLeave(): Promise<boolean> {
   if (leave.ask && !leave.ask()) return false;
+  if (leave.settle && !(await leave.settle()) && !confirmDrop()) return false;
+  return mayDropLeftDrafts();
+}
+
+/** Choose another customer: reload the page, so nothing of the previous one stays. */
+export async function kundeWechseln(id: number): Promise<boolean> {
+  // Before the choice is remembered: a person who stays keeps working in this newsletter.
+  if (!(await mayLeave())) return false;
   leave.agreed = true; // the reload below must not ask a second time
   kundeMerken(id);
   location.assign(BASIS);
@@ -341,6 +352,7 @@ export async function sitzungLaden() {
  */
 export async function angemeldet(s: Sitzung) {
   app.hinweis = null;
+  leftDrafts.keepOnly(s.benutzer.id);
   const gemerkt = chosenNewsletter();
   if (gemerkt !== String(s.mandant?.id) && s.mandanten.some((m) => String(m.id) === gemerkt)) return sitzungLaden();
   kundeMerken(s.mandant?.id ?? null);
@@ -358,13 +370,16 @@ export async function adminRequest<T>(method: 'GET' | 'POST', path: string, payl
 
 export async function abmelden() {
   // Ask while still signed in; afterwards the page is gone anyway.
-  if (leave.ask && !leave.ask()) return;
+  if (!(await mayLeave())) return;
   leave.ask = null;
   await anfrage('POST', 'sign-out');
   kundeMerken(null);
   app.sitzung = null;
   app.hinweis = 'Sie sind abgemeldet.';
   geheZu('/');
+  // The editor, if it was open, hands over while it goes; after that nothing is kept.
+  await tick();
+  leftDrafts.keepOnly(null);
 }
 
 /** Path inside the administration, without `/admin` and without a trailing slash. */
@@ -378,19 +393,21 @@ export function href(p: string): string {
 }
 
 /** A page with unsaved content sets `ask`; `false` keeps the person on it. Redirects (`ersetzen`) do not ask. */
-export const leave: { ask: (() => boolean) | null; agreed: boolean } = { ask: null, agreed: false };
+export const leave: { ask: (() => boolean) | null; settle: (() => Promise<boolean>) | null; agreed: boolean } = { ask: null, settle: null, agreed: false };
 
 /**
  * Shows the page of the current address. It reads the address only when it runs: with page transitions a change can run
  * late, and an older one must not bring its page back over a newer one.
  */
 function showAddress() {
-  if (location.pathname !== app.pfad) {
-    pageReads.abort();
-    pageReads = new AbortController();
-  }
+  const left = app.pfad;
+  const views = viewsOf(teilpfad());
   app.pfad = location.pathname;
   app.suche = location.search;
+  // Another view of the same page (settings, „Personen & Rechte“): the page stays and still needs what it is loading.
+  if (app.pfad === left || (views && views === viewsOf(teilpfad()))) return;
+  pageReads.abort();
+  pageReads = new AbortController();
 }
 
 export function geheZu(p: string, ersetzen = false) {
@@ -484,7 +501,8 @@ export function germanDay(d: Date = new Date(), back = 0): string {
 }
 
 function alsDatum(s: string): Date {
-  return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
+  // A bare day ("2026-11-28") is read as such; with a "Z" behind it WebKit cannot read it.
+  return new Date(/^\d{4}-\d\d-\d\d$|[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
 }
 
 export function zeit(s: string | null | undefined): string {
@@ -537,4 +555,11 @@ export function zahl(n: number | null | undefined): string {
 
 export function prozent(q: number | null | undefined): string {
   return q == null ? '–' : `${(q * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %`;
+}
+
+const dayMonth = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', timeZone });
+
+/** „14. Januar“ */
+export function dayAndMonth(s: string): string {
+  return dayMonth.format(alsDatum(s));
 }

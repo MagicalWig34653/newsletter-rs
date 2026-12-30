@@ -1,11 +1,14 @@
 <script lang="ts">
   import type { AudienceTag } from '../audience';
   import { onMount } from 'svelte';
-  import { anfrage, app, href, shortMoment, zahl, zeit } from '../api.svelte';
+  import { anfrage, app, datum, href, shortMoment, zahl } from '../api.svelte';
+  import { Button } from '$lib/components/ui/button';
   import Envelope from '../Envelope.svelte';
+  import CampaignStatus from '../CampaignStatus.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
 
   type V = { id: number; betreff: string; status: string; zustand: string; freigegeben: string | null; fertig: string | null; empfaenger?: number; zugestellt?: number; gescheitert?: number; offen?: number; tags: AudienceTag[]; tags_label: string | null; scheduled_at: string | null };
   let liste = $state<V[] | null>(null);
@@ -28,7 +31,7 @@
   const share = (v: V) => (v.status === 'done' || !v.empfaenger ? undefined : Math.round(((v.empfaenger - (v.offen ?? 0)) / v.empfaenger) * 100));
 </script>
 
-<Kopf titel="Versände" text="Was geplant ist, gerade rausgeht oder verschickt wurde, das Neueste zuerst. Ein Klick öffnet den Bericht." />
+<Kopf titel="Versände" />
 
 <div class="page-scroll">
   {#if fehler}
@@ -37,7 +40,8 @@
     <Laden form="envelopes" />
   {:else if liste.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-      Noch nichts verschickt. Ein Newsletter erscheint hier, sobald er freigegeben ist. Geschrieben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.
+      <p class="m-0">Noch kein Newsletter gesendet. Gesendet wird aus einem Entwurf.</p>
+      <Button class="mt-3 max-lg:h-11" href={href('/drafts')}>Zu den Entwürfen</Button>
     </div>
   {:else}
     <ul class="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
@@ -47,19 +51,24 @@
             <Envelope live posted={v.status === 'done'} subject={v.betreff} {sender} stamp={v.id} share={share(v)} />
             <span class="flex flex-col gap-1 px-2 pb-1">
               <span class="flex flex-wrap items-center justify-between gap-2">
-                <span data-testid="zustand" class="inline-flex h-6 items-center rounded-sm border bg-muted px-2 text-xs font-medium whitespace-nowrap">{v.scheduled_at && v.status === 'approved' ? `geplant für ${shortMoment(v.scheduled_at)}` : v.zustand}</span>
-                <span class="text-xs text-muted-foreground">Freigegeben {zeit(v.freigegeben)}</span>
+                <span class="text-sm">
+                  {datum(v.fertig ?? v.freigegeben)} · {zahl(v.zugestellt ?? 0)} von {zahl(v.empfaenger ?? 0)} zugestellt
+                </span>
+                <span data-testid="zustand" class="min-h-6">
+                  <CampaignStatus status={v.status} word={v.scheduled_at && v.status === 'approved' ? `geplant für ${shortMoment(v.scheduled_at)}` : v.zustand} sent={v.zugestellt} failed={v.gescheitert} />
+                </span>
               </span>
-              {#if v.fertig}<span class="text-xs text-muted-foreground">Fertig {zeit(v.fertig)}</span>{/if}
-              <span class="text-sm">
-                {#if v.tags.length}{v.tags_label} ·{' '}{/if}{zahl(v.empfaenger ?? 0)} Empfänger · {zahl(v.zugestellt ?? 0)} zugestellt
-                {#if (v.gescheitert ?? 0) > 0}
-                  · <span class="font-semibold text-destructive">{zahl(v.gescheitert ?? 0)} gescheitert</span>
-                {/if}
-                {#if v.status === 'paused' && (v.offen ?? 0) > 0}
-                  · noch {zahl(v.offen ?? 0)} offen
-                {/if}
-              </span>
+              {#if v.tags.length || (v.gescheitert ?? 0) > 0 || (v.status === 'paused' && (v.offen ?? 0) > 0)}
+                <span class="text-sm">
+                  {#if v.tags.length}{v.tags_label}{/if}
+                  {#if (v.gescheitert ?? 0) > 0}
+                    {#if v.tags.length}·{/if} <span class="font-semibold text-destructive">{zahl(v.gescheitert ?? 0)} gescheitert</span>
+                  {/if}
+                  {#if v.status === 'paused' && (v.offen ?? 0) > 0}
+                    {#if v.tags.length || (v.gescheitert ?? 0) > 0}·{/if} noch {zahl(v.offen ?? 0)} offen
+                  {/if}
+                </span>
+              {/if}
             </span>
           </a>
         </li>

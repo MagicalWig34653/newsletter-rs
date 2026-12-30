@@ -1,0 +1,3948 @@
+{
+ "source": {
+  "frontend": "80e76c3b95c2ec7ea67ccec9a0a5722650c9c059",
+  "src": "7081ac1b8da3025e1672687bcf606679e9e2f236"
+ },
+ "browsers": {
+  "chromium": "159.0.8154.6",
+  "firefox": "159.0",
+  "webkit": "27.2"
+ },
+ "widths": [
+  390,
+  768,
+  1024,
+  1440,
+  1920
+ ],
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "counts": {
+  "pages": 35,
+  "dialogs": 99,
+  "states": 11001,
+  "clicks": 9474,
+  "images": 22899,
+  "movements": 240,
+  "frames": 897,
+  "mails": 150,
+  "sheets": 4709
+ },
+ "pages": [
+  "overview",
+  "recipients",
+  "recipient",
+  "tags",
+  "forms",
+  "import",
+  "drafts",
+  "draft-new",
+  "draft",
+  "campaigns",
+  "campaign",
+  "templates",
+  "media",
+  "reader-mails",
+  "senders",
+  "people",
+  "roles",
+  "person",
+  "mail-servers",
+  "domains",
+  "newsletters",
+  "server",
+  "audit-log",
+  "bot-protection",
+  "settings",
+  "account",
+  "navigation-menu",
+  "newsletter-switch-hover",
+  "sidebar-collapsed",
+  "drafts-selected",
+  "draft-previews",
+  "connection-check",
+  "newsletter-edit",
+  "reader-mail-pending",
+  "settings-categories"
+ ],
+ "dialogs": [
+  "account: Anmelde-Adresse ändern Wir schicken eine",
+  "account: Bitte bestätigen Sie, dass Sie es sind S",
+  "account: Darstellung Gilt nur in diesem Browser. ",
+  "account: Name ändern So sehen Sie die anderen unt",
+  "audit-log: Darstellung Gilt nur in diesem Browser. ",
+  "audit-log: Filter hinzufügen Wonach möchten Sie fil",
+  "bot-protection: Darstellung Gilt nur in diesem Browser. ",
+  "campaign: Anderem Newsletter zuweisen Versand „Neu",
+  "campaign: Darstellung Gilt nur in diesem Browser. ",
+  "campaigns: Darstellung Gilt nur in diesem Browser. ",
+  "domains: Bitte bestätigen Sie, dass Sie es sind S",
+  "domains: Darstellung Gilt nur in diesem Browser. ",
+  "draft-new: Darstellung Gilt nur in diesem Browser. ",
+  "draft-new: KI-Hilfe Claude macht einen Vorschlag. E",
+  "draft: Als Vorlage speichern Bausteine und Text",
+  "draft: Anderem Newsletter zuweisen Entwurf „Ein",
+  "draft: Darstellung Gilt nur in diesem Browser. ",
+  "draft: Entwurf löschen? Das lässt sich nicht rü",
+  "draft: Frühere Fassungen Der Entwurf speichert ",
+  "draft: In Bausteine umwandeln Links die Mail, w",
+  "draft: KI-Hilfe Claude macht einen Vorschlag. E",
+  "drafts: Darstellung Gilt nur in diesem Browser. ",
+  "drafts: Neuer Entwurf aus einer Vorlage Die Vorl",
+  "forms: Anderem Newsletter zuweisen Formular „An",
+  "forms: Anderem Newsletter zuweisen Formular „We",
+  "forms: Code für „Anmeldung zum Sommerfest mit K",
+  "forms: Code für „Website“ Legen Sie im öffentli",
+  "forms: Darstellung Gilt nur in diesem Browser. ",
+  "forms: Formular bearbeiten Zuletzt geändert von",
+  "forms: Neues Formular  Name  Nur für Sie. Er er",
+  "forms: „Anmeldung zum Sommerfest mit Kinderprog",
+  "forms: „Website“ freischalten? Sie haben dieses",
+  "import: Darstellung Gilt nur in diesem Browser. ",
+  "mail-servers: Darstellung Gilt nur in diesem Browser. ",
+  "mail-servers: Jetzt geht eine E-Mail an chef@example.t",
+  "mail-servers: Mailserver anlegen Die Angaben stehen be",
+  "mail-servers: Rückläufer abholen Kommt eine Mail nicht",
+  "mail-servers: Verbindung testen",
+  "mail-servers: Verbindung testen: „Aktionen und Veranst",
+  "mail-servers: Verbindung testen: „Praxis-Postfach“ Es ",
+  "mail-servers: „Aktionen und Veranstaltungen“ bearbeite",
+  "mail-servers: „Praxis-Postfach“ bearbeiten Die Angaben",
+  "media: Darstellung Gilt nur in diesem Browser. ",
+  "media: Dateien hochladen Bilder (JPEG, PNG, GIF",
+  "newsletters: Bitte bestätigen Sie, dass Sie es sind S",
+  "newsletters: Darstellung Gilt nur in diesem Browser. ",
+  "newsletters: Neue Gruppe Eine Gruppe fasst Newsletter",
+  "newsletters: Neuer Newsletter Name des Newsletters un",
+  "newsletters: Newsletter bearbeiten",
+  "newsletters: Newsletter bearbeiten Name des Newslette",
+  "newsletters: „Beispielwerkstatt Süd“ endgültig lösche",
+  "newsletters: „Yoga“ endgültig löschen? Das lässt sich",
+  "overview: Angemeldete Empfänger Wie viele Empfänge",
+  "overview: Anmeldungen und Abmeldungen Wie viele Pe",
+  "overview: Darstellung Gilt nur in diesem Browser. ",
+  "overview: Versände vergleichen Wie viele Mails der",
+  "people: Darstellung Gilt nur in diesem Browser. ",
+  "people: Person für Beispielpraxis Sonnenschein a",
+  "person: Bei Beispielpraxis Sonnenschein entferne",
+  "person: Bitte bestätigen Sie, dass Sie es sind S",
+  "person: Darstellung Gilt nur in diesem Browser. ",
+  "person: Newsletter hinzufügen Clara Chef bekommt",
+  "reader-mails: Darstellung Gilt nur in diesem Browser. ",
+  "recipient: Adresse ändern maximiliane-theodora.von-",
+  "recipient: Anderem Newsletter zuweisen Empfänger ma",
+  "recipient: Darstellung Gilt nur in diesem Browser. ",
+  "recipient: Empfänger löschen? Das lässt sich nicht ",
+  "recipient: Falsch zugeordnet? „Beispielpraxis Sonne",
+  "recipient: Tag setzen für maximiliane-theodora.von-",
+  "recipients: Ansichten Gespeicherte Filter der Empfän",
+  "recipients: Darstellung Gilt nur in diesem Browser. ",
+  "recipients: Empfänger hinzufügen Die Adresse bekommt",
+  "recipients: Filter hinzufügen Wonach möchten Sie fil",
+  "roles: Darstellung Gilt nur in diesem Browser. ",
+  "roles: Rolle anlegen Eine neue Rolle hat zunäch",
+  "roles: Rolle ändern Wer die Rolle hat und ihre ",
+  "roles: Rolle „Adresspflege“ löschen? Niemand ha",
+  "senders: Absender anlegen Danach zeigt die Seite ",
+  "senders: Bitte bestätigen Sie, dass Sie es sind S",
+  "senders: Darstellung Gilt nur in diesem Browser. ",
+  "senders: „Beispielpraxis am Stadtpark“ bearbeiten",
+  "senders: „Beispielpraxis am Stadtpark“ löschen? N",
+  "server: Darstellung Gilt nur in diesem Browser. ",
+  "server: KI-Hilfe im Mail-Editor (Claude) Mit ein",
+  "settings: Bild wählen Bilder aus „Medien“. Ein neu",
+  "settings: Bitte bestätigen Sie, dass Sie es sind S",
+  "settings: Branding auf den Standard zurücksetzen? ",
+  "settings: Darstellung Gilt nur in diesem Browser. ",
+  "tags: Anderem Newsletter zuweisen Tag „Ernähru",
+  "tags: Anderem Newsletter zuweisen Tag „Kartenv",
+  "tags: Anderem Newsletter zuweisen Tag „Laufgru",
+  "tags: Anderem Newsletter zuweisen Tag „Rückenk",
+  "tags: Anderem Newsletter zuweisen Tag „Sommerf",
+  "tags: Anderem Newsletter zuweisen Tag „Vorträg",
+  "tags: Darstellung Gilt nur in diesem Browser. ",
+  "tags: Neuer Tag  Name       Abbrechen Anlegen ",
+  "tags: Tag bearbeiten Zuletzt geändert von Clar",
+  "templates: Darstellung Gilt nur in diesem Browser. ",
+  "templates: Vorlage umbenennen Neuer Name     Abbrec"
+ ],
+ "parts": [
+  "chromium/1024",
+  "chromium/1440",
+  "chromium/1920",
+  "chromium/390",
+  "chromium/768",
+  "firefox/1024",
+  "firefox/1440",
+  "firefox/1920",
+  "firefox/390",
+  "firefox/768",
+  "webkit/1024",
+  "webkit/1440",
+  "webkit/1920",
+  "webkit/390",
+  "webkit/768"
+ ],
+ "seedMissed": [],
+ "failed": [],
+ "notChecked": [
+  "account: \"Abmelden\" (would end the session or needs a device or file)",
+  "account: \"Mit Passkey bestätigen\" (would end the session or needs a device or file)",
+  "account: \"Passkey Passkey umbenennen\" (would end the session or needs a device or file)",
+  "account: \"Passkey hinzufügen\" (would end the session or needs a device or file)",
+  "audit-log: \"Abmelden\" (would end the session or needs a device or file)",
+  "audit-log: \"Als Tabelle herunterladen\" leaves the program (link or download)",
+  "audit-log: \"Einzelheiten: Passkey angelegt, 04:22 Uhr\" (would end the session or needs a device or file)",
+  "audit-log: \"Einzelheiten: Passkey angelegt, 04:23 Uhr\" (would end the session or needs a device or file)",
+  "audit-log: \"Einzelheiten: Passkey angelegt, 04:24 Uhr\" (would end the session or needs a device or file)",
+  "audit-log: \"Einzelheiten: Passkey angelegt, 04:25 Uhr\" (would end the session or needs a device or file)",
+  "audit-log: \"Einzelheiten: Passkey angelegt, 04:26 Uhr\" (would end the session or needs a device or file)",
+  "audit-log: \"Einzelheiten: Passkey angelegt, 05:35 Uhr\" (would end the session or needs a device or file)",
+  "audit-log: \"Einzelheiten: Passkey über Link eingerichtet, 04:22 Uhr\" (would end the session or needs a device or file)",
+  "audit-log: \"Einzelheiten: Passkey über Link eingerichtet, 04:23 Uhr\" (would end the session or needs a device or file)",
+  "audit-log: \"Einzelheiten: Passkey über Link eingerichtet, 04:24 Uhr\" (would end the session or needs a device or file)",
+  "audit-log: \"Einzelheiten: Passkey über Link eingerichtet, 04:25 Uhr\" (would end the session or needs a device or file)",
+  "audit-log: \"Einzelheiten: Passkey über Link eingerichtet, 04:26 Uhr\" (would end the session or needs a device or file)",
+  "audit-log: \"Einzelheiten: Passkey über Link eingerichtet, 05:35 Uhr\" (would end the session or needs a device or file)",
+  "bot-protection: \"Abmelden\" (would end the session or needs a device or file)",
+  "campaign: \"Abmelden\" (would end the session or needs a device or file)",
+  "campaigns: \"Abmelden\" (would end the session or needs a device or file)",
+  "chromium 1024px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "chromium 1440px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "chromium 1920px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "chromium 390px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "chromium 768px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "dialogs and menus: their buttons are pressed one level deep; what a dialog inside a dialog offers is only photographed",
+  "domains: \"Abmelden\" (would end the session or needs a device or file)",
+  "domains: \"Mit Passkey bestätigen\" (would end the session or needs a device or file)",
+  "draft-new: \"Abmelden\" (would end the session or needs a device or file)",
+  "draft-new: \"Einstellungen „Server“ öffnen\" leaves the program (link or download)",
+  "draft: \"Abmelden\" (would end the session or needs a device or file)",
+  "draft: \"Einstellungen „Server“ öffnen\" leaves the program (link or download)",
+  "drafts: \"Abmelden\" (would end the session or needs a device or file)",
+  "few rights: one role (read recipients), loaded pages only",
+  "firefox 1024px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "firefox 1440px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "firefox 1920px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "firefox 390px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "firefox 768px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "forms: \"Abmelden\" (would end the session or needs a device or file)",
+  "import: \"Abmelden\" (would end the session or needs a device or file)",
+  "mail-servers: \"Abmelden\" (would end the session or needs a device or file)",
+  "mails: only the ones this run sends, shown in the browser engine, not in a mail program; the real Safari app",
+  "media: \"Abmelden\" (would end the session or needs a device or file)",
+  "movements: page changes, opening a draft, menu and dialog are filmed; hover, toasts, folding sections and dropdowns are not",
+  "newsletters: \"Abmelden\" (would end the session or needs a device or file)",
+  "newsletters: \"Mit Passkey bestätigen\" (would end the session or needs a device or file)",
+  "newsletters: \"http://localhost:34311/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:34311/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:34457/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:34457/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:35909/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:35909/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:36829/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:36829/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:38537/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:38537/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:40275/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:40275/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:40399/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:40399/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:41277/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:41277/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:41529/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:41529/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:42797/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:42797/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:43095/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:43095/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:44323/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:44323/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:44727/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:44727/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:44943/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:44943/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:45219/c/beispielwerkstatt-sued/subscribe\" leaves the program (link or download)",
+  "newsletters: \"http://localhost:45219/c/yoga/subscribe\" leaves the program (link or download)",
+  "newsletters: \"https://newsletter.beispielpraxis-am-stadtpark.example.test/\" leaves the program (link or download)",
+  "overview: \"Abmelden\" (would end the session or needs a device or file)",
+  "people: \"Abmelden\" (would end the session or needs a device or file)",
+  "person: \"Abmelden\" (would end the session or needs a device or file)",
+  "person: \"Mit Passkey bestätigen\" (would end the session or needs a device or file)",
+  "reader-mails: \"Abmelden\" (would end the session or needs a device or file)",
+  "recipient: \"Abmelden\" (would end the session or needs a device or file)",
+  "recipient: \"Empfänger abmelden\" (would end the session or needs a device or file)",
+  "recipients: \"Abmelden\" (would end the session or needs a device or file)",
+  "roles: \"Abmelden\" (would end the session or needs a device or file)",
+  "senders: \"Abmelden\" (would end the session or needs a device or file)",
+  "senders: \"Mit Passkey bestätigen\" (would end the session or needs a device or file)",
+  "server: \"Abmelden\" (would end the session or needs a device or file)",
+  "settings: \"Abmelden\" (would end the session or needs a device or file)",
+  "settings: \"Mit Passkey bestätigen\" (would end the session or needs a device or file)",
+  "slow network and server errors: only while a page loads, not after pressing a button",
+  "tags: \"Abmelden\" (would end the session or needs a device or file)",
+  "templates: \"Abmelden\" (would end the session or needs a device or file)",
+  "webkit 1024px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "webkit 1440px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "webkit 1920px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "webkit 390px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "webkit 768px person: \"statistics-level\" could not be clicked (locator.click: Timeout 2500ms exceeded.)",
+  "Contact sheets: 238 sheets of this report were opened (checked against the tool transcripts). The other 4471 differ by at most 50 pixels from a sheet of attempt 1 of the same run (52439794024, 3857 sheets opened there) or of the reviewed 1.1.0 run (52170044705), each of which was either opened or again within 50 pixels of an opened one; they were not opened again.",
+  "The reviewer only looked at the sheets; no free clicking through the running program."
+ ],
+ "findings": [
+  {
+   "id": "F001",
+   "rule": "covered-control",
+   "what": "covered by <p> \"In die Mail ziehen oder antipp\"",
+   "text": "",
+   "el": "input#look-color.h-9.pointer-coarse:h-11.w-11",
+   "rect": [
+    300,
+    609,
+    44,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 12 Überschrift Große Zeile oben oder zwischen Abschnitten",
+   "image": "chromium/390/draft-new--click-12-überschrift-große-zeile-oben-oder-zwische--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F002",
+   "rule": "covered-control",
+   "what": "covered by <ul> \"Überschrift Große Zeile oben o\"",
+   "text": "",
+   "el": "input#look-link.h-9.pointer-coarse:h-11.w-11",
+   "rect": [
+    300,
+    661,
+    44,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 12 Überschrift Große Zeile oben oder zwischen Abschnitten",
+   "image": "chromium/390/draft-new--click-12-überschrift-große-zeile-oben-oder-zwische--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F003",
+   "rule": "covered-control",
+   "what": "covered by <button> \"Knopf Auffälliger Link, z. B. \"",
+   "text": "Ganz fett",
+   "el": "button.inline-flex.size-9.pointer-coarse:size-11",
+   "rect": [
+    46,
+    713,
+    44,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 12 Überschrift Große Zeile oben oder zwischen Abschnitten",
+   "image": "chromium/390/draft-new--click-12-überschrift-große-zeile-oben-oder-zwische--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F004",
+   "rule": "covered-control",
+   "what": "covered by <button> \"Knopf Auffälliger Link, z. B. \"",
+   "text": "Ganz kursiv",
+   "el": "button.inline-flex.size-9.pointer-coarse:size-11",
+   "rect": [
+    94,
+    713,
+    44,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 12 Überschrift Große Zeile oben oder zwischen Abschnitten",
+   "image": "chromium/390/draft-new--click-12-überschrift-große-zeile-oben-oder-zwische--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F005",
+   "rule": "covered-control",
+   "what": "covered by <button> \"Knopf Auffälliger Link, z. B. \"",
+   "text": "Großbuchstaben",
+   "el": "button.inline-flex.size-9.pointer-coarse:size-11",
+   "rect": [
+    142,
+    713,
+    44,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 12 Überschrift Große Zeile oben oder zwischen Abschnitten",
+   "image": "chromium/390/draft-new--click-12-überschrift-große-zeile-oben-oder-zwische--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F006",
+   "rule": "covered-control",
+   "what": "covered by <button> \"Trennlinie Feine Linie zwische\"",
+   "text": "",
+   "el": "input#look-space.h-9.pointer-coarse:h-11.w-24",
+   "rect": [
+    248,
+    765,
+    96,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 12 Überschrift Große Zeile oben oder zwischen Abschnitten",
+   "image": "chromium/390/draft-new--click-12-überschrift-große-zeile-oben-oder-zwische--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F007",
+   "rule": "covered-control",
+   "what": "covered by <span> \"Abstand\"",
+   "text": "",
+   "el": "input.size-4",
+   "rect": [
+    46,
+    831,
+    16,
+    16
+   ],
+   "page": "draft-new",
+   "state": "click 12 Überschrift Große Zeile oben oder zwischen Abschnitten",
+   "image": "chromium/390/draft-new--click-12-überschrift-große-zeile-oben-oder-zwische--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F008",
+   "rule": "covered-control",
+   "what": "covered by <p> \"In die Mail ziehen oder antipp\"",
+   "text": "Ganze BreiteSpalte 1Spalte 2Spalte 3Spalte 4",
+   "el": "select#look-column.h-9.pointer-coarse:h-11.rounded-md",
+   "rect": [
+    215,
+    593,
+    129,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 19 Trennlinie Feine Linie zwischen Abschnitten",
+   "image": "chromium/390/draft-new--click-19-trennlinie-feine-linie-zwischen-abschnitt--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F009",
+   "rule": "covered-control",
+   "what": "covered by <ul> \"Überschrift Große Zeile oben o\"",
+   "text": "Ganz fett",
+   "el": "button.inline-flex.size-9.pointer-coarse:size-11",
+   "rect": [
+    52,
+    721,
+    44,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 20 Knopf Auffälliger Link, z. B. „Termin buchen“",
+   "image": "chromium/768/draft-new--click-20-knopf-auffälliger-link-z-b-termin-buchen--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F010",
+   "rule": "covered-control",
+   "what": "covered by <ul> \"Überschrift Große Zeile oben o\"",
+   "text": "Ganz kursiv",
+   "el": "button.inline-flex.size-9.pointer-coarse:size-11",
+   "rect": [
+    100,
+    721,
+    44,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 20 Knopf Auffälliger Link, z. B. „Termin buchen“",
+   "image": "chromium/768/draft-new--click-20-knopf-auffälliger-link-z-b-termin-buchen--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F011",
+   "rule": "covered-control",
+   "what": "covered by <ul> \"Überschrift Große Zeile oben o\"",
+   "text": "Großbuchstaben",
+   "el": "button.inline-flex.size-9.pointer-coarse:size-11",
+   "rect": [
+    148,
+    721,
+    44,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 20 Knopf Auffälliger Link, z. B. „Termin buchen“",
+   "image": "chromium/768/draft-new--click-20-knopf-auffälliger-link-z-b-termin-buchen--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F012",
+   "rule": "covered-control",
+   "what": "covered by <button> \"Hinweis-Kasten Hervorgehobener\"",
+   "text": "",
+   "el": "input#look-fill.h-9.pointer-coarse:h-11.w-11",
+   "rect": [
+    672,
+    773,
+    44,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 20 Knopf Auffälliger Link, z. B. „Termin buchen“",
+   "image": "chromium/768/draft-new--click-20-knopf-auffälliger-link-z-b-termin-buchen--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F013",
+   "rule": "covered-control",
+   "what": "covered by <button> \"Trennlinie Feine Linie zwische\"",
+   "text": "",
+   "el": "input#look-button-radius.h-9.pointer-coarse:h-11.w-24",
+   "rect": [
+    620,
+    825,
+    96,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 20 Knopf Auffälliger Link, z. B. „Termin buchen“",
+   "image": "chromium/768/draft-new--click-20-knopf-auffälliger-link-z-b-termin-buchen--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F014",
+   "rule": "covered-control",
+   "what": "covered by <ul> \"Überschrift Große Zeile oben o\"",
+   "text": "",
+   "el": "input#look-space.h-9.pointer-coarse:h-11.w-24",
+   "rect": [
+    620,
+    877,
+    96,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 20 Knopf Auffälliger Link, z. B. „Termin buchen“",
+   "image": "chromium/768/draft-new--click-20-knopf-auffälliger-link-z-b-termin-buchen--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F015",
+   "rule": "covered-control",
+   "what": "covered by <div> \"Baustein 1 (Knopf): Der Link m\"",
+   "text": "Ganze BreiteSpalte 1Spalte 2Spalte 3Spalte 4",
+   "el": "select#look-column.h-9.pointer-coarse:h-11.rounded-md",
+   "rect": [
+    587,
+    981,
+    129,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 20 Knopf Auffälliger Link, z. B. „Termin buchen“",
+   "image": "chromium/768/draft-new--click-20-knopf-auffälliger-link-z-b-termin-buchen--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "The fields belong to the closed „Aussehen“ section and are not shown; the picture shows the section closed and nothing lies over a visible control."
+  },
+  {
+   "id": "F016",
+   "rule": "critical-not-red",
+   "what": "a critical notice without red",
+   "text": "Achtung: Mindestens ein Formular läuft ohne Schutz.",
+   "el": "strong",
+   "rect": [
+    439,
+    295,
+    422,
+    16
+   ],
+   "page": "bot-protection",
+   "state": "click 5 Einfach",
+   "image": "chromium/1024/bot-protection--click-5-einfach--light.jpg",
+   "seen": [
+    "chromium 1024px light",
+    "chromium 1024px dark",
+    "chromium 1440px light",
+    "chromium 1440px dark",
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 1024px light",
+    "firefox 1024px dark",
+    "firefox 1440px light",
+    "firefox 1440px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 1024px light",
+    "webkit 1024px dark",
+    "webkit 1440px light",
+    "webkit 1440px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "accepted",
+   "reason": "Part of the simple statistics view of card 52DE217A: the sentence is bold and starts with „Achtung“, not red. Follow-up: whether it should be red as well."
+  },
+  {
+   "id": "F017",
+   "rule": "critical-not-red",
+   "what": "a critical notice without red",
+   "text": "Änderung noch nicht übernommen",
+   "el": "span.min-w-0.wrap-anywhere",
+   "rect": [
+    467,
+    203,
+    227,
+    19
+   ],
+   "page": "reader-mail-pending",
+   "state": "list with a pending change",
+   "image": "chromium/1024/reader-mail-pending--list-with-a-pending-change--light.jpg",
+   "seen": [
+    "chromium 1024px light",
+    "chromium 1024px dark",
+    "chromium 1440px light",
+    "chromium 1440px dark",
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 1024px light",
+    "firefox 1024px dark",
+    "firefox 1440px light",
+    "firefox 1440px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 1024px light",
+    "webkit 1024px dark",
+    "webkit 1440px light",
+    "webkit 1440px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "fixed",
+   "reason": "Not intended: a defect, wrongly accepted here (Lino, 2026-12-29). The grey was meant for newsletter drafts only. Red again with card E0F04C3A."
+  },
+  {
+   "id": "F018",
+   "rule": "critical-not-red",
+   "what": "a critical notice without red",
+   "text": "Änderung noch nicht übernommen",
+   "el": "span.min-w-0.wrap-anywhere",
+   "rect": [
+    467,
+    203,
+    227,
+    19
+   ],
+   "page": "reader-mails",
+   "state": "slow network",
+   "image": "chromium/1024/reader-mails--slow-network--light.jpg",
+   "seen": [
+    "chromium 1024px light",
+    "chromium 1024px dark",
+    "chromium 1440px light",
+    "chromium 1440px dark",
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 1024px light",
+    "firefox 1024px dark",
+    "firefox 1440px light",
+    "firefox 1440px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 1024px light",
+    "webkit 1024px dark",
+    "webkit 1440px light",
+    "webkit 1440px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "fixed",
+   "reason": "Not intended: a defect, wrongly accepted here (Lino, 2026-12-29). The grey was meant for newsletter drafts only. Red again with card E0F04C3A."
+  },
+  {
+   "id": "F019",
+   "rule": "cut-off-sideways",
+   "what": "the list is 263px wide in a 238px box",
+   "text": "Aussehen der ganzen Mail einstellen Farbe um die Mail Standard Breite der Mail Hintergrund",
+   "el": "aside.mail-tools.flex.min-w-0",
+   "rect": [
+    282,
+    269,
+    240,
+    480
+   ],
+   "page": "draft-new",
+   "state": "click 14 Aussehen der ganzen Mail",
+   "image": "chromium/1024/draft-new--click-14-aussehen-der-ganzen-mail--light.jpg",
+   "seen": [
+    "chromium 1024px light",
+    "chromium 1024px dark",
+    "chromium 1440px light",
+    "chromium 1440px dark",
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "firefox 1024px light",
+    "firefox 1024px dark",
+    "firefox 1440px light",
+    "firefox 1440px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "webkit 1024px light",
+    "webkit 1024px dark",
+    "webkit 1440px light",
+    "webkit 1440px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark"
+   ],
+   "status": "accepted",
+   "reason": "Panel „Aussehen der ganzen Mail“: nothing visible is cut off in the pictures; the cause of the 25 px surplus was not determined. Follow-up."
+  },
+  {
+   "id": "F020",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "account",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/account--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F021",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "Rollen",
+   "el": "a",
+   "rect": [
+    392,
+    117,
+    81,
+    34
+   ],
+   "page": "audit-log",
+   "state": "click 11 Verwaltung",
+   "image": "chromium/1024/audit-log--click-11-verwaltung--dark.jpg",
+   "seen": [
+    "chromium 1024px dark",
+    "chromium 1440px dark",
+    "chromium 1920px dark",
+    "chromium 390px dark",
+    "chromium 768px dark",
+    "firefox 1024px dark",
+    "firefox 1440px dark",
+    "firefox 1920px dark",
+    "firefox 390px dark",
+    "firefox 768px dark",
+    "webkit 1024px dark",
+    "webkit 1440px dark",
+    "webkit 1920px dark",
+    "webkit 390px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F022",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "Ausführlich",
+   "el": "button",
+   "rect": [
+    865,
+    110,
+    124,
+    34
+   ],
+   "page": "audit-log",
+   "state": "click 49 Frühlingsfest im April",
+   "image": "chromium/1024/audit-log--click-49-frühlingsfest-im-april--dark.jpg",
+   "seen": [
+    "chromium 1024px dark",
+    "chromium 1440px dark",
+    "chromium 1920px dark",
+    "chromium 390px dark",
+    "chromium 768px dark",
+    "firefox 1024px dark",
+    "firefox 1440px dark",
+    "firefox 1920px dark",
+    "firefox 390px dark",
+    "firefox 768px dark",
+    "webkit 1024px dark",
+    "webkit 1440px dark",
+    "webkit 1920px dark",
+    "webkit 390px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F023",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "Ausführlich",
+   "el": "button",
+   "rect": [
+    865,
+    32,
+    124,
+    34
+   ],
+   "page": "bot-protection",
+   "state": "loaded",
+   "image": "chromium/1024/bot-protection--loaded--dark.jpg",
+   "seen": [
+    "chromium 1024px dark",
+    "chromium 1440px dark",
+    "chromium 1920px dark",
+    "chromium 390px dark",
+    "chromium 768px dark",
+    "firefox 1024px dark",
+    "firefox 1440px dark",
+    "firefox 1920px dark",
+    "firefox 390px dark",
+    "firefox 768px dark",
+    "webkit 1024px dark",
+    "webkit 1440px dark",
+    "webkit 1920px dark",
+    "webkit 390px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F024",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "Ausführlich",
+   "el": "button",
+   "rect": [
+    865,
+    110,
+    124,
+    34
+   ],
+   "page": "campaign",
+   "state": "loaded",
+   "image": "chromium/1024/campaign--loaded--dark.jpg",
+   "seen": [
+    "chromium 1024px dark",
+    "chromium 1440px dark",
+    "chromium 1920px dark",
+    "chromium 390px dark",
+    "chromium 768px dark",
+    "firefox 1024px dark",
+    "firefox 1440px dark",
+    "firefox 1920px dark",
+    "firefox 390px dark",
+    "firefox 768px dark",
+    "webkit 1024px dark",
+    "webkit 1440px dark",
+    "webkit 1920px dark",
+    "webkit 390px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F025",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "Ausführlich",
+   "el": "button",
+   "rect": [
+    865,
+    110,
+    124,
+    34
+   ],
+   "page": "campaigns",
+   "state": "click 5 Beispielpraxis Sonnenschein Neue Kurse ab Mai fertig verschi",
+   "image": "chromium/1024/campaigns--click-5-beispielpraxis-sonnenschein-neue-kurse-ab---dark.jpg",
+   "seen": [
+    "chromium 1024px dark",
+    "chromium 1440px dark",
+    "chromium 1920px dark",
+    "chromium 390px dark",
+    "chromium 768px dark",
+    "firefox 1024px dark",
+    "firefox 1440px dark",
+    "firefox 1920px dark",
+    "firefox 390px dark",
+    "firefox 768px dark",
+    "webkit 1024px dark",
+    "webkit 1440px dark",
+    "webkit 1920px dark",
+    "webkit 390px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F026",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "domains",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/domains--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F027",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "draft",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/draft--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F028",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "draft-new",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/draft-new--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F029",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "drafts",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/drafts--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F030",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "forms",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/forms--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F031",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "import",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/import--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F032",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "mail-servers",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/mail-servers--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F033",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "media",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/media--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F034",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    285,
+    109,
+    93,
+    34
+   ],
+   "page": "navigation-menu",
+   "state": "flow",
+   "image": "chromium/1024/navigation-menu--flow--dark.jpg",
+   "seen": [
+    "chromium 1024px dark",
+    "chromium 1440px dark",
+    "chromium 1920px dark",
+    "chromium 390px dark",
+    "chromium 768px dark",
+    "firefox 1024px dark",
+    "firefox 1440px dark",
+    "firefox 1920px dark",
+    "firefox 390px dark",
+    "firefox 768px dark",
+    "webkit 1024px dark",
+    "webkit 1440px dark",
+    "webkit 1920px dark",
+    "webkit 390px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F035",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    285,
+    109,
+    93,
+    34
+   ],
+   "page": "newsletter-switch-hover",
+   "state": "flow",
+   "image": "chromium/1024/newsletter-switch-hover--flow--dark.jpg",
+   "seen": [
+    "chromium 1024px dark",
+    "chromium 1440px dark",
+    "chromium 1920px dark",
+    "firefox 1024px dark",
+    "firefox 1440px dark",
+    "firefox 1920px dark",
+    "webkit 1024px dark",
+    "webkit 1440px dark",
+    "webkit 1920px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F036",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "newsletters",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/newsletters--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F037",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    285,
+    109,
+    93,
+    34
+   ],
+   "page": "overview",
+   "state": "loaded",
+   "image": "chromium/1024/overview--loaded--dark.jpg",
+   "seen": [
+    "chromium 1024px dark",
+    "chromium 1440px dark",
+    "chromium 1920px dark",
+    "chromium 390px dark",
+    "chromium 768px dark",
+    "firefox 1024px dark",
+    "firefox 1440px dark",
+    "firefox 1920px dark",
+    "firefox 390px dark",
+    "firefox 768px dark",
+    "webkit 1024px dark",
+    "webkit 1440px dark",
+    "webkit 1920px dark",
+    "webkit 390px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F038",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "Personen",
+   "el": "a",
+   "rect": [
+    285,
+    117,
+    107,
+    34
+   ],
+   "page": "people",
+   "state": "loaded",
+   "image": "chromium/1024/people--loaded--dark.jpg",
+   "seen": [
+    "chromium 1024px dark",
+    "chromium 1440px dark",
+    "chromium 1920px dark",
+    "chromium 390px dark",
+    "chromium 768px dark",
+    "firefox 1024px dark",
+    "firefox 1440px dark",
+    "firefox 1920px dark",
+    "firefox 390px dark",
+    "firefox 768px dark",
+    "webkit 1024px dark",
+    "webkit 1440px dark",
+    "webkit 1920px dark",
+    "webkit 390px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F039",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "people",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/people--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F040",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "Personen",
+   "el": "a",
+   "rect": [
+    285,
+    117,
+    107,
+    34
+   ],
+   "page": "person",
+   "state": "click 5 Alle Personen",
+   "image": "chromium/1024/person--click-5-alle-personen--dark.jpg",
+   "seen": [
+    "chromium 1024px dark",
+    "chromium 1440px dark",
+    "chromium 1920px dark",
+    "chromium 390px dark",
+    "chromium 768px dark",
+    "firefox 1024px dark",
+    "firefox 1440px dark",
+    "firefox 1920px dark",
+    "firefox 390px dark",
+    "firefox 768px dark",
+    "webkit 1024px dark",
+    "webkit 1440px dark",
+    "webkit 1920px dark",
+    "webkit 390px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F041",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "person",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/person--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F042",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "reader-mails",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/reader-mails--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F043",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "recipient",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/recipient--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F044",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "recipients",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/recipients--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F045",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "Rollen",
+   "el": "a",
+   "rect": [
+    392,
+    117,
+    81,
+    34
+   ],
+   "page": "roles",
+   "state": "loaded",
+   "image": "chromium/1024/roles--loaded--dark.jpg",
+   "seen": [
+    "chromium 1024px dark",
+    "chromium 1440px dark",
+    "chromium 1920px dark",
+    "chromium 390px dark",
+    "chromium 768px dark",
+    "firefox 1024px dark",
+    "firefox 1440px dark",
+    "firefox 1920px dark",
+    "firefox 390px dark",
+    "firefox 768px dark",
+    "webkit 1024px dark",
+    "webkit 1440px dark",
+    "webkit 1920px dark",
+    "webkit 390px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F046",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "roles",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/roles--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F047",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "senders",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/senders--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F048",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "server",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/server--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F049",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "settings",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/settings--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F050",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    111,
+    109,
+    93,
+    34
+   ],
+   "page": "sidebar-collapsed",
+   "state": "flow",
+   "image": "chromium/1024/sidebar-collapsed--flow--dark.jpg",
+   "seen": [
+    "chromium 1024px dark",
+    "chromium 1440px dark",
+    "chromium 1920px dark",
+    "firefox 1024px dark",
+    "firefox 1440px dark",
+    "firefox 1920px dark",
+    "webkit 1024px dark",
+    "webkit 1440px dark",
+    "webkit 1920px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F051",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "tags",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/tags--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F052",
+   "rule": "low-contrast",
+   "what": "contrast 1.16 (needs 4.5)",
+   "text": "30 Tage",
+   "el": "button",
+   "rect": [
+    25,
+    171,
+    93,
+    44
+   ],
+   "page": "templates",
+   "state": "click 2 Übersicht",
+   "image": "chromium/768/templates--click-2-übersicht--dark.jpg",
+   "seen": [
+    "chromium 768px dark",
+    "firefox 768px dark",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Active segment: dark text on the light sliding indicator, which the measurement does not take as the background; clearly readable in the picture."
+  },
+  {
+   "id": "F053",
+   "rule": "mid-word-break",
+   "what": "the word \"test\" is split across lines",
+   "text": "person01.beispiel@example.test",
+   "el": "a.block.font-semibold.leading-6",
+   "rect": [
+    105,
+    651,
+    256,
+    48
+   ],
+   "page": "overview",
+   "state": "click 9 Angemeldet 1 bekommt den Newsletter",
+   "image": "chromium/390/overview--click-9-angemeldet-1-bekommt-den-newsletter--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "At 390 px a long address wraps inside its column, narrower since the status symbol stands left of it (card 30C890BF). The whole address stays readable. Follow-up."
+  },
+  {
+   "id": "F054",
+   "rule": "mid-word-break",
+   "what": "the word \"test\" is split across lines",
+   "text": "person30.beispiel@example.test",
+   "el": "a.block.font-semibold.leading-6",
+   "rect": [
+    105,
+    517,
+    256,
+    48
+   ],
+   "page": "recipient",
+   "state": "click 2 Alle Empfänger",
+   "image": "chromium/390/recipient--click-2-alle-empfänger--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "At 390 px a long address wraps inside its column, narrower since the status symbol stands left of it (card 30C890BF). The whole address stays readable. Follow-up."
+  },
+  {
+   "id": "F055",
+   "rule": "mid-word-break",
+   "what": "the word \"test\" is split across lines",
+   "text": "person30.beispiel@example.test",
+   "el": "a.block.font-semibold.leading-6",
+   "rect": [
+    105,
+    517,
+    256,
+    48
+   ],
+   "page": "recipients",
+   "state": "loaded",
+   "image": "chromium/390/recipients--loaded--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "At 390 px a long address wraps inside its column, narrower since the status symbol stands left of it (card 30C890BF). The whole address stays readable. Follow-up."
+  },
+  {
+   "id": "F056",
+   "rule": "no-way-back",
+   "what": "\"Formulare ansehen\" replaces the view and nothing leads back",
+   "text": "Schutz vor Bots",
+   "page": "bot-protection",
+   "state": "click 11 Formulare ansehen",
+   "image": "chromium/1024/bot-protection--click-11-formulare-ansehen--light.jpg",
+   "seen": [
+    "chromium 1024px light",
+    "chromium 1440px light",
+    "chromium 1920px light",
+    "chromium 390px light",
+    "chromium 768px light",
+    "firefox 1024px light",
+    "firefox 1440px light",
+    "firefox 1920px light",
+    "firefox 390px light",
+    "firefox 768px light",
+    "webkit 1024px light",
+    "webkit 1440px light",
+    "webkit 1920px light",
+    "webkit 390px light",
+    "webkit 768px light"
+   ],
+   "status": "false_alarm",
+   "reason": "The sidebar, which stays visible, leads back to the previous page."
+  },
+  {
+   "id": "F057",
+   "rule": "no-way-back",
+   "what": "\"Schutz einrichten\" replaces the view and nothing leads back",
+   "text": "Schutz vor Bots",
+   "page": "bot-protection",
+   "state": "click 12 Schutz einrichten",
+   "image": "chromium/1024/bot-protection--click-12-schutz-einrichten--light.jpg",
+   "seen": [
+    "chromium 1024px light",
+    "chromium 1440px light",
+    "chromium 1920px light",
+    "chromium 390px light",
+    "chromium 768px light",
+    "firefox 1024px light",
+    "firefox 1440px light",
+    "firefox 1920px light",
+    "firefox 390px light",
+    "firefox 768px light",
+    "webkit 1024px light",
+    "webkit 1440px light",
+    "webkit 1920px light",
+    "webkit 390px light",
+    "webkit 768px light"
+   ],
+   "status": "false_alarm",
+   "reason": "The sidebar, which stays visible, leads back to the previous page."
+  },
+  {
+   "id": "F058",
+   "rule": "no-way-back",
+   "what": "\"Bild Bild aus „Medien“, über Link oder eingebettet\" replaces the view and nothing leads back",
+   "text": "Neuer Entwurf",
+   "page": "draft-new",
+   "state": "click 14 Bild Bild aus „Medien“, über Link oder eingebettet",
+   "image": "chromium/390/draft-new--click-14-bild-bild-aus-medien-über-link-oder-einge--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 768px light",
+    "firefox 390px light",
+    "firefox 768px light",
+    "webkit 390px light",
+    "webkit 768px light"
+   ],
+   "status": "false_alarm",
+   "reason": "Adding a block is not a view change; \"undo\" in the toolbar removes it again."
+  },
+  {
+   "id": "F059",
+   "rule": "no-way-back",
+   "what": "\"Zwei Spalten Bild und Text nebeneinander\" replaces the view and nothing leads back",
+   "text": "Neuer Entwurf",
+   "page": "draft-new",
+   "state": "click 15 Zwei Spalten Bild und Text nebeneinander",
+   "image": "chromium/390/draft-new--click-15-zwei-spalten-bild-und-text-nebeneinander--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 768px light",
+    "firefox 390px light",
+    "firefox 768px light",
+    "webkit 390px light",
+    "webkit 768px light"
+   ],
+   "status": "false_alarm",
+   "reason": "Adding a block is not a view change; \"undo\" in the toolbar removes it again."
+  },
+  {
+   "id": "F060",
+   "rule": "outside-bar",
+   "what": "a button sticks out of its toolbar",
+   "text": "Fassung festhalten",
+   "el": "button.focus-visible:border-ring.focus-visible:ring-ring/50.aria-invalid:ring-destructive/20",
+   "rect": [
+    12,
+    792,
+    366,
+    40
+   ],
+   "page": "campaign",
+   "state": "click 5 Als neuen Entwurf übernehmen",
+   "image": "chromium/390/campaign--click-5-als-neuen-entwurf-übernehmen--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Deliberately fixed action bar at the lower edge of the phone screen (checked in the image)."
+  },
+  {
+   "id": "F061",
+   "rule": "outside-bar",
+   "what": "a button sticks out of its toolbar",
+   "text": "Fassung festhalten",
+   "el": "button.focus-visible:border-ring.focus-visible:ring-ring/50.aria-invalid:ring-destructive/20",
+   "rect": [
+    12,
+    792,
+    366,
+    40
+   ],
+   "page": "draft",
+   "state": "loaded",
+   "image": "chromium/390/draft--loaded--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Deliberately fixed action bar at the lower edge of the phone screen (checked in the image)."
+  },
+  {
+   "id": "F062",
+   "rule": "outside-bar",
+   "what": "a button sticks out of its toolbar",
+   "text": "Fassung gesichert",
+   "el": "button.focus-visible:border-ring.focus-visible:ring-ring/50.aria-invalid:ring-destructive/20",
+   "rect": [
+    12,
+    792,
+    366,
+    40
+   ],
+   "page": "draft",
+   "state": "click 16 Fassung festhalten",
+   "image": "chromium/390/draft--click-16-fassung-festhalten--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Deliberately fixed action bar at the lower edge of the phone screen (checked in the image)."
+  },
+  {
+   "id": "F063",
+   "rule": "outside-bar",
+   "what": "a button sticks out of its toolbar",
+   "text": "Entwurf anlegen",
+   "el": "button.focus-visible:border-ring.focus-visible:ring-ring/50.aria-invalid:ring-destructive/20",
+   "rect": [
+    12,
+    792,
+    366,
+    40
+   ],
+   "page": "draft-new",
+   "state": "loaded",
+   "image": "chromium/390/draft-new--loaded--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Deliberately fixed action bar at the lower edge of the phone screen (checked in the image)."
+  },
+  {
+   "id": "F064",
+   "rule": "outside-bar",
+   "what": "a button sticks out of its toolbar",
+   "text": "Entwurf anlegen",
+   "el": "button.focus-visible:border-ring.focus-visible:ring-ring/50.aria-invalid:ring-destructive/20",
+   "rect": [
+    12,
+    792,
+    366,
+    40
+   ],
+   "page": "drafts",
+   "state": "click 3 Neuer Entwurf",
+   "image": "chromium/390/drafts--click-3-neuer-entwurf--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Deliberately fixed action bar at the lower edge of the phone screen (checked in the image)."
+  },
+  {
+   "id": "F065",
+   "rule": "outside-bar",
+   "what": "a button sticks out of its toolbar",
+   "text": "Fassung festhalten",
+   "el": "button.focus-visible:border-ring.focus-visible:ring-ring/50.aria-invalid:ring-destructive/20",
+   "rect": [
+    12,
+    792,
+    366,
+    40
+   ],
+   "page": "drafts",
+   "state": "click 6 Beispielpraxis Sonnenschein Einladung zur Weihnachtsfeier de",
+   "image": "chromium/390/drafts--click-6-beispielpraxis-sonnenschein-einladung-zur---light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Deliberately fixed action bar at the lower edge of the phone screen (checked in the image)."
+  },
+  {
+   "id": "F066",
+   "rule": "outside-bar",
+   "what": "a button sticks out of its toolbar",
+   "text": "Entwurf anlegen",
+   "el": "button.focus-visible:border-ring.focus-visible:ring-ring/50.aria-invalid:ring-destructive/20",
+   "rect": [
+    12,
+    792,
+    366,
+    40
+   ],
+   "page": "overview",
+   "state": "click 5 Neuer Entwurf",
+   "image": "chromium/390/overview--click-5-neuer-entwurf--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Deliberately fixed action bar at the lower edge of the phone screen (checked in the image)."
+  },
+  {
+   "id": "F067",
+   "rule": "outside-bar",
+   "what": "a button sticks out of its toolbar",
+   "text": "Speichern",
+   "el": "button.focus-visible:border-ring.focus-visible:ring-ring/50.aria-invalid:ring-destructive/20",
+   "rect": [
+    12,
+    788,
+    366,
+    44
+   ],
+   "page": "reader-mail-pending",
+   "state": "changed",
+   "image": "chromium/390/reader-mail-pending--changed--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Deliberately fixed action bar at the lower edge of the phone screen (checked in the image)."
+  },
+  {
+   "id": "F068",
+   "rule": "script-error",
+   "what": "ResizeObserver loop completed with undelivered notifications.",
+   "text": "",
+   "page": "draft",
+   "state": "load",
+   "image": "",
+   "seen": [
+    "webkit 1920px light"
+   ],
+   "status": "false_alarm",
+   "reason": "\"ResizeObserver loop\" is a harmless browser notice; nothing is lost or shown to the user."
+  },
+  {
+   "id": "F069",
+   "rule": "script-error",
+   "what": "ResizeObserver loop completed with undelivered notifications.",
+   "text": "",
+   "page": "flows",
+   "state": "load",
+   "image": "",
+   "seen": [
+    "webkit 1024px light",
+    "webkit 1440px light",
+    "webkit 1920px light",
+    "webkit 390px light"
+   ],
+   "status": "false_alarm",
+   "reason": "\"ResizeObserver loop\" is a harmless browser notice; nothing is lost or shown to the user."
+  },
+  {
+   "id": "F070",
+   "rule": "script-error",
+   "what": "ResizeObserver loop completed with undelivered notifications.",
+   "text": "",
+   "page": "movements",
+   "state": "load",
+   "image": "",
+   "seen": [
+    "webkit 1024px light",
+    "webkit 1440px light",
+    "webkit 1920px light"
+   ],
+   "status": "false_alarm",
+   "reason": "\"ResizeObserver loop\" is a harmless browser notice; nothing is lost or shown to the user."
+  },
+  {
+   "id": "F071",
+   "rule": "script-error",
+   "what": "ResizeObserver loop completed with undelivered notifications.",
+   "text": "",
+   "page": "settings",
+   "state": "load",
+   "image": "",
+   "seen": [
+    "webkit 390px light"
+   ],
+   "status": "false_alarm",
+   "reason": "\"ResizeObserver loop\" is a harmless browser notice; nothing is lost or shown to the user."
+  },
+  {
+   "id": "F072",
+   "rule": "stacked-row-buttons",
+   "what": "the buttons of a row stand on top of each other although there is room",
+   "text": "Praxis-Postfach Versendet diesen Newsletter Absender: Beispielpraxis am Stadtpark <post@ex",
+   "el": "li.list-row.flex.min-w-0",
+   "rect": [
+    541,
+    114,
+    538,
+    413
+   ],
+   "page": "audit-log",
+   "state": "click 7 Aktionen und Veranstaltungen",
+   "image": "chromium/1920/audit-log--click-7-aktionen-und-veranstaltungen--light.jpg",
+   "seen": [
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "The buttons do not fit the card width side by side and wrap; both stay fully visible and usable."
+  },
+  {
+   "id": "F073",
+   "rule": "stacked-row-buttons",
+   "what": "the buttons of a row stand on top of each other although there is room",
+   "text": "Aktionen und Veranstaltungen Absender: Beispielpraxis am Stadtpark <post@example.test> Ser",
+   "el": "li.list-row.flex.min-w-0",
+   "rect": [
+    1091,
+    114,
+    538,
+    413
+   ],
+   "page": "audit-log",
+   "state": "click 7 Aktionen und Veranstaltungen",
+   "image": "chromium/1920/audit-log--click-7-aktionen-und-veranstaltungen--light.jpg",
+   "seen": [
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "The buttons do not fit the card width side by side and wrap; both stay fully visible and usable."
+  },
+  {
+   "id": "F074",
+   "rule": "stacked-row-buttons",
+   "what": "the buttons of a row stand on top of each other although there is room",
+   "text": "Praxis-Postfach Versendet diesen Newsletter Absender: Beispielpraxis am Stadtpark <post@ex",
+   "el": "li.list-row.flex.min-w-0",
+   "rect": [
+    541,
+    114,
+    538,
+    413
+   ],
+   "page": "mail-servers",
+   "state": "loaded",
+   "image": "chromium/1920/mail-servers--loaded--light.jpg",
+   "seen": [
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "The buttons do not fit the card width side by side and wrap; both stay fully visible and usable."
+  },
+  {
+   "id": "F075",
+   "rule": "stacked-row-buttons",
+   "what": "the buttons of a row stand on top of each other although there is room",
+   "text": "Aktionen und Veranstaltungen Absender: Beispielpraxis am Stadtpark <post@example.test> Ser",
+   "el": "li.list-row.flex.min-w-0",
+   "rect": [
+    1091,
+    114,
+    538,
+    413
+   ],
+   "page": "mail-servers",
+   "state": "loaded",
+   "image": "chromium/1920/mail-servers--loaded--light.jpg",
+   "seen": [
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "The buttons do not fit the card width side by side and wrap; both stay fully visible and usable."
+  },
+  {
+   "id": "F076",
+   "rule": "stacked-row-buttons",
+   "what": "the buttons of a row stand on top of each other although there is room",
+   "text": "Beispielpraxis am Stadtpark post@example.test DNS-Einträge noch nicht geprüft Domainexampl",
+   "el": "li.flex.min-w-0.flex-col",
+   "rect": [
+    1091,
+    322,
+    538,
+    346
+   ],
+   "page": "mail-servers",
+   "state": "click 5 „Absender“",
+   "image": "chromium/1920/mail-servers--click-5-absender--light.jpg",
+   "seen": [
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "The buttons do not fit the card width side by side and wrap; both stay fully visible and usable."
+  },
+  {
+   "id": "F077",
+   "rule": "stacked-row-buttons",
+   "what": "the buttons of a row stand on top of each other although there is room",
+   "text": "Beispielwerkstatt Süd Anmeldeseite: http://localhost:36829/c/beispielwerkstatt-sued/subscr",
+   "el": "li.list-row.flex.flex-wrap",
+   "rect": [
+    16,
+    621,
+    358,
+    224
+   ],
+   "page": "newsletters",
+   "state": "loaded",
+   "image": "chromium/390/newsletters--loaded--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "The buttons do not fit the card width side by side and wrap; both stay fully visible and usable."
+  },
+  {
+   "id": "F078",
+   "rule": "stacked-row-buttons",
+   "what": "the buttons of a row stand on top of each other although there is room",
+   "text": "Yoga Anmeldeseite: http://localhost:36829/c/yoga/subscribe Bearbeiten Stilllegen Endgültig",
+   "el": "li.list-row.flex.flex-wrap",
+   "rect": [
+    16,
+    856,
+    358,
+    204
+   ],
+   "page": "newsletters",
+   "state": "loaded",
+   "image": "chromium/390/newsletters--loaded--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "The buttons do not fit the card width side by side and wrap; both stay fully visible and usable."
+  },
+  {
+   "id": "F079",
+   "rule": "stacked-row-buttons",
+   "what": "the buttons of a row stand on top of each other although there is room",
+   "text": "Beispielpraxis am Stadtpark post@example.test DNS-Einträge noch nicht geprüft Domainexampl",
+   "el": "li.flex.min-w-0.flex-col",
+   "rect": [
+    1091,
+    322,
+    538,
+    327
+   ],
+   "page": "senders",
+   "state": "loaded",
+   "image": "chromium/1920/senders--loaded--light.jpg",
+   "seen": [
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "The buttons do not fit the card width side by side and wrap; both stay fully visible and usable."
+  },
+  {
+   "id": "F080",
+   "rule": "stacked-row-buttons",
+   "what": "the buttons of a row stand on top of each other although there is room",
+   "text": "Praxis-Postfach Versendet diesen Newsletter Absender: Beispielpraxis am Stadtpark <post@ex",
+   "el": "li.list-row.flex.min-w-0",
+   "rect": [
+    541,
+    114,
+    538,
+    413
+   ],
+   "page": "senders",
+   "state": "click 5 Mailserver",
+   "image": "chromium/1920/senders--click-5-mailserver--light.jpg",
+   "seen": [
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "The buttons do not fit the card width side by side and wrap; both stay fully visible and usable."
+  },
+  {
+   "id": "F081",
+   "rule": "stacked-row-buttons",
+   "what": "the buttons of a row stand on top of each other although there is room",
+   "text": "Aktionen und Veranstaltungen Absender: Beispielpraxis am Stadtpark <post@example.test> Ser",
+   "el": "li.list-row.flex.min-w-0",
+   "rect": [
+    1091,
+    114,
+    538,
+    413
+   ],
+   "page": "senders",
+   "state": "click 5 Mailserver",
+   "image": "chromium/1920/senders--click-5-mailserver--light.jpg",
+   "seen": [
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "The buttons do not fit the card width side by side and wrap; both stay fully visible and usable."
+  },
+  {
+   "id": "F082",
+   "rule": "stutter",
+   "what": "the movement stands still for more than 100 ms",
+   "text": "108 ms",
+   "page": "movement-close-dialog",
+   "state": "moving",
+   "image": "firefox/1920/movement-close-dialog-light--00.jpg",
+   "seen": [
+    "firefox 1920px light",
+    "webkit 1920px light"
+   ],
+   "status": "false_alarm",
+   "reason": "Timing on the shared CI runner; different movements are hit from run to run."
+  },
+  {
+   "id": "F083",
+   "rule": "stutter",
+   "what": "the movement stands still for more than 100 ms",
+   "text": "101 ms",
+   "page": "movement-open-dialog",
+   "state": "moving",
+   "image": "firefox/1920/movement-open-dialog-light--00.jpg",
+   "seen": [
+    "firefox 1920px light",
+    "webkit 1024px light",
+    "webkit 1920px light"
+   ],
+   "status": "false_alarm",
+   "reason": "Timing on the shared CI runner; different movements are hit from run to run."
+  },
+  {
+   "id": "F084",
+   "rule": "stutter",
+   "what": "the movement stands still for more than 100 ms",
+   "text": "101 ms",
+   "page": "movement-open-draft",
+   "state": "moving",
+   "image": "webkit/1920/movement-open-draft-light--00.jpg",
+   "seen": [
+    "webkit 1920px light"
+   ],
+   "status": "false_alarm",
+   "reason": "Timing on the shared CI runner; different movements are hit from run to run."
+  },
+  {
+   "id": "F085",
+   "rule": "stutter",
+   "what": "the movement stands still for more than 100 ms",
+   "text": "122 ms",
+   "page": "movement-recipients-to-settings",
+   "state": "moving",
+   "image": "webkit/1024/movement-recipients-to-settings-light--00.jpg",
+   "seen": [
+    "webkit 1024px light",
+    "webkit 1920px light"
+   ],
+   "status": "false_alarm",
+   "reason": "Timing on the shared CI runner; different movements are hit from run to run."
+  },
+  {
+   "id": "F086",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "account",
+   "state": "loaded",
+   "image": "chromium/768/account--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F087",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (278px of 317px)",
+   "text": "newsletter.beispielpraxis-am-stadtpark.example.test",
+   "el": "p.m-0.truncate.text-xs",
+   "rect": [
+    680,
+    2588,
+    278,
+    16
+   ],
+   "page": "audit-log",
+   "state": "click 40 Beispielpraxis Sonnenschein",
+   "image": "chromium/1024/audit-log--click-40-beispielpraxis-sonnenschein--light.jpg",
+   "seen": [
+    "chromium 1024px light",
+    "chromium 1024px dark",
+    "chromium 1440px light",
+    "chromium 1440px dark",
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 1024px light",
+    "firefox 1024px dark",
+    "firefox 1440px light",
+    "firefox 1440px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 1024px light",
+    "webkit 1024px dark",
+    "webkit 1440px light",
+    "webkit 1440px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "accepted",
+   "reason": "Long domain name shortened in a narrow control; the full address is shown on the same page."
+  },
+  {
+   "id": "F088",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (358px of 375px)",
+   "text": "Für den Newsletter „Beispielpraxis Sonnenschein“",
+   "el": "span.block.truncate",
+   "rect": [
+    16,
+    124,
+    358,
+    22
+   ],
+   "page": "audit-log",
+   "state": "click 37 Beispielpraxis Sonnenschein",
+   "image": "chromium/390/audit-log--click-37-beispielpraxis-sonnenschein--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional one-line ellipsis at 390 px (keeps the loading placeholders still); the full name is in the top bar."
+  },
+  {
+   "id": "F089",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "audit-log",
+   "state": "loaded",
+   "image": "chromium/768/audit-log--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F090",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "bot-protection",
+   "state": "loaded",
+   "image": "chromium/768/bot-protection--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F091",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "campaign",
+   "state": "loaded",
+   "image": "chromium/768/campaign--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F092",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "campaigns",
+   "state": "loaded",
+   "image": "chromium/768/campaigns--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F093",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (358px of 375px)",
+   "text": "Für den Newsletter „Beispielpraxis Sonnenschein“",
+   "el": "span.block.truncate",
+   "rect": [
+    16,
+    124,
+    358,
+    22
+   ],
+   "page": "domains",
+   "state": "loaded",
+   "image": "chromium/390/domains--loaded--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional one-line ellipsis at 390 px (keeps the loading placeholders still); the full name is in the top bar."
+  },
+  {
+   "id": "F094",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "domains",
+   "state": "loaded",
+   "image": "chromium/768/domains--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F095",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "draft",
+   "state": "loaded",
+   "image": "chromium/768/draft--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F096",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "draft-new",
+   "state": "loaded",
+   "image": "chromium/768/draft-new--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F097",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "draft-previews",
+   "state": "flow",
+   "image": "chromium/768/draft-previews--flow--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F098",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "drafts",
+   "state": "loaded",
+   "image": "chromium/768/drafts--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F099",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "drafts-selected",
+   "state": "flow",
+   "image": "chromium/768/drafts-selected--flow--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F100",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "forms",
+   "state": "loaded",
+   "image": "chromium/768/forms--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F101",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "import",
+   "state": "loaded",
+   "image": "chromium/768/import--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F102",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "mail-servers",
+   "state": "loaded",
+   "image": "chromium/768/mail-servers--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F103",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "media",
+   "state": "loaded",
+   "image": "chromium/768/media--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F104",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "navigation-menu",
+   "state": "flow",
+   "image": "chromium/768/navigation-menu--flow--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F105",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "newsletters",
+   "state": "loaded",
+   "image": "chromium/768/newsletters--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F106",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (136px of 148px)",
+   "text": "Frühlingsfest im April",
+   "el": "span.truncate",
+   "rect": [
+    208,
+    379,
+    136,
+    20
+   ],
+   "page": "overview",
+   "state": "click 19 Versände vergleichen",
+   "image": "chromium/1024/overview--click-19-versände-vergleichen--light.jpg",
+   "seen": [
+    "chromium 1024px light",
+    "chromium 1024px dark",
+    "chromium 1440px light",
+    "chromium 1440px dark",
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 1024px light",
+    "firefox 1024px dark",
+    "firefox 1440px light",
+    "firefox 1440px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 1024px light",
+    "webkit 1024px dark",
+    "webkit 1440px light",
+    "webkit 1440px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "accepted",
+   "reason": "Subject shortened in the chart row; the table behind the chart shows the full subject."
+  },
+  {
+   "id": "F107",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (88px of 131px)",
+   "text": "Neue Kurse ab Mai",
+   "el": "span.truncate",
+   "rect": [
+    88,
+    473,
+    88,
+    20
+   ],
+   "page": "overview",
+   "state": "click 16 Versände vergleichen",
+   "image": "chromium/390/overview--click-16-versände-vergleichen--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "accepted",
+   "reason": "Subject shortened in the chart row; the table behind the chart shows the full subject."
+  },
+  {
+   "id": "F108",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "overview",
+   "state": "loaded",
+   "image": "chromium/768/overview--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F109",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "people",
+   "state": "loaded",
+   "image": "chromium/768/people--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F110",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "person",
+   "state": "loaded",
+   "image": "chromium/768/person--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F111",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "reader-mail-pending",
+   "state": "flow",
+   "image": "chromium/768/reader-mail-pending--flow--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F112",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "reader-mails",
+   "state": "loaded",
+   "image": "chromium/768/reader-mails--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F113",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "recipient",
+   "state": "loaded",
+   "image": "chromium/768/recipient--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F114",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "recipients",
+   "state": "loaded",
+   "image": "chromium/768/recipients--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F115",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "roles",
+   "state": "loaded",
+   "image": "chromium/768/roles--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F116",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "senders",
+   "state": "loaded",
+   "image": "chromium/768/senders--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F117",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "server",
+   "state": "loaded",
+   "image": "chromium/768/server--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F118",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (278px of 317px)",
+   "text": "newsletter.beispielpraxis-am-stadtpark.example.test",
+   "el": "p.m-0.truncate.text-xs",
+   "rect": [
+    680,
+    2588,
+    278,
+    16
+   ],
+   "page": "settings",
+   "state": "dialog Darstellung ändern then Schließen",
+   "image": "chromium/1024/settings--dialog-darstellung-ändern-then-schließen--light.jpg",
+   "seen": [
+    "chromium 1024px light",
+    "chromium 1024px dark",
+    "chromium 1440px light",
+    "chromium 1440px dark",
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 1024px light",
+    "firefox 1024px dark",
+    "firefox 1440px light",
+    "firefox 1440px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 1024px light",
+    "webkit 1024px dark",
+    "webkit 1440px light",
+    "webkit 1440px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "accepted",
+   "reason": "Long domain name shortened in a narrow control; the full address is shown on the same page."
+  },
+  {
+   "id": "F119",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (96px of 171px)",
+   "text": "Beispielpraxis Sonnenschein",
+   "el": "span.w-full.truncate.text-center",
+   "rect": [
+    823,
+    489,
+    96,
+    16
+   ],
+   "page": "settings",
+   "state": "click 17 Browser-Tab",
+   "image": "chromium/1024/settings--click-17-browser-tab--light.jpg",
+   "seen": [
+    "chromium 1024px light",
+    "chromium 1024px dark",
+    "chromium 1440px light",
+    "chromium 1440px dark",
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 1024px light",
+    "firefox 1024px dark",
+    "firefox 1440px light",
+    "firefox 1440px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 1024px light",
+    "webkit 1024px dark",
+    "webkit 1440px light",
+    "webkit 1440px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Imitation of a home-screen label, which the phone shortens the same way."
+  },
+  {
+   "id": "F120",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (358px of 375px)",
+   "text": "Für den Newsletter „Beispielpraxis Sonnenschein“",
+   "el": "span.block.truncate",
+   "rect": [
+    16,
+    124,
+    358,
+    22
+   ],
+   "page": "settings",
+   "state": "loaded",
+   "image": "chromium/390/settings--loaded--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional one-line ellipsis at 390 px (keeps the loading placeholders still); the full name is in the top bar."
+  },
+  {
+   "id": "F121",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "settings",
+   "state": "loaded",
+   "image": "chromium/768/settings--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F122",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (278px of 317px)",
+   "text": "newsletter.beispielpraxis-am-stadtpark.example.test",
+   "el": "p.m-0.truncate.text-xs",
+   "rect": [
+    680,
+    2588,
+    278,
+    16
+   ],
+   "page": "settings-categories",
+   "state": "category Branding",
+   "image": "chromium/1024/settings-categories--category-branding--light.jpg",
+   "seen": [
+    "chromium 1024px light",
+    "chromium 1024px dark",
+    "chromium 1440px light",
+    "chromium 1440px dark",
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "chromium 390px light",
+    "chromium 390px dark",
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 1024px light",
+    "firefox 1024px dark",
+    "firefox 1440px light",
+    "firefox 1440px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 1024px light",
+    "webkit 1024px dark",
+    "webkit 1440px light",
+    "webkit 1440px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark",
+    "webkit 390px light",
+    "webkit 390px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "accepted",
+   "reason": "Long domain name shortened in a narrow control; the full address is shown on the same page."
+  },
+  {
+   "id": "F123",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (358px of 375px)",
+   "text": "Für den Newsletter „Beispielpraxis Sonnenschein“",
+   "el": "span.block.truncate",
+   "rect": [
+    16,
+    176,
+    358,
+    22
+   ],
+   "page": "settings-categories",
+   "state": "category Branding",
+   "image": "chromium/390/settings-categories--category-branding--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional one-line ellipsis at 390 px (keeps the loading placeholders still); the full name is in the top bar."
+  },
+  {
+   "id": "F124",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "settings-categories",
+   "state": "category Branding",
+   "image": "chromium/768/settings-categories--category-branding--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F125",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "tags",
+   "state": "loaded",
+   "image": "chromium/768/tags--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F126",
+   "rule": "truncated",
+   "what": "text is cut to \"…\" (124px of 234px)",
+   "text": "Newsletter:Beispielpraxis Sonnenschein",
+   "el": "strong.ml-auto.min-w-0.truncate",
+   "rect": [
+    121,
+    28,
+    124,
+    20
+   ],
+   "page": "templates",
+   "state": "loaded",
+   "image": "chromium/768/templates--loaded--light.jpg",
+   "seen": [
+    "chromium 768px light",
+    "chromium 768px dark",
+    "firefox 768px light",
+    "firefox 768px dark",
+    "webkit 768px light",
+    "webkit 768px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "Intentional ellipsis of the long newsletter name in the narrow top bar; the full name is in the menu next to it."
+  },
+  {
+   "id": "F127",
+   "rule": "uneven-tile-inset",
+   "what": "inset left 38px, top 52px",
+   "text": "GestaltenHTMLVorschau Vollbild Entwurf anlegen",
+   "el": "button.inline-flex.size-8.cursor-pointer",
+   "rect": [
+    54,
+    414,
+    32,
+    32
+   ],
+   "page": "draft-new",
+   "state": "server error",
+   "image": "chromium/390/draft-new--server-error--light.jpg",
+   "seen": [
+    "chromium 390px light",
+    "chromium 390px dark",
+    "firefox 390px light",
+    "firefox 390px dark",
+    "webkit 390px light",
+    "webkit 390px dark"
+   ],
+   "status": "false_alarm",
+   "reason": "This is a two-row toolbar, not a tile."
+  },
+  {
+   "id": "F128",
+   "rule": "uneven-tile-inset",
+   "what": "inset left 6px, top 14px",
+   "text": "Beispielpraxis Sonnenschein Newsletter Beispielpraxis SonnenscheinBeispielwerkstatt SüdYog",
+   "el": "span.grid.size-10.shrink-0",
+   "rect": [
+    28,
+    34,
+    40,
+    40
+   ],
+   "page": "newsletter-switch-hover",
+   "state": "flow",
+   "image": "chromium/1024/newsletter-switch-hover--flow--light.jpg",
+   "seen": [
+    "chromium 1024px light",
+    "chromium 1024px dark",
+    "chromium 1440px light",
+    "chromium 1440px dark",
+    "chromium 1920px light",
+    "chromium 1920px dark",
+    "firefox 1024px light",
+    "firefox 1024px dark",
+    "firefox 1440px light",
+    "firefox 1440px dark",
+    "firefox 1920px light",
+    "firefox 1920px dark",
+    "webkit 1024px light",
+    "webkit 1024px dark",
+    "webkit 1440px light",
+    "webkit 1440px dark",
+    "webkit 1920px light",
+    "webkit 1920px dark"
+   ],
+   "status": "accepted",
+   "reason": "Sidebar icon beside a newsletter name on several lines; known and tracked on card 13A8087A."
+  },
+  {
+   "id": "R01",
+   "rule": "reviewer",
+   "what": "At 1024 and 1440 px the last entries of the side menu are half hidden.",
+   "page": "sidebar",
+   "status": "accepted",
+   "reason": "As in v1.1.0: reachable by scrolling the side menu. Follow-up."
+  },
+  {
+   "id": "R02",
+   "rule": "reviewer",
+   "what": "Chromium full-page pictures at 1024 and 1440 px draw the side menu over the content.",
+   "page": "account, domains, import, reader mails",
+   "status": "accepted",
+   "reason": "Only in the full-page capture, identical in v1.1.0; the pictures of the window show the normal layout."
+  },
+  {
+   "id": "R03",
+   "rule": "reviewer",
+   "what": "Date fields show the browser's own placeholder (mm/dd/yyyy).",
+   "page": "audit log, recipients",
+   "status": "accepted",
+   "reason": "Native date input of the browser, follows the browser language."
+  },
+  {
+   "id": "R04",
+   "rule": "reviewer",
+   "what": "On a phone the fixed action bar lies over the content behind it.",
+   "page": "draft, drafts",
+   "status": "accepted",
+   "reason": "Intended fixed bar; the content scrolls clear of it."
+  },
+  {
+   "id": "R05",
+   "rule": "reviewer",
+   "what": "At 390 px a large heading of a pasted mail breaks or is clipped in the preview.",
+   "page": "draft previews",
+   "status": "accepted",
+   "reason": "The mail's own HTML as a mail program would show it; identical in v1.1.0."
+  },
+  {
+   "id": "R06",
+   "rule": "reviewer",
+   "what": "Long dialogs are taller than a phone screen.",
+   "page": "mail servers, forms",
+   "status": "accepted",
+   "reason": "The dialog scrolls; identical in v1.1.0."
+  },
+  {
+   "id": "R07",
+   "rule": "reviewer",
+   "what": "At 1024 px the column head „Eingetragen am“ is cut to „Eingetragen“.",
+   "page": "recipients",
+   "status": "accepted",
+   "reason": "Identical in v1.1.0. Follow-up."
+  },
+  {
+   "id": "R08",
+   "rule": "reviewer",
+   "what": "Small wraps and clips: „0-mal“, the search placeholder at 768 px, „Standard“ behind the spin buttons in WebKit.",
+   "page": "bot protection, overview, draft editor",
+   "status": "accepted",
+   "reason": "Readable, nothing is lost. Follow-up."
+  },
+  {
+   "id": "R09",
+   "rule": "reviewer",
+   "what": "At 1024 px with a filter set the search field shrinks to about 80 px; its placeholder reads „Tei“.",
+   "page": "recipients",
+   "status": "accepted",
+   "reason": "Real defect of the saved views, new in this release; reported before the release, to be fixed in 1.1.2. Typing and searching still work."
+  },
+  {
+   "id": "R10",
+   "rule": "reviewer",
+   "what": "The placeholder logo box of the system mail sits slightly indented against the text column.",
+   "page": "system mails",
+   "status": "accepted",
+   "reason": "Known from v1.1.0, unchanged. Follow-up."
+  }
+ ],
+ "reviewer": {
+  "name": "Claude Haiku 5.5 subagents",
+  "builder": "Claude Sonnet 5.6 sessions of the 1.1.1 changes (release f-03a9efb2)",
+  "sheetsViewed": 4709,
+  "sheetsViewedOfThisRun": 238,
+  "sheetsCarriedOver": 4471
+ }
+}

@@ -7,8 +7,9 @@ use crate::mailserver::MANDANT;
 use crate::proxy::TrustedProxies;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 const MCP_HTTP: &str = "mcp_http";
 const FOTO_QUELLEN: &str = "foto_quellen";
@@ -42,6 +43,8 @@ impl Aenderung {
 /// State of the settings in the memory of the running process.
 #[derive(Debug, Default)]
 pub struct Installation {
+    /// Whether the domain of a new address can take mail (card 103686A2); off until a start turns it on.
+    pub address_check: crate::domain_check::DomainCheck,
     mcp_http: AtomicBool,
     /// The operator's approval (page „Server“): mail server targets on the own machine and in private networks.
     interne_ziele: AtomicBool,
@@ -60,12 +63,18 @@ pub struct Installation {
     foto_quellen: RwLock<Vec<String>>,
     /// Additions to the automatically detected private networks.
     zusatz: RwLock<TrustedProxies>,
+    /// How often each person (0: the assistant on this machine) loaded the look of a website since when.
+    look_requests: Mutex<HashMap<u64, (DateTime<Utc>, u32)>>,
 }
+
+/// Requests for the look of a website per person and minute, administration and assistant together.
+const LOOKS_PER_MINUTE: u32 = 10;
 
 impl Installation {
     /// For tests and for startup without database values.
     pub fn neu(mcp_http: bool, foto_quellen: Vec<String>, zusatz: TrustedProxies) -> Arc<Self> {
         Arc::new(Installation {
+            address_check: Default::default(),
             mcp_http: AtomicBool::new(mcp_http),
             interne_ziele: AtomicBool::new(false),
             interne_ziele_test: AtomicBool::new(false),
@@ -75,7 +84,17 @@ impl Installation {
             claude_api: RwLock::new(crate::ai_assist::Endpoint::default()),
             foto_quellen: RwLock::new(foto_quellen),
             zusatz: RwLock::new(zusatz),
+            look_requests: Mutex::default(),
         })
+    }
+
+    /// Counts a request for the look of a website; false when this person asked too often.
+    pub fn may_load_look(&self, person: Option<u64>, now: DateTime<Utc>) -> bool {
+        let mut seen = self.look_requests.lock().unwrap_or_else(|e| e.into_inner());
+        seen.retain(|_, (start, _)| (now - *start).abs() < chrono::Duration::minutes(1));
+        let (_, n) = seen.entry(person.unwrap_or(0)).or_insert((now, 0));
+        *n += 1;
+        *n <= LOOKS_PER_MINUTE
     }
 
     pub async fn laden(st: &Store) -> Result<Arc<Self>, StoreError> {

@@ -8,6 +8,7 @@
   import { anfrage, app, zahl } from './api.svelte';
   import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
+  import StatusIcon from './StatusIcon.svelte';
 
   import { kindKeys, kindSentence, options, tagBuckets as buckets, type Values } from './filter-kinds';
 
@@ -25,6 +26,8 @@
     { name: 'Herkunft', hint: 'Anmeldeseite, Verwaltung oder Import', icon: MapPin },
     { name: 'Status', hint: 'Zum Beispiel angemeldet, unbestätigt oder unzustellbar', icon: CircleCheck },
     { name: 'Zeitraum', hint: 'Datum der Eintragung', icon: CalendarDays },
+    // Set by the tile „Neu dabei“ of the overview: a chip that can only be removed.
+    { name: 'Dazugekommen', hint: '', icon: CalendarDays, fixed: true },
     // Set by the draft's send column: a chip that can only be removed.
     { name: 'Entwurf', hint: '', icon: PencilLine, fixed: true },
     // Only reachable through old links: "Unzustellbar" is chosen under Status.
@@ -220,7 +223,7 @@
         <div class="grid">
           {#each choices as [id, label] (id)}
             <label class="flex min-h-11 cursor-pointer items-center gap-3 [overflow-wrap:anywhere]">
-              <input class="size-4 shrink-0" type="checkbox" checked={selected(key).includes(id)} onchange={() => toggle(key, id)} />{label}
+              <input class="size-4 shrink-0" type="checkbox" checked={selected(key).includes(id)} onchange={() => toggle(key, id)} />{#if key === 'statuses'}<StatusIcon status={id} />{/if}<span data-word>{label}</span>
             </label>
           {/each}
         </div>

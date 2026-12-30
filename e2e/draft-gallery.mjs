@@ -64,7 +64,7 @@ await post('mail-servers', { bezeichnung: 'Post', host, port: Number(port), tls:
 // ---------------------------------------------------------------- No drafts yet
 await p.goto(`${BASE}/admin/drafts`);
 await h1();
-await p.getByText('Noch keine Entwürfe.').waitFor();
+await p.getByText('Noch kein Entwurf.').waitFor();
 assert.equal(await p.getByRole('group', { name: 'Ansicht' }).count(), 0, 'nothing to switch without drafts');
 await images('empty');
 
@@ -144,6 +144,8 @@ async function longSubjectFits(where) {
 
 /** Tick and bar work the same in this view. */
 async function ticking(where) {
+  assert.equal(await p.locator('main [data-slot="checkbox"]').count(), 0, `${where}: no ticks before „Auswählen“`);
+  await button('Auswählen').click();
   await tick('Praxis geschlossen am Brückentag').click();
   await bar().getByText('1 ausgewählt', { exact: true }).waitFor();
   await button('Löschen', bar()).waitFor();
@@ -152,13 +154,15 @@ async function ticking(where) {
   await bar().getByText('4 ausgewählt', { exact: true }).waitFor();
   await p.getByRole('checkbox', { name: 'Alle auswählen' }).click();
   await bar().waitFor({ state: 'hidden' });
+  await button('Fertig').click();
 }
 await ticking('tiles');
 if (IMAGES) {
+  await button('Auswählen').click();
   await tick('Praxis geschlossen am Brückentag').click();
   await bar().waitFor();
   await images('selected');
-  await tick('Praxis geschlossen am Brückentag').click();
+  await button('Fertig').click();
   await button('Filter').click();
   await p.getByRole('dialog').waitFor();
   await images('filter-dialog');
@@ -191,6 +195,7 @@ await p.getByLabel('Betreff suchen').fill('brücken');
 await count(1);
 await p.getByLabel('Betreff suchen').fill('');
 await count(4);
+await button('Auswählen').click();
 await tick('Praxis geschlossen am Brückentag').click();
 await button('Filter').click();
 await button('Stand', p.getByRole('dialog')).click();

@@ -392,7 +392,7 @@ for (const modus of modi) {
     await bild(p, 'mail-rueckfrage-testmail', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl']);
     await frageTest.getByRole('button', { name: 'Test-Mail senden' }).click();
     mailFrage.zeigen = false;
-    await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
+    await p.getByText(`Geschickt an ${CHEF}.`).waitFor();
     await bild(p, 'versand-getestet', modus, geraet);
     await p.getByLabel('Code aus der Test-Mail').fill('000000');
     await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
@@ -488,7 +488,7 @@ for (const modus of modi) {
     if ((await p.getByTestId('mail-rueckfrage').count()) !== 0) throw new Error('Rückfrage für eine Einladung ohne Mail');
     await bild(p, 'mail-rueckfrage-einladung-schon-da', modus, geraet, false, ['[role="alert"]']);
     await p.keyboard.press('Escape');
-    await p.getByRole('link', { name: 'Tom Theke bearbeiten' }).click();
+    await p.locator('main').getByRole('link', { name: 'Tom Theke', exact: true }).click();
     await p.getByRole('button', { name: /^(Einladung per E-Mail schicken|Zugang zurücksetzen)$/ }).click();
     await p.getByTestId('mail-rueckfrage').waitFor();
     await bild(p, 'mail-rueckfrage-link', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl']);
@@ -604,7 +604,7 @@ for (const modus of modi) {
     await geh(p, `/drafts/${v.id}`, betreff);
     const alt = await bekannte(CHEF, betreff);
     await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-    await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
+    await p.getByText(`Geschickt an ${CHEF}.`).waitFor();
     const code = (await mail(CHEF, betreff, alt)).match(/\b(\d{6})\b/)[1];
     await p.getByLabel('Code aus der Test-Mail').fill(code);
     await p.getByRole('button', { name: 'Freigeben und versenden' }).click();

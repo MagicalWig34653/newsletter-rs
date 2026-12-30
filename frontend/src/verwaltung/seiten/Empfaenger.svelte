@@ -6,6 +6,8 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { API, anfrage, app, BASIS, datum, geheZu, href, zahl } from '../api.svelte';
   import ContactFilters from '../ContactFilters.svelte';
+  import SavedViews from '../SavedViews.svelte';
+  import type { ViewFilter } from '../saved-views';
   import NoHits from '../NoHits.svelte';
   import Assign from '../Assign.svelte';
   import Kopf from '../Kopf.svelte';
@@ -34,6 +36,28 @@
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
   let deletedTag = $state(false);
+  // Tags that exist, once the filter bar has read them.
+  let knownTags: string[] | null = null;
+  // Drops tags that are deleted by now and says so, for a link as for a saved view.
+  function dropDeletedTags(next: Values) {
+    for (const key of ['tags_all', 'tags_any', 'tags_none']) {
+      if (!next[key] || !knownTags) continue;
+      const valid = next[key].split(',').filter((id) => knownTags!.includes(id)).join(',');
+      if (valid === next[key]) continue;
+      if (valid) next[key] = valid;
+      else delete next[key];
+      deletedTag = true;
+    }
+  }
+  function applyView(filter: ViewFilter) {
+    const { search, ...rest } = filter;
+    const next: Values = Object.fromEntries(Object.entries(rest).map(([key, value]) => [key, Array.isArray(value) ? value.join(',') : String(value)]));
+    deletedTag = false;
+    dropDeletedTags(next);
+    values = next;
+    suche = typeof search === 'string' ? search : '';
+    seite = 1;
+  }
   let previous = '';
   let revision = 0;
   let refreshing = $state(false);
@@ -51,6 +75,7 @@
       'sources',
       'signed_up_from',
       'signed_up_to',
+      'joined_from',
       'deliverable',
       'campaign',
       'campaign_part',
@@ -136,7 +161,7 @@
     e?.preventDefault();
     neuLaeuft = true;
     neuFehler = null;
-    const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean; grund?: 'angemeldet' | 'sperrfrist' | 'versand_fehlgeschlagen' | null; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', 'recipients', { email: neuEmail.trim(), ...(unblock ? { unblock: true } : {}) });
+    const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean; grund?: 'angemeldet' | 'sperrfrist' | 'versand_fehlgeschlagen' | 'unzustellbar' | null; reason?: string | null; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', 'recipients', { email: neuEmail.trim(), ...(unblock ? { unblock: true } : {}) });
     neuLaeuft = false;
     if (r.abgebrochen) return;
     blockedAddress = null;
@@ -150,6 +175,9 @@
       if (r.daten.grund === 'versand_fehlgeschlagen') {
         ok = null;
         mailFailed = `${neuEmail.trim()} ist eingetragen, aber die Bestätigungs-Mail ließ sich nicht verschicken. Bitte den Mailserver prüfen und die Adresse in 15 Minuten noch einmal hinzufügen.`;
+      } else if (r.daten.grund === 'unzustellbar') {
+        ok = null;
+        mailFailed = `${neuEmail.trim()} ist eingetragen, aber unzustellbar: ${r.daten.reason}. Bitte die Schreibweise prüfen und auf der Seite der Adresse „Adresse ändern“ wählen.`;
       } else ok = r.daten.bestaetigung_gesendet
         ? `${neuEmail.trim()} ist eingetragen und bekommt eine Bestätigungs-Mail. Erst nach der Bestätigung gehen Newsletter an die Adresse.`
         : r.daten.grund === 'sperrfrist'
@@ -325,22 +353,17 @@
   </div>
 {/if}
 <div class="mb-4 flex flex-col flex-wrap gap-3 sm:flex-row sm:items-end">
-  <div class="relative flex-1">
+  <div class="relative flex-1 sm:min-w-56">
     <label for="suche" class="mb-1.5 block text-sm font-medium">Suche</label>
     <Search size={16} class="pointer-events-none absolute bottom-3 left-3 text-muted-foreground" aria-hidden="true" />
     <Input id="suche" type="search" class="h-10 pl-9" placeholder="Teil der Adresse" autocomplete="off" bind:value={suche} oninput={() => (seite = 1)} />
   </div>
+  <SavedViews current={filterBody} apply={applyView} />
   <ContactFilters {values} onTags={ids=>{
-    for (const key of ['tags_all','tags_any','tags_none']) {
-      if (!values[key]) continue;
-      const valid=values[key].split(',').filter(id=>ids.includes(id)).join(',');
-      if (valid!==values[key]) {
-        if (valid) values[key]=valid;
-        else delete values[key];
-        deletedTag=true;
-        previous='';
-      }
-    }
+    knownTags = ids;
+    const before = JSON.stringify(values);
+    dropDeletedTags(values);
+    if (JSON.stringify(values) !== before) previous = '';
   }} search={suche.trim()} apply={next=>{values=next;seite=1;}}/>
 </div>
 
@@ -372,8 +395,8 @@
   {:else}
     <!-- Wide: table -->
     <div class="page-scroll hidden overflow-hidden rounded-xl border md:block">
-      <!-- Tighter padding below 1280 px: „Eingetragen am“ is wider than the date, the other columns must not lack that
-           space (else the line wraps). -->
+      <!-- Below 1280 px tighter padding and a shorter date heading: the other columns must not lack that space (else the
+           line wraps or the table is cut off). -->
       <table class="w-full text-sm">
         <thead class="bg-muted/50 text-left text-muted-foreground">
           <tr>
@@ -383,10 +406,10 @@
               </th>
             {/if}
             <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Adresse</th>
-            <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Status</th>
+            <th scope="col" class="w-px px-2 py-2.5 xl:px-4 font-medium">Status</th>
             <th scope="col" class="hidden px-2 py-2.5 xl:table-cell xl:px-4 font-medium">Herkunft</th>
             {#if mitTags}<th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
-            <th scope="col" class="hidden px-2 py-2.5 font-medium whitespace-nowrap lg:table-cell xl:px-4">Eingetragen am</th>
+            <th scope="col" class="hidden px-2 py-2.5 font-medium whitespace-nowrap lg:table-cell xl:px-4">Eingetragen<span class="hidden xl:inline">{' am'}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -395,8 +418,8 @@
               {#if mayAssign}
                 <td class="w-8 py-2.5 pl-3 xl:pl-4"><Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} /></td>
               {/if}
-              <td class="px-2 py-2.5 xl:px-4"><a class="font-semibold hover:underline xl:whitespace-nowrap" href={href(`/recipients/${e.id}`)}>{e.email}</a></td>
-              <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig /></td>
+              <td class="px-2 py-2.5 xl:px-4"><a class="font-semibold hover:underline" href={href(`/recipients/${e.id}`)}>{e.email}</a></td>
+              <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} unsubscribed={e.status === 'unsubscribed'} /></td>
               <td class="hidden px-2 py-2.5 whitespace-nowrap text-muted-foreground xl:table-cell xl:px-4">{e.herkunft_text}</td>
               {#if mitTags}
                 <td class="px-2 py-2.5 xl:px-4">
@@ -413,17 +436,21 @@
     <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
       {#each d.empfaenger as e (e.id)}
         <SelectableCard column={mayAssign} checked={everyHit || selected.includes(e.id)} label={`${e.email} auswählen`} onchange={(on) => toggle(e.id, on)}>
-          <a class="block min-w-0 flex-1 rounded-xl p-3" class:pl-0={mayAssign} href={href(`/recipients/${e.id}`)}>
-            <span class="block font-semibold [overflow-wrap:anywhere]">{e.email}</span>
-            <span class="mt-1 flex items-center gap-2">
-              <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />
-              <!-- Two tight lines are as tall as the badge: a wrap does not make the card taller. -->
-              <span class="min-w-0 text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
+          <!-- The link covers the whole card; the status symbol left of the address lies above it, so a tap shows its
+               word. Its place is as wide for two symbols as for one. -->
+          <div class="flex min-w-0 flex-1 items-start gap-2 p-3" class:pl-0={mayAssign}>
+            <span class="flex h-6 w-11 shrink-0 items-center {mayAssign ? '-ml-2' : '-ml-3'}">
+              <Status status={e.status} unzustellbar={e.unzustellbar} unsubscribed={e.status === 'unsubscribed'} offset="" />
             </span>
-            {#if e.tags?.length}
-              <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
-            {/if}
-          </a>
+            <div class="min-w-0 flex-1">
+              <a class="block font-semibold leading-6 [overflow-wrap:anywhere] after:absolute after:inset-y-0 after:right-0 after:rounded-r-xl {mayAssign ? 'after:left-11' : 'after:left-0 after:rounded-l-xl'}" href={href(`/recipients/${e.id}`)}>{e.email}</a>
+              <!-- Room for two tight lines: a wrap does not make the card taller. -->
+              <span class="mt-1 flex min-h-6 items-center text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
+              {#if e.tags?.length}
+                <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
+              {/if}
+            </div>
+          </div>
         </SelectableCard>
       {/each}
     </ul>

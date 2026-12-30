@@ -16,6 +16,8 @@ use sqlx::Row;
 /// and „Gruppen und Rechte“ read them from the server).
 /// Right to subscribe unsubscribed addresses again without a confirmation mail.
 pub const RESUBSCRIBE_UNCONFIRMED: &str = "contacts.resubscribe_unconfirmed";
+/// Right to change the HTML of the sign-up forms: it runs on the newsletter's website.
+pub const EDIT_FORM_HTML: &str = "forms.edit_html";
 
 pub const RECHTE: &[(&str, &str)] = &[
     ("kontakte.lesen", "Empfänger und Übersicht ansehen"),
@@ -48,6 +50,10 @@ pub const RECHTE: &[(&str, &str)] = &[
     (
         "newsletter.verwalten",
         "Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
+    ),
+    (
+        "forms.edit_html",
+        "Formular-HTML bearbeiten (Vorlage und eigenes HTML der Anmeldeformulare auf Ihrer Website)",
     ),
     ("versand.lesen", "Newsletter und Berichte ansehen"),
     (
@@ -109,6 +115,50 @@ pub fn ist_recht(r: &str) -> bool {
     RECHTE.iter().any(|(n, _)| *n == r)
 }
 
+/// How much of the statistics a person gets (card 52DE217A). `Simple`: a few totals. `Detailed`: also the course
+/// over time, single days and reasons.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StatisticsLevel {
+    #[default]
+    Simple,
+    Detailed,
+}
+
+impl StatisticsLevel {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Simple => "simple",
+            Self::Detailed => "detailed",
+        }
+    }
+
+    /// For people (German).
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Simple => "Einfach",
+            Self::Detailed => "Einfach und ausführlich",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Simple, Self::Detailed]
+            .into_iter()
+            .find(|level| level.key() == text)
+    }
+}
+
+/// The level of who is asking. `None`: a local test or the operator on the server, who sees everything.
+pub async fn statistics_level(
+    st: &Store,
+    user: Option<u64>,
+) -> Result<StatisticsLevel, StoreError> {
+    match user {
+        Some(id) => Ok(benutzer(st, id).await?.statistics_level),
+        None => Ok(StatisticsLevel::Detailed),
+    }
+}
+
 /// A user without password hash.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Benutzer {
@@ -130,6 +180,7 @@ pub struct Benutzer {
     pub superadmin: bool,
     /// Number of customers the person is a member of.
     pub kunden: u64,
+    pub statistics_level: StatisticsLevel,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -172,7 +223,7 @@ const SELECT_BENUTZER: &str = "SELECT u.id, u.email, u.name, u.disabled_at IS NO
        FROM newsletter_access a JOIN roles r ON r.id = a.role_id \
        JOIN newsletter_groups g ON g.id = a.newsletter_group_id \
        WHERE a.user_id = u.id AND a.newsletter_id = ?), '') AS group_roles, \
-     u.superadmin <> 0 AS ist_super, \
+     u.superadmin <> 0 AS ist_super, u.statistics_level, \
      (SELECT COUNT(*) FROM newsletter_members k WHERE k.user_id = u.id) AS kunden FROM users u";
 
 fn benutzer_aus(r: &sqlx::mysql::MySqlRow) -> Benutzer {
@@ -196,6 +247,9 @@ fn benutzer_aus(r: &sqlx::mysql::MySqlRow) -> Benutzer {
         group_roles: lines("group_roles"),
         superadmin: r.get::<i64, _>("ist_super") != 0,
         kunden: r.get::<i64, _>("kunden") as u64,
+        // Anything unknown counts as the smaller one.
+        statistics_level: StatisticsLevel::parse(&r.get::<String, _>("statistics_level"))
+            .unwrap_or_default(),
     }
 }
 
@@ -726,19 +780,10 @@ pub(crate) async fn role_ids(
     Ok(ids)
 }
 
-/// The image from before the newsletters were separated creates people without any membership (after a rollback);
-/// they belong to the first newsletter (as in migration 0020). Runs at every `migrate`. Such a row is recognised by
-/// `placed = 0`, the column's default: everybody created by this version, or seen with access before, has 1 and is
-/// never added anywhere, also after losing the last access.
-pub async fn mitgliedschaften_nachziehen(st: &Store) -> Result<(), StoreError> {
-    sqlx::query(
-        "INSERT IGNORE INTO mandant_mitglieder (mandant_id, user_id) \
-         SELECT (SELECT MIN(id) FROM mandanten), u.id FROM users u WHERE u.placed = 0 \
-           AND NOT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id) \
-           AND NOT EXISTS (SELECT 1 FROM access_grants g WHERE g.user_id = u.id)",
-    )
-    .execute(st.pool())
-    .await?;
+/// Marks everybody as placed. Runs at every `migrate`. Nobody is ever added to a newsletter here: a person without
+/// a membership was removed. The mark is for a way back to 0.29.0, whose start adds unmarked people without access
+/// to the first newsletter.
+pub async fn mark_placed(st: &Store) -> Result<(), StoreError> {
     sqlx::query("UPDATE users SET placed = 1 WHERE placed = 0")
         .execute(st.pool())
         .await?;
@@ -895,13 +940,20 @@ pub async fn anlegen(
             (id, None)
         }
         None => {
+            // Set up on the server: everything. Added by a person: the simple statistics to begin with.
+            let level = match von {
+                None => StatisticsLevel::Detailed,
+                Some(_) => StatisticsLevel::Simple,
+            };
             let id = sqlx::query(
-                "INSERT INTO users (email, name, created_by, created_at, placed) VALUES (?, ?, ?, ?, 1)",
+                "INSERT INTO users (email, name, created_by, created_at, placed, statistics_level) \
+                 VALUES (?, ?, ?, ?, 1, ?)",
             )
             .bind(&email)
             .bind(name)
             .bind(von)
             .bind(millis(now))
+            .bind(level.key())
             .execute(&mut *tx)
             .await?
             .last_insert_id();
@@ -2034,7 +2086,7 @@ pub const BEREICHE: &[&str] = &["Empfänger", "Newsletter", "Assistent im Chat",
 pub fn bereich(recht: &str) -> &'static str {
     match recht.split('.').next().unwrap_or_default() {
         "kontakte" | "contacts" | "import" => "Empfänger",
-        "versand" | "newsletter" => "Newsletter",
+        "versand" | "newsletter" | "forms" => "Newsletter",
         "assistent" => "Assistent im Chat",
         _ => "Verwaltung",
     }

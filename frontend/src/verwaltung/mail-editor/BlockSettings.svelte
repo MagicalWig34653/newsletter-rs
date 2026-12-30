@@ -1,18 +1,30 @@
 <script lang="ts">
-  import { AlignCenter, AlignLeft, Bold, Italic, Link, List } from '@lucide/svelte';
+  import { AlignCenter, AlignLeft, AlignRight, Bold, FileText, Italic, Link, List } from '@lucide/svelte';
+  import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import Feld from '../Feld.svelte';
   import ImageSettings from './ImageSettings.svelte';
-  import { applyMarkup, blockLabel, type Align, type Block } from './blocks';
+  import LookSettings from './LookSettings.svelte';
+  import PageSettings from './PageSettings.svelte';
+  import ScheduleSettings from './ScheduleSettings.svelte';
+  import MediaPicker from './MediaPicker.svelte';
+  import type { ListedMedium } from '../media';
+  import NumberChoice from './NumberChoice.svelte';
+  import { applyMarkup, blockName, type Align, type Block, type Part } from './blocks';
 
   // Settings of the chosen block in the left column. Every change goes up as a whole new block.
-  let { block, error, onchange, onrefresh = () => {}, target = 'mail' }: { block: Block; error: string | null; onchange: (b: Block) => void; onrefresh?: () => void; target?: 'mail' | 'page' } = $props();
+  let { block, error, onchange, onrefresh = () => {}, onremove = () => {}, target = 'mail', defaults = {}, flush = false }: { block: Block; error: string | null; onchange: (b: Block) => void; onrefresh?: () => void; onremove?: () => void; target?: 'mail' | 'page'; defaults?: Partial<Record<Part, string>>; /** A logo at the top, standing inset as in the standard: none of the three alignments. */ flush?: boolean } = $props();
+
+  // A line from the settings stands in its field to start from; an emptied field stays empty while typing.
+  let emptied = $state(false);
+  const smallText = $derived(block.type !== 'small' ? '' : block.text || (emptied || !block.part ? '' : (defaults[block.part] ?? '')));
+  let pickingLogo = $state(false);
 
   let area = $state<HTMLTextAreaElement | null>(null);
   const set = (patch: Partial<Block>) => onchange({ ...block, ...patch } as Block);
 
   function mark(kind: 'bold' | 'italic' | 'link' | 'list') {
-    if (!area || !('text' in block)) return;
+    if (!area || !('text' in block) || block.type === 'small') return;
     const r = applyMarkup(block.text, area.selectionStart, area.selectionEnd, kind);
     set({ text: r.value });
     const el = area;
@@ -21,6 +33,18 @@
       el.setSelectionRange(r.start, r.end);
     });
   }
+
+  // A PDF of „Medien“ as link target: of the button, or around the chosen words of a text.
+  let picking = $state(false);
+  function linkPdf(m: ListedMedium) {
+    if (block.type === 'button') return set({ url: m.url });
+    if (!('text' in block) || block.type === 'small') return;
+    const [start, end] = area ? [area.selectionStart, area.selectionEnd] : [block.text.length, block.text.length];
+    const label = block.text.slice(start, end) || m.filename;
+    set({ text: `${block.text.slice(0, start)}[${label}](${m.url})${block.text.slice(end)}` });
+  }
+  /** The file name of a link to a PDF of „Medien“, to say in words what the address means. */
+  const linkedPdf = $derived(block.type === 'button' ? (/\/media\/[\w-]+\/([\w.-]+\.pdf)$/.exec(block.url)?.[1] ?? null) : null);
 
   // The form's first empty required field, in the order the server checks them: the refusal stands right there.
   const missing = $derived(
@@ -36,17 +60,19 @@
   <div class="flex items-center gap-2">
     <span class="text-sm">Ausrichtung</span>
     <div class="flex gap-1" role="group" aria-label="Ausrichtung">
-      <button type="button" class={tool} aria-pressed={(a ?? 'left') === 'left'} aria-label="Links" title="Links" onclick={() => set({ align: 'left' })}><AlignLeft size={16} aria-hidden="true" /></button>
+      <button type="button" class={tool} aria-pressed={flush ? false : (a ?? 'left') === 'left'} aria-label="Links" title="Links" onclick={() => set({ align: 'left' })}><AlignLeft size={16} aria-hidden="true" /></button>
       <button type="button" class={tool} aria-pressed={a === 'center'} aria-label="Mittig" title="Mittig" onclick={() => set({ align: 'center' })}><AlignCenter size={16} aria-hidden="true" /></button>
+      <button type="button" class={tool} aria-pressed={a === 'right'} aria-label="Rechts" title="Rechts" onclick={() => set({ align: 'right' })}><AlignRight size={16} aria-hidden="true" /></button>
     </div>
   </div>
 {/snippet}
 
 {#if block.type === 'image' || block.type === 'columns'}
   <ImageSettings {block} {error} {onchange} {target} ondescribed={onrefresh} />
+  {#if target === 'mail'}<div class="mt-3"><LookSettings {block} {onchange} /></div>{/if}
 {:else}
 <section class="flex flex-col gap-3" aria-labelledby="block-settings-title" data-testid="block-settings">
-  <h3 id="block-settings-title" class="m-0 text-sm font-semibold">{blockLabel(block.type)} einstellen</h3>
+  <h3 id="block-settings-title" class="m-0 text-sm font-semibold">{blockName(block)} einstellen</h3>
   {#if block.type === 'heading'}
     <Feld id="block-heading" titel="Überschrift" fehler={error}>
       <Input id="block-heading" value={block.text} oninput={(e) => set({ text: e.currentTarget.value })} aria-invalid={error ? 'true' : undefined} />
@@ -60,6 +86,9 @@
         <button type="button" class={tool} aria-label="Kursiv" title="Kursiv" onclick={() => mark('italic')}><Italic size={16} aria-hidden="true" /></button>
         <button type="button" class={tool} aria-label="Link" title="Link" onclick={() => mark('link')}><Link size={16} aria-hidden="true" /></button>
         <button type="button" class={tool} aria-label="Liste" title="Liste" onclick={() => mark('list')}><List size={16} aria-hidden="true" /></button>
+        {#if target === 'mail'}
+          <button type="button" class="{tool} w-auto gap-1 px-2 text-xs font-medium" title="Ein PDF aus „Medien“ verlinken" aria-label="PDF verlinken" onclick={() => (picking = true)}><FileText size={16} aria-hidden="true" />PDF</button>
+        {/if}
       </div>
       <textarea id="block-text" bind:this={area} rows="8" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm" value={block.text} oninput={(e) => set({ text: e.currentTarget.value })} aria-invalid={error ? 'true' : undefined} aria-describedby="block-text-hinweis{error ? ' block-text-fehler' : ''}"></textarea>
       <p id="block-text-hinweis" class="m-0 text-xs text-muted-foreground">Leerzeile = neuer Absatz. **fett**, *kursiv*, [Linktext](https://…), Zeilen mit „- “ werden eine Liste.</p>
@@ -73,6 +102,10 @@
     <Feld id="block-url" titel="Link" hinweis="Beginnt mit https://, http:// oder mailto:" fehler={error}>
       <Input id="block-url" type="url" inputmode="url" value={block.url} oninput={(e) => set({ url: e.currentTarget.value })} aria-invalid={error ? 'true' : undefined} aria-describedby="block-url-hinweis{error ? ' block-url-fehler' : ''}" />
     </Feld>
+    {#if target === 'mail'}
+      {#if linkedPdf}<p class="m-0 text-xs text-muted-foreground">Verlinkt ist „{linkedPdf}“ aus „Medien“. Beim Versand steht dort Ihre Adresse für E-Mails.</p>{/if}
+      <Button type="button" variant="outline" size="sm" class="h-auto min-h-8 max-w-full self-start py-1 whitespace-normal" onclick={() => (picking = true)}><FileText size={16} aria-hidden="true" />PDF aus „Medien“ wählen</Button>
+    {/if}
     {@render alignment(block.align)}
   {:else if block.type === 'spacer'}
     <div class="flex flex-col gap-1.5">
@@ -99,6 +132,32 @@
       <Input id="block-form-button" {...invalid('button_label', 'block-form-button')} value={block.button_label} maxlength={40} oninput={(e) => set({ button_label: e.currentTarget.value })} />
     </Feld>
     {#if error && !missing}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
+  {:else if block.type === 'logo'}
+    <p class="m-0 text-xs text-muted-foreground">{block.media ? 'Hier steht ein eigenes Bild aus „Medien“.' : 'Hier steht das Logo aus den Einstellungen.'}</p>
+    <Button type="button" variant="outline" size="sm" class="h-auto min-h-8 self-start py-1 whitespace-normal" onclick={() => (pickingLogo = true)}>Anderes Bild wählen</Button>
+    {#if block.media}
+      <Button type="button" variant="ghost" size="sm" class="h-auto min-h-8 self-start px-0 py-1 whitespace-normal underline underline-offset-2" onclick={() => set({ media: undefined })}>Wieder das Logo aus den Einstellungen</Button>
+    {/if}
+    <NumberChoice id="logo-width" label="Breite des Logos" value={block.width} min={16} max={600} onchange={(v) => set({ width: v })} />
+    {@render alignment(block.align)}
+    {#if flush}<p class="m-0 text-xs text-muted-foreground">Oben steht das Logo wie im Standard leicht eingerückt, bis Sie eine Ausrichtung wählen.</p>{/if}
+    <Feld id="block-logo-link" titel="Link beim Antippen (freiwillig)" hinweis="Beginnt mit https://, http:// oder mailto:" fehler={error}>
+      <Input id="block-logo-link" type="url" inputmode="url" value={block.link ?? ''} oninput={(e) => set({ link: e.currentTarget.value })} aria-invalid={error ? 'true' : undefined} />
+    </Feld>
+  {:else if block.type === 'small'}
+    <div class="flex flex-col gap-1.5">
+      <label for="block-small" class="text-sm font-medium">Text</label>
+      <textarea id="block-small" rows="5" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm" value={smallText} oninput={(e) => { emptied = !e.currentTarget.value; set({ text: e.currentTarget.value }); }} aria-invalid={error ? 'true' : undefined} aria-describedby="block-small-hint"></textarea>
+      <p id="block-small-hint" class="m-0 text-xs text-muted-foreground">
+        {#if block.part === 'link_fallback'}Ohne eigenen Text steht hier: „Falls der Knopf nicht geht:“ mit der Adresse des Bestätigungslinks.
+        {:else if block.part}Ohne eigenen Text kommen die Angaben aus den Einstellungen und ändern sich mit ihnen.
+        {:else}Jede Zeile bleibt eine Zeile. [Linktext](https://…) wird ein Link.{/if}
+      </p>
+      {#if error}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
+    </div>
+    {#if block.part && block.text}
+      <Button type="button" variant="ghost" size="sm" class="h-auto min-h-8 self-start px-0 py-1 whitespace-normal underline underline-offset-2" onclick={() => { emptied = false; set({ text: undefined }); }}>Wieder aus den Einstellungen</Button>
+    {/if}
   {:else if block.type === 'html'}
     <p class="m-0 text-sm text-muted-foreground">
       Dieser Teil stammt aus der eingefügten Mail; seine Gestaltung bleibt, wie sie war. Wörter und Links darin ändern Sie unter
@@ -110,8 +169,19 @@
       <p id="block-html-hinweis" class="m-0 text-xs text-muted-foreground">Für Fachleute.</p>
       {#if error}<p id="block-html-fehler" class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
     </div>
+  {:else if block.type === 'schedule'}
+    <ScheduleSettings {block} {error} {onchange} />
+  {:else if block.type === 'page'}
+    <!-- A mail made of blocks only keeps this one; going back to the usual look only drops its colours and sizes. -->
+    <PageSettings {block} {error} {onchange} onreset={block.whole ? () => onchange({ type: 'page', whole: true }) : onremove} />
   {:else}
-    <p class="m-0 text-sm text-muted-foreground">Eine Trennlinie hat nichts einzustellen. Verschieben, kopieren oder löschen geht in der {target === 'page' ? 'Seite' : 'Mail'}.</p>
+    <p class="m-0 text-sm text-muted-foreground">Eine Trennlinie hat keinen Text; Farbe und Abstand stehen unter „Aussehen“. Verschieben, kopieren oder löschen geht in der {target === 'page' ? 'Seite' : 'Mail'}.</p>
+  {/if}
+  {#if target === 'mail' && block.type !== 'page' && block.type !== 'form' && block.type !== 'html' && block.type !== 'logo'}
+    <LookSettings {block} {onchange} />
   {/if}
 </section>
 {/if}
+
+<MediaPicker bind:open={picking} kind="pdf" onpick={linkPdf} />
+<MediaPicker bind:open={pickingLogo} onpick={(m) => set({ media: m.id })} />

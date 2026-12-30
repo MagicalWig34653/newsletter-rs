@@ -4253,8 +4253,6 @@ visible scrollbar.
 - **Open:** the page names AGPLv3 (Lino 23.12./25.12.), `LICENSE`, `Cargo.toml` and README still say MIT until the
   licence change (card FB3851BF) is done. `sdk/php` stays MIT.
 
-
-
 ## 2026-12-26 – Three test levels (card DCDF05FC, order L-c7c1)
 
 - **Decision:** `scripts/test_level.py` picks docs, small or full from the changed files; only the job
@@ -4275,6 +4273,698 @@ visible scrollbar.
 
 - Hovered main buttons get darker, not lighter (`--action-hover`): white stays readable (WCAG 1.4.3). An own colour keeps using `--akzent-hover`.
 - The wide-gamut block overrides red and green for the light view only; the dark view keeps its brighter values.
+
+## 2026-12-26 – Pages of the interface run their own browser suites (card DCDF05FC, order f-52c2673d)
+
+- **Decision:** `INTERFACE` in `scripts/test_level.py` maps files under `frontend/src/verwaltung` to the browser suites
+  that test them; extends “Small is a short list” above. **Reason:** Lino 26.12. 20:17: changes to the interface alone
+  (PRs 387 and 407) ran the full suite.
+- **A delete or send button on a mapped page does not make it full** when the page's own suite uses it (media,
+  templates, tags, draft view); the server code and the dedicated delete, release and schedule dialogs stay full.
+- **`api.svelte.ts` stays full** although PR 387 changed it: it carries session, sign-out and every request. A change
+  set like PR 387 is small only without it.
+- **The shared button and `src/oauth.css` count as colour files** (PR 407 changed only colours there): layout and
+  `ui-fixes`. The layout check runs in Chromium only, `ui-fixes` in all three engines.
+- **`ai-assist.mjs` joins the full run:** it was in none of the four parts, so not even the nightly run started it.
+
+## 2026-12-27 – A mapped page runs every suite that clicks its actions (card DCDF05FC, acceptance of f-52c2673d)
+
+- **Decision:** the draft view also runs `draft-selection` (delete), `editability` (resume), `assign`, `templates`,
+  `mail-editor` and `text-edit`; forms also run `tags` (publish, delete) and `assign`. `CLICKED_BY` in
+  `scripts/test-test-level.py` names the suite for each such action, and the job `level` runs these tests.
+  **Reason:** the acceptance found that deleting a draft and deleting or publishing a form ran small and green without
+  a click on the button. **Consequence:** a change to the draft view starts nine browser jobs side by side.
+
+## 2026-12-25 – PDFs in „Medien“ (Karte 72C5B292)
+
+- **Entscheidung:** PDFs liegen in derselben Ablage wie Bilder (Tabelle `media`, keine Migration), unverändert, höchstens
+  15 MB, erkannt am Dateianfang `%PDF-`. Breite und Höhe sind 0. **Grund:** ein Ort und ein Weg für alle Dateien.
+- **Keine Seitenzahl auf der Kachel.** Die meisten PDFs verpacken ihre Seitenliste komprimiert; ohne PDF-Bibliothek wäre
+  die Zahl oft falsch oder fehlte (die Karte verlangt sie nur, „wenn leicht zu bekommen“).
+- **Nie Anhang, nie Bild:** Bild-Baustein, Logo, Symbol und Link-Vorschau nehmen kein PDF, auch ein von Hand
+  geschriebenes `cid:` hängt keines an.
+- **Ersetzen nur gleiche Art** (PDF durch PDF, Bild durch Bild). **Grund:** Der Link endet auf die Dateiart und steht in
+  verschickten Mails.
+- **Im Entwurf steht die System-Adresse** (Feld `url`), beim Versand wird daraus die Adresse des Newsletters, wie bei
+  Bildern.
+- **Website-Weg:** `?action=photo` bleibt auch für PDFs (ältere Kopien der Bibliothek kennen den Typ schon);
+  `newsletter.php` nennt zusätzlich den Dateinamen `document.pdf`.
+
+## 2026-12-27 – Words typed under „Text ändern“ are not lost on a page switch (card 2FFF9A4A, order f-46a93395)
+
+- **Decision:** a draft stores them (the editor hands the pending apply to the page, which saves after it); pages saved
+  by their button only (paused send, mails to readers) ask before leaving. Until then the state reads „Noch nicht
+  gespeichert“. **Reason:** acceptance of 27.12.: the text reached the draft 0.5 s after the last key and was lost
+  without a word when the page was left before.
+
+## 2026-12-27 – AGPL-3.0 and a short README (card 0A54BE44, order f-10531e4f)
+
+- **Decision (Lino 25.12., L-7993):** the program is AGPL-3.0-or-later; `sdk/php` stays MIT and carries its own
+  `LICENSE`, also in the download from the administration. Releases up to 1.0.0 stay MIT. This closes the open point of
+  the project page entry (cards F911E714, FB3851BF).
+- **Decision:** `README.md` is the short English entry page, `README.de.md` its German twin; the former README is
+  `docs/HANDBUCH.md`, and `tests/deploy_abgleich.rs` compares the settings against it. **Reason:** Lino 25.12.: make
+  the project easier to find and understand on GitHub.
+- **Decision:** the pictures of the README are in `docs/bilder/readme/`, taken with `make release-images` after the
+  colour change of card 13A8087A.
+
+## 2026-12-25 – Arrange the overview per person (card 09E7441E)
+
+- **Decision (concept 10, accepted by Lino on 12-20):** Each person arranges their overview per newsletter themselves
+  (table `overview_layouts`, endpoint `overview/layout`, MCP `overview_layout`). Until the first change the default
+  applies, which looks as before. Warnings and „Noch offen“ are no tiles and stay on top.
+- **Decision:** Every change is saved at once; „Fertig“ only leaves the arranging. **Reason:** The concept says so
+  („Anordnung nicht gespeichert“, „Erneut versuchen“, the view stays as dragged).
+- **Decision:** The send tiles, „Letzter Versand“ too, exist only with the right to see campaigns. **Reason:** Concept:
+  no send tiles without the right. Before, the card „Letzter Versand“ was there without it.
+- **Decision:** Sizes are limited per tile (figures S/M, charts, last send and log M/L). **Reason:** In the other sizes
+  the content would be unreadable or empty.
+- **Decision:** Phones and touch devices get ↑ ↓; with a mouse from 1024 px there is a grip for dragging, which also
+  takes the arrow keys.
+- **Decision:** `overview_layout` needs the assistant's right to send (it changes something); the tool only acts for the
+  signed-in person, never over stdio.
+- **Decision:** The own arrangement is not written to the audit log. **Reason:** It only changes the own view.
+
+## 2026-12-26 – „Text ändern“ for reader pages too (card 106CCA0B)
+
+- **Decision (Lino 26.12. 10:53: „Ja, Seiten bekommen auch „Text ändern““):** pages under „Mails an Leser“ get the
+  same tab, through the block way of BDCDE5EA (`campaigns/text-edit` with `blocks`). Replaces “Reader pages stay with
+  „Gestalten““ of 25.12. and “not the reader pages” of 22.12. Pages still open in „Gestalten“, like block mails.
+- **The frame shows the blocks as „Gestalten“ does** (the white card), not the page in its reader frame; that stays
+  the preview beside or behind the editor. **Reason:** the reader page runs on a policy and markup of its own, and a
+  second way of marking places would be a second solution.
+- **The title is a field above the content in this tab too.** **Reason:** it is the largest text of the page and is
+  not a block.
+- **Signup form:** its four texts (label, placeholder in the field, consent, button) can be typed; the box to tick and
+  the sentence about unsubscribing are the program's (`data-text-fixed`, never a place). The limits of the block
+  settings apply.
+- A page has no text version: nothing is synced and no note about it appears.
+
+## 2026-12-27 – Emptied places under „Text ändern“ (card 106CCA0B, order f-7e4a3526)
+
+- **Decision:** a place emptied keeps a marked, dashed spot that can be tapped and typed into again. A field the block
+  cannot be without (label, consent and button of the signup form, button label) says so and names no way to
+  „Gestalten“, which refuses it empty as well. **Reason:** acceptance f-c6639e90: the message led into a dead end.
+- **Decision:** a changed page title stands in the list of changes with its own „Zurücknehmen“; it goes back to what
+  the page loaded with.
+
+## 2026-12-26 – Phone: no bar at the bottom (card 6623D0B7)
+
+Changes the “Framework” decision of the lab glass look (card E8A95BD2): the four main areas are no longer at the bottom
+on a phone.
+
+- **Decision (Lino 26.12.):** the phone has „Menü“ in the top bar and nothing at the bottom; the tablet keeps the four
+  buttons in the top bar. Nothing reserves room for a bar any more, the selection bar sticks to the lower edge.
+  **Reason:** Lino: “The tab bar can actually go, it doubles the menu bar” („Die tableiste kann eigentlich weg weil die
+  sich mit der Menüleiste doppelt“).
+- **Cause of the pale list over the bar (1.0.0, iPhone):** page changes then ran as a View Transition. Its picture of the
+  new page is painted above the whole document, so also above the bars, and faded in from transparent. Replaced after
+  1.0.0 by an animation of the live content (card 13A8087A), which stays below the top bar. Reproduced on 26.12. with
+  the 1.0.0 interface in Chromium, page change held half-way: pale list over the bottom bar (headless WebKit does not
+  photograph the new page during a transition; not checked on a real iPhone). The fade-in of loaded content
+  (`inhalt-ein`) only makes a stacking context inside the content and is not the cause; `e2e/phone-menu.mjs` holds both
+  animations half-way and checks that the top bar, the selection bar and a dialog stay on top. No View Transitions again
+  without that check on an iPhone.
+
+## 2026-12-27 – Findings of the UI check before 1.1.0 (card 6623D0B7)
+
+- **Decision:** buttons that delete have a red label at rest, not only under the pointer; the fill stays for the
+  hover. **Reason:** on a phone there is no pointer, so “Endgültig löschen” looked like any other button.
+- **Decision:** names, senders and addresses in lists wrap instead of ending in “…”. **Reason:** the cut part was
+  the only place that showed it.
+
+## 2026-12-26 – Returned confirmation mails (card 82918C5C)
+
+- **Own table `confirmation_mails`** (migration 0097): one row per confirmation mail with a random mark, address and
+  server. „Unzustellbar“ is derived from it (the latest mail to the stored address failed, no confirmation since),
+  not stored as a status. Reason: sending again, changing the address and confirming lift it by themselves.
+- **Status stays** (`pending`, `unsubscribed`). The „unbestätigt“ filter and tile leave undeliverable ones out, as
+  „angemeldet“ already does.
+- **Subscribers are not marked** by a confirmation mail (new address, another newsletter): their newsletters arrive.
+  The page shows the failure next to the open new address.
+- **Refused at once** only counts when the answer names mailbox or domain (5.1.x, 5.4.4, „user unknown“ …). Reason:
+  any other 5xx of our own mail server (relaying, policy) would mark every address. A returned mail counts for every
+  final reason; delays (4.x) and a full mailbox never.
+- **Mails sent before** this change carry no mark and cannot be matched; sending again is needed.
+
+## 2026-12-27 – Returned confirmation mails: acceptance findings (card 82918C5C, order f-5abe2528)
+
+- **One rule for answer and stored state:** a refusal at once reads „unzustellbar“ only when it names mailbox or
+  domain; any other 5xx is a failed send („ließ sich nicht verschicken“), as before this card. Reason: the answer
+  and the page contradicted each other on „Relay access denied“.
+- **Advice follows the reason:** „check the spelling“ only for a missing mailbox or domain.
+- **Unsubscribed stays visible:** an unsubscribed address with a returned resubscribe mail is „unzustellbar“, the list
+  adds „abgemeldet“, the page offers no send or change step and says nothing is to do.
+- **Migration number 0097**, since 0096 is taken by `overview_layouts`.
+
+## 2026-12-26 – Recipient status as a coloured symbol (card 30C890BF)
+
+- **Decision (Lino 26.12., draft approved without changes):** the address list shows only a symbol per status
+  (Lucide): subscribed `circle-check` green, unconfirmed `clock` yellow (darker in the light view, replaces the
+  yellow dot), undeliverable `mail-x` red, unsubscribed `circle-minus`, cleaned `ban`, no newsletter `tag` grey.
+  The word shows beside it on hover, tap and keyboard focus and is read as „Status: …“; the status filter and the
+  page of one address show symbol and word. MCP and download keep words. **Reason:** Lino wants an icon with status
+  colours instead of the word; the filter is where the symbols are learned.
+- **Target 44×44 px** with negative margins, so the row keeps its height (changed 27.12.: the first 44×36 failed the
+  touch-target check of the layout suite). Colours only as `--status-*` in `tokens.css`.
+- **Phone card:** the link lies over the whole card instead of wrapping it, so the symbol is its own button.
+
+## 2026-12-27 – Status symbols: merge with main and card AFC6A363 (card 30C890BF, order f-b2a37cec)
+
+- **Decision:** an undeliverable address that also unsubscribed shows both symbols (`mail-x`, `circle-minus`) in the
+  list; the word reads „unzustellbar · abgemeldet“. **Reason:** keeps “Unsubscribed stays visible” (card 82918C5C)
+  without writing a word into the narrow column.
+- **Decision:** `status-marks.ts`, `StatusIcon.svelte` and the tokens `--status-*` are the shared building block card
+  AFC6A363 (status colours on the other pages) builds on; it extends them, it does not add a second set. The rule
+  there fits already: green = fine, yellow = waits, red = failed, grey = ended or not needed; the colour sits on the
+  symbol, the word stays in text colour.
+
+## 2026-12-25 – Gespeicherte Ansichten der Empfängerliste (Karte 7E4452B8, Konzept 8)
+
+- **Rechte:** Wer Empfänger sehen darf (`kontakte.lesen`), speichert Ansichten, auch für alle. Ändern und löschen darf,
+  wer sie angelegt hat, bei geteilten auch, wer den Newsletter verwaltet (`kunde.verwalten`). „Nur für mich“ stellt nur
+  die anlegende Person ein, sonst verschwände eine Ansicht bei jemandem, der sie nicht mehr sieht. **Grund:** Konzept 8
+  und Karte („Geteilte Ansichten ändern nur Personen mit dem passenden Recht“).
+- **Eine Regel für Oberfläche und Assistent** (`src/saved_views.rs`). Eine private Ansicht sieht niemand sonst, auch
+  nicht, wer verwaltet. Ins Protokoll kommen nur Änderungen an geteilten Ansichten.
+- **Was eine Ansicht merkt:** Suche und Filter. Die Auswahl aus einem Entwurf nicht: Sie gehört zu diesem Entwurf. Eine
+  Ansicht mit Adressgruppe oder Herkunft sieht nur, wer Empfänger aller Newsletter lesen darf. Gelöschte Tags fallen
+  wie bei einem Link weg, mit Hinweis.
+- **Menü:** „Ansicht: …“ neben „+ Filter“, als Fenster (am Handy von unten). Gespeichert wird nur dort.
+  Die Trefferzahl wird beim Öffnen gezählt, deshalb höchstens 50 Ansichten je Person.
+- **Speichern von der Seite aus:** Ist gefiltert und noch nicht gespeichert, steht neben der Auswahl „Als Ansicht
+  speichern“ (Konzept Bild 8.1, Abnahme 25.12.). Der Link öffnet dasselbe Fenster mit dem Namensfeld.
+- **Überschreiben** fragt nach, sagt bei geteilten Ansichten „für alle“ und lässt sich im Fenster zurücknehmen. Grund:
+  Sonst ersetzt ein Klick den Filter aller ohne Rückweg.
+- **Liste als Spalte** (`saved_views.list`): Weitere Listen kommen ohne neue Tabelle dazu; bisher nur `recipients`.
+
+## 2026-12-28 – Saved views: migration renumbered (card 7E4452B8)
+
+- **Decision:** `saved_views` is migration 0098. **Reason:** main took 0095 to 0097 (release 1.1.0) in the meantime;
+  whoever merges last renumbers. Additive as before.
+
+## 2026-12-28 – One gliding switch, the whole tile opens a person (cards 74E701E6, C95EBAF9)
+
+- **Switch:** „Personen/Rollen“ uses the shared `.segmented` switch, which is only as wide as its entries. Its marker
+  is drawn by `segmented.ts` and glides from the old entry to the new one; the other users of `.segmented` (chart
+  range, tile size) get the same. Switching the view no longer rebuilds or slides the page (`viewsOf`), and the focus
+  stays on the switch. **Reason (Lino, 28.12.):** the bar ran across the whole page and the movement was not
+  understandable.
+- **Person tile:** the link on the name covers the whole tile; the button „Bearbeiten“ is gone, a chevron shows that
+  the tile opens. **Reason (Lino, 28.12.):** one way in, and it is the tile. The address on the tile can no longer be
+  selected with the mouse; it can be on the person's page.
+
+## 2026-12-28 – Invite an unconfirmed address again (card FA47360C)
+
+- **Decision:** „Bestätigungs-Mail erneut senden“ is on the page of every address that waits for a confirmation, exactly
+  once: in the header, or in the „unzustellbar“ box when a mail came back. It takes the existing way of „Empfänger
+  hinzufügen“ (same right `kontakte.anlegen`, same pause, same question before the mail); MCP does it with `contact_add`.
+  **Reason:** the card; the button existed only after a returned mail, and a second way of sending would need its own limits.
+- **Decision:** Several newsletters: the mail goes to the newsletter the address waits for, also when it is confirmed
+  at another one. With two or more waiting ones the page asks which. Unsubscribed and excluded addresses get no button.
+
+## 2026-12-27 – Shared status labels in the administration (card AFC6A363)
+
+- The DNS check stores advisory findings separately so the sender list and the detail show the same status on reload.
+  The existing status fields and words for MCP stay compatible. Older stored checks get the distinction when run again.
+- A completed send is green. When a send has failed deliveries and none succeeded, the list and the report say
+  „gescheitert“ in red. A completed send with successful and failed deliveries still names the failures separately.
+- A ready bot-protection entry is green, an entry explicitly without protection red, and an unused or unconfigured
+  entry grey. Spam advice is yellow because it calls for review. A draft, an archived newsletter and a disabled reader
+  mail are grey. („A draft“ means a newsletter draft. Corrected on 29.12.: see the entry of card E0F04C3A at the end.)
+
+## 2026-12-28 – Status review on current main (card AFC6A363)
+
+- Sender DNS warnings now use migration 0099. Saved views already use 0098 on main.
+- A missing optional MX record is grey. The row still explains that replies cannot be received and shows the entry to add.
+- On the person page the status by the name carries the colour. The explanation and the effect on roles use ordinary text.
+
+## 2026-12-28 – Converting keeps the look (card 1D3EA1A9)
+
+Replaces the parts of „2026-12-21 – Convert a foreign mail into blocks“ that let the appearance differ and kept
+columns as HTML pieces.
+
+- **Decision:** Blocks carry their look (font, size, colours, boxes with background, border and corners, spacing,
+  columns) as optional values; new blocks `schedule` and `page` (colour around the mail, card, width). Only fixed
+  choices, numbers and `#rrggbb`. A block without a look renders exactly as before. **Reason:** Lino 25.12. (the card);
+  free CSS would bring foreign markup back.
+- **Decision:** Fixed rules convert first. Claude only at the button „Mit Claude nachbauen“, with the note that the
+  content goes to Claude. The answer is taken only as checked blocks: no HTML, no own images, every kept piece exactly
+  once, same visible words and link targets; otherwise it is refused and not counted. **Reason:** the card.
+- **Still an HTML piece:** numbered lists, images that are not from „Medien“, hidden preview text and everything the
+  rules cannot read safely.
+- **Decision (after the acceptance check):** A mail that names no font or surface keeps what a mail program shows: serif
+  words in black, blue links, lines close together, no grey surface and no white card; a mail without a card fills up
+  to 900 px. Every converted mail therefore carries „Aussehen der ganzen Mail“. **Reason:** the house look made these
+  mails visibly different.
+- **Decision:** The link colour of the whole mail comes from the first link in the text that can be read on the card
+  (contrast 3 : 1), never from a button. **Reason:** a link added later must not be white on white.
+- **Decision:** Of the rules for narrow screens only the inner spacing of boxes is carried over (up to 480 px); the
+  dialog says so when the mail has such rules. **Known limit:** other phone rules (such as columns under each other)
+  are not.
+- **Known limit:** Space beside a kept HTML piece that came from `cellspacing` is lost (builder mails of Mailchimp).
+- **Decision:** The footer of every newsletter brings its own white surface and link colour. **Reason:** below a dark
+  mail the unsubscribe link could not be read (WCAG 1.4.3).
+- **Editor:** In a mail with its own look the lines between blocks take no room, so the spacing is that of the mail;
+  „+ Baustein“ floats over the seam (on touch devices above the chosen block only).
+- **Editor:** The canvas draws one block at a time; a box around several columns is drawn once around the row. In the
+  sent mail the box is one element.
+
+## 2026-12-28 – Status symbols as in the approved draft (card 30C890BF, acceptance of f-b2a37cec)
+
+- **Decision:** 20 px symbols, the word in a dark bubble with light text, and on a phone the symbol left of the address
+  in its own column, as in the draft Lino approved without changes. **Reason:** the first build differed in these three
+  places without a decision, and on a phone the second symbol lay on the text beside it.
+- The column is as wide for two symbols as for one. The page of one address shows both symbols too.
+
+The shared icon keeps the approved 20 px default. Compact labels elsewhere pass their size explicitly. The recipient
+detail renders both symbols if the address unsubscribed and is undeliverable.
+
+## 2026-12-24 – Statistics "simple" or "simple and detailed" per person: server and MCP (card 52DE217A)
+
+- **Decision:** The level belongs to the person (`users.statistics_level`), not to the newsletter. **Reason:** the card
+  says "per person"; two levels for one person would be hard to explain.
+- **Decision:** Whoever exists at the update has "simple and detailed". People newly added in the administration or by
+  the assistant start with "simple", people created on the command line with "simple and detailed". **Reason:** existing
+  people keep what they see; whoever sets up the installation is not cut back.
+- **Decision:** "Detailed" is courses, reasons, websites and forms: the series of the overview and, for bot protection,
+  single days, reasons and the split by way and form. "Simple" gets: whether protection runs, accepted and rejected in
+  30 days and the warnings. The settings of the page stay over MCP, they are no statistics. **Reason:** card "goal";
+  important warnings apply to both.
+- **Decision:** Whoever may change a person's name may change their level; nobody changes their own.
+
+## 2026-12-25 – Statistics levels: interface after draft B (card 52DE217A)
+
+- **Decision:** "Simple" shows "Bitte prüfen" when attempts from websites that are not allowed came in; it speaks of
+  "Anmeldeversuche". **Reason:** the guard counts a foreign website already when the challenge is fetched.
+- **Decision:** With both levels, "Websites ansehen" switches to "detailed". With "simple" only there is no button, only
+  the sentence to tell the person who looks after the forms. **Reason:** accepted draft (B6).
+- **Decision:** The send report in "simple" names no addresses and reasons, also over server and assistant. Pause,
+  resume, planning and all warnings about a send stay. **Reason:** draft B; a running send must be stoppable.
+- **Decision:** The browser remembers the chosen view; whoever has both starts with "detailed". The server enforces the
+  right itself.
+- **Decision:** On a person's page "Statistiken" is a card of its own; "Verlauf" starts below and may be scrolled.
+
+## 2026-12-28 – Statistics levels merged with main 1.1.0 (card 52DE217A)
+
+- **Decision:** The migration was `0099_statistics_level` at that time. **Reason:** main took 0094 to 0098 in the meantime.
+- **Decision:** The customisable overview tiles belong to the detailed view. "Simple" keeps its sentences and has no
+  "Anpassen"; the stored arrangement stays untouched. **Reason:** tiles are charts and figures with their own
+  arrangement, "simple" is a few numbers in whole sentences.
+- **Decision:** The list behind "Websites ansehen" (where rejections happened: website, form, step) is refused to a
+  person with "simple", on the server and over MCP. **Reason:** websites and forms are "detailed"; review 90B2AF1F.
+- **Decision:** On statistics pages below 1280 px wide the header actions stand under the description. **Reason:** with
+  "Anpassen" from main they no longer fit beside heading and switch and wrapped unevenly on a tablet.
+- **Decision:** After main took 0099 (sender DNS warnings) the statistics migration is `0100_statistics_level`.
+
+## 2026-12-29 – Click-through report of 1.1.1 (card A5655F6A)
+
+- **Decision:** A contact sheet counts as seen when it differs by at most 50 pixels (any channel by more than 32) from
+  the same-named sheet of the reviewed 1.1.0 run or of an earlier attempt of the 1.1.1 run. All other sheets were opened
+  by reviewer agents, checked against their transcripts. The report names both numbers. **Reason:** the rule already
+  used for 1.1.0; most differences between runs are ports and times of day.
+- **Decision:** Findings that match one of the 1.1.0 report keep its assessment. Small layout points without loss of
+  content are accepted as follow-ups and do not hold back the release. **Reason:** the release only contains accepted
+  changes; a fix would need another full click-through run of about two hours.
+- **Decision:** 1.1.1 is released although the search field on "Empfänger" shrinks to about 80 px at 1024 px with a
+  filter set (saved views, new in this release); it is fixed in 1.1.2. **Reason:** search still works and the other
+  widths are fine; a fix before the release would need a new click-through run and a new full CI, about three hours.
+  Reported to the brain before the release.
+
+## 2026-12-24 – Beim Start wird niemand mehr einem Newsletter zugeordnet (Karte 5B6CE6C3)
+
+- **Befund:** Migration 0092 markiert nur Personen mit Zugang. Wer vor dem Update den letzten Zugang verloren hatte,
+  trug derselbe Start noch beim ersten Newsletter ein.
+- **Entscheidung:** Der Nachzug beim Start entfällt; der Start setzt nur noch `users.placed = 1` (für einen Rückweg auf
+  0.29.0). Ersetzt die Einträge vom 16.12. („Mitgliedschaften“) und vom 24.12. (Nachzug bei `placed = 0`).
+- **Grund:** Der Nachzug galt Abbildern vor der Kundentrennung (älter als v0.3.0). Unterstützt ist der Rückweg erst ab
+  v0.12.0, und diese Abbilder legen die Mitgliedschaft selbst an.
+- **Grenze:** Schon wieder Eingetragene sind von gewollten Mitgliedern ohne Rolle nicht zu unterscheiden und bleiben,
+  (aus der Liste nur über einen zweiten Newsletter und „Entfernen“ beim ersten). Ein Rückweg auf 0.28.0 oder älter trägt
+  wie bisher nach.
+
+## 2026-12-25 – Vorlagen-Werkzeuge nehmen `newsletter`; geprüfte Rechte-Fälle (Karte DD214C80)
+
+- **Entscheidung:** `template_save`, `template_list`, `template_rename`, `template_delete` und
+  `draft_create_from_template` führen `newsletter` in ihrem Schema wie die übrigen Werkzeuge eines Newsletters.
+  `tests/rechte.rs` verlangt das für jedes neue Werkzeug; Ausnahmen sind namentlich die Werkzeuge der Installation.
+  **Grund:** Die Ablehnung bat um `newsletter`, das Schema bot es nicht an.
+- **So gewollt, nach der Fehlersuche unverändert:** Mailserver und Absender gehören der Installation (wer
+  `mailserver.verwalten` hat, sieht, prüft und weist zu; Zugangsdaten bleiben verborgen, 20./21.12.), Rollen gelten
+  für die Installation und ihre Namen sind sichtbar (22.12.), das Aussehen der Verwaltung liest jede Anmeldung.
+  **Grund:** frühere Entscheidungen; keine Daten eines anderen Newsletters.
+
+## 2026-12-24 – Formular-Skript vom Newsletter-Server, noch nicht sichtbar (Karte 656D40E8)
+
+- **Entscheidung:** `GET /embed/v1.js` (bis zum 29.12. `/forms/v1.js`, nie veröffentlicht) richtet jedes `form.nl-form` ein, dessen `action` auf `…/api/ways/…`
+  desselben Servers zeigt, auch nachträglich eingefügte. Die Verwaltung zeigt weiter den bisherigen Schnipsel; er
+  ist Byte für Byte unverändert. **Grund:** Linos Ja zum Entwurf fehlt noch; Schnellspur baut nur den unsichtbaren Teil.
+- **Entscheidung:** Skript und Schnipsel entstehen aus denselben Bausteinen (`src/ways.rs`). **Grund:** eine Quelle für
+  Prüfungen, Meldungen und Bot-Prüfung.
+- **Entscheidung:** Ein Formular mit `id="nl-<Kennung>"` und eigenem Skript (alter Schnipsel) fasst das Server-Skript
+  nicht an. **Grund:** sonst ginge jede Anmeldung zweimal raus.
+- **Versionswechsel:** Der Pfad trägt den Vertrag mit dem Formular-Markup. Korrekturen ändern `v1.js`; was altes
+  Markup nicht vertragen kann, bekommt einen neuen Pfad, `v1.js` bleibt.
+- **Zwischenspeicher:** `Cache-Control: public, max-age=300` mit `ETag`. **Grund:** Korrekturen wirken nach Minuten,
+  ein unverändertes Skript kostet danach nur eine leere `304`-Antwort. Kein `integrity`-Attribut im Schnipsel, sonst
+  bräche jede Korrektur das Skript.
+- **Content-Security-Policy der Website:** `script-src` und `connect-src` mit der Newsletter-Adresse; für die
+  Stil-Attribute des Formulars wie bisher `style-src 'unsafe-inline'`. `'unsafe-inline'` für Skripte braucht der neue
+  Weg nicht (Browser-Test). Mit Turnstile zusätzlich die Adressen von Cloudflare.
+- **Ladefehler (offen für den Entwurf):** Lädt das Skript nicht, schickt der Browser das Formular selbst an den
+  Server, und der antwortet heute mit einer technischen Fehlermeldung (JSON); gespeichert wird nichts. Was Leser dann
+  sehen sollen, ist sichtbar und wird mit dem Entwurf entschieden.
+- **PHP-Variante:** bleibt unverändert; ihre Kennung steht im PHP-Code und hat kein `action`. Ob sie das Server-Skript
+  bekommt, gehört in den Entwurf.
+
+## 2026-12-24 – Turnstile und eigene Prüfung auf einer Seite (Karte 656D40E8, Abnahme)
+
+- **Entscheidung:** Ohne Turnstile-Formular und ohne Cloudflares Skript behält das Schutz-Skript den Namen
+  `window.turnstile`. Mit Turnstile auf der Seite verleiht es ihn für 200 ms und entfernt dann sein `<script>`-Element;
+  das Server-Skript nimmt nie den eigenen Schutz als Turnstile. **Grund:** Turnstile-Formulare brauchen den Namen
+  frei, sonst schicken sie die Antwort der falschen Prüfung. Schnipsel mit eigenem Schutz von vor dem 21.12. (bis
+  v0.21) lesen ihn direkt nach dem Laden des Skripts (oder alle 50 ms, während es lädt); ein später benutzter lädt
+  das Skript selbst noch einmal und bekommt den Namen wieder. Test mit der Ausgabe des damaligen Generators
+  (`e2e/fixtures/old-check-embed.html`).
+- **Grenze:** Benutzt ein Leser auf derselben Seite zuerst das Turnstile-Formular und danach einen Schnipsel von vor
+  dem 21.12., bekommt dieser Cloudflares Prüfung und meldet nicht an; erst neu laden und ihn zuerst benutzen hilft.
+  Zwischen zwei alten Schnipseln war das schon vor dieser Änderung so (beide teilen `window.nlCheck`); der Server
+  kann es nicht beheben, weil der alte Schnipsel dann gar kein Skript mehr abruft. Abhilfe: Schnipsel neu kopieren.
+- **Entscheidung:** „Statuszeile zeigen“ findet das Formular auch über `action`. **Grund:** der kurze Schnipsel hat
+  keine `id`.
+
+## 2026-12-29 – Formular-HTML bearbeiten (Karte 656D40E8, Teil 1)
+
+Grundlage: Entwurf A, von Lino am 24.12. angenommen, Fragen A1–A7 nach Vorschlag. Schnittstellen: `docs/form-templates.md`.
+
+- **Entscheidung:** Die Website bekommt zwei Zeilen und fragt bei jedem Aufruf nach den Feldern. **Grund:** Änderungen
+  sollen ohne neues Einfügen erscheinen. Die Antwort ist eine Liste geprüfter Teile, kein HTML; das Skript baut sie
+  einzeln auf. So kann auch ein Fehler in der Prüfung keinen Text als Code auf eine Website bringen.
+- **Entscheidung:** Erlaubt ist nur, was in den Listen von `src/form_html.rs` steht; alles andere wird mit Satz und Zeile
+  abgelehnt statt still entfernt. **Grund:** Wer das HTML schreibt, soll sehen, was nicht geht. Geprüft wird bei jeder
+  Vorschau, beim Veröffentlichen und bei jeder Auslieferung; besteht eine gespeicherte Fassung eine spätere, strengere
+  Prüfung nicht mehr, gilt die nächste (eigenes HTML, Vorlage des Newsletters, mitgelieferte Vorlage).
+- **Entscheidung:** Entwürfe werden gespeichert, wie sie getippt sind, auch mit Fehlern. **Grund:** automatisches
+  Speichern darf beim Tippen nichts verlieren.
+- **Entscheidung:** „Felder auf der Website“ bleibt der ganze Code wie bisher, Zeichen für Zeichen (Test mit der Ausgabe
+  von main). Bestehende Formulare bleiben dabei, bis jemand sie umstellt; Standard der Schnittstelle ist weiter
+  `website`, die Oberfläche schlägt bei neuen Formularen das System vor. PHP-Formulare haben kein HTML im System.
+- **Entscheidung:** Eigenes Recht `forms.edit_html`. Beim Update bekommt es, wer Rollen verwalten darf. **Grund (A4):** Wer
+  Formulare verwaltet, darf nicht automatisch ändern, was auf der Website steht.
+- **Entscheidung:** Für das Aussehen der Vorschau liest der Server nur `https`-Seiten der eingetragenen Websites, nie
+  interne Adressen, auch nicht, wenn interne Mailserver erlaubt sind. **Grund (A2):** Die Adresse trägt eine Person ein,
+  die keinen Zugang zum internen Netz haben muss.
+- **Entscheidung:** Der Zustand „Gesendet“ der Vorschau zeigt, was Leser wirklich sehen: Die Felder bleiben, darunter steht
+  „Danke! …“. Das weicht vom Bild im Entwurf ab, das nur die Zeile zeigt.
+- **Entscheidung:** Der Pfad heißt `/embed/v1.js`. **Grund:** Skript und Felder liegen so unter einem gemeinsamen Pfad.
+- **Grenze:** Schriften der Website können in der Vorschau fehlen; was eine Seite per Skript nachlädt, auch.
+- **Lädt das Skript nicht:** Der Browser schickt ein Formular selbst ab; die Antwort ist jetzt eine Seite mit
+  verständlichem Text und dem Weg zur Anmeldeseite. Gespeichert wird nichts. Der Ersatztext im neuen Code ist ein Link zur
+  Anmeldeseite, sonst ein Satz.
+
+### Aus der unabhängigen Sicherheitsprüfung vor dem Merge
+
+Bericht: `docs/security/form-templates-20261229.md`.
+
+- **Entscheidung:** Der HTML-Leser hält höchstens 256 offene Elemente; tiefere bleiben auf dieser Ebene. **Grund:** Eine sehr
+  tief verschachtelte Seite beendete sonst das ganze Programm und kostete viel Zeit. Gilt auch für eingefügte Mails.
+- **Entscheidung:** Das Formular bekommt `contain: paint`. **Grund:** Auch mit erlaubten Stil-Angaben oder Klassen der Website
+  ließ sich die Seite mit einem Link überdecken; eine Liste von Stil-Angaben kann das nicht verhindern.
+- **Entscheidung:** Der Einwilligungssatz trägt selbst kein `style`: im `<label>` stehen nur Kästchen und Satz, direkt
+  nebeneinander, dazu einfache Auszeichnungen wie `<strong>`. Um ihn herum erlaubt `style` nur Rahmen, Textausrichtung, eine Breite ab 320px und
+  Abstände (links und rechts zusammen höchstens 160px). Alles Weitere geht nur über Klassen im CSS der Website. Das System
+  legt den Satz über alles andere im Formular. **Grund:** Der Satz gilt als gelesen; eine längere Liste erlaubter Angaben
+  ließ sich in der Prüfung mehrmals umgehen. **Grenze:** Das erschwert das Verstecken, verhindert es aber nicht: Klassen
+  der Website und Flächen in der Farbe der Schrift können es weiter. Von Lino am 29.12. angenommen.
+- **Entscheidung:** Alle veröffentlichten Fassungen bleiben gespeichert, bis das Formular gelöscht wird; die letzten 30
+  stehen zur Auswahl. **Grund:** Nur so ist später belegbar, welches Formular Leser bei ihrer Einwilligung gesehen haben.
+- **Entscheidung:** Veröffentlichen und Zurückstellen verlangen den Stand, den die Person gesehen hat, auch per MCP.
+- **Unverändert:** Die Datenschutz-Adresse des Newsletters darf wie bisher `http://` sein. **Grund:** Der Link steht so auch im
+  bisherigen Code; ihn wegzulassen wäre schlechter für Leser.
+
+## 2026-12-29 – Confirmation mail: every part is a block, no fixed frame (card C8BCAEE4)
+
+Lino: „Ich will einfach nur diese Mail bearbeiten können.“ Step 1 covers only the signup confirmation mail.
+
+- Opened in the editor, the mail shows logo, texts, button and the fixed lines (link fallback, reason, contact, legal)
+  as blocks. There is no choice between "this mail" and "all mails", and the fixed frame of card F5B8A6DB is off for
+  this mail; all other mails and pages keep it.
+- An empty logo or line block takes its content from the settings, so later changes there still arrive. Typing into a
+  block or picking a picture detaches that block; a button puts it back.
+- A mail nobody edited goes out byte for byte as before.
+- A text version that was written by hand stays; reason, contact and legal lines are appended to it, as before,
+  unless it already has its own signature line ("-- ").
+- Impressum and Datenschutz may be removed: the editor warns, it does not block. The confirmation link stays required.
+- Not covered: a confirmation mail with its own HTML or plain text only, and the other reader mails (step 2).
+
+## 2026-12-29 – Pending change and „geht gerade nicht raus“ are red badges again (card E0F04C3A)
+
+- **Decision:** on „Mails an Leser“, „Änderung noch nicht übernommen“ and „geht gerade nicht raus“ are solid red badges
+  with white text (`--alert`), as in 1.1.0. „ausgeschaltet“ and newsletter drafts stay grey with their symbol.
+  **Reason:** Lino, 29.12.: „Warum hat das wieder Farbe verloren?“ Card AFC6A363 had read „a draft is grey“ as covering
+  a reader mail with an unapplied change too; it was meant for newsletter drafts only. This replaces that part of
+  „Shared status labels in the administration“.
+- **Decision:** a test that secures a visible requirement of Lino is not rewritten to a new state; a conflict is asked
+  about. A `critical-not-red` finding of the UI check is dismissed only with a decision of Lino (`lino_decision`,
+  enforced by `scripts/release-gate.mjs`). **Reason:** both the test and the finding were changed to fit the grey, so
+  nothing stopped it before the release.
+
+## 2026-12-29 – „Gestalten“ zeigt den Rahmen der fertigen Mail (Karte F5B8A6DB)
+
+- **Entscheidung:** Der Server liefert zu jeder Mail und Seite an Leser `frame` (Logo, Fuß-Absätze, Schrift) aus
+  denselben Funktionen, die Versand und Leserseite nutzen; die Arbeitsfläche zeigt ihn fest um die Bausteine.
+  **Grund:** eine zweite Nachbildung im Frontend würde von der fertigen Mail abweichen.
+- **Auch die Seiten** (Anmeldeseite bis „Link abgelaufen“) bekamen den Rahmen. **Grund:** dort fehlte dasselbe.
+- **Die Arbeitsfläche bleibt in der dunklen Verwaltung hell,** wie bisher; die dunkle Fassung zeigt die Vorschau.
+  **Grund:** Die Bausteine werden seit jeher hell gezeichnet; nur den Rahmen dunkel zu färben, passte nicht dazu.
+- **„Aussehen der ganzen Mail“ gibt es bei Mails an Leser nicht mehr,** die Fläche färbt nichts davon ein.
+  **Grund:** Die versendete Mail übernahm dieses Aussehen nie; die Fläche zeigt, was rausgeht.
+
+## 2026-12-29 – Simple overview as tiles (card FBC41CA2)
+
+- **Decision:** six tiles from the tile of the detailed overview plus the last send; no charts, no arranging. Approved by
+  Lino on 29.12.; it replaces the sentences of card 52DE217A on the overview only (send report and bot protection stay).
+- **Number equals list:** „Empfänger“ includes subscribers whose last mail did not arrive, so it opens the new status
+  filter `on_list`, not „Angemeldet“ (which leaves them out). „Neu dabei“ opens `joined_from=<day>`, counted by the same
+  rule as the overview (confirmed, else signed up, else created; UTC). „Alle Adressen“ is every contact once.
+- **Detailed overview unchanged:** its tile „Angemeldet“ still counts undeliverable subscribers while its list leaves
+  them out; to be decided separately.
+
+## 2026-12-28 – Write, check, send: one next step per page (card BB05585F)
+
+Built as in `docs/konzept/write-send-simplify.md` (accepted 25.12., review B16BEA0E). Where the concept was silent or
+had to give way:
+
+- **Send column:** before the test mail it offers only „Test-Mail an mich“; code, time and „Senden“ appear afterwards.
+  **Reason:** the concept, one next step.
+- **Phone:** before the test mail its button stays at the lower edge. It is the action of this page, not a navigation bar
+  (those stay gone, card 6623D0B7).
+- **Below 1280 px** the draft shows the mail first and the send steps below it. This replaces „Versand at the top“
+  (19.12.) and the order of card 43D0909A. **Reason:** the concept, first the mail.
+- **Compact editor in drafts only:** blocks are added with „+ Baustein“; dragging from the list of blocks is gone
+  there. A new draft offers three starts first. Mails to readers keep the old editor. **Reason:** fewer controls.
+- **„⋯“** holds what is needed seldom (other views of the mail, width, full screen, AI help, keeping a version, history,
+  converting a pasted mail). Nothing was removed. „Gespeichert“ stands in the head, who saved and when in „⋯“.
+- **„Zahlen und Verlauf anzeigen“** on the overview is closed on every visit; the choice is not remembered.
+- **Words:** „senden/gesendet“ instead of „versenden/verschickt/freigeben“ on the way to a sent newsletter; the pages
+  keep the name „Versände“. A finished send reads „fertig gesendet“.
+- **Report of a send:** one column that scrolls inside itself, the preview of the mail folded until the send is done.
+- **Warnings on the overview** stand only when there is one; the line „Keine Hinweise“ is gone (concept). This replaces
+  its placeholder role of card 23B1B90B: when a warning arrives after loading, the cards move down by that line once.
+  `e2e/laden-sprung.mjs` reports this case instead of failing on it.
+
+## 2026-12-29 – Card view and the newer pages of main together (card BB05585F, merge)
+
+- **Overview:** „Einfach“ shows the six tiles of card FBC41CA2 (approved 29.12.), with the started newsletter above them;
+  „Ausführlich“ shows the cards of BB05585F with the figures folded. **Reason:** the newer approval decides the simple
+  view; both keep the next step („Neuen Newsletter schreiben“, „Weiterschreiben“) on top.
+- **Report of a send:** one column as built for BB05585F; „Einfach“ shows the sentences of card 52DE217A there, without
+  the preview. Words stay „senden/gesendet“, also on the simple pages.
+
+## 2026-12-27 – Domain cards with their DNS entries (card 3E4351D2)
+
+- **Where uses come from:** the table `domains` holds only what was added by hand (the three purposes) and the last
+  result. Uses follow from the newsletter's sender, the address in mails, forms and earlier addresses in mails, so a
+  used domain appears by itself and disappears again with its use. **Reason:** nothing can drift apart (concept 12).
+- **One check:** the cards call the same DNS check as „Absender“ (`mail_check`, for a sender's domain
+  `senders::check_dns`, which also stores the sender's state). New there: the CNAME for the address in mails, a look
+  whether a website's name exists, and the **counter-check**: a random name under `.test` must come back empty,
+  otherwise every entry counts as „nicht geprüft“. Not `.invalid`: the resolver library answers that without asking.
+- **Right:** the domain cards need `mailserver.verwalten`, address and website connection keep `kunde.verwalten`; the
+  menu item appears with either (concept question 3: each card only with its right).
+- **Daily check in its own task** (every 10 minutes it takes the domains not checked for 24 hours), not inside the send
+  run as the concept says. **Reason:** a silent name server must never hold up sending; same pattern as the bounces.
+- **The DNS list stands only under „Domains & Website“** (Lino, 29.12., replaces 21.12.: „Ja, mach.“). „Absender“ keeps
+  the state (in order, missing, wrong, not checked) and a link to the card of the domain (`?domain=`). A domain without
+  a card (sender of another newsletter) opens „Domain hinzufügen“ already filled in; nothing is added by a link alone.
+- **So the card names everything:** every DKIM name of every sender of the domain; SPF, DMARC and MX once, taken from
+  another sender only when that one still needs something there. An entry that is not needed offers nothing to copy.
+- **No dead link:** the link shows only with `mailserver.verwalten`. „Absender“ itself needs the same right, so today
+  nobody sees the state without the link.
+- **The cards scroll inside the page** (`.page-scroll`, rule of card CF59EC27): with domain cards the page is longer
+  than a laptop screen; title and „Domain hinzufügen“ stay in place. The layout test caught it.
+
+## 2026-12-29 – Signature per sender domain (card E91A311F) and finishing the domain cards
+
+- **E91A311F is built, not rebuilt:** the own signature came with CE415332, the return address with A4F0A6C5. Added
+  is the test `dm_each_sender_domain_is_signed_with_its_own_key`: two sender domains, each added, entered and sent
+  from, each signature with its own `d=` and valid only with its own key.
+- **The key stays with the sender** (decision of 21.12.), not one key per domain. **Reason:** a sender belongs to one
+  domain, so every domain already has its own key; two senders of one domain have two entries (`nl<id>`), which DKIM
+  allows. No second place for keys.
+- **The domain cards use the shared status symbols** („Status überall als Symbol mit Wort“, 1.1.1).
+
+
+## 2026-12-29 – A tag proof only settles a form entry of a subscriber (card C4B59ABC)
+
+- **Decision:** a form with a tag answers without a mail only for a confirmed subscriber. Somebody who holds the tag
+  with its proof but has no subscription (status „ohne“: newsletter removed as set by mistake, or tag moved to another
+  newsletter) signs up again and gets the confirmation mail; a form without confirmation mail enters them at once, like
+  a new address. **Reason:** the entry showed „Danke“ and did nothing, against the decision of 21.12. that a tag form
+  signs up to the newsletter.
+
+- **Wording:** every form, with a tag or without, says „Ja, ich möchte den Newsletter erhalten. Ich kann mich
+  jederzeit abmelden.“ next to the box, and that sentence is the stored proof (acceptance 2026-12-29: the tag
+  form's old sentence did not name the newsletter). Embed codes already on a website keep the old sentence until
+  they are inserted again.
+
+## 2026-12-26 – Domain check of new addresses (card 103686A2)
+
+- **Rule:** MX, otherwise A or AAAA (RFC 5321). Refused only when DNS says so clearly: the domain does not exist, a
+  null MX (RFC 7505), or neither MX nor address. Anything else (timeout after 2 s, server failure, refused) accepts.
+  The mailbox is never asked about. **Reason:** the check must never keep a real signup out.
+- **Reserved names:** `.test` is never asked about. **Reason:** it is never in public DNS (RFC 6761), and the smoke and
+  update runs of the released image sign up `example.test` addresses.
+- **Limits:** answers are remembered per domain (accepted 10 min, refused 1 min, unclear 30 s), at most 16 questions at
+  once; an import uses at most 8 of them and 20 s in total and counts what it could not ask about.
+- **Import:** the affected rows are listed in the trial run and imported all the same. **Reason:** they are confirmed
+  addresses of another system; the card asks to show them, not to drop them. Only rows that would be subscribed.
+- **Where the hint stands:** reader pages and embed codes keep their one message line below the button (762A1AFE); the
+  field is marked and gets the cursor. In the administration it stands under the field. **Decided 2026-12-29
+  (brain):** 762A1AFE is Lino's literal wish; „direkt am Feld“ in the card is wording, not a quote.
+- **Not covered:** sign-in addresses of people in the administration, test recipients, addresses of senders.
+- **Tests:** the E2E build asks only the fake DNS of `NEWSLETTER_DNS_SERVER` and without it nothing.
+
+## 2026-12-29 – The confirmation link confirms by itself (card 8C22F95F)
+
+Decision (Lino): opening the link in the mail confirms. The page runs the signup protection invisibly and then
+submits; the button remains only without JavaScript and when the check does not pass or cannot be reached. The check
+on this page runs for every customer, whatever the switch for the signup forms says. Fetching the address still
+changes nothing. No additional waiting time after sending. The consent proof records `check` or `button`.
+Reason: the second click bothered readers; scanners in company mailboxes open links and must not sign anyone up.
+
+On this page a browser that reports itself as automated is refused (the protection alone only makes the puzzle harder
+for it). Measured with Chromium driven by Playwright (`e2e/confirm-link.mjs`):
+
+| What opens the link | Result |
+| --- | --- |
+| Fetches the address, runs no JavaScript | not confirmed |
+| Headless Chromium as it is | not confirmed, button shown |
+| Driven browser with `navigator.webdriver`, ordinary user agent | not confirmed, button shown |
+| Headless user agent, `navigator.webdriver` hidden | not confirmed, button shown |
+| Driven browser that hides both | **confirmed** |
+| Program that blocks the check and presses the button | **confirmed** |
+| Browser without JavaScript, page only opened | not confirmed, button shown |
+
+So the check stops scanners that only fetch or that run an undisguised automated browser. It does not stop one that
+disguises itself as a person, or one that presses buttons (as with the button before). Not measured: real mail
+security products, and Firefox or Safari engines as the scanner.
+
+**Added 2026-12-29 (acceptance):**
+
+- The cases of the table give the same result in Chromium, WebKit and Firefox (`e2e/confirm-link.mjs` runs all three;
+  the pictures are a CI artifact). Exception: the headless user agent exists only in Chromium.
+- The button also comes when the script of the check never arrives: the ten seconds count from the start, not from the
+  loaded script.
+- On a customer's address the button without JavaScript counts only for that customer's links, like the API.
+- The link that confirms a **changed address** uses the same page, so it confirms by itself too. It belongs to no
+  subscription: no way (`check` or `button`) is recorded and a second opening says the link is no longer valid.
+  Unchanged on purpose until the brain decides otherwise.
+
+## 2026-12-25 – Medien: Verwendung als Logo, Symbol und Vorschaubild zählt wie jede andere (Karte 6E3E358F)
+
+- **Entscheidung:** Liste, Seite und Löschfrage unter „Medien“ nennen neben Entwürfen und Versänden auch Logo, Symbol
+  und Vorschaubild der Link-Vorschau; Löschen bleibt mit Rückfrage möglich. **Grund:** Der Server verlangte die
+  Bestätigung, die Seite schickte sie nur für Entwürfe und Versände, so ließ sich das Bild nicht löschen.
+
+## 2026-12-23 – Aus Kunden werden Newsletter: Nachforderung der Abnahme (Karte 0192E472)
+
+- **„Gruppe ändern“ nennt vor dem Speichern, wer Zugriff bekommt oder verliert** (Konzept Bild 4), mit Rollen; wer alle
+  Newsletter verwaltet, wird nicht genannt. **Grund:** das Hineinlegen ändert, wer Adressen sieht. Der Satz sagt „je nach
+  Rolle auch auf die Adressen“, weil eine Rolle das Lesen von Adressen nicht enthalten muss.
+- **Die Newsletter-Seite zeigt „angemeldet“ und „Zugriff: N Personen“** (Konzept Bild 2), nur für die Verwaltung aller
+  Newsletter; gezählt werden Personen mit einer Rolle, direkt oder über die Gruppe.
+- **Die Knöpfe je Newsletter bleiben** statt eines „Verwalten“ aus dem Konzeptbild. **Grund:** ein Sammelknopf wäre ein
+  zweiter Weg mit einem Klick mehr; jede Aktion gibt es genau einmal.
+- **Die Vorschau beim Verschieben nennt den gewählten Newsletter**, nicht die Liste darin, solange es je Newsletter
+  nur eine gibt. Das Ziel „Newsletter“ beim Zuordnen bleibt wie auf main (ein selbst vergebener Listenname erscheint).
+- **Nicht gebaut:** die Zusammenfassung „Kann Adressen sehen von …“ auf der Seite einer Person (Konzept Bild 3); die
+  Angaben stehen dort bei Newsletter und Gruppe (Abnahme: optional).
+
+## 2026-12-27 – A draft left while saving fails or hangs is kept and reported (card 484823D1)
+
+- **Decision:** the page that is left hands its content to `left-drafts.svelte.ts`. Every other page shows a note with
+  „Zurück zum Entwurf“ (at once when saving failed, after three seconds while it has no answer), and the editor takes
+  the content over again. The questions on leaving (3200D68D) stay as they are.
+- **Decision:** kept in memory only, for this tab. **Reason:** the text survives every page change and an expired
+  session without being written to the browser's storage; closing, reloading, sign-out and newsletter switch ask.
+- **Decision:** if a save was stored but its answer got lost, the editor recognises its own version and carries on;
+  only a different version still shows „inzwischen geändert“. **Reason:** otherwise the person is told that somebody
+  else changed the draft.
+- **Not covered:** a new draft that was never created and a paused send (both are saved on a button only and ask).
+- **Decision:** „Abmelden“ from the draft first finishes the running save and asks only if that takes longer than three
+  seconds. **Reason:** after sign-out the save has no session, so the text typed a moment ago was lost even on a
+  working server.
+
+## 2026-12-30 – Domain cards: next step, copying all entries, unchecked values (cards 3E4351D2, E91A311F)
+
+- **The key belongs to a sender**, so a domain without one shows „Absender anlegen“ instead of „nennt Ihr Anbieter“.
+  The button shows only to who may add senders (operator). No key is made for a domain alone.
+- **„Einträge kopieren“** hands over only what is still to do, as plain text.
+- **Unchecked means no SPF, DMARC or MX value:** without an answer the present record is unknown, and a fresh value
+  could shut out other mail servers. DKIM and CNAME do not depend on it and stay.
+
+## 2026-12-30 – Click-through report of 1.2.0 (card 2E274AA8)
+
+- **Decision:** the click-through also presses what a button unfolds (⋯ menus, figures on the overview, the editor of a
+  new draft). **Reason:** the shorter pages of 1.2.0 hid these states from it.
+- **Decision:** the rule for viewed sheets stays the one of 1.1.0 and 1.1.1 (at most 50 differing pixels against a
+  reviewed run; everything else opened by reviewers, checked against their transcripts). New: every list of a reviewer
+  contains one sheet with a known serious defect. **Reason:** a first quick review had missed the settings of a block
+  under the sidebar; with the sheet in the list it shows whether a reviewer looks closely.
+- **Decision:** four findings of the second review were fixed before the release instead of being accepted: the preview
+  of a draft (a strip of 130 px on a computer), the search field on „Empfänger“ beside a filter, the footer of
+  „In Bausteine umwandeln“ on a tablet, and the warning about a form without protection, which was not red in the
+  simple view. **Reason:** time for one more run was left; a critical notice without red needs a decision of Lino.
+- **Accepted as follow-ups, no loss of content:** „1 neue Anmeldungen“ and „30 Anmeldung noch nicht bestätigt“ (number
+  and word do not match), long e-mail addresses breaking inside a word at 390 px, the sender select cutting the address,
+  the placeholder „Standard“ cut in Firefox, the settings of a block over the lower part of the block menu at 390 px,
+  a form listed „ohne Bot-Schutz“ that opens with the Torwache preselected, the sentence about the axis when it does start at 0,
+  „Kopiert“ over the text below it for a moment. The report lists them all (R01 to R14).
+
+## 2026-12-30 – A test mail that does not go out leaves the tested state as it was
+
+Decision: When sending the test mail fails, the tested version, the code and the count of wrong entries go back to
+what they were. The person reads "Code" and "Senden" everywhere, not "Freigabe"; the right keeps its name „Versand
+freigeben“.
+Reason: After a reload the draft showed "Geschickt an …" although no mail had arrived. The code of an earlier mail
+that did arrive stays usable.
+
+## 2026-12-30 – The column of block settings sticks below the editor toolbar on every page (card A387E635)
+
+**Decision:** The column of the mail editor keeps below the toolbar through its own classes; the rule that did so only
+where the editor's column scrolls by itself (`.page-scroll`) is gone.
+**Reason:** On „Mails an Leser“ the window scrolls, the toolbar sticks there too and covered the top of the settings.
+The browser tests check what a click at the top of the settings hits.
+
+
+## 2026-12-30 – Newsletter switch stores first, like sign-out (card 6CB24D04)
+
+**Decision:** switching the newsletter runs the same checks as „Abmelden“: a draft that saves by itself is stored first
+(including words still on their way under „Text ändern“), and only if that fails or takes longer than three seconds does
+one question come. The choice of the newsletter is remembered only after that.
+**Reason:** acceptance f-6e4d8e54: within the pause after typing only the browser's question came, after the new choice
+was already remembered; who stayed lost the draft from view and the last input, who left lost the input.
 
 ## 2026-12-26 – Draft previews exist once: the tiles replace the envelope preview (card CB582188)
 

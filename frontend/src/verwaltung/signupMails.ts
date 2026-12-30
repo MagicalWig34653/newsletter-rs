@@ -47,13 +47,27 @@ export type Version = {
 
 export type Template = { subject: string; text: string; html: string | null; blocks: Block[] | null };
 
+export interface CanvasFrame {
+  logo: { src: string; alt: string; width: number; height: number } | null;
+  /** Footer paragraphs as HTML, built by the server like under the sent mail. */
+  footer: string;
+  font: string;
+  sender: string;
+}
+
 export type MailDetail = MailSummary & {
   current: Template;
+  /** The fixed frame around the blocks on the canvas. */
+  frame: CanvasFrame;
   draft: Template | null;
   draft_tested: boolean;
   default: Template;
   placeholders: { code: string; label: string; required: boolean }[];
   fixed_parts: string;
+  /** Confirmation mail only: what the lines from the settings say. */
+  footer_defaults?: { reason: string; contact: string; legal: string };
+  /** Imprint or privacy policy are set but no longer shown in the mail. */
+  legal_removed?: boolean;
   published_at: string | null;
   published_by: string | null;
   /** Sent back on save, so a newer change by someone else is noticed. */

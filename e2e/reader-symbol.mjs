@@ -112,7 +112,6 @@ const png = await p.evaluate(([r, g, b]) => {
 }, GREEN);
 await upload({ name: 'praxis-symbol.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
 await p.getByRole('button', { name: 'Fertig' }).click();
-await picker().getByRole('button', { name: /praxis-symbol/ }).click();
 await field().getByRole('button', { name: 'Entfernen' }).waitFor();
 const preview = p.getByRole('region', { name: 'Vorschau', exact: true });
 await preview.getByRole('tab', { name: 'Browser-Tab' }).click();

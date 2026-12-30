@@ -37,6 +37,8 @@
     fields: { column: string; people: number }[];
     ignored_columns: string[];
     supplemented: number;
+    domain_doubts: Hinweis[];
+    domains_unchecked: number;
     text: string;
   };
 
@@ -152,7 +154,7 @@
             class="{buttonVariants({ variant: a.id === 'zip' && !etwas ? 'default' : 'outline' })} shrink-0 cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
             >Datei wählen</label
           >
-          <span id="datei-{a.id}-name" class="min-w-0 truncate text-sm {dateien[a.id] ? '' : 'text-muted-foreground'}">{dateien[a.id]?.name ?? 'Keine Datei gewählt'}</span>
+          <span id="datei-{a.id}-name" class="min-w-0 text-sm {dateien[a.id] ? '' : 'text-muted-foreground'}">{dateien[a.id]?.name ?? 'Keine Datei gewählt'}</span>
         </div>
         <p id="datei-{a.id}-hinweis" class="m-0 text-xs text-muted-foreground">{a.hinweis}</p>
       </div>
@@ -301,6 +303,23 @@
         <ul class="m-0 mt-1 pl-5 text-sm [overflow-wrap:anywhere]">
           {#each bericht.ausgelassen as d (d)}<li>{d}</li>{/each}
         </ul>
+      {/if}
+      {#if bericht.domain_doubts.length}
+        <div class="mt-5" data-testid="import-domains">
+          <Meldung art="warnung">
+            <h3 class="m-0 text-sm font-semibold">Schreibweise prüfen ({zahl(bericht.domain_doubts.length)})</h3>
+            <p class="m-0 mt-1 text-sm">
+              Mails an diese Adressen kommen vermutlich nicht an. Sie {bericht.gespeichert ? 'wurden trotzdem übernommen' : 'werden trotzdem übernommen'}.
+            </p>
+            <ul class="m-0 mt-2 list-disc pl-5 text-sm [overflow-wrap:anywhere] [&>li+li]:mt-2">
+              {#each bericht.domain_doubts.slice(0, 50) as h, i (i)}<li>{h.datei}, Zeile {h.zeile}: {h.adresse} – {h.grund}</li>{/each}
+            </ul>
+            {#if bericht.domain_doubts.length > 50}<p class="m-0 mt-1 text-sm">Und {zahl(bericht.domain_doubts.length - 50)} weitere.</p>{/if}
+          </Meldung>
+        </div>
+      {/if}
+      {#if bericht.domains_unchecked}
+        <p class="mt-3 mb-0 text-sm">Für {zahl(bericht.domains_unchecked)} {bericht.domains_unchecked === 1 ? 'Domain' : 'Domains'} reichte die Zeit zum Prüfen nicht.</p>
       {/if}
       {#if bericht.uebersprungen.length}
         <h3 class="mt-5 text-sm">Übersprungene Zeilen ({bericht.uebersprungen.length})</h3>

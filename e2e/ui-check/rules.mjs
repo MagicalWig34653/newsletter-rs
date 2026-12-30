@@ -1,7 +1,7 @@
 // What the click-through measures on every state. `measure` runs inside the page (page.evaluate), so it must not
 // use anything from outside its own body. It returns [{ rule, what, text, rect }]. A finding is a candidate:
 // the reviewing agent decides, the rules only make sure nothing obvious is skipped.
-export function measure() {
+export function measure({ mail = false } = {}) {
   const out = [];
   const add = (rule, el, what, text) => {
     const r = el.getBoundingClientRect();
@@ -46,7 +46,9 @@ export function measure() {
       if (c[3] > 0) layers.push(c);
       if (c[3] >= 0.999) break;
     }
-    const base = matchMedia('(prefers-color-scheme: dark)').matches && getComputedStyle(document.documentElement).colorScheme.includes('dark') ? [18, 18, 18] : [255, 255, 255];
+    // A mail declares its colour schemes in its head instead of in CSS.
+    const schemes = `${getComputedStyle(document.documentElement).colorScheme} ${document.querySelector('meta[name="color-scheme"]')?.content ?? ''}`;
+    const base = matchMedia('(prefers-color-scheme: dark)').matches && schemes.includes('dark') ? [18, 18, 18] : [255, 255, 255];
     return layers.reverse().reduce((under, top) => over(top, under), [...base, 1]);
   };
   const lum = ([r, g, b]) => {
@@ -77,17 +79,56 @@ export function measure() {
     const s = getComputedStyle(el);
     const r = el.getBoundingClientRect();
 
+    // Columns that are only reached by scrolling a list sideways are cut off at first sight.
+    if (/auto|scroll/.test(s.overflowX) && el !== document.body && el.scrollWidth > el.clientWidth + 8 && el.querySelector('table, [role="row"], li, input[type="checkbox"]')) {
+      add('cut-off-sideways', el, `the list is ${el.scrollWidth}px wide in a ${el.clientWidth}px box`);
+    }
+
+    if (el.matches('li, tr') && r.width > 0) {
+      const buttons = [...el.querySelectorAll('button')].filter(visible);
+      const stacked = buttons.some((a, i) => buttons.slice(i + 1).some((b) => {
+        const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
+        return a.parentElement === b.parentElement && y.top >= x.bottom - 1 && r.width > x.width + y.width + 100;
+      }));
+      if (stacked) add('stacked-row-buttons', el, 'the buttons of a row stand on top of each other although there is room');
+    }
+
+    if (el.matches('button, a[href], [role="button"]') && !disabled(el)) {
+      const label = el.textContent.trim();
+      // What cannot be undone is asked for in red.
+      if (/endgültig (löschen|entfernen)/i.test(label) || (/^(löschen|entfernen)$/i.test(label) && el.closest('dialog, [role="dialog"], [role="alertdialog"]'))) {
+        const seen = backdrop(el);
+        const colours = [seen, over(rgba(s.color), seen ?? [255, 255, 255])];
+        if (parseFloat(s.borderTopWidth) > 0) colours.push(over(rgba(s.borderTopColor), seen ?? [255, 255, 255]));
+        if (!colours.some((c) => c && isRed(c))) add('destructive-not-red', el, 'a button that deletes for good is not red');
+      }
+      const bar = el.closest('[role="toolbar"]')?.getBoundingClientRect();
+      if (bar && (r.top < bar.top - 4 || r.bottom > bar.bottom + 4)) add('outside-bar', el, 'a button sticks out of its toolbar');
+    }
+
     if (s.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1 && el.textContent.trim()) {
       add('truncated', el, `text is cut to "…" (${el.clientWidth}px of ${el.scrollWidth}px)`);
     }
 
     const text = ownText(el);
+    if (text && !mail) {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const boxes = [...range.getClientRects()].filter((x) => x.width > 0.5 && x.right > 0 && x.left < innerWidth);
+      let scrolls = false;
+      for (let e = el; e && e !== document.body; e = e.parentElement) if (getComputedStyle(e).overflowX !== 'visible') scrolls = true;
+      if (!scrolls && boxes.some((x) => x.left < 4 || x.right > innerWidth - 4)) add('text-at-edge', el, 'text touches the edge of the window');
+      // "12 %" or "1.234" broken apart is read as two numbers.
+      if (text.length <= 16 && /^[+\-−]?\d[\d.,]*( ?[%€]| \p{L}+)?$/u.test(text) && new Set(boxes.map((x) => Math.round(x.top))).size > 1) add('wrapped-number', el, 'a number is wrapped');
+    }
     if (text && !disabled(el)) {
       for (const node of el.childNodes) {
         if (node.nodeType !== 3) continue;
         // A word broken across two lines, although the line could break at a space, slash or hyphen instead.
         for (const m of node.textContent.matchAll(/[^\s/\-–.@_?&=:]{3,}/g)) {
           if (/[\[\]()<>]/.test(m[0])) continue;
+          // A long link in a mail has no place to break, so it breaks anywhere.
+          if (mail && [...node.textContent.matchAll(/\S+:\/\/\S+/g)].some((u) => m.index >= u.index && m.index < u.index + u[0].length)) continue;
           const range = document.createRange();
           range.setStart(node, m.index);
           range.setEnd(node, m.index + m[0].length);
@@ -163,11 +204,70 @@ export function measure() {
         // Custom checkboxes lie invisibly under their label; sticky bars cover what scrolls beneath them.
         const label = el.closest('label') ?? (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
         const scroller = (e) => { for (; e; e = e.parentElement) if (['fixed', 'sticky'].includes(getComputedStyle(e).position)) return true; return false; };
-        if (top && top !== el && !el.contains(top) && !top.contains(el) && !label?.contains(top) && !scroller(top)) {
+        // A fixed panel under another fixed one never scrolls free (a sheet under the sidebar). An open dialog, its
+        // backdrop and the menu drawer (the rest is inert then) are meant to lie on top.
+        const layer = (e) => { for (; e; e = e.parentElement) if (getComputedStyle(e).position === 'fixed') return e; return null; };
+        const mine = layer(el), cover = layer(top);
+        const modal = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')].some((d) => d.getBoundingClientRect().height > 1 && !d.contains(el));
+        const stuck = mine && cover && !cover.contains(mine) && !mine.contains(cover) && !modal && !el.closest('[inert]')
+          && cover.getBoundingClientRect().width < innerWidth * 0.95;
+        if (top && top !== el && !el.contains(top) && !top.contains(el) && !label?.contains(top) && (stuck || !scroller(top))) {
           add('covered-control', el, `covered by <${top.tagName.toLowerCase()}> "${top.textContent.trim().slice(0, 30)}"`, el.textContent || el.getAttribute('aria-label'));
         }
       }
     }
   }
   return out;
+}
+
+/**
+ * Does the card of the draft `subject` show its mail, that is the text `marker`? The preview is a sandboxed frame, so
+ * the page itself cannot read it; the browser driver can. Null when there is no such card.
+ */
+export async function draftCardShowsMail(page, marker, subject) {
+  const found = await page.evaluate(([mark, title]) => {
+    const main = document.querySelector('main');
+    let card = [...main.querySelectorAll('*')].find((e) => !e.children.length && e.textContent.includes(title));
+    while (card?.parentElement && card.parentElement !== main && !card.querySelector('input, [role="checkbox"]')) card = card.parentElement;
+    if (!card) return null;
+    card.setAttribute('data-ui-check-card', '');
+    return card.textContent.includes(mark) || !!card.querySelector('img[src*="preview"]');
+  }, [marker, subject]);
+  if (found !== false) return found;
+  for (const frame of await page.locator('[data-ui-check-card] iframe').elementHandles()) {
+    await frame.scrollIntoViewIfNeeded(); // loading="lazy"
+    const content = await frame.contentFrame();
+    if (await content?.getByText(marker).first().waitFor({ state: 'attached', timeout: 5000 }).then(() => true, () => false)) return true;
+  }
+  return false;
+}
+
+/**
+ * Switches the colour scheme and brings the page to the end of it, so that neither picture nor measurement shows a state
+ * half way: waits for the administration to follow (it switches by script, a browser without a screen may tell it only
+ * with a later frame) with colour transitions turned off. False when the administration did not follow.
+ */
+export async function switchScheme(page, scheme) {
+  // A constructed style sheet passes the CSP. It is on before the switch, so that no colour transition can start, and
+  // it ends those a click left running.
+  await page.evaluate(() => {
+    window.__still ??= new CSSStyleSheet();
+    window.__still.replaceSync('*, *::before, *::after { transition: none !important; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets.filter((s) => s !== window.__still), window.__still];
+  });
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); setTimeout(done, 500); }));
+  const followed = await page.waitForFunction((dark) => {
+    if (!location.pathname.startsWith('/admin')) return true;
+    let chosen = null;
+    try { chosen = localStorage.getItem('nl-darstellung'); } catch { /* no storage */ }
+    // Somebody who chose light or dark keeps it, whatever the system says.
+    return chosen === 'hell' || chosen === 'dunkel' || document.documentElement.classList.contains('dark') === dark;
+  }, scheme === 'dark', { timeout: 5000, polling: 100 }).then(() => true, () => false);
+  await page.waitForTimeout(120);
+  await page.evaluate(() => {
+    void document.body.offsetHeight; // the styles are worked out before transitions are allowed again
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== window.__still);
+  });
+  return followed;
 }

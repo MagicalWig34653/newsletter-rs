@@ -7,7 +7,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
+import { mailView, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, VERWALTER_LINK, CLAUDE_MOCK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', AI_ASSIST_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && VERWALTER_LINK && CLAUDE_MOCK && DB_CONTAINER && DB_NAME, 'BASE, VERWALTER_LINK, CLAUDE_MOCK, DB_CONTAINER or DB_NAME missing');
@@ -64,9 +64,14 @@ async function image(name) {
 const editor = p.getByTestId('mail-editor');
 const canvas = p.getByTestId('mail-canvas');
 const blocks = canvas.getByTestId('mail-block');
-const mode = (name) => editor.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+const mode = (name) => mailView(p, name);
 const dialog = p.getByTestId('ai-assist');
-const open = () => editor.getByTestId('ai-open');
+// "KI-Hilfe" is one of the tools in "⋯" (card BB05585F).
+const open = () => p.getByTestId('more-menu').getByTestId('ai-open');
+const showMenu = async () => {
+  if (!(await open().isVisible())) await p.getByRole('button', { name: 'Mehr', exact: true }).click();
+  await open().waitFor();
+};
 const action = (name) => dialog.getByRole('group', { name: 'Was soll Claude tun?' }).getByRole('button', { name, exact: true });
 const shows = (text) => canvas.getByText(text).first().waitFor();
 
@@ -75,10 +80,11 @@ await p.goto(`${BASE}/admin/drafts/new`);
 await p.getByTestId('mail-empty').waitFor();
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Sommerfest in der Beispielpraxis');
 await p.getByRole('button', { name: 'Überschrift und Text' }).click();
-await open().waitFor();
+await showMenu();
 assert.equal(await open().getAttribute('data-locked'), 'true', 'the button is locked without a key');
-await p.getByTestId('ai-locked-hint').getByText('In den Einstellungen einrichten').waitFor();
+await open().getByText('In den Einstellungen einrichten').waitFor();
 await image('gesperrt');
+await showMenu();
 await open().click();
 await dialog.getByTestId('ai-locked').getByText(/In den Einstellungen einrichten/).first().waitFor();
 await dialog.getByRole('link', { name: /Einstellungen „Server“ öffnen/ }).waitFor();
@@ -119,8 +125,9 @@ await p.getByRole('button', { name: 'Überschrift und Text' }).click();
 await blocks.nth(0).click();
 await p.getByLabel('Überschrift', { exact: true }).fill('Alte Überschrift');
 await shows('Alte Überschrift');
-await open().waitFor();
+await showMenu();
 assert.equal(await open().getAttribute('data-locked'), null, 'the button is open with a key');
+await showMenu();
 await open().click();
 await dialog.getByTestId('ai-usage').getByText('Heute genutzt: 0 von 4').waitFor();
 await action('Mail neu schreiben').click();
@@ -144,6 +151,7 @@ await dialog.waitFor({ state: 'detached' });
 await canvas.getByText('Alte Überschrift').first().waitFor();
 assert.equal(await canvas.getByText('Wir laden Sie zum Sommerfest ein').count(), 0, 'discarded: nothing changed');
 
+await showMenu();
 await open().click();
 await action('Mail neu schreiben').click();
 await dialog.getByLabel('Was soll in der Mail stehen?').fill('Einladung zum Sommerfest');
@@ -163,6 +171,7 @@ await shows('Wir laden Sie zum Sommerfest ein');
 
 // ---------------------------------------------------------------- Rework a text block: shorten
 await blocks.nth(1).click();
+await showMenu();
 await open().click();
 await dialog.getByTestId('ai-source').getByText(/Text: „Am Samstag feiern wir/).waitFor();
 await dialog.getByRole('radio', { name: /Kürzen/ }).check();
@@ -176,6 +185,7 @@ await shows('Am Samstag feiern wir im Garten.');
 assert.equal(await blocks.count(), 3, 'only the one text changed');
 
 // ---------------------------------------------------------------- Errors in plain words, and nothing is used up
+await showMenu();
 await open().click();
 await dialog.getByTestId('ai-usage').getByText('Heute genutzt: 3 von 4').waitFor();
 await queue({ status: 500 });
@@ -190,10 +200,11 @@ await dialog.getByRole('alert').getByText(/nicht rechtzeitig/).waitFor({ timeout
 await p.keyboard.press('Escape');
 
 // ---------------------------------------------------------------- Repair HTML: only for pasted HTML
-await mode('HTML').click();
+await mode('HTML');
 await p.getByRole('button', { name: 'HTML bearbeiten …' }).click();
 await p.getByRole('button', { name: 'In HTML umwandeln' }).click();
 await p.locator('#mail-html').fill('<table><tr><td><h1 style="color:#0054a3">Hallo<p>Das Fest ist am Samstag');
+await showMenu();
 await open().click();
 await action('HTML reparieren').click();
 const fixed = '<table role="presentation" width="100%"><tr><td><h1 style="color:#0054a3">Hallo</h1><p>Das Fest ist am Samstag</p></td></tr></table>';
@@ -207,6 +218,7 @@ await dialog.waitFor({ state: 'detached' });
 assert.equal(await p.locator('#mail-html').inputValue(), fixed);
 
 // ---------------------------------------------------------------- Daily limit reached: asked 4 of 4
+await showMenu();
 await open().click();
 await dialog.getByTestId('ai-usage').getByText(/Heute genutzt: 4 von 4\. Morgen geht es wieder\./).waitFor();
 assert.ok(await dialog.getByTestId('ai-ask').isDisabled(), 'no more questions today');
@@ -243,7 +255,8 @@ for (const [model, short] of [['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-opus
   await image(`modell-gespeichert-${model}`);
   await p.goto(`${BASE}/admin/drafts/new`);
   await p.getByTestId('mail-empty').waitFor();
-  await open().click();
+  await showMenu();
+await open().click();
   await action('Mail neu schreiben').click();
   await dialog.getByLabel('Was soll in der Mail stehen?').fill('Einladung zum Sommerfest');
   await queue(result(JSON.stringify([{ type: 'heading', text: `Antwort mit ${short}`, align: 'left' }])));

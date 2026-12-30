@@ -1,10 +1,11 @@
 //! HTTP: JSON API for the UI, delivery of the UI, one-click unsubscribe and health check.
 
+use crate::abos::ConfirmedBy;
 use crate::abos::Newsletter;
 use crate::customer::{self, Customer};
 use crate::link_address::CustomerHost;
 use crate::links;
-use crate::mailer::{self, Mailer};
+use crate::mailer::{self, Mailer, SendError};
 use crate::mailserver::Mailserver;
 use crate::signup_guard::{Module, Verdict, Way};
 use crate::store::{SignupInput, Store, StoreError};
@@ -100,9 +101,23 @@ impl Outbox {
                 };
                 let m = m.clone();
                 tokio::spawn(async move {
-                    let r =
-                        tokio::time::timeout(std::time::Duration::from_secs(30), m.send(&ms, mail));
-                    let failed = match r.await {
+                    let send = async {
+                        match &later {
+                            Some(l) => {
+                                crate::confirmation_mails::send(
+                                    &l.store, &*m, &ms, mail, l.contact, l.now,
+                                )
+                                .await
+                            }
+                            None => m.send(&ms, mail).await,
+                        }
+                    };
+                    let failed = match tokio::time::timeout(
+                        std::time::Duration::from_secs(30),
+                        send,
+                    )
+                    .await
+                    {
                         Ok(Ok(())) => None,
                         Ok(Err(e)) => Some(e.to_string()),
                         Err(e) => Some(e.to_string()),
@@ -145,6 +160,11 @@ impl Outbox {
     }
 }
 
+/// A confirmation mail that did not go out; `reason` if that is about the address.
+pub(crate) struct NotSent {
+    pub(crate) reason: Option<&'static str>,
+}
+
 /// The history entry that belongs to a confirmation mail staff asked for.
 pub(crate) struct MailRecord {
     pub(crate) store: Store,
@@ -165,20 +185,33 @@ impl MailRecord {
         mailer: Arc<dyn Mailer>,
         ms: Mailserver,
         mail: mailer::Mail,
-    ) -> bool {
+    ) -> Result<(), NotSent> {
         tokio::spawn(async move {
             let limit = std::time::Duration::from_secs(30);
-            let sent = match tokio::time::timeout(limit, mailer.send(&ms, mail)).await {
-                Ok(Ok(())) => true,
+            let send = crate::confirmation_mails::send(
+                &self.store,
+                &*mailer,
+                &ms,
+                mail,
+                self.contact,
+                self.now,
+            );
+            let result = match tokio::time::timeout(limit, send).await {
+                Ok(Ok(())) => Ok(()),
                 Ok(Err(e)) => {
                     tracing::error!("Confirmation mail: {e}");
-                    false
+                    let reason = match &e {
+                        SendError::Permanent(e) => crate::confirmation_mails::refusal(e),
+                        _ => None,
+                    };
+                    Err(NotSent { reason })
                 }
                 Err(e) => {
                     tracing::error!("Confirmation mail: {e}");
-                    false
+                    Err(NotSent { reason: None })
                 }
             };
+            let sent = result.is_ok();
             let detail = if sent { "" } else { self.failed };
             if let Err(e) = crate::benutzer::protokollieren(
                 self.store.pool(),
@@ -194,10 +227,10 @@ impl MailRecord {
             {
                 tracing::error!("Audit log: {e}");
             }
-            sent
+            result
         })
         .await
-        .unwrap_or(false)
+        .unwrap_or(Err(NotSent { reason: None }))
     }
 }
 
@@ -367,7 +400,7 @@ pub fn router(o: Options) -> Router {
         .route("/", get(|| async { Redirect::to("/admin") }))
         .route("/subscribe", get(first_signup_spa))
         .route("/subscribe/{newsletter}", get(newsletter_spa))
-        .route("/confirm", get(first_spa))
+        .route("/confirm", get(first_spa).post(confirm_without_script))
         .route(
             crate::signup_mails::TEST_PAGE,
             get(crate::signup_mails::test_page),
@@ -376,7 +409,10 @@ pub fn router(o: Options) -> Router {
         // POST on the unsubscribe link: one-click unsubscribe of mail programs (RFC 8058), without JavaScript.
         .route("/unsubscribe", get(first_spa).post(one_click))
         // Targets of the links in the preregistration mail.
-        .route("/preregistration/confirm", get(first_spa))
+        .route(
+            "/preregistration/confirm",
+            get(first_spa).post(preregister_without_script),
+        )
         .route(
             "/preregistration/unsubscribe",
             get(first_spa).post(one_click_preregistration),
@@ -391,9 +427,15 @@ pub fn router(o: Options) -> Router {
             "/c/{kennung}/subscribe/{newsletter}",
             get(kunden_newsletter_spa),
         )
-        .route("/c/{kennung}/confirm", get(kunden_spa))
+        .route(
+            "/c/{kennung}/confirm",
+            get(kunden_spa).post(confirm_without_script),
+        )
         .route("/c/{kennung}/unsubscribe", get(kunden_spa).post(one_click))
-        .route("/c/{kennung}/preregistration/confirm", get(kunden_spa))
+        .route(
+            "/c/{kennung}/preregistration/confirm",
+            get(kunden_spa).post(preregister_without_script),
+        )
         .route(
             "/c/{kennung}/preregistration/unsubscribe",
             get(kunden_spa).post(one_click_preregistration),
@@ -402,6 +444,10 @@ pub fn router(o: Options) -> Router {
         // Server to server with a signature, therefore without the origin check of the browser API.
         // Opt-in ways: posted from any website by the embed code, open to every origin (no cookies involved).
         .route("/api/ways/{public_id}", post(way_signup))
+        // One script line for all opt-in forms of a website (card 656D40E8).
+        .route(crate::ways::FORM_SCRIPT_PATH, get(form_script))
+        // The published fields of a form, asked for by that script.
+        .route("/embed/forms/{public_id}", get(form_parts))
         // Signup protection: the widget and its two requests, also from a customer's website (CORS).
         .route(crate::signup_guard::SCRIPT_PATH, get(protection_script))
         .route("/protection/v1/status-line", get(protection_status_line))
@@ -711,6 +757,7 @@ async fn page_with_preview(
         .filter(|p| p.is_empty() || p.starts_with('/'));
     let st = a.o.store.fuer(m.id);
     let sender = a.absender_name(m.id).await;
+    let html = button_without_script(path, &sender, html);
     let public = &a.o.public_url;
     let preview = crate::link_preview::of(&st, m, public, &sender, below.is_none()).await;
     let url = below.map(|p| format!("{}{p}", m.signup_url(public)));
@@ -731,6 +778,125 @@ async fn customer_signup_spa(
         Ok(m) if !m.signup_page => no_signup_page(),
         // Unknown ones are handled there.
         _ => kunden_spa(state, uri, host, Path(kennung)).await,
+    }
+}
+
+/// Without JavaScript the app shows nothing; the confirmation pages then offer their button as a plain form that posts
+/// to the address of the page (card 8C22F95F). The classes are those of the app's own page and button.
+fn button_without_script(path: &str, sender: &str, html: String) -> String {
+    let (title, button) = match path {
+        "/confirm" => ("Anmeldung bestätigen", "Anmeldung bestätigen"),
+        "/preregistration/confirm" => ("Eintrag bestätigen", "Bestätigen"),
+        _ => return html,
+    };
+    let sender = crate::util::html_escape(sender);
+    html.replace(
+        "</body>",
+        &format!(
+            "<noscript><main class=\"flex min-h-screen justify-center px-4 py-[clamp(16px,6vh,72px)]\">\
+             <div class=\"h-fit w-full max-w-xl rounded-xl border border-border bg-card p-[clamp(24px,6vw,48px)] shadow-(--schatten)\">\
+             <p class=\"mb-7 text-lg font-bold text-primary\">{sender}</p>\
+             <h1 class=\"mb-5 text-2xl font-semibold\">{title}</h1>\
+             <form method=\"post\"><button type=\"submit\" class=\"min-h-[54px] w-full cursor-pointer rounded-md \
+             bg-primary px-6 py-3 text-[1.0625rem] font-semibold text-primary-foreground\">{button}</button></form>\
+             </div></main></noscript></body>"
+        ),
+    )
+}
+
+const LINK_DEAD: (&str, &str) = (
+    "Dieser Link ist nicht mehr gültig",
+    "Bitte tragen Sie sich auf der Website noch einmal ein.",
+);
+
+/// The answer page of the confirmation form without JavaScript.
+fn form_answer(status: StatusCode, title: &str, text: &str) -> Response {
+    plain_page(status, title, text, "")
+}
+
+fn already_page() -> Response {
+    form_answer(
+        StatusCode::OK,
+        "Sie sind schon angemeldet",
+        "Ihre Anmeldung ist bereits bestätigt, Sie müssen nichts weiter tun.",
+    )
+}
+
+/// A link that is not known here, as the answer to a button pressed without JavaScript.
+pub(crate) fn dead_link_page() -> Response {
+    form_answer(StatusCode::NOT_FOUND, LINK_DEAD.0, LINK_DEAD.1)
+}
+
+fn form_error_page(e: StoreError) -> Response {
+    match e {
+        StoreError::NotFound => form_answer(StatusCode::NOT_FOUND, LINK_DEAD.0, LINK_DEAD.1),
+        StoreError::Expired => form_answer(StatusCode::GONE, LINK_DEAD.0, LINK_DEAD.1),
+        e => failure("Confirm without script", e),
+    }
+}
+
+async fn confirm_without_script(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<TokenParam>,
+) -> Response {
+    if paused_token(&a, &q.token).await.is_some() {
+        return form_answer(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Zurzeit keine Anmeldung",
+            PAUSED,
+        );
+    }
+    let ip = client_ip(&headers, peer, &a.o.installation.proxys());
+    let confirmed =
+        a.o.store
+            .confirm_abo(&q.token, (a.o.clock)(), &ip, ConfirmedBy::Button)
+            .await;
+    match confirmed {
+        Ok((c, id)) => match welcome(&a, &c, id).await {
+            Ok(_) => form_answer(
+                StatusCode::OK,
+                "Sie sind angemeldet",
+                "Sie können diese Seite schließen.",
+            ),
+            Err(r) => r,
+        },
+        Err(StoreError::NotFound) if already(&a, &q.token).await => already_page(),
+        Err(e) => form_error_page(e),
+    }
+}
+
+async fn preregister_without_script(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<TokenParam>,
+) -> Response {
+    if paused_token(&a, &q.token).await.is_some() {
+        return form_answer(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Zurzeit keine Anmeldung",
+            PAUSED,
+        );
+    }
+    match a.o.store.preregistration_confirmed(&q.token).await {
+        Ok(true) => return already_page(),
+        Ok(false) => {}
+        Err(e) => return failure("Confirm without script", e),
+    }
+    let ip = client_ip(&headers, peer, &a.o.installation.proxys());
+    let done =
+        a.o.store
+            .vormerkung_bestaetigen(&q.token, (a.o.clock)(), &ip, ConfirmedBy::Button)
+            .await;
+    match done {
+        Ok(()) => form_answer(
+            StatusCode::OK,
+            "Ihr Eintrag ist bestätigt",
+            "Sie können diese Seite schließen.",
+        ),
+        Err(e) => form_error_page(e),
     }
 }
 
@@ -1370,6 +1536,9 @@ async fn signup(
     {
         return r;
     }
+    if let Some(r) = domain_refusal(&a, &email, &b.email).await {
+        return r;
+    }
     let input = SignupInput {
         email,
         source,
@@ -1378,6 +1547,16 @@ async fn signup(
         now,
     };
     store_signup(&a, &kunde, wahl, input, immediate, wording.as_deref()).await
+}
+
+/// The answer if the domain of a new address cannot take mail (card 103686A2). Only after bot protection and the
+/// limit per sender; it depends on the domain alone, so it tells nothing about who is stored.
+async fn domain_refusal(a: &App, email: &str, typed: &str) -> Option<Response> {
+    let message = a.o.installation.address_check.refusal(email, typed).await?;
+    Some(api(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({"fehler": message, "feld": "email"}),
+    ))
 }
 
 const PROTECTION_FAILED: &str = "Die Sicherheitsprüfung hat nicht geklappt. Bitte laden Sie die Seite neu und versuchen Sie es noch einmal.";
@@ -1428,16 +1607,110 @@ async fn protection_check(
     }
 }
 
+/// The script of the opt-in forms. A few minutes in the browser's cache, then asked again: a correction reaches every
+/// website soon, and an unchanged script costs one empty answer.
+async fn form_script(headers: HeaderMap) -> Response {
+    static SCRIPT: std::sync::LazyLock<(String, HeaderValue)> = std::sync::LazyLock::new(|| {
+        use sha2::{Digest, Sha256};
+        let script = crate::ways::form_script();
+        let hash: String = Sha256::digest(script.as_bytes())[..12]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let etag = HeaderValue::from_str(&format!("\"{hash}\"")).expect("hex is a header value");
+        (script, etag)
+    });
+    let (script, etag) = &*SCRIPT;
+    // A proxy that compresses turns the tag into a weak one (`W/"…"`): the part in quotes still names the content.
+    let known = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .zip(etag.to_str().ok())
+        .is_some_and(|(sent, own)| sent.contains(own));
+    let mut r = if known {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        script.as_str().into_response()
+    };
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/javascript; charset=utf-8"),
+    );
+    h.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=300"),
+    );
+    // Public and the same for everyone: a website may load it with `crossorigin`.
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    h.insert(header::ETAG, etag.clone());
+    r
+}
+
+/// The fields of a form for its place on a website (card 656D40E8): checked parts as JSON, never markup. The browser
+/// asks on every view, so a published change shows at once.
+async fn form_parts(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(public_id): Path<String>,
+) -> Response {
+    // Every view of a page asks, and many readers may share one address: only a flood is turned away.
+    let ip = client_ip(&headers, peer, &a.o.installation.proxys());
+    let key = format!("form-parts:{}", limit_key(&ip));
+    let mut r = if a.allow_n(&key, 600, chrono::Duration::minutes(1), (a.o.clock)()) {
+        match read_form_parts(&a, &headers, &public_id).await {
+            Ok(parts) => api(StatusCode::OK, json!({"parts": parts})),
+            Err(StoreError::NotFound) => form_not_found(),
+            Err(e) => failure("Read form template", e),
+        }
+    } else {
+        api(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"fehler": "Zu viele Anfragen. Bitte warten Sie kurz."}),
+        )
+    };
+    r.headers_mut().insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    r
+}
+
+async fn read_form_parts(
+    a: &App,
+    headers: &HeaderMap,
+    public_id: &str,
+) -> Result<Vec<serde_json::Value>, StoreError> {
+    let (customer, way) = a.o.store.way_public(public_id).await?;
+    if way.integration != crate::ways::Integration::Domain {
+        return Err(StoreError::NotFound);
+    }
+    let store = a.o.store.fuer(customer);
+    let parts = crate::form_templates::published(&store, &a.o.public_url, &way).await?;
+    // A browser names the website it asks for; without that it is nobody's embed code.
+    if headers.contains_key(header::ORIGIN) {
+        crate::form_templates::seen(&store, &way, (a.o.clock)()).await?;
+    }
+    Ok(parts.iter().map(crate::form_html::Part::json).collect())
+}
+
 async fn protection_script() -> Response {
     // The core's widget offers `window.turnstile`; the embed code of forms reads the same object under our own name.
     static SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         // The core's widget runs inside the console output's wrapper, which hands it its own `fetch` and `Worker`.
+        // The name `window.turnstile` is only borrowed: the two wrappers and older embed codes read it. A page with
+        // Turnstile forms gets it back after a moment, so those forms load and use Cloudflare's widget (card 656D40E8).
         format!(
-            "{}(function (fetch, Worker) {{\n{}\n}});\n{} = window.turnstile;\n{}",
+            "((before) => {{\n{}(function (fetch, Worker) {{\n{}\n}});\n{} = window.turnstile;\n{}\n{}}})(window.turnstile);\n",
             include_str!("debug_console.js"),
             verification::WIDGET,
             crate::signup_guard::SCRIPT_GLOBAL,
-            include_str!("status_line.js")
+            include_str!("status_line.js"),
+            include_str!("turnstile_name.js")
         )
     });
     let mut r = (
@@ -1765,6 +2038,7 @@ async fn signup_and_mail(
         email: stored,
         tokens,
         already,
+        contact,
     } = st.signup_abos(&input, &abos, immediate, wording).await?;
     // Subscribed to everything chosen: the answer looks like any other, only the info mail tells (card E81257AE).
     if kunde.already_subscribed_mail
@@ -1801,6 +2075,7 @@ async fn signup_and_mail(
             .await;
             let later = crate::confirmation_queue::Later {
                 store: st.clone(),
+                contact,
                 token,
                 confirm_base: form_base.map(str::to_string),
                 now: input.now,
@@ -2141,6 +2416,9 @@ async fn website_signup(
     {
         return r;
     }
+    if let Some(r) = domain_refusal(&a, &email, &b.email).await {
+        return r;
+    }
     let immediate = match signup_immediate(&a, kunde.id).await {
         Ok(mode) => mode,
         Err(response) => return response,
@@ -2214,6 +2492,9 @@ async fn website_preregister(
     )
     .await
     {
+        return r;
+    }
+    if let Some(r) = domain_refusal(&a, &email, &b.email).await {
         return r;
     }
     let st = a.o.store.fuer(kunde.id);
@@ -2365,10 +2646,86 @@ async fn way_signup(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    if native_post(&headers) {
+        return form_without_script(&a, peer, &headers, &public_id).await;
+    }
     let mut r = way_signup_inner(&a, peer, &public_id, &headers, &body).await;
     r.headers_mut()
         .insert("access-control-allow-origin", HeaderValue::from_static("*"));
     r
+}
+
+/// Whether the browser itself sent the form: the script did not load, and what comes back is shown as a page. The
+/// script always sends `text/plain`.
+fn native_post(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|m| {
+            ["application/x-www-form-urlencoded", "multipart/form-data"]
+                .iter()
+                .any(|form| m.trim().eq_ignore_ascii_case(form))
+        })
+}
+
+/// Nothing is stored here: without the script there is no bot check, and the sentence next to the box is unknown.
+async fn form_without_script(
+    a: &App,
+    peer: SocketAddr,
+    headers: &HeaderMap,
+    public_id: &str,
+) -> Response {
+    let ip = client_ip(headers, peer, &a.o.installation.proxys());
+    if !a.allow(&limit_key(&ip), (a.o.clock)()) {
+        return plain_page(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Das waren zu viele Versuche",
+            "Ihre Anmeldung ist nicht angekommen, es wurde nichts gespeichert. Bitte warten Sie kurz.",
+            "",
+        );
+    }
+    let customer_id = match a.o.store.way_public(public_id).await {
+        Ok((id, _)) => id,
+        Err(StoreError::NotFound) => {
+            return plain_page(
+                StatusCode::NOT_FOUND,
+                "Dieses Formular gibt es nicht mehr",
+                "Ihre Anmeldung ist nicht angekommen, es wurde nichts gespeichert.",
+                "",
+            );
+        }
+        Err(e) => {
+            tracing::error!("Read opt-in form: {e}");
+            return plain_page(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Das hat gerade nicht geklappt",
+                "Ihre Anmeldung ist nicht angekommen, es wurde nichts gespeichert. Bitte versuchen Sie es später \
+                 noch einmal.",
+                "",
+            );
+        }
+    };
+    let signup = match a.o.store.fuer(customer_id).customer().await {
+        Ok(c) => (c.signup_page && c.archived_at.is_none()).then(|| c.signup_url(&a.o.public_url)),
+        Err(e) => {
+            tracing::error!("Read form customer: {e}");
+            None
+        }
+    };
+    let more = signup.map_or_else(String::new, |url| {
+        format!(
+            "<p>Oder melden Sie sich hier zum Newsletter an: <a href=\"{}\">Zur Anmeldeseite</a></p>",
+            crate::util::html_escape(&url)
+        )
+    });
+    plain_page(
+        StatusCode::BAD_REQUEST,
+        "Ihre Anmeldung ist noch nicht angekommen",
+        "Ein Teil des Formulars konnte nicht geladen werden, deshalb wurde nichts gespeichert. Bitte gehen Sie zurück, \
+         laden Sie die Seite neu und versuchen Sie es noch einmal.",
+        &more,
+    )
 }
 
 async fn way_signup_inner(
@@ -2593,6 +2950,14 @@ async fn submit_way(
             }
         }
     }
+    if let Some(message) =
+        a.o.installation
+            .address_check
+            .refusal(&email, &entry.email)
+            .await
+    {
+        return form_field_error("email", &message);
+    }
     let store = a.o.store.fuer(customer.id);
     let Some(tag_id) = way.tag_id else {
         let newsletters = match store.newsletter_liste().await {
@@ -2687,7 +3052,20 @@ async fn vormerkung_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Respon
         return r;
     }
     match a.o.store.vormerkung_pruefen(&q.token, (a.o.clock)()).await {
-        Ok(tag) => api(StatusCode::OK, json!({"ok": true, "tag": tag})),
+        Ok(tag) => {
+            let mut v = json!({"ok": true, "tag": tag});
+            if a.o
+                .store
+                .preregistration_confirmed(&q.token)
+                .await
+                .unwrap_or(false)
+            {
+                v["already"] = json!(true);
+            } else if let Some(check) = confirm_check(&a, &q.token, "").await {
+                v["check"] = check;
+            }
+            api(StatusCode::OK, v)
+        }
         Err(e) => invalid_link("vormerkung", e),
     }
 }
@@ -2699,14 +3077,27 @@ async fn vormerkung_bestaetigen(
     body: Bytes,
 ) -> Response {
     let ip = client_ip(&headers, peer, &a.o.installation.proxys());
-    let token = token_body(&body).token;
+    let b = token_body(&body);
+    let token = b.token;
     if let Some(r) = paused_token(&a, &token).await {
         return r;
     }
+    if a.o
+        .store
+        .preregistration_confirmed(&token)
+        .await
+        .unwrap_or(false)
+    {
+        return already_signed_up();
+    }
+    let by = match confirmed_by(&a, &token, &b.protection, &ip, origin_of(&headers)).await {
+        Ok(by) => by,
+        Err(r) => return r,
+    };
     match a
         .o
         .store
-        .vormerkung_bestaetigen(&token, (a.o.clock)(), &ip)
+        .vormerkung_bestaetigen(&token, (a.o.clock)(), &ip, by)
         .await
     {
         Ok(()) => api(StatusCode::OK, json!({"ergebnis": "bestaetigt"})),
@@ -2830,6 +3221,8 @@ struct TokenParam {
     alle: bool,
     /// Customer of the page (`/c/<id>/…`), for the page "Link abgelaufen" of an unknown link.
     kunde: String,
+    /// Only when confirming: the answer of the bot protection; empty means the button.
+    protection: String,
 }
 
 fn token_body(body: &Bytes) -> TokenParam {
@@ -2897,15 +3290,80 @@ async fn check_confirm(
     }
     let nl = match a.o.store.bestaetigung(&q.token, (a.o.clock)()).await {
         Ok(id) => benannt(&a, id).await,
+        Err(StoreError::NotFound) if already(&a, &q.token).await => {
+            return api(StatusCode::OK, json!({"ok": true, "already": true}));
+        }
         Err(e) => return invalid_confirm_link(&a, &host, &q.kunde, e).await,
     };
     match nl {
-        Ok(n) => api(
-            StatusCode::OK,
-            json!({"ok": true, "newsletter": n.map(|n| n.name)}),
-        ),
+        Ok(n) => {
+            let mut v = json!({"ok": true, "newsletter": n.map(|n| n.name)});
+            if let Some(check) = confirm_check(&a, &q.token, "").await {
+                v["check"] = check;
+            }
+            api(StatusCode::OK, v)
+        }
         Err(e) => failure("Read newsletter", e),
     }
+}
+
+/// Whether the link was already used for a subscription that still counts; a failing read counts as no.
+async fn already(a: &App, token: &str) -> bool {
+    a.o.store
+        .already_confirmed(token)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::error!("Read used confirmation link: {e}");
+            false
+        })
+}
+
+/// What the confirmation page needs to run the bot protection; `base` is the address of this program for a page on
+/// the customer's website. Without it (unknown link, protection not readable) the page keeps its button.
+async fn confirm_check(a: &App, token: &str, base: &str) -> Option<Value> {
+    let customer = match crate::link_address::token_customer(&a.o.store, token).await {
+        Ok(customer) => customer?,
+        Err(e) => {
+            tracing::error!("Read customer of confirmation link: {e}");
+            return None;
+        }
+    };
+    let module = a.protection().await.ok()?;
+    match module.confirm_sitekey(customer).await {
+        Ok(sitekey) => Some(json!({
+            "sitekey": sitekey?,
+            "action": crate::signup_guard::ACTION,
+            "script": format!("{base}{}", crate::signup_guard::SCRIPT_PATH),
+            "api": format!("{base}{}", crate::signup_guard::API_PATH),
+        })),
+        Err(e) => {
+            tracing::error!("Signup protection: {e}");
+            None
+        }
+    }
+}
+
+/// How a confirmation arrives: with an answer of the bot protection it must pass, without one it is the button.
+async fn confirmed_by(
+    a: &App,
+    token: &str,
+    answer: &str,
+    ip: &str,
+    origin: Option<&str>,
+) -> Result<ConfirmedBy, Response> {
+    if answer.is_empty() {
+        return Ok(ConfirmedBy::Button);
+    }
+    let customer = crate::link_address::token_customer(&a.o.store, token)
+        .await
+        .map_err(|e| failure("Read customer of confirmation link", e))?;
+    // An unknown link is answered as such by the confirmation itself.
+    let Some(customer) = customer else {
+        return Ok(ConfirmedBy::Button);
+    };
+    let now = (a.o.clock)();
+    protection_check(a, customer, Way::Confirm, answer, ip, origin, now, true).await?;
+    Ok(ConfirmedBy::Check)
 }
 
 async fn confirm(
@@ -2920,8 +3378,21 @@ async fn confirm(
     if let Some(r) = paused_token(&a, &b.token).await {
         return r;
     }
-    let (c, id) = match a.o.store.confirm_abo(&b.token, (a.o.clock)(), &ip).await {
+    let origin = origin_of(&headers);
+    let by = match confirmed_by(&a, &b.token, &b.protection, &ip, origin).await {
+        Ok(by) => by,
+        // A second tab or a reload: the link is already used, whatever the check says.
+        Err(_) if already(&a, &b.token).await => return already_signed_up(),
+        Err(r) => return r,
+    };
+    let (c, id) = match a
+        .o
+        .store
+        .confirm_abo(&b.token, (a.o.clock)(), &ip, by)
+        .await
+    {
         Ok(c) => c,
+        Err(StoreError::NotFound) if already(&a, &b.token).await => return already_signed_up(),
         Err(e) => return invalid_confirm_link(&a, &host, &b.kunde, e).await,
     };
     match welcome(&a, &c, id).await {
@@ -2937,6 +3408,10 @@ async fn confirm(
         }
         Err(r) => r,
     }
+}
+
+fn already_signed_up() -> Response {
+    api(StatusCode::OK, json!({"ergebnis": "schon-bestaetigt"}))
 }
 
 /// The page "Anmeldung bestätigt" of the confirmed newsletter (a changed address: the customer's first).
@@ -3043,6 +3518,8 @@ struct WebsiteLinkBody {
     reader_ip: String,
     /// false: only check (opening the page), true: carry out (the reader pressed the button or one-click POST).
     run: bool,
+    /// The answer of the bot protection if the website's page confirms by itself.
+    protection: String,
 }
 
 /// Way A: the page on the customer's website forwards a reader link (signed with the website key). The token must
@@ -3124,9 +3601,47 @@ async fn website_link(
         .map(|i| i.to_string())
         .unwrap_or_default();
     let st = &a.o.store;
+    let confirming = matches!(b.action.as_str(), "confirm" | "preregister-confirm");
+    let done = match b.action.as_str() {
+        "confirm" => st.already_confirmed(&b.token).await,
+        "preregister-confirm" => st.preregistration_confirmed(&b.token).await,
+        _ => Ok(false),
+    };
+    match done {
+        Ok(true) => return api(StatusCode::OK, json!({"result": "already"})),
+        Ok(false) => {}
+        Err(e) => return failure("Website link", e),
+    }
+    let by = if confirming && b.run {
+        match confirmed_by(&a, &b.token, &b.protection, &ip, None).await {
+            Ok(by) => by,
+            Err(r) => return r,
+        }
+    } else {
+        ConfirmedBy::Button
+    };
+    // A valid confirmation link with what the website's page needs to run the bot protection.
+    let valid = |check: Option<Value>| {
+        let mut v = json!({"result": "valid"});
+        if let Some(check) = check {
+            v["check"] = check;
+        }
+        api(StatusCode::OK, v)
+    };
+    if confirming && !b.run {
+        let found = if b.action == "confirm" {
+            st.bestaetigung(&b.token, now).await.map(drop)
+        } else {
+            st.vormerkung_pruefen(&b.token, now).await.map(drop)
+        };
+        let base = a.o.public_url.trim_end_matches('/');
+        return match found {
+            Ok(()) => valid(confirm_check(&a, &b.token, base).await),
+            Err(e) => result(Err(e)),
+        };
+    }
     match (b.action.as_str(), b.run) {
-        ("confirm", false) => result(st.bestaetigung(&b.token, now).await.map(|_| "valid")),
-        ("confirm", true) => match st.confirm_abo(&b.token, now, &ip).await {
+        ("confirm", true) => match st.confirm_abo(&b.token, now, &ip, by).await {
             Ok((c, id)) => match welcome(&a, &c, id).await {
                 Ok(_) => result(Ok("confirmed")),
                 Err(r) => r,
@@ -3139,11 +3654,8 @@ async fn website_link(
                 .await
                 .map(|_| "unsubscribed"),
         ),
-        ("preregister-confirm", false) => {
-            result(st.vormerkung_pruefen(&b.token, now).await.map(|_| "valid"))
-        }
         ("preregister-confirm", true) => result(
-            st.vormerkung_bestaetigen(&b.token, now, &ip)
+            st.vormerkung_bestaetigen(&b.token, now, &ip, by)
                 .await
                 .map(|()| "confirmed"),
         ),

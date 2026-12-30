@@ -36,7 +36,7 @@ app_befehl "$ROOT/target/debug/newsletter" campaign test "$VERSAND" pruefer@exam
 CODE=""
 for _ in $(seq 1 100); do
   ID=$(curl -fs "$E2E_MAILPIT_API/api/v1/search?query=to%3A%22pruefer%40example.test%22" | grep -Eo '"ID":"[^"]+"' | head -1 | cut -d'"' -f4 || true)
-  [[ -n "$ID" ]] && CODE=$(curl -fs "$E2E_MAILPIT_API/api/v1/message/$ID" | grep -Eo 'Freigabe-Code: [0-9]+' | grep -Eo '[0-9]+' | head -1 || true)
+  [[ -n "$ID" ]] && CODE=$(curl -fs "$E2E_MAILPIT_API/api/v1/message/$ID" | grep -Eo 'Code: [0-9]+' | grep -Eo '[0-9]+' | head -1 || true)
   [[ -n "$CODE" ]] && break
   sleep 0.1
 done

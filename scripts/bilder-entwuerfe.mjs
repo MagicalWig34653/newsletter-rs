@@ -182,7 +182,7 @@ for (const m of modi) {
     await geh(p, `/drafts/${v.id}`, betreff);
     const alt = await bekannte(CHEF, betreff);
     await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-    await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
+    await p.getByText(`Geschickt an ${CHEF}.`).waitFor();
     const code = (await mail(CHEF, betreff, alt)).match(/\b(\d{6})\b/)[1];
     await bild(p, 'entwurf-getestet', m, g, { markiere: ['[aria-labelledby=freigabe]'] });
     await p.getByLabel('Code aus der Test-Mail').fill(code);

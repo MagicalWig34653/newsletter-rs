@@ -206,6 +206,7 @@ impl Env {
     }
 
     async fn sent(&self) -> Vec<Mail> {
+        // Mails leave through a background queue; a loaded runner needs more than a few milliseconds.
         let mut n = usize::MAX;
         for _ in 0..100 {
             let m = self.mail.sent.lock().unwrap().len();
@@ -213,7 +214,7 @@ impl Env {
                 break;
             }
             n = m;
-            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         }
         self.mail.sent.lock().unwrap().clone()
     }
@@ -396,6 +397,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/admin/preview/{token}"),
     ("GET", "/admin/text-edit/{token}"),
     ("GET", "/admin/page-preview/{token}"),
+    ("GET", "/admin/form-preview/{token}"),
     ("POST", "/admin/api/passkey/options"),
     ("POST", "/admin/api/sign-in"),
     ("POST", "/admin/api/sign-in/password"),
@@ -439,6 +441,7 @@ const ANGEMELDET: &[(&str, &str)] = &[
 /// Only for the operator (superadmin); no right of a group is enough.
 const SUPERADMIN: &[(&str, &str)] = &[
     ("POST", "/admin/api/customers"),
+    ("GET", "/admin/api/customers/{id}/group"),
     ("POST", "/admin/api/customers/{id}/group"),
     ("GET", "/admin/api/newsletter-groups"),
     ("POST", "/admin/api/newsletter-groups"),
@@ -600,6 +603,9 @@ async fn jede_route_genau_ein_recht() {
     let routen: Vec<(&str, &str, u64, &str, Value, StatusCode)> = vec![
         ("GET", "/admin/api/overview", 0, "kontakte.lesen", leer.clone(), OK),
         ("GET", "/admin/api/overview/series", 0, "kontakte.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/overview/layout", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/overview/layout", 0, "kontakte.lesen", json!({"tiles": []}), OK),
+        ("POST", "/admin/api/overview/layout/reset", 0, "kontakte.lesen", leer.clone(), OK),
         ("GET", "/admin/api/recipients", 0, "kontakte.lesen", leer.clone(), OK),
         ("GET", "/admin/api/recipients/{id}", k, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/admin/api/recipients", 0, "kontakte.anlegen", json!({"email": "neu@example.test"}), OK),
@@ -617,6 +623,14 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/ways/{id}", weg, "newsletter.verwalten", json!({"name": "Anders", "tag_id": tag}), OK),
         ("POST", "/admin/api/ways/{id}/test", weg, "newsletter.verwalten", json!({"email": "test@example.test"}), OK),
         ("POST", "/admin/api/ways/{id}/publish", weg, "newsletter.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/form-templates/{target}", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/form-templates/{target}", 0, "forms.edit_html", json!({"html": FORM_HTML}), OK),
+        ("POST", "/admin/api/form-templates/{target}/preview", 0, "kontakte.lesen", json!({"html": FORM_HTML}), OK),
+        ("POST", "/admin/api/form-templates/{target}/publish", 0, "forms.edit_html", leer.clone(), ZUSTAND),
+        ("POST", "/admin/api/form-templates/{target}/discard", 0, "forms.edit_html", leer.clone(), OK),
+        ("POST", "/admin/api/form-templates/{target}/restore", 0, "forms.edit_html", json!({"version": 999_999}), ZUSTAND),
+        ("POST", "/admin/api/form-templates/{target}/use-newsletter", weg, "forms.edit_html", leer.clone(), ZUSTAND),
+        ("POST", "/admin/api/form-look", 0, "forms.edit_html", json!({"url": "https://127.0.0.1/"}), StatusCode::UNPROCESSABLE_ENTITY),
         ("POST", "/admin/api/ways/{id}/link-address", weg, "kunde.verwalten", json!({"mode": "default"}), OK),
         ("POST", "/admin/api/ways/{id}/delete", weg2, "newsletter.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/recipients/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": false}), OK),
@@ -685,6 +699,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/audit-log/last", 0, "benutzer.verwalten", leer.clone(), StatusCode::BAD_REQUEST),
         ("GET", "/admin/api/people/{id}", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/people/{id}/name", ziel, "benutzer.verwalten", json!({"name": "Ziel neu"}), OK),
+        ("POST", "/admin/api/people/{id}/statistics-level", ziel, "benutzer.verwalten", json!({"level": "simple"}), OK),
         ("POST", "/admin/api/people/{id}/email", ziel, "benutzer.verwalten", json!({"email": "ziel-neu@example.test"}), OK),
         ("POST", "/admin/api/people/{id}/sign-out", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/people/{id}/setup-link", ziel, "benutzer.verwalten", leer.clone(), ZUSTAND),
@@ -730,6 +745,15 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/senders/{id}/test", sender2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/senders/{id}/signature", sender2, "mailserver.verwalten", json!({"mail": ""}), OK),
         ("POST", "/admin/api/senders/assignment", 0, "mailserver.verwalten", json!({"sender": sender2}), OK),
+        // Saved views: a private one is made for real; another person's view does not exist for the caller.
+        ("GET", "/admin/api/saved-views", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/saved-views", 0, "kontakte.lesen", json!({"list": "recipients", "name": "Matrix", "filter": {"search": "a"}}), OK),
+        ("POST", "/admin/api/saved-views/{id}", 999_999, "kontakte.lesen", json!({"name": "Neu"}), StatusCode::NOT_FOUND),
+        ("POST", "/admin/api/saved-views/{id}/delete", 999_999, "kontakte.lesen", leer.clone(), StatusCode::NOT_FOUND),
+        ("GET", "/admin/api/domains", 0, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/domains", 0, "mailserver.verwalten", json!({"domain": "matrix.example.test", "purposes": ["website"]}), OK),
+        ("POST", "/admin/api/domains/check", 0, "mailserver.verwalten", json!({"domain": "matrix.example.test"}), OK),
+        ("POST", "/admin/api/domains/remove", 0, "mailserver.verwalten", json!({"domain": "matrix.example.test"}), OK),
     ];
 
     // Completeness: every route of the program classified exactly once, no invented one among them.
@@ -806,7 +830,21 @@ async fn jede_route_genau_ein_recht() {
         let pfad = p
             .replace("{id}", &id.to_string())
             .replace("{version}", "999999")
+            .replace(
+                "{target}",
+                &if id == 0 {
+                    "newsletter".into()
+                } else {
+                    id.to_string()
+                },
+            )
             .replace("{key}", &format!("newsletter-{id}-{kind}"));
+        // The list of saved views says which list it is about.
+        let pfad = if (m, p) == ("GET", "/admin/api/saved-views") {
+            format!("{pfad}?list=recipients")
+        } else {
+            pfad
+        };
         let andere: Vec<&str> = RECHTE
             .iter()
             .map(|(r, _)| *r)
@@ -881,6 +919,35 @@ async fn jede_route_genau_ein_recht() {
             tests.contains(&format!("async fn {test}(")),
             "{route}: Test {test} fehlt"
         );
+    }
+}
+
+#[tokio::test]
+async fn saved_views_are_logged_only_when_shared() {
+    let e = env().await;
+    e.verwalter().await;
+    let (_, who) = e
+        .mit_rechten("Views", &["kontakte.lesen", "kunde.verwalten"])
+        .await;
+    for (shared, rows) in [(false, 0), (true, 1)] {
+        let body = json!({"list": "recipients", "name": format!("View {shared}"), "shared": shared, "filter": {"search": "a"}});
+        let since = letzte_zeile(&e).await;
+        let r = e.post(Some(&who), "/admin/api/saved-views", body).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let id = r.json()["id"].clone();
+        assert_eq!(zeilen_seit(&e, since).await.len(), rows, "create {shared}");
+        for (path, body) in [
+            (
+                format!("/admin/api/saved-views/{id}"),
+                json!({"filter": {"search": "b"}}),
+            ),
+            (format!("/admin/api/saved-views/{id}/delete"), json!({})),
+        ] {
+            let since = letzte_zeile(&e).await;
+            let r = e.post(Some(&who), &path, body).await;
+            assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+            assert_eq!(zeilen_seit(&e, since).await.len(), rows, "{path} {shared}");
+        }
     }
 }
 
@@ -1042,7 +1109,16 @@ async fn audit_zeilen(e: &Env) -> i64 {
 }
 
 /// POST routes that only look: preview, dry run. They write no audit row.
+/// A form that can be published.
+const FORM_HTML: &str = "<label>E-Mail-Adresse <input type=\"email\" name=\"email\"></label>\
+    <label><input type=\"checkbox\" name=\"consent\"> {{consent_text}}</label>\
+    <a href=\"{{privacy_url}}\">Datenschutz</a><button>{{button_label}}</button><p class=\"nl-status\"></p>";
+
 const NICHTS_GEAENDERT: &[&str] = &[
+    "/admin/api/form-templates/{target}/preview",
+    // The own arrangement of the overview is a personal view, nothing of the newsletter changes.
+    "/admin/api/overview/layout",
+    "/admin/api/overview/layout/reset",
     "/admin/api/campaigns/preview",
     // "Text ändern" only computes; the draft page saves the result like any change (logged there).
     "/admin/api/campaigns/text-edit",
@@ -1059,6 +1135,36 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    (
+        "/admin/api/form-templates/{target}/restore",
+        "form_template_versions_come_back_as_a_draft_and_drafts_can_be_dropped",
+    ),
+    // Without the state the person saw nothing is published.
+    (
+        "/admin/api/form-templates/{target}/publish",
+        "a_published_template_reaches_the_website_without_a_new_code",
+    ),
+    (
+        "/admin/api/form-templates/{target}/use-newsletter",
+        "a_published_template_reaches_the_website_without_a_new_code",
+    ),
+    (
+        "/admin/api/form-look",
+        "website_look_is_never_read_from_internal_or_foreign_addresses",
+    ),
+    // Only shared views are logged; the matrix user has no right to share.
+    (
+        "/admin/api/saved-views",
+        "saved_views_are_logged_only_when_shared",
+    ),
+    (
+        "/admin/api/saved-views/{id}",
+        "saved_views_are_logged_only_when_shared",
+    ),
+    (
+        "/admin/api/saved-views/{id}/delete",
+        "saved_views_are_logged_only_when_shared",
+    ),
     (
         "/admin/api/campaigns/{id}/schedule",
         "scheduled_send_is_rescheduled_cancelled_and_sent_now",
@@ -1972,7 +2078,12 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     assert_eq!(l["versaende"][0]["offen"], 1, "{l}");
     let log = e.get(Some(&w), "/admin/api/audit-log").await.json();
     let z = log["entries"].as_array().unwrap();
-    assert!(z.iter().any(|z| z["action"] == "versand.freigeben"));
+    let released = z
+        .iter()
+        .find(|z| z["action"] == "versand.freigeben")
+        .unwrap();
+    // Exactly one recipient: singular, not "1 Sendungen".
+    assert!(released.to_string().contains("1 Sendung\""), "{released}");
     assert!(z.iter().any(|z| z["action"] == "versand.anhalten"));
 }
 
@@ -2005,6 +2116,47 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
             s.body
         );
     }
+}
+
+/// The overview offers to write on where the person left off: the draft changed last, never a released one, and
+/// only to somebody who may read drafts.
+#[tokio::test]
+async fn overview_names_the_started_draft() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
+    assert_eq!(u["open_draft"], Value::Null, "{u}");
+    let older =
+        e.st.create_campaign("Sprechzeiten", "Text", None, e.t() - Duration::days(9))
+            .await
+            .unwrap();
+    let newer =
+        e.st.create_campaign("Urlaub", "Text", None, e.t() - Duration::days(2))
+            .await
+            .unwrap();
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
+    assert_eq!(u["open_draft"]["id"], newer, "{u}");
+    assert_eq!(u["open_draft"]["subject"], "Urlaub", "{u}");
+    sqlx::query("UPDATE campaigns SET edited_at = ? WHERE id = ?")
+        .bind((e.t() - Duration::hours(1)).naive_utc())
+        .bind(older)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
+    assert_eq!(u["open_draft"]["id"], older, "{u}");
+    assert!(u["open_draft"]["saved_at"].is_string(), "{u}");
+    let (_, reader) = e.mit_rechten("Adressen", &["kontakte.lesen"]).await;
+    let u = e.get(Some(&reader), "/admin/api/overview").await.json();
+    assert_eq!(u["open_draft"], Value::Null, "{u}");
+    sqlx::query("UPDATE campaigns SET status = 'done', approved_at = ? WHERE id = ?")
+        .bind(e.t().naive_utc())
+        .bind(older)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
+    assert_eq!(u["open_draft"]["id"], newer, "{u}");
 }
 
 /// A planned send is not the last one: the card keeps naming what really went out and carries the planned one apart.
@@ -2440,6 +2592,11 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/admin/api/branding".into()),
         ("POST", "/admin/api/customers".into()),
         ("POST", "/admin/api/customers/1".into()),
+        (
+            "POST",
+            "/admin/api/form-templates/newsletter/publish".into(),
+        ),
+        ("POST", "/admin/api/form-templates/1/use-newsletter".into()),
         ("POST", "/admin/api/account/passkeys/options".into()),
         ("POST", "/admin/api/account/passkeys".into()),
         ("POST", "/admin/api/account/passkeys/1/remove".into()),

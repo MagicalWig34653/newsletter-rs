@@ -172,12 +172,14 @@ export const menuOf = (page) => page.getByRole('navigation', { name: 'Hauptnavig
   .evaluateAll((groups) => groups.map((g) => [g.getAttribute('aria-label') ?? '', [...g.querySelectorAll('a')].map((a) => a.textContent.trim())]));
 
 /**
- * A DNS server on 127.0.0.1 answering TXT and MX from `records` (`'TXT name': [values]`), read anew for every
- * question; other names do not exist. The program asks it via NEWSLETTER_DNS_SERVER (E2E build only).
+ * A DNS server on 127.0.0.1 answering TXT, MX, A and CNAME from `records` (`'TXT name': [values]`), read anew for every
+ * question; other names do not exist. With the key `DOWN` every question ends in a server failure. The program asks
+ * it via NEWSLETTER_DNS_SERVER (E2E build only).
  */
 export async function fakeDns(port, records) {
   const TXT = 16;
   const MX = 15;
+  const CNAME = 5;
   const wireName = (name) => Buffer.concat([...name.split('.').filter(Boolean).map((l) => Buffer.concat([Buffer.from([l.length]), Buffer.from(l)])), Buffer.from([0])]);
   const u16 = (n) => Buffer.from([n >> 8, n & 0xff]);
   const dns = dgram.createSocket('udp4');
@@ -190,22 +192,91 @@ export async function fakeDns(port, records) {
     }
     const kind = q.readUInt16BE(i + 1);
     const name = labels.join('.');
-    const answers = records[`${kind === TXT ? 'TXT' : kind === MX ? 'MX' : ''} ${name}`] ?? [];
+    const down = 'DOWN' in records;
+    const prefix = { [TXT]: 'TXT', [MX]: 'MX', [1]: 'A', [CNAME]: 'CNAME' }[kind] ?? '';
+    const answers = down ? [] : (records[`${prefix} ${name}`] ?? []);
     const exists = Object.keys(records).some((k) => k.endsWith(` ${name}`));
     const body = answers.map((value) => {
       let data;
       if (kind === MX) {
         const [preference, host] = value.split(' ');
         data = Buffer.concat([u16(Number(preference)), wireName(host)]);
+      } else if (kind === CNAME) {
+        data = wireName(value);
+      } else if (kind === 1) {
+        data = Buffer.from(value.split('.').map(Number));
       } else {
         // A TXT string holds at most 255 bytes; long values (DKIM keys) come in pieces, as real DNS servers send them.
         data = Buffer.concat(value.match(/[^]{1,255}/g).map((piece) => Buffer.concat([Buffer.from([piece.length]), Buffer.from(piece)])));
       }
       return Buffer.concat([Buffer.from([0xc0, 0x0c]), u16(kind), Buffer.from([0, 1, 0, 0, 0, 0]), u16(data.length), data]);
     });
-    const head = Buffer.concat([q.subarray(0, 2), Buffer.from([0x81, exists ? 0x80 : 0x83, 0, 1]), u16(answers.length), Buffer.from([0, 0, 0, 0])]);
+    const head = Buffer.concat([q.subarray(0, 2), Buffer.from([0x81, down ? 0x82 : exists ? 0x80 : 0x83, 0, 1]), u16(answers.length), Buffer.from([0, 0, 0, 0])]);
     dns.send(Buffer.concat([head, q.subarray(12, i + 5), ...body]), peer.port, peer.address);
   });
   await new Promise((done) => dns.bind(Number(port), '127.0.0.1', done));
   return dns;
+}
+
+// ---- The draft view shows only the next step (card BB05585F): the rest is in "⋯" and under "Erweitert".
+
+/** Opens "⋯" of the page and chooses the entry `name` (a button or a link). */
+export async function fromMenu(p, name) {
+  await p.getByRole('button', { name: 'Mehr', exact: true }).click();
+  const menu = p.getByTestId('more-menu');
+  const exact = typeof name === 'string';
+  await menu.getByRole('button', { name, exact }).or(menu.getByRole('link', { name, exact })).click();
+}
+
+/** The text version of the open draft, unfolded first where it is folded away. */
+export async function plainVersion(p) {
+  const box = p.getByRole('textbox', { name: 'Fassung ohne Gestaltung', exact: true });
+  const more = p.getByRole('button', { name: /^Erweitert: Fassung ohne Gestaltung/ });
+  await more.or(box).first().waitFor();
+  if (!(await box.isVisible())) await more.click();
+  await box.waitFor();
+  return box;
+}
+
+/** The view `name` of the mail ("HTML", "Text ändern", "Vorschau", "Gestalten"). In a draft the other views are in "⋯"
+ *  and "Zurück zur Mail" leads back; the pages for mails to readers keep their switch. */
+export async function mailView(p, name) {
+  const toggle = p.getByTestId('mail-editor').getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+  const back = p.getByTestId('mail-editor').getByRole('button', { name: 'Zurück zur Mail' });
+  const more = p.getByRole('button', { name: 'Mehr', exact: true });
+  await p.getByTestId('mail-editor').waitFor();
+  await toggle.or(more).first().waitFor();
+  if (await toggle.isVisible()) return toggle.click();
+  if (name !== 'Gestalten') return fromMenu(p, name);
+  if (await back.isVisible()) await back.click();
+}
+
+/** The names of the entries in "⋯". */
+export async function menuEntries(p) {
+  await p.getByRole('button', { name: 'Mehr', exact: true }).click();
+  const menu = p.getByTestId('more-menu');
+  await menu.waitFor();
+  const names = (await menu.locator('button, a').allInnerTexts()).map((t) => t.trim());
+  await p.keyboard.press('Escape');
+  return names;
+}
+
+/** Shows the mail at the width of a phone ("Handy") or of a computer ("Rechner"). */
+export async function mailWidth(p, name) {
+  const toggle = p.getByTestId('mail-editor').getByRole('button', { name, exact: true });
+  if (await toggle.isVisible()) return toggle.click();
+  await p.getByRole('button', { name: 'Mehr', exact: true }).click();
+  const entry = p.getByTestId('more-menu').getByRole('button', { name: `Ansicht am ${name}`, exact: true });
+  // Only the other width is offered.
+  if (await entry.isVisible()) await entry.click();
+  else await p.keyboard.press('Escape');
+}
+
+/** Opens the choice of blocks at the end of the mail; in a draft it is not on the page before "+ Baustein". */
+export async function blockPalette(p) {
+  const palette = p.getByTestId('block-palette');
+  const add = p.getByRole('button', { name: 'Baustein am Ende einfügen' }).or(p.getByRole('button', { name: 'Baustein hinzufügen' }));
+  await palette.or(add).first().waitFor();
+  if (!(await palette.isVisible())) await add.last().click();
+  return palette;
 }

@@ -18,6 +18,8 @@ use turnstile::turnstile_attrappe;
 mod aborted_requests;
 #[path = "e2e_teile/access.rs"]
 mod access;
+#[path = "e2e_teile/address_domain.rs"]
+mod address_domain;
 #[path = "e2e_teile/ai_assist.rs"]
 mod ai_assist;
 #[path = "e2e_teile/anmeldung.rs"]
@@ -31,12 +33,17 @@ mod audit_log;
 #[path = "e2e_teile/bounces.rs"]
 mod bounces;
 
+#[path = "e2e_teile/confirm_link.rs"]
+mod confirm_link;
 #[path = "e2e_teile/contact_delete.rs"]
 mod contact_delete;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
 #[path = "e2e_teile/customer_lifecycle.rs"]
 mod customer_lifecycle;
+#[path = "e2e_teile/domains.rs"]
+mod domains;
+
 #[path = "e2e_teile/draft_delete.rs"]
 mod draft_delete;
 #[path = "e2e_teile/draft_editor.rs"]
@@ -63,6 +70,8 @@ mod mail_servers;
 mod media;
 #[path = "e2e_teile/newsletter_groups.rs"]
 mod newsletter_groups;
+#[path = "e2e_teile/overview_layout.rs"]
+mod overview_layout;
 #[path = "e2e_teile/people.rs"]
 mod people;
 #[path = "e2e_teile/reader_pages.rs"]
@@ -75,11 +84,15 @@ mod recipient_tools;
 mod removed_variables;
 #[path = "e2e_teile/roles.rs"]
 mod roles;
+#[path = "e2e_teile/saved_views.rs"]
+mod saved_views;
 #[path = "e2e_teile/scheduled_send.rs"]
 mod scheduled_send;
 #[path = "e2e_teile/send_findings.rs"]
 mod send_findings;
 
+#[path = "e2e_teile/overview_tiles.rs"]
+mod overview_tiles;
 #[path = "e2e_teile/senders.rs"]
 mod senders;
 #[path = "e2e_teile/severe_fixes.rs"]
@@ -90,8 +103,12 @@ mod signup_address;
 mod signup_mails;
 #[path = "e2e_teile/signup_page.rs"]
 mod signup_page;
+#[path = "e2e_teile/statistics_level.rs"]
+mod statistics_level;
 #[path = "e2e_teile/tag_buckets.rs"]
 mod tag_buckets;
+#[path = "e2e_teile/tag_form_signup.rs"]
+mod tag_form_signup;
 #[path = "e2e_teile/templates.rs"]
 mod templates;
 #[path = "e2e_teile/test_leftovers.rs"]
@@ -419,9 +436,9 @@ impl App {
 /// Release code from the text of a test mail.
 fn code_aus(text: &str) -> String {
     let i = text
-        .find("Freigabe-Code: ")
+        .find("Code: ")
         .unwrap_or_else(|| panic!("kein Freigabe-Code in\n{text}"))
-        + "Freigabe-Code: ".len();
+        + "Code: ".len();
     text[i..].chars().take_while(char::is_ascii_digit).collect()
 }
 
@@ -996,9 +1013,9 @@ async fn k_test_mail_nur_an_eine_adresse() {
     );
     // No release through the command line either without the code of the test mail.
     let (ok, _, err) = app.cli_roh(&["approve", &id]);
-    assert!(!ok && err.contains("Freigabe-Code"), "{err}");
+    assert!(!ok && err.contains("Code"), "{err}");
     let (ok, _, err) = app.cli_roh(&["approve", &id, "000000"]);
-    assert!(!ok && err.contains("Freigabe-Code"), "{err}");
+    assert!(!ok && err.contains("Code"), "{err}");
     let code = code_aus(&app.mail_text(&mid).await);
     assert_eq!(app.cli(&["approve", &id, &code]), "1");
 }
@@ -1818,7 +1835,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     assert!(!err, "{text}");
     // Only whoever has read the test mail knows the code; the assistant does not get it.
     assert!(d.get("freigabe_code").is_none(), "{d}");
-    assert!(!text.contains("Freigabe-Code:"), "{text}");
+    assert!(!text.contains("Code:"), "{text}");
     assert!(text.contains("2 angemeldete Empfänger"), "{text}");
     let mid = app
         .mail_id(&pruefer, &format!("[Test] {betreff} (Entwurf)"))
@@ -2986,6 +3003,12 @@ async fn teils_ablehnender_smtp() -> String {
                             .await;
                         continue;
                     }
+                    // A refusal that is about our own mail server, not about the reader.
+                    if !daten && z.to_ascii_uppercase().starts_with("RCPT") && z.contains("relayed")
+                    {
+                        let _ = w.write_all(b"554 5.7.1 Relay access denied\r\n").await;
+                        continue;
+                    }
                     if uw.write_all(z.as_bytes()).await.is_err() {
                         return;
                     }
@@ -3378,7 +3401,7 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     let id = d["id"].as_u64().expect("ID");
     let (err, text, _) = werkzeug("test_mail_senden", json!({"id": id})).await;
     assert!(!err, "{text}");
-    assert!(!text.contains("Freigabe-Code:"), "{text}");
+    assert!(!text.contains("Code:"), "{text}");
     let mid = app.mail_id(&pruefer, &format!("[Test] {betreff}")).await;
     let code = code_aus(&app.mail_text(&mid).await);
     let (err, text, _) = werkzeug("freigeben", json!({"id": id, "freigabe_code": "000000"})).await;
@@ -3894,6 +3917,20 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A small invented PDF with one page; `title` tells two apart. Binary bytes included, so "unchanged" means something.
+fn example_pdf(title: &str) -> Vec<u8> {
+    let mut pdf = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec();
+    pdf.extend_from_slice(
+        format!(
+            "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
+             3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\n4 0 obj<</Title({title})>>endobj\n\
+             trailer<</Root 1 0 R/Info 4 0 R>>\n%%EOF\n"
+        )
+        .as_bytes(),
+    );
+    pdf
+}
+
 /// Test photo like from a phone: 2400×1600, „rotated by 90°“ in Exif (orientation 6) and with a
 /// location, which must not be in the image any more after the import.
 fn handyfoto() -> Vec<u8> {
@@ -3948,6 +3985,10 @@ async fn chat_ablage() -> String {
                 let (kopf, inhalt): (&str, Vec<u8>) = match pfad.split('?').next().unwrap() {
                     "/anhang/foto.jpg" => ("200 OK\r\nContent-Type: image/jpeg", foto.to_vec()),
                     "/anhang/neu.jpg" => ("200 OK\r\nContent-Type: image/jpeg", newer.to_vec()),
+                    "/anhang/flyer.pdf" => (
+                        "200 OK\r\nContent-Type: application/pdf",
+                        example_pdf("Flyer"),
+                    ),
                     "/anhang/notiz.txt" => {
                         ("200 OK\r\nContent-Type: text/plain", b"kein Bild".to_vec())
                     }
@@ -6661,7 +6702,9 @@ async fn recipient_history_says_when_the_confirmation_mail_could_not_be_sent() {
     let (status, j) = app.v_post(&w, "recipients", json!({"email": added})).await;
     assert_eq!(status, 200, "{j}");
     assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
-    assert_eq!(j["grund"], "versand_fehlgeschlagen", "{j}");
+    // Refused for this very address: the answer says why (card 82918C5C).
+    assert_eq!(j["grund"], "unzustellbar", "{j}");
+    assert_eq!(j["reason"], "Dieses Postfach gibt es nicht", "{j}");
     check(staff_history(&app, &w, &added).await, "hinzugefügt");
 
     // Trying again within the lock time: no mail ever went out, so neither history nor answer may suppose one.
@@ -6690,7 +6733,7 @@ async fn recipient_history_says_when_the_confirmation_mail_could_not_be_sent() {
         )
         .await;
     assert_eq!(status, 200, "{j}");
-    assert_eq!(j["ergebnis"], "versand_fehlgeschlagen", "{j}");
+    assert_eq!(j["ergebnis"], "unzustellbar", "{j}");
     check(
         staff_history(&app, &w, &old).await,
         "neue Adresse eingetragen",
@@ -6818,6 +6861,133 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     app.wait_for_outbox().await;
     assert_eq!(app.mails_an(&neu).await.len(), 0);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Card 656D40E8: the form script comes from the newsletter; corrections reach every website without new embed codes,
+/// so the browser asks again after a few minutes and gets `304` while nothing changed.
+#[tokio::test]
+async fn x_form_script_is_served_for_other_websites_and_revalidated() {
+    let app = start_with(None, None, &[]).await;
+    let url = format!("{}/embed/v1.js", app.base);
+    let first = app.http.get(&url).send().await.unwrap();
+    assert_eq!(first.status(), 200);
+    let header = |name: &str| first.headers()[name].to_str().unwrap().to_string();
+    assert_eq!(header("content-type"), "text/javascript; charset=utf-8");
+    assert_eq!(header("cache-control"), "public, max-age=300");
+    assert_eq!(header("access-control-allow-origin"), "*");
+    assert_eq!(header("x-content-type-options"), "nosniff");
+    let etag = header("etag");
+    let script = first.text().await.unwrap();
+    assert!(script.contains("/api/ways/"), "{script}");
+    // Nothing of a placeholder is left, and nothing turns text into code or markup.
+    for forbidden in [
+        "{FIELD",
+        "{SUBMIT",
+        "_LOADER",
+        "__",
+        "innerHTML",
+        "eval(",
+        "new Function",
+    ] {
+        assert!(!script.contains(forbidden), "{forbidden}");
+    }
+    for known in [etag.clone(), format!("\"other\", W/{etag}")] {
+        let again = app
+            .http
+            .get(&url)
+            .header("if-none-match", known)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(again.status(), 304);
+        assert_eq!(again.text().await.unwrap(), "");
+    }
+}
+
+/// Card 656D40E8: without the script a browser posts the form itself and shows the answer as a page. The reader gets a
+/// sentence and a way on instead of JSON, and nothing is stored. The script's own requests keep their JSON.
+#[tokio::test]
+async fn x_form_without_the_script_answers_with_a_readable_page() {
+    let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
+    let mut mcp = app.mcp(&[]);
+    let (err, text, way) = mcp.werkzeug(
+        "optin_way_save",
+        json!({"name": "Ohne Skript", "integration": "domain", "publish": true}),
+    );
+    assert!(!err, "{text}");
+    let url = format!(
+        "{}/api/ways/{}",
+        app.base,
+        way["public_id"].as_str().unwrap()
+    );
+    let email = unique("noscript");
+    let native = |url: String| {
+        app.http
+            .post(url)
+            .header("origin", "https://www.example.test")
+            .form(&[
+                ("email", email.as_str()),
+                ("consent", "on"),
+                ("website", ""),
+            ])
+            .send()
+    };
+    let answer = native(url.clone()).await.unwrap();
+    assert_eq!(answer.status(), 400);
+    let kind = answer.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(kind.starts_with("text/html"), "{kind}");
+    let page = answer.text().await.unwrap();
+    assert!(
+        page.contains("nicht angekommen") && page.contains("nichts gespeichert"),
+        "{page}"
+    );
+    assert!(
+        page.contains(&format!("href=\"{}/subscribe\"", app.base)),
+        "{page}"
+    );
+    assert!(!page.contains("{\"") && !page.contains("<script"), "{page}");
+    // The other way a browser sends a form, and a form that is gone: a page as well.
+    let multipart = app
+        .http
+        .post(&url)
+        .header("content-type", "multipart/form-data; boundary=x")
+        .body(format!(
+            "--x\r\nContent-Disposition: form-data; name=\"email\"\r\n\r\n{email}\r\n--x--\r\n"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert!(multipart.text().await.unwrap().contains("nicht angekommen"));
+    let gone = native(format!("{}/api/ways/gibt-es-nicht", app.base))
+        .await
+        .unwrap();
+    assert_eq!(gone.status(), 404);
+    assert!(
+        gone.text()
+            .await
+            .unwrap()
+            .contains("Dieses Formular gibt es nicht mehr")
+    );
+    app.wait_for_outbox().await;
+    assert!(app.mails_an(&email).await.is_empty(), "nothing may be sent");
+    // Unchanged for the script and older embed codes.
+    let broken = app
+        .http
+        .post(&url)
+        .header("content-type", "text/plain")
+        .body("kaputt")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(broken.status(), 400);
+    let v: serde_json::Value = broken.json().await.unwrap();
+    assert!(
+        v["message"].is_string() && v["fehler"] == v["message"],
+        "{v}"
+    );
 }
 
 /// Card B21060E7: second opt-in way per customer. Create the way (MCP), take the embed code, sign up from a foreign

@@ -1,0 +1,22 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? Made-up data only, please.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version
+      description: Shown by healthcheck.sh
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Installation
+      options: [Docker Compose, Docker Swarm, Other]
+    validations:
+      required: true

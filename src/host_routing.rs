@@ -6,7 +6,7 @@ use crate::link_address::{self, CustomerHost, HostMatch};
 use crate::web::{App, St};
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::{StatusCode, Uri};
+use axum::http::{Method, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 use serde_json::json;
@@ -32,6 +32,10 @@ const API: [&str; 7] = [
     "/api/preregistration/confirm",
     "/api/preregistration/unsubscribe",
 ];
+
+/// Buttons of the reader pages without JavaScript: the form posts the token to the page itself. Opening the page
+/// changes nothing and its script asks the API, so only the post is checked here.
+const FORM_PATHS: [&str; 2] = ["/confirm", "/preregistration/confirm"];
 
 /// Paths that carry a reader token: on a customer address a token only counts for that customer.
 const TOKEN_PATHS: [&str; 6] = [
@@ -140,9 +144,14 @@ async fn customer(a: &App, mut c: CustomerHost, mut req: Request, next: Next) ->
     if !open {
         return not_found();
     }
-    if TOKEN_PATHS.contains(&path.as_str()) {
+    let form = req.method() == Method::POST && FORM_PATHS.contains(&path.as_str());
+    if form || TOKEN_PATHS.contains(&path.as_str()) {
         req = match token_of_this_customer(a, &mut c, req).await {
             Ok(r) => r,
+            // A person sent the button: they get a page, not the answer of the API.
+            Err(r) if form && r.status() == StatusCode::NOT_FOUND => {
+                return crate::web::dead_link_page();
+            }
             Err(r) => return r,
         };
     }

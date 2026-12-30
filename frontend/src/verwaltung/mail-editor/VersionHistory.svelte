@@ -16,6 +16,7 @@
   import type { ListedMedium } from '../media';
 
   let {
+    versionName = 'Textfassung',
     open = $bindable(false),
     versions,
     failed = null,
@@ -29,6 +30,8 @@
     restoreNote,
     restore,
   }: {
+    /** What this mail calls its text version. */
+    versionName?: string;
     open: boolean;
     versions: VersionItem[] | null;
     failed?: string | null;
@@ -162,7 +165,7 @@
       ...words(c),
       ...clean(named(c.text))
         .filter((l) => !c.html?.trim() || !mine.every((m) => m.some((h) => h.includes(l) || l.includes(h))))
-        .map((l) => (c.html?.trim() ? `Textfassung: ${l}` : l)),
+        .map((l) => (c.html?.trim() ? `${versionName}: ${l}` : l)),
     ];
     const a = lines(now).slice(0, 600);
     const b = lines(then).slice(0, 600);
@@ -206,7 +209,7 @@
     ].filter(Boolean);
     if (what.length) return what.join(', ');
     if ((older.html ?? '') !== (newer.html ?? '')) return 'Farben oder Aufbau';
-    return differs(textLines(older.text), textLines(newer.text)) ? 'Textfassung' : '';
+    return differs(textLines(older.text), textLines(newer.text)) ? versionName : '';
   }
   /** Per entry: it is what is there now, or what was changed after it. */
   const notes = $derived(
@@ -242,7 +245,7 @@
     {:else if !versions.length}
       <p class="m-0 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{empty}</p>
     {:else}
-      <div class="grid min-w-0 gap-4 md:grid-cols-[17rem_minmax(0,1fr)] md:items-start">
+      <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[17rem_minmax(0,1fr)] md:items-start">
         <ul class="m-0 flex list-none flex-col gap-2 p-0 {picked === null ? '' : 'max-md:hidden'}" aria-label="Fassungen">
           {#each versions as v, n (v.id)}
             <li>

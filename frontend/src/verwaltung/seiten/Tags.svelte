@@ -110,9 +110,9 @@
         <table class="w-full text-sm">
           <thead class="bg-muted/50 text-left text-muted-foreground">
             <tr>
-              <th scope="col" class="w-80 px-4 py-2.5 font-medium">Name</th>
-              <th scope="col" class="px-4 py-2.5 font-medium {darf ? 'w-40' : ''}">Personen</th>
-              {#if darf}<th scope="col" class="w-96 px-4 py-2.5"><span class="sr-only">Aktionen</span></th>{/if}
+              <th scope="col" class="px-4 py-2.5 font-medium xl:w-80">Name</th>
+              <th scope="col" class="px-4 py-2.5 font-medium {darf ? 'xl:w-40' : ''}">Personen</th>
+              {#if darf}<th scope="col" class="w-px px-4 py-2.5"><span class="sr-only">Aktionen</span></th>{/if}
             </tr>
           </thead>
           <tbody>
@@ -121,8 +121,8 @@
                 <td class="px-4 py-2.5 font-medium [overflow-wrap:anywhere]">{t.name}</td>
                 <td class="px-4 py-2.5">{@render people(t, '')}</td>
                 {#if darf}
-                  <td class="px-4 py-2">
-                    <div class="flex flex-wrap justify-end gap-2">
+                  <td class="px-4 py-2 whitespace-nowrap">
+                    <div class="flex justify-end gap-2 [&_button]:whitespace-nowrap">
                       {@render assign(t, laden)}
                       <Button variant="outline" size="sm" class="min-h-9" aria-label={`„${t.name}“ bearbeiten`} onclick={() => oeffnen(t)}>Bearbeiten</Button>
                     </div>

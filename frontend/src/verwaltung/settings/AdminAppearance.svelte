@@ -9,6 +9,7 @@
   import Feld from '../Feld.svelte';
   import type { ListedMedium } from '../media';
   import Meldung from '../Meldung.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
   import ImageField from './ImageField.svelte';
   import { readable } from './model';
 
@@ -125,7 +126,7 @@
     <div class="flex flex-wrap items-center gap-3">
       <Button type="submit" disabled={running || !loaded}>Speichern</Button>
       <Button type="button" variant="outline" disabled={running || !loaded} onclick={() => (asking = 'reset')}>Auf Standard zurücksetzen</Button>
-      {#if dirty}<span class="text-sm font-medium text-warn" role="status">Ungespeicherte Änderungen</span>{/if}
+      {#if dirty}<span class="text-sm font-medium" role="status"><StatusLabel status="warning" word="Ungespeicherte Änderungen" /></span>{/if}
     </div>
     <p class="m-0 text-xs text-muted-foreground">Zurücksetzen: wieder Name, Logo, Symbol und Farbe des Programms.</p>
   </form>

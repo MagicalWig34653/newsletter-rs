@@ -516,7 +516,7 @@ async fn ganzer_ablauf_bis_zum_werkzeug() {
     let sent = e.mail.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].to, "pruefung@example.test");
-    assert!(!r.body.contains("Freigabe-Code:"), "{}", r.body);
+    assert!(!r.body.contains("Code:"), "{}", r.body);
 }
 
 #[tokio::test]
@@ -571,8 +571,10 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "check_draft".to_string(),
             "contact".to_string(),
             "contacts".to_string(),
+            "domains".to_string(),
             "draft_read".to_string(),
             "draft_versions".to_string(),
+            "form_template".to_string(),
             "groups".to_string(),
             "interessenten".to_string(),
             "mail_server_check".to_string(),
@@ -588,6 +590,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "people".to_string(),
             "person".to_string(),
             "roles".to_string(),
+            "saved_views_list".to_string(),
             "senders".to_string(),
             "signup_mail_read".to_string(),
             "signup_mails".to_string(),

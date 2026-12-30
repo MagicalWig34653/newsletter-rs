@@ -1,13 +1,14 @@
 <script lang="ts">
   import { brand, loadBrand, logoSrc } from './brand.svelte';
   void loadBrand();
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { Tooltip } from 'bits-ui';
   import { ChevronsUpDown, LogOut, Menu, Moon, PanelLeft, Send, UserRound, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { abmelden, app, href, kundeWechseln, teilpfad, type NewsletterShort } from './api.svelte';
-  import { BEREICHE, MENU_GROUPS, bereichZu, sichtbar } from './navigation';
+  import { BEREICHE, MENU_GROUPS, bereichZu, sichtbar, viewsOf } from './navigation';
   import Darstellung from './Darstellung.svelte';
+  import LeftDraftNotes from './LeftDraftNotes.svelte';
 
   let { titel, children }: { titel: string; children: Snippet } = $props();
 
@@ -72,7 +73,7 @@
     for (const m of app.sitzung?.mandanten ?? []) if (m.group) nach.set(m.group, [...(nach.get(m.group) ?? []), m]);
     return [...nach].map(([name, newsletters]) => ({ name, newsletters }));
   });
-  // The four everyday areas: in the top bar on a tablet, in the bottom bar on a phone.
+  // The four everyday areas: in the top bar on a tablet. A phone has them in „Menü“ only.
   const mainAreas = $derived(['uebersicht', 'empfaenger', 'entwuerfe', 'versaende'].flatMap((id) => eintraege.filter((b) => b.id === id)));
   // Nur wer mehrere Newsletter hat, kann sie verwechseln.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
@@ -88,15 +89,15 @@
     return () => m.removeEventListener('change', neu);
   });
 
-  // After every page change: drawer closed, focus on the content.
-  let erster = true;
+  // After every page change: drawer closed, focus on the content. A switch between the two views of „Personen &
+  // Rechte“ keeps the focus on the switch.
+  let previous: string | null = null;
   $effect(() => {
     void app.pfad;
     schublade = false;
-    if (erster) {
-      erster = false;
-      return;
-    }
+    const from = previous;
+    previous = untrack(teilpfad);
+    if (from === null || (viewsOf(from) === 'people' && viewsOf(previous) === 'people')) return;
     void tick().then(() => inhalt?.focus({ preventScroll: true }));
   });
 
@@ -183,14 +184,6 @@
 
 <svelte:window onkeydown={taste} />
 
-{#snippet areas()}
-  {#each mainAreas as b (b.id)}
-    <a class="area" href={href(b.pfad)} aria-current={aktiv?.id === b.id ? 'page' : undefined}>
-      <b.icon size={19} aria-hidden="true" /><span>{b.titel}</span>
-    </a>
-  {/each}
-{/snippet}
-
 <a
   href="#inhalt"
   class="fixed top-[-100px] left-0 z-[100] bg-background p-3 focus:top-0"
@@ -258,8 +251,9 @@
         <select
           class="feld-auswahl absolute inset-0 size-full cursor-pointer text-base text-foreground opacity-0"
           aria-label="Newsletter"
-          onchange={(e) => {
-              if (!kundeWechseln(Number(e.currentTarget.value))) e.currentTarget.value = String(app.sitzung?.mandant.id);
+          onchange={async (e) => {
+              const select = e.currentTarget;
+              if (!(await kundeWechseln(Number(select.value)))) select.value = String(app.sitzung?.mandant.id);
             }}
         >
           {#each ohneGruppe as m (m.id)}
@@ -345,7 +339,7 @@
   <button type="button" class="fixed inset-0 z-30 bg-black/40 lg:hidden" aria-label="Navigation schließen" tabindex="-1" onclick={() => (schublade = false)}></button>
 {/if}
 
-<div class="flex min-h-dvh flex-col lg:transition-[margin] {collapsed ? 'lg:ml-[76px]' : 'lg:ml-[250px]'}" inert={handy && schublade}>
+<div class="flex min-h-dvh flex-col lg:transition-[margin] lg:ml-(--page-left) {collapsed ? 'lg:[--page-left:76px]' : 'lg:[--page-left:250px]'}" inert={handy && schublade}>
   <!-- Tablet and phone only; a laptop has the sidebar. -->
   <header class="app-topbar sticky top-0 z-20 h-[72px] shrink-0 px-2.5 pt-2.5 pb-1.5 lg:hidden">
     <div class="topbar-card flex h-14 items-center gap-0.5 px-2.5">
@@ -361,20 +355,19 @@
       <!-- The choice is out of sight here; the active newsletter must still show. -->
       {#if kunde}<strong class="ml-auto min-w-0 truncate pr-2 text-sm font-semibold sm:ml-2"><span class="sr-only">Newsletter: </span>{kunde}</strong>{/if}
       <nav class="ml-auto hidden shrink-0 gap-0.5 sm:flex [&_.area]:flex [&_.area]:h-11 [&_.area]:items-center [&_.area]:gap-2 [&_.area]:px-3 [&_.area_svg]:hidden md:[&_.area_svg]:block" aria-label="Hauptbereiche">
-        {@render areas()}
+        {#each mainAreas as b (b.id)}
+          <a class="area" href={href(b.pfad)} aria-current={aktiv?.id === b.id ? 'page' : undefined}>
+            <b.icon size={19} aria-hidden="true" /><span>{b.titel}</span>
+          </a>
+        {/each}
       </nav>
     </div>
   </header>
 
   <main id="inhalt" bind:this={inhalt} tabindex="-1" class="app-main mx-auto w-full max-w-6xl flex-1 px-4 pt-3 pb-6 outline-none sm:px-[22px] lg:px-8 lg:pt-[26px] lg:pb-10">
+    <LeftDraftNotes />
     {@render children()}
   </main>
-
-  {#if mainAreas.length}
-    <nav class="bottom-bar [&_.area]:flex [&_.area]:flex-col [&_.area]:items-center [&_.area]:justify-center [&_.area]:gap-[3px] [&_.area]:text-[13px]" aria-label="Hauptbereiche">
-      {@render areas()}
-    </nav>
-  {/if}
 </div>
 
 <Darstellung bind:open={darstellung} />

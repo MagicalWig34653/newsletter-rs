@@ -10,7 +10,259 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   merkt sich der Browser. Dazu stehen Empfänger, Stand der Test-Mail und „Geändert von“ da, auch für den KI-Assistenten.
 - Die kleine Vorschau lädt nichts nach: Bilder erscheinen als graue Fläche in ihrer Größe.
 
+### Fehler behoben: Bestätigungs-Mail steht im Editor so, wie sie ankommt
+- „Mittig“ und „Rechts“ beim Logo sind jetzt auch beim Gestalten zu sehen, und beim Logo oben ist keine Ausrichtung
+  mehr gedrückt, die es gar nicht hat.
+- „Falls der Knopf nicht geht“ kommt in der Mail an, egal wo die Zeile steht. Ohne Knopf sagt der Editor, dass sie fehlt.
+- Fehlt der Bestätigungslink in der Mail, lässt sie sich auch mit selbst geschriebener Textfassung nicht übernehmen.
+- Am Handy bleibt das angetippte Teil über den Einstellungen sichtbar. Am Rechner ist die Mail breiter.
+- Ein neu hochgeladenes Bild ist gleich ausgewählt, ohne zweites Fenster.
+- Platzhalter stehen mit Namen statt mit Codes da.
+- Am Handy steht bei der gesperrten „KI-Hilfe“ wieder ihr Name neben dem Schloss.
+- Ein Klick auf eine einzeilige Zeile wählt sie aus, statt „Baustein einfügen“ zu öffnen.
+
+### Behoben: Senden
+- Ging eine Test-Mail nicht raus, zeigt der Entwurf beim Wiederkommen nicht mehr „Geschickt an …“. Der Code einer früher
+  angekommenen Test-Mail gilt weiter.
+- Ein falscher Code wird direkt am Feld gemeldet.
+- Verwaltung, Test-Mail und Meldungen sagen durchgehend „Senden“ und „Code“.
+
+### Behoben
+- Newsletter wechseln direkt nach dem Tippen in einem Entwurf: Der Text wird erst gespeichert. Gelingt das nicht, fragt
+  die Seite einmal, und wer bleibt, behält Entwurf, Eingabe und Newsletter.
+- „Mails an Leser“ am Rechner: Beim Rollen der Seite verdeckt die Werkzeugleiste die Einstellungen eines Bausteins nicht
+  mehr.
+
+## [1.2.0] – 2026-12-30
+
+### Neu: HTML der Anmeldeformulare selbst bearbeiten
+- Unter „Formulare“ ändern Sie die HTML-Vorlage für alle Formulare oder geben einem Formular eigenes HTML. Die Vorschau
+  daneben zeigt es für Handy und Rechner, leer, mit Fehler und gesendet, auf Wunsch mit dem Aussehen Ihrer Website.
+- Was Sie tippen, wird als Entwurf gespeichert. Erst „Veröffentlichen“ ändert die Website, dann sofort und ohne den Code
+  neu einzufügen. Frühere Versionen lassen sich zurückholen.
+- Dafür bekommt die Website einmal den neuen, zweizeiligen Code („Felder aus dem Newslettersystem“). Überschrift, Knopftext
+  und Einwilligungstext tragen Sie dann am Formular ein. Bestehende Formulare und ihr Code bleiben, wie sie sind.
+- Eigenes Recht „Formular-HTML bearbeiten“. Beim Update bekommt es, wer Rollen verwalten darf.
+- Der KI-Assistent kann dasselbe und veröffentlicht nur nach Rückfrage.
+- Skripte, eingebettete Seiten und fremde Ziele lehnt der Server ab.
+
+### Verbessert: Formular ohne Skript
+- Lädt das Skript eines Formulars nicht, sehen Leser nach dem Absenden einen verständlichen Text statt technischer Zeichen.
+
+### Fehler behoben: Entwurf verlassen, während das Speichern scheitert
+- Wer einen Entwurf verlässt, während das Speichern scheitert oder hängt, erfährt es auf der nächsten Seite und kommt
+  mit „Zurück zum Entwurf“ zum eingegebenen Text zurück. „Abmelden“ speichert vorher zu Ende. Vor Abmelden,
+  Newsletter-Wechsel und dem Schließen des Tabs kommt dann eine Rückfrage.
+
+### Fehler behoben: Häkchen, Fassungen und Suchfeld
+- Das Suchfeld unter „Empfänger“ bleibt auch mit gesetztem Filter breit genug für eine Adresse.
+- Brechen Sie die Bestätigung beim Ändern einer Rolle ab, zeigt das Häkchen wieder, was gespeichert ist.
+- Lange Betreffe unter „Frühere Fassungen“ sind auf dem Handy nicht mehr am Rand abgeschnitten.
+
+### Schreiben, prüfen, senden: nur der nächste Schritt
+- Die Übersicht führt mit „Weiterschreiben“ oder „Neuen Newsletter schreiben“; Zahlen und Verlauf klappt man auf.
+- Im Entwurf steht zuerst die Mail. Vor der Test-Mail gibt es nur „Test-Mail an mich“, danach Code und „Senden“.
+- Selten Gebrauchtes (andere Ansichten, Vollbild, KI-Hilfe, Fassungen) steht unter „⋯“, Bausteine unter „+ Baustein“.
+- Die Vorschau im Entwurf nutzt am Rechner die ganze Höhe des Fensters.
+- Entwürfe haken Sie nach „Auswählen“ an. Statt „versenden“ und „freigeben“ heißt es „senden“.
+
+### Domains & Website: DNS-Einträge je Domain
+- Je Domain steht eine Karte mit den nötigen DNS-Einträgen zum Kopieren und dem Stand je Eintrag (gefunden, fehlt,
+  falsch, nicht geprüft). „Jetzt prüfen“ fragt sofort, zusätzlich prüft das System jeden Tag von selbst.
+- Die Liste der Einträge steht nur noch hier. Unter „Absender“ bleiben der Stand (in Ordnung, fehlt, falsch, nicht
+  geprüft) und ein Link direkt zur Karte der Domain.
+- „Domain hinzufügen“ bereitet eine Domain vor. Entfernen geht nur, solange nichts sie nutzt.
+- Auf der Karte einer neuen Domain steht der nächste Schritt („Absender anlegen“) mit Knopf.
+- „Einträge kopieren“ gibt die offenen DNS-Einträge als fertigen Text zum Weitergeben aus. Jede Zeile nennt ihren Zweck
+  (SPF, DKIM, DMARC, MX). Ohne Antwort des Namensdienstes wird kein Wert angeboten, der einen vorhandenen Eintrag
+  ersetzen könnte.
+- Fehlt bei einer genutzten Domain ein Eintrag, steht das mit ihrem Namen auch in der Übersicht. Der Assistent kann dasselbe.
+- Gibt der Namensdienst keine verlässliche Antwort, heißt es „nicht geprüft“, nie „in Ordnung“. Das gilt auch für die
+  Prüfung unter „Absender“.
+
+### Der Link in der Mail bestätigt sofort
+- Wer den Bestätigungs-Link antippt, ist ohne zweiten Klick angemeldet. Die Seite prüft dafür unsichtbar mit der
+  Torwache; der Knopf erscheint nur ohne JavaScript oder wenn die Prüfung nicht klappt. Das reine Abrufen der Adresse
+  bestätigt niemanden. Gilt für Newsletter-Anmeldung und Tag-Vormerkung, auch auf eigener Domain.
+- Grenze der Prüfung: Sie hält Programme auf, die Links nur abrufen oder sich als Automat zu erkennen geben. Ein
+  Programm, das sich als Mensch ausgibt oder den Knopf drückt, bestätigt trotzdem.
+- Ein zweites Öffnen zeigt „Sie sind schon angemeldet“ statt „Link nicht mehr gültig“.
+- Der Nachweis der Einwilligung hält fest, ob nach Sicherheitsprüfung oder per Knopf bestätigt wurde.
+- **Eigene Website (PHP):** Damit auch dort ohne Klick bestätigt wird, die PHP-Bibliothek und `newsletter.php` neu
+  hochladen. Ohne Update bleibt der Knopf wie bisher.
+
+### Adressen
+- Vertippte oder nicht existierende Domains werden beim Eintragen und Ändern einer Adresse erkannt (Anmeldeseite,
+  Formulare, Website-Anbindung, Verwaltung, Assistent). Im Zweifel wird die Adresse angenommen. Der Import nennt die
+  betroffenen Zeilen im Probelauf und übernimmt sie trotzdem. Der Server fragt dafür seinen DNS-Resolver.
+
+### Fehler behoben: Eintragung über ein Formular mit Tag
+
+- Wer den Tag schon hatte, aber nicht (mehr) im Newsletter war (zum Beispiel als „falsch zugeordnet“ entfernt),
+  bekam beim erneuten Eintragen keine Mail. Jetzt kommt die Bestätigungs-Mail wie bei jeder Anmeldung.
+- Der Satz am Häkchen eines Formulars mit Tag nennt jetzt den Newsletter. **Schon eingebaute Formulare:** den Code
+  neu auf der Website einsetzen.
+
+### Fehler behoben: Mail-Editor fragt nicht mehr ständig nach
+- Ein offener Entwurf mit Bausteinen wurde etwa viermal pro Sekunde neu aufgebaut, auch wenn niemand tippte. Jetzt nur
+  noch nach einer Änderung. Das entlastet Server und Rechner.
+
+### Fehler behoben: Warnungen wieder rot
+- „Änderung noch nicht übernommen“ und „geht gerade nicht raus“ sind wieder rote Schilder mit weißer Schrift. In 1.1.1
+  waren sie grau und leicht zu übersehen. „ausgeschaltet“ bleibt grau.
+- „Achtung: Mindestens ein Formular läuft ohne Schutz“ unter „Schutz vor Bots“ ist auch in der einfachen Ansicht rot.
+
+### Fehler behoben: Einstellungen luden nicht zu Ende
+- Wer unter „Einstellungen“ einen Bereich antippte, während die Seite noch lud, sah dauerhaft nur Platzhalter. Jetzt
+  erscheint der Bereich, sobald die Einstellungen da sind.
+
+### Mails an Leser: „Gestalten“ zeigt Logo und Fuß
+- Unter „Gestalten“ steht um die Bausteine der feste Rahmen der fertigen Mail: oben das Logo, unten Kontaktdaten,
+  Impressum und Datenschutz (bei Mails auch, warum sie kommt), mit denselben Abständen. Das gilt auch für die Seiten.
+- Der Rahmen lässt sich nicht bearbeiten; ein Antippen sagt, wo man Logo und Kontaktdaten ändert. Der graue Satz
+  „Unten kommen immer dazu …“ ist damit weg. Eigenes HTML bleibt, wie es ist. Bei der Bestätigungs-Mail sind Logo
+  und Fuß eigene Bausteine (siehe unten).
+- Der Hinweis nach dem Antippen rückt immer ins Bild, auch wenn der Fuß am Handy unter dem Bildrand endet.
+
+### Newsletter-Gruppen: wer Zugriff bekommt
+- „Gruppe ändern“ nennt vor dem Speichern, wer dadurch Zugriff auf den Newsletter bekommt oder verliert, mit Rollen.
+  Der KI-Assistent nennt dieselben Personen.
+- Wer alle Newsletter verwaltet, sieht auf der Seite „Newsletter“ je Zeile die Zahl der Angemeldeten und der Personen
+  mit Zugriff.
+
+### Übersicht „Einfach“ mit Kacheln
+- Statt Sätzen stehen dort sechs Kacheln: Empfänger, Neu dabei, Noch offen, Abgemeldet, Unzustellbar und Alle
+  Adressen, darunter der letzte Versand. Antippen öffnet die Empfängerliste mit genau dieser Zahl.
+- Die Empfängerliste hat dafür den Status-Filter „Angemeldet, auch unzustellbar“.
+
+### Fehler behoben: entfernte Personen beim Update
+- Wer schon unter einer älteren Fassung den letzten Zugang verloren hat, erscheint beim Update nicht mehr beim ersten
+  Newsletter. Die Fassungen 0.29.0 bis 1.1.1 taten das beim Update noch einmalig.
+- Wer dort bereits wieder aufgetaucht ist („Keine Rolle – darf nichts“), bleibt in der Liste. „Entfernen“ beim einzigen
+  Newsletter sperrt nur den Zugang. Aus der Liste nimmt die Person, wer alle Newsletter verwaltet: auf der Personenseite
+  einen anderen Newsletter hinzufügen, dann beim ersten „Entfernen“.
+- Ein Rückweg auf 0.28.0 oder älter kann solche Personen weiterhin eintragen: Diese Fassungen tun das beim Start selbst.
+
+### Fehler behoben: Vorlagen im Assistenten bei mehreren Newslettern
+- Wer mehrere Newsletter hat, konnte im Assistenten nicht angeben, für welchen eine Vorlage gilt. Die
+  Vorlagen-Werkzeuge nehmen den Newsletter jetzt an; erlaubt ist nur, wofür die Person eine Rolle hat.
+
+### Fehler behoben: Logo und Vorschaubild unter „Medien“
+- Ein Bild, das als Logo, Symbol oder Vorschaubild für geteilte Links gewählt ist, lässt sich unter „Medien“ wieder
+  löschen. Die Nachfrage sagt, wo es verwendet wird und was danach dort steht.
+- Die Medienliste und die Seite des Bildes nennen diese Verwendungen statt „Noch nicht verwendet“.
+- Im Dialog „Gruppe ändern“ ist „Gruppe“ jetzt als Auswahlfeld erkennbar und am Handy groß genug.
+
+### Bestätigungs-Mail: alles antippen und ändern
+- Unter „Gestalten“ ist jedes Teil der Bestätigungs-Mail ein eigener Baustein: Logo, Texte, Knopf, „Warum diese Mail“,
+  Kontakt, Impressum und Datenschutz sowie Hintergrund und Breite der Mail. Alles lässt sich ändern, verschieben und
+  löschen. Vorschau, Test-Mail und echte Mail sind gleich; die Textfassung folgt.
+- Vorhandene Mails sehen nach dem Update aus wie vorher. Ohne Bestätigungslink lässt sich nichts übernehmen; fehlen
+  Impressum oder Datenschutz, steht nur ein Hinweis da.
+- Gilt für die Bestätigungs-Mail aus Bausteinen. Eigenes HTML und reine Textfassungen bleiben, wie sie sind; die
+  anderen Mails an Leser folgen später.
+
+## [1.1.1] – 2026-12-29
+
+### Status überall als Symbol mit Wort
+- DNS- und Signatur-Prüfung, Mailserver, Spam-Einschätzung, Versände, Personen und Schutz vor Bots zeigen ihren Status
+  mit demselben Symbol und Wort, hell und dunkel. Ein DNS-Hinweis steht auch in der Absender-Liste als Hinweis.
+- Beim Laden von DNS-Prüfung, Verbindungs-Prüfung und Übersicht springt nichts mehr.
+
+### Statistiken „Einfach“ oder „Ausführlich“
+- Auf der Seite einer Person unter „Personen & Rechte“ wählen Sie „Einfach“ oder „Einfach und ausführlich“. Wer beim
+  Update schon da ist, sieht weiter alles; neu angelegte Personen beginnen mit „Einfach“.
+- „Einfach“ zeigt auf Übersicht, Versandbericht und „Schutz vor Bots“ wenige Zahlen in ganzen Sätzen, ohne Diagramme,
+  Adressen und Einstellungs-Reiter. Wichtige Warnungen bleiben.
+- Mit beiden Stufen wechseln Sie oben auf jeder dieser Seiten zwischen „Einfach“ und „Ausführlich“.
+- Die Stufe gilt in allen Newslettern, auch für den KI-Assistenten der Person.
+- Sind Anmeldungen nicht angekommen, weil sie von einer nicht erlaubten Website kamen, steht das unter „Bitte prüfen“.
+
+### Eingefügte Mails sehen als Bausteine aus wie vorher
+- „In Bausteine umwandeln“ übernimmt jetzt Hintergrund, Rahmen, runde Ecken, Abstände, Schrift und Farben, Kästen,
+  Spalten und Zeitpläne. Texte und Links bleiben immer erhalten.
+- Sieht es noch nicht richtig aus, baut „Mit Claude nachbauen“ die Mail neu. Nur dann geht der Inhalt an Claude;
+  übernommen werden nur geprüfte Bausteine.
+- Neu im Baukasten: „Aussehen“ bei jedem Baustein, „Aussehen der ganzen Mail“ und der Baustein „Zeitplan“.
+- Auch Mails ohne eigene Schrift oder Fläche sehen danach aus wie vorher; Abstände am Handy bleiben.
+- Die Fußzeile mit dem Abmeldelink ist auch unter dunklen Mails lesbar.
+- Behoben: „Text ändern“ brach ab, wenn ein Textstück mit Ü, Ä, Ö oder „ begann.
+### Adressen: Status-Symbole nachgebessert
+- Am Handy steht das Symbol links vor der Adresse und liegt nicht mehr auf dem Text daneben. Die Symbole sind etwas
+  größer, das Wort erscheint dunkel hinterlegt.
+
+### Personen & Rechte
+- Eine Person öffnet man jetzt mit einem Klick (oder mit der Tastatur) auf ihre Kachel; den Knopf „Bearbeiten“ gibt
+  es nicht mehr.
+- Der Umschalter Personen/Rollen ist nur noch so breit wie seine Einträge. Beim Wechsel gleitet die Markierung zum
+  neuen Eintrag, die Seite bleibt stehen.
+
+### Unbestätigte Adressen erneut einladen
+- Auf der Seite jeder Adresse, die noch nicht bestätigt ist, steht „Bestätigungs-Mail erneut senden“, auch wenn nie eine
+  Mail zurückkam. Bei mehreren Newslettern geht die Mail zu dem, auf den die Adresse wartet; sind es mehrere, wird
+  gefragt. Zwischen zwei Mails liegen weiterhin mindestens 15 Minuten.
+
+### Gespeicherte Ansichten auf „Empfänger“
+- Wer die Liste gefiltert hat, speichert den Filter unter einem Namen und ruft ihn über „Ansicht“ wieder auf, mit der
+  aktuellen Zahl der Empfänger. Eine Ansicht gilt nur für die eigene Person oder für alle dieses Newsletters.
+- Umbenennen, neu speichern und löschen: wer die Ansicht angelegt hat; geteilte Ansichten auch, wer den Newsletter
+  verwaltet. Der Assistent kann dasselbe mit denselben Rechten.
+- Ist gefiltert und noch nicht gespeichert, steht neben der Auswahl „Als Ansicht speichern“. Eine Ansicht zu
+  überschreiben fragt vorher nach und lässt sich zurücknehmen.
+
+## [1.1.0] – 2026-12-27
+
+### Adressen: Status als farbiges Symbol
+- In der Liste steht statt des Worts ein Symbol in Statusfarbe. Das Wort erscheint beim Überfahren, Antippen und mit
+  der Tastatur. Dieselben Symbole stehen im Status-Filter und auf der Seite einer Adresse vor dem Wort.
+
+### Bestätigungs-Mails, die nicht ankommen
+- Kommt eine Bestätigungs-Mail zurück oder lehnt der Mailserver sie sofort ab, steht die Adresse auf „unzustellbar“,
+  mit dem Grund in einfachen Worten und dem nächsten Schritt auf ihrer Seite. Liste, Übersicht und KI-Assistent zeigen
+  dasselbe. An solche Adressen geht kein Newsletter; gelöscht wird nichts.
+- Das gilt für Mails, die nach dem Update verschickt werden. Wartet eine ältere Adresse vergeblich, tragen Sie sie
+  unter „Empfänger hinzufügen“ noch einmal ein.
+
+### Seiten: „Text ändern“ direkt in der Seite
+- Die Seiten unter „Mails an Leser“ haben jetzt wie die Mails den Reiter „Text ändern“: Titel, Texte, Knöpfe und die
+  Wörter des Anmeldeformulars lassen sich direkt in der Seite tippen.
+
+### Anzeige und Lesbarkeit
+- Knöpfe, die etwas löschen, sind rot, nicht erst beim Darüberfahren. Erledigte Schritte vor der Freigabe tragen
+  einen grünen Haken.
+- Nichts mehr ist seitlich abgeschnitten: „Personen & Rechte“ am Handy mit langen Namen, die Tabellen unter „Tags“
+  und „Empfänger“ am kleinen Laptop, die Zahlen zu den Schaubildern und die Werkzeugleiste unter „Mails an Leser“
+  (dort ohne grauen Kasten).
+- Lange Namen, Absender und Adressen stehen ganz da statt mit „…“.
+- Safari: Die Seite eines Bildes in „Medien“ mit Abrufen lädt wieder.
+- Das Protokoll schreibt bei genau einem Empfänger „1 Sendung“ statt „1 Sendungen“.
+- Safari und iPhone: Verkleinerte Mails (Vorschau der Leser-Mails, „Text ändern“, „In Bausteine umwandeln“) füllen
+  ihren Rahmen; bisher standen sie dort nur halb so breit.
+
+### Verwaltung am Handy
+- Die Leiste am unteren Rand ist weg, sie doppelte das „Menü“ oben. Alle Bereiche stehen wie bisher im Menü; die
+  Auswahlleiste sitzt jetzt ganz unten. Am Tablet bleiben die vier Knöpfe oben.
+
+### Neue Lizenz
+- Ab dieser Version steht das Newslettersystem unter der AGPLv3 statt MIT. Für Ihren Betrieb ändert sich
+  nichts. Wer eine geänderte Fassung anderen anbietet, auch nur über das Netz, muss deren Quelltext mitgeben. Die
+  PHP-Bibliothek für Ihre Website bleibt unter MIT.
+
+### PDFs in „Medien“
+- Unter „Medien“ laden Sie auch PDFs hoch (Flyer, Aushänge, höchstens 15 MB). Sie bleiben, wie sie sind, und haben
+  einen festen Link über Ihre Adresse für E-Mails.
+- Im Entwurf verlinken Sie ein PDF im Text- oder Knopf-Baustein. Es hängt nie an der Mail. Dasselbe geht über den
+  KI-Assistenten.
+- Wer die PHP-Bibliothek auf der eigenen Website nutzt, lädt `newsletter.php` neu, damit PDFs beim Speichern einen
+  passenden Dateinamen haben.
+
+### Übersicht anpassen
+- Übersicht „Anpassen“: Jede Person verschiebt, vergrößert, entfernt und ergänzt ihre Kacheln selbst, je Newsletter;
+  auch über den Assistenten.
+
 ### Editor
+- Auch unter „Text ändern“ Getipptes bleibt erhalten, wenn man sofort die Seite wechselt. Bisher ging es ohne
+  Hinweis verloren; beim angehaltenen Versand und unter „Mails an Leser“ kommt jetzt eine Rückfrage.
 - Beim Anlegen oder Anklicken eines Bausteins stehen seine Einstellungen wieder von oben da; bisher war am Rechner
   unter Umständen „Bild wählen“ weggerollt.
 - Wer direkt nach dem Tippen die Seite wechselt, verliert die letzte Eingabe nicht mehr, und „Entwürfe“ zeigt gleich den neuen Stand.

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
-  import { CircleCheck, LayoutGrid, List, PencilLine, Plus, UserRound } from '@lucide/svelte';
+  import { onMount, tick, untrack } from 'svelte';
+  import { CircleCheck, LayoutGrid, List, UserRound } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Checkbox } from '$lib/components/ui/checkbox';
   import { Input } from '$lib/components/ui/input';
@@ -15,10 +15,11 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
-  import PickTemplate from '../PickTemplate.svelte';
   import SelectableCard from '../SelectableCard.svelte';
   import SelectionBar from '../SelectionBar.svelte';
+  import StatusLabel from '../StatusLabel.svelte';
   import { Selection } from '../selection.svelte';
+  import { leftDrafts } from '../left-drafts.svelte';
 
   let liste = $state<Draft[] | null>(null);
   let fehler = $state<string | null>(null);
@@ -73,6 +74,12 @@
   // Only drafts this person may edit have a tick.
   const editable = $derived(hits.filter((v) => v.editable).map((v) => v.id));
   const chosen = $derived((liste ?? []).filter((v) => selection.has(v.id)));
+  // Ticks only after "Auswählen": most visits open one draft.
+  let selecting = $state(false);
+  function stop() {
+    selecting = false;
+    clear();
+  }
 
   async function laden() {
     fehler = null;
@@ -82,6 +89,11 @@
     else fehler = r.fehler;
   }
   onMount(laden);
+  // A draft that was left and got stored only now: the list still shows the state from before.
+  const storedAtStart = leftDrafts.storedCount;
+  $effect(() => {
+    if (leftDrafts.storedCount > storedAtStart) untrack(() => void laden());
+  });
 
   // A result belongs to the action that made it: a new tick or action ends it.
   const toggle = (id: number, on: boolean) => { notice = null; selection.toggle(id, on); };
@@ -89,6 +101,7 @@
   const clear = () => { notice = null; selection.clear(); };
 
   async function reload() {
+    selecting = false;
     selection.clear();
     await laden();
   }
@@ -114,20 +127,26 @@
   }
 </script>
 
-<Kopf titel="Entwürfe" text="Newsletter schreiben, in der Vorschau ansehen, Test-Mail schicken und freigeben. Nach der Freigabe steht er unter „Versände“.">
+<Kopf titel="Entwürfe" text="Gesendete Newsletter stehen unter „Versände“.">
   {#snippet aktionen()}
     {#if app.darf('versand.bearbeiten')}
-      <PickTemplate />
-      <Button href={href('/drafts/new')}><Plus size={16} aria-hidden="true" />Neuer Entwurf</Button>
+      <Button class="max-lg:h-11 max-sm:flex-1" href={href('/drafts/new')}>Neuen Newsletter schreiben</Button>
     {/if}
   {/snippet}
 </Kopf>
+
+{#if liste && !app.darf('versand.bearbeiten')}
+  <div class="mb-4"><Meldung art="warnung">Sie können die Entwürfe ansehen. Schreiben und ändern darf eine Person mit dem Recht „Versand bearbeiten“.</Meldung></div>
+{/if}
 
 {#if notice}<div class="mb-4 outline-none" tabindex="-1" bind:this={noticeBox}><Meldung art={notice.art}>{notice.text}</Meldung></div>{/if}
 
 {#snippet facts(v: Draft)}
   <span class="min-w-0 [overflow-wrap:anywhere]">{v.tags_label ?? 'Alle Abonnenten'} · {zahl(v.recipients)} Empfänger</span>
-  <span class="justify-self-start rounded-sm border px-2 py-0.5 text-xs font-medium {v.tested ? 'bg-muted text-foreground' : 'border-dashed'}">{testState(v.tested)}</span>
+  <span class="flex flex-wrap items-center gap-2 justify-self-start">
+    <StatusLabel status="neutral" word="Entwurf" class="min-h-6 text-[13px] font-medium" />
+    <span class="rounded-sm border px-2 py-0.5 text-xs font-medium {v.tested ? 'bg-muted text-foreground' : 'border-dashed'}">{testState(v.tested)}</span>
+  </span>
   <span class="min-w-0 [overflow-wrap:anywhere]">{v.changed_by ? `Geändert von ${v.changed_by}` : 'Geändert'} · {shortMoment(v.changed_at)}</span>
 {/snippet}
 
@@ -136,7 +155,7 @@
     <Ladefehler text={fehler} erneut={laden} />
   {:else if liste?.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-      Noch keine Entwürfe. {#if app.darf('versand.bearbeiten')}Mit „Neuer Entwurf“ beginnt der nächste Newsletter.{' '}{/if}Schon verschickte Newsletter stehen unter <a class="font-medium underline underline-offset-4" href={href('/campaigns')}>Versände</a>.
+      Noch kein Entwurf.{#if app.darf('versand.bearbeiten')}{' '}Legen Sie oben Ihren ersten an.{/if} Schon gesendete Newsletter stehen unter <a class="font-medium underline underline-offset-4" href={href('/campaigns')}>Versände</a>.
     </div>
   {:else}
     <!-- Filter chips come after the view switch, so that it keeps its place in the first row. -->
@@ -160,12 +179,16 @@
           <Dialog.Footer><Button variant="outline" onclick={() => (filterOpen = false)}>Abbrechen</Button></Dialog.Footer>
         {/if}
       </FilterBar>
+      <!-- In this row and not in the head: it arrives with the drafts and must not push them down on a phone. -->
+      {#if editable.length}
+        <Button variant="ghost" class="order-2 max-lg:-my-0.5 max-lg:h-11" aria-pressed={selecting} onclick={() => (selecting ? stop() : (selecting = true))}>{selecting ? 'Fertig' : 'Auswählen'}</Button>
+      {/if}
     </div>
-    <!-- Filters and ticks already stand while the drafts load, so that nothing moves when they arrive. -->
-    {#if liste ? editable.length : app.darf('versand.bearbeiten')}
+    <!-- Filters already stand while the drafts load, so that nothing moves when they arrive. -->
+    {#if selecting}
       <label class="mb-2 flex min-h-10 w-fit cursor-pointer items-center gap-2 pr-2 text-sm">
         <span class="flex w-11 shrink-0 justify-center">
-          <Checkbox disabled={!liste} checked={!!liste && selection.all(editable)} indeterminate={!selection.all(editable) && selection.some(editable)} onCheckedChange={(on) => toggleAll(on)} />
+          <Checkbox checked={selection.all(editable)} indeterminate={!selection.all(editable) && selection.some(editable)} onCheckedChange={(on) => toggleAll(on)} />
         </span>
         Alle auswählen
       </label>
@@ -181,7 +204,7 @@
       <div class="page-scroll">
         <ul class="m-0 grid list-none gap-3 p-0 {view === 'tiles' ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3' : 'grid-cols-1'}" data-view={view}>
           {#each shown as v (v.id)}
-            <SelectableCard tile={view === 'tiles'} column={editable.length > 0} selectable={!!v.editable} checked={selection.has(v.id)} label={`Entwurf „${v.betreff}“ auswählen`} onchange={(on) => toggle(v.id, on)}>
+            <SelectableCard tile={view === 'tiles'} column={selecting} selectable={selecting && !!v.editable} checked={selection.has(v.id)} label={`Entwurf „${v.betreff}“ auswählen`} onchange={(on) => toggle(v.id, on)}>
               {#if view === 'tiles'}
                 <a class="flex min-w-0 flex-1 flex-col gap-2 rounded-xl" href={href(`/drafts/${v.id}`)}>
                   <span class="block aspect-[4/3]"><DraftPreview id={v.id} subject={v.betreff} /></span>
@@ -193,7 +216,7 @@
               {:else}
                 <a class="flex min-w-0 flex-1 items-start gap-3 rounded-xl p-2 lg:items-center" href={href(`/drafts/${v.id}`)}>
                   <span class="block h-20 w-20 shrink-0 sm:w-28"><DraftPreview id={v.id} subject={v.betreff} /></span>
-                  <span class="grid min-w-0 flex-1 gap-1 text-sm text-muted-foreground lg:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_11rem_minmax(0,1.3fr)] lg:items-center lg:gap-4">
+                  <span class="grid min-w-0 flex-1 gap-1 text-sm text-muted-foreground lg:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_14rem_minmax(0,1.3fr)] lg:items-center lg:gap-4">
                     <b class="line-clamp-2 text-base leading-6 text-foreground [overflow-wrap:anywhere]" data-testid="subject" title={v.betreff}>{v.betreff}</b>
                     {@render facts(v)}
                   </span>
@@ -207,7 +230,7 @@
         {/if}
       </div>
     {/if}
-    <SelectionBar count={chosen.length} onclear={clear}>
+    <SelectionBar count={chosen.length} onclear={stop}>
       {#snippet actions()}
         {#if app.darf('superadmin')}
           <Assign type="campaign" size="default" label="Newsletter zuweisen" ids={selection.ids} what={chosen.length === 1 ? `Entwurf „${chosen[0].betreff}“` : `${chosen.length} Entwürfe`} ondone={assigned} />

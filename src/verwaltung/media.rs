@@ -47,12 +47,13 @@ fn refusal(r: Refusal) -> Response {
         Refusal::Confirm(uses) => api(
             StatusCode::CONFLICT,
             json!({
-                "fehler": "Das Bild wird verwendet.",
+                "fehler": "Die Datei wird verwendet.",
                 "confirm_needed": true,
                 "used_in": uses.used_in,
                 "hidden": uses.hidden,
                 "logo": uses.logo,
                 "symbol": uses.symbol,
+                "link_preview": uses.link_preview,
             }),
         ),
         Refusal::Locked => fehler(StatusCode::FORBIDDEN, crate::media::LOCKED_MESSAGE),
@@ -79,10 +80,11 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let (media, used_bytes, uses, fetches) = match tokio::try_join!(
+    let (media, used_bytes, uses, appearance, fetches) = match tokio::try_join!(
         st.media(),
         st.media_bytes(),
         st.media_use_counts(),
+        st.media_appearance_uses(),
         st.media_fetch_totals()
     ) {
         Ok(v) => v,
@@ -95,6 +97,11 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
                 let mut v = one(&a, &basis, m);
                 v["uses"] = json!(uses.get(&m.id).copied().unwrap_or(0));
                 v["fetches_total"] = json!(fetches.get(&m.id).copied().unwrap_or(0));
+                let (logo, symbol, link_preview) =
+                    appearance.get(&m.id).copied().unwrap_or_default();
+                v["logo"] = json!(logo);
+                v["symbol"] = json!(symbol);
+                v["link_preview"] = json!(link_preview);
                 v
             })
             .collect::<Vec<_>>(),
@@ -117,6 +124,7 @@ async fn with_uses(a: &App, s: &Sitzung, id: u64) -> Result<Value, Response> {
     v["hidden"] = json!(uses.hidden);
     v["logo"] = json!(uses.logo);
     v["symbol"] = json!(uses.symbol);
+    v["link_preview"] = json!(uses.link_preview);
     v["in_sent"] = json!(uses.in_sent);
     v["own_address"] = json!(own_address);
     v["can_edit"] = json!(s.zugriff.has("versand.bearbeiten"));

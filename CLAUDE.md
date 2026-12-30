@@ -34,6 +34,8 @@
 - `make layout-images` – every administration page at 1440×900 and 1280×800, light and dark (`docs/bilder/layout/`),
   also the browser test that no overview page needs vertical scrolling
 - `make release-images` – every administration page on laptop, tablet and phone, light and dark, with dialogs, empty and loading lists (`target/release-images/`)
+- `make overview-images` – overview with its charts and arranging it (`docs/bilder/overview/`, `docs/bilder/overview-layout/`),
+  also two browser tests
 - `make bilder-anmeldung` – images of sign-in with password (`docs/bilder/anmeldung/`), also a browser test
 - `make spam-check-images` – spam assessment on the draft, all states (`docs/bilder/spam-check/`), also a browser test
 - `make bilder-tags` – images of tags and preregistration including states (`docs/bilder/tags/`), also a browser test
@@ -41,6 +43,9 @@
   browser test
 - `make editability-images` – edit later (rights group, newsletter name, paused and sent campaigns), all states
   (`docs/bilder/editability/`), also a browser test
+- `make write-send-images` – overview, drafts, draft and report on the way from writing to sending, phone, tablet and
+  computer, light and dark, with empty, loading, error and no-rights states (`target/write-send-images/`), also a
+  browser test
 - `make draft-editor-images` – draft view, all states (`docs/bilder/draft-editor/`), also a browser test
 - `make audit-log-images` – audit log with filters, one opened entry and all states (`docs/bilder/audit-log/`), also a
   browser test
@@ -63,6 +68,8 @@
   (`target/signup-address-images/`), also a browser test
 - `make schedule-images` – scheduled send (plan, change, cancel, goes out by itself), 390 px and desktop, light and
   dark (`target/scheduled-send-images/`), also a browser test
+- `make form-template-images` – HTML of the sign-up forms (editor, preview in three states, publishing, versions, own
+  HTML of a form), 390 px and desktop, light and dark (`target/form-template-images/`), also a browser test
 - `make rights-images` – images of the limits when granting and removing rights (`docs/bilder/rights/`)
 - `make signup-mail-images` – images of the page “Mails an Leser” (mails and pages to readers) including states (`docs/bilder/signup-mails/`), also a browser test
 - `make system-mail-images` – the four system mails and reader pages as readers get them, phone and desktop, light and
@@ -73,6 +80,8 @@
   and new state) into before/after clips (needs ffmpeg and img2webp)
 - `make customer-domain-images` – images of the address in e-mails (settings, form dialog, reader page on the
   customer address), light and dark, phone and computer (`docs/bilder/kundendomain/`)
+- `make domain-images` – domain cards with their DNS entries (empty, adding, entries, not checked), 390 px and desktop,
+  light and dark (`docs/bilder/domains/`), also a browser test
 - `make bilder-mandanten` – images of the customer interface, light and dark (`docs/bilder/mandanten/`)
 - `make bilder-node` – screens for the preferred node (settings.sh selection, setup.sh overview, dry run) light and dark
   to `docs/bilder/deploy/swarm-node-*.png`
@@ -80,11 +89,19 @@
   and dark (`target/access-images/`), also a browser test
 - `make page-loading-images` – no page stays in its loading state: message with „Erneut versuchen“ when no usable answer comes,
   390 px and desktop, light and dark (`target/page-loading-images/`), also a browser test
+- `make statistics-images` – statistics „Einfach“ and „Einfach und ausführlich“ (overview, send report, bot protection,
+  page of a person; fill states), 390 px and desktop, light and dark (`target/statistics-images/`), also a browser test
+- `make domain-check-images` – hint for a mistyped mail domain (signup page, embed form, administration, import preview),
+  390 px and desktop, light and dark (`docs/bilder/domain-check/`), also a browser test
 - `make symbol-images` – symbol of a newsletter on its reader pages (settings card, reader page, tab and home screen) to
   `target/symbol-images/`, also a browser test
+- `make phone-menu-images` – phone without a bottom bar (areas through „Menü“, selection bar at the lower edge, loading),
+  light and dark, WebKit (`target/phone-menu-images/`), also a browser test
 - `make ui-check` – click-through of every page, dialog and button in Chromium, Firefox and WebKit with measurements
   and contact sheets (full matrix: workflow “UI check”). Without a reviewed report in `docs/releases/ui-check/` a
   release tag builds nothing (`scripts/release-gate.mjs`)
+- `make undeliverable-images` – confirmation mails that did not arrive (all states, phone, tablet and desktop, light and dark, captioned)
+  (`target/undeliverable-images/`), also a browser test
 - `make konzept-pdf` – `docs/konzept/verwaltung.md` as PDF (without Docker); rebuild after every concept change and
   attach it to the card, do not commit
 - `make update-probe` – update and rollback from the oldest supported state v0.12.0 (published old image,

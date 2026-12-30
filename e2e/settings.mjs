@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, useWideFont, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { statusPictures } from './status-appearance.mjs';
 
 const { BASE, ADMIN_LINK, MAILPIT_API, SETTINGS_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && ADMIN_LINK && MAILPIT_API && DB_CONTAINER && DB_NAME, 'environment incomplete');
@@ -232,7 +233,8 @@ assert.match(await shown(), /logo-hell/);
 assert.match(await style(reader.getByRole('button', { name: /anmelden|Abonnieren/i }).first(), 'fontFamily'), /Georgia/);
 await images('signup-page', 'Die Anmeldeseite trägt Logo, Farbe und Schrift des Newsletters.', reader);
 await reader.emulateMedia({ colorScheme: 'dark' });
-await reader.waitForTimeout(200);
+// The other picture source loads after the switch; until then the image has no current source.
+await reader.waitForFunction(() => [...document.images].some((i) => i.currentSrc.includes('logo-dunkel')), null, { timeout: 15000 }).catch(() => {});
 assert.match(await shown(), /logo-dunkel/, 'dark logo not used on a dark device');
 await reader.emulateMedia({ colorScheme: 'light' });
 
@@ -312,6 +314,7 @@ await images('admin-picker', 'Der Dialog „Bild wählen“ zeigt die Bilder aus
 await picker().getByRole('button', { name: /logo-hell/ }).click();
 await picker().waitFor({ state: 'detached' });
 await unsaved().waitFor();
+await statusPictures(p, 'darstellung-speicherleiste', 'Die Speicherleiste weist auf ungespeicherte Änderungen hin.', unsaved());
 // An image that does not suit is refused at its field, and nothing is saved.
 await button('Bild wählen', group('Symbol (Tab und App auf dem Handy)')).click();
 await picker().getByRole('button', { name: /logo-hell/ }).click();
@@ -326,8 +329,8 @@ await picker().getByRole('button', { name: 'Hochladen' }).click();
 await p.getByLabel('Bilder auswählen').setInputFiles(symbol);
 await p.getByText(/Hochgeladen:/).waitFor();
 await images('admin-upload', 'Hochladen geht direkt im Dialog; das Bild liegt danach unter „Medien“.', p, p.getByText(/Hochgeladen:/));
+// A single new picture is chosen by itself.
 await button('Fertig').click();
-await picker().getByRole('button', { name: /symbol/ }).click();
 await picker().waitFor({ state: 'detached' });
 assert.equal((await get('branding')).has_symbol, false, 'saved before „Speichern“');
 await button('Speichern').click();
@@ -554,7 +557,8 @@ await p.getByText('Das konnte nicht geladen werden.').waitFor();
 await images('domains-failure', 'Lässt sich die Seite nicht laden, steht das da, mit „Erneut versuchen“.');
 await p.unroute(linkApi);
 
-// Menu entry and cards only with the right: without `kunde.verwalten` there is neither, only a sentence.
+// Menu entry and cards only with a right: without `kunde.verwalten` and `mailserver.verwalten` there is neither, only a
+// sentence.
 const sessionApi = (url) => url.pathname === '/admin/api/session';
 const withRights = async (change) => {
   await p.unrouteAll({ behavior: 'ignoreErrors' });
@@ -566,10 +570,10 @@ const withRights = async (change) => {
     await route.fulfill({ response, json: session });
   });
 };
-await withRights((rights) => rights.filter((r) => !['kunde.verwalten', 'superadmin'].includes(r)));
+await withRights((rights) => rights.filter((r) => !['kunde.verwalten', 'mailserver.verwalten', 'superadmin'].includes(r)));
 await p.goto(`${BASE}/admin/domains-and-website`);
 await p.getByText('Für diese Seite fehlt Ihnen die Berechtigung.', { exact: false }).waitFor();
-assert.equal(await menuEntry().count(), 0, 'menu entry without the right (mail servers alone have no card yet)');
+assert.equal(await menuEntry().count(), 0, 'menu entry without either right');
 assert.equal(await addressCard().count(), 0);
 await images('domains-no-right', 'Ohne das Recht: kein Menüpunkt und keine Karten, nur der Hinweis.');
 await p.goto(`${BASE}/admin/settings/signup`);
@@ -581,6 +585,14 @@ await withRights(() => ['kunde.verwalten']);
 await p.goto(`${BASE}/admin/domains-and-website`);
 await way(/^Adresse des Newsletter-Systems/).waitFor();
 await menuEntry().waitFor();
+// The right for the mail servers alone shows the domain cards, without the address and the website.
+await withRights(() => ['mailserver.verwalten']);
+await p.goto(`${BASE}/admin/domains-and-website`);
+await button('Domain hinzufügen').first().waitFor();
+await p.locator('[data-testid="domain-card"], [data-testid="domains-empty"]').first().waitFor();
+await menuEntry().waitFor();
+assert.equal(await addressCard().count(), 0, 'address card without the right to manage the newsletter');
+assert.equal(await p.locator('#website').count(), 0, 'website card without the right to manage the newsletter');
 await p.unrouteAll({ behavior: 'ignoreErrors' });
 
 // ---------------------------------------------------------------- A refused value, loading, failure, without the right

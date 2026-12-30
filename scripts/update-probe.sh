@@ -113,7 +113,7 @@ code_aus_testmail() { # subject -> approval code
   mid=$(curl -fs -G "$MAILPIT/api/v1/search" --data-urlencode "query=to:\"pruefer@example.test\" subject:\"$1\"" |
     python3 -I -c 'import json,sys; print(json.load(sys.stdin)["messages"][0]["ID"])')
   curl -fs "$MAILPIT/api/v1/message/$mid" |
-    python3 -I -c 'import json,re,sys; print(re.search(r"Freigabe-Code: (\S+)", json.load(sys.stdin)["Text"]).group(1))'
+    python3 -I -c 'import json,re,sys; print(re.search(r"Code: (\S+)", json.load(sys.stdin)["Text"]).group(1))'
 }
 freigeben() { # ID subject
   nl campaign test "$1" pruefer@example.test >/dev/null 2>&1 || fehler "Test-Mail für $2 scheitert"

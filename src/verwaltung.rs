@@ -5,6 +5,7 @@
 //! the session's CSRF token in the header `X-CSRF-Token`.
 
 use crate::admin_branding;
+use crate::benutzer::StatisticsLevel;
 use crate::benutzer::{self, Sitzung};
 use crate::customer;
 use crate::german_time::german_time;
@@ -138,10 +139,27 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/api/overview", get(uebersicht))
         .route("/admin/api/overview/series", get(overview_series))
         .route(
+            "/admin/api/overview/layout",
+            get(overview_layout::read).post(overview_layout::save),
+        )
+        .route(
+            "/admin/api/overview/layout/reset",
+            post(overview_layout::reset),
+        )
+        .route(
             "/admin/api/recipients",
             get(empfaenger_liste).post(empfaenger_anlegen),
         )
         .route("/admin/api/recipients.csv", get(empfaenger_csv))
+        .route(
+            "/admin/api/saved-views",
+            get(saved_views::list).post(saved_views::create),
+        )
+        .route("/admin/api/saved-views/{id}", post(saved_views::update))
+        .route(
+            "/admin/api/saved-views/{id}/delete",
+            post(saved_views::delete),
+        )
         .route("/admin/api/tags", get(tags::liste).post(tags::anlegen))
         .route("/admin/api/tags/{id}", post(tags::aendern))
         .route("/admin/api/tags/{id}/delete", post(tags::loeschen))
@@ -210,6 +228,34 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/admin/api/signup-mails/{key}/enabled",
             post(signup_mails::enabled),
         )
+        .route("/admin/api/form-look", post(form_templates::look))
+        .route(
+            "/admin/api/form-templates/{target}",
+            get(form_templates::read)
+                .post(form_templates::save)
+                .layer(DefaultBodyLimit::max(form_templates::MAX_BODY)),
+        )
+        .route(
+            "/admin/api/form-templates/{target}/preview",
+            post(form_templates::preview).layer(DefaultBodyLimit::max(form_templates::MAX_BODY)),
+        )
+        .route(
+            "/admin/api/form-templates/{target}/discard",
+            post(form_templates::discard),
+        )
+        .route(
+            "/admin/api/form-templates/{target}/publish",
+            post(form_templates::publish),
+        )
+        .route(
+            "/admin/api/form-templates/{target}/restore",
+            post(form_templates::restore),
+        )
+        .route(
+            "/admin/api/form-templates/{target}/use-newsletter",
+            post(form_templates::use_newsletter),
+        )
+        .route("/admin/form-preview/{token}", get(form_templates::page))
         .route("/admin/api/ways", get(ways::list).post(ways::create))
         .route("/admin/api/ways/{id}", post(ways::update))
         .route("/admin/api/ways/{id}/delete", post(ways::delete))
@@ -310,6 +356,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(people::person_change),
         )
         .route("/admin/api/people/{id}/name", post(people::name))
+        .route(
+            "/admin/api/people/{id}/statistics-level",
+            post(people::statistics_level),
+        )
         .route("/admin/api/people/{id}/email", post(people::email))
         .route("/admin/api/people/{id}/sign-out", post(people::sign_out))
         .route(
@@ -375,7 +425,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/api/customers/{id}", post(mandant_umbenennen))
         .route(
             "/admin/api/customers/{id}/group",
-            post(newsletter_group_assign),
+            get(newsletter_group_change).post(newsletter_group_assign),
         )
         .route(
             "/admin/api/newsletter-groups",
@@ -431,6 +481,9 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/admin/api/mail-servers/{id}/bounces",
             post(mail_server_bounces),
         )
+        .route("/admin/api/domains", get(domains::list).post(domains::add))
+        .route("/admin/api/domains/check", post(domains::check))
+        .route("/admin/api/domains/remove", post(domains::remove))
         .route(
             "/admin/api/senders",
             get(senders::list).post(senders::create),
@@ -848,17 +901,20 @@ mod assignments;
 mod contact_delete;
 mod contact_groups;
 mod customers;
+mod domains;
+mod form_templates;
 mod link_address;
 mod mail_editor;
 mod media;
 mod people;
+mod saved_views;
 mod senders;
 mod signup_mails;
 mod tags;
 mod templates;
 mod text_edit;
 mod ways;
-pub(crate) use ways::way_with_snippet;
+pub(crate) use ways::{code_context, way_with_snippet};
 
 /// Error of the database layer as a response.
 fn store_fehler(was: &str, e: StoreError) -> Response {
@@ -1888,13 +1944,18 @@ async fn bestaetigen(
 
 // ---------------------------------------------------------------- Overview
 
-/// Condition „unzustellbar“: the last completed delivery to the contact failed permanently. Deliveries before the last
-/// confirmation (of the signup or a new address) do not count: the mailbox has been proven since.
+/// Condition „unzustellbar“: for a subscriber, the last completed delivery failed permanently. Deliveries before the
+/// last confirmation (of the signup or a new address) do not count: the mailbox has been proven since. For everyone
+/// else it is the confirmation mail ([`crate::confirmation_mails`]).
 // nl-frei: state of the person itself (address undeliverable); queries using it filter with `Scope::contacts_sql`
-const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM deliveries d WHERE d.contact_id = c.id \
+const UNZUSTELLBAR: &str = concat!(
+    "((c.status = 'subscribed' AND EXISTS (SELECT 1 FROM deliveries d WHERE d.contact_id = c.id \
      AND (d.status = 'failed' OR d.bounced_at IS NOT NULL) AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) \
      AND NOT EXISTS (SELECT 1 FROM email_changes e WHERE e.contact_id = c.id AND e.at > d.next_attempt_at) AND d.id = (SELECT MAX(d2.id) FROM deliveries d2 WHERE d2.contact_id = c.id \
-     AND d2.status IN ('sent', 'failed')))";
+     AND d2.status IN ('sent', 'failed')))) OR ",
+    crate::confirmation_mails::undeliverable_sql!(),
+    ")"
+);
 
 async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
@@ -1906,6 +1967,7 @@ async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
 }
 
 mod overview;
+mod overview_layout;
 pub(crate) use overview::{Range, counts as overview_counts, series as overview_series_data};
 
 #[derive(Deserialize)]
@@ -1916,6 +1978,12 @@ struct SeriesQuery {
 /// The series behind the three charts of the overview. The send chart needs `versand.lesen` on top.
 async fn overview_series(State(a): St, h: HeaderMap, Query(q): Query<SeriesQuery>) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
+    if s.benutzer.statistics_level == StatisticsLevel::Simple {
+        return fehler(
+            StatusCode::FORBIDDEN,
+            "Für Ihren Zugang ist die einfache Statistik eingestellt. Verläufe sieht, wer auch die ausführliche hat.",
+        );
+    }
     let Some(range) = Range::parse(q.range.as_deref().unwrap_or("30d")) else {
         return fehler(StatusCode::BAD_REQUEST, "Der Zeitraum ist nicht bekannt.");
     };
@@ -2008,6 +2076,7 @@ async fn uebersicht_daten(
     session: &Sitzung,
 ) -> Result<Value, StoreError> {
     let counts = overview::counts(st, umfang).await?;
+    let month = overview::series(st, umfang, None, Range::Days30, (a.o.clock)()).await?;
     let (unzustellbar, n) = (counts.undeliverable, counts);
     let mut warnungen: Vec<Value> = vec![];
     // A send that is only planned has not happened: it is not the last one, the card names it apart.
@@ -2050,6 +2119,29 @@ async fn uebersicht_daten(
     .bind(st.mandant())
     .fetch_one(st.pool())
     .await?;
+    let (drafts, drafts_ready): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*), COUNT(k.tested_hash) FROM campaigns k WHERE k.mandant_id = ? AND k.status = 'draft' AND {}",
+        umfang.campaigns_sql("k")
+    )))
+    .bind(st.mandant())
+    .fetch_one(st.pool())
+    .await?;
+    // The draft changed last: the overview offers to write on there. Only for people who may read drafts.
+    let open_draft: Option<(u64, String, NaiveDateTime)> = if session.zugriff.has("versand.lesen") {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT k.id, k.subject, COALESCE(k.edited_at, k.created_at) FROM campaigns k \
+             WHERE k.mandant_id = ? AND k.status = 'draft' AND {} \
+             ORDER BY 3 DESC, k.id DESC LIMIT 1",
+            session.zugriff.scope("versand.lesen").campaigns_sql("k")
+        )))
+        .bind(st.mandant())
+        .fetch_optional(st.pool())
+        .await?
+    } else {
+        None
+    };
+    let open_draft = open_draft
+        .map(|(id, subject, saved_at)| json!({"id": id, "subject": subject, "saved_at": saved_at}));
     let letzter = match letzter {
         Some((id, betreff, status, freigabe, fertig, scheduled_at)) => {
             let planned = versand::Campaign {
@@ -2058,15 +2150,7 @@ async fn uebersicht_daten(
                 ..Default::default()
             };
             let r = st.report(id).await?;
-            // nl-frei: the send `id` comes from the scope (filtered above with `Scope::campaigns_sql`)
-            let abgemeldet: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
-                 WHERE d.campaign_id = ? AND d.status = 'sent' AND c.status = 'unsubscribed' \
-                 AND c.unsubscribed_at >= d.sent_at",
-            )
-            .bind(id)
-            .fetch_one(st.pool())
-            .await?;
+            let abgemeldet = st.unsubscribed_after(id).await?;
             let fehl = r.failed_count();
             let zustell = if r.sent + fehl > 0 {
                 Some(r.sent as f64 / (r.sent + fehl) as f64)
@@ -2094,6 +2178,7 @@ async fn uebersicht_daten(
                 "id": id, "betreff": betreff, "status": status, "zustand": planned.state_phrase((a.o.clock)()),
                 "freigegeben": freigabe, "fertig": fertig, "gesendet": r.sent, "offen": r.pending,
                 "fehlgeschlagen": fehl, "zustellquote": zustell, "abmeldequote": abmelde,
+                "unsubscribed": abgemeldet,
             })
         }
         None => Value::Null,
@@ -2176,6 +2261,11 @@ async fn uebersicht_daten(
             .await?;
         n as u64
     };
+    if session.zugriff.has("mailserver.verwalten") {
+        for text in crate::domains::warnings(st).await? {
+            warnungen.push(json!({"art": "domain", "text": text}));
+        }
+    }
     if unzustellbar > 0 {
         let ist = if unzustellbar == 1 { "ist" } else { "sind" };
         warnungen.push(json!({"art": "unzustellbar", "text": format!("{unzustellbar} Empfänger {ist} zurzeit nicht erreichbar.")}));
@@ -2187,8 +2277,13 @@ async fn uebersicht_daten(
         "bereinigt": n.cleaned,
         "unzustellbar": unzustellbar,
         "letzter_versand": letzter,
+        "new_subscribers_30d": month.signups(),
+        "new_since": overview::new_since((a.o.clock)().date_naive()),
+        "total": n.total,
         "next_send": next_send,
         "hat_entwurf": hat_entwurf,
+        "open_draft": open_draft,
+        "drafts": {"total": drafts, "ready": drafts_ready},
         "heute_gesendet": heute,
         "warnungen": warnungen,
         "setup_tasks": setup_tasks,
@@ -2443,7 +2538,8 @@ async fn empfaenger_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> 
     if let Err(r) = kontakt_gate(&a, &s, id, &umfang).await {
         return r;
     }
-    match empfaenger_daten(&a, &a.o.store.fuer(s.mandant), id, &umfang).await {
+    let may_add = s.zugriff.scope("kontakte.anlegen");
+    match empfaenger_daten(&a, &a.o.store.fuer(s.mandant), id, &umfang, &may_add).await {
         Ok(v) => ok(v),
         Err(e) => store_fehler("Read recipient", e),
     }
@@ -2456,6 +2552,15 @@ async fn kontakt_gate(a: &App, s: &Sitzung, id: u64, umfang: &Scope) -> Result<(
         Ok(true) => Ok(()),
         Ok(false) => Err(fehler(StatusCode::NOT_FOUND, "Nicht gefunden.")),
         Err(e) => Err(failure("Check recipient", e)),
+    }
+}
+
+/// How a subscription was confirmed, as it follows „bestätigt“ (card 8C22F95F).
+pub(crate) fn confirmed_how(method: Option<&str>) -> &'static str {
+    match method {
+        Some("check") => " nach Sicherheitsprüfung",
+        Some("button") => " per Knopf",
+        _ => "",
     }
 }
 
@@ -2473,6 +2578,7 @@ async fn empfaenger_daten(
     st: &Store,
     id: u64,
     umfang: &Scope,
+    may_add: &Scope,
 ) -> Result<Value, StoreError> {
     let p = st.pool();
     // nl-frei: the caller has passed `kontakt_gate`
@@ -2494,6 +2600,24 @@ async fn empfaenger_daten(
     .fetch_one(p)
     .await?;
     let mut verlauf: Vec<(NaiveDateTime, Value)> = vec![];
+    let failure = crate::confirmation_mails::of_person(st, id).await?;
+    let new_address_failure = match r.get::<Option<String>, _>(12) {
+        Some(new) => crate::confirmation_mails::failure(st, id, &new).await?,
+        None => None,
+    };
+    for (address, f) in [
+        (None, &failure),
+        (r.get::<Option<String>, _>(12), &new_address_failure),
+    ] {
+        if let Some(f) = f {
+            let to = address.map(|a| format!(" an {a}")).unwrap_or_default();
+            let text = format!("Bestätigungs-Mail{to} nicht zustellbar: {}", f.reason);
+            verlauf.push((
+                f.at,
+                json!({"art": "sendung", "status": "failed", "text": text}),
+            ));
+        }
+    }
     let t = |i: usize| r.get::<Option<NaiveDateTime>, _>(i);
     let ohne = if r.get::<bool, _>(14) {
         ", ohne Bestätigungs-Mail"
@@ -2521,9 +2645,27 @@ async fn empfaenger_daten(
     // With several newsletters each subscription speaks for itself; the entry only mirrors one of them.
     let several = st.newsletter_liste().await?.len() > 1;
     let records = st.subscription_records(id, umfang).await?;
+    // „Bestätigungs-Mail erneut senden“ takes the way of adding a recipient, which needs the newsletter: every one the
+    // address waits for and the person may add to. An address without any subscription row goes to the default one.
+    let status = r.get::<String, _>(1);
+    let mut resend_newsletters: Vec<Value> = records
+        .iter()
+        .filter(|x| x.current == 1 && x.status == "pending" && may_add.includes(x.newsletter_id))
+        .map(|x| json!({"id": x.newsletter_id, "name": x.newsletter}))
+        .collect();
+    if status == "pending" && !records.iter().any(|x| x.current == 1) {
+        resend_newsletters.push(json!({"id": null, "name": null}));
+    }
+    if status == "cleaned" {
+        resend_newsletters.clear();
+    }
     let per_newsletter = several && records.iter().any(|x| x.current == 1);
     if !per_newsletter && let Some(at) = t(6) {
-        verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
+        let method = records
+            .iter()
+            .find(|x| x.current == 1)
+            .and_then(|x| x.confirm_method.as_deref());
+        verlauf.push((at, json!({"art": "bestaetigung", "text": format!("Anmeldung bestätigt{}", confirmed_how(method)), "ip": r.get::<Option<String>, _>(7)})));
     }
     for x in &records {
         if x.current == 1 && !per_newsletter {
@@ -2534,7 +2676,11 @@ async fn empfaenger_daten(
             false => String::new(),
         };
         if let Some(at) = x.confirmed_at {
-            let text = format!("Anmeldung bestätigt{}", of(" für"));
+            let text = format!(
+                "Anmeldung bestätigt{}{}",
+                of(" für"),
+                confirmed_how(x.confirm_method.as_deref())
+            );
             verlauf.push((
                 at,
                 json!({"art": "bestaetigung", "text": text, "ip": x.confirm_ip}),
@@ -2675,7 +2821,7 @@ async fn empfaenger_daten(
         .map(|x| {
             json!({"newsletter": x.newsletter, "status": x.status, "signed_up_at": x.signed_up_at,
                    "confirmed_at": x.confirmed_at, "unsubscribed_at": x.unsubscribed_at,
-                   "consent_wording": x.consent_wording})
+                   "consent_wording": x.consent_wording, "confirmed_how": confirmed_how(x.confirm_method.as_deref())})
         })
         .collect();
     let verlauf: Vec<Value> = verlauf
@@ -2701,6 +2847,11 @@ async fn empfaenger_daten(
             "note": r.get::<String, _>(15),
             "angelegt": r.get::<NaiveDateTime, _>(11),
             "unzustellbar": unzustellbar > 0,
+            "undeliverable_reason": failure.as_ref().map(|f| f.reason),
+            "undeliverable_since": failure.as_ref().map(|f| f.at),
+            "undeliverable_address_named": failure.as_ref().map(|f| f.address_named),
+            "new_address_failure": new_address_failure,
+            "resend_newsletters": resend_newsletters,
             "neue_adresse_abgelaufen": neue_adresse.is_some()
                 && t(13).is_some_and(|e| e < millis((a.o.clock)())),
             "neue_adresse": neue_adresse,
@@ -2733,6 +2884,10 @@ async fn empfaenger_anlegen(
         Ok(n) => n,
         Err(e) => return store_fehler("Read newsletter", e),
     };
+    // Before anything about the address is read: the hint says nothing about who is stored.
+    if let Some(r) = domain_refusal(&a, &email, &b.email).await {
+        return r;
+    }
     let now = (a.o.clock)();
     // Never directly active (decision 9): normal flow with confirmation mail, origin „mitarbeiter“.
     let ms = newsletter.absender(&standard_ms!(a, s.mandant));
@@ -2805,7 +2960,7 @@ async fn empfaenger_anlegen(
         Err(e) => return failure("Create recipient", e),
     };
     let mut gesendet = false;
-    let mut failed = false;
+    let mut failed = None;
     if let Some(tok) = added.token {
         let mail = crate::signup_mails::newsletter_confirm(
             &st,
@@ -2825,8 +2980,8 @@ async fn empfaenger_anlegen(
             failed: ADD_MAIL_FAILED,
             now: (a.o.clock)(),
         };
-        gesendet = record.send(a.o.mailer.clone(), ms, mail).await;
-        failed = !gesendet;
+        failed = record.send(a.o.mailer.clone(), ms, mail).await.err();
+        gesendet = failed.is_none();
         if gesendet && let Some(k) = klick {
             k.done();
         }
@@ -2844,8 +2999,13 @@ async fn empfaenger_anlegen(
         )
         .await;
     }
-    let grund = if failed {
-        Some("versand_fehlgeschlagen")
+    let reason = failed.as_ref().and_then(|f| f.reason);
+    let grund = if failed.is_some() {
+        Some(if reason.is_some() {
+            "unzustellbar"
+        } else {
+            "versand_fehlgeschlagen"
+        })
     } else if gesendet {
         None
     } else {
@@ -2855,7 +3015,17 @@ async fn empfaenger_anlegen(
         "id": added.id,
         "bestaetigung_gesendet": gesendet,
         "grund": grund,
+        "reason": reason,
     }))
+}
+
+/// The answer for an address whose domain cannot take mail, shown at the field (card 103686A2).
+async fn domain_refusal(a: &App, email: &str, typed: &str) -> Option<Response> {
+    let message = a.o.installation.address_check.refusal(email, typed).await?;
+    Some(api(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({"fehler": message, "feld": "email"}),
+    ))
 }
 
 /// The case behind the confirmation mail to a recipient; it determines the text of the prompt.
@@ -3018,6 +3188,14 @@ async fn empfaenger_adresse(
         Ok(f) => f,
         Err(e) => return store_fehler("Change address", e),
     };
+    // Only a new address is asked about: discarding a pending change must work whatever DNS says.
+    if matches!(
+        fall,
+        crate::store::AdressFall::Ersetzen { .. } | crate::store::AdressFall::Wechsel { .. }
+    ) && let Some(r) = domain_refusal(&a, &email, &b.email).await
+    {
+        return r;
+    }
     let best = match fall {
         crate::store::AdressFall::Verwerfen | crate::store::AdressFall::Abgelehnt => None,
         crate::store::AdressFall::Ersetzen { alt } => Some(BestFall::Ersetzen { alt }),
@@ -3105,8 +3283,12 @@ async fn empfaenger_adresse(
         failed: CHANGE_MAIL_FAILED,
         now: (a.o.clock)(),
     };
-    if !record.send(a.o.mailer.clone(), ms, mail).await {
-        return ok(json!({"ergebnis": "versand_fehlgeschlagen", "email": email}));
+    if let Err(not_sent) = record.send(a.o.mailer.clone(), ms, mail).await {
+        let ergebnis = match not_sent.reason {
+            Some(_) => "unzustellbar",
+            None => "versand_fehlgeschlagen",
+        };
+        return ok(json!({"ergebnis": ergebnis, "reason": not_sent.reason, "email": email}));
     }
     if let Some(k) = klick {
         k.done();
@@ -3386,8 +3568,14 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     } else {
         Default::default()
     };
-    let fehl: Vec<Value> = bericht
-        .failed
+    let unsubscribed = match st.unsubscribed_after(id).await {
+        Ok(n) => n,
+        Err(e) => return store_fehler("Bericht", e),
+    };
+    // Simple statistics: how many it reached, not which addresses failed or why.
+    let detailed = s.benutzer.statistics_level == StatisticsLevel::Detailed;
+    let listed = if detailed { &bericht.failed[..] } else { &[] };
+    let fehl: Vec<Value> = listed
         .iter()
         .map(|f| {
             let mut row = json!({"email": f.email, "grund": versand::grund_einfach(&f.error)});
@@ -3399,8 +3587,8 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         .collect();
     ok(json!({
         "versand": v,
-        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed_deleted": bericht.failed_deleted, "failed": fehl, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
-        "hinweis": versand::hinweis_adressen(&bericht.failed),
+        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed_deleted": bericht.failed_deleted, "failed": fehl, "failed_count": bericht.failed_count(), "unsubscribed": unsubscribed, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
+        "hinweis": versand::hinweis_adressen(listed),
         "empfaenger_bei_freigabe": audience.recipients,
         "without_proof": audience.without_proof,
         "excluded": audience.excluded,
@@ -4336,7 +4524,7 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
             format!("{id}:{}", versand::fingerprint(&c)),
             MailPrompt {
                 kind: "Test-Mail",
-                content: "Der Entwurf zur Ansicht, mit dem Code für die Freigabe. Sie geht nur an Sie.".into(),
+                content: "Der Entwurf zur Ansicht, mit dem Code zum Senden. Sie geht nur an Sie.".into(),
                 to: an.clone(),
                 subject: format!("[Test] {}", c.subject),
                 sender: MailPrompt::sender_of(&ms),
@@ -4345,7 +4533,7 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
                     if c.status == "paused" {
                         "Nichts geht an Empfänger. Erst „Fortsetzen“ mit dem Code aus dieser Mail schickt den Rest."
                     } else {
-                        "Nichts geht an Empfänger. Erst die Freigabe mit dem Code aus dieser Mail schickt den \
+                        "Nichts geht an Empfänger. Erst „Senden“ mit dem Code aus dieser Mail schickt den \
                          Newsletter."
                     }
                     .into(),
@@ -4441,7 +4629,7 @@ async fn versand_freigeben(
                 &s,
                 "versand.freigeben",
                 ("campaign", Some(id)),
-                &format!("{n} Sendungen"),
+                &format!("{n} {}", if n == 1 { "Sendung" } else { "Sendungen" }),
             )
             .await;
             if let Some(at) = send_at {
@@ -4651,9 +4839,13 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         ziel: Some(ziel),
         tags: import::TagRights::of(&s.zugriff),
     };
+    let (doubts, unchecked) =
+        import::domain_doubts(&a.o.installation.address_check, &gelesen).await;
     let st = a.o.store.fuer(s.mandant);
     match import::importieren(&st, gelesen, &opt, (a.o.clock)()).await {
         Ok(mut bericht) => {
+            bericht.domain_doubts = doubts;
+            bericht.domains_unchecked = unchecked;
             bericht.ausgelassen = ausgelassen;
             if b.ausfuehren {
                 let neu: u64 = bericht.neu.values().sum();
@@ -5528,7 +5720,8 @@ async fn signup_protection(State(a): St, h: HeaderMap) -> Response {
         Ok(m) => m,
         Err(e) => return store_fehler("Read signup protection", e),
     };
-    match module.overview(s.mandant, (a.o.clock)()).await {
+    let level = s.benutzer.statistics_level;
+    match module.overview(s.mandant, (a.o.clock)(), level).await {
         Ok(v) => ok(v),
         Err(e) => store_fehler("Read signup protection", e),
     }
@@ -5548,6 +5741,10 @@ async fn signup_protection_rejections(
     axum::extract::Query(q): axum::extract::Query<RejectionsQuery>,
 ) -> Response {
     let s = tor!(a, h, false, Some("einstellungen.lesen"));
+    // Websites and forms belong to the detailed statistics (card 52DE217A).
+    if s.benutzer.statistics_level == StatisticsLevel::Simple {
+        return fehler(StatusCode::FORBIDDEN, crate::signup_guard::DETAILED_ONLY);
+    }
     if !crate::signup_guard::is_reason(&q.reason) {
         return fehler(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -5581,7 +5778,10 @@ async fn signup_protection_save(State(a): St, h: HeaderMap, body: Bytes) -> Resp
         .save(s.mandant, b, (Some(s.benutzer.id), "web"), now)
         .await
     {
-        Ok(_) => match module.overview(s.mandant, now).await {
+        Ok(_) => match module
+            .overview(s.mandant, now, s.benutzer.statistics_level)
+            .await
+        {
             Ok(v) => ok(v),
             Err(e) => store_fehler("Read signup protection", e),
         },
@@ -5682,6 +5882,16 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 Ok(g) => g,
                 Err(e) => return failure("read newsletter groups", e),
             };
+            // The numbers in each row are for the operator only.
+            let mut numbers = std::collections::HashMap::new();
+            if s.benutzer.superadmin {
+                for m in &l {
+                    match newsletter_groups::counts(&a.o.store, m.id).await {
+                        Ok(n) => numbers.insert(m.id, n),
+                        Err(e) => return failure("count subscribers", e),
+                    };
+                }
+            }
             let former = match customer::former_addresses(&a.o.store).await {
                 Ok(f) => f,
                 Err(e) => return failure("read former addresses", e),
@@ -5695,6 +5905,8 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 "former_addresses": former.get(&m.id).cloned().unwrap_or_default(),
                 "link_mode": m.link_mode,
                 "signup_page": m.signup_page,
+                "subscribers": numbers.get(&m.id).map(|n| n.0),
+                "access_people": numbers.get(&m.id).map(|n| n.1),
                 "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
             })).collect::<Vec<_>>()}),
             )
@@ -5777,6 +5989,22 @@ struct GroupChoice {
     group: Option<u64>,
 }
 
+/// What saving this choice would change for people, before it is saved.
+async fn newsletter_group_change(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    Query(q): Query<GroupChoice>,
+) -> Response {
+    if let Err(r) = superadmin(&a, &h, false).await {
+        return r;
+    }
+    match newsletter_groups::access_change(&a.o.store, id, q.group).await {
+        Ok(c) => ok(json!(c)),
+        Err(e) => store_fehler("read access change", e),
+    }
+}
+
 async fn newsletter_group_assign(
     State(a): St,
     h: HeaderMap,
@@ -5788,6 +6016,10 @@ async fn newsletter_group_assign(
         Err(r) => return r,
     };
     let b: GroupChoice = koerper!(body);
+    let change = match newsletter_groups::access_change(&a.o.store, id, b.group).await {
+        Ok(c) => c,
+        Err(e) => return store_fehler("read access change", e),
+    };
     match newsletter_groups::assign(
         &a.o.store,
         id,
@@ -5798,7 +6030,7 @@ async fn newsletter_group_assign(
     )
     .await
     {
-        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Ok(()) => ok(json!({"ergebnis": "gespeichert", "gain": change.gain, "lose": change.lose})),
         Err(e) => store_fehler("put newsletter into group", e),
     }
 }

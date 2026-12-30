@@ -1,31 +1,26 @@
 <script lang="ts">
-  import { CircleCheck, CircleHelp, TriangleAlert } from '@lucide/svelte';
+  import StatusLabel from './StatusLabel.svelte';
   import type { SenderStatusInfo } from './senders';
 
   /** One line per sender: are the DNS entries of its domain in place? */
-  let { status, domain }: { status: SenderStatusInfo; domain: string } = $props();
-  // Missing records first, then those present but not confirmed from here (the row says „offen“).
-  const incomplete = $derived(
-    [
-      status.missing.length ? `Bei ${domain} fehlt noch: ${status.missing.join(', ')}.` : '',
-      status.unconfirmed?.length ? `${status.missing.length ? 'Nicht bestätigt' : `Bei ${domain} nicht bestätigt`}: ${status.unconfirmed.join(', ')} (kann trotzdem stimmen)` : '',
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .replace(/\.$/, ''),
-  );
+  let { status, domain, wrong = [] }: { status: SenderStatusInfo; domain: string; wrong?: string[] } = $props();
+  const missing = $derived(status.missing.filter((record) => !status.warnings?.includes(record)));
+  const incomplete = $derived.by(() => {
+    const parts: string[] = [];
+    const absent = missing.filter((record) => !wrong.includes(record));
+    if (absent.length) parts.push(`Bei ${domain} fehlt noch: ${absent.join(', ')}`);
+    const incorrect = missing.filter((record) => wrong.includes(record));
+    if (incorrect.length) parts.push(`${parts.length ? 'Falsch' : `Bei ${domain} falsch`}: ${incorrect.join(', ')}`);
+    if (status.warnings?.length) parts.push(`${parts.length ? 'Bitte prüfen' : `Bei ${domain} bitte prüfen`}: ${status.warnings.join(', ')}`);
+    if (status.unconfirmed?.length) parts.push(`${parts.length ? 'Nicht bestätigt' : `Bei ${domain} nicht bestätigt`}: ${status.unconfirmed.join(', ')} (kann trotzdem stimmen)`);
+    return parts.join('. ');
+  });
+  const mark = $derived(status.state === 'ready' ? 'ok' : missing.length ? 'failed' : status.warnings?.length ? 'warning' : 'unchecked');
+  const word = $derived(status.state === 'ready'
+    ? `${domain} ist eingerichtet`
+    : status.state === 'incomplete' ? incomplete : 'DNS-Einträge noch nicht geprüft');
 </script>
 
-{#if status.state === 'ready'}
-  <p class="m-0 flex items-center gap-2 text-sm font-medium text-ok" data-testid="sender-state" data-state="ready">
-    <CircleCheck size={16} class="text-ok-mark" aria-hidden="true" />{domain} ist eingerichtet
-  </p>
-{:else if status.state === 'incomplete'}
-  <p class="m-0 flex items-start gap-2 text-sm font-medium text-warn" data-testid="sender-state" data-state="incomplete">
-    <TriangleAlert size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span>{incomplete}</span>
-  </p>
-{:else}
-  <p class="m-0 flex items-center gap-2 text-sm text-muted-foreground" data-testid="sender-state" data-state="unchecked">
-    <CircleHelp size={16} aria-hidden="true" />DNS-Einträge noch nicht geprüft
-  </p>
-{/if}
+<p class="m-0 min-h-5 text-sm" data-testid="sender-state" data-state={status.state}>
+  <StatusLabel status={mark} {word} class="font-medium" />
+</p>

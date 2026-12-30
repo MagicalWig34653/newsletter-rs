@@ -10,6 +10,7 @@ use std::io::Write;
 #[include = "src/Exception/*.php"]
 #[include = "examples/newsletter.php"]
 #[include = "README.md"]
+#[include = "LICENSE"]
 struct Sdk;
 
 /// ZIP with `newsletter.php` at the top and the library under `newsletter-sdk/`, as the page expects it.
@@ -34,4 +35,21 @@ pub fn archive() -> Result<Vec<u8>, zip::result::ZipError> {
     }
     zip.finish()?;
     Ok(out.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    /// The library stays MIT while the program is AGPL: the download has to carry its own licence text.
+    #[test]
+    fn download_carries_the_mit_license_of_the_library() {
+        let zip = zip::ZipArchive::new(std::io::Cursor::new(super::archive().unwrap()));
+        let mut zip = zip.unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("newsletter-sdk/LICENSE").unwrap(),
+            &mut text,
+        )
+        .unwrap();
+        assert!(text.starts_with("MIT License"), "{text}");
+    }
 }

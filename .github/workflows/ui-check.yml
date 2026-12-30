@@ -65,7 +65,7 @@ jobs:
       - name: Build the interface and the program
         run: |
           (cd frontend && npm ci --no-audit --no-fund && npm run build)
-          cargo build
+          cargo build --features e2e
       - uses: actions/upload-artifact@v7
         with:
           name: ui-check-program
@@ -97,7 +97,7 @@ jobs:
           name: ui-check-program
           path: .
       - name: Click through ${{ matrix.browser }} at ${{ matrix.width }}px
-        timeout-minutes: 45
+        timeout-minutes: 60
         env:
           BROWSERS: ${{ matrix.browser }}
           WIDTHS: ${{ matrix.width }}

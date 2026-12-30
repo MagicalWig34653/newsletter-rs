@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { foto, setScreenshotColorScheme, useWideFont, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { assertStatus, statusPictures } from './status-appearance.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, ASSIGN_IMAGES: IMAGES } = process.env;
 const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
@@ -107,7 +108,58 @@ await post('customers', { name: 'Beispielwerkstatt Süd' });
 // ---------------------------------------------------------------- Page per person
 await p.goto(`${BASE}/admin/people`);
 await h1('Personen & Rechte');
-await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: true }).first().waitFor();
+const person = (name) => p.locator('main').getByRole('link', { name, exact: true }).filter({ visible: true }).first();
+await person('Mia Muster').waitFor();
+// The whole tile opens the person; there is no separate button for it (card C95EBAF9).
+assert.equal(await p.locator('main').getByRole('link', { name: /bearbeiten/i }).count(), 0, 'edit button left in the list');
+
+// The switch is only as wide as its two entries (card 74E701E6) …
+const tabs = p.getByRole('navigation', { name: 'Bereiche von Personen & Rechte' });
+const entry = (name) => tabs.getByRole('link', { name, exact: true });
+for (const viewport of [PHONE, DESKTOP]) {
+  await p.setViewportSize(viewport);
+  const spare = await tabs.evaluate((n) => {
+    const links = n.querySelectorAll('a');
+    return n.getBoundingClientRect().width - (links[links.length - 1].getBoundingClientRect().right - links[0].getBoundingClientRect().left);
+  });
+  assert.ok(spare <= 8, `the switch is ${spare}px wider than its entries at ${viewport.width}px`);
+}
+// … and only its marker moves: it glides from the old entry to the new one, the page neither slides nor reloads the
+// switch, and the keyboard stays on it.
+const marker = () => tabs.evaluate((n) => {
+  const s = getComputedStyle(n, '::before');
+  return { x: new DOMMatrix(s.transform).m41, width: parseFloat(s.width), transition: s.transitionProperty };
+});
+const under = async (name) => {
+  const left = await entry(name).evaluate((a) => a.offsetLeft);
+  await p.waitForFunction(
+    (x) => Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('main nav'), '::before').transform).m41 - x) < 1,
+    left,
+  );
+};
+await under('Personen');
+assert.match((await marker()).transition, /transform/, 'the marker does not glide');
+await tabs.evaluate((n) => (n.dataset.probe = 'same'));
+await entry('Rollen').focus();
+await p.keyboard.press('Enter');
+await p.getByRole('heading', { name: 'Rollen', exact: true }).waitFor();
+assert.equal(await p.locator('#inhalt').evaluate((main) => main.getAnimations().length), 0, 'the whole page moves');
+await under('Rollen');
+assert.equal(await tabs.getAttribute('data-probe'), 'same', 'the switch was built anew');
+assert.ok(await entry('Rollen').evaluate((a) => a === document.activeElement), 'focus left the switch');
+await entry('Personen').click();
+await under('Personen');
+// The entry that is not chosen answers to the pointer.
+const colour = () => entry('Rollen').evaluate((a) => getComputedStyle(a).color);
+const resting = await colour();
+await entry('Rollen').hover();
+assert.notEqual(await colour(), resting, 'no reaction under the pointer');
+await person('Mia Muster').waitFor();
+const personStatus = (name) => p.getByRole('listitem')
+  .filter({ has: p.getByRole('link', { name, exact: true }) }).getByTestId('person-status');
+await assertStatus(p, personStatus('Clara Chef'), 'success', 'aktiv');
+await assertStatus(p, personStatus('Mia Muster'), 'neutral', 'noch nicht eingerichtet');
+await statusPictures(p, 'personen-liste', 'Personen & Rechte: Clara ist aktiv, Mia hat ihren Zugang noch nicht eingerichtet.');
 // A person is changed in one place only: on their page. The list has no other buttons.
 assert.deepEqual(await p.locator('main').getByRole('button', { name: /ändern|sperren|entfernen|Zurücksetzen|zurücksetzen|Einladung per|Weitergeben/ }).allTextContents(), [], 'second way to change a person');
 // One word for one thing: the tab, the button and the text say „Person“.
@@ -115,8 +167,31 @@ await button('Person anlegen').waitFor();
 await p.getByRole('link', { name: 'Personen', exact: true }).waitFor();
 assert.equal(await p.locator('main').getByText(/Benutzer/).count(), 0, 'second word for a person');
 await images('people-list');
-await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: true }).first().click();
+// A click anywhere on the tile, here its lower right corner, and Enter on it open the person.
+const tile = p.locator('main li').filter({ hasText: MIA });
+const box = await tile.boundingBox();
+await p.mouse.click(box.x + box.width - 12, box.y + box.height - 12);
 await h1('Mia Muster');
+await p.goBack();
+// The focus ring of a tile is drawn inside the part that scrolls on a computer, which would cut it off otherwise.
+for (const name of ['Clara Chef', 'Mia Muster']) {
+  await person(name).focus();
+  await p.keyboard.press('Shift+Tab');
+  await p.keyboard.press('Tab');
+  const cut = await person(name).evaluate((a) => {
+    const tile = a.closest('li');
+    const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(tile);
+    const out = outlineStyle === 'none' ? NaN : parseFloat(outlineWidth) + parseFloat(outlineOffset);
+    const t = tile.getBoundingClientRect();
+    const c = tile.closest('.page-scroll').getBoundingClientRect();
+    return Math.max(c.top - (t.top - out), c.left - (t.left - out), t.right + out - c.right);
+  });
+  assert.ok(cut <= 0.5, `the focus ring of „${name}“ is cut off by ${cut}px`);
+}
+await person('Mia Muster').focus();
+await p.keyboard.press('Enter');
+await h1('Mia Muster');
+await assertStatus(p, p.getByTestId('person-status'), 'neutral', 'noch nicht eingerichtet');
 const address = new URL(p.url()).pathname;
 await card('Standard').waitFor();
 await button('Newsletter hinzufügen').click();
@@ -162,6 +237,8 @@ await p.getByText(`Grund: „Entfernen“ beim letzten Newsletter (${NORTH}) spe
 assert.equal(await p.getByText('Letzter Newsletter entfernt').count(), 0, 'stored reason shown');
 // The page reloads the person after the answer: wait until the badge of a never set up person is gone.
 await p.getByText('noch nicht eingerichtet', { exact: true }).waitFor({ state: 'detached' });
+await assertStatus(p, p.getByTestId('person-status'), 'error', 'gesperrt');
+await statusPictures(p, 'person-gesperrt', 'Mia Muster: Der gesperrte Zugang ist als solcher benannt.');
 assert.equal(await p.getByText('noch nicht eingerichtet', { exact: true }).count(), 0, 'extra badge on the blocked page');
 // The customer is still listed with its groups: the card says that it rests, so the reason does not contradict it.
 // Said once above the cards, so that two customers still fit into the window.
@@ -191,6 +268,15 @@ await button('Hinzufügen', dialog()).click();
 await message('Mia Sommer gehört jetzt zu Beispielwerkstatt Süd. Es ging keine E-Mail raus.');
 await card('Beispielwerkstatt Süd').getByLabel('Verwaltung').check();
 await message('Rollen bei Beispielwerkstatt Süd gespeichert.');
+// Nothing saved, so the box must not show a role that was never taken away or given (card 2E274AA8).
+const roleBox = card('Beispielwerkstatt Süd').getByLabel('Verwaltung');
+await p.route('**/customers', (route) => route.fulfill({ status: 403, json: { error: 'bestaetigung', text: 'Bitte bestätigen.' } }));
+await roleBox.click();
+await dialog().getByRole('button', { name: 'Abbrechen' }).click();
+await p.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.').waitFor();
+await p.unroute('**/customers');
+await p.waitForFunction((e) => !e.disabled, await roleBox.elementHandle());
+assert.equal(await roleBox.isChecked(), true, 'the box shows a change that was not saved');
 await button('Von allen Geräten abmelden').click();
 await images('person-sign-out-question');
 await button('Von allen Geräten abmelden', dialog()).click();
@@ -202,7 +288,9 @@ await history.getByText('Newsletter: Beispielwerkstatt Süd; Rollen: Adresspfleg
 assert.equal(await history.getByRole('listitem').count(), 4, 'history not shortened');
 await fits('blocked person after changes');
 assert.equal(await p.getByText('Ruht: ').count(), 1, 'note per card');
-const noInnerScroll = async (what) => assert.ok(await p.locator('.page-scroll').evaluate((e) => e.scrollHeight <= e.clientHeight), `${what}: the areas scroll`);
+// Since the card "Statistiken" (draft B, card 52DE217A) "Verlauf" starts a second row; the four areas above it still
+// have to fit the window.
+const noInnerScroll = async (what) => assert.ok(await p.locator('.page-scroll').evaluate((e) => [...e.children].filter((c) => c.getAttribute('aria-label') !== 'Verlauf').every((c) => c.getBoundingClientRect().bottom <= e.getBoundingClientRect().bottom + 1)), `${what}: an area above the history is cut off`);
 await noInnerScroll('blocked person with two customers');
 // The CI (Linux) sets text wider than a Mac; a long history must still fit.
 await useWideFont(p);
@@ -228,9 +316,10 @@ assert.equal(await p.getByRole('checkbox', { name: /Verwaltet alle Newsletter/ }
 
 // One's own page shows everything, the account itself is changed under „Mein Konto“.
 await p.goto(`${BASE}/admin/people`);
-await p.getByRole('link', { name: 'Clara Chef bearbeiten' }).filter({ visible: true }).first().click();
+await person('Clara Chef').click();
 await h1('Clara Chef');
 await p.getByText('Das ist Ihr eigener Zugang.', { exact: false }).waitFor();
+await assertStatus(p, p.getByTestId('person-status'), 'success', 'aktiv');
 assert.equal(await p.getByRole('button', { name: /^(Sperren|Name ändern|Von allen Geräten abmelden)$/ }).count(), 0, 'account actions on the own page');
 await fits('own page, set up and signed in');
 await images('person-own');
@@ -284,6 +373,8 @@ for (const [path, title, name] of [
 ]) {
   await p.goto(`${BASE}/admin/${path}`);
   await h1(title);
+  // On a draft it is one of the rarer actions in "⋯" (card BB05585F).
+  if (name === 'draft') await p.getByRole('button', { name: 'Mehr', exact: true }).click();
   await assignButton().waitFor();
   if (name === 'tag') await images(`${name}-list`);
   await openFor(assignButton(), NORTH);
@@ -339,6 +430,7 @@ const sent = (await post('campaigns', { betreff: 'Frühlingsfest', text: 'Hallo'
 sql(`UPDATE campaigns SET status = 'done', approved_at = NOW(3), finished_at = NOW(3) WHERE id = ${Number(sent)}`);
 await p.goto(`${BASE}/admin/campaigns/${sent}`);
 await h1('Frühlingsfest');
+await p.getByRole('button', { name: 'Mehr', exact: true }).click();
 await assignNow(assignButton(), 'campaign');
 await h1('Versände');
 assert.equal((await ctx.request.get(`${BASE}/admin/api/campaigns/${sent}`)).status(), 404, 'send still at the old customer');
@@ -402,7 +494,7 @@ release = await hold(personApi);
 await p.goto(BASE + address);
 await p.getByTestId('platzhalter').waitFor();
 // The placeholder has the shape of the page: its four parts.
-assert.deepEqual(await p.getByTestId('platzhalter').locator('h2').allTextContents(), ['Profil', 'Anmeldung und Geräte', 'Newsletter und Rollen', 'Verlauf']);
+assert.deepEqual(await p.getByTestId('platzhalter').locator('h2').allTextContents(), ['Profil', 'Anmeldung und Geräte', 'Statistiken', 'Newsletter und Rollen', 'Verlauf']);
 await images('person-loading');
 await release();
 await p.getByRole('heading', { name: 'Profil' }).waitFor();
@@ -436,6 +528,7 @@ await p.goto(`${BASE}/admin/people/person/${paul}`);
 await button('Bei Standard entfernen').click();
 await button('Entfernen', dialog()).click();
 await p.getByText('Paul Pflege ist entfernt und kann sich nicht anmelden. „Entsperren“ gibt den Zugang zurück.').waitFor();
+await assertStatus(p, p.getByTestId('person-status'), 'neutral', 'entfernt');
 await p.getByText('Grund: „Entfernen“ beim letzten Newsletter (Standard) sperrt den Zugang.', { exact: false }).waitFor();
 assert.equal(await p.getByText('Letzter Newsletter entfernt').count(), 0, 'stored reason shown');
 assert.equal(await p.getByText('hat keinen Zugang mehr zu').count(), 0, 'success message contradicts the card below');
@@ -561,6 +654,47 @@ await rowAssign.first().waitFor();
 await button('„Kartenverkauf“ bearbeiten').click();
 await dialog().getByRole('button', { name: 'Speichern', exact: true }).waitFor();
 assert.equal(await dialog().getByRole('button', { name: /zuweisen/ }).count(), 0, 'second way to assign on the desktop');
+
+// The whole way in one go (cards A47DE3A2 and C95EBAF9): add a person without an invitation mail, hand over the link,
+// then open them by tapping their tile on a phone.
+const OLE = 'Ole Beispiel';
+const OLE_MAIL = 'ole.beispiel@example.test';
+const mailsToOle = async () => ((await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${OLE_MAIL}"`)}`)).json()).messages ?? []).length;
+await p.goto(`${BASE}/admin/people`);
+await h1('Personen & Rechte');
+await button('Person anlegen').click();
+await dialog().getByLabel('Name').fill(OLE);
+await dialog().getByLabel('E-Mail-Adresse').fill(OLE_MAIL);
+if (await button('Anlegen und einladen', dialog()).isDisabled()) await dialog().getByRole('checkbox', { name: /^Adresspflege/ }).check();
+await dialog().getByLabel('Per E-Mail schicken').uncheck();
+await images('without-mail-form');
+await button('Anlegen ohne E-Mail', dialog()).click();
+const handOver = p.getByRole('dialog', { name: `${OLE} ist angelegt` });
+assert.match(await handOver.getByLabel('Link').inputValue(), /\/admin\/setup\?token=/);
+await images('without-mail-link');
+await button('Fertig', handOver).click();
+await handOver.waitFor({ state: 'detached' });
+await person(OLE).waitFor();
+await images('without-mail-list');
+const phone = await browser.newContext({
+  locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: PHONE, isMobile: true, hasTouch: true, storageState: await ctx.storageState(),
+});
+const pp = await phone.newPage();
+pp.on('pageerror', (e) => errors.push(String(e)));
+await pp.goto(`${BASE}/admin/people`);
+// Tap the lower right corner of the tile, far from the name.
+const oleTile = pp.locator('main li').filter({ hasText: OLE_MAIL });
+await oleTile.scrollIntoViewIfNeeded();
+const tileBox = await oleTile.boundingBox();
+await pp.touchscreen.tap(tileBox.x + tileBox.width - 12, tileBox.y + tileBox.height - 12);
+await pp.locator('h1').filter({ hasText: OLE }).waitFor();
+assert.match(new URL(pp.url()).pathname, /^\/admin\/people\/person\/\d+$/);
+await phone.close();
+await p.goto(`${BASE}${new URL(pp.url()).pathname}`);
+await h1(OLE);
+await button('Link zum Weitergeben anzeigen').waitFor();
+await images('without-mail-person');
+assert.equal(await mailsToOle(), 0, 'a mail went out without the invitation');
 
 assert.deepEqual(errors, [], `console errors: ${errors.join(' | ')}`);
 await browser.close();

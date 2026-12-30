@@ -138,7 +138,7 @@ throws(fn() => client(new FakeTransport(0, '', down: true))->subscribe('l@exampl
 // Forms of the administration
 $t = new FakeTransport(200, '{"ok":true,"immediate":false}');
 $form = client($t)->submitForm('abc', 'l@example.test', true, 'Ja', readerIp: '198.51.100.12');
-check($form === ['ok' => true, 'immediate' => false, 'message' => ''], 'form result');
+check($form === ['ok' => true, 'immediate' => false, 'message' => '', 'field' => null], 'form result');
 check($t->requests[0]['url'] === BASE . '/api/website/forms', 'form URL');
 
 // Card 0192E472: there is no preregistration any more; a tag comes with a form (submitForm).
