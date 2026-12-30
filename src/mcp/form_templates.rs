@@ -203,6 +203,51 @@ impl Server {
         ))
     }
 
+    /// Only the test hook of the E2E build knows websites of this machine.
+    fn local_websites(&self) -> bool {
+        matches!(
+            self.installation.link_check_target(),
+            crate::link_address::CheckTarget::Local(_)
+        )
+    }
+
+    pub(super) async fn form_template_preview_link(
+        &self,
+        a: &Value,
+        z: &Access,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        umfang(z, "assistent.versenden", "kontakte.lesen")?;
+        let form = self.form_target(a).await?;
+        let shown = self.form_target(&json!({"way": a["form"]})).await?;
+        let wanted = crate::form_templates::Wanted {
+            shown,
+            page: a["url"].as_str(),
+            local: self.local_websites(),
+            user,
+            remember: z.allows(EDIT_FORM_HTML, self.store.mandant()),
+        };
+        let link = self
+            .form_templates()
+            .preview_link(form, wanted, chrono::Utc::now())
+            .await
+            .map_err(say)?;
+        let object = match form {
+            Some(id) => ("form", id),
+            None => ("mandant", self.store.mandant()),
+        };
+        self.protokoll(user, "form_template.link", object, &link.about)
+            .await;
+        Ok((
+            format!(
+                "Der Link zeigt den Entwurf nur dem, der ihn öffnet, und gilt 1 Stunde. Besucher sehen weiter die \
+                 veröffentlichte Fassung.\n{}",
+                link.url
+            ),
+            json!(link),
+        ))
+    }
+
     pub(super) async fn form_template_look(
         &self,
         a: &Value,
@@ -210,17 +255,13 @@ impl Server {
         user: Option<u64>,
     ) -> Ergebnis {
         umfang(z, "assistent.versenden", EDIT_FORM_HTML)?;
-        let local = matches!(
-            self.installation.link_check_target(),
-            crate::link_address::CheckTarget::Local(_)
-        );
         let now = chrono::Utc::now();
         if !self.installation.may_load_look(user, now) {
             return Err(crate::form_look::TOO_OFTEN.into());
         }
         let v = self
             .form_templates()
-            .load_look(text(a, "url")?, local, now)
+            .load_look(text(a, "url")?, self.local_websites(), now)
             .await
             .map_err(say)?;
         let host = v["host"].as_str().unwrap_or_default();
@@ -379,6 +420,16 @@ pub(super) fn tools() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {"url": {"type": "string", "description": "Adresse der Seite, z. B. https://www.ihre-praxis.de/newsletter"}}, "required": ["url"]},
             "annotations": change(false)}),
     ];
+    tools.push(json!({"name": "form_template_preview_link", "title": "Entwurf auf der echten Seite ansehen",
+        "description": "Gibt einen Link auf eine Seite der Website, der den Entwurf nur dem zeigt, der ihn öffnet, und 1 Stunde \
+                        gilt. Besucher sehen weiter die veröffentlichte Fassung; das Formular verschickt in der Vorschau nichts. \
+                        Geht nur, wo der neue Code (field_source system) schon auf der Website steht. Mit way der Entwurf \
+                        des eigenen HTML, sonst der Entwurf der Vorlage in dem Formular aus form.",
+        "inputSchema": {"type": "object", "properties": {
+            "way": way,
+            "form": {"type": "string", "description": "Ohne way: Name oder Nummer des Formulars, in dem die Vorlage zu sehen sein soll"},
+            "url": {"type": "string", "description": "Adresse der Seite mit dem Formular, z. B. https://www.ihre-praxis.de/newsletter; ohne Angabe die vom letzten Mal"}}},
+        "annotations": change(false)}));
     for tool in &mut tools {
         tool["inputSchema"]["properties"]["newsletter"] = json!({"type": "string",
             "description": "Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"});
