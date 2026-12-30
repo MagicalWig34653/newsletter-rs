@@ -96,6 +96,7 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Ein Bild, das als Logo, Symbol oder Vorschaubild für geteilte Links gewählt ist, lässt sich unter „Medien“ wieder
   löschen. Die Nachfrage sagt, wo es verwendet wird und was danach dort steht.
 - Die Medienliste und die Seite des Bildes nennen diese Verwendungen statt „Noch nicht verwendet“.
+- Im Dialog „Gruppe ändern“ ist „Gruppe“ jetzt als Auswahlfeld erkennbar und am Handy groß genug.
 
 ### Bestätigungs-Mail: alles antippen und ändern
 - Unter „Gestalten“ ist jedes Teil der Bestätigungs-Mail ein eigener Baustein: Logo, Texte, Knopf, „Warum diese Mail“,

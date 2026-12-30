@@ -479,7 +479,7 @@
         <Dialog.Description>Ein Newsletter ist in höchstens einer Gruppe.</Dialog.Description>
       </Dialog.Header>
       <Feld id="newsletter-gruppe" titel="Gruppe" fehler={zuweisenFehler}>
-        <select id="newsletter-gruppe" class="feld-auswahl" bind:value={zielGruppe}>
+        <select id="newsletter-gruppe" class="feld-auswahl h-11 w-full rounded-lg border border-input bg-transparent px-3 text-sm sm:h-10 dark:bg-input/30" bind:value={zielGruppe}>
           <option value="">Keine Gruppe</option>
           {#each groups as g (g.id)}<option value={String(g.id)}>{g.name}</option>{/each}
         </select>
