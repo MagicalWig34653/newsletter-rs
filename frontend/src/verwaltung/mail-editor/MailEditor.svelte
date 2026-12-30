@@ -967,17 +967,19 @@
       padding-inline: 16px;
     }
   }
-  /* The settings of a block without a column beside the mail: a sheet over the lower edge. */
+  /* The settings of a block without a column beside the mail: a sheet over the lower edge, beside the sidebar
+     (`--page-left` of the shell) and with its content as wide as the mail. */
   .block-sheet {
+    --sheet-side: max(1rem, calc((100vw - var(--page-left, 0px) - 880px) / 2));
     position: fixed;
-    inset: auto 0 0 0;
+    inset: auto 0 0 var(--page-left, 0px);
     z-index: 30;
     max-height: 60dvh;
     overflow: auto;
     border-top: 1px solid var(--border);
     border-radius: 16px 16px 0 0;
     background: var(--background);
-    padding: 0.75rem 1rem calc(1rem + env(safe-area-inset-bottom));
+    padding: 0.75rem var(--sheet-side) calc(1rem + env(safe-area-inset-bottom));
     box-shadow: 0 -8px 24px rgb(0 0 0 / 0.18);
   }
   :global(body:has(.block-sheet)) {

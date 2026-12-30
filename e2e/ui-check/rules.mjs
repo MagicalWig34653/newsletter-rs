@@ -204,7 +204,14 @@ export function measure({ mail = false } = {}) {
         // Custom checkboxes lie invisibly under their label; sticky bars cover what scrolls beneath them.
         const label = el.closest('label') ?? (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
         const scroller = (e) => { for (; e; e = e.parentElement) if (['fixed', 'sticky'].includes(getComputedStyle(e).position)) return true; return false; };
-        if (top && top !== el && !el.contains(top) && !top.contains(el) && !label?.contains(top) && !scroller(top)) {
+        // A fixed panel under another fixed one never scrolls free (a sheet under the sidebar). An open dialog, its
+        // backdrop and the menu drawer (the rest is inert then) are meant to lie on top.
+        const layer = (e) => { for (; e; e = e.parentElement) if (getComputedStyle(e).position === 'fixed') return e; return null; };
+        const mine = layer(el), cover = layer(top);
+        const modal = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')].some((d) => d.getBoundingClientRect().height > 1 && !d.contains(el));
+        const stuck = mine && cover && !cover.contains(mine) && !mine.contains(cover) && !modal && !el.closest('[inert]')
+          && cover.getBoundingClientRect().width < innerWidth * 0.95;
+        if (top && top !== el && !el.contains(top) && !top.contains(el) && !label?.contains(top) && (stuck || !scroller(top))) {
           add('covered-control', el, `covered by <${top.tagName.toLowerCase()}> "${top.textContent.trim().slice(0, 30)}"`, el.textContent || el.getAttribute('aria-label'));
         }
       }
