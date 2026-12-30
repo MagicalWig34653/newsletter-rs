@@ -1394,7 +1394,7 @@ const LINE: f64 = 24.0;
 const LETTER: f64 = 7.6;
 /// A field or a button with its padding, and the distance most websites keep between the parts of a form.
 const CONTROL: f64 = 46.0;
-const GAP: f64 = 12.0;
+const GAP: f64 = 16.0;
 /// The distance browsers put around headings and paragraphs, a little less because some websites take it away.
 const MARGIN: f64 = 24.0;
 /// In `rem`: more room than any ordinary form needs. Boxes inside boxes could otherwise reserve kilometres.

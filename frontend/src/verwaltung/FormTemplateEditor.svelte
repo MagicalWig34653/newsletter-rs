@@ -358,6 +358,11 @@
   });
 
   const frameElements: Record<string, HTMLIFrameElement> = {};
+  /** What a button opens stands at the top, the buttons at the bottom: go there, and take the focus of the button along. */
+  function arrive(node: HTMLElement) {
+    node.focus({ preventScroll: true });
+    node.closest('[data-slot=dialog-content]')?.scrollTo(0, 0);
+  }
   function frame(node: HTMLIFrameElement, url: string) {
     frameElements[url] = node;
     return { destroy: () => void delete frameElements[url] };
@@ -463,7 +468,7 @@
 
       {#if prompt}
         <!-- A question stands at the top and takes the place of the other buttons. -->
-        <div class="rounded-lg border bg-card p-3" role="group" aria-labelledby="form-template-question" data-testid="form-template-prompt">
+        <div class="rounded-lg border bg-card p-3 outline-none" role="group" tabindex="-1" use:arrive aria-labelledby="form-template-question" data-testid="form-template-prompt">
           {#if prompt === 'versions'}
             <h3 id="form-template-question" class="m-0 text-sm font-semibold">Vorherige Versionen</h3>
             {#if !data.versions.length}
