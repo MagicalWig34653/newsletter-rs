@@ -4986,3 +4986,25 @@ was already remembered; who stayed lost the draft from view and the last input, 
   “Draft envelopes show the saved mail” above. Sends keep their envelopes.
 - **Reason:** Lino accepted the tiles (review on 26.12.), and every function exists exactly once. What the fix asked
   for stays: a draft shows its own mail, also with pasted HTML (`e2e/ui-fixes.mjs`).
+
+## 2026-12-24 – HIG-Prüfung der Laborglas-Seiten (Karte 84A94CEE)
+
+- **Entscheidung:** Je Seite höchstens ein orangefarbener Hauptknopf; Knöpfe in Listenzeilen („Einbau und Test“,
+  „DNS-Einträge“) und „Überschrift und Text“ im leeren Editor sind ruhig. **Grund:** Farbregel von Laborglas und HIG
+  (eine hervorgehobene Aktion je Ansicht); ein Browsertest in `e2e/layout.mjs` hält das fest.
+- **Entscheidung:** Editor-Werkzeugleiste (32 px) und Seitenmenü (40 px) bleiben unter 44 px. **Grund:** Sie haben
+  eigene Karten (7A0B5C05, BDCDE5EA, BB05585F); die Prüfung nennt sie nur.
+- **Entscheidung:** „Versände vergleichen“ zeigt nur die Balken mit Datum, Betreff und Zahlen, keine Tabelle mehr.
+  **Grund:** Sie wiederholte jede Zahl und brach am Handy Wörter auseinander (24.12.2026, Abnahme).
+- **Entscheidung:** Die Einbau-Anleitung eines Formulars hat zwei Teile: Schritte für alle, darunter zugeklappt „Für die
+  Webentwicklung“ (Klassen, Schlüssel). Über MCP kommt beides als ein Text. **Grund:** Laien verstanden den Block nicht.
+  **Abgelöst (30.12.2026):** Karte 656D40E8 hat die Anleitung neu gefasst (kurzer Satz oben, Hinweis unter dem Code,
+  kurzer Code); die zwei Teile entfallen.
+
+## 2026-12-25 – Ladefehler in jeder Ansicht im Bild (Karte 84A94CEE, Nacharbeit)
+
+- **Entscheidung:** `make release-images` nimmt den Ladefehler jeder Ansicht und jedes Dialogs auf, der selbst etwas lädt.
+  Eine Ansicht, die dabei nicht wie beschrieben erscheint, bricht den Lauf am Ende ab. **Grund:** Abnahme f-46645ce2,
+  Befund A: Die Doku nannte mehr, als die Bilder zeigten.
+- **Entscheidung:** Beim Aussuchen von Logo und Symbol der Verwaltung entfällt „Beschreibung fehlt“. **Grund:** Die
+  Bildbeschreibung spielt dort keine Rolle (Abnahme f-46645ce2, Befund B).

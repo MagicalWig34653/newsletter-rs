@@ -7,6 +7,7 @@
   import ConfirmDialog from '../ConfirmDialog.svelte';
   import { askBeforeLeaving } from '../leave-guard';
   import Feld from '../Feld.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import type { ListedMedium } from '../media';
   import Meldung from '../Meldung.svelte';
   import StatusLabel from '../StatusLabel.svelte';
@@ -27,6 +28,16 @@
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   /** The stored values are in the fields; filling them later would replace what was typed. */
   let loaded = $state(false);
+  let failed = $state(false);
+  async function load() {
+    failed = false;
+    if (!(await loadBrand())) {
+      failed = true;
+      return;
+    }
+    fill();
+    loaded = true;
+  }
   /** What is being asked about. */
   let asking = $state<Kind | 'reset' | null>(null);
 
@@ -38,10 +49,7 @@
   const dirty = $derived(name !== (brand.name ?? '') || color !== (brand.color ?? '') || chosen.logo !== undefined || chosen.symbol !== undefined);
   askBeforeLeaving(() => dirty);
   onMount(() => {
-    void loadBrand().then(() => {
-      fill();
-      loaded = true;
-    });
+    void load();
   });
 
   async function send(body: Record<string, string | number | boolean | undefined>) {
@@ -97,6 +105,9 @@
   }
 </script>
 
+{#if failed}
+  <Ladefehler text="Das Aussehen der Verwaltung konnte nicht geladen werden." retry={load} />
+{:else}
 <div class="grid items-start gap-4 xl:grid-cols-2">
   <form class="grid gap-4 rounded-xl border p-5" aria-labelledby="admin-appearance" onsubmit={save} novalidate>
     <div>
@@ -111,7 +122,7 @@
         {@const src = picture(kind)}
         <ImageField id="admin-{kind}" {title} {src} error={error(kind === 'logo' ? 'Logo' : 'Symbol')}
           hint={`${hint}${chosen[kind] === '' ? ' Wird beim Speichern entfernt.' : src ? '' : ' Ohne eigenes: das des Programms.'}`}
-          onpick={(m) => ((chosen[kind] = m), (message = null))} onremove={() => (asking = kind)} />
+          onpick={(m) => ((chosen[kind] = m), (message = null))} onremove={() => (asking = kind)} flagMissingDescription={false} />
       {/each}
       <p class="m-0 text-xs text-muted-foreground">Beim Speichern entsteht eine eigene Kopie: Sie bleibt, auch wenn das Bild unter „Medien“ gelöscht wird.</p>
       <Feld id="admin-color" titel="Akzentfarbe" hinweis="Leer: Orange, die Farbe des Programms." fehler={error('Farbe')}>
@@ -143,4 +154,5 @@
     </div>
   </section>
 </div>
+{/if}
 <ConfirmDialog bind:open={() => asking !== null, (open) => !open && (asking = null)} title={asked.title} text={asked.text} action={asked.action} onconfirm={confirmed} />
