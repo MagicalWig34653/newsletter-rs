@@ -2,7 +2,7 @@
   // HTML of the sign-up forms (card 656D40E8): the template of the newsletter, or the own HTML of one form. The draft
   // saves by itself and reaches the websites only with „Veröffentlichen“. The preview is built by the server and runs
   // in a frame without scripts. API: docs/form-templates.md.
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack, tick } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
@@ -243,6 +243,8 @@
       looked!.page = linkPage.trim();
     } else if (!r.cancelled) {
       linkError = r.error ?? 'Bitte versuchen Sie es noch einmal.';
+      await tick();
+      document.getElementById('form-live-page')?.focus({ preventScroll: true });
     }
   }
   async function copyLink() {
@@ -360,10 +362,16 @@
   const frameElements: Record<string, HTMLIFrameElement> = {};
   /** The button that opened this is gone. Without a focus of its own the dialog would jump to the first field in here
    *  and push its title out of view. */
+  let promptBox = $state<HTMLElement>();
   function arrive(node: HTMLElement) {
     node.focus({ preventScroll: true });
     node.closest('[data-slot=dialog-content]')?.scrollTo(0, 0);
   }
+  // The same between the address and the link: each takes the place of the other, with the button that was pressed.
+  $effect(() => {
+    void link;
+    if (promptBox && document.activeElement === document.body) arrive(promptBox);
+  });
   function frame(node: HTMLIFrameElement, url: string) {
     frameElements[url] = node;
     return { destroy: () => void delete frameElements[url] };
@@ -469,7 +477,7 @@
 
       {#if prompt}
         <!-- A question stands at the top and takes the place of the other buttons. -->
-        <div class="rounded-lg border bg-card p-3 outline-none" role="group" tabindex="-1" use:arrive aria-labelledby="form-template-question" data-testid="form-template-prompt">
+        <div class="rounded-lg border bg-card p-3 outline-none" role="group" tabindex="-1" bind:this={promptBox} use:arrive aria-labelledby="form-template-question" data-testid="form-template-prompt">
           {#if prompt === 'versions'}
             <h3 id="form-template-question" class="m-0 text-sm font-semibold">Vorherige Versionen</h3>
             {#if !data.versions.length}

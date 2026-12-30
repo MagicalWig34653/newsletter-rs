@@ -350,9 +350,11 @@ await live.click();
 const linkField = chef.getByLabel('Link zur Vorschau auf Ihrer Seite');
 await linkField.waitFor();
 assert.ok((await linkField.inputValue()).startsWith(`${PAGE}?nl-preview=`));
-// What the button opened stands at the top of the dialog, and nothing above it has scrolled away.
-const top = await dialog(chef).evaluate((d) => ({ scrolled: d.scrollTop, focus: d.querySelector('[data-testid=form-template-prompt]').contains(document.activeElement) }));
-assert.deepEqual(top, { scrolled: 0, focus: true });
+// What a button opens stands at the top of the dialog, and nothing above it has scrolled away.
+const atTop = async (what) => assert.deepEqual(await dialog(chef).evaluate((d) => ({
+  scrolled: d.scrollTop, focus: d.querySelector('[data-testid=form-template-prompt]').contains(document.activeElement),
+})), { scrolled: 0, focus: true }, what);
+await atTop('the link at once');
 await button(chef, 'Andere Seite').click();
 const liveAddress = chef.getByLabel('Adresse der Seite, auf der „Startseite“ steht');
 tolerate = true;
@@ -360,10 +362,12 @@ await liveAddress.fill('https://fremd.example.test/');
 await button(chef, 'Link erstellen').click();
 await prompt.getByRole('alert').getByText('fremd.example.test ist für diesen Newsletter nicht eingetragen.', { exact: false }).waitFor();
 tolerate = false;
+await atTop('the refused address');
 await images('live-address', chef);
 await liveAddress.fill(START);
 await button(chef, 'Link erstellen').click();
 await linkField.waitFor();
+await atTop('the link after another address');
 const link = await linkField.inputValue();
 assert.match(link, /\/start\?nl-preview=[\w-]{43}$/);
 await prompt.getByText('Der Link zeigt den Entwurf nur dem, der ihn öffnet, und gilt 1 Stunde.', { exact: false }).waitFor();
