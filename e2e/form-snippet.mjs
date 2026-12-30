@@ -478,10 +478,21 @@ for (const viewport of [DESKTOP, PHONE]) {
 }
 
 // ---------------------------------------------------------------- The script served by the newsletter (card 656D40E8)
-// The short code is today's embed code without its inline script and without ids: the form's identifier stays only in
-// `action`. One script line per page is enough. The administration still shows the long code.
+// The embed code names the form only in `action`; one script line per page is enough for all of them.
 const SCRIPT_LINE = `<script src="${BASE}/embed/v1.js" defer></script>`;
-const markup = (name) => snippet(name).replace(/\n<script>[\s\S]*<\/script>$/, '').replace(/ id="nl-[^"]*"/g, '');
+const markup = (name) => snippet(name).replace(/\n<script [^>]*><\/script>$/, '');
+/** The code the administration showed up to 1.2.0, with its script and the identifier in many places: it stands on websites
+ * and keeps working. The fixtures are the real output of 1.2.0. */
+const code120 = (name, integration = 'domain') => {
+  const code = snippet(name);
+  const kind = code.includes('nl-check') ? 'check' : code.includes('nl-turnstile') ? 'turnstile' : 'plain';
+  const id = code.match(integration === 'php' ? /FORM_ID = '([^']+)'/ : /\/api\/ways\/([^"]+)/)[1];
+  return readFileSync(`e2e/fixtures/embed-1.2.0-${integration}-${kind}.${integration === 'php' ? 'php.txt' : 'html'}`, 'utf8')
+    .replaceAll('https://newsletter.example.test', BASE)
+    .replaceAll('__WAY__', id)
+    .replaceAll('__SITEKEY__', code.match(/data-sitekey="([^"]+)"/)?.[1] ?? '')
+    .trim();
+};
 for (const n of [1, 2, 3, 4]) {
   assistant('optin_way_save', { name: `script plain ${n}`, tag: 'Veranstaltungen', integration: 'domain', bot_protection: 'none', publish: true });
   form(`script turnstile ${n}`, 'domain', true);
@@ -597,8 +608,8 @@ const answerOf = async (page, n) => {
 };
 for (const [label, own, turnstile] of [
   ['short codes', markup('script check 1'), markup('script turnstile 1')],
-  ['old turnstile code', markup('script check 2'), snippet('script turnstile 2')],
-  ['old check code', snippet('script check 3'), markup('script turnstile 3')],
+  ['old turnstile code', markup('script check 2'), code120('script turnstile 2')],
+  ['old check code', code120('script check 3'), markup('script turnstile 3')],
 ]) {
   for (const order of [['check', 'turnstile'], ['turnstile', 'check']]) {
     const where = `${label}, ${order[0]} first`;
@@ -636,7 +647,7 @@ const ownAnswer = async (page, n, where) => {
   assert.ok(answer && answer !== 'passed', `${where}: the own answer, saw ${answer}`);
 };
 { // Next to an embed code with Turnstile and its own script.
-  const { page } = await scriptPage('/old-check-old-turnstile', `${oldCheck('script check 1')}\n${snippet('script turnstile 1')}`);
+  const { page } = await scriptPage('/old-check-old-turnstile', `${oldCheck('script check 1')}\n${code120('script turnstile 1')}`);
   await ownAnswer(page, 0, 'old check code next to an old turnstile code');
   await page.context().close();
 }
@@ -677,7 +688,7 @@ for (const when of ['after', 'while']) {
 
 // Old code and the script line on one page: the old forms stay with their own script, nothing is sent twice.
 for (const kind of ['plain', 'turnstile', 'check']) {
-  const mixed = await scriptPage(`/mixed-${kind}`, `${SCRIPT_LINE}\n${snippet(`script ${kind} 1`)}\n${markup(`script ${kind} 2`)}\n${SCRIPT_LINE}`,
+  const mixed = await scriptPage(`/mixed-${kind}`, `${SCRIPT_LINE}\n${code120(`script ${kind} 1`)}\n${markup(`script ${kind} 2`)}\n${SCRIPT_LINE}`,
     { head: `<script src="${BASE}/embed/v1.js"></script>` });
   await setUpOnce(mixed.page, 2, `mixed ${kind}`);
   await signUp(mixed.page, 0, mixed.posts);
@@ -690,7 +701,7 @@ for (const kind of ['plain', 'turnstile', 'check']) {
     document.body.append(box);
     const inert = box.querySelector('script');
     setTimeout(() => inert.replaceWith(Object.assign(document.createElement('script'), { text: inert.text })), 100);
-  }, snippet(`script ${kind} 3`));
+  }, code120(`script ${kind} 3`));
   await warte(300);
   await setUpOnce(mixed.page, 3, `old code inserted ${kind}`);
   await signUp(mixed.page, 2, mixed.posts);
@@ -712,6 +723,20 @@ for (const kind of ['plain', 'turnstile', 'check']) {
     `<img name="currentScript" src="https://other.example.test/embed/v1.js" alt="">\n${markup('script check 1')}\n${SCRIPT_LINE}`);
   await page.waitForLoadState('load');
   assert.deepEqual(await page.evaluate(() => [document.querySelector('form.nl-form').noValidate, Object.keys(window.nlForms ?? {})]), [false, []]);
+  await page.context().close();
+}
+
+// The PHP page of 1.2.0 on a website keeps signing up, with and without the check.
+for (const kind of ['plain', 'check']) {
+  const name = `php old ${kind}`;
+  assistant('optin_way_save', { name, tag: 'Veranstaltungen', integration: 'php', publish: true, bot_protection: kind === 'check' ? 'torwache' : 'none' });
+  assert.equal(snippet(name).split(snippet(name).match(/FORM_ID = '([^']+)'/)[1]).length, 2, 'today the identifier stands once');
+  const code = code120(name, 'php');
+  const page = await newPage();
+  await page.goto(install(name, 'php', () => code));
+  await fill(page);
+  await send(page);
+  await page.getByRole('status').filter({ hasText: 'Danke!' }).waitFor({ timeout: 40000 });
   await page.context().close();
 }
 
@@ -853,7 +878,7 @@ for (const name of ['system plain', 'system check']) {
 // Several places and a copy of a filled one, next to an old embed code: each is its own form, asked for once.
 {
   const { page, posts } = await scriptPage('/system-many',
-    `${lines('system plain')}\n${lines('system plain')}\n${lines('system check')}\n${snippet('script plain 1')}`);
+    `${lines('system plain')}\n${lines('system plain')}\n${lines('system check')}\n${code120('script plain 1')}`);
   await setUpOnce(page, 4, 'several places');
   const asked = [];
   page.on('request', (r) => { if (r.url().includes('/embed/forms/')) asked.push(r.url()); });
@@ -873,6 +898,35 @@ for (const name of ['system plain', 'system check']) {
     assert.equal(posts.length, before + 1);
   }
   await page.context().close();
+}
+
+// The website keeps room for the form before it is there, on narrow and on wide screens: the page hardly moves.
+{
+  const columns = `<div style="display:flex;flex-wrap:wrap;gap:12px"><p style="flex:1 1 200px">Neue Termine und Kurse.</p><p style="flex:1 1 200px">Tipps für zu Hause.</p></div>`;
+  for (const html of [null, `${columns}\n${formHtml('room')}`]) {
+    if (html) {
+      assistant('form_template_save', { way: 'system plain', html });
+      publishForms('form_template_publish', { way: 'system plain' });
+    }
+    const address = website('/system-room', lines('system plain'));
+    for (const viewport of [PHONE, DESKTOP]) {
+      const page = await newPage();
+      await page.setViewportSize(viewport);
+      let release;
+      const held = new Promise((done) => { release = done; });
+      await page.route('**/embed/forms/*', async (route) => { await held; await route.continue(); });
+      await page.goto(address);
+      const place = page.locator('[data-newsletter-form]');
+      const kept = (await place.boundingBox()).height;
+      release();
+      await fieldsOf(page).waitFor();
+      const real = (await place.boundingBox()).height;
+      console.log(`MEASUREMENT room at ${viewport.width} px${html ? ', own HTML' : ''}: kept ${kept}, needed ${real}`);
+      assert.ok(Math.abs(kept - real) <= 48, `at ${viewport.width} px the page moves by ${real - kept} px`);
+      await page.context().close();
+    }
+  }
+  publishForms('form_template_use_newsletter', { way: 'system plain' });
 }
 
 // The script or the fields do not come: a readable text stays, never an empty place.

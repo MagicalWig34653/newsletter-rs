@@ -11,8 +11,10 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-/// Published versions that are kept.
-/// Shown for going back. All of them stay stored until the form is deleted: they prove what people saw when they agreed.
+mod preview_link;
+pub use preview_link::{Link, Preview as LinkedPreview, Wanted, linked};
+
+/// Published versions that are shown for going back. All of them stay stored until the form is deleted: they prove what people saw when they agreed.
 const VERSIONS: u32 = 30;
 
 /// Why an action did not happen; the sentences are for people.
@@ -155,6 +157,17 @@ fn effect(way: &Way) -> Effect {
     }
 }
 
+/// `embedded`: the code on the website can show a draft; `page`: where the last preview link led.
+fn form_state(w: &Way) -> Value {
+    json!({
+        "id": w.id,
+        "name": w.name,
+        "effect": effect(w),
+        "embedded": preview_link::embedded(w),
+        "page": w.preview_page,
+    })
+}
+
 /// Everything of one newsletter's templates: `form` is `None` for the newsletter's template itself.
 pub struct Templates<'a> {
     pub store: &'a Store,
@@ -280,13 +293,13 @@ impl Templates<'_> {
             .await?
             .iter()
             .filter(|w| w.integration == Integration::Domain)
-            .map(|w| json!({"id": w.id, "name": w.name, "effect": effect(w)}))
+            .map(form_state)
             .collect();
         let hosts = crate::signup_guard::switches(self.store, self.store.mandant())
             .await?
             .form_hosts;
         Ok(json!({
-            "form": way.as_ref().map(|w| json!({"id": w.id, "name": w.name, "effect": effect(w)})),
+            "form": way.as_ref().map(form_state),
             "html": html,
             "has_draft": draft.is_some(),
             "draft_saved_at": row.as_ref().and_then(|r| r.draft_saved_at),
@@ -755,6 +768,16 @@ pub async fn published(
     public_url: &str,
     way: &Way,
 ) -> Result<Vec<Part>, StoreError> {
+    let parts = fields(store, way).await?;
+    let protection = crate::signup_guard::forms_sitekey(store, public_url, store.mandant()).await;
+    let mut parts =
+        form_html::with_check(parts, crate::ways::check_box(way, protection.as_deref()));
+    parts.push(crate::ways::honeypot());
+    Ok(parts)
+}
+
+/// The published fields without what the system adds.
+async fn fields(store: &Store, way: &Way) -> Result<Vec<Part>, StoreError> {
     let own: Vec<(bool, Option<String>)> = sqlx::query_as(
         "SELECT t.form_id IS NOT NULL, t.html FROM form_templates t \
          WHERE (t.form_id = ? AND t.in_use) OR t.mandant_id = ? ORDER BY t.form_id IS NULL",
@@ -764,18 +787,18 @@ pub async fn published(
     .fetch_all(store.pool())
     .await?;
     let values = values_of(way);
-    let parts = own
+    Ok(own
         .into_iter()
         .filter_map(|(_, html)| html)
         .map(|html| form_html::check(&html, &values))
         .find(|c| c.problems.is_empty())
         .unwrap_or_else(|| form_html::check(form_html::DEFAULT, &values))
-        .parts;
-    let protection = crate::signup_guard::forms_sitekey(store, public_url, store.mandant()).await;
-    let mut parts =
-        form_html::with_check(parts, crate::ways::check_box(way, protection.as_deref()));
-    parts.push(crate::ways::honeypot());
-    Ok(parts)
+        .parts)
+}
+
+/// Room the website keeps for the form (`form_html::height`), for its embed code.
+pub async fn height(store: &Store, way: &Way) -> Result<(f64, f64), StoreError> {
+    Ok(form_html::height(&fields(store, way).await?))
 }
 
 /// Remembers that a website asks for this form: from now on changes show there.

@@ -603,14 +603,15 @@ impl Server {
         };
         Ok((
             format!(
-                "Formular „{}“ gespeichert. {}{privacy} {}\n\n{}",
+                "Formular „{}“ gespeichert. {}{privacy} {}\n\n{}\n\n{}",
                 w.name,
                 match &w.tag_name {
                     Some(tag) => format!("Es meldet zum Newsletter an und setzt den Tag „{tag}“."),
                     None => "Es meldet zum Newsletter an, ohne Tag.".into(),
                 },
-                crate::ways::install_instructions(&w, context.protection.is_some()),
-                data["snippet"].as_str().unwrap_or_default()
+                crate::ways::install_instructions(&w),
+                data["snippet"].as_str().unwrap_or_default(),
+                data["install_note"].as_str().unwrap_or_default()
             ),
             data,
         ))

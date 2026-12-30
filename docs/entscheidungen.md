@@ -4942,6 +4942,19 @@ security products, and Firefox or Safari engines as the scanner.
   a form listed „ohne Bot-Schutz“ that opens with the Torwache preselected, the sentence about the axis when it does start at 0,
   „Kopiert“ over the text below it for a moment. The report lists them all (R01 to R14).
 
+## 2026-12-30 – Draft on the real page, short code (card 656D40E8, part 2)
+
+- **Decision:** a link with a random token shows the draft on the website for an hour, instead of a sign-in there.
+  **Reason:** the website knows nobody of the administration, and the link also works on a phone or for a colleague. Who
+  opens it sees a draft, nothing more; the form there sends nothing.
+- **Decision:** the link follows the draft instead of freezing it. **Reason:** correct, reload the page, look again.
+- **Decision:** the page of the link must belong to a website entered under „Schutz vor Bots“. **Reason:** the token goes to
+  the website in the address; it must not reach a foreign one.
+- **Decision:** the code for „Felder auf der Website“ lost its explanations and the second copy of the identifier; they
+  stand below the code now. Codes given out by 1.2.0 and earlier are kept as fixtures and must keep signing people up.
+- **Decision:** the room for the form is an estimate from its parts, one value for a phone and one for a computer.
+  **Reason:** the exact height depends on the CSS of the website; a little too much or too little jumps less than nothing.
+
 ## 2026-12-30 – A test mail that does not go out leaves the tested state as it was
 
 Decision: When sending the test mail fails, the tested version, the code and the count of wrong entries go back to
