@@ -52,6 +52,7 @@ const HINTS = {
   'test-mail': 'Hier prüfen: Die Test-Mail im Postfach, Betreff mit „[Test]“, Fuß mit Grund, Impressum und Datenschutz.',
   'test-page': 'Hier prüfen: Seite hinter den Links einer Test-Mail; niemand wurde angemeldet.',
   published: 'Hier prüfen: Übernommen; neue Anmeldungen bekommen diesen Text.',
+  'parts-logo-phone': 'Bestätigungs-Mail am Handy. Hier prüfen: Das angetippte Logo bleibt über den Einstellungen sichtbar.',
   'parts-logo': 'Bestätigungs-Mail, Gestalten. Hier prüfen (rosa umrandet): Das Logo ist angetippt und lässt sich ändern, verschieben und löschen.',
   'parts-no-link': 'Bestätigungs-Mail ohne Knopf und Link. Hier prüfen: Die Warnung oben sagt, was fehlt; „Übernehmen“ ist gesperrt.',
   'parts-line': 'Bestätigungs-Mail, Gestalten. Hier prüfen (rosa umrandet): Die Zeile unten in der Mail ist selbst geschrieben.',
@@ -524,7 +525,8 @@ await h1(p, 'Bestätigungs-Mail');
 const subjectField = p.getByLabel('Betreff', { exact: true });
 const textField = p.locator('#text');
 assert.equal(await subjectField.inputValue(), 'Bitte bestätigen Sie Ihre Newsletter-Anmeldung');
-assert.match(await textField.inputValue(), /\{\{confirm_link\}\}/);
+assert.match(await textField.inputValue(), /\[Bestätigungslink\]/);
+assert.doesNotMatch(await textField.inputValue(), /\{\{/, 'codes in the automatic text version');
 await p.getByTestId('mail-editor').waitFor();
 assert.equal(await p.getByTestId('mail-editor').getByRole('button', { name: 'HTML', exact: true }).count(), 1, 'mails keep their HTML mode');
 const preview = p.getByRole('region', { name: 'Vorschau' }).last();
@@ -604,6 +606,52 @@ await shoot(p, 'published', { show: subjectField });
 
 // -------------------------------------------- every part of the confirmation mail: tap it in the mail and change it
 const part = (name) => canvas.getByRole('button', { name: new RegExp(`^${name}, Baustein`) });
+const newLogo = (await (async () => {
+  const q = await newPage({ width: 200, height: 80 });
+  await q.setContent('<body style="margin:0;background:#0054a3;color:#fff;font:700 24px Arial;display:grid;place-items:center;height:80px">Neu</body>');
+  const png = (await q.screenshot()).toString('base64');
+  await q.context().close();
+  return png;
+})());
+// The canvas is as wide as the finished mail on a computer; no codes and no loose words around the editor.
+const card = canvas.getByRole('list', { name: 'Mail', exact: true });
+assert.ok((await card.boundingBox()).width >= 560, `the mail on the canvas is only ${(await card.boundingBox()).width} px wide`);
+assert.doesNotMatch(await p.getByRole('list', { name: 'Platzhalter' }).innerText(), /\{\{/, 'codes in the placeholder list');
+const lockedHint = p.getByTestId('ai-locked-hint');
+if (await lockedHint.count()) assert.ok((await lockedHint.boundingBox()).width <= 1, 'the locked AI help has loose words in the toolbar');
+// A logo at the top stands inset as in the standard, so no alignment button claims it; each choice shows in the canvas.
+await part('Logo').click();
+const alignment = p.getByRole('group', { name: 'Ausrichtung' }).first();
+assert.equal(await alignment.locator('[aria-pressed="true"]').count(), 0, 'an alignment is pressed that the logo does not have');
+const offCentre = async () => {
+  const [c, i] = [await card.boundingBox(), await canvas.locator('[data-testid="mail-block"] img').first().boundingBox()];
+  return { left: i.x - c.x, right: c.x + c.width - (i.x + i.width) };
+};
+await alignment.getByRole('button', { name: 'Mittig' }).click();
+await p.waitForFunction(() => document.querySelector('[data-testid="mail-canvas"] .nl-logo')?.style.textAlign === 'center');
+let at = await offCentre();
+assert.ok(Math.abs(at.left - at.right) <= 2, `centred logo stands ${at.left} left, ${at.right} right`);
+await alignment.getByRole('button', { name: 'Rechts' }).click();
+await p.waitForFunction(() => document.querySelector('[data-testid="mail-canvas"] .nl-logo')?.style.textAlign === 'right');
+at = await offCentre();
+assert.ok(at.right < at.left, `right-aligned logo stands ${at.left} left, ${at.right} right`);
+const undoAlign = p.getByRole('button', { name: 'Rückgängig', exact: true });
+while (await alignment.locator('[aria-pressed="true"]').count()) await undoAlign.click();
+// On a phone the tapped part stays in view while it is changed.
+await p.setViewportSize(PHONE);
+await p.reload();
+await part('Logo').click();
+const sheet = p.getByTestId('block-panel');
+await sheet.getByLabel('Breite des Logos').waitFor();
+await p.waitForTimeout(600);
+const [sheetBox, logoBox] = [await sheet.boundingBox(), await canvas.locator('[data-testid="mail-block"] img').first().boundingBox()];
+assert.ok(logoBox.y >= 0 && logoBox.y + logoBox.height <= sheetBox.y, `the logo (${logoBox.y}) is not visible above the settings (${sheetBox.y})`);
+await shoot(p, 'parts-logo-phone', { sizes: [['handy', PHONE]] });
+await p.setViewportSize(PHONE);
+const back = p.getByRole('link', { name: 'Alle Mails und Seiten' });
+assert.ok((await back.boundingBox()).height >= 44, 'the way back is too small to tap');
+await p.setViewportSize(DESKTOP);
+await p.reload();
 await part('Logo').click();
 await p.getByLabel('Breite des Logos').fill('120');
 await p.getByLabel('Breite des Logos').blur();
@@ -624,6 +672,13 @@ const noLink = p.getByText(/Der Bestätigungslink fehlt/);
 await noLink.waitFor();
 assert.ok(await publish.isDisabled(), 'a mail without a confirmation link can be taken over');
 await shoot(p, 'parts-no-link', { show: noLink, mark: noLink });
+// The same with a text version of one's own that still carries the link.
+const ownText = await textField.inputValue();
+await textField.fill('Selbst geschrieben: {{confirm_link}}');
+await noLink.waitFor();
+assert.ok(await publish.isDisabled(), 'own text excuses a mail whose HTML lost the link');
+assert.ok(await sendTest.isDisabled());
+await textField.fill(ownText);
 const undo = p.getByRole('button', { name: 'Rückgängig', exact: true });
 await undo.click();
 await undo.click();
@@ -634,6 +689,19 @@ await part('Kontakt').click();
 await canvas.getByRole('toolbar', { name: 'Kontakt bearbeiten' }).getByRole('button', { name: 'Löschen' }).click();
 await part('Kontakt').waitFor({ state: 'detached' });
 await palette.getByRole('button', { name: /^Kontakt/ }).waitFor();
+// A new picture: one window at a time, and what was just uploaded is chosen.
+await part('Logo').click();
+await p.getByRole('button', { name: 'Anderes Bild wählen' }).click();
+await p.getByTestId('media-picker').getByRole('button', { name: 'Hochladen' }).click();
+await p.getByLabel('Bilder auswählen').setInputFiles({ name: 'logo-neu.png', mimeType: 'image/png', buffer: Buffer.from(newLogo, 'base64') });
+// The list closes (with its short fade) and only the upload stays.
+await p.getByTestId('media-picker').waitFor({ state: 'detached' });
+assert.equal(await p.getByRole('dialog').count(), 1, 'two windows on top of each other');
+await p.getByText(/Hochgeladen:/).waitFor();
+await p.getByRole('button', { name: 'Fertig' }).click();
+await p.getByRole('dialog').waitFor({ state: 'detached' });
+await p.getByText('Hier steht ein eigenes Bild aus „Medien“.').waitFor();
+await p.getByRole('button', { name: 'Rückgängig', exact: true }).click();
 await part('Logo').click();
 const movedFrom = await part('Logo').getAttribute('aria-label');
 await canvas.getByRole('toolbar', { name: 'Logo bearbeiten' }).getByRole('button', { name: 'Nach unten' }).click();
@@ -715,9 +783,11 @@ await shoot(reader, 'reader-confirmed');
 // ---------------------------------------------------------------- system mail "Neuer Abmelde-Link": lock, test, publish
 await open('Neuer Abmelde-Link');
 await h1(p, 'Neuer Abmelde-Link');
-assert.match(await textField.inputValue(), /\{\{unsubscribe_link\}\}/);
-const systemText = await textField.inputValue();
+assert.match(await textField.inputValue(), /\[Abmeldelink\]/);
 await writeOwnText();
+// One's own text is typed with the codes.
+const systemText = await textField.inputValue();
+assert.match(systemText, /\{\{unsubscribe_link\}\}/);
 await textField.fill(systemText.replaceAll('{{unsubscribe_link}}', ''));
 await p.getByText(/Der Abmeldelink fehlt/).waitFor();
 await p.getByText(/kann sich niemand abmelden/).waitFor();

@@ -885,6 +885,21 @@ fn share_box(a: &Look, b: &Look, depth: usize) -> bool {
     same && !b.frames[depth].split && (depth < around || a.column == b.column)
 }
 
+/// The address "Falls der Knopf nicht geht" names for the line `line`: that of the button above it, else of the
+/// first button of the mail; `None` if the mail has no button.
+pub fn fallback_url<'a>(blocks: &'a [Block], line: &Block) -> Option<&'a str> {
+    let at = blocks.iter().position(|b| std::ptr::eq(b, line))?;
+    let url = |b: &'a Block| match b {
+        Block::Button { url, .. } => Some(url.trim()).filter(|u| !u.is_empty()),
+        _ => None,
+    };
+    blocks[..at]
+        .iter()
+        .rev()
+        .find_map(url)
+        .or_else(|| blocks[at..].iter().find_map(url))
+}
+
 /// Each block for the canvas of the editor: in its boxes, without the edges where a neighbour shares the box, so
 /// that one box looks like one box. Boxes around a row of columns are left to the row (`canvas_rows`).
 pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
@@ -899,6 +914,26 @@ pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
             let next = blocks.get(i + 1).and_then(Block::look);
             let around = look.column.map_or(0, |_| usize::from(look.row_frames));
             let mut html = block_html(b, ctx, &page);
+            // The help line names the address the sent mail names, or says why it will not be sent.
+            if let Block::Small {
+                text,
+                part: Some(Part::LinkFallback),
+                ..
+            } = b
+                && text.trim().is_empty()
+            {
+                match fallback_url(blocks, b) {
+                    None => {
+                        html = empty_note(
+                            "Hilfe zum Knopf: erscheint nur, wenn die Mail einen Knopf hat",
+                        )
+                    }
+                    Some("{{confirm_link}}") => {}
+                    Some(url) => {
+                        html = html.replace("{{confirm_link}}", &crate::util::html_escape(url))
+                    }
+                }
+            }
             // A logo at the very top stands where the sent mail has it: flush, half its width from the left.
             if matches!(b, Block::Logo { align: None, .. })
                 && blocks[..i].iter().all(|x| matches!(x, Block::Page { .. }))
@@ -1236,7 +1271,7 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
                 ),
                 (false, _) => inner,
             };
-            format!("<p style=\"margin:0 0 {space}px;text-align:{align}\">{inner}</p>\n")
+            format!("<p class=\"nl-logo\" style=\"margin:0 0 {space}px;text-align:{align}\">{inner}</p>\n")
         }
         Block::Small { text, part, .. } => {
             let inner = if text.trim().is_empty() {

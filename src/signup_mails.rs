@@ -327,6 +327,26 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
             ));
         }
     }
+    // A mail of blocks only goes out as built from them: the link has to be in that, whatever the text version says.
+    if let Some(blocks) = t.blocks.as_deref().filter(|b| is_whole(b)) {
+        for p in known.iter().filter(|p| p.required) {
+            let v = Values {
+                confirm_link: p.code.into(),
+                ..Default::default()
+            };
+            let (html, _) = whole_html(blocks, &v, &Footer::default(), "#000000");
+            if !html.contains(p.code) {
+                return Err((
+                    "blocks",
+                    format!(
+                        "Der {} fehlt in der Mail. Ohne ihn kann niemand bestätigen. Fügen Sie ihn als Link \
+                         eines Knopfs ein.",
+                        p.label
+                    ),
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1281,7 +1301,6 @@ fn whole_html(
     let footer_from = shown.len() - crate::mail_blocks::footer_run(blocks).min(shown.len());
     let mut inline: Vec<crate::mailer::InlineImage> = vec![];
     let (mut top, mut body, mut foot) = (String::new(), String::new(), String::new());
-    let mut button = String::new();
     for (i, b) in shown.iter().enumerate() {
         match b {
             Block::Logo {
@@ -1334,12 +1353,14 @@ fn whole_html(
                 }
             }
             Block::Small { text, part, look } => {
+                let button = crate::mail_blocks::fallback_url(blocks, b);
                 let inner = match (text.trim(), part) {
-                    ("", Some(Part::LinkFallback)) if !button.is_empty() => {
-                        let url = if button.starts_with("{{") {
-                            button.clone()
+                    ("", Some(Part::LinkFallback)) if button.is_some() => {
+                        let url = button.unwrap_or_default();
+                        let url = if url.starts_with("{{") {
+                            url.to_string()
                         } else {
-                            html_escape(&button)
+                            html_escape(url)
                         };
                         format!(
                             "Falls der Knopf nicht geht: <a class=\"nl-link\" href=\"{url}\" style=\"color:inherit\">{url}</a>"
@@ -1367,9 +1388,6 @@ fn whole_html(
                 }
             }
             b => {
-                if let Block::Button { url, .. } = b {
-                    button = url.trim().to_string();
-                }
                 body.push_str(&crate::mail_blocks::render_part(b, &ctx));
             }
         }
@@ -2632,6 +2650,59 @@ mod tests {
         assert!(html.contains("background:#112233"), "{html}");
         assert!(html.contains("background:#fff4d6"), "{html}");
         assert!(html.contains("max-width:480px"), "{html}");
+    }
+
+    #[test]
+    fn the_help_line_goes_out_wherever_it_stands_as_long_as_there_is_a_button() {
+        let footer = full_footer();
+        let open = editable(&default_template(Kind::Confirm, false, false));
+        let mut blocks = open.blocks.clone().expect("blocks");
+        let at = blocks
+            .iter()
+            .position(|b| {
+                matches!(
+                    b,
+                    Block::Small {
+                        part: Some(Part::LinkFallback),
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        let line = blocks.remove(at);
+        blocks.insert(1, line);
+        let mut t = open.clone();
+        t.text = crate::mail_blocks::render_text(&blocks);
+        t.blocks = Some(blocks.clone());
+        let html = sent(&t, &footer).html.unwrap();
+        assert!(html.contains("Falls der Knopf nicht geht"), "{html}");
+
+        // Without any button there is nothing to help with: not sent, and the editor says so.
+        blocks.retain(|b| !matches!(b, Block::Button { .. }));
+        let parts =
+            crate::mail_blocks::canvas_parts(&blocks, &crate::mail_blocks::Context::new("#0054a3"));
+        assert!(
+            parts[1].contains("nur, wenn die Mail einen Knopf hat"),
+            "{}",
+            parts[1]
+        );
+    }
+
+    #[test]
+    fn own_text_does_not_save_a_confirmation_mail_whose_html_lost_the_link() {
+        let open = editable(&default_template(Kind::Confirm, false, false));
+        assert!(validate(Kind::Confirm, &open).is_ok());
+        let mut t = open.clone();
+        t.text = "Selbst geschrieben: {{confirm_link}}".into();
+        assert!(validate(Kind::Confirm, &t).is_ok());
+        t.blocks
+            .as_mut()
+            .unwrap()
+            .retain(|b| !matches!(b, Block::Button { .. }));
+        t.html = None;
+        let (field, message) = validate(Kind::Confirm, &t).unwrap_err();
+        assert_eq!(field, "blocks", "{message}");
+        assert!(message.contains("Bestätigungslink"), "{message}");
     }
 
     #[test]
