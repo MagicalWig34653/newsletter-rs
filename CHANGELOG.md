@@ -118,6 +118,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Der KI-Assistent kann dasselbe und veröffentlicht nur nach Rückfrage.
 - Skripte, eingebettete Seiten und fremde Ziele lehnt der Server ab.
 
+### Fehler behoben: Häkchen und Fassungen
+- Brechen Sie die Bestätigung beim Ändern einer Rolle ab, zeigt das Häkchen wieder, was gespeichert ist.
+- Lange Betreffe unter „Frühere Fassungen“ sind auf dem Handy nicht mehr am Rand abgeschnitten.
+
 ### Verbessert: Formular ohne Skript
 - Lädt das Skript eines Formulars nicht, sehen Leser nach dem Absenden einen verständlichen Text statt technischer Zeichen.
 
