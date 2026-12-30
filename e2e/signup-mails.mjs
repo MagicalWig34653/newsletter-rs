@@ -468,7 +468,8 @@ for (const [kind, image] of [['welcome', 'frame-hint-welcome'], ['page_confirmed
       at = await placed();
     }
     assert.ok(at.bottom > at.height, `${kind} ${device}: the footer does not end below the screen (${JSON.stringify(at)})`);
-    await p.mouse.click(at.x, at.y);
+    // Through the button, not raw coordinates: the click then waits until nothing moves the page any more.
+    await foot.getByRole('button', { name: 'Kontaktdaten: wo ändern?' }).click({ position: { x: 40, y: 30 } });
     const hint = p.getByRole('status').filter({ hasText: 'Kontaktdaten, Impressum und Datenschutz ändern Sie unter' });
     await hint.waitFor();
     const readable = () =>
@@ -1317,7 +1318,14 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   await title.focus();
   // With the mouse, not `locator.click`: Playwright's click checks run script in the frame, which forbids it.
   await empty.scrollIntoViewIfNeeded();
-  const at = await empty.boundingBox();
+  let at = await empty.boundingBox();
+  // A click at coordinates does not wait by itself: the typed page may still be moving after the scroll.
+  for (let n = 0; n < 20; n++) {
+    await page.waitForTimeout(150);
+    const next = await empty.boundingBox();
+    if (next.x === at.x && next.y === at.y) break;
+    at = next;
+  }
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
   const answers = [];
   page.on('response', (r) => r.url().includes('/text-edit/') && answers.push(`${r.status()} ${new URL(r.url()).pathname.split('/').pop()}`));
