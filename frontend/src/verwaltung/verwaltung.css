@@ -487,6 +487,10 @@
     gap: 0.75rem;
     padding: 1rem;
   }
+  /* Below the tool bar of the mail editor the column has no height of its own to fill: the window's, less what stands above. */
+  .page-columns .draft-edit .preview:not(.editor-fullscreen *) {
+    height: calc(100dvh - 13rem);
+  }
   .page-columns .preview [aria-pressed] {
     height: 2rem;
     padding-inline: 0.6rem;

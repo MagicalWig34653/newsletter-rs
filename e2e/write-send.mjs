@@ -165,6 +165,12 @@ assert.equal(await more.evaluate((e) => e === document.activeElement), true, 'th
 await more.click();
 await menu.getByRole('button', { name: 'Vorschau' }).click();
 await p.getByRole('region', { name: 'Vorschau' }).waitFor();
+// On a computer the preview takes the height of the window; it was a strip of 130 px with the greeting cut off.
+const mailFrame = p.getByTitle('Vorschau der Mail (HTML)');
+await mailFrame.waitFor();
+const [frameBox, windowHeight] = [await mailFrame.boundingBox(), await p.evaluate(() => innerHeight)];
+assert.ok(frameBox.height > windowHeight * 0.4, `the preview shows only ${Math.round(frameBox.height)} px of the mail`);
+assert.ok(frameBox.y + frameBox.height <= windowHeight, 'the preview reaches out of the window');
 await button('Zurück zur Mail').click();
 await p.getByTestId('mail-canvas').waitFor();
 // The settings of a block open where "Versand" stands, and give the place back.

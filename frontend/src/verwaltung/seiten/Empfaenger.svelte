@@ -353,7 +353,7 @@
   </div>
 {/if}
 <div class="mb-4 flex flex-col flex-wrap gap-3 sm:flex-row sm:items-end">
-  <div class="relative flex-1">
+  <div class="relative flex-1 sm:min-w-56">
     <label for="suche" class="mb-1.5 block text-sm font-medium">Suche</label>
     <Search size={16} class="pointer-events-none absolute bottom-3 left-3 text-muted-foreground" aria-hidden="true" />
     <Input id="suche" type="search" class="h-10 pl-9" placeholder="Teil der Adresse" autocomplete="off" bind:value={suche} oninput={() => (seite = 1)} />

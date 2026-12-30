@@ -26,7 +26,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   mit „Zurück zum Entwurf“ zum eingegebenen Text zurück. „Abmelden“ speichert vorher zu Ende. Vor Abmelden,
   Newsletter-Wechsel und dem Schließen des Tabs kommt dann eine Rückfrage.
 
-### Fehler behoben: Häkchen und Fassungen
+### Fehler behoben: Häkchen, Fassungen und Suchfeld
+- Das Suchfeld unter „Empfänger“ bleibt auch mit gesetztem Filter breit genug für eine Adresse.
 - Brechen Sie die Bestätigung beim Ändern einer Rolle ab, zeigt das Häkchen wieder, was gespeichert ist.
 - Lange Betreffe unter „Frühere Fassungen“ sind auf dem Handy nicht mehr am Rand abgeschnitten.
 
@@ -34,6 +35,7 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Die Übersicht führt mit „Weiterschreiben“ oder „Neuen Newsletter schreiben“; Zahlen und Verlauf klappt man auf.
 - Im Entwurf steht zuerst die Mail. Vor der Test-Mail gibt es nur „Test-Mail an mich“, danach Code und „Senden“.
 - Selten Gebrauchtes (andere Ansichten, Vollbild, KI-Hilfe, Fassungen) steht unter „⋯“, Bausteine unter „+ Baustein“.
+- Die Vorschau im Entwurf nutzt am Rechner die ganze Höhe des Fensters.
 - Entwürfe haken Sie nach „Auswählen“ an. Statt „versenden“ und „freigeben“ heißt es „senden“.
 
 ### Domains & Website: DNS-Einträge je Domain

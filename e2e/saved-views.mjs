@@ -84,6 +84,14 @@ const filtered = await page.locator('tbody tr td a').allTextContents();
 // Filtered and not yet saved: the page itself offers to save, and leads straight to the name.
 await button('Als Ansicht speichern').waitFor();
 await capture(page, '0-filtered');
+// The search stays wide enough to read an address in it, whatever stands beside it.
+const usual = page.viewportSize();
+for (const width of [768, 1024, 1440]) {
+  await page.setViewportSize({ width, height: 800 });
+  const box = await page.getByLabel('Suche', { exact: true }).boundingBox();
+  assert.ok(box.width >= 200, `the search is only ${Math.round(box.width)} px wide in a window of ${width} px`);
+}
+await page.setViewportSize(usual);
 await button('Als Ansicht speichern').click();
 await dialog.getByLabel('Aktuelle Filter als Ansicht speichern').waitFor();
 assert.equal(await focused(), 'view-name');

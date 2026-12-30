@@ -457,6 +457,12 @@ await openInvite();
 assert.ok(await claude.isDisabled(), 'without a key the button is locked');
 await dialog.getByText('Dafür fehlt der Schlüssel von Claude: in den Einstellungen unter „Server“ eintragen.').waitFor();
 await image('claude-gesperrt');
+// On a tablet the hint has the whole line, and the two buttons keep the height of a button beside it.
+await p.setViewportSize({ width: 768, height: 1024 });
+const [takeHeight, hintWidth] = [(await dialog.getByTestId('convert-take').boundingBox()).height, (await dialog.getByTestId('convert-claude-hint').boundingBox()).width];
+assert.ok(takeHeight <= 48, `„Übernehmen“ is stretched to ${Math.round(takeHeight)} px`);
+assert.ok(hintWidth >= 250, `the hint is squeezed to ${Math.round(hintWidth)} px`);
+await p.setViewportSize(DESKTOP);
 await dialog.getByRole('button', { name: 'Abbrechen' }).click();
 await p.goto(`${BASE}/admin/server`);
 await p.getByTestId('claude-settings').getByRole('button', { name: 'Einrichten …' }).click();

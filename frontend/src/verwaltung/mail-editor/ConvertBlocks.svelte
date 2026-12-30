@@ -189,9 +189,9 @@
       </div>
     {/if}
 
-    <Dialog.Footer class="gap-2">
+    <Dialog.Footer class="gap-2 sm:items-center">
       {#if ai && !byClaude}
-        <div class="flex flex-1 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3">
+        <div class="flex flex-col items-start gap-1 sm:basis-full sm:flex-row sm:items-center sm:gap-3 lg:flex-1 lg:basis-0">
           <Button type="button" variant="outline" disabled={!ai.available || asking || (!result && !failure)} onclick={() => void askClaude()} data-testid="convert-claude" aria-describedby="convert-claude-hint">
             <Sparkles size={15} aria-hidden="true" />Mit Claude nachbauen
           </Button>
