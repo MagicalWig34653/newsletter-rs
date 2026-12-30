@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 mod preview_link;
-pub use preview_link::{Link, Preview as LinkedPreview, linked};
+pub use preview_link::{Link, Preview as LinkedPreview, Wanted, linked};
 
 /// Published versions that are shown for going back. All of them stay stored until the form is deleted: they prove what people saw when they agreed.
 const VERSIONS: u32 = 30;

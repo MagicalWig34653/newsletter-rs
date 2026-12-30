@@ -1397,11 +1397,13 @@ const CONTROL: f64 = 46.0;
 const GAP: f64 = 12.0;
 /// The distance browsers put around headings and paragraphs, a little less because some websites take it away.
 const MARGIN: f64 = 24.0;
+/// In `rem`: more room than any ordinary form needs. Boxes inside boxes could otherwise reserve kilometres.
+const TALLEST: f64 = 80.0;
 
 /// How tall the form will be, roughly, in `rem` on narrow and on wide screens: the website keeps that much room free
 /// until the fields are there. The look comes from the website, so this can only be an estimate of an ordinary one.
 pub fn height(parts: &[Part]) -> (f64, f64) {
-    let rem = |width| (stacked(parts, width) / 16.0 * 2.0).round() / 2.0;
+    let rem = |width| ((stacked(parts, width) / 16.0 * 2.0).round() / 2.0).min(TALLEST);
     (rem(NARROW), rem(WIDE))
 }
 

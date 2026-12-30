@@ -110,7 +110,8 @@ const closed = (p) => dialog(p).waitFor({ state: 'detached' });
 // Bounded by the clock: a locator inside `check` waits 30 s on its own for an element that is gone.
 const until = async (check, what) => {
   for (const end = Date.now() + 10000; Date.now() < end; ) {
-    if (await check()) return;
+    // Each new preview replaces the frame; one that goes while it is being read is not the answer yet.
+    if (await Promise.resolve(check()).catch((e) => /Frame was detached/.test(e.message) ? false : Promise.reject(e))) return;
     await warte(100);
   }
   assert.fail(what);
@@ -288,6 +289,13 @@ assert.match(await chef.getByTestId('form-template-problems').textContent(), /Ze
 assert.equal(await source(chef).getAttribute('aria-invalid'), 'true');
 assert.equal(await button(chef, 'Veröffentlichen').isDisabled(), true);
 await images('template-mistake', chef);
+// The buttons stay at the lower edge of the dialog, also in a low window with more text than fits.
+await chef.setViewportSize({ width: 1280, height: 560 });
+const [box, buttons] = [await dialog(chef).boundingBox(), await dialog(chef).locator('[data-slot=dialog-footer]').boundingBox()];
+assert.ok(Math.abs(box.y + box.height - buttons.y - buttons.height) <= 1, `footer ends at ${buttons.y + buttons.height}, dialog at ${box.y + box.height}`);
+assert.ok(await dialog(chef).evaluate((d) => d.scrollHeight > d.clientHeight), 'the low window needs scrolling');
+if (IMAGES) await chef.screenshot({ path: `${IMAGES}/low-window.png` });
+await chef.setViewportSize(DESKTOP);
 tolerate = false;
 await source(chef).fill(changed);
 await chef.getByTestId('form-template-problems').waitFor({ state: 'detached' });
@@ -393,6 +401,14 @@ const guestImages = async (name) => {
 await guest.goto(link);
 await guest.getByText('Erst einmal nur zum Ansehen.').waitFor();
 await guestImages('website-draft');
+// Another form on the page that the link does not reach is a real one, and the line says so.
+await guest.evaluate(() => {
+  const real = document.querySelector('form.nl-form').cloneNode(true);
+  delete real.dataset.nlPreview;
+  real.action = `${new URL(document.querySelector('script[src$="/embed/v1.js"]').src).origin}/api/ways/other`;
+  document.body.append(real);
+});
+await banner(guest).getByText('Ein weiteres Formular auf dieser Seite ist echt: Anmeldungen dort gelten.', { exact: false }).waitFor();
 await guest.goto(link.slice(0, -6));
 await banner(guest).getByText('Dieser Vorschau-Link gilt nicht mehr.', { exact: false }).waitFor();
 assert.equal(await guest.getByText('Erst einmal nur zum Ansehen.').count(), 0);

@@ -98,12 +98,16 @@ shows the draft to whoever opens the link; every other visitor sees what is publ
 
 - The link needs `kontakte.lesen`, a page on a website entered under “Schutz vor Bots”, a form whose two lines have been seen
   on a website, and a draft without mistakes. It always shows the draft as it is when the page loads.
-- Only the hash of the token is stored. Expired links are deleted with the next new one; 50 per newsletter are open at a time.
+- Only the hash of the token is stored. Expired links are deleted with the next new one; a person has at most ten open
+  links per newsletter, a further one ends the oldest. A link also ends when its maker is locked or may no longer look.
+- `page` is remembered only from people with `forms.edit_html`. The audit log names form and page, never the token.
+- The token stands in the address of the page, so the website's own logs and statistics see it. It shows one draft for an
+  hour at most and changes nothing.
 - The script passes the token on as `GET /embed/forms/{public id}?preview={token}`. The answer then also has
   `preview: {"state": …}`: `draft` (with `until`), `no_draft`, `invalid`, `other` (the link belongs to another form) or
   `expired`. In every state but `draft` the parts are the published ones, and the form works as usual.
 - In state `draft` the form has no address to send to and no bot check. The button only says that nothing was sent.
-  A line above the page says what is shown and until when.
+  A line above the page says what is shown and until when, and that another form on the page is a real one.
 
 ## Websites
 
@@ -112,7 +116,7 @@ shows the draft to whoever opens the link; every other visitor sees what is publ
 - `GET /embed/forms/{public id}` → `{"parts": […]}`, readable from every website. A part is a text or
   `[name, [[attribute, value], …], [[style, value], …], [parts]]`. The script builds the elements one by one; nothing is
   interpreted as HTML. The first request from a website sets `embed_seen_at`.
-- The `div` keeps the room the form will need, for a phone and for a computer (`form_html::height`, an estimate), so the page
+- The `div` keeps the room the form will need, for a phone and for a computer (`form_html::height`, an estimate, at most 80 rem), so the page
   does not jump.
 - “Felder auf der Website” (`field_source: website`): the fields stand in the page, the script line sends them. The
   identifier stands once in the code, in `action`. Codes of earlier versions keep working; `e2e/fixtures/embed-1.2.0-*`

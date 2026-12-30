@@ -5,7 +5,9 @@
 
 use super::{bestaetigt, fehler, koerper, log, ok, stored_html, tor, vorschau_merken};
 use crate::form_look::TOO_OFTEN;
-use crate::form_templates::{CONFLICT, Error, PREVIEW_MARKER, PreviewState, Templates, sentences};
+use crate::form_templates::{
+    CONFLICT, Error, PREVIEW_MARKER, PreviewState, Templates, Wanted, sentences,
+};
 use crate::web::{App, St, api, failure};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -321,13 +323,26 @@ pub(super) async fn preview_link(
     let form = target!(key);
     let b: Body = koerper!(body);
     let store = a.o.store.fuer(s.mandant);
-    let user = Some(s.benutzer.id);
+    let wanted = Wanted {
+        shown: b.form,
+        page: Some(&b.url),
+        local: local(&a),
+        user: Some(s.benutzer.id),
+        remember: s.zugriff.allows(EDIT, s.mandant),
+    };
     match (Templates { store: &store })
-        .preview_link(form, b.form, Some(&b.url), local(&a), user, (a.o.clock)())
+        .preview_link(form, wanted, (a.o.clock)())
         .await
     {
         Ok(link) => {
-            log(&a, &s, "form_template.link", object(form, s.mandant), "").await;
+            log(
+                &a,
+                &s,
+                "form_template.link",
+                object(form, s.mandant),
+                &link.about,
+            )
+            .await;
             ok(json!(link))
         }
         Err(e) => problem("Create form preview link", e),

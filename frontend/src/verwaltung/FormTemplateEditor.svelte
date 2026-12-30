@@ -491,7 +491,7 @@
               {#if liveBlock}
                 <strong>{liveBlock.title}</strong> {liveBlock.text}{liveBlock.code && !oncode ? ' Sie finden ihn in der Liste der Formulare unter „Code anzeigen“.' : ''}
               {:else}
-                <strong>Auf Ihrer Seite ansehen.</strong> Der Link zeigt den Entwurf nur dem, der ihn öffnet, und gilt 1 Stunde. Besucher sehen weiter die veröffentlichte Fassung.
+                <strong>Auf Ihrer Seite ansehen.</strong> Der Link zeigt den Entwurf nur dem, der ihn öffnet, und gilt 1&nbsp;Stunde. Besucher sehen weiter die veröffentlichte Fassung.
               {/if}
             </p>
             {#if liveBlock}
@@ -708,7 +708,7 @@
 
     {#if !prompt}
       <!-- Stays in view while the rest scrolls; on a phone the stacked buttons would cover the text. -->
-      <Dialog.Footer class="sm:sticky sm:bottom-0 sm:z-10 sm:justify-between sm:bg-[color-mix(in_oklab,var(--muted)_50%,var(--popover))]">
+      <Dialog.Footer class="sm:sticky sm:-bottom-4 sm:z-10 sm:justify-between sm:bg-[color-mix(in_oklab,var(--muted)_50%,var(--popover))]">
         <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           {#if data}
             <Button variant="ghost" class={action} onclick={() => open('versions')}>Vorherige Version</Button>

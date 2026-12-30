@@ -220,19 +220,24 @@ impl Server {
         umfang(z, "assistent.versenden", "kontakte.lesen")?;
         let form = self.form_target(a).await?;
         let shown = self.form_target(&json!({"way": a["form"]})).await?;
+        let wanted = crate::form_templates::Wanted {
+            shown,
+            page: a["url"].as_str(),
+            local: self.local_websites(),
+            user,
+            remember: z.allows(EDIT_FORM_HTML, self.store.mandant()),
+        };
         let link = self
             .form_templates()
-            .preview_link(
-                form,
-                shown,
-                a["url"].as_str(),
-                self.local_websites(),
-                user,
-                chrono::Utc::now(),
-            )
+            .preview_link(form, wanted, chrono::Utc::now())
             .await
             .map_err(say)?;
-        self.form_log(user, "form_template.link", form).await;
+        let object = match form {
+            Some(id) => ("form", id),
+            None => ("mandant", self.store.mandant()),
+        };
+        self.protokoll(user, "form_template.link", object, &link.about)
+            .await;
         Ok((
             format!(
                 "Der Link zeigt den Entwurf nur dem, der ihn öffnet, und gilt 1 Stunde. Besucher sehen weiter die \

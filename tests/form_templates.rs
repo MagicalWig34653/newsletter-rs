@@ -1252,21 +1252,6 @@ async fn a_preview_link_is_refused_where_it_cannot_work() {
         .await
         .unwrap();
     assert_eq!(n, 0);
-    // Nobody fills the table.
-    let mut last = 200;
-    for _ in 0..60 {
-        last = e
-            .link(&p, "newsletter", ask(&new, PAGE))
-            .await
-            .status
-            .as_u16();
-    }
-    assert_eq!(last, 409);
-    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM form_preview_links")
-        .fetch_one(e.st.pool())
-        .await
-        .unwrap();
-    assert!(n <= 50, "{n}");
 }
 
 /// Looking is enough for the link, in the administration and through the assistant; without that right there is none.
@@ -1313,4 +1298,165 @@ async fn a_preview_link_needs_the_right_to_look() {
         e.log().await[1..],
         ["form_template.link", "form_template.link"]
     );
+}
+
+// ------------------------------------------------------------------------------------- security review of the link
+mod security_review_link {
+    use super::*;
+
+    /// A website with the form, and a draft.
+    async fn ready() -> (Env, Person, Value) {
+        let e = env().await;
+        let p = e.admin().await;
+        e.allow_website(&p).await;
+        let way = e.form(&p, system_form("Startseite")).await;
+        e.website(way["public_id"].as_str().unwrap()).await.ok();
+        e.post(&p, TEMPLATE, json!({"html": html("draft")}))
+            .await
+            .ok();
+        (e, p, way)
+    }
+
+    async fn links(e: &Env) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM form_preview_links")
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap()
+    }
+
+    /// Umlauts grow to six characters each in the stored address.
+    #[tokio::test]
+    async fn a_long_page_address_is_refused_and_leaves_no_link() {
+        let (e, p, way) = ready().await;
+        let url = format!("https://www.example.test/{}", "ä".repeat(200));
+        let r = e
+            .link(&p, "newsletter", json!({"form": way["id"], "url": url}))
+            .await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        assert_eq!(links(&e).await, 0);
+    }
+
+    /// Whoever is locked, or may no longer look, takes their links along.
+    #[tokio::test]
+    async fn a_link_ends_with_the_access_of_who_made_it() {
+        for ending in [
+            "UPDATE users SET disabled_at = NOW(3), removed_at = NOW(3) WHERE id = ?",
+            "DELETE FROM access_grants WHERE user_id = ?",
+        ] {
+            let (e, _p, way) = ready().await;
+            let id = way["public_id"].as_str().unwrap();
+            let reader = e.with_rights("Leserin", &["kontakte.lesen"]).await;
+            let body = json!({"form": way["id"], "url": PAGE});
+            let v = e.link(&reader, "newsletter", body).await.ok();
+            let shown = e.website_with(id, &token_of(&v)).await;
+            assert_eq!(shown["preview"]["state"], "draft");
+            sqlx::query(ending)
+                .bind(reader.id)
+                .execute(e.st.pool())
+                .await
+                .unwrap();
+            assert_ne!(e.get(&reader, TEMPLATE).await.status, StatusCode::OK);
+            let shown = e.website_with(id, &token_of(&v)).await;
+            assert_eq!(shown["preview"], json!({"state": "expired"}), "{ending}");
+        }
+    }
+
+    /// Ten links per person, also with many requests at once; the newest one works.
+    #[tokio::test]
+    async fn a_person_has_few_links_and_the_oldest_ends_first() {
+        let (e, p, way) = ready().await;
+        let body = json!({"form": way["id"], "url": PAGE});
+        let all =
+            futures_util::future::join_all((0..60).map(|_| e.link(&p, "newsletter", body.clone())))
+                .await;
+        for r in &all {
+            assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        }
+        assert_eq!(links(&e).await, 10);
+        let v = e.link(&p, "newsletter", body).await.ok();
+        assert_eq!(links(&e).await, 10);
+        let shown = e
+            .website_with(way["public_id"].as_str().unwrap(), &token_of(&v))
+            .await;
+        assert_eq!(shown["preview"]["state"], "draft");
+    }
+
+    /// Whoever may only look neither uses up the links of others nor chooses the page they open next.
+    #[tokio::test]
+    async fn a_reader_does_not_get_in_the_way_of_others() {
+        let (e, p, way) = ready().await;
+        let reader = e.with_rights("Leserin", &["kontakte.lesen"]).await;
+        let id = &way["id"];
+        let first = e
+            .link(&p, "newsletter", json!({"form": id, "url": PAGE}))
+            .await
+            .ok();
+        let other = "https://www.example.test/redirect?to=//foreign.example.test";
+        for _ in 0..12 {
+            e.link(&reader, "newsletter", json!({"form": id, "url": other}))
+                .await
+                .ok();
+        }
+        assert_eq!(
+            e.get(&p, TEMPLATE).await.ok()["forms"][0]["page"],
+            "https://www.example.test/newsletter?ref=1"
+        );
+        let shown = e
+            .website_with(way["public_id"].as_str().unwrap(), &token_of(&first))
+            .await;
+        assert_eq!(shown["preview"]["state"], "draft");
+        // The audit log names form and page, not what else stood in the address.
+        let details: Vec<String> = sqlx::query_scalar(
+            "SELECT CAST(details AS CHAR) FROM audit_log WHERE action = 'form_template.link' ORDER BY id",
+        )
+        .fetch_all(e.st.pool())
+        .await
+        .unwrap();
+        assert!(
+            details[1].contains("Startseite, www.example.test/redirect"),
+            "{details:?}"
+        );
+        assert!(!details.concat().contains('?'), "{details:?}");
+    }
+
+    #[tokio::test]
+    async fn hostile_tokens_change_nothing() {
+        let (e, _p, way) = ready().await;
+        let id = way["public_id"].as_str().unwrap();
+        let plain = e.website(id).await.ok();
+        for t in [
+            "a".repeat(60000),
+            "%FF%FE".into(),
+            "a&preview=b".into(),
+            "%27%20OR%201%3D1--%20".into(),
+            "%F0%9F%98%80".into(),
+        ] {
+            let v = e.website_with(id, &t).await;
+            assert_eq!(v["parts"], plain["parts"]);
+            assert_eq!(v["preview"]["state"], "expired");
+        }
+    }
+
+    /// Boxes beside each other, many deep: the code reserves the room of a form, not kilometres.
+    #[tokio::test]
+    async fn the_reserved_room_has_an_end() {
+        let e = env().await;
+        let p = e.admin().await;
+        let way = e.form(&p, system_form("Startseite")).await;
+        let open = format!("<div style=\"display:flex\">{}", "<i></i>".repeat(9));
+        let deep = format!("{}{}x{}", html("x"), open.repeat(18), "</div>".repeat(18));
+        e.post(&p, TEMPLATE, json!({"html": deep})).await.ok();
+        e.agree(&p, TEMPLATE, "publish").await.ok();
+        let all = e.get(&p, "/admin/api/ways").await.ok();
+        let code = all
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["id"] == way["id"])
+            .unwrap()["snippet"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(code.contains("min-height:80rem"), "{code}");
+    }
 }

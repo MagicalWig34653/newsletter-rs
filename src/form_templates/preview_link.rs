@@ -12,13 +12,29 @@ use serde::Serialize;
 /// In the address of the page; the script on the website reads it.
 pub const PARAMETER: &str = "nl-preview";
 const VALID: chrono::Duration = chrono::Duration::hours(1);
-/// Links of one newsletter that work at the same time.
-const MAX_LINKS: i64 = 50;
+/// Links of one person for a newsletter that work at the same time; a further one ends the oldest.
+const MAX_LINKS: i64 = 10;
+
+/// What a link is made of besides the draft.
+pub struct Wanted<'a> {
+    /// For the newsletter's template: the form to see it in.
+    pub shown: Option<u64>,
+    /// Without it the one from last time.
+    pub page: Option<&'a str>,
+    /// `http` and any port, for development.
+    pub local: bool,
+    pub user: Option<u64>,
+    /// Offer the page to everybody next time. Only for people who may change the forms.
+    pub remember: bool,
+}
 
 #[derive(Debug, Serialize)]
 pub struct Link {
     pub url: String,
     pub expires_at: NaiveDateTime,
+    /// Form and page for the audit log, without the token.
+    #[serde(skip)]
+    pub about: String,
 }
 
 /// What a page opened with a link shows.
@@ -46,19 +62,14 @@ pub(super) fn embedded(way: &Way) -> bool {
 }
 
 impl Templates<'_> {
-    /// A link to `page` that shows the draft: of the form's own HTML, or of the newsletter's template in the form
-    /// `shown`. Without `page` the one from last time.
-    #[allow(clippy::too_many_arguments)]
+    /// A link to a page that shows the draft: of the form's own HTML, or of the newsletter's template.
     pub async fn preview_link(
         &self,
         form: Option<u64>,
-        shown: Option<u64>,
-        page: Option<&str>,
-        local: bool,
-        user: Option<u64>,
+        wanted: Wanted<'_>,
         now: DateTime<Utc>,
     ) -> Result<Link, Error> {
-        let way = match form.or(shown) {
+        let way = match form.or(wanted.shown) {
             Some(id) => self.way(id).await?,
             None => {
                 return Err(Error::State(
@@ -98,7 +109,7 @@ impl Templates<'_> {
                     .into(),
             ));
         }
-        let page = match page.map(str::trim).filter(|p| !p.is_empty()) {
+        let page = match wanted.page.map(str::trim).filter(|p| !p.is_empty()) {
             Some(p) => p.to_string(),
             None => match &way.preview_page {
                 Some(p) => p.clone(),
@@ -110,31 +121,39 @@ impl Templates<'_> {
             .form_hosts;
         let rules = crate::form_look::Rules {
             hosts: &hosts,
-            local,
+            local: wanted.local,
             resolver: None,
         };
         let page =
             without_token(crate::form_look::page_address(&page, &rules).map_err(Error::Input)?);
+        if wanted.remember {
+            sqlx::query("UPDATE optin_ways SET preview_page = ? WHERE id = ?")
+                .bind(page.as_str())
+                .bind(way.id)
+                .execute(self.store.pool())
+                .await?;
+        }
         let token = crate::links::new_token();
         let expires_at = crate::store::millis(now + VALID);
-        self.store_link(&way, form, user, &token, expires_at, now)
+        self.store_link(form, wanted.user, &token, expires_at, now)
             .await?;
-        sqlx::query("UPDATE optin_ways SET preview_page = ? WHERE id = ?")
-            .bind(page.as_str())
-            .bind(way.id)
-            .execute(self.store.pool())
-            .await?;
+        let about = format!(
+            "{}, {}{}",
+            way.name,
+            page.host_str().unwrap_or_default(),
+            page.path()
+        );
         let mut url = page;
         url.query_pairs_mut().append_pair(PARAMETER, &token);
         Ok(Link {
             url: url.into(),
             expires_at,
+            about,
         })
     }
 
     async fn store_link(
         &self,
-        way: &Way,
         form: Option<u64>,
         user: Option<u64>,
         token: &str,
@@ -146,28 +165,33 @@ impl Templates<'_> {
             .bind(crate::store::millis(now))
             .execute(pool)
             .await?;
-        let open: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM form_preview_links WHERE mandant_id = ?")
-                .bind(self.store.mandant())
-                .fetch_one(pool)
-                .await?;
-        if open >= MAX_LINKS {
-            return Err(Error::State(
-                "Es gelten schon sehr viele Vorschau-Links. Nutzen Sie einen davon oder warten Sie eine Stunde."
-                    .into(),
-            ));
-        }
         sqlx::query(
             "INSERT INTO form_preview_links (token_hash, mandant_id, form_id, user_id, expires_at) \
              VALUES (?, ?, ?, ?, ?)",
         )
         .bind(crate::util::sha256_hex(token.as_bytes()))
         .bind(self.store.mandant())
-        .bind(form.map(|_| way.id))
+        .bind(form)
         .bind(user)
         .bind(expires_at)
         .execute(pool)
         .await?;
+        // Important: after the insert, so that of several requests at once the last one counts them all.
+        let over: Vec<u64> = sqlx::query_scalar(
+            "SELECT id FROM form_preview_links WHERE mandant_id = ? AND user_id <=> ? \
+             ORDER BY id DESC LIMIT 1000 OFFSET ?",
+        )
+        .bind(self.store.mandant())
+        .bind(user)
+        .bind(MAX_LINKS)
+        .fetch_all(pool)
+        .await?;
+        for id in over {
+            sqlx::query("DELETE FROM form_preview_links WHERE id = ?")
+                .bind(id)
+                .execute(pool)
+                .await?;
+        }
         Ok(())
     }
 
@@ -179,17 +203,25 @@ impl Templates<'_> {
         now: DateTime<Utc>,
     ) -> Result<(Preview, Vec<Part>), StoreError> {
         let nothing = |why| Ok((why, Vec::new()));
-        let link: Option<(u64, Option<u64>, NaiveDateTime)> = sqlx::query_as(
-            "SELECT mandant_id, form_id, expires_at FROM form_preview_links \
+        let link: Option<(u64, Option<u64>, Option<u64>, NaiveDateTime)> = sqlx::query_as(
+            "SELECT mandant_id, form_id, user_id, expires_at FROM form_preview_links \
              WHERE token_hash = ? AND expires_at > ?",
         )
         .bind(crate::util::sha256_hex(token.as_bytes()))
         .bind(crate::store::millis(now))
         .fetch_optional(self.store.pool())
         .await?;
-        let Some((newsletter, form, expires_at)) = link else {
+        let Some((newsletter, form, user, expires_at)) = link else {
             return nothing(Preview::Expired);
         };
+        // A link ends with the access of the person who made it.
+        if let Some(user) = user
+            && !crate::permissions::access(self.store, user)
+                .await?
+                .allows("kontakte.lesen", newsletter)
+        {
+            return nothing(Preview::Expired);
+        }
         let reaches = newsletter == self.store.mandant()
             && match form {
                 Some(id) => id == way.id,
@@ -231,19 +263,19 @@ pub async fn linked(
     }
 }
 
-/// An address copied from an earlier preview brings its old token along.
+/// An address copied from an earlier preview brings its old token along. The rest of it stays letter for letter.
 fn without_token(mut page: url::Url) -> url::Url {
-    let kept: Vec<(String, String)> = page
-        .query_pairs()
-        .filter(|(k, _)| k != PARAMETER)
-        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+    let Some(query) = page.query() else {
+        return page;
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|pair| {
+            url::form_urlencoded::parse(pair.as_bytes()).all(|(key, _)| key != PARAMETER)
+        })
         .collect();
-    if page.query().is_some() {
-        page.set_query(None);
-        if !kept.is_empty() {
-            page.query_pairs_mut().extend_pairs(kept);
-        }
-    }
+    let kept = kept.join("&");
+    page.set_query((!kept.is_empty()).then_some(&kept));
     page
 }
 
@@ -260,8 +292,16 @@ mod tests {
                 "https://a.example.test/x",
             ),
             (
+                "https://a.example.test/?/newsletter",
+                "https://a.example.test/?/newsletter",
+            ),
+            (
+                "https://a.example.test/?q=%E4&nl%2Dpreview=1",
+                "https://a.example.test/?q=%E4",
+            ),
+            (
                 "https://a.example.test/?p=2&nl-preview=1&q=a%20b",
-                "https://a.example.test/?p=2&q=a+b",
+                "https://a.example.test/?p=2&q=a%20b",
             ),
         ] {
             assert_eq!(without_token(given.parse().unwrap()).as_str(), kept);

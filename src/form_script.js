@@ -86,13 +86,16 @@
   // Above everything on the page: what whoever opened a preview link is looking at. One line for all forms; one that
   // shows the draft says so.
   let banner = null;
+  let current = null;
   let shown = false;
   const sentence = ({ state, until }) => {
     if (state === "draft") {
       const end = new Date(until);
       const day = end.toDateString() === new Date().toDateString() ? "heute" : "morgen";
       const time = end.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-      return `Entwurf: nur Sie sehen diese Fassung, bis ${day} ${time} Uhr. Besucher sehen die veröffentlichte.`;
+      const others = [...document.querySelectorAll("form.nl-form")].some((form) => !("nlPreview" in form.dataset) && ours(form));
+      return `Entwurf: nur Sie sehen diese Fassung, bis ${day} ${time} Uhr. Besucher sehen die veröffentlichte.`
+        + (others ? " Ein weiteres Formular auf dieser Seite ist echt: Anmeldungen dort gelten." : "");
     }
     return ({
       no_draft: "Es gibt keinen Entwurf mehr.",
@@ -102,7 +105,8 @@
       + " Sie sehen die veröffentlichte Fassung.";
   };
   const announce = (preview) => {
-    if (banner?.dataset.state === "draft") return;
+    if (current?.state === "draft") return;
+    current = preview;
     if (!banner) {
       banner = document.createElement("div");
       banner.setAttribute("role", "status");
@@ -111,8 +115,13 @@
         ["font", "14px/1.45 system-ui, sans-serif"], ["text-align", "center"]]) banner.style.setProperty(key, value);
       document.body.prepend(banner);
     }
-    banner.dataset.state = preview.state;
-    banner.textContent = sentence(preview);
+    refresh();
+  };
+  // Again with every change of the page, because further forms may appear; written only when it says something new.
+  const refresh = () => {
+    if (!banner) return;
+    const text = sentence(current);
+    if (banner.textContent !== text) banner.textContent = text;
   };
   // What stands in the page is kept until the fields are there, and for good when they do not come.
   const fill = async (place) => {
@@ -160,6 +169,7 @@
       }
       setup(form);
     }
+    refresh();
   };
   const run = () => {
     scan();
