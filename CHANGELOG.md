@@ -43,6 +43,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   Bestätigungs-Mail, „Tags“ nach Name.
 - Passt nichts, sagt die Liste, woran es liegt, und bietet den nächsten Schritt an.
 - Der Assistent nimmt in diesen Listen dieselben Filter an.
+- „Zustand: Aktiv“ bei Personen meint, was die Liste „aktiv“ nennt; wer den Zugang noch nicht eingerichtet hat, findet
+  sich unter „Noch nicht eingerichtet“.
 
 ### Fehler behoben: Bestätigungs-Mail steht im Editor so, wie sie ankommt
 - „Mittig“ und „Rechts“ beim Logo sind jetzt auch beim Gestalten zu sehen, und beim Logo oben ist keine Ausrichtung
