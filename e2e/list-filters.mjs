@@ -82,6 +82,16 @@ async function saveAndApplyView(noun, name) {
   await page.waitForURL(before);
 }
 
+// Two words typed with a pause after the space stay two words.
+await open('/people', 'Personen & Rechte');
+const typing = bar.getByRole('searchbox');
+await typing.pressSequentially('Mia ');
+await page.waitForTimeout(600);
+assert.equal(await typing.inputValue(), 'Mia ');
+await typing.pressSequentially('Muster');
+await hasSentence('1 von 3 angezeigt: Name oder E-Mail-Adresse enthält „Mia Muster“');
+await capture('people-3-two-words');
+
 // Versände: period and tag, the most important view.
 const sends = page.locator('li.list-row');
 await open('/campaigns', 'Versände');
@@ -95,6 +105,14 @@ await button('Filter').click();
 await dialog.getByRole('button', { name: 'Tag', exact: true }).click();
 await dialog.getByLabel('Chor').check();
 await capture('sends-1-dialog');
+// The dialog says what will be applied and can be left without changing anything.
+await dialog.getByTestId('dialog-sentence').filter({ hasText: 'Ab 01.11.2026, Tag „Chor“' }).waitFor();
+await dialog.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+await dialog.waitFor({ state: 'detached' });
+await hasSentence('2 von 3 angezeigt: Ab 01.11.2026');
+await button('Filter').click();
+await dialog.getByRole('button', { name: 'Tag', exact: true }).click();
+await dialog.getByLabel('Chor').check();
 await apply();
 await hasSentence('1 von 3 angezeigt: Ab 01.11.2026, Tag „Chor“');
 assert.equal(await sends.count(), 1);
@@ -133,6 +151,30 @@ await page.unroute(filteredSends);
 await button('Erneut versuchen').click();
 await hasSentence('1 von 3 angezeigt: Betreff enthält „Chor“');
 
+// A link with a tag that is gone names it and says what happens.
+await page.goto(BASE + '/admin/campaigns?tags=999999');
+await bar.getByRole('button', { name: 'Tag: Gelöschter Tag', exact: true }).waitFor();
+await bar.getByText('Einen Tag aus diesem Filter gibt es nicht mehr. Die Liste zeigt die Treffer ohne ihn.').waitFor();
+await capture('sends-6-deleted-tag');
+
+// The filter data fail to load while nothing is filtered: „+ Filter“ says so and offers a new try.
+const unfilteredSends = /\/list-filter\/sends\??$/;
+await page.route(unfilteredSends, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+await open('/campaigns', 'Versände');
+await button('Filter').click();
+await dialog.getByText('Die Filter konnten nicht geladen werden.').waitFor();
+await capture('sends-7-filter-error');
+await page.unroute(unfilteredSends);
+await dialog.getByRole('button', { name: 'Erneut versuchen', exact: true }).click();
+await dialog.getByRole('button', { name: 'Zeitraum', exact: true }).waitFor();
+await page.keyboard.press('Escape');
+
+// On the phone „+ Filter“ stands beside the search, so the first entry is near.
+await page.setViewportSize({ width: 390, height: 844 });
+const [searchBox, filterBox] = [await bar.getByRole('searchbox').boundingBox(), await button('Filter').boundingBox()];
+assert.ok(Math.abs(searchBox.y - filterBox.y) < 8, `„+ Filter“ below the search: ${searchBox.y} / ${filterBox.y}`);
+await page.setViewportSize({ width: 1280, height: 850 });
+
 // Personen: role and state.
 const people = page.locator('li.list-row');
 await open('/people', 'Personen & Rechte');
@@ -154,6 +196,19 @@ await noHits.waitFor();
 await capture('people-2-no-hits');
 await noHits.getByRole('button', { name: /^Filter „Zustand“ entfernen/ }).click();
 await people.getByText('Mia Muster').waitFor();
+
+// „Aktiv“ means what the list calls active; who has not set up the access has a value of their own.
+await open('/people', 'Personen & Rechte');
+await button('Filter').click();
+await dialog.getByRole('button', { name: 'Zustand', exact: true }).click();
+await dialog.getByLabel('Aktiv', { exact: true }).check();
+await apply();
+await hasSentence('1 von 3 angezeigt: Zustand „Aktiv“');
+await people.getByText('Clara Chef').waitFor();
+assert.equal(await people.getByText('noch nicht eingerichtet').count(), 0);
+await capture('people-4-active');
+await page.goto(BASE + '/admin/people?states=not_set_up');
+await hasSentence('2 von 3 angezeigt: Zustand „Noch nicht eingerichtet“');
 
 // Tags: search only.
 await open('/tags', 'Tags');
@@ -188,6 +243,40 @@ await noHits.waitFor();
 await capture('forms-2-no-hits');
 await noHits.getByRole('button', { name: 'Suche und Filter zurücksetzen', exact: true }).click();
 await forms.nth(1).waitFor();
+
+// Loading and failure of the other three lists, then long entries and 200 % zoom (640 CSS px on a laptop).
+for (const [list, path, heading, noun] of [['people', '/people', 'Personen & Rechte', 'Personen'], ['tags', '/tags', 'Tags', 'Tags'], ['forms', '/forms', 'Formulare', 'Formulare']]) {
+  const filteredList = `**/admin/api/list-filter/${list}?search=*`;
+  let free;
+  const wait = new Promise((resolve) => (free = resolve));
+  await page.route(filteredList, async (route) => {
+    await wait;
+    await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+  });
+  await page.goto(BASE + '/admin' + path + '?search=a');
+  await page.getByRole('heading', { name: heading }).first().waitFor();
+  await bar.getByRole('searchbox').waitFor();
+  await page.waitForTimeout(600);
+  await capture(`${list}-8-loading`);
+  free();
+  await page.getByText(`Die ${noun} konnten nicht geladen werden.`).waitFor();
+  await capture(`${list}-9-error`);
+  await page.unroute(filteredList);
+}
+execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '--default-character-set=utf8mb4', '-uroot', `-p${DB_ROOT_PW}`, 'browser_list_filters', '-e',
+  `INSERT INTO tags (mandant_id,kennung,name) SELECT 1, CONCAT('long', seq), CONCAT('Ankündigungen für Ehrenamtliche der Nachbarschaftshilfe ', seq) FROM seq_1_to_12;
+   UPDATE users SET name='Tom Maximilian Muster-Beispielhausen von der Nachbarschaftshilfe' WHERE name='Tom Muster'`]);
+await page.goto(BASE + '/admin/tags?search=Nachbarschaft');
+await hasSentence('12 von 14 angezeigt');
+await capture('tags-3-full');
+await page.goto(BASE + '/admin/people?search=muster');
+await hasSentence('2 von 3 angezeigt');
+await capture('people-5-long');
+if (IMAGES) {
+  await page.setViewportSize({ width: 640, height: 425 });
+  await page.screenshot({ path: `${IMAGES}/people-6-zoom200-desktop-light.png`, animations: 'disabled' });
+  await page.setViewportSize({ width: 1280, height: 850 });
+}
 
 assert.deepEqual(errors, []);
 await browser.close();
