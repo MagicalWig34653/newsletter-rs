@@ -1118,3 +1118,86 @@ async fn signup_mails_every_part_of_the_confirmation_mail_is_changed_and_goes_ou
     );
     assert!(text.contains("/confirm?token="), "{text}");
 }
+
+/// Card EC0B2887: a logo at the top stays flush at the upper edge whatever is changed about it; the alignment only
+/// moves it sideways, half its width from the edge on the left and on the right.
+#[tokio::test]
+async fn signup_mails_logo_at_the_top_stays_in_the_bleed_with_every_setting() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let key = newsletter_key(&app, &chef, "confirm").await;
+    let logo = upload_logo(&app, &chef).await;
+    app.ok_post(
+        &chef,
+        "settings",
+        json!({"logo_media_id": logo.to_string()}),
+    )
+    .await;
+    let own = upload_logo(&app, &chef).await;
+    let (_, detail) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    let untouched = detail["current"]["blocks"].clone();
+    let shown = async |blocks: &Value| {
+        let mut current = detail["current"].clone();
+        current["blocks"] = blocks.clone();
+        current["html"] = Value::Null;
+        let v = app
+            .ok_post(&chef, &format!("signup-mails/{key}/preview"), current)
+            .await;
+        app.http
+            .get(format!("{}{}", app.base, v["url"].as_str().unwrap()))
+            .header("cookie", format!("nl_verwaltung={}", chef.token))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap()
+    };
+    // Everything between the card's start and its words: the logo's row, if it stands in the bleed.
+    let row = |html: &str| {
+        let words = html.find("<tr><td class=\"nl-text\"").unwrap();
+        let card = html[..words].rfind("border-radius:8px\">").unwrap();
+        html[card + "border-radius:8px\">".len()..words].to_string()
+    };
+    let before = shown(&untouched).await;
+    for align in [None, Some("left"), Some("center"), Some("right")] {
+        for width in [None, Some(72)] {
+            for media in [None, Some(own)] {
+                for link in [None, Some("https://praxis.example.test/")] {
+                    let mut blocks = untouched.clone();
+                    let b = &mut blocks[1];
+                    assert_eq!(b["type"], "logo");
+                    if let Some(v) = align {
+                        b["align"] = json!(v);
+                    }
+                    if let Some(v) = width {
+                        b["width"] = json!(v);
+                    }
+                    if let Some(v) = media {
+                        b["media"] = json!(v);
+                    }
+                    if let Some(v) = link {
+                        b["link"] = json!(v);
+                    }
+                    let what = format!("{align:?} {width:?} {media:?} {link:?}");
+                    let row = row(&shown(&blocks).await);
+                    let w = width.unwrap_or(160);
+                    let start = match align {
+                        Some("center") => "<tr><td align=\"center\" style=\"padding:0;".to_string(),
+                        Some("right") => {
+                            format!("<tr><td align=\"right\" style=\"padding:0 {}px 0 0;", w / 2)
+                        }
+                        _ => format!("<tr><td style=\"padding:0 0 0 {}px;", w / 2),
+                    };
+                    assert!(row.starts_with(&start), "{what}: {row}");
+                    assert!(row.contains(&format!("width=\"{w}\"")), "{what}: {row}");
+                    assert_eq!(row.contains("<a href="), link.is_some(), "{what}: {row}");
+                }
+            }
+        }
+    }
+    // "Links" is where an untouched logo stands.
+    let mut left = untouched.clone();
+    left[1]["align"] = json!("left");
+    assert_eq!(shown(&left).await, before);
+}

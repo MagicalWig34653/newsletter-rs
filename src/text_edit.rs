@@ -231,6 +231,11 @@ pub(crate) fn blank(text: &str) -> bool {
 /// The mail with every place marked, for the frame in the administration: texts in a `span` the browser lets
 /// one type into, links with their number. Everything else is the mail as it is.
 pub fn annotate(html: &str) -> String {
+    format!("{MARKER}{}", annotate_from(html, 0, 0))
+}
+
+/// The same for one piece of a mail, numbered after the `texts` and `links` before it.
+pub fn annotate_from(html: &str, texts: usize, links: usize) -> String {
     let places = read(html);
     enum Mark {
         Open(usize),
@@ -239,16 +244,15 @@ pub fn annotate(html: &str) -> String {
     }
     let mut marks: Vec<(usize, Mark)> = vec![];
     for (i, t) in places.texts.iter().enumerate() {
-        marks.push((t.start, Mark::Open(i)));
+        marks.push((t.start, Mark::Open(texts + i)));
         marks.push((t.end, Mark::Close));
     }
     for (i, l) in places.links.iter().enumerate() {
-        marks.push((l.tag, Mark::Link(i)));
+        marks.push((l.tag, Mark::Link(links + i)));
     }
     // A close and an open at the same byte cannot happen (texts never touch), so sorting by position suffices.
     marks.sort_by_key(|(at, _)| *at);
     let mut out = String::with_capacity(html.len() + marks.len() * 48 + 200);
-    out.push_str(MARKER);
     let mut at = 0;
     for (pos, mark) in marks {
         out.push_str(&html[at..pos]);

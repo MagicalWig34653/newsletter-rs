@@ -268,7 +268,8 @@ named under the field, and nothing can be published until it is fixed.
 
 - **Draft:** typing is saved by itself. The websites change only with „Veröffentlichen“.
 - **Preview:** shows phone or computer and the states „Leer“, „Fehler“ and „Gesendet“. „Aussehen laden“ takes the styles
-  of a page of the newsletter's website (the website must be entered under „Schutz vor Bots“). The preview sends nothing
+  of a page of the newsletter's website (the website must be entered under „Schutz vor Bots“). The address field suggests
+  the entered websites; with exactly one it is already filled in. Nothing is loaded before the button is pressed. The preview sends nothing
   and is not counted.
 - **On the real page:** „Auf der echten Seite ansehen“ gives a link to a page of your website that shows the draft for an
   hour, only to whoever opens the link. Nothing is sent there. The form must be embedded with „Felder aus dem
