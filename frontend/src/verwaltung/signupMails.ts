@@ -64,8 +64,10 @@ export type MailDetail = MailSummary & {
   default: Template;
   placeholders: { code: string; label: string; required: boolean }[];
   fixed_parts: string;
-  /** Confirmation mail only: what the lines from the settings say. */
+  /** Mails only: what the lines from the settings say. */
   footer_defaults?: { reason: string; contact: string; legal: string };
+  /** The link the footer brings by itself, as its placeholder. */
+  footer_link?: string | null;
   /** Imprint or privacy policy are set but no longer shown in the mail. */
   legal_removed?: boolean;
   published_at: string | null;

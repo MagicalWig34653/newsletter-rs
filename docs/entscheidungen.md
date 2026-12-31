@@ -5072,3 +5072,15 @@ only released sends, as the list „Versände“ does.
 (`not_set_up` for the assistant and saved views). The concept names only the first, third and fourth.
 **Reason:** The list shows "noch nicht eingerichtet" instead of "aktiv" for people without password or passkey; with
 three values the filter "Aktiv" returned entries that the list does not call active.
+
+## 2026-12-31 – Welcome, unsubscribe-link and already-subscribed mails are blocks as a whole (card 7B2A7130)
+
+**Decision:** The three mails use the same whole-block form as the confirmation mail: the editor shows logo, footer
+lines and every fixed line as blocks, and the program adds no frame. Where the footer's „Grund der Mail“ carries the
+unsubscribe link (welcome, already subscribed), saved words hold `{{unsubscribe_link}}`, never the link of one reader
+or of a test mail, and the editor requires the link to stay. Pages keep their fixed frame.
+No editor for „Eintragung für einen Tag bestätigen“: the program does not send this mail any more (every entry of the
+confirmation queue has tag 0; a preregistration sends the newsletter confirmation). `tag_confirm` only serves queue
+rows left by old versions.
+**Reason:** Lino, 29.12.: nothing may exist that cannot be changed. An editor for a mail nobody receives would be a
+dead path.

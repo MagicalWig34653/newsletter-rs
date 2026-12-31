@@ -174,9 +174,9 @@ const SIGNUP_LINK: Placeholder = Placeholder {
 pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
     match kind {
         Kind::Confirm => vec![CUSTOMER, NEWSLETTER, VALID_DAYS, CONFIRM_LINK],
-        Kind::Welcome => vec![CUSTOMER, NEWSLETTER, TOPIC],
+        Kind::Welcome => vec![CUSTOMER, NEWSLETTER, TOPIC, UNSUBSCRIBE_LINK],
         Kind::UnsubscribeLink => vec![CUSTOMER, NEWSLETTER, UNSUBSCRIBE_LINK],
-        Kind::AlreadySubscribed => vec![CUSTOMER, NEWSLETTER, TOPIC],
+        Kind::AlreadySubscribed => vec![CUSTOMER, NEWSLETTER, TOPIC, UNSUBSCRIBE_LINK],
         Kind::PageSignup => vec![CUSTOMER, NEWSLETTER, TOPIC],
         Kind::PagePending => vec![CUSTOMER, NEWSLETTER, VALID_DAYS],
         Kind::PageConfirmed => vec![CUSTOMER, NEWSLETTER, TOPIC],
@@ -299,7 +299,10 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
             }
         }
     }
-    for p in known.iter().filter(|p| p.required) {
+    for p in known
+        .iter()
+        .filter(|p| p.required && footer_link(kind) != Some(p.code))
+    {
         let (why, example) = if p.code == UNSUBSCRIBE_LINK.code {
             ("Ohne ihn kann sich niemand abmelden.", "Abmelden")
         } else {
@@ -315,7 +318,9 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
                 ),
             ));
         }
+        // The HTML of a mail of blocks is checked below, on the mail as it goes out.
         if let Some(html) = t.html.as_deref()
+            && !t.blocks.as_deref().is_some_and(is_whole)
             && !html.contains(p.code)
         {
             return Err((
@@ -328,27 +333,48 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
             ));
         }
     }
-    // A mail of blocks only goes out as built from them: the link has to be in that, whatever the text version says.
+    // A mail of blocks only goes out as built from them: every link has to be in that, in HTML and in text.
     if let Some(blocks) = t.blocks.as_deref().filter(|b| is_whole(b)) {
+        let v = Values {
+            confirm_link: CONFIRM_LINK.code.into(),
+            unsubscribe_link: UNSUBSCRIBE_LINK.code.into(),
+            ..Default::default()
+        };
+        let footer = Footer {
+            link: footer_link(kind).map(|code| ("Abmelden".into(), code.into())),
+            ..Footer::default()
+        };
+        let (html, _) = whole_html(blocks, &v, &footer, "#000000", &mut as_sent);
+        let text = render(t, &v, &footer, "#000000", "").body;
         for p in known.iter().filter(|p| p.required) {
-            let v = Values {
-                confirm_link: p.code.into(),
-                ..Default::default()
+            let why = if p.code == UNSUBSCRIBE_LINK.code {
+                "Ohne ihn kann sich niemand abmelden."
+            } else {
+                "Ohne ihn kann niemand bestätigen."
             };
-            let (html, _) = whole_html(blocks, &v, &Footer::default(), "#000000", &mut as_sent);
             if !html.contains(p.code) {
                 return Err((
                     "blocks",
                     format!(
-                        "Der {} fehlt in der Mail. Ohne ihn kann niemand bestätigen. Fügen Sie ihn als Link \
-                         eines Knopfs ein.",
+                        "Der {} fehlt in der Mail. {why} Fügen Sie ihn als Link eines Knopfs oder in eine Zeile ein.",
                         p.label
                     ),
+                ));
+            }
+            if !text.contains(p.code) {
+                return Err((
+                    "text",
+                    format!("Der {} fehlt in der Textfassung. {why}", p.label),
                 ));
             }
         }
     }
     Ok(())
+}
+
+/// The link the footer of this mail brings by itself; a footer line of one's own has to keep it somewhere.
+pub fn footer_link(kind: Kind) -> Option<&'static str> {
+    matches!(kind, Kind::Welcome | Kind::AlreadySubscribed).then_some(UNSUBSCRIBE_LINK.code)
 }
 
 /// All `{{…}}` in a text.
@@ -810,6 +836,16 @@ impl Footer {
         }
     }
 
+    /// The footer as the editor writes it out: the placeholder instead of the link, so that the address of a
+    /// test mail never ends up in words that are saved.
+    pub fn with_link_code(&self, kind: Kind) -> Footer {
+        let mut f = self.clone();
+        if let (Some((_, url)), Some(code)) = (f.link.as_mut(), footer_link(kind)) {
+            *url = code.into();
+        }
+        f
+    }
+
     fn legal(&self) -> impl Iterator<Item = (&'static str, &str)> {
         [("Impressum", &self.imprint), ("Datenschutz", &self.privacy)]
             .into_iter()
@@ -830,7 +866,13 @@ impl Footer {
     fn part_text(&self, part: Part) -> Option<String> {
         let c = &self.contact;
         let lines: Vec<String> = match part {
-            Part::Reason => vec![self.reason.clone()],
+            Part::Reason => std::iter::once(self.reason.clone())
+                .chain(
+                    self.link
+                        .iter()
+                        .map(|(label, url)| format!("{label}: {url}")),
+                )
+                .collect(),
             Part::Contact => [&c.name, &c.street, &c.city]
                 .into_iter()
                 .flatten()
@@ -849,7 +891,10 @@ impl Footer {
     pub fn part_markup(&self, part: Part) -> String {
         let c = &self.contact;
         match part {
-            Part::Reason => self.reason.clone(),
+            Part::Reason => match &self.link {
+                Some((label, url)) => format!("{} [{label}]({url})", self.reason),
+                None => self.reason.clone(),
+            },
             Part::Contact => [&c.name, &c.street, &c.city]
                 .into_iter()
                 .flatten()
@@ -1036,6 +1081,39 @@ fn as_sent(b: &Block, ctx: &crate::mail_blocks::Context) -> String {
     crate::mail_blocks::render_part(b, ctx)
 }
 
+/// A button followed by its address for programs that show no button.
+fn with_address(shown: String, url: &str) -> String {
+    let url = if url.starts_with("{{") {
+        url.to_string()
+    } else {
+        html_escape(url)
+    };
+    format!(
+        "{}<p class=\"nl-small\" style=\"margin:0 0 16px;font-size:13px;color:#5f6670;word-break:break-all\">\
+         Falls der Knopf nicht geht: <a class=\"nl-link\" href=\"{url}\" style=\"color:inherit\">{url}</a></p>\n",
+        shown
+    )
+}
+
+/// Whether the block is the place of the unsubscribe link and the person has several newsletters.
+fn lists_newsletters(b: &Block, v: &Values) -> bool {
+    !v.unsubscribe_links.is_empty()
+        && matches!(b, Block::Button { url: c, .. } | Block::Text { text: c, .. }
+            if c.trim() == UNSUBSCRIBE_LINK.code)
+}
+
+/// One button per subscribed newsletter.
+fn newsletter_buttons(
+    v: &Values,
+    ctx: &crate::mail_blocks::Context,
+    part: &mut PartHtml,
+) -> String {
+    v.unsubscribe_links
+        .iter()
+        .map(|(label, url)| with_address(part(&button_block(label, url), ctx), url))
+        .collect()
+}
+
 /// The blocks of a system mail; every button is followed by its address for programs that show no button.
 fn system_body(
     blocks: &[Block],
@@ -1046,32 +1124,14 @@ fn system_body(
 ) -> String {
     let mut ctx = crate::mail_blocks::Context::new(accent);
     ctx.font = font.map(String::from);
-    let button = |shown: String, url: &str| {
-        let url = if url.starts_with("{{") {
-            url.to_string()
-        } else {
-            html_escape(url)
-        };
-        format!(
-            "{}<p class=\"nl-small\" style=\"margin:0 0 16px;font-size:13px;color:#5f6670;word-break:break-all\">\
-             Falls der Knopf nicht geht: <a class=\"nl-link\" href=\"{url}\" style=\"color:inherit\">{url}</a></p>\n",
-            shown
-        )
-    };
     blocks
         .iter()
         .map(|b| {
-            let several = !v.unsubscribe_links.is_empty()
-                && matches!(b, Block::Button { url: c, .. } | Block::Text { text: c, .. }
-                    if c.trim() == UNSUBSCRIBE_LINK.code);
-            if several {
-                v.unsubscribe_links
-                    .iter()
-                    .map(|(label, url)| button(part(&button_block(label, url), &ctx), url))
-                    .collect()
+            if lists_newsletters(b, v) {
+                newsletter_buttons(v, &ctx, part)
             } else {
                 match b {
-                    Block::Button { url, .. } => button(part(b, &ctx), url.trim()),
+                    Block::Button { url, .. } => with_address(part(b, &ctx), url.trim()),
                     _ => part(b, &ctx),
                 }
             }
@@ -1416,6 +1476,12 @@ fn whole_html(
                     ));
                 }
             }
+            // The buttons per newsletter already bring their addresses.
+            Block::Small {
+                text,
+                part: Some(Part::LinkFallback),
+                ..
+            } if text.trim().is_empty() && i > 0 && lists_newsletters(shown[i - 1], v) => {}
             Block::Small { text, part, look } => {
                 let button = crate::mail_blocks::fallback_url(blocks, b);
                 let inner = match (text.trim(), part) {
@@ -1451,6 +1517,7 @@ fn whole_html(
                     ));
                 }
             }
+            b if lists_newsletters(b, v) => body.push_str(&newsletter_buttons(v, &ctx, part)),
             b => {
                 body.push_str(&part(b, &ctx));
             }
@@ -2179,10 +2246,14 @@ pub async fn newsletter_welcome(
         customer: sender.into(),
         newsletter: newsletter_name(n),
         topic: topic.into(),
+        unsubscribe_link: link.clone(),
         ..Values::default()
     };
     let footer = Footer {
         logo: store.newsletter_logo(customer).await,
+        images: store
+            .block_logos(customer, t.blocks.as_deref().unwrap_or_default())
+            .await,
         ..welcome_footer(customer, sender, n.liste(), link, headers)
     };
     Some(render(
@@ -2249,10 +2320,14 @@ pub async fn already_subscribed(
         customer: sender.into(),
         newsletter: newsletter_name(n),
         topic: tag.unwrap_or_default().into(),
+        unsubscribe_link: link.clone(),
         ..Values::default()
     };
     let footer = Footer {
         logo: store.newsletter_logo(customer).await,
+        images: store
+            .block_logos(customer, t.blocks.as_deref().unwrap_or_default())
+            .await,
         ..welcome_footer(customer, sender, n.liste(), link, headers)
     };
     render(&t, &values, &footer, customer.color(), &contact.email)
@@ -2344,6 +2419,9 @@ pub async fn unsubscribe_link_mail(
     };
     let footer = Footer {
         logo: store.newsletter_logo(customer).await,
+        images: store
+            .block_logos(customer, t.blocks.as_deref().unwrap_or_default())
+            .await,
         headers,
         ..unsubscribe_link_footer(customer, sender)
     };
@@ -2697,6 +2775,45 @@ mod tests {
             assert_eq!(after.inline.len(), before.inline.len());
             // Opening it twice changes nothing.
             assert_eq!(editable(&open), open);
+        }
+    }
+
+    /// Card 7B2A7130: welcome mail, new unsubscribe link (one and several newsletters) and "already subscribed"
+    /// open with every part as a block and go out byte for byte as before.
+    #[test]
+    fn the_editable_other_mails_go_out_exactly_as_before() {
+        for kind in [
+            Kind::Welcome,
+            Kind::UnsubscribeLink,
+            Kind::AlreadySubscribed,
+        ] {
+            for several in [false, true] {
+                let mut footer = full_footer();
+                let mut v = values();
+                v.unsubscribe_link = "https://n.example.test/unsubscribe?token=u".into();
+                if kind == Kind::UnsubscribeLink {
+                    if several {
+                        v.unsubscribe_links = vec![
+                            ("Rezepte abmelden".into(), v.unsubscribe_link.clone()),
+                            ("Kurse abmelden".into(), v.unsubscribe_link.clone()),
+                        ];
+                    }
+                } else {
+                    footer.link = Some(("Abmelden".into(), v.unsubscribe_link.clone()));
+                }
+                let t = default_template(kind, several, true);
+                let open = editable(&t);
+                assert!(
+                    is_whole(open.blocks.as_deref().expect("blocks")),
+                    "{kind:?}"
+                );
+                let send = |t: &Template| render(t, &v, &footer, "#0054a3", "a@example.test");
+                let (before, after) = (send(&t), send(&open));
+                assert_eq!(after.html, before.html, "{kind:?} {several}");
+                assert_eq!(after.body, before.body, "{kind:?} {several}");
+                assert_eq!(after.inline.len(), before.inline.len(), "{kind:?}");
+                validate(kind, &open).unwrap_or_else(|e| panic!("{kind:?}: {e:?}"));
+            }
         }
     }
 
