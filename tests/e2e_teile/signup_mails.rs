@@ -1695,5 +1695,9 @@ async fn signup_mails_unsubscribe_link_is_offered_once_for_all_newsletters() {
         .await;
     assert_eq!(r.status(), 200);
     let id = app.mail_id(&reader, &subject).await;
-    assert!(app.mail_html(&id).await.contains(&"k".repeat(43)));
+    let text = app.mail_text(&id).await;
+    assert!(
+        text.contains("Hier abmelden:") && text.contains(&"k".repeat(43)),
+        "{text}"
+    );
 }
