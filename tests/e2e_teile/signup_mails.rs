@@ -1238,3 +1238,113 @@ async fn signup_mails_logo_at_the_top_stays_in_the_bleed_with_every_setting() {
     left[1]["align"] = json!("left");
     assert_eq!(shown(&left).await, before);
 }
+
+/// Card EC0B2887: saved alignment and width give the same logo cell in the preview, in "Text ändern", in the test mail
+/// and in the mail the next reader gets. ("Gestalten" is measured against the preview in e2e/signup-mails.mjs.)
+#[tokio::test]
+async fn signup_mails_logo_cell_is_the_same_everywhere_after_saving() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let key = newsletter_key(&app, &chef, "confirm").await;
+    let logo = upload_logo(&app, &chef).await;
+    app.ok_post(
+        &chef,
+        "settings",
+        json!({"logo_media_id": logo.to_string()}),
+    )
+    .await;
+    // The cell around the first picture, without where the picture is loaded from.
+    let cell = |html: &str| {
+        let html = html.replace("\r\n", "").replace('\n', "");
+        let img = html.find("<img ").unwrap();
+        let start = html[..img].rfind("<td").unwrap();
+        let end = img + html[img..].find('>').unwrap();
+        let mut out = html[start..=end].to_string();
+        let src = out.find("src=\"").unwrap();
+        let close = src + 5 + out[src + 5..].find('"').unwrap();
+        out.replace_range(src..=close, "");
+        out
+    };
+    for (align, width) in [
+        ("left", 160_u64),
+        ("center", 300),
+        ("right", 160),
+        ("right", 300),
+        ("right", 600),
+    ] {
+        let what = format!("{align} {width}");
+        let (_, detail) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+        let mut blocks = detail["current"]["blocks"].clone();
+        blocks[1]["align"] = json!(align);
+        blocks[1]["width"] = json!(width);
+        let subject = unique("logo");
+        let mut current = detail["current"].clone();
+        current["subject"] = json!(subject);
+        current["blocks"] = blocks;
+        current["html"] = Value::Null;
+        current["text_manual"] = json!(false);
+        current["revision"] = detail["revision"].clone();
+        let saved = app
+            .ok_post(&chef, &format!("signup-mails/{key}"), current)
+            .await;
+        let preview = cell(saved["preview"]["html"].as_str().unwrap());
+
+        // Loaded again, the settings are still there (the usual value is not written out).
+        let (_, reloaded) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+        let stored = &reloaded["draft"]["blocks"];
+        let logo = &stored[1];
+        assert_eq!(
+            logo["align"].as_str().unwrap_or("left"),
+            align,
+            "{what}: {logo}"
+        );
+        assert_eq!(
+            logo["width"].as_u64().unwrap_or(160),
+            width,
+            "{what}: {logo}"
+        );
+
+        let opened = app
+            .ok_post(
+                &chef,
+                "campaigns/text-edit",
+                json!({"blocks": stored, "mail": key}),
+            )
+            .await;
+        let edit = app
+            .http
+            .get(format!("{}{}", app.base, opened["url"].as_str().unwrap()))
+            .header("cookie", format!("nl_verwaltung={}", chef.token))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(cell(&edit), preview, "{what}: \"Text ändern\"");
+
+        app.ok_post(&chef, &format!("signup-mails/{key}/test"), json!({}))
+            .await;
+        let id = app.mail_id(&chef.email, &format!("[Test] {subject}")).await;
+        assert_eq!(
+            cell(&app.mail_html(&id).await),
+            preview,
+            "{what}: test mail"
+        );
+
+        app.ok_post(&chef, &format!("signup-mails/{key}/publish"), json!({}))
+            .await;
+        let reader = unique("logo");
+        app.post_json(
+            "/api/subscribe",
+            json!({"email": reader, "einwilligung": true}),
+        )
+        .await;
+        let id = app.mail_id(&reader, &subject).await;
+        assert_eq!(
+            cell(&app.mail_html(&id).await),
+            preview,
+            "{what}: sent mail"
+        );
+    }
+}
