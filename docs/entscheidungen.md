@@ -5101,3 +5101,11 @@ there. Texts stored for them earlier stay in the database, unused as before.
 **Reason:** One request on the unsubscribe page sends one mail with a button per subscription. An editor for a version
 that is never sent is a dead path; choosing a version by subscription would leave the other one unsent for every reader
 of both.
+
+## 2026-12-31 – CI artifacts: three days, on green runs only as review evidence (order f-793fa8b7)
+
+- **Decision:** every artifact is kept for at most three days. Pictures and reports somebody reviews are called
+  `review-pictures…` or `test-report…` and also come from green runs; screenshots of the project page only from red ones.
+  The click-through report is now `test-report-ui-check`. **Reason:** the Actions storage was full.
+- **Decision:** an upload no later job downloads never turns a run red (`continue-on-error`).
+- Abweichung IMAGE-TAGS: `latest` only follows after a green full run of the commit (decision of 26.12., three test levels).

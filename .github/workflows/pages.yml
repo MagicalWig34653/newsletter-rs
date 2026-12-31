@@ -31,10 +31,13 @@ jobs:
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
           PLAYWRIGHT="$RUNNER_TEMP/pw/node_modules/playwright/index.mjs" SHOTS="$RUNNER_TEMP/shots" node e2e/site.mjs
       - uses: actions/upload-artifact@v7
-        if: always()
+        continue-on-error: true
+        if: failure()
         with:
           name: page-screenshots
           path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 3
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: site
