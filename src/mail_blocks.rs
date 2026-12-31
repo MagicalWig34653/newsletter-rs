@@ -954,6 +954,40 @@ pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
         .collect()
 }
 
+/// Right inset of a logo at the top on a phone; with half its width it would stand left of "Links" there.
+pub(crate) const PHONE_RIGHT_INSET: u32 = 16;
+
+/// Where a logo at the top of a card stands, the same for the finished mail and the canvas of the editor.
+pub(crate) struct TopLogo {
+    /// Never wider than the card.
+    pub width: u32,
+    /// Half its width from the left or right edge, as far as the card has room.
+    pub inset: u32,
+    /// Picks the rule for narrow screens; without one the logo fits as it is.
+    pub class: Option<&'static str>,
+}
+
+pub(crate) fn top_logo(width: u32, card: u32, align: Align) -> TopLogo {
+    let width = width.min(card);
+    let inset = match align {
+        Align::Left => (width / 2).min(card - width),
+        Align::Center => 0,
+        // At most a quarter of the free room: with half its width a large logo would stand in the middle.
+        Align::Right => (width / 2).min((card - width) / 4),
+    };
+    // Wider than a logo usually gets: it has to shrink with a narrow screen.
+    let class = if width > crate::signup_mails::LOGO_MAX.0 {
+        Some("nl-logo-wide")
+    } else {
+        (matches!(align, Align::Right) && inset > PHONE_RIGHT_INSET).then_some("nl-logo-right")
+    };
+    TopLogo {
+        width,
+        inset,
+        class,
+    }
+}
+
 /// The canvas form of the logo row of a finished mail: out of the card's side padding (the editor drops the top one).
 /// `--reader-side` is the inset the editor gives a narrow card, as the mail does on a phone.
 fn flush_logo(html: &str, blocks: &[Block], align: Align) -> String {
@@ -977,14 +1011,16 @@ fn flush_logo(html: &str, blocks: &[Block], align: Align) -> String {
     let margin = format!(
         "0 calc(-1 * var(--reader-side, {r}px)) {t}px calc(-1 * var(--reader-side, {l}px))"
     );
-    let half = width / 2;
+    let place = top_logo(width, page.width.map_or(600, u32::from), align);
+    let inset = place.inset;
     let side = match align {
-        Align::Left => format!("padding-left:{half}px;"),
+        Align::Left => format!("padding-left:{inset}px;"),
         Align::Center => String::new(),
-        Align::Right => format!("padding-right:{half}px;"),
+        Align::Right => format!("padding-right:{inset}px;"),
     };
+    let class = place.class.map_or_else(String::new, |c| format!(" {c}"));
     format!(
-        "<p class=\"nl-logo\" style=\"margin:{margin};{side}text-align:{};font-size:0;line-height:0\">{image}</p>\n",
+        "<p class=\"nl-logo{class}\" style=\"margin:{margin};{side}text-align:{};font-size:0;line-height:0\">{image}</p>\n",
         align_css(align)
     )
 }

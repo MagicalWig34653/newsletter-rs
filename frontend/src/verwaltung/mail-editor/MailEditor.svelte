@@ -1040,6 +1040,18 @@
     padding-left: 24px !important;
     padding-right: 24px !important;
   }
+  /* A logo at the top on a narrow card, as the rules of the finished mail have it on a phone. */
+  .reader-narrow :global(p.nl-logo-right) {
+    padding-right: 16px !important;
+  }
+  .reader-narrow :global(p.nl-logo-wide) {
+    padding-left: 24px !important;
+    padding-right: 24px !important;
+  }
+  .reader-narrow :global(p.nl-logo-wide img) {
+    max-width: 100% !important;
+    height: auto !important;
+  }
   .reader-flush {
     padding-top: 0 !important;
   }
