@@ -48,8 +48,8 @@ const HINTS = {
   'logo-centre-mail': 'Test-Mail zu „Mittig“. Hier prüfen: Das Logo steht in der Mitte, wie im Editor.',
   'logo-right': 'Editor, Logo „Rechts“. Hier prüfen (rosa umrandet): Das Logo steht rechts, wie in der Test-Mail daneben.',
   'logo-right-mail': 'Test-Mail zu „Rechts“. Hier prüfen: Das Logo steht rechts, wie im Editor.',
-  'logo-left': 'Editor, Logo „Links“. Hier prüfen (rosa umrandet): Das Logo steht am linken Textrand, wie in der Test-Mail daneben.',
-  'logo-left-mail': 'Test-Mail zu „Links“. Hier prüfen: Das Logo steht am linken Textrand, wie im Editor.',
+  'logo-left': 'Editor, Logo „Links“. Hier prüfen (rosa umrandet): Das Logo steht links mit halber Logobreite Abstand, wie in der Test-Mail daneben.',
+  'logo-left-mail': 'Test-Mail zu „Links“. Hier prüfen: Das Logo steht links mit halber Logobreite Abstand, wie im Editor.',
   'line-above': 'Editor, „Hilfe zum Knopf“ über den Knopf verschoben. Hier prüfen (rosa umrandet): Die Zeile nennt die Adresse des Knopfs.',
   'line-above-mail': 'Test-Mail dazu. Hier prüfen: Die Zeile mit der Adresse steht über dem Knopf, wie im Editor.',
   'line-without-button': 'Editor, Knopf gelöscht. Hier prüfen (rosa umrandet): Die Zeile sagt, dass sie nur mit Knopf in der Mail erscheint.',
@@ -1694,7 +1694,8 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
             const top = async (page, el) => {
               await el.evaluate((e) => e.scrollIntoView({ block: 'start' }));
               const b = await el.boundingBox();
-              return { width: Math.round(b.width), data: (await page.screenshot({ clip: { x: b.x, y: b.y, width: b.width, height: 190 } })).toString('base64') };
+              const logo = await el.locator('img:visible').first().boundingBox();
+              return { width: Math.round(b.width), data: (await page.screenshot({ clip: { x: b.x, y: b.y, width: b.width, height: Math.round(logo.height) + 100 } })).toString('base64') };
             };
             const shot = { label: `${width ? `Breite ${width}` : 'Übliche Breite (180)'}, ${{ left: 'Links', center: 'Mittig', right: 'Rechts' }[align]}`, canvas: await top(p, card), sent: await top(mailPage, sent) };
             if (size === PHONE) {
@@ -1718,6 +1719,12 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
           (at[screen] ??= {})[align] = (await measure(sent, sentImage)).left;
         }
       }
+      // On a computer "Rechts" is visibly right of "Mittig" as long as there is room to move at all.
+      if (width < 600) {
+        for (const where of [`canvas ${DESKTOP.width}`, 800]) {
+          assert.ok(at[where].right >= at[where].center + 20, `width ${width}, ${where}: ${JSON.stringify(at[where])} - "Rechts" looks like "Mittig"`);
+        }
+      }
       for (const [where, x] of Object.entries(at)) {
         assert.ok(x.right >= x.left && x.right >= x.center, `width ${width ?? 'usual'}, ${where}: ${JSON.stringify(x)} - "Rechts" is not on the right`);
       }
@@ -1729,7 +1736,7 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
       const img = (c) => `<img src="data:image/png;base64,${c.data}" style="display:block;width:${c.width}px;border:1px solid #9ca3af;align-self:start">`;
       await sheet.setViewportSize({ width: widths.reduce((a, b) => a + b + 22, 40), height: 600 });
       await sheet.setContent(`<body style="margin:0;padding:20px;font:15px/1.4 system-ui;background:#e5e7eb;color:#111827">
-        <p style="margin:0 0 12px"><b>Breites Logo, ${device === 'handy' ? 'Handy' : 'Rechner'}.</b> Hier prüfen: „Rechts“ steht rechts, nichts ragt über die Mail hinaus, alle Spalten zeigen dasselbe.</p>
+        <p style="margin:0 0 12px"><b>Breites Logo, ${device === 'handy' ? 'Handy' : 'Rechner'}.</b> Hier prüfen: „Rechts“ steht nie links von „Links“, nichts ragt über die Mail hinaus, alle Spalten zeigen dasselbe. Füllt das Logo die Mail, sehen die Ausrichtungen gleich aus.</p>
         <div style="display:grid;grid-template-columns:${widths.map((w) => `${w + 2}px`).join(' ')};column-gap:20px;row-gap:6px">
         ${columns.map(([, t]) => `<b>${t}</b>`).join('')}
         ${list.map((r) => `<span style="grid-column:1/-1;margin-top:8px">${r.label}</span>${columns.map(([k]) => img(r[k])).join('')}`).join('')}</div></body>`);
@@ -1783,7 +1790,7 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
       const img = (data) => `<img src="data:image/png;base64,${data}" style="display:block;width:${width}px;border:1px solid #9ca3af">`;
       await sheet.setViewportSize({ width: width * 2 + 64, height: 600 });
       await sheet.setContent(`<body style="margin:0;padding:20px;font:15px/1.4 system-ui;background:#e5e7eb;color:#111827">
-        <p style="margin:0 0 12px"><b>Bestätigungs-Mail, ${where}, ${scheme === 'dark' ? 'dunkel' : 'hell'}.</b> Hier prüfen: Das Logo steht links und rechts an derselben Stelle, oben ohne Abstand.</p>
+        <p style="margin:0 0 12px"><b>Bestätigungs-Mail, ${where}, ${scheme === 'dark' ? 'dunkel' : 'hell'}.</b> Hier prüfen: Beide Spalten zeigen das Logo an derselben Stelle, oben ohne Abstand.</p>
         <div style="display:grid;grid-template-columns:${width + 2}px ${width + 2}px;column-gap:20px;row-gap:6px">
         <b>„Gestalten“</b><b>Fertige Mail</b>
         ${rows.map((r) => `<span style="grid-column:1/-1;margin-top:8px">${r.label}</span>${img(r.canvas)}${img(r.sent)}`).join('')}</div></body>`);
