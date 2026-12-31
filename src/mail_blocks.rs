@@ -970,8 +970,10 @@ pub(crate) struct TopLogo {
 pub(crate) fn top_logo(width: u32, card: u32, align: Align) -> TopLogo {
     let width = width.min(card);
     let inset = match align {
+        Align::Left => (width / 2).min(card - width),
         Align::Center => 0,
-        _ => (width / 2).min(card - width),
+        // At most a quarter of the free room: with half its width a large logo would stand in the middle.
+        Align::Right => (width / 2).min((card - width) / 4),
     };
     // Wider than a logo usually gets: it has to shrink with a narrow screen.
     let class = if width > crate::signup_mails::LOGO_MAX.0 {

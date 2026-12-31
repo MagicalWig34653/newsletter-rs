@@ -5020,8 +5020,8 @@ wieder oben. Weiter unten stehende Logos bleiben wie bisher.
 
 ## 2026-12-31 – Logo oben am Handy und bei großer Breite (Karte EC0B2887, Nacharbeit)
 
-**Entscheidung:** „Links“ bleibt bei der halben Logobreite, auch am Handy. „Rechts“ hält am Handy höchstens 16 px
-Abstand. Ein Logo oben ist nie breiter als die Karte; der Abstand endet dort, wo kein Platz mehr ist. Logos über
+**Entscheidung:** „Links“ bleibt bei der halben Logobreite, auch am Handy. „Rechts“ hält höchstens ein Viertel des
+freien Platzes Abstand (sonst stünde ein großes Logo in der Mitte), am Handy höchstens 16 px. Ein Logo oben ist nie breiter als die Karte; der Abstand endet dort, wo kein Platz mehr ist. Logos über
 180 px (breiter als üblich) halten am Handy 24 px Abstand und werden mit dem Bildschirm kleiner.
 **Grund:** Befund der Abnahme: „Rechts“ stand am Handy links von „Links“, und große Logos machten die Mail breiter als
 den Bildschirm. Mails ohne eigene Breite und Ausrichtung gehen unverändert raus.
