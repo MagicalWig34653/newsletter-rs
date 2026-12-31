@@ -458,7 +458,9 @@ for (const [kind, name] of mailKinds) {
     // On a phone the settings lie over the lower half of the page: closed, so the picture shows the whole message.
     const closeSheet = async () => {
       const done = p.getByRole('button', { name: 'Fertig', exact: true });
-      if (await done.isVisible()) await done.click();
+      // Widening the window closes the sheet by itself, possibly between the look and the click.
+      if (await done.isVisible())
+        await done.click({ timeout: 3000 }).catch(async (e) => { if (await done.isVisible()) throw e; });
     };
     await shoot(p, `other-no-link-${kind.replaceAll('_', '-')}`, { show: noLink, mark: noLink, prepare: closeSheet, sizes: EVERY });
     // Through the sheet on a phone: tap the line again after the size changed.
