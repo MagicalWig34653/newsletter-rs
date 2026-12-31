@@ -5,6 +5,12 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Verbessert: „Domains & Website“ und Felder der Verwaltung
+- Die Ränder von Eingabe- und Auswahlfeldern sind in der ganzen Verwaltung deutlicher zu sehen.
+- Auf „Domains & Website“ gibt es nur noch einen hervorgehobenen Knopf, „Domain hinzufügen“.
+- „CNAME“ und „Reverse-Proxy“ sind erklärt; statt „Namensdienst“ steht da, was nicht geklappt hat.
+- Vor dem ersten Absender steht bei der Unterschrift „folgt später“ statt „nicht bestätigt“.
+
 ### Alle Mails an Leser ganz änderbar
 - Auch „Willkommens-Mail“, „Neuer Abmelde-Link“ und „Schon angemeldet“ lassen sich jetzt wie die Bestätigungs-Mail
   ganz bearbeiten: Logo, Fußzeilen und jede feste Zeile. Unveränderte Mails gehen genau wie vorher raus.
