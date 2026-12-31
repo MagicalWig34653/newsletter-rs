@@ -5,6 +5,12 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Alle Mails an Leser ganz änderbar
+- Auch „Willkommens-Mail“, „Neuer Abmelde-Link“ und „Schon angemeldet“ lassen sich jetzt wie die Bestätigungs-Mail
+  ganz bearbeiten: Logo, Fußzeilen und jede feste Zeile. Unveränderte Mails gehen genau wie vorher raus.
+- Fehlt der Abmelde-Link, sagt der Editor das vor dem Übernehmen.
+- Behoben: Ein eigenes Logo-Bild in diesen Mails kommt auch in der verschickten Mail an.
+
 ### Übersicht „Ausführlich“: alle Zahlen wieder offen
 - Zahlen, Verläufe und der letzte Versand stehen sofort da; „Zeitraum“ und „Anpassen“ brauchen kein Aufklappen mehr.
 - „Angefangen“ mit „Weiterschreiben“ ist eine Kachel: verschieben, entfernen und zurückholen wie jede andere. Eigene

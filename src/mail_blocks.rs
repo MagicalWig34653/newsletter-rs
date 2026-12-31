@@ -726,7 +726,25 @@ pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
         .iter()
         .filter(|b| !matches!(b, Block::Page { .. }))
         .collect();
-    let body = render_group(&shown, ctx, &page, 0, false);
+    let mut body = render_group(&shown, ctx, &page, 0, false);
+    // The help line names the address of its button, like the sent mail; without a button it is left out.
+    for b in &shown {
+        if let Block::Small {
+            text,
+            part: Some(Part::LinkFallback),
+            ..
+        } = b
+            && text.trim().is_empty()
+        {
+            let line = fallback_url(blocks, b).map_or_else(String::new, |url| {
+                format!(
+                    "Falls der Knopf nicht geht: {}",
+                    crate::util::html_escape(url)
+                )
+            });
+            body = body.replacen("Falls der Knopf nicht geht: {{confirm_link}}", &line, 1);
+        }
+    }
     let width = page.width.unwrap_or(600);
     let (bg, paper, words) = page_css(&page, ctx);
     // The space around the card: the house one, unless "Aussehen der Mail" says another.

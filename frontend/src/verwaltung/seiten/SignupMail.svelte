@@ -60,8 +60,10 @@
   );
   askBeforeLeaving(() => dirty || !!unstored);
   /** Required placeholders that are missing (the confirmation or unsubscribe link): they block test and publish. */
+  /** The footer of welcome and "already subscribed" brings the unsubscribe link, unless its line was rewritten. */
+  const footerCarries = (code: string) => code === mail?.footer_link && (!isWhole(blocks) || !!blocks?.some((b) => b.type === 'small' && b.part === 'reason' && !b.text?.trim()));
   const missingRequired = $derived(
-    (mail?.placeholders ?? []).filter((p) => p.required && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)) || (isWhole(blocks) && !JSON.stringify(blocks).includes(p.code)))),
+    (mail?.placeholders ?? []).filter((p) => p.required && !footerCarries(p.code) && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)) || (isWhole(blocks) && !JSON.stringify(blocks).includes(p.code)))),
   );
   const locked = $derived(missingRequired.length > 0);
   const canPublish = $derived(
@@ -244,7 +246,7 @@
   const whole = $derived(isWhole(blocks));
   /** What the program adds to one's own text version: differs per mail (only the welcome mail has an unsubscribe link). */
   const textNote = $derived.by(() => {
-    if (whole) return 'Für Mailprogramme ohne HTML. Der Bestätigungslink muss darin stehen; die Zeilen unten in der Mail kommen dazu.';
+    if (whole) return `Für Mailprogramme ohne HTML. Der ${mail?.kind === 'confirm' ? 'Bestätigungslink' : 'Abmeldelink'} muss darin stehen; die Zeilen unten in der Mail kommen dazu.`;
     switch (mail?.kind) {
       case 'welcome':
         return 'Für Mailprogramme ohne HTML. Abmeldelink, Kontaktdaten, Impressum und Datenschutz kommen unten dazu.';
