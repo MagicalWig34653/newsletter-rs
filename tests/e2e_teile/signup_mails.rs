@@ -1635,7 +1635,7 @@ async fn signup_mails_unsubscribe_link_is_offered_once_for_all_newsletters() {
     .await
     .unwrap()
     .last_insert_id();
-    let second_key = format!("{second}-unsubscribe_link");
+    let second_key = format!("newsletter-{second}-unsubscribe_link");
 
     let (status, list) = app.v_get(&chef, "signup-mails").await;
     assert_eq!(status, 200, "{list}");
@@ -1650,7 +1650,7 @@ async fn signup_mails_unsubscribe_link_is_offered_once_for_all_newsletters() {
     let (status, v) = app
         .v_get(&chef, &format!("signup-mails/{second_key}"))
         .await;
-    assert_ne!(status, 200, "{v}");
+    assert_eq!(status, 409, "{v}");
     let (status, v) = app
         .v_post(
             &chef,
@@ -1658,7 +1658,7 @@ async fn signup_mails_unsubscribe_link_is_offered_once_for_all_newsletters() {
             json!({"subject": "Nie verschickt", "text": "{{unsubscribe_link}}"}),
         )
         .await;
-    assert_ne!(status, 200, "{v}");
+    assert_eq!(status, 409, "{v}");
     assert!(v.to_string().contains("alle Newsletter"), "{v}");
 
     let reader = unique("second-only");
