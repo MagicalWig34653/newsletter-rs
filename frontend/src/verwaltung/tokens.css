@@ -11,7 +11,10 @@
   --bar: #fafbfb;
   --line: #1b282b1a;
   --mute: #566468;
-  --field-line: #b9c3c5;
+  /* Edge of a field or choice box: at least 3:1 against the surfaces (WCAG 1.4.11). */
+  --field-line: #7d898c;
+  /* The same quiet line where nothing has to be found by it (underline of a quiet link, end of the menu). */
+  --quiet-line: #b9c3c5;
   --wash: #1b282b0d;
   /* Switched on or ticked: grey, not orange. */
   --on: #46585d;
@@ -58,7 +61,8 @@
   --bar: #181e20;
   --line: #ffffff1a;
   --mute: #a3b0b3;
-  --field-line: #59686b;
+  --field-line: #66767a;
+  --quiet-line: #59686b;
   --wash: #ffffff10;
   --on: #8fa3a8;
   --danger: #ff93ab;

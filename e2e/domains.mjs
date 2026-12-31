@@ -72,6 +72,51 @@ async function images(name, what, { whole = true, page = 'Domains & Website' } =
   await p.setViewportSize(DESKTOP);
 }
 
+// Card D811DF18: four small things on this page. Collected and judged at the end, so one run names all of them.
+const findings = [];
+const expect = (ok, message) => ok || findings.push(message);
+
+/** Edge of a field against its surroundings (WCAG 1.4.11 asks 3:1), light and dark. */
+async function fieldEdge(field, what) {
+  for (const scheme of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, scheme);
+    await p.mouse.move(0, 0);
+    await field.blur();
+    // The colours of a field change over a short transition.
+    await p.waitForTimeout(400);
+    const ratio = await field.evaluate((e) => {
+      const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const chain = [];
+      for (let n = e.parentElement; n; n = n.parentElement) chain.unshift(getComputedStyle(n).backgroundColor);
+      const paint = (...colors) => {
+        for (const color of ['#fff', ...colors]) { canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); }
+        const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const style = getComputedStyle(e);
+      const [light, dark] = [paint(...chain), paint(...chain, style.borderTopColor)].sort((a, b) => b - a);
+      return (light + 0.05) / (dark + 0.05);
+    });
+    expect(ratio >= 3, `${what}, ${scheme}: field edge ${ratio.toFixed(2)}:1`);
+  }
+  await setScreenshotColorScheme(p, 'light');
+}
+
+/** The buttons and links of the page filled like the main button. */
+async function oneMainButton(what) {
+  const names = await p.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.style.background = 'var(--action)';
+    document.body.append(probe);
+    const action = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return [...document.querySelectorAll('.app-main button, .app-main a, .app-topbar button')]
+      .filter((e) => e.getClientRects().length && getComputedStyle(e).backgroundColor === action)
+      .map((e) => e.textContent.trim());
+  });
+  expect(names.length === 1, `${what}: ${names.length} main buttons (${names.join(', ')})`);
+}
+
 /** Pictures of one card: the other sections of the page are left out. */
 async function cardImages(domain, name, what) {
   // Set on the elements: the page's content security policy refuses an added style sheet.
@@ -118,6 +163,8 @@ errors.length = 0;
 const addButtons = await p.getByRole('button', { name: 'Domain hinzufügen' }).count();
 if (addButtons !== 1) throw new Error(`"Domain hinzufügen" shown ${addButtons} times on the empty page`);
 await images('00-empty', 'Ohne Domain steht da, was das bedeutet und was man tun kann.');
+await p.getByRole('heading', { name: 'Adresse in E-Mails' }).waitFor();
+await oneMainButton('empty page');
 
 // The outgoing server and the sender of the installation, as the administration stores them.
 const { post } = await verwaltungsApi(ctx, BASE);
@@ -140,11 +187,15 @@ await dialog.getByText('keine gültige Domain', { exact: false }).waitFor();
 const DOMAIN = 'praxis-news.example.test';
 await dialog.getByRole('textbox', { name: 'Domain' }).fill(DOMAIN);
 assert.equal(await dialog.getByText('keine gültige Domain', { exact: false }).count(), 0, 'the old message goes with the new input');
+await fieldEdge(dialog.getByRole('textbox', { name: 'Domain' }), '„Domain hinzufügen“');
 await images('12-3-add', 'Reichen die drei Zwecke, und ist klar, dass erst danach die DNS-Einträge kommen?', { whole: false });
 await dialog.getByRole('button', { name: 'DNS-Einträge zeigen' }).click();
 await dialog.waitFor({ state: 'detached' });
 for (const id of ['spf', 'dmarc', 'mx']) await is(entry(DOMAIN, id), 'missing');
 await is(entry(DOMAIN, 'dkim'), 'open');
+// No sender yet, so no key: there is nothing that could be confirmed.
+let dkim = await entry(DOMAIN, 'dkim').innerText();
+expect(dkim.includes('folgt später') && !dkim.includes('nicht bestätigt'), `DKIM line before the sender: ${dkim}`);
 assert.equal(await entry(DOMAIN, 'dkim').getByRole('button').count(), 0, 'nothing to copy without the selector');
 await entry(DOMAIN, 'spf').getByRole('button', { name: /^Wert .*kopieren$/ }).click();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'v=spf1 ip4:203.0.113.7 ~all');
@@ -161,6 +212,15 @@ assert.ok(value.startsWith('v=DMARC1'), value);
 records[`TXT ${name}`] = [value];
 await checkNow(DOMAIN);
 await is(dmarc, 'found');
+await is(entry(DOMAIN, 'spf'), 'missing');
+// Everything else is there: the card waits for the sender, it has nothing to confirm either.
+records[`TXT ${DOMAIN}`] = ['v=spf1 ip4:203.0.113.7 ~all'];
+await checkNow(DOMAIN);
+await is(entry(DOMAIN, 'spf'), 'found');
+let head = await card(DOMAIN).locator('[role="status"]').first().innerText();
+expect(head === 'wartet auf Absender', `card without sender, all else found: „${head}“`);
+delete records[`TXT ${DOMAIN}`];
+await checkNow(DOMAIN);
 await is(entry(DOMAIN, 'spf'), 'missing');
 
 // ---------------------------------------------------------------- The sender and the address in e-mails use domains
@@ -184,6 +244,15 @@ await card(USED).getByText(/Entfernen geht erst, wenn nichts mehr diese Domain n
 await p.getByTestId('domain-card').getByText('Adresse in E-Mails (auch für Medien)', { exact: true }).waitFor({ timeout: 5000 });
 assert.equal(await card(DOMAIN).getByRole('button', { name: 'Entfernen' }).count(), 1);
 await p.getByRole('heading', { name: 'Adresse in E-Mails' }).waitFor();
+await oneMainButton('own domain chosen for the address in e-mails');
+const own = p.getByRole('textbox', { name: 'Eigene Domain' });
+await fieldEdge(own, '„Adresse in E-Mails“');
+// Technical words are said in everyday words, or explained where they are needed to set something up.
+const link = await p.locator('section[aria-labelledby="link-address"]').innerText();
+expect(link.includes('Diese Art heißt dort „CNAME“'), `address steps: CNAME not explained: ${link}`);
+expect(link.includes('Wer den Server betreut') && !link.includes('im Reverse-Proxy (') , `address steps: ${link}`);
+const cname = await card(LINKS).innerText();
+expect(cname.includes('CNAME heißt:'), `card: CNAME not explained: ${cname}`);
 await images('12-1-domains', 'Ist sofort klar, welcher Eintrag fehlt und wo man ihn kopiert?');
 
 // ---------------------------------------------------------------- The name service does not answer
@@ -192,6 +261,8 @@ await checkNow(USED);
 await is(card(USED), 'unchecked');
 for (const id of ['spf', 'dkim', 'dmarc']) await is(entry(USED, id), 'unchecked');
 await card(USED).getByText('Das heißt nicht, dass Einträge fehlen', { exact: false }).waitFor();
+const unchecked = await card(USED).innerText();
+expect(!unchecked.includes('Namensdienst'), `not checked: ${unchecked}`);
 assert.equal(await card(USED).getByText('eingerichtet', { exact: true }).count(), 0, 'never in order after a failure');
 for (const id of ['spf', 'dmarc'])
   assert.equal(await entry(USED, id).getByRole('button', { name: /^Wert .*kopieren$/ }).count(), 0, `no ${id} value without an answer`);
@@ -315,6 +386,7 @@ await card(DOMAIN).getByRole('button', { name: 'Entfernen' }).click();
 await p.getByTestId('confirm').getByRole('button', { name: 'Entfernen' }).click();
 await card(DOMAIN).waitFor({ state: 'detached' });
 
+assert.deepEqual(findings, [], findings.join('\n'));
 assert.deepEqual(errors, [], errors.join('\n'));
 await browser.close();
 dns.close();

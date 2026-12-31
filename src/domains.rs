@@ -796,12 +796,20 @@ fn entry(record: Record, host: &str) -> Entry {
     }
 }
 
+/// Nothing is open but keys that are made with a sender.
+fn waits_for_sender(card: &Card) -> bool {
+    card.entries
+        .iter()
+        .all(|e| e.optional || e.state != State::Open || e.needs_sender)
+}
+
 /// The card as plain text for the assistant.
 pub fn text(card: &Card) -> String {
     let state = match card.state {
         CardState::Ok => "eingerichtet".to_string(),
         CardState::Missing if card.problems == 1 => "1 Eintrag fehlt oder ist falsch".into(),
         CardState::Missing => format!("{} Einträge fehlen oder sind falsch", card.problems),
+        CardState::Open if waits_for_sender(card) => "wartet auf Absender".into(),
         CardState::Open => "nicht bestätigt".into(),
         CardState::Unchecked => "nicht geprüft".into(),
     };
@@ -823,7 +831,11 @@ pub fn text(card: &Card) -> String {
                 .as_deref()
                 .map(|v| format!("= {v}"))
                 .unwrap_or_default(),
-            e.state.word()
+            if e.needs_sender {
+                "folgt später"
+            } else {
+                e.state.word()
+            }
         ));
         if e.optional {
             out.push_str(" (freiwillig)");

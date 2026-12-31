@@ -1076,8 +1076,8 @@ async fn dkim_key(dns: &Lookup, name: &str) -> Result<Option<String>, ()> {
 
 async fn dkim(dns: &Lookup, domain: &str, selector: Option<&str>) -> Record {
     const TITLE: &str = "DKIM: digitale Unterschrift";
-    const HINT: &str = "Namen und Wert nennt der Mail-Anbieter (Stichwort „DKIM“). Manche verlangen statt TXT einen \
-         CNAME-Eintrag.";
+    const HINT: &str = "Namen und Wert nennt der Mail-Anbieter (Stichwort „DKIM“). Manche verlangen statt TXT die Art \
+         „CNAME“, also einen Verweis auf einen anderen Namen.";
     let entry = |selector: &str| Entry {
         kind: "TXT",
         name: format!("{selector}._domainkey.{domain}"),

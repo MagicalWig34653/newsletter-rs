@@ -178,7 +178,7 @@
   .quiet-link {
     font-weight: 600;
     text-decoration: underline;
-    text-decoration-color: var(--field-line);
+    text-decoration-color: var(--quiet-line);
     text-underline-offset: 4px;
     /* 24 px high for the mouse without making the row taller. */
     padding-block: 1px;
@@ -295,7 +295,7 @@
 .app-sidebar nav {
   background:
     linear-gradient(transparent, var(--bar) 60%) bottom / 100% 44px no-repeat local,
-    linear-gradient(var(--field-line) 0 0) bottom / 100% 1px no-repeat scroll;
+    linear-gradient(var(--quiet-line) 0 0) bottom / 100% 1px no-repeat scroll;
 }
 [data-slot='dialog-content'] {
   background: var(--paper);

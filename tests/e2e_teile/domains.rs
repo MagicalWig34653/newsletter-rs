@@ -469,6 +469,11 @@ async fn dm_the_assistant_does_the_same_as_the_page() {
     assert!(!err, "{text}");
     assert!(text.contains("_dmarc.assistent.example.test"), "{text}");
     assert!(text.contains("fehlt"), "{text}");
+    // Without a sender there is no key yet, so nothing that could be confirmed.
+    assert!(
+        text.contains("folgt später") && !text.contains("nicht bestätigt"),
+        "{text}"
+    );
     assert_eq!(state(&data["domain"], "dmarc"), "missing", "{data}");
     // The page shows exactly that card.
     assert_eq!(

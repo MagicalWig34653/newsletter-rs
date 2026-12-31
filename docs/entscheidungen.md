@@ -5101,3 +5101,17 @@ there. Texts stored for them earlier stay in the database, unused as before.
 **Reason:** One request on the unsubscribe page sends one mail with a button per subscription. An editor for a version
 that is never sent is a dead path; choosing a version by subscription would leave the other one unsent for every reader
 of both.
+
+## 2026-12-30 – „Domains & Website“: field edge, one main button, plain words (card D811DF18)
+
+- **Field edge for the whole administration:** `--field-line` is 3:1 or more against the surfaces in light and dark
+  (WCAG 1.4.11); it was 1.77:1 in light. **Reason:** one token for all fields; a darker edge in this one dialog would
+  give the same field two looks. The underline of a quiet link and the line at the end of the menu keep the old value
+  (`--quiet-line`): nothing has to be found by them.
+- **One main button:** „Domain hinzufügen“ stays; the button of „Adresse in E-Mails“ is a secondary one as long as the
+  person sees „Domain hinzufügen“. Who only has `kunde.verwalten` still gets it as the main button.
+- **Technical words:** what has to be chosen or passed on keeps its name, explained beside it („CNAME“,
+  „Reverse-Proxy“); „Namensdienst“ is gone, the sentence says what did not work.
+- **No key yet is its own state in words:** an entry with `needs_sender` reads „folgt später“, a card that waits for
+  nothing else „wartet auf Absender“, also for the assistant. **Reason:** „nicht bestätigt“ suggested an entry that
+  could be checked. The stored states stay the same.

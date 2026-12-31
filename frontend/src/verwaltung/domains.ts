@@ -49,6 +49,9 @@ export const PURPOSES: { id: Purpose; title: string; text: string }[] = [
   { id: 'website', title: 'Website', text: 'Anmeldeformulare auf dieser Website' },
 ];
 
+/** The key is made with the sender: before that there is no entry that could be confirmed or missing. */
+export const entryWord = (e: DomainEntry) => (e.needs_sender ? 'folgt später' : STATE_WORD[e.state]);
+
 const concrete = (e: DomainEntry) => !e.host.startsWith('<');
 
 /** The entries still to do, as text for the person who manages the domain; empty if there is nothing to hand over. */
@@ -66,6 +69,9 @@ export function cardState(d: Domain): { tone: 'ok' | 'bad' | 'open'; word: strin
   if (d.state === 'ok') return { tone: 'ok', word: 'eingerichtet' };
   if (d.state === 'missing')
     return { tone: 'bad', word: d.problems === 1 ? '1 Eintrag fehlt oder ist falsch' : `${d.problems} Einträge fehlen oder sind falsch` };
-  if (d.state === 'open') return { tone: 'open', word: 'nicht bestätigt' };
+  if (d.state === 'open') {
+    const onlyKey = d.entries.every((e) => e.optional || e.state !== 'open' || e.needs_sender);
+    return { tone: 'open', word: onlyKey ? 'wartet auf Absender' : 'nicht bestätigt' };
+  }
   return { tone: 'open', word: d.checked_at && !d.stale ? 'nicht geprüft' : 'noch nicht geprüft' };
 }

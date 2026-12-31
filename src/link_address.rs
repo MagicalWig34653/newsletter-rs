@@ -562,12 +562,13 @@ pub async fn check_subdomain(
     let response = request.send().await.map_err(|e| {
         if e.is_timeout() || e.is_connect() {
             format!(
-                "Unter {host} antwortet kein Server. Bitte den DNS-Eintrag und die Regel im Reverse-Proxy prüfen."
+                "Unter {host} antwortet kein Server. Bitte den DNS-Eintrag prüfen. Stimmt er, muss die Adresse noch \
+                 freigeschaltet werden: Das macht, wer den Server betreut (Reverse-Proxy)."
             )
         } else {
             format!(
-                "Unter {host} gibt es noch kein gültiges Zertifikat oder keine sichere Verbindung. Bitte im \
-                 Reverse-Proxy das Zertifikat für diese Adresse einrichten."
+                "Unter {host} gibt es noch keine sichere Verbindung (https). Wer den Server betreut, muss das \
+                 Zertifikat für diese Adresse einrichten."
             )
         }
     })?;
@@ -577,8 +578,8 @@ pub async fn check_subdomain(
         return Ok(());
     }
     Err(format!(
-        "Unter {host} antwortet ein Server, aber nicht dieses Newsletter-System. Bitte im Reverse-Proxy die Regel \
-         für {host} auf den Newsletter setzen und den ursprünglichen Host weitergeben."
+        "Unter {host} antwortet ein Server, aber nicht dieses Newsletter-System. Wer den Server betreut, muss \
+         {host} auf den Newsletter leiten (Reverse-Proxy, mit dem ursprünglichen Host)."
     ))
 }
 
@@ -612,5 +613,18 @@ mod tests {
         ] {
             assert!(normalize_host(bad, "nl.example.test").is_err(), "{bad}");
         }
+    }
+
+    /// Whoever sets up the address reads this: it says who has to act, the technical word only beside it.
+    #[tokio::test]
+    async fn a_failed_check_says_who_has_to_act() {
+        let key = crate::encryption::test_key();
+        // Nothing listens on port 1.
+        let target = CheckTarget::Local("127.0.0.1:1".into());
+        let text = check_subdomain("news.example.test", &key, &target)
+            .await
+            .unwrap_err();
+        assert!(text.contains("wer den Server betreut"), "{text}");
+        assert!(!text.contains("im Reverse-Proxy"), "{text}");
     }
 }
