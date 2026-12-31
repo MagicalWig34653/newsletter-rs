@@ -26,6 +26,7 @@ if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const HINTS = {
   'other-editor-welcome': 'Editor der Mail „Willkommens-Mail“ unter „Mails an Leser“. Hier prüfen: Logo schmaler, die Zeile unten in der Mail ist selbst geschrieben; Kontakt und Impressum sind eigene Bausteine.',
+  'other-several-list': 'Liste „Mails an Leser“ bei zwei Newslettern. Hier prüfen: „Neuer Abmelde-Link“ steht nur einmal da, beim ersten; beim zweiten („Kurse“) fehlt er.',
   'other-several-editor': 'Editor „Neuer Abmelde-Link“ bei zwei Newslettern. Hier prüfen: Hinweis oben; Knopf „Raus aus {{newsletter}}“ und eigene Hilfszeile stehen als Bausteine da.',
   'other-several-test-mail': 'Die Test-Mail dazu. Hier prüfen: Je Newsletter ein Knopf mit der geänderten Beschriftung und der eigenen Hilfszeile.',
   'other-no-link-welcome': 'Editor der Mail „Willkommens-Mail“. Die Zeile unten wurde ohne Abmelde-Link neu geschrieben. Hier prüfen (rosa umrandet): Die Seite sagt, was fehlt, „Übernehmen“ ist gesperrt.',
@@ -1861,9 +1862,16 @@ await p.setViewportSize(DESKTOP);
 // A second newsletter of the same customer has no screen: directly into the database, as in the other suites.
 execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
   "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'kurse', 'Kurse')"]);
+// One mail for all of them: the second newsletter has its other mails, but no second unsubscribe link.
+await p.goto(`${BASE}/admin/reader-mails`);
+await p.getByText('Kurse').first().waitFor();
+const inList = (label) => p.locator('main').getByText(label, { exact: true });
+assert.equal(await inList('Willkommens-Mail').count(), 2, 'welcome mail per newsletter');
+assert.equal(await inList('Neuer Abmelde-Link').count(), 1, 'one unsubscribe link for all newsletters');
+await shoot(p, 'other-several-list');
 await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, 'unsubscribe_link')}`);
 await h1(p, 'Neuer Abmelde-Link');
-await p.getByText(/Wer mehrere Newsletter abonniert hat/).waitFor();
+await p.getByText(/Diese Mail gilt für alle Newsletter/).waitFor();
 // The text published further up goes back to the default, which is a button for each newsletter.
 await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
 await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();

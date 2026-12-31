@@ -302,7 +302,7 @@
       </Alert>
     {/if}
     {#if mail.several_newsletters}
-      <Alert art="info">Wer mehrere Newsletter abonniert hat, bekommt den Abmelde-Knopf und seine Hilfszeile je Newsletter. „{'{{newsletter}}'}“ in der Beschriftung steht für dessen Namen. Vorschau und Test-Mail zeigen das mit allen Newslettern.</Alert>
+      <Alert art="info">Diese Mail gilt für alle Newsletter. Wer mehrere abonniert hat, bekommt den Abmelde-Knopf und seine Hilfszeile je Newsletter. „{'{{newsletter}}'}“ in der Beschriftung steht für dessen Namen. Vorschau und Test-Mail zeigen das mit allen Newslettern.</Alert>
     {/if}
     {#if mail.missing_legal.length > 0}
       <Alert art="warnung">
