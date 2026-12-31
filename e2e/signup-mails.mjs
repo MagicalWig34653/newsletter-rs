@@ -23,6 +23,8 @@ if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const HINTS = {
   'other-editor-welcome': 'Editor der Mail „Willkommens-Mail“ unter „Mails an Leser“. Hier prüfen: Logo schmaler, die Zeile unten in der Mail ist selbst geschrieben; Kontakt und Impressum sind eigene Bausteine.',
+  'other-several-editor': 'Editor „Neuer Abmelde-Link“ bei zwei Newslettern. Hier prüfen: Hinweis oben; Knopf „Raus aus {{newsletter}}“ und eigene Hilfszeile stehen als Bausteine da.',
+  'other-several-test-mail': 'Die Test-Mail dazu. Hier prüfen: Je Newsletter ein Knopf mit der geänderten Beschriftung und der eigenen Hilfszeile.',
   'other-no-link-welcome': 'Editor der Mail „Willkommens-Mail“. Die Zeile unten wurde ohne Abmelde-Link neu geschrieben. Hier prüfen (rosa umrandet): Die Seite sagt, was fehlt, „Übernehmen“ ist gesperrt.',
   'other-editor-unsubscribe-link': 'Editor der Mail „Neuer Abmelde-Link“ unter „Mails an Leser“. Hier prüfen: Logo schmaler, die Zeile unten in der Mail ist selbst geschrieben; Kontakt und Impressum sind eigene Bausteine.',
   'other-editor-already-subscribed': 'Editor der Mail „Schon angemeldet“ unter „Mails an Leser“. Hier prüfen: Logo schmaler, die Zeile unten in der Mail ist selbst geschrieben; Kontakt und Impressum sind eigene Bausteine.',
@@ -1848,6 +1850,42 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
   }
   await mailPage.context().close();
 }
+
+// ---------------------------------------------------------------- several newsletters: button and help line once per newsletter
+// Last, because a second newsletter changes what every page before it offers.
+await p.emulateMedia({ colorScheme: 'light' });
+await p.setViewportSize(DESKTOP);
+await p.goto(`${BASE}/admin/newsletter`);
+await p.getByRole('button', { name: 'Neuer Newsletter' }).click();
+await dialog(p).getByLabel('Name', { exact: true }).fill('Kurse');
+await dialog(p).getByRole('button', { name: 'Anlegen' }).click();
+await p.getByText('Kurse ist angelegt').first().waitFor();
+await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, 'unsubscribe_link')}`);
+await h1(p, 'Neuer Abmelde-Link');
+await p.getByText(/Wer mehrere Newsletter abonniert hat/).waitFor();
+// The text published further up goes back to the default, which is a button for each newsletter.
+await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
+await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
+await p.getByText(/den Standardtext\. Ändern Sie ihn hier/).waitFor();
+const severalCanvas = p.getByTestId('mail-canvas');
+const severalPart = (label) => severalCanvas.getByRole('button', { name: new RegExp(`^${label}, Baustein`) });
+await severalPart('Knopf').click();
+await p.locator('#block-label').fill('Raus aus {{newsletter}}');
+await severalPart('Hilfe zum Knopf').click();
+await p.locator('#block-small').fill('Oder diese Adresse öffnen: {{unsubscribe_link}}');
+await shoot(p, 'other-several-editor', { sizes: EVERY });
+const severalSubject = `Abmelden je Newsletter ${run}`;
+await p.getByLabel('Betreff', { exact: true }).fill(severalSubject);
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor();
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
+const severalTest = await mail('chef@example.test', `[Test] ${severalSubject}`);
+assert.equal(severalTest.match(/Raus aus /g).length, 2, `one button per newsletter:\n${severalTest}`);
+assert.match(severalTest, /Raus aus Kurse/);
+assert.doesNotMatch(severalTest, /Falls der Knopf nicht geht|\{\{/);
+await shootMail('chef@example.test', `[Test] ${severalSubject}`, 'other-several-test-mail');
 
 assert.deepEqual(errors, [], `browser errors: ${errors.join('\n')}`);
 await browser.close();
