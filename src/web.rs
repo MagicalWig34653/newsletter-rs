@@ -1224,6 +1224,9 @@ async fn settings(
     // list means „zurzeit keine Anmeldung“.
     if liste.len() > 1 || offen.is_empty() {
         v["newsletter"] = json!(seite.map(|n| &n.kennung));
+        if offen.len() > 1 {
+            v["several"] = json!(SeveralText::of(&a.absender_name(m.id).await));
+        }
         v["liste"] = offen
             .iter()
             .map(|n| json!({"kennung": n.kennung, "name": n.name, "beschreibung": n.beschreibung.as_deref().unwrap_or_default()}))
@@ -1259,12 +1262,52 @@ async fn signup_form(
     crate::signup_mails::signup_page(&a.o.store.fuer(customer.id), &input).await
 }
 
-/// The sentence next to the box of a single newsletter's form, to be recorded with the consent. With several
-/// public newsletters the page asks by its fixed list instead (`None`). A page loaded before the sentence
-/// changed is refused: the record must say what the person saw.
+/// What the signup page says around the list of several newsletters; part of the proof of consent.
+#[derive(serde::Serialize)]
+struct SeveralText {
+    legend: String,
+    note: &'static str,
+}
+
+impl SeveralText {
+    fn of(sender: &str) -> Self {
+        let from = match sender.trim() {
+            "" => String::new(),
+            s => format!("von {s} "),
+        };
+        SeveralText {
+            legend: format!("Das möchte ich {from}per E-Mail erhalten:"),
+            note: "Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit dem Klick auf den \
+                   Link darin sind Sie angemeldet. Von jedem Newsletter können Sie sich jederzeit über den Link in jeder \
+                   E-Mail abmelden.",
+        }
+    }
+
+    /// Question, every chosen newsletter as the page describes it, and the note; `App.svelte` puts it together the
+    /// same way.
+    fn wording(&self, chosen: &[Newsletter]) -> String {
+        let mut lines = vec![self.legend.clone()];
+        lines.extend(
+            chosen
+                .iter()
+                .map(|n| match n.beschreibung.as_deref().unwrap_or_default() {
+                    "" => n.name.clone(),
+                    d => format!("{}: {d}", n.name),
+                }),
+        );
+        lines.push(self.note.into());
+        lines.join("\n")
+    }
+}
+
+/// What the person agreed to on the signup page, to be recorded with the consent: the sentence next to the box, or
+/// with several public newsletters the question with the chosen ones. A page loaded before the text changed is
+/// refused: the record must say what the person saw. `None`: a caller that names no newsletter although there are
+/// several has not shown the page.
 async fn page_wording(
     a: &App,
     customer: &Customer,
+    chosen: Option<&[Newsletter]>,
     seen: Option<&str>,
 ) -> Result<Option<String>, Response> {
     let list =
@@ -1274,11 +1317,15 @@ async fn page_wording(
             .await
             .map_err(|e| failure("Read newsletters", e))?;
     let public: Vec<&Newsletter> = list.iter().filter(|n| n.oeffentlich == 1).collect();
-    if public.len() > 1 {
-        return Ok(None);
-    }
-    let shown = page_newsletter(&public, None).copied();
-    let current = signup_form(a, customer, shown).await.consent_wording();
+    let current = if public.len() > 1 {
+        let Some(chosen) = chosen else {
+            return Ok(None);
+        };
+        SeveralText::of(&a.absender_name(customer.id).await).wording(chosen)
+    } else {
+        let shown = page_newsletter(&public, None).copied();
+        signup_form(a, customer, shown).await.consent_wording()
+    };
     if seen.is_some_and(|s| s != current) {
         return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -1286,7 +1333,7 @@ async fn page_wording(
                    "feld": "einwilligung"}),
         ));
     }
-    Ok(consent_sentence(&current))
+    Ok(Some(current))
 }
 
 #[derive(Deserialize, Default)]
@@ -1509,7 +1556,8 @@ async fn signup(
         Ok(source) => source,
         Err(r) => return r,
     };
-    let wording = match page_wording(&a, &kunde, b.consent_wording.as_deref()).await {
+    let chosen = b.newsletters.is_some().then_some(wahl.as_slice());
+    let wording = match page_wording(&a, &kunde, chosen, b.consent_wording.as_deref()).await {
         Ok(w) => w,
         Err(r) => return r,
     };
@@ -2407,6 +2455,14 @@ async fn website_signup(
         Ok(v) => v,
         Err(r) => return r,
     };
+    // Never cut: the record must say what the person saw.
+    if b.consent_text.trim().chars().count() > 1000 {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": ANMELDUNG_GESTOERT, "feld": "einwilligung_text"}),
+        );
+    }
+    let wording = consent_sentence(&b.consent_text);
     let liste = match a.o.store.fuer(kunde.id).newsletter_liste().await {
         Ok(l) => l,
         Err(e) => return failure("Read newsletter", e),
@@ -2448,7 +2504,15 @@ async fn website_signup(
         ip,
         now,
     };
-    store_signup(&a, &kunde, vec![newsletter], input, immediate, None).await
+    store_signup(
+        &a,
+        &kunde,
+        vec![newsletter],
+        input,
+        immediate,
+        wording.as_deref(),
+    )
+    .await
 }
 
 /// Entry for a tag passed on by the website's server (concept Interessentenliste §3). After confirmation it sets the

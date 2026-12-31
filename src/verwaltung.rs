@@ -2609,6 +2609,7 @@ async fn empfaenger_daten(
     .await?;
     let mut verlauf: Vec<(NaiveDateTime, Value)> = vec![];
     let failure = crate::confirmation_mails::of_person(st, id).await?;
+    let confirmation_mails = crate::confirmation_mails::sent(st, id).await?;
     let new_address_failure = match r.get::<Option<String>, _>(12) {
         Some(new) => crate::confirmation_mails::failure(st, id, &new).await?,
         None => None,
@@ -2827,7 +2828,7 @@ async fn empfaenger_daten(
         .map(|x| {
             json!({"newsletter": x.newsletter, "status": x.status, "signed_up_at": x.signed_up_at,
                    "confirmed_at": x.confirmed_at, "unsubscribed_at": x.unsubscribed_at,
-                   "consent_wording": x.consent_wording, "confirmed_how": confirmed_how(x.confirm_method.as_deref())})
+                   "consent_wording": x.consent_wording, "consent_note": x.consent_note(), "confirmed_how": confirmed_how(x.confirm_method.as_deref())})
         })
         .collect();
     let verlauf: Vec<Value> = verlauf
@@ -2846,6 +2847,7 @@ async fn empfaenger_daten(
             "herkunft_text": herkunft_text(&r.get::<String, _>(2)),
             "einwilligung_version": r.get::<Option<String>, _>(3),
             "consent_wording": records.iter().filter(|x| x.current == 1).find_map(|x| x.consent_wording.as_deref()),
+            "consent_note": records.iter().find(|x| x.current == 1).and_then(|x| x.consent_note()),
             "angemeldet_am": t(4), "anmelde_ip": r.get::<Option<String>, _>(5),
             "bestaetigt_am": t(6), "bestaetigungs_ip": r.get::<Option<String>, _>(7),
             "abgemeldet_am": t(8),
@@ -2868,6 +2870,7 @@ async fn empfaenger_daten(
         "vormerkungen": vormerkungen,
         "merged": merged,
         "subscriptions": subscriptions,
+        "confirmation_mails": confirmation_mails,
     }))
 }
 

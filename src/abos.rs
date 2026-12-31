@@ -588,7 +588,7 @@ impl Store {
         // nl-frei: Öffentlicher Weg: the person's own confirmation link
         sqlx::query(
             "UPDATE abos SET status = 'subscribed', ohne_bestaetigung = 0, source = COALESCE(request_source, source), \
-             consent_text_version = COALESCE(request_consent_version, consent_text_version), \
+             consent_text_version = IF(request_at IS NULL, consent_text_version, request_consent_version), \
              consent_wording = IF(request_at IS NULL, consent_wording, request_consent_wording), \
              request_consent_wording = NULL, \
              signup_at = COALESCE(request_at, signup_at), signup_ip = COALESCE(request_ip, signup_ip), \
@@ -859,9 +859,29 @@ pub struct SubscriptionRecord {
     /// `check` or `button`; `None` for confirmations without a page behind them.
     pub confirm_method: Option<String>,
     pub unsubscribed_at: Option<NaiveDateTime>,
-    /// The sentence next to the tick box, where the form sent one.
+    pub source: String,
+    pub consent_version: Option<String>,
+    /// What the person agreed to, where the form sent it.
     pub consent_wording: Option<String>,
     pub current: i64,
+}
+
+impl SubscriptionRecord {
+    /// What stands in place of a missing wording; `None` where staff or an import entered the person.
+    pub fn consent_note(&self) -> Option<&'static str> {
+        if self.consent_wording.is_some() || self.signed_up_at.is_none() {
+            return None;
+        }
+        match self.source.trim() {
+            "verwaltung" | "assistent" => (self.confirmed_at.is_some()
+                && self.consent_version.is_none())
+            .then_some("Bestätigung per Mail nach Wiederanmeldung durch die Verwaltung"),
+            "" | "mitarbeiter" | crate::import::SOURCE | crate::assignments::SOURCE_UNCONFIRMED => {
+                None
+            }
+            _ => Some("Wortlaut nicht übermittelt"),
+        }
+    }
 }
 
 impl Store {
@@ -875,12 +895,13 @@ impl Store {
         // nl-frei: the caller passed `kontakt_gate`; the rows are cut to its scope below
         let rows: Vec<SubscriptionRecord> = sqlx::query_as(
             "SELECT r.newsletter_id, n.name AS newsletter, r.status, r.signed_up_at, r.confirmed_at, r.confirm_ip, \
-                    r.confirm_method, r.unsubscribed_at, r.consent_wording, r.current \
+                    r.confirm_method, r.unsubscribed_at, r.source, r.consent_version, r.consent_wording, r.current \
              FROM (SELECT contact_id, newsletter_id, status, signup_at AS signed_up_at, confirmed_at, confirm_ip, \
-                          confirm_method, unsubscribed_at, consent_wording, 1 AS current FROM abos WHERE contact_id = ? \
+                          confirm_method, unsubscribed_at, source, consent_text_version AS consent_version, consent_wording, \
+                          1 AS current FROM abos WHERE contact_id = ? \
                    UNION ALL \
                    SELECT contact_id, newsletter_id, 'earlier', signup_at, confirmed_at, confirm_ip, confirm_method, unsubscribed_at, \
-                          consent_wording, 0 FROM consent_history WHERE contact_id = ?) r \
+                          source, consent_text_version, consent_wording, 0 FROM consent_history WHERE contact_id = ?) r \
              JOIN newsletters n ON n.id = r.newsletter_id AND n.mandant_id = ? \
              ORDER BY n.standard IS NULL, n.id, r.current DESC",
         )

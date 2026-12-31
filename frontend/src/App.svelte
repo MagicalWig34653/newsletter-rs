@@ -83,6 +83,14 @@
   type Newsletter = { kennung: string; name: string; beschreibung: string };
   // Public newsletters; with more than one, the form becomes a selection.
   let liste = $state<Newsletter[]>([]);
+  // The words around the list of several newsletters; what the person agrees to goes back with the signup.
+  let several = $state({ legend: '', note: '' });
+  const severalWording = () =>
+    [
+      several.legend,
+      ...liste.filter((n) => gewaehlt.includes(n.kennung)).map((n) => (n.beschreibung ? `${n.name}: ${n.beschreibung}` : n.name)),
+      several.note,
+    ].join('\n');
   let gewaehlt = $state<string[]>(seite ? [seite] : []);
   let weitereZeigen = $state(!seite);
   // Name of the newsletter that confirmation and unsubscribing are about (empty if there is only one).
@@ -211,6 +219,7 @@
       signup = (r.daten.signup as Signup | undefined) ?? null;
       if (typeof r.daten.thema === 'string') topic = r.daten.thema;
       if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
+      if (r.daten.several) several = r.daten.several as typeof several;
       contact = (r.daten.contact as Contact | undefined) ?? {};
       logo = (r.daten.logo as Logo | undefined) ?? null;
       const p = r.daten.protection as Schutz | undefined;
@@ -374,7 +383,7 @@
       kunde,
       newsletters: mehrere ? gewaehlt : seite ? [seite] : undefined,
       // The sentence next to the box, as the person saw it: it is the record of the consent.
-      consent_wording: mehrere || !signup ? undefined : `${signup.consent} ${signup.consent_hint}`,
+      consent_wording: mehrere ? severalWording() : signup ? `${signup.consent} ${signup.consent_hint}` : undefined,
     });
     sendet = false;
     if (r.status === 200) takePage(r.daten);
@@ -648,7 +657,7 @@
         {#if mehrere}
           <fieldset class="mb-6" aria-describedby={errorField === 'newsletter' ? 'error' : undefined}>
             <legend class="mb-2 font-semibold">
-              Das möchte ich {absender ? `von ${absender} ` : ''}per <span class="whitespace-nowrap">E-Mail</span> erhalten:
+              {@render ungetrennt(several.legend)}
             </legend>
             <div class="divide-y divide-border rounded-lg border border-border px-4">
               {#each angezeigt as n (n.kennung)}
@@ -711,8 +720,7 @@
       </form>
       {#if mehrere}
         <p class="mt-5 text-[0.975rem] text-muted-foreground">
-          Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit dem Klick auf den Link darin sind Sie
-          angemeldet. Von jedem Newsletter können Sie sich jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span> abmelden.
+          {@render ungetrennt(several.note)}
         </p>
       {/if}
       {#if signup.below}<div class="reader-page mt-7" data-testid="signup-below">{@html signup.below}</div>{/if}

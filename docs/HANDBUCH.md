@@ -101,6 +101,13 @@ For each address the program stores in the table `contacts`:
 | Source of the signup (`?quelle=…`, otherwise `website`) | `source` |
 | Version of the consent text | `consent_text_version` |
 
+Per newsletter (`abos.consent_wording`) also what the person agreed to: the sentence next to the box, or with several
+newsletters the question, every chosen newsletter with its description and the note on unsubscribing. A website passes
+its own sentence on (`consentText` of the PHP library); without it the contact shows „Wortlaut nicht übermittelt“.
+The confirmation mails that went out are kept with subject and text (`confirmation_mails`), without the secret part of
+their links. Somebody subscribed again by the administration has seen no form: the version stays empty and the contact
+shows „Bestätigung per Mail nach Wiederanmeldung durch die Verwaltung“.
+
 Times in UTC. The IP address is determined as for rate limiting (see
 [Reader IP behind proxies](#reader-ip-behind-proxies)). If a waiting, unsubscribed or cleaned address signs up
 again, status and proof stay unchanged until the new link is confirmed; until then the new signup is only an

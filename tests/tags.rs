@@ -4837,6 +4837,124 @@ async fn assistant_asks_before_switching_off_the_confirmation_mail() {
 
 const RESUBSCRIBE: &str = "/admin/api/resubscribe";
 
+/// Card 934BA115: people who left come back only when they asked for it, on both ways and in both places, and only
+/// one by one. The log says who confirmed that.
+#[tokio::test]
+async fn resubscribing_needs_the_request_of_the_person() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let _ = mixed(&e).await;
+    let left = e.id("left@example.test").await;
+    e.weiter(Duration::minutes(16));
+    let untouched = "SELECT (SELECT COUNT(*) FROM confirmation_queue) \
+                     + (SELECT COUNT(*) FROM audit_log WHERE action LIKE 'kontakt.wieder_anmelden%')";
+    for confirmation in ["email", "none"] {
+        let body = json!({"confirmation": confirmation, "contacts": [left]});
+        let r = e.post(Some(&w), RESUBSCRIBE, body.clone()).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        assert!(r.body.contains("gebeten"), "{}", r.body);
+        // The numbers in the dialog come before the tick.
+        let preview = e
+            .post(Some(&w), &format!("{RESUBSCRIBE}/preview"), body)
+            .await
+            .ok();
+        assert_eq!(preview["eligible"], 1, "{preview}");
+        let (error, _, text) = e
+            .mcp(
+                Some(w.id),
+                "contact_resubscribe",
+                json!({"email": "left@example.test", "confirmation": confirmation}),
+            )
+            .await;
+        assert!(error && text.contains("requested_by_person"), "{text}");
+    }
+    // Everybody a filter finds is nobody's request.
+    for path in [RESUBSCRIBE.to_string(), format!("{RESUBSCRIBE}/preview")] {
+        let r = e
+            .post(
+                Some(&w),
+                &path,
+                json!({"confirmation": "email", "filter": {}, "requested": true}),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        assert!(r.body.contains("einzeln"), "{}", r.body);
+    }
+    let many: Vec<String> = (0..21).map(|i| format!("p{i}@example.test")).collect();
+    let (error, _, text) = e
+        .mcp(
+            Some(w.id),
+            "contact_resubscribe",
+            json!({"addresses": many, "requested_by_person": true}),
+        )
+        .await;
+    assert!(error && text.contains("20"), "{text}");
+    assert_eq!(e.zahl(untouched).await, 0, "nothing happened so far");
+
+    e.post(
+        Some(&w),
+        RESUBSCRIBE,
+        json!({"confirmation": "email", "contacts": [left], "requested": true}),
+    )
+    .await
+    .ok();
+    let (user, details): (Option<u64>, String) = sqlx::query_as(
+        "SELECT user_id, details FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung'",
+    )
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(user, Some(w.id));
+    assert!(details.contains("auf Bitte der Person"), "{details}");
+}
+
+/// Card 934BA115: the person never saw the wording of the signup form when the administration asks again, so the
+/// proof says how the consent came about instead of naming that wording.
+#[tokio::test]
+async fn resubscribing_does_not_claim_the_wording_of_the_form() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let _ = mixed(&e).await;
+    let left = e.id("left@example.test").await;
+    sqlx::query("UPDATE contacts c JOIN abos a ON a.contact_id = c.id SET c.consent_text_version = 'v1', a.consent_text_version = 'v1' WHERE c.id = ?")
+        .bind(left)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    e.weiter(Duration::minutes(16));
+    e.post(
+        Some(&w),
+        RESUBSCRIBE,
+        json!({"confirmation": "email", "contacts": [left], "requested": true}),
+    )
+    .await
+    .ok();
+    let mails = e.delivered().await;
+    let mail = mails.iter().find(|m| m.to == "left@example.test").unwrap();
+    e.st.confirm(&confirm_token(&mail.body), e.t(), "192.0.2.9")
+        .await
+        .unwrap();
+    let versions: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT consent_text_version FROM contacts WHERE id = ? \
+         UNION ALL SELECT consent_text_version FROM abos WHERE contact_id = ? AND status = 'subscribed'",
+    )
+    .bind(left)
+    .bind(left)
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(versions, vec![None, None]);
+    let page = e
+        .get(Some(&w), &format!("/admin/api/recipients/{left}"))
+        .await
+        .ok();
+    assert!(
+        page.to_string()
+            .contains("Bestätigung per Mail nach Wiederanmeldung durch die Verwaltung"),
+        "{page:#}"
+    );
+}
+
 #[tokio::test]
 async fn resubscribing_asks_by_mail_and_only_the_click_subscribes() {
     let e = env().await;
@@ -4850,7 +4968,7 @@ async fn resubscribing_asks_by_mail_and_only_the_click_subscribes() {
     let mut all = ids.clone();
     all.push(left2);
     e.weiter(Duration::minutes(16));
-    let body = json!({"confirmation": "email", "contacts": all});
+    let body = json!({"confirmation": "email", "contacts": all, "requested": true});
 
     let preview = e
         .post(Some(&w), &format!("{RESUBSCRIBE}/preview"), body.clone())
@@ -4909,7 +5027,7 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
     let ids = mixed(&e).await;
     let left = e.id("left@example.test").await;
     e.weiter(Duration::minutes(16));
-    let body = json!({"confirmation": "none", "contacts": ids});
+    let body = json!({"confirmation": "none", "contacts": ids, "requested": true});
 
     let refused = e.post(Some(&plain), RESUBSCRIBE, body.clone()).await;
     assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
@@ -4968,7 +5086,7 @@ async fn assistant_resubscribes_with_mail_by_default_and_never_a_deleted_address
         .mcp(
             Some(w.id),
             "contact_resubscribe",
-            json!({"addresses": ["left@example.test", "gone@example.test"]}),
+            json!({"addresses": ["left@example.test", "gone@example.test"], "requested_by_person": true}),
         )
         .await;
     assert!(!error, "{text}");
@@ -4979,7 +5097,7 @@ async fn assistant_resubscribes_with_mail_by_default_and_never_a_deleted_address
         .mcp(
             Some(w.id),
             "contact_resubscribe",
-            json!({"addresses": ["dead@example.test"], "confirmation": "none"}),
+            json!({"addresses": ["dead@example.test"], "confirmation": "none", "requested_by_person": true}),
         )
         .await;
     assert!(!error, "{text}");
@@ -5002,7 +5120,7 @@ async fn pending_resubscribe_shows_as_waiting_mark() {
     e.post(
         Some(&w),
         RESUBSCRIBE,
-        json!({"confirmation": "email", "contacts": ids}),
+        json!({"confirmation": "email", "contacts": ids, "requested": true}),
     )
     .await;
     let marks =
@@ -5056,7 +5174,7 @@ async fn resubscribing_with_several_newsletters_follows_the_newsletter_the_addre
         .post(
             Some(&w),
             RESUBSCRIBE,
-            json!({"confirmation": "email", "contacts": [left]}),
+            json!({"confirmation": "email", "contacts": [left], "requested": true}),
         )
         .await
         .ok();
@@ -5088,7 +5206,7 @@ async fn resubscribing_without_confirmation_with_several_newsletters() {
         .post(
             Some(&w),
             RESUBSCRIBE,
-            json!({"confirmation": "none", "contacts": [left]}),
+            json!({"confirmation": "none", "contacts": [left], "requested": true}),
         )
         .await
         .ok();
@@ -5120,7 +5238,7 @@ async fn resubscribing_works_in_every_newsletter_of_the_installation() {
         .mcp(
             Some(w.id),
             "contact_resubscribe",
-            json!({"newsletter": "Zweitpraxis", "email": "two@example.test"}),
+            json!({"newsletter": "Zweitpraxis", "email": "two@example.test", "requested_by_person": true}),
         )
         .await;
     assert!(!error, "{text}");

@@ -550,7 +550,15 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.locator('#error').filter({ hasText: 'mindestens einen Newsletter' }).waitFor();
   await praxis.click();
   await rezepte.click();
+  // What stands on the page goes along as the proof of consent: question, chosen newsletters, how to leave.
+  const shown = [
+    await p.locator('fieldset legend').innerText(),
+    ...(await Promise.all([praxis, rezepte].map(async (box) => (await p.locator(`label[for="${await box.getAttribute('id')}"]`).innerText()).split('\n').filter(Boolean).join(': ')))),
+    await p.getByText('Für jeden gewählten Newsletter', { exact: false }).innerText(),
+  ];
+  const signup = p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/subscribe'));
   await p.click('button[type=submit]');
+  assert.deepEqual((await signup).postDataJSON().consent_wording.split('\n'), shown);
   await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
   await p.getByText('je gewähltem Newsletter eine eigene').waitFor();
 

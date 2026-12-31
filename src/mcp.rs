@@ -72,7 +72,7 @@ Tags sind Merkmale an Adressen (z. B. wer sich für etwas vorgemerkt hat): tags 
 interessenten die Personen dazu, tag_setzen, tag_speichern und tag_loeschen ändern sie nur auf ausdrücklichen \
 Wunsch; einen Tag zu setzen meldet niemanden für den Newsletter an. Ein Formular mit Tag meldet zum Newsletter an \
 und setzt dann den Tag. \
-contact_resubscribe meldet Adressen wieder an, die sich abgemeldet haben, nur auf ausdrücklichen Wunsch: standardmäßig mit \
+contact_resubscribe meldet Adressen wieder an, die sich abgemeldet haben, nur wenn sie selbst darum gebeten haben (vorher nachfragen): standardmäßig mit \
 Bestätigungs-Mail (erst der Klick meldet an); ohne Bestätigung nur, wenn die Einwilligung der Person vorliegt. \
 contact_delete löscht Empfänger endgültig samt Verlauf und Einwilligungsnachweis, nur auf ausdrücklichen Wunsch: \
 erst ohne confirm aufrufen, der Person die Adressen nennen und fragen, ob sie gesperrt werden sollen. Wer nur keine \

@@ -582,7 +582,7 @@ async fn jede_route_genau_ein_recht() {
         .await
         .unwrap();
     let assignment = json!({"target": {"tag_id": tag}, "confirmation": "none", "contacts": [k3]});
-    let resubscribe = json!({"confirmation": "email", "contacts": []});
+    let resubscribe = json!({"confirmation": "email", "contacts": [], "requested": true});
     // A 1×1 PNG, and two media: one to change, one to delete.
     const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     let mut media = vec![];

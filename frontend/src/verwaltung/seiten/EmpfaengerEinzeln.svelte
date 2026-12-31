@@ -30,6 +30,8 @@
     herkunft_text: string;
     einwilligung_version: string | null;
     consent_wording: string | null;
+    /** Stands in for a missing wording. */
+    consent_note?: string | null;
     angemeldet_am: string | null;
     anmelde_ip: string | null;
     bestaetigt_am: string | null;
@@ -76,9 +78,13 @@
     confirmed_at: string | null;
     unsubscribed_at: string | null;
     consent_wording: string | null;
+    /** Stands in for a missing wording. */
+    consent_note?: string | null;
   };
   let subscriptions = $state<Subscription[]>([]);
   type Proof = { status: string; consent_text_version: string | null; signup_at: string | null; confirmed_at: string | null };
+  // What was sent to ask for the confirmation; latest first.
+  let confirmationMails = $state<{ at: string; subject: string; text: string }[]>([]);
   let merged = $state<{ at: string; from: string; proofs: Proof[] }[]>([]);
   let tagFehler = $state<string | null>(null);
   let assigning = $state(false);
@@ -124,7 +130,7 @@
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; merged?: typeof merged; newsletter_tag?: NewsletterTag | null; subscriptions?: Subscription[] }>('GET', `recipients/${encodeURIComponent(id)}`);
+    const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; confirmation_mails?: typeof confirmationMails; merged?: typeof merged; newsletter_tag?: NewsletterTag | null; subscriptions?: Subscription[] }>('GET', `recipients/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       k = r.daten.kontakt;
       note = k.note ?? '';
@@ -134,6 +140,7 @@
       newsletterTag = r.daten.newsletter_tag ?? null;
       merged = r.daten.merged ?? [];
       subscriptions = r.daten.subscriptions ?? [];
+      confirmationMails = r.daten.confirmation_mails ?? [];
     } else {
       nichtDa = r.status === 404;
       fehler = nichtDa ? 'Diesen Empfänger gibt es nicht.' : r.fehler;
@@ -434,7 +441,7 @@
             <li class="[overflow-wrap:anywhere]">
               <p class="m-0 flex flex-wrap items-center gap-2"><strong>{x.newsletter}</strong> <Status status={x.status} withWord /></p>
               <p class="m-0 mt-1 text-muted-foreground">Eingetragen {zeit(x.signed_up_at)}{x.confirmed_at ? ` · bestätigt ${zeit(x.confirmed_at)}${x.confirmed_how ?? ''}` : ''}{x.unsubscribed_at ? ` · abgemeldet ${zeit(x.unsubscribed_at)}` : ''}</p>
-              {#if x.consent_wording}<p class="m-0 text-muted-foreground">Zugestimmt zu: „{x.consent_wording}“</p>{/if}
+              {#if x.consent_wording}<p class="m-0 whitespace-pre-line text-muted-foreground">Zugestimmt zu: „{x.consent_wording}“</p>{:else if x.consent_note}<p class="m-0 text-muted-foreground">{x.consent_note}</p>{/if}
             </li>
           {/each}
         </ul>
@@ -444,10 +451,18 @@
       <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
         <dt class="text-muted-foreground">Eingetragen am</dt><dd class="m-0">{zeit(k.angemeldet_am)}{k.anmelde_ip ? ` · IP‑Adresse ${k.anmelde_ip}` : ''}</dd>
         <dt class="text-muted-foreground">Bestätigt</dt><dd class="m-0">{#if k.ohne_bestaetigung}Nein, ohne Bestätigungs-Mail angemeldet{:else}{zeit(k.bestaetigt_am)}{k.bestaetigungs_ip ? ` · IP‑Adresse ${k.bestaetigungs_ip}` : ''}{/if}</dd>
-        <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0 [overflow-wrap:anywhere]">{k.consent_wording ? `„${k.consent_wording}“` : fassung(k.einwilligung_version)}</dd>
+        <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0 whitespace-pre-line [overflow-wrap:anywhere]">{k.consent_wording ? `„${k.consent_wording}“` : [k.consent_note, k.einwilligung_version || !k.consent_note ? fassung(k.einwilligung_version) : ''].filter(Boolean).join(' · ')}</dd>
         {#if k.abgemeldet_am}<dt class="text-muted-foreground">Abgemeldet</dt><dd class="m-0">{zeit(k.abgemeldet_am)}</dd>{/if}
       </dl>
       {/if}
+      {#each confirmationMails as m, i (i)}
+        <details class="mt-3 text-sm" data-testid="confirmation-mail">
+          <summary class="min-h-11 cursor-pointer content-center font-medium">Bestätigungs-Mail vom {zeit(m.at)}</summary>
+          <p class="mt-1 mb-2 font-medium [overflow-wrap:anywhere]">{m.subject}</p>
+          <p class="m-0 whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{m.text}</p>
+          <p class="mt-2 mb-0 text-xs text-muted-foreground">So ging die Mail raus. Die geheimen Teile der Links sind weggelassen.</p>
+        </details>
+      {/each}
     </section>
     {#if merged.length}
       <section class="rounded-xl border p-5" aria-labelledby="merged">
