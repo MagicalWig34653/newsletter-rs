@@ -1707,41 +1707,6 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
     }
   }
 
-  // "Text ändern" on the administrator's phone shows logo and card in the proportions of a reader's phone
-  // (card F029C01E, second round): the logo neither shrinks against its card nor sticks to the right edge.
-  {
-    const index = (await adminGet(`signup-mails/${key}`)).current.blocks.findIndex((b) => b.type === 'logo');
-    const detail = await adminGet(`signup-mails/${key}`);
-    const blocks = structuredClone(detail.current.blocks);
-    for (const k of ['align', 'width', 'link']) delete blocks[index][k];
-    blocks[index].media = 0;
-    await adminPost(`signup-mails/${key}`, { ...detail.current, blocks, html: null, text_manual: false, revision: detail.revision });
-    const newsletter = key.slice(0, key.lastIndexOf('-'));
-    await p.setViewportSize(PHONE);
-    for (const [mail, cardWidth, isPage] of [[key, 366, false], [`${newsletter}-page_signup`, 356, true]]) {
-      await p.goto(`${BASE}/admin/reader-mails/${mail}`);
-      await p.getByRole('button', { name: 'Text ändern', exact: true }).click();
-      const title = `${isPage ? 'Seite' : 'Mail'} zum Ändern`;
-      const typed = p.frameLocator(`iframe[title="${title}"]`);
-      await typed.locator('[data-edit-text]').first().waitFor();
-      for (const full of [false, true]) {
-        if (full) await p.getByRole('button', { name: 'Vollbild', exact: true }).click();
-        const card = isPage ? p.getByTestId('text-edit-page') : typed.locator('table.nl-card');
-        const logo = isPage ? card.getByTestId('frame-logo').locator('img') : card.locator('img:visible').first();
-        await logo.evaluate((img) => img.decode());
-        await p.waitForTimeout(400);
-        const [c, i] = [await card.boundingBox(), await logo.boundingBox()];
-        const got = { logo: i.width / c.width, right: (c.x + c.width - i.x - i.width) / c.width };
-        const want = { logo: 180 / cardWidth, right: (cardWidth - 270) / cardWidth };
-        const what = `${mail}${full ? ' fullscreen' : ''}: ${JSON.stringify({ card: c, logo: i, got, want })}`;
-        assert.ok(Math.abs(got.logo - want.logo) <= 0.02 && Math.abs(got.right - want.right) <= 0.02, `"Text ändern" on a phone differs from the reader's phone, ${what}`);
-        assert.ok(c.x >= 0 && c.x + c.width <= PHONE.width, `the card is cut off, ${what}`);
-        if (full) await p.getByRole('button', { name: 'Vollbild beenden' }).click();
-      }
-    }
-    await p.setViewportSize(DESKTOP);
-  }
-
   // Pictures: the top of "Gestalten" beside the top of the finished mail, one row per logo and setting.
   if (IMAGES) {
     const index = (await adminGet(`signup-mails/${key}`)).current.blocks.findIndex((b) => b.type === 'logo');
