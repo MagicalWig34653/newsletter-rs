@@ -726,7 +726,25 @@ pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
         .iter()
         .filter(|b| !matches!(b, Block::Page { .. }))
         .collect();
-    let body = render_group(&shown, ctx, &page, 0, false);
+    let mut body = render_group(&shown, ctx, &page, 0, false);
+    // The help line names the address of its button, like the sent mail; without a button it is left out.
+    for b in &shown {
+        if let Block::Small {
+            text,
+            part: Some(Part::LinkFallback),
+            ..
+        } = b
+            && text.trim().is_empty()
+        {
+            let line = fallback_url(blocks, b).map_or_else(String::new, |url| {
+                format!(
+                    "Falls der Knopf nicht geht: {}",
+                    crate::util::html_escape(url)
+                )
+            });
+            body = body.replacen("Falls der Knopf nicht geht: {{confirm_link}}", &line, 1);
+        }
+    }
     let width = page.width.unwrap_or(600);
     let (bg, paper, words) = page_css(&page, ctx);
     // The space around the card: the house one, unless "Aussehen der Mail" says another.
@@ -934,11 +952,11 @@ pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
                     }
                 }
             }
-            // A logo at the very top stands where the sent mail has it: flush, half its width from the left.
-            if matches!(b, Block::Logo { align: None, .. })
+            // A logo at the very top stands where the sent mail has it: flush at the upper edge.
+            if let Block::Logo { align, .. } = b
                 && blocks[..i].iter().all(|x| matches!(x, Block::Page { .. }))
             {
-                html = flush_logo(&html, blocks);
+                html = flush_logo(&html, blocks, align.unwrap_or_default());
             }
             for (depth, frame) in look.frames.iter().enumerate().skip(around).rev() {
                 let open = [
@@ -954,14 +972,53 @@ pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
         .collect()
 }
 
-/// The canvas form of the logo row of a finished mail: out of the card's side padding (the editor drops the top one). `--reader-side` is the inset the
-/// editor gives a narrow card, as the mail does on a phone.
-fn flush_logo(html: &str, blocks: &[Block]) -> String {
-    let width = html
-        .split_once(" width=\"")
-        .and_then(|(_, rest)| rest.split_once('"'))
-        .and_then(|(w, _)| w.parse::<u32>().ok());
-    let (Some(width), Some(start)) = (width, html.find("<img ")) else {
+/// Right inset of a logo at the top on a phone; with half its width it would stand left of "Links" there.
+pub(crate) const PHONE_RIGHT_INSET: u32 = 16;
+
+/// Where a logo at the top of a card stands, the same for the finished mail and the canvas of the editor.
+pub(crate) struct TopLogo {
+    /// Never wider than the card.
+    pub width: u32,
+    /// Half its width from the left or right edge, as far as the card has room.
+    pub inset: u32,
+    /// Picks the rule for narrow screens; without one the logo fits as it is.
+    pub class: Option<&'static str>,
+}
+
+pub(crate) fn top_logo(width: u32, card: u32, align: Align) -> TopLogo {
+    let width = width.min(card);
+    let inset = match align {
+        Align::Left => (width / 2).min(card - width),
+        Align::Center => 0,
+        // At most a quarter of the free room: with half its width a large logo would stand in the middle.
+        Align::Right => (width / 2).min((card - width) / 4),
+    };
+    // Wider than a logo usually gets: it has to shrink with a narrow screen.
+    let class = if width > crate::signup_mails::LOGO_MAX.0 {
+        Some("nl-logo-wide")
+    } else {
+        (matches!(align, Align::Right) && inset > PHONE_RIGHT_INSET).then_some("nl-logo-right")
+    };
+    TopLogo {
+        width,
+        inset,
+        class,
+    }
+}
+
+/// The canvas form of the logo row of a finished mail: out of the card's side padding (the editor drops the top one).
+/// `--reader-side` is the inset the editor gives a narrow card, as the mail does on a phone.
+fn flush_logo(html: &str, blocks: &[Block], align: Align) -> String {
+    let number = |attribute: &str| {
+        html.split_once(attribute)
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .and_then(|(w, _)| w.parse::<u32>().ok())
+    };
+    // The newsletter's logo in a chosen width keeps its own `width` attribute behind that one.
+    let width = number(" data-width=\"").or_else(|| number(" width=\""));
+    // The link around the image belongs to it.
+    let start = html.find("<a ").into_iter().chain(html.find("<img ")).min();
+    let (Some(width), Some(start)) = (width, start) else {
         return html.to_string();
     };
     let Some(image) = html[start..].strip_suffix("</p>\n") else {
@@ -972,9 +1029,17 @@ fn flush_logo(html: &str, blocks: &[Block]) -> String {
     let margin = format!(
         "0 calc(-1 * var(--reader-side, {r}px)) {t}px calc(-1 * var(--reader-side, {l}px))"
     );
+    let place = top_logo(width, page.width.map_or(600, u32::from), align);
+    let inset = place.inset;
+    let side = match align {
+        Align::Left => format!("padding-left:{inset}px;"),
+        Align::Center => String::new(),
+        Align::Right => format!("padding-right:{inset}px;"),
+    };
+    let class = place.class.map_or_else(String::new, |c| format!(" {c}"));
     format!(
-        "<p style=\"margin:{margin};padding-left:{}px;font-size:0;line-height:0\">{image}</p>\n",
-        width / 2
+        "<p class=\"nl-logo{class}\" style=\"margin:{margin};{side}text-align:{};font-size:0;line-height:0\">{image}</p>\n",
+        align_css(align)
     )
 }
 
@@ -1248,7 +1313,11 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
             let align = align_css(align.unwrap_or_default());
             let inner = match ctx.images.get(media) {
                 Some(r) => {
-                    let w = width.map_or(r.width.clamp(1, 180), u32::from);
+                    // Without a chosen width the size the mail fits it into.
+                    let w = width.map_or_else(
+                        || crate::signup_mails::logo_size(r.width, r.height).0,
+                        u32::from,
+                    );
                     format!(
                         "<img src=\"{}\" alt=\"{}\" width=\"{w}\" style=\"max-width:100%;height:auto;border:0\">",
                         crate::util::html_escape(&r.link),

@@ -59,9 +59,11 @@
         (!isPage && !blocks && html.trim() !== (base.html ?? '').trim())),
   );
   askBeforeLeaving(() => dirty || !!unstored);
+  /** The footer of welcome and "already subscribed" brings the unsubscribe link, unless its line was rewritten. */
+  const footerCarries = (code: string) => code === mail?.footer_link && (!isWhole(blocks) || !!blocks?.some((b) => b.type === 'small' && b.part === 'reason' && !b.text?.trim()));
   /** Required placeholders that are missing (the confirmation or unsubscribe link): they block test and publish. */
   const missingRequired = $derived(
-    (mail?.placeholders ?? []).filter((p) => p.required && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)) || (isWhole(blocks) && !JSON.stringify(blocks).includes(p.code)))),
+    (mail?.placeholders ?? []).filter((p) => p.required && !footerCarries(p.code) && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)) || (isWhole(blocks) && !JSON.stringify(blocks).includes(p.code)))),
   );
   const locked = $derived(missingRequired.length > 0);
   const canPublish = $derived(
@@ -244,7 +246,7 @@
   const whole = $derived(isWhole(blocks));
   /** What the program adds to one's own text version: differs per mail (only the welcome mail has an unsubscribe link). */
   const textNote = $derived.by(() => {
-    if (whole) return 'Für Mailprogramme ohne HTML. Der Bestätigungslink muss darin stehen; die Zeilen unten in der Mail kommen dazu.';
+    if (whole) return `Für Mailprogramme ohne HTML. Der ${mail?.kind === 'confirm' ? 'Bestätigungslink' : 'Abmeldelink'} muss darin stehen; die Zeilen unten in der Mail kommen dazu.`;
     switch (mail?.kind) {
       case 'welcome':
         return 'Für Mailprogramme ohne HTML. Abmeldelink, Kontaktdaten, Impressum und Datenschutz kommen unten dazu.';
@@ -299,6 +301,9 @@
         {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings/signup')}>Zu den Einstellungen</a>{/if}
       </Alert>
     {/if}
+    {#if mail.several_newsletters}
+      <Alert art="info">Wer mehrere Newsletter abonniert hat, bekommt den Abmelde-Knopf und seine Hilfszeile je Newsletter. „{'{{newsletter}}'}“ in der Beschriftung steht für dessen Namen. Vorschau und Test-Mail zeigen das mit allen Newslettern.</Alert>
+    {/if}
     {#if mail.missing_legal.length > 0}
       <Alert art="warnung">
         Im Fuß der {isPage ? 'Seite' : 'Mail'} fehlt der Link zu{mail.missing_legal.length > 1 ? ' Impressum und Datenschutzerklärung' : mail.missing_legal[0] === 'Impressum' ? 'm Impressum' : 'r Datenschutzerklärung'}, weil in den Einstellungen keiner eingetragen ist.
@@ -313,7 +318,7 @@
 
   <!-- "Text ändern" for pasted HTML, as in a draft; the mail editor brings its own for a mail from blocks. -->
   {#snippet textEdit(width: 'phone' | 'desktop')}
-    <TextEdit {html} {text} syncText={textManual} readerMail marks={mail!.placeholders} {width} onchange={(h, t) => ((html = h), (text = t))} />
+    <TextEdit {html} {text} syncText={textManual} mail={mailKey} marks={mail!.placeholders} {width} onchange={(h, t) => ((html = h), (text = t))} />
   {/snippet}
   {#snippet editorPreview()}
     {#if isPage}
@@ -378,7 +383,7 @@
           </div>
         {/snippet}
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} frame={whole ? null : mail.frame} footerNote="" allowHtml={!isPage} target={isPage ? 'page' : 'mail'} mailKey={isPage ? undefined : mailKey} partDefaults={mail.footer_defaults} marks={mail.placeholders}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} frame={whole ? null : mail.frame} footerNote="" allowHtml={!isPage} target={isPage ? 'page' : 'mail'} mailKey={isPage ? undefined : mailKey} textMail={mailKey} partDefaults={mail.footer_defaults} marks={mail.placeholders}
             htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}

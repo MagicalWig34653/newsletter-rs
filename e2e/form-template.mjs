@@ -4,7 +4,7 @@
 // look. A website with the code pasted once shows every published change without being touched again. Started by scripts/e2e.sh (own instance with NEWSLETTER_LINK_CHECK_LOCAL=on, so the look can be read from a
 // stand-in website on localhost; sets BASE, ADMIN_LINK, MEMBER_LINK). With FORM_TEMPLATE_IMAGES=<dir> it also writes
 // the images (phone, tablet and desktop, light and dark). Addresses only under example.test.
-import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import { chromium, firefox, webkit } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -74,7 +74,10 @@ await passkeyEinrichten(chef, ADMIN_LINK);
 await chef.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await chef.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 const { post, get } = await verwaltungsApi(chef.context(), BASE);
-await post('signup-protection', { enabled: true, system: true, domain: false, forms: true, form_hosts: ['localhost'] });
+
+/** The registered websites of the newsletter. */
+const websites = (form_hosts) =>
+  post('signup-protection', { enabled: form_hosts.length > 0, system: true, domain: false, forms: true, form_hosts });
 
 /** The state on three devices, light and dark, only when images are wanted; a phone gets its own emulated page width. */
 async function images(name, p, { preview = false } = {}) {
@@ -118,6 +121,65 @@ const until = async (check, what) => {
   assert.fail(what);
 };
 const template = (target) => get(`form-templates/${target}`);
+
+// ---------------------------------------------------------------- The address of the website is suggested
+const address = (p) => p.getByLabel('Aussehen Ihrer Website: Adresse der Seite');
+const lookHint = (p) => p.getByTestId('form-look-status').textContent();
+// The hint names the next step: typing an address while the field is empty, loading it once it stands there.
+const ENTER = /Tragen Sie die Adresse einer Ihrer erlaubten Seiten ein/;
+const LOAD = /Laden Sie es mit „Aussehen laden“/;
+const suggestions = (p) => address(p).evaluate((e) => [...(e.list?.options ?? [])].map((o) => o.value));
+const NEUTRAL = 'https://www.ihre-praxis.de/';
+const WEBSITE_CASES = [
+  { name: 'none', hosts: [], value: '', placeholder: NEUTRAL },
+  { name: 'one', hosts: ['www.example.test'], value: 'https://www.example.test/', placeholder: NEUTRAL },
+  { name: 'several', hosts: ['www.example.test', 'shop.example.test'], value: '', placeholder: 'Wählen oder eintippen' },
+];
+/** The field with no, one and several registered websites; typing stays free and nothing loads by itself. */
+async function addressField(p, engine) {
+  const loads = [];
+  const count = (r) => r.url().endsWith('/form-look') && loads.push(r.url());
+  p.on('request', count);
+  for (const c of WEBSITE_CASES) {
+    const what = `${engine}, ${c.name} website(s)`;
+    await websites(c.hosts);
+    await p.goto(`${BASE}/admin/forms`);
+    await button(p, 'Vorlage bearbeiten').click();
+    await source(p).waitFor({ state: 'attached' });
+    // On a phone the field sits on the tab „Vorschau“.
+    if (p.viewportSize().width < 768) await button(p, 'Vorschau').click();
+    await address(p).waitFor();
+    assert.equal(await address(p).inputValue(), c.value, what);
+    assert.deepEqual(await suggestions(p), c.hosts.map((h) => `https://${h}/`), what);
+    assert.equal(await address(p).getAttribute('placeholder'), c.placeholder, what);
+    assert.equal(await button(p, 'Aussehen laden').isDisabled(), c.value === '', what);
+    assert.match(await lookHint(p), c.value ? LOAD : ENTER, what);
+    await address(p).fill('https://www.example.test/newsletter');
+    assert.match(await lookHint(p), LOAD, `${what}: typed`);
+    assert.equal(await address(p).inputValue(), 'https://www.example.test/newsletter', `${what}: a page below stays`);
+    await address(p).fill(c.value);
+    if (engine === 'chromium') await images(`address-${c.name}`, p, { preview: true });
+    await close(p).click();
+    await closed(p);
+  }
+  p.off('request', count);
+  assert.deepEqual(loads, [], `${engine}: nothing loads by itself`);
+}
+await addressField(chef, 'chromium');
+const signedIn = await chef.context().storageState();
+for (const [engine, type, options] of [
+  ['firefox', firefox, {}],
+  ['webkit', webkit, {}],
+  ['webkit-phone', webkit, { viewport: PHONE, hasTouch: true, isMobile: true, deviceScaleFactor: 3 }],
+]) {
+  const other = await type.launch();
+  const ctx = await other.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP, storageState: signedIn, ...options });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(`${engine}: ${e}`));
+  await addressField(p, engine);
+  await other.close();
+}
+await websites(['localhost']);
 
 // ---------------------------------------------------------------- No form yet: the template is there already
 await chef.goto(`${BASE}/admin/forms`);
@@ -281,6 +343,16 @@ await chef.getByTestId('form-look-status').getByText('fehlt.css', { exact: false
 const color = () => preview(chef).locator('.nl-submit').evaluate((e) => getComputedStyle(e).backgroundColor);
 await until(async () => (await color()) === 'rgb(0, 84, 163)', 'the button takes the colour of the website');
 await images('template-with-look', chef, { preview: true });
+// The address the look was read from stays in the field, however many websites are registered.
+await saved(chef);
+await close(chef).click();
+await closed(chef);
+await websites(['localhost', 'www.example.test']);
+await button(chef, 'Vorlage bearbeiten').click();
+await source(chef).waitFor();
+assert.equal(await address(chef).inputValue(), PAGE);
+assert.deepEqual(await suggestions(chef), ['https://localhost/', 'https://www.example.test/']);
+await websites(['localhost']);
 
 // ---------------------------------------------------------------- A mistake blocks publishing
 tolerate = true;

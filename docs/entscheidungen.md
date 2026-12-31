@@ -4765,7 +4765,7 @@ had to give way:
   there. A new draft offers three starts first. Mails to readers keep the old editor. **Reason:** fewer controls.
 - **„⋯“** holds what is needed seldom (other views of the mail, width, full screen, AI help, keeping a version, history,
   converting a pasted mail). Nothing was removed. „Gespeichert“ stands in the head, who saved and when in „⋯“.
-- **„Zahlen und Verlauf anzeigen“** on the overview is closed on every visit; the choice is not remembered.
+- **Folded figures on the overview:** replaced by the entry of 30.12. „Detailed overview: everything open“.
 - **Words:** „senden/gesendet“ instead of „versenden/verschickt/freigeben“ on the way to a sent newsletter; the pages
   keep the name „Versände“. A finished send reads „fertig gesendet“.
 - **Report of a send:** one column that scrolls inside itself, the preview of the mail folded until the send is done.
@@ -4775,9 +4775,8 @@ had to give way:
 
 ## 2026-12-29 – Card view and the newer pages of main together (card BB05585F, merge)
 
-- **Overview:** „Einfach“ shows the six tiles of card FBC41CA2 (approved 29.12.), with the started newsletter above them;
-  „Ausführlich“ shows the cards of BB05585F with the figures folded. **Reason:** the newer approval decides the simple
-  view; both keep the next step („Neuen Newsletter schreiben“, „Weiterschreiben“) on top.
+- **Overview:** „Einfach“ shows the six tiles of card FBC41CA2 (approved 29.12.), with the started newsletter above them.
+  **Reason:** the newer approval decides the simple view. (The folded „Ausführlich“ of that day is replaced, see 30.12.)
 - **Report of a send:** one column as built for BB05585F; „Einfach“ shows the sentences of card 52DE217A there, without
   the preview. Words stay „senden/gesendet“, also on the simple pages.
 
@@ -4813,7 +4812,6 @@ had to give way:
   domain, so every domain already has its own key; two senders of one domain have two entries (`nl<id>`), which DKIM
   allows. No second place for keys.
 - **The domain cards use the shared status symbols** („Status überall als Symbol mit Wort“, 1.1.1).
-
 
 ## 2026-12-29 – A tag proof only settles a form entry of a subscriber (card C4B59ABC)
 
@@ -4970,7 +4968,6 @@ where the editor's column scrolls by itself (`.page-scroll`) is gone.
 **Reason:** On „Mails an Leser“ the window scrolls, the toolbar sticks there too and covered the top of the settings.
 The browser tests check what a click at the top of the settings hits.
 
-
 ## 2026-12-30 – Newsletter switch stores first, like sign-out (card 6CB24D04)
 
 **Decision:** switching the newsletter runs the same checks as „Abmelden“: a draft that saves by itself is stored first
@@ -4987,6 +4984,115 @@ was already remembered; who stayed lost the draft from view and the last input, 
 - **Reason:** Lino accepted the tiles (review on 26.12.), and every function exists exactly once. What the fix asked
   for stays: a draft shows its own mail, also with pasted HTML (`e2e/ui-fixes.mjs`).
 
+## 2026-12-30 – Detailed overview: everything open, one grid (card BA80B97A)
+
+- **Decision (Lino 30.12.: „die ausführliche blendet jetzt sinloserweise die wichtigen Sachen aus“):** „Ausführlich“
+  shows figures, courses and last send at once; „Zahlen und Verlauf anzeigen“ is gone, range and „Anpassen“ stand above
+  the tiles. This replaces the folded figures of card BB05585F (28./29.12.). **Reason:** with the simple tiles of
+  FBC41CA2 „Ausführlich“ showed less than „Einfach“.
+- **„Angefangen“ with „Weiterschreiben“ is a tile** (`started_draft`, on top by default, M or L, right
+  `versand.bearbeiten`). Without a started draft it takes no room; while arranging it says so. Migration 0105 puts it on
+  top of every saved arrangement once; whoever removes it keeps it removed.
+- **The fixed cards „Zuletzt gesendet“ and „N Personen bekommen den Newsletter“ are gone,** both exist as tiles. Above
+  the tiles stay what is no tile: warnings, „Noch offen“, the missing right to write, „Nächster Versand“ (also without
+  the tile „Letzter Versand“) and the two ways for an empty list.
+- **Scrolling:** with something on top (warnings, a send on its way, empty start, a started draft) the detailed overview
+  may scroll inside on a 1280×800 laptop; the page itself never does. This narrows card CF59EC27 for this view only.
+  The hint „Passt nicht mehr ohne Scrollen“ appears only for an own arrangement, not on the untouched standard.
+- **„Einfach“ is unchanged.**
+
+## 2026-12-30 – „Text ändern“ zeigt Mails und Seiten an Leser mit Logo und Fuß (Karte F029C01E)
+
+**Entscheidung:** Für Mails baut der Server das Dokument für „Text ändern“ mit denselben Funktionen wie die verschickte
+Mail; nur die Inhaltsbausteine sind zum Tippen markiert, Logo und Fuß nicht. Seiten bekommen um ihren Inhalt denselben
+Rahmen wie „Gestalten“. Eigenes HTML bekommt kein Logo, aber den Fuß, den der Versand darunter setzt. „Text ändern“ bei
+Entwürfen bleibt unverändert.
+**Grund:** Lino, 30.12.: „Hier fehlen wieder Logo und so“. Eine zweite Nachbildung würde von der Mail abweichen; der Fuß
+unter eigenem HTML gehört zu dem, was ankommt.
+
+## 2026-12-30 – Ein Logo oben bleibt im Anschnitt (Karte EC0B2887)
+
+**Entscheidung:** Steht das Logo als erster Baustein, sitzt es immer bündig an der Oberkante. Die Ausrichtung verschiebt
+es nur waagrecht: links und rechts mit halber Logobreite Abstand zum Rand, mittig in der Mitte. Ersetzt „ohne
+Ausrichtung im Anschnitt, mit Ausrichtung eingerückt“; auch schon gespeicherte Mails mit gesetzter Ausrichtung sitzen
+wieder oben. Weiter unten stehende Logos bleiben wie bisher.
+**Grund:** Lino, 30.12.: „Sobald ich was an dem Logo ändere, rutscht das aus dem Anschnitt“.
+
+## 2026-12-31 – Logo oben am Handy und bei großer Breite (Karte EC0B2887, Nacharbeit)
+
+**Entscheidung:** „Links“ bleibt bei der halben Logobreite, auch am Handy. „Rechts“ hält höchstens ein Viertel des
+freien Platzes Abstand (sonst stünde ein großes Logo in der Mitte), am Handy höchstens 16 px. Ein Logo oben ist nie breiter als die Karte; der Abstand endet dort, wo kein Platz mehr ist. Logos über
+180 px (breiter als üblich) halten am Handy 24 px Abstand und werden mit dem Bildschirm kleiner.
+**Grund:** Befund der Abnahme: „Rechts“ stand am Handy links von „Links“, und große Logos machten die Mail breiter als
+den Bildschirm. Mails ohne eigene Breite und Ausrichtung gehen unverändert raus.
+
+## 2026-12-24 – HIG-Prüfung der Laborglas-Seiten (Karte 84A94CEE)
+
+- **Entscheidung:** Je Seite höchstens ein orangefarbener Hauptknopf; Knöpfe in Listenzeilen („Einbau und Test“,
+  „DNS-Einträge“) und „Überschrift und Text“ im leeren Editor sind ruhig. **Grund:** Farbregel von Laborglas und HIG
+  (eine hervorgehobene Aktion je Ansicht); ein Browsertest in `e2e/layout.mjs` hält das fest.
+- **Entscheidung:** Editor-Werkzeugleiste (32 px) und Seitenmenü (40 px) bleiben unter 44 px. **Grund:** Sie haben
+  eigene Karten (7A0B5C05, BDCDE5EA, BB05585F); die Prüfung nennt sie nur.
+- **Entscheidung:** „Versände vergleichen“ zeigt nur die Balken mit Datum, Betreff und Zahlen, keine Tabelle mehr.
+  **Grund:** Sie wiederholte jede Zahl und brach am Handy Wörter auseinander (24.12.2026, Abnahme).
+- **Entscheidung:** Die Einbau-Anleitung eines Formulars hat zwei Teile: Schritte für alle, darunter zugeklappt „Für die
+  Webentwicklung“ (Klassen, Schlüssel). Über MCP kommt beides als ein Text. **Grund:** Laien verstanden den Block nicht.
+  **Abgelöst (30.12.2026):** Karte 656D40E8 hat die Anleitung neu gefasst (kurzer Satz oben, Hinweis unter dem Code,
+  kurzer Code); die zwei Teile entfallen.
+
+## 2026-12-25 – Ladefehler in jeder Ansicht im Bild (Karte 84A94CEE, Nacharbeit)
+
+- **Entscheidung:** `make release-images` nimmt den Ladefehler jeder Ansicht und jedes Dialogs auf, der selbst etwas lädt.
+  Eine Ansicht, die dabei nicht wie beschrieben erscheint, bricht den Lauf am Ende ab. **Grund:** Abnahme f-46645ce2,
+  Befund A: Die Doku nannte mehr, als die Bilder zeigten.
+- **Entscheidung:** Beim Aussuchen von Logo und Symbol der Verwaltung entfällt „Beschreibung fehlt“. **Grund:** Die
+  Bildbeschreibung spielt dort keine Rolle (Abnahme f-46645ce2, Befund B).
+
+## 2026-12-30 – Website address of the form template: native `<datalist>` (card 1C427D36)
+
+- **Decision (Lino, 30.12.):** the field suggests every registered website as `https://…/` through `<datalist>`;
+  with exactly one it is filled in, with several it stays empty. A loaded address stays. Typing stays free (pages
+  below), nothing loads before „Aussehen laden“. No own dropdown component.
+- **Reason:** the grey placeholder had to be typed off. The browser draws the list itself, so it differs between
+  browsers and needs no code of ours.
+
+## 2026-12-30 – One filter rule for sends, people, tags and forms (card CCB3DE14)
+
+**Decision:** `src/list_filter.rs` decides what matches and words the sentence; the administration asks
+`GET /admin/api/list-filter/{sends|people|tags|forms}` for the hits, the list tools of the assistant take the same
+filters. The lists are short, so the rule runs in memory over the entries of the list (sends: the newest 200). Saved
+views of these lists need the right of the list, not the right to see recipients. The tag filter of the sends offers all
+tags of the newsletter, also to someone who may see sends only (names, no people). With a filter, `campaign_list` shows
+only released sends, as the list „Versände“ does.
+**Reason:** One place for the rule and the wording, so page, saved view and assistant cannot drift apart.
+
+## 2026-12-31 – People filter: a fourth state "not set up" (card CCB3DE14)
+
+**Decision:** The filter "Zustand" of "Personen" offers "Aktiv", "Noch nicht eingerichtet", "Gesperrt" and "Entfernt"
+(`not_set_up` for the assistant and saved views). The concept names only the first, third and fourth.
+**Reason:** The list shows "noch nicht eingerichtet" instead of "aktiv" for people without password or passkey; with
+three values the filter "Aktiv" returned entries that the list does not call active.
+
+## 2026-12-31 – Welcome, unsubscribe-link and already-subscribed mails are blocks as a whole (card 7B2A7130)
+
+**Decision:** The three mails use the same whole-block form as the confirmation mail: the editor shows logo, footer
+lines and every fixed line as blocks, and the program adds no frame. Where the footer's „Grund der Mail“ carries the
+unsubscribe link (welcome, already subscribed), saved words hold `{{unsubscribe_link}}`, never the link of one reader
+or of a test mail, and the editor requires the link to stay. Pages keep their fixed frame.
+No editor for „Eintragung für einen Tag bestätigen“: the program does not send this mail any more (every entry of the
+confirmation queue has tag 0; a preregistration sends the newsletter confirmation). `tag_confirm` only serves queue
+rows left by old versions.
+**Reason:** Lino, 29.12.: nothing may exist that cannot be changed. An editor for a mail nobody receives would be a
+dead path.
+
+## 2026-12-31 – „Neuer Abmelde-Link“ with several newsletters repeats the blocks (card 7B2A7130)
+
+**Decision:** A reader with several subscriptions gets the unsubscribe button and the help line under it once per
+newsletter, both taken from the saved blocks. `{{newsletter}}` in the label stands for the newsletter name; a label
+without it gets „ – name“ appended. Preview and test mail list all newsletters.
+**Reason:** The acceptance found that label and help line were replaced by fixed words as soon as there were two
+newsletters. A separate editor for this case would be a second way to do the same thing.
+
 ## 2026-12-30 – „Domains & Website“: field edge, one main button, plain words (card D811DF18)
 
 - **Field edge for the whole administration:** `--field-line` is 3:1 or more against the surfaces in light and dark
@@ -5000,4 +5106,3 @@ was already remembered; who stayed lost the draft from view and the last input, 
 - **No key yet is its own state in words:** an entry with `needs_sender` reads „folgt später“, a card that waits for
   nothing else „wartet auf Absender“, also for the assistant. **Reason:** „nicht bestätigt“ suggested an entry that
   could be checked. The stored states stay the same.
-

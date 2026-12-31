@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Saved views of the recipient list: a filter under a name, for the person alone or for everyone of the newsletter.
+  // Saved views of a list: a filter under a name, for the person alone or for everyone of the newsletter.
   // The button names the view shown right now; its menu applies, saves, renames and deletes views.
   import { onMount, tick } from 'svelte';
   import { Check, ChevronDown, Ellipsis } from '@lucide/svelte';
@@ -14,7 +14,18 @@
 
   type View = { id: number; name: string; shared: boolean; mine: boolean; can_change: boolean; filter: ViewFilter; count: number };
 
-  let { current, apply }: { current: ViewFilter; apply: (filter: ViewFilter) => void } = $props();
+  let {
+    current,
+    apply,
+    list = 'recipients',
+    noun = 'Empfänger',
+  }: {
+    current: ViewFilter;
+    apply: (filter: ViewFilter) => void;
+    list?: string;
+    /** What the list holds, in the plural. */
+    noun?: string;
+  } = $props();
 
   let views = $state<View[]>([]);
   let total = $state(0);
@@ -36,7 +47,7 @@
 
   async function load() {
     loadError = '';
-    const r = await anfrage<{ views: View[]; total: number }>('GET', 'saved-views?list=recipients');
+    const r = await anfrage<{ views: View[]; total: number }>('GET', `saved-views?list=${list}`);
     if (r.abgebrochen) return;
     if (r.status !== 200) {
       loadError = 'Die Ansichten konnten nicht geladen werden.';
@@ -52,7 +63,7 @@
   const unfiltered = $derived(now === viewKey({}));
   const fromDraft = $derived(!!current.campaign);
   const match = $derived(views.find((v) => viewKey(v.filter) === now));
-  const label = $derived(unfiltered ? 'Alle Empfänger' : (match?.name ?? (loaded ? 'nicht gespeichert' : '…')));
+  const label = $derived(unfiltered ? `Alle ${noun}` : (match?.name ?? (loaded ? 'nicht gespeichert' : '…')));
 
   // A button that leaves the page hands the focus on; left alone it lands on „Alle Empfänger“, where Enter drops the filter.
   async function focus(id: string) {
@@ -114,7 +125,7 @@
   }
   async function save(e: SubmitEvent) {
     e.preventDefault();
-    if (await change('saved-views', { list: 'recipients', name, shared, filter: current }, 'view-list', 'view-name')) {
+    if (await change('saved-views', { list, name, shared, filter: current }, 'view-list', 'view-name')) {
       name = '';
       shared = false;
     }
@@ -157,14 +168,14 @@
   >
     <Dialog.Header>
       <Dialog.Title>Ansichten</Dialog.Title>
-      <Dialog.Description>Gespeicherte Filter der Empfängerliste. Die Zahl zeigt, wie viele Empfänger gerade dazu passen.</Dialog.Description>
+      <Dialog.Description>Gespeicherte Filter {list === 'recipients' ? 'der Empfängerliste' : `der Liste „${noun}“`}. Die Zahl zeigt, wie viele {noun} gerade dazu passen.</Dialog.Description>
     </Dialog.Header>
     {#if loadError}<Ladefehler message={loadError} retry={load} />
     {:else if !loaded}<Laden form="liste" zeilen={3} karten={0} />
     {:else}
       <ul id="view-list" tabindex="-1" class="m-0 grid list-none gap-1 p-0">
         <li class="flex items-center gap-1">
-          {@render row('Alle Empfänger', '', total, unfiltered, () => choose({}))}
+          {@render row(`Alle ${noun}`, '', total, unfiltered, () => choose({}))}
           <span class="w-10 shrink-0"></span>
         </li>
         {#each views as view (view.id)}
@@ -188,7 +199,7 @@
                     </div>
                   </form>
                 {:else if step === 'delete'}
-                  <p class="m-0 text-sm [overflow-wrap:anywhere]">Ansicht „{view.name}“ löschen?{view.shared ? ' Sie verschwindet für alle.' : ''} Die Empfänger bleiben, wie sie sind.</p>
+                  <p class="m-0 text-sm [overflow-wrap:anywhere]">Ansicht „{view.name}“ löschen?{view.shared ? ' Sie verschwindet für alle.' : ''} Die {noun} bleiben, wie sie sind.</p>
                   {#if error}<Meldung>{error}</Meldung>{/if}
                   <div class="flex flex-wrap justify-end gap-2">
                     <Button id="view-cancel" type="button" variant="outline" onclick={() => back(view)}>Abbrechen</Button>

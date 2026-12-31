@@ -67,6 +67,12 @@ A lean, open-source newsletter system in Rust: people sign up on a web page, con
   no-referrer`, `Cache-Control: no-store` on all API responses.
 - `GET /health` reports that the process is alive; `GET /ready` checks database and schema (`/healthz` is an alias).
 
+**Filtering lists.** „Versände“ (period, state, tag, subject), „Personen“ (role; state: active, not set up, blocked,
+removed; name or address), „Tags“ (name)
+and „Formulare“ (confirmation mail, name) have the same bar as „Empfänger“: search, „+ Filter“, chips, a sentence with
+the number of hits and saved views. The filter is part of the address of the page. The assistant passes the same filters
+to `campaign_list`, `people`, `tags`, `optin_ways` and the `saved_view_*` tools (`list`).
+
 ## Several newsletters
 
 One instance manages any number of newsletters. Each has its own recipients, campaigns, mail servers, people and
@@ -268,7 +274,8 @@ named under the field, and nothing can be published until it is fixed.
 
 - **Draft:** typing is saved by itself. The websites change only with „Veröffentlichen“.
 - **Preview:** shows phone or computer and the states „Leer“, „Fehler“ and „Gesendet“. „Aussehen laden“ takes the styles
-  of a page of the newsletter's website (the website must be entered under „Schutz vor Bots“). The preview sends nothing
+  of a page of the newsletter's website (the website must be entered under „Schutz vor Bots“). The address field suggests
+  the entered websites; with exactly one it is already filled in. Nothing is loaded before the button is pressed. The preview sends nothing
   and is not counted.
 - **On the real page:** „Auf der echten Seite ansehen“ gives a link to a page of your website that shows the draft for an
   hour, only to whoever opens the link. Nothing is sent there. The form must be embedded with „Felder aus dem

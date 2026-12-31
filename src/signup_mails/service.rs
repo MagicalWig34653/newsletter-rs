@@ -98,7 +98,7 @@ async fn build(store: &Store, kind: Kind, input: Input, accent: &str) -> Result<
         None => crate::mail_blocks::Context::new(accent),
     };
     ctx.allow_form = kind == Kind::PageSignup;
-    ctx.allow_frame = kind == Kind::Confirm;
+    ctx.allow_frame = !kind.is_page();
     let c = crate::mail_blocks::content(
         blocks.as_ref(),
         &input.text,
@@ -155,6 +155,8 @@ struct Target {
     /// Off: the newsletter's switch "Bestätigungs-Mail" is off, so neither mail goes out.
     sent: bool,
     versions: Vec<Version>,
+    /// All newsletters by name, for "Neuer Abmelde-Link" when there are several; otherwise empty.
+    several: Vec<String>,
 }
 
 impl Target {
@@ -242,6 +244,23 @@ impl Target {
             images: self.images.clone(),
             ..footer
         };
+        let mut values = values;
+        // Preview and test mail show the mail of a reader of all newsletters.
+        if let Some((_, link)) = values.unsubscribe_links.first().cloned()
+            && !self.several.is_empty()
+        {
+            values.unsubscribe_links = self
+                .several
+                .iter()
+                .map(|name| (name.clone(), link.clone()))
+                .collect();
+            values.unsubscribe_link = self
+                .several
+                .iter()
+                .map(|name| format!("{}:\n{link}", crate::mailer::abmelde_text(Some(name))))
+                .collect::<Vec<_>>()
+                .join("\n\n");
+        }
         (values, footer)
     }
 
@@ -250,17 +269,22 @@ impl Target {
         render(t, &values, &footer, self.customer.color(), to)
     }
 
-    /// A mail as the editor opens it: the confirmation mail with logo and fixed lines as blocks of their own, its
-    /// automatic text version filled in.
+    /// A mail as the editor opens it: logo and fixed lines as blocks of their own, its automatic text version filled
+    /// in.
     fn opened(&self, t: Template, footer: &Footer) -> Template {
-        if self.kind != Kind::Confirm {
+        if self.kind.is_page() {
             return t;
         }
+        let t = if self.kind == Kind::UnsubscribeLink && self.newsletter.liste().is_some() {
+            unsubscribe_as_button(t)
+        } else {
+            t
+        };
         let mut t = editable(&t);
         if let Some(blocks) = t.blocks.as_deref().filter(|b| is_whole(b))
             && t.text == crate::mail_blocks::render_text(blocks)
         {
-            t.text = whole_text(blocks, footer);
+            t.text = whole_text(blocks, &footer.with_link_code(self.kind));
         }
         t
     }
@@ -341,7 +365,10 @@ impl Target {
             missing.push("Datenschutzerklärung");
         }
         v["missing_legal"] = json!(missing);
-        if self.kind == Kind::Confirm {
+        if !self.kind.is_page() {
+            let footer = footer.with_link_code(self.kind);
+            v["footer_link"] = json!(footer_link(self.kind));
+            v["several_newsletters"] = json!(!self.several.is_empty());
             // What the lines from the settings say, to start from when one is changed.
             v["footer_defaults"] = json!({
                 "reason": footer.part_markup(Part::Reason),
@@ -370,10 +397,13 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
     if !ctx.newsletters.contains(&newsletter) {
         return Err(Error::NotFound);
     }
-    let newsletter = ctx
-        .store
-        .newsletter_liste()
-        .await?
+    let all = ctx.store.newsletter_liste().await?;
+    let several = if kind == Kind::UnsubscribeLink && all.len() > 1 {
+        all.iter().map(|n| n.name.clone()).collect()
+    } else {
+        vec![]
+    };
+    let newsletter = all
         .into_iter()
         .find(|n| n.id == newsletter)
         .ok_or(Error::NotFound)?;
@@ -406,6 +436,7 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
         images,
         sent,
         versions,
+        several,
     })
 }
 
@@ -455,16 +486,69 @@ pub async fn preview(
     Ok((target.sample_of(&t, ctx.public_url, ""), sender))
 }
 
-/// What the canvas of the confirmation mail shows besides its blocks: the lines from the settings as HTML pieces,
+/// A reader mail or page as "Text ändern" frames it (card F029C01E).
+pub struct Typing {
+    page: bool,
+    values: Values,
+    footer: Footer,
+    accent: String,
+    font: &'static str,
+}
+
+impl Typing {
+    /// The document around blocks: a mail as it goes out; a page only its content, because the editor puts the
+    /// reader page's frame around it, as on "Gestalten".
+    pub fn blocks(&self, blocks: &[Block], content: &mut dyn FnMut(&Block) -> String) -> String {
+        if !self.page {
+            return render_for_typing(blocks, &self.values, &self.footer, &self.accent, content);
+        }
+        let body: String = blocks.iter().map(content).collect();
+        format!(
+            "<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n{}</head>\n\
+             <body style=\"margin:0;background:#ffffff;color:{INK};font-family:{};font-size:16px;line-height:1.6\">\n\
+             <div style=\"display:flow-root\">{body}</div></body>\n</html>\n",
+            crate::mail_blocks::narrow_css(&body),
+            self.font,
+        )
+    }
+
+    /// One's own HTML with the footer that goes out below it.
+    pub fn own_html(&self, marked: &str) -> String {
+        own_html_for_typing(marked, &self.footer)
+    }
+}
+
+pub async fn typing(
+    ctx: &Ctx<'_>,
+    newsletter: u64,
+    kind: Kind,
+    blocks: &[Block],
+) -> Result<Typing, Error> {
+    let mut target = target(ctx, newsletter, kind).await?;
+    let images = ctx.store.block_logos(&target.customer, blocks).await;
+    target.images.extend(images);
+    let (values, footer) = target.sample_values(ctx.public_url);
+    Ok(Typing {
+        page: kind.is_page(),
+        values,
+        footer,
+        accent: target.customer.color().to_string(),
+        font: crate::theme::mail_font(target.customer.font.as_deref()),
+    })
+}
+
+/// What the canvas of a mail shows besides its blocks: the lines from the settings as HTML pieces,
 /// and the text version with them filled in.
 pub async fn canvas_frame(
     ctx: &Ctx<'_>,
     newsletter: u64,
+    kind: Kind,
     blocks: &[Block],
 ) -> Result<(FrameValues, String), Error> {
-    let target = target(ctx, newsletter, Kind::Confirm).await?;
+    let target = target(ctx, newsletter, kind).await?;
     let (_, footer) = target.sample_values(ctx.public_url);
-    Ok((footer.frame_values(), whole_text(blocks, &footer)))
+    let written = whole_text(blocks, &footer.with_link_code(kind));
+    Ok((footer.frame_values(), written))
 }
 
 /// Branding tried out before it is saved; `None` keeps what is stored.

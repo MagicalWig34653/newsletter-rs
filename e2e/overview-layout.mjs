@@ -5,14 +5,14 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, useWideFont } from '../scripts/browser-hilfen.mjs';
+import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, useWideFont, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, LAYOUT_LINK, OTHER_LINK, LAYOUT_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && LAYOUT_LINK && OTHER_LINK, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
-const STANDARD = ['subscribed', 'pending', 'unsubscribed', 'undeliverable', 'subscribers_chart', 'changes_chart', 'last_send', 'sending_today'];
+const STANDARD = ['started_draft', 'subscribed', 'pending', 'unsubscribed', 'undeliverable', 'subscribers_chart', 'changes_chart', 'last_send', 'sending_today'];
 
 const browser = await chromium.launch();
 mailJa(browser);
@@ -28,13 +28,7 @@ async function person(link, options = {}) {
 }
 const { ctx, page: p } = await person(LAYOUT_LINK);
 
-/** Figures and charts open out of the card of the recipients (card BB05585F). */
-const figures = async (page = p) => {
-  const toggle = page.getByTestId('figures-toggle');
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-};
 const ready = async (page = p) => {
-  await figures(page);
   await page.locator('[data-testid="tiles"], [data-testid="overview-empty"]').first().waitFor();
   await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]'));
 };
@@ -79,9 +73,60 @@ async function images(name, caption) {
 }
 
 // ---------------------------------------------------------------- Standard until the first change
+// A started newsletter, so that the tile "Angefangen" has something to show.
+const { post } = await verwaltungsApi(ctx, BASE);
+await post('campaigns', { betreff: 'Unsere Sprechzeiten', text: 'Neues aus der Beispielpraxis.' });
 await open();
 assert.deepEqual(await order(), STANDARD);
 assert.equal(await button('Angemeldet entfernen').count(), 0, 'no arranging controls in the normal view');
+// Everything is open on arrival (card BA80B97A): nothing has to be unfolded, and nothing stands twice.
+assert.equal(await p.getByTestId('figures-toggle').count(), 0, 'figures are folded again');
+for (const id of ['customize', 'range-30d', 'range-12m']) assert.ok(await p.getByTestId(id).isVisible(), `${id} is not visible`);
+await p.getByTestId('chart-open-subscribers').waitFor();
+await p.getByTestId('last-send').waitFor();
+assert.equal(await p.getByTestId('zahl-angemeldet').count(), 1, 'the number of recipients stands twice');
+assert.equal(await p.getByTestId('open-draft').count(), 1);
+await p.getByTestId('open-draft').getByRole('link', { name: 'Weiterschreiben' }).waitFor();
+await images('detailed', {
+  desktop: 'Hier prüfen: Übersicht „Ausführlich“ (Rechner). „Angefangen“ ganz oben, Zahlen, Verläufe und letzter Versand ohne Klick.',
+  phone: 'Hier prüfen: Übersicht „Ausführlich“ (Handy). Alles offen, ohne Aufklappen.',
+});
+
+if (IMAGES) {
+  await p.setViewportSize({ width: 820, height: 1180 });
+  await open();
+  await p.getByTestId('chart-open-subscribers').waitFor();
+  for (const mode of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, mode);
+    await foto(p, `${IMAGES}/detailed-tablet-${mode}.png`, { voll: false, caption: 'Hier prüfen: Übersicht „Ausführlich“ (Tablet). Alles offen, ohne Aufklappen.' });
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+}
+
+// The whole page at once, with a send and without one (for the picture only: the overview is answered without it).
+if (IMAGES) {
+  const overviewData = /\/admin\/api\/overview(\?|$)/;
+  for (const [name, sent] of [['whole-with-send', true], ['whole-without-send', false]]) {
+    if (!sent) await p.route(overviewData, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), letzter_versand: null, warnungen: [] } });
+    });
+    for (const [device, viewport] of [['desktop', { width: 1280, height: 1150 }], ['phone', { width: 390, height: 1900 }]]) {
+      await p.setViewportSize(viewport);
+      await open();
+      await p.getByTestId('chart-open-subscribers').waitFor();
+      for (const mode of ['light', 'dark']) {
+        await setScreenshotColorScheme(p, mode);
+        await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone', caption: `Hier prüfen: ganze Übersicht „Ausführlich“ ${sent ? 'nach einem Versand' : 'vor dem ersten Versand'}, ${device === 'phone' ? 'Handy' : 'Rechner'}. Nichts muss aufgeklappt werden.` });
+      }
+    }
+    await p.unrouteAll({ behavior: 'wait' });
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+  await open();
+}
 
 // ---------------------------------------------------------------- Arrange: drag, keys, size, remove, add
 await button('Anpassen').click();
@@ -89,7 +134,7 @@ await button('Fertig').waitFor();
 // Warnings are not a tile: they stay on top and have nothing to move or remove.
 assert.equal(await p.getByTestId('warnings').getByRole('button', { name: /entfernen|verschieben/ }).count(), 0);
 assert.equal(await p.getByTestId('tiles').getByTestId('warnings').count(), 0);
-assert.equal(await p.getByTestId('too-tall').count(), 0, 'the standard fits, also while arranging');
+assert.equal(await p.getByTestId('too-tall').count(), 0, 'no hint on the untouched standard');
 await images('arrange', {
   desktop: 'Hier prüfen: Übersicht, „Anpassen“ (Rechner). Jede Kachel hat oben Griff, Größe und ×. Hinweise bleiben oben.',
   phone: 'Hier prüfen: Übersicht, „Anpassen“ (Handy). Verschieben mit ↑ ↓, daneben Größe und ×.',
@@ -100,14 +145,14 @@ await help().filter({ hasText: /ziehen/ }).waitFor();
 assert.ok(await p.locator('[data-tile="subscribed"] [inert]').count(), 'the content is not clickable');
 
 await saved(() => p.locator('[data-tile="pending"]').dragTo(p.locator('[data-tile="subscribed"]')));
-assert.deepEqual((await order()).slice(0, 2), ['pending', 'subscribed'], 'dragged in front');
+assert.deepEqual((await order()).slice(1, 3), ['pending', 'subscribed'], 'dragged in front');
 
 await p.getByRole('button', { name: 'Abgemeldet verschieben (ziehen oder Pfeiltasten)', exact: true }).focus();
 await saved(() => p.keyboard.press('ArrowLeft'));
-assert.deepEqual((await order()).slice(0, 3), ['pending', 'unsubscribed', 'subscribed'], 'moved with the arrow keys');
-assert.match(await announced(), /Abgemeldet steht jetzt an Stelle 2 von 8/);
+assert.deepEqual((await order()).slice(1, 4), ['pending', 'unsubscribed', 'subscribed'], 'moved with the arrow keys');
+assert.match(await announced(), /Abgemeldet steht jetzt an Stelle 3 von 9/);
 await saved(() => p.keyboard.press('ArrowRight'));
-assert.deepEqual((await order()).slice(0, 3), ['pending', 'subscribed', 'unsubscribed'], 'focus stays on the grip');
+assert.deepEqual((await order()).slice(1, 4), ['pending', 'subscribed', 'unsubscribed'], 'focus stays on the grip');
 
 await saved(() => p.locator('[data-tile="subscribed"]').getByRole('button', { name: 'Mittel' }).click());
 assert.equal(await sizeOf('subscribed'), 'm');
@@ -118,7 +163,8 @@ assert.ok(!(await order()).includes('undeliverable'));
 await button('Kachel hinzufügen').click();
 const catalog = p.getByTestId('tile-catalog');
 await catalog.waitFor();
-assert.equal(await catalog.locator('[data-catalog]').count(), 13, 'the whole catalogue');
+assert.equal(await catalog.locator('[data-catalog]').count(), 14, 'the whole catalogue');
+assert.match(await catalog.locator('[data-catalog="started_draft"]').innerText(), /Angefangen[\s\S]*Schon da/);
 assert.match(await catalog.locator('[data-catalog="subscribed"]').innerText(), /Schon da/);
 assert.doesNotMatch(await catalog.locator('[data-catalog="sending_today"]').innerText(), /gestern/, '"today" is not "since yesterday"');
 await images('catalog', {
@@ -130,6 +176,34 @@ await catalog.waitFor({ state: 'detached' });
 assert.equal((await order()).at(-1), 'drafts');
 await p.getByTestId('tile-drafts').getByText(/bereit zum Senden/).waitFor();
 const mine = await order();
+
+// ---------------------------------------------------------------- "Angefangen" is a tile: moved, removed, brought back
+await button('Fertig').click();
+await button('Anpassen').click();
+await p.getByRole('button', { name: 'Angefangen verschieben (ziehen oder Pfeiltasten)', exact: true }).focus();
+await saved(() => p.keyboard.press('ArrowRight'));
+assert.equal((await order())[1], 'started_draft', 'moved down');
+await open();
+assert.equal((await order())[1], 'started_draft', 'the place stays after reloading');
+await button('Anpassen').click();
+await saved(() => button('Angefangen entfernen').click());
+await button('Fertig').click();
+await open();
+assert.ok(!(await order()).includes('started_draft'), 'removed stays removed');
+assert.equal(await p.getByTestId('open-draft').count(), 0);
+await button('Anpassen').click();
+await button('Kachel hinzufügen').click();
+await saved(() => catalog.getByRole('button', { name: 'Angefangen hinzufügen' }).click());
+await catalog.waitFor({ state: 'detached' });
+await button('Fertig').click();
+await open();
+assert.equal((await order()).at(-1), 'started_draft', 'brought back, at the end');
+await p.getByTestId('open-draft').getByRole('link', { name: 'Weiterschreiben' }).waitFor();
+// Back to where it was for the steps below.
+await button('Anpassen').click();
+await button('Angefangen verschieben (ziehen oder Pfeiltasten)').focus();
+for (let at = (await order()).indexOf('started_draft'); at > 0; at--) await saved(() => p.keyboard.press('ArrowLeft'));
+assert.deepEqual(await order(), mine);
 
 // ---------------------------------------------------------------- Stored per person, also after reloading
 await button('Fertig').click();
@@ -184,8 +258,8 @@ await help().waitFor();
 assert.doesNotMatch(await help().innerText(), /ziehen/, 'no dragging on the phone');
 const before = await order();
 await saved(() => button('Angemeldet nach vorn').click());
-assert.equal((await order())[0], 'subscribed');
-assert.equal((await order())[1], before[0]);
+assert.equal((await order())[1], 'subscribed');
+assert.equal((await order())[2], before[1]);
 await saved(() => button('Angemeldet nach hinten').click());
 assert.deepEqual(await order(), before);
 assert.ok((await sideways()) <= 0, 'phone while arranging: scrolls sideways');
@@ -261,7 +335,7 @@ await button('Anpassen').click();
 // ---------------------------------------------------------------- Everything removed, then back to the standard
 for (const id of await order()) await saved(() => p.locator(`[data-tile="${id}"] [data-control="remove"]`).click());
 await p.getByTestId('overview-empty').waitFor();
-assert.ok(await p.getByTestId('recipients-card').isVisible(), 'the cards above stay');
+assert.ok(await p.getByTestId('customize').or(button('Fertig')).first().isVisible(), 'the controls above stay');
 await button('Fertig').click();
 await open();
 await p.getByTestId('overview-empty').waitFor();
@@ -288,7 +362,6 @@ assert.deepEqual(await order(), STANDARD);
 // ---------------------------------------------------------------- Own arrangement cannot be read: standard, no arranging
 await p.route(layoutWrite, (route) => route.fulfill({ status: 500, json: { fehler: 'Nein' } }));
 await p.goto(`${BASE}/admin/`);
-await figures();
 await p.getByText('Ihre Anordnung konnte nicht geladen werden').waitFor();
 assert.ok(await button('Anpassen').isDisabled());
 await p.unroute(layoutWrite);
@@ -303,7 +376,6 @@ let release;
 const held = new Promise((r) => (release = r));
 await p.route(layoutWrite, async (route) => (await held, route.continue()));
 await p.goto(`${BASE}/admin/`);
-await figures();
 await p.locator('[data-testid="platzhalter"]').first().waitFor();
 await images('loading', {
   desktop: 'Hier prüfen: Die eigene Anordnung lädt noch. Platzhalter statt leerer Seite.',

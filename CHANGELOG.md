@@ -11,6 +11,37 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - „CNAME“ und „Reverse-Proxy“ sind erklärt; statt „Namensdienst“ steht da, was nicht geklappt hat.
 - Vor dem ersten Absender steht bei der Unterschrift „folgt später“ statt „nicht bestätigt“.
 
+### Alle Mails an Leser ganz änderbar
+- Auch „Willkommens-Mail“, „Neuer Abmelde-Link“ und „Schon angemeldet“ lassen sich jetzt wie die Bestätigungs-Mail
+  ganz bearbeiten: Logo, Fußzeilen und jede feste Zeile. Unveränderte Mails gehen genau wie vorher raus.
+- Fehlt der Abmelde-Link, sagt der Editor das vor dem Übernehmen.
+- Behoben: Ein eigenes Logo-Bild in diesen Mails kommt auch in der verschickten Mail an.
+- Behoben: Bei mehreren Newslettern nimmt „Neuer Abmelde-Link“ Beschriftung und Hilfszeile aus den Bausteinen, je
+  Newsletter einmal; Vorschau und Test-Mail zeigen das so, wie die Mail hinausgeht.
+
+### Behoben: Logo am Handy und bei großer Breite
+- „Rechts“ steht auch am Handy rechts.
+- Ein groß eingestelltes Logo bleibt in der Mail: Es wird nie breiter als die Karte und wird am Handy mit dem
+  Bildschirm kleiner. „Gestalten“ zeigt das so.
+
+### Übersicht „Ausführlich“: alle Zahlen wieder offen
+- Zahlen, Verläufe und der letzte Versand stehen sofort da; „Zeitraum“ und „Anpassen“ brauchen kein Aufklappen mehr.
+- „Angefangen“ mit „Weiterschreiben“ ist eine Kachel: verschieben, entfernen und zurückholen wie jede andere. Eigene
+  Anordnungen bleiben, die Kachel kommt dort einmal oben dazu.
+
+### Behoben: Logo und Fuß in „Text ändern“, Logo bleibt oben
+- „Text ändern“ unter „Mails an Leser“ zeigt jede Mail und Seite mit Logo und Fuß, so wie sie bei den Lesern ankommt.
+  Bei einer eigenen HTML-Mail steht der Fuß darunter, den der Versand anhängt.
+- Auch am Handy sehen Sie dort die Mail oder Seite so breit wie bei den Lesern, als Ganzes verkleinert. Der Hinweis
+  darüber nennt, wo Sie Logo und Fuß ändern.
+- Ein Logo oben in der Bestätigungs-Mail bleibt bündig an der Oberkante, was Sie auch ändern (Bild, Breite,
+  Ausrichtung, Link). „Links“ hält die halbe Logobreite Abstand, „Mittig“ und „Rechts“ verschieben es nur zur Seite.
+  Mails, in denen beim Logo oben schon eine Ausrichtung gewählt war, sitzen nach dem Update wieder oben.
+
+### HTML-Vorlage: Adresse der Website wird vorgeschlagen
+- Das Feld „Aussehen Ihrer Website: Adresse der Seite“ schlägt alle eingetragenen Websites vor; bei genau einer steht
+  sie schon darin. Unterseiten lassen sich weiter eintippen. Geladen wird erst mit „Aussehen laden“.
+
 ### Neu: Entwurf eines Formulars auf der echten Seite ansehen
 - „Auf der echten Seite ansehen“ gibt Ihnen einen Link zu einer Seite Ihrer Website. Dort steht eine Stunde lang der
   Entwurf, nur für den, der den Link öffnet; alle anderen sehen das veröffentlichte Formular.
@@ -26,6 +57,15 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Unter „Entwürfe“ wählen Sie „Kacheln“ oder „Liste“; jeder Entwurf zeigt eine kleine Vorschau seiner Mail. Die Wahl
   merkt sich der Browser. Dazu stehen Empfänger, Stand der Test-Mail und „Geändert von“ da, auch für den KI-Assistenten.
 - Die kleine Vorschau lädt nichts nach: Bilder erscheinen als graue Fläche in ihrer Größe.
+
+### Filtern in „Versände“, „Personen“, „Tags“ und „Formulare“
+- Oben in jeder dieser Listen: Suchfeld, „+ Filter“, Chips, ein Satz mit der Trefferzahl und gespeicherte Ansichten,
+  wie unter „Empfänger“. „Versände“ nach Zeitraum, Zustand und Tag, „Personen“ nach Rolle und Zustand, „Formulare“ nach
+  Bestätigungs-Mail, „Tags“ nach Name.
+- Passt nichts, sagt die Liste, woran es liegt, und bietet den nächsten Schritt an.
+- Der Assistent nimmt in diesen Listen dieselben Filter an.
+- „Zustand: Aktiv“ bei Personen meint, was die Liste „aktiv“ nennt; wer den Zugang noch nicht eingerichtet hat, findet
+  sich unter „Noch nicht eingerichtet“.
 
 ### Fehler behoben: Bestätigungs-Mail steht im Editor so, wie sie ankommt
 - „Mittig“ und „Rechts“ beim Logo sind jetzt auch beim Gestalten zu sehen, und beim Logo oben ist keine Ausrichtung

@@ -42,24 +42,19 @@ const settle = async (page = p) => {
   await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]') &&
     !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
 };
-/** Figures and charts are one click away on the overview (card BB05585F). */
-const figures = async (page, open) => {
-  const toggle = page.getByTestId('figures-toggle');
-  await toggle.waitFor();
-  if ((await toggle.getAttribute('aria-expanded')) !== String(open)) await toggle.click();
-  await settle(page);
-};
 const openOverview = async (page = p) => {
   await page.goto(`${BASE}/admin/`);
   await settle(page);
-  await figures(page, true);
+  // Everything is open on arrival (card BA80B97A).
+  await page.getByTestId('tiles').waitFor();
+  await settle(page);
 };
 
 const misfits = [];
 /** The standard overview needs no scrolling: neither the page nor the long part inside it. */
-async function assertFits(name, { setupOpen = false } = {}) {
+async function assertFits(name, { mayScroll = false } = {}) {
   await p.setViewportSize(DESKTOP);
-  await figures(p, false);
+  const sheets = await p.evaluate(() => document.adoptedStyleSheets.length);
   for (const wide of [false, true]) {
     if (wide) await useWideFont(p);
     const m = await p.evaluate(() => {
@@ -73,11 +68,13 @@ async function assertFits(name, { setupOpen = false } = {}) {
     console.log(`  fit ${name}${wide ? ' (wide font)' : ''}: page ${m.page}, inside ${m.inner}, sideways ${m.side}`);
     if (m.inner < 0) misfits.push(`${name}: the page part is missing`);
     if (m.page > 0) misfits.push(`${name}: the page scrolls by ${m.page} px${wide ? ' (wide font)' : ''}`);
-    // With the list "Noch offen" opened, the part below the head may scroll inside; the page itself never scrolls.
-    if (m.inner > 1 && !setupOpen) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
+    // Something on top of the tiles (help for the empty start, opened list, warnings) may make the part below the
+    // head scroll inside since everything is open (card BA80B97A); the page itself never scrolls.
+    if (m.inner > 1 && !mayScroll) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
     if (m.side > 0) misfits.push(`${name}: scrolls sideways${wide ? ' (wide font)' : ''}`);
   }
-  await figures(p, true);
+  // The pictures that follow show the real font again.
+  await p.evaluate((n) => (document.adoptedStyleSheets = document.adoptedStyleSheets.slice(0, n)), sheets);
 }
 
 /** The current state in four versions (desktop and phone, light and dark), with a line below the picture. */
@@ -122,14 +119,16 @@ const setupToggle = setupRegion.getByRole('button', { name: 'Alle anzeigen' });
 assert.equal(await setupToggle.getAttribute('aria-expanded'), 'false', 'the open steps start closed');
 assert.equal(await setupRegion.getByRole('link', { name: 'Mailserver einrichten' }).count(), 1, 'the first step stays reachable in the closed line');
 assert.equal(await setupRegion.getByRole('listitem').count(), 0, 'closed: no single steps are listed');
-await assertFits('empty (first start, steps closed)', { chartsOnly: true });
-await images('empty', 'Hier prüfen: Leere Übersicht. „Noch offen“ ist eine Zeile mit dem ersten Schritt, darunter bleiben Zahlen und Diagramme ohne Scrollen sichtbar.');
+// The help for the empty start stands above the tiles (card BA80B97A), so this one state may scroll inside.
+await p.getByTestId('no-recipients').waitFor();
+await assertFits('empty (first start, steps closed)', { mayScroll: true });
+await images('empty', 'Hier prüfen: Leere Übersicht. „Noch offen“ ist eine Zeile mit dem ersten Schritt, darunter die Hilfe für den Anfang, Zahlen und Diagramme.');
 // Opening shows every step with its action; closing returns to the single line.
 await setupToggle.click();
 await setupRegion.getByRole('button', { name: 'Zuklappen' }).waitFor();
 assert.equal(await setupRegion.getByRole('listitem').count(), 4, 'opened: all four steps are listed');
 assert.equal(await setupRegion.getByRole('link', { name: 'Mailserver einrichten' }).count(), 1, 'the first step appears once when opened');
-await assertFits('empty (first start, steps open)', { setupOpen: true });
+await assertFits('empty (first start, steps open)', { mayScroll: true });
 await images('setup-open', 'Hier prüfen: „Noch offen“ aufgeklappt, jeder Schritt mit seinem Knopf. „Zuklappen“ macht wieder eine Zeile daraus.');
 await setupRegion.getByRole('button', { name: 'Zuklappen' }).click();
 await setupRegion.getByRole('button', { name: 'Alle anzeigen' }).waitFor();
@@ -265,7 +264,7 @@ assert.match(await warnLine.innerText(), /2 Hinweise/);
 // The closed line says the same number as the opened list (both come from the warning), never "0".
 assert.match(await warnLine.innerText(), /2 Hinweise: 2 Empfänger nicht erreichbar/);
 assert.doesNotMatch(await warnLine.innerText(), /\b0 /);
-await assertFits('two warnings, closed');
+await assertFits('two warnings, closed', { mayScroll: true });
 // Two domains to check are named, not the same words twice.
 const usual = WARNINGS.splice(
   0,
@@ -302,7 +301,7 @@ await openOverview();
 await line.getByText(/^„.+“ wird gerade gesendet\.$/).waitFor();
 assert.match(await line.getByRole('link', { name: 'Ansehen' }).getAttribute('href'), /\/admin\/campaigns\/\d+$/);
 assert.match(await p.getByTestId('last-send').innerText(), /30 von 40 gesendet/);
-await assertFits('a send on its way');
+await assertFits('a send on its way', { mayScroll: true });
 await images('sending', 'Hier prüfen: Ein Newsletter ist unterwegs. Die Zeile oben nennt ihn, „Letzter Versand“ zeigt den Fortschritt in Orange.');
 await p.unroute(/\/admin\/api\/overview(\?|$)/);
 await openOverview();
@@ -364,12 +363,15 @@ await dialog.waitFor({ state: 'detached' });
 
 // The sends: one row each, delivered and failed as in the endpoint.
 await p.getByTestId('chart-open-sends').click();
-await dialog.getByTestId('chart-table').waitFor();
+await dialog.getByTestId('send-bar').first().waitFor();
 assert.equal(await dialog.getByTestId('send-bar').count(), 4);
 assert.ok((await dialog.getByTestId('send-bar').filter({ hasText: 'Herbstprogramm' }).innerText()).includes(nightlyDay),
   `the night send shows the German day ${nightlyDay}`);
-rows = await table('sends');
-assert.deepEqual(rows.map((r) => [r[0], r[2], r[3]]), s30.sends.map((x) => [x.subject, de(x.delivered), de(x.failed)]));
+const bars = await dialog.getByTestId('send-bar').allInnerTexts();
+s30.sends.forEach((x, i) => {
+  for (const part of [x.subject, `${de(x.delivered)} zugestellt`, `${de(x.failed)} gescheitert`]) assert.ok(bars[i].includes(part), `bar ${i} misses ${part}: ${bars[i]}`);
+});
+assert.equal(await dialog.getByTestId('chart-table').count(), 0, 'the sends stand once');
 await p.keyboard.press('Escape');
 await dialog.waitFor({ state: 'detached' });
 
@@ -397,8 +399,6 @@ const BOTH = /\/admin\/api\/(overview\/series|uebersicht)/;
 const SERIES = /\/admin\/api\/overview\/series/;
 await p.route(BOTH, async (route) => { await hold; await route.continue().catch(() => {}); });
 await p.goto(`${BASE}/admin/`);
-// Open the figures while their numbers are still on the way (the toggle stands in the placeholder too).
-await p.getByTestId('figures-toggle').click();
 await p.getByTestId('chart-subscribers').waitFor({ state: 'attached', timeout: 3000 }).catch(() => {});
 await p.waitForTimeout(400);
 await p.locator('.laden-wert').first().waitFor();
@@ -406,7 +406,6 @@ const loadingPlace = await place();
 if (loadingPlace.length) samePlace(loadingPlace, 'the tiles jump when the numbers arrive');
 await images('loading', 'Hier prüfen: Platzhalter in der Form des fertigen Inhalts; Kacheln und Diagramme liegen schon an ihrem Platz.', { voll: false });
 release();
-await figures(p, true);
 await p.getByTestId('chart-open-subscribers').waitFor();
 await settle();
 await p.unroute(BOTH);
@@ -437,6 +436,28 @@ assert.ok(ys[0][1] < ys[1][1], 'the charts stand below each other on a phone');
 for (const which of ['subscribers', 'changes', 'sends']) {
   await p.getByTestId(`chart-open-${which}`).click();
   const phoneDialog = p.getByTestId('chart-dialog');
+  // The sends stand once, as bars with their whole names (card 84A94CEE).
+  if (which === 'sends') {
+    await phoneDialog.getByTestId('send-bar').first().waitFor();
+    assert.equal(await phoneDialog.getByTestId('chart-table').count(), 0, 'the phone repeats the sends as a table');
+    const short = await phoneDialog.getByTestId('send-bar').evaluateAll((rows) => rows.flatMap((r) => [...r.querySelectorAll('[title]')]).filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+    assert.deepEqual(short, [], 'send names are cut off on a phone');
+    // A long word in a subject stays whole. Put into the page, so the tiles measured above keep their short subjects.
+    const broken = await phoneDialog.getByTestId('send-bar').locator('span[title]').evaluateAll((cells) => cells.flatMap((cell) => {
+      cell.textContent = 'Frühlingsfest im April';
+      const node = cell.firstChild;
+      return [...node.textContent.matchAll(/\p{L}{2,}/gu)].filter((word) => {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
+      }).map((word) => word[0]);
+    }));
+    assert.deepEqual(broken, [], 'words broken across lines on a phone');
+    await p.keyboard.press('Escape');
+    await phoneDialog.waitFor({ state: 'detached' });
+    continue;
+  }
   await phoneDialog.getByTestId('chart-table').waitFor();
   const cut = await phoneDialog.evaluate((d) => {
     const box = d.getBoundingClientRect();
@@ -447,20 +468,18 @@ for (const which of ['subscribers', 'changes', 'sends']) {
   });
   assert.ok(cut.wider <= 1 && !cut.outside.length, `${which}: the large view is cut off on a phone: ${JSON.stringify(cut)}`);
   // A long word in a subject stays whole. Put into the page, so the tiles measured above keep their short subjects.
-  const broken = await phoneDialog.getByTestId('chart-table').locator('tbody th').evaluateAll((cells, sends) => cells.flatMap((cell) => {
+  const broken = await phoneDialog.getByTestId('chart-table').locator('tbody th').evaluateAll((cells) => cells.flatMap((cell) => {
     const node = [...cell.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
-    if (node && sends) node.textContent = 'Frühlingsfest im April';
     return node ? [...node.textContent.matchAll(/\p{L}{2,}/gu)].filter((word) => {
       const range = document.createRange();
       range.setStart(node, word.index);
       range.setEnd(node, word.index + word[0].length);
       return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
     }).map((word) => word[0]) : [];
-  }), which === 'sends');
+  }));
   assert.deepEqual(broken, [], `${which}: words broken across lines on a phone`);
-  // Every date in the table stays on one line (it used to break into three on a phone): the first column, with the sends the second.
-  const dateColumn = which === 'sends' ? 1 : 0;
-  const dateHeights = await phoneDialog.getByTestId('chart-table').locator('tbody tr').evaluateAll((rows, i) => rows.map((r) => { const t = document.createRange(); t.selectNodeContents(r.children[i]); return Math.round(t.getBoundingClientRect().height); }), dateColumn);
+  // Every date in the table stays on one line (it used to break into three on a phone).
+  const dateHeights = await phoneDialog.getByTestId('chart-table').locator('tbody tr').evaluateAll((rows) => rows.map((r) => { const t = document.createRange(); t.selectNodeContents(r.children[0]); return Math.round(t.getBoundingClientRect().height); }));
   assert.ok(dateHeights.length > 0 && Math.max(...dateHeights) <= 24, `${which}: a date breaks into several lines on a phone: ${dateHeights}`);
   await p.keyboard.press('Escape');
   await phoneDialog.waitFor({ state: 'detached' });

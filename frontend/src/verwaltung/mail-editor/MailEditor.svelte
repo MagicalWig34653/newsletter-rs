@@ -54,6 +54,7 @@
     allowHtml = true,
     target = 'mail',
     mailKey,
+    textMail,
     partDefaults = {},
     preview,
     textEdit,
@@ -103,6 +104,8 @@
     target?: 'mail' | 'page';
     /** The mail to readers being edited: its canvas shows the lines from the settings. */
     mailKey?: string;
+    /** Key of the reader mail or page, for "Text ändern" (pages have no `mailKey`). */
+    textMail?: string;
     /** What those lines say, to start from when one is changed. */
     partDefaults?: Partial<Record<Part, string>>;
     /** The mail as it goes out, with sender and footer (the page's preview). */
@@ -395,12 +398,12 @@
   const hasPage = $derived(blocks?.[0]?.type === 'page');
   // A mail made of blocks only is inset like the finished one: up to a card of 456 px (a 480 px window) 24 px.
   const readerMail = $derived(!!blocks && isWhole(blocks));
-  /** A logo at the very top starts at the upper edge of the card. */
+  /** A logo at the very top starts at the upper edge of the card, however it is aligned. */
   const flushLogo = $derived.by(() => {
     const at = hasPage ? 1 : 0;
     const first = blocks?.[at];
     // Without a picture there is only the editor's note, which keeps its inset.
-    return readerMail && first?.type === 'logo' && !first.align && !!parts[at]?.includes('<img');
+    return readerMail && first?.type === 'logo' && !!parts[at]?.includes('<img');
   });
   let cardWidth = $state(0);
   const kinds = $derived(blocks && isWhole(blocks) ? [...blockKinds, ...frameKinds(blocks)] : blockKinds);
@@ -665,7 +668,7 @@
         {:else if blocks && selected !== null && blocks[selected]}
           <div class="scroll-mt-20 border-b pb-4" bind:this={settingsBox}>
             {#key keys[selected]}
-              <BlockSettings {target} defaults={partDefaults} flush={flushLogo && selected === (hasPage ? 1 : 0)} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
+              <BlockSettings {target} defaults={partDefaults} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
             {/key}
           </div>
         {:else if blocks?.length}
@@ -712,14 +715,14 @@
             <Button type="button" variant="outline" size="sm" class="ml-auto pointer-coarse:h-11" onclick={() => (selected = null)}>Fertig</Button>
           </div>
           {#key keys[selected]}
-            <BlockSettings {target} defaults={partDefaults} flush={flushLogo && selected === (hasPage ? 1 : 0)} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
+            <BlockSettings {target} defaults={partDefaults} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
           {/key}
         </div>
     {/if}
   {:else if mode === 'text' && typeable}
     {#if convertible && !small}{@render convertHint()}{/if}
     {#if blocks}
-      <TextEdit {blocks} {text} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {headChange} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
+      <TextEdit {blocks} {text} mail={textMail} frame={target === 'page' ? frame : null} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {headChange} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
     {:else if textEdit}
       {@render textEdit(width)}
     {/if}
@@ -1036,6 +1039,18 @@
     --reader-side: 24px;
     padding-left: 24px !important;
     padding-right: 24px !important;
+  }
+  /* A logo at the top on a narrow card, as the rules of the finished mail have it on a phone. */
+  .reader-narrow :global(p.nl-logo-right) {
+    padding-right: 16px !important;
+  }
+  .reader-narrow :global(p.nl-logo-wide) {
+    padding-left: 24px !important;
+    padding-right: 24px !important;
+  }
+  .reader-narrow :global(p.nl-logo-wide img) {
+    max-width: 100% !important;
+    height: auto !important;
   }
   .reader-flush {
     padding-top: 0 !important;

@@ -252,8 +252,6 @@ for (const path of ['/', `/campaigns/${id}`, '/bot-protection']) {
 }
 await chef.page.getByRole('tab', { name: 'Überblick' }).waitFor();
 await open(chef.page, '/');
-// The figures are folded until asked for (card BB05585F).
-await chef.page.getByTestId('figures-toggle').click();
 await chef.page.getByTestId('chart-open-subscribers').waitFor();
 await images(chef.page, 'overview-detailed', 'Hier prüfen: Umschalter oben rechts (Handy: unter der Überschrift), Verläufe wie bisher.');
 await view('Einfach').click();

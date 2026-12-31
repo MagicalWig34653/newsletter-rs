@@ -3,7 +3,8 @@
 use super::*;
 use sha2::Digest;
 
-const STANDARD: [(&str, &str); 8] = [
+const STANDARD: [(&str, &str); 9] = [
+    ("started_draft", "l"),
     ("subscribed", "s"),
     ("pending", "s"),
     ("unsubscribed", "s"),
@@ -143,6 +144,22 @@ async fn overview_layout_belongs_to_one_person_and_newsletter() {
         .unwrap();
     assert_eq!(in_other["tiles"], tiles(&STANDARD), "{in_other}");
 
+    // The started newsletter is a tile like every other one: removed and brought back.
+    let removed = [("subscribed", "s")];
+    app.ok_post(&anna, "overview/layout", json!({"tiles": tiles(&removed)}))
+        .await;
+    assert_eq!(layout(&app, &anna).await["tiles"], tiles(&removed));
+    let back_again = [("subscribed", "s"), ("started_draft", "m")];
+    app.ok_post(
+        &anna,
+        "overview/layout",
+        json!({"tiles": tiles(&back_again)}),
+    )
+    .await;
+    assert_eq!(layout(&app, &anna).await["tiles"], tiles(&back_again));
+    app.ok_post(&anna, "overview/layout", json!({"tiles": tiles(&mine)}))
+        .await;
+
     // The assistant reads and sets the own arrangement of the person it is connected as.
     let first = "Standard";
     let for_ben = Assistant::connect(&app, &ben.email).await;
@@ -152,7 +169,19 @@ async fn overview_layout_belongs_to_one_person_and_newsletter() {
         tiles(&STANDARD),
         "{read}"
     );
-    let bens = [("last_send", "l"), ("subscribed", "s")];
+    assert!(
+        read["structuredContent"]["catalog"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["id"] == "started_draft" && e["name"] == "Angefangen"),
+        "{read}"
+    );
+    let bens = [
+        ("last_send", "l"),
+        ("started_draft", "l"),
+        ("subscribed", "s"),
+    ];
     let set = for_ben
         .layout(json!({"newsletter": first, "tiles": tiles(&bens)}))
         .await;
@@ -221,5 +250,46 @@ async fn overview_layout_shows_only_tiles_the_person_may_see_and_keeps_the_rest(
     assert_eq!(
         stored,
         tiles(&[("drafts", "s"), ("subscribed", "m"), ("last_send", "l")])
+    );
+}
+
+/// Arrangements saved before the tile "Angefangen" existed get it once on top; nothing else changes.
+#[tokio::test]
+async fn overview_layout_gets_the_started_draft_tile_once_on_top() {
+    let app = start().await;
+    let anna = app.chef().await;
+    let ben = app.verwalter(&["Verwaltung"]).await;
+    let pool = app.store.pool();
+    let annas = [("pending", "s"), ("last_send", "m")];
+    for (who, stored) in [
+        (&anna, tiles(&annas)),
+        (&ben, tiles(&[("started_draft", "m"), ("subscribed", "s")])),
+    ] {
+        app.ok_post(who, "overview/layout", json!({"tiles": stored}))
+            .await;
+    }
+    let migration = include_str!("../../migrations/0105_started_draft_tile.sql");
+    for _ in 0..2 {
+        sqlx::raw_sql(migration).execute(pool).await.unwrap();
+    }
+    let got = layout(&app, &anna).await;
+    assert_eq!(
+        got["tiles"],
+        tiles(&[("started_draft", "l"), ("pending", "s"), ("last_send", "m")]),
+        "{got}"
+    );
+    assert_eq!(got["customized"], true);
+    assert_eq!(
+        layout(&app, &ben).await["tiles"],
+        tiles(&[("started_draft", "m"), ("subscribed", "s")]),
+        "already arranged with the tile: stays where the person put it"
+    );
+    // Somebody who removed every tile gets it too, and it is no longer there once removed again.
+    app.ok_post(&anna, "overview/layout", json!({"tiles": []}))
+        .await;
+    sqlx::raw_sql(migration).execute(pool).await.unwrap();
+    assert_eq!(
+        layout(&app, &anna).await["tiles"],
+        tiles(&[("started_draft", "l")])
     );
 }

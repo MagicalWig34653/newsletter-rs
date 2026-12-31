@@ -254,7 +254,7 @@ await p.route(overviewApi, async (route) => {
   await route.fulfill({ response, json: overview });
 });
 await p.reload();
-await p.getByTestId('figures-toggle').waitFor({ timeout: 5000 });
+await p.getByTestId('customize').waitFor({ timeout: 5000 });
 assert.equal(await setup.count(), 0);
 await p.unroute(overviewApi);
 await p.reload();
@@ -307,7 +307,7 @@ await chefGeraet.pruefung(true);
 await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 await h1(p, 'Übersicht');
 chefPasskey = await chefGeraet.schluessel();
-await p.getByTestId('figures-toggle').waitFor();
+await p.getByTestId('customize').waitFor();
 // Top left stands the grey paper plane of the lab glass look (card E8A95BD2), on the laptop and in the phone drawer;
 // the newsletter icon stays in the browser tab, on the home screen and on the sign-in pages.
 {
@@ -943,7 +943,6 @@ await ohneKontaktLinks(p);
     await route.fulfill({ response: antwort, json: d });
   });
   await p.goto(`${BASE}/admin`);
-  await p.getByTestId('figures-toggle').click();
   for (const text of ['bekommt den Newsletter', 'wartet auf die Bestätigung', 'bekommt nichts mehr', 'Heute gesendet: 1 Mail ·'])
     await p.getByText(text).first().waitFor({ timeout: 5000 });
   await p.unroute(api('overview'));

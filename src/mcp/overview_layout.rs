@@ -59,7 +59,7 @@ pub(super) fn tool() -> Value {
     json!({
         "name": "overview_layout",
         "title": "Eigene Übersicht anordnen",
-        "description": "Liest oder ändert, welche Kacheln die angemeldete Person in ihrer Übersicht sieht, in welcher Reihenfolge und Größe (s = 1, m = 2, l = 4 von 4 Spalten). Ohne tiles und reset wird nur gelesen; die Antwort nennt unter catalog alle Kacheln, die es für die Person gibt, mit erlaubten Größen. tiles ersetzt die ganze Anordnung in der angegebenen Reihenfolge. Gilt nur für die eigene Person und diesen Newsletter. Warnungen sind keine Kacheln und bleiben immer oben.",
+        "description": "Liest oder ändert, welche Kacheln die angemeldete Person in ihrer Übersicht sieht, in welcher Reihenfolge und Größe (s = 1, m = 2, l = 4 von 4 Spalten). Ohne tiles und reset wird nur gelesen; die Antwort nennt unter catalog alle Kacheln, die es für die Person gibt, mit erlaubten Größen. tiles ersetzt die ganze Anordnung in der angegebenen Reihenfolge. Gilt nur für die eigene Person und diesen Newsletter. Warnungen sind keine Kacheln und bleiben immer oben. Die Kachel started_draft („Angefangen“ mit „Weiterschreiben“) steht ohne Änderung ganz oben und ist nur zu sehen, wenn ein Entwurf angefangen ist.",
         "inputSchema": {"type": "object", "properties": {
             "newsletter": {"type": "string", "description": "Name des Newsletters (siehe newsletters)"},
             "tiles": {"type": "array", "items": {"type": "object", "properties": {

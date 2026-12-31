@@ -13,7 +13,7 @@
   import { applyMarkup, blockName, type Align, type Block, type Part } from './blocks';
 
   // Settings of the chosen block in the left column. Every change goes up as a whole new block.
-  let { block, error, onchange, onrefresh = () => {}, onremove = () => {}, target = 'mail', defaults = {}, flush = false }: { block: Block; error: string | null; onchange: (b: Block) => void; onrefresh?: () => void; onremove?: () => void; target?: 'mail' | 'page'; defaults?: Partial<Record<Part, string>>; /** A logo at the top, standing inset as in the standard: none of the three alignments. */ flush?: boolean } = $props();
+  let { block, error, onchange, onrefresh = () => {}, onremove = () => {}, target = 'mail', defaults = {} }: { block: Block; error: string | null; onchange: (b: Block) => void; onrefresh?: () => void; onremove?: () => void; target?: 'mail' | 'page'; defaults?: Partial<Record<Part, string>> } = $props();
 
   // A line from the settings stands in its field to start from; an emptied field stays empty while typing.
   let emptied = $state(false);
@@ -60,7 +60,7 @@
   <div class="flex items-center gap-2">
     <span class="text-sm">Ausrichtung</span>
     <div class="flex gap-1" role="group" aria-label="Ausrichtung">
-      <button type="button" class={tool} aria-pressed={flush ? false : (a ?? 'left') === 'left'} aria-label="Links" title="Links" onclick={() => set({ align: 'left' })}><AlignLeft size={16} aria-hidden="true" /></button>
+      <button type="button" class={tool} aria-pressed={(a ?? 'left') === 'left'} aria-label="Links" title="Links" onclick={() => set({ align: 'left' })}><AlignLeft size={16} aria-hidden="true" /></button>
       <button type="button" class={tool} aria-pressed={a === 'center'} aria-label="Mittig" title="Mittig" onclick={() => set({ align: 'center' })}><AlignCenter size={16} aria-hidden="true" /></button>
       <button type="button" class={tool} aria-pressed={a === 'right'} aria-label="Rechts" title="Rechts" onclick={() => set({ align: 'right' })}><AlignRight size={16} aria-hidden="true" /></button>
     </div>
@@ -140,7 +140,6 @@
     {/if}
     <NumberChoice id="logo-width" label="Breite des Logos" value={block.width} min={16} max={600} onchange={(v) => set({ width: v })} />
     {@render alignment(block.align)}
-    {#if flush}<p class="m-0 text-xs text-muted-foreground">Oben steht das Logo wie im Standard leicht eingerückt, bis Sie eine Ausrichtung wählen.</p>{/if}
     <Feld id="block-logo-link" titel="Link beim Antippen (freiwillig)" hinweis="Beginnt mit https://, http:// oder mailto:" fehler={error}>
       <Input id="block-logo-link" type="url" inputmode="url" value={block.link ?? ''} oninput={(e) => set({ link: e.currentTarget.value })} aria-invalid={error ? 'true' : undefined} />
     </Feld>
@@ -149,7 +148,7 @@
       <label for="block-small" class="text-sm font-medium">Text</label>
       <textarea id="block-small" rows="5" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm" value={smallText} oninput={(e) => { emptied = !e.currentTarget.value; set({ text: e.currentTarget.value }); }} aria-invalid={error ? 'true' : undefined} aria-describedby="block-small-hint"></textarea>
       <p id="block-small-hint" class="m-0 text-xs text-muted-foreground">
-        {#if block.part === 'link_fallback'}Ohne eigenen Text steht hier: „Falls der Knopf nicht geht:“ mit der Adresse des Bestätigungslinks.
+        {#if block.part === 'link_fallback'}Ohne eigenen Text steht hier: „Falls der Knopf nicht geht:“ mit der Adresse des Knopfs.
         {:else if block.part}Ohne eigenen Text kommen die Angaben aus den Einstellungen und ändern sich mit ihnen.
         {:else}Jede Zeile bleibt eine Zeile. [Linktext](https://…) wird ein Link.{/if}
       </p>

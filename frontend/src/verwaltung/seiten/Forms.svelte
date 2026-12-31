@@ -10,6 +10,7 @@
   import PageHeader from '../Kopf.svelte';
   import ObjectHistory from '../ObjectHistory.svelte';
   import Field from '../Feld.svelte';
+  import ListFilter from '../ListFilter.svelte';
   import Assign from '../Assign.svelte';
   import LoadError from '../Ladefehler.svelte';
   import Loading from '../Laden.svelte';
@@ -411,9 +412,7 @@
   {/if}
   {#if loadError}
     <LoadError message="Die Formulare konnten nicht geladen werden." retry={load} />
-  {:else if !ways}
-    <Loading rows={2} />
-  {:else if ways.length === 0}
+  {:else if ways?.length === 0}
     <div class="content-enter rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Formulare.</p>
       {#if canEdit}
@@ -422,8 +421,13 @@
       {/if}
     </div>
   {:else}
+    <ListFilter list="forms" data={ways}>
+      {#snippet children(keep)}
+    {#if !ways}
+    <Loading rows={2} />
+    {:else}
     <ul class="content-enter m-0 flex list-none flex-col gap-2 p-0">
-      {#each ways as way (way.id)}
+      {#each ways!.filter((w) => keep(w.id)) as way (way.id)}
         <li class="list-row flex flex-col gap-3 rounded-xl border p-4 xl:flex-row xl:items-center xl:justify-between">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -455,6 +459,9 @@
         </li>
       {/each}
     </ul>
+    {/if}
+      {/snippet}
+    </ListFilter>
   {/if}
 </div>
 
@@ -474,7 +481,7 @@
       </div>
       <p class="m-0 text-xs text-muted-foreground">{selected.install_note}</p>
       {#if canEdit && selected.status === 'test'}
-        <Dialog.Footer>
+        <Dialog.Footer class="sticky -bottom-4 z-10 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
           <Button onclick={() => show(selected, 'test')}>Test vorbereiten</Button>
         </Dialog.Footer>
       {/if}
@@ -665,9 +672,9 @@
                not removed, so turning the phone does not close an open assign window. -->
           <div class="sm:hidden">{@render assign(selected, () => { open = false; return load(); })}</div>
         {/if}
-        <Dialog.Footer class={step === 'edit' ? 'sm:justify-between' : ''}>
+        <Dialog.Footer class="sticky -bottom-4 z-10 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)] {step === 'edit' ? 'sm:justify-between' : ''}">
           {#if step === 'edit'}
-            <Button type="button" variant="destructive" onclick={() => show(selected, 'delete')}>Löschen</Button>
+            <Button type="button" variant="destructive" class="max-sm:mt-4" onclick={() => show(selected, 'delete')}>Löschen</Button>
           {/if}
           <div class="flex flex-col-reverse gap-2 sm:flex-row">
             <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>

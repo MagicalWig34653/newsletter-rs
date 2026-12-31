@@ -5,8 +5,11 @@
   import { Input } from '$lib/components/ui/input';
   import { anfrage } from '../api.svelte';
   import Laden from '../Laden.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
+  import type { CanvasFrame } from '../signupMails';
   import type { Block } from './blocks';
+  import ReaderFrame from './ReaderFrame.svelte';
   import { markPlaceholders } from './mail-part';
   import type { ReportLeft, ReportTyped } from './typed';
 
@@ -28,7 +31,8 @@
     blocks = null,
     text,
     syncText = true,
-    readerMail = false,
+    mail,
+    frame: around = null,
     onshowtext,
     page = false,
     head,
@@ -43,8 +47,10 @@
     text: string;
     /** False while the text version is built from the blocks anyway. */
     syncText?: boolean;
-    /** A mail under "Mails an Leser": the server asks for its right instead of the drafts' one. */
-    readerMail?: boolean;
+    /** Key of a mail or page under "Mails an Leser": shown with its logo and footer, and under its own right. */
+    mail?: string;
+    /** The reader page's logo and footer, as on "Gestalten"; a mail brings its own from the server. */
+    frame?: CanvasFrame | null;
     /** Unfolds the text version where it is folded away, before the focus moves there. */
     onshowtext?: () => void | Promise<void>;
     /** A page readers see in the browser: named as a page. */
@@ -63,6 +69,7 @@
   type Opened = { url: string; texts: string[]; links: string[] };
   type Applied = { html?: string; blocks?: Block[]; text: string; text_unchanged: number[] };
 
+  const readerMail = $derived(!!mail);
   const thing = $derived(page ? 'Seite' : 'Mail');
   let opened = $state<Opened | null>(null);
   let failure = $state<string | null>(null);
@@ -71,7 +78,7 @@
   // The server said no to what was typed: sending the same again would not help.
   let refused = $state(false);
   // The mail when "Text ändern" opened: every change counts from there, so applying is repeatable.
-  let base: { html: string; reader_mail?: boolean } | { blocks: Block[] } = { html: '' };
+  let base: ({ html: string; reader_mail?: boolean } | { blocks: Block[] }) & { mail?: string } = { html: '' };
   // What each text is in the text version by now (it follows typed passages one step at a time).
   let synced: string[] = [];
   // The mail as last opened or handed to the page: when it comes back as that, it is our own change, not a new mail.
@@ -81,6 +88,13 @@
   // The frame is as tall as the mail: no empty area below it and no second scroll bar.
   let frameHeight = $state(320);
   let scale = 1;
+  // A page's frame and content are two parts, so both are shrunk together: the card is as wide as on a reader's phone.
+  const PAGE_CARD = 356;
+  let wrapWidth = $state(0);
+  let pageRoom = $state(0);
+  let pageHeight = $state(0);
+  const pageScale = $derived(pageRoom && pageRoom < PAGE_CARD ? pageRoom / PAGE_CARD : 1);
+  const padding = (el: Element) => parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).paddingRight);
   function fit() {
     const root = doc?.documentElement;
     if (!root || !frame) return;
@@ -88,30 +102,34 @@
     // The box around it keeps its height meanwhile: the page never gets shorter, so it does not scroll away.
     const box = frame.parentElement;
     if (box) box.style.minHeight = `${box.offsetHeight}px`;
-    if (box) {
-      const room = Math.min(width === 'phone' ? 375 : 640, box.clientWidth - 16);
-      scale = 1;
+    // Inside a page's frame the content takes the width of the card and only the height it needs.
+    if (box && !around) {
+      const room = Math.min(width === 'phone' ? 375 : 640, box.clientWidth - padding(box));
+      // Narrower than a phone (the editor on one): a mail to readers is laid out as wide as on theirs and shown smaller,
+      // so the logo keeps its size and the room beside it.
+      const layout = mail && room < 375 ? 390 : room;
+      scale = room / layout;
       frame.style.transform = '';
       frame.style.margin = '';
-      frame.style.width = `${room}px`;
+      frame.style.width = `${layout}px`;
       frame.style.maxWidth = 'none';
       const need = root.scrollWidth;
       // A pasted mail with fixed columns can be wider than that. It then shows whole, scaled down, at either width.
-      if (need > room) {
+      if (need > layout) {
         frame.style.width = `${need}px`;
         scale = room / need;
       }
     }
     frame.style.height = '0';
-    frameHeight = Math.max(320, root.scrollHeight);
+    frameHeight = Math.max(around ? 40 : 320, around ? (doc?.body.scrollHeight ?? 0) : root.scrollHeight);
     frame.style.height = `${frameHeight}px`;
     // Scaled with a transform: WebKit applies a CSS `zoom` on a frame a second time to the mail inside it. The negative
     // margins give back the room the unscaled frame would keep.
     if (scale < 1) {
       frame.style.transformOrigin = 'top left';
       frame.style.transform = `scale(${scale})`;
-      // Centred in the room of the box (its width less the 8 px of padding on each side).
-      const left = Math.max(0, (frame.parentElement!.clientWidth - 16 - frame.offsetWidth * scale) / 2);
+      // Centred in the room of the box.
+      const left = Math.max(0, (box!.clientWidth - padding(box!) - frame.offsetWidth * scale) / 2);
       frame.style.margin = `0 ${-frame.offsetWidth * (1 - scale)}px ${-frameHeight * (1 - scale)}px ${left}px`;
     }
     if (box) box.style.minHeight = '';
@@ -120,6 +138,9 @@
   // A narrower frame (phone width, a smaller window) wraps the mail onto more lines.
   $effect(() => {
     void width;
+    void pageScale;
+    // Fullscreen changes the room without a resize of the window.
+    void wrapWidth;
     requestAnimationFrame(fit);
   });
   let texts = $state<string[]>([]);
@@ -144,7 +165,7 @@
     linkPicked = null;
     linkError = null;
     applyFailed = null;
-    base = blocks ? { blocks: $state.snapshot(blocks) as Block[] } : { html, reader_mail: readerMail };
+    base = blocks ? { blocks: $state.snapshot(blocks) as Block[], mail } : { html, reader_mail: readerMail, mail };
     const r = await anfrage<Opened>('POST', 'campaigns/text-edit', base);
     if (mine !== round) return;
     if (r.status === 200) {
@@ -274,14 +295,7 @@
     doc = frame?.contentDocument ?? null;
     if (!doc) return;
     const style = doc.createElement('style');
-    // The title stands on top of the card: no gap and no second padding between the two.
-    const joined = head
-      ? 'body>table>tbody>tr>td{padding-top:0!important}' +
-        'body>table>tbody>tr>td>table{border-radius:0 0 8px 8px!important}' +
-        'body>table>tbody>tr>td>table>tbody>tr>td{padding-top:0!important}'
-      : '';
     style.textContent =
-      joined +
       '[data-edit-text]{cursor:text;border-radius:2px}' +
       '[data-edit-text]:hover{outline:1px dashed #64748b;outline-offset:2px}' +
       '[data-edit-text]:focus{outline:2px solid #2563eb;outline-offset:2px}' +
@@ -324,9 +338,10 @@
     doc.addEventListener('paste', (e) => plain(e, e.clipboardData));
     doc.addEventListener('drop', (e) => plain(e, e.dataTransfer));
     doc.addEventListener('click', (e) => {
+      // No link leads anywhere from here, also not those of the footer.
+      if ((e.target as Element | null)?.closest?.('a')) e.preventDefault();
       const a = (e.target as Element | null)?.closest?.('a[data-edit-link]') as HTMLElement | null;
       if (!a) return closeLink();
-      e.preventDefault();
       void openLink(Number(a.dataset.editLink));
     });
   }
@@ -341,7 +356,7 @@
     if (linkPicked === null || !doc || !frame || !wrap) return;
     const a = doc.querySelector(`a[data-edit-link="${linkPicked}"]`);
     if (!a) return;
-    panelTop = frame.getBoundingClientRect().top - wrap.getBoundingClientRect().top + a.getBoundingClientRect().bottom * scale + 10;
+    panelTop = frame.getBoundingClientRect().top - wrap.getBoundingClientRect().top + a.getBoundingClientRect().bottom * scale * (around ? pageScale : 1) + 10;
   }
   async function openLink(i: number) {
     if (linkPicked !== i) closeLink();
@@ -409,7 +424,8 @@
 
 <svelte:window onresize={fit} />
 
-<section class="text-edit flex flex-col gap-3 rounded-xl border p-5" aria-labelledby="text-edit-title">
+<!-- A mail to readers on a phone: no second box around it, the width goes to the mail. -->
+<section class="text-edit flex flex-col gap-3 rounded-xl border p-5 {mail ? 'max-sm:border-0 max-sm:p-0' : ''}" aria-labelledby="text-edit-title">
   <h2 id="text-edit-title" class="sr-only">Text ändern</h2>
   <p class="m-0 text-sm text-muted-foreground">
     Klicken Sie in einen Text und tippen Sie; ein Klick auf einen {page ? 'verlinkten Knopf oder Link' : 'Link'} zeigt seine Adresse.
@@ -418,37 +434,59 @@
     {:else}
       Nur Texte und Links ändern sich, Aufbau und Gestaltung der Mail bleiben genau so. Fett und Kursiv gehen unter „HTML“.
     {/if}
+    {#if mail}
+      {#if page || blocks}
+        Logo und Fuß sehen Sie wie die Leser. Das Logo ändern Sie unter „Einstellungen“ → „Branding“, den Fuß unter „Einstellungen“ → „Kontakt und Rechtliches“.
+      {:else}
+        Den Fuß der Mail sehen Sie wie die Leser. Sie ändern ihn unter „Einstellungen“ → „Kontakt und Rechtliches“.
+      {/if}
+    {/if}
   </p>
 
   {#if failure}
-    <Meldung>{failure}</Meldung>
-    <div><Button type="button" variant="outline" onclick={() => void open()}>Erneut versuchen</Button></div>
+    <Ladefehler message={failure} retry={open} />
   {:else if !opened}
     <Laden form="vorschau" text="{thing} wird geöffnet …" />
   {:else}
-    <div class="relative" bind:this={wrap}>
-      <div class="overflow-x-auto rounded-lg border p-2 {head ? 'bg-[#f4f4f5]' : 'bg-muted/40'}">
-        {#if head}
-          <!-- As wide as the card inside the frame (600 px at most, 12 px of the frame's edge on each side). -->
-          <div class="mx-auto px-3 pt-6" style:max-width={width === 'phone' ? '375px' : '624px'}>
-            <!-- px-6 plus the field's own px-2: the title starts where the mail's text does (32 px). -->
-            <!-- flow-root: the field's bottom margin stays inside the white card. -->
-            <div class="flow-root rounded-t-lg bg-white px-6 pt-8 text-[#1f2937]" data-testid="text-edit-head">{@render head()}</div>
-          </div>
-        {/if}
+    <div class="relative" bind:this={wrap} bind:clientWidth={wrapWidth}>
+      {#snippet typed(framed: boolean)}
         <!-- Same origin so the page can read the typing; still no scripts (no allow-scripts, and the server's policy). -->
         <iframe
           bind:this={frame}
           title="{thing} zum Ändern"
-          src={opened.url}
+          src={opened!.url}
           sandbox="allow-same-origin"
           referrerpolicy="no-referrer"
           onload={loaded}
-          class="mx-auto block border-0 {head ? 'bg-[#f4f4f5]' : 'bg-white'}"
+          class="mx-auto block border-0 bg-white"
           style:height="{frameHeight}px"
-          style:width={width === 'phone' ? '375px' : '640px'}
+          style:width={framed ? '100%' : width === 'phone' ? '375px' : '640px'}
           style:max-width="100%"
         ></iframe>
+      {/snippet}
+      <div class="overflow-x-auto rounded-lg border p-2 {around ? 'bg-[#f4f4f5]' : 'bg-muted/40'}">
+        {#if around}
+          <!-- A reader page: its frame as on "Gestalten", the title and the content one types into inside. -->
+          <div bind:clientWidth={pageRoom}>
+            <div
+              class="mx-auto overflow-hidden rounded-lg bg-white text-[#1f2937]"
+              style:max-width={pageScale < 1 ? null : width === 'phone' ? '375px' : '600px'}
+              style:width={pageScale < 1 ? `${PAGE_CARD}px` : null}
+              style:transform={pageScale < 1 ? `scale(${pageScale})` : null}
+              style:transform-origin="top left"
+              style:margin={pageScale < 1 ? `0 ${-PAGE_CARD * (1 - pageScale)}px ${-pageHeight * (1 - pageScale)}px 0` : null}
+              bind:offsetHeight={pageHeight}
+              data-testid="text-edit-page"
+            >
+              <ReaderFrame frame={around} page>
+                {#if head}<div class="flow-root" data-testid="text-edit-head">{@render head()}</div>{/if}
+                {@render typed(true)}
+              </ReaderFrame>
+            </div>
+          </div>
+        {:else}
+          {@render typed(false)}
+        {/if}
       </div>
       {#if linkPicked !== null}
         <div bind:this={panel} class="absolute inset-x-2 z-20 flex scroll-mb-24 flex-col gap-1.5 rounded-lg border bg-background p-3 shadow-lg" style:top="{panelTop}px">

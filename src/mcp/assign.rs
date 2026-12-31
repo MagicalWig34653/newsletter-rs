@@ -4,7 +4,9 @@
 use super::{Ergebnis, Server, text};
 use crate::assign::{self, Actor, ObjectType, Outcome, Preview, Request};
 use crate::customer::Customer;
+use crate::list_filter::List;
 use crate::people::{self, Action};
+use crate::permissions::Scope;
 use crate::store::{StoreError, norm_key};
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
@@ -15,8 +17,14 @@ pub(super) fn tools() -> Vec<Value> {
             "name": "people",
             "title": "List people and their newsletters",
             "description": "All people with access to the administration, per person the newsletters and roles. Only for \
-                            people who manage all newsletters.",
-            "inputSchema": {"type": "object", "properties": {}},
+                            people who manage all newsletters. Filters as in the list \"Personen\" (with newsletter: \
+                            only that one); sentence says the filter in words.",
+            "inputSchema": {"type": "object", "properties": {
+                "search": {"type": "string", "description": "Part of name or e-mail address"},
+                "states": {"type": "array", "items": {"type": "string", "enum": ["active", "not_set_up", "blocked", "removed"]}},
+                "roles": {"type": "array", "items": {"type": "string"}, "description": "Role names (see roles)"},
+                "newsletter": {"type": "string", "description": "Name of the newsletter; only used with a filter"}
+            }},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }),
         json!({
@@ -143,12 +151,40 @@ impl Server {
             .ok_or_else(|| "Diese Person gibt es nicht (siehe people).".into())
     }
 
-    pub(super) async fn people(&self, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn people(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
-        let ids: Vec<u64> = sqlx::query_scalar("SELECT id FROM users ORDER BY name, id")
+        let mut ids: Vec<u64> = sqlx::query_scalar("SELECT id FROM users ORDER BY name, id")
             .fetch_all(self.store.pool())
             .await
             .map_err(|e| e.to_string())?;
+        // The list "Personen" shows one newsletter; here the same rule runs over each and unites the hits.
+        let mut sentence = String::new();
+        if ["search", "states", "roles"]
+            .iter()
+            .any(|k| !a[*k].is_null())
+        {
+            let customers = crate::customer::active(&self.store)
+                .await
+                .map_err(message)?;
+            let customers: Vec<u64> = match a["newsletter"].as_str() {
+                Some(name) => vec![find(&customers, name).map(|m| m.id)?],
+                None => customers.iter().map(|m| m.id).collect(),
+            };
+            let fields = [
+                ("search", "search"),
+                ("states", "states"),
+                ("roles", "roles"),
+            ];
+            let mut wanted = std::collections::HashSet::new();
+            for customer in customers {
+                let store = self.store.fuer(customer);
+                let data = super::list_filter::load(&store, List::People, &Scope::All).await?;
+                let filter = super::list_filter::filter(List::People, &data, a, &fields)?;
+                sentence = filter.sentence(List::People, &data);
+                wanted.extend(filter.ids(&data));
+            }
+            ids.retain(|id| wanted.contains(id));
+        }
         let mut data = Vec::new();
         let mut lines = Vec::new();
         for id in ids {
@@ -185,7 +221,10 @@ impl Server {
                     .collect::<Vec<_>>(),
             }));
         }
-        Ok((lines.join("\n"), json!({"people": data})))
+        Ok((
+            lines.join("\n"),
+            json!({"people": data, "sentence": sentence}),
+        ))
     }
 
     pub(super) async fn person_newsletters(&self, a: &Value, user: Option<u64>) -> Ergebnis {
