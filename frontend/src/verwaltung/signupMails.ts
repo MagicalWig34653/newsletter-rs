@@ -68,6 +68,8 @@ export type MailDetail = MailSummary & {
   footer_defaults?: { reason: string; contact: string; legal: string };
   /** The link the footer brings by itself, as its placeholder. */
   footer_link?: string | null;
+  /** "Neuer Abmelde-Link" only: the button stands once per newsletter a reader subscribes. */
+  several_newsletters?: boolean;
   /** Imprint or privacy policy are set but no longer shown in the mail. */
   legal_removed?: boolean;
   published_at: string | null;
