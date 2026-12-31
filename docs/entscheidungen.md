@@ -5092,3 +5092,12 @@ newsletter, both taken from the saved blocks. `{{newsletter}}` in the label stan
 without it gets „ – name“ appended. Preview and test mail list all newsletters.
 **Reason:** The acceptance found that label and help line were replaced by fixed words as soon as there were two
 newsletters. A separate editor for this case would be a second way to do the same thing.
+
+## 2026-12-31 – One „Neuer Abmelde-Link“ for all newsletters (card 7B2A7130)
+
+**Decision:** With several newsletters the mail exists once, with the first newsletter (standard, then oldest), whose
+version has always been the one sent. The list and MCP offer only that one; the others answer with a sentence pointing
+there. Texts stored for them earlier stay in the database, unused as before.
+**Reason:** One request on the unsubscribe page sends one mail with a button per subscription. An editor for a version
+that is never sent is a dead path; choosing a version by subscription would leave the other one unsent for every reader
+of both.

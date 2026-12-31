@@ -398,6 +398,14 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
         return Err(Error::NotFound);
     }
     let all = ctx.store.newsletter_liste().await?;
+    if let Some(first) = all.first()
+        && !has_mail(first.id, newsletter, kind)
+    {
+        return Err(Error::State(format!(
+            "Diese Mail gilt für alle Newsletter und wird bei „{}“ bearbeitet.",
+            first.name
+        )));
+    }
     let several = if kind == Kind::UnsubscribeLink && all.len() > 1 {
         all.iter().map(|n| n.name.clone()).collect()
     } else {
@@ -440,14 +448,22 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
     })
 }
 
-/// Confirmation and welcome mail of each newsletter the person may change.
+/// One request for new unsubscribe links gets one mail for all subscriptions, sent in the version of the first
+/// newsletter (`web::unsubscribe_link`): only that one exists.
+fn has_mail(first: u64, newsletter: u64, kind: Kind) -> bool {
+    kind != Kind::UnsubscribeLink || newsletter == first
+}
+
+/// Every mail and page of each newsletter the person may change.
 pub async fn list(ctx: &Ctx<'_>) -> Result<Vec<Value>, Error> {
     let mut out = Vec::new();
-    for n in ctx.store.newsletter_liste().await? {
+    let all = ctx.store.newsletter_liste().await?;
+    let first = all.first().map_or(0, |n| n.id);
+    for n in all {
         if !ctx.newsletters.contains(&n.id) {
             continue;
         }
-        for kind in Kind::ALL {
+        for kind in Kind::ALL.into_iter().filter(|&k| has_mail(first, n.id, k)) {
             out.push(target(ctx, n.id, kind).await?.summary(ctx.public_url));
         }
     }
