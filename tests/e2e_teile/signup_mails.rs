@@ -1620,3 +1620,84 @@ async fn signup_mails_edited_unsubscribe_button_stands_once_per_newsletter() {
     }
     assert!(sent.contains(&"k".repeat(43)), "{sent}");
 }
+
+/// One request gives one mail for all newsletters, sent in the version of the first one. So only that one is offered
+/// and can be changed, and it reaches a reader of the second newsletter only (card 7B2A7130).
+#[tokio::test]
+async fn signup_mails_unsubscribe_link_is_offered_once_for_all_newsletters() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let first_key = newsletter_key(&app, &chef, "unsubscribe_link").await;
+    let second = sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'kurse', 'Kurse')",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap()
+    .last_insert_id();
+    let second_key = format!("newsletter-{second}-unsubscribe_link");
+
+    let (status, list) = app.v_get(&chef, "signup-mails").await;
+    assert_eq!(status, 200, "{list}");
+    let keys: Vec<&str> = list["mails"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["kind"] == "unsubscribe_link")
+        .map(|m| m["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, [first_key.as_str()], "{list}");
+    let (status, v) = app
+        .v_get(&chef, &format!("signup-mails/{second_key}"))
+        .await;
+    assert_eq!(status, 409, "{v}");
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{second_key}"),
+            json!({"subject": "Nie verschickt", "text": "{{unsubscribe_link}}"}),
+        )
+        .await;
+    assert_eq!(status, 409, "{v}");
+    assert!(v.to_string().contains("alle Newsletter"), "{v}");
+
+    let reader = unique("second-only");
+    confirm(&app, &reader).await;
+    sqlx::query(
+        "UPDATE abos a JOIN contacts c ON c.id = a.contact_id SET a.newsletter_id = ?, a.unsubscribe_token = ? \
+         WHERE c.email = ?",
+    )
+    .bind(second)
+    .bind("k".repeat(43))
+    .bind(&reader)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    let subject = format!("Einmal {}", &unique("s")[..8]);
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{first_key}"),
+            json!({"subject": subject, "text": "Hier abmelden:\n\n{{unsubscribe_link}}"}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    app.ok_post(&chef, &format!("signup-mails/{first_key}/test"), json!({}))
+        .await;
+    app.ok_post(
+        &chef,
+        &format!("signup-mails/{first_key}/publish"),
+        json!({}),
+    )
+    .await;
+    let r = app
+        .post_json("/api/unsubscribe-link", json!({"email": reader}))
+        .await;
+    assert_eq!(r.status(), 200);
+    let id = app.mail_id(&reader, &subject).await;
+    let text = app.mail_text(&id).await;
+    assert!(
+        text.contains("Hier abmelden:") && text.contains(&"k".repeat(43)),
+        "{text}"
+    );
+}

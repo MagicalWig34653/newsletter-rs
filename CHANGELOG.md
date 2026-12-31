@@ -18,6 +18,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Behoben: Ein eigenes Logo-Bild in diesen Mails kommt auch in der verschickten Mail an.
 - Behoben: Bei mehreren Newslettern nimmt „Neuer Abmelde-Link“ Beschriftung und Hilfszeile aus den Bausteinen, je
   Newsletter einmal; Vorschau und Test-Mail zeigen das so, wie die Mail hinausgeht.
+- Behoben: „Neuer Abmelde-Link“ wird nur noch einmal angeboten, für alle Newsletter. Änderungen an der Mail eines
+  zweiten Newsletters kamen nie an.
 
 ### Behoben: Logo am Handy und bei großer Breite
 - „Rechts“ steht auch am Handy rechts.
