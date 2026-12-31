@@ -54,6 +54,7 @@ const misfits = [];
 /** The standard overview needs no scrolling: neither the page nor the long part inside it. */
 async function assertFits(name, { mayScroll = false } = {}) {
   await p.setViewportSize(DESKTOP);
+  const sheets = await p.evaluate(() => document.adoptedStyleSheets.length);
   for (const wide of [false, true]) {
     if (wide) await useWideFont(p);
     const m = await p.evaluate(() => {
@@ -72,6 +73,8 @@ async function assertFits(name, { mayScroll = false } = {}) {
     if (m.inner > 1 && !mayScroll) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
     if (m.side > 0) misfits.push(`${name}: scrolls sideways${wide ? ' (wide font)' : ''}`);
   }
+  // The pictures that follow show the real font again.
+  await p.evaluate((n) => (document.adoptedStyleSheets = document.adoptedStyleSheets.slice(0, n)), sheets);
 }
 
 /** The current state in four versions (desktop and phone, light and dark), with a line below the picture. */
