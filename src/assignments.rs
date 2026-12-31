@@ -313,7 +313,8 @@ impl Store {
                 actor.channel,
                 action,
                 ("contact", Some(person.id)),
-                &format!("{how}: {kind} „{name}“, {}", person.email),
+                // Never the address: the entry names the recipient by number.
+                &format!("{how}: {kind} „{name}“"),
                 now,
             )
             .await?;
@@ -428,14 +429,13 @@ impl Store {
                 action,
                 ("contact", Some(person.id)),
                 &format!(
-                    "{how}: Newsletter „{name}“{}, {}",
+                    "{how}: Newsletter „{name}“{}",
                     left.unsubscribed_at
                         .map(|d| format!(
                             " (abgemeldet seit {})",
                             german_time(d.and_utc()).format("%d.%m.%Y")
                         ))
-                        .unwrap_or_default(),
-                    person.email
+                        .unwrap_or_default()
                 ),
                 now,
             )

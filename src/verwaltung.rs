@@ -2763,18 +2763,16 @@ async fn empfaenger_daten(
             "kontakt.wieder_anmelden_ohne_bestaetigung" => "ohne Bestätigung wieder angemeldet",
             _ => "geändert",
         };
-        // Tag entries say which tag and how; the address at the end of the details is this page anyway.
+        // Tag entries say which tag and how.
         let details = z.get::<Option<String>, _>(3).unwrap_or_default();
-        let text = match details.rsplit_once(", ") {
-            Some((how, _))
-                if matches!(
-                    z.get::<String, _>(1).as_str(),
-                    "kontakt.tag_ohne_bestaetigung" | "kontakt.tag_bestaetigung_angefordert"
-                ) =>
-            {
-                format!("Von {wer} {how}")
-            }
-            _ => format!("Von {wer} {was}"),
+        let of_tag = matches!(
+            z.get::<String, _>(1).as_str(),
+            "kontakt.tag_ohne_bestaetigung" | "kontakt.tag_bestaetigung_angefordert"
+        );
+        let text = if of_tag && !details.is_empty() {
+            format!("Von {wer} {details}")
+        } else {
+            format!("Von {wer} {was}")
         };
         verlauf.push((z.get(0), json!({"art": "mitarbeiter", "text": text})));
     }

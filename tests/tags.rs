@@ -3486,7 +3486,7 @@ async fn assigning_without_confirmation_reaches_only_permitted_addresses_and_is_
     assert_eq!(done["queued"], 0, "{done}");
     assert_eq!(e.delivered().await.len(), before, "no mail");
     assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.tag_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung zugeordnet%Shop%ok@example.test%'").await,
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.tag_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung zugeordnet%Shop%' AND details NOT LIKE '%@%'").await,
         1
     );
     let again = e.post(Some(&w), ASSIGN, body).await.ok();
@@ -4751,7 +4751,8 @@ async fn resubscribing_asks_by_mail_and_only_the_click_subscribes() {
         .unwrap();
     assert_eq!(status, "subscribed");
     assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung' AND details LIKE '%left@example.test%'").await,
+        e.zahl("SELECT COUNT(*) FROM audit_log a JOIN contacts c ON c.id = a.object_id WHERE a.action = 'kontakt.wieder_anmelden_bestaetigung' \
+                AND c.email = 'left@example.test' AND a.details NOT LIKE '%@%'").await,
         1
     );
     // The one that did not click is still unsubscribed; asking again at once sends nothing new.
@@ -4813,7 +4814,7 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
     // The person confirmed before, so that stays the proof: it is not turned into "without confirmation".
     assert_eq!((status.as_str(), without), ("subscribed", false));
     assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung%left@example.test%'").await,
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung%' AND details NOT LIKE '%@%'").await,
         1
     );
 }
