@@ -149,6 +149,7 @@
       <textarea id="block-small" rows="5" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm" value={smallText} oninput={(e) => { emptied = !e.currentTarget.value; set({ text: e.currentTarget.value }); }} aria-invalid={error ? 'true' : undefined} aria-describedby="block-small-hint"></textarea>
       <p id="block-small-hint" class="m-0 text-xs text-muted-foreground">
         {#if block.part === 'link_fallback'}Ohne eigenen Text steht hier: „Falls der Knopf nicht geht:“ mit der Adresse des Knopfs.
+        {:else if block.part === 'reason'}Ohne eigenen Text kommt der übliche Satz mit dem Abmeldelink. Der Platzhalter in Klammern hinter dem Linktext ist der persönliche Link und muss stehen bleiben.
         {:else if block.part}Ohne eigenen Text kommen die Angaben aus den Einstellungen und ändern sich mit ihnen.
         {:else}Jede Zeile bleibt eine Zeile. [Linktext](https://…) wird ein Link.{/if}
       </p>

@@ -84,6 +84,37 @@ export function frameKinds(blocks: Block[]): Kind[] {
   ];
 }
 
+/** The footer of a newsletter as the server knows it: what its lines say, and written out for an own HTML mail. */
+export type DraftFooter = { lines: Record<'reason' | 'contact' | 'legal', string>; html: string; text: string; unsubscribe_code: string };
+
+/** Codes in a newsletter that the server fills in for each reader, by the names people see. */
+export const footerMarks = [
+  { code: '{{unsubscribe_link}}', label: 'Abmeldelink' },
+  { code: '{{footer_reason}}', label: 'Grund der Mail mit Abmeldelink' },
+  { code: '{{footer_contact}}', label: 'Kontakt' },
+  { code: '{{footer_legal}}', label: 'Impressum und Datenschutz' },
+];
+
+export const isFooterLine = (b: Block) => b.type === 'small' && (b.part === 'reason' || b.part === 'contact' || b.part === 'legal');
+
+/** Where the footer below a newsletter begins: its lines at the very end. */
+export function footerStart(blocks: Block[]): number {
+  let at = blocks.length;
+  while (at > 0 && isFooterLine(blocks[at - 1])) at--;
+  return at;
+}
+
+/** Whether a newsletter brings its own way to unsubscribe (`mail_blocks::footer`). */
+export const hasUnsubscribe = (blocks: Block[]) =>
+  blocks.some((b) => b.type === 'small' && b.part === 'reason' && !b.text?.trim()) || JSON.stringify(blocks).includes(footerMarks[0].code);
+
+/** New blocks of a newsletter with the footer it had, or the usual two lines. */
+export function withFooter(next: Block[], before: Block[] | null): Block[] {
+  if (next.some(isFooterLine) || hasUnsubscribe(next)) return next;
+  const kept = before ? before.slice(footerStart(before)) : [];
+  return [...next, ...(kept.length ? kept : [newBlock('small', 'reason'), newBlock('small', 'legal')])];
+}
+
 /** Whether the blocks are the whole mail, as the server decides it. */
 export const isWhole = (blocks: Block[] | null) => !!blocks?.some((b) => (b.type === 'page' && b.whole) || b.type === 'logo' || b.type === 'small');
 

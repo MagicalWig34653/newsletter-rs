@@ -31,7 +31,7 @@
   import TextVersion from '../mail-editor/TextVersion.svelte';
   import TextEdit from '../mail-editor/TextEdit.svelte';
   import DraftVersions from '../mail-editor/DraftVersions.svelte';
-  import type { Block } from '../mail-editor/blocks';
+  import { footerMarks, type Block } from '../mail-editor/blocks';
   import type { ReportLeft } from '../mail-editor/typed';
 
   let { id: routeId, resume = false }: { id: string; resume?: boolean } = $props();
@@ -616,7 +616,7 @@
     <div class="draft-grid page-scroll page-columns page-wide grid content-start gap-4 xl:items-start {editable && !neu ? 'xl:grid-cols-[minmax(0,1fr)_20rem]' : ''}">
       <!-- "Text ändern" for pasted HTML; the mail editor brings its own for a mail from blocks. -->
       {#snippet textEdit(width: 'phone' | 'desktop')}
-        <TextEdit {html} {text} {width} onshowtext={showPlain} onchange={(h, t) => ((html = h), (text = t))} />
+        <TextEdit {html} {text} {width} marks={footerMarks} onshowtext={showPlain} onchange={(h, t) => ((html = h), (text = t))} />
       {/snippet}
       {#snippet preview()}
         {#if neu || d}
@@ -624,7 +624,7 @@
         {/if}
       {/snippet}
       {#snippet plain()}
-        <TextVersion bind:text bind:textManual auto={!!blocks} behind={blocksIncomplete} error={feldFehler.text ?? null} title="Fassung ohne Gestaltung" />
+        <TextVersion bind:text bind:textManual auto={!!blocks} behind={blocksIncomplete} error={feldFehler.text ?? null} title="Fassung ohne Gestaltung" marks={footerMarks} note={footerMarks.slice(0, 2).some((m) => text.includes(m.code)) ? 'Für Mailprogramme ohne HTML. An der Stelle des Platzhalters steht beim Senden der persönliche Abmeldelink.' : undefined} />
       {/snippet}
       {#snippet recipients()}
         <DraftRecipients bind:picked {choices} {mayChoose} failed={tagsFailed} retry={loadTags} saved={savedTags} savedSentence={savedLabel} savedCount={d ? (resume ? d.bericht.pending : d.empfaenger_bei_freigabe) : null} savedExcluded={d && !resume ? d.excluded : []} beforeList={() => autosave.flush()} changed={audienceChanged} editable={!resume} isNew={neu} draftId={neu ? null : id} {busy} />
@@ -632,7 +632,7 @@
       {#if editable}
         <!-- Focus coming back from a dialog may scroll the column sideways by a few pixels; it never should. -->
         <div class="draft-edit flex min-w-0 flex-col gap-3 {neu ? 'mx-auto w-full max-w-[880px]' : ''}" onscroll={(e) => { if (e.currentTarget.scrollLeft) e.currentTarget.scrollLeft = 0; }}>
-          <MailEditor bind:this={editor} bind:blocks bind:html bind:text bind:textManual bind:incomplete={blocksIncomplete} bind:unstored bind:blockOpen compact toolbarSave={resume} settingsTarget={wide.current && !neu ? blockSlot : null} intro={neu ? 'Womit möchten Sie beginnen?' : null} startPrimary={neu && !hasContent} emptyExtra={neu ? fromTemplate : undefined} {preview} save={editorSave} onhistory={neu ? undefined : () => (versionsOpen = true)} textEdit={!blocks && html.trim() ? textEdit : undefined} htmlError={feldFehler.html ?? null} footerNote={allIds(picked).length ? 'Der Link zum Austragen kommt beim Senden automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Senden automatisch dazu.'} emptyNote={textOnly ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Erweitert“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
+          <MailEditor bind:this={editor} bind:blocks bind:html bind:text bind:textManual bind:incomplete={blocksIncomplete} bind:unstored bind:blockOpen footerOf={neu ? null : Number(id)} compact toolbarSave={resume} settingsTarget={wide.current && !neu ? blockSlot : null} intro={neu ? 'Womit möchten Sie beginnen?' : null} startPrimary={neu && !hasContent} emptyExtra={neu ? fromTemplate : undefined} {preview} save={editorSave} onhistory={neu ? undefined : () => (versionsOpen = true)} textEdit={!blocks && html.trim() ? textEdit : undefined} htmlError={feldFehler.html ?? null} footerNote={allIds(picked).length ? 'Der Link zum Austragen kommt beim Senden automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Senden automatisch dazu.'} emptyNote={textOnly ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Erweitert“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
           {#if feldFehler.blocks}<Meldung>{feldFehler.blocks}</Meldung>{/if}
           {#if neu}
             <div class="draft-new-foot flex flex-col gap-3">
