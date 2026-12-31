@@ -180,8 +180,8 @@ async fn people_filter_by_role_state_and_name_the_same_way_over_http_and_mcp() {
         (format!("roles={role}"), json!({"roles": ["Adresspflege"]})),
         ("search=muster".to_string(), json!({"search": "muster"})),
         (
-            format!("states=active&roles={role}"),
-            json!({"states": ["active"], "roles": ["Adresspflege"]}),
+            format!("states=not_set_up&roles={role}"),
+            json!({"states": ["not_set_up"], "roles": ["Adresspflege"]}),
         ),
     ] {
         let http = matching(&app, &w, "people", &query).await;
@@ -190,6 +190,22 @@ async fn people_filter_by_role_state_and_name_the_same_way_over_http_and_mcp() {
         assert_eq!(ids(&found, "people"), vec![mia], "{args}: {found}");
         assert_eq!(found["sentence"], http["sentence"], "{args}");
     }
+    // Whoever has not set up the access is shown as such in the list, so „Aktiv“ leaves them out.
+    let http = matching(&app, &w, "people", "states=active").await;
+    assert!(!ids(&http, "ids").contains(&mia), "{http}");
+    assert!(
+        !ids(
+            &call(&mut m, "people", json!({"states": ["active"]})),
+            "people"
+        )
+        .contains(&mia)
+    );
+    let http = matching(&app, &w, "people", "states=not_set_up").await;
+    assert_eq!(
+        http["sentence"], "Zustand „Noch nicht eingerichtet“",
+        "{http}"
+    );
+
     let http = matching(&app, &w, "people", "states=blocked").await;
     assert_eq!(
         (http["ids"].clone(), http["sentence"].clone()),
