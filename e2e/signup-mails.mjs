@@ -106,6 +106,17 @@ const HINTS = {
   'page-text-edit-refused': 'Seite „Anmeldeseite“, Reiter „Text ändern“. Hier prüfen: Eine ganz gelöschte Stelle wird nicht gespeichert; die Meldung sagt, was zu tun ist.',
   'page-text-edit-link': 'Seite „Link abgelaufen“, Reiter „Text ändern“. Hier prüfen: Die Adresse des Knopfs setzt das Programm selbst ein; das steht beim Antippen da.',
   'page-text-edit-published': 'Die Anmeldeseite, wie Leser sie sehen. Hier prüfen: Die unter „Text ändern“ getippten Wörter stehen da.',
+  'typing-fullscreen-confirm': 'Bestätigungs-Mail, „Text ändern“ im Vollbild. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-fullscreen-page-signup': 'Anmeldeseite, „Text ändern“ im Vollbild. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-confirm': 'Bestätigungs-Mail, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-welcome': 'Willkommens-Mail, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-unsubscribe-link': 'Mail „Abmelde-Link“, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-already-subscribed': 'Mail „Bereits angemeldet“, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-page-signup': 'Anmeldeseite, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-page-pending': 'Seite „Bitte bestätigen“, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-page-confirmed': 'Seite „Anmeldung bestätigt“, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-page-unsubscribed': 'Seite „Abgemeldet“, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
+  'typing-page-link-expired': 'Seite „Link abgelaufen“, Reiter „Text ändern“. Hier prüfen: Logo oben und Fuß unten stehen da wie beim Leser.',
   'page-published': 'Hier prüfen: Seite übernommen; Leser sehen ab jetzt diesen Stand.',
   'reader-pending': 'Hier prüfen: Die geänderte Seite „Bitte bestätigen“ direkt nach dem Eintragen.',
   'reader-confirmed': 'Hier prüfen: Die geänderte Seite „Anmeldung bestätigt“ nach dem Klick auf den Bestätigungslink.',
@@ -297,7 +308,7 @@ await p.getByLabel('Link zum Impressum').fill('https://praxis.example.test/impre
 await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
 await p.getByText('Gespeichert.').waitFor();
 // ---------------------------------------------------------------- contact details and logo: fill, errors, save
-const { post: adminPost } = await verwaltungsApi(p.context(), BASE);
+const { post: adminPost, get: adminGet } = await verwaltungsApi(p.context(), BASE);
 const logoPage = await newPage();
 await logoPage.setViewportSize({ width: 320, height: 128 });
 await logoPage.setContent('<body style="margin:0;background:#0054a3;color:#fff;font:bold 44px Arial;display:flex;height:128px;align-items:center;justify-content:center">Beispiel</body>');
@@ -443,6 +454,39 @@ for (const [kind, image] of [['welcome', 'frame-welcome'], ['unsubscribe_link', 
   const words = (await canvas.getByTestId('frame-foot').innerText()).replace(/\s+/g, ' ');
   for (const part of ['Beispielpraxis am Markt', 'Impressum', 'Datenschutz']) assert.ok(words.includes(part), `${kind}: the footer lacks „${part}“`);
   await shoot(p, image, { show: canvas });
+}
+// "Text ändern" shows every mail and page with the logo and footer of "Gestalten" (card F029C01E); those of
+// "Gestalten" are the sent mail's (tests/e2e_teile/text_edit.rs compares "Text ändern" with the sent mail).
+const words = async (node) => (await node.innerText()).replace(/\s+/g, ' ').trim();
+for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribed', 'page_signup', 'page_pending', 'page_confirmed', 'page_unsubscribed', 'page_link_expired']) {
+  const isPage = kind.startsWith('page_');
+  await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, kind)}`);
+  const canvas = p.getByTestId('mail-canvas');
+  const canvasLogo = canvas.locator('img').first();
+  await canvasLogo.waitFor();
+  const source = await canvasLogo.getAttribute('src');
+  const footer = kind === 'confirm' ? null : await words(canvas.getByTestId('frame-foot'));
+  await p.getByTestId('mail-editor').getByRole('button', { name: 'Text ändern', exact: true }).click();
+  const typing = p.frameLocator(`iframe[title="${isPage ? 'Seite' : 'Mail'} zum Ändern"]`);
+  await typing.locator('[data-edit-text]').first().waitFor();
+  if (isPage) {
+    const shown = p.getByTestId('text-edit-page');
+    assert.equal(await shown.getByTestId('frame-logo').locator('img').getAttribute('src'), source, `${kind}: another logo`);
+    assert.equal(await words(shown.getByTestId('frame-foot')), footer, `${kind}: another footer`);
+  } else {
+    assert.equal(await typing.locator('img').count(), 1, `${kind}: not exactly one logo`);
+    assert.equal(await typing.locator('img').getAttribute('src'), source, `${kind}: another logo`);
+    const foot = await words(typing.locator('td.nl-footer'));
+    if (footer) assert.equal(foot, footer, `${kind}: another footer`);
+    for (const part of ['Beispielpraxis am Markt', 'Impressum', 'Datenschutz']) assert.ok(foot.includes(part), `${kind}: the footer lacks „${part}“: ${foot}`);
+    assert.equal(await typing.locator('td.nl-footer [data-edit-text]').count(), 0, `${kind}: the footer can be typed into`);
+  }
+  await shoot(p, `typing-${kind.replaceAll('_', '-')}`, { show: p.getByRole('region', { name: 'Text ändern' }) });
+  if (IMAGES && (kind === 'confirm' || kind === 'page_signup')) {
+    await p.getByRole('button', { name: 'Vollbild', exact: true }).click();
+    await shoot(p, `typing-fullscreen-${kind.replaceAll('_', '-')}`, { full: false, sizes: [['rechner', DESKTOP]] });
+    await p.getByRole('button', { name: 'Vollbild beenden' }).click();
+  }
 }
 // The hint stands below the footer. Tapped while the footer ends below the edge of the screen, it must still be readable:
 // inside the window and not behind the bar at the bottom.
@@ -700,10 +744,10 @@ assert.ok((await aiWord.boundingBox()).width > 30, 'the locked AI help on a phon
 const phoneToolbar = await p.getByRole('toolbar', { name: 'Mail bearbeiten' }).boundingBox();
 assert.ok(phoneToolbar.height <= 100, `the toolbar takes ${phoneToolbar.height} px on a phone`);
 await p.setViewportSize(DESKTOP);
-// A logo at the top stands inset as in the standard, so no alignment button claims it; each choice shows in the canvas.
+// A logo at the top is in the bleed, "Links" from the start; each choice moves it sideways only (card EC0B2887).
 await part('Logo').click();
 const alignment = p.getByRole('group', { name: 'Ausrichtung' }).first();
-assert.equal(await alignment.locator('[aria-pressed="true"]').count(), 0, 'an alignment is pressed that the logo does not have');
+assert.equal(await alignment.getByRole('button', { name: 'Links' }).getAttribute('aria-pressed'), 'true');
 const offCentre = async () => {
   const [c, i] = [await card.boundingBox(), await canvas.locator('[data-testid="mail-block"] img').first().boundingBox()];
   return { left: i.x - c.x, right: c.x + c.width - (i.x + i.width) };
@@ -717,7 +761,7 @@ await p.waitForFunction(() => document.querySelector('[data-testid="mail-canvas"
 at = await offCentre();
 assert.ok(at.right < at.left, `right-aligned logo stands ${at.left} left, ${at.right} right`);
 const undoAlign = p.getByRole('button', { name: 'Rückgängig', exact: true });
-while (await alignment.locator('[aria-pressed="true"]').count()) await undoAlign.click();
+while ((await alignment.getByRole('button', { name: 'Links' }).getAttribute('aria-pressed')) !== 'true') await undoAlign.click();
 // On a phone the tapped part stays in view while it is changed.
 await p.setViewportSize(PHONE);
 await p.reload();
@@ -1288,13 +1332,13 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   // Title and content are one white card: no grey band between them.
   const gap = await frame.evaluate((f) => {
     const head = f.closest('section').querySelector('[data-testid="text-edit-head"]');
-    const card = f.contentDocument.querySelector('body > table table');
-    return f.getBoundingClientRect().top + card.getBoundingClientRect().top - head.getBoundingClientRect().bottom;
+    return f.getBoundingClientRect().top - head.getBoundingClientRect().bottom;
   });
   assert.ok(Math.abs(gap) <= 1, `${device}: ${gap} px between the title and the content`);
   // The fixed parts of the form (box to tick, sentence about unsubscribing) cannot be typed into.
   assert.equal(await typing.locator('[data-edit-text]').filter({ hasText: /Abmeldung ist jederzeit|☐/ }).count(), 0, 'a fixed part of the form is editable');
-  assert.doesNotMatch(await box.innerText(), /\bMail\b|HTML/, 'a page is called a mail');
+  // The frame's footer names an e-mail address; the page itself is never called a mail.
+  assert.doesNotMatch(await box.innerText(), /(?<!E-)\bMail\b|HTML/, 'a page is called a mail');
   // The title stands on the page here too.
   const title = box.getByLabel('Titel der Seite', { exact: true });
   assert.equal(await title.inputValue(), TITLE);
@@ -1333,7 +1377,8 @@ for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE], ['tablet',
   let under;
   for (let n = 0; n < 30 && under !== 'IFRAME'; n++) {
     await empty.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-    await frame.evaluate((f) => f.scrollIntoView({ block: 'nearest' }));
+    // Every other try the frame's edge instead: the sticky message above "Übernehmen" lies over the lower part.
+    if (n % 2) await frame.evaluate((f) => f.scrollIntoView({ block: 'nearest' }));
     await page.waitForTimeout(150);
     at = await empty.boundingBox();
     under = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x: at.x + at.width / 2, y: at.y + at.height / 2 });
@@ -1488,7 +1533,8 @@ for (const [label, value, name] of [['Mittig', 'center', 'logo-centre'], ['Recht
   await p.waitForFunction((v) => document.querySelector('[data-testid="mail-canvas"] .nl-logo')?.style.textAlign === v, value);
   await shoot(p, name, { prepare: atTop(part('Logo')), mark: part('Logo'), sizes: EVERY });
   const html = await sendSaved();
-  assert.match(html, new RegExp(`<p style="[^"]*text-align:${value}[^"]*"><img class="nl-logo"`), `${label} is not what the test mail shows`);
+  const cell = { center: /<td align="center" style="padding:0;/, right: /<td align="right" style="padding:0 \d+px 0 0;/, left: /<td style="padding:0 0 0 \d+px;/ }[value];
+  assert.match(html.slice(0, html.indexOf('class="nl-text"')), cell, `${label} is not what the test mail shows`);
   await shootMail(testTo, `[Test] ${sideSubject}`, `${name}-mail`);
 }
 await part('Hilfe zum Knopf').click();
@@ -1509,6 +1555,129 @@ await shoot(p, 'line-without-button', { prepare: atTop(part('Hilfe zum Knopf')),
 await p.getByRole('button', { name: 'Rückgängig', exact: true }).click();
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor();
+
+// Where the logo stands on "Gestalten" is where it stands in the mail that goes out, for a square and a wide one,
+// whatever is set, also after saving and loading again (card EC0B2887).
+{
+  // A change of settings asks for a sign-in that is only minutes old; a run with pictures takes longer than that.
+  await p.context().clearCookies();
+  await p.goto(`${BASE}/admin`);
+  await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
+  await p.getByRole('navigation', { name: 'Hauptnavigation' }).waitFor({ state: 'attached' });
+  const { post: adminPost, get: adminGet } = await verwaltungsApi(p.context(), BASE);
+  const picture = async (width, height, name) => {
+    const page = await newPage();
+    await page.setViewportSize({ width, height });
+    const colour = name.endsWith('dark') ? '#7fb2e5' : '#0054a3';
+    await page.setContent(`<body style="margin:0;background:${colour};height:${height}px;display:flex;align-items:center;justify-content:center;font:bold 18px system-ui;color:#fff">Logo</body>`);
+    const data = (await page.screenshot()).toString('base64');
+    await page.context().close();
+    const saved = await adminPost('media', { filename: `${name}.png`, data, alt_text: `Logo ${name}` });
+    return saved.medium?.id ?? saved.id;
+  };
+  const square = await picture(72, 72, 'logo-square');
+  const squareDark = await picture(72, 72, 'logo-square-dark');
+  const wide = await picture(320, 128, 'logo-wide');
+  const key = confirmKey;
+  const measure = (card, image) =>
+    Promise.all([card.boundingBox(), image.boundingBox()]).then(([c, i]) => ({
+      left: Math.round(i.x - c.x), top: Math.round(i.y - c.y), width: Math.round(i.width), height: Math.round(i.height),
+    }));
+  // The preview allows pictures over https only; this run serves plain http.
+  const mailPage = await (await browser.newContext({ bypassCSP: true })).newPage();
+  await mailPage.context().addCookies(await p.context().cookies());
+  const own = { [square]: wide, [wide]: square };
+  for (const [logo, dark] of [[square, squareDark], [wide, null]]) {
+    await adminPost('settings', { logo_media_id: String(logo), logo_dark_media_id: dark ? String(dark) : '' });
+    const detail = await adminGet(`signup-mails/${key}`);
+    const index = detail.current.blocks.findIndex((b) => b.type === 'logo');
+    let revision = detail.revision;
+    for (const align of [undefined, 'left', 'center', 'right']) {
+      for (const settings of [{}, { width: 48 }, { media: own[logo] }, { link: 'https://praxis.example.test/' }, { media: own[logo], width: 120, link: 'https://praxis.example.test/' }]) {
+        const blocks = structuredClone(detail.current.blocks);
+        Object.assign(blocks[index], settings, align ? { align } : {});
+        const what = `${logo === square ? 'square' : 'wide'} ${align ?? 'untouched'} ${JSON.stringify(settings)}`;
+        const saved = await adminPost(`signup-mails/${key}`, { ...detail.current, blocks, html: null, text_manual: false, revision });
+        revision = saved.revision;
+        const preview = await adminPost(`signup-mails/${key}/preview`, { ...detail.current, blocks, html: null });
+        await p.goto(`${BASE}/admin/reader-mails/${key}`);
+        const card = p.getByTestId('mail-canvas').getByRole('list', { name: 'Mail', exact: true });
+        const image = card.locator('.nl-logo img:visible').first();
+        await image.waitFor();
+        await image.evaluate((img) => img.decode());
+        const cardWidth = Math.round((await card.boundingBox()).width);
+        const canvasAt = await measure(card, image);
+        // The finished mail in a window as wide as the canvas card plus the space a mail leaves around it.
+        await mailPage.setViewportSize({ width: cardWidth + 24, height: 800 });
+        await mailPage.goto(`${BASE}${preview.url}`);
+        const sent = mailPage.locator('table.nl-card');
+        const sentImage = sent.locator('img:visible').first();
+        await sentImage.evaluate((img) => img.decode());
+        const mailAt = await measure(sent, sentImage);
+        for (const k of ['left', 'top', 'width', 'height']) {
+          assert.ok(Math.abs(canvasAt[k] - mailAt[k]) <= 1, `${what}: ${k} on the canvas ${JSON.stringify(canvasAt)}, in the mail ${JSON.stringify(mailAt)}`);
+        }
+        assert.equal(mailAt.top, 0, `${what}: not flush at the top`);
+        if (!align || align === 'left') assert.equal(mailAt.left, Math.round(mailAt.width / 2), `${what}: not half its width from the left`);
+      }
+    }
+  }
+  // Pictures: the top of "Gestalten" beside the top of the finished mail, one row per logo and setting.
+  if (IMAGES) {
+    const index = (await adminGet(`signup-mails/${key}`)).current.blocks.findIndex((b) => b.type === 'logo');
+    const shots = {};
+    for (const [logo, dark, shape] of [[square, squareDark, 'quadratisch'], [wide, null, 'breit']]) {
+      await adminPost('settings', { logo_media_id: String(logo), logo_dark_media_id: dark ? String(dark) : '' });
+      for (const [align, label] of [[undefined, 'Links'], ['center', 'Mittig'], ['right', 'Rechts']]) {
+        const detail = await adminGet(`signup-mails/${key}`);
+        const blocks = structuredClone(detail.current.blocks);
+        delete blocks[index].align;
+        Object.assign(blocks[index], align ? { align } : {});
+        await adminPost(`signup-mails/${key}`, { ...detail.current, blocks, html: null, text_manual: false, revision: detail.revision });
+        const preview = await adminPost(`signup-mails/${key}/preview`, { ...detail.current, blocks, html: null });
+        for (const [view, size] of [['rechner', DESKTOP], ['handy', PHONE], ['vollbild', DESKTOP]]) {
+          await p.setViewportSize(size);
+          for (const scheme of ['light', 'dark']) {
+            await p.emulateMedia({ colorScheme: scheme });
+            await mailPage.emulateMedia({ colorScheme: scheme });
+            await p.goto(`${BASE}/admin/reader-mails/${key}`);
+            const card = p.getByTestId('mail-canvas').getByRole('list', { name: 'Mail', exact: true });
+            await card.locator('.nl-logo img:visible').first().evaluate((img) => img.decode());
+            if (view === 'vollbild') await p.getByRole('button', { name: 'Vollbild', exact: true }).click();
+            await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+            await p.waitForTimeout(300);
+            const width = Math.round((await card.boundingBox()).width);
+            await mailPage.setViewportSize({ width: width + 24, height: 800 });
+            await mailPage.goto(`${BASE}${preview.url}`);
+            const sent = mailPage.locator('table.nl-card');
+            await sent.locator('img:visible').first().evaluate((img) => img.decode());
+            const top = async (page, el) => {
+              const b = await el.boundingBox();
+              return (await page.screenshot({ clip: { x: b.x, y: b.y, width: b.width, height: 170 } })).toString('base64');
+            };
+            (shots[`${view}-${scheme}`] ??= { width, rows: [] }).rows.push({ label: `Logo ${shape}, ${label}`, canvas: await top(p, card), sent: await top(mailPage, sent) });
+          }
+        }
+      }
+    }
+    const sheet = await (await browser.newContext()).newPage();
+    for (const [name, { width, rows }] of Object.entries(shots)) {
+      const [view, scheme] = name.split('-');
+      const where = { rechner: 'Rechner', handy: 'Handybreite', vollbild: 'Vollbild' }[view];
+      const img = (data) => `<img src="data:image/png;base64,${data}" style="display:block;width:${width}px;border:1px solid #9ca3af">`;
+      await sheet.setViewportSize({ width: width * 2 + 64, height: 600 });
+      await sheet.setContent(`<body style="margin:0;padding:20px;font:15px/1.4 system-ui;background:#e5e7eb;color:#111827">
+        <p style="margin:0 0 12px"><b>Bestätigungs-Mail, ${where}, ${scheme === 'dark' ? 'dunkel' : 'hell'}.</b> Hier prüfen: Das Logo steht links und rechts an derselben Stelle, oben ohne Abstand.</p>
+        <div style="display:grid;grid-template-columns:${width + 2}px ${width + 2}px;column-gap:20px;row-gap:6px">
+        <b>„Gestalten“</b><b>Fertige Mail</b>
+        ${rows.map((r) => `<span style="grid-column:1/-1;margin-top:8px">${r.label}</span>${img(r.canvas)}${img(r.sent)}`).join('')}</div></body>`);
+      await sheet.screenshot({ path: `${IMAGES}/logo-position-${view}-${scheme === 'dark' ? 'dunkel' : 'hell'}.png`, fullPage: true });
+    }
+    await sheet.context().close();
+    await p.emulateMedia({ colorScheme: 'light' });
+  }
+  await mailPage.context().close();
+}
 
 assert.deepEqual(errors, [], `browser errors: ${errors.join('\n')}`);
 await browser.close();

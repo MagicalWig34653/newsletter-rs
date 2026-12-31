@@ -455,6 +455,57 @@ pub async fn preview(
     Ok((target.sample_of(&t, ctx.public_url, ""), sender))
 }
 
+/// A reader mail or page as "Text ändern" frames it (card F029C01E).
+pub struct Typing {
+    page: bool,
+    values: Values,
+    footer: Footer,
+    accent: String,
+    font: &'static str,
+}
+
+impl Typing {
+    /// The document around blocks: a mail as it goes out; a page only its content, because the editor puts the
+    /// reader page's frame around it, as on "Gestalten".
+    pub fn blocks(&self, blocks: &[Block], content: &mut dyn FnMut(&Block) -> String) -> String {
+        if !self.page {
+            return render_for_typing(blocks, &self.values, &self.footer, &self.accent, content);
+        }
+        let body: String = blocks.iter().map(content).collect();
+        format!(
+            "<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n{}</head>\n\
+             <body style=\"margin:0;background:#ffffff;color:{INK};font-family:{};font-size:16px;line-height:1.6\">\n\
+             <div style=\"display:flow-root\">{body}</div></body>\n</html>\n",
+            crate::mail_blocks::narrow_css(&body),
+            self.font,
+        )
+    }
+
+    /// One's own HTML with the footer that goes out below it.
+    pub fn own_html(&self, marked: &str) -> String {
+        own_html_for_typing(marked, &self.footer)
+    }
+}
+
+pub async fn typing(
+    ctx: &Ctx<'_>,
+    newsletter: u64,
+    kind: Kind,
+    blocks: &[Block],
+) -> Result<Typing, Error> {
+    let mut target = target(ctx, newsletter, kind).await?;
+    let images = ctx.store.block_logos(&target.customer, blocks).await;
+    target.images.extend(images);
+    let (values, footer) = target.sample_values(ctx.public_url);
+    Ok(Typing {
+        page: kind.is_page(),
+        values,
+        footer,
+        accent: target.customer.color().to_string(),
+        font: crate::theme::mail_font(target.customer.font.as_deref()),
+    })
+}
+
 /// What the canvas of the confirmation mail shows besides its blocks: the lines from the settings as HTML pieces,
 /// and the text version with them filled in.
 pub async fn canvas_frame(

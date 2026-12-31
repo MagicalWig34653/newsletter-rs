@@ -6,6 +6,7 @@
 
 use super::{fehler, koerper, ok, stored_html, tor, vorschau_merken};
 use crate::mail_blocks::{self, Block, Context};
+use crate::signup_mails::service;
 use crate::text_edit::{self, Changes};
 use crate::web::St;
 use axum::body::Bytes;
@@ -27,6 +28,8 @@ struct Open {
     html: String,
     /// A mail from blocks sends them instead of HTML.
     blocks: Option<Value>,
+    /// The key of a mail or page under "Mails an Leser": it is shown with its logo and footer.
+    mail: Option<String>,
 }
 
 /// The one right of a request: blocks need what the canvas of "Gestalten" needs (also shown on "Mails an Leser"),
@@ -72,32 +75,111 @@ fn split_frame(blocks: Vec<Block>) -> (Vec<Block>, Vec<(usize, Block)>) {
     (content, frame)
 }
 
+/// The reader mail or page a request names, if the person may change it.
+async fn reader_mail(
+    a: &crate::web::App,
+    s: &crate::benutzer::Sitzung,
+    key: &str,
+    blocks: &[Block],
+) -> Result<service::Typing, Response> {
+    let not_found = || fehler(StatusCode::NOT_FOUND, "Diese Mail gibt es nicht.");
+    let (newsletter, kind) = service::parse_key(key).ok_or_else(not_found)?;
+    let own = super::signup_mails::newsletters(a, s).await?;
+    let store = a.o.store.fuer(s.mandant);
+    let ctx = service::Ctx {
+        store: &store,
+        public_url: &a.o.public_url,
+        newsletters: &own,
+    };
+    service::typing(&ctx, newsletter, kind, blocks)
+        .await
+        .map_err(|_| not_found())
+}
+
+/// What the frame shows, and what stands in the places one can type into.
+struct Marked {
+    html: String,
+    texts: Vec<String>,
+    links: Vec<String>,
+}
+
+/// A campaign draft, or one's own HTML of a reader mail: the places of `source` as they stand.
+fn marked_source(source: &str, frame: impl FnOnce(String) -> String) -> Marked {
+    let places = text_edit::read(source);
+    let words = |r| text_edit::text_of(source, r);
+    Marked {
+        html: frame(text_edit::annotate(source)),
+        texts: places.texts.iter().map(words).collect(),
+        links: places.links.iter().map(|l| words(&l.value)).collect(),
+    }
+}
+
+/// A reader mail or page from blocks: it is shown as it arrives, with one's places numbered block by block, as they
+/// are written back.
+fn marked_reader_mail(mail: &service::Typing, blocks: &[Block], ctx: &Context) -> Marked {
+    let (mut texts, mut links) = (vec![], vec![]);
+    let html = mail.blocks(blocks, &mut |b| {
+        let shown = mail_blocks::linked(std::slice::from_ref(b));
+        let html = mail_blocks::render_part(&shown[0], ctx);
+        let places = text_edit::read(&html);
+        let marked = text_edit::annotate_from(&html, texts.len(), links.len());
+        texts.extend(places.texts.iter().map(|r| text_edit::text_of(&html, r)));
+        links.extend(
+            places
+                .links
+                .iter()
+                .map(|l| text_edit::text_of(&html, &l.value)),
+        );
+        marked
+    });
+    Marked {
+        html: format!("{}{html}", text_edit::MARKER),
+        texts,
+        links,
+    }
+}
+
 pub(super) async fn open(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some(right(&body)));
     let b: Open = koerper!(body);
-    let html = match &b.blocks {
-        Some(value) => match read_blocks(&a, s.mandant, value).await {
-            // An embedded image loads by its link here, as on the canvas.
-            Ok((blocks, ctx)) => {
-                mail_blocks::render_html(&mail_blocks::linked(&split_frame(blocks).0), &ctx)
+    let marked = match &b.blocks {
+        Some(value) => {
+            let (blocks, ctx) = match read_blocks(&a, s.mandant, value).await {
+                Ok(v) => v,
+                Err(r) => return r,
+            };
+            match &b.mail {
+                Some(key) => match reader_mail(&a, &s, key, &blocks).await {
+                    Ok(mail) => marked_reader_mail(&mail, &blocks, &ctx),
+                    Err(r) => return r,
+                },
+                // An embedded image loads by its link here, as on the canvas.
+                None => {
+                    let content = mail_blocks::linked(&split_frame(blocks).0);
+                    marked_source(&mail_blocks::render_html(&content, &ctx), |m| m)
+                }
             }
-            Err(r) => return r,
+        }
+        None if b.html.trim().is_empty() => {
+            return fehler(StatusCode::UNPROCESSABLE_ENTITY, NO_HTML);
+        }
+        None => match &b.mail {
+            Some(key) => match reader_mail(&a, &s, key, &[]).await {
+                Ok(mail) => marked_source(&b.html, |m| mail.own_html(&m)),
+                Err(r) => return r,
+            },
+            None => marked_source(&b.html, |m| m),
         },
-        None => b.html,
     };
-    if html.trim().is_empty() {
-        return fehler(StatusCode::UNPROCESSABLE_ENTITY, NO_HTML);
-    }
-    let marked = text_edit::annotate(&html);
-    let token = match vorschau_merken(&a.o.store, s.benutzer.id, &marked, (a.o.clock)()).await {
+    let token = match vorschau_merken(&a.o.store, s.benutzer.id, &marked.html, (a.o.clock)()).await
+    {
         Ok(t) => t,
         Err(e) => return super::failure("Prepare text change", e),
     };
-    let places = text_edit::read(&html);
     ok(json!({
         "url": format!("/admin/text-edit/{token}"),
-        "texts": places.texts.iter().map(|r| text_edit::text_of(&html, r)).collect::<Vec<_>>(),
-        "links": places.links.iter().map(|l| text_edit::text_of(&html, &l.value)).collect::<Vec<_>>(),
+        "texts": marked.texts,
+        "links": marked.links,
     }))
 }
 

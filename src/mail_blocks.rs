@@ -934,11 +934,11 @@ pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
                     }
                 }
             }
-            // A logo at the very top stands where the sent mail has it: flush, half its width from the left.
-            if matches!(b, Block::Logo { align: None, .. })
+            // A logo at the very top stands where the sent mail has it: flush at the upper edge.
+            if let Block::Logo { align, .. } = b
                 && blocks[..i].iter().all(|x| matches!(x, Block::Page { .. }))
             {
-                html = flush_logo(&html, blocks);
+                html = flush_logo(&html, blocks, align.unwrap_or_default());
             }
             for (depth, frame) in look.frames.iter().enumerate().skip(around).rev() {
                 let open = [
@@ -954,14 +954,19 @@ pub fn canvas_parts(blocks: &[Block], ctx: &Context) -> Vec<String> {
         .collect()
 }
 
-/// The canvas form of the logo row of a finished mail: out of the card's side padding (the editor drops the top one). `--reader-side` is the inset the
-/// editor gives a narrow card, as the mail does on a phone.
-fn flush_logo(html: &str, blocks: &[Block]) -> String {
-    let width = html
-        .split_once(" width=\"")
-        .and_then(|(_, rest)| rest.split_once('"'))
-        .and_then(|(w, _)| w.parse::<u32>().ok());
-    let (Some(width), Some(start)) = (width, html.find("<img ")) else {
+/// The canvas form of the logo row of a finished mail: out of the card's side padding (the editor drops the top one).
+/// `--reader-side` is the inset the editor gives a narrow card, as the mail does on a phone.
+fn flush_logo(html: &str, blocks: &[Block], align: Align) -> String {
+    let number = |attribute: &str| {
+        html.split_once(attribute)
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .and_then(|(w, _)| w.parse::<u32>().ok())
+    };
+    // The newsletter's logo in a chosen width keeps its own `width` attribute behind that one.
+    let width = number(" data-width=\"").or_else(|| number(" width=\""));
+    // The link around the image belongs to it.
+    let start = html.find("<a ").into_iter().chain(html.find("<img ")).min();
+    let (Some(width), Some(start)) = (width, start) else {
         return html.to_string();
     };
     let Some(image) = html[start..].strip_suffix("</p>\n") else {
@@ -972,9 +977,15 @@ fn flush_logo(html: &str, blocks: &[Block]) -> String {
     let margin = format!(
         "0 calc(-1 * var(--reader-side, {r}px)) {t}px calc(-1 * var(--reader-side, {l}px))"
     );
+    let half = width / 2;
+    let side = match align {
+        Align::Left => format!("padding-left:{half}px;"),
+        Align::Center => String::new(),
+        Align::Right => format!("padding-right:{half}px;"),
+    };
     format!(
-        "<p style=\"margin:{margin};padding-left:{}px;font-size:0;line-height:0\">{image}</p>\n",
-        width / 2
+        "<p class=\"nl-logo\" style=\"margin:{margin};{side}text-align:{};font-size:0;line-height:0\">{image}</p>\n",
+        align_css(align)
     )
 }
 
@@ -1248,7 +1259,11 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
             let align = align_css(align.unwrap_or_default());
             let inner = match ctx.images.get(media) {
                 Some(r) => {
-                    let w = width.map_or(r.width.clamp(1, 180), u32::from);
+                    // Without a chosen width the size the mail fits it into.
+                    let w = width.map_or_else(
+                        || crate::signup_mails::logo_size(r.width, r.height).0,
+                        u32::from,
+                    );
                     format!(
                         "<img src=\"{}\" alt=\"{}\" width=\"{w}\" style=\"max-width:100%;height:auto;border:0\">",
                         crate::util::html_escape(&r.link),

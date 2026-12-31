@@ -4814,7 +4814,6 @@ had to give way:
   allows. No second place for keys.
 - **The domain cards use the shared status symbols** („Status überall als Symbol mit Wort“, 1.1.1).
 
-
 ## 2026-12-29 – A tag proof only settles a form entry of a subscriber (card C4B59ABC)
 
 - **Decision:** a form with a tag answers without a mail only for a confirmed subscriber. Somebody who holds the tag
@@ -4970,7 +4969,6 @@ where the editor's column scrolls by itself (`.page-scroll`) is gone.
 **Reason:** On „Mails an Leser“ the window scrolls, the toolbar sticks there too and covered the top of the settings.
 The browser tests check what a click at the top of the settings hits.
 
-
 ## 2026-12-30 – Newsletter switch stores first, like sign-out (card 6CB24D04)
 
 **Decision:** switching the newsletter runs the same checks as „Abmelden“: a draft that saves by itself is stored first
@@ -4986,6 +4984,23 @@ was already remembered; who stayed lost the draft from view and the last input, 
   “Draft envelopes show the saved mail” above. Sends keep their envelopes.
 - **Reason:** Lino accepted the tiles (review on 26.12.), and every function exists exactly once. What the fix asked
   for stays: a draft shows its own mail, also with pasted HTML (`e2e/ui-fixes.mjs`).
+
+## 2026-12-30 – „Text ändern“ zeigt Mails und Seiten an Leser mit Logo und Fuß (Karte F029C01E)
+
+**Entscheidung:** Für Mails baut der Server das Dokument für „Text ändern“ mit denselben Funktionen wie die verschickte
+Mail; nur die Inhaltsbausteine sind zum Tippen markiert, Logo und Fuß nicht. Seiten bekommen um ihren Inhalt denselben
+Rahmen wie „Gestalten“. Eigenes HTML bekommt kein Logo, aber den Fuß, den der Versand darunter setzt. „Text ändern“ bei
+Entwürfen bleibt unverändert.
+**Grund:** Lino, 30.12.: „Hier fehlen wieder Logo und so“. Eine zweite Nachbildung würde von der Mail abweichen; der Fuß
+unter eigenem HTML gehört zu dem, was ankommt.
+
+## 2026-12-30 – Ein Logo oben bleibt im Anschnitt (Karte EC0B2887)
+
+**Entscheidung:** Steht das Logo als erster Baustein, sitzt es immer bündig an der Oberkante. Die Ausrichtung verschiebt
+es nur waagrecht: links und rechts mit halber Logobreite Abstand zum Rand, mittig in der Mitte. Ersetzt „ohne
+Ausrichtung im Anschnitt, mit Ausrichtung eingerückt“; auch schon gespeicherte Mails mit gesetzter Ausrichtung sitzen
+wieder oben. Weiter unten stehende Logos bleiben wie bisher.
+**Grund:** Lino, 30.12.: „Sobald ich was an dem Logo ändere, rutscht das aus dem Anschnitt“.
 
 ## 2026-12-24 – HIG-Prüfung der Laborglas-Seiten (Karte 84A94CEE)
 
