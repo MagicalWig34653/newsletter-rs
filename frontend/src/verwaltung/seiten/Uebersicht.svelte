@@ -1,7 +1,7 @@
 <script lang="ts">
   import { segmented } from '../segmented';
   import { MediaQuery } from 'svelte/reactivity';
-  import { ChevronDown, Plus } from '@lucide/svelte';
+  import { Plus } from '@lucide/svelte';
   import { onMount, tick, untrack } from 'svelte';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Button } from '$lib/components/ui/button';
@@ -66,8 +66,6 @@
     setup_tasks?: SetupTask[];
   };
   let d = $state<Daten | null>(null);
-  // „Zahlen und Verlauf“: the charts and tiles, closed until asked for (card BB05585F).
-  let figures = $state(false);
   const mayWrite = $derived(app.darf('versand.bearbeiten'));
   /** „heute, 19:09“ for today, otherwise date and time. */
   const savedWhen = (at: string) => (datum(at) === datum(new Date().toISOString().slice(0, 19)) ? `heute, ${zeit(at).split(', ')[1]}` : zeit(at));
@@ -160,6 +158,8 @@
   // One write after the other, so the last arrangement wins.
   let writes: Promise<unknown> = Promise.resolve();
   const tiles = $derived(layout?.tiles ?? STANDARD);
+  // Without its tile (removed by the person) the started newsletter offers no "Weiterschreiben" on the page.
+  const draftShown = $derived(statistics.simple || tiles.some((t) => t.id === 'started_draft'));
   // Same condition as the grip in TileFrame.
   const dragging = new MediaQuery('(min-width: 1024px) and (pointer: fine)');
   const arrangeHelp = $derived(
@@ -200,13 +200,9 @@
     if (!editing || !grid || !page || !normalTop || window.innerWidth < 1024) return void (tooTall = false);
     const rows = new Set([...grid.querySelectorAll<HTMLElement>('[data-testid="tile"]')].map((t) => t.offsetTop));
     const bar = grid.querySelector<HTMLElement>('[data-testid="tile"] > [role="group"]')?.offsetHeight ?? 0;
-    // The tiles as arranged must fit the window; they open below the cards, so only they count (card BB05585F).
-    const height = grid.offsetHeight - rows.size * (bar + 14);
+    const hint = page.querySelector<HTMLElement>('[data-testid="too-tall"]');
+    const height = page.scrollHeight - rows.size * (bar + 14) - (hint ? hint.offsetHeight + 12 : 0);
     tooTall = height > window.innerHeight - normalTop - 12 + 4;
-  }
-  function toggleFigures() {
-    figures = !figures;
-    if (!figures && editing) edit(false);
   }
   function edit(on: boolean) {
     if (on && !editing) normalTop = scroller()?.getBoundingClientRect().top ?? normalTop;
@@ -238,7 +234,8 @@
   }
   async function add(id: string) {
     const sizes = entryOf(id)?.sizes ?? ['s'];
-    save([...tiles, { id, size: sizes[0] }]);
+    // The started newsletter comes back over the whole width, as in the standard.
+    save([...tiles, { id, size: id === 'started_draft' ? 'l' : sizes[0] }]);
     adding = false;
     edit(true);
     announcement = `${entryOf(id)?.name} hinzugefügt.`;
@@ -261,6 +258,8 @@
   });
   // The simple view has no tiles to arrange; switching to it while arranging leaves the arrangement as saved.
   const arranging = $derived(editing && !statistics.simple);
+  /** The tile of the started newsletter takes room only with one, or while arranging. */
+  const shown = (tile: Tile, d: Daten) => tile.id !== 'started_draft' || (mayWrite && (editing || d.open_draft !== null));
   const hasCharts = $derived(tiles.some((t) => t.id.endsWith('_chart')));
 
   // An installation nobody has named yet is called "Standard"; that is no sender.
@@ -293,7 +292,8 @@
     },
     next_send: null,
     hat_entwurf: true,
-    open_draft: { id: 0, subject: 'Newsletter der Beispielpraxis', saved_at: '2026-12-14T10:00:00' },
+    // Short, and saved today: the usual line, so the placeholder does not wrap where the content will not.
+    open_draft: { id: 0, subject: 'Unser Newsletter', saved_at: new Date().toISOString().slice(0, 19) },
     drafts: { total: 1, ready: 0 },
     heute_gesendet: 1234,
     new_subscribers_30d: 123,
@@ -310,7 +310,7 @@
   <!-- Writing is possible while the numbers load and when they fail. Primary unless a started draft or the missing
        mail server is the next step. -->
   {#if mayWrite}
-    <Button variant={d?.open_draft || d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1" href={href('/drafts/new')}>Neuen Newsletter schreiben</Button>
+    <Button variant={(d?.open_draft && draftShown) || d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1" href={href('/drafts/new')}>Neuen Newsletter schreiben</Button>
   {/if}
 {/snippet}
 
@@ -364,7 +364,6 @@
 {/snippet}
 
 {#snippet lastSend(d: Daten, size: Size, loadingCharts: boolean, mailServerMissing: boolean)}
-  <div class="flex min-w-0 flex-col">
   <section class="{card} {size === 'l' ? sendCard : ''} flex flex-col justify-center px-5 py-[18px] max-[359px]:px-4 sm:py-3.5" aria-labelledby="last-send-title" data-testid="last-send">
     {#if d.letzter_versand}
       {@const l = d.letzter_versand}
@@ -413,18 +412,14 @@
       </div>
     {/if}
   </section>
-  {#if d.next_send}
-    <p class="m-0 mt-2.5 px-5 text-sm break-words" data-testid="next-send">
-      Nächster Versand: <span class="laden-wert"><StatusLabel status="waiting" word={d.next_send.zustand} /></span> · {#if app.darf('versand.lesen')}<a class="quiet-link" href={href(`/campaigns/${d.next_send.id}`)}>{d.next_send.betreff}</a>{:else}{d.next_send.betreff}{/if}
-    </p>
-  {/if}
-  </div>
 {/snippet}
 
 {#snippet tileContent(tile: Tile, d: Daten, mailServerMissing: boolean, loadingCharts: boolean)}
   <!-- No recipients at all yet: the zeros step back, the next step is stated below. -->
   {@const nobody = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0}
-  {#if tile.id === 'subscribed'}
+  {#if tile.id === 'started_draft'}
+    {@render draftTile(d, mailServerMissing)}
+  {:else if tile.id === 'subscribed'}
     {@render figureCard('Angemeldet', d.angemeldet, `${d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter`, '?status=angemeldet', 'subscribed', true, nobody)}
   {:else if tile.id === 'pending'}
     {@render figureCard('Unbestätigt', d.unbestaetigt, `${d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung`, '?status=unbestaetigt', 'pending', false, nobody)}
@@ -451,6 +446,8 @@
         <span class="text-sm">Dauerhaft ausgeschlossen: {zahl(d.bereinigt)}</span>
       </section>
     {/if}
+  {:else if loadingCharts}
+    <Skeleton class="h-28 w-full" />
   {:else if tile.id === 'running_send' || tile.id === 'drafts' || tile.id === 'log' || tile.id === 'domains'}
     <ExtraTile id={tile.id} send={d.letzter_versand} drafts={d.drafts} changed={laden} />
   {/if}
@@ -458,7 +455,7 @@
 
 {#snippet inhalt(d: Daten, mailServerMissing = false, loadingCharts = false)}
   <h2 class="sr-only">Auf einen Blick</h2>
-  {#if tiles.length === 0}
+  {#if !tiles.some((t) => shown(t, d))}
     <section class="{card} flex flex-col items-start gap-3 px-5 py-6" data-testid="overview-empty">
       <h2 class="m-0">Ihre Übersicht ist leer</h2>
       <p class="m-0 text-muted-foreground">Holen Sie sich Kacheln zurück oder nehmen Sie wieder den Standard. Hinweise stehen weiter oben.</p>
@@ -470,6 +467,7 @@
   {/if}
   <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" bind:this={grid} data-testid="tiles">
     {#each tiles as tile, index (tile.id)}
+      {#if shown(tile, d)}
       <TileFrame
         {tile}
         {index}
@@ -484,6 +482,7 @@
       >
         {@render tileContent(tile, d, mailServerMissing, loadingCharts)}
       </TileFrame>
+      {/if}
     {/each}
   </div>
   {#if !loadingCharts}
@@ -492,10 +491,14 @@
   {/if}
 {/snippet}
 
-{#snippet openDraft(d: Daten, mailServerMissing: boolean)}
+{#snippet noWriteRight()}
   {#if !mayWrite}
     <Meldung art="warnung">Einen Newsletter schreiben darf eine Person mit dem Recht „Versand bearbeiten“.</Meldung>
   {/if}
+{/snippet}
+
+{#snippet openDraft(d: Daten, mailServerMissing: boolean)}
+  {@render noWriteRight()}
   {#if d.open_draft && mayWrite}
     <section class="{card} px-5 py-4" data-testid="open-draft">
       <p class="m-0 text-sm text-muted-foreground">Angefangen</p>
@@ -508,56 +511,49 @@
   {/if}
 {/snippet}
 
-{#snippet cards(d: Daten, mailServerMissing = false)}
-  {@const l = d.letzter_versand}
-  {@const nobody = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0}
-  <div class="flex flex-col gap-4">
-    {@render openDraft(d, mailServerMissing)}
-    <section class="{card} px-5 py-4" data-testid="last-sent">
-      {#if l}
-        <p class="m-0 text-sm text-muted-foreground">{l.status === 'done' ? 'Zuletzt gesendet' : 'Letzter Versand'} · <span class="laden-wert">{l.status === 'done' ? datum(l.fertig ?? l.freigegeben).replace(/\d{4}$/, '') : l.zustand}</span></p>
-        <h2 class="{subject} break-words"><span class="laden-wert">{l.betreff}</span></h2>
-        <div class="mt-1 flex flex-wrap items-center justify-between gap-2">
-          <span><span class="laden-wert">{zahl(l.gesendet)} von {zahl(l.gesendet + l.offen + l.fehlgeschlagen)} zugestellt</span></span>
-          {#if app.darf('versand.lesen')}<a class="quiet-link inline-flex min-h-11 items-center" href={href(`/campaigns/${l.id}`)}>Bericht ›</a>{/if}
-        </div>
-      {:else}
-        <!-- As high as with a send, so that nothing below moves when the content arrives (card 23B1B90B). -->
-        <div class="min-h-[5.775rem]">
-          <h2 class="m-0 text-lg">Noch kein Newsletter gesendet.</h2>
-          {#if mayWrite && !d.hat_entwurf && !mailServerMissing}<p class="m-0 mt-1 text-muted-foreground">Schreiben Sie den ersten. Vor dem Senden bekommen Sie eine Test-Mail.</p>{/if}
-        </div>
-      {/if}
-      {#if d.next_send}
-        <p class="m-0 mt-2 border-t pt-2 text-sm break-words" data-testid="next-send">
-          Nächster Versand: <span class="laden-wert">{d.next_send.zustand}</span> · {#if app.darf('versand.lesen')}<a class="quiet-link" href={href(`/campaigns/${d.next_send.id}`)}>{d.next_send.betreff}</a>{:else}{d.next_send.betreff}{/if}
-        </p>
-      {/if}
+<!-- "Ausführlich": the started newsletter as a tile. One row where there is room, so the figures stay in view. -->
+{#snippet draftTile(d: Daten, mailServerMissing: boolean)}
+  {#if d.open_draft && mayWrite}
+    <section class="{card} flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3" data-testid="open-draft">
+      <div class="min-w-0 max-sm:w-full">
+        <p class="m-0 text-sm text-muted-foreground">Angefangen · Gespeichert <span class="laden-wert">{savedWhen(d.open_draft.saved_at)}</span></p>
+        <h2 class="{subject} break-words"><span class="laden-wert">{d.open_draft.subject}</span></h2>
+      </div>
+      <Button variant={mailServerMissing ? 'outline' : 'default'} class="h-11 max-sm:w-full" href={href(`/drafts/${d.open_draft.id}`)}>Weiterschreiben</Button>
     </section>
-    <section class="{card} px-5 py-4" data-testid="recipients-card">
-      {#if nobody}
+  {:else}
+    <!-- Only seen while arranging: without a started draft the tile takes no room. -->
+    <section class="{card} px-5 py-3" data-testid="open-draft-empty">
+      <p class="m-0 text-sm text-muted-foreground">Angefangen</p>
+      <p class="m-0">Gerade ist nichts angefangen. Ein gespeicherter Entwurf steht dann hier.</p>
+    </section>
+  {/if}
+{/snippet}
+
+<!-- What stands above the tiles of "Ausführlich" whatever the person arranged. -->
+{#snippet fixedLines(d: Daten)}
+  {@render noWriteRight()}
+  {#if d.next_send}
+    <p class="{card} m-0 mb-3 px-5 py-3 text-sm break-words" data-testid="next-send">
+      Nächster Versand: <span class="laden-wert"><StatusLabel status="waiting" word={d.next_send.zustand} /></span> · {#if app.darf('versand.lesen')}<a class="quiet-link" href={href(`/campaigns/${d.next_send.id}`)}>{d.next_send.betreff}</a>{:else}{d.next_send.betreff}{/if}
+    </p>
+  {/if}
+  {#if d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0}
+    <section class="{card} mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3" data-testid="no-recipients">
+      <div class="min-w-0 flex-1 basis-72">
         <h2 class="m-0 text-lg">Noch keine Empfänger.</h2>
-        <p class="m-0 mt-1 text-muted-foreground">Legen Sie ein Anmeldeformular an oder importieren Sie eine vorhandene Liste.</p>
-        <div class="mt-3 flex flex-wrap gap-2">
-          {#if app.darf('kontakte.lesen')}<Button variant="outline" class="max-lg:h-11" href={href('/forms')}>Formular anlegen</Button>{/if}
-          {#if app.darf('import.ausfuehren')}<Button variant="outline" class="max-lg:h-11" href={href('/import')}>Liste importieren</Button>{/if}
-        </div>
-      {:else}
-        <!-- The link stays beside the text: whether it wraps must not depend on how long the number is. -->
-        <div class="flex items-center justify-between gap-2">
-          <span class="min-w-0"><b class="figure mr-1.5 text-[26px]" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></b>{d.angemeldet === 1 ? 'Person bekommt' : 'Personen bekommen'} den Newsletter</span>
-          <a class="quiet-link inline-flex min-h-11 shrink-0 items-center" href={href('/recipients?status=angemeldet')}>Empfänger ›</a>
-        </div>
-      {/if}
-      <div class="mt-2 border-t pt-1">
-        <button type="button" class="quiet-link inline-flex min-h-11 cursor-pointer items-center gap-1.5" aria-expanded={figures} data-testid="figures-toggle" onclick={toggleFigures}>{figures ? 'Zahlen und Verlauf verbergen' : 'Zahlen und Verlauf anzeigen'}<ChevronDown size={16} class={figures ? 'rotate-180' : ''} aria-hidden="true" /></button>
+        <p class="m-0 text-sm text-muted-foreground">Legen Sie ein Anmeldeformular an oder importieren Sie eine vorhandene Liste.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        {#if app.darf('kontakte.lesen')}<Button variant="outline" class="max-lg:h-11" href={href('/forms')}>Formular anlegen</Button>{/if}
+        {#if app.darf('import.ausfuehren')}<Button variant="outline" class="max-lg:h-11" href={href('/import')}>Liste importieren</Button>{/if}
       </div>
     </section>
-  </div>
+  {/if}
 {/snippet}
 
 {#snippet figureControls()}
-  <div class="mt-4 mb-3 flex flex-wrap items-center justify-end gap-2">
+  <div class="mb-3 flex flex-wrap items-center justify-end gap-2">
     {#if editing}
       <p class="m-0 w-full text-sm text-muted-foreground">{arrangeHelp}</p>
       <Button variant="outline" class="max-lg:h-11" onclick={() => (adding = true)}><Plus aria-hidden="true" />Kachel hinzufügen</Button>
@@ -614,7 +610,16 @@
 {#if fehler}
   <div class="mx-auto w-full max-w-[880px]"><Ladefehler text={statistics.simple ? 'Die Zahlen konnten nicht geladen werden. Ihr Newsletter arbeitet weiter.' : fehler} erneut={laden} /></div>
 {:else if !d}
-  <div class="page-scroll mx-auto w-full max-w-[880px]"><Laden form="kacheln">{#if statistics.simple}<SimpleOverview data={BEISPIEL} tile={figureCard} />{:else}{@render cards(BEISPIEL)}{/if}</Laden></div>
+  <div class="page-scroll mx-auto w-full max-w-[880px]">
+    <Laden form="kacheln">
+      {#if statistics.simple}
+        <SimpleOverview data={BEISPIEL} tile={figureCard} />
+      {:else}
+        {@render figureControls()}
+        {@render inhalt(BEISPIEL, false, true)}
+      {/if}
+    </Laden>
+  </div>
 {:else}
   {@const pendingTasks = d.setup_tasks?.filter((task) => Object.hasOwn(setupTasks, task)) ?? []}
   {@const needsMailServer = pendingTasks.includes('mail_server')}
@@ -630,19 +635,23 @@
         {@render openDraft(d, mailServerMissing)}
         <SimpleOverview data={d} tile={figureCard} />
       </div>
+      {#if !needsMailServer && pendingTasks.length}{@render setupChecklist(pendingTasks, false)}{/if}
     {:else}
-      {@render cards(d, mailServerMissing)}
-    {/if}
-    {#if !needsMailServer && pendingTasks.length}{@render setupChecklist(pendingTasks, false)}{/if}
-    {#if figures && !statistics.simple}
+      <!-- "Ausführlich": everything open; warnings and open steps stay on top, the rest is tiles (card BA80B97A). -->
+      {@render fixedLines(d)}
+      {#if !needsMailServer && pendingTasks.length}{@render setupChecklist(pendingTasks, true)}{/if}
       {#if !layout && !layoutError}
-        <div class="mt-4"><Laden form="kacheln" /></div>
+        <Laden form="kacheln">
+          {@render figureControls()}
+          {@render inhalt(d, mailServerMissing, true)}
+        </Laden>
       {:else}
         {@render figureControls()}
         {#if layoutError}
           <div class="mb-3"><Meldung art="warnung">Ihre Anordnung konnte nicht geladen werden; hier steht der Standard. <button type="button" class="quiet-link" onclick={loadLayout}>Erneut versuchen</button></Meldung></div>
         {/if}
-        {#if arranging && tooTall}
+        <!-- Not on the untouched standard: with a started draft that one is taller than a small laptop by itself. -->
+        {#if arranging && tooTall && layout?.customized}
           <p class="m-0 mb-3 text-sm text-muted-foreground" data-testid="too-tall">Passt nicht mehr ohne Scrollen auf den Bildschirm. Kleinere Kacheln helfen.</p>
         {/if}
         {@render inhalt(d, mailServerMissing)}

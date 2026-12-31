@@ -5,6 +5,11 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Übersicht „Ausführlich“: alle Zahlen wieder offen
+- Zahlen, Verläufe und der letzte Versand stehen sofort da; „Zeitraum“ und „Anpassen“ brauchen kein Aufklappen mehr.
+- „Angefangen“ mit „Weiterschreiben“ ist eine Kachel: verschieben, entfernen und zurückholen wie jede andere. Eigene
+  Anordnungen bleiben, die Kachel kommt dort einmal oben dazu.
+
 ### Behoben: Logo und Fuß in „Text ändern“, Logo bleibt oben
 - „Text ändern“ unter „Mails an Leser“ zeigt jede Mail und Seite mit Logo und Fuß, so wie sie bei den Lesern ankommt.
   Bei einer eigenen HTML-Mail steht der Fuß darunter, den der Versand anhängt.

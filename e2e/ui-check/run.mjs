@@ -181,7 +181,7 @@ async function pressInDialog(page, { where, path, trail, inner }) {
   }
 }
 
-/** Presses everything on the page. What a press unfolds ("⋯", "Zahlen und Verlauf anzeigen") or puts in place of the
+/** Presses everything on the page. What a press unfolds ("⋯", "Alle anzeigen") or puts in place of the
  *  first question of a new draft is pressed as well: `opened` is that press, `known` what was seen on this page before. */
 async function clickThrough(page, where, path, opened = null, known = new Set()) {
   const trail = opened ? [opened] : [];

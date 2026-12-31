@@ -57,6 +57,13 @@ const READ_SENDS: &str = "versand.lesen";
 /// Every tile there is, in the order of the catalogue.
 const CATALOG: &[Kind] = &[
     kind(
+        "started_draft",
+        "Angefangen",
+        "Der zuletzt angefangene Entwurf mit „Weiterschreiben“.",
+        "versand.bearbeiten",
+        WIDE,
+    ),
+    kind(
         "subscribed",
         "Angemeldet",
         "Wie viele den Newsletter bekommen.",
@@ -149,9 +156,10 @@ const CATALOG: &[Kind] = &[
     ),
 ];
 
-/// Shown until a person changes something: what the overview has always shown.
+/// Shown until a person changes something: the started newsletter, then the figures, charts and last send.
 fn standard() -> Vec<Tile> {
     [
+        ("started_draft", Size::L),
         ("subscribed", Size::S),
         ("pending", Size::S),
         ("unsubscribed", Size::S),
