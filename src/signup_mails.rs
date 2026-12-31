@@ -18,6 +18,8 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
 use std::collections::HashMap;
 
+pub mod team;
+pub use team::TeamValues;
 pub mod service;
 
 /// Which mail or page (card 336C5489 added the system mail and the confirmation pages, "Mails an Leser").
@@ -40,11 +42,15 @@ pub enum Kind {
     PageUnsubscribed,
     /// Page for a confirmation link that expired or is unknown.
     PageLinkExpired,
+    /// Invitation of a person to the administration; one for all newsletters of a customer.
+    Invitation,
+    /// Report to the people of a newsletter after sending.
+    SendReport,
 }
 
 impl Kind {
     /// Every kind, in the order of the page "Mails an Leser".
-    pub const ALL: [Kind; 9] = [
+    pub const ALL: [Kind; 11] = [
         Kind::Confirm,
         Kind::Welcome,
         Kind::UnsubscribeLink,
@@ -54,6 +60,8 @@ impl Kind {
         Kind::PageConfirmed,
         Kind::PageUnsubscribed,
         Kind::PageLinkExpired,
+        Kind::Invitation,
+        Kind::SendReport,
     ];
 
     pub fn key(self) -> &'static str {
@@ -67,6 +75,8 @@ impl Kind {
             Kind::PageConfirmed => "page_confirmed",
             Kind::PageUnsubscribed => "page_unsubscribed",
             Kind::PageLinkExpired => "page_link_expired",
+            Kind::Invitation => "invitation",
+            Kind::SendReport => "send_report",
         }
     }
 
@@ -86,6 +96,8 @@ impl Kind {
             Kind::PageConfirmed => "Anmeldung bestätigt",
             Kind::PageUnsubscribed => "Abgemeldet",
             Kind::PageLinkExpired => "Link abgelaufen",
+            Kind::Invitation => "Einladung",
+            Kind::SendReport => "Versandbericht",
         }
     }
 
@@ -101,11 +113,17 @@ impl Kind {
         )
     }
 
-    /// Section of the page "Mails an Leser": signup, system or pages.
+    /// A mail to people who work with the newsletter, not to readers (`team`).
+    pub fn is_team(self) -> bool {
+        matches!(self, Kind::Invitation | Kind::SendReport)
+    }
+
+    /// Section of the page "Mails an Leser": signup, system, pages or team.
     pub fn section(self) -> &'static str {
         match self {
             Kind::Confirm | Kind::Welcome => "signup",
             Kind::UnsubscribeLink | Kind::AlreadySubscribed => "system",
+            Kind::Invitation | Kind::SendReport => "team",
             _ => "pages",
         }
     }
@@ -182,6 +200,16 @@ pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
         Kind::PageConfirmed => vec![CUSTOMER, NEWSLETTER, TOPIC],
         Kind::PageUnsubscribed => vec![CUSTOMER, NEWSLETTER, SIGNUP_LINK],
         Kind::PageLinkExpired => vec![CUSTOMER, NEWSLETTER, VALID_DAYS, SIGNUP_LINK],
+        Kind::Invitation => vec![CUSTOMER, team::SETUP_LINK, team::VALID_FOR],
+        Kind::SendReport => vec![
+            CUSTOMER,
+            team::CAMPAIGN,
+            team::SENT,
+            team::SKIPPED,
+            team::FAILED,
+            team::UNREACHABLE,
+            team::REPORT_LINK,
+        ],
     }
 }
 
@@ -189,6 +217,7 @@ pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
 pub fn fixed_parts(kind: Kind) -> &'static str {
     match kind {
         Kind::Confirm => "Bestätigungslink (Platzhalter Pflicht)",
+        Kind::Invitation => "Einrichtungslink (Platzhalter Pflicht)",
         Kind::Welcome => "Abmeldelink, Kontaktdaten, Impressum und Datenschutz im Fuß",
         Kind::UnsubscribeLink => {
             "Abmeldelink (Platzhalter Pflicht), Kontaktdaten, Impressum und Datenschutz im Fuß"
@@ -300,6 +329,11 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
     {
         let (why, example) = if p.code == UNSUBSCRIBE_LINK.code {
             ("Ohne ihn kann sich niemand abmelden.", "Abmelden")
+        } else if p.code == team::SETUP_LINK.code {
+            (
+                "Ohne ihn kann sich niemand anmelden.",
+                "Anmeldung einrichten",
+            )
         } else {
             ("Ohne ihn kann niemand bestätigen.", "Anmeldung bestätigen")
         };
@@ -344,6 +378,8 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
         for p in known.iter().filter(|p| p.required) {
             let why = if p.code == UNSUBSCRIBE_LINK.code {
                 "Ohne ihn kann sich niemand abmelden."
+            } else if p.code == team::SETUP_LINK.code {
+                "Ohne ihn kann sich niemand anmelden."
             } else {
                 "Ohne ihn kann niemand bestätigen."
             };
@@ -401,6 +437,7 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
         "unseren Newsletter"
     };
     match kind {
+        Kind::Invitation | Kind::SendReport => team::default_template(kind),
         Kind::Confirm => mail(
             if several {
                 "Bitte bestätigen Sie Ihre Anmeldung: {{newsletter}}"
@@ -956,6 +993,8 @@ pub struct Footer {
     /// Images "Medien" holds for `Logo` blocks with a picture of their own.
     pub images: std::collections::HashMap<u64, Logo>,
     pub headers: Vec<(String, String)>,
+    /// Own HTML and own text go out without a footer below them.
+    pub nothing_below: bool,
 }
 
 impl Footer {
@@ -988,6 +1027,9 @@ impl Footer {
     }
 
     fn text(&self) -> String {
+        if self.nothing_below {
+            return "\n".into();
+        }
         let mut lines = vec![self.reason.clone()];
         if let Some((label, url)) = &self.link {
             lines.push(format!("{label}: {url}"));
@@ -1167,6 +1209,9 @@ impl Footer {
     /// The footer under a mail that brings its own HTML. It brings its own background, light and dark: the
     /// surface below it is the person's design and unknown here.
     fn html(&self) -> String {
+        if self.nothing_below {
+            return String::new();
+        }
         format!(
             "<style>@media (prefers-color-scheme: dark){{.nl-own-footer{{background:#1d242b!important;\
              color:#b6bec8!important}}}}</style><div class=\"nl-own-footer\" style=\"max-width:600px;margin:0 auto;\
@@ -1202,6 +1247,8 @@ pub struct Values {
     /// (newsletter name, address) per subscribed newsletter; only with several, each then gets its own button.
     pub unsubscribe_links: Vec<(String, String)>,
     pub signup_link: String,
+    /// Of the mails to people who work with the newsletter.
+    pub team: TeamValues,
 }
 
 fn valid_days() -> String {
@@ -1234,14 +1281,16 @@ fn fill(s: &str, v: &Values, escape: bool) -> String {
             &format!("bei {}", CUSTOMER.code),
             &e(&after_bei(&v.customer)),
         );
-    s.replace(CUSTOMER.code, &e(&v.customer))
+    let s = s
+        .replace(CUSTOMER.code, &e(&v.customer))
         .replace(NEWSLETTER.code, &e(&v.newsletter))
         .replace(TAG.code, &e(&v.tag))
         .replace(TOPIC.code, &e(&v.topic))
         .replace(VALID_DAYS.code, &e(&valid_days()))
         .replace(CONFIRM_LINK.code, &e(&v.confirm_link))
         .replace(UNSUBSCRIBE_LINK.code, &e(&v.unsubscribe_link))
-        .replace(SIGNUP_LINK.code, &e(&v.signup_link))
+        .replace(SIGNUP_LINK.code, &e(&v.signup_link));
+    v.team.fill(&s, escape)
 }
 
 /// How a content block stands in a mail: rendered when it goes out, left as a slot for "Text ändern".
@@ -1847,6 +1896,8 @@ fn whole_html(
 pub fn render(t: &Template, v: &Values, footer: &Footer, accent: &str, to: &str) -> Mail {
     let mut v = v.clone();
     v.customer = sender_name(&v.customer, &footer.contact);
+    let applied = v.team.applied(t);
+    let t = applied.as_ref().unwrap_or(t);
     let whole = t.blocks.as_deref().filter(|b| is_whole(b));
     // With several newsletters the text version lists each link under the label of the button.
     let mut listed = None;
@@ -2922,6 +2973,11 @@ pub fn sample(
             _ => vec![],
         },
         signup_link: test.clone(),
+        team: match kind {
+            Kind::Invitation => TeamValues::invitation(&test, "48 Stunden"),
+            Kind::SendReport => TeamValues::report(&team::sample_report(&test)),
+            _ => TeamValues::default(),
+        },
         ..values
     };
     let footer = match kind {
@@ -2931,6 +2987,7 @@ pub fn sample(
         Kind::AlreadySubscribed => {
             welcome_footer(customer, sender, newsletter.liste(), test, vec![])
         }
+        Kind::Invitation | Kind::SendReport => team::footer(customer),
         // Pages bring their frame in the reader app; they have no mail footer.
         _ => Footer::default(),
     };

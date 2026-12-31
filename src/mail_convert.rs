@@ -1689,6 +1689,8 @@ pub fn count(blocks: &[Block]) -> Found {
             Block::Spacer { .. }
             | Block::Form { .. }
             | Block::Others { .. }
+            | Block::SendNumbers { .. }
+            | Block::Unreachable { .. }
             | Block::Page { .. }
             | Block::Logo { .. }
             | Block::Small { .. } => {}

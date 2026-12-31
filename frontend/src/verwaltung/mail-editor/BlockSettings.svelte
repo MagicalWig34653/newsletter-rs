@@ -149,6 +149,26 @@
       </div>
     </details>
     {#if error && !missing}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
+  {:else if block.type === 'send_numbers'}
+    <p class="m-0 text-sm text-muted">Die Zahlen trägt das Programm bei jedem Versand ein.</p>
+    <Feld label="Text vor der Zahl der gesendeten Mails" id="block-numbers-sent" error={error}>
+      <Input id="block-numbers-sent" value={block.sent || 'Gesendet'} maxlength={200} oninput={(e) => set({ sent: e.currentTarget.value })} />
+    </Feld>
+    <Feld label="Text vor der Zahl der übersprungenen" id="block-numbers-skipped">
+      <Input id="block-numbers-skipped" value={block.skipped || 'Übersprungen (inzwischen abgemeldet)'} maxlength={200} oninput={(e) => set({ skipped: e.currentTarget.value })} />
+    </Feld>
+    <Feld label="Text vor der Zahl der nicht erreichbaren" id="block-numbers-failed">
+      <Input id="block-numbers-failed" value={block.failed || 'Nicht erreichbar'} maxlength={200} oninput={(e) => set({ failed: e.currentTarget.value })} />
+    </Feld>
+  {:else if block.type === 'unreachable'}
+    <p class="m-0 text-sm text-muted">Adressen und Gründe trägt das Programm ein. Wurden alle erreicht, fehlt dieser Teil in der Mail.</p>
+    <Feld label="Überschrift" id="block-unreachable-title" error={error}>
+      <Input id="block-unreachable-title" value={block.title || 'Nicht erreichbare Adressen'} maxlength={200} oninput={(e) => set({ title: e.currentTarget.value })} />
+    </Feld>
+    <Feld label="Hinweis unter der Liste" id="block-unreachable-hint">
+      <Input id="block-unreachable-hint" value={block.hint ?? ''} maxlength={500} oninput={(e) => set({ hint: e.currentTarget.value })} />
+      <p class="m-0 text-sm text-muted">Leer: Das Programm schreibt einen passenden Hinweis zu den Gründen.</p>
+    </Feld>
   {:else if block.type === 'others'}
     <p class="m-0 text-xs text-muted-foreground">Steht nur da, wenn die Person noch andere Newsletter bekommt. Die Namen setzt das Programm ein.</p>
     <Feld label="Überschrift" id="block-others-title" error={error}>

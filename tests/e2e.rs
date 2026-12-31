@@ -113,6 +113,8 @@ mod statistics_level;
 mod tag_buckets;
 #[path = "e2e_teile/tag_form_signup.rs"]
 mod tag_form_signup;
+#[path = "e2e_teile/team_mails.rs"]
+mod team_mails;
 #[path = "e2e_teile/templates.rs"]
 mod templates;
 #[path = "e2e_teile/test_leftovers.rs"]

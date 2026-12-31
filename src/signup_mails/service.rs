@@ -98,6 +98,7 @@ async fn build(store: &Store, kind: Kind, input: Input, accent: &str) -> Result<
         None => crate::mail_blocks::Context::new(accent),
     };
     ctx.allow_form = kind == Kind::PageSignup;
+    ctx.allow_report = kind == Kind::SendReport;
     ctx.allow_others = kind == Kind::PageUnsubscribed;
     ctx.allow_frame = true;
     let c = crate::mail_blocks::content(
@@ -279,7 +280,19 @@ impl Target {
 
     fn sample_of(&self, t: &Template, public_url: &str, to: &str) -> Mail {
         let (values, footer) = self.sample_values(public_url);
+        if self.kind.is_team() && team::is_usual(self.kind, t) {
+            return self.usual_team_mail(&values.confirm_link, to);
+        }
         render(t, &values, &footer, self.customer.color(), to)
+    }
+
+    /// The mail as it goes out while nobody changed it, with sample values.
+    fn usual_team_mail(&self, link: &str, to: &str) -> Mail {
+        let accent = self.customer.color();
+        if self.kind == Kind::Invitation {
+            return crate::verwaltung::invitation_mail(&self.sender, accent, to, link);
+        }
+        crate::versand::report_mail_of(&self.sender, accent, to, &team::sample_report(link))
     }
 
     /// A mail as the editor opens it: logo and fixed lines as blocks of their own, its automatic text version filled
@@ -377,6 +390,10 @@ impl Target {
         if legal.privacy.is_none() {
             missing.push("Datenschutzerklärung");
         }
+        if self.kind.is_team() {
+            // Imprint and privacy policy are for readers.
+            missing.clear();
+        }
         v["missing_legal"] = json!(missing);
         let footer = footer.with_link_code(self.kind);
         // What the lines from the settings say, to start from when one is changed.
@@ -391,10 +408,11 @@ impl Target {
             // Set in the settings but no longer in this mail: a hint, never a lock.
             let shown = preview.html.as_deref().unwrap_or(&preview.body);
             v["legal_removed"] = json!(
-                [&legal.imprint, &legal.privacy]
-                    .into_iter()
-                    .flatten()
-                    .any(|url| !shown.contains(url.as_str()))
+                !self.kind.is_team()
+                    && [&legal.imprint, &legal.privacy]
+                        .into_iter()
+                        .flatten()
+                        .any(|url| !shown.contains(url.as_str()))
             );
         }
         if self.kind.is_page() {
@@ -469,7 +487,8 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
 /// One request for new unsubscribe links gets one mail for all subscriptions, sent in the version of the first
 /// newsletter (`web::unsubscribe_link`): only that one exists.
 fn has_mail(first: u64, newsletter: u64, kind: Kind) -> bool {
-    kind != Kind::UnsubscribeLink || newsletter == first
+    // An invitation leads to all newsletters of the customer, so there is one as well.
+    !matches!(kind, Kind::UnsubscribeLink | Kind::Invitation) || newsletter == first
 }
 
 /// Every mail and page of each newsletter the person may change.

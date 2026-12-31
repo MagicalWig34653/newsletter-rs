@@ -5,7 +5,7 @@ use super::*;
 
 impl App {
     /// A person of the first customer in the group "Adresspflege".
-    async fn member(&self, name: &str) -> (u64, String) {
+    pub(super) async fn member(&self, name: &str) -> (u64, String) {
         let email = unique("person");
         let (id, _) = newsletter::benutzer::anlegen(
             &self.store,

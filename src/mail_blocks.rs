@@ -229,6 +229,22 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         choice_hint: String,
     },
+    /// The numbers of a finished send, only in its report; empty labels are the usual ones.
+    SendNumbers {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        sent: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        skipped: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        failed: String,
+    },
+    /// The addresses a send did not reach, only in its report. Without a `hint` the program gives its own advice.
+    Unreachable {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        title: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        hint: String,
+    },
     /// The other newsletters somebody still gets, on the page after unsubscribing; empty words are the usual ones.
     Others {
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -255,6 +271,15 @@ pub const OTHERS_WORDS: [&str; 3] = [
     "Auch von allen anderen Newslettern abmelden",
     "Sie sind jetzt auch von allen anderen Newslettern abgemeldet.",
 ];
+
+/// The usual labels of `SendNumbers` and the title of `Unreachable`.
+pub const NUMBER_LABELS: [&str; 3] = [
+    "Gesendet",
+    "Übersprungen (inzwischen abgemeldet)",
+    "Nicht erreichbar",
+];
+pub const UNREACHABLE_TITLE: &str = "Nicht erreichbare Adressen";
+const NUMBER_CODES: [&str; 3] = ["{{sent}}", "{{skipped}}", "{{failed}}"];
 
 /// One's own words, or the usual ones.
 pub fn or_usual<'a>(own: &'a str, usual: &'a str) -> &'a str {
@@ -299,6 +324,8 @@ pub struct Context {
     pub allow_form: bool,
     /// Set for the page after unsubscribing only: everywhere else a `Block::Others` is refused.
     pub allow_others: bool,
+    /// Set for the report after sending only: numbers and unreachable addresses.
+    pub allow_report: bool,
     /// Set for the mails and pages under "Mails an Leser" only: everywhere else `Block::Logo` is refused.
     pub allow_frame: bool,
     /// What the settings put into `Logo` and `Small` blocks without own words, for showing them one by one.
@@ -322,6 +349,7 @@ impl Context {
             images: Default::default(),
             allow_form: false,
             allow_others: false,
+            allow_report: false,
             allow_frame: false,
             frame: None,
         }
@@ -431,6 +459,8 @@ impl Block {
             Block::Page { .. } => "Aussehen der Mail",
             Block::Form { .. } => "Anmeldeformular",
             Block::Others { .. } => "Weitere Newsletter",
+            Block::SendNumbers { .. } => "Zahlen des Versands",
+            Block::Unreachable { .. } => "Nicht erreichbare Adressen",
             Block::Logo { .. } => "Logo",
             Block::Small { part, .. } => match part {
                 Some(Part::Reason) => "Grund der Mail",
@@ -457,7 +487,10 @@ impl Block {
             | Block::Page { look, .. }
             | Block::Logo { look, .. }
             | Block::Small { look, .. } => Some(look),
-            Block::Form { .. } | Block::Others { .. } => None,
+            Block::Form { .. }
+            | Block::Others { .. }
+            | Block::SendNumbers { .. }
+            | Block::Unreachable { .. } => None,
         }
     }
 
@@ -476,7 +509,10 @@ impl Block {
             | Block::Page { look, .. }
             | Block::Logo { look, .. }
             | Block::Small { look, .. } => Some(look),
-            Block::Form { .. } | Block::Others { .. } => None,
+            Block::Form { .. }
+            | Block::Others { .. }
+            | Block::SendNumbers { .. }
+            | Block::Unreachable { .. } => None,
         }
     }
 }
@@ -718,6 +754,28 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                             "{name} darf höchstens {max} Zeichen in einer Zeile haben."
                         ));
                     }
+                }
+            }
+            Block::SendNumbers { .. } | Block::Unreachable { .. } => {
+                if !ctx.allow_report {
+                    return fail(
+                        "Zahlen und Adressen eines Versands gibt es nur im Versandbericht.",
+                    );
+                }
+                let words: [&String; 3] = match b {
+                    Block::SendNumbers {
+                        sent,
+                        skipped,
+                        failed,
+                    } => [sent, skipped, failed],
+                    Block::Unreachable { title, hint } => [title, hint, hint],
+                    _ => continue,
+                };
+                if words
+                    .iter()
+                    .any(|w| w.chars().count() > 500 || w.contains(['\r', '\n']))
+                {
+                    return fail("Höchstens 500 Zeichen in einer Zeile.");
                 }
             }
             Block::Others {
@@ -1561,6 +1619,41 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
                 esc(button_label),
             )
         }
+        Block::SendNumbers {
+            sent,
+            skipped,
+            failed,
+        } => {
+            let rows: String = [sent, skipped, failed]
+                .into_iter()
+                .zip(NUMBER_LABELS)
+                .zip(NUMBER_CODES)
+                .map(|((own, usual), code)| {
+                    format!(
+                        "<tr><td style=\"padding:10px 12px 10px 0;border-bottom:1px solid #b8bec6\">{}</td>\
+                         <td align=\"right\" style=\"padding:10px 0;border-bottom:1px solid #b8bec6;font-size:20px;\
+                         font-weight:bold;white-space:nowrap\">{code}</td></tr>",
+                        crate::util::html_escape(or_usual(own, usual))
+                    )
+                })
+                .collect();
+            format!(
+                "<div data-text-fixed><table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+                 style=\"margin:0 0 20px\">{rows}</table></div>\n"
+            )
+        }
+        Block::Unreachable { title, hint } => {
+            use crate::util::html_escape as esc;
+            let hint = match hint.trim() {
+                "" => String::new(),
+                h => format!("<p style=\"margin:0 0 16px\">{}</p>\n", esc(h)),
+            };
+            format!(
+                "<div data-text-fixed><p style=\"margin:0 0 16px\"><strong>{}</strong></p>\n\
+                 <p style=\"margin:0 0 16px;word-break:break-word\">{{{{unreachable}}}}</p>\n{hint}</div>\n",
+                esc(or_usual(title, UNREACHABLE_TITLE))
+            )
+        }
         // Never in a mail either: the list as the editor shows it, with an example.
         Block::Others { title, button, .. } => {
             use crate::util::html_escape as esc;
@@ -1758,7 +1851,10 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
                 page_paragraphs(text, "").trim_end()
             ),
             // The reader app builds the real form at this place.
-            Block::Form { .. } | Block::Others { .. } => continue,
+            Block::Form { .. }
+            | Block::Others { .. }
+            | Block::SendNumbers { .. }
+            | Block::Unreachable { .. } => continue,
             Block::Divider { .. } => "<hr class=\"page-divider\">\n".to_string(),
             Block::Page { .. } => continue,
             Block::Logo {
@@ -2063,6 +2159,28 @@ fn text_parts(blocks: &[Block], from_settings: &dyn Fn(Part) -> Option<String>) 
                 or_usual(consent_hint, CONSENT_HINT),
                 button_label.trim()
             )),
+            Block::SendNumbers {
+                sent,
+                skipped,
+                failed,
+            } => Some(
+                [sent, skipped, failed]
+                    .into_iter()
+                    .zip(NUMBER_LABELS)
+                    .zip(NUMBER_CODES)
+                    .map(|((own, usual), code)| format!("{}: {code}", or_usual(own, usual)))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            Block::Unreachable { title, hint } => Some(
+                format!(
+                    "{}\n{{{{unreachable}}}}\n\n{}",
+                    or_usual(title, UNREACHABLE_TITLE),
+                    hint.trim()
+                )
+                .trim_end()
+                .to_string(),
+            ),
             Block::Others { title, button, .. } => Some(format!(
                 "[Weitere Newsletter]\n{}\n[{}]",
                 or_usual(title, OTHERS_WORDS[0]),

@@ -34,7 +34,7 @@
   import ReaderFrame from './ReaderFrame.svelte';
   import type { CanvasFrame } from '../signupMails';
   import type { ReportTyped, Typed } from './typed';
-  import { blockKinds, blockName, footerMarks, footerStart, frameKinds, hasUnsubscribe, isFooterLine, isWhole, newBlock, othersKind, starter, withFooter, type Block, type BlockType, type DraftFooter, type Part } from './blocks';
+  import { blockKinds, blockName, footerMarks, footerStart, frameKinds, hasUnsubscribe, isFooterLine, isWhole, newBlock, starter, withFooter, type Block, type BlockType, type DraftFooter, type Kind, type Part } from './blocks';
 
   // `compact` is the draft view (card BB05585F): the mail first. The toolbar keeps undo and redo, the other views and
   // tools are offered by the page's menu (`menuItems`), the blocks open at "+ Baustein" and the settings of a block
@@ -67,7 +67,7 @@
     emptyNote = null,
     marks: givenMarks = [],
     footerOf,
-    offerOthers = false,
+    extraKinds = [],
     save = null,
     onhistory,
     full = $bindable(false),
@@ -134,8 +134,8 @@
     marks?: { code: string; label: string }[];
     /** A newsletter: its footer lines are blocks below the mail. The draft's number, or null for a new one. */
     footerOf?: number | null;
-    /** The page after unsubscribing where there are several newsletters: their list is a block. */
-    offerOthers?: boolean;
+    /** Blocks only this mail or page has. */
+    extraKinds?: Kind[];
     emptyNote?: string | null;
     /** The save button of this editor; Ctrl/Cmd+S does the same. */
     save?: EditorSave | null;
@@ -444,7 +444,7 @@
     return readerMail && first?.type === 'logo' && !!parts[at]?.includes('<img');
   });
   let cardWidth = $state(0);
-  const kinds = $derived(newsletter ? [...blockKinds, ...frameKinds(blocks ?? []).filter((k) => k.type === 'small' && (!k.part || !!blocks))] : blocks && isWhole(blocks) ? [...blockKinds, ...frameKinds(blocks, target === 'page'), ...(offerOthers && !blocks.some((b) => b.type === 'others') ? [othersKind] : [])] : blockKinds);
+  const kinds = $derived(newsletter ? [...blockKinds, ...frameKinds(blocks ?? []).filter((k) => k.type === 'small' && (!k.part || !!blocks))] : blocks && isWhole(blocks) ? [...blockKinds, ...frameKinds(blocks, target === 'page').filter((k) => !k.part || partDefaults[k.part] !== ''), ...extraKinds.filter((k) => !blocks!.some((b) => b.type === k.type))] : blockKinds);
   /** A page of blocks only: its title stands below a logo at the top. */
   const pageLogoAt = $derived(target === 'page' && readerMail && blocks?.[hasPage ? 1 : 0]?.type === 'logo' ? (hasPage ? 1 : 0) : -1);
   /** The logo and footer of such a page around „Text ändern“, as they stand on the canvas. */

@@ -21,7 +21,7 @@
   import VersionHistory, { type VersionContent } from '../mail-editor/VersionHistory.svelte';
   import TextVersion from '../mail-editor/TextVersion.svelte';
   import TextEdit from '../mail-editor/TextEdit.svelte';
-  import { isWhole, type Block } from '../mail-editor/blocks';
+  import { isWhole, kindsOf, type Block } from '../mail-editor/blocks';
   import type { MailDetail, Template, Version } from '../signupMails';
 
   let { mailKey }: { mailKey: string } = $props();
@@ -238,6 +238,10 @@
         return 'Sehen Leser, nachdem sie sich abgemeldet haben.';
       case 'page_link_expired':
         return 'Sehen Leser, wenn ihr Bestätigungslink abgelaufen oder schon benutzt ist.';
+      case 'invitation':
+        return 'Geht raus, wenn Sie jemanden in die Verwaltung einladen. Wer schon ein Konto hat, bekommt stattdessen einen kurzen Hinweis.';
+      case 'send_report':
+        return 'Geht nach dem Versand eines Newsletters an die Personen, die diesen Bericht eingeschaltet haben.';
       default:
         return 'Geht gleich nach dem Eintragen raus; erst der Klick darin meldet an.';
     }
@@ -246,6 +250,8 @@
   const whole = $derived(isWhole(blocks));
   /** What the program adds to one's own text version: differs per mail (only the welcome mail has an unsubscribe link). */
   const textNote = $derived.by(() => {
+    if (mail?.kind === 'invitation') return 'Für Mailprogramme ohne HTML. Der Einrichtungslink muss darin stehen.';
+    if (mail?.kind === 'send_report') return 'Für Mailprogramme ohne HTML.';
     if (whole) return `Für Mailprogramme ohne HTML. Der ${mail?.kind === 'confirm' ? 'Bestätigungslink' : 'Abmeldelink'} muss darin stehen; die Zeilen unten in der Mail kommen dazu.`;
     switch (mail?.kind) {
       case 'welcome':
@@ -260,7 +266,7 @@
   });
   /** Phone or desktop width: one switch in the editor's toolbar for the canvas and the page preview. */
   let width = $state<'phone' | 'desktop'>(startWidth());
-  const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
+  const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'invitation' ? 'Neue Einladungen bekommen' : mail?.kind === 'send_report' ? 'Neue Berichte bekommen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
 <a class="mb-3 inline-flex items-center gap-1 text-sm max-lg:min-h-11" href={href('/reader-mails')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>
@@ -291,7 +297,7 @@
     {/if}
     {#if locked}
       <Alert art="warnung">
-        {#each missingRequired as p (p.code)}Der {p.label} fehlt. Ohne ihn {p.code === '{{unsubscribe_link}}' ? 'kann sich niemand abmelden' : 'kann niemand bestätigen'}.{/each}
+        {#each missingRequired as p (p.code)}Der {p.label} fehlt. Ohne ihn {p.code === '{{unsubscribe_link}}' ? 'kann sich niemand abmelden' : p.code === '{{setup_link}}' ? 'kann sich niemand anmelden' : 'kann niemand bestätigen'}.{/each}
         Test-Mail und Übernehmen gehen erst, wenn er wieder drin ist, etwa als Link eines Knopfs.
       </Alert>
     {/if}
@@ -383,7 +389,7 @@
           </div>
         {/snippet}
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} frame={whole ? null : mail.frame} frameLook={mail.frame} offerOthers={mail.kind === 'page_unsubscribed' && !!mail.default.blocks?.some((b) => b.type === 'others')} footerNote="" allowHtml={!isPage} target={isPage ? 'page' : 'mail'} {mailKey} textMail={mailKey} partDefaults={mail.footer_defaults} marks={mail.placeholders}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} frame={whole ? null : mail.frame} frameLook={mail.frame} extraKinds={kindsOf(mail.default.blocks)} footerNote="" allowHtml={!isPage} target={isPage ? 'page' : 'mail'} {mailKey} textMail={mailKey} partDefaults={mail.footer_defaults} marks={mail.placeholders}
             htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}

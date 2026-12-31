@@ -70,14 +70,23 @@ export type Block = { look?: Look } & (
   | { type: 'form'; email_label: string; email_placeholder: string; button_label: string; consent_text: string; consent_hint?: string; choice_title?: string; choice_more?: string; choice_hint?: string }
   /** The other newsletters somebody still gets: only on the page after unsubscribing; without words the usual ones. */
   | { type: 'others'; title?: string; button?: string; done?: string }
+  | { type: 'send_numbers'; sent?: string; skipped?: string; failed?: string }
+  | { type: 'unreachable'; title?: string; hint?: string }
 );
 
 export type BlockType = Block['type'];
 
 export type Kind = { type: Exclude<BlockType, 'html' | 'form' | 'page'>; label: string; hint: string; part?: Part };
 
-/** Offered on the page after unsubscribing, where there are several newsletters. */
-export const othersKind: Kind = { type: 'others', label: 'Weitere Newsletter', hint: 'Was die Person noch bekommt, mit einem Knopf für alles' };
+/** Blocks that exist in one mail or page only, offered there while they are missing. */
+const ownKinds: Kind[] = [
+  { type: 'send_numbers', label: 'Zahlen des Versands', hint: 'Gesendet, übersprungen und nicht erreichbar' },
+  { type: 'unreachable', label: 'Nicht erreichbare Adressen', hint: 'Die Liste mit dem Grund; fehlt, wenn alle erreicht wurden' },
+  { type: 'others', label: 'Weitere Newsletter', hint: 'Was die Person noch bekommt, mit einem Knopf für alles' },
+];
+
+/** Those of `ownKinds` the usual mail or page has. */
+export const kindsOf = (usual: Block[] | null | undefined) => ownKinds.filter((k) => usual?.some((b) => b.type === k.type));
 
 /** Offered in addition where the blocks are the whole mail; a line from the settings only while it is missing. */
 export function frameKinds(blocks: Block[], page = false): Kind[] {
@@ -138,7 +147,7 @@ export const blockKinds: Kind[] = [
 ];
 
 export const blockLabel = (t: BlockType) =>
-  t === 'page' ? 'Aussehen der ganzen Mail' : t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : t === 'others' ? 'Weitere Newsletter' : t === 'logo' ? 'Logo' : t === 'small' ? 'Kleine Zeile' : (blockKinds.find((k) => k.type === t)?.label ?? t);
+  t === 'page' ? 'Aussehen der ganzen Mail' : t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : t === 'logo' ? 'Logo' : t === 'small' ? 'Kleine Zeile' : ([...blockKinds, ...ownKinds].find((k) => k.type === t)?.label ?? t);
 
 export function newBlock(type: BlockType, part?: Part): Block {
   switch (type) {
@@ -169,6 +178,8 @@ export function newBlock(type: BlockType, part?: Part): Block {
       return { type };
     case 'logo':
       return { type };
+    case 'send_numbers':
+    case 'unreachable':
     case 'others':
       return { type };
     case 'small':
