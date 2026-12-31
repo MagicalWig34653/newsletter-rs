@@ -498,8 +498,18 @@ async fn text_edit_shows_reader_mails_with_their_logo_and_footer() {
             blocks.as_array().unwrap().len(),
             "{kind}: {applied}"
         );
+        // The footer stays a line from the settings: never written into the blocks, once in the text version.
         assert!(
-            !applied.to_string().contains("Musterweg 1") || kind == "confirm",
+            !applied["blocks"].to_string().contains("Musterweg 1"),
+            "{kind}: {applied}"
+        );
+        assert_eq!(
+            applied["text"]
+                .as_str()
+                .unwrap()
+                .matches("Musterweg 1")
+                .count(),
+            1,
             "{kind}: {applied}"
         );
         let subject = format!("{kind} {}", unique("s"));

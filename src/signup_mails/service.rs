@@ -98,7 +98,7 @@ async fn build(store: &Store, kind: Kind, input: Input, accent: &str) -> Result<
         None => crate::mail_blocks::Context::new(accent),
     };
     ctx.allow_form = kind == Kind::PageSignup;
-    ctx.allow_frame = kind == Kind::Confirm;
+    ctx.allow_frame = !kind.is_page();
     let c = crate::mail_blocks::content(
         blocks.as_ref(),
         &input.text,
@@ -250,17 +250,17 @@ impl Target {
         render(t, &values, &footer, self.customer.color(), to)
     }
 
-    /// A mail as the editor opens it: the confirmation mail with logo and fixed lines as blocks of their own, its
-    /// automatic text version filled in.
+    /// A mail as the editor opens it: logo and fixed lines as blocks of their own, its automatic text version filled
+    /// in.
     fn opened(&self, t: Template, footer: &Footer) -> Template {
-        if self.kind != Kind::Confirm {
+        if self.kind.is_page() {
             return t;
         }
         let mut t = editable(&t);
         if let Some(blocks) = t.blocks.as_deref().filter(|b| is_whole(b))
             && t.text == crate::mail_blocks::render_text(blocks)
         {
-            t.text = whole_text(blocks, footer);
+            t.text = whole_text(blocks, &footer.with_link_code(self.kind));
         }
         t
     }
@@ -341,7 +341,9 @@ impl Target {
             missing.push("Datenschutzerklärung");
         }
         v["missing_legal"] = json!(missing);
-        if self.kind == Kind::Confirm {
+        if !self.kind.is_page() {
+            let footer = footer.with_link_code(self.kind);
+            v["footer_link"] = json!(footer_link(self.kind));
             // What the lines from the settings say, to start from when one is changed.
             v["footer_defaults"] = json!({
                 "reason": footer.part_markup(Part::Reason),
@@ -506,16 +508,18 @@ pub async fn typing(
     })
 }
 
-/// What the canvas of the confirmation mail shows besides its blocks: the lines from the settings as HTML pieces,
+/// What the canvas of a mail shows besides its blocks: the lines from the settings as HTML pieces,
 /// and the text version with them filled in.
 pub async fn canvas_frame(
     ctx: &Ctx<'_>,
     newsletter: u64,
+    kind: Kind,
     blocks: &[Block],
 ) -> Result<(FrameValues, String), Error> {
-    let target = target(ctx, newsletter, Kind::Confirm).await?;
+    let target = target(ctx, newsletter, kind).await?;
     let (_, footer) = target.sample_values(ctx.public_url);
-    Ok((footer.frame_values(), whole_text(blocks, &footer)))
+    let written = whole_text(blocks, &footer.with_link_code(kind));
+    Ok((footer.frame_values(), written))
 }
 
 /// Branding tried out before it is saved; `None` keeps what is stored.

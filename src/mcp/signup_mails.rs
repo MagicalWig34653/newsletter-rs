@@ -435,7 +435,7 @@ pub(super) fn tools() -> Vec<Value> {
             "annotations": read}),
         json!({"name": "signup_mail_read", "title": "Mail oder Seite an Leser lesen",
             "description": "Eine Mail oder Seite: gültige Fassung, offene Änderung, Standardtext, Platzhalter und die festen \
-                            Teile, die das Programm immer anhängt. Bei der Bestätigungs-Mail stehen Logo und Fußzeilen \
+                            Teile, die das Programm immer anhängt. Bei Mails (nicht bei Seiten) stehen Logo und Fußzeilen \
                             selbst als Bausteine in current.blocks; footer_defaults nennt, was die Fußzeilen ohne eigenen \
                             Text sagen.",
             "inputSchema": {"type": "object", "properties": target},
@@ -444,12 +444,12 @@ pub(super) fn tools() -> Vec<Value> {
             "description": "Speichert eine Änderung; Leser bekommen sie erst nach signup_mail_test (bei Seiten: Vorschau) \
                             und signup_mail_publish. Der Bestätigungslink {{confirm_link}} bzw. der Abmeldelink \
                             {{unsubscribe_link}} muss in der Mail stehen; Fuß mit Impressum und Datenschutz hängt das \
-                            Programm selbst an, außer die Bestätigungs-Mail besteht aus Bausteinen mit Logo oder Fußzeilen. Seiten bestehen nur aus Bausteinen (blocks), ohne HTML.",
+                            Programm selbst an, außer die Mail besteht als Ganzes aus Bausteinen (erster Baustein page mit whole: true); dort müssen die nötigen Links selbst stehen. Seiten bestehen nur aus Bausteinen (blocks), ohne HTML.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "subject": {"type": "string", "description": "Betreff, eine Zeile; bei Seiten der Titel über dem Inhalt"},
                 "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{newsletter}}, {{valid_days}}, {{topic}}, {{confirm_link}}, {{unsubscribe_link}}, {{signup_link}} (signup_mail_read nennt die Platzhalter der Art). Mit blocks optional: ohne Angabe schreibt das Programm die Textfassung aus den Bausteinen"},
                 "html": {"type": "string", "description": "Optional, nur für Mails: HTML-Fassung"},
-                "blocks": {"type": "array", "description": "Bausteine wie beim Entwurf (heading, text, button, note, divider, spacer, image, columns); Pflicht für Seiten. Bei der Bestätigungs-Mail ist alles änderbar, verschiebbar und löschbar: \
+                "blocks": {"type": "array", "description": "Bausteine wie beim Entwurf (heading, text, button, note, divider, spacer, image, columns); Pflicht für Seiten. Bei Mails ist alles änderbar, verschiebbar und löschbar: \
                     zuerst {type: page, whole: true} (Farbe um die Mail, card, width, Schrift), {type: logo, media? (Nummer aus „Medien“; \
                     ohne = Logo aus den Einstellungen), width?, align?, link?} und {type: small, part?: reason|contact|legal|link_fallback, \
                     text?} (kleine Zeile; ohne text kommt der Inhalt aus den Einstellungen). Am besten current.blocks aus signup_mail_read \

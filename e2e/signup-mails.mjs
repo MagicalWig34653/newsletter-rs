@@ -22,12 +22,13 @@ const run = Date.now().toString(36);
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const HINTS = {
+  'other-editor-welcome': 'Editor der Mail „Willkommens-Mail“ unter „Mails an Leser“. Hier prüfen: Logo schmaler, die Zeile unten in der Mail ist selbst geschrieben; Kontakt und Impressum sind eigene Bausteine.',
+  'other-no-link-welcome': 'Editor der Mail „Willkommens-Mail“. Die Zeile unten wurde ohne Abmelde-Link neu geschrieben. Hier prüfen (rosa umrandet): Die Seite sagt, was fehlt, „Übernehmen“ ist gesperrt.',
+  'other-editor-unsubscribe-link': 'Editor der Mail „Neuer Abmelde-Link“ unter „Mails an Leser“. Hier prüfen: Logo schmaler, die Zeile unten in der Mail ist selbst geschrieben; Kontakt und Impressum sind eigene Bausteine.',
+  'other-editor-already-subscribed': 'Editor der Mail „Schon angemeldet“ unter „Mails an Leser“. Hier prüfen: Logo schmaler, die Zeile unten in der Mail ist selbst geschrieben; Kontakt und Impressum sind eigene Bausteine.',
+  'other-no-link-already-subscribed': 'Editor der Mail „Schon angemeldet“. Die Zeile unten wurde ohne Abmelde-Link neu geschrieben. Hier prüfen (rosa umrandet): Die Seite sagt, was fehlt, „Übernehmen“ ist gesperrt.',
   'editor-settings-scrolled': '„Mails an Leser“ am Rechner, ein Baustein gewählt, Seite gerollt. Hier prüfen: Die Einstellungen beginnen unter der Werkzeugleiste, nichts ist verdeckt.',
-  'frame-welcome': 'Unter „Gestalten“, Willkommens-Mail. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
-  'frame-hint-welcome': 'Unter „Gestalten“, Willkommens-Mail. Der Fuß wurde angetippt, während sein Ende unter dem Bildrand lag. Hier prüfen: Der blaue Hinweis ist ganz zu lesen.',
   'frame-hint-page-confirmed': 'Unter „Gestalten“, Seite „Bestätigt“. Der Fuß wurde angetippt, während sein Ende unter dem Bildrand lag. Hier prüfen: Der blaue Hinweis ist ganz zu lesen.',
-  'frame-unsubscribe-link': 'Unter „Gestalten“, Mail mit neuem Abmelde-Link. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
-  'frame-already-subscribed': 'Unter „Gestalten“, Mail „Schon eingetragen“. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
   'frame-page-signup': 'Unter „Gestalten“, Anmeldeseite. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
   'frame-page-pending': 'Unter „Gestalten“, Seite „Bitte bestätigen“. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
   'frame-page-confirmed': 'Unter „Gestalten“, Seite „Bestätigt“. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
@@ -420,40 +421,86 @@ assert.equal(await p.getByTestId('mail-canvas').getByTestId('frame-foot').count(
   const { width: cardWidth } = await card.boundingBox();
   assert.equal(shown.wordsLeft, cardWidth > 456 ? 48 : 24, 'the words are inset as in the finished mail');
 }
-const welcomeKey = confirmKey.replace(/confirm$/, 'welcome');
-await p.goto(`${BASE}/admin/reader-mails/${welcomeKey}`);
-{
+// Welcome mail, new unsubscribe link and "already subscribed" are blocks as a whole too (card 7B2A7130): no fixed
+// frame, the logo where the sent mail has it, every fixed line a block of its own.
+const mailKinds = [['welcome', 'Willkommens-Mail'], ['unsubscribe_link', 'Neuer Abmelde-Link'], ['already_subscribed', 'Schon angemeldet']];
+for (const [kind, name] of mailKinds) {
+  await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, kind)}`);
+  await h1(p, name);
   const canvas = p.getByTestId('mail-canvas');
-  const logo = canvas.getByTestId('frame-logo').getByRole('img', { name: 'Logo Beispielpraxis' });
+  const card = canvas.getByRole('list', { name: 'Mail', exact: true });
+  const logo = card.locator('img').first();
   await logo.waitFor();
-  const foot = canvas.getByTestId('frame-foot');
-  const words = (await foot.innerText()).replace(/\s+/g, ' ');
-  for (const part of ['Sie erhalten diese E-Mail', 'Beispielpraxis am Markt', 'Musterstraße 12', 'Telefon: +49 30 1234567', 'kontakt@praxis.example.test', 'Impressum · Datenschutz']) {
-    assert.ok(words.includes(part), `the footer on the canvas lacks „${part}“: ${words}`);
+  assert.equal(await canvas.getByTestId('frame-logo').count() + await canvas.getByTestId('frame-foot').count(), 0, `${kind}: a fixed frame`);
+  const shown = await geometry(card, logo, card.getByRole('heading').first());
+  assert.equal(shown.logoTop, 0, `${kind}: the logo is flush at the top edge`);
+  assert.equal(shown.logoLeft, Math.round(shown.logoWidth / 2), `${kind}: the logo stands half its width from the left edge`);
+  const part = (label) => canvas.getByRole('button', { name: new RegExp(`^${label}, Baustein`) });
+  for (const label of ['Logo', 'Grund der Mail', 'Kontakt', 'Impressum und Datenschutz']) await part(label).waitFor();
+  assert.equal(await p.getByText(/fehlt\. Ohne ihn/).count(), 0, `${kind}: an unchanged mail is locked`);
+  await part('Grund der Mail').click();
+  const line = p.locator('#block-small');
+  await line.waitFor();
+  const words = await line.inputValue();
+  assert.match(words, /^Sie erhalten diese E-Mail/, `${kind}: the line from the settings is there to start from`);
+  // Where the footer brings the unsubscribe link, one's own line has to keep it, and the editor says so at once.
+  if (kind !== 'unsubscribe_link') {
+    await line.fill('Diese Zeile haben wir selbst geschrieben.');
+    const noLink = p.getByText(/Der Abmeldelink fehlt/);
+    await noLink.waitFor();
+    assert.ok(await p.getByRole('button', { name: 'Übernehmen' }).isDisabled(), `${kind}: taken over without unsubscribe link`);
+    // On a phone the settings lie over the lower half of the page: closed, so the picture shows the whole message.
+    const closeSheet = async () => {
+      const done = p.getByRole('button', { name: 'Fertig', exact: true });
+      if (await done.isVisible()) await done.click();
+    };
+    await shoot(p, `other-no-link-${kind.replaceAll('_', '-')}`, { show: noLink, mark: noLink, prepare: closeSheet, sizes: EVERY });
+    // Through the sheet on a phone: tap the line again after the size changed.
+    await part('Grund der Mail').click();
+    await line.fill('Diese Zeile haben wir selbst geschrieben. [Hier abmelden]({{unsubscribe_link}})');
+    await noLink.waitFor({ state: 'detached' });
+  } else await line.fill('Diese Zeile haben wir selbst geschrieben.');
+  await canvas.getByText(/Diese Zeile haben wir selbst geschrieben/).waitFor();
+  await part('Logo').click();
+  await p.getByLabel('Breite des Logos').fill('120');
+  await p.getByLabel('Breite des Logos').blur();
+  await canvas.locator('img[data-width="120"]').waitFor();
+  await shoot(p, `other-editor-${kind.replaceAll('_', '-')}`, { sizes: EVERY });
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor();
+  await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+  await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
+  const subject = await p.getByLabel('Betreff', { exact: true }).inputValue();
+  const [id] = await knownMessages('chef@example.test', '[Test]');
+  assert.ok(id, `${kind}: no test mail (${subject})`);
+  const sent = await (await fetch(`${API}/api/v1/message/${id}`)).json();
+  for (const body of [sent.HTML, sent.Text]) {
+    assert.match(body, /Diese Zeile haben wir selbst geschrieben/, `${kind}: the test mail lacks the change`);
+    assert.doesNotMatch(body, /Sie erhalten diese E-Mail|\{\{/, `${kind}: the test mail keeps the old line or a code`);
   }
-  assert.equal(await canvas.getByTestId('footer-note').count(), 0, 'the grey sentence instead of the footer');
-  assert.equal(await p.getByTestId('page-look').count(), 0, 'a look of the whole mail that the sent mail ignores');
-  const shown = await geometry(canvas.getByRole('list', { name: 'Mail' }), logo, foot.getByText('Sie erhalten diese E-Mail'));
-  assert.equal(shown.logoTop, 0, 'the logo is flush at the top edge');
-  assert.equal(shown.logoLeft, Math.round(shown.logoWidth / 2), 'the logo stands half its width from the left edge');
-  // The mail's own rule: 48 px, on a card of up to 456 px (a 480 px window) 24 px.
-  const { width: cardWidth } = await canvas.getByRole('list', { name: 'Mail' }).boundingBox();
-  assert.equal(shown.wordsLeft, cardWidth > 456 ? 48 : 24, 'the footer is inset as in the finished mail');
-  // Fixed: a tap changes nothing and says where to change it.
-  await canvas.getByRole('button', { name: 'Logo: wo ändern?' }).click();
-  await p.getByText('Das Logo ändern Sie unter „Einstellungen“ → „Branding“.').waitFor();
-  await canvas.getByRole('button', { name: 'Kontaktdaten: wo ändern?' }).click();
-  await p.getByText('Kontaktdaten, Impressum und Datenschutz ändern Sie unter „Einstellungen“ → „Kontakt und Rechtliches“.').waitFor();
-  assert.equal(await p.getByText('Das Logo ändern Sie unter').count(), 0, 'only one hint at a time');
-  assert.equal(new URL(p.url()).pathname.split('/').pop(), welcomeKey, 'a tap on the footer does not follow its links');
+  assert.match(sent.HTML, /width="120"/, `${kind}: the test mail lacks the narrower logo`);
+  // Back to the default, so that what follows finds the mail as delivered.
+  await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
+  await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
+  await dialog(p).waitFor({ state: 'hidden' });
+  await p.getByText(/den Standardtext\. Ändern Sie ihn hier/).waitFor();
 }
-for (const [kind, image] of [['welcome', 'frame-welcome'], ['unsubscribe_link', 'frame-unsubscribe-link'], ['already_subscribed', 'frame-already-subscribed'], ['page_signup', 'frame-page-signup'], ['page_pending', 'frame-page-pending'], ['page_confirmed', 'frame-page-confirmed'], ['page_unsubscribed', 'frame-page-unsubscribed'], ['page_link_expired', 'frame-page-link-expired']]) {
+for (const [kind, image] of [['page_signup', 'frame-page-signup'], ['page_pending', 'frame-page-pending'], ['page_confirmed', 'frame-page-confirmed'], ['page_unsubscribed', 'frame-page-unsubscribed'], ['page_link_expired', 'frame-page-link-expired']]) {
   await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, kind)}`);
   const canvas = p.getByTestId('mail-canvas');
   await canvas.getByTestId('frame-logo').getByRole('img', { name: 'Logo Beispielpraxis' }).waitFor();
   const words = (await canvas.getByTestId('frame-foot').innerText()).replace(/\s+/g, ' ');
   for (const part of ['Beispielpraxis am Markt', 'Impressum', 'Datenschutz']) assert.ok(words.includes(part), `${kind}: the footer lacks „${part}“`);
   await shoot(p, image, { show: canvas });
+}
+// Fixed on a page: a tap changes nothing and says where to change it.
+{
+  const canvas = p.getByTestId('mail-canvas');
+  await canvas.getByRole('button', { name: 'Logo: wo ändern?' }).click();
+  await p.getByText('Das Logo ändern Sie unter „Einstellungen“ → „Branding“.').waitFor();
+  await canvas.getByRole('button', { name: 'Kontaktdaten: wo ändern?' }).click();
+  await p.getByText('Kontaktdaten, Impressum und Datenschutz ändern Sie unter „Einstellungen“ → „Kontakt und Rechtliches“.').waitFor();
+  assert.equal(await p.getByText('Das Logo ändern Sie unter').count(), 0, 'only one hint at a time');
 }
 // "Text ändern" shows every mail and page with the logo and footer of "Gestalten" (card F029C01E); those of
 // "Gestalten" are the sent mail's (tests/e2e_teile/text_edit.rs compares "Text ändern" with the sent mail).
@@ -465,7 +512,7 @@ for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribe
   const canvasLogo = canvas.locator('img').first();
   await canvasLogo.waitFor();
   const source = await canvasLogo.getAttribute('src');
-  const footer = kind === 'confirm' ? null : await words(canvas.getByTestId('frame-foot'));
+  const footer = isPage ? await words(canvas.getByTestId('frame-foot')) : null;
   await p.getByTestId('mail-editor').getByRole('button', { name: 'Text ändern', exact: true }).click();
   const typing = p.frameLocator(`iframe[title="${isPage ? 'Seite' : 'Mail'} zum Ändern"]`);
   await typing.locator('[data-edit-text]').first().waitFor();
@@ -524,7 +571,7 @@ for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribe
 }
 // The hint stands below the footer. Tapped while the footer ends below the edge of the screen, it must still be readable:
 // inside the window and not behind the bar at the bottom.
-for (const [kind, image] of [['welcome', 'frame-hint-welcome'], ['page_confirmed', 'frame-hint-page-confirmed']]) {
+for (const [kind, image] of [['page_confirmed', 'frame-hint-page-confirmed']]) {
   for (const [device, viewport] of [['handy', PHONE], ['rechner', DESKTOP]]) {
     await p.setViewportSize(viewport);
     await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, kind)}`);
