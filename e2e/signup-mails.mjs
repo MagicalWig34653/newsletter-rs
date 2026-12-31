@@ -48,8 +48,8 @@ const HINTS = {
   'logo-centre-mail': 'Test-Mail zu „Mittig“. Hier prüfen: Das Logo steht in der Mitte, wie im Editor.',
   'logo-right': 'Editor, Logo „Rechts“. Hier prüfen (rosa umrandet): Das Logo steht rechts, wie in der Test-Mail daneben.',
   'logo-right-mail': 'Test-Mail zu „Rechts“. Hier prüfen: Das Logo steht rechts, wie im Editor.',
-  'logo-left': 'Editor, Logo „Links“. Hier prüfen (rosa umrandet): Das Logo steht am linken Textrand, wie in der Test-Mail daneben.',
-  'logo-left-mail': 'Test-Mail zu „Links“. Hier prüfen: Das Logo steht am linken Textrand, wie im Editor.',
+  'logo-left': 'Editor, Logo „Links“. Hier prüfen (rosa umrandet): Das Logo steht mit halber Logobreite Abstand, wie in der Test-Mail daneben.',
+  'logo-left-mail': 'Test-Mail zu „Links“. Hier prüfen: Das Logo steht mit halber Logobreite Abstand, wie im Editor.',
   'line-above': 'Editor, „Hilfe zum Knopf“ über den Knopf verschoben. Hier prüfen (rosa umrandet): Die Zeile nennt die Adresse des Knopfs.',
   'line-above-mail': 'Test-Mail dazu. Hier prüfen: Die Zeile mit der Adresse steht über dem Knopf, wie im Editor.',
   'line-without-button': 'Editor, Knopf gelöscht. Hier prüfen (rosa umrandet): Die Zeile sagt, dass sie nur mit Knopf in der Mail erscheint.',
@@ -487,6 +487,39 @@ for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribe
     await shoot(p, `typing-fullscreen-${kind.replaceAll('_', '-')}`, { full: false, sizes: [['rechner', DESKTOP]] });
     await p.getByRole('button', { name: 'Vollbild beenden' }).click();
   }
+  // On a phone the editor is narrower than a phone's mail: it is laid out as wide as at the reader (390 px, a page's
+  // card 356 px) and shrunk as a whole, so the logo keeps its size and the room beside it (also in fullscreen).
+  await p.setViewportSize(PHONE);
+  for (const full of [false, true]) {
+    if (full) await p.getByRole('button', { name: 'Vollbild', exact: true }).click();
+    const measure = () => (isPage
+      ? p.getByTestId('text-edit-page').evaluate((card) => {
+        const logo = card.querySelector('[data-testid="frame-logo"] img');
+        const left = logo.getBoundingClientRect().left - card.getBoundingClientRect().left;
+        const scale = card.getBoundingClientRect().width / card.offsetWidth;
+        const around = card.parentElement.getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        return { card: card.offsetWidth, logo: logo.offsetWidth, left: Math.round(left / scale), scale, inside: box.left >= around.left - 1 && box.right <= around.right + 1 };
+      })
+      : p.locator('iframe[title="Mail zum Ändern"]').evaluate((f) => {
+        const card = f.contentDocument.querySelector('.nl-card') ?? f.contentDocument.querySelector('table table');
+        const logo = f.contentDocument.querySelector('img');
+        const box = f.getBoundingClientRect();
+        const around = f.parentElement.getBoundingClientRect();
+        return { view: f.clientWidth, card: card.offsetWidth, logo: logo.offsetWidth, left: Math.round(logo.getBoundingClientRect().left - card.getBoundingClientRect().left), scale: box.width / f.offsetWidth, inside: box.left >= around.left - 1 && box.right <= around.right + 1 };
+      }));
+    await p.waitForTimeout(400);
+    const at = await measure();
+    const what = `${kind}${full ? ' fullscreen' : ''} on a phone: ${JSON.stringify(at)}`;
+    if (isPage) assert.equal(at.card, 356, `${what}: not the width of the reader's card`);
+    else assert.equal(at.view, 390, `${what}: not laid out as wide as at the reader`);
+    assert.equal(at.left, Math.round(at.logo / 2), `${what}: logo not half its width from the left`);
+    assert.ok(at.card - at.left - at.logo >= at.logo / 3, `${what}: no room right of the logo`);
+    assert.ok(at.inside && at.scale >= 0.75 && at.scale <= 1, `${what}: cut off or too small`);
+    if (full) await p.getByRole('button', { name: 'Vollbild beenden' }).click();
+  }
+  assert.match(await p.getByRole('region', { name: 'Text ändern' }).innerText(), /„Einstellungen“ → „Kontakt und Rechtliches“/, `${kind}: not said where logo and footer are changed`);
+  await p.setViewportSize(DESKTOP);
 }
 // The hint stands below the footer. Tapped while the footer ends below the edge of the screen, it must still be readable:
 // inside the window and not behind the bar at the bottom.
@@ -1622,6 +1655,93 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
       }
     }
   }
+  // Reader phones (card EC0B2887, second round): whatever width is set, the mail never grows wider than the screen,
+  // "Rechts" is never left of "Links", and "Gestalten" agrees with the mail at large widths too.
+  {
+    await adminPost('settings', { logo_media_id: String(wide), logo_dark_media_id: '' });
+    for (const width of [undefined, 72, 180, 300, 600]) {
+      const at = {};
+      for (const align of ['left', 'center', 'right']) {
+        const detail = await adminGet(`signup-mails/${key}`);
+        const blocks = structuredClone(detail.current.blocks);
+        const index = blocks.findIndex((b) => b.type === 'logo');
+        Object.assign(blocks[index], { align, media: 0 }, width ? { width } : {});
+        if (!width) delete blocks[index].width;
+        await adminPost(`signup-mails/${key}`, { ...detail.current, blocks, html: null, text_manual: false, revision: detail.revision });
+        const preview = await adminPost(`signup-mails/${key}/preview`, { ...detail.current, blocks, html: null });
+        for (const size of [DESKTOP, PHONE]) {
+          const what = `width ${width ?? 'usual'} ${align} window ${size.width}`;
+          await p.setViewportSize(size);
+          await p.goto(`${BASE}/admin/reader-mails/${key}`);
+          const card = p.getByTestId('mail-canvas').getByRole('list', { name: 'Mail', exact: true });
+          const image = card.locator('.nl-logo img:visible').first();
+          await image.evaluate((img) => img.decode());
+          const cardWidth = Math.round((await card.boundingBox()).width);
+          const canvasAt = await measure(card, image);
+          await mailPage.setViewportSize({ width: cardWidth + 24, height: 800 });
+          await mailPage.goto(`${BASE}${preview.url}`);
+          const sent = mailPage.locator('table.nl-card');
+          const sentImage = sent.locator('img:visible').first();
+          await sentImage.evaluate((img) => img.decode());
+          const mailAt = await measure(sent, sentImage);
+          for (const k of ['left', 'top', 'width', 'height']) {
+            assert.ok(Math.abs(canvasAt[k] - mailAt[k]) <= 1, `${what}: ${k} on the canvas ${JSON.stringify(canvasAt)}, in the mail ${JSON.stringify(mailAt)}`);
+          }
+          (at[`canvas ${size.width}`] ??= {})[align] = canvasAt.left;
+        }
+        // The reader's own screen: a computer, a usual phone and a small one.
+        for (const screen of [800, 390, 320]) {
+          await mailPage.setViewportSize({ width: screen, height: 800 });
+          await mailPage.goto(`${BASE}${preview.url}`);
+          const sent = mailPage.locator('table.nl-card');
+          const sentImage = sent.locator('img:visible').first();
+          await sentImage.evaluate((img) => img.decode());
+          const over = await mailPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+          assert.ok(over <= 0, `width ${width ?? 'usual'} ${align}: the mail is ${over} px wider than a screen of ${screen} px`);
+          (at[screen] ??= {})[align] = (await measure(sent, sentImage)).left;
+        }
+      }
+      for (const [where, x] of Object.entries(at)) {
+        assert.ok(x.right >= x.left && x.right >= x.center, `width ${width ?? 'usual'}, ${where}: ${JSON.stringify(x)} - "Rechts" is not on the right`);
+      }
+    }
+  }
+
+  // "Text ändern" on the administrator's phone shows logo and card in the proportions of a reader's phone
+  // (card F029C01E, second round): the logo neither shrinks against its card nor sticks to the right edge.
+  {
+    const index = (await adminGet(`signup-mails/${key}`)).current.blocks.findIndex((b) => b.type === 'logo');
+    const detail = await adminGet(`signup-mails/${key}`);
+    const blocks = structuredClone(detail.current.blocks);
+    for (const k of ['align', 'width', 'link']) delete blocks[index][k];
+    blocks[index].media = 0;
+    await adminPost(`signup-mails/${key}`, { ...detail.current, blocks, html: null, text_manual: false, revision: detail.revision });
+    const newsletter = key.slice(0, key.lastIndexOf('-'));
+    await p.setViewportSize(PHONE);
+    for (const [mail, cardWidth, isPage] of [[key, 366, false], [`${newsletter}-page_signup`, 356, true]]) {
+      await p.goto(`${BASE}/admin/reader-mails/${mail}`);
+      await p.getByRole('button', { name: 'Text ändern', exact: true }).click();
+      const title = `${isPage ? 'Seite' : 'Mail'} zum Ändern`;
+      const typed = p.frameLocator(`iframe[title="${title}"]`);
+      await typed.locator('[data-edit-text]').first().waitFor();
+      for (const full of [false, true]) {
+        if (full) await p.getByRole('button', { name: 'Vollbild', exact: true }).click();
+        const card = isPage ? p.getByTestId('text-edit-page') : typed.locator('table.nl-card');
+        const logo = isPage ? card.getByTestId('frame-logo').locator('img') : card.locator('img:visible').first();
+        await logo.evaluate((img) => img.decode());
+        await p.waitForTimeout(400);
+        const [c, i] = [await card.boundingBox(), await logo.boundingBox()];
+        const got = { logo: i.width / c.width, right: (c.x + c.width - i.x - i.width) / c.width };
+        const want = { logo: 180 / cardWidth, right: (cardWidth - 270) / cardWidth };
+        const what = `${mail}${full ? ' fullscreen' : ''}: ${JSON.stringify({ card: c, logo: i, got, want })}`;
+        assert.ok(Math.abs(got.logo - want.logo) <= 0.02 && Math.abs(got.right - want.right) <= 0.02, `"Text ändern" on a phone differs from the reader's phone, ${what}`);
+        assert.ok(c.x >= 0 && c.x + c.width <= PHONE.width, `the card is cut off, ${what}`);
+        if (full) await p.getByRole('button', { name: 'Vollbild beenden' }).click();
+      }
+    }
+    await p.setViewportSize(DESKTOP);
+  }
+
   // Pictures: the top of "Gestalten" beside the top of the finished mail, one row per logo and setting.
   if (IMAGES) {
     const index = (await adminGet(`signup-mails/${key}`)).current.blocks.findIndex((b) => b.type === 'logo');
