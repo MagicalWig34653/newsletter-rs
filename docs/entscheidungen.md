@@ -5106,3 +5106,10 @@ newsletters. A separate editor for this case would be a second way to do the sam
 - **No key yet is its own state in words:** an entry with `needs_sender` reads „folgt später“, a card that waits for
   nothing else „wartet auf Absender“, also for the assistant. **Reason:** „nicht bestätigt“ suggested an entry that
   could be checked. The stored states stay the same.
+
+## 2026-12-31 – Release 1.3.0 without PR 476 (card 2B0EF4CC)
+
+- **Decision:** 1.3.0 is main as of 09:36 plus the four fixes of card D811DF18. PR 476 (card 7B2A7130) is not in it
+  and goes into the next release; the tag is on a commit that main contains through the release PR, not on its head.
+  **Reason:** the order takes PR 476 only if it was merged or green at the start. It was merged at 09:48, after the
+  click-through of 1.3.0 had started, and a report is only valid for exactly its `frontend/` and `src/`.
