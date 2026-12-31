@@ -65,6 +65,7 @@ await post('mail-servers', { bezeichnung: 'Post', host, port: Number(port), tls:
 await p.goto(`${BASE}/admin/drafts`);
 await h1();
 await p.getByText('Noch kein Entwurf.').waitFor();
+assert.equal((await p.locator('main').innerText()).match(/Versände/g).length, 1, 'where sent newsletters are is said once');
 assert.equal(await p.getByRole('group', { name: 'Ansicht' }).count(), 0, 'nothing to switch without drafts');
 await images('empty');
 
