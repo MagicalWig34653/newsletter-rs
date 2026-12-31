@@ -5,6 +5,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+## [1.3.0] – 2026-12-31
+
 ### Verbessert: „Domains & Website“ und Felder der Verwaltung
 - Die Ränder von Eingabe- und Auswahlfeldern sind in der ganzen Verwaltung deutlicher zu sehen.
 - Auf „Domains & Website“ gibt es nur noch einen hervorgehobenen Knopf, „Domain hinzufügen“.
