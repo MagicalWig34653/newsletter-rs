@@ -48,6 +48,8 @@ mod domains;
 mod draft_delete;
 #[path = "e2e_teile/draft_editor.rs"]
 mod draft_editor;
+#[path = "e2e_teile/draft_footer.rs"]
+mod draft_footer;
 #[path = "e2e_teile/draft_list.rs"]
 mod draft_list;
 #[path = "e2e_teile/editability.rs"]

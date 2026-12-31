@@ -651,6 +651,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/campaigns", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/admin/api/campaigns/preview", 0, "versand.lesen", json!({"id": c}), OK),
         ("POST", "/admin/api/mail-blocks/render", 0, "versand.lesen", json!({"blocks": [{"type": "divider"}]}), OK),
+        ("GET", "/admin/api/mail-blocks/footer", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/admin/api/campaigns/text-edit", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>"}), OK),
         ("POST", "/admin/api/campaigns/text-edit/apply", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>", "texts": [{"index": 0, "value": "Hi"}]}), OK),
         ("GET", "/admin/api/campaigns/tags", 0, "versand.bearbeiten", leer.clone(), OK),

@@ -809,6 +809,7 @@ mod tests {
         let legal = crate::mailer::Legal {
             imprint: Some("https://praxis.example.test/impressum".into()),
             privacy: Some("https://praxis.example.test/datenschutz".into()),
+            ..Default::default()
         };
         let names: Vec<String> = reader_legal_links(&legal)
             .into_iter()

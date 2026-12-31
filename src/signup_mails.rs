@@ -863,7 +863,7 @@ impl Footer {
     }
 
     /// The plain words of a footer part, `None` if the settings hold nothing for it.
-    fn part_text(&self, part: Part) -> Option<String> {
+    pub(crate) fn part_text(&self, part: Part) -> Option<String> {
         let c = &self.contact;
         let lines: Vec<String> = match part {
             Part::Reason => std::iter::once(self.reason.clone())
@@ -923,7 +923,7 @@ impl Footer {
     }
 
     /// A footer part as HTML, empty if the settings hold nothing for it.
-    fn part_html(&self, part: Part) -> String {
+    pub(crate) fn part_html(&self, part: Part) -> String {
         let a = |href: &str, label: &str| {
             format!(
                 "<a href=\"{}\" style=\"color:inherit;text-decoration:underline\">{}</a>",
@@ -964,6 +964,41 @@ impl Footer {
                 .join(" · "),
             Part::LinkFallback => String::new(),
         }
+    }
+
+    /// A footer part under a newsletter: links in the colour of that footer, as under every newsletter.
+    pub(crate) fn newsletter_html(&self, part: Part) -> String {
+        self.part_html(part)
+            .replace(" style=\"color:inherit;text-decoration:underline\"", "")
+    }
+
+    /// The lines of a newsletter's footer for the canvas of its editor.
+    pub fn newsletter_values(&self) -> FrameValues {
+        FrameValues {
+            logo: String::new(),
+            reason: self.newsletter_html(Part::Reason),
+            contact: self.newsletter_html(Part::Contact),
+            legal: self.newsletter_html(Part::Legal),
+        }
+    }
+
+    /// The usual footer of a newsletter written out, for a mail of pasted HTML whose footer is to be changed: every
+    /// line in plain words, the unsubscribe link as its code. HTML and text.
+    pub fn newsletter_written_out(&self) -> (String, String) {
+        let html: String = [Part::Reason, Part::Legal]
+            .into_iter()
+            .map(|p| self.newsletter_html(p))
+            .filter(|l| !l.is_empty())
+            .map(|l| format!("<p style=\"margin:0 0 12px\">{l}</p>\n"))
+            .collect();
+        let text: Vec<String> = [Part::Reason, Part::Legal]
+            .into_iter()
+            .filter_map(|p| self.part_text(p))
+            .collect();
+        (
+            format!("{}{html}</div>\n", crate::mailer::FOOTER_OPEN),
+            format!("\n\n-- \n{}\n", text.join("\n")),
+        )
     }
 
     /// The footer's lines as HTML paragraphs, without a frame.

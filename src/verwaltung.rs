@@ -299,6 +299,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/admin/api/campaigns/preview", post(versand_vorschau))
         .route("/admin/api/mail-blocks/render", post(mail_editor::render))
+        .route("/admin/api/mail-blocks/footer", get(mail_editor::footer))
         .route("/admin/api/mail-blocks/convert", post(mail_editor::convert))
         .route("/admin/api/ai-assist/status", get(ai_assist::status))
         .route("/admin/api/ai-assist", post(ai_assist::suggest))
@@ -3528,7 +3529,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         Err(e) => return store_fehler("Read blocks", e),
     };
     v["blocks"] = blocks
-        .and_then(|b| serde_json::from_str::<Value>(&b).ok())
+        .and_then(|b| crate::mail_blocks::opened_blocks(&b, &c.status))
         .unwrap_or(Value::Null);
     v["text_manual"] = json!(text_manual);
     let revision = versand::fingerprint(&c);
@@ -3740,7 +3741,44 @@ async fn preview_mail(
             Err(e) => return Err(store_fehler("Read media", e.into())),
         }
     }
-    let (basis, legal) = match st.customer().await {
+    let f = footer_parts(a, s, &c, saved).await?;
+    let mail = versand::vorschau_mail(&f.sender, f.newsletter.liste(), &f.view, &f.base, &f.legal);
+    Ok((mail, f.mail_server))
+}
+
+/// What the footer below a newsletter depends on.
+struct FooterParts {
+    sender: String,
+    newsletter: crate::abos::Newsletter,
+    /// The newsletter as its readers see it (`footer_view`).
+    view: versand::Campaign,
+    base: String,
+    legal: crate::mailer::Legal,
+    mail_server: Option<crate::mailserver::Mailserver>,
+}
+
+/// The lines of the footer below `c`, with the code instead of the personal link; for the editor.
+async fn newsletter_footer(
+    a: &App,
+    s: &Sitzung,
+    c: versand::Campaign,
+    saved: Option<u64>,
+) -> Result<crate::signup_mails::Footer, Response> {
+    let f = footer_parts(a, s, &c, saved).await?;
+    let mut footer =
+        crate::mailer::reader_footer(&f.sender, f.newsletter.liste(), &f.view, &f.base, "");
+    footer.link = crate::mail_blocks::UNSUBSCRIBE_CODE.into();
+    Ok(footer.lines(&f.legal))
+}
+
+async fn footer_parts(
+    a: &App,
+    s: &Sitzung,
+    c: &versand::Campaign,
+    saved: Option<u64>,
+) -> Result<FooterParts, Response> {
+    let st = a.o.store.fuer(s.mandant);
+    let (base, legal) = match st.customer().await {
         Ok(k) => (
             k.base_url(&a.o.versand.public_url),
             crate::mailer::Legal::of(&k),
@@ -3781,12 +3819,38 @@ async fn preview_mail(
             Err(e) => return Err(store_fehler("read newsletter", e)),
         },
     };
-    let view = match st.footer_view(&c).await {
+    let view = match st.footer_view(c).await {
         Ok(v) => v,
         Err(e) => return Err(store_fehler("Read recipient", e)),
     };
-    let mail = versand::vorschau_mail(&name, newsletter.liste(), &view, &basis, &legal);
-    Ok((mail, ms))
+    Ok(FooterParts {
+        sender: name,
+        newsletter,
+        view,
+        base,
+        legal,
+        mail_server: ms,
+    })
+}
+
+/// A draft that is not created yet, for its preview and its footer.
+fn new_draft(customer: u64, now: DateTime<Utc>) -> versand::Campaign {
+    versand::Campaign {
+        id: 0,
+        mandant_id: customer,
+        subject: String::new(),
+        body_text: String::new(),
+        body_html: None,
+        status: "draft".into(),
+        created_at: now.naive_utc(),
+        approved_at: None,
+        scheduled_at: None,
+        finished_at: None,
+        mailserver_id: None,
+        tag_id: None,
+        match_all: false,
+        tags: vec![],
+    }
 }
 
 /// Small preview in the draft list: the saved mail as its own document. It may load nothing at all, so no other
@@ -3846,22 +3910,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 Err(e) => return store_fehler("Read send", e),
             }
         }
-        None => versand::Campaign {
-            id: 0,
-            mandant_id: s.mandant,
-            subject: String::new(),
-            body_text: String::new(),
-            body_html: None,
-            status: "draft".into(),
-            created_at: jetzt.naive_utc(),
-            approved_at: None,
-            scheduled_at: None,
-            finished_at: None,
-            mailserver_id: None,
-            tag_id: None,
-            match_all: false,
-            tags: vec![],
-        },
+        None => new_draft(s.mandant, jetzt),
     };
     // In the draft the current, also unsaved state counts; afterwards only what is sent.
     if c.status == "draft" {

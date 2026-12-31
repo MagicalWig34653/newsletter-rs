@@ -1987,12 +1987,8 @@ pub async fn send_test(
         if let Some(m) = crate::mail_blocks::missing_description_message(&blocks, &ctx) {
             return Err(m);
         }
-        let html = crate::mail_blocks::render_html(&blocks, &ctx);
-        let text = if text_manual {
-            c.body_text.clone()
-        } else {
-            crate::mail_blocks::render_text(&blocks)
-        };
+        let own_text = text_manual.then_some(c.body_text.as_str());
+        let (html, text) = crate::mail_blocks::draft_content(&blocks, &ctx, own_text);
         if c.body_html.as_deref() != Some(html.as_str()) || c.body_text != text {
             store
                 .update_campaign(id, &c.subject, &text, Some(&html))
@@ -2100,19 +2096,30 @@ pub async fn send_test(
         crate::mailer::reader_footer(&ms.absender_name, newsletter.liste(), &view, &basis, "test");
     let (link, label) = (footer.link, footer.label);
     let ersatz = "(persönlicher Link – steht nur im echten Newsletter)";
+    // In an own footer the link keeps its words and its look and leads to the page "Das war eine Test-Mail".
+    let test_page = crate::util::html_escape(&format!(
+        "{}{}?token=test",
+        s.public_url.trim_end_matches('/'),
+        crate::signup_mails::TEST_PAGE
+    ));
     m.body = format!(
         "{hinweis}\n{}\n\n{}",
         "=".repeat(60),
         m.body.replace(&link, ersatz)
     );
     m.html = m.html.map(|h| {
-        let h = h.replace(
-            &format!(
-                "<a href=\"{link}\">{}</a>",
-                crate::util::html_escape(&label)
-            ),
-            &format!("{} {ersatz}", crate::util::html_escape(&label)),
-        );
+        let h = h
+            .replace(
+                &format!(
+                    "<a href=\"{link}\">{}</a>",
+                    crate::util::html_escape(&label)
+                ),
+                &format!("{} {ersatz}", crate::util::html_escape(&label)),
+            )
+            .replace(
+                &format!("\"{}\"", crate::util::html_escape(&link)),
+                &format!("\"{test_page}\""),
+            );
         let kasten = hinweis_kasten(&hinweis);
         match h.to_ascii_lowercase().find("<body") {
             Some(i) => match h[i..].find('>') {

@@ -18,6 +18,10 @@ struct Body {
     blocks: Value,
     /// Key of the mail to readers being edited; its canvas also shows the lines from the settings.
     mail: Option<String>,
+    /// A newsletter draft: its canvas shows the lines of its footer.
+    draft: bool,
+    /// Number of that draft; without one it is not created yet.
+    campaign: Option<u64>,
 }
 
 /// HTML and text of the whole mail (none while a block is broken), one HTML piece per block for the canvas, and the first broken block. A broken
@@ -58,6 +62,12 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
             text = Some(whole);
         }
     }
+    if b.draft {
+        match draft_footer(&a, &s, b.campaign).await {
+            Ok(footer) => ctx.frame = Some(footer.newsletter_values()),
+            Err(r) => return r,
+        }
+    }
     let mut v = rendered(&blocks, &ctx);
     if let Some(text) = text
         && !v["text"].is_null()
@@ -65,6 +75,56 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
         v["text"] = json!(text);
     }
     ok(v)
+}
+
+/// The footer below a draft, in the words its readers get.
+async fn draft_footer(
+    a: &crate::web::App,
+    s: &crate::benutzer::Sitzung,
+    campaign: Option<u64>,
+) -> Result<crate::signup_mails::Footer, Response> {
+    let c = match campaign {
+        Some(id) => {
+            super::versand_gate(a, s, id, &s.zugriff.scope("versand.lesen")).await?;
+            a.o.store
+                .fuer(s.mandant)
+                .campaign(id)
+                .await
+                .map_err(|e| store_fehler("Read draft", e))?
+        }
+        None => super::new_draft(s.mandant, (a.o.clock)()),
+    };
+    super::newsletter_footer(a, s, c, campaign).await
+}
+
+#[derive(Deserialize)]
+pub(super) struct FooterQuery {
+    campaign: Option<u64>,
+}
+
+/// The usual footer of a draft: what its lines say, to start from when one is changed, and the whole of it written
+/// out for a mail of pasted HTML.
+pub(super) async fn footer(
+    State(a): St,
+    h: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<FooterQuery>,
+) -> Response {
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    let footer = match draft_footer(&a, &s, q.campaign).await {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
+    let (html, text) = footer.newsletter_written_out();
+    ok(json!({
+        "lines": {
+            "reason": footer.part_markup(mail_blocks::Part::Reason),
+            "contact": footer.part_markup(mail_blocks::Part::Contact),
+            "legal": footer.part_markup(mail_blocks::Part::Legal),
+        },
+        "html": html,
+        "text": text,
+        "unsubscribe_code": mail_blocks::UNSUBSCRIBE_CODE,
+    }))
 }
 
 /// Blocks sent with a draft: HTML and text come from `mail_blocks` and replace what was sent; returns the blocks to
@@ -123,13 +183,25 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
     let page = mail_blocks::canvas_page(blocks, ctx);
     let rows = mail_blocks::canvas_rows(blocks);
     match mail_blocks::validate(blocks, ctx) {
-        Ok(()) => json!({
-            "html": mail_blocks::render_html(blocks, ctx),
-            "text": mail_blocks::render_text(blocks),
+        Ok(()) => {
+            // A mail to readers is a whole mail and brings its own text (`render`); a draft shows what is stored.
+            let (html, text) = if matches!(blocks.first(), Some(Block::Page { whole: true, .. })) {
+                (
+                    mail_blocks::render_html(blocks, ctx),
+                    mail_blocks::render_text(blocks),
+                )
+            } else {
+                let stored = mail_blocks::without_default_footer(blocks.to_vec());
+                mail_blocks::draft_content(&stored, ctx, None)
+            };
+            json!({
+            "html": html,
+            "text": text,
             "parts": parts,
             "page": page, "rows": rows,
             "error": null,
-        }),
+            })
+        }
         // Nothing to send while a block is broken: no HTML that could carry its link.
         Err(text) => json!({"html": null, "text": null, "parts": parts, "page": page, "rows": rows,
                             "error": {"index": broken, "text": text}}),

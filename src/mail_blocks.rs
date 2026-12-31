@@ -2,13 +2,18 @@
 //!
 //! The admin UI and the assistant (MCP) both send blocks; only this module builds HTML from them, so the same
 //! blocks always give byte-identical HTML. The HTML uses tables and inline styles so that Outlook, Gmail and
-//! Apple Mail show it alike. The fixed footer with the unsubscribe link is not part of it: the mailer appends it
-//! to every reader mail.
+//! Apple Mail show it alike. A newsletter draft may carry its footer as blocks too (`Small` lines); without them the
+//! mailer appends the usual footer with the unsubscribe link.
 
 use serde::{Deserialize, Serialize};
 
+mod footer;
 mod look;
 mod places;
+pub use footer::{
+    UNSUBSCRIBE_CODE, code_of, draft_content, draft_text, has_own_footer, opened_blocks,
+    unsubscribe_link_missing, with_default_footer, without_default_footer,
+};
 pub(crate) use look::narrow_css;
 pub use look::{Border, Font, Frame, LineStyle, Look, MAX_COLUMNS, MAX_FRAMES, Sides};
 pub use places::{change_places, place_counts};
@@ -256,7 +261,7 @@ pub struct Context {
     pub images: std::collections::HashMap<u64, ImageRef>,
     /// Set for the signup page only: everywhere else a `Block::Form` is refused.
     pub allow_form: bool,
-    /// Set for the confirmation mail only: everywhere else `Block::Logo` and `Block::Small` are refused.
+    /// Set for the mails and pages under "Mails an Leser" only: everywhere else `Block::Logo` is refused.
     pub allow_frame: bool,
     /// What the settings put into `Logo` and `Small` blocks without own words, for showing them one by one.
     pub frame: Option<FrameValues>,
@@ -586,7 +591,9 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 media, width, link, ..
             } => {
                 if !ctx.allow_frame {
-                    return fail("Das Logo als Baustein gibt es nur in der Bestätigungs-Mail.");
+                    return fail(
+                        "Das Logo als Baustein gibt es nur unter „Mails an Leser“; im Newsletter bitte ein Bild einfügen.",
+                    );
                 }
                 if *media != 0 && !ctx.images.contains_key(media) {
                     return fail(
@@ -601,9 +608,6 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 }
             }
             Block::Small { text, part, .. } => {
-                if !ctx.allow_frame {
-                    return fail("Kleine Zeilen gibt es nur in der Bestätigungs-Mail.");
-                }
                 if part.is_none() && text.trim().is_empty() {
                     return fail("Bitte einen Text eintragen.");
                 }
@@ -722,10 +726,24 @@ fn page_of(blocks: &[Block]) -> Page<'_> {
 /// Builds the mail HTML: a whole document with the blocks on a white card, colours from the accent colour.
 pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
     let page = page_of(blocks);
-    let shown: Vec<&Block> = blocks
+    let mut shown: Vec<&Block> = blocks
         .iter()
         .filter(|b| !matches!(b, Block::Page { .. }))
         .collect();
+    // A newsletter's own footer stands below the card, where the mailer puts the usual one. What differs per reader is
+    // a code that the mailer fills in.
+    let with_codes;
+    let (ctx, below) = if page.whole {
+        (ctx, String::new())
+    } else {
+        let run = footer_run(blocks);
+        let lines = shown.split_off(shown.len() - run);
+        with_codes = Context {
+            frame: Some(footer::codes()),
+            ..ctx.clone()
+        };
+        (&with_codes, footer::below_card(&lines))
+    };
     let mut body = render_group(&shown, ctx, &page, 0, false);
     // The help line names the address of its button, like the sent mail; without a button it is left out.
     for b in &shown {
@@ -770,7 +788,7 @@ pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
          <table role=\"presentation\" width=\"{width}\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          style=\"width:100%;max-width:{width}px;{paper}\">\
          <tr><td{card_class} style=\"{words}\">\n\
-         {body}</td></tr></table>\n</td></tr></table>\n</body>\n</html>\n"
+         {body}</td></tr></table>\n</td></tr></table>\n{below}</body>\n</html>\n"
     )
 }
 
@@ -1905,6 +1923,16 @@ pub fn content(
         return Err("Bitte mindestens einen Baustein einfügen.".into());
     }
     validate(&list, ctx)?;
+    // Mails to readers and pages have a frame of their own rules; everything else is a newsletter draft.
+    let draft = !ctx.allow_frame && !ctx.allow_form;
+    let list = if draft {
+        without_default_footer(list)
+    } else {
+        list
+    };
+    if list.is_empty() {
+        return Err("Bitte mindestens einen Baustein einfügen.".into());
+    }
     let text = if text_manual {
         if text.trim().is_empty() {
             return Err(
@@ -1915,8 +1943,13 @@ pub fn content(
     } else {
         render_text(&list)
     };
+    let (html, text) = if draft {
+        draft_content(&list, ctx, text_manual.then_some(text.as_str()))
+    } else {
+        (render_html(&list, ctx), text)
+    };
     Ok(Content {
-        html: Some(render_html(&list, ctx)),
+        html: Some(html),
         text,
         blocks: Some(serde_json::to_string(&list).expect("blocks serialize")),
         text_manual,
