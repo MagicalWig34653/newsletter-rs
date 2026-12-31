@@ -49,8 +49,8 @@ const HINTS = {
   'logo-centre-mail': 'Test-Mail zu „Mittig“. Hier prüfen: Das Logo steht in der Mitte, wie im Editor.',
   'logo-right': 'Editor, Logo „Rechts“. Hier prüfen (rosa umrandet): Das Logo steht rechts, wie in der Test-Mail daneben.',
   'logo-right-mail': 'Test-Mail zu „Rechts“. Hier prüfen: Das Logo steht rechts, wie im Editor.',
-  'logo-left': 'Editor, Logo „Links“. Hier prüfen (rosa umrandet): Das Logo steht am linken Textrand, wie in der Test-Mail daneben.',
-  'logo-left-mail': 'Test-Mail zu „Links“. Hier prüfen: Das Logo steht am linken Textrand, wie im Editor.',
+  'logo-left': 'Editor, Logo „Links“. Hier prüfen (rosa umrandet): Das Logo steht links mit halber Logobreite Abstand, wie in der Test-Mail daneben.',
+  'logo-left-mail': 'Test-Mail zu „Links“. Hier prüfen: Das Logo steht links mit halber Logobreite Abstand, wie im Editor.',
   'line-above': 'Editor, „Hilfe zum Knopf“ über den Knopf verschoben. Hier prüfen (rosa umrandet): Die Zeile nennt die Adresse des Knopfs.',
   'line-above-mail': 'Test-Mail dazu. Hier prüfen: Die Zeile mit der Adresse steht über dem Knopf, wie im Editor.',
   'line-without-button': 'Editor, Knopf gelöscht. Hier prüfen (rosa umrandet): Die Zeile sagt, dass sie nur mit Knopf in der Mail erscheint.',
@@ -1609,7 +1609,7 @@ for (const [label, value, name] of [['Mittig', 'center', 'logo-centre'], ['Recht
   await p.waitForFunction((v) => document.querySelector('[data-testid="mail-canvas"] .nl-logo')?.style.textAlign === v, value);
   await shoot(p, name, { prepare: atTop(part('Logo')), mark: part('Logo'), sizes: EVERY });
   const html = await sendSaved();
-  const cell = { center: /<td align="center" style="padding:0;/, right: /<td align="right" style="padding:0 \d+px 0 0;/, left: /<td style="padding:0 0 0 \d+px;/ }[value];
+  const cell = { center: /<td align="center" style="padding:0;/, right: /<td (class="nl-logo-right" )?align="right" style="padding:0 \d+px 0 0;/, left: /<td style="padding:0 0 0 \d+px;/ }[value];
   assert.match(html.slice(0, html.indexOf('class="nl-text"')), cell, `${label} is not what the test mail shows`);
   await shootMail(testTo, `[Test] ${sideSubject}`, `${name}-mail`);
 }
@@ -1698,6 +1698,95 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
       }
     }
   }
+  // Reader phones (card EC0B2887, second round): whatever width is set, the mail never grows wider than the screen,
+  // "Rechts" is never left of "Links", and "Gestalten" agrees with the mail at large widths too.
+  {
+    await adminPost('settings', { logo_media_id: String(wide), logo_dark_media_id: '' });
+    const rows = {};
+    for (const width of [undefined, 72, 180, 300, 600]) {
+      const at = {};
+      for (const align of ['left', 'center', 'right']) {
+        const detail = await adminGet(`signup-mails/${key}`);
+        const blocks = structuredClone(detail.current.blocks);
+        const index = blocks.findIndex((b) => b.type === 'logo');
+        Object.assign(blocks[index], { align, media: 0 }, width ? { width } : {});
+        if (!width) delete blocks[index].width;
+        await adminPost(`signup-mails/${key}`, { ...detail.current, blocks, html: null, text_manual: false, revision: detail.revision });
+        const preview = await adminPost(`signup-mails/${key}/preview`, { ...detail.current, blocks, html: null });
+        for (const size of [DESKTOP, PHONE]) {
+          const what = `width ${width ?? 'usual'} ${align} window ${size.width}`;
+          await p.setViewportSize(size);
+          await p.goto(`${BASE}/admin/reader-mails/${key}`);
+          const card = p.getByTestId('mail-canvas').getByRole('list', { name: 'Mail', exact: true });
+          const image = card.locator('.nl-logo img:visible').first();
+          await image.evaluate((img) => img.decode());
+          const cardWidth = Math.round((await card.boundingBox()).width);
+          const canvasAt = await measure(card, image);
+          await mailPage.setViewportSize({ width: cardWidth + 24, height: 800 });
+          await mailPage.goto(`${BASE}${preview.url}`);
+          const sent = mailPage.locator('table.nl-card');
+          const sentImage = sent.locator('img:visible').first();
+          await sentImage.evaluate((img) => img.decode());
+          const mailAt = await measure(sent, sentImage);
+          for (const k of ['left', 'top', 'width', 'height']) {
+            assert.ok(Math.abs(canvasAt[k] - mailAt[k]) <= 1, `${what}: ${k} on the canvas ${JSON.stringify(canvasAt)}, in the mail ${JSON.stringify(mailAt)}`);
+          }
+          (at[`canvas ${size.width}`] ??= {})[align] = canvasAt.left;
+          if (IMAGES && (width === undefined || width >= 300)) {
+            const top = async (page, el) => {
+              await el.evaluate((e) => e.scrollIntoView({ block: 'start' }));
+              const b = await el.boundingBox();
+              const logo = await el.locator('img:visible').first().boundingBox();
+              return { width: Math.round(b.width), data: (await page.screenshot({ clip: { x: b.x, y: b.y, width: b.width, height: Math.round(logo.height) + 100 } })).toString('base64') };
+            };
+            const shot = { label: `${width ? `Breite ${width}` : 'Übliche Breite (180)'}, ${{ left: 'Links', center: 'Mittig', right: 'Rechts' }[align]}`, canvas: await top(p, card), sent: await top(mailPage, sent) };
+            if (size === PHONE) {
+              await mailPage.setViewportSize({ width: 390, height: 800 });
+              await mailPage.goto(`${BASE}${preview.url}`);
+              await sentImage.evaluate((img) => img.decode());
+              shot.reader = await top(mailPage, sent);
+            }
+            (rows[size === PHONE ? 'handy' : 'rechner'] ??= []).push(shot);
+          }
+        }
+        // The reader's own screen: a computer, a usual phone and a small one.
+        for (const screen of [800, 390, 320]) {
+          await mailPage.setViewportSize({ width: screen, height: 800 });
+          await mailPage.goto(`${BASE}${preview.url}`);
+          const sent = mailPage.locator('table.nl-card');
+          const sentImage = sent.locator('img:visible').first();
+          await sentImage.evaluate((img) => img.decode());
+          const over = await mailPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+          assert.ok(over <= 0, `width ${width ?? 'usual'} ${align}: the mail is ${over} px wider than a screen of ${screen} px`);
+          (at[screen] ??= {})[align] = (await measure(sent, sentImage)).left;
+        }
+      }
+      // On a computer "Rechts" is visibly right of "Mittig" as long as there is room to move at all.
+      if (width < 600) {
+        for (const where of [`canvas ${DESKTOP.width}`, 800]) {
+          assert.ok(at[where].right >= at[where].center + 20, `width ${width}, ${where}: ${JSON.stringify(at[where])} - "Rechts" looks like "Mittig"`);
+        }
+      }
+      for (const [where, x] of Object.entries(at)) {
+        assert.ok(x.right >= x.left && x.right >= x.center, `width ${width ?? 'usual'}, ${where}: ${JSON.stringify(x)} - "Rechts" is not on the right`);
+      }
+    }
+    for (const [device, list] of Object.entries(rows)) {
+      const sheet = await (await browser.newContext()).newPage();
+      const columns = [['canvas', '„Gestalten“'], ['sent', 'Fertige Mail, gleiche Breite'], ...(device === 'handy' ? [['reader', 'Beim Leser, Handy 390 px']] : [])];
+      const widths = columns.map(([k]) => list[0][k].width);
+      const img = (c) => `<img src="data:image/png;base64,${c.data}" style="display:block;width:${c.width}px;border:1px solid #9ca3af;align-self:start">`;
+      await sheet.setViewportSize({ width: widths.reduce((a, b) => a + b + 22, 40), height: 600 });
+      await sheet.setContent(`<body style="margin:0;padding:20px;font:15px/1.4 system-ui;background:#e5e7eb;color:#111827">
+        <p style="margin:0 0 12px"><b>Breites Logo, ${device === 'handy' ? 'Handy' : 'Rechner'}.</b> Hier prüfen: „Rechts“ steht nie links von „Links“, nichts ragt über die Mail hinaus, alle Spalten zeigen dasselbe. Füllt das Logo die Mail, sehen die Ausrichtungen gleich aus.</p>
+        <div style="display:grid;grid-template-columns:${widths.map((w) => `${w + 2}px`).join(' ')};column-gap:20px;row-gap:6px">
+        ${columns.map(([, t]) => `<b>${t}</b>`).join('')}
+        ${list.map((r) => `<span style="grid-column:1/-1;margin-top:8px">${r.label}</span>${columns.map(([k]) => img(r[k])).join('')}`).join('')}</div></body>`);
+      await sheet.screenshot({ path: `${IMAGES}/logo-breit-${device}.png`, fullPage: true });
+      await sheet.context().close();
+    }
+  }
+
   // Pictures: the top of "Gestalten" beside the top of the finished mail, one row per logo and setting.
   if (IMAGES) {
     const index = (await adminGet(`signup-mails/${key}`)).current.blocks.findIndex((b) => b.type === 'logo');
@@ -1743,7 +1832,7 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
       const img = (data) => `<img src="data:image/png;base64,${data}" style="display:block;width:${width}px;border:1px solid #9ca3af">`;
       await sheet.setViewportSize({ width: width * 2 + 64, height: 600 });
       await sheet.setContent(`<body style="margin:0;padding:20px;font:15px/1.4 system-ui;background:#e5e7eb;color:#111827">
-        <p style="margin:0 0 12px"><b>Bestätigungs-Mail, ${where}, ${scheme === 'dark' ? 'dunkel' : 'hell'}.</b> Hier prüfen: Das Logo steht links und rechts an derselben Stelle, oben ohne Abstand.</p>
+        <p style="margin:0 0 12px"><b>Bestätigungs-Mail, ${where}, ${scheme === 'dark' ? 'dunkel' : 'hell'}.</b> Hier prüfen: Beide Spalten zeigen das Logo an derselben Stelle, oben ohne Abstand.</p>
         <div style="display:grid;grid-template-columns:${width + 2}px ${width + 2}px;column-gap:20px;row-gap:6px">
         <b>„Gestalten“</b><b>Fertige Mail</b>
         ${rows.map((r) => `<span style="grid-column:1/-1;margin-top:8px">${r.label}</span>${img(r.canvas)}${img(r.sent)}`).join('')}</div></body>`);

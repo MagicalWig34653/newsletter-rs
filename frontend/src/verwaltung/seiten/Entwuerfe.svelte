@@ -155,7 +155,7 @@
     <Ladefehler text={fehler} erneut={laden} />
   {:else if liste?.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-      Noch kein Entwurf.{#if app.darf('versand.bearbeiten')}{' '}Legen Sie oben Ihren ersten an.{/if} Schon gesendete Newsletter stehen unter <a class="font-medium underline underline-offset-4" href={href('/campaigns')}>Versände</a>.
+      Noch kein Entwurf.{#if app.darf('versand.bearbeiten')}{' '}Legen Sie oben Ihren ersten an.{/if}
     </div>
   {:else}
     <!-- Filter chips come after the view switch, so that it keeps its place in the first row. -->

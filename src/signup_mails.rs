@@ -10,6 +10,7 @@
 use crate::abos::Newsletter;
 use crate::customer::{Contact, Customer};
 use crate::mail_blocks::{Block, FrameValues, INK, Part};
+use crate::mail_blocks::{TopLogo, top_logo};
 use crate::mailer::Mail;
 use crate::store::{Store, StoreError, confirm_ttl};
 use crate::util::html_escape;
@@ -702,7 +703,7 @@ pub struct PageLogo {
 }
 
 /// Room for the logo; wide ones are limited by the width, tall ones by the height.
-const LOGO_MAX: (u32, u32) = (180, 72);
+pub(crate) const LOGO_MAX: (u32, u32) = (180, 72);
 
 /// Shown size of a logo in pixels: fitted into [`LOGO_MAX`], never enlarged.
 pub fn logo_size(width: u32, height: u32) -> (u32, u32) {
@@ -1143,9 +1144,10 @@ fn system_body(
 /// 24 px). One font family, no rule lines.
 pub(crate) fn system_frame(body: &str, footer: &Footer, accent: &str) -> String {
     let logo = footer.logo.as_ref().map_or(String::new(), |l| {
+        let align = crate::mail_blocks::Align::Left;
         logo_row(
-            l.width,
-            crate::mail_blocks::Align::Left,
+            &top_logo(l.width, 600, align),
+            align,
             &logo_images(l, None, "display:block"),
         )
     });
@@ -1189,15 +1191,43 @@ fn logo_images(l: &Logo, width: Option<u16>, display: &str) -> String {
 
 /// The place of a logo at the top: the first row of the card, flush at its upper edge; on the left or right half its
 /// width from that edge.
-fn logo_row(width: u32, align: crate::mail_blocks::Align, images: &str) -> String {
+fn logo_row(place: &TopLogo, align: crate::mail_blocks::Align, images: &str) -> String {
     use crate::mail_blocks::Align;
-    let half = width / 2;
+    let inset = place.inset;
+    let class = place
+        .class
+        .map_or_else(String::new, |c| format!("class=\"{c}\" "));
     let cell = match align {
-        Align::Left => format!("<td style=\"padding:0 0 0 {half}px;"),
-        Align::Center => "<td align=\"center\" style=\"padding:0;".to_string(),
-        Align::Right => format!("<td align=\"right\" style=\"padding:0 {half}px 0 0;"),
+        Align::Left => format!("<td {class}style=\"padding:0 0 0 {inset}px;"),
+        Align::Center => format!("<td {class}align=\"center\" style=\"padding:0;"),
+        Align::Right => format!("<td {class}align=\"right\" style=\"padding:0 {inset}px 0 0;"),
     };
     format!("<tr>{cell}font-size:0;line-height:0\">{images}</td></tr>")
+}
+
+/// The rules a narrow screen needs for this logo; empty for one that fits as it is, so such mails stay as they were.
+fn logo_narrow_css(place: &TopLogo) -> String {
+    let TopLogo {
+        width,
+        inset,
+        class,
+    } = *place;
+    match class {
+        Some("nl-logo-wide") => {
+            // From the window on in which the card can no longer hold logo and inset.
+            let below = (width + inset + 23).max(480);
+            format!(
+                "<style>@media (max-width:{below}px){{.nl-logo-wide{{padding-left:24px!important;\
+                 padding-right:24px!important}}.nl-logo-wide img{{width:100%!important;max-width:{width}px!important;\
+                 height:auto!important}}}}</style>\n"
+            )
+        }
+        Some(_) => format!(
+            "<style>@media (max-width:480px){{.nl-logo-right{{padding-right:{}px!important}}}}</style>\n",
+            crate::mail_blocks::PHONE_RIGHT_INSET
+        ),
+        None => String::new(),
+    }
 }
 
 /// How the card looks; without a value as system mails always did.
@@ -1383,6 +1413,7 @@ fn whole_html(
     let footer_from = shown.len() - crate::mail_blocks::footer_run(blocks).min(shown.len());
     let mut inline: Vec<crate::mailer::InlineImage> = vec![];
     let (mut top, mut body, mut foot) = (String::new(), String::new(), String::new());
+    let mut top_css = String::new();
     for (i, b) in shown.iter().enumerate() {
         match b {
             Block::Logo {
@@ -1410,9 +1441,15 @@ fn whole_html(
                 use crate::mail_blocks::Align;
                 // At the top it always stands in the bleed; the alignment only moves it sideways (card EC0B2887).
                 let flush = i == 0;
+                // At the top it is never wider than the card.
+                let place = top_logo(
+                    width.map_or(l.width, u32::from),
+                    paper.width.map_or(600, u32::from),
+                    align.unwrap_or_default(),
+                );
                 let mut images = logo_images(
                     l,
-                    *width,
+                    width.map(|w| if flush { place.width as u16 } else { w }),
                     match (flush, align.unwrap_or_default()) {
                         (false, _) => "display:inline-block",
                         // Margins, not `text-align`: the logo for dark is shown as a block too.
@@ -1425,11 +1462,8 @@ fn whole_html(
                     images = format!("<a href=\"{}\">{images}</a>", html_escape(link.trim()));
                 }
                 if flush {
-                    top = logo_row(
-                        width.map_or(l.width, u32::from),
-                        align.unwrap_or_default(),
-                        &images,
-                    );
+                    top = logo_row(&place, align.unwrap_or_default(), &images);
+                    top_css = logo_narrow_css(&place);
                 } else {
                     let a = match align.unwrap_or_default() {
                         Align::Left => "left",
@@ -1492,7 +1526,7 @@ fn whole_html(
     let body = fill(&body, v, true);
     let foot = fill(&foot, v, true);
     let mut html = frame(&top, &body, &foot, footer, accent, &paper);
-    let narrow = crate::mail_blocks::narrow_css(&body);
+    let narrow = crate::mail_blocks::narrow_css(&body) + &top_css;
     if !narrow.is_empty() {
         html = html.replacen("</head>", &format!("{narrow}</head>"), 1);
     }

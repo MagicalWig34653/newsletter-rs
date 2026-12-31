@@ -140,7 +140,7 @@ await h1(p, 'Entwürfe');
 assert.match(new URL(p.url()).pathname, /^\/admin\/drafts$/);
 await p.getByText(/^Noch kein Entwurf\./).waitFor();
 // Sentences with a space between them (no „Entwurf.Legen“).
-assert.match(await p.getByText(/^Noch kein Entwurf\./).innerText(), /Entwurf\. Legen Sie oben Ihren ersten an\. Schon/);
+assert.match(await p.getByText(/^Noch kein Entwurf\./).innerText(), /Entwurf\. Legen Sie oben Ihren ersten an\.$/);
 await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).first().waitFor();
 
 await nav(p, 'Versände');
