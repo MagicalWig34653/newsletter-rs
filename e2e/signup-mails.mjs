@@ -3,10 +3,11 @@
 // that version, in the real browser. Also loading, load error, empty list, field error, the lock of a missing required
 // link, reset and earlier versions, a change by someone else meanwhile, missing imprint, confirmation mail switched off,
 // welcome switch, without right.
-// Called by scripts/e2e.sh (sets BASE, MAILPIT_API, ADMIN_LINK). With SIGNUP_MAIL_IMAGES=<folder> every state is
+// Called by scripts/e2e.sh (sets BASE, MAILPIT_API, ADMIN_LINK, DB_CONTAINER, DB_NAME). With SIGNUP_MAIL_IMAGES=<folder> every state is
 // shot on desktop and phone, light and dark. Only addresses under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { statusPictures } from './status-appearance.mjs';
 import { mkdirSync } from 'node:fs';
 import { foto, link, mailJa, passkeyEinrichten, verwaltungsApi, postfach } from '../scripts/browser-hilfen.mjs';
@@ -18,6 +19,8 @@ const PHONE = { width: 390, height: 844 };
 const TABLET = { width: 820, height: 1180 };
 // Tablet in the middle: shoot() resets the viewport only when more than one size was used.
 const EVERY = [['handy', PHONE], ['tablet', TABLET], ['rechner', DESKTOP]];
+const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(DB_CONTAINER && DB_NAME, 'DB_CONTAINER or DB_NAME missing');
 const run = Date.now().toString(36);
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
@@ -1855,11 +1858,9 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
 // Last, because a second newsletter changes what every page before it offers.
 await p.emulateMedia({ colorScheme: 'light' });
 await p.setViewportSize(DESKTOP);
-await p.goto(`${BASE}/admin/newsletter`);
-await p.getByRole('button', { name: 'Neuer Newsletter' }).click();
-await dialog(p).getByLabel('Name', { exact: true }).fill('Kurse');
-await dialog(p).getByRole('button', { name: 'Anlegen' }).click();
-await p.getByText('Kurse ist angelegt').first().waitFor();
+// A second newsletter of the same customer has no screen: directly into the database, as in the other suites.
+execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
+  "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'kurse', 'Kurse')"]);
 await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, 'unsubscribe_link')}`);
 await h1(p, 'Neuer Abmelde-Link');
 await p.getByText(/Wer mehrere Newsletter abonniert hat/).waitFor();
