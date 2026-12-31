@@ -305,7 +305,14 @@ fn allowed(kind: &str, value: &str) -> bool {
         // The states of sends and people; the list decides which of them exist.
         "states" => matches!(
             value,
-            "scheduled" | "running" | "paused" | "done" | "active" | "blocked" | "removed"
+            "scheduled"
+                | "running"
+                | "paused"
+                | "done"
+                | "active"
+                | "not_set_up"
+                | "blocked"
+                | "removed"
         ),
         _ => false,
     }
@@ -393,6 +400,7 @@ pub async fn load(
                 "states",
                 choices(&[
                     ("active", "Aktiv"),
+                    ("not_set_up", "Noch nicht eingerichtet"),
                     ("blocked", "Gesperrt"),
                     ("removed", "Entfernt"),
                 ]),
@@ -403,6 +411,8 @@ pub async fn load(
                     "removed"
                 } else if person.gesperrt {
                     "blocked"
+                } else if !person.eingerichtet {
+                    "not_set_up"
                 } else {
                     "active"
                 };

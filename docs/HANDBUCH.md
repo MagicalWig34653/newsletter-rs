@@ -67,7 +67,8 @@ A lean, open-source newsletter system in Rust: people sign up on a web page, con
   no-referrer`, `Cache-Control: no-store` on all API responses.
 - `GET /health` reports that the process is alive; `GET /ready` checks database and schema (`/healthz` is an alias).
 
-**Filtering lists.** „Versände“ (period, state, tag, subject), „Personen“ (role, state, name or address), „Tags“ (name)
+**Filtering lists.** „Versände“ (period, state, tag, subject), „Personen“ (role; state: active, not set up, blocked,
+removed; name or address), „Tags“ (name)
 and „Formulare“ (confirmation mail, name) have the same bar as „Empfänger“: search, „+ Filter“, chips, a sentence with
 the number of hits and saved views. The filter is part of the address of the page. The assistant passes the same filters
 to `campaign_list`, `people`, `tags`, `optin_ways` and the `saved_view_*` tools (`list`).
