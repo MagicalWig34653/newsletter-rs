@@ -92,6 +92,18 @@ await images('detailed', {
   phone: 'Hier prüfen: Übersicht „Ausführlich“ (Handy). Alles offen, ohne Aufklappen.',
 });
 
+if (IMAGES) {
+  await p.setViewportSize({ width: 820, height: 1180 });
+  await open();
+  await p.getByTestId('chart-open-subscribers').waitFor();
+  for (const mode of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, mode);
+    await foto(p, `${IMAGES}/detailed-tablet-${mode}.png`, { voll: false, caption: 'Hier prüfen: Übersicht „Ausführlich“ (Tablet). Alles offen, ohne Aufklappen.' });
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+}
+
 // The whole page at once, with a send and without one (for the picture only: the overview is answered without it).
 if (IMAGES) {
   const overviewData = /\/admin\/api\/overview(\?|$)/;
