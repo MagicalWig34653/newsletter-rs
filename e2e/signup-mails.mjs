@@ -1533,7 +1533,7 @@ for (const [label, value, name] of [['Mittig', 'center', 'logo-centre'], ['Recht
   await p.waitForFunction((v) => document.querySelector('[data-testid="mail-canvas"] .nl-logo')?.style.textAlign === v, value);
   await shoot(p, name, { prepare: atTop(part('Logo')), mark: part('Logo'), sizes: EVERY });
   const html = await sendSaved();
-  const cell = { center: /<td align="center" style="padding:0;/, right: /<td align="right" style="padding:0 \d+px 0 0;/, left: /<td style="padding:0 0 0 \d+px;/ }[value];
+  const cell = { center: /<td align="center" style="padding:0;/, right: /<td (class="nl-logo-right" )?align="right" style="padding:0 \d+px 0 0;/, left: /<td style="padding:0 0 0 \d+px;/ }[value];
   assert.match(html.slice(0, html.indexOf('class="nl-text"')), cell, `${label} is not what the test mail shows`);
   await shootMail(testTo, `[Test] ${sideSubject}`, `${name}-mail`);
 }
