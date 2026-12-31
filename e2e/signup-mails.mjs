@@ -529,6 +529,40 @@ for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribe
     await shoot(p, `typing-fullscreen-${kind.replaceAll('_', '-')}`, { full: false, sizes: [['rechner', DESKTOP]] });
     await p.getByRole('button', { name: 'Vollbild beenden' }).click();
   }
+  // On a phone the editor is narrower than a phone's mail: it is laid out as wide as at the reader (390 px, a page's
+  // card 356 px) and shrunk as a whole, so the logo keeps its size and the room beside it (also in fullscreen).
+  await p.setViewportSize(PHONE);
+  for (const full of [false, true]) {
+    if (full) await p.getByRole('button', { name: 'Vollbild', exact: true }).click();
+    const measure = () => (isPage
+      ? p.getByTestId('text-edit-page').evaluate((card) => {
+        const logo = card.querySelector('[data-testid="frame-logo"] img');
+        const left = logo.getBoundingClientRect().left - card.getBoundingClientRect().left;
+        const scale = card.getBoundingClientRect().width / card.offsetWidth;
+        const around = card.parentElement.getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        return { card: card.offsetWidth, logo: logo.offsetWidth, left: Math.round(left / scale), scale, inside: box.left >= around.left - 1 && box.right <= around.right + 1, off: Math.round(box.left - around.left - (around.right - box.right)) };
+      })
+      : p.locator('iframe[title="Mail zum Ändern"]').evaluate((f) => {
+        const card = f.contentDocument.querySelector('.nl-card') ?? f.contentDocument.querySelector('table table');
+        const logo = f.contentDocument.querySelector('img');
+        const box = f.getBoundingClientRect();
+        const around = f.parentElement.getBoundingClientRect();
+        return { view: f.clientWidth, card: card.offsetWidth, logo: logo.offsetWidth, left: Math.round(logo.getBoundingClientRect().left - card.getBoundingClientRect().left), scale: box.width / f.offsetWidth, inside: box.left >= around.left - 1 && box.right <= around.right + 1, off: Math.round(box.left - around.left - (around.right - box.right)) };
+      }));
+    await p.waitForTimeout(400);
+    const at = await measure();
+    const what = `${kind}${full ? ' fullscreen' : ''} on a phone: ${JSON.stringify(at)}`;
+    if (isPage) assert.equal(at.card, 356, `${what}: not the width of the reader's card`);
+    else assert.equal(at.view, 390, `${what}: not laid out as wide as at the reader`);
+    assert.equal(at.left, Math.round(at.logo / 2), `${what}: logo not half its width from the left`);
+    assert.ok(at.card - at.left - at.logo >= at.logo / 3, `${what}: no room right of the logo`);
+    assert.ok(at.inside && at.scale >= 0.75 && at.scale <= 1, `${what}: cut off or too small`);
+    assert.ok(Math.abs(at.off) <= 2, `${what}: not in the middle`);
+    if (full) await p.getByRole('button', { name: 'Vollbild beenden' }).click();
+  }
+  assert.match(await p.getByRole('region', { name: 'Text ändern' }).innerText(), /„Einstellungen“ → „Kontakt und Rechtliches“/, `${kind}: not said where logo and footer are changed`);
+  await p.setViewportSize(DESKTOP);
 }
 // The hint stands below the footer. Tapped while the footer ends below the edge of the screen, it must still be readable:
 // inside the window and not behind the bar at the bottom.

@@ -170,7 +170,7 @@ pub(super) fn tools() -> Vec<Value> {
         "description":"Liste: Empfänger (Vorgabe), Versände, Personen, Tags oder Formulare"});
     let filter = json!({
         "type":"object",
-        "description":"Mindestens ein Feld. recipients: wie bei contacts. sends: search, states (scheduled, running, paused, done), tags (Nummern), from, to. people: search, states (active, blocked, removed), roles (Nummern). tags: search. forms: search, confirmation (yes, no).",
+        "description":"Mindestens ein Feld. recipients: wie bei contacts. sends: search, states (scheduled, running, paused, done), tags (Nummern), from, to. people: search, states (active, not_set_up, blocked, removed), roles (Nummern). tags: search. forms: search, confirmation (yes, no).",
         "properties": {
             "search": {"type":"string"},
             "statuses": {"type":"array","items":{"type":"string","enum":["on_list","subscribed","pending","unsubscribed","cleaned","none","undeliverable"]}},

@@ -21,7 +21,7 @@ pub(super) fn tools() -> Vec<Value> {
                             only that one); sentence says the filter in words.",
             "inputSchema": {"type": "object", "properties": {
                 "search": {"type": "string", "description": "Part of name or e-mail address"},
-                "states": {"type": "array", "items": {"type": "string", "enum": ["active", "blocked", "removed"]}},
+                "states": {"type": "array", "items": {"type": "string", "enum": ["active", "not_set_up", "blocked", "removed"]}},
                 "roles": {"type": "array", "items": {"type": "string"}, "description": "Role names (see roles)"},
                 "newsletter": {"type": "string", "description": "Name of the newsletter; only used with a filter"}
             }},
