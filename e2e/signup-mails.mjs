@@ -449,7 +449,12 @@ for (const [kind, name] of mailKinds) {
     const noLink = p.getByText(/Der Abmeldelink fehlt/);
     await noLink.waitFor();
     assert.ok(await p.getByRole('button', { name: 'Übernehmen' }).isDisabled(), `${kind}: taken over without unsubscribe link`);
-    await shoot(p, `other-no-link-${kind.replaceAll('_', '-')}`, { show: noLink, mark: noLink, sizes: EVERY });
+    // On a phone the settings lie over the lower half of the page: closed, so the picture shows the whole message.
+    const closeSheet = async () => {
+      const done = p.getByRole('button', { name: 'Fertig', exact: true });
+      if (await done.isVisible()) await done.click();
+    };
+    await shoot(p, `other-no-link-${kind.replaceAll('_', '-')}`, { show: noLink, mark: noLink, prepare: closeSheet, sizes: EVERY });
     // Through the sheet on a phone: tap the line again after the size changed.
     await part('Grund der Mail').click();
     await line.fill('Diese Zeile haben wir selbst geschrieben. [Hier abmelden]({{unsubscribe_link}})');
