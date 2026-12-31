@@ -195,17 +195,9 @@ pub fn fixed_parts(kind: Kind) -> &'static str {
         }
         Kind::AlreadySubscribed => "Abmeldelink, Kontaktdaten, Impressum und Datenschutz im Fuß",
         Kind::PageSignup => {
-            "Anmeldeformular (verschiebbar, nicht löschbar) mit E-Mail-Feld, Einwilligung samt Hinweis zur \
-             Abmeldung und Knopf, Sicherheitsprüfung, Rahmen mit Logo, Absender und Akzentfarbe, Kontaktdaten, \
-             Links zu Impressum und Datenschutz"
+            "Anmeldeformular (alle Texte änderbar, verschiebbar, nicht löschbar) mit Sicherheitsprüfung"
         }
-        Kind::PageUnsubscribed => {
-            "Rahmen mit Absender und Akzentfarbe, Liste weiterer Newsletter mit „Auch von allen anderen \
-             abmelden“, Kontaktdaten, Links zu Impressum und Datenschutz"
-        }
-        _ => {
-            "Rahmen mit Logo, Absender und Akzentfarbe, Kontaktdaten, Links zu Impressum und Datenschutz"
-        }
+        _ => "",
     }
 }
 
@@ -244,7 +236,10 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
                     .into(),
             ));
         }
-        if t.blocks.as_ref().is_none_or(|b| b.is_empty()) {
+        if t.blocks
+            .as_ref()
+            .is_none_or(|b| b.iter().all(|b| matches!(b, Block::Page { .. })))
+        {
             return Err(("blocks", "Bitte mindestens einen Baustein einfügen.".into()));
         }
     }
@@ -482,6 +477,10 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
                     email_placeholder: String::new(),
                     button_label: "Anmelden".into(),
                     consent_text: "Ich möchte den Newsletter von {{customer}} per E-Mail erhalten.".into(),
+                    consent_hint: String::new(),
+                    choice_title: String::new(),
+                    choice_more: String::new(),
+                    choice_hint: String::new(),
                 },
             ],
         ),
@@ -606,13 +605,123 @@ pub fn pending_several() -> Template {
 pub struct Page {
     pub title: String,
     pub html: String,
+    /// Set when the blocks are the whole page: the reader app then adds no logo and no footer of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub whole: Option<WholePage>,
 }
 
-pub fn render_page(t: &Template, v: &Values, ctx: &crate::mail_blocks::Context) -> Page {
-    let html = crate::mail_blocks::render_page(t.blocks.as_deref().unwrap_or_default(), ctx);
+/// What a page of blocks only has around and between its HTML.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct WholePage {
+    /// The logo above the title, while its block stands first.
+    pub top: Option<PageTop>,
+    /// The list of other newsletters and the HTML below it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub others: Option<OtherNewsletters>,
+    pub after: String,
+}
+
+/// Without a logo the sender's name stands there, as on every page.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct PageTop {
+    pub logo: Option<PageLogo>,
+    pub align: Option<crate::mail_blocks::Align>,
+    pub link: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OtherNewsletters {
+    pub title: String,
+    pub button: String,
+    pub done: String,
+}
+
+/// The settings behind the logo and footer blocks of a page.
+#[derive(Debug, Clone, Default)]
+pub struct PageSettings {
+    pub ctx: crate::mail_blocks::Context,
+    pub logo: Option<PageLogo>,
+}
+
+/// Splits a page of blocks only: what stands above its title, and the rest. `None`: the usual frame goes around.
+fn whole_page<'a>(blocks: &'a [Block], p: &PageSettings) -> Option<(WholePage, &'a [Block])> {
+    if !is_whole(blocks) {
+        return None;
+    }
+    let rest = match blocks {
+        [Block::Page { .. }, rest @ ..] => rest,
+        all => all,
+    };
+    let Some((
+        Block::Logo {
+            media,
+            width,
+            align,
+            link,
+            ..
+        },
+        below,
+    )) = rest.split_first()
+    else {
+        return Some((WholePage::default(), rest));
+    };
+    let own = p.ctx.images.get(media).map(|r| PageLogo {
+        src: r.link.clone(),
+        alt: r.alt.clone(),
+        width: r.width,
+        height: r.height,
+        dark_src: None,
+    });
+    let logo = own.or_else(|| p.logo.clone()).map(|mut logo| {
+        (logo.width, logo.height) = crate::mail_blocks::logo_box((logo.width, logo.height), *width);
+        logo
+    });
+    let top = PageTop {
+        logo,
+        align: *align,
+        link: link.trim().to_string(),
+    };
+    Some((
+        WholePage {
+            top: Some(top),
+            ..Default::default()
+        },
+        below,
+    ))
+}
+
+pub fn render_page(t: &Template, v: &Values, p: &PageSettings) -> Page {
+    let html = |b: &[Block]| fill(&crate::mail_blocks::render_page(b, &p.ctx), v, true);
+    let title = fill(&t.subject, v, false);
+    let blocks = t.blocks.as_deref().unwrap_or_default();
+    let Some((mut whole, rest)) = whole_page(blocks, p) else {
+        return Page {
+            title,
+            html: html(blocks),
+            whole: None,
+        };
+    };
+    let at = rest.iter().position(|b| matches!(b, Block::Others { .. }));
+    let (above, below) = rest.split_at(at.unwrap_or(rest.len()));
+    if let Some(Block::Others {
+        title,
+        button,
+        done,
+    }) = below.first()
+    {
+        let words = |own: &str, usual| fill(crate::mail_blocks::or_usual(own, usual), v, false);
+        let [t, b, d] = crate::mail_blocks::OTHERS_WORDS;
+        whole.others = Some(OtherNewsletters {
+            title: words(title, t),
+            button: words(button, b),
+            done: words(done, d),
+        });
+        whole.after = html(&below[1..]);
+    }
     Page {
-        title: fill(&t.subject, v, false),
-        html: fill(&html, v, true),
+        title,
+        html: html(above),
+        whole: Some(whole),
     }
 }
 
@@ -626,7 +735,17 @@ pub struct SignupForm {
     pub email_placeholder: String,
     pub button: String,
     pub consent: String,
-    pub consent_hint: &'static str,
+    pub consent_hint: String,
+    /// Own words around the choice of several newsletters; the page has its usual ones.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub choice_title: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub choice_more: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub choice_hint: String,
+    /// See `Page::whole`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub whole: Option<WholePage>,
 }
 
 impl SignupForm {
@@ -636,22 +755,34 @@ impl SignupForm {
     }
 }
 
-pub fn render_signup(t: &Template, v: &Values, ctx: &crate::mail_blocks::Context) -> SignupForm {
-    let blocks = t.blocks.as_deref().unwrap_or_default();
+pub fn render_signup(t: &Template, v: &Values, p: &PageSettings) -> SignupForm {
+    let all = t.blocks.as_deref().unwrap_or_default();
+    let (whole, blocks) = match whole_page(all, p) {
+        Some((whole, rest)) => (Some(whole), rest),
+        None => (None, all),
+    };
     let at = blocks.iter().position(|b| matches!(b, Block::Form { .. }));
     let (above, rest) = blocks.split_at(at.unwrap_or(blocks.len()));
-    let (email_label, email_placeholder, button_label, consent_text) = match rest.first() {
-        Some(Block::Form {
-            email_label,
-            email_placeholder,
-            button_label,
-            consent_text,
-        }) => (email_label, email_placeholder, button_label, consent_text),
+    let Some(Block::Form {
+        email_label,
+        email_placeholder,
+        button_label,
+        consent_text,
+        consent_hint,
+        choice_title,
+        choice_more,
+        choice_hint,
+    }) = rest.first()
+    else {
         // A saved page always has its form (`validate`).
-        _ => return render_signup(&default_template(Kind::PageSignup, false, false), v, ctx),
+        return render_signup(&default_template(Kind::PageSignup, false, false), v, p);
     };
-    let html = |b: &[Block]| fill(&crate::mail_blocks::render_page(b, ctx), v, true);
+    let html = |b: &[Block]| fill(&crate::mail_blocks::render_page(b, &p.ctx), v, true);
     SignupForm {
+        whole,
+        choice_title: fill(choice_title.trim(), v, false),
+        choice_more: fill(choice_more.trim(), v, false),
+        choice_hint: fill(choice_hint.trim(), v, false),
         title: fill(&t.subject, v, false),
         above: html(above),
         below: html(&rest[1..]),
@@ -659,7 +790,11 @@ pub fn render_signup(t: &Template, v: &Values, ctx: &crate::mail_blocks::Context
         email_placeholder: fill(email_placeholder, v, false),
         button: fill(button_label, v, false),
         consent: fill(consent_text, v, false),
-        consent_hint: crate::mail_blocks::CONSENT_HINT,
+        consent_hint: fill(
+            crate::mail_blocks::or_usual(consent_hint, crate::mail_blocks::CONSENT_HINT),
+            v,
+            false,
+        ),
     }
 }
 
@@ -1502,6 +1637,42 @@ pub fn editable(t: &Template) -> Template {
             &out,
             &crate::mail_blocks::Context::new(crate::customer::DEFAULT_COLOR),
         )),
+        blocks: Some(out),
+    }
+}
+
+/// A page as the editor opens it: logo, contact and legal lines as blocks, and after unsubscribing the list of other
+/// newsletters where there are several. Readers see the page as before.
+pub fn editable_page(t: &Template, kind: Kind, several: bool) -> Template {
+    let blocks = t.blocks.as_deref().unwrap_or_default();
+    if is_whole(blocks) {
+        return t.clone();
+    }
+    // The same way around as a mail, without the parts only mails have.
+    let mut out = editable(t).blocks.unwrap_or_default();
+    out.retain(|b| {
+        !matches!(
+            b,
+            Block::Small {
+                part: Some(Part::Reason | Part::LinkFallback),
+                ..
+            }
+        )
+    });
+    if kind == Kind::PageUnsubscribed && several {
+        out.insert(
+            out.len() - 2,
+            Block::Others {
+                title: String::new(),
+                button: String::new(),
+                done: String::new(),
+            },
+        );
+    }
+    Template {
+        subject: t.subject.clone(),
+        text: crate::mail_blocks::render_text(&out),
+        html: None,
         blocks: Some(out),
     }
 }
@@ -2636,16 +2807,31 @@ async fn live_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> (Template, V
     (t, values)
 }
 
-/// Colour and images of a page. Images load from the address the page is on.
-pub(crate) async fn page_context(
+/// Colour, images, logo and footer of a page. Images load from the address the page is on.
+pub(crate) async fn page_settings(
     store: &Store,
     t: &Template,
-    accent: &str,
-) -> crate::mail_blocks::Context {
-    store
-        .mail_context(t.blocks.as_deref().unwrap_or_default(), "")
+    customer: &Customer,
+) -> PageSettings {
+    let blocks = t.blocks.as_deref().unwrap_or_default();
+    let mut ctx = store
+        .mail_context(blocks, "")
         .await
-        .unwrap_or_else(|_| crate::mail_blocks::Context::new(accent))
+        .unwrap_or_else(|_| crate::mail_blocks::Context::new(customer.color()));
+    if !is_whole(blocks) {
+        return PageSettings { ctx, logo: None };
+    }
+    let logo = store.newsletter_page_logo(customer).await;
+    let footer = Footer::for_customer(customer);
+    ctx.frame = Some(FrameValues {
+        logo: logo.as_ref().map_or_else(String::new, |l| {
+            crate::mail_blocks::page_logo_html(&l.src, &l.alt, (l.width, l.height), None)
+        }),
+        reason: String::new(),
+        contact: crate::mail_blocks::page_small(&footer.part_markup(Part::Contact)),
+        legal: crate::mail_blocks::page_small(&footer.part_markup(Part::Legal)),
+    });
+    PageSettings { ctx, logo }
 }
 
 /// A confirmation page as readers get it now.
@@ -2659,15 +2845,13 @@ pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
             !serde_json::to_string(b).is_ok_and(|json| json.contains(SIGNUP_LINK.code))
         });
     }
-    let ctx = page_context(store, &t, p.customer.color()).await;
-    render_page(&t, &values, &ctx)
+    render_page(&t, &values, &page_settings(store, &t, p.customer).await)
 }
 
 /// The signup page as readers get it now.
 pub async fn signup_page(store: &Store, p: &PageInput<'_>) -> SignupForm {
     let (t, values) = live_page(store, Kind::PageSignup, p).await;
-    let ctx = page_context(store, &t, p.customer.color()).await;
-    render_signup(&t, &values, &ctx)
+    render_signup(&t, &values, &page_settings(store, &t, p.customer).await)
 }
 
 /// The page after signing up for several newsletters at once (fixed text).
@@ -2676,11 +2860,7 @@ pub fn reader_page_several(p: &PageInput<'_>) -> Page {
         customer: p.sender.into(),
         ..Values::default()
     };
-    render_page(
-        &pending_several(),
-        &values,
-        &crate::mail_blocks::Context::new(p.customer.color()),
-    )
+    render_page(&pending_several(), &values, &PageSettings::default())
 }
 
 // ------------------------------------------------------------------------------------------------- administration
@@ -3405,7 +3585,7 @@ mod tests {
             newsletter: "A & B".into(),
             ..values()
         };
-        let p = render_page(&t, &v, &crate::mail_blocks::Context::new("#0054a3"));
+        let p = render_page(&t, &v, &PageSettings::default());
         assert_eq!(p.title, "Sie sind angemeldet");
         assert!(p.html.contains("„A &amp; B“"), "{}", p.html);
         assert!(p.html.contains("mit Neuigkeiten"), "{}", p.html);
@@ -3416,7 +3596,7 @@ mod tests {
             signup_link: "https://n.example.test/subscribe".into(),
             ..values()
         };
-        let p = render_page(&t, &v, &crate::mail_blocks::Context::new("#0054a3"));
+        let p = render_page(&t, &v, &PageSettings::default());
         assert!(
             p.html.contains("href=\"https://n.example.test/subscribe\""),
             "{}",

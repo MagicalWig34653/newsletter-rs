@@ -38,11 +38,7 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
         Ok(ctx) => ctx,
         Err(e) => return store_fehler("read newsletter", e),
     };
-    let reader_mail = b
-        .mail
-        .as_deref()
-        .and_then(service::parse_key)
-        .filter(|(_, kind)| !kind.is_page());
+    let reader_mail = b.mail.as_deref().and_then(service::parse_key);
     let mut text = None;
     if let Some((newsletter, kind)) = reader_mail {
         let own = match super::signup_mails::newsletters(&a, &s).await {
@@ -163,6 +159,7 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
     // Showing is not saving: whether a form belongs here is checked when the page or mail is saved.
     let ctx = &Context {
         allow_form: true,
+        allow_others: true,
         allow_frame: true,
         ..ctx.clone()
     };

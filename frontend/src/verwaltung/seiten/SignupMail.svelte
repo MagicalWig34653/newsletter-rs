@@ -311,7 +311,7 @@
       </Alert>
     {/if}
     {#if mail.legal_removed && mail.missing_legal.length === 0}
-      <Alert art="warnung">Diese Mail zeigt Impressum oder Datenschutz nicht mehr. Das ist möglich, aber meist nicht gewollt: Der Baustein „Impressum und Datenschutz“ bringt beides zurück.</Alert>
+      <Alert art="warnung">Diese {isPage ? 'Seite' : 'Mail'} zeigt Impressum oder Datenschutz nicht mehr. Das ist möglich, aber meist nicht gewollt: Der Baustein „Impressum und Datenschutz“ bringt beides zurück.</Alert>
     {/if}
     {#if notice}<Alert art={notice.kind}>{notice.text}</Alert>{/if}
   </div>
@@ -383,7 +383,7 @@
           </div>
         {/snippet}
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} frame={whole ? null : mail.frame} footerNote="" allowHtml={!isPage} target={isPage ? 'page' : 'mail'} mailKey={isPage ? undefined : mailKey} textMail={mailKey} partDefaults={mail.footer_defaults} marks={mail.placeholders}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} frame={whole ? null : mail.frame} frameLook={mail.frame} offerOthers={mail.kind === 'page_unsubscribed' && !!mail.default.blocks?.some((b) => b.type === 'others')} footerNote="" allowHtml={!isPage} target={isPage ? 'page' : 'mail'} {mailKey} textMail={mailKey} partDefaults={mail.footer_defaults} marks={mail.placeholders}
             htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}

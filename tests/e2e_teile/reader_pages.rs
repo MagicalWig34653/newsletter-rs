@@ -430,8 +430,223 @@ async fn an_earlier_page_comes_back_with_its_blocks() {
         .await;
     assert_eq!(status, 200, "{v}");
     assert_eq!(v["draft"]["subject"], "Erste Fassung", "{v}");
-    assert_eq!(
-        v["draft"]["blocks"][0]["text"], first[0]["text"],
+    // The editor opens it with logo and footer as blocks around its own.
+    assert!(
+        v["draft"]["blocks"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"type": "text", "text": first[0]["text"], "align": "left"})),
         "a page is its blocks: {v}"
     );
+}
+
+/// The page opens as blocks only (card 7B2A7130): logo, contact and legal lines can be changed, moved and removed, and
+/// the signup page's fixed sentences too. A page nobody touched reaches readers as before.
+#[tokio::test]
+async fn every_line_of_a_page_is_changed_and_untouched_pages_stay() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (logo, logo_token) =
+        mail_blocks::medium(&app, "logo.png", b"\x89PNG\r\n\x1a\n logo", "Unser Zeichen").await;
+    app.ok_post(
+        &chef,
+        "settings",
+        json!({"impressum_url": "https://praxis.example.test/impressum",
+               "datenschutz_url": "https://praxis.example.test/datenschutz"}),
+    )
+    .await;
+
+    // Untouched: no word about blocks of its own, the reader app draws logo and footer.
+    let v: Value = app
+        .get("/api/confirm?token=gibtsnicht")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert!(v["page"]["whole"].is_null(), "{v}");
+    let settings: Value = app.get("/api/settings").await.json().await.unwrap();
+    assert!(settings["signup"]["whole"].is_null(), "{settings}");
+
+    // The editor opens every page with the parts around it as blocks.
+    let key = key_of(&app, &chef, "page_link_expired").await;
+    let (_, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    let mut blocks = v["current"]["blocks"].as_array().unwrap().clone();
+    let types: Vec<&str> = blocks.iter().map(|b| b["type"].as_str().unwrap()).collect();
+    assert_eq!(&types[..2], ["page", "logo"], "{v}");
+    assert_eq!(blocks[blocks.len() - 2]["part"], "contact", "{v}");
+    assert_eq!(blocks[blocks.len() - 1]["part"], "legal", "{v}");
+    assert!(
+        v["footer_defaults"]["legal"]
+            .as_str()
+            .unwrap()
+            .contains("[Impressum](https://praxis.example.test/impressum)"),
+        "{v}"
+    );
+
+    // Another logo, narrower and centred, own words in the footer, the legal line above them.
+    let n = blocks.len();
+    blocks[1] = json!({"type": "logo", "media": logo, "width": 120, "align": "center", "link": "https://praxis.example.test"});
+    blocks[n - 2]["text"] = json!("Beispielpraxis, [anrufen](tel:0301234567)");
+    blocks.swap(n - 2, n - 1);
+    let body = json!({"subject": "Zu spät", "blocks": blocks});
+    let (status, preview) = app
+        .v_post(&chef, &format!("signup-mails/{key}/preview"), body)
+        .await;
+    assert_eq!(status, 200, "{preview}");
+    let shown = app
+        .http
+        .get(format!("{}{}", app.base, preview["url"].as_str().unwrap()))
+        .header("cookie", format!("nl_verwaltung={}", chef.token))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(shown.contains(&logo_token), "the preview has the logo");
+    assert!(shown.contains("tel:0301234567"), "{shown}");
+    // The assistant writes the same page.
+    let mut mcp = app.mcp(&[]);
+    let (err, text, _) = mcp.werkzeug(
+        "signup_mail_save",
+        json!({"kind": "page_link_expired", "subject": "Zu spät", "blocks": blocks}),
+    );
+    assert!(!err, "{text}");
+    for step in ["test", "publish"] {
+        let (status, v) = app
+            .v_post(&chef, &format!("signup-mails/{key}/{step}"), json!({}))
+            .await;
+        assert_eq!(status, 200, "{v}");
+    }
+    let v: Value = app
+        .get("/api/confirm?token=gibtsnicht")
+        .await
+        .json()
+        .await
+        .unwrap();
+    let top = &v["page"]["whole"]["top"];
+    assert!(
+        top["logo"]["src"].as_str().unwrap().contains(&logo_token),
+        "{v}"
+    );
+    assert_eq!(top["logo"]["width"], 120, "{v}");
+    assert_eq!(top["align"], "center", "{v}");
+    let html = v["page"]["html"].as_str().unwrap();
+    let (legal, contact) = (
+        html.find("praxis.example.test/impressum").expect("imprint"),
+        html.find("tel:0301234567").expect("own contact line"),
+    );
+    assert!(legal < contact, "{html}");
+    assert!(html.contains("<p class=\"page-small\">"), "{html}");
+    assert!(
+        !html.contains("style="),
+        "no inline styles on a page: {html}"
+    );
+
+    // The sentence about unsubscribing is changed, shown and recorded; the words for several newsletters too.
+    let key = key_of(&app, &chef, "page_signup").await;
+    let (_, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    let mut blocks = v["current"]["blocks"].as_array().unwrap().clone();
+    let form = blocks.iter_mut().find(|b| b["type"] == "form").unwrap();
+    form["consent_hint"] = json!("Abmelden geht mit einem Klick in jeder Mail.");
+    form["choice_title"] = json!("Was darf es sein?");
+    publish_page(&app, &chef, "page_signup", "Newsletter", json!(blocks)).await;
+    let settings: Value = app.get("/api/settings").await.json().await.unwrap();
+    let signup = &settings["signup"];
+    assert_eq!(
+        signup["consent_hint"], "Abmelden geht mit einem Klick in jeder Mail.",
+        "{settings}"
+    );
+    assert_eq!(signup["choice_title"], "Was darf es sein?", "{settings}");
+    assert!(signup["whole"]["top"].is_object(), "{settings}");
+    assert!(
+        signup["below"]
+            .as_str()
+            .unwrap()
+            .contains("praxis.example.test/datenschutz"),
+        "{settings}"
+    );
+    let reader = unique("pages-hint");
+    let wording = format!(
+        "{} {}",
+        signup["consent"].as_str().unwrap(),
+        signup["consent_hint"].as_str().unwrap()
+    );
+    let r = app
+        .post_json(
+            "/api/subscribe",
+            json!({"email": reader, "einwilligung": true, "consent_wording": wording}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let recorded: Option<String> = sqlx::query_scalar(
+        "SELECT COALESCE(a.request_consent_wording, a.consent_wording) FROM abos a \
+         JOIN contacts c ON c.id = a.contact_id WHERE c.email = ?",
+    )
+    .bind(&reader)
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    assert!(
+        recorded
+            .unwrap_or_default()
+            .contains("Abmelden geht mit einem Klick"),
+        "the proof says what the person saw"
+    );
+}
+
+/// With several newsletters the list of what somebody still gets is a block of the page after unsubscribing.
+#[tokio::test]
+async fn the_list_of_other_newsletters_is_a_block_of_the_page() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'rundbrief', 'Rundbrief')",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    let key = key_of(&app, &chef, "page_unsubscribed").await;
+    let (_, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    let mut blocks = v["current"]["blocks"].as_array().unwrap().clone();
+    let list = blocks
+        .iter_mut()
+        .find(|b| b["type"] == "others")
+        .unwrap_or_else(|| panic!("no list of other newsletters: {v}"));
+    list["title"] = json!("Das kommt weiter:");
+    list["button"] = json!("Alles abbestellen");
+    list["done"] = json!("Nun kommt nichts mehr.");
+    publish_page(&app, &chef, "page_unsubscribed", "Schade", json!(blocks)).await;
+    // It belongs to this page only.
+    let other = key_of(&app, &chef, "page_pending").await;
+    let (status, refused) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{other}"),
+            json!({"subject": "Fast fertig", "blocks": [{"type": "others"}]}),
+        )
+        .await;
+    assert_eq!(status, 422, "{refused}");
+
+    let l = app.signup_link(&unique("pages-list")).await;
+    let r = app
+        .post_json("/api/confirm", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    let unsubscribe: String = sqlx::query_scalar(
+        "SELECT unsubscribe_token FROM abos WHERE status = 'subscribed' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    let v: Value = app
+        .post_json("/api/unsubscribe", json!({"token": unsubscribe}))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let words = &v["page"]["whole"]["others"];
+    assert_eq!(words["title"], "Das kommt weiter:", "{v}");
+    assert_eq!(words["button"], "Alles abbestellen", "{v}");
+    assert_eq!(words["done"], "Nun kommt nichts mehr.", "{v}");
 }

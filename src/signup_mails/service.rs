@@ -98,7 +98,8 @@ async fn build(store: &Store, kind: Kind, input: Input, accent: &str) -> Result<
         None => crate::mail_blocks::Context::new(accent),
     };
     ctx.allow_form = kind == Kind::PageSignup;
-    ctx.allow_frame = !kind.is_page();
+    ctx.allow_others = kind == Kind::PageUnsubscribed;
+    ctx.allow_frame = true;
     let c = crate::mail_blocks::content(
         blocks.as_ref(),
         &input.text,
@@ -193,14 +194,14 @@ impl Target {
 
     /// The draft (or the current page) as readers would see it, with sample values.
     async fn sample_page(&self, store: &Store, t: &Template, public_url: &str) -> Page {
-        let ctx = page_context(store, t, self.customer.color()).await;
-        render_page(t, &self.page_values(public_url), &ctx)
+        let settings = page_settings(store, t, &self.customer).await;
+        render_page(t, &self.page_values(public_url), &settings)
     }
 
     /// The signup page as readers would see it.
     async fn sample_signup(&self, store: &Store, t: &Template, public_url: &str) -> SignupForm {
-        let ctx = page_context(store, t, self.customer.color()).await;
-        render_signup(t, &self.page_values(public_url), &ctx)
+        let settings = page_settings(store, t, &self.customer).await;
+        render_signup(t, &self.page_values(public_url), &settings)
     }
 
     fn page_values(&self, public_url: &str) -> Values {
@@ -264,6 +265,18 @@ impl Target {
         (values, footer)
     }
 
+    /// Logo and footer lines from the settings, for showing them as blocks: a page has no reason line.
+    fn settings_lines(&self, public_url: &str) -> Footer {
+        if !self.kind.is_page() {
+            return self.sample_values(public_url).1;
+        }
+        Footer {
+            logo: self.logo.clone(),
+            images: self.images.clone(),
+            ..Footer::for_customer(&self.customer)
+        }
+    }
+
     fn sample_of(&self, t: &Template, public_url: &str, to: &str) -> Mail {
         let (values, footer) = self.sample_values(public_url);
         render(t, &values, &footer, self.customer.color(), to)
@@ -273,7 +286,7 @@ impl Target {
     /// in.
     fn opened(&self, t: Template, footer: &Footer) -> Template {
         if self.kind.is_page() {
-            return t;
+            return editable_page(&t, self.kind, self.newsletter.liste().is_some());
         }
         let t = if self.kind == Kind::UnsubscribeLink && self.newsletter.liste().is_some() {
             unsubscribe_as_button(t)
@@ -335,7 +348,7 @@ impl Target {
         let mut v = self.summary(public_url);
         let preview = self.sample_mail(public_url, "");
         let row = self.row.as_ref();
-        let (_, footer) = self.sample_values(public_url);
+        let footer = self.settings_lines(public_url);
         v["current"] = json!(self.opened(self.current(), &footer));
         // Whether the text version of what the editor opens is the person's own or follows the blocks.
         let base = self.draft().unwrap_or_else(|| self.current());
@@ -365,16 +378,16 @@ impl Target {
             missing.push("Datenschutzerklärung");
         }
         v["missing_legal"] = json!(missing);
+        let footer = footer.with_link_code(self.kind);
+        // What the lines from the settings say, to start from when one is changed.
+        v["footer_defaults"] = json!({
+            "reason": footer.part_markup(Part::Reason),
+            "contact": footer.part_markup(Part::Contact),
+            "legal": footer.part_markup(Part::Legal),
+        });
         if !self.kind.is_page() {
-            let footer = footer.with_link_code(self.kind);
             v["footer_link"] = json!(footer_link(self.kind));
             v["several_newsletters"] = json!(!self.several.is_empty());
-            // What the lines from the settings say, to start from when one is changed.
-            v["footer_defaults"] = json!({
-                "reason": footer.part_markup(Part::Reason),
-                "contact": footer.part_markup(Part::Contact),
-                "legal": footer.part_markup(Part::Legal),
-            });
             // Set in the settings but no longer in this mail: a hint, never a lock.
             let shown = preview.html.as_deref().unwrap_or(&preview.body);
             v["legal_removed"] = json!(
@@ -387,6 +400,11 @@ impl Target {
         if self.kind.is_page() {
             let shown = self.draft().unwrap_or_else(|| self.current());
             let page = self.sample_page(store, &shown, public_url).await;
+            let kept = shown.blocks.as_deref().is_none_or(|b| {
+                !is_whole(b) || serde_json::to_string(b).is_ok_and(|b| b.contains("\"legal\""))
+            });
+            v["legal_removed"] =
+                json!(!kept && (legal.imprint.is_some() || legal.privacy.is_some()));
             v["preview"] = json!({"subject": page.title, "text": preview.body, "html": null});
         }
         v
@@ -509,6 +527,8 @@ pub struct Typing {
     footer: Footer,
     accent: String,
     font: &'static str,
+    /// For parts of a page that are not typed into.
+    fixed: crate::mail_blocks::Context,
 }
 
 impl Typing {
@@ -518,7 +538,20 @@ impl Typing {
         if !self.page {
             return render_for_typing(blocks, &self.values, &self.footer, &self.accent, content);
         }
-        let body: String = blocks.iter().map(content).collect();
+        // The logo at the top and the footer at the end belong to that frame; what stands between is shown, and typed
+        // into unless its words come from "Gestalten" only.
+        let first = usize::from(matches!(blocks.first(), Some(Block::Page { .. })));
+        let first = first + usize::from(matches!(blocks.get(first), Some(Block::Logo { .. })));
+        let last = blocks.len() - crate::mail_blocks::footer_run(blocks);
+        let body: String = blocks[first.min(last)..last]
+            .iter()
+            .map(|b| match b {
+                Block::Logo { .. } | Block::Small { .. } | Block::Others { .. } => {
+                    crate::mail_blocks::render_part(b, &self.fixed)
+                }
+                b => content(b),
+            })
+            .collect();
         format!(
             "<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n{}</head>\n\
              <body style=\"margin:0;background:#ffffff;color:{INK};font-family:{};font-size:16px;line-height:1.6\">\n\
@@ -544,7 +577,14 @@ pub async fn typing(
     let images = ctx.store.block_logos(&target.customer, blocks).await;
     target.images.extend(images);
     let (values, footer) = target.sample_values(ctx.public_url);
+    let mut fixed = ctx
+        .store
+        .mail_context(blocks, "")
+        .await
+        .unwrap_or_else(|_| crate::mail_blocks::Context::new(target.customer.color()));
+    fixed.frame = Some(target.settings_lines(ctx.public_url).frame_values());
     Ok(Typing {
+        fixed,
         page: kind.is_page(),
         values,
         footer,
@@ -562,9 +602,18 @@ pub async fn canvas_frame(
     blocks: &[Block],
 ) -> Result<(FrameValues, String), Error> {
     let target = target(ctx, newsletter, kind).await?;
-    let (_, footer) = target.sample_values(ctx.public_url);
+    let footer = target.settings_lines(ctx.public_url);
     let written = whole_text(blocks, &footer.with_link_code(kind));
-    Ok((footer.frame_values(), written))
+    let mut frame = footer.frame_values();
+    if kind.is_page() && frame.logo.is_empty() {
+        // Without a logo a page starts with the sender's name.
+        frame.logo = format!(
+            "<span style=\"font-size:18px;font-weight:bold;color:{}\">{}</span>",
+            target.customer.color(),
+            crate::util::html_escape(&target.page_values(ctx.public_url).customer)
+        );
+    }
+    Ok((frame, written))
 }
 
 /// Branding tried out before it is saved; `None` keeps what is stored.

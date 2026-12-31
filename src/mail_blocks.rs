@@ -211,13 +211,33 @@ pub enum Block {
         look: Look,
     },
     /// The signup form (card E2A85267): only on the signup page, exactly once. It can be moved, not removed; its
-    /// words are the person's, the unsubscribe hint behind the consent is fixed (`CONSENT_HINT`).
+    /// words are the person's. The later four are empty until somebody changes them (`FormWords`).
     Form {
         email_label: String,
         #[serde(default)]
         email_placeholder: String,
         button_label: String,
         consent_text: String,
+        /// How to unsubscribe, behind the consent and part of the recorded wording.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        consent_hint: String,
+        /// With several newsletters: the question above the list, the button for the others, the note below.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        choice_title: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        choice_more: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        choice_hint: String,
+    },
+    /// The other newsletters somebody still gets, on the page after unsubscribing; empty words are the usual ones.
+    Others {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        title: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        button: String,
+        /// Said once the button was pressed.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        done: String,
     },
 }
 
@@ -229,7 +249,23 @@ pub struct Row {
     pub text: String,
 }
 
-/// Always shown behind the consent sentence and part of the recorded wording: without it no consent.
+/// The usual words of an `Others` block: title, button, and what the page says afterwards.
+pub const OTHERS_WORDS: [&str; 3] = [
+    "Sie erhalten noch:",
+    "Auch von allen anderen Newslettern abmelden",
+    "Sie sind jetzt auch von allen anderen Newslettern abgemeldet.",
+];
+
+/// One's own words, or the usual ones.
+pub fn or_usual<'a>(own: &'a str, usual: &'a str) -> &'a str {
+    match own.trim() {
+        "" => usual,
+        own => own,
+    }
+}
+
+/// Shown behind the consent sentence unless the form says it in other words, and part of the recorded wording:
+/// without such a hint no consent.
 pub const CONSENT_HINT: &str = "Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.";
 
 /// What the program knows of an image from "Medien" when it builds a mail.
@@ -261,6 +297,8 @@ pub struct Context {
     pub images: std::collections::HashMap<u64, ImageRef>,
     /// Set for the signup page only: everywhere else a `Block::Form` is refused.
     pub allow_form: bool,
+    /// Set for the page after unsubscribing only: everywhere else a `Block::Others` is refused.
+    pub allow_others: bool,
     /// Set for the mails and pages under "Mails an Leser" only: everywhere else `Block::Logo` is refused.
     pub allow_frame: bool,
     /// What the settings put into `Logo` and `Small` blocks without own words, for showing them one by one.
@@ -283,6 +321,7 @@ impl Context {
             font: None,
             images: Default::default(),
             allow_form: false,
+            allow_others: false,
             allow_frame: false,
             frame: None,
         }
@@ -391,6 +430,7 @@ impl Block {
             Block::Schedule { .. } => "Zeitplan",
             Block::Page { .. } => "Aussehen der Mail",
             Block::Form { .. } => "Anmeldeformular",
+            Block::Others { .. } => "Weitere Newsletter",
             Block::Logo { .. } => "Logo",
             Block::Small { part, .. } => match part {
                 Some(Part::Reason) => "Grund der Mail",
@@ -417,7 +457,7 @@ impl Block {
             | Block::Page { look, .. }
             | Block::Logo { look, .. }
             | Block::Small { look, .. } => Some(look),
-            Block::Form { .. } => None,
+            Block::Form { .. } | Block::Others { .. } => None,
         }
     }
 
@@ -436,7 +476,7 @@ impl Block {
             | Block::Page { look, .. }
             | Block::Logo { look, .. }
             | Block::Small { look, .. } => Some(look),
-            Block::Form { .. } => None,
+            Block::Form { .. } | Block::Others { .. } => None,
         }
     }
 }
@@ -627,6 +667,10 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 email_placeholder,
                 button_label,
                 consent_text,
+                consent_hint,
+                choice_title,
+                choice_more,
+                choice_hint,
             } => {
                 if !ctx.allow_form {
                     return fail("Das Anmeldeformular gibt es nur auf der Anmeldeseite.");
@@ -655,6 +699,16 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                         500,
                         true,
                     ),
+                    (consent_hint, "Der Hinweis zur Abmeldung", "", 300, false),
+                    (choice_title, "Die Frage über der Auswahl", "", 200, false),
+                    (
+                        choice_more,
+                        "Der Knopf für weitere Newsletter",
+                        "",
+                        60,
+                        false,
+                    ),
+                    (choice_hint, "Der Hinweis unter der Auswahl", "", 500, false),
                 ] {
                     if required && value.trim().is_empty() {
                         return fail(&format!("Bitte {object} eintragen."));
@@ -663,6 +717,28 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                         return fail(&format!(
                             "{name} darf höchstens {max} Zeichen in einer Zeile haben."
                         ));
+                    }
+                }
+            }
+            Block::Others {
+                title,
+                button,
+                done,
+            } => {
+                if !ctx.allow_others {
+                    return fail(
+                        "Die Liste weiterer Newsletter gibt es nur auf der Seite „Abgemeldet“.",
+                    );
+                }
+                if blocks[..i]
+                    .iter()
+                    .any(|b| matches!(b, Block::Others { .. }))
+                {
+                    return fail("Die Liste weiterer Newsletter steht schon auf der Seite.");
+                }
+                for (value, max) in [(title, 200), (button, 60), (done, 300)] {
+                    if value.chars().count() > max || value.contains(['\r', '\n']) {
+                        return fail(&format!("Höchstens {max} Zeichen in einer Zeile."));
                     }
                 }
             }
@@ -1464,6 +1540,8 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
             email_placeholder,
             button_label,
             consent_text,
+            consent_hint,
+            ..
         } => {
             use crate::util::html_escape as esc;
             let text = format!("margin:0 0 8px;font-family:{FONT};font-size:15px;color:{INK}");
@@ -1472,14 +1550,28 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
                  <p style=\"margin:0 0 12px;padding:10px 12px;border:1px solid #9ca3af;border-radius:6px;\
                  font-family:{FONT};font-size:15px;color:#6b7280\">{}<span>&#8203;</span></p>\
                  <p style=\"{text}\"><span data-text-fixed>&#9744;</span> {} \
-                 <span data-text-fixed>{CONSENT_HINT}</span></p>\
+                 <span data-text-fixed>{}</span></p>\
                  <p style=\"margin:12px 0 0\"><span style=\"display:inline-block;padding:12px 24px;\
                  border-radius:6px;background:{accent};font-family:{FONT};font-size:16px;font-weight:bold;\
                  color:#ffffff\">{}</span></p></div>\n",
                 esc(email_label),
                 esc(email_placeholder),
                 esc(consent_text),
+                esc(or_usual(consent_hint, CONSENT_HINT)),
                 esc(button_label),
+            )
+        }
+        // Never in a mail either: the list as the editor shows it, with an example.
+        Block::Others { title, button, .. } => {
+            use crate::util::html_escape as esc;
+            format!(
+                "<div style=\"margin:0 0 16px;padding:16px;border:1px solid #d1d5db;border-radius:8px\" data-text-fixed>\
+                 <p style=\"margin:0 0 8px;font-weight:bold\">{}</p>\
+                 <p style=\"margin:0 0 16px;color:#5f6670\">Name eines weiteren Newsletters</p>\
+                 <p style=\"margin:0\"><span style=\"display:inline-block;padding:12px 24px;border-radius:6px;\
+                 background:{accent};font-weight:bold;color:#ffffff\">{}</span></p></div>\n",
+                esc(or_usual(title, OTHERS_WORDS[0])),
+                esc(or_usual(button, OTHERS_WORDS[1])),
             )
         }
     }
@@ -1666,10 +1758,57 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
                 page_paragraphs(text, "").trim_end()
             ),
             // The reader app builds the real form at this place.
-            Block::Form { .. } => continue,
+            Block::Form { .. } | Block::Others { .. } => continue,
             Block::Divider { .. } => "<hr class=\"page-divider\">\n".to_string(),
-            // The confirmation mail only.
-            Block::Page { .. } | Block::Logo { .. } | Block::Small { .. } => continue,
+            Block::Page { .. } => continue,
+            Block::Logo {
+                media,
+                width,
+                align,
+                link,
+                ..
+            } => {
+                let inner = match ctx.images.get(media) {
+                    Some(r) => page_logo_html(&r.link, &r.alt, (r.width, r.height), *width),
+                    None => ctx
+                        .frame
+                        .as_ref()
+                        .map(|f| f.logo.clone())
+                        .unwrap_or_default(),
+                };
+                if inner.is_empty() {
+                    continue;
+                }
+                let inner = match link.trim() {
+                    "" => inner,
+                    l => format!("<a href=\"{}\">{inner}</a>", esc(l)),
+                };
+                format!(
+                    "<p class=\"page-figure{}\">{inner}</p>\n",
+                    match align {
+                        Some(Align::Right) => " page-right",
+                        Some(Align::Center) => " page-center",
+                        _ => "",
+                    }
+                )
+            }
+            Block::Small { text, part, .. } => {
+                let words = if text.trim().is_empty() {
+                    let frame = ctx.frame.as_ref();
+                    match part {
+                        Some(Part::Contact) => frame.map(|f| f.contact.clone()),
+                        Some(Part::Legal) => frame.map(|f| f.legal.clone()),
+                        _ => None,
+                    }
+                    .unwrap_or_default()
+                } else {
+                    page_small(text)
+                };
+                if words.is_empty() {
+                    continue;
+                }
+                format!("<p class=\"page-small\">{words}</p>\n")
+            }
             Block::Schedule { rows, .. } => rows
                 .iter()
                 .map(|r| {
@@ -1749,6 +1888,42 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
         out.push_str(&part);
     }
     out
+}
+
+/// A logo on a page: `size` is that of the file, `width` the chosen one.
+pub(crate) fn page_logo_html(src: &str, alt: &str, size: (u32, u32), width: Option<u16>) -> String {
+    use crate::util::html_escape as esc;
+    let (w, h) = logo_box(size, width);
+    format!(
+        "<img class=\"page-image\" src=\"{}\" alt=\"{}\" width=\"{w}\" height=\"{h}\">",
+        esc(src),
+        esc(alt)
+    )
+}
+
+/// Shown size of a logo: the chosen width, otherwise fitted like every logo.
+pub(crate) fn logo_box((w, h): (u32, u32), width: Option<u16>) -> (u32, u32) {
+    match width {
+        Some(chosen) => {
+            let chosen = u32::from(chosen);
+            let high = u64::from(h) * u64::from(chosen) / u64::from(w.max(1));
+            (chosen, (high as u32).max(1))
+        }
+        None => crate::signup_mails::logo_size(w, h),
+    }
+}
+
+/// The lines of a small text on a page. Web links open beside the page, so that what was typed there stays.
+pub(crate) fn page_small(text: &str) -> String {
+    text.trim()
+        .lines()
+        .map(page_inline)
+        .collect::<Vec<_>>()
+        .join("<br>\n")
+        .replace(
+            "<a class=\"page-link\" href=\"http",
+            "<a class=\"page-link\" target=\"_blank\" rel=\"noopener\" href=\"http",
+        )
 }
 
 fn page_paragraphs(text: &str, extra: &str) -> String {
@@ -1879,12 +2054,19 @@ fn text_parts(blocks: &[Block], from_settings: &dyn Fn(Part) -> Option<String>) 
                 email_label,
                 button_label,
                 consent_text,
+                consent_hint,
                 ..
             } => Some(format!(
-                "[Anmeldeformular]\n{}\n[ ] {} {CONSENT_HINT}\n[{}]",
+                "[Anmeldeformular]\n{}\n[ ] {} {}\n[{}]",
                 email_label.trim(),
                 consent_text.trim(),
+                or_usual(consent_hint, CONSENT_HINT),
                 button_label.trim()
+            )),
+            Block::Others { title, button, .. } => Some(format!(
+                "[Weitere Newsletter]\n{}\n[{}]",
+                or_usual(title, OTHERS_WORDS[0]),
+                or_usual(button, OTHERS_WORDS[1])
             )),
         })
         .collect()
@@ -2189,6 +2371,10 @@ mod tests {
                     email_placeholder: String::new(),
                     button_label: button.into(),
                     consent_text: consent.into(),
+                    consent_hint: String::new(),
+                    choice_title: String::new(),
+                    choice_more: String::new(),
+                    choice_hint: String::new(),
                 }],
                 &ctx,
             )

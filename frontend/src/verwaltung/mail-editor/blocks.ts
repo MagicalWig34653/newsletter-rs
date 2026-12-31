@@ -67,19 +67,24 @@ export type Block = { look?: Look } & (
   /** A small line of the confirmation mail; without `text` what the settings say for its `part`. */
   | { type: 'small'; text?: string; part?: Part }
   /** The signup form: only on the signup page, exactly once; it can be moved, not removed. */
-  | { type: 'form'; email_label: string; email_placeholder: string; button_label: string; consent_text: string }
+  | { type: 'form'; email_label: string; email_placeholder: string; button_label: string; consent_text: string; consent_hint?: string; choice_title?: string; choice_more?: string; choice_hint?: string }
+  /** The other newsletters somebody still gets: only on the page after unsubscribing; without words the usual ones. */
+  | { type: 'others'; title?: string; button?: string; done?: string }
 );
 
 export type BlockType = Block['type'];
 
 export type Kind = { type: Exclude<BlockType, 'html' | 'form' | 'page'>; label: string; hint: string; part?: Part };
 
+/** Offered on the page after unsubscribing, where there are several newsletters. */
+export const othersKind: Kind = { type: 'others', label: 'Weitere Newsletter', hint: 'Was die Person noch bekommt, mit einem Knopf für alles' };
+
 /** Offered in addition where the blocks are the whole mail; a line from the settings only while it is missing. */
-export function frameKinds(blocks: Block[]): Kind[] {
-  const missing = (['reason', 'contact', 'legal'] as const).filter((p) => !blocks.some((b) => b.type === 'small' && b.part === p));
+export function frameKinds(blocks: Block[], page = false): Kind[] {
+  const missing = (page ? (['contact', 'legal'] as const) : (['reason', 'contact', 'legal'] as const)).filter((p) => !blocks.some((b) => b.type === 'small' && b.part === p));
   return [
     { type: 'logo', label: 'Logo', hint: 'Das Logo aus den Einstellungen oder ein anderes Bild' },
-    { type: 'small', label: 'Kleine Zeile', hint: 'Unauffälliger Text, z. B. unten in der Mail' },
+    { type: 'small', label: 'Kleine Zeile', hint: `Unauffälliger Text, z. B. unten in der ${page ? 'Seite' : 'Mail'}` },
     ...missing.map((part) => ({ type: 'small' as const, part, label: partLabels[part], hint: 'Die Zeile aus den Einstellungen wieder einfügen' })),
   ];
 }
@@ -133,7 +138,7 @@ export const blockKinds: Kind[] = [
 ];
 
 export const blockLabel = (t: BlockType) =>
-  t === 'page' ? 'Aussehen der ganzen Mail' : t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : t === 'logo' ? 'Logo' : t === 'small' ? 'Kleine Zeile' : (blockKinds.find((k) => k.type === t)?.label ?? t);
+  t === 'page' ? 'Aussehen der ganzen Mail' : t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : t === 'others' ? 'Weitere Newsletter' : t === 'logo' ? 'Logo' : t === 'small' ? 'Kleine Zeile' : (blockKinds.find((k) => k.type === t)?.label ?? t);
 
 export function newBlock(type: BlockType, part?: Part): Block {
   switch (type) {
@@ -163,6 +168,8 @@ export function newBlock(type: BlockType, part?: Part): Block {
     case 'page':
       return { type };
     case 'logo':
+      return { type };
+    case 'others':
       return { type };
     case 'small':
       return part ? { type, part } : { type, text: 'Kleine Zeile' };

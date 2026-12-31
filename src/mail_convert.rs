@@ -1688,6 +1688,7 @@ pub fn count(blocks: &[Block]) -> Found {
             Block::Html { .. } => f.pieces += 1,
             Block::Spacer { .. }
             | Block::Form { .. }
+            | Block::Others { .. }
             | Block::Page { .. }
             | Block::Logo { .. }
             | Block::Small { .. } => {}

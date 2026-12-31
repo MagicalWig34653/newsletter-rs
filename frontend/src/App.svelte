@@ -40,6 +40,16 @@
     button: string;
     consent: string;
     consent_hint: string;
+    choice_title?: string;
+    choice_more?: string;
+    choice_hint?: string;
+    whole?: Whole;
+  };
+  // A page changed with all its lines: logo and footer are part of it, the frame here adds none of its own.
+  type Whole = {
+    top: { logo: Logo | null; align: 'left' | 'center' | 'right' | null; link: string } | null;
+    others?: { title: string; button: string; done: string };
+    after: string;
   };
   let signup = $state<Signup | null>(null);
   let topic = $state('');
@@ -145,7 +155,7 @@
   let zuvieleBei = $state<'anmelden' | 'abmeldelink'>('anmelden');
   let retryHour = $state(false);
   // Confirmation pages (card 336C5489): heading and HTML come from the server, as set under "Mails an Leser".
-  type Page = { title: string; html: string };
+  type Page = { title: string; html: string; whole?: Whole | null };
   let page = $state<Page | null>(null);
   function takePage(daten: Record<string, unknown>) {
     const p = daten.page as Page | undefined;
@@ -153,6 +163,10 @@
   }
   const pageViews: Ansicht[] = ['danke', 'bestaetigt', 'abgemeldet'];
   const showsPage = $derived(!!page && (pageViews.includes(ansicht) || (ansicht === 'link-ungueltig' && art === 'bestaetigen')));
+
+  const whole = $derived<Whole | null>((ansicht === 'anmelden' ? signup?.whole : showsPage ? page!.whole : null) ?? null);
+  const topLogo = $derived(whole ? (whole.top?.logo ?? null) : logo);
+  const topAlign = $derived(whole?.top?.align ?? 'left');
 
   const kopf = $derived(ansicht === 'anmelden' ? (signup?.title ?? titel.laden) : showsPage ? page!.title : titel[ansicht]);
   // A sender that only says "Newsletter" (the preset) or repeats the heading is not written a second time.
@@ -190,12 +204,12 @@
     // Preview from "Mails an Leser": the page with its frame, without asking the server.
     const preview = document.querySelector('meta[name="newsletter-page-preview"]')?.getAttribute('content');
     if (preview) {
-      const p = JSON.parse(preview) as { view: Ansicht; title: string; html: string; sender: string; legal: { name: string; adresse: string }[]; contact?: Contact; logo?: Logo | null; signup?: Signup | null };
+      const p = JSON.parse(preview) as { view: Ansicht; title: string; html: string; whole?: Whole | null; sender: string; legal: { name: string; adresse: string }[]; contact?: Contact; logo?: Logo | null; signup?: Signup | null };
       contact = p.contact ?? {};
       logo = p.logo ?? null;
       absender = p.sender;
       rechtliches = p.legal;
-      page = { title: p.title, html: p.html };
+      page = { title: p.title, html: p.html, whole: p.whole };
       signup = p.signup ?? null;
       zeige(p.view);
       return;
@@ -609,18 +623,20 @@
 
 <main class="flex min-h-screen justify-center px-4 py-[clamp(16px,6vh,72px)]">
   <Card
-    class={`h-fit w-full max-w-xl gap-0 rounded-xl border border-border p-[clamp(24px,6vw,48px)] text-[1.0625rem] shadow-(--schatten) ring-0 [&>:last-child]:mb-0 ${logo ? 'pt-0' : ''}`}
+    class={`h-fit w-full max-w-xl gap-0 rounded-xl border border-border p-[clamp(24px,6vw,48px)] text-[1.0625rem] shadow-(--schatten) ring-0 [&>:last-child]:mb-0 ${topLogo ? 'pt-0' : ''}`}
   >
-    {#if logo}
-      <!-- Flush at the top edge, half its width from the left edge of the card. -->
-      <p class="mb-7" data-testid="marke" style:margin-left={`calc(${logo.width / 2}px - clamp(24px, 6vw, 48px))`}>
-        <!-- An own logo for dark backgrounds replaces the white field behind the light one. -->
-        <picture>
-          {#if logo.dark_src}<source media="(prefers-color-scheme: dark)" srcset={logo.dark_src} />{/if}
-          <img class="block {logo.dark_src ? '' : 'dark:bg-white'}" src={logo.src} alt={logo.alt} width={logo.width} height={logo.height} />
-        </picture>
+    {#if topLogo}
+      <!-- Flush at the top edge, half its width from the left edge of the card, unless the page says otherwise. -->
+      <p class="mb-7" data-testid="marke" style:margin-left={topAlign === 'left' && topLogo.width <= 180 ? `calc(${topLogo.width / 2}px - clamp(24px, 6vw, 48px))` : null}>
+        <svelte:element this={whole?.top?.link ? 'a' : 'span'} href={whole?.top?.link || undefined} class="block">
+          <!-- An own logo for dark backgrounds replaces the white field behind the light one. -->
+          <picture>
+            {#if topLogo.dark_src}<source media="(prefers-color-scheme: dark)" srcset={topLogo.dark_src} />{/if}
+            <img class="block h-auto max-w-full {topAlign === 'center' ? 'mx-auto' : topAlign === 'right' ? 'ml-auto' : ''} {topLogo.dark_src ? '' : 'dark:bg-white'}" src={topLogo.src} alt={topLogo.alt} width={topLogo.width} height={topLogo.height} />
+          </picture>
+        </svelte:element>
       </p>
-    {:else}
+    {:else if !whole || whole.top}
       <!-- On the signup page a preset or repeated sender would double the heading. -->
       {#if !(ansicht === 'anmelden' && sameAsHeading)}
         <p class="mb-7 text-lg font-bold text-primary" data-testid="marke">{absender || ' '}</p>
@@ -645,7 +661,7 @@
         {#if mehrere}
           <fieldset class="mb-6" aria-describedby={errorField === 'newsletter' ? 'error' : undefined}>
             <legend class="mb-2 font-semibold">
-              Das möchte ich {absender ? `von ${absender} ` : ''}per <span class="whitespace-nowrap">E-Mail</span> erhalten:
+              {#if signup.choice_title}{@render ungetrennt(signup.choice_title)}{:else}Das möchte ich {absender ? `von ${absender} ` : ''}per <span class="whitespace-nowrap">E-Mail</span> erhalten:{/if}
             </legend>
             <div class="divide-y divide-border rounded-lg border border-border px-4">
               {#each angezeigt as n (n.kennung)}
@@ -666,7 +682,7 @@
             </div>
             {#if !weitereZeigen}
               <button type="button" class={`${link} mt-3 min-h-11 cursor-pointer`} onclick={() => (weitereZeigen = true)}>
-                Weitere Newsletter anzeigen
+                {signup.choice_more || 'Weitere Newsletter anzeigen'}
               </button>
             {/if}
           </fieldset>
@@ -708,8 +724,8 @@
       </form>
       {#if mehrere}
         <p class="mt-5 text-[0.975rem] text-muted-foreground">
-          Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit dem Klick auf den Link darin sind Sie
-          angemeldet. Von jedem Newsletter können Sie sich jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span> abmelden.
+          {#if signup.choice_hint}{@render ungetrennt(signup.choice_hint)}{:else}Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit dem Klick auf den Link darin sind Sie
+          angemeldet. Von jedem Newsletter können Sie sich jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span> abmelden.{/if}
         </p>
       {/if}
       {#if signup.below}<div class="reader-page mt-7" data-testid="signup-below">{@html signup.below}</div>{/if}
@@ -751,19 +767,20 @@
     {:else if ansicht === 'abgemeldet'}
       {@render pageContent()}
       {#if alleAbgemeldet}
-        <p class={absatz}>Sie sind jetzt auch von allen anderen Newslettern abgemeldet.</p>
+        <p class={absatz}>{page?.whole?.others?.done ?? 'Sie sind jetzt auch von allen anderen Newslettern abgemeldet.'}</p>
       {/if}
-      {#if weitere.length}
+      {#if weitere.length && (!page?.whole || page.whole.others)}
         <div class="mb-5 rounded-lg border border-border p-4">
-          <p class="mb-2 font-semibold">Sie erhalten noch:</p>
+          <p class="mb-2 font-semibold">{page?.whole?.others?.title ?? 'Sie erhalten noch:'}</p>
           <ul class="mb-4 text-muted-foreground">
             {#each weitere as name, i (i)}<li class="break-words">{name}</li>{/each}
           </ul>
           <form method="post" onsubmit={(e) => abmelden(e, true)}>
-            <Button type="submit" class={knopf} disabled={sendet}>Auch von allen anderen Newslettern abmelden</Button>
+            <Button type="submit" class={knopf} disabled={sendet}>{page?.whole?.others?.button ?? 'Auch von allen anderen Newslettern abmelden'}</Button>
           </form>
         </div>
       {/if}
+      {#if page?.whole?.after}<div class="reader-page" data-testid="page-after">{@html page.whole.after}</div>{/if}
     {:else if ansicht === 'geschlossen'}
       <p class={absatz}>Hier ist gerade keine Anmeldung möglich.</p>
     {:else if ansicht === 'vormerkung-bestaetigen' || ansicht === 'vormerkung-austragen'}
@@ -831,7 +848,7 @@
       {/if}
     {/if}
 
-    {#if ansicht !== 'laden' && (rechtliches.length || Object.keys(contact).length)}
+    {#if ansicht !== 'laden' && !whole && (rechtliches.length || Object.keys(contact).length)}
       <footer class="mt-8 text-sm text-muted-foreground">
         {#if Object.keys(contact).length}
           <address class="mb-2 break-words not-italic" data-testid="contact">

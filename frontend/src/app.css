@@ -132,6 +132,20 @@ input[aria-invalid='true']:not(:focus-visible) {
 .reader-page .page-center {
   text-align: center;
 }
+.reader-page .page-right {
+  text-align: right;
+}
+/* Contact, imprint and own small lines, as the footer of a page nobody changed. */
+.reader-page .page-small {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+  overflow-wrap: break-word;
+}
+.reader-page > :not(.page-small) + .page-small {
+  margin-top: 2rem;
+}
 /* „Hinweis-Kasten“: highlighted, as the editor shows it and as it looks in a mail. */
 .reader-page .page-note {
   padding: 0.875rem 1rem;

@@ -137,13 +137,16 @@ impl Server {
         };
         Ok((
             format!(
-                "{} „{}“ ({}). Betreff: {}\n\n{}\n\nFeste Teile, die das Programm anhängt: {}\n{}{}",
+                "{} „{}“ ({}). Betreff: {}\n\n{}\n\n{}{}{}",
                 v["label"].as_str().unwrap_or_default(),
                 v["name"].as_str().unwrap_or_default(),
                 state_text(&v),
                 current["subject"].as_str().unwrap_or_default(),
                 current["text"].as_str().unwrap_or_default(),
-                v["fixed_parts"].as_str().unwrap_or_default(),
+                match v["fixed_parts"].as_str().unwrap_or_default() {
+                    "" => String::new(),
+                    parts => format!("Feste Teile: {parts}\n"),
+                },
                 notes.iter().map(|n| format!("{n}\n")).collect::<String>(),
                 versions,
             ),

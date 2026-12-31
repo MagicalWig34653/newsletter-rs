@@ -34,7 +34,7 @@
   import ReaderFrame from './ReaderFrame.svelte';
   import type { CanvasFrame } from '../signupMails';
   import type { ReportTyped, Typed } from './typed';
-  import { blockKinds, blockName, footerMarks, footerStart, frameKinds, hasUnsubscribe, isFooterLine, isWhole, newBlock, starter, withFooter, type Block, type BlockType, type DraftFooter, type Part } from './blocks';
+  import { blockKinds, blockName, footerMarks, footerStart, frameKinds, hasUnsubscribe, isFooterLine, isWhole, newBlock, othersKind, starter, withFooter, type Block, type BlockType, type DraftFooter, type Part } from './blocks';
 
   // `compact` is the draft view (card BB05585F): the mail first. The toolbar keeps undo and redo, the other views and
   // tools are offered by the page's menu (`menuItems`), the blocks open at "+ Baustein" and the settings of a block
@@ -62,10 +62,12 @@
     headChange = null,
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     frame = null,
+    frameLook = null,
     htmlError = null,
     emptyNote = null,
     marks: givenMarks = [],
     footerOf,
+    offerOthers = false,
     save = null,
     onhistory,
     full = $bindable(false),
@@ -120,6 +122,8 @@
     footerNote?: string;
     /** Logo and footer of a mail or page to readers, shown around the blocks on the canvas instead of `footerNote`. */
     frame?: CanvasFrame | null;
+    /** Font and sender of a page whose logo and footer are blocks. */
+    frameLook?: CanvasFrame | null;
     htmlError?: string | null;
     /** True while a block is incomplete: the mail program's text then still shows the last complete state. */
     incomplete?: boolean;
@@ -130,6 +134,8 @@
     marks?: { code: string; label: string }[];
     /** A newsletter: its footer lines are blocks below the mail. The draft's number, or null for a new one. */
     footerOf?: number | null;
+    /** The page after unsubscribing where there are several newsletters: their list is a block. */
+    offerOthers?: boolean;
     emptyNote?: string | null;
     /** The save button of this editor; Ctrl/Cmd+S does the same. */
     save?: EditorSave | null;
@@ -438,7 +444,22 @@
     return readerMail && first?.type === 'logo' && !!parts[at]?.includes('<img');
   });
   let cardWidth = $state(0);
-  const kinds = $derived(newsletter ? [...blockKinds, ...frameKinds(blocks ?? []).filter((k) => k.type === 'small' && (!k.part || !!blocks))] : blocks && isWhole(blocks) ? [...blockKinds, ...frameKinds(blocks)] : blockKinds);
+  const kinds = $derived(newsletter ? [...blockKinds, ...frameKinds(blocks ?? []).filter((k) => k.type === 'small' && (!k.part || !!blocks))] : blocks && isWhole(blocks) ? [...blockKinds, ...frameKinds(blocks, target === 'page'), ...(offerOthers && !blocks.some((b) => b.type === 'others') ? [othersKind] : [])] : blockKinds);
+  /** A page of blocks only: its title stands below a logo at the top. */
+  const pageLogoAt = $derived(target === 'page' && readerMail && blocks?.[hasPage ? 1 : 0]?.type === 'logo' ? (hasPage ? 1 : 0) : -1);
+  /** The logo and footer of such a page around „Text ändern“, as they stand on the canvas. */
+  const ownFrame = $derived.by<CanvasFrame | null>(() => {
+    if (target !== 'page' || !readerMail || !blocks || !frameLook) return null;
+    const image = pageLogoAt < 0 ? null : new DOMParser().parseFromString(parts[pageLogoAt] ?? '', 'text/html').querySelector('img');
+    const width = Number(image?.dataset.width ?? image?.getAttribute('width') ?? 0);
+    const from = footerStart(blocks);
+    return {
+      ...frameLook,
+      logo: image ? { src: image.getAttribute('src') ?? '', alt: image.alt, width, height: Math.round(width / ((frameLook.logo?.width ?? 1) / (frameLook.logo?.height ?? 1))) } : null,
+      sender: pageLogoAt < 0 ? '' : frameLook.sender,
+      footer: parts.slice(from).join(''),
+    };
+  });
   /** The mail as it stands on the canvas: rows of columns, each column a list of block numbers. */
   const layout = $derived.by(() => {
     const rows: number[][][] = [];
@@ -756,7 +777,7 @@
     {#if convertible && !small}{@render convertHint()}{/if}
     {@render footerOffer()}
     {#if blocks}
-      <TextEdit {blocks} {text} mail={textMail} frame={target === 'page' ? frame : null} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {headChange} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
+      <TextEdit {blocks} {text} mail={textMail} frame={target === 'page' ? (ownFrame ?? frame) : null} own={readerMail} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {headChange} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
     {:else if textEdit}
       {#key textRevision}{@render textEdit(width)}{/key}
     {/if}
@@ -792,7 +813,7 @@
 {/if}
 
 {#snippet canvasBody()}
-          {#if head}<div role="listitem">{@render head()}</div>{/if}
+          {#if head && pageLogoAt < 0}<div role="listitem">{@render head()}</div>{/if}
           {#if !(newsletter ? contentEnd : blocks?.length) && small}
             <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg px-2 py-8 text-center {dropAt === 0 ? 'bg-[#eef4fb]' : ''}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
               {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
@@ -822,6 +843,7 @@
           {:else}
             {#each layout.filter((row) => row[0][0] < contentEnd) as row (keys[row[0][0]])}
               {@render boxed(rowBoxes[row[0][0]] ?? [], row)}
+              {#if head && row[0][0] === pageLogoAt}<div role="listitem">{@render head()}</div>{/if}
             {/each}
             <div class="drop-line end {dropAt === contentEnd ? 'active' : ''}" ondragover={(e) => over(e, contentEnd)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, contentEnd)} role="listitem">
               {#if adding === contentEnd}
