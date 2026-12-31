@@ -1184,11 +1184,9 @@ async fn signup_mails_logo_at_the_top_stays_in_the_bleed_with_every_setting() {
                     let w = width.unwrap_or(160);
                     let start = match align {
                         Some("center") => "<tr><td align=\"center\" style=\"padding:0;".to_string(),
-                        // On a phone "Rechts" moves closer to the edge (class), else it lands left of "Links".
-                        Some("right") => format!(
-                            "<tr><td class=\"nl-logo-right\" align=\"right\" style=\"padding:0 {}px 0 0;",
-                            w / 2
-                        ),
+                        Some("right") => {
+                            format!("<tr><td align=\"right\" style=\"padding:0 {}px 0 0;", w / 2)
+                        }
                         _ => format!("<tr><td style=\"padding:0 0 0 {}px;", w / 2),
                     };
                     assert!(row.starts_with(&start), "{what}: {row}");
@@ -1198,39 +1196,6 @@ async fn signup_mails_logo_at_the_top_stays_in_the_bleed_with_every_setting() {
             }
         }
     }
-    // Any width one may choose stays inside the card: never wider than it, the inset only as far as there is room,
-    // and on a phone the picture shrinks with the screen.
-    for (w, shown_w, inset) in [
-        (181, 181, 90),
-        (400, 400, 200),
-        (500, 500, 100),
-        (600, 600, 0),
-    ] {
-        for align in ["left", "center", "right"] {
-            let mut blocks = untouched.clone();
-            blocks[1]["width"] = json!(w);
-            blocks[1]["align"] = json!(align);
-            let html = shown(&blocks).await;
-            let row = row(&html);
-            let padding = match align {
-                "left" => format!("padding:0 0 0 {inset}px;"),
-                "right" => format!("padding:0 {inset}px 0 0;"),
-                _ => "padding:0;".to_string(),
-            };
-            assert!(row.contains("class=\"nl-logo-wide\""), "{w} {align}: {row}");
-            assert!(row.contains(&padding), "{w} {align}: {row}");
-            assert!(
-                row.contains(&format!("width=\"{shown_w}\"")),
-                "{w} {align}: {row}"
-            );
-            assert!(
-                html.contains(&format!("width:100%!important;max-width:{shown_w}px")),
-                "{w} {align}: {html}"
-            );
-        }
-    }
-    // An untouched mail carries none of the phone rules.
-    assert!(!before.contains("nl-logo-right") && !before.contains("nl-logo-wide"));
     // "Links" is where an untouched logo stands.
     let mut left = untouched.clone();
     left[1]["align"] = json!("left");

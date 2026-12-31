@@ -18,6 +18,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ### Behoben: Logo und Fuß in „Text ändern“, Logo bleibt oben
 - „Text ändern“ unter „Mails an Leser“ zeigt jede Mail und Seite mit Logo und Fuß, so wie sie bei den Lesern ankommt.
   Bei einer eigenen HTML-Mail steht der Fuß darunter, den der Versand anhängt.
+- Auch am Handy sehen Sie dort die Mail oder Seite so breit wie bei den Lesern, als Ganzes verkleinert. Der Hinweis
+  darüber nennt, wo Sie Logo und Fuß ändern.
 - Ein Logo oben in der Bestätigungs-Mail bleibt bündig an der Oberkante, was Sie auch ändern (Bild, Breite,
   Ausrichtung, Link). „Links“ hält die halbe Logobreite Abstand, „Mittig“ und „Rechts“ verschieben es nur zur Seite.
   Mails, in denen beim Logo oben schon eine Ausrichtung gewählt war, sitzen nach dem Update wieder oben.
