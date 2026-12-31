@@ -115,6 +115,10 @@ await p.goto(`${BASE}/admin/`);
 const nextSend = p.getByTestId('next-send');
 await nextSend.getByText(/^geplant für /).waitFor();
 assert.match(await nextSend.innerText(), /^Nächster Versand:/);
+// On a phone the subject stands on its own line: no line starts with a lonely separator.
+await p.setViewportSize(PHONE);
+assert.doesNotMatch(await nextSend.innerText(), /·/, 'hanging separator on the phone');
+await p.setViewportSize(DESKTOP);
 assert.equal(await p.locator('#last-send-title').filter({ hasText: 'geplant' }).count(), 0, 'a planned send is called the last one');
 await image('uebersicht', 'Übersicht: Der geplante Versand steht als „Nächster Versand“.', { target: () => nextSend });
 await p.goto(`${BASE}/admin/campaigns/${id}`);

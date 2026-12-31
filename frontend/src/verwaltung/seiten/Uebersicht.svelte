@@ -535,7 +535,7 @@
   {@render noWriteRight()}
   {#if d.next_send}
     <p class="{card} m-0 mb-3 px-5 py-3 text-sm break-words" data-testid="next-send">
-      Nächster Versand: <span class="laden-wert"><StatusLabel status="waiting" word={d.next_send.zustand} /></span> · {#if app.darf('versand.lesen')}<a class="quiet-link" href={href(`/campaigns/${d.next_send.id}`)}>{d.next_send.betreff}</a>{:else}{d.next_send.betreff}{/if}
+      Nächster Versand: <span class="laden-wert"><StatusLabel status="waiting" word={d.next_send.zustand} /></span><span class="hidden sm:inline">{' · '}</span><span class="block sm:inline">{#if app.darf('versand.lesen')}<a class="quiet-link" href={href(`/campaigns/${d.next_send.id}`)}>{d.next_send.betreff}</a>{:else}{d.next_send.betreff}{/if}</span>
     </p>
   {/if}
   {#if d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0}
