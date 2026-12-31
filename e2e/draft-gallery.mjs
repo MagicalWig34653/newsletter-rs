@@ -227,12 +227,13 @@ for (const [kind, name] of [['tiles', 'Kacheln'], ['list', 'Liste']]) {
     await p.reload();
     await h1();
     await p.getByTestId('platzhalter').waitFor();
+    // Pictures first, so they show the real font.
+    if (viewport === PHONE && IMAGES) await images(`loading-${kind}`);
+    await p.setViewportSize(viewport);
     // As wide as on a Linux browser: there the toolbar wraps first. The reload drops the style each time.
     await useWideFont(p);
     await p.waitForTimeout(500);
     const before = await box('[data-testid="platzhalter"] [data-placeholder]');
-    if (viewport === PHONE && IMAGES) await images(`loading-${kind}`);
-    await p.setViewportSize(viewport);
     release();
     await list(kind).waitFor();
     await p.waitForTimeout(500);
