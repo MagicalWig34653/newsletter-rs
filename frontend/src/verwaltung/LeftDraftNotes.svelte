@@ -16,8 +16,7 @@
 
   const problem = (e: LeftDraft<unknown>) =>
     e.autosave.state === 'failed'
-      ? // „Bitte später noch einmal versuchen“ would contradict the sentence after it.
-        `${e.reason().replace(' Bitte später noch einmal versuchen.', '')} Das Speichern wird alle 10 Sekunden erneut versucht.`
+      ? `${e.reason()} Das Speichern wird alle 10 Sekunden erneut versucht.`
       : e.autosave.state === 'conflict'
         ? 'Jemand hat den Entwurf inzwischen geändert. Im Entwurf wählen Sie, welche Fassung gilt.'
         : e.autosave.state === 'invalid'

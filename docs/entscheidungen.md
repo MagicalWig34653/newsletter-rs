@@ -5129,3 +5129,9 @@ of both.
   PR 477 (card D811DF18). The click-through runs again on this state (branch `ui-check/v1.3.0-rc2`).
 - **Reason:** the order for finishing the release (31.12.) says PR 476 is merged and belongs to 1.3.0; main contains it,
   so a tag on a main commit cannot leave it out.
+
+## 2026-12-31 – The unsaved draft does not ask to retry later (card 484823D1)
+
+- **Decision:** the editor drops „Bitte später noch einmal versuchen“ from the reason at its source, for its own
+  warning and for the note on other pages. **Reason:** both say in the next sentence that saving is retried
+  automatically. No new save handling: card 484823D1 itself shipped with PR 447 (1.2.0).
