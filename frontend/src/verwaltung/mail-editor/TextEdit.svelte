@@ -88,6 +88,12 @@
   // The frame is as tall as the mail: no empty area below it and no second scroll bar.
   let frameHeight = $state(320);
   let scale = 1;
+  // A page's frame and content are two parts, so both are shrunk together: the card is as wide as on a reader's phone.
+  const PAGE_CARD = 356;
+  let pageRoom = $state(0);
+  let pageHeight = $state(0);
+  const pageScale = $derived(pageRoom && pageRoom < PAGE_CARD ? pageRoom / PAGE_CARD : 1);
+  const padding = (el: Element) => parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).paddingRight);
   function fit() {
     const root = doc?.documentElement;
     if (!root || !frame) return;
@@ -97,15 +103,18 @@
     if (box) box.style.minHeight = `${box.offsetHeight}px`;
     // Inside a page's frame the content takes the width of the card and only the height it needs.
     if (box && !around) {
-      const room = Math.min(width === 'phone' ? 375 : 640, box.clientWidth - 16);
-      scale = 1;
+      const room = Math.min(width === 'phone' ? 375 : 640, box.clientWidth - padding(box));
+      // Narrower than a phone (the editor on one): a mail to readers is laid out as wide as on theirs and shown smaller,
+      // so the logo keeps its size and the room beside it.
+      const layout = mail && room < 375 ? 390 : room;
+      scale = room / layout;
       frame.style.transform = '';
       frame.style.margin = '';
-      frame.style.width = `${room}px`;
+      frame.style.width = `${layout}px`;
       frame.style.maxWidth = 'none';
       const need = root.scrollWidth;
       // A pasted mail with fixed columns can be wider than that. It then shows whole, scaled down, at either width.
-      if (need > room) {
+      if (need > layout) {
         frame.style.width = `${need}px`;
         scale = room / need;
       }
@@ -118,8 +127,8 @@
     if (scale < 1) {
       frame.style.transformOrigin = 'top left';
       frame.style.transform = `scale(${scale})`;
-      // Centred in the room of the box (its width less the 8 px of padding on each side).
-      const left = Math.max(0, (frame.parentElement!.clientWidth - 16 - frame.offsetWidth * scale) / 2);
+      // Centred in the room of the box.
+      const left = Math.max(0, (box!.clientWidth - padding(box!) - frame.offsetWidth * scale) / 2);
       frame.style.margin = `0 ${-frame.offsetWidth * (1 - scale)}px ${-frameHeight * (1 - scale)}px ${left}px`;
     }
     if (box) box.style.minHeight = '';
@@ -128,6 +137,7 @@
   // A narrower frame (phone width, a smaller window) wraps the mail onto more lines.
   $effect(() => {
     void width;
+    void pageScale;
     requestAnimationFrame(fit);
   });
   let texts = $state<string[]>([]);
@@ -343,7 +353,7 @@
     if (linkPicked === null || !doc || !frame || !wrap) return;
     const a = doc.querySelector(`a[data-edit-link="${linkPicked}"]`);
     if (!a) return;
-    panelTop = frame.getBoundingClientRect().top - wrap.getBoundingClientRect().top + a.getBoundingClientRect().bottom * scale + 10;
+    panelTop = frame.getBoundingClientRect().top - wrap.getBoundingClientRect().top + a.getBoundingClientRect().bottom * scale * (around ? pageScale : 1) + 10;
   }
   async function openLink(i: number) {
     if (linkPicked !== i) closeLink();
@@ -411,7 +421,8 @@
 
 <svelte:window onresize={fit} />
 
-<section class="text-edit flex flex-col gap-3 rounded-xl border p-5" aria-labelledby="text-edit-title">
+<!-- A mail to readers on a phone: no second box around it, the width goes to the mail. -->
+<section class="text-edit flex flex-col gap-3 rounded-xl border p-5 {mail ? 'max-sm:border-0 max-sm:p-0' : ''}" aria-labelledby="text-edit-title">
   <h2 id="text-edit-title" class="sr-only">Text ändern</h2>
   <p class="m-0 text-sm text-muted-foreground">
     Klicken Sie in einen Text und tippen Sie; ein Klick auf einen {page ? 'verlinkten Knopf oder Link' : 'Link'} zeigt seine Adresse.
@@ -420,7 +431,13 @@
     {:else}
       Nur Texte und Links ändern sich, Aufbau und Gestaltung der Mail bleiben genau so. Fett und Kursiv gehen unter „HTML“.
     {/if}
-    {#if mail}{page ? 'Logo und Fuß der Seite' : blocks ? 'Logo und Fuß der Mail' : 'Den Fuß der Mail'} sehen Sie wie die Leser; hier werden sie nicht geändert.{/if}
+    {#if mail}
+      {#if page || blocks}
+        Logo und Fuß sehen Sie wie die Leser. Das Logo ändern Sie unter „Einstellungen“ → „Branding“, den Fuß unter „Einstellungen“ → „Kontakt und Rechtliches“.
+      {:else}
+        Den Fuß der Mail sehen Sie wie die Leser. Sie ändern ihn unter „Einstellungen“ → „Kontakt und Rechtliches“.
+      {/if}
+    {/if}
   </p>
 
   {#if failure}
@@ -447,11 +464,22 @@
       <div class="overflow-x-auto rounded-lg border p-2 {around ? 'bg-[#f4f4f5]' : 'bg-muted/40'}">
         {#if around}
           <!-- A reader page: its frame as on "Gestalten", the title and the content one types into inside. -->
-          <div class="mx-auto overflow-hidden rounded-lg bg-white text-[#1f2937]" style:max-width={width === 'phone' ? '375px' : '600px'} data-testid="text-edit-page">
-            <ReaderFrame frame={around} page>
-              {#if head}<div class="flow-root" data-testid="text-edit-head">{@render head()}</div>{/if}
-              {@render typed(true)}
-            </ReaderFrame>
+          <div bind:clientWidth={pageRoom}>
+            <div
+              class="mx-auto overflow-hidden rounded-lg bg-white text-[#1f2937]"
+              style:max-width={pageScale < 1 ? null : width === 'phone' ? '375px' : '600px'}
+              style:width={pageScale < 1 ? `${PAGE_CARD}px` : null}
+              style:transform={pageScale < 1 ? `scale(${pageScale})` : null}
+              style:transform-origin="top left"
+              style:margin={pageScale < 1 ? `0 ${-PAGE_CARD * (1 - pageScale)}px ${-pageHeight * (1 - pageScale)}px 0` : null}
+              bind:offsetHeight={pageHeight}
+              data-testid="text-edit-page"
+            >
+              <ReaderFrame frame={around} page>
+                {#if head}<div class="flow-root" data-testid="text-edit-head">{@render head()}</div>{/if}
+                {@render typed(true)}
+              </ReaderFrame>
+            </div>
           </div>
         {:else}
           {@render typed(false)}
