@@ -90,6 +90,7 @@
   let scale = 1;
   // A page's frame and content are two parts, so both are shrunk together: the card is as wide as on a reader's phone.
   const PAGE_CARD = 356;
+  let wrapWidth = $state(0);
   let pageRoom = $state(0);
   let pageHeight = $state(0);
   const pageScale = $derived(pageRoom && pageRoom < PAGE_CARD ? pageRoom / PAGE_CARD : 1);
@@ -138,6 +139,8 @@
   $effect(() => {
     void width;
     void pageScale;
+    // Fullscreen changes the room without a resize of the window.
+    void wrapWidth;
     requestAnimationFrame(fit);
   });
   let texts = $state<string[]>([]);
@@ -445,7 +448,7 @@
   {:else if !opened}
     <Laden form="vorschau" text="{thing} wird geöffnet …" />
   {:else}
-    <div class="relative" bind:this={wrap}>
+    <div class="relative" bind:this={wrap} bind:clientWidth={wrapWidth}>
       {#snippet typed(framed: boolean)}
         <!-- Same origin so the page can read the typing; still no scripts (no allow-scripts, and the server's policy). -->
         <iframe
