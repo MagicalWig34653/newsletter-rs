@@ -1626,6 +1626,7 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
   // "Rechts" is never left of "Links", and "Gestalten" agrees with the mail at large widths too.
   {
     await adminPost('settings', { logo_media_id: String(wide), logo_dark_media_id: '' });
+    const rows = {};
     for (const width of [undefined, 72, 180, 300, 600]) {
       const at = {};
       for (const align of ['left', 'center', 'right']) {
@@ -1655,6 +1656,21 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
             assert.ok(Math.abs(canvasAt[k] - mailAt[k]) <= 1, `${what}: ${k} on the canvas ${JSON.stringify(canvasAt)}, in the mail ${JSON.stringify(mailAt)}`);
           }
           (at[`canvas ${size.width}`] ??= {})[align] = canvasAt.left;
+          if (IMAGES && (width === undefined || width >= 300)) {
+            const top = async (page, el) => {
+              await el.evaluate((e) => e.scrollIntoView({ block: 'start' }));
+              const b = await el.boundingBox();
+              return { width: Math.round(b.width), data: (await page.screenshot({ clip: { x: b.x, y: b.y, width: b.width, height: 190 } })).toString('base64') };
+            };
+            const shot = { label: `${width ? `Breite ${width}` : 'Übliche Breite (180)'}, ${{ left: 'Links', center: 'Mittig', right: 'Rechts' }[align]}`, canvas: await top(p, card), sent: await top(mailPage, sent) };
+            if (size === PHONE) {
+              await mailPage.setViewportSize({ width: 390, height: 800 });
+              await mailPage.goto(`${BASE}${preview.url}`);
+              await sentImage.evaluate((img) => img.decode());
+              shot.reader = await top(mailPage, sent);
+            }
+            (rows[size === PHONE ? 'handy' : 'rechner'] ??= []).push(shot);
+          }
         }
         // The reader's own screen: a computer, a usual phone and a small one.
         for (const screen of [800, 390, 320]) {
@@ -1671,6 +1687,20 @@ await p.getByText(/Leser bekommen noch die bisherige Fassung/).first().waitFor()
       for (const [where, x] of Object.entries(at)) {
         assert.ok(x.right >= x.left && x.right >= x.center, `width ${width ?? 'usual'}, ${where}: ${JSON.stringify(x)} - "Rechts" is not on the right`);
       }
+    }
+    for (const [device, list] of Object.entries(rows)) {
+      const sheet = await (await browser.newContext()).newPage();
+      const columns = [['canvas', '„Gestalten“'], ['sent', 'Fertige Mail, gleiche Breite'], ...(device === 'handy' ? [['reader', 'Beim Leser, Handy 390 px']] : [])];
+      const widths = columns.map(([k]) => list[0][k].width);
+      const img = (c) => `<img src="data:image/png;base64,${c.data}" style="display:block;width:${c.width}px;border:1px solid #9ca3af;align-self:start">`;
+      await sheet.setViewportSize({ width: widths.reduce((a, b) => a + b + 22, 40), height: 600 });
+      await sheet.setContent(`<body style="margin:0;padding:20px;font:15px/1.4 system-ui;background:#e5e7eb;color:#111827">
+        <p style="margin:0 0 12px"><b>Breites Logo, ${device === 'handy' ? 'Handy' : 'Rechner'}.</b> Hier prüfen: „Rechts“ steht rechts, nichts ragt über die Mail hinaus, alle Spalten zeigen dasselbe.</p>
+        <div style="display:grid;grid-template-columns:${widths.map((w) => `${w + 2}px`).join(' ')};column-gap:20px;row-gap:6px">
+        ${columns.map(([, t]) => `<b>${t}</b>`).join('')}
+        ${list.map((r) => `<span style="grid-column:1/-1;margin-top:8px">${r.label}</span>${columns.map(([k]) => img(r[k])).join('')}`).join('')}</div></body>`);
+      await sheet.screenshot({ path: `${IMAGES}/logo-breit-${device}.png`, fullPage: true });
+      await sheet.context().close();
     }
   }
 

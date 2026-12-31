@@ -5018,6 +5018,14 @@ Ausrichtung im Anschnitt, mit Ausrichtung eingerückt“; auch schon gespeichert
 wieder oben. Weiter unten stehende Logos bleiben wie bisher.
 **Grund:** Lino, 30.12.: „Sobald ich was an dem Logo ändere, rutscht das aus dem Anschnitt“.
 
+## 2026-12-31 – Logo oben am Handy und bei großer Breite (Karte EC0B2887, Nacharbeit)
+
+**Entscheidung:** „Links“ bleibt bei der halben Logobreite, auch am Handy. „Rechts“ hält am Handy höchstens 16 px
+Abstand. Ein Logo oben ist nie breiter als die Karte; der Abstand endet dort, wo kein Platz mehr ist. Logos über
+180 px (breiter als üblich) halten am Handy 24 px Abstand und werden mit dem Bildschirm kleiner.
+**Grund:** Befund der Abnahme: „Rechts“ stand am Handy links von „Links“, und große Logos machten die Mail breiter als
+den Bildschirm. Mails ohne eigene Breite und Ausrichtung gehen unverändert raus.
+
 ## 2026-12-24 – HIG-Prüfung der Laborglas-Seiten (Karte 84A94CEE)
 
 - **Entscheidung:** Je Seite höchstens ein orangefarbener Hauptknopf; Knöpfe in Listenzeilen („Einbau und Test“,

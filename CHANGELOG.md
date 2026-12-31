@@ -5,6 +5,11 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Behoben: Logo am Handy und bei großer Breite
+- „Rechts“ steht auch am Handy rechts.
+- Ein groß eingestelltes Logo bleibt in der Mail: Es wird nie breiter als die Karte und wird am Handy mit dem
+  Bildschirm kleiner. „Gestalten“ zeigt das so.
+
 ### Übersicht „Ausführlich“: alle Zahlen wieder offen
 - Zahlen, Verläufe und der letzte Versand stehen sofort da; „Zeitraum“ und „Anpassen“ brauchen kein Aufklappen mehr.
 - „Angefangen“ mit „Weiterschreiben“ ist eine Kachel: verschieben, entfernen und zurückholen wie jede andere. Eigene
