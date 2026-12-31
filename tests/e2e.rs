@@ -60,6 +60,8 @@ mod german_time;
 mod import_limits;
 #[path = "e2e_teile/link_preview.rs"]
 mod link_preview;
+#[path = "e2e_teile/list_filters.rs"]
+mod list_filters;
 #[path = "e2e_teile/mail_blocks.rs"]
 mod mail_blocks;
 #[path = "e2e_teile/mail_convert.rs"]

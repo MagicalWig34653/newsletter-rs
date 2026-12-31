@@ -746,6 +746,8 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/senders/{id}/test", sender2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/senders/{id}/signature", sender2, "mailserver.verwalten", json!({"mail": ""}), OK),
         ("POST", "/admin/api/senders/assignment", 0, "mailserver.verwalten", json!({"sender": sender2}), OK),
+        // The filter bar asks for the right of its list; the sends stand for all four (tests/e2e_teile/list_filters.rs).
+        ("GET", "/admin/api/list-filter/{list}", 0, "versand.lesen", leer.clone(), OK),
         // Saved views: a private one is made for real; another person's view does not exist for the caller.
         ("GET", "/admin/api/saved-views", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/admin/api/saved-views", 0, "kontakte.lesen", json!({"list": "recipients", "name": "Matrix", "filter": {"search": "a"}}), OK),
@@ -789,7 +791,9 @@ async fn jede_route_genau_ein_recht() {
         let r = ruf(
             None,
             m,
-            p.replace("{id}", "1").replace("{version}", "1"),
+            p.replace("{id}", "1")
+                .replace("{version}", "1")
+                .replace("{list}", "sends"),
             json!({}),
         )
         .await;
@@ -802,7 +806,9 @@ async fn jede_route_genau_ein_recht() {
         let r = ruf(
             Some(alles.clone()),
             m,
-            p.replace("{id}", "1").replace("{version}", "1"),
+            p.replace("{id}", "1")
+                .replace("{version}", "1")
+                .replace("{list}", "sends"),
             json!({}),
         )
         .await;
@@ -830,6 +836,7 @@ async fn jede_route_genau_ein_recht() {
         };
         let pfad = p
             .replace("{id}", &id.to_string())
+            .replace("{list}", "sends")
             .replace("{version}", "999999")
             .replace(
                 "{target}",

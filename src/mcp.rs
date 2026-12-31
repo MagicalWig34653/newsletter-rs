@@ -18,6 +18,7 @@ use crate::customer::Customer;
 use crate::german_time::german_time;
 use crate::import::{self, Art, Optionen};
 use crate::link_address::{AddressError, Checker};
+use crate::list_filter::List;
 use crate::mailer::Mailer;
 use crate::mailserver::MANDANT;
 use crate::permissions::{Access, Scope};
@@ -384,17 +385,32 @@ fn admin_right(tool: &str) -> Option<&'static str> {
 
 /// The newsletters for which the person may use the tool: chat right and administration right together.
 fn tool_scope(z: &Access, tool: &str) -> Scope {
+    let (tool, list_right) = view_tool(tool);
+    scope_with(z, tool, list_right.or(admin_right(tool)))
+}
+
+fn scope_with(z: &Access, tool: &str, admin: Option<&str>) -> Scope {
     let chat = z.scope(scope(tool).unwrap_or("assistent.lesen"));
-    match admin_right(tool) {
+    match admin {
         Some(right) => chat.intersect(&z.scope(right)),
         None => chat,
     }
 }
 
+/// A saved view of another list than the recipients needs the right of that list, not the one of the tool.
+fn view_tool(tool: &str) -> (&str, Option<&'static str>) {
+    match tool.split_once(':') {
+        Some((tool, list)) => (tool, Some(crate::saved_views::right_of(list))),
+        None => (tool, None),
+    }
+}
+
 fn may_use(z: &Access, tool: &str) -> bool {
+    let (tool, list_right) = view_tool(tool);
+    let admin = list_right.or(admin_right(tool));
     z.has(scope(tool).unwrap_or("assistent.lesen"))
-        && admin_right(tool).is_none_or(|r| z.has(r))
-        && tool_scope(z, tool) != Scope::Only(Default::default())
+        && admin.is_none_or(|r| z.has(r))
+        && scope_with(z, tool, admin) != Scope::Only(Default::default())
 }
 
 /// The name whose right a call needs; differs from the tool only for unsubscribing through `tag_setzen`.
@@ -425,6 +441,7 @@ mod customers;
 mod domains;
 mod form_templates;
 mod groups;
+mod list_filter;
 mod mail_servers;
 mod media;
 mod newsletter_groups;
@@ -780,7 +797,7 @@ impl Server {
         match name {
             "newsletters" => return self.kunden(user).await,
             // People and assignments reach across all customers: no customer selection, superadmins only.
-            "people" => return self.people(user).await,
+            "people" => return self.people(args, user).await,
             "person_newsletters" => return self.person_newsletters(args, user).await,
             "person" => return self.person(args, user).await,
             "person_edit" => return self.person_edit(args, user).await,
@@ -813,7 +830,27 @@ impl Server {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
         // Whose right the call needs: unsubscribing needs what the button in the administration needs.
-        let mut right = right_name(name, args);
+        // A saved view needs the right of its list; by id the view itself says which list that is.
+        let view = match name {
+            "saved_views_list" | "saved_view_create" => Some(format!(
+                "{name}:{}",
+                args["list"]
+                    .as_str()
+                    .unwrap_or(crate::saved_views::RECIPIENTS)
+            )),
+            "saved_view_update" | "saved_view_delete" => {
+                let list =
+                    crate::saved_views::list_of(&self.store, args["id"].as_u64().unwrap_or(0))
+                        .await
+                        .map_err(|e| {
+                            tracing::error!("saved views: {e}");
+                            "Das hat nicht geklappt. Bitte noch einmal versuchen.".to_string()
+                        })?;
+                Some(format!("{name}:{list}"))
+            }
+            _ => None,
+        };
+        let mut right = view.as_deref().unwrap_or_else(|| right_name(name, args));
         // A removal without a reason from someone who may only unsubscribe: let it through to hear what is missing.
         if name == "tag_setzen"
             && tags::lacks_reason(args)
@@ -930,7 +967,7 @@ impl Server {
             "media_restore_previous" => s.media_restore(args, &z, user).await,
             "media_delete" => s.media_delete(args, &z, user).await,
             "newsletter_aendern" => s.aendern(args, &z, user).await,
-            "tags" => s.tags_liste(&z).await,
+            "tags" => s.tags_liste(args, &z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
             "contacts" => s.contacts(args, &u, &tool_scope(&z, "check_draft")).await,
             "saved_views_list" => s.saved_views_list(args, &u, &z, user).await,
@@ -952,7 +989,7 @@ impl Server {
             "tag_speichern" => s.tag_speichern(args, &z, user).await,
             "tag_loeschen" => s.tag_loeschen(args, &z, user).await,
             "interessenten" => s.interessenten(args, &z, user).await,
-            "optin_ways" => s.optin_ways(&z).await,
+            "optin_ways" => s.optin_ways(args, &z).await,
             "newsletter_link_check" => s.newsletter_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
             "mail_server_check" => s.mail_server_check(args, user).await,
@@ -1710,11 +1747,38 @@ impl Server {
         };
         let mut t = String::from("Die letzten Newsletter, neueste zuerst:");
         let mut v = vec![];
+        // With a filter: the released sends it shows, as the list "Versände" does.
+        let data = list_filter::load(&self.store, List::Sends, &eng).await?;
+        let filter = list_filter::filter(
+            List::Sends,
+            &data,
+            a,
+            &[
+                ("search", "search"),
+                ("states", "states"),
+                ("tags", "tags"),
+                ("sent_from", "from"),
+                ("sent_to", "to"),
+            ],
+        )?;
+        let sentence = filter.sentence(List::Sends, &data);
+        let wanted = (!filter.is_empty()).then(|| filter.ids(&data));
+        if !sentence.is_empty() {
+            t = format!("Versände mit diesem Filter ({sentence}), neueste zuerst:");
+        }
+        let (limit, shown) = if wanted.is_some() {
+            (200, 50)
+        } else {
+            (20, 20)
+        };
         for c in self
             .store
-            .list_campaigns(20, &eng)
+            .list_campaigns(limit, &eng)
             .await
             .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|c| wanted.as_ref().is_none_or(|ids| ids.contains(&c.id)))
+            .take(shown)
         {
             let r = self.store.report(c.id).await.map_err(|e| e.to_string())?;
             t.push_str(&format!(
@@ -1761,9 +1825,13 @@ impl Server {
             v.push(entry);
         }
         if v.is_empty() {
-            t = "Es gibt noch keinen Newsletter.".into();
+            t = if sentence.is_empty() {
+                "Es gibt noch keinen Newsletter.".into()
+            } else {
+                format!("Kein Versand passt zu diesem Filter ({sentence}).")
+            };
         }
-        Ok((t, json!({"newsletter": v})))
+        Ok((t, json!({"newsletter": v, "sentence": sentence})))
     }
 
     async fn import(&self, a: &Value, umfang: &Scope, z: &Access) -> Ergebnis {
@@ -2226,8 +2294,17 @@ fn werkzeuge() -> Value {
             "title": "Newsletter auflisten",
             "description": "Die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Versandzahlen, neueste zuerst. \
                             Bei Entwürfen auch Tags, Zahl der Empfänger, ob die Test-Mail zu diesem Stand verschickt ist, \
-                            wann und von wem zuletzt geändert. Hilft, wenn die Nummer nicht bekannt ist.",
-            "inputSchema": {"type": "object", "properties": {}},
+                            wann und von wem zuletzt geändert. Hilft, wenn die Nummer nicht bekannt ist. \
+                            Mit Filter (wie in der Liste „Versände“): nur \
+                            freigegebene Versände, höchstens 50; sentence nennt den Filter in Worten.",
+            "inputSchema": {"type": "object", "properties": {
+                "search": {"type": "string", "description": "Teil des Betreffs"},
+                "states": {"type": "array", "items": {"type": "string", "enum": ["scheduled", "running", "paused", "done"]},
+                    "description": "geplant, läuft, angehalten, fertig"},
+                "tags": {"type": "array", "items": {"type": "string"}, "description": "Namen von Tags (siehe tags)"},
+                "sent_from": {"type": "string", "description": "JJJJ-MM-TT, Versanddatum ab diesem Tag"},
+                "sent_to": {"type": "string", "description": "JJJJ-MM-TT, Versanddatum bis zu diesem Tag"}
+            }},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {

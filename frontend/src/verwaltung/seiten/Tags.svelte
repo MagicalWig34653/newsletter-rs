@@ -10,6 +10,7 @@
   import Feld from '../Feld.svelte';
   import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
+  import ListFilter from '../ListFilter.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
@@ -94,9 +95,7 @@
 <div class="page-scroll">
   {#if fehler}
     <Ladefehler text="Die Tags konnten nicht geladen werden." erneut={laden} />
-  {:else if !tags}
-    <Laden form="liste" zeilen={3} />
-  {:else if tags.length === 0}
+  {:else if tags?.length === 0}
     <div class="inhalt-ein rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Tags.</p>
       {#if darf}
@@ -105,6 +104,12 @@
       {/if}
     </div>
   {:else}
+    <ListFilter list="tags" data={tags}>
+      {#snippet children(keep)}
+    {#if !tags}
+    <Laden form="liste" zeilen={3} />
+    {:else}
+    {@const visible = tags.filter((t) => keep(t.id))}
     <div class="inhalt-ein max-w-[55rem]">
       <div class="hidden overflow-hidden rounded-xl border lg:block">
         <table class="w-full text-sm">
@@ -116,7 +121,7 @@
             </tr>
           </thead>
           <tbody>
-            {#each tags as t (t.id)}
+            {#each visible as t (t.id)}
               <tr class="list-row border-t">
                 <td class="px-4 py-2.5 font-medium [overflow-wrap:anywhere]">{t.name}</td>
                 <td class="px-4 py-2.5">{@render people(t, '')}</td>
@@ -134,7 +139,7 @@
         </table>
       </div>
       <ul class="m-0 flex list-none flex-col gap-2 p-0 lg:hidden">
-        {#each tags as t (t.id)}
+        {#each visible as t (t.id)}
           <li class="list-row flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
             <div class="min-w-0">
               <span class="block font-medium [overflow-wrap:anywhere]">{t.name}</span>
@@ -148,6 +153,9 @@
         {/each}
       </ul>
     </div>
+    {/if}
+      {/snippet}
+    </ListFilter>
   {/if}
 </div>
 

@@ -1,7 +1,7 @@
 // A recipient filter as a saved view holds it, and how two of them are compared.
 export type ViewFilter = Record<string, unknown>;
 
-const LISTS = ['statuses', 'tags_all', 'tags_any', 'tags_none', 'groups', 'sources'];
+const LISTS = ['statuses', 'tags_all', 'tags_any', 'tags_none', 'groups', 'sources', 'states', 'tags', 'roles', 'confirmation'];
 
 /** The same filter gives the same text, however its values are ordered or written. */
 export function viewKey(filter: ViewFilter): string {
