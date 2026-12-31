@@ -5057,3 +5057,10 @@ views of these lists need the right of the list, not the right to see recipients
 tags of the newsletter, also to someone who may see sends only (names, no people). With a filter, `campaign_list` shows
 only released sends, as the list „Versände“ does.
 **Reason:** One place for the rule and the wording, so page, saved view and assistant cannot drift apart.
+
+## 2026-12-31 – People filter: a fourth state "not set up" (card CCB3DE14)
+
+**Decision:** The filter "Zustand" of "Personen" offers "Aktiv", "Noch nicht eingerichtet", "Gesperrt" and "Entfernt"
+(`not_set_up` for the assistant and saved views). The concept names only the first, third and fourth.
+**Reason:** The list shows "noch nicht eingerichtet" instead of "aktiv" for people without password or passkey; with
+three values the filter "Aktiv" returned entries that the list does not call active.

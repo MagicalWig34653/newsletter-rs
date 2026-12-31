@@ -2,7 +2,7 @@
   // The filter bar of the lists „Versände“, „Personen“, „Tags“ and „Formulare“: search, „+ Filter“, chips, saved views,
   // the sentence and the number of hits. The server decides what matches and words the sentence (src/list_filter.rs);
   // the page draws the entries `keep` lets through. The filter lives in the address.
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { CalendarDays, CircleCheck, Mail, Tag, UserRound } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -45,10 +45,10 @@
     },
     people: {
       noun: 'Personen',
-      search: 'Name oder E-Mail-Adresse suchen',
+      search: 'Name oder E-Mail suchen',
       kinds: [
         { name: 'Rolle', hint: 'Was die Person darf', icon: UserRound, keys: ['roles'] },
-        { ...zustand, hint: 'Aktiv, gesperrt, entfernt' },
+        { ...zustand, hint: 'Aktiv, noch nicht eingerichtet, gesperrt, entfernt' },
       ],
     },
     tags: { noun: 'Tags', search: 'Tag suchen', kinds: [] },
@@ -101,8 +101,12 @@
 
   // Typing replaces the address after a short pause.
   let typed = $state('');
+  // The address holds the trimmed text; what is being typed keeps its spaces.
   $effect(() => {
-    typed = values.search ?? '';
+    const wanted = values.search ?? '';
+    untrack(() => {
+      if (typed.trim() !== wanted) typed = wanted;
+    });
   });
   let timer: ReturnType<typeof setTimeout>;
   function type(value: string) {
@@ -115,7 +119,7 @@
   let open = $state(false);
   let kind = $state<FilterKind | null>(null);
   let draft = $state<Record<string, string>>({});
-  let preview = $state<number | null>(null);
+  let preview = $state<Result | null>(null);
   function pick(next: FilterKind | null) {
     kind = next;
     draft = Object.fromEntries((next?.keys ?? []).map((k) => [k, values[k] ?? '']));
@@ -129,7 +133,7 @@
     if (!open || !kind || wrongPeriod) return;
     let stale = false;
     void anfrage<Result>('GET', `list-filter/${list}?${wanted}`).then((r) => {
-      if (!stale && r.status === 200) preview = r.daten.total;
+      if (!stale && r.status === 200) preview = r.daten;
     });
     return () => {
       stale = true;
@@ -151,9 +155,17 @@
       return 'Zeitraum: ' + (from && to ? `${day(from)} bis ${day(to)}` : from ? `ab ${day(from)}` : `bis ${day(to)}`);
     }
     const key = item.keys[0];
-    const names = values[key].split(',').map((id) => choices(key).find((c) => c.id === id)?.name ?? '…');
+    // Only tags and roles can be gone; until the choices are there, the name is not known yet.
+    const unknown = !result ? '…' : key === 'roles' ? 'Gelöschte Rolle' : 'Gelöschter Tag';
+    const names = values[key].split(',').map((id) => choices(key).find((c) => c.id === id)?.name ?? unknown);
     return `${item.name}: ${names.join(' oder ')}`;
   }
+  const gone = $derived.by(() => {
+    const [one, many, them] = list === 'people' ? ['Eine Rolle', 'Mehrere Rollen', 'sie'] : ['Einen Tag', 'Mehrere Tags', 'ihn'];
+    const key = list === 'people' ? 'roles' : 'tags';
+    const several = (values[key]?.split(',').filter((id) => !choices(key).some((c) => c.id === id)).length ?? 0) > 1;
+    return `${several ? many : one} aus diesem Filter gibt es nicht mehr. Die Liste zeigt die Treffer ohne ${several ? 'sie' : them}.`;
+  });
 
   // Saved views hold lists as lists, the address as comma separated text.
   const viewFilter = $derived(Object.fromEntries(Object.entries(values).map(([k, v]) => [k, ['search', 'from', 'to'].includes(k) ? v : v.split(',')])) as ViewFilter);
@@ -173,7 +185,7 @@
 
 <div class="mb-4 flex flex-col gap-2" data-testid="list-filter">
   <div class="flex flex-wrap items-center gap-2">
-    <Input type="search" class="h-10 w-full min-w-0 sm:w-64" aria-label={text.search} placeholder={text.search} maxlength={100} value={typed} oninput={(e) => type(e.currentTarget.value)} />
+    <Input type="search" class="h-10 w-0 min-w-40 flex-1 sm:w-64 sm:flex-none" aria-label={text.search} placeholder={text.search} maxlength={100} value={typed} oninput={(e) => type(e.currentTarget.value)} />
     {#if text.kinds.length}
       <FilterBar
         kinds={text.kinds}
@@ -186,7 +198,13 @@
         offered={() => !!result}
         description={kind?.keys[0] === 'from' ? 'Beide Tage zählen mit.' : 'Mehrere Werte bedeuten: einer davon reicht.'}
       >
-        {#if kind}
+        {#if !kind && !result}
+          {#if failed}
+            <Ladefehler text="Die Filter konnten nicht geladen werden." erneut={() => retries++} />
+          {:else}
+            <Laden form="liste" zeilen={2} />
+          {/if}
+        {:else if kind}
           <form class="grid gap-3" onsubmit={applyDraft}>
             {#if kind.keys[0] === 'from'}
               <label class="grid gap-1.5 text-sm font-medium">Von<Input type="date" class="h-11" value={draft.from} onchange={(e) => (draft = { ...draft, from: e.currentTarget.value })} /></label>
@@ -204,8 +222,12 @@
               </fieldset>
               {#if !choices(key).length}<p class="m-0 text-sm text-muted-foreground">Hier gibt es noch nichts zur Auswahl.</p>{/if}
             {/if}
+            <div class="border-t pt-3 text-sm [overflow-wrap:anywhere]" aria-live="polite" data-testid="dialog-sentence">
+              {#if preview}<p class="m-0">{preview.sentence || `Alle ${text.noun}`}</p>{:else}<div class="h-5"></div>{/if}
+            </div>
             <Dialog.Footer>
-              <Button type="submit" class="h-11" disabled={wrongPeriod}>{preview === null ? 'Anzeigen' : `${zahl(preview)} Treffer anzeigen`}</Button>
+              <Button variant="outline" class="h-11" onclick={() => (open = false)}>Abbrechen</Button>
+              <Button type="submit" class="h-11" disabled={wrongPeriod}>{preview === null ? 'Anzeigen' : `${zahl(preview.total)} Treffer anzeigen`}</Button>
             </Dialog.Footer>
           </form>
         {/if}
@@ -217,7 +239,7 @@
     <p class="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]" role="status" data-testid="filter-sentence">
       {zahl(current.total)} von {zahl(current.all)} angezeigt{#if current.sentence}: {current.sentence}{/if}
     </p>
-    {#if current.dropped}<p class="m-0 text-sm font-medium">Ein Tag oder eine Rolle aus diesem Filter gibt es nicht mehr. Die Liste zeigt die Treffer ohne diese Auswahl.</p>{/if}
+    {#if current.dropped}<p class="m-0 text-sm font-medium">{gone}</p>{/if}
   {/if}
 </div>
 
