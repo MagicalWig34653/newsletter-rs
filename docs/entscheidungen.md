@@ -5122,3 +5122,10 @@ of both.
   and goes into the next release; the tag is on a commit that main contains through the release PR, not on its head.
   **Reason:** the order takes PR 476 only if it was merged or green at the start. It was merged at 09:48, after the
   click-through of 1.3.0 had started, and a report is only valid for exactly its `frontend/` and `src/`.
+
+## 2026-12-31 – Release 1.3.0 includes PR 476 after all (card 2B0EF4CC)
+
+- **Decision:** replaces "Release 1.3.0 without PR 476" above. 1.3.0 is main with PR 476 (card 7B2A7130) and
+  PR 477 (card D811DF18). The click-through runs again on this state (branch `ui-check/v1.3.0-rc2`).
+- **Reason:** the order for finishing the release (31.12.) says PR 476 is merged and belongs to 1.3.0; main contains it,
+  so a tag on a main commit cannot leave it out.
