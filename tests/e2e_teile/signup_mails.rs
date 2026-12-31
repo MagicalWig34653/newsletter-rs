@@ -1534,3 +1534,89 @@ async fn signup_mails_logo_cell_is_the_same_everywhere_after_saving() {
         );
     }
 }
+
+/// With several newsletters the mail lists one button per subscription. Label and help line are still those of the
+/// blocks, and preview and test mail show the same as the sent mail (card 7B2A7130).
+#[tokio::test]
+async fn signup_mails_edited_unsubscribe_button_stands_once_per_newsletter() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let second = sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'kurse', 'Kurse')",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap()
+    .last_insert_id();
+    let reader = unique("several");
+    confirm(&app, &reader).await;
+    sqlx::query(
+        "INSERT INTO abos (contact_id, newsletter_id, status, unsubscribe_token) \
+         SELECT id, ?, 'subscribed', ? FROM contacts WHERE email = ?",
+    )
+    .bind(second)
+    .bind("k".repeat(43))
+    .bind(&reader)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+
+    let key = newsletter_key(&app, &chef, "unsubscribe_link").await;
+    let (status, detail) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    assert_eq!(status, 200, "{detail}");
+    assert_eq!(detail["several_newsletters"], true, "{detail}");
+    let mut blocks = detail["current"]["blocks"].as_array().unwrap().clone();
+    let at = blocks
+        .iter()
+        .position(|b| b["type"] == "button")
+        .unwrap_or_else(|| panic!("no button to change: {detail}"));
+    assert!(
+        blocks[at]["label"]
+            .as_str()
+            .unwrap()
+            .contains("{{newsletter}}"),
+        "{detail}"
+    );
+    assert_eq!(blocks[at + 1]["part"], "link_fallback", "{detail}");
+    blocks[at]["label"] = json!("Raus aus {{newsletter}}");
+    blocks[at + 1]["text"] = json!("Oder hier: {{unsubscribe_link}}");
+    let subject = format!("Mehrere {}", &unique("s")[..8]);
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}"),
+            json!({"subject": subject, "text": "", "blocks": blocks}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let shown = v["preview"]["html"].as_str().unwrap().to_string();
+    app.ok_post(&chef, &format!("signup-mails/{key}/test"), json!({}))
+        .await;
+    let id = app.mail_id(&chef.email, &format!("[Test] {subject}")).await;
+    let test = app.mail_html(&id).await;
+    let test_text = app.mail_text(&id).await;
+    app.ok_post(&chef, &format!("signup-mails/{key}/publish"), json!({}))
+        .await;
+    let r = app
+        .post_json("/api/unsubscribe-link", json!({"email": reader}))
+        .await;
+    assert_eq!(r.status(), 200);
+    let id = app.mail_id(&reader, &subject).await;
+    let sent = app.mail_html(&id).await;
+    let text = app.mail_text(&id).await;
+
+    for (what, html) in [("preview", &shown), ("test", &test), ("sent", &sent)] {
+        assert_eq!(html.matches("Raus aus ").count(), 2, "{what}: {html}");
+        assert!(html.contains("Raus aus Kurse</a>"), "{what}: {html}");
+        assert_eq!(html.matches("Oder hier: ").count(), 2, "{what}: {html}");
+        assert!(
+            !html.contains("Falls der Knopf nicht geht") && !html.contains("{{"),
+            "{what}: {html}"
+        );
+    }
+    for (what, text) in [("test", &test_text), ("sent", &text)] {
+        assert_eq!(text.matches("Raus aus ").count(), 2, "{what}: {text}");
+        assert!(text.contains("Raus aus Kurse:"), "{what}: {text}");
+    }
+    assert!(sent.contains(&"k".repeat(43)), "{sent}");
+}

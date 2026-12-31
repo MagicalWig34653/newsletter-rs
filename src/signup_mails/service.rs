@@ -155,6 +155,8 @@ struct Target {
     /// Off: the newsletter's switch "Bestätigungs-Mail" is off, so neither mail goes out.
     sent: bool,
     versions: Vec<Version>,
+    /// All newsletters by name, for "Neuer Abmelde-Link" when there are several; otherwise empty.
+    several: Vec<String>,
 }
 
 impl Target {
@@ -242,6 +244,23 @@ impl Target {
             images: self.images.clone(),
             ..footer
         };
+        let mut values = values;
+        // Preview and test mail show the mail of a reader of all newsletters.
+        if let Some((_, link)) = values.unsubscribe_links.first().cloned()
+            && !self.several.is_empty()
+        {
+            values.unsubscribe_links = self
+                .several
+                .iter()
+                .map(|name| (name.clone(), link.clone()))
+                .collect();
+            values.unsubscribe_link = self
+                .several
+                .iter()
+                .map(|name| format!("{}:\n{link}", crate::mailer::abmelde_text(Some(name))))
+                .collect::<Vec<_>>()
+                .join("\n\n");
+        }
         (values, footer)
     }
 
@@ -256,6 +275,11 @@ impl Target {
         if self.kind.is_page() {
             return t;
         }
+        let t = if self.kind == Kind::UnsubscribeLink && self.newsletter.liste().is_some() {
+            unsubscribe_as_button(t)
+        } else {
+            t
+        };
         let mut t = editable(&t);
         if let Some(blocks) = t.blocks.as_deref().filter(|b| is_whole(b))
             && t.text == crate::mail_blocks::render_text(blocks)
@@ -344,6 +368,7 @@ impl Target {
         if !self.kind.is_page() {
             let footer = footer.with_link_code(self.kind);
             v["footer_link"] = json!(footer_link(self.kind));
+            v["several_newsletters"] = json!(!self.several.is_empty());
             // What the lines from the settings say, to start from when one is changed.
             v["footer_defaults"] = json!({
                 "reason": footer.part_markup(Part::Reason),
@@ -372,10 +397,13 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
     if !ctx.newsletters.contains(&newsletter) {
         return Err(Error::NotFound);
     }
-    let newsletter = ctx
-        .store
-        .newsletter_liste()
-        .await?
+    let all = ctx.store.newsletter_liste().await?;
+    let several = if kind == Kind::UnsubscribeLink && all.len() > 1 {
+        all.iter().map(|n| n.name.clone()).collect()
+    } else {
+        vec![]
+    };
+    let newsletter = all
         .into_iter()
         .find(|n| n.id == newsletter)
         .ok_or(Error::NotFound)?;
@@ -408,6 +436,7 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
         images,
         sent,
         versions,
+        several,
     })
 }
 

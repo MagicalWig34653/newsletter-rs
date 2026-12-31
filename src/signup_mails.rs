@@ -1029,7 +1029,7 @@ pub struct Values {
     pub topic: String,
     pub confirm_link: String,
     pub unsubscribe_link: String,
-    /// (label, address) per subscribed newsletter; only with several, each then gets its own button.
+    /// (newsletter name, address) per subscribed newsletter; only with several, each then gets its own button.
     pub unsubscribe_links: Vec<(String, String)>,
     pub signup_link: String,
 }
@@ -1110,8 +1110,104 @@ fn newsletter_buttons(
 ) -> String {
     v.unsubscribe_links
         .iter()
-        .map(|(label, url)| with_address(part(&button_block(label, url), ctx), url))
+        .map(|(name, url)| {
+            let label = crate::mailer::abmelde_text(Some(name));
+            with_address(part(&button_block(&label, url), ctx), url)
+        })
         .collect()
+}
+
+fn is_unsubscribe_button(b: &Block) -> bool {
+    matches!(b, Block::Button { url, .. } if url.trim() == UNSUBSCRIBE_LINK.code)
+}
+
+/// The label of one newsletter's button: `{{newsletter}}` names it, a label without it gets the name added.
+fn label_for(label: &str, name: &str) -> String {
+    if label.contains(NEWSLETTER.code) {
+        label.replace(NEWSLETTER.code, name)
+    } else {
+        format!("{} – {name}", label.trim())
+    }
+}
+
+/// With several newsletters the unsubscribe button and its help line stand once per newsletter, built from the
+/// blocks of the mail, so what one changes there arrives for each.
+fn per_newsletter(blocks: &[Block], links: &[(String, String)]) -> Vec<Block> {
+    let helps = |b: &Block| {
+        matches!(
+            b,
+            Block::Small {
+                part: Some(Part::LinkFallback),
+                ..
+            }
+        ) && crate::mail_blocks::fallback_url(blocks, b) == Some(UNSUBSCRIBE_LINK.code)
+    };
+    // The help line of one newsletter; `alone` when it does not stand right below that newsletter's button.
+    let help = |b: &Block, name: &str, url: &str, alone: bool| {
+        let mut b = b.clone();
+        if let Block::Small { text, .. } = &mut b {
+            if !text.trim().is_empty() {
+                *text = text
+                    .replace(UNSUBSCRIBE_LINK.code, url)
+                    .replace(NEWSLETTER.code, name);
+            } else if alone {
+                *text = format!("Falls der Knopf nicht geht: [{url}]({url})");
+            }
+        }
+        b
+    };
+    let mut out = vec![];
+    let mut i = 0;
+    while i < blocks.len() {
+        let b = &blocks[i];
+        i += 1;
+        if is_unsubscribe_button(b) {
+            let line = blocks.get(i).filter(|b| helps(b));
+            for (name, url) in links {
+                let mut button = b.clone();
+                if let Block::Button { label, url: to, .. } = &mut button {
+                    *label = label_for(label, name);
+                    *to = url.clone();
+                }
+                out.push(button);
+                out.extend(line.map(|l| help(l, name, url, false)));
+            }
+            i += usize::from(line.is_some());
+        } else if helps(b) {
+            out.extend(links.iter().map(|(name, url)| help(b, name, url, true)));
+        } else {
+            out.push(b.clone());
+        }
+    }
+    out
+}
+
+/// With several newsletters "Neuer Abmelde-Link" opens with its link as a button, whose label names the newsletter;
+/// unchanged it goes out as the standard list of buttons does.
+pub fn unsubscribe_as_button(t: Template) -> Template {
+    let Some(blocks) = t.blocks.as_deref().filter(|b| !is_whole(b)) else {
+        return t;
+    };
+    let new: Vec<Block> = blocks
+        .iter()
+        .map(|b| match b {
+            Block::Text { text, .. } if text.trim() == UNSUBSCRIBE_LINK.code => button_block(
+                &crate::mailer::abmelde_text(Some(NEWSLETTER.code)),
+                UNSUBSCRIBE_LINK.code,
+            ),
+            b => b.clone(),
+        })
+        .collect();
+    let text = if t.text == crate::mail_blocks::render_text(blocks) {
+        crate::mail_blocks::render_text(&new)
+    } else {
+        t.text.clone()
+    };
+    Template {
+        text,
+        blocks: Some(new),
+        ..t
+    }
 }
 
 /// The blocks of a system mail; every button is followed by its address for programs that show no button.
@@ -1406,6 +1502,13 @@ fn whole_html(
     }
     let mut ctx = crate::mail_blocks::Context::new(accent);
     ctx.font = footer.font.clone();
+    let expanded;
+    let blocks = if v.unsubscribe_links.is_empty() {
+        blocks
+    } else {
+        expanded = per_newsletter(blocks, &v.unsubscribe_links);
+        expanded.as_slice()
+    };
     let shown: Vec<&Block> = blocks
         .iter()
         .filter(|b| !matches!(b, Block::Page { .. }))
@@ -1539,11 +1642,33 @@ pub fn render(t: &Template, v: &Values, footer: &Footer, accent: &str, to: &str)
     let mut v = v.clone();
     v.customer = sender_name(&v.customer, &footer.contact);
     let whole = t.blocks.as_deref().filter(|b| is_whole(b));
+    // With several newsletters the text version lists each link under the label of the button.
+    let mut listed = None;
+    if let Some(blocks) = whole.filter(|_| !v.unsubscribe_links.is_empty())
+        && let Some(Block::Button { label, .. }) = blocks.iter().find(|b| is_unsubscribe_button(b))
+    {
+        v.unsubscribe_link = v
+            .unsubscribe_links
+            .iter()
+            .map(|(name, url)| format!("{}:\n{url}", label_for(label, name)))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let without_label = |b: &Block| {
+            if is_unsubscribe_button(b) {
+                text_block(UNSUBSCRIBE_LINK.code)
+            } else {
+                b.clone()
+            }
+        };
+        listed = Some(blocks.iter().map(without_label).collect::<Vec<_>>());
+    }
     let body = match whole {
         // The person's own text version stays as written; otherwise the settings fill in the lines.
-        Some(b) if t.text == crate::mail_blocks::render_text(b) => {
-            fill(&whole_text(b, footer), &v, false)
-        }
+        Some(b) if t.text == crate::mail_blocks::render_text(b) => fill(
+            &whole_text(listed.as_deref().unwrap_or(b), footer),
+            &v,
+            false,
+        ),
         // Own text: the lines at the foot of the mail come below it, unless it brings its own.
         Some(b) => {
             let own = fill(&t.text, &v, false);
@@ -1641,6 +1766,7 @@ pub fn render_for_typing(
         format!("<!--typed-{}-->", typed.len() - 1)
     };
     let mut html = if is_whole(blocks) {
+        v.unsubscribe_links.clear();
         whole_html(blocks, &v, footer, accent, &mut slot).0
     } else {
         let body = system_body(blocks, &v, accent, footer.font.as_deref(), &mut slot);
@@ -2403,7 +2529,7 @@ pub async fn unsubscribe_link_mail(
             .map(|(name, token)| {
                 let link = crate::links::unsubscribe(public_url, token).0;
                 let label = crate::mailer::abmelde_text(Some(name));
-                unsubscribe_links.push((label.clone(), link.clone()));
+                unsubscribe_links.push((name.clone(), link.clone()));
                 format!("{label}:\n{link}")
             })
             .collect();
@@ -2576,7 +2702,7 @@ pub fn sample(
         unsubscribe_link: test.clone(),
         unsubscribe_links: match newsletter.liste() {
             Some(name) if kind == Kind::UnsubscribeLink => {
-                vec![(crate::mailer::abmelde_text(Some(name)), test.clone())]
+                vec![(name.to_string(), test.clone())]
             }
             _ => vec![],
         },
@@ -2794,15 +2920,20 @@ mod tests {
                 if kind == Kind::UnsubscribeLink {
                     if several {
                         v.unsubscribe_links = vec![
-                            ("Rezepte abmelden".into(), v.unsubscribe_link.clone()),
-                            ("Kurse abmelden".into(), v.unsubscribe_link.clone()),
+                            ("Rezepte".into(), v.unsubscribe_link.clone()),
+                            ("Kurse".into(), v.unsubscribe_link.clone()),
                         ];
+                        // As the sending fills it: the list of all of them.
+                        let url = v.unsubscribe_link.clone();
+                        v.unsubscribe_link = format!(
+                            "Von „Rezepte“ abmelden:\n{url}\n\nVon „Kurse“ abmelden:\n{url}"
+                        );
                     }
                 } else {
                     footer.link = Some(("Abmelden".into(), v.unsubscribe_link.clone()));
                 }
                 let t = default_template(kind, several, true);
-                let open = editable(&t);
+                let open = editable(&unsubscribe_as_button(t.clone()));
                 assert!(
                     is_whole(open.blocks.as_deref().expect("blocks")),
                     "{kind:?}"
@@ -2815,6 +2946,90 @@ mod tests {
                 validate(kind, &open).unwrap_or_else(|e| panic!("{kind:?}: {e:?}"));
             }
         }
+    }
+
+    /// Several newsletters: label and help line of the buttons are those of the blocks, in HTML and text.
+    #[test]
+    fn several_newsletters_take_button_label_and_help_line_from_the_blocks() {
+        let links = [
+            ("A", "https://n.example.test/u?t=a_b_c"),
+            ("B", "https://n.example.test/u?t=d_e_f"),
+        ];
+        let v = Values {
+            unsubscribe_links: links.map(|(n, u)| (n.to_string(), u.to_string())).to_vec(),
+            ..values()
+        };
+        let open = editable(&default_template(Kind::UnsubscribeLink, false, false));
+        let with = |label: &str, help: &str, help_first: bool| {
+            let mut blocks = open.blocks.clone().expect("blocks");
+            let at = blocks
+                .iter()
+                .position(|b| matches!(b, Block::Button { .. }))
+                .expect("button");
+            let Block::Button { label: l, .. } = &mut blocks[at] else {
+                unreachable!()
+            };
+            *l = label.into();
+            let Block::Small { text, .. } = &mut blocks[at + 1] else {
+                panic!("help line")
+            };
+            *text = help.into();
+            if help_first {
+                let line = blocks.remove(at + 1);
+                blocks.insert(at - 1, line);
+            }
+            let mut t = open.clone();
+            t.text = crate::mail_blocks::render_text(&blocks);
+            t.blocks = Some(blocks);
+            render(&t, &v, &Footer::default(), "#0054a3", "a@example.test")
+        };
+        let m = with(
+            "Raus aus {{newsletter}}",
+            "Oder hier: {{unsubscribe_link}}",
+            false,
+        );
+        let html = m.html.unwrap();
+        for (name, url) in links {
+            assert!(html.contains(&format!("Raus aus {name}</a>")), "{html}");
+            assert!(html.contains(&format!("Oder hier: {url}")), "{html}");
+            assert!(
+                m.body.contains(&format!("Raus aus {name}:\n{url}")),
+                "{}",
+                m.body
+            );
+        }
+        assert!(
+            !html.contains("Falls der Knopf") && !html.contains("{{"),
+            "{html}"
+        );
+        // Without the placeholder the name is added; a removed or moved help line is not replaced by a fixed one.
+        let m = with("Abmelden", "", false);
+        let html = m.html.unwrap();
+        assert!(html.contains("Abmelden – B</a>"), "{html}");
+        assert_eq!(
+            html.matches("Falls der Knopf nicht geht").count(),
+            2,
+            "{html}"
+        );
+        let html = with("Abmelden", "", true).html.unwrap();
+        for (_, url) in links {
+            assert_eq!(html.matches(&format!(">{url}</a>")).count(), 1, "{html}");
+        }
+        let mut t = open.clone();
+        t.blocks.as_mut().unwrap().retain(|b| {
+            !matches!(
+                b,
+                Block::Small {
+                    part: Some(Part::LinkFallback),
+                    ..
+                }
+            )
+        });
+        t.text = crate::mail_blocks::render_text(t.blocks.as_deref().unwrap());
+        let html = render(&t, &v, &Footer::default(), "#0054a3", "a@example.test")
+            .html
+            .unwrap();
+        assert!(!html.contains("Falls der Knopf"), "{html}");
     }
 
     #[test]
@@ -3078,14 +3293,8 @@ mod tests {
     #[test]
     fn several_newsletters_get_one_button_each() {
         let links = vec![
-            (
-                "Von A abmelden".to_string(),
-                "https://n.example.test/a".to_string(),
-            ),
-            (
-                "Von B abmelden".to_string(),
-                "https://n.example.test/b".to_string(),
-            ),
+            ("A".to_string(), "https://n.example.test/a".to_string()),
+            ("B".to_string(), "https://n.example.test/b".to_string()),
         ];
         let m = render(
             &default_template(Kind::UnsubscribeLink, true, false),
@@ -3100,8 +3309,8 @@ mod tests {
         );
         let html = m.html.unwrap();
         for part in [
-            "Von A abmelden</a>",
-            "Von B abmelden</a>",
+            "Von „A“ abmelden</a>",
+            "Von „B“ abmelden</a>",
             "href=\"https://n.example.test/b\"",
         ] {
             assert!(html.contains(part), "{part}: {html}");

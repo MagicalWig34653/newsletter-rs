@@ -441,7 +441,9 @@ signup_mails_browser() {
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SIGNUP_MAILS:-browser_signup_mails}"
   app_start "$ROOT/target/debug/newsletter" "$TMP/signup-mails.log"
   SIGNUP_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
-  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$SIGNUP_ADMIN node "$ROOT/e2e/signup-mails.mjs" ||
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$SIGNUP_ADMIN \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_SIGNUP_MAILS:-browser_signup_mails} DB_ROOT_PW=$DB_ROOT_PW \
+    node "$ROOT/e2e/signup-mails.mjs" ||
     { tail -40 "$TMP/signup-mails.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_SIGNUP_MAILS:-}" ]]; then signup_mails_browser; echo "E2E (signup mails only) green."; exit 0; fi

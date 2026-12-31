@@ -59,9 +59,9 @@
         (!isPage && !blocks && html.trim() !== (base.html ?? '').trim())),
   );
   askBeforeLeaving(() => dirty || !!unstored);
-  /** Required placeholders that are missing (the confirmation or unsubscribe link): they block test and publish. */
   /** The footer of welcome and "already subscribed" brings the unsubscribe link, unless its line was rewritten. */
   const footerCarries = (code: string) => code === mail?.footer_link && (!isWhole(blocks) || !!blocks?.some((b) => b.type === 'small' && b.part === 'reason' && !b.text?.trim()));
+  /** Required placeholders that are missing (the confirmation or unsubscribe link): they block test and publish. */
   const missingRequired = $derived(
     (mail?.placeholders ?? []).filter((p) => p.required && !footerCarries(p.code) && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)) || (isWhole(blocks) && !JSON.stringify(blocks).includes(p.code)))),
   );
@@ -300,6 +300,9 @@
         Die Bestätigungs-Mail ist in den Einstellungen ausgeschaltet. Neue Anmeldungen gelten sofort, {mail.kind === 'welcome' ? 'und auch diese Willkommens-Mail' : 'diese Mail'} geht gerade nicht raus.
         {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings/signup')}>Zu den Einstellungen</a>{/if}
       </Alert>
+    {/if}
+    {#if mail.several_newsletters}
+      <Alert art="info">Wer mehrere Newsletter abonniert hat, bekommt den Abmelde-Knopf und seine Hilfszeile je Newsletter. „{'{{newsletter}}'}“ in der Beschriftung steht für dessen Namen. Vorschau und Test-Mail zeigen das mit allen Newslettern.</Alert>
     {/if}
     {#if mail.missing_legal.length > 0}
       <Alert art="warnung">

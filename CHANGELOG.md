@@ -10,6 +10,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   ganz bearbeiten: Logo, Fußzeilen und jede feste Zeile. Unveränderte Mails gehen genau wie vorher raus.
 - Fehlt der Abmelde-Link, sagt der Editor das vor dem Übernehmen.
 - Behoben: Ein eigenes Logo-Bild in diesen Mails kommt auch in der verschickten Mail an.
+- Behoben: Bei mehreren Newslettern nimmt „Neuer Abmelde-Link“ Beschriftung und Hilfszeile aus den Bausteinen, je
+  Newsletter einmal; Vorschau und Test-Mail zeigen das so, wie die Mail hinausgeht.
 
 ### Behoben: Logo am Handy und bei großer Breite
 - „Rechts“ steht auch am Handy rechts.

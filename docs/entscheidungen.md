@@ -5084,3 +5084,11 @@ confirmation queue has tag 0; a preregistration sends the newsletter confirmatio
 rows left by old versions.
 **Reason:** Lino, 29.12.: nothing may exist that cannot be changed. An editor for a mail nobody receives would be a
 dead path.
+
+## 2026-12-31 – „Neuer Abmelde-Link“ with several newsletters repeats the blocks (card 7B2A7130)
+
+**Decision:** A reader with several subscriptions gets the unsubscribe button and the help line under it once per
+newsletter, both taken from the saved blocks. `{{newsletter}}` in the label stands for the newsletter name; a label
+without it gets „ – name“ appended. Preview and test mail list all newsletters.
+**Reason:** The acceptance found that label and help line were replaced by fixed words as soon as there were two
+newsletters. A separate editor for this case would be a second way to do the same thing.
