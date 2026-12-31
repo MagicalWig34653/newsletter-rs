@@ -615,12 +615,13 @@ impl Store {
     /// Checks an unsubscribe token without changing anything and returns the newsletter of the link.
     pub async fn abmeldung(&self, token: &str) -> Result<Option<u64>, StoreError> {
         let mut tx = self.pool().begin().await?;
-        let (_, abo) = abmelde_ziel(&mut tx, token).await?;
+        let (_, abo, _) = abmelde_ziel(&mut tx, token).await?;
         tx.commit().await?;
         Ok(abo.map(|a| a.1))
     }
 
-    /// Unsubscribes from the newsletter of the link, with `alle` from all newsletters of this person.
+    /// Unsubscribes from the newsletter of the link, with `alle` from all newsletters of this person. The link of a
+    /// mail to a tag ends the tags of that mail and the newsletter it belonged to.
     pub async fn abmelden(
         &self,
         token: &str,
@@ -628,7 +629,10 @@ impl Store {
         alle: bool,
     ) -> Result<Abmeldung, StoreError> {
         let mut tx = self.pool().begin().await?;
-        let (id, abo) = abmelde_ziel(&mut tx, token).await?;
+        let (id, abo, of_tag) = abmelde_ziel(&mut tx, token).await?;
+        if of_tag {
+            crate::tags::leave_tags(&mut tx, token, now).await?;
+        }
         // A cleaned person who unsubscribes is unsubscribed afterwards.
         // nl-frei: Öffentlicher Weg: unsubscribe, not a view of the administration
         sqlx::query(
@@ -651,6 +655,11 @@ impl Store {
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
+                person_spiegeln(&mut tx, id).await?;
+            }
+            // Which newsletter an older tag mail belonged to is not known: then nothing more may come at all.
+            None if of_tag => {
+                unsubscribe_abos(&mut tx, id, None, now).await?;
                 person_spiegeln(&mut tx, id).await?;
             }
             None => unsubscribe_contact(&mut tx, id, now).await?,
@@ -1024,11 +1033,11 @@ async fn bestaetigungs_ziel(
 }
 
 /// Person and (subscription, newsletter) for an unsubscribe link, locked. Without a subscription (import with several
-/// newsletters): the link applies to the person.
+/// newsletters): the link applies to the person. The last value says whether it is the link of a mail to a tag.
 async fn abmelde_ziel(
     conn: &mut MySqlConnection,
     token: &str,
-) -> Result<(u64, Option<(u64, u64)>), StoreError> {
+) -> Result<(u64, Option<(u64, u64)>, bool), StoreError> {
     if token.is_empty() {
         return Err(StoreError::NotFound);
     }
@@ -1055,7 +1064,25 @@ async fn abmelde_ziel(
         .fetch_optional(&mut *conn)
         .await?;
     }
-    let id = id.ok_or(StoreError::NotFound)?;
+    let Some(id) = id else {
+        let (id, newsletter) = crate::tags::person_of_link(conn, token)
+            .await?
+            .ok_or(StoreError::NotFound)?;
+        sperren(conn, id).await?;
+        abo_abgleichen(conn, id).await?;
+        // The newsletter of the mail; without it the only one the person has.
+        // nl-frei: Öffentlicher Weg: check of the unsubscribe link, not a view of the administration
+        let mut abos: Vec<(u64, u64)> = sqlx::query_as(
+            "SELECT id, newsletter_id FROM abos WHERE contact_id = ? AND newsletter_id = COALESCE(?, newsletter_id) \
+             FOR UPDATE",
+        )
+        .bind(id)
+        .bind(newsletter)
+        .fetch_all(&mut *conn)
+        .await?;
+        let abo = abos.pop().filter(|_| abos.is_empty());
+        return Ok((id, abo, true));
+    };
     sperren(conn, id).await?;
     abo_abgleichen(conn, id).await?;
     // nl-frei: Öffentlicher Weg: check of the unsubscribe link, not a view of the administration
@@ -1066,7 +1093,7 @@ async fn abmelde_ziel(
     .bind(id)
     .fetch_optional(&mut *conn)
     .await?;
-    Ok((id, abo))
+    Ok((id, abo, false))
 }
 
 /// Writes the person's state to `contacts`: subscribed as soon as one subscription is; otherwise „bereinigt“ stays;

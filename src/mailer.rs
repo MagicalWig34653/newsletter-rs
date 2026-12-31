@@ -109,15 +109,18 @@ impl Legal {
     }
 }
 
-/// Footer of a campaign mail: why the reader gets it and the link that stops it.
+/// Footer of a campaign mail: why the reader gets it and the links that stop it.
 pub struct ReaderFooter {
+    /// Only in a mail to a tag: label and link that end this tag and keep the newsletter.
+    pub only_tag: Option<(String, String)>,
     pub link: String,
     pub headers: Vec<(String, String)>,
     pub label: String,
     pub reason: String,
 }
 
-/// For tag campaigns `token` belongs to the entry for the tag, otherwise to the subscription.
+/// For tag campaigns `token` belongs to the entry for the tag, otherwise to the subscription. The link of the
+/// newsletter and the button of the mail program end the newsletter, with a tag's token also the tag.
 pub fn reader_footer(
     sender_name: &str,
     list: Option<&str>,
@@ -125,12 +128,14 @@ pub fn reader_footer(
     public_url: &str,
     token: &str,
 ) -> ReaderFooter {
+    let (link, headers) = crate::links::unsubscribe(public_url, token);
     if c.tag_id.is_some() {
-        let (link, headers) = crate::links::preregistration_unsubscribe(public_url, token);
+        let only = crate::links::preregistration_unsubscribe(public_url, token);
         ReaderFooter {
+            only_tag: Some((c.end_tags_label(), only)),
             link,
             headers,
-            label: "Austragen".into(),
+            label: abmelde_text(list),
             reason: format!(
                 "Sie erhalten diese E-Mail, weil Sie sich {} {} eingetragen haben.",
                 crate::signup_mails::after_bei(sender_name),
@@ -138,8 +143,8 @@ pub fn reader_footer(
             ),
         }
     } else {
-        let (link, headers) = crate::links::unsubscribe(public_url, token);
         ReaderFooter {
+            only_tag: None,
             link,
             headers,
             label: abmelde_text(list),
@@ -168,6 +173,7 @@ pub fn campaign_mail(
     legal: &Legal,
 ) -> Mail {
     let ReaderFooter {
+        only_tag,
         link,
         headers,
         label,
@@ -184,8 +190,12 @@ pub fn campaign_mail(
         .iter()
         .map(|(l, u)| format!("{l}: {u}\n"))
         .collect();
+    let only_text = only_tag
+        .as_ref()
+        .map(|(label, link)| format!("{label}: {link}\n"))
+        .unwrap_or_default();
     let body = format!(
-        "{}\n\n-- \n{reason}\n{label}: {link}\n{legal_text}",
+        "{}\n\n-- \n{reason}\n{only_text}{label}: {link}\n{legal_text}",
         c.body_text.trim_end()
     );
     let html = c.body_html.as_deref().map(|h| {
@@ -200,11 +210,21 @@ pub fn campaign_mail(
                 )
             })
             .collect();
+        let only_html = only_tag
+            .as_ref()
+            .map(|(label, link)| {
+                format!(
+                    "<a href=\"{}\">{}</a> · ",
+                    crate::util::html_escape(link),
+                    crate::util::html_escape(label)
+                )
+            })
+            .unwrap_or_default();
         let fuss = format!(
             // Its own surface and link colour: what is below it is the person's design, maybe a dark one.
             "<style>.nl-footer a{{color:#1d4ed8}}</style>\
              <hr style=\"max-width:600px;border:none;border-top:1px solid #cccccc;margin:32px auto 0\">\
-             <p class=\"nl-footer\" style=\"max-width:600px;margin:0 auto;padding:16px 12px 24px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#5f6670\">{} <a href=\"{}\">{}</a>{legal_html}</p>",
+             <p class=\"nl-footer\" style=\"max-width:600px;margin:0 auto;padding:16px 12px 24px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#5f6670\">{} {only_html}<a href=\"{}\">{}</a>{legal_html}</p>",
             crate::util::html_escape(&reason),
             crate::util::html_escape(&link),
             crate::util::html_escape(&label)

@@ -2771,46 +2771,72 @@ async fn send_to_a_tag_without_subscription_needs_an_own_entry() {
         ["both@example.test", "interested@example.test"]
     );
 
+    // Two links that say what they end; the button of the mail program ends both.
     let m = mails.iter().find(|m| m.to == "both@example.test").unwrap();
-    assert!(m.body.contains("Austragen: "), "{}", m.body);
+    let t = format!("{}.{id}", token(&m.body, "unsubscribe"));
+    let only = format!("{PUBLIC}/preregistration/unsubscribe?token={t}");
+    let all = format!("{PUBLIC}/unsubscribe?token={t}");
     assert!(
-        !m.body.contains("/unsubscribe?token=")
-            || m.body.contains("/preregistration/unsubscribe?token=")
+        m.body.contains(&format!(
+            "Nur „Shop“ beenden: {only}\nVom Newsletter abmelden: {all}\n"
+        )),
+        "{}",
+        m.body
     );
-    let t = token(&m.body, "unsubscribe");
+    let html = m.html.as_deref().unwrap();
+    assert!(
+        html.contains(&format!(
+            "<a href=\"{only}\">Nur „Shop“ beenden</a> · <a href=\"{all}\">Vom Newsletter abmelden</a>"
+        )),
+        "{html}"
+    );
     let header = &m
         .headers
         .iter()
         .find(|(k, _)| k == "List-Unsubscribe")
         .unwrap()
         .1;
-    assert_eq!(
-        header,
-        &format!("<{PUBLIC}/preregistration/unsubscribe?token={t}>")
-    );
-    let html = m.html.as_deref().unwrap();
-    assert!(
-        html.contains(&format!("{PUBLIC}/preregistration/unsubscribe?token={t}")),
-        "{html}"
-    );
+    assert_eq!(header, &format!("<{all}>"));
 
-    // One-click removal of mail programs (RFC 8058): leaves the list, keeps the newsletter.
-    let r = e
-        .send(
-            Request::builder()
-                .method("POST")
-                .uri(format!("/preregistration/unsubscribe?token={t}"))
-                .header("content-type", "application/x-www-form-urlencoded")
-                .body(Body::from("List-Unsubscribe=One-Click"))
-                .unwrap(),
-        )
-        .await;
+    // The page behind the first link offers the second way, too.
+    let page = e
+        .get(None, &format!("/api/preregistration/unsubscribe?token={t}"))
+        .await
+        .ok();
+    assert_eq!(page["tag"], "Shop");
+    assert_eq!(page["subscribed"], true);
+    e.get(None, &format!("/api/unsubscribe?token={t}"))
+        .await
+        .ok();
+
+    // One-click of mail programs (RFC 8058): tag and newsletter end. Mails sent before carry the other address.
+    let r = one_click(&e, format!("/unsubscribe?token={t}")).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert!(r.body.contains("ausgetragen"), "{}", r.body);
-    let c = e.st.contact_by_email("both@example.test").await.unwrap();
-    assert_eq!(c.status, "subscribed");
+    assert!(r.body.contains("Sie sind abgemeldet"), "{}", r.body);
+    assert_eq!(
+        gone(&e, "both@example.test").await,
+        ("unsubscribed".into(), 0)
+    );
+    let earlier = mails
+        .iter()
+        .find(|m| m.to == "interested@example.test")
+        .unwrap();
+    let t = token(&earlier.body, "unsubscribe");
+    let r = one_click(&e, format!("/preregistration/unsubscribe?token={t}")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(
+        r.body.contains("Sie sind abgemeldet")
+            && r.body
+                .contains("Sie bekommen keine weiteren Mails von uns."),
+        "{}",
+        r.body
+    );
+    assert_eq!(
+        gone(&e, "interested@example.test").await,
+        ("unsubscribed".into(), 0)
+    );
     let choices = e.get(Some(&w), "/admin/api/campaigns/tags").await.ok();
-    assert_eq!(choices["tags"][0]["recipients"], 1);
+    assert_eq!(choices["tags"][0]["recipients"], 0);
 
     // The list shows whom the mail went to.
     let l = e.get(Some(&w), "/admin/api/campaigns").await.ok();
@@ -3953,6 +3979,17 @@ fn newsletter_token(body: &str) -> String {
     rest.split_whitespace().next().unwrap().to_string()
 }
 
+/// Status of the person and how many tags they still have.
+async fn gone(e: &Env, email: &str) -> (String, i64) {
+    sqlx::query_as(
+        "SELECT c.status, (SELECT COUNT(*) FROM contact_tags ct WHERE ct.contact_id = c.id) FROM contacts c WHERE c.email = ?",
+    )
+    .bind(email)
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap()
+}
+
 async fn one_click(e: &Env, path: String) -> Resp {
     e.send(
         Request::builder()
@@ -4170,7 +4207,13 @@ async fn leaving_a_tag_mail_removes_every_tag_that_would_bring_it_again() {
                 .ok();
             assert_eq!(page["tag"], "Kurse und Shop");
         }
-        let r = one_click(&e, format!("/preregistration/unsubscribe?token={link}")).await;
+        let r = e
+            .post(
+                None,
+                "/api/preregistration/unsubscribe",
+                json!({"token": link}),
+            )
+            .await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     }
     assert!(
@@ -4191,6 +4234,102 @@ async fn leaving_a_tag_mail_removes_every_tag_that_would_bring_it_again() {
         .await,
         0
     );
+}
+
+/// With several newsletters the way out of a tag mail ends the newsletter that mail belongs to; the others stay and are
+/// named, on the page, for mail programs and on the customer's website.
+#[tokio::test]
+async fn the_way_out_of_a_tag_mail_ends_the_newsletter_it_belongs_to() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Kurse").await;
+    let people = [
+        "page@example.test",
+        "program@example.test",
+        "site@example.test",
+    ];
+    for who in people {
+        e.subscriber(who).await;
+        e.eingetragen(who, "kurse").await;
+    }
+    for sql in [
+        "INSERT INTO newsletters (mandant_id, kennung, name, standard, akzentfarbe, ueberschrift, einleitung, knopf, thema, \
+         rueckmeldung_an, pruefadressen) SELECT mandant_id, 'zweiter', 'Zweiter', NULL, akzentfarbe, ueberschrift, einleitung, \
+         knopf, thema, rueckmeldung_an, pruefadressen FROM newsletters WHERE standard = 1",
+        "INSERT INTO abos (contact_id, newsletter_id, status, unsubscribe_token) SELECT c.id, n.id, 'subscribed', \
+         CONCAT('second-', c.id) FROM contacts c JOIN newsletters n ON n.kennung = 'zweiter'",
+    ] {
+        sqlx::query(sql).execute(e.st.pool()).await.unwrap();
+    }
+    let id =
+        e.st.create_campaign("Shop offen", "Text", None, e.t())
+            .await
+            .unwrap();
+    sqlx::query("UPDATE campaigns SET newsletter_id = (SELECT id FROM newsletters WHERE kennung = 'zweiter') WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    e.st.set_campaign_tags(id, &newsletter::versand::TagSet::legacy(&[tag], false))
+        .await
+        .unwrap();
+    e.st.approve_campaign(id, e.t()).await.unwrap();
+    let mails = e.delivered().await;
+    let link = |who: &str| {
+        let m = mails
+            .iter()
+            .find(|m| m.to == who && m.subject == "Shop offen")
+            .unwrap();
+        assert!(m.body.contains("Von „Zweiter“ abmelden: "), "{}", m.body);
+        format!("{}.{id}", token(&m.body, "unsubscribe"))
+    };
+
+    let t = link(people[0]);
+    let page = e
+        .get(None, &format!("/api/unsubscribe?token={t}"))
+        .await
+        .ok();
+    assert_eq!(page["newsletter"], "Zweiter");
+    let r = e
+        .post(None, "/api/unsubscribe", json!({"token": t}))
+        .await
+        .ok();
+    assert_eq!(r["newsletter"], "Zweiter");
+    assert_eq!(r["weitere"].as_array().unwrap().len(), 1, "{r}");
+
+    let r = one_click(
+        &e,
+        format!("/preregistration/unsubscribe?token={}", link(people[1])),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(
+        r.body
+            .contains("Von „Zweiter“ bekommen Sie keine E-Mails mehr."),
+        "{}",
+        r.body
+    );
+
+    for run in [false, true] {
+        let r = e
+            .signiert(
+                "/api/website/link",
+                json!({"action": "unsubscribe", "token": link(people[2]), "run": run, "reader_ip": "192.0.2.9"}),
+            )
+            .await;
+        assert_eq!(r.ok()["result"], if run { "unsubscribed" } else { "valid" });
+    }
+    for who in people {
+        assert_eq!(gone(&e, who).await, ("subscribed".into(), 0), "{who}");
+        let ended: String = sqlx::query_scalar(
+            "SELECT GROUP_CONCAT(a.status ORDER BY a.newsletter_id) FROM abos a JOIN contacts c ON c.id = a.contact_id WHERE c.email = ?",
+        )
+        .bind(who)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+        assert_eq!(ended, "subscribed,unsubscribed", "{who}");
+    }
 }
 
 #[tokio::test]

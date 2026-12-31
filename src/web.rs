@@ -3125,7 +3125,13 @@ async fn vormerkung_bestaetigen(
 
 async fn austragen_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
     match a.o.store.austragen_pruefen(&q.token).await {
-        Ok(tag) => api(StatusCode::OK, json!({"ok": true, "tag": tag})),
+        Ok(tag) => match a.o.store.tag_link_subscribed(&q.token).await {
+            Ok(subscribed) => api(
+                StatusCode::OK,
+                json!({"ok": true, "tag": tag, "subscribed": subscribed}),
+            ),
+            Err(e) => failure("Read subscription", e),
+        },
         Err(e) => invalid_link("austragen", e),
     }
 }
@@ -3785,7 +3791,8 @@ fn plain_page(status: StatusCode, title: &str, text: &str, more: &str) -> Respon
     r
 }
 
-/// One-click removal (RFC 8058) for mails to a tag.
+/// One-click unsubscribe (RFC 8058) at the address of the tag: the button of a mail program ends all mails, so the
+/// newsletter ends, too. Mails to tags carried this address until their footer got two links.
 async fn one_click_preregistration(
     State(a): St,
     uri: axum::http::Uri,
@@ -3793,12 +3800,23 @@ async fn one_click_preregistration(
     Query(q): Query<TokenParam>,
 ) -> Response {
     let signup = signup_path(&a, &uri, host.as_ref(), "/preregistration/unsubscribe").await;
-    match a.o.store.austragen(&q.token, (a.o.clock)()).await {
-        Ok(()) => one_click_page(
+    let now = (a.o.clock)();
+    let done = match a.o.store.abmelden(&q.token, now, false).await {
+        Ok(r) if r.weitere.is_empty() => Ok(NOTHING_MORE.to_string()),
+        Ok(r) => Ok(unsubscribed_text(&a, r.newsletter).await),
+        // An entry that never became a person: only the entry itself.
+        Err(StoreError::NotFound) => {
+            let left = a.o.store.austragen(&q.token, now).await;
+            left.map(|()| NOTHING_MORE.to_string())
+        }
+        Err(e) => Err(e),
+    };
+    match done {
+        Ok(text) => one_click_page(
             signup.as_deref(),
             StatusCode::OK,
-            "Sie sind ausgetragen",
-            "Diese Mails bekommen Sie nicht mehr. Ein Newsletter-Abo bleibt bestehen.",
+            "Sie sind abgemeldet",
+            &text,
         ),
         Err(e) => {
             tracing::warn!("one-click removal: {e}");
@@ -3816,6 +3834,24 @@ async fn one_click_preregistration(
     }
 }
 
+/// Follows the heading „Sie sind abgemeldet“.
+const NOTHING_MORE: &str = "Sie bekommen keine weiteren Mails von uns.";
+
+/// What ended, with several newsletters by name.
+async fn unsubscribed_text(a: &App, newsletter: Option<u64>) -> String {
+    match benannt(a, newsletter).await {
+        Ok(Some(n)) => format!(
+            "Von „{}“ bekommen Sie keine E-Mails mehr.",
+            crate::util::html_escape(&n.name)
+        ),
+        Ok(None) => "Sie erhalten ab jetzt keinen Newsletter mehr von uns.".into(),
+        Err(e) => {
+            tracing::error!("One-click unsubscribe: read newsletter: {e}");
+            "Sie sind abgemeldet.".into()
+        }
+    }
+}
+
 /// One-click unsubscribe (RFC 8058): POST on the link from `List-Unsubscribe`, token in the URL. Answers with a small
 /// page without script, in case a human sees it.
 async fn one_click(
@@ -3828,17 +3864,7 @@ async fn one_click(
     let page = |status, title, text| one_click_page(signup.as_deref(), status, title, text);
     match a.o.store.abmelden(&q.token, (a.o.clock)(), false).await {
         Ok(r) => {
-            let text = match benannt(&a, r.newsletter).await {
-                Ok(Some(n)) => format!(
-                    "Von „{}“ bekommen Sie keine E-Mails mehr.",
-                    crate::util::html_escape(&n.name)
-                ),
-                Ok(None) => "Sie erhalten ab jetzt keinen Newsletter mehr von uns.".into(),
-                Err(e) => {
-                    tracing::error!("One-click unsubscribe: read newsletter: {e}");
-                    "Sie sind abgemeldet.".into()
-                }
-            };
+            let text = unsubscribed_text(&a, r.newsletter).await;
             page(StatusCode::OK, "Sie sind abgemeldet", &text)
         }
         Err(e @ (StoreError::NotFound | StoreError::Expired)) => {

@@ -59,8 +59,8 @@
     geschlossen: 'Zurzeit keine Anmeldung',
     'vormerkung-bestaetigen': 'Eintrag bestätigen',
     'vormerkung-bestaetigt': 'Ihr Eintrag ist bestätigt.',
-    'vormerkung-austragen': 'Austragen',
-    'vormerkung-ausgetragen': 'Sie sind ausgetragen.',
+    'vormerkung-austragen': 'Nur diese Mails beenden',
+    'vormerkung-ausgetragen': 'Diese Mails sind beendet',
     'vormerkung-ungueltig': 'Dieser Link ist nicht mehr gültig.',
     zuviele: 'Einen Moment bitte',
     stoerung: 'Das hat leider nicht geklappt',
@@ -118,6 +118,8 @@
   const vormerkung = pfad === '/preregistration/confirm' ? 'bestaetigen' : pfad === '/preregistration/unsubscribe' ? 'abmelden' : null;
   const vormerkungApi = `/api/preregistration/${vormerkung === 'bestaetigen' ? 'confirm' : 'unsubscribe'}`;
   let tag = $state('');
+  // Whether the link of a tag mail could end the newsletter, too.
+  let tagSubscribed = $state(false);
   let email = $state('');
   let einwilligung = $state(false);
   let website = $state('');
@@ -222,6 +224,7 @@
     if (vormerkung) {
       const [r] = await Promise.all([api('GET', `${vormerkungApi}?token=${encodeURIComponent(token)}`), einst]);
       if (typeof r.daten.tag === 'string') tag = r.daten.tag;
+      tagSubscribed = r.daten.subscribed === true;
       if (r.status === 200 && r.daten.already === true) zeige('schon-bestaetigt');
       else if (r.status === 200) {
         if (vormerkung === 'bestaetigen') takeCheck(r.daten);
@@ -767,9 +770,10 @@
     {:else if ansicht === 'geschlossen'}
       <p class={absatz}>Hier ist gerade keine Anmeldung möglich.</p>
     {:else if ansicht === 'vormerkung-bestaetigen' || ansicht === 'vormerkung-austragen'}
-      {#if tag}<p class={absatz}>{tag}</p>{/if}
       {#if ansicht === 'vormerkung-austragen'}
-        <p class={absatz}>Nach dem Austragen bekommen Sie dazu keine Mails mehr. Ein Newsletter-Abo bleibt bestehen.</p>
+        <p class={absatz}>{tag ? `Zu „${tag}“` : 'Dazu'} bekommen Sie dann keine Mails mehr.{tagSubscribed ? ' Ihr Newsletter-Abo bleibt bestehen.' : ''}</p>
+      {:else if tag}
+        <p class={absatz}>{tag}</p>
       {/if}
       {#if ansicht === 'vormerkung-bestaetigen'}
         <p class={absatz} role="status">{manual ? 'Bitte bestätigen Sie Ihren Eintrag mit dem Knopf.' : 'Einen Moment, Ihr Eintrag wird bestätigt …'}</p>
@@ -778,8 +782,14 @@
         <div bind:this={checkBox}></div>
       {:else}
         <form method="post" class="mt-7" onsubmit={vormerken}>
-          <Button type="submit" class={knopf} disabled={sendet}>{ansicht === 'vormerkung-bestaetigen' ? 'Bestätigen' : 'Austragen'}</Button>
+          <Button type="submit" class={knopf} disabled={sendet}>{ansicht === 'vormerkung-bestaetigen' ? 'Bestätigen' : 'Nur diese Mails beenden'}</Button>
         </form>
+        {#if ansicht === 'vormerkung-austragen' && tagSubscribed}
+          <!-- The same link also ends the newsletter; without JavaScript the program answers it. -->
+          <form method="post" action={`${basis}/unsubscribe?token=${encodeURIComponent(token)}`} class="mt-3" onsubmit={abmelden}>
+            <Button type="submit" variant="outline" class={knopf.replace('hover:bg-primary-hover ', '')} disabled={sendet}>Auch vom Newsletter abmelden</Button>
+          </form>
+        {/if}
       {/if}
     {:else if ansicht === 'vormerkung-bestaetigt' || ansicht === 'vormerkung-ausgetragen'}
       <p class={leise}>Sie können diese Seite schließen.</p>

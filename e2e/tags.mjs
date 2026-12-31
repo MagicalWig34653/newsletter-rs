@@ -63,8 +63,8 @@ const FORM_HINTS = {
   'recipient-note': 'Hier prüfen: Die Notiz steht in einem eigenen Feld; darunter sagt der Hinweis, dass die Person sie nie sieht.',
   'forms-no-tag-setup': 'Hier prüfen: Ohne Tag bleibt „Kein Tag“ gewählt; der Hinweis sagt, dass die Person zum Newsletter angemeldet wird.',
   'forms-no-tag-list': 'Hier prüfen: In der Liste steht „Meldet zum Newsletter an, ohne Tag“.',
-  'link-austragen': 'Hier prüfen: Seite hinter „Austragen“ in einer Mail an einen Tag; neu ist der Satz, was der Klick bewirkt.',
-  'link-austragen-ungueltig': 'Hier prüfen: So sieht die Seite aus, wenn der Link zum Austragen nicht mehr gilt.',
+  'link-austragen': 'Hier prüfen: Seite hinter „Nur ‚Kartenverkauf‘ beenden“ in einer Mail an einen Tag; der Satz sagt, was der Klick bewirkt.',
+  'link-austragen-ungueltig': 'Hier prüfen: So sieht die Seite aus, wenn der Link zum Beenden nicht mehr gilt.',
   'send-buckets-none': 'Hier prüfen: Drei Fächer je Tag; „Darf keinen haben“ schließt Personen aus, der Satz sagt es.',
   'send-buckets-saved': 'Hier prüfen: Der gespeicherte Entwurf zeigt die Fächer nach dem Neuladen unverändert.',
   'send-draft': 'Hier prüfen: In der Spalte „Versand“ stehen Zahl und Tag der Empfänger.',
@@ -80,7 +80,8 @@ const FORM_HINTS = {
   'send-several-release': 'Hier prüfen: Vor dem Freigeben steht die Zahl mit beiden Tags.',
   'send-several-report': 'Hier prüfen: Der Bericht nennt beide Tags und die Verknüpfung.',
   'send-several-list': 'Hier prüfen: In der Liste stehen die Tags mit „oder“ bzw. „und“.',
-  'send-several-unsubscribe': 'Hier prüfen: Diese Seite öffnet der Link zum Austragen einer Mail an zwei Tags; sie nennt beide.',
+  'send-several-unsubscribe': 'Hier prüfen: Diese Seite öffnet der erste Link einer Mail an zwei Tags; sie nennt beide und bietet auch das Abmelden vom Newsletter an.',
+  'link-both-ended': 'Hier prüfen: Nach „Auch vom Newsletter abmelden“ sind Tag und Newsletter beendet.',
   'send-several-no-rights': 'Hier prüfen: Ohne Recht sind beide Tags genannt, es gibt keine Knöpfe zum Ändern oder Senden.',
   'send-several-tag-deleted': 'Hier prüfen: Einer von zwei Tags ist gelöscht; das steht oben, die Mail unten nennt nur den anderen.',
   'send-nobody': 'Hier prüfen: Hat sich noch niemand eingetragen, lässt sich nicht freigeben.',
@@ -411,11 +412,11 @@ await p.reload();
 
 // ---------------------------------------------------------------- Mail link: opt out, invalid links
 await leser.goto(neinLink);
-await h1(leser, 'Austragen');
-await leser.getByText('Kartenverkauf', { exact: true }).waitFor();
+await h1(leser, 'Nur diese Mails beenden');
+await leser.getByText('Zu „Kartenverkauf“ bekommen Sie dann keine Mails mehr.').waitFor();
 await bilder(leser, 'link-austragen');
-await leser.getByRole('button', { name: 'Austragen' }).click();
-await h1(leser, 'Sie sind ausgetragen.');
+await leser.getByRole('button', { name: 'Nur diese Mails beenden' }).click();
+await h1(leser, 'Diese Mails sind beendet');
 await bilder(leser, 'link-ausgetragen');
 await leser.goto(`${BASE}/preregistration/confirm?token=falsch`);
 await h1(leser, 'Dieser Link ist nicht mehr gültig.');
@@ -1119,8 +1120,12 @@ await nav(p, 'Versände');
 await p.getByRole('link', { name: new RegExp(SUBJECT) }).filter({ hasText: '3 von 3 zugestellt' }).getByText('Tag „Shop-Eröffnung“').waitFor();
 await bilder(p, 'send-list');
 await leser.goto(link(shopMail, '/preregistration/unsubscribe'));
-await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
-await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
+// The mail offers both ways out; the page behind the first one also ends the newsletter on request.
+assert.match(shopMail, /Nur „Shop-Eröffnung“ beenden: /);
+assert.match(shopMail, /Vom Newsletter abmelden: /);
+await leser.getByRole('button', { name: 'Auch vom Newsletter abmelden' }).click();
+await h1(leser, 'Sie sind abgemeldet');
+await bilder(leser, 'link-both-ended');
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuen Newsletter schreiben' }).click();
 await openChoice();
@@ -1303,10 +1308,10 @@ await p.getByText(/Geht an 2 Personen mit dem Tag „Stammkunden“\./).waitFor(
 // One click on the link of a mail to two tags leaves both.
 await leser.goto(link(bothMail, '/preregistration/unsubscribe'));
 await leser.getByText(/Stammkunden und Workshops/).first().waitFor();
-await leser.getByText('Ein Newsletter-Abo bleibt bestehen.', { exact: false }).waitFor();
+await leser.getByText('Ihr Newsletter-Abo bleibt bestehen.', { exact: false }).waitFor();
 await bilder(leser, 'send-several-unsubscribe');
-await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
-await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
+await leser.getByRole('button', { name: 'Nur diese Mails beenden' }).click();
+await h1(leser, 'Diese Mails sind beendet');
 // The new draft above has a ticked tag: leaving it asks first (card 3200D68D).
 let question = '';
 p.once('dialog', (d) => {
