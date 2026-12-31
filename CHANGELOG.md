@@ -5,6 +5,10 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Behoben
+- Ist ein Entwurf nicht gespeichert, steht darin nicht mehr „Bitte später noch einmal versuchen“ direkt vor dem Satz,
+  dass das Speichern von selbst erneut versucht wird.
+
 ## [1.3.0] – 2026-12-31
 
 ### Verbessert: „Domains & Website“ und Felder der Verwaltung
