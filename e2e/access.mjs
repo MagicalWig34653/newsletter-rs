@@ -224,7 +224,7 @@ await member.getByText('Paula Praxis-Berg').filter({ visible: true }).first().wa
 assert.equal(await member.getByText('Vera Verein').count(), 0);
 assert.equal(await member.getByText('Beispielverein').count(), 0);
 await images('own-people-only', member);
-assert.equal((await get('people/' + (await get('users')).benutzer.find((u) => u.email === 'paula@example.test').id)).name, 'Paula Praxis-Berg');
+assert.equal((await get('people/' + (await get('users')).benutzer.find((u) => u.email === 'paula@example.test').id)).person.name, 'Paula Praxis-Berg');
 
 // ---------------------------------------------------------------- Nothing left: the person is told so again
 sql(`DELETE FROM access_grants WHERE user_id = ${noah.id}`);
