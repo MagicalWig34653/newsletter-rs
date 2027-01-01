@@ -453,7 +453,7 @@
   });
   async function render(json: string) {
     const mine = ++counter;
-    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; page: CanvasPage | null; rows: string[][]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json), mail: mailKey });
+    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; page: CanvasPage | null; rows: string[][]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json), mail: textMail });
     if (mine !== counter) return;
     if (r.status !== 200) {
       renderFailed = r.fehler ?? 'Die Mail lässt sich gerade nicht aufbauen.';
