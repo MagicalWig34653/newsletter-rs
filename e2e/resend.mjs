@@ -61,6 +61,7 @@ if (MODE === 'outage') {
   // "Einfach": the same button, no list of addresses.
   await page.getByRole('button', { name: 'Einfach', exact: true }).click();
   await page.getByTestId('simple-report').getByRole('button', { name: 'An die 5 nicht Erreichten senden' }).waitFor();
+  await page.getByText('Bei 6 Adressen kam er nicht an, bei 2 ist das unklar.').waitFor({ timeout: 5000 });
   assert.equal(await page.getByTestId('group-unclear').count(), 0);
   await images('simple', 'Ansicht „Einfach“: derselbe Knopf, ohne Adressliste.');
   await page.getByRole('button', { name: 'Ausführlich', exact: true }).click();
@@ -89,6 +90,7 @@ if (MODE === 'outage') {
   await again.click();
   await dialog.getByRole('button', { name: 'Senden', exact: true }).waitFor();
   assert.equal(await dialog.getByRole('button', { name: 'Senden', exact: true }).isDisabled(), true);
+  await dialog.getByText('Die 2 unklaren Adressen mitschicken', { exact: true }).waitFor({ timeout: 5000 });
   await images('only-unclear', 'Nur Unklare übrig: Senden geht erst mit Haken.');
 } else throw new Error(`unknown MODE ${MODE}`);
 

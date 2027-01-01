@@ -1678,6 +1678,7 @@ impl Server {
         use crate::versand::FailureGroup::{Dead, NotDelivered, Unclear};
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
+        self.tag_draft_gate(id, umfang).await?;
         let r = self.store.report(id).await.map_err(|e| meldung(e, id))?;
         let include_unclear = a["include_unclear"].as_bool().unwrap_or(false);
         let (not_delivered, unclear, dead) = (
@@ -2114,9 +2115,21 @@ fn simple_report(
     if r.pending > 0 {
         t.push_str(&format!(" Noch offen: {}.", r.pending));
     }
-    if failed > 0 {
-        let noun = if failed == 1 { "Adresse" } else { "Adressen" };
-        t.push_str(&format!(" Bei {failed} {noun} kam er nicht an."));
+    // A broken connection leaves open whether the mail arrived; that is said, not counted as missed.
+    let unclear = r.failed_in(versand::FailureGroup::Unclear).len() as u64;
+    let missed = failed - unclear;
+    let noun = |n: u64| if n == 1 { "Adresse" } else { "Adressen" };
+    if missed > 0 {
+        t.push_str(&format!(" Bei {missed} {} kam er nicht an", noun(missed)));
+        if unclear > 0 {
+            t.push_str(&format!(", bei {unclear} ist das unklar"));
+        }
+        t.push('.');
+    } else if unclear > 0 {
+        t.push_str(&format!(
+            " Bei {unclear} {} ist unklar, ob er ankam.",
+            noun(unclear)
+        ));
     }
     if unsubscribed == 1 {
         t.push_str(" 1 Person hat sich danach abgemeldet.");

@@ -48,7 +48,7 @@
       <div class="text-sm">
         <label class="flex cursor-pointer items-start gap-2.5 pointer-coarse:min-h-11">
           <Checkbox bind:checked={include} class="mt-0.5" />
-          <span class="font-medium">{resend.unclear_count === 1 ? 'Auch die 1 unklare Adresse mitschicken' : `Auch die ${zahl(resend.unclear_count)} unklaren Adressen mitschicken`}</span>
+          <span class="font-medium">{resend.not_delivered ? 'Auch die' : 'Die'} {resend.unclear_count === 1 ? 'unklare Adresse' : `${zahl(resend.unclear_count)} unklaren Adressen`} mitschicken</span>
         </label>
         <ul class="m-0 mt-2 flex max-h-32 list-none flex-col gap-1 overflow-y-auto p-0 pl-7 text-muted-foreground" aria-label="Unklare Adressen">
           {#each resend.unclear as address, i (i)}<li class="break-all">{address}</li>{/each}

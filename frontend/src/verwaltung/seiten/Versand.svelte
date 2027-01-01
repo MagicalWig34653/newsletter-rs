@@ -136,7 +136,7 @@
     {@const again = b.resend?.allowed ? b.resend : null}
     <div class="mt-3 flex flex-wrap gap-2">
       {#if again}
-        <Button class="h-auto min-h-11 whitespace-normal py-2 max-sm:w-full" onclick={() => (asking = true)}><RotateCw size={16} aria-hidden="true" />{again.not_delivered === 0 ? 'Unklare prüfen' : again.not_delivered === 1 ? 'An die 1 nicht erreichte Person senden' : `An die ${zahl(again.not_delivered)} nicht Erreichten senden`}</Button>
+        <Button class="h-auto min-h-11 whitespace-normal py-2 max-sm:w-full" onclick={() => (asking = true)}><RotateCw size={16} aria-hidden="true" />{again.not_delivered === 0 ? 'Unklare prüfen' : again.not_delivered === 1 ? 'An 1 nicht erreichte Person senden' : `An die ${zahl(again.not_delivered)} nicht Erreichten senden`}</Button>
       {/if}
       {#if app.darf('versand.bearbeiten')}
         <Button variant={again ? 'outline' : 'default'} class="h-auto min-h-11 whitespace-normal py-2 max-sm:w-full" disabled={laeuft} onclick={copy}><Copy size={16} aria-hidden="true" />Als neuen Entwurf übernehmen</Button>
@@ -183,13 +183,16 @@
         {@render notes(b)}
       </section>
     {:else}
+      {@const unclear = b.bericht.failed.filter((f) => f.group === 'unclear').length}
+      {@const missed = failedCount - unclear}
       <section class="rounded-xl border p-5">
         {#if done}
           <p class="m-0 text-lg"><strong>{count(b.bericht.sent)}</strong> {b.bericht.sent === 1 ? 'Person hat' : 'Personen haben'} den Newsletter bekommen.</p>
         {:else}
           <p class="m-0 text-lg">{b.versand.status === 'paused' ? 'Angehalten.' : 'Wird gerade gesendet.'} Bisher {b.bericht.sent === 1 ? 'hat' : 'haben'} <strong>{count(b.bericht.sent)}</strong> von {count(b.bericht.total)} den Newsletter bekommen.</p>
         {/if}
-        {#if failedCount}<p class="m-0 mt-2 text-sm">Bei {count(failedCount)} {failedCount === 1 ? 'Adresse' : 'Adressen'} kam er nicht an.</p>{/if}
+        {#if missed}<p class="m-0 mt-2 text-sm">Bei {count(missed)} {missed === 1 ? 'Adresse' : 'Adressen'} kam er nicht an{unclear ? `, bei ${zahl(unclear)} ist das unklar` : ''}.</p>
+        {:else if unclear}<p class="m-0 mt-2 text-sm">Bei {count(unclear)} {unclear === 1 ? 'Adresse' : 'Adressen'} ist unklar, ob er ankam.</p>{/if}
         {#if b.bericht.unsubscribed}<p class="m-0 mt-2 text-sm">{count(b.bericht.unsubscribed)} {b.bericht.unsubscribed === 1 ? 'Person hat' : 'Personen haben'} sich danach abgemeldet.</p>{/if}
         {@render controls(b)}
         {@render notes(b)}
@@ -268,7 +271,7 @@
     {/if}
     {#if failedCount}
       <section class="rounded-xl border p-5" aria-labelledby="fehlschlaege">
-        <h2 id="fehlschlaege" class="text-base">Nicht zustellbar</h2>
+        <h2 id="fehlschlaege" class="text-base">{b.bericht.failed.some((f) => f.group === 'unclear') ? 'Nicht zugestellt oder unklar' : 'Nicht zustellbar'}</h2>
           {#each groups as group (group.key)}
             {@const rows = b.bericht.failed.filter((f) => f.group === group.key)}
             {#if rows.length}
