@@ -642,14 +642,16 @@ pub async fn reach(
 }
 
 /// Removes a person from this customer. Who is nowhere else gets locked instead (an account always belongs to a
-/// customer); the caller cannot tell the difference.
+/// customer), only with `block`; without it nothing changes and the answer names the consequence.
 pub async fn remove_from_customer(
     st: &Store,
     id: u64,
+    block: bool,
     actor: Option<u64>,
     way: &str,
     now: DateTime<Utc>,
-) -> Result<(), StoreError> {
+) -> Result<crate::people::Outcome, StoreError> {
+    use crate::people::Outcome;
     if actor == Some(id) {
         return Err(StoreError::State(SELF_REMOVE.into()));
     }
@@ -668,9 +670,13 @@ pub async fn remove_from_customer(
     let name = st.customer().await?.name;
     require_no_group_access(st, id, st.mandant()).await?;
     if others > 0 {
-        return crate::people::remove(st, st.mandant(), &name, id, actor, way, now).await;
+        crate::people::remove(st, st.mandant(), &name, id, actor, way, now).await?;
+        return Ok(Outcome::Saved);
     }
     check_person_of(st, actor, id).await?;
+    if !block {
+        return Ok(Outcome::last_customer(&benutzer(st, id).await?.name));
+    }
     let reason = format!("Letzter Newsletter entfernt: {name}");
     match sperren_als(st, id, actor, (way, &reason), now).await {
         // Already locked.
@@ -682,7 +688,7 @@ pub async fn remove_from_customer(
         .bind(id)
         .execute(st.pool())
         .await?;
-    Ok(())
+    Ok(Outcome::Blocked)
 }
 
 /// Writes a line to the log. `details` must not contain addresses.

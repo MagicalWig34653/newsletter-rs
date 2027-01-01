@@ -215,7 +215,6 @@ for (const [name, args] of [['person', {}], ['person_edit', { name: 'Anders' }],
 }
 const renamed = await tool('person_edit', { email: 'paula@example.test', name: 'Paula Praxis-Berg' });
 assert.ok(!renamed.failed, renamed.text);
-if (IMAGES) writeFileSync(`${IMAGES}/assistant-transcript.txt`, `${transcript.join('\n\n')}\n`);
 
 // The administration shows the same people, with the change the assistant made.
 await member.goto(`${BASE}/admin/people`);
@@ -225,6 +224,25 @@ assert.equal(await member.getByText('Vera Verein').count(), 0);
 assert.equal(await member.getByText('Beispielverein').count(), 0);
 await images('own-people-only', member);
 assert.equal((await get('people/' + (await get('users')).benutzer.find((u) => u.email === 'paula@example.test').id)).person.name, 'Paula Praxis-Berg');
+
+// Removing: with another newsletter left the access stays; at the last one the assistant asks first and then says that it is blocked.
+await post('users', { email: 'gina@example.test', name: 'Gina Gemeinsam', roles: ['Adresspflege'], send_mail: false }, at(1));
+await post('users', { email: 'alex@example.test', name: 'Alex Allein', roles: ['Adresspflege'], send_mail: false }, at(1));
+const idOf = async (email) => (await get('users')).benutzer.find((u) => u.email === email).id;
+const [gina, alex] = [await idOf('gina@example.test'), await idOf('alex@example.test')];
+await post(`people/${gina}/customers`, { action: 'add', customer: other, roles: ['Adresspflege'] });
+const person = async (id) => (await get(`people/${id}`)).person;
+const left = await tool('person_newsletters', { email: 'gina@example.test', action: 'remove' });
+assert.ok(!left.failed && !left.text.includes('gesperrt'), left.text);
+assert.equal((await person(gina)).blocked, false);
+const asked = await tool('person_newsletters', { email: 'alex@example.test', action: 'remove' });
+assert.ok(asked.failed && asked.text.includes('sperrt den Zugang') && asked.text.includes('block: true'), asked.text);
+assert.equal((await person(alex)).blocked, false, 'nothing changed yet');
+const blocked = await tool('person_newsletters', { email: 'alex@example.test', action: 'remove', block: true });
+assert.ok(!blocked.failed && blocked.text.includes('Der Zugang ist gesperrt'), blocked.text);
+assert.equal((await person(alex)).blocked, true);
+if (IMAGES) writeFileSync(`${IMAGES}/assistant-transcript.txt`, `${transcript.join('\n\n')}\n`);
+console.log(`Transcript of the assistant (invented data):\n${transcript.join('\n\n')}`);
 
 // ---------------------------------------------------------------- Nothing left: the person is told so again
 sql(`DELETE FROM access_grants WHERE user_id = ${noah.id}`);

@@ -814,6 +814,15 @@ pub enum Outcome {
     LastCustomer(String),
 }
 
+impl Outcome {
+    pub(crate) fn last_customer(name: &str) -> Self {
+        Self::LastCustomer(format!(
+            "Das ist der letzte Newsletter von {name}. Ihn zu entfernen sperrt den Zugang: {name} wird sofort \
+             abgemeldet und kann sich nicht mehr anmelden. Entsperren geht jederzeit."
+        ))
+    }
+}
+
 /// Customer ids of the person, ascending.
 pub(crate) async fn memberships(st: &Store, user_id: u64) -> Result<Vec<u64>, StoreError> {
     Ok(sqlx::query_scalar(
@@ -884,10 +893,7 @@ pub async fn change(
             // Who manages all customers needs no assignment and keeps the access.
             if !person.superadmin {
                 if !block {
-                    return Ok(Outcome::LastCustomer(format!(
-                        "Das ist der letzte Newsletter von {}. Ihn zu entfernen sperrt den Zugang.",
-                        person.name
-                    )));
+                    return Ok(Outcome::last_customer(&person.name));
                 }
                 let reason = format!("Letzter Newsletter entfernt: {name}");
                 sperren_als(&st.fuer(*customer), id, by, (way, &reason), now).await?;

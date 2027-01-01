@@ -34,7 +34,7 @@ pub(super) fn tools() -> Vec<Value> {
             "description": "Gives a person access to a newsletter, changes their roles there, removes the newsletter or \
                             unlocks the access; group_roles sets their roles for all newsletters of a newsletter \
                             group, also ones added later (empty roles take it away). Removing the last newsletter blocks the access: only with block: true and \
-                            only after the user explicitly confirmed that. A newly added person gets a hint mail. To \
+                            only after the user explicitly confirmed that; without it nothing changes and the answer names the consequence. A newly added person gets a hint mail. To \
                             move a person to another newsletter use assign_to_newsletter. Who manages people at one newsletter \
                             may use roles, remove and unlock there. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {
@@ -135,6 +135,21 @@ fn summary(p: &Preview) -> String {
         ));
     }
     out
+}
+
+/// Answer to a change of somebody's newsletters; removing the last one without `block` is refused.
+fn outcome_text(done: people::Outcome, email: &str) -> Result<String, String> {
+    match done {
+        people::Outcome::Saved => Ok("Gespeichert.".into()),
+        people::Outcome::Blocked => Ok(format!(
+            "Das war der letzte Newsletter von {email}. Der Zugang ist gesperrt, eine Anmeldung ist nicht mehr \
+             möglich. Entsperren geht jederzeit mit action: unlock."
+        )),
+        people::Outcome::LastCustomer(t) => Err(format!(
+            "{t} Noch nichts geändert. Frag erst nach, ob das so gewollt ist, und rufe dann mit block: true \
+             erneut auf."
+        )),
+    }
 }
 
 impl Server {
@@ -295,18 +310,10 @@ impl Server {
         let done = people::change(&self.store, id, &action, user, "mcp", now)
             .await
             .map_err(message)?;
-        let answer = match done {
-            people::Outcome::Blocked => "Der Zugang ist gesperrt.".to_string(),
-            people::Outcome::LastCustomer(t) => {
-                return Err(format!(
-                    "{t} Frag die Person, ob sie das will, und rufe dann mit block: true erneut auf."
-                ));
-            }
-            people::Outcome::Saved => match new {
-                Some(m) => format!("Gespeichert. {}", self.access_hint(m, id).await),
-                None => "Gespeichert.".into(),
-            },
-        };
+        let mut answer = outcome_text(done, email)?;
+        if let Some(m) = new {
+            answer = format!("{answer} {}", self.access_hint(m, id).await);
+        }
         Ok((answer, json!({"email": email})))
     }
 
@@ -314,24 +321,29 @@ impl Server {
     async fn own_person_newsletter(&self, a: &Value, email: &str, user: Option<u64>) -> Ergebnis {
         let id = self.person_id(email, Some(self.store.mandant())).await?;
         let now = chrono::Utc::now();
-        match text(a, "action")? {
+        let done = match text(a, "action")? {
             "roles" => {
                 let roles = strings(a, "roles");
                 let roles: Vec<&str> = roles.iter().map(String::as_str).collect();
                 crate::benutzer::set_person_roles_as(&self.store, id, &roles, user, "mcp", now)
                     .await
+                    .map(|()| people::Outcome::Saved)
             }
             "remove" => {
-                crate::benutzer::remove_from_customer(&self.store, id, user, "mcp", now).await
+                let block = a["block"] == json!(true);
+                crate::benutzer::remove_from_customer(&self.store, id, block, user, "mcp", now)
+                    .await
             }
-            "unlock" => crate::benutzer::entsperren_als(&self.store, id, user, "mcp", now).await,
+            "unlock" => crate::benutzer::entsperren_als(&self.store, id, user, "mcp", now)
+                .await
+                .map(|()| people::Outcome::Saved),
             "add" | "group_roles" => {
                 return Err(self.only_superadmin(user).await.err().unwrap_or_default());
             }
             _ => return Err("Diese Aktion gibt es nicht.".into()),
         }
         .map_err(message)?;
-        Ok(("Gespeichert.".into(), json!({"email": email})))
+        Ok((outcome_text(done, email)?, json!({"email": email})))
     }
 
     /// Ids of the objects named by `names` at the customer `source`.
